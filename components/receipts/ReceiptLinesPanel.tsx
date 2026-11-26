@@ -1,13 +1,18 @@
 'use client';
 
 // =============================================================================
-// <ReceiptLinesPanel> — righe del ricevimento: attese vs ricevute, matching
-// manuale dei prodotti non riconosciuti, lotto/scadenza, discrepanze.
+// <ReceiptLinesPanel> — righe del ricevimento. V2: revisione SOLO delle
+// eccezioni (review.ts): prima le righe da verificare con il motivo, poi le
+// righe pulite raccolte in un gruppo. Per riga: «Tutta la riga», residuo
+// «ordinato / già arrivato / ancora da ricevere», salvataggio progressivo
+// (all'uscita dal campo) con esito visibile, associazione e cambio prodotto.
+// Nessuna scrittura qui muove stock: tutto resta in bozza fino a
+// «Conferma e aggiorna magazzino».
 // Mobile-first: card per riga; nessuna tabella sotto md.
 // =============================================================================
 
-import { Fragment, useState, useTransition } from 'react';
-import { AlertTriangle, PackagePlus, Save } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { AlertTriangle, CheckCheck, Layers, PackagePlus, Save } from 'lucide-react';
 import { gs1DetailRows } from '@/modules/goods-receipts/gs1';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -17,15 +22,31 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import {
   addManualLineAction,
   createProductFromLineAction,
+  fillWholeLineAction,
   resolveLineProductAction,
   updateLineAction,
 } from '@/modules/goods-receipts/actions';
-import { LINE_STATUS_LABELS, type ReceiptLineView, type ReceiptMode } from '@/modules/goods-receipts/types';
+import {
+  LINE_STATUS_LABELS,
+  type ReceiptDetail,
+  type ReceiptLineView,
+  type ReceiptMode,
+} from '@/modules/goods-receipts/types';
 import type { CatalogProductRef } from '@/modules/goods-receipts/matching';
+import {
+  ISSUE_COPY,
+  newLotLineIds,
+  orderLineResidual,
+  partitionForReview,
+  wholeLineQuantity,
+  type LineIssue,
+  type LineResidual,
+} from '@/modules/goods-receipts/review';
 import { RECEIPT_LINE_BADGE } from '@/lib/status';
 import { IDLE_STATE, UNIT_LABELS, UNIT_SHORT, cn, type ActionState } from '@/lib/utils';
 import { receiptLineFacts } from '@/lib/fact-state';
-import { QuantityFact } from '@/components/ui/QuantityFact';
+import { QuantityFact, formatQuantity } from '@/components/ui/QuantityFact';
+import { useReceiptDraft } from './ReceiptDraftContext';
 import type { UnitOfMeasure } from '@/lib/database.types';
 
 const UNITS: UnitOfMeasure[] = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'];
@@ -36,41 +57,85 @@ export function ReceiptLinesPanel({
   lines,
   catalog,
   editable,
+  orderLines = {},
 }: {
   receiptId: string;
   mode: ReceiptMode;
   lines: ReceiptLineView[];
   catalog: CatalogProductRef[];
   editable: boolean;
+  orderLines?: ReceiptDetail['orderLines'];
 }) {
+  const productUnits = useMemo(() => new Map(catalog.map((p) => [p.id, p.unit] as const)), [catalog]);
+  const review = useMemo(() => partitionForReview(lines, productUnits), [lines, productUnits]);
+  const newLots = useMemo(() => newLotLineIds(lines), [lines]);
+
+  // Residuo per riga d'ordine: somma la bozza di tutte le righe di lotto.
+  const residuals = useMemo(() => {
+    const out = new Map<string, LineResidual | null>();
+    for (const [olId, ol] of Object.entries(orderLines)) {
+      out.set(olId, orderLineResidual(ol, lines.filter((l) => l.orderLineItemId === olId)));
+    }
+    return out;
+  }, [orderLines, lines]);
+
+  const renderRow = (line: ReceiptLineView, issues: LineIssue[]) => (
+    <LineRow
+      key={line.id}
+      line={line}
+      issues={issues}
+      isNewLot={newLots.has(line.id)}
+      residual={line.orderLineItemId && !newLots.has(line.id) ? residuals.get(line.orderLineItemId) ?? null : null}
+      receiptId={receiptId}
+      mode={mode}
+      catalog={catalog}
+      editable={editable}
+    />
+  );
+
   return (
     <section aria-label="Righe del ricevimento" className="bg-surface-2 rounded-lg border border-border shadow-sm">
       <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-divider">
         <h2 className="text-md font-semibold text-ink">Righe</h2>
         <span className="text-xs text-ink-muted">
           {lines.length} rig{lines.length === 1 ? 'a' : 'he'}
+          {editable && lines.length > 0 && (
+            <> · {review.exceptions.length} da verificare · {review.clean.length} pronte</>
+          )}
         </span>
       </header>
 
       {lines.length === 0 ? (
         <EmptyState
           title="Nessuna riga ancora"
-          description="Scansiona i colli con la fotocamera, importa un DDT oppure aggiungi le righe manualmente qui sotto."
+          description="Scansiona i colli, aggiungi le righe a mano qui sotto oppure collega un ordine: le righe attese arrivano dall'ordine."
           bare
         />
+      ) : !editable ? (
+        <ul className="divide-y divide-divider">{lines.map((l) => renderRow(l, []))}</ul>
       ) : (
-        <ul className="divide-y divide-divider">
-          {lines.map((line) => (
-            <LineRow
-              key={line.id}
-              line={line}
-              receiptId={receiptId}
-              mode={mode}
-              catalog={catalog}
-              editable={editable}
-            />
-          ))}
-        </ul>
+        <>
+          {review.exceptions.length > 0 && (
+            <div>
+              <p className="px-4 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-warning-strong">
+                Da verificare · {review.exceptions.length}
+              </p>
+              <ul className="divide-y divide-divider">
+                {review.exceptions.map((e) => renderRow(e.line, e.issues))}
+              </ul>
+            </div>
+          )}
+          {review.clean.length > 0 && (
+            <details open={review.exceptions.length === 0} className="group border-t border-divider">
+              <summary className="flex min-h-[44px] cursor-pointer select-none items-center gap-2 px-4 py-2 text-sm font-medium text-ink">
+                <CheckCheck size={16} aria-hidden="true" className="text-success-strong" />
+                Pronte · {review.clean.length} rig{review.clean.length === 1 ? 'a' : 'he'} come attese
+                <span className="ml-auto text-xs text-ink-muted group-open:hidden">Mostra</span>
+              </summary>
+              <ul className="divide-y divide-divider">{review.clean.map((l) => renderRow(l, []))}</ul>
+            </details>
+          )}
+        </>
       )}
 
       {editable && <AddLineForm receiptId={receiptId} mode={mode} catalog={catalog} />}
@@ -80,31 +145,55 @@ export function ReceiptLinesPanel({
 
 // ─────────────────────────────────────────────────────────────────────────────
 
+type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
+
 function LineRow({
   line,
+  issues,
+  isNewLot,
+  residual,
   receiptId,
   mode,
   catalog,
   editable,
 }: {
   line: ReceiptLineView;
+  issues: LineIssue[];
+  isNewLot: boolean;
+  residual: LineResidual | null;
   receiptId: string;
   mode: ReceiptMode;
   catalog: CatalogProductRef[];
   editable: boolean;
 }) {
+  const draft = useReceiptDraft();
   const [qty, setQty] = useState(String(line.qtyReceived));
   const [lot, setLot] = useState(line.lotNumber ?? '');
   const [expiry, setExpiry] = useState(line.expiryDate ?? '');
-  const [pickedProduct, setPickedProduct] = useState('');
+  const [changeProductOpen, setChangeProductOpen] = useState(false);
   const [discrepancyOpen, setDiscrepancyOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [state, setState] = useState<ActionState>(IDLE_STATE);
+  const [saveState, setSaveState] = useState<SaveState>('idle');
+  const [savedAt, setSavedAt] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const inflight = useRef<{ key: string; promise: Promise<boolean> } | null>(null);
+
+  // Il server ha cambiato la riga (Tutta la riga, scansione, «Segna tutto
+  // arrivato»): riallinea i campi che l'operatore non stava modificando.
+  const [prevLine, setPrevLine] = useState(line);
+  if (prevLine !== line) {
+    if (qty === String(prevLine.qtyReceived)) setQty(String(line.qtyReceived));
+    if (lot === (prevLine.lotNumber ?? '')) setLot(line.lotNumber ?? '');
+    if (expiry === (prevLine.expiryDate ?? '')) setExpiry(line.expiryDate ?? '');
+    setPrevLine(line);
+  }
 
   const facts = receiptLineFacts(line);
   const dirty =
     qty !== String(line.qtyReceived) || lot !== (line.lotNumber ?? '') || expiry !== (line.expiryDate ?? '');
+  const whole = wholeLineQuantity(line);
+  const canFillWhole = editable && !!line.productId && whole !== null && line.qtyReceived < whole;
 
   function run(action: (prev: ActionState, fd: FormData) => Promise<ActionState>, fd: FormData) {
     fd.set('mode', mode);
@@ -112,14 +201,68 @@ function LineRow({
     startTransition(async () => setState(await action(IDLE_STATE, fd)));
   }
 
-  function saveLine() {
+  // Salvataggio progressivo: all'uscita dal campo, con «Salva» e prima della
+  // conferma (flush). Stesso payload in volo → stessa promessa (niente doppioni).
+  const save = useCallback((): Promise<boolean> => {
+    const key = `${qty}|${lot}|${expiry}`;
+    if (inflight.current?.key === key) return inflight.current.promise;
     const fd = new FormData();
+    fd.set('mode', mode);
+    fd.set('receiptId', receiptId);
     fd.set('lineId', line.id);
     fd.set('qtyReceived', qty);
     fd.set('lotNumber', lot);
     fd.set('expiryDate', expiry);
-    run(updateLineAction, fd);
+    setSaveState('saving');
+    const promise = updateLineAction(IDLE_STATE, fd).then((res) => {
+      setState(res);
+      const ok = res.status === 'success';
+      setSaveState(ok ? 'saved' : 'failed');
+      if (ok) setSavedAt(new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }));
+      inflight.current = null;
+      return ok;
+    });
+    inflight.current = { key, promise };
+    return promise;
+  }, [qty, lot, expiry, mode, receiptId, line.id]);
+
+  // Solo le funzioni stabili del contesto nelle dipendenze: l'oggetto `draft`
+  // cambia a ogni modifica del conteggio e farebbe girare gli effetti a vuoto.
+  const { setDirty, registerFlush } = draft;
+  useEffect(() => {
+    setDirty(line.id, dirty);
+  }, [setDirty, line.id, dirty]);
+  useEffect(() => {
+    registerFlush(line.id, save);
+  }, [registerFlush, line.id, save]);
+  useEffect(
+    () => () => {
+      registerFlush(line.id, null);
+      setDirty(line.id, false);
+    },
+    [registerFlush, setDirty, line.id],
+  );
+
+  function onFieldBlur() {
+    if (dirty) void save();
   }
+
+  function fillWhole() {
+    const fd = new FormData();
+    fd.set('lineId', line.id);
+    run(fillWholeLineAction, fd);
+  }
+
+  function associate(productId: string) {
+    if (!productId) return;
+    const fd = new FormData();
+    fd.set('lineId', line.id);
+    fd.set('productId', productId);
+    run(resolveLineProductAction, fd);
+    setChangeProductOpen(false);
+  }
+
+  const showProductPicker = editable && (!line.productId || changeProductOpen) && line.qtyPosted === 0;
 
   return (
     <li
@@ -140,6 +283,7 @@ function LineRow({
               line.productName && line.productName !== line.rawProductName ? `DDT: ${line.rawProductName}` : null,
               line.sku ? `SKU ${line.sku}` : null,
               line.barcode ? `cod. ${line.barcode}` : null,
+              line.lotNumber ? `lotto ${line.lotNumber}` : null,
             ]
               .filter(Boolean)
               .join(' · ') || '—'}
@@ -149,6 +293,37 @@ function LineRow({
           {LINE_STATUS_LABELS[line.lineStatus]}
         </Badge>
       </div>
+
+      {isNewLot && (
+        <p className="flex items-center gap-1.5 text-xs font-medium text-info-strong">
+          <Layers size={14} aria-hidden="true" />
+          Nuovo lotto per la stessa consegna · stessa riga d&apos;ordine
+        </p>
+      )}
+
+      {/* V2: eccezioni della riga, con il motivo e il gesto successivo. */}
+      {editable && issues.length > 0 && (
+        <div className="space-y-1" role="group" aria-label="Da verificare su questa riga">
+          {issues.map((i) => (
+            <p key={i} className="flex items-start gap-1.5 text-xs">
+              <AlertTriangle
+                size={14}
+                aria-hidden="true"
+                className={cn('shrink-0 mt-px', ISSUE_COPY[i].blocking ? 'text-danger' : 'text-warning-strong')}
+              />
+              <span>
+                <strong className={ISSUE_COPY[i].blocking ? 'text-danger' : 'text-warning-strong'}>
+                  {ISSUE_COPY[i].label}.
+                </strong>{' '}
+                <span className="text-ink-muted">
+                  {i === 'discrepancy' && line.discrepancyReason ? `${line.discrepancyReason}. ` : ''}
+                  {ISSUE_COPY[i].hint}
+                </span>
+              </span>
+            </p>
+          ))}
+        </div>
+      )}
 
       {/* V1: atteso / ricevuto (bozza) / registrato come gruppi stabili
           quantità + unità + stato, cifre allineate; prossimo gesto accanto. */}
@@ -178,18 +353,25 @@ function LineRow({
           showDetail={false}
         />
       </div>
-      {line.qtyExpected === null && (
-        <p className="text-xs text-ink-muted">Riga fuori ordine: nessuna quantità attesa.</p>
-      )}
-      {facts.received?.state === 'to_verify' && editable && (
-        <p className="flex items-start gap-1.5 text-xs text-warning-strong">
-          <AlertTriangle size={14} aria-hidden="true" className="shrink-0 mt-px" />
-          <span>
-            {line.discrepancyReason ? <>Discrepanza: {line.discrepancyReason}. </> : null}
-            Se il conteggio è giusto, lascia così: alla conferma entra in magazzino quanto hai ricevuto.
-            Altrimenti correggi «Ricevuto» e salva{line.lineStatus === 'discrepancy' ? '' : ', o segnala la discrepanza'}.
+
+      {/* V2 (UX-04): residuo della riga d'ordine, su tutti i suoi lotti. */}
+      {residual && (
+        <p className="text-xs text-ink-muted">
+          Ordinato <span className="font-mono tnum text-ink">{formatQuantity(residual.ordered)} {UNIT_SHORT[residual.unit]}</span>
+          {' · '}già arrivato <span className="font-mono tnum text-ink">{formatQuantity(residual.alreadyArrived)}</span>
+          {residual.inDraft > 0 && (
+            <>
+              {' · '}in bozza <span className="font-mono tnum text-ink">{formatQuantity(residual.inDraft)}</span>
+            </>
+          )}
+          {' · '}ancora da ricevere{' '}
+          <span className={cn('font-mono tnum', residual.stillToReceive > 0 ? 'text-warning-strong font-semibold' : 'text-success-strong')}>
+            {formatQuantity(residual.stillToReceive)} {UNIT_SHORT[residual.unit]}
           </span>
         </p>
+      )}
+      {line.qtyExpected === null && !isNewLot && (
+        <p className="text-xs text-ink-muted">Riga fuori ordine: nessuna quantità attesa.</p>
       )}
       {!editable && line.discrepancyReason && (
         <p className="text-xs text-danger">Discrepanza: {line.discrepancyReason}</p>
@@ -197,13 +379,15 @@ function LineRow({
 
       {editable && (
         <>
-          {/* matching mancante → risoluzione manuale o creazione prodotto */}
-          {!line.productId && (
+          {/* Associazione (riga non riconosciuta) o cambio prodotto (abbinamento
+              sbagliato): la scelta salva subito, si può rifare finché nulla è a magazzino. */}
+          {showProductPicker && (
             <div className="flex flex-wrap items-end gap-2 rounded-md bg-warning-light px-3 py-2">
               <Select
-                label="Prodotto non riconosciuto — associa dal catalogo"
-                value={pickedProduct}
-                onChange={(e) => setPickedProduct(e.target.value)}
+                label={line.productId ? 'Cambia prodotto' : 'Prodotto non riconosciuto — associa dal catalogo'}
+                value=""
+                onChange={(e) => associate(e.target.value)}
+                disabled={pending}
                 wrapClassName="flex-1 min-w-[200px]"
               >
                 <option value="">Seleziona prodotto…</option>
@@ -213,23 +397,15 @@ function LineRow({
                   </option>
                 ))}
               </Select>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!pickedProduct}
-                loading={pending}
-                onClick={() => {
-                  const fd = new FormData();
-                  fd.set('lineId', line.id);
-                  fd.set('productId', pickedProduct);
-                  run(resolveLineProductAction, fd);
-                }}
-              >
-                Associa
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setCreateOpen(true)}>
-                <PackagePlus size={14} aria-hidden="true" /> Crea prodotto
-              </Button>
+              {line.productId ? (
+                <Button size="sm" variant="ghost" onClick={() => setChangeProductOpen(false)}>
+                  Lascia com&apos;è
+                </Button>
+              ) : (
+                <Button size="sm" variant="ghost" onClick={() => setCreateOpen(true)}>
+                  <PackagePlus size={14} aria-hidden="true" /> Crea prodotto
+                </Button>
+              )}
             </div>
           )}
 
@@ -240,13 +416,33 @@ function LineRow({
               inputMode="decimal"
               value={qty}
               onChange={(e) => setQty(e.target.value)}
+              onBlur={onFieldBlur}
             />
-            <Input label="Lotto" value={lot} onChange={(e) => setLot(e.target.value)} placeholder="—" />
-            <Input label="Scadenza" type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+            <Input label="Lotto" value={lot} onChange={(e) => setLot(e.target.value)} onBlur={onFieldBlur} placeholder="—" />
+            <Input
+              label="Scadenza"
+              type="date"
+              value={expiry}
+              onChange={(e) => setExpiry(e.target.value)}
+              onBlur={onFieldBlur}
+            />
             <div className="flex gap-2">
-              <Button size="sm" variant="secondary" fullWidth disabled={!dirty} loading={pending} onClick={saveLine}>
-                <Save size={14} aria-hidden="true" /> Salva
-              </Button>
+              {canFillWhole && !dirty ? (
+                <Button size="sm" fullWidth loading={pending} onClick={fillWhole}>
+                  Tutta la riga
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  fullWidth
+                  disabled={!dirty}
+                  loading={saveState === 'saving'}
+                  onClick={() => void save()}
+                >
+                  <Save size={14} aria-hidden="true" /> Salva
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="ghost"
@@ -258,17 +454,35 @@ function LineRow({
               </Button>
             </div>
           </div>
+          {line.productId && line.qtyPosted === 0 && !changeProductOpen && (
+            <button
+              type="button"
+              onClick={() => setChangeProductOpen(true)}
+              className="text-xs font-medium text-ink-muted hover:text-ink hover:underline"
+            >
+              Prodotto sbagliato? Cambia prodotto
+            </button>
+          )}
         </>
       )}
 
-      {/* Esito al punto d'azione: cosa è salvato e cosa no. */}
-      {state.status === 'error' && (
-        <p role="alert" className="text-xs text-danger">{state.error}</p>
+      {/* Esito al punto d'azione: Salvataggio… / Salvato / Da ritentare. */}
+      {saveState === 'saving' && (
+        <p role="status" className="text-xs text-ink-muted">Salvataggio…</p>
       )}
-      {state.status === 'success' && !dirty && (
-        <p role="status" className="text-xs text-success-strong">
-          Salvato nella bozza. Entra in magazzino quando confermi il ricevimento.
+      {state.status === 'error' && (
+        <p role="alert" className="text-xs text-danger">
+          {saveState === 'failed' ? 'Da ritentare: non salvato. ' : ''}
+          {state.error}
         </p>
+      )}
+      {state.status === 'success' && !dirty && saveState !== 'saving' && (
+        <p role="status" className="text-xs text-success-strong">
+          Salvato nella bozza{savedAt ? ` alle ${savedAt}` : ''}. Entra in magazzino quando confermi il ricevimento.
+        </p>
+      )}
+      {dirty && saveState !== 'saving' && editable && (
+        <p className="text-xs text-warning-strong">Modifiche non ancora salvate: si salvano quando esci dal campo.</p>
       )}
 
       {/* ── Dati GS1 rilevati (collapsible, leggera; visibile anche da chiusa) ── */}

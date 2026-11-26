@@ -32,12 +32,17 @@ export interface ReceiptListItem {
   linesCount: number;
   receivedCount: number;
   createdAt: string;
+  /** V2: ultimo salvataggio della bozza (testata toccata a ogni modifica di riga). */
+  updatedAt: string;
+  sourceDocumentId: string | null;
   completedAt: string | null;
 }
 
 export interface ReceiptLineView {
   id: string;
   productId: string | null;
+  /** 061: riga d'ordine evasa da questa riga (più righe di lotto possono condividerla). */
+  orderLineItemId: string | null;
   productName: string | null;
   rawProductName: string;
   sku: string | null;
@@ -73,8 +78,29 @@ export interface ReceiptDetail {
   ddtDate: string | null;
   notes: string | null;
   createdAt: string;
+  updatedAt: string;
   completedAt: string | null;
   lines: ReceiptLineView[];
+  /** V2: documento d'origine (DDT foto/PDF) con esito di archiviazione separato. */
+  sourceDocument: ReceiptSourceDocument | null;
+  /** V2: righe dell'ordine collegato (ordinato / già arrivato), per id riga d'ordine. */
+  orderLines: Record<string, ReceiptOrderLine>;
+}
+
+export interface ReceiptSourceDocument {
+  id: string;
+  documentNumber: string | null;
+  /** Path nel bucket; null = il ricevimento esiste ma il file NON è archiviato. */
+  storagePath: string | null;
+  createdAt: string;
+}
+
+export interface ReceiptOrderLine {
+  id: string;
+  ordered: number;
+  /** quantity_received della riga d'ordine: già registrato a magazzino. */
+  received: number;
+  unit: UnitOfMeasure;
 }
 
 export const RECEIPT_STATUS_LABELS: Record<ReceiptStatus, string> = {

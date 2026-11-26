@@ -17,6 +17,14 @@ const nextConfig = {
   // (Next 15: ex `experimental.serverComponentsExternalPackages`.)
   serverExternalPackages: ['pdf-parse'],
 
+  // V2: foto del DDT e PDF arrivano via Server Action. Il limite di default è
+  // 1 MB, sotto qualunque foto da telefono: si allinea al limite del bucket
+  // (10 MB, 031) più il margine del multipart. La validazione vera (magic byte,
+  // dimensione) resta in lib/upload-validation.ts.
+  experimental: {
+    serverActions: { bodySizeLimit: '11mb' },
+  },
+
   // Compressione gzip e header puliti
   compress: true,
   poweredByHeader: false,

@@ -14,6 +14,7 @@ type ReceiptInsert = Database['public']['Tables']['purchase_receipts']['Insert']
 type LineRow = Database['public']['Tables']['purchase_receipt_lines']['Row'];
 type LineInsert = Database['public']['Tables']['purchase_receipt_lines']['Insert'];
 type LineUpdate = Database['public']['Tables']['purchase_receipt_lines']['Update'];
+type OrderLineRow = Database['public']['Tables']['order_line_items']['Row'];
 
 const num = (v: unknown): number => (v == null ? 0 : Number(v));
 const numOrNull = (v: unknown): number | null => (v == null ? null : Number(v));
@@ -22,6 +23,7 @@ function toLineView(l: LineRow, productName: string | null): ReceiptLineView {
   return {
     id: l.id,
     productId: l.product_id,
+    orderLineItemId: l.order_line_item_id ?? null,
     productName,
     rawProductName: l.raw_product_name,
     sku: l.sku,
@@ -156,7 +158,7 @@ export async function listReceipts(
   const supabase = await createClient<Database>();
   let q = supabase
     .from('purchase_receipts')
-    .select('id, mode, status, supplier_id, ddt_number, ddt_date, purchase_order_id, created_at, completed_at')
+    .select('id, mode, status, supplier_id, ddt_number, ddt_date, purchase_order_id, source_document_id, created_at, updated_at, completed_at')
     .eq('organization_id', orgId)
     .order('created_at', { ascending: false })
     .limit(200);
@@ -200,6 +202,8 @@ export async function listReceipts(
     linesCount: counts.get(r.id)?.total ?? 0,
     receivedCount: counts.get(r.id)?.received ?? 0,
     createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    sourceDocumentId: r.source_document_id,
     completedAt: r.completed_at,
   }));
 }
@@ -208,7 +212,7 @@ export async function getReceiptDetail(id: string): Promise<ReceiptDetail> {
   const supabase = await createClient<Database>();
   const receipt = await getReceiptRow(id);
 
-  const [linesRes, supplierRes] = await Promise.all([
+  const [linesRes, supplierRes, docRes, orderLinesRes] = await Promise.all([
     supabase
       .from('purchase_receipt_lines')
       .select('*')
@@ -222,9 +226,34 @@ export async function getReceiptDetail(id: string): Promise<ReceiptDetail> {
           .eq('id', receipt.supplier_id)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
+    receipt.source_document_id
+      ? supabase
+          .from('commercial_documents')
+          .select('id, document_number, storage_path, created_at')
+          .eq('id', receipt.source_document_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    receipt.purchase_order_id
+      ? supabase
+          .from('order_line_items')
+          .select('id, quantity_ordered, quantity_received, unit')
+          .eq('purchase_order_id', receipt.purchase_order_id)
+      : Promise.resolve({ data: [] as { id: string; quantity_ordered: number; quantity_received: number | null; unit: OrderLineRow['unit'] }[], error: null }),
   ]);
   if (linesRes.error) throw mapSupabaseError(linesRes.error);
   if (supplierRes.error) throw mapSupabaseError(supplierRes.error);
+  if (docRes.error) throw mapSupabaseError(docRes.error);
+  if (orderLinesRes.error) throw mapSupabaseError(orderLinesRes.error);
+
+  const orderLines: ReceiptDetail['orderLines'] = {};
+  for (const ol of orderLinesRes.data ?? []) {
+    orderLines[ol.id] = {
+      id: ol.id,
+      ordered: num(ol.quantity_ordered),
+      received: num(ol.quantity_received),
+      unit: ol.unit,
+    };
+  }
 
   const lines = linesRes.data ?? [];
   const productIds = [...new Set(lines.map((l) => l.product_id).filter((p): p is string => !!p))];
@@ -260,8 +289,18 @@ export async function getReceiptDetail(id: string): Promise<ReceiptDetail> {
     ddtDate: receipt.ddt_date,
     notes: receipt.notes,
     createdAt: receipt.created_at,
+    updatedAt: receipt.updated_at,
     completedAt: receipt.completed_at,
     lines: lines.map((l) => toLineView(l, l.product_id ? productName.get(l.product_id) ?? null : null)),
+    sourceDocument: docRes.data
+      ? {
+          id: docRes.data.id,
+          documentNumber: docRes.data.document_number,
+          storagePath: docRes.data.storage_path,
+          createdAt: docRes.data.created_at,
+        }
+      : null,
+    orderLines,
   };
 }
 

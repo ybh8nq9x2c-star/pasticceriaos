@@ -83,6 +83,7 @@ Queste regole sono **imposte dal DB** (trigger, CHECK, RPC, RLS), non solo dal c
 | "Il portale fornitore è il workspace fornitore" | Sono due superfici diverse: workspace = account+RLS su `marketplace_orders`; portale = link JWT su `purchase_orders` legacy. |
 | "FEFO = il sistema consuma i lotti in scadenza" | FEFO oggi è **visibilità+suggerimento**; il consumo per lotto non esiste (i lotti tracciano l'ingresso). |
 | "Se l'evento POS fallisce, la vendita è persa" | L'evento resta in `pos_events` con l'errore; il **replay** è idempotente. |
+| "La foto del DDT carica il magazzino" (V2) | La foto (o il PDF) apre solo la **bozza** e archivia il documento: niente lettura automatica dalla foto, nessun movimento. Lo stock cambia solo con «Conferma e aggiorna magazzino» (`complete_purchase_receipt`). L'archiviazione ha un esito proprio: se fallisce il ricevimento esiste comunque e si riallega il file. |
 | "Ricevere due volte raddoppia lo stock" | Impossibile per costruzione: delta-posting (`qty_received − qty_posted`) e UNIQUE sul PO specchio. |
 
 ---

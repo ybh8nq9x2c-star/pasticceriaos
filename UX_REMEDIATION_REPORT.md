@@ -266,3 +266,77 @@ VOL-0 (glossario «Registrato / Atteso / Da verificare» ed «Esito di invio»),
 - il «✓» dei passi completati nello stepper ordine è bianco su `success` (2,87:1 in chiaro): è un glifo con
   l'etichetta del passo accanto in `success-strong`, non un testo informativo. Lasciato com'è, da rivedere in
   S3 con il redesign.
+
+## V2 — Capture-first sul ricevimento
+
+Branch `security/audit-2026-11`, un commit `fix(V2)`. **Nessuna migration e nessuna nuova RPC**: tutto passa
+da letture/scritture già consentite (RLS per org, trigger 061 sul collegamento riga d'ordine) e il carico resta
+solo `complete_purchase_receipt`. **ADR 006 proposto** (non implementato) per il limite residuo dei lotti
+multipli. La 066 resta libera. L'esclusione dei lotti scaduti dal FEFO (`post_production_items`, 063 ~129) **non**
+è in V2: passa a V5 insieme all'ADR 006, se approvato. Gate: `typecheck` ✓ · `test` **469/469** ✓ (+40) ·
+`build` ✓ · `lint` sui file toccati: 0 errori (resta un warning preesistente, `ReceiptMode` inutilizzato in
+`goods-receipts/service.ts`). `test:sql`: non serve, SQL non toccato.
+
+| Punto | Esito | Evidenza |
+|---|---|---|
+| 1. Tre ingressi alla stessa bozza | **fatto** | `CaptureEntries` (`components/receipts/NewReceiptForms.tsx`) nella lista ricevimenti (compatta) e in «Nuovo» (con ordine e fornitore). Ingressi: «Scatta DDT» (`accept="image/*" capture="environment"`), «Carica PDF» (flusso `pdf-text`), «Scansiona lotto» (crea la bozza e porta allo scanner), più «Scegli file» (foto o PDF). Il file parte appena scelto. Service `acquireDocument`: prima nasce la bozza (dall'ordine con `open_receipt_for_order`, altrimenti libera), poi si archivia il file come `commercial_documents` (`delivery_note`) collegato con `source_document_id`. Il PDF senza ordine usa `importDdt`; il PDF su ordine appoggia le righe lette alle righe attese (`ddt-merge.ts`, niente righe parallele). La foto non viene letta (**niente OCR**): le righe arrivano dall'ordine, dallo scanner o a mano. Il dettaglio ricevimento ha «Scatta DDT / Scegli file» anche per le bozze nate da ordine o scanner. Portale fornitore invariato (`PortalOrderActions.tsx`). `archiveStaleDraftReceipts` non archivia più una bozza con documento ma senza righe. Server Action fino a 11 MB (`next.config.mjs`): il default di 1 MB rifiutava qualunque foto da telefono, e anche i PDF sopra 1 MB. |
+| 2. Ricevuta di acquisizione e archiviazione separata | **fatto** | All'arrivo da cattura (`?acquired=photo\|pdf`) il dettaglio mostra «Documento acquisito · N righe da verificare» (N = eccezioni reali da `review.ts`), cosa è stato letto e l'esito «Archiviazione: file conservato / non riuscita». L'esito si ricava dal **dato** (`storage_path` nullo sul documento), quindi resta visibile anche a una riapertura successiva: il riquadro «Documento di consegna» mostra archiviato / non riuscito / nessuno. Con l'archiviazione fallita il ricevimento esiste e c'è **«Riallega il file»** (`attachReceiptDocument`, che qui solleva l'errore perché è il tentativo esplicito). Un file **non valido** invece è rifiutato subito (`assertValidUpload`) e non diventa un «archivio fallito». |
+| 3. Revisione solo delle eccezioni | **fatto** | `modules/goods-receipts/review.ts` (puro, testato) classifica: prodotto da associare, unità incompatibile (P0212, bloccante), più/meno dell'atteso, non arrivata, lotto senza scadenza / scadenza senza lotto, discrepanza. `ReceiptLinesPanel` mostra prima «Da verificare · N», con motivo e gesto per riga, poi «Pronte · M» raccolte in un gruppo chiuso. Per riga: **«Tutta la riga»** (`fillWholeLine`, solo bozza), residuo **«Ordinato / già arrivato / in bozza / ancora da ricevere»** sommato su tutti i lotti della riga d'ordine (`orderLineResidual`, letture `order_line_items`), «Cambia prodotto» finché nulla è a magazzino (correzione diretta dell'abbinamento sbagliato, UX-04), associazione al cambio della selezione. Salvataggio **all'uscita dal campo** con «Salvataggio… / Salvato alle hh:mm / Da ritentare». **Invariante:** nessun movimento prima di «Conferma e aggiorna magazzino». «Ricevuto tutto» (che contabilizzava subito) diventa **«Segna tutto arrivato»** (`fillAllExpected`, solo bozza). La conferma prima salva le righe con modifiche in sospeso (`ReceiptDraftContext.flushAll`), e se un salvataggio fallisce si ferma («il magazzino non è cambiato»): così la conferma lavora sulla versione salvata (UX-04). Il riepilogo dell'effetto (righe che entrano, righe che restano da ricevere, righe bloccanti con «Vai alla riga») sta sempre sopra il bottone. **Il dialog «Registra carico parziale» è stato tolto**: il riepilogo ha lo stesso contenuto ed è visibile prima del tap. |
+| 4. Scanner | **fatto** (con limite → ADR 006) | Client (`ScannerPanel`): ogni lettura imposta lotto, scadenza e quantità **solo** dalla lettura corrente, e «Annulla» azzera tutto. Una lettura senza lotto non eredita più il lotto precedente né uno digitato. Server (`registerScan` + `scan-target.ts`): stessa riga per prodotto+lotto; collo con lotto su riga attesa vuota → **la riga attesa prende il lotto** (niente seconda riga); lotto diverso → riga «**Nuovo lotto per la stessa consegna**» con lo **stesso `order_line_item_id`** (la RPC evade quella riga) e atteso del gruppo ridistribuito (`rebalanceGroupExpected`, totale invariato), così la riga principale non resta parziale per finta. L'esito lo dice nel pannello, con «Vai alla riga», e la riga lo mostra. **Limite:** se la riga principale è già stata contabilizzata come parziale in una conferma precedente, il suo `line_status` non si ricalcola senza un nuovo delta → [ADR 006](docs/adr/006-receipt-lot-lines-per-order-line.md) propone la 066 (stato per riga d'ordine). |
+| 5. Bozza riprendibile in Oggi | **fatto** (minimo) | Sezione «Da riprendere» in `app/(main)/dashboard/page.tsx`, sopra «Richiede attenzione»: oggetto («Ricevimento · fornitore · DDT»), «Salvato oggi alle 07:43 / ieri / gg/mm» (ora di Roma), avanzamento righe e **«Riprendi»** (≥44 px). Logica pura in `lib/resume-queue.ts` (test). L'ultimo salvataggio è `purchase_receipts.updated_at`, che ora viene aggiornato a ogni modifica di riga (`touchReceipt`). La bozza nata dalla foto compare anche senza righe. L'avviso «non contabilizzati >2h» resta com'era. Coda completa con proprietario: V7. |
+| 6. Validazione upload | **fatto** | `lib/upload-validation.ts`, puro: magic byte (PDF `%PDF-`, JPEG `FF D8 FF`, PNG, WebP `RIFF…WEBP`), tipo dichiarato vuoto → rifiuto, dichiarato ≠ contenuto → rifiuto, SVG/HTML/XML rifiutati sia dal tipo sia dal contenuto (anche dopo BOM o spazi), massimo 10 MB (= bucket 031), estensione e content-type dal contenuto e non dal nome file. Usata da `lib/storage.ts` (bakery: documenti e ricevimenti) e dal **portale fornitore** (`modules/portal/service.ts`), che prima accettava qualunque tipo e usava l'estensione del client. Test: `lib/__tests__/upload-validation.test.ts` (12). |
+| 7. Stima pilota OCR | **fatto** (solo documento) | [`docs/ocr-pilot-estimate.md`](docs/ocr-pilot-estimate.md): approccio (B modello visivo con output JSON validato, con fallback A OCR di testo + `parseDdtText`), costi da fonti pubbliche con data (Claude ~$0,0007–0,03 a DDT secondo il modello; Document AI OCR $0,0015 a pagina; Textract da verificare sulla pagina ufficiale), metodo di misura, rischi (privacy, EXIF/GPS nelle foto archiviate, prompt injection dal documento) e decisioni da chiedere. Quattro DDT sintetici con verità attesa in [`docs/ocr-pilot/ddt-sintetici.md`](docs/ocr-pilot/ddt-sintetici.md), compreso un caso di prompt injection. |
+
+**Conteggio interazioni (statico, sul codice).** Si conta come nell'audit: tocco o focus su un campo (con la
+digitazione), scelta da un picker; il salvataggio all'uscita dal campo non è un'interazione.
+
+- **T3 · PDF dalla lista, un prodotto non riconosciuto, unità compatibile: 5** (era 7, obiettivo ≤5 ✓).
+  1 «Carica PDF» (lista) → 2 scelta del file (parte da solo, ricevuta di acquisizione) → 3 scelta del prodotto
+  sulla riga da associare (associa subito) → 4 «Segna tutto arrivato» → 5 «Conferma e aggiorna magazzino».
+  Condizioni: le altre righe sono riconosciute e la consegna coincide con il DDT.
+- **T2 · dal dettaglio ordine, 4 righe, 2 parziali e un lotto: 8** (era 13, obiettivo ≤8 ✓).
+  1 «Ricevi merce» → 2–3 «Tutta la riga» sulle due righe complete → 4–5 quantità contata sulle due parziali →
+  6–7 lotto e scadenza sulla riga col lotto → 8 «Conferma e aggiorna magazzino» (salva la riga ancora in
+  modifica e contabilizza; niente dialog).
+- **Foto → bozza:** «Scatta DDT» → scatto → conferma della fotocamera del sistema = 3 interazioni fino alla
+  ricevuta di acquisizione. Poi le righe seguono T2 (da ordine) o lo scanner.
+
+**Verifica d'uscita del benchmark (S2).** Foto, file e scanner arrivano alla stessa bozza durevole (in Oggi
+compare «Riprendi»), e le quantità si confermano a parte, con un solo gesto che muove lo stock: **soddisfatta
+nel codice**. T3 ≤5 e T2 ≤8: **soddisfatte nel conteggio statico**.
+
+**ADR:** [006](docs/adr/006-receipt-lot-lines-per-order-line.md), **proposto, da approvare**. È la 066 per lo
+stato del ricevimento calcolato per riga d'ordine. Facoltativamente può includere l'esclusione dei lotti
+scaduti dal FEFO.
+
+**Altre note.**
+- `lib/database.types.ts`: ho aggiunto a mano `purchase_receipt_lines.order_line_item_id`, colonna che esiste
+  già dalla 061 ma mancava dai tipi. Il file è tenuto a mano nonostante l'intestazione «generato».
+- Il «Ricevuto» in un tap dalla lista ordini (`OrderReceiveSheet` → `receiveOrderInFull`) contabilizza ancora
+  direttamente, dietro il suo foglio di conferma esplicito («Conferma ricezione»). È un flusso separato e non
+  l'ho toccato.
+- Se una sessione d'ordine ha già un documento d'origine, un secondo DDT caricato sulla stessa sessione viene
+  archiviato e letto (righe unite), ma resta collegato solo all'ordine, non al ricevimento.
+
+**Test e2e (selettori aggiornati, non eseguiti):** `80-goods-receipts.spec.ts` GR1 («Carica PDF» al posto di
+`input[name=file]` + «Importa e crea ricevimento»; attende la ricevuta di acquisizione), GR2 (niente bottone
+«Associa»), GR4 (niente dialog dopo la conferma). `40-faseD-ricezione.spec.ts` D25: era già disallineato
+(cercava un link `/receipts/new?order=` e «Completa ricevimento», che non esistono più); ora usa il bottone
+«Ricevi merce», il salvataggio all'uscita dal campo e «Conferma e aggiorna magazzino».
+
+**Manuale:** VOL-2 §2.1 (Da riprendere) e §2.8 (ricevimento capture-first), VOL-7 (giro «Arriva il
+corriere»), VOL-0 (falsa credenza «la foto carica il magazzino»), VOL-4 §4.4 e documenti.
+`modules/goods-receipts/AGENTS.md` aggiornato con i nuovi file.
+
+**Non verificato:**
+- niente è stato eseguito nel browser. Mancano: comportamento di `capture="environment"` su iOS/Android, foto
+  reali da 3–8 MB attraverso la Server Action, flusso foto → bozza → ripresa da Oggi;
+- revisione visiva nei due temi e a 360/768/1440 px: tre ingressi in colonna a 360 px, gruppo «Pronte»,
+  riepilogo sticky sopra la tab bar;
+- concorrenza: due salvataggi della stessa riga (uscita dal campo e conferma) sono deduplicati sul client, ma
+  due operatori sulla stessa riga restano «ultima scrittura vince», come prima;
+- la ridistribuzione dell'atteso tra lotti è coperta da test puri, non da un test SQL contro la RPC. Il caso
+  di due conferme separate è il limite descritto nell'ADR 006;
+- le query nuove (documento d'origine e `order_line_items` nel dettaglio, `updated_at` in lista) sono coperte
+  da typecheck e build, non eseguite contro un database;
+- accuratezza e costi dell'OCR: sono stime da listino, niente è stato misurato.

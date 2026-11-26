@@ -204,6 +204,8 @@ export async function patchDocument(
     purchaseOrderId?: string | null;
     supplierId?: string | null;
     matchedAt?: string | null;
+    /** V2: riallegare il file a un documento il cui archivio era fallito. */
+    storagePath?: string | null;
   },
 ): Promise<void> {
   const supabase = await createClient();
@@ -214,6 +216,7 @@ export async function patchDocument(
       purchase_order_id: fields.purchaseOrderId,
       supplier_id:       fields.supplierId,
       matched_at:        fields.matchedAt,
+      storage_path:      fields.storagePath,
     })
     .eq('id', id);
   if (error) throw mapSupabaseError(error);

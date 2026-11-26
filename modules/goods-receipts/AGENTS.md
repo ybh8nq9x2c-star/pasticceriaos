@@ -6,8 +6,8 @@
 
 ## Cosa fa
 
-Sessione di ricevimento assistita: **scanner barcode**, **import DDT (PDF)**, o
-inserimento manuale → matching sul catalogo dell'org → completamento che contabilizza
+Sessione di ricevimento assistita: **foto del DDT** (archiviata, niente OCR), **scanner barcode**,
+**import DDT (PDF)** o inserimento manuale — V2: tre ingressi alla stessa bozza (`acquireDocument`) → matching sul catalogo dell'org → completamento che contabilizza
 lo stock. Supporta fornitori **connessi BakeryOs** e **fornitori esterni** (la bakery
 compra anche da chi non usa BakeryOs).
 
@@ -57,6 +57,9 @@ Annullamento consentito solo se nessuna riga ha `qty_posted > 0` (altrimenti ser
 | `ddt-parser.ts` | Parsing testo DDT → righe. Best-effort, accumula `warnings`. Test dedicato. |
 | `pdf-text.ts` | `extractPdfText(file: File)` via `pdf-parse`. **`server-only`**. ⚠️ vedi sotto. |
 | `actions.ts` | `'use server'`, thin; `revalidateReceipt` rinfresca anche `/inventory*`. |
+| `scan-target.ts` | V2: dove va una scansione (stessa riga / riga attesa prende il lotto / nuovo lotto sulla stessa riga d'ordine) + ridistribuzione dell'atteso tra lotti. Puro, testato. Limite residuo in [ADR 006](../../docs/adr/006-receipt-lot-lines-per-order-line.md). |
+| `review.ts` | V2: eccezioni prima del carico (`partitionForReview`), residuo per riga d'ordine, «Tutta la riga». Puro, testato; stessa semantica per UI e service. |
+| `ddt-merge.ts` | V2: PDF caricato su una sessione d'ordine → righe attese, senza righe parallele. Puro, testato. |
 
 ## ⚠️ Trappole runtime (già costate deploy)
 

@@ -157,15 +157,9 @@ test('D25-27 · ordine → Ricevi merce → preview editabile → conferma (no p
   // 3) La CTA legacy "Segna come ricevuto" NON deve più esistere; la nuova
   //    "Ricevi merce" deve puntare al deep-link del goods receipt engine.
   await expect(page.getByRole('button', { name: 'Segna come ricevuto' })).toHaveCount(0);
-  const cta = page.getByRole('link', { name: /Ricevi merce/ });
-  await expect(cta).toBeVisible();
-  expect(await cta.getAttribute('href')).toMatch(/\/receipts\/new\?order=[0-9a-f-]+/);
-  await cta.click();
-  await page.waitForURL(/\/receipts\/new\?order=/);
-  await expect(page.getByText(/Ricevimento collegato all'ordine/)).toBeVisible();
-
-  // 4) Crea il receipt: preview EDITABILE con righe precompilate dall'ordine.
-  await page.getByRole('button', { name: 'Crea ricevimento' }).click();
+  // V2: "Ricevi merce" è un'azione (un tap): apre o riprende la bozza dell'ordine
+  //    e atterra sul dettaglio con le righe dal residuo.
+  await page.getByRole('button', { name: /Ricevi merce/ }).first().click();
   await page.waitForURL(/\/receipts\/[0-9a-f-]+/, { timeout: 45_000 });
   await expect(page.getByText(/Atteso/).first()).toBeVisible();
   const righe = page.locator('section[aria-label="Righe del ricevimento"] li');
@@ -179,13 +173,13 @@ test('D25-27 · ordine → Ricevi merce → preview editabile → conferma (no p
   await page.goBack();
 
   // 6) Correggi il ricevuto reale (7 < 10 atteso = collo mancante) → parziale.
+  //    V2: si salva uscendo dal campo; la conferma salva comunque le righe in sospeso.
   await righe.first().getByLabel(/^Ricevuto/).fill('7');
-  await righe.first().getByRole('button', { name: 'Salva' }).click();
-  await page.waitForTimeout(2000);
+  await righe.first().getByLabel(/^Ricevuto/).blur();
+  await expect(page.getByText(/Salvato nella bozza/).first()).toBeVisible({ timeout: 30_000 });
 
-  // 7) Conferma esplicita: SOLO ORA si contabilizza (carico parziale).
-  await page.getByRole('button', { name: /Completa ricevimento/ }).click();
-  await page.getByRole('button', { name: 'Registra carico parziale' }).click();
+  // 7) Conferma esplicita: SOLO ORA si contabilizza (carico parziale), un tap.
+  await page.getByRole('button', { name: /Conferma e aggiorna magazzino/ }).click();
   await expect(
     page.getByText(/Carico parziale registrato|magazzino aggiornato/),
   ).toBeVisible({ timeout: 45_000 });

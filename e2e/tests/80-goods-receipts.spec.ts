@@ -23,10 +23,11 @@ test.describe('bakery — import DDT e conferma', () => {
     await gotoTimed(page, '/receipts/new', 'nuovo ricevimento bakery');
     // Il DDT realistico generato dall'audit è in e2e/artifacts.
     const pdf = path.resolve(__dirname, '..', 'artifacts', 'DDT-2026-0142.pdf');
-    await page.locator('input[name="file"]').setInputFiles(pdf);
-    await page.getByRole('button', { name: /Importa e crea ricevimento/ }).click();
-    await page.waitForURL(/\/receipts\/[0-9a-f-]+/, { timeout: 60_000 });
-    await expect(page.getByText(/Atteso|Bozza/).first()).toBeVisible();
+    // V2: «Carica PDF» parte appena scelto il file (niente bottone «Importa»).
+    await page.getByLabel('Carica PDF').setInputFiles(pdf);
+    await page.waitForURL(/\/receipts\/[0-9a-f-]+\?acquired=pdf/, { timeout: 60_000 });
+    await expect(page.getByText(/Documento acquisito · \d+ righ/)).toBeVisible();
+    await expect(page.getByText(/Archiviazione: /)).toBeVisible();
     await snap(page, 'GR1-receipt-da-ddt');
 
     // righe lette dal parser visibili
@@ -49,9 +50,9 @@ test.describe('bakery — import DDT e conferma', () => {
     await snap(page, 'GR2-codice-sconosciuto');
 
     // associa dal catalogo dalla riga pending
+    // V2: la scelta del prodotto associa subito (niente bottone «Associa»).
     const select = page.getByLabel(/associa dal catalogo/i).first();
     await select.selectOption({ index: 1 });
-    await page.getByRole('button', { name: 'Associa', exact: true }).first().click();
     await expect(page.getByText('Riconosciuto').first()).toBeVisible({ timeout: 30_000 });
     await snap(page, 'GR2-associato');
   });
@@ -100,13 +101,9 @@ test.describe('supplier — ingresso merce da produttore esterno', () => {
     await page.getByRole('button', { name: 'Crea e associa' }).click();
     await expect(page.getByText('Riconosciuto').first()).toBeVisible({ timeout: 30_000 });
 
-    // W7: il bottone si chiama "Conferma e aggiorna magazzino" (W4); su un esito
-    // parziale/con discrepanze compare un ConfirmDialog da confermare.
+    // V2: un solo tap su "Conferma e aggiorna magazzino": il riepilogo dell'effetto
+    // è già visibile sopra il bottone, niente dialog di conferma in più.
     await page.getByRole('button', { name: /Conferma e aggiorna magazzino/ }).click();
-    const dialogConfirm = page.getByRole('button', { name: /Completa con discrepanze|Registra carico parziale/ });
-    if (await dialogConfirm.isVisible({ timeout: 3_000 }).catch(() => false)) {
-      await dialogConfirm.click();
-    }
     await expect(
       page.getByText(/magazzino aggiornato|Carico parziale|discrepanze/),
     ).toBeVisible({ timeout: 45_000 });

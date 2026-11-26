@@ -950,6 +950,8 @@ export interface Database {
           id: string;
           receipt_id: string;
           product_id: string | null;
+          /** 061: riga d'ordine evasa da questa riga. */
+          order_line_item_id: string | null;
           raw_product_name: string;
           sku: string | null;
           barcode: string | null;
@@ -976,6 +978,8 @@ export interface Database {
           id?: string;
           receipt_id: string;
           product_id?: string | null;
+          /** 061: riga d'ordine evasa da questa riga. */
+          order_line_item_id?: string | null;
           raw_product_name: string;
           sku?: string | null;
           barcode?: string | null;
@@ -1000,6 +1004,8 @@ export interface Database {
         };
         Update: {
           product_id?: string | null;
+          /** 061: riga d'ordine evasa da questa riga. */
+          order_line_item_id?: string | null;
           raw_product_name?: string;
           sku?: string | null;
           barcode?: string | null;

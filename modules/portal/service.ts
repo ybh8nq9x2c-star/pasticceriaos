@@ -11,6 +11,7 @@ import { verifySupplierToken, type SupplierTokenPayload } from '@/lib/supplier-t
 import { createAdminClient } from '@/lib/supabase/admin';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import type { OrderStatus, UnitOfMeasure, DocumentType } from '@/lib/database.types';
+import { inspectUpload } from '@/lib/upload-validation';
 
 export interface PortalContext extends SupplierTokenPayload {
   supplierName: string;
@@ -280,13 +281,15 @@ export async function portalUploadDocument(
   // Upload file (opzionale ma raccomandato)
   let storagePath: string | null = null;
   if (input.file && input.file.size > 0) {
-    if (input.file.size > 10 * 1024 * 1024) throw new BusinessRuleError('File troppo grande (max 10MB).');
-    const ext = (input.file.name.split('.').pop() ?? 'pdf').toLowerCase();
-    storagePath = `${ctx.organizationId}/${input.documentType}/${Date.now()}-portal.${ext}`;
+    // V2: stessa validazione dal contenuto (magic byte) del lato bakery:
+    // niente tipo vuoto, niente SVG/HTML, estensione dal contenuto reale.
+    const verdict = await inspectUpload(input.file);
+    if (!verdict.ok) throw new BusinessRuleError(verdict.message);
+    storagePath = `${ctx.organizationId}/${input.documentType}/${Date.now()}-portal.${verdict.extension}`;
     const bucket = process.env.SUPABASE_STORAGE_BUCKET ?? 'commercial-documents';
     const { error: upErr } = await db.storage
       .from(bucket)
-      .upload(storagePath, input.file, { contentType: input.file.type || 'application/pdf', upsert: false });
+      .upload(storagePath, input.file, { contentType: verdict.type, upsert: false });
     if (upErr) throw new BusinessRuleError(`Upload fallito: ${upErr.message}`);
   }
 

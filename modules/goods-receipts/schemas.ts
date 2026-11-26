@@ -29,6 +29,22 @@ export const importDdtSchema = z.object({
   supplierId: z.string().uuid('Fornitore non valido').nullish().or(z.literal('')),
 });
 
+// V2 — capture-first: foto o PDF del DDT sulla stessa bozza.
+export const acquireDocumentSchema = z.object({
+  mode: z.enum(['supplier', 'bakery']),
+  kind: z.enum(['photo', 'pdf']),
+  supplierId: z.string().uuid('Fornitore non valido').nullish().or(z.literal('')),
+  purchaseOrderId: z.string().uuid('Ordine non valido').nullish().or(z.literal('')),
+});
+
+export const attachDocumentSchema = z.object({
+  receiptId: z.string().uuid(),
+});
+
+export const fillLineSchema = z.object({
+  lineId: z.string().uuid(),
+});
+
 export const addLineSchema = z.object({
   receiptId: z.string().uuid(),
   productId: z.string().uuid().nullish().or(z.literal('')),

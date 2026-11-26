@@ -4,7 +4,7 @@
 // =============================================================================
 
 import Link from 'next/link';
-import { FileUp, PackagePlus, ScanLine, Inbox } from 'lucide-react';
+import { PackagePlus, ScanLine, Inbox, FileCheck2, FileWarning, FileQuestion } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { ButtonLink } from '@/components/ui/Button';
@@ -12,7 +12,9 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ScannerPanel } from './ScannerPanel';
 import { ReceiptLinesPanel } from './ReceiptLinesPanel';
 import { CompleteReceiptBar } from './CompleteReceiptBar';
-import { ImportDdtCard, NewReceiptForm } from './NewReceiptForms';
+import { AttachDocumentForm, CaptureEntries, NewReceiptForm } from './NewReceiptForms';
+import { ReceiptDraftProvider } from './ReceiptDraftContext';
+import { partitionForReview } from '@/modules/goods-receipts/review';
 import * as service from '@/modules/goods-receipts/service';
 import {
   RECEIPT_STATUS_BADGE,
@@ -69,18 +71,17 @@ export async function ReceiptsIndexView({
         title="Ricevimenti merce"
         subtitle="Scan, DDT e conferme: l'unico ingresso a magazzino."
         actions={
-          <div className="flex gap-2">
-            <ButtonLink href={`${base}/new`} variant="secondary" size="sm">
-              <FileUp size={16} aria-hidden="true" />
-              <span className="hidden sm:inline">Importa DDT</span>
-            </ButtonLink>
-            <ButtonLink href={`${base}/new`} size="sm">
-              <PackagePlus size={16} aria-hidden="true" />
-              <span className="hidden sm:inline">Nuovo ricevimento</span>
-            </ButtonLink>
-          </div>
+          <ButtonLink href={`${base}/new`} variant="secondary" size="sm">
+            <PackagePlus size={16} aria-hidden="true" />
+            <span className="hidden sm:inline">Da ordine o a mano</span>
+          </ButtonLink>
         }
       />
+
+      {/* V2: i tre ingressi direttamente dalla lista (T3: un tap in meno). */}
+      <div className="mb-5">
+        <CaptureEntries mode={mode} compact />
+      </div>
 
       {/* Tabs + filtri */}
       <div className="flex flex-wrap items-center gap-2 mb-4">
@@ -209,7 +210,7 @@ export async function ReceiptNewView({
       </div>
       <PageHeader
         title="Nuovo ricevimento"
-        subtitle="Importa il DDT del fornitore oppure crea il ricevimento e scansiona la merce."
+        subtitle="Fotografa o carica il DDT, oppure scansiona i colli: tutto finisce nella stessa bozza."
       />
       {initialOrder && (
         <p role="status" className="mb-4 rounded-md bg-info-light px-3 py-2 text-sm text-info-strong">
@@ -223,8 +224,13 @@ export async function ReceiptNewView({
           Puoi creare un ricevimento libero qui sotto.
         </p>
       )}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-        <ImportDdtCard mode={mode} suppliers={suppliers} />
+      <div className="space-y-4">
+        <CaptureEntries
+          mode={mode}
+          suppliers={suppliers}
+          orders={orders}
+          initialOrderId={initialOrder?.id}
+        />
         <NewReceiptForm
           mode={mode}
           suppliers={suppliers}
@@ -241,11 +247,14 @@ export async function ReceiptNewView({
 export async function ReceiptDetailView({
   mode,
   id,
-  importedSummary,
+  acquired,
+  linesRead,
 }: {
   mode: ReceiptMode;
   id: string;
-  importedSummary?: string;
+  /** V2: arrivo dalla cattura (foto/PDF) → ricevuta di acquisizione. */
+  acquired?: 'photo' | 'pdf';
+  linesRead?: number;
 }) {
   const [receipt, catalog] = await Promise.all([
     service.getReceipt(id),
@@ -253,6 +262,15 @@ export async function ReceiptDetailView({
   ]);
   const base = basePath(mode);
   const editable = ['draft', 'expected', 'partial'].includes(receipt.status);
+  const review = partitionForReview(receipt.lines, new Map(catalog.map((p) => [p.id, p.unit] as const)));
+  const doc = receipt.sourceDocument;
+  const archived = !!doc?.storagePath;
+  const lastSaved = new Date(receipt.updatedAt).toLocaleString('it-IT', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto space-y-4">
@@ -268,6 +286,7 @@ export async function ReceiptDetailView({
           receipt.ddtNumber ? `DDT ${receipt.ddtNumber}` : null,
           receipt.ddtDate ? formatDateShort(receipt.ddtDate) : null,
           receipt.supplier?.type === 'bakeryos_connected' ? 'Fornitore connesso BakeryOs' : null,
+          editable ? `Bozza salvata · ${lastSaved}` : null,
         ]
           .filter(Boolean)
           .join(' · ') || undefined}
@@ -278,14 +297,62 @@ export async function ReceiptDetailView({
         }
       />
 
-      {importedSummary && (
-        <p role="status" className="rounded-md bg-info-light px-3 py-2 text-sm text-info-strong animate-state-fade">
-          DDT importato: {importedSummary}
-        </p>
+      {/* V2 — ricevuta di acquisizione: cosa è salvato, cosa c'è da verificare,
+          e l'esito di archiviazione SEPARATO (il ricevimento esiste comunque). */}
+      {acquired && (
+        <div role="status" className="rounded-md border border-border bg-info-light px-3 py-2.5 text-sm text-info-strong animate-state-fade space-y-1">
+          <p className="font-semibold">
+            Documento acquisito · {review.exceptions.length} rig{review.exceptions.length === 1 ? 'a' : 'he'} da verificare
+          </p>
+          <p>
+            {acquired === 'photo'
+              ? 'Foto del DDT salvata sulla bozza. Le righe non si leggono dalla foto: arrivano dall\'ordine, dallo scanner o le aggiungi a mano.'
+              : linesRead && linesRead > 0
+                ? `${linesRead} righe lette dal PDF. Le quantità sono una proposta: controlla le righe da verificare.`
+                : 'PDF salvato, ma senza righe leggibili (forse è una scansione): completa dalle righe dell\'ordine, con lo scanner o a mano.'}{' '}
+            Il magazzino non è ancora cambiato.
+          </p>
+          <p className={archived ? 'text-success-strong' : 'text-danger'}>
+            {archived ? 'Archiviazione: file conservato nei documenti.' : 'Archiviazione: non riuscita. Il ricevimento è salvato, il file no: riallegalo qui sotto.'}
+          </p>
+        </div>
       )}
       {receipt.notes && (
-        <p className="rounded-md bg-surface-offset px-3 py-2 text-sm text-ink-muted">{receipt.notes}</p>
+        <p className="rounded-md bg-surface-offset px-3 py-2 text-sm text-ink-muted whitespace-pre-line">{receipt.notes}</p>
       )}
+
+      {/* V2 — documento del ricevimento con esito di archiviazione visibile. */}
+      <section aria-label="Documento di consegna" className="rounded-lg border border-border bg-surface-2 px-4 py-3 shadow-sm space-y-2">
+        {doc && archived ? (
+          <p className="flex flex-wrap items-center gap-2 text-sm text-ink">
+            <FileCheck2 size={16} aria-hidden="true" className="text-success-strong" />
+            <span className="font-medium">DDT archiviato</span>
+            {mode === 'bakery' && (
+              <Link href={`/documents/${doc.id}`} className="text-sm font-semibold text-primary hover:underline">
+                Apri documento →
+              </Link>
+            )}
+          </p>
+        ) : doc ? (
+          <>
+            <p className="flex items-start gap-2 text-sm text-danger">
+              <FileWarning size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
+              <span>
+                <strong>Archiviazione non riuscita.</strong> Il ricevimento e le righe sono salvati; il file del DDT no.
+              </span>
+            </p>
+            <AttachDocumentForm receiptId={receipt.id} mode={mode} retry />
+          </>
+        ) : (
+          <>
+            <p className="flex items-center gap-2 text-sm text-ink-muted">
+              <FileQuestion size={16} aria-hidden="true" />
+              Nessun DDT allegato a questo ricevimento.
+            </p>
+            {receipt.status !== 'cancelled' && <AttachDocumentForm receiptId={receipt.id} mode={mode} />}
+          </>
+        )}
+      </section>
 
       {/* Collegamenti di tracciabilità */}
       <div className="flex flex-wrap gap-2 text-sm">
@@ -297,32 +364,30 @@ export async function ReceiptDetailView({
             Ordine collegato →
           </Link>
         )}
-        {receipt.sourceDocumentId && mode === 'bakery' && (
-          <Link
-            href={`/documents/${receipt.sourceDocumentId}`}
-            className="inline-flex items-center min-h-[36px] px-3 rounded-md border border-border text-ink-muted hover:bg-surface-offset"
-          >
-            DDT archiviato →
-          </Link>
-        )}
         {editable && (
-          <span className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-md bg-primary-light text-primary text-sm">
-            <ScanLine size={14} aria-hidden="true" /> Scanner attivo qui sotto
-          </span>
+          <a
+            href="#scanner"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-md bg-primary-light text-primary text-sm"
+          >
+            <ScanLine size={14} aria-hidden="true" /> Scansiona lotto qui sotto
+          </a>
         )}
       </div>
 
       <ScannerPanel receiptId={receipt.id} mode={mode} disabled={!editable} />
 
-      <ReceiptLinesPanel
-        receiptId={receipt.id}
-        mode={mode}
-        lines={receipt.lines}
-        catalog={catalog}
-        editable={editable}
-      />
+      <ReceiptDraftProvider>
+        <ReceiptLinesPanel
+          receiptId={receipt.id}
+          mode={mode}
+          lines={receipt.lines}
+          catalog={catalog}
+          editable={editable}
+          orderLines={receipt.orderLines}
+        />
 
-      <CompleteReceiptBar receipt={receipt} mode={mode} />
+        <CompleteReceiptBar receipt={receipt} mode={mode} catalog={catalog} />
+      </ReceiptDraftProvider>
 
       {/* Cronologia essenziale */}
       <section aria-label="Cronologia" className="text-xs text-ink-muted space-y-0.5">

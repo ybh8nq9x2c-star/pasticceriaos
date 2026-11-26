@@ -8,14 +8,19 @@ export const dynamic = 'force-dynamic';
 export default async function BakeryReceiptDetailPage(
   props: {
     params: Promise<{ id: string }>;
-    searchParams: Promise<{ imported?: string }>;
+    searchParams: Promise<{ acquired?: string; read?: string }>;
   }
 ) {
   const searchParams = await props.searchParams;
   const params = await props.params;
   try {
     return (
-      <ReceiptDetailView mode="bakery" id={params.id} importedSummary={searchParams.imported} />
+      <ReceiptDetailView
+        mode="bakery"
+        id={params.id}
+        acquired={searchParams.acquired === 'photo' || searchParams.acquired === 'pdf' ? searchParams.acquired : undefined}
+        linesRead={searchParams.read ? Number(searchParams.read) || 0 : undefined}
+      />
     );
   } catch {
     notFound();

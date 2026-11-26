@@ -1,54 +1,79 @@
 'use client';
 
 // =============================================================================
-// <CompleteReceiptBar> — azione di completamento con anteprima dell'esito
-// (stessa semantica della RPC) e conferma esplicita su parziali/discrepanze.
+// <CompleteReceiptBar> — V2: un solo comando che muove il magazzino,
+// «Conferma e aggiorna magazzino» (RPC complete_purchase_receipt).
+//   • Prima salva le righe con modifiche in sospeso (ReceiptDraftContext): la
+//     conferma lavora sempre sulla versione salvata (UX-04).
+//   • La revisione delle eccezioni sta sopra (ReceiptLinesPanel); qui c'è il
+//     riepilogo dell'effetto: cosa entra, cosa resta da ricevere, cosa blocca.
+//     Niente dialog in più: il riepilogo è sempre visibile prima del tap.
+//   • «Segna tutto arrivato» riempie solo la bozza: non contabilizza.
 // Sticky in basso su mobile per chiudere il giro col telefono in mano.
 // =============================================================================
 
 import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { CheckCircle2, XCircle, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, XCircle, AlertTriangle, ListChecks } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
-import { cancelReceiptAction, completeReceiptAction, receiveAllAndCompleteAction } from '@/modules/goods-receipts/actions';
+import {
+  cancelReceiptAction,
+  completeReceiptAction,
+  fillAllExpectedAction,
+} from '@/modules/goods-receipts/actions';
 import {
   computeReceiptStatus,
   type ReceiptDetail,
   type ReceiptMode,
 } from '@/modules/goods-receipts/types';
+import type { CatalogProductRef } from '@/modules/goods-receipts/matching';
+import { ISSUE_COPY, partitionForReview } from '@/modules/goods-receipts/review';
 import { IDLE_STATE, cn, type ActionState } from '@/lib/utils';
+import { useReceiptDraft } from './ReceiptDraftContext';
 
 export function CompleteReceiptBar({
   receipt,
   mode,
+  catalog = [],
 }: {
   receipt: ReceiptDetail;
   mode: ReceiptMode;
+  catalog?: CatalogProductRef[];
 }) {
   const router = useRouter();
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const draft = useReceiptDraft();
   const [cancelOpen, setCancelOpen] = useState(false);
   const [state, setState] = useState<ActionState>(IDLE_STATE);
+  const [phase, setPhase] = useState<'idle' | 'saving' | 'posting'>('idle');
   const [pending, startTransition] = useTransition();
 
   const editable = ['draft', 'expected', 'partial'].includes(receipt.status);
 
+  const productUnits = useMemo(() => new Map(catalog.map((p) => [p.id, p.unit] as const)), [catalog]);
+  const review = useMemo(() => partitionForReview(receipt.lines, productUnits), [receipt.lines, productUnits]);
   const toPost = receipt.lines.filter((l) => l.qtyReceived > l.qtyPosted);
   const unmatched = toPost.filter((l) => !l.productId);
+  const blocking = review.exceptions.filter(
+    (e) => e.line.qtyReceived > e.line.qtyPosted && e.issues.some((i) => ISSUE_COPY[i].blocking),
+  );
+  const stillOpen = receipt.lines.filter((l) => l.qtyExpected !== null && l.qtyReceived < l.qtyExpected);
   const preview = useMemo(() => computeReceiptStatus(receipt.lines), [receipt.lines]);
-  const canComplete = editable && toPost.length > 0 && unmatched.length === 0;
+  const hasWork = toPost.length > 0 || draft.dirtyCount > 0;
+  const canComplete = editable && hasWork && blocking.length === 0;
   const canCancel = editable && receipt.lines.every((l) => l.qtyPosted === 0);
-  // "Ricevuto tutto" 1-tap: ci sono righe MATCHATE attese non ancora piene (caso
-  // standard "tutto arrivato" → niente compilazione riga per riga).
-  const fillable = receipt.lines.filter((l) => l.productId && l.qtyExpected !== null && l.qtyReceived < (l.qtyExpected ?? 0));
-  const canReceiveAll = editable && fillable.length > 0;
+  // «Segna tutto arrivato»: righe associate attese non ancora piene → in bozza.
+  const fillable = receipt.lines.filter(
+    (l) => l.productId && l.qtyExpected !== null && l.qtyReceived < (l.qtyExpected ?? 0),
+  );
+  const canFillAll = editable && fillable.length > 0;
 
   // U1.4: P0212 indica la riga da correggere (fieldErrors.line = nome dal DDT).
   const errorLineName = state.status === 'error' ? state.fieldErrors?.line?.[0] : undefined;
   const errorLine = errorLineName
     ? receipt.lines.find((l) => l.rawProductName === errorLineName) ?? null
     : null;
+  const firstBlocking = blocking[0]?.line ?? null;
 
   function goToLine(lineId: string) {
     const el = document.getElementById(`receipt-line-${lineId}`);
@@ -59,40 +84,61 @@ export function CompleteReceiptBar({
     el.focus({ preventScroll: true });
   }
 
-  function complete() {
+  function form(): FormData {
     const fd = new FormData();
     fd.set('mode', mode);
     fd.set('receiptId', receipt.id);
+    return fd;
+  }
+
+  function complete() {
     startTransition(async () => {
-      const res = await completeReceiptAction(IDLE_STATE, fd);
+      // 1) Salva le righe in sospeso: si conferma la versione salvata.
+      if (draft.dirtyCount > 0) {
+        setPhase('saving');
+        const saved = await draft.flushAll();
+        if (!saved) {
+          setPhase('idle');
+          setState({
+            status: 'error',
+            error: 'Una riga non è stata salvata: correggila (vedi l’avviso sulla riga) e conferma di nuovo. Il magazzino non è cambiato.',
+          });
+          return;
+        }
+      }
+      // 2) Unico punto che muove il magazzino.
+      setPhase('posting');
+      const res = await completeReceiptAction(IDLE_STATE, form());
+      setPhase('idle');
       setState(res);
       if (res.status === 'success') router.refresh();
     });
   }
 
-  function receiveAll() {
-    const fd = new FormData();
-    fd.set('mode', mode);
-    fd.set('receiptId', receipt.id);
+  function fillAll() {
     startTransition(async () => {
-      const res = await receiveAllAndCompleteAction(IDLE_STATE, fd);
+      const res = await fillAllExpectedAction(IDLE_STATE, form());
       setState(res);
       if (res.status === 'success') router.refresh();
     });
   }
 
   function cancel() {
-    const fd = new FormData();
-    fd.set('mode', mode);
-    fd.set('receiptId', receipt.id);
     startTransition(async () => {
-      const res = await cancelReceiptAction(IDLE_STATE, fd);
+      const res = await cancelReceiptAction(IDLE_STATE, form());
       // in caso di successo la action fa redirect; qui arriva solo l'errore
       if (res?.status === 'error') setState(res);
     });
   }
 
   if (!editable) return null;
+
+  const outcomeText =
+    preview === 'discrepancy'
+      ? 'con discrepanze tracciate'
+      : preview === 'partial' || stillOpen.length > 0
+        ? `carico parziale: ${stillOpen.length} rig${stillOpen.length === 1 ? 'a resta' : 'he restano'} da ricevere`
+        : 'tutto come atteso';
 
   return (
     <>
@@ -123,15 +169,44 @@ export function CompleteReceiptBar({
             {state.message}
           </p>
         )}
-        {canComplete && (
-          <p className="mb-2 flex items-start gap-1.5 rounded-md bg-warning-light px-3 py-2 text-xs font-medium text-warning-strong">
-            <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-            <span>
-              Il magazzino <strong>non è ancora aggiornato</strong>: conferma per contabilizzare{' '}
-              {toPost.length} rig{toPost.length === 1 ? 'a' : 'he'}.
-            </span>
-          </p>
+
+        {/* Riepilogo dell'effetto, sempre visibile prima del tap (principio 8). */}
+        {hasWork && (
+          <div className="mb-2 rounded-md bg-warning-light px-3 py-2 text-xs text-warning-strong">
+            <p className="flex items-start gap-1.5 font-medium">
+              <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>
+                Il magazzino <strong>non è ancora aggiornato</strong>.{' '}
+                {toPost.length > 0 && (
+                  <>
+                    Alla conferma entrano {toPost.length} rig{toPost.length === 1 ? 'a' : 'he'} · {outcomeText}.
+                  </>
+                )}
+                {draft.dirtyCount > 0 && (
+                  <> {draft.dirtyCount} rig{draft.dirtyCount === 1 ? 'a ha' : 'he hanno'} modifiche da salvare: le salvo prima di confermare.</>
+                )}
+              </span>
+            </p>
+            {blocking.length > 0 && (
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-danger">
+                <span>
+                  {blocking.length} rig{blocking.length === 1 ? 'a blocca' : 'he bloccano'} il carico (
+                  {blocking[0].issues.filter((i) => ISSUE_COPY[i].blocking).map((i) => ISSUE_COPY[i].label.toLowerCase()).join(', ')}).
+                </span>
+                {firstBlocking && (
+                  <button
+                    type="button"
+                    onClick={() => goToLine(firstBlocking.id)}
+                    className="min-h-[36px] rounded-md border border-danger-soft bg-surface-2 px-2.5 font-semibold"
+                  >
+                    Vai alla riga
+                  </button>
+                )}
+              </p>
+            )}
+          </div>
         )}
+
         {/* Azioni opposte (Annulla / Conferma) distanziate: niente tap sbagliato. */}
         <div className="flex items-center gap-4">
           {canCancel && (
@@ -139,76 +214,36 @@ export function CompleteReceiptBar({
               <XCircle size={16} aria-hidden="true" /> Annulla
             </Button>
           )}
-          {!canComplete && canReceiveAll ? (
-            // Caso standard "tutto arrivato": un solo tap riempie e contabilizza.
-            <Button fullWidth loading={pending} onClick={receiveAll}>
-              <CheckCircle2 size={16} aria-hidden="true" />
-              Ricevuto tutto
+          {!hasWork && canFillAll ? (
+            <Button fullWidth variant="secondary" loading={pending} onClick={fillAll}>
+              <ListChecks size={16} aria-hidden="true" />
+              Segna tutto arrivato
             </Button>
           ) : (
-            <Button
-              fullWidth
-              loading={pending}
-              disabled={!canComplete}
-              onClick={() => (preview === 'completed' ? complete() : setConfirmOpen(true))}
-            >
+            <Button fullWidth loading={pending} disabled={!canComplete} onClick={complete}>
               <CheckCircle2 size={16} aria-hidden="true" />
-              Conferma e aggiorna magazzino
+              {phase === 'saving' ? 'Salvo le righe…' : 'Conferma e aggiorna magazzino'}
             </Button>
           )}
         </div>
-        {!canComplete && canReceiveAll && (
+        {!hasWork && canFillAll && (
           <p className="mt-1.5 text-xs text-ink-muted">
-            Tutto arrivato? Un tap. Quantità diverse? Modifica le righe sopra e usa “Conferma”.
+            Tutto arrivato? Mette in bozza le quantità attese: le controlli e poi confermi. Quantità diverse? Usa «Tutta la riga» o scrivi il contato.
           </p>
         )}
-        {/* Hanno già inserito quantità manuali ma possono anche prendere tutto. */}
-        {canComplete && canReceiveAll && (
-          <button type="button" onClick={receiveAll} className="mt-1.5 text-xs font-semibold text-primary hover:underline">
-            Oppure: ricevuto tutto come da ordine →
+        {hasWork && canFillAll && (
+          <button type="button" onClick={fillAll} className="mt-1.5 text-xs font-semibold text-primary hover:underline">
+            Segna in bozza anche le altre righe come attese →
           </button>
         )}
-        {!canComplete && !canReceiveAll && (
+        {!hasWork && !canFillAll && (
           <p className="mt-1.5 text-xs text-ink-muted">
-            {toPost.length === 0
-              ? 'Registra le quantità ricevute (scan o manuale) per completare.'
-              : `${unmatched.length} rig${unmatched.length === 1 ? 'a' : 'he'} da associare a un prodotto prima di completare.`}
+            {unmatched.length > 0
+              ? `${unmatched.length} rig${unmatched.length === 1 ? 'a' : 'he'} da associare a un prodotto prima di completare.`
+              : 'Registra le quantità ricevute (scansione, «Tutta la riga» o a mano) per completare.'}
           </p>
         )}
       </div>
-
-      {/* Conferma esplicita quando l'esito non è "tutto ricevuto" */}
-      <ConfirmDialog
-        open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
-        title={preview === 'discrepancy' ? 'Completare con discrepanze?' : 'Ricevimento parziale'}
-        description={
-          preview === 'discrepancy'
-            ? 'Alcune righe hanno discrepanze registrate. Il carico a magazzino userà le quantità effettivamente ricevute e le discrepanze resteranno tracciate sul documento.'
-            : 'Alcune righe attese non sono state ricevute per intero. Verrà registrato il carico delle sole quantità ricevute; il ricevimento resterà aperto come parziale.'
-        }
-        confirmLabel={preview === 'discrepancy' ? 'Completa con discrepanze' : 'Registra carico parziale'}
-        confirmVariant={preview === 'discrepancy' ? 'danger' : 'primary'}
-        onConfirm={complete}
-      >
-        <ul className="text-sm text-ink-muted space-y-1 max-h-40 overflow-y-auto">
-          {receipt.lines
-            .filter(
-              (l) =>
-                l.discrepancyReason ||
-                (l.qtyExpected !== null && l.qtyReceived < l.qtyExpected),
-            )
-            .slice(0, 6)
-            .map((l) => (
-              <li key={l.id} className="flex justify-between gap-3">
-                <span className="truncate">{l.productName ?? l.rawProductName}</span>
-                <span className="font-mono tnum shrink-0">
-                  {l.qtyReceived}/{l.qtyExpected ?? '—'} {l.unit}
-                </span>
-              </li>
-            ))}
-        </ul>
-      </ConfirmDialog>
 
       <ConfirmDialog
         open={cancelOpen}

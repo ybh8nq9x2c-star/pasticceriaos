@@ -30,6 +30,7 @@ import {
 import { getPosConfig, getPosHealth } from '@/modules/pos/service';
 import { listDeliveredNotReceived } from '@/modules/marketplace/service';
 import { buildCloseDaySteps } from '@/lib/close-day';
+import { buildResumeItems } from '@/lib/resume-queue';
 import { buildActivationTasks } from '@/lib/activation';
 import { partitionByExpiry, expiryPhrase } from '@/lib/expiry';
 import { CloseDayCard } from '@/components/dashboard/CloseDayCard';
@@ -237,6 +238,10 @@ export default async function TodayPage() {
     (r) => r.isActive && r.marginPct !== null && r.marginPct < 30,
   );
   const negativeMarginRecipes = lowMarginRecipes.filter((r) => (r.marginPct ?? 0) < 0);
+
+  // V2 — «Da riprendere» (minimo; coda completa in V7): bozze di ricevimento
+  // con oggetto, ultimo salvataggio e «Riprendi».
+  const resumeItems = buildResumeItems(openReceiptsRaw, new Date(now));
 
   const attention: AttentionItem[] = [];
 
@@ -587,6 +592,37 @@ export default async function TodayPage() {
           )}
         </Link>
       </div>
+
+      {/* ── V2 · DA RIPRENDERE: bozze salvate, si riparte dal punto lasciato ── */}
+      {resumeItems.length > 0 && (
+        <div>
+          <h2 className="font-semibold text-sm text-ink-muted uppercase tracking-wide mb-3">Da riprendere</h2>
+          <ul className="bg-surface-2 rounded-2xl border border-border divide-y divide-divider overflow-hidden">
+            {resumeItems.slice(0, 3).map((item) => (
+              <li key={item.id} className="flex items-center gap-4 px-6 py-3.5">
+                <Package size={20} aria-hidden="true" className="shrink-0 text-ink-muted" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-ink truncate">{item.title}</p>
+                  <p className="text-xs text-ink-muted mt-0.5 truncate">
+                    Salvato {item.savedLabel} · {item.detail}
+                  </p>
+                </div>
+                <Link
+                  href={item.href}
+                  className="inline-flex min-h-[44px] items-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover shrink-0"
+                >
+                  Riprendi
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {resumeItems.length > 3 && (
+            <Link href="/receipts?tab=all" className="mt-2 inline-block text-xs font-semibold text-primary hover:underline">
+              Altri {resumeItems.length - 3} da riprendere →
+            </Link>
+          )}
+        </div>
+      )}
 
       {/* ── 2 · RICHIEDE ATTENZIONE ────────────────────────────────────────── */}
       <div>

@@ -108,9 +108,12 @@ export function ScannerPanel({
     const g = parseGs1(value);
     setParsed(g);
     setCode(g.primary);
-    if (g.lot) setLot(g.lot);
+    // V2 (UX-13): lotto e scadenza SOLO dalla lettura corrente. Una lettura
+    // senza lotto non eredita quello del collo precedente (né uno digitato).
+    setLot(g.lot ?? '');
     // Scadenza: usa la scadenza (17) o, in mancanza, il best-before (15).
-    if (g.expiryForReceipt) setExpiry(g.expiryForReceipt);
+    setExpiry(g.expiryForReceipt ?? '');
+    setQty('1');
 
     setResult(null);
     setPhase('confirm');
@@ -340,7 +343,19 @@ export function ScannerPanel({
       </div>
       <Input label="Scadenza (opz.)" type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
       <div className="flex gap-2">
-        <Button variant="secondary" fullWidth onClick={() => { setCode(null); setParsed(null); setPhase('idle'); }}>
+        <Button
+          variant="secondary"
+          fullWidth
+          onClick={() => {
+            // Annulla azzera TUTTA la lettura: niente lotto/scadenza residui.
+            setCode(null);
+            setParsed(null);
+            setQty('1');
+            setLot('');
+            setExpiry('');
+            setPhase('idle');
+          }}
+        >
           Annulla
         </Button>
         <Button fullWidth loading={pending} onClick={() => code && submitScan(code)}>
@@ -369,11 +384,11 @@ export function ScannerPanel({
   );
 
   return (
-    <section aria-label="Scanner merce" className="bg-surface-2 rounded-lg border border-border shadow-sm overflow-hidden">
+    <section id="scanner" aria-label="Scanner merce" className="bg-surface-2 rounded-lg border border-border shadow-sm overflow-hidden">
       <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-divider">
         <h2 className="flex items-center gap-2 text-md font-semibold text-ink">
           <ScanLine size={16} aria-hidden="true" className="text-ink-muted" />
-          Scansiona merce
+          Scansiona lotto
         </h2>
         {engine && phase === 'active' && (
           <Badge variant="neutral" size="sm">{engine === 'native' ? 'Scanner nativo' : 'Scanner compatibile'}</Badge>
@@ -386,10 +401,22 @@ export function ScannerPanel({
             role="status"
             className={cn(
               'rounded-md px-3 py-2 text-sm animate-state-fade',
-              result.outcome?.status === 'matched' ? 'bg-success-light text-success-strong' : 'bg-warning-light text-warning-strong',
+              result.outcome?.status !== 'matched'
+                ? 'bg-warning-light text-warning-strong'
+                : result.outcome.link === 'new_lot_same_line'
+                  ? 'bg-info-light text-info-strong'
+                  : 'bg-success-light text-success-strong',
             )}
           >
+            {result.outcome?.link === 'new_lot_same_line' && (
+              <strong className="block">Nuovo lotto per la stessa consegna</strong>
+            )}
             {result.message}
+            {result.outcome?.lineId && (
+              <a href={`#receipt-line-${result.outcome.lineId}`} className="ml-1 font-semibold underline">
+                Vai alla riga
+              </a>
+            )}
           </p>
         )}
         {result?.status === 'error' && (

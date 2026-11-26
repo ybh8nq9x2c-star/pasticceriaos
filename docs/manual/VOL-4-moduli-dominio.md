@@ -24,7 +24,7 @@
 
 ## 4.4 goods-receipts
 **Responsabilità**: il goods receipt engine (unico bakery+supplier): ciclo di vita `purchase_receipts`, scanner GS1, parser DDT, matching prodotti, contabilizzazione.
-**File notevoli**: `service.ts` (696 righe: create/importDdt/registerScan/addManualLine/updateLine/resolveLineProduct/createProductFromLine/completeReceipt/receiveAllAndComplete/receiveOrderInFull/cancelReceipt + wizard support), `ddt-parser.ts` (puro, tollerante, testato), `gs1.ts` (parser AI GS1 completo, testato), `matching.ts` (fuzzy con soglia auto-match, riusato anche da pos e ingredienti), `units.ts` (specchio TS di `unit_conversion_factor`).
+**File notevoli**: `service.ts` (696 righe: create/importDdt/registerScan/addManualLine/updateLine/resolveLineProduct/createProductFromLine/completeReceipt/receiveAllAndComplete/receiveOrderInFull/cancelReceipt + wizard support), `ddt-parser.ts` (puro, tollerante, testato), `gs1.ts` (parser AI GS1 completo, testato), `matching.ts` (fuzzy con soglia auto-match, riusato anche da pos e ingredienti), `units.ts` (specchio TS di `unit_conversion_factor`). **V2 (capture-first):** `acquireDocument` (foto/PDF → stessa bozza, esito di archiviazione separato), `attachReceiptDocument` (riallega), `fillWholeLine` («Tutta la riga»), `fillAllExpected` (solo bozza); puri e testati: `scan-target.ts` (dove va una scansione, atteso ridistribuito tra lotti della stessa riga d'ordine), `review.ts` (eccezioni prima del carico, residuo per riga d'ordine), `ddt-merge.ts` (PDF su sessione d'ordine senza righe parallele). Validazione upload dal contenuto in `lib/upload-validation.ts`.
 **RPC**: `complete_purchase_receipt` (v. VOL-5). Regola: **lo stock cambia SOLO lì**.
 **Garanzie**: org-check su ogni entrata; righe già contabilizzate immutabili nel prodotto/unità; conversione-o-errore su ogni cambio unità (import/resolve/create-from-line + RPC 054); apprendimento barcode sul prodotto.
 **Esempio**: v. VOL-6 §Ricevere merce.
@@ -48,7 +48,7 @@
 ## 4.8 documents
 **Responsabilità**: documenti commerciali e motore di verifica.
 **Service**: `createDocument` (upload+righe), **`matchDocumentToOrder`** (3 livelli di match, varianze, anomalie tipizzate, re-match idempotente, backfill fornitore, auto-associazione PO specchio marketplace, **prezzi da fattura verificata**), `resolveAnomaly` (ultima risolta ⇒ matched), `archiveDocument`, `supplierUploadDocument` (dal portale/workspace fornitore).
-**Dipendenze**: ordering (righe ordine), goods-receipts (importDdt archivia qui), storage Supabase (upload best-effort: il fallimento non blocca, viene dichiarato).
+**Dipendenze**: ordering (righe ordine), goods-receipts (importDdt archivia qui), storage Supabase (upload best-effort: il fallimento non blocca, viene dichiarato; V2: file validato dai magic byte — PDF/JPEG/PNG/WebP, max 10 MB, niente tipo vuoto né SVG/HTML — e path nullo sul documento = «archiviazione non riuscita» mostrato sul ricevimento).
 
 ## 4.9 production
 **Responsabilità**: piani, template settimanale, suggerimenti, fabbisogno, completamento.

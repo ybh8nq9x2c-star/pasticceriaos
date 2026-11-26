@@ -87,12 +87,106 @@ export async function importDdtAction(
       file,
     );
     receiptId = result.receiptId;
-    summary = `${result.parsed.lines.length} righe lette · ${result.matchedCount} riconosciute automaticamente`;
+    summary = `acquired=pdf&read=${result.parsed.lines.length}`;
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }
   revalidateReceipt(mode, receiptId);
-  redirect(`${basePath(mode)}/${receiptId}?imported=${encodeURIComponent(summary)}`);
+  redirect(`${basePath(mode)}/${receiptId}?${summary}`);
+}
+
+/**
+ * V2 — capture-first: «Scatta DDT» (foto) o «Carica PDF» sulla stessa bozza,
+ * libera o dell'ordine indicato. Atterra sul dettaglio con la ricevuta di
+ * acquisizione; l'esito di archiviazione si legge dal documento (non dall'URL).
+ */
+export async function acquireDocumentAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const mode = (formField(formData, 'mode') === 'supplier' ? 'supplier' : 'bakery') as ReceiptMode;
+  const kind = formField(formData, 'kind') === 'pdf' ? 'pdf' : 'photo';
+  const file = formData.get('file');
+  let target: string;
+  try {
+    if (!(file instanceof File) || file.size === 0) {
+      return {
+        status: 'error',
+        error: kind === 'pdf' ? 'Scegli il PDF del DDT.' : 'Scatta o scegli la foto del DDT.',
+      };
+    }
+    const result = await service.acquireDocument(
+      {
+        mode,
+        kind,
+        supplierId: formField(formData, 'supplierId'),
+        purchaseOrderId: formField(formData, 'purchaseOrderId'),
+      },
+      file,
+    );
+    const params = new URLSearchParams({ acquired: result.kind });
+    if (result.linesRead !== null) params.set('read', String(result.linesRead));
+    target = `${basePath(mode)}/${result.receiptId}?${params.toString()}`;
+    revalidateReceipt(mode, result.receiptId);
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+  redirect(target);
+}
+
+/** V2 — «Riallega il file» / «Allega foto del DDT» su un ricevimento esistente. */
+export async function attachReceiptDocumentAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const mode = (formField(formData, 'mode') === 'supplier' ? 'supplier' : 'bakery') as ReceiptMode;
+  const receiptId = formField(formData, 'receiptId') ?? '';
+  const file = formData.get('file');
+  try {
+    if (!(file instanceof File) || file.size === 0) {
+      return { status: 'error', error: 'Scatta o scegli il file del DDT.' };
+    }
+    await service.attachReceiptDocument({ receiptId }, file);
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+  revalidateReceipt(mode, receiptId);
+  revalidatePath('/documents');
+  return { status: 'success', message: 'Documento archiviato e collegato al ricevimento.' };
+}
+
+/** V2 — «Tutta la riga»: l'atteso della riga va in bozza (nessun movimento). */
+export async function fillWholeLineAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const mode = (formField(formData, 'mode') === 'supplier' ? 'supplier' : 'bakery') as ReceiptMode;
+  try {
+    await service.fillWholeLine({ lineId: formField(formData, 'lineId') });
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+  revalidateReceipt(mode, formField(formData, 'receiptId'));
+  return { status: 'success', message: 'Tutta la riga in bozza.' };
+}
+
+/** V2 — «Segna tutto arrivato»: riempie la bozza, NON contabilizza. */
+export async function fillAllExpectedAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const mode = (formField(formData, 'mode') === 'supplier' ? 'supplier' : 'bakery') as ReceiptMode;
+  const receiptId = formField(formData, 'receiptId') ?? '';
+  try {
+    const n = await service.fillAllExpected(receiptId);
+    revalidateReceipt(mode, receiptId);
+    return {
+      status: 'success',
+      message: `${n} rig${n === 1 ? 'a' : 'he'} in bozza come attese. Controlla e conferma per aggiornare il magazzino.`,
+    };
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
 }
 
 export async function registerScanAction(
@@ -113,9 +207,13 @@ export async function registerScanAction(
     return {
       status: 'success',
       message:
-        outcome.status === 'matched'
-          ? `Registrato: ${outcome.productName}`
-          : 'Codice non riconosciuto: associa il prodotto dalla riga creata.',
+        outcome.status !== 'matched'
+          ? 'Codice non riconosciuto: associa il prodotto dalla riga creata.'
+          : outcome.link === 'new_lot_same_line'
+            ? `${outcome.productName}: nuovo lotto per la stessa consegna${outcome.lotNumber ? ` (${outcome.lotNumber})` : ' · lotto mancante'}. Aggiunto alla stessa riga d'ordine, in bozza.`
+            : outcome.link === 'attach_to_expected'
+              ? `${outcome.productName}: lotto ${outcome.lotNumber} sulla riga attesa, in bozza.`
+              : `${outcome.productName}: aggiunto in bozza.`,
       outcome,
     };
   } catch (err) {
