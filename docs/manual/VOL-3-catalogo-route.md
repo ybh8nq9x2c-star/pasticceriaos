@@ -42,7 +42,7 @@
 | `/inventory/cerca` | S | `searchStock` (Zod `stockSearchSchema`, RLS) | — (form GET) | inventory |
 | `/inventory/scheda/[kind]/[id]` | S | `getIngredientAnswer` / `getFinishedAnswer` | — | inventory, ordering |
 | `/inventory/ritiri` | S | `getPickupSummary` (Zod `isoDateSchema`) | — (form GET) | customers |
-| `/inventory/movements` | S | `listMovements` (`?ingredient=` uuid, Zod) | — | inventory |
+| `/inventory/movements` | S | `listMovementsWithSources` (`?ingredient=` uuid, `?tipo=`, `?dal=`/`?al=` AAAA-MM-GG; `lenientMovementsFilter`, Zod) + fonti rilette con RLS (`resolveReferences`) | — (form GET; link «Scarica CSV») | inventory |
 | `/inventory/movement` | S+C | `listIngredients` | `recordMovementAction` | inventory, catalog |
 | `/inventory/batches` | S | `getExpiringBatches`/lotti | — | inventory |
 | `/marketplace/suppliers` | S+C | connessioni + catalogo per connessione | `connectSupplierAction`, `revokeConnectionAction` | marketplace |
@@ -85,6 +85,7 @@
 | `POST /api/pos/replay-event/[id]` | `sess` (writer) | replay/relink idempotente | usato dall'inbox |
 | `POST /api/pos/test-connection` | `sess` | checklist attivazione (`getPosIntegrationStatus`) | |
 | `GET /api/pos/reconciliation` | `sess` | riconciliazione giornaliera | la stessa dell'inbox |
+| `GET /api/inventory/movements/export` | `sess` + workspace pasticceria (403 al fornitore) | CSV della vista movimenti filtrata (V4) | stessi filtri della pagina con lo schema Zod **stretto** (`movementsFilterSchema`: parametro sconosciuto o non valido = 400); client di sessione + RLS; massimo 5.000 righe (`X-Export-Truncated`, nome file `_PARZIALE`); colonne `movimento_id, data_ora_utc` (ISO), `tipo, tipo_descrizione, ingrediente_id, ingrediente, quantita, unita, riferimento_tipo, riferimento_id, note`; RFC 4180 con BOM, difesa da formula injection (`lib/csv.ts`); `no-store` |
 | `(auth)` login/signup, `/auth/confirm`, `/auth/error`, `/onboarding`, `/unauthorized` | pubblica/semi | autenticazione e creazione org (`create_organization` RPC, account_type scelto qui) | conferma email robusta (mai 500) |
 
 Le 9 route `/api/catalog/*`, `/api/customers/orders`, `/api/production/*`, `/api/inventory/level/*` **non esistono più** (P0-1, `371b0c7`): i loro consumatori sono server-first.

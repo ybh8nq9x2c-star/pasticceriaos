@@ -12,6 +12,8 @@ import { withSupplierChannel, type SupplierChannelInfo } from '@/lib/supplier-ch
 import { listConnectedSuppliers } from '@/modules/marketplace/service';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import * as repo from './repository';
+import { z } from 'zod';
+import { priceOrigin, type PriceOrigin } from './price-origin';
 import {
   createSupplierSchema,
   updateSupplierSchema,
@@ -294,4 +296,48 @@ export async function importPricesFromLastReceivedOrder(
     imported++;
   }
   return { imported, skipped };
+}
+
+// ---------------------------------------------------------------------------
+// V4 — Origine del prezzo (sola lettura). Vedi `price-origin.ts` e ADR 007.
+// ---------------------------------------------------------------------------
+
+/**
+ * Origine del prezzo corrente per più ingredienti (ricetta, analisi, scheda).
+ * Ogni lettura secondaria che fallisce degrada in «non disponibile» per quella
+ * parte, mai in «inserito a mano».
+ */
+export async function getPriceOrigins(rawIds: unknown): Promise<Map<string, PriceOrigin>> {
+  const orgId = await requireOrgId();
+  const ids = [...new Set(z.array(z.string().uuid()).max(200).parse(rawIds))];
+  const out = new Map<string, PriceOrigin>();
+  if (ids.length === 0) return out;
+
+  const [heads, lastOrders, priceList] = await Promise.all([
+    repo.listPriceHeads(orgId, ids),
+    repo.listLastOrderPrices(orgId, ids).catch(() => undefined),
+    repo.listActivePriceListFor(orgId, ids).catch(() => undefined),
+  ]);
+  const supplierIds = [
+    ...[...(lastOrders?.values() ?? [])].map((o) => o.supplierId),
+    ...(priceList ?? []).map((p) => p.supplierId),
+  ];
+  const names = await repo.listSupplierNames(orgId, [...new Set(supplierIds)]).catch(() => new Map<string, string>());
+
+  for (const h of heads) {
+    const o = lastOrders === undefined ? undefined : lastOrders.get(h.id) ?? null;
+    out.set(h.id, priceOrigin({
+      unitPrice: h.unitPrice,
+      productUnit: h.unit as UnitOfMeasure,
+      lastOrder: o === undefined ? undefined : o === null ? null : {
+        orderId: o.orderId, orderDate: o.orderDate, supplierName: names.get(o.supplierId) ?? null,
+        unitPriceSnapshot: o.unitPriceSnapshot, lineUnit: o.lineUnit as UnitOfMeasure,
+      },
+      priceList: priceList?.filter((p) => p.ingredientProductId === h.id).map((p) => ({
+        supplierId: p.supplierId, supplierName: names.get(p.supplierId) ?? null,
+        unitPrice: p.unitPrice, unit: p.unit as UnitOfMeasure, validFrom: p.validFrom,
+      })),
+    }));
+  }
+  return out;
 }

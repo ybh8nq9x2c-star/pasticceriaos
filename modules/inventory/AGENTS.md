@@ -106,3 +106,17 @@ Per modifiche ai write-path, esercita anche `e2e/tests/40-faseD-ricezione.spec.t
   `answerTargetSchema`), client di sessione + RLS, ogni lettura secondaria degrada in «non disponibile».
 - La ricerca usa `ilike` con `likePattern` (metacaratteri neutralizzati) e mai `.or()` con testo utente.
 - UI: `/inventory/cerca`, `/inventory/scheda/[materia|finito]/[id]`, `/inventory/ritiri`.
+
+## Provenienza del movimento (V4) — sola lettura
+
+- `provenance.ts` (PURO, `__tests__/provenance.test.ts`): `referenceTarget(type, id, resolved) → { label, href | null }`
+  e `movementSource(movimento, indice)` per **tutti** gli elenchi (lista movimenti, scheda ingrediente, scheda
+  risposta, resoconto di produzione). Valori di `reference_type` nel dato: `purchase_receipt`
+  (→ `purchase_receipts.id`), `purchase_order` (→ `purchase_orders.id`, carico marketplace 023/053),
+  `production_plan`, `sale_line` (→ `sale_lines.id`, il link va alla testata `sales`), `manual` (senza id).
+- `repository.resolveReferences` rilegge i riferimenti con il **client di sessione + filtro organization_id**:
+  un riferimento non riletto (altra org, cancellato, lettura fallita) **non ha link**, solo etichetta.
+  Nuovo tipo di riferimento ⇒ aggiungilo in `provenance.ts`, in `resolveReferences` e nei test.
+- `service.attachSources(rows)` per agganciare la fonte; `listMovementsWithSources(filter)` per la pagina;
+  `exportMovements(raw)` per il CSV (`/api/inventory/movements/export`, schema **stretto**, max 5.000 righe,
+  `lib/csv.ts` con difesa da formula injection). Filtri: `movementsFilterSchema` / `lenientMovementsFilter`.

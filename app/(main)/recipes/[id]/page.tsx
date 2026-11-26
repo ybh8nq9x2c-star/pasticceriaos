@@ -1,15 +1,18 @@
 // =============================================================================
 // app/(main)/recipes/[id]/page.tsx
 // Dettaglio ricetta con FOOD COST REALE — Server Component.
-// Costi da v_recipe_cost_breakdown / v_recipe_costs (prezzi ingredienti reali,
-// aggiornati a ogni ricezione ordine). Nessun numero statico.
+// Costi da v_recipe_cost_breakdown / v_recipe_costs: prezzo CORRENTE in
+// anagrafica di ogni ingrediente (una cache, 003). V4: ogni riga dichiara il
+// prezzo usato, la sua unità e la sua origine (ordine, listino o «non
+// registrata») e porta alla scheda ingrediente → ordine. Nessuno storico.
 // =============================================================================
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Factory, Pencil } from 'lucide-react';
 import { notFound } from 'next/navigation';
-import { getRecipe } from '@/modules/catalog/service';
+import { getRecipe, getPriceOrigins } from '@/modules/catalog/service';
+import { PriceOriginLine } from '@/components/catalog/PriceOriginLine';
 import { getRecipeCost, getRecipeCostBreakdown } from '@/modules/reporting/service';
 import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -30,6 +33,8 @@ export default async function RecipeDetailPage(props: { params: Promise<{ id: st
     getRecipeCost(recipe.id),
     getRecipeCostBreakdown(recipe.id),
   ]);
+  // V4: origine del prezzo per riga; se la lettura fallisce, la colonna lo dice.
+  const origins = await getPriceOrigins(breakdown.map((l) => l.ingredientProductId)).catch(() => null);
 
   const pricedTotal = breakdown.reduce((sum, l) => sum + (l.lineCost ?? 0), 0);
   const unpricedLines = breakdown.filter((l) => l.lineCost === null);
@@ -65,6 +70,11 @@ export default async function RecipeDetailPage(props: { params: Promise<{ id: st
               </h2>
             </div>
 
+            <p className="-mt-2 mb-4 text-xs text-ink-muted" data-testid="recipe-cost-basis">
+              Costo = quantità × prezzo corrente in anagrafica, convertito nell&apos;unità del prezzo. Periodo: oggi (non è
+              una media storica). Apri un ingrediente per vedere da dove viene il suo prezzo.
+            </p>
+
             {breakdown.length === 0 ? (
               <p className="text-sm text-ink-muted">Nessun ingrediente aggiunto.</p>
             ) : (
@@ -82,13 +92,25 @@ export default async function RecipeDetailPage(props: { params: Promise<{ id: st
                   {breakdown.map((line) => (
                     <tr key={line.recipeIngredientId}>
                       <td className="py-3 text-ink">
-                        {line.ingredientName}
+                        <Link href={`/ingredients/${line.ingredientProductId}#prezzo`} className="font-medium hover:text-primary hover:underline">
+                          {line.ingredientName}
+                        </Link>
+                        {line.unitPrice !== null && (
+                          <span className="block text-xs text-ink-muted font-mono">
+                            €{line.unitPrice.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}/{UNIT_SHORT[line.priceUnit]}
+                          </span>
+                        )}
+                        {line.unitPrice !== null && (origins?.get(line.ingredientProductId)
+                          ? <PriceOriginLine origin={origins.get(line.ingredientProductId)!} compact className="mt-0.5" />
+                          : <span className="block text-xs text-warning-strong">origine del prezzo non disponibile</span>)}
                         {line.lineCost === null && (
                           <Link
                             href={`/ingredients/${line.ingredientProductId}`}
                             className="block text-xs text-warning-strong hover:underline"
                           >
-                            prezzo mancante — impostalo →
+                            {line.unitPrice === null
+                              ? 'Prezzo da inserire — impostalo →'
+                              : `unità non convertibile (${UNIT_SHORT[line.unit]} → ${UNIT_SHORT[line.priceUnit]}) — controlla →`}
                           </Link>
                         )}
                       </td>

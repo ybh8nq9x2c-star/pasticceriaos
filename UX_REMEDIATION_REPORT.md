@@ -420,3 +420,106 @@ Previsto in uso), VOL-3 (nuove route e filtro movimenti).
 **Residui:** link profondo movimento → documento o ordine o piano (**V4**); chiusura invenduto multi-prodotto
 dal banco (S3/V7); pilota «Chiedi all'app» solo sulle domande che ricerca e schede lasciano scoperte (**V8**,
 bloccato dalla decisione dell'utente).
+
+## V4 — Provenienza del numero
+
+Branch `security/audit-2026-11`, un commit `fix(V4)`. **Nessuna migration, nessuna vista e nessuna RPC
+nuova.** Sono tutte letture con il client di sessione, con filtro esplicito `organization_id` e RLS. La
+**066 resta libera** (`ls supabase/migrations_v2`: l'ultima è la 065) perché è prenotata dall'ADR 006, ancora
+*proposto*. L'origine «vera» del prezzo è descritta nell'**ADR 007** (proposto, schema **non**
+implementato): userebbe la 067, o la 066 se l'ADR 006 viene respinto. Riferimenti riverificati sul codice
+prima di toccarlo: `inventory/repository.ts` `toMovement`, `003_catalog.sql:67-68`, `021:166-235`,
+`movements/page.tsx`, `recipes/[id]/page.tsx`, `analytics/page.tsx`.
+Gate: `typecheck` ✓ · `test` **546/546** ✓ (+48) · `build` ✓ · `lint` sui file toccati: 0 errori, restano 3
+warning già presenti (`production/[id]/page.tsx:91`, `catalog/service.ts:8`, `inventory/repository.ts:7`).
+`scripts/db/local.sh` non serve perché l'SQL non è stato toccato.
+
+**`reference_type` nel dato (verificato su tutte le migration):** `purchase_receipt` → `purchase_receipts.id`
+(035/049/054/059); `purchase_order` → `purchase_orders.id` (019 deprecata, 023/053 carico marketplace, 037);
+`production_plan` → `production_plans.id` (028/043/050/060/063, anche +finiti); `sale_line` →
+`sale_lines.id` (042 storico materie prime, 050 finiti, anche gli storni); `manual` senza id (scarto dei
+finiti, 059). Le rettifiche, i carichi iniziali e gli scarti delle materie prime hanno il riferimento `null`.
+Non esiste un riferimento diretto a `commercial_documents`: il documento si raggiunge da
+`purchase_receipts.source_document_id`.
+
+| Punto | Esito | Evidenza |
+|---|---|---|
+| 1. Movimento → fonte | **fatto**, puro e testato | `modules/inventory/provenance.ts`: `referenceTarget(type, id, resolved) → { label, href \| null }` (`:100`) e `movementSource` (`:188`) per ricevimento (con «Documento d'origine →» se il DDT è collegato), ordine, piano, vendita (link alla testata `sales/[id]`), storno, rettifica, scarto, carico iniziale e reso. **Niente link finto:** l'`href` esiste solo se il riferimento è stato **riletto** da `repository.resolveReferences` (`:624`), con client di sessione, `.eq('organization_id')` e `.in('id')` per tipo, più fornitori, documenti e testate di vendita. Un id di un'altra org, cancellato o non leggibile diventa «Ordine · riferimento non leggibile», senza link. Una lettura fallita in blocco lascia le righe come sole etichette e mostra l'avviso «Dato non disponibile per alcune fonti». Rettifica e scarto mostrano «Motivo: …», e una rettifica senza nota dice «nessun motivo registrato». Un solo componente, `components/inventory/MovementSourceLink.tsx`, usato in: **lista movimenti** (colonna «Fonte e note» al posto delle note troncate, anche nella card mobile), **scheda ingrediente** (nuovo blocco «Ultimi movimenti»), **scheda risposta V3** (testa «da ricevimento del 25/11» ora è un link, più «Ultimo movimento» e «Ultimi movimenti» dei finiti), **resoconto di produzione** (`PlanMovementsCard`: −materie prime e +pezzi a banco scritti dal piano, ogni riga apre i movimenti dell'ingrediente o la scheda del finito). Test: 16. |
+| 2. Costo → origine del prezzo | **fatto senza schema**, puro e testato, **ADR 007 proposto** | `modules/catalog/price-origin.ts` (`priceOrigin` `:85`): «Ultimo prezzo registrato da ordine del 20/11/2026 (Molino Rossi) →» quando il prezzo coincide, dopo la conversione di unità, con lo snapshot della **riga d'ordine più recente** (ordini sent/confirmed/partial/received, `catalog/repository.listLastOrderPrices`); altrimenti «Coincide con il listino … valido dal … →» (`supplier_price_list`, un fatto con data registrato); altrimenti **«Prezzo inserito a mano o di origine non registrata»**, con il fatto vicino che non coincide («l'ultimo ordine del … riportava €0,85/kg»). Se gli ordini non si leggono: «non disponibile», mai «a mano». **Scoperta che cambia la lettura:** le bozze d'ordine **copiano** il prezzo dell'anagrafica nello snapshot (`ordering/service.ts:365`, `:430`). La coincidenza con l'ordine quindi non prova l'origine, e l'etichetta lo dice con `ORDER_CAVEAT` («non è un prezzo confermato da DDT o fattura»). Nessuna etichetta dice «fattura» e nessuna suggerisce uno storico: lo verifica un test. Test: 11. |
+| 3. Drill-down | **fatto** | **Analisi** (`analytics/page.tsx`): food cost «€ per porzione · prezzi correnti in anagrafica, oggi (non una media del periodo)»; «+N altre ricette» ora è un link; valore magazzino «saldo registrato × prezzo in anagrafica, oggi»; top ingredienti con il periodo dichiarato («tutti gli ordini ricevuti, senza limite di data, prezzi delle righe d'ordine, non da fattura») e il nome che apre `/ingredients/[id]#prezzo`. **Ricetta** (`recipes/[id]/page.tsx`): base del calcolo dichiarata (`recipe-cost-basis`); per ogni riga il nome porta all'ingrediente, il prezzo usato con l'unità del prezzo e la sua origine in breve. «Prezzo da inserire» e «unità non convertibile (g → pz)» non sono più confusi (prima entrambi «prezzo mancante»). **Ingrediente** (`ingredients/[id]/page.tsx`, `#prezzo`): prezzo e unità, origine completa con link all'ordine o al listino, la frase «non c'è uno storico dei prezzi dell'anagrafica», poi gli ultimi 5 movimenti con la fonte. Percorso: *Analisi → ricetta → ingrediente → origine → ordine/listino*. |
+| 4. Export CSV | **fatto**, serializzatore testato | `GET /api/inventory/movements/export` (`app/api/inventory/movements/export/route.ts`): sessione obbligatoria (401), solo workspace pasticceria (403), stessi filtri della pagina (`ingredient`, `tipo`, `dal`, `al`) con lo **schema Zod stretto** `movementsFilterSchema` (parametro sconosciuto, tipo inventato, data impossibile o periodo rovesciato = 400, mai un export più largo). Client di sessione + RLS; **massimo 5.000 righe** (`MOVEMENTS_EXPORT_LIMIT`, con `X-Export-Truncated` e nome file `_PARZIALE`); `no-store`, `nosniff`. Colonne: `movimento_id, data_ora_utc` (ISO 8601), `tipo, tipo_descrizione, ingrediente_id, ingrediente, quantita, unita, riferimento_tipo, riferimento_id, note`. `lib/csv.ts`: RFC 4180 (virgolette, `""`, CRLF, BOM UTF-8). **Formula injection:** una cella di testo che inizia con `= + - @` (o TAB/CR) prende un apostrofo davanti; i numeri, anche negativi, restano numeri. La pagina ha i filtri **Tipo / Dal / Al** in URL (form GET, `lenientMovementsFilter`: un filtro non valido viene ignorato e segnalato), date e ore di Roma (confine di giorno corretto anche nei due giorni del cambio d'ora) e «Scarica CSV» con gli stessi parametri. A 100 righe il titolo dice che possono essercene altre (UX-18, «Ultimi 100» distinto dall'archivio). Test: 13 CSV + 8 filtri/date. |
+
+### Verifica d'uscita: tre movimenti ricostruiti dalla cifra al documento o alla nota
+
+Percorsi ricostruiti sul codice, non eseguiti nel browser (vedi «Non verificato»):
+
+1. **Ricevimento.** Magazzino → Movimenti → Tipo «Ricevimento» → riga «Farina 00 · +25 kg · 25 nov 2026, 07:43»
+   → «Fonte e note»: **«Ricevimento DDT 1234 del 25/11/2026 (Molino Rossi) →»** (apre `/receipts/[id]`, la
+   sessione con le righe contate) · **«Documento d'origine →»** (apre `/documents/[id]`, il DDT) · nota della
+   riga «riga: Farina 00 · lotto L77». Tocchi dalla lista: **1** per il ricevimento, **1** per il documento.
+   Per un carico da ordine marketplace la fonte è «Ordine del … →» (`/orders/[id]`).
+2. **Produzione.** Produzione → piano completato del 26/11 → «Movimenti registrati da questo piano»: «Burro ·
+   −1,2 kg · 26/11 06:10 →» e «Cornetto · +48 pz →». Dal burro si apre `/inventory/movements?ingredient=`,
+   dove la stessa riga dice **«Piano di produzione del 26/11/2026 →»** e riporta al piano. Il cerchio
+   cifra → piano → cifra è chiuso nei due sensi. Le righe saltate restano dichiarate in
+   `CompletionReportCard`.
+3. **Rettifica.** Movimenti → Tipo «Rettifica manuale» → «Burro · −0,5 kg» → fonte **«Rettifica manuale»**
+   (nessuna pagina, quindi nessun link) · **«Motivo: Rettifica inventario: conteggio reale 4 kg (prima 4.5
+   kg)»**, scritto da `adjustStockToCount`. Dalla scheda «Quanto burro ho?», se questo è l'ultimo movimento,
+   la testa dice «da rettifica manuale del 26/11» e il blocco «Ultimo movimento» mostra il motivo.
+
+**Soddisfatta nel codice**, per tutti e tre i casi. Il quarto livello del benchmark («fattura verificata»)
+non è raggiungibile con onestà senza ADR 007.
+
+### ADR prodotti
+
+- **ADR 007 — Origine del prezzo dell'ingrediente** (`docs/adr/007-price-origin.md`, **proposto**). Elenca
+  i **cinque** write-path che scrivono `ingredient_products.unit_price` senza traccia: modifica manuale,
+  verifica fattura (`documents/service.ts:282`, **senza conversione di unità**), 023/053, 019/037. Il
+  listino invece non la scrive. Opzioni: A colonne di origine, **B registro prezzi append-only con la
+  cache come proiezione e la RPC `record_ingredient_price` (raccomandata)**, C confronto con le fatture in
+  sola lettura (scartata, perché resta una coincidenza), D nessuna azione. Il backfill onesto non
+  ricostruisce uno storico. **La decisione spetta all'utente.**
+- Nessuna nuova RPC, quindi nessun altro ADR.
+
+**Test e2e (selettori aggiunti, non eseguiti):** `50-faseE-produzione.spec.ts`. **E32** ripercorre i tre
+casi: `movements-filter`, `movement-source-link` verso `/receipts|/orders`, `plan-movements` verso i
+movimenti dell'ingrediente e poi «Piano di produzione» verso `/production/`, `movement-source-note` con
+«Motivo:». **E33** controlla l'export: `movements-export` con gli stessi parametri, 200 `text/csv`,
+intestazione, e `tipo=qualsiasi` che risponde 400. **E34** fa il drill-down: analisi, `recipe-cost-basis`,
+link `#prezzo`, `ingredient-price-origin`/`price-origin`, senza «fattura verificata». Il test esistente E30
+resta compatibile. `60-faseF-mobile.spec.ts`: aggiunta `/inventory/movements?tipo=purchase_receipt`.
+
+**Manuale:** VOL-2 §2.6 (movimenti con filtri, fonte e CSV; fonte cliccabile nelle schede), §2.10 (prezzo
+e origine), §2.14 (drill-down con periodo, unità e fonte); VOL-3 (route movimenti e nuova API export);
+VOL-7 §7.2 («Da dove viene questo numero?», «Perché la torta costa così?»); VOL-0 (glossario: fonte del
+movimento, origine del prezzo); VOL-8 §8.2 (prezzo senza origine, scrittura della fattura senza
+conversione). `modules/inventory/AGENTS.md` ha la sezione V4. I moduli `reporting` e `catalog` **non hanno un
+AGENTS.md**: ho letto `modules/AGENTS.md` e il codice.
+
+**Non verificato:**
+- niente è stato eseguito nel browser né contro un database. Le query nuove sono coperte da typecheck e
+  build ma non sono state eseguite: `in('id')` per tipo di riferimento, l'embed
+  `purchase_orders!inner` su `order_line_items` con `.not('unit_price_snapshot','is',null)`,
+  `supplier_price_list` attivo, i filtri `gte/lt created_at`. I tre casi sopra sono percorsi ricostruiti sul
+  codice, con dati d'esempio;
+- RLS di `sale_lines`, `purchase_receipts` e `commercial_documents` per il ruolo viewer: le leggo con il
+  client di sessione, e una lettura negata produce un'etichetta senza link, non un errore. Va confermato
+  sui dati;
+- revisione visiva nei due temi e a 360/768/1440 px: filtri in 2 colonne a 360 px, colonna «Fonte e note»
+  con etichette lunghe di DDT e fornitore, prezzo e origine sotto il nome nella tabella della ricetta;
+- l'**«ultimo prezzo» di Analisi** (`v_ingredient_purchase_stats.last_price`, 021) è lo snapshot nell'unità
+  della **riga d'ordine**, ma la colonna lo mostra con l'unità del prodotto. Se le due sono diverse il numero
+  è sbagliato. È un problema che c'era già, non corretto qui (serve vista o conversione, quindi V6 o ADR 007);
+- il prezzo «più recente» si sceglie su al massimo 5.000 righe d'ordine con prezzo per l'insieme degli
+  ingredienti richiesti. Oltre quella soglia l'origine può risultare «non registrata» per un ordine molto
+  vecchio;
+- l'export non è in streaming: 5.000 righe stanno in memoria, ma non l'ho misurato;
+- `receipts/[id]` non mostra un link al proprio documento d'origine. Lo apre la fonte del movimento, ma
+  dentro la pagina del ricevimento il collegamento inverso non c'è (residuo);
+- la cache prezzo viene ancora scritta dalla verifica fattura senza conversione di unità: è un difetto che
+  c'era già, documentato nell'ADR 007 e non corretto, perché cambia un write-path.
+
+**Residui:** ADR 007 da decidere (poi migration 067 o 066); collegamento inverso ricevimento → documento in
+`receipts/[id]`; ultimo prezzo di Analisi nell'unità giusta; **V6** può usare `getPriceOrigins` e
+`PriceOriginLine` per chiedere solo i prezzi «da inserire» o «non registrati».

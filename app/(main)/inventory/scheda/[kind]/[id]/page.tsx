@@ -8,8 +8,9 @@
 //  - i tre stati onesti (zero / da inizializzare / non disponibile) hanno tre
 //    etichette diverse (`modules/inventory/answer.ts`);
 //  - lotti validi per scadenza, scaduti a parte come «Scaduto · verifica»;
-//  - la fonte dell'ultimo movimento è testo (tipo + data): il link al documento
-//    è il workstream V4.
+//  - V4: la fonte dell'ultimo movimento è un LINK alla sua origine (ricevimento,
+//    ordine, piano, vendita) se riletta nella stessa org; rettifica e scarto
+//    mostrano il motivo (`MovementSourceLink`).
 // =============================================================================
 
 import type { Metadata } from 'next';
@@ -22,6 +23,8 @@ import { expectedStockFact, unconfirmedExpectedFact } from '@/lib/fact-state';
 import { FactTag, QuantityFact, formatQuantity } from '@/components/ui/QuantityFact';
 import { StockAnswerValue } from '@/components/inventory/StockAnswerLine';
 import { StockSearchForm } from '@/components/inventory/StockSearchForm';
+import { MovementSourceLink } from '@/components/inventory/MovementSourceLink';
+import type { MovementSource } from '@/modules/inventory/provenance';
 import { UNIT_SHORT } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 import type { FinishedAnswer, IngredientAnswer } from '@/modules/inventory/types';
@@ -61,7 +64,7 @@ function AnswerHead({
   subtitle: string;
   answer: IngredientAnswer['answer'];
   unit: string;
-  last: { movementType: string; createdAt: string } | null;
+  last: { movementType: string; createdAt: string; source?: MovementSource } | null;
   now: Date;
 }) {
   const src = answer.state === 'unavailable' ? null : lastMovementSource(last, now);
@@ -75,7 +78,14 @@ function AnswerHead({
       <p className="mt-2 text-sm text-ink-muted" data-testid="stock-answer-source">
         {src ? (
           <>
-            <span className="font-semibold text-ink">{answer.label}</span> · {src.updated} · {src.source}
+            <span className="font-semibold text-ink">{answer.label}</span> · {src.updated} ·{' '}
+            {last?.source?.href ? (
+              <Link href={last.source.href} className="font-semibold text-primary hover:underline" data-testid="stock-answer-source-link">
+                {src.source}
+              </Link>
+            ) : (
+              src.source
+            )}
           </>
         ) : (
           <>
@@ -131,7 +141,7 @@ function IngredientCard({ a, now, highlightLot }: { a: IngredientAnswer; now: Da
               {formatQuantity(a.lastMovement.quantityDelta)} {a.lastMovement.unit ? UNIT_SHORT[a.lastMovement.unit as keyof typeof UNIT_SHORT] ?? a.lastMovement.unit : unit}
             </span>
           </p>
-          {a.lastMovement.notes && <p className="mt-1 text-xs text-ink-muted">{a.lastMovement.notes}</p>}
+          <MovementSourceLink source={a.lastMovement.source} className="mt-1" />
         </Block>
       )}
 
@@ -341,7 +351,8 @@ function FinishedCard({ a, now }: { a: FinishedAnswer; now: Date }) {
               <li key={m.id} className="flex items-center justify-between gap-3 py-2">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-ink">{movementTypeLabel(m.movementType)}</p>
-                  <p className="text-xs text-ink-muted">{dateTimeIt(m.createdAt)}{m.notes ? ` · ${m.notes}` : ''}</p>
+                  <p className="text-xs text-ink-muted">{dateTimeIt(m.createdAt)}</p>
+                  <MovementSourceLink source={m.source} />
                 </div>
                 <span className={cn('font-mono tnum text-sm font-semibold', m.quantityDelta < 0 ? 'text-danger' : 'text-success-strong')}>
                   {m.quantityDelta > 0 ? '+' : ''}

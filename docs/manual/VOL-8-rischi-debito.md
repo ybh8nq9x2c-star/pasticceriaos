@@ -23,7 +23,8 @@
 2. **`MIPOS_WEBHOOK_SECRET` globale (env), non per-org**: con UN cliente POS va bene; PRIMA del secondo serve il secret in `pos_configs` (piano B9 dell'audit).
 3. **Ordini cliente: insert ordine+righe non atomico e transizioni senza history** (`modules/customers`): rischio contenuto (dati piccoli, correzione manuale), ma è l'unico stato del sistema non auditabile.
 4. **Ritiro prenotazione ≠ vendita**: se il banconista non registra la vendita al ritiro, i finiti non scendono (procedura nel VOL-7 §7.4; fix P1: "Consegnato → proponi vendita").
-5. **e2e fuori CI**: girano manualmente su staging (dataset+auth dedicati). La CI copre typecheck+unit+SQL; il layer visuale/flow è a esecuzione umana.
+5. **Prezzo dell'ingrediente senza origine** (V4, ADR 007 proposto): cinque write-path scrivono `ingredient_products.unit_price` senza traccia; la verifica fattura (`documents/service.ts`) scrive il prezzo della riga **senza conversione di unità**. La UI dichiara l'origine solo per coincidenza (ordine/listino) e altrimenti dice «non registrata».
+6. **e2e fuori CI**: girano manualmente su staging (dataset+auth dedicati). La CI copre typecheck+unit+SQL; il layer visuale/flow è a esecuzione umana.
 
 ## 8.3 Hardening futuro (P1 — pianificato, non bloccante)
 

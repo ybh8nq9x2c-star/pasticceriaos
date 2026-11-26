@@ -18,7 +18,10 @@ import {
 } from './schemas';
 import type { InventoryLevel, InventoryMovement, LowStockAlert, IngredientBatch, ExpiringBatch,
   StockSearchResult, StockSearchRow, IngredientAnswer, FinishedAnswer } from './types';
-import { stockSearchSchema, answerTargetSchema } from './schemas';
+import { stockSearchSchema, answerTargetSchema, movementsFilterSchema, MOVEMENTS_EXPORT_LIMIT,
+  type MovementsFilter } from './schemas';
+import { collectReferences, movementSource, type MovementSourceInput, type WithSource } from './provenance';
+import { z } from 'zod';
 import { stockAnswer, splitBatches, plannedUse, finishedFuture, romeToday } from './answer';
 import { expectedStock } from '@/lib/fact-state';
 import { listOpenOrderLines } from '@/modules/ordering/service';
@@ -52,11 +55,71 @@ export async function updateThreshold(raw: unknown): Promise<void> {
 // ---------------------------------------------------------------------------
 
 export async function listMovements(
-  ingredientProductId?: string,
+  filter: repo.MovementFilter = {},
   limit = 100,
 ): Promise<InventoryMovement[]> {
   const orgId = await requireOrgId();
-  return repo.listMovements(orgId, ingredientProductId, limit);
+  return repo.listMovements(orgId, filter, limit);
+}
+
+// ---------------------------------------------------------------------------
+// V4 — Provenienza: ogni movimento con la sua fonte apribile
+// ---------------------------------------------------------------------------
+
+/**
+ * Aggiunge a ogni riga la fonte uniforme (`movementSource`). I riferimenti sono
+ * riletti con il client di sessione e filtro org: un riferimento non riletto
+ * resta un'etichetta senza link. Se la rilettura fallisce in blocco, le righe
+ * escono comunque (solo etichette) con `partial: true`.
+ */
+export async function attachSources<T extends MovementSourceInput>(
+  rows: ReadonlyArray<T>,
+): Promise<{ rows: WithSource<T>[]; partial: boolean }> {
+  const orgId = await requireOrgId();
+  let resolved: repo.ResolvedReferences;
+  try {
+    resolved = await repo.resolveReferences(orgId, collectReferences(rows));
+  } catch {
+    resolved = { index: new Map(), partial: true };
+  }
+  return {
+    rows: rows.map((r) => ({ ...r, source: movementSource(r, resolved.index) })),
+    partial: resolved.partial,
+  };
+}
+
+/** Lista movimenti filtrata (pagina), con fonti. */
+export async function listMovementsWithSources(filter: MovementsFilter, limit = 100) {
+  const movements = await listMovements(
+    { ingredientProductId: filter.ingredient, movementType: filter.tipo, from: filter.dal, to: filter.al },
+    limit,
+  );
+  return attachSources(movements);
+}
+
+/**
+ * Export CSV: stessi filtri della pagina (schema STRETTO, un parametro non
+ * valido è un errore), client di sessione + RLS, al massimo
+ * MOVEMENTS_EXPORT_LIMIT righe. `truncated` = c'erano altre righe oltre il limite.
+ */
+export async function exportMovements(raw: unknown): Promise<{ rows: InventoryMovement[]; truncated: boolean; filter: MovementsFilter }> {
+  const filter = movementsFilterSchema.parse(raw);
+  const rows = await listMovements(
+    { ingredientProductId: filter.ingredient, movementType: filter.tipo, from: filter.dal, to: filter.al },
+    MOVEMENTS_EXPORT_LIMIT + 1,
+  );
+  return { rows: rows.slice(0, MOVEMENTS_EXPORT_LIMIT), truncated: rows.length > MOVEMENTS_EXPORT_LIMIT, filter };
+}
+
+/** Resoconto di produzione: i movimenti che il piano ha scritto nei due registri. */
+export async function getPlanMovements(rawPlanId: unknown) {
+  const orgId = await requireOrgId();
+  const planId = z.string().uuid().parse(rawPlanId);
+  const [ingredients, finished] = await Promise.all([
+    soft(repo.listPlanIngredientMovements(orgId, planId)),
+    soft(repo.listPlanFinishedMovements(orgId, planId)),
+  ]);
+  return { ingredients, finished };
 }
 
 // movement_type → quantity_delta sign convention (must match DB CHECK constraints)
@@ -333,6 +396,7 @@ export async function getIngredientAnswer(rawId: unknown, now = new Date()): Pro
     soft(repo.listPlannedUseLines(orgId, id, today)),
   ]);
   const last = ledger?.[0] ?? null;
+  const lastWithSource = last ? (await attachSources([last])).rows[0] : null;
   return {
     kind: 'materia',
     id: head.id,
@@ -344,7 +408,7 @@ export async function getIngredientAnswer(rawId: unknown, now = new Date()): Pro
       currentQuantity: level?.l ? Number(level.l.currentQuantity) : null,
       hasMovements: !!last,
     }),
-    lastMovement: last,
+    lastMovement: lastWithSource,
     batches: batches
       ? splitBatches(batches.map((b) => ({ ...b, unit: b.unit as UnitOfMeasure })), today)
       : null,
@@ -370,6 +434,7 @@ export async function getFinishedAnswer(rawId: unknown, now = new Date()): Promi
     soft(repo.listPlannedOutputLines(orgId, id, today, head.piecesPerBatch)),
   ]);
   const level = levels?.[0] ?? null;
+  const recentWithSource = recent ? (await attachSources(recent)).rows : [];
   return {
     kind: 'finito',
     id: head.id,
@@ -380,7 +445,7 @@ export async function getFinishedAnswer(rawId: unknown, now = new Date()): Promi
       currentQuantity: level ? level.currentQuantity : null,
       hasMovements: (recent?.length ?? 0) > 0,
     }),
-    recent: recent ?? [],
+    recent: recentWithSource,
     today: todayRow?.r ?? null,
     todayReadFailed: todayRow === null,
     future: reservations && planned ? finishedFuture(reservations, planned, today) : null,

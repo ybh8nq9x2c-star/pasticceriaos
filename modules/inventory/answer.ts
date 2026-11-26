@@ -298,3 +298,23 @@ export function finishedFuture(
 export function romeToday(now: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
+
+// ── V4: confini di giorno a Roma per i filtri «dal/al» ──────────────────────
+
+/** Inizio del giorno `YYYY-MM-DD` a Roma, come istante ISO (gestisce l'ora legale). */
+export function romeDayStartIso(day: string): string {
+  // Sonda a 00:00Z = 01:00/02:00 di Roma, prima del cambio d'ora (02:00/03:00):
+  // l'offset letto è quello della mezzanotte locale anche nei due giorni di cambio.
+  const probe = new Date(`${day}T00:00:00Z`);
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Rome', timeZoneName: 'shortOffset' })
+    .formatToParts(probe).find((p) => p.type === 'timeZoneName')?.value ?? 'GMT+1';
+  const m = /GMT([+-]\d+)/.exec(parts);
+  const offset = m ? Number(m[1]) : 1;
+  return new Date(Date.parse(`${day}T00:00:00Z`) - offset * 3600_000).toISOString();
+}
+
+export function nextIsoDay(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}

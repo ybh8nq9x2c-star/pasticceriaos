@@ -82,3 +82,61 @@ test('E31 · «Quante torte per sabato?» con data esplicita', async ({ page }) 
   await expect(page).toHaveURL(/data=\d{4}-\d{2}-\d{2}/);
   await snap(page, 'E-ritiri-giorno');
 });
+
+// ── V4 · Provenienza del numero — selettori aggiunti in V4, non ancora eseguiti ──
+
+test('E32 · tre movimenti ricostruibili: ricevimento, produzione, rettifica', async ({ page }) => {
+  // 1. Ricevimento → sessione di ricevimento (o ordine, se marketplace) → documento d'origine.
+  await gotoTimed(page, '/inventory/movements?tipo=purchase_receipt', 'movimenti · ricevimenti');
+  await expect(page.getByTestId('movements-filter')).toBeVisible();
+  const receiptLink = page.getByTestId('movement-source-link').first();
+  await expect(receiptLink).toContainText(/Ricevimento|Ordine del/);
+  await receiptLink.click();
+  await expect(page).toHaveURL(/\/(receipts|orders)\/[0-9a-f-]{36}/);
+  await snap(page, 'E-fonte-ricevimento');
+
+  // 2. Produzione: piano completato → movimenti del piano → movimenti dell'ingrediente → di nuovo il piano.
+  const { planUrl } = loadState();
+  await page.goto(planUrl);
+  const planMovements = page.getByTestId('plan-movements');
+  await expect(planMovements).toContainText('Materie prime scaricate');
+  await planMovements.getByRole('link').first().click();
+  await expect(page).toHaveURL(/\/inventory\/movements\?ingredient=/);
+  await page.getByTestId('movement-source-link').filter({ hasText: 'Piano di produzione' }).first().click();
+  await expect(page).toHaveURL(/\/production\/[0-9a-f-]{36}/);
+  await snap(page, 'E-fonte-produzione');
+
+  // 3. Rettifica: nessuna pagina, il motivo è visibile.
+  await gotoTimed(page, '/inventory/movements?tipo=manual_adjustment', 'movimenti · rettifiche');
+  const notes = page.getByTestId('movement-source-note');
+  if (await notes.count()) {
+    await expect(notes.first()).toContainText(/Motivo: /);
+  } else {
+    note('E32: nessuna rettifica registrata nel dataset e2e — caso rettifica non esercitato.');
+  }
+});
+
+test('E33 · export CSV della vista filtrata', async ({ page }) => {
+  await gotoTimed(page, '/inventory/movements?tipo=purchase_receipt', 'movimenti · export');
+  const href = await page.getByTestId('movements-export').getAttribute('href');
+  expect(href).toContain('/api/inventory/movements/export?tipo=purchase_receipt');
+  const res = await page.request.get(href!);
+  expect(res.status()).toBe(200);
+  expect(res.headers()['content-type']).toContain('text/csv');
+  const body = await res.text();
+  expect(body.split('\r\n')[0]).toContain('movimento_id,data_ora_utc,tipo,tipo_descrizione,ingrediente_id');
+  // filtro non valido → 400, mai un export più largo
+  expect((await page.request.get('/api/inventory/movements/export?tipo=qualsiasi')).status()).toBe(400);
+});
+
+test('E34 · drill-down analisi → ricetta → ingrediente → origine del prezzo', async ({ page }) => {
+  await gotoTimed(page, '/analytics', 'analytics · drill-down');
+  await page.getByRole('link', { name: /porz\.|ingredienti senza prezzo|nessun ingrediente/ }).first().click();
+  await expect(page.getByTestId('recipe-cost-basis')).toContainText('prezzo corrente in anagrafica');
+  await page.locator('a[href*="/ingredients/"][href$="#prezzo"]').first().click();
+  const origin = page.getByTestId('ingredient-price-origin');
+  await expect(origin).toBeVisible();
+  await expect(origin.getByTestId('price-origin')).toContainText(/Ultimo prezzo registrato da ordine|Coincide con il listino|inserito a mano|Prezzo da inserire|non disponibile/);
+  await expect(origin).not.toContainText(/fattura verificata/);
+  await snap(page, 'E-origine-prezzo');
+});

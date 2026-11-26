@@ -7,6 +7,8 @@ import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import type { InventoryLevel, InventoryMovement, LowStockAlert, IngredientBatch, ExpiringBatch } from './types';
 import type { CreateMovementInput, UpdateThresholdInput } from './schemas';
+import { referenceKey, type ResolvedReference } from './provenance';
+import { romeDayStartIso, nextIsoDay } from './answer';
 
 // ---------------------------------------------------------------------------
 // Inventory Levels
@@ -59,9 +61,18 @@ export async function upsertThreshold(
 // Inventory Movements (append-only)
 // ---------------------------------------------------------------------------
 
+export interface MovementFilter {
+  ingredientProductId?: string;
+  movementType?: string;
+  /** Giorno iniziale incluso, `YYYY-MM-DD` (ora di Roma). */
+  from?: string;
+  /** Giorno finale incluso, `YYYY-MM-DD` (ora di Roma). */
+  to?: string;
+}
+
 export async function listMovements(
   orgId: string,
-  ingredientProductId?: string,
+  filter: MovementFilter = {},
   limit = 100,
 ): Promise<InventoryMovement[]> {
   const supabase = await createClient();
@@ -70,11 +81,13 @@ export async function listMovements(
     .select('*, ingredient_products(name)')
     .eq('organization_id', orgId)
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
     .limit(limit);
 
-  if (ingredientProductId) {
-    query = query.eq('ingredient_product_id', ingredientProductId);
-  }
+  if (filter.ingredientProductId) query = query.eq('ingredient_product_id', filter.ingredientProductId);
+  if (filter.movementType) query = query.eq('movement_type', filter.movementType as never);
+  if (filter.from) query = query.gte('created_at', romeDayStartIso(filter.from));
+  if (filter.to) query = query.lt('created_at', romeDayStartIso(nextIsoDay(filter.to)));
 
   const { data, error } = await query;
   if (error) throw mapSupabaseError(error);
@@ -399,6 +412,7 @@ export interface LedgerRow {
   quantityDelta: number;
   unit: string | null;
   referenceType: string | null;
+  referenceId: string | null;
   notes: string | null;
   createdAt: string;
 }
@@ -408,7 +422,7 @@ export async function listIngredientLedger(orgId: string, ingredientId: string, 
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('inventory_movements')
-    .select('id, movement_type, quantity_delta, unit, reference_type, notes, created_at')
+    .select('id, movement_type, quantity_delta, unit, reference_type, reference_id, notes, created_at')
     .eq('organization_id', orgId)
     .eq('ingredient_product_id', ingredientId)
     .order('created_at', { ascending: false })
@@ -416,7 +430,7 @@ export async function listIngredientLedger(orgId: string, ingredientId: string, 
   if (error) throw mapSupabaseError(error);
   return (data ?? []).map((r) => ({
     id: r.id, movementType: r.movement_type, quantityDelta: Number(r.quantity_delta), unit: r.unit,
-    referenceType: r.reference_type, notes: r.notes, createdAt: r.created_at,
+    referenceType: r.reference_type, referenceId: r.reference_id, notes: r.notes, createdAt: r.created_at,
   }));
 }
 
@@ -425,7 +439,7 @@ export async function listFinishedLedger(orgId: string, recipeId: string, limit:
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('finished_goods_movements')
-    .select('id, movement_type, quantity_delta, reference_type, notes, created_at')
+    .select('id, movement_type, quantity_delta, reference_type, reference_id, notes, created_at')
     .eq('organization_id', orgId)
     .eq('recipe_id', recipeId)
     .order('created_at', { ascending: false })
@@ -433,7 +447,7 @@ export async function listFinishedLedger(orgId: string, recipeId: string, limit:
   if (error) throw mapSupabaseError(error);
   return (data ?? []).map((r) => ({
     id: r.id, movementType: r.movement_type, quantityDelta: Number(r.quantity_delta), unit: null,
-    referenceType: r.reference_type, notes: r.notes, createdAt: r.created_at,
+    referenceType: r.reference_type, referenceId: r.reference_id, notes: r.notes, createdAt: r.created_at,
   }));
 }
 
@@ -593,4 +607,137 @@ export async function getFinishedTodayRow(orgId: string, recipeId: string, busin
     wastedQty: Number(r.wasted_qty ?? 0),
     remaining: Number(r.remaining_theoretical ?? 0),
   };
+}
+
+// ---------------------------------------------------------------------------
+// V4 — Provenienza: rilettura dei riferimenti dei movimenti. SOLO letture con
+// il client di sessione (RLS) + filtro esplicito organization_id: un id che
+// appartiene a un'altra org semplicemente non torna, e la UI non mostra il link.
+// ---------------------------------------------------------------------------
+
+export interface ResolvedReferences {
+  index: Map<string, ResolvedReference>;
+  /** Almeno una lettura è fallita: alcuni riferimenti restano solo etichetta. */
+  partial: boolean;
+}
+
+export async function resolveReferences(
+  orgId: string,
+  refs: { purchase_receipt: string[]; purchase_order: string[]; production_plan: string[]; sale_line: string[] },
+): Promise<ResolvedReferences> {
+  const supabase = await createClient();
+  const index = new Map<string, ResolvedReference>();
+  let partial = false;
+
+  const [receipts, orders, plans, saleLines] = await Promise.all([
+    refs.purchase_receipt.length
+      ? supabase.from('purchase_receipts')
+          .select('id, ddt_number, ddt_date, supplier_id, source_document_id, completed_at, created_at')
+          .eq('organization_id', orgId).in('id', refs.purchase_receipt)
+      : null,
+    refs.purchase_order.length
+      ? supabase.from('purchase_orders').select('id, order_date, supplier_id')
+          .eq('organization_id', orgId).in('id', refs.purchase_order)
+      : null,
+    refs.production_plan.length
+      ? supabase.from('production_plans').select('id, plan_date')
+          .eq('organization_id', orgId).in('id', refs.production_plan)
+      : null,
+    refs.sale_line.length
+      ? supabase.from('sale_lines').select('id, sale_id, product_name_snapshot')
+          .eq('organization_id', orgId).in('id', refs.sale_line)
+      : null,
+  ]);
+  for (const r of [receipts, orders, plans, saleLines]) if (r?.error) partial = true;
+
+  const receiptRows = receipts?.data ?? [];
+  const orderRows = orders?.data ?? [];
+  const supplierIds = [...new Set([...receiptRows, ...orderRows].map((r) => r.supplier_id).filter((x): x is string => !!x))];
+  const documentIds = [...new Set(receiptRows.map((r) => r.source_document_id).filter((x): x is string => !!x))];
+  const saleIds = [...new Set((saleLines?.data ?? []).map((l) => l.sale_id))];
+
+  const [suppliers, documents, sales] = await Promise.all([
+    supplierIds.length
+      ? supabase.from('suppliers').select('id, name').eq('organization_id', orgId).in('id', supplierIds)
+      : null,
+    documentIds.length
+      ? supabase.from('commercial_documents').select('id').eq('organization_id', orgId).in('id', documentIds)
+      : null,
+    saleIds.length
+      ? supabase.from('sales').select('id, sold_at').eq('organization_id', orgId).in('id', saleIds)
+      : null,
+  ]);
+  for (const r of [suppliers, documents, sales]) if (r?.error) partial = true;
+
+  const supplierName = new Map((suppliers?.data ?? []).map((s) => [s.id, s.name as string]));
+  const docOk = new Set((documents?.data ?? []).map((d) => d.id));
+  const saleById = new Map((sales?.data ?? []).map((s) => [s.id, s.sold_at as string]));
+
+  for (const r of receiptRows) {
+    index.set(referenceKey('purchase_receipt', r.id), {
+      type: 'purchase_receipt', id: r.id, ddtNumber: r.ddt_number, ddtDate: r.ddt_date,
+      supplierName: r.supplier_id ? supplierName.get(r.supplier_id) ?? null : null,
+      completedAt: r.completed_at, createdAt: r.created_at,
+      documentId: r.source_document_id && docOk.has(r.source_document_id) ? r.source_document_id : null,
+    });
+  }
+  for (const o of orderRows) {
+    index.set(referenceKey('purchase_order', o.id), {
+      type: 'purchase_order', id: o.id, orderDate: o.order_date, supplierName: supplierName.get(o.supplier_id) ?? null,
+    });
+  }
+  for (const p of plans?.data ?? []) {
+    index.set(referenceKey('production_plan', p.id), { type: 'production_plan', id: p.id, planDate: p.plan_date });
+  }
+  for (const l of saleLines?.data ?? []) {
+    const soldAt = saleById.get(l.sale_id);
+    if (!soldAt) continue; // testata non leggibile → niente link
+    index.set(referenceKey('sale_line', l.id), {
+      type: 'sale_line', id: l.id, saleId: l.sale_id, soldAt, productName: l.product_name_snapshot,
+    });
+  }
+  return { index, partial };
+}
+
+/** Movimenti materie prime generati da un piano di produzione (resoconto). */
+export async function listPlanIngredientMovements(orgId: string, planId: string): Promise<InventoryMovement[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('inventory_movements')
+    .select('*, ingredient_products(name)')
+    .eq('organization_id', orgId)
+    .eq('reference_type', 'production_plan')
+    .eq('reference_id', planId)
+    .order('created_at', { ascending: true });
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []).map(toMovement);
+}
+
+export interface PlanFinishedMovement {
+  id: string; recipeId: string; recipeName: string; movementType: string;
+  quantityDelta: number; notes: string | null; createdAt: string;
+}
+
+/** Movimenti prodotti finiti generati da un piano (+pezzi a banco). */
+export async function listPlanFinishedMovements(orgId: string, planId: string): Promise<PlanFinishedMovement[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('finished_goods_movements')
+    .select('id, recipe_id, movement_type, quantity_delta, notes, created_at')
+    .eq('organization_id', orgId)
+    .eq('reference_type', 'production_plan')
+    .eq('reference_id', planId)
+    .order('created_at', { ascending: true });
+  if (error) throw mapSupabaseError(error);
+  const rows = data ?? [];
+  const recipeIds = [...new Set(rows.map((r) => r.recipe_id))];
+  const names = new Map<string, string>();
+  if (recipeIds.length) {
+    const { data: rec } = await supabase.from('recipes').select('id, name').eq('organization_id', orgId).in('id', recipeIds);
+    for (const r of rec ?? []) names.set(r.id, r.name);
+  }
+  return rows.map((r) => ({
+    id: r.id, recipeId: r.recipe_id, recipeName: names.get(r.recipe_id) ?? 'Prodotto', movementType: r.movement_type,
+    quantityDelta: Number(r.quantity_delta), notes: r.notes, createdAt: r.created_at,
+  }));
 }

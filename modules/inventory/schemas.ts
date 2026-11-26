@@ -160,6 +160,44 @@ export const isoDateSchema = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data non valida')
   .refine((s) => !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s), 'Data non valida');
 
-export const movementsFilterSchema = z.object({
-  ingredient: z.string().uuid().optional(),
-});
+// V4: stessi filtri per la lista movimenti e per l'export CSV.
+export const LEDGER_MOVEMENT_TYPES = [
+  'purchase_receipt', 'production_usage', 'waste', 'manual_adjustment',
+  'initial_stock', 'return_to_supplier', 'sale_deduction', 'sale_reversal',
+] as const;
+
+/** Massimo di righe dell'export CSV (la pagina ne mostra 100). */
+export const MOVEMENTS_EXPORT_LIMIT = 5000;
+
+export const movementsFilterSchema = z
+  .object({
+    ingredient: z.string().uuid().optional(),
+    tipo: z.enum(LEDGER_MOVEMENT_TYPES).optional(),
+    dal: isoDateSchema.optional(),
+    al: isoDateSchema.optional(),
+  })
+  .strict()
+  .refine((f) => !f.dal || !f.al || f.dal <= f.al, { message: 'Il periodo non è valido: «dal» è dopo «al»', path: ['al'] });
+export type MovementsFilter = z.infer<typeof movementsFilterSchema>;
+
+/**
+ * Lettura indulgente per la PAGINA: un parametro non valido viene ignorato
+ * (lista più ampia, mai un errore) e segnalato. L'export usa lo schema stretto.
+ */
+export function lenientMovementsFilter(raw: Record<string, unknown>): { filter: MovementsFilter; ignored: string[] } {
+  const filter: MovementsFilter = {};
+  const ignored: string[] = [];
+  const shape = { ingredient: z.string().uuid(), tipo: z.enum(LEDGER_MOVEMENT_TYPES), dal: isoDateSchema, al: isoDateSchema };
+  for (const key of Object.keys(shape) as Array<keyof typeof shape>) {
+    const v = raw[key];
+    if (v === undefined || v === '') continue;
+    const r = shape[key].safeParse(v);
+    if (r.success) (filter as Record<string, string>)[key] = r.data;
+    else ignored.push(key);
+  }
+  if (filter.dal && filter.al && filter.dal > filter.al) {
+    delete filter.al;
+    ignored.push('al');
+  }
+  return { filter, ignored };
+}

@@ -157,7 +157,7 @@ export default async function AnalyticsPage() {
         <KpiCard
           label="Valore magazzino"
           value={stockValue > 0 ? formatCurrency(stockValue) : '—'}
-          sub="stima a costo unitario"
+          sub="saldo registrato × prezzo in anagrafica, oggi"
           accent="gold"
         />
         <KpiCard
@@ -314,7 +314,8 @@ export default async function AnalyticsPage() {
             Food cost per ricetta
           </h2>
           <p className="text-xs text-ink-muted mb-4">
-            Costo/porzione dai prezzi ingredienti correnti; margine se il prezzo di vendita è impostato
+            € per porzione · prezzi correnti in anagrafica, oggi (non una media del periodo); margine se il prezzo
+            di vendita è impostato. Apri una ricetta: ogni ingrediente mostra prezzo, unità e origine.
           </p>
 
           {activeRecipeCosts.length === 0 ? (
@@ -356,7 +357,9 @@ export default async function AnalyticsPage() {
                 </Link>
               ))}
               {activeRecipeCosts.length > 6 && (
-                <p className="text-xs text-ink-muted pt-2.5">+{activeRecipeCosts.length - 6} altre ricette</p>
+                <Link href="/recipes" className="block text-xs font-semibold text-primary hover:underline pt-2.5">
+                  +{activeRecipeCosts.length - 6} altre ricette · tutte le ricette →
+                </Link>
               )}
             </div>
           )}
@@ -369,6 +372,10 @@ export default async function AnalyticsPage() {
           <h2 className="font-semibold text-sm text-ink-muted uppercase tracking-wide mb-3">
             Top ingredienti per spesa (ordini ricevuti)
           </h2>
+          <p className="text-xs text-ink-muted -mt-2 mb-3" data-testid="analytics-spend-basis">
+            Periodo: tutti gli ordini ricevuti, senza limite di data. Spesa e prezzi sono quelli scritti sulle righe
+            d&apos;ordine (snapshot), non da fattura. Apri un ingrediente per vedere il prezzo usato nei costi e la sua origine.
+          </p>
           <div className="bg-surface-2 rounded-2xl border border-border overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-bg border-b border-border">
@@ -376,14 +383,18 @@ export default async function AnalyticsPage() {
                   <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ingrediente</th>
                   <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Qtà acquistata</th>
                   <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Spesa totale</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ultimo prezzo</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ultimo prezzo d&apos;ordine</th>
                   <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Variazione</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider">
                 {ingredientStats.map((item) => (
                   <tr key={item.ingredientProductId} className="hover:bg-surface-offset transition-colors">
-                    <td className="px-6 py-3.5 font-medium text-ink">{item.ingredientName}</td>
+                    <td className="px-6 py-3.5 font-medium text-ink">
+                      <Link href={`/ingredients/${item.ingredientProductId}#prezzo`} className="hover:text-primary hover:underline">
+                        {item.ingredientName}
+                      </Link>
+                    </td>
                     <td className="px-6 py-3.5 text-right font-mono text-ink-muted text-xs">
                       {item.totalQuantity} {UNIT_SHORT[item.unit]}
                     </td>

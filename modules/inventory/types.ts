@@ -87,6 +87,7 @@ export interface ExpiringBatch {
 import type { StockAnswer, PlannedUse, FinishedFuture, LastMovementInfo } from './answer';
 import type { ExpectedStock } from '@/lib/fact-state';
 import type { LedgerRow } from './repository';
+import type { WithSource } from './provenance';
 
 /** Una riga della ricerca, già con la risposta (stato onesto + fonte). */
 export interface StockSearchRow {
@@ -122,7 +123,7 @@ export interface IngredientAnswer {
   unit: UnitOfMeasure;
   isActive: boolean;
   answer: StockAnswer;
-  lastMovement: LedgerRow | null;
+  lastMovement: WithSource<LedgerRow> | null;
   /** null = lettura fallita (la UI dice «non disponibile», mai 0). */
   batches: { valid: AnswerBatch[]; expired: AnswerBatch[] } | null;
   incoming: ExpectedStock | null;
@@ -135,7 +136,7 @@ export interface FinishedAnswer {
   name: string;
   emoji: string | null;
   answer: StockAnswer;
-  recent: LedgerRow[];
+  recent: WithSource<LedgerRow>[];
   /** Riga di oggi della vista 063 (riporto + movimenti di oggi); null se assente o non leggibile. */
   today: { openingQty: number; producedQty: number; soldQty: number; wastedQty: number; remaining: number } | null;
   todayReadFailed: boolean;

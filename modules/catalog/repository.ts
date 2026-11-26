@@ -483,3 +483,96 @@ function toRecipe(row: any): Recipe {
     ),
   };
 }
+
+// ---------------------------------------------------------------------------
+// V4 — Origine del prezzo: fatti registrati che il prezzo corrente può
+// eguagliare. SOLO letture (client di sessione + RLS + filtro org).
+// ---------------------------------------------------------------------------
+
+export interface PriceHead { id: string; unitPrice: number | null; unit: string }
+
+export async function listPriceHeads(orgId: string, ids: string[]): Promise<PriceHead[]> {
+  if (ids.length === 0) return [];
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('ingredient_products')
+    .select('id, unit_price, unit')
+    .eq('organization_id', orgId)
+    .in('id', ids);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []).map((r) => ({ id: r.id, unitPrice: r.unit_price === null ? null : Number(r.unit_price), unit: r.unit }));
+}
+
+export interface LastOrderPriceRow {
+  ingredientProductId: string;
+  orderId: string;
+  orderDate: string;
+  orderCreatedAt: string;
+  supplierId: string;
+  unitPriceSnapshot: number;
+  lineUnit: string;
+}
+
+/**
+ * Per ogni ingrediente, la riga d'ordine PIÙ RECENTE con prezzo (ordini inviati,
+ * confermati, parziali o ricevuti: le bozze e gli annullati non sono un fatto).
+ * «Più recente» = data ordine, poi creazione.
+ */
+export async function listLastOrderPrices(orgId: string, ids: string[]): Promise<Map<string, LastOrderPriceRow>> {
+  const out = new Map<string, LastOrderPriceRow>();
+  if (ids.length === 0) return out;
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('order_line_items')
+    .select('ingredient_product_id, unit, unit_price_snapshot, purchase_order_id, purchase_orders!inner(organization_id, status, order_date, created_at, supplier_id)')
+    .eq('purchase_orders.organization_id', orgId)
+    .in('purchase_orders.status', ['sent', 'confirmed', 'partial', 'received'])
+    .in('ingredient_product_id', ids)
+    .not('unit_price_snapshot', 'is', null)
+    .limit(5000);
+  if (error) throw mapSupabaseError(error);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  for (const r of (data ?? []) as any[]) {
+    const po = Array.isArray(r.purchase_orders) ? r.purchase_orders[0] : r.purchase_orders;
+    if (!po) continue;
+    const row: LastOrderPriceRow = {
+      ingredientProductId: r.ingredient_product_id, orderId: r.purchase_order_id,
+      orderDate: po.order_date, orderCreatedAt: po.created_at, supplierId: po.supplier_id,
+      unitPriceSnapshot: Number(r.unit_price_snapshot), lineUnit: r.unit,
+    };
+    const prev = out.get(row.ingredientProductId);
+    if (!prev || `${row.orderDate}|${row.orderCreatedAt}` > `${prev.orderDate}|${prev.orderCreatedAt}`) {
+      out.set(row.ingredientProductId, row);
+    }
+  }
+  return out;
+}
+
+export interface ActivePriceListRow {
+  ingredientProductId: string; supplierId: string; unitPrice: number; unit: string; validFrom: string;
+}
+
+export async function listActivePriceListFor(orgId: string, ids: string[]): Promise<ActivePriceListRow[]> {
+  if (ids.length === 0) return [];
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('supplier_price_list')
+    .select('ingredient_product_id, supplier_id, unit_price, unit, valid_from')
+    .eq('organization_id', orgId)
+    .eq('is_active', true)
+    .in('ingredient_product_id', ids);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []).map((r) => ({
+    ingredientProductId: r.ingredient_product_id, supplierId: r.supplier_id,
+    unitPrice: Number(r.unit_price), unit: r.unit, validFrom: r.valid_from,
+  }));
+}
+
+export async function listSupplierNames(orgId: string, ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const supabase = await createClient();
+  const { data, error } = await supabase.from('suppliers').select('id, name').eq('organization_id', orgId).in('id', ids);
+  if (error) throw mapSupabaseError(error);
+  return new Map((data ?? []).map((s) => [s.id, s.name]));
+}

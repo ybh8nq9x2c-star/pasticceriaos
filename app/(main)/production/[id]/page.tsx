@@ -19,6 +19,8 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import { StickyActionBar } from '@/components/ui/StickyActionBar';
 import { UNIT_LABELS } from '@/lib/utils';
 import { CompletionReportCard } from '@/components/production/CompletionReportCard';
+import { PlanMovementsCard } from '@/components/production/PlanMovementsCard';
+import { getPlanMovements } from '@/modules/inventory/service';
 
 export const metadata: Metadata = { title: 'Piano di produzione' };
 
@@ -68,6 +70,12 @@ export default async function ProductionDetailPage(props: { params: Promise<{ id
   } catch {
     finishedGoods = [];
   }
+
+  // V4: i movimenti che il piano ha scritto nei due registri (resoconto
+  // ricostruibile). Lettura secondaria: null = non disponibile, mai «nessuno».
+  const planMovements = plan.status === 'completed'
+    ? await getPlanMovements(plan.id).catch(() => ({ ingredients: null, finished: null }))
+    : null;
 
   const canComplete = plan.status === 'draft' || plan.status === 'in_progress';
   const canCancel   = plan.status !== 'completed' && plan.status !== 'cancelled';
@@ -380,6 +388,10 @@ export default async function ProductionDetailPage(props: { params: Promise<{ id
 
           {plan.status === 'completed' && plan.completionReport && (
             <CompletionReportCard report={plan.completionReport} />
+          )}
+
+          {planMovements && (
+            <PlanMovementsCard ingredients={planMovements.ingredients} finished={planMovements.finished} />
           )}
 
           {canComplete && (
