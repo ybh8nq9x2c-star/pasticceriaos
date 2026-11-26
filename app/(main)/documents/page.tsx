@@ -6,19 +6,14 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { listDocuments } from '@/modules/documents/service';
-import { DOCUMENT_TYPE_LABELS, DOCUMENT_STATUS_LABELS } from '@/modules/documents/types';
+import { DOCUMENT_TYPE_LABELS } from '@/modules/documents/types';
+import { DocumentFactTag } from '@/components/documents/DocumentFactTag';
 import { formatCurrency } from '@/lib/utils';
 import { PageHeader } from '@/components/ui/PageHeader';
 import type { DocumentStatus } from '@/lib/database.types';
+import { FACT_LABELS } from '@/lib/fact-state';
 
 export const metadata: Metadata = { title: 'Documenti' };
-
-const STATUS_BADGE: Record<DocumentStatus, string> = {
-  received: 'bg-primary-light text-primary-hover',
-  matched:  'bg-success-light text-success-strong',
-  anomaly:  'bg-danger-light text-danger',
-  archived: 'bg-neutral-light text-ink-muted',
-};
 
 function fmtDate(iso: string) {
   return new Date(iso + 'T00:00:00').toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -43,7 +38,7 @@ export default async function DocumentsPage(
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
       <PageHeader
         title="Documenti"
-        subtitle="DDT, fatture e conferme ordine — matching con gli ordini reali"
+        subtitle="DDT, fatture e conferme ordine — controlla quantità e prezzi rispetto all'ordine"
         action={
           <Link
             href="/documents/new"
@@ -58,9 +53,10 @@ export default async function DocumentsPage(
       <div className="flex flex-wrap gap-2">
         {[
           { key: undefined, label: `Attivi (${docs.filter((d) => d.documentStatus !== 'archived').length})` },
-          { key: 'received', label: `Da verificare (${counts.da_verificare})` },
-          { key: 'anomaly', label: `Con anomalie (${counts.anomalie})` },
-          { key: 'matched', label: 'Verificati' },
+          // V1: stesse etichette di scorte e ricevimento (lib/fact-state.ts).
+          { key: 'received', label: `${FACT_LABELS.to_verify} · da confrontare (${counts.da_verificare})` },
+          { key: 'anomaly', label: `${FACT_LABELS.to_verify} · differenze (${counts.anomalie})` },
+          { key: 'matched', label: 'Registrati' },
           { key: 'archived', label: 'Archiviati' },
         ].map((f) => (
           <Link
@@ -104,9 +100,7 @@ export default async function DocumentsPage(
                   {DOCUMENT_TYPE_LABELS[d.documentType]}
                   {d.documentNumber && <span className="font-mono font-normal text-ink-muted"> {d.documentNumber}</span>}
                 </span>
-                <span className={`shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_BADGE[d.documentStatus]}`}>
-                  {DOCUMENT_STATUS_LABELS[d.documentStatus]}{d.openAnomalies > 0 && ` (${d.openAnomalies})`}
-                </span>
+                <DocumentFactTag status={d.documentStatus} openAnomalies={d.openAnomalies} size="sm" align="end" className="shrink-0" />
               </div>
               <p className="text-xs text-ink-muted">{d.supplierName ?? '—'}</p>
               <div className="mt-2 flex justify-between items-center text-xs">
@@ -142,10 +136,7 @@ export default async function DocumentsPage(
                   <td className="px-6 py-3.5 text-ink">{d.supplierName ?? '—'}</td>
                   <td className="px-6 py-3.5 text-xs font-mono text-ink-muted whitespace-nowrap">{fmtDate(d.documentDate)}</td>
                   <td className="px-6 py-3.5">
-                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${STATUS_BADGE[d.documentStatus]}`}>
-                      {DOCUMENT_STATUS_LABELS[d.documentStatus]}
-                      {d.openAnomalies > 0 && ` (${d.openAnomalies})`}
-                    </span>
+                    <DocumentFactTag status={d.documentStatus} openAnomalies={d.openAnomalies} />
                   </td>
                   <td className="px-6 py-3.5 text-right font-mono font-medium text-ink">
                     {d.totalAmount !== null ? `€${formatCurrency(d.totalAmount)}` : '—'}

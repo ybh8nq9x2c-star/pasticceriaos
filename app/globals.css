@@ -93,8 +93,10 @@
   --color-divider:         rgba(255, 255, 255, 0.04);
 
   --color-text:            #E8E3DA;
-  /* UX-24: muted era 3,80:1 su surface → ora ≥5,1:1 su tutte le superfici scure. */
-  --color-text-muted:      #958F84;
+  /* UX-24: muted era 3,80:1 su surface (#7A746A). U1 → #958F84; V1 → #A39D92 perché
+     #958F84 restava sotto 4,5:1 su neutral-light (4,19), primary-light/60 (4,39) e
+     primary-light (3,87). Ora ≥4,6:1 su tutte le superfici e tinte scure. */
+  --color-text-muted:      #A39D92;
   --color-text-faint:      #4A4640;
   --color-text-inverse:    #131210;
 

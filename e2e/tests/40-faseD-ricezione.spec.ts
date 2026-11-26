@@ -71,7 +71,7 @@ test('D21-24 · documenti: DDT ricevuto e matching con ordine (BUG-03)', async (
   const target = opts.find((o) => /8 righe/.test(o));
   if (target) {
     await sel.selectOption({ label: target });
-    await page.getByRole('button', { name: /Associa e verifica|Ri-esegui matching/ }).click();
+    await page.getByRole('button', { name: /Associa e verifica|Rifai il confronto/ }).click();
     await page.waitForTimeout(6000);
     const anomalie = await page.getByText(/\d+ aperte/).textContent().catch(() => null);
     note(`Esito matching: ${anomalie ?? 'nessuna anomalia visibile'}`);

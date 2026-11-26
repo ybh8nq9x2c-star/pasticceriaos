@@ -28,7 +28,7 @@ export function MatchPanel({
   return (
     <div className="bg-surface-2 rounded-2xl border border-border p-5">
       <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
-        Matching con ordine
+        Confronto con l&apos;ordine
       </h2>
       {state.status === 'error' && (
         <p className="mb-3 text-xs text-danger">{state.error}</p>
@@ -51,7 +51,7 @@ export function MatchPanel({
           pendingLabel="Verifica…"
           className="w-full py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
         >
-          {currentOrderId ? 'Ri-esegui matching' : 'Associa e verifica'}
+          {currentOrderId ? 'Rifai il confronto' : 'Associa e verifica'}
         </SubmitButton>
       </form>
       <p className="text-xs text-ink-muted mt-2.5">

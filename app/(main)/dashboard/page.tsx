@@ -710,6 +710,8 @@ export default async function TodayPage() {
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-semibold text-ink truncate">{o.supplierName}</p>
                             <p className="text-xs text-ink-muted font-mono mt-0.5">{o.orderDate} · {o.lineItemsCount} righe</p>
+                            {/* V1: frase intera «effetto · stato · prossimo gesto» accanto al badge. */}
+                            <p className="text-xs text-ink mt-0.5">{b.detail ?? b.label}</p>
                           </div>
                           <StatusBadge label={b.label} variant={b.variant} />
                           <span className="text-xs font-semibold text-primary group-hover:underline shrink-0">Apri →</span>

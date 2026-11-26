@@ -11,14 +11,19 @@
    - *piani da confermare*: produzione di ieri mai chiusa → confermala PRIMA di fare il piano di oggi (altrimenti gli ingredienti risultano ancora in casa);
    - *«Scaduto · verifica»*: lotti già oltre la data → controlla l'etichetta e smaltiscili, **non** usarli (nessun suggerimento ricette);
    - *lotti in scadenza*: guarda i suggerimenti "usali in…" (solo per quelli non ancora scaduti);
-   - *invio ordine non riuscito*: l'email non è partita → apri l'ordine e tocca **Riprova invio** (parte una nuova email dello stesso ordine) oppure mandalo tu;
-   - *da inviare a mano*: l'invio email non è attivo → manda tu l'ordine al fornitore;
+   - *«Invio da completare»*: ordini salvati ma senza email attestata. Ogni riga dice l'esito e il gesto:
+     - **«Invio non riuscito · riprova o invia a mano»**: l'email non è partita → apri l'ordine e tocca **Riprova invio** (parte una nuova email dello stesso ordine) oppure mandalo tu;
+     - **«Ordine salvato · invio da verificare»**: l'esito dell'email non è ancora arrivato → ricarica tra qualche minuto, se resta così senti il fornitore;
+     - **«Da inviare a mano»**: l'invio email non è attivo → manda tu l'ordine al fornitore;
+     - quando l'email è partita davvero l'ordine dice **«Email inviata»**;
    - *ordini fermi da 24h*: chiama il fornitore o rimanda.
 3. Controlla **"Piano di oggi"** e la card **"Stock per il piano"**: se dice "Mancano N", tocca "Ordina i mancanti" — le bozze si compilano da sole.
 
 ## 7.2 Durante la giornata
 
 - **Arriva il corriere** → Ricevimenti → apri l'atteso (o "Nuovo") → scansiona i colli (lotto e scadenza entrano da soli dai barcode GS1) → sistema le righe non riconosciute → **"Ricevuto tutto"** se è arrivato tutto, altrimenti correggi le quantità e completa: il resto rimane aperto per la prossima consegna. *Mai lasciare un ricevimento aperto a fine giornata: finché non completi, il magazzino non sa che la merce esiste.*
+  Ogni riga mostra tre numeri: **Atteso** (dall'ordine), **Ricevuto · in bozza** (quello che hai contato, salvato ma non ancora a magazzino) e **A magazzino** (diventa «Registrato» solo dopo la conferma). Se il contato è diverso dall'atteso la riga dice **«Da verificare · −2 rispetto all'atteso»** e, lì sotto, cosa fare: se il conteggio è giusto lascia così, altrimenti correggi e salva o segnala la discrepanza.
+- **Le tre parole delle scorte e dei documenti** sono sempre le stesse: **Registrato** = è nel registro (scorta dai movimenti, documento già confrontato con l'ordine); **Atteso** = ordinato e non ancora arrivato (non si usa in produzione); **Da verificare** = c'è qualcosa da guardare prima di fidarsi (scorta sotto zero, documento da confrontare o con differenze, ordine con invio non attestato).
 - **Finisce un'infornata fuori piano** → Produzione → **Produzione veloce**: ricetta + infornate, fine. Gli ingredienti scendono e i finiti salgono comunque.
 - **Vendita fuori cassa** (consegna, evento) → Vendite → **Registra vendita**.
 - **Prenotazione al telefono** → Vendite → tab **Ordini cliente** → "+": cliente, data ritiro, cosa. Comparirà da sola nel piano del giorno giusto.

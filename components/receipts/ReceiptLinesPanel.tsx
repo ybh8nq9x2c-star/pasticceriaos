@@ -23,7 +23,9 @@ import {
 import { LINE_STATUS_LABELS, type ReceiptLineView, type ReceiptMode } from '@/modules/goods-receipts/types';
 import type { CatalogProductRef } from '@/modules/goods-receipts/matching';
 import { RECEIPT_LINE_BADGE } from '@/lib/status';
-import { IDLE_STATE, UNIT_LABELS, cn, type ActionState } from '@/lib/utils';
+import { IDLE_STATE, UNIT_LABELS, UNIT_SHORT, cn, type ActionState } from '@/lib/utils';
+import { receiptLineFacts } from '@/lib/fact-state';
+import { QuantityFact } from '@/components/ui/QuantityFact';
 import type { UnitOfMeasure } from '@/lib/database.types';
 
 const UNITS: UnitOfMeasure[] = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'];
@@ -100,8 +102,7 @@ function LineRow({
   const [state, setState] = useState<ActionState>(IDLE_STATE);
   const [pending, startTransition] = useTransition();
 
-  const mismatch =
-    line.qtyExpected !== null && line.qtyReceived !== line.qtyExpected && line.qtyReceived > 0;
+  const facts = receiptLineFacts(line);
   const dirty =
     qty !== String(line.qtyReceived) || lot !== (line.lotNumber ?? '') || expiry !== (line.expiryDate ?? '');
 
@@ -149,30 +150,50 @@ function LineRow({
         </Badge>
       </div>
 
-      {/* attesa vs ricevuta */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <span className="text-ink-muted">
-          Atteso:{' '}
-          <span className="font-mono tnum text-ink">
-            {line.qtyExpected !== null ? `${line.qtyExpected} ${line.unit}` : '—'}
-          </span>
-        </span>
-        <span className={cn('text-ink-muted', mismatch && 'text-warning-strong font-medium')}>
-          Ricevuto:{' '}
-          <span className="font-mono tnum">
-            {line.qtyReceived} {line.unit}
-          </span>
-          {mismatch && (
-            <AlertTriangle size={14} aria-hidden="true" className="inline-block ml-1 -mt-0.5" />
-          )}
-        </span>
-        {line.qtyPosted > 0 && (
-          <span className="text-xs text-ink-muted">a magazzino: {line.qtyPosted} {line.unit}</span>
-        )}
-        {line.discrepancyReason && (
-          <span className="basis-full text-xs text-danger">Discrepanza: {line.discrepancyReason}</span>
-        )}
+      {/* V1: atteso / ricevuto (bozza) / registrato come gruppi stabili
+          quantità + unità + stato, cifre allineate; prossimo gesto accanto. */}
+      <div className="grid grid-cols-3 gap-3 rounded-md bg-bg px-3 py-2">
+        <QuantityFact
+          caption="Atteso"
+          quantity={line.qtyExpected ?? 0}
+          unit={UNIT_SHORT[line.unit]}
+          fact={facts.expected}
+          size="sm"
+          showDetail={false}
+          className={line.qtyExpected === null ? 'invisible' : undefined}
+        />
+        <QuantityFact
+          caption="Ricevuto · in bozza"
+          quantity={line.qtyReceived}
+          unit={UNIT_SHORT[line.unit]}
+          fact={facts.received}
+          size="sm"
+        />
+        <QuantityFact
+          caption="A magazzino"
+          quantity={line.qtyPosted}
+          unit={UNIT_SHORT[line.unit]}
+          fact={facts.posted}
+          size="sm"
+          showDetail={false}
+        />
       </div>
+      {line.qtyExpected === null && (
+        <p className="text-xs text-ink-muted">Riga fuori ordine: nessuna quantità attesa.</p>
+      )}
+      {facts.received?.state === 'to_verify' && editable && (
+        <p className="flex items-start gap-1.5 text-xs text-warning-strong">
+          <AlertTriangle size={14} aria-hidden="true" className="shrink-0 mt-px" />
+          <span>
+            {line.discrepancyReason ? <>Discrepanza: {line.discrepancyReason}. </> : null}
+            Se il conteggio è giusto, lascia così: alla conferma entra in magazzino quanto hai ricevuto.
+            Altrimenti correggi «Ricevuto» e salva{line.lineStatus === 'discrepancy' ? '' : ', o segnala la discrepanza'}.
+          </span>
+        </p>
+      )}
+      {!editable && line.discrepancyReason && (
+        <p className="text-xs text-danger">Discrepanza: {line.discrepancyReason}</p>
+      )}
 
       {editable && (
         <>
@@ -240,8 +261,14 @@ function LineRow({
         </>
       )}
 
+      {/* Esito al punto d'azione: cosa è salvato e cosa no. */}
       {state.status === 'error' && (
         <p role="alert" className="text-xs text-danger">{state.error}</p>
+      )}
+      {state.status === 'success' && !dirty && (
+        <p role="status" className="text-xs text-success-strong">
+          Salvato nella bozza. Entra in magazzino quando confermi il ricevimento.
+        </p>
       )}
 
       {/* ── Dati GS1 rilevati (collapsible, leggera; visibile anche da chiusa) ── */}
@@ -488,6 +515,11 @@ function AddLineForm({
       </div>
       {state.status === 'error' && (
         <p role="alert" className="text-xs text-danger">{state.error}</p>
+      )}
+      {state.status === 'success' && (
+        <p role="status" className="text-xs text-success-strong">
+          Riga aggiunta alla bozza. Entra in magazzino quando confermi il ricevimento.
+        </p>
       )}
     </div>
   );

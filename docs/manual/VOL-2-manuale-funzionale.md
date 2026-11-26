@@ -64,6 +64,7 @@
 
 - **Scopo**: ordinare materie prime a fornitori (tipicamente via email) con **verità sugli esiti**.
 - **Schermate**: lista con secchi onesti e `OrdersMobileList`; nuovo ordine (prefill da `?ingredient&qty` degli alert); dettaglio con righe, invio, "Ricevuto" 1-tap (BottomSheet, ricezione totale o del residuo componendo SOLO il goods-receipt engine), registrazione lotti post-ricezione (`RegisterBatchForm`).
+- **Esiti di invio (V1)**: badge e avvisi usano `DISPATCH_COPY`: «Email inviata», «Ordine salvato · invio da verificare», «Invio non riuscito · riprova o invia a mano», «Da inviare a mano». L'invio massivo riepiloga gli stessi quattro esiti separati, ciascuno con i suoi ordini.
 - **Cosa succede**: creazione atomica via RPC `create_purchase_order` (048); invio via `mark_order_sent` con `dispatch_outcome` (sent_ok/sent_failed…, 047) — se l'email fallisce l'ordine NON finge di essere inviato; stati `partial/received` scritti SOLO dal receipt engine (049).
 - **Esempio**: alert burro sotto soglia → "Ordina subito" → bozza con 2×soglia → invia → domani alla consegna: "Ricevuto" 1-tap → stock su, ordine `received`.
 
@@ -78,9 +79,9 @@
 ## 2.9 Documenti — `/documents`, `/documents/new`, `/documents/[id]`
 
 - **Scopo**: DDT/fatture/conferme verificati contro gli ordini; prezzi ingredienti aggiornati dalle fatture verificate.
-- **Schermate**: lista con filtri di stato (`received/matched/anomaly/archived`) e conteggi; upload; dettaglio con righe e `MatchPanel` (associazione ordine + esecuzione verifica + risoluzione anomalie una a una).
+- **Schermate**: lista con filtri di stato (`received/matched/anomaly/archived`, in UI «Da verificare · da confrontare», «Da verificare · differenze», «Registrati», «Archiviati») e conteggi; upload; dettaglio con righe e `MatchPanel` (associazione ordine + esecuzione verifica + risoluzione anomalie una a una).
 - **Cosa succede**: matching a 3 livelli (id riga → ingrediente → nome normalizzato), varianze quantità/prezzo con epsilon, `extra_item`, `total_mismatch`; re-match idempotente (reset anomalie precedenti); ultima anomalia risolta ⇒ `matched`; fattura `matched` ⇒ `ingredient_products.unit_price` aggiornato (source of truth della cache prezzi). Auto-associazione del PO specchio per i documenti nati dal marketplace.
-- **Esempio**: fattura del molino con la farina a 1,32 €/kg contro 1,25 ordinato → anomalia `price_mismatch` con atteso/reale → il titolare la risolve annotando l'aumento → documento verificato, food cost aggiornato al prezzo vero.
+- **Esempio**: fattura del molino con la farina a 1,32 €/kg contro 1,25 ordinato → anomalia `price_mismatch` con atteso/reale → il titolare la risolve annotando l'aumento → documento «Registrato», food cost aggiornato al prezzo vero.
 
 ## 2.10 Ingredienti — `/ingredients`, `/ingredients/new`, `/ingredients/[id]`
 

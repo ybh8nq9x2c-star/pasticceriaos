@@ -13,6 +13,7 @@ import type {
   OrderStatus,
 } from './types';
 import type { CreateOrderInput, UpdateOrderInput, LineItemInput } from './schemas';
+import type { OpenOrderLine } from '@/lib/fact-state';
 
 // ---------------------------------------------------------------------------
 // Purchase Orders
@@ -173,6 +174,44 @@ export async function insertOrderLineItems(
 // Le SCRITTURE passano dalle RPC atomiche (create_purchase_order, mark_order_sent,
 // set_order_status, complete_purchase_receipt): qui solo lettura.
 // ---------------------------------------------------------------------------
+
+/**
+ * V1 — righe con residuo degli ordini aperti (inviati, confermati, parziali),
+ * per l'etichetta «Atteso» del magazzino. Sola lettura, filtrata per org (RLS).
+ * Il residuo (ordinato − ricevuto) e le regole di onestà stanno in
+ * `lib/fact-state.ts#expectedStock`.
+ */
+export async function listOpenOrderLines(
+  orgId: string,
+  ingredientProductId?: string,
+): Promise<Array<OpenOrderLine & { ingredientProductId: string }>> {
+  const supabase = await createClient();
+  let q = supabase
+    .from('order_line_items')
+    .select(
+      'ingredient_product_id, quantity_ordered, quantity_received, unit, purchase_order_id, purchase_orders!inner(organization_id, status, dispatch_outcome)',
+    )
+    .eq('purchase_orders.organization_id', orgId)
+    .in('purchase_orders.status', ['sent', 'confirmed', 'partial']);
+  if (ingredientProductId) q = q.eq('ingredient_product_id', ingredientProductId);
+  const { data, error } = await q;
+
+  if (error) throw mapSupabaseError(error);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (data ?? []).map((r: any) => {
+    const po = Array.isArray(r.purchase_orders) ? r.purchase_orders[0] : r.purchase_orders;
+    return {
+      ingredientProductId: r.ingredient_product_id,
+      orderId:          r.purchase_order_id,
+      orderStatus:      po?.status ?? '',
+      dispatchOutcome:  po?.dispatch_outcome ?? null,
+      quantityOrdered:  Number(r.quantity_ordered),
+      quantityReceived: r.quantity_received === null ? null : Number(r.quantity_received),
+      unit:             r.unit,
+    };
+  });
+}
 
 export async function listStatusHistory(orderId: string): Promise<OrderStatusEvent[]> {
   const supabase = await createClient();

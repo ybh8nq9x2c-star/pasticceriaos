@@ -21,7 +21,7 @@ describe('receipt-errors (U1.4)', () => {
 
   it('messaggio diverso → null; prefisso RPC rimosso', () => {
     expect(parseUnitMismatch('altro errore')).toBeNull();
-    expect(stripRpcPrefix('complete_purchase_receipt: qualcosa')).toBe('qualcosa');
+    expect(stripRpcPrefix('complete_purchase_receipt: qualcosa')).toBe('Qualcosa');
     expect(stripRpcPrefix('Messaggio: normale')).toBe('Messaggio: normale');
   });
 });

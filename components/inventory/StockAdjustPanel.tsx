@@ -14,8 +14,11 @@ import { useState } from 'react';
 import { Boxes, Plus, Minus } from 'lucide-react';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { adjustStockAction, recordMovementAction } from '@/modules/inventory/actions';
-import { IDLE_STATE, UNIT_LABELS } from '@/lib/utils';
+import { IDLE_STATE, UNIT_LABELS, UNIT_SHORT } from '@/lib/utils';
 import type { UnitOfMeasure } from '@/lib/database.types';
+import { recordedStockFact, type ExpectedStock } from '@/lib/fact-state';
+import { QuantityFact } from '@/components/ui/QuantityFact';
+import { ExpectedStockFacts } from '@/components/inventory/ExpectedStockFacts';
 
 function fmt(n: number): string {
   return (Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000)).replace('.', ',');
@@ -32,6 +35,8 @@ export function StockAdjustPanel({
   ingredientName,
   unit,
   initialQuantity,
+  hasLevel = true,
+  expected,
   canAdjust,
 }: {
   ingredientId: string;
@@ -39,6 +44,10 @@ export function StockAdjustPanel({
   unit: UnitOfMeasure;
   /** Giacenza corrente caricata dal SERVER (P0-1: niente fetch client muta). */
   initialQuantity: number;
+  /** false = nessun livello ancora registrato per l'ingrediente (mai movimentato). */
+  hasLevel?: boolean;
+  /** V1 — residuo degli ordini aperti; null = non leggibile; undefined = non mostrato. */
+  expected?: ExpectedStock | null;
   /** Ruolo verificato dal server: viewer = sola lettura. */
   canAdjust: boolean;
 }) {
@@ -123,12 +132,23 @@ export function StockAdjustPanel({
       </p>
 
       <>
-          <div className="flex items-baseline justify-between rounded-xl bg-bg border border-divider px-4 py-3 mb-4">
-            <span className="text-sm text-ink-muted">Stock attuale (sistema)</span>
-            <span className="font-mono text-lg font-semibold text-ink">
-              {current !== null ? fmt(current) : '—'}{' '}
-              <span className="text-sm font-sans text-ink-muted">{UNIT_LABELS[unit]}</span>
-            </span>
+          {/* V1: gruppo stabile quantità + unità + stato; l'atteso accanto, mai sommato. */}
+          <div className="flex items-start justify-between gap-4 rounded-xl bg-bg border border-divider px-4 py-3 mb-4">
+            <span className="text-sm text-ink-muted pt-1">In magazzino</span>
+            <div className="flex flex-col items-end gap-2">
+              {current !== null && (hasLevel || current !== initialQuantity) ? (
+                <QuantityFact
+                  quantity={current}
+                  unit={UNIT_SHORT[unit]}
+                  fact={recordedStockFact(current)}
+                  danger={current < 0}
+                  size="lg"
+                />
+              ) : (
+                <span className="text-sm text-ink-muted">Nessun movimento registrato</span>
+              )}
+              {expected !== undefined && <ExpectedStockFacts expected={expected} unit={UNIT_SHORT[unit]} />}
+            </div>
           </div>
 
           {feedback && (

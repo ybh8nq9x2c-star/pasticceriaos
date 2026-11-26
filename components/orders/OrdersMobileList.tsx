@@ -113,6 +113,9 @@ export function OrdersMobileList({
                           <> · <span className="font-mono font-medium text-ink">{fmtCurrency(o.totalAmount)}</span></>
                         )}
                       </p>
+                      {badge.detail && badge.detail !== badge.label && (
+                        <p className="text-sm font-medium text-ink mt-1">{badge.detail}</p>
+                      )}
                       <div className="mt-1.5">
                         <SupplierChannelBadge channel={orderChannel(o.marketplaceOrderId)} />
                       </div>

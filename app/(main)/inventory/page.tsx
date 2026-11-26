@@ -7,7 +7,16 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getInventoryStockFull } from '@/modules/reporting/service';
-import { UNIT_LABELS, formatCurrency } from '@/lib/utils';
+import { UNIT_SHORT, formatCurrency } from '@/lib/utils';
+import { listOpenOrderLines } from '@/modules/ordering/service';
+import {
+  expectedStock,
+  recordedStockFact,
+  type ExpectedStock,
+  type OpenOrderLine,
+} from '@/lib/fact-state';
+import { QuantityFact, QuantityRow, formatQuantity } from '@/components/ui/QuantityFact';
+import { ExpectedStockFacts } from '@/components/inventory/ExpectedStockFacts';
 import type { InventoryStockFull } from '@/modules/reporting/types';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -64,9 +73,7 @@ function StockBar({
   );
 }
 
-function formatQty(n: number) {
-  return n % 1 === 0 ? String(n) : n.toFixed(2);
-}
+const formatQty = formatQuantity;
 
 // Riordino suggerito: riporta la scorta a 2× la soglia (stessa regola della
 // dashboard; sempre editabile nel form ordine).
@@ -79,7 +86,7 @@ function suggestedReorderQty(lv: InventoryStockFull): number {
 // sotto zero → rettifica; sotto soglia → ordina; ok → aggiorna giacenza.
 // ---------------------------------------------------------------------------
 
-function MobileStockCard({ lv }: { lv: InventoryStockFull }) {
+function MobileStockCard({ lv, expected }: { lv: InventoryStockFull; expected: ExpectedStock | null }) {
   const negative = lv.currentQuantity < 0;
   const cfg = STATUS_CFG[negative ? 'negative' : lv.stockStatus];
   const orderable = !negative && lv.stockStatus !== 'ok';
@@ -107,16 +114,29 @@ function MobileStockCard({ lv }: { lv: InventoryStockFull }) {
           {cfg.label}
         </Badge>
       </div>
-      <p className="text-sm text-ink-muted">
-        Scorta{' '}
-        <span className={`font-mono font-semibold ${negative ? 'text-danger' : 'text-ink'}`}>
-          {formatQty(lv.currentQuantity)} {UNIT_LABELS[lv.unit]}
-        </span>
-        {' · '}soglia <span className="font-mono">{formatQty(lv.minThreshold)} {UNIT_LABELS[lv.unit]}</span>
-        {lv.unitPrice !== null && (
-          <> · <span className="font-mono">{formatCurrency(lv.unitPrice)}/{UNIT_LABELS[lv.unit]}</span></>
-        )}
-      </p>
+      {/* V1: quantità + unità + stato sulla stessa riga, l'atteso accanto. */}
+      <QuantityRow
+        quantity={
+          <QuantityFact
+            quantity={lv.currentQuantity}
+            unit={UNIT_SHORT[lv.unit]}
+            fact={recordedStockFact(lv.currentQuantity)}
+            danger={negative}
+            size="lg"
+            showDetail={false}
+          />
+        }
+      >
+        <p className="text-xs text-ink-muted">
+          soglia <span className="font-mono tnum">{formatQty(lv.minThreshold)} {UNIT_SHORT[lv.unit]}</span>
+          {lv.unitPrice !== null && (
+            <> · <span className="font-mono tnum">{formatCurrency(lv.unitPrice)}/{UNIT_SHORT[lv.unit]}</span></>
+          )}
+        </p>
+        <div className="mt-1.5">
+          <ExpectedStockFacts expected={expected} unit={UNIT_SHORT[lv.unit]} align="start" />
+        </div>
+      </QuantityRow>
       {negative && (
         <p className="text-xs text-ink-muted">
           Sotto zero = registrato piu' consumo che carichi: di solito manca un ricevimento o un
@@ -149,7 +169,20 @@ export default async function InventoryPage(
   const searchParams = await props.searchParams;
   // Errore DB → error boundary del route group: meglio un errore esplicito
   // che un magazzino mostrato (falsamente) vuoto.
-  const levels: InventoryStockFull[] = await getInventoryStockFull();
+  const [levels, openLines] = await Promise.all([
+    getInventoryStockFull() as Promise<InventoryStockFull[]>,
+    // Best-effort: se gli ordini aperti non si leggono, l'atteso dice «non
+    // disponibile» invece di un falso zero; il magazzino resta consultabile.
+    listOpenOrderLines().catch(() => null),
+  ]);
+  const linesByIngredient = new Map<string, OpenOrderLine[]>();
+  for (const l of openLines ?? []) {
+    const arr = linesByIngredient.get(l.ingredientProductId) ?? [];
+    arr.push(l);
+    linesByIngredient.set(l.ingredientProductId, arr);
+  }
+  const expectedFor = (lv: InventoryStockFull): ExpectedStock | null =>
+    openLines === null ? null : expectedStock(linesByIngredient.get(lv.ingredientProductId) ?? [], lv.unit);
 
   // Giacenza NEGATIVA (sotto zero) = eccezione operativa distinta da "esaurito" (=0):
   // una vendita/scarico ha superato il carico registrato. Va isolata e resa visibile
@@ -295,7 +328,7 @@ export default async function InventoryPage(
               <h2 className="font-semibold text-sm text-danger uppercase tracking-wide flex items-center gap-1.5">
                 <AlertTriangle className="size-4" aria-hidden="true" /> Critici ({criticiItems.length})
               </h2>
-              {criticiItems.map((lv) => <MobileStockCard key={lv.ingredientProductId} lv={lv} />)}
+              {criticiItems.map((lv) => <MobileStockCard key={lv.ingredientProductId} lv={lv} expected={expectedFor(lv)} />)}
             </div>
           )}
 
@@ -304,7 +337,7 @@ export default async function InventoryPage(
               <h2 className="font-semibold text-sm text-warning-strong uppercase tracking-wide">
                 Attenzione ({attenzioneItems.length})
               </h2>
-              {attenzioneItems.map((lv) => <MobileStockCard key={lv.ingredientProductId} lv={lv} />)}
+              {attenzioneItems.map((lv) => <MobileStockCard key={lv.ingredientProductId} lv={lv} expected={expectedFor(lv)} />)}
             </div>
           )}
 
@@ -320,7 +353,7 @@ export default async function InventoryPage(
                 <h2 className="font-semibold text-sm text-ink-muted uppercase tracking-wide">
                   Scorte OK ({okItems.length})
                 </h2>
-                {okItems.map((lv) => <MobileStockCard key={lv.ingredientProductId} lv={lv} />)}
+                {okItems.map((lv) => <MobileStockCard key={lv.ingredientProductId} lv={lv} expected={expectedFor(lv)} />)}
               </div>
             )
           ) : (
@@ -356,6 +389,7 @@ export default async function InventoryPage(
                 <tr>
                   <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ingrediente</th>
                   <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Scorta</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Atteso</th>
                   <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Soglia</th>
                   <th className="text-center px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Stato</th>
                   <th className="px-6 py-3" />
@@ -373,13 +407,14 @@ export default async function InventoryPage(
                       </p>
                       {lv.supplierName && <p className="text-xs text-ink-muted mt-0.5">{lv.supplierName}</p>}
                     </td>
-                    <td className="px-6 py-3.5 text-right font-mono font-semibold text-danger">
-                      {formatQty(lv.currentQuantity)}{' '}
-                      <span className="text-xs font-sans">{UNIT_LABELS[lv.unit]}</span>
+                    <td className="px-6 py-3.5 text-right tnum">
+                      <QuantityFact quantity={lv.currentQuantity} unit={UNIT_SHORT[lv.unit]} fact={recordedStockFact(lv.currentQuantity)} danger size="sm" showDetail={false} />
                     </td>
-                    <td className="px-6 py-3.5 text-right font-mono text-ink-muted">
-                      {formatQty(lv.minThreshold)}{' '}
-                      <span className="text-xs font-sans">{UNIT_LABELS[lv.unit]}</span>
+                    <td className="px-6 py-3.5 text-right">
+                      <ExpectedStockFacts expected={expectedFor(lv)} unit={UNIT_SHORT[lv.unit]} />
+                    </td>
+                    <td className="px-6 py-3.5 text-right font-mono tnum text-ink-muted whitespace-nowrap">
+                      {formatQty(lv.minThreshold)} <span className="text-xs font-sans">{UNIT_SHORT[lv.unit]}</span>
                     </td>
                     <td className="px-6 py-3.5 text-center">
                       <Badge variant="danger" size="sm">Sotto zero</Badge>
@@ -413,6 +448,7 @@ export default async function InventoryPage(
                 <tr>
                   <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ingrediente</th>
                   <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Scorta</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Atteso</th>
                   <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Soglia</th>
                   <th className="px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Livello</th>
                   <th className="text-center px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Stato</th>
@@ -437,13 +473,14 @@ export default async function InventoryPage(
                           <p className="text-xs text-ink-muted mt-0.5">{lv.supplierName}</p>
                         )}
                       </td>
-                      <td className="px-6 py-3.5 text-right font-mono text-ink font-medium">
-                        {formatQty(lv.currentQuantity)}{' '}
-                        <span className="text-xs text-ink-muted font-sans">{UNIT_LABELS[lv.unit]}</span>
+                      <td className="px-6 py-3.5 text-right">
+                        <QuantityFact quantity={lv.currentQuantity} unit={UNIT_SHORT[lv.unit]} fact={recordedStockFact(lv.currentQuantity)} size="sm" showDetail={false} />
                       </td>
-                      <td className="px-6 py-3.5 text-right font-mono text-ink-muted">
-                        {formatQty(lv.minThreshold)}{' '}
-                        <span className="text-xs font-sans">{UNIT_LABELS[lv.unit]}</span>
+                      <td className="px-6 py-3.5 text-right">
+                        <ExpectedStockFacts expected={expectedFor(lv)} unit={UNIT_SHORT[lv.unit]} />
+                      </td>
+                      <td className="px-6 py-3.5 text-right font-mono tnum text-ink-muted whitespace-nowrap">
+                        {formatQty(lv.minThreshold)} <span className="text-xs font-sans">{UNIT_SHORT[lv.unit]}</span>
                       </td>
                       <td className="px-6 py-3.5">
                         <StockBar current={lv.currentQuantity} threshold={lv.minThreshold} status={lv.stockStatus} />
@@ -483,6 +520,7 @@ export default async function InventoryPage(
                 <tr>
                   <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ingrediente</th>
                   <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Scorta</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Atteso</th>
                   <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Soglia</th>
                   <th className="px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Livello</th>
                   <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Valore</th>
@@ -504,13 +542,14 @@ export default async function InventoryPage(
                         <p className="text-xs text-ink-muted mt-0.5">{lv.supplierName}</p>
                       )}
                     </td>
-                    <td className="px-6 py-3.5 text-right font-mono text-ink font-medium">
-                      {formatQty(lv.currentQuantity)}{' '}
-                      <span className="text-xs text-ink-muted font-sans">{UNIT_LABELS[lv.unit]}</span>
+                    <td className="px-6 py-3.5 text-right">
+                      <QuantityFact quantity={lv.currentQuantity} unit={UNIT_SHORT[lv.unit]} fact={recordedStockFact(lv.currentQuantity)} size="sm" showDetail={false} />
                     </td>
-                    <td className="px-6 py-3.5 text-right font-mono text-ink-muted">
-                      {formatQty(lv.minThreshold)}{' '}
-                      <span className="text-xs font-sans">{UNIT_LABELS[lv.unit]}</span>
+                    <td className="px-6 py-3.5 text-right">
+                      <ExpectedStockFacts expected={expectedFor(lv)} unit={UNIT_SHORT[lv.unit]} />
+                    </td>
+                    <td className="px-6 py-3.5 text-right font-mono tnum text-ink-muted whitespace-nowrap">
+                      {formatQty(lv.minThreshold)} <span className="text-xs font-sans">{UNIT_SHORT[lv.unit]}</span>
                     </td>
                     <td className="px-6 py-3.5">
                       <StockBar current={lv.currentQuantity} threshold={lv.minThreshold} status="ok" />

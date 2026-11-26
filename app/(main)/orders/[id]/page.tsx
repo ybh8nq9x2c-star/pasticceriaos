@@ -18,6 +18,7 @@ import type { OrderStatus } from '@/modules/ordering/types';
 import {
   orderStatusBadge,
   dispatchNotice,
+  DISPATCH_COPY,
   ORDER_PIPELINE,
   pipelineIndex,
 } from '@/modules/ordering/status-display';
@@ -226,9 +227,10 @@ export default async function OrderDetailPage(
         >
           {notice === 'failed' ? (
             <>
-              <p className="font-semibold text-ink">Invio non riuscito: il fornitore non ha ricevuto l&apos;email.</p>
+              <p className="font-semibold text-ink">{DISPATCH_COPY.failed.detail}</p>
               <p className="text-sm text-ink-muted mt-1">
-                Il sistema ha provato a spedire l&apos;ordine ma l&apos;email non è partita. Riprova l&apos;invio oppure
+                L&apos;ordine è salvato. Il sistema ha provato a spedirlo ma l&apos;email non è partita: il fornitore
+                non l&apos;ha ricevuta. Riprova l&apos;invio qui sotto oppure
                 mandalo tu al fornitore{order.supplierEmail ? <> — <span className="font-medium text-ink">{order.supplierEmail}</span></> : null}.
                 Quando il fornitore conferma, prosegui con “Ricevi merce”.
               </p>
@@ -236,18 +238,18 @@ export default async function OrderDetailPage(
             </>
           ) : notice === 'pending' ? (
             <>
-              <p className="font-semibold text-ink">Invio da verificare.</p>
+              <p className="font-semibold text-ink">{DISPATCH_COPY.pending.detail}</p>
               <p className="text-sm text-ink-muted mt-1">
-                L&apos;ordine risulta inviato ma l&apos;esito dell&apos;email non è ancora arrivato (invio interrotto o in
-                corso). Se tra qualche minuto è ancora così, verifica con il fornitore
+                L&apos;ordine è salvato ma l&apos;esito dell&apos;email non è ancora arrivato (invio interrotto o in
+                corso). Ricarica tra qualche minuto; se è ancora così, verifica con il fornitore
                 {order.supplierEmail ? <> — <span className="font-medium text-ink">{order.supplierEmail}</span></> : null}.
               </p>
             </>
           ) : (
             <>
-              <p className="font-semibold text-ink">Da inviare a mano.</p>
+              <p className="font-semibold text-ink">{DISPATCH_COPY.manual.detail}</p>
               <p className="text-sm text-ink-muted mt-1">
-                L&apos;invio email automatico non è attivo: manda tu l&apos;ordine al fornitore
+                L&apos;ordine è salvato ma l&apos;invio email automatico non è attivo: manda tu l&apos;ordine al fornitore
                 {order.supplierEmail ? <> — <span className="font-medium text-ink">{order.supplierEmail}</span></> : null}.
                 Quando il fornitore conferma, prosegui con “Ricevi merce”.
               </p>
@@ -265,7 +267,7 @@ export default async function OrderDetailPage(
             const dotClass = isCancelled
               ? 'bg-surface-offset text-ink-muted'
               : isCurrent
-              ? 'bg-primary text-ink ring-4 ring-primary-ring'
+              ? 'bg-primary text-primary-fg ring-4 ring-primary-ring' // UX-24: ink su primary era 2,80:1
               : isDone
               ? 'bg-success text-white'
               : 'bg-surface-offset text-ink-muted';

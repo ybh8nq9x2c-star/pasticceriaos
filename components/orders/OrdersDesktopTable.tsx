@@ -106,6 +106,9 @@ function OrdersTable({
               </td>
               <td className="px-6 py-4 text-center">
                 <StatusBadge label={badge.label} variant={badge.variant} />
+                {badge.detail && badge.detail !== badge.label && (
+                  <p className="mt-1 text-xs text-ink-muted">{badge.detail}</p>
+                )}
               </td>
               <td className="px-6 py-4 text-right text-ink-muted font-mono">{order.lineItemsCount}</td>
               <td className="px-6 py-4 text-right font-mono font-medium text-ink">

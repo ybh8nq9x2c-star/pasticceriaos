@@ -68,6 +68,12 @@ export async function getOrder(id: string): Promise<PurchaseOrder> {
   return order;
 }
 
+/** V1 — residui degli ordini aperti (per «Atteso» in magazzino e scheda ingrediente). */
+export async function listOpenOrderLines(ingredientProductId?: string) {
+  const orgId = await requireOrgId();
+  return repo.listOpenOrderLines(orgId, ingredientProductId);
+}
+
 export async function getOrderHistory(id: string): Promise<OrderStatusEvent[]> {
   return repo.listStatusHistory(id);
 }

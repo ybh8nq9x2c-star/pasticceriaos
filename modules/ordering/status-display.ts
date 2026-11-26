@@ -3,13 +3,16 @@
 // Mapping PURO stato ordine → badge (label + variante) e pipeline visiva.
 // Nessun import server: condivisibile fra Server/Client Component e testabile.
 //
-// ONESTÀ INVIO (UX-08): un ordine 'sent' mostra "Inviato" SOLO se il recapito
-// automatico è attestato (dispatch_outcome = 'delivered'). Gli altri esiti sono
-// distinti, perché chiedono azioni diverse:
-//   pending → "Invio da verificare"  (esito email non ancora noto)
-//   failed  → "Invio non riuscito"   (il canale c'era ma l'email non è partita)
-//   manual  → "Da inviare a mano"    (nessun canale email: invio volutamente manuale)
-// Mai una finzione di consegna.
+// ONESTÀ INVIO (UX-08, V1/PB-08): un ordine 'sent' dice "Email inviata" SOLO se
+// il recapito automatico è attestato (dispatch_outcome = 'delivered'). Gli altri
+// esiti sono distinti, perché chiedono gesti diversi. Il lessico segue il
+// pattern effetto · stato · prossimo gesto, con UNA sola fonte (DISPATCH_COPY):
+//   delivered → "Email inviata"
+//   pending   → "Ordine salvato · invio da verificare"   (esito email non noto)
+//   failed    → "Invio non riuscito · riprova o invia a mano" (c'è «Riprova invio», 065)
+//   manual    → "Da inviare a mano"                       (nessun canale email)
+// `label` è la forma breve per i badge (stato); `detail` la frase intera per
+// avvisi, righe di lista e riepiloghi. Mai una finzione di consegna.
 //
 // HAPPY PATH VISIVO: Bozza → Inviato → Ricevuto. 'confirmed' resta uno stato DB
 // valido (ordini legacy) ma NON è un nodo della pipeline: lo si mappa sul passo
@@ -21,8 +24,49 @@ import type { OrderStatus, DispatchOutcome } from './types';
 export type BadgeVariant = 'gray' | 'blue' | 'indigo' | 'green' | 'red' | 'amber';
 
 export interface OrderBadge {
+  /** Forma breve per il badge (stato). */
   label: string;
   variant: BadgeVariant;
+  /**
+   * Frase intera «effetto · stato · prossimo gesto», solo per gli ordini inviati
+   * (accanto al badge in lista, titolo dell'avviso nel dettaglio).
+   */
+  detail?: string;
+}
+
+export type DispatchState = 'delivered' | 'pending' | 'failed' | 'manual';
+
+export interface DispatchCopy {
+  label: string;
+  detail: string;
+  variant: BadgeVariant;
+}
+
+/**
+ * Lessico unico dell'invio. «riprova» compare SOLO in `failed`, l'unico esito
+ * con un nuovo tentativo guidato (retry_order_dispatch, ADR 004).
+ */
+export const DISPATCH_COPY: Record<DispatchState, DispatchCopy> = {
+  delivered: { label: 'Email inviata', detail: 'Email inviata', variant: 'blue' },
+  pending: {
+    label: 'Invio da verificare',
+    detail: 'Ordine salvato · invio da verificare',
+    variant: 'amber',
+  },
+  failed: {
+    label: 'Invio non riuscito',
+    detail: 'Invio non riuscito · riprova o invia a mano',
+    variant: 'red',
+  },
+  manual: { label: 'Da inviare a mano', detail: 'Da inviare a mano', variant: 'amber' },
+};
+
+/** Esito d'invio normalizzato: `null`/legacy = invio manuale. */
+export function dispatchState(dispatchOutcome: DispatchOutcome | null): DispatchState {
+  if (dispatchOutcome === 'delivered') return 'delivered';
+  if (dispatchOutcome === 'pending') return 'pending';
+  if (dispatchOutcome === 'failed') return 'failed';
+  return 'manual';
 }
 
 /** Badge onesto per lo stato ordine. */
@@ -33,13 +77,12 @@ export function orderStatusBadge(
   switch (status) {
     case 'draft':
       return { label: 'Bozza', variant: 'gray' };
-    case 'sent':
-      if (dispatchOutcome === 'delivered') return { label: 'Inviato', variant: 'blue' };
-      // 063: registrato come inviato, esito email non ancora noto (in corso o
-      // interrotto). Mai "Inviato" senza attestazione.
-      if (dispatchOutcome === 'pending') return { label: 'Invio da verificare', variant: 'amber' };
-      if (dispatchOutcome === 'failed') return { label: 'Invio non riuscito', variant: 'red' };
-      return { label: 'Da inviare a mano', variant: 'amber' };
+    case 'sent': {
+      // 063: 'pending' = registrato come inviato, esito email non ancora noto
+      // (in corso o interrotto). Mai "Email inviata" senza attestazione.
+      const c = DISPATCH_COPY[dispatchState(dispatchOutcome)];
+      return { label: c.label, variant: c.variant, detail: c.detail };
+    }
     case 'confirmed':
       return { label: 'Confermato', variant: 'indigo' };
     case 'partial':
@@ -75,9 +118,8 @@ export function dispatchNotice(
   dispatchOutcome: DispatchOutcome | null,
 ): DispatchNotice | null {
   if (!needsManualSend(status, dispatchOutcome)) return null;
-  if (dispatchOutcome === 'pending') return 'pending';
-  if (dispatchOutcome === 'failed') return 'failed';
-  return 'manual';
+  const s = dispatchState(dispatchOutcome);
+  return s === 'delivered' ? null : s;
 }
 
 // ── Pipeline visiva semplificata (3 nodi) ───────────────────────────────────

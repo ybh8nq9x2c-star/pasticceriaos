@@ -90,6 +90,21 @@ export class ConfigurationError extends AppError {
 // Utility
 // ---------------------------------------------------------------------------
 
+/**
+ * Prefisso "nome_funzione: " che le RPC SQL mettono nei RAISE EXCEPTION
+ * (es. "complete_production_plan: piano già completato"). Riconosce solo
+ * identificatori snake_case con almeno un trattino basso, così una frase
+ * italiana come "Attenzione: …" o "magazzino: …" resta intatta.
+ */
+const RPC_PREFIX = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+:\s+/;
+
+/** Toglie il prefisso della funzione SQL e rimette la maiuscola iniziale. */
+export function stripRpcPrefix(message: string): string {
+  if (!RPC_PREFIX.test(message)) return message;
+  const rest = message.replace(RPC_PREFIX, '');
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
 /** Messaggi di default Zod (inglesi/tecnici) da non mostrare mai così come sono. */
 const ZOD_TECHNICAL_MESSAGE = /^(invalid input|required|invalid|expected .+|invalid_type.*)$/i;
 
@@ -112,9 +127,10 @@ export function getErrorMessage(error: unknown): string {
     }
     return field ? `${issue.message} (campo: ${field})` : issue.message;
   }
-  if (error instanceof AppError) return error.message;
-  if (error instanceof Error) return error.message;
-  if (typeof error === 'string') return error;
+  // V1: nessun messaggio mostrato all'utente porta il nome della funzione SQL.
+  if (error instanceof AppError) return stripRpcPrefix(error.message);
+  if (error instanceof Error) return stripRpcPrefix(error.message);
+  if (typeof error === 'string') return stripRpcPrefix(error);
   return 'Si è verificato un errore inatteso';
 }
 
@@ -142,6 +158,8 @@ export function mapSupabaseError(error: { code?: string; message: string }): App
     case 'PGRST116': // no rows returned (Supabase)
       return new NotFoundError('Record');
     default:
-      return new DatabaseError(error.message, error.code);
+      // Il pgCode resta per chi deve riconoscere l'errore (es. P0212 sulla
+      // riga); il testo perde il prefisso della funzione SQL.
+      return new DatabaseError(stripRpcPrefix(error.message), error.code);
   }
 }

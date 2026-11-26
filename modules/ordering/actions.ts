@@ -16,6 +16,7 @@ import {
   type BulkSendItemResult,
   type BulkSendResult,
 } from './bulk-send';
+import { dispatchState } from './status-display';
 
 export type { BulkSendItemOutcome, BulkSendItemResult, BulkSendResult } from './bulk-send';
 
@@ -172,8 +173,9 @@ export async function changeOrderStatusAction(
 // ---------------------------------------------------------------------------
 // Invio massivo bozze (P1) — MAI un invio cieco: il chiamante conferma prima,
 // noi eseguiamo ordine-per-ordine e riportiamo l'esito ONESTO di ciascuno.
-// "delivered" = davvero recapitato; "manual"/"failed" = l'ordine è passato a
-// "inviato" ma va completato a mano; "error" = non è stato nemmeno elaborato
+// "delivered" = davvero recapitato; "pending"/"failed"/"manual" = l'ordine è
+// salvato come inviato ma l'email non è attestata (esiti distinti, stesso
+// lessico del badge); "error" = non è stato nemmeno elaborato
 // (resta bozza). Il riepilogo (mai gonfiato) è calcolato da summarizeBulkSend.
 // ---------------------------------------------------------------------------
 
@@ -184,10 +186,7 @@ export async function sendOrdersBulkAction(orderIds: string[]): Promise<BulkSend
     try {
       const order = await service.changeOrderStatus(id, { status: 'sent' });
       // dispatch_outcome rende onesto l'esito: solo 'delivered' è un invio vero.
-      const outcome: BulkSendItemOutcome =
-        order.dispatchOutcome === 'delivered' ? 'delivered'
-        : order.dispatchOutcome === 'failed' ? 'failed'
-        : 'manual';
+      const outcome: BulkSendItemOutcome = dispatchState(order.dispatchOutcome);
       results.push({ orderId: id, outcome });
     } catch (err) {
       results.push({ orderId: id, outcome: 'error', error: getErrorMessage(err) });
@@ -207,12 +206,12 @@ export async function retryOrderDispatchAction(id: string): Promise<ActionState>
     if (!resent) {
       msg = 'Un invio è già in corso: attendi l\'esito prima di riprovare.';
     } else if (order.dispatchOutcome === 'delivered') {
-      msg = 'Nuovo invio riuscito: il fornitore ha ricevuto l\'email.';
+      msg = 'Email inviata: il nuovo tentativo è arrivato al fornitore.';
     } else if (order.dispatchOutcome === 'failed') {
       revalidatePath(`/orders/${id}`);
-      return { status: 'error', error: 'Anche il nuovo invio non è riuscito. Invia tu l\'ordine al fornitore.' };
+      return { status: 'error', error: 'Anche il nuovo invio non è riuscito. L\'ordine resta salvato: invialo tu al fornitore.' };
     } else {
-      msg = 'Nuovo invio registrato: esito in verifica.';
+      msg = 'Ordine salvato · invio da verificare: ricarica tra qualche minuto.';
     }
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };

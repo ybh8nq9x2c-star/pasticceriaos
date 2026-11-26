@@ -6,6 +6,8 @@
 // numeri finti — un errore reale viene mostrato come tale, con retry.
 // =============================================================================
 
+import { stripRpcPrefix } from '@/lib/errors';
+
 export default function MainError({
   error,
   reset,
@@ -21,7 +23,7 @@ export default function MainError({
           Impossibile caricare i dati
         </h1>
         <p className="text-sm text-ink-muted mt-2">
-          {error.message || 'Si è verificato un errore durante il caricamento.'}
+          {stripRpcPrefix(error.message ?? '') || 'Si è verificato un errore durante il caricamento.'}
         </p>
         {error.digest && (
           <p className="text-xs text-ink-muted font-mono mt-1">ref: {error.digest}</p>

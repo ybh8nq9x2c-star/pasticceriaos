@@ -207,3 +207,62 @@ perimetro:
 5. **ADR origine del prezzo (V4)**: va approvato prima di toccare lo schema.
 6. **Modalità**: il prompt chiede un workstream per sessione. Questa sessione ha già una lunga storia
    (audit di sicurezza, W0–W7, U0–U1), quindi conviene aprire V2–V6 in sessioni nuove con contesto pulito.
+
+## V1 — Completamento S1
+
+Branch `security/audit-2026-11`, un commit `fix(V1)`. Nessuna migration, nessuna nuova RPC, nessun ADR
+necessario: l'unica lettura nuova (`listOpenOrderLines`) è una SELECT su `order_line_items` ⨝
+`purchase_orders` filtrata per org e coperta da RLS. Gate: `typecheck` ✓ · `test` **429/429** ✓ · `build` ✓.
+`test:sql` non serve: SQL non toccato. `lint` sui file toccati: 0 errori (un warning preesistente in
+`ordering/repository.ts`, `UpdateOrderInput` inutilizzato).
+
+| Punto | Esito | Evidenza |
+|---|---|---|
+| V1.1 Lessico invio | **fatto** | Fonte unica `DISPATCH_COPY` in `modules/ordering/status-display.ts`: `delivered` «Email inviata», `pending` «Ordine salvato · invio da verificare», `failed` «Invio non riuscito · riprova o invia a mano», `manual` «Da inviare a mano». `orderStatusBadge` restituisce la forma breve per il badge (`label`, uppercase senza a capo) e la frase intera in `detail`. La frase intera compare accanto al badge in `OrdersDesktopTable`, `OrdersMobileList` e nelle righe «Invio da completare» di Oggi, e fa da titolo agli avvisi del dettaglio ordine. Il testo degli avvisi dice sempre «l'ordine è salvato». Esiti di «Riprova invio» allineati (`retryOrderDispatchAction`). **Bug trovato:** l'invio massivo contava ancora `failed` (e `pending`) dentro `manual`, al contrario di quanto riportato in U1.2. Ora `summarizeBulkSend` ha cinque contatori distinti, `sendOrdersBulkAction` usa `dispatchState`, e il dialog d'esito ha un blocco per esito con il prossimo gesto e i link ai singoli ordini. Test: `status-display` (19 casi, compreso «"riprova" solo su failed»), `bulk-send` (7). |
+| V1.2 Registrato / Atteso / Da verificare | **fatto** dove il dato lo permette | Significati definiti e testati in `lib/fact-state.ts` (`lib/__tests__/fact-state.test.ts`, 18 casi). **Scorte** (Magazzino desktop e mobile, scheda ingrediente): «Registrato» = quantità dal registro; «Da verificare» se è sotto zero; «Atteso» = residuo (ordinato − ricevuto, `quantity_received` mantenuto dalla 061) degli ordini `sent/confirmed/partial`, nella stessa unità del magazzino. Gli ordini con invio `pending/failed` non sono attesi ma «Da verificare · N ordini con invio non attestato». Le righe in un'altra unità non vengono sommate: «Da verificare · N righe in un'altra unità». Se la lettura fallisce compare «Atteso non disponibile», mai un falso zero. Nella scheda ingrediente, senza livello si legge «Nessun movimento registrato» invece di «0». **Documenti** (lista e dettaglio, `DocumentFactTag`): `received` «Da verificare · da confrontare con l'ordine», `anomaly` «Da verificare · N differenze con l'ordine», `matched` «Registrato · confrontato con l'ordine», `archived` fuori dai tre stati. Filtri rinominati di conseguenza. Gergo «matching» tolto dalla UI («Confronto con l'ordine», «Rifai il confronto», «Nessuno (lo associ dopo)»). **Ricevimento:** vedi V1.3. |
+| V1.3 Gruppo quantità + unità + stato + azione | **fatto** | Nuova primitiva `components/ui/QuantityFact.tsx` (`QuantityFact`, `FactTag`, `QuantityRow`, `formatQuantity`): cifre `font-mono tnum` allineate a destra, unità breve attaccata al numero, stato sempre testuale (pallino solo di rinforzo). Applicata a: Magazzino (nuova colonna «Atteso» nelle tre tabelle desktop, card mobile con quantità grande e atteso accanto; **sistemato** anche il bug per cui accanto al numero compariva l'unità estesa, es. «5 chilogrammi (kg)»), scheda ingrediente (`StockAdjustPanel`, «In magazzino»), righe di ricevimento (`ReceiptLinesPanel`: tre colonne stabili «Atteso», «Ricevuto · in bozza», «A magazzino»; la differenza diventa «Da verificare · −2 rispetto all'atteso» e sotto c'è il gesto successivo) e Lotti (residuo negli scaduti e nella tabella FEFO). L'azione resta sulla stessa riga o card (Ordina / Conta e rettifica / Salva / ⚠). |
+| V1.4 Esito al punto d'azione | **fatto** (sweep parziale, vedi residui) | `stripRpcPrefix` generalizzato in `lib/errors.ts`: riconosce solo identificatori snake_case con almeno un `_`, quindi «Attenzione: …» e «magazzino: …» restano intatti, e rimette la maiuscola. Lo applicano `getErrorMessage` (AppError, Error, stringa) e il default di `mapSupabaseError`, che conserva il `pgCode`, così P0212 continua a portare sulla riga. Anche le error boundary `app/(main)/error.tsx` e `app/supplier/error.tsx` lo applicano. Copre i ~150 `RAISE` con prefisso delle migration (46 solo in `complete_purchase_receipt`). `receipt-errors.ts` ora lo riesporta. Riga di ricevimento: dopo «Salva» compare l'esito accanto al comando, «Salvato nella bozza. Entra in magazzino quando confermi il ricevimento.» (prima c'era solo l'errore); lo stesso vale dopo «Aggiungi». Test: `lib/__tests__/errors.test.ts` (6). |
+| V1.5 Contrasti UX-24 | **fatto** | Rapporti sRGB statici calcolati come per U1.5, con le tinte traslucide composte su `surface-2`. Sotto 4,5:1 c'erano ancora tre coppie: (1) scuro, `ink-muted` su `neutral-light` **4,19** (badge neutri di Analisi, Movimenti, portale); (2) scuro, `ink-muted` su `primary-light/60` **4,39** e su `primary-light` **3,87** (box «Fornitore collegato», righe selezionate); (3) chiaro, `ink` su `primary` **2,80**, il numero del passo corrente nello stepper del dettaglio ordine. Correzioni: scuro `--color-text-muted` `#958F84` → `#A39D92`, ora ≥4,6:1 su tutte le superfici e tinte scure (5,1–6,9 su superfici, 4,61 su `primary-light`, 4,99 su `neutral-light`); lo stepper passa a `text-primary-fg` (6,39 chiaro, 7,57 scuro). Badge: success 4,63/8,97, warning 5,38/8,45, info 6,02/8,42, danger 4,76/5,11, neutral 5,07/6,71, primary 5,41/5,02 (chiaro/scuro). Stato testuale `-strong` su superficie piena (`FactTag`): ≥4,67 chiaro, ≥8,4 scuro. `warning`/`success` non-strong su superficie scura: 7,5–8,9, ma restano 2,6–2,9 in chiaro, dove sono usati solo per icone e barre (Toast, POS, StockBar), mai per testo. `faint` resta decorativo (2,08/1,88), come documentato in U1. |
+
+**Verifica d'uscita del benchmark (S1)** — «durante un errore di invio e una differenza DDT l'operatore
+trova cosa è salvato e il gesto successivo senza lasciare il contesto».
+
+- **Errore di invio: soddisfatta nel codice.** Nel dettaglio ordine il titolo dell'avviso è «Invio non
+  riuscito · riprova o invia a mano»; il testo dice che l'ordine è salvato e che il fornitore non ha
+  ricevuto l'email, e sotto c'è **Riprova invio** con l'esito accanto al comando. Se fallisce di nuovo:
+  «L'ordine resta salvato: invialo tu al fornitore», con l'email del fornitore già nell'avviso. In Oggi e in
+  lista la stessa frase sta accanto al badge e la riga apre l'ordine. Nell'invio massivo ogni esito ha il suo
+  blocco con gesto e link. `pending` e `manual` hanno avvisi propri con il loro gesto.
+- **Differenza DDT: soddisfatta nel codice.** Sulla riga si leggono insieme l'atteso, il ricevuto (salvato
+  in bozza, non a magazzino) e quanto è già registrato; la differenza ha segno e valore («Da verificare ·
+  −2 rispetto all'atteso») e la frase sotto dice cosa fare (lasciare se il conteggio è giusto, altrimenti
+  correggere e salvare o segnalare la discrepanza). Il salvataggio conferma l'effetto sul posto. L'unità
+  incompatibile (P0212) resta quella di U1.4: messaggio da mestiere con «Vai alla riga».
+- **Non ancora: la prova in prototipo con un operatore.** La verifica è statica, sul codice.
+
+**Test e2e:** selettore del documento aggiornato in `40-faseD-ricezione.spec.ts` («Rifai il confronto»).
+Gli altri selettori sono ancora validi: il nodo «Inviato» della pipeline non cambia, «Atteso» c'è ancora
+nel ricevimento, «N aperte» c'è ancora nel dettaglio documento. **Non eseguiti.**
+
+**Manuale:** VOL-7 (esiti di invio con i gesti, i tre numeri della riga di ricevimento, le tre parole),
+VOL-0 (glossario «Registrato / Atteso / Da verificare» ed «Esito di invio»), VOL-2 (documenti, invio massivo).
+
+**Non verificato:**
+- revisione visiva nei due temi e a 360/768/1440 px: colonna «Atteso» nelle tabelle a 768 px, tre colonne
+  della riga di ricevimento a 360 px con nomi e quantità lunghe, frase d'invio sotto il badge in tabella;
+- dispositivi reali e luce di laboratorio;
+- contrasti sul rendering reale: sono calcoli statici di coppia;
+- la query `listOpenOrderLines` (filtro su risorsa incorporata `!inner`) contro un database: coperta da
+  typecheck e build, non eseguita; il fallimento è gestito e mostra «Atteso non disponibile».
+
+**Residui (per V2–V7):**
+- l'atteso non conta gli **ordini condivisi del marketplace** finché non diventano ordine d'acquisto (alla
+  consegna) → V3 («quanto ho / quanto arriva»), che deve leggere anche le righe `marketplace_orders`;
+- i valori `pending/failed` esistono solo su `purchase_orders`: per i documenti e le scorte non ci sono altri
+  stati da inventare;
+- sweep degli «avvisi generali per errori di riga» limitato a ricevimento, ordini e invio massivo: il
+  preflight di produzione (`CompleteProductionButton`) e l'import ricette mostrano ancora gli errori a
+  livello di pagina → V5;
+- il «✓» dei passi completati nello stepper ordine è bianco su `success` (2,87:1 in chiaro): è un glifo con
+  l'etichetta del passo accanto in `success-strong`, non un testo informativo. Lasciato com'è, da rivedere in
+  S3 con il redesign.

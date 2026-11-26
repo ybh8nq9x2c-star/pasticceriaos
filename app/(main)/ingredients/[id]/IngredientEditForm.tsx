@@ -15,6 +15,7 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import { StockAdjustPanel } from '@/components/inventory/StockAdjustPanel';
 import type { IngredientProduct } from '@/modules/catalog/types';
 import type { UnitOfMeasure } from '@/lib/database.types';
+import type { ExpectedStock } from '@/lib/fact-state';
 
 const UNITS: UnitOfMeasure[] = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'];
 export interface SupplierOption { id: string; name: string; email?: string | null }
@@ -27,11 +28,15 @@ export function IngredientEditForm({
   ingredient,
   suppliers,
   currentQuantity,
+  hasLevel,
+  expected,
   canAdjust,
 }: {
   ingredient: IngredientProduct;
   suppliers: SupplierOption[];
   currentQuantity: number;
+  hasLevel: boolean;
+  expected: ExpectedStock | null;
   canAdjust: boolean;
 }) {
   const router = useRouter();
@@ -169,6 +174,8 @@ export function IngredientEditForm({
           ingredientName={ingredient.name}
           unit={ingredient.unit}
           initialQuantity={currentQuantity}
+          hasLevel={hasLevel}
+          expected={expected}
           canAdjust={canAdjust}
         />
       </div>

@@ -115,7 +115,7 @@ export function NewDocumentForm({
             <div>
               <label className={labelClass}>Ordine collegato</label>
               <select name="purchaseOrderId" defaultValue={prefillOrderId ?? ''} className={fieldClass}>
-                <option value="">Nessuno (matching dopo)</option>
+                <option value="">Nessuno (lo associ dopo)</option>
                 {orders.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
               </select>
             </div>

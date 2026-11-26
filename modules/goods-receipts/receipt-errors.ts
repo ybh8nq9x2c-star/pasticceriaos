@@ -48,7 +48,5 @@ export function unitMismatchText(m: UnitMismatch): string {
     'Correggi l\'unità o scegli il prodotto.';
 }
 
-/** Toglie l'eventuale prefisso "nome_funzione: " da un messaggio della RPC. */
-export function stripRpcPrefix(message: string): string {
-  return message.replace(/^[a-z_]+:\s+/, '');
-}
+/** Generalizzato in lib/errors.ts (V1): getErrorMessage lo applica già. */
+export { stripRpcPrefix } from '@/lib/errors';

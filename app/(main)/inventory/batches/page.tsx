@@ -10,6 +10,7 @@ import { getExpiringBatches } from '@/modules/inventory/service';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { UNIT_SHORT } from '@/lib/utils';
 import { partitionByExpiry, expiryPhrase } from '@/lib/expiry';
+import { QuantityFact } from '@/components/ui/QuantityFact';
 
 export const metadata: Metadata = { title: 'Lotti e scadenze' };
 
@@ -73,9 +74,12 @@ export default async function BatchesPage() {
                         {b.supplierName ? ` · ${b.supplierName}` : ''}
                       </p>
                     </div>
-                    <div className="text-right">
-                      <p className="font-mono text-ink">{b.quantityRemaining} {UNIT_SHORT[b.unit]}</p>
-                      <p className="text-xs font-semibold text-danger">{expiryPhrase(b.daysToExpiry)} ({fmtDate(b.expiryDate)})</p>
+                    {/* V1: residuo + unità + stato testuale nello stesso gruppo. */}
+                    <div className="flex flex-col items-end gap-0.5">
+                      <QuantityFact quantity={b.quantityRemaining} unit={UNIT_SHORT[b.unit]} size="sm" />
+                      <p className="text-xs font-semibold text-danger">
+                        {expiryPhrase(b.daysToExpiry)} ({fmtDate(b.expiryDate)})
+                      </p>
                     </div>
                   </li>
                 ))}
@@ -113,8 +117,8 @@ export default async function BatchesPage() {
                         {b.supplierName && <p className="text-xs text-ink-muted">{b.supplierName}</p>}
                       </td>
                       <td className="px-6 py-3.5 font-mono text-xs text-ink-muted">{b.lotNumber ?? '—'}</td>
-                      <td className="px-6 py-3.5 text-right font-mono text-ink">
-                        {b.quantityRemaining} {UNIT_SHORT[b.unit]}
+                      <td className="px-6 py-3.5 text-right">
+                        <QuantityFact quantity={b.quantityRemaining} unit={UNIT_SHORT[b.unit]} size="sm" />
                       </td>
                       <td className="px-6 py-3.5">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${u.badge}`}>

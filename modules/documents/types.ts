@@ -78,10 +78,11 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   credit_note: 'Nota di credito',
 };
 
+/** Etichette brevi; in UI usare `documentFact` (lib/fact-state.ts) con il motivo. */
 export const DOCUMENT_STATUS_LABELS: Record<DocumentStatus, string> = {
   received: 'Da verificare',
-  matched: 'Verificato',
-  anomaly: 'Anomalie',
+  matched: 'Registrato',
+  anomaly: 'Da verificare',
   archived: 'Archiviato',
 };
 

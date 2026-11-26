@@ -12,9 +12,9 @@ import { listOrders } from '@/modules/ordering/service';
 import { getDocumentSignedUrl } from '@/lib/storage';
 import { resolveAnomalyAction, archiveDocumentAction } from '@/modules/documents/actions';
 import { MatchPanel } from './MatchPanel';
+import { DocumentFactTag } from '@/components/documents/DocumentFactTag';
 import {
   DOCUMENT_TYPE_LABELS,
-  DOCUMENT_STATUS_LABELS,
   ANOMALY_TYPE_LABELS,
 } from '@/modules/documents/types';
 import { formatCurrency, IDLE_STATE, UNIT_SHORT } from '@/lib/utils';
@@ -61,12 +61,6 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
     await archiveDocumentAction(documentId);
   }
 
-  const STATUS_STYLE: Record<string, string> = {
-    received: 'bg-primary-light text-primary-hover',
-    matched:  'bg-success-light text-success-strong',
-    anomaly:  'bg-danger-light text-danger',
-    archived: 'bg-neutral-light text-ink-muted',
-  };
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-6">
@@ -85,9 +79,7 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
               {doc.uploadedByOrgId && doc.uploadedByOrgId !== doc.organizationId && ' · caricato dal fornitore'}
             </p>
           </div>
-          <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold ${STATUS_STYLE[doc.documentStatus]}`}>
-            {DOCUMENT_STATUS_LABELS[doc.documentStatus]}
-          </span>
+          <DocumentFactTag status={doc.documentStatus} openAnomalies={openAnomalies.length} align="end" className="shrink-0" />
         </div>
       </div>
 
