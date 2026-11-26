@@ -12,6 +12,7 @@ import { getBatchesForOrder } from '@/modules/inventory/service';
 import { changeOrderStatusAction, cancelOrderAction } from '@/modules/ordering/actions';
 import { openReceiptForOrderAction } from '@/modules/goods-receipts/actions';
 import { RegisterBatchForm } from './RegisterBatchForm';
+import { RetryDispatchButton } from './RetryDispatchButton';
 import { IDLE_STATE, UNIT_LABELS, UNIT_SHORT } from '@/lib/utils';
 import type { OrderStatus } from '@/modules/ordering/types';
 import {
@@ -227,10 +228,11 @@ export default async function OrderDetailPage(
             <>
               <p className="font-semibold text-ink">Invio non riuscito: il fornitore non ha ricevuto l&apos;email.</p>
               <p className="text-sm text-ink-muted mt-1">
-                Il sistema ha provato a spedire l&apos;ordine ma l&apos;email non è partita. Per ora invialo tu al
-                fornitore{order.supplierEmail ? <> — <span className="font-medium text-ink">{order.supplierEmail}</span></> : null}.
+                Il sistema ha provato a spedire l&apos;ordine ma l&apos;email non è partita. Riprova l&apos;invio oppure
+                mandalo tu al fornitore{order.supplierEmail ? <> — <span className="font-medium text-ink">{order.supplierEmail}</span></> : null}.
                 Quando il fornitore conferma, prosegui con “Ricevi merce”.
               </p>
+              <RetryDispatchButton orderId={order.id} />
             </>
           ) : notice === 'pending' ? (
             <>

@@ -2,7 +2,7 @@
 // modules/activity/display.ts — logica PURA di presentazione del feed.
 // =============================================================================
 
-import type { ActivityItem } from './types';
+import type { ActivityItem, NightlyCheck } from './types';
 
 /**
  * Link profondo: un avviso scadenze che include lotti GIÀ scaduti porta alla
@@ -53,4 +53,28 @@ export function groupByDay(
     g.items.push(it);
   }
   return groups.map(({ label, items: groupItems }) => ({ label, items: groupItems }));
+}
+
+export type NightlyTone = 'ok' | 'warn' | 'stale' | 'none';
+
+/**
+ * Frase per «ultimo controllo notturno» (ADR 005). Il silenzio notturno vale
+ * «tutto ok» solo se il controllo è davvero girato di recente (≤ 36h).
+ */
+export function nightlyCheckText(
+  check: NightlyCheck | null,
+  now: Date,
+): { tone: NightlyTone; text: string } {
+  if (!check) return { tone: 'none', text: 'Controllo notturno del magazzino: nessuna esecuzione registrata.' };
+  const ran = new Date(check.ranAt);
+  const hours = (now.getTime() - ran.getTime()) / 3_600_000;
+  const when = ran.toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  if (hours > 36) {
+    return { tone: 'stale', text: `Controllo notturno non eseguito dal ${when}: i numeri non sono stati ricontrollati.` };
+  }
+  if (check.orgAnomalies > 0) {
+    const n = check.orgAnomalies;
+    return { tone: 'warn', text: `Ultimo controllo notturno (${when}): ${n} anomali${n === 1 ? 'a' : 'e'} — vedi l'avviso «Riconciliazione magazzino».` };
+  }
+  return { tone: 'ok', text: `Ultimo controllo notturno (${when}): nessuna anomalia.` };
 }

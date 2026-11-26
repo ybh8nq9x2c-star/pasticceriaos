@@ -199,6 +199,30 @@ export async function sendOrdersBulkAction(orderIds: string[]): Promise<BulkSend
   return { results, ...summarizeBulkSend(results) };
 }
 
+/** ADR 004 — «Riprova invio» dal dettaglio di un ordine con invio fallito. */
+export async function retryOrderDispatchAction(id: string): Promise<ActionState> {
+  let msg: string;
+  try {
+    const { order, resent } = await service.retryOrderDispatch(id);
+    if (!resent) {
+      msg = 'Un invio è già in corso: attendi l\'esito prima di riprovare.';
+    } else if (order.dispatchOutcome === 'delivered') {
+      msg = 'Nuovo invio riuscito: il fornitore ha ricevuto l\'email.';
+    } else if (order.dispatchOutcome === 'failed') {
+      revalidatePath(`/orders/${id}`);
+      return { status: 'error', error: 'Anche il nuovo invio non è riuscito. Invia tu l\'ordine al fornitore.' };
+    } else {
+      msg = 'Nuovo invio registrato: esito in verifica.';
+    }
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+  revalidatePath('/orders');
+  revalidatePath(`/orders/${id}`);
+  revalidatePath('/dashboard');
+  return { status: 'success', message: msg };
+}
+
 export async function cancelOrderAction(
   id: string,
   notes?: string,

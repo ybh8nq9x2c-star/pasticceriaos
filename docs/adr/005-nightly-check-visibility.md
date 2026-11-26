@@ -1,6 +1,6 @@
 # ADR 005 — «Ultimo controllo notturno» visibile in Attività
 
-**Data:** 2026-11-26 · **Stato:** **proposto** (non implementato, serve approvazione) · **Area:** activity / reconciliation
+**Data:** 2026-11-26 · **Stato:** **approvato** dall'utente il 2026-11-26, **implementato** (migration 065) · **Area:** activity / reconciliation
 **Origine:** remediation UX U1.7, finding UX-21 di `UX_AUDIT_REPORT.md`
 
 ## Contesto

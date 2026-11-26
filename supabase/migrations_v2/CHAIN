@@ -69,3 +69,4 @@
 062_pos_binding_recovery.sql
 063_daily_use_fixes.sql
 064_marketplace_line_snapshot_guard.sql
+065_dispatch_retry_nightly_check.sql

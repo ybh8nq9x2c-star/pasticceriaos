@@ -8,8 +8,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Activity as ActivityIcon, AlertTriangle, Info, OctagonAlert } from 'lucide-react';
-import { listActivity } from '@/modules/activity/service';
-import { activityCta, activityHref, groupByDay } from '@/modules/activity/display';
+import { getLastNightlyCheck, listActivity } from '@/modules/activity/service';
+import { activityCta, activityHref, groupByDay, nightlyCheckText } from '@/modules/activity/display';
 import type { ActivityKind } from '@/modules/activity/types';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -29,7 +29,12 @@ function fmtTime(iso: string) {
 }
 
 export default async function ActivityPage() {
-  const items = await listActivity(50);
+  const [items, nightly] = await Promise.all([
+    listActivity(50),
+    // best-effort: senza 065 applicata la pagina resta utilizzabile
+    getLastNightlyCheck().catch(() => undefined),
+  ]);
+  const check = nightly === undefined ? null : nightlyCheckText(nightly, new Date());
   const unread = items.filter((i) => !i.read).length;
   const groups = groupByDay(items, new Date());
   const latest = items[0]?.createdAt ?? null;
@@ -41,6 +46,20 @@ export default async function ActivityPage() {
         subtitle="Cosa è successo fuori dalle tue mani: fornitori, documenti, scadenze e controlli notturni."
         action={unread > 0 ? <MarkAllReadButton /> : undefined}
       />
+
+      {check && (
+        <p
+          role="status"
+          className={cn(
+            'rounded-xl border px-4 py-2.5 text-sm',
+            check.tone === 'ok' && 'border-success-soft bg-success-light text-success-strong',
+            check.tone === 'warn' && 'border-warning-soft bg-warning-light text-warning-strong',
+            (check.tone === 'stale' || check.tone === 'none') && 'border-border bg-surface-2 text-ink',
+          )}
+        >
+          {check.text}
+        </p>
+      )}
 
       <p className="text-sm text-ink-muted">
         {latest

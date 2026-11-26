@@ -1,6 +1,6 @@
 # ADR 004 — «Riprova» sull'invio ordine fallito
 
-**Data:** 2026-11-26 · **Stato:** **proposto** (non implementato, serve approvazione) · **Area:** ordering
+**Data:** 2026-11-26 · **Stato:** **approvato** dall'utente il 2026-11-26, **implementato** (migration 065, opzione A) · **Area:** ordering
 **Origine:** remediation UX U1.2 (`UX_REMEDIATION_REPORT.md`), finding UX-08 di `UX_AUDIT_REPORT.md`
 
 ## Contesto

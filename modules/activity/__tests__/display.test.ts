@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { activityHref, activityCta, groupByDay } from '../display';
+import { activityHref, activityCta, groupByDay, nightlyCheckText } from '../display';
 import type { ActivityItem } from '../types';
 
 const item = (over: Partial<ActivityItem>): ActivityItem => ({
@@ -32,5 +32,17 @@ describe('activity display (U1.7)', () => {
     ], now);
     expect(groups.map((g) => g.label.slice(0, 4))).toEqual(['Oggi', 'Ieri', groups[2].label.slice(0, 4)]);
     expect(groups[2].items[0].id).toBe('c');
+  });
+});
+
+describe('nightlyCheckText (ADR 005)', () => {
+  const now = new Date('2026-11-26T08:00:00Z');
+  it('mai eseguito / recente ok / anomalie / vecchio', () => {
+    expect(nightlyCheckText(null, now).tone).toBe('none');
+    expect(nightlyCheckText({ ranAt: '2026-11-26T02:30:00Z', orgAnomalies: 0 }, now).tone).toBe('ok');
+    const w = nightlyCheckText({ ranAt: '2026-11-26T02:30:00Z', orgAnomalies: 2 }, now);
+    expect(w.tone).toBe('warn');
+    expect(w.text).toContain('2 anomalie');
+    expect(nightlyCheckText({ ranAt: '2026-11-24T02:30:00Z', orgAnomalies: 0 }, now).tone).toBe('stale');
   });
 });

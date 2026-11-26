@@ -16,3 +16,9 @@ export interface ActivityItem {
   read: boolean;
   createdAt: string;
 }
+
+/** ADR 005: ultima riconciliazione notturna, anomalie della sola org corrente. */
+export interface NightlyCheck {
+  ranAt: string;
+  orgAnomalies: number;
+}

@@ -62,7 +62,7 @@ riverificati prima di ogni modifica:
   azioni prima delle righe, «Scatta foto / Scegli file», recupero del link scaduto e distinzione scaduto/guasto.
 - **U1.2:** distinguere `failed` («Invio non riuscito · Riprova» con retry) da `manual` («Invia da te»);
   `pending` esiste già.
-- **Numerazione SQL:** 065 e successive.
+- **Numerazione SQL:** 065 usata da ADR 004/005 (U1); U3 (lotti scaduti) parte dalla **066**.
 - **Main:** `origin/main` è già a `cac3812` (push richiesto esplicitamente dall'utente il 2026-11-26).
   Per i lavori UX vale di nuovo la regola del prompt: niente push su `main` senza revisione.
 
@@ -104,6 +104,24 @@ alle nuove etichette (`30`, `40`, `70`, `90`), **non eseguiti** in locale.
 contrasti misurati sul rendering (sono calcoli statici sRGB, come nell'audit). Edge function
 `expiry-alerts`: codice aggiornato, deploy da fare.
 
-**Residui per gli altri workstream:** allocazione FEFO sugli scaduti → U3/065. «Riprova invio» → ADR 004.
-«Ultimo controllo» → ADR 005. Link al singolo ordine nell'email → U6. Il messaggio P0212 non riassegna
+**Residui per gli altri workstream:** allocazione FEFO sugli scaduti → U3/066. «Riprova invio» e «Ultimo controllo» → fatti dopo l'approvazione degli ADR (sotto). Link al singolo ordine nell'email → U6. Il messaggio P0212 non riassegna
 ancora il prodotto dalla barra (lo fa il picker sulla riga) → U2.
+
+### U1 — completamento dopo l'approvazione degli ADR 004/005
+
+L'utente ha approvato entrambi gli ADR il 2026-11-26. Commit separato `feat(U1)`, migration **065** `dispatch_retry_nightly_check`:
+
+- **`retry_order_dispatch`** (ADR 004, opzione A). Owner/baker. `sent` + `failed` → `pending` con un
+  **nuovo** `dispatch_id` e la history «Nuovo tentativo di invio». Su `pending` non rispedisce (doppio tap);
+  su `delivered`, `manual` e bozza risponde P0040; viewer 42501; altra org P0044. Il service condivide con il
+  primo invio `sendAndRecordDispatch`. Nel dettaglio ordine, l'avviso «Invio non riuscito» ha **Riprova invio**,
+  con esito accanto al comando e la nota «parte una nuova email con lo stesso ordine».
+- **`last_reconciliation_check`** (ADR 005). Ritorna solo `ran_at` e le anomalie dell'org corrente;
+  `reconciliation_runs` resta illeggibile per i tenant (test 065-B2). La pagina Attività mostra
+  «Ultimo controllo notturno (…): nessuna anomalia», «N anomalie» oppure «non eseguito dal …» se è più
+  vecchio di 36 ore.
+
+Gate: `typecheck` ✓ · `test` 400/400 ✓ · `test:sql` **15 suite** ✓ (nuova `dispatch_retry_nightly_check`,
+più la concorrenza) · `build` ✓.
+**Da fare in produzione:** applicare la **065** prima del deploy dell'app. Senza la 065 il «Riprova» risponde
+con un errore e la riga del controllo notturno non compare (lettura best-effort).

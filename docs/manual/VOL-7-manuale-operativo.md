@@ -11,7 +11,8 @@
    - *piani da confermare*: produzione di ieri mai chiusa → confermala PRIMA di fare il piano di oggi (altrimenti gli ingredienti risultano ancora in casa);
    - *«Scaduto · verifica»*: lotti già oltre la data → controlla l'etichetta e smaltiscili, **non** usarli (nessun suggerimento ricette);
    - *lotti in scadenza*: guarda i suggerimenti "usali in…" (solo per quelli non ancora scaduti);
-   - *invio ordine non riuscito / da inviare a mano*: l'ordine risulta inviato ma il fornitore potrebbe non averlo ricevuto → aprilo e invialo tu;
+   - *invio ordine non riuscito*: l'email non è partita → apri l'ordine e tocca **Riprova invio** (parte una nuova email dello stesso ordine) oppure mandalo tu;
+   - *da inviare a mano*: l'invio email non è attivo → manda tu l'ordine al fornitore;
    - *ordini fermi da 24h*: chiama il fornitore o rimanda.
 3. Controlla **"Piano di oggi"** e la card **"Stock per il piano"**: se dice "Mancano N", tocca "Ordina i mancanti" — le bozze si compilano da sole.
 
@@ -52,7 +53,7 @@
 | Verde | fatto/ok | — |
 | Grigio | bozza/chiuso/annullato | — |
 
-Gli avvisi (conferme e segnalazioni dei fornitori dal portale, documenti allegati, scadenze lotti, controlli notturni) si leggono in **Attività** (icona accanto alla campanella, o menu → Attività). La **campanella** indica solo le scorte sotto soglia.
+Gli avvisi (conferme e segnalazioni dei fornitori dal portale, documenti allegati, scadenze lotti, controlli notturni) si leggono in **Attività** (icona accanto alla campanella, o menu → Attività). La **campanella** indica solo le scorte sotto soglia. In cima ad Attività c'è l'esito dell'**ultimo controllo notturno**: se dice «non eseguito dal …», il silenzio NON significa che i numeri tornano.
 
 Una **notifica "Riconciliazione magazzino"** significa che il controllo notturno ha trovato numeri che non tornano: non toccare niente "per sistemare", apri i movimenti dell'ingrediente indicato e — se non ti spieghi il numero — chiedi supporto. *Silenzio notturno = controlli passati.*
 

@@ -148,6 +148,64 @@ export async function updateOrder(id: string, raw: unknown): Promise<PurchaseOrd
   return repo.getOrderById(id);
 }
 
+/**
+ * Email al fornitore con il dispatch_id dato, poi esito onesto via
+ * record_order_dispatch (063: chiude solo l'invio ancora pendente con quell'id).
+ * Condiviso da primo invio (begin_order_dispatch) e «Riprova» (retry_order_dispatch).
+ */
+async function sendAndRecordDispatch(
+  order: PurchaseOrder,
+  dispatchId: string,
+): Promise<DispatchOutcome> {
+  const supabase = await createClient();
+  const dispatch = await dispatchOrderToSupplier({
+    orderId:       order.id,
+    dispatchId,
+    supplierName:  order.supplierName,
+    supplierEmail: order.supplierEmail,
+    orderDate:     order.orderDate,
+    expectedDate:  order.expectedDate,
+    notes:         order.notes,
+    lines: order.lineItems.map((li) => ({
+      name:      li.ingredientName,
+      quantity:  li.quantity,
+      unit:      li.unitSnapshot,
+      unitPrice: li.unitPriceSnapshot,
+    })),
+  });
+  const outcome: DispatchOutcome = dispatch.delivered
+    ? 'delivered'
+    : dispatch.channel === 'manual'
+    ? 'manual'
+    : 'failed';
+
+  const { error } = await supabase.rpc('record_order_dispatch' as never, {
+    p_order_id:    order.id,
+    p_dispatch_id: dispatchId,
+    p_outcome:     outcome,
+    p_note:        dispatch.detail,
+  } as never);
+  if (error) throw mapSupabaseError(error);
+  return outcome;
+}
+
+/**
+ * ADR 004 — «Riprova invio» su un ordine con invio fallito: retry_order_dispatch
+ * (065) assegna un nuovo dispatch_id e rimette l'esito a pending; poi stesso
+ * percorso del primo invio. Se un invio è già in corso non rispedisce.
+ */
+export async function retryOrderDispatch(id: string): Promise<{ order: PurchaseOrder; resent: boolean }> {
+  const existing = await repo.getOrderById(id);
+  await assertOrderInOrg(existing);
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('retry_order_dispatch' as never, { p_order_id: id } as never);
+  if (error) throw mapSupabaseError(error);
+  const row = (Array.isArray(data) ? data[0] : data) as { dispatch_id: string; should_dispatch: boolean } | null;
+  if (!row?.should_dispatch) return { order: await repo.getOrderById(id), resent: false };
+  await sendAndRecordDispatch(existing, row.dispatch_id);
+  return { order: await repo.getOrderById(id), resent: true };
+}
+
 export async function changeOrderStatus(
   id: string,
   raw: unknown,
@@ -200,34 +258,7 @@ export async function changeOrderStatus(
     const row = (Array.isArray(begun) ? begun[0] : begun) as { dispatch_id: string; should_dispatch: boolean } | null;
     if (!row?.should_dispatch) return repo.getOrderById(id);
 
-    const dispatch = await dispatchOrderToSupplier({
-      orderId:       existing.id,
-      dispatchId:    row.dispatch_id,
-      supplierName:  existing.supplierName,
-      supplierEmail: existing.supplierEmail,
-      orderDate:     existing.orderDate,
-      expectedDate:  existing.expectedDate,
-      notes:         existing.notes,
-      lines: existing.lineItems.map((li) => ({
-        name:      li.ingredientName,
-        quantity:  li.quantity,
-        unit:      li.unitSnapshot,
-        unitPrice: li.unitPriceSnapshot,
-      })),
-    });
-    const outcome: DispatchOutcome = dispatch.delivered
-      ? 'delivered'
-      : dispatch.channel === 'manual'
-      ? 'manual'
-      : 'failed';
-
-    const { error } = await supabase.rpc('record_order_dispatch' as never, {
-      p_order_id:    id,
-      p_dispatch_id: row.dispatch_id,
-      p_outcome:     outcome,
-      p_note:        dispatch.detail,
-    } as never);
-    if (error) throw mapSupabaseError(error);
+    await sendAndRecordDispatch(existing, row.dispatch_id);
     return repo.getOrderById(id);
   }
 
