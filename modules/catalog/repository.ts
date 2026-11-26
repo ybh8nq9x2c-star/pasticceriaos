@@ -132,17 +132,22 @@ export async function insertIngredient(orgId: string, input: CreateIngredientInp
 
 export async function patchIngredient(id: string, input: UpdateIngredientInput): Promise<IngredientProduct> {
   const supabase = await createClient();
+  // V6: scrive SOLO i campi passati. Prima un patch parziale (es. solo il prezzo,
+  // o la disattivazione) azzerava sku, fornitore e note («undefined || null»).
+  const patch: {
+    name?: string; sku?: string | null; unit?: UpdateIngredientInput['unit']; supplier_id?: string | null;
+    unit_price?: number | null; notes?: string | null; is_active?: boolean;
+  } = {};
+  if (input.name !== undefined)       patch.name = input.name;
+  if (input.sku !== undefined)        patch.sku = input.sku || null;
+  if (input.unit !== undefined)       patch.unit = input.unit;
+  if (input.supplierId !== undefined) patch.supplier_id = input.supplierId || null;
+  if (input.unitPrice !== undefined)  patch.unit_price = input.unitPrice;
+  if (input.notes !== undefined)      patch.notes = input.notes || null;
+  if (input.isActive !== undefined)   patch.is_active = input.isActive;
   const { data, error } = await supabase
     .from('ingredient_products')
-    .update({
-      name:        input.name,
-      sku:         input.sku || null,
-      unit:        input.unit,
-      supplier_id: input.supplierId || null,
-      unit_price:  input.unitPrice,
-      notes:       input.notes || null,
-      is_active:   input.isActive,
-    })
+    .update(patch)
     .eq('id', id)
     .select('*, suppliers(id, name)')
     .single();

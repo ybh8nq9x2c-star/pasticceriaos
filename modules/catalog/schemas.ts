@@ -96,6 +96,40 @@ export const updateRecipeSchema = createRecipeSchema.omit({ ingredients: true })
   isActive: z.boolean().optional(),
 });
 
+// ---------------------------------------------------------------------------
+// V6 — «Completa il costo» di una ricetta: solo prezzi mancanti, resa e
+// prezzo di vendita. Nessun write-path nuovo: il service riusa updateIngredient
+// e updateRecipe, quindi gli stessi schemi qui sopra rivalidano ogni campo.
+// ---------------------------------------------------------------------------
+
+const positiveDecimal = (msg: string) =>
+  z
+    .union([z.string(), z.number()])
+    .transform((v) => (typeof v === 'number' ? v : parseFloat(v.trim().replace(',', '.'))))
+    .pipe(z.number({ invalid_type_error: msg }).finite(msg).positive(msg));
+
+export const completeRecipeCostSchema = z
+  .object({
+    prices: z
+      .array(
+        z.object({
+          ingredientProductId: z.string().uuid('ID ingrediente non valido'),
+          unitPrice: positiveDecimal('Il prezzo deve essere un numero maggiore di 0'),
+        }),
+      )
+      .max(100)
+      .default([]),
+    basePortions: z.coerce
+      .number()
+      .int('Le porzioni devono essere un numero intero')
+      .positive('Le porzioni devono essere maggiori di 0')
+      .optional(),
+    sellPricePerPortion: positiveDecimal('Il prezzo di vendita deve essere maggiore di 0').optional(),
+  })
+  .refine((v) => v.prices.length > 0 || v.basePortions !== undefined || v.sellPricePerPortion !== undefined, {
+    message: 'Niente da salvare',
+  });
+
 export type CreateSupplierInput    = z.infer<typeof createSupplierSchema>;
 export type UpdateSupplierInput    = z.infer<typeof updateSupplierSchema>;
 export type CreateIngredientInput  = z.infer<typeof createIngredientSchema>;
@@ -103,3 +137,4 @@ export type UpdateIngredientInput  = z.infer<typeof updateIngredientSchema>;
 export type AssignSupplierBulkInput = z.infer<typeof assignSupplierBulkSchema>;
 export type CreateRecipeInput      = z.infer<typeof createRecipeSchema>;
 export type UpdateRecipeInput      = z.infer<typeof updateRecipeSchema>;
+export type CompleteRecipeCostInput = z.infer<typeof completeRecipeCostSchema>;

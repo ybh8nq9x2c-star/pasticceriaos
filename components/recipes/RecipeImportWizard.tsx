@@ -30,8 +30,8 @@ import { Input, Textarea } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
 import { analyzeImportAction, importRecipesAction } from '@/modules/recipe-import/actions';
 import { inspectCsv } from '@/modules/recipe-import/parse';
-import type { ImportSummary, ParsedRecipe, CsvColumn, ImportColumnField } from '@/modules/recipe-import/types';
-import { IDLE_STATE, UNIT_LABELS, cn } from '@/lib/utils';
+import type { ImportSummary, ImportedRecipeCost, ParsedRecipe, CsvColumn, ImportColumnField } from '@/modules/recipe-import/types';
+import { IDLE_STATE, UNIT_LABELS, cn, formatCurrency } from '@/lib/utils';
 import type { UnitOfMeasure } from '@/lib/database.types';
 
 const UNITS: UnitOfMeasure[] = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'];
@@ -73,6 +73,8 @@ function mergeSummary(a: ImportSummary | null, b: ImportSummary): ImportSummary 
     createdRecipes: (a?.createdRecipes ?? 0) + b.createdRecipes,
     createdIngredients: (a?.createdIngredients ?? 0) + b.createdIngredients,
     skipped: [...(a?.skipped ?? []), ...b.skipped],
+    // V6: le ricette create in ogni tranche, per arrivare al loro costo.
+    created: [...(a?.created ?? []), ...(b.created ?? [])],
   };
 }
 
@@ -140,6 +142,8 @@ const REQUIRED_FIELDS: ImportColumnField[] = ['ingredient', 'quantity'];
 interface ImportReviewDraft {
   recipes: EditRecipe[];
   partial: ImportSummary | null;
+  /** V6: gli avvisi dell'analisi tornano con la bozza (facoltativo: bozze V5 senza). */
+  warnings?: string[];
 }
 function isImportReviewDraft(x: unknown): x is ImportReviewDraft {
   return isImportDraft(x);
@@ -187,9 +191,9 @@ export function RecipeImportWizard({
     isMeaningful: (d) => d.recipes.length > 0,
     saveInitial: true,
   });
-  const draftKey = stepIdx === 2 ? JSON.stringify(recipes) + JSON.stringify(partial) : '';
+  const draftKey = stepIdx === 2 ? JSON.stringify(recipes) + JSON.stringify(partial) + JSON.stringify(globalWarnings) : '';
   useEffect(() => {
-    if (stepIdx === 2) draft.save({ recipes, partial }, lastEdited);
+    if (stepIdx === 2) draft.save({ recipes, partial, warnings: globalWarnings }, lastEdited);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey, lastEdited]);
   useEffect(() => {
@@ -205,6 +209,7 @@ export function RecipeImportWizard({
     seq = Math.max(seq, maxKey);
     setRecipes(d.data.recipes);
     setPartial(d.data.partial);
+    setGlobalWarnings(Array.isArray(d.data.warnings) ? d.data.warnings.filter((w) => typeof w === 'string') : []);
     setStepIdx(2);
     setLastEdited(d.openRow);
   }
@@ -482,6 +487,9 @@ export function RecipeImportWizard({
               <p className="mt-0.5">
                 Le ricette qui sotto non sono ancora state importate: completale e premi di nuovo Importa.
               </p>
+              {partial.created && partial.created.length > 0 && (
+                <ImportedCostList created={partial.created} compact />
+              )}
               {partial.skipped.length > 0 && (
                 <ul className="mt-1 list-disc pl-4 text-xs">
                   {partial.skipped.map((s, i) => (
@@ -1097,6 +1105,47 @@ function IngredientRow({
 
 // ── Step 4: esito ───────────────────────────────────────────────────────────
 
+// V6 — il primo numero utile: costo per porzione di ogni ricetta creata, oppure
+// «Costo incompleto: N ingredienti senza prezzo» con «Completa il costo →».
+function ImportedCostList({ created, compact = false }: { created: ImportedRecipeCost[]; compact?: boolean }) {
+  const shown = created.slice(0, compact ? 3 : 10);
+  return (
+    <ul
+      className={cn('text-left divide-y divide-divider rounded-md border border-border bg-surface-2', compact ? 'mt-2 text-xs' : 'text-sm')}
+      data-testid="import-created-costs"
+    >
+      {shown.map((r) => (
+        <li key={r.id} className="flex items-center justify-between gap-3 px-3 py-2">
+          <span className="min-w-0">
+            <span className="block font-medium text-ink truncate">{r.name}</span>
+            <span
+              className={cn('block text-xs', r.costPerPortion !== null ? 'text-ink-muted' : 'text-warning-strong')}
+              data-testid="import-created-cost"
+            >
+              {r.costPerPortion !== null
+                ? `€${formatCurrency(r.costPerPortion)} a porzione · costo degli ingredienti`
+                : r.costLabel ?? 'Costo non letto in questo momento: aprilo per vederlo'}
+            </span>
+          </span>
+          <Link
+            href={`/recipes/${r.id}/costo`}
+            className="shrink-0 inline-flex items-center min-h-[44px] px-3 rounded-xl border border-border text-xs font-semibold text-ink hover:bg-surface-offset"
+            data-testid="import-complete-cost"
+          >
+            {r.costPerPortion !== null ? 'Vedi margine →' : 'Completa il costo →'}
+          </Link>
+        </li>
+      ))}
+      {created.length > shown.length && (
+        <li className="px-3 py-2 text-xs text-ink-muted">
+          +{created.length - shown.length} altre ·{' '}
+          <Link href="/recipes" className="font-semibold text-primary hover:underline">tutte le ricette →</Link>
+        </li>
+      )}
+    </ul>
+  );
+}
+
 function DoneStep({ summary }: { summary: ImportSummary }) {
   return (
     <div className="bg-surface-2 rounded-lg border border-border shadow-sm p-6 text-center space-y-4">
@@ -1110,6 +1159,12 @@ function DoneStep({ summary }: { summary: ImportSummary }) {
           {summary.createdIngredients > 0 && ` · ${summary.createdIngredients} ingredienti nuovi a catalogo`}
         </p>
       </div>
+      {summary.created && summary.created.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-sm font-semibold text-ink text-left">Quanto costa una porzione?</p>
+          <ImportedCostList created={summary.created} />
+        </div>
+      )}
       {summary.skipped.length > 0 && (
         <div className="text-left rounded-md bg-warning-light px-3 py-2 text-sm text-warning-strong">
           <p className="font-medium mb-1">{summary.skipped.length} non importate:</p>

@@ -36,6 +36,11 @@ export interface ActivationCountsRow {
   ingredientsWithThreshold: number;
   ingredientsWithPrice: number;
   recipes: number;
+  /** V6: ricette attive con costo per porzione calcolabile (stessa regola di v_recipe_costs). */
+  costedRecipes: number;
+  /** V6: una ricetta attiva con ingredienti ma costo incompleto (link «Completa il costo»). */
+  firstIncompleteRecipeId: string | null;
+  suppliers: number;
   completedReceipts: number;
   completedPlans: number;
 }
@@ -44,15 +49,21 @@ export async function getActivationCounts(orgId: string): Promise<ActivationCoun
   const supabase = await createClient();
   const head = { count: 'exact' as const, head: true };
 
-  const [ing, thr, price, rec, receipts, plans] = await Promise.all([
+  const [ing, thr, price, rec, costed, incomplete, sup, receipts, plans] = await Promise.all([
     supabase.from('ingredient_products').select('id', head).eq('organization_id', orgId).eq('is_active', true),
     supabase.from('inventory_levels').select('id', head).eq('organization_id', orgId).gt('min_threshold', 0),
     supabase.from('ingredient_products').select('id', head).eq('organization_id', orgId).gt('unit_price', 0),
     supabase.from('recipes').select('id', head).eq('organization_id', orgId).eq('is_active', true),
+    supabase.from('v_recipe_costs').select('recipe_id', head)
+      .eq('organization_id', orgId).eq('is_active', true).not('cost_per_portion', 'is', null),
+    supabase.from('v_recipe_costs').select('recipe_id')
+      .eq('organization_id', orgId).eq('is_active', true).is('cost_per_portion', null).gt('ingredient_count', 0)
+      .order('name').limit(1),
+    supabase.from('suppliers').select('id', head).eq('organization_id', orgId).eq('is_active', true),
     supabase.from('purchase_receipts').select('id', head).eq('organization_id', orgId).eq('status', 'completed'),
     supabase.from('production_plans').select('id', head).eq('organization_id', orgId).eq('status', 'completed'),
   ]);
-  for (const r of [ing, thr, price, rec, receipts, plans]) {
+  for (const r of [ing, thr, price, rec, costed, incomplete, sup, receipts, plans]) {
     if (r.error) throw mapSupabaseError(r.error);
   }
   return {
@@ -60,6 +71,9 @@ export async function getActivationCounts(orgId: string): Promise<ActivationCoun
     ingredientsWithThreshold: thr.count ?? 0,
     ingredientsWithPrice: price.count ?? 0,
     recipes: rec.count ?? 0,
+    costedRecipes: costed.count ?? 0,
+    firstIncompleteRecipeId: (incomplete.data?.[0]?.recipe_id as string | undefined) ?? null,
+    suppliers: sup.count ?? 0,
     completedReceipts: receipts.count ?? 0,
     completedPlans: plans.count ?? 0,
   };

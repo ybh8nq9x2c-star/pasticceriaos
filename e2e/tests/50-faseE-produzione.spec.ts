@@ -138,7 +138,7 @@ test('E33 · export CSV della vista filtrata', async ({ page }) => {
 
 test('E34 · drill-down analisi → ricetta → ingrediente → origine del prezzo', async ({ page }) => {
   await gotoTimed(page, '/analytics', 'analytics · drill-down');
-  await page.getByRole('link', { name: /porz\.|ingredienti senza prezzo|nessun ingrediente/ }).first().click();
+  await page.getByRole('link', { name: /porz\.|senza prezzo|non ha ingredienti/ }).first().click();
   await expect(page.getByTestId('recipe-cost-basis')).toContainText('prezzo corrente in anagrafica');
   await page.locator('a[href*="/ingredients/"][href$="#prezzo"]').first().click();
   const origin = page.getByTestId('ingredient-price-origin');

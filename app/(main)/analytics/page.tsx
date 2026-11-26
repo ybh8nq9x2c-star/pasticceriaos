@@ -3,6 +3,7 @@
 // Analisi — panoramica aggregata su magazzino + ordini — Server Component.
 // =============================================================================
 
+import { EXCLUDED_COSTS_NOTE, MARGIN_LABEL, costSummaryLabel } from '@/modules/reporting/cost-status';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
@@ -314,8 +315,9 @@ export default async function AnalyticsPage() {
             Food cost per ricetta
           </h2>
           <p className="text-xs text-ink-muted mb-4">
-            € per porzione · prezzi correnti in anagrafica, oggi (non una media del periodo); margine se il prezzo
-            di vendita è impostato. Apri una ricetta: ogni ingrediente mostra prezzo, unità e origine.
+            € per porzione · prezzi correnti in anagrafica, oggi (non una media del periodo); {MARGIN_LABEL} se il
+            prezzo di vendita è impostato ({EXCLUDED_COSTS_NOTE}). Apri una ricetta: ogni ingrediente mostra prezzo,
+            unità e origine.
           </p>
 
           {activeRecipeCosts.length === 0 ? (
@@ -337,11 +339,7 @@ export default async function AnalyticsPage() {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-ink group-hover:text-primary truncate">{r.name}</p>
                     {r.costPerPortion === null && (
-                      <p className="text-xs text-warning-strong">
-                        {r.ingredientCount === 0
-                          ? 'nessun ingrediente'
-                          : `${r.ingredientCount - r.pricedIngredientCount} ingredienti senza prezzo`}
-                      </p>
+                      <p className="text-xs text-warning-strong">{costSummaryLabel(r)}</p>
                     )}
                   </div>
                   <div className="text-right shrink-0">
@@ -350,7 +348,7 @@ export default async function AnalyticsPage() {
                     </p>
                     {r.marginPct !== null && (
                       <p className={`text-xs font-semibold ${r.marginPct >= 60 ? 'text-success-strong' : r.marginPct >= 30 ? 'text-primary' : 'text-danger'}`}>
-                        margine {r.marginPct}%
+                        margine stimato {r.marginPct}%
                       </p>
                     )}
                   </div>

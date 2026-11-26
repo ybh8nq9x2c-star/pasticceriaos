@@ -10,6 +10,8 @@
 import { requireOrgId } from '@/modules/identity/service';
 import { listIngredients, listRecipes, createIngredient, createRecipe } from '@/modules/catalog/service';
 import { extractPdfText } from '@/modules/goods-receipts/pdf-text';
+import { getRecipeCosts } from '@/modules/reporting/service';
+import { costSummaryLabel } from '@/modules/reporting/cost-status';
 import {
   AUTO_MATCH_THRESHOLD,
   matchProduct,
@@ -185,6 +187,7 @@ export async function importRecipes(raw: unknown): Promise<ImportSummary> {
   const summary: ImportSummary = { createdRecipes: 0, createdIngredients: 0, skipped: [] };
   // Dedup degli ingredienti creati in questo batch (stesso nome → un solo prodotto).
   const createdByName = new Map<string, string>();
+  const createdRefs: { id: string; name: string }[] = [];
 
   // IDEMPOTENZA (R6): scarta i doppioni (re-import o nomi rinominati per accenti/
   // maiuscole/spazi) confrontando con le ricette ESISTENTI (attive E disattivate:
@@ -223,7 +226,7 @@ export async function importRecipes(raw: unknown): Promise<ImportSummary> {
         continue;
       }
 
-      await createRecipe({
+      const createdRecipe = await createRecipe({
         name: recipe.name,
         basePortions: recipe.basePortions,
         category: recipe.category ?? '',
@@ -232,9 +235,32 @@ export async function importRecipes(raw: unknown): Promise<ImportSummary> {
         ingredients: resolved,
       });
       summary.createdRecipes++;
+      createdRefs.push({ id: createdRecipe.id, name: createdRecipe.name });
     } catch (err) {
       summary.skipped.push({ name: recipe.name, reason: getErrorMessage(err) });
     }
+  }
+
+  // V6: il primo numero utile è il costo per porzione. Lo rileggiamo dalla vista
+  // (stessa regola della ricetta) per dire subito «€X a porzione» oppure
+  // «Costo incompleto: N ingredienti senza prezzo». Una lettura fallita non
+  // annulla l'import: l'esito lo dice e il link porta comunque al costo.
+  if (createdRefs.length > 0) {
+    let costs: Map<string, Awaited<ReturnType<typeof getRecipeCosts>>[number]> | null = null;
+    try {
+      costs = new Map((await getRecipeCosts()).map((c) => [c.recipeId, c]));
+    } catch {
+      costs = null;
+    }
+    summary.created = createdRefs.map((r) => {
+      const c = costs?.get(r.id);
+      return {
+        id: r.id,
+        name: r.name,
+        costPerPortion: c?.costPerPortion ?? null,
+        costLabel: c ? costSummaryLabel(c) : null,
+      };
+    });
   }
 
   return summary;

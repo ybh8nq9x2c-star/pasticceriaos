@@ -32,7 +32,7 @@ import { getPosConfig, getPosHealth } from '@/modules/pos/service';
 import { listDeliveredNotReceived } from '@/modules/marketplace/service';
 import { buildCloseDaySteps } from '@/lib/close-day';
 import { buildResumeItems } from '@/lib/resume-queue';
-import { buildActivationTasks } from '@/lib/activation';
+import { buildActivationTracks } from '@/lib/activation';
 import { partitionByExpiry, expiryPhrase } from '@/lib/expiry';
 import { CloseDayCard } from '@/components/dashboard/CloseDayCard';
 import { ActivationChecklist } from '@/components/dashboard/ActivationChecklist';
@@ -171,9 +171,9 @@ export default async function TodayPage() {
     today,
   });
 
-  // ── ATTIVAZIONE GIORNO-1 (P0-E): sparisce da sola al 100% ───────────────────
+  // ── ATTIVAZIONE GIORNO-1 (P0-E, V6): una traccia scelta, sparisce da sola ──
   const activationView = activation
-    ? buildActivationTasks({
+    ? buildActivationTracks({
         ...activation,
         posReady: posHealth?.readyForLive ?? false,
         posConfigured: posConfig !== null,
@@ -350,7 +350,7 @@ export default async function TodayPage() {
     const risky = lowMarginRecipes.filter((r) => (r.marginPct ?? 0) >= 0);
     attention.push({
       icon: TrendingDown, severity: 'amber',
-      text: `${risky.length} ${risky.length === 1 ? 'ricetta' : 'ricette'} con margine sotto il 30%`,
+      text: `${risky.length} ${risky.length === 1 ? 'ricetta' : 'ricette'} con margine stimato sugli ingredienti sotto il 30%`,
       detail: risky.slice(0, 3).map((r) => `${r.name} (${r.marginPct}%)`).join(', '),
       href: '/analytics',
     });
@@ -490,7 +490,7 @@ export default async function TodayPage() {
       )}
 
       {/* ── ATTIVAZIONE GIORNO-1 (P0-E): visibile solo finché incompleta ───── */}
-      {activationView && <ActivationChecklist tasks={activationView.tasks} pct={activationView.pct} />}
+      {activationView && <ActivationChecklist orgId={session.organizationId} tracks={activationView} />}
 
       {/* ── CHIUDI LA GIORNATA (P0-A): il rito serale in un posto solo ─────── */}
       <CloseDayCard steps={closeDaySteps} />

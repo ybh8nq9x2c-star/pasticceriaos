@@ -57,8 +57,10 @@ export async function ensureRecipe(page: Page, recipe: RecipeSeed): Promise<void
     await row.locator('select').nth(1).selectOption(line.unit);
   }
   await page.getByRole('button', { name: 'Salva ricetta' }).click();
-  await page.waitForURL(/\/recipes$/, { timeout: 30_000 });
-  await expect(page.getByText(recipe.name, { exact: true })).toBeVisible();
+  // V6: dopo il salvataggio si arriva al costo della ricetta («Completa il costo»).
+  await page.waitForURL(/\/recipes\/[0-9a-f-]+\/costo/, { timeout: 30_000 });
+  await expect(page.getByTestId('cost-flow')).toBeVisible();
+  await expect(page.getByRole('heading', { name: new RegExp(recipe.name) })).toBeVisible();
 }
 
 /** Login UI puro (per i test che non usano gli storageState). */

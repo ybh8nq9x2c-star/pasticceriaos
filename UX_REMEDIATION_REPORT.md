@@ -617,3 +617,189 @@ solo locali). AGENTS: `supabase/`, `modules/inventory/`, `modules/goods-receipts
 bozze sul server con proprietario e coda «Da riprendere» (V7); ricerca SKU nel composer (T8); T7 ≤5 (riepilogo
 inline con «Salva e invia»); anteprima della rapida con conversioni e lotti.
 
+
+## V6 — Prima ricetta con costo spiegabile
+
+Branch `security/audit-2026-11`, un commit `fix(V6)`. **Nessuna migration, nessuna RPC, nessun ADR nuovo**: la regola
+«costo calcolabile» è già quella di `v_recipe_costs` (021) e le scritture passano da `updateIngredient` /
+`updateRecipe` (Zod, RLS). `ls supabase/migrations_v2`: l'ultima è la 067, **prima libera 068** (non usata).
+L'ADR 007 resta *proposto*: lo schema dell'origine non è stato toccato. Riferimenti riverificati prima di
+modificare: `lib/activation.ts:45`/`:59` (traguardo «ho le ricette», contatori globali), `app/(main)/recipes/[id]/page.tsx`
+~171-233 (card «Food cost» con «Margine» in % senza dicitura), `RecipeImportWizard.tsx` (bozza V5 su `useDeviceDraft`,
+esito senza riferimento alle ricette create).
+
+**Gate:** `typecheck` ✓ · `test` **600/600** ✓ (+15 rispetto a V5) · `build` ✓ (nuova route `/recipes/[id]/costo`) ·
+`lint` sui file toccati: 0 errori (14 warning preesistenti in `modules/recipe-import`). `scripts/db/local.sh all`:
+non serve, SQL non toccato.
+
+| Punto | Esito | Evidenza |
+|---|---|---|
+| 1. Nuovo traguardo di attivazione | **fatto** | Il passo-traguardo della traccia «Prima ricetta» è **«Sai quanto costa una porzione»** (`lib/activation.ts`, `goal: true`): fatto quando `costedRecipes > 0`, cioè esiste una ricetta **attiva** con `cost_per_portion` non nullo in `v_recipe_costs` (tutte le righe con prezzo e unità convertibile, resa > 0: `base_portions` è `int > 0` dallo schema). Conteggio e «prima ricetta incompleta» (per il link) in `reporting/repository.getActivationCounts` (head-count sulla vista + una riga `limit 1`). Il link porta a `/recipes/<prima incompleta>/costo`. |
+| 2. Flusso guidato «Completa il costo» | **fatto** | Route `app/(main)/recipes/[id]/costo/` (server `page.tsx` + client `CompleteCostFlow.tsx`). Il passo si **deriva dal dato** (`recipeCostState`), non da uno stato locale: (1) **solo i prezzi mancanti** degli ingredienti della ricetta (distinti, «Burro — € al kg» nell'unità del prezzo) + resa già compilata («Resa: N porzioni · Cambia»; campo obbligatorio solo se la resa non è valida) in **un unico schermo**; le righe con unità non convertibile non si «riparano» con un prezzo e portano a «Correggi la ricetta →»; (2) **prezzo di vendita** a pezzo («Lo metto dopo» lo salta); (3) **costo per pezzo** (costo ingredienti ÷ resa, con il calcolo scritto sotto) + **«Margine stimato sugli ingredienti»** in % e € con **«manodopera, energia e altri costi non sono inclusi»**, più «Da dove vengono i prezzi» con `PriceOriginLine` (V4) per riga. Scritture: `catalog.completeRecipeCost` (schema `completeRecipeCostSchema`) → `updateIngredient(id, {unitPrice})` e `updateRecipe(id, {basePortions?, sellPricePerPortion?})`; il service rifiuta un prezzo per un ingrediente che non è nella ricetta. **Non è una transazione**: N update indipendenti e idempotenti; l'esito elenca i non salvati («Gli altri sono salvati: riprova»). Un prezzo scritto qui ha origine **«Prezzo inserito a mano o di origine non registrata»** (V4 `price-origin.ts`, `kind: 'unrecorded'`) senza codice nuovo. Ingressi: «Salva ricetta» (`createRecipeAction` ora fa redirect a `/recipes/[id]/costo?flash=Ricetta creata`), esito dell'import, dettaglio ricetta, checklist. |
+| 2a. Bug trovato e corretto | **fatto** | `catalog/repository.patchIngredient` scriveva `sku: input.sku \|\| null`, `supplier_id`, `notes` anche quando il campo **non** era nel patch: un update parziale (solo prezzo) — e già oggi **`deactivateIngredient`** — azzerava SKU, fornitore e note. Ora scrive solo i campi passati. Il form di modifica manda tutti i campi, quindi per lui non cambia nulla. |
+| 3. Revisione dell'import riprendibile | **verificato + completato** | La bozza V5 (`useDeviceDraft`, `kind: 'recipe-import'`) copriva già: revisione salvata appena finisce l'analisi, correzioni, esito parziale tra tranche, riga aperta, «Riparti dalla bozza», chiusura a import completo, ritentativo senza doppioni (salto per nome). **Mancava:** (a) gli avvisi dell'analisi si perdevano alla ripresa → ora nella bozza (`warnings`, facoltativo per le bozze V5 già salvate); (b) l'esito non diceva **quali** ricette erano nate, quindi dopo la chiusura della bozza non c'era un punto di ripresa verso il costo → `ImportSummary.created` (id, nome, costo per porzione, etichetta) letto da `v_recipe_costs` subito dopo l'import, mostrato nell'esito parziale (in bozza) e finale («Quanto costa una porzione?»: «€X a porzione» oppure «Costo incompleto: N ingredienti senza prezzo…» + «Completa il costo →»). Dopo la chiusura della bozza il punto di ripresa è la checklist (link alla prima ricetta incompleta), che è un dato del server. |
+| 4. Checklist per traccia | **fatto** | Tre tracce in `lib/activation.ts`: **prima ricetta** (ricetta con scelta ricettario/prima ricetta → costo per porzione), **prima consegna** (fornitore → ingredienti → primo ricevimento; scorte minime facoltative), **primo piano** (ricetta → piano completato). Cassa facoltativa in ognuna (`optional`, non pesa). Progresso = passi obbligatori **della traccia** (`buildActivationTrack`), non contatori globali: un ricevimento non fa avanzare la traccia ricetta (test). Senza scelta la card mostra le tre tracce con «N di M passi»; con scelta «Prima ricetta — 1 di 2 passi · Traguardo: …» e «Cambia percorso». Visibilità (`shouldShowActivation`): con traccia, finché non è completa; senza, finché nessuna traccia è completa (un'org già avviata non riceve la checklist da capo). **Persistenza:** `localStorage` per org (`bakeryos:activation-track:v1:<org>`), lettura difensiva. `organizations` non ha colonne di preferenza (solo anagrafica/fiscale), quindi niente colonna esistente adatta; **non** ho scritto un ADR perché per una preferenza di navigazione il dispositivo basta: se serve per l'org, va proposto un ADR con migration. `ActivationChecklist` diventa client e non rende niente prima di leggere la scelta (niente card sbagliata per un attimo). |
+| 5. Viste ricetta | **fatto** | Dettaglio (`recipes/[id]/page.tsx`): card «Costo ingredienti» guidata da `recipeCostState`; incompleto ⇒ **«Costo incompleto: N ingredienti senza prezzo»** (+ «· M con unità da correggere»), la somma parziale appare solo come «Somma dei soli ingredienti con prezzo (3 di 5 righe)», «Completa il costo →»; completo ⇒ costo/porzione, **«Margine stimato sugli ingredienti»** e le esclusioni. Ogni riga con prezzo mostra l'origine (V4, già presente); una riga senza prezzo porta a «Completa il costo», una in unità non convertibile a «Correggi la ricetta». Analisi: `costSummaryLabel` («Costo incompleto: N ingredienti senza prezzo o con unità da correggere», la vista non distingue i due casi), «margine stimato», sottotitolo con le esclusioni. Oggi: «margine stimato sugli ingredienti sotto il 30%». Modulo puro `modules/reporting/cost-status.ts` (13 test). |
+
+### T10 — conteggio statico sul codice
+
+Si conta come l'audit (tocco, focus+digitazione, scelta; il redirect e la lettura non contano). **Caso pulito** =
+testo completo negli appunti, ingredienti già a catalogo **con prezzo** (associati in automatico), resa nel testo.
+
+| # | Interazione | Dove |
+|---|---|---|
+| 1 | «Ho già un ricettario →» nella traccia *Prima ricetta* (sceglie anche la traccia) | `components/dashboard/ActivationChecklist.tsx:161` |
+| 2 | focus sul campo di testo | `components/recipes/RecipeImportWizard.tsx:835` |
+| 3 | incolla | idem |
+| 4 | «Continua» | `RecipeImportWizard.tsx:885` |
+| 5 | «Importa N ricette» → esito «Quanto costa una porzione?» con **«€X a porzione»** per ogni ricetta | `:598`, `:1164`, `ImportedCostList` `:1110` |
+
+**T10 = 5 nel caso pulito, obiettivo ≤5 ✓** (Δ 0 rispetto all'audit, ma ora il punto d'arrivo è il costo per porzione
+e non «import completato»). Senza traccia già scelta e con traccia già scelta il conteggio è lo stesso (la riga
+«La tua prima ricetta» ha gli stessi due comandi).
+
+**Caso del giorno 1 reale** (ingredienti nuovi, k prezzi mancanti): 5 + 1 «Completa il costo →» (`:1133`) + k focus
+sui prezzi (`CompleteCostFlow.tsx:213`) + 1 «Calcola il costo» (`:261`) = **7 + k** fino al costo per porzione; per il
+margine +2 (focus prezzo di vendita, «Mostra il margine» `:304`) = **9 + k**. Con 3 prezzi mancanti: 10 e 12. La resa
+non costa interazioni se è giusta. **Dalla prima ricetta a mano** (1 ingrediente con prezzo): scelta (1) + nome (2) +
+porzioni (3) + ingrediente (4) + quantità (5) + «Salva ricetta» (6) → la pagina del costo mostra il risultato: **6**.
+
+**Verifica d'uscita del benchmark (PB-07, principio 9).** Un titolare sintetico arriva al costo per porzione in ≤5
+nel caso pulito, e negli altri casi gli vengono chiesti **solo** i dati mancanti per quella ricetta, in un unico
+schermo; la revisione dell'import è riprendibile; le viste ricetta mostrano l'origine dei prezzi e dichiarano il costo
+incompleto. **Soddisfatta nel conteggio statico.** Il «caso pulito» presuppone prezzi già in anagrafica: per un'org
+davvero vuota il percorso minimo è 7 + k.
+
+**Test unit:** `modules/reporting/__tests__/cost-status.test.ts` (13: calcolabile, prezzo mancante ≠ 0, ingrediente
+ripetuto contato una volta, unità non convertibile distinta, resa non valida, ricetta vuota, prezzo esplicito 0,
+arrotondamento come la vista 021, diciture esatte) e `lib/__tests__/activation.test.ts` (10: traguardo costo e non
+«ricette», contatori per traccia, link alla prima incompleta, cassa facoltativa in ogni traccia, soglie facoltative,
+visibilità con e senza scelta, lettura difensiva della scelta).
+
+**Test e2e (selettori aggiornati/aggiunti, non eseguiti):** `e2e/helpers/flows.ts` `ensureRecipe` (dopo «Salva
+ricetta» attende `/recipes/[id]/costo` e `cost-flow`); `10-faseA` A6 (`recipe-cost-card`, `recipe-margin` «Margine
+stimato sugli ingredienti», `recipe-cost-exclusions`), nuovo A7 (flusso `cost-flow[data-step]` → `cost-price-*` →
+`cost-submit-prices` → `cost-sell-input` → `cost-result`, `cost-per-portion`, `cost-margin`, `cost-exclusions`,
+`cost-sources` con `price-origin`), nuovo A8 (`activation-checklist[data-track]`, `activation-change-track`,
+`activation-track-recipe|delivery|plan`); `50-faseE` E34 (regex del link in Analisi adeguata alle nuove etichette).
+
+**Manuale:** VOL-0 (costo calcolabile/incompleto, margine stimato sugli ingredienti, traccia di attivazione), VOL-2
+§2.1 (attivazione per traccia), §2.5 (Completa il costo, dettaglio, bozza import, esempio), drill-down Analisi, VOL-3
+(route `/recipes/[id]/costo`, redirect di `createRecipeAction`), VOL-7 §7.0 «Il primo giorno», VOL-8 §8.2 (scelta
+solo sul dispositivo, «Completa il costo» non atomico). I moduli `catalog`, `recipe-import` e `reporting` **non hanno
+un AGENTS.md**: ho letto `modules/AGENTS.md`, `app/AGENTS.md`, `components/AGENTS.md` e il codice.
+
+**Non verificato:**
+- niente eseguito nel browser né contro un database: la query `v_recipe_costs … is('cost_per_portion', null)
+  .gt('ingredient_count', 0)` e il ricaricamento del costo dopo l'import sono coperti da typecheck e build, non
+  eseguiti; `router.refresh()` dopo la Server Action non è stato osservato (anche `revalidatePath` è chiamato);
+- revisione visiva nei due temi e a 360/768/1440 px: stepper a tre passi a 360 px, card scelta tracce, elenco
+  «Quanto costa una porzione?» con nomi lunghi;
+- il caso pulito presuppone che l'analisi associ da sola gli ingredienti esistenti (come contava l'audit): non
+  misurato su un testo reale;
+- un utente con ruolo in sola lettura arriva alla pagina del costo e vede il form: la scrittura fallisce per RLS con
+  l'errore accanto al comando, ma il form non è nascosto in anticipo (come gli altri form del catalogo);
+- la scelta della traccia non segue l'utente su un altro dispositivo.
+
+**Residui:** origine «da fattura» del prezzo (ADR 007); traccia salvata per org solo con ADR; prezzo di vendita «per
+pezzo» = per porzione (la ricetta non distingue porzione e pezzo venduto: la mappatura POS ha già «porzioni per ogni
+pezzo venduto»); costi diversi dagli ingredienti fuori perimetro per scelta (benchmark §3: si dichiara l'esclusione,
+non si stima).
+
+# Stato V1–V8 e rimisurazione T1–T12
+
+Sintesi raccolta dalle sottosezioni V1–V6 di questo report. Tutto è sul branch `security/audit-2026-11` (non
+pushato), un commit per workstream. Le misure sono **conteggi statici sul codice**, come nell'audit: nessuna è stata
+osservata con utenti o nel browser.
+
+### Stato dei workstream
+
+| WS | Stato | Commit | Cosa è chiuso | Cosa resta |
+|---|---|---|---|---|
+| **V1** S1 componenti e copy | **fatto** | `28123bc` | lessico d'invio unico, «Registrato / Atteso / Da verificare», gruppo quantità+unità+stato+azione, esito al punto d'azione, contrasti | prova in prototipo con un operatore; ✓ dello stepper ordine (glifo) |
+| **V2** capture-first ricevimento | **fatto** | `2c2768f` | foto/PDF/scanner sulla stessa bozza, ricevuta di acquisizione, revisione per eccezioni, «Tutta la riga», scanner senza eredità, upload validato per contenuto, stima OCR | **ADR 006** (stato per riga d'ordine con lotti multipli); OCR non avviato |
+| **V3** «Quanto ho adesso?» | **fatto** | `2887db4` | ricerca prodotto/lotto, scheda risposta con fonte e orario, tre stati onesti, futuro separato, ritiri per giorno | atteso marketplace prima dell'ordine d'acquisto |
+| **V4** provenienza del numero | **fatto** (senza schema) | `44d73c1` | fonte apribile dei movimenti, origine onesta del prezzo, drill-down, export CSV | **ADR 007** (origine vera del prezzo); verifica fattura senza conversione di unità |
+| **V5** ricevuta di passaggio | **fatto** | `178aa15` | preflight produzione, FEFO senza scaduti (066), bozze su dispositivo, chiave di richiesta (067, ADR 008), ricevute vendita/prenotazione/piano/ricevimento, link al singolo ordine nell'email | `v_ingredient_requirements` con fattore 1; bozze server con proprietario (V7) |
+| **V6** prima ricetta con costo | **fatto** | `fix(V6)` (questo) | traguardo «so quanto costa una porzione», «Completa il costo», revisione import con esito verso il costo, checklist per traccia, costo incompleto dichiarato | traccia per org (solo con ADR); origine «da fattura» (ADR 007) |
+| **V7** S3 redesign | **bloccato** | — | — | **firm-off dei wireframe S3** (coda «Da riprendere» con proprietario, scheda risposta, chiusura multi-prodotto) |
+| **V8** pilota LLM | **bloccato** | — | — | **decisione dell'utente**; prerequisito V3 soddisfatto |
+
+### T1–T12: stima attuale, target, delta
+
+«Audit» = stima dell'audit (`UX_AUDIT_REPORT.md` §5); «Ora» = conteggio statico dopo V1–V6; Δ = Ora − target.
+
+| Compito | Audit | Ora | Target | Δ | Fonte e note |
+|---|---|---|---|---|---|
+| **T1** vendita manuale di 3 prodotti (da Oggi) | 9 mobile / 8 desktop | **9 / 8** (non rimisurato) | ≤5 | **+4 / +3** | V5 aggiunge bozza e ricevuta, non riduce i passi. Il Banco con prodotti frequenti è S3 → V7 |
+| **T2** da ordine, 4 righe, 2 parziali, un lotto | 13 | **8** | ≤8 | **0** ✓ | V2 |
+| **T3** DDT PDF con una correzione | 7 | **5** | ≤5 | **0** ✓ | V2 |
+| **T4** completa un piano di 3 ricette | 3 | **3** | ≤3 | **0** ✓ | V5, ora con preflight e ricevuta |
+| **T5** seconda produzione rapida | n.d. (bloccata) | **3** | ≤3 | **0** ✓ | 063 + V5 |
+| **T6** invenduto di 2 prodotti | 4 (5 dal link serale) | **4 / 5** (non rimisurato) | ≤3 | **+1 / +2** | chiusura multi-prodotto = S3 → V7 |
+| **T7** ordine email con 1 riga | 7 | **7** | ≤5 | **+2** | riepilogo inline «Salva e invia» non fatto |
+| **T8** ordine marketplace da catalogo | 5 | **5**, durevole su dispositivo | ≤4 | **+1** | ricerca SKU nel composer non fatta |
+| **T9** torta per sabato | 6 | **6**, con ricevuta e chiave | ≤5 | **+1** | intervallo di ritiro non fatto |
+| **T10** prima ricetta → costo per porzione | 5 (fino a «import completato») | **5** caso pulito; **7 + k** con k prezzi mancanti | ≤5 | **0** ✓ (caso pulito) | V6; il traguardo è ora il costo per porzione |
+| **T11** fornitore conferma dal telefono | 3 | **2** se l'email porta il link | ≤2 | **0** ✓ (condizionato) | V5; il servizio email esterno deve rendere `portalOrderUrl` |
+| **T12** quanto burro ho adesso? | 1–2 + scansione | **0–1** + digitazione | ≤1 | **0** ✓ | V3 |
+
+Target raggiunti nel conteggio statico: **T2, T3, T4, T5, T10, T11 (condizionato), T12** (7 su 12). Fuori target:
+**T1, T6** (dipendono da V7), **T7, T8, T9** (piccoli interventi di form, non pianificati in V1–V6).
+
+### Deviazioni dai principi del benchmark (con motivazione)
+
+| Principio (BENCHMARK §5) | Deviazione | Motivo |
+|---|---|---|
+| 2. Acquisisci dove nasce il dato | La foto del DDT arriva in bozza ma **non viene letta** (niente OCR): le righe vengono dall'ordine, dallo scanner o a mano | costi, privacy e prompt injection da valutare: pilota OCR stimato in `docs/ocr-pilot-estimate.md`, decisione dell'utente |
+| 3. Conserva e mostra il punto di ripresa | Vendita, carrello, piano, revisione import e traccia di attivazione sono **bozze su questo dispositivo**; la coda «Da riprendere» elenca solo i ricevimenti (server) | bozza server con proprietario = modello dati nuovo e redesign S3 (V7) |
+| 4. Ogni numero ha una fonte | Il prezzo dell'ingrediente dice «ordine/listino coincidente» oppure «inserito a mano o di origine non registrata», **mai «da fattura»** | il dato di origine non esiste: ADR 007 proposto |
+| 8. Le eccezioni prima dell'effetto | `v_ingredient_requirements` (dettaglio piano, bozze dai mancanti) conta ancora con **fattore 1** le righe non convertibili; preflight e conferma no | cambia un numero mostrato: migration da decidere |
+| 6. Prossima azione per persona e momento | Oggi è ancora una sola pagina per tutti i ruoli; Banco/Laboratorio/Magazzino distinti non esistono | redesign S3, firm-off pendente (V7) |
+| 9. Il primo uso produce un numero utile | Il caso ≤5 presuppone prezzi già a catalogo; il «margine» esclude per costruzione manodopera ed energia | per un'org vuota i prezzi vanno chiesti (7 + k, solo quelli mancanti); stimare altri costi non è nel perimetro e il benchmark chiede di dichiarare l'esclusione |
+| 10. La risposta prima della chat | Rispettato: nessun LLM introdotto | — (V8 resta bloccato su decisione) |
+| PB-07 affiancamento | L'affiancamento al primo uso durante il pilota non è un artefatto di prodotto | va organizzato fuori dal codice, con dati sintetici |
+
+### ADR
+
+| ADR | Titolo | Stato |
+|---|---|---|
+| [004](docs/adr/004-order-dispatch-retry.md) | Riprova invio ordine | **approvato e implementato** (065) |
+| [005](docs/adr/005-nightly-check-visibility.md) | Visibilità del controllo notturno | **approvato e implementato** (065) |
+| [006](docs/adr/006-receipt-lot-lines-per-order-line.md) | Righe lotto per riga d'ordine | **proposto**, da approvare; migration al primo numero libero (oggi **068**) |
+| [007](docs/adr/007-price-origin.md) | Origine del prezzo dell'ingrediente | **proposto**, da approvare (raccomandata opzione B); schema non implementato |
+| [008](docs/adr/008-request-key-plan-booking.md) | Chiave di richiesta piano/prenotazione | **accettato e implementato in V5** (067) senza approvazione esplicita, perché la semantica di dominio non cambia: **da confermare** |
+
+### Decisioni pendenti per l'utente
+
+1. **Pilota OCR da foto** (V2): stima, rischi e quattro DDT sintetici in [`docs/ocr-pilot-estimate.md`](docs/ocr-pilot-estimate.md)
+   e `docs/ocr-pilot/ddt-sintetici.md`. Avviarlo o no.
+2. **ADR 006** — stato del ricevimento per riga d'ordine con lotti multipli: approvare/respingere.
+3. **ADR 007** — origine del prezzo: approvare un'opzione (A colonne, B registro append-only, …) o lasciare l'onestà
+   attuale («inserito a mano o di origine non registrata»).
+4. **ADR 008** — confermare l'implementazione già fatta in V5 (additiva, reversibile).
+5. **Pilota LLM «Chiedi all'app»** (V8): via libera esplicito, su intenti osservati dopo V3.
+6. **Firm-off S3** per V7: coda «Da riprendere» con proprietario, scheda risposta, chiusura multi-prodotto, accessi
+   «Oggi / Laboratorio / Banco / Magazzino».
+7. **Materiali Pillar** (BENCHMARK §6): demo o trial autorizzato con dati sintetici e i 12 screenshot con viewport e
+   ruolo. Non bloccano, servono alla verifica comparativa.
+8. Minori, segnalati nelle sezioni: migration sulla vista `v_ingredient_requirements` (fattore 1); token del link
+   nell'email emesso anche da un ruolo non titolare (V5); traccia di attivazione per org (V6, solo con ADR).
+
+### Proposta di re-audit (Codex) sulle aree toccate
+
+Un re-audit indipendente, in sola lettura, dello stesso branch, con il metodo dell'audit (stima statica + percorsi):
+
+- **Codice e dominio:** `modules/goods-receipts` (review, scan-target, acquireDocument, upload), `lib/upload-validation.ts`,
+  `modules/inventory/provenance.ts`, `modules/catalog/price-origin.ts` e `completeRecipeCost`, `modules/production/preflight.ts`
+  contro la RPC 066, `lib/device-draft.ts` e i suoi consumatori, `lib/activation.ts`, `modules/reporting/cost-status.ts`
+  contro la vista 021, la migration 067 e il suo overload PostgREST.
+- **Rischi da cercare:** doppio conteggio o carico prima della conferma nel ricevimento; divergenza preflight/RPC;
+  bozze locali che si sovrappongono tra organizzazioni sullo stesso browser; RLS sulle letture nuove (embed `!inner`,
+  `v_recipe_costs`); update parziali che azzerano campi (corretto in `patchIngredient`, da cercare altrove).
+- **Rimisura T1–T12** con due organizzazioni sintetiche, cinque profili, interruzione e ripresa a metà compito, viewport
+  360/768/1440 px e i due temi, eseguendo gli e2e aggiornati (mai contro prod).
+- **Materiali Pillar da raccogliere prima del confronto:** demo registrata o trial autorizzato; i 12 screenshot del
+  BENCHMARK §6 (in particolare n. 2 «dettaglio commessa con costi previsti/consuntivi», n. 3 «cifra aperta fino al
+  documento», n. 11 «foto DDT → correzione», n. 12 «onboarding → prima attività riuscita», che sono il termine di
+  paragone diretto di V2, V4 e V6); chi segue il primo mese, formati di export, cosa succede a fine trial.

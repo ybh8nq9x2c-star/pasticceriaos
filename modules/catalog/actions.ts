@@ -194,11 +194,12 @@ export async function createRecipeAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  let created: { id: string };
   try {
     const rawIngredients = formData.get('ingredients');
     const ingredients = rawIngredients ? JSON.parse(rawIngredients as string) : [];
 
-    await service.createRecipe({
+    created = await service.createRecipe({
       name:         formData.get('name'),
       category:     formData.get('category'),
       emoji:        formData.get('emoji'),
@@ -212,7 +213,11 @@ export async function createRecipeAction(
   }
 
   revalidatePath('/recipes');
-  redirect(`/recipes?flash=${encodeURIComponent('Ricetta creata')}`);
+  revalidatePath('/dashboard');
+  // V6: dalla prima ricetta si arriva subito al suo costo per porzione. Se i
+  // prezzi ci sono già, la pagina mostra il risultato; altrimenti chiede solo
+  // quelli che mancano.
+  redirect(`/recipes/${created.id}/costo?flash=${encodeURIComponent('Ricetta creata')}`);
 }
 
 export async function updateRecipeAction(
@@ -241,6 +246,39 @@ export async function updateRecipeAction(
   revalidatePath('/recipes');
   revalidatePath(`/recipes/${id}`);
   return { status: 'success', message: 'Ricetta aggiornata.' };
+}
+
+/**
+ * V6 — «Completa il costo»: prezzi mancanti, resa, prezzo di vendita.
+ * Payload JSON nel campo 'payload' (vedi completeRecipeCostSchema).
+ */
+export type CompleteCostState = ActionState & { result?: service.CompleteRecipeCostResult };
+
+export async function completeRecipeCostAction(
+  recipeId: string,
+  _prev: CompleteCostState,
+  formData: FormData,
+): Promise<CompleteCostState> {
+  let result: service.CompleteRecipeCostResult;
+  try {
+    const payload = JSON.parse((formData.get('payload') as string | null) ?? '{}');
+    result = await service.completeRecipeCost(recipeId, payload);
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+  revalidatePath(`/recipes/${recipeId}`);
+  revalidatePath(`/recipes/${recipeId}/costo`);
+  revalidatePath('/recipes');
+  revalidatePath('/ingredients');
+  revalidatePath('/dashboard');
+  if (result.failedPrices.length > 0) {
+    return {
+      status: 'error',
+      error: `Non salvati: ${result.failedPrices.map((f) => `${f.name} (${f.reason})`).join('; ')}. Gli altri sono salvati: riprova.`,
+      result,
+    };
+  }
+  return { status: 'success', message: 'Salvato.', result };
 }
 
 // ---------------------------------------------------------------------------

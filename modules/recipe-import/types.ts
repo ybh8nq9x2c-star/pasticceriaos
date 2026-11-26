@@ -103,4 +103,18 @@ export interface ImportSummary {
   createdIngredients: number;
   /** Ricette scartate/fallite con motivo (import parziale). */
   skipped: { name: string; reason: string }[];
+  /**
+   * V6: le ricette create, con lo stato del costo per porzione letto subito
+   * dopo (v_recipe_costs). Facoltativo: bozze V5 salvate prima non lo hanno.
+   * `costPerPortion` null + `costLabel` = costo incompleto (mai 0 implicito);
+   * `costLabel` null e costo null = lettura del costo non riuscita.
+   */
+  created?: ImportedRecipeCost[];
+}
+
+export interface ImportedRecipeCost {
+  id: string;
+  name: string;
+  costPerPortion: number | null;
+  costLabel: string | null;
 }

@@ -3,6 +3,14 @@
 > Collana: **Manuale BakeryOS** · [Indice](INDEX.md)
 > Scritto per chi lavora in laboratorio e al banco, da telefono, con le mani sporche di farina. Nessun termine tecnico non necessario.
 
+## 7.0 Il primo giorno (V6)
+
+1. Apri **Oggi** e scegli **da dove parti**: *Prima ricetta*, *Prima consegna* o *Primo piano*. Conta solo quel percorso; la cassa puoi collegarla dopo, o mai.
+2. *Prima ricetta*: **«Ho già un ricettario →»**, incolla il testo, **Continua**, **Importa**. L'esito dice subito per ogni ricetta «€X a porzione» oppure «Costo incompleto: N ingredienti senza prezzo».
+3. **«Completa il costo →»**: scrivi solo i prezzi che mancano (quanto paghi un kg, un litro, un pezzo), controlla la resa, **Calcola il costo**; poi il prezzo a cui vendi un pezzo, **Mostra il margine**.
+4. Leggi il risultato per quello che è: **costo degli ingredienti** a pezzo e **margine stimato sugli ingredienti**. Manodopera, energia e altri costi non ci sono: il margine vero è più basso.
+5. I prezzi scritti a mano risultano «inseriti a mano»: quando arriva il prossimo ordine o la fattura, aggiornali dalla scheda ingrediente.
+
 ## 7.1 Al mattino (5 minuti, prima di accendere i forni)
 
 1. Apri **Oggi**. Se c'è il blocco **"Da fare adesso"**, quelle 1–2 cose vengono prima di tutto (ordinare i mancanti, ricevere una consegna attesa, confermare/creare il piano).

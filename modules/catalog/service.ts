@@ -22,6 +22,7 @@ import {
   assignSupplierBulkSchema,
   createRecipeSchema,
   updateRecipeSchema,
+  completeRecipeCostSchema,
 } from './schemas';
 import type { Supplier, IngredientProduct, Recipe, RecipeListItem } from './types';
 import type {
@@ -225,6 +226,62 @@ export async function updateRecipe(id: string, raw: unknown): Promise<Recipe> {
   }
 
   return repo.getRecipeById(id);
+}
+
+// ---------------------------------------------------------------------------
+// V6 — «Completa il costo» (solo scritture già esistenti)
+// ---------------------------------------------------------------------------
+
+export interface CompleteRecipeCostResult {
+  savedPrices: number;
+  /** Prezzi non salvati, con motivo: si ritenta solo quelli (scrittura idempotente). */
+  failedPrices: { ingredientProductId: string; name: string; reason: string }[];
+  recipeUpdated: boolean;
+}
+
+/**
+ * Scrive i prezzi mancanti degli ingredienti di UNA ricetta, e se passati resa e
+ * prezzo di vendita, passando da updateIngredient / updateRecipe (stessi schemi,
+ * stesso RLS). Non è una transazione: ogni prezzo è una riga indipendente e
+ * ridarlo uguale non cambia niente, quindi un errore a metà si ritenta.
+ * Un prezzo scritto qui ha origine «inserito a mano» (V4, price-origin.ts):
+ * nessun ordine o listino coincide per costruzione, salvo il caso raro di un
+ * valore identico, che V4 dichiara come coincidenza.
+ */
+export async function completeRecipeCost(recipeId: string, raw: unknown): Promise<CompleteRecipeCostResult> {
+  await requireOrgId();
+  const id = z.string().uuid().parse(recipeId);
+  const input = completeRecipeCostSchema.parse(raw);
+
+  const recipe = await repo.getRecipeById(id); // RLS: NotFound se non è dell'org
+  const names = new Map(recipe.ingredients.map((i) => [i.ingredientProductId, i.ingredientName]));
+  const foreign = input.prices.filter((p) => !names.has(p.ingredientProductId));
+  if (foreign.length > 0) {
+    throw new BusinessRuleError('Uno dei prezzi non appartiene a un ingrediente di questa ricetta.');
+  }
+
+  const result: CompleteRecipeCostResult = { savedPrices: 0, failedPrices: [], recipeUpdated: false };
+  for (const p of input.prices) {
+    try {
+      await updateIngredient(p.ingredientProductId, { unitPrice: String(p.unitPrice) });
+      result.savedPrices++;
+    } catch (err) {
+      result.failedPrices.push({
+        ingredientProductId: p.ingredientProductId,
+        name: names.get(p.ingredientProductId) ?? 'ingrediente',
+        reason: getErrorMessage(err),
+      });
+    }
+  }
+
+  if (input.basePortions !== undefined || input.sellPricePerPortion !== undefined) {
+    await updateRecipe(id, {
+      ...(input.basePortions !== undefined ? { basePortions: input.basePortions } : {}),
+      ...(input.sellPricePerPortion !== undefined ? { sellPricePerPortion: input.sellPricePerPortion } : {}),
+    });
+    result.recipeUpdated = true;
+  }
+  return result;
 }
 
 export async function deactivateRecipe(id: string): Promise<void> {

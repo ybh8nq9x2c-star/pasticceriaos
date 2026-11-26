@@ -56,6 +56,9 @@ I termini sono definiti **come esistono nel codice**, con la tabella/modulo che 
 | **Notifiche** | `notifications` per-org (`info/warn/error`): scadenze (cron 034) e riconciliazione (055), con dedup giornaliera. | 032, 034, 055 |
 | **Idempotency key** | Chiave client-side (UUID per mount) che rende il "piazza ordine" marketplace ripetibile senza duplicati: stesso key ⇒ stesso ordine, retry = successo. | 014 + 051 |
 | **Food cost** | Costo ingredienti per porzione dalla BOM, con conversioni unità esplicite (g↔kg, ml↔l) e **esclusione onesta** dei non convertibili. | viste 021 |
+| **Costo calcolabile / incompleto** (V6) | Il costo per porzione è **calcolabile** solo se la ricetta ha ingredienti, **ogni** riga ha un prezzo con unità convertibile e la resa (porzioni) è > 0. Altrimenti è **«Costo incompleto: N ingredienti senza prezzo»** (o «con unità da correggere»): mai uno 0 implicito, mai la somma parziale spacciata per costo. Stessa regola in SQL (`v_recipe_costs`) e in TS (`modules/reporting/cost-status.ts`). | 021, V6 |
+| **Margine stimato sugli ingredienti** (V6) | (prezzo di vendita − costo ingredienti per porzione) ÷ prezzo di vendita. Si chiama sempre così: **manodopera, energia e altri costi non sono inclusi**. Senza prezzo di vendita non c'è margine. | V6 |
+| **Traccia di attivazione** (V6) | Il percorso del primo giorno scelto dal titolare: **prima ricetta** (traguardo: «so quanto costa una porzione di un mio prodotto»), **prima consegna**, **primo piano**. La checklist conta solo i passi della traccia; la cassa è facoltativa. La scelta vive su questo dispositivo. | `lib/activation.ts` |
 | **CI** | GitHub Actions: `tsc` + vitest + catena `migrations_v2` da zero + 5 test SQL transazionali + smoke riconciliazione. | `.github/workflows/ci.yml` |
 
 ## 0.2 Unità di misura

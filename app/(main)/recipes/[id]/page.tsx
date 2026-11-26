@@ -5,6 +5,9 @@
 // anagrafica di ogni ingrediente (una cache, 003). V4: ogni riga dichiara il
 // prezzo usato, la sua unità e la sua origine (ordine, listino o «non
 // registrata») e porta alla scheda ingrediente → ordine. Nessuno storico.
+// V6: lo stato del costo viene da `modules/reporting/cost-status.ts`: «Costo
+// incompleto: N ingredienti senza prezzo» (mai uno 0 implicito), «margine stimato
+// sugli ingredienti» con le esclusioni, e «Completa il costo →».
 // =============================================================================
 
 import type { Metadata } from 'next';
@@ -13,7 +16,13 @@ import { Factory, Pencil } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { getRecipe, getPriceOrigins } from '@/modules/catalog/service';
 import { PriceOriginLine } from '@/components/catalog/PriceOriginLine';
-import { getRecipeCost, getRecipeCostBreakdown } from '@/modules/reporting/service';
+import { getRecipeCostBreakdown } from '@/modules/reporting/service';
+import {
+  EXCLUDED_COSTS_NOTE,
+  MARGIN_LABEL_TITLE,
+  costStateLabel,
+  recipeCostState,
+} from '@/modules/reporting/cost-status';
 import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import type { Recipe } from '@/modules/catalog/types';
@@ -29,15 +38,18 @@ export default async function RecipeDetailPage(props: { params: Promise<{ id: st
     notFound();
   }
 
-  const [cost, breakdown] = await Promise.all([
-    getRecipeCost(recipe.id),
-    getRecipeCostBreakdown(recipe.id),
-  ]);
+  const breakdown = await getRecipeCostBreakdown(recipe.id);
   // V4: origine del prezzo per riga; se la lettura fallisce, la colonna lo dice.
   const origins = await getPriceOrigins(breakdown.map((l) => l.ingredientProductId)).catch(() => null);
 
   const pricedTotal = breakdown.reduce((sum, l) => sum + (l.lineCost ?? 0), 0);
   const unpricedLines = breakdown.filter((l) => l.lineCost === null);
+  const costState = recipeCostState({
+    basePortions: recipe.basePortions,
+    sellPricePerPortion: recipe.sellPricePerPortion,
+    lines: breakdown,
+  });
+  const costHref = `/recipes/${recipe.id}/costo`;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto">
@@ -105,12 +117,13 @@ export default async function RecipeDetailPage(props: { params: Promise<{ id: st
                           : <span className="block text-xs text-warning-strong">origine del prezzo non disponibile</span>)}
                         {line.lineCost === null && (
                           <Link
-                            href={`/ingredients/${line.ingredientProductId}`}
+                            href={line.unitPrice === null ? costHref : `/recipes/${recipe.id}/edit`}
                             className="block text-xs text-warning-strong hover:underline"
+                            data-testid="recipe-line-missing-price"
                           >
                             {line.unitPrice === null
-                              ? 'Prezzo da inserire — impostalo →'
-                              : `unità non convertibile (${UNIT_SHORT[line.unit]} → ${UNIT_SHORT[line.priceUnit]}) — controlla →`}
+                              ? 'Prezzo da inserire — completa il costo →'
+                              : `unità non convertibile (${UNIT_SHORT[line.unit]} → ${UNIT_SHORT[line.priceUnit]}) — correggi la ricetta →`}
                           </Link>
                         )}
                       </td>
@@ -170,63 +183,76 @@ export default async function RecipeDetailPage(props: { params: Promise<{ id: st
 
         {/* Colonna laterale: food cost + info */}
         <div className="space-y-4">
-          {/* Food cost card */}
-          <div className="bg-surface-2 rounded-2xl border border-border p-5 text-ink">
+          {/* Food cost card (V6: stato dichiarato, margine stimato, esclusioni) */}
+          <div className="bg-surface-2 rounded-2xl border border-border p-5 text-ink" data-testid="recipe-cost-card" data-cost-state={costState.kind}>
             <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
-              Food cost
+              Costo ingredienti
             </h2>
-            {cost?.costPerPortion !== null && cost?.costPerPortion !== undefined ? (
+            {costState.kind === 'complete' ? (
               <>
-                <p className="text-3xl font-bold leading-none tnum">
-                  €{formatCurrency(cost.costPerPortion)}
+                <p className="text-3xl font-bold leading-none tnum" data-testid="recipe-cost-per-portion">
+                  €{formatCurrency(costState.costPerPortion)}
                   <span className="text-sm font-sans font-normal text-ink-muted"> /porzione</span>
                 </p>
                 <dl className="mt-4 space-y-2 text-sm">
                   <div className="flex justify-between">
-                    <dt className="text-ink-muted">Costo batch</dt>
-                    <dd className="font-mono">€{formatCurrency(cost.batchCost ?? 0)}</dd>
+                    <dt className="text-ink-muted">Ricetta intera</dt>
+                    <dd className="font-mono">€{formatCurrency(costState.batchCost)}</dd>
                   </div>
-                  {cost.sellPricePerPortion !== null ? (
+                  {costState.marginPct !== null && costState.sellPricePerPortion !== null ? (
                     <>
                       <div className="flex justify-between">
                         <dt className="text-ink-muted">Prezzo vendita</dt>
-                        <dd className="font-mono">€{formatCurrency(cost.sellPricePerPortion)}/porz.</dd>
+                        <dd className="font-mono">€{formatCurrency(costState.sellPricePerPortion)}/porz.</dd>
                       </div>
-                      <div className="flex justify-between items-center pt-2 border-t border-divider">
-                        <dt className="text-ink-muted">Margine</dt>
-                        <dd className={`font-bold ${
-                          (cost.marginPct ?? 0) >= 60 ? 'text-success-strong' :
-                          (cost.marginPct ?? 0) >= 30 ? 'text-warning-strong' : 'text-danger'
+                      <div className="flex justify-between items-center gap-3 pt-2 border-t border-divider" data-testid="recipe-margin">
+                        <dt className="text-ink-muted">{MARGIN_LABEL_TITLE}</dt>
+                        <dd className={`font-bold shrink-0 ${
+                          costState.marginPct >= 60 ? 'text-success-strong' :
+                          costState.marginPct >= 30 ? 'text-warning-strong' : 'text-danger'
                         }`}>
-                          {cost.marginPct}%
+                          {costState.marginPct.toLocaleString('it-IT')}%
                         </dd>
                       </div>
                       <div className="flex justify-between">
-                        <dt className="text-ink-muted">Utile/porzione</dt>
-                        <dd className="font-mono">
-                          €{formatCurrency(cost.sellPricePerPortion - cost.costPerPortion)}
-                        </dd>
+                        <dt className="text-ink-muted">Differenza/porzione</dt>
+                        <dd className="font-mono">€{formatCurrency(costState.marginPerPortion ?? 0)}</dd>
                       </div>
                     </>
                   ) : (
                     <p className="text-xs text-ink-muted pt-2 border-t border-divider">
-                      Imposta il prezzo di vendita (Modifica ricetta) per vedere il margine.
+                      Manca il prezzo di vendita per stimare il margine.{' '}
+                      <Link href={costHref} className="font-semibold text-primary hover:underline">Imposta il prezzo di vendita →</Link>
                     </p>
                   )}
                 </dl>
+                <p className="mt-3 text-xs text-ink-muted" data-testid="recipe-cost-exclusions">
+                  Margine stimato sugli ingredienti: {EXCLUDED_COSTS_NOTE}.
+                </p>
               </>
             ) : (
               <div>
-                <p className="text-2xl font-bold leading-none text-ink-muted">—</p>
-                <p className="text-xs text-ink-muted mt-3">
-                  {breakdown.length === 0
-                    ? 'Aggiungi ingredienti per calcolare il food cost.'
-                    : `${unpricedLines.length} ingredienti senza prezzo (o con unità non convertibile): il costo per porzione sarà calcolato quando tutti i prezzi sono disponibili.`}
+                <p className="text-sm font-bold text-warning-strong" data-testid="recipe-cost-incomplete">
+                  {costStateLabel(costState)}
                 </p>
-                {pricedTotal > 0 && (
+                <p className="text-xs text-ink-muted mt-2">
+                  Il costo per porzione si calcola quando ogni ingrediente ha un prezzo e la resa è indicata: non mostriamo
+                  una cifra parziale come se fosse il costo.
+                </p>
+                {costState.kind === 'incomplete' && pricedTotal > 0 && (
                   <p className="text-xs text-ink-muted mt-2">
-                    Costo parziale batch: <span className="font-mono">€{formatCurrency(pricedTotal)}</span>
+                    Somma dei soli ingredienti con prezzo: <span className="font-mono">€{formatCurrency(pricedTotal)}</span>{' '}
+                    ({breakdown.length - unpricedLines.length} di {breakdown.length} righe)
                   </p>
+                )}
+                {costState.kind !== 'empty' && (
+                  <Link
+                    href={costHref}
+                    className="mt-3 flex items-center justify-center min-h-[44px] rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover"
+                    data-testid="recipe-complete-cost"
+                  >
+                    Completa il costo →
+                  </Link>
                 )}
               </div>
             )}
