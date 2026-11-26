@@ -96,3 +96,13 @@ per movimenti puntuali (carico iniziale, rettifiche, scarichi manuali), non per 
 `npm run typecheck && npm run test`. Test: `__tests__/batch-null-regression.test.ts`.
 Per modifiche ai write-path, esercita anche `e2e/tests/40-faseD-ricezione.spec.ts` e
 `e2e/tests/80-goods-receipts.spec.ts`.
+
+## «Quanto ho adesso?» (V3) — sola lettura
+
+- `answer.ts` (PURO, `__tests__/answer.test.ts`): `stockAnswer` decide i **tre stati onesti**
+  (Zero registrato / Inventario ancora da inizializzare / Dato non disponibile); `plannedUse` e
+  `finishedFuture` calcolano le quantità future. **Mai sommarle al saldo**: nessun «saldo previsto».
+- `service.ts` → `searchStock`, `getIngredientAnswer`, `getFinishedAnswer`: Zod (`stockSearchSchema`,
+  `answerTargetSchema`), client di sessione + RLS, ogni lettura secondaria degrada in «non disponibile».
+- La ricerca usa `ilike` con `likePattern` (metacaratteri neutralizzati) e mai `.or()` con testo utente.
+- UI: `/inventory/cerca`, `/inventory/scheda/[materia|finito]/[id]`, `/inventory/ritiri`.

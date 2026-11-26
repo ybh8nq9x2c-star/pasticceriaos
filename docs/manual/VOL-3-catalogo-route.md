@@ -39,7 +39,10 @@
 | `/documents/new` | S+C | fornitori/ordini | `createDocumentAction` (upload) | documents |
 | `/documents/[id]` | S+C | `getDocument` + righe + anomalie | `matchDocumentAction`, `resolveAnomalyAction`, `archiveDocumentAction` (MatchPanel) | documents, ordering |
 | `/inventory` | S | `getInventoryStockFull` | — (CTA→ordini/rettifica) | reporting, inventory |
-| `/inventory/movements` | S | `listMovements` (filtri) | — | inventory |
+| `/inventory/cerca` | S | `searchStock` (Zod `stockSearchSchema`, RLS) | — (form GET) | inventory |
+| `/inventory/scheda/[kind]/[id]` | S | `getIngredientAnswer` / `getFinishedAnswer` | — | inventory, ordering |
+| `/inventory/ritiri` | S | `getPickupSummary` (Zod `isoDateSchema`) | — (form GET) | customers |
+| `/inventory/movements` | S | `listMovements` (`?ingredient=` uuid, Zod) | — | inventory |
 | `/inventory/movement` | S+C | `listIngredients` | `recordMovementAction` | inventory, catalog |
 | `/inventory/batches` | S | `getExpiringBatches`/lotti | — | inventory |
 | `/marketplace/suppliers` | S+C | connessioni + catalogo per connessione | `connectSupplierAction`, `revokeConnectionAction` | marketplace |

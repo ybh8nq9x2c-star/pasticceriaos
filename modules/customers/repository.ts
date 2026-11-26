@@ -103,6 +103,24 @@ export async function listOrdersForDate(orgId: string, pickupDate: string): Prom
   return (data ?? []).map((o: any) => toOrder(o));
 }
 
+/**
+ * V3 «Quante torte per sabato?»: TUTTE le prenotazioni del giorno, comprese
+ * ritirate e annullate (la scheda le mostra separate, non le nasconde).
+ */
+export async function listOrdersForDateAllStatuses(orgId: string, pickupDate: string): Promise<CustomerOrder[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('customer_orders')
+    .select('*, customer_order_items(*, recipes(name))')
+    .eq('organization_id', orgId)
+    .eq('pickup_date', pickupDate)
+    .order('pickup_time', { nullsFirst: false })
+    .limit(500);
+  if (error) throw mapSupabaseError(error);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (data ?? []).map((o: any) => toOrder(o));
+}
+
 export async function getOrderById(id: string): Promise<CustomerOrder> {
   const supabase = await createClient();
   const { data, error } = await supabase

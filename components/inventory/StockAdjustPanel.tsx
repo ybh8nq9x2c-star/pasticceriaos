@@ -145,7 +145,7 @@ export function StockAdjustPanel({
                   size="lg"
                 />
               ) : (
-                <span className="text-sm text-ink-muted">Nessun movimento registrato</span>
+                <span className="text-sm text-ink-muted">Inventario ancora da inizializzare · nessun movimento registrato</span>
               )}
               {expected !== undefined && <ExpectedStockFacts expected={expected} unit={UNIT_SHORT[unit]} />}
             </div>

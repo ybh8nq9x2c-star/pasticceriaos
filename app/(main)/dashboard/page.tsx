@@ -9,6 +9,7 @@
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { StockSearchForm } from '@/components/inventory/StockSearchForm';
 import type { LucideIcon } from 'lucide-react';
 import {
   Package, Ban, AlertTriangle, Hourglass, Mail, ReceiptText, TrendingDown,
@@ -476,6 +477,9 @@ export default async function TodayPage() {
         </h1>
         <p className="text-sm text-ink-muted mt-1 capitalize">{todayLabel()}</p>
       </div>
+
+      {/* V3 · «Quanto ho adesso?» e «Quante torte per sabato?» a un tocco da Oggi. */}
+      <StockSearchForm />
 
       {/* Degraded mode (P3): una sorgente non risponde → il resto resta utilizzabile. */}
       {dataDegraded && (

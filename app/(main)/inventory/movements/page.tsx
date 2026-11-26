@@ -9,19 +9,15 @@ import { listMovements } from '@/modules/inventory/service';
 import { ClipboardList } from 'lucide-react';
 import { UNIT_LABELS } from '@/lib/utils';
 import type { MovementType } from '@/modules/inventory/types';
+import { movementsFilterSchema } from '@/modules/inventory/schemas';
+import { movementTypeLabel } from '@/modules/inventory/answer';
 
 export const metadata: Metadata = { title: 'Storico movimenti' };
 
-const MOVEMENT_LABELS: Record<MovementType, string> = {
-  purchase_receipt:   'Acquisto ricevuto',
-  production_usage:   'Utilizzo produzione',
-  waste:              'Scarico / Scarto',
-  manual_adjustment:  'Rettifica manuale',
-  initial_stock:      'Stock iniziale',
-  return_to_supplier: 'Reso fornitore',
-};
-
-const MOVEMENT_BADGE: Record<MovementType, string> = {
+// V3: etichette da `movementTypeLabel` (stesse parole della scheda risposta;
+// copre anche i tipi storici pre-050 sale_deduction/sale_reversal, che qui
+// comparivano senza etichetta).
+const MOVEMENT_BADGE: Partial<Record<MovementType, string>> & Record<string, string> = {
   purchase_receipt:   'bg-success-light text-success-strong',
   production_usage:   'bg-neutral-light text-ink',
   waste:              'bg-danger-light text-danger',
@@ -36,8 +32,13 @@ function formatDate(iso: string) {
   });
 }
 
-export default async function MovementsPage() {
-  const movements = await listMovements(undefined, 100);
+export default async function MovementsPage(props: { searchParams: Promise<{ ingredient?: string }> }) {
+  // V3: filtro per prodotto (dalla scheda «Quanto ho adesso?»). Parametro non
+  // valido → lista completa, mai un errore.
+  const parsed = movementsFilterSchema.safeParse(await props.searchParams);
+  const ingredientId = parsed.success ? parsed.data.ingredient : undefined;
+  const movements = await listMovements(ingredientId, 100);
+  const ingredientName = ingredientId ? movements[0]?.ingredientName ?? null : null;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
@@ -47,10 +48,22 @@ export default async function MovementsPage() {
             ← Magazzino
           </Link>
           <h1 className="text-3xl font-bold text-ink mt-3 leading-tight">
-            Storico movimenti
+            {ingredientId ? `Movimenti${ingredientName ? ` di ${ingredientName}` : ''}` : 'Storico movimenti'}
           </h1>
           <p className="text-sm text-ink-muted mt-1.5">
             Ultimi {movements.length} movimenti registrati
+            {ingredientId && (
+              <>
+                {' · '}
+                <Link href={`/inventory/scheda/materia/${ingredientId}`} className="font-semibold text-primary hover:underline">
+                  quanto ne ho
+                </Link>
+                {' · '}
+                <Link href="/inventory/movements" className="font-semibold text-primary hover:underline">
+                  tutti i prodotti
+                </Link>
+              </>
+            )}
           </p>
         </div>
         <Link
@@ -78,8 +91,8 @@ export default async function MovementsPage() {
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-ink truncate">{mv.ingredientName}</p>
                   <p className="mt-1">
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${MOVEMENT_BADGE[mv.movementType]}`}>
-                      {MOVEMENT_LABELS[mv.movementType]}
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${MOVEMENT_BADGE[mv.movementType] ?? 'bg-neutral-light text-ink'}`}>
+                      {movementTypeLabel(mv.movementType)}
                     </span>
                   </p>
                 </div>
@@ -115,8 +128,8 @@ export default async function MovementsPage() {
                     {formatDate(mv.createdAt)}
                   </td>
                   <td className="px-6 py-3.5 whitespace-nowrap">
-                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${MOVEMENT_BADGE[mv.movementType]}`}>
-                      {MOVEMENT_LABELS[mv.movementType]}
+                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${MOVEMENT_BADGE[mv.movementType] ?? 'bg-neutral-light text-ink'}`}>
+                      {movementTypeLabel(mv.movementType)}
                     </span>
                   </td>
                   <td className="px-6 py-3.5 font-medium text-ink">

@@ -340,3 +340,83 @@ corriere»), VOL-0 (falsa credenza «la foto carica il magazzino»), VOL-4 §4.4
 - le query nuove (documento d'origine e `order_line_items` nel dettaglio, `updated_at` in lista) sono coperte
   da typecheck e build, non eseguite contro un database;
 - accuratezza e costi dell'OCR: sono stime da listino, niente è stato misurato.
+
+## V3 — Quanto ho adesso?
+
+Branch `security/audit-2026-11`, un commit `fix(V3)`. **Nessuna migration, nessuna vista e nessuna RPC
+nuova**: tutte le letture usano tabelle e viste esistenti (`ingredient_products`, `inventory_levels`,
+`inventory_movements`, `ingredient_batches`, `order_line_items`⨝`purchase_orders` della 061,
+`production_plan_items`⨝`production_plans`, `recipe_ingredients`⨝`recipes`, `finished_goods_levels`,
+`finished_goods_movements`, `v_finished_goods_daily_theoretical` della 063, `customer_orders` +
+`customer_order_items`) con il client Supabase di sessione, filtro esplicito `organization_id` e RLS.
+Quindi non servono ADR né test SQL di isolamento. La **066 resta libera** (ADR 006 ancora *proposto*). Niente LLM.
+Gate: `typecheck` ✓ · `test` **498/498** ✓ (+29) · `build` ✓ · `lint` sui file toccati: 0 errori (restano
+warning preesistenti in `BulkDraftOrdersButton.tsx` e `inventory/repository.ts`). `test:sql` e
+`scripts/db/local.sh`: non servono, SQL non toccato.
+
+| Punto | Esito | Evidenza |
+|---|---|---|
+| 1. Ricerca per prodotto o lotto | **fatto** | `components/inventory/StockSearchForm.tsx`: form GET verso `/inventory/cerca` (funziona senza JavaScript), con «Ritiri per giorno» accanto. Sta in cima a **Magazzino** (`inventory/page.tsx`, sopra i KPI), **Oggi** (`dashboard/page.tsx`, sotto il saluto) e **Vendite/Banco** (`sales/page.tsx`, sotto l'intestazione). Server-side: `searchStock` (`modules/inventory/service.ts`) valida `q` con `stockSearchSchema` (2–60 caratteri; ammessi lettere, cifre, spazi e `- . / _ '`, niente `%`, `,` o parentesi), neutralizza `%`, `_` e `\` per `ilike` (`likePattern`) e non usa `.or()`, così il testo non può cambiare la forma del filtro PostgREST. Cerca su nome ingrediente, SKU, barcode esatto, nome ricetta attiva (prodotto finito) e numero di lotto attivo; massimo 20 per tipo. Un solo risultato apre direttamente la scheda. Una lettura di ricerca fallita produce «Dato non disponibile per una parte della ricerca», non un elenco vuoto. |
+| 2. Scheda risposta | **fatto** | `/inventory/scheda/[materia\|finito]/[id]`. In testa: nome, saldo grande (`QuantityFact` V1), stato e «aggiornato oggi alle 07:43 · da ricevimento del 25/11» (`lastMovementSource`, ora di Roma, riusa `savedLabel` di V2). **Materia prima:** ultimo movimento (tipo, data e ora, Δ con unità, nota), «Movimenti di …» porta a `/inventory/movements?ingredient=<uuid>` (filtro nuovo, validato con Zod, parametro non valido = lista completa), «Conta e rettifica» o «Fai il carico iniziale» secondo lo stato, lotti attivi con residuo ordinati per scadenza e **scaduti a parte in «Scaduto · verifica»** senza suggerimenti d'uso (`splitBatches`); il lotto cercato è evidenziato. **Prodotto finito:** saldo da `finished_goods_levels`, «Oggi al banco» dalla vista 063 (riporto da ieri, prodotti, venduti, scartati, rimanenza), ultimi 10 movimenti. Questo copre la parte «finiti» di UX-17: chi vende la torta fatta ieri vede il riporto, non zero. La fonte resta in **testo** (tipo + data): il link profondo al documento è V4. |
+| 3. Tre stati onesti | **fatto**, puro e testato | `stockAnswer` in `modules/inventory/answer.ts`: **«Zero registrato»** (storia presente, saldo 0, mostra 0), **«Inventario ancora da inizializzare»** (nessun movimento: niente numero, anche se la proiezione dice 0), **«Dato non disponibile»** (lettura fallita, proiezione assente con movimenti, oppure saldo ≠ 0 che nessun movimento spiega: niente numero). Saldo ≠ 0 con storia = «Registrato», o «Da verificare» sotto zero (`recordedStockFact` di V1). In UI (`StockAnswerLine.tsx`) i due stati senza numero mostrano l'etichetta **al posto** della cifra. Ogni lettura secondaria (lotti, ordini, piani, vista 063) degrada da sola in «Dato non disponibile · … non si legge», senza far cadere la scheda. La scheda ingrediente esistente (`StockAdjustPanel`) ora dice «Inventario ancora da inizializzare · nessun movimento registrato». Test: 9 casi. |
+| 4. Attuale e futuro separati | **fatto**, puro e testato | Blocco **«Quantità future · non sono nel saldo»**. Materia prima: **In arrivo** = `expectedStock` di V1 sul residuo per riga (`quantity_ordered − quantity_received`, 061) degli ordini `sent/confirmed/partial`; invio non attestato e righe in un'altra unità vanno in «Da verificare» e non vengono sommati. **Previsto in uso** = `plannedUse`: piani da oggi in poi in `draft`/`in_progress`, quantità × impasti × fattore unità (stessa matematica della chiusura piano 043). Le righe non convertibili si contano a parte, non «a 1» come fa ancora `v_ingredient_requirements` con `coalesce(…, 1)`. Prodotto finito (`finishedFuture`): prenotato dai clienti da oggi in poi (non ritirato né annullato) e produzione dei piani aperti (impasti × `yield_quantity`, con fallback `base_portions`, come 050/060). Nessuna struttura espone un «saldo previsto»: i test verificano che il saldo non cambi al variare di arrivi e fabbisogno, e che uno zero registrato con merce in arrivo resti zero registrato. Test: 8 casi. |
+| 5. «Quante torte per sabato?» | **fatto** | `/inventory/ritiri?data=AAAA-MM-GG`: selettore giorno più scorciatoie «Oggi / Domani / Sabato gg/mm» con la data scritta; il default è il prossimo sabato, oggi compreso. Intestazione «Ritiri di sabato 29 novembre»: pezzi da consegnare e prenotazioni per stato. Per prodotto: pezzi da consegnare, ripartizione per stato (Da confermare, Confermato, In produzione, Pronto, **Ritirato**) e voce libera non collegata a ricetta marcata come tale. Le annullate sono contate a parte e restano fuori dai totali. Segue l'elenco prenotazioni con ora e righe. Dato: nuova lettura `listOrdersForDateAllStatuses` (tutti gli stati) + `summarizePickups` puro (`modules/customers/pickup-summary.ts`, 7 test, comprese le date esplicite). Ogni prodotto con ricetta apre la sua scheda finito. |
+| 6. Lessico e primitiva V1 | **fatto** | Stati da `lib/fact-state.ts` (`recordedStockFact`, `expectedStock`, `expectedStockFact`, `unconfirmedExpectedFact`), quantità con `QuantityFact`/`FactTag`/`formatQuantity` di `components/ui/QuantityFact.tsx`. «Previsto in uso» e «In arrivo» usano lo stato «Atteso» con il motivo («da 2 piani non completati, il primo il 28/11»). Le etichette dei movimenti stanno ora in un solo posto (`movementTypeLabel`), usato anche dalla lista movimenti. Prima i tipi storici `sale_deduction`/`sale_reversal` comparivano lì **senza etichetta**. Le etichette cambiano in «Ricevimento / Produzione / Scarto / Rettifica manuale / Carico iniziale / Reso al fornitore»; il form «Registra movimento» resta com'era. |
+
+**T12 · «Quanto burro ho adesso?» (conteggio statico, sul codice).** Si conta come nell'audit; la
+digitazione di «burro» si misura a parte.
+
+- **Da Oggi: 0 interazioni** per arrivare a una vista con la ricerca disponibile, perché il campo è già sulla
+  pagina. Poi **1** (focus sul campo) + digitazione + Invio. Con un solo «burro» si apre la scheda; con più
+  risultati ogni riga porta già la risposta, quindi la risposta si legge senza un altro tocco.
+- **Da qualunque altra pagina: 1** tocco (Oggi o Magazzino nella barra in basso o nella sidebar), poi come
+  sopra. Prima erano 2 route più scansione visiva, senza ricerca, e il filtro mobile iniziale poteva
+  nascondere il burro.
+- **Risposta leggibile con fonte e orario:** «Burro · 4,2 kg · Registrato · aggiornato oggi alle 07:43 · da
+  ricevimento del 25/11». **Obiettivo ≤1: soddisfatto nel conteggio statico.**
+- Equivalente per i **cannoli** (saldo cumulativo dei finiti, il gap di UX-17): stesso percorso, scheda finito
+  con riporto da ieri. Prima non c'era nessun percorso UI.
+
+**Verifica d'uscita del benchmark (PB-04/PB-06, prima versione senza LLM).** «Quanto burro ho?» restituisce
+saldo registrato, unità, aggiornamento, fonte e link ai movimenti. «Quante torte per sabato?» restituisce
+data esplicita, quantità e stato delle prenotazioni. Zero, dato mancante e più risultati compatibili sono
+distinti. **Soddisfatta nel codice.**
+
+**Test e2e (selettori aggiunti, non eseguiti):** `50-faseE-produzione.spec.ts` E30 (da Oggi:
+`stock-search` → «Burro» → `stock-answer`/`stock-search-results` → `stock-answer-source` con fonte e orario
+o con uno dei tre stati, blocco `stock-answer-future` con «In arrivo» e «Previsto in uso», link «Movimenti di
+Burro» verso `?ingredient=`) ed E31 (`/inventory/ritiri`: `pickups-date`, `pickups-answer` «Ritiri di
+sabato …», scorciatoia «Oggi gg/mm»). `60-faseF-mobile.spec.ts`: `/inventory/cerca?q=burro` e
+`/inventory/ritiri` aggiunte al giro overflow/tap target. E26-27 cerca ancora `/produzione/i`
+nei movimenti e corrisponde alla nuova etichetta «Produzione».
+
+**Manuale:** VOL-2 §2.6 (ricerca, schede, tre stati, futuro separato, ritiri), VOL-7 §7.2 («Quanto burro
+ho?» e «Quante torte per sabato?» con cosa fare per ogni stato), VOL-0 (glossario: tre stati, In arrivo /
+Previsto in uso), VOL-3 (nuove route e filtro movimenti).
+
+**Non verificato:**
+- niente è stato eseguito nel browser né contro un database. Le query nuove (filtri su risorse incorporate
+  `!inner` per piani, BOM e prenotazioni; `ilike` su nome, SKU e lotto; `maybeSingle` sulla vista 063) sono
+  coperte da typecheck e build, non eseguite. Un fallimento a runtime degrada in «Dato non disponibile» per il
+  blocco interessato, non in un falso zero;
+- revisione visiva nei due temi e a 360/768/1440 px: campo + «Ritiri per giorno» in colonna a 360 px, griglia
+  «Oggi al banco» a 5 colonne a 768 px, nomi lunghi nella testa della scheda;
+- costo della ricerca: per ogni risultato si fa una lettura dell'ultimo movimento (fino a 40 query piccole in
+  parallelo con 20 ingredienti e 20 ricette). Va bene per un laboratorio, ma non è misurato. Se pesa, serve una
+  vista `security_invoker` «ultimo movimento per prodotto», cioè una migration (la prima libera è la 066, ma è
+  riservata all'ADR 006 se approvato, quindi in quel caso la 067);
+- `autoFocus` del campo solo nella pagina di ricerca vuota, non in Oggi e Magazzino, per non aprire la tastiera
+  del telefono a ogni apertura. Nel conteggio T12 quindi il focus è 1 interazione;
+- **ordini condivisi del marketplace** non consegnati: ancora fuori da «In arrivo». Le righe
+  `marketplace_order_lines` puntano a `supplier_catalog_items`, non all'ingrediente della pasticceria, e
+  collegarli richiede una mappatura che oggi non esiste. Resta dichiarato in `ExpectedStockFacts`, ed è un
+  residuo per V4 o per una decisione di dominio;
+- `v_ingredient_requirements` (021) somma ancora le righe non convertibili con fattore 1: la scheda non la usa,
+  ma Oggi e Produzione sì (preesistente → V5, preflight di produzione);
+- il «dato non disponibile» per un saldo ≠ 0 senza movimenti presume che ogni saldo nasca da un movimento
+  (vero dalla 005 con il trigger). Un'organizzazione con dati importati prima del registro lo vedrebbe come «non
+  disponibile» invece di un numero: è la scelta onesta, ma va confermata sui dati reali.
+
+**Residui:** link profondo movimento → documento o ordine o piano (**V4**); chiusura invenduto multi-prodotto
+dal banco (S3/V7); pilota «Chiedi all'app» solo sulle domande che ricerca e schede lasciano scoperte (**V8**,
+bloccato dalla decisione dell'utente).

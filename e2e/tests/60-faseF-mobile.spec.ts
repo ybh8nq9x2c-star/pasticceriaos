@@ -16,6 +16,8 @@ const PAGINE_BAKERY = [
   ['/documents', 'documenti'],
   ['/ingredients/new', 'form nuovo ingrediente'],
   ['/inventory', 'magazzino'],
+  ['/inventory/cerca?q=burro', 'quanto ho adesso'],
+  ['/inventory/ritiri', 'ritiri per giorno'],
 ] as const;
 
 test.describe('mobile bakery', () => {

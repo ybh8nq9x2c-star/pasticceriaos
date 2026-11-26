@@ -79,3 +79,65 @@ export interface ExpiringBatch {
   supplierName: string | null;
   suggestedRecipes: string[];
 }
+
+// ---------------------------------------------------------------------------
+// V3 — «Quanto ho adesso?»
+// ---------------------------------------------------------------------------
+
+import type { StockAnswer, PlannedUse, FinishedFuture, LastMovementInfo } from './answer';
+import type { ExpectedStock } from '@/lib/fact-state';
+import type { LedgerRow } from './repository';
+
+/** Una riga della ricerca, già con la risposta (stato onesto + fonte). */
+export interface StockSearchRow {
+  kind: 'materia' | 'finito';
+  id: string;
+  name: string;
+  /** Unità breve del saldo («kg», «pz»). */
+  unit: UnitOfMeasure | 'pz';
+  isActive: boolean;
+  answer: StockAnswer;
+  lastMovement: LastMovementInfo | null;
+}
+
+export interface StockSearchResult {
+  q: string;
+  rows: StockSearchRow[];
+  lots: Array<{
+    batchId: string; ingredientProductId: string; ingredientName: string;
+    lotNumber: string; expiryDate: string; quantityRemaining: number; unit: UnitOfMeasure;
+  }>;
+  /** Una delle letture di ricerca è fallita: i risultati possono essere incompleti. */
+  partial: boolean;
+}
+
+export interface AnswerBatch {
+  id: string; lotNumber: string | null; expiryDate: string; quantityRemaining: number; unit: UnitOfMeasure;
+}
+
+export interface IngredientAnswer {
+  kind: 'materia';
+  id: string;
+  name: string;
+  unit: UnitOfMeasure;
+  isActive: boolean;
+  answer: StockAnswer;
+  lastMovement: LedgerRow | null;
+  /** null = lettura fallita (la UI dice «non disponibile», mai 0). */
+  batches: { valid: AnswerBatch[]; expired: AnswerBatch[] } | null;
+  incoming: ExpectedStock | null;
+  plannedUse: PlannedUse | null;
+}
+
+export interface FinishedAnswer {
+  kind: 'finito';
+  id: string;
+  name: string;
+  emoji: string | null;
+  answer: StockAnswer;
+  recent: LedgerRow[];
+  /** Riga di oggi della vista 063 (riporto + movimenti di oggi); null se assente o non leggibile. */
+  today: { openingQty: number; producedQty: number; soldQty: number; wastedQty: number; remaining: number } | null;
+  todayReadFailed: boolean;
+  future: FinishedFuture | null;
+}

@@ -49,3 +49,36 @@ test('E28-29 · dashboard e analytics riflettono la giornata', async ({ page }) 
   await expect(page.getByText(/TOP INGREDIENTI PER SPESA/i)).toBeVisible();
   await snap(page, 'E-analytics');
 });
+
+// ── V3 · «Quanto ho adesso?» (T12) — selettori aggiunti in V3, non ancora eseguiti ──
+
+test('E30 · T12: da Oggi la ricerca è subito disponibile e risponde con fonte e orario', async ({ page }) => {
+  await gotoTimed(page, '/dashboard', 'oggi con ricerca');
+  const search = page.getByTestId('stock-search');
+  await expect(search).toBeVisible();
+  await search.getByRole('searchbox').fill('Burro');
+  await search.getByRole('button', { name: 'Cerca' }).click();
+  // Un solo risultato apre la scheda; più risultati mostrano l'elenco con la risposta per riga.
+  const answer = page.getByTestId('stock-answer');
+  const results = page.getByTestId('stock-search-results');
+  await expect(answer.or(results)).toBeVisible();
+  if (await results.isVisible()) await results.getByRole('link', { name: /Burro/ }).first().click();
+  await expect(page.getByTestId('stock-answer')).toContainText('Burro');
+  await expect(page.getByTestId('stock-answer-source')).toContainText(/aggiornato .* · da .* del \d{2}\/\d{2}|Inventario ancora da inizializzare|Dato non disponibile/);
+  // Futuro separato dal saldo.
+  await expect(page.getByTestId('stock-answer-future')).toContainText('non sono nel saldo');
+  await expect(page.getByTestId('stock-answer-future')).toContainText('In arrivo');
+  await expect(page.getByTestId('stock-answer-future')).toContainText('Previsto in uso');
+  await snap(page, 'E-quanto-ho-burro');
+  await page.getByRole('link', { name: /Movimenti di Burro/ }).click();
+  await expect(page).toHaveURL(/\/inventory\/movements\?ingredient=/);
+});
+
+test('E31 · «Quante torte per sabato?» con data esplicita', async ({ page }) => {
+  await gotoTimed(page, '/inventory/ritiri', 'ritiri per giorno');
+  await expect(page.getByTestId('pickups-date')).toBeVisible();
+  await expect(page.getByTestId('pickups-answer')).toContainText(/Ritiri di sabato \d+ \w+/);
+  await page.getByRole('link', { name: /^Oggi \d{2}\/\d{2}$/ }).click();
+  await expect(page).toHaveURL(/data=\d{4}-\d{2}-\d{2}/);
+  await snap(page, 'E-ritiri-giorno');
+});

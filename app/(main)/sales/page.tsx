@@ -17,6 +17,7 @@ import { listCustomerOrders } from '@/modules/customers/service';
 import { CUSTOMER_ORDER_STATUS_LABELS } from '@/modules/customers/types';
 import type { SaleStatus } from '@/lib/database.types';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { StockSearchForm } from '@/components/inventory/StockSearchForm';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { SalesTabs } from '@/components/sales/SalesTabs';
@@ -84,6 +85,9 @@ export default async function SalesHubPage() {
           </div>
         }
       />
+
+      {/* V3 · Banco: «quanti ne ho?» e «quante torte per sabato?» senza lasciare le vendite. */}
+      <StockSearchForm className="mt-2" />
 
       {/* KPI essenziali di oggi */}
       <div className="mt-6 grid grid-cols-3 gap-3">

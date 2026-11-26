@@ -16,7 +16,12 @@ import {
   initialStockSchema,
   createBatchSchema,
 } from './schemas';
-import type { InventoryLevel, InventoryMovement, LowStockAlert, IngredientBatch, ExpiringBatch } from './types';
+import type { InventoryLevel, InventoryMovement, LowStockAlert, IngredientBatch, ExpiringBatch,
+  StockSearchResult, StockSearchRow, IngredientAnswer, FinishedAnswer } from './types';
+import { stockSearchSchema, answerTargetSchema } from './schemas';
+import { stockAnswer, splitBatches, plannedUse, finishedFuture, romeToday } from './answer';
+import { expectedStock } from '@/lib/fact-state';
+import { listOpenOrderLines } from '@/modules/ordering/service';
 import type { CreateMovementInput, UpdateThresholdInput, AdjustStockInput,
   RecordFinishedGoodsWasteInput, InitialStockInput, CreateBatchInput } from './schemas';
 
@@ -240,4 +245,144 @@ export async function getBatchesForOrder(purchaseOrderId: string): Promise<Ingre
 export async function getExpiringBatches(withinDays = 7): Promise<ExpiringBatch[]> {
   const orgId = await requireOrgId();
   return repo.listExpiringBatches(orgId, withinDays);
+}
+
+// ---------------------------------------------------------------------------
+// V3 — «Quanto ho adesso?»: ricerca e schede risposta (sola lettura).
+// Parametri validati con Zod, letture con il client di sessione + RLS.
+// ---------------------------------------------------------------------------
+
+/** Esegue una lettura e trasforma il fallimento in `null` (→ «non disponibile»). */
+async function soft<T>(p: Promise<T>): Promise<T | null> {
+  try {
+    return await p;
+  } catch {
+    return null;
+  }
+}
+
+export async function searchStock(raw: unknown): Promise<StockSearchResult> {
+  const orgId = await requireOrgId();
+  const { q } = stockSearchSchema.parse(raw);
+
+  const [ingredients, recipes, lots] = await Promise.all([
+    soft(repo.searchIngredients(orgId, q)),
+    soft(repo.searchRecipes(orgId, q)),
+    soft(repo.searchLots(orgId, q)),
+  ]);
+  const ingIds = (ingredients ?? []).map((i) => i.id);
+  const recIds = (recipes ?? []).map((r) => r.id);
+  const [ingLevels, finLevels, ingLast, finLast] = await Promise.all([
+    soft(repo.listIngredientLevelsFor(orgId, ingIds)),
+    soft(repo.listFinishedLevelsFor(orgId, recIds)),
+    Promise.all(ingIds.map((id) => soft(repo.listIngredientLedger(orgId, id, 1)))),
+    Promise.all(recIds.map((id) => soft(repo.listFinishedLedger(orgId, id, 1)))),
+  ]);
+
+  const rowFor = (
+    kind: 'materia' | 'finito',
+    id: string,
+    levels: repo.LevelSnapshot[] | null,
+    ledger: repo.LedgerRow[] | null,
+  ) => {
+    const level = levels?.find((l) => l.productId === id) ?? null;
+    const last = ledger?.[0] ?? null;
+    return {
+      answer: stockAnswer({
+        readFailed: levels === null || ledger === null,
+        currentQuantity: level ? level.currentQuantity : null,
+        hasMovements: !!last,
+      }),
+      lastMovement: last ? { movementType: last.movementType, createdAt: last.createdAt } : null,
+    };
+  };
+
+  const rows: StockSearchRow[] = [
+    ...(ingredients ?? []).map((i, idx) => ({
+      kind: 'materia' as const, id: i.id, name: i.name, unit: i.unit as UnitOfMeasure, isActive: i.isActive,
+      ...rowFor('materia', i.id, ingLevels, ingLast[idx]),
+    })),
+    ...(recipes ?? []).map((r, idx) => ({
+      kind: 'finito' as const, id: r.id, name: r.emoji ? `${r.emoji} ${r.name}` : r.name, unit: 'pz' as const, isActive: true,
+      ...rowFor('finito', r.id, finLevels, finLast[idx]),
+    })),
+  ];
+
+  return {
+    q,
+    rows,
+    lots: (lots ?? []).map((l) => ({ ...l, unit: l.unit as UnitOfMeasure })),
+    partial: ingredients === null || recipes === null || lots === null,
+  };
+}
+
+export async function getIngredientAnswer(rawId: unknown, now = new Date()): Promise<IngredientAnswer | null> {
+  const orgId = await requireOrgId();
+  const { id } = answerTargetSchema.parse({ kind: 'materia', id: rawId });
+  const head = await repo.getIngredientHead(orgId, id);
+  if (!head) return null;
+  const unit = head.unit as UnitOfMeasure;
+  const today = romeToday(now);
+
+  const [level, ledger, batches, lines, planned] = await Promise.all([
+    // { l } = lettura riuscita (l null = riga di proiezione assente); null = fallita.
+    soft(repo.getLevelByIngredient(orgId, id).then((l) => ({ l }))),
+    soft(repo.listIngredientLedger(orgId, id, 1)),
+    soft(repo.listActiveBatches(orgId, id)),
+    soft(listOpenOrderLines(id)),
+    soft(repo.listPlannedUseLines(orgId, id, today)),
+  ]);
+  const last = ledger?.[0] ?? null;
+  return {
+    kind: 'materia',
+    id: head.id,
+    name: head.name,
+    unit,
+    isActive: head.isActive,
+    answer: stockAnswer({
+      readFailed: ledger === null || level === null,
+      currentQuantity: level?.l ? Number(level.l.currentQuantity) : null,
+      hasMovements: !!last,
+    }),
+    lastMovement: last,
+    batches: batches
+      ? splitBatches(batches.map((b) => ({ ...b, unit: b.unit as UnitOfMeasure })), today)
+      : null,
+    incoming: lines ? expectedStock(lines, unit) : null,
+    plannedUse: planned
+      ? plannedUse(planned.map((p) => ({ ...p, unit: p.unit as UnitOfMeasure })), unit, today)
+      : null,
+  };
+}
+
+export async function getFinishedAnswer(rawId: unknown, now = new Date()): Promise<FinishedAnswer | null> {
+  const orgId = await requireOrgId();
+  const { id } = answerTargetSchema.parse({ kind: 'finito', id: rawId });
+  const head = await repo.getRecipeHead(orgId, id);
+  if (!head) return null;
+  const today = romeToday(now);
+
+  const [levels, recent, todayRow, reservations, planned] = await Promise.all([
+    soft(repo.listFinishedLevelsFor(orgId, [id])),
+    soft(repo.listFinishedLedger(orgId, id, 10)),
+    soft(repo.getFinishedTodayRow(orgId, id, today).then((r) => ({ r }))),
+    soft(repo.listReservationLines(orgId, id, today)),
+    soft(repo.listPlannedOutputLines(orgId, id, today, head.piecesPerBatch)),
+  ]);
+  const level = levels?.[0] ?? null;
+  return {
+    kind: 'finito',
+    id: head.id,
+    name: head.name,
+    emoji: head.emoji,
+    answer: stockAnswer({
+      readFailed: levels === null || recent === null,
+      currentQuantity: level ? level.currentQuantity : null,
+      hasMovements: (recent?.length ?? 0) > 0,
+    }),
+    recent: recent ?? [],
+    today: todayRow?.r ?? null,
+    todayReadFailed: todayRow === null,
+    future: reservations && planned ? finishedFuture(reservations, planned, today) : null,
+  };
 }

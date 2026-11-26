@@ -127,3 +127,39 @@ export type AdjustStockInput     = z.infer<typeof adjustStockSchema>;
 export type InitialStockInput    = z.infer<typeof initialStockSchema>;
 export type CreateBatchInput     = z.infer<typeof createBatchSchema>;
 export type RecordFinishedGoodsWasteInput = z.infer<typeof recordFinishedGoodsWasteSchema>;
+
+// ---------------------------------------------------------------------------
+// V3 — ricerca «Quanto ho adesso?» e schede risposta (solo lettura)
+// ---------------------------------------------------------------------------
+
+/**
+ * Testo di ricerca per prodotto, ricetta o lotto. Caratteri ammessi: lettere,
+ * cifre, spazi e la punteggiatura dei nomi e dei codici lotto. Niente `%`, `,`,
+ * `(`: il valore va in un filtro `ilike` e non deve poterne cambiare la forma.
+ */
+export const stockSearchSchema = z.object({
+  q: z
+    .string()
+    .trim()
+    .min(2, 'Scrivi almeno 2 caratteri')
+    .max(60, 'Massimo 60 caratteri')
+    .regex(/^[\p{L}\p{N} .'’\-/_]+$/u, 'Usa solo lettere, numeri, spazi e - . / _ \''),
+});
+export type StockSearchInput = z.infer<typeof stockSearchSchema>;
+
+export const answerKindSchema = z.enum(['materia', 'finito']);
+export type AnswerKind = z.infer<typeof answerKindSchema>;
+
+export const answerTargetSchema = z.object({
+  kind: answerKindSchema,
+  id: z.string().uuid('Identificativo non valido'),
+});
+
+export const isoDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data non valida')
+  .refine((s) => !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s), 'Data non valida');
+
+export const movementsFilterSchema = z.object({
+  ingredient: z.string().uuid().optional(),
+});

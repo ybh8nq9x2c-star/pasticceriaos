@@ -8,11 +8,24 @@ import { AuthError, BusinessRuleError, NotFoundError } from '@/lib/errors';
 import * as repo from './repository';
 import { createCustomerOrderSchema, changeCustomerOrderStatusSchema } from './schemas';
 import { CUSTOMER_ORDER_TRANSITIONS } from './types';
+import { summarizePickups, type PickupSummary } from './pickup-summary';
+import { isoDateSchema } from '@/modules/inventory/schemas';
 import type { CustomerOrder, CustomerOrderListItem } from './types';
 
 export async function listCustomerOrders(includeClosed = false): Promise<CustomerOrderListItem[]> {
   const orgId = await requireOrgId();
   return repo.listOrders(orgId, includeClosed);
+}
+
+/**
+ * V3 — scheda «Quante torte per …?»: data esplicita validata (Zod), lettura con
+ * il client di sessione (RLS per org).
+ */
+export async function getPickupSummary(rawDate: unknown): Promise<{ summary: PickupSummary; orders: CustomerOrder[] }> {
+  const orgId = await requireOrgId();
+  const date = isoDateSchema.parse(rawDate);
+  const orders = await repo.listOrdersForDateAllStatuses(orgId, date);
+  return { summary: summarizePickups(orders, date), orders };
 }
 
 export async function getCustomerOrder(id: string): Promise<CustomerOrder> {

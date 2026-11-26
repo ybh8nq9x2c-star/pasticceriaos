@@ -24,6 +24,7 @@ import { Badge } from '@/components/ui/Badge';
 import { StickyActionBar } from '@/components/ui/StickyActionBar';
 import { BulkDraftOrdersButton } from '@/components/inventory/BulkDraftOrdersButton';
 import { STOCK_STATUS_BADGE } from '@/lib/status';
+import { StockSearchForm } from '@/components/inventory/StockSearchForm';
 import { Warehouse, Factory, AlertTriangle } from 'lucide-react';
 
 export const metadata: Metadata = { title: 'Magazzino' };
@@ -240,6 +241,9 @@ export default async function InventoryPage(
           </div>
         }
       />
+
+      {/* V3 · «Quanto ho adesso?»: ricerca sempre disponibile, in cima (T12). */}
+      <StockSearchForm />
 
       {/* KPI strip (desktop: su mobile i conteggi vivono nei filtri qui sotto) */}
       <div className="hidden md:grid grid-cols-2 gap-5 md:grid-cols-4">
