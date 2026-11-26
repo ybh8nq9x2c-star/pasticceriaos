@@ -41,6 +41,8 @@ export const createCustomerOrderSchema = z.object({
     })
     .pipe(z.number().min(0).nullable()),
   items: z.array(itemSchema).min(1, 'Aggiungi almeno un articolo'),
+  /** V5 / ADR 008: chiave della richiesta; il ritentativo non crea un doppione. */
+  requestKey: z.string().uuid().optional().or(z.literal('')),
 });
 
 export const changeCustomerOrderStatusSchema = z.object({

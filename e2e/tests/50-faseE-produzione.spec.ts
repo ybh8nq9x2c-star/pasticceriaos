@@ -14,9 +14,16 @@ test('E25-26 · completa piano: scarico magazzino (P-01: nessun warning su short
   const { planUrl } = loadState();
   await page.goto(planUrl);
   const shortagePrima = await page.getByText(/\d+ shortage/).textContent().catch(() => null);
-  page.once('dialog', (d) => d.accept()); // se mai comparisse un confirm
-  await page.getByRole('button', { name: /Segna come completato/ }).click();
+  // V5: il dialog mostra il preflight (consumi per ingrediente, lotti, eccezioni)
+  // e il bottone dichiara la scelta («Sì, ho prodotto questo» / «Conferma con N
+  // righe saltate» / «Conferma anche sotto zero»).
+  await page.getByTestId('complete-production').first().click();
+  await expect(page.getByTestId('production-preflight')).toBeVisible();
+  await page.getByRole('button', { name: /Sì, ho prodotto questo|Conferma con \d+ rigà?|Conferma con \d+ righe saltate|Conferma anche sotto zero/ }).click();
   await expect(page.getByText('Produzione completata')).toBeVisible({ timeout: 45_000 });
+  // V5: ricevuta di passaggio dell'esito (chi, cosa, residuo, prossima azione)
+  await expect(page.locator('[data-testid="passage-receipt"][data-kind="plan_outcome"]')).toBeVisible();
+  await expect(page.getByTestId('passage-residual')).toBeVisible();
   await snap(page, 'E-piano-completato');
   if (shortagePrima && parseInt(shortagePrima) > 0) {
     logFinding({
@@ -139,4 +146,23 @@ test('E34 · drill-down analisi → ricetta → ingrediente → origine del prez
   await expect(origin.getByTestId('price-origin')).toContainText(/Ultimo prezzo registrato da ordine|Coincide con il listino|inserito a mano|Prezzo da inserire|non disponibile/);
   await expect(origin).not.toContainText(/fattura verificata/);
   await snap(page, 'E-origine-prezzo');
+});
+
+test('E35 · V5 preflight: lotti FEFO previsti, lotto scaduto non usato, errore che resta nel dialog', async ({ page }) => {
+  // Precondizione dati (seed): un piano in bozza con un ingrediente che ha un
+  // lotto scaduto. Senza, il test verifica solo la struttura del preflight.
+  await gotoTimed(page, '/production', 'produzione · preflight');
+  const draft = page.locator('a[href^="/production/"]').filter({ hasText: /Bozza|In corso/ }).first();
+  test.skip((await draft.count()) === 0, 'nessun piano aperto nel seed');
+  await draft.click();
+  await page.getByTestId('complete-production').first().click();
+  const preflight = page.getByTestId('production-preflight');
+  await expect(preflight).toBeVisible();
+  await expect(preflight).toContainText('Scala dal magazzino');
+  await expect(preflight).toContainText('Mette a banco');
+  if ((await page.getByTestId('preflight-expired-lot').count()) > 0) {
+    await expect(page.getByTestId('preflight-expired-lot').first()).toContainText('lotto scaduto non usato');
+  }
+  await snap(page, 'E-preflight');
+  await page.getByRole('button', { name: 'Annulla' }).click();
 });

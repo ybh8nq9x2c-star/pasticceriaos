@@ -122,7 +122,11 @@ export async function placeOrderAction(_prev: ActionState, formData: FormData): 
   }
 
   revalidatePath('/marketplace/orders');
-  redirect(`/marketplace/orders/${orderId}`);
+  // V5: ?inviato=<connessione> → il dettaglio chiude la bozza del carrello su
+  // questo dispositivo (solo dopo l'esito positivo).
+  const conn = formData.get('connectionId');
+  const sent = typeof conn === 'string' && /^[0-9a-f-]{36}$/i.test(conn) ? `?inviato=${conn}` : '';
+  redirect(`/marketplace/orders/${orderId}${sent}`);
 }
 
 /** Customer registers a delivered marketplace order into inventory (idempotent). */

@@ -11,6 +11,11 @@
 //   - fallback ESPLICITO: nessun canale configurato -> l'ordine viene marcato
 //     'sent' e la history riporta chiaramente che l'invio è manuale.
 //     Nessuna finzione di consegna.
+//
+// V5 (UX-25, T11): il payload porta il LINK AL SINGOLO ORDINE nel portale
+// fornitore (`portalOrderUrl`), così il fornitore apre direttamente l'ordine e
+// conferma. Il link contiene un token di accesso: NON finisce mai nel `detail`
+// (che va nello storico dell'ordine) né nei log.
 // =============================================================================
 
 export interface OrderDispatchPayload {
@@ -32,6 +37,39 @@ export interface OrderDispatchPayload {
     unit: string;
     unitPrice: number | null;
   }[];
+  /**
+   * V5: link al singolo ordine nel portale fornitore (token JWT nel path,
+   * lib/supplier-token.ts). null = portale non configurato o non attivato dal
+   * titolare per questo fornitore: l'email parte comunque, senza link.
+   */
+  portalOrderUrl: string | null;
+}
+
+/**
+ * Il link entra nell'email solo se: il portale è configurato sull'ambiente
+ * (SUPPLIER_TOKEN_SECRET), c'è l'URL pubblico dell'app, e il titolare ha già
+ * attivato il portale per QUESTO fornitore (almeno un link generato: la
+ * versione del token parte da 1 e la prima generazione la porta a 2). Così
+ * l'invio di un ordine non apre un accesso che il titolare non ha mai dato.
+ */
+export function shouldIncludePortalLink(args: {
+  portalConfigured: boolean;
+  appUrl: string | undefined | null;
+  tokenVersion: number | null | undefined;
+}): boolean {
+  return (
+    args.portalConfigured &&
+    typeof args.appUrl === 'string' &&
+    /^https?:\/\//.test(args.appUrl) &&
+    typeof args.tokenVersion === 'number' &&
+    args.tokenVersion >= 2
+  );
+}
+
+/** URL del singolo ordine nel portale: `${base}/portal/${token}/orders/${orderId}`. */
+export function buildPortalOrderUrl(appUrl: string, token: string, orderId: string): string {
+  const base = appUrl.replace(/\/+$/, '');
+  return `${base}/portal/${encodeURIComponent(token)}/orders/${encodeURIComponent(orderId)}`;
 }
 
 export interface DispatchResult {

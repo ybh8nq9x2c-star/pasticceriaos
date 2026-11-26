@@ -5,7 +5,8 @@
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { listCustomerOrders } from '@/modules/customers/service';
+import { listCustomerOrders, getBookingPassage } from '@/modules/customers/service';
+import { PassageReceipt } from '@/components/shared/PassageReceipt';
 import { CUSTOMER_ORDER_STATUS_LABELS, CUSTOMER_ORDER_TRANSITIONS } from '@/modules/customers/types';
 import { changeCustomerOrderStatusAction, deliverAndProposeSaleAction } from '@/modules/customers/actions';
 import { formatCurrency, IDLE_STATE } from '@/lib/utils';
@@ -67,11 +68,15 @@ function AdvanceButton({ orderId, status }: { orderId: string; status: CustomerO
 
 export default async function CustomerOrdersPage(
   props: {
-    searchParams: Promise<{ storico?: string }>;
+    searchParams: Promise<{ storico?: string; creata?: string; gia?: string }>;
   }
 ) {
   const searchParams = await props.searchParams;
   const showClosed = searchParams.storico === '1';
+  // V5 — ricevuta della prenotazione appena registrata (o del ritentativo, ADR 008).
+  const created = searchParams.creata
+    ? await getBookingPassage(searchParams.creata, searchParams.gia === '1').catch(() => null)
+    : null;
   const orders = await listCustomerOrders(showClosed);
   const visible = showClosed
     ? orders.filter((o) => o.status === 'delivered' || o.status === 'cancelled')
@@ -101,6 +106,8 @@ export default async function CustomerOrdersPage(
           </Link>
         }
       />
+
+      {created && <PassageReceipt model={created} />}
 
       <div className="flex gap-2">
         <Link

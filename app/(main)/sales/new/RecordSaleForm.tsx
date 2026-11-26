@@ -7,14 +7,23 @@
 // Selezionare una ricetta per riga è facoltativo: senza, il prodotto viene
 // risolto per nome/mapping e — se non collegato — la vendita resta registrata
 // ma non dedotta (la si collega poi da /sales).
+// V5: bozza su QUESTO dispositivo con punto di ripresa (riga aperta) e retry
+// con lo STESSO ID scontrino (ingest_sale è idempotente su org+sorgente+id:
+// nessun doppio scarico). All'esito apre la ricevuta di passaggio della vendita.
 // =============================================================================
 
-import { useState, useActionState } from 'react';
+import { useEffect, useState, useActionState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { IDLE_STATE } from '@/lib/utils';
-import { recordSaleAction } from '@/modules/sales/actions';
+import { recordSaleAction, type RecordSaleState } from '@/modules/sales/actions';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { StickyActionBar } from '@/components/ui/StickyActionBar';
+import { PassageReceipt } from '@/components/shared/PassageReceipt';
+import { DraftResumeBanner, DraftSavedNote } from '@/components/shared/DraftResume';
+import { useDeviceDraft } from '@/components/shared/useDeviceDraft';
+import { draftStorageKey, isMeaningfulSale, isSaleDraft, type SaleDraftData } from '@/lib/device-draft';
+import type { PassageReceiptModel } from '@/lib/passage-receipt';
 
 interface LineRow {
   key: number;
@@ -49,20 +58,79 @@ const defaultSaleId = () => {
 };
 
 export function RecordSaleForm({
+  orgId,
   recipes,
   initialLines,
   contextBanner,
+  originPassage,
+  draftScope,
+  initialNotes = '',
 }: {
+  orgId: string;
   recipes: { id: string; name: string }[];
   initialLines?: InitialSaleLine[];
   contextBanner?: string;
+  /** V5: ricevuta del passaggio prenotazione → consegna (arrivo da «Consegnato»). */
+  originPassage?: PassageReceiptModel | null;
+  /** Bozza separata per la vendita di un ritiro (id prenotazione). */
+  draftScope?: string;
+  initialNotes?: string;
 }) {
-  const [state, formAction] = useActionState(recordSaleAction, IDLE_STATE);
+  const router = useRouter();
+  const [state, formAction] = useActionState<RecordSaleState, FormData>(recordSaleAction, IDLE_STATE);
   const [lines, setLines] = useState<LineRow[]>(() =>
     initialLines && initialLines.length > 0
       ? initialLines.map((l) => ({ key: ++keyCounter, ...l }))
       : [newLine()],
   );
+  const [externalSaleId, setExternalSaleId] = useState<string>(() => defaultSaleId());
+  const [soldAt, setSoldAt] = useState('');
+  const [notes, setNotes] = useState(initialNotes);
+  const [openKey, setOpenKey] = useState<number | null>(null);
+
+  const draft = useDeviceDraft<SaleDraftData>({
+    kind: 'sale',
+    storageKey: draftStorageKey('sale', orgId, draftScope),
+    isData: isSaleDraft,
+    isMeaningful: isMeaningfulSale,
+  });
+
+  const openIdx = lines.findIndex((l) => l.key === openKey);
+  const openLabel = openIdx >= 0 ? `riga ${openIdx + 1}${lines[openIdx].externalProductRef ? ` · ${lines[openIdx].externalProductRef}` : ''}` : null;
+  const draftLines = lines.map((l) => ({ externalProductRef: l.externalProductRef, recipeId: l.recipeId, quantity: l.quantity, unitPrice: l.unitPrice }));
+  const linesKey = JSON.stringify(draftLines);
+  useEffect(() => {
+    draft.save({ externalSaleId, soldAt, notes, lines: draftLines }, openLabel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalSaleId, soldAt, notes, linesKey, openLabel]);
+
+  // Esito positivo: la bozza è registrata → si cancella e si apre la ricevuta.
+  useEffect(() => {
+    if (state.status === 'success' && 'saleId' in state) {
+      draft.clear();
+      router.push(`/sales/${state.saleId}?registrata=1`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
+
+  function resumeDraft() {
+    const d = draft.resume();
+    if (!d) return;
+    setExternalSaleId(d.data.externalSaleId);
+    setSoldAt(d.data.soldAt);
+    setNotes(d.data.notes);
+    const restored = d.data.lines.map((l) => ({ key: ++keyCounter, ...l }));
+    setLines(restored.length > 0 ? restored : [newLine()]);
+    const m = d.openRow?.match(/^riga (\d+)/);
+    if (m) {
+      const idx = Number(m[1]) - 1;
+      const row = restored[idx];
+      if (row) {
+        setOpenKey(row.key);
+        setTimeout(() => document.getElementById(`sale-line-${row.key}`)?.focus(), 50);
+      }
+    }
+  }
 
   function update(key: number, field: keyof LineRow, value: string) {
     setLines((prev) =>
@@ -115,23 +183,44 @@ export function RecordSaleForm({
         </p>
       </div>
 
-      {/* P0-C: contesto del ritiro — dice cosa succede confermando e come uscirne. */}
-      {contextBanner && (
+      {/* V5: ricevuta del passaggio prenotazione → consegna (sostituisce il banner P0-C). */}
+      {originPassage ? (
+        <PassageReceipt model={originPassage} className="mb-4" />
+      ) : contextBanner ? (
         <div role="status" className="mb-4 rounded-xl bg-primary-light border border-primary-soft p-3 text-sm text-ink">
           🎂 {contextBanner}
+        </div>
+      ) : null}
+
+      {draft.pending && (
+        <div className="mb-4">
+          <DraftResumeBanner
+            savedAt={draft.pending.savedAt}
+            summary={`Scontrino ${draft.pending.data.externalSaleId} · ${draft.pending.data.lines.filter((l) => l.externalProductRef.trim()).length} righe: ${draft.pending.data.lines
+              .map((l) => l.externalProductRef.trim())
+              .filter(Boolean)
+              .slice(0, 3)
+              .join(', ')}`}
+            openRow={draft.pending.openRow}
+            onResume={resumeDraft}
+            onDiscard={draft.discard}
+          />
         </div>
       )}
 
       {state.status === 'success' && (
-        <div className="mb-4 rounded-xl bg-success-light border border-success-soft p-3 text-sm text-success-strong">
-          {state.message} <Link href="/sales" className="underline font-semibold">Vai alle vendite</Link>
+        <div role="status" className="mb-4 rounded-xl bg-success-light border border-success-soft p-3 text-sm text-success-strong">
+          {state.message} Apro la ricevuta della vendita…
         </div>
       )}
 
-      <form action={handleSubmit} className="space-y-6">
+      <form action={handleSubmit} id="registra-vendita" className="space-y-6 scroll-mt-24">
         {state.status === 'error' && (
-          <div className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
-            {state.error}
+          <div role="alert" className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
+            {state.error}{' '}
+            <span className="text-ink">
+              La bozza è salvata su questo dispositivo: riprova con lo stesso scontrino {externalSaleId}, non verrà registrato due volte.
+            </span>
           </div>
         )}
 
@@ -139,16 +228,16 @@ export function RecordSaleForm({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className={labelClass}>ID scontrino <span className="text-danger">*</span></label>
-              <input name="externalSaleId" type="text" required defaultValue={defaultSaleId()} className={fieldClass} />
+              <input name="externalSaleId" type="text" required value={externalSaleId} onChange={(e) => setExternalSaleId(e.target.value)} className={fieldClass} />
             </div>
             <div>
               <label className={labelClass}>Data/ora</label>
-              <input name="soldAt" type="datetime-local" className={fieldClass} />
+              <input name="soldAt" type="datetime-local" value={soldAt} onChange={(e) => setSoldAt(e.target.value)} className={fieldClass} />
             </div>
           </div>
           <div>
             <label className={labelClass}>Note</label>
-            <textarea name="notes" rows={2} maxLength={2000} className={`${fieldClass} resize-none`} />
+            <textarea name="notes" rows={2} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} className={`${fieldClass} resize-none`} />
           </div>
         </div>
 
@@ -167,11 +256,12 @@ export function RecordSaleForm({
 
           <div className="space-y-3">
             {lines.map((line, idx) => (
-              <div key={line.key} className="rounded-xl border border-divider p-3 space-y-2">
+              <div key={line.key} className="rounded-xl border border-divider p-3 space-y-2" onFocus={() => setOpenKey(line.key)}>
                 {/* Riga 1: prodotto + rimuovi (tap target 44px) */}
                 <div className="flex items-center gap-2">
                   <span className="w-5 font-mono text-xs text-ink-muted">{idx + 1}</span>
                   <input
+                    id={`sale-line-${line.key}`}
                     type="text"
                     placeholder="Nome/codice prodotto — es. Cannoncino"
                     value={line.externalProductRef}
@@ -229,6 +319,8 @@ export function RecordSaleForm({
             </div>
           )}
         </div>
+
+        <DraftSavedNote savedAt={draft.savedAt} available={draft.available} />
 
         {/* CTA sempre visibile su mobile (sopra la tab bar), statica su desktop */}
         <StickyActionBar>

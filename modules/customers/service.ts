@@ -2,7 +2,9 @@
 // modules/customers/service.ts
 // =============================================================================
 
-import { requireOrgId } from '@/modules/identity/service';
+import { z } from 'zod';
+import { requireOrgId, requireSession } from '@/modules/identity/service';
+import { actorLabel, bookingCreatedPassage } from '@/lib/passage-receipt';
 import { createClient } from '@/lib/supabase/server';
 import { AuthError, BusinessRuleError, NotFoundError } from '@/lib/errors';
 import * as repo from './repository';
@@ -43,7 +45,33 @@ export async function getCustomerOrdersForDate(pickupDate: string): Promise<Cust
   return repo.listOrdersForDate(orgId, pickupDate);
 }
 
-export async function createCustomerOrder(raw: unknown): Promise<string> {
+/**
+ * V5 — ricevuta della prenotazione appena registrata (o del ritentativo).
+ * null se non leggibile: la lista resta usabile.
+ */
+export async function getBookingPassage(rawId: unknown, replayed: boolean) {
+  const id = z.string().uuid().safeParse(rawId);
+  if (!id.success) return null;
+  const session = await requireSession();
+  const order = await repo.getOrderById(id.data).catch(() => null);
+  if (!order) return null;
+  return bookingCreatedPassage(
+    {
+      id: order.id,
+      customerName: order.customerName,
+      pickupDate: order.pickupDate,
+      pickupTime: order.pickupTime,
+      itemsCount: order.items.length,
+      withRecipe: order.items.filter((i) => i.recipeId).length,
+      replayed,
+      createdAt: order.createdAt,
+      actor: actorLabel(order.createdBy, session.userId),
+    },
+    new Date(),
+  );
+}
+
+export async function createCustomerOrder(raw: unknown): Promise<{ id: string; replayed: boolean }> {
   const orgId = await requireOrgId();
   const input = createCustomerOrderSchema.parse(raw);
 

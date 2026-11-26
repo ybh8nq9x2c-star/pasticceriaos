@@ -50,6 +50,8 @@ Tutte SECURITY DEFINER con org-check interno (`current_organization_id()`), `sea
 | `mark_order_sent` | 047 | transizione+esito invio+history atomici |
 | `complete_purchase_receipt` | 035→049→**054** | delta-idempotente per riga (`qty_posted`); row-lock su receipt/ordine/livelli; **unità del prodotto** (metrica convertita con nota, incompatibile ⇒ `P0212` rollback); lotti; avanzamento ordine con cap; stati derivati |
 | `receive_purchase_order` | 019→037 | legacy a residuo; **revocata** all'app (dead by design) |
+| `post_production_items` (interna) | 063→**066** | corpo unico di completamento e produzione rapida: FEFO sui soli lotti **non scaduti** (giorno Europe/Rome), `expired_lots_skipped` nell'esito (versione 7), righe non scaricabili dichiarate |
+| `save_production_plan` / `create_customer_order` | 063→**067** (overload con `p_request_key`) | ADR 008: chiave di richiesta, `{id, replayed}`; stesso tentativo ⇒ nessun secondo piano/prenotazione; senza chiave comportamento 063 |
 | `complete_production_plan` | 019→028→043→**050 v4** | il PONTE dei due domini: `production_usage` convertiti (non convertibile ⇒ skip dichiarato) + `production_output`; atomica, non ricompletabile |
 | `ingest_sale` / `ingest_sale_system` | 042→**050** | vendita+righe+`sale_deduction` FINITI in una transazione; ON CONFLICT ⇒ ritorna la vendita esistente (zero doppia deduzione) |
 | `reverse_sale(_system)` | 050 | storno append-only (`sale_reversal`) |
@@ -89,6 +91,8 @@ Ogni tabella operativa ha policy per-org su `current_organization_id()`. Punti n
 | Unità nel receiving | bridge marketplace e receipt engine convertono-o-falliscono | 053, 054 |
 | Sorveglianza | riconciliazione notturna | 055 |
 | Invenduto | `waste` sui finiti + vista teorica `produced−sold−wasted` | 056 |
+| Lotti scaduti nel FEFO | l'allocazione automatica della produzione non prende più i lotti scaduti; esito li dichiara | **066** (V5) |
+| Ritentativo piano/prenotazione | chiave di richiesta: niente «data già occupata» né prenotazioni doppie | **067** (V5, ADR 008) |
 
 ## 5.8 MATRICE 6 — Flusso business → source of truth → proiezioni/viste usate
 

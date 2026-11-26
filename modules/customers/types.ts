@@ -27,6 +27,8 @@ export interface CustomerOrder {
   totalAmount: number | null;
   depositPaid: number | null;
   createdAt: string;
+  /** V5: chi l'ha registrata (id utente), per la ricevuta di passaggio. */
+  createdBy?: string | null;
   items: CustomerOrderItem[];
 }
 

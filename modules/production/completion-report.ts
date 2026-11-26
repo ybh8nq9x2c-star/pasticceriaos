@@ -25,8 +25,15 @@ export function toCompletionReport(raw: any): PlanCompletionReport | null {
         unit: String(l.unit ?? ''),
       })),
       untrackedQuantity: Number(c.untracked_quantity ?? 0),
+      expiredLotsSkipped: arr(c.expired_lots_skipped).map((l) => ({
+        lotNumber: l.lot_number ?? null,
+        expiryDate: String(l.expiry_date ?? ''),
+        quantityRemaining: Number(l.quantity_remaining ?? 0),
+        unit: String(l.unit ?? ''),
+      })),
     })),
     skipped: arr(raw.skipped).map((s) => ({
+      recipeId: s.recipe_id ? String(s.recipe_id) : null,
       recipeName: String(s.recipe_name ?? ''),
       ingredientName: String(s.ingredient_name ?? ''),
       quantity: Number(s.quantity ?? 0),
@@ -42,3 +49,16 @@ export function toCompletionReport(raw: any): PlanCompletionReport | null {
   };
 }
 
+/** V5 (T5): l'esito della rapida dice cosa è cambiato, non solo «fatto». */
+export function quickProduceSummary(report: PlanCompletionReport | null): string {
+  if (!report) return 'Scarico registrato: magazzino aggiornato.';
+  const pieces = report.output.reduce((s, o) => s + o.quantity, 0);
+  const expired = report.consumed.reduce((s, c) => s + c.expiredLotsSkipped.length, 0);
+  const parts = [
+    `Scarico registrato: ${report.consumed.length} ingredient${report.consumed.length === 1 ? 'e scalato' : 'i scalati'}`,
+    `${pieces} pz a banco`,
+  ];
+  if (report.skipped.length > 0) parts.push(`${report.skipped.length} rig${report.skipped.length === 1 ? 'a non scaricata' : 'he non scaricate'} (unità da correggere)`);
+  if (expired > 0) parts.push(`${expired} lott${expired === 1 ? 'o scaduto non usato' : 'i scaduti non usati'}`);
+  return parts.join(' · ') + '.';
+}

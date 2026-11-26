@@ -11,16 +11,16 @@
 |---|---|---|---|---|
 | `/dashboard` | S+C | 11 sorgenti `allSettled`: summary, open orders, alert stock, food cost, scadenze, documenti, ordini cliente, top spesa, receipts aperti, piani, teorico finiti | `recordFinishedGoodsWasteAction` (RecordWasteButton) | reporting, inventory, goods-receipts, documents, customers, production, identity |
 | `/production` | S | `listPlans` (+stato derivato pending) | — | production |
-| `/production/new` | S+C | `listRecipes(true)`, `getPlanSuggestions`, `getCustomerOrdersForDate(oggi)` — `allSettled` con `loadErrors` visibili | `createPlanAction`; on-demand: `previewRequirementsAction`, `ordersForPlanDateAction` | production, catalog, customers |
+| `/production/new` | S+C | `listRecipes(true)`, `getPlanSuggestions`, `getCustomerOrdersForDate(oggi o ?data=)` — `allSettled` con `loadErrors` visibili; bozza su dispositivo (V5) | `createPlanAction`; on-demand: `previewRequirementsAction`, `ordersForPlanDateAction` | production, catalog, customers |
 | `/production/[id]` | S+C | `getPlan`, requirements | `completePlanAction`, `cancelPlanAction`, `updatePlanAction`, bozze ordine (`DraftOrdersButton`) | production, reporting, ordering |
 | `/production/quick` | S+C | ricette | `quickProduceAction` | production |
 | `/production/template` | S+C | template settimanale | `saveWeekTemplateAction`, `applyWeekTemplateAction` | production |
 | `/sales` (hub) | S+C | `listSales`, `getPosHealth('mipos')`, `listCustomerOrders` | `reverseSaleAction` (ReverseSaleButton) | sales, pos, customers |
 | `/sales/new` | S+C | `listLinkableRecipes` | `recordSaleAction` | sales, catalog |
-| `/sales/[id]` | S | `getSale`, `getSaleLines` | — (link a wizard con highlight) | sales |
+| `/sales/[id]` | S+C | `getSale` (+autore), `getSaleLines`; `?registrata=1` mostra la ricevuta anche se tutto è scalato | `linkSaleLinesAction` («Collega e aggiorna», V5) | sales |
 | `/sales/pos` | S+C | `getPosHealth`, `getPosConfig`, `listPosMappings`, `listUnmappedPosProducts`, `listRecipeOptions` | `savePosConfigAction`, `upsertPosMappingAction`; fetch a `/api/pos/dry-run` (DryRunTester) | pos, catalog, sales |
 | `/sales/inbox` | S+C (`force-dynamic`) | `listPosEvents(tab)`, `getPosReconciliation(7)` | replay via `/api/pos/replay-event` (ReplayButton) | pos, sales |
-| `/customers` | S | `listCustomerOrders(storico?)` | `changeCustomerOrderStatusAction` (inline, bound) | customers |
+| `/customers` | S | `listCustomerOrders(storico?)`; `?creata=<id>[&gia=1]` → `getBookingPassage` (ricevuta, V5) | `changeCustomerOrderStatusAction` (inline, bound) | customers |
 | `/customers/new` | S+C | ricette per le righe | `createCustomerOrderAction` | customers, catalog |
 | `/recipes` | S | `listRecipes` | — | catalog |
 | `/recipes/new` | S+C | `listIngredients` | `createRecipeAction` | catalog |

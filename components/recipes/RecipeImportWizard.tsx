@@ -7,7 +7,10 @@
 // nessuna creazione automatica senza revisione umana. Mobile-first.
 // =============================================================================
 
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
+import { DraftResumeBanner, DraftSavedNote } from '@/components/shared/DraftResume';
+import { useDeviceDraft } from '@/components/shared/useDeviceDraft';
+import { draftStorageKey, isImportDraft } from '@/lib/device-draft';
 import Link from 'next/link';
 import {
   FileUp,
@@ -133,10 +136,21 @@ const FIELD_LABEL: Record<ImportColumnField, string> = {
 
 const REQUIRED_FIELDS: ImportColumnField[] = ['ingredient', 'quantity'];
 
+/** V5: forma della bozza di revisione salvata su questo dispositivo. */
+interface ImportReviewDraft {
+  recipes: EditRecipe[];
+  partial: ImportSummary | null;
+}
+function isImportReviewDraft(x: unknown): x is ImportReviewDraft {
+  return isImportDraft(x);
+}
+
 export function RecipeImportWizard({
+  orgId,
   catalog,
   aiAvailable = false,
 }: {
+  orgId: string;
   catalog: CatalogIngredient[];
   aiAvailable?: boolean;
 }) {
@@ -162,6 +176,39 @@ export function RecipeImportWizard({
 
   const catalogByName = useMemo(() => new Map(catalog.map((c) => [c.id, c])), [catalog]);
 
+  // V5 — bozza della REVISIONE su questo dispositivo: le correzioni fatte alle
+  // ricette lette (porzioni, unità, associazioni) non si perdono uscendo.
+  // Il ritentativo non duplica: l'import salta le ricette già presenti per nome.
+  const [lastEdited, setLastEdited] = useState<string | null>(null);
+  const draft = useDeviceDraft<ImportReviewDraft>({
+    kind: 'recipe-import',
+    storageKey: draftStorageKey('recipe-import', orgId),
+    isData: isImportReviewDraft,
+    isMeaningful: (d) => d.recipes.length > 0,
+    saveInitial: true,
+  });
+  const draftKey = stepIdx === 2 ? JSON.stringify(recipes) + JSON.stringify(partial) : '';
+  useEffect(() => {
+    if (stepIdx === 2) draft.save({ recipes, partial }, lastEdited);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey, lastEdited]);
+  useEffect(() => {
+    if (stepIdx === 3) draft.clear();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stepIdx]);
+
+  function resumeDraft() {
+    const d = draft.resume();
+    if (!d) return;
+    // le chiavi locali ripartono sopra il massimo salvato (niente collisioni)
+    const maxKey = Math.max(0, ...d.data.recipes.flatMap((r) => [r.key, ...r.ingredients.map((i) => i.key)]));
+    seq = Math.max(seq, maxKey);
+    setRecipes(d.data.recipes);
+    setPartial(d.data.partial);
+    setStepIdx(2);
+    setLastEdited(d.openRow);
+  }
+
   // Analisi server. L'AI, se configurata, viene usata in automatico dal server:
   // il client non espone alcuna scelta. Porta direttamente alla review.
   async function callAnalyze(args: {
@@ -184,6 +231,9 @@ export function RecipeImportWizard({
         setRecoverable(args.kind === 'csv' && !aiAvailable && !args.mapping);
         return;
       }
+      // una nuova analisi sostituisce la bozza di revisione precedente (il
+      // banner «Riparti dalla bozza» era visibile prima di questo gesto)
+      if (draft.pending) draft.discard();
       setRecipes(res.result.recipes.map(toEditRecipe));
       setGlobalWarnings(res.result.warnings);
       setStepIdx(2);
@@ -277,10 +327,16 @@ export function RecipeImportWizard({
   }
 
   // ── mutazioni preview ────────────────────────────────────────────────────────
+  function markEdited(key: number) {
+    const r = recipes.find((x) => x.key === key);
+    if (r) setLastEdited(`ricetta «${r.name || 'senza nome'}»`);
+  }
   function patchRecipe(key: number, patch: Partial<EditRecipe>) {
+    markEdited(key);
     setRecipes((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   }
   function patchIngredient(rKey: number, iKey: number, patch: Partial<EditIngredient>) {
+    markEdited(rKey);
     setRecipes((rs) =>
       rs.map((r) =>
         r.key !== rKey ? r : { ...r, ingredients: r.ingredients.map((i) => (i.key === iKey ? { ...i, ...patch } : i)) },
@@ -374,6 +430,19 @@ export function RecipeImportWizard({
       </div>
 
       <Stepper activeIndex={stepIdx >= 3 ? 2 : stepIdx === 2 ? 1 : 0} />
+
+      {draft.pending && stepIdx !== 2 && (
+        <DraftResumeBanner
+          savedAt={draft.pending.savedAt}
+          summary={`Revisione di ${draft.pending.data.recipes.length} ricett${draft.pending.data.recipes.length === 1 ? 'a' : 'e'}: ${draft.pending.data.recipes
+            .slice(0, 3)
+            .map((r) => r.name)
+            .join(', ')}${draft.pending.data.partial ? ` · ${draft.pending.data.partial.createdRecipes} già importate` : ''}`}
+          openRow={draft.pending.openRow}
+          onResume={resumeDraft}
+          onDiscard={draft.discard}
+        />
+      )}
 
       {stepIdx <= 1 && !mapping && (
         <InputStep
@@ -517,6 +586,7 @@ export function RecipeImportWizard({
                 {blockedRecipes.length === 1 ? 'resta' : 'restano'} qui · le {readyRecipes.length} pronte vengono importate ora.
               </p>
             )}
+            <div className="mb-1.5"><DraftSavedNote savedAt={draft.savedAt} available={draft.available} /></div>
             <Button fullWidth loading={importing} disabled={!canImport} onClick={runImport}>
               <CheckCircle2 size={16} aria-hidden="true" />
               Importa {readyRecipes.length} ricett{readyRecipes.length === 1 ? 'a' : 'e'}

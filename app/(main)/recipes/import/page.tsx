@@ -9,12 +9,13 @@ import type { Metadata } from 'next';
 import { listIngredients } from '@/modules/catalog/service';
 import { isRecipeAiAvailable } from '@/modules/recipe-import/service';
 import { RecipeImportWizard } from '@/components/recipes/RecipeImportWizard';
+import { requireOrgId } from '@/modules/identity/service';
 
 export const metadata: Metadata = { title: 'Importa ricette' };
 export const dynamic = 'force-dynamic';
 
 export default async function RecipeImportPage() {
-  const ingredients = await listIngredients(true);
+  const [ingredients, orgId] = await Promise.all([listIngredients(true), requireOrgId()]);
   const catalog = ingredients.map((i) => ({ id: i.id, name: i.name, unit: i.unit }));
-  return <RecipeImportWizard catalog={catalog} aiAvailable={isRecipeAiAvailable()} />;
+  return <RecipeImportWizard orgId={orgId} catalog={catalog} aiAvailable={isRecipeAiAvailable()} />;
 }

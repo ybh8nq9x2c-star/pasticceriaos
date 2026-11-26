@@ -741,3 +741,37 @@ export async function listPlanFinishedMovements(orgId: string, planId: string): 
     quantityDelta: Number(r.quantity_delta), notes: r.notes, createdAt: r.created_at,
   }));
 }
+
+/**
+ * V5 — ultimo movimento registrato da un riferimento (ricevimento, piano):
+ * chi l'ha postato e quando. Prima il registro materie prime, poi i finiti.
+ * Solo lettura, client di sessione + filtro org.
+ */
+export async function getLastPosting(
+  orgId: string,
+  referenceType: 'purchase_receipt' | 'production_plan',
+  referenceId: string,
+): Promise<{ performedBy: string | null; createdAt: string } | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('inventory_movements')
+    .select('performed_by, created_at')
+    .eq('organization_id', orgId)
+    .eq('reference_type', referenceType)
+    .eq('reference_id', referenceId)
+    .order('created_at', { ascending: false })
+    .limit(1);
+  if (error) throw mapSupabaseError(error);
+  if (data && data[0]) return { performedBy: data[0].performed_by, createdAt: data[0].created_at };
+  if (referenceType !== 'production_plan') return null;
+  const { data: fg, error: fgErr } = await supabase
+    .from('finished_goods_movements')
+    .select('performed_by, created_at')
+    .eq('organization_id', orgId)
+    .eq('reference_type', referenceType)
+    .eq('reference_id', referenceId)
+    .order('created_at', { ascending: false })
+    .limit(1);
+  if (fgErr) throw mapSupabaseError(fgErr);
+  return fg && fg[0] ? { performedBy: fg[0].performed_by, createdAt: fg[0].created_at } : null;
+}

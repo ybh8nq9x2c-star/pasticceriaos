@@ -12,7 +12,7 @@ import { useFormStatus } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ChefHat, ArrowDownToLine } from 'lucide-react';
-import { quickProduceAction } from '@/modules/production/actions';
+import { quickProduceAction, type QuickProduceState } from '@/modules/production/actions';
 import { IDLE_STATE, UNIT_SHORT } from '@/lib/utils';
 import type { UnitOfMeasure } from '@/lib/database.types';
 
@@ -48,7 +48,7 @@ function SubmitButton({ disabled }: { disabled: boolean }) {
 
 export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; selected: SelectedRecipe | null }) {
   const router = useRouter();
-  const [state, formAction] = useActionState(quickProduceAction, IDLE_STATE);
+  const [state, formAction] = useActionState<QuickProduceState, FormData>(quickProduceAction, IDLE_STATE);
   const [batches, setBatches] = useState('1');
   const n = Math.max(1, Math.floor(Number(batches)) || 1);
 
@@ -129,7 +129,11 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
             {state.status === 'success' && (
               <p role="status" className="rounded-md bg-success-light px-3 py-2 text-sm text-success-strong">
                 {state.message}{' '}
-                <Link href="/inventory" className="font-semibold underline">Vai al magazzino →</Link>
+                {'planId' in state && state.planId ? (
+                  <Link href={`/production/${state.planId}`} className="font-semibold underline">Vedi il piano di oggi →</Link>
+                ) : (
+                  <Link href="/inventory" className="font-semibold underline">Vai al magazzino →</Link>
+                )}
               </p>
             )}
 

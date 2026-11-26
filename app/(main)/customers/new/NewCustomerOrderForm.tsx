@@ -5,6 +5,7 @@
 // =============================================================================
 
 import { useState, useActionState } from 'react';
+import { newRequestKey } from '@/lib/device-draft';
 import Link from 'next/link';
 import { IDLE_STATE } from '@/lib/utils';
 import { createCustomerOrderAction } from '@/modules/customers/actions';
@@ -30,6 +31,9 @@ const EMPTY_ITEM = (): ItemRow => ({
 export function NewCustomerOrderForm({ recipes }: { recipes: { id: string; name: string }[] }) {
   const [state, formAction] = useActionState(createCustomerOrderAction, IDLE_STATE);
   const [items, setItems] = useState<ItemRow[]>([EMPTY_ITEM()]);
+  // V5 / ADR 008: una chiave per questa prenotazione. Se la risposta si perde e
+  // si preme di nuovo «Registra», il server restituisce la stessa prenotazione.
+  const [requestKey] = useState<string>(() => newRequestKey());
 
   function updateItem(key: number, field: keyof ItemRow, value: string) {
     setItems((p) => p.map((i) => {
@@ -52,6 +56,7 @@ export function NewCustomerOrderForm({ recipes }: { recipes: { id: string; name:
       unitPrice:   i.unitPrice,
       notes:       i.notes,
     }))));
+    formData.set('requestKey', requestKey);
     formAction(formData);
   }
 

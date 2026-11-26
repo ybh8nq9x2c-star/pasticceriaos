@@ -35,10 +35,11 @@ test('B7 · crea piano produzione per domani', async ({ page }) => {
     await row.locator('input[type="number"]').fill(String(PRODUCTION_PLAN[i].batches));
   }
   await page.getByRole('button', { name: 'Crea piano' }).click();
-  await page.waitForURL(/\/production$/, { timeout: 30_000 });
-  await page.getByText(/giu|lug|ago|set|ott|nov|dic|gen|feb|mar|apr|mag/).first().click();
-  await page.waitForURL(/\/production\/[0-9a-f-]+/);
-  saveState({ planUrl: page.url() });
+  // V5: dopo il salvataggio si apre il piano creato (?creato=1), la bozza del
+  // dispositivo si chiude.
+  await page.waitForURL(/\/production\/[0-9a-f-]+\?(creato|gia)=1/, { timeout: 30_000 });
+  await expect(page.getByTestId('plan-saved')).toBeVisible();
+  saveState({ planUrl: page.url().split('?')[0] });
   await snap(page, 'B-piano-creato');
 });
 

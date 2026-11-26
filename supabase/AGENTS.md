@@ -36,8 +36,9 @@ con check `current_organization_id()` esplicito. Inventario delle RPC che muovon
 | `receive_marketplace_order` | 023 | Ordine marketplace consegnato → PO specchio + movimenti (idempotente) |
 | `complete_purchase_receipt` | 035 | **Goods Receipt Engine**: movimenti incrementali idempotenti + lotti |
 | `quick_produce` | 063 | Produzione rapida sul piano del giorno (find-or-create), infornate postate subito (`posted_batch_count`); il completamento non le riscarica |
-| `save_production_plan` | 063 | Piano: testata + righe atomiche; infornate postate protette (P0047) |
-| `create_customer_order` | 063 | Prenotazione: testata + righe atomiche |
+| `post_production_items` (interna) | 063→**066** | Corpo unico di completamento e rapida: FEFO **senza lotti scaduti** (giorno Europe/Rome), `expired_lots_skipped` nell'esito v7. Il preflight app (`modules/production/preflight.ts`) replica le regole: se cambi una, cambia l'altra |
+| `save_production_plan` | 063, overload **067** | Piano: testata + righe atomiche; infornate postate protette (P0047). Overload con `p_request_key` (ADR 008) → `{id, replayed}` |
+| `create_customer_order` | 063, overload **067** | Prenotazione: testata + righe atomiche. Overload con `p_request_key` (ADR 008) → `{id, replayed}` |
 | `begin_order_dispatch` / `record_order_dispatch` | 063 | Invio ordine: sent + `dispatch_id` stabile PRIMA dell'email; doppio submit non rispedisce |
 | `rotate_supplier_portal_token` | 063 | Unica via per ruotare il link del portale (solo owner) |
 | `record_inventory_movement` / `record_finished_goods_waste` | 059 | Unici write-path client verso i ledger |

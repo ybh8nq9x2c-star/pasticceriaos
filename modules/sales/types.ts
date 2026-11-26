@@ -58,6 +58,9 @@ export interface SaleView {
   status: string;
   totalAmount: number | null;
   lineCount: number;
+  /** V5: chi l'ha registrata (solo nel dettaglio). */
+  createdBy?: string | null;
+  createdAt?: string;
 }
 
 export interface SaleLineView {

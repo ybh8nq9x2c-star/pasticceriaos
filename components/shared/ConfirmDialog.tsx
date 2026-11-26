@@ -21,6 +21,7 @@ export function ConfirmDialog({
   cancelLabel = 'Annulla',
   onConfirm,
   extraAction,
+  size = 'sm',
 }: {
   open: boolean;
   onClose: () => void;
@@ -32,17 +33,23 @@ export function ConfirmDialog({
   confirmLabel: string;
   confirmVariant?: ButtonVariant;
   cancelLabel?: string;
-  onConfirm: () => Promise<void> | void;
+  /**
+   * Restituisce `false` per lasciare il dialog APERTO (es. esito di errore da
+   * mostrare accanto al comando, V5): qualunque altro valore lo chiude.
+   */
+  onConfirm: () => Promise<void | boolean> | void | boolean;
   /** Terza azione opzionale (es. "Genera ordine prima"). */
   extraAction?: React.ReactNode;
+  /** Larghezza del modal (default sm). */
+  size?: 'sm' | 'md' | 'lg';
 }) {
   const [busy, setBusy] = useState(false);
 
   async function handleConfirm() {
     setBusy(true);
     try {
-      await onConfirm();
-      onClose();
+      const keep = (await onConfirm()) === false;
+      if (!keep) onClose();
     } finally {
       setBusy(false);
     }
@@ -53,7 +60,7 @@ export function ConfirmDialog({
       open={open}
       onClose={busy ? () => {} : onClose}
       title={title}
-      size="sm"
+      size={size}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>

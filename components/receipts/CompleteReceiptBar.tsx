@@ -143,6 +143,7 @@ export function CompleteReceiptBar({
   return (
     <>
       <div
+        id="conferma"
         className={cn(
           // UX-11: SOPRA la tab bar mobile (56px + safe area), come StickyActionBar:
           // con bottom-0 la CTA finiva sotto la barra fissa (z-40).

@@ -120,3 +120,12 @@ Per modifiche ai write-path, esercita anche `e2e/tests/40-faseD-ricezione.spec.t
 - `service.attachSources(rows)` per agganciare la fonte; `listMovementsWithSources(filter)` per la pagina;
   `exportMovements(raw)` per il CSV (`/api/inventory/movements/export`, schema **stretto**, max 5.000 righe,
   `lib/csv.ts` con difesa da formula injection). Filtri: `movementsFilterSchema` / `lenientMovementsFilter`.
+
+## Ricevuta di passaggio (V5) — sola lettura
+
+- `repository.getLastPosting(orgId, 'purchase_receipt' | 'production_plan', id)` + `service.getPassageActor` danno
+  «chi ha confermato e quando» dal registro (`performed_by`, prima materie prime poi finiti). Il sistema non
+  conosce i nomi dei colleghi: `lib/passage-receipt.actorLabel` dice «da te» / «da un altro utente dell'organizzazione».
+- Il modello della ricevuta è `lib/passage-receipt.ts` (puro, testato), il rendering `components/shared/PassageReceipt.tsx`.
+  Per un nuovo passaggio aggiungi un builder lì, non un riquadro locale.
+- FEFO di produzione (066): i lotti scaduti non si consumano in automatico; il movimento resta l'intera quantità.

@@ -7,11 +7,12 @@
 //   → payload RPC → ingest_sale (atomico + idempotente, scala i finiti).
 // =============================================================================
 
-import { AuthError } from '@/lib/errors';
+import { AuthError, BusinessRuleError } from '@/lib/errors';
 import type { Json } from '@/lib/database.types';
 import { requireSession } from '@/modules/identity/service';
 import { getAdapter } from './adapters';
-import { reverseSaleSchema } from './schemas';
+import { linkSaleLinesSchema, reverseSaleSchema } from './schemas';
+import { actorLabel } from '@/lib/passage-receipt';
 import { aggregateSaleStatus, type CanonicalSale, type IngestSummary, type SaleLineStatus } from './types';
 import * as repo from './repository';
 
@@ -166,7 +167,37 @@ export async function getSaleLines(saleId: string) {
 
 export async function getSale(saleId: string) {
   const session = await requireSession();
-  return repo.getSale(session.organizationId, saleId);
+  const sale = await repo.getSale(session.organizationId, saleId);
+  return sale ? { ...sale, actor: actorLabel(sale.createdBy, session.userId) } : null;
+}
+
+/**
+ * V5 (vecchio U4) — «Collega e aggiorna» dal dettaglio vendita: le righe ancora
+ * non collegate prendono la ricetta scelta e scalano il banco per la LORO
+ * quantità (pezzi venduti). Riusa la RPC esistente relink_sale_lines (050,
+ * atomica, idempotente per riga): nessuna RPC nuova. La ricetta deve essere
+ * attiva in questa org (la RPC non lo verifica: guard qui).
+ */
+export async function linkSaleLines(raw: unknown): Promise<{ linked: number; requested: number }> {
+  const session = await requireWriter();
+  const { saleId, links } = linkSaleLinesSchema.parse(raw);
+  const [lines, recipes] = await Promise.all([
+    repo.listSaleLines(session.organizationId, saleId),
+    repo.listActiveRecipes(session.organizationId),
+  ]);
+  const recipeIds = new Set(recipes.map((r) => r.id));
+  const byId = new Map(lines.map((l) => [l.id, l]));
+  const payload: repo.RelinkLine[] = [];
+  for (const link of links) {
+    const line = byId.get(link.saleLineId);
+    if (!line) throw new BusinessRuleError('Riga non trovata in questa vendita.');
+    if (!recipeIds.has(link.recipeId)) throw new BusinessRuleError('Ricetta non trovata tra quelle attive.');
+    if (line.status === 'deducted') continue; // già collegata: idempotente
+    payload.push({ sale_line_id: line.id, recipe_id: link.recipeId, quantity: line.quantity });
+  }
+  if (payload.length === 0) return { linked: 0, requested: links.length };
+  const linked = await repo.relinkSaleLinesRpc(saleId, payload);
+  return { linked, requested: links.length };
 }
 
 export async function listUnlinkedProducts() {

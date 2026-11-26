@@ -11,6 +11,8 @@ import type { UnitOfMeasure } from '@/lib/database.types';
 import * as repo from './repository';
 import { aggregateLiveRequirements, type RecipeBomForReq, type LiveRequirement } from './requirements';
 import { computeApplyCandidates } from './template';
+import { computePlanPreflight, romeToday, type PreflightResult } from './preflight';
+import { quickProduceSummary } from './completion-report';
 import { createPlanSchema, quickProduceSchema, updatePlanSchema, saveWeekTemplateSchema } from './schemas';
 import type { ProductionPlan, ProductionPlanListItem, WeekTemplateDay, ApplyTemplateResult } from './types';
 import type { CreatePlanInput, QuickProduceInput, UpdatePlanInput } from './schemas';
@@ -230,18 +232,37 @@ export async function computePlanRequirements(
   return aggregateLiveRequirements(recipes, batchByRecipe, stockById);
 }
 
+/**
+ * V5 — cosa farà «Conferma produzione» (stesse regole della RPC 066), calcolato
+ * prima del tap: consumi per ingrediente, lotti FEFO (scaduti esclusi),
+ * eccezioni. Solo letture: non tocca il magazzino.
+ */
+export async function getPlanPreflight(planId: string): Promise<PreflightResult> {
+  const orgId = await requireOrgId();
+  const data = await repo.getPreflightData(orgId, planId);
+  return computePlanPreflight({ ...data, today: romeToday() });
+}
+
 // ---------------------------------------------------------------------------
 // Mutations
 // ---------------------------------------------------------------------------
 
-export async function createPlan(raw: unknown): Promise<ProductionPlan> {
+export async function createPlan(raw: unknown): Promise<ProductionPlan & { replayed: boolean }> {
   await requireOrgId();
   const input: CreatePlanInput = createPlanSchema.parse(raw);
   // 063: testata + righe atomiche (prima: due insert separati → piani senza righe)
+  // V5 / ADR 008: con la chiave della bozza il ritentativo non urta la data
+  // «già occupata» e non crea un secondo piano.
+  if (input.requestKey) {
+    const { id, replayed } = await repo.createPlanKeyed({
+      planDate: input.planDate, notes: input.notes || null, items: input.items, requestKey: input.requestKey,
+    });
+    return { ...(await repo.getPlanById(id)), replayed };
+  }
   const id = await repo.savePlan({
     planId: null, planDate: input.planDate, notes: input.notes || null, items: input.items,
   });
-  return repo.getPlanById(id);
+  return { ...(await repo.getPlanById(id)), replayed: false };
 }
 
 export async function updatePlan(id: string, raw: unknown): Promise<ProductionPlan> {
@@ -310,14 +331,16 @@ export async function completePlan(id: string): Promise<void> {
  * esattamente come un piano normale. NESSUN secondo write-path di scarico stock.
  * Se il completamento fallisce, il piano-bozza viene annullato (niente bozze orfane).
  */
-export async function quickProduce(raw: unknown): Promise<void> {
+export async function quickProduce(raw: unknown): Promise<{ planId: string | null; summary: string }> {
   const input: QuickProduceInput = quickProduceSchema.parse(raw);
   // 063: UNA RPC — find-or-create del piano di OGGI, +N infornate postate subito
   // (posted_batch_count). Ripetibile più volte al giorno, anche a piano completato;
   // il completamento successivo non riscarica queste infornate. Prima: un nuovo
   // piano per ogni rapida → collisione con UNIQUE(org, plan_date) dalla seconda.
-  await repo.quickProduceRpc(input.recipeId, input.batchCount);
+  const { planId, report } = await repo.quickProduceRpc(input.recipeId, input.batchCount);
+  return { planId, summary: quickProduceSummary(report) };
 }
+
 
 export async function cancelPlan(id: string): Promise<void> {
   const existing = await repo.getPlanById(id);

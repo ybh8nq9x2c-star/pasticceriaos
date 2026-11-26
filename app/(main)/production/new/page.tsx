@@ -11,14 +11,18 @@ import { listRecipes } from '@/modules/catalog/service';
 import { getPlanSuggestions } from '@/modules/production/service';
 import { getCustomerOrdersForDate } from '@/modules/customers/service';
 import { todayISODate } from '@/lib/utils';
+import { requireOrgId } from '@/modules/identity/service';
 import type { PlanDateOrder } from '@/modules/production/actions';
 import { NewPlanForm, type PlanSuggestionOption, type RecipeOption } from './NewPlanForm';
 
 export const metadata: Metadata = { title: 'Nuovo piano di produzione' };
 
-export default async function NewProductionPage() {
-  const today = todayISODate();
+export default async function NewProductionPage(props: { searchParams: Promise<{ data?: string }> }) {
+  // V5: ?data=YYYY-MM-DD dalla ricevuta di prenotazione («Pianifica il giorno del ritiro»).
+  const { data } = await props.searchParams;
+  const today = data && /^\d{4}-\d{2}-\d{2}$/.test(data) ? data : todayISODate();
 
+  const orgId = await requireOrgId();
   const [recipesRes, suggestionsRes, ordersRes] = await Promise.allSettled([
     listRecipes(true),
     getPlanSuggestions(),
@@ -52,7 +56,7 @@ export default async function NewProductionPage() {
       })),
     }));
   } else {
-    loadErrors.push('Gli ordini clienti di oggi non si sono caricati.');
+    loadErrors.push('Gli ordini clienti della data scelta non si sono caricati.');
   }
 
   return (
@@ -65,6 +69,7 @@ export default async function NewProductionPage() {
       </div>
 
       <NewPlanForm
+        orgId={orgId}
         recipes={recipes}
         suggestions={suggestions}
         initialOrders={initialOrders}

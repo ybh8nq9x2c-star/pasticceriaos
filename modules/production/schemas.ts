@@ -31,6 +31,8 @@ export const createPlanSchema = z.object({
   items: z
     .array(planItemSchema)
     .min(1, 'Aggiungi almeno una ricetta al piano'),
+  /** V5 / ADR 008: chiave della bozza; un ritentativo non crea un secondo piano. */
+  requestKey: z.string().uuid().optional().or(z.literal('')),
 });
 
 // ---------------------------------------------------------------------------

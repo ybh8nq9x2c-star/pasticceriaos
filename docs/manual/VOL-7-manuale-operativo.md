@@ -41,13 +41,18 @@
 
 - Pianifica la sera prima da **"Riparti da un piano"** (l'ultimo simile è già pronto) e aggiungi gli ordini cliente proposti.
 - Il **fabbisogno si aggiorna da solo** mentre componi: righe rosse = non ti basta → "Ordina" lì.
-- A produzione FINITA: **"Completa produzione"**. Questo è il momento in cui il sistema scala la farina e conta i cannoncini. Se non confermi: magazzino ingredienti gonfio, banco teorico vuoto, e domani l'app te lo ricorda.
+- A produzione FINITA: **"Conferma produzione eseguita"**. Questo è il momento in cui il sistema scala la farina e conta i cannoncini. Se non confermi: magazzino ingredienti gonfio, banco teorico vuoto, e domani l'app te lo ricorda.
+- **Prima del sì leggi il riquadro** (V5): quanto scala per ogni ingrediente, quali lotti usa (prima quelli che scadono prima), e le righe da decidere. «Lotto scaduto non usato» = quel lotto resta in magazzino: se è da buttare, registra lo scarto. «Non verrà scaricata · Correggi ricetta» = unità sbagliata nella ricetta: correggila prima, oppure conferma sapendo che quella riga salta. Il bottone dice cosa stai scegliendo.
+- Dopo la conferma la **ricevuta** dice chi ha confermato, cosa è sceso e salito e cosa resta da fare.
+- Squilla il telefono a metà piano? Il piano nuovo è una **bozza su questo dispositivo**: quando torni compare «Riparti dalla bozza» con la riga dove eri. Vale anche se apri «Ordina →» dal fabbisogno. Un collega su un altro telefono **non** la vede.
 
 ## 7.4 In vendita / al banco
 
 - Con il POS collegato **non devi fare niente**: gli scontrini entrano da soli, anche resi e annulli.
 - Prodotto nuovo in cassa? Comparirà come **"da collegare"**: 10 secondi sul wizard (la ricetta giusta è già suggerita), poi "Riprova" sull'evento e anche le vendite già passate si sistemano.
-- Ordine cliente ritirato → segna **Consegnato** e — finché il collegamento automatico non esiste — **registra anche la vendita** da "Registra vendita", altrimenti la torta non scala dal banco.
+- Ordine cliente ritirato → segna **Consegnato**: si apre la vendita già compilata con la ricevuta «banco non ancora scalato». **Registra la vendita**, altrimenti la torta non scala dal banco.
+- Dopo «Registra vendita» la ricevuta dice se il banco è sceso. Se legge **«banco non scalato per N righe»**: scegli la ricetta per ogni riga e premi **«Collega e aggiorna»**, sulla stessa pagina.
+- Connessione caduta mentre registri? Premi di nuovo: lo stesso scontrino (o la stessa prenotazione, lo stesso piano, lo stesso carrello) non viene registrato due volte.
 
 ## 7.5 A fine giornata (2 minuti)
 

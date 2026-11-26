@@ -443,6 +443,8 @@ export interface Database {
           status: PlanStatus;
           notes: string | null;
           completed_at: string | null;
+          /** 067 (ADR 008): chiave della richiesta di creazione. */
+          request_key: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -472,6 +474,8 @@ export interface Database {
           production_plan_id: string;
           recipe_id: string;
           batch_count: number;
+          /** 063: infornate già contabilizzate (solo RPC). */
+          posted_batch_count: number;
           notes: string | null;
           sort_order: number;
         };
@@ -1088,6 +1092,8 @@ export interface Database {
           total_amount: number | null;
           deposit_paid: number | null;
           created_by: string | null;
+          /** 067 (ADR 008): chiave della richiesta di creazione. */
+          request_key: string | null;
           created_at: string;
           updated_at: string;
         };

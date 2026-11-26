@@ -14,10 +14,11 @@ export async function createCustomerOrderAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  let created: { id: string; replayed: boolean };
   try {
     const rawItems = formData.get('items');
     const items = rawItems ? JSON.parse(rawItems as string) : [];
-    await service.createCustomerOrder({
+    created = await service.createCustomerOrder({
       customerName:  formData.get('customerName'),
       customerPhone: formData.get('customerPhone'),
       customerEmail: formData.get('customerEmail'),
@@ -26,13 +27,15 @@ export async function createCustomerOrderAction(
       notes:         formData.get('notes'),
       depositPaid:   formData.get('depositPaid') as string | null,
       items,
+      requestKey:    (formData.get('requestKey') as string | null) ?? undefined,
     });
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }
   revalidatePath('/customers');
   revalidatePath('/dashboard');
-  redirect('/customers');
+  // V5: la lista mostra la ricevuta della prenotazione appena registrata.
+  redirect(`/customers?creata=${created.id}${created.replayed ? '&gia=1' : ''}`);
 }
 
 export async function changeCustomerOrderStatusAction(

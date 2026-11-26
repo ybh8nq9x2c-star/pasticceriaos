@@ -95,9 +95,8 @@ del titolare su quali prezzi siano verificati.
 
 ## Raccomandazione
 
-**Opzione B**, in una migration dedicata. Il numero è il **primo libero al momento**: oggi la 066 è
-prenotata dall'ADR 006, ancora *proposto*, quindi questa sarebbe la **067** (o la 066 se l'ADR 006 viene
-respinto). Insieme vanno fatte la RPC `record_ingredient_price` e il guard di colonna. La UI di V4 cambia
+**Opzione B**, in una migration dedicata. Il numero è il **primo libero al momento dell'approvazione**
+(V5 ha usato la 066 e la 067; l'ADR 006, anch'esso proposto, prenderà a sua volta il primo libero). Insieme vanno fatte la RPC `record_ingredient_price` e il guard di colonna. La UI di V4 cambia
 solo in `priceOrigin`, che legge l'ultimo evento invece di confrontare i numeri. V6 («prima ricetta con
 costo») può partire anche prima, mostrando l'origine di V4.
 

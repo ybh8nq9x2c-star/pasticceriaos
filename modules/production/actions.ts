@@ -70,25 +70,35 @@ export async function ordersForPlanDateAction(date: string): Promise<OrdersForDa
   }
 }
 
+/** V5: l'esito porta l'id del piano (e se era un ritentativo già salvato). */
+export type CreatePlanState = ActionState | { status: 'success'; message?: string; planId: string; replayed: boolean };
+
 export async function createPlanAction(
-  _prev: ActionState,
+  _prev: CreatePlanState,
   formData: FormData,
-): Promise<ActionState> {
+): Promise<CreatePlanState> {
+  let plan: Awaited<ReturnType<typeof service.createPlan>>;
   try {
     const rawItems = formData.get('items');
     const items = rawItems ? JSON.parse(rawItems as string) : [];
 
-    await service.createPlan({
-      planDate: formData.get('planDate'),
-      notes:    formData.get('notes'),
+    plan = await service.createPlan({
+      planDate:   formData.get('planDate'),
+      notes:      formData.get('notes'),
       items,
+      requestKey: formData.get('requestKey') ?? undefined,
     });
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }
 
   revalidatePath('/production');
-  return { status: 'success', message: 'Piano di produzione creato.' };
+  return {
+    status: 'success',
+    message: plan.replayed ? 'Piano già salvato da questa bozza: nessun doppione.' : 'Piano di produzione creato.',
+    planId: plan.id,
+    replayed: plan.replayed,
+  };
 }
 
 export async function updatePlanAction(
@@ -115,12 +125,16 @@ export async function updatePlanAction(
   return { status: 'success', message: 'Piano aggiornato.' };
 }
 
+/** V5 (T5): l'esito porta il piano del giorno, dove si legge l'esito completo. */
+export type QuickProduceState = ActionState | { status: 'success'; message?: string; planId: string | null };
+
 export async function quickProduceAction(
-  _prev: ActionState,
+  _prev: QuickProduceState,
   formData: FormData,
-): Promise<ActionState> {
+): Promise<QuickProduceState> {
+  let res: Awaited<ReturnType<typeof service.quickProduce>>;
   try {
-    await service.quickProduce({
+    res = await service.quickProduce({
       recipeId:   formData.get('recipeId'),
       batchCount: formData.get('batchCount'),
     });
@@ -131,7 +145,8 @@ export async function quickProduceAction(
   revalidatePath('/inventory');
   revalidatePath('/inventory/movements');
   revalidatePath('/dashboard');
-  return { status: 'success', message: 'Scarico registrato: magazzino aggiornato.' };
+  revalidatePath('/production');
+  return { status: 'success', message: res.summary, planId: res.planId };
 }
 
 export async function completePlanAction(id: string): Promise<ActionState> {

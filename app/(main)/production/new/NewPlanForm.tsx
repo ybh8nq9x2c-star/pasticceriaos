@@ -7,6 +7,10 @@
 // letture dinamiche — ordini per data e fabbisogno live — passano da server
 // action tipizzate: o dati, o errore visibile con "Riprova". Mai liste vuote
 // ambigue.
+// V5: bozza su QUESTO dispositivo (ripresa dopo «Ordina →» o una telefonata),
+// conferma prima di sostituire le ricette con «Riparti», ricevuta del passaggio
+// prenotazioni → piano (proposto / inserito / già coperto), chiave di richiesta
+// (ADR 008): un ritentativo non crea un secondo piano né urta la data.
 // =============================================================================
 
 import { useEffect, useRef, useState, useTransition, useActionState } from 'react';
@@ -18,8 +22,14 @@ import {
   createPlanAction,
   ordersForPlanDateAction,
   previewRequirementsAction,
+  type CreatePlanState,
   type PlanDateOrder,
 } from '@/modules/production/actions';
+import { PassageReceipt } from '@/components/shared/PassageReceipt';
+import { DraftResumeBanner, DraftSavedNote } from '@/components/shared/DraftResume';
+import { useDeviceDraft } from '@/components/shared/useDeviceDraft';
+import { draftStorageKey, isMeaningfulPlan, isPlanDraft, type PlanDraftData } from '@/lib/device-draft';
+import { applyBookingsToPlan, bookingToPlanPassage, type PassageReceiptModel } from '@/lib/passage-receipt';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { QuantityStepper } from '@/components/ui/QuantityStepper';
 import { StickyActionBar } from '@/components/ui/StickyActionBar';
@@ -40,18 +50,21 @@ interface LiveRequirement {
   totalRequired: number;
   currentStock: number;
   shortage: number;
-  status: 'ok' | 'warn' | 'danger';
+  status: 'ok' | 'warn' | 'danger' | 'unit_incompatible';
+  excluded: { recipeId: string; quantity: number; recipeUnit: UnitOfMeasure }[];
 }
 
 let keyCounter = 0;
 
 export function NewPlanForm({
+  orgId,
   recipes,
   suggestions,
   initialOrders,
   initialDate,
   loadErrors,
 }: {
+  orgId: string;
   recipes: RecipeOption[];
   suggestions: PlanSuggestionOption[];
   initialOrders: PlanDateOrder[];
@@ -73,7 +86,45 @@ export function NewPlanForm({
   const [reqLoading, setReqLoading] = useState(false);
   const [reqError, setReqError] = useState<string | null>(null);
 
-  const [state, formAction] = useActionState(createPlanAction, IDLE_STATE);
+  const [state, formAction] = useActionState<CreatePlanState, FormData>(createPlanAction, IDLE_STATE);
+  const [notes, setNotes] = useState('');
+  const [openKey, setOpenKey] = useState<number | null>(null);
+  const [bookingPassage, setBookingPassage] = useState<PassageReceiptModel | null>(null);
+  const [confirmReplace, setConfirmReplace] = useState<PlanSuggestionOption | 'blank' | null>(null);
+
+  const draft = useDeviceDraft<PlanDraftData>({
+    kind: 'plan',
+    storageKey: draftStorageKey('plan', orgId),
+    isData: isPlanDraft,
+    isMeaningful: isMeaningfulPlan,
+  });
+  const recipeName = (id: string) => recipes.find((r) => r.id === id)?.name ?? '';
+  const openIdx = rows.findIndex((r) => r.key === openKey);
+  const openLabel = openIdx >= 0 ? `riga ${openIdx + 1}${rows[openIdx].recipeId ? ` · ${recipeName(rows[openIdx].recipeId)}` : ''}` : null;
+  const draftRows = rows.map((r) => ({ recipeId: r.recipeId, batchCount: r.batchCount, notes: r.notes }));
+  const rowsKey = JSON.stringify(draftRows);
+  useEffect(() => {
+    draft.save({ planDate, notes, rows: draftRows }, openLabel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planDate, notes, rowsKey, openLabel]);
+
+  function resumeDraft() {
+    const d = draft.resume();
+    if (!d) return;
+    const restored = d.data.rows.map((r) => ({ key: ++keyCounter, ...r }));
+    setRows(restored.length > 0 ? restored : [{ key: ++keyCounter, recipeId: '', batchCount: '1', notes: '' }]);
+    setNotes(d.data.notes);
+    if (d.data.planDate && d.data.planDate !== planDate) onDateChange(d.data.planDate);
+    const m = d.openRow?.match(/^riga (\d+)/);
+    const row = m ? restored[Number(m[1]) - 1] : undefined;
+    if (row) {
+      setOpenKey(row.key);
+      setTimeout(() => document.getElementById(`plan-row-${row.key}`)?.focus(), 50);
+    }
+  }
+
+  /** Le ricette attuali sono lavoro dell'operatore (non la riga vuota iniziale)? */
+  const hasWork = rows.some((r) => r.recipeId !== '');
 
   // Ordini clienti REALI per la data scelta: server action, errore visibile.
   function loadOrdersFor(date: string) {
@@ -101,42 +152,41 @@ export function NewPlanForm({
 
   function applySuggestion(s: PlanSuggestionOption) {
     setRows(s.items.map((it) => ({ key: ++keyCounter, recipeId: it.recipeId, batchCount: String(it.batchCount), notes: '' })));
+    setConfirmReplace(null);
+    setBookingPassage(null);
   }
   function startBlank() {
     setRows([{ key: ++keyCounter, recipeId: '', batchCount: '1', notes: '' }]);
+    setConfirmReplace(null);
+    setBookingPassage(null);
+  }
+  /** UX-15: «Riparti» sostituisce le ricette → conferma se c'è già lavoro. */
+  function askReplace(target: PlanSuggestionOption | 'blank') {
+    if (!hasWork) {
+      if (target === 'blank') startBlank();
+      else applySuggestion(target);
+      return;
+    }
+    setConfirmReplace(target);
   }
 
-  /** Aggiunge al piano le ricette degli ordini clienti (batch per coprire i pezzi). */
+  /**
+   * Aggiunge al piano le ricette degli ordini clienti (infornate per coprire i
+   * pezzi) e mostra la ricevuta del passaggio: proposto / inserito / alzato /
+   * già coperto, con le personalizzate da pianificare a mano.
+   */
   function addFromCustomerOrders() {
-    const needed = new Map<string, number>(); // recipeId -> pezzi totali
-    for (const order of customerOrders) {
-      for (const item of order.items) {
-        if (item.recipeId) {
-          needed.set(item.recipeId, (needed.get(item.recipeId) ?? 0) + item.quantity);
-        }
-      }
-    }
-    if (needed.size === 0) return;
-
-    setRows((prev) => {
-      const next = [...prev.filter((r) => r.recipeId !== '' || prev.length === 1)];
-      for (const [recipeId, pieces] of needed) {
-        const recipe = recipes.find((r) => r.id === recipeId);
-        const batches = recipe ? Math.max(1, Math.ceil(pieces / recipe.basePortions)) : 1;
-        const existing = next.find((r) => r.recipeId === recipeId);
-        if (existing) {
-          existing.batchCount = String(Math.max(parseInt(existing.batchCount) || 0, batches));
-          existing.notes = existing.notes || 'include ordini clienti';
-        } else {
-          next.push({ key: ++keyCounter, recipeId, batchCount: String(batches), notes: 'include ordini clienti' });
-        }
-      }
-      return next.filter((r) => r.recipeId !== '' || next.length === 1);
-    });
+    const outcome = applyBookingsToPlan(customerOrders, recipes, rows, () => ++keyCounter);
+    if (outcome.lines.length > 0) setRows(outcome.rows);
+    setBookingPassage(bookingToPlanPassage(outcome, customerOrders.length, new Date()));
   }
 
   useEffect(() => {
-    if (state.status === 'success') router.push('/production');
+    if (state.status === 'success' && 'planId' in state) {
+      draft.clear();
+      router.push(`/production/${state.planId}${state.replayed ? '?gia=1' : '?creato=1'}`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, router]);
 
   // FABBISOGNO LIVE: server action debounced; le risposte stale si scartano
@@ -188,6 +238,7 @@ export function NewPlanForm({
       sortOrder: i,
     }));
     formData.set('items', JSON.stringify(items));
+    formData.set('requestKey', draft.requestKey);
     formAction(formData);
   }
 
@@ -202,9 +253,23 @@ export function NewPlanForm({
           </button>
         </div>
       )}
+      {draft.pending && (
+        <DraftResumeBanner
+          savedAt={draft.pending.savedAt}
+          summary={`Piano del ${draft.pending.data.planDate} · ${draft.pending.data.rows.filter((r) => r.recipeId).length} ricette: ${draft.pending.data.rows
+            .map((r) => recipeName(r.recipeId))
+            .filter(Boolean)
+            .slice(0, 3)
+            .join(', ')}`}
+          openRow={draft.pending.openRow}
+          onResume={resumeDraft}
+          onDiscard={draft.discard}
+        />
+      )}
       {state.status === 'error' && (
         <div role="alert" className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
-          {state.error}
+          {state.error}{' '}
+          <span className="text-ink">La bozza resta su questo dispositivo: riprova, non verrà creato un secondo piano.</span>
         </div>
       )}
 
@@ -236,6 +301,8 @@ export function NewPlanForm({
             name="notes"
             rows={2}
             maxLength={2000}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
             className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary resize-none"
           />
         </div>
@@ -288,6 +355,8 @@ export function NewPlanForm({
         </div>
       ) : null}
 
+      {bookingPassage && <PassageReceipt model={bookingPassage} />}
+
       {/* Template ricorrenti: riparti da un piano sensato, non da zero */}
       {suggestions.length > 0 && (
         <div className="rounded-2xl border border-border bg-surface-2 p-4">
@@ -297,7 +366,7 @@ export function NewPlanForm({
               <button
                 key={s.kind}
                 type="button"
-                onClick={() => applySuggestion(s)}
+                onClick={() => askReplace(s)}
                 className="px-3 py-1.5 rounded-full border border-border bg-bg text-xs font-semibold text-ink hover:bg-surface-offset transition-colors"
               >
                 {s.kind === 'last' ? '↺ ' : '📅 '}
@@ -306,17 +375,36 @@ export function NewPlanForm({
             ))}
             <button
               type="button"
-              onClick={startBlank}
+              onClick={() => askReplace('blank')}
               className="px-3 py-1.5 rounded-full border border-dashed border-border text-xs font-semibold text-ink-muted hover:text-ink transition-colors"
             >
               Da capo
             </button>
           </div>
+          {confirmReplace && (
+            <div role="alert" className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-warning-light px-3 py-2 text-xs text-warning-strong">
+              <span className="flex-1 min-w-[12rem]">
+                {confirmReplace === 'blank'
+                  ? 'Ripartire da capo toglie le ricette che hai inserito.'
+                  : `Sostituire le ${rows.filter((r) => r.recipeId).length} ricette attuali con «${confirmReplace.label}»?`}
+              </span>
+              <button
+                type="button"
+                onClick={() => (confirmReplace === 'blank' ? startBlank() : applySuggestion(confirmReplace))}
+                className="min-h-[44px] rounded-lg bg-warning px-3 font-semibold text-ink"
+              >
+                Sì, sostituisci
+              </button>
+              <button type="button" onClick={() => setConfirmReplace(null)} className="min-h-[44px] px-2 font-semibold text-ink">
+                No, tieni le mie
+              </button>
+            </div>
+          )}
         </div>
       )}
 
       {/* Ricette nel piano */}
-      <div className="bg-surface-2 rounded-2xl border border-border p-6">
+      <div id="piano-ricette" className="bg-surface-2 rounded-2xl border border-border p-6 scroll-mt-24">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-base font-bold text-ink">
             Ricette <span className="text-danger">*</span>
@@ -346,6 +434,7 @@ export function NewPlanForm({
             return (
               <div
                 key={row.key}
+                onFocus={() => setOpenKey(row.key)}
                 className={`rounded-xl border p-3 sm:p-2 flex flex-wrap gap-2 items-center transition-colors ${
                   selected ? 'border-primary-soft bg-primary-light/30' : 'border-border'
                 }`}
@@ -353,6 +442,7 @@ export function NewPlanForm({
                 <span className="text-xs text-ink-muted w-5 text-center font-mono">{idx + 1}</span>
 
                 <select
+                  id={`plan-row-${row.key}`}
                   aria-label={`Ricetta riga ${idx + 1}`}
                   value={row.recipeId}
                   onChange={(e) => updateRow(row.key, 'recipeId', e.target.value)}
@@ -419,7 +509,7 @@ export function NewPlanForm({
           <div className="space-y-2">
             {requirements.map((req) => {
               const cfg =
-                req.status === 'danger'
+                req.status === 'danger' || req.status === 'unit_incompatible'
                   ? { dot: 'bg-danger', txt: 'text-danger' }
                   : req.status === 'warn'
                     ? { dot: 'bg-warning', txt: 'text-warning-strong' }
@@ -429,7 +519,11 @@ export function NewPlanForm({
                   <div className="flex items-center gap-2">
                     <span className={`w-2 h-2 rounded-full shrink-0 ${cfg.dot}`} />
                     <span className="flex-1 min-w-0 text-sm font-medium text-ink truncate">{req.ingredientName}</span>
-                    {req.shortage > 0 ? (
+                    {req.status === 'unit_incompatible' ? (
+                      <span className="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-danger-light text-danger">
+                        unità da correggere
+                      </span>
+                    ) : req.shortage > 0 ? (
                       <span className={`shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-danger-light ${cfg.txt}`}>
                         manca {req.shortage} {UNIT_LABELS[req.unit]}
                       </span>
@@ -439,6 +533,15 @@ export function NewPlanForm({
                       </span>
                     )}
                   </div>
+                  {req.excluded.length > 0 && (
+                    <p className="mt-1 pl-4 text-xs text-danger" data-testid="requirement-unit-exception">
+                      {req.excluded.map((x) => `${x.quantity} ${x.recipeUnit} in «${recipeName(x.recipeId) || 'ricetta'}»`).join(', ')}: unità non
+                      convertibile in {req.unit}, <strong>esclusa dal calcolo</strong> e non verrà scaricata alla conferma.{' '}
+                      <Link href={`/recipes/${req.excluded[0].recipeId}/edit`} className="font-semibold underline">
+                        Correggi ricetta →
+                      </Link>
+                    </p>
+                  )}
                   <div className="mt-1 flex items-center justify-between gap-3 pl-4">
                     <span className="text-xs font-mono text-ink-muted">
                       serve {req.totalRequired} {UNIT_LABELS[req.unit]} · in casa {req.currentStock} {UNIT_LABELS[req.unit]}
@@ -458,11 +561,14 @@ export function NewPlanForm({
           </div>
           {requirements.some((r) => r.shortage > 0) && (
             <p className="mt-3 text-xs text-ink-muted">
-              Gli ingredienti in rosso/giallo non bastano per questo piano: ordina prima di produrre.
+              Gli ingredienti in rosso/giallo non bastano per questo piano: ordina prima di produrre. Aprendo «Ordina →» la
+              bozza del piano resta su questo dispositivo e la ritrovi qui.
             </p>
           )}
         </div>
       )}
+
+      <DraftSavedNote savedAt={draft.savedAt} available={draft.available} />
 
       {/* CTA primaria SEMPRE visibile su mobile (niente scroll fino in fondo). */}
       <StickyActionBar>

@@ -1,0 +1,155 @@
+// =============================================================================
+// lib/device-draft.ts — V5 «bozza su questo dispositivo» (principio 3, UX-15)
+//
+// Primo passo dichiarato onestamente: la bozza vive nel localStorage del
+// browser, NON sul server. Non la vede un collega né un altro telefono, e si
+// perde se si cancellano i dati del browser. Serve a non perdere il lavoro
+// dopo una telefonata, un cambio di schermata o un «Ordina →» che esce dal form.
+//
+// Contratto puro (testato): chiave per tipo + organizzazione, versione, data di
+// salvataggio, riga aperta, chiave di richiesta per il ritentativo (ADR 008).
+// Una bozza scaduta (> maxAge) o di un altro tipo si scarta.
+// =============================================================================
+
+export type DraftKind = 'sale' | 'cart' | 'plan' | 'recipe-import';
+
+export interface DeviceDraft<T> {
+  v: 1;
+  kind: DraftKind;
+  savedAt: string; // ISO
+  /** Etichetta della riga/campo aperto quando si è salvato («riga 3 · Cornetto»). */
+  openRow: string | null;
+  /** Chiave stabile della richiesta (retry senza duplicare). */
+  requestKey: string | null;
+  data: T;
+}
+
+export const DRAFT_MAX_AGE_MS = 7 * 24 * 3600_000;
+
+/** Una bozza per tipo, organizzazione e (facoltativo) contesto (es. connessione). */
+export function draftStorageKey(kind: DraftKind, orgId: string, scope?: string): string {
+  return `bakeryos:draft:v1:${kind}:${orgId}${scope ? `:${scope}` : ''}`;
+}
+
+export function serializeDraft<T>(
+  kind: DraftKind,
+  data: T,
+  opts: { openRow?: string | null; requestKey?: string | null; now?: Date } = {},
+): string {
+  const draft: DeviceDraft<T> = {
+    v: 1,
+    kind,
+    savedAt: (opts.now ?? new Date()).toISOString(),
+    openRow: opts.openRow ?? null,
+    requestKey: opts.requestKey ?? null,
+    data,
+  };
+  return JSON.stringify(draft);
+}
+
+/**
+ * Legge una bozza in modo difensivo: JSON rotto, tipo diverso, versione
+ * sconosciuta, troppo vecchia o dati non validi ⇒ null (mai un'eccezione).
+ */
+export function parseDraft<T>(
+  raw: string | null,
+  kind: DraftKind,
+  isData: (x: unknown) => x is T,
+  now: Date = new Date(),
+  maxAgeMs: number = DRAFT_MAX_AGE_MS,
+): DeviceDraft<T> | null {
+  if (!raw) return null;
+  let obj: unknown;
+  try {
+    obj = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!obj || typeof obj !== 'object') return null;
+  const d = obj as Partial<DeviceDraft<unknown>>;
+  if (d.v !== 1 || d.kind !== kind || typeof d.savedAt !== 'string') return null;
+  const saved = Date.parse(d.savedAt);
+  if (!Number.isFinite(saved) || now.getTime() - saved > maxAgeMs) return null;
+  if (!isData(d.data)) return null;
+  return {
+    v: 1,
+    kind,
+    savedAt: d.savedAt,
+    openRow: typeof d.openRow === 'string' ? d.openRow : null,
+    requestKey: typeof d.requestKey === 'string' ? d.requestKey : null,
+    data: d.data,
+  };
+}
+
+/** Chiave di richiesta nuova (UUID v4) — una per bozza. */
+export function newRequestKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  // fallback (ambienti senza randomUUID): v4 da getRandomValues
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+// ── validatori dei dati per tipo (forma minima, niente fiducia nel browser) ──
+
+const isStr = (x: unknown): x is string => typeof x === 'string';
+const isArr = Array.isArray;
+
+export interface SaleDraftData {
+  externalSaleId: string;
+  soldAt: string;
+  notes: string;
+  lines: { externalProductRef: string; recipeId: string; quantity: string; unitPrice: string }[];
+}
+export function isSaleDraft(x: unknown): x is SaleDraftData {
+  const d = x as SaleDraftData;
+  return (
+    !!d && isStr(d.externalSaleId) && isStr(d.soldAt) && isStr(d.notes) && isArr(d.lines) &&
+    d.lines.every((l) => l && isStr(l.externalProductRef) && isStr(l.recipeId) && isStr(l.quantity) && isStr(l.unitPrice))
+  );
+}
+
+export interface PlanDraftData {
+  planDate: string;
+  notes: string;
+  rows: { recipeId: string; batchCount: string; notes: string }[];
+}
+export function isPlanDraft(x: unknown): x is PlanDraftData {
+  const d = x as PlanDraftData;
+  return (
+    !!d && isStr(d.planDate) && isStr(d.notes) && isArr(d.rows) &&
+    d.rows.every((r) => r && isStr(r.recipeId) && isStr(r.batchCount) && isStr(r.notes))
+  );
+}
+
+export interface CartDraftData {
+  qty: Record<string, string>;
+  notes: string;
+}
+export function isCartDraft(x: unknown): x is CartDraftData {
+  const d = x as CartDraftData;
+  return !!d && isStr(d.notes) && !!d.qty && typeof d.qty === 'object' && !isArr(d.qty) && Object.values(d.qty).every(isStr);
+}
+
+/** La revisione import è un albero ricco: si valida la forma esterna. */
+export interface ImportDraftData {
+  recipes: { name: string; ingredients: unknown[] }[];
+}
+export function isImportDraft(x: unknown): x is ImportDraftData {
+  const d = x as ImportDraftData;
+  return !!d && isArr(d.recipes) && d.recipes.every((r) => r && isStr(r.name) && isArr(r.ingredients));
+}
+
+/** Bozza «vuota» = niente da riprendere (non si propone la ripresa). */
+export function isMeaningfulSale(d: SaleDraftData): boolean {
+  return d.lines.some((l) => l.externalProductRef.trim() !== '') || d.notes.trim() !== '';
+}
+export function isMeaningfulCart(d: CartDraftData): boolean {
+  return Object.values(d.qty).some((v) => (parseFloat(v.replace(',', '.')) || 0) > 0) || d.notes.trim() !== '';
+}
+export function isMeaningfulPlan(d: PlanDraftData): boolean {
+  return d.rows.some((r) => r.recipeId !== '') || d.notes.trim() !== '';
+}

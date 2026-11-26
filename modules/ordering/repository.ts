@@ -283,3 +283,19 @@ function toOrder(row: any): PurchaseOrder {
     totalAmount,
   };
 }
+
+/**
+ * V5 — versione corrente del link portale del fornitore (032/063). Serve a
+ * firmare il link al singolo ordine nell'email SENZA ruotarla (nessuna revoca).
+ */
+export async function getSupplierPortalVersion(orgId: string, supplierId: string): Promise<number | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('suppliers')
+    .select('portal_token_version')
+    .eq('organization_id', orgId)
+    .eq('id', supplierId)
+    .maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return data ? Number(data.portal_token_version ?? 1) : null;
+}

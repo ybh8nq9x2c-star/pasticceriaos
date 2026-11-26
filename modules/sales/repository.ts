@@ -222,7 +222,7 @@ export async function getSale(orgId: string, saleId: string): Promise<SaleView |
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('sales')
-    .select('id, external_sale_id, source, sold_at, status, total_amount, sale_lines(count)')
+    .select('id, external_sale_id, source, sold_at, status, total_amount, created_by, created_at, sale_lines(count)')
     .eq('organization_id', orgId)
     .eq('id', saleId)
     .maybeSingle();
@@ -235,6 +235,8 @@ export async function getSale(orgId: string, saleId: string): Promise<SaleView |
     sold_at: string;
     status: string;
     total_amount: number | null;
+    created_by: string | null;
+    created_at: string;
     sale_lines: { count: number }[];
   };
   return {
@@ -245,6 +247,8 @@ export async function getSale(orgId: string, saleId: string): Promise<SaleView |
     status: row.status,
     totalAmount: row.total_amount,
     lineCount: row.sale_lines?.[0]?.count ?? 0,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
   };
 }
 

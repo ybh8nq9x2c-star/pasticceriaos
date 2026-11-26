@@ -29,3 +29,12 @@ export type ManualSaleInput = z.infer<typeof manualSaleSchema>;
 export const reverseSaleSchema = z.object({
   saleId: z.string().uuid(),
 });
+
+/** V5 — «Collega e aggiorna»: righe non collegate di una vendita → ricetta. */
+export const linkSaleLinesSchema = z.object({
+  saleId: z.string().uuid(),
+  links: z
+    .array(z.object({ saleLineId: z.string().uuid(), recipeId: z.string().uuid() }))
+    .min(1, 'Scegli almeno una ricetta da collegare')
+    .max(200),
+});

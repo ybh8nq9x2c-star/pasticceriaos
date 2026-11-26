@@ -1,16 +1,29 @@
 'use client';
 
-import { useRef, useState, useActionState } from 'react';
+// =============================================================================
+// <OrderComposer> — carrello dell'ordine condiviso (marketplace).
+// V5: bozza su QUESTO dispositivo (quantità + note + riga aperta) con punto di
+// ripresa; la chiave d'idempotenza (051) vive nella bozza, quindi un retry
+// dopo una risposta persa restituisce lo stesso ordine invece di duplicarlo.
+// La bozza si chiude sul dettaglio ordine dopo l'esito positivo (redirect).
+// =============================================================================
+
+import { useEffect, useState, useActionState } from 'react';
 import { IDLE_STATE } from '@/lib/utils';
 import { placeOrderAction } from '@/modules/marketplace/actions';
 import type { CatalogItem } from '@/modules/marketplace/types';
+import { DraftResumeBanner, DraftSavedNote } from '@/components/shared/DraftResume';
+import { useDeviceDraft } from '@/components/shared/useDeviceDraft';
+import { draftStorageKey, isCartDraft, isMeaningfulCart, type CartDraftData } from '@/lib/device-draft';
 
 export function OrderComposer({
+  orgId,
   connectionId,
   catalog,
   initialQty,
   fromDraftId,
 }: {
+  orgId: string;
   connectionId: string;
   catalog: CatalogItem[];
   /** Prefill quantità (conversione bozza → ordine condiviso). */
@@ -20,7 +33,31 @@ export function OrderComposer({
 }) {
   const [state, formAction] = useActionState(placeOrderAction, IDLE_STATE);
   const [qty, setQty] = useState<Record<string, string>>(initialQty ?? {});
-  const idem = useRef<string>(typeof crypto !== 'undefined' ? crypto.randomUUID() : Math.random().toString(36));
+  const [notes, setNotes] = useState('');
+  const [openItem, setOpenItem] = useState<string | null>(null);
+  const draft = useDeviceDraft<CartDraftData>({
+    kind: 'cart',
+    storageKey: draftStorageKey('cart', orgId, connectionId),
+    isData: isCartDraft,
+    isMeaningful: isMeaningfulCart,
+  });
+  const openLabel = openItem ? catalog.find((i) => i.id === openItem)?.name ?? null : null;
+  const qtyKey = JSON.stringify(qty);
+  useEffect(() => {
+    draft.save({ qty, notes }, openLabel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qtyKey, notes, openLabel]);
+
+  function resumeDraft() {
+    const d = draft.resume();
+    if (!d) return;
+    // solo SKU ancora a catalogo: un prodotto tolto dal fornitore non torna
+    const known = new Set(catalog.map((i) => i.id));
+    setQty(Object.fromEntries(Object.entries(d.data.qty).filter(([id]) => known.has(id))));
+    setNotes(d.data.notes);
+    const item = d.openRow ? catalog.find((i) => i.name === d.openRow) : undefined;
+    if (item) setTimeout(() => document.getElementById(`qty-m-${item.id}`)?.focus(), 50);
+  }
 
   const num = (v: string | undefined) => parseFloat((v ?? '0').replace(',', '.')) || 0;
   const total = catalog.reduce((s, i) => s + num(qty[i.id]) * Number(i.unitPrice ?? 0), 0);
@@ -32,7 +69,7 @@ export function OrderComposer({
       .map((i) => ({ catalogItemId: i.id, quantity: qty[i.id] }));
     formData.set('lines', JSON.stringify(lines));
     formData.set('connectionId', connectionId);
-    formData.set('idempotencyKey', idem.current);
+    formData.set('idempotencyKey', draft.requestKey);
     if (fromDraftId) formData.set('fromDraftId', fromDraftId);
     return formAction(formData);
   }
@@ -43,14 +80,25 @@ export function OrderComposer({
 
   return (
     <form action={handleSubmit} className="space-y-4">
+      {draft.pending && (
+        <DraftResumeBanner
+          savedAt={draft.pending.savedAt}
+          summary={`${Object.values(draft.pending.data.qty).filter((v) => (parseFloat(v.replace(',', '.')) || 0) > 0).length} prodotti con quantità`}
+          openRow={draft.pending.openRow}
+          onResume={resumeDraft}
+          onDiscard={draft.discard}
+        />
+      )}
       {state.status === 'error' && (
-        <p role="alert" className="text-sm text-danger">{state.error}</p>
+        <p role="alert" className="text-sm text-danger">
+          {state.error} Il carrello resta su questo dispositivo: riprova, l&apos;ordine non verrà inviato due volte.
+        </p>
       )}
 
       {/* Mobile: one tappable card per product with a large quantity field */}
       <ul className="md:hidden space-y-2">
         {catalog.map((i) => (
-          <li key={i.id} className="bg-surface-2 rounded-xl border border-border p-3 flex items-center gap-3">
+          <li key={i.id} onFocus={() => setOpenItem(i.id)} className="bg-surface-2 rounded-xl border border-border p-3 flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="font-medium leading-tight truncate">{i.name}{i.sku ? <span className="text-ink-muted"> · {i.sku}</span> : null}</p>
               <p className="text-xs text-ink-muted mt-0.5">{i.unitPrice != null ? `${i.unitPrice} € / ${i.unit}` : `— / ${i.unit}`}</p>
@@ -74,7 +122,7 @@ export function OrderComposer({
           </thead>
           <tbody>
             {catalog.map((i) => (
-              <tr key={i.id} className="border-t border-divider">
+              <tr key={i.id} onFocus={() => setOpenItem(i.id)} className="border-t border-divider">
                 <td className="px-4 py-3 font-medium">{i.name}{i.sku ? <span className="text-ink-muted"> · {i.sku}</span> : null}</td>
                 <td className="px-4 py-3 text-right">{i.unitPrice != null ? `${i.unitPrice} €` : '—'}</td>
                 <td className="px-4 py-2 text-right">
@@ -91,8 +139,10 @@ export function OrderComposer({
 
       <div>
         <label htmlFor="order-notes" className="block text-xs text-ink-muted mb-1">Note (opz.)</label>
-        <textarea id="order-notes" name="notes" rows={2} className="w-full rounded-xl border border-border px-3 py-2.5 text-base sm:text-sm resize-none" />
+        <textarea id="order-notes" name="notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full rounded-xl border border-border px-3 py-2.5 text-base sm:text-sm resize-none" />
       </div>
+
+      <DraftSavedNote savedAt={draft.savedAt} available={draft.available} />
 
       {/* Action bar: sticky just above the mobile tab bar, static on desktop */}
       <div

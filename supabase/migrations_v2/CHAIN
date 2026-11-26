@@ -70,3 +70,5 @@
 063_daily_use_fixes.sql
 064_marketplace_line_snapshot_guard.sql
 065_dispatch_retry_nightly_check.sql
+066_fefo_skip_expired_lots.sql
+067_request_key_plan_booking.sql

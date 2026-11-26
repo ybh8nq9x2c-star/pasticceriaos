@@ -26,8 +26,12 @@ export interface PlanCompletionReport {
     unit: string;
     lots: { lotNumber: string | null; expiryDate: string; quantity: number; unit: string }[];
     untrackedQuantity: number;
+    /** 066: lotti scaduti con residuo NON usati (vuoto per esiti precedenti). */
+    expiredLotsSkipped: { lotNumber: string | null; expiryDate: string; quantityRemaining: number; unit: string }[];
   }[];
   skipped: {
+    /** null per esiti senza recipe_id. */
+    recipeId: string | null;
     recipeName: string;
     ingredientName: string;
     quantity: number;

@@ -6,7 +6,8 @@
 import { requireOrgId } from '@/modules/identity/service';
 import { createClient } from '@/lib/supabase/server';
 import { BusinessRuleError, mapSupabaseError, NotFoundError } from '@/lib/errors';
-import { dispatchOrderToSupplier } from '@/lib/order-dispatch';
+import { buildPortalOrderUrl, dispatchOrderToSupplier, shouldIncludePortalLink } from '@/lib/order-dispatch';
+import { generateSupplierToken, isPortalConfigured } from '@/lib/supplier-token';
 import { getLowStockAlerts } from '@/modules/inventory/service';
 import { listIngredients } from '@/modules/catalog/service';
 import * as repo from './repository';
@@ -159,12 +160,31 @@ export async function updateOrder(id: string, raw: unknown): Promise<PurchaseOrd
  * record_order_dispatch (063: chiude solo l'invio ancora pendente con quell'id).
  * Condiviso da primo invio (begin_order_dispatch) e «Riprova» (retry_order_dispatch).
  */
+/**
+ * V5 — link al singolo ordine del portale per l'email (null se non va incluso).
+ * Firma con la versione CORRENTE (nessuna rotazione, nessuna revoca). Un errore
+ * qui non blocca mai l'invio: l'email parte senza link.
+ */
+async function portalOrderUrlFor(order: PurchaseOrder): Promise<string | null> {
+  try {
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+    const version = await repo.getSupplierPortalVersion(order.organizationId, order.supplierId);
+    if (!shouldIncludePortalLink({ portalConfigured: isPortalConfigured(), appUrl, tokenVersion: version })) return null;
+    const token = await generateSupplierToken(order.supplierId, order.organizationId, version as number);
+    return buildPortalOrderUrl(appUrl as string, token, order.id);
+  } catch {
+    return null;
+  }
+}
+
 async function sendAndRecordDispatch(
   order: PurchaseOrder,
   dispatchId: string,
 ): Promise<DispatchOutcome> {
   const supabase = await createClient();
+  const portalOrderUrl = await portalOrderUrlFor(order);
   const dispatch = await dispatchOrderToSupplier({
+    portalOrderUrl,
     orderId:       order.id,
     dispatchId,
     supplierName:  order.supplierName,

@@ -14,7 +14,10 @@ import { ReceiptLinesPanel } from './ReceiptLinesPanel';
 import { CompleteReceiptBar } from './CompleteReceiptBar';
 import { AttachDocumentForm, CaptureEntries, NewReceiptForm } from './NewReceiptForms';
 import { ReceiptDraftProvider } from './ReceiptDraftContext';
-import { partitionForReview } from '@/modules/goods-receipts/review';
+import { orderLineResidual, partitionForReview } from '@/modules/goods-receipts/review';
+import { getPassageActor } from '@/modules/inventory/service';
+import { receiptPassage } from '@/lib/passage-receipt';
+import { PassageReceipt } from '@/components/shared/PassageReceipt';
 import * as service from '@/modules/goods-receipts/service';
 import {
   RECEIPT_STATUS_BADGE,
@@ -265,6 +268,42 @@ export async function ReceiptDetailView({
   const review = partitionForReview(receipt.lines, new Map(catalog.map((p) => [p.id, p.unit] as const)));
   const doc = receipt.sourceDocument;
   const archived = !!doc?.storagePath;
+  // V5 — ricevuta di passaggio: cosa è entrato, cosa resta (residuo per riga
+  // d'ordine con review.orderLineResidual), ordine avanzato, chi ha confermato.
+  const hasPosted = receipt.lines.some((l) => l.qtyPosted > 0);
+  const posting = hasPosted ? await getPassageActor('purchase_receipt', receipt.id).catch(() => null) : null;
+  const passage = receiptPassage(
+    {
+      receiptId: receipt.id,
+      status: receipt.status,
+      completedAt: receipt.completedAt,
+      purchaseOrderId: receipt.purchaseOrderId,
+      lines: receipt.lines.map((l) => ({
+        name: l.productName ?? l.rawProductName,
+        qtyExpected: l.qtyExpected,
+        qtyReceived: l.qtyReceived,
+        qtyPosted: l.qtyPosted,
+        unit: l.unit,
+        orderLineItemId: l.orderLineItemId,
+      })),
+      orderResiduals: Object.values(receipt.orderLines).map((ol) => {
+        const group = receipt.lines.filter((l) => l.orderLineItemId === ol.id);
+        const res = orderLineResidual(ol, group);
+        const first = group[0];
+        return {
+          name: first ? (first.productName ?? first.rawProductName) : 'Riga d\u2019ordine',
+          stillToReceive: res ? res.stillToReceive : null,
+          unit: ol.unit,
+        };
+      }),
+      actor: posting?.actor ?? null,
+      postedAt: posting?.at ?? null,
+      ordersHref: mode === 'bakery' ? (id) => `/orders/${id}` : undefined,
+      movementsHref: mode === 'bakery' ? '/inventory/movements?tipo=purchase_receipt' : undefined,
+      receiptHref: `${base}/${receipt.id}`,
+    },
+    new Date(),
+  );
   const lastSaved = new Date(receipt.updatedAt).toLocaleString('it-IT', {
     day: '2-digit',
     month: '2-digit',
@@ -296,6 +335,8 @@ export async function ReceiptDetailView({
           </Badge>
         }
       />
+
+      {passage && <PassageReceipt model={passage} />}
 
       {/* V2 — ricevuta di acquisizione: cosa è salvato, cosa c'è da verificare,
           e l'esito di archiviazione SEPARATO (il ricevimento esiste comunque). */}

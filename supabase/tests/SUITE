@@ -16,3 +16,5 @@ pos_binding.test.sql
 daily_use.test.sql
 marketplace_line_snapshot.test.sql
 dispatch_retry_nightly_check.test.sql
+fefo_expired_lots.test.sql
+request_key_idempotency.test.sql

@@ -24,6 +24,7 @@ import { collectReferences, movementSource, type MovementSourceInput, type WithS
 import { z } from 'zod';
 import { stockAnswer, splitBatches, plannedUse, finishedFuture, romeToday } from './answer';
 import { expectedStock } from '@/lib/fact-state';
+import { actorLabel } from '@/lib/passage-receipt';
 import { listOpenOrderLines } from '@/modules/ordering/service';
 import type { CreateMovementInput, UpdateThresholdInput, AdjustStockInput,
   RecordFinishedGoodsWasteInput, InitialStockInput, CreateBatchInput } from './schemas';
@@ -450,4 +451,19 @@ export async function getFinishedAnswer(rawId: unknown, now = new Date()): Promi
     todayReadFailed: todayRow === null,
     future: reservations && planned ? finishedFuture(reservations, planned, today) : null,
   };
+}
+
+/**
+ * V5 — «chi ha confermato e quando» per la ricevuta di passaggio, dal registro.
+ * null = lettura non riuscita o nessun movimento (la ricevuta lo dichiara).
+ */
+export async function getPassageActor(
+  referenceType: 'purchase_receipt' | 'production_plan',
+  rawId: unknown,
+): Promise<{ actor: string | null; at: string } | null> {
+  const session = await requireSession();
+  const id = z.string().uuid().parse(rawId);
+  const row = await soft(repo.getLastPosting(session.organizationId, referenceType, id));
+  if (!row) return null;
+  return { actor: actorLabel(row.performedBy, session.userId), at: row.createdAt };
 }

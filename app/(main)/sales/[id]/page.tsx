@@ -9,7 +9,10 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
-import { getSale, getSaleLines } from '@/modules/sales/service';
+import { getSale, getSaleLines, listLinkableRecipes } from '@/modules/sales/service';
+import { salePassage } from '@/lib/passage-receipt';
+import { PassageReceipt } from '@/components/shared/PassageReceipt';
+import { LinkSaleLinesForm } from './LinkSaleLinesForm';
 import type { SaleLineStatus } from '@/modules/sales/types';
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 
@@ -26,10 +29,35 @@ const dateFmt = new Intl.DateTimeFormat('it-IT', {
   day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
 });
 
-export default async function SaleDetailPage(props: { params: Promise<{ id: string }> }) {
+export default async function SaleDetailPage(props: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ registrata?: string }>;
+}) {
   const params = await props.params;
+  const { registrata } = await props.searchParams;
   const [sale, lines] = await Promise.all([getSale(params.id), getSaleLines(params.id)]);
   if (!sale) notFound();
+
+  // V5 — ricevuta di passaggio: prodotti scalati, righe da collegare, chi ha
+  // registrato. Sempre visibile se resta qualcosa da collegare; dopo la
+  // registrazione (?registrata=1) anche quando è tutto scalato.
+  const unlinked = lines.filter((l) => l.status !== 'deducted');
+  const showPassage = registrata === '1' || unlinked.length > 0;
+  const passage = showPassage
+    ? salePassage(
+        {
+          saleId: sale.id,
+          externalSaleId: sale.externalSaleId,
+          createdAt: sale.createdAt ?? null,
+          actor: sale.actor,
+          deducted: lines.filter((l) => l.status === 'deducted').map((l) => ({ productName: l.productName, quantity: l.quantity, recipeName: l.recipeName })),
+          unlinked: unlinked.map((l) => ({ productName: l.productName, quantity: l.quantity })),
+        },
+        new Date(),
+      )
+    : null;
+  const canLink = unlinked.length > 0 && sale.status !== 'reversed' && sale.status !== 'void';
+  const recipes = canLink ? await listLinkableRecipes().catch(() => []) : [];
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto">
@@ -45,16 +73,21 @@ export default async function SaleDetailPage(props: { params: Promise<{ id: stri
         </p>
       </div>
 
+      {passage && <PassageReceipt model={passage} className="mb-4" />}
+      {canLink && (
+        <div className="mb-4">
+          <LinkSaleLinesForm
+            saleId={sale.id}
+            lines={unlinked.map((l) => ({ id: l.id, productName: l.productName, quantity: l.quantity }))}
+            recipes={recipes}
+          />
+        </div>
+      )}
+
       <p className="text-sm text-ink-muted mb-3">
         Ogni riga indica la <strong>ricetta</strong> da cui è stato scalato il banco. Se non è quella giusta,
         correggi il collegamento in <Link href="/sales/pos#mappatura" className="text-primary underline">Cassa → Collega i prodotti</Link>.
       </p>
-      {lines.some((l) => l.status === 'unlinked') && (
-        <p className="mb-3 rounded-xl border border-warning-soft bg-warning-light/50 px-4 py-2.5 text-sm text-ink">
-          Scontrino registrato. Per {lines.filter((l) => l.status === 'unlinked').length === 1 ? 'una riga' : 'alcune righe'} il
-          banco non è stato scalato: collega il prodotto.
-        </p>
-      )}
 
       <div className="overflow-hidden rounded-2xl border border-border">
         {/* Mobile: card per riga — prodotto, qtà, ricetta, stato */}

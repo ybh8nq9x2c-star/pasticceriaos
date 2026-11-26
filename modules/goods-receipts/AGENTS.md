@@ -61,6 +61,13 @@ Annullamento consentito solo se nessuna riga ha `qty_posted > 0` (altrimenti ser
 | `review.ts` | V2: eccezioni prima del carico (`partitionForReview`), residuo per riga d'ordine, «Tutta la riga». Puro, testato; stessa semantica per UI e service. |
 | `ddt-merge.ts` | V2: PDF caricato su una sessione d'ordine → righe attese, senza righe parallele. Puro, testato. |
 
+## Ricevuta di passaggio (V5)
+
+`ReceiptViews.ReceiptDetailView` mostra la ricevuta (`lib/passage-receipt.receiptPassage`) appena una riga ha
+`qty_posted > 0`: entrato, residuo per riga d'ordine **calcolato con `review.orderLineResidual`** (non duplicarlo),
+righe in bozza non contabilizzate, ordine avanzato, chi ha confermato (registro movimenti). È derivata dal dato:
+resta visibile a ogni riapertura.
+
 ## ⚠️ Trappole runtime (già costate deploy)
 
 - **Node 22 obbligatorio** (minimo tecnico Node 20). `pdf-text.ts` riceve un `File` (global

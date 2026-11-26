@@ -8,6 +8,8 @@
 import type { Metadata } from 'next';
 import { listLinkableRecipes } from '@/modules/sales/service';
 import { getCustomerOrder } from '@/modules/customers/service';
+import { requireOrgId } from '@/modules/identity/service';
+import { bookingDeliveryPassage, type PassageReceiptModel } from '@/lib/passage-receipt';
 import { RecordSaleForm, type InitialSaleLine } from './RecordSaleForm';
 
 export const metadata: Metadata = { title: 'Registra vendita' };
@@ -18,12 +20,14 @@ export default async function NewSalePage(
   }
 ) {
   const searchParams = await props.searchParams;
-  const recipes = await listLinkableRecipes();
+  const [recipes, orgId] = await Promise.all([listLinkableRecipes(), requireOrgId()]);
 
   // Prefill dal ritiro (P0-C): best-effort — se l'ordine non è leggibile il
   // form resta usabile vuoto, mai un errore che blocca la vendita.
   let initialLines: InitialSaleLine[] | undefined;
   let contextBanner: string | undefined;
+  let originPassage: PassageReceiptModel | null = null;
+  let initialNotes = '';
   if (searchParams.ordine) {
     try {
       const order = await getCustomerOrder(searchParams.ordine);
@@ -35,6 +39,20 @@ export default async function NewSalePage(
           unitPrice: '',
         }));
         contextBanner = `Ritiro di ${order.customerName}: confermando, questi pezzi vengono scalati dal banco. Se non devi registrare la vendita, premi Annulla (il "consegnato" resta).`;
+        // V5 — ricevuta del passaggio prenotazione → consegna.
+        if (order.status === 'delivered') {
+          originPassage = bookingDeliveryPassage(
+            {
+              customerName: order.customerName,
+              deliveredAt: null,
+              itemsCount: order.items.length,
+              unlinkedItems: order.items.filter((i) => !i.recipeId).length,
+              actor: null,
+            },
+            new Date(),
+          );
+        }
+        initialNotes = `Ritiro prenotazione di ${order.customerName}`;
       }
     } catch {
       // ordine non trovato/leggibile → form vuoto, nessun blocco
@@ -43,6 +61,10 @@ export default async function NewSalePage(
 
   return (
     <RecordSaleForm
+      orgId={orgId}
+      originPassage={originPassage}
+      draftScope={searchParams.ordine}
+      initialNotes={initialNotes}
       recipes={recipes}
       initialLines={initialLines}
       contextBanner={contextBanner}

@@ -8,6 +8,8 @@ import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import { toCompletionReport } from './completion-report';
 import type { ProductionPlan, ProductionPlanListItem, ProductionPlanItem, PlanStatus, WeekTemplateItem } from './types';
 import type { CreatePlanInput, UpdatePlanInput, PlanItemInput, SaveWeekTemplateInput } from './schemas';
+import type { PreflightBomLine, PreflightItem, PreflightLot } from './preflight';
+import type { UnitOfMeasure } from '@/lib/database.types';
 
 // ---------------------------------------------------------------------------
 // Production Plans
@@ -86,14 +88,137 @@ export async function savePlan(args: {
   return data as unknown as string;
 }
 
-/** Produzione rapida sul piano del giorno (RPC quick_produce, 063). */
-export async function quickProduceRpc(recipeId: string, batchCount: number): Promise<void> {
+/**
+ * V5 — letture per il preflight della conferma (modules/production/preflight.ts):
+ * righe con infornate già postate, resa, distinta base, saldi e lotti attivi.
+ * Solo SELECT con client di sessione (RLS) + filtro org esplicito.
+ */
+export async function getPreflightData(orgId: string, planId: string): Promise<{
+  items: PreflightItem[];
+  bomByRecipe: Map<string, PreflightBomLine[]>;
+  stockById: Map<string, number>;
+  lotsByProduct: Map<string, PreflightLot[]>;
+}> {
   const supabase = await createClient();
-  const { error } = await supabase.rpc('quick_produce' as never, {
+  const { data: rows, error } = await supabase
+    .from('production_plan_items')
+    .select('recipe_id, batch_count, posted_batch_count, production_plans!inner(organization_id), recipes(name, base_portions, yield_quantity, recipe_ingredients(quantity, unit, ingredient_products(id, name, unit)))')
+    .eq('production_plan_id', planId)
+    .eq('production_plans.organization_id', orgId);
+  if (error) throw mapSupabaseError(error);
+
+  type Row = {
+    recipe_id: string;
+    batch_count: number;
+    posted_batch_count: number | null;
+    recipes: {
+      name: string;
+      base_portions: number;
+      yield_quantity: number | null;
+      recipe_ingredients: { quantity: number; unit: UnitOfMeasure; ingredient_products: { id: string; name: string; unit: UnitOfMeasure } | null }[];
+    } | null;
+  };
+  const items: PreflightItem[] = [];
+  const bomByRecipe = new Map<string, PreflightBomLine[]>();
+  for (const raw of (rows ?? []) as unknown as Row[]) {
+    items.push({
+      recipeId: raw.recipe_id,
+      recipeName: raw.recipes?.name ?? 'Ricetta',
+      batchCount: Number(raw.batch_count),
+      postedBatchCount: Number(raw.posted_batch_count ?? 0),
+      outputPerBatch: Number(raw.recipes?.yield_quantity ?? raw.recipes?.base_portions ?? 0),
+    });
+    bomByRecipe.set(
+      raw.recipe_id,
+      (raw.recipes?.recipe_ingredients ?? []).map((ri) => ({
+        quantity: Number(ri.quantity),
+        unit: ri.unit,
+        product: ri.ingredient_products,
+      })),
+    );
+  }
+
+  const productIds = [...new Set([...bomByRecipe.values()].flat().map((l) => l.product?.id).filter((x): x is string => !!x))];
+  const stockById = new Map<string, number>();
+  const lotsByProduct = new Map<string, PreflightLot[]>();
+  if (productIds.length === 0) return { items, bomByRecipe, stockById, lotsByProduct };
+
+  const [{ data: levels, error: lvlErr }, { data: lots, error: lotErr }] = await Promise.all([
+    supabase
+      .from('inventory_levels')
+      .select('ingredient_product_id, current_quantity')
+      .eq('organization_id', orgId)
+      .in('ingredient_product_id', productIds),
+    supabase
+      .from('ingredient_batches')
+      .select('id, ingredient_product_id, lot_number, expiry_date, quantity_remaining, unit, received_at')
+      .eq('organization_id', orgId)
+      .eq('is_active', true)
+      .gt('quantity_remaining', 0)
+      .in('ingredient_product_id', productIds)
+      .order('expiry_date', { ascending: true })
+      .limit(2000),
+  ]);
+  if (lvlErr) throw mapSupabaseError(lvlErr);
+  if (lotErr) throw mapSupabaseError(lotErr);
+  for (const l of levels ?? []) stockById.set(l.ingredient_product_id as string, Number(l.current_quantity));
+  for (const b of lots ?? []) {
+    const list = lotsByProduct.get(b.ingredient_product_id) ?? [];
+    list.push({
+      id: b.id,
+      lotNumber: b.lot_number,
+      expiryDate: b.expiry_date,
+      quantityRemaining: Number(b.quantity_remaining),
+      unit: b.unit,
+      receivedAt: b.received_at,
+    });
+    lotsByProduct.set(b.ingredient_product_id, list);
+  }
+  return { items, bomByRecipe, stockById, lotsByProduct };
+}
+
+/**
+ * V5 / ADR 008 — creazione con chiave di richiesta (067): lo stesso tentativo
+ * ripetuto non crea un secondo piano (replayed = true, stesso id).
+ */
+export async function createPlanKeyed(args: {
+  planDate: string;
+  notes: string | null;
+  items: CreatePlanInput['items'];
+  requestKey: string;
+}): Promise<{ id: string; replayed: boolean }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('save_production_plan' as never, {
+    p_plan_id: null,
+    p_plan_date: args.planDate,
+    p_notes: args.notes,
+    p_items: args.items.map((item, idx) => ({
+      recipe_id: item.recipeId,
+      batch_count: item.batchCount,
+      notes: item.notes || null,
+      sort_order: item.sortOrder ?? idx,
+    })),
+    p_request_key: args.requestKey,
+  } as never);
+  if (error) throw mapSupabaseError(error);
+  const res = data as unknown as { id: string; replayed: boolean };
+  return { id: res.id, replayed: !!res.replayed };
+}
+
+/** Produzione rapida sul piano del giorno (RPC quick_produce, 063). */
+export async function quickProduceRpc(
+  recipeId: string,
+  batchCount: number,
+): Promise<{ planId: string | null; report: ReturnType<typeof toCompletionReport> }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('quick_produce' as never, {
     p_recipe_id: recipeId,
     p_batch_count: batchCount,
   } as never);
   if (error) throw mapSupabaseError(error);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const raw = data as any;
+  return { planId: raw?.plan_id ? String(raw.plan_id) : null, report: toCompletionReport(raw) };
 }
 
 export async function patchPlan(

@@ -7,7 +7,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getPlan } from '@/modules/production/service';
+import { getPlan, getPlanPreflight } from '@/modules/production/service';
+import { PreflightExceptions } from '@/components/production/PreflightSummary';
 import { getIngredientRequirements, getFinishedGoodsTheoretical } from '@/modules/reporting/service';
 import { cancelPlanAction } from '@/modules/production/actions';
 import { CompleteProductionButton } from './CompleteProductionButton';
@@ -20,7 +21,7 @@ import { StickyActionBar } from '@/components/ui/StickyActionBar';
 import { UNIT_LABELS } from '@/lib/utils';
 import { CompletionReportCard } from '@/components/production/CompletionReportCard';
 import { PlanMovementsCard } from '@/components/production/PlanMovementsCard';
-import { getPlanMovements } from '@/modules/inventory/service';
+import { getPlanMovements, getPassageActor } from '@/modules/inventory/service';
 
 export const metadata: Metadata = { title: 'Piano di produzione' };
 
@@ -48,8 +49,12 @@ function formatQty(n: number) {
   return n % 1 === 0 ? String(n) : n.toFixed(2);
 }
 
-export default async function ProductionDetailPage(props: { params: Promise<{ id: string }> }) {
+export default async function ProductionDetailPage(props: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ creato?: string; gia?: string }>;
+}) {
   const params = await props.params;
+  const flags = await props.searchParams;
   let plan;
   try {
     plan = await getPlan(params.id);
@@ -77,7 +82,14 @@ export default async function ProductionDetailPage(props: { params: Promise<{ id
     ? await getPlanMovements(plan.id).catch(() => ({ ingredients: null, finished: null }))
     : null;
 
+  // V5: chi ha confermato (dal registro) per la ricevuta di passaggio dell'esito.
+  const completionActor = plan.status === 'completed'
+    ? await getPassageActor('production_plan', plan.id).catch(() => null)
+    : null;
+
   const canComplete = plan.status === 'draft' || plan.status === 'in_progress';
+  // V5: preflight della conferma (letture). null = non disponibile, mai inventato.
+  const preflight = canComplete ? await getPlanPreflight(plan.id).catch(() => null) : null;
   const canCancel   = plan.status !== 'completed' && plan.status !== 'cancelled';
   const pending     = isPendingConfirmation(plan.planDate, plan.status); // passato + aperto
   const totalPortions = plan.items.reduce((s, i) => s + i.totalPortions, 0);
@@ -95,6 +107,16 @@ export default async function ProductionDetailPage(props: { params: Promise<{ id
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-6">
+
+      {/* V5: esito del salvataggio dalla bozza (anche il ritentativo, ADR 008). */}
+      {(flags.creato === '1' || flags.gia === '1') && (
+        <p role="status" className="rounded-lg bg-success-light px-3 py-2 text-sm text-success-strong" data-testid="plan-saved">
+          {flags.gia === '1'
+            ? 'Piano già salvato da questa bozza: nessun secondo piano creato. Le righe inviate sono applicate se il piano era ancora in bozza.'
+            : 'Piano salvato. Il magazzino cambia solo con «Conferma produzione eseguita».'}{' '}
+          La bozza sul dispositivo è stata chiusa.
+        </p>
+      )}
 
       {/* Breadcrumb + header */}
       <div>
@@ -387,12 +409,19 @@ export default async function ProductionDetailPage(props: { params: Promise<{ id
           )}
 
           {plan.status === 'completed' && plan.completionReport && (
-            <CompletionReportCard report={plan.completionReport} />
+            <CompletionReportCard
+              report={plan.completionReport}
+              planId={plan.id}
+              completedAt={completionActor?.at ?? plan.completedAt}
+              actor={completionActor?.actor ?? null}
+            />
           )}
 
           {planMovements && (
             <PlanMovementsCard ingredients={planMovements.ingredients} finished={planMovements.finished} />
           )}
+
+          {canComplete && preflight && <PreflightExceptions result={preflight} />}
 
           {canComplete && (
             <div className="hidden lg:block">
@@ -404,6 +433,7 @@ export default async function ProductionDetailPage(props: { params: Promise<{ id
                 totalPortions={totalPortions}
                 ingredientCount={requirements.length}
                 shortageCount={shortageItems.length}
+                preflight={preflight}
               />
               <p className="mt-1.5 text-xs text-ink-muted text-center">
                 Scala gli ingredienti usati e mette a banco i pezzi prodotti.
@@ -434,6 +464,7 @@ export default async function ProductionDetailPage(props: { params: Promise<{ id
             totalPortions={totalPortions}
             ingredientCount={requirements.length}
             shortageCount={shortageItems.length}
+            preflight={preflight}
             className="w-full h-12 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
           />
         </StickyActionBar>

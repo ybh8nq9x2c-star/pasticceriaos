@@ -1,0 +1,92 @@
+'use client';
+
+// =============================================================================
+// <DraftResumeBanner> / <DraftSavedNote> — V5: punto di ripresa di una bozza
+// salvata su QUESTO dispositivo (lib/device-draft.ts). Dice cosa è salvato,
+// quando e quale riga era aperta; «Riparti dalla bozza» o «Scarta» (con
+// conferma sul posto: scartare non si annulla).
+// =============================================================================
+
+import { useState } from 'react';
+import { History } from 'lucide-react';
+import { whenLabel } from '@/lib/passage-receipt';
+
+export function DraftResumeBanner({
+  savedAt,
+  summary,
+  openRow,
+  onResume,
+  onDiscard,
+}: {
+  savedAt: string;
+  /** Cosa contiene la bozza («3 righe · Cornetto, Bombolone…»). */
+  summary: string;
+  openRow: string | null;
+  onResume: () => void;
+  onDiscard: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <div role="status" data-testid="draft-resume" className="rounded-xl border border-primary-soft bg-primary-light px-4 py-3 text-sm text-ink space-y-2">
+      <p className="flex items-start gap-2 font-semibold">
+        <History size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" />
+        <span>Bozza su questo dispositivo · salvata {whenLabel(savedAt, new Date())}</span>
+      </p>
+      <p className="pl-6 text-xs text-ink-muted">
+        {summary}
+        {openRow ? ` · eri su: ${openRow}` : ''}. Non è ancora registrata: la vede solo questo browser.
+      </p>
+      <div className="flex flex-wrap items-center gap-3 pl-6">
+        {!confirming ? (
+          <>
+            <button
+              type="button"
+              onClick={onResume}
+              className="min-h-[44px] rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover"
+            >
+              Riparti dalla bozza
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirming(true)}
+              className="min-h-[44px] px-2 text-sm font-semibold text-ink-muted hover:text-danger"
+            >
+              Scarta
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="text-xs text-ink">Scartare la bozza? Non si recupera.</span>
+            <button
+              type="button"
+              onClick={onDiscard}
+              className="min-h-[44px] rounded-lg border border-danger-soft px-3 text-sm font-semibold text-danger hover:bg-danger-light"
+            >
+              Sì, scarta
+            </button>
+            <button type="button" onClick={() => setConfirming(false)} className="min-h-[44px] px-2 text-sm text-ink-muted">
+              No, tienila
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Riga di stato sotto il form: dove vive la bozza e quando è stata salvata. */
+export function DraftSavedNote({ savedAt, available }: { savedAt: string | null; available: boolean }) {
+  if (!available) {
+    return (
+      <p className="text-xs text-warning-strong" role="status">
+        Questo browser non permette di salvare la bozza: se esci, il lavoro non registrato si perde.
+      </p>
+    );
+  }
+  if (!savedAt) return null;
+  return (
+    <p className="text-xs text-ink-muted" role="status" data-testid="draft-saved-note">
+      Bozza salvata su questo dispositivo · {whenLabel(savedAt, new Date())}
+    </p>
+  );
+}

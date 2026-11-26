@@ -20,8 +20,10 @@ export async function insertOrder(
   _orgId: string,
   _userId: string,
   input: CreateCustomerOrderInput,
-): Promise<string> {
+): Promise<{ id: string; replayed: boolean }> {
   const supabase = await createClient();
+  // V5 / ADR 008 (067): con la chiave la RPC restituisce {id, replayed}.
+  const keyed = !!input.requestKey;
   const { data, error } = await supabase.rpc('create_customer_order' as never, {
     p_customer_name:  input.customerName,
     p_customer_phone: input.customerPhone || null,
@@ -37,9 +39,14 @@ export async function insertOrder(
       unit_price:  i.unitPrice,
       notes:       i.notes || null,
     })),
+    ...(keyed ? { p_request_key: input.requestKey } : {}),
   } as never);
   if (error) throw mapSupabaseError(error);
-  return data as unknown as string;
+  if (keyed) {
+    const res = data as unknown as { id: string; replayed: boolean };
+    return { id: res.id, replayed: !!res.replayed };
+  }
+  return { id: data as unknown as string, replayed: false };
 }
 
 export async function listOrders(orgId: string, includeClosed = false): Promise<CustomerOrderListItem[]> {
@@ -156,6 +163,7 @@ function toOrder(row: any): CustomerOrder {
     totalAmount:   numOrNull(row.total_amount),
     depositPaid:   numOrNull(row.deposit_paid),
     createdAt:     row.created_at,
+    createdBy:     row.created_by ?? null,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     items: (row.customer_order_items ?? []).sort((a: any, b: any) => a.sort_order - b.sort_order).map((i: any) => ({
       id:          i.id,

@@ -37,8 +37,9 @@ d'ordine e lotti diversi.
 
 ## Proposta (richiede approvazione)
 
-Migration **066**, `create or replace function complete_purchase_receipt` (stessa firma, stessa transazione e
-stessi lock), con un solo cambio di semantica:
+Una migration dedicata — numero: il **primo libero al momento dell'approvazione** (la 066 e la 067 sono state
+prese da V5, vedi nota sotto) —, `create or replace function complete_purchase_receipt` (stessa firma, stessa
+transazione e stessi lock), con un solo cambio di semantica:
 
 - a fine completamento, `line_status` delle righe con `order_line_item_id` si ricalcola **per gruppo**:
   ricevuto del gruppo ≥ atteso del gruppo ⇒ `received` per tutte le righe del gruppo senza discrepanza;
@@ -47,8 +48,10 @@ stessi lock), con un solo cambio di semantica:
 - test SQL nuovi in `supabase/tests/receipt_lot_lines.test.sql`: due lotti in una conferma; due lotti in due
   conferme (il caso sopra); eccedenza sul secondo lotto ⇒ P0046; idempotenza (`qty_posted`) invariata.
 
-Nella stessa 066 può entrare l'esclusione dei lotti scaduti dall'allocazione FEFO (`post_production_items`,
-063 ~riga 129), già prenotata: è indipendente e va decisa con V5.
+**Nota V5 (2026-11-26).** L'esclusione dei lotti scaduti dall'allocazione FEFO (`post_production_items`) non
+fa più parte di questa proposta: è stata implementata da V5 nella **066** (`066_fefo_skip_expired_lots.sql`),
+perché è una correzione indipendente da questo ADR. V5 ha usato anche la 067 (ADR 008). Questo ADR prenderà
+il primo numero libero al momento dell'approvazione.
 
 ## Alternative scartate
 
@@ -61,5 +64,4 @@ Nella stessa 066 può entrare l'esclusione dei lotti scaduti dall'allocazione FE
 
 ## Decisione richiesta
 
-Approvare la 066 come sopra (con o senza la parte FEFO), oppure accettare il limite residuo finché non si
-lavora su V5.
+Approvare la migration come sopra, oppure accettare il limite residuo.

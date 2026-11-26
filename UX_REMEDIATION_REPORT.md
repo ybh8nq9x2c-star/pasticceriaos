@@ -520,6 +520,100 @@ AGENTS.md**: ho letto `modules/AGENTS.md` e il codice.
 - la cache prezzo viene ancora scritta dalla verifica fattura senza conversione di unità: è un difetto che
   c'era già, documentato nell'ADR 007 e non corretto, perché cambia un write-path.
 
-**Residui:** ADR 007 da decidere (poi migration 067 o 066); collegamento inverso ricevimento → documento in
+**Residui:** ADR 007 da decidere (poi il primo numero di migration libero: V5 ha usato 066 e 067); collegamento inverso ricevimento → documento in
 `receipts/[id]`; ultimo prezzo di Analisi nell'unità giusta; **V6** può usare `getPriceOrigins` e
 `PriceOriginLine` per chiedere solo i prezzi «da inserire» o «non registrati».
+
+## V5 — Ricevuta di passaggio
+
+Branch `security/audit-2026-11`, un commit `fix(V5)`. Assorbe il vecchio U3 (preflight, fattore 1, scaduti nel
+FEFO), U4 (vendita non collegata), U5 (bozze, chiave di idempotenza) e il link al singolo ordine nell'email di U6.
+Riferimenti riverificati prima di toccarli: `CompleteProductionButton.tsx:67` (solo conteggi), `requirements.ts:51`
+(`?? 1`), `063_daily_use_fixes.sql:124-131` (FEFO senza filtro di scadenza), `ConfirmDialog.tsx:41` (chiudeva
+sempre dopo `onConfirm`), `lib/order-dispatch.ts:16` (payload senza link), `RecordSaleForm.tsx:61`,
+`NewPlanForm.tsx:64/447`, `OrderComposer.tsx:22`, revisione import in `RecipeImportWizard.tsx`.
+
+**Migration:** `ls supabase/migrations_v2` → ultima 065, **primo libero 066**. Uso **066** (FEFO) e **067**
+(chiave di richiesta). Gli ADR 006 e 007, proposti e non approvati, citavano 066/067: li ho aggiornati a «primo
+numero libero al momento dell'approvazione»; l'ADR 006 non include più la parte FEFO (fatta qui).
+
+**Gate:** `typecheck` ✓ · `test` **585/585** ✓ (+39 rispetto a V4) · `build` ✓ · `bash scripts/db/local.sh all` ✓
+(catena 001→067 da zero, «17 suite» verdi = 16 file SQL di `SUITE`, 2 nuovi, + concorrenza ricevimenti; smoke riconciliazione ✓) · `lint` sui file
+toccati: 0 errori, restano 7 warning già presenti prima di V5.
+
+| Punto | Esito | Evidenza |
+|---|---|---|
+| 1. Ricevuta di passaggio comune | **fatto** | Modello puro `lib/passage-receipt.ts` (`receiptPassage`, `bookingToPlanPassage` + `applyBookingsToPlan`, `bookingDeliveryPassage`, `bookingCreatedPassage`, `planOutcomePassage`, `salePassage`), rendering unico `components/shared/PassageReceipt.tsx` (`data-testid="passage-receipt"`, `data-kind`). Ogni ricevuta ha: chi ha confermato e quando, effetto, **residuo** («niente in sospeso» se vuoto), **prossima azione** con link. «Chi» viene dal dato (`inventory_movements.performed_by`, `sales.created_by`, `customer_orders.created_by`) tramite `actorLabel`: «da te» / «da un altro utente dell'organizzazione»; il sistema non ha i nomi dei colleghi. Dove il dato non c'è lo dice («autore non registrato», «ora e autore non registrati» per la consegna, che non ha storico). Test: `lib/__tests__/passage-receipt.test.ts` (14). |
+| 1a. Ricevimento | **fatto** | `ReceiptDetailView`: appena una riga ha `qty_posted > 0` compare la ricevuta. Entrato (righe e quantità), chi ha confermato (`inventory/service.getPassageActor`, ultimo movimento del ricevimento), residuo **per riga d'ordine con `review.orderLineResidual`** (riuso V2: tutte le sessioni e tutti i lotti; unità non convertibile ⇒ «unità da verificare»), righe in bozza non contabilizzate, ordine «avanzato · parziale» / «evaso», prossima azione. È derivata dal dato: resta a ogni riapertura (prima il messaggio di successo spariva perché `CompleteReceiptBar` non si rende più a ricevimento completato). La ricevuta di **acquisizione** di V2 resta quella pre-carico, accanto. |
+| 1b. Prenotazione → piano | **fatto** | «+ Aggiungi al piano» usa `applyBookingsToPlan` (puro, prima era inline nel form) e mostra proposto / **inserito** / **alzato** / **già coperto**, con le personalizzate «da pianificare a mano». Dichiara che il piano non è ancora salvato. Anche la creazione della prenotazione ha la sua ricevuta (`/customers?creata=`), con «Pianifica il giorno del ritiro →» su `/production/new?data=` (nuovo parametro). |
+| 1c. Ordine → consegna | **fatto** (prenotazione) | Interpreto «ordine → consegna» come il ritiro della prenotazione (catena PB-01 prenotazione → piano → vendita): «Consegnato» porta alla vendita precompilata, che ora apre con la ricevuta «Ritiro di X consegnato · Banco: non ancora scalato · Residuo: vendita da registrare (N righe personalizzate resteranno da collegare)» e la nota della vendita cita la prenotazione. La consegna dell'ordine fornitore è coperta dalla ricevuta del ricevimento (1a). |
+| 1d. Piano → esito | **fatto** | `CompletionReportCard` estesa: ricevuta in testa (chi/quando dal registro, ingredienti scalati e lotti FEFO, pezzi a banco, lotti scaduti non usati, residuo con le righe non scaricate), «Correggi ricetta →» su ogni riga saltata (`recipe_id` ora mappato dall'esito), lotti scaduti elencati. Ancore `#righe-saltate` e `#movimenti-piano`. La produzione rapida restituisce l'esito della RPC: «Scarico registrato: 2 ingredienti scalati · 10 pz a banco · 1 riga non scaricata · 1 lotto scaduto non usato» e porta al piano di oggi (`quickProduceSummary`, testato). |
+| 1e. Vendita | **fatto** | Dopo «Registra vendita» si apre `/sales/[id]?registrata=1` con la ricevuta (vedi 6). |
+| 2. Preflight produzione | **fatto**, puro e testato | `modules/production/preflight.ts` (`computePlanPreflight`) replica le regole di `post_production_items` 066: infornate `batch_count − posted_batch_count`, consumo per ingrediente convertito, FEFO (scadenza, ricevuto, id) **senza scaduti**, lotti in altra unità convertiti, quota senza lotto, finiti `× coalesce(yield, base_portions)`. Dati da sole letture (`repository.getPreflightData`: righe con `posted_batch_count`, BOM, saldi, lotti attivi). Eccezioni esplicite: unità incompatibile, ingrediente non leggibile, scorta insufficiente (saldo dopo), ricetta senza ingredienti, lotto scaduto non usato. `PreflightSummary` nel dialog e `PreflightExceptions` nella pagina. Il bottone dice la scelta («Conferma con N righe saltate» / «Conferma anche sotto zero»). **L'errore dell'action resta nel dialog**: `ConfirmDialog` non si chiude se `onConfirm` restituisce `false` (retro-compatibile per gli altri 9 usi). Se le letture falliscono: «Anteprima non disponibile», mai numeri inventati. Test: `preflight.test.ts` (9). |
+| 2a. Fattore 1 silenzioso | **tolto** in `requirements.ts` | Riga non convertibile ⇒ esclusa dal totale, `status: 'unit_incompatible'`, `excluded[]` con ricetta e quantità; nel piano nuovo «unità da correggere … esclusa dal calcolo · Correggi ricetta →», in testa all'elenco. Test +2. **Residuo:** la vista SQL `v_ingredient_requirements` (021) del dettaglio piano usa ancora `coalesce(…, 1)` (VOL-8 §8.2). |
+| 3. Lotti scaduti fuori dal FEFO | **fatto** | **066** `066_fefo_skip_expired_lots.sql`: ridefinisce solo `post_production_items` (stessa firma, nessun grant nuovo) con `expiry_date >= (now() at time zone 'Europe/Rome')::date` (`expiry_date` è NOT NULL dalla 028, quindi niente ramo «null»). Esito versione 7 con `expired_lots_skipped` per ingrediente. Movimento invariato (intera quantità), quota scoperta in `untracked_quantity`. Test SQL `fefo_expired_lots.test.sql` (in `SUITE`, migration in `CHAIN`): scaduto ieri intatto, scade oggi usato per primo, solo scaduti ⇒ senza lotto, stessa regola nella rapida, due rapide nello stesso giorno. |
+| 4. Bozze durevoli e ripresa | **fatto** (dispositivo) | `lib/device-draft.ts` (puro, testato: chiave per tipo+org+contesto, versione, scadenza 7 giorni, riga aperta, chiave di richiesta, validatori) + `useDeviceDraft` + `DraftResumeBanner`/`DraftSavedNote`. Dichiarata come **«Bozza su questo dispositivo»** («la vede solo questo browser»); se il `localStorage` non c'è lo dice. Banner con cosa è salvato, quando, «eri su: riga 3 · Cornetto», **«Riparti dalla bozza»** (rimette il focus sulla riga) / **«Scarta»** con conferma sul posto. Un form appena precompilato non diventa una bozza (si salva solo dopo una modifica; la revisione import invece si salva subito dopo l'analisi). Applicata a **vendita manuale**, **carrello** marketplace (per fornitore; chiusa sul dettaglio dopo il redirect con `ClearDeviceDraft`), **piano** nuovo (anche «Ordina →» non perde più il lavoro; «Riparti da un piano»/«Da capo» chiedono conferma se sostituiscono ricette inserite) e **revisione import**. Retry senza duplicare: vendita = stesso ID scontrino (`ingest_sale` ON CONFLICT), carrello = stessa idempotency key (051) dentro la bozza, piano/prenotazione = chiave ADR 008, import = salto per nome già presente. Test: `device-draft.test.ts` (6). |
+| 4a. Chiave di idempotenza piano/prenotazione | **ADR 008 accettato e implementato** | Non cambia la semantica di dominio (cambia solo l'esito del ritentativo della stessa richiesta), quindi implementato: **067** colonne `request_key` + indici univoci parziali per org + overload `save_production_plan(…, p_request_key)` / `create_customer_order(…, p_request_key)` → `{id, replayed}`, lock consultivo sulla chiave; le firme 063 restano. Piano ripetuto in bozza ⇒ le righe inviate si applicano come modifica; piano non più in bozza ⇒ non toccato. Prenotazione ripetuta ⇒ stessa, non modificata. Test SQL `request_key_idempotency.test.sql`. App: `createPlanKeyed`, `insertOrder` con chiave, esiti «Piano già salvato da questa bozza» / «Prenotazione … già registrata». `database.types.ts` aggiornato a mano (anche `posted_batch_count`, che mancava). |
+| 5. Link al singolo ordine nell'email | **fatto** | `OrderDispatchPayload.portalOrderUrl` = `/portal/<token>/orders/<id>` (`buildPortalOrderUrl`), token firmato con la **versione corrente** (`getSupplierPortalVersion`, nessuna rotazione). Incluso solo se `shouldIncludePortalLink`: portale configurato, `NEXT_PUBLIC_APP_URL` http(s), e portale **già attivato dal titolare** per quel fornitore (versione ≥ 2: la prima generazione porta 1→2). Errore nel calcolo ⇒ email senza link, mai bloccata. Il link non entra nel `detail` (storico ordine) né nei log. Test sul payload `lib/__tests__/order-dispatch.test.ts` (6, `fetch` simulato: corpo, `Idempotency-Key`, niente token nel detail/log, canale manuale). Nessuna email reale. |
+| 6. Vendita manuale non collegata | **fatto, nessuna RPC nuova** | Ricevuta «**Vendita registrata, banco non scalato per N righe**», righe «Da collegare: …», prossima azione «**Collega e aggiorna**» → form sul posto (`LinkSaleLinesForm`, ricetta per riga con proposta per nome identico) → `linkSaleLinesAction` → `service.linkSaleLines` → RPC esistente `relink_sale_lines` (050, atomica, idempotente per riga). Il service controlla che la ricetta sia attiva nell'org (la RPC non lo fa) e salta le righe già scalate. La ricevuta resta finché c'è qualcosa da collegare. |
+| 7. T5 retest | **fatto** (sul codice + SQL) | vedi misure. |
+
+### Misure (conteggio statico sul codice, come in V2)
+
+| Compito | Prima | V5 | Note |
+|---|---|---|---|
+| **T4** completa un piano di 3 ricette, dalla lista | 3 | **3** ✓ (≤3) | apri piano → «Conferma produzione eseguita» → «Sì, ho prodotto questo» / «Conferma con N righe saltate». Conseguenze **prima** (preflight: consumi, lotti, eccezioni) e **dopo** (ricevuta). Con un errore: il dialog resta aperto con l'esito, il nuovo tentativo è 1 tocco. |
+| **T5** seconda produzione rapida da Oggi | n.d. (bloccata) | **3** ✓ (≤3 con completamento) | Oggi «produzione veloce» → scegli ricetta → «Conferma scarico e aggiorna magazzino» (1 infornata di default). La seconda dello stesso giorno arriva a esito: `quick_produce` 063 (find-or-create del piano di oggi, `posted_batch_count`), verificata da `daily_use` A1 e da `fefo_expired_lots` V5-3 (due rapide, un solo piano, infornate sommate). Dalla stessa schermata, una terza rapida è 1 tocco. Esito con conseguenze («N ingredienti scalati · M pz a banco · …») e link al piano di oggi. |
+| **T7** ordine email con 1 riga | 7 | **7** (invariato) | non nel perimetro di V5; il fornitore riceve ora il link al singolo ordine. |
+| **T8** ordine marketplace da catalogo | 5, non durevole | **5**, **durevole su questo dispositivo** | uscire dal composer non perde le quantità; il ritentativo usa la stessa chiave. Ricerca SKU: non fatta. |
+| **T9** torta per sabato | 6, nessun esito dedicato | **6**, con **ricevuta** | dopo «Registra ordine» la lista mostra la ricevuta con il piano del giorno; doppio tap dopo una risposta persa ⇒ stessa prenotazione. Bozza della prenotazione: non nel perimetro (resta lo stato client del form). |
+| **T11** fornitore conferma dal telefono | 3 | **2** ✓ (≤2) **se** l'email contiene il link | tocca il link nell'email (apre il dettaglio dell'ordine) → «Conferma». Condizioni: portale configurato, attivato dal titolare per quel fornitore, servizio email esterno che rende `portalOrderUrl`. |
+
+### ADR e migration
+
+- **ADR 008** «Chiave di richiesta per piano e prenotazione» (`docs/adr/008-request-key-plan-booking.md`):
+  **accettato e implementato** (067), con la motivazione «semantica di dominio invariata». Se preferisci
+  rivederlo, la 067 è additiva: le firme 063 restano e l'app tornerebbe a chiamarle togliendo la chiave.
+- **ADR 006 e 007**: restano *proposti*; numerazione aggiornata a «primo libero al momento dell'approvazione».
+- **066** `066_fefo_skip_expired_lots.sql`, **067** `067_request_key_plan_booking.sql`; test `fefo_expired_lots`,
+  `request_key_idempotency`; `CHAIN` e `SUITE` aggiornati. Applicazione in produzione: non fatta (niente Railway/prod).
+
+**Test e2e (selettori aggiornati/aggiunti, non eseguiti):** `20-faseB` B (dopo «Crea piano» si apre
+`/production/[id]?creato=1`, `plan-saved`); `50-faseE` E25 (era fermo su «Segna come completato», che non esiste:
+ora `complete-production` → `production-preflight` → bottone di scelta → ricevuta `plan_outcome`), nuovo E35
+(preflight, `preflight-expired-lot`); `90-sales-area` tre nuovi H (vendita non collegata → `passage-receipt`
+`sale` + `sale-link-form`; bozza vendita → `draft-saved-note`, `draft-resume`, «Riparti dalla bozza», «Sì, scarta»;
+prenotazione → ricevuta `booking_created`).
+
+**Manuale:** VOL-2 §2.2 (preflight, 066, fattore 1, bozza e ricevuta del piano, rapida), §2.3 (ricevuta vendita,
+«Collega e aggiorna», bozza), §2.4 (ricevuta prenotazione, chiave), §2.5 (bozza import), §2.8 (ricevuta
+ricevimento), §2.11 (carrello), §2.13 (link nell'email); VOL-7 §7.3–7.4; VOL-0 (ricevuta di passaggio, bozza su
+questo dispositivo, preflight); VOL-3 (route e parametri); VOL-5 (066/067); VOL-8 §8.2 (vista con fattore 1, bozze
+solo locali). AGENTS: `supabase/`, `modules/inventory/`, `modules/goods-receipts/`. I moduli `production`, `sales`,
+`customers`, `ordering`, `marketplace` **non hanno un AGENTS.md**: ho letto `modules/AGENTS.md` e il codice.
+
+**Non verificato:**
+- niente eseguito nel browser: ripresa dopo ricarica e dopo «Ordina →», focus sulla riga aperta, conferme
+  «Riparti»/«Scarta», dialog di preflight lungo su 360 px (scroll interno a 50vh), ricevute nei due temi e a
+  360/768/1440 px;
+- le letture nuove (preflight con embed `production_plans!inner`, `getLastPosting`, autore di vendita e
+  prenotazione) sono coperte da typecheck e build, non eseguite contro un DB con RLS e ruolo viewer;
+- l'overload PostgREST con `p_request_key` è testato in SQL, non attraverso PostgREST (la risoluzione dell'overload
+  per nome dei parametri è il comportamento documentato, non provato qui);
+- il servizio email esterno: deve rendere `portalOrderUrl` nel testo, fuori dal repo; T11 = 2 vale solo così;
+- il preflight replica la RPC in TypeScript: se cambia una delle due regole va cambiata l'altra (annotato in
+  `supabase/AGENTS.md`); l'arrotondamento a 3 decimali può differire dall'SQL `numeric` sull'ultima cifra;
+- la ricevuta del piano prende «chi» dall'ultimo movimento del piano: se dopo il completamento si fa una
+  produzione rapida sullo stesso piano, mostra l'autore e l'ora della rapida;
+- `relink_sale_lines` non verifica che la ricetta sia dell'org (guard solo nel service; preesistente, da valutare
+  in una migration futura);
+- l'anteprima della produzione rapida mostra ancora le quantità nell'unità della ricetta, senza conversione né
+  lotti (il preflight completo è sul piano);
+- il link nell'email emette un token per il fornitore anche quando l'ordine lo invia un utente non titolare: è
+  la stessa portata del link già generato dal titolare (stessa versione, nessuna revoca), ma è un accesso emesso
+  da un ruolo diverso. Va confermato.
+
+**Residui:** vista `v_ingredient_requirements` senza fattore 1 (migration da decidere); bozza della prenotazione e
+bozze sul server con proprietario e coda «Da riprendere» (V7); ricerca SKU nel composer (T8); T7 ≤5 (riepilogo
+inline con «Salva e invia»); anteprima della rapida con conversioni e lotti.
+

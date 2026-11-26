@@ -77,3 +77,29 @@ describe('aggregateLiveRequirements', () => {
     expect(out.map((r) => r.ingredientProductId)).toEqual(['farina']);
   });
 });
+
+describe('aggregateLiveRequirements — V5, niente fattore 1 silenzioso', () => {
+  const zucchero = { id: 'zuc', name: 'Zucchero', unit: 'pz' as const };
+  const biscotto: RecipeBomForReq = { id: 'biscotto', ingredients: [{ quantity: 50, unit: 'g', product: zucchero }] };
+
+  it('unità non convertibile: esclusa dal totale e dichiarata come eccezione', () => {
+    const out = aggregateLiveRequirements([biscotto], new Map([['biscotto', 2]]), new Map([['zuc', 3]]));
+    expect(out).toHaveLength(1);
+    expect(out[0].status).toBe('unit_incompatible');
+    expect(out[0].totalRequired).toBe(0); // prima: 100 «pz» inventati
+    expect(out[0].excluded).toEqual([{ recipeId: 'biscotto', quantity: 100, recipeUnit: 'g' }]);
+  });
+
+  it('righe compatibili e incompatibili dello stesso ingrediente: somma solo le prime, eccezione in testa', () => {
+    const altro: RecipeBomForReq = { id: 'altro', ingredients: [{ quantity: 4, unit: 'pz', product: zucchero }] };
+    const out = aggregateLiveRequirements(
+      [tiramisu, biscotto, altro],
+      new Map([['tiramisu', 1], ['biscotto', 1], ['altro', 1]]),
+      new Map(),
+    );
+    expect(out[0].ingredientProductId).toBe('zuc');
+    expect(out[0].totalRequired).toBe(4);
+    expect(out[0].excluded).toHaveLength(1);
+    expect(out[1].excluded).toEqual([]);
+  });
+});

@@ -8,6 +8,9 @@
 import { revalidatePath } from 'next/cache';
 import { getErrorMessage } from '@/lib/errors';
 import { formField, type ActionState } from '@/lib/utils';
+
+/** V5: l'esito porta l'id della vendita, per aprire la ricevuta di passaggio. */
+export type RecordSaleState = ActionState | { status: 'success'; message?: string; saleId: string; replayed?: boolean };
 import * as service from './service';
 
 function revalidateSales() {
@@ -21,7 +24,7 @@ function revalidateSales() {
  * Registra una vendita manuale e deduce il magazzino. Le righe arrivano come
  * JSON nel campo nascosto `lines` (il form client gestisce le righe dinamiche).
  */
-export async function recordSaleAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+export async function recordSaleAction(_prev: RecordSaleState, formData: FormData): Promise<RecordSaleState> {
   let lines: unknown;
   try {
     lines = JSON.parse(formField(formData, 'lines') || '[]');
@@ -44,7 +47,34 @@ export async function recordSaleAction(_prev: ActionState, formData: FormData): 
       summary.linesNeedingAttention > 0
         ? `Vendita registrata. ${summary.linesDeducted}/${summary.linesTotal} righe dedotte — ${summary.linesNeedingAttention} da collegare.`
         : `Vendita registrata: magazzino aggiornato (${summary.movementsCreated} movimenti).`;
-    return { status: 'success', message: msg };
+    return { status: 'success', message: msg, saleId: summary.saleId };
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+}
+
+/**
+ * V5 — «Collega e aggiorna»: campi `recipe_<saleLineId>` = ricetta scelta.
+ * Scala il banco solo per le righe appena collegate (RPC relink_sale_lines).
+ */
+export async function linkSaleLinesAction(saleId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const links: { saleLineId: string; recipeId: string }[] = [];
+  for (const [key, value] of formData.entries()) {
+    if (key.startsWith('recipe_') && typeof value === 'string' && value) {
+      links.push({ saleLineId: key.slice('recipe_'.length), recipeId: value });
+    }
+  }
+  try {
+    const { linked } = await service.linkSaleLines({ saleId, links });
+    revalidateSales();
+    revalidatePath(`/sales/${saleId}`);
+    return {
+      status: 'success',
+      message:
+        linked > 0
+          ? `Collegat${linked === 1 ? 'a 1 riga' : `e ${linked} righe`}: banco aggiornato.`
+          : 'Nessuna riga da aggiornare: erano già collegate.',
+    };
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }
