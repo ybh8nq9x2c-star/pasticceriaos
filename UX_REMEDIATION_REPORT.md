@@ -125,3 +125,85 @@ Gate: `typecheck` ✓ · `test` 400/400 ✓ · `test:sql` **15 suite** ✓ (nuov
 più la concorrenza) · `build` ✓.
 **Da fare in produzione:** applicare la **065** prima del deploy dell'app. Senza la 065 il «Riprova» risponde
 con un errore e la riga del controllo notturno non compare (lettura best-effort).
+
+---
+
+# Integrazione benchmark Pillar (V1–V8)
+
+Fonte: [`BENCHMARK_UX_PILLAR.md`](BENCHMARK_UX_PILLAR.md). Il benchmark stava solo nella cartella esterna e
+l'ho copiato in root, come l'audit. È stato condotto al commit `0e75488`. Il prompt V1–V8 lo applica al branch
+`security/audit-2026-11`.
+
+## Sessione V0 — allineamento (nessuna modifica di codice)
+
+### V0.1 Stato del branch e copia di lavoro
+
+- Copia di lavoro **pulita**. Le «modifiche locali in corso su Oggi, Lotti e Ordini» viste dal benchmark sono
+  confluite in **U1** (`edcce32`) e nel completamento degli ADR 004/005 (`58f9dd9`): non c'è niente da
+  coordinare né da fermare (§1.3 del prompt).
+- `git log 72d9e78..HEAD`: W5 `aa4f51e` · W6 `434b1f8` · F-08/F-10 `ebc87fa` · W7 `cac3812` · U0 `0e75488` ·
+  U1 `edcce32` · U1/ADR `58f9dd9`.
+- **Prima migration libera: `066`**, non `064` come presume il prompt: 064 (F-08) e 065 (ADR 004/005)
+  esistono già. Per questo la correzione dei lotti scaduti nell'allocazione FEFO (U3) passa alla 066.
+
+### V0.2 Dichiarazioni del benchmark su 061/062/063, verificate
+
+| Dichiarazione | Esito | Evidenza |
+|---|---|---|
+| 061 sessione unica di ricevimento e residui per riga | **vero** | `open_receipt_for_order` con indice di apertura unico, `order_line_item_id` e `qty_posted`; test `partial_receipts` + `concurrency/receipts_concurrency.sh` |
+| 062 associazione e recupero POS | **vero** | segreto per cassa, `verified_at`, stati received/processed/reversed/failed, replay |
+| 063 seconda produzione rapida | **vero** | `quick_produce` + `posted_batch_count`, test `daily_use` A1 |
+| 063 scritture atomiche piano/prenotazione | **vero** (senza chiave di idempotenza, già annotato per U5) | `save_production_plan`, `create_customer_order` |
+| 063 invio dopo commit | **vero**, esteso da 065 con «Riprova invio» | `begin_order_dispatch` / `record_order_dispatch` / `retry_order_dispatch` |
+| 063 parziali visibili nel portale | **vero** | `modules/portal/service.ts` include `partial` |
+| 063 riporto dei finiti | **vero** | `v_finished_goods_daily_theoretical` con `opening_qty` |
+
+### V0.3 Stato dei workstream V rispetto al codice attuale
+
+| WS | Stato a `58f9dd9` | Già fatto (U1) | Ancora aperto (verificato) |
+|---|---|---|---|
+| **V1** S1 | **parziale avanzato** | scaduto vs in scadenza; esiti di invio distinti più «Riprova invio» guidato; gergo §6; P0212 vicino alla riga; contrasti; target; Attività; cassa facoltativa nel progresso | lessico invio «Email inviata» al posto di «Inviato», «Ordine salvato · invio da verificare» e «Invio non riuscito · invia a mano» (`status-display.ts:37`); etichette uniformi «Registrato / Atteso / Da verificare» su scorte e documenti (in Documenti c'è solo «Da verificare», `documents/page.tsx:61`); gruppo visivo quantità+unità+stato+azione nelle righe di magazzino e ricevimento |
+| **V2** capture-first | **aperto** | — | il ricevimento ha solo PDF (`NewReceiptForms.tsx:107` `accept="application/pdf"`), scanner e manuale: **nessuna foto DDT** (nessun `capture`). La foto arriva solo dal portale fornitore. La validazione upload si fida del MIME dichiarato dal client e accetta tipo vuoto (`lib/storage.ts:29`): **niente controllo dei magic byte** e niente rifiuto dei contenuti attivi. L'esito di archiviazione fallita finisce solo nei `warnings`/note (`goods-receipts/service.ts:162`) e non è separato in UI. Manca la ricevuta di acquisizione, e manca una revisione che mostri «solo eccezioni» |
+| **V3** «Quanto ho adesso?» | **aperto** | — | in Magazzino non c'è ricerca (`inventory/page.tsx:146`: solo `vista`); nessuna scheda risposta; i tre stati (zero / non inizializzato / non disponibile) non sono distinti; i finiti si leggono solo dalla vista giornaliera di Oggi (UX-17); i futuri (consegne attese, fabbisogno) non sono separati in una vista |
+| **V4** provenienza | **aperto** | — | `reference_type/reference_id` esistono nel dato (`inventory/repository.ts:281`, tipi `purchase_receipt`, `purchase_order`, `production_plan`, `sale_line`, `manual`) ma **nessuna UI li rende apribili** (zero occorrenze in `app/`/`components/`). Il prezzo dell'ingrediente è una **cache senza origine** (`003_catalog.sql:67`, «ultimo prezzo pagato»). Esiste solo `last_price` dagli snapshot d'ordine (021). Nessun export CSV |
+| **V5** ricevuta di passaggio | **parziale** | T5 superato nel codice (063) | il preflight di produzione mostra conteggi, non i consumi previsti per ingrediente né i lotti (`CompleteProductionButton.tsx:67`); nessuna bozza durevole per vendita, carrello, piano o import; ricevuta con «origine, residuo, effetto a valle» assente nei passaggi prenotazione→piano e ordine→consegna |
+| **V6** prima ricetta con costo | **parziale** | scelte ricettario/prima ricetta e cassa facoltativa (U1.9) | traguardo ancora «ho le ricette»; il flusso non chiede solo prezzi e resa mancanti; la ricetta mostra margine in % senza la dicitura «margine stimato sugli ingredienti» né le esclusioni (`recipes/[id]/page.tsx:156-191`); contatori ancora globali |
+| **V7** S3 | **bloccato** | — | serve il firm-off sui wireframe |
+| **V8** LLM | **bloccato** | — | serve la decisione dell'utente, ed è comunque successivo a V3 |
+
+### V0.4 Rapporto con il piano U1–U10
+
+V1–V8 **sostituisce** U2–U10 come piano di lavoro. Le correzioni restano tutte, cambiano solo ordine e
+perimetro:
+
+| Vecchio U | Dove finisce |
+|---|---|
+| U2 ricevimento (revisione, scanner, «Tutta la riga», P0212 con riassegnazione) | **V2** |
+| U3 produzione (preflight, fattore 1 silenzioso, **066** sugli scaduti) | **V5** (preflight) + **V2/V5** (066) |
+| U5 bozze riprendibili, chiave di idempotenza piano/prenotazione | **V5** |
+| U6 portale (link al singolo ordine nell'email, recupero link scaduto) | **V7** (fornitore dal link al singolo ordine). Il link nell'email lo anticipo in **V5** perché è un passaggio ordine→fornitore |
+| U4 vendita manuale non collegata | **V5** (ricevuta vendita); serve un ADR se richiede una RPC |
+| U7–U10 S3 | **V7** |
+
+### V0.5 Dove il prompt e il codice divergono
+
+1. **Migration 064**: il prompt la presume libera, ma è occupata. Si parte dalla 066.
+2. **§1.3 modifiche locali**: non esistono più come modifiche locali, sono già committate in U1. V1 le
+   **completa** invece di riprenderle.
+3. **V1, «Riprova» solo dove esiste un tentativo guidato**: è già così. «Riprova invio» compare solo su
+   `failed`, la 065 ne fa una RPC con esito, e «Riprova importazione» POS esiste solo su `failed`.
+4. **V4, origine del prezzo**: il sistema ha solo la cache corrente più lo snapshot dell'ultimo ordine. Per
+   «prezzo da fattura verificata vs inserito a mano» serve un dato nuovo (colonna di origine o storico
+   prezzi), cioè una migration con cambio di semantica, e quindi un **ADR** prima di implementare.
+   Fino ad allora la UI dirà «ultimo prezzo registrato (da ordine del …)» oppure «inserito a mano», senza
+   suggerire uno storico.
+
+### V0.6 Decisioni riservate all'utente
+
+1. **Pilota OCR da foto (V2)**: la stima su documenti sintetici la preparo in V2; decidi tu se avviarlo.
+2. **Pilota LLM «Chiedi all'app» (V8)**: solo dopo V3 e su intenti osservati. Serve il via libera esplicito.
+3. **Materiali Pillar** (demo/trial + 12 screenshot §6): non bloccano.
+4. **Firm-off S3** (coda «Da riprendere», scheda risposta, chiusura multi-prodotto) prima di V7.
+5. **ADR origine del prezzo (V4)**: va approvato prima di toccare lo schema.
+6. **Modalità**: il prompt chiede un workstream per sessione. Questa sessione ha già una lunga storia
+   (audit di sicurezza, W0–W7, U0–U1), quindi conviene aprire V2–V6 in sessioni nuove con contesto pulito.
