@@ -7,6 +7,7 @@
 import { Suspense } from 'react';
 import { requireCustomerSession } from '@/modules/identity/workspace';
 import { getLowStockAlerts } from '@/modules/inventory/service';
+import { countUnreadActivity } from '@/modules/activity/service';
 import { AppSidebar } from '@/components/layout/AppSidebar';
 import { AppTopbar } from '@/components/layout/AppTopbar';
 import { MobileChrome } from '@/components/layout/MobileChrome';
@@ -30,6 +31,13 @@ export default async function MainLayout({
   } catch {
     // silently ignore
   }
+  // Avvisi non letti del feed «Attività» (UX-21), best-effort come sopra.
+  let activityUnread = 0;
+  try {
+    activityUnread = await countUnreadActivity();
+  } catch {
+    // silently ignore
+  }
 
   return (
     <div className="flex min-h-screen bg-bg">
@@ -39,12 +47,13 @@ export default async function MainLayout({
         lowStockCount={lowStockCount}
       />
       <main className="flex-1 flex flex-col min-h-screen overflow-y-auto min-w-0">
-        <AppTopbar lowStockCount={lowStockCount} />
+        <AppTopbar lowStockCount={lowStockCount} activityUnread={activityUnread} />
         <MobileChrome
           variant="customer"
           orgName={session.organizationName}
           userEmail={session.email}
           lowStockCount={lowStockCount}
+          activityUnread={activityUnread}
         />
         <ToastProvider>
           {/* Feedback "Salvato" post-redirect (creazione ingrediente/ricetta/…) */}

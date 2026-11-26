@@ -23,6 +23,7 @@ import {
   Users,
   KeyRound,
   Receipt,
+  Activity,
 } from 'lucide-react';
 
 export type NavItem = { href: string; label: string; icon: LucideIcon };
@@ -55,6 +56,7 @@ export const CUSTOMER_NAV: NavSection[] = [
   {
     title: 'Sistema',
     items: [
+      { href: '/activity',  label: 'Attività',     icon: Activity },
       { href: '/analytics', label: 'Analytics',    icon: BarChart3 },
       { href: '/help',      label: 'Guida',        icon: LifeBuoy },
       { href: '/settings',  label: 'Impostazioni', icon: Settings },

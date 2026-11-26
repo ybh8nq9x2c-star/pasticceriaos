@@ -19,10 +19,10 @@ export function SupplierDocumentUpload({ orderId }: { orderId: string }) {
 
   return (
     <div className="bg-surface-2 rounded-2xl border border-border p-4 sm:p-5">
-      <h2 className="font-semibold mb-1">Invia documento al cliente</h2>
+      <h2 className="font-semibold mb-1">Aggiungi riferimenti del DDT o della fattura</h2>
       <p className="text-xs text-ink-muted mb-3">
-        DDT o fattura per questo ordine: il cliente lo riceve nella sua sezione
-        Documenti con le righe già precompilate.
+        Numero, data e totale del documento per questo ordine (nessun file da allegare): il
+        cliente lo trova nella sua sezione Documenti con le righe già precompilate.
       </p>
       {state.status === 'error' && (
         <p className="mb-3 text-sm text-danger">{state.error}</p>
@@ -48,7 +48,7 @@ export function SupplierDocumentUpload({ orderId }: { orderId: string }) {
           pendingLabel="Invio…"
           className="w-full py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
         >
-          📎 Invia documento
+          Aggiungi riferimenti
         </SubmitButton>
       </form>
     </div>

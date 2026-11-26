@@ -37,3 +37,25 @@ describe('buildActivationTasks', () => {
     expect(pct).toBe(100);
   });
 });
+
+describe('buildActivationTasks — UX-10', () => {
+  it('la cassa è facoltativa: senza POS si arriva al 100%', () => {
+    const { tasks, pct } = buildActivationTasks({
+      ingredients: 10, ingredientsWithThreshold: 5, ingredientsWithPrice: 8,
+      recipes: 4, completedReceipts: 2, completedPlans: 0, posReady: false, posConfigured: false,
+    });
+    expect(tasks.find((t) => t.key === 'pos')?.optional).toBe(true);
+    expect(pct).toBe(100);
+  });
+
+  it('ricette: scelta tra import del ricettario e prima ricetta', () => {
+    const t = buildActivationTasks(empty).tasks.find((x) => x.key === 'recipes');
+    expect(t?.choices?.map((c) => c.href)).toEqual(['/recipes/import', '/recipes/new']);
+    expect(t?.unlocks).toMatch(/Importalo/);
+  });
+
+  it('primo flusso: ricevimento oppure produzione', () => {
+    const t = buildActivationTasks(empty).tasks.find((x) => x.key === 'first-flow');
+    expect(t?.choices?.map((c) => c.href)).toEqual(['/receipts/new', '/production/new']);
+  });
+});

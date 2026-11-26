@@ -81,15 +81,15 @@ export async function replayPosEventAction(eventId: string): Promise<ActionState
         status: 'error',
         error: res.stillUnlinked?.length
           ? `Nessuna riga ricollegabile: ${res.stillUnlinked.length} prodott${res.stillUnlinked.length === 1 ? 'o' : 'i'} ancora senza mappatura.`
-          : 'Niente da rielaborare per questo evento.',
+          : 'Niente da importare di nuovo per questo scontrino.',
       };
     }
     return {
       status: 'success',
       message:
         res.status === 'relinked'
-          ? `${res.relinkedCount} rig${res.relinkedCount === 1 ? 'a ricollegata' : 'he ricollegate'}: prodotti finiti scalati.`
-          : 'Evento rielaborato.',
+          ? `${res.relinkedCount} rig${res.relinkedCount === 1 ? 'a collegata' : 'he collegate'}: quantità scalate dal banco.`
+          : 'Scontrino importato di nuovo.',
     };
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };

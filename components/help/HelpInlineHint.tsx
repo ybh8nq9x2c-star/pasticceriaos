@@ -10,7 +10,7 @@ import { Info, AlertTriangle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const TONES = {
-  neutral: { wrap: 'text-ink-muted', icon: Info, iconClass: 'text-ink-faint' },
+  neutral: { wrap: 'text-ink-muted', icon: Info, iconClass: 'text-ink-muted' },
   warning: { wrap: 'text-warning-strong', icon: AlertTriangle, iconClass: 'text-warning-strong' },
   danger:  { wrap: 'text-danger', icon: AlertTriangle, iconClass: 'text-danger' },
 } as const;

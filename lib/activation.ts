@@ -24,6 +24,10 @@ export interface ActivationTask {
   unlocks: string;
   href: string;
   done: boolean;
+  /** UX-10: passo facoltativo (es. cassa) — non pesa sul progresso. */
+  optional?: boolean;
+  /** UX-10: percorsi alternativi equivalenti (es. importa vs parti da zero). */
+  choices?: { label: string; href: string }[];
 }
 
 export function buildActivationTasks(c: ActivationCounts): { tasks: ActivationTask[]; pct: number } {
@@ -51,10 +55,14 @@ export function buildActivationTasks(c: ActivationCounts): { tasks: ActivationTa
     },
     {
       key: 'recipes',
-      title: 'Crea le ricette (o importale)',
-      unlocks: 'Le ricette collegano produzione, banco e costi.',
+      title: 'Le tue ricette',
+      unlocks: 'Le ricette collegano produzione, banco e costi. Hai già un ricettario? Importalo da testo, CSV o PDF e rivedi prima di salvare.',
       href: '/recipes/import',
       done: c.recipes > 0,
+      choices: [
+        { label: 'Ho già un ricettario', href: '/recipes/import' },
+        { label: 'Parto dalla prima ricetta', href: '/recipes/new' },
+      ],
     },
     {
       key: 'first-flow',
@@ -62,16 +70,23 @@ export function buildActivationTasks(c: ActivationCounts): { tasks: ActivationTa
       unlocks: 'Il primo movimento vero: da qui i numeri iniziano a contare.',
       href: '/receipts/new',
       done: c.completedReceipts > 0 || c.completedPlans > 0,
+      choices: [
+        { label: 'Ricevi merce', href: '/receipts/new' },
+        { label: 'Pianifica la produzione', href: '/production/new' },
+      ],
     },
     {
       key: 'pos',
-      title: 'Collega la cassa (se ce l’hai)',
+      title: 'Collega la cassa',
       unlocks: 'Ogni scontrino entrerà da solo e scalerà il banco.',
       href: '/sales/pos',
       // Considerata "fatta" anche se hanno solo iniziato la config: non tutti hanno un POS.
       done: c.posReady || c.posConfigured,
+      // UX-10: senza cassa l'attivazione deve poter arrivare al 100%.
+      optional: true,
     },
   ];
-  const done = tasks.filter((t) => t.done).length;
-  return { tasks, pct: Math.round((done / tasks.length) * 100) };
+  const required = tasks.filter((t) => !t.optional);
+  const done = required.filter((t) => t.done).length;
+  return { tasks, pct: Math.round((done / required.length) * 100) };
 }

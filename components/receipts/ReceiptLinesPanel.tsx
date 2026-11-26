@@ -121,7 +121,14 @@ function LineRow({
   }
 
   return (
-    <li className={cn('px-4 py-3 space-y-2', line.lineStatus === 'discrepancy' && 'bg-danger-light/50')}>
+    <li
+      id={`receipt-line-${line.id}`}
+      tabIndex={-1}
+      className={cn(
+        'px-4 py-3 space-y-2 scroll-mt-24 focus:outline-none target:ring-2 target:ring-inset target:ring-danger focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-danger',
+        line.lineStatus === 'discrepancy' && 'bg-danger-light/50',
+      )}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-medium text-ink truncate">
@@ -160,7 +167,7 @@ function LineRow({
           )}
         </span>
         {line.qtyPosted > 0 && (
-          <span className="text-xs text-ink-faint">a magazzino: {line.qtyPosted} {line.unit}</span>
+          <span className="text-xs text-ink-muted">a magazzino: {line.qtyPosted} {line.unit}</span>
         )}
         {line.discrepancyReason && (
           <span className="basis-full text-xs text-danger">Discrepanza: {line.discrepancyReason}</span>
@@ -252,7 +259,7 @@ function LineRow({
             ))}
           </dl>
           {line.gs1Raw && (
-            <p className="mt-2 text-[11px] text-ink-faint break-all">
+            <p className="mt-2 text-[11px] text-ink-muted break-all">
               raw: <span className="font-mono">{line.gs1Raw}</span>
             </p>
           )}
@@ -446,7 +453,7 @@ function AddLineForm({
 
   return (
     <div className="border-t border-divider px-4 py-3 space-y-2">
-      <p className="text-xs font-medium uppercase tracking-wide text-ink-faint">
+      <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
         Aggiungi riga manualmente
       </p>
       <div className="grid grid-cols-1 sm:grid-cols-[1fr,1fr,auto] gap-2 items-end">

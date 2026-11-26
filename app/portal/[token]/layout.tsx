@@ -46,7 +46,7 @@ export default async function PortalLayout(
       <main className="w-full max-w-2xl mx-auto px-4 py-5 pb-16 flex-1">
         {children}
       </main>
-      <footer className="py-4 text-center text-xs text-ink-faint">
+      <footer className="py-4 text-center text-xs text-ink-muted">
         Powered by BakeryOs
       </footer>
     </div>

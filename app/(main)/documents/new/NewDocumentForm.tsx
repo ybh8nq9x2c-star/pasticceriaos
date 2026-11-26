@@ -209,7 +209,7 @@ export function NewDocumentForm({
                   <button
                     type="button"
                     onClick={() => setRows((p) => p.filter((r) => r.key !== row.key))}
-                    className="col-span-1 text-ink-faint hover:text-danger text-lg leading-none text-center"
+                    className="col-span-1 text-ink-muted hover:text-danger text-lg leading-none text-center"
                   >
                     ×
                   </button>

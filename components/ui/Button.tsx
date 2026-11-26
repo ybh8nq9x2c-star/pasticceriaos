@@ -20,10 +20,12 @@ const VARIANTS: Record<ButtonVariant, string> = {
     'bg-danger text-danger-fg hover:opacity-90 border border-transparent',
 };
 
+// UX-11: su touch (coarse) minimo 44px per tutte le taglie, 48px per lg
+// (azioni ripetute in laboratorio). Desktop invariato.
 const SIZES: Record<ButtonSize, string> = {
-  sm: 'h-8 px-3 text-sm gap-1.5',
-  md: 'h-10 px-4 text-base gap-2',
-  lg: 'h-11 px-5 text-md gap-2',
+  sm: 'h-8 coarse:h-11 px-3 text-sm gap-1.5',
+  md: 'h-10 coarse:h-11 px-4 text-base gap-2',
+  lg: 'h-11 coarse:h-12 px-5 text-md gap-2',
 };
 
 const BASE =

@@ -306,7 +306,7 @@ export default async function ProductionDetailPage(props: { params: Promise<{ id
                         <p className={`font-mono font-semibold text-base ${g.remainingTheoretical < 0 ? 'text-danger' : 'text-ink'}`}>
                           {formatQty(g.remainingTheoretical)}
                         </p>
-                        <p className="text-[11px] text-ink-faint">rimasti</p>
+                        <p className="text-[11px] text-ink-muted">rimasti</p>
                       </div>
                     </div>
                   ))}

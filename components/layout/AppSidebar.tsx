@@ -60,7 +60,7 @@ export function AppSidebar({
       <nav className="flex-1 overflow-y-auto px-2 xl:px-3 py-3">
         {sections.map((section, idx) => (
           <div key={section.title} className={cn(idx > 0 && 'mt-5')}>
-            <p className="hidden xl:block px-3 pb-1.5 text-xs font-medium uppercase tracking-wide text-ink-faint">
+            <p className="hidden xl:block px-3 pb-1.5 text-xs font-medium uppercase tracking-wide text-ink-muted">
               {section.title}
             </p>
             <ul className="space-y-0.5">

@@ -44,6 +44,21 @@ export function CompleteReceiptBar({
   const fillable = receipt.lines.filter((l) => l.productId && l.qtyExpected !== null && l.qtyReceived < (l.qtyExpected ?? 0));
   const canReceiveAll = editable && fillable.length > 0;
 
+  // U1.4: P0212 indica la riga da correggere (fieldErrors.line = nome dal DDT).
+  const errorLineName = state.status === 'error' ? state.fieldErrors?.line?.[0] : undefined;
+  const errorLine = errorLineName
+    ? receipt.lines.find((l) => l.rawProductName === errorLineName) ?? null
+    : null;
+
+  function goToLine(lineId: string) {
+    const el = document.getElementById(`receipt-line-${lineId}`);
+    if (!el) return;
+    // Hash reale → :target evidenzia la riga (CSS), senza stato condiviso.
+    window.location.hash = `receipt-line-${lineId}`;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.focus({ preventScroll: true });
+  }
+
   function complete() {
     const fd = new FormData();
     fd.set('mode', mode);
@@ -83,15 +98,25 @@ export function CompleteReceiptBar({
     <>
       <div
         className={cn(
-          'sticky bottom-0 lg:static z-30 -mx-4 px-4 sm:mx-0 sm:px-0 py-3',
+          // UX-11: SOPRA la tab bar mobile (56px + safe area), come StickyActionBar:
+          // con bottom-0 la CTA finiva sotto la barra fissa (z-40).
+          'sticky bottom-[calc(56px+env(safe-area-inset-bottom))] lg:static lg:bottom-auto z-30 -mx-4 px-4 sm:mx-0 sm:px-0 py-3',
           'bg-glass backdrop-blur lg:bg-transparent lg:backdrop-blur-0 border-t border-divider lg:border-0',
         )}
-        style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
       >
         {state.status === 'error' && (
-          <p role="alert" className="mb-2 rounded-md bg-danger-light px-3 py-2 text-sm text-danger">
-            {state.error}
-          </p>
+          <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 rounded-md bg-danger-light px-3 py-2 text-sm text-danger">
+            <span className="flex-1 min-w-[12rem]">{state.error}</span>
+            {errorLine && (
+              <button
+                type="button"
+                onClick={() => goToLine(errorLine.id)}
+                className="min-h-[44px] shrink-0 rounded-lg border border-danger-soft bg-surface-2 px-3 text-sm font-semibold text-danger hover:bg-danger-light"
+              >
+                Vai alla riga
+              </button>
+            )}
+          </div>
         )}
         {state.status === 'success' && (
           <p role="status" className="mb-2 rounded-md bg-success-light px-3 py-2 text-sm text-success-strong">
@@ -107,7 +132,8 @@ export function CompleteReceiptBar({
             </span>
           </p>
         )}
-        <div className="flex items-center gap-2">
+        {/* Azioni opposte (Annulla / Conferma) distanziate: niente tap sbagliato. */}
+        <div className="flex items-center gap-4">
           {canCancel && (
             <Button variant="ghost" className="text-danger" onClick={() => setCancelOpen(true)}>
               <XCircle size={16} aria-hidden="true" /> Annulla

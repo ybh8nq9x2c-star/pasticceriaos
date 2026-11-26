@@ -72,7 +72,18 @@ export async function deactivateCatalogItemAction(_prev: ActionState, formData: 
   try {
     await service.deactivateCatalogItem(formData.get('id') as string);
     revalidatePath('/supplier/catalog');
-    return { status: 'success', message: 'Prodotto disattivato.' };
+    return { status: 'success', message: 'Prodotto nascosto ai clienti.' };
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+}
+
+/** UX-26: rende di nuovo visibile ai clienti un articolo nascosto. */
+export async function reactivateCatalogItemAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    await service.setCatalogItemVisibility(formData.get('id') as string, true);
+    revalidatePath('/supplier/catalog');
+    return { status: 'success', message: 'Prodotto di nuovo visibile ai clienti.' };
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }

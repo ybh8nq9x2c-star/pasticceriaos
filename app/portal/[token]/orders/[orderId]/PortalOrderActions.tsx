@@ -159,7 +159,7 @@ export function PortalOrderActions({
               disabled={uploadPending}
               className="w-full min-h-[48px] bg-primary text-primary-fg rounded-xl text-base font-bold hover:bg-primary-hover disabled:opacity-60"
             >
-              {uploadPending ? 'Invio…' : '📎 Invia documento'}
+              {uploadPending ? 'Invio…' : '📎 Allega file e invia'}
             </button>
           </form>
         )}

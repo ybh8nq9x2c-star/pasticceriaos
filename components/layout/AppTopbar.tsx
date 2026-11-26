@@ -11,6 +11,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import { NotificationBell } from '@/components/shared/NotificationBell';
+import { ActivityLink } from '@/components/shared/ActivityLink';
 import { ThemeToggle } from '@/components/shared/ThemeToggle';
 import { HelpLauncher } from '@/components/help/HelpLauncher';
 import {
@@ -24,9 +25,11 @@ interface AppTopbarProps {
   variant?: 'customer' | 'supplier';
   /** Conteggio alert reali (scorte sotto soglia) per la campanella. */
   lowStockCount?: number;
+  /** Avvisi non letti nel feed «Attività» (solo workspace cliente). */
+  activityUnread?: number;
 }
 
-export function AppTopbar({ variant = 'customer', lowStockCount = 0 }: AppTopbarProps) {
+export function AppTopbar({ variant = 'customer', lowStockCount = 0, activityUnread = 0 }: AppTopbarProps) {
   const pathname = usePathname();
   const sections = variant === 'customer' ? CUSTOMER_NAV : SUPPLIER_NAV;
   const item = activeNavItem(pathname, sections);
@@ -63,6 +66,7 @@ export function AppTopbar({ variant = 'customer', lowStockCount = 0 }: AppTopbar
             Nuovo ordine
           </Link>
         )}
+        {variant === 'customer' && <ActivityLink unread={activityUnread} />}
         <NotificationBell
           count={lowStockCount}
           href={variant === 'customer' ? '/inventory' : '/supplier/orders'}

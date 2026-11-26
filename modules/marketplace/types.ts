@@ -58,8 +58,21 @@ export const ORDER_STATUS_LABELS: Record<MarketplaceOrderStatus, string> = {
   accepted: 'Accettato',
   in_preparation: 'In preparazione',
   shipped: 'Spedito',
-  delivered: 'Consegnato',
+  // UX-03: verbo qualificato dall'attore — è il fornitore che lo dichiara; la
+  // merce entra a magazzino solo quando la pasticceria la registra.
+  delivered: 'Consegna segnata dal fornitore',
   cancelled: 'Annullato',
+};
+
+/** Etichette dei COMANDI di transizione (verbo all'imperativo, chi agisce lo vede). */
+export const ORDER_ACTION_LABELS: Record<MarketplaceOrderStatus, string> = {
+  draft: 'Torna in bozza',
+  submitted: 'Invia ordine',
+  accepted: 'Accetta ordine',
+  in_preparation: 'Metti in preparazione',
+  shipped: 'Segna come spedito',
+  delivered: 'Segna come consegnato',
+  cancelled: 'Annulla ordine',
 };
 
 // ── Read-model shapes returned by the service ────────────────────────────────

@@ -217,7 +217,7 @@ export default async function SalesHubPage() {
                         <Link href={`/sales/${s.id}`} className="font-mono text-primary hover:underline">
                           {s.externalSaleId}
                         </Link>
-                        <span className="block text-xs text-ink-faint">{s.source}</span>
+                        <span className="block text-xs text-ink-muted">{s.source}</span>
                       </td>
                       <td className="px-4 py-3 text-ink-muted">{dateFmt.format(new Date(s.soldAt))}</td>
                       <td className="px-4 py-3 text-center font-mono text-ink-muted">{s.lineCount}</td>

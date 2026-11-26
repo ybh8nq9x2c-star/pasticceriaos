@@ -41,7 +41,7 @@ export function OrgBadge({
           <span className="flex items-center gap-1.5 mt-0.5">
             <Badge variant="primary" size="sm">{workspaceLabel}</Badge>
           </span>
-          <span className="block text-xs text-ink-faint truncate mt-1" title={email}>
+          <span className="block text-xs text-ink-muted truncate mt-1" title={email}>
             {email}
           </span>
         </span>
@@ -51,7 +51,7 @@ export function OrgBadge({
           type="submit"
           aria-label="Esci dall'account"
           title="Esci"
-          className="inline-flex items-center justify-center w-8 h-8 rounded-md text-ink-faint hover:text-danger hover:bg-danger-light transition-colors"
+          className="inline-flex items-center justify-center w-8 h-8 rounded-md text-ink-muted hover:text-danger hover:bg-danger-light transition-colors"
         >
           <LogOut size={14} aria-hidden="true" />
         </button>

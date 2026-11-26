@@ -177,14 +177,14 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
   expiry: {
     id: 'expiry',
     title: 'Lotti e scadenze',
-    lede: 'I lotti nascono alla ricezione. Qui vedi cosa scade prima e cosa è già scaduto, con le ricette per smaltirlo.',
+    lede: 'I lotti nascono alla ricezione. Qui vedi cosa scade prima, con le ricette che lo usano. I lotti già scaduti stanno in una coda a parte: vanno verificati, non usati.',
     blocks: [
       { kind: 'see', lines: [
-        'SCADUTO (rosso pieno) = già oltre la data: da controllare/smaltire, non da usare.',
-        '"scade oggi" / "scade domani" / "N giorni": usali in ordine, prima quelli che scadono prima (FEFO).',
+        '«Scaduto · verifica» (coda in alto) = già oltre la data: da controllare/smaltire, non da usare.',
+        '"scade oggi" / "scade domani" / "N giorni": usali in ordine, a partire da quelli che scadono prima.',
       ] },
       { kind: 'system', lines: [
-        'La produzione consuma i lotti più vecchi per primi. La lista qui è la tua guida allo smaltimento.',
+        'La produzione usa i lotti a partire da quelli che scadono prima. La lista qui è la tua guida all\'uso.',
       ] },
       { kind: 'mistakes', lines: [
         'Confondere "già scaduto" con "in scadenza": sono cose diverse, l\'app te le mostra separate.',
@@ -326,9 +326,9 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
     blocks: [
       { kind: 'ifthen', pairs: [
         { label: 'Ricevuto una quantità sbagliata (in più) → rettifica dall\'ingrediente, motivo "Correzione"' },
-        { label: 'Ricevuto in meno → se il ricevimento è ancora aperto correggi lì e ricompleta: posta solo la differenza' },
+        { label: 'Ricevuto in meno → se il ricevimento è ancora aperto correggi lì e ricompleta: aggiunge al magazzino solo la quantità appena arrivata' },
         { label: 'Scontrino sbagliato/di prova → Storna dalla lista vendite: i pezzi tornano a banco' },
-        { label: 'Prodotto collegato alla ricetta sbagliata → correggi la mappatura nel wizard POS' },
+        { label: 'Prodotto collegato alla ricetta sbagliata → correggi il collegamento in Cassa → Collega i prodotti' },
         { label: 'Produzione confermata con numeri sbagliati → correggi con rettifiche (il piano non si ri-conferma)' },
         { label: 'Conteggio diverso dal sistema → scheda ingrediente → "Conteggio" → il numero vero' },
       ] },

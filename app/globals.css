@@ -20,6 +20,8 @@
   /* Testo */
   --color-text:            #1A1710;
   --color-text-muted:      #6B6355;
+  /* faint (≈2:1) SOLO per elementi decorativi (icone aria-hidden, separatori,
+     chevron): mai per testo informativo, che usa muted (≥4,5:1, UX-24). */
   --color-text-faint:      #B5AFA4;
   --color-text-inverse:    #FAFAF7;
 
@@ -91,7 +93,8 @@
   --color-divider:         rgba(255, 255, 255, 0.04);
 
   --color-text:            #E8E3DA;
-  --color-text-muted:      #7A746A;
+  /* UX-24: muted era 3,80:1 su surface → ora ≥5,1:1 su tutte le superfici scure. */
+  --color-text-muted:      #958F84;
   --color-text-faint:      #4A4640;
   --color-text-inverse:    #131210;
 
@@ -100,7 +103,8 @@
   --color-primary-light:   #1B3A2E;
   --color-primary-fg:      #131210;
 
-  --color-danger:          #E74C3C;
+  /* UX-24: danger su surface-2 era 4,31:1 → ora ≥4,9:1 (anche su danger-light). */
+  --color-danger:          #F05A4B;
   --color-danger-light:    #2D1512;
 
   --color-warning:         #F39C12;

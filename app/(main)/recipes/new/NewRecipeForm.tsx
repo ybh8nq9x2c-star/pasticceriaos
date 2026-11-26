@@ -215,7 +215,7 @@ export function NewRecipeForm({ ingredientOptions }: { ingredientOptions: Ingred
                   <button
                     type="button"
                     onClick={() => removeRow(row.key)}
-                    className="text-ink-faint hover:text-danger transition-colors text-lg leading-none"
+                    className="text-ink-muted hover:text-danger transition-colors text-lg leading-none"
                   >
                     ×
                   </button>

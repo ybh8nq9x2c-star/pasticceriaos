@@ -187,7 +187,7 @@ export default async function RecipeDetailPage(props: { params: Promise<{ id: st
                       </div>
                     </>
                   ) : (
-                    <p className="text-xs text-ink-faint pt-2 border-t border-divider">
+                    <p className="text-xs text-ink-muted pt-2 border-t border-divider">
                       Imposta il prezzo di vendita (Modifica ricetta) per vedere il margine.
                     </p>
                   )}

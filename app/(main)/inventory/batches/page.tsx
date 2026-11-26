@@ -1,6 +1,7 @@
 // =============================================================================
 // app/(main)/inventory/batches/page.tsx
-// Lotti e scadenze — vista FEFO con ricette suggerite per lo smaltimento.
+// Lotti e scadenze — scaduti da verificare a parte; vista FEFO dei lotti in
+// scadenza con le ricette che li usano.
 // =============================================================================
 
 import type { Metadata } from 'next';
@@ -8,6 +9,7 @@ import Link from 'next/link';
 import { getExpiringBatches } from '@/modules/inventory/service';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { UNIT_SHORT } from '@/lib/utils';
+import { partitionByExpiry, expiryPhrase } from '@/lib/expiry';
 
 export const metadata: Metadata = { title: 'Lotti e scadenze' };
 
@@ -16,7 +18,6 @@ function fmtDate(iso: string) {
 }
 
 function urgencyStyle(days: number): { badge: string; label: string } {
-  if (days < 0)  return { badge: 'bg-danger text-white', label: 'SCADUTO' };
   if (days <= 1) return { badge: 'bg-danger-light text-danger', label: days === 0 ? 'scade oggi' : 'scade domani' };
   if (days <= 3) return { badge: 'bg-warning-light text-warning-strong', label: `${days} giorni` };
   return { badge: 'bg-primary-light text-primary-hover', label: `${days} giorni` };
@@ -25,7 +26,10 @@ function urgencyStyle(days: number): { badge: string; label: string } {
 export default async function BatchesPage() {
   // Finestra ampia: 30 giorni; l'urgenza è evidenziata per fascia.
   const batches = await getExpiringBatches(30);
-  const urgent = batches.filter((b) => b.daysToExpiry <= 3);
+  // UX-19: gli scaduti non sono "in scadenza" e non si "usano": coda a parte,
+  // senza suggerimento ricette.
+  const { expired, upcoming } = partitionByExpiry(batches);
+  const urgent = upcoming.filter((b) => b.daysToExpiry <= 3);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-6">
@@ -49,6 +53,36 @@ export default async function BatchesPage() {
         </div>
       ) : (
         <>
+          {expired.length > 0 && (
+            <section id="scaduti" className="rounded-2xl border border-danger-soft bg-surface-2 overflow-hidden">
+              <div className="px-4 py-3 bg-danger-light border-b border-danger-soft">
+                <p className="text-sm font-semibold text-danger">
+                  Scaduto · verifica — {expired.length} {expired.length === 1 ? 'lotto' : 'lotti'} ancora in magazzino
+                </p>
+                <p className="text-xs text-ink mt-0.5">
+                  Non vanno usati in produzione: controlla la data sull'etichetta e, se è corretta, smaltiscili.
+                </p>
+              </div>
+              <ul className="divide-y divide-divider">
+                {expired.map((b) => (
+                  <li key={b.batchId} className="px-4 py-3 flex flex-wrap items-baseline justify-between gap-2">
+                    <div>
+                      <p className="font-medium text-ink">{b.ingredientName}</p>
+                      <p className="text-xs text-ink-muted">
+                        Lotto <span className="font-mono">{b.lotNumber ?? '—'}</span>
+                        {b.supplierName ? ` · ${b.supplierName}` : ''}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="font-mono text-ink">{b.quantityRemaining} {UNIT_SHORT[b.unit]}</p>
+                      <p className="text-xs font-semibold text-danger">{expiryPhrase(b.daysToExpiry)} ({fmtDate(b.expiryDate)})</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {urgent.length > 0 && (
             <div className="rounded-2xl border border-danger-soft bg-danger-light p-4">
               <p className="text-sm font-semibold text-danger">
@@ -57,6 +91,7 @@ export default async function BatchesPage() {
             </div>
           )}
 
+          {upcoming.length > 0 && (
           <div className="bg-surface-2 rounded-2xl border border-border overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-bg border-b border-border">
@@ -69,7 +104,7 @@ export default async function BatchesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider">
-                {batches.map((b) => {
+                {upcoming.map((b) => {
                   const u = urgencyStyle(b.daysToExpiry);
                   return (
                     <tr key={b.batchId} className={b.daysToExpiry <= 1 ? 'bg-danger-light' : ''}>
@@ -98,6 +133,7 @@ export default async function BatchesPage() {
               </tbody>
             </table>
           </div>
+          )}
         </>
       )}
     </div>

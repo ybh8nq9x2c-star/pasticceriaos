@@ -15,13 +15,13 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { ReplayButton } from './ReplayButton';
 
-export const metadata: Metadata = { title: 'Inbox POS' };
+export const metadata: Metadata = { title: 'Scontrini della cassa' };
 export const dynamic = 'force-dynamic';
 
 const STATUS_BADGE: Record<string, { label: string; variant: BadgeVariant }> = {
   pending:   { label: 'Ricevuto',  variant: 'info' },
   processed: { label: 'Elaborato', variant: 'success' },
-  failed:    { label: 'Fallito',   variant: 'danger' },
+  failed:    { label: 'Non importato', variant: 'danger' },
   reversed:  { label: 'Stornato',  variant: 'warning' },
   duplicate: { label: 'Duplicato', variant: 'neutral' },
 };
@@ -29,7 +29,7 @@ const STATUS_BADGE: Record<string, { label: string; variant: BadgeVariant }> = {
 const TABS: { key: PosInboxFilter; label: string }[] = [
   { key: 'all',      label: 'Tutti' },
   { key: 'unmapped', label: 'Da collegare' },
-  { key: 'failed',   label: 'Falliti' },
+  { key: 'failed',   label: 'Non importati' },
   { key: 'reversed', label: 'Stornati' },
 ];
 
@@ -49,7 +49,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-6">
       <PageHeader
-        title="Inbox POS"
+        title="Scontrini della cassa"
         subtitle="Ogni scontrino arrivato dalla cassa e che fine ha fatto."
         backHref="/sales"
         backLabel="Vendite"
@@ -58,7 +58,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
             href="/sales/pos"
             className="px-4 py-2.5 border border-border rounded-xl text-sm font-semibold text-ink hover:bg-surface-offset transition-colors whitespace-nowrap"
           >
-            Mappature →
+            Collega prodotti →
           </Link>
         }
       />
@@ -66,8 +66,8 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
       {/* Riconciliazione ultimi 7 giorni: onesta, senza correzioni automatiche. */}
       {mismatchDays > 0 && (
         <div className="rounded-2xl border border-warning-soft bg-warning-light/50 px-5 py-3 text-sm text-ink">
-          <strong>{mismatchDays} giorn{mismatchDays === 1 ? 'o' : 'i'}</strong> negli ultimi 7 con differenze tra POS e
-          BakeryOS (eventi falliti, prodotti non collegati o importi che non tornano). Controlla gli eventi qui sotto.
+          <strong>{mismatchDays} giorn{mismatchDays === 1 ? 'o' : 'i'}</strong> negli ultimi 7 con differenze tra cassa e
+          BakeryOS (scontrini non importati, prodotti non collegati o importi che non tornano). Controlla gli scontrini qui sotto.
         </div>
       )}
 
@@ -91,11 +91,11 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
       {events.length === 0 ? (
         <EmptyState
           icon={InboxIcon}
-          title="Nessun evento POS"
+          title="Nessuno scontrino dalla cassa"
           description={
             tab === 'all'
               ? 'Quando la cassa invierà scontrini li vedrai qui, con il loro stato.'
-              : 'Nessun evento in questo stato. ✓'
+              : 'Nessuno scontrino in questo stato. ✓'
           }
         />
       ) : (
@@ -116,7 +116,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
                 </div>
                 <p className="text-xs text-ink-muted">
                   {e.provider}
-                  {e.externalStoreId && ` · store ${e.externalStoreId}`}
+                  {e.externalStoreId && ` · negozio ${e.externalStoreId}`}
                   {` · ${e.linesCount} rig${e.linesCount === 1 ? 'a' : 'he'}`}
                   {e.saleId && (
                     <> · <Link href={`/sales/${e.saleId}`} className="text-primary hover:underline">vendita →</Link></>
@@ -126,7 +126,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
                   <p className="rounded-md bg-danger-light px-3 py-1.5 text-xs text-danger">{e.errorText}</p>
                 )}
                 <div className="flex items-center gap-3 flex-wrap">
-                  {replayable && <ReplayButton eventId={e.id} />}
+                  {replayable && <ReplayButton eventId={e.id} mode={e.status === 'failed' ? 'retry' : 'relink'} />}
                   {e.unlinked.length > 0 && (
                     <Link
                       href={`/sales/pos?highlight=${encodeURIComponent(e.unlinked[0])}`}
@@ -136,7 +136,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
                     </Link>
                   )}
                   <details className="text-xs text-ink-muted">
-                    <summary className="cursor-pointer select-none font-semibold hover:text-ink">Payload</summary>
+                    <summary className="cursor-pointer select-none font-semibold hover:text-ink">Dati ricevuti dalla cassa</summary>
                     <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-bg border border-divider p-2 font-mono text-[11px] leading-snug">
                       {JSON.stringify(e.rawPayload, null, 2)}
                     </pre>

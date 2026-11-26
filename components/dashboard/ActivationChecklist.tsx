@@ -10,7 +10,7 @@ import type { ActivationTask } from '@/lib/activation';
 
 export function ActivationChecklist({ tasks, pct }: { tasks: ActivationTask[]; pct: number }) {
   if (pct >= 100) return null;
-  const next = tasks.find((t) => !t.done);
+  const next = tasks.find((t) => !t.done && !t.optional) ?? tasks.find((t) => !t.done);
 
   return (
     <details
@@ -32,12 +32,9 @@ export function ActivationChecklist({ tasks, pct }: { tasks: ActivationTask[]; p
         <ChevronDown size={16} aria-hidden="true" className="text-ink-faint transition-transform group-open:rotate-180 shrink-0" />
       </summary>
       <ul className="divide-y divide-divider border-t border-divider">
-        {tasks.map((t) => (
-          <li key={t.key}>
-            <Link
-              href={t.href}
-              className={`flex items-start gap-3 px-5 py-3 transition-colors ${t.done ? 'opacity-60' : 'hover:bg-surface-offset'}`}
-            >
+        {tasks.map((t) => {
+          const body = (
+            <>
               <span
                 aria-hidden="true"
                 className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
@@ -49,12 +46,43 @@ export function ActivationChecklist({ tasks, pct }: { tasks: ActivationTask[]; p
               <span className="min-w-0">
                 <span className={`block text-sm font-medium ${t.done ? 'text-ink-muted line-through' : 'text-ink'}`}>
                   {t.title}
+                  {t.optional && <span className="ml-1.5 text-xs font-normal text-ink-muted no-underline">· facoltativo, se hai una cassa</span>}
                 </span>
                 {!t.done && <span className="block text-xs text-ink-muted mt-0.5">{t.unlocks}</span>}
               </span>
-            </Link>
-          </li>
-        ))}
+            </>
+          );
+          // UX-10: con percorsi alternativi, la riga offre la SCELTA (due comandi)
+          // invece di un unico link che decide per l'utente.
+          if (t.choices && !t.done) {
+            return (
+              <li key={t.key} className="px-5 py-3">
+                <div className="flex items-start gap-3">{body}</div>
+                <div className="mt-2 ml-8 flex flex-wrap gap-2">
+                  {t.choices.map((c) => (
+                    <Link
+                      key={c.href}
+                      href={c.href}
+                      className="inline-flex items-center min-h-[44px] px-3 rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset"
+                    >
+                      {c.label} →
+                    </Link>
+                  ))}
+                </div>
+              </li>
+            );
+          }
+          return (
+            <li key={t.key}>
+              <Link
+                href={t.href}
+                className={`flex items-start gap-3 px-5 py-3 transition-colors ${t.done ? 'opacity-60' : 'hover:bg-surface-offset'}`}
+              >
+                {body}
+              </Link>
+            </li>
+          );
+        })}
       </ul>
     </details>
   );

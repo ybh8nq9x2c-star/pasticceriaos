@@ -183,7 +183,7 @@ export function RecordSaleForm({
                       type="button"
                       onClick={() => setLines((p) => p.filter((l) => l.key !== line.key))}
                       aria-label={`Rimuovi riga ${idx + 1}`}
-                      className="shrink-0 w-11 h-11 -mr-1 flex items-center justify-center rounded-lg text-ink-faint hover:text-danger hover:bg-danger-light text-xl leading-none transition-colors"
+                      className="shrink-0 w-11 h-11 -mr-1 flex items-center justify-center rounded-lg text-ink-muted hover:text-danger hover:bg-danger-light text-xl leading-none transition-colors"
                     >
                       ×
                     </button>

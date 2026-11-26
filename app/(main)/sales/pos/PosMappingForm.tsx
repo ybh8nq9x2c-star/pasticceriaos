@@ -42,15 +42,15 @@ export function PosMappingForm({
     <form action={formAction} className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
       <input type="hidden" name="source" value={source} />
       {editablePosId ? (
-        <input name="posItemId" required placeholder="Codice / PLU" defaultValue={posItemId ?? ''} className={`${field} w-full sm:w-28`} />
+        <input name="posItemId" required placeholder="Codice articolo in cassa (PLU)" aria-label="Codice articolo in cassa (PLU)" defaultValue={posItemId ?? ''} className={`${field} w-full sm:w-52`} />
       ) : (
         <input type="hidden" name="posItemId" value={posItemId ?? ''} />
       )}
       <input
         name="posItemName"
-        placeholder="Nome POS (opz.)"
+        placeholder="Nome in cassa (opz.)" aria-label="Nome in cassa (facoltativo)"
         defaultValue={posItemName ?? ''}
-        className={`${field} w-full sm:w-36`}
+        className={`${field} w-full sm:w-40`}
       />
       <select name="recipeId" required defaultValue={recipeId ?? ''} className={`${field} w-full sm:w-auto sm:min-w-[10rem] sm:flex-1`}>
         <option value="" disabled>
@@ -64,7 +64,7 @@ export function PosMappingForm({
       </select>
       <div className="flex items-center gap-2 sm:contents">
         <label className="flex-1 sm:flex-none text-xs text-ink-muted flex items-center justify-between sm:justify-start gap-1.5">
-          porzioni/unità
+          Porzioni per ogni pezzo venduto
           <input
             name="portionsPerUnit"
             type="number"

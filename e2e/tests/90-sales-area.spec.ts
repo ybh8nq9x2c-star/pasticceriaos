@@ -36,13 +36,13 @@ test.describe('area vendite', () => {
     await expect(page.getByRole('heading', { name: 'Connetti il tuo POS' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'La tua cassa' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Collega i prodotti alle ricette' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Tracking attivo' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Cassa collegata' })).toBeVisible();
     await expect(page.getByTestId('pos-refresh-status')).toBeVisible();
   });
 
   test('H · inbox POS raggiungibile e onesta da vuota', async ({ page }) => {
     await page.goto('/sales/inbox');
-    await expect(page.getByRole('heading', { name: 'Inbox POS' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Scontrini della cassa' })).toBeVisible();
   });
 
   test('H · deep-link legacy /settings/pos → /sales/pos (con highlight)', async ({ page }) => {

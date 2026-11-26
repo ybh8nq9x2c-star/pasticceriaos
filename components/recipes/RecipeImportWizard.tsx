@@ -504,8 +504,7 @@ export function RecipeImportWizard({
           )}
 
           <div
-            className="sticky bottom-0 -mx-4 px-4 py-3 bg-glass backdrop-blur border-t border-divider sm:mx-0 sm:px-0 sm:bg-transparent sm:backdrop-blur-0 sm:border-0"
-            style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+            className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] lg:bottom-0 z-30 -mx-4 px-4 py-3 bg-glass backdrop-blur border-t border-divider sm:mx-0 sm:px-0 sm:bg-transparent sm:backdrop-blur-0 sm:border-0"
           >
             {readyRecipes.length === 0 && selected.length > 0 && (
               <p className="mb-1.5 text-xs text-ink-muted">
@@ -605,7 +604,7 @@ function MappingStep({
       <div className="flex flex-wrap items-center gap-2">
         <ReqChip ok={hasIngredient} label="Ingrediente" />
         <ReqChip ok={hasQuantity} label="Quantità" />
-        <span className="text-xs text-ink-faint">obbligatori per continuare</span>
+        <span className="text-xs text-ink-muted">obbligatori per continuare</span>
       </div>
 
       {/* La prima riga è intestazione? */}
@@ -668,8 +667,7 @@ function MappingStep({
       )}
 
       <div
-        className="sticky bottom-0 -mx-4 px-4 py-3 bg-glass backdrop-blur border-t border-divider sm:mx-0 sm:px-0 sm:bg-transparent sm:backdrop-blur-0 sm:border-0"
-        style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+        className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] lg:bottom-0 z-30 -mx-4 px-4 py-3 bg-glass backdrop-blur border-t border-divider sm:mx-0 sm:px-0 sm:bg-transparent sm:backdrop-blur-0 sm:border-0"
       >
         {!canContinue && (
           <p className="mb-1.5 text-xs text-ink-muted">
@@ -873,7 +871,7 @@ function RecipeCard({
             <AlertTriangle size={12} aria-hidden="true" /> da rivedere
           </Badge>
         )}
-        <button type="button" onClick={onDiscard} aria-label={`Scarta ${recipe.name}`} className="text-ink-faint hover:text-danger">
+        <button type="button" onClick={onDiscard} aria-label={`Scarta ${recipe.name}`} className="text-ink-muted hover:text-danger">
           <Trash2 size={16} />
         </button>
       </header>
@@ -904,7 +902,7 @@ function RecipeCard({
           </div>
 
           <div className="space-y-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-ink-faint">Ingredienti</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">Ingredienti</p>
             {recipe.ingredients.map((ing) => (
               <IngredientRow
                 key={ing.key}
@@ -984,7 +982,7 @@ function IngredientRow({
             </option>
           ))}
         </select>
-        <button type="button" onClick={onRemove} aria-label="Rimuovi ingrediente" className="text-ink-faint hover:text-danger shrink-0">
+        <button type="button" onClick={onRemove} aria-label="Rimuovi ingrediente" className="text-ink-muted hover:text-danger shrink-0">
           <Trash2 size={15} />
         </button>
       </div>

@@ -185,7 +185,9 @@ export async function sendOrdersBulkAction(orderIds: string[]): Promise<BulkSend
       const order = await service.changeOrderStatus(id, { status: 'sent' });
       // dispatch_outcome rende onesto l'esito: solo 'delivered' è un invio vero.
       const outcome: BulkSendItemOutcome =
-        order.dispatchOutcome === 'delivered' ? 'delivered' : 'manual';
+        order.dispatchOutcome === 'delivered' ? 'delivered'
+        : order.dispatchOutcome === 'failed' ? 'failed'
+        : 'manual';
       results.push({ orderId: id, outcome });
     } catch (err) {
       results.push({ orderId: id, outcome: 'error', error: getErrorMessage(err) });

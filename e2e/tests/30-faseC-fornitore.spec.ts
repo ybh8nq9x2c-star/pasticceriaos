@@ -47,13 +47,21 @@ test('C11-13 · ordine ricevuto: righe, quantità, totale, filtri stato', async 
   await snap(page, 'C-ordine-ricevuto');
 });
 
-test('C14 · pipeline: Accettato → In preparazione → Spedito → Consegnato', async ({ page }) => {
+test('C14 · pipeline: Accettato → In preparazione → Spedito → Consegna segnata dal fornitore', async ({ page }) => {
   test.setTimeout(180_000);
   const { mktOrderId } = loadState();
   const url = `/supplier/orders/${mktOrderId}`;
-  for (const stato of ['Accettato', 'In preparazione', 'Spedito', 'Consegnato']) {
+  // U1.8: i comandi sono verbi ("Segna come spedito"), lo stato è qualificato
+  // dall'attore ("Consegna segnata dal fornitore").
+  const steps: [string, string][] = [
+    ['Accetta ordine', 'Accettato'],
+    ['Metti in preparazione', 'In preparazione'],
+    ['Segna come spedito', 'Spedito'],
+    ['Segna come consegnato', 'Consegna segnata dal fornitore'],
+  ];
+  for (const [comando, stato] of steps) {
     await page.goto(url);
-    await page.getByRole('button', { name: `→ ${stato}` }).click();
+    await page.getByRole('button', { name: comando }).click();
     await expect(page.getByText(stato, { exact: true }).first()).toBeVisible({ timeout: 30_000 });
     note(`Transizione OK → ${stato}`);
   }
@@ -63,7 +71,7 @@ test('C14 · pipeline: Accettato → In preparazione → Spedito → Consegnato'
 test('C15 · invio DDT al cliente (metadati: nessun upload file — gap P-06)', async ({ page }) => {
   const { mktOrderId } = loadState();
   await page.goto(`/supplier/orders/${mktOrderId}`);
-  const fileInput = page.locator('form:has-text("Invia documento") input[type="file"]');
+  const fileInput = page.locator('form:has-text("Aggiungi riferimenti") input[type="file"]');
   if ((await fileInput.count()) === 0) {
     note('P-06 confermato: il form documento fornitore non supporta allegati file.');
   }
@@ -71,7 +79,7 @@ test('C15 · invio DDT al cliente (metadati: nessun upload file — gap P-06)', 
   await page.locator('input[name="documentNumber"]').fill(`DDT-2026-${String(Date.now()).slice(-4)}`);
   await page.locator('input[name="documentDate"]').fill(new Date().toISOString().slice(0, 10));
   await page.locator('input[name="notes"]').fill('Consegna mattina come da accordi.');
-  await page.getByRole('button', { name: /Invia documento/ }).click();
+  await page.getByRole('button', { name: /Aggiungi riferimenti/ }).click();
   await expect(page.getByText('Documento inviato al cliente')).toBeVisible({ timeout: 30_000 });
   await snap(page, 'C-ddt-inviato');
 });

@@ -31,7 +31,7 @@ export default function HelpIndexPage() {
       <div className="space-y-6">
         {HELP_SECTIONS.map((section) => (
           <section key={section.id}>
-            <h2 className="text-xs font-bold uppercase tracking-wide text-ink-faint mb-2">{section.title}</h2>
+            <h2 className="text-xs font-bold uppercase tracking-wide text-ink-muted mb-2">{section.title}</h2>
             <div className="rounded-2xl border border-border bg-surface-2 divide-y divide-divider overflow-hidden">
               {section.articleIds.map((id) => {
                 const a = HELP_ARTICLES[id];

@@ -98,7 +98,7 @@ export default async function PosWizardPage(props: { searchParams: Promise<{ hig
               href="/sales/inbox"
               className="px-4 py-2.5 border border-border rounded-xl text-sm font-semibold text-ink hover:bg-surface-offset transition-colors whitespace-nowrap"
             >
-              Inbox eventi →
+              Scontrini della cassa →
             </Link>
           </div>
         }
@@ -120,13 +120,13 @@ export default async function PosWizardPage(props: { searchParams: Promise<{ hig
         {/* 2 · Server / webhook */}
         <StepCard n={2} title="Collega il server" done={health.webhookSecretConfigured}>
           <p className="text-sm text-ink-muted mb-2">
-            Nel pannello MiPOS imposta questo indirizzo come <strong>webhook</strong> delle ricevute:
+            Nel pannello MiPOS incolla l&apos;<strong>indirizzo a cui la cassa invia gli scontrini</strong> (lo chiama «webhook»):
           </p>
           <input
             readOnly
             value={webhookUrl}
             className="w-full rounded-xl border border-border bg-bg px-3 py-2.5 font-mono text-xs text-ink select-all"
-            aria-label="URL webhook da incollare nel pannello MiPOS"
+            aria-label="Indirizzo a cui la cassa invia gli scontrini, da incollare nel pannello MiPOS"
           />
           {health.webhookSecretConfigured ? (
             <p className="text-xs text-success-strong mt-2">
@@ -232,7 +232,7 @@ export default async function PosWizardPage(props: { searchParams: Promise<{ hig
                   <div className="flex items-center gap-2 mb-2">
                     <span className="text-xs font-mono text-ink-muted">{m.posItemId}</span>
                     <span className="text-sm font-semibold text-ink">{m.posItemName ?? m.recipeName ?? '—'}</span>
-                    <span className="text-xs text-ink-faint">→ {m.recipeName ?? 'ricetta'}</span>
+                    <span className="text-xs text-ink-muted">→ {m.recipeName ?? 'ricetta'}</span>
                   </div>
                   <PosMappingForm
                     source={m.source}
@@ -256,7 +256,7 @@ export default async function PosWizardPage(props: { searchParams: Promise<{ hig
         </StepCard>
 
         {/* 6 · Live */}
-        <StepCard n={6} title="Tracking attivo" done={health.readyForLive && health.failedCount === 0}>
+        <StepCard n={6} title="Cassa collegata" done={health.readyForLive && health.failedCount === 0}>
           {health.readyForLive ? (
             <p className="text-sm text-success-strong">
               Tutto collegato: ogni scontrino entra in BakeryOS, le vendite scalano i prodotti finiti e

@@ -43,6 +43,9 @@ import { listPlans } from '@/modules/production/service';
 import { isPendingConfirmation } from '@/modules/production/status';
 import { requireSession } from '@/modules/identity/service';
 import { formatCurrency, todayISODate } from '@/lib/utils';
+import { orderStatusBadge } from '@/modules/ordering/status-display';
+import type { DispatchOutcome } from '@/modules/ordering/types';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 
 export const metadata: Metadata = { title: 'Oggi' };
 
@@ -191,7 +194,12 @@ export default async function TodayPage() {
   // fare), IN ATTESA di consegna (inviati/confermati), PARZIALI (arrivati solo in
   // parte, da completare). Stessa verità di /orders.
   const draftOrders = openOrders.filter((o) => o.status === 'draft');
-  const awaitingOrders = openOrders.filter((o) => o.status === 'sent' || o.status === 'confirmed');
+  // UX-08: un 'sent' senza recapito attestato NON è "in attesa di consegna": il
+  // fornitore potrebbe non saperne nulla. Secchio a parte, con il suo stato.
+  const undeliveredOrders = openOrders.filter((o) => o.status === 'sent' && o.dispatchOutcome !== 'delivered');
+  const awaitingOrders = openOrders.filter(
+    (o) => (o.status === 'sent' && o.dispatchOutcome === 'delivered') || o.status === 'confirmed',
+  );
   const partialOrders = openOrders.filter((o) => o.status === 'partial');
   // "In attesa di consegna" a livello KPI = tutto ciò che è inviato e non ancora
   // completo (inclusi i parziali, che attendono il resto).
@@ -220,7 +228,7 @@ export default async function TodayPage() {
 
   // ── SEZIONE 2: richiede attenzione ─────────────────────────────────────────
   const now = Date.now();
-  const staleOrders = openOrders.filter(
+  const staleOrders = awaitingOrders.filter(
     (o) => o.status === 'sent' && o.sentAt && now - new Date(o.sentAt).getTime() > 24 * 3600_000,
   );
   const docsToVerify = documents.filter((d) => d.documentStatus === 'received');
@@ -292,9 +300,9 @@ export default async function TodayPage() {
   if (expiredBatches.length > 0) {
     attention.push({
       icon: Ban, severity: 'red',
-      text: `${expiredBatches.length} ${expiredBatches.length === 1 ? 'lotto già scaduto' : 'lotti già scaduti'} ancora in magazzino`,
+      text: `Scaduto · verifica: ${expiredBatches.length} ${expiredBatches.length === 1 ? 'lotto' : 'lotti'} ancora in magazzino`,
       detail: expiredBatches.slice(0, 3).map((b) => b.ingredientName).join(', '),
-      href: '/inventory/batches',
+      href: '/inventory/batches#scaduti',
     });
   }
   if (upcomingBatches.length > 0) {
@@ -303,6 +311,17 @@ export default async function TodayPage() {
       text: `${upcomingBatches.length} ${upcomingBatches.length === 1 ? 'lotto scade' : 'lotti scadono'} entro 3 giorni`,
       detail: upcomingBatches.slice(0, 3).map((b) => b.ingredientName).join(', '),
       href: '/inventory/batches',
+    });
+  }
+  if (undeliveredOrders.length > 0) {
+    const failed = undeliveredOrders.filter((o) => o.dispatchOutcome === 'failed').length;
+    attention.push({
+      icon: Mail, severity: failed > 0 ? 'red' : 'amber',
+      text: failed > 0
+        ? `${failed} ${failed === 1 ? 'ordine' : 'ordini'} con invio non riuscito: il fornitore non l'ha ricevuto`
+        : `${undeliveredOrders.length} ${undeliveredOrders.length === 1 ? 'ordine' : 'ordini'} da inviare a mano o da verificare`,
+      detail: undeliveredOrders.map((o) => o.supplierName).slice(0, 3).join(', '),
+      href: undeliveredOrders.length === 1 ? `/orders/${undeliveredOrders[0].orderId}` : '/orders',
     });
   }
   if (staleOrders.length > 0) {
@@ -360,7 +379,9 @@ export default async function TodayPage() {
       href: '/customers',
     });
   }
-  for (const b of expiring.slice(0, 2)) {
+  // UX-19: un lotto già scaduto non si "usa" (ha il suo avviso «verifica» in
+  // Attenzione): il suggerimento ricette vale solo per quelli in scadenza.
+  for (const b of upcomingBatches.slice(0, 2)) {
     if (b.suggestedRecipes.length > 0) {
       suggested.push({
         icon: Recycle,
@@ -641,7 +662,7 @@ export default async function TodayPage() {
             <h2 className="font-semibold text-[15px] text-ink">Ordini fornitore</h2>
             <Link href="/orders" className="text-xs font-semibold text-primary hover:underline">Tutti →</Link>
           </div>
-          {draftOrders.length === 0 && awaitingOrders.length === 0 && partialOrders.length === 0 ? (
+          {draftOrders.length === 0 && undeliveredOrders.length === 0 && awaitingOrders.length === 0 && partialOrders.length === 0 ? (
             <p className="px-5 py-8 text-sm text-ink-muted text-center">
               Nessun ordine aperto. Le bozze si generano dal piano produzione.
             </p>
@@ -674,7 +695,32 @@ export default async function TodayPage() {
                 </div>
               )}
 
-              {/* In attesa di consegna: ordini già inviati/confermati. */}
+              {/* Inviati ma non recapitati (UX-08): stato onesto, prima dell'attesa consegna. */}
+              {undeliveredOrders.length > 0 && (
+                <>
+                  <div className="px-5 pt-3 pb-1 flex items-center justify-between border-t border-divider">
+                    <span className="text-xs font-semibold text-warning-strong uppercase tracking-wide">Invio da completare</span>
+                    <span className="text-xs font-mono text-ink-muted">{undeliveredOrders.length}</span>
+                  </div>
+                  <div className="divide-y divide-divider">
+                    {undeliveredOrders.slice(0, 5).map((o) => {
+                      const b = orderStatusBadge('sent', (o.dispatchOutcome ?? null) as DispatchOutcome | null);
+                      return (
+                        <Link key={o.orderId} href={`/orders/${o.orderId}`} className="flex items-center gap-3 px-5 py-3 hover:bg-surface-offset transition-colors group">
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-semibold text-ink truncate">{o.supplierName}</p>
+                            <p className="text-xs text-ink-muted font-mono mt-0.5">{o.orderDate} · {o.lineItemsCount} righe</p>
+                          </div>
+                          <StatusBadge label={b.label} variant={b.variant} />
+                          <span className="text-xs font-semibold text-primary group-hover:underline shrink-0">Apri →</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+
+              {/* In attesa di consegna: ordini recapitati/confermati. */}
               <div className="px-5 pt-3 pb-1 flex items-center justify-between border-t border-divider">
                 <span className="text-xs font-semibold text-ink-muted uppercase tracking-wide">In attesa di consegna</span>
                 <span className="text-xs font-mono text-ink-muted">{awaitingOrders.length}</span>

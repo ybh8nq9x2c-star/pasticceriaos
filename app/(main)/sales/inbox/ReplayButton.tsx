@@ -11,7 +11,9 @@ import { RefreshCw } from 'lucide-react';
 import { replayPosEventAction } from '@/modules/pos/actions';
 import { cn } from '@/lib/utils';
 
-export function ReplayButton({ eventId }: { eventId: string }) {
+// Etichetta secondo la tabella gergo (UX-20): errore cassa → «Riprova importazione»;
+// righe già registrate ma scollegate → «Collega prodotto e aggiorna la quantità».
+export function ReplayButton({ eventId, mode }: { eventId: string; mode: 'retry' | 'relink' }) {
   const router = useRouter();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
@@ -35,10 +37,10 @@ export function ReplayButton({ eventId }: { eventId: string }) {
         type="button"
         onClick={replay}
         disabled={pending}
-        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-border text-xs font-semibold text-ink hover:bg-surface-offset transition-colors disabled:opacity-50"
+        className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-md border border-border text-xs font-semibold text-ink hover:bg-surface-offset transition-colors disabled:opacity-50"
       >
         <RefreshCw size={13} className={cn(pending && 'animate-spin')} aria-hidden="true" />
-        Riprova
+        {mode === 'retry' ? 'Riprova importazione' : 'Collega prodotto e aggiorna la quantità'}
       </button>
       {msg && (
         <span className={cn('text-xs', msg.ok ? 'text-success-strong' : 'text-danger')}>{msg.text}</span>

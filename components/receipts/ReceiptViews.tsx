@@ -325,7 +325,7 @@ export async function ReceiptDetailView({
       <CompleteReceiptBar receipt={receipt} mode={mode} />
 
       {/* Cronologia essenziale */}
-      <section aria-label="Cronologia" className="text-xs text-ink-faint space-y-0.5">
+      <section aria-label="Cronologia" className="text-xs text-ink-muted space-y-0.5">
         <p>Creato il {new Date(receipt.createdAt).toLocaleString('it-IT')}</p>
         {receipt.completedAt && (
           <p>Contabilizzato il {new Date(receipt.completedAt).toLocaleString('it-IT')}</p>

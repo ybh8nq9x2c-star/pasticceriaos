@@ -157,7 +157,7 @@ export function NewCustomerOrderForm({ recipes }: { recipes: { id: string; name:
                     <button
                       type="button"
                       onClick={() => setItems((p) => p.filter((i) => i.key !== item.key))}
-                      className="text-ink-faint hover:text-danger text-lg leading-none"
+                      className="text-ink-muted hover:text-danger text-lg leading-none"
                     >
                       ×
                     </button>

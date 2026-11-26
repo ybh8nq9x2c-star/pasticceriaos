@@ -16,6 +16,7 @@ import { Menu, X, LogOut } from 'lucide-react';
 import { signOutAction } from '@/modules/identity/actions';
 import { LogoMark } from '@/components/shared/Logo';
 import { NotificationBell } from '@/components/shared/NotificationBell';
+import { ActivityLink } from '@/components/shared/ActivityLink';
 import { ThemeToggle } from '@/components/shared/ThemeToggle';
 import { HelpLauncher } from '@/components/help/HelpLauncher';
 import { Badge } from '@/components/ui/Badge';
@@ -30,9 +31,11 @@ interface MobileChromeProps {
   orgName: string;
   userEmail: string;
   lowStockCount?: number;
+  /** Avvisi non letti nel feed «Attività» (solo workspace cliente). */
+  activityUnread?: number;
 }
 
-export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0 }: MobileChromeProps) {
+export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, activityUnread = 0 }: MobileChromeProps) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -73,11 +76,12 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0 }:
           </Link>
           <h2 className="flex-1 min-w-0 truncate text-md font-semibold text-ink">{title}</h2>
           {variant === 'customer' && <HelpLauncher className="inline-flex items-center justify-center w-10 h-10 rounded-md text-ink-muted hover:text-ink active:bg-surface-offset transition-colors shrink-0" />}
+          {variant === 'customer' && <ActivityLink unread={activityUnread} className="w-11 h-11" />}
           <NotificationBell
             count={variant === 'customer' ? lowStockCount : 0}
             href={variant === 'customer' ? '/inventory' : '/supplier/orders'}
             label={`${lowStockCount} ingredienti sotto soglia`}
-            className="w-10 h-10"
+            className="w-11 h-11"
           />
         </div>
       </header>
@@ -119,7 +123,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0 }:
             <div className="flex-1 overflow-y-auto px-3 pb-2">
               {sections.map((section) => (
                 <div key={section.title} className="mb-2">
-                  <p className="px-3 pt-2 pb-1 text-xs font-medium uppercase tracking-wide text-ink-faint">
+                  <p className="px-3 pt-2 pb-1 text-xs font-medium uppercase tracking-wide text-ink-muted">
                     {section.title}
                   </p>
                   <ul>
@@ -167,7 +171,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0 }:
                   <Badge variant="primary" size="sm">
                     {variant === 'customer' ? 'Pasticceria' : 'Fornitore'}
                   </Badge>
-                  <span className="text-xs text-ink-faint truncate">{userEmail}</span>
+                  <span className="text-xs text-ink-muted truncate">{userEmail}</span>
                 </span>
               </span>
               <form action={signOutAction}>
@@ -205,7 +209,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0 }:
                 aria-current={active ? 'page' : undefined}
                 className={cn(
                   'relative flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs font-medium',
-                  active ? 'text-primary' : 'text-ink-faint',
+                  active ? 'text-primary' : 'text-ink-muted',
                 )}
               >
                 <span className="relative inline-flex">
@@ -232,7 +236,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0 }:
             aria-label="Apri il menu completo"
             aria-expanded={open}
             aria-controls="mobile-drawer"
-            className="flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs font-medium text-ink-faint"
+            className="flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs font-medium text-ink-muted"
           >
             <Menu size={22} aria-hidden="true" />
             <span className="leading-none">Altro</span>

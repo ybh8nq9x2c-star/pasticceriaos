@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 
 const FIELD =
   'w-full rounded-md border border-border bg-surface-2 text-ink px-3 ' +
-  'placeholder:text-ink-faint transition-colors duration-150 ease-smooth ' +
+  'placeholder:text-ink-muted transition-colors duration-150 ease-smooth ' +
   'focus:outline-none focus:border-primary focus:ring-1 focus:ring-[color:var(--color-primary)]/30 ' +
   'disabled:opacity-50 disabled:cursor-not-allowed';
 
@@ -75,7 +75,7 @@ export const Input = forwardRef<HTMLInputElement, BaseProps & React.InputHTMLAtt
           required={required}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${fieldId}-error` : hint ? `${fieldId}-hint` : undefined}
-          className={cn(FIELD, 'h-10 text-base', error && FIELD_ERROR, className)}
+          className={cn(FIELD, 'h-10 coarse:h-11 text-base', error && FIELD_ERROR, className)}
           {...rest}
         />
       </FieldWrap>
@@ -94,7 +94,7 @@ export const Select = forwardRef<HTMLSelectElement, BaseProps & React.SelectHTML
           id={fieldId}
           required={required}
           aria-invalid={error ? true : undefined}
-          className={cn(FIELD, 'h-10 text-base', error && FIELD_ERROR, className)}
+          className={cn(FIELD, 'h-10 coarse:h-11 text-base', error && FIELD_ERROR, className)}
           {...rest}
         >
           {children}

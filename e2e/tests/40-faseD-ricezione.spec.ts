@@ -14,7 +14,7 @@ test.describe.configure({ mode: 'serial' });
 test('D17-19 · ordine consegnato visibile + registra carico a magazzino', async ({ page }) => {
   const { mktOrderUrl } = loadState();
   await page.goto(mktOrderUrl);
-  await expect(page.getByText('Consegnato').first()).toBeVisible();
+  await expect(page.getByText('Consegna segnata dal fornitore').first()).toBeVisible();
   await expect(page.getByText('Storico stato')).toBeVisible();
   await page.getByRole('button', { name: /Registra carico a magazzino/ }).click();
   await expect(page.getByText('Carico registrato a magazzino')).toBeVisible({ timeout: 45_000 });

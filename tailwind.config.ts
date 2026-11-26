@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 
 /**
  * BakeryOs — Tailwind config.
@@ -71,7 +72,13 @@ const config: Config = {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // UX-11: `coarse:` = dispositivo touch (telefono/tablet in laboratorio).
+    // Alza i target a 44/48px senza gonfiare la densità desktop.
+    plugin(({ addVariant }) => {
+      addVariant("coarse", "@media (pointer: coarse)");
+    }),
+  ],
 };
 
 export default config;

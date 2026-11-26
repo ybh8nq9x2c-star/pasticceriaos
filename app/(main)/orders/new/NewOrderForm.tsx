@@ -372,7 +372,7 @@ export function NewOrderForm({
                   <button
                     type="button"
                     onClick={() => removeRow(row.key)}
-                    className="col-span-1 text-ink-faint hover:text-danger transition-colors text-lg leading-none text-center"
+                    className="col-span-1 text-ink-muted hover:text-danger transition-colors text-lg leading-none text-center"
                   >
                     ×
                   </button>
@@ -442,7 +442,7 @@ export function NewOrderForm({
                     <span className="font-mono text-ink-muted whitespace-nowrap">
                       {q} {r.unitSnapshot}
                       {p > 0 && (
-                        <span className="text-ink-faint"> · {new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(q * p)}</span>
+                        <span className="text-ink-muted"> · {new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(q * p)}</span>
                       )}
                     </span>
                   </li>

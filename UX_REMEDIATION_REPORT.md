@@ -72,3 +72,38 @@ riverificati prima di ogni modifica:
 3. U8: accessi primari «Oggi, Laboratorio, Banco, Magazzino» da validare con una prova di orientamento.
 4. Verifica visiva su dispositivi reali e test con utenti.
 5. Modalità di esecuzione: il prompt chiede **un workstream per sessione**.
+
+---
+
+## U1 — Quick win: componenti e copy (S1)
+
+Branch `security/audit-2026-11`, un commit `fix(U1)`. Nessuna migration, nessuna nuova RPC. Gate:
+`typecheck` ✓ · `test` 399/399 ✓ · `build` ✓. `test:sql` non serve: SQL non toccato.
+
+| Punto | Rilievo | Esito | Cosa è cambiato |
+|---|---|---|---|
+| U1.1 | UX-19 | **fatto** | Dashboard: l'avviso diventa «Scaduto · verifica» con link a `#scaduti`; le ricette suggerite valgono solo per i lotti in scadenza (`upcomingBatches`). Pagina Lotti: coda «Scaduto · verifica» separata, senza «Usalo in»; la tabella FEFO mostra solo i non scaduti. |
+| U1.2 | UX-08 | **parziale** | `failed` → «Invio non riuscito» (rosso), distinto da `manual` «Da inviare a mano» e da `pending` «Invio da verificare». Nel dettaglio ordine c'è un avviso per ogni esito (`dispatchNotice`). In Oggi, «Invio da completare» è un gruppo a sé, fuori da «In attesa di consegna» e dal KPI. L'esito arriva da `purchase_orders`, perché `v_open_orders` non lo espone. Nell'invio massivo `failed` non viene più ridotto a `manual`. **Riprova sul posto: serve una nuova RPC → [ADR 004](docs/adr/004-order-dispatch-retry.md), proposto.** |
+| U1.3 | UX-20 | **fatto** | Tabella §6 applicata. «Scontrini della cassa», «Cassa collegata», «Dati ricevuti dalla cassa», «Indirizzo a cui la cassa invia gli scontrini». «Codice negozio / Codice esercente / Codice articolo in cassa», con il nome originale accanto. «Porzioni per ogni pezzo venduto». «Riprova importazione» vs «Collega prodotto e aggiorna la quantità». «Prodotto scalato dal banco» e avviso «Scontrino registrato… collega il prodotto». «Ricetta» al posto di «Ricetta (BOM)». «Lotti usati, a partire da quelli che scadono prima». Guida: «aggiunge al magazzino solo la quantità appena arrivata». |
+| U1.4 | UX-19 | **fatto** | P0212 tradotto lato server (`receipt-errors.ts`, puro e testato): «Farina: il DDT è in pezzi e il magazzino è in kg. Correggi l'unità o scegli il prodotto.» Il prefisso della funzione SQL è sparito. La riga arriva in `fieldErrors.line`; la barra mostra «Vai alla riga», che scorre ed evidenzia la riga (`:target`). |
+| U1.5 | UX-24 | **fatto** | Scuro: `ink-muted` `#7A746A` → `#958F84` (≥5,1:1 su tutte le superfici), `danger` `#E74C3C` → `#F05A4B` (≥4,9:1 anche su `surface-2` e `danger-light`). 42 testi informativi da `ink-faint` a `ink-muted`. `faint` resta solo su icone `aria-hidden`, chevron e separatori, ed è documentato nel token. |
+| U1.6 | UX-11 | **fatto** | Nuova variante Tailwind `coarse:` (`pointer: coarse`). Button sm/md a 44px e lg a 48px su touch; Input 44px; Invenduto, Riprova, campanella e Attività a 44px. **Bug trovato:** le barre basse di ricevimento e import ricette erano `sticky bottom-0` sotto la tab bar fissa (z-40). Ora stanno sopra la tab bar (`56px + safe area`), come `StickyActionBar`. Tra Annulla e Conferma ora c'è `gap-4`. |
+| U1.7 | UX-21 | **fatto** (meno «ultimo controllo») | Nuova pagina **Attività** `/activity`: legge `notifications`, raggruppa per giorno, ha link profondi con comando qualificato e «Segna tutto come letto». Icona con i non letti in topbar e header mobile, voce di menu nel gruppo Sistema. La campanella resta per le scorte sotto soglia («Scorte: nessuna sotto soglia»). L'avviso scadenze apre `#scaduti` quando ci sono lotti già scaduti (feed ed edge function). **«Ultimo controllo notturno»: `reconciliation_runs` non è leggibile dall'app → [ADR 005](docs/adr/005-nightly-check-visibility.md), proposto.** La pagina mostra intanto l'ultimo avviso ricevuto. |
+| U1.8 | UX-03 | **fatto** | Marketplace: «Consegna segnata dal fornitore». I comandi di transizione diventano verbi (`ORDER_ACTION_LABELS`: «Segna come spedito»…). Portale: «Merce registrata dalla pasticceria» e «Registrata in parte dalla pasticceria». Workspace fornitore: «Aggiungi riferimenti del DDT o della fattura» (form senza file) vs portale «Allega file e invia». |
+| U1.9 | UX-10 | **fatto** | Checklist: scelta «Ho già un ricettario / Parto dalla prima ricetta» e «Ricevi merce / Pianifica la produzione». Il riferimento esplicito all'import (testo/CSV/PDF) è nel testo del passo. La cassa è facoltativa: non pesa sul progresso, si arriva al 100% senza POS. |
+| U1.10 | UX-26 | **fatto** | Catalogo fornitore: tutti gli articoli, con badge «Visibile ai clienti / Nascosto» e il comando opposto («Nascondi ai clienti» / «Rendi visibile», `setCatalogItemVisibility` con filtro org). La colonna «€/u» diventa «Prezzo» con «€ / kg» secondo l'unità. |
+
+**Test aggiunti/aggiornati:** `status-display` (failed ≠ manual, `dispatchNotice`), `receipt-errors` (P0212),
+`activity/display` (deep link, CTA, giorni), `activation` (POS facoltativo, scelte). E2E: selettori allineati
+alle nuove etichette (`30`, `40`, `70`, `90`), **non eseguiti** in locale.
+
+**Manuale:** VOL-7 (avvisi «Scaduto · verifica» e invio non riuscito, sezione Attività vs campanella), VOL-0
+(«Scontrini della cassa», FEFO), VOL-2 (inbox).
+
+**Non verificato:** revisione visiva per compito nei due temi; dispositivi touch reali (variante `coarse:`);
+contrasti misurati sul rendering (sono calcoli statici sRGB, come nell'audit). Edge function
+`expiry-alerts`: codice aggiornato, deploy da fare.
+
+**Residui per gli altri workstream:** allocazione FEFO sugli scaduti → U3/065. «Riprova invio» → ADR 004.
+«Ultimo controllo» → ADR 005. Link al singolo ordine nell'email → U6. Il messaggio P0212 non riassegna
+ancora il prodotto dalla barra (lo fa il picker sulla riga) → U2.

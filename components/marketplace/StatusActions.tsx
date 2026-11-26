@@ -7,7 +7,7 @@ import { useActionState } from 'react';
 import { IDLE_STATE } from '@/lib/utils';
 import { changeOrderStatusAction } from '@/modules/marketplace/actions';
 import {
-  ORDER_STATUS_LABELS, canTransition,
+  ORDER_ACTION_LABELS, canTransition,
   type MarketplaceOrderStatus, type AccountType,
 } from '@/modules/marketplace/types';
 
@@ -43,7 +43,7 @@ export function StatusActions({
                 : 'w-full sm:w-auto px-4 py-3 min-h-[48px] rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover'
             }
           >
-            → {ORDER_STATUS_LABELS[to]}
+            {ORDER_ACTION_LABELS[to]}
           </button>
         ))}
       </div>

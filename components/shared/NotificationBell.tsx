@@ -22,9 +22,12 @@ export function NotificationBell({
   return (
     <Link
       href={href}
-      aria-label={count > 0 ? label : 'Nessuna notifica'}
+      // UX-21: la campanella indica SOLO le scorte sotto soglia; gli altri avvisi
+      // stanno in «Attività». Con zero non diciamo "nessuna notifica".
+      aria-label={count > 0 ? label : 'Scorte: nessuna sotto soglia'}
+      title="Scorte sotto soglia"
       className={cn(
-        'relative inline-flex items-center justify-center w-9 h-9 rounded-md text-ink-muted',
+        'relative inline-flex items-center justify-center w-9 h-9 coarse:w-11 coarse:h-11 rounded-md text-ink-muted',
         'hover:text-ink hover:bg-surface-offset transition-colors',
         className,
       )}

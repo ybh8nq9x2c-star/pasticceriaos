@@ -9,7 +9,9 @@
 2. Guarda **"Richiede attenzione"** dall'alto in basso — è già in ordine di gravità:
    - *ricevimenti non contabilizzati*: merce arrivata ma magazzino non aggiornato → apri e completa;
    - *piani da confermare*: produzione di ieri mai chiusa → confermala PRIMA di fare il piano di oggi (altrimenti gli ingredienti risultano ancora in casa);
-   - *lotti in scadenza*: guarda i suggerimenti "usali in…";
+   - *«Scaduto · verifica»*: lotti già oltre la data → controlla l'etichetta e smaltiscili, **non** usarli (nessun suggerimento ricette);
+   - *lotti in scadenza*: guarda i suggerimenti "usali in…" (solo per quelli non ancora scaduti);
+   - *invio ordine non riuscito / da inviare a mano*: l'ordine risulta inviato ma il fornitore potrebbe non averlo ricevuto → aprilo e invialo tu;
    - *ordini fermi da 24h*: chiama il fornitore o rimanda.
 3. Controlla **"Piano di oggi"** e la card **"Stock per il piano"**: se dice "Mancano N", tocca "Ordina i mancanti" — le bozze si compilano da sole.
 
@@ -49,6 +51,8 @@
 | Blu | informazione presa in carico | nessuna fretta |
 | Verde | fatto/ok | — |
 | Grigio | bozza/chiuso/annullato | — |
+
+Gli avvisi (conferme e segnalazioni dei fornitori dal portale, documenti allegati, scadenze lotti, controlli notturni) si leggono in **Attività** (icona accanto alla campanella, o menu → Attività). La **campanella** indica solo le scorte sotto soglia.
 
 Una **notifica "Riconciliazione magazzino"** significa che il controllo notturno ha trovato numeri che non tornano: non toccare niente "per sistemare", apri i movimenti dell'ingrediente indicato e — se non ti spieghi il numero — chiedi supporto. *Silenzio notturno = controlli passati.*
 

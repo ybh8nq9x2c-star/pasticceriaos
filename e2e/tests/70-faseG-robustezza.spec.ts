@@ -106,7 +106,7 @@ test.describe('supplier edge cases', () => {
     await page.locator('select[name="documentType"]').selectOption('delivery_note');
     await page.locator('input[name="documentNumber"]').fill('DDT-DUP-TEST');
     await page.locator('input[name="documentDate"]').fill(new Date().toISOString().slice(0, 10));
-    await page.getByRole('button', { name: /Invia documento/ }).click();
+    await page.getByRole('button', { name: /Aggiungi riferimenti/ }).click();
     await page.waitForTimeout(4000);
     note('Invio secondo documento sullo stesso ordine: verificare lato bakery se compaiono duplicati non deduplicati.');
   });

@@ -118,7 +118,7 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
               </button>
             </div>
             {d.rows.length === 0 ? (
-              <p className="text-xs text-ink-faint">Niente di fisso questo giorno.</p>
+              <p className="text-xs text-ink-muted">Niente di fisso questo giorno.</p>
             ) : (
               <div className="space-y-2">
                 {d.rows.map((r) => (
@@ -145,7 +145,7 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
                     <button
                       type="button"
                       onClick={() => removeRow(d.weekday, r.key)}
-                      className="text-ink-faint hover:text-danger text-lg leading-none"
+                      className="text-ink-muted hover:text-danger text-lg leading-none"
                       aria-label="Rimuovi"
                     >
                       ×

@@ -33,7 +33,7 @@ export default async function HelpArticlePage(props: { params: Promise<{ topic: 
       <h1 className="text-2xl font-bold text-ink mb-4">{article.title}</h1>
       <HelpArticleBody article={article} />
 
-      <p className="mt-8 text-xs text-ink-faint">
+      <p className="mt-8 text-xs text-ink-muted">
         Questa scheda è anche il <strong>?</strong> in cima alla schermata corrispondente.
       </p>
     </div>

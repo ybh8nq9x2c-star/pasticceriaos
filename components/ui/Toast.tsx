@@ -105,7 +105,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={() => dismiss(t.id)}
                   aria-label="Chiudi notifica"
-                  className="shrink-0 -m-1 p-1 rounded-sm text-ink-faint hover:text-ink transition-colors"
+                  className="shrink-0 -m-1 p-1 rounded-sm text-ink-muted hover:text-ink transition-colors"
                 >
                   <X size={14} aria-hidden="true" />
                 </button>

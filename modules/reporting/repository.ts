@@ -170,6 +170,20 @@ export async function listOpenOrders(orgId: string): Promise<OpenOrder[]> {
 
   if (error) throw mapSupabaseError(error);
 
+  // UX-08: la vista non espone l'esito dell'invio; lo leggiamo da purchase_orders
+  // (RLS org) per non contare tra "in attesa di consegna" un ordine mai recapitato.
+  const sentIds = (data ?? []).filter((r) => r.status === 'sent').map((r) => r.order_id as string);
+  const outcomes = new Map<string, string | null>();
+  if (sentIds.length > 0) {
+    const { data: po, error: poErr } = await supabase
+      .from('purchase_orders')
+      .select('id, dispatch_outcome')
+      .eq('organization_id', orgId)
+      .in('id', sentIds);
+    if (poErr) throw mapSupabaseError(poErr);
+    for (const row of po ?? []) outcomes.set(row.id, row.dispatch_outcome ?? null);
+  }
+
   return (data ?? []).map((r) => ({
     orderId:        r.order_id,
     supplierName:   r.supplier_name,
@@ -179,6 +193,7 @@ export async function listOpenOrders(orgId: string): Promise<OpenOrder[]> {
     sentAt:         r.sent_at ?? null,
     lineItemsCount: num(r.line_items_count),
     totalAmount:    numOrNull(r.total_amount),
+    dispatchOutcome: outcomes.get(r.order_id as string) ?? null,
   }));
 }
 

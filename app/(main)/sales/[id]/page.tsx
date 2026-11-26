@@ -1,7 +1,7 @@
 // =============================================================================
 // app/(main)/sales/[id]/page.tsx
-// Dettaglio vendita: ogni riga mostra il PRODOTTO POS e la RICETTA (BOM) da cui è
-// stato dedotto il magazzino. Rende OVVIO un mapping sbagliato (audit R4): se
+// Dettaglio vendita: ogni riga mostra il PRODOTTO della cassa e la RICETTA da cui è
+// stato scalato il banco. Rende OVVIO un mapping sbagliato (audit R4): se
 // "Cornetto" risulta dedotto da "Tiramisù", l'operatore lo vede subito.
 // =============================================================================
 
@@ -16,7 +16,7 @@ import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 export const metadata: Metadata = { title: 'Dettaglio vendita' };
 
 const LINE_CFG: Record<SaleLineStatus, { variant: BadgeVariant; label: string }> = {
-  deducted: { variant: 'success', label: 'Scalato' },
+  deducted: { variant: 'success', label: 'Prodotto scalato dal banco' },
   unlinked: { variant: 'danger', label: 'Da collegare' },
   no_bom: { variant: 'warning', label: 'Senza ricetta' },
   unit_mismatch: { variant: 'warning', label: 'Unità incompatibile' },
@@ -46,9 +46,15 @@ export default async function SaleDetailPage(props: { params: Promise<{ id: stri
       </div>
 
       <p className="text-sm text-ink-muted mb-3">
-        Ogni riga indica la <strong>ricetta</strong> da cui è stato scaricato il magazzino. Se non è quella giusta,
-        correggi la mappatura in <Link href="/sales/pos#mappatura" className="text-primary underline">POS → Collega i prodotti</Link>.
+        Ogni riga indica la <strong>ricetta</strong> da cui è stato scalato il banco. Se non è quella giusta,
+        correggi il collegamento in <Link href="/sales/pos#mappatura" className="text-primary underline">Cassa → Collega i prodotti</Link>.
       </p>
+      {lines.some((l) => l.status === 'unlinked') && (
+        <p className="mb-3 rounded-xl border border-warning-soft bg-warning-light/50 px-4 py-2.5 text-sm text-ink">
+          Scontrino registrato. Per {lines.filter((l) => l.status === 'unlinked').length === 1 ? 'una riga' : 'alcune righe'} il
+          banco non è stato scalato: collega il prodotto.
+        </p>
+      )}
 
       <div className="overflow-hidden rounded-2xl border border-border">
         {/* Mobile: card per riga — prodotto, qtà, ricetta, stato */}
@@ -61,7 +67,7 @@ export default async function SaleDetailPage(props: { params: Promise<{ id: stri
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-ink truncate">{l.productName}</p>
                     {l.productName !== l.externalProductRef && (
-                      <p className="text-xs text-ink-faint font-mono truncate">{l.externalProductRef}</p>
+                      <p className="text-xs text-ink-muted font-mono truncate">{l.externalProductRef}</p>
                     )}
                   </div>
                   <span className="shrink-0 font-mono text-sm text-ink-muted">×{l.quantity}</span>
@@ -94,7 +100,7 @@ export default async function SaleDetailPage(props: { params: Promise<{ id: stri
             <tr>
               <th className="text-left font-medium px-4 py-2.5">Prodotto venduto</th>
               <th className="text-center font-medium px-4 py-2.5">Qtà</th>
-              <th className="text-left font-medium px-4 py-2.5">Ricetta (BOM)</th>
+              <th className="text-left font-medium px-4 py-2.5">Ricetta</th>
               <th className="text-left font-medium px-4 py-2.5">Stato</th>
             </tr>
           </thead>
@@ -106,7 +112,7 @@ export default async function SaleDetailPage(props: { params: Promise<{ id: stri
                   <td className="px-4 py-3">
                     <span className="text-ink">{l.productName}</span>
                     {l.productName !== l.externalProductRef && (
-                      <span className="block text-xs text-ink-faint font-mono">{l.externalProductRef}</span>
+                      <span className="block text-xs text-ink-muted font-mono">{l.externalProductRef}</span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-center font-mono text-ink-muted">{l.quantity}</td>

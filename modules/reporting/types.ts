@@ -74,6 +74,8 @@ export interface OpenOrder {
   sentAt: string | null;
   lineItemsCount: number;
   totalAmount: number | null;
+  /** Esito invio (purchase_orders.dispatch_outcome): 'delivered' = recapito attestato. */
+  dispatchOutcome: string | null;
 }
 
 // ---------------------------------------------------------------------------

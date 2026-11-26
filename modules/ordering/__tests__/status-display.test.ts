@@ -5,6 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
+  dispatchNotice,
   orderStatusBadge,
   needsManualSend,
   pipelineIndex,
@@ -24,8 +25,8 @@ describe('orderStatusBadge — invio onesto', () => {
     expect(orderStatusBadge('sent', 'manual')).toEqual({ label: 'Da inviare a mano', variant: 'amber' });
   });
 
-  it('sent + failed → "Da inviare a mano" (invio non riuscito)', () => {
-    expect(orderStatusBadge('sent', 'failed')).toEqual({ label: 'Da inviare a mano', variant: 'amber' });
+  it('sent + failed → "Invio non riuscito" (UX-08: distinto dal manuale)', () => {
+    expect(orderStatusBadge('sent', 'failed')).toEqual({ label: 'Invio non riuscito', variant: 'red' });
   });
 
   it('sent + null (legacy / pre-feature) → NON mostra "Inviato"', () => {
@@ -83,5 +84,16 @@ describe('pipeline a 3 nodi (Bozza → Inviato → Ricevuto)', () => {
   it('sent + pending (063, esito email non ancora noto) → MAI "Inviato"', () => {
     expect(orderStatusBadge('sent', 'pending')).toEqual({ label: 'Invio da verificare', variant: 'amber' });
     expect(needsManualSend('sent', 'pending')).toBe(true);
+  });
+});
+
+describe('dispatchNotice (UX-08)', () => {
+  it('distingue pending / failed / manual e tace sul recapitato', () => {
+    expect(dispatchNotice('sent', 'pending')).toBe('pending');
+    expect(dispatchNotice('sent', 'failed')).toBe('failed');
+    expect(dispatchNotice('sent', 'manual')).toBe('manual');
+    expect(dispatchNotice('sent', null)).toBe('manual');
+    expect(dispatchNotice('sent', 'delivered')).toBeNull();
+    expect(dispatchNotice('draft', null)).toBeNull();
   });
 });

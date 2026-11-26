@@ -209,11 +209,24 @@ export async function upsertCatalogItem(raw: unknown, id?: string): Promise<void
   }
 }
 
-export async function deactivateCatalogItem(id: string): Promise<void> {
-  await requireSupplierSession();
+/**
+ * Visibilità ai clienti di un articolo del catalogo (UX-26): `is_active=false`
+ * = nascosto (non ordinabile, storico intatto); true = di nuovo visibile.
+ * Filtro sull'org del fornitore oltre alla RLS.
+ */
+export async function setCatalogItemVisibility(id: string, visible: boolean): Promise<void> {
+  const { orgId } = await requireSupplierSession();
   const db = await createMarketplaceClient();
-  const { error } = await db.from('supplier_catalog_items').update({ is_active: false } as never).eq('id', id);
+  const { error } = await db
+    .from('supplier_catalog_items')
+    .update({ is_active: visible } as never)
+    .eq('id', id)
+    .eq('supplier_org_id', orgId);
   if (error) throw new AppError(error.message);
+}
+
+export async function deactivateCatalogItem(id: string): Promise<void> {
+  await setCatalogItemVisibility(id, false);
 }
 
 /** Customer reads a connected supplier's active catalog (RLS permits via connection). */

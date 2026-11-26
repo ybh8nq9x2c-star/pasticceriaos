@@ -16,7 +16,7 @@ import { IDLE_STATE, UNIT_LABELS, UNIT_SHORT } from '@/lib/utils';
 import type { OrderStatus } from '@/modules/ordering/types';
 import {
   orderStatusBadge,
-  needsManualSend,
+  dispatchNotice,
   ORDER_PIPELINE,
   pipelineIndex,
 } from '@/modules/ordering/status-display';
@@ -128,7 +128,7 @@ export default async function OrderDetailPage(
   const isCancelled = order.status === 'cancelled';
   const currentIdx = pipelineIndex(order.status);
   const badge = orderStatusBadge(order.status, order.dispatchOutcome);
-  const showManualSend = needsManualSend(order.status, order.dispatchOutcome);
+  const notice = dispatchNotice(order.status, order.dispatchOutcome);
 
   // Bozza verso un fornitore COLLEGATO a BakeryOS (e non specchio marketplace):
   // l'invio email è bloccato dal service → la CTA diventa la CONVERSIONE in
@@ -216,15 +216,41 @@ export default async function OrderDetailPage(
         </div>
       ))}
 
-      {/* Invio non attestato: stato ONESTO + azione chiara (mandalo tu al fornitore). */}
-      {showManualSend && (
-        <div className="mb-6 rounded-2xl border border-warning-soft bg-warning-light/50 px-5 py-4">
-          <p className="font-semibold text-ink">Questo ordine non è stato recapitato automaticamente.</p>
-          <p className="text-sm text-ink-muted mt-1">
-            Nessun invio email è stato confermato dal sistema. Invialo tu al fornitore
-            {order.supplierEmail ? <> — <span className="font-medium text-ink">{order.supplierEmail}</span></> : null}.
-            Quando il fornitore conferma, prosegui con “Ricevi merce”.
-          </p>
+      {/* Invio non attestato (UX-08): un avviso per esito, mai "Inviato" finto. */}
+      {notice && (
+        <div
+          className={`mb-6 rounded-2xl border px-5 py-4 ${
+            notice === 'failed' ? 'border-danger-soft bg-danger-light/60' : 'border-warning-soft bg-warning-light/50'
+          }`}
+        >
+          {notice === 'failed' ? (
+            <>
+              <p className="font-semibold text-ink">Invio non riuscito: il fornitore non ha ricevuto l&apos;email.</p>
+              <p className="text-sm text-ink-muted mt-1">
+                Il sistema ha provato a spedire l&apos;ordine ma l&apos;email non è partita. Per ora invialo tu al
+                fornitore{order.supplierEmail ? <> — <span className="font-medium text-ink">{order.supplierEmail}</span></> : null}.
+                Quando il fornitore conferma, prosegui con “Ricevi merce”.
+              </p>
+            </>
+          ) : notice === 'pending' ? (
+            <>
+              <p className="font-semibold text-ink">Invio da verificare.</p>
+              <p className="text-sm text-ink-muted mt-1">
+                L&apos;ordine risulta inviato ma l&apos;esito dell&apos;email non è ancora arrivato (invio interrotto o in
+                corso). Se tra qualche minuto è ancora così, verifica con il fornitore
+                {order.supplierEmail ? <> — <span className="font-medium text-ink">{order.supplierEmail}</span></> : null}.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="font-semibold text-ink">Da inviare a mano.</p>
+              <p className="text-sm text-ink-muted mt-1">
+                L&apos;invio email automatico non è attivo: manda tu l&apos;ordine al fornitore
+                {order.supplierEmail ? <> — <span className="font-medium text-ink">{order.supplierEmail}</span></> : null}.
+                Quando il fornitore conferma, prosegui con “Ricevi merce”.
+              </p>
+            </>
+          )}
         </div>
       )}
 

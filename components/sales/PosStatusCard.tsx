@@ -38,21 +38,21 @@ export function PosStatusCard({ health }: { health: PosHealth }) {
       {/* Fatti, non promesse: ultimo evento, ultimo elaborato, contatori. */}
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-ink-muted sm:grid-cols-4">
         <div>
-          <dt className="text-ink-faint">Ultimo evento</dt>
+          <dt className="text-ink-muted">Ultimo evento</dt>
           <dd className="font-mono text-ink">{fmt(health.lastEventAt)}</dd>
         </div>
         <div>
-          <dt className="text-ink-faint">Ultimo elaborato</dt>
+          <dt className="text-ink-muted">Ultimo elaborato</dt>
           <dd className="font-mono text-ink">{fmt(health.lastProcessedAt)}</dd>
         </div>
         <div>
-          <dt className="text-ink-faint">Da collegare</dt>
+          <dt className="text-ink-muted">Da collegare</dt>
           <dd className={`font-mono ${health.unmappedCount > 0 ? 'text-warning-strong font-semibold' : 'text-ink'}`}>
             {health.unmappedCount}
           </dd>
         </div>
         <div>
-          <dt className="text-ink-faint">Errori recenti</dt>
+          <dt className="text-ink-muted">Errori recenti</dt>
           <dd className={`font-mono ${health.failedCount > 0 ? 'text-danger font-semibold' : 'text-ink'}`}>
             {health.failedCount}
           </dd>

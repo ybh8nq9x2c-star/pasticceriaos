@@ -381,7 +381,7 @@ export function NewPlanForm({
                     type="button"
                     onClick={() => removeRow(row.key)}
                     aria-label={`Rimuovi riga ${idx + 1}`}
-                    className="ml-auto flex items-center justify-center w-11 h-11 rounded-md text-ink-faint hover:text-danger hover:bg-danger-light transition-colors text-lg leading-none"
+                    className="ml-auto flex items-center justify-center w-11 h-11 rounded-md text-ink-muted hover:text-danger hover:bg-danger-light transition-colors text-lg leading-none"
                   >
                     ×
                   </button>

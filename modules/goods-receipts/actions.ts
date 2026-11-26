@@ -9,7 +9,8 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { getErrorMessage } from '@/lib/errors';
+import { getErrorMessage, DatabaseError } from '@/lib/errors';
+import { parseUnitMismatch, unitMismatchText, stripRpcPrefix } from './receipt-errors';
 import { formField, type ActionState } from '@/lib/utils';
 import * as service from './service';
 import type { ReceiptMode } from './types';
@@ -204,6 +205,21 @@ export async function createProductFromLineAction(
   return { status: 'success', message: 'Prodotto creato e associato.' };
 }
 
+/**
+ * U1.4: errore del completamento reso in linguaggio utente. Per P0212 (unità
+ * incompatibile) restituisce anche la riga da correggere in fieldErrors.line,
+ * così la barra può portare l'operatore sulla riga.
+ */
+function completeErrorState(err: unknown): ActionState {
+  const raw = getErrorMessage(err);
+  const pgCode = err instanceof DatabaseError ? err.pgCode : undefined;
+  if (pgCode === 'P0212') {
+    const m = parseUnitMismatch(raw);
+    if (m) return { status: 'error', error: unitMismatchText(m), fieldErrors: { line: [m.rawName] } };
+  }
+  return { status: 'error', error: stripRpcPrefix(raw) };
+}
+
 export async function completeReceiptAction(
   _prev: ActionState,
   formData: FormData,
@@ -223,7 +239,7 @@ export async function completeReceiptAction(
             : 'Carico registrato con discrepanze: rivedi le righe segnalate.',
     };
   } catch (err) {
-    return { status: 'error', error: getErrorMessage(err) };
+    return completeErrorState(err);
   }
 }
 
@@ -245,7 +261,7 @@ export async function receiveAllAndCompleteAction(
           : 'Carico registrato: alcune righe restano da associare a un prodotto.',
     };
   } catch (err) {
-    return { status: 'error', error: getErrorMessage(err) };
+    return completeErrorState(err);
   }
 }
 

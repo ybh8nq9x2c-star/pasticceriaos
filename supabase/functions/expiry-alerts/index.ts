@@ -103,7 +103,8 @@ Deno.serve(async (req: Request) => {
           return `${b.ingredient_name}: ${b.quantity_remaining} ${b.unit} (${verb} ${b.expiry_date})`;
         })
         .join('\n'),
-      href: '/inventory/batches',
+      // UX-21: link profondo — con lotti già scaduti si apre la coda «verifica».
+      href: expired.length > 0 ? '/inventory/batches#scaduti' : '/inventory/batches',
     });
     notified++;
 

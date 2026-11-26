@@ -50,7 +50,7 @@ export function CompletionReportCard({ report }: { report: PlanCompletionReport 
 
       {(withLots.length > 0 || untracked.length > 0) && (
         <div className="rounded-2xl border border-border bg-surface p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Lotti consumati (FEFO)</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Lotti usati, a partire da quelli che scadono prima</p>
           <ul className="mt-2 space-y-1 text-xs text-ink">
             {withLots.map((c, i) => (
               <li key={i}>

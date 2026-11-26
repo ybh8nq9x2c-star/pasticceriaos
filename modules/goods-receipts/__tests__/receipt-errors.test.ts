@@ -1,0 +1,27 @@
+import { describe, it, expect } from 'vitest';
+import { parseUnitMismatch, unitMismatchText, stripRpcPrefix } from '../receipt-errors';
+
+describe('receipt-errors (U1.4)', () => {
+  it('P0212 contro il prodotto → frase da mestiere con la riga', () => {
+    const msg = 'complete_purchase_receipt: unità pz della riga "Farina" incompatibile con il prodotto "Farina 00" (unità kg)';
+    const m = parseUnitMismatch(msg);
+    expect(m).toEqual({ rawName: 'Farina', lineUnit: 'pz', targetUnit: 'kg', against: 'product' });
+    expect(unitMismatchText(m!)).toBe(
+      "Farina: il DDT è in pezzi e il magazzino è in kg. Correggi l'unità o scegli il prodotto.",
+    );
+  });
+
+  it("P0212 contro la riga d'ordine", () => {
+    const m = parseUnitMismatch(
+      'complete_purchase_receipt: unità g della riga "Burro" incompatibile con la riga d\'ordine (unità pz)',
+    );
+    expect(m?.against).toBe('order');
+    expect(unitMismatchText(m!)).toContain("l'ordine è in pezzi");
+  });
+
+  it('messaggio diverso → null; prefisso RPC rimosso', () => {
+    expect(parseUnitMismatch('altro errore')).toBeNull();
+    expect(stripRpcPrefix('complete_purchase_receipt: qualcosa')).toBe('qualcosa');
+    expect(stripRpcPrefix('Messaggio: normale')).toBe('Messaggio: normale');
+  });
+});

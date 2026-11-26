@@ -30,11 +30,11 @@ export function PosConfigForm({
       <input type="hidden" name="provider" value={provider} />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label className="block">
-          <span className="block text-xs font-medium text-ink mb-1">Store ID</span>
+          <span className="block text-xs font-medium text-ink mb-1">Codice negozio <span className="font-normal text-ink-muted">(Store ID)</span></span>
           <input name="storeId" defaultValue={storeId ?? ''} placeholder="es. store_12345" className={field} />
         </label>
         <label className="block">
-          <span className="block text-xs font-medium text-ink mb-1">Merchant code (alternativa)</span>
+          <span className="block text-xs font-medium text-ink mb-1">Codice esercente <span className="font-normal text-ink-muted">(Merchant code, in alternativa)</span></span>
           <input name="merchantCode" defaultValue={merchantCode ?? ''} placeholder="es. MERCH-001" className={field} />
         </label>
       </div>

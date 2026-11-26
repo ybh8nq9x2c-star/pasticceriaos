@@ -114,7 +114,7 @@ export default async function ProductionPage() {
                   </p>
                 )}
               </div>
-              <span className="text-ink-faint group-hover:text-primary text-lg">›</span>
+              <span className="text-ink-muted group-hover:text-primary text-lg">›</span>
             </Link>
             );
           })}

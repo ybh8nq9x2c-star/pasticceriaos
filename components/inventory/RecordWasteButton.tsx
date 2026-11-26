@@ -60,7 +60,7 @@ export function RecordWasteButton({
         type="button"
         data-testid={`waste-btn-${recipeId}`}
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1 min-h-[36px] px-2 text-xs font-semibold text-ink-muted hover:text-danger transition-colors whitespace-nowrap"
+        className="inline-flex items-center gap-1 min-h-[44px] px-3 text-xs font-semibold text-ink-muted hover:text-danger transition-colors whitespace-nowrap"
       >
         <Trash2 size={13} aria-hidden="true" /> Invenduto
       </button>
