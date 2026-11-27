@@ -129,6 +129,10 @@ npm run lint          # eslint . (flat config eslint.config.mjs): 0 errori richi
 # e2e (opzionale, MAI contro prod): bash scripts/e2e/local.sh all  (stack Supabase locale, runbook in e2e/README.md §0)
 ```
 
+Navigazioni che «non partono» o esiti di azione che non arrivano in UI su build di produzione, con il server che
+risponde bene: prima di cercare nel codice leggi [`docs/adr/010-react-render-phase-ping.md`](docs/adr/010-react-render-phase-ping.md)
+(ping di React perso durante il render, Next 15.5) e usa la riproduzione in `scripts/e2e/b1-repro/`.
+
 Se la modifica tocca SQL/RPC: l'unico modo di applicarla è una nuova migration in
 `supabase/migrations_v2/` (vedi [`supabase/AGENTS.md`](supabase/AGENTS.md)). Niente edit retroattivi.
 

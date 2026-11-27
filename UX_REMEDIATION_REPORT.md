@@ -1152,3 +1152,131 @@ con causa nota)
    (oggi 23 test non eseguiti, quasi tutti lì).
 
 **Gate:** vedi il messaggio di commit. Stack: `bash scripts/e2e/local.sh down` lo ferma ed elimina i volumi.
+
+## Fix pre-V7 — B1–B5 e checkpoint e2e (2026-11-27)
+
+Obiettivo: checkpoint e2e verde come precondizione di V7, con la **causa radice di B1 spiegata**. Branch
+`security/audit-2026-11`, un commit per area: `79d37f0` B3, `93bbf5e` B5 (migration 071), `b5ddb39` B4, `84f1b7b`
+test e2e, più questo commit di documentazione (ADR 010, riproduzione). Nessun push.
+
+### Due correzioni al prompt
+
+- **Versione di Next:** il prompt chiedeva di provare «l'ultima patch 14.2.x». L'app è su **Next 15.5.29**
+  (W7), che è già l'ultima patch della 15.5. Una patch di versione non c'è da provare; oltre servirebbe la 16 (ADR).
+- **Ipotesi multibyte:** il checkpoint l'aveva già smentita, e l'indagine lo conferma. La sensibilità al
+  contenuto ha un'altra causa (sotto).
+
+### B1 — causa radice: ping di React perso durante il render (difetto del React incluso in Next)
+
+Trovata con strumentazione del router di Next e di React nella **copia** dell'app, mai nel repo. Dettaglio, log e
+opzioni in [`docs/adr/010-react-render-phase-ping.md`](docs/adr/010-react-render-phase-ping.md). In sintesi:
+
+1. **Righe rinviate.** Il server Flight di React 19.2 (`next/dist/compiled`, `19.2.0-canary-0bdb9206`) rinvia gli
+   elementi in righe `$L…` quando la riga supera **3200 byte**. La pagina ricetta V4 aggiunge per riga il prezzo
+   unitario e l'origine del prezzo e supera la soglia. Per questo il difetto «dipendeva dal contenuto»: togliendo
+   entrambi i blocchi si tornava sotto soglia.
+2. **Sospensione senza listener.** Durante il render React legge una riga ancora `pending` e lancia
+   `SuspenseException` senza agganciare listener; poi cede il turno.
+3. **Ping sincrono dentro il render.** La riga arriva e passa a `resolved_model`. Alla ripresa
+   `isThenableResolved` la considera non risolta, quindi React aggancia il ping. `ReactPromise.then` lo chiama
+   **in modo sincrono, dentro il render**, con la root già `RootSuspendedWithDelay`.
+4. **Ping scartato.** `pingSuspendedRoot` in quel ramo non lo registra, e il `markRootSuspended` successivo azzera
+   `pingedLanes`. La transizione resta sospesa per sempre: nessun errore, la pagina resta su `/recipes`.
+
+Perché solo da `/recipes`: da `/dashboard` il segmento che cambia sta sotto il `loading.tsx` di `(main)`, che è un
+confine Suspense nuovo, quindi c'è fallback, commit e retry. Da `/recipes` a `/recipes/[id]` non c'è confine.
+
+**Riscontri:**
+
+- Il server risponde sempre 200, con payload identico.
+- `newTree ok` nella patch del router: non è un mismatch di albero.
+- Il chunk `1a` si risolve con `listeners false`.
+- Log `ping 1a inRender true exitStatus 4`, seguito da `markRootSuspended … pinged 0`.
+
+È un difetto noto ([react/react#37805](https://github.com/react/react/issues/37805),
+[#37830](https://github.com/react/react/issues/37830)). Le segnalazioni lo danno corretto in React 19.3 / Next
+16.4.x; non è verificato sui changelog ufficiali.
+
+### B2 — stesso meccanismo
+
+Anche l'esito di una server action arriva come payload Flight, applicato in una transizione. La pagina è già
+visibile, quindi non c'è un confine Suspense nuovo. Il difetto è intermittente perché dipende da quando arrivano
+le righe rinviate. Dimostrato sul banco deterministico (HEAD + strumentazione): la prenotazione resta su
+«Salvataggio…» **5 volte su 5**, mentre le 5 prenotazioni sono nel DB. Con il backport passa **5 su 5** (43/43).
+
+### Misure (riproduzione: `scripts/e2e/b1-repro/`)
+
+| Build | B1: click lista → ricetta | B2: spec 90 ×5 |
+|---|---|---|
+| `3a36fb6` (checkpoint) | 1/12 | — |
+| `79d37f0` (dopo B3) | 0/12 | — |
+| `3a36fb6` + backport | **12/12** | — |
+| HEAD `84f1b7b` | 20/20 | 43/43 |
+| HEAD + strumentazione | 0/7 | prenotazione 0/5 |
+| HEAD + strumentazione + backport | **3/3 · 20/20** | **43/43** |
+
+**Lettura onesta.** Su HEAD il difetto non compare più, perché il commit B4 ha spostato i tempi del client in modo
+favorevole. B4 tocca solo le label e nessuna di queste pagine: il payload del server è identico byte per byte.
+Non è una correzione. Qualche `console.log` basta a riavere il blocco deterministico, e un telefono o una rete più
+lenti cambiano i tempi allo stesso modo. **Il difetto resta latente finché non si decide l'ADR 010.**
+
+### Decisione richiesta: ADR 010 (non applicato, come da prompt)
+
+Una patch di Next non basta (15.5.29 è l'ultima) e la correzione tocca la piattaforma, quindi **mi fermo e
+propongo**:
+
+- **A — backport ora, prima di V7.** Una riga in `pingSuspendedRoot` nella copia di `react-dom` inclusa in Next,
+  via `patch-package`. Comprende una guardia che fa fallire install e build se il pattern cambia, e un test che
+  verifica la riga.
+- **B — upgrade a Next 16.4.x pianificato.** Si fa insieme all'upgrade di piattaforma, in concorrenza con W7, e
+  con la rimozione della patch.
+
+Scartate perché nascondono il difetto:
+
+- `loading.tsx` per segmento: non copre B2;
+- pagine sotto i 3200 byte: soluzione fragile.
+
+### B3, B4, B5
+
+- **B3** (`79d37f0`): `soldAt` vuoto diventa `undefined`, e il service usa «adesso». Ha un test unitario, e lo
+  spec e2e H ora lo afferma, invece di registrarlo come finding.
+- **B4** (`b5ddb39`): 84 label non associate in 19 file. Il «101 in 27» del checkpoint contava anche le label che
+  avvolgono il campo, già associate.
+  - Ogni label ha ora `htmlFor` e un `id` stabile (`<form>-<name>`).
+  - Il «Tipo di account» dell'onboarding diventa `radiogroup`.
+  - Il test `lib/__tests__/form-labels.test.ts` blocca le regressioni.
+  - I selettori e2e ripiegati su `name` tornano a `getByLabel`.
+- **B5** (`93bbf5e`, migration **071**): il job `expiry-alerts-daily` chiama `run_expiry_alerts_job()`, che legge
+  il target da `scheduled_job_targets` (url NULL = nessuna chiamata).
+  - **Produzione invariata:** url e Authorization vengono estratti dal comando del job già schedulato; default =
+    URL attuale.
+  - `local.sh` imposta url null invece di de-schedulare.
+  - Test SQL dedicato. Catena 001→071 da zero: 70 migration, 21 suite verdi.
+  - Rollout in `PRODUCTION_ROLLOUT.md` §11.
+
+### Re-checkpoint (`scripts/e2e/local.sh all`, da zero)
+
+| | Passati | Falliti | Non eseguiti | Saltati |
+|---|---|---|---|---|
+| Checkpoint `3a36fb6` | 35 | 8 | 23 | — |
+| HEAD `84f1b7b` | **64** | **0** | **0** | 2 |
+| HEAD + backport (solo copia) | **64** | **0** | **0** | 2 |
+
+**Fasi D/E eseguite per intero per la prima volta**: ricezione, lotti, FEFO, produzione, provenienza, export.
+Arrivarci ha fatto emergere selettori scritti prima di V1–V5, corretti in `84f1b7b` (dettaglio nel messaggio di
+commit). Sono cambiati i selettori, non le asserzioni. In D25 l'asserzione «nessun posting immediato» ora controlla
+che l'ordine resti Inviato con «Ricevi merce» ancora disponibile, perché il passaggio «Confermato» non esiste più.
+
+Saltati (precondizioni del seed, non difetti):
+
+- **A8:** l'organizzazione e2e è già attivata, quindi la checklist non compare;
+- **E35:** nel seed non c'è un piano in bozza con un lotto scaduto.
+
+### Handover V7
+
+La suite è verde e le fasi D/E girano, ma **V7 dovrebbe ripartire dopo la decisione sull'ADR 010**: con
+l'opzione A, B1 e B2 sono corretti e non solo nascosti. V7 aggiunge contenuto alle pagine, cioè più righe oltre
+la soglia dei 3200 byte, e quindi più occasioni per il blocco.
+
+Restano valide le note vincolanti del firm-off S3 e il perimetro UX-25 «tutto dentro V7». In produzione vanno
+applicate le migration 066 → 071 prima del deploy (`PRODUCTION_ROLLOUT.md` §10–§11).

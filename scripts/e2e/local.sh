@@ -211,6 +211,13 @@ cmd_app() {
     --exclude '*.tsbuildinfo' --exclude 'reports/' \
     "$ROOT/" "$APP/"
   if find "$APP" -maxdepth 1 -name '.env*' | grep -q .; then die "trovato un .env* nella copia: rifiuto"; fi
+  # Solo per la riproduzione B1/B2 (scripts/e2e/b1-repro): modifica la COPIA prima
+  # della build. La cache webpack non vede i cambi in node_modules: si azzera.
+  if [[ -n "${E2E_APP_PREBUILD:-}" ]]; then
+    log "prebuild sulla copia: $E2E_APP_PREBUILD"
+    bash "$E2E_APP_PREBUILD" "$APP"
+    rm -rf "$APP/.next"
+  fi
 
   log "next build + next start :$PORT (solo variabili di $(basename "$ENV_FILE"))"
   # env -i: nessuna variabile della shell dell'utente arriva all'app.
