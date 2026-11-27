@@ -1611,7 +1611,7 @@ export interface Database {
           ingredient_name: string;
           unit: UnitOfMeasure;
           orders_count: number;
-          total_quantity: number;
+          total_quantity: number | null;
           total_spend: number;
           first_price: number | null;
           last_price: number | null;

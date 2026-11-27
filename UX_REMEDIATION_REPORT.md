@@ -932,8 +932,8 @@ con tre note **vincolanti** per V7:
 
 **Precondizioni prima del codice V7:**
 - checkpoint e2e in locale;
-- verifica EXIF sulle foto caricate;
-- fix della conversione nella 069;
+- verifica EXIF sulle foto caricate; → **fatto** (rimozione metadati, «Pre-V7» sotto)
+- fix della conversione nella 069; → **fatto** (migration 070, «Pre-V7» sotto)
 - decisione sul perimetro del portale (UX-25).
 
 ### Esito delle verifiche preliminari (sessione principale)
@@ -953,3 +953,90 @@ con tre note **vincolanti** per V7:
 - **UX-25 aperto:** niente «Scatta foto», nessuna distinzione tra link scaduto e disservizio (ogni errore porta a
   `/portal/expired`), pagina «scaduto» senza contatto né azione, azioni dopo le righe, residuo non leggibile.
   Il link al singolo ordine nell'email è fatto (V5).
+
+### Pre-V7 — precisione prezzi e EXIF
+
+Due delle quattro precondizioni di V7 (fix della conversione nella 069, «la precisione», confermato dall'utente;
+verifica EXIF). Branch `security/audit-2026-11`, un commit `fix(pre-V7)`. Restano: checkpoint e2e in locale e
+perimetro del portale (UX-25).
+
+**A — Migration `070_ingredient_price_precision.sql`** (primo numero libero: `ls supabase/migrations_v2` finiva alla
+069; registrata in `CHAIN`; tutta in una transazione).
+
+- `ingredient_products.unit_price` e `ingredient_price_events.unit_price` → **`numeric(18,8)`**. Anche il registro,
+  perché un prezzo dato al grammo (0,00045) veniva troncato già all'insert dell'evento.
+- Viste che leggono la colonna, trovate con `pg_depend` sul DB locale (ricorsivo, nessuna dipendenza di secondo
+  livello): `v_low_stock_alerts`, `v_inventory_stock_full` (008, `security_invoker` 020), `v_ingredient_requirements`,
+  `v_recipe_costs`, `v_recipe_cost_breakdown` (021). Droppate e ricreate **identiche** dall'ultima definizione in
+  `CHAIN`, con `security_invoker = on`, commenti e grant come l'ACL attuale (default privileges Supabase). Verifica:
+  `pg_get_viewdef`, `reloptions`, `relacl` e commenti prima/dopo sul DB locale, **diff vuoto** salvo il tipo della
+  colonna `unit_price` (`numeric(10,4)` → `numeric(18,8)`).
+- `fn_ingredient_price_projection` / `fn_ingredient_price_guard`: corpo della 069, `round(…, 8)` invece di 4.
+  Direzione (÷ fattore) invariata.
+- Riproiezione: ogni ingrediente riprende l'ultimo evento convertito a 8 decimali (`raise notice` con il conteggio).
+  Provata sull'**upgrade reale** 069 → 070 con un dato: farina in g, evento €0,45/kg ⇒ 0,0005 prima, **0,00045000**
+  dopo. Limite dichiarato: un evento `unknown` del backfill 069 è già arrotondato nell'unità del prodotto e resta
+  così finché non si registra un nuovo prezzo.
+- «Ultimo prezzo» di Analisi: `v_ingredient_purchase_stats` converte `first_price`, `last_price` **e
+  `total_quantity`** nell'unità del prodotto (÷ fattore; NULL se la riga d'ordine non è convertibile). Prima un ordine
+  a €0,45/kg compariva come «€0,45/g», e «15 kg» come «15 g». `total_quantity` era lo stesso difetto nella stessa
+  vista: incluso (scelta mia). App: `IngredientPurchaseStat.totalQuantity` è `number | null` («—» in tabella),
+  `database.types.ts` allineato a mano (come per la 069).
+- `catalog.updateIngredient`: `PRICE_EPS` da 0,00005 (metà della 4ª cifra) a 0,000000005: con il vecchio valore un
+  cambio da 0,00045 a 0,00049 €/g era ignorato come «stesso prezzo».
+
+**Visualizzazione.** Nuovo `lib/price-format.ts`: `formatPriceAmount` (2–4 decimali da 0,01 in su, come prima;
+sotto, tante cifre quante servono per 3 significative, fino a 8) e `formatUnitPrice` («€0,00045/g · €0,45/kg»:
+per g e ml affianca il derivato al kg / litro). Usato dove si mostrano prezzi unitari di ingredienti: scheda
+ingrediente (prezzo corrente e storico), ricetta, «Completa il costo», magazzino, elenco ingredienti (prima
+`formatCurrency`, cioè **0,00**), Analisi, pannello prezzi fattura e `priceOrigin` (`eur` = `formatPriceAmount`).
+Restano a 2 decimali i totali e i prezzi di riga d'ordine/listino/documento (non sono proiezioni convertite).
+
+**B — EXIF.** `lib/image-metadata.ts`, funzione pura `stripImageMetadata`, **nessuna dipendenza nuova** (riscrive
+solo il contenitore, i pixel non vengono decodificati né ricompressi):
+
+- JPEG: via APP1 (Exif, XMP, XMP esteso), APP13 (IPTC), COM, APP2 `MPF` e tutto ciò che segue l'EOI (le anteprime
+  che i telefoni accodano, con il loro EXIF). Restano APP0, ICC, APP14, tabelle e scansioni (anche progressive).
+  **Orientamento conservato**: se l'EXIF aveva Orientation ≠ 1 si scrive un APP1 Exif minimo con il solo tag 0x0112
+  (36 byte: niente GPS, data, modello, miniatura).
+- PNG: via `eXIf`, `tEXt`, `iTXt`, `zTXt` (e quanto segue IEND). WebP: via `EXIF` e `XMP `, flag VP8X azzerati,
+  dimensione RIFF ricalcolata. **Perdita accettata**: l'orientamento EXIF di PNG e WebP (raro da fotocamera).
+- Un'immagine che non si riesce a percorrere fino in fondo (troncata, malformata) è **rifiutata** con un messaggio
+  leggibile (`unreadable_image`), non archiviata com'è.
+
+Collegamento: `prepareUpload` in `lib/upload-validation.ts` (magic byte V2 + strip) è l'unico modo in cui un file
+arriva allo storage. Grep di ogni `.upload(` e `storage.from`: due soli punti, `lib/storage.ts`
+(`uploadCommercialDocument`: ricevimento V2 foto/PDF via `acquireDocument`/`importDdt`/`tryArchive`, documenti
+`documents.createDocument`) e `modules/portal/service.ts` (`portalUploadDocument`); entrambi archiviano
+`prepared.body`, mai il `File` del client. `assertValidUpload` usa `prepareUpload`: una foto non ripulibile è un
+errore **prima** della bozza di ricevimento, non un «archivio fallito» dopo. I PDF passano invariati (metadati PDF
+fuori perimetro).
+
+**Test.** Unit: `lib/__tests__/image-metadata.test.ts` (16): JPEG/PNG/WebP minimi 4×2 con EXIF costruito nel test
+(IFD0 con Make, Orientation e puntatore GPS; GPS IFD con latitudine/longitudine), più XMP, IPTC, commento, testo PNG e
+un'anteprima accodata all'EOI. Escono senza i byte della latitudine né le stringhe, uguali byte per byte
+all'immagine di base (più l'APP1 minimo per il JPEG ruotato), idempotenti, e — dove `sharp` è installato (dipendenza
+opzionale di `next`, **non** aggiunta al `package.json`; senza, il controllo si salta e restano quelli strutturali) —
+decodificati da un decoder indipendente con gli stessi pixel e orientamento 6. Troncati/malformati → rifiuto.
+`prepareUpload`: corpo ripulito, PDF invariato, `unreadable_image`, regole V2 intatte. `lib/__tests__/price-format.test.ts`
+(7). SQL: `supabase/tests/price_precision.test.sql` (in `SUITE`): €0,45/kg → g = 0,00045 esatto; €1,20/l e
+€1,35/l → ml; prezzo al grammo intatto nel registro; riproiezione g → kg → g senza perdita; caso noto sulle viste
+ricreate (crema 200 g + 0,1 l: `batch_cost` 0,225 invece di 0,24, margine 50,0%, breakdown, fabbisogno e costo
+mancanza, magazzino e allerta), `security_invoker`/ACL/commenti, isolamento org; `last_price`/`first_price`/
+`total_quantity` convertiti, NULL su riga non convertibile. **Controllo negativo:** la stessa suite su una catena
+ferma alla 069 (container separato) fallisce con «PP-1a: €0,45/kg su un prodotto in g = 0.00045 €/g esatto,
+trovato 0.0005». Il primo giro del gate ha trovato un test della 069 che **codificava l'arrotondamento**
+(`ingredient_price_events.test.sql`, IPE-4c: 0,92 €/kg → 0,0009 €/g): aggiornato a 0,00092, con il commento.
+
+**Rollout.** `PRODUCTION_ROLLOUT.md` §10: **066 → 067 → 068 → 069 → 070** prima del deploy, la 070 nella stessa
+finestra della 069, con query di verifica post-apply.
+
+
+**Gate:** `npm run typecheck` ✓ · `npm run test` **637/637** ✓ (67 file) · `npm run build` ✓ · `bash scripts/db/local.sh all` ✓
+(catena 69 migration fino alla 070, **20 suite SQL verdi** con `price_precision: OK` e `ingredient_price_events: OK`,
+concorrenza ricevimenti OK, riconciliazione eseguita). `npm run lint`: 0 errori.
+
+**Non verificato:** niente nel browser (formati «€0,00045/g · €0,45/kg» nelle pagine, nei due temi e a 360 px);
+e2e non eseguiti; upload reale verso un bucket Supabase (lo strip è testato sul corpo che `prepareUpload` consegna
+allo storage). Metadati dei PDF fuori perimetro. Fuori scope, stessa scala `numeric(10,4)`: snapshot delle righe
+d'ordine, righe documento e listino (prezzi nell'unità di riga, non proiezioni convertite).

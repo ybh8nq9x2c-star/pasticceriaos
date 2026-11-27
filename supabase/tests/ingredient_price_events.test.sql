@@ -146,10 +146,11 @@ select pg_temp.expect_error(
 do $$ declare p numeric; begin
   -- le altre colonne restano scrivibili dal client
   update ingredient_products set notes = 'ok' where id = '7e000000-0000-0000-0000-0000000000f1';
-  -- cambio di unità: il prezzo segue l'ultimo evento (0.92 €/kg → 0.00092 → 0.0009 €/g)
+  -- cambio di unità: il prezzo segue l'ultimo evento (0.92 €/kg → 0.00092 €/g; scala 8 dalla 070,
+  -- con la 069 diventava 0.0009)
   update ingredient_products set unit = 'g' where id = '7e000000-0000-0000-0000-0000000000f1';
   select unit_price into p from ingredient_products where id = '7e000000-0000-0000-0000-0000000000f1';
-  assert p = 0.0009, 'IPE-4c: cambio unità kg→g riproietta l''ultimo evento (0.0009), trovato ' || p;
+  assert p = 0.00092, 'IPE-4c: cambio unità kg→g riproietta l''ultimo evento (0.00092), trovato ' || p;
   update ingredient_products set unit = 'pz' where id = '7e000000-0000-0000-0000-0000000000f1';
   select unit_price into p from ingredient_products where id = '7e000000-0000-0000-0000-0000000000f1';
   assert p is null, 'IPE-4d: unità non convertibile → prezzo «da inserire» (NULL), trovato ' || p;

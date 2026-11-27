@@ -79,6 +79,12 @@ queste colonne va scritto come **RPC SECURITY DEFINER**, non come UPDATE da Post
 registro append-only `ingredient_price_events`. Nessun writer (client, definer, service role) lo scrive
 direttamente (guard P0214): si registra un prezzo con `record_ingredient_price` (app:
 `catalog.recordIngredientPrice` / `updateIngredient`), o dentro una RPC con `record_ingredient_price_event`.
+Scala `numeric(18,8)` dalla 070: €0,45/kg su un prodotto in g = 0,00045 €/g. I prezzi unitari in UI si
+formattano con `lib/price-format.ts` (`formatUnitPrice`), mai con `formatCurrency` (2 decimali).
+
+⚠️ **Upload (pre-V7)**: ogni file verso lo storage passa da `prepareUpload` (`lib/upload-validation.ts`):
+magic byte + **rimozione dei metadati** dalle foto (EXIF/GPS, XMP, IPTC, testo; `lib/image-metadata.ts`).
+Si archivia `prepared.body`, mai il `File` del client. Chiamanti: `lib/storage.ts`, `modules/portal/service.ts`.
 
 ## 3. Anatomia di un modulo (`modules/<dominio>/`)
 

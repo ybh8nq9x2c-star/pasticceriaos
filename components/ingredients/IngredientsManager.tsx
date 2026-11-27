@@ -7,11 +7,12 @@
 // Barra azioni sticky in basso per l'uso da telefono.
 // =============================================================================
 
+import { formatUnitPrice } from '@/lib/price-format';
 import { memo, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle } from 'lucide-react';
-import { UNIT_LABELS, formatCurrency, IDLE_STATE, cn } from '@/lib/utils';
+import { UNIT_LABELS, IDLE_STATE, cn } from '@/lib/utils';
 import { assignSupplierBulkAction } from '@/modules/catalog/actions';
 import { Badge } from '@/components/ui/Badge';
 import { BulkActionBar } from '@/components/ui/BulkActionBar';
@@ -46,7 +47,7 @@ const IngredientRow = memo(function IngredientRow({
       <td className="px-4 py-4 text-ink-muted font-mono text-xs">{ing.sku ?? '—'}</td>
       <td className="px-4 py-4 text-ink-muted">{UNIT_LABELS[ing.unit]}</td>
       <td className="px-4 py-4 text-ink-muted font-mono">
-        {ing.unitPrice !== null ? formatCurrency(ing.unitPrice) : '—'}
+        {ing.unitPrice !== null ? formatUnitPrice(ing.unitPrice, ing.unit) : '—'}
       </td>
       <td className="px-4 py-4">
         {ing.supplierName ? (

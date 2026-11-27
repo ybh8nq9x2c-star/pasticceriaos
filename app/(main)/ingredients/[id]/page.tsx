@@ -4,6 +4,7 @@
 // inesistente è un vero 404, non una card "non trovato" dopo uno spinner.
 // =============================================================================
 
+import { formatUnitPrice } from '@/lib/price-format';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -78,7 +79,7 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
         <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-muted">Prezzo e origine</h2>
         <p className="mt-2 text-sm text-ink">
           {ingredient.unitPrice !== null
-            ? <>€{ingredient.unitPrice.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} per {UNIT_SHORT[ingredient.unit]} · prezzo corrente in anagrafica</>
+            ? <>{formatUnitPrice(ingredient.unitPrice, ingredient.unit)} · prezzo corrente in anagrafica</>
             : 'Nessun prezzo in anagrafica'}
         </p>
         {origin ? (
@@ -109,8 +110,8 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
                 </div>
                 <span className="shrink-0 font-mono tnum text-sm font-semibold text-ink">
                   {h.productUnitPrice !== null
-                    ? `€${h.productUnitPrice.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}/${UNIT_SHORT[ingredient.unit]}`
-                    : `€${h.unitPrice.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}/${UNIT_SHORT[h.unit]}`}
+                    ? formatUnitPrice(h.productUnitPrice, ingredient.unit)
+                    : formatUnitPrice(h.unitPrice, h.unit)}
                 </span>
               </li>
             ))}

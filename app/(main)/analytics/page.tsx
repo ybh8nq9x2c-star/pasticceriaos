@@ -3,6 +3,7 @@
 // Analisi — panoramica aggregata su magazzino + ordini — Server Component.
 // =============================================================================
 
+import { formatUnitPrice } from '@/lib/price-format';
 import { EXCLUDED_COSTS_NOTE, MARGIN_LABEL, costSummaryLabel } from '@/modules/reporting/cost-status';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -394,13 +395,13 @@ export default async function AnalyticsPage() {
                       </Link>
                     </td>
                     <td className="px-6 py-3.5 text-right font-mono text-ink-muted text-xs">
-                      {item.totalQuantity} {UNIT_SHORT[item.unit]}
+                      {item.totalQuantity !== null ? `${item.totalQuantity} ${UNIT_SHORT[item.unit]}` : '—'}
                     </td>
                     <td className="px-6 py-3.5 text-right font-mono font-semibold text-ink">
                       €{formatCurrency(item.totalSpend)}
                     </td>
                     <td className="px-6 py-3.5 text-right font-mono text-ink-muted text-xs">
-                      {item.lastPrice !== null ? `€${formatCurrency(item.lastPrice)}/${UNIT_SHORT[item.unit]}` : '—'}
+                      {item.lastPrice !== null ? formatUnitPrice(item.lastPrice, item.unit) : '—'}
                     </td>
                     <td className="px-6 py-3.5 text-right">
                       {item.priceChangePct === null ? (

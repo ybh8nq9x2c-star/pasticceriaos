@@ -1,6 +1,6 @@
 # ADR 007 — Origine del prezzo dell'ingrediente
 
-**Data:** 2026-11-26 · **Stato:** **approvato e implementato (opzione B, migration 069)** — approvato dall'utente il 2026-11-27 · **Area:** catalog / documents / SQL
+**Data:** 2026-11-26 · **Stato:** **approvato e implementato (opzione B, migration 069; precisione 070)** — approvato dall'utente il 2026-11-27 · **Area:** catalog / documents / SQL
 **Origine:** remediation UX V4 «Provenienza del numero» (PB-03, UX-16; `UX_REMEDIATION_REPORT.md` V0.5 punto 4)
 **Schema:** `supabase/migrations_v2/069_ingredient_price_events.sql`. Test: `supabase/tests/ingredient_price_events.test.sql`.
 Le sezioni «Contesto» e «Opzioni» descrivono lo stato **prima** della 069; la decisione e l'implementazione sono in fondo.
@@ -137,7 +137,8 @@ L'utente ha approvato:
   `ingredient_products_org_id_key`). RLS: solo SELECT per org; `insert/update/delete/truncate` revocati a
   `anon`, `authenticated`, `service_role`. Indice unico parziale: una riga di fattura si applica una volta.
 - **Proiezione** `trg_ingredient_price_projection` (AFTER INSERT, definer): `unit_price` = prezzo
-  dell'evento ÷ `unit_conversion_factor(evento, prodotto)`, arrotondato a 4 decimali; **P0212** se non
+  dell'evento ÷ `unit_conversion_factor(evento, prodotto)`, arrotondato a 4 decimali (**8 dalla 070**, vedi
+  la nota sulla precisione); **P0212** se non
   convertibile. «Ultimo evento» = `seq` più alto (non `recorded_at`, uguale in tutta la transazione); la
   funzione interna blocca la riga del prodotto prima dell'insert, così l'ordine di `seq` coincide con
   l'ordine di proiezione anche con transazioni concorrenti.
@@ -194,5 +195,19 @@ prezzo, come prima. «Ultimo prezzo» di Analisi resta il prezzo della riga d'or
 copiano ancora il prezzo dell'anagrafica nello snapshot (non è più un problema di origine: l'origine non si
 deduce più dagli snapshot).
 
-**Rollout**: 066 → 067 → 068 → **069** prima del deploy dell'app (`supabase/migrations_v2/PRODUCTION_ROLLOUT.md`
+**Nota sulla precisione (migration 070, pre-V7, 2026-11-27).** La 069 proiettava con `round(…, 4)` su una
+colonna `NUMERIC(10,4)` (003): €0,45/kg su un prodotto in grammi diventava 0,0005 €/g invece di 0,00045
+(**+11%** sul food cost), lo stesso per l → ml; anche il registro (`NUMERIC(12,4)`) troncava un prezzo dato
+al grammo. La direzione (prezzo ÷ fattore) era giusta e non cambia. La `070_ingredient_price_precision.sql`
+porta `ingredient_products.unit_price` e `ingredient_price_events.unit_price` a **`numeric(18,8)`**,
+ridefinisce proiezione e guard con `round(…, 8)` (la scala della colonna), riproietta l'ultimo evento di ogni
+ingrediente e ricrea identiche le cinque viste che leggono la colonna. Nella stessa migration
+`v_ingredient_purchase_stats` (l'«ultimo prezzo» di Analisi) converte `first_price`, `last_price` e
+`total_quantity` nell'unità del prodotto (÷ fattore; NULL se la riga d'ordine non è convertibile): prima
+mostrava €0,45 «/g» per un ordine a €0,45/kg. Limite: gli eventi `unknown` del backfill 069 erano già
+arrotondati nell'unità del prodotto e restano così finché non si registra un nuovo prezzo. Lato app i prezzi
+unitari si formattano con `lib/price-format.ts` (fino a 8 decimali sotto 0,01 e, per g/ml, il derivato
+€/kg o €/l). Test: `supabase/tests/price_precision.test.sql`.
+
+**Rollout**: 066 → 067 → 068 → **069** → **070** prima del deploy dell'app (`supabase/migrations_v2/PRODUCTION_ROLLOUT.md`
 §10). Un'app vecchia contro un DB con la 069 fallisce sulle scritture di prezzo (P0214), non le perde in silenzio.

@@ -11,6 +11,7 @@
 // sugli ingredienti» con le esclusioni, e «Completa il costo →».
 // =============================================================================
 
+import { formatUnitPrice } from '@/lib/price-format';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Factory, Pencil } from 'lucide-react';
@@ -110,7 +111,7 @@ export default async function RecipeDetailPage(props: { params: Promise<{ id: st
                         </Link>
                         {line.unitPrice !== null && (
                           <span className="block text-xs text-ink-muted font-mono">
-                            €{line.unitPrice.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}/{UNIT_SHORT[line.priceUnit]}
+                            {formatUnitPrice(line.unitPrice, line.priceUnit)}
                           </span>
                         )}
                         {line.unitPrice !== null && (origins?.get(line.ingredientProductId)

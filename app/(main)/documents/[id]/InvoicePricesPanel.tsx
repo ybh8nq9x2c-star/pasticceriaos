@@ -12,10 +12,9 @@ import { useActionState } from 'react';
 import { IDLE_STATE, UNIT_SHORT, cn, type ActionState } from '@/lib/utils';
 import { applyInvoicePricesAction } from '@/modules/documents/actions';
 import { SubmitButton } from '@/components/ui/SubmitButton';
+import { formatPriceAmount as eur } from '@/lib/price-format';
 import { applyPricesLabel, type InvoicePriceProposal, type InvoicePriceStatus } from '@/modules/documents/invoice-prices';
 
-const eur = (n: number) =>
-  new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(n);
 
 const STATUS_NOTE: Record<Exclude<InvoicePriceStatus, 'apply'>, string> = {
   same: 'già questo prezzo',

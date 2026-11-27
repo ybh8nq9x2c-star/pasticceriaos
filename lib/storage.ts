@@ -11,7 +11,7 @@ import 'server-only';
 import { createClient } from '@/lib/supabase/server';
 import { BusinessRuleError } from '@/lib/errors';
 import type { DocumentType } from '@/lib/database.types';
-import { inspectUpload, type AllowedUploadType } from '@/lib/upload-validation';
+import { prepareUpload, type AllowedUploadType } from '@/lib/upload-validation';
 
 function bucket(): string {
   return process.env.SUPABASE_STORAGE_BUCKET ?? 'commercial-documents';
@@ -19,14 +19,17 @@ function bucket(): string {
 
 /**
  * V2: validazione dal CONTENUTO (magic byte), non dal MIME dichiarato dal
- * client. Tipo vuoto, tipo incoerente, SVG/HTML e oltre 10 MB → rifiuto.
+ * client (+ pre-V7: metadati rimovibili dalle foto). Tipo vuoto, tipo incoerente, SVG/HTML e oltre 10 MB → rifiuto.
  * Esportata per chi deve rifiutare PRIMA di fare altro lavoro (import DDT):
  * così un file non valido è un errore per l'utente, non un "archivio fallito".
  */
 export async function assertValidUpload(file: File): Promise<{ type: AllowedUploadType; extension: string }> {
-  const verdict = await inspectUpload(file);
-  if (!verdict.ok) throw new BusinessRuleError(verdict.message);
-  return { type: verdict.type, extension: verdict.extension };
+  // Pre-V7: anche la rimozione dei metadati deve riuscire, così una foto che
+  // non si può ripulire è un errore per l'utente PRIMA della bozza, non un
+  // «archivio fallito» dopo.
+  const prepared = await prepareUpload(file);
+  if (!prepared.ok) throw new BusinessRuleError(prepared.message);
+  return { type: prepared.type, extension: prepared.extension };
 }
 
 export async function uploadCommercialDocument(
@@ -34,7 +37,11 @@ export async function uploadCommercialDocument(
   organizationId: string,
   documentType: DocumentType,
 ): Promise<string> {
-  const { type, extension } = await assertValidUpload(file);
+  // Pre-V7: validazione + foto SENZA metadati (EXIF/GPS…): si archivia il corpo
+  // ripulito, mai il File del client.
+  const prepared = await prepareUpload(file);
+  if (!prepared.ok) throw new BusinessRuleError(prepared.message);
+  const { type, extension, body } = prepared;
 
   const supabase = await createClient();
   // Estensione e content-type dal contenuto reale, mai dal nome file del client.
@@ -42,7 +49,7 @@ export async function uploadCommercialDocument(
 
   const { error } = await supabase.storage
     .from(bucket())
-    .upload(path, file, { contentType: type, upsert: false });
+    .upload(path, new Blob([body], { type }), { contentType: type, upsert: false });
   if (error) throw new BusinessRuleError(`Upload fallito: ${error.message}`);
 
   return path; // source of truth: il path, mai il signed URL

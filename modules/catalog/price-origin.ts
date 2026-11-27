@@ -17,6 +17,7 @@
 
 import { unitConversionFactor } from '@/lib/units';
 import type { OrgRole, UnitOfMeasure } from '@/lib/database.types';
+import { formatPriceAmount } from '@/lib/price-format';
 
 export type PriceSource = 'manual' | 'invoice' | 'order_receipt' | 'price_list' | 'import' | 'unknown';
 
@@ -76,8 +77,8 @@ export function dayIt(ts: string): string {
   return new Date(ts).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
-export const eur = (n: number) =>
-  new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(n);
+/** Importo di un prezzo unitario: 2–4 decimali, fino a 8 sotto 0,01 (070: €0,00045/g). */
+export const eur = formatPriceAmount;
 
 /** Prezzo per unità del prodotto; null se le unità non sono convertibili. */
 export function toProductUnitPrice(price: number, from: UnitOfMeasure, to: UnitOfMeasure): number | null {

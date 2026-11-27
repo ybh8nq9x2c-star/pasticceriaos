@@ -7,6 +7,7 @@
 // Dopo ogni salvataggio la pagina server si rilegge (router.refresh).
 // =============================================================================
 
+import { formatUnitPrice } from '@/lib/price-format';
 import { useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -388,7 +389,7 @@ function ResultStep({
                 </Link>
                 <span className="block text-xs text-ink-muted font-mono">
                   {qty(l.quantity)} {UNIT_SHORT[l.unit]}
-                  {l.unitPrice !== null && ` × €${l.unitPrice.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}/${UNIT_SHORT[l.priceUnit]}`}
+                  {l.unitPrice !== null && ` × ${formatUnitPrice(l.unitPrice, l.priceUnit)}`}
                 </span>
                 {l.origin ? (
                   <PriceOriginLine origin={l.origin} compact className="mt-0.5" />

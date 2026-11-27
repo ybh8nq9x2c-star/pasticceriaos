@@ -106,7 +106,7 @@ export async function getIngredient(id: string): Promise<IngredientProduct> {
 }
 
 // Stesso prezzo a meno dell'arrotondamento di numeric(10,4).
-const PRICE_EPS = 0.00005;
+const PRICE_EPS = 0.000000005; // metà dell'ultima cifra della scala 8 (070)
 
 /**
  * ADR 007 (069): il prezzo è un EVENTO del registro, non una colonna scrivibile.

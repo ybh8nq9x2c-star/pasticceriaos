@@ -10,7 +10,12 @@
 //   • tipo dichiarato diverso dal contenuto → rifiuto;
 //   • SVG, HTML, XML e qualunque contenuto attivo → rifiuto, anche se rinominati;
 //   • dimensione massima = limite del bucket (031: 10 MB).
+// Pre-V7: `prepareUpload` aggiunge la rimozione dei metadati (EXIF/GPS, XMP,
+// IPTC, testo) dalle foto — lib/image-metadata.ts — ed è l'UNICO modo in cui
+// un file arriva allo storage (lib/storage.ts, portale fornitore).
 // =============================================================================
+
+import { ImageMetadataError, stripImageMetadata } from '@/lib/image-metadata';
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // allineato a file_size_limit del bucket (031)
 /** Byte sufficienti per riconoscere tutti i formati ammessi (WebP: 12). */
@@ -48,7 +53,8 @@ export type UploadRejection =
   | 'active_content'
   | 'unsupported_type'
   | 'type_mismatch'
-  | 'unrecognized_content';
+  | 'unrecognized_content'
+  | 'unreadable_image';
 
 export type UploadVerdict =
   | { ok: true; type: AllowedUploadType; extension: string }
@@ -62,6 +68,7 @@ const MESSAGES: Record<UploadRejection, string> = {
   unsupported_type: 'Formato non supportato: usa PDF o immagine (JPG/PNG/WebP).',
   type_mismatch: 'Il contenuto del file non corrisponde al formato dichiarato: riesporta il documento e riprova.',
   unrecognized_content: 'Il contenuto del file non è un PDF né una foto JPG/PNG/WebP leggibile.',
+  unreadable_image: 'La foto non si legge fino in fondo (file troncato o danneggiato): scattala o esportala di nuovo e riprova.',
 };
 
 function startsWith(bytes: Uint8Array, sig: number[], offset = 0): boolean {
@@ -132,4 +139,30 @@ export async function readUploadHead(file: Blob, bytes = SNIFF_BYTES): Promise<U
 export async function inspectUpload(file: File, maxBytes?: number): Promise<UploadVerdict> {
   const head = file.size > 0 ? await readUploadHead(file) : new Uint8Array();
   return validateUpload({ head, declaredType: file.type, size: file.size, maxBytes });
+}
+
+export type PreparedUpload =
+  | { ok: true; type: AllowedUploadType; extension: string; body: Uint8Array<ArrayBuffer>; metadataRemoved: string[] }
+  | { ok: false; reason: UploadRejection; message: string };
+
+/**
+ * Pre-V7: validazione + corpo da archiviare. Per le immagini il corpo è SENZA
+ * metadati (EXIF/GPS, XMP, IPTC, testo; l'orientamento JPEG resta). Un'immagine
+ * che non si riesce a ripulire è rifiutata, non archiviata com'è. I PDF passano
+ * invariati (i loro metadati non sono nel perimetro).
+ */
+export async function prepareUpload(file: File, maxBytes?: number): Promise<PreparedUpload> {
+  const verdict = await inspectUpload(file, maxBytes);
+  if (!verdict.ok) return verdict;
+  const raw = new Uint8Array(await file.arrayBuffer());
+  if (verdict.type === 'application/pdf') return { ...verdict, body: raw, metadataRemoved: [] };
+  try {
+    const stripped = stripImageMetadata(raw, verdict.type);
+    return { ...verdict, body: stripped.bytes, metadataRemoved: stripped.removed };
+  } catch (e) {
+    if (e instanceof ImageMetadataError) {
+      return { ok: false, reason: 'unreadable_image', message: MESSAGES.unreadable_image };
+    }
+    throw e;
+  }
 }

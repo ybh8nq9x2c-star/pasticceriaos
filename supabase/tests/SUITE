@@ -20,3 +20,4 @@ fefo_expired_lots.test.sql
 request_key_idempotency.test.sql
 receipt_lot_lines.test.sql
 ingredient_price_events.test.sql
+price_precision.test.sql

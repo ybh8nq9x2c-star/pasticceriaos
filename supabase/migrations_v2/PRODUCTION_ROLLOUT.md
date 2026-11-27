@@ -245,7 +245,7 @@ reviewer e mantenuta breve.
 
 ---
 
-## 10. Migration della remediation UX (066 → 067 → 068 → 069) — prima del deploy
+## 10. Migration della remediation UX (066 → 067 → 068 → 069 → 070) — prima del deploy
 
 Stesse regole di questo runbook: nessuna mutazione in produzione senza **GO esplicito** dell'owner.
 Le 066–068 sono `create or replace` di funzioni esistenti (più l'overload della 067): nessun cambio di
@@ -266,6 +266,18 @@ codice del branch che le usa:
    codice live riceve P0214 quando l'utente cambia un prezzo o verifica una fattura (errore visibile,
    nessun dato perso; la verifica fattura del codice vecchio fallisce dopo aver salvato lo stato del
    documento). La ricezione marketplace continua a funzionare (stessa firma).
+5. `070_ingredient_price_precision.sql` — precisione dei prezzi convertiti (pre-V7): `unit_price` di
+   `ingredient_products` e `ingredient_price_events` a `numeric(18,8)`, proiezione e guard senza
+   l'arrotondamento a 4 (€0,45/kg su un prodotto in g = 0,00045 €/g, non 0,0005), riproiezione
+   dell'ultimo evento per ogni ingrediente, `v_ingredient_purchase_stats` con prezzi e quantità
+   nell'unità del prodotto. **In una transazione**: drop e ricreazione identica delle 5 viste che leggono
+   la colonna (`v_low_stock_alerts`, `v_inventory_stock_full`, `v_ingredient_requirements`,
+   `v_recipe_costs`, `v_recipe_cost_breakdown`) più `v_ingredient_purchase_stats`; l'`alter type`
+   riscrive `ingredient_products` e `ingredient_price_events` sotto lock esclusivo (tabelle piccole:
+   secondi). Applicarla **subito dopo la 069, nella stessa finestra**, prima del deploy: il codice nuovo
+   legge `total_quantity` nullable e formatta i prezzi a 8 decimali; il codice vecchio con la 070
+   funziona (mostra al più 4 decimali). Gli eventi `unknown` del backfill 069 sono già arrotondati
+   nell'unità del prodotto: per quelli la cifra persa non torna (serve un nuovo prezzo registrato).
 
 Verifica post-apply (read-only):
 
@@ -276,13 +288,28 @@ select count(*) from ingredient_products ip
  where ip.unit_price is not null
    and not exists (select 1 from ingredient_price_events e where e.ingredient_product_id = ip.id);
 select source, count(*) from ingredient_price_events group by 1;          -- subito dopo l'apply: solo 'unknown'
+-- 070: scala 8 e viste presenti con security_invoker (atteso: numeric(18,8) ×2, 6 viste)
+select format_type(atttypid, atttypmod) from pg_attribute
+ where attrelid in ('public.ingredient_products'::regclass, 'public.ingredient_price_events'::regclass)
+   and attname = 'unit_price';
+select relname, reloptions from pg_class
+ where relname in ('v_low_stock_alerts','v_inventory_stock_full','v_ingredient_requirements',
+                   'v_recipe_costs','v_recipe_cost_breakdown','v_ingredient_purchase_stats');
+-- 070: proiezione = ultimo evento convertito (atteso 0)
+select count(*) from ingredient_products ip
+  join lateral (select e.unit_price, e.unit from ingredient_price_events e
+                 where e.ingredient_product_id = ip.id order by e.seq desc limit 1) l on true
+ where unit_conversion_factor(l.unit, ip.unit) is not null
+   and ip.unit_price is distinct from round(l.unit_price / unit_conversion_factor(l.unit, ip.unit), 8);
 ```
 
 Test di regressione (DB locale usa-e-getta, mai prod): `bash scripts/db/local.sh all`
 (`receipt_lot_lines.test.sql`, `fefo_expired_lots.test.sql`, `request_key_idempotency.test.sql`,
-`ingredient_price_events.test.sql`).
+`ingredient_price_events.test.sql`, `price_precision.test.sql`).
 Rollback della 068: riapplicare la sola sezione 3 di `061_partial_receipts_coherence.sql`
 (`complete_purchase_receipt` v3); nessun dato da ripristinare (cambia solo il calcolo dello stato).
 Rollback della 069 (solo emergenza, **perde il registro**): vedi l'intestazione del file (drop di trigger,
 funzioni, tabella e tipo; riapplicare `receive_marketplace_order` da 053 e `receive_purchase_order` da 037)
 e rideployare il codice precedente. `unit_price` resta com'era all'ultimo evento.
+Rollback della 070: non serve per il codice vecchio (funziona con la scala 8). Tornare a `numeric(10,4)`
+richiederebbe lo stesso drop/ricreazione delle viste e **reintrodurrebbe l'arrotondamento**: sconsigliato.

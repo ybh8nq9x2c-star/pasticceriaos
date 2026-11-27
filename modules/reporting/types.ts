@@ -149,8 +149,10 @@ export interface IngredientPurchaseStat {
   ingredientName: string;
   unit: UnitOfMeasure;
   ordersCount: number;
-  totalQuantity: number;
+  /** Nell'unità del prodotto (070); null se una riga d'ordine non è convertibile. */
+  totalQuantity: number | null;
   totalSpend: number;
+  /** Prezzi snapshot convertiti nell'unità del prodotto (070); null se la riga non è convertibile. */
   firstPrice: number | null;
   lastPrice: number | null;
   /** Variazione % tra primo e ultimo prezzo snapshot (null se non calcolabile). */

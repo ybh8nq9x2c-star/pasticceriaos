@@ -433,7 +433,8 @@ export async function listIngredientPurchaseStats(
       ingredientName:      r.ingredient_name,
       unit:                r.unit,
       ordersCount:         num(r.orders_count),
-      totalQuantity:       num(r.total_quantity),
+      // 070: nell'unità del prodotto; null se una riga d'ordine non è convertibile
+      totalQuantity:       numOrNull(r.total_quantity),
       totalSpend:          num(r.total_spend),
       firstPrice,
       lastPrice,

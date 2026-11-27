@@ -74,3 +74,4 @@
 067_request_key_plan_booking.sql
 068_receipt_status_per_order_line.sql
 069_ingredient_price_events.sql
+070_ingredient_price_precision.sql

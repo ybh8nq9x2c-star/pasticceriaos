@@ -11,7 +11,7 @@ import { verifySupplierToken, type SupplierTokenPayload } from '@/lib/supplier-t
 import { createAdminClient } from '@/lib/supabase/admin';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import type { OrderStatus, UnitOfMeasure, DocumentType } from '@/lib/database.types';
-import { inspectUpload } from '@/lib/upload-validation';
+import { prepareUpload } from '@/lib/upload-validation';
 
 export interface PortalContext extends SupplierTokenPayload {
   supplierName: string;
@@ -283,13 +283,14 @@ export async function portalUploadDocument(
   if (input.file && input.file.size > 0) {
     // V2: stessa validazione dal contenuto (magic byte) del lato bakery:
     // niente tipo vuoto, niente SVG/HTML, estensione dal contenuto reale.
-    const verdict = await inspectUpload(input.file);
-    if (!verdict.ok) throw new BusinessRuleError(verdict.message);
-    storagePath = `${ctx.organizationId}/${input.documentType}/${Date.now()}-portal.${verdict.extension}`;
+    // Pre-V7: le foto arrivano allo storage SENZA metadati (EXIF/GPS…).
+    const prepared = await prepareUpload(input.file);
+    if (!prepared.ok) throw new BusinessRuleError(prepared.message);
+    storagePath = `${ctx.organizationId}/${input.documentType}/${Date.now()}-portal.${prepared.extension}`;
     const bucket = process.env.SUPABASE_STORAGE_BUCKET ?? 'commercial-documents';
     const { error: upErr } = await db.storage
       .from(bucket)
-      .upload(storagePath, input.file, { contentType: verdict.type, upsert: false });
+      .upload(storagePath, new Blob([prepared.body], { type: prepared.type }), { contentType: prepared.type, upsert: false });
     if (upErr) throw new BusinessRuleError(`Upload fallito: ${upErr.message}`);
   }
 

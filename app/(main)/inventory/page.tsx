@@ -4,6 +4,7 @@
 // Usa getInventoryStockFull per dati arricchiti (status, stockValue).
 // =============================================================================
 
+import { formatUnitPrice } from '@/lib/price-format';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getInventoryStockFull } from '@/modules/reporting/service';
@@ -131,7 +132,7 @@ function MobileStockCard({ lv, expected }: { lv: InventoryStockFull; expected: E
         <p className="text-xs text-ink-muted">
           soglia <span className="font-mono tnum">{formatQty(lv.minThreshold)} {UNIT_SHORT[lv.unit]}</span>
           {lv.unitPrice !== null && (
-            <> · <span className="font-mono tnum">{formatCurrency(lv.unitPrice)}/{UNIT_SHORT[lv.unit]}</span></>
+            <> · <span className="font-mono tnum">{formatUnitPrice(lv.unitPrice, lv.unit)}</span></>
           )}
         </p>
         <div className="mt-1.5">
