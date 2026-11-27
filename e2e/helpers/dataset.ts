@@ -17,6 +17,9 @@ export interface IngredientSeed {
 
 /** Anagrafica ingredienti della pasticceria (FASE A). */
 export const BAKERY_INGREDIENTS: IngredientSeed[] = [
+  // Usata da tre ricette su quattro: senza, ensureRecipe non trova l'opzione.
+  // Prima esisteva solo nello staging storico (creata a mano).
+  { name: 'farina 00',               unit: 'kg', sku: 'FAR-00',  unitPrice: '0,95' },
   { name: 'Burro 82% m.g.',          unit: 'kg', sku: 'BUR-82',  unitPrice: '8,90' },
   { name: 'Zucchero semolato',       unit: 'kg', sku: 'ZUC-SEM', unitPrice: '1,10' },
   { name: 'Zucchero a velo',         unit: 'kg', sku: 'ZUC-VEL', unitPrice: '1,65' },

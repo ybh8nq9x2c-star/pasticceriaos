@@ -13,7 +13,7 @@ test.describe.configure({ mode: 'serial' });
 test('E25-26 · completa piano: scarico magazzino (P-01: nessun warning su shortage)', async ({ page }) => {
   const { planUrl } = loadState();
   await page.goto(planUrl);
-  const shortagePrima = await page.getByText(/\d+ shortage/).textContent().catch(() => null);
+  const shortagePrima = await page.getByText(/\d+ da ordinare/).textContent().catch(() => null);
   // V5: il dialog mostra il preflight (consumi per ingrediente, lotti, eccezioni)
   // e il bottone dichiara la scelta («Sì, ho prodotto questo» / «Conferma con N
   // righe saltate» / «Conferma anche sotto zero»).

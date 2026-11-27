@@ -931,7 +931,7 @@ con tre note **vincolanti** per V7:
    del giorno, e il trattamento tablet a 768 px.
 
 **Precondizioni prima del codice V7:**
-- checkpoint e2e in locale;
+- checkpoint e2e in locale; → **eseguito, non verde** (regressione V4 e difetto intermittente, «Pre-V7 — checkpoint e2e locale» sotto)
 - verifica EXIF sulle foto caricate; → **fatto** (rimozione metadati, «Pre-V7» sotto)
 - fix della conversione nella 069; → **fatto** (migration 070, «Pre-V7» sotto)
 - decisione sul perimetro del portale (UX-25).
@@ -1040,3 +1040,115 @@ concorrenza ricevimenti OK, riconciliazione eseguita). `npm run lint`: 0 errori.
 e2e non eseguiti; upload reale verso un bucket Supabase (lo strip è testato sul corpo che `prepareUpload` consegna
 allo storage). Metadati dei PDF fuori perimetro. Fuori scope, stessa scala `numeric(10,4)`: snapshot delle righe
 d'ordine, righe documento e listino (prezzi nell'unità di riga, non proiezioni convertite).
+
+### Pre-V7 — checkpoint e2e locale (2026-11-27)
+
+Precondizione di V7 «checkpoint e2e in locale». Branch `security/audit-2026-11`, un commit `test(e2e)`. **Esito: la
+suite gira da zero su uno stack Supabase locale e ha trovato una regressione V4 deterministica e un difetto
+intermittente sugli esiti delle azioni. Il checkpoint non è verde.**
+
+**Ambiente.** Supabase CLI 3.4.0 (Homebrew), stack Docker in `~/.bakeryos-e2e/stack`, fuori dal repo
+(`project_id bakeryos-e2e`, Postgres 15, auth, PostgREST, storage, mailpit; studio, realtime, edge runtime e analytics
+spenti; immagini da Docker Hub perché `public.ecr.aws` qui si bloccava sui pull). Catena **reale**
+`migrations_v2/CHAIN`, 001 → 070 con la 017 esclusa, **senza** bootstrap di test: **69 migration applicate senza errori**
+sullo stack con auth e storage veri; il bucket `commercial-documents` lo crea la 031. App: `next build && next start`
+(Node 22) da una **copia** in `~/.bakeryos-e2e/app` **senza nessun `.env*`**: Next.js caricherebbe `.env.local` (cloud)
+dalla cartella del progetto. Variabili solo da `.env.e2e.local` (generato, ignorato da git: URL e chiavi dello stack,
+segreti e password sintetiche). Account sintetici `@example.test` creati con l'API admin locale; organizzazioni con la
+RPC `create_organization`, collegamento con `connect_supplier_by_key_hash`, catalogo del fornitore: tutto via
+PostgREST con il JWT dell'utente (RLS reale), `scripts/e2e/seed.ts`. Chromium di Playwright 1.60. `.env.local` mai
+letto; nessun servizio esterno contattato.
+
+**Script ripetibile.** `bash scripts/e2e/local.sh all` (passi `stack`, `seed`, `app`, `test [args]`, `status`, `down`):
+stack con volumi azzerati, catena, seed, copia e build dell'app, suite. Rifiuta di partire se l'URL Supabase,
+`NEXT_PUBLIC_APP_URL` o `BAKERYOS_E2E_BASE_URL` non sono locali; rifiuta di proseguire se un job `pg_cron` chiama un URL
+esterno. Runbook in `e2e/README.md` §0, rimando in `AGENTS.md` §5.
+
+**Esito per spec** (giro finale da zero, `local.sh all`; «non eseguiti» = test dopo un fallimento in un file seriale)
+
+| Spec | Passati | Falliti | Non eseguiti |
+|---|---|---|---|
+| 00-auth (setup) | 3 | 0 | 0 |
+| 10-faseA-bakery-setup | 4 | 1 (A6) | 2 |
+| 20-faseB-pianificazione | 3 | 1 (B10b) | 0 |
+| 30-faseC-fornitore | 1 | 1 (C11, a cascata) | 3 |
+| 40-faseD-ricezione | 0 | 1 (D17, a cascata) | 5 |
+| 50-faseE-produzione | 0 | 1 (E25) | 8 |
+| 60-faseF-mobile | 9 | 1 (dettaglio ordine) | 2 |
+| 70-faseG-robustezza | 4 | 1 (doppio carico, a cascata) | 3 |
+| 80-goods-receipts | 3 | 1 (GR4) | 0 |
+| 90-sales-area | 8 | 0 | 0 |
+| **Totale (66)** | **35** | **8** | **23** |
+
+Prima del triage la suite si fermava al setup (3 falliti, 63 non eseguiti). I falliti sono tutti difetti B1/B2 sotto
+o loro conseguenze; nessuno è un selettore obsoleto noto.
+
+**Triage — (a) test obsoleti, corretti** (`e2e/`)
+
+- Dati che esistevano solo nello staging storico: A3 cercava il fornitore col nome fisso di una persona reale → ora
+  `E2E_SUPPLIER_ORG_NAME`; «farina 00» (in 3 ricette su 4) aggiunta all'anagrafica di `dataset.ts`.
+- Fixture `DDT-2026-0142.pdf` **malformata** (xref errata: pdf-parse la rifiutava anche fuori dall'app) e con nomi
+  reali di persone: rigenerata con `cupsfilter` di macOS, stesso contenuto, nomi sintetici.
+- Login: il redirect a `/` porta al contenuto «Oggi» ma la barra resta su `/` (redirect di server action + middleware
+  in Next 15): si verifica il contenuto, poi `/dashboard`.
+- Copy cambiata prima o durante V1–V6: «KPI operativi» compare due volte; «shortage» → «N da ordinare» (39ab48d);
+  «€/u» → «Prezzo per unità» (U1); «Usa codice» → «Usa il codice inserito»; «Discrepanza: …» → etichetta + motivo
+  (V1); «0 bozze ordine create» → «Nessuna bozza creata: …» (fix BUG-05).
+- Struttura cambiata: `/marketplace/suppliers` redirige all'hub `/suppliers` (9bfe81b) → helper
+  `openMarketplaceComposer` da `/marketplace/orders/new`; righe del piano V5 (select «Ricetta riga N» + stepper);
+  righe ricetta filtrate sul campo «Qtà»; route announcer di Next (`role=alert`) da escludere; link dei
+  ricevimenti limitati a `main`.
+- Selettori per `name` dove le `<label>` non sono associate (vedi B4): login, ingrediente, ricetta, piano, catalogo.
+
+**Triage — (b) difetti reali dell'app** (nessuno corretto: nessuno è insieme piccolo e chiaramente una regressione
+con causa nota)
+
+- **B1 — regressione V4, deterministica: la navigazione client verso `/recipes/[id]` non si completa** (build di
+  produzione). Click su una ricetta dall'elenco: la risposta RSC arriva (200, `text/x-component`, ~140 ms, build id
+  coerente), il client ne interrompe la lettura (`ERR_ABORTED`, interrotti anche i prefetch) e resta su `/recipes`
+  senza errori in console. Aprendo l'URL direttamente o in `next dev` funziona; le altre rotte provate navigano.
+  **Bisezione su build di produzione:** 1926f19 (pre-V1) ✓, V3 2887db4 ✓, **V4 44d73c1 ✗**, V5 ✗, HEAD ✗. Nella
+  pagina V4 il difetto sparisce togliendo per ogni riga **sia** lo span del prezzo unitario **sia** il blocco «origine
+  del prezzo» (`PriceOriginLine`/«origine non disponibile»); toglierne uno solo, togliere il link `#prezzo`,
+  `getPriceOrigins` o il paragrafo «Costo = …» non basta. Ipotesi carattere UTF-8 spezzato tra chunk HTTP: smentita.
+  Causa non trovata. Impatto: A6/A7 e chi apre una ricetta dall'elenco (l'utente vede il click senza effetto).
+- **B2 — intermittente: l'esito di una server action non arriva alla UI, ma il server l'ha eseguita.** Prenotazione
+  (resta «Salvataggio…»), invio ordine marketplace (B10b), conferma produzione (E25: piano `completed` con esito nel
+  DB, pagina ancora «Bozza»), conferma ricevimento fornitore (GR4: ricevimento `completed`). Nei casi di prenotazione
+  osservati la POST risponde 303 in ~40 ms e il browser la interrompe (`ERR_ABORTED`). Gli stessi test passano in altri
+  giri (B10b nel giro precedente, la prenotazione in quello finale). Ripetizioni non vengono create: le 7 prenotazioni
+  del debug sono 7 richieste distinte, e `request_key` (ADR 008) copre il nuovo invio. Probabile stessa famiglia di
+  B1; non bisezionato.
+- **B3 — vendita manuale senza data** (preesistente, 4f44650 giugno): `soldAt=""` → messaggio Zod grezzo «String must
+  contain at least 1 character(s) (campo: soldAt)» invece di «adesso». Fix proposto in una riga
+  (`formField(formData, 'soldAt') || undefined` in `modules/sales/actions.ts`). Il test V5 lo registra come finding
+  `E2E-SALE-01` e compila la data per esercitare la ricevuta.
+- **B4 — accessibilità, preesistente (refactor design system 7190c4c, giugno):** 101 `<label>` in 27 file non
+  associate agli input (login, signup, ingrediente, ricetta, piano, catalogo fornitore…): screen reader e
+  `getByLabel` non le collegano.
+- **B5 — catena:** la 034 schedula `expiry-alerts-daily` con l'URL del progetto **cloud** hardcoded
+  (`net.http_post` alle 05:00). Ogni ambiente costruito dalla catena (staging, locale) chiamerebbe la function di
+  produzione. Lo script lo de-schedula sullo stack locale; serve una migration che legga l'URL da una
+  configurazione (non fatta: cambia il comportamento in produzione).
+- Finding di audit registrati dalla suite (Low): tap target sotto i 40 px su 6 pagine mobile, card degli ordini
+  marketplace mobile senza data, quantità 999999 accettata nel composer.
+
+**Triage — (c) limiti dell'ambiente locale**
+
+- Email: senza `ORDER_DISPATCH_WEBHOOK_URL` l'invio ordini ricade sul canale «manuale»; le email di GoTrue finiscono in
+  mailpit. Nessuna email reale.
+- AI per l'import ricette spenta (nessuna chiave); portale con `SUPPLIER_TOKEN_SECRET` sintetico; POS con master
+  secret sintetico; cron delle scadenze de-schedulato (B5).
+- Fotocamera non automatizzabile: GR2/GR4 usano l'inserimento manuale del codice (stesso path server).
+- Postgres 15, come `scripts/db/local.sh`; la versione del progetto hosted non è verificata.
+
+**Cosa resta prima di V7**
+
+1. B1: trovare la causa nella pagina ricetta V4 (lo script di bisezione e le build intermedie sono riproducibili con
+   `local.sh` + `git archive`), correggere, rilanciare `local.sh all`.
+2. B2: riprodurre in modo deterministico (stesso meccanismo `ERR_ABORTED`), probabilmente con la causa di B1.
+3. Decidere B3 (una riga) e B5 (migration); B4 come lavoro a parte.
+4. Rieseguire la catena completa: con B1/B2 risolti le fasi D/E (ricezione, FEFO, produzione) girano per la prima volta
+   (oggi 23 test non eseguiti, quasi tutti lì).
+
+**Gate:** vedi il messaggio di commit. Stack: `bash scripts/e2e/local.sh down` lo ferma ed elimina i volumi.

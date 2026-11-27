@@ -44,7 +44,7 @@ test.describe('bakery — import DDT e conferma', () => {
 
     // codice manuale ignoto = stesso path server dello scanner
     await page.getByLabel(/inserisci il codice manualmente/i).fill('4099999999999');
-    await page.getByRole('button', { name: /Usa codice/ }).click();
+    await page.getByRole('button', { name: /Usa il codice/ }).click();
     await page.getByRole('button', { name: 'Registra' }).click();
     await expect(page.getByText(/Codice non riconosciuto/)).toBeVisible({ timeout: 30_000 });
     await snap(page, 'GR2-codice-sconosciuto');
@@ -59,7 +59,8 @@ test.describe('bakery — import DDT e conferma', () => {
 
   test('GR3 · discrepanza qty attesa vs ricevuta tracciata', async ({ page }) => {
     await gotoTimed(page, '/receipts?tab=expected', 'ricevimenti attesi');
-    const first = page.locator('ul li a').first();
+    // solo i link a un ricevimento (la sidebar ha anch'essa ul > li > a)
+    const first = page.locator('main a[href^="/receipts/"]:not([href="/receipts/new"])').first();
     if ((await first.count()) === 0) {
       note('GR3: nessun receipt atteso disponibile, scenario saltato');
       return;
@@ -73,7 +74,8 @@ test.describe('bakery — import DDT e conferma', () => {
     await page.getByLabel(/Quantità effettivamente ricevuta/).fill('1');
     await page.getByLabel(/Motivo della discrepanza/).fill('Collo danneggiato in consegna');
     await page.getByRole('button', { name: 'Registra discrepanza' }).click();
-    await expect(page.getByText(/Discrepanza: Collo danneggiato/).first()).toBeVisible({
+    // V1 (esiti al punto d'azione): etichetta «Discrepanza» + motivo sulla riga.
+    await expect(page.getByText(/Collo danneggiato in consegna/).first()).toBeVisible({
       timeout: 30_000,
     });
     await snap(page, 'GR3-discrepanza');

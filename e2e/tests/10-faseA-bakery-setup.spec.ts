@@ -16,18 +16,24 @@ test.describe.configure({ mode: 'serial' });
 test('A1-A2 · dashboard iniziale leggibile e coerente', async ({ page }) => {
   await gotoTimed(page, '/dashboard', 'dashboard bakery');
   await expect(page.getByText('Buongiorno')).toBeVisible();
-  await expect(page.getByText('KPI OPERATIVI')).toBeVisible();
+  // «KPI operativi» compare due volte (summary del pannello + titolo): il titolo.
+  await expect(page.getByRole('heading', { name: 'KPI operativi' })).toBeVisible();
   await snap(page, 'A-dashboard');
 });
 
 test('A3 · fornitori: connessione marketplace e anagrafica visibili', async ({ page }) => {
   await gotoTimed(page, '/suppliers', 'fornitori');
   await expect(page.getByRole('heading', { name: 'Fornitori' })).toBeVisible();
-  await expect(page.getByText('matteo emiri').first()).toBeVisible();
+  // Il fornitore collegato dipende dall'ambiente (prima era un nome fisso dello
+  // staging storico): E2E_SUPPLIER_ORG_NAME, impostata da scripts/e2e/local.sh.
+  const supplierOrg = process.env.E2E_SUPPLIER_ORG_NAME?.trim();
+  test.skip(!supplierOrg, 'E2E_SUPPLIER_ORG_NAME non impostata: nome del fornitore collegato ignoto');
+  // la tabella (desktop) e le card (mobile) contengono entrambe il nome: la tabella.
+  await expect(page.getByRole('table').getByText(supplierOrg!).first()).toBeVisible();
   await snap(page, 'A-fornitori');
 });
 
-test('A4-A5 · anagrafica ingredienti realistica (14 referenze)', async ({ page }) => {
+test('A4-A5 · anagrafica ingredienti realistica (15 referenze)', async ({ page }) => {
   test.setTimeout(600_000);
   for (const ing of BAKERY_INGREDIENTS) {
     await ensureIngredient(page, ing);
@@ -38,7 +44,7 @@ test('A4-A5 · anagrafica ingredienti realistica (14 referenze)', async ({ page 
   // lo espone) → i nuovi ingredienti nascono senza fornitore e l'auto-riordino
   // genera 0 bozze. Evidenza:
   await page.goto('/ingredients/new');
-  const supplierField = page.getByLabel(/Fornitore/);
+  const supplierField = page.locator('select[name="supplierId"]');
   if ((await supplierField.count()) === 0) {
     logFinding({
       id: 'BUG-05', severity: 'High', role: 'Bakery', area: 'Catalog', type: 'bug',
@@ -65,13 +71,14 @@ test('A5 · libro ricette (4 ricette, ingredienti coerenti)', async ({ page }) =
 
 test('A6 · ricetta leggibile, food cost reale, modificabile', async ({ page }) => {
   await page.goto('/recipes');
-  await page.getByText('Croissant classico').first().click();
+  await page.getByRole('link', { name: /Croissant classico/ }).first().click();
+  await page.waitForURL(/\/recipes\/[0-9a-f-]{36}$/);
   await expect(page.getByTestId('recipe-cost-card')).toBeVisible();
   await expect(page.getByText('Totale batch')).toBeVisible();
   await snap(page, 'A-ricetta-dettaglio');
   // modifica: prezzo di vendita → margine visibile
   await page.getByRole('link', { name: /Modifica ricetta/ }).click();
-  const sell = page.getByLabel(/Prezzo di vendita/);
+  const sell = page.locator('input[name="sellPricePerPortion"]');
   await sell.fill('1.30'); // type=number: SOLO punto decimale (BUG-12 nel report)
   await page.getByRole('button', { name: /Salva modifiche/ }).click();
   await page.waitForURL(/\/recipes\/[0-9a-f-]+$/, { timeout: 30_000 });
@@ -85,7 +92,8 @@ test('A7 · V6 «Completa il costo»: solo prezzi mancanti, poi prezzo di vendit
   // Parte da una ricetta qualunque: se il costo è già completo il flusso apre il
   // risultato (o il prezzo di vendita), altrimenti chiede solo i prezzi mancanti.
   await page.goto('/recipes');
-  await page.getByText('Croissant classico').first().click();
+  await page.getByRole('link', { name: /Croissant classico/ }).first().click();
+  await page.waitForURL(/\/recipes\/[0-9a-f-]{36}$/);
   const recipeUrl = page.url();
   await page.goto(`${recipeUrl.replace(/\/$/, '')}/costo`);
   const flow = page.getByTestId('cost-flow');

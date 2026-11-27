@@ -7,6 +7,7 @@ import { test, expect } from '@playwright/test';
 import { BAKERY_STATE } from '../helpers/accounts';
 import { PRODUCTION_PLAN, MARKETPLACE_ORDER_QTY, ORDER_NOTE } from '../helpers/dataset';
 import { gotoTimed, logFinding, note, saveState, snap } from '../helpers/audit';
+import { openMarketplaceComposer } from '../helpers/flows';
 
 test.use({ storageState: BAKERY_STATE });
 test.describe.configure({ mode: 'serial' });
@@ -18,21 +19,21 @@ function tomorrow(): string {
 
 test('B7 · crea piano produzione per domani', async ({ page }) => {
   await gotoTimed(page, '/production/new', 'nuovo piano');
-  await page.getByLabel(/Data produzione/).fill(tomorrow());
-  await page.getByLabel(/^Note/).fill('Banco colazione + ordini weekend.');
+  // Le <label> del form non sono associate agli input (difetto a11y preesistente,
+  // vedi report): selettori per name.
+  await page.locator('input[name="planDate"]').fill(tomorrow());
+  await page.locator('[name="notes"]').fill('Banco colazione + ordini weekend.');
   for (let i = 1; i < PRODUCTION_PLAN.length; i++) {
     await page.getByRole('button', { name: '+ Aggiungi ricetta' }).click();
   }
-  const rows = page.locator('div.flex.gap-2.items-center');
+  // V5: riga = select «Ricetta riga N» + stepper «infornate di <ricetta>».
   for (let i = 0; i < PRODUCTION_PLAN.length; i++) {
-    const row = rows.nth(i);
-    await row.locator('select').selectOption({ label: new RegExp(PRODUCTION_PLAN[i].recipe) as unknown as string }).catch(async () => {
-      // selectOption by regex label non supportato: risolvi a mano
-      const options = await row.locator('select option').allTextContents();
-      const match = options.find((o) => o.includes(PRODUCTION_PLAN[i].recipe));
-      await row.locator('select').selectOption({ label: match! });
-    });
-    await row.locator('input[type="number"]').fill(String(PRODUCTION_PLAN[i].batches));
+    const { recipe, batches } = PRODUCTION_PLAN[i];
+    const select = page.getByLabel(`Ricetta riga ${i + 1}`, { exact: true });
+    const options = await select.locator('option').allTextContents();
+    const match = options.find((o) => o.includes(recipe));
+    await select.selectOption({ label: match! });
+    await page.getByRole('spinbutton', { name: `infornate di ${recipe}` }).fill(String(batches));
   }
   await page.getByRole('button', { name: 'Crea piano' }).click();
   // V5: dopo il salvataggio si apre il piano creato (?creato=1), la bozza del
@@ -47,7 +48,8 @@ test('B8-B9 · fabbisogno coerente, shortage e costo riordino', async ({ page })
   const { planUrl } = (await import('../helpers/audit')).loadState();
   await page.goto(planUrl);
   await expect(page.getByText('Fabbisogno ingredienti')).toBeVisible();
-  await expect(page.getByText(/shortage/)).toBeVisible();
+  // «shortage» → «N da ordinare» (39ab48d, refactor mobile-first)
+  await expect(page.getByText(/\d+ da ordinare/)).toBeVisible();
   await expect(page.getByText(/Costo riordino stimato/)).toBeVisible();
   await snap(page, 'B-fabbisogno');
 });
@@ -56,11 +58,13 @@ test('B10a · bozza ordine interno auto-generata dallo shortage', async ({ page 
   const { planUrl } = (await import('../helpers/audit')).loadState();
   await page.goto(planUrl);
   await page.getByRole('button', { name: /Genera bozze per fornitore/ }).click();
-  const result = page.getByText(/bozze ordine create/);
+  // Dal fix BUG-05 (0f20a6b) zero bozze non è più un «✓ 0 bozze» ma un errore
+  // esplicito con la causa («Nessuna bozza creata: N ingredienti senza fornitore»).
+  const result = page.getByText(/bozz[ae] ordine create|Nessuna bozza creata/).first();
   await expect(result).toBeVisible({ timeout: 30_000 });
   const text = await result.textContent();
   note(`Esito generazione bozze: ${text}`);
-  if (/0 bozze/.test(text ?? '')) {
+  if (/^\s*0 bozze/.test(text ?? '')) {
     logFinding({
       id: 'BUG-05b', severity: 'High', role: 'Bakery', area: 'Ordering', type: 'bug',
       title: 'Genera bozze → 0 bozze (ingredienti senza fornitore) con messaggio di successo',
@@ -71,9 +75,8 @@ test('B10a · bozza ordine interno auto-generata dallo shortage', async ({ page 
 });
 
 test('B10b · ordine marketplace realistico al fornitore connesso', async ({ page }) => {
-  await gotoTimed(page, '/marketplace/suppliers', 'fornitori collegati');
-  await page.getByRole('link', { name: '+ Ordine' }).first().click();
-  await page.waitForURL(/\/marketplace\/orders\/new/);
+  await gotoTimed(page, '/marketplace/orders/new', 'fornitori collegati');
+  await openMarketplaceComposer(page);
 
   // quantità da riordino reale (sacchi/cartoni)
   const rows = page.locator('table tbody tr');

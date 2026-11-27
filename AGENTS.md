@@ -126,7 +126,7 @@ npm run typecheck     # tsc --noEmit (strict). Deve passare pulito.
 npm run test          # vitest run — unit su modules/**/__tests__
 npm run build         # next build (ESLint è ignorato in build → gira `npm run lint` a parte)
 npm run lint          # eslint . (flat config eslint.config.mjs): 0 errori richiesti
-# e2e (opzionale, MAI contro prod): runbook in e2e/README.md
+# e2e (opzionale, MAI contro prod): bash scripts/e2e/local.sh all  (stack Supabase locale, runbook in e2e/README.md §0)
 ```
 
 Se la modifica tocca SQL/RPC: l'unico modo di applicarla è una nuova migration in

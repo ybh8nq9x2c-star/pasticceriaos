@@ -5,6 +5,7 @@
 import { test, expect } from '@playwright/test';
 import { BAKERY_STATE, SUPPLIER_STATE, SUPPLIER } from '../helpers/accounts';
 import { loadState, logFinding, note, snap } from '../helpers/audit';
+import { openMarketplaceComposer } from '../helpers/flows';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -12,18 +13,15 @@ test.describe('bakery edge cases', () => {
   test.use({ storageState: BAKERY_STATE });
 
   test('G · ordine marketplace senza righe → errore chiaro', async ({ page }) => {
-    await page.goto('/marketplace/suppliers');
-    await page.getByRole('link', { name: '+ Ordine' }).first().click();
-    await page.waitForURL(/\/marketplace\/orders\/new/);
+    await openMarketplaceComposer(page);
     await page.getByRole('button', { name: 'Invia ordine' }).click();
-    await expect(page.getByRole('alert')).toContainText('Aggiungi almeno un prodotto');
+    // Next 15 aggiunge il route announcer (role=alert): si filtra per testo.
+    await expect(page.getByRole('alert').filter({ hasText: 'Aggiungi almeno un prodotto' })).toBeVisible();
     await snap(page, 'G-ordine-vuoto');
   });
 
   test('G · quantità con virgola e quantità estreme nel composer', async ({ page }) => {
-    await page.goto('/marketplace/suppliers');
-    await page.getByRole('link', { name: '+ Ordine' }).first().click();
-    await page.waitForURL(/\/marketplace\/orders\/new/);
+    await openMarketplaceComposer(page);
     const firstQty = page.locator('table tbody tr').first().locator('input');
     await firstQty.fill('2,5');
     await expect(page.getByText(/Totale:/)).not.toContainText('NaN'); // parsing virgola ok
@@ -43,9 +41,7 @@ test.describe('bakery edge cases', () => {
   });
 
   test('G · refresh durante composer: dati persi senza avviso (UX)', async ({ page }) => {
-    await page.goto('/marketplace/suppliers');
-    await page.getByRole('link', { name: '+ Ordine' }).first().click();
-    await page.waitForURL(/\/marketplace\/orders\/new/);
+    await openMarketplaceComposer(page);
     await page.locator('table tbody tr').first().locator('input').fill('5');
     await page.reload();
     const v = await page.locator('table tbody tr').first().locator('input').inputValue();
@@ -114,8 +110,8 @@ test.describe('supplier edge cases', () => {
 
 test('G · login con password errata: errore leggibile, nessun leak', async ({ page }) => {
   await page.goto('/login');
-  await page.getByLabel('Email').fill(SUPPLIER.email);
-  await page.getByLabel('Password').fill('password-sbagliata-123');
+  await page.locator('input[name="email"]').fill(SUPPLIER.email);
+  await page.locator('input[name="password"]').fill('password-sbagliata-123');
   await page.getByRole('button', { name: 'Accedi' }).click();
   await expect(page.getByText(/credenziali|invalid|errat/i)).toBeVisible({ timeout: 20_000 });
   await expect(page).toHaveURL(/\/login/);

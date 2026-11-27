@@ -14,10 +14,12 @@ test.describe.configure({ mode: 'serial' });
 test('C-prep · catalogo fornitore: aggiunta prodotto da UI (BUG-01)', async ({ page }) => {
   await gotoTimed(page, '/supplier/catalog', 'catalogo fornitore');
   const item = SUPPLIER_CATALOG[0];
-  await page.getByLabel(/Nome/).fill(item.name);
-  await page.getByLabel(/Unità/).selectOption(item.unit);
-  await page.getByLabel(/€\/u/).fill(item.price);
-  await page.getByRole('button', { name: 'Aggiungi' }).click();
+  // Label non associate (a11y, vedi report) e «€/u» rinominata in U1: selettori per name.
+  const form = page.locator('form').filter({ has: page.locator('input[name="unitPrice"]') }).first();
+  await form.locator('input[name="name"]').fill(item.name);
+  await form.locator('select[name="unit"]').selectOption(item.unit);
+  await form.locator('input[name="unitPrice"]').fill(item.price);
+  await form.getByRole('button', { name: 'Aggiungi' }).click();
   await page.waitForTimeout(4000);
   const invalid = await page.getByText('Invalid input').count();
   if (invalid > 0) {

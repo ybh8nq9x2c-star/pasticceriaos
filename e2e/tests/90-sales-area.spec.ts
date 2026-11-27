@@ -7,6 +7,7 @@
 
 import { test, expect } from '@playwright/test';
 import { BAKERY_STATE } from '../helpers/accounts';
+import { logFinding } from '../helpers/audit';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -55,7 +56,28 @@ test.describe('area vendite', () => {
     await page.goto('/sales/new');
     const product = page.locator('input[id^="sale-line-"]').first();
     await product.fill(`Prodotto e2e non collegato ${Date.now()}`);
+    // Difetto preesistente (4f44650, giugno): con la data vuota il form invia
+    // soldAt="" e lo schema risponde con il messaggio Zod grezzo invece di usare
+    // «adesso». Si registra come finding e si compila la data per esercitare V5.
     await page.getByRole('button', { name: 'Registra vendita' }).click();
+    const raw = page.getByRole('alert').filter({ hasText: /soldAt/ });
+    await Promise.race([
+      page.waitForURL(/\/sales\/[0-9a-f-]+\?registrata=1/, { timeout: 30_000 }),
+      raw.waitFor({ timeout: 30_000 }),
+    ]).catch(() => {});
+    if (await raw.isVisible().catch(() => false)) {
+      logFinding({
+        id: 'E2E-SALE-01', severity: 'High', role: 'Bakery', area: 'Vendite', type: 'bug',
+        title: 'Vendita manuale senza data: errore Zod grezzo invece di «adesso»',
+        observed: (await raw.textContent()) ?? '',
+        expected: 'Data vuota = adesso (commento in modules/sales/schemas.ts)',
+        cause: 'modules/sales/actions.ts passa formField(...) = "" ; schema soldAt min(1).optional()',
+        fix: "formField(formData, 'soldAt') || undefined",
+      });
+      const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+      await page.locator('input[name="soldAt"]').fill(now);
+      await page.getByRole('button', { name: 'Registra vendita' }).click();
+    }
     await page.waitForURL(/\/sales\/[0-9a-f-]+\?registrata=1/, { timeout: 30_000 });
     const receipt = page.locator('[data-testid="passage-receipt"][data-kind="sale"]');
     await expect(receipt).toContainText(/banco non scalato per 1 riga/);

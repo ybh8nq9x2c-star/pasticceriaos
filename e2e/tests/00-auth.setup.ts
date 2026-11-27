@@ -11,10 +11,12 @@ import { gotoTimed, note, snap } from '../helpers/audit';
 
 fs.mkdirSync(AUTH_DIR, { recursive: true });
 
+// Le <label> del login non sono associate agli input (difetto a11y preesistente,
+// vedi UX_REMEDIATION_REPORT «Pre-V7 — checkpoint e2e locale»): selettori per name.
 async function login(page: import('@playwright/test').Page, email: string, password: string) {
   await gotoTimed(page, '/login', `login (${email})`);
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(password);
+  await page.locator('input[name="email"]').fill(email);
+  await page.locator('input[name="password"]').fill(password);
   await page.getByRole('button', { name: 'Accedi' }).click();
   // Il redirect post-login passa dal middleware: attendi di uscire da /login.
   await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 45_000 });
@@ -22,8 +24,13 @@ async function login(page: import('@playwright/test').Page, email: string, passw
 
 setup('login pasticceria (agente 1) e salva auth state', async ({ page }) => {
   await login(page, BAKERY.email, BAKERY.password);
-  await expect(page).toHaveURL(/\/dashboard/);
+  // Il login redirige a '/' e il middleware smista a /dashboard. Con il redirect
+  // di una server action (Next 15) il contenuto è già «Oggi» ma la barra può
+  // restare su '/': si verifica il contenuto, poi la rotta canonica.
+  await expect(page.getByText('Buongiorno')).toBeVisible({ timeout: 30_000 });
   note(`Bakery login OK → ${page.url()}`);
+  await page.goto(BAKERY.home);
+  await expect(page).toHaveURL(/\/dashboard/);
   await snap(page, 'setup-bakery-dashboard');
   await page.context().storageState({ path: BAKERY_STATE });
 });

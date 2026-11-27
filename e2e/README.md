@@ -8,6 +8,30 @@ nell'ambiente su cui gira.
 > account di test. Non esiste un URL predefinito: senza `BAKERYOS_E2E_BASE_URL`
 > la config si ferma subito (W0).
 
+## 0. Percorso consigliato: stack Supabase locale (`scripts/e2e/local.sh`)
+
+Un comando, da zero, tutto sulla macchina (Docker), nessun progetto cloud:
+
+```bash
+bash scripts/e2e/local.sh all
+```
+
+| Passo | Cosa fa |
+|---|---|
+| `stack` | stack Supabase **nuovo** (volumi azzerati) in `~/.bakeryos-e2e/stack`: auth, PostgREST, storage, mailpit; catena **reale** `migrations_v2/CHAIN` (001→070, 017 esclusa) **senza** il bootstrap di test; verifica del bucket `commercial-documents` |
+| `seed` | genera `.env.e2e.local` (URL/chiavi dello stack, segreti e password sintetiche, ignorato da git) e crea utenti, organizzazioni, collegamento marketplace e catalogo fornitore (`scripts/e2e/seed.ts`, via API con RLS reale) |
+| `app` | copia l'app in `~/.bakeryos-e2e/app` **senza nessun `.env*`** e fa `next build && next start` su `:3000` con le sole variabili di `.env.e2e.local` |
+| `test [args]` | Playwright contro `http://localhost:3000` (es. `test tests/40-faseD-ricezione.spec.ts`) |
+| `status` / `down` | stato; ferma app e stack (volumi eliminati) |
+
+Ogni passo **rifiuta di partire** se `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_APP_URL` o
+`BAKERYOS_E2E_BASE_URL` non sono `localhost`/`127.0.0.1`. `.env.local` non viene mai letto: Next.js lo
+caricherebbe dalla cartella del progetto, per questo l'app gira da una copia.
+Email: l'invio ordini senza `ORDER_DISPATCH_WEBHOOK_URL` ricade sul canale «manuale» (nessuna email);
+le email di GoTrue finiscono in mailpit (`http://127.0.0.1:54324`). Requisiti: Docker, Supabase CLI
+(`brew install supabase/tap/supabase`), Node 22 (`brew install node@22`). Le immagini si scaricano da
+Docker Hub (`SUPABASE_INTERNAL_IMAGE_REGISTRY=docker.io`, sovrascrivibile).
+
 ## 1. Prerequisiti
 
 - Node 22 (`.nvmrc` nella root dell'app).
@@ -84,6 +108,7 @@ ma per risultati puliti conviene un DB di staging azzerato.
 - `artifacts/html-report/`, `artifacts/test-results/`: report e trace dei fallimenti.
 - `artifacts/screenshots/`, `artifacts/*.jsonl`: screenshot e finding dell'audit.
 - `artifacts/DDT-2026-0142.pdf`: DDT di esempio usato da `80-goods-receipts`
-  (versionato; non cancellarlo).
+  (versionato; non cancellarlo). Dati sintetici; rigenerato con `cupsfilter -o media=A4 ddt.txt > DDT-2026-0142.pdf`
+  (macOS) da un testo monospazio con le stesse righe: la versione precedente era un PDF malformato.
 
 Tutto tranne il DDT è ignorato da git (`e2e/.gitignore`).
