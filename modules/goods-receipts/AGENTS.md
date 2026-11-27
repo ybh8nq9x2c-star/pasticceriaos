@@ -14,7 +14,7 @@ compra anche da chi non usa BakeryOs).
 ## INVARIANTE: come muove lo stock
 
 > Lo stock cambia **solo** via la RPC transazionale **`complete_purchase_receipt`**
-> (definizione attuale: **061**, v3; storia 035 → 049 → 054 → 059 → 061). Mai update diretti delle giacenze.
+> (definizione attuale: **068**, v4; storia 035 → 049 → 054 → 059 → 061 → 068). Mai update diretti delle giacenze.
 
 **Apertura da ordine** = RPC **`open_receipt_for_order`** (061): find-or-create **atomico**
 (advisory lock per ordine + indice "un ricevimento aperto per ordine"). Le righe nascono dal
@@ -26,7 +26,10 @@ La RPC di completamento, in **una transazione** (lock: receipt → ordine → ri
 3. **prima** avanza la riga d'ordine target (`order_line_item_id`) ricalcolando il residuo sotto lock;
    **eccedenza → P0046**, tutto annullato ([ADR 002](../../docs/adr/002-over-receipt-policy.md));
 4. **poi** inserisce il movimento `purchase_receipt` (unità del prodotto, `qty_before`/`qty_after`) e il lotto;
-5. ricalcola lo stato del receipt e porta il PO a `received`/`partial`.
+5. ricalcola lo stato del receipt **per riga d'ordine** (068, [ADR 006](../../docs/adr/006-receipt-lot-lines-per-order-line.md)):
+   le righe di lotto con lo stesso `order_line_item_id` si sommano; gruppo completo ⇒ tutte `received`
+   (salvo discrepanza); le righe senza ordine restano riga per riga. Poi porta il PO a `received`/`partial`.
+   `types.computeReceiptStatus` (anteprima UI) applica la stessa regola.
 
 ✅ **Verificato**: usa correttamente il ledger esistente (`inventory_movements` +
 trigger su `inventory_levels`). **Non crea una fonte di verità duplicata.**
@@ -57,7 +60,7 @@ Annullamento consentito solo se nessuna riga ha `qty_posted > 0` (altrimenti ser
 | `ddt-parser.ts` | Parsing testo DDT → righe. Best-effort, accumula `warnings`. Test dedicato. |
 | `pdf-text.ts` | `extractPdfText(file: File)` via `pdf-parse`. **`server-only`**. ⚠️ vedi sotto. |
 | `actions.ts` | `'use server'`, thin; `revalidateReceipt` rinfresca anche `/inventory*`. |
-| `scan-target.ts` | V2: dove va una scansione (stessa riga / riga attesa prende il lotto / nuovo lotto sulla stessa riga d'ordine) + ridistribuzione dell'atteso tra lotti. Puro, testato. Limite residuo in [ADR 006](../../docs/adr/006-receipt-lot-lines-per-order-line.md). |
+| `scan-target.ts` | V2: dove va una scansione (stessa riga / riga attesa prende il lotto / nuovo lotto sulla stessa riga d'ordine) + ridistribuzione dell'atteso tra lotti (solo lettura per riga: lo stato lo calcola la RPC per riga d'ordine, [ADR 006](../../docs/adr/006-receipt-lot-lines-per-order-line.md)). Puro, testato. |
 | `review.ts` | V2: eccezioni prima del carico (`partitionForReview`), residuo per riga d'ordine, «Tutta la riga». Puro, testato; stessa semantica per UI e service. |
 | `ddt-merge.ts` | V2: PDF caricato su una sessione d'ordine → righe attese, senza righe parallele. Puro, testato. |
 

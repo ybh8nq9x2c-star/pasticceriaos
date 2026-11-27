@@ -48,7 +48,7 @@ Tutte SECURITY DEFINER con org-check interno (`current_organization_id()`), `sea
 | `create_organization` | 011/012 | org+membership owner atomici; un utente = una org (MVP) |
 | `create_purchase_order` | 048 | header+righe atomici |
 | `mark_order_sent` | 047 | transizione+esito invio+history atomici |
-| `complete_purchase_receipt` | 035→049→**054** | delta-idempotente per riga (`qty_posted`); row-lock su receipt/ordine/livelli; **unità del prodotto** (metrica convertita con nota, incompatibile ⇒ `P0212` rollback); lotti; avanzamento ordine con cap; stati derivati |
+| `complete_purchase_receipt` | 035→049→054→059→061→**068** | delta-idempotente per riga (`qty_posted`); row-lock su receipt/ordine/righe d'ordine/livelli; **unità del prodotto** (metrica convertita con nota, incompatibile ⇒ `P0212` rollback); tenant guard (059); eccedenza rifiutata `P0046` e avanzamento solo della riga target (061, ADR 002); lotti; stato derivato **per riga d'ordine**: righe di lotto con lo stesso `order_line_item_id` sommate (068, ADR 006) |
 | `receive_purchase_order` | 019→037 | legacy a residuo; **revocata** all'app (dead by design) |
 | `post_production_items` (interna) | 063→**066** | corpo unico di completamento e produzione rapida: FEFO sui soli lotti **non scaduti** (giorno Europe/Rome), `expired_lots_skipped` nell'esito (versione 7), righe non scaricabili dichiarate |
 | `save_production_plan` / `create_customer_order` | 063→**067** (overload con `p_request_key`) | ADR 008: chiave di richiesta, `{id, replayed}`; stesso tentativo ⇒ nessun secondo piano/prenotazione; senza chiave comportamento 063 |
@@ -93,6 +93,7 @@ Ogni tabella operativa ha policy per-org su `current_organization_id()`. Punti n
 | Invenduto | `waste` sui finiti + vista teorica `produced−sold−wasted` | 056 |
 | Lotti scaduti nel FEFO | l'allocazione automatica della produzione non prende più i lotti scaduti; esito li dichiara | **066** (V5) |
 | Ritentativo piano/prenotazione | chiave di richiesta: niente «data già occupata» né prenotazioni doppie | **067** (V5, ADR 008) |
+| Lotti multipli della stessa riga d'ordine | due conferme su lotti diversi non lasciano il ricevimento «Parziale» con la riga d'ordine completa | **068** (ADR 006) |
 
 ## 5.8 MATRICE 6 — Flusso business → source of truth → proiezioni/viste usate
 

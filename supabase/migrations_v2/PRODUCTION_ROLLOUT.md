@@ -242,3 +242,30 @@ reviewer e mantenuta breve.
   focalizzato sul contratto transazionale.
 
 **Rischi rollout DB:** vedi §7. Mai lasciare Set B/C contro un DB rollbackato.
+
+---
+
+## 10. Migration della remediation UX (066 → 067 → 068) — prima del deploy
+
+Stesse regole di questo runbook: nessuna mutazione in produzione senza **GO esplicito** dell'owner.
+Le tre migration sono `create or replace` di funzioni esistenti (più l'overload della 067): nessun
+cambio di schema distruttivo, nessun backfill. Vanno applicate **in quest'ordine e prima del deploy**
+del codice del branch che le usa:
+
+1. `066_fefo_skip_expired_lots.sql` — `post_production_items`: FEFO senza lotti scaduti (V5).
+2. `067_request_key_plan_booking.sql` — overload con `p_request_key` di `save_production_plan` /
+   `create_customer_order` (ADR 008). Il codice nuovo chiama l'overload: **deploy dopo l'apply**.
+3. `068_receipt_status_per_order_line.sql` — `complete_purchase_receipt` v4: stato del ricevimento
+   per riga d'ordine con lotti multipli (ADR 006). Stessa firma: il codice live continua a funzionare
+   anche prima del deploy; l'anteprima UI (`computeReceiptStatus`) è allineata nel codice nuovo.
+
+Verifica post-apply (read-only):
+
+```sql
+select obj_description('public.complete_purchase_receipt(uuid)'::regprocedure);  -- inizia con 'v4 (068, ADR 006)'
+```
+
+Test di regressione (DB locale usa-e-getta, mai prod): `bash scripts/db/local.sh all`
+(`receipt_lot_lines.test.sql`, `fefo_expired_lots.test.sql`, `request_key_idempotency.test.sql`).
+Rollback della 068: riapplicare la sola sezione 3 di `061_partial_receipts_coherence.sql`
+(`complete_purchase_receipt` v3); nessun dato da ripristinare (cambia solo il calcolo dello stato).

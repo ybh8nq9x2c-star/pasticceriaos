@@ -65,6 +65,44 @@ describe('computeReceiptStatus', () => {
   });
 });
 
+describe('computeReceiptStatus — righe di lotto della stessa riga d\'ordine (ADR 006, 068)', () => {
+  it('seconda conferma su un altro lotto: la principale «partial» non tiene aperto il gruppo completo', () => {
+    expect(
+      computeReceiptStatus([
+        line({ orderLineItemId: 'oli', lineStatus: 'partial', qtyExpected: 4, qtyReceived: 4 }),
+        line({ orderLineItemId: 'oli', lineStatus: 'matched', qtyExpected: 6, qtyReceived: 6 }),
+      ]),
+    ).toBe('completed');
+  });
+
+  it('due lotti senza ridistribuzione dell\'atteso: si somma il gruppo', () => {
+    expect(
+      computeReceiptStatus([
+        line({ orderLineItemId: 'oli', lineStatus: 'matched', qtyExpected: 10, qtyReceived: 4 }),
+        line({ orderLineItemId: 'oli', lineStatus: 'matched', qtyExpected: null, qtyReceived: 6 }),
+      ]),
+    ).toBe('completed');
+  });
+
+  it('gruppo incompleto → partial', () => {
+    expect(
+      computeReceiptStatus([
+        line({ orderLineItemId: 'oli', lineStatus: 'received', qtyExpected: 4, qtyReceived: 4 }),
+        line({ orderLineItemId: 'oli', lineStatus: 'matched', qtyExpected: 6, qtyReceived: 3 }),
+      ]),
+    ).toBe('partial');
+  });
+
+  it('righe senza ordine restano riga per riga', () => {
+    expect(
+      computeReceiptStatus([
+        line({ lineStatus: 'matched', qtyExpected: 10, qtyReceived: 4 }),
+        line({ lineStatus: 'matched', qtyExpected: null, qtyReceived: 6 }),
+      ]),
+    ).toBe('partial');
+  });
+});
+
 describe('linePostableDelta — idempotenza doppio scan/doppio complete', () => {
   it('prima del post: delta = ricevuto', () => {
     expect(linePostableDelta({ qtyReceived: 6, qtyPosted: 0 })).toBe(6);

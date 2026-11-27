@@ -145,18 +145,32 @@ export function linePostableDelta(line: Pick<ReceiptLineView, 'qtyReceived' | 'q
 /**
  * Stato aggregato CALCOLATO delle righe (pure, unit-testato): stessa semantica
  * della RPC complete_purchase_receipt — usato dalla UI per anteprime coerenti.
+ * ADR 006 (068): le righe con `orderLineItemId` si valutano PER RIGA D'ORDINE
+ * (ricevuto del gruppo ≥ atteso del gruppo ⇒ completa), le altre riga per riga.
+ * Le righe di lotto di un gruppo nascono con l'unità della riga principale.
  */
 export function computeReceiptStatus(
   lines: ReadonlyArray<
-    Pick<ReceiptLineView, 'lineStatus' | 'discrepancyReason' | 'qtyExpected' | 'qtyReceived'>
+    Pick<ReceiptLineView, 'lineStatus' | 'discrepancyReason' | 'qtyExpected' | 'qtyReceived'> & {
+      orderLineItemId?: string | null;
+    }
   >,
 ): Extract<ReceiptStatus, 'completed' | 'partial' | 'discrepancy'> {
   let hasDiscrepancy = false;
   let hasPartial = false;
   let hasPending = false;
+  const groups = new Map<string, { received: number; expected: number }>();
   for (const l of lines) {
     if (l.lineStatus === 'discrepancy' || l.discrepancyReason) hasDiscrepancy = true;
-    else if (l.lineStatus === 'partial') hasPartial = true;
+    if (l.orderLineItemId) {
+      const g = groups.get(l.orderLineItemId) ?? { received: 0, expected: 0 };
+      g.received += l.qtyReceived;
+      g.expected += l.qtyExpected ?? 0;
+      groups.set(l.orderLineItemId, g);
+      continue;
+    }
+    if (l.lineStatus === 'discrepancy' || l.discrepancyReason) continue;
+    if (l.lineStatus === 'partial') hasPartial = true;
     else if (
       (l.lineStatus === 'pending' || l.lineStatus === 'matched') &&
       (l.qtyExpected ?? 0) > 0 &&
@@ -164,6 +178,9 @@ export function computeReceiptStatus(
     ) {
       hasPending = true;
     }
+  }
+  for (const g of groups.values()) {
+    if (g.received < g.expected - 0.0001) hasPartial = true;
   }
   if (hasDiscrepancy) return 'discrepancy';
   if (hasPartial || hasPending) return 'partial';

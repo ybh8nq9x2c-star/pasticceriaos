@@ -1,6 +1,6 @@
 # ADR 006 — Righe di lotto della stessa riga d'ordine: stato del ricevimento calcolato per riga d'ordine
 
-**Data:** 2026-11-26 · **Stato:** **proposto**, da approvare dall'utente · **Area:** goods-receipts / SQL
+**Data:** 2026-11-26 · **Stato:** **approvato e implementato (migration 068)** — approvato dall'utente il 2026-11-27 · **Area:** goods-receipts / SQL
 **Origine:** remediation UX V2 (flagship 1), finding UX-13 di `UX_AUDIT_REPORT.md`
 
 ## Contesto
@@ -26,7 +26,7 @@ Tutto lato app, senza nuova RPC né migration (`modules/goods-receipts/scan-targ
    coincide con quello dell'ordine;
 4. una scansione senza lotto non eredita il lotto di altre righe.
 
-## Limite residuo (perché serve una decisione)
+## Limite residuo (risolto dalla 068)
 
 La RPC ricalcola `line_status` **solo per le righe con delta > 0** e lo stato del ricevimento riga per riga.
 Caso scoperto: la riga principale viene contabilizzata come `partial` (es. 4 su 10), poi il resto arriva su
@@ -35,7 +35,7 @@ suo `line_status` resta `partial` perché non ha un nuovo delta, quindi il ricev
 anche se la riga d'ordine è completa. Si presenta solo con **due conferme separate** sulla stessa riga
 d'ordine e lotti diversi.
 
-## Proposta (richiede approvazione)
+## Proposta (approvata il 2026-11-27)
 
 Una migration dedicata — numero: il **primo libero al momento dell'approvazione** (la 066 e la 067 sono state
 prese da V5, vedi nota sotto) —, `create or replace function complete_purchase_receipt` (stessa firma, stessa
@@ -62,6 +62,26 @@ il primo numero libero al momento dell'approvazione.
 - **Ricalcolare `line_status` dall'app**: scriverebbe uno stato che la RPC considera suo, fuori dalla
   transazione di completamento.
 
-## Decisione richiesta
+## Decisione
 
-Approvare la migration come sopra, oppure accettare il limite residuo.
+Approvata dall'utente il 2026-11-27 e implementata nella **068** (`supabase/migrations_v2/068_receipt_status_per_order_line.sql`).
+
+## Implementazione (068)
+
+- `complete_purchase_receipt` v4: corpo della 061 copiato senza modifiche (firma, transazione, ordine dei lock,
+  tenant guard 059, unità P0212, eccedenza P0046, avanzamento ordine, idempotenza `qty_posted`). Unico cambio, a fine
+  completamento e marcato «068»:
+  - gruppo = righe del ricevimento con lo stesso `order_line_item_id`; ricevuto e atteso del gruppo sono sommati
+    nell'unità della riga d'ordine (`unit_conversion_factor`); se il ricevuto del gruppo è > 0 e ≥ all'atteso, tutte
+    le righe del gruppo senza discrepanza diventano `received`, anche quelle senza un nuovo delta;
+  - stato del ricevimento: discrepanza come prima; un gruppo incompleto ⇒ `partial`; le righe senza ordine (e un
+    gruppo con unità non convertibili, caso che l'app non crea) restano riga per riga come nella 061.
+- App: `types.computeReceiptStatus` (anteprima nella barra di conferma) applica la stessa regola per gruppo.
+  `rebalanceGroupExpected` resta: non serve più allo stato, ma tiene leggibile l'atteso di ogni riga di lotto.
+- Test: `supabase/tests/receipt_lot_lines.test.sql` (due lotti in una conferma; due conferme separate 4 + 6 ⇒
+  `completed` e ordine `received`; eccedenza sul secondo lotto ⇒ P0046 senza scritture; riconferma senza delta ⇒
+  nessun movimento nuovo; righe senza ordine riga per riga; isolamento org) e
+  `modules/goods-receipts/__tests__/receipt-status.test.ts`.
+- Controllo negativo: lo stesso test con il corpo della 061 fallisce (caso 1 e, isolato, caso 2 su `LOT-2b … ottenuto
+  partial`). Dettagli in `UX_REMEDIATION_REPORT.md`, «ADR 006 — implementazione».
+- Rollout: 066 → 067 → 068 prima del deploy (`supabase/migrations_v2/PRODUCTION_ROLLOUT.md` §10).

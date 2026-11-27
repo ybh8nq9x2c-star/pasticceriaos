@@ -511,9 +511,10 @@ export interface ScanOutcome {
 
 /**
  * Mantiene coerente l'atteso tra le righe di lotto di una stessa riga d'ordine
- * (scan-target.rebalanceGroupExpected): il totale atteso non cambia, ma la
- * riga principale non resta "parziale" quando il resto è arrivato su un altro
- * lotto. Tocca solo qty_expected; mai qty_posted né il ledger.
+ * (scan-target.rebalanceGroupExpected): il totale atteso non cambia e ogni riga
+ * di lotto mostra il proprio atteso. Lo stato non dipende più da questo: dalla
+ * 068 (ADR 006) la RPC lo calcola per riga d'ordine sommando i lotti.
+ * Tocca solo qty_expected; mai qty_posted né il ledger.
  */
 async function rebalanceOrderLineGroup(receiptId: string, orderLineItemId: string | null): Promise<void> {
   if (!orderLineItemId) return;

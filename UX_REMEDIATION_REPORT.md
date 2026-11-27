@@ -282,7 +282,7 @@ multipli. La 066 resta libera. L'esclusione dei lotti scaduti dal FEFO (`post_pr
 | 1. Tre ingressi alla stessa bozza | **fatto** | `CaptureEntries` (`components/receipts/NewReceiptForms.tsx`) nella lista ricevimenti (compatta) e in «Nuovo» (con ordine e fornitore). Ingressi: «Scatta DDT» (`accept="image/*" capture="environment"`), «Carica PDF» (flusso `pdf-text`), «Scansiona lotto» (crea la bozza e porta allo scanner), più «Scegli file» (foto o PDF). Il file parte appena scelto. Service `acquireDocument`: prima nasce la bozza (dall'ordine con `open_receipt_for_order`, altrimenti libera), poi si archivia il file come `commercial_documents` (`delivery_note`) collegato con `source_document_id`. Il PDF senza ordine usa `importDdt`; il PDF su ordine appoggia le righe lette alle righe attese (`ddt-merge.ts`, niente righe parallele). La foto non viene letta (**niente OCR**): le righe arrivano dall'ordine, dallo scanner o a mano. Il dettaglio ricevimento ha «Scatta DDT / Scegli file» anche per le bozze nate da ordine o scanner. Portale fornitore invariato (`PortalOrderActions.tsx`). `archiveStaleDraftReceipts` non archivia più una bozza con documento ma senza righe. Server Action fino a 11 MB (`next.config.mjs`): il default di 1 MB rifiutava qualunque foto da telefono, e anche i PDF sopra 1 MB. |
 | 2. Ricevuta di acquisizione e archiviazione separata | **fatto** | All'arrivo da cattura (`?acquired=photo\|pdf`) il dettaglio mostra «Documento acquisito · N righe da verificare» (N = eccezioni reali da `review.ts`), cosa è stato letto e l'esito «Archiviazione: file conservato / non riuscita». L'esito si ricava dal **dato** (`storage_path` nullo sul documento), quindi resta visibile anche a una riapertura successiva: il riquadro «Documento di consegna» mostra archiviato / non riuscito / nessuno. Con l'archiviazione fallita il ricevimento esiste e c'è **«Riallega il file»** (`attachReceiptDocument`, che qui solleva l'errore perché è il tentativo esplicito). Un file **non valido** invece è rifiutato subito (`assertValidUpload`) e non diventa un «archivio fallito». |
 | 3. Revisione solo delle eccezioni | **fatto** | `modules/goods-receipts/review.ts` (puro, testato) classifica: prodotto da associare, unità incompatibile (P0212, bloccante), più/meno dell'atteso, non arrivata, lotto senza scadenza / scadenza senza lotto, discrepanza. `ReceiptLinesPanel` mostra prima «Da verificare · N», con motivo e gesto per riga, poi «Pronte · M» raccolte in un gruppo chiuso. Per riga: **«Tutta la riga»** (`fillWholeLine`, solo bozza), residuo **«Ordinato / già arrivato / in bozza / ancora da ricevere»** sommato su tutti i lotti della riga d'ordine (`orderLineResidual`, letture `order_line_items`), «Cambia prodotto» finché nulla è a magazzino (correzione diretta dell'abbinamento sbagliato, UX-04), associazione al cambio della selezione. Salvataggio **all'uscita dal campo** con «Salvataggio… / Salvato alle hh:mm / Da ritentare». **Invariante:** nessun movimento prima di «Conferma e aggiorna magazzino». «Ricevuto tutto» (che contabilizzava subito) diventa **«Segna tutto arrivato»** (`fillAllExpected`, solo bozza). La conferma prima salva le righe con modifiche in sospeso (`ReceiptDraftContext.flushAll`), e se un salvataggio fallisce si ferma («il magazzino non è cambiato»): così la conferma lavora sulla versione salvata (UX-04). Il riepilogo dell'effetto (righe che entrano, righe che restano da ricevere, righe bloccanti con «Vai alla riga») sta sempre sopra il bottone. **Il dialog «Registra carico parziale» è stato tolto**: il riepilogo ha lo stesso contenuto ed è visibile prima del tap. |
-| 4. Scanner | **fatto** (con limite → ADR 006) | Client (`ScannerPanel`): ogni lettura imposta lotto, scadenza e quantità **solo** dalla lettura corrente, e «Annulla» azzera tutto. Una lettura senza lotto non eredita più il lotto precedente né uno digitato. Server (`registerScan` + `scan-target.ts`): stessa riga per prodotto+lotto; collo con lotto su riga attesa vuota → **la riga attesa prende il lotto** (niente seconda riga); lotto diverso → riga «**Nuovo lotto per la stessa consegna**» con lo **stesso `order_line_item_id`** (la RPC evade quella riga) e atteso del gruppo ridistribuito (`rebalanceGroupExpected`, totale invariato), così la riga principale non resta parziale per finta. L'esito lo dice nel pannello, con «Vai alla riga», e la riga lo mostra. **Limite:** se la riga principale è già stata contabilizzata come parziale in una conferma precedente, il suo `line_status` non si ricalcola senza un nuovo delta → [ADR 006](docs/adr/006-receipt-lot-lines-per-order-line.md) propone la 066 (stato per riga d'ordine). |
+| 4. Scanner | **fatto** (limite chiuso dall'ADR 006, 068) | Client (`ScannerPanel`): ogni lettura imposta lotto, scadenza e quantità **solo** dalla lettura corrente, e «Annulla» azzera tutto. Una lettura senza lotto non eredita più il lotto precedente né uno digitato. Server (`registerScan` + `scan-target.ts`): stessa riga per prodotto+lotto; collo con lotto su riga attesa vuota → **la riga attesa prende il lotto** (niente seconda riga); lotto diverso → riga «**Nuovo lotto per la stessa consegna**» con lo **stesso `order_line_item_id`** (la RPC evade quella riga) e atteso del gruppo ridistribuito (`rebalanceGroupExpected`, totale invariato), così la riga principale non resta parziale per finta. L'esito lo dice nel pannello, con «Vai alla riga», e la riga lo mostra. **Limite** (riga principale già contabilizzata come parziale in una conferma precedente: il suo `line_status` non si ricalcolava senza un nuovo delta) **risolto dalla 068** ([ADR 006](docs/adr/006-receipt-lot-lines-per-order-line.md), stato per riga d'ordine; vedi «ADR 006 — implementazione»). |
 | 5. Bozza riprendibile in Oggi | **fatto** (minimo) | Sezione «Da riprendere» in `app/(main)/dashboard/page.tsx`, sopra «Richiede attenzione»: oggetto («Ricevimento · fornitore · DDT»), «Salvato oggi alle 07:43 / ieri / gg/mm» (ora di Roma), avanzamento righe e **«Riprendi»** (≥44 px). Logica pura in `lib/resume-queue.ts` (test). L'ultimo salvataggio è `purchase_receipts.updated_at`, che ora viene aggiornato a ogni modifica di riga (`touchReceipt`). La bozza nata dalla foto compare anche senza righe. L'avviso «non contabilizzati >2h» resta com'era. Coda completa con proprietario: V7. |
 | 6. Validazione upload | **fatto** | `lib/upload-validation.ts`, puro: magic byte (PDF `%PDF-`, JPEG `FF D8 FF`, PNG, WebP `RIFF…WEBP`), tipo dichiarato vuoto → rifiuto, dichiarato ≠ contenuto → rifiuto, SVG/HTML/XML rifiutati sia dal tipo sia dal contenuto (anche dopo BOM o spazi), massimo 10 MB (= bucket 031), estensione e content-type dal contenuto e non dal nome file. Usata da `lib/storage.ts` (bakery: documenti e ricevimenti) e dal **portale fornitore** (`modules/portal/service.ts`), che prima accettava qualunque tipo e usava l'estensione del client. Test: `lib/__tests__/upload-validation.test.ts` (12). |
 | 7. Stima pilota OCR | **fatto** (solo documento) | [`docs/ocr-pilot-estimate.md`](docs/ocr-pilot-estimate.md): approccio (B modello visivo con output JSON validato, con fallback A OCR di testo + `parseDdtText`), costi da fonti pubbliche con data (Claude ~$0,0007–0,03 a DDT secondo il modello; Document AI OCR $0,0015 a pagina; Textract da verificare sulla pagina ufficiale), metodo di misura, rischi (privacy, EXIF/GPS nelle foto archiviate, prompt injection dal documento) e decisioni da chiedere. Quattro DDT sintetici con verità attesa in [`docs/ocr-pilot/ddt-sintetici.md`](docs/ocr-pilot/ddt-sintetici.md), compreso un caso di prompt injection. |
@@ -305,9 +305,9 @@ digitazione), scelta da un picker; il salvataggio all'uscita dal campo non è un
 compare «Riprendi»), e le quantità si confermano a parte, con un solo gesto che muove lo stock: **soddisfatta
 nel codice**. T3 ≤5 e T2 ≤8: **soddisfatte nel conteggio statico**.
 
-**ADR:** [006](docs/adr/006-receipt-lot-lines-per-order-line.md), **proposto, da approvare**. È la 066 per lo
-stato del ricevimento calcolato per riga d'ordine. Facoltativamente può includere l'esclusione dei lotti
-scaduti dal FEFO.
+**ADR:** [006](docs/adr/006-receipt-lot-lines-per-order-line.md), allora *proposto*; **approvato il 2026-11-27 e
+implementato nella 068** (stato del ricevimento per riga d'ordine). L'esclusione dei lotti scaduti dal FEFO è
+stata fatta a parte in V5 (066).
 
 **Altre note.**
 - `lib/database.types.ts`: ho aggiunto a mano `purchase_receipt_lines.order_line_item_id`, colonna che esiste
@@ -336,10 +336,62 @@ corriere»), VOL-0 (falsa credenza «la foto carica il magazzino»), VOL-4 §4.4
 - concorrenza: due salvataggi della stessa riga (uscita dal campo e conferma) sono deduplicati sul client, ma
   due operatori sulla stessa riga restano «ultima scrittura vince», come prima;
 - la ridistribuzione dell'atteso tra lotti è coperta da test puri, non da un test SQL contro la RPC. Il caso
-  di due conferme separate è il limite descritto nell'ADR 006;
+  di due conferme separate era il limite dell'ADR 006: chiuso dalla 068 e coperto da `receipt_lot_lines.test.sql`;
 - le query nuove (documento d'origine e `order_line_items` nel dettaglio, `updated_at` in lista) sono coperte
   da typecheck e build, non eseguite contro un database;
 - accuratezza e costi dell'OCR: sono stime da listino, niente è stato misurato.
+
+### ADR 006 — implementazione
+
+Approvato dall'utente il 2026-11-27. Branch `security/audit-2026-11`, un commit `feat(ADR-006)`.
+
+**Migration `068_receipt_status_per_order_line.sql`** (primo numero libero: `ls supabase/migrations_v2` finiva alla
+067; registrata in `CHAIN`). `create or replace function complete_purchase_receipt` v4: il corpo della 061 è copiato
+alla lettera (verificato con `diff` sul corpo: cambiano solo una variabile dichiarata e il blocco dello stato), quindi
+firma, transazione, ordine dei lock (ricevimento → ordine → righe d'ordine → righe → giacenze), tenant guard della 059
+(P0043/P0045), unità (P0212), eccedenza (P0046, ADR 002), avanzamento ordine e idempotenza `qty_posted` non cambiano.
+Unico cambio, a fine completamento:
+- righe con `order_line_item_id`: ricevuto e atteso sommati **per gruppo** nell'unità della riga d'ordine; gruppo con
+  ricevuto > 0 e ≥ atteso ⇒ `received` per tutte le sue righe senza discrepanza, anche senza un nuovo delta;
+- stato del ricevimento: discrepanza come prima; un gruppo incompleto ⇒ `partial`; righe senza ordine (e gruppi con
+  unità non convertibili) riga per riga come nella 061.
+
+**App.** Nessuna logica compensava il limite con un messaggio o un ricalcolo dello stato. `computeReceiptStatus`
+(`modules/goods-receipts/types.ts`, anteprima nella barra di conferma) dichiarava «stessa semantica della RPC»: ora
+somma i gruppi come la 068, altrimenti nel caso dell'ADR l'anteprima avrebbe detto «Parziale» e la RPC «Completato»
+(+4 test in `receipt-status.test.ts`). `rebalanceGroupExpected` **resta**: lo stato non dipende più da lei, ma tiene
+l'atteso di ciascuna riga di lotto coerente con quello che la riga mostra (residuo per riga, «Segna tutto arrivato»).
+Ne ho aggiornato solo i commenti.
+
+**Test SQL** `supabase/tests/receipt_lot_lines.test.sql` (in `SUITE`): LOT-1 due lotti in una conferma, atteso non
+ridistribuito (10 + null, ricevuti 4 + 6) ⇒ `completed`, entrambe `received`, ordine `received`; LOT-2 due conferme
+separate (4 su 10 ⇒ `partial`; poi lotto B 6, atteso ridistribuito 4/6 come fa l'app) ⇒ `completed`, riga principale
+`received` con `qty_posted` fermo a 4, ordine `received`, movimenti = 10 kg; LOT-3 secondo lotto 7 oltre il residuo
+⇒ P0046, un solo movimento (della prima conferma), riga d'ordine ferma a 4; LOT-4 riconferma senza delta ⇒ nessun
+movimento nuovo, `qty_posted` invariato, poi il resto arriva e completa a 10; LOT-5 righe senza ordine: ricevimento
+libero 4/10 + riga senza atteso resta `partial` (nessuna somma), e in un ricevimento d'ordine una riga non ordinata
+3/5 tiene il ricevimento `partial` con l'ordine `received`; LOT-6 isolamento: l'utente di un'altra org riceve P0043 e
+il ricevimento di A resta intatto (stato, movimenti, `line_status`), poi A lo completa.
+
+**Controllo negativo.** Sul container della suite (catena 001…068 applicata) ho eseguito, in una transazione chiusa
+con `rollback`, il corpo della 061 (righe 188–448 di `061_partial_receipts_coherence.sql`) seguito dal test:
+- test intero ⇒ fallisce già su `LOT-1: due lotti in una conferma ⇒ completed, ottenuto partial`;
+- solo setup + caso 2 ⇒ `LOT-2a` passa e fallisce `LOT-2b: secondo lotto in una seconda conferma ⇒ completed,
+  ottenuto partial` (è il caso dell'ADR);
+- lo stesso script con il corpo 068 ⇒ passa.
+Dopo il `rollback` la funzione nel DB è di nuovo la v4 (`obj_description` inizia con `v4 (068, ADR 006)`).
+
+**Rollout.** `supabase/migrations_v2/PRODUCTION_ROLLOUT.md` §10: applicare **066 → 067 → 068** prima del deploy,
+con GO esplicito dell'owner. La 068 non cambia firma: il codice live resta compatibile anche prima del deploy.
+Manuali: `supabase/AGENTS.md` (inventario RPC), `docs/manual/VOL-5-database-sql.md`, `modules/goods-receipts/AGENTS.md`.
+
+**Gate:** `typecheck` ✓ · `test` **604/604** ✓ (64 file) · `build` ✓ · `bash scripts/db/local.sh all` ✓ (catena 67 migration
+fino alla 068, **18 suite SQL verdi** con `receipt_lot_lines: OK`, concorrenza ricevimenti OK, riconciliazione eseguita).
+
+**Non verificato:** niente nel browser; il caso con unità diverse dentro lo stesso gruppo non è testato (l'app crea le
+righe di lotto con l'unità della riga principale; la RPC in quel caso torna riga per riga). Segnalato, non toccato:
+`rebalanceGroupExpected` può assegnare atteso 0 a una riga, che il vincolo `qty_expected > 0` rifiuterebbe (caso
+raro: riga principale con lotto e niente ricevuto, poi un altro lotto).
 
 ## V3 — Quanto ho adesso?
 
@@ -717,7 +769,7 @@ osservata con utenti o nel browser.
 | WS | Stato | Commit | Cosa è chiuso | Cosa resta |
 |---|---|---|---|---|
 | **V1** S1 componenti e copy | **fatto** | `28123bc` | lessico d'invio unico, «Registrato / Atteso / Da verificare», gruppo quantità+unità+stato+azione, esito al punto d'azione, contrasti | prova in prototipo con un operatore; ✓ dello stepper ordine (glifo) |
-| **V2** capture-first ricevimento | **fatto** | `2c2768f` | foto/PDF/scanner sulla stessa bozza, ricevuta di acquisizione, revisione per eccezioni, «Tutta la riga», scanner senza eredità, upload validato per contenuto, stima OCR | **ADR 006** (stato per riga d'ordine con lotti multipli); OCR non avviato |
+| **V2** capture-first ricevimento | **fatto** | `2c2768f` | foto/PDF/scanner sulla stessa bozza, ricevuta di acquisizione, revisione per eccezioni, «Tutta la riga», scanner senza eredità, upload validato per contenuto, stima OCR | OCR non avviato (ADR 006 implementato: 068) |
 | **V3** «Quanto ho adesso?» | **fatto** | `2887db4` | ricerca prodotto/lotto, scheda risposta con fonte e orario, tre stati onesti, futuro separato, ritiri per giorno | atteso marketplace prima dell'ordine d'acquisto |
 | **V4** provenienza del numero | **fatto** (senza schema) | `44d73c1` | fonte apribile dei movimenti, origine onesta del prezzo, drill-down, export CSV | **ADR 007** (origine vera del prezzo); verifica fattura senza conversione di unità |
 | **V5** ricevuta di passaggio | **fatto** | `178aa15` | preflight produzione, FEFO senza scaduti (066), bozze su dispositivo, chiave di richiesta (067, ADR 008), ricevute vendita/prenotazione/piano/ricevimento, link al singolo ordine nell'email | `v_ingredient_requirements` con fattore 1; bozze server con proprietario (V7) |
@@ -766,7 +818,7 @@ Target raggiunti nel conteggio statico: **T2, T3, T4, T5, T10, T11 (condizionato
 |---|---|---|
 | [004](docs/adr/004-order-dispatch-retry.md) | Riprova invio ordine | **approvato e implementato** (065) |
 | [005](docs/adr/005-nightly-check-visibility.md) | Visibilità del controllo notturno | **approvato e implementato** (065) |
-| [006](docs/adr/006-receipt-lot-lines-per-order-line.md) | Righe lotto per riga d'ordine | **approvato dall'utente il 2026-11-27**; implementazione in corso (migration **068**) |
+| [006](docs/adr/006-receipt-lot-lines-per-order-line.md) | Righe lotto per riga d'ordine | **approvato e implementato** (068) |
 | [007](docs/adr/007-price-origin.md) | Origine del prezzo dell'ingrediente | **approvato dall'utente il 2026-11-27: opzione B**, prezzo da fattura **proposto** (l'utente applica); implementazione in corso (migration **069**) |
 | [008](docs/adr/008-request-key-plan-booking.md) | Chiave di richiesta piano/prenotazione | **approvato dall'utente il 2026-11-27**, implementato in V5 (067) |
 
@@ -774,7 +826,7 @@ Target raggiunti nel conteggio statico: **T2, T3, T4, T5, T10, T11 (condizionato
 
 1. **Pilota OCR da foto** (V2): stima, rischi e quattro DDT sintetici in [`docs/ocr-pilot-estimate.md`](docs/ocr-pilot-estimate.md)
    e `docs/ocr-pilot/ddt-sintetici.md`. Avviarlo o no.
-2. **ADR 006** — stato del ricevimento per riga d'ordine con lotti multipli: approvare/respingere.
+2. ~~**ADR 006**~~ — approvato il 2026-11-27 e implementato (068).
 3. **ADR 007** — origine del prezzo: approvare un'opzione (A colonne, B registro append-only, …) o lasciare l'onestà
    attuale («inserito a mano o di origine non registrata»).
 4. **ADR 008** — confermare l'implementazione già fatta in V5 (additiva, reversibile).

@@ -72,3 +72,4 @@
 065_dispatch_retry_nightly_check.sql
 066_fefo_skip_expired_lots.sql
 067_request_key_plan_booking.sql
+068_receipt_status_per_order_line.sql

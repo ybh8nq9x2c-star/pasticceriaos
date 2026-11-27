@@ -77,8 +77,9 @@ export interface GroupLine {
  * Ridistribuisce l'atteso di una riga d'ordine tra le sue righe di lotto,
  * senza cambiare il totale atteso del gruppo. La riga principale (`parentId`)
  * prende per prima, poi le altre nell'ordine dato, ciascuna fino al proprio
- * ricevuto; quello che manca resta sulla riga principale. Così, quando il
- * totale arriva diviso su due lotti, nessuna riga resta "parziale" per finta.
+ * ricevuto; quello che manca resta sulla riga principale. Serve alla lettura
+ * per riga (atteso di ciascun lotto); lo stato del ricevimento lo calcola la
+ * RPC per riga d'ordine (068, ADR 006).
  * Ritorna solo le righe il cui atteso cambia.
  */
 export function rebalanceGroupExpected(
