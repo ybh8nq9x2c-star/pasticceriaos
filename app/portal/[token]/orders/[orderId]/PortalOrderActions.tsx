@@ -97,10 +97,11 @@ export function PortalOrderActions({
             <p className="text-sm font-semibold text-success-strong">✓ {issueState.message}</p>
           ) : (
             <form action={issueAction} className="space-y-3">
-              <label className="block text-sm font-medium text-ink">
+              <label htmlFor="portal-order-message" className="block text-sm font-medium text-ink">
                 {status === 'sent' ? 'Descrivi il problema' : 'Comunica qualcosa alla pasticceria'}
               </label>
               <textarea
+                id="portal-order-message"
                 name="message"
                 rows={3}
                 required

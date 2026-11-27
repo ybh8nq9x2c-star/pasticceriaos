@@ -11,12 +11,11 @@ import { gotoTimed, note, snap } from '../helpers/audit';
 
 fs.mkdirSync(AUTH_DIR, { recursive: true });
 
-// Le <label> del login non sono associate agli input (difetto a11y preesistente,
-// vedi UX_REMEDIATION_REPORT «Pre-V7 — checkpoint e2e locale»): selettori per name.
+// B4: le <label> del login sono associate agli input → selettori per etichetta.
 async function login(page: import('@playwright/test').Page, email: string, password: string) {
   await gotoTimed(page, '/login', `login (${email})`);
-  await page.locator('input[name="email"]').fill(email);
-  await page.locator('input[name="password"]').fill(password);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Accedi' }).click();
   // Il redirect post-login passa dal middleware: attendi di uscire da /login.
   await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 45_000 });

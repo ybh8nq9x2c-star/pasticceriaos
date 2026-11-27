@@ -227,17 +227,17 @@ export function RecordSaleForm({
         <div className="bg-surface-2 rounded-2xl border border-border p-4 sm:p-6 space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className={labelClass}>ID scontrino <span className="text-danger">*</span></label>
-              <input name="externalSaleId" type="text" required value={externalSaleId} onChange={(e) => setExternalSaleId(e.target.value)} className={fieldClass} />
+              <label htmlFor="sale-externalSaleId" className={labelClass}>ID scontrino <span className="text-danger">*</span></label>
+              <input id="sale-externalSaleId" name="externalSaleId" type="text" required value={externalSaleId} onChange={(e) => setExternalSaleId(e.target.value)} className={fieldClass} />
             </div>
             <div>
-              <label className={labelClass}>Data/ora</label>
-              <input name="soldAt" type="datetime-local" value={soldAt} onChange={(e) => setSoldAt(e.target.value)} className={fieldClass} />
+              <label htmlFor="sale-soldAt" className={labelClass}>Data/ora</label>
+              <input id="sale-soldAt" name="soldAt" type="datetime-local" value={soldAt} onChange={(e) => setSoldAt(e.target.value)} className={fieldClass} />
             </div>
           </div>
           <div>
-            <label className={labelClass}>Note</label>
-            <textarea name="notes" rows={2} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} className={`${fieldClass} resize-none`} />
+            <label htmlFor="sale-notes" className={labelClass}>Note</label>
+            <textarea id="sale-notes" name="notes" rows={2} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} className={`${fieldClass} resize-none`} />
           </div>
         </div>
 

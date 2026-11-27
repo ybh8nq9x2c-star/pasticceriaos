@@ -47,10 +47,11 @@ export function SupplierEditForm({ supplier }: { supplier: Supplier }) {
 
         <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
           <div>
-            <label className={labelClass}>
+            <label htmlFor="supplier-edit-name" className={labelClass}>
               Nome <span className="text-danger">*</span>
             </label>
             <input
+              id="supplier-edit-name"
               name="name"
               type="text"
               required
@@ -61,10 +62,11 @@ export function SupplierEditForm({ supplier }: { supplier: Supplier }) {
           </div>
 
           <div>
-            <label className={labelClass}>
+            <label htmlFor="supplier-edit-email" className={labelClass}>
               Email <span className="text-danger">*</span>
             </label>
             <input
+              id="supplier-edit-email"
               name="email"
               type="email"
               required
@@ -75,10 +77,11 @@ export function SupplierEditForm({ supplier }: { supplier: Supplier }) {
           </div>
 
           <div>
-            <label className={labelClass}>
+            <label htmlFor="supplier-edit-phone" className={labelClass}>
               Telefono <span className={optClass}>(opz.)</span>
             </label>
             <input
+              id="supplier-edit-phone"
               name="phone"
               type="tel"
               maxLength={50}
@@ -88,10 +91,11 @@ export function SupplierEditForm({ supplier }: { supplier: Supplier }) {
           </div>
 
           <div>
-            <label className={labelClass}>
+            <label htmlFor="supplier-edit-notes" className={labelClass}>
               Note <span className={optClass}>(opz.)</span>
             </label>
             <textarea
+              id="supplier-edit-notes"
               name="notes"
               rows={3}
               maxLength={2000}

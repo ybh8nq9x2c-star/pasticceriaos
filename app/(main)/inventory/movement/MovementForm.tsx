@@ -46,10 +46,11 @@ export function MovementForm({ ingredients }: { ingredients: IngredientOption[] 
 
       <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
         <div>
-          <label className={labelClass}>
+          <label htmlFor="movement-movementType" className={labelClass}>
             Tipo movimento <span className="text-danger">*</span>
           </label>
           <select
+            id="movement-movementType"
             name="movementType"
             value={movType}
             onChange={(e) => setMovType(e.target.value)}
@@ -68,10 +69,10 @@ export function MovementForm({ ingredients }: { ingredients: IngredientOption[] 
         </div>
 
         <div>
-          <label className={labelClass}>
+          <label htmlFor="movement-ingredientProductId" className={labelClass}>
             Ingrediente <span className="text-danger">*</span>
           </label>
-          <select name="ingredientProductId" required className={fieldClass}>
+          <select id="movement-ingredientProductId" name="ingredientProductId" required className={fieldClass}>
             <option value="">Seleziona ingrediente…</option>
             {ingredients.map((i) => (
               <option key={i.id} value={i.id}>
@@ -83,10 +84,11 @@ export function MovementForm({ ingredients }: { ingredients: IngredientOption[] 
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className={labelClass}>
+            <label htmlFor="movement-quantityDelta" className={labelClass}>
               Quantità <span className="text-danger">*</span>
             </label>
             <input
+              id="movement-quantityDelta"
               name="quantityDelta"
               type="number"
               step="0.001"
@@ -96,10 +98,10 @@ export function MovementForm({ ingredients }: { ingredients: IngredientOption[] 
             />
           </div>
           <div>
-            <label className={labelClass}>
+            <label htmlFor="movement-unit" className={labelClass}>
               Unità <span className="text-danger">*</span>
             </label>
-            <select name="unit" className={fieldClass}>
+            <select id="movement-unit" name="unit" className={fieldClass}>
               {['g','kg','ml','l','pz','bustina','foglio'].map((u) => (
                 <option key={u} value={u}>{u}</option>
               ))}
@@ -108,7 +110,7 @@ export function MovementForm({ ingredients }: { ingredients: IngredientOption[] 
         </div>
 
         <div>
-          <label className={labelClass}>
+          <label htmlFor="movement-notes" className={labelClass}>
             Note
             {movType === 'manual_adjustment'
               ? <span className="text-danger"> *</span>
@@ -116,6 +118,7 @@ export function MovementForm({ ingredients }: { ingredients: IngredientOption[] 
             }
           </label>
           <textarea
+            id="movement-notes"
             name="notes"
             rows={2}
             maxLength={500}

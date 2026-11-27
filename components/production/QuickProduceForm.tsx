@@ -68,8 +68,9 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
 
       <div className="bg-surface-2 rounded-2xl border border-border p-5 space-y-4">
         <div>
-          <label className="block text-sm font-medium text-ink mb-1.5">Ricetta prodotta</label>
+          <label htmlFor="quick-produce-recipe" className="block text-sm font-medium text-ink mb-1.5">Ricetta prodotta</label>
           <select
+            id="quick-produce-recipe"
             value={selected?.id ?? ''}
             onChange={(e) => {
               if (e.target.value) router.push(`/production/quick?recipe=${e.target.value}`);
@@ -88,8 +89,9 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
             <input type="hidden" name="recipeId" value={selected.id} />
 
             <div>
-              <label className="block text-sm font-medium text-ink mb-1.5">Quantità prodotta (infornate)</label>
+              <label htmlFor="quick-produce-batchCount" className="block text-sm font-medium text-ink mb-1.5">Quantità prodotta (infornate)</label>
               <input
+                id="quick-produce-batchCount"
                 name="batchCount"
                 type="number"
                 min={1}

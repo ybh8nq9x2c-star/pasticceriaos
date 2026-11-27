@@ -85,36 +85,36 @@ export function NewCustomerOrderForm({ recipes }: { recipes: { id: string; name:
         <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
           <h2 className="text-base font-bold text-ink">Cliente e ritiro</h2>
           <div>
-            <label className={labelClass}>Nome cliente <span className="text-danger">*</span></label>
-            <input name="customerName" type="text" required maxLength={200} placeholder="es. Sig.ra Bianchi" className={fieldClass} />
+            <label htmlFor="customer-order-customerName" className={labelClass}>Nome cliente <span className="text-danger">*</span></label>
+            <input id="customer-order-customerName" name="customerName" type="text" required maxLength={200} placeholder="es. Sig.ra Bianchi" className={fieldClass} />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className={labelClass}>Telefono</label>
-              <input name="customerPhone" type="tel" maxLength={50} className={fieldClass} />
+              <label htmlFor="customer-order-customerPhone" className={labelClass}>Telefono</label>
+              <input id="customer-order-customerPhone" name="customerPhone" type="tel" maxLength={50} className={fieldClass} />
             </div>
             <div>
-              <label className={labelClass}>Email</label>
-              <input name="customerEmail" type="email" className={fieldClass} />
+              <label htmlFor="customer-order-customerEmail" className={labelClass}>Email</label>
+              <input id="customer-order-customerEmail" name="customerEmail" type="email" className={fieldClass} />
             </div>
           </div>
           <div className="grid grid-cols-3 gap-4">
             <div>
-              <label className={labelClass}>Data ritiro <span className="text-danger">*</span></label>
-              <input name="pickupDate" type="date" required className={fieldClass} />
+              <label htmlFor="customer-order-pickupDate" className={labelClass}>Data ritiro <span className="text-danger">*</span></label>
+              <input id="customer-order-pickupDate" name="pickupDate" type="date" required className={fieldClass} />
             </div>
             <div>
-              <label className={labelClass}>Ora ritiro</label>
-              <input name="pickupTime" type="time" className={fieldClass} />
+              <label htmlFor="customer-order-pickupTime" className={labelClass}>Ora ritiro</label>
+              <input id="customer-order-pickupTime" name="pickupTime" type="time" className={fieldClass} />
             </div>
             <div>
-              <label className={labelClass}>Acconto (€)</label>
-              <input name="depositPaid" type="number" step="0.01" min={0} className={fieldClass} />
+              <label htmlFor="customer-order-depositPaid" className={labelClass}>Acconto (€)</label>
+              <input id="customer-order-depositPaid" name="depositPaid" type="number" step="0.01" min={0} className={fieldClass} />
             </div>
           </div>
           <div>
-            <label className={labelClass}>Note</label>
-            <textarea name="notes" rows={2} maxLength={2000} placeholder="es. consegna al piano, scritta sulla torta…" className={`${fieldClass} resize-none`} />
+            <label htmlFor="customer-order-notes" className={labelClass}>Note</label>
+            <textarea id="customer-order-notes" name="notes" rows={2} maxLength={2000} placeholder="es. consegna al piano, scritta sulla torta…" className={`${fieldClass} resize-none`} />
           </div>
         </div>
 

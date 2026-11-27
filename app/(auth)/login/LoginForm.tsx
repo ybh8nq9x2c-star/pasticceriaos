@@ -54,8 +54,9 @@ export function LoginForm({ next }: { next: string }) {
         )}
 
         <div>
-          <label className="block text-sm font-medium text-ink mb-1.5">Email</label>
+          <label htmlFor="login-email" className="block text-sm font-medium text-ink mb-1.5">Email</label>
           <input
+            id="login-email"
             name="email"
             type="email"
             required
@@ -66,8 +67,9 @@ export function LoginForm({ next }: { next: string }) {
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-ink mb-1.5">Password</label>
+          <label htmlFor="login-password" className="block text-sm font-medium text-ink mb-1.5">Password</label>
           <input
+            id="login-password"
             name="password"
             type="password"
             required

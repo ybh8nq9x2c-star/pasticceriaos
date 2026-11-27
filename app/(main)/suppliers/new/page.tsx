@@ -41,10 +41,11 @@ export default function NewSupplierPage() {
           )}
 
           <div>
-            <label className={labelClass}>
+            <label htmlFor="supplier-new-name" className={labelClass}>
               Nome <span className="text-danger">*</span>
             </label>
             <input
+              id="supplier-new-name"
               name="name"
               type="text"
               required
@@ -55,10 +56,11 @@ export default function NewSupplierPage() {
           </div>
 
           <div>
-            <label className={labelClass}>
+            <label htmlFor="supplier-new-email" className={labelClass}>
               Email <span className="text-danger">*</span>
             </label>
             <input
+              id="supplier-new-email"
               name="email"
               type="email"
               required
@@ -68,10 +70,11 @@ export default function NewSupplierPage() {
           </div>
 
           <div>
-            <label className={labelClass}>
+            <label htmlFor="supplier-new-phone" className={labelClass}>
               Telefono <span className={optClass}>(opz.)</span>
             </label>
             <input
+              id="supplier-new-phone"
               name="phone"
               type="tel"
               maxLength={50}
@@ -81,10 +84,11 @@ export default function NewSupplierPage() {
           </div>
 
           <div>
-            <label className={labelClass}>
+            <label htmlFor="supplier-new-notes" className={labelClass}>
               Note <span className={optClass}>(opz.)</span>
             </label>
             <textarea
+              id="supplier-new-notes"
               name="notes"
               rows={3}
               maxLength={1000}

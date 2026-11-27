@@ -69,10 +69,11 @@ export function IngredientEditForm({
         <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className={labelClass}>
+              <label htmlFor="ingredient-edit-name" className={labelClass}>
                 Nome <span className="text-danger">*</span>
               </label>
               <input
+                id="ingredient-edit-name"
                 name="name"
                 type="text"
                 required
@@ -82,10 +83,10 @@ export function IngredientEditForm({
               />
             </div>
             <div>
-              <label className={labelClass}>
+              <label htmlFor="ingredient-edit-unit" className={labelClass}>
                 Unità <span className="text-danger">*</span>
               </label>
-              <select name="unit" defaultValue={ingredient.unit} className={fieldClass}>
+              <select id="ingredient-edit-unit" name="unit" defaultValue={ingredient.unit} className={fieldClass}>
                 {UNITS.map((u) => (
                   <option key={u} value={u}>{UNIT_LABELS[u]}</option>
                 ))}
@@ -95,10 +96,11 @@ export function IngredientEditForm({
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className={labelClass}>
+              <label htmlFor="ingredient-edit-sku" className={labelClass}>
                 SKU / Codice <span className={optClass}>(opz.)</span>
               </label>
               <input
+                id="ingredient-edit-sku"
                 name="sku"
                 type="text"
                 maxLength={100}
@@ -107,10 +109,11 @@ export function IngredientEditForm({
               />
             </div>
             <div>
-              <label className={labelClass}>
+              <label htmlFor="ingredient-edit-unitPrice" className={labelClass}>
                 Prezzo unitario (€) <span className={optClass}>(opz.)</span>
               </label>
               <input
+                id="ingredient-edit-unitPrice"
                 name="unitPrice"
                 type="number"
                 step="any"
@@ -124,10 +127,11 @@ export function IngredientEditForm({
           </div>
 
           <div>
-            <label className={labelClass}>
+            <label htmlFor="ingredient-edit-supplierId" className={labelClass}>
               Fornitore <span className={optClass}>(opz.)</span>
             </label>
             <select
+              id="ingredient-edit-supplierId"
               name="supplierId"
               defaultValue={ingredient.supplierId ?? ''}
               className={fieldClass}
@@ -140,10 +144,11 @@ export function IngredientEditForm({
           </div>
 
           <div>
-            <label className={labelClass}>
+            <label htmlFor="ingredient-edit-notes" className={labelClass}>
               Note <span className={optClass}>(opz.)</span>
             </label>
             <textarea
+              id="ingredient-edit-notes"
               name="notes"
               rows={2}
               maxLength={2000}

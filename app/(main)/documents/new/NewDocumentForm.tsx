@@ -90,8 +90,8 @@ export function NewDocumentForm({
         <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className={labelClass}>Tipo documento <span className="text-danger">*</span></label>
-              <select name="documentType" required defaultValue="invoice" className={fieldClass}>
+              <label htmlFor="document-documentType" className={labelClass}>Tipo documento <span className="text-danger">*</span></label>
+              <select id="document-documentType" name="documentType" required defaultValue="invoice" className={fieldClass}>
                 <option value="delivery_note">DDT (documento di trasporto)</option>
                 <option value="invoice">Fattura</option>
                 <option value="order_confirmation">Conferma ordine</option>
@@ -99,22 +99,22 @@ export function NewDocumentForm({
               </select>
             </div>
             <div>
-              <label className={labelClass}>Numero documento</label>
-              <input name="documentNumber" type="text" maxLength={100} placeholder="es. FT-2026/041" className={fieldClass} />
+              <label htmlFor="document-documentNumber" className={labelClass}>Numero documento</label>
+              <input id="document-documentNumber" name="documentNumber" type="text" maxLength={100} placeholder="es. FT-2026/041" className={fieldClass} />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className={labelClass}>Fornitore <span className="text-danger">*</span></label>
-              <select name="supplierId" required defaultValue={prefillSupplierId ?? ''} className={fieldClass}>
+              <label htmlFor="document-supplierId" className={labelClass}>Fornitore <span className="text-danger">*</span></label>
+              <select id="document-supplierId" name="supplierId" required defaultValue={prefillSupplierId ?? ''} className={fieldClass}>
                 <option value="">Seleziona…</option>
                 {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>
             <div>
-              <label className={labelClass}>Ordine collegato</label>
-              <select name="purchaseOrderId" defaultValue={prefillOrderId ?? ''} className={fieldClass}>
+              <label htmlFor="document-purchaseOrderId" className={labelClass}>Ordine collegato</label>
+              <select id="document-purchaseOrderId" name="purchaseOrderId" defaultValue={prefillOrderId ?? ''} className={fieldClass}>
                 <option value="">Nessuno (lo associ dopo)</option>
                 {orders.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
               </select>
@@ -123,29 +123,30 @@ export function NewDocumentForm({
 
           <div className="grid grid-cols-3 gap-4">
             <div>
-              <label className={labelClass}>Data documento <span className="text-danger">*</span></label>
-              <input name="documentDate" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} className={fieldClass} />
+              <label htmlFor="document-documentDate" className={labelClass}>Data documento <span className="text-danger">*</span></label>
+              <input id="document-documentDate" name="documentDate" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} className={fieldClass} />
             </div>
             <div>
-              <label className={labelClass}>Scadenza pagamento</label>
-              <input name="dueDate" type="date" className={fieldClass} />
+              <label htmlFor="document-dueDate" className={labelClass}>Scadenza pagamento</label>
+              <input id="document-dueDate" name="dueDate" type="date" className={fieldClass} />
             </div>
             <div>
-              <label className={labelClass}>Totale documento (€)</label>
-              <input name="totalAmount" type="number" step="0.01" min={0} placeholder="0,00" className={fieldClass} />
+              <label htmlFor="document-totalAmount" className={labelClass}>Totale documento (€)</label>
+              <input id="document-totalAmount" name="totalAmount" type="number" step="0.01" min={0} placeholder="0,00" className={fieldClass} />
             </div>
           </div>
 
           <div>
-            <label className={labelClass}>Note</label>
-            <textarea name="notes" rows={2} maxLength={2000} className={`${fieldClass} resize-none`} />
+            <label htmlFor="document-notes" className={labelClass}>Note</label>
+            <textarea id="document-notes" name="notes" rows={2} maxLength={2000} className={`${fieldClass} resize-none`} />
           </div>
 
           <div>
-            <label className={labelClass}>
+            <label htmlFor="document-file" className={labelClass}>
               File documento <span className="text-ink-muted font-normal text-xs">(PDF o foto, max 10MB — opz.)</span>
             </label>
             <input
+              id="document-file"
               name="file"
               type="file"
               accept=".pdf,image/*"

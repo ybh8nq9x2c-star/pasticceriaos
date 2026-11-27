@@ -102,8 +102,9 @@ export function FiscalProfileForm({ initial, canEdit }: { initial: FiscalProfile
 
           <div className="grid grid-cols-[5rem,1fr] gap-3">
             <div>
-              <label className={labelClass}>Paese</label>
+              <label htmlFor="fiscal-vatCountry" className={labelClass}>Paese</label>
               <input
+                id="fiscal-vatCountry"
                 name="vatCountry"
                 value={vatCountry}
                 onChange={(e) => setVatCountry(e.target.value.toUpperCase().slice(0, 2))}
@@ -112,9 +113,10 @@ export function FiscalProfileForm({ initial, canEdit }: { initial: FiscalProfile
               />
             </div>
             <div>
-              <label className={labelClass}>Partita IVA</label>
+              <label htmlFor="fiscal-vatNumber" className={labelClass}>Partita IVA</label>
               <div className="flex gap-2">
                 <input
+                  id="fiscal-vatNumber"
                   name="vatNumber"
                   inputMode="numeric"
                   maxLength={30}
@@ -145,8 +147,9 @@ export function FiscalProfileForm({ initial, canEdit }: { initial: FiscalProfile
           </div>
 
           <div>
-            <label className={labelClass}>Denominazione / ragione sociale</label>
+            <label htmlFor="fiscal-legalName" className={labelClass}>Denominazione / ragione sociale</label>
             <input
+              id="fiscal-legalName"
               name="legalName"
               maxLength={200}
               value={legalName}
@@ -157,8 +160,8 @@ export function FiscalProfileForm({ initial, canEdit }: { initial: FiscalProfile
           </div>
 
           <div>
-            <label className={labelClass}>Forma giuridica</label>
-            <select name="legalForm" value={legalForm} onChange={(e) => setLegalForm(e.target.value)} className={fieldClass}>
+            <label htmlFor="fiscal-legalForm" className={labelClass}>Forma giuridica</label>
+            <select id="fiscal-legalForm" name="legalForm" value={legalForm} onChange={(e) => setLegalForm(e.target.value)} className={fieldClass}>
               <option value="">— Seleziona —</option>
               {LEGAL_FORMS.map((f) => (
                 <option key={f} value={f}>

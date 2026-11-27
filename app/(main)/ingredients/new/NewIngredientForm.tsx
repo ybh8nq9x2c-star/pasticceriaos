@@ -63,10 +63,11 @@ export function NewIngredientForm({
         )}
 
         <div>
-          <label className={labelClass}>
+          <label htmlFor="ingredient-new-name" className={labelClass}>
             Nome <span className="text-danger">*</span>
           </label>
           <input
+            id="ingredient-new-name"
             name="name"
             type="text"
             required
@@ -106,10 +107,10 @@ export function NewIngredientForm({
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className={labelClass}>
+            <label htmlFor="ingredient-new-unit" className={labelClass}>
               Unità di misura <span className="text-danger">*</span>
             </label>
-            <select name="unit" required className={fieldClass}>
+            <select id="ingredient-new-unit" name="unit" required className={fieldClass}>
               <option value="">Seleziona…</option>
               {UNITS.map((u) => (
                 <option key={u.value} value={u.value}>{u.label}</option>
@@ -118,10 +119,11 @@ export function NewIngredientForm({
           </div>
 
           <div>
-            <label className={labelClass}>
+            <label htmlFor="ingredient-new-sku" className={labelClass}>
               SKU <span className={optClass}>(opz.)</span>
             </label>
             <input
+              id="ingredient-new-sku"
               name="sku"
               type="text"
               maxLength={50}
@@ -132,10 +134,11 @@ export function NewIngredientForm({
         </div>
 
         <div>
-          <label className={labelClass}>
+          <label htmlFor="ingredient-new-unitPrice" className={labelClass}>
             Prezzo per unità (€) <span className={optClass}>(opz.)</span>
           </label>
           <input
+            id="ingredient-new-unitPrice"
             name="unitPrice"
             type="text"
             inputMode="decimal"
@@ -145,10 +148,11 @@ export function NewIngredientForm({
         </div>
 
         <div>
-          <label className={labelClass}>
+          <label htmlFor="ingredient-new-supplierId" className={labelClass}>
             Fornitore <span className={optClass}>(opz. — necessario per il riordino automatico)</span>
           </label>
           <select
+            id="ingredient-new-supplierId"
             name="supplierId"
             value={supplierId}
             onChange={(e) => setSupplierId(e.target.value)}
@@ -175,10 +179,11 @@ export function NewIngredientForm({
         </div>
 
         <div>
-          <label className={labelClass}>
+          <label htmlFor="ingredient-new-notes" className={labelClass}>
             Note <span className={optClass}>(opz.)</span>
           </label>
           <textarea
+            id="ingredient-new-notes"
             name="notes"
             rows={2}
             maxLength={1000}

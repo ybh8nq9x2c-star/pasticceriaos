@@ -211,10 +211,11 @@ export function NewOrderForm({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-ink mb-1.5">
+            <label htmlFor="order-new-supplierId" className="block text-sm font-medium text-ink mb-1.5">
               Fornitore <span className="text-danger">*</span>
             </label>
             <select
+              id="order-new-supplierId"
               name="supplierId"
               required
               value={supplierId}
@@ -258,10 +259,11 @@ export function NewOrderForm({
           <div className={showDetails ? 'space-y-5' : 'hidden'}>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-ink mb-1.5">
+                <label htmlFor="order-new-orderDate" className="block text-sm font-medium text-ink mb-1.5">
                   Data ordine <span className="text-danger">*</span>
                 </label>
                 <input
+                  id="order-new-orderDate"
                   name="orderDate"
                   type="date"
                   required
@@ -270,10 +272,11 @@ export function NewOrderForm({
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-ink mb-1.5">
+                <label htmlFor="order-new-expectedDate" className="block text-sm font-medium text-ink mb-1.5">
                   Consegna prevista <span className="text-ink-muted font-normal">(opz.)</span>
                 </label>
                 <input
+                  id="order-new-expectedDate"
                   name="expectedDate"
                   type="date"
                   className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary"
@@ -282,10 +285,11 @@ export function NewOrderForm({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-ink mb-1.5">
+              <label htmlFor="order-new-notes" className="block text-sm font-medium text-ink mb-1.5">
                 Note <span className="text-ink-muted font-normal">(opz.)</span>
               </label>
               <textarea
+                id="order-new-notes"
                 name="notes"
                 rows={2}
                 maxLength={2000}

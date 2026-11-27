@@ -115,8 +115,9 @@ export function EditRecipeForm({
 
           <div className="grid grid-cols-6 gap-4">
             <div className="col-span-1">
-              <label className={labelClass}>Emoji</label>
+              <label htmlFor="recipe-edit-emoji" className={labelClass}>Emoji</label>
               <input
+                id="recipe-edit-emoji"
                 name="emoji"
                 type="text"
                 maxLength={10}
@@ -125,10 +126,11 @@ export function EditRecipeForm({
               />
             </div>
             <div className="col-span-5">
-              <label className={labelClass}>
+              <label htmlFor="recipe-edit-name" className={labelClass}>
                 Nome <span className="text-danger">*</span>
               </label>
               <input
+                id="recipe-edit-name"
                 name="name"
                 type="text"
                 required
@@ -141,10 +143,11 @@ export function EditRecipeForm({
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className={labelClass}>
+              <label htmlFor="recipe-edit-category" className={labelClass}>
                 Categoria <span className="text-ink-muted font-normal text-xs">(opz.)</span>
               </label>
               <input
+                id="recipe-edit-category"
                 name="category"
                 type="text"
                 maxLength={100}
@@ -153,10 +156,11 @@ export function EditRecipeForm({
               />
             </div>
             <div>
-              <label className={labelClass}>
+              <label htmlFor="recipe-edit-basePortions" className={labelClass}>
                 Porzioni base <span className="text-danger">*</span>
               </label>
               <input
+                id="recipe-edit-basePortions"
                 name="basePortions"
                 type="number"
                 required
@@ -168,11 +172,12 @@ export function EditRecipeForm({
           </div>
 
           <div>
-            <label className={labelClass}>
+            <label htmlFor="recipe-edit-sellPricePerPortion" className={labelClass}>
               Prezzo di vendita per porzione (€){' '}
               <span className="text-ink-muted font-normal text-xs">(opz. — abilita il margine nel food cost)</span>
             </label>
             <input
+              id="recipe-edit-sellPricePerPortion"
               name="sellPricePerPortion"
               type="number"
               step="0.01"
@@ -184,10 +189,11 @@ export function EditRecipeForm({
           </div>
 
           <div>
-            <label className={labelClass}>
+            <label htmlFor="recipe-edit-notes" className={labelClass}>
               Note <span className="text-ink-muted font-normal text-xs">(opz.)</span>
             </label>
             <textarea
+              id="recipe-edit-notes"
               name="notes"
               rows={2}
               maxLength={2000}

@@ -83,10 +83,11 @@ export default function OnboardingPage() {
             )}
 
             <div>
-              <label className={labelClass}>
+              {/* B4: è il nome di un gruppo di radio, non l'etichetta di un campo */}
+              <p id="onboarding-accountType-label" className={labelClass}>
                 Tipo di account <span className="text-danger">*</span>
-              </label>
-              <div className="grid grid-cols-2 gap-3">
+              </p>
+              <div role="radiogroup" aria-labelledby="onboarding-accountType-label" className="grid grid-cols-2 gap-3">
                 <label className="cursor-pointer">
                   <input
                     type="radio"
@@ -121,10 +122,11 @@ export default function OnboardingPage() {
             </div>
 
             <div>
-              <label className={labelClass}>
+              <label htmlFor="onboarding-orgName" className={labelClass}>
                 Nome della tua attività <span className="text-danger">*</span>
               </label>
               <input
+                id="onboarding-orgName"
                 name="orgName"
                 type="text"
                 required
@@ -138,17 +140,17 @@ export default function OnboardingPage() {
             </div>
 
             <div>
-              <label className={labelClass}>
+              <label htmlFor="onboarding-city" className={labelClass}>
                 Città <span className="text-ink-muted font-normal text-xs">(opz.)</span>
               </label>
-              <input name="city" type="text" maxLength={100} placeholder="es. Milano" className={fieldClass} />
+              <input id="onboarding-city" name="city" type="text" maxLength={100} placeholder="es. Milano" className={fieldClass} />
             </div>
 
             <div>
-              <label className={labelClass}>
+              <label htmlFor="onboarding-email" className={labelClass}>
                 {copy.emailLabel} <span className="text-ink-muted font-normal text-xs">(opz.)</span>
               </label>
-              <input name="email" type="email" maxLength={200} placeholder={copy.emailPlaceholder} className={fieldClass} />
+              <input id="onboarding-email" name="email" type="email" maxLength={200} placeholder={copy.emailPlaceholder} className={fieldClass} />
             </div>
 
             {/* ── Dati fiscali (opzionale) ─────────────────────────────────── */}
@@ -172,9 +174,10 @@ export default function OnboardingPage() {
                   <input type="hidden" name="vatCountry" value="IT" />
 
                   <div>
-                    <label className={labelClass}>Partita IVA</label>
+                    <label htmlFor="onboarding-vatNumber" className={labelClass}>Partita IVA</label>
                     <div className="flex gap-2">
                       <input
+                        id="onboarding-vatNumber"
                         name="vatNumber"
                         type="text"
                         inputMode="numeric"
@@ -207,7 +210,7 @@ export default function OnboardingPage() {
 
                   <div>
                     <div className="flex items-center justify-between">
-                      <label className={labelClass}>Denominazione / ragione sociale</label>
+                      <label htmlFor="onboarding-legalName" className={labelClass}>Denominazione / ragione sociale</label>
                       {legalName.trim() && legalName.trim() !== orgName.trim() && (
                         <button
                           type="button"
@@ -219,6 +222,7 @@ export default function OnboardingPage() {
                       )}
                     </div>
                     <input
+                      id="onboarding-legalName"
                       name="legalName"
                       type="text"
                       maxLength={200}
@@ -234,8 +238,9 @@ export default function OnboardingPage() {
                   </div>
 
                   <div>
-                    <label className={labelClass}>Forma giuridica</label>
+                    <label htmlFor="onboarding-legalForm" className={labelClass}>Forma giuridica</label>
                     <select
+                      id="onboarding-legalForm"
                       name="legalForm"
                       value={legalForm}
                       onChange={(e) => setLegalForm(e.target.value)}

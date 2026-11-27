@@ -16,12 +16,11 @@ export async function ensureIngredient(page: Page, ing: IngredientSeed): Promise
     return;
   }
   await page.goto('/ingredients/new');
-  // Le <label> dei form ingrediente/ricetta non sono associate agli input
-  // (difetto a11y preesistente, vedi report): selettori per name.
-  await page.locator('input[name="name"]').fill(ing.name);
-  await page.locator('select[name="unit"]').selectOption(ing.unit);
-  if (ing.sku) await page.locator('input[name="sku"]').fill(ing.sku);
-  await page.locator('input[name="unitPrice"]').fill(ing.unitPrice);
+  // B4: le <label> sono associate ai campi → selettori per etichetta (come un lettore di schermo).
+  await page.getByLabel(/^Nome/).fill(ing.name);
+  await page.getByLabel(/^Unità di misura/).selectOption(ing.unit);
+  if (ing.sku) await page.getByLabel(/^SKU/).fill(ing.sku);
+  await page.getByLabel(/^Prezzo per unità/).fill(ing.unitPrice);
   await page.getByRole('button', { name: 'Salva ingrediente' }).click();
   // post-success: redirect alla lista
   await page.waitForURL(/\/ingredients$/, { timeout: 30_000 });
@@ -36,15 +35,15 @@ export async function ensureRecipe(page: Page, recipe: RecipeSeed): Promise<void
     return;
   }
   await page.goto('/recipes/new');
-  await page.locator('input[name="emoji"]').fill(recipe.emoji);
-  await page.locator('input[name="name"]').fill(recipe.name);
-  await page.locator('input[name="category"]').fill(recipe.category);
-  await page.locator('input[name="basePortions"]').fill(String(recipe.basePortions));
+  await page.getByLabel('Emoji', { exact: true }).fill(recipe.emoji);
+  await page.getByLabel(/^Nome/).fill(recipe.name);
+  await page.getByLabel(/^Categoria/).fill(recipe.category);
+  await page.getByLabel(/^Porzioni base/).fill(String(recipe.basePortions));
   if (recipe.sellPrice) {
     // NB: campo type=number — Playwright fill richiede il punto decimale.
-    await page.locator('input[name="sellPricePerPortion"]').fill(recipe.sellPrice.replace(',', '.'));
+    await page.getByLabel(/^Prezzo di vendita per porzione/).fill(recipe.sellPrice.replace(',', '.'));
   }
-  if (recipe.notes) await page.locator('[name="notes"]').fill(recipe.notes);
+  if (recipe.notes) await page.getByLabel(/^Note/).fill(recipe.notes);
 
   // Righe ingredienti: la prima esiste già.
   for (let i = 1; i < recipe.ingredients.length; i++) {
@@ -82,8 +81,8 @@ export async function openMarketplaceComposer(page: Page): Promise<void> {
 /** Login UI puro (per i test che non usano gli storageState). */
 export async function login(page: Page, email: string, password: string): Promise<void> {
   await page.goto('/login');
-  await page.locator('input[name="email"]').fill(email);
-  await page.locator('input[name="password"]').fill(password);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Accedi' }).click();
   await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 45_000 });
 }

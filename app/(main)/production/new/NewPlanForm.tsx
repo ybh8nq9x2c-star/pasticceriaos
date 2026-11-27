@@ -279,10 +279,11 @@ export function NewPlanForm({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-ink mb-1.5">
+            <label htmlFor="plan-new-planDate" className="block text-sm font-medium text-ink mb-1.5">
               Data produzione <span className="text-danger">*</span>
             </label>
             <input
+              id="plan-new-planDate"
               name="planDate"
               type="date"
               required
@@ -294,10 +295,11 @@ export function NewPlanForm({
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-ink mb-1.5">
+          <label htmlFor="plan-new-notes" className="block text-sm font-medium text-ink mb-1.5">
             Note <span className="text-ink-muted font-normal">(opz.)</span>
           </label>
           <textarea
+            id="plan-new-notes"
             name="notes"
             rows={2}
             maxLength={2000}
