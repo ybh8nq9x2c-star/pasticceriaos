@@ -44,7 +44,8 @@ test('C11-13 · ordine ricevuto: righe, quantità, totale, filtri stato', async 
   await expect(page.getByText(/In attesa \(\d+\)/)).toBeVisible();
   const { mktOrderId } = loadState();
   await page.goto(`/supplier/orders/${mktOrderId}`);
-  await expect(page.getByText('Totale ordine')).toBeVisible();
+  // «Totale ordine» è nel riepilogo (variante mobile) e nel piede della tabella righe: conta quello visibile.
+  await expect(page.getByText('Totale ordine').filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByText('Storico stato')).toBeVisible();
   await snap(page, 'C-ordine-ricevuto');
 });

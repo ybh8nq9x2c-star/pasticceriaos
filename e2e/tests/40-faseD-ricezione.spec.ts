@@ -6,7 +6,7 @@
 import { test, expect } from '@playwright/test';
 import { BAKERY_STATE } from '../helpers/accounts';
 import { gotoTimed, loadState, logFinding, note, saveState, snap } from '../helpers/audit';
-import { ensureIngredient } from '../helpers/flows';
+import { ensureEmailSupplier, ensureIngredient } from '../helpers/flows';
 
 test.use({ storageState: BAKERY_STATE });
 test.describe.configure({ mode: 'serial' });
@@ -30,7 +30,9 @@ test('D20 · magazzino: livelli e valore aggiornati', async ({ page }) => {
   await expect(page.getByText('VALORE STIMATO')).toBeVisible();
   await snap(page, 'D-magazzino');
   await page.goto('/inventory/movements');
-  await expect(page.getByText(/purchase|carico|Carico/i).first()).toBeVisible();
+  // V1: il tipo del movimento si chiama «Ricevimento» (prima «Carico»/purchase); il filtro «Tipo» ha le
+  // stesse parole nelle <option>, quindi si cerca la cella di un movimento visibile.
+  await expect(page.getByRole('cell', { name: 'Ricevimento', exact: true }).filter({ visible: true }).first()).toBeVisible();
   await snap(page, 'D-movimenti');
 });
 
@@ -120,6 +122,7 @@ test('D22 · listino: importa prezzi dall\'ultimo ordine ricevuto (BUG-09 refres
 // iniziale, preview editabile, correzione qty (parziale) e conferma esplicita.
 // Self-contained (crea il PO interno come fixture) e tollerante (skip se manca un
 // fornitore in anagrafica). Dati taggati "[E2E]" per la pulizia post-run.
+const E2E_EMAIL_SUPPLIER = { name: 'Molino E2E solo email', email: 'molino.e2e@example.test' };
 const E2E_ORDER_ING = {
   name: 'E2E Farina test', unit: 'kg' as const, sku: 'E2E-FAR', unitPrice: '1,00',
 };
@@ -130,29 +133,27 @@ test('D25-27 · ordine → Ricevi merce → preview editabile → conferma (no p
   // Fixture self-contained: ingrediente E2E (idempotente via ensure-*).
   await ensureIngredient(page, E2E_ORDER_ING);
 
-  // 1) Crea un PO interno ricevibile.
+  // 1) Crea un PO interno ricevibile. Serve un fornitore SOLO email: con un fornitore collegato
+  //    il form passa (giustamente) al flusso «ordine condiviso» e non mostra le righe.
+  await ensureEmailSupplier(page, E2E_EMAIL_SUPPLIER);
   await page.goto('/orders/new');
-  const supplierSel = page.locator('select[name="supplierId"]');
-  if ((await supplierSel.locator('option').count()) <= 1) {
-    note('D25: nessun fornitore in anagrafica su questo ambiente → scenario saltato.');
-    return;
-  }
-  await supplierSel.selectOption({ index: 1 });
+  await page.getByLabel(/^Fornitore/).selectOption({ label: `${E2E_EMAIL_SUPPLIER.name} — ${E2E_EMAIL_SUPPLIER.email}` });
   await page.getByLabel('Ingrediente riga 1').selectOption({ label: E2E_ORDER_ING.name });
   await page.getByLabel('Quantità riga 1').fill('10');
-  await page.locator('textarea[name="notes"]').fill('[E2E] ordine test integrazione receipt');
-  await page.getByRole('button', { name: 'Crea ordine' }).click();
-  await page.waitForURL(/\/orders$/, { timeout: 30_000 });
+  // Data e note stanno dietro «Mostra dettagli» (caso standard: oggi, niente note).
+  await page.getByRole('button', { name: 'Mostra dettagli' }).click();
+  await page.getByLabel(/^Note/).fill('[E2E] ordine test integrazione receipt');
+  // Composizione → «Rivedi ordine» → «Crea bozza», che apre la pagina dell'ordine
+  // (flash «Bozza creata — ora invia l'ordine»).
+  await page.getByRole('button', { name: 'Rivedi ordine' }).click();
+  await page.getByRole('button', { name: 'Crea bozza' }).click();
+  await page.waitForURL(/\/orders\/[0-9a-f-]{36}/, { timeout: 30_000 });
+  const orderUrl = new URL(page.url()).pathname;
 
-  // 2) Apri l'ordine appena creato e portalo a "Confermato"
-  //    (transizioni che NON toccano il magazzino).
-  await page.locator('a[href^="/orders/"]:not([href$="/new"])').first().click();
-  await page.waitForURL(/\/orders\/[0-9a-f-]+$/);
-  const orderUrl = page.url();
-  await page.getByRole('button', { name: 'Segna come inviato' }).click();
+  // 2) Invia l'ordine (happy path Bozza → Inviato → Ricevuto: «confermato» non è più un passaggio).
+  //    Transizione che NON tocca il magazzino; senza webhook di invio il canale è manuale.
+  await page.getByRole('button', { name: 'Invia ordine' }).click();
   await expect(page.getByText('Inviato').first()).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Segna come confermato' }).click();
-  await expect(page.getByText('Confermato').first()).toBeVisible({ timeout: 30_000 });
 
   // 3) La CTA legacy "Segna come ricevuto" NON deve più esistere; la nuova
   //    "Ricevi merce" deve puntare al deep-link del goods receipt engine.
@@ -166,10 +167,12 @@ test('D25-27 · ordine → Ricevi merce → preview editabile → conferma (no p
   expect(await righe.count()).toBeGreaterThan(0);
   await snap(page, 'D25-receipt-da-ordine');
 
-  // 5) NESSUN posting immediato: l'ordine collegato è ancora "Confermato"
+  // 5) NESSUN posting immediato: aprire il ricevimento non riceve l'ordine
   //    (lo stock non si muove finché non si completa il ricevimento).
   await page.goto(orderUrl);
-  await expect(page.getByText('Confermato').first()).toBeVisible();
+  await expect(page.getByText('Inviato').first()).toBeVisible();
+  // ancora da ricevere: la CTA «Ricevi merce» resta (sparisce a ricevimento completato)
+  await expect(page.getByRole('button', { name: /Ricevi merce/ }).first()).toBeVisible();
   await page.goBack();
 
   // 6) Correggi il ricevuto reale (7 < 10 atteso = collo mancante) → parziale.
@@ -180,8 +183,10 @@ test('D25-27 · ordine → Ricevi merce → preview editabile → conferma (no p
 
   // 7) Conferma esplicita: SOLO ORA si contabilizza (carico parziale), un tap.
   await page.getByRole('button', { name: /Conferma e aggiorna magazzino/ }).click();
-  await expect(
-    page.getByText(/Carico parziale registrato|magazzino aggiornato/),
-  ).toBeVisible({ timeout: 45_000 });
+  // V5: l'esito è la ricevuta di passaggio, che dichiara il carico parziale e il residuo.
+  const receipt = page.locator('[data-testid="passage-receipt"][data-kind="receipt"]');
+  await expect(receipt).toBeVisible({ timeout: 45_000 });
+  await expect(receipt).toContainText('carico parziale');
+  await expect(receipt.getByTestId('passage-residual')).not.toContainText('niente in sospeso');
   await snap(page, 'D25-carico-parziale-confermato');
 });

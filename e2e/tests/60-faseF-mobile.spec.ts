@@ -56,8 +56,9 @@ test.describe('mobile bakery', () => {
         fix: 'Aggiungere data alla card mobile',
       });
     }
-    await page.locator('a[href*="/marketplace/orders/"]').first().click();
-    await page.waitForURL(/\/marketplace\/orders\/[0-9a-f-]+/);
+    // La lista ha anche la CTA «nuovo ordine» (/marketplace/orders/new): si apre una card d'ordine.
+    await page.locator('a[href*="/marketplace/orders/"]:not([href$="/new"])').first().click();
+    await page.waitForURL(/\/marketplace\/orders\/[0-9a-f-]{36}/);
     expect.soft(await hasHorizontalOverflow(page)).toBe(false);
     await snap(page, 'F-mobile-dettaglio-ordine');
   });

@@ -106,9 +106,11 @@ test.describe('supplier — ingresso merce da produttore esterno', () => {
     // V2: un solo tap su "Conferma e aggiorna magazzino": il riepilogo dell'effetto
     // è già visibile sopra il bottone, niente dialog di conferma in più.
     await page.getByRole('button', { name: /Conferma e aggiorna magazzino/ }).click();
-    await expect(
-      page.getByText(/magazzino aggiornato|Carico parziale|discrepanze/),
-    ).toBeVisible({ timeout: 45_000 });
+    // V5: l'esito è la ricevuta di passaggio («Ricevimento registrato · Entrato a magazzino»),
+    // non più il messaggio di stato del form (che si smonta a ricevimento completato).
+    const receipt = page.getByRole('status', { name: /Ricevimento registrato|Carico parziale|discrepanz/ });
+    await expect(receipt).toBeVisible({ timeout: 45_000 });
+    await expect(receipt).toContainText('Entrato a magazzino');
     await snap(page, 'GR4-supplier-completato');
     note('GR4: verificare a campione su /inventory del supplier il movimento inbound.');
   });

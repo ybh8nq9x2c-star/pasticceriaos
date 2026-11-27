@@ -19,10 +19,9 @@ function tomorrow(): string {
 
 test('B7 · crea piano produzione per domani', async ({ page }) => {
   await gotoTimed(page, '/production/new', 'nuovo piano');
-  // Le <label> del form non sono associate agli input (difetto a11y preesistente,
-  // vedi report): selettori per name.
-  await page.locator('input[name="planDate"]').fill(tomorrow());
-  await page.locator('[name="notes"]').fill('Banco colazione + ordini weekend.');
+  // B4: label associate → selettori per etichetta.
+  await page.getByLabel(/^Data produzione/).fill(tomorrow());
+  await page.getByLabel(/^Note/).fill('Banco colazione + ordini weekend.');
   for (let i = 1; i < PRODUCTION_PLAN.length; i++) {
     await page.getByRole('button', { name: '+ Aggiungi ricetta' }).click();
   }
@@ -90,8 +89,10 @@ test('B10b · ordine marketplace realistico al fornitore connesso', async ({ pag
   await page.getByLabel(/Note/).fill(ORDER_NOTE);
   await snap(page, 'B-composer-compilato');
   await page.getByRole('button', { name: 'Invia ordine' }).click();
-  await page.waitForURL(/\/marketplace\/orders\/[0-9a-f-]+$/, { timeout: 45_000 });
+  // V5: dopo l'invio la pagina dell'ordine apre la ricevuta di passaggio (?inviato=<dispatch>).
+  await page.waitForURL(/\/marketplace\/orders\/[0-9a-f-]+(\?inviato=[0-9a-f-]+)?$/, { timeout: 45_000 });
   await expect(page.getByText('Inviato').first()).toBeVisible();
-  saveState({ mktOrderUrl: page.url(), mktOrderId: page.url().split('/').pop() });
+  const orderUrl = new URL(page.url());
+  saveState({ mktOrderUrl: orderUrl.pathname, mktOrderId: orderUrl.pathname.split('/').pop() });
   await snap(page, 'B-ordine-marketplace-inviato');
 });

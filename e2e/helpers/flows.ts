@@ -8,6 +8,21 @@ import { expect, type Page } from '@playwright/test';
 import { note } from './audit';
 import type { IngredientSeed, RecipeSeed } from './dataset';
 
+/**
+ * Crea un fornitore SOLO email (non collegato a BakeryOS) se non c'è già nel select del nuovo ordine.
+ * Dati sintetici (@example.test): l'invio reale non parte (senza ORDER_DISPATCH_WEBHOOK_URL il canale è manuale).
+ */
+export async function ensureEmailSupplier(page: Page, supplier: { name: string; email: string }): Promise<void> {
+  await page.goto('/orders/new');
+  const option = page.locator('select[name="supplierId"] option').filter({ hasText: supplier.name });
+  if (await option.count()) return;
+  await page.goto('/suppliers/new');
+  await page.getByLabel(/^Nome/).fill(supplier.name);
+  await page.getByLabel(/^Email/).fill(supplier.email);
+  await page.getByRole('button', { name: 'Salva fornitore' }).click();
+  await page.waitForURL((u) => !u.pathname.endsWith('/suppliers/new'), { timeout: 30_000 });
+}
+
 /** Crea l'ingrediente se non già presente nella lista. */
 export async function ensureIngredient(page: Page, ing: IngredientSeed): Promise<void> {
   await page.goto('/ingredients');

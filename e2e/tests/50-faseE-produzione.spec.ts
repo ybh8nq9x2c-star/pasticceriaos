@@ -47,8 +47,9 @@ test('E26-27 · movimenti production_usage e lotti scalati (FEFO)', async ({ pag
 
 test('E28-29 · dashboard e analytics riflettono la giornata', async ({ page }) => {
   await gotoTimed(page, '/dashboard', 'dashboard post-produzione');
-  await expect(page.getByText('SPESA MESE CORRENTE')).toBeVisible();
-  await expect(page.getByText('FOOD COST MEDIO')).toBeVisible();
+  // I KPI sono renderizzati due volte (dietro <details> su mobile, griglia su desktop): conta quello visibile.
+  await expect(page.getByText('SPESA MESE CORRENTE').filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('FOOD COST MEDIO').filter({ visible: true })).toBeVisible();
   await snap(page, 'E-dashboard');
   await gotoTimed(page, '/analytics', 'analytics');
   await expect(page.getByText('Spesa mensile')).toBeVisible();
@@ -96,7 +97,8 @@ test('E32 · tre movimenti ricostruibili: ricevimento, produzione, rettifica', a
   // 1. Ricevimento → sessione di ricevimento (o ordine, se marketplace) → documento d'origine.
   await gotoTimed(page, '/inventory/movements?tipo=purchase_receipt', 'movimenti · ricevimenti');
   await expect(page.getByTestId('movements-filter')).toBeVisible();
-  const receiptLink = page.getByTestId('movement-source-link').first();
+  // La lista movimenti è renderizzata due volte (card mobile, tabella desktop): conta quella visibile.
+  const receiptLink = page.getByTestId('movement-source-link').filter({ visible: true }).first();
   await expect(receiptLink).toContainText(/Ricevimento|Ordine del/);
   await receiptLink.click();
   await expect(page).toHaveURL(/\/(receipts|orders)\/[0-9a-f-]{36}/);
@@ -109,7 +111,7 @@ test('E32 · tre movimenti ricostruibili: ricevimento, produzione, rettifica', a
   await expect(planMovements).toContainText('Materie prime scaricate');
   await planMovements.getByRole('link').first().click();
   await expect(page).toHaveURL(/\/inventory\/movements\?ingredient=/);
-  await page.getByTestId('movement-source-link').filter({ hasText: 'Piano di produzione' }).first().click();
+  await page.getByTestId('movement-source-link').filter({ hasText: 'Piano di produzione', visible: true }).first().click();
   await expect(page).toHaveURL(/\/production\/[0-9a-f-]{36}/);
   await snap(page, 'E-fonte-produzione');
 
@@ -117,7 +119,7 @@ test('E32 · tre movimenti ricostruibili: ricevimento, produzione, rettifica', a
   await gotoTimed(page, '/inventory/movements?tipo=manual_adjustment', 'movimenti · rettifiche');
   const notes = page.getByTestId('movement-source-note');
   if (await notes.count()) {
-    await expect(notes.first()).toContainText(/Motivo: /);
+    await expect(notes.filter({ visible: true }).first()).toContainText(/Motivo: /);
   } else {
     note('E32: nessuna rettifica registrata nel dataset e2e — caso rettifica non esercitato.');
   }
