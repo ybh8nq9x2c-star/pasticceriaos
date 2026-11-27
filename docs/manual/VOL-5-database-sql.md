@@ -49,7 +49,7 @@ Tutte SECURITY DEFINER con org-check interno (`current_organization_id()`), `sea
 | `create_purchase_order` | 048 | header+righe atomici |
 | `mark_order_sent` | 047 | transizione+esito invio+history atomici |
 | `complete_purchase_receipt` | 035→049→054→059→061→**068** | delta-idempotente per riga (`qty_posted`); row-lock su receipt/ordine/righe d'ordine/livelli; **unità del prodotto** (metrica convertita con nota, incompatibile ⇒ `P0212` rollback); tenant guard (059); eccedenza rifiutata `P0046` e avanzamento solo della riga target (061, ADR 002); lotti; stato derivato **per riga d'ordine**: righe di lotto con lo stesso `order_line_item_id` sommate (068, ADR 006) |
-| `receive_purchase_order` | 019→037 | legacy a residuo; **revocata** all'app (dead by design) |
+| `receive_purchase_order` | 019→037→069 | legacy a residuo; **revocata** all'app (dead by design); 069: prezzo come evento `order_receipt` |
 | `post_production_items` (interna) | 063→**066** | corpo unico di completamento e produzione rapida: FEFO sui soli lotti **non scaduti** (giorno Europe/Rome), `expired_lots_skipped` nell'esito (versione 7), righe non scaricabili dichiarate |
 | `save_production_plan` / `create_customer_order` | 063→**067** (overload con `p_request_key`) | ADR 008: chiave di richiesta, `{id, replayed}`; stesso tentativo ⇒ nessun secondo piano/prenotazione; senza chiave comportamento 063 |
 | `complete_production_plan` | 019→028→043→**050 v4** | il PONTE dei due domini: `production_usage` convertiti (non convertibile ⇒ skip dichiarato) + `production_output`; atomica, non ricompletabile |
@@ -58,7 +58,8 @@ Tutte SECURITY DEFINER con org-check interno (`current_organization_id()`), `sea
 | `relink_sale_lines` | 050 | ricollega righe unlinked post-mapping, deduce SOLO le nuove, ricalcola stato vendita |
 | `connect_supplier_by_key_hash` | 015 | risolve+valida chiave, upsert connessione, audit — il plaintext non tocca mai il DB |
 | `place_marketplace_order` | **051** | SECURITY **INVOKER** (RLS resta il confine): header+righe+submit atomici; idempotenza end-to-end (stessa key ⇒ stesso ordine, retry = successo); ripara i draft fantasma legacy |
-| `receive_marketplace_order` | 023→**053** | PO specchio UNIQUE (+ race-safe), carico materie prime con **unità compatibili** (P0212), prezzi cache convertiti |
+| `receive_marketplace_order` | 023→053→**069** | PO specchio UNIQUE (+ race-safe), carico materie prime con **unità compatibili** (P0212); prezzo della riga = evento `order_receipt` del registro prezzi (069), prodotto creato senza prezzo |
+| `record_ingredient_price` | **069** | unico write-path client del prezzo ingrediente (ADR 007): org-check, viewer escluso (P0050), fonti `manual/invoice/import` (P0216), fattura `matched` coerente (P0215, idempotente per riga); la proiezione converte (P0212). Guard P0214 su ogni altra scrittura di `unit_price` |
 | `run_nightly_reconciliation` | **055** | read-only sul dominio: drift raw/finiti, unità movimenti/livelli≠prodotto, multi-org; log SEMPRE, notifiche solo su anomalie |
 | helper | 009/012/021/052 | `current_organization_id()` (**deterministica**: membership più vecchia, 052), `current_account_type()`, `unit_conversion_factor` (definizione UNICA delle conversioni), `is_org_owner()` |
 
@@ -94,6 +95,7 @@ Ogni tabella operativa ha policy per-org su `current_organization_id()`. Punti n
 | Lotti scaduti nel FEFO | l'allocazione automatica della produzione non prende più i lotti scaduti; esito li dichiara | **066** (V5) |
 | Ritentativo piano/prenotazione | chiave di richiesta: niente «data già occupata» né prenotazioni doppie | **067** (V5, ADR 008) |
 | Lotti multipli della stessa riga d'ordine | due conferme su lotti diversi non lasciano il ricevimento «Parziale» con la riga d'ordine completa | **068** (ADR 006) |
+| Origine del prezzo | registro prezzi append-only, `unit_price` proiezione, guard P0214, fattura proposta e applicata dall'utente, backfill `unknown` | **069** (ADR 007) |
 
 ## 5.8 MATRICE 6 — Flusso business → source of truth → proiezioni/viste usate
 

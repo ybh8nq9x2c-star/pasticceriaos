@@ -75,6 +75,11 @@ L'autenticazione è l'HMAC **per config POS** nel route handler (062,
 `inventory_levels` accetta solo `min_threshold`. Un nuovo write-path che deve cambiare
 queste colonne va scritto come **RPC SECURITY DEFINER**, non come UPDATE da PostgREST.
 
+⚠️ **Prezzo dell'ingrediente (069, ADR 007)**: `ingredient_products.unit_price` è la **proiezione** del
+registro append-only `ingredient_price_events`. Nessun writer (client, definer, service role) lo scrive
+direttamente (guard P0214): si registra un prezzo con `record_ingredient_price` (app:
+`catalog.recordIngredientPrice` / `updateIngredient`), o dentro una RPC con `record_ingredient_price_event`.
+
 ## 3. Anatomia di un modulo (`modules/<dominio>/`)
 
 Pattern uniforme — **rispettalo, non inventarne altri.** Dettaglio in [`modules/AGENTS.md`](modules/AGENTS.md).

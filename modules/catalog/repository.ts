@@ -7,6 +7,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import type { Supplier, IngredientProduct, Recipe, RecipeListItem } from './types';
+import type { IngredientPriceSource, OrgRole, UnitOfMeasure } from '@/lib/database.types';
 import type { CreateSupplierInput, UpdateSupplierInput, CreateIngredientInput, UpdateIngredientInput, CreateRecipeInput } from './schemas';
 
 // ---------------------------------------------------------------------------
@@ -120,7 +121,8 @@ export async function insertIngredient(orgId: string, input: CreateIngredientInp
       sku:         input.sku || null,
       unit:        input.unit,
       supplier_id: input.supplierId || null,
-      unit_price:  input.unitPrice,
+      // ADR 007 (069): il prodotto nasce senza prezzo; il service lo registra
+      // con record_ingredient_price (il guard rifiuta un unit_price dal client).
       notes:       input.notes || null,
     })
     .select('*, suppliers(id, name)')
@@ -134,17 +136,19 @@ export async function patchIngredient(id: string, input: UpdateIngredientInput):
   const supabase = await createClient();
   // V6: scrive SOLO i campi passati. Prima un patch parziale (es. solo il prezzo,
   // o la disattivazione) azzerava sku, fornitore e note («undefined || null»).
+  // ADR 007 (069): il prezzo NON passa di qui (proiezione del registro prezzi):
+  // il service lo registra con recordIngredientPrice.
   const patch: {
     name?: string; sku?: string | null; unit?: UpdateIngredientInput['unit']; supplier_id?: string | null;
-    unit_price?: number | null; notes?: string | null; is_active?: boolean;
+    notes?: string | null; is_active?: boolean;
   } = {};
   if (input.name !== undefined)       patch.name = input.name;
   if (input.sku !== undefined)        patch.sku = input.sku || null;
   if (input.unit !== undefined)       patch.unit = input.unit;
   if (input.supplierId !== undefined) patch.supplier_id = input.supplierId || null;
-  if (input.unitPrice !== undefined)  patch.unit_price = input.unitPrice;
   if (input.notes !== undefined)      patch.notes = input.notes || null;
   if (input.isActive !== undefined)   patch.is_active = input.isActive;
+  if (Object.keys(patch).length === 0) return getIngredientById(id);
   const { data, error } = await supabase
     .from('ingredient_products')
     .update(patch)
@@ -490,88 +494,164 @@ function toRecipe(row: any): Recipe {
 }
 
 // ---------------------------------------------------------------------------
-// V4 — Origine del prezzo: fatti registrati che il prezzo corrente può
-// eguagliare. SOLO letture (client di sessione + RLS + filtro org).
+// Origine del prezzo (V4 → ADR 007): testata prezzo + registro prezzi.
 // ---------------------------------------------------------------------------
 
-export interface PriceHead { id: string; unitPrice: number | null; unit: string }
+export interface PriceHead { id: string; name: string; unitPrice: number | null; unit: string }
 
 export async function listPriceHeads(orgId: string, ids: string[]): Promise<PriceHead[]> {
   if (ids.length === 0) return [];
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('ingredient_products')
-    .select('id, unit_price, unit')
+    .select('id, name, unit_price, unit')
     .eq('organization_id', orgId)
     .in('id', ids);
   if (error) throw mapSupabaseError(error);
-  return (data ?? []).map((r) => ({ id: r.id, unitPrice: r.unit_price === null ? null : Number(r.unit_price), unit: r.unit }));
+  return (data ?? []).map((r) => ({ id: r.id, name: r.name, unitPrice: r.unit_price === null ? null : Number(r.unit_price), unit: r.unit }));
 }
 
-export interface LastOrderPriceRow {
+// ---------------------------------------------------------------------------
+// ADR 007 (069) — Registro prezzi: scrittura solo via RPC, letture con RLS.
+// ---------------------------------------------------------------------------
+
+export async function recordIngredientPrice(params: {
   ingredientProductId: string;
-  orderId: string;
-  orderDate: string;
-  orderCreatedAt: string;
-  supplierId: string;
-  unitPriceSnapshot: number;
-  lineUnit: string;
+  unitPrice: number;
+  unit: UnitOfMeasure;
+  source: IngredientPriceSource;
+  sourceId?: string | null;
+  notes?: string | null;
+}): Promise<string> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('record_ingredient_price', {
+    p_ingredient_product_id: params.ingredientProductId,
+    p_unit_price: params.unitPrice,
+    p_unit: params.unit,
+    p_source: params.source,
+    p_source_id: params.sourceId ?? null,
+    p_notes: params.notes ?? null,
+  });
+  if (error) throw mapSupabaseError(error);
+  return data as string;
 }
 
-/**
- * Per ogni ingrediente, la riga d'ordine PIÙ RECENTE con prezzo (ordini inviati,
- * confermati, parziali o ricevuti: le bozze e gli annullati non sono un fatto).
- * «Più recente» = data ordine, poi creazione.
- */
-export async function listLastOrderPrices(orgId: string, ids: string[]): Promise<Map<string, LastOrderPriceRow>> {
-  const out = new Map<string, LastOrderPriceRow>();
+export interface PriceEventRow {
+  id: string;
+  seq: number;
+  ingredientProductId: string;
+  unitPrice: number;
+  unit: UnitOfMeasure;
+  source: IngredientPriceSource;
+  sourceId: string | null;
+  recordedAt: string;
+  recordedBy: string | null;
+  notes: string | null;
+}
+
+const EVENT_COLS = 'id, seq, ingredient_product_id, unit_price, unit, source, source_id, recorded_at, recorded_by, notes';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function toPriceEvent(r: any): PriceEventRow {
+  return {
+    id: r.id, seq: Number(r.seq), ingredientProductId: r.ingredient_product_id,
+    unitPrice: Number(r.unit_price), unit: r.unit, source: r.source, sourceId: r.source_id,
+    recordedAt: r.recorded_at, recordedBy: r.recorded_by, notes: r.notes,
+  };
+}
+
+/** Ultimo evento (seq più alto) per ogni ingrediente. */
+export async function listLatestPriceEvents(orgId: string, ids: string[]): Promise<Map<string, PriceEventRow>> {
+  const out = new Map<string, PriceEventRow>();
   if (ids.length === 0) return out;
   const supabase = await createClient();
   const { data, error } = await supabase
-    .from('order_line_items')
-    .select('ingredient_product_id, unit, unit_price_snapshot, purchase_order_id, purchase_orders!inner(organization_id, status, order_date, created_at, supplier_id)')
-    .eq('purchase_orders.organization_id', orgId)
-    .in('purchase_orders.status', ['sent', 'confirmed', 'partial', 'received'])
+    .from('ingredient_price_events')
+    .select(EVENT_COLS)
+    .eq('organization_id', orgId)
     .in('ingredient_product_id', ids)
-    .not('unit_price_snapshot', 'is', null)
+    .order('seq', { ascending: false })
     .limit(5000);
   if (error) throw mapSupabaseError(error);
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  for (const r of (data ?? []) as any[]) {
-    const po = Array.isArray(r.purchase_orders) ? r.purchase_orders[0] : r.purchase_orders;
-    if (!po) continue;
-    const row: LastOrderPriceRow = {
-      ingredientProductId: r.ingredient_product_id, orderId: r.purchase_order_id,
-      orderDate: po.order_date, orderCreatedAt: po.created_at, supplierId: po.supplier_id,
-      unitPriceSnapshot: Number(r.unit_price_snapshot), lineUnit: r.unit,
-    };
-    const prev = out.get(row.ingredientProductId);
-    if (!prev || `${row.orderDate}|${row.orderCreatedAt}` > `${prev.orderDate}|${prev.orderCreatedAt}`) {
-      out.set(row.ingredientProductId, row);
-    }
+  for (const r of data ?? []) {
+    const e = toPriceEvent(r);
+    if (!out.has(e.ingredientProductId)) out.set(e.ingredientProductId, e);
   }
   return out;
 }
 
-export interface ActivePriceListRow {
-  ingredientProductId: string; supplierId: string; unitPrice: number; unit: string; validFrom: string;
-}
-
-export async function listActivePriceListFor(orgId: string, ids: string[]): Promise<ActivePriceListRow[]> {
-  if (ids.length === 0) return [];
+/** Storico di un ingrediente, dal più recente. */
+export async function listPriceEvents(orgId: string, ingredientId: string, limit: number): Promise<PriceEventRow[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
-    .from('supplier_price_list')
-    .select('ingredient_product_id, supplier_id, unit_price, unit, valid_from')
+    .from('ingredient_price_events')
+    .select(EVENT_COLS)
     .eq('organization_id', orgId)
-    .eq('is_active', true)
-    .in('ingredient_product_id', ids);
+    .eq('ingredient_product_id', ingredientId)
+    .order('seq', { ascending: false })
+    .limit(limit);
   if (error) throw mapSupabaseError(error);
-  return (data ?? []).map((r) => ({
-    ingredientProductId: r.ingredient_product_id, supplierId: r.supplier_id,
-    unitPrice: Number(r.unit_price), unit: r.unit, validFrom: r.valid_from,
-  }));
+  return (data ?? []).map(toPriceEvent);
+}
+
+/** Righe di fattura già applicate (eventi `invoice` con source_id = riga). */
+export async function listAppliedInvoiceLineIds(orgId: string, lineIds: string[]): Promise<Set<string>> {
+  if (lineIds.length === 0) return new Set();
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('ingredient_price_events')
+    .select('source_id')
+    .eq('organization_id', orgId)
+    .eq('source', 'invoice')
+    .in('source_id', lineIds);
+  if (error) throw mapSupabaseError(error);
+  return new Set((data ?? []).map((r) => r.source_id).filter((x): x is string => !!x));
+}
+
+export interface InvoiceLineRef { lineId: string; documentId: string; number: string | null; date: string }
+
+/** Righe di fattura → documento (solo documenti dell'org). */
+export async function resolveInvoiceLines(orgId: string, lineIds: string[]): Promise<Map<string, InvoiceLineRef>> {
+  const out = new Map<string, InvoiceLineRef>();
+  if (lineIds.length === 0) return out;
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('document_line_items')
+    .select('id, document_id, commercial_documents!inner(organization_id, document_number, document_date)')
+    .eq('commercial_documents.organization_id', orgId)
+    .in('id', lineIds);
+  if (error) throw mapSupabaseError(error);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  for (const r of (data ?? []) as any[]) {
+    const d = Array.isArray(r.commercial_documents) ? r.commercial_documents[0] : r.commercial_documents;
+    if (!d) continue;
+    out.set(r.id, { lineId: r.id, documentId: r.document_id, number: d.document_number, date: d.document_date });
+  }
+  return out;
+}
+
+export interface OrderRef { orderId: string; orderDate: string; supplierId: string | null }
+
+export async function resolveOrders(orgId: string, orderIds: string[]): Promise<Map<string, OrderRef>> {
+  const out = new Map<string, OrderRef>();
+  if (orderIds.length === 0) return out;
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('purchase_orders')
+    .select('id, order_date, supplier_id')
+    .eq('organization_id', orgId)
+    .in('id', orderIds);
+  if (error) throw mapSupabaseError(error);
+  for (const r of data ?? []) out.set(r.id, { orderId: r.id, orderDate: r.order_date, supplierId: r.supplier_id });
+  return out;
+}
+
+/** Ruolo dei membri dell'org (per dire «dal titolare» senza inventare nomi). */
+export async function listMemberRoles(orgId: string): Promise<Map<string, OrgRole>> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from('org_members').select('user_id, role').eq('organization_id', orgId);
+  if (error) throw mapSupabaseError(error);
+  return new Map((data ?? []).map((m) => [m.user_id, m.role]));
 }
 
 export async function listSupplierNames(orgId: string, ids: string[]): Promise<Map<string, string>> {

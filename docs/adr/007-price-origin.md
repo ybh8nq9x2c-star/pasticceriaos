@@ -1,8 +1,9 @@
 # ADR 007 — Origine del prezzo dell'ingrediente
 
-**Data:** 2026-11-26 · **Stato:** **proposto**, da approvare dall'utente · **Area:** catalog / documents / SQL
+**Data:** 2026-11-26 · **Stato:** **approvato e implementato (opzione B, migration 069)** — approvato dall'utente il 2026-11-27 · **Area:** catalog / documents / SQL
 **Origine:** remediation UX V4 «Provenienza del numero» (PB-03, UX-16; `UX_REMEDIATION_REPORT.md` V0.5 punto 4)
-**Schema:** **non implementato**. Questo ADR descrive opzioni e raccomandazione; nessuna migration è stata scritta.
+**Schema:** `supabase/migrations_v2/069_ingredient_price_events.sql`. Test: `supabase/tests/ingredient_price_events.test.sql`.
+Le sezioni «Contesto» e «Opzioni» descrivono lo stato **prima** della 069; la decisione e l'implementazione sono in fondo.
 
 ## Contesto
 
@@ -114,3 +115,84 @@ Da decidere con l'utente:
 - `scripts/db/chain.sh` (`CHAIN`) e `scripts/db/local.sh` (`SUITE`) aggiornati.
 - `lib/database.types.ts` aggiornato a mano (tabella ed enum).
 - Il commento 003 su `unit_price` va corretto nella nuova migration (`comment on column`).
+
+## Decisione (2026-11-27)
+
+L'utente ha approvato:
+
+1. **Opzione B**: registro append-only `ingredient_price_events`, cache come proiezione.
+2. **Fattura verificata: il prezzo è PROPOSTO, l'utente applica.** Niente più scrittura automatica dopo la
+   verifica: il documento mostra «Applica i N prezzi della fattura» con il prima/dopo per riga.
+3. **Listino**: non scrive la cache, come prima.
+4. **Backfill onesto**: un evento `unknown` per ingrediente con prezzo, `recorded_at` = migration, nessuno
+   storico ricostruito dagli snapshot d'ordine.
+
+## Implementazione (migration 069)
+
+**SQL** (`069_ingredient_price_events.sql`, registrata in `CHAIN` dopo la 068):
+
+- Tipo `ingredient_price_source` (`manual | invoice | order_receipt | price_list | import | unknown`).
+- Tabella `ingredient_price_events` (`seq` identity per l'ordine totale, FK composita
+  `(organization_id, ingredient_product_id)` → `ingredient_products (organization_id, id)`, vincolo nuovo
+  `ingredient_products_org_id_key`). RLS: solo SELECT per org; `insert/update/delete/truncate` revocati a
+  `anon`, `authenticated`, `service_role`. Indice unico parziale: una riga di fattura si applica una volta.
+- **Proiezione** `trg_ingredient_price_projection` (AFTER INSERT, definer): `unit_price` = prezzo
+  dell'evento ÷ `unit_conversion_factor(evento, prodotto)`, arrotondato a 4 decimali; **P0212** se non
+  convertibile. «Ultimo evento» = `seq` più alto (non `recorded_at`, uguale in tutta la transazione); la
+  funzione interna blocca la riga del prodotto prima dell'insert, così l'ordine di `seq` coincide con
+  l'ordine di proiezione anche con transazioni concorrenti.
+- **Guard** `trg_ingredient_price_guard` (BEFORE INSERT/UPDATE su `ingredient_products`), **più stretto
+  della 058**: `unit_price` cambia solo dentro la proiezione (flag di transazione impostato dal trigger
+  definer), per **qualunque** writer, client, RPC definer o service role (**P0214**). Il client non inserisce
+  prodotti con prezzo. Un writer di sistema (seed, service role) sì: `trg_ingredient_price_seed_event` lo
+  registra come evento `unknown`, così ogni prezzo non nullo ha un evento. Cambio di `unit`: il guard
+  riproietta l'ultimo evento nella nuova unità (NULL se non convertibile: «Prezzo da inserire»).
+- **RPC** `record_ingredient_price(p_ingredient_product_id, p_unit_price, p_unit, p_source, p_source_id,
+  p_notes)` (definer): utente e org (P0001/P0043), viewer escluso (**P0050**), ingrediente dell'org
+  (**P0045**), fonti dal client solo `manual | invoice | import` (**P0216**), prezzo ≥ 0 (**P0217**).
+  `invoice` richiede la riga di una fattura `matched` dell'org con stesso ingrediente, prezzo e unità
+  (**P0215**) ed è idempotente per riga. Solo `invoice` ha `source_id`.
+- Funzione interna `record_ingredient_price_event(...)` (execute a nessun ruolo client): usata dalla RPC e
+  dalle ricezioni.
+- `receive_marketplace_order` v3 (da 053): il prodotto creato nasce senza prezzo; il prezzo della riga
+  diventa un evento `order_receipt` (`source_id` = PO specchio) nell'unità della riga, convertito dalla
+  proiezione. `receive_purchase_order` (037, deprecata, execute revocato in 048) fa lo stesso, così il guard
+  non ha eccezioni.
+- Backfill: `backfill_ingredient_price_events()` (idempotente, non esposta) eseguita dalla migration prima
+  del trigger di proiezione.
+- `comment on column ingredient_products.unit_price` corretto: è una proiezione.
+
+`source_id` per fonte: `invoice` → `document_line_items.id`; `order_receipt` → `purchase_orders.id`;
+`manual`, `import`, `unknown` → NULL.
+
+**App**:
+
+| Write-path | Prima | Ora |
+|---|---|---|
+| Creazione ingrediente (`catalog.createIngredient`) | insert con `unit_price` | insert senza prezzo + RPC `manual` (o `import`) |
+| Modifica ingrediente (`catalog.updateIngredient`) | update `unit_price` | patch senza prezzo; se il prezzo cambia, RPC `manual` (dopo l'eventuale cambio di unità). Un prezzo registrato non si cancella |
+| «Completa il costo» (V6, `completeRecipeCost`) | `updateIngredient` | idem: evento `manual` |
+| Import ricette (`recipe-import`) | nessun prezzo | nessun prezzo (passa `source='import'` per il futuro) |
+| Verifica fattura (`documents.matchDocumentToOrder`) | update senza conversione di unità | **nessuna scrittura**: conta la proposta (`pricesToApply`) |
+| «Applica i N prezzi della fattura» (`documents.applyInvoicePrices`) | — | RPC `invoice`, `source_id` = riga; conversione nel DB |
+| Ricezione marketplace / storica | update della cache | evento `order_receipt` |
+| Listino | non scrive | non scrive |
+
+`lib/database.types.ts`: `unit_price` tolto da `Insert`/`Update` di `ingredient_products` (il typecheck
+trova un nuovo write-path diretto), tabella, enum e RPC aggiunti.
+
+**UI**: `priceOrigin` (`modules/catalog/price-origin.ts`) legge l'**ultimo evento**: «Da fattura n. 345 del
+12/11/2026 →» (link al documento, «Applicato dal titolare il …»), «Inserito a mano da te il …», «Da
+ricezione ordine del … (fornitore) →» con l'avvertenza che non è un prezzo da fattura, «Da import …», «Di
+origine non registrata (prima del registro)». Chi ha registrato si dice per ruolo («da te», «dal
+titolare»…): l'app non ha profili con nomi. La scheda ingrediente (`#prezzo`) mostra lo **storico prezzi**,
+solo dagli eventi. Il documento verificato mostra `InvoicePricesPanel` (prima/dopo nell'unità
+dell'ingrediente, righe già applicate, non convertibili o superate da una riga successiva).
+
+**Fuori scope / residui**: la ricezione engine (`complete_purchase_receipt`) continua a non aggiornare il
+prezzo, come prima. «Ultimo prezzo» di Analisi resta il prezzo della riga d'ordine. Gli ordini in bozza
+copiano ancora il prezzo dell'anagrafica nello snapshot (non è più un problema di origine: l'origine non si
+deduce più dagli snapshot).
+
+**Rollout**: 066 → 067 → 068 → **069** prima del deploy dell'app (`supabase/migrations_v2/PRODUCTION_ROLLOUT.md`
+§10). Un'app vecchia contro un DB con la 069 fallisce sulle scritture di prezzo (P0214), non le perde in silenzio.

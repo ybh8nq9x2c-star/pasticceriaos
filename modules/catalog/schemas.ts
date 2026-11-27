@@ -130,6 +130,26 @@ export const completeRecipeCostSchema = z
     message: 'Niente da salvare',
   });
 
+// ---------------------------------------------------------------------------
+// ADR 007 (069) — registrazione di un prezzo (RPC record_ingredient_price).
+// Fonti ammesse dal client: manual, invoice (riga di fattura verificata), import.
+// ---------------------------------------------------------------------------
+
+export const recordPriceSchema = z
+  .object({
+    ingredientProductId: z.string().uuid('ID ingrediente non valido'),
+    unitPrice: z.number().finite().min(0, 'Il prezzo non può essere negativo'),
+    unit: z.enum(UNITS),
+    source: z.enum(['manual', 'invoice', 'import']),
+    sourceId: z.string().uuid().nullish(),
+    notes: z.string().trim().max(500).nullish(),
+  })
+  .refine((v) => (v.source === 'invoice') === !!v.sourceId, {
+    message: 'Solo un prezzo da fattura ha (e richiede) la riga del documento',
+  });
+
+export type RecordPriceInput = z.infer<typeof recordPriceSchema>;
+
 export type CreateSupplierInput    = z.infer<typeof createSupplierSchema>;
 export type UpdateSupplierInput    = z.infer<typeof updateSupplierSchema>;
 export type CreateIngredientInput  = z.infer<typeof createIngredientSchema>;

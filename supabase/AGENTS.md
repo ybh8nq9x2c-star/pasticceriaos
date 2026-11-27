@@ -33,7 +33,8 @@ con check `current_organization_id()` esplicito. Inventario delle RPC che muovon
 |-----|------|---------|
 | `receive_purchase_order` | 019 | ⚠️ DEPRECATA (execute revocato): ricezione solo via engine 035 |
 | `complete_production_plan` | 019→**060 (v5)** | −materie prime (1 movimento/ingrediente) + **consumo FEFO dei lotti** collegato al movimento + finiti; righe non scaricabili **dichiarate** in `production_plans.completion_report`; ritorna l'esito jsonb |
-| `receive_marketplace_order` | 023 | Ordine marketplace consegnato → PO specchio + movimenti (idempotente) |
+| `receive_marketplace_order` | 023→053→**069** | Ordine marketplace consegnato → PO specchio + movimenti (idempotente); prezzo = evento `order_receipt` (069) |
+| `record_ingredient_price` | **069** | Unico write-path client del prezzo ingrediente (ADR 007): registro `ingredient_price_events` → proiezione `ingredient_products.unit_price` (guard P0214) |
 | `complete_purchase_receipt` | 035→061→**068** | **Goods Receipt Engine**: movimenti incrementali idempotenti + lotti; eccedenza P0046 (061); stato per riga d'ordine con lotti multipli (068, ADR 006) |
 | `quick_produce` | 063 | Produzione rapida sul piano del giorno (find-or-create), infornate postate subito (`posted_batch_count`); il completamento non le riscarica |
 | `post_production_items` (interna) | 063→**066** | Corpo unico di completamento e rapida: FEFO **senza lotti scaduti** (giorno Europe/Rome), `expired_lots_skipped` nell'esito v7. Il preflight app (`modules/production/preflight.ts`) replica le regole: se cambi una, cambia l'altra |

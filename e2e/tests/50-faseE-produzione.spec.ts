@@ -143,8 +143,9 @@ test('E34 · drill-down analisi → ricetta → ingrediente → origine del prez
   await page.locator('a[href*="/ingredients/"][href$="#prezzo"]').first().click();
   const origin = page.getByTestId('ingredient-price-origin');
   await expect(origin).toBeVisible();
-  await expect(origin.getByTestId('price-origin')).toContainText(/Ultimo prezzo registrato da ordine|Coincide con il listino|inserito a mano|Prezzo da inserire|non disponibile/);
-  await expect(origin).not.toContainText(/fattura verificata/);
+  // ADR 007 (069): origine = ultimo evento del registro prezzi; storico dagli eventi.
+  await expect(origin.getByTestId('price-origin').first()).toContainText(/Da fattura|Inserito a mano|Da ricezione ordine|Da import|origine non registrata|Prezzo da inserire|non disponibile/);
+  await expect(origin.getByTestId('price-history').or(origin.getByTestId('price-history-empty')).or(origin.getByTestId('price-history-unavailable'))).toBeVisible();
   await snap(page, 'E-origine-prezzo');
 });
 

@@ -113,11 +113,13 @@ export function IngredientEditForm({
               <input
                 name="unitPrice"
                 type="number"
-                step="0.01"
+                step="any"
                 min="0"
                 defaultValue={ingredient.unitPrice ?? ''}
                 className={fieldClass}
               />
+              {/* ADR 007: cambiarlo registra un evento «inserito a mano»; il precedente resta nello storico. */}
+              <p className="mt-1 text-xs text-ink-muted">Se lo cambi, risulterà «inserito a mano»; il prezzo di prima resta nello storico.</p>
             </div>
           </div>
 

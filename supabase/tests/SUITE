@@ -19,3 +19,4 @@ dispatch_retry_nightly_check.test.sql
 fefo_expired_lots.test.sql
 request_key_idempotency.test.sql
 receipt_lot_lines.test.sql
+ingredient_price_events.test.sql

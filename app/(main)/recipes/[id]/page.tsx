@@ -2,9 +2,10 @@
 // app/(main)/recipes/[id]/page.tsx
 // Dettaglio ricetta con FOOD COST REALE — Server Component.
 // Costi da v_recipe_cost_breakdown / v_recipe_costs: prezzo CORRENTE in
-// anagrafica di ogni ingrediente (una cache, 003). V4: ogni riga dichiara il
-// prezzo usato, la sua unità e la sua origine (ordine, listino o «non
-// registrata») e porta alla scheda ingrediente → ordine. Nessuno storico.
+// anagrafica di ogni ingrediente (proiezione del registro prezzi, 069). V4 →
+// ADR 007: ogni riga dichiara il prezzo usato, la sua unità e la sua origine
+// (ultimo evento: fattura, a mano, ricezione ordine, «non registrata») e porta
+// alla scheda ingrediente, dove c'è lo storico dagli eventi.
 // V6: lo stato del costo viene da `modules/reporting/cost-status.ts`: «Costo
 // incompleto: N ingredienti senza prezzo» (mai uno 0 implicito), «margine stimato
 // sugli ingredienti» con le esclusioni, e «Completa il costo →».

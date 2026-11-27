@@ -53,10 +53,11 @@ export async function runMatchingAction(
     revalidatePath(`/documents/${documentId}`);
     revalidatePath('/documents');
     revalidatePath('/dashboard');
-    // P1-F: mostra il VALORE prodotto dalla verifica, non solo lo stato.
+    // P1-F: mostra il VALORE prodotto dalla verifica. ADR 007: i prezzi della
+    // fattura sono PROPOSTI, non scritti: l'utente li applica dal documento.
     const priceNote =
-      result.pricesUpdated > 0
-        ? ` Prezzi d'acquisto aggiornati per ${result.pricesUpdated} ingredient${result.pricesUpdated === 1 ? 'e' : 'i'}: il food cost ora usa i prezzi veri.`
+      result.pricesToApply > 0
+        ? ` ${result.pricesToApply === 1 ? 'C\'è 1 prezzo' : `Ci sono ${result.pricesToApply} prezzi`} della fattura da applicare agli ingredienti: controlla il prima/dopo qui sotto.`
         : '';
     return {
       status: 'success',
@@ -112,4 +113,34 @@ export async function supplierUploadDocumentAction(
   }
   revalidatePath('/supplier/orders');
   return { status: 'success', message: 'Documento inviato al cliente.' };
+}
+
+/** ADR 007: applica i prezzi proposti da una fattura verificata (eventi `invoice`). */
+export async function applyInvoicePricesAction(
+  documentId: string,
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    const lineIds = formData.getAll('lineId').map(String);
+    const result = await service.applyInvoicePrices(documentId, lineIds.length > 0 ? lineIds : undefined);
+    revalidatePath(`/documents/${documentId}`);
+    revalidatePath('/ingredients');
+    revalidatePath('/recipes');
+    revalidatePath('/analytics');
+    if (result.failed.length > 0) {
+      return {
+        status: 'error',
+        error: `Applicati ${result.applied}. Non applicati: ${result.failed.map((f) => `${f.name} (${f.reason})`).join('; ')}. Riprova: quelli già applicati non si duplicano.`,
+      };
+    }
+    return {
+      status: 'success',
+      message: result.applied === 1
+        ? 'Prezzo applicato: l\'ingrediente ora dice «da fattura».'
+        : `${result.applied} prezzi applicati: gli ingredienti ora dicono «da fattura».`,
+    };
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
 }

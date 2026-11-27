@@ -7,11 +7,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getDocument } from '@/modules/documents/service';
+import { getDocument, getInvoicePriceProposal } from '@/modules/documents/service';
 import { listOrders } from '@/modules/ordering/service';
 import { getDocumentSignedUrl } from '@/lib/storage';
 import { resolveAnomalyAction, archiveDocumentAction } from '@/modules/documents/actions';
 import { MatchPanel } from './MatchPanel';
+import { InvoicePricesPanel } from './InvoicePricesPanel';
+import { isPriceProposalEligible } from '@/modules/documents/invoice-prices';
 import { DocumentFactTag } from '@/components/documents/DocumentFactTag';
 import {
   DOCUMENT_TYPE_LABELS,
@@ -43,6 +45,10 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
     : [];
 
   const openAnomalies = doc.anomalies.filter((a) => !a.resolved);
+  // ADR 007: fattura verificata → prezzi PROPOSTI (best-effort: null = non leggibile).
+  const priceProposal = isPriceProposalEligible(doc.documentType, doc.documentStatus)
+    ? await getInvoicePriceProposal(doc.id).catch(() => null)
+    : undefined;
   const documentId = doc.id;
 
   // Signed URL generata server-side (1h): lo storage_path non arriva al client.
@@ -161,6 +167,15 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
             </table>
             </div>
           </div>
+
+          {/* ADR 007 — Prezzi della fattura verificata: proposti, l'utente applica */}
+          {priceProposal === null && (
+            <div className="bg-surface-2 rounded-2xl border border-border p-5" data-testid="invoice-prices">
+              <h2 className="font-semibold text-[15px] text-ink">Prezzi della fattura</h2>
+              <p className="mt-1 text-sm text-warning-strong">Proposta non disponibile · i prezzi degli ingredienti non si leggono in questo momento</p>
+            </div>
+          )}
+          {priceProposal && <InvoicePricesPanel documentId={doc.id} proposal={priceProposal} />}
 
           {/* Anomalie */}
           {doc.anomalies.length > 0 && (

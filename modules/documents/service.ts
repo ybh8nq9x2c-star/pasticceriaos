@@ -1,19 +1,24 @@
 // =============================================================================
 // modules/documents/service.ts
 // Business logic ciclo documentale: creazione, matching documento↔ordine,
-// anomalie, aggiornamento prezzi da fattura verificata.
+// anomalie, PROPOSTA dei prezzi da fattura verificata (ADR 007: l'utente applica).
 // =============================================================================
 
 import { requireOrgId } from '@/modules/identity/service';
 import { requireSupplierSession } from '@/modules/identity/workspace';
 import { createClient } from '@/lib/supabase/server';
 import { uploadCommercialDocument } from '@/lib/storage';
-import { AuthError, BusinessRuleError, NotFoundError, mapSupabaseError } from '@/lib/errors';
+import { AuthError, BusinessRuleError, NotFoundError, mapSupabaseError, getErrorMessage } from '@/lib/errors';
+import { z } from 'zod';
+import { getPriceHeads, listAppliedInvoiceLines, recordIngredientPrice } from '@/modules/catalog/service';
+import {
+  isPriceProposalEligible, proposeInvoicePrices, type InvoicePriceProposal,
+} from './invoice-prices';
 import * as repo from './repository';
 import { normalizeName } from './matching';
 import { createDocumentSchema, supplierUploadSchema, resolveAnomalySchema } from './schemas';
 import type { CommercialDocument, DocumentListItem } from './types';
-import type { AnomalyType } from '@/lib/database.types';
+import type { AnomalyType, UnitOfMeasure } from '@/lib/database.types';
 
 const QTY_EPSILON = 0.001;
 /** Soglia anomalia prezzo: 1% del prezzo ordinato, minimo 1 centesimo. */
@@ -99,7 +104,7 @@ interface OrderLineRow {
 export async function matchDocumentToOrder(
   documentId: string,
   purchaseOrderId?: string,
-): Promise<{ status: 'matched' | 'anomaly'; anomaliesCount: number; pricesUpdated: number }> {
+): Promise<{ status: 'matched' | 'anomaly'; anomaliesCount: number; pricesToApply: number }> {
   const orgId = await requireOrgId();
   const doc = await repo.getDocumentById(documentId);
   if (doc.organizationId !== orgId) throw new NotFoundError('Documento');
@@ -269,25 +274,81 @@ export async function matchDocumentToOrder(
     matchedAt: status === 'matched' ? now : null,
   });
 
-  // Fattura verificata senza anomalie -> i prezzi fattura diventano i prezzi
-  // correnti degli ingredienti (source of truth della cache prezzo).
-  // P1-F: il beneficio della verifica deve essere VISIBILE — contiamo i prezzi
-  // aggiornati e li restituiamo alla UI ("i 2 minuti spesi valgono").
-  let pricesUpdated = 0;
+  // ADR 007 (069, decisione 2): la fattura verificata senza anomalie NON scrive
+  // più il prezzo degli ingredienti. Lo PROPONE: la pagina del documento mostra
+  // «Applica i N prezzi della fattura» con il prima/dopo per riga, e
+  // applyInvoicePrices registra gli eventi `invoice`. Qui si conta solo la proposta
+  // (il beneficio della verifica resta visibile: P1-F).
+  let pricesToApply = 0;
   if (status === 'matched' && doc.documentType === 'invoice') {
-    for (const line of doc.lines) {
-      if (line.unitPrice !== null && line.ingredientProductId) {
-        const { error: priceErr } = await supabase
-          .from('ingredient_products')
-          .update({ unit_price: line.unitPrice })
-          .eq('id', line.ingredientProductId);
-        if (priceErr) throw mapSupabaseError(priceErr);
-        pricesUpdated += 1;
-      }
-    }
+    const proposal = await getInvoicePriceProposal(documentId).catch(() => null);
+    pricesToApply = proposal?.toApply ?? 0;
   }
 
-  return { status, anomaliesCount: anomalies.length, pricesUpdated };
+  return { status, anomaliesCount: anomalies.length, pricesToApply };
+}
+
+// ---------------------------------------------------------------------------
+// Prezzi da fattura verificata: proposta e applicazione (ADR 007, decisione 2)
+// ---------------------------------------------------------------------------
+
+export async function getInvoicePriceProposal(documentId: string): Promise<InvoicePriceProposal> {
+  const doc = await getDocument(documentId);
+  if (!isPriceProposalEligible(doc.documentType, doc.documentStatus)) {
+    return { eligible: false, rows: [], toApply: 0 };
+  }
+  const ingredientIds = [...new Set(doc.lines.map((l) => l.ingredientProductId).filter((x): x is string => !!x))];
+  const [heads, applied] = await Promise.all([
+    getPriceHeads(ingredientIds),
+    listAppliedInvoiceLines(doc.lines.map((l) => l.id)),
+  ]);
+  return proposeInvoicePrices({
+    documentType: doc.documentType,
+    documentStatus: doc.documentStatus,
+    lines: doc.lines.map((l) => ({
+      id: l.id, ingredientProductId: l.ingredientProductId, description: l.description,
+      unitPrice: l.unitPrice === null ? null : Number(l.unitPrice), unit: l.unit,
+    })),
+    ingredients: new Map([...heads].map(([id, h]) => [id, {
+      name: h.name, unit: h.unit as UnitOfMeasure, unitPrice: h.unitPrice,
+    }])),
+    appliedLineIds: applied,
+  });
+}
+
+export interface ApplyInvoicePricesResult {
+  applied: number;
+  failed: { lineId: string; name: string; reason: string }[];
+}
+
+/**
+ * Applica le righe proposte (tutte, o quelle indicate) come eventi `invoice`.
+ * Ogni riga è un evento indipendente e idempotente (la RPC restituisce lo
+ * stesso evento per una riga già applicata): un errore a metà si ritenta.
+ */
+export async function applyInvoicePrices(documentId: string, rawLineIds?: unknown): Promise<ApplyInvoicePricesResult> {
+  const only = rawLineIds === undefined ? null : new Set(z.array(z.string().uuid()).max(500).parse(rawLineIds));
+  const proposal = await getInvoicePriceProposal(documentId);
+  if (!proposal.eligible) {
+    throw new BusinessRuleError('I prezzi si applicano solo da una fattura verificata.');
+  }
+  const rows = proposal.rows.filter((r) => r.status === 'apply' && (only === null || only.has(r.lineId)));
+  const result: ApplyInvoicePricesResult = { applied: 0, failed: [] };
+  for (const r of rows) {
+    try {
+      await recordIngredientPrice({
+        ingredientProductId: r.ingredientProductId,
+        unitPrice: r.invoicePrice,
+        unit: r.invoiceUnit,
+        source: 'invoice',
+        sourceId: r.lineId,
+      });
+      result.applied++;
+    } catch (err) {
+      result.failed.push({ lineId: r.lineId, name: r.ingredientName, reason: getErrorMessage(err) });
+    }
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------

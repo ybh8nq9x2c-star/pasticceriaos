@@ -245,12 +245,13 @@ reviewer e mantenuta breve.
 
 ---
 
-## 10. Migration della remediation UX (066 → 067 → 068) — prima del deploy
+## 10. Migration della remediation UX (066 → 067 → 068 → 069) — prima del deploy
 
 Stesse regole di questo runbook: nessuna mutazione in produzione senza **GO esplicito** dell'owner.
-Le tre migration sono `create or replace` di funzioni esistenti (più l'overload della 067): nessun
-cambio di schema distruttivo, nessun backfill. Vanno applicate **in quest'ordine e prima del deploy**
-del codice del branch che le usa:
+Le 066–068 sono `create or replace` di funzioni esistenti (più l'overload della 067): nessun cambio di
+schema distruttivo, nessun backfill. La **069** è additiva (tabella, tipo, trigger, RPC) ma **cambia il
+write-path del prezzo** e fa un backfill. Vanno applicate **in quest'ordine e prima del deploy** del
+codice del branch che le usa:
 
 1. `066_fefo_skip_expired_lots.sql` — `post_production_items`: FEFO senza lotti scaduti (V5).
 2. `067_request_key_plan_booking.sql` — overload con `p_request_key` di `save_production_plan` /
@@ -258,14 +259,30 @@ del codice del branch che le usa:
 3. `068_receipt_status_per_order_line.sql` — `complete_purchase_receipt` v4: stato del ricevimento
    per riga d'ordine con lotti multipli (ADR 006). Stessa firma: il codice live continua a funzionare
    anche prima del deploy; l'anteprima UI (`computeReceiptStatus`) è allineata nel codice nuovo.
+4. `069_ingredient_price_events.sql` — registro prezzi append-only (ADR 007, opzione B):
+   `ingredient_products.unit_price` diventa proiezione, guard P0214 su ogni scrittura diretta del
+   prezzo, RPC `record_ingredient_price`, `receive_marketplace_order` v3, backfill di **un** evento
+   `unknown` per ingrediente con prezzo. **Deploy dell'app subito dopo l'apply**: tra apply e deploy il
+   codice live riceve P0214 quando l'utente cambia un prezzo o verifica una fattura (errore visibile,
+   nessun dato perso; la verifica fattura del codice vecchio fallisce dopo aver salvato lo stato del
+   documento). La ricezione marketplace continua a funzionare (stessa firma).
 
 Verifica post-apply (read-only):
 
 ```sql
 select obj_description('public.complete_purchase_receipt(uuid)'::regprocedure);  -- inizia con 'v4 (068, ADR 006)'
+-- 069: ogni prezzo non nullo ha un evento (atteso 0)
+select count(*) from ingredient_products ip
+ where ip.unit_price is not null
+   and not exists (select 1 from ingredient_price_events e where e.ingredient_product_id = ip.id);
+select source, count(*) from ingredient_price_events group by 1;          -- subito dopo l'apply: solo 'unknown'
 ```
 
 Test di regressione (DB locale usa-e-getta, mai prod): `bash scripts/db/local.sh all`
-(`receipt_lot_lines.test.sql`, `fefo_expired_lots.test.sql`, `request_key_idempotency.test.sql`).
+(`receipt_lot_lines.test.sql`, `fefo_expired_lots.test.sql`, `request_key_idempotency.test.sql`,
+`ingredient_price_events.test.sql`).
 Rollback della 068: riapplicare la sola sezione 3 di `061_partial_receipts_coherence.sql`
 (`complete_purchase_receipt` v3); nessun dato da ripristinare (cambia solo il calcolo dello stato).
+Rollback della 069 (solo emergenza, **perde il registro**): vedi l'intestazione del file (drop di trigger,
+funzioni, tabella e tipo; riapplicare `receive_marketplace_order` da 053 e `receive_purchase_order` da 037)
+e rideployare il codice precedente. `unit_price` resta com'era all'ultimo evento.

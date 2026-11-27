@@ -7,7 +7,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getIngredient, listSuppliers, getPriceOrigins } from '@/modules/catalog/service';
+import { getIngredient, listSuppliers, getPriceOrigins, getPriceHistory } from '@/modules/catalog/service';
 import { getLevelForIngredient, listMovementsWithSources } from '@/modules/inventory/service';
 import { movementTypeLabel } from '@/modules/inventory/answer';
 import { MovementSourceLink } from '@/components/inventory/MovementSourceLink';
@@ -36,7 +36,7 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
   }
   if (!ingredient) notFound();
 
-  const [suppliers, level, openLines, origins, recent] = await Promise.all([
+  const [suppliers, level, openLines, origins, recent, history] = await Promise.all([
     listSuppliers(),
     getLevelForIngredient(params.id),
     // V1 «Atteso»: best-effort, null = non disponibile (mai un falso zero).
@@ -44,6 +44,8 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
     // V4: origine del prezzo e fonti dei movimenti, best-effort (null = non disponibile).
     getPriceOrigins([params.id]).catch(() => null),
     listMovementsWithSources({ ingredient: params.id }, 5).catch(() => null),
+    // ADR 007: storico SOLO dagli eventi del registro prezzi (null = non leggibile).
+    getPriceHistory(params.id, 20).catch(() => null),
   ]);
   const origin = origins?.get(params.id) ?? null;
   const expected = openLines === null ? null : expectedStock(openLines, level?.unit ?? ingredient.unit);
@@ -71,7 +73,7 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
         canAdjust={session.role !== 'viewer'}
       />
 
-      {/* V4 — Provenienza: prezzo → origine → ordine/listino; movimento → fonte. */}
+      {/* V4 → ADR 007 — Provenienza: prezzo → ultimo evento del registro → fattura/ordine; storico dagli eventi. */}
       <section id="prezzo" className="mt-6 rounded-2xl border border-border bg-surface-2 p-5" data-testid="ingredient-price-origin">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-muted">Prezzo e origine</h2>
         <p className="mt-2 text-sm text-ink">
@@ -85,9 +87,38 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
           <p className="mt-1 text-xs text-warning-strong">Origine del prezzo non disponibile · la lettura non è riuscita</p>
         )}
         <p className="mt-2 text-xs text-ink-muted">
-          L&apos;app conserva solo il prezzo corrente: non c&apos;è uno storico dei prezzi dell&apos;anagrafica. I costi delle ricette
-          usano questo prezzo.
+          I costi delle ricette usano il prezzo corrente. Ogni cambio di prezzo resta registrato qui sotto con la sua origine.
         </p>
+
+        <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-ink-muted">Storico prezzi</h3>
+        {history === null ? (
+          <p className="mt-1 text-sm text-warning-strong" data-testid="price-history-unavailable">Storico non disponibile · il registro prezzi non si legge in questo momento</p>
+        ) : history.length === 0 ? (
+          <p className="mt-1 text-sm text-ink-muted" data-testid="price-history-empty">Nessun prezzo registrato.</p>
+        ) : (
+          <ul className="mt-1 divide-y divide-divider" data-testid="price-history">
+            {history.map((h, i) => (
+              <li key={h.id} className="flex items-start justify-between gap-3 py-2" data-testid="price-history-row" data-kind={h.origin.kind}>
+                <div className="min-w-0">
+                  <PriceOriginLine origin={h.origin} compact />
+                  <span className="block text-xs text-ink-muted">
+                    {new Date(h.recordedAt).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                    {i === 0 && ingredient.unitPrice !== null && ' · prezzo corrente'}
+                    {h.unit !== ingredient.unit && ` · registrato in ${UNIT_SHORT[h.unit]}`}
+                  </span>
+                </div>
+                <span className="shrink-0 font-mono tnum text-sm font-semibold text-ink">
+                  {h.productUnitPrice !== null
+                    ? `€${h.productUnitPrice.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}/${UNIT_SHORT[ingredient.unit]}`
+                    : `€${h.unitPrice.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}/${UNIT_SHORT[h.unit]}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {history !== null && history.length === 20 && (
+          <p className="mt-1 text-xs text-ink-muted">Mostrati gli ultimi 20 prezzi.</p>
+        )}
       </section>
 
       <section className="mt-4 rounded-2xl border border-border bg-surface-2 p-5" data-testid="ingredient-recent-movements">

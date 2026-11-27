@@ -191,8 +191,8 @@ function PricesStep({
         <p className="text-sm font-bold text-ink" data-testid="cost-incomplete-label">{costStateLabel(state)}</p>
         {missing.length > 0 && (
           <p className="text-xs text-ink-muted mt-0.5">
-            Scrivi quanto lo paghi, nell&apos;unità con cui lo compri. Il prezzo risulterà «inserito a mano»: puoi cambiarlo
-            quando arriva il prossimo ordine o la fattura.
+            Scrivi quanto lo paghi, nell&apos;unità con cui lo compri. Il prezzo risulterà «inserito a mano da te»: quando
+            verifichi la fattura potrai applicare il prezzo della fattura, e questo resterà nello storico.
           </p>
         )}
       </div>

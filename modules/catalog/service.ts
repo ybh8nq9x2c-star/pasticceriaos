@@ -4,7 +4,7 @@
 // Chiamato da actions.ts. Non conosce request/response.
 // =============================================================================
 
-import { requireOrgId } from '@/modules/identity/service';
+import { requireOrgId, requireSession } from '@/modules/identity/service';
 import { getErrorMessage, NotFoundError, BusinessRuleError } from '@/lib/errors';
 import { createClient } from '@/lib/supabase/server';
 import { isUnitConvertible } from '@/lib/units';
@@ -13,7 +13,10 @@ import { listConnectedSuppliers } from '@/modules/marketplace/service';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import * as repo from './repository';
 import { z } from 'zod';
-import { priceOrigin, type PriceOrigin } from './price-origin';
+import {
+  priceOrigin, priceHistory,
+  type PriceOrigin, type PriceEventFact, type PriceRecorder, type PriceHistoryRow,
+} from './price-origin';
 import {
   createSupplierSchema,
   updateSupplierSchema,
@@ -23,6 +26,7 @@ import {
   createRecipeSchema,
   updateRecipeSchema,
   completeRecipeCostSchema,
+  recordPriceSchema,
 } from './schemas';
 import type { Supplier, IngredientProduct, Recipe, RecipeListItem } from './types';
 import type {
@@ -101,15 +105,69 @@ export async function getIngredient(id: string): Promise<IngredientProduct> {
   return repo.getIngredientById(id);
 }
 
-export async function createIngredient(raw: unknown): Promise<IngredientProduct> {
+// Stesso prezzo a meno dell'arrotondamento di numeric(10,4).
+const PRICE_EPS = 0.00005;
+
+/**
+ * ADR 007 (069): il prezzo è un EVENTO del registro, non una colonna scrivibile.
+ * Il prodotto nasce senza prezzo; se il form ne porta uno, lo registriamo come
+ * «inserito a mano» (o «import») nell'unità del prodotto. Se la registrazione
+ * fallisce, il prodotto resta creato senza prezzo e l'errore lo dice.
+ */
+export async function createIngredient(raw: unknown, source: 'manual' | 'import' = 'manual'): Promise<IngredientProduct> {
   const orgId = await requireOrgId();
   const input: CreateIngredientInput = createIngredientSchema.parse(raw);
-  return repo.insertIngredient(orgId, input);
+  const created = await repo.insertIngredient(orgId, input);
+  if (input.unitPrice === null || input.unitPrice === undefined) return created;
+  try {
+    await repo.recordIngredientPrice({
+      ingredientProductId: created.id, unitPrice: input.unitPrice, unit: created.unit, source,
+    });
+  } catch (err) {
+    throw new BusinessRuleError(
+      `«${created.name}» è stato creato, ma il prezzo non è stato registrato: ${getErrorMessage(err)} Inseriscilo dalla scheda dell'ingrediente.`,
+    );
+  }
+  return repo.getIngredientById(created.id);
 }
 
+/**
+ * Aggiorna l'anagrafica (senza prezzo) e, se il prezzo passato è diverso da
+ * quello corrente, registra un evento «inserito a mano». Il prezzo si confronta
+ * DOPO l'eventuale cambio di unità (il DB riproietta l'ultimo evento).
+ * Un prezzo registrato non si cancella: lo storico è append-only.
+ */
 export async function updateIngredient(id: string, raw: unknown): Promise<IngredientProduct> {
   const input: UpdateIngredientInput = updateIngredientSchema.parse(raw);
-  return repo.patchIngredient(id, input);
+  const { unitPrice, ...fields } = input;
+  const updated = await repo.patchIngredient(id, fields);
+  if (unitPrice === undefined) return updated;
+  if (unitPrice === null) {
+    if (updated.unitPrice === null) return updated;
+    throw new BusinessRuleError(
+      'Un prezzo registrato non si cancella: scrivi il prezzo nuovo. Lo storico resta nella scheda dell\'ingrediente.',
+    );
+  }
+  if (updated.unitPrice !== null && Math.abs(Number(updated.unitPrice) - unitPrice) <= PRICE_EPS) return updated;
+  await repo.recordIngredientPrice({ ingredientProductId: id, unitPrice, unit: updated.unit, source: 'manual' });
+  return repo.getIngredientById(id);
+}
+
+/**
+ * Registra un prezzo (unico write-path: RPC record_ingredient_price). Per le
+ * fatture `sourceId` è la riga del documento verificato; la RPC lo controlla.
+ */
+export async function recordIngredientPrice(params: {
+  ingredientProductId: string;
+  unitPrice: number;
+  unit: UnitOfMeasure;
+  source: 'manual' | 'invoice' | 'import';
+  sourceId?: string | null;
+  notes?: string | null;
+}): Promise<string> {
+  await requireOrgId();
+  const p = recordPriceSchema.parse(params);
+  return repo.recordIngredientPrice(p);
 }
 
 export async function deactivateIngredient(id: string): Promise<IngredientProduct> {
@@ -242,11 +300,11 @@ export interface CompleteRecipeCostResult {
 /**
  * Scrive i prezzi mancanti degli ingredienti di UNA ricetta, e se passati resa e
  * prezzo di vendita, passando da updateIngredient / updateRecipe (stessi schemi,
- * stesso RLS). Non è una transazione: ogni prezzo è una riga indipendente e
+ * stesso RLS). Non è una transazione: ogni prezzo è un evento indipendente e
  * ridarlo uguale non cambia niente, quindi un errore a metà si ritenta.
- * Un prezzo scritto qui ha origine «inserito a mano» (V4, price-origin.ts):
- * nessun ordine o listino coincide per costruzione, salvo il caso raro di un
- * valore identico, che V4 dichiara come coincidenza.
+ * Un prezzo scritto qui è un evento `manual` del registro prezzi (ADR 007,
+ * 069): la ricetta lo mostra come «Inserito a mano da te il …». Ridare lo
+ * stesso prezzo non crea un evento nuovo (updateIngredient confronta).
  */
 export async function completeRecipeCost(recipeId: string, raw: unknown): Promise<CompleteRecipeCostResult> {
   await requireOrgId();
@@ -263,6 +321,7 @@ export async function completeRecipeCost(recipeId: string, raw: unknown): Promis
   const result: CompleteRecipeCostResult = { savedPrices: 0, failedPrices: [], recipeUpdated: false };
   for (const p of input.prices) {
     try {
+      // ADR 007: evento «inserito a mano» nell'unità del prodotto (registro prezzi).
       await updateIngredient(p.ingredientProductId, { unitPrice: String(p.unitPrice) });
       result.savedPrices++;
     } catch (err) {
@@ -356,13 +415,44 @@ export async function importPricesFromLastReceivedOrder(
 }
 
 // ---------------------------------------------------------------------------
-// V4 — Origine del prezzo (sola lettura). Vedi `price-origin.ts` e ADR 007.
+// Origine e storico del prezzo (V4 → ADR 007). Vedi `price-origin.ts`.
 // ---------------------------------------------------------------------------
 
+/** Eventi del registro arricchiti con fonte (fattura/ordine) e ruolo di chi li ha scritti. */
+async function enrichPriceEvents(orgId: string, events: repo.PriceEventRow[]): Promise<PriceEventFact[]> {
+  if (events.length === 0) return [];
+  const invoiceLines = [...new Set(events.filter((e) => e.source === 'invoice' && e.sourceId).map((e) => e.sourceId!))];
+  const orderIds = [...new Set(events.filter((e) => e.source === 'order_receipt' && e.sourceId).map((e) => e.sourceId!))];
+  const [session, roles, invoices, orders] = await Promise.all([
+    requireSession().catch(() => null),
+    repo.listMemberRoles(orgId).catch(() => null),
+    repo.resolveInvoiceLines(orgId, invoiceLines).catch(() => new Map<string, repo.InvoiceLineRef>()),
+    repo.resolveOrders(orgId, orderIds).catch(() => new Map<string, repo.OrderRef>()),
+  ]);
+  const supplierIds = [...new Set([...orders.values()].map((o) => o.supplierId).filter((x): x is string => !!x))];
+  const names = await repo.listSupplierNames(orgId, supplierIds).catch(() => new Map<string, string>());
+
+  return events.map((e) => {
+    const recordedBy: PriceRecorder = e.recordedBy === null ? null
+      : session?.userId === e.recordedBy ? 'you'
+      : roles?.get(e.recordedBy) ?? (roles ? 'former' : null);
+    const inv = e.source === 'invoice' && e.sourceId ? invoices.get(e.sourceId) ?? null : undefined;
+    const ord = e.source === 'order_receipt' && e.sourceId ? orders.get(e.sourceId) ?? null : undefined;
+    return {
+      id: e.id, source: e.source, sourceId: e.sourceId, unitPrice: e.unitPrice, unit: e.unit,
+      recordedAt: e.recordedAt, recordedBy, notes: e.notes,
+      ...(inv !== undefined ? { invoice: inv && { documentId: inv.documentId, number: inv.number, date: inv.date } } : {}),
+      ...(ord !== undefined ? {
+        order: ord && { orderId: ord.orderId, orderDate: ord.orderDate, supplierName: ord.supplierId ? names.get(ord.supplierId) ?? null : null },
+      } : {}),
+    };
+  });
+}
+
 /**
- * Origine del prezzo corrente per più ingredienti (ricetta, analisi, scheda).
- * Ogni lettura secondaria che fallisce degrada in «non disponibile» per quella
- * parte, mai in «inserito a mano».
+ * Origine del prezzo corrente per più ingredienti (ricetta, analisi, scheda):
+ * l'ULTIMO evento del registro. Se il registro non si legge, «non disponibile»,
+ * mai «inserito a mano».
  */
 export async function getPriceOrigins(rawIds: unknown): Promise<Map<string, PriceOrigin>> {
   const orgId = await requireOrgId();
@@ -370,31 +460,42 @@ export async function getPriceOrigins(rawIds: unknown): Promise<Map<string, Pric
   const out = new Map<string, PriceOrigin>();
   if (ids.length === 0) return out;
 
-  const [heads, lastOrders, priceList] = await Promise.all([
+  const [heads, latest] = await Promise.all([
     repo.listPriceHeads(orgId, ids),
-    repo.listLastOrderPrices(orgId, ids).catch(() => undefined),
-    repo.listActivePriceListFor(orgId, ids).catch(() => undefined),
+    repo.listLatestPriceEvents(orgId, ids).catch(() => undefined),
   ]);
-  const supplierIds = [
-    ...[...(lastOrders?.values() ?? [])].map((o) => o.supplierId),
-    ...(priceList ?? []).map((p) => p.supplierId),
-  ];
-  const names = await repo.listSupplierNames(orgId, [...new Set(supplierIds)]).catch(() => new Map<string, string>());
+  const facts = latest === undefined ? undefined
+    : new Map((await enrichPriceEvents(orgId, [...latest.values()])).map((f, i) => [[...latest.keys()][i], f]));
 
   for (const h of heads) {
-    const o = lastOrders === undefined ? undefined : lastOrders.get(h.id) ?? null;
     out.set(h.id, priceOrigin({
       unitPrice: h.unitPrice,
       productUnit: h.unit as UnitOfMeasure,
-      lastOrder: o === undefined ? undefined : o === null ? null : {
-        orderId: o.orderId, orderDate: o.orderDate, supplierName: names.get(o.supplierId) ?? null,
-        unitPriceSnapshot: o.unitPriceSnapshot, lineUnit: o.lineUnit as UnitOfMeasure,
-      },
-      priceList: priceList?.filter((p) => p.ingredientProductId === h.id).map((p) => ({
-        supplierId: p.supplierId, supplierName: names.get(p.supplierId) ?? null,
-        unitPrice: p.unitPrice, unit: p.unit as UnitOfMeasure, validFrom: p.validFrom,
-      })),
+      lastEvent: facts === undefined ? undefined : facts.get(h.id) ?? null,
     }));
   }
   return out;
+}
+
+/** Testate prezzo (nome, unità, prezzo corrente) per più ingredienti dell'org. */
+export async function getPriceHeads(rawIds: unknown): Promise<Map<string, repo.PriceHead>> {
+  const orgId = await requireOrgId();
+  const ids = [...new Set(z.array(z.string().uuid()).max(500).parse(rawIds))];
+  return new Map((await repo.listPriceHeads(orgId, ids)).map((h) => [h.id, h]));
+}
+
+/** Righe di fattura già applicate al registro prezzi. */
+export async function listAppliedInvoiceLines(rawLineIds: unknown): Promise<Set<string>> {
+  const orgId = await requireOrgId();
+  const ids = [...new Set(z.array(z.string().uuid()).max(500).parse(rawLineIds))];
+  return repo.listAppliedInvoiceLineIds(orgId, ids);
+}
+
+/** Storico prezzi di un ingrediente: SOLO dagli eventi registrati (069). */
+export async function getPriceHistory(rawId: unknown, limit = 20): Promise<PriceHistoryRow[]> {
+  const orgId = await requireOrgId();
+  const id = z.string().uuid().parse(rawId);
+  const ingredient = await repo.getIngredientById(id);
+  const events = await repo.listPriceEvents(orgId, id, Math.min(Math.max(limit, 1), 100));
+  return priceHistory(await enrichPriceEvents(orgId, events), ingredient.unit);
 }

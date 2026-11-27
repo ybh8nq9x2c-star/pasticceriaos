@@ -29,6 +29,9 @@ export type PlanStatus = 'draft' | 'in_progress' | 'completed' | 'cancelled';
 
 export type OrgRole = 'owner' | 'baker' | 'viewer';
 
+/** Fonte di un prezzo nel registro ingredient_price_events (069, ADR 007). */
+export type IngredientPriceSource = 'manual' | 'invoice' | 'order_receipt' | 'price_list' | 'import' | 'unknown';
+
 // ── goods receipts (migration 035) ───────────────────────────────────────────
 
 export type ReceiptMode = 'supplier' | 'bakery';
@@ -249,7 +252,8 @@ export interface Database {
           sku?: string | null;
           barcode?: string | null;
           unit: UnitOfMeasure;
-          unit_price?: number | null;
+          // unit_price: PROIEZIONE del registro prezzi (069). Il client non lo
+          // scrive (guard P0214): record_ingredient_price.
           notes?: string | null;
           is_active?: boolean;
           created_at?: string;
@@ -261,7 +265,6 @@ export interface Database {
           sku?: string | null;
           barcode?: string | null;
           unit?: UnitOfMeasure;
-          unit_price?: number | null;
           notes?: string | null;
           is_active?: boolean;
           updated_at?: string;
@@ -273,6 +276,34 @@ export interface Database {
             isOneToOne: false;
             referencedRelation: 'suppliers';
             referencedColumns: ['id'];
+          }
+        ];
+      };
+
+      // ── registro prezzi (069, ADR 007): append-only, solo SELECT dal client ──
+      ingredient_price_events: {
+        Row: {
+          id: string;
+          seq: number;
+          organization_id: string;
+          ingredient_product_id: string;
+          unit_price: number;
+          unit: UnitOfMeasure;
+          source: IngredientPriceSource;
+          source_id: string | null;
+          recorded_at: string;
+          recorded_by: string | null;
+          notes: string | null;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: 'ingredient_price_events_ingredient_same_org';
+            columns: ['organization_id', 'ingredient_product_id'];
+            isOneToOne: false;
+            referencedRelation: 'ingredient_products';
+            referencedColumns: ['organization_id', 'id'];
           }
         ];
       };
@@ -2098,6 +2129,17 @@ export interface Database {
         Args: { p_sale_id: string; p_lines: Json };
         Returns: number;
       };
+      record_ingredient_price: {
+        Args: {
+          p_ingredient_product_id: string;
+          p_unit_price: number;
+          p_unit: UnitOfMeasure;
+          p_source: IngredientPriceSource;
+          p_source_id?: string | null;
+          p_notes?: string | null;
+        };
+        Returns: string;
+      };
     };
 
     Enums: {
@@ -2114,6 +2156,7 @@ export interface Database {
       receipt_line_status: ReceiptLineStatus;
       sale_status: SaleStatus;
       sale_line_status: SaleLineStatus;
+      ingredient_price_source: IngredientPriceSource;
     };
 
     CompositeTypes: Record<never, never>;

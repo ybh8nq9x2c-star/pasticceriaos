@@ -1,7 +1,8 @@
 // =============================================================================
-// components/catalog/PriceOriginLine.tsx — origine del prezzo (V4).
-// Link solo verso una fonte registrata (ordine o listino). «Inserito a mano o
-// di origine non registrata» resta testo: non c'è niente da aprire.
+// components/catalog/PriceOriginLine.tsx — origine del prezzo (V4 → ADR 007).
+// L'origine è l'ultimo evento del registro prezzi (069). Link solo verso un
+// documento registrato (fattura o ordine). «Inserito a mano» e «di origine non
+// registrata» restano testo: non c'è niente da aprire.
 // =============================================================================
 
 import Link from 'next/link';
@@ -19,9 +20,9 @@ export function PriceOriginLine({
   className?: string;
 }) {
   const tone =
-    origin.kind === 'order' || origin.kind === 'price_list' ? 'text-ink'
-      : origin.kind === 'missing' || origin.kind === 'unavailable' ? 'text-warning-strong'
-      : 'text-ink-muted';
+    origin.kind === 'missing' || origin.kind === 'unavailable' ? 'text-warning-strong'
+      : origin.kind === 'unknown' ? 'text-ink-muted'
+      : 'text-ink';
   return (
     <span className={cn('flex flex-col gap-0.5 text-xs', className)} data-testid="price-origin" data-kind={origin.kind}>
       {origin.href ? (

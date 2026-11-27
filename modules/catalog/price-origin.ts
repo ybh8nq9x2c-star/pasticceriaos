@@ -1,74 +1,82 @@
 // =============================================================================
-// modules/catalog/price-origin.ts — «Da dove viene questo prezzo?» (V4).
+// modules/catalog/price-origin.ts — «Da dove viene questo prezzo?» (V4 → ADR 007).
 // Modulo PURO e testato (`__tests__/price-origin.test.ts`).
 //
-// `ingredient_products.unit_price` è una CACHE senza origine (003: «ultimo prezzo
-// pagato»): il DB non registra chi o che cosa l'ha scritta. Le sole fonti che
-// esistono come dato sono:
-//   - lo snapshot sulla riga d'ordine (`order_line_items.unit_price_snapshot`, 007);
-//   - il listino del fornitore (`supplier_price_list`, con `valid_from`).
-// Quindi questo modulo può dire soltanto se il prezzo corrente COINCIDE con uno
-// di questi fatti. Se non coincide, dice «inserito a mano o di origine non
-// registrata» — mai «da fattura», mai uno storico che non c'è. Distinguere
-// «da fattura verificata» da «inserito a mano» richiede un dato nuovo:
-// docs/adr/007-price-origin.md (proposto, schema NON implementato).
+// Dalla migration 069 (ADR 007, opzione B) il prezzo dell'ingrediente ha un
+// REGISTRO append-only (`ingredient_price_events`): `ingredient_products.unit_price`
+// è la proiezione dell'ULTIMO evento (per `seq`), convertito nell'unità del
+// prodotto. Quindi l'origine non si indovina più confrontando numeri: si legge.
+//   invoice        → «Da fattura n. … del …» (link al documento)
+//   manual         → «Inserito a mano da … il …»
+//   order_receipt  → «Da ricezione ordine del …» (link all'ordine)
+//   import         → «Da import … il …»
+//   unknown        → «Di origine non registrata (prima del registro)»
+// Lo storico mostrato è SOLO quello degli eventi: niente ricostruzioni dagli
+// snapshot d'ordine (il backfill è un solo evento `unknown` per ingrediente).
 // =============================================================================
 
 import { unitConversionFactor } from '@/lib/units';
-import type { UnitOfMeasure } from '@/lib/database.types';
+import type { OrgRole, UnitOfMeasure } from '@/lib/database.types';
 
-/** Ultima riga d'ordine con prezzo per l'ingrediente (ordini non bozza/annullati). */
-export interface OrderPriceFact {
-  orderId: string;
-  orderDate: string;          // YYYY-MM-DD
-  supplierName: string | null;
-  unitPriceSnapshot: number;  // prezzo per unità DELLA RIGA
-  lineUnit: UnitOfMeasure;
-}
+export type PriceSource = 'manual' | 'invoice' | 'order_receipt' | 'price_list' | 'import' | 'unknown';
 
-/** Voce attiva del listino di un fornitore per l'ingrediente. */
-export interface PriceListFact {
-  supplierId: string;
-  supplierName: string | null;
-  unitPrice: number;          // prezzo per unità del listino
+/** Chi ha registrato il prezzo, detto senza inventare nomi (l'app non ha profili). */
+export type PriceRecorder = 'you' | OrgRole | 'former' | null;
+
+/** Un evento del registro prezzi, arricchito con la sua fonte quando esiste. */
+export interface PriceEventFact {
+  id: string;
+  source: PriceSource;
+  sourceId: string | null;
+  /** Prezzo per unità DELL'EVENTO (es. quella della riga di fattura). */
+  unitPrice: number;
   unit: UnitOfMeasure;
-  validFrom: string;          // YYYY-MM-DD
+  recordedAt: string;          // ISO
+  /** null = processo di sistema (backfill, seed). */
+  recordedBy: PriceRecorder;
+  notes: string | null;
+  /** Fattura di origine (source = invoice); null = non più leggibile. */
+  invoice?: { documentId: string; number: string | null; date: string } | null;
+  /** Ordine di origine (source = order_receipt); null = non più leggibile. */
+  order?: { orderId: string; orderDate: string; supplierName: string | null } | null;
 }
 
 export interface PriceOriginInput {
-  /** Prezzo corrente in anagrafica (per unità del prodotto). */
+  /** Prezzo corrente in anagrafica (proiezione, per unità del prodotto). */
   unitPrice: number | null;
   productUnit: UnitOfMeasure;
-  /** null = nessuna riga d'ordine con prezzo; undefined = lettura fallita. */
-  lastOrder: OrderPriceFact | null | undefined;
-  /** Voci attive di listino (tutti i fornitori); undefined = lettura fallita. */
-  priceList?: ReadonlyArray<PriceListFact> | undefined;
+  /** null = nessun evento registrato; undefined = lettura fallita. */
+  lastEvent: PriceEventFact | null | undefined;
 }
 
-export type PriceOriginKind = 'order' | 'price_list' | 'unrecorded' | 'missing' | 'unavailable';
+export type PriceOriginKind = PriceSource | 'missing' | 'unavailable';
 
 export interface PriceOrigin {
   kind: PriceOriginKind;
   /** Frase completa, in lingua di bottega. */
   label: string;
-  /** Link alla fonte, solo se la fonte è un fatto registrato. */
+  /** Link alla fonte, solo se la fonte è un documento registrato. */
   href: string | null;
-  /** Un fatto vicino che NON coincide (es. l'ultimo ordine riportava un altro prezzo). */
+  /** Dettaglio: chi/quando, conversione di unità, avvertenze. */
   note: string | null;
 }
 
-export const ORDER_CAVEAT =
-  'È il prezzo scritto sull\'ordine (spesso copiato dall\'anagrafica quando l\'ordine è stato creato): non è un prezzo confermato da DDT o fattura.';
+export const ORDER_RECEIPT_CAVEAT =
+  'È il prezzo della riga d\'ordine ricevuta: non è confermato da una fattura.';
 
-// numeric(10,4) in DB: la tolleranza assorbe solo l'arrotondamento della divisione.
-const EPS = 0.00005;
+export const UNKNOWN_LABEL = 'Di origine non registrata (prima del registro)';
 
-function dateIt(d: string): string {
+export function dateIt(d: string): string {
   const [y, m, dd] = d.slice(0, 10).split('-');
   return `${dd}/${m}/${y}`;
 }
 
-const eur = (n: number) =>
+/** Data (giorno) di un timestamp, nel fuso della bottega. */
+export function dayIt(ts: string): string {
+  return new Date(ts).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+export const eur = (n: number) =>
   new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(n);
 
 /** Prezzo per unità del prodotto; null se le unità non sono convertibili. */
@@ -78,59 +86,125 @@ export function toProductUnitPrice(price: number, from: UnitOfMeasure, to: UnitO
   return price / f;
 }
 
-function sameNumber(a: number, b: number): boolean {
-  return Math.abs(a - b) <= EPS;
+const RECORDER: Record<Exclude<PriceRecorder, null>, string> = {
+  you: 'da te',
+  owner: 'dal titolare',
+  baker: 'dal responsabile laboratorio',
+  viewer: 'da un operatore',
+  former: 'da un utente non più nell\'organizzazione',
+};
+
+export function recorderLabel(r: PriceRecorder): string | null {
+  return r === null ? null : RECORDER[r];
+}
+
+/** Etichetta, link e nota di UN evento (origine corrente e righe dello storico). */
+export function describePriceEvent(e: PriceEventFact, productUnit: UnitOfMeasure): PriceOrigin {
+  const who = recorderLabel(e.recordedBy);
+  const when = dayIt(e.recordedAt);
+  const converted = e.unit !== productUnit
+    ? (() => {
+        const p = toProductUnitPrice(e.unitPrice, e.unit, productUnit);
+        return p === null
+          ? `Registrato a €${eur(e.unitPrice)}/${e.unit}, non convertibile in ${productUnit}`
+          : `Registrato a €${eur(e.unitPrice)}/${e.unit} = €${eur(p)}/${productUnit}`;
+      })()
+    : null;
+  const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(' · ') || null;
+
+  switch (e.source) {
+    case 'invoice': {
+      const inv = e.invoice;
+      const applied = `Applicato ${who ? `${who} ` : ''}il ${when}`;
+      if (!inv) {
+        return { kind: 'invoice', label: 'Da fattura (documento non più leggibile)', href: null, note: join(applied, converted) };
+      }
+      return {
+        kind: 'invoice',
+        label: `Da fattura${inv.number ? ` n. ${inv.number}` : ''} del ${dateIt(inv.date)}`,
+        href: `/documents/${inv.documentId}`,
+        note: join(applied, converted),
+      };
+    }
+    case 'order_receipt': {
+      const o = e.order;
+      if (!o) {
+        return { kind: 'order_receipt', label: `Da ricezione ordine del ${when}`, href: null, note: join(ORDER_RECEIPT_CAVEAT, converted) };
+      }
+      return {
+        kind: 'order_receipt',
+        label: `Da ricezione ordine del ${dateIt(o.orderDate)}${o.supplierName ? ` (${o.supplierName})` : ''}`,
+        href: `/orders/${o.orderId}`,
+        note: join(`Registrato il ${when}`, ORDER_RECEIPT_CAVEAT, converted),
+      };
+    }
+    case 'manual':
+      return { kind: 'manual', label: `Inserito a mano ${who ? `${who} ` : ''}il ${when}`, href: null, note: converted };
+    case 'import':
+      return { kind: 'import', label: `Da import ${who ? `${who} ` : ''}il ${when}`, href: null, note: converted };
+    case 'price_list':
+      // Il listino oggi NON scrive il prezzo (ADR 007, decisione 3): resta per completezza.
+      return { kind: 'price_list', label: `Dal listino del fornitore il ${when}`, href: null, note: converted };
+    case 'unknown':
+    default:
+      return {
+        kind: 'unknown',
+        label: UNKNOWN_LABEL,
+        href: null,
+        note: `Il prezzo c'era già quando l'app ha iniziato a registrarne l'origine (${when}).`,
+      };
+  }
 }
 
 export function priceOrigin(i: PriceOriginInput): PriceOrigin {
-  if (i.unitPrice === null) {
-    return { kind: 'missing', label: 'Prezzo da inserire', href: null, note: null };
-  }
-  if (i.lastOrder === undefined) {
+  if (i.lastEvent === undefined) {
+    if (i.unitPrice === null) return { kind: 'missing', label: 'Prezzo da inserire', href: null, note: null };
     return {
       kind: 'unavailable',
-      label: 'Origine del prezzo non disponibile · gli ordini non si leggono in questo momento',
+      label: 'Origine del prezzo non disponibile · il registro prezzi non si legge in questo momento',
       href: null, note: null,
     };
   }
-
-  let note: string | null = null;
-  if (i.lastOrder) {
-    const o = i.lastOrder;
-    const asProduct = toProductUnitPrice(o.unitPriceSnapshot, o.lineUnit, i.productUnit);
-    const supplier = o.supplierName ? ` (${o.supplierName})` : '';
-    if (asProduct !== null && sameNumber(asProduct, i.unitPrice)) {
-      return {
-        kind: 'order',
-        label: `Ultimo prezzo registrato da ordine del ${dateIt(o.orderDate)}${supplier}`,
-        href: `/orders/${o.orderId}`,
-        // Le bozze d'ordine COPIANO il prezzo dell'anagrafica nello snapshot
-        // (ordering/service.ts: unitPriceSnapshot = product.unitPrice): la
-        // coincidenza dice dove il prezzo è registrato, non chi l'ha deciso.
-        note: ORDER_CAVEAT,
-      };
-    }
-    note = asProduct === null
-      ? `L'ultimo ordine del ${dateIt(o.orderDate)}${supplier} è in un'unità non confrontabile (${o.lineUnit})`
-      : `L'ultimo ordine del ${dateIt(o.orderDate)}${supplier} riportava €${eur(asProduct)}/${i.productUnit}`;
+  if (i.unitPrice === null) {
+    // Prezzo assente. Se esiste un evento, è in un'unità che il prodotto non ha più.
+    const e = i.lastEvent;
+    return {
+      kind: 'missing',
+      label: 'Prezzo da inserire',
+      href: null,
+      note: e
+        ? `L'ultimo prezzo registrato (€${eur(e.unitPrice)}/${e.unit}, ${dayIt(e.recordedAt)}) non è convertibile in ${i.productUnit}`
+        : null,
+    };
   }
-
-  for (const p of i.priceList ?? []) {
-    const asProduct = toProductUnitPrice(p.unitPrice, p.unit, i.productUnit);
-    if (asProduct !== null && sameNumber(asProduct, i.unitPrice)) {
-      return {
-        kind: 'price_list',
-        label: `Coincide con il listino ${p.supplierName ?? 'del fornitore'} valido dal ${dateIt(p.validFrom)}`,
-        href: `/suppliers/${p.supplierId}/price-list`,
-        note,
-      };
-    }
+  if (i.lastEvent === null) {
+    // Invariante DB (069): ogni prezzo ha un evento. Se manca, lo diciamo.
+    return { kind: 'unknown', label: UNKNOWN_LABEL, href: null, note: null };
   }
+  return describePriceEvent(i.lastEvent, i.productUnit);
+}
 
-  return {
-    kind: 'unrecorded',
-    label: 'Prezzo inserito a mano o di origine non registrata',
-    href: null,
-    note,
-  };
+/** Riga dello storico prezzi: prezzo nell'unità del prodotto + origine dell'evento. */
+export interface PriceHistoryRow {
+  id: string;
+  recordedAt: string;
+  unitPrice: number;
+  unit: UnitOfMeasure;
+  /** Prezzo nell'unità del prodotto; null se non convertibile. */
+  productUnitPrice: number | null;
+  origin: PriceOrigin;
+  notes: string | null;
+}
+
+/** Storico dagli eventi, dal più recente. Nessuna riga inventata. */
+export function priceHistory(events: ReadonlyArray<PriceEventFact>, productUnit: UnitOfMeasure): PriceHistoryRow[] {
+  return events.map((e) => ({
+    id: e.id,
+    recordedAt: e.recordedAt,
+    unitPrice: e.unitPrice,
+    unit: e.unit,
+    productUnitPrice: toProductUnitPrice(e.unitPrice, e.unit, productUnit),
+    origin: describePriceEvent(e, productUnit),
+    notes: e.notes,
+  }));
 }

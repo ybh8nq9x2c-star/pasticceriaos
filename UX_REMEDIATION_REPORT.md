@@ -576,6 +576,67 @@ AGENTS.md**: ho letto `modules/AGENTS.md` e il codice.
 `receipts/[id]`; ultimo prezzo di Analisi nell'unità giusta; **V6** può usare `getPriceOrigins` e
 `PriceOriginLine` per chiedere solo i prezzi «da inserire» o «non registrati».
 
+### ADR 007 — implementazione
+
+Approvato dall'utente il 2026-11-27: **opzione B**, prezzo da fattura **proposto** (l'utente applica), listino
+invariato, backfill onesto. Branch `security/audit-2026-11`, un commit `feat(ADR-007)`. Dettaglio completo in
+[`docs/adr/007-price-origin.md`](docs/adr/007-price-origin.md) § «Implementazione».
+
+**Migration `069_ingredient_price_events.sql`** (primo numero libero: `ls supabase/migrations_v2` finiva alla 068;
+registrata in `CHAIN`). Registro append-only `ingredient_price_events` (tipo `ingredient_price_source`, `seq` per
+l'ordine totale, FK composita sull'org, RLS solo SELECT, scritture revocate anche al service role);
+`ingredient_products.unit_price` diventa **proiezione** dell'ultimo evento, convertita nell'unità del prodotto dal
+trigger (P0212 se non convertibile); **guard P0214** su ogni scrittura del prezzo fuori dalla proiezione, per
+qualunque writer (più stretto della 058, che esenta definer e service role); cambio di unità = riproiezione
+dell'ultimo evento (NULL se non convertibile). RPC `record_ingredient_price` (definer: org-check, viewer P0050, fonti
+dal client `manual | invoice | import` P0216, fattura `matched` dell'org con stesso ingrediente, prezzo e unità P0215,
+idempotente per riga). `receive_marketplace_order` v3 (da 053) e `receive_purchase_order` (037, deprecata) registrano
+eventi `order_receipt`. Backfill `backfill_ingredient_price_events()`: un evento `unknown` per ingrediente con prezzo,
+nessuno storico dagli snapshot. Un writer di sistema che crea un prodotto con prezzo (seed, service role) produce un
+evento `unknown`: ogni prezzo non nullo ha un evento.
+
+**Write-path (grep di ogni `unit_price` su `ingredient_products`, SQL, app, seed, e2e):** modifica e creazione
+ingrediente (`catalog.updateIngredient` / `createIngredient` → evento `manual`); «Completa il costo» (V6, via
+`updateIngredient` → `manual`, nessun evento se il prezzo non cambia); import ricette (non scrive prezzi; passa
+`import` per il futuro); verifica fattura (**non scrive più**: conta la proposta); «Applica i N prezzi della fattura»
+(`documents.applyInvoicePrices` → `invoice`, `source_id` = riga; chiude la scrittura senza conversione di unità di
+`documents/service.ts:282`); ricezione marketplace e storica (`order_receipt`). Il listino non scrive. Seed SQL dei
+test esistenti: inseriscono prodotti con prezzo da superuser → evento `unknown`, nessuna modifica necessaria. e2e:
+passano dal form, quindi dalla RPC. `lib/database.types.ts`: `unit_price` tolto da `Insert`/`Update`, così un nuovo
+write-path diretto non compila.
+
+**UI.** `priceOrigin` legge l'**ultimo evento**: «Da fattura n. 345 del 12/11/2026 →» (link al documento, «Applicato
+dal titolare il …»), «Inserito a mano da te il …», «Da ricezione ordine del … (Molino Rossi) →» con l'avvertenza che
+non è un prezzo da fattura, «Da import …», «Di origine non registrata (prima del registro)». Chi ha registrato si
+dice per ruolo, perché l'app non ha profili con nomi. Scheda ingrediente `#prezzo`: **storico prezzi** dagli eventi
+(ultimi 20, nell'unità del prodotto, con l'unità registrata se diversa). Documento: `InvoicePricesPanel` con
+prima/dopo per riga, righe già applicate, uguali, non convertibili o superate da una riga successiva dello stesso
+ingrediente. V6: il testo di «Completa il costo» dice «inserito a mano da te». Il campo prezzo della scheda accetta
+4 decimali (`step="any"`: con `0.01` il browser rifiutava un prezzo al grammo come 0,0085).
+
+**Test.** Unit: `price-origin.test.ts` riscritto (14), `invoice-prices.test.ts` nuovo (7). SQL:
+`supabase/tests/ingredient_price_events.test.sql` (in `SUITE`): seed → `unknown`; backfill (un evento, idempotente,
+nessuno storico); proiezione e conversione kg→g; P0212 senza evento; guard client UPDATE/INSERT e superuser (P0214);
+riproiezione al cambio di unità; registro: INSERT/UPDATE/DELETE diretti e funzione interna negati (42501); viewer
+P0050 ma legge; isolamento org (lettura, scrittura P0045, fattura altrui P0215); fonti P0216/P0215; fattura
+verificata con conversione e idempotenza; ricezione marketplace con evento `order_receipt` convertito, prodotto creato
+con un solo evento, doppia ricezione senza duplicati. **Controllo negativo:** stessa suite con
+`drop trigger trg_ingredient_price_guard` in testa (transazione chiusa con `rollback`) ⇒ fallisce su «IPE-4a client
+UPDATE unit_price: lo statement doveva fallire con P0214 ma è passato»; dopo il rollback il trigger è di nuovo presente.
+Il primo giro della catena ha anche trovato un errore mio (`order_line_items` non ha `created_at`), corretto.
+
+**Rollout.** `PRODUCTION_ROLLOUT.md` §10: **066 → 067 → 068 → 069** prima del deploy, deploy dell'app subito dopo
+la 069 (il codice vecchio riceverebbe P0214 cambiando un prezzo: errore visibile, nessun dato perso).
+
+**Gate:** `npm run typecheck` ✓ · `npm run test` **614/614** ✓ (65 file) · `npm run build` ✓ · `bash scripts/db/local.sh all` ✓
+(catena 68 migration fino alla 069, **19 suite SQL verdi** con `ingredient_price_events: OK`, concorrenza ricevimenti OK,
+riconciliazione eseguita).
+
+**Non verificato:** niente nel browser (pannello della fattura, storico, diciture nei due temi e a 360 px); e2e
+aggiornato (E34) non eseguito. `complete_purchase_receipt` continua a non aggiornare il prezzo (come prima). Due
+righe della stessa fattura per lo stesso ingrediente: si propone l'ultima (scelta mia, dichiarata nel pannello).
+Arrotondamento a 4 decimali della proiezione (es. 0,85 €/kg → 0,0009 €/g): c'era già con la 053.
+
 ## V5 — Ricevuta di passaggio
 
 Branch `security/audit-2026-11`, un commit `fix(V5)`. Assorbe il vecchio U3 (preflight, fattore 1, scaduti nel
@@ -771,9 +832,9 @@ osservata con utenti o nel browser.
 | **V1** S1 componenti e copy | **fatto** | `28123bc` | lessico d'invio unico, «Registrato / Atteso / Da verificare», gruppo quantità+unità+stato+azione, esito al punto d'azione, contrasti | prova in prototipo con un operatore; ✓ dello stepper ordine (glifo) |
 | **V2** capture-first ricevimento | **fatto** | `2c2768f` | foto/PDF/scanner sulla stessa bozza, ricevuta di acquisizione, revisione per eccezioni, «Tutta la riga», scanner senza eredità, upload validato per contenuto, stima OCR | OCR non avviato (ADR 006 implementato: 068) |
 | **V3** «Quanto ho adesso?» | **fatto** | `2887db4` | ricerca prodotto/lotto, scheda risposta con fonte e orario, tre stati onesti, futuro separato, ritiri per giorno | atteso marketplace prima dell'ordine d'acquisto |
-| **V4** provenienza del numero | **fatto** (senza schema) | `44d73c1` | fonte apribile dei movimenti, origine onesta del prezzo, drill-down, export CSV | **ADR 007** (origine vera del prezzo); verifica fattura senza conversione di unità |
+| **V4** provenienza del numero | **fatto** + ADR 007 (069) | `44d73c1`, `feat(ADR-007)` | fonte apribile dei movimenti, origine del prezzo **dal registro prezzi** (fattura, a mano, ricezione, non registrata) con storico dagli eventi, drill-down, export CSV; verifica fattura senza conversione di unità chiusa | «ultimo prezzo» di Analisi nell'unità della riga d'ordine; link ricevimento → documento |
 | **V5** ricevuta di passaggio | **fatto** | `178aa15` | preflight produzione, FEFO senza scaduti (066), bozze su dispositivo, chiave di richiesta (067, ADR 008), ricevute vendita/prenotazione/piano/ricevimento, link al singolo ordine nell'email | `v_ingredient_requirements` con fattore 1; bozze server con proprietario (V7) |
-| **V6** prima ricetta con costo | **fatto** | `fix(V6)` (questo) | traguardo «so quanto costa una porzione», «Completa il costo», revisione import con esito verso il costo, checklist per traccia, costo incompleto dichiarato | traccia per org (solo con ADR); origine «da fattura» (ADR 007) |
+| **V6** prima ricetta con costo | **fatto** | `fix(V6)` (questo) | traguardo «so quanto costa una porzione», «Completa il costo», revisione import con esito verso il costo, checklist per traccia, costo incompleto dichiarato | traccia per org (solo con ADR). Un prezzo dato in «Completa il costo» è ora un evento «inserito a mano da te» (ADR 007, 069) |
 | **V7** S3 redesign | **bloccato** | — | — | **firm-off dei wireframe S3** (coda «Da riprendere» con proprietario, scheda risposta, chiusura multi-prodotto) |
 | **V8** pilota LLM | **bloccato** | — | — | **decisione dell'utente**; prerequisito V3 soddisfatto |
 
@@ -805,7 +866,7 @@ Target raggiunti nel conteggio statico: **T2, T3, T4, T5, T10, T11 (condizionato
 |---|---|---|
 | 2. Acquisisci dove nasce il dato | La foto del DDT arriva in bozza ma **non viene letta** (niente OCR): le righe vengono dall'ordine, dallo scanner o a mano | costi, privacy e prompt injection da valutare: pilota OCR stimato in `docs/ocr-pilot-estimate.md`, decisione dell'utente |
 | 3. Conserva e mostra il punto di ripresa | Vendita, carrello, piano, revisione import e traccia di attivazione sono **bozze su questo dispositivo**; la coda «Da riprendere» elenca solo i ricevimenti (server) | bozza server con proprietario = modello dati nuovo e redesign S3 (V7) |
-| 4. Ogni numero ha una fonte | Il prezzo dell'ingrediente dice «ordine/listino coincidente» oppure «inserito a mano o di origine non registrata», **mai «da fattura»** | il dato di origine non esiste: ADR 007 proposto |
+| 4. Ogni numero ha una fonte | ~~Il prezzo non diceva mai «da fattura»~~ **Chiusa dall'ADR 007 (069)**: il prezzo dice da quale fattura, ricezione o gesto manuale viene, con storico. Resta: i prezzi esistenti prima della 069 dicono «di origine non registrata (prima del registro)» finché non cambiano | lo storico precedente non esiste e non viene ricostruito dagli snapshot d'ordine (sarebbe un falso «prezzo pagato») |
 | 8. Le eccezioni prima dell'effetto | `v_ingredient_requirements` (dettaglio piano, bozze dai mancanti) conta ancora con **fattore 1** le righe non convertibili; preflight e conferma no | cambia un numero mostrato: migration da decidere |
 | 6. Prossima azione per persona e momento | Oggi è ancora una sola pagina per tutti i ruoli; Banco/Laboratorio/Magazzino distinti non esistono | redesign S3, firm-off pendente (V7) |
 | 9. Il primo uso produce un numero utile | Il caso ≤5 presuppone prezzi già a catalogo; il «margine» esclude per costruzione manodopera ed energia | per un'org vuota i prezzi vanno chiesti (7 + k, solo quelli mancanti); stimare altri costi non è nel perimetro e il benchmark chiede di dichiarare l'esclusione |
@@ -819,7 +880,7 @@ Target raggiunti nel conteggio statico: **T2, T3, T4, T5, T10, T11 (condizionato
 | [004](docs/adr/004-order-dispatch-retry.md) | Riprova invio ordine | **approvato e implementato** (065) |
 | [005](docs/adr/005-nightly-check-visibility.md) | Visibilità del controllo notturno | **approvato e implementato** (065) |
 | [006](docs/adr/006-receipt-lot-lines-per-order-line.md) | Righe lotto per riga d'ordine | **approvato e implementato** (068) |
-| [007](docs/adr/007-price-origin.md) | Origine del prezzo dell'ingrediente | **approvato dall'utente il 2026-11-27: opzione B**, prezzo da fattura **proposto** (l'utente applica); implementazione in corso (migration **069**) |
+| [007](docs/adr/007-price-origin.md) | Origine del prezzo dell'ingrediente | **approvato e implementato (opzione B, migration 069)**: registro prezzi append-only, prezzo da fattura **proposto** (l'utente applica) |
 | [008](docs/adr/008-request-key-plan-booking.md) | Chiave di richiesta piano/prenotazione | **approvato dall'utente il 2026-11-27**, implementato in V5 (067) |
 
 ### Decisioni pendenti per l'utente
@@ -827,8 +888,7 @@ Target raggiunti nel conteggio statico: **T2, T3, T4, T5, T10, T11 (condizionato
 1. **Pilota OCR da foto** (V2): stima, rischi e quattro DDT sintetici in [`docs/ocr-pilot-estimate.md`](docs/ocr-pilot-estimate.md)
    e `docs/ocr-pilot/ddt-sintetici.md`. Avviarlo o no.
 2. ~~**ADR 006**~~ — approvato il 2026-11-27 e implementato (068).
-3. **ADR 007** — origine del prezzo: approvare un'opzione (A colonne, B registro append-only, …) o lasciare l'onestà
-   attuale («inserito a mano o di origine non registrata»).
+3. ~~**ADR 007**~~ — approvato il 2026-11-27 (opzione B) e implementato (069).
 4. **ADR 008** — confermare l'implementazione già fatta in V5 (additiva, reversibile).
 5. **Pilota LLM «Chiedi all'app»** (V8): via libera esplicito, su intenti osservati dopo V3.
 6. **Firm-off S3** per V7: coda «Da riprendere» con proprietario, scheda risposta, chiusura multi-prodotto, accessi

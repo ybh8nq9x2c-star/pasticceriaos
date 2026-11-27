@@ -210,7 +210,7 @@ export async function importRecipes(raw: unknown): Promise<ImportSummary> {
           const key = normalizeName(ing.createName);
           productId = createdByName.get(key) ?? null;
           if (!productId) {
-            const created = await createIngredient({ name: ing.createName, unit: ing.unit });
+            const created = await createIngredient({ name: ing.createName, unit: ing.unit }, 'import');
             productId = created.id;
             createdByName.set(key, productId);
             summary.createdIngredients++;
