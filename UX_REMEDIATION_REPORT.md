@@ -766,9 +766,9 @@ Target raggiunti nel conteggio statico: **T2, T3, T4, T5, T10, T11 (condizionato
 |---|---|---|
 | [004](docs/adr/004-order-dispatch-retry.md) | Riprova invio ordine | **approvato e implementato** (065) |
 | [005](docs/adr/005-nightly-check-visibility.md) | Visibilità del controllo notturno | **approvato e implementato** (065) |
-| [006](docs/adr/006-receipt-lot-lines-per-order-line.md) | Righe lotto per riga d'ordine | **proposto**, da approvare; migration al primo numero libero (oggi **068**) |
-| [007](docs/adr/007-price-origin.md) | Origine del prezzo dell'ingrediente | **proposto**, da approvare (raccomandata opzione B); schema non implementato |
-| [008](docs/adr/008-request-key-plan-booking.md) | Chiave di richiesta piano/prenotazione | **accettato e implementato in V5** (067) senza approvazione esplicita, perché la semantica di dominio non cambia: **da confermare** |
+| [006](docs/adr/006-receipt-lot-lines-per-order-line.md) | Righe lotto per riga d'ordine | **approvato dall'utente il 2026-11-27**; implementazione in corso (migration **068**) |
+| [007](docs/adr/007-price-origin.md) | Origine del prezzo dell'ingrediente | **approvato dall'utente il 2026-11-27: opzione B**, prezzo da fattura **proposto** (l'utente applica); implementazione in corso (migration **069**) |
+| [008](docs/adr/008-request-key-plan-booking.md) | Chiave di richiesta piano/prenotazione | **approvato dall'utente il 2026-11-27**, implementato in V5 (067) |
 
 ### Decisioni pendenti per l'utente
 

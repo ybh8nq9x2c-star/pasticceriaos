@@ -1,6 +1,6 @@
 # ADR 008 — Chiave di richiesta per piano di produzione e prenotazione cliente
 
-**Data:** 2026-11-26 · **Stato:** **accettato e implementato in V5** (migration 067), perché non cambia la
+**Data:** 2026-11-26 · **Stato:** **approvato dall'utente il 2026-11-27**; implementato in V5 (migration 067), perché non cambia la
 semantica di dominio (vedi «Perché si implementa subito») · **Area:** production / customers / SQL
 **Origine:** remediation UX V5, finding UX-15 di `UX_AUDIT_REPORT.md` («ritentare un piano può incontrare la
 data già occupata», «operazioni ripetibili con la stessa ricevuta»)
