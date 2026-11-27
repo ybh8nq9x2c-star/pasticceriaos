@@ -915,3 +915,41 @@ Un re-audit indipendente, in sola lettura, dello stesso branch, con il metodo de
   BENCHMARK §6 (in particolare n. 2 «dettaglio commessa con costi previsti/consuntivi», n. 3 «cifra aperta fino al
   documento», n. 11 «foto DDT → correzione», n. 12 «onboarding → prima attività riuscita», che sono il termine di
   paragone diretto di V2, V4 e V6); chi segue il primo mese, formati di export, cosa succede a fine trial.
+
+---
+
+## Firm-off S3 per V7 (2026-11-27)
+
+Tavola: «BakeryOS S3 · wireframe V7» (artifact privato, 7 tavole: Oggi telefono/desktop, Ricevi merce
+telefono/desktop, «Quanto ho?», chiusura invenduto multi-prodotto, cambio contesto). **Approvati dall'utente**
+con tre note **vincolanti** per V7:
+
+1. **«Cambio contesto» è una preferenza di vista iniziale persistita, non un modello di permessi.** Nessuna UI di
+   assegnazione ruoli; le guardie restano quelle esistenti (RLS, `current_org_role`, controlli nei service).
+2. **L'indicatore «fonte indisponibile + orario» è vincolante su ogni sezione**, anche dove le tavole non lo mostrano.
+3. **Restano nel perimetro anche se non disegnati:** il toggle «Materie prime / Banco», con «Contati oggi» = rettifiche
+   del giorno, e il trattamento tablet a 768 px.
+
+**Precondizioni prima del codice V7:**
+- checkpoint e2e in locale;
+- verifica EXIF sulle foto caricate;
+- fix della conversione nella 069;
+- decisione sul perimetro del portale (UX-25).
+
+### Esito delle verifiche preliminari (sessione principale)
+
+- **EXIF:** `lib/upload-validation.ts` controlla tipo e magic byte ma **non rimuove i metadati**. Le foto DDT (V2)
+  e quelle del portale finiscono nel bucket con EXIF e posizione GPS. Va aggiunto lo stripping lato server prima
+  dell'upload (raccomandato anche in `docs/ocr-pilot-estimate.md` §6).
+- **Conversione 069:** la direzione è corretta (prezzo ÷ fattore, come la 053). Ma `ingredient_products.unit_price`
+  è `NUMERIC(10,4)` (003) e la proiezione 069 arrotonda a 4 decimali. Un prezzo al kg su un prodotto in grammi perde
+  precisione: €0,45/kg diventa 0,0005 €/g invece di 0,00045, cioè **+11%** sul food cost. Stesso problema per ml/l.
+  Correzione con una nuova migration: precisione più ampia sulla colonna, con ricreazione delle viste dipendenti, e
+  niente arrotondamento a 4 nella proiezione. Collegato ma preesistente: «ultimo prezzo» di Analisi
+  (`v_ingredient_purchase_stats.last_price`, 021) nell'unità della riga d'ordine.
+- **e2e in locale:** `.env.local` punta a un progetto Supabase cloud. Non esiste uno stack Supabase locale
+  (manca la CLI; c'è solo il Postgres dei test SQL). La suite crea dati reali, quindi non va lanciata su un
+  progetto che potrebbe essere di produzione.
+- **UX-25 aperto:** niente «Scatta foto», nessuna distinzione tra link scaduto e disservizio (ogni errore porta a
+  `/portal/expired`), pagina «scaduto» senza contatto né azione, azioni dopo le righe, residuo non leggibile.
+  Il link al singolo ordine nell'email è fatto (V5).
