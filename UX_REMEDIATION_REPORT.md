@@ -1280,3 +1280,39 @@ la soglia dei 3200 byte, e quindi più occasioni per il blocco.
 
 Restano valide le note vincolanti del firm-off S3 e il perimetro UX-25 «tutto dentro V7». In produzione vanno
 applicate le migration 066 → 071 prima del deploy (`PRODUCTION_ROLLOUT.md` §10–§11).
+
+### ADR 010 approvato (opzione A) e implementato (2026-11-27)
+
+L'utente ha approvato l'opzione A. **Correzione:** `scripts/patches/react-render-phase-ping.mjs`, uno script del repo
+senza nuove dipendenze, applicato da `postinstall`.
+
+- **Cosa fa.** In `pingSuspendedRoot` il ping che arriva durante il render viene registrato in
+  `workInProgressRootPingedLanes`. Riguarda i 10 file react-dom inclusi in Next (production, profiling, development,
+  testing).
+- **Guardie.**
+  - versione esatta di Next;
+  - un'occorrenza per file;
+  - numero di file atteso.
+- **Presìdi.**
+  - `prebuild --check`: il build fallisce se manca la correzione;
+  - test `lib/__tests__/react-render-phase-ping.test.ts`.
+- **Verificato con `npm ci` pulito:** la correzione viene applicata a 10 file.
+- **Trappola trovata e chiusa.** La cache di webpack valuta `node_modules` per versione, non per contenuto. Una
+  cache costruita prima della patch serviva ancora il React difettoso: l'ho osservato sulla copia locale, con il
+  primo giro di verifica a 40/6/20. È lo stesso rischio della cache di build di Railway.
+  - `next.config.mjs` lega la versione della cache a un'impronta dei file react-dom: verificato che invalida anche
+    con la cache vecchia presente;
+  - `local.sh app` costruisce sempre da zero.
+  - Il deploy è descritto in `PRODUCTION_ROLLOUT.md` §12.
+
+**Esiti**, con build pulite dal repo (riproduzione `B1_REPRO` in `scripts/e2e/b1-repro/`):
+
+| Build | B1: click lista → ricetta | B2: spec 90 |
+|---|---|---|
+| Repo con correzione, `local.sh all` da zero | — | suite: **64 passati · 0 falliti · 0 non eseguiti · 2 saltati** |
+| Strumentata + correzione | **20/20** | **43/43** (×5) |
+| Controllo: strumentata, correzione rimossa dalla copia | 0/4 | 1 fallito su 19 (×2) |
+
+**Checkpoint pre-V7 verde**, con B1 e B2 corretti alla causa e non solo nascosti. I saltati sono A8 ed E35,
+precondizioni del seed già descritte sopra. **V7 può ripartire.** Resta da pianificare l'opzione B: l'upgrade a
+Next 16.4.x con la rimozione della patch, insieme all'upgrade di piattaforma.

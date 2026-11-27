@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node scripts/patches/react-render-phase-ping.mjs --check",
     "build": "next build",
     "start": "next start -p ${PORT:-3000}",
     "lint": "eslint .",
@@ -14,7 +15,8 @@
     "test": "vitest run",
     "test:sql": "bash scripts/db/chain.sh test",
     "db:local": "bash scripts/db/local.sh all",
-    "db:chain": "bash scripts/db/chain.sh apply"
+    "db:chain": "bash scripts/db/chain.sh apply",
+    "postinstall": "node scripts/patches/react-render-phase-ping.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.105.0",

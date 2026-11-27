@@ -1,7 +1,7 @@
 # ADR 010 — Navigazioni ed esiti di azione che non si completano: ping di React perso durante il render
 
-**Data:** 2026-11-27 · **Stato:** **proposto — in attesa di decisione dell'utente** (nessuna modifica al framework nel
-branch) · **Area:** piattaforma (Next.js / React inclusi in Next) · **Origine:** checkpoint e2e pre-V7, difetti B1 e B2
+**Data:** 2026-11-27 · **Stato:** **approvato dall'utente il 2026-11-27 (opzione A)**; implementato nello stesso giorno
+(`scripts/patches/react-render-phase-ping.mjs`). Opzione B da pianificare · **Area:** piattaforma (Next.js / React inclusi in Next) · **Origine:** checkpoint e2e pre-V7, difetti B1 e B2
 (`UX_REMEDIATION_REPORT.md`, «Fix pre-V7»)
 
 ## Contesto
@@ -113,5 +113,35 @@ l'opzione A il presidio è (1) la guardia sul pattern della patch e (2) un test 
 
 ## Decisione
 
-**Da prendere** (riservata all'utente: cambio della piattaforma). Proposta: **A ora** (prima di V7, con la
-guardia di versione) e **B pianificata** insieme all'upgrade di piattaforma, con rimozione della patch.
+**Opzione A, approvata dall'utente il 2026-11-27.** Opzione B resta da pianificare con l'upgrade di piattaforma.
+
+### Implementazione
+
+- **Patch.** `scripts/patches/react-render-phase-ping.mjs` è uno script del repo, scelto al posto di `patch-package` per
+  non aggiungere una dipendenza.
+  - Corregge `pingSuspendedRoot` nei **10 file** di `next/dist/compiled/react-dom{,-experimental}/cjs`
+    (production, profiling, development, unstable_testing).
+  - Durante il render il ping viene registrato in `workInProgressRootPingedLanes`. Fuori dal render resta il
+    `prepareFreshStack` di prima.
+  - Ogni riga corretta porta il marcatore `/* bakeryos ADR-010: ping in render registrato */`.
+- **Applicazione.** Avviene in `postinstall`, quindi a ogni `npm ci` / `npm install`, compreso il build Nixpacks su
+  Railway.
+  - Lo script è idempotente.
+  - **Guardie:** versione di Next esatta (`15.5.29`); ogni file deve contenere il codice difettoso o il marcatore una
+    sola volta; il numero di file deve essere quello atteso. In ogni altro caso esce con errore e non salta niente in
+    silenzio.
+- **Presìdi.**
+  - `prebuild` esegue `--check`: `npm run build` fallisce se la correzione manca, per esempio con
+    `npm ci --ignore-scripts`.
+  - `lib/__tests__/react-render-phase-ping.test.ts` verifica la trasformazione e controlla `node_modules`.
+- **Cache webpack.** La cache valuta `node_modules` per *versione* del pacchetto, non per contenuto: con la
+  stessa Next 15.5.29 una cache costruita prima della patch avrebbe servito il React difettoso. È stato osservato
+  sulla copia locale: `node_modules` corretto, bundle con il codice vecchio.
+  - `next.config.mjs` aggiunge a `config.cache.version` un'impronta sha256 dei file react-dom inclusi in Next.
+  - Verificato: con la cache vecchia presente, la build successiva ricompila e i bundle cambiano.
+  - `scripts/e2e/local.sh app` costruisce comunque sempre da zero.
+- **Riproduzione.** `--revert <copia>` ripristina il codice difettoso **solo su una copia** e rifiuta il repo. Lo usa
+  `scripts/e2e/b1-repro` (`B1_REPRO=instrument+unfixed`) per dimostrare che è questa riga a correggere B1/B2.
+- **Rimozione.** Quando Next viene aggiornato, la guardia di versione fa fallire l'install. A quel punto: se la nuova
+  versione include la correzione di React, si toglie lo script con i suoi agganci `postinstall` e `prebuild` e il
+  test; altrimenti si aggiornano i pattern.

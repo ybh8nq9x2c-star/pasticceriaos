@@ -3,7 +3,7 @@
 # console le sospensioni su righe Flight non ancora arrivate, la loro risoluzione
 # (con o senza listener) e i ping di React (dentro/fuori dal render).
 # Effetto collaterale utile: sposta i tempi e rende B1/B2 deterministici.
-# Uso: python3 instrument.py <cartella node_modules>
+# Uso: python3 instrument.py <cartella node_modules>  (tramite prebuild.sh)
 # =============================================================================
 import sys
 N = sys.argv[1] + '/next/dist/compiled'

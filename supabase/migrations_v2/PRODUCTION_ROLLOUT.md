@@ -343,3 +343,19 @@ select job_name, url, left(auth_header, 12) as auth from public.scheduled_job_ta
 fa da sé (`scripts/e2e/local.sh stack`, che rifiuta di proseguire se resta un target). Rollback: riapplicare
 la 034 (rischedula il comando con l'URL scritto dentro) e `drop function public.run_expiry_alerts_job();
 drop table public.scheduled_job_targets;`. Test: `scheduled_job_target.test.sql`.
+
+## 12. Deploy dell'app con la correzione ADR 010 (React incluso in Next)
+
+Non è una migration, ma cambia il **build**. La correzione del ping di React (B1/B2, `docs/adr/010-react-render-phase-ping.md`)
+viene applicata da `postinstall` (`scripts/patches/react-render-phase-ping.mjs`) ai file di react-dom inclusi in
+Next 15.5.29.
+
+- **Railway (Nixpacks):** `npm ci` esegue `postinstall` e la patch si applica. Non serve alcuna configurazione.
+- **Se il build gira con `--ignore-scripts`:** `prebuild` (`--check`) fa **fallire** `npm run build`. Il deploy si
+  ferma; non parte un'app senza correzione.
+- **Cache di build:** la versione della cache webpack include un'impronta del react-dom incluso in Next
+  (`next.config.mjs`). Il primo build dopo la patch ricompila quindi anche se Railway conserva `.next/cache`. Senza
+  l'impronta webpack avrebbe riusato il React difettoso: è stato osservato in locale.
+- **Verifica dopo il deploy:** nei log di build compare
+  `✓ ADR 010: correzione del ping React applicata a 10 file`, e anche, nel prebuild, `… presente in 10 file`.
+- **Aggiornamento di Next:** la guardia di versione fa fallire l'install. Leggere l'ADR 010 prima di toccare la patch.
