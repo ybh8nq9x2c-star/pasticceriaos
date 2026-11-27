@@ -75,3 +75,4 @@
 068_receipt_status_per_order_line.sql
 069_ingredient_price_events.sql
 070_ingredient_price_precision.sql
+071_scheduled_job_target_config.sql

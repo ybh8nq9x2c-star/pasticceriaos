@@ -313,3 +313,33 @@ funzioni, tabella e tipo; riapplicare `receive_marketplace_order` da 053 e `rece
 e rideployare il codice precedente. `unit_price` resta com'era all'ultimo evento.
 Rollback della 070: non serve per il codice vecchio (funziona con la scala 8). Tornare a `numeric(10,4)`
 richiederebbe lo stesso drop/ricreazione delle viste e **reintrodurrebbe l'arrotondamento**: sconsigliato.
+
+## 11. Migration 071 — target dei job pg_cron in configurazione (B5, pre-V7)
+
+`071_scheduled_job_target_config.sql`: la 034 aveva l'URL del progetto cloud **dentro** il comando del job
+`expiry-alerts-daily`, quindi ogni DB costruito dalla catena (staging, locale) chiamava la edge function di
+produzione. Con la 071 il job chiama `public.run_expiry_alerts_job()` (SECURITY DEFINER, non eseguibile dai
+client) che legge `public.scheduled_job_targets` (RLS senza policy, nessun grant ai client):
+`url` NULL = nessuna chiamata.
+
+**Comportamento in produzione invariato.** La riga viene inizializzata **estraendo url e header
+`Authorization` dal comando del job già schedulato** (nel DB live: valori reali); stesso nome, stessa
+pianificazione (`0 5 * * *`), stessa POST (`Content-Type`, `Authorization`, `x-cron-secret` dal Vault,
+body `{}`). Indipendente dal codice applicativo: si può applicare prima o dopo il deploy.
+
+Verifica post-apply (read-only):
+
+```sql
+select schedule, command from cron.job where jobname = 'expiry-alerts-daily';
+-- atteso: '0 5 * * *' | 'select public.run_expiry_alerts_job();'
+select job_name, url, left(auth_header, 12) as auth from public.scheduled_job_targets;
+-- atteso in produzione: url = https://btxmjfjctrwlmonbnjpz.supabase.co/functions/v1/expiry-alerts,
+-- auth = 'Bearer eyJ…' (NON il placeholder '<NEXT_PUBLIC_…>': se compare il placeholder, il job live
+-- aveva già il placeholder prima della 071 — da correggere con un UPDATE della sola colonna auth_header)
+```
+
+**Ambienti non di produzione** costruiti dalla catena: subito dopo l'apply
+`update public.scheduled_job_targets set url = null;` (oppure l'URL del proprio progetto). Lo stack e2e lo
+fa da sé (`scripts/e2e/local.sh stack`, che rifiuta di proseguire se resta un target). Rollback: riapplicare
+la 034 (rischedula il comando con l'URL scritto dentro) e `drop function public.run_expiry_alerts_job();
+drop table public.scheduled_job_targets;`. Test: `scheduled_job_target.test.sql`.

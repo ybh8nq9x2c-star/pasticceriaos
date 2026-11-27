@@ -5,7 +5,7 @@
 # email reali. `.env.local` (che può puntare al cloud) non viene MAI letto.
 #
 #   scripts/e2e/local.sh all     # da zero: stack nuovo → catena → seed → app → suite
-#   scripts/e2e/local.sh stack   # stack Supabase nuovo (volumi azzerati) + catena 001→070
+#   scripts/e2e/local.sh stack   # stack Supabase nuovo (volumi azzerati) + catena 001→071
 #   scripts/e2e/local.sh seed    # utenti/organizzazioni/collegamento/catalogo sintetici
 #   scripts/e2e/local.sh app     # copia pulita dell'app, next build + next start :3000
 #   scripts/e2e/local.sh test [args playwright]   # suite (o un file) contro l'app locale
@@ -112,15 +112,17 @@ cmd_stack() {
     -e CHAIN_TEST_BOOTSTRAP=0 \
     --entrypoint bash "$image" /repo/scripts/db/chain.sh apply
 
-  # 034 schedula 'expiry-alerts-daily' con l'URL del progetto CLOUD hardcoded
-  # (net.http_post alle 05:00): su questo stack sarebbe una chiamata in uscita.
+  # B5 (071): i job pg_cron non contengono URL; il target sta in
+  # scheduled_job_targets (default = produzione). Su questo stack: url NULL,
+  # cioè nessuna chiamata in uscita, senza toccare la pianificazione.
   docker exec "$DB_CONTAINER" psql -U postgres -d postgres -X -q -v ON_ERROR_STOP=1 -c \
-    "select cron.unschedule(jobid) from cron.job where command ilike '%supabase.co%';" >/dev/null
+    "update public.scheduled_job_targets set url = null, updated_at = now() where url is not null;" >/dev/null
   if docker exec "$DB_CONTAINER" psql -U postgres -d postgres -X -Atc \
-    "select count(*) from cron.job where command ilike '%http%'" | grep -qv '^0$'; then
-    die "un job pg_cron chiama ancora un URL esterno: rifiuto di proseguire"
+    "select (select count(*) from cron.job where command ilike '%http%') + (select count(*) from public.scheduled_job_targets where url is not null)" \
+    | grep -qv '^0$'; then
+    die "un job pg_cron punta ancora a un URL esterno: rifiuto di proseguire"
   fi
-  echo "✓ pg_cron: nessun job verso URL esterni (expiry-alerts-daily rimosso sullo stack locale)"
+  echo "✓ pg_cron: job schedulati, nessun target esterno (scheduled_job_targets.url = null)"
 
   # PostgREST legge lo schema all'avvio: ricarica dopo la catena.
   docker exec "$DB_CONTAINER" psql -U postgres -d postgres -X -q -c "notify pgrst, 'reload schema';"

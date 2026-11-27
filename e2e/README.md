@@ -18,7 +18,7 @@ bash scripts/e2e/local.sh all
 
 | Passo | Cosa fa |
 |---|---|
-| `stack` | stack Supabase **nuovo** (volumi azzerati) in `~/.bakeryos-e2e/stack`: auth, PostgREST, storage, mailpit; catena **reale** `migrations_v2/CHAIN` (001→070, 017 esclusa) **senza** il bootstrap di test; verifica del bucket `commercial-documents` |
+| `stack` | stack Supabase **nuovo** (volumi azzerati) in `~/.bakeryos-e2e/stack`: auth, PostgREST, storage, mailpit; catena **reale** `migrations_v2/CHAIN` (001→071, 017 esclusa) **senza** il bootstrap di test; job pg_cron senza target esterni (071: `scheduled_job_targets.url = null`); verifica del bucket `commercial-documents` |
 | `seed` | genera `.env.e2e.local` (URL/chiavi dello stack, segreti e password sintetiche, ignorato da git) e crea utenti, organizzazioni, collegamento marketplace e catalogo fornitore (`scripts/e2e/seed.ts`, via API con RLS reale) |
 | `app` | copia l'app in `~/.bakeryos-e2e/app` **senza nessun `.env*`** e fa `next build && next start` su `:3000` con le sole variabili di `.env.e2e.local` |
 | `test [args]` | Playwright contro `http://localhost:3000` (es. `test tests/40-faseD-ricezione.spec.ts`) |
