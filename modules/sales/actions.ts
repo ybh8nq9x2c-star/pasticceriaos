@@ -36,7 +36,9 @@ export async function recordSaleAction(_prev: RecordSaleState, formData: FormDat
     const summary = await service.ingestSale('manual', {
       externalSaleId: formField(formData, 'externalSaleId'),
       source: 'manual',
-      soldAt: formField(formData, 'soldAt'),
+      // B3: il campo data vuoto («adesso» nel form) arriva come "": è assenza, non
+      // un valore. Lo schema accetta solo una data o niente; il default è nel service.
+      soldAt: formField(formData, 'soldAt') || undefined,
       notes: formField(formData, 'notes'),
       lines,
     });
