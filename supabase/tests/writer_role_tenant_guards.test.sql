@@ -75,7 +75,8 @@ select pg_temp.expect_error($q$select public.record_order_dispatch('74000000-000
 select pg_temp.expect_error($q$select public.receive_marketplace_order(gen_random_uuid())$q$, array['P0050'], '074-A9 receive_marketplace_order');
 select pg_temp.expect_error($q$select public.discard_work_draft('production_plan', '')$q$, array['P0050'], '074-A10 discard_work_draft (rilievo 6)');
 -- già protetti prima della 074: restano protetti
-select pg_temp.expect_error($q$select public.record_finished_goods_waste('74000000-0000-0000-0000-0000000007a1', 1, null, gen_random_uuid())$q$, array['P0050','42883'], '074-A11 record_finished_goods_waste');
+-- firma effettiva (059): (uuid, numeric, text). Solo P0050: una firma sbagliata (42883) non prova il ruolo.
+select pg_temp.expect_error($q$select public.record_finished_goods_waste('74000000-0000-0000-0000-0000000007a1', 1, null)$q$, array['P0050'], '074-A11 record_finished_goods_waste');
 reset role;
 
 -- un ruolo operativo (baker) non è bloccato dal controllo: arriva al proprio errore di dominio

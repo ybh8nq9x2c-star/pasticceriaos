@@ -443,7 +443,7 @@ Rollback: in fondo alla migration (prima ritirare l'app che usa le colonne). Tes
   ```
 - **Post-check:**
   ```sql
-  select proname from pg_proc where prosrc like '%assert_org_writer%' order by 1;   -- attese 10 righe (9 nomi)
+  select proname from pg_proc where prosrc like '%assert_org_writer%' order by 1;   -- attese 10 righe (8 nomi)
   select tgname from pg_trigger where tgname in ('trg_receipt_client_write_guard',
     'trg_receipt_line_client_write_guard', 'trg_plan_item_recipe_tenant_guard');   -- attese 3
   ```
@@ -515,7 +515,7 @@ Tra l'apply della 069 e il deploy dell'app nuova, quindi:
 3. **Backup** (§4): PITR attivo e timestamp UTC annotato subito prima della prima migration, più un `pg_dump` dello
    schema `public`.
 4. Applicare la catena **in quest'ordine, nella stessa sessione**: 066 → 067 → 068 → 069 → 070 → 071 → 072 → 073 →
-   074 → 075 → 076 → 077 → 078 → 079, con i pre/post-check di §10, §11, §13–§20.
+   074 → 075 → 076 → 077 → 078 → 079 → 080 → …, con i pre/post-check di §10, §11, §13–§21 (le migration del round 2 sono in §21).
 5. **Edge function `expiry-alerts`** (§19): deploy *prima* dell'app, con il `CRON_SECRET` impostato.
 6. Deploy dell'app del branch (merge su `main`, o redeploy manuale), poi riattivare l'autodeploy.
 7. Verificare: il log di build mostra `ADR 010 … presente in 10 file`; modificare un prezzo di prova su un ingrediente
@@ -607,3 +607,41 @@ controprova che fallisce con la versione 069 del writer (`duplicate key … idx_
 - Deno non è installato, e lo stack e2e locale non avvia l'edge runtime: la funzione **non è stata eseguita** qui.
 - Sono testate l'autorizzazione (`lib/__tests__/cron-auth.test.ts`) e la deduplica (`notifications_dedup.test.sql`).
 - L'esecuzione reale è tra le verifiche di staging (passo 4).
+
+## 21. Chiusura P0 · round 2 (migration 080 → …)
+
+Risposta a `P0_SPOTCHECK.md`. Stesso ordine di sempre: tutte **dopo la 079** e **prima** del deploy dell'app del branch.
+
+### 21.1 Migration 080 — identità delle righe contabilizzate e contratto di `assert_org_writer` (P1)
+
+`080_posted_rows_identity_guards.sql`:
+- **Contratto uniforme della guardia:** non autenticato → `P0001`, autenticato senza organizzazione → `P0043`, viewer
+  → `P0050`. Prima, senza organizzazione, ogni writer rispondeva col suo codice (dispatch `P0044`, scarto bozza
+  `P0001`). I 10 writer della 074 (8 nomi) non cambiano corpo.
+- **Ricevimenti:** su una riga con `qty_posted > 0`, `product_id`, `unit` e `order_line_item_id` non cambiano più, da
+  nessun writer (`P0051`). Unica eccezione: la conferma (definer) collega null → riga d'ordine quando l'abbinamento è
+  univoco, come già faceva la 068.
+- **Produzione:** viewer escluso dalle scritture dirette su `production_plans` e `production_plan_items` (`P0050`).
+  Su una riga con `posted_batch_count > 0` ricetta e piano non cambiano da nessun writer, e la riga non si elimina da
+  client (`P0051`). `save_production_plan` resta com'è: riporta il contatore sulla stessa ricetta.
+
+- **Pre-check (read-only):**
+  ```sql
+  -- membri senza organizzazione che chiamano i writer: da ora ricevono P0043 (prima P0044/P0001)
+  select count(*) from auth.users u where not exists (select 1 from org_members m where m.user_id = u.id);
+  -- viewer con piani in bozza scritti a mano (da ora non li modificano più)
+  select count(*) from production_plans p join org_members m on m.user_id = p.created_by
+    and m.organization_id = p.organization_id where m.role = 'viewer' and p.status = 'draft';
+  ```
+- **Post-check:**
+  ```sql
+  select tgname from pg_trigger where tgname in ('trg_receipt_line_posted_identity_guard',
+    'trg_plan_item_client_write_guard', 'trg_plan_client_write_guard');   -- attese 3
+  select count(*) from pg_proc where prosrc like '%assert_org_writer(%' and proname <> 'assert_org_writer';  -- 10
+  ```
+- **Effetto visibile:** nessuno per owner e baker sui gesti della UI (il servizio rifiutava già il cambio di prodotto o
+  unità dopo il primo carico). Il viewer perde scritture dirette che la UI già gli nasconde.
+- **Rollback:** riapplicare `assert_org_writer` dalla 074; `drop trigger` delle tre guardie; `drop function
+  public.fn_receipt_line_posted_identity_guard(), public.fn_plan_client_write_guard()`. Nessun dato da ripristinare.
+- **Test:** `posted_rows_identity_guards.test.sql` (con controfattuali a trigger spento);
+  `writer_role_tenant_guards.test.sql` A11 sulla firma effettiva a 3 argomenti.
