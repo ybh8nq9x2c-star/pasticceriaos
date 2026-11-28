@@ -8,9 +8,14 @@
 import Link from 'next/link';
 import { Moon } from 'lucide-react';
 import type { CloseDayStep } from '@/lib/close-day';
+import { SourceStamp } from '@/components/ui/SourceStamp';
+import type { SectionSource } from '@/lib/source-status';
 
-export function CloseDayCard({ steps }: { steps: CloseDayStep[] }) {
-  if (steps.length === 0) return null;
+export function CloseDayCard({ steps, source }: { steps: CloseDayStep[]; source?: SectionSource }) {
+  // P8 (Chiusura P0): con una fonte giù i passi costruiti sui fallback vuoti non sono
+  // «niente da chiudere»: la card resta e dice cosa non si è letto, con l'orario.
+  const down = source !== undefined && source.state !== 'ok';
+  if (steps.length === 0 && !down) return null;
 
   return (
     <section
@@ -25,9 +30,11 @@ export function CloseDayCard({ steps }: { steps: CloseDayStep[] }) {
         <div>
           <h2 className="text-sm font-bold text-ink">Chiudi la giornata</h2>
           <p className="text-xs text-ink-muted">
-            {steps.length === 1 ? 'Manca una cosa' : `Mancano ${steps.length} cose`} perché i numeri di
-            domani dicano la verità.
+            {steps.length === 0
+              ? 'Non posso dire se manca qualcosa: una fonte non ha risposto.'
+              : <>{steps.length === 1 ? 'Manca una cosa' : `Mancano ${steps.length} cose`} perché i numeri di domani dicano la verità{down ? ' (almeno: una fonte non ha risposto)' : ''}.</>}
           </p>
+          {source && <SourceStamp source={source} retryHref="/dashboard" />}
         </div>
       </div>
       <ol className="divide-y divide-primary-soft/40">

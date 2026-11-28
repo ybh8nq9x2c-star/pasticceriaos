@@ -227,6 +227,8 @@ export default async function TodayPage() {
       requirementsOk = false;
     }
   }
+  // P8 (Chiusura P0): il fabbisogno è una fonte come le altre, con il suo orario di lettura.
+  const requirementsRead: SourceRead = { label: 'fabbisogno del piano', ok: requirementsOk, at: new Date().toISOString() };
   const todayShortages = todayRequirements.filter((r) => r.estimatedShortage > 0);
 
   const draftOrders = openOrders.filter((o) => o.status === 'draft');
@@ -605,7 +607,7 @@ export default async function TodayPage() {
         ) : summary.todayPlan.status === 'completed' ? (
           <p className="text-2xl font-bold text-success-strong mt-1.5">Consumato ✓</p>
         ) : !requirementsOk ? (
-          <p className="text-sm font-semibold text-warning-strong mt-1.5">Fonte non disponibile: fabbisogno del piano</p>
+          <SourceStamp source={sectionSource([requirementsRead])} retryHref="/dashboard" className="mt-1.5 text-sm" />
         ) : todayShortages.length === 0 ? (
           <>
             <p className="text-2xl font-bold text-success-strong mt-1.5">Coperto ✓</p>
@@ -642,7 +644,7 @@ export default async function TodayPage() {
           </>
         )}
       </Link>
-      <SourceStamp source={src('summary', 'customerOrders')} retryHref="/dashboard" className="md:col-span-3" />
+      <SourceStamp source={sectionSource([reads.summary as SourceRead, reads.customerOrders as SourceRead, ...(summary.todayPlan ? [requirementsRead] : [])])} retryHref="/dashboard" className="md:col-span-3" />
     </div>
   );
 
@@ -1058,9 +1060,17 @@ export default async function TodayPage() {
 
       <StockSearchForm />
 
-      {activationView && <ActivationChecklist orgId={session.organizationId} tracks={activationView} />}
+      {activationView ? (
+        <ActivationChecklist orgId={session.organizationId} tracks={activationView} />
+      ) : !reads.activation.ok ? (
+        // P8: la checklist non sparisce in silenzio se la sua fonte non risponde.
+        <section aria-label="Primi passi" data-testid="activation-unavailable" className="rounded-2xl border border-warning-soft bg-warning-light/40 px-5 py-3">
+          <h2 className="text-sm font-bold text-ink">Primi passi</h2>
+          <SourceStamp source={src('activation', 'posHealth', 'posConfig')} retryHref="/dashboard" />
+        </section>
+      ) : null}
 
-      <CloseDayCard steps={closeDaySteps} />
+      <CloseDayCard steps={closeDaySteps} source={src('plans', 'finishedGoods', 'receipts', 'delivered', 'posHealth')} />
 
       {BODY[context]}
     </div>

@@ -94,6 +94,17 @@ test.describe('H · titolare', () => {
     await snap(page, 'H2-magazzino-banco');
   });
 
+  // P8 (Chiusura P0): ogni sezione del banco con dati dice fonte e orario (casi banco del firm-off).
+  test('H2b · banco: fonte e orario su Banco, chiusura e Magazzino in vista Banco', async ({ page }) => {
+    const stampRe = /Dati letti alle \d{2}:\d{2}|Fonte non disponibile: .* · tentativo delle \d{2}:\d{2}/;
+    for (const [url, min] of [['/banco', 3], ['/banco/chiusura', 1], ['/inventory?sezione=banco', 2]] as const) {
+      await gotoTimed(page, url, `fonte e orario · ${url}`);
+      const stamps = page.getByTestId('source-stamp').filter({ visible: true });
+      expect(await stamps.count(), `indicatori su ${url}`).toBeGreaterThanOrEqual(min);
+      for (const t of await stamps.allTextContents()) expect(t).toMatch(stampRe);
+    }
+  });
+
   test('H3 · chiusura banco multi-prodotto: una conferma, esito per riga; interruzione e ripresa del conteggio', async ({ page }) => {
     const stocked = await ensureBancoStock(page);
     test.skip(!stocked, 'nessuna ricetta per una produzione rapida: banco vuoto');

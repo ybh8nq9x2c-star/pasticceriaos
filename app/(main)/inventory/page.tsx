@@ -169,6 +169,22 @@ function MobileStockCard({ lv, expected }: { lv: InventoryStockFull; expected: E
 // Page
 // ---------------------------------------------------------------------------
 
+/** P8: le scorte non si sono lette. Ricerca e toggle restano; nessun numero inventato. */
+function InventoryUnavailable({ readAt }: { readAt: string }) {
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6" data-testid="inventory-unavailable">
+      <PageHeader title="Magazzino" subtitle="Scorte non lette" />
+      <StockSearchForm />
+      <InventorySectionToggle current="materie" />
+      <SourceStamp source={sectionSource([{ label: 'scorte', ok: false, at: readAt }])} retryHref="/inventory" />
+      <p className="rounded-2xl border border-warning-soft bg-warning-light/50 p-4 text-sm text-ink-muted">
+        Non riesco a leggere le scorte adesso: qui non mostro nessun numero, perché un elenco vuoto sembrerebbe un
+        magazzino vuoto. Riprova tra poco.
+      </p>
+    </div>
+  );
+}
+
 export default async function InventoryPage(
   props: {
     searchParams: Promise<{ vista?: string; sezione?: string }>;
@@ -178,14 +194,20 @@ export default async function InventoryPage(
   // V7: toggle «Materie prime / Banco» (nota vincolante 3).
   if (searchParams.sezione === 'banco') return <BancoInventory />;
   const readAt = new Date().toISOString();
-  // Errore DB → error boundary del route group: meglio un errore esplicito
-  // che un magazzino mostrato (falsamente) vuoto.
-  const [levels, openLines] = await Promise.all([
-    getInventoryStockFull() as Promise<InventoryStockFull[]>,
+  // P8 (Chiusura P0): scorte non lette ⇒ «Fonte non disponibile: scorte · tentativo
+  // delle HH:MM» con Riprova, mai un magazzino (falsamente) vuoto. Prima: error
+  // boundary generico, senza fonte né orario.
+  const [levelsRes, openLines] = await Promise.all([
+    (getInventoryStockFull() as Promise<InventoryStockFull[]>).then(
+      (v) => ({ ok: true as const, v }),
+      () => ({ ok: false as const, v: [] as InventoryStockFull[] }),
+    ),
     // Best-effort: se gli ordini aperti non si leggono, l'atteso dice «non
     // disponibile» invece di un falso zero; il magazzino resta consultabile.
     listOpenOrderLines().catch(() => null),
   ]);
+  if (!levelsRes.ok) return <InventoryUnavailable readAt={readAt} />;
+  const levels = levelsRes.v;
   const counts = await listTodayCounts('materia').catch(() => null);
   const linesByIngredient = new Map<string, OpenOrderLine[]>();
   for (const l of openLines ?? []) {
