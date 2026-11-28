@@ -666,3 +666,26 @@ Risposta a `P0_SPOTCHECK.md`. Stesso ordine di sempre: tutte **dopo la 079** e *
 - **Rollback:** in fondo alla migration, insieme al rideploy dell'app precedente.
 - **Test:** `work_drafts_write_order.test.sql`; e2e H4h (POST ritardato), H4i (scarto non confermato, v1 distinta),
   H4j (carrello).
+
+### 21.3 Migration 082 — notifiche: dal client solo «letta» (P7)
+
+`082_notifications_client_guard.sql`: la policy `notifications_mark_read` (032) ammetteva l'UPDATE di ogni colonna
+per organizzazione, `dedup_key` compresa. Ora, come la 058 per `inventory_levels`:
+- **grant di colonna:** `authenticated` aggiorna solo `read` e non inserisce;
+- **guardia** `trg_notifications_client_guard` sulle scritture dirette: ogni colonna diversa da `read` è immutabile
+  (`P0219`), anche se un grant di tabella venisse riaperto. Il job (service role) e le RPC definer non passano dalla
+  guardia.
+
+- **Ordine:** dopo la 081, **prima** del deploy della funzione `expiry-alerts` (§19) e dell'app.
+- **Effetto visibile:** nessuno. «Segna come lette» in Attività (`markAllActivityRead`) aggiorna solo `read`.
+- **Post-check:**
+  ```sql
+  select has_column_privilege('authenticated', 'public.notifications', 'read', 'update');       -- true
+  select has_column_privilege('authenticated', 'public.notifications', 'dedup_key', 'update');  -- false
+  select has_table_privilege('authenticated', 'public.notifications', 'insert');                -- false
+  ```
+  Le grant del progetto reale vanno riscontrate in staging (G10): la prova locale parte dalle grant di default
+  dell'immagine Supabase.
+- **Rollback:** in fondo alla migration.
+- **Test:** `notifications_client_guard.test.sql`, a ruolo `authenticated`, con controfattuale a guardia spenta
+  (la chiave cambia e il job duplica la notifica del giorno).
