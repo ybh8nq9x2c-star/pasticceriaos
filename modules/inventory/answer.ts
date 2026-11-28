@@ -23,6 +23,7 @@ import { unitConversionFactor } from '@/lib/units';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { recordedStockFact, type FactLabel } from '@/lib/fact-state';
 import { savedLabel } from '@/lib/resume-queue';
+import { FACT_LABELS } from '@/lib/fact-state';
 
 const EPS = 1e-9;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -37,7 +38,7 @@ export type StockAnswerState =
   | 'unavailable';      // lettura fallita o proiezione assente/incoerente
 
 export const STOCK_ANSWER_LABELS: Record<StockAnswerState, string> = {
-  recorded:        'Registrato',
+  recorded:        FACT_LABELS.recorded,
   zero_recorded:   'Zero registrato',
   not_initialized: 'Inventario ancora da inizializzare',
   unavailable:     'Dato non disponibile',

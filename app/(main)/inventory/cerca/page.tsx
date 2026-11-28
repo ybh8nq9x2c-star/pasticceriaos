@@ -17,6 +17,7 @@ import { QuantityFact } from '@/components/ui/QuantityFact';
 import { UNIT_SHORT } from '@/lib/utils';
 import { romeToday } from '@/modules/inventory/answer';
 import type { StockSearchResult } from '@/modules/inventory/types';
+import { FACT_LABELS } from '@/lib/fact-state';
 
 export const metadata: Metadata = { title: 'Quanto ho adesso?' };
 
@@ -144,7 +145,7 @@ export default async function StockSearchPage(props: { searchParams: Promise<{ q
       )}
 
       <p className="text-xs text-ink-muted">
-        <strong>Registrato</strong> = quanto risulta dai movimenti. «Zero registrato», «Inventario ancora da
+        <strong>{FACT_LABELS.recorded}</strong> = quanto risulta dai movimenti. «Zero registrato», «Inventario ancora da
         inizializzare» e «Dato non disponibile» sono tre casi diversi: solo il primo è uno zero vero.
       </p>
     </div>

@@ -5,6 +5,8 @@
 // recapitato non venga mai contato tra gli "inviati".
 // =============================================================================
 
+import { dispatchCountPhrase } from './status-display';
+
 export type BulkSendItemOutcome = 'delivered' | 'pending' | 'failed' | 'manual' | 'error';
 
 export interface BulkSendItemResult {
@@ -28,8 +30,6 @@ export interface BulkSendResult extends BulkSendSummary {
   results: BulkSendItemResult[];
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
 /**
  * Riduce gli esiti per-ordine in un riepilogo onesto, con lo stesso lessico del
  * badge (DISPATCH_COPY, V1). `delivered` conta SOLO i recapiti attestati; gli
@@ -46,10 +46,10 @@ export function summarizeBulkSend(results: BulkSendItemResult[]): BulkSendSummar
   const errored = count('error');
 
   const parts: string[] = [];
-  if (delivered > 0) parts.push(plural(delivered, 'email inviata', 'email inviate'));
-  if (failed > 0) parts.push(plural(failed, 'invio non riuscito', 'invii non riusciti'));
-  if (manual > 0) parts.push(`${manual} da inviare a mano`);
-  if (pending > 0) parts.push(plural(pending, 'invio da verificare', 'invii da verificare'));
+  if (delivered > 0) parts.push(dispatchCountPhrase('delivered', delivered));
+  if (failed > 0) parts.push(dispatchCountPhrase('failed', failed));
+  if (manual > 0) parts.push(dispatchCountPhrase('manual', manual));
+  if (pending > 0) parts.push(dispatchCountPhrase('pending', pending));
   if (errored > 0) parts.push(`${errored} non elaborat${errored === 1 ? 'o' : 'i'}`);
   const message = parts.length > 0 ? parts.join(' · ') : 'Nessun ordine elaborato.';
 

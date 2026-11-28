@@ -65,6 +65,7 @@ import { sectionSource, settleSources, romeTime, type SourceRead } from '@/lib/s
 import { DAY_MOMENT_LABEL, WORK_CONTEXT_COPY, dayMoment, romeHourOf, type WorkContext } from '@/lib/work-context';
 import { buildAgenda, nextThing, type AgendaTone, type TodayFacts } from '@/lib/today-plan';
 import { savedLabel } from '@/lib/resume-queue';
+import { DISPATCH_COPY } from '@/modules/ordering/status-display';
 
 export const metadata: Metadata = { title: 'Oggi' };
 
@@ -340,7 +341,7 @@ export default async function TodayPage() {
       icon: Mail, severity: failed > 0 ? 'red' : 'amber',
       text: failed > 0
         ? `${failed} ${failed === 1 ? 'ordine' : 'ordini'} con invio non riuscito: il fornitore non l'ha ricevuto`
-        : `${undeliveredOrders.length} ${undeliveredOrders.length === 1 ? 'ordine' : 'ordini'} da inviare a mano o da verificare`,
+        : `${undeliveredOrders.length} ${undeliveredOrders.length === 1 ? 'ordine' : 'ordini'}: ${DISPATCH_COPY.manual.label.toLowerCase()} o ${DISPATCH_COPY.pending.label.toLowerCase()}`,
       detail: undeliveredOrders.map((o) => o.supplierName).slice(0, 3).join(', '),
       href: undeliveredOrders.length === 1 ? `/orders/${undeliveredOrders[0].orderId}` : '/orders',
     });

@@ -17,6 +17,7 @@ import {
   type BulkSendResult,
 } from './bulk-send';
 import { dispatchState } from './status-display';
+import { DISPATCH_RETRY_COPY } from './status-display';
 
 export type { BulkSendItemOutcome, BulkSendItemResult, BulkSendResult } from './bulk-send';
 
@@ -204,14 +205,14 @@ export async function retryOrderDispatchAction(id: string): Promise<ActionState>
   try {
     const { order, resent } = await service.retryOrderDispatch(id);
     if (!resent) {
-      msg = 'Un invio è già in corso: attendi l\'esito prima di riprovare.';
+      msg = DISPATCH_RETRY_COPY.alreadyRunning;
     } else if (order.dispatchOutcome === 'delivered') {
-      msg = 'Email inviata: il nuovo tentativo è arrivato al fornitore.';
+      msg = DISPATCH_RETRY_COPY.delivered;
     } else if (order.dispatchOutcome === 'failed') {
       revalidatePath(`/orders/${id}`);
-      return { status: 'error', error: 'Anche il nuovo invio non è riuscito. L\'ordine resta salvato: invialo tu al fornitore.' };
+      return { status: 'error', error: DISPATCH_RETRY_COPY.failed };
     } else {
-      msg = 'Ordine salvato · invio da verificare: ricarica tra qualche minuto.';
+      msg = DISPATCH_RETRY_COPY.pending;
     }
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };

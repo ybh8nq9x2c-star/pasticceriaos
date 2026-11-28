@@ -3,6 +3,8 @@
 // Read-model e label del goods receipt engine (condivisi UI bakery/supplier).
 // =============================================================================
 
+import { FACT_LABELS } from '@/lib/fact-state';
+
 import type {
   ReceiptMode,
   ReceiptStatus,
@@ -113,7 +115,7 @@ export interface ReceiptOrderLine {
 
 export const RECEIPT_STATUS_LABELS: Record<ReceiptStatus, string> = {
   draft: 'Bozza',
-  expected: 'Atteso',
+  expected: FACT_LABELS.expected,
   partial: 'Parziale',
   completed: 'Completato',
   discrepancy: 'Con discrepanze',

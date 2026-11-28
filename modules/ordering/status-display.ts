@@ -61,6 +61,34 @@ export const DISPATCH_COPY: Record<DispatchState, DispatchCopy> = {
   manual: { label: 'Da inviare a mano', detail: 'Da inviare a mano', variant: 'amber' },
 };
 
+/**
+ * P2 (Chiusura P0): conteggi del lessico d'invio, per riepiloghi («2 email inviate · 1 da inviare a mano»).
+ * Le parole sono quelle di `DISPATCH_COPY`: nessuna frase d'invio vive fuori da questo file.
+ */
+export function dispatchCountPhrase(state: DispatchState, n: number): string {
+  const one: Record<DispatchState, string> = {
+    delivered: DISPATCH_COPY.delivered.label.toLowerCase(),
+    pending: DISPATCH_COPY.pending.label.toLowerCase(),
+    failed: DISPATCH_COPY.failed.label.toLowerCase(),
+    manual: DISPATCH_COPY.manual.label.toLowerCase(),
+  };
+  const many: Record<DispatchState, string> = {
+    delivered: 'email inviate',
+    pending: 'invii da verificare',
+    failed: 'invii non riusciti',
+    manual: 'da inviare a mano',
+  };
+  return `${n} ${n === 1 ? one[state] : many[state]}`;
+}
+
+/** Messaggi dopo «Riprova invio» (ADR 004), costruiti sul lessico unico. */
+export const DISPATCH_RETRY_COPY = {
+  alreadyRunning: 'Un invio è già in corso: attendi l\'esito prima di riprovare.',
+  delivered: `${DISPATCH_COPY.delivered.label}: il nuovo tentativo è arrivato al fornitore.`,
+  failed: `${DISPATCH_COPY.failed.label} anche al nuovo tentativo. L'ordine resta salvato: invialo tu al fornitore.`,
+  pending: `${DISPATCH_COPY.pending.detail}: ricarica tra qualche minuto.`,
+} as const;
+
 /** Esito d'invio normalizzato: `null`/legacy = invio manuale. */
 export function dispatchState(dispatchOutcome: DispatchOutcome | null): DispatchState {
   if (dispatchOutcome === 'delivered') return 'delivered';

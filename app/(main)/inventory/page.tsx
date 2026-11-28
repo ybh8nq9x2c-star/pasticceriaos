@@ -32,6 +32,7 @@ import { SourceStamp } from '@/components/ui/SourceStamp';
 import { sectionSource, settleSources } from '@/lib/source-status';
 import { listTodayCounts } from '@/modules/inventory/service';
 import { getTodayFinishedGoodsTheoreticalSummary } from '@/modules/reporting/service';
+import { FACT_LABELS } from '@/lib/fact-state';
 
 export const metadata: Metadata = { title: 'Magazzino' };
 
@@ -660,7 +661,7 @@ async function BancoInventory() {
                   <span className={`font-mono text-lg font-semibold tnum ${g.remainingTheoretical < 0 ? 'text-danger' : 'text-ink'}`}>
                     {g.remainingTheoretical} <span className="text-sm">pz</span>
                   </span>
-                  <span className="text-xs font-semibold text-success-strong">Registrato</span>
+                  <span className="text-xs font-semibold text-success-strong">{FACT_LABELS.recorded}</span>
                 </Link>
               </li>
             ))}

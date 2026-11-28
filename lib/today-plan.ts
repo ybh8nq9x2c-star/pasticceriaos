@@ -10,6 +10,9 @@
 // =============================================================================
 
 import type { DayMoment, WorkContext } from '@/lib/work-context';
+import { DISPATCH_COPY, dispatchState } from '@/modules/ordering/status-display';
+import type { DispatchOutcome } from '@/modules/ordering/types';
+import { FACT_LABELS } from '@/lib/fact-state';
 
 export interface TodayFacts {
   today: string; // YYYY-MM-DD
@@ -120,7 +123,7 @@ export function nextThing(ctx: WorkContext, moment: DayMoment, f: TodayFacts): N
   // titolare: prima le eccezioni, poi il rito serale
   const failed = f.undeliveredOrders.find((o) => o.outcome === 'failed');
   if (failed) {
-    return { kind: 'retry_dispatch', title: `Invio non riuscito · ${failed.supplierName}`, detail: 'L’ordine è salvato ma il fornitore non l’ha ricevuto', cta: 'Riprova invio', href: `/orders/${failed.id}` };
+    return { kind: 'retry_dispatch', title: `${DISPATCH_COPY.failed.label} · ${failed.supplierName}`, detail: 'L’ordine è salvato ma il fornitore non l’ha ricevuto', cta: 'Riprova invio', href: `/orders/${failed.id}` };
   }
   if (f.docsWithAnomalies > 0) {
     return { kind: 'documents', title: `${f.docsWithAnomalies} document${f.docsWithAnomalies === 1 ? 'o' : 'i'} con differenze dall’ordine`, detail: 'Controlla quantità e prezzi prima di pagare', cta: 'Apri i documenti', href: '/documents?stato=anomaly' };
@@ -160,7 +163,7 @@ export function buildAgenda(f: TodayFacts, moment: DayMoment): AgendaRow[] {
   for (const o of deliveriesToday(f)) {
     rows.push({
       key: `d-${o.id}`, when: o.expectedDate === f.today ? 'oggi' : `dal ${dateIt(o.expectedDate!)}`, sortKey: '00',
-      what: `Consegna ${o.supplierName} · ${o.lines} righe`, state: 'Atteso', tone: 'expected', action: 'Ricevi', href: `/receipts/new?order=${o.id}`,
+      what: `Consegna ${o.supplierName} · ${o.lines} righe`, state: FACT_LABELS.expected, tone: 'expected', action: 'Ricevi', href: `/receipts/new?order=${o.id}`,
     });
   }
   for (const o of f.partialOrders) {
@@ -175,9 +178,11 @@ export function buildAgenda(f: TodayFacts, moment: DayMoment): AgendaRow[] {
   }
   for (const o of f.undeliveredOrders) {
     const failed = o.outcome === 'failed';
+    // P2: l'esito «manuale» compariva come «Invio da verificare»: ora la stessa etichetta del dettaglio ordine.
+    const copy = DISPATCH_COPY[dispatchState(o.outcome as DispatchOutcome | null)];
     rows.push({
       key: `u-${o.id}`, when: 'oggi', sortKey: '00', what: `Ordine ${o.supplierName} · invio`,
-      state: failed ? 'Invio non riuscito' : 'Invio da verificare', tone: failed ? 'danger' : 'warning',
+      state: copy.label, tone: failed ? 'danger' : 'warning',
       action: failed ? 'Riprova invio' : 'Apri l’ordine', href: `/orders/${o.id}`,
     });
   }

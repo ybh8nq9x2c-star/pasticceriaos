@@ -3,6 +3,8 @@
 // Ciclo documentale passivo: DDT, fatture, conferme ordine, note credito.
 // =============================================================================
 
+import { FACT_LABELS } from '@/lib/fact-state';
+
 import type {
   UnitOfMeasure,
   DocumentType,
@@ -80,9 +82,9 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
 
 /** Etichette brevi; in UI usare `documentFact` (lib/fact-state.ts) con il motivo. */
 export const DOCUMENT_STATUS_LABELS: Record<DocumentStatus, string> = {
-  received: 'Da verificare',
-  matched: 'Registrato',
-  anomaly: 'Da verificare',
+  received: FACT_LABELS.to_verify,
+  matched: FACT_LABELS.recorded,
+  anomaly: FACT_LABELS.to_verify,
   archived: 'Archiviato',
 };
 

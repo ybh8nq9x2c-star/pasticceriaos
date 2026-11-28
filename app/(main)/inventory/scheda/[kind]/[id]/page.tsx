@@ -30,6 +30,7 @@ import type { MovementSource } from '@/modules/inventory/provenance';
 import { UNIT_SHORT } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 import type { FinishedAnswer, IngredientAnswer } from '@/modules/inventory/types';
+import { FACT_LABELS } from '@/lib/fact-state';
 
 export const metadata: Metadata = { title: 'Quanto ho adesso?' };
 
@@ -183,7 +184,7 @@ function IngredientCard({ a, now, highlightLot }: { a: IngredientAnswer; now: Da
                     align="start"
                     fact={{
                       state: 'expected',
-                      label: 'Atteso',
+                      label: FACT_LABELS.expected,
                       detail: `da ${a.plannedUse.planCount} pian${a.plannedUse.planCount === 1 ? 'o' : 'i'} non completat${a.plannedUse.planCount === 1 ? 'o' : 'i'}${a.plannedUse.firstDate ? `, il primo il ${dateIt(a.plannedUse.firstDate)}` : ''}`,
                     }}
                   />
@@ -192,7 +193,7 @@ function IngredientCard({ a, now, highlightLot }: { a: IngredientAnswer; now: Da
                   <FactTag
                     fact={{
                       state: 'to_verify',
-                      label: 'Da verificare',
+                      label: FACT_LABELS.to_verify,
                       detail: `${a.plannedUse.otherUnitLines} rig${a.plannedUse.otherUnitLines === 1 ? 'a' : 'he'} di ricetta in un'unità non convertibile`,
                     }}
                   />
@@ -320,7 +321,7 @@ function FinishedCard({ a, now }: { a: FinishedAnswer; now: Date }) {
                   quantity={a.future.reserved}
                   unit="pz"
                   align="start"
-                  fact={{ state: 'expected', label: 'Atteso', detail: `${a.future.reservedOrders} prenotazion${a.future.reservedOrders === 1 ? 'e' : 'i'} da ritirare` }}
+                  fact={{ state: 'expected', label: FACT_LABELS.expected, detail: `${a.future.reservedOrders} prenotazion${a.future.reservedOrders === 1 ? 'e' : 'i'} da ritirare` }}
                 />
               ) : (
                 <p className="mt-1 text-sm text-ink-muted">Nessuna prenotazione da oggi in poi</p>
@@ -333,7 +334,7 @@ function FinishedCard({ a, now }: { a: FinishedAnswer; now: Date }) {
                   quantity={a.future.plannedOutput}
                   unit="pz"
                   align="start"
-                  fact={{ state: 'expected', label: 'Atteso', detail: `da ${a.future.plannedPlans} pian${a.future.plannedPlans === 1 ? 'o' : 'i'} non completat${a.future.plannedPlans === 1 ? 'o' : 'i'}` }}
+                  fact={{ state: 'expected', label: FACT_LABELS.expected, detail: `da ${a.future.plannedPlans} pian${a.future.plannedPlans === 1 ? 'o' : 'i'} non completat${a.future.plannedPlans === 1 ? 'o' : 'i'}` }}
                 />
               ) : (
                 <p className="mt-1 text-sm text-ink-muted">Nessun piano da oggi in poi</p>

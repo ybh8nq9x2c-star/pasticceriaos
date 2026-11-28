@@ -48,6 +48,7 @@ import { receiptLineFacts } from '@/lib/fact-state';
 import { QuantityFact, formatQuantity } from '@/components/ui/QuantityFact';
 import { useReceiptDraft } from './ReceiptDraftContext';
 import type { UnitOfMeasure } from '@/lib/database.types';
+import { FACT_LABELS } from '@/lib/fact-state';
 
 const UNITS: UnitOfMeasure[] = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'];
 
@@ -342,7 +343,7 @@ function LineRow({
           quantità + unità + stato, cifre allineate; prossimo gesto accanto. */}
       <div className="grid grid-cols-3 gap-3 rounded-md bg-bg px-3 py-2">
         <QuantityFact
-          caption="Atteso"
+          caption={FACT_LABELS.expected}
           quantity={line.qtyExpected ?? 0}
           unit={UNIT_SHORT[line.unit]}
           fact={facts.expected}
