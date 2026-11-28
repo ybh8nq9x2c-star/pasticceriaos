@@ -1483,3 +1483,108 @@ riga», fuoco sulla riga); prima di questo ADR: non possibile. Ripresa del piano
 **Checkpoint** (`bash scripts/e2e/local.sh all`, da zero): **83 passati · 0 falliti · 2 saltati** (A8 ed E35, come
 prima; da 80 a 83 per H4c, H4d e H4e). Gate: `typecheck` ✓ · `lint` 0 errori ✓ · `test` **683/683** ✓ · `build` ✓ ·
 `package-lock.json` invariato · nessun SQL toccato. Stack fermato.
+
+## Chiusura P0 pre-merge (2026-11-28)
+
+Risposta a `PRE_PUSH_REVIEW.md`, che aveva dato **NO-GO**. Branch `security/audit-2026-11`, un commit per P0
+(`cfc98da` … `cf71b82`), più un commit di verifica. **Nessun push.**
+
+Il prompt elencava 8 P0. La review ne conteneva altri due, che ho chiuso dentro P3:
+- la copia locale della bozza veniva cancellata prima della conferma del server (rilievo 4);
+- `discard_work_draft` era ancora permesso al viewer (rilievo 6).
+
+### Per P0: correzione, test negativi, evidenza
+
+| P0 | Commit | Correzione | Test negativi aggiunti | Evidenza |
+|---|---|---|---|---|
+| **P1** ruolo e tenant nei writer | `cfc98da` (074) | `assert_org_writer()` in 10 writer SECURITY DEFINER senza ruolo; piano–ricetta nello stesso tenant (trigger e ricontrollo nel completamento); guardia sulle scritture **dirette** di ricevimenti e righe. Lì ho trovato un difetto più grave di quello segnalato: `qty_posted` era scrivibile da ogni membro, quindi un doppio carico era possibile | `writer_role_tenant_guards.test.sql`: viewer su ogni writer; baker non bloccato; oggetti di altra org; ricetta o prodotto di altra org; scritture dirette su `qty_posted`, stato e ricevimenti chiusi | catena e suite verdi; e2e 83/0 sul P1 |
+| **P2** lessico unico, report | `37adf4c`, `cfc98da` (F-07) | Invio e fatti letti da `DISPATCH_COPY` e `FACT_LABELS` in retry, Oggi, invio massivo, scheda V3, Magazzino, ricevimenti, documenti. Difetto corretto: in Oggi l'esito «manuale» appariva come «Invio da verificare». F-07 e V1.1/V1.2 corretti nei report | `lexicon-unique.test.ts`: fallisce su ogni letterale duplicato | unit verdi |
+| **P3** bozze ADR 011 / 075 | `3549243` (075) | Lettura fallita ≠ assenza: niente salvataggi, messaggio esplicito. Copia del dispositivo cancellata solo dopo la conferma del server. Messaggio d'errore coerente con l'esito. Chiavi del dispositivo **per utente** (v2), con le v1 «di origine non verificabile». Payload e `request_key` leggibili solo dal proprietario. Massimo 5 bozze per proprietario. Scadenza coerente. Difetto trovato dal test: una server action fallita per rete portava la pagina all'error boundary; il salvataggio delle bozze passa ora da `/api/work-drafts` | SQL §7: collega che legge il payload → 42501, slot, scaduta, cambio di ruolo. e2e **H4f** (legacy su dispositivo condiviso) e **H4g** (rete interrotta) | e2e 85/0 |
+| **P4** registro prezzi | `689a557` (076) | Storico non cancellabile (`P0218`, trigger; la cascata dall'organizzazione resta). Lock per riga di fattura **prima** del replay. NaN escluso (`P0217` più vincoli). Finestra 069/070 documentata | `price_register_integrity.test.sql`; `concurrency/price_invoice_replay.sh` (R1, due sessioni) | **controprova:** con il writer 069, R1 fallisce con `duplicate key … idx_ipe_invoice_line_once` |
+| **P5** chiusura banco | `36fdf45` (077) | Replay solo a contenuto identico (`P0052`); «saldo visto» confrontato sotto lock (`P0053`); lock in ordine di prodotto | `counter_close_integrity.test.sql`; `concurrency/counter_close_two_devices.sh` (D1) | **controprova:** con la 072 il secondo dispositivo scarica di nuovo |
+| **P6** portale | `8f4622b` (078) | Conferma atomica `portal_confirm_order` (solo service role), con controllo delle righe cambiate; `verified_at` del POS su id, organizzazione e versione; Zod sui metadati dell'upload | `portal_confirm_atomic.test.sql` (doppia conferma, altra org o fornitore, solo service role); unit dello schema (NaN, 1e9, negativo, date) | catena e suite verdi |
+| **P7** job scadenze | `76b5073` (079) | `CRON_SECRET` obbligatorio, fail-closed e a tempo costante; deduplica insert-first (`dedup_key` univoca); deploy che rifiuta senza segreto | `cron-auth.test.ts`; `notifications_dedup.test.sql` | **limite:** Deno ed edge runtime non sono disponibili in locale, quindi la funzione non è stata eseguita (scenario G10 di staging) |
+| **P8** fonte e orario | `cf71b82` | Il fabbisogno del piano diventa una fonte con orario; la checklist e «Chiudi la giornata» non tacciono più con una fonte giù; Magazzino senza scorte mostra fonte e orario invece dell'error boundary | e2e **H2b** (banco, chiusura, Magazzino in vista Banco: ogni indicatore con fonte e orario) | e2e 86/0. Gli stati «fonte giù» non sono simulabili in e2e senza manomettere il DB: scenario G11 |
+
+### Verifica di chiusura
+
+1. **Gate per commit:** typecheck, lint (0 errori, 35 warning invariati), test (683 → **697**) e build verdi a ogni
+   commit.
+2. **Catena da zero:** 78 migration, **30 suite SQL** verdi con `CHAIN_TEST_BOOTSTRAP=1`, comprese 3 suite a due
+   sessioni.
+   **Prova di upgrade** (`scripts/db/upgrade-check.sh`): parte dalla catena di `main` (56 migration) con dati
+   rappresentativi nello schema di `main`, poi applica 058 → 079.
+   - Il warning atteso della 074 scatta sulla riga storica estranea.
+   - I post-check sui dati sono verdi: backfill dei prezzi, proiezione, ricevimento parziale intatto, job senza URL,
+     vincoli validati, saldo del banco.
+   - Le 30 suite sono verdi sul DB aggiornato.
+   - **Limite:** la baseline è sintetica. Lo schema e le grant realmente deployati non sono verificati: va rifatta su
+     una copia dello schema live in staging (G-§1).
+3. **e2e locale da zero** (`scripts/e2e/local.sh all`, build di produzione): **86 passati, 0 falliti, 0 non
+   eseguiti, 2 saltati** (A8, E35: precondizioni del seed).
+4. **Kit di staging:** il runbook `docs/staging/giornata-completa.md` contiene 12 scenari: due tenant e tre ruoli;
+   contesa su ricevimento, banco e fattura; B1/B2 con rete lenta; portale da email a conferma; rete interrotta;
+   dispositivo condiviso; isolamento; job; fonte giù; 768 px.
+   Lo script `scripts/staging/b1b2-throttled.mjs` rifiuta host di produzione. È provato in locale con rete a 400 kbps
+   e CPU ×4: B1 5/5, B2 5/5. Al primo giro dava B2 1/3 perché lo script scriveva prima dell'idratazione, quindi era un
+   limite dello script e non un difetto dell'app.
+   L'**esecuzione osservata è con l'utente**.
+5. **Storico Git:** la bonifica di W0 rimuove le credenziali da HEAD, ma **non certifica la loro rotazione**. I
+   fallback storici di `e2e/helpers/accounts.ts` e ogni segreto mai finito nella storia vanno trattati come
+   **esposti** finché l'utente non conferma le rotazioni (azione umana). Lo stesso vale per la migrazione W5 delle
+   casse `legacy_global`.
+
+### Verdetti della review: prima e dopo
+
+| Commit bloccato | Rilievo | Dopo |
+|---|---|---|
+| `72d9e78` W4 · `8e69c6b` 068 | conferma ricevimento raggiungibile dal viewer | chiuso in `cfc98da` (074, ruolo e colonne interne) |
+| `434b1f8` W6 | completamento senza ruolo né tenant della ricetta; conferma del portale con effetti separati | chiuso in `cfc98da` (074) e `8f4622b` (078) |
+| `8e29b8a` riepilogo W0–W6 | F-07 sovrastimata | corretta in `cfc98da` |
+| `edcce32` U1 | segreto del job condizionale | chiuso in `76b5073` (fail-closed, 079); esecuzione da verificare in staging |
+| `28123bc` V1 | lessico non unico | chiuso in `37adf4c` (test di unicità) |
+| `178aa15` V5 | motore di completamento da blindare | chiuso in `cfc98da` (074) |
+| `947d468` 069 | cascata, replay concorrente, rollout | chiuso in `689a557` (076, §17) |
+| `4feb183` V7 | fonte/orario incompleti; banco 072 | chiuso in `cf71b82` e `36fdf45` (077) |
+| `b12dcc2` ADR 011 | copia locale, discard del viewer, lettura estesa | chiuso in `3549243` (075) e `cfc98da` (074) |
+
+### Residui aperti, dichiarati
+
+- **Writer pre-branch senza ruolo** (047/048/050: ordini e vendite). Arrivano da `main`, fuori dal perimetro P0
+  (F-07 «ancora aperto»).
+- **Server action e rete interrotta.** Next porta la pagina all'error boundary quando una server action fallisce per
+  rete. Le bozze ora passano da una route API; le **altre** server action (per esempio il fabbisogno del piano)
+  hanno ancora questo comportamento, che è preesistente. Va gestito a livello di app (follow-up).
+- **Cancellazione di un'organizzazione con documenti:** dipende dall'ordine dei trigger RI, per la FK NO ACTION di
+  `document_line_items` → `ingredient_products`, preesistente. Emersa nei test, non toccata.
+- **Non simulati in locale:**
+  - lettura fallita della bozza server e stati «fonte giù», coperti dal codice;
+  - esecuzione dell'edge function;
+  - tablet a 768 px a vista;
+  - recapito reale del deep link.
+
+  Sono tutti nel kit di staging.
+
+### Handover per lo spot-check Codex (solo P0)
+
+- **Perimetro:** `git diff d89fe31..HEAD`, nove commit, migration 074 → 079.
+- **Da rileggere:**
+  1. **074:** ogni corpo è la versione in vigore più **una** riga (`diff` con la migration d'origine). La guardia sui
+     ricevimenti va confrontata con le scritture dirette dell'app (`modules/goods-receipts/service.ts`).
+  2. **075:** grant di colonna su `work_drafts`, `get_my_work_draft` e gli slot.
+  3. **076/077:** lock prima del replay, saldo sotto `FOR UPDATE`, ordine dei lock e le due controprove.
+  4. **078/079:** transazione unica e grant al solo service role; vincolo univoco e upsert con `ignoreDuplicates`.
+  5. **App:** `components/shared/useWorkDraft.ts`, `lib/work-draft-client.ts`, `app/api/work-drafts/route.ts`
+     (stessa origine, solo JSON), `lib/device-draft.ts` (chiavi v1/v2), `components/dashboard/CloseDayCard.tsx`.
+- **Comandi:**
+  ```bash
+  bash scripts/db/local.sh all
+  ```
+  ```bash
+  bash scripts/db/upgrade-check.sh
+  ```
+  ```bash
+  bash scripts/e2e/local.sh all
+  ```
+- **Dopo lo spot-check:** il collaudo di staging (§4), poi il GO del responsabile del rilascio, poi l'ordine di
+  rilascio di `PRODUCTION_ROLLOUT.md` §17 (DB → edge → app).
