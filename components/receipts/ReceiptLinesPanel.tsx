@@ -47,7 +47,6 @@ import { IDLE_STATE, UNIT_LABELS, UNIT_SHORT, cn, type ActionState } from '@/lib
 import { receiptLineFacts } from '@/lib/fact-state';
 import { QuantityFact, formatQuantity } from '@/components/ui/QuantityFact';
 import { useReceiptDraft } from './ReceiptDraftContext';
-import { receiptOpenRowKey } from '@/lib/resume-queue';
 import type { UnitOfMeasure } from '@/lib/database.types';
 
 const UNITS: UnitOfMeasure[] = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'];
@@ -59,7 +58,6 @@ export function ReceiptLinesPanel({
   catalog,
   editable,
   orderLines = {},
-  orgId,
 }: {
   receiptId: string;
   mode: ReceiptMode;
@@ -67,10 +65,9 @@ export function ReceiptLinesPanel({
   catalog: CatalogProductRef[];
   editable: boolean;
   orderLines?: ReceiptDetail['orderLines'];
-  /** V7: per ricordare la riga aperta su questo dispositivo (coda «Da riprendere»). */
-  orgId?: string;
 }) {
-  // V7 — «Riprendi dalla riga»: arrivando con #receipt-line-<id> la riga può
+  // V7 — «Riprendi dalla riga» (ADR 011 D4: l'ultima riga è sul server, scritta
+  // da touchReceipt a ogni salvataggio): arrivando con #receipt-line-<id> la riga può
   // stare nel gruppo «Pronte» chiuso; lo si apre e la si porta in vista.
   useEffect(() => {
     const id = typeof window !== 'undefined' ? window.location.hash.slice(1) : '';
@@ -81,21 +78,6 @@ export function ReceiptLinesPanel({
     el?.scrollIntoView({ block: 'center' });
     el?.focus({ preventScroll: true });
   }, []);
-
-  const rememberRow = useCallback(
-    (line: ReceiptLineView) => {
-      if (!orgId || !editable) return;
-      try {
-        window.localStorage.setItem(
-          receiptOpenRowKey(orgId, receiptId),
-          JSON.stringify({ v: 1, lineId: line.id, label: line.productName ?? line.rawProductName, at: new Date().toISOString() }),
-        );
-      } catch {
-        /* localStorage non disponibile: la coda non mostrerà la riga aperta */
-      }
-    },
-    [orgId, editable, receiptId],
-  );
 
   const productUnits = useMemo(() => new Map(catalog.map((p) => [p.id, p.unit] as const)), [catalog]);
   const review = useMemo(() => partitionForReview(lines, productUnits), [lines, productUnits]);
@@ -121,7 +103,6 @@ export function ReceiptLinesPanel({
       mode={mode}
       catalog={catalog}
       editable={editable}
-      onFocusRow={rememberRow}
     />
   );
 
@@ -188,7 +169,6 @@ function LineRow({
   mode,
   catalog,
   editable,
-  onFocusRow,
 }: {
   line: ReceiptLineView;
   issues: LineIssue[];
@@ -198,7 +178,6 @@ function LineRow({
   mode: ReceiptMode;
   catalog: CatalogProductRef[];
   editable: boolean;
-  onFocusRow?: (line: ReceiptLineView) => void;
 }) {
   const draft = useReceiptDraft();
   const [qty, setQty] = useState(String(line.qtyReceived));
@@ -302,9 +281,6 @@ function LineRow({
     <li
       id={`receipt-line-${line.id}`}
       tabIndex={-1}
-      onFocusCapture={(e) => {
-        if (e.target !== e.currentTarget) onFocusRow?.(line);
-      }}
       className={cn(
         'px-4 py-3 space-y-2 scroll-mt-24 focus:outline-none target:ring-2 target:ring-inset target:ring-danger focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-danger',
         line.lineStatus === 'discrepancy' && 'bg-danger-light/50',

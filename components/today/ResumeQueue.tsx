@@ -1,13 +1,14 @@
 'use client';
 
 // =============================================================================
-// <ResumeQueue> — V7 coda «Da riprendere» (tavole Oggi telefono/desktop).
-//   * ricevimenti aperti (server): proprietario «da te / da un altro utente»,
-//     orario di apertura e di salvataggio, avanzamento righe;
-//   * la riga aperta e le bozze che vivono SOLO su questo dispositivo (vendita,
-//     piano, carrello, import, chiusura banco) lette dal localStorage e dette
-//     come tali. Le bozze di altri dispositivi non esistono sul server e quindi
-//     non compaiono (ADR 011 proposto).
+// <ResumeQueue> — V7 coda «Da riprendere» (tavole Oggi telefono/desktop),
+// ADR 011 approvato (073):
+//   * dal SERVER, per tutta l'organizzazione (D3 = B), le mie prima:
+//     ricevimenti aperti con la riga da cui riprendere (D4 = B) e bozze di
+//     piano e revisione import (D2 = C). Proprietario «da te / da un altro
+//     utente» (D1 = A); una bozza di un collega si vede ma non si riprende;
+//   * da QUESTO dispositivo: bozze di vendita, carrello e chiusura banco (e le
+//     vecchie bozze V5 di piano/import non ancora passate al server).
 // =============================================================================
 
 import { useEffect, useState } from 'react';
@@ -15,11 +16,8 @@ import Link from 'next/link';
 import { Package, Smartphone } from 'lucide-react';
 import {
   buildDeviceResumeItems,
-  parseReceiptOpenRow,
-  receiptOpenRowKey,
   type DeviceDraftKindV7,
   type DeviceResumeItem,
-  type ReceiptOpenRow,
   type ResumeItem,
 } from '@/lib/resume-queue';
 import {
@@ -57,7 +55,6 @@ export function ResumeQueue({
   moreHref?: string;
 }) {
   const [device, setDevice] = useState<DeviceResumeItem[]>([]);
-  const [rows, setRows] = useState<Record<string, ReceiptOpenRow>>({});
 
   useEffect(() => {
     try {
@@ -76,16 +73,10 @@ export function ResumeQueue({
           return { savedAt: d.savedAt, openRow: d.openRow };
         }, now),
       );
-      const found: Record<string, ReceiptOpenRow> = {};
-      for (const it of items) {
-        const row = parseReceiptOpenRow(ls.getItem(receiptOpenRowKey(orgId, it.id)));
-        if (row) found[it.id] = row;
-      }
-      setRows(found);
     } catch {
       /* localStorage non disponibile: restano le voci del server */
     }
-  }, [orgId, items]);
+  }, [orgId]);
 
   const total = items.length + device.length;
   if (total === 0) return null;
@@ -96,13 +87,16 @@ export function ResumeQueue({
       <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Da riprendere · {total}</h2>
       <ul className={cn('space-y-2', layout === 'column' && 'lg:space-y-3')}>
         {shownServer.map((it) => {
-          const row = rows[it.id];
+          const row = it.lastLine;
+          const isReceipt = it.href.startsWith('/receipts/');
+          const resumeHref = row && row.id && isReceipt ? `${it.href}#receipt-line-${row.id}` : it.href;
           return (
             <li
               key={it.id}
               data-testid="resume-item"
               data-owner={it.owner}
-              data-receipt-id={it.id}
+              data-kind={isReceipt ? 'receipt' : it.href === '/production/new' ? 'plan' : 'recipe-import'}
+              {...(isReceipt ? { 'data-receipt-id': it.id } : { 'data-draft-id': it.id })}
               className="rounded-2xl border border-border bg-surface-2 p-4 space-y-2.5"
             >
               <div className="flex items-start gap-3">
@@ -115,27 +109,32 @@ export function ResumeQueue({
                   <p className="text-sm text-ink mt-0.5">
                     {row ? (
                       <>
-                        Riga aperta: <strong>{row.label}</strong> <span className="text-ink-muted">(su questo dispositivo)</span> ·{' '}
+                        Riga aperta: <strong>{row.label}</strong>
+                        {row.atLabel ? <span className="text-ink-muted"> ({row.atLabel})</span> : null} ·{' '}
                       </>
                     ) : null}
                     {it.detail}
                   </p>
                 </div>
               </div>
-              <div className="flex gap-2">
-                <Link
-                  href={row ? `${it.href}#receipt-line-${row.lineId}` : it.href}
-                  className="flex min-h-[48px] flex-1 items-center justify-center rounded-xl bg-primary px-4 text-md font-semibold text-primary-fg hover:bg-primary-hover"
-                >
-                  {row ? 'Riprendi dalla riga' : 'Riprendi'}
-                </Link>
-                <Link
-                  href={it.href}
-                  className="flex min-h-[48px] items-center rounded-xl border border-border px-4 text-sm font-semibold text-ink hover:bg-surface-offset"
-                >
-                  Dettaglio
-                </Link>
-              </div>
+              {it.canResume && (
+                <div className="flex gap-2">
+                  <Link
+                    href={resumeHref}
+                    className="flex min-h-[48px] flex-1 items-center justify-center rounded-xl bg-primary px-4 text-md font-semibold text-primary-fg hover:bg-primary-hover"
+                  >
+                    {row && row.id && isReceipt ? 'Riprendi dalla riga' : 'Riprendi'}
+                  </Link>
+                  {isReceipt && (
+                    <Link
+                      href={it.href}
+                      className="flex min-h-[48px] items-center rounded-xl border border-border px-4 text-sm font-semibold text-ink hover:bg-surface-offset"
+                    >
+                      Dettaglio
+                    </Link>
+                  )}
+                </div>
+              )}
             </li>
           );
         })}
@@ -163,12 +162,12 @@ export function ResumeQueue({
       </ul>
       {items.length > limit && (
         <Link href={moreHref} className="inline-block text-xs font-semibold text-primary hover:underline">
-          Altri {items.length - limit} ricevimenti da riprendere →
+          Altri {items.length - limit} da riprendere →
         </Link>
       )}
       <p className="text-xs text-ink-muted">
-        I ricevimenti sono sul server e li vede tutta l&apos;organizzazione. Vendite, piani, carrelli e conteggi in
-        bozza restano su questo dispositivo: un collega non li vede.
+        Ricevimenti, piani e import in bozza sono sul server: li vede tutta l&apos;organizzazione, li riprende chi li ha
+        aperti (i ricevimenti chiunque). Vendite, carrelli e conteggi del banco in bozza restano su questo dispositivo.
       </p>
     </section>
   );

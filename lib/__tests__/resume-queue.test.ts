@@ -49,7 +49,7 @@ describe('buildResumeItems («Da riprendere»)', () => {
 });
 
 // ── V7: proprietario e bozze su questo dispositivo ─────────────────────────────
-import { buildDeviceResumeItems, parseReceiptOpenRow, receiptOwner } from '../resume-queue';
+import { buildDeviceResumeItems, buildWorkDraftItems, receiptOwner } from '../resume-queue';
 
 describe('V7 · coda «Da riprendere» con proprietario', () => {
   it('le mie prima, poi quelle di altri; etichetta senza nomi inventati', () => {
@@ -74,11 +74,25 @@ describe('V7 · coda «Da riprendere» con proprietario', () => {
     expect(receiptOwner('u1', null)).toBe('unknown');
   });
 
-  it('riga aperta: solo forme valide', () => {
-    const ok = JSON.stringify({ v: 1, lineId: '11111111-1111-4111-8111-111111111111', label: 'Farina 00', at: '2026-11-26T06:43:00Z' });
-    expect(parseReceiptOpenRow(ok)?.label).toBe('Farina 00');
-    expect(parseReceiptOpenRow('{"v":1,"lineId":"x","label":"a","at":"2026"}')).toBeNull();
-    expect(parseReceiptOpenRow('non json')).toBeNull();
+  it('ADR 011 D4: la riga aperta viene dal server, con l’orario', () => {
+    const [it0] = buildResumeItems([r({ lastLine: { id: 'l1', label: 'Farina 00', at: '2026-11-26T06:43:00Z' } })], now, '/receipts', 'u1');
+    expect(it0.lastLine).toEqual({ id: 'l1', label: 'Farina 00', atLabel: 'oggi alle 07:43' });
+    expect(it0.canResume).toBe(true);
+  });
+
+  it('ADR 011 D2/D3: bozze server di piano e import, le mie prima; quella di un collega non si riprende', () => {
+    const items = buildWorkDraftItems(
+      [
+        { id: 'd2', kind: 'recipe-import', ownerId: 'u2', openRow: null, createdAt: '2026-11-26T08:00:00Z', updatedAt: '2026-11-26T09:00:00Z' },
+        { id: 'd1', kind: 'plan', ownerId: 'u1', openRow: 'riga 2 · Sacher', createdAt: '2026-11-25T17:00:00Z', updatedAt: '2026-11-26T05:50:00Z' },
+      ],
+      now,
+      'u1',
+    );
+    expect(items.map((i) => i.id)).toEqual(['d1', 'd2']);
+    expect(items[0]).toMatchObject({ href: '/production/new', owner: 'me', canResume: true, lastLine: { label: 'riga 2 · Sacher' } });
+    expect(items[1]).toMatchObject({ owner: 'other', canResume: false, ownerLabel: 'da un altro utente dell’organizzazione' });
+    expect(items[1].detail).toBe('Solo chi l’ha aperta può riprenderla');
   });
 
   it('bozze del dispositivo: solo questa organizzazione, tipi noti, più recenti prima', () => {

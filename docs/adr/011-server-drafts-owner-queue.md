@@ -1,6 +1,6 @@
 # ADR 011 — Bozze sul server con proprietario e visibilità della coda «Da riprendere»
 
-**Data:** 2026-11-28 · **Stato:** **proposto** (non implementato: decisione riservata all'utente) · **Area:** dominio
+**Data:** 2026-11-28 · **Stato:** **approvato dall'utente il 2026-11-28 (raccomandazione: D1 = A, D2 = C, D3 = B, D4 = B), implementato** (migration 073) · **Area:** dominio
 trasversale (vendite, produzione, marketplace, import ricette, ricevimenti), identità, SQL
 **Origine:** V7 redesign S3 — benchmark §S3 «Coda "Da riprendere" con proprietario»; tavole approvate «Oggi
 telefono» e «Oggi desktop» (`docs/ux/s3-wireframes/Main.dc.html`, `Oggi-desktop.dc.html`).
@@ -74,3 +74,27 @@ SQL in `supabase/tests/SUITE` e l'aggiornamento di `PRODUCTION_ROLLOUT.md`.
 
 La coda dice il vero ma resta parziale: un collega non vede la vendita in bozza sul mio telefono, e la riga
 aperta si ritrova solo sullo stesso dispositivo. Il report V7 lo dichiara come deviazione dalla tavola.
+
+## Decisione (2026-11-28) e implementazione
+
+L'utente ha approvato la raccomandazione: **D1 = A, D2 = C, D3 = B, D4 = B**.
+
+- **D1 = A** — nessun nome: «da te» / «da un altro utente dell'organizzazione». Nessun dato personale nuovo.
+- **D2 = C** — tabella `work_drafts` (073) **solo** per `plan` e `recipe-import`; vendita, carrello e chiusura banco
+  restano sul dispositivo. Scrittura solo con `save_work_draft` / `discard_work_draft` (SECURITY DEFINER,
+  proprietario = `auth.uid()`, viewer escluso); nessun privilegio di scrittura diretta. Payload validato con lo
+  schema Zod del form (`modules/work-drafts/schemas.ts`: piano 32 KB, import 256 KB) e ricontrollato dalla RPC
+  (oggetto, ≤ 256 KB). `request_key` (ADR 008) conservata tra i salvataggi. La bozza non muove magazzino né banco.
+  **Scadenza 7 giorni senza job:** la policy di lettura nasconde le scadute e `save_work_draft` le cancella per
+  l'organizzazione a ogni salvataggio (`purge_expired_work_drafts()` per la manutenzione). Motivo: nessun pg_cron
+  da configurare (niente URL o segreti, cfr. 071) e nessuna finestra in cui una bozza scaduta si vede ancora.
+- **D3 = B** — RLS di lettura per organizzazione, nessuna regola per ruolo. La coda mostra ricevimenti e bozze di
+  tutta l'org, le mie prima; una bozza di piano o import di un collega si vede ma non si riprende (solo il
+  proprietario la scrive). I ricevimenti restano lavoro condiviso dell'org: chiunque li riprende.
+- **D4 = B** — `purchase_receipts.last_line_id` + `last_line_at`, scritti da `touchReceipt(receiptId, lineId)`;
+  FK composita `(last_line_id, id) → purchase_receipt_lines (id, receipt_id)` con `on delete set null (last_line_id)`.
+  **La copia `localStorage` della riga aperta (V7) è stata tolta**, non tenuta come cache: una sola fonte.
+  Differenza: la riga è l'ultima **salvata** (modifica, scansione, associazione), non quella solo toccata.
+- Le bozze V5 di piano/import rimaste su un dispositivo vengono proposte una volta e, se riprese, passano al server.
+
+Test: `supabase/tests/work_drafts.test.sql`; e2e `95-faseH-s3.spec.ts` (H4, H4b, H5, H8, H8b).

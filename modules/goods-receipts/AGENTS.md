@@ -95,9 +95,10 @@ ricezioni reali (scan/DDT/parziali). Non aggiungere un quarto path: estendi ques
 ## Coda «Da riprendere» e proprietario (V7)
 
 - `ReceiptListItem.createdBy` / `ReceiptDetail.createdBy` = `purchase_receipts.created_by`. La UI dice
-  «da te» / «da un altro utente dell'organizzazione» (`lib/resume-queue.receiptOwner`): **i nomi non esistono**
-  (ADR 011 proposto). Visibilità invariata: RLS per organizzazione.
-- **Riga aperta**: `ReceiptLinesPanel` (prop `orgId`) la ricorda **su questo dispositivo** al focus di un campo
-  (`localStorage`, chiave `lib/resume-queue.receiptOpenRowKey`); `#receipt-line-<id>` apre il gruppo e porta la
-  riga in vista. Non va sul server senza l'ADR 011 (D4).
+  «da te» / «da un altro utente dell'organizzazione» (`lib/resume-queue.receiptOwner`): **nessun nome** (ADR 011
+  D1 = A). Visibilità invariata: RLS per organizzazione; un ricevimento lo riprende chiunque dell'org.
+- **Riga aperta sul server (ADR 011 D4, 073)**: `touchReceipt(receiptId, lineId)` scrive `last_line_id` /
+  `last_line_at` a ogni salvataggio di riga (modifica, scansione, associazione, riga a mano). FK composita: la riga
+  deve essere di quel ricevimento. `ReceiptListItem.lastLine` la porta nella coda; `#receipt-line-<id>` apre il
+  gruppo e mette il fuoco sulla riga. Nessuna copia in `localStorage`.
 - Dettaglio a tre colonne da `lg` (coda aperti · righe · documento e provenienza), una colonna sul telefono.

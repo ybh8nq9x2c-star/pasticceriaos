@@ -13,6 +13,7 @@ import { getCustomerOrdersForDate } from '@/modules/customers/service';
 import { todayISODate } from '@/lib/utils';
 import { requireOrgId } from '@/modules/identity/service';
 import type { PlanDateOrder } from '@/modules/production/actions';
+import { getMyWorkDraft } from '@/modules/work-drafts/service';
 import { NewPlanForm, type PlanSuggestionOption, type RecipeOption } from './NewPlanForm';
 
 export const metadata: Metadata = { title: 'Nuovo piano di produzione' };
@@ -23,10 +24,12 @@ export default async function NewProductionPage(props: { searchParams: Promise<{
   const today = data && /^\d{4}-\d{2}-\d{2}$/.test(data) ? data : todayISODate();
 
   const orgId = await requireOrgId();
-  const [recipesRes, suggestionsRes, ordersRes] = await Promise.allSettled([
+  const [recipesRes, suggestionsRes, ordersRes, draftRes] = await Promise.allSettled([
     listRecipes(true),
     getPlanSuggestions(),
     getCustomerOrdersForDate(today),
+    // ADR 011: la bozza del piano è sul server (ripresa da qualsiasi dispositivo).
+    getMyWorkDraft('plan'),
   ]);
 
   const loadErrors: string[] = [];
@@ -70,6 +73,11 @@ export default async function NewProductionPage(props: { searchParams: Promise<{
 
       <NewPlanForm
         orgId={orgId}
+        initialDraft={
+          draftRes.status === 'fulfilled' && draftRes.value
+            ? { payload: draftRes.value.payload, openRow: draftRes.value.openRow, requestKey: draftRes.value.requestKey, updatedAt: draftRes.value.updatedAt }
+            : null
+        }
         recipes={recipes}
         suggestions={suggestions}
         initialOrders={initialOrders}

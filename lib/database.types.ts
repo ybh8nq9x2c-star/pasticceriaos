@@ -949,6 +949,9 @@ export interface Database {
           created_at: string;
           updated_at: string;
           completed_at: string | null;
+          /** 073 (ADR 011 D4): ultima riga modificata (FK composita sullo stesso ricevimento). */
+          last_line_id: string | null;
+          last_line_at: string | null;
         };
         Insert: {
           id?: string;
@@ -974,12 +977,32 @@ export interface Database {
           ddt_date?: string | null;
           status?: ReceiptStatus;
           notes?: string | null;
+          last_line_id?: string | null;
+          last_line_at?: string | null;
           updated_at?: string;
           completed_at?: string | null;
         };
         Relationships: [];
       };
 
+      // 073 (ADR 011 D2/D3): bozze sul server di piano e import. Scrittura solo via RPC.
+      work_drafts: {
+        Row: {
+          id: string;
+          organization_id: string;
+          owner_id: string;
+          kind: 'plan' | 'recipe-import';
+          scope: string;
+          payload: Json;
+          open_row: string | null;
+          request_key: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       purchase_receipt_lines: {
         Row: {
           id: string;

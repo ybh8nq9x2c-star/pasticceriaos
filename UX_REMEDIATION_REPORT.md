@@ -835,7 +835,7 @@ osservata con utenti o nel browser.
 | **V4** provenienza del numero | **fatto** + ADR 007 (069) | `44d73c1`, `feat(ADR-007)` | fonte apribile dei movimenti, origine del prezzo **dal registro prezzi** (fattura, a mano, ricezione, non registrata) con storico dagli eventi, drill-down, export CSV; verifica fattura senza conversione di unità chiusa | «ultimo prezzo» di Analisi nell'unità della riga d'ordine; link ricevimento → documento |
 | **V5** ricevuta di passaggio | **fatto** | `178aa15` | preflight produzione, FEFO senza scaduti (066), bozze su dispositivo, chiave di richiesta (067, ADR 008), ricevute vendita/prenotazione/piano/ricevimento, link al singolo ordine nell'email | `v_ingredient_requirements` con fattore 1; bozze server con proprietario (V7) |
 | **V6** prima ricetta con costo | **fatto** | `fix(V6)` (questo) | traguardo «so quanto costa una porzione», «Completa il costo», revisione import con esito verso il costo, checklist per traccia, costo incompleto dichiarato | traccia per org (solo con ADR). Un prezzo dato in «Completa il costo» è ora un evento «inserito a mano da te» (ADR 007, 069) |
-| **V7** S3 redesign | **fatto** (2026-11-28) | `fix(V7)` | contesto come preferenza di vista, Oggi per persona/momento, fonte+orario su ogni sezione, coda «Da riprendere» con proprietario, chiusura banco multi-prodotto (072), vendita rapida, Magazzino toggle + «Contati oggi», Ricevi a tre colonne, UX-25 | ADR 011 proposto (bozze server, nomi, visibilità coda); vedi § «V7 — Redesign S3» |
+| **V7** S3 redesign | **fatto** (2026-11-28) | `fix(V7)` | contesto come preferenza di vista, Oggi per persona/momento, fonte+orario su ogni sezione, coda «Da riprendere» con proprietario, chiusura banco multi-prodotto (072), vendita rapida, Magazzino toggle + «Contati oggi», Ricevi a tre colonne, UX-25 | ADR 011 approvato e implementato (073); vedi § «V7 — Redesign S3» e «V7 — ADR 011» |
 | **V8** pilota LLM | **bloccato** | — | — | **decisione dell'utente**; prerequisito V3 soddisfatto |
 
 ### T1–T12: stima attuale, target, delta
@@ -882,7 +882,7 @@ Target raggiunti nel conteggio statico: **T2, T3, T4, T5, T10, T11 (condizionato
 | [006](docs/adr/006-receipt-lot-lines-per-order-line.md) | Righe lotto per riga d'ordine | **approvato e implementato** (068) |
 | [007](docs/adr/007-price-origin.md) | Origine del prezzo dell'ingrediente | **approvato e implementato (opzione B, migration 069)**: registro prezzi append-only, prezzo da fattura **proposto** (l'utente applica) |
 | [008](docs/adr/008-request-key-plan-booking.md) | Chiave di richiesta piano/prenotazione | **approvato dall'utente il 2026-11-27**, implementato in V5 (067) |
-| [011](docs/adr/011-server-drafts-owner-queue.md) | Bozze sul server con proprietario e visibilità della coda | **proposto** (V7), non implementato |
+| [011](docs/adr/011-server-drafts-owner-queue.md) | Bozze sul server con proprietario e visibilità della coda | **approvato il 2026-11-28** (D1 = A, D2 = C, D3 = B, D4 = B), **implementato** (073) |
 
 ### Decisioni pendenti per l'utente
 
@@ -1411,3 +1411,41 @@ Gate: `typecheck` ✓ · `lint` 0 errori ✓ · `test` **673/673** ✓ · `build
 - La raggruppatura della sidebar desktop della tavola.
 - Il collaudo con persone reali (successo al primo tentativo, riimmissioni, comprensione) resta da fare: il
   checkpoint e2e misura i percorsi, non le persone.
+
+
+## V7 — ADR 011: bozze sul server e riga aperta condivisa (2026-11-28)
+
+L'utente ha approvato la raccomandazione dell'ADR 011 («Yes, the recommendation»): **D1 = A, D2 = C, D3 = B, D4 = B**.
+Migration **073**, un commit sul branch, nessun push.
+
+| Decisione | Implementazione |
+|---|---|
+| **D1 = A** nessun nome | invariato: «da te» / «da un altro utente dell'organizzazione»; nessun dato personale nuovo |
+| **D2 = C** server solo per piano e import | tabella `work_drafts` (tipi `plan`, `recipe-import` per vincolo), scrittura **solo** via `save_work_draft` / `discard_work_draft` (SECURITY DEFINER, proprietario = `auth.uid()`, viewer escluso, nessun grant di scrittura diretta). Payload validato con Zod prima della RPC (`modules/work-drafts/schemas.ts`: piano 32 KB, import 256 KB) e ricontrollato dalla RPC (oggetto, ≤ 256 KB). `request_key` conservata. Nuovo hook `components/shared/useWorkDraft.ts` con la stessa interfaccia di `useDeviceDraft`: `NewPlanForm` e `RecipeImportWizard` cambiano solo l'origine; la pagina legge la bozza dell'utente dal server. Una vecchia bozza V5 sul dispositivo viene proposta una volta e, se ripresa, passa al server. Vendita, carrello e chiusura banco restano sul dispositivo |
+| **Scadenza 7 giorni** | **filtro, non job**: la policy di lettura nasconde le scadute e `save_work_draft` cancella quelle dell'organizzazione a ogni salvataggio; `purge_expired_work_drafts()` per la manutenzione. Motivo: nessun pg_cron da configurare (niente URL né segreti, cfr. 071) e nessuna finestra in cui una bozza scaduta è ancora visibile |
+| **D3 = B** coda per tutta l'org | `listOrgWorkDrafts` (RLS per org, nessuna regola per ruolo). In Oggi ricevimenti e bozze di piano/import insieme, le mie prima. Una bozza di un collega si vede con «Solo chi l'ha aperta può riprenderla» e **senza** «Riprendi»; aprendo il form il collega non la trova (la sua bozza è la sua). I ricevimenti restano lavoro condiviso: chiunque li riprende |
+| **D4 = B** riga aperta sul server | `purchase_receipts.last_line_id` + `last_line_at`, scritti da `touchReceipt(receiptId, lineId)` in modifica riga, scansione, associazione e riga a mano; FK composita verso `purchase_receipt_lines (id, receipt_id)` con `on delete set null (last_line_id)`. «Riprendi dalla riga» funziona da un altro dispositivo e per un collega. **La copia `localStorage` della riga è stata tolta, non tenuta come cache**: una sola fonte. Differenza da dichiarare: è l'ultima riga **salvata**, non quella solo toccata |
+
+**Test.** SQL `supabase/tests/work_drafts.test.sql`: il proprietario salva e aggiorna (chiave conservata); un collega
+legge ma il suo salvataggio crea la propria bozza, l'UPDATE diretto è negato e lo scarto non tocca quella altrui;
+un'altra org non vede nulla; viewer, tipo `sale` e payload non oggetto rifiutati; bozza scaduta invisibile e cancellata
+al salvataggio successivo; `last_line_id` di un altro ricevimento rifiutato (FK), azzerato se la riga sparisce.
+Unit: `modules/work-drafts/__tests__/schemas.test.ts`, `lib/__tests__/resume-queue.test.ts` (riga dal server, bozze
+server con proprietario). e2e (`95-faseH-s3.spec.ts`): **H4b** bozza di piano salvata e ripresa da un **secondo
+contesto browser** dello stesso utente (localStorage vuoto); **H5** il laboratorio vede la bozza come «da un altro
+utente», senza «Riprendi», e vede la riga aperta del titolare con il link alla riga; **H8** la seconda pasticceria
+non la vede né in coda né nel form; **H8b** il titolare la scarta e sparisce dalla coda; **H4** la riga viene dal server.
+
+**Difetto trovato e corretto:** nel nuovo hook la prima istantanea del form veniva presa dopo la decisione sulla
+bozza, quindi la prima modifica diventava il riferimento e non si salvava (H4b l'ha rilevato). Ora il riferimento è il
+form all'apertura. **Da verificare a parte:** `useDeviceDraft` (V5) ha lo stesso ordine di controlli; la vendita in
+bozza passa il suo e2e, ma il caso «prima modifica» va controllato per carrello e chiusura banco.
+
+**Misure.** Ripresa a metà ricevimento da un **altro** dispositivo o da un collega: **1** interazione («Riprendi dalla
+riga», fuoco sulla riga); prima di questo ADR: non possibile. Ripresa del piano da un altro dispositivo: **2** (apri
+«Nuovo piano» dalla coda, «Riparti dalla bozza»); prima: non possibile. T1–T12 invariati rispetto al § V7.
+
+**Checkpoint** (`bash scripts/e2e/local.sh all`, da zero): **80 passati · 0 falliti · 2 saltati** (A8, E35, come prima;
+78 → 80 per H4b e H8b). Gate: `typecheck` ✓ · `lint` 0 errori ✓ · `test` **677/677** ✓ · `build` ✓ ·
+`scripts/db/local.sh all` **23 suite** ✓ · `package-lock.json` invariato. Stack fermato. Rollout: `PRODUCTION_ROLLOUT.md`
+§14 (073 prima del deploy dell'app).

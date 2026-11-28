@@ -27,7 +27,7 @@ import {
 } from '@/modules/production/actions';
 import { PassageReceipt } from '@/components/shared/PassageReceipt';
 import { DraftResumeBanner, DraftSavedNote } from '@/components/shared/DraftResume';
-import { useDeviceDraft } from '@/components/shared/useDeviceDraft';
+import { useWorkDraft, type ServerDraftSnapshot } from '@/components/shared/useWorkDraft';
 import { draftStorageKey, isMeaningfulPlan, isPlanDraft, type PlanDraftData } from '@/lib/device-draft';
 import { applyBookingsToPlan, bookingToPlanPassage, type PassageReceiptModel } from '@/lib/passage-receipt';
 import { SubmitButton } from '@/components/ui/SubmitButton';
@@ -63,7 +63,10 @@ export function NewPlanForm({
   initialOrders,
   initialDate,
   loadErrors,
+  initialDraft,
 }: {
+  /** ADR 011: bozza del piano letta dal server per questo utente. */
+  initialDraft?: ServerDraftSnapshot | null;
   orgId: string;
   recipes: RecipeOption[];
   suggestions: PlanSuggestionOption[];
@@ -92,9 +95,11 @@ export function NewPlanForm({
   const [bookingPassage, setBookingPassage] = useState<PassageReceiptModel | null>(null);
   const [confirmReplace, setConfirmReplace] = useState<PlanSuggestionOption | 'blank' | null>(null);
 
-  const draft = useDeviceDraft<PlanDraftData>({
+  // ADR 011 (D2 = C): bozza del piano sul server, ripresa da qualsiasi dispositivo.
+  const draft = useWorkDraft<PlanDraftData>({
     kind: 'plan',
-    storageKey: draftStorageKey('plan', orgId),
+    initial: initialDraft ?? null,
+    legacyStorageKey: draftStorageKey('plan', orgId),
     isData: isPlanDraft,
     isMeaningful: isMeaningfulPlan,
   });
@@ -255,6 +260,7 @@ export function NewPlanForm({
       )}
       {draft.pending && (
         <DraftResumeBanner
+          where={draft.pendingFrom === 'server' ? 'server' : 'device'}
           savedAt={draft.pending.savedAt}
           summary={`Piano del ${draft.pending.data.planDate} · ${draft.pending.data.rows.filter((r) => r.recipeId).length} ricette: ${draft.pending.data.rows
             .map((r) => recipeName(r.recipeId))
@@ -570,7 +576,7 @@ export function NewPlanForm({
         </div>
       )}
 
-      <DraftSavedNote savedAt={draft.savedAt} available={draft.available} />
+      <DraftSavedNote savedAt={draft.savedAt} available={draft.available} where="server" error={draft.error} />
 
       {/* CTA primaria SEMPRE visibile su mobile (niente scroll fino in fondo). */}
       <StickyActionBar>

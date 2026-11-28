@@ -3,11 +3,11 @@
 // «Da riprendere» in Oggi. PURO, unit-testato.
 //   V2: ricevimenti aperti (server) con oggetto, ultimo salvataggio, «Riprendi».
 //   V7: proprietario («aperto da te» / «da un altro utente dell'organizzazione»:
-//       il sistema non ha i nomi dei colleghi), riga aperta su QUESTO
-//       dispositivo, e le bozze che vivono solo su questo dispositivo (vendita,
-//       piano, carrello, revisione import, chiusura banco) dette come tali.
-//   Le bozze di altri dispositivi non esistono sul server: non si mostrano
-//   (ADR 011 proposto).
+//       nessun nome, ADR 011 D1 = A).
+//   ADR 011 (073, approvato): riga aperta dal SERVER (purchase_receipts.last_line_id,
+//       D4 = B); bozze sul server di piano e import, visibili a tutta l'org e
+//       riprendibili solo dal proprietario (D2 = C, D3 = B); vendita, carrello e
+//       chiusura banco restano bozze di QUESTO dispositivo, dette come tali.
 // =============================================================================
 
 export interface ResumableReceipt {
@@ -21,6 +21,8 @@ export interface ResumableReceipt {
   /** V7: chi ha aperto il ricevimento (auth.uid). Facoltativo per compatibilità. */
   createdBy?: string | null;
   createdAt?: string;
+  /** ADR 011 D4: ultima riga modificata (dal server). */
+  lastLine?: { id: string; label: string; at: string | null } | null;
 }
 
 export type ResumeOwner = 'me' | 'other' | 'unknown';
@@ -37,6 +39,10 @@ export interface ResumeItem {
   ownerLabel: string;
   /** «Aperto da te alle 07:12» (oggi) / «… il 24/11 alle 09:00». */
   openedLabel: string | null;
+  /** ADR 011 D4: riga da cui riprendere, da qualsiasi dispositivo. */
+  lastLine: { id: string; label: string; atLabel: string | null } | null;
+  /** Solo il proprietario riprende una bozza di piano/import (D2); i ricevimenti sono dell'org. */
+  canResume: boolean;
 }
 
 export const OWNER_LABEL: Record<ResumeOwner, string> = {
@@ -107,6 +113,8 @@ export function buildResumeItems(
         savedAt: r.updatedAt,
         owner,
         ownerLabel: OWNER_LABEL[owner],
+        lastLine: r.lastLine ? { id: r.lastLine.id, label: r.lastLine.label, atLabel: r.lastLine.at ? savedLabel(r.lastLine.at, now) : null } : null,
+        canResume: true,
         openedLabel: r.createdAt ? `Aperto ${OWNER_LABEL[owner]} ${savedLabel(r.createdAt, now).replace(/^(\d{2}\/\d{2})/, 'il $1')}` : null,
       };
     });
@@ -114,28 +122,51 @@ export function buildResumeItems(
 
 // ── V7: voci che vivono solo su QUESTO dispositivo ───────────────────────────
 
-/** Riga aperta di un ricevimento, ricordata su questo dispositivo. */
-export interface ReceiptOpenRow {
-  v: 1;
-  lineId: string;
-  label: string;
-  at: string;
+// ── ADR 011 (D2 = C, D3 = B): bozze sul server di piano e import ──────────────
+
+export interface ServerWorkDraft {
+  id: string;
+  kind: 'plan' | 'recipe-import';
+  ownerId: string;
+  openRow: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
-export function receiptOpenRowKey(orgId: string, receiptId: string): string {
-  return `bakeryos:receipt-row:v1:${orgId}:${receiptId}`;
-}
+const WORK_DRAFT_COPY: Record<ServerWorkDraft['kind'], { title: string; href: string }> = {
+  plan: { title: 'Piano di produzione · bozza', href: '/production/new' },
+  'recipe-import': { title: 'Import ricette · revisione', href: '/recipes/import' },
+};
 
-export function parseReceiptOpenRow(raw: string | null): ReceiptOpenRow | null {
-  if (!raw || raw.length > 2000) return null;
-  try {
-    const o = JSON.parse(raw) as Partial<ReceiptOpenRow>;
-    if (o.v !== 1 || typeof o.lineId !== 'string' || typeof o.label !== 'string' || typeof o.at !== 'string') return null;
-    if (!/^[0-9a-f-]{36}$/i.test(o.lineId) || !Number.isFinite(Date.parse(o.at))) return null;
-    return { v: 1, lineId: o.lineId, label: o.label.slice(0, 120), at: o.at };
-  } catch {
-    return null;
-  }
+/**
+ * Bozze sul server dell'organizzazione: le mie prima. Una bozza di un collega
+ * si vede («da un altro utente») ma non si riprende: solo il proprietario la
+ * scrive (RPC save_work_draft).
+ */
+export function buildWorkDraftItems(
+  drafts: ReadonlyArray<ServerWorkDraft>,
+  now: Date,
+  currentUserId: string | null,
+): ResumeItem[] {
+  return drafts
+    .map((d) => {
+      const owner = receiptOwner(d.ownerId, currentUserId);
+      const copy = WORK_DRAFT_COPY[d.kind];
+      return {
+        id: d.id,
+        href: copy.href,
+        title: copy.title,
+        detail: owner === 'me' ? 'Salvata sul server: la riprendi da qualsiasi dispositivo' : 'Solo chi l\u2019ha aperta può riprenderla',
+        savedLabel: savedLabel(d.updatedAt, now),
+        savedAt: d.updatedAt,
+        owner,
+        ownerLabel: OWNER_LABEL[owner],
+        openedLabel: `Aperta ${OWNER_LABEL[owner]} ${savedLabel(d.createdAt, now).replace(/^(\d{2}\/\d{2})/, 'il $1')}`,
+        lastLine: d.openRow ? { id: '', label: d.openRow, atLabel: null } : null,
+        canResume: owner === 'me',
+      } satisfies ResumeItem;
+    })
+    .sort((a, b) => (a.owner === 'me' ? 0 : 1) - (b.owner === 'me' ? 0 : 1) || b.savedAt.localeCompare(a.savedAt));
 }
 
 export type DeviceDraftKindV7 = 'sale' | 'cart' | 'plan' | 'recipe-import' | 'counter-close';

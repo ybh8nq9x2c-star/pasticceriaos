@@ -152,11 +152,41 @@ test.describe('H · titolare', () => {
     await expect(item).toBeVisible();
     await expect(item).toHaveAttribute('data-owner', 'me');
     await expect(item).toContainText('Aperto da te');
+    // ADR 011 D4: la riga viene dal server (nessuna copia locale)
+    await expect(item).not.toContainText('su questo dispositivo');
     await item.getByRole('link', { name: 'Riprendi dalla riga' }).click();
     await page.waitForURL(new RegExp(`${receiptUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}#receipt-line-`));
     await expect(page.locator(':focus')).toContainText('Burro coda E2E');
     await expect(page.getByLabel('Lotto').first()).toHaveValue('L-E2E-CODA');
     await snap(page, 'H4-ripresa-dalla-riga');
+  });
+
+  test('H4b · ADR 011: bozza del piano sul server, ripresa da un secondo browser dello stesso utente', async ({ page, browser }) => {
+    await gotoTimed(page, '/production/new', 'piano · bozza server');
+    const banner = page.getByTestId('draft-resume');
+    if (await banner.count()) {
+      await banner.getByRole('button', { name: 'Scarta' }).click();
+      await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    }
+    await page.getByLabel(/^Note/).fill('Bozza server E2E');
+    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
+    await expect(page.getByTestId('draft-saved-note')).not.toContainText('questo dispositivo');
+
+    // secondo «dispositivo»: contesto nuovo, localStorage vuoto, stessa persona
+    const other = await browser.newContext({ storageState: BAKERY_STATE, viewport: { width: 390, height: 844 } });
+    const p2 = await other.newPage();
+    await p2.goto('/production/new');
+    const b2 = p2.getByTestId('draft-resume');
+    await expect(b2).toContainText('Tua bozza salvata');
+    await expect(b2).toContainText('i colleghi la vedono');
+    await b2.getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    await expect(p2.getByLabel(/^Note/)).toHaveValue('Bozza server E2E');
+    await p2.goto('/dashboard');
+    const mine = p2.locator('[data-testid="resume-item"][data-kind="plan"]');
+    await expect(mine).toHaveAttribute('data-owner', 'me');
+    await expect(mine.getByRole('link', { name: 'Riprendi' })).toBeVisible();
+    await snap(p2, 'H4b-bozza-piano-secondo-dispositivo');
+    await other.close();
   });
 });
 
@@ -173,8 +203,17 @@ test.describe('H · profili', () => {
     await expect(other).toBeVisible();
     await expect(other).toHaveAttribute('data-owner', 'other');
     await expect(other).toContainText('Aperto da un altro utente dell’organizzazione');
-    // la riga aperta è del dispositivo del titolare: qui non c'è
-    await expect(other).not.toContainText('Riga aperta');
+    // ADR 011 D4: la riga aperta è sul server, il collega riprende dalla stessa riga
+    await expect(other).toContainText('Riga aperta: Burro coda E2E');
+    await expect(other.getByRole('link', { name: 'Riprendi dalla riga' })).toHaveAttribute('href', /#receipt-line-/);
+    // ADR 011 D2/D3: la bozza del piano del titolare si vede, ma solo lui la riprende
+    const plan = page.locator('[data-testid="resume-item"][data-kind="plan"]');
+    await expect(plan).toHaveAttribute('data-owner', 'other');
+    await expect(plan).toContainText('Solo chi l’ha aperta può riprenderla');
+    await expect(plan.getByRole('link', { name: 'Riprendi' })).toHaveCount(0);
+    // e aprendo il form, il collega non trova la bozza del titolare
+    await page.goto('/production/new');
+    await expect(page.getByTestId('draft-resume')).toHaveCount(0);
     await snap(page, 'H5-oggi-laboratorio');
     await page.context().close();
   });
@@ -219,11 +258,29 @@ test.describe('H · profili', () => {
     const page = await loginAs(browser, who!);
     await expect(page.getByText('Pasticceria Due E2E').first()).toBeVisible();
     await expect(page.locator(`[data-testid="resume-item"][data-receipt-id="${h4ReceiptId}"]`)).toHaveCount(0);
+    // ADR 011: la bozza del piano della prima pasticceria non esiste per la seconda
+    await expect(page.locator('[data-testid="resume-item"][data-kind="plan"]')).toHaveCount(0);
+    await page.goto('/production/new');
+    await expect(page.getByTestId('draft-resume')).toHaveCount(0);
     await page.goto('/suppliers');
     await expect(page.getByText('Molino Esterno E2E')).toHaveCount(0);
     await page.goto('/banco');
     await expect(page.getByTestId('quick-sale-tile')).toHaveCount(0);
     await page.context().close();
+  });
+
+  test('H8b · il titolare scarta la propria bozza del piano: sparisce dalla coda', async ({ browser }) => {
+    const ctx = await browser.newContext({ storageState: BAKERY_STATE });
+    const page = await ctx.newPage();
+    await page.goto('/production/new');
+    const banner = page.getByTestId('draft-resume');
+    await expect(banner).toBeVisible();
+    await banner.getByRole('button', { name: 'Scarta' }).click();
+    await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    await expect(banner).toHaveCount(0);
+    await page.goto('/dashboard');
+    await expect(page.locator('[data-testid="resume-item"][data-kind="plan"]')).toHaveCount(0);
+    await ctx.close();
   });
 });
 

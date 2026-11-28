@@ -38,6 +38,8 @@ export interface ReceiptListItem {
   updatedAt: string;
   sourceDocumentId: string | null;
   completedAt: string | null;
+  /** ADR 011 D4 (073): ultima riga modificata, letta dal server (qualsiasi dispositivo). */
+  lastLine?: { id: string; label: string; at: string | null } | null;
 }
 
 export interface ReceiptLineView {
@@ -82,6 +84,8 @@ export interface ReceiptDetail {
   createdAt: string;
   /** V7: chi ha aperto il ricevimento (proprietario della bozza). */
   createdBy: string;
+  /** ADR 011 D4 (073): ultima riga modificata. */
+  lastLineId: string | null;
   updatedAt: string;
   completedAt: string | null;
   lines: ReceiptLineView[];

@@ -38,7 +38,8 @@ import { getPosConfig, getPosHealth } from '@/modules/pos/service';
 import { listDeliveredNotReceived } from '@/modules/marketplace/service';
 import { listActivity, getLastNightlyCheck } from '@/modules/activity/service';
 import { buildCloseDaySteps } from '@/lib/close-day';
-import { buildResumeItems } from '@/lib/resume-queue';
+import { buildResumeItems, buildWorkDraftItems } from '@/lib/resume-queue';
+import { listOrgWorkDrafts } from '@/modules/work-drafts/service';
 import { buildActivationTracks } from '@/lib/activation';
 import { partitionByExpiry, expiryPhrase } from '@/lib/expiry';
 import { CloseDayCard } from '@/components/dashboard/CloseDayCard';
@@ -148,6 +149,7 @@ export default async function TodayPage() {
       delivered: listDeliveredNotReceived(),
       activity: listActivity(6),
       nightly: getLastNightlyCheck(),
+      drafts: listOrgWorkDrafts(),
     },
     {
       summary: 'riepilogo del giorno',
@@ -167,6 +169,7 @@ export default async function TodayPage() {
       delivered: 'consegne dei fornitori collegati',
       activity: 'attività',
       nightly: 'controllo notturno',
+      drafts: 'bozze di piano e import',
     },
   );
   const src = (...keys: (keyof typeof reads)[]) => sectionSource(keys.map((k) => reads[k] as SourceRead));
@@ -262,7 +265,11 @@ export default async function TodayPage() {
   const negativeMarginRecipes = lowMarginRecipes.filter((r) => (r.marginPct ?? 0) < 0);
 
   // V7 — «Da riprendere» con proprietario (le mie prima).
-  const resumeItems = buildResumeItems(openReceiptsRaw, nowDate, '/receipts', session.userId);
+  // ADR 011: ricevimenti e bozze server di piano/import di tutta l'org, le mie prima.
+  const resumeItems = [
+    ...buildResumeItems(openReceiptsRaw, nowDate, '/receipts', session.userId),
+    ...buildWorkDraftItems(v.drafts ?? [], nowDate, session.userId),
+  ].sort((a, b) => (a.owner === 'me' ? 0 : 1) - (b.owner === 'me' ? 0 : 1) || b.savedAt.localeCompare(a.savedAt));
 
   const attention: AttentionItem[] = [];
   const OPEN_RECEIPT_HOURS = 2;
@@ -958,7 +965,7 @@ export default async function TodayPage() {
   const resume = (layout: 'stack' | 'column') => (
     <ResumeQueue orgId={session.organizationId} items={resumeItems} layout={layout} />
   );
-  const resumeStamp = <SourceStamp source={src('receipts')} retryHref="/dashboard" />;
+  const resumeStamp = <SourceStamp source={src('receipts', 'drafts')} retryHref="/dashboard" />;
 
   // ── Composizione per contesto ──────────────────────────────────────────────
   const BODY: Record<WorkContext, React.ReactNode> = {

@@ -17,7 +17,10 @@ export function DraftResumeBanner({
   openRow,
   onResume,
   onDiscard,
+  where = 'device',
 }: {
+  /** ADR 011: piano e import sono sul server (li vede tutta l'org, li riprende solo chi li ha aperti). */
+  where?: 'device' | 'server';
   savedAt: string;
   /** Cosa contiene la bozza («3 righe · Cornetto, Bombolone…»). */
   summary: string;
@@ -30,11 +33,14 @@ export function DraftResumeBanner({
     <div role="status" data-testid="draft-resume" className="rounded-xl border border-primary-soft bg-primary-light px-4 py-3 text-sm text-ink space-y-2">
       <p className="flex items-start gap-2 font-semibold">
         <History size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" />
-        <span>Bozza su questo dispositivo · salvata {whenLabel(savedAt, new Date())}</span>
+        <span>{where === 'server' ? 'Tua bozza salvata' : 'Bozza su questo dispositivo · salvata'} {whenLabel(savedAt, new Date())}</span>
       </p>
       <p className="pl-6 text-xs text-ink-muted">
         {summary}
-        {openRow ? ` · eri su: ${openRow}` : ''}. Non è ancora registrata: la vede solo questo browser.
+        {openRow ? ` · eri su: ${openRow}` : ''}.{' '}
+        {where === 'server'
+          ? 'Non è ancora registrata: la riprendi da qualsiasi dispositivo; i colleghi la vedono in «Da riprendere» ma non possono modificarla.'
+          : 'Non è ancora registrata: la vede solo questo browser.'}
       </p>
       <div className="flex flex-wrap items-center gap-3 pl-6">
         {!confirming ? (
@@ -75,7 +81,24 @@ export function DraftResumeBanner({
 }
 
 /** Riga di stato sotto il form: dove vive la bozza e quando è stata salvata. */
-export function DraftSavedNote({ savedAt, available }: { savedAt: string | null; available: boolean }) {
+export function DraftSavedNote({
+  savedAt,
+  available,
+  where = 'device',
+  error,
+}: {
+  savedAt: string | null;
+  available: boolean;
+  where?: 'device' | 'server';
+  error?: string | null;
+}) {
+  if (where === 'server' && !available) {
+    return (
+      <p className="text-xs text-warning-strong" role="status" data-testid="draft-saved-note" data-state="error">
+        Bozza non salvata{error ? `: ${error}` : ''}. Il form resta com&apos;è: riprova a modificarlo o registra.
+      </p>
+    );
+  }
   if (!available) {
     return (
       <p className="text-xs text-warning-strong" role="status">
@@ -86,7 +109,7 @@ export function DraftSavedNote({ savedAt, available }: { savedAt: string | null;
   if (!savedAt) return null;
   return (
     <p className="text-xs text-ink-muted" role="status" data-testid="draft-saved-note">
-      Bozza salvata su questo dispositivo · {whenLabel(savedAt, new Date())}
+      {where === 'server' ? 'Bozza salvata' : 'Bozza salvata su questo dispositivo'} · {whenLabel(savedAt, new Date())}
     </p>
   );
 }

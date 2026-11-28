@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { DraftResumeBanner, DraftSavedNote } from '@/components/shared/DraftResume';
-import { useDeviceDraft } from '@/components/shared/useDeviceDraft';
+import { useWorkDraft, type ServerDraftSnapshot } from '@/components/shared/useWorkDraft';
 import { draftStorageKey, isImportDraft } from '@/lib/device-draft';
 import Link from 'next/link';
 import {
@@ -153,10 +153,13 @@ export function RecipeImportWizard({
   orgId,
   catalog,
   aiAvailable = false,
+  initialDraft,
 }: {
   orgId: string;
   catalog: CatalogIngredient[];
   aiAvailable?: boolean;
+  /** ADR 011: revisione salvata sul server per questo utente. */
+  initialDraft?: ServerDraftSnapshot | null;
 }) {
   const [stepIdx, setStepIdx] = useState(0); // 0=input, 2=review, 3=done
   const [pasted, setPasted] = useState('');
@@ -184,9 +187,10 @@ export function RecipeImportWizard({
   // ricette lette (porzioni, unità, associazioni) non si perdono uscendo.
   // Il ritentativo non duplica: l'import salta le ricette già presenti per nome.
   const [lastEdited, setLastEdited] = useState<string | null>(null);
-  const draft = useDeviceDraft<ImportReviewDraft>({
+  const draft = useWorkDraft<ImportReviewDraft>({
+    initial: initialDraft ?? null,
     kind: 'recipe-import',
-    storageKey: draftStorageKey('recipe-import', orgId),
+    legacyStorageKey: draftStorageKey('recipe-import', orgId),
     isData: isImportReviewDraft,
     isMeaningful: (d) => d.recipes.length > 0,
     saveInitial: true,
@@ -438,6 +442,7 @@ export function RecipeImportWizard({
 
       {draft.pending && stepIdx !== 2 && (
         <DraftResumeBanner
+          where={draft.pendingFrom === 'server' ? 'server' : 'device'}
           savedAt={draft.pending.savedAt}
           summary={`Revisione di ${draft.pending.data.recipes.length} ricett${draft.pending.data.recipes.length === 1 ? 'a' : 'e'}: ${draft.pending.data.recipes
             .slice(0, 3)
@@ -594,7 +599,7 @@ export function RecipeImportWizard({
                 {blockedRecipes.length === 1 ? 'resta' : 'restano'} qui · le {readyRecipes.length} pronte vengono importate ora.
               </p>
             )}
-            <div className="mb-1.5"><DraftSavedNote savedAt={draft.savedAt} available={draft.available} /></div>
+            <div className="mb-1.5"><DraftSavedNote savedAt={draft.savedAt} available={draft.available} where="server" error={draft.error} /></div>
             <Button fullWidth loading={importing} disabled={!canImport} onClick={runImport}>
               <CheckCircle2 size={16} aria-hidden="true" />
               Importa {readyRecipes.length} ricett{readyRecipes.length === 1 ? 'a' : 'e'}

@@ -457,7 +457,6 @@ export async function ReceiptDetailView({
           catalog={catalog}
           editable={editable}
           orderLines={receipt.orderLines}
-          orgId={receipt.organizationId}
         />
 
         <CompleteReceiptBar receipt={receipt} mode={mode} catalog={catalog} />

@@ -389,3 +389,34 @@ select has_function_privilege('anon', 'public.close_counter_batch(jsonb, text)',
 Rollback (solo se l'app V7 non è ancora deployata, o dopo averla ritirata): in fondo alla migration. Le righe
 scritte dalla chiusura restano nel ledger (append-only) anche senza colonna: perdono solo la chiave di riprova.
 Test: `supabase/tests/counter_close_batch.test.sql`.
+
+## 14. Migration 073 — bozze sul server e ultima riga del ricevimento (ADR 011)
+
+`073_work_drafts_last_line.sql` (dopo la 072). **Additiva**, da applicare **prima** del deploy dell'app: l'app V7 con
+ADR 011 legge `work_drafts` e scrive `purchase_receipts.last_line_id`; senza la migration Oggi segnalerebbe «Fonte non
+disponibile: bozze di piano e import» e il salvataggio delle righe di ricevimento fallirebbe sulla colonna mancante.
+
+- tabella `work_drafts` (RLS lettura per org e non scadute; nessun grant di scrittura), RPC `save_work_draft`,
+  `discard_work_draft` (authenticated), `purge_expired_work_drafts()` (nessun grant ai client);
+- vincolo univoco `purchase_receipt_lines (id, receipt_id)` (sempre soddisfatto: `id` è già chiave primaria) e colonne
+  `purchase_receipts.last_line_id` / `last_line_at` con FK composita.
+
+Preflight (read-only):
+
+```sql
+select count(*) from purchase_receipts;   -- annotare
+select to_regclass('public.work_drafts'); -- atteso: null
+```
+
+Verifica post-apply (read-only):
+
+```sql
+select count(*) from purchase_receipts where last_line_id is not null;  -- 0
+select count(*) from work_drafts;                                       -- 0
+select has_table_privilege('authenticated', 'public.work_drafts', 'insert');  -- false
+select has_function_privilege('anon', 'public.save_work_draft(text, text, jsonb, text, uuid)', 'execute');  -- false
+```
+
+Nessun job da schedulare: la scadenza a 7 giorni è nella policy di lettura e nella pulizia dentro `save_work_draft`.
+Facoltativo, come manutenzione con il service role: `select public.purge_expired_work_drafts();`.
+Rollback: in fondo alla migration (prima ritirare l'app che usa le colonne). Test: `supabase/tests/work_drafts.test.sql`.

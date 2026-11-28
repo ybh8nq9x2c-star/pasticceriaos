@@ -210,10 +210,14 @@ async function tryArchive(file: File, orgId: string): Promise<string | null> {
   }
 }
 
-/** Aggiorna updated_at della testata: «ultimo salvataggio» della bozza. Best-effort. */
-async function touchReceipt(receiptId: string): Promise<void> {
+/**
+ * Aggiorna updated_at della testata: «ultimo salvataggio» della bozza. Best-effort.
+ * ADR 011 D4 (073): con `lineId` registra anche l'ultima riga modificata, così
+ * «Riprendi dalla riga» funziona da qualsiasi dispositivo (FK: riga di QUESTO ricevimento).
+ */
+async function touchReceipt(receiptId: string, lineId?: string): Promise<void> {
   try {
-    await repo.patchReceipt(receiptId, {});
+    await repo.patchReceipt(receiptId, lineId ? { last_line_id: lineId, last_line_at: new Date().toISOString() } : {});
   } catch (err) {
     console.error('[goods-receipts] aggiornamento ultimo salvataggio fallito', err);
   }
@@ -588,7 +592,7 @@ export async function registerScan(raw: unknown): Promise<ScanOutcome> {
         ...gs1Cols,
       });
       await rebalanceOrderLineGroup(input.receiptId, existing.orderLineItemId);
-      await touchReceipt(input.receiptId);
+      await touchReceipt(input.receiptId, existing.id);
       return { ...base, lineId: existing.id, link: plan.kind };
     }
 
@@ -615,7 +619,7 @@ export async function registerScan(raw: unknown): Promise<ScanOutcome> {
     if (plan.kind === 'new_lot_same_line') {
       await rebalanceOrderLineGroup(input.receiptId, plan.orderLineItemId);
     }
-    await touchReceipt(input.receiptId);
+    await touchReceipt(input.receiptId, lineId);
     return { ...base, lineId, link: plan.kind };
   }
 
@@ -634,7 +638,7 @@ export async function registerScan(raw: unknown): Promise<ScanOutcome> {
     scanned_at: now,
     ...gs1Cols,
   });
-  await touchReceipt(input.receiptId);
+  await touchReceipt(input.receiptId, lineId);
   return {
     status: 'unmatched',
     lineId,
@@ -665,7 +669,7 @@ export async function fillWholeLine(raw: unknown): Promise<void> {
     throw new BusinessRuleError('Questa riga non ha una quantità attesa: scrivi la quantità ricevuta.');
   }
   await repo.patchLine(line.id, { qty_received: qty });
-  await touchReceipt(receipt.id);
+  await touchReceipt(receipt.id, input.lineId);
 }
 
 /**
@@ -729,7 +733,7 @@ export async function addManualLine(raw: unknown): Promise<string> {
     scanned_by: input.viaScan ? userId : null,
     scanned_at: input.viaScan ? new Date().toISOString() : null,
   });
-  await touchReceipt(input.receiptId);
+  await touchReceipt(input.receiptId, newLineId);
   return newLineId;
 }
 
@@ -762,7 +766,7 @@ export async function updateLine(raw: unknown): Promise<void> {
   if (input.qtyReceived !== undefined) {
     await rebalanceOrderLineGroup(receipt.id, line.order_line_item_id ?? null);
   }
-  await touchReceipt(receipt.id);
+  await touchReceipt(receipt.id, input.lineId);
 }
 
 /** Associa manualmente una riga non riconosciuta a un prodotto del catalogo. */
@@ -804,7 +808,7 @@ export async function resolveLineProduct(raw: unknown): Promise<void> {
       line.qty_expected === null ? null : convertQty(Number(line.qty_expected), lineUnit, product.unit),
     line_status: 'matched',
   });
-  await touchReceipt(receipt.id);
+  await touchReceipt(receipt.id, input.lineId);
 
   // Apprendimento barcode: se la riga ha un codice e il prodotto non ne ha uno,
   // salvalo sul prodotto (i prossimi scan matchano da soli).

@@ -46,7 +46,11 @@ marketplace/, receipts/, suppliers/   Componenti specifici di dominio (client wh
   «Fonte non disponibile: <cosa> · tentativo delle hh:mm · Riprova» (nota vincolante 2 del firm-off S3). Le pagine
   leggono con `settleSources` e passano `sectionSource([...reads])`. Mai un vuoto che sembra vero.
 - `today/ContextSwitcher.tsx`: preferenza di **vista** (cookie `bakeryos_vista_v1`, `lib/work-context.ts`), non un
-  permesso. Nessuna UI di ruoli. `today/ResumeQueue.tsx`: coda server + bozze del dispositivo.
+  permesso. Nessuna UI di ruoli. `today/ResumeQueue.tsx`: coda dal server (ricevimenti con ultima riga, bozze di
+  piano/import di tutta l'org, ADR 011) + bozze del dispositivo (vendita, carrello, chiusura banco).
+- `shared/useWorkDraft.ts`: stessa interfaccia di `useDeviceDraft`, ma la bozza è sul server (piano, import);
+  `DraftResumeBanner` / `DraftSavedNote` con `where="server"` dicono dove vive. Nuovi tipi di bozza server solo
+  con migration (vincolo `work_drafts_kind_check`) e schema Zod in `modules/work-drafts/schemas.ts`.
 - `banco/QuickSale.tsx` (vendita a tap, stesso write-path della vendita manuale) e `banco/CounterCloseForm.tsx`.
 - `portal/PortalAccessProblem.tsx`: scaduto / non più attivo / non valido / disservizio (`modules/portal/access.ts`).
 - Tablet 768 px: tabelle e griglie a due colonne da `md`, tre colonne solo da `xl` (Oggi titolare) o `lg` (Ricevi).
