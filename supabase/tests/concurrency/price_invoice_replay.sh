@@ -3,7 +3,7 @@
 # price_invoice_replay.sh — Chiusura P0, P4 (migration 076) con DUE sessioni reali.
 # Gira SOLO su DB effimero (CHAIN_TEST_BOOTSTRAP=1): fixture committate e rimosse.
 #   R1  due applicazioni simultanee della STESSA riga di fattura verificata:
-#       A tiene la transazione 2 s, B parte dopo 0.3 s → B attende e riceve lo
+#       A tiene la transazione 2 s, B parte quando A è nel pg_sleep → B attende e riceve lo
 #       STESSO evento (prima della 076: errore di unicità). Un solo evento.
 # =============================================================================
 set -euo pipefail
@@ -42,7 +42,15 @@ SQL
 tmp="$(mktemp -d)"
 CALL="select public.record_ingredient_price('$ING', 9.2, 'kg', 'invoice', '$LIN');"
 "${P[@]}" -c "$AS begin; $CALL select pg_sleep(2); commit;" 2>"$tmp/ea" | grep -E '^[0-9a-f-]{36}$' > "$tmp/a" &
-sleep 0.3
+# P4 (note dello spot-check): niente `sleep` fisso. B parte solo quando A è DENTRO la sua
+# transazione, dopo il writer (in pg_sleep): così B trova davvero il lock, anche sotto carico.
+ready=0
+for _ in $(seq 1 100); do
+  n=$("${P[@]}" -c "select count(*) from pg_stat_activity where pid <> pg_backend_pid() and state = 'active' and query like '%pg_sleep(2)%' and query like '%record_ingredient_price%';")
+  [[ "$n" == "1" ]] && { ready=1; break; }
+  sleep 0.05
+done
+[[ "$ready" == "1" ]] || fail "R1 la sessione A non è entrata nella transazione entro 5 s"
 "${P[@]}" -c "$AS $CALL" 2>"$tmp/eb" | grep -E '^[0-9a-f-]{36}$' > "$tmp/b" || true
 wait
 [[ -s "$tmp/b" ]] || fail "R1 il secondo concorrente non ha ricevuto l'evento: $(cat "$tmp/eb")"
