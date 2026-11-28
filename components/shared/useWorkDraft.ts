@@ -31,6 +31,15 @@
 // versione salvata dopo; `clear()` chiude sul server solo la bozza che questo
 // form ha davvero usato (ripresa o salvata da lui), mai una bozza indipendente
 // ancora in attesa di decisione; `discardFailed` lascia il banner visibile.
+// Rilascio · Fase A:
+//   * «del form» = ripresa da questo form OPPURE con almeno un salvataggio INVIATO da
+//     lui, anche se la risposta non è ancora arrivata. Lo scarto di chiusura parte con
+//     una sequenza più alta di ogni POST del form: se il POST è già arrivato la 084 lo
+//     cancella, se arriva dopo la lapide della 081 lo respinge (discarded). L'esito non
+//     dipende dall'ordine di arrivo delle risposte;
+//   * la chiave di richiesta del form è SUA: quella della bozza proposta si adotta solo
+//     alla ripresa. Un piano creato da zero con la bozza ancora in attesa non riusa la
+//     chiave di quella bozza (altrimenti la ripresa successiva ricadeva sul primo piano).
 // =============================================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -85,7 +94,8 @@ export function useWorkDraft<T>(opts: {
   const [error, setError] = useState<string | null>(serverBlocked ? WORK_DRAFT_UNAVAILABLE : null);
   const [saving, setSaving] = useState(false);
   const [decided, setDecided] = useState(false);
-  const [requestKey, setRequestKey] = useState<string>(() => initial?.requestKey ?? newRequestKey());
+  // Fase A: chiave propria del form; quella della bozza proposta si adotta in resume().
+  const [requestKey, setRequestKey] = useState<string>(() => newRequestKey());
   const baseline = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seq = useRef(0);
@@ -94,7 +104,10 @@ export function useWorkDraft<T>(opts: {
   const order = useRef(0);
   /** La copia V5 del dispositivo è quella che il form sta usando (ripresa, migrazione non confermata). */
   const usingLegacy = useRef(false);
-  /** Questo form ha usato la bozza del server (l'ha ripresa o ci ha salvato): solo allora clear() la chiude. */
+  /**
+   * La bozza del server è «del form»: ripresa qui, o con almeno un salvataggio INVIATO da
+   * questo form (Fase A: anche con la risposta ancora in volo). Solo allora clear() la chiude.
+   */
   const consumed = useRef(false);
   const [discardFailed, setDiscardFailed] = useState(false);
 
@@ -145,6 +158,8 @@ export function useWorkDraft<T>(opts: {
     async (data: T, openRow: string | null, key: string): Promise<boolean> => {
       if (serverBlocked) return false;
       const mine = ++seq.current;
+      // Fase A: dal momento dell'INVIO la bozza sul server è (o sarà) di questo form.
+      consumed.current = true;
       // P3: fetch con timeout verso /api/work-drafts (lib/work-draft-client): un errore di
       // rete è un esito «non salvata», non un'eccezione che arriva all'error boundary.
       const res: SaveWorkDraftResult = await saveWorkDraftRemote({
@@ -152,7 +167,6 @@ export function useWorkDraft<T>(opts: {
       });
       if (mine !== seq.current) return false; // un salvataggio più recente è già partito
       if (res.status === 'saved') {
-        consumed.current = true;
         setSavedAt(res.savedAt);
         setError(null);
         return true;
@@ -247,9 +261,10 @@ export function useWorkDraft<T>(opts: {
     usingLegacy.current = false;
     const used = consumed.current;
     consumed.current = false;
-    // round 3: una bozza del server mai ripresa né scritta da questo form è indipendente e resta
+    // round 3: una bozza del server mai ripresa né scritta da questo form è indipendente e resta.
+    // Fase A: «scritta» comprende il POST ancora in volo; la sequenza dello scarto supera ogni
+    // POST del form, quindi 084 (già arrivato) e lapide 081 (arriva dopo) chiudono comunque.
     if (!serverBlocked && used) {
-      // La lapide (081) impedisce a un salvataggio ancora in volo di ricreare la bozza.
       void discardWorkDraftRemote(kind, writerId.current, ++order.current).then((ok) => {
         if (!ok) setError(WORK_DRAFT_CLOSE_FAILED);
         else if (legacyInUse) removeLegacy(); // la v1 era la base di questo lavoro, ora registrato

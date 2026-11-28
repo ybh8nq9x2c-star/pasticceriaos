@@ -637,25 +637,83 @@ test.describe('H · bozze P3', () => {
     await expect(page.getByTestId('draft-resume')).toHaveCount(0, { timeout: 15_000 });
   });
 
-  test('H4l · P3 r3: un piano creato senza riprendere la bozza del server non la chiude', async ({ page }) => {
-    await draftOwner(page);
-    await freshPlan(page);
-    await page.locator('#plan-new-notes').fill('H4l bozza indipendente');
-    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
-    await page.reload();
-    await expect(page.getByTestId('draft-resume')).toContainText('Piano del');
-    // un piano nuovo, compilato senza toccare la bozza proposta
-    await page.getByLabel(/^Data produzione/).fill(`2027-0${1 + Math.floor(Math.random() * 9)}-1${Math.floor(Math.random() * 9)}`);
+  /** Compila un piano valido: data, prima ricetta disponibile, note. Salta se il seed non ha ricette. */
+  async function fillPlan(page: Page, date: string, notes: string) {
+    await page.getByLabel(/^Data produzione/).fill(date);
     const select = page.getByLabel('Ricetta riga 1', { exact: true });
     test.skip((await select.locator('option').count()) < 2, 'nessuna ricetta nel seed');
     await select.selectOption({ index: 1 });
+    await page.locator('#plan-new-notes').fill(notes);
+  }
+  const planIdOf = (url: string) => /\/production\/([0-9a-f-]{36})/.exec(url)?.[1] ?? '';
+  const uniqueDate = () => `2027-${String(1 + Math.floor(Math.random() * 12)).padStart(2, '0')}-${String(1 + Math.floor(Math.random() * 28)).padStart(2, '0')}`;
+
+  test('H4l · Fase A: piano indipendente con chiave propria; la bozza ripresa dopo crea un ALTRO piano', async ({ page }) => {
+    await draftOwner(page);
+    await freshPlan(page);
+    // 1. una bozza completa sul server (data, ricetta, note), poi ricarica: proposta e NON ripresa
+    const dOld = uniqueDate();
+    await fillPlan(page, dOld, 'H4l bozza indipendente');
+    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
+    await page.reload();
+    await expect(page.getByTestId('draft-resume')).toContainText('Piano del');
+
+    // 2. un piano nuovo da zero, con la bozza ancora in attesa
+    let dNew = uniqueDate();
+    while (dNew === dOld) dNew = uniqueDate();
+    await fillPlan(page, dNew, 'H4l piano da zero');
     await page.getByRole('button', { name: 'Crea piano' }).click();
     await page.waitForURL(/\/production\/[0-9a-f-]+\?(creato|gia)=1/, { timeout: 30_000 });
-    // la bozza indipendente è ancora sul server
+    expect(page.url(), 'il piano da zero è NUOVO, non un ritentativo della bozza').toContain('creato=1');
+    const id1 = planIdOf(page.url());
+    await expect(page.getByText('H4l piano da zero')).toBeVisible();
+
+    // 3. la bozza indipendente è ancora lì e, ripresa, crea un SECONDO piano con il suo contenuto
     await page.goto('/production/new');
     await page.getByTestId('draft-resume').getByRole('button', { name: 'Riparti dalla bozza' }).click();
     await expect(page.locator('#plan-new-notes')).toHaveValue('H4l bozza indipendente');
+    await page.getByRole('button', { name: 'Crea piano' }).click();
+    await page.waitForURL(/\/production\/[0-9a-f-]+\?(creato|gia)=1/, { timeout: 30_000 });
+    expect(page.url(), 'la bozza ripresa non ricade sul primo piano').toContain('creato=1');
+    const id2 = planIdOf(page.url());
+    expect(id2).not.toBe(id1);
+    await expect(page.getByText('H4l bozza indipendente')).toBeVisible();
+    // il primo piano non è stato toccato dalla ripresa
+    await page.goto(`/production/${id1}`);
+    await expect(page.getByText('H4l piano da zero')).toBeVisible();
+    await expect(page.getByText('H4l bozza indipendente')).toHaveCount(0);
+    // a lavoro registrato non resta nessuna bozza
+    await page.goto('/production/new');
+    await expect(page.getByTestId('draft-resume')).toHaveCount(0);
+  });
+
+  test('H4m · Fase A: successo con il PRIMO autosalvataggio ancora in volo → nessuna bozza residua', async ({ page }) => {
+    await draftOwner(page);
     await freshPlan(page);
+    let posts = 0;
+    let firstDone!: () => void;
+    const firstArrived = new Promise<void>((r) => { firstDone = r; });
+    await page.route('**/api/work-drafts', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      posts++;
+      if (posts === 1) {
+        // risposta trattenuta: il POST arriva al server DOPO la creazione e lo scarto
+        await new Promise((r) => setTimeout(r, 6_000));
+        await route.continue().catch(() => undefined);
+        firstDone();
+        return;
+      }
+      return route.continue();
+    });
+    await fillPlan(page, uniqueDate(), 'H4m lavoro registrato');
+    await expect.poll(() => posts, { timeout: 5_000 }).toBe(1);
+    await page.getByRole('button', { name: 'Crea piano' }).click();
+    await page.waitForURL(/\/production\/[0-9a-f-]+\?creato=1/, { timeout: 30_000 });
+    await firstArrived;
+    await page.waitForTimeout(500);
+    await page.unroute('**/api/work-drafts');
+    await page.goto('/production/new');
+    await expect(page.getByTestId('draft-resume'), 'bozza di un lavoro già registrato').toHaveCount(0);
   });
 
   test('H4j · P3 r2: dopo l\'invio del carrello si chiude solo la copia usata (v2), non una v1 distinta', async ({ page }) => {
