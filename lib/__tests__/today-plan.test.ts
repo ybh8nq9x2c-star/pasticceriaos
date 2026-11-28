@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildAgenda, dispatchAttention, nextThing, type TodayFacts } from '../today-plan';
+import { buildAgenda, dispatchAttention, NEXT_THING_SOURCES, nextThing, tomorrowPickupSuggestion, type TodayFacts } from '../today-plan';
 import { DISPATCH_COPY } from '@/modules/ordering/status-display';
 
 const base: TodayFacts = {
@@ -113,5 +113,29 @@ describe('nextThing (P8 round 2): mai «Crea il piano» su una lettura fallita',
   });
   it('controfattuale: riepilogo letto e nessun piano → create_plan', () => {
     expect(nextThing('laboratorio', 'mattino', { ...base, todayPlanKnown: true })?.kind).toBe('create_plan');
+  });
+});
+
+describe('P8 round 3: nessuna proposta da un\'assenza presunta', () => {
+  // il ramo mattutino (e ogni altro) fissato qui: in e2e l'ora è quella del server
+  it('riepilogo non letto: mai create_plan, in nessun contesto né momento', () => {
+    for (const ctx of ['laboratorio', 'banco', 'titolare'] as const) {
+      for (const m of ['mattino', 'servizio', 'sera'] as const) {
+        expect(nextThing(ctx, m, { ...base, todayPlanKnown: false })?.kind, `${ctx}/${m}`).not.toBe('create_plan');
+      }
+    }
+  });
+
+  it('ritiri di domani: «Pianifica» solo se il piano manca davvero; con il riepilogo giù solo «verifica»', () => {
+    expect(tomorrowPickupSuggestion({ ordersTomorrow: 2, todayPlan: null, todayPlanKnown: true })).toBe('plan');
+    expect(tomorrowPickupSuggestion({ ordersTomorrow: 2, todayPlan: null, todayPlanKnown: false })).toBe('check');
+    expect(tomorrowPickupSuggestion({ ordersTomorrow: 2, todayPlan: { id: 'p' }, todayPlanKnown: true })).toBe('check');
+    expect(tomorrowPickupSuggestion({ ordersTomorrow: 0, todayPlan: null, todayPlanKnown: false })).toBeNull();
+  });
+
+  it('i documenti decidono la proposta del titolare: la loro fonte è nell\'indicatore', () => {
+    expect(nextThing('titolare', 'servizio', { ...base, docsWithAnomalies: 2 })?.kind).toBe('documents');
+    expect(NEXT_THING_SOURCES).toContain('documents');
+    expect(NEXT_THING_SOURCES).toContain('summary');
   });
 });

@@ -63,7 +63,7 @@ import type { DispatchOutcome } from '@/modules/ordering/types';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { sectionSource, settleSources, romeTime, type SourceRead } from '@/lib/source-status';
 import { DAY_MOMENT_LABEL, WORK_CONTEXT_COPY, dayMoment, romeHourOf, type WorkContext } from '@/lib/work-context';
-import { buildAgenda, dispatchAttention, nextThing, type AgendaTone, type TodayFacts } from '@/lib/today-plan';
+import { buildAgenda, dispatchAttention, NEXT_THING_SOURCES, nextThing, tomorrowPickupSuggestion, type AgendaTone, type TodayFacts } from '@/lib/today-plan';
 import { savedLabel } from '@/lib/resume-queue';
 
 export const metadata: Metadata = { title: 'Oggi' };
@@ -388,14 +388,16 @@ export default async function TodayPage() {
   tomorrow.setDate(tomorrow.getDate() + 1);
   const tomorrowIso = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
   const ordersTomorrow = customerOrders.filter((o) => o.pickupDate === tomorrowIso);
-  if (ordersTomorrow.length > 0 && !summary.todayPlan) {
+  // P8 round 3: «Pianifica» solo se l'assenza del piano è un fatto letto, non un ripiego.
+  const pickupHint = tomorrowPickupSuggestion({ ordersTomorrow: ordersTomorrow.length, todayPlan: summary.todayPlan, todayPlanKnown: reads.summary.ok });
+  if (pickupHint === 'plan') {
     suggested.push({
       icon: Cake,
       text: `Hai ${ordersTomorrow.reduce((s, o) => s + o.piecesCount, 0)} pezzi da consegnare domani (${ordersTomorrow.length} ordini clienti)`,
       cta: 'Pianifica la produzione',
       href: '/production/new',
     });
-  } else if (ordersTomorrow.length > 0) {
+  } else if (pickupHint === 'check') {
     suggested.push({
       icon: Cake,
       text: `${ordersTomorrow.length} ordini clienti con ritiro domani: verifica che il piano li copra`,
@@ -504,7 +506,7 @@ export default async function TodayPage() {
   );
 
   // P8 round 2: la prossima cosa nasce anche dal piano di oggi (riepilogo): la sua fonte è nell'indicatore.
-  const nextSource = src('summary', 'openOrders', 'plans', 'customerOrders', 'finishedGoods');
+  const nextSource = src(...NEXT_THING_SOURCES);
   const nextCard = next ? (
     <section aria-label="Adesso" data-testid="next-thing" data-kind={next.kind} className="rounded-2xl border border-border bg-surface-2 p-4 space-y-2.5">
       <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{DAY_MOMENT_LABEL[moment]} · prossima cosa</p>
@@ -713,6 +715,7 @@ export default async function TodayPage() {
           </li>
         ))}
       </ul>
+      <SourceStamp source={src('plans')} retryHref="/dashboard" section="completato" className="mt-2" />
     </section>
   ) : null;
 

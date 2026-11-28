@@ -103,11 +103,25 @@ test.describe('H · titolare', () => {
       for (const sec of sections) {
         const st = page.locator(`[data-testid="source-stamp"][data-section="${sec}"]`).filter({ visible: true });
         await expect(st.first(), `indicatore della sezione «${sec}» su ${where}`).toBeVisible();
-        expect((await st.first().textContent())?.trim()).toMatch(stampRe);
       }
-      // nessun indicatore orfano: ognuno dichiara la sua sezione
-      const orphans = await page.locator('[data-testid="source-stamp"]:not([data-section])').filter({ visible: true }).count();
-      expect(orphans, `indicatori senza sezione su ${where}`).toBe(0);
+      // round 3: TUTTI gli indicatori visibili hanno fonte e orario e dichiarano la sezione
+      // (non solo il primo di ogni sezione elencata: niente indicatori in più senza controllo)
+      const visible = page.locator('[data-testid="source-stamp"]').filter({ visible: true });
+      const n = await visible.count();
+      expect(n, `indicatori su ${where}`).toBeGreaterThanOrEqual(sections.length);
+      for (let i = 0; i < n; i++) {
+        const st = visible.nth(i);
+        expect(await st.getAttribute('data-section'), `indicatore ${i + 1} senza sezione su ${where}`).toBeTruthy();
+        expect((await st.textContent())?.trim(), `formato dell'indicatore ${i + 1} su ${where}`).toMatch(stampRe);
+      }
+      // sezioni che compaiono solo con dati: se ci sono, hanno il loro indicatore
+      for (const [heading, sec] of [['Azioni suggerite', 'suggerite'], ['Appena completato', 'completato']] as const) {
+        const h = page.getByRole('heading', { name: heading }).filter({ visible: true });
+        if (await h.count()) {
+          await expect(page.locator(`[data-testid="source-stamp"][data-section="${sec}"]`).filter({ visible: true }).first(),
+            `«${heading}» visibile su ${where} senza indicatore`).toBeVisible();
+        }
+      }
     };
     const pages = [
       ['/banco', ['chiusura', 'vendita-rapida', 'ritiri', 'rimanenze']],
@@ -800,21 +814,34 @@ test.describe('H · fonti giù (stack locale)', () => {
     );
   });
 
-  test('H2d · riepilogo del giorno illeggibile: mai «Crea il piano», agenda non «vuota», prossima cosa dichiarata', async ({ page }) => {
+  test('H2d · riepilogo del giorno illeggibile: mai «Crea il piano» né «Pianifica», prossima cosa e sezioni dipendenti dichiarate', async ({ page }) => {
     test.skip(!container, 'solo con lo stack locale (scripts/e2e/local.sh)');
+    // L'ora (mattino/servizio/sera) è quella del server e qui non si fissa senza un aggancio di
+    // test nel codice dell'app: il ramo mattutino è fissato negli unit (today-plan.test.ts, matrice
+    // contesto × momento). Qui solo proprietà che valgono a ogni ora.
+    // Sezioni che leggono piani o riepilogo: se visibili, il loro indicatore NON è «ok».
+    const dependent = ['prossima-cosa', 'agenda', 'situazione', 'kpi', 'attenzione', 'suggerite', 'da-fare', 'completato', 'chiudi-giornata'];
     await withFault(
       'revoke select on public.production_plans from authenticated',
       'grant select on public.production_plans to authenticated',
       async () => {
-        for (const ctx of ['laboratorio', 'titolare'] as const) {
+        for (const ctx of ['laboratorio', 'titolare', 'banco'] as const) {
           await page.goto('/dashboard');
           await switchContext(page, ctx);
           await expect(page.locator('[data-testid="next-thing"][data-kind="create_plan"]')).toHaveCount(0);
-          await expect(page.getByTestId('priority-tasks').getByText('Crea il piano di oggi')).toHaveCount(0);
+          await expect(page.getByText('Crea il piano di oggi')).toHaveCount(0);
           await expect(page.getByText('Nessun piano di produzione per oggi')).toHaveCount(0);
+          await expect(page.getByText('Pianifica la produzione')).toHaveCount(0);
+          // «Prossima cosa» c'è sempre con una sua fonte giù (proposta o «non so dirti»), mai muta
           const next = page.getByTestId('next-thing');
-          if (await next.count()) {
-            await expect(next.locator('[data-testid="source-stamp"][data-section="prossima-cosa"]')).not.toHaveAttribute('data-state', 'ok');
+          await expect(next, `prossima cosa in ${ctx}`).toBeVisible();
+          await expect(next.locator('[data-testid="source-stamp"][data-section="prossima-cosa"]')).not.toHaveAttribute('data-state', 'ok');
+          for (const sec of dependent) {
+            const st = page.locator(`[data-testid="source-stamp"][data-section="${sec}"]`).filter({ visible: true });
+            const k = await st.count();
+            for (let i = 0; i < k; i++) {
+              await expect(st.nth(i), `sezione «${sec}» in ${ctx} con la fonte giù`).not.toHaveAttribute('data-state', 'ok');
+            }
           }
           if (ctx === 'titolare') {
             await expect(page.getByText('Niente in agenda per oggi')).toHaveCount(0);
@@ -824,4 +851,5 @@ test.describe('H · fonti giù (stack locale)', () => {
       },
     );
   });
+
 });

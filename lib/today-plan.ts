@@ -236,3 +236,27 @@ export function dispatchAttention(
   }
   return out;
 }
+
+// ── P8 round 3 ───────────────────────────────────────────────────────────────
+
+/**
+ * Fonti da cui `nextThing` può trarre la proposta (con le chiavi delle letture di Oggi).
+ * L'indicatore di «Prossima cosa» le dichiara TUTTE: i documenti concorrono alla priorità
+ * del titolare, quindi una proposta con i documenti non letti non si mostra «ok».
+ */
+export const NEXT_THING_SOURCES = ['summary', 'openOrders', 'plans', 'customerOrders', 'finishedGoods', 'documents'] as const;
+
+/**
+ * Azione suggerita per i ritiri di domani. `plan` («Pianifica la produzione») solo se è
+ * VERO che oggi non c'è un piano: con il riepilogo non letto si propone di verificare gli
+ * ordini, mai un'azione derivata da un'assenza presunta.
+ */
+export function tomorrowPickupSuggestion(o: {
+  ordersTomorrow: number;
+  todayPlan: unknown | null;
+  todayPlanKnown: boolean;
+}): 'plan' | 'check' | null {
+  if (o.ordersTomorrow === 0) return null;
+  if (!o.todayPlan && o.todayPlanKnown) return 'plan';
+  return 'check';
+}
