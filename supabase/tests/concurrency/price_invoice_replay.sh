@@ -3,7 +3,7 @@
 # price_invoice_replay.sh — Chiusura P0, P4 (migration 076) con DUE sessioni reali.
 # Gira SOLO su DB effimero (CHAIN_TEST_BOOTSTRAP=1): fixture committate e rimosse.
 #   R1  due applicazioni simultanee della STESSA riga di fattura verificata:
-#       A tiene la transazione 2 s, B parte quando A è nel pg_sleep → B attende e riceve lo
+#       A tiene il lock finché B non risulta in attesa su di esso → B attende e riceve lo
 #       STESSO evento (prima della 076: errore di unicità). Un solo evento.
 # =============================================================================
 set -euo pipefail
@@ -41,18 +41,36 @@ SQL
 
 tmp="$(mktemp -d)"
 CALL="select public.record_ingredient_price('$ING', 9.2, 'kg', 'invoice', '$LIN');"
-"${P[@]}" -c "$AS begin; $CALL select pg_sleep(2); commit;" 2>"$tmp/ea" | grep -E '^[0-9a-f-]{36}$' > "$tmp/a" &
-# P4 (note dello spot-check): niente `sleep` fisso. B parte solo quando A è DENTRO la sua
-# transazione, dopo il writer (in pg_sleep): così B trova davvero il lock, anche sotto carico.
+# P4 round 3: sovrapposizione GARANTITA, non sperata.
+#  1. A chiama il writer (che prende il suo lock), poi si marca «r1_a_locked»: da qui
+#     A tiene il lock fino al commit;
+#  2. lo script lancia B solo dopo aver visto quel marcatore;
+#  3. A non fa commit finché non vede B in ATTESA DI UN LOCK (wait_event_type = 'Lock');
+#     se B non entra mai in attesa entro 10 s, A fallisce e il test è rosso.
+A_SQL="$AS begin; $CALL
+select set_config('application_name', 'r1_a_locked', false);
+reset role;  -- la transazione (e il lock) restano; da authenticated wait_event di B non è visibile
+do \$\$ declare t int := 0; begin
+  loop
+    perform pg_stat_clear_snapshot();  -- dentro una transazione pg_stat_activity resta fermo allo snapshot
+    exit when exists (select 1 from pg_stat_activity where application_name = 'r1_b' and wait_event_type = 'Lock');
+    t := t + 1;
+    if t > 200 then raise exception 'R1: la sessione B non è mai entrata in attesa del lock di A'; end if;
+    perform pg_sleep(0.05);
+  end loop;
+end \$\$;
+commit;"
+"${P[@]}" -c "$A_SQL" 2>"$tmp/ea" | grep -E '^[0-9a-f-]{36}$' > "$tmp/a" &
+apid=$!
 ready=0
-for _ in $(seq 1 100); do
-  n=$("${P[@]}" -c "select count(*) from pg_stat_activity where pid <> pg_backend_pid() and state = 'active' and query like '%pg_sleep(2)%' and query like '%record_ingredient_price%';")
+for _ in $(seq 1 200); do
+  n=$("${P[@]}" -c "select count(*) from pg_stat_activity where application_name = 'r1_a_locked';")
   [[ "$n" == "1" ]] && { ready=1; break; }
   sleep 0.05
 done
-[[ "$ready" == "1" ]] || fail "R1 la sessione A non è entrata nella transazione entro 5 s"
-"${P[@]}" -c "$AS $CALL" 2>"$tmp/eb" | grep -E '^[0-9a-f-]{36}$' > "$tmp/b" || true
-wait
+[[ "$ready" == "1" ]] || fail "R1 la sessione A non ha preso il lock del writer entro 10 s: $(cat "$tmp/ea")"
+"${P[@]}" -c "$AS set application_name = 'r1_b'; $CALL" 2>"$tmp/eb" | grep -E '^[0-9a-f-]{36}$' > "$tmp/b" || true
+wait "$apid" || fail "R1 sessione A: $(cat "$tmp/ea")"
 [[ -s "$tmp/b" ]] || fail "R1 il secondo concorrente non ha ricevuto l'evento: $(cat "$tmp/eb")"
 [[ "$(cat "$tmp/a")" == "$(cat "$tmp/b")" ]] || fail "R1 eventi diversi: $(cat "$tmp/a") vs $(cat "$tmp/b")"
 n=$("${P[@]}" -c "select count(*) from ingredient_price_events where source = 'invoice' and source_id = '$LIN';")
