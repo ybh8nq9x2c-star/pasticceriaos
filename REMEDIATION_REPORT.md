@@ -383,6 +383,18 @@ partire l'autodeploy Railway, che da qui in poi usa Node 22).
 - **Rollout delle migration in prod**: le 059 e 061 possono emettere un WARNING (invece di fallire) se
   trovano dati storici incoerenti. Prima del deploy eseguire `supabase/diagnostics/tenant_coherence.sql`
   e `receipts_open_duplicates.sql` sullo staging/prod in sola lettura.
+- **Testata della produzione: due residui noti, preesistenti** (spot-check P0 round 2, §P1; fuori dal round 3).
+  Riguardano solo la testata `production_plans`, non le righe protette dalla 080, e non estendono F-07 al resto della
+  produzione:
+  1. un **owner** può cancellare un piano in bozza (policy `production_plans_delete`, 009). Le righe se ne vanno per
+     cascata, anche quelle con infornate già contabilizzate dalla produzione rapida, e i movimenti a magazzino restano
+     senza riga di piano. La cascata gira come proprietario della tabella, quindi la guardia client della 080 non la
+     vede;
+  2. un **operatore** (non viewer) può portare la testata a uno stato terminale con un UPDATE diretto
+     (policy `production_plans_update`, 009). Il service invece esige il completamento contabile via RPC
+     (`modules/production/service.ts`).
+
+  Da chiudere in un lavoro a parte: guardia sulla testata e cancellazione dei piani con infornate contabilizzate.
 
 
 ---

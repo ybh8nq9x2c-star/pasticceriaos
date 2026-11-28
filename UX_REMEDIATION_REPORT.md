@@ -1641,7 +1641,8 @@ commit.
 ### P4 · note (`7057887`)
 
 - **Coordinazione di R1:** la seconda sessione partiva dopo `sleep 0.3`. Ora parte solo quando la prima risulta in
-  `pg_stat_activity` dentro la sua transazione, dopo il writer. Sotto carico non c'è più un verde falso.
+  `pg_stat_activity` con il testo del writer. *(Corretto nel round 3: il testo poteva comparire prima che A arrivasse
+  allo sleep, quindi la sovrapposizione non era garantita. Vedi «P0 round 3».)*
 - **Controprova rieseguita in questo round:**
   - con `record_ingredient_price` e `record_ingredient_price_event` della 069, R1 fallisce con
     `duplicate key … idx_ipe_invoice_line_once`;
@@ -1743,3 +1744,97 @@ commit.
   ```
 - **Dopo il re-spot-check:** collaudo della «giornata completa» in staging, G1–G12 con G7b e G7c; poi il GO del
   responsabile del rilascio; poi l'ordine di rilascio di `PRODUCTION_ROLLOUT.md` §17 e §21 (DB → edge → app).
+
+## P0 round 3 (2026-11-28)
+
+Risposta allo «Spot-check P0 · round 2» (sezione aggiunta in `P0_SPOTCHECK.md`, delta `f070856..2b2485b`). Restavano
+aperti **P3** e **P8**, più la nota sul **determinismo del test P4**. Il round tocca solo questi, partendo da
+`2b2485b`. **Nessun push.**
+
+| Gruppo | Commit | Migration |
+|---|---|---|
+| P3 · ordine degli scarti e passaggi di flusso | `c04569c` | 084 |
+| P4 · R1 deterministico (test) | `b40f783` | — |
+| P8 · tre casi di Oggi e copertura | `849f61b` | — |
+
+### P3 · ordine degli scarti (`c04569c`, 084)
+
+| Residuo | Correzione | Test | Evidenza |
+|---|---|---|---|
+| Lo scarto cancellava per owner/tipo/ambito senza confrontare la sequenza: un DELETE vecchio, arrivato dopo un POST più recente dello stesso form, cancellava una versione già confermata | 084: `discard_work_draft`, sotto lo stesso lock, non cancella se la bozza corrente è dello **stesso scrittore** con sequenza più alta. Non lascia nemmeno la lapide: stesso trattamento del POST obsoleto. Con uno scrittore diverso lo scarto vale come prima. Stessa firma | `work_drafts_write_order.test.sql` §084: il salvataggio nuovo (seq 6) arriva prima dello scarto vecchio (seq 5) → `false`, la bozza sopravvive, il form continua a salvare (nessuna lapide); lo scarto attuale cancella; scarto da un altro scrittore. **Controfattuale** con la `discard_work_draft` della 081: `084-1b` fallisce | catena verde; controfattuale rieseguito |
+| Titolo di H4i: cita un POST ritardato che il corpo non invia | Titolo allineato al corpo (DELETE interrotto, v1 distinta). Il verso «POST ritardato dopo lo scarto» resta coperto in SQL (081-2b) | — | — |
+| Import: la nuova analisi passa alla revisione prima che lo scarto si risolva; il salvataggio può fissare il riferimento senza salvare; con il DELETE fallito il banner non si vede | `callAnalyze` **aspetta** `draft.discard()`. Se lo scarto non è confermato resta al passo d'ingresso, con il messaggio e il banner, che riceve `discardFailed` dal hook. Il passaggio alla revisione avviene con la decisione già presa, quindi il primo salvataggio riguarda la revisione nuova | e2e **H4k**: DELETE interrotto → resta al passo, banner con `draft-discard-failed`. Poi scarto confermato → «Bozza salvata», e alla ricarica il banner propone la revisione **nuova**, non la vecchia | H4k verde in isolamento; corsa completa sotto |
+| Successo di un piano nuovo: `clear()` chiudeva anche una bozza del server mai usata | `useWorkDraft.consumed`: `clear()` chiude sul server solo la bozza **ripresa o salvata da quel form**. Vale per `NewPlanForm` e `RecipeImportWizard` | e2e **H4l**: bozza proposta e non ripresa, piano creato da zero → la bozza è ancora sul server e si riprende con il suo contenuto | corsa completa sotto |
+
+### P4 · determinismo di R1 (`b40f783`)
+
+**Prima.** Lo script aspettava di vedere in `pg_stat_activity` il testo del writer con `pg_sleep`. Il testo compare già
+quando A inizia la query, quindi B poteva partire prima che A tenesse il lock, e A poteva chiudere prima che B ci
+entrasse. Il verde non provava la sovrapposizione.
+
+**Ora la sovrapposizione è imposta:**
+1. A chiama il writer e solo dopo si marca con `application_name = r1_a_locked`. Da lì tiene il lock fino al commit.
+2. Lo script lancia B solo dopo aver visto il marcatore.
+3. A non fa commit finché non vede B con `wait_event_type = 'Lock'`. Per vederlo, A rinfresca lo snapshot con
+   `pg_stat_clear_snapshot()` e fa `reset role`: da `authenticated` gli stati delle altre sessioni non sono visibili.
+4. Se B non entra in attesa entro 10 s, il test è **rosso**.
+
+**Cosa garantisce.** Un verde dice due cose: B è rimasto in attesa di un lock mentre A teneva il suo, e alla fine ha
+ricevuto lo stesso evento, con una sola riga. Non dice **quale** lock (advisory, di riga o d'indice): basta che B
+aspetti A.
+
+**Evidenza.** Con la 076: 5 su 5 verdi. Con i writer della 069: 3 su 3 rossi, `duplicate key … idx_ipe_invoice_line_once`.
+In una prima stesura il test era rosso anche con la 076, per lo snapshot congelato e per il ruolo: il difetto era del
+test, ed è corretto.
+
+### P8 · Oggi (`849f61b`)
+
+| Residuo | Correzione | Test | Evidenza |
+|---|---|---|---|
+| «Azioni suggerite»: con ritiri domani e riepilogo fallito, `todayPlan: null` proponeva «Pianifica la produzione» | `tomorrowPickupSuggestion()`: «Pianifica» solo se l'assenza del piano è **letta**; con il riepilogo giù solo «verifica che il piano li copra» | unit (pianifica, verifica, nessun ritiro); e2e **H2d**: nessun «Pianifica la produzione» con `production_plans` revocata | unit verdi |
+| «Prossima cosa»: i documenti decidono la proposta del titolare ma non erano nell'indicatore | `NEXT_THING_SOURCES` include `documents`; l'indicatore li dichiara tutti | unit: la proposta `documents` del titolare e la fonte nell'elenco | unit verdi |
+| «Appena completato» senza indicatore | Indicatore `completato` (fonte: piani) | H2b, quando la sezione compare | — |
+| H2b controllava solo il primo indicatore per sezione; niente `suggerite` e `completato` | H2b controlla **tutti** gli indicatori visibili (sezione e formato), più `suggerite` e `completato` quando la sezione c'è | e2e H2b | corsa completa sotto |
+| H2d: contesto temporale non fissato; asserzione su «Prossima cosa» condizionata alla card | H2d nei tre contesti: «Prossima cosa» **sempre** presente con indicatore non ok (la card «non so dirti» c'è sempre quando una fonte manca); ogni sezione visibile che legge piani o riepilogo è non ok; niente «Crea il piano», «Nessun piano…», «Pianifica…». Il ramo **mattutino** è fissato negli unit, sulla matrice contesto × momento | unit + e2e | — |
+
+**Interpretazione conservativa (dichiarata).** «Fissare il contesto temporale» in e2e vorrebbe dire fissare l'ora del
+server. L'app la legge da `new Date()` e non ha un aggancio di test, e aggiungerne uno al codice di produzione è
+proprio ciò che il criterio vieta. Ho quindi fissato il momento dove la logica è pura (`nextThing`: ogni contesto e
+ogni momento con il riepilogo non letto). In e2e resta solo ciò che vale a ogni ora. Le simulazioni di guasto restano
+due fonti reali sul DB locale (H2c, H2d) più gli unit.
+
+### Residui noti, fuori dal round
+
+**Testata della produzione.** Due residui preesistenti, documentati in `REMEDIATION_REPORT.md` §6 senza estendere F-07:
+- l'owner può cancellare un piano in bozza e perderne le righe per cascata;
+- l'operatore può portare la testata a uno stato terminale con un UPDATE diretto.
+
+### Verifica di chiusura del round 3
+
+1. **Gate per commit:** typecheck, lint (0 errori, 35 warning), test e build verdi. Unit da 751 a **754**.
+   `package-lock.json` invariato.
+2. **Catena da zero:** 83 migration, **34 suite** verdi, comprese C1–C3, D1 e R1 nella forma nuova.
+3. **e2e da zero** (`scripts/e2e/local.sh all`, build di produzione): **94 passati · 0 falliti · 2 saltati** (A8,
+   E35, come prima). Da 92 a 94 per H4k e H4l. H2b, H2c, H2d e H4j sono verdi nella corsa completa. Stack e2e e
+   container SQL fermati.
+
+### Handover per il re-spot-check Codex (solo P3, P8 e il test P4)
+
+- **Perimetro:** `git diff 2b2485b..HEAD`, quattro commit (tre di correzione e uno `docs`).
+- **Da rileggere:**
+  1. **084** (`discard_work_draft`) e `supabase/tests/work_drafts_write_order.test.sql` §084;
+  2. `components/shared/useWorkDraft.ts`: `consumed`, `discardFailed`, `clear`;
+  3. `components/recipes/RecipeImportWizard.tsx`: `callAnalyze`;
+  4. `supabase/tests/concurrency/price_invoice_replay.sh`;
+  5. `lib/today-plan.ts`: `NEXT_THING_SOURCES`, `tomorrowPickupSuggestion`;
+  6. Oggi: «Appena completato» in `app/(main)/dashboard/page.tsx`;
+  7. H2b, H2d, H4k e H4l in `e2e/tests/95-faseH-s3.spec.ts`.
+- **Comandi:**
+  ```bash
+  bash scripts/db/local.sh all
+  ```
+  ```bash
+  bash scripts/e2e/local.sh all
+  ```
+- **Dopo il sì di Codex:** giornata completa in staging con l'utente (G1–G12 con G7b e G7c), poi GO, poi rollout
+  §17 e §21 (DB → edge → app).
