@@ -34,7 +34,7 @@ export function CloseDayCard({ steps, source }: { steps: CloseDayStep[]; source?
               ? 'Non posso dire se manca qualcosa: una fonte non ha risposto.'
               : <>{steps.length === 1 ? 'Manca una cosa' : `Mancano ${steps.length} cose`} perché i numeri di domani dicano la verità{down ? ' (almeno: una fonte non ha risposto)' : ''}.</>}
           </p>
-          {source && <SourceStamp source={source} retryHref="/dashboard" />}
+          {source && <SourceStamp source={source} retryHref="/dashboard" section="chiudi-giornata" />}
         </div>
       </div>
       <ol className="divide-y divide-primary-soft/40">

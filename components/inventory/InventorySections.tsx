@@ -93,7 +93,7 @@ export function TodayCounts({
           ))}
         </ul>
       )}
-      <SourceStamp source={source} retryHref={section === 'banco' ? '/inventory?sezione=banco' : '/inventory'} className="px-4 py-2 border-t border-divider" />
+      <SourceStamp source={source} retryHref={section === 'banco' ? '/inventory?sezione=banco' : '/inventory'} section="contati-oggi" className="px-4 py-2 border-t border-divider" />
     </section>
   );
 }

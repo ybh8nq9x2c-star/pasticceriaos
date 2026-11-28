@@ -61,6 +61,8 @@ export function getMobilePriorityTasks(input: {
   alerts: AlertForTask[];
   awaitingOrders: AwaitingOrderForTask[];
   todayPlan: TodayPlanForTask | null;
+  /** P8 round 2: false = riepilogo non letto; `todayPlan: null` non vuol dire «manca il piano». */
+  todayPlanKnown?: boolean;
 }): PriorityTask[] {
   const tasks: PriorityTask[] = [];
 
@@ -94,7 +96,9 @@ export function getMobilePriorityTasks(input: {
   }
 
   // 3 — piano di oggi: manca → crealo; aperto → completalo. Completato → niente.
-  if (!input.todayPlan) {
+  if (!input.todayPlan && input.todayPlanKnown === false) {
+    // lettura fallita: nessun compito inventato (l'indicatore della sezione lo dice)
+  } else if (!input.todayPlan) {
     tasks.push({
       kind: 'create_plan',
       title: 'Crea il piano di oggi',

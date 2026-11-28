@@ -12,7 +12,10 @@ export function SourceStamp({
   source,
   retryHref,
   className,
+  section,
 }: {
+  /** P8 round 2: nome della sezione a cui appartiene l'indicatore (data-section, verificato in e2e). */
+  section?: string;
   source: SectionSource;
   /** Dove riprovare (di norma la pagina stessa). */
   retryHref?: string;
@@ -23,6 +26,7 @@ export function SourceStamp({
     <p
       data-testid="source-stamp"
       data-state={source.state}
+      data-section={section}
       role={down ? 'status' : undefined}
       className={cn(
         'text-xs',

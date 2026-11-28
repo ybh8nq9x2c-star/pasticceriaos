@@ -214,7 +214,13 @@ export default async function TodayPage() {
   });
 
   const activationView = activation
-    ? buildActivationTracks({ ...activation, posReady: posHealth?.readyForLive ?? false, posConfigured: posConfig !== null })
+    ? buildActivationTracks({
+        ...activation,
+        posReady: posHealth?.readyForLive ?? false,
+        posConfigured: posConfig !== null,
+        // P8 round 2: con la cassa o la sua configurazione non lette il passo è «non verificabile»
+        posKnown: reads.posHealth.ok && reads.posConfig.ok,
+      })
     : null;
 
   let todayRequirements: Awaited<ReturnType<typeof getIngredientRequirements>> = [];
@@ -249,6 +255,7 @@ export default async function TodayPage() {
     })),
     awaitingOrders: deliveryPending.map((o) => ({ id: o.orderId, supplierName: o.supplierName })),
     todayPlan: summary.todayPlan,
+    todayPlanKnown: reads.summary.ok,
   });
   const TASK_UI: Record<PriorityTaskKind, { icon: LucideIcon; tone: TaskTone }> = {
     order_missing: { icon: ShoppingCart, tone: 'danger' },
@@ -428,6 +435,7 @@ export default async function TodayPage() {
     undeliveredOrders: undeliveredOrders.map((o) => ({ id: o.orderId, supplierName: o.supplierName, outcome: o.dispatchOutcome ?? null })),
     pickups: customerOrders.map((o) => ({ id: o.id, customerName: o.customerName, pickupDate: o.pickupDate, pickupTime: o.pickupTime, pieces: o.piecesCount, status: o.status })),
     todayPlan: summary.todayPlan ? { id: summary.todayPlan.id, status: summary.todayPlan.status, items: summary.todayPlan.itemsCount } : null,
+    todayPlanKnown: reads.summary.ok,
     pendingPlans: pendingPlans.map((p) => ({ id: p.id, planDate: p.planDate })),
     leftoverProducts: leftovers.length,
     docsWithAnomalies: docsWithAnomalies.length,
@@ -491,10 +499,12 @@ export default async function TodayPage() {
         <SectionTitle>KPI operativi</SectionTitle>
         {kpiGrid}
       </div>
-      <SourceStamp source={src('summary', 'recipeCosts', 'openOrders')} retryHref="/dashboard" className="mt-2" />
+      <SourceStamp source={src('summary', 'recipeCosts', 'openOrders')} retryHref="/dashboard" section="kpi" className="mt-2" />
     </div>
   );
 
+  // P8 round 2: la prossima cosa nasce anche dal piano di oggi (riepilogo): la sua fonte è nell'indicatore.
+  const nextSource = src('summary', 'openOrders', 'plans', 'customerOrders', 'finishedGoods');
   const nextCard = next ? (
     <section aria-label="Adesso" data-testid="next-thing" data-kind={next.kind} className="rounded-2xl border border-border bg-surface-2 p-4 space-y-2.5">
       <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{DAY_MOMENT_LABEL[moment]} · prossima cosa</p>
@@ -503,7 +513,13 @@ export default async function TodayPage() {
       <Link href={next.href} className="flex min-h-[48px] items-center justify-center rounded-xl bg-primary px-4 text-md font-semibold text-primary-fg hover:bg-primary-hover">
         {next.cta}
       </Link>
-      <SourceStamp source={src('openOrders', 'plans', 'customerOrders', 'finishedGoods')} retryHref="/dashboard" />
+      <SourceStamp source={nextSource} retryHref="/dashboard" section="prossima-cosa" />
+    </section>
+  ) : nextSource.state !== 'ok' ? (
+    <section aria-label="Adesso" data-testid="next-thing" data-kind="unknown" className="rounded-2xl border border-warning-soft bg-warning-light/40 p-4 space-y-1.5">
+      <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{DAY_MOMENT_LABEL[moment]} · prossima cosa</p>
+      <p className="text-sm text-ink">Non so dirti la prossima cosa: una fonte non ha risposto.</p>
+      <SourceStamp source={nextSource} retryHref="/dashboard" section="prossima-cosa" />
     </section>
   ) : null;
 
@@ -531,7 +547,7 @@ export default async function TodayPage() {
           ))}
         </div>
       ) : null}
-      <SourceStamp source={attentionSource} retryHref="/dashboard" className="mt-2" />
+      <SourceStamp source={attentionSource} retryHref="/dashboard" section="attenzione" className="mt-2" />
     </section>
   );
 
@@ -561,7 +577,7 @@ export default async function TodayPage() {
               : 'Controllo notturno: non ancora eseguito'}
           </p>
         )}
-        <SourceStamp source={src('activity', 'nightly')} retryHref="/dashboard" className="px-4 py-2" />
+        <SourceStamp source={src('activity', 'nightly')} retryHref="/dashboard" section="attivita" className="px-4 py-2" />
       </div>
       <Link href="/activity" className="mt-2 inline-block text-xs font-semibold text-primary hover:underline">Tutta l&apos;attività →</Link>
     </section>
@@ -599,7 +615,7 @@ export default async function TodayPage() {
         ) : summary.todayPlan.status === 'completed' ? (
           <p className="text-2xl font-bold text-success-strong mt-1.5">Consumato ✓</p>
         ) : !requirementsOk ? (
-          <SourceStamp source={sectionSource([requirementsRead])} retryHref="/dashboard" className="mt-1.5 text-sm" />
+          <SourceStamp source={sectionSource([requirementsRead])} retryHref="/dashboard" section="fabbisogno" className="mt-1.5 text-sm" />
         ) : todayShortages.length === 0 ? (
           <>
             <p className="text-2xl font-bold text-success-strong mt-1.5">Coperto ✓</p>
@@ -636,15 +652,21 @@ export default async function TodayPage() {
           </>
         )}
       </Link>
-      <SourceStamp source={sectionSource([reads.summary as SourceRead, reads.customerOrders as SourceRead, ...(summary.todayPlan ? [requirementsRead] : [])])} retryHref="/dashboard" className="md:col-span-3" />
+      <SourceStamp source={sectionSource([reads.summary as SourceRead, reads.customerOrders as SourceRead, ...(summary.todayPlan ? [requirementsRead] : [])])} retryHref="/dashboard" section="situazione" className="md:col-span-3" />
     </div>
   );
 
+  const agendaSource = src('openOrders', 'customerOrders', 'summary', 'finishedGoods');
   const agendaBlock = (
     <section aria-labelledby="agenda" data-testid="today-agenda" className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
       <h2 id="agenda" className="px-5 py-3.5 text-md font-bold text-ink border-b border-divider">Agenda</h2>
-      {agenda.length === 0 ? (
+      {agenda.length === 0 && agendaSource.state === 'ok' ? (
         <p className="px-5 py-5 text-sm text-ink-muted">Niente in agenda per oggi: nessuna consegna attesa, ritiro o invio da completare.</p>
+      ) : agenda.length === 0 ? (
+        // P8 round 2: lettura fallita ≠ agenda vuota
+        <p className="px-5 py-5 text-sm text-warning-strong" data-testid="today-agenda-unknown">
+          Non posso dire che l&apos;agenda è vuota: una fonte non ha risposto.
+        </p>
       ) : (
         <table className="w-full text-sm">
           <thead className="sr-only md:not-sr-only">
@@ -672,7 +694,7 @@ export default async function TodayPage() {
           </tbody>
         </table>
       )}
-      <SourceStamp source={src('openOrders', 'customerOrders', 'summary', 'finishedGoods')} retryHref="/dashboard" className="px-5 py-2 border-t border-divider" />
+      <SourceStamp source={agendaSource} retryHref="/dashboard" section="agenda" className="px-5 py-2 border-t border-divider" />
     </section>
   );
 
@@ -741,7 +763,7 @@ export default async function TodayPage() {
           ))}
         </div>
       )}
-      <SourceStamp source={src('finishedGoods')} retryHref="/dashboard" className="px-5 py-2 border-t border-divider" />
+      <SourceStamp source={src('finishedGoods')} retryHref="/dashboard" section="rimanenze" className="px-5 py-2 border-t border-divider" />
     </section>
   );
 
@@ -757,7 +779,7 @@ export default async function TodayPage() {
           products={leftovers.map((g) => ({ recipeId: g.sellableProductId, name: g.productName, remaining: g.remainingTheoretical }))}
         />
       )}
-      <SourceStamp source={src('finishedGoods')} retryHref="/dashboard" />
+      <SourceStamp source={src('finishedGoods')} retryHref="/dashboard" section="vendita-rapida" />
     </section>
   );
 
@@ -857,7 +879,7 @@ export default async function TodayPage() {
           )}
         </div>
       )}
-      <SourceStamp source={src('openOrders')} retryHref="/dashboard" className="px-5 py-2 border-t border-divider" />
+      <SourceStamp source={src('openOrders')} retryHref="/dashboard" section="ordini" className="px-5 py-2 border-t border-divider" />
     </div>
   );
 
@@ -885,10 +907,15 @@ export default async function TodayPage() {
           })}
         </div>
       )}
-      <SourceStamp source={src('stockAlerts')} retryHref="/dashboard" className="px-5 py-2 border-t border-divider" />
+      <SourceStamp source={src('stockAlerts')} retryHref="/dashboard" section="scorte" className="px-5 py-2 border-t border-divider" />
     </div>
   );
 
+  // P8 round 2: le azioni nascono da piano, fabbisogno, ritiri e lotti: indicatore con tutte le fonti.
+  const suggestedSource = sectionSource([
+    reads.summary as SourceRead, reads.customerOrders as SourceRead, reads.expiring as SourceRead,
+    ...(summary.todayPlan ? [requirementsRead] : []),
+  ]);
   const suggestedBlock = suggested.length > 0 ? (
     <section aria-labelledby="suggerite">
       <SectionTitle id="suggerite">Azioni suggerite</SectionTitle>
@@ -903,6 +930,7 @@ export default async function TodayPage() {
           </div>
         ))}
       </div>
+      <SourceStamp source={suggestedSource} retryHref="/dashboard" section="suggerite" className="mt-2" />
     </section>
   ) : null;
 
@@ -928,7 +956,7 @@ export default async function TodayPage() {
             );
           })}
         </div>
-        <SourceStamp source={src('topSpend')} retryHref="/dashboard" className="mt-3" />
+        <SourceStamp source={src('topSpend')} retryHref="/dashboard" section="spesa" className="mt-3" />
       </div>
     );
     return (
@@ -945,8 +973,10 @@ export default async function TodayPage() {
     );
   })() : null;
 
-  const priorityBlock = priorityTasks.length > 0 && context === 'laboratorio' ? (
-    <div className="lg:hidden">
+  // P8 round 2: «Da fare adesso» dice le sue fonti; con una lettura fallita resta visibile e lo dice.
+  const prioritySource = src('stockAlerts', 'openOrders', 'summary');
+  const priorityBlock = (priorityTasks.length > 0 || prioritySource.state !== 'ok') && context === 'laboratorio' ? (
+    <div className="lg:hidden" data-testid="priority-tasks">
       <MobileSectionHeader>Da fare adesso</MobileSectionHeader>
       <div className="space-y-2">
         {priorityTasks.map((t) => {
@@ -954,13 +984,14 @@ export default async function TodayPage() {
           return <MobileTaskCard key={t.kind} href={t.href} icon={ui.icon} tone={ui.tone} title={t.title} cta={t.cta} />;
         })}
       </div>
+      <SourceStamp source={prioritySource} retryHref="/dashboard" section="da-fare" className="mt-2" />
     </div>
   ) : null;
 
   const resume = (layout: 'stack' | 'column') => (
     <ResumeQueue orgId={session.organizationId} userId={session.userId} items={resumeItems} layout={layout} />
   );
-  const resumeStamp = <SourceStamp source={src('receipts', 'drafts')} retryHref="/dashboard" />;
+  const resumeStamp = <SourceStamp source={src('receipts', 'drafts')} retryHref="/dashboard" section="da-riprendere" />;
 
   // ── Composizione per contesto ──────────────────────────────────────────────
   const BODY: Record<WorkContext, React.ReactNode> = {
@@ -1053,12 +1084,12 @@ export default async function TodayPage() {
       <StockSearchForm />
 
       {activationView ? (
-        <ActivationChecklist orgId={session.organizationId} tracks={activationView} />
+        <ActivationChecklist orgId={session.organizationId} tracks={activationView} source={src('activation', 'posHealth', 'posConfig')} />
       ) : !reads.activation.ok ? (
         // P8: la checklist non sparisce in silenzio se la sua fonte non risponde.
         <section aria-label="Primi passi" data-testid="activation-unavailable" className="rounded-2xl border border-warning-soft bg-warning-light/40 px-5 py-3">
           <h2 className="text-sm font-bold text-ink">Primi passi</h2>
-          <SourceStamp source={src('activation', 'posHealth', 'posConfig')} retryHref="/dashboard" />
+          <SourceStamp source={src('activation', 'posHealth', 'posConfig')} retryHref="/dashboard" section="attivazione" />
         </section>
       ) : null}
 

@@ -30,6 +30,8 @@ export interface ActivationCounts {
   completedPlans: number;
   posReady: boolean;
   posConfigured: boolean;
+  /** P8 round 2: false = stato della cassa o della sua configurazione non letto. */
+  posKnown?: boolean;
 }
 
 export type ActivationTrack = 'recipe' | 'delivery' | 'plan';
@@ -48,6 +50,8 @@ export interface ActivationTask {
   choices?: { label: string; href: string }[];
   /** V6: il passo che chiude la traccia (il «numero utile»). */
   goal?: boolean;
+  /** P8 round 2: la fonte del passo non ha risposto: né fatto né da fare, «non verificabile». */
+  unknown?: boolean;
 }
 
 export interface ActivationTrackView {
@@ -78,6 +82,7 @@ const posTask = (c: ActivationCounts): ActivationTask => ({
   done: c.posReady || c.posConfigured,
   // UX-10: senza cassa l'attivazione deve poter arrivare al 100%.
   optional: true,
+  unknown: c.posKnown === false && !(c.posReady || c.posConfigured),
 });
 
 const recipesTask = (c: ActivationCounts, unlocks: string): ActivationTask => ({

@@ -11,7 +11,7 @@
 // browser non la conserva, la card ripropone la scelta, senza perdere dati.
 // =============================================================================
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Check, ChevronDown, Rocket } from 'lucide-react';
 import {
@@ -23,6 +23,8 @@ import {
   type ActivationTrack,
   type ActivationTrackView,
 } from '@/lib/activation';
+import { SourceStamp } from '@/components/ui/SourceStamp';
+import type { SectionSource } from '@/lib/source-status';
 
 function readTrack(orgId: string): ActivationTrack | null {
   try {
@@ -47,9 +49,12 @@ const choiceClass =
 export function ActivationChecklist({
   orgId,
   tracks,
+  source,
 }: {
   orgId: string;
   tracks: Record<ActivationTrack, ActivationTrackView>;
+  /** P8 round 2: attivazione + cassa + configurazione della cassa, sempre dichiarate. */
+  source: SectionSource;
 }) {
   const [hydrated, setHydrated] = useState(false);
   const [track, setTrack] = useState<ActivationTrack | null>(null);
@@ -67,7 +72,8 @@ export function ActivationChecklist({
   // Prima dell'idratazione non sappiamo la traccia: niente card «sbagliata» per un attimo.
   if (!hydrated || !shouldShowActivation(tracks, track)) return null;
 
-  if (!track) return <TrackChooser tracks={tracks} onChoose={choose} />;
+  const stamp = <SourceStamp source={source} retryHref="/dashboard" section="attivazione" className="border-t border-divider px-5 py-2" />;
+  if (!track) return <TrackChooser tracks={tracks} onChoose={choose} stamp={stamp} />;
 
   const view = tracks[track];
   const next = view.tasks.find((t) => !t.done && !t.optional) ?? view.tasks.find((t) => !t.done);
@@ -112,6 +118,7 @@ export function ActivationChecklist({
           Cambia percorso
         </button>
       </div>
+      {stamp}
     </details>
   );
 }
@@ -119,9 +126,11 @@ export function ActivationChecklist({
 function TrackChooser({
   tracks,
   onChoose,
+  stamp,
 }: {
   tracks: Record<ActivationTrack, ActivationTrackView>;
   onChoose: (t: ActivationTrack) => void;
+  stamp: ReactNode;
 }) {
   return (
     <section
@@ -173,6 +182,7 @@ function TrackChooser({
           );
         })}
       </ul>
+      {stamp}
     </section>
   );
 }
@@ -198,7 +208,13 @@ function TaskRow({ task: t }: { task: ActivationTask }) {
             </span>
           )}
         </span>
-        {!t.done && <span className="block text-xs text-ink-muted mt-0.5">{t.unlocks}</span>}
+        {t.unknown ? (
+          <span className="block text-xs font-medium text-warning-strong mt-0.5" data-testid="activation-task-unknown">
+            Stato non verificabile: la fonte non ha risposto.
+          </span>
+        ) : (
+          !t.done && <span className="block text-xs text-ink-muted mt-0.5">{t.unlocks}</span>
+        )}
       </span>
     </>
   );

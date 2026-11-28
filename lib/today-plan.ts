@@ -21,6 +21,11 @@ export interface TodayFacts {
   undeliveredOrders: { id: string; supplierName: string; outcome: string | null }[];
   pickups: { id: string; customerName: string; pickupDate: string; pickupTime: string | null; pieces: number; status: string }[];
   todayPlan: { id: string; status: string; items: number } | null;
+  /**
+   * P8 round 2: false = il riepilogo del giorno non si è letto, quindi `todayPlan: null`
+   * NON vuol dire «nessun piano». Mai «Crea il piano» su una lettura fallita.
+   */
+  todayPlanKnown?: boolean;
   pendingPlans: { id: string; planDate: string }[];
   leftoverProducts: number;
   docsWithAnomalies: number;
@@ -109,7 +114,7 @@ export function nextThing(ctx: WorkContext, moment: DayMoment, f: TodayFacts): N
         href: `/production/${f.todayPlan.id}`,
       };
     }
-    if (!f.todayPlan && moment === 'mattino') {
+    if (!f.todayPlan && f.todayPlanKnown !== false && moment === 'mattino') {
       return { kind: 'create_plan', title: 'Nessun piano per oggi', detail: 'Crea il piano o registra una produzione rapida', cta: 'Crea il piano', href: '/production/new' };
     }
     if (moment === 'sera' && closeBanco) return closeBanco;

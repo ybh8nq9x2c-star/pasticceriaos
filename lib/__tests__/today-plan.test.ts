@@ -106,3 +106,12 @@ describe('dispatchAttention (P2 round 2): un avviso per esito, parole da DISPATC
     expect(dispatchAttention([o('1', 'delivered')])).toEqual([]);
   });
 });
+
+describe('nextThing (P8 round 2): mai «Crea il piano» su una lettura fallita', () => {
+  it('laboratorio al mattino, riepilogo non letto: nessuna proposta di creare il piano', () => {
+    expect(nextThing('laboratorio', 'mattino', { ...base, todayPlanKnown: false })?.kind).not.toBe('create_plan');
+  });
+  it('controfattuale: riepilogo letto e nessun piano → create_plan', () => {
+    expect(nextThing('laboratorio', 'mattino', { ...base, todayPlanKnown: true })?.kind).toBe('create_plan');
+  });
+});

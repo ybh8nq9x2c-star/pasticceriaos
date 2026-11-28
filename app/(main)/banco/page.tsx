@@ -41,9 +41,11 @@ export default async function BancoPage() {
     <section aria-labelledby="chiusura" className="rounded-2xl border border-border bg-surface-2 p-4 space-y-2" data-testid="banco-close-card">
       <h2 id="chiusura" className="text-md font-semibold text-ink">Chiudi il banco</h2>
       <p className="text-sm text-ink-muted">
-        {leftovers.length > 0
-          ? `${leftovers.length} prodott${leftovers.length === 1 ? 'o' : 'i'} con rimanenza registrata: conta quello che resta e conferma una volta sola.`
-          : 'Nessuna rimanenza registrata a banco.'}
+        {!reads.banco.ok
+          ? 'Non so se a banco è rimasto qualcosa: il banco di oggi non si è letto. Apri la chiusura per riprovare.'
+          : leftovers.length > 0
+            ? `${leftovers.length} prodott${leftovers.length === 1 ? 'o' : 'i'} con rimanenza registrata: conta quello che resta e conferma una volta sola.`
+            : 'Nessuna rimanenza registrata a banco.'}
       </p>
       <Link
         href="/banco/chiusura"
@@ -51,7 +53,7 @@ export default async function BancoPage() {
       >
         Chiudi il banco
       </Link>
-      <SourceStamp source={sectionSource([reads.banco])} retryHref="/banco" />
+      <SourceStamp source={sectionSource([reads.banco])} retryHref="/banco" section="chiusura" />
     </section>
   );
 
@@ -74,7 +76,7 @@ export default async function BancoPage() {
             <Link href="/sales/new" className="font-semibold text-primary hover:underline">vendita manuale</Link>.
           </p>
         )}
-        <SourceStamp source={sectionSource([reads.banco])} retryHref="/banco" />
+        <SourceStamp source={sectionSource([reads.banco])} retryHref="/banco" section="vendita-rapida" />
       </section>
 
       <section aria-labelledby="ritiri" className="rounded-2xl border border-border bg-surface-2 overflow-hidden">
@@ -82,7 +84,9 @@ export default async function BancoPage() {
           <h2 id="ritiri" className="text-md font-semibold text-ink">Ritiri di oggi</h2>
           <Link href="/inventory/ritiri" className="text-xs font-semibold text-primary hover:underline">Altri giorni →</Link>
         </div>
-        {!reads.ritiri.ok ? null : pickups.length === 0 ? (
+        {!reads.ritiri.ok ? (
+          <p className="px-4 py-4 text-sm text-warning-strong">Non posso dire se ci sono ritiri: la fonte non ha risposto.</p>
+        ) : pickups.length === 0 ? (
           <p className="px-4 py-4 text-sm text-ink-muted">Nessun ritiro prenotato per oggi.</p>
         ) : (
           <ul className="divide-y divide-divider">
@@ -100,7 +104,7 @@ export default async function BancoPage() {
             ))}
           </ul>
         )}
-        <SourceStamp source={sectionSource([reads.ritiri])} retryHref="/banco" className="px-4 py-2 border-t border-divider" />
+        <SourceStamp source={sectionSource([reads.ritiri])} retryHref="/banco" section="ritiri" className="px-4 py-2 border-t border-divider" />
       </section>
 
       <section aria-labelledby="rimanenze" className="rounded-2xl border border-border bg-surface-2 overflow-hidden">
@@ -110,6 +114,9 @@ export default async function BancoPage() {
         </div>
         {reads.banco.ok && goods.length === 0 && (
           <p className="px-4 py-4 text-sm text-ink-muted">Nessun prodotto registrato a banco oggi.</p>
+        )}
+        {!reads.banco.ok && (
+          <p className="px-4 py-4 text-sm text-warning-strong">Non posso mostrare le rimanenze: il banco di oggi non si è letto.</p>
         )}
         {goods.length > 0 && (
           <ul className="divide-y divide-divider">
@@ -127,7 +134,7 @@ export default async function BancoPage() {
             ))}
           </ul>
         )}
-        <SourceStamp source={sectionSource([reads.banco])} retryHref="/banco" className="px-4 py-2 border-t border-divider" />
+        <SourceStamp source={sectionSource([reads.banco])} retryHref="/banco" section="rimanenze" className="px-4 py-2 border-t border-divider" />
       </section>
 
       {!evening && closeCard}

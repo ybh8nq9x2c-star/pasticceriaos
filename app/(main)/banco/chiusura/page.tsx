@@ -42,7 +42,7 @@ export default async function CounterClosePage() {
         <Link href="/banco" className="text-sm text-ink-muted hover:text-ink" aria-label="Torna al Banco">← Banco</Link>
         <h1 className="mt-1 text-2xl font-bold text-ink">Chiudi il banco · sera</h1>
         <p className="text-sm text-ink-muted">Conta quello che resta. Un&apos;unica conferma per tutti i prodotti.</p>
-        <SourceStamp source={sectionSource([reads.banco])} retryHref="/banco/chiusura" className="mt-1" />
+        <SourceStamp source={sectionSource([reads.banco])} retryHref="/banco/chiusura" section="chiusura" className="mt-1" />
       </div>
       {readable ? (
         <CounterCloseForm orgId={session.organizationId} userId={session.userId} day={romeToday(new Date())} products={products} canWrite={session.role !== 'viewer'} />

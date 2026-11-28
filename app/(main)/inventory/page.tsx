@@ -176,7 +176,7 @@ function InventoryUnavailable({ readAt }: { readAt: string }) {
       <PageHeader title="Magazzino" subtitle="Scorte non lette" />
       <StockSearchForm />
       <InventorySectionToggle current="materie" />
-      <SourceStamp source={sectionSource([{ label: 'scorte', ok: false, at: readAt }])} retryHref="/inventory" />
+      <SourceStamp source={sectionSource([{ label: 'scorte', ok: false, at: readAt }])} retryHref="/inventory" section="scorte" />
       <p className="rounded-2xl border border-warning-soft bg-warning-light/50 p-4 text-sm text-ink-muted">
         Non riesco a leggere le scorte adesso: qui non mostro nessun numero, perché un elenco vuoto sembrerebbe un
         magazzino vuoto. Riprova tra poco.
@@ -284,6 +284,7 @@ export default async function InventoryPage(
           { label: 'ordini aperti (atteso)', ok: openLines !== null, at: readAt },
         ])}
         retryHref="/inventory"
+        section="scorte"
       />
 
       {/* KPI strip (desktop: su mobile i conteggi vivono nei filtri qui sotto) */}
@@ -689,7 +690,7 @@ async function BancoInventory() {
             ))}
           </ul>
         )}
-        <SourceStamp source={sectionSource([reads.banco])} retryHref="/inventory?sezione=banco" className="px-4 py-2 border-t border-divider" />
+        <SourceStamp source={sectionSource([reads.banco])} retryHref="/inventory?sezione=banco" section="banco" className="px-4 py-2 border-t border-divider" />
       </section>
       <TodayCounts section="banco" rows={values.contati ?? null} source={sectionSource([reads.contati])} />
     </div>

@@ -78,3 +78,14 @@ describe('buildBulkOrderHref', () => {
     expect(decodeURIComponent(href.split('=')[1]).split(',')).toHaveLength(20);
   });
 });
+
+describe('P8 round 2: riepilogo non letto ≠ piano mancante', () => {
+  it('todayPlanKnown false: nessun «Crea il piano di oggi»', () => {
+    const tasks = getMobilePriorityTasks({ alerts: [], awaitingOrders: [], todayPlan: null, todayPlanKnown: false });
+    expect(tasks.map((t) => t.kind)).not.toContain('create_plan');
+  });
+  it('controfattuale: con la lettura riuscita e nessun piano, il compito c’è', () => {
+    const tasks = getMobilePriorityTasks({ alerts: [], awaitingOrders: [], todayPlan: null, todayPlanKnown: true });
+    expect(tasks.map((t) => t.kind)).toContain('create_plan');
+  });
+});

@@ -14,6 +14,7 @@
 
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { createHmac } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { BAKERY_STATE, S3_PROFILES } from '../helpers/accounts';
 import { gotoTimed, hasHorizontalOverflow, note, snap } from '../helpers/audit';
 import { openMarketplaceComposer } from '../helpers/flows';
@@ -94,15 +95,39 @@ test.describe('H · titolare', () => {
     await snap(page, 'H2-magazzino-banco');
   });
 
-  // P8 (Chiusura P0): ogni sezione del banco con dati dice fonte e orario (casi banco del firm-off).
-  test('H2b · banco: fonte e orario su Banco, chiusura e Magazzino in vista Banco', async ({ page }) => {
-    const stampRe = /Dati letti alle \d{2}:\d{2}|Fonte non disponibile: .* · tentativo delle \d{2}:\d{2}/;
-    for (const [url, min] of [['/banco', 3], ['/banco/chiusura', 1], ['/inventory?sezione=banco', 2]] as const) {
+  // P8 (Chiusura P0, round 2): ogni SEZIONE ha il suo indicatore (data-section), con fonte e orario.
+  // Prima bastava un numero minimo di indicatori sulla pagina, senza sapere di quale sezione fossero.
+  test('H2b · fonte e orario per sezione: Banco, chiusura, Magazzino (Materie e Banco), Oggi nei tre contesti', async ({ page }) => {
+    const stampRe = /^(Dati letti alle \d{2}:\d{2}|Fonte non disponibile: .* · tentativo delle \d{2}:\d{2}.*)$/;
+    const expectSections = async (where: string, sections: readonly string[]) => {
+      for (const sec of sections) {
+        const st = page.locator(`[data-testid="source-stamp"][data-section="${sec}"]`).filter({ visible: true });
+        await expect(st.first(), `indicatore della sezione «${sec}» su ${where}`).toBeVisible();
+        expect((await st.first().textContent())?.trim()).toMatch(stampRe);
+      }
+      // nessun indicatore orfano: ognuno dichiara la sua sezione
+      const orphans = await page.locator('[data-testid="source-stamp"]:not([data-section])').filter({ visible: true }).count();
+      expect(orphans, `indicatori senza sezione su ${where}`).toBe(0);
+    };
+    const pages = [
+      ['/banco', ['chiusura', 'vendita-rapida', 'ritiri', 'rimanenze']],
+      ['/banco/chiusura', ['chiusura']],
+      ['/inventory?sezione=banco', ['banco', 'contati-oggi']],
+      ['/inventory', ['scorte', 'contati-oggi']],
+    ] as const;
+    for (const [url, sections] of pages) {
       await gotoTimed(page, url, `fonte e orario · ${url}`);
-      const stamps = page.getByTestId('source-stamp').filter({ visible: true });
-      expect(await stamps.count(), `indicatori su ${url}`).toBeGreaterThanOrEqual(min);
-      for (const t of await stamps.allTextContents()) expect(t).toMatch(stampRe);
+      await expectSections(url, sections);
     }
+    // Oggi: le sezioni sempre presenti in ogni contesto
+    await page.goto('/dashboard');
+    await switchContext(page, 'titolare');
+    await expectSections('Oggi · titolare', ['da-riprendere', 'agenda', 'kpi', 'attenzione', 'attivita', 'situazione', 'ordini', 'scorte', 'rimanenze']);
+    await switchContext(page, 'banco');
+    await expectSections('Oggi · banco', ['da-riprendere', 'vendita-rapida', 'rimanenze', 'agenda']);
+    await switchContext(page, 'laboratorio');
+    await expectSections('Oggi · laboratorio', ['da-riprendere', 'situazione', 'attenzione', 'ordini', 'scorte', 'rimanenze', 'kpi']);
+    await switchContext(page, 'titolare');
   });
 
   test('H3 · chiusura banco multi-prodotto: una conferma, esito per riga; interruzione e ripresa del conteggio', async ({ page }) => {
@@ -675,5 +700,70 @@ test.describe('H · portale', () => {
     await expect(page.getByTestId('portal-access-problem')).toHaveAttribute('data-problem', 'invalid');
     await expect(page.getByTestId('portal-bakery-contact')).toHaveCount(0);
     await ctx.close();
+  });
+});
+
+// ── P8 round 2: fonti giù VERE sullo stack locale (G11 in piccolo) ─────────────
+// Solo con scripts/e2e/local.sh (E2E_LOCAL_DB_CONTAINER): si revoca per pochi secondi la
+// lettura di una fonte al ruolo `authenticated` del DB usa-e-getta e la si ripristina.
+// Mai contro staging o produzione: senza la variabile il test si salta.
+test.describe('H · fonti giù (stack locale)', () => {
+  test.use({ storageState: BAKERY_STATE });
+  const container = process.env.E2E_LOCAL_DB_CONTAINER;
+  const psql = (sql: string) =>
+    execFileSync('docker', ['exec', container!, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-q', '-c', sql]);
+
+  async function withFault(revoke: string, grant: string, body: () => Promise<void>) {
+    psql(revoke);
+    try {
+      await body();
+    } finally {
+      psql(grant);
+    }
+  }
+
+  test('H2c · banco di oggi illeggibile: nessun «Nessuna rimanenza», indicatori in errore sulle sezioni giuste', async ({ page }) => {
+    test.skip(!container, 'solo con lo stack locale (scripts/e2e/local.sh)');
+    await withFault(
+      'revoke select on public.finished_goods_movements from authenticated',
+      'grant select on public.finished_goods_movements to authenticated',
+      async () => {
+        await page.goto('/banco');
+        await expect(page.getByText('Nessuna rimanenza registrata a banco.')).toHaveCount(0);
+        await expect(page.getByText('Nessun prodotto registrato a banco oggi.')).toHaveCount(0);
+        for (const sec of ['chiusura', 'vendita-rapida', 'rimanenze']) {
+          await expect(page.locator(`[data-testid="source-stamp"][data-section="${sec}"]`)).toHaveAttribute('data-state', 'unavailable');
+        }
+        await expect(page.locator('[data-testid="source-stamp"][data-section="ritiri"]')).toHaveAttribute('data-state', 'ok');
+        await page.goto('/banco/chiusura');
+        await expect(page.getByTestId('counter-close')).toHaveCount(0);
+        await expect(page.locator('[data-testid="source-stamp"][data-section="chiusura"]')).toHaveAttribute('data-state', 'unavailable');
+      },
+    );
+  });
+
+  test('H2d · riepilogo del giorno illeggibile: mai «Crea il piano», agenda non «vuota», prossima cosa dichiarata', async ({ page }) => {
+    test.skip(!container, 'solo con lo stack locale (scripts/e2e/local.sh)');
+    await withFault(
+      'revoke select on public.production_plans from authenticated',
+      'grant select on public.production_plans to authenticated',
+      async () => {
+        for (const ctx of ['laboratorio', 'titolare'] as const) {
+          await page.goto('/dashboard');
+          await switchContext(page, ctx);
+          await expect(page.locator('[data-testid="next-thing"][data-kind="create_plan"]')).toHaveCount(0);
+          await expect(page.getByTestId('priority-tasks').getByText('Crea il piano di oggi')).toHaveCount(0);
+          await expect(page.getByText('Nessun piano di produzione per oggi')).toHaveCount(0);
+          const next = page.getByTestId('next-thing');
+          if (await next.count()) {
+            await expect(next.locator('[data-testid="source-stamp"][data-section="prossima-cosa"]')).not.toHaveAttribute('data-state', 'ok');
+          }
+          if (ctx === 'titolare') {
+            await expect(page.getByText('Niente in agenda per oggi')).toHaveCount(0);
+            await expect(page.locator('[data-testid="source-stamp"][data-section="agenda"]')).not.toHaveAttribute('data-state', 'ok');
+          }
+        }
+      },
+    );
   });
 });

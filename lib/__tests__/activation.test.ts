@@ -99,3 +99,15 @@ describe('visibilità e persistenza della scelta', () => {
     expect(activationTrackStorageKey('org-1')).toBe('bakeryos:activation-track:v1:org-1');
   });
 });
+
+describe('P8 round 2: cassa non letta = passo «non verificabile», non «da fare»', () => {
+  it('fonte della cassa giù: unknown, mai fatto', () => {
+    const t = task({ ...empty, posKnown: false }, 'recipe', 'pos');
+    expect(t).toMatchObject({ unknown: true, done: false, optional: true });
+  });
+  it('fonte letta (o non dichiarata): come prima', () => {
+    expect(task({ ...empty, posKnown: true }, 'recipe', 'pos')?.unknown).toBe(false);
+    expect(task(empty, 'recipe', 'pos')?.unknown).toBe(false);
+    expect(task({ ...empty, posKnown: false, posConfigured: true }, 'recipe', 'pos')).toMatchObject({ done: true, unknown: false });
+  });
+});
