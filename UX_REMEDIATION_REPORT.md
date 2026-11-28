@@ -1838,3 +1838,40 @@ due fonti reali sul DB locale (H2c, H2d) più gli unit.
   ```
 - **Dopo il sì di Codex:** giornata completa in staging con l'utente (G1–G12 con G7b e G7c), poi GO, poi rollout
   §17 e §21 (DB → edge → app).
+
+## Rilascio
+
+### Fase A — chiusura dei due blocchi P3 dello spot-check 3 (2026-11-28)
+
+**Partenza e perimetro.**
+- Si parte da `58c3a19`. Un commit di correzione, `ceb61f2`, con test.
+- **Nessuna migration nuova**: le correzioni stanno nel hook delle bozze e si appoggiano alla 081 (lapide) e alla 084
+  (scarto con sequenza).
+- Nessun push; `main`, origin, Railway e Supabase di produzione non sono stati toccati. La Fase B, cioè il rilascio,
+  non fa parte di questo lavoro.
+
+| Blocco | Correzione | Test | Evidenza |
+|---|---|---|---|
+| **Primo POST in volo alla chiusura.** In un form senza bozza ripresa, la creazione andava a buon fine mentre l'autosalvataggio era ancora in volo. `clear()` vedeva `consumed = false` e non mandava né DELETE né lapide, così restava la bozza di un lavoro già registrato | In `useWorkDraft` la bozza è «del form» dall'**invio** del primo salvataggio, non dalla risposta. Lo scarto di chiusura ha una sequenza più alta di ogni POST del form. Se il POST è già arrivato al server, la 084 lo cancella; se arriva dopo, la lapide della 081 lo respinge (`discarded`). L'esito non dipende dall'ordine delle risposte | e2e **H4m**: primo POST trattenuto 6 s nel browser, poi «Crea piano» riuscito; quando il POST arriva, nessuna bozza alla riapertura. **Controfattuale** con il hook di `58c3a19`: H4m rossa («bozza di un lavoro già registrato», 1 banner) | H4m verde nella corsa completa |
+| **Chiave riusata per il piano indipendente.** Il form ereditava il `requestKey` della bozza proposta e mai ripresa, e lo mandava anche per un piano creato da zero; alla ripresa la stessa chiave ricadeva sul primo piano | Il form ha una **chiave propria**; quella della bozza si adotta solo in `resume()` | e2e **H4l** rafforzato. Bozza completa proposta e non ripresa; piano da zero → `creato=1`, id1 con le sue note. Ripresa della bozza → `creato=1`, **id2 ≠ id1**, con le note della bozza. Il primo piano non cambia e alla fine non resta nessuna bozza. **Controfattuale** con il hook di `58c3a19`: la ripresa riceve `?gia=1`, cioè ricade sul primo piano | H4l verde nella corsa completa |
+
+**Gate, tutti da zero.**
+
+| Gate | Esito |
+|---|---|
+| typecheck | verde |
+| lint | 0 errori, 35 warning invariati |
+| unit | 754 verdi |
+| build | verde |
+| `package-lock.json` | invariato |
+| catena SQL (`scripts/db/local.sh all`) | 83 migration, 34 suite |
+| e2e (`scripts/e2e/local.sh all`) | **95 passati · 0 falliti · 2 saltati** (A8, E35, come prima) |
+
+Nella corsa e2e completa sono verdi H4i, H4j, H4k, H4l e H4m; il passaggio da 94 a 95 è dovuto a H4m. Stack e
+container fermati.
+
+**Limite.** I controfattuali e2e sono stati eseguiti su una build ricostruita con il solo hook di `58c3a19`. H4l in
+isolamento si salta perché le ricette del seed le creano le spec precedenti; il controfattuale di H4l viene quindi
+dalla suite completa, quello di H4m da una corsa singola sullo stesso stack.
+
+*(Il log della Fase B, il rilascio, si aggiunge qui dopo.)*
