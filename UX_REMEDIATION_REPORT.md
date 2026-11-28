@@ -1588,3 +1588,158 @@ Il prompt elencava 8 P0. La review ne conteneva altri due, che ho chiuso dentro 
   ```
 - **Dopo lo spot-check:** il collaudo di staging (§4), poi il GO del responsabile del rilascio, poi l'ordine di
   rilascio di `PRODUCTION_ROLLOUT.md` §17 (DB → edge → app).
+
+## Chiusura P0 · round 2 (2026-11-28)
+
+Risposta a `P0_SPOTCHECK.md` (snapshot `f070856`, «non pronto per staging»). Branch `security/audit-2026-11`, un commit
+per punto, migration **080 → 083**. **Nessun push.** Ogni `path:linea` dello spot-check è stato riletto sul codice
+prima della modifica.
+
+| Punto | Commit | Migration | Verdetto del round 1 |
+|---|---|---|---|
+| P1 · ruoli e writer | `eed3b16` | 080 | NON CHIUSO |
+| P2 · lessico | `1c1209a` | — | NON CHIUSO |
+| P3 · bozze | `c71d4a8` | 081 | NON CHIUSO |
+| P4 · registro prezzi (note) | `7057887` | — | CHIUSO CON NOTE |
+| P5 · chiusura banco | `d3b24d2` | 083 | NON CHIUSO |
+| P6 · portale | `ae75c46` | — | NON CHIUSO |
+| P7 · job scadenze | `c5a0fc8` | 082 | NON CHIUSO |
+| P8 · fonte e orario | `3319a74` | — | NON CHIUSO |
+
+L'ordine dei commit segue la numerazione delle migration (082 P7 prima di 083 P5), così la catena è valida a ogni
+commit.
+
+### P1 · ruoli e writer (`eed3b16`, 080)
+
+| Residuo dello spot-check | Correzione | Test | Evidenza |
+|---|---|---|---|
+| Riga di ricevimento con `qty_posted > 0`: `product_id`, `unit`, `order_line_item_id` modificabili | Trigger `trg_receipt_line_posted_identity_guard` per **ogni** writer (`P0051`). Unica eccezione: la conferma (definer) collega null → riga d'ordine univoca, come la 068 | `posted_rows_identity_guards.test.sql` B1–B7: client e writer privilegiato respinti; modifiche legittime (più ricevuto, prodotto su riga non contabilizzata, collegamento della conferma); **controfattuale** a trigger spento: la stessa scrittura dell'owner passa | suite verde |
+| Righe di piano: viewer con scritture dirette; ricetta cambiabile dopo `posted_batch_count > 0` | `trg_plan_item_client_write_guard` e `trg_plan_client_write_guard`: viewer escluso su testata e righe (`P0050`); ricetta e piano immutabili su riga contabilizzata per ogni writer, riga non eliminabile da client (`P0051`). `save_production_plan` invariato | C1–C10: viewer su insert, update e delete di righe e testata; cambio di ricetta da owner e da writer privilegiato; `save_production_plan` mantiene il contatore sulla ricetta; **controfattuale** a trigger spento | suite verde |
+| «Senza org → P0043» non uniforme | `assert_org_writer`: non autenticato `P0001`, senza org `P0043`, viewer `P0050` | A0: 10 firme, 8 nomi. A1–A3: tutti i 10 writer, senza org, senza autenticazione, viewer. **Controfattuale**: con la guardia della 074 A1 fallisce subito (`complete_purchase_receipt` → `P0044`) | rieseguito |
+| A11 con 4 argomenti e `42883` accettato | Firma effettiva a 3 argomenti, solo `P0050` | `writer_role_tenant_guards.test.sql` A11 | suite verde |
+| Runbook «9 nomi» | «10 righe (8 nomi)»; §21.1 per la 080 | — | — |
+
+### P2 · lessico (`1c1209a`)
+
+| Residuo | Correzione | Test | Evidenza |
+|---|---|---|---|
+| L'avviso «Richiede attenzione» di Oggi unisce manuale e pendente, e costruisce il fallimento come testo | `dispatchAttention()` (puro, `lib/today-plan.ts`): un avviso **per esito**, cioè non riuscito, da verificare, a mano. Testo da `dispatchCountPhrase` (`DISPATCH_COPY`) | `today-plan.test.ts`: solo manuale → «1 da inviare a mano», mai «da verificare»; legacy null = manuale; misti separati, il fallito per primo e rosso | unit verdi |
+| «Registrato» costruito in `lib/counter-close.ts` | `FACT_LABELS.recorded`. Corretti allo stesso modo altri quattro gettoni trovati dal test nuovo: `RecordWasteButton` («✓ Registrato»), `PreflightSummary`, `ReceiptLinesPanel` (due), `ReceiptViews` | il test sotto | — |
+| `lexicon-unique.test.ts` più stretto della dichiarazione: solo stringhe intere, salta la riga con `<th>`, maiuscole esatte | Rilevatore a **gettoni**: etichetta delimitata da stringa o template, `${…}`, «·», «:», «✓», confini JSX, senza distinzione di maiuscole. Esclude solo il **contenuto** delle `<th>`; un apice tra lettere è un apostrofo | 3 test del rilevatore con i due controesempi dello spot-check (`` `${q} · Registrato` `` e `<th>Stato</th><td>Registrato</td>`) e la prosa che non deve scattare («Registrato a €…», «Più dell'atteso») | unit verdi |
+| Frase del report «fallisce su ogni letterale duplicato» | Riga P2 del round 1 corretta con la copertura reale | — | — |
+
+### P3 · bozze (`c71d4a8`, 081)
+
+| Residuo | Correzione | Test | Evidenza |
+|---|---|---|---|
+| `discard`/`clear` cancellano una v1 distinta mai proposta né migrata | `useWorkDraft`: la v1 si tocca solo se è quella proposta (`pendingFrom === 'device'`) o ripresa e non ancora migrata | e2e **H4i**: v1 distinta accanto alla bozza del server; dopo lo scarto, confermato o no, la v1 c'è ancora e alla ricarica si propone | e2e verde |
+| Il carrello inviato cancella v2 **e** v1 | `ClearDeviceDraft` chiude solo la v2 | e2e **H4j** | vedi la verifica finale |
+| DELETE senza attesa: «Scarta» sparisce con la bozza ancora sul server | `discard()` restituisce `Promise<boolean>`. Il banner mostra «Scarto in corso…» e si nasconde solo a conferma; se lo scarto non è confermato, `draft-discard-failed` e la bozza resta proponibile | e2e **H4i** con DELETE interrotto | e2e verde |
+| Due autosalvataggi in volo: il DB scrive l'ultimo **arrivato** | 081: `writer_id` + `seq` su `work_drafts`; `save_work_draft` risponde `stale` a un salvataggio più vecchio dello stesso scrittore e `discarded` a uno anteriore a uno scarto (lapide `work_draft_discards`, 7 giorni). Firme 5→7 e 2→4, le vecchie tolte. Zod su `writerId`/`seq` | `work_drafts_write_order.test.sql` (stale, discarded, seq = lapide, modifica dopo lo scarto, altro scrittore, confini, viewer, firme vecchie assenti); e2e **H4h**: primo POST trattenuto 4 s nel browser, arriva dopo il secondo. **Controfattuale**: con il solo confronto d'ordine tolto dal DB, H4h riprende «prima versione» invece di «seconda» | rieseguito |
+| G7 senza errore di **lettura** | `docs/staging/giornata-completa.md` **G7b** (revoca temporanea di `get_my_work_draft`, poi ripristino: si propone la bozza originale) e **G7c** (due autosalvataggi su «Slow 3G», scarto a conferma) | — | da eseguire in staging |
+
+### P4 · note (`7057887`)
+
+- **Coordinazione di R1:** la seconda sessione partiva dopo `sleep 0.3`. Ora parte solo quando la prima risulta in
+  `pg_stat_activity` dentro la sua transazione, dopo il writer. Sotto carico non c'è più un verde falso.
+- **Controprova rieseguita in questo round:**
+  - con `record_ingredient_price` e `record_ingredient_price_event` della 069, R1 fallisce con
+    `duplicate key … idx_ipe_invoice_line_once`;
+  - con la 076, R1 passa (3 su 3, poi di nuovo dopo il ripristino).
+
+### P5 · chiusura banco (`d3b24d2`, 083)
+
+| Residuo | Correzione | Test | Evidenza |
+|---|---|---|---|
+| Quantità dal riepilogo e saldo atteso da una seconda query: un movimento nel mezzo e la RPC conferma un conteggio mai rivisto | Vista `v_counter_close_snapshot` (security_invoker): rimanenza del giorno e saldo nella **stessa riga**, una sola query. `getCounterBalances` tolto | `counter_close_snapshot.test.sql`: lettura, vendita di 3, conferma con il saldo della stessa lettura → `P0053`, nessuno scarico. **Controfattuale** (saldo letto dopo il movimento, come prima): la RPC registra 10 scartati su 7 e il banco va a −3. Isolamento e anon | suite verde |
+| Ripresa di una bozza: quantità e chiave dalla bozza, saldo dalla nuova apertura | `CounterRow.balance` salvato nella bozza con quantità e chiave. Alla ripresa vale quello della bozza; se il banco è cambiato, o la bozza è senza saldo, la riga è **da rivedere** e la conferma non parte. Revisione con «Ho ricontrollato: il conteggio è giusto» o correggendo il conteggio | `counter-close.test.ts`: ripresa a banco cambiato → `needReview`; **controfattuale** della logica di prima (saldo nuovo con conteggio vecchio); ripresa a banco invariato; bozza senza saldo; validatore. e2e **H4e2**: conteggio salvato, nuova infornata dello stesso prodotto, ripresa → riga da rivedere e conferma bloccata, poi revisione | vedi la verifica finale |
+
+### P6 · portale (`ae75c46`)
+
+| Residuo | Correzione | Test | Evidenza |
+|---|---|---|---|
+| Punti tolti prima di verificare il formato: `12.3,45` diventava 123,45 | `parsePortalAmount`: formato italiano a gruppi di 3 (`1.234,56`, `1.234.567`) oppure punto decimale senza migliaia (`1234.56`), poi la conversione. `1.234` è ambiguo e viene rifiutato | `upload-schema.test.ts`: 9 stringhe ammesse con il valore atteso; 12 rifiutate, tra cui `12.3,45`, `1,234`, `1.234`, `1.234,567`, `+5`, `0x10` | unit verdi |
+| Ramo numerico con 3 decimali | Forma canonica `^\d+(\.\d{1,2})?$` | `12.345`, `0.1 + 0.2`, `1.005`, `1e21`, NaN e ∞ rifiutati; `12`, `12.3`, `12.34`, `0`, `10_000_000` ammessi | unit verdi |
+
+### P7 · job scadenze (`c5a0fc8`, 082)
+
+| Residuo | Correzione | Test | Evidenza |
+|---|---|---|---|
+| `dedup_key` modificabile dal client (policy `notifications_mark_read` senza limite di colonna) | Grant di colonna: `authenticated` aggiorna solo `read` e non inserisce. Guardia `trg_notifications_client_guard` (`P0219`) su ogni colonna diversa da `read`, anche col grant di tabella riaperto. Job e definer esclusi | `notifications_client_guard.test.sql` a ruolo `authenticated`: «segna come letto» come `markAllActivityRead`; chiave, titolo, testo e insert respinti; guardia con grant riaperto; il job deduplica. **Controfattuale** a guardia spenta: la chiave cambia e il job inserisce un secondo «Scadenze» nello stesso giorno | suite verde |
+
+### P8 · fonte e orario (`3319a74`)
+
+| Residuo | Correzione | Test | Evidenza |
+|---|---|---|---|
+| Checklist con POS o configurazione in errore: `false` di ripiego, indicatore solo sull'attivazione | Indicatore della checklist su attivazione, cassa e configurazione. Con la cassa non letta il passo è «Stato non verificabile» (`posKnown`), mai «da fare» | `activation.test.ts` (unknown, controfattuale con la fonte letta) | unit verdi |
+| «Prossima cosa» e «Da fare adesso» con riepilogo fallito: «Crea il piano», primo indicatore senza riepilogo, secondo senza indicatore | `todayPlanKnown` in `nextThing` e `getMobilePriorityTasks`. Indicatore di «Prossima cosa» con il riepilogo; con fonte giù e niente da proporre la card lo dice. «Da fare adesso» con indicatore e visibile anche vuota quando una fonte manca | unit con controfattuale; e2e **H2d**: `production_plans` revocata davvero sul DB locale, nessun `create_plan`, nessun «Crea il piano di oggi», indicatore «prossima-cosa» non ok, nei contesti laboratorio e titolare | e2e verde |
+| Agenda «Niente in agenda» e Banco «Nessuna rimanenza registrata» su lettura fallita | Vuoto solo a lettura riuscita, altrimenti «Non posso dire…». Banco: rimanenze e ritiri non letti dichiarati | e2e **H2c**: `finished_goods_movements` revocata, nessun «Nessuna rimanenza…», indicatori `unavailable` su chiusura, vendita rapida e rimanenze, ritiri ok, chiusura senza form. **H2d**: niente «Niente in agenda» | e2e verde |
+| «Azioni suggerite» senza indicatore | Indicatore su riepilogo, ritiri, lotti e fabbisogno | H2b (sezione `suggerite` quando presente) | — |
+| H2b: minimi per pagina, nessuna associazione, Oggi e Magazzino-Materie fuori | `SourceStamp` con `data-section` ovunque. H2b verifica **per sezione** su `/banco`, `/banco/chiusura`, Magazzino Banco e **Materie**, e su **Oggi** nei tre contesti; nessun indicatore senza sezione. Guasti veri in H2c/H2d con `E2E_LOCAL_DB_CONTAINER`, passato solo da `scripts/e2e/local.sh`: senza, i test si saltano | e2e H2b, H2c, H2d | e2e verde |
+
+### Verifica di chiusura del round 2
+
+1. **Gate per commit:** typecheck, lint (0 errori, 35 warning invariati), test e build verdi. Unit da 697 a **751**
+   (81 file). `package-lock.json` invariato: nessuna dipendenza cambiata. Il gate è girato sull'albero di lavoro al
+   momento di ogni commit. P7 e P4 non toccano TypeScript.
+2. **Catena da zero** (`scripts/db/local.sh all`): **82 migration**, **34 suite** verdi, comprese le 3 a due
+   sessioni (C1–C3, D1, R1).
+3. **Prova di upgrade** (`scripts/db/upgrade-check.sh`): catena di `main` (56 migration) con dati rappresentativi,
+   poi 26 migration del branch fino alla 083. Il warning atteso della 074 compare; i post-check sono verdi, compresi
+   quelli nuovi su 080–083 (guardie presenti, bozze esistenti senza ordine inventato, grant 082, saldo della vista
+   083 uguale alla proiezione); 34 suite verdi sul DB aggiornato.
+4. **e2e da zero** (`scripts/e2e/local.sh all`, build di produzione): **92 passati · 0 falliti · 2 saltati** (A8, E35,
+   precondizioni del seed, come prima). Il numero sale da 86 a 92 per H4e2, H4h, H4i, H4j, H2c e H2d. Al primo giro
+   completo H4e2 era fallito per un locator del test: `getByRole('alert')` trovava anche il route announcer di Next.
+   Il comportamento era già corretto, cioè avviso «Ricontrolla prima…» e nessun esito. Il locator è stato corretto
+   (`0fbbb07`) e la suite rifatta da zero. Stack e2e e container SQL fermati.
+
+### Limiti dichiarati
+
+- **Ordine delle bozze tra scrittori diversi.** Due schede o due dispositivi della stessa persona restano «l'ultimo
+  che salva vince», come prima. L'ordine vale per lo stesso form, cioè il caso dello spot-check. Una lapide vale per
+  lo scrittore che ha scartato: un POST ritardato di **un'altra** scheda aperta prima dello scarto può ricreare la
+  bozza.
+- **P5 e la conferma concorrente.** La 077 confronta già il saldo sotto lock: tra la lettura unica e la conferma, un
+  movimento dà sempre `P0053`. Una riga che fallisce così chiede di ricaricare, e alla ripresa la riga va rivista.
+- **P8, guasti simulati solo su due fonti** (`finished_goods_movements`, `production_plans`). Gli altri rami «fonte
+  giù» sono coperti dal codice e dagli unit; il resto è G11 in staging.
+- **P1, gergo ereditato.** Nel completamento ricevimenti restano messaggi ereditati con `qty_received` e «matching»
+  (spot-check §P1 «Codici e lingua»). Non era tra i residui del round 2 e non è stato toccato.
+- **Cancellazione di un piano in bozza con infornate già contabilizzate.** Un DELETE del piano da owner arriva alle
+  righe per cascata, cioè come proprietario della tabella e non come client, quindi la guardia 080 non lo ferma. È un
+  comportamento preesistente, emerso scrivendo la 080: va valutato a parte.
+- **Grant reali del deploy (P7).** La prova parte dalle grant di default dell'immagine Supabase; quelle del progetto
+  vanno riscontrate in staging (§21.3, G10).
+- **Staging** non è eseguibile in locale (Deno, edge runtime): G1–G12, con G7b e G7c, restano da eseguire con
+  l'utente.
+
+### Handover per il re-spot-check Codex (solo il delta `f070856..HEAD`)
+
+- **Perimetro:** `git diff f070856..HEAD`, dieci commit: otto `fix(Px-r2)`, una correzione di test (`0fbbb07`, H4e2) e uno `docs`. Migration 080–083,
+  runbook §21.
+- **Da rileggere:**
+  1. **080:** `assert_org_writer` (stessa firma: i 10 writer della 074 non cambiano). L'eccezione null → riga
+     d'ordine in `fn_receipt_line_posted_identity_guard`. La parte «ogni writer» di `fn_plan_client_write_guard`
+     contro `save_production_plan` (063), che sostituisce le righe.
+  2. **081:** confronto `stale`/`discarded` sotto lo stesso advisory lock degli slot; firme vecchie tolte;
+     `components/shared/useWorkDraft.ts` (`writerId`, `order`, `usingLegacy`, `discard` asincrono);
+     `components/shared/DraftResume.tsx`; `components/shared/ClearDeviceDraft.tsx`.
+  3. **082:** grant di colonna + guardia; `modules/activity/service.ts` invariato.
+  4. **083 + P5 app:** `app/(main)/banco/chiusura/page.tsx` (una lettura); `lib/counter-close.ts`
+     (`resumeCounterRows`, `counterCloseLines`); `components/banco/CounterCloseForm.tsx`.
+  5. **P6:** `modules/portal/schemas.ts` `parsePortalAmount`.
+  6. **P2/P8:** `lib/__tests__/lexicon-unique.test.ts` (rilevatore e controesempi); `dispatchAttention`;
+     `todayPlanKnown`, `posKnown`; `data-section` e i test H2b, H2c, H2d in `e2e/tests/95-faseH-s3.spec.ts`.
+- **Comandi:**
+  ```bash
+  bash scripts/db/local.sh all
+  ```
+  ```bash
+  bash scripts/db/upgrade-check.sh
+  ```
+  ```bash
+  bash scripts/e2e/local.sh all
+  ```
+- **Dopo il re-spot-check:** collaudo della «giornata completa» in staging, G1–G12 con G7b e G7c; poi il GO del
+  responsabile del rilascio; poi l'ordine di rilascio di `PRODUCTION_ROLLOUT.md` §17 e §21 (DB → edge → app).

@@ -4,7 +4,7 @@
 #   1. DB usa-e-getta supabase/postgres (come local.sh) + bootstrap di test;
 #   2. catena di `main` (001→057, estratta con git, *_down esclusi);
 #   3. dati rappresentativi nello schema di main (upgrade-baseline.sql);
-#   4. migration del branch dopo la 057, in ordine CHAIN (058→079);
+#   4. migration del branch dopo la 057, in ordine CHAIN (058→083);
 #   5. post-check sui dati (upgrade-postcheck.sql) e SUITE SQL completa.
 # Mai contro un DB reale: il container è locale ed effimero.
 #   bash scripts/db/upgrade-check.sh [REF_BASE=main]

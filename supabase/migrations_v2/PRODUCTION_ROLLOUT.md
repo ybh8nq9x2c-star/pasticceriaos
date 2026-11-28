@@ -515,7 +515,7 @@ Tra l'apply della 069 e il deploy dell'app nuova, quindi:
 3. **Backup** (§4): PITR attivo e timestamp UTC annotato subito prima della prima migration, più un `pg_dump` dello
    schema `public`.
 4. Applicare la catena **in quest'ordine, nella stessa sessione**: 066 → 067 → 068 → 069 → 070 → 071 → 072 → 073 →
-   074 → 075 → 076 → 077 → 078 → 079 → 080 → …, con i pre/post-check di §10, §11, §13–§21 (le migration del round 2 sono in §21).
+   074 → 075 → 076 → 077 → 078 → 079 → 080 → 081 → 082 → 083, con i pre/post-check di §10, §11, §13–§21 (le migration del round 2 sono in §21).
 5. **Edge function `expiry-alerts`** (§19): deploy *prima* dell'app, con il `CRON_SECRET` impostato.
 6. Deploy dell'app del branch (merge su `main`, o redeploy manuale), poi riattivare l'autodeploy.
 7. Verificare: il log di build mostra `ADR 010 … presente in 10 file`; modificare un prezzo di prova su un ingrediente
@@ -608,7 +608,7 @@ controprova che fallisce con la versione 069 del writer (`duplicate key … idx_
 - Sono testate l'autorizzazione (`lib/__tests__/cron-auth.test.ts`) e la deduplica (`notifications_dedup.test.sql`).
 - L'esecuzione reale è tra le verifiche di staging (passo 4).
 
-## 21. Chiusura P0 · round 2 (migration 080 → …)
+## 21. Chiusura P0 · round 2 (migration 080 → 083)
 
 Risposta a `P0_SPOTCHECK.md`. Stesso ordine di sempre: tutte **dopo la 079** e **prima** del deploy dell'app del branch.
 

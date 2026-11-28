@@ -33,6 +33,19 @@ begin
                      'document_line_items_price_not_nan', 'notifications_org_dedup_key_uq') and convalidated;
   assert n = 4, 'upgrade: vincoli 076/079 non validati: ' || n;
   assert (select count(*) from notifications where dedup_key is null) >= 1, 'upgrade: notifiche storiche perse';
+  -- 080: la riga storica contabilizzata resta com'è (prodotto e unità), la guardia vale per i cambi futuri
+  assert (select count(*) from pg_trigger where tgname in ('trg_receipt_line_posted_identity_guard',
+          'trg_plan_item_client_write_guard', 'trg_plan_client_write_guard')) = 3, 'upgrade: guardie 080 assenti';
+  -- 081: le bozze esistenti (se ci sono) restano, senza scrittore né sequenza
+  assert (select count(*) from work_drafts where writer_id is not null or seq is not null) = 0, 'upgrade: ordine bozze inventato';
+  assert not has_table_privilege('authenticated', 'public.work_draft_discards', 'select'), 'upgrade: lapidi leggibili dal client';
+  -- 082: dal client solo «letta» sulle notifiche
+  assert has_column_privilege('authenticated', 'public.notifications', 'read', 'update')
+     and not has_column_privilege('authenticated', 'public.notifications', 'dedup_key', 'update')
+     and not has_table_privilege('authenticated', 'public.notifications', 'insert'), 'upgrade: grant 082 non applicate';
+  -- 083: la vista della chiusura vede lo stesso saldo della proiezione
+  assert (select balance from v_counter_close_snapshot where sellable_product_id = 'b0000000-4444-4000-8000-0000000000a1'
+          and business_date = (now() at time zone 'Europe/Rome')::date) = 40, 'upgrade: saldo della vista 083 diverso';
   -- banco: proiezione invariata
   assert (select current_quantity from finished_goods_levels where recipe_id = 'b0000000-4444-4000-8000-0000000000a1') = 40,
     'upgrade: saldo banco cambiato';
