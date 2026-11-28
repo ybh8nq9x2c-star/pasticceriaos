@@ -41,6 +41,8 @@ export interface CounterProduct {
   /** Registrato a banco oggi (riporto + prodotto − venduto − scartato). */
   registered: number;
   openingQty: number;
+  /** P5 (077): saldo della proiezione quando la pagina è stata letta («saldo visto»). */
+  balance: number;
 }
 
 type Row = { include: boolean; qty: string; key: string };
@@ -113,7 +115,10 @@ export function CounterCloseForm({
 
   function send(ids: string[]) {
     setError(null);
-    const lines = ids.map((id) => ({ key: rows[id].key, recipeId: id, quantity: parseCount(rows[id].qty) ?? -1 }));
+    const balanceOf = (id: string) => products.find((p) => p.recipeId === id)?.balance ?? 0;
+    const lines = ids.map((id) => ({
+      key: rows[id].key, recipeId: id, quantity: parseCount(rows[id].qty) ?? -1, expectedBalance: balanceOf(id),
+    }));
     const fd = new FormData();
     fd.set('lines', JSON.stringify(lines));
     startTransition(async () => {

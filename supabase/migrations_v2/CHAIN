@@ -81,3 +81,4 @@
 074_writer_role_tenant_guards.sql
 075_work_drafts_owner_read_slots.sql
 076_price_events_integrity.sql
+077_counter_close_integrity.sql

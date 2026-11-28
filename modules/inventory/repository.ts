@@ -283,11 +283,11 @@ export async function insertFinishedGoodsWaste(row: {
 
 /** V7 (072): chiusura banco, esito per riga dalla RPC. */
 export async function closeCounterBatch(
-  lines: { key: string; recipeId: string; quantity: number }[],
+  lines: { key: string; recipeId: string; quantity: number; expectedBalance: number }[],
 ): Promise<{ key: string; recipeId: string; status: string; code: string | null; message: string | null }[]> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc('close_counter_batch' as never, {
-    p_lines: lines.map((l) => ({ key: l.key, recipe_id: l.recipeId, quantity: l.quantity })),
+    p_lines: lines.map((l) => ({ key: l.key, recipe_id: l.recipeId, quantity: l.quantity, expected_balance: l.expectedBalance })),
     p_notes: 'Chiusura banco',
   } as never);
   if (error) throw mapSupabaseError(error);

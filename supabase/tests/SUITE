@@ -26,3 +26,4 @@ counter_close_batch.test.sql
 work_drafts.test.sql
 writer_role_tenant_guards.test.sql
 price_register_integrity.test.sql
+counter_close_integrity.test.sql

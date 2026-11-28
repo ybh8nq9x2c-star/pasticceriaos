@@ -515,8 +515,8 @@ Tra l'apply della 069 e il deploy dell'app nuova, quindi:
 3. **Backup** (§4): PITR attivo e timestamp UTC annotato subito prima della prima migration, più un `pg_dump` dello
    schema `public`.
 4. Applicare la catena **in quest'ordine, nella stessa sessione**: 066 → 067 → 068 → 069 → 070 → 071 → 072 → 073 →
-   074 → 075 → 076, con i pre/post-check di §10, §11, §13–§17.
-5. **Edge function `expiry-alerts`** (§18): deploy *prima* dell'app, con il `CRON_SECRET` impostato.
+   074 → 075 → 076 → 077, con i pre/post-check di §10, §11, §13–§18.
+5. **Edge function `expiry-alerts`** (§19): deploy *prima* dell'app, con il `CRON_SECRET` impostato.
 6. Deploy dell'app del branch (merge su `main`, o redeploy manuale), poi riattivare l'autodeploy.
 7. Verificare: il log di build mostra `ADR 010 … presente in 10 file`; modificare un prezzo di prova su un ingrediente
    sintetico e controllare che crei un evento `manual`.
@@ -531,3 +531,20 @@ Tra l'apply della 069 e il deploy dell'app nuova, quindi:
 
 **Test:** `price_register_integrity.test.sql`; `concurrency/price_invoice_replay.sh`, a due sessioni reali, con la
 controprova che fallisce con la versione 069 del writer (`duplicate key … idx_ipe_invoice_line_once`).
+
+## 18. Migration 077 — chiusura banco: replay, conteggi simultanei, ordine dei lock (Chiusura P0, P5)
+
+`077_counter_close_integrity.sql` ridefinisce `close_counter_batch`, con la stessa firma:
+- **Replay:** vale solo a contenuto identico. Stessa chiave con un altro prodotto o un'altra quantità ⇒ `P0052`.
+- **Saldo visto:** la riga può portare `expected_balance`, confrontato sotto lock con `finished_goods_levels`. Se è
+  cambiato ⇒ `P0053`, e la riga non scarica.
+- **Lock:** righe elaborate in ordine di prodotto.
+
+- **Ordine:** dopo la 076 e **prima** dell'app. L'app nuova manda sempre `expected_balance`; senza, il
+  comportamento è quello della 072, quindi resta compatibile.
+- **Effetto visibile:** se tra il conteggio e la conferma il banco cambia (un altro dispositivo, una vendita), la
+  riga fallisce con «Il banco di questo prodotto è cambiato dal conteggio (registrato ora: N)». La persona ricarica e
+  ricontrolla. È voluto: prima si scaricava due volte.
+- **Rollback:** riapplicare `close_counter_batch` dalla 072.
+- **Test:** `counter_close_integrity.test.sql`; `concurrency/counter_close_two_devices.sh`, con due sessioni reali e
+  la controprova sulla 072 (doppio scarico).

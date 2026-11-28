@@ -222,6 +222,20 @@ export async function closeCounter(raw: unknown): Promise<CounterCloseOutcome[]>
   }));
 }
 
+/**
+ * P5 (077): saldo registrato del banco (proiezione) per i prodotti da chiudere. La
+ * chiusura lo rimanda come «saldo visto»: se intanto è cambiato (un altro
+ * dispositivo, una vendita) la riga non scarica e chiede di ricontrollare.
+ */
+export async function getCounterBalances(recipeIds: string[]): Promise<Record<string, number>> {
+  const orgId = await requireOrgId();
+  const levels = await repo.listFinishedLevelsFor(orgId, recipeIds);
+  const out: Record<string, number> = {};
+  for (const id of recipeIds) out[id] = 0;
+  for (const l of levels) out[l.productId] = l.currentQuantity;
+  return out;
+}
+
 /** V7 «Contati oggi» (rettifiche del giorno, ora di Roma). */
 export async function listTodayCounts(kind: 'materia' | 'banco', now: Date = new Date()) {
   await requireOrgId();

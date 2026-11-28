@@ -136,6 +136,8 @@ export const closeCounterSchema = z.object({
           .union([z.string(), z.number()])
           .transform((v) => (typeof v === 'number' ? v : parseFloat(v.replace(',', '.'))))
           .pipe(z.number().min(0, 'Gli avanzati non possono essere negativi').max(100_000, 'Quantità fuori range')),
+        // P5 (077): saldo del banco che chi ha contato aveva davanti; la RPC lo confronta sotto lock.
+        expectedBalance: z.number().finite('Saldo non valido'),
       }),
     )
     .min(1, 'Seleziona almeno un prodotto')
