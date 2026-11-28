@@ -114,7 +114,7 @@ export function ReceiptLinesPanel({
         <span className="text-xs text-ink-muted">
           {lines.length} rig{lines.length === 1 ? 'a' : 'he'}
           {editable && lines.length > 0 && (
-            <> · {review.exceptions.length} da verificare · {review.clean.length} pronte</>
+            <> · {review.exceptions.length} {FACT_LABELS.to_verify.toLowerCase()} · {review.clean.length} pronte</>
           )}
         </span>
       </header>
@@ -132,7 +132,7 @@ export function ReceiptLinesPanel({
           {review.exceptions.length > 0 && (
             <div>
               <p className="px-4 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-warning-strong">
-                Da verificare · {review.exceptions.length}
+                {FACT_LABELS.to_verify} · {review.exceptions.length}
               </p>
               <ul className="divide-y divide-divider">
                 {review.exceptions.map((e) => renderRow(e.line, e.issues))}

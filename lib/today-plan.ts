@@ -10,7 +10,7 @@
 // =============================================================================
 
 import type { DayMoment, WorkContext } from '@/lib/work-context';
-import { DISPATCH_COPY, dispatchState } from '@/modules/ordering/status-display';
+import { DISPATCH_COPY, dispatchCountPhrase, dispatchState, type DispatchState } from '@/modules/ordering/status-display';
 import type { DispatchOutcome } from '@/modules/ordering/types';
 import { FACT_LABELS } from '@/lib/fact-state';
 
@@ -196,4 +196,38 @@ export function buildAgenda(f: TodayFacts, moment: DayMoment): AgendaRow[] {
     });
   }
   return rows.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+}
+
+export interface DispatchAttention {
+  state: Exclude<DispatchState, 'delivered'>;
+  severity: 'red' | 'amber';
+  /** «2 invii non riusciti», «1 da inviare a mano»: parole solo da `DISPATCH_COPY`. */
+  text: string;
+  detail: string;
+  href: string;
+}
+
+/**
+ * P2 round 2: l'avviso «Richiede attenzione» di Oggi per gli ordini inviati senza
+ * recapito attestato. Un avviso PER ESITO (non riuscito → da verificare → a mano),
+ * ognuno con le parole di `DISPATCH_COPY`: mai «a mano o da verificare» quando c'è
+ * un solo esito, mai una frase d'invio costruita qui.
+ */
+export function dispatchAttention(
+  orders: ReadonlyArray<{ orderId: string; supplierName: string; dispatchOutcome: string | null }>,
+): DispatchAttention[] {
+  const order: DispatchAttention['state'][] = ['failed', 'pending', 'manual'];
+  const out: DispatchAttention[] = [];
+  for (const state of order) {
+    const group = orders.filter((o) => dispatchState(o.dispatchOutcome as DispatchOutcome | null) === state);
+    if (group.length === 0) continue;
+    out.push({
+      state,
+      severity: state === 'failed' ? 'red' : 'amber',
+      text: dispatchCountPhrase(state, group.length),
+      detail: group.map((o) => o.supplierName).slice(0, 3).join(', '),
+      href: group.length === 1 ? `/orders/${group[0].orderId}` : '/orders',
+    });
+  }
+  return out;
 }

@@ -63,9 +63,8 @@ import type { DispatchOutcome } from '@/modules/ordering/types';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { sectionSource, settleSources, romeTime, type SourceRead } from '@/lib/source-status';
 import { DAY_MOMENT_LABEL, WORK_CONTEXT_COPY, dayMoment, romeHourOf, type WorkContext } from '@/lib/work-context';
-import { buildAgenda, nextThing, type AgendaTone, type TodayFacts } from '@/lib/today-plan';
+import { buildAgenda, dispatchAttention, nextThing, type AgendaTone, type TodayFacts } from '@/lib/today-plan';
 import { savedLabel } from '@/lib/resume-queue';
-import { DISPATCH_COPY } from '@/modules/ordering/status-display';
 
 export const metadata: Metadata = { title: 'Oggi' };
 
@@ -337,16 +336,9 @@ export default async function TodayPage() {
       href: '/inventory/batches',
     });
   }
-  if (undeliveredOrders.length > 0) {
-    const failed = undeliveredOrders.filter((o) => o.dispatchOutcome === 'failed').length;
-    attention.push({
-      icon: Mail, severity: failed > 0 ? 'red' : 'amber',
-      text: failed > 0
-        ? `${failed} ${failed === 1 ? 'ordine' : 'ordini'} con invio non riuscito: il fornitore non l'ha ricevuto`
-        : `${undeliveredOrders.length} ${undeliveredOrders.length === 1 ? 'ordine' : 'ordini'}: ${DISPATCH_COPY.manual.label.toLowerCase()} o ${DISPATCH_COPY.pending.label.toLowerCase()}`,
-      detail: undeliveredOrders.map((o) => o.supplierName).slice(0, 3).join(', '),
-      href: undeliveredOrders.length === 1 ? `/orders/${undeliveredOrders[0].orderId}` : '/orders',
-    });
+  // P2 round 2: un avviso per esito d'invio, con le parole di DISPATCH_COPY.
+  for (const d of dispatchAttention(undeliveredOrders)) {
+    attention.push({ icon: Mail, severity: d.severity, text: d.text, detail: d.detail, href: d.href });
   }
   if (staleOrders.length > 0) {
     attention.push({

@@ -26,6 +26,7 @@ import {
 } from '@/modules/goods-receipts/types';
 import type { ReceiptStatus } from '@/lib/database.types';
 import { cn, formatDateShort } from '@/lib/utils';
+import { FACT_LABELS } from '@/lib/fact-state';
 import { requireSession } from '@/modules/identity/service';
 import { buildResumeItems, receiptOwner, OWNER_LABEL, savedLabel } from '@/lib/resume-queue';
 import { SourceStamp } from '@/components/ui/SourceStamp';
@@ -407,7 +408,7 @@ export async function ReceiptDetailView({
       {acquired && (
         <div role="status" className="rounded-md border border-border bg-info-light px-3 py-2.5 text-sm text-info-strong animate-state-fade space-y-1">
           <p className="font-semibold">
-            Documento acquisito · {review.exceptions.length} rig{review.exceptions.length === 1 ? 'a' : 'he'} da verificare
+            Documento acquisito · {review.exceptions.length} rig{review.exceptions.length === 1 ? 'a' : 'he'} {FACT_LABELS.to_verify.toLowerCase()}
           </p>
           <p>
             {acquired === 'photo'

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buildAgenda, nextThing, type TodayFacts } from '../today-plan';
+import { buildAgenda, dispatchAttention, nextThing, type TodayFacts } from '../today-plan';
+import { DISPATCH_COPY } from '@/modules/ordering/status-display';
 
 const base: TodayFacts = {
   today: '2026-11-27',
@@ -74,5 +75,34 @@ describe('buildAgenda: niente orari inventati', () => {
   it('consegne attese domani non sono nell’agenda di oggi', () => {
     const rows = buildAgenda({ ...base, awaitingOrders: [{ id: 'o1', supplierName: 'B', expectedDate: '2026-11-28', lines: 1, status: 'sent' }] }, 'mattino');
     expect(rows).toEqual([]);
+  });
+});
+
+describe('dispatchAttention (P2 round 2): un avviso per esito, parole da DISPATCH_COPY', () => {
+  const o = (id: string, out: string | null) => ({ orderId: id, supplierName: `F-${id}`, dispatchOutcome: out });
+
+  it('solo un ordine manuale: «da inviare a mano», mai «o invio da verificare»', () => {
+    const a = dispatchAttention([o('1', 'manual')]);
+    expect(a).toHaveLength(1);
+    expect(a[0]).toMatchObject({ state: 'manual', severity: 'amber', text: `1 ${DISPATCH_COPY.manual.label.toLowerCase()}`, href: '/orders/1' });
+    expect(a[0].text).not.toContain(DISPATCH_COPY.pending.label.toLowerCase());
+  });
+
+  it('esito legacy (null) = manuale; solo pendente = da verificare', () => {
+    expect(dispatchAttention([o('1', null)]).map((x) => x.state)).toEqual(['manual']);
+    const p = dispatchAttention([o('2', 'pending')]);
+    expect(p.map((x) => x.state)).toEqual(['pending']);
+    expect(p[0].text).not.toContain(DISPATCH_COPY.manual.label.toLowerCase());
+  });
+
+  it('esiti misti: avvisi separati, non riuscito per primo e rosso', () => {
+    const a = dispatchAttention([o('1', 'manual'), o('2', 'pending'), o('3', 'failed'), o('4', 'pending')]);
+    expect(a.map((x) => [x.state, x.severity])).toEqual([['failed', 'red'], ['pending', 'amber'], ['manual', 'amber']]);
+    expect(a[0].text).toBe(`1 ${DISPATCH_COPY.failed.label.toLowerCase()}`);
+    expect(a[1]).toMatchObject({ text: '2 invii da verificare', detail: 'F-2, F-4', href: '/orders' });
+  });
+
+  it('consegnato: nessun avviso', () => {
+    expect(dispatchAttention([o('1', 'delivered')])).toEqual([]);
   });
 });

@@ -8,6 +8,7 @@
 import Link from 'next/link';
 import { AlertTriangle, PackageMinus, PackagePlus } from 'lucide-react';
 import { formatQuantity } from '@/components/ui/QuantityFact';
+import { FACT_LABELS } from '@/lib/fact-state';
 import type { PreflightResult } from '@/modules/production/preflight';
 
 const dateIt = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
@@ -92,7 +93,7 @@ export function PreflightSummary({ result }: { result: PreflightResult }) {
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-ink-muted">
-                  {c.stock === null ? 'Nessun saldo registrato' : `Registrato ${formatQuantity(c.stock)} ${c.unit}`} → dopo{' '}
+                  {c.stock === null ? 'Nessun saldo registrato' : `${FACT_LABELS.recorded} ${formatQuantity(c.stock)} ${c.unit}`} → dopo{' '}
                   <span className={c.stockAfter < 0 ? 'font-semibold text-danger' : ''}>
                     {formatQuantity(c.stockAfter)} {c.unit}
                   </span>

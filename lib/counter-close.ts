@@ -4,6 +4,8 @@
 // dell'esito per riga (tavola Invenduto-telefono).
 // =============================================================================
 
+import { FACT_LABELS } from '@/lib/fact-state';
+
 export type CounterOutcomeStatus = 'recorded' | 'none' | 'replayed' | 'failed';
 
 /** «6», «0», « 2 » ⇒ numero intero ≥ 0; vuoto, negativo, decimale, testo ⇒ null. */
@@ -32,7 +34,7 @@ export function counterCloseSummary(
 }
 
 export const COUNTER_OUTCOME_COPY: Record<CounterOutcomeStatus, { label: (qty: number) => string; tone: string }> = {
-  recorded: { label: (q) => `${q} scartat${q === 1 ? 'o' : 'i'} · Registrato`, tone: 'text-success-strong' },
+  recorded: { label: (q) => `${q} scartat${q === 1 ? 'o' : 'i'} · ${FACT_LABELS.recorded}`, tone: 'text-success-strong' },
   replayed: { label: (q) => `${q} scartat${q === 1 ? 'o' : 'i'} · già registrato (nessun doppione)`, tone: 'text-success-strong' },
   none: { label: () => 'Nessuno scarto', tone: 'text-ink-muted' },
   failed: { label: () => 'Non riuscito · riprova', tone: 'text-danger' },

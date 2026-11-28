@@ -13,6 +13,7 @@ import { Trash2 } from 'lucide-react';
 import { recordFinishedGoodsWasteAction } from '@/modules/inventory/actions';
 import { WASTE_REASONS } from '@/modules/inventory/schemas';
 import { IDLE_STATE } from '@/lib/utils';
+import { FACT_LABELS } from '@/lib/fact-state';
 
 export function RecordWasteButton({
   recipeId,
@@ -51,7 +52,7 @@ export function RecordWasteButton({
   }
 
   if (done) {
-    return <span className="text-xs font-semibold text-success-strong whitespace-nowrap">✓ Registrato</span>;
+    return <span className="text-xs font-semibold text-success-strong whitespace-nowrap">✓ {FACT_LABELS.recorded}</span>;
   }
 
   if (!open) {
