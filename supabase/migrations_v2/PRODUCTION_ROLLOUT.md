@@ -420,3 +420,37 @@ select has_function_privilege('anon', 'public.save_work_draft(text, text, jsonb,
 Nessun job da schedulare: la scadenza a 7 giorni è nella policy di lettura e nella pulizia dentro `save_work_draft`.
 Facoltativo, come manutenzione con il service role: `select public.purge_expired_work_drafts();`.
 Rollback: in fondo alla migration (prima ritirare l'app che usa le colonne). Test: `supabase/tests/work_drafts.test.sql`.
+
+## 13. Migration 074 — ruolo e tenant nei writer (Chiusura P0, P1)
+
+`074_writer_role_tenant_guards.sql`: ridefinisce 10 writer con lo stesso corpo e la stessa firma, più
+`assert_org_writer()`, che fa rispondere al viewer con `P0050`. Aggiunge inoltre due guardie:
+- piano–ricetta nello stesso tenant (`P0044`);
+- scritture dirette del client su `purchase_receipts` / `purchase_receipt_lines`: il viewer è escluso; `qty_posted`,
+  lo stato, i campi interni e i ricevimenti chiusi sono immutabili (`P0051`).
+
+- **Ordine:** dopo la 073, **prima** del deploy dell'app. Il codice live non usa scritture dirette bloccate: annulla
+  le bozze e modifica quantità, lotti, DDT e note, tutte cose ammesse. Il viewer perde gesti che la UI già gli
+  nasconde.
+- **Pre-check (read-only), da eseguire prima:**
+  ```sql
+  -- righe di piano storiche con ricetta di un'altra org (la 074 le segnala in WARNING; il completamento le rifiuta)
+  select count(*) from production_plan_items i join production_plans p on p.id = i.production_plan_id
+    join recipes r on r.id = i.recipe_id where r.organization_id <> p.organization_id;
+  -- viewer con bozze server proprie (da ora non le possono più scartare)
+  select count(*) from work_drafts d join org_members m on m.user_id = d.owner_id
+    and m.organization_id = d.organization_id where m.role = 'viewer';
+  ```
+- **Post-check:**
+  ```sql
+  select proname from pg_proc where prosrc like '%assert_org_writer%' order by 1;   -- attese 10 righe (9 nomi)
+  select tgname from pg_trigger where tgname in ('trg_receipt_client_write_guard',
+    'trg_receipt_line_client_write_guard', 'trg_plan_item_recipe_tenant_guard');   -- attese 3
+  ```
+- **Rollback:**
+  - riapplicare le definizioni delle migration d'origine (068, 063, 067, 069, 073);
+  - `drop trigger` delle tre guardie;
+  - `drop function public.assert_org_writer(text)`.
+
+  Nessun dato da ripristinare.
+- **Test:** `writer_role_tenant_guards.test.sql`.

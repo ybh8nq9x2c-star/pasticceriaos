@@ -351,7 +351,7 @@ partire l'autodeploy Railway, che da qui in poi usa Node 22).
 | F-04 secret POS globale | **fatto (codice)** | 062; chiusura effettiva con H5/H6 |
 | F-05 webhook bloccato dal middleware | **fatto** | baseline + formalizzato in W5 (`lib/server-routes.ts`, test sul matcher) |
 | F-06 squatting store_id | **fatto** | 062: segreto per config + prova di possesso; messaggio generico |
-| F-07 ledger scrivibili / viewer | **fatto** per ledger e proiezioni (059) e per le nuove RPC (viewer escluso) · **parziale** per il ruolo viewer sulle altre tabelle, dove la RLS non distingue i ruoli |
+| F-07 ledger scrivibili / viewer | **fatto** per ledger e proiezioni (059) · **corretto il 2026-11-28 (Chiusura P0, P1):** la riga diceva «nuove RPC: viewer escluso», ma **non era vero** per `complete_purchase_receipt`, `complete_production_plan`, `save_production_plan`, `create_customer_order`, `begin_order_dispatch`, `record_order_dispatch`, `receive_marketplace_order` e `discard_work_draft` (PRE_PUSH_REVIEW, rilievi 1, 2, 6). La **074** li chiude, con un test per writer (`writer_role_tenant_guards.test.sql`), e blocca il viewer e i campi interni sulle scritture dirette ai ricevimenti · **ancora aperto:** il ruolo sui writer pre-branch (047/048/050: ordini, vendite) e sulle altre tabelle, dove la RLS non distingue i ruoli |
 | F-08 prezzi forgiati nelle righe marketplace | **fatto** | 064: trigger che ricalcola lo snapshot dal catalogo (vedi §7) |
 | F-09 costi import AI | **aperto** | non incluso; serve una quota per org |
 | F-10 open redirect `/\` | **fatto** | `lib/safe-next.ts` usato da login, conferma e callback (vedi §7) |

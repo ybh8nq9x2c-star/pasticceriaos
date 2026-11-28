@@ -24,3 +24,4 @@ price_precision.test.sql
 scheduled_job_target.test.sql
 counter_close_batch.test.sql
 work_drafts.test.sql
+writer_role_tenant_guards.test.sql

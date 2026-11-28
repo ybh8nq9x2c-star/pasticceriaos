@@ -102,3 +102,17 @@ ricezioni reali (scan/DDT/parziali). Non aggiungere un quarto path: estendi ques
   deve essere di quel ricevimento. `ReceiptListItem.lastLine` la porta nella coda; `#receipt-line-<id>` apre il
   gruppo e mette il fuoco sulla riga. Nessuna copia in `localStorage`.
 - Dettaglio a tre colonne da `lg` (coda aperti · righe · documento e provenienza), una colonna sul telefono.
+
+## Scritture dirette e ruoli (074, Chiusura P0)
+
+- Le scritture via PostgREST su `purchase_receipts` / `purchase_receipt_lines` passano da
+  `fn_receipt_client_write_guard`.
+  - **Viewer escluso** (`P0050`).
+  - `qty_posted`, `receipt_id`, `organization_id`, `mode`, `created_by`, `created_at`, `purchase_order_id` e
+    `completed_at` sono immutabili (`P0051`).
+  - Lo `status` cambia dal client solo verso `cancelled`, e solo da `draft`/`expected`.
+  - Un ricevimento `completed` o `cancelled` non si modifica più.
+  - `qty_received` non scende sotto `qty_posted`.
+- `complete_purchase_receipt` controlla il ruolo (`assert_org_writer`).
+- Un nuovo campo scritto dall'app va **aggiunto consapevolmente**: la guardia blocca solo le colonne interne
+  elencate, non le altre.
