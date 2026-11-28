@@ -32,9 +32,25 @@ export function DraftResumeBanner({
   summary: string;
   openRow: string | null;
   onResume: () => void;
-  onDiscard: () => void;
+  /**
+   * P3 round 2: una bozza sul server si nasconde solo quando lo scarto è confermato.
+   * `false` = non confermato: il banner resta, con la bozza ancora proponibile.
+   */
+  onDiscard: () => void | Promise<boolean>;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [discardFailed, setDiscardFailed] = useState(false);
+  async function confirmDiscard() {
+    setDiscardFailed(false);
+    setDiscarding(true);
+    const r = await onDiscard();
+    setDiscarding(false);
+    if (r === false) {
+      setDiscardFailed(true);
+      setConfirming(false);
+    }
+  }
   return (
     <div role="status" data-testid="draft-resume" className="rounded-xl border border-primary-soft bg-primary-light px-4 py-3 text-sm text-ink space-y-2">
       <p className="flex items-start gap-2 font-semibold">
@@ -82,17 +98,23 @@ export function DraftResumeBanner({
             <span className="text-xs text-ink">Scartare la bozza? Non si recupera.</span>
             <button
               type="button"
-              onClick={onDiscard}
-              className="min-h-[44px] rounded-lg border border-danger-soft px-3 text-sm font-semibold text-danger hover:bg-danger-light"
+              onClick={() => void confirmDiscard()}
+              disabled={discarding}
+              className="min-h-[44px] rounded-lg border border-danger-soft px-3 text-sm font-semibold text-danger hover:bg-danger-light disabled:opacity-60"
             >
-              Sì, scarta
+              {discarding ? 'Scarto in corso…' : 'Sì, scarta'}
             </button>
-            <button type="button" onClick={() => setConfirming(false)} className="min-h-[44px] px-2 text-sm text-ink-muted">
+            <button type="button" onClick={() => setConfirming(false)} disabled={discarding} className="min-h-[44px] px-2 text-sm text-ink-muted">
               No, tienila
             </button>
           </>
         )}
       </div>
+      {discardFailed && (
+        <p className="pl-6 text-xs font-semibold text-danger" data-testid="draft-discard-failed">
+          Scarto non riuscito: il server non l&apos;ha confermato e la bozza è ancora salvata. Riprova tra poco.
+        </p>
+      )}
     </div>
   );
 }

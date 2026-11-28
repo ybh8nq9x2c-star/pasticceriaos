@@ -6,6 +6,8 @@
 
 export type SaveWorkDraftResult =
   | { status: 'saved'; savedAt: string; requestKey: string | null }
+  /** 081: il DB ha già una versione più recente di questo form, o la bozza è stata scartata dopo. */
+  | { status: 'stale' | 'discarded' }
   | { status: 'error'; error: string };
 
 export const WORK_DRAFT_TIMEOUT_MS = 10_000;
@@ -28,6 +30,8 @@ export async function saveWorkDraftRemote(body: {
   payload: unknown;
   openRow: string | null;
   requestKey: string | null;
+  writerId: string;
+  seq: number;
 }): Promise<SaveWorkDraftResult> {
   const res = await call('/api/work-drafts', {
     method: 'POST',
@@ -40,13 +44,22 @@ export async function saveWorkDraftRemote(body: {
     if (res.ok && j.status === 'saved' && typeof j.savedAt === 'string') {
       return { status: 'saved', savedAt: j.savedAt, requestKey: (j.requestKey as string | null) ?? null };
     }
+    if (res.ok && (j.status === 'stale' || j.status === 'discarded')) return { status: j.status };
     return { status: 'error', error: typeof j.error === 'string' ? j.error : 'il server non l\'ha accettata' };
   } catch {
     return { status: 'error', error: 'risposta del server non leggibile' };
   }
 }
 
-export async function discardWorkDraftRemote(kind: string): Promise<boolean> {
-  const res = await call(`/api/work-drafts?kind=${encodeURIComponent(kind)}`, { method: 'DELETE' });
-  return !!res && res.ok;
+/** true SOLO se il server ha confermato lo scarto (P3 round 2: prima di nascondere o cancellare copie). */
+export async function discardWorkDraftRemote(kind: string, writerId: string, seq: number): Promise<boolean> {
+  const q = new URLSearchParams({ kind, writer: writerId, seq: String(seq) });
+  const res = await call(`/api/work-drafts?${q.toString()}`, { method: 'DELETE' });
+  if (!res || !res.ok) return false;
+  try {
+    const j = (await res.json()) as { ok?: boolean };
+    return j.ok === true;
+  } catch {
+    return false;
+  }
 }

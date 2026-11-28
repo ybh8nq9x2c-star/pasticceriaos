@@ -3,7 +3,7 @@ import { OrderDetail } from '@/components/marketplace/OrderDetail';
 import { ReceiveIntoInventory } from '@/components/marketplace/ReceiveIntoInventory';
 import { ClearDeviceDraft } from '@/components/shared/ClearDeviceDraft';
 import { requireSession } from '@/modules/identity/service';
-import { draftStorageKey, legacyDraftStorageKey } from '@/lib/device-draft';
+import { draftStorageKey } from '@/lib/device-draft';
 
 export default async function CustomerOrderPage(props: {
   params: Promise<{ id: string }>;
@@ -26,7 +26,6 @@ export default async function CustomerOrderPage(props: {
       <div className="px-4 pt-4 sm:px-6 lg:px-8">
         <ClearDeviceDraft
           storageKey={draftStorageKey('cart', orgId, session!.userId, inviato)}
-          legacyStorageKey={legacyDraftStorageKey('cart', orgId, inviato)}
           note="Ordine inviato: la bozza del carrello su questo dispositivo è stata chiusa."
         />
       </div>

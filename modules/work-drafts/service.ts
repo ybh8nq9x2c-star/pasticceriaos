@@ -7,7 +7,7 @@
 
 import { AuthError } from '@/lib/errors';
 import { requireOrgId, requireSession } from '@/modules/identity/service';
-import { parseDraftPayload, saveWorkDraftSchema, WORK_DRAFT_KINDS, type WorkDraftKind } from './schemas';
+import { discardWorkDraftSchema, parseDraftPayload, saveWorkDraftSchema, WORK_DRAFT_KINDS, type WorkDraftKind } from './schemas';
 import type { WorkDraft } from './types';
 import * as repo from './repository';
 
@@ -22,7 +22,7 @@ export async function listOrgWorkDrafts(): Promise<WorkDraft[]> {
   return repo.listOrgDrafts(orgId);
 }
 
-export async function saveWorkDraft(raw: unknown): Promise<{ updatedAt: string; requestKey: string | null }> {
+export async function saveWorkDraft(raw: unknown): Promise<repo.SaveDraftOutcome> {
   const session = await requireSession();
   if (session.role === 'viewer') throw new AuthError('Il tuo ruolo è in sola lettura: la bozza non viene salvata.');
   const input = saveWorkDraftSchema.parse(raw);
@@ -32,12 +32,14 @@ export async function saveWorkDraft(raw: unknown): Promise<{ updatedAt: string; 
     payload,
     openRow: input.openRow ?? null,
     requestKey: input.requestKey ?? null,
+    writerId: input.writerId,
+    seq: input.seq,
   });
-  return { updatedAt: r.updatedAt, requestKey: r.requestKey };
+  return r;
 }
 
-export async function discardWorkDraft(kind: unknown): Promise<void> {
+export async function discardWorkDraft(raw: unknown): Promise<void> {
   await requireSession();
-  const k = saveWorkDraftSchema.shape.kind.parse(kind);
-  await repo.discardDraft(k);
+  const input = discardWorkDraftSchema.parse(raw);
+  await repo.discardDraft(input.kind, input.writerId, input.seq);
 }

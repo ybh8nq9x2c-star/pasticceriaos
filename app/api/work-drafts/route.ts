@@ -54,6 +54,8 @@ export async function POST(req: Request) {
   }
   try {
     const r = await saveWorkDraft(body);
+    // 081: `stale` / `discarded` non sono errori: il DB ha tenuto la versione più recente.
+    if (r.status !== 'saved') return json(200, { status: r.status, savedAt: r.updatedAt });
     return json(200, { status: 'saved', savedAt: r.updatedAt, requestKey: r.requestKey });
   } catch (err) {
     return json(err instanceof AuthError ? 403 : 400, { status: 'error', error: getErrorMessage(err) });
@@ -63,9 +65,10 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   const denied = guard(req);
   if (denied) return denied;
-  const kind = new URL(req.url).searchParams.get('kind');
+  const q = new URL(req.url).searchParams;
+  const seq = q.get('seq');
   try {
-    await discardWorkDraft(kind);
+    await discardWorkDraft({ kind: q.get('kind'), writerId: q.get('writer'), seq: seq === null || seq === '' ? Number.NaN : Number(seq) });
     revalidatePath('/dashboard');
     return json(200, { ok: true });
   } catch (err) {

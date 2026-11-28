@@ -47,7 +47,9 @@ export async function saveDraft(p: {
   payload: Record<string, unknown>;
   openRow: string | null;
   requestKey: string | null;
-}): Promise<{ id: string; updatedAt: string; requestKey: string | null }> {
+  writerId: string;
+  seq: number;
+}): Promise<SaveDraftOutcome> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc('save_work_draft' as never, {
     p_kind: p.kind,
@@ -55,14 +57,28 @@ export async function saveDraft(p: {
     p_payload: p.payload as unknown as Json,
     p_open_row: p.openRow,
     p_request_key: p.requestKey,
+    p_writer_id: p.writerId,
+    p_seq: p.seq,
   } as never);
   if (error) throw mapSupabaseError(error);
-  const r = (data ?? {}) as { id: string; updated_at: string; request_key: string | null };
-  return { id: r.id, updatedAt: r.updated_at, requestKey: r.request_key };
+  const r = (data ?? {}) as { status?: string; id: string | null; updated_at: string | null; request_key: string | null };
+  const status = r.status === 'stale' || r.status === 'discarded' ? r.status : 'saved';
+  return { status, id: r.id, updatedAt: r.updated_at, requestKey: r.request_key };
 }
 
-export async function discardDraft(kind: WorkDraftKind): Promise<void> {
+/** 081: `stale` = una versione più recente dello stesso form è già salvata; `discarded` = scartata dopo questa modifica. */
+export interface SaveDraftOutcome {
+  status: 'saved' | 'stale' | 'discarded';
+  id: string | null;
+  updatedAt: string | null;
+  requestKey: string | null;
+}
+
+export async function discardDraft(kind: WorkDraftKind, writerId: string, seq: number): Promise<void> {
   const supabase = await createClient();
-  const { error } = await supabase.rpc('discard_work_draft' as never, { p_kind: kind, p_scope: '' } as never);
+  const { error } = await supabase.rpc(
+    'discard_work_draft' as never,
+    { p_kind: kind, p_scope: '', p_writer_id: writerId, p_seq: seq } as never,
+  );
   if (error) throw mapSupabaseError(error);
 }

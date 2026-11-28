@@ -30,3 +30,4 @@ counter_close_integrity.test.sql
 portal_confirm_atomic.test.sql
 notifications_dedup.test.sql
 posted_rows_identity_guards.test.sql
+work_drafts_write_order.test.sql

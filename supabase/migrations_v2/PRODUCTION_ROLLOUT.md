@@ -645,3 +645,24 @@ Risposta a `P0_SPOTCHECK.md`. Stesso ordine di sempre: tutte **dopo la 079** e *
   public.fn_receipt_line_posted_identity_guard(), public.fn_plan_client_write_guard()`. Nessun dato da ripristinare.
 - **Test:** `posted_rows_identity_guards.test.sql` (con controfattuali a trigger spento);
   `writer_role_tenant_guards.test.sql` A11 sulla firma effettiva a 3 argomenti.
+
+### 21.2 Migration 081 — ordine degli autosalvataggi delle bozze (P3)
+
+`081_work_drafts_write_order.sql`:
+- **Ordine in persistenza:** ogni form è uno scrittore (`writer_id`) con una sequenza (`seq`). `save_work_draft` non
+  scrive un salvataggio più vecchio di quello già salvato dallo stesso scrittore (`stale`) e non ricrea una bozza
+  scartata dopo quella modifica (`discarded`, lapide in `work_draft_discards`, 7 giorni).
+- **Firme:** `save_work_draft` da 5 a 7 argomenti, `discard_work_draft` da 2 a 4 (i nuovi con default null). Le
+  vecchie firme si tolgono: le chiama solo l'app del branch, che passa alle nuove nello stesso deploy.
+- **Ordine:** dopo la 080, **prima** del deploy dell'app. Il codice di `main` non usa `work_drafts`.
+- **Post-check:**
+  ```sql
+  select pronargs from pg_proc where proname in ('save_work_draft', 'discard_work_draft') order by 1;  -- 4, 7
+  select has_table_privilege('authenticated', 'public.work_draft_discards', 'select');                -- false
+  select has_column_privilege('authenticated', 'public.work_drafts', 'seq', 'select');                  -- false
+  ```
+- **App (stesso deploy):** «Scarta» sulla bozza del server aspetta la conferma; una copia v1 del dispositivo si
+  cancella solo se è quella proposta o ripresa; la chiusura del carrello dopo l'invio toglie solo la copia v2.
+- **Rollback:** in fondo alla migration, insieme al rideploy dell'app precedente.
+- **Test:** `work_drafts_write_order.test.sql`; e2e H4h (POST ritardato), H4i (scarto non confermato, v1 distinta),
+  H4j (carrello).

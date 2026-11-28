@@ -440,6 +440,107 @@ test.describe('H · bozze P3', () => {
     await page.getByRole('button', { name: 'Sì, scarta' }).click();
     await expect(page.getByTestId('draft-resume')).toHaveCount(0);
   });
+
+  /** Apre «Nuovo piano» senza bozza sul server (scarta quella eventuale). */
+  async function freshPlan(page: Page) {
+    await page.goto('/production/new');
+    const server = page.getByTestId('draft-resume');
+    if (await server.count()) {
+      await server.getByRole('button', { name: 'Scarta' }).click();
+      await page.getByRole('button', { name: 'Sì, scarta' }).click();
+      await expect(server).toHaveCount(0, { timeout: 15_000 });
+    }
+  }
+
+  test('H4h · P3 r2: un autosalvataggio ritardato non sovrascrive quello più recente', async ({ page }) => {
+    await draftOwner(page);
+    await freshPlan(page);
+    // il PRIMO POST della bozza resta fermo nel browser 4 s: arriva al server dopo il secondo
+    let posts = 0;
+    let firstDone!: () => void;
+    const firstArrived = new Promise<void>((r) => { firstDone = r; });
+    await page.route('**/api/work-drafts', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      posts++;
+      if (posts === 1) {
+        await new Promise((r) => setTimeout(r, 4_000));
+        await route.continue();
+        firstDone();
+        return;
+      }
+      return route.continue();
+    });
+    const notes = page.locator('#plan-new-notes');
+    await notes.fill('H4h prima versione');
+    await expect.poll(() => posts, { timeout: 5_000 }).toBe(1);
+    await notes.fill('H4h seconda versione');
+    await expect.poll(() => posts, { timeout: 5_000 }).toBe(2);
+    await firstArrived;
+    await page.waitForTimeout(500);
+    await page.unroute('**/api/work-drafts');
+    // sul server resta la seconda: è quella che si riprende
+    await page.reload();
+    const banner = page.getByTestId('draft-resume');
+    await expect(banner).toBeVisible();
+    await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    await expect(notes).toHaveValue('H4h seconda versione');
+    await freshPlan(page);
+  });
+
+  test('H4i · P3 r2: «Scarta» aspetta il server e non tocca una copia v1 distinta; il ritardato non ricrea la bozza', async ({ page }) => {
+    const { org } = await draftOwner(page);
+    await freshPlan(page);
+    const notes = page.locator('#plan-new-notes');
+    await notes.fill('H4i bozza sul server');
+    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
+    // una v1 distinta, mai proposta (il server ha la precedenza)
+    const v1Key = `bakeryos:draft:v1:plan:${org}`;
+    await page.evaluate(([k, v]) => localStorage.setItem(k, v), [v1Key,
+      legacy('plan', { planDate: '2026-12-21', notes: 'H4i v1 distinta', rows: [{ recipeId: '', batchCount: '1', notes: '' }] })]);
+    await page.reload();
+    const banner = page.getByTestId('draft-resume');
+    await expect(banner).toBeVisible();
+    await expect(banner.getByTestId('draft-origin-legacy')).toHaveCount(0);
+
+    // scarto non confermato (rete giù): il banner resta e lo dice, nessuna copia cancellata
+    await page.route('**/api/work-drafts**', (route) => (route.request().method() === 'DELETE' ? route.abort() : route.continue()));
+    await banner.getByRole('button', { name: 'Scarta' }).click();
+    await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    await expect(banner.getByTestId('draft-discard-failed')).toBeVisible({ timeout: 15_000 });
+    await expect(banner).toBeVisible();
+    expect(await page.evaluate((k) => localStorage.getItem(k), v1Key)).not.toBeNull();
+    await page.unroute('**/api/work-drafts**');
+
+    // scarto confermato: il banner sparisce; la v1 distinta resta
+    await banner.getByRole('button', { name: 'Scarta' }).click();
+    await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    await expect(banner).toHaveCount(0, { timeout: 15_000 });
+    expect(await page.evaluate((k) => localStorage.getItem(k), v1Key)).not.toBeNull();
+    // ricarica: la bozza del server non c'è più, ora si propone la v1 (di origine non verificabile)
+    await page.reload();
+    await expect(page.getByTestId('draft-resume').getByTestId('draft-origin-legacy')).toBeVisible();
+    await page.getByTestId('draft-resume').getByRole('button', { name: 'Scarta' }).click();
+    await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    await expect(page.getByTestId('draft-resume')).toHaveCount(0);
+    expect(await page.evaluate((k) => localStorage.getItem(k), v1Key)).toBeNull();
+  });
+
+  test('H4j · P3 r2: dopo l\'invio del carrello si chiude solo la copia usata (v2), non una v1 distinta', async ({ page }) => {
+    const { org, user } = await draftOwner(page);
+    await page.goto('/marketplace/orders');
+    const link = page.locator('a[href*="/marketplace/orders/"]:not([href$="/new"])').first();
+    test.skip((await link.count()) === 0, 'nessun ordine marketplace nel seed');
+    const href = (await link.getAttribute('href'))!.split('?')[0];
+    const scope = 'h4j-conn';
+    const v2 = `bakeryos:draft:v2:cart:${org}:${user}:${scope}`;
+    const v1 = `bakeryos:draft:v1:cart:${org}:${scope}`;
+    await page.evaluate(([a, b, d]) => { localStorage.setItem(a, d); localStorage.setItem(b, d); }, [v2, v1, legacy('cart', { lines: [] })]);
+    await page.goto(`${href}?inviato=${scope}`);
+    await expect(page.getByText('Ordine inviato: la bozza del carrello su questo dispositivo è stata chiusa.')).toBeVisible();
+    expect(await page.evaluate((k) => localStorage.getItem(k), v2)).toBeNull();
+    expect(await page.evaluate((k) => localStorage.getItem(k), v1)).not.toBeNull();
+    await page.evaluate((k) => localStorage.removeItem(k), v1);
+  });
 });
 
 // ── 3. Viewport 360 / 768 / 1440 ───────────────────────────────────────────────

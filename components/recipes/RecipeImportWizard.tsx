@@ -246,7 +246,7 @@ export function RecipeImportWizard({
       }
       // una nuova analisi sostituisce la bozza di revisione precedente (il
       // banner «Riparti dalla bozza» era visibile prima di questo gesto)
-      if (draft.pending) draft.discard();
+      if (draft.pending) void draft.discard();
       setRecipes(res.result.recipes.map(toEditRecipe));
       setGlobalWarnings(res.result.warnings);
       setStepIdx(2);

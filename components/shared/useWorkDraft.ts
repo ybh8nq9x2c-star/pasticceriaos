@@ -18,6 +18,15 @@
 //     confermato il salvataggio (prima veniva tolta subito: con un errore del
 //     backend si perdeva l'unica copia);
 //   * la copia V5 è di origine non verificabile (`pendingOrigin: 'legacy'`).
+// P3 round 2 (P0_SPOTCHECK §P3, migration 081):
+//   * ordine in persistenza: ogni istanza del form è uno scrittore (`writerId`)
+//     con una sequenza crescente; il DB rifiuta un salvataggio più vecchio di
+//     quello già scritto (stale) o di uno scarto (discarded). Un POST ritardato
+//     non sovrascrive il più recente e non ricrea una bozza scartata;
+//   * «Scarta» sulla bozza del server aspetta la conferma del server prima di
+//     nascondere il banner: se non arriva, la bozza resta proposta e si dice;
+//   * la copia V5 del dispositivo si tocca solo se è QUELLA proposta o ripresa:
+//     scartare o chiudere la bozza del server non cancella una v1 distinta.
 // =============================================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -34,12 +43,19 @@ export interface ServerDraftSnapshot {
 }
 
 export interface WorkDraftApi<T> extends DeviceDraftApi<T> {
+  /** true = scarto confermato (dal server, se la bozza era lì). false = la bozza resta. */
+  discard: () => Promise<boolean>;
   /** Dove vive la bozza in attesa di ripresa: server o (vecchia) copia del dispositivo. */
   pendingFrom: 'server' | 'device' | null;
   error: string | null;
   /** Salvataggio sul server in corso (es. migrazione della copia del dispositivo). */
   saving: boolean;
 }
+
+export const WORK_DRAFT_CLOSE_FAILED =
+  'La bozza sul server non si è potuta chiudere: alla prossima apertura la ritrovi, scartala allora.';
+export const WORK_DRAFT_SUPERSEDED =
+  'Questa bozza è stata scartata o salvata più di recente altrove: le modifiche di questa pagina non sono la bozza salvata.';
 
 export const WORK_DRAFT_UNAVAILABLE =
   'La bozza salvata sul server non si è potuta leggere: per non sovrascriverla, le modifiche di questa pagina non vengono salvate come bozza. Ricarica la pagina tra poco.';
@@ -67,6 +83,11 @@ export function useWorkDraft<T>(opts: {
   const baseline = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seq = useRef(0);
+  // 081: scrittore = questa istanza del form; `order` cresce a ogni salvataggio o scarto inviato.
+  const writerId = useRef<string>(newRequestKey());
+  const order = useRef(0);
+  /** La copia V5 del dispositivo è quella che il form sta usando (ripresa, migrazione non confermata). */
+  const usingLegacy = useRef(false);
 
   useEffect(() => {
     if (serverBlocked) {
@@ -117,14 +138,22 @@ export function useWorkDraft<T>(opts: {
       const mine = ++seq.current;
       // P3: fetch con timeout verso /api/work-drafts (lib/work-draft-client): un errore di
       // rete è un esito «non salvata», non un'eccezione che arriva all'error boundary.
-      const res: SaveWorkDraftResult = await saveWorkDraftRemote({ kind, payload: data, openRow, requestKey: key });
+      const res: SaveWorkDraftResult = await saveWorkDraftRemote({
+        kind, payload: data, openRow, requestKey: key, writerId: writerId.current, seq: ++order.current,
+      });
       if (mine !== seq.current) return false; // un salvataggio più recente è già partito
       if (res.status === 'saved') {
         setSavedAt(res.savedAt);
         setError(null);
         return true;
       }
-      setError(res.error);
+      if (res.status === 'stale' || res.status === 'discarded') {
+        // il DB ha tenuto una versione più recente (o lo scarto): non è «salvata» questa
+        setSavedAt(null);
+        setError(WORK_DRAFT_SUPERSEDED);
+        return false;
+      }
+      setError(res.status === 'error' ? res.error : null);
       return false;
     },
     [kind, serverBlocked],
@@ -141,9 +170,13 @@ export function useWorkDraft<T>(opts: {
         // La copia del dispositivo resta finché il server non conferma.
         setSavedAt(null);
         setSaving(true);
+        usingLegacy.current = true;
         void push(d.data, d.openRow, d.requestKey ?? requestKey).then((ok) => {
           setSaving(false);
-          if (ok) removeLegacy();
+          if (ok) {
+            removeLegacy();
+            usingLegacy.current = false;
+          }
         });
       } else {
         setSavedAt(d.savedAt);
@@ -153,13 +186,23 @@ export function useWorkDraft<T>(opts: {
     return d;
   }, [pending, pendingFrom, push, removeLegacy, requestKey]);
 
-  const discard = useCallback(() => {
-    if (pendingFrom === 'server' && !serverBlocked) void discardWorkDraftRemote(kind);
-    removeLegacy();
+  const discard = useCallback(async (): Promise<boolean> => {
+    if (pendingFrom === 'server') {
+      if (serverBlocked) return false;
+      if (timer.current) clearTimeout(timer.current);
+      seq.current++;
+      // P3 round 2: si nasconde solo dopo la conferma del server; la v1 del dispositivo
+      // (non proposta: il server ha la precedenza) non si tocca.
+      const ok = await discardWorkDraftRemote(kind, writerId.current, ++order.current);
+      if (!ok) return false; // il banner resta e lo dice (DraftResumeBanner)
+    } else if (pendingFrom === 'device') {
+      removeLegacy(); // è la copia proposta e scartata
+    }
     setPending(null);
     setPendingFrom(null);
     setDecided(true);
     setSavedAt(null);
+    return true;
   }, [kind, pendingFrom, removeLegacy, serverBlocked]);
 
   const save = useCallback(
@@ -172,7 +215,7 @@ export function useWorkDraft<T>(opts: {
       timer.current = setTimeout(() => {
         if (isMeaningful && !isMeaningful(data)) {
           seq.current++;
-          void discardWorkDraftRemote(kind);
+          void discardWorkDraftRemote(kind, writerId.current, ++order.current);
           setSavedAt(null);
           return;
         }
@@ -185,8 +228,15 @@ export function useWorkDraft<T>(opts: {
   const clear = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     seq.current++;
-    if (!serverBlocked) void discardWorkDraftRemote(kind);
-    removeLegacy();
+    const legacyInUse = usingLegacy.current;
+    usingLegacy.current = false;
+    if (!serverBlocked) {
+      // La lapide (081) impedisce a un salvataggio ancora in volo di ricreare la bozza.
+      void discardWorkDraftRemote(kind, writerId.current, ++order.current).then((ok) => {
+        if (!ok) setError(WORK_DRAFT_CLOSE_FAILED);
+        else if (legacyInUse) removeLegacy(); // la v1 era la base di questo lavoro, ora registrato
+      });
+    }
     setSavedAt(null);
     setPending(null);
     setPendingFrom(null);

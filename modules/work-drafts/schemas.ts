@@ -39,6 +39,16 @@ export const saveWorkDraftSchema = z.object({
   payload: z.unknown(),
   openRow: z.string().max(200).nullable().optional(),
   requestKey: z.string().uuid().nullable().optional(),
+  /** P3 round 2 (081): scrittore (istanza del form) e sequenza crescente, confrontati in save_work_draft. */
+  writerId: z.string().uuid(),
+  seq: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+});
+
+/** Scarto della propria bozza con la sequenza dello scrittore (lapide, 081). */
+export const discardWorkDraftSchema = z.object({
+  kind: z.enum(WORK_DRAFT_KINDS),
+  writerId: z.string().uuid(),
+  seq: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
 });
 
 export function parseDraftPayload(kind: WorkDraftKind, payload: unknown): Record<string, unknown> {
