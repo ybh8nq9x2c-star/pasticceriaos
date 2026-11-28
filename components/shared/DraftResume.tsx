@@ -18,7 +18,13 @@ export function DraftResumeBanner({
   onResume,
   onDiscard,
   where = 'device',
+  origin = 'mine',
 }: {
+  /**
+   * P3 (Chiusura P0): `legacy` = bozza salvata con la chiave V5, senza utente. Su un dispositivo
+   * condiviso potrebbe essere di un'altra persona: lo si dice prima di riprenderla.
+   */
+  origin?: 'mine' | 'legacy';
   /** ADR 011: piano e import sono sul server (li vede tutta l'org, li riprende solo chi li ha aperti). */
   where?: 'device' | 'server';
   savedAt: string;
@@ -33,8 +39,19 @@ export function DraftResumeBanner({
     <div role="status" data-testid="draft-resume" className="rounded-xl border border-primary-soft bg-primary-light px-4 py-3 text-sm text-ink space-y-2">
       <p className="flex items-start gap-2 font-semibold">
         <History size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" />
-        <span>{where === 'server' ? 'Tua bozza salvata' : 'Bozza su questo dispositivo · salvata'} {whenLabel(savedAt, new Date())}</span>
+        <span>
+          {origin === 'legacy'
+            ? 'Bozza trovata su questo dispositivo · salvata'
+            : where === 'server' ? 'Tua bozza salvata' : 'Bozza su questo dispositivo · salvata'}{' '}
+          {whenLabel(savedAt, new Date())}
+        </span>
       </p>
+      {origin === 'legacy' && (
+        <p className="pl-6 text-xs font-semibold text-warning-strong" data-testid="draft-origin-legacy">
+          Salvata prima che le bozze fossero legate a chi le scrive: su un dispositivo condiviso potrebbe essere di
+          un&apos;altra persona. Controllala prima di riprenderla; se la riprendi diventa tua.
+        </p>
+      )}
       <p className="pl-6 text-xs text-ink-muted">
         {summary}
         {openRow ? ` · eri su: ${openRow}` : ''}.{' '}
@@ -86,12 +103,22 @@ export function DraftSavedNote({
   available,
   where = 'device',
   error,
+  saving = false,
 }: {
   savedAt: string | null;
   available: boolean;
   where?: 'device' | 'server';
   error?: string | null;
+  /** P3: salvataggio sul server in corso (la copia del dispositivo resta finché non arriva l'esito). */
+  saving?: boolean;
 }) {
+  if (where === 'server' && saving && available) {
+    return (
+      <p className="text-xs text-ink-muted" role="status" data-testid="draft-saved-note" data-state="saving">
+        Salvataggio della bozza in corso… la copia su questo dispositivo resta finché il server non conferma.
+      </p>
+    );
+  }
   if (where === 'server' && !available) {
     return (
       <p className="text-xs text-warning-strong" role="status" data-testid="draft-saved-note" data-state="error">

@@ -6,7 +6,7 @@
 // perde se si cancellano i dati del browser. Serve a non perdere il lavoro
 // dopo una telefonata, un cambio di schermata o un «Ordina →» che esce dal form.
 //
-// Contratto puro (testato): chiave per tipo + organizzazione, versione, data di
+// Contratto puro (testato): chiave per tipo + organizzazione + utente (v2), versione, data di
 // salvataggio, riga aperta, chiave di richiesta per il ritentativo (ADR 008).
 // Una bozza scaduta (> maxAge) o di un altro tipo si scarta.
 // =============================================================================
@@ -26,9 +26,43 @@ export interface DeviceDraft<T> {
 
 export const DRAFT_MAX_AGE_MS = 7 * 24 * 3600_000;
 
-/** Una bozza per tipo, organizzazione e (facoltativo) contesto (es. connessione). */
-export function draftStorageKey(kind: DraftKind, orgId: string, scope?: string): string {
+/**
+ * P3 (Chiusura P0): una bozza per tipo, organizzazione, **utente** e (facoltativo)
+ * contesto (es. connessione). Su un dispositivo condiviso la bozza di Anna non
+ * si propone a Marco. Chiave `v2`.
+ */
+export function draftStorageKey(kind: DraftKind, orgId: string, userId: string, scope?: string): string {
+  return `bakeryos:draft:v2:${kind}:${orgId}:${userId}${scope ? `:${scope}` : ''}`;
+}
+
+/**
+ * Chiave V5 (`v1`), senza utente: le bozze salvate prima della Chiusura P0. Si
+ * leggono ancora, ma con origine **non verificabile** (`origin: 'legacy'`): il
+ * form lo dice prima di farle riprendere, e alla ripresa passano alla chiave v2.
+ */
+export function legacyDraftStorageKey(kind: DraftKind, orgId: string, scope?: string): string {
   return `bakeryos:draft:v1:${kind}:${orgId}${scope ? `:${scope}` : ''}`;
+}
+
+/** Di chi è una bozza trovata sul dispositivo: mia (v2) o di origine non verificabile (v1). */
+export type DraftOrigin = 'mine' | 'legacy';
+
+export interface ParsedDraftKey {
+  version: 1 | 2;
+  kind: string;
+  orgId: string;
+  /** null = chiave v1, senza utente. */
+  userId: string | null;
+  scope: string | null;
+}
+
+/** Riconosce le chiavi di bozza del localStorage (v2 con utente, v1 senza). */
+export function parseDraftStorageKey(key: string): ParsedDraftKey | null {
+  const v2 = /^bakeryos:draft:v2:([a-z-]+):([^:]+):([^:]+)(?::(.+))?$/.exec(key);
+  if (v2) return { version: 2, kind: v2[1], orgId: v2[2], userId: v2[3], scope: v2[4] ?? null };
+  const v1 = /^bakeryos:draft:v1:([a-z-]+):([^:]+)(?::(.+))?$/.exec(key);
+  if (v1) return { version: 1, kind: v1[1], orgId: v1[2], userId: null, scope: v1[3] ?? null };
+  return null;
 }
 
 export function serializeDraft<T>(

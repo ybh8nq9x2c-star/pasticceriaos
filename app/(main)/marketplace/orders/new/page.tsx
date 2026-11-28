@@ -4,7 +4,7 @@ import { matchDraftLinesToCatalog, UNMATCHED_REASON_COPY, type DraftMatchResult 
 import { getOrder } from '@/modules/ordering/service';
 import { getSupplier } from '@/modules/catalog/service';
 import { OrderComposer } from '@/components/marketplace/OrderComposer';
-import { requireOrgId } from '@/modules/identity/service';
+import { requireOrgId, requireSession } from '@/modules/identity/service';
 
 export default async function NewMarketplaceOrderPage(
   props: { searchParams: Promise<{ connection?: string; fromDraft?: string }> }
@@ -86,6 +86,7 @@ export default async function NewMarketplaceOrderPage(
 
       <OrderComposer
         orgId={await requireOrgId()}
+        userId={(await requireSession()).userId}
         connectionId={connection}
         catalog={catalog}
         initialQty={match?.initialQty}

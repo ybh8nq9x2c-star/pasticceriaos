@@ -14,12 +14,17 @@
 // =============================================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { newRequestKey, parseDraft, serializeDraft, type DeviceDraft, type DraftKind } from '@/lib/device-draft';
+import { newRequestKey, parseDraft, serializeDraft, type DeviceDraft, type DraftKind, type DraftOrigin } from '@/lib/device-draft';
 import { draftSaveDecision } from '@/lib/draft-baseline';
 
 export interface DeviceDraftApi<T> {
   /** Bozza trovata all'apertura, in attesa di «Riparti» / «Scarta». */
   pending: DeviceDraft<T> | null;
+  /**
+   * P3: di chi è la bozza in attesa. `legacy` = salvata con la chiave V5 senza utente:
+   * su un dispositivo condiviso potrebbe essere di un'altra persona (il form lo dice).
+   */
+  pendingOrigin: DraftOrigin | null;
   /** Ultimo salvataggio di questa sessione (ISO) o null. */
   savedAt: string | null;
   available: boolean;
@@ -33,7 +38,10 @@ export interface DeviceDraftApi<T> {
 
 export function useDeviceDraft<T>(opts: {
   kind: DraftKind;
+  /** Chiave v2 (con utente): `draftStorageKey(kind, orgId, userId, scope)`. */
   storageKey: string;
+  /** Chiave V5 senza utente (`legacyDraftStorageKey`): letta solo se manca la v2. */
+  legacyStorageKey?: string;
   isData: (x: unknown) => x is T;
   isMeaningful?: (d: T) => boolean;
   /** Chiave di richiesta già nota (es. idempotency key del composer). */
@@ -44,8 +52,9 @@ export function useDeviceDraft<T>(opts: {
    */
   saveInitial?: boolean;
 }): DeviceDraftApi<T> {
-  const { kind, storageKey, isData, isMeaningful, saveInitial = false } = opts;
+  const { kind, storageKey, legacyStorageKey, isData, isMeaningful, saveInitial = false } = opts;
   const [pending, setPending] = useState<DeviceDraft<T> | null>(null);
+  const [pendingOrigin, setPendingOrigin] = useState<DraftOrigin | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [available, setAvailable] = useState(true);
   const [decided, setDecided] = useState(false);
@@ -58,19 +67,32 @@ export function useDeviceDraft<T>(opts: {
       const d = parseDraft<T>(window.localStorage.getItem(storageKey), kind, isData);
       if (d && (!isMeaningful || isMeaningful(d.data))) {
         setPending(d);
-      } else {
-        if (!d) window.localStorage.removeItem(storageKey);
-        setDecided(true);
+        setPendingOrigin('mine');
+        return;
       }
+      if (!d) window.localStorage.removeItem(storageKey);
+      if (legacyStorageKey) {
+        const l = parseDraft<T>(window.localStorage.getItem(legacyStorageKey), kind, isData);
+        if (l && (!isMeaningful || isMeaningful(l.data))) {
+          setPending(l);
+          setPendingOrigin('legacy');
+          return;
+        }
+        if (!l) window.localStorage.removeItem(legacyStorageKey);
+      }
+      setDecided(true);
     } catch {
       setAvailable(false);
       setDecided(true);
     }
-    return () => {
-      if (timer.current) clearTimeout(timer.current);
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey]);
+
+  // Pulizia del timer allo smontaggio, registrata sempre (P3: prima l'effetto
+  // usciva prima di registrarla quando c'era una bozza da riprendere).
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
 
   const resume = useCallback(() => {
     const d = pending;
@@ -80,20 +102,32 @@ export function useDeviceDraft<T>(opts: {
     if (d) {
       setSavedAt(d.savedAt);
       baseline.current = JSON.stringify(d.data);
+      if (pendingOrigin === 'legacy' && legacyStorageKey) {
+        // Ripresa esplicita di una bozza V5: da ora è di chi l'ha ripresa (chiave v2).
+        // La copia v1 si toglie solo dopo che la v2 è scritta.
+        try {
+          window.localStorage.setItem(storageKey, serializeDraft(kind, d.data, { openRow: d.openRow, requestKey: d.requestKey }));
+          window.localStorage.removeItem(legacyStorageKey);
+        } catch {
+          setAvailable(false);
+        }
+      }
     }
+    setPendingOrigin(null);
     return d;
-  }, [pending]);
+  }, [pending, pendingOrigin, legacyStorageKey, storageKey, kind]);
 
   const discard = useCallback(() => {
     try {
-      window.localStorage.removeItem(storageKey);
+      window.localStorage.removeItem(pendingOrigin === 'legacy' && legacyStorageKey ? legacyStorageKey : storageKey);
     } catch {
       /* niente da fare */
     }
     setPending(null);
+    setPendingOrigin(null);
     setDecided(true);
     setSavedAt(null);
-  }, [storageKey]);
+  }, [storageKey, legacyStorageKey, pendingOrigin]);
 
   const save = useCallback(
     (data: T, openRow: string | null = null) => {
@@ -131,9 +165,10 @@ export function useDeviceDraft<T>(opts: {
     }
     setSavedAt(null);
     setPending(null);
+    setPendingOrigin(null);
     baseline.current = null;
     setRequestKey(newRequestKey());
   }, [storageKey]);
 
-  return { pending, savedAt, available, requestKey, resume, discard, save, clear };
+  return { pending, pendingOrigin, savedAt, available, requestKey, resume, discard, save, clear };
 }

@@ -73,6 +73,7 @@ export default async function NewProductionPage(props: { searchParams: Promise<{
 
       <NewPlanForm
         orgId={orgId}
+        draftUnavailable={draftRes.status === 'rejected'}
         initialDraft={
           draftRes.status === 'fulfilled' && draftRes.value
             ? { payload: draftRes.value.payload, openRow: draftRes.value.openRow, requestKey: draftRes.value.requestKey, updatedAt: draftRes.value.updatedAt }

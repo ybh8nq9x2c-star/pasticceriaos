@@ -79,3 +79,4 @@
 072_counter_close_batch.sql
 073_work_drafts_last_line.sql
 074_writer_role_tenant_guards.sql
+075_work_drafts_owner_read_slots.sql

@@ -22,7 +22,7 @@ import { StickyActionBar } from '@/components/ui/StickyActionBar';
 import { PassageReceipt } from '@/components/shared/PassageReceipt';
 import { DraftResumeBanner, DraftSavedNote } from '@/components/shared/DraftResume';
 import { useDeviceDraft } from '@/components/shared/useDeviceDraft';
-import { draftStorageKey, isMeaningfulSale, isSaleDraft, type SaleDraftData } from '@/lib/device-draft';
+import { draftStorageKey, legacyDraftStorageKey, isMeaningfulSale, isSaleDraft, type SaleDraftData } from '@/lib/device-draft';
 import type { PassageReceiptModel } from '@/lib/passage-receipt';
 
 interface LineRow {
@@ -59,6 +59,7 @@ const defaultSaleId = () => {
 
 export function RecordSaleForm({
   orgId,
+  userId,
   recipes,
   initialLines,
   contextBanner,
@@ -67,6 +68,8 @@ export function RecordSaleForm({
   initialNotes = '',
 }: {
   orgId: string;
+  /** P3: la bozza del dispositivo è per utente. */
+  userId: string;
   recipes: { id: string; name: string }[];
   initialLines?: InitialSaleLine[];
   contextBanner?: string;
@@ -90,7 +93,8 @@ export function RecordSaleForm({
 
   const draft = useDeviceDraft<SaleDraftData>({
     kind: 'sale',
-    storageKey: draftStorageKey('sale', orgId, draftScope),
+    storageKey: draftStorageKey('sale', orgId, userId, draftScope),
+    legacyStorageKey: legacyDraftStorageKey('sale', orgId, draftScope),
     isData: isSaleDraft,
     isMeaningful: isMeaningfulSale,
   });
@@ -195,6 +199,7 @@ export function RecordSaleForm({
       {draft.pending && (
         <div className="mb-4">
           <DraftResumeBanner
+          origin={draft.pendingOrigin ?? 'mine'}
             savedAt={draft.pending.savedAt}
             summary={`Scontrino ${draft.pending.data.externalSaleId} · ${draft.pending.data.lines.filter((l) => l.externalProductRef.trim()).length} righe: ${draft.pending.data.lines
               .map((l) => l.externalProductRef.trim())

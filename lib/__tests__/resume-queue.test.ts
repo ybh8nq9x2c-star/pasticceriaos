@@ -95,23 +95,39 @@ describe('V7 · coda «Da riprendere» con proprietario', () => {
     expect(items[1].detail).toBe('Solo chi l’ha aperta può riprenderla');
   });
 
-  it('bozze del dispositivo: solo questa organizzazione, tipi noti, più recenti prima', () => {
+  it('bozze del dispositivo: solo questa organizzazione e questo utente, tipi noti, più recenti prima', () => {
     const keys = [
-      'bakeryos:draft:v1:plan:org1',
-      'bakeryos:draft:v1:sale:org1:ord-9',
-      'bakeryos:draft:v1:plan:org2',
-      'bakeryos:draft:v1:ignoto:org1',
+      'bakeryos:draft:v2:plan:org1:u1',
+      'bakeryos:draft:v2:sale:org1:u1:ord-9',
+      'bakeryos:draft:v2:sale:org1:u2', // P3: bozza di un altro utente dello stesso dispositivo
+      'bakeryos:draft:v2:plan:org2:u1',
+      'bakeryos:draft:v2:ignoto:org1:u1',
       'bakeryos:activation-track:v1:org1',
-      'bakeryos:draft:v1:counter-close:org1',
+      'bakeryos:draft:v2:counter-close:org1:u1',
     ];
     const saved: Record<string, { savedAt: string; openRow: string | null } | null> = {
-      'bakeryos:draft:v1:plan:org1': { savedAt: '2026-11-26T05:50:00Z', openRow: null },
-      'bakeryos:draft:v1:sale:org1:ord-9': { savedAt: '2026-11-26T07:00:00Z', openRow: 'riga 2 · Cornetto' },
-      'bakeryos:draft:v1:counter-close:org1': null, // scaduta / non valida
+      'bakeryos:draft:v2:plan:org1:u1': { savedAt: '2026-11-26T05:50:00Z', openRow: null },
+      'bakeryos:draft:v2:sale:org1:u1:ord-9': { savedAt: '2026-11-26T07:00:00Z', openRow: 'riga 2 · Cornetto' },
+      'bakeryos:draft:v2:sale:org1:u2': { savedAt: '2026-11-26T07:30:00Z', openRow: null },
+      'bakeryos:draft:v2:counter-close:org1:u1': null, // scaduta / non valida
     };
-    const items = buildDeviceResumeItems(keys, 'org1', (k) => saved[k] ?? null, now);
+    const items = buildDeviceResumeItems(keys, 'org1', 'u1', (k) => saved[k] ?? null, now);
     expect(items.map((i) => i.href)).toEqual(['/sales/new?ordine=ord-9', '/production/new']);
     expect(items[0].detail).toBe('Riga aperta: riga 2 · Cornetto · su questo dispositivo');
     expect(items[1].detail).toBe('Salvata su questo dispositivo');
+    expect(items.every((i) => i.origin === 'mine')).toBe(true);
+  });
+
+  it('P3: una bozza V5 senza utente compare con origine non verificabile', () => {
+    const items = buildDeviceResumeItems(
+      ['bakeryos:draft:v1:sale:org1'],
+      'org1',
+      'u1',
+      () => ({ savedAt: '2026-11-26T07:00:00Z', openRow: null }),
+      now,
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0].origin).toBe('legacy');
+    expect(items[0].detail).toBe('Salvata su questo dispositivo · di origine non verificabile');
   });
 });

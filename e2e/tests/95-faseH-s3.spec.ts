@@ -244,6 +244,7 @@ test.describe('H · titolare', () => {
   });
 });
 
+
 // ── 2. Altri profili della stessa pasticceria e seconda organizzazione ─────────
 test.describe('H · profili', () => {
   test('H5 · laboratorio (baker): parte dal Laboratorio e vede la bozza del titolare come «di un altro utente»', async ({ browser }) => {
@@ -335,6 +336,98 @@ test.describe('H · profili', () => {
     await page.goto('/dashboard');
     await expect(page.locator('[data-testid="resume-item"][data-kind="plan"]')).toHaveCount(0);
     await ctx.close();
+  });
+});
+
+// ── P3 (Chiusura P0): bozze legacy, dispositivo condiviso, rete interrotta ──────
+// Dopo i profili: H5 usa la bozza del piano del titolare (H4b), H8b la scarta.
+test.describe('H · bozze P3', () => {
+  test.use({ storageState: BAKERY_STATE });
+
+  /** Org e utente correnti, letti dalla chiave v2 che il form vendita scrive. */
+  async function draftOwner(page: Page): Promise<{ org: string; user: string }> {
+    await page.goto('/sales/new');
+    const banner = page.getByTestId('draft-resume');
+    if (await banner.count()) {
+      await banner.getByRole('button', { name: 'Scarta' }).click();
+      await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    }
+    await page.getByLabel('Note', { exact: true }).fill('chiave E2E');
+    await expect(page.getByTestId('draft-saved-note')).toBeVisible({ timeout: 5_000 });
+    const key = await page.evaluate(() => Object.keys(localStorage).find((k) => k.startsWith('bakeryos:draft:v2:sale:')) ?? '');
+    const m = /^bakeryos:draft:v2:sale:([^:]+):([^:]+)$/.exec(key);
+    expect(m, `chiave v2 della vendita: ${key}`).not.toBeNull();
+    await page.evaluate((k) => localStorage.removeItem(k), key);
+    return { org: m![1], user: m![2] };
+  }
+
+  const legacy = (kind: string, data: unknown) =>
+    JSON.stringify({ v: 1, kind, savedAt: new Date().toISOString(), openRow: null, requestKey: null, data });
+
+  test('H4f · bozza V5 senza utente: origine dichiarata; un altro utente dello stesso dispositivo non si vede', async ({ page }) => {
+    const { org } = await draftOwner(page);
+    await page.evaluate(([o, v1, v2other]) => {
+      localStorage.setItem(`bakeryos:draft:v1:sale:${o}`, v1);
+      // bozza v2 di un'altra persona sullo stesso browser
+      localStorage.setItem(`bakeryos:draft:v2:sale:${o}:00000000-0000-4000-8000-0000000000ff`, v2other);
+    }, [org, legacy('sale', { externalSaleId: '', soldAt: '', notes: 'Bozza legacy E2E', lines: [] }),
+        legacy('sale', { externalSaleId: '', soldAt: '', notes: 'Bozza di un altro E2E', lines: [] })]);
+
+    // coda di Oggi: la legacy c'è e lo dice; quella dell'altro utente no
+    await page.goto('/dashboard');
+    const items = page.getByTestId('resume-device-item');
+    await expect(items.filter({ hasText: 'Vendita' })).toHaveCount(1);
+    await expect(items.filter({ hasText: 'Vendita' })).toHaveAttribute('data-origin', 'legacy');
+    await expect(items.filter({ hasText: 'Vendita' })).toContainText('di origine non verificabile');
+
+    // form: banner con l'origine; ripresa → la bozza diventa mia (v2), la v1 sparisce
+    await page.goto('/sales/new');
+    const banner = page.getByTestId('draft-resume');
+    await expect(banner.getByTestId('draft-origin-legacy')).toBeVisible();
+    await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    await expect(page.getByLabel('Note', { exact: true })).toHaveValue('Bozza legacy E2E');
+    const keys = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('bakeryos:draft:')));
+    expect(keys.some((k) => k.startsWith(`bakeryos:draft:v1:sale:${org}`))).toBe(false);
+    expect(keys.some((k) => /^bakeryos:draft:v2:sale:[^:]+:(?!00000000-0000-4000-8000-0000000000ff)[^:]+$/.test(k))).toBe(true);
+    // pulizia
+    await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('bakeryos:draft:')).forEach((k) => localStorage.removeItem(k)));
+  });
+
+  test('H4g · piano: rete interrotta durante la migrazione al server, la copia del dispositivo resta', async ({ page }) => {
+    const { org } = await draftOwner(page);
+    await page.goto('/production/new');
+    const server = page.getByTestId('draft-resume');
+    if (await server.count()) {
+      await server.getByRole('button', { name: 'Scarta' }).click();
+      await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    }
+    const v1Key = `bakeryos:draft:v1:plan:${org}`;
+    await page.evaluate(([k, v]) => localStorage.setItem(k, v), [v1Key,
+      legacy('plan', { planDate: '2026-12-20', notes: 'Piano legacy E2E', rows: [{ recipeId: '', batchCount: '1', notes: '' }] })]);
+    await page.reload();
+    const banner = page.getByTestId('draft-resume');
+    await expect(banner.getByTestId('draft-origin-legacy')).toBeVisible();
+
+    // rete interrotta per il salvataggio della bozza (/api/work-drafts): l'esito è dichiarato,
+    // la pagina resta (prima, con una server action, finiva nell'error boundary)
+    await page.route('**/api/work-drafts**', (route) => route.abort());
+    await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    await expect(page.getByTestId('draft-saved-note')).toHaveAttribute('data-state', 'error', { timeout: 15_000 });
+    expect(await page.evaluate((k) => localStorage.getItem(k), v1Key)).not.toBeNull();
+
+    // rete tornata: la copia è ancora proposta e alla ripresa passa al server
+    await expect(page.getByRole('heading', { name: 'Nuovo piano di produzione' })).toBeVisible();
+    await page.unroute('**/api/work-drafts**');
+    await page.reload();
+    await expect(page.getByTestId('draft-resume').getByTestId('draft-origin-legacy')).toBeVisible();
+    await page.getByTestId('draft-resume').getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
+    await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), v1Key)).toBeNull();
+    // pulizia: la bozza ora è sul server
+    await page.reload();
+    await page.getByTestId('draft-resume').getByRole('button', { name: 'Scarta' }).click();
+    await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    await expect(page.getByTestId('draft-resume')).toHaveCount(0);
   });
 });
 

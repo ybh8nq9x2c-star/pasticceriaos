@@ -98,3 +98,17 @@ L'utente ha approvato la raccomandazione: **D1 = A, D2 = C, D3 = B, D4 = B**.
 - Le bozze V5 di piano/import rimaste su un dispositivo vengono proposte una volta e, se riprese, passano al server.
 
 Test: `supabase/tests/work_drafts.test.sql`; e2e `95-faseH-s3.spec.ts` (H4, H4b, H5, H8, H8b).
+
+## Chiusura P0, P3 (2026-11-28): correzioni dopo la review pre-push
+
+- **Lettura (075).** La 073 dava a colleghi e viewer anche il payload e la `request_key`. Ora vedono solo le colonne
+  della coda; il proprietario legge la bozza completa con `get_my_work_draft()`. La D3 = B resta: la coda è di tutta
+  l'organizzazione.
+- **Slot e scadenza (075).** Al massimo 5 bozze aperte per proprietario. Una bozza scaduta è assente ovunque.
+- **Ruolo su `discard_work_draft` (074).** Il viewer è escluso anche dallo scarto, come diceva questo ADR.
+- **App.**
+  - Una lettura della bozza server fallita non è un'assenza: niente salvataggi e un messaggio esplicito.
+  - La copia del dispositivo si cancella solo dopo la conferma del server.
+  - La promessa del messaggio d'errore del piano segue l'esito reale.
+  - Le bozze del dispositivo sono per utente (chiave `v2`), e quelle `v1` vengono marcate «di origine non
+    verificabile».

@@ -28,7 +28,7 @@ import {
 import { PassageReceipt } from '@/components/shared/PassageReceipt';
 import { DraftResumeBanner, DraftSavedNote } from '@/components/shared/DraftResume';
 import { useWorkDraft, type ServerDraftSnapshot } from '@/components/shared/useWorkDraft';
-import { draftStorageKey, isMeaningfulPlan, isPlanDraft, type PlanDraftData } from '@/lib/device-draft';
+import { legacyDraftStorageKey, isMeaningfulPlan, isPlanDraft, type PlanDraftData } from '@/lib/device-draft';
 import { applyBookingsToPlan, bookingToPlanPassage, type PassageReceiptModel } from '@/lib/passage-receipt';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { QuantityStepper } from '@/components/ui/QuantityStepper';
@@ -64,9 +64,12 @@ export function NewPlanForm({
   initialDate,
   loadErrors,
   initialDraft,
+  draftUnavailable = false,
 }: {
   /** ADR 011: bozza del piano letta dal server per questo utente. */
   initialDraft?: ServerDraftSnapshot | null;
+  /** P3: la lettura della bozza sul server è fallita (≠ nessuna bozza). */
+  draftUnavailable?: boolean;
   orgId: string;
   recipes: RecipeOption[];
   suggestions: PlanSuggestionOption[];
@@ -99,7 +102,8 @@ export function NewPlanForm({
   const draft = useWorkDraft<PlanDraftData>({
     kind: 'plan',
     initial: initialDraft ?? null,
-    legacyStorageKey: draftStorageKey('plan', orgId),
+    serverState: draftUnavailable ? 'unavailable' : 'loaded',
+    legacyStorageKey: legacyDraftStorageKey('plan', orgId),
     isData: isPlanDraft,
     isMeaningful: isMeaningfulPlan,
   });
@@ -261,6 +265,7 @@ export function NewPlanForm({
       {draft.pending && (
         <DraftResumeBanner
           where={draft.pendingFrom === 'server' ? 'server' : 'device'}
+          origin={draft.pendingOrigin ?? 'mine'}
           savedAt={draft.pending.savedAt}
           summary={`Piano del ${draft.pending.data.planDate} · ${draft.pending.data.rows.filter((r) => r.recipeId).length} ricette: ${draft.pending.data.rows
             .map((r) => recipeName(r.recipeId))
@@ -275,7 +280,12 @@ export function NewPlanForm({
       {state.status === 'error' && (
         <div role="alert" className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
           {state.error}{' '}
-          <span className="text-ink">La bozza resta su questo dispositivo: riprova, non verrà creato un secondo piano.</span>
+          {/* P3: la promessa segue l'esito reale del salvataggio della bozza (prima diceva «su questo dispositivo»). */}
+          <span className="text-ink">
+            {draft.savedAt && draft.available
+              ? 'La bozza è salvata sul server: riprova, non verrà creato un secondo piano.'
+              : 'Riprova: non verrà creato un secondo piano. La bozza non risulta salvata, quindi non uscire dalla pagina.'}
+          </span>
         </div>
       )}
 
@@ -576,7 +586,7 @@ export function NewPlanForm({
         </div>
       )}
 
-      <DraftSavedNote savedAt={draft.savedAt} available={draft.available} where="server" error={draft.error} />
+      <DraftSavedNote savedAt={draft.savedAt} available={draft.available} where="server" error={draft.error} saving={draft.saving} />
 
       {/* CTA primaria SEMPRE visibile su mobile (niente scroll fino in fondo). */}
       <StickyActionBar>

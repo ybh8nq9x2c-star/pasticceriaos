@@ -43,12 +43,15 @@ const VALIDATORS: Record<DeviceDraftKindV7, { is: (x: unknown) => boolean; meani
 
 export function ResumeQueue({
   orgId,
+  userId,
   items,
   layout = 'stack',
   limit = 3,
   moreHref = '/receipts?tab=open',
 }: {
   orgId: string;
+  /** P3: solo le bozze del dispositivo di questo utente (più le V5 senza utente, dichiarate). */
+  userId: string | null;
   items: ResumeItem[];
   layout?: 'stack' | 'column';
   limit?: number;
@@ -66,7 +69,7 @@ export function ResumeQueue({
       }
       const now = new Date();
       setDevice(
-        buildDeviceResumeItems(keys, orgId, (key, kind) => {
+        buildDeviceResumeItems(keys, orgId, userId, (key, kind) => {
           const v = VALIDATORS[kind];
           const d = parseDraft(ls.getItem(key), kind, v.is as (x: unknown) => x is never, now);
           if (!d || (v.meaningful && !v.meaningful(d.data))) return null;
@@ -76,7 +79,7 @@ export function ResumeQueue({
     } catch {
       /* localStorage non disponibile: restano le voci del server */
     }
-  }, [orgId]);
+  }, [orgId, userId]);
 
   const total = items.length + device.length;
   if (total === 0) return null;
@@ -142,6 +145,7 @@ export function ResumeQueue({
           <li
             key={d.key}
             data-testid="resume-device-item"
+            data-origin={d.origin}
             className="flex items-center gap-3 rounded-2xl border border-border bg-surface-2 p-4"
           >
             <Smartphone size={18} aria-hidden="true" className="shrink-0 text-ink-muted" />

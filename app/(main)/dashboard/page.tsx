@@ -964,7 +964,7 @@ export default async function TodayPage() {
   ) : null;
 
   const resume = (layout: 'stack' | 'column') => (
-    <ResumeQueue orgId={session.organizationId} items={resumeItems} layout={layout} />
+    <ResumeQueue orgId={session.organizationId} userId={session.userId} items={resumeItems} layout={layout} />
   );
   const resumeStamp = <SourceStamp source={src('receipts', 'drafts')} retryHref="/dashboard" />;
 

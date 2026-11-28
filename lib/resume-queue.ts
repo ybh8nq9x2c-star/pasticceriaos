@@ -10,6 +10,8 @@
 //       chiusura banco restano bozze di QUESTO dispositivo, dette come tali.
 // =============================================================================
 
+import { parseDraftStorageKey } from '@/lib/device-draft';
+
 export interface ResumableReceipt {
   id: string;
   supplierName: string | null;
@@ -189,37 +191,46 @@ export interface DeviceResumeItem {
   detail: string;
   savedLabel: string;
   savedAt: string;
+  /** P3: `legacy` = chiave V5 senza utente, origine non verificabile. */
+  origin: 'mine' | 'legacy';
 }
 
 /**
- * Dalle chiavi del localStorage di QUESTO browser, solo per l'organizzazione
- * corrente (`bakeryos:draft:v1:<kind>:<orgId>[:<scope>]`), le bozze ancora
- * valide. `read` restituisce {savedAt, openRow} di una bozza valida o null.
+ * Dalle chiavi del localStorage di QUESTO browser, per l'organizzazione e
+ * l'**utente** correnti, le bozze ancora valide. P3 (Chiusura P0): una bozza v2
+ * di un altro utente dello stesso dispositivo non compare; una bozza V5 (v1,
+ * senza utente) compare con l'origine dichiarata non verificabile.
+ * `read` restituisce {savedAt, openRow} di una bozza valida o null.
  */
 export function buildDeviceResumeItems(
   keys: ReadonlyArray<string>,
   orgId: string,
+  userId: string | null,
   read: (key: string, kind: DeviceDraftKindV7) => { savedAt: string; openRow: string | null } | null,
   now: Date,
 ): DeviceResumeItem[] {
   const out: DeviceResumeItem[] = [];
   for (const key of keys) {
-    const m = /^bakeryos:draft:v1:([a-z-]+):([^:]+)(?::(.+))?$/.exec(key);
-    if (!m) continue;
-    const kind = m[1] as DeviceDraftKindV7;
-    if (!(kind in DEVICE_DRAFT_COPY) || m[2] !== orgId) continue;
+    const k = parseDraftStorageKey(key);
+    if (!k) continue;
+    const kind = k.kind as DeviceDraftKindV7;
+    if (!(kind in DEVICE_DRAFT_COPY) || k.orgId !== orgId) continue;
+    if (k.version === 2 && (!userId || k.userId !== userId)) continue;
     // Il carrello «inviato:<id>» è la pulizia post-invio, non una bozza.
-    const scope = m[3] ?? null;
+    const scope = k.scope;
     const d = read(key, kind);
     if (!d) continue;
     const copy = DEVICE_DRAFT_COPY[kind];
+    const origin: DeviceResumeItem['origin'] = k.version === 2 ? 'mine' : 'legacy';
+    const where = origin === 'mine' ? 'su questo dispositivo' : 'su questo dispositivo · di origine non verificabile';
     out.push({
       key,
       href: copy.href(scope),
       title: copy.title,
-      detail: d.openRow ? `Riga aperta: ${d.openRow} · su questo dispositivo` : 'Salvata su questo dispositivo',
+      detail: d.openRow ? `Riga aperta: ${d.openRow} · ${where}` : `Salvata ${where}`,
       savedLabel: savedLabel(d.savedAt, now),
       savedAt: d.savedAt,
+      origin,
     });
   }
   return out.sort((a, b) => b.savedAt.localeCompare(a.savedAt));

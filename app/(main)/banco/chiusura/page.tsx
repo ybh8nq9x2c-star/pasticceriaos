@@ -39,7 +39,7 @@ export default async function CounterClosePage() {
         <SourceStamp source={sectionSource([reads.banco])} retryHref="/banco/chiusura" className="mt-1" />
       </div>
       {reads.banco.ok ? (
-        <CounterCloseForm orgId={session.organizationId} day={romeToday(new Date())} products={products} canWrite={session.role !== 'viewer'} />
+        <CounterCloseForm orgId={session.organizationId} userId={session.userId} day={romeToday(new Date())} products={products} canWrite={session.role !== 'viewer'} />
       ) : (
         <p className="rounded-2xl border border-warning-soft bg-warning-light/50 p-4 text-sm text-ink-muted">
           Non riesco a leggere il banco di oggi: senza il registrato non propongo conteggi. Riprova tra poco.

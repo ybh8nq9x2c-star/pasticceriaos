@@ -12,9 +12,9 @@ import type { WorkDraft } from './types';
 import * as repo from './repository';
 
 export async function getMyWorkDraft(kind: WorkDraftKind): Promise<WorkDraft | null> {
-  const session = await requireSession();
+  await requireSession();
   if (!WORK_DRAFT_KINDS.includes(kind)) return null;
-  return repo.getOwnDraft(session.organizationId, session.userId, kind);
+  return repo.getOwnDraft(kind);
 }
 
 export async function listOrgWorkDrafts(): Promise<WorkDraft[]> {

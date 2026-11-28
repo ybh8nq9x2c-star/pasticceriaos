@@ -8,18 +8,20 @@
 
 import { useEffect, useState } from 'react';
 
-export function ClearDeviceDraft({ storageKey, note }: { storageKey: string; note?: string }) {
+export function ClearDeviceDraft({ storageKey, legacyStorageKey, note }: { storageKey: string; legacyStorageKey?: string; note?: string }) {
   const [cleared, setCleared] = useState(false);
   useEffect(() => {
     try {
-      if (window.localStorage.getItem(storageKey) !== null) {
-        window.localStorage.removeItem(storageKey);
-        setCleared(true);
+      for (const k of legacyStorageKey ? [storageKey, legacyStorageKey] : [storageKey]) {
+        if (window.localStorage.getItem(k) !== null) {
+          window.localStorage.removeItem(k);
+          setCleared(true);
+        }
       }
     } catch {
       /* storage non disponibile: niente da chiudere */
     }
-  }, [storageKey]);
+  }, [storageKey, legacyStorageKey]);
   if (!cleared || !note) return null;
   return (
     <p role="status" className="text-xs text-ink-muted">

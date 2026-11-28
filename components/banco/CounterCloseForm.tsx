@@ -22,6 +22,7 @@ import { useDeviceDraft } from '@/components/shared/useDeviceDraft';
 import { DraftResumeBanner } from '@/components/shared/DraftResume';
 import {
   draftStorageKey,
+  legacyDraftStorageKey,
   isCounterCloseDraft,
   newRequestKey,
   type CounterCloseDraftData,
@@ -54,11 +55,14 @@ function initialRows(products: CounterProduct[]): Record<string, Row> {
 
 export function CounterCloseForm({
   orgId,
+  userId,
   day,
   products: initialProducts,
   canWrite,
 }: {
   orgId: string;
+  /** P3: la bozza del dispositivo è per utente. */
+  userId: string;
   day: string;
   products: CounterProduct[];
   canWrite: boolean;
@@ -73,7 +77,8 @@ export function CounterCloseForm({
 
   const draft = useDeviceDraft<CounterCloseDraftData>({
     kind: 'counter-close',
-    storageKey: draftStorageKey('counter-close', orgId),
+    storageKey: draftStorageKey('counter-close', orgId, userId),
+    legacyStorageKey: legacyDraftStorageKey('counter-close', orgId),
     isData: isCounterCloseDraft,
     isMeaningful: (d) => d.day === day && Object.keys(d.rows).length > 0,
   });
@@ -144,6 +149,7 @@ export function CounterCloseForm({
     <div className="space-y-4" data-testid="counter-close">
       {draft.pending && (
         <DraftResumeBanner
+          origin={draft.pendingOrigin ?? 'mine'}
           savedAt={draft.pending.savedAt}
           summary={`Conteggio della chiusura di oggi · ${Object.keys(draft.pending.data.rows).length} prodotti`}
           openRow={draft.pending.openRow}

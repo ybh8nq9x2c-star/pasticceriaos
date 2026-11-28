@@ -8,7 +8,7 @@
 import type { Metadata } from 'next';
 import { listLinkableRecipes } from '@/modules/sales/service';
 import { getCustomerOrder } from '@/modules/customers/service';
-import { requireOrgId } from '@/modules/identity/service';
+import { requireSession } from '@/modules/identity/service';
 import { bookingDeliveryPassage, type PassageReceiptModel } from '@/lib/passage-receipt';
 import { RecordSaleForm, type InitialSaleLine } from './RecordSaleForm';
 
@@ -20,7 +20,8 @@ export default async function NewSalePage(
   }
 ) {
   const searchParams = await props.searchParams;
-  const [recipes, orgId] = await Promise.all([listLinkableRecipes(), requireOrgId()]);
+  const [recipes, session] = await Promise.all([listLinkableRecipes(), requireSession()]);
+  const orgId = session.organizationId;
 
   // Prefill dal ritiro (P0-C): best-effort — se l'ordine non è leggibile il
   // form resta usabile vuoto, mai un errore che blocca la vendita.
@@ -62,6 +63,7 @@ export default async function NewSalePage(
   return (
     <RecordSaleForm
       orgId={orgId}
+      userId={session.userId}
       originPassage={originPassage}
       draftScope={searchParams.ordine}
       initialNotes={initialNotes}

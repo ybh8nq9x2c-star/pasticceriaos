@@ -6,6 +6,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   draftStorageKey,
+  legacyDraftStorageKey,
+  parseDraftStorageKey,
   isCartDraft,
   isImportDraft,
   isMeaningfulCart,
@@ -29,9 +31,19 @@ const sale: SaleDraftData = {
 };
 
 describe('device-draft', () => {
-  it('chiave per tipo, organizzazione e contesto', () => {
-    expect(draftStorageKey('sale', 'org1')).toBe('bakeryos:draft:v1:sale:org1');
-    expect(draftStorageKey('cart', 'org1', 'conn9')).toBe('bakeryos:draft:v1:cart:org1:conn9');
+  it('chiave per tipo, organizzazione, utente e contesto (P3: v2 con utente)', () => {
+    expect(draftStorageKey('sale', 'org1', 'u1')).toBe('bakeryos:draft:v2:sale:org1:u1');
+    expect(draftStorageKey('cart', 'org1', 'u1', 'conn9')).toBe('bakeryos:draft:v2:cart:org1:u1:conn9');
+    // due utenti sullo stesso dispositivo non condividono la bozza
+    expect(draftStorageKey('sale', 'org1', 'u1')).not.toBe(draftStorageKey('sale', 'org1', 'u2'));
+    // la chiave V5 resta leggibile come legacy
+    expect(legacyDraftStorageKey('cart', 'org1', 'conn9')).toBe('bakeryos:draft:v1:cart:org1:conn9');
+  });
+
+  it('riconosce chiavi v2 e v1 (legacy, senza utente)', () => {
+    expect(parseDraftStorageKey('bakeryos:draft:v2:cart:org1:u1:conn9')).toEqual({ version: 2, kind: 'cart', orgId: 'org1', userId: 'u1', scope: 'conn9' });
+    expect(parseDraftStorageKey('bakeryos:draft:v1:sale:org1')).toEqual({ version: 1, kind: 'sale', orgId: 'org1', userId: null, scope: null });
+    expect(parseDraftStorageKey('bakeryos:activation-track:v1:org1')).toBeNull();
   });
 
   it('andata e ritorno con riga aperta e chiave di richiesta', () => {

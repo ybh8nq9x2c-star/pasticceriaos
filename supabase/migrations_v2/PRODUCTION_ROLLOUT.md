@@ -421,7 +421,7 @@ Nessun job da schedulare: la scadenza a 7 giorni è nella policy di lettura e ne
 Facoltativo, come manutenzione con il service role: `select public.purge_expired_work_drafts();`.
 Rollback: in fondo alla migration (prima ritirare l'app che usa le colonne). Test: `supabase/tests/work_drafts.test.sql`.
 
-## 13. Migration 074 — ruolo e tenant nei writer (Chiusura P0, P1)
+## 15. Migration 074 — ruolo e tenant nei writer (Chiusura P0, P1)
 
 `074_writer_role_tenant_guards.sql`: ridefinisce 10 writer con lo stesso corpo e la stessa firma, più
 `assert_org_writer()`, che fa rispondere al viewer con `P0050`. Aggiunge inoltre due guardie:
@@ -454,3 +454,30 @@ Rollback: in fondo alla migration (prima ritirare l'app che usa le colonne). Tes
 
   Nessun dato da ripristinare.
 - **Test:** `writer_role_tenant_guards.test.sql`.
+
+## 16. Migration 075 — bozze: lettura del payload al solo proprietario, slot, scadenza (Chiusura P0, P3)
+
+`075_work_drafts_owner_read_slots.sql`:
+- **Lettura:** i client leggono di `work_drafts` solo le colonne della coda, cioè id, org, proprietario, tipo, ambito,
+  riga aperta e orari. Il payload e la `request_key` li legge solo il proprietario, con `get_my_work_draft()`.
+- **Slot:** `save_work_draft` accetta al massimo 5 bozze aperte per proprietario.
+- **Scadenza:** una bozza scaduta è assente ovunque: in coda, alla riapertura e nel conteggio degli slot.
+
+- **Ordine:** 073 → 074 → 075, **tutte prima** del deploy dell'app del branch. L'app nuova legge la propria bozza con
+  `get_my_work_draft`; il codice di `main` non usa `work_drafts`.
+- **Post-check:**
+  ```sql
+  select has_column_privilege('authenticated', 'public.work_drafts', 'payload', 'select');   -- atteso false
+  select has_column_privilege('authenticated', 'public.work_drafts', 'open_row', 'select');  -- atteso true
+  ```
+- **Rollback:**
+  - `grant select on table work_drafts to authenticated`;
+  - `drop function public.get_my_work_draft(text, text)`;
+  - riapplicare `save_work_draft` dalla 073;
+  - insieme, rideployare un'app che legge la tabella direttamente.
+- **App (stesso deploy):**
+  - le bozze del dispositivo passano alla chiave `v2`, con l'utente. Le vecchie `v1` si propongono come «di origine
+    non verificabile» e passano alla `v2` solo se la persona le riprende;
+  - una lettura della bozza sul server fallita blocca il salvataggio della bozza, invece di sovrascriverla.
+- **Test:** `work_drafts.test.sql` §7; e2e H4f, H4g.
+

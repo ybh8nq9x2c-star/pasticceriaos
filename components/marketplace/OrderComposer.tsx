@@ -14,16 +14,19 @@ import { placeOrderAction } from '@/modules/marketplace/actions';
 import type { CatalogItem } from '@/modules/marketplace/types';
 import { DraftResumeBanner, DraftSavedNote } from '@/components/shared/DraftResume';
 import { useDeviceDraft } from '@/components/shared/useDeviceDraft';
-import { draftStorageKey, isCartDraft, isMeaningfulCart, type CartDraftData } from '@/lib/device-draft';
+import { draftStorageKey, legacyDraftStorageKey, isCartDraft, isMeaningfulCart, type CartDraftData } from '@/lib/device-draft';
 
 export function OrderComposer({
   orgId,
+  userId,
   connectionId,
   catalog,
   initialQty,
   fromDraftId,
 }: {
   orgId: string;
+  /** P3: la bozza del dispositivo è per utente. */
+  userId: string;
   connectionId: string;
   catalog: CatalogItem[];
   /** Prefill quantità (conversione bozza → ordine condiviso). */
@@ -37,7 +40,8 @@ export function OrderComposer({
   const [openItem, setOpenItem] = useState<string | null>(null);
   const draft = useDeviceDraft<CartDraftData>({
     kind: 'cart',
-    storageKey: draftStorageKey('cart', orgId, connectionId),
+    storageKey: draftStorageKey('cart', orgId, userId, connectionId),
+    legacyStorageKey: legacyDraftStorageKey('cart', orgId, connectionId),
     isData: isCartDraft,
     isMeaningful: isMeaningfulCart,
   });
@@ -82,6 +86,7 @@ export function OrderComposer({
     <form action={handleSubmit} className="space-y-4">
       {draft.pending && (
         <DraftResumeBanner
+          origin={draft.pendingOrigin ?? 'mine'}
           savedAt={draft.pending.savedAt}
           summary={`${Object.values(draft.pending.data.qty).filter((v) => (parseFloat(v.replace(',', '.')) || 0) > 0).length} prodotti con quantità`}
           openRow={draft.pending.openRow}
