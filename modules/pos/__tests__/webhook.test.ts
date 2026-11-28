@@ -51,7 +51,7 @@ describe('POST /api/webhooks/[provider] — binding per config (062)', () => {
     const res = await call(body, sign(body, keyA));
     expect(res.status).toBe(200);
     expect(ingest.ingestPosEvent).toHaveBeenCalledWith('ORG-A', expect.anything(), expect.anything());
-    expect(posRepo.markConfigVerified).toHaveBeenCalledWith(expect.anything(), 'CFG-A');
+    expect(posRepo.markConfigVerified).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ configId: 'CFG-A', organizationId: expect.any(String), secretVersion: expect.any(Number) }));
   });
 
   it('firma con la chiave di UN\'ALTRA config (stesso master) → 401, nessuna scrittura', async () => {

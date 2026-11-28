@@ -82,3 +82,4 @@
 075_work_drafts_owner_read_slots.sql
 076_price_events_integrity.sql
 077_counter_close_integrity.sql
+078_portal_confirm_atomic.sql

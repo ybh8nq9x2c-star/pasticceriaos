@@ -7,12 +7,14 @@
 // =============================================================================
 
 import 'server-only';
+import { z } from 'zod';
 import { verifySupplierToken, type SupplierTokenPayload } from '@/lib/supplier-token';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import type { OrderStatus, UnitOfMeasure, DocumentType } from '@/lib/database.types';
 import { prepareUpload } from '@/lib/upload-validation';
 import { classifyPortalError, type PortalAccessProblem } from './access';
+import { portalUploadSchema } from './schemas';
 
 export interface PortalContext extends SupplierTokenPayload {
   supplierName: string;
@@ -214,48 +216,29 @@ export async function getPortalOrder(token: string, orderId: string): Promise<{ 
   };
 }
 
-/** Il fornitore conferma l'ordine: status sent->confirmed + history + notifica bakery. */
+/**
+ * Il fornitore conferma l'ordine: sent → confirmed + storico + notifica, IN UNA
+ * TRANSAZIONE (P6, migration 078). Lo stato cambia solo se l'ordine è di questa
+ * pasticceria e di questo fornitore ed è ancora 'sent'; storico e notifica si
+ * scrivono solo se la riga è cambiata (doppio tap o due schede: la seconda
+ * conferma riceve «Ordine già confermato» e non duplica nulla).
+ */
 export async function portalConfirmOrder(token: string, orderId: string): Promise<void> {
   const ctx = await getPortalContext(token);
+  const id = z.string().uuid().safeParse(orderId);
+  if (!id.success) throw new NotFoundError('Ordine');
   const db = createAdminClient();
-
-  const { data: o, error } = await db
-    .from('purchase_orders')
-    .select('id, status')
-    .eq('id', orderId)
-    .eq('organization_id', ctx.organizationId)
-    .eq('supplier_id', ctx.supplierId)
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  if (!o) throw new NotFoundError('Ordine');
-  if (o.status !== 'sent') {
-    throw new BusinessRuleError(
-      o.status === 'confirmed' ? 'Ordine già confermato.' : 'L\'ordine non è in attesa di conferma.',
-    );
+  const { error } = await db.rpc('portal_confirm_order' as never, {
+    p_org: ctx.organizationId,
+    p_supplier: ctx.supplierId,
+    p_order: id.data,
+    p_supplier_name: ctx.supplierName,
+  } as never);
+  if (error) {
+    if (error.code === 'P0044') throw new NotFoundError('Ordine');
+    if (error.code === 'P0040') throw new BusinessRuleError(error.message);
+    throw new Error(error.message);
   }
-
-  const { error: upErr } = await db
-    .from('purchase_orders')
-    .update({ status: 'confirmed' })
-    .eq('id', orderId)
-    .eq('status', 'sent'); // guard ottimistico contro doppio click
-  if (upErr) throw new Error(upErr.message);
-
-  await db.from('order_status_history').insert({
-    purchase_order_id: orderId,
-    from_status: 'sent',
-    to_status: 'confirmed',
-    changed_by: null,
-    notes: `Confermato dal fornitore ${ctx.supplierName} via portale`,
-  });
-
-  await db.from('notifications').insert({
-    organization_id: ctx.organizationId,
-    type: 'info',
-    title: `${ctx.supplierName} ha confermato un ordine`,
-    message: `Ordine del ${new Date().toLocaleDateString('it-IT')} confermato dal portale fornitore.`,
-    href: `/orders/${orderId}`,
-  });
 }
 
 /** Il fornitore segnala un problema sull'ordine: history + notifica bakery. */
@@ -297,15 +280,23 @@ export async function portalReportIssue(token: string, orderId: string, message:
 export async function portalUploadDocument(
   token: string,
   orderId: string,
-  input: {
+  raw: {
     file: File | null;
-    documentType: 'delivery_note' | 'invoice';
-    documentNumber: string | null;
-    documentDate: string;
-    totalAmount: number | null;
+    documentType: unknown;
+    documentNumber: unknown;
+    documentDate: unknown;
+    totalAmount: unknown;
   },
 ): Promise<string> {
   const ctx = await getPortalContext(token);
+  // P6: metadati validati con Zod (tipo, numero, data reale e plausibile, importo di dominio).
+  const meta = portalUploadSchema.parse({
+    documentType: raw.documentType,
+    documentNumber: raw.documentNumber ?? null,
+    documentDate: raw.documentDate,
+    totalAmount: raw.totalAmount ?? null,
+  });
+  const input = { file: raw.file, ...meta };
   const db = createAdminClient();
 
   const { data: o, error } = await db

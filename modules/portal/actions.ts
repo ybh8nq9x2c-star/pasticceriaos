@@ -46,21 +46,14 @@ export async function portalUploadDocumentAction(
   formData: FormData,
 ): Promise<ActionState> {
   try {
-    const rawTotal = String(formData.get('totalAmount') ?? '').trim();
-    const docType = formData.get('documentType');
-    if (docType !== 'delivery_note' && docType !== 'invoice') {
-      return { status: 'error', error: 'Tipo documento non valido.' };
-    }
-    const documentDate = String(formData.get('documentDate') ?? '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(documentDate)) {
-      return { status: 'error', error: 'Data documento non valida.' };
-    }
+    // P6: valori grezzi; la validazione di dominio è lo schema Zod nel service.
+    const file = formData.get('file');
     await service.portalUploadDocument(token, orderId, {
-      file: formData.get('file') as File | null,
-      documentType: docType,
-      documentNumber: String(formData.get('documentNumber') ?? '').trim() || null,
-      documentDate,
-      totalAmount: rawTotal === '' ? null : parseFloat(rawTotal.replace(',', '.')),
+      file: file instanceof File ? file : null,
+      documentType: formData.get('documentType'),
+      documentNumber: formData.get('documentNumber')?.toString() ?? null,
+      documentDate: formData.get('documentDate')?.toString() ?? '',
+      totalAmount: formData.get('totalAmount')?.toString() ?? null,
     });
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };

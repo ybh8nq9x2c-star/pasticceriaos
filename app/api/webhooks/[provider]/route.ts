@@ -88,7 +88,7 @@ export async function POST(req: Request, props: { params: Promise<{ provider: st
   }
   if (!binding.verifiedAt) {
     // prova di possesso: prima ricevuta firmata col segreto di questa config
-    await posRepo.markConfigVerified(admin, binding.configId).catch((err: Error) =>
+    await posRepo.markConfigVerified(admin, binding).catch((err: Error) =>
       console.error('[pos-webhook] verified_at non aggiornato', { error: err.message }),
     );
   }

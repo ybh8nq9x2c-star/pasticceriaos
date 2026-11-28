@@ -515,7 +515,7 @@ Tra l'apply della 069 e il deploy dell'app nuova, quindi:
 3. **Backup** (§4): PITR attivo e timestamp UTC annotato subito prima della prima migration, più un `pg_dump` dello
    schema `public`.
 4. Applicare la catena **in quest'ordine, nella stessa sessione**: 066 → 067 → 068 → 069 → 070 → 071 → 072 → 073 →
-   074 → 075 → 076 → 077, con i pre/post-check di §10, §11, §13–§18.
+   074 → 075 → 076 → 077 → 078, con i pre/post-check di §10, §11, §13–§18, §20.
 5. **Edge function `expiry-alerts`** (§19): deploy *prima* dell'app, con il `CRON_SECRET` impostato.
 6. Deploy dell'app del branch (merge su `main`, o redeploy manuale), poi riattivare l'autodeploy.
 7. Verificare: il log di build mostra `ADR 010 … presente in 10 file`; modificare un prezzo di prova su un ingrediente
@@ -548,3 +548,24 @@ controprova che fallisce con la versione 069 del writer (`duplicate key … idx_
 - **Rollback:** riapplicare `close_counter_batch` dalla 072.
 - **Test:** `counter_close_integrity.test.sql`; `concurrency/counter_close_two_devices.sh`, con due sessioni reali e
   la controprova sulla 072 (doppio scarico).
+
+## 20. Migration 078 — conferma dal portale atomica (Chiusura P0, P6)
+
+`078_portal_confirm_atomic.sql`: nuova RPC `portal_confirm_order`, eseguibile **solo dal service role**.
+- **Cosa fa:** in una sola transazione porta l'ordine da `sent` a `confirmed`, filtrando per organizzazione e
+  fornitore, poi scrive storico e notifica **solo se la riga è cambiata**.
+- **Effetto:** una seconda conferma, per doppio tap o due schede, risponde «Ordine già confermato» e non duplica
+  storico né notifica.
+
+- **Ordine:** prima del deploy dell'app, che la chiama. Il codice di `main` non la usa, quindi è additiva.
+- **Post-check:**
+  ```sql
+  select has_function_privilege('authenticated', 'public.portal_confirm_order(uuid,uuid,uuid,text)', 'execute');  -- false
+  select has_function_privilege('service_role', 'public.portal_confirm_order(uuid,uuid,uuid,text)', 'execute');   -- true
+  ```
+- **Nello stesso deploy (solo app, nessuna migration):**
+  - l'upload dal portale valida i metadati con Zod: tipo, numero, data reale e plausibile, importo di dominio;
+  - la prova di possesso POS (`verified_at`) confronta anche organizzazione e versione del segreto.
+- **Rollback:** `drop function public.portal_confirm_order(uuid, uuid, uuid, text)` insieme al rideploy dell'app
+  precedente.
+- **Test:** `portal_confirm_atomic.test.sql`.

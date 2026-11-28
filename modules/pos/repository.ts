@@ -56,12 +56,23 @@ export async function resolvePosConfig(
   return null;
 }
 
-/** Prova di possesso: prima ricevuta firmata col segreto di questa config. */
-export async function markConfigVerified(client: SalesDb, configId: string): Promise<void> {
+/**
+ * Prova di possesso: prima ricevuta firmata col segreto di questa config.
+ * P6 (Chiusura P0): l'aggiornamento confronta anche organizzazione e versione del
+ * segreto risolte con la firma; se nel frattempo la config è stata ruotata (nuova
+ * versione) o è cambiata, non si marca verificata con una firma vecchia.
+ */
+export async function markConfigVerified(
+  client: SalesDb,
+  binding: { configId: string; organizationId: string; secretVersion: number },
+): Promise<void> {
   const { error } = await client
     .from('pos_configs')
     .update({ verified_at: new Date().toISOString() } as never)
-    .eq('id', configId)
+    .eq('id', binding.configId)
+    .eq('organization_id', binding.organizationId)
+    // secret_version (062) non è ancora nei tipi generati, come le altre colonne 062 qui sopra
+    .eq('secret_version' as never, binding.secretVersion as never)
     .is('verified_at', null);
   if (error) throw mapSupabaseError(error);
 }
