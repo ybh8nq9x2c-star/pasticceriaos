@@ -15,6 +15,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { newRequestKey, parseDraft, serializeDraft, type DeviceDraft, type DraftKind } from '@/lib/device-draft';
+import { draftSaveDecision } from '@/lib/draft-baseline';
 
 export interface DeviceDraftApi<T> {
   /** Bozza trovata all'apertura, in attesa di «Riparti» / «Scarta». */
@@ -96,14 +97,12 @@ export function useDeviceDraft<T>(opts: {
 
   const save = useCallback(
     (data: T, openRow: string | null = null) => {
-      if (!decided || !available) return;
-      const json = JSON.stringify(data);
-      if (baseline.current === null) {
-        baseline.current = json; // prima istantanea: com'era all'apertura
-        if (!saveInitial) return;
-      } else if (json === baseline.current && savedAt === null) {
-        return;
-      }
+      if (!available) return;
+      // Riferimento = form all'apertura, preso anche prima della decisione sulla
+      // bozza (lib/draft-baseline: prima la prima modifica andava persa).
+      const step = draftSaveDecision(baseline.current, JSON.stringify(data), { decided, saveInitial, savedAt });
+      baseline.current = step.baseline;
+      if (!step.save) return;
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
         try {

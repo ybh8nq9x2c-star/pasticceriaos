@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { newRequestKey, parseDraft, type DeviceDraft } from '@/lib/device-draft';
 import { saveWorkDraftAction, discardWorkDraftAction } from '@/modules/work-drafts/actions';
 import type { DeviceDraftApi } from './useDeviceDraft';
+import { draftSaveDecision } from '@/lib/draft-baseline';
 
 export interface ServerDraftSnapshot {
   payload: unknown;
@@ -127,17 +128,9 @@ export function useWorkDraft<T>(opts: {
 
   const save = useCallback(
     (data: T, openRow: string | null = null) => {
-      const json = JSON.stringify(data);
-      // Il riferimento è il form com'era all'apertura, preso al primo render anche
-      // prima di decidere sulla bozza: altrimenti la prima modifica diventerebbe il
-      // riferimento e non verrebbe salvata.
-      if (baseline.current === null) {
-        baseline.current = json;
-        if (!decided || !saveInitial) return;
-      } else {
-        if (!decided) return;
-        if (json === baseline.current && savedAt === null) return;
-      }
+      const step = draftSaveDecision(baseline.current, JSON.stringify(data), { decided, saveInitial, savedAt });
+      baseline.current = step.baseline;
+      if (!step.save) return;
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
         if (isMeaningful && !isMeaningful(data)) {

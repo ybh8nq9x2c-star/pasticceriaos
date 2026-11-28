@@ -1438,8 +1438,8 @@ non la vede né in coda né nel form; **H8b** il titolare la scarta e sparisce d
 
 **Difetto trovato e corretto:** nel nuovo hook la prima istantanea del form veniva presa dopo la decisione sulla
 bozza, quindi la prima modifica diventava il riferimento e non si salvava (H4b l'ha rilevato). Ora il riferimento è il
-form all'apertura. **Da verificare a parte:** `useDeviceDraft` (V5) ha lo stesso ordine di controlli; la vendita in
-bozza passa il suo e2e, ma il caso «prima modifica» va controllato per carrello e chiusura banco.
+form all'apertura. ~~**Da verificare a parte:** `useDeviceDraft` (V5) ha lo stesso ordine di controlli~~ → **verificato e
+corretto**, vedi «V5 — prima modifica della bozza» sotto.
 
 **Misure.** Ripresa a metà ricevimento da un **altro** dispositivo o da un collega: **1** interazione («Riprendi dalla
 riga», fuoco sulla riga); prima di questo ADR: non possibile. Ripresa del piano da un altro dispositivo: **2** (apri
@@ -1449,3 +1449,37 @@ riga», fuoco sulla riga); prima di questo ADR: non possibile. Ripresa del piano
 78 → 80 per H4b e H8b). Gate: `typecheck` ✓ · `lint` 0 errori ✓ · `test` **677/677** ✓ · `build` ✓ ·
 `scripts/db/local.sh all` **23 suite** ✓ · `package-lock.json` invariato. Stack fermato. Rollout: `PRODUCTION_ROLLOUT.md`
 §14 (073 prima del deploy dell'app).
+
+
+## V5 — prima modifica della bozza (verifica approvata dall'utente, 2026-11-28)
+
+**Esito: il difetto c'era**, nel hook V5 `useDeviceDraft` come nel nuovo `useWorkDraft`.
+
+- **Meccanismo.** Al primo render il hook non ha ancora deciso se proporre una bozza: `save` usciva **prima** di
+  prendere l'istantanea del form. Quando la decisione arrivava, l'effetto del form non ripartiva, perché le sue
+  dipendenze sono solo i dati. La **prima modifica** diventava così il riferimento e non veniva salvata; si salvava
+  solo dalla seconda in poi.
+- **Chi era esposto.** Vendita (`RecordSaleForm`) e carrello marketplace (`OrderComposer`): `save` non è nelle
+  dipendenze del loro effetto. La chiusura banco ha `save` tra le dipendenze ed era già coperta. La prenotazione
+  usa da `device-draft` solo la chiave di richiesta.
+- **Perché l'e2e V5 della vendita passava.** Il difetto era spesso mascherato dal focus: entrare in una riga cambia
+  la «riga aperta», l'effetto riparte e l'istantanea viene presa prima della modifica. Restava visibile quando il
+  primo gesto non cambiava il focus di una riga, per esempio scrivendo prima le note, o toccando «+» su iOS (il
+  tocco non dà il focus al pulsante). In quel caso, se si usciva dopo una sola modifica, la bozza non c'era.
+- **Correzione.** Regola unica in `lib/draft-baseline.ts` (`draftSaveDecision`), usata da entrambi i hook: il
+  riferimento è il form **all'apertura**, preso anche prima della decisione; finché c'è una bozza da riprendere non
+  si sovrascrive nulla.
+- **Test unitari.** `lib/__tests__/draft-baseline.test.ts`, 6 casi. Uno **riproduce** il difetto con la logica V5
+  copiata (la prima modifica non si salva) e uno lo verifica corretto. Gli altri coprono il form non toccato,
+  `saveInitial` (import), la bozza in attesa e il ritorno al valore iniziale.
+- **e2e (`95-faseH-s3.spec.ts`).** Una sola modifica, ricarica, la bozza c'è e si riprende:
+  - **H4c**: carrello, solo le note;
+  - **H4d**: vendita, solo le note;
+  - **H4e**: chiusura banco, un solo conteggio.
+
+  Fatti girare **contro il hook V5 originale**, ripristinato temporaneamente: **H4c fallisce** («Bozza salvata» non
+  compare) e, in modalità seriale, H4d e H4e non partono. Con la correzione passano tutti e tre.
+
+**Checkpoint** (`bash scripts/e2e/local.sh all`, da zero): **83 passati · 0 falliti · 2 saltati** (A8 ed E35, come
+prima; da 80 a 83 per H4c, H4d e H4e). Gate: `typecheck` ✓ · `lint` 0 errori ✓ · `test` **683/683** ✓ · `build` ✓ ·
+`package-lock.json` invariato · nessun SQL toccato. Stack fermato.

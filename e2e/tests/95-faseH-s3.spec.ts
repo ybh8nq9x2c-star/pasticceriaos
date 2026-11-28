@@ -16,6 +16,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 import { BAKERY_STATE, S3_PROFILES } from '../helpers/accounts';
 import { gotoTimed, hasHorizontalOverflow, note, snap } from '../helpers/audit';
+import { openMarketplaceComposer } from '../helpers/flows';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -187,6 +188,59 @@ test.describe('H · titolare', () => {
     await expect(mine.getByRole('link', { name: 'Riprendi' })).toBeVisible();
     await snap(p2, 'H4b-bozza-piano-secondo-dispositivo');
     await other.close();
+  });
+
+  // ── V5 «prima modifica»: UNA sola modifica, senza cambio di focus su una riga,
+  //    deve bastare a salvare la bozza del dispositivo (prima andava persa).
+  test('H4c · V5 carrello: una sola modifica (note), ricarica, la bozza c’è', async ({ page }) => {
+    await gotoTimed(page, '/marketplace/orders/new', 'carrello · prima modifica');
+    await openMarketplaceComposer(page);
+    await expect(page.getByTestId('draft-resume')).toHaveCount(0);
+    await page.getByLabel(/Note/).fill('Prima modifica E2E');
+    await expect(page.getByTestId('draft-saved-note')).toBeVisible({ timeout: 5_000 });
+    await page.reload();
+    const banner = page.getByTestId('draft-resume');
+    await expect(banner).toContainText('Bozza su questo dispositivo');
+    await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    await expect(page.getByLabel(/Note/)).toHaveValue('Prima modifica E2E');
+    // pulizia
+    await page.reload();
+    await page.getByTestId('draft-resume').getByRole('button', { name: 'Scarta' }).click();
+    await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    await expect(page.getByTestId('draft-resume')).toHaveCount(0);
+  });
+
+  test('H4d · V5 vendita: una sola modifica (note), ricarica, la bozza c’è', async ({ page }) => {
+    await gotoTimed(page, '/sales/new', 'vendita · prima modifica');
+    await expect(page.getByTestId('draft-resume')).toHaveCount(0);
+    await page.getByLabel('Note', { exact: true }).fill('Prima modifica vendita E2E');
+    await expect(page.getByTestId('draft-saved-note')).toBeVisible({ timeout: 5_000 });
+    await page.reload();
+    await expect(page.getByTestId('draft-resume')).toContainText('Bozza su questo dispositivo');
+    await page.getByTestId('draft-resume').getByRole('button', { name: 'Scarta' }).click();
+    await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    await expect(page.getByTestId('draft-resume')).toHaveCount(0);
+  });
+
+  test('H4e · V5 chiusura banco: un solo conteggio corretto, ricarica, la bozza c’è', async ({ page }) => {
+    const stocked = await ensureBancoStock(page);
+    test.skip(!stocked, 'nessuna ricetta per una produzione rapida: banco vuoto');
+    await page.goto('/banco/chiusura');
+    await expect(page.getByTestId('draft-resume')).toHaveCount(0);
+    const input = page.getByTestId('counter-row').first().getByLabel('Avanzati');
+    const v = Number(await input.inputValue());
+    await input.fill(String(v + 1));
+    await expect(page.getByText('Conteggio salvato su questo dispositivo')).toBeVisible();
+    await page.waitForTimeout(700); // debounce 400 ms
+    await page.reload();
+    const banner = page.getByTestId('draft-resume');
+    await expect(banner).toBeVisible();
+    await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    await expect(page.getByTestId('counter-row').first().getByLabel('Avanzati')).toHaveValue(String(v + 1));
+    await page.reload();
+    await page.getByTestId('draft-resume').getByRole('button', { name: 'Scarta' }).click();
+    await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    await expect(page.getByTestId('draft-resume')).toHaveCount(0);
   });
 });
 
