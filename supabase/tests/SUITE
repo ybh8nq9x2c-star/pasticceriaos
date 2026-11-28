@@ -28,3 +28,4 @@ writer_role_tenant_guards.test.sql
 price_register_integrity.test.sql
 counter_close_integrity.test.sql
 portal_confirm_atomic.test.sql
+notifications_dedup.test.sql

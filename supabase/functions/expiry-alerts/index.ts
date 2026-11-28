@@ -5,14 +5,20 @@
 //
 // Auth a strati:
 //   - deploy con verify_jwt=true → serve un JWT Supabase valido (il job pg_cron
-//     chiama con l'anon key)
-//   - se il secret CRON_SECRET è configurato nei Function Secrets, è richiesto
-//     anche l'header x-cron-secret (difesa in profondità)
+//     chiama con l'anon key, che è PUBBLICA: da sola non autorizza nulla);
+//   - P7 (Chiusura P0): CRON_SECRET è OBBLIGATORIO (≥ 32 caratteri). Senza, la
+//     funzione risponde 500 e non scrive nulla; con, pretende l'header
+//     x-cron-secret uguale (confronto a tempo costante). Deploy: scripts/deploy/
+//     expiry-alerts.sh rifiuta di pubblicare se il secret non è impostato.
+// Idempotenza: una notifica per org e giorno con INSERT-FIRST sulla chiave
+// `dedup_key` (indice univoco, migration 079): due avvii simultanei non
+// duplicano notifica né email (l'email parte solo per chi ha inserito).
 // Email: Resend via HTTP. Se RESEND_API_KEY manca, l'email viene SALTATA e la
 // risposta lo dichiara — niente finti successi.
 // =============================================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { checkCronSecret, expiryDedupKey } from '../_shared/cron-auth.ts';
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -29,9 +35,13 @@ interface ExpiringRow {
 }
 
 Deno.serve(async (req: Request) => {
-  // Difesa in profondità: se CRON_SECRET è configurato, pretendilo.
-  const cronSecret = Deno.env.get('CRON_SECRET');
-  if (cronSecret && req.headers.get('x-cron-secret') !== cronSecret) {
+  // P7: fail-closed. Senza segreto configurato nessun effetto, mai.
+  const auth = checkCronSecret(Deno.env.get('CRON_SECRET'), req.headers.get('x-cron-secret'));
+  if (auth === 'misconfigured') {
+    console.error('[expiry-alerts] CRON_SECRET mancante o troppo corto: nessuna esecuzione');
+    return new Response('Server misconfigured', { status: 500 });
+  }
+  if (auth !== 'ok') {
     return new Response('Unauthorized', { status: 401 });
   }
 
@@ -61,9 +71,6 @@ Deno.serve(async (req: Request) => {
     return acc;
   }, {} as Record<string, ExpiringRow[]>);
 
-  const todayStart = new Date();
-  todayStart.setUTCHours(0, 0, 0, 0);
-
   let notified = 0;
   let emailed = 0;
   let dedupSkipped = 0;
@@ -71,19 +78,6 @@ Deno.serve(async (req: Request) => {
   const appUrl = Deno.env.get('NEXT_PUBLIC_APP_URL') ?? '';
 
   for (const [orgId, batches] of Object.entries(byOrg)) {
-    // Idempotenza giornaliera: una sola notifica scadenze per org al giorno.
-    const { data: existing } = await supabase
-      .from('notifications')
-      .select('id')
-      .eq('organization_id', orgId)
-      .like('title', 'Scadenze ingredienti%')
-      .gte('created_at', todayStart.toISOString())
-      .limit(1);
-    if (existing && existing.length > 0) {
-      dedupSkipped++;
-      continue;
-    }
-
     // Partiziona scaduti vs in scadenza: titolo e tempo verbale devono dire il
     // vero (un lotto scaduto ieri NON è "entro 3 giorni").
     const expired = batches.filter((b) => b.expiry_date < todayIso);
@@ -93,8 +87,11 @@ Deno.serve(async (req: Request) => {
     if (expired.length > 0) titleParts.push(`${expired.length} già scadut${expired.length === 1 ? 'o' : 'i'}`);
     if (upcoming.length > 0) titleParts.push(`${upcoming.length} entro 3 giorni`);
 
-    await supabase.from('notifications').insert({
+    // P7: INSERT-FIRST. La chiave (org, giorno) è unica (079): il secondo avvio
+    // simultaneo non inserisce e non manda l'email.
+    const { data: inserted, error: insErr } = await supabase.from('notifications').upsert({
       organization_id: orgId,
+      dedup_key: expiryDedupKey(todayIso),
       type: expired.length > 0 ? 'error' : 'warn',
       title: `Scadenze ingredienti: ${titleParts.join(' · ')}`,
       message: batches
@@ -105,7 +102,14 @@ Deno.serve(async (req: Request) => {
         .join('\n'),
       // UX-21: link profondo — con lotti già scaduti si apre la coda «verifica».
       href: expired.length > 0 ? '/inventory/batches#scaduti' : '/inventory/batches',
-    });
+    }, { onConflict: 'organization_id,dedup_key', ignoreDuplicates: true }).select('id');
+    if (insErr) {
+      return new Response(JSON.stringify({ error: insErr.message, notified, emailed, dedupSkipped }), { status: 500 });
+    }
+    if (!inserted || inserted.length === 0) {
+      dedupSkipped++;
+      continue;
+    }
     notified++;
 
     // Email all'indirizzo dell'organizzazione (campo reale organizations.email).

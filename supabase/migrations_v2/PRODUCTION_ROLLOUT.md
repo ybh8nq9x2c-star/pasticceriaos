@@ -515,7 +515,7 @@ Tra l'apply della 069 e il deploy dell'app nuova, quindi:
 3. **Backup** (§4): PITR attivo e timestamp UTC annotato subito prima della prima migration, più un `pg_dump` dello
    schema `public`.
 4. Applicare la catena **in quest'ordine, nella stessa sessione**: 066 → 067 → 068 → 069 → 070 → 071 → 072 → 073 →
-   074 → 075 → 076 → 077 → 078, con i pre/post-check di §10, §11, §13–§18, §20.
+   074 → 075 → 076 → 077 → 078 → 079, con i pre/post-check di §10, §11, §13–§20.
 5. **Edge function `expiry-alerts`** (§19): deploy *prima* dell'app, con il `CRON_SECRET` impostato.
 6. Deploy dell'app del branch (merge su `main`, o redeploy manuale), poi riattivare l'autodeploy.
 7. Verificare: il log di build mostra `ADR 010 … presente in 10 file`; modificare un prezzo di prova su un ingrediente
@@ -569,3 +569,41 @@ controprova che fallisce con la versione 069 del writer (`duplicate key … idx_
 - **Rollback:** `drop function public.portal_confirm_order(uuid, uuid, uuid, text)` insieme al rideploy dell'app
   precedente.
 - **Test:** `portal_confirm_atomic.test.sql`.
+
+## 19. Edge Function `expiry-alerts` e migration 079 (Chiusura P0, P7)
+
+**Cosa cambia:**
+- **Segreto obbligatorio:** la funzione è fail-closed. `CRON_SECRET` è obbligatorio, di almeno 32 caratteri; senza,
+  risponde 500 e non scrive nulla. Prima, senza segreto, bastava il JWT del gateway, anche l'anon key pubblica, per
+  innescare notifiche ed email su tutte le organizzazioni.
+- **Deduplica insert-first:** `notifications.dedup_key` con il vincolo univoco `(organization_id, dedup_key)` della
+  079. Due avvii simultanei non duplicano né la notifica né l'email.
+
+**Ordine:** 079 (con la catena) → secret → deploy della funzione → app.
+1. Applicare la 079. È additiva: colonna nullable più vincolo; le notifiche esistenti hanno `dedup_key` NULL.
+2. Impostare il secret e controllare che coincida con il Vault della 034/071, **senza stampare i valori**:
+   ```bash
+   supabase secrets set CRON_SECRET=<valore del Vault expiry_alerts_cron_secret> --project-ref <ref>
+   ```
+   ```sql
+   -- read-only, confronto senza esporre il valore: lunghezza ≥ 32
+   select length(decrypted_secret) >= 32 from vault.decrypted_secrets where name = 'expiry_alerts_cron_secret';
+   ```
+   Se il Vault ha ancora il placeholder della 034 (`<CRON_SECRET — …>`), generare un valore nuovo e aggiornare **sia**
+   il Vault (`vault.update_secret`) **sia** il Function Secret.
+3. Deploy: `SUPABASE_PROJECT_REF=<ref> bash scripts/deploy/expiry-alerts.sh`. Lo script rifiuta di pubblicare se
+   `CRON_SECRET` non è tra i secret.
+4. Verifica in staging, con valori redatti:
+   - chiamata senza `x-cron-secret`: atteso 401;
+   - chiamata dal job: atteso 200 con `notified` e `dedupSkipped`;
+   - seconda chiamata nello stesso giorno: atteso `notified: 0`.
+
+**Rollback:**
+- ridistribuire la versione precedente della funzione;
+- la 079 si toglie con `alter table notifications drop constraint notifications_org_dedup_key_uq, drop constraint
+  notifications_dedup_key_len, drop column dedup_key`.
+
+**Limite della verifica locale:**
+- Deno non è installato, e lo stack e2e locale non avvia l'edge runtime: la funzione **non è stata eseguita** qui.
+- Sono testate l'autorizzazione (`lib/__tests__/cron-auth.test.ts`) e la deduplica (`notifications_dedup.test.sql`).
+- L'esecuzione reale è tra le verifiche di staging (passo 4).
