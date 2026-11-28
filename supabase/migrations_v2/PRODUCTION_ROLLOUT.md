@@ -689,3 +689,22 @@ per organizzazione, `dedup_key` compresa. Ora, come la 058 per `inventory_levels
 - **Rollback:** in fondo alla migration.
 - **Test:** `notifications_client_guard.test.sql`, a ruolo `authenticated`, con controfattuale a guardia spenta
   (la chiave cambia e il job duplica la notifica del giorno).
+
+### 21.4 Migration 083 — chiusura banco da una sola lettura (P5)
+
+`083_counter_close_snapshot.sql`: vista `v_counter_close_snapshot` (security_invoker) con la rimanenza del giorno
+(063) e il saldo di `finished_goods_levels` **nella stessa riga**. La schermata di chiusura la legge con una sola
+query: la quantità proposta al conteggio e il saldo atteso mandato alla 077 vengono dallo stesso istante.
+
+- **App (stesso deploy):** il saldo atteso viaggia con il conteggio e si salva nella bozza del dispositivo. Alla
+  ripresa, se il banco è cambiato, la riga chiede «Ho ricontrollato» (o una correzione del conteggio) prima di
+  confermare. Le bozze di prima, senza saldo, vanno riviste allo stesso modo.
+- **Ordine:** dopo la 082, prima dell’app. Additiva (solo una vista).
+- **Post-check:**
+  ```sql
+  select has_table_privilege('authenticated', 'public.v_counter_close_snapshot', 'select');  -- true
+  select has_table_privilege('anon', 'public.v_counter_close_snapshot', 'select');           -- false
+  ```
+- **Rollback:** `drop view public.v_counter_close_snapshot`, insieme al rideploy dell'app precedente.
+- **Test:** `counter_close_snapshot.test.sql` (movimento tra lettura e conferma, con controfattuale a due letture);
+  unit `lib/__tests__/counter-close.test.ts` (ripresa di una bozza); e2e H4e2.

@@ -136,6 +136,28 @@ export async function listFinishedGoodsTheoretical(
   return ((data ?? []) as unknown as FinishedGoodViewRow[]).map(toFinishedGoodTheoretical);
 }
 
+/**
+ * P5 round 2 (083): rimanenza del giorno e saldo della proiezione in UNA lettura
+ * (stessa riga, stesso snapshot) per la chiusura banco.
+ */
+export async function listCounterCloseSnapshot(
+  orgId: string,
+  businessDate: string,
+): Promise<(FinishedGoodTheoretical & { balance: number })[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('v_counter_close_snapshot' as never)
+    .select('sellable_product_id, product_name, produced_qty, sold_qty, wasted_qty, remaining_theoretical, opening_qty, balance' as never)
+    .eq('organization_id' as never, orgId as never)
+    .eq('business_date' as never, businessDate as never)
+    .order('remaining_theoretical' as never, { ascending: true });
+  if (error) throw mapSupabaseError(error);
+  return ((data ?? []) as unknown as (FinishedGoodViewRow & { balance: number | string | null })[]).map((r) => ({
+    ...toFinishedGoodTheoretical(r),
+    balance: Number(r.balance ?? 0),
+  }));
+}
+
 // ---------------------------------------------------------------------------
 // Stock completo
 // ---------------------------------------------------------------------------

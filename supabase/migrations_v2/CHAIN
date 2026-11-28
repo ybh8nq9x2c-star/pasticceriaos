@@ -87,3 +87,4 @@
 080_posted_rows_identity_guards.sql
 081_work_drafts_write_order.sql
 082_notifications_client_guard.sql
+083_counter_close_snapshot.sql

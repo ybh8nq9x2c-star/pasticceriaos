@@ -253,6 +253,42 @@ test.describe('H · titolare', () => {
     await page.getByRole('button', { name: 'Sì, scarta' }).click();
     await expect(page.getByTestId('draft-resume')).toHaveCount(0);
   });
+
+  test('H4e2 · P5 r2: bozza della chiusura ripresa dopo un movimento → riga da rivedere, la conferma non parte', async ({ page }) => {
+    const stocked = await ensureBancoStock(page);
+    test.skip(!stocked, 'nessuna ricetta per una produzione rapida: banco vuoto');
+    await page.goto('/banco/chiusura');
+    const row = page.getByTestId('counter-row').first();
+    const recipe = (await row.getAttribute('data-recipe'))!;
+    const input = row.getByLabel('Avanzati');
+    const v = Number(await input.inputValue());
+    await input.fill(String(Math.max(0, v - 1)));
+    await expect(page.getByText('Conteggio salvato su questo dispositivo')).toBeVisible();
+    await page.waitForTimeout(700); // debounce 400 ms
+
+    // il banco cambia dopo il conteggio salvato: un'altra infornata dello stesso prodotto
+    await page.goto(`/production/quick?recipe=${recipe}`);
+    await page.getByRole('button', { name: 'Conferma scarico e aggiorna magazzino' }).click();
+    await page.waitForURL((u) => !u.search.includes('recipe='), { timeout: 45_000 }).catch(() => undefined);
+
+    await page.goto('/banco/chiusura');
+    await page.getByTestId('draft-resume').getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    const same = page.locator(`[data-testid="counter-row"][data-recipe="${recipe}"]`);
+    await expect(same.getByLabel('Avanzati')).toHaveValue(String(Math.max(0, v - 1)));
+    await expect(same.getByTestId('counter-row-stale')).toBeVisible();
+    // la conferma non parte con il saldo vecchio né con quello nuovo senza revisione
+    await page.getByTestId('counter-close-submit').click();
+    await expect(page.getByRole('alert')).toContainText('Ricontrolla prima');
+    await expect(page.getByTestId('counter-row-outcome')).toHaveCount(0);
+    // revisione esplicita: la riga torna confermabile
+    await same.getByRole('button', { name: 'Ho ricontrollato: il conteggio è giusto' }).click();
+    await expect(same.getByTestId('counter-row-stale')).toHaveCount(0);
+    // pulizia senza scaricare: il banco serve ai test successivi
+    await page.reload();
+    await page.getByTestId('draft-resume').getByRole('button', { name: 'Scarta' }).click();
+    await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    await expect(page.getByTestId('draft-resume')).toHaveCount(0);
+  });
 });
 
 

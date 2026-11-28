@@ -105,6 +105,12 @@ export async function getTodayFinishedGoodsTheoreticalSummary(): Promise<Finishe
   return getFinishedGoodsTheoretical();
 }
 
+/** P5 round 2 (083): chiusura banco — quantità proposta e saldo atteso dalla stessa lettura. */
+export async function getCounterCloseSnapshot(): Promise<(FinishedGoodTheoretical & { balance: number })[]> {
+  const orgId = await requireOrgId();
+  return repo.listCounterCloseSnapshot(orgId, todayISODate());
+}
+
 // ---------------------------------------------------------------------------
 // Supplier — KPI e analytics derivati dagli ordini marketplace REALI.
 // Guard: solo org con account_type = 'supplier'.

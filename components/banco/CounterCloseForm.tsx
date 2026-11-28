@@ -12,6 +12,10 @@
 //     chiave (072: nessun secondo scarico);
 //   * bozza su QUESTO dispositivo (interruzione e ripresa): conteggi e chiavi
 //     restano dopo una telefonata o un cambio di schermata.
+//   * P5 round 2: il saldo atteso (077) viaggia CON il conteggio. Si legge con la
+//     quantità proposta (una sola lettura, 083), si salva nella bozza e si cambia
+//     solo con una revisione («Ho ricontrollato» o una correzione del conteggio).
+//     Alla ripresa, se il banco è cambiato, la riga va rivista prima di confermare.
 // I prodotti non selezionati restano a banco e passano come riporto a domani.
 // =============================================================================
 
@@ -29,9 +33,14 @@ import {
 } from '@/lib/device-draft';
 import {
   COUNTER_OUTCOME_COPY,
+  counterCloseLines,
   counterCloseSummary,
+  initialCounterRows,
   parseCount,
+  resumeCounterRows,
+  reviewCounterRow,
   type CounterOutcomeStatus,
+  type CounterRow,
 } from '@/lib/counter-close';
 import { cn } from '@/lib/utils';
 
@@ -41,19 +50,11 @@ export interface CounterProduct {
   /** Registrato a banco oggi (riporto + prodotto − venduto − scartato). */
   registered: number;
   openingQty: number;
-  /** P5 (077): saldo della proiezione quando la pagina è stata letta («saldo visto»). */
+  /** P5 (077): saldo della proiezione, letto nella STESSA riga di `registered` (083). */
   balance: number;
 }
 
-type Row = { include: boolean; qty: string; key: string };
-
-function initialRows(products: CounterProduct[]): Record<string, Row> {
-  const out: Record<string, Row> = {};
-  for (const p of products) {
-    out[p.recipeId] = { include: p.registered > 0, qty: String(Math.max(0, p.registered)), key: newRequestKey() };
-  }
-  return out;
-}
+type Row = CounterRow;
 
 export function CounterCloseForm({
   orgId,
@@ -72,7 +73,9 @@ export function CounterCloseForm({
   // Elenco fissato all'apertura: dopo la conferma il server ricarica la pagina e i
   // prodotti scaricati a zero uscirebbero dalla lista, portandosi via il loro esito.
   const [products] = useState<CounterProduct[]>(initialProducts);
-  const [rows, setRows] = useState<Record<string, Row>>(() => initialRows(products));
+  const [rows, setRows] = useState<Record<string, Row>>(() => initialCounterRows(products, newRequestKey));
+  /** Righe riprese da una bozza su un banco che nel frattempo è cambiato: da rivedere. */
+  const [stale, setStale] = useState<string[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, { status: CounterOutcomeStatus; message: string | null }>>({});
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -98,11 +101,17 @@ export function CounterCloseForm({
   function resume() {
     const d = draft.resume();
     if (!d || d.data.day !== day) return;
-    setRows((cur) => {
-      const next = { ...cur };
-      for (const [id, r] of Object.entries(d.data.rows)) if (next[id]) next[id] = r;
-      return next;
-    });
+    // quantità, chiave e saldo atteso dalla bozza; mai il saldo della nuova apertura
+    const r = resumeCounterRows(products, rows, d.data.rows);
+    setRows(r.rows);
+    setStale(r.stale);
+  }
+
+  function review(id: string) {
+    const p = products.find((x) => x.recipeId === id);
+    if (!p) return;
+    setRows((r) => ({ ...r, [id]: reviewCounterRow(r[id], p) }));
+    setStale((s) => s.filter((x) => x !== id));
   }
 
   const summary = useMemo(() => counterCloseSummary(products, rows), [products, rows]);
@@ -115,12 +124,14 @@ export function CounterCloseForm({
 
   function send(ids: string[]) {
     setError(null);
-    const balanceOf = (id: string) => products.find((p) => p.recipeId === id)?.balance ?? 0;
-    const lines = ids.map((id) => ({
-      key: rows[id].key, recipeId: id, quantity: parseCount(rows[id].qty) ?? -1, expectedBalance: balanceOf(id),
-    }));
+    const built = counterCloseLines(ids, rows, stale);
+    if (!built.ok) {
+      const names = built.needReview.map((id) => products.find((p) => p.recipeId === id)?.name ?? id).join(', ');
+      setError(`Ricontrolla prima ${names}: il banco è cambiato dal conteggio salvato.`);
+      return;
+    }
     const fd = new FormData();
-    fd.set('lines', JSON.stringify(lines));
+    fd.set('lines', JSON.stringify(built.lines));
     startTransition(async () => {
       const res: CloseCounterState = await closeCounterAction(fd);
       if (res.status === 'error') {
@@ -196,6 +207,23 @@ export function CounterCloseForm({
                   Registrati <span className="font-mono tnum">{p.registered}</span> pz
                   {p.openingQty !== 0 && <> (con riporto da ieri <span className="font-mono tnum">{p.openingQty}</span>)</>}
                 </p>
+                {stale.includes(p.recipeId) && !out && (
+                  <div className="mt-1 space-y-1" data-testid="counter-row-stale">
+                    <p className="text-xs font-semibold text-warning-strong">
+                      Il banco è cambiato dal conteggio salvato: {typeof row.balance === 'number'
+                        ? <>al conteggio <span className="font-mono tnum">{row.balance}</span>, ora <span className="font-mono tnum">{p.balance}</span>.</>
+                        : <>ora <span className="font-mono tnum">{p.balance}</span>.</>}{' '}
+                      Ricontrolla prima di confermare.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => review(p.recipeId)}
+                      className="min-h-[44px] rounded-lg border border-border px-3 text-xs font-semibold text-ink hover:bg-surface-3"
+                    >
+                      Ho ricontrollato: il conteggio è giusto
+                    </button>
+                  </div>
+                )}
                 {out && (
                   <p
                     data-testid="counter-row-outcome"
@@ -214,7 +242,11 @@ export function CounterCloseForm({
                   inputMode="numeric"
                   disabled={!row.include || !!locked}
                   aria-invalid={invalid || undefined}
-                  onChange={(e) => setRow(p.recipeId, { qty: e.target.value })}
+                  onChange={(e) => {
+                    // correggere il conteggio è una revisione: vale sul banco letto ora
+                    setRow(p.recipeId, { qty: e.target.value, balance: p.balance });
+                    setStale((st) => st.filter((x) => x !== p.recipeId));
+                  }}
                   className={cn(
                     'h-12 w-20 rounded-xl border bg-surface-2 px-3 text-right font-mono text-md text-ink tnum',
                     invalid ? 'border-danger' : 'border-border',
