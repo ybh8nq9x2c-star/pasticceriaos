@@ -121,6 +121,28 @@ export const recordFinishedGoodsWasteSchema = z.object({
   note: z.string().trim().max(300).optional().or(z.literal('')),
 });
 
+/**
+ * V7 — chiusura banco multi-prodotto (072). Una riga per prodotto incluso:
+ * chiave stabile (riprova senza doppioni), ricetta, pezzi avanzati ≥ 0
+ * (0 = «nessuno scarto», nessun movimento). Massimo 200 righe.
+ */
+export const closeCounterSchema = z.object({
+  lines: z
+    .array(
+      z.object({
+        key: z.string().uuid('Riga non valida'),
+        recipeId: z.string().uuid('Prodotto non valido'),
+        quantity: z
+          .union([z.string(), z.number()])
+          .transform((v) => (typeof v === 'number' ? v : parseFloat(v.replace(',', '.'))))
+          .pipe(z.number().min(0, 'Gli avanzati non possono essere negativi').max(100_000, 'Quantità fuori range')),
+      }),
+    )
+    .min(1, 'Seleziona almeno un prodotto')
+    .max(200, 'Troppi prodotti in una chiusura'),
+});
+export type CloseCounterInput = z.infer<typeof closeCounterSchema>;
+
 export type CreateMovementInput  = z.infer<typeof createMovementSchema>;
 export type UpdateThresholdInput = z.infer<typeof updateThresholdSchema>;
 export type AdjustStockInput     = z.infer<typeof adjustStockSchema>;

@@ -835,7 +835,7 @@ osservata con utenti o nel browser.
 | **V4** provenienza del numero | **fatto** + ADR 007 (069) | `44d73c1`, `feat(ADR-007)` | fonte apribile dei movimenti, origine del prezzo **dal registro prezzi** (fattura, a mano, ricezione, non registrata) con storico dagli eventi, drill-down, export CSV; verifica fattura senza conversione di unità chiusa | «ultimo prezzo» di Analisi nell'unità della riga d'ordine; link ricevimento → documento |
 | **V5** ricevuta di passaggio | **fatto** | `178aa15` | preflight produzione, FEFO senza scaduti (066), bozze su dispositivo, chiave di richiesta (067, ADR 008), ricevute vendita/prenotazione/piano/ricevimento, link al singolo ordine nell'email | `v_ingredient_requirements` con fattore 1; bozze server con proprietario (V7) |
 | **V6** prima ricetta con costo | **fatto** | `fix(V6)` (questo) | traguardo «so quanto costa una porzione», «Completa il costo», revisione import con esito verso il costo, checklist per traccia, costo incompleto dichiarato | traccia per org (solo con ADR). Un prezzo dato in «Completa il costo» è ora un evento «inserito a mano da te» (ADR 007, 069) |
-| **V7** S3 redesign | **bloccato** | — | — | **firm-off dei wireframe S3** (coda «Da riprendere» con proprietario, scheda risposta, chiusura multi-prodotto) |
+| **V7** S3 redesign | **fatto** (2026-11-28) | `fix(V7)` | contesto come preferenza di vista, Oggi per persona/momento, fonte+orario su ogni sezione, coda «Da riprendere» con proprietario, chiusura banco multi-prodotto (072), vendita rapida, Magazzino toggle + «Contati oggi», Ricevi a tre colonne, UX-25 | ADR 011 proposto (bozze server, nomi, visibilità coda); vedi § «V7 — Redesign S3» |
 | **V8** pilota LLM | **bloccato** | — | — | **decisione dell'utente**; prerequisito V3 soddisfatto |
 
 ### T1–T12: stima attuale, target, delta
@@ -844,12 +844,12 @@ osservata con utenti o nel browser.
 
 | Compito | Audit | Ora | Target | Δ | Fonte e note |
 |---|---|---|---|---|---|
-| **T1** vendita manuale di 3 prodotti (da Oggi) | 9 mobile / 8 desktop | **9 / 8** (non rimisurato) | ≤5 | **+4 / +3** | V5 aggiunge bozza e ricevuta, non riduce i passi. Il Banco con prodotti frequenti è S3 → V7 |
+| **T1** vendita manuale di 3 prodotti (da Oggi) | 9 mobile / 8 desktop | **4** (vista Banco) / **5** (altre viste) | ≤5 | **0** ✓ | V7 vendita rapida dai prodotti a banco; fuori banco resta 9/8 |
 | **T2** da ordine, 4 righe, 2 parziali, un lotto | 13 | **8** | ≤8 | **0** ✓ | V2 |
 | **T3** DDT PDF con una correzione | 7 | **5** | ≤5 | **0** ✓ | V2 |
 | **T4** completa un piano di 3 ricette | 3 | **3** | ≤3 | **0** ✓ | V5, ora con preflight e ricevuta |
 | **T5** seconda produzione rapida | n.d. (bloccata) | **3** | ≤3 | **0** ✓ | 063 + V5 |
-| **T6** invenduto di 2 prodotti | 4 (5 dal link serale) | **4 / 5** (non rimisurato) | ≤3 | **+1 / +2** | chiusura multi-prodotto = S3 → V7 |
+| **T6** invenduto di 2 prodotti | 4 (5 dal link serale) | **2** (conteggi = registrato) / **3** (una correzione) | ≤3 | **0** ✓ | V7 chiusura multi-prodotto (072) |
 | **T7** ordine email con 1 riga | 7 | **7** | ≤5 | **+2** | riepilogo inline «Salva e invia» non fatto |
 | **T8** ordine marketplace da catalogo | 5 | **5**, durevole su dispositivo | ≤4 | **+1** | ricerca SKU nel composer non fatta |
 | **T9** torta per sabato | 6 | **6**, con ricevuta e chiave | ≤5 | **+1** | intervallo di ritiro non fatto |
@@ -882,6 +882,7 @@ Target raggiunti nel conteggio statico: **T2, T3, T4, T5, T10, T11 (condizionato
 | [006](docs/adr/006-receipt-lot-lines-per-order-line.md) | Righe lotto per riga d'ordine | **approvato e implementato** (068) |
 | [007](docs/adr/007-price-origin.md) | Origine del prezzo dell'ingrediente | **approvato e implementato (opzione B, migration 069)**: registro prezzi append-only, prezzo da fattura **proposto** (l'utente applica) |
 | [008](docs/adr/008-request-key-plan-booking.md) | Chiave di richiesta piano/prenotazione | **approvato dall'utente il 2026-11-27**, implementato in V5 (067) |
+| [011](docs/adr/011-server-drafts-owner-queue.md) | Bozze sul server con proprietario e visibilità della coda | **proposto** (V7), non implementato |
 
 ### Decisioni pendenti per l'utente
 
@@ -1316,3 +1317,97 @@ senza nuove dipendenze, applicato da `postinstall`.
 **Checkpoint pre-V7 verde**, con B1 e B2 corretti alla causa e non solo nascosti. I saltati sono A8 ed E35,
 precondizioni del seed già descritte sopra. **V7 può ripartire.** Resta da pianificare l'opzione B: l'upgrade a
 Next 16.4.x con la rimozione della patch, insieme all'upgrade di piattaforma.
+
+---
+
+## V7 — Redesign S3 (2026-11-28)
+
+Branch `security/audit-2026-11`, non pushato. Wireframe approvati copiati in `docs/ux/s3-wireframes/` (7 tavole +
+`canvas.json`). Note vincolanti del firm-off rispettate: (1) contesto = preferenza di vista, (2) fonte + orario su
+ogni sezione con dati, (3) toggle «Materie prime / Banco» con «Contati oggi» e tablet 768 px. UX-25 tutto dentro.
+Una migration (**072**), un ADR **proposto** (**011**, fermato lì il lavoro sul punto di dominio).
+
+### Cosa è fatto
+
+| Area | Esito | Evidenza |
+|---|---|---|
+| Cambio contesto (Ruoli) | **fatto** | `lib/work-context.ts` (puro, 4 test): Laboratorio / Banco / Titolare, cookie `bakeryos_vista_v1` = `<org>:<contesto>` (un'altra org sullo stesso browser usa il default), default per ruolo (baker → Laboratorio; owner e viewer → Titolare), momento mattino/servizio/sera (Roma, soglia serale = `close-day`). `setWorkContextAction` valida con Zod e scrive solo il cookie. `components/today/ContextSwitcher.tsx` con il testo della tavola («Cambia solo cosa vedi per primo. Cosa puoi fare dipende dal tuo ruolo…»). **Nessuna UI di ruoli, nessun permesso nuovo**: un viewer che sceglie «Banco» vede i gesti disabilitati e il server li rifiuta comunque (service + RLS/RPC) |
+| Oggi per persona e momento | **fatto** | `app/(main)/dashboard/page.tsx` riscritta: stesse letture, ora con `settleSources` (nome umano per fonte). In testa «Da riprendere» e «prossima cosa» (`lib/today-plan.nextThing`, 6 test), poi le sezioni del contesto: **Laboratorio** (ricevi la consegna attesa con l'ordine precompilato, produzione da confermare, situazione, attenzione, ordini, scorte, attività); **Banco** (vendita rapida, rimanenze, agenda dei ritiri); **Titolare** desktop a tre colonne come la tavola (coda · agenda «Ora / Cosa / Stato / Azione» · segnali e attività con controllo notturno) + KPI. Agenda senza orari inventati: consegne «oggi», ritiri con la loro ora, chiusura «stasera» (`buildAgenda`). «Chiudi la giornata» porta ora alla chiusura multi-prodotto |
+| Fonte + orario ovunque (nota 2) | **fatto** | `lib/source-status.ts` (puro, 4 test) + `components/ui/SourceStamp.tsx`: «Dati letti alle 07:43» oppure «Fonte non disponibile: lotti · tentativo delle 07:43 · Riprova». Applicato a ogni sezione di Oggi, Banco, Chiusura, Magazzino (materie e banco), «Contati oggi», scheda risposta, coda di Ricevi. Dove la fonte manca la sezione non mostra più «Nessun ordine» o «Tutto sotto controllo» (che sembrerebbero veri): mostra solo l'indicatore; i KPI dicono «dato non disponibile» |
+| Coda «Da riprendere» con proprietario | **fatto nei limiti del dato**, resto in **ADR 011** | `lib/resume-queue.ts` esteso (4 test nuovi): proprietario dei ricevimenti da `created_by` («Aperto da te il 24/11 alle 09:00» / «da un altro utente dell'organizzazione»), le mie prima; **riga aperta** ricordata su questo dispositivo al focus di un campo (`ReceiptLinesPanel`), «Riprendi dalla riga» porta a `#receipt-line-<id>`, apre il gruppo «Pronte» se serve e mette il fuoco sulla riga; **bozze del dispositivo** (vendita, piano, carrello, import, chiusura banco) nella stessa coda, «salvata su questo dispositivo». `components/today/ResumeQueue.tsx` |
+| Chiusura invenduto multi-prodotto | **fatto** (072) | `/banco/chiusura`: una riga per prodotto con rimanenza registrata > 0, «Registrati N pz (con riporto da ieri X)», «Avanzati» precompilato, «Seleziona tutti», riepilogo prima del tap («4 prodotti selezionati · 9 pezzi da scaricare come invenduto»), **una conferma**, esito **per riga** («6 scartati · Registrato», «Nessuno scarto», «Non riuscito · riprova»), «Riprova N righe» solo sulle fallite con la **stessa chiave**. Bozza su dispositivo per l'interruzione. RPC `close_counter_batch`: sottotransazione per riga, viewer escluso, `request_key` univoca per org. I prodotti non selezionati restano come riporto |
+| Banco | **fatto** | `/banco`: vendita rapida a tap (`components/banco/QuickSale.tsx`, stesso write-path della vendita manuale, `external_sale_id = banco-<chiave>` stabile fino all'esito: niente doppioni al ritentativo), ritiri di oggi, rimanenze, chiusura (in testa la sera). Voce «Banco» in navigazione |
+| Magazzino «Quanto ho?» | **fatto** | Toggle «Materie prime / Banco» (`?sezione=banco`); **«Contati oggi» = rettifiche del giorno** (materie: `manual_adjustment` di oggi; banco: rettifiche e scarti della chiusura); vista Banco con «Registrato» e fonte. Scheda risposta: «Non incluso nel saldo» (con «Quantità future: non sono nel saldo»), «Perché questo numero · Movimenti di …», «Conta adesso», indicatore di fonte per saldo/lotti/ordini/piani. I tre esiti V3 («zero registrato», «da inizializzare», «non disponibile») invariati |
+| Ricevi | **fatto** | Telefono: «Aperta da te … · Salvato …», «DDT n. … · file archiviato ✓», «il magazzino non cambia finché non registri il carico». Desktop (≥ `lg`): tre colonne come la tavola — coda dei ricevimenti aperti con proprietario e corrente evidenziato · righe · documento e provenienza (archiviato alle …). Elenco ricevimenti con «aperto da te / da un altro utente» |
+| Navigazione | **fatto** | Bottom nav della tavola: Oggi · Laboratorio (coda ricevimenti) · Banco · Magazzino · Altro. Sidebar: «Banco» aggiunta |
+| UX-25 portale | **fatto** | `lib/portal-token-error.ts` + `verifySupplierToken` con errori tipizzati; `modules/portal/access.ts` (puro, 6 test): **scaduto** (firma valida ⇒ nome ed email della pasticceria, «Chiedi un nuovo link» `mailto:` precompilato), **non più attivo** (link rigenerato o fornitore disattivato), **non valido** (nessun dato), **disservizio** («Non è un problema del tuo link», «Riprova»). Il layout rende l'esito sulla pagina del link; `/portal/expired` resta per i vecchi rimandi. Ordine: **azioni prima delle righe**, **residuo per riga** «Ordinati 25 · registrati 20 · restano 5 kg» e riepilogo. Upload: **«Scatta foto»** (fotocamera, `capture=environment`) e **«Scegli file»** (PDF/immagini), nome del file scelto, stessa validazione server (`prepareUpload`: magic byte, dimensione, EXIF/GPS rimossi). Etichette accessibili ai campi. Corretta la copia «Valido 1 anno» (la durata è 30 giorni di default dal W6) |
+
+### Misure (conteggio statico sul codice, come in V1–V6)
+
+| Compito | Prima | Ora | Target | Note |
+|---|---|---|---|---|
+| **T1** vendita manuale di 3 prodotti (da Oggi) | 9 mobile / 8 desktop | **4** (vista Banco: 3 tap + «Registra vendita») · **5** dalle altre viste (+ «Banco») | ≤5 | ✓ per prodotti a banco con rimanenza registrata; un prodotto non prodotto oggi passa ancora dalla vendita manuale (9/8) |
+| **T6** invenduto di 2 prodotti | 4 (5 dal link serale) | **2** se il conteggio coincide con il registrato («Conta e chiudi» + «Conferma»), **3** con una correzione, **4** con due | ≤3 | ✓ caso tipico. +1 per ogni prodotto da lasciare a banco (deseleziona) |
+| Ripresa a metà ricevimento | «Riprendi» + ricerca della riga | **1** («Riprendi dalla riga», fuoco sulla riga) | — | solo sullo stesso dispositivo (ADR 011 D4) |
+| T11 fornitore conferma dal telefono | 2 | **2**, azioni sopra le righe | ≤2 | invariato nei tocchi, meno scroll |
+| T12 quanto burro ho | 0–1 | **0–1** | ≤1 | invariato; scheda con fonte per sezione |
+
+Target nel conteggio statico: **T1 e T6 ora raggiunti** (9 su 12 con T2, T3, T4, T5, T10, T11, T12). Restano fuori
+T7, T8, T9 (non nel perimetro V7).
+
+### Deviazioni motivate
+
+- **Nomi dei colleghi e bozze di altri dispositivi** (tavole Oggi: «Anna», «Marco · su un altro dispositivo»): non
+  esistono nel dato. Mostrati «da te / da un altro utente dell'organizzazione» e solo le bozze di questo dispositivo.
+  Decisione in **ADR 011 (proposto)**.
+- **Riga aperta** ricordata sul dispositivo, non sul server (ADR 011 D4).
+- **Ricevi telefono**: le tre schede «Da controllare / Con differenze / Pronte» restano come gruppi «Da verificare»
+  e «Pronte» di V2 (le differenze stanno nel primo, con il motivo): stessa informazione, nessuna regola nuova.
+- **Sidebar desktop**: aggiunta «Banco»; il raggruppamento della tavola («Ordini e fornitori», «Costi e ricette»)
+  non è stato applicato per non spostare 13 destinazioni usate da tutti i profili. La bottom nav segue la tavola.
+- **Viewer → vista Titolare** come default (la tavola non lo disegna): è consultazione; i gesti restano chiusi.
+- **«Contati oggi» Banco** include gli scarti della chiusura (sono conteggi del banco); le materie prime solo le
+  rettifiche.
+
+### Collaudo e checkpoint e2e (`bash scripts/e2e/local.sh all`, da zero)
+
+Seed esteso (`scripts/e2e/seed.ts`, solo `@example.test`): sulla pasticceria i profili **laboratorio** (baker),
+**banco** (baker), **magazzino** (viewer) oltre al titolare; una **seconda pasticceria** con il suo titolare; email di
+contatto della pasticceria; un **fornitore occasionale** (solo portale) con un ordine inviato e uno ricevuto in parte
+(25 → 20 kg). Nuova spec `e2e/tests/95-faseH-s3.spec.ts` (14 test):
+
+| Test | Cosa verifica |
+|---|---|
+| H1 | stessa persona che cambia contesto (Titolare → Banco → ricarica → Laboratorio → Titolare), ≥5 indicatori di fonte con orario |
+| H2 | toggle «Materie prime / Banco», «Contati oggi» con fonte |
+| H3 | chiusura multi-prodotto: **interruzione** (conteggio corretto, esco, rientro, «Riparti dalla bozza»), una conferma, un esito per riga, «Contati oggi» aggiornato |
+| H4 | bozza di ricevimento «Aperta da te», riga aperta, **ripresa** da Oggi con fuoco sulla riga e lotto conservato |
+| H5 | laboratorio: parte dal Laboratorio, vede la stessa bozza come «di un altro utente», senza la riga aperta del titolare |
+| H6 | banco: vendita rapida a tap con una conferma (T1) |
+| H7 | viewer: vista di consultazione; anche scegliendo «Banco» i gesti restano disabilitati |
+| H8 | seconda pasticceria: nessuna bozza, fornitore o prodotto della prima |
+| H9 ×3 | 360 / 768 / 1440 px: Oggi nei tre contesti, Banco, Chiusura, Magazzino (materie e banco), Ricevimenti senza scroll orizzontale |
+| H10–H12 | portale dal telefono (360 px): link generato dal titolare, azioni sopra le righe, residuo «restano 5 kg», PNG con «Scegli file» inviata; link **scaduto** (rifirmato con il segreto locale) ⇒ contatto e `mailto:`; stessa forma con firma sbagliata ⇒ «non valido» senza dati |
+
+C16 e «F · portale» aggiornati al nuovo comportamento (il link non valido resta sulla sua URL e dice «Link non
+valido», `data-problem="invalid"`, nessun contatto): asserzioni più strette, non più lasche.
+
+**Esito finale: 78 passati · 0 falliti · 2 saltati** (A8 ed E35, le precondizioni del seed già note). Prima di V7:
+64 / 0 / 2. Il collaudo ha trovato **due difetti nel codice V7**, corretti prima del giro finale:
+
+1. dopo la vendita rapida dell'ultimo pezzo a banco la lista si svuotava e l'esito della vendita (registrata)
+   spariva: l'esito ora resta sopra l'elenco;
+2. dopo «Conferma chiusura» la pagina si ricaricava e i prodotti scaricati a zero uscivano dall'elenco con il
+   loro esito: l'elenco della chiusura ora è fissato all'apertura.
+
+Gate: `typecheck` ✓ · `lint` 0 errori ✓ · `test` **673/673** ✓ · `build` ✓ · `scripts/db/local.sh all` 22 suite ✓
+(nuova `counter_close_batch`) · `package-lock.json` invariato. Stack e2e fermato (`local.sh down`).
+
+### Residui
+
+- ADR 011 (D1–D4) da decidere; senza, la coda resta onesta ma parziale.
+- Vendita rapida: solo prodotti con rimanenza registrata; prezzi non precompilati (la vendita è registrata senza
+  importo, come la manuale senza prezzo).
+- La raggruppatura della sidebar desktop della tavola.
+- Il collaudo con persone reali (successo al primo tentativo, riimmissioni, comprensione) resta da fare: il
+  checkpoint e2e misura i percorsi, non le persone.

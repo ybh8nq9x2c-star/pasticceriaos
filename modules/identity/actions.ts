@@ -14,6 +14,14 @@ import type { ActionState } from '@/lib/utils';
 import * as service from './service';
 import type { VerifyVatResult } from './service';
 import type { FiscalProfile } from './types';
+import { z } from 'zod';
+import { cookies } from 'next/headers';
+import {
+  WORK_CONTEXTS,
+  WORK_CONTEXT_COOKIE,
+  WORK_CONTEXT_MAX_AGE_S,
+  serializeWorkContext,
+} from '@/lib/work-context';
 
 // ---------------------------------------------------------------------------
 // Sign Up
@@ -147,4 +155,24 @@ export async function updateFiscalProfileAction(
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }
+}
+
+// ---------------------------------------------------------------------------
+// V7 — «Cambio contesto»: preferenza di VISTA iniziale su questo dispositivo.
+// Non tocca ruoli né permessi (nota vincolante 1 del firm-off S3): scrive solo
+// un cookie legato all'organizzazione corrente. Valore validato (Zod).
+// ---------------------------------------------------------------------------
+export async function setWorkContextAction(formData: FormData): Promise<void> {
+  const parsed = z.enum(WORK_CONTEXTS).safeParse(formData.get('context'));
+  if (!parsed.success) return;
+  const session = await service.requireSession();
+  const jar = await cookies();
+  jar.set(WORK_CONTEXT_COOKIE, serializeWorkContext(session.organizationId, parsed.data), {
+    path: '/',
+    maxAge: WORK_CONTEXT_MAX_AGE_S,
+    sameSite: 'lax',
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+  });
+  revalidatePath('/dashboard');
 }

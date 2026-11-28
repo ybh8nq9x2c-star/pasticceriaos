@@ -16,6 +16,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { SourceStamp } from '@/components/ui/SourceStamp';
+import { sectionSource } from '@/lib/source-status';
 import { answerKindSchema } from '@/modules/inventory/schemas';
 import { getFinishedAnswer, getIngredientAnswer } from '@/modules/inventory/service';
 import { lastMovementSource, movementTypeLabel, romeToday } from '@/modules/inventory/answer';
@@ -121,13 +123,13 @@ function IngredientCard({ a, now, highlightLot }: { a: IngredientAnswer; now: Da
           href={`/inventory/movements?ingredient=${a.id}`}
           className="inline-flex h-11 items-center rounded-xl border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset"
         >
-          Movimenti di {a.name} →
+          Perché questo numero · Movimenti di {a.name} →
         </Link>
         <Link
           href={`/ingredients/${a.id}#rettifica`}
           className="inline-flex h-11 items-center rounded-xl border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset"
         >
-          {a.answer.state === 'not_initialized' ? 'Fai il carico iniziale' : 'Conta e rettifica'}
+          {a.answer.state === 'not_initialized' ? 'Fai il carico iniziale' : 'Conta adesso'}
         </Link>
       </div>
 
@@ -146,7 +148,8 @@ function IngredientCard({ a, now, highlightLot }: { a: IngredientAnswer; now: Da
       )}
 
       {/* FUTURO: separato dal saldo, mai sommato. */}
-      <Block title="Quantità future · non sono nel saldo" testId="stock-answer-future">
+      <Block title="Non incluso nel saldo" testId="stock-answer-future">
+        <p className="-mt-2 mb-3 text-xs text-ink-muted">Quantità future: non sono nel saldo e non si sommano al registrato.</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <p className="text-xs font-semibold text-ink-muted">In arrivo</p>
@@ -304,7 +307,8 @@ function FinishedCard({ a, now }: { a: FinishedAnswer; now: Date }) {
         </p>
       </Block>
 
-      <Block title="Quantità future · non sono nel saldo" testId="stock-answer-future">
+      <Block title="Non incluso nel saldo" testId="stock-answer-future">
+        <p className="-mt-2 mb-3 text-xs text-ink-muted">Quantità future: non sono nel saldo e non si sommano al registrato.</p>
         {a.future === null ? (
           <Unavailable what="prenotazioni e piani" />
         ) : (
@@ -394,6 +398,24 @@ export default async function AnswerPage(props: {
       ) : (
         <FinishedCard a={answer} now={now} />
       )}
+      {/* V7 — nota vincolante 2: fonte e orario per ogni sezione della scheda. */}
+      <SourceStamp
+        retryHref={`/inventory/scheda/${kind.data}/${id}`}
+        source={sectionSource(
+          answer.kind === 'materia'
+            ? [
+                { label: 'saldo', ok: answer.answer.state !== 'unavailable', at: now.toISOString() },
+                { label: 'lotti', ok: answer.batches !== null, at: now.toISOString() },
+                { label: 'ordini aperti', ok: answer.incoming !== null, at: now.toISOString() },
+                { label: 'piani', ok: answer.plannedUse !== null, at: now.toISOString() },
+              ]
+            : [
+                { label: 'saldo del banco', ok: answer.answer.state !== 'unavailable', at: now.toISOString() },
+                { label: 'banco di oggi', ok: answer.today !== null, at: now.toISOString() },
+                { label: 'prenotazioni e piani', ok: answer.future !== null, at: now.toISOString() },
+              ],
+        )}
+      />
     </div>
   );
 }

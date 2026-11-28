@@ -41,3 +41,17 @@ export const SUPPLIER = {
 export const AUTH_DIR = path.resolve(__dirname, '..', '.auth');
 export const BAKERY_STATE = path.join(AUTH_DIR, 'bakery.json');
 export const SUPPLIER_STATE = path.join(AUTH_DIR, 'supplier.json');
+
+// ── V7 · profili S3 (seed locale: scripts/e2e/seed.ts). Facoltativi: senza le
+// variabili la spec 95 si salta con il motivo, non usa account di ripiego.
+function optionalProfile(prefix: string) {
+  const email = process.env[`E2E_${prefix}_EMAIL`]?.trim();
+  const password = process.env[`E2E_${prefix}_PASSWORD`]?.trim();
+  return email && password ? { email, password } : null;
+}
+export const S3_PROFILES = {
+  laboratorio: optionalProfile('LAB'),
+  banco: optionalProfile('BANCO'),
+  magazzino: optionalProfile('VIEWER'),
+  titolare2: optionalProfile('OWNER2'),
+};

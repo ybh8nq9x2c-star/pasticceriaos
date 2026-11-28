@@ -47,3 +47,57 @@ describe('buildResumeItems («Da riprendere»)', () => {
     expect(items[0].detail).toBe('DDT acquisito · righe da compilare');
   });
 });
+
+// ── V7: proprietario e bozze su questo dispositivo ─────────────────────────────
+import { buildDeviceResumeItems, parseReceiptOpenRow, receiptOwner } from '../resume-queue';
+
+describe('V7 · coda «Da riprendere» con proprietario', () => {
+  it('le mie prima, poi quelle di altri; etichetta senza nomi inventati', () => {
+    const items = buildResumeItems(
+      [
+        r({ id: 'altro', createdBy: 'u2', updatedAt: '2026-11-26T07:00:00Z', createdAt: '2026-11-26T06:12:00Z' }),
+        r({ id: 'mio', createdBy: 'u1', updatedAt: '2026-11-25T17:10:00Z', createdAt: '2026-11-24T08:00:00Z' }),
+      ],
+      now,
+      '/receipts',
+      'u1',
+    );
+    expect(items.map((i) => i.id)).toEqual(['mio', 'altro']);
+    expect(items[0].ownerLabel).toBe('da te');
+    expect(items[0].openedLabel).toBe('Aperto da te il 24/11 alle 09:00');
+    expect(items[1].owner).toBe('other');
+    expect(items[1].openedLabel).toBe('Aperto da un altro utente dell’organizzazione oggi alle 07:12');
+  });
+
+  it('senza utente o autore ⇒ «autore non registrato», mai «da te»', () => {
+    expect(receiptOwner(null, 'u1')).toBe('unknown');
+    expect(receiptOwner('u1', null)).toBe('unknown');
+  });
+
+  it('riga aperta: solo forme valide', () => {
+    const ok = JSON.stringify({ v: 1, lineId: '11111111-1111-4111-8111-111111111111', label: 'Farina 00', at: '2026-11-26T06:43:00Z' });
+    expect(parseReceiptOpenRow(ok)?.label).toBe('Farina 00');
+    expect(parseReceiptOpenRow('{"v":1,"lineId":"x","label":"a","at":"2026"}')).toBeNull();
+    expect(parseReceiptOpenRow('non json')).toBeNull();
+  });
+
+  it('bozze del dispositivo: solo questa organizzazione, tipi noti, più recenti prima', () => {
+    const keys = [
+      'bakeryos:draft:v1:plan:org1',
+      'bakeryos:draft:v1:sale:org1:ord-9',
+      'bakeryos:draft:v1:plan:org2',
+      'bakeryos:draft:v1:ignoto:org1',
+      'bakeryos:activation-track:v1:org1',
+      'bakeryos:draft:v1:counter-close:org1',
+    ];
+    const saved: Record<string, { savedAt: string; openRow: string | null } | null> = {
+      'bakeryos:draft:v1:plan:org1': { savedAt: '2026-11-26T05:50:00Z', openRow: null },
+      'bakeryos:draft:v1:sale:org1:ord-9': { savedAt: '2026-11-26T07:00:00Z', openRow: 'riga 2 · Cornetto' },
+      'bakeryos:draft:v1:counter-close:org1': null, // scaduta / non valida
+    };
+    const items = buildDeviceResumeItems(keys, 'org1', (k) => saved[k] ?? null, now);
+    expect(items.map((i) => i.href)).toEqual(['/sales/new?ordine=ord-9', '/production/new']);
+    expect(items[0].detail).toBe('Riga aperta: riga 2 · Cornetto · su questo dispositivo');
+    expect(items[1].detail).toBe('Salvata su questo dispositivo');
+  });
+});

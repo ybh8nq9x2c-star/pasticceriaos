@@ -158,7 +158,7 @@ export async function listReceipts(
   const supabase = await createClient<Database>();
   let q = supabase
     .from('purchase_receipts')
-    .select('id, mode, status, supplier_id, ddt_number, ddt_date, purchase_order_id, source_document_id, created_at, updated_at, completed_at')
+    .select('id, mode, status, supplier_id, ddt_number, ddt_date, purchase_order_id, source_document_id, created_by, created_at, updated_at, completed_at')
     .eq('organization_id', orgId)
     .order('created_at', { ascending: false })
     .limit(200);
@@ -202,6 +202,7 @@ export async function listReceipts(
     linesCount: counts.get(r.id)?.total ?? 0,
     receivedCount: counts.get(r.id)?.received ?? 0,
     createdAt: r.created_at,
+    createdBy: r.created_by,
     updatedAt: r.updated_at,
     sourceDocumentId: r.source_document_id,
     completedAt: r.completed_at,
@@ -289,6 +290,7 @@ export async function getReceiptDetail(id: string): Promise<ReceiptDetail> {
     ddtDate: receipt.ddt_date,
     notes: receipt.notes,
     createdAt: receipt.created_at,
+    createdBy: receipt.created_by,
     updatedAt: receipt.updated_at,
     completedAt: receipt.completed_at,
     lines: lines.map((l) => toLineView(l, l.product_id ? productName.get(l.product_id) ?? null : null)),

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Chiusura invenduto</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2D6A4F}a:hover{color:#1B4332}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #F7F5F0; font-family: Inter, system-ui, sans-serif; color: #1A1710; display: flex; flex-direction: column">
+  <header style="background: #FFFFFF; border-bottom: 1px solid #E6E1D6; padding: 12px 16px; display: flex; flex-direction: column; gap: 2px">
+    <div style="display: flex; align-items: center; gap: 8px">
+      <a href="Main.dc.html" aria-label="Torna a Oggi" style="min-height: 44px; min-width: 44px; display: flex; align-items: center; font-size: 20px; text-decoration: none; color: #1A1710">←</a>
+      <p style="margin: 0; font-size: 17px; font-weight: 700">Chiudi il banco · sera</p>
+    </div>
+    <p style="margin: 0; font-size: 13px; color: #6B6355">Conta quello che resta. Un'unica conferma per tutti i prodotti.</p>
+  </header>
+
+  <main style="flex: 1; overflow: hidden; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px">
+    <label style="display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; font-weight: 600">
+      <input type="checkbox" checked style="width: 22px; height: 22px; accent-color: #2D6A4F"> Seleziona tutti i 5 prodotti a banco
+    </label>
+
+    <div role="list" style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 16px; overflow: hidden">
+      <div role="listitem" style="padding: 10px 14px; display: grid; grid-template-columns: 28px 1fr 96px; gap: 10px; align-items: center">
+        <input type="checkbox" checked aria-label="Includi Cornetti" style="width: 22px; height: 22px; accent-color: #2D6A4F">
+        <div><p style="margin: 0; font-size: 15px; font-weight: 600">Cornetti</p><p style="margin: 2px 0 0; font-size: 12px; color: #6B6355">Registrati 14 pz (con riporto da ieri 2)</p></div>
+        <label style="display: flex; flex-direction: column; font-size: 11px; color: #6B6355">Avanzati<input value="6" inputmode="numeric" style="min-height: 44px; border: 1px solid #D9D3C7; border-radius: 10px; text-align: center; font: 600 16px ui-monospace, Menlo, monospace"></label>
+      </div>
+      <div role="listitem" style="padding: 10px 14px; border-top: 1px solid #EFEBE3; display: grid; grid-template-columns: 28px 1fr 96px; gap: 10px; align-items: center">
+        <input type="checkbox" checked aria-label="Includi Tiramisù" style="width: 22px; height: 22px; accent-color: #2D6A4F">
+        <div><p style="margin: 0; font-size: 15px; font-weight: 600">Tiramisù monoporzione</p><p style="margin: 2px 0 0; font-size: 12px; color: #6B6355">Registrati 8 pz</p></div>
+        <label style="display: flex; flex-direction: column; font-size: 11px; color: #6B6355">Avanzati<input value="2" inputmode="numeric" style="min-height: 44px; border: 1px solid #D9D3C7; border-radius: 10px; text-align: center; font: 600 16px ui-monospace, Menlo, monospace"></label>
+      </div>
+      <div role="listitem" style="padding: 10px 14px; border-top: 1px solid #EFEBE3; display: grid; grid-template-columns: 28px 1fr 96px; gap: 10px; align-items: center">
+        <input type="checkbox" checked aria-label="Includi Sfogliatelle" style="width: 22px; height: 22px; accent-color: #2D6A4F">
+        <div><p style="margin: 0; font-size: 15px; font-weight: 600">Sfogliatelle</p><p style="margin: 2px 0 0; font-size: 12px; color: #6B6355">Registrate 10 pz</p></div>
+        <label style="display: flex; flex-direction: column; font-size: 11px; color: #6B6355">Avanzati<input value="0" inputmode="numeric" style="min-height: 44px; border: 1px solid #D9D3C7; border-radius: 10px; text-align: center; font: 600 16px ui-monospace, Menlo, monospace"></label>
+      </div>
+      <div role="listitem" style="padding: 10px 14px; border-top: 1px solid #EFEBE3; display: grid; grid-template-columns: 28px 1fr 96px; gap: 10px; align-items: center">
+        <input type="checkbox" checked aria-label="Includi Crostata" style="width: 22px; height: 22px; accent-color: #2D6A4F">
+        <div><p style="margin: 0; font-size: 15px; font-weight: 600">Crostata frutta</p><p style="margin: 2px 0 0; font-size: 12px; color: #6B6355">Registrate 3 pz</p></div>
+        <label style="display: flex; flex-direction: column; font-size: 11px; color: #6B6355">Avanzati<input value="1" inputmode="numeric" style="min-height: 44px; border: 1px solid #D9D3C7; border-radius: 10px; text-align: center; font: 600 16px ui-monospace, Menlo, monospace"></label>
+      </div>
+    </div>
+
+    <section aria-label="Esito della chiusura precedente" style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px">
+      <p style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #6B6355">Esito per riga (dopo la conferma)</p>
+      <p style="margin: 0; font-size: 13px; display: flex; justify-content: space-between"><span>Cornetti · 6 scartati</span><span style="color: #1E7E45; font-weight: 600">Registrato</span></p>
+      <p style="margin: 0; font-size: 13px; display: flex; justify-content: space-between"><span>Sfogliatelle · 0</span><span style="color: #1E7E45; font-weight: 600">Nessun scarto</span></p>
+      <p style="margin: 0; font-size: 13px; display: flex; justify-content: space-between"><span>Crostata · 1 scartata</span><span style="color: #A93226; font-weight: 600">Non riuscito · riprova</span></p>
+    </section>
+  </main>
+
+  <div style="background: rgba(247,245,240,.96); border-top: 1px solid #E6E1D6; padding: 10px 16px 14px; display: flex; flex-direction: column; gap: 6px">
+    <p style="margin: 0; font-size: 12px; color: #6B6355">4 prodotti selezionati · 9 pezzi da scaricare come invenduto</p>
+    <button type="button" style="min-height: 48px; border-radius: 12px; border: 0; background: #2D6A4F; color: #FFFFFF; font: 600 15px Inter, sans-serif">Conferma chiusura (4 prodotti)</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

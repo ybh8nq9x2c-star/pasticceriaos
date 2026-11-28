@@ -79,7 +79,8 @@ test.describe('mobile supplier', () => {
 
 test('F · portale: pagina token non valido leggibile su mobile', async ({ page }) => {
   await page.goto('/portal/token-non-valido/orders');
-  await expect(page.getByText(/Link scaduto o non valido/)).toBeVisible();
+  await expect(page.getByTestId('portal-access-problem')).toHaveAttribute('data-problem', 'invalid');
+  await expect(page.getByRole('heading', { name: 'Link non valido' })).toBeVisible();
   expect.soft(await hasHorizontalOverflow(page)).toBe(false);
   await snap(page, 'F-mobile-portale-expired');
 });

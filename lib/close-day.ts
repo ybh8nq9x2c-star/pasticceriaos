@@ -66,10 +66,11 @@ export function buildCloseDaySteps(input: CloseDayInput): CloseDayStep[] {
     const pieces = input.leftoverProducts.reduce((s, p) => s + p.remaining, 0);
     steps.push({
       key: 'waste',
-      title: `Registra l'invenduto (${pieces} pezz${pieces === 1 ? 'o' : 'i'})`,
-      consequence: 'Quello che butti senza registrarlo domani risulterà ancora sul banco.',
-      href: '/dashboard#rimanenze',
-      cta: 'Registra',
+      title: `Chiudi il banco (${pieces} pezz${pieces === 1 ? 'o' : 'i'} da contare)`,
+      consequence: 'Quello che butti senza registrarlo domani risulterà ancora sul banco. Un\'unica conferma per tutti i prodotti.',
+      // V7: chiusura multi-prodotto (prima: un prodotto alla volta dal blocco rimanenze).
+      href: '/banco/chiusura',
+      cta: 'Conta e chiudi',
       count: input.leftoverProducts.length,
     });
   }

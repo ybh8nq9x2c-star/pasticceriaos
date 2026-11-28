@@ -1,0 +1,194 @@
+// =============================================================================
+// lib/today-plan.ts — V7 Oggi per persona e momento (principio 6 del benchmark,
+// tavole Oggi telefono/desktop). PURO e testato.
+//   * `nextThing`: «prossima cosa» per contesto (Laboratorio / Banco / Titolare)
+//     e momento (mattino / servizio / sera). Una sola, con oggetto e gesto.
+//   * `buildAgenda`: agenda del giorno del titolare (ora · cosa · stato · azione)
+//     dai fatti già letti in Oggi. Niente orari inventati: dove il dato non ha
+//     un'ora (consegna attesa per data, chiusura della sera) la colonna dice
+//     «oggi» / «stasera».
+// =============================================================================
+
+import type { DayMoment, WorkContext } from '@/lib/work-context';
+
+export interface TodayFacts {
+  today: string; // YYYY-MM-DD
+  awaitingOrders: { id: string; supplierName: string; expectedDate: string | null; lines: number; status: string }[];
+  partialOrders: { id: string; supplierName: string; lines: number }[];
+  undeliveredOrders: { id: string; supplierName: string; outcome: string | null }[];
+  pickups: { id: string; customerName: string; pickupDate: string; pickupTime: string | null; pieces: number; status: string }[];
+  todayPlan: { id: string; status: string; items: number } | null;
+  pendingPlans: { id: string; planDate: string }[];
+  leftoverProducts: number;
+  docsWithAnomalies: number;
+  expiredLots: number;
+}
+
+export interface NextThing {
+  kind: string;
+  title: string;
+  detail: string;
+  cta: string;
+  href: string;
+}
+
+const dateIt = (iso: string) => {
+  const [, m, d] = iso.split('-');
+  return `${d}/${m}`;
+};
+
+const hhmm = (t: string | null) => (t ? t.slice(0, 5) : null);
+
+function todayPickups(f: TodayFacts) {
+  return f.pickups
+    .filter((p) => p.pickupDate === f.today && p.status !== 'delivered' && p.status !== 'cancelled')
+    .sort((a, b) => (a.pickupTime ?? '99').localeCompare(b.pickupTime ?? '99'));
+}
+
+function deliveriesToday(f: TodayFacts) {
+  return f.awaitingOrders.filter((o) => o.expectedDate !== null && o.expectedDate <= f.today);
+}
+
+export function nextThing(ctx: WorkContext, moment: DayMoment, f: TodayFacts): NextThing | null {
+  const closeBanco: NextThing | null =
+    f.leftoverProducts > 0
+      ? {
+          kind: 'close_counter',
+          title: 'Chiudi il banco',
+          detail: `${f.leftoverProducts} prodott${f.leftoverProducts === 1 ? 'o' : 'i'} con rimanenza registrata · una conferma per tutti`,
+          cta: 'Conta e chiudi',
+          href: '/banco/chiusura',
+        }
+      : null;
+
+  if (ctx === 'banco') {
+    if (moment === 'sera' && closeBanco) return closeBanco;
+    const p = todayPickups(f)[0];
+    if (p) {
+      return {
+        kind: 'pickup',
+        title: `Ritiro${hhmm(p.pickupTime) ? ` alle ${hhmm(p.pickupTime)}` : ' di oggi'} · ${p.customerName}`,
+        detail: `${p.pieces} pz · consegna e registra la vendita`,
+        cta: 'Consegna e vendi',
+        href: '/customers',
+      };
+    }
+    return { kind: 'sell', title: 'Vendita al banco', detail: 'Tocca i prodotti venduti e registra con una conferma', cta: 'Apri il banco', href: '/banco' };
+  }
+
+  if (ctx === 'laboratorio') {
+    const d = deliveriesToday(f)[0];
+    if (d && moment !== 'sera') {
+      return {
+        kind: 'receive',
+        title: `Ricevi ${d.supplierName}`,
+        detail: `Consegna attesa ${d.expectedDate === f.today ? 'oggi' : `dal ${dateIt(d.expectedDate!)}`} · ${d.lines} righe · ${d.status === 'confirmed' ? 'ordine confermato dal fornitore' : 'ordine inviato'}`,
+        cta: 'Inizia il ricevimento',
+        href: `/receipts/new?order=${d.id}`,
+      };
+    }
+    if (f.pendingPlans.length > 0) {
+      const p = f.pendingPlans[0];
+      return {
+        kind: 'confirm_plan',
+        title: `Conferma la produzione del ${dateIt(p.planDate)}`,
+        detail: 'Finché non la confermi il magazzino non scala gli ingredienti',
+        cta: 'Apri il piano',
+        href: `/production/${p.id}`,
+      };
+    }
+    if (f.todayPlan && f.todayPlan.status !== 'completed') {
+      return {
+        kind: 'complete_plan',
+        title: 'Produzione di oggi',
+        detail: `${f.todayPlan.items} ricette · conferma quando hai prodotto`,
+        cta: 'Apri il piano',
+        href: `/production/${f.todayPlan.id}`,
+      };
+    }
+    if (!f.todayPlan && moment === 'mattino') {
+      return { kind: 'create_plan', title: 'Nessun piano per oggi', detail: 'Crea il piano o registra una produzione rapida', cta: 'Crea il piano', href: '/production/new' };
+    }
+    if (moment === 'sera' && closeBanco) return closeBanco;
+    if (f.partialOrders[0]) {
+      const o = f.partialOrders[0];
+      return { kind: 'receive_rest', title: `Resto della consegna ${o.supplierName}`, detail: 'Arrivata in parte: ricevi il resto quando arriva', cta: 'Apri l’ordine', href: `/orders/${o.id}` };
+    }
+    return null;
+  }
+
+  // titolare: prima le eccezioni, poi il rito serale
+  const failed = f.undeliveredOrders.find((o) => o.outcome === 'failed');
+  if (failed) {
+    return { kind: 'retry_dispatch', title: `Invio non riuscito · ${failed.supplierName}`, detail: 'L’ordine è salvato ma il fornitore non l’ha ricevuto', cta: 'Riprova invio', href: `/orders/${failed.id}` };
+  }
+  if (f.docsWithAnomalies > 0) {
+    return { kind: 'documents', title: `${f.docsWithAnomalies} document${f.docsWithAnomalies === 1 ? 'o' : 'i'} con differenze dall’ordine`, detail: 'Controlla quantità e prezzi prima di pagare', cta: 'Apri i documenti', href: '/documents?stato=anomaly' };
+  }
+  if (f.pendingPlans.length > 0) {
+    return { kind: 'confirm_plan', title: `${f.pendingPlans.length} produzion${f.pendingPlans.length === 1 ? 'e' : 'i'} da confermare`, detail: 'Il magazzino non scala finché non sono confermate', cta: 'Apri', href: f.pendingPlans.length === 1 ? `/production/${f.pendingPlans[0].id}` : '/production' };
+  }
+  if (moment === 'sera' && closeBanco) return closeBanco;
+  return null;
+}
+
+// ── Agenda (titolare) ────────────────────────────────────────────────────────
+
+export type AgendaTone = 'expected' | 'ok' | 'danger' | 'muted' | 'warning';
+
+export interface AgendaRow {
+  key: string;
+  /** «08:30», «oggi», «stasera». */
+  when: string;
+  sortKey: string;
+  what: string;
+  state: string;
+  tone: AgendaTone;
+  action: string;
+  href: string;
+}
+
+const STATUS_PICKUP: Record<string, { label: string; tone: AgendaTone }> = {
+  pending: { label: 'Da confermare', tone: 'warning' },
+  confirmed: { label: 'Confermato', tone: 'expected' },
+  in_production: { label: 'In produzione', tone: 'expected' },
+  ready: { label: 'Pronto', tone: 'ok' },
+};
+
+export function buildAgenda(f: TodayFacts, moment: DayMoment): AgendaRow[] {
+  const rows: AgendaRow[] = [];
+  for (const o of deliveriesToday(f)) {
+    rows.push({
+      key: `d-${o.id}`, when: o.expectedDate === f.today ? 'oggi' : `dal ${dateIt(o.expectedDate!)}`, sortKey: '00',
+      what: `Consegna ${o.supplierName} · ${o.lines} righe`, state: 'Atteso', tone: 'expected', action: 'Ricevi', href: `/receipts/new?order=${o.id}`,
+    });
+  }
+  for (const o of f.partialOrders) {
+    rows.push({ key: `pa-${o.id}`, when: 'oggi', sortKey: '00', what: `Resto della consegna ${o.supplierName}`, state: 'Parziale', tone: 'warning', action: 'Apri l’ordine', href: `/orders/${o.id}` });
+  }
+  for (const p of todayPickups(f)) {
+    const st = STATUS_PICKUP[p.status] ?? { label: p.status, tone: 'muted' as AgendaTone };
+    rows.push({
+      key: `p-${p.id}`, when: hhmm(p.pickupTime) ?? 'oggi', sortKey: hhmm(p.pickupTime) ?? '00',
+      what: `Ritiro · ${p.customerName} · ${p.pieces} pz`, state: st.label, tone: st.tone, action: 'Consegna e vendi', href: '/customers',
+    });
+  }
+  for (const o of f.undeliveredOrders) {
+    const failed = o.outcome === 'failed';
+    rows.push({
+      key: `u-${o.id}`, when: 'oggi', sortKey: '00', what: `Ordine ${o.supplierName} · invio`,
+      state: failed ? 'Invio non riuscito' : 'Invio da verificare', tone: failed ? 'danger' : 'warning',
+      action: failed ? 'Riprova invio' : 'Apri l’ordine', href: `/orders/${o.id}`,
+    });
+  }
+  if (f.todayPlan && f.todayPlan.status !== 'completed') {
+    rows.push({ key: 'plan', when: 'oggi', sortKey: '00', what: `Produzione di oggi · ${f.todayPlan.items} ricette`, state: f.todayPlan.status === 'in_progress' ? 'In corso' : 'Bozza', tone: 'muted', action: 'Apri il piano', href: `/production/${f.todayPlan.id}` });
+  }
+  if (f.leftoverProducts > 0) {
+    rows.push({
+      key: 'close', when: 'stasera', sortKey: '99', what: `Chiusura banco · ${f.leftoverProducts} prodott${f.leftoverProducts === 1 ? 'o' : 'i'}`,
+      state: moment === 'sera' ? 'Da fare adesso' : 'Da fare stasera', tone: moment === 'sera' ? 'warning' : 'muted', action: 'Apri', href: '/banco/chiusura',
+    });
+  }
+  return rows.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+}

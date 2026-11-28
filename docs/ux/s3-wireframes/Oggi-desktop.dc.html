@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Oggi desktop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2D6A4F}a:hover{color:#1B4332}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #F7F5F0; font-family: Inter, system-ui, sans-serif; color: #1A1710; display: flex">
+  <nav aria-label="Navigazione" style="width: 220px; background: #FFFFFF; border-right: 1px solid #E6E1D6; padding: 20px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 14px">
+    <p style="margin: 0 8px 12px; font-weight: 700; font-size: 16px">BakeryOS</p>
+    <a href="Oggi-desktop.dc.html" aria-current="page" style="padding: 10px 12px; border-radius: 10px; background: #D8F3DC; color: #1B4332; font-weight: 600; text-decoration: none">Oggi</a>
+    <a href="Ricevi-desktop.dc.html" style="padding: 10px 12px; border-radius: 10px; color: #1A1710; text-decoration: none">Laboratorio</a>
+    <a href="Invenduto-telefono.dc.html" style="padding: 10px 12px; border-radius: 10px; color: #1A1710; text-decoration: none">Banco</a>
+    <a href="Magazzino-telefono.dc.html" style="padding: 10px 12px; border-radius: 10px; color: #1A1710; text-decoration: none">Magazzino</a>
+    <a href="Main.dc.html" style="padding: 10px 12px; border-radius: 10px; color: #1A1710; text-decoration: none">Ordini e fornitori</a>
+    <a href="Main.dc.html" style="padding: 10px 12px; border-radius: 10px; color: #1A1710; text-decoration: none">Costi e ricette</a>
+    <a href="Main.dc.html" style="padding: 10px 12px; border-radius: 10px; color: #1A1710; text-decoration: none">Attività</a>
+  </nav>
+
+  <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+    <header style="height: 64px; padding: 0 28px; display: flex; align-items: center; gap: 16px; border-bottom: 1px solid #E6E1D6; background: #F7F5F0">
+      <div style="flex: 1">
+        <p style="margin: 0; font-size: 20px; font-weight: 700">Oggi · giovedì 27 novembre</p>
+        <p style="margin: 0; font-size: 13px; color: #6B6355">Vista Titolare · fase: Mattino</p>
+      </div>
+      <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #6B6355">Cerca
+        <input placeholder="Burro, lotto, cliente…" style="width: 280px; min-height: 40px; border: 1px solid #D9D3C7; border-radius: 10px; padding: 0 12px; font: 14px Inter, sans-serif">
+      </label>
+    </header>
+
+    <main style="flex: 1; min-height: 0; padding: 24px 28px; display: grid; grid-template-columns: 340px minmax(0, 1fr) 340px; gap: 24px">
+      <section aria-label="Coda di lavoro" style="display: flex; flex-direction: column; gap: 12px">
+        <p style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #6B6355">Da riprendere · 2</p>
+        <article style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px">
+          <p style="margin: 0; font-size: 15px; font-weight: 600">Ricevimento · Molino Rossi</p>
+          <p style="margin: 0; font-size: 13px; color: #6B6355">Anna · aperto 07:12 · salvato 07:43 · riga aperta «Farina 00» · 3/8</p>
+          <div style="display: flex; gap: 8px"><a href="Ricevi-desktop.dc.html" style="padding: 8px 12px; border-radius: 10px; background: #2D6A4F; color: #FFFFFF; font-size: 13px; font-weight: 600; text-decoration: none">Riprendi</a><a href="Ricevi-desktop.dc.html" style="padding: 8px 12px; border-radius: 10px; border: 1px solid #D9D3C7; color: #1A1710; font-size: 13px; font-weight: 600; text-decoration: none">Apri dettaglio</a></div>
+        </article>
+        <article style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 14px; padding: 14px">
+          <p style="margin: 0; font-size: 15px; font-weight: 600">Piano di domani · bozza</p>
+          <p style="margin: 4px 0 0; font-size: 13px; color: #6B6355">Marco · 06:50 · su un altro dispositivo (telefono di Marco)</p>
+        </article>
+        <p style="margin: 8px 0 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #6B6355">Appena completato</p>
+        <article style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 14px; padding: 14px">
+          <p style="margin: 0; font-size: 14px; font-weight: 600">Produzione mattino confermata</p>
+          <p style="margin: 4px 0 0; font-size: 13px; color: #6B6355">Marco 06:40 · 3 ricette · 86 pz a banco · 12 ingredienti scalati</p>
+        </article>
+      </section>
+
+      <section aria-label="Agenda del giorno" style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column">
+        <p style="margin: 0; padding: 14px 18px; font-size: 15px; font-weight: 700; border-bottom: 1px solid #EFEBE3">Agenda</p>
+        <div style="display: grid; grid-template-columns: 80px minmax(0, 1fr) 140px 150px; font-size: 13px">
+          <span style="padding: 10px 18px; color: #6B6355; font-weight: 600">Ora</span><span style="padding: 10px 0; color: #6B6355; font-weight: 600">Cosa</span><span style="padding: 10px 0; color: #6B6355; font-weight: 600">Stato</span><span style="padding: 10px 18px 10px 0; color: #6B6355; font-weight: 600">Azione</span>
+          <span style="padding: 12px 18px; border-top: 1px solid #EFEBE3; font-family: ui-monospace, Menlo, monospace">08:30</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3">Consegna Latteria Bianchi · 6 righe</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; color: #1F618D; font-weight: 600">Atteso</span><span style="padding: 12px 18px 12px 0; border-top: 1px solid #EFEBE3"><a href="Ricevi-desktop.dc.html">Ricevi →</a></span>
+          <span style="padding: 12px 18px; border-top: 1px solid #EFEBE3; font-family: ui-monospace, Menlo, monospace">11:00</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3">Ritiro · torta Sacher 1,5 kg · Bianchi M.</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; color: #1E7E45; font-weight: 600">Nel piano · pronta</span><span style="padding: 12px 18px 12px 0; border-top: 1px solid #EFEBE3"><a href="Invenduto-telefono.dc.html">Consegna e vendi →</a></span>
+          <span style="padding: 12px 18px; border-top: 1px solid #EFEBE3; font-family: ui-monospace, Menlo, monospace">12:00</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3">Ordine Molino Rossi · invio</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; color: #A93226; font-weight: 600">Invio non riuscito</span><span style="padding: 12px 18px 12px 0; border-top: 1px solid #EFEBE3"><a href="Main.dc.html">Riprova invio →</a></span>
+          <span style="padding: 12px 18px; border-top: 1px solid #EFEBE3; font-family: ui-monospace, Menlo, monospace">19:30</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3">Chiusura banco · 5 prodotti</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; color: #6B6355; font-weight: 600">Da fare stasera</span><span style="padding: 12px 18px 12px 0; border-top: 1px solid #EFEBE3"><a href="Invenduto-telefono.dc.html">Apri →</a></span>
+        </div>
+        <div style="margin-top: auto; border-top: 1px solid #EFEBE3; padding: 14px 18px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; background: #FAFAF7">
+          <div><p style="margin: 0; font-size: 12px; color: #6B6355">Spesa del mese</p><p style="margin: 2px 0 0; font: 600 18px ui-monospace, Menlo, monospace">[DATO]</p><p style="margin: 2px 0 0; font-size: 11px; color: #6B6355">da ricevimenti registrati · aggiornato 07:43</p></div>
+          <div><p style="margin: 0; font-size: 12px; color: #6B6355">Food cost medio</p><p style="margin: 2px 0 0; font: 600 18px ui-monospace, Menlo, monospace">[DATO]</p><p style="margin: 2px 0 0; font-size: 11px; color: #6B6355">margine stimato sugli ingredienti</p></div>
+          <div><p style="margin: 0; font-size: 12px; color: #6B6355">Invenduto ieri</p><p style="margin: 2px 0 0; font: 600 18px ui-monospace, Menlo, monospace">[DATO]</p><p style="margin: 2px 0 0; font-size: 11px; color: #6B6355">da chiusura banco del 26/11</p></div>
+        </div>
+      </section>
+
+      <aside aria-label="Segnali e attività" style="display: flex; flex-direction: column; gap: 12px">
+        <p style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #6B6355">Segnali</p>
+        <div style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 14px; overflow: hidden; font-size: 13px">
+          <div style="padding: 12px 14px; display: flex; justify-content: space-between; gap: 8px"><span>Panna fresca · L-2311</span><a href="Magazzino-telefono.dc.html" style="color: #A93226; font-weight: 600">Scaduto · verifica →</a></div>
+          <div style="padding: 12px 14px; border-top: 1px solid #EFEBE3; display: flex; justify-content: space-between; gap: 8px"><span>Burro 82% · L-8811</span><a href="Magazzino-telefono.dc.html" style="color: #8A5A14; font-weight: 600">Scade 12/12 →</a></div>
+          <div style="padding: 12px 14px; border-top: 1px solid #EFEBE3; display: flex; justify-content: space-between; gap: 8px"><span>Zucchero · sotto soglia</span><a href="Magazzino-telefono.dc.html" style="font-weight: 600">2 kg / soglia 5 →</a></div>
+        </div>
+        <p style="margin: 8px 0 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #6B6355">Attività</p>
+        <div style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 14px; overflow: hidden; font-size: 13px">
+          <div style="padding: 12px 14px"><p style="margin: 0; font-weight: 600">Bianchi ha confermato l'ordine</p><p style="margin: 2px 0 0; color: #6B6355">07:58 · <a href="Main.dc.html">Apri l'ordine</a></p></div>
+          <div style="padding: 12px 14px; border-top: 1px solid #EFEBE3"><p style="margin: 0; font-weight: 600">Rossi ha allegato il DDT n. 4471</p><p style="margin: 2px 0 0; color: #6B6355">07:05 · <a href="Ricevi-desktop.dc.html">Apri il documento</a></p></div>
+          <div style="padding: 12px 14px; border-top: 1px solid #EFEBE3"><p style="margin: 0; color: #1E7E45; font-weight: 600">Controllo notturno 03:30 · nessuna anomalia</p></div>
+        </div>
+        <p style="margin: 0; font-size: 12px; color: #6B6355">Fonte non disponibile? Il segnale dice quale e quando è stata aggiornata l'ultima volta.</p>
+      </aside>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

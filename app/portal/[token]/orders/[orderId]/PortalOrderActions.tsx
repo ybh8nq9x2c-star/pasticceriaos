@@ -6,7 +6,7 @@
 // (input file con accept pdf+immagini: da mobile apre camera roll).
 // =============================================================================
 
-import { useState, useActionState } from 'react';
+import { useRef, useState, useActionState } from 'react';
 import { useRouter } from 'next/navigation';
 import { IDLE_STATE, type ActionState } from '@/lib/utils';
 import {
@@ -32,6 +32,23 @@ export function PortalOrderActions({
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [showIssue, setShowIssue] = useState(false);
+  // V7 UX-25: «Scatta foto» apre la fotocamera, «Scegli file» la galleria/PDF.
+  // Stesso campo, stessa validazione lato server (prepareUpload: magic byte,
+  // dimensione, metadati EXIF/GPS rimossi).
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
+  function pick(camera: boolean) {
+    const el = fileRef.current;
+    if (!el) return;
+    if (camera) {
+      el.setAttribute('capture', 'environment');
+      el.accept = 'image/*';
+    } else {
+      el.removeAttribute('capture');
+      el.accept = '.pdf,image/*';
+    }
+    el.click();
+  }
 
   const issueBound = portalReportIssueAction.bind(null, token, orderId) as (
     prev: ActionState, formData: FormData,
@@ -128,30 +145,55 @@ export function PortalOrderActions({
       <div className="bg-surface-2 rounded-2xl border border-border p-4">
         <p className="text-sm font-semibold text-ink mb-1">Allega DDT o fattura</p>
         <p className="text-xs text-ink-muted mb-3">
-          PDF o foto del documento (puoi fotografarlo direttamente). Le righe
-          vengono precompilate dall'ordine.
+          Fotografa il documento o scegli un PDF. Le righe vengono precompilate
+          dall&apos;ordine; dalla foto si tolgono posizione e dati della fotocamera.
         </p>
         {uploadState.status === 'success' ? (
           <p className="text-sm font-semibold text-success-strong">✓ {uploadState.message}</p>
         ) : (
           <form action={uploadAction} className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <select name="documentType" required defaultValue={status === 'received' ? 'invoice' : 'delivery_note'} className={fieldClass}>
+              <select name="documentType" aria-label="Tipo di documento" required defaultValue={status === 'received' ? 'invoice' : 'delivery_note'} className={fieldClass}>
                 <option value="delivery_note">DDT</option>
                 <option value="invoice">Fattura</option>
               </select>
-              <input name="documentNumber" type="text" maxLength={100} placeholder="Numero doc." className={fieldClass} />
+              <input name="documentNumber" aria-label="Numero del documento" type="text" maxLength={100} placeholder="Numero doc." className={fieldClass} />
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <input name="documentDate" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} className={fieldClass} />
-              <input name="totalAmount" type="number" step="0.01" min={0} inputMode="decimal" placeholder="Totale €" className={fieldClass} />
+              <input name="documentDate" aria-label="Data del documento" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} className={fieldClass} />
+              <input name="totalAmount" aria-label="Totale in euro" type="number" step="0.01" min={0} inputMode="decimal" placeholder="Totale €" className={fieldClass} />
             </div>
             <input
+              ref={fileRef}
               name="file"
               type="file"
               accept=".pdf,image/*"
-              className="w-full text-sm text-ink-muted file:mr-3 file:min-h-[44px] file:px-4 file:rounded-xl file:border-0 file:bg-primary file:text-primary-fg file:text-sm file:font-semibold"
+              aria-label="File del documento"
+              data-testid="portal-file-input"
+              onChange={(e) => setFileName(e.target.files?.[0]?.name ?? null)}
+              className="sr-only"
             />
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => pick(true)}
+                data-testid="portal-take-photo"
+                className="min-h-[48px] rounded-xl border border-primary-soft bg-primary-light text-base font-semibold text-primary"
+              >
+                Scatta foto
+              </button>
+              <button
+                type="button"
+                onClick={() => pick(false)}
+                data-testid="portal-choose-file"
+                className="min-h-[48px] rounded-xl border border-border bg-surface-2 text-base font-semibold text-ink"
+              >
+                Scegli file
+              </button>
+            </div>
+            <p className="text-xs text-ink-muted" aria-live="polite" data-testid="portal-file-name">
+              {fileName ? `Pronto da inviare: ${fileName}` : 'Nessun file scelto. Puoi inviare anche solo numero e data.'}
+            </p>
             {uploadState.status === 'error' && (
               <p className="text-sm text-danger">{uploadState.error}</p>
             )}
@@ -160,7 +202,7 @@ export function PortalOrderActions({
               disabled={uploadPending}
               className="w-full min-h-[48px] bg-primary text-primary-fg rounded-xl text-base font-bold hover:bg-primary-hover disabled:opacity-60"
             >
-              {uploadPending ? 'Invio…' : '📎 Allega file e invia'}
+              {uploadPending ? 'Invio…' : fileName ? 'Invia documento' : 'Invia senza file'}
             </button>
           </form>
         )}

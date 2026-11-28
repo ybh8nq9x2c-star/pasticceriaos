@@ -26,6 +26,10 @@ import {
 } from '@/modules/goods-receipts/types';
 import type { ReceiptStatus } from '@/lib/database.types';
 import { cn, formatDateShort } from '@/lib/utils';
+import { requireSession } from '@/modules/identity/service';
+import { buildResumeItems, receiptOwner, OWNER_LABEL, savedLabel } from '@/lib/resume-queue';
+import { SourceStamp } from '@/components/ui/SourceStamp';
+import { sectionSource } from '@/lib/source-status';
 
 function basePath(mode: ReceiptMode): string {
   return mode === 'supplier' ? '/supplier/receipts' : '/receipts';
@@ -58,7 +62,8 @@ export async function ReceiptsIndexView({
     /* best-effort */
   }
 
-  const [receipts, suppliers] = await Promise.all([
+  const [session, receipts, suppliers] = await Promise.all([
+    requireSession(),
     service.listReceipts({
       status: tab.statuses,
       supplierId: searchParams.supplier || null,
@@ -160,6 +165,10 @@ export async function ReceiptsIndexView({
                       r.ddtDate ? formatDateShort(r.ddtDate) : formatDateShort(r.createdAt),
                       `${r.linesCount} righe`,
                       r.purchaseOrderId ? 'da ordine' : null,
+                      // V7: proprietario, senza nomi inventati
+                      ['draft', 'expected', 'partial'].includes(r.status)
+                        ? `aperto ${OWNER_LABEL[receiptOwner(r.createdBy, session.userId)]}`
+                        : null,
                     ]
                       .filter(Boolean)
                       .join(' · ')}
@@ -259,10 +268,20 @@ export async function ReceiptDetailView({
   acquired?: 'photo' | 'pdf';
   linesRead?: number;
 }) {
-  const [receipt, catalog] = await Promise.all([
+  const [receipt, catalog, session, queueRes] = await Promise.all([
     service.getReceipt(id),
     service.listCatalogForPicker(),
+    requireSession(),
+    // V7 — coda dei ricevimenti aperti accanto al dettaglio (tavola Ricevi desktop).
+    service
+      .listReceipts({ status: ['draft', 'expected', 'partial'] })
+      .then((r) => ({ ok: true as const, rows: r }))
+      .catch(() => ({ ok: false as const, rows: [] })),
   ]);
+  const nowDate = new Date();
+  const readAt = nowDate.toISOString();
+  const owner = receiptOwner(receipt.createdBy, session.userId);
+  const queue = buildResumeItems(queueRes.rows, nowDate, basePath(mode), session.userId);
   const base = basePath(mode);
   const editable = ['draft', 'expected', 'partial'].includes(receipt.status);
   const review = partitionForReview(receipt.lines, new Map(catalog.map((p) => [p.id, p.unit] as const)));
@@ -312,7 +331,33 @@ export async function ReceiptDetailView({
   });
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto space-y-4">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto lg:max-w-[1440px] lg:grid lg:grid-cols-[240px_minmax(0,1fr)_320px] lg:items-start lg:gap-6">
+      {/* V7 — coda ricevimenti (desktop): gli altri aperti, il corrente evidenziato. */}
+      <aside aria-label="Coda ricevimenti" className="hidden lg:block space-y-2" data-testid="receipt-queue">
+        <Link href={mode === 'bakery' ? '/dashboard' : base} className="text-sm text-ink-muted hover:text-ink">← {mode === 'bakery' ? 'Oggi' : 'Ricevimenti'}</Link>
+        <p className="pt-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Ricevimenti aperti</p>
+        <ul className="space-y-1.5">
+          {queue.map((q) => (
+            <li key={q.id}>
+              <Link
+                href={q.href}
+                aria-current={q.id === receipt.id ? 'page' : undefined}
+                className={cn(
+                  'block rounded-xl border px-3 py-2.5 text-sm transition-colors',
+                  q.id === receipt.id ? 'border-primary-soft bg-primary-light' : 'border-border bg-surface-2 hover:bg-surface-offset',
+                )}
+              >
+                <span className="block truncate font-semibold text-ink">{q.title.replace(/^Ricevimento · /, '')}</span>
+                <span className="block truncate text-xs text-ink-muted">{q.ownerLabel} · salvato {q.savedLabel}</span>
+              </Link>
+            </li>
+          ))}
+          {queueRes.ok && queue.length === 0 && <li className="text-xs text-ink-muted">Nessun altro ricevimento aperto.</li>}
+        </ul>
+        <SourceStamp source={sectionSource([{ label: 'ricevimenti aperti', ok: queueRes.ok, at: readAt }])} retryHref={`${base}/${receipt.id}`} />
+      </aside>
+
+      <div className="space-y-4 min-w-0">
       <div>
         <Link href={base} className="text-sm text-ink-muted hover:text-ink transition-colors">
           ← Ricevimenti
@@ -335,6 +380,25 @@ export async function ReceiptDetailView({
           </Badge>
         }
       />
+
+      {/* V7 — chi l'ha aperta, quando è stata salvata, stato del documento (tavola Ricevi telefono). */}
+      <div className="-mt-2 space-y-0.5 text-sm" data-testid="receipt-owner">
+        <p className="text-ink-muted">
+          Aperta {OWNER_LABEL[owner]} {savedLabel(receipt.createdAt, nowDate).replace(/^(\d{2}\/\d{2})/, 'il $1')}
+          {editable && (
+            <>
+              {' · '}
+              <span className="font-semibold text-success-strong">Salvato {savedLabel(receipt.updatedAt, nowDate)}</span>
+            </>
+          )}
+        </p>
+        <p className="text-ink-muted">
+          {doc
+            ? `DDT${doc.documentNumber ? ` n. ${doc.documentNumber}` : receipt.ddtNumber ? ` n. ${receipt.ddtNumber}` : ''} · ${archived ? 'file archiviato ✓' : 'file non archiviato'}`
+            : 'Nessun DDT allegato'}
+          {editable && ' · il magazzino non cambia finché non registri il carico'}
+        </p>
+      </div>
 
       {passage && <PassageReceipt model={passage} />}
 
@@ -362,38 +426,6 @@ export async function ReceiptDetailView({
         <p className="rounded-md bg-surface-offset px-3 py-2 text-sm text-ink-muted whitespace-pre-line">{receipt.notes}</p>
       )}
 
-      {/* V2 — documento del ricevimento con esito di archiviazione visibile. */}
-      <section aria-label="Documento di consegna" className="rounded-lg border border-border bg-surface-2 px-4 py-3 shadow-sm space-y-2">
-        {doc && archived ? (
-          <p className="flex flex-wrap items-center gap-2 text-sm text-ink">
-            <FileCheck2 size={16} aria-hidden="true" className="text-success-strong" />
-            <span className="font-medium">DDT archiviato</span>
-            {mode === 'bakery' && (
-              <Link href={`/documents/${doc.id}`} className="text-sm font-semibold text-primary hover:underline">
-                Apri documento →
-              </Link>
-            )}
-          </p>
-        ) : doc ? (
-          <>
-            <p className="flex items-start gap-2 text-sm text-danger">
-              <FileWarning size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
-              <span>
-                <strong>Archiviazione non riuscita.</strong> Il ricevimento e le righe sono salvati; il file del DDT no.
-              </span>
-            </p>
-            <AttachDocumentForm receiptId={receipt.id} mode={mode} retry />
-          </>
-        ) : (
-          <>
-            <p className="flex items-center gap-2 text-sm text-ink-muted">
-              <FileQuestion size={16} aria-hidden="true" />
-              Nessun DDT allegato a questo ricevimento.
-            </p>
-            {receipt.status !== 'cancelled' && <AttachDocumentForm receiptId={receipt.id} mode={mode} />}
-          </>
-        )}
-      </section>
 
       {/* Collegamenti di tracciabilità */}
       <div className="flex flex-wrap gap-2 text-sm">
@@ -425,11 +457,49 @@ export async function ReceiptDetailView({
           catalog={catalog}
           editable={editable}
           orderLines={receipt.orderLines}
+          orgId={receipt.organizationId}
         />
 
         <CompleteReceiptBar receipt={receipt} mode={mode} catalog={catalog} />
       </ReceiptDraftProvider>
 
+      </div>
+
+      {/* V7 — documento e provenienza (a destra sul desktop, in fondo sul telefono). */}
+      <aside aria-label="Documento e provenienza" className="mt-4 space-y-4 lg:mt-0 lg:sticky lg:top-4">
+      {/* V2 — documento del ricevimento con esito di archiviazione visibile. */}
+      <section aria-label="Documento di consegna" className="rounded-lg border border-border bg-surface-2 px-4 py-3 shadow-sm space-y-2">
+        {doc && archived ? (
+          <p className="flex flex-wrap items-center gap-2 text-sm text-ink">
+            <FileCheck2 size={16} aria-hidden="true" className="text-success-strong" />
+            <span className="font-medium">DDT archiviato</span>
+            <span className="text-xs text-ink-muted">{savedLabel(doc.createdAt, nowDate)}</span>
+            {mode === 'bakery' && (
+              <Link href={`/documents/${doc.id}`} className="text-sm font-semibold text-primary hover:underline">
+                Apri documento →
+              </Link>
+            )}
+          </p>
+        ) : doc ? (
+          <>
+            <p className="flex items-start gap-2 text-sm text-danger">
+              <FileWarning size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
+              <span>
+                <strong>Archiviazione non riuscita.</strong> Il ricevimento e le righe sono salvati; il file del DDT no.
+              </span>
+            </p>
+            <AttachDocumentForm receiptId={receipt.id} mode={mode} retry />
+          </>
+        ) : (
+          <>
+            <p className="flex items-center gap-2 text-sm text-ink-muted">
+              <FileQuestion size={16} aria-hidden="true" />
+              Nessun DDT allegato a questo ricevimento.
+            </p>
+            {receipt.status !== 'cancelled' && <AttachDocumentForm receiptId={receipt.id} mode={mode} />}
+          </>
+        )}
+      </section>
       {/* Cronologia essenziale */}
       <section aria-label="Cronologia" className="text-xs text-ink-muted space-y-0.5">
         <p>Creato il {new Date(receipt.createdAt).toLocaleString('it-IT')}</p>
@@ -437,6 +507,7 @@ export async function ReceiptDetailView({
           <p>Contabilizzato il {new Date(receipt.completedAt).toLocaleString('it-IT')}</p>
         )}
       </section>
+      </aside>
     </div>
   );
 }

@@ -1,0 +1,266 @@
+'use client';
+
+// =============================================================================
+// <CounterCloseForm> — V7 «Chiudi il banco · sera» (tavola Invenduto-telefono).
+// «Conta quello che resta. Un'unica conferma per tutti i prodotti.»
+//   * una riga per prodotto a banco: inclusa sì/no, «Registrati N pz (con
+//     riporto da ieri X)», campo «Avanzati» precompilato con la rimanenza
+//     registrata (si corregge solo dove il conteggio è diverso);
+//   * riepilogo prima del tap: prodotti selezionati e pezzi da scaricare;
+//   * UNA conferma → esito PER RIGA (registrato / nessuno scarto / non riuscito
+//     · riprova): la riprova rimanda solo le righe fallite, con la stessa
+//     chiave (072: nessun secondo scarico);
+//   * bozza su QUESTO dispositivo (interruzione e ripresa): conteggi e chiavi
+//     restano dopo una telefonata o un cambio di schermata.
+// I prodotti non selezionati restano a banco e passano come riporto a domani.
+// =============================================================================
+
+import { useEffect, useMemo, useState, useTransition } from 'react';
+import Link from 'next/link';
+import { closeCounterAction, type CloseCounterState } from '@/modules/inventory/actions';
+import { useDeviceDraft } from '@/components/shared/useDeviceDraft';
+import { DraftResumeBanner } from '@/components/shared/DraftResume';
+import {
+  draftStorageKey,
+  isCounterCloseDraft,
+  newRequestKey,
+  type CounterCloseDraftData,
+} from '@/lib/device-draft';
+import {
+  COUNTER_OUTCOME_COPY,
+  counterCloseSummary,
+  parseCount,
+  type CounterOutcomeStatus,
+} from '@/lib/counter-close';
+import { cn } from '@/lib/utils';
+
+export interface CounterProduct {
+  recipeId: string;
+  name: string;
+  /** Registrato a banco oggi (riporto + prodotto − venduto − scartato). */
+  registered: number;
+  openingQty: number;
+}
+
+type Row = { include: boolean; qty: string; key: string };
+
+function initialRows(products: CounterProduct[]): Record<string, Row> {
+  const out: Record<string, Row> = {};
+  for (const p of products) {
+    out[p.recipeId] = { include: p.registered > 0, qty: String(Math.max(0, p.registered)), key: newRequestKey() };
+  }
+  return out;
+}
+
+export function CounterCloseForm({
+  orgId,
+  day,
+  products: initialProducts,
+  canWrite,
+}: {
+  orgId: string;
+  day: string;
+  products: CounterProduct[];
+  canWrite: boolean;
+}) {
+  // Elenco fissato all'apertura: dopo la conferma il server ricarica la pagina e i
+  // prodotti scaricati a zero uscirebbero dalla lista, portandosi via il loro esito.
+  const [products] = useState<CounterProduct[]>(initialProducts);
+  const [rows, setRows] = useState<Record<string, Row>>(() => initialRows(products));
+  const [outcomes, setOutcomes] = useState<Record<string, { status: CounterOutcomeStatus; message: string | null }>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const draft = useDeviceDraft<CounterCloseDraftData>({
+    kind: 'counter-close',
+    storageKey: draftStorageKey('counter-close', orgId),
+    isData: isCounterCloseDraft,
+    isMeaningful: (d) => d.day === day && Object.keys(d.rows).length > 0,
+  });
+
+  // salva la bozza a ogni modifica (debounce nel hook)
+  const { save } = draft;
+  useEffect(() => {
+    const changed = Object.entries(rows).find(([id, r]) => {
+      const p = products.find((x) => x.recipeId === id);
+      return p && r.qty !== String(Math.max(0, p.registered));
+    });
+    save({ day, rows }, changed ? products.find((p) => p.recipeId === changed[0])?.name ?? null : null);
+  }, [rows, day, products, save]);
+
+  function resume() {
+    const d = draft.resume();
+    if (!d || d.data.day !== day) return;
+    setRows((cur) => {
+      const next = { ...cur };
+      for (const [id, r] of Object.entries(d.data.rows)) if (next[id]) next[id] = r;
+      return next;
+    });
+  }
+
+  const summary = useMemo(() => counterCloseSummary(products, rows), [products, rows]);
+  const allIncluded = products.length > 0 && products.every((p) => rows[p.recipeId]?.include);
+  const failedIds = Object.entries(outcomes).filter(([, o]) => o.status === 'failed').map(([id]) => id);
+
+  function setRow(id: string, patch: Partial<Row>) {
+    setRows((r) => ({ ...r, [id]: { ...r[id], ...patch } }));
+  }
+
+  function send(ids: string[]) {
+    setError(null);
+    const lines = ids.map((id) => ({ key: rows[id].key, recipeId: id, quantity: parseCount(rows[id].qty) ?? -1 }));
+    const fd = new FormData();
+    fd.set('lines', JSON.stringify(lines));
+    startTransition(async () => {
+      const res: CloseCounterState = await closeCounterAction(fd);
+      if (res.status === 'error') {
+        setError(res.error);
+        return;
+      }
+      if (res.status === 'done') {
+        setOutcomes((cur) => {
+          const next = { ...cur };
+          for (const o of res.outcomes) next[o.recipeId] = { status: o.status, message: o.message };
+          return next;
+        });
+        if (res.outcomes.every((o) => o.status !== 'failed')) draft.clear();
+      }
+    });
+  }
+
+  const done = Object.keys(outcomes).length > 0;
+  const closedIds = new Set(Object.entries(outcomes).filter(([, o]) => o.status !== 'failed').map(([id]) => id));
+
+  if (products.length === 0) {
+    return (
+      <p className="rounded-2xl border border-border bg-surface-2 p-4 text-sm text-ink-muted" data-testid="counter-close-empty">
+        Nessun prodotto registrato a banco oggi: non c&apos;è niente da chiudere. Se hai prodotto qualcosa, registra prima la{' '}
+        <Link href="/production/quick" className="font-semibold text-primary hover:underline">produzione</Link>.
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-4" data-testid="counter-close">
+      {draft.pending && (
+        <DraftResumeBanner
+          savedAt={draft.pending.savedAt}
+          summary={`Conteggio della chiusura di oggi · ${Object.keys(draft.pending.data.rows).length} prodotti`}
+          openRow={draft.pending.openRow}
+          onResume={resume}
+          onDiscard={draft.discard}
+        />
+      )}
+
+      <label className="flex min-h-[48px] items-center gap-3 rounded-2xl border border-border bg-surface-2 px-4 text-sm font-medium text-ink">
+        <input
+          type="checkbox"
+          className="h-5 w-5 accent-[var(--color-primary)]"
+          checked={allIncluded}
+          disabled={done}
+          onChange={(e) => setRows((r) => Object.fromEntries(Object.entries(r).map(([id, x]) => [id, { ...x, include: e.target.checked }])))}
+        />
+        Seleziona tutti i {products.length} prodotti a banco
+      </label>
+
+      <ul className="divide-y divide-divider overflow-hidden rounded-2xl border border-border bg-surface-2">
+        {products.map((p) => {
+          const row = rows[p.recipeId];
+          const out = outcomes[p.recipeId];
+          const invalid = row.include && parseCount(row.qty) === null;
+          const locked = done && out && out.status !== 'failed';
+          return (
+            <li key={p.recipeId} className="flex flex-wrap items-center gap-3 px-4 py-3" data-testid="counter-row" data-recipe={p.recipeId}>
+              <input
+                type="checkbox"
+                aria-label={`Includi ${p.name}`}
+                className="h-5 w-5 shrink-0 accent-[var(--color-primary)]"
+                checked={row.include}
+                disabled={!!locked}
+                onChange={(e) => setRow(p.recipeId, { include: e.target.checked })}
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold text-ink">{p.name}</p>
+                <p className="text-xs text-ink-muted">
+                  Registrati <span className="font-mono tnum">{p.registered}</span> pz
+                  {p.openingQty !== 0 && <> (con riporto da ieri <span className="font-mono tnum">{p.openingQty}</span>)</>}
+                </p>
+                {out && (
+                  <p
+                    data-testid="counter-row-outcome"
+                    data-status={out.status}
+                    className={cn('mt-0.5 text-xs font-semibold', COUNTER_OUTCOME_COPY[out.status].tone)}
+                  >
+                    {COUNTER_OUTCOME_COPY[out.status].label(parseCount(row.qty) ?? 0)}
+                    {out.status === 'failed' && out.message ? ` · ${out.message}` : ''}
+                  </p>
+                )}
+              </div>
+              <label className="flex items-center gap-2 text-xs text-ink-muted">
+                Avanzati
+                <input
+                  value={row.qty}
+                  inputMode="numeric"
+                  disabled={!row.include || !!locked}
+                  aria-invalid={invalid || undefined}
+                  onChange={(e) => setRow(p.recipeId, { qty: e.target.value })}
+                  className={cn(
+                    'h-12 w-20 rounded-xl border bg-surface-2 px-3 text-right font-mono text-md text-ink tnum',
+                    invalid ? 'border-danger' : 'border-border',
+                  )}
+                />
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="sticky bottom-20 z-10 space-y-2 rounded-2xl border border-border bg-surface-2 p-3 shadow-sm lg:bottom-4">
+        <p className="text-sm text-ink" aria-live="polite" data-testid="counter-close-summary">
+          {summary.selected} prodott{summary.selected === 1 ? 'o' : 'i'} selezionat{summary.selected === 1 ? 'o' : 'i'} ·{' '}
+          {summary.pieces} pezz{summary.pieces === 1 ? 'o' : 'i'} da scaricare come invenduto
+          {summary.invalid > 0 && <span className="text-danger"> · {summary.invalid} conteggi da correggere</span>}
+        </p>
+        {error && (
+          <p role="alert" className="text-sm text-danger">
+            {error} Il banco non è cambiato.
+          </p>
+        )}
+        {failedIds.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => send(failedIds)}
+            disabled={pending || !canWrite}
+            data-testid="counter-close-retry"
+            className="min-h-[48px] w-full rounded-xl bg-primary px-5 text-md font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60"
+          >
+            {pending ? 'Riprovo…' : `Riprova ${failedIds.length} rig${failedIds.length === 1 ? 'a' : 'he'} non riuscit${failedIds.length === 1 ? 'a' : 'e'}`}
+          </button>
+        ) : done ? (
+          <p className="text-sm font-semibold text-success-strong" data-testid="counter-close-done">
+            Chiusura registrata: {closedIds.size} prodott{closedIds.size === 1 ? 'o' : 'i'}. Quello che non hai selezionato resta a banco come riporto per domani.{' '}
+            <Link href="/dashboard" className="text-primary underline">Torna a Oggi</Link>
+          </p>
+        ) : (
+          <button
+            type="button"
+            onClick={() => send(products.filter((p) => rows[p.recipeId].include).map((p) => p.recipeId))}
+            disabled={pending || !canWrite || summary.selected === 0 || summary.invalid > 0}
+            data-testid="counter-close-submit"
+            className="min-h-[48px] w-full rounded-xl bg-primary px-5 text-md font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60"
+          >
+            {pending ? 'Registrazione…' : `Conferma chiusura (${summary.selected} prodott${summary.selected === 1 ? 'o' : 'i'})`}
+          </button>
+        )}
+        {!canWrite && (
+          <p className="text-xs text-ink-muted">Il tuo ruolo è in sola lettura: puoi vedere il conteggio, non registrarlo.</p>
+        )}
+        <p className="text-xs text-ink-muted">
+          {draft.available
+            ? 'Conteggio salvato su questo dispositivo mentre scrivi: se ti interrompi, lo ritrovi qui.'
+            : 'Questo browser non permette di salvare la bozza: non chiudere la pagina prima di confermare.'}
+        </p>
+      </div>
+    </div>
+  );
+}

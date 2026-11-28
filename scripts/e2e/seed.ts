@@ -9,6 +9,12 @@
 //   3. il collegamento marketplace: chiave del fornitore (stesso formato e hash di
 //      modules/marketplace/keys.ts) + RPC connect_supplier_by_key_hash lato cliente;
 //   4. il catalogo del fornitore (SUPPLIER_CATALOG di e2e/helpers/dataset.ts).
+//   5. V7 — profili S3 sulla pasticceria: laboratorio (baker), banco (baker),
+//      magazzino (viewer); una SECONDA pasticceria con il suo titolare (isolamento);
+//      email di contatto della pasticceria (portale scaduto); un fornitore
+//      occasionale (solo portale) con un ordine inviato e uno ricevuto in parte.
+//      Membri e ordini via service role (solo stack locale): l'invito membri non
+//      ha una UI, ed è il seed, non il flusso sotto test.
 //
 // Tutto passa da PostgREST/GoTrue con il JWT dell'utente (RLS reale), tranne la
 // creazione degli utenti (service role locale). Rifiuta URL non locali.
@@ -46,6 +52,22 @@ const SUPPLIER = {
   slug: 'e2e-fornitore',
   type: 'supplier',
 };
+
+// V7: profili aggiuntivi (password dall'env, rigenerate a ogni setup).
+const PROFILES = [
+  { email: env('E2E_LAB_EMAIL'), password: env('E2E_LAB_PASSWORD'), role: 'baker' },
+  { email: env('E2E_BANCO_EMAIL'), password: env('E2E_BANCO_PASSWORD'), role: 'baker' },
+  { email: env('E2E_VIEWER_EMAIL'), password: env('E2E_VIEWER_PASSWORD'), role: 'viewer' },
+] as const;
+const OWNER2 = {
+  email: env('E2E_OWNER2_EMAIL'),
+  password: env('E2E_OWNER2_PASSWORD'),
+  org: 'Pasticceria Due E2E',
+  slug: 'e2e-pasticceria-due',
+  type: 'customer',
+};
+const BAKERY_CONTACT = 'ordini.e2e@example.test';
+const EXTERNAL_SUPPLIER = { name: 'Molino Esterno E2E', email: 'molino.esterno@example.test' };
 
 async function call(path: string, init: RequestInit & { token?: string; key?: string } = {}) {
   const key = init.key ?? ANON;
@@ -151,6 +173,64 @@ async function ensureCatalog(supplierOrg: string, supplierTok: string): Promise<
   return rows.length;
 }
 
+async function userId(email: string): Promise<string> {
+  const list = await call('/auth/v1/admin/users?per_page=1000', { key: SERVICE });
+  if (!list.ok) fail('lista utenti', list);
+  const u = (list.body.users as { id: string; email: string }[]).find((x) => x.email.toLowerCase() === email.toLowerCase());
+  if (!u) throw new Error(`[seed] utente ${email} assente`);
+  return u.id;
+}
+
+async function ensureMember(orgId: string, email: string, role: string): Promise<void> {
+  const uid = await userId(email);
+  const cur = await call(`/rest/v1/org_members?select=id,role&user_id=eq.${uid}`, { key: SERVICE });
+  if (!cur.ok) fail('org_members (service)', cur);
+  if (cur.body.length) return;
+  const r = await call('/rest/v1/org_members', {
+    key: SERVICE, method: 'POST', headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({ organization_id: orgId, user_id: uid, role }),
+  });
+  if (!r.ok) fail(`membro ${email}`, r);
+}
+
+/** Fornitore occasionale (nessun account): ordine inviato + ordine ricevuto in parte (25 → 20). */
+async function ensureExternalSupplier(orgId: string, ownerEmail: string): Promise<void> {
+  const q = await call(`/rest/v1/suppliers?select=id&organization_id=eq.${orgId}&name=eq.${encodeURIComponent(EXTERNAL_SUPPLIER.name)}`, { key: SERVICE });
+  if (!q.ok) fail('fornitore esterno', q);
+  if (q.body.length) return;
+  const sup = await call('/rest/v1/suppliers', {
+    key: SERVICE, method: 'POST', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ organization_id: orgId, name: EXTERNAL_SUPPLIER.name, email: EXTERNAL_SUPPLIER.email }),
+  });
+  if (!sup.ok) fail('crea fornitore esterno', sup);
+  const supplierId = sup.body[0].id as string;
+  const ing = await call('/rest/v1/ingredient_products', {
+    key: SERVICE, method: 'POST', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ organization_id: orgId, name: 'Farina portale E2E', unit: 'kg', supplier_id: supplierId }),
+  });
+  if (!ing.ok) fail('ingrediente portale', ing);
+  const ingredientId = ing.body[0].id as string;
+  const owner = await userId(ownerEmail);
+  for (const o of [
+    { status: 'sent', received: 0, notes: 'E2E portale · da confermare' },
+    { status: 'partial', received: 20, notes: 'E2E portale · arrivato in parte' },
+  ]) {
+    const po = await call('/rest/v1/purchase_orders', {
+      key: SERVICE, method: 'POST', headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({ organization_id: orgId, supplier_id: supplierId, status: o.status, notes: o.notes, created_by: owner, sent_at: new Date().toISOString() }),
+    });
+    if (!po.ok) fail('ordine portale', po);
+    const line = await call('/rest/v1/order_line_items', {
+      key: SERVICE, method: 'POST', headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        purchase_order_id: po.body[0].id, ingredient_product_id: ingredientId,
+        quantity_ordered: 25, quantity_received: o.received, unit: 'kg', unit_price_snapshot: 0.9,
+      }),
+    });
+    if (!line.ok) fail('riga ordine portale', line);
+  }
+}
+
 async function main(): Promise<void> {
   await ensureUser(BAKERY);
   await ensureUser(SUPPLIER);
@@ -160,6 +240,17 @@ async function main(): Promise<void> {
   const sOrg = await ensureOrg(SUPPLIER, sTok);
   await ensureConnection(sOrg, sTok, bTok);
   const added = await ensureCatalog(sOrg, sTok);
+  // V7 — profili S3, seconda organizzazione, contatto, fornitore occasionale
+  for (const p of PROFILES) await ensureUser({ ...BAKERY, email: p.email, password: p.password });
+  for (const p of PROFILES) await ensureMember(bOrg, p.email, p.role);
+  await ensureUser(OWNER2);
+  const o2Org = await ensureOrg(OWNER2, await signIn(OWNER2));
+  const contact = await call(`/rest/v1/organizations?id=eq.${bOrg}`, {
+    key: SERVICE, method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ email: BAKERY_CONTACT }),
+  });
+  if (!contact.ok) fail('contatto pasticceria', contact);
+  await ensureExternalSupplier(bOrg, BAKERY.email);
+  console.log(`✓ seed V7: 3 profili sulla pasticceria, seconda pasticceria ${o2Org}, fornitore occasionale`);
   console.log(`✓ seed e2e: pasticceria ${bOrg}, fornitore ${sOrg}, collegamento attivo, catalogo +${added} voci`);
 }
 

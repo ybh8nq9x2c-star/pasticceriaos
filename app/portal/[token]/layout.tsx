@@ -4,8 +4,8 @@
 // Mobile-first: il fornitore lo usa quasi sempre dal telefono.
 // =============================================================================
 
-import { redirect } from 'next/navigation';
-import { getPortalContext } from '@/modules/portal/service';
+import { resolvePortalAccess } from '@/modules/portal/service';
+import { PortalAccessProblemView } from '@/components/portal/PortalAccessProblem';
 import { Logo } from '@/components/shared/Logo';
 import { Badge } from '@/components/ui/Badge';
 
@@ -23,12 +23,19 @@ export default async function PortalLayout(
     children
   } = props;
 
-  let ctx;
-  try {
-    ctx = await getPortalContext(params.token);
-  } catch {
-    redirect('/portal/expired');
+  // V7 UX-25: scaduto / revocato / non valido / disservizio sono esiti diversi
+  // (prima: qualsiasi errore → /portal/expired, anche un database giù).
+  const access = await resolvePortalAccess(params.token);
+  if (access.kind !== 'ok') {
+    return (
+      <PortalAccessProblemView
+        problem={access.kind}
+        bakery={access.bakery}
+        retryHref={`/portal/${encodeURIComponent(params.token)}/orders`}
+      />
+    );
   }
+  const ctx = access.ctx;
 
   return (
     <div className="min-h-screen bg-bg flex flex-col">

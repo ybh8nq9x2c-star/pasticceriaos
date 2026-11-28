@@ -11,6 +11,7 @@
 import 'server-only';
 
 import { ConfigurationError } from '@/lib/errors';
+import { PortalTokenError } from '@/lib/portal-token-error';
 
 export interface SupplierTokenPayload {
   supplierId: string;
@@ -101,26 +102,42 @@ export async function generateSupplierToken(
 }
 
 export async function verifySupplierToken(token: string): Promise<SupplierTokenPayload> {
+  // V7 (UX-25): errori tipizzati, così il portale distingue «scaduto» (firma
+  // valida, si può dire chi contattare) da «non valido» e dal disservizio.
   const parts = token.split('.');
-  if (parts.length !== 3) throw new Error('Token malformato');
+  if (parts.length !== 3 || token.length > 4096) throw new PortalTokenError('malformed', 'Token malformato');
   const [header, body, signature] = parts;
 
-  const key = await hmacKey();
-  const valid = await crypto.subtle.verify(
-    'HMAC',
-    key,
-    Buffer.from(signature, 'base64url') as unknown as BufferSource,
-    new TextEncoder().encode(`${header}.${body}`) as unknown as BufferSource,
-  );
-  if (!valid) throw new Error('Firma token non valida');
-
-  const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as SupplierTokenPayload;
-  if (payload.scope !== 'supplier_portal') throw new Error('Scope token non valido');
-  if (typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) {
-    throw new Error('Token scaduto');
+  const key = await hmacKey(); // ConfigurationError se manca il segreto ⇒ disservizio
+  let valid = false;
+  try {
+    valid = await crypto.subtle.verify(
+      'HMAC',
+      key,
+      Buffer.from(signature, 'base64url') as unknown as BufferSource,
+      new TextEncoder().encode(`${header}.${body}`) as unknown as BufferSource,
+    );
+  } catch {
+    valid = false;
   }
+  if (!valid) throw new PortalTokenError('signature', 'Firma token non valida');
+
+  let payload: SupplierTokenPayload;
+  try {
+    payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as SupplierTokenPayload;
+  } catch {
+    throw new PortalTokenError('malformed', 'Token malformato');
+  }
+  if (payload.scope !== 'supplier_portal') throw new PortalTokenError('scope', 'Scope token non valido');
   if (!payload.supplierId || !payload.organizationId || typeof payload.tokenVersion !== 'number') {
-    throw new Error('Payload token incompleto');
+    throw new PortalTokenError('payload', 'Payload token incompleto');
+  }
+  if (typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) {
+    throw new PortalTokenError('expired', 'Token scaduto', {
+      supplierId: payload.supplierId,
+      organizationId: payload.organizationId,
+      tokenVersion: payload.tokenVersion,
+    });
   }
   return payload;
 }

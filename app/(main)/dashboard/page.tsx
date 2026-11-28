@@ -1,20 +1,26 @@
 // =============================================================================
 // app/(main)/dashboard/page.tsx
-// OGGI — dashboard orientata all'azione. Risponde a "cosa faccio adesso?":
-//   1. Situazione di oggi (piano, copertura stock, ordini clienti)
-//   2. Richiede attenzione (ordini fermi, documenti, anomalie, scadenze, margini)
-//   3. Azioni suggerite (contestuali, spiegabili, mai automatiche)
-//   4. KPI operativi (tutti da query reali; '—' quando non ci sono dati)
+// OGGI — V7: «cosa faccio adesso?» per PERSONA e MOMENTO (tavole Oggi
+// telefono/desktop, firm-off S3).
+//   * contesto Laboratorio / Banco / Titolare = preferenza di vista iniziale
+//     ricordata su questo dispositivo (lib/work-context), NON un permesso;
+//   * momento mattino / servizio / sera (ora di Roma);
+//   * in testa: «Da riprendere» (proprietario, riga aperta, bozze del
+//     dispositivo) e «prossima cosa»; poi le sezioni del contesto;
+//   * ogni sezione con dati dice fonte e orario, e «Fonte non disponibile» con
+//     l'orario del tentativo quando la lettura fallisce (nota vincolante 2):
+//     mai un vuoto che sembra vero.
+// Le sezioni sono le stesse per tutti; cambia l'ordine e cosa è aperto.
 // =============================================================================
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { StockSearchForm } from '@/components/inventory/StockSearchForm';
 import type { LucideIcon } from 'lucide-react';
 import {
   Package, Ban, AlertTriangle, Hourglass, Mail, ReceiptText, TrendingDown,
-  ShoppingCart, Cake, Recycle, Calculator, ChevronDown, ChefHat,
+  ShoppingCart, Cake, Recycle, Calculator, ChevronDown, ChefHat, CheckCircle2,
 } from 'lucide-react';
+import { StockSearchForm } from '@/components/inventory/StockSearchForm';
 import { getMobilePriorityTasks, type PriorityTaskKind } from '@/lib/priority-tasks';
 import { RecordWasteButton } from '@/components/inventory/RecordWasteButton';
 import { MobileTaskCard, type TaskTone } from '@/components/mobile/MobileTaskCard';
@@ -30,12 +36,17 @@ import {
 } from '@/modules/reporting/service';
 import { getPosConfig, getPosHealth } from '@/modules/pos/service';
 import { listDeliveredNotReceived } from '@/modules/marketplace/service';
+import { listActivity, getLastNightlyCheck } from '@/modules/activity/service';
 import { buildCloseDaySteps } from '@/lib/close-day';
 import { buildResumeItems } from '@/lib/resume-queue';
 import { buildActivationTracks } from '@/lib/activation';
 import { partitionByExpiry, expiryPhrase } from '@/lib/expiry';
 import { CloseDayCard } from '@/components/dashboard/CloseDayCard';
 import { ActivationChecklist } from '@/components/dashboard/ActivationChecklist';
+import { ContextSwitcher } from '@/components/today/ContextSwitcher';
+import { ResumeQueue } from '@/components/today/ResumeQueue';
+import { QuickSale } from '@/components/banco/QuickSale';
+import { SourceStamp } from '@/components/ui/SourceStamp';
 import type { DashboardSummary } from '@/modules/reporting/types';
 import { getLowStockAlerts, getExpiringBatches } from '@/modules/inventory/service';
 import { listReceipts } from '@/modules/goods-receipts/service';
@@ -44,16 +55,21 @@ import { listCustomerOrders } from '@/modules/customers/service';
 import { listPlans } from '@/modules/production/service';
 import { isPendingConfirmation } from '@/modules/production/status';
 import { requireSession } from '@/modules/identity/service';
-import { formatCurrency, todayISODate } from '@/lib/utils';
+import { getWorkContext } from '@/modules/identity/work-context';
+import { formatCurrency, todayISODate, cn } from '@/lib/utils';
 import { orderStatusBadge } from '@/modules/ordering/status-display';
 import type { DispatchOutcome } from '@/modules/ordering/types';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { sectionSource, settleSources, romeTime, type SourceRead } from '@/lib/source-status';
+import { DAY_MOMENT_LABEL, WORK_CONTEXT_COPY, dayMoment, romeHourOf, type WorkContext } from '@/lib/work-context';
+import { buildAgenda, nextThing, type AgendaTone, type TodayFacts } from '@/lib/today-plan';
+import { savedLabel } from '@/lib/resume-queue';
 
 export const metadata: Metadata = { title: 'Oggi' };
 
 function todayLabel() {
   return new Date().toLocaleDateString('it-IT', {
-    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+    weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Rome',
   });
 }
 
@@ -86,136 +102,144 @@ interface SuggestedAction {
   href: string;
 }
 
+const AGENDA_TONE: Record<AgendaTone, string> = {
+  expected: 'text-info-strong',
+  ok: 'text-success-strong',
+  danger: 'text-danger',
+  warning: 'text-warning-strong',
+  muted: 'text-ink-muted',
+};
+
+function SectionTitle({ children, id }: { children: React.ReactNode; id?: string }) {
+  return (
+    <h2 id={id} className="font-semibold text-sm text-ink-muted uppercase tracking-wide mb-3">
+      {children}
+    </h2>
+  );
+}
+
 export default async function TodayPage() {
   const session = await requireSession();
+  const { context } = await getWorkContext(session);
   const today = todayISODate();
+  const nowDate = new Date();
+  const now = nowDate.getTime();
+  const romeHour = romeHourOf(nowDate);
+  const moment = dayMoment(romeHour);
 
-  // RESILIENZA (P3): allSettled + fallback per sorgente → se una query fallisce, il
-  // resto della dashboard resta utile (niente crash totale). Le sezioni con dati
-  // mancanti degradano al loro stato vuoto; un avviso discreto segnala il degrado.
-  const results = await Promise.allSettled([
-    getDashboardSummary(),
-    getOpenOrders(),
-    getLowStockAlerts(),
-    getRecipeCosts(),
-    getExpiringBatches(3),
-    listDocuments(),
-    listCustomerOrders(),
-    getIngredientPurchaseStats(3),
-    listReceipts({ status: ['draft', 'expected', 'partial'] }),
-    listPlans(),
-    getTodayFinishedGoodsTheoreticalSummary(),
-    getPosHealth('mipos'),
-    getActivationSnapshot(),
-    getPosConfig('mipos'),
-    listDeliveredNotReceived(),
-  ]);
-  const val = <T,>(r: PromiseSettledResult<T>, fb: T): T => (r.status === 'fulfilled' ? r.value : fb);
+  // Ogni lettura con il suo nome umano: la sezione che la usa dice se è
+  // disponibile e a che ora è stata letta (nota vincolante 2).
+  const { values: v, reads } = await settleSources(
+    {
+      summary: getDashboardSummary(),
+      openOrders: getOpenOrders(),
+      stockAlerts: getLowStockAlerts(),
+      recipeCosts: getRecipeCosts(),
+      expiring: getExpiringBatches(3),
+      documents: listDocuments(),
+      customerOrders: listCustomerOrders(),
+      topSpend: getIngredientPurchaseStats(3),
+      receipts: listReceipts({ status: ['draft', 'expected', 'partial'] }),
+      plans: listPlans(),
+      finishedGoods: getTodayFinishedGoodsTheoreticalSummary(),
+      posHealth: getPosHealth('mipos'),
+      activation: getActivationSnapshot(),
+      posConfig: getPosConfig('mipos'),
+      delivered: listDeliveredNotReceived(),
+      activity: listActivity(6),
+      nightly: getLastNightlyCheck(),
+    },
+    {
+      summary: 'riepilogo del giorno',
+      openOrders: 'ordini fornitore',
+      stockAlerts: 'scorte',
+      recipeCosts: 'costi delle ricette',
+      expiring: 'lotti',
+      documents: 'documenti',
+      customerOrders: 'ritiri prenotati',
+      topSpend: 'spesa per ingrediente',
+      receipts: 'ricevimenti',
+      plans: 'piani di produzione',
+      finishedGoods: 'banco di oggi',
+      posHealth: 'cassa',
+      activation: 'attivazione',
+      posConfig: 'cassa',
+      delivered: 'consegne dei fornitori collegati',
+      activity: 'attività',
+      nightly: 'controllo notturno',
+    },
+  );
+  const src = (...keys: (keyof typeof reads)[]) => sectionSource(keys.map((k) => reads[k] as SourceRead));
   const emptySummary: DashboardSummary = {
     lowStockCount: 0, outOfStockCount: 0, openOrdersCount: 0, openOrdersTotalValue: null,
     activePlansCount: 0, todayPlan: null, monthSpend: 0, monthOrdersReceived: 0,
   };
-  const summary = val(results[0] as PromiseSettledResult<DashboardSummary>, emptySummary);
-  const openOrders = val(results[1] as PromiseSettledResult<Awaited<ReturnType<typeof getOpenOrders>>>, []);
-  const stockAlerts = val(results[2] as PromiseSettledResult<Awaited<ReturnType<typeof getLowStockAlerts>>>, []);
-  const recipeCosts = val(results[3] as PromiseSettledResult<Awaited<ReturnType<typeof getRecipeCosts>>>, []);
-  const expiring = val(results[4] as PromiseSettledResult<Awaited<ReturnType<typeof getExpiringBatches>>>, []);
-  const documents = val(results[5] as PromiseSettledResult<Awaited<ReturnType<typeof listDocuments>>>, []);
-  const customerOrders = val(results[6] as PromiseSettledResult<Awaited<ReturnType<typeof listCustomerOrders>>>, []);
-  const topSpend = val(results[7] as PromiseSettledResult<Awaited<ReturnType<typeof getIngredientPurchaseStats>>>, []);
-  const openReceiptsRaw = val(results[8] as PromiseSettledResult<Awaited<ReturnType<typeof listReceipts>>>, []);
-  const allPlans = val(results[9] as PromiseSettledResult<Awaited<ReturnType<typeof listPlans>>>, []);
-  const finishedGoods = val(results[10] as PromiseSettledResult<Awaited<ReturnType<typeof getTodayFinishedGoodsTheoreticalSummary>>>, []);
-  const posHealth = results[11].status === 'fulfilled'
-    ? (results[11].value as Awaited<ReturnType<typeof getPosHealth>>)
-    : null;
-  const activation = results[12].status === 'fulfilled'
-    ? (results[12].value as Awaited<ReturnType<typeof getActivationSnapshot>>)
-    : null;
-  const posConfig = results[13].status === 'fulfilled'
-    ? (results[13].value as Awaited<ReturnType<typeof getPosConfig>>)
-    : null;
-  const deliveredNotReceived = val(
-    results[14] as PromiseSettledResult<Awaited<ReturnType<typeof listDeliveredNotReceived>>>,
-    [],
-  );
-  const dataDegraded = results.some((r) => r.status === 'rejected');
+  const summary = v.summary ?? emptySummary;
+  const openOrders = v.openOrders ?? [];
+  const stockAlerts = v.stockAlerts ?? [];
+  const recipeCosts = v.recipeCosts ?? [];
+  const expiring = v.expiring ?? [];
+  const documents = v.documents ?? [];
+  const customerOrders = v.customerOrders ?? [];
+  const topSpend = v.topSpend ?? [];
+  const openReceiptsRaw = v.receipts ?? [];
+  const allPlans = v.plans ?? [];
+  const finishedGoods = v.finishedGoods ?? [];
+  const posHealth = v.posHealth ?? null;
+  const activation = v.activation ?? null;
+  const posConfig = v.posConfig ?? null;
+  const deliveredNotReceived = v.delivered ?? [];
+  const activity = v.activity ?? [];
+  const nightly = v.nightly ?? null;
 
-  // Piani passati non confermati (stato derivato, niente auto-completamento).
   const pendingPlans = allPlans.filter((p) => isPendingConfirmation(p.planDate, p.status));
 
-  // ── CHIUDI LA GIORNATA (P0-A): i 4 passi serali in un posto solo ────────────
-  // Ora locale della pasticceria (Europe/Rome): decide se il rito serale include
-  // anche il piano di OGGI e l'invenduto. Logica pura testata in lib/close-day.
-  const romeHour = Number(
-    new Intl.DateTimeFormat('it-IT', { hour: 'numeric', hour12: false, timeZone: 'Europe/Rome' })
-      .format(new Date()),
-  );
+  // ── CHIUDI LA GIORNATA (P0-A): il rito serale in un posto solo ─────────────
   const openPlansForClose = allPlans
     .filter((p) => p.status !== 'completed' && p.status !== 'cancelled' && p.planDate <= today)
     .map((p) => ({ id: p.id, planDate: p.planDate }));
+  const leftovers = finishedGoods.filter((g) => g.remainingTheoretical > 0);
   const closeDaySteps = buildCloseDaySteps({
     pendingPlans: openPlansForClose,
-    leftoverProducts: finishedGoods
-      .filter((g) => g.remainingTheoretical > 0)
-      .map((g) => ({ name: g.productName, remaining: g.remainingTheoretical })),
-    openReceipts: openReceiptsRaw
-      .filter((r) => r.linesCount > 0)
-      .map((r) => ({ id: r.id, supplierName: r.supplierName })),
-    deliveredMarketplaceOrders: deliveredNotReceived.map((o) => ({
-      id: o.orderId, supplierName: o.supplierName,
-    })),
+    leftoverProducts: leftovers.map((g) => ({ name: g.productName, remaining: g.remainingTheoretical })),
+    openReceipts: openReceiptsRaw.filter((r) => r.linesCount > 0).map((r) => ({ id: r.id, supplierName: r.supplierName })),
+    deliveredMarketplaceOrders: deliveredNotReceived.map((o) => ({ id: o.orderId, supplierName: o.supplierName })),
     posFailed: posHealth?.failedCount ?? 0,
     posUnmapped: posHealth?.unmappedCount ?? 0,
     hour: romeHour,
     today,
   });
 
-  // ── ATTIVAZIONE GIORNO-1 (P0-E, V6): una traccia scelta, sparisce da sola ──
   const activationView = activation
-    ? buildActivationTracks({
-        ...activation,
-        posReady: posHealth?.readyForLive ?? false,
-        posConfigured: posConfig !== null,
-      })
+    ? buildActivationTracks({ ...activation, posReady: posHealth?.readyForLive ?? false, posConfigured: posConfig !== null })
     : null;
 
-  // Fabbisogno del piano di oggi (se esiste): copertura stock reale. Isolato: un
-  // suo errore non deve togliere il resto della dashboard.
   let todayRequirements: Awaited<ReturnType<typeof getIngredientRequirements>> = [];
+  let requirementsOk = true;
   if (summary.todayPlan) {
     try {
       todayRequirements = await getIngredientRequirements(summary.todayPlan.id);
     } catch {
-      todayRequirements = [];
+      requirementsOk = false;
     }
   }
   const todayShortages = todayRequirements.filter((r) => r.estimatedShortage > 0);
 
-  // Ordini fornitore in tre secchi distinti e onesti: BOZZE da inviare (lavoro da
-  // fare), IN ATTESA di consegna (inviati/confermati), PARZIALI (arrivati solo in
-  // parte, da completare). Stessa verità di /orders.
   const draftOrders = openOrders.filter((o) => o.status === 'draft');
-  // UX-08: un 'sent' senza recapito attestato NON è "in attesa di consegna": il
-  // fornitore potrebbe non saperne nulla. Secchio a parte, con il suo stato.
   const undeliveredOrders = openOrders.filter((o) => o.status === 'sent' && o.dispatchOutcome !== 'delivered');
   const awaitingOrders = openOrders.filter(
     (o) => (o.status === 'sent' && o.dispatchOutcome === 'delivered') || o.status === 'confirmed',
   );
   const partialOrders = openOrders.filter((o) => o.status === 'partial');
-  // "In attesa di consegna" a livello KPI = tutto ciò che è inviato e non ancora
-  // completo (inclusi i parziali, che attendono il resto).
   const deliveryPending = [...awaitingOrders, ...partialOrders];
   const deliveryValue =
     deliveryPending.length > 0 && deliveryPending.every((o) => o.totalAmount !== null)
       ? deliveryPending.reduce((s, o) => s + (o.totalAmount ?? 0), 0)
       : null;
 
-  // ── "Da fare adesso" (mobile): max 2 task prioritari, logica centralizzata ──
   const priorityTasks = getMobilePriorityTasks({
     alerts: stockAlerts.map((a) => ({
       ingredientProductId: a.ingredientProductId,
-      // Riordino suggerito: riporta la scorta a 2× la soglia (regola canonica).
       suggestedQty: Math.max(0, Math.round((a.minThreshold * 2 - a.currentQuantity) * 1000) / 1000),
     })),
     awaitingOrders: deliveryPending.map((o) => ({ id: o.orderId, supplierName: o.supplierName })),
@@ -228,26 +252,19 @@ export default async function TodayPage() {
     create_plan:   { icon: ChefHat,      tone: 'primary' },
   };
 
-  // ── SEZIONE 2: richiede attenzione ─────────────────────────────────────────
-  const now = Date.now();
+  // ── Richiede attenzione (segnali) ──────────────────────────────────────────
   const staleOrders = awaitingOrders.filter(
     (o) => o.status === 'sent' && o.sentAt && now - new Date(o.sentAt).getTime() > 24 * 3600_000,
   );
   const docsToVerify = documents.filter((d) => d.documentStatus === 'received');
   const docsWithAnomalies = documents.filter((d) => d.documentStatus === 'anomaly');
-  const lowMarginRecipes = recipeCosts.filter(
-    (r) => r.isActive && r.marginPct !== null && r.marginPct < 30,
-  );
+  const lowMarginRecipes = recipeCosts.filter((r) => r.isActive && r.marginPct !== null && r.marginPct < 30);
   const negativeMarginRecipes = lowMarginRecipes.filter((r) => (r.marginPct ?? 0) < 0);
 
-  // V2 — «Da riprendere» (minimo; coda completa in V7): bozze di ricevimento
-  // con oggetto, ultimo salvataggio e «Riprendi».
-  const resumeItems = buildResumeItems(openReceiptsRaw, new Date(now));
+  // V7 — «Da riprendere» con proprietario (le mie prima).
+  const resumeItems = buildResumeItems(openReceiptsRaw, nowDate, '/receipts', session.userId);
 
   const attention: AttentionItem[] = [];
-
-  // Ricevimenti rimasti aperti = merce fisicamente presente ma NON ancora a
-  // magazzino. È la verità del magazzino a rischio: massima priorità.
   const OPEN_RECEIPT_HOURS = 2;
   const openReceipts = openReceiptsRaw.filter(
     (r) => r.linesCount > 0 && now - new Date(r.createdAt).getTime() > OPEN_RECEIPT_HOURS * 3600_000,
@@ -260,9 +277,6 @@ export default async function TodayPage() {
       href: '/receipts?tab=open',
     });
   }
-
-  // Consegne marketplace non registrate: il fornitore ha consegnato, lo stock
-  // non lo sa. Stessa famiglia (e gravità) dei ricevimenti aperti.
   if (deliveredNotReceived.length > 0) {
     const n = deliveredNotReceived.length;
     attention.push({
@@ -272,9 +286,6 @@ export default async function TodayPage() {
       href: n === 1 ? `/marketplace/orders/${deliveredNotReceived[0].orderId}` : '/marketplace/orders',
     });
   }
-
-  // Piani di produzione passati non ancora confermati (stato derivato). Promemoria
-  // soft: nessun auto-completamento, solo l'invito a chiudere esplicitamente.
   if (pendingPlans.length > 0) {
     attention.push({
       icon: Calculator, severity: 'amber',
@@ -283,7 +294,6 @@ export default async function TodayPage() {
       href: pendingPlans.length === 1 ? `/production/${pendingPlans[0].id}` : '/production',
     });
   }
-
   if (negativeMarginRecipes.length > 0) {
     attention.push({
       icon: Ban, severity: 'red',
@@ -300,8 +310,6 @@ export default async function TodayPage() {
       href: '/documents?stato=anomaly',
     });
   }
-  // Scaduti e in-scadenza sono cose diverse: il conteggio "entro 3 giorni" non
-  // deve inglobare i già scaduti (che la vista include ancora, qty>0).
   const { expired: expiredBatches, upcoming: upcomingBatches } = partitionByExpiry(expiring);
   if (expiredBatches.length > 0) {
     attention.push({
@@ -342,7 +350,7 @@ export default async function TodayPage() {
     attention.push({
       icon: ReceiptText, severity: 'amber',
       text: `${docsToVerify.length} ${docsToVerify.length === 1 ? 'documento da verificare' : 'documenti da verificare'}`,
-      detail: 'esegui il matching con gli ordini',
+      detail: 'controlla quantità e prezzi rispetto all’ordine',
       href: '/documents?stato=received',
     });
   }
@@ -355,8 +363,9 @@ export default async function TodayPage() {
       href: '/analytics',
     });
   }
+  const attentionSource = src('receipts', 'delivered', 'plans', 'recipeCosts', 'documents', 'expiring', 'openOrders');
 
-  // ── SEZIONE 3: azioni suggerite ─────────────────────────────────────────────
+  // ── Azioni suggerite ───────────────────────────────────────────────────────
   const suggested: SuggestedAction[] = [];
   if (summary.todayPlan && todayShortages.length > 0) {
     suggested.push({
@@ -385,26 +394,18 @@ export default async function TodayPage() {
       href: '/customers',
     });
   }
-  // UX-19: un lotto già scaduto non si "usa" (ha il suo avviso «verifica» in
-  // Attenzione): il suggerimento ricette vale solo per quelli in scadenza.
   for (const b of upcomingBatches.slice(0, 2)) {
     if (b.suggestedRecipes.length > 0) {
       suggested.push({
         icon: Recycle,
-        // 3 rami: già scaduto ≠ scade oggi ≠ scade tra Ng (mai "scadono oggi" su un negativo).
         text: `${b.quantityRemaining} ${b.unit} di ${b.ingredientName} — ${expiryPhrase(b.daysToExpiry)}: usali in ${b.suggestedRecipes.slice(0, 2).join(', ')}`,
         cta: 'Vedi lotti',
         href: '/inventory/batches',
       });
     }
   }
-  if (!summary.todayPlan) {
-    suggested.push({
-      icon: Calculator,
-      text: 'Nessun piano di produzione per oggi',
-      cta: 'Crea il piano',
-      href: '/production/new',
-    });
+  if (!summary.todayPlan && reads.summary.ok) {
+    suggested.push({ icon: Calculator, text: 'Nessun piano di produzione per oggi', cta: 'Crea il piano', href: '/production/new' });
   }
 
   const totalAlerts = summary.lowStockCount + summary.outOfStockCount;
@@ -417,36 +418,49 @@ export default async function TodayPage() {
     return Math.round(avg);
   })();
 
-  // KPI renderizzati UNA volta e riusati in due wrapper: su mobile stanno dietro
-  // un <details> (informativi, non azionabili al mattino); su desktop invariati.
+  // ── V7: prossima cosa e agenda dal medesimo insieme di fatti ───────────────
+  const facts: TodayFacts = {
+    today,
+    awaitingOrders: awaitingOrders.map((o) => ({ id: o.orderId, supplierName: o.supplierName, expectedDate: o.expectedDate, lines: o.lineItemsCount, status: o.status })),
+    partialOrders: partialOrders.map((o) => ({ id: o.orderId, supplierName: o.supplierName, lines: o.lineItemsCount })),
+    undeliveredOrders: undeliveredOrders.map((o) => ({ id: o.orderId, supplierName: o.supplierName, outcome: o.dispatchOutcome ?? null })),
+    pickups: customerOrders.map((o) => ({ id: o.id, customerName: o.customerName, pickupDate: o.pickupDate, pickupTime: o.pickupTime, pieces: o.piecesCount, status: o.status })),
+    todayPlan: summary.todayPlan ? { id: summary.todayPlan.id, status: summary.todayPlan.status, items: summary.todayPlan.itemsCount } : null,
+    pendingPlans: pendingPlans.map((p) => ({ id: p.id, planDate: p.planDate })),
+    leftoverProducts: leftovers.length,
+    docsWithAnomalies: docsWithAnomalies.length,
+    expiredLots: expiredBatches.length,
+  };
+  const next = nextThing(context, moment, facts);
+  const agenda = buildAgenda(facts, moment);
+  const completedToday = allPlans.filter((p) => p.status === 'completed' && p.planDate === today);
+
+  // ── Blocchi riutilizzati nei tre contesti ──────────────────────────────────
   const kpiGrid = (
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
       <KpiCard
         label="Spesa mese corrente"
         value={summary.monthSpend > 0 ? `€${formatCurrency(summary.monthSpend)}` : '—'}
-        sub={summary.monthOrdersReceived > 0 ? `${summary.monthOrdersReceived} ordini ricevuti` : 'in attesa di dati'}
+        sub={!reads.summary.ok ? 'dato non disponibile' : summary.monthOrdersReceived > 0 ? `${summary.monthOrdersReceived} ordini ricevuti` : 'in attesa di dati'}
         href="/analytics"
         accentClass={summary.monthSpend > 0 ? 'bg-primary' : undefined}
       />
       <KpiCard
         label="Food cost medio"
         value={avgFoodCostPct !== null ? `${avgFoodCostPct}%` : '—'}
-        sub={avgFoodCostPct !== null ? `${pricedRecipes.length} ricette prezzate` : 'imposta prezzi di vendita'}
+        sub={!reads.recipeCosts.ok ? 'dato non disponibile' : avgFoodCostPct !== null ? `margine stimato sugli ingredienti · ${pricedRecipes.length} ricette` : 'imposta prezzi di vendita'}
         href="/analytics"
         accentClass={avgFoodCostPct !== null ? (avgFoodCostPct <= 40 ? 'bg-success' : 'bg-warning') : undefined}
       />
       <KpiCard
         label="In attesa consegna"
-        value={deliveryPending.length}
+        value={reads.openOrders.ok ? deliveryPending.length : '—'}
         sub={
-          partialOrders.length > 0
-            ? `${partialOrders.length} parzial${partialOrders.length === 1 ? 'e' : 'i'} da completare`
-            : deliveryValue !== null && deliveryPending.length > 0
-            ? `valore €${formatCurrency(deliveryValue)}`
-            : deliveryPending.length > 0
-            ? 'valore parziale'
-            : draftOrders.length > 0
-            ? `${draftOrders.length} bozz${draftOrders.length === 1 ? 'a' : 'e'} da inviare`
+          !reads.openOrders.ok ? 'dato non disponibile'
+            : partialOrders.length > 0 ? `${partialOrders.length} parzial${partialOrders.length === 1 ? 'e' : 'i'} da completare`
+            : deliveryValue !== null && deliveryPending.length > 0 ? `valore €${formatCurrency(deliveryValue)}`
+            : deliveryPending.length > 0 ? 'valore parziale'
+            : draftOrders.length > 0 ? `${draftOrders.length} bozz${draftOrders.length === 1 ? 'a' : 'e'} da inviare`
             : 'nessun ordine in attesa'
         }
         href="/orders"
@@ -454,492 +468,593 @@ export default async function TodayPage() {
       />
       <KpiCard
         label="Sotto soglia"
-        value={totalAlerts}
-        sub={
-          summary.outOfStockCount > 0 ? `${summary.outOfStockCount} esauriti` :
-          totalAlerts > 0 ? 'scorte in alert' : 'scorte OK'
-        }
+        value={reads.summary.ok ? totalAlerts : '—'}
+        sub={!reads.summary.ok ? 'dato non disponibile' : summary.outOfStockCount > 0 ? `${summary.outOfStockCount} esauriti` : totalAlerts > 0 ? 'scorte in alert' : 'scorte OK'}
         href="/inventory"
-        accentClass={
-          summary.outOfStockCount > 0 ? 'bg-danger' :
-          totalAlerts > 0 ? 'bg-warning' : 'bg-success'
-        }
+        accentClass={summary.outOfStockCount > 0 ? 'bg-danger' : totalAlerts > 0 ? 'bg-warning' : 'bg-success'}
       />
     </div>
   );
 
-  return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 lg:space-y-8">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-ink leading-tight">
-          Buongiorno — <span className="text-primary">{session.organizationName}</span>
-        </h1>
-        <p className="text-sm text-ink-muted mt-1 capitalize">{todayLabel()}</p>
+  const kpiBlock = (
+    <div>
+      <details className="group lg:hidden">
+        <summary className="flex items-center justify-between min-h-[44px] cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
+          <span className="font-semibold text-sm text-ink-muted uppercase tracking-wide">KPI operativi</span>
+          <ChevronDown size={16} aria-hidden="true" className="text-ink-faint transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="mt-2 space-y-2">{kpiGrid}</div>
+      </details>
+      <div className="hidden lg:block">
+        <SectionTitle>KPI operativi</SectionTitle>
+        {kpiGrid}
       </div>
+      <SourceStamp source={src('summary', 'recipeCosts', 'openOrders')} retryHref="/dashboard" className="mt-2" />
+    </div>
+  );
 
-      {/* V3 · «Quanto ho adesso?» e «Quante torte per sabato?» a un tocco da Oggi. */}
-      <StockSearchForm />
+  const nextCard = next ? (
+    <section aria-label="Adesso" data-testid="next-thing" data-kind={next.kind} className="rounded-2xl border border-border bg-surface-2 p-4 space-y-2.5">
+      <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{DAY_MOMENT_LABEL[moment]} · prossima cosa</p>
+      <p className="text-md font-semibold text-ink">{next.title}</p>
+      <p className="text-sm text-ink-muted">{next.detail}</p>
+      <Link href={next.href} className="flex min-h-[48px] items-center justify-center rounded-xl bg-primary px-4 text-md font-semibold text-primary-fg hover:bg-primary-hover">
+        {next.cta}
+      </Link>
+      <SourceStamp source={src('openOrders', 'plans', 'customerOrders', 'finishedGoods')} retryHref="/dashboard" />
+    </section>
+  ) : null;
 
-      {/* Degraded mode (P3): una sorgente non risponde → il resto resta utilizzabile. */}
-      {dataDegraded && (
-        <div className="rounded-2xl border border-warning-soft bg-warning-light/50 px-5 py-3 text-sm text-ink-muted">
-          Alcuni dati non sono disponibili in questo momento: le sezioni interessate potrebbero risultare vuote.
-          Riprova tra poco — il resto della dashboard è aggiornato.
-        </div>
-      )}
-
-      {/* ── ATTIVAZIONE GIORNO-1 (P0-E): visibile solo finché incompleta ───── */}
-      {activationView && <ActivationChecklist orgId={session.organizationId} tracks={activationView} />}
-
-      {/* ── CHIUDI LA GIORNATA (P0-A): il rito serale in un posto solo ─────── */}
-      <CloseDayCard steps={closeDaySteps} />
-
-      {/* ── 0 · DA FARE ADESSO (mobile): max 2 task, un tap ciascuno ───────── */}
-      {priorityTasks.length > 0 && (
-        <div className="lg:hidden">
-          <MobileSectionHeader>Da fare adesso</MobileSectionHeader>
-          <div className="space-y-2">
-            {priorityTasks.map((t) => {
-              const ui = TASK_UI[t.kind];
-              return (
-                <MobileTaskCard
-                  key={t.kind}
-                  href={t.href}
-                  icon={ui.icon}
-                  tone={ui.tone}
-                  title={t.title}
-                  cta={t.cta}
-                />
-              );
-            })}
+  const attentionBlock = (
+    <section aria-labelledby="attenzione">
+      <SectionTitle id="attenzione">Richiede attenzione</SectionTitle>
+      {attention.length === 0 && attentionSource.state === 'ok' ? (
+        <div className="bg-surface-2 rounded-2xl border border-border px-6 py-5 flex items-center gap-3">
+          <div className="w-8 h-8 rounded-full bg-success-light flex items-center justify-center">
+            <span className="text-success-strong font-bold">✓</span>
           </div>
+          <p className="text-sm text-ink-muted">Tutto sotto controllo: nessuna anomalia, scadenza o ordine fermo.</p>
         </div>
-      )}
-
-      {/* ── 1 · SITUAZIONE DI OGGI ─────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        {/* Piano di oggi */}
-        <Link
-          href={summary.todayPlan ? `/production/${summary.todayPlan.id}` : '/production/new'}
-          className="block bg-surface-2 rounded-2xl border border-border p-5 hover:shadow-[0_4px_24px_rgba(26,43,74,0.10)] transition-all"
-        >
-          <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Piano produzione di oggi</p>
-          {summary.todayPlan ? (
-            <>
-              <p className="text-2xl font-bold text-ink mt-1.5">
-                {summary.todayPlan.status === 'completed' ? '✅ Completato' : `${summary.todayPlan.totalPortions} porzioni`}
-              </p>
-              <p className="text-xs text-ink-muted mt-1">
-                {summary.todayPlan.itemsCount} ricette · stato {summary.todayPlan.status === 'in_progress' ? 'in corso' : summary.todayPlan.status === 'completed' ? 'completato' : 'bozza'}
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="text-2xl font-bold text-ink-muted mt-1.5">—</p>
-              <p className="text-xs text-primary font-semibold mt-1">Crea il piano →</p>
-            </>
-          )}
-        </Link>
-
-        {/* Copertura stock per il piano */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-5">
-          <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Stock per il piano</p>
-          {!summary.todayPlan ? (
-            <p className="text-2xl font-bold text-ink-muted mt-1.5">—</p>
-          ) : summary.todayPlan.status === 'completed' ? (
-            <p className="text-2xl font-bold text-success-strong mt-1.5">Consumato ✓</p>
-          ) : todayShortages.length === 0 ? (
-            <>
-              <p className="text-2xl font-bold text-success-strong mt-1.5">Coperto ✓</p>
-              <p className="text-xs text-ink-muted mt-1">{todayRequirements.length} ingredienti verificati</p>
-            </>
-          ) : (
-            <>
-              <p className="text-2xl font-bold text-danger mt-1.5">
-                Mancano {todayShortages.length}
-              </p>
-              <p className="text-xs text-ink-muted mt-1 truncate">
-                {todayShortages.map((s) => s.ingredientName).join(', ')}
-              </p>
-              {/* CTA contestuale (Task 1: "cosa ordinare adesso") → genera bozze ordine dal piano. */}
-              <Link
-                href={`/production/${summary.todayPlan.id}`}
-                className="inline-block mt-2 text-xs font-semibold text-primary hover:underline"
-              >
-                Ordina i mancanti →
-              </Link>
-            </>
-          )}
-        </div>
-
-        {/* Ordini clienti oggi */}
-        <Link
-          href="/customers"
-          className="block bg-surface-2 rounded-2xl border border-border p-5 hover:shadow-[0_4px_24px_rgba(26,43,74,0.10)] transition-all"
-        >
-          <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Ritiri clienti oggi</p>
-          {ordersToday.length === 0 ? (
-            <>
-              <p className="text-2xl font-bold text-ink-muted mt-1.5">Nessuno</p>
-              <p className="text-xs text-ink-muted mt-1">nessun ritiro previsto per oggi</p>
-            </>
-          ) : (
-            <>
-              <p className="text-2xl font-bold text-ink mt-1.5">
-                {ordersToday.reduce((s, o) => s + o.piecesCount, 0)} pezzi
-              </p>
-              <p className="text-xs text-ink-muted mt-1 truncate">
-                {ordersToday.map((o) => `${o.customerName}${o.pickupTime ? ` (${o.pickupTime.slice(0, 5)})` : ''}`).join(', ')}
-              </p>
-            </>
-          )}
-        </Link>
-      </div>
-
-      {/* ── V2 · DA RIPRENDERE: bozze salvate, si riparte dal punto lasciato ── */}
-      {resumeItems.length > 0 && (
-        <div>
-          <h2 className="font-semibold text-sm text-ink-muted uppercase tracking-wide mb-3">Da riprendere</h2>
-          <ul className="bg-surface-2 rounded-2xl border border-border divide-y divide-divider overflow-hidden">
-            {resumeItems.slice(0, 3).map((item) => (
-              <li key={item.id} className="flex items-center gap-4 px-6 py-3.5">
-                <Package size={20} aria-hidden="true" className="shrink-0 text-ink-muted" />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-ink truncate">{item.title}</p>
-                  <p className="text-xs text-ink-muted mt-0.5 truncate">
-                    Salvato {item.savedLabel} · {item.detail}
-                  </p>
-                </div>
-                <Link
-                  href={item.href}
-                  className="inline-flex min-h-[44px] items-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover shrink-0"
-                >
-                  Riprendi
-                </Link>
-              </li>
-            ))}
-          </ul>
-          {resumeItems.length > 3 && (
-            <Link href="/receipts?tab=all" className="mt-2 inline-block text-xs font-semibold text-primary hover:underline">
-              Altri {resumeItems.length - 3} da riprendere →
+      ) : attention.length > 0 ? (
+        <div className="bg-surface-2 rounded-2xl border border-border divide-y divide-divider overflow-hidden">
+          {attention.map((item, i) => (
+            <Link key={i} href={item.href} className="flex items-center gap-4 px-5 py-3.5 hover:bg-surface-offset transition-colors group">
+              <item.icon size={20} aria-hidden="true" className={`shrink-0 ${item.severity === 'red' ? 'text-danger' : 'text-warning-strong'}`} />
+              <div className="flex-1 min-w-0">
+                <p className={`text-sm font-medium ${item.severity === 'red' ? 'text-danger' : 'text-ink'}`}>{item.text}</p>
+                {item.detail && <p className="text-xs text-ink-muted mt-0.5 truncate">{item.detail}</p>}
+              </div>
+              <span className="text-xs font-semibold text-primary group-hover:underline shrink-0">Apri →</span>
             </Link>
-          )}
+          ))}
         </div>
-      )}
+      ) : null}
+      <SourceStamp source={attentionSource} retryHref="/dashboard" className="mt-2" />
+    </section>
+  );
 
-      {/* ── 2 · RICHIEDE ATTENZIONE ────────────────────────────────────────── */}
-      <div>
-        <h2 className="font-semibold text-sm text-ink-muted uppercase tracking-wide mb-3">Richiede attenzione</h2>
-        {attention.length === 0 ? (
-          <div className="bg-surface-2 rounded-2xl border border-border px-6 py-5 flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-success-light flex items-center justify-center">
-              <span className="text-success-strong font-bold">✓</span>
-            </div>
-            <p className="text-sm text-ink-muted">Tutto sotto controllo: nessuna anomalia, scadenza o ordine fermo.</p>
+  const activityBlock = (
+    <section aria-labelledby="attivita">
+      <SectionTitle id="attivita">Attività</SectionTitle>
+      <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden text-sm divide-y divide-divider">
+        {activity.slice(0, 4).map((a) => (
+          <div key={a.id} className="px-4 py-3">
+            <p className="font-semibold text-ink">{a.title}</p>
+            <p className="text-xs text-ink-muted mt-0.5">
+              {savedLabel(a.createdAt, nowDate)}
+              {a.href && (
+                <>
+                  {' · '}
+                  <Link href={a.href} className="font-semibold text-primary hover:underline">Apri</Link>
+                </>
+              )}
+            </p>
           </div>
+        ))}
+        {reads.activity.ok && activity.length === 0 && <p className="px-4 py-3 text-ink-muted">Nessun avviso recente.</p>}
+        {reads.nightly.ok && (
+          <p className={cn('px-4 py-3 font-semibold', nightly && nightly.orgAnomalies > 0 ? 'text-danger' : nightly ? 'text-success-strong' : 'text-ink-muted')}>
+            {nightly
+              ? `Controllo notturno ${romeTime(nightly.ranAt)} · ${nightly.orgAnomalies > 0 ? `${nightly.orgAnomalies} anomalie` : 'nessuna anomalia'}`
+              : 'Controllo notturno: non ancora eseguito'}
+          </p>
+        )}
+        <SourceStamp source={src('activity', 'nightly')} retryHref="/dashboard" className="px-4 py-2" />
+      </div>
+      <Link href="/activity" className="mt-2 inline-block text-xs font-semibold text-primary hover:underline">Tutta l&apos;attività →</Link>
+    </section>
+  );
+
+  const situation = (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <Link
+        href={summary.todayPlan ? `/production/${summary.todayPlan.id}` : '/production/new'}
+        className="block bg-surface-2 rounded-2xl border border-border p-5 hover:shadow-[0_4px_24px_rgba(26,43,74,0.10)] transition-all"
+      >
+        <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Piano produzione di oggi</p>
+        {!reads.summary.ok ? (
+          <p className="text-sm font-semibold text-warning-strong mt-1.5">Dato non disponibile</p>
+        ) : summary.todayPlan ? (
+          <>
+            <p className="text-2xl font-bold text-ink mt-1.5">
+              {summary.todayPlan.status === 'completed' ? '✅ Completato' : `${summary.todayPlan.totalPortions} porzioni`}
+            </p>
+            <p className="text-xs text-ink-muted mt-1">
+              {summary.todayPlan.itemsCount} ricette · stato {summary.todayPlan.status === 'in_progress' ? 'in corso' : summary.todayPlan.status === 'completed' ? 'completato' : 'bozza'}
+            </p>
+          </>
         ) : (
-          <div className="bg-surface-2 rounded-2xl border border-border divide-y divide-divider overflow-hidden">
-            {attention.map((item, i) => (
-              <Link key={i} href={item.href} className="flex items-center gap-4 px-6 py-3.5 hover:bg-surface-offset transition-colors group">
-                <item.icon
-                  size={20}
-                  aria-hidden="true"
-                  className={`shrink-0 ${item.severity === 'red' ? 'text-danger' : 'text-warning-strong'}`}
-                />
-                <div className="flex-1 min-w-0">
-                  <p className={`text-sm font-medium ${item.severity === 'red' ? 'text-danger' : 'text-ink'}`}>
-                    {item.text}
-                  </p>
-                  {item.detail && <p className="text-xs text-ink-muted mt-0.5 truncate">{item.detail}</p>}
-                </div>
-                <span className="text-xs font-semibold text-primary group-hover:underline shrink-0">Apri →</span>
-              </Link>
-            ))}
-          </div>
+          <>
+            <p className="text-2xl font-bold text-ink-muted mt-1.5">—</p>
+            <p className="text-xs text-primary font-semibold mt-1">Crea il piano →</p>
+          </>
+        )}
+      </Link>
+      <div className="bg-surface-2 rounded-2xl border border-border p-5">
+        <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Stock per il piano</p>
+        {!summary.todayPlan ? (
+          <p className="text-2xl font-bold text-ink-muted mt-1.5">—</p>
+        ) : summary.todayPlan.status === 'completed' ? (
+          <p className="text-2xl font-bold text-success-strong mt-1.5">Consumato ✓</p>
+        ) : !requirementsOk ? (
+          <p className="text-sm font-semibold text-warning-strong mt-1.5">Fonte non disponibile: fabbisogno del piano</p>
+        ) : todayShortages.length === 0 ? (
+          <>
+            <p className="text-2xl font-bold text-success-strong mt-1.5">Coperto ✓</p>
+            <p className="text-xs text-ink-muted mt-1">{todayRequirements.length} ingredienti verificati</p>
+          </>
+        ) : (
+          <>
+            <p className="text-2xl font-bold text-danger mt-1.5">Mancano {todayShortages.length}</p>
+            <p className="text-xs text-ink-muted mt-1 truncate">{todayShortages.map((s) => s.ingredientName).join(', ')}</p>
+            <Link href={`/production/${summary.todayPlan.id}`} className="inline-block mt-2 text-xs font-semibold text-primary hover:underline">
+              Ordina i mancanti →
+            </Link>
+          </>
         )}
       </div>
+      <Link
+        href="/customers"
+        className="block bg-surface-2 rounded-2xl border border-border p-5 hover:shadow-[0_4px_24px_rgba(26,43,74,0.10)] transition-all"
+      >
+        <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Ritiri clienti oggi</p>
+        {!reads.customerOrders.ok ? (
+          <p className="text-sm font-semibold text-warning-strong mt-1.5">Dato non disponibile</p>
+        ) : ordersToday.length === 0 ? (
+          <>
+            <p className="text-2xl font-bold text-ink-muted mt-1.5">Nessuno</p>
+            <p className="text-xs text-ink-muted mt-1">nessun ritiro previsto per oggi</p>
+          </>
+        ) : (
+          <>
+            <p className="text-2xl font-bold text-ink mt-1.5">{ordersToday.reduce((s, o) => s + o.piecesCount, 0)} pezzi</p>
+            <p className="text-xs text-ink-muted mt-1 truncate">
+              {ordersToday.map((o) => `${o.customerName}${o.pickupTime ? ` (${o.pickupTime.slice(0, 5)})` : ''}`).join(', ')}
+            </p>
+          </>
+        )}
+      </Link>
+      <SourceStamp source={src('summary', 'customerOrders')} retryHref="/dashboard" className="md:col-span-3" />
+    </div>
+  );
 
-      {/* ── 3 · AZIONI SUGGERITE ───────────────────────────────────────────── */}
-      {suggested.length > 0 && (
-        <div>
-          <h2 className="font-semibold text-sm text-ink-muted uppercase tracking-wide mb-3">Azioni suggerite</h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {suggested.slice(0, 4).map((a, i) => (
-              <div key={i} className="bg-surface-2 rounded-2xl border border-border p-5 text-ink flex items-start gap-3 shadow-sm">
-                <a.icon size={20} aria-hidden="true" className="shrink-0 mt-0.5 text-primary" />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm leading-snug">{a.text}</p>
-                  <Link href={a.href} className="inline-block mt-2 text-xs font-semibold text-primary hover:underline">
-                    {a.cta} →
-                  </Link>
-                </div>
-              </div>
+  const agendaBlock = (
+    <section aria-labelledby="agenda" data-testid="today-agenda" className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+      <h2 id="agenda" className="px-5 py-3.5 text-md font-bold text-ink border-b border-divider">Agenda</h2>
+      {agenda.length === 0 ? (
+        <p className="px-5 py-5 text-sm text-ink-muted">Niente in agenda per oggi: nessuna consegna attesa, ritiro o invio da completare.</p>
+      ) : (
+        <table className="w-full text-sm">
+          <thead className="sr-only md:not-sr-only">
+            <tr className="text-left text-xs text-ink-muted">
+              <th className="px-5 py-2 font-semibold w-20">Ora</th>
+              <th className="py-2 font-semibold">Cosa</th>
+              <th className="py-2 font-semibold hidden md:table-cell">Stato</th>
+              <th className="px-5 py-2 font-semibold text-right">Azione</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-divider">
+            {agenda.map((r) => (
+              <tr key={r.key} className="align-top">
+                <td className="px-5 py-3 font-mono text-ink tnum whitespace-nowrap">{r.when}</td>
+                <td className="py-3 pr-3 text-ink">
+                  {r.what}
+                  <span className={cn('block text-xs font-semibold md:hidden', AGENDA_TONE[r.tone])}>{r.state}</span>
+                </td>
+                <td className={cn('py-3 pr-3 font-semibold hidden md:table-cell', AGENDA_TONE[r.tone])}>{r.state}</td>
+                <td className="px-5 py-3 text-right whitespace-nowrap">
+                  <Link href={r.href} className="font-semibold text-primary hover:underline">{r.action} →</Link>
+                </td>
+              </tr>
             ))}
-          </div>
+          </tbody>
+        </table>
+      )}
+      <SourceStamp source={src('openOrders', 'customerOrders', 'summary', 'finishedGoods')} retryHref="/dashboard" className="px-5 py-2 border-t border-divider" />
+    </section>
+  );
+
+  const completedBlock = completedToday.length > 0 ? (
+    <section aria-labelledby="completato">
+      <SectionTitle id="completato">Appena completato</SectionTitle>
+      <ul className="space-y-2">
+        {completedToday.map((p) => (
+          <li key={p.id} className="flex items-center gap-3 rounded-2xl border border-border bg-surface-2 px-4 py-3">
+            <CheckCircle2 size={18} aria-hidden="true" className="shrink-0 text-success-strong" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-ink">Produzione di oggi confermata</p>
+              <p className="text-xs text-ink-muted">Ingredienti scalati e pezzi a banco: il resoconto è nel piano</p>
+            </div>
+            <Link href={`/production/${p.id}`} className="text-xs font-semibold text-primary hover:underline">Resoconto →</Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ) : null;
+
+  const finishedBlock = (
+    <section id="rimanenze" aria-labelledby="rimanenze-h" className="bg-surface-2 rounded-2xl border border-border overflow-hidden scroll-mt-4">
+      <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
+        <div className="min-w-0">
+          <h2 id="rimanenze-h" className="font-semibold text-[15px] text-ink">Rimanenze teoriche di oggi</h2>
+          <p className="text-xs text-ink-muted mt-0.5">Dai movimenti registrati: riporto di ieri + prodotto − venduto − buttato.</p>
+        </div>
+        {leftovers.length > 0 ? (
+          <Link href="/banco/chiusura" className="text-xs font-semibold text-primary hover:underline shrink-0 ml-3">Chiudi il banco →</Link>
+        ) : (
+          <Link href={summary.todayPlan ? `/production/${summary.todayPlan.id}` : '/production'} className="text-xs font-semibold text-primary hover:underline shrink-0 ml-3">
+            Apri dettaglio →
+          </Link>
+        )}
+      </div>
+      {reads.finishedGoods.ok && finishedGoods.length === 0 ? (
+        <p className="px-5 py-8 text-sm text-ink-muted text-center">
+          Nessun prodotto da mostrare: registra la produzione di oggi (piano o produzione rapida).
+        </p>
+      ) : (
+        <div className="divide-y divide-divider">
+          {finishedGoods.map((g) => (
+            <div key={g.sellableProductId} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3">
+              <span className="flex-1 min-w-0 text-sm text-ink truncate">{g.productName}</span>
+              <span className="text-xs font-mono text-ink-muted whitespace-nowrap">
+                {g.openingQty !== 0 && <>{g.openingQty} riporto · </>}
+                {g.producedQty} prod · {g.soldQty} vend
+                {g.wastedQty > 0 && <span className="text-danger"> · {g.wastedQty} buttati</span>}
+              </span>
+              <span className={`text-sm font-mono font-semibold w-12 text-right ${g.remainingTheoretical < 0 ? 'text-danger' : 'text-ink'}`}>
+                {g.remainingTheoretical}
+              </span>
+              {g.remainingTheoretical > 0 && (
+                <RecordWasteButton recipeId={g.sellableProductId} productName={g.productName} suggestedQty={g.remainingTheoretical} />
+              )}
+              {g.remainingTheoretical < 0 && (
+                <p className="basis-full text-xs text-ink-muted">
+                  Venduto più di quanto risulta prodotto: o manca una{' '}
+                  <Link href="/production/quick" className="text-primary font-semibold hover:underline">produzione da registrare</Link>{' '}
+                  o un prodotto della cassa è{' '}
+                  <Link href="/sales/pos#mappatura" className="text-primary font-semibold hover:underline">collegato alla ricetta sbagliata</Link>.
+                </p>
+              )}
+            </div>
+          ))}
         </div>
       )}
+      <SourceStamp source={src('finishedGoods')} retryHref="/dashboard" className="px-5 py-2 border-t border-divider" />
+    </section>
+  );
 
-      {/* ── 4 · KPI OPERATIVI (mobile: collassati; desktop: invariati) ─────── */}
+  const quickSaleBlock = (
+    <section aria-labelledby="vendita-rapida" className="space-y-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 id="vendita-rapida" className="font-semibold text-sm text-ink-muted uppercase tracking-wide">Vendita rapida</h2>
+        <Link href="/banco" className="text-xs font-semibold text-primary hover:underline">Banco →</Link>
+      </div>
+      {reads.finishedGoods.ok && (
+        <QuickSale
+          canWrite={session.role !== 'viewer'}
+          products={leftovers.map((g) => ({ recipeId: g.sellableProductId, name: g.productName, remaining: g.remainingTheoretical }))}
+        />
+      )}
+      <SourceStamp source={src('finishedGoods')} retryHref="/dashboard" />
+    </section>
+  );
+
+  const ordersBlock = (
+    <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+      <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
+        <h2 className="font-semibold text-[15px] text-ink">Ordini fornitore</h2>
+        <Link href="/orders" className="text-xs font-semibold text-primary hover:underline">Tutti →</Link>
+      </div>
+      {!reads.openOrders.ok ? null : draftOrders.length === 0 && undeliveredOrders.length === 0 && awaitingOrders.length === 0 && partialOrders.length === 0 ? (
+        <p className="px-5 py-8 text-sm text-ink-muted text-center">Nessun ordine aperto. Le bozze si generano dal piano produzione.</p>
+      ) : (
+        <div>
+          <div className="px-5 pt-3 pb-1 flex items-center justify-between">
+            <span className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Bozze da inviare</span>
+            <span className="text-xs font-mono text-ink-muted">{draftOrders.length}</span>
+          </div>
+          {draftOrders.length === 0 ? (
+            <p className="px-5 pb-3 text-xs text-ink-muted">Nessuna bozza in attesa di invio.</p>
+          ) : (
+            <div className="divide-y divide-divider">
+              {draftOrders.slice(0, 5).map((o) => (
+                <Link key={o.orderId} href={`/orders/${o.orderId}`} className="flex items-center gap-3 px-5 py-3 hover:bg-surface-offset transition-colors group">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-ink truncate">{o.supplierName}</p>
+                    <p className="text-xs text-ink-muted font-mono mt-0.5">{o.orderDate} · {o.lineItemsCount} righe</p>
+                  </div>
+                  {o.totalAmount !== null && <span className="text-xs font-mono font-semibold text-ink">€{formatCurrency(o.totalAmount)}</span>}
+                  <span className="text-xs font-semibold text-primary group-hover:underline shrink-0">Apri →</span>
+                </Link>
+              ))}
+            </div>
+          )}
+          {undeliveredOrders.length > 0 && (
+            <>
+              <div className="px-5 pt-3 pb-1 flex items-center justify-between border-t border-divider">
+                <span className="text-xs font-semibold text-warning-strong uppercase tracking-wide">Invio da completare</span>
+                <span className="text-xs font-mono text-ink-muted">{undeliveredOrders.length}</span>
+              </div>
+              <div className="divide-y divide-divider">
+                {undeliveredOrders.slice(0, 5).map((o) => {
+                  const b = orderStatusBadge('sent', (o.dispatchOutcome ?? null) as DispatchOutcome | null);
+                  return (
+                    <Link key={o.orderId} href={`/orders/${o.orderId}`} className="flex items-center gap-3 px-5 py-3 hover:bg-surface-offset transition-colors group">
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold text-ink truncate">{o.supplierName}</p>
+                        <p className="text-xs text-ink-muted font-mono mt-0.5">{o.orderDate} · {o.lineItemsCount} righe</p>
+                        <p className="text-xs text-ink mt-0.5">{b.detail ?? b.label}</p>
+                      </div>
+                      <StatusBadge label={b.label} variant={b.variant} />
+                      <span className="text-xs font-semibold text-primary group-hover:underline shrink-0">Apri →</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          <div className="px-5 pt-3 pb-1 flex items-center justify-between border-t border-divider">
+            <span className="text-xs font-semibold text-ink-muted uppercase tracking-wide">In attesa di consegna</span>
+            <span className="text-xs font-mono text-ink-muted">{awaitingOrders.length}</span>
+          </div>
+          {awaitingOrders.length === 0 ? (
+            <p className="px-5 pb-3 text-xs text-ink-muted">Nessun ordine in attesa di consegna.</p>
+          ) : (
+            <div className="divide-y divide-divider">
+              {awaitingOrders.slice(0, 5).map((o) => (
+                <Link key={o.orderId} href={`/orders/${o.orderId}`} className="flex items-center gap-3 px-5 py-3 hover:bg-surface-offset transition-colors group">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-ink truncate">{o.supplierName}</p>
+                    <p className="text-xs text-ink-muted font-mono mt-0.5">{o.orderDate} · {o.lineItemsCount} righe</p>
+                  </div>
+                  {o.totalAmount !== null && <span className="text-xs font-mono font-semibold text-ink">€{formatCurrency(o.totalAmount)}</span>}
+                  <span className="text-xs font-semibold text-primary group-hover:underline shrink-0">Ricevi →</span>
+                </Link>
+              ))}
+            </div>
+          )}
+          {partialOrders.length > 0 && (
+            <>
+              <div className="px-5 pt-3 pb-1 flex items-center justify-between border-t border-divider">
+                <span className="text-xs font-semibold text-warning-strong uppercase tracking-wide">Parzialmente ricevuti</span>
+                <span className="text-xs font-mono text-ink-muted">{partialOrders.length}</span>
+              </div>
+              <div className="divide-y divide-divider">
+                {partialOrders.slice(0, 5).map((o) => (
+                  <Link key={o.orderId} href={`/orders/${o.orderId}`} className="flex items-center gap-3 px-5 py-3 hover:bg-surface-offset transition-colors group">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold text-ink truncate">{o.supplierName}</p>
+                      <p className="text-xs text-ink-muted font-mono mt-0.5">{o.orderDate} · {o.lineItemsCount} righe</p>
+                    </div>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-warning-light text-warning-strong shrink-0">Parziale</span>
+                    <span className="text-xs font-semibold text-primary group-hover:underline shrink-0">Ricevi il resto →</span>
+                  </Link>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      <SourceStamp source={src('openOrders')} retryHref="/dashboard" className="px-5 py-2 border-t border-divider" />
+    </div>
+  );
+
+  const stockBlock = (
+    <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+      <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
+        <h2 className="font-semibold text-[15px] text-ink">Scorte critiche</h2>
+        <Link href="/inventory" className="text-xs font-semibold text-primary hover:underline">Magazzino →</Link>
+      </div>
+      {!reads.stockAlerts.ok ? null : stockAlerts.length === 0 ? (
+        <p className="px-5 py-8 text-sm text-ink-muted text-center">Tutte le scorte sono sopra soglia. ✓</p>
+      ) : (
+        <div className="divide-y divide-divider">
+          {stockAlerts.slice(0, 5).map((a) => {
+            const reorder = Math.round((a.minThreshold * 2 - a.currentQuantity) * 1000) / 1000;
+            const orderHref = `/orders/new?ingredient=${a.ingredientProductId}` + (reorder > 0 ? `&qty=${reorder}` : '');
+            return (
+              <div key={a.ingredientProductId} className="flex items-center gap-3 px-5 py-3">
+                <span className={`w-2 h-2 rounded-full shrink-0 ${a.alertLevel === 'out_of_stock' ? 'bg-danger' : a.alertLevel === 'critical' ? 'bg-warning' : 'bg-primary'}`} />
+                <span className="flex-1 text-sm text-ink truncate">{a.ingredientName}</span>
+                <span className="text-xs font-mono text-ink-muted">{a.currentQuantity}/{a.minThreshold} {a.unit}</span>
+                <Link href={orderHref} className="shrink-0 text-xs font-semibold text-primary hover:underline whitespace-nowrap">Ordina subito →</Link>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <SourceStamp source={src('stockAlerts')} retryHref="/dashboard" className="px-5 py-2 border-t border-divider" />
+    </div>
+  );
+
+  const suggestedBlock = suggested.length > 0 ? (
+    <section aria-labelledby="suggerite">
+      <SectionTitle id="suggerite">Azioni suggerite</SectionTitle>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {suggested.slice(0, 4).map((a, i) => (
+          <div key={i} className="bg-surface-2 rounded-2xl border border-border p-5 text-ink flex items-start gap-3 shadow-sm">
+            <a.icon size={20} aria-hidden="true" className="shrink-0 mt-0.5 text-primary" />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm leading-snug">{a.text}</p>
+              <Link href={a.href} className="inline-block mt-2 text-xs font-semibold text-primary hover:underline">{a.cta} →</Link>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  ) : null;
+
+  const topSpendBlock = topSpend.length > 0 ? (() => {
+    const card = (
+      <div className="bg-surface-2 rounded-2xl border border-border px-6 py-5">
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Top ingredienti per spesa</p>
+          <Link href="/analytics" className="text-xs font-semibold text-primary hover:underline">Analisi →</Link>
+        </div>
+        <div className="mt-3 space-y-2">
+          {topSpend.map((item, idx) => {
+            const max = topSpend[0]?.totalSpend || 1;
+            return (
+              <div key={item.ingredientProductId} className="flex items-center gap-3">
+                <span className="text-xs font-mono text-ink-muted w-4">{idx + 1}</span>
+                <span className="text-sm text-ink w-40 truncate">{item.ingredientName}</span>
+                <div className="flex-1 h-2 bg-surface-offset rounded-full overflow-hidden">
+                  <div className="h-full bg-primary rounded-full" style={{ width: `${Math.max(4, Math.round((item.totalSpend / max) * 100))}%` }} />
+                </div>
+                <span className="text-xs font-mono font-semibold text-ink w-20 text-right">€{formatCurrency(item.totalSpend)}</span>
+              </div>
+            );
+          })}
+        </div>
+        <SourceStamp source={src('topSpend')} retryHref="/dashboard" className="mt-3" />
+      </div>
+    );
+    return (
       <div>
         <details className="group lg:hidden">
           <summary className="flex items-center justify-between min-h-[44px] cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
-            <span className="font-semibold text-sm text-ink-muted uppercase tracking-wide">KPI operativi</span>
+            <span className="font-semibold text-sm text-ink-muted uppercase tracking-wide">Top ingredienti per spesa</span>
             <ChevronDown size={16} aria-hidden="true" className="text-ink-faint transition-transform group-open:rotate-180" />
           </summary>
-          <div className="mt-2">{kpiGrid}</div>
+          <div className="mt-2">{card}</div>
         </details>
-        <div className="hidden lg:block">
-          <h2 className="font-semibold text-sm text-ink-muted uppercase tracking-wide mb-3">KPI operativi</h2>
-          {kpiGrid}
+        <div className="hidden lg:block">{card}</div>
+      </div>
+    );
+  })() : null;
+
+  const priorityBlock = priorityTasks.length > 0 && context === 'laboratorio' ? (
+    <div className="lg:hidden">
+      <MobileSectionHeader>Da fare adesso</MobileSectionHeader>
+      <div className="space-y-2">
+        {priorityTasks.map((t) => {
+          const ui = TASK_UI[t.kind];
+          return <MobileTaskCard key={t.kind} href={t.href} icon={ui.icon} tone={ui.tone} title={t.title} cta={t.cta} />;
+        })}
+      </div>
+    </div>
+  ) : null;
+
+  const resume = (layout: 'stack' | 'column') => (
+    <ResumeQueue orgId={session.organizationId} items={resumeItems} layout={layout} />
+  );
+  const resumeStamp = <SourceStamp source={src('receipts')} retryHref="/dashboard" />;
+
+  // ── Composizione per contesto ──────────────────────────────────────────────
+  const BODY: Record<WorkContext, React.ReactNode> = {
+    laboratorio: (
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-6 min-w-0">
+          {resume('stack')}
+          {resumeStamp}
+          {nextCard}
+          {priorityBlock}
+          {situation}
+          {attentionBlock}
+          {ordersBlock}
+        </div>
+        <aside className="space-y-6 min-w-0" aria-label="Segnali e attività">
+          {stockBlock}
+          {activityBlock}
+          {suggestedBlock}
+        </aside>
+        <div className="space-y-6 lg:col-span-2">
+          {finishedBlock}
+          {kpiBlock}
         </div>
       </div>
-
-      {/* Ordini aperti + top spesa (sintesi operative) */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
-            <h2 className="font-semibold text-[15px] text-ink">Ordini fornitore</h2>
-            <Link href="/orders" className="text-xs font-semibold text-primary hover:underline">Tutti →</Link>
-          </div>
-          {draftOrders.length === 0 && undeliveredOrders.length === 0 && awaitingOrders.length === 0 && partialOrders.length === 0 ? (
-            <p className="px-5 py-8 text-sm text-ink-muted text-center">
-              Nessun ordine aperto. Le bozze si generano dal piano produzione.
-            </p>
-          ) : (
-            <div>
-              {/* Bozze da inviare: lavoro da fare (l'utente deve mandarle al fornitore). */}
-              <div className="px-5 pt-3 pb-1 flex items-center justify-between">
-                <span className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Bozze da inviare</span>
-                <span className="text-xs font-mono text-ink-muted">{draftOrders.length}</span>
-              </div>
-              {draftOrders.length === 0 ? (
-                <p className="px-5 pb-3 text-xs text-ink-muted">Nessuna bozza in attesa di invio.</p>
-              ) : (
-                <div className="divide-y divide-divider">
-                  {draftOrders.slice(0, 5).map((o) => (
-                    <Link key={o.orderId} href={`/orders/${o.orderId}`} className="flex items-center gap-3 px-5 py-3 hover:bg-surface-offset transition-colors group">
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-ink truncate">{o.supplierName}</p>
-                        <p className="text-xs text-ink-muted font-mono mt-0.5">{o.orderDate} · {o.lineItemsCount} righe</p>
-                      </div>
-                      {o.totalAmount !== null && (
-                        <span className="text-xs font-mono font-semibold text-ink">€{formatCurrency(o.totalAmount)}</span>
-                      )}
-                      {/* "Apri", non "Invia": per i fornitori collegati la
-                          prossima azione è la conversione in ordine condiviso —
-                          la CTA giusta vive nel dettaglio, unica per canale. */}
-                      <span className="text-xs font-semibold text-primary group-hover:underline shrink-0">Apri →</span>
-                    </Link>
-                  ))}
-                </div>
-              )}
-
-              {/* Inviati ma non recapitati (UX-08): stato onesto, prima dell'attesa consegna. */}
-              {undeliveredOrders.length > 0 && (
-                <>
-                  <div className="px-5 pt-3 pb-1 flex items-center justify-between border-t border-divider">
-                    <span className="text-xs font-semibold text-warning-strong uppercase tracking-wide">Invio da completare</span>
-                    <span className="text-xs font-mono text-ink-muted">{undeliveredOrders.length}</span>
-                  </div>
-                  <div className="divide-y divide-divider">
-                    {undeliveredOrders.slice(0, 5).map((o) => {
-                      const b = orderStatusBadge('sent', (o.dispatchOutcome ?? null) as DispatchOutcome | null);
-                      return (
-                        <Link key={o.orderId} href={`/orders/${o.orderId}`} className="flex items-center gap-3 px-5 py-3 hover:bg-surface-offset transition-colors group">
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-semibold text-ink truncate">{o.supplierName}</p>
-                            <p className="text-xs text-ink-muted font-mono mt-0.5">{o.orderDate} · {o.lineItemsCount} righe</p>
-                            {/* V1: frase intera «effetto · stato · prossimo gesto» accanto al badge. */}
-                            <p className="text-xs text-ink mt-0.5">{b.detail ?? b.label}</p>
-                          </div>
-                          <StatusBadge label={b.label} variant={b.variant} />
-                          <span className="text-xs font-semibold text-primary group-hover:underline shrink-0">Apri →</span>
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-
-              {/* In attesa di consegna: ordini recapitati/confermati. */}
-              <div className="px-5 pt-3 pb-1 flex items-center justify-between border-t border-divider">
-                <span className="text-xs font-semibold text-ink-muted uppercase tracking-wide">In attesa di consegna</span>
-                <span className="text-xs font-mono text-ink-muted">{awaitingOrders.length}</span>
-              </div>
-              {awaitingOrders.length === 0 ? (
-                <p className="px-5 pb-3 text-xs text-ink-muted">Nessun ordine in attesa di consegna.</p>
-              ) : (
-                <div className="divide-y divide-divider">
-                  {awaitingOrders.slice(0, 5).map((o) => (
-                    <Link key={o.orderId} href={`/orders/${o.orderId}`} className="flex items-center gap-3 px-5 py-3 hover:bg-surface-offset transition-colors group">
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-ink truncate">{o.supplierName}</p>
-                        <p className="text-xs text-ink-muted font-mono mt-0.5">{o.orderDate} · {o.lineItemsCount} righe</p>
-                      </div>
-                      {o.totalAmount !== null && (
-                        <span className="text-xs font-mono font-semibold text-ink">€{formatCurrency(o.totalAmount)}</span>
-                      )}
-                      <span className="text-xs font-semibold text-primary group-hover:underline shrink-0">Ricevi →</span>
-                    </Link>
-                  ))}
-                </div>
-              )}
-
-              {/* Parzialmente ricevuti: arrivati solo in parte, da completare. */}
-              {partialOrders.length > 0 && (
-                <>
-                  <div className="px-5 pt-3 pb-1 flex items-center justify-between border-t border-divider">
-                    <span className="text-xs font-semibold text-warning-strong uppercase tracking-wide">Parzialmente ricevuti</span>
-                    <span className="text-xs font-mono text-ink-muted">{partialOrders.length}</span>
-                  </div>
-                  <div className="divide-y divide-divider">
-                    {partialOrders.slice(0, 5).map((o) => (
-                      <Link key={o.orderId} href={`/orders/${o.orderId}`} className="flex items-center gap-3 px-5 py-3 hover:bg-surface-offset transition-colors group">
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-semibold text-ink truncate">{o.supplierName}</p>
-                          <p className="text-xs text-ink-muted font-mono mt-0.5">{o.orderDate} · {o.lineItemsCount} righe</p>
-                        </div>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-warning-light text-warning-strong shrink-0">Parziale</span>
-                        <span className="text-xs font-semibold text-primary group-hover:underline shrink-0">Ricevi il resto →</span>
-                      </Link>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-          )}
+    ),
+    banco: (
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-6 min-w-0">
+          {resume('stack')}
+          {resumeStamp}
+          {nextCard}
+          {quickSaleBlock}
+          {finishedBlock}
         </div>
-
-        <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
-            <h2 className="font-semibold text-[15px] text-ink">Scorte critiche</h2>
-            <Link href="/inventory" className="text-xs font-semibold text-primary hover:underline">Magazzino →</Link>
-          </div>
-          {stockAlerts.length === 0 ? (
-            <p className="px-5 py-8 text-sm text-ink-muted text-center">Tutte le scorte sono sopra soglia. ✓</p>
-          ) : (
-            <div className="divide-y divide-divider">
-              {stockAlerts.slice(0, 5).map((a) => {
-                // Riordino suggerito: riporta la scorta a 2× la soglia (editabile nel form ordine).
-                const reorder = Math.round((a.minThreshold * 2 - a.currentQuantity) * 1000) / 1000;
-                const orderHref = `/orders/new?ingredient=${a.ingredientProductId}` + (reorder > 0 ? `&qty=${reorder}` : '');
-                return (
-                  <div key={a.ingredientProductId} className="flex items-center gap-3 px-5 py-3">
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${a.alertLevel === 'out_of_stock' ? 'bg-danger' : a.alertLevel === 'critical' ? 'bg-warning' : 'bg-primary'}`} />
-                    <span className="flex-1 text-sm text-ink truncate">{a.ingredientName}</span>
-                    <span className="text-xs font-mono text-ink-muted">{a.currentQuantity}/{a.minThreshold} {a.unit}</span>
-                    <Link href={orderHref} className="shrink-0 text-xs font-semibold text-primary hover:underline whitespace-nowrap">
-                      Ordina subito →
-                    </Link>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+        <aside className="space-y-6 min-w-0" aria-label="Ritiri e segnali">
+          {agendaBlock}
+          {activityBlock}
+        </aside>
+        <div className="space-y-6 lg:col-span-2">
+          {attentionBlock}
+          {kpiBlock}
         </div>
       </div>
-
-      {/* Rimanenze teoriche di oggi (FASE 1 — derivata da produzione confermata e vendite). */}
-      <div id="rimanenze" className="bg-surface-2 rounded-2xl border border-border overflow-hidden scroll-mt-4">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
-          <div className="min-w-0">
-            <h2 className="font-semibold text-[15px] text-ink">Rimanenze teoriche di oggi</h2>
-            <p className="text-xs text-ink-muted mt-0.5">
-              Dai movimenti registrati: riporto di ieri + prodotto − venduto − buttato.
-            </p>
+    ),
+    titolare: (
+      <div className="space-y-6">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-[300px_minmax(0,1fr)_320px]">
+          <div className="space-y-4 min-w-0" aria-label="Coda di lavoro">
+            {resume('column')}
+            {resumeStamp}
+            {completedBlock}
+            {nextCard}
           </div>
-          <Link
-            href={summary.todayPlan ? `/production/${summary.todayPlan.id}` : '/production'}
-            className="text-xs font-semibold text-primary hover:underline shrink-0 ml-3"
-          >
-            Apri dettaglio →
-          </Link>
+          <div className="space-y-4 min-w-0 md:col-span-2 md:order-first xl:col-span-1 xl:order-none">
+            {agendaBlock}
+            {kpiBlock}
+          </div>
+          <aside className="space-y-6 min-w-0" aria-label="Segnali e attività">
+            {attentionBlock}
+            {activityBlock}
+          </aside>
         </div>
-        {finishedGoods.length === 0 ? (
-          <p className="px-5 py-8 text-sm text-ink-muted text-center">
-            Nessun prodotto da mostrare: registra la produzione di oggi (piano o produzione rapida).
+        {situation}
+        {suggestedBlock}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {ordersBlock}
+          {stockBlock}
+        </div>
+        {finishedBlock}
+        {topSpendBlock}
+      </div>
+    ),
+  };
+
+  return (
+    <div className={cn('p-4 sm:p-6 lg:p-8 mx-auto space-y-6', context === 'titolare' ? 'max-w-[1400px]' : 'max-w-6xl')}>
+      <header className="flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl sm:text-3xl font-bold text-ink leading-tight">
+            Buongiorno — <span className="text-primary">{session.organizationName}</span>
+          </h1>
+          <p className="text-sm text-ink-muted mt-1">
+            <span className="capitalize">{todayLabel()}</span> · {DAY_MOMENT_LABEL[moment]} ·{' '}
+            <span data-testid="today-view">Vista {WORK_CONTEXT_COPY[context].label}</span>
           </p>
-        ) : (
-          <div className="divide-y divide-divider">
-            {finishedGoods.map((g) => (
-              <div key={g.sellableProductId} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3">
-                <span className="flex-1 min-w-0 text-sm text-ink truncate">{g.productName}</span>
-                <span className="text-xs font-mono text-ink-muted whitespace-nowrap">
-                  {g.openingQty !== 0 && <>{g.openingQty} riporto · </>}
-                  {g.producedQty} prod · {g.soldQty} vend
-                  {g.wastedQty > 0 && <span className="text-danger"> · {g.wastedQty} buttati</span>}
-                </span>
-                <span
-                  className={`text-sm font-mono font-semibold w-12 text-right ${g.remainingTheoretical < 0 ? 'text-danger' : 'text-ink'}`}
-                >
-                  {g.remainingTheoretical}
-                </span>
-                {/* P0-3: il gesto di fine giornata dove si vede la rimanenza. */}
-                {g.remainingTheoretical > 0 && (
-                  <RecordWasteButton
-                    recipeId={g.sellableProductId}
-                    productName={g.productName}
-                    suggestedQty={g.remainingTheoretical}
-                  />
-                )}
-                {/* P1-C: il rosso spiegato DOVE compare, con le 2 cause probabili. */}
-                {g.remainingTheoretical < 0 && (
-                  <p className="basis-full text-xs text-ink-muted">
-                    Venduto più di quanto risulta prodotto: o manca una{' '}
-                    <Link href="/production/quick" className="text-primary font-semibold hover:underline">
-                      produzione da registrare
-                    </Link>{' '}
-                    o un prodotto della cassa è{' '}
-                    <Link href="/sales/pos#mappatura" className="text-primary font-semibold hover:underline">
-                      collegato alla ricetta sbagliata
-                    </Link>.
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+        </div>
+        <ContextSwitcher current={context} />
+      </header>
 
-      {/* Top spesa ingredienti (mobile: collassata; desktop: invariata) */}
-      {topSpend.length > 0 && (() => {
-        const topSpendCard = (
-          <div className="bg-surface-2 rounded-2xl border border-border px-6 py-5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Top ingredienti per spesa</p>
-              <Link href="/analytics" className="text-xs font-semibold text-primary hover:underline">Analisi →</Link>
-            </div>
-            <div className="mt-3 space-y-2">
-              {topSpend.map((item, idx) => {
-                const max = topSpend[0]?.totalSpend || 1;
-                return (
-                  <div key={item.ingredientProductId} className="flex items-center gap-3">
-                    <span className="text-xs font-mono text-ink-muted w-4">{idx + 1}</span>
-                    <span className="text-sm text-ink w-40 truncate">{item.ingredientName}</span>
-                    <div className="flex-1 h-2 bg-surface-offset rounded-full overflow-hidden">
-                      <div className="h-full bg-primary rounded-full" style={{ width: `${Math.max(4, Math.round((item.totalSpend / max) * 100))}%` }} />
-                    </div>
-                    <span className="text-xs font-mono font-semibold text-ink w-20 text-right">€{formatCurrency(item.totalSpend)}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        );
-        return (
-          <div>
-            <details className="group lg:hidden">
-              <summary className="flex items-center justify-between min-h-[44px] cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
-                <span className="font-semibold text-sm text-ink-muted uppercase tracking-wide">Top ingredienti per spesa</span>
-                <ChevronDown size={16} aria-hidden="true" className="text-ink-faint transition-transform group-open:rotate-180" />
-              </summary>
-              <div className="mt-2">{topSpendCard}</div>
-            </details>
-            <div className="hidden lg:block">{topSpendCard}</div>
-          </div>
-        );
-      })()}
+      <StockSearchForm />
+
+      {activationView && <ActivationChecklist orgId={session.organizationId} tracks={activationView} />}
+
+      <CloseDayCard steps={closeDaySteps} />
+
+      {BODY[context]}
     </div>
   );
 }

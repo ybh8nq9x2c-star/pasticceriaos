@@ -281,6 +281,75 @@ export async function insertFinishedGoodsWaste(row: {
   if (error) throw mapSupabaseError(error);
 }
 
+/** V7 (072): chiusura banco, esito per riga dalla RPC. */
+export async function closeCounterBatch(
+  lines: { key: string; recipeId: string; quantity: number }[],
+): Promise<{ key: string; recipeId: string; status: string; code: string | null; message: string | null }[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('close_counter_batch' as never, {
+    p_lines: lines.map((l) => ({ key: l.key, recipe_id: l.recipeId, quantity: l.quantity })),
+    p_notes: 'Chiusura banco',
+  } as never);
+  if (error) throw mapSupabaseError(error);
+  const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+  return rows.map((r) => ({
+    key: String(r.key ?? ''),
+    recipeId: String(r.recipe_id ?? ''),
+    status: String(r.status ?? 'failed'),
+    code: typeof r.code === 'string' ? r.code : null,
+    message: typeof r.message === 'string' ? r.message : null,
+  }));
+}
+
+/**
+ * V7 «Contati oggi» = rettifiche del giorno (ora di Roma), nota vincolante 3.
+ * Materie prime: movimenti `manual_adjustment` di oggi. Banco: rettifiche
+ * manuali dei finiti e scarti della chiusura banco (righe con chiave, 072).
+ */
+export async function listTodayCounts(kind: 'materia' | 'banco', sinceIso: string) {
+  const supabase = await createClient();
+  if (kind === 'materia') {
+    const { data, error } = await supabase
+      .from('inventory_movements')
+      .select('id, ingredient_product_id, quantity_delta, unit, notes, created_at, ingredient_products(name)')
+      .eq('movement_type', 'manual_adjustment')
+      .gte('created_at', sinceIso)
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error) throw mapSupabaseError(error);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return ((data ?? []) as any[]).map((r) => ({
+      id: r.id as string,
+      itemId: r.ingredient_product_id as string,
+      name: (r.ingredient_products?.name as string | undefined) ?? 'Ingrediente',
+      delta: Number(r.quantity_delta),
+      unit: r.unit as string,
+      note: (r.notes as string | null) ?? null,
+      at: r.created_at as string,
+      kind: 'rettifica' as const,
+    }));
+  }
+  const { data, error } = await supabase
+    .from('finished_goods_movements')
+    .select('id, recipe_id, movement_type, quantity_delta, notes, created_at, request_key, recipes(name)')
+    .or('movement_type.eq.manual_adjustment,and(movement_type.eq.waste,request_key.not.is.null)')
+    .gte('created_at', sinceIso)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) throw mapSupabaseError(error);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return ((data ?? []) as any[]).map((r) => ({
+    id: r.id as string,
+    itemId: r.recipe_id as string,
+    name: (r.recipes?.name as string | undefined) ?? 'Prodotto',
+    delta: Number(r.quantity_delta),
+    unit: 'pz',
+    note: (r.notes as string | null) ?? null,
+    at: r.created_at as string,
+    kind: r.movement_type === 'waste' ? ('chiusura' as const) : ('rettifica' as const),
+  }));
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function toMovement(row: any): InventoryMovement {
   return {

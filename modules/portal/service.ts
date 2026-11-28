@@ -12,6 +12,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import type { OrderStatus, UnitOfMeasure, DocumentType } from '@/lib/database.types';
 import { prepareUpload } from '@/lib/upload-validation';
+import { classifyPortalError, type PortalAccessProblem } from './access';
 
 export interface PortalContext extends SupplierTokenPayload {
   supplierName: string;
@@ -34,6 +35,8 @@ export interface PortalOrderDetail extends PortalOrderListItem {
     name: string;
     sku: string | null;
     quantity: number;
+    /** V7 UX-25: già registrato dalla pasticceria (061); residuo = quantity − received. */
+    received: number;
     unit: UnitOfMeasure;
     unitPrice: number | null;
   }[];
@@ -73,6 +76,42 @@ export async function getPortalContext(token: string): Promise<PortalContext> {
     supplierName: supplier.name,
     organizationName: org?.name ?? 'Pasticceria',
   };
+}
+
+export type PortalAccess =
+  | { kind: 'ok'; ctx: PortalContext }
+  | {
+      kind: PortalAccessProblem;
+      /** Solo per scaduto/revocato con firma valida: chi contattare. Mai per «non valido». */
+      bakery: { name: string; email: string | null } | null;
+    };
+
+/**
+ * V7 UX-25 — apertura di un link del portale con l'esito distinto: scaduto,
+ * revocato, non valido, disservizio. Il contatto della pasticceria si mostra
+ * solo quando la FIRMA del link è valida (identità attendibile).
+ */
+export async function resolvePortalAccess(token: string): Promise<PortalAccess> {
+  let verifiedOrg: string | null = null;
+  try {
+    const payload = await verifySupplierToken(token);
+    verifiedOrg = payload.organizationId;
+    return { kind: 'ok', ctx: await getPortalContext(token) };
+  } catch (err) {
+    const { problem, payload } = classifyPortalError(err);
+    const orgId = payload?.organizationId ?? (problem === 'revoked' ? verifiedOrg : null);
+    if (!orgId || (problem !== 'expired' && problem !== 'revoked')) return { kind: problem, bakery: null };
+    try {
+      const { data } = await createAdminClient()
+        .from('organizations')
+        .select('name, email')
+        .eq('id', orgId)
+        .maybeSingle();
+      return { kind: problem, bakery: data ? { name: data.name, email: data.email } : null };
+    } catch {
+      return { kind: problem, bakery: null };
+    }
+  }
 }
 
 // 063: 'partial' visibile — il fornitore deve vedere che una parte è arrivata e il resto manca.
@@ -118,7 +157,7 @@ export async function getPortalOrder(token: string, orderId: string): Promise<{ 
     .from('purchase_orders')
     .select(`
       id, status, order_date, expected_date, notes, total_amount,
-      order_line_items(id, quantity_ordered, unit, unit_price_snapshot, ingredient_products(name, sku, organization_id))
+      order_line_items(id, quantity_ordered, quantity_received, unit, unit_price_snapshot, ingredient_products(name, sku, organization_id))
     `)
     .eq('id', orderId)
     .eq('organization_id', ctx.organizationId)
@@ -146,6 +185,7 @@ export async function getPortalOrder(token: string, orderId: string): Promise<{ 
     name: ownProduct(l)?.name ?? 'Prodotto',
     sku: ownProduct(l)?.sku ?? null,
     quantity: Number(l.quantity_ordered),
+    received: Number(l.quantity_received ?? 0),
     unit: l.unit as UnitOfMeasure,
     unitPrice: l.unit_price_snapshot !== null ? Number(l.unit_price_snapshot) : null,
   }));

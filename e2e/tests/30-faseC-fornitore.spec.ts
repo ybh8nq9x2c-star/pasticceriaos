@@ -89,8 +89,12 @@ test('C15 · invio DDT al cliente (metadati: nessun upload file — gap P-06)', 
 
 test('C16 · portale token: link non valido gestito; generazione bloccata in prod (BUG-04)', async ({ page }) => {
   // Il portale è token-based e senza auth: testabile senza logout.
+  // V7 (UX-25): niente più rimando generico a /portal/expired. La pagina del link
+  // dice «non valido» (diverso da scaduto e da disservizio) e non mostra dati.
   await page.goto('/portal/token-non-valido-123/orders');
-  await expect(page).toHaveURL(/\/portal\/expired/);
-  await expect(page.getByText(/Link scaduto o non valido/)).toBeVisible();
+  await expect(page).toHaveURL(/\/portal\/token-non-valido-123\/orders/);
+  await expect(page.getByTestId('portal-access-problem')).toHaveAttribute('data-problem', 'invalid');
+  await expect(page.getByRole('heading', { name: 'Link non valido' })).toBeVisible();
+  await expect(page.getByTestId('portal-bakery-contact')).toHaveCount(0);
   note('Gestione token invalido OK. Generazione link reale bloccata da SUPPLIER_TOKEN_SECRET mancante in prod (BUG-04, lato bakery).');
 });

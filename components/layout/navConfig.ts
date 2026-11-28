@@ -24,6 +24,7 @@ import {
   KeyRound,
   Receipt,
   Activity,
+  Store,
 } from 'lucide-react';
 
 export type NavItem = { href: string; label: string; icon: LucideIcon };
@@ -35,6 +36,8 @@ export const CUSTOMER_NAV: NavSection[] = [
     title: 'Operativo',
     items: [
       { href: '/dashboard',  label: 'Oggi',       icon: Home },
+      // V7: Banco = vendita a tap, ritiri di oggi, chiusura della sera.
+      { href: '/banco',      label: 'Banco',      icon: Store },
       { href: '/production', label: 'Produzione', icon: ChefHat },
       // UNA sola voce commerciale: l'hub /sales contiene panoramica, ordini
       // cliente (/customers, stesso ambito) e setup POS (/sales/pos).
@@ -65,11 +68,13 @@ export const CUSTOMER_NAV: NavSection[] = [
 ];
 
 // Destinazioni primarie bottom nav mobile (la quinta è il drawer "Altro").
+// V7 (tavola Oggi telefono): Oggi · Laboratorio (coda ricevimenti) · Banco ·
+// Magazzino. Produzione e Ordini restano nel drawer e in Oggi per contesto.
 export const CUSTOMER_BOTTOM: NavItem[] = [
-  { href: '/dashboard',  label: 'Oggi',       icon: Home },
-  { href: '/production', label: 'Produzione', icon: ChefHat },
-  { href: '/orders',     label: 'Ordini',     icon: ShoppingCart },
-  { href: '/inventory',  label: 'Magazzino',  icon: Warehouse },
+  { href: '/dashboard',  label: 'Oggi',        icon: Home },
+  { href: '/receipts',   label: 'Laboratorio', icon: PackageCheck },
+  { href: '/banco',      label: 'Banco',       icon: Store },
+  { href: '/inventory',  label: 'Magazzino',   icon: Warehouse },
 ];
 
 // ── Supplier workspace (`/supplier`) ─────────────────────────────────────────

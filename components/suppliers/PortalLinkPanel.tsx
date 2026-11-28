@@ -70,7 +70,7 @@ export function PortalLinkPanel({ supplierId }: { supplierId: string }) {
             </a>
           </div>
           <p className="text-xs text-ink-muted">
-            Valido 1 anno, nessuna registrazione richiesta. Rigenerarlo revoca i link precedenti.
+            Nessuna registrazione richiesta. Il link scade dopo un periodo limitato (30 giorni salvo diversa configurazione): scaduto, il fornitore vede chi contattare. Rigenerarlo revoca i link precedenti.
           </p>
         </div>
       ) : (

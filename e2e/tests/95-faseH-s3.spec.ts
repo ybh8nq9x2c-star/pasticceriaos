@@ -1,0 +1,327 @@
+// =============================================================================
+// FASE H — V7 redesign S3 (collaudo del benchmark §S3):
+//   * cinque profili su due organizzazioni sintetiche: titolare, laboratorio,
+//     banco, magazzino (viewer), fornitore occasionale dal link; + il titolare
+//     di una seconda pasticceria (isolamento);
+//   * la stessa persona che cambia contesto (preferenza di vista, non permesso);
+//   * interruzione e ripresa a metà compito (riga aperta del ricevimento,
+//     conteggio della chiusura banco);
+//   * viewport 360 / 768 / 1440 senza scroll orizzontale;
+//   * portale (UX-25): azioni prima delle righe, residuo, Scatta foto / Scegli
+//     file, link scaduto ≠ non valido ≠ disservizio, contatto della pasticceria.
+// Dati: seed locale (scripts/e2e/seed.ts, solo @example.test). Mai contro prod.
+// =============================================================================
+
+import { test, expect, type Browser, type Page } from '@playwright/test';
+import { createHmac } from 'node:crypto';
+import { BAKERY_STATE, S3_PROFILES } from '../helpers/accounts';
+import { gotoTimed, hasHorizontalOverflow, note, snap } from '../helpers/audit';
+
+test.describe.configure({ mode: 'serial' });
+
+/** Id del ricevimento aperto in H4 (la coda di un collega lo identifica per id: il nome della riga è nella riga, non nel titolo). */
+let h4ReceiptId = '';
+
+async function loginAs(browser: Browser, who: { email: string; password: string }): Promise<Page> {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'it-IT', timezoneId: 'Europe/Rome' });
+  const page = await ctx.newPage();
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(who.email);
+  await page.getByLabel('Password').fill(who.password);
+  await page.getByRole('button', { name: 'Accedi' }).click();
+  await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 45_000 });
+  await expect(page.getByText('Buongiorno')).toBeVisible({ timeout: 30_000 });
+  return page;
+}
+
+/** Se il banco di oggi è vuoto, registra una produzione rapida (flusso reale, nessun dato iniettato). */
+async function ensureBancoStock(page: Page): Promise<boolean> {
+  await page.goto('/banco/chiusura');
+  if ((await page.getByTestId('counter-close-empty').count()) === 0) return true;
+  await page.goto('/production/quick');
+  const select = page.getByLabel('Ricetta prodotta');
+  if ((await select.locator('option').count()) < 2) return false;
+  await select.selectOption({ index: 1 });
+  await page.waitForURL(/recipe=/);
+  await page.getByRole('button', { name: 'Conferma scarico e aggiorna magazzino' }).click();
+  await page.waitForURL((u) => !u.search.includes('recipe='), { timeout: 45_000 }).catch(() => undefined);
+  await page.goto('/banco/chiusura');
+  return (await page.getByTestId('counter-close-empty').count()) === 0;
+}
+
+async function switchContext(page: Page, to: 'laboratorio' | 'banco' | 'titolare') {
+  await page.getByTestId('context-switcher').click();
+  await expect(page.getByTestId('context-sheet')).toBeVisible();
+  await page.getByTestId(`context-option-${to}`).click();
+  await expect(page.getByTestId('context-switcher')).toHaveAttribute('data-context', to, { timeout: 30_000 });
+}
+
+// ── 1. Stessa persona, contesti diversi (titolare) ─────────────────────────────
+test.describe('H · titolare', () => {
+  test.use({ storageState: BAKERY_STATE });
+
+  test('H1 · cambio contesto = vista iniziale ricordata sul dispositivo, ogni sezione con fonte e orario', async ({ page }) => {
+    await gotoTimed(page, '/dashboard', 'oggi titolare');
+    await expect(page.getByTestId('today-view')).toContainText('Vista Titolare');
+    await expect(page.getByTestId('today-agenda')).toBeVisible();
+    // nota vincolante 2: ogni sezione con dati ha l'indicatore
+    const stamps = page.getByTestId('source-stamp').filter({ visible: true });
+    expect(await stamps.count()).toBeGreaterThanOrEqual(5);
+    await expect(stamps.first()).toHaveText(/Dati letti alle \d{2}:\d{2}|Fonte non disponibile: .* · tentativo delle \d{2}:\d{2}/);
+
+    await switchContext(page, 'banco');
+    await page.reload();
+    await expect(page.getByTestId('today-view')).toContainText('Vista Banco');
+    await expect(page.getByRole('heading', { name: 'Vendita rapida' })).toBeVisible();
+    await snap(page, 'H1-oggi-banco');
+
+    await switchContext(page, 'laboratorio');
+    await expect(page.getByTestId('today-view')).toContainText('Vista Laboratorio');
+    await switchContext(page, 'titolare');
+    await expect(page.getByTestId('today-view')).toContainText('Vista Titolare');
+  });
+
+  test('H2 · Magazzino: toggle Materie prime / Banco e «Contati oggi» = rettifiche del giorno', async ({ page }) => {
+    await gotoTimed(page, '/inventory', 'magazzino materie');
+    await expect(page.getByTestId('inventory-section-toggle')).toBeVisible();
+    await expect(page.getByTestId('today-counts')).toContainText('Contati oggi');
+    await expect(page.getByTestId('today-counts').getByTestId('source-stamp')).toBeVisible();
+    await page.getByTestId('inventory-section-toggle').getByRole('link', { name: 'Banco' }).click();
+    await expect(page).toHaveURL(/sezione=banco/);
+    await expect(page.getByTestId('inventory-banco')).toBeVisible();
+    await expect(page.getByTestId('today-counts')).toContainText('chiusura');
+    await snap(page, 'H2-magazzino-banco');
+  });
+
+  test('H3 · chiusura banco multi-prodotto: una conferma, esito per riga; interruzione e ripresa del conteggio', async ({ page }) => {
+    const stocked = await ensureBancoStock(page);
+    test.skip(!stocked, 'nessuna ricetta per una produzione rapida: banco vuoto');
+    await gotoTimed(page, '/banco/chiusura', 'chiusura banco');
+    await expect(page.getByTestId('counter-close')).toBeVisible();
+
+    const rows = page.getByTestId('counter-row');
+    const n = await rows.count();
+    expect(n).toBeGreaterThan(0);
+    await expect(page.getByTestId('counter-close-summary')).toContainText(`${n} prodott`);
+
+    // interruzione: correggo il primo conteggio, esco, rientro → «Riparti dalla bozza»
+    const first = rows.first();
+    const input = first.getByLabel('Avanzati');
+    const registered = Number(await input.inputValue());
+    const counted = Math.max(0, registered - 1);
+    await input.fill(String(counted));
+    await page.waitForTimeout(700); // salvataggio della bozza (debounce 400 ms)
+    await page.goto('/dashboard');
+    await page.goto('/banco/chiusura');
+    await expect(page.getByTestId('draft-resume')).toBeVisible();
+    await page.getByTestId('draft-resume').getByRole('button', { name: /Riparti/ }).click();
+    await expect(page.getByTestId('counter-row').first().getByLabel('Avanzati')).toHaveValue(String(counted));
+
+    await page.getByTestId('counter-close-submit').click();
+    const outcomes = page.getByTestId('counter-row-outcome');
+    await expect(outcomes).toHaveCount(n, { timeout: 45_000 });
+    for (let i = 0; i < n; i++) {
+      await expect(outcomes.nth(i)).toHaveAttribute('data-status', /recorded|none|replayed/);
+    }
+    await expect(page.getByTestId('counter-close-done')).toBeVisible();
+    await snap(page, 'H3-chiusura-esito');
+
+    // il banco ha recepito: la rimanenza registrata è scesa e il conteggio compare in «Contati oggi»
+    await page.goto('/inventory?sezione=banco');
+    await expect(page.getByTestId('today-counts')).toContainText('Chiusura banco');
+  });
+
+  test('H4 · «Da riprendere»: bozza di ricevimento con proprietario e riga aperta, ripresa dalla riga', async ({ page }) => {
+    await gotoTimed(page, '/receipts/new', 'ricevimento per la coda');
+    await page.getByRole('button', { name: 'Crea ricevimento' }).click();
+    await page.waitForURL(/\/receipts\/[0-9a-f-]+/, { timeout: 45_000 });
+    const receiptUrl = page.url().split('#')[0].split('?')[0];
+    h4ReceiptId = receiptUrl.split('/').pop() ?? '';
+    await expect(page.getByTestId('receipt-owner')).toContainText('Aperta da te');
+    await page.getByLabel(/Descrizione \(fuori catalogo\)/).fill('Burro coda E2E');
+    await page.getByLabel(/^Quantità$/).fill('3');
+    await page.getByRole('button', { name: 'Aggiungi', exact: true }).click();
+    await expect(page.getByText('Burro coda E2E').first()).toBeVisible({ timeout: 30_000 });
+    // interruzione a metà: scrivo il lotto (la riga diventa «aperta») ed esco
+    const lot = page.getByLabel('Lotto').first();
+    await lot.fill('L-E2E-CODA');
+    await lot.blur();
+    await page.waitForTimeout(800);
+    await page.goto('/dashboard');
+    const item = page.getByTestId('resume-item').filter({ hasText: 'Riga aperta: Burro coda E2E' });
+    await expect(item).toBeVisible();
+    await expect(item).toHaveAttribute('data-owner', 'me');
+    await expect(item).toContainText('Aperto da te');
+    await item.getByRole('link', { name: 'Riprendi dalla riga' }).click();
+    await page.waitForURL(new RegExp(`${receiptUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}#receipt-line-`));
+    await expect(page.locator(':focus')).toContainText('Burro coda E2E');
+    await expect(page.getByLabel('Lotto').first()).toHaveValue('L-E2E-CODA');
+    await snap(page, 'H4-ripresa-dalla-riga');
+  });
+});
+
+// ── 2. Altri profili della stessa pasticceria e seconda organizzazione ─────────
+test.describe('H · profili', () => {
+  test('H5 · laboratorio (baker): parte dal Laboratorio e vede la bozza del titolare come «di un altro utente»', async ({ browser }) => {
+    const who = S3_PROFILES.laboratorio;
+    test.skip(!who, 'profilo laboratorio non nel seed (E2E_LAB_*)');
+    const page = await loginAs(browser, who!);
+    await expect(page.getByTestId('today-view')).toContainText('Vista Laboratorio');
+    test.skip(!h4ReceiptId, 'H4 non ha aperto il ricevimento');
+    // la coda mostra le prime 3: le mie prima, poi le altre per recenza (H4 è la più recente)
+    const other = page.locator(`[data-testid="resume-item"][data-receipt-id="${h4ReceiptId}"]`);
+    await expect(other).toBeVisible();
+    await expect(other).toHaveAttribute('data-owner', 'other');
+    await expect(other).toContainText('Aperto da un altro utente dell’organizzazione');
+    // la riga aperta è del dispositivo del titolare: qui non c'è
+    await expect(other).not.toContainText('Riga aperta');
+    await snap(page, 'H5-oggi-laboratorio');
+    await page.context().close();
+  });
+
+  test('H6 · banco (baker): vendita rapida a tap con una conferma (T1)', async ({ browser }) => {
+    const who = S3_PROFILES.banco;
+    test.skip(!who, 'profilo banco non nel seed (E2E_BANCO_*)');
+    const page = await loginAs(browser, who!);
+    await ensureBancoStock(page);
+    await page.goto('/dashboard');
+    await switchContext(page, 'banco');
+    const tiles = page.getByTestId('quick-sale-tile');
+    await expect(tiles.first()).toBeVisible();
+    // T1: tap sui prodotti + una conferma; l'esito resta anche se il banco si svuota
+    await tiles.first().click();
+    await page.getByTestId('quick-sale-submit').click();
+    await expect(page.getByTestId('quick-sale-outcome')).toContainText('Vendita registrata', { timeout: 45_000 });
+    await page.context().close();
+  });
+
+  test('H7 · magazzino (viewer): vista di consultazione, gesti di banco non disponibili', async ({ browser }) => {
+    const who = S3_PROFILES.magazzino;
+    test.skip(!who, 'profilo viewer non nel seed (E2E_VIEWER_*)');
+    const page = await loginAs(browser, who!);
+    await expect(page.getByTestId('today-view')).toContainText('Vista Titolare');
+    // il contesto non è un permesso: anche scegliendo «Banco» i gesti restano chiusi
+    await switchContext(page, 'banco');
+    await page.goto('/banco/chiusura');
+    const submit = page.getByTestId('counter-close-submit');
+    if (await submit.count()) await expect(submit).toBeDisabled();
+    await page.goto('/banco');
+    const sale = page.getByTestId('quick-sale-submit');
+    if (await sale.count()) await expect(sale).toBeDisabled();
+    await page.goto('/inventory');
+    await expect(page.getByTestId('inventory-section-toggle')).toBeVisible();
+    await page.context().close();
+  });
+
+  test('H8 · seconda pasticceria: niente dati della prima (coda, fornitori)', async ({ browser }) => {
+    const who = S3_PROFILES.titolare2;
+    test.skip(!who, 'seconda organizzazione non nel seed (E2E_OWNER2_*)');
+    const page = await loginAs(browser, who!);
+    await expect(page.getByText('Pasticceria Due E2E').first()).toBeVisible();
+    await expect(page.locator(`[data-testid="resume-item"][data-receipt-id="${h4ReceiptId}"]`)).toHaveCount(0);
+    await page.goto('/suppliers');
+    await expect(page.getByText('Molino Esterno E2E')).toHaveCount(0);
+    await page.goto('/banco');
+    await expect(page.getByTestId('quick-sale-tile')).toHaveCount(0);
+    await page.context().close();
+  });
+});
+
+// ── 3. Viewport 360 / 768 / 1440 ───────────────────────────────────────────────
+test.describe('H · viewport', () => {
+  test.use({ storageState: BAKERY_STATE });
+  const PAGES = ['/dashboard', '/banco', '/banco/chiusura', '/inventory', '/inventory?sezione=banco', '/receipts'];
+  for (const width of [360, 768, 1440]) {
+    test(`H9 · ${width}px senza scroll orizzontale`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width < 768 ? 800 : 1000 });
+      for (const ctx of ['titolare', 'laboratorio', 'banco'] as const) {
+        await page.goto('/dashboard');
+        if ((await page.getByTestId('context-switcher').getAttribute('data-context')) !== ctx) await switchContext(page, ctx);
+        expect.soft(await hasHorizontalOverflow(page), `overflow su Oggi (${ctx}) a ${width}px`).toBe(false);
+        await snap(page, `H9-${width}-oggi-${ctx}`);
+      }
+      for (const p of PAGES) {
+        await page.goto(p);
+        expect.soft(await hasHorizontalOverflow(page), `overflow su ${p} a ${width}px`).toBe(false);
+      }
+      await page.goto('/dashboard');
+      await switchContext(page, 'titolare');
+    });
+  }
+});
+
+// ── 4. Fornitore occasionale dal link (UX-25) ──────────────────────────────────
+test.describe('H · portale', () => {
+  test.use({ storageState: BAKERY_STATE });
+  let portalUrl = '';
+
+  test('H10 · il titolare genera il link del fornitore occasionale', async ({ page }) => {
+    await gotoTimed(page, '/suppliers', 'fornitori');
+    // Desktop: tabella con «Scheda →» nella riga del fornitore (seed: sempre presente).
+    const row = page.locator('tr', { hasText: 'Molino Esterno E2E' });
+    await expect(row).toBeVisible();
+    await row.getByRole('link', { name: /Scheda/ }).click();
+    await page.waitForURL(/\/suppliers\/[0-9a-f-]+$/);
+    await page.getByRole('button', { name: /Genera link portale/ }).click();
+    const open = page.getByRole('link', { name: /Apri/ }).filter({ hasText: '↗' });
+    await expect(open).toBeVisible({ timeout: 30_000 });
+    portalUrl = (await open.getAttribute('href')) ?? '';
+    expect(portalUrl).toMatch(/\/portal\/[^/]+$/);
+  });
+
+  test('H11 · dal telefono: azioni prima delle righe, residuo leggibile, Scatta foto / Scegli file', async ({ browser }) => {
+    test.skip(!portalUrl, 'link non generato');
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 780 }, locale: 'it-IT' });
+    const page = await ctx.newPage();
+    const path = new URL(portalUrl).pathname;
+    await page.goto(`${path}/orders`);
+    await page.getByRole('link', { name: /Registrata in parte/ }).first().click();
+    await expect(page.getByTestId('portal-residual-summary')).toContainText('Restano da consegnare 1 riga su 1');
+    await expect(page.getByTestId('portal-line-residual').first()).toContainText(/Ordinati 25 · registrati 20 · restano 5 kg/);
+    // azioni prima delle righe (ordine nel DOM)
+    const actionsY = (await page.getByTestId('portal-take-photo').boundingBox())!.y;
+    const linesY = (await page.getByRole('heading', { name: /Righe dell.ordine/ }).boundingBox())!.y;
+    expect(actionsY).toBeLessThan(linesY);
+    await expect(page.getByTestId('portal-choose-file')).toBeVisible();
+    // file validato dal contenuto: una PNG minima
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    await page.getByTestId('portal-file-input').setInputFiles({ name: 'ddt.png', mimeType: 'image/png', buffer: png });
+    await expect(page.getByTestId('portal-file-name')).toContainText('ddt.png');
+    await page.getByLabel('Numero del documento').fill('E2E-PORT-1');
+    await page.getByRole('button', { name: 'Invia documento' }).click();
+    await expect(page.getByText('Documento inviato alla pasticceria.')).toBeVisible({ timeout: 45_000 });
+    expect.soft(await hasHorizontalOverflow(page)).toBe(false);
+    await snap(page, 'H11-portale-telefono');
+    await ctx.close();
+  });
+
+  test('H12 · link scaduto ≠ link non valido: contatto e azione solo con firma valida', async ({ browser }) => {
+    test.skip(!portalUrl, 'link non generato');
+    const secret = process.env.E2E_PORTAL_SIGNING_SECRET?.trim();
+    test.skip(!secret, 'segreto di firma locale non passato (E2E_PORTAL_SIGNING_SECRET)');
+    const token = new URL(portalUrl).pathname.split('/').pop()!;
+    const [h, b] = token.split('.');
+    const payload = JSON.parse(Buffer.from(b, 'base64url').toString('utf8'));
+    payload.exp = Math.floor(Date.now() / 1000) - 60;
+    const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const sig = createHmac('sha256', secret!).update(`${h}.${body}`).digest('base64url');
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 780 } });
+    const page = await ctx.newPage();
+
+    await page.goto(`/portal/${h}.${body}.${sig}/orders`);
+    await expect(page.getByTestId('portal-access-problem')).toHaveAttribute('data-problem', 'expired');
+    await expect(page.getByRole('heading', { name: 'Il link è scaduto' })).toBeVisible();
+    await expect(page.getByTestId('portal-bakery-contact')).toContainText('ordini.e2e@example.test');
+    await expect(page.getByRole('link', { name: 'Chiedi un nuovo link' })).toHaveAttribute('href', /^mailto:ordini\.e2e@example\.test\?subject=/);
+    await snap(page, 'H12-portale-scaduto');
+
+    // stesso payload, firma sbagliata ⇒ «non valido», nessun dato della pasticceria
+    await page.goto(`/portal/${h}.${body}.${sig.slice(0, -2)}xx/orders`);
+    await expect(page.getByTestId('portal-access-problem')).toHaveAttribute('data-problem', 'invalid');
+    await expect(page.getByTestId('portal-bakery-contact')).toHaveCount(0);
+    await ctx.close();
+  });
+});

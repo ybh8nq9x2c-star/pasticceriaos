@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Ricevi merce telefono</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2D6A4F}a:hover{color:#1B4332}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #F7F5F0; font-family: Inter, system-ui, sans-serif; color: #1A1710; display: flex; flex-direction: column">
+  <header style="background: #FFFFFF; border-bottom: 1px solid #E6E1D6; padding: 12px 16px; display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; align-items: center; gap: 8px">
+      <a href="Main.dc.html" aria-label="Torna a Oggi" style="min-height: 44px; min-width: 44px; display: flex; align-items: center; font-size: 20px; text-decoration: none; color: #1A1710">←</a>
+      <p style="margin: 0; flex: 1; font-size: 17px; font-weight: 700">Consegna da Molino Rossi</p>
+    </div>
+    <p style="margin: 0; font-size: 13px; color: #6B6355">Aperta da <strong style="color: #1A1710">Anna</strong> · ripresa da te · <span style="color: #1E7E45; font-weight: 600">Salvato alle 07:43</span></p>
+    <p style="margin: 0; font-size: 12px; color: #6B6355">DDT n. 4471 · foto archiviata ✓</p>
+  </header>
+
+  <div role="tablist" aria-label="Filtra righe" style="display: flex; gap: 8px; padding: 12px 16px 4px">
+    <button type="button" role="tab" aria-selected="true" style="min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid #B7D9C3; background: #D8F3DC; color: #1B4332; font: 600 13px Inter, sans-serif">Da controllare 5</button>
+    <button type="button" role="tab" aria-selected="false" style="min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid #D9D3C7; background: #FFFFFF; color: #1A1710; font: 600 13px Inter, sans-serif">Con differenze 1</button>
+    <button type="button" role="tab" aria-selected="false" style="min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid #D9D3C7; background: #FFFFFF; color: #1A1710; font: 600 13px Inter, sans-serif">Pronte 2</button>
+  </div>
+
+  <main style="flex: 1; overflow: hidden; padding: 8px 16px; display: flex; flex-direction: column; gap: 8px">
+    <article aria-label="Riga aperta: Farina 00" style="background: #FFFFFF; border: 2px solid #2D6A4F; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: baseline; justify-content: space-between">
+        <p style="margin: 0; font-size: 16px; font-weight: 700">Farina 00</p>
+        <span style="font-size: 12px; font-weight: 600; color: #8A5A14; background: #FEF3E2; padding: 2px 8px; border-radius: 999px">Da verificare</span>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; text-align: center">
+        <div style="background: #F7F5F0; border-radius: 10px; padding: 8px"><p style="margin: 0; font-size: 11px; color: #6B6355">Attesi</p><p style="margin: 2px 0 0; font: 600 16px ui-monospace, Menlo, monospace">25 kg</p></div>
+        <div style="background: #F7F5F0; border-radius: 10px; padding: 8px"><p style="margin: 0; font-size: 11px; color: #6B6355">Arrivati</p><p style="margin: 2px 0 0; font: 600 16px ui-monospace, Menlo, monospace">20 kg</p></div>
+        <div style="background: #FEF3E2; border-radius: 10px; padding: 8px"><p style="margin: 0; font-size: 11px; color: #8A5A14">Restano</p><p style="margin: 2px 0 0; font: 600 16px ui-monospace, Menlo, monospace; color: #8A5A14">5 kg</p></div>
+      </div>
+      <div style="display: flex; gap: 8px; align-items: stretch">
+        <label style="flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #6B6355">Arrivati ora
+          <input value="20" inputmode="decimal" style="min-height: 48px; border: 1px solid #D9D3C7; border-radius: 12px; padding: 0 12px; font: 600 16px ui-monospace, Menlo, monospace">
+        </label>
+        <button type="button" style="align-self: flex-end; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid #D9D3C7; background: #FFFFFF; font: 600 14px Inter, sans-serif; color: #1A1710">Tutta la riga</button>
+      </div>
+      <details style="font-size: 13px">
+        <summary style="min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer">Lotto e scadenza · L-8823 · 30/04/2027</summary>
+      </details>
+    </article>
+
+    <article style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 16px; padding: 12px 14px; display: flex; align-items: center; gap: 10px">
+      <div style="flex: 1; min-width: 0">
+        <p style="margin: 0; font-size: 15px; font-weight: 600">Zucchero semolato</p>
+        <p style="margin: 2px 0 0; font-size: 12px; color: #6B6355">Attesi 10 kg · nuovo lotto per la stessa consegna</p>
+      </div>
+      <span style="font-size: 12px; font-weight: 600; color: #8A5A14">Da verificare</span>
+    </article>
+    <article style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 16px; padding: 12px 14px; display: flex; align-items: center; gap: 10px">
+      <div style="flex: 1; min-width: 0">
+        <p style="margin: 0; font-size: 15px; font-weight: 600">«Burro pl. 82»</p>
+        <p style="margin: 2px 0 0; font-size: 12px; color: #6B6355">Dal DDT · prodotto da scegliere</p>
+      </div>
+      <span style="font-size: 12px; font-weight: 600; color: #A93226">Da associare</span>
+    </article>
+    <p style="margin: 4px 0 0; font-size: 12px; color: #6B6355">Il magazzino non cambia finché non registri il carico.</p>
+  </main>
+
+  <div style="background: rgba(247,245,240,.96); border-top: 1px solid #E6E1D6; padding: 10px 16px 14px; display: flex; gap: 10px">
+    <button type="button" style="min-height: 48px; padding: 0 16px; border-radius: 12px; border: 1px solid #D9D3C7; background: #FFFFFF; font: 600 15px Inter, sans-serif; color: #1A1710">Scansiona</button>
+    <button type="button" style="flex: 1; min-height: 48px; border-radius: 12px; border: 0; background: #2D6A4F; color: #FFFFFF; font: 600 15px Inter, sans-serif">Rivedi 5 righe e registra</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

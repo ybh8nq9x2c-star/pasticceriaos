@@ -11,7 +11,7 @@
 // Una bozza scaduta (> maxAge) o di un altro tipo si scarta.
 // =============================================================================
 
-export type DraftKind = 'sale' | 'cart' | 'plan' | 'recipe-import';
+export type DraftKind = 'sale' | 'cart' | 'plan' | 'recipe-import' | 'counter-close';
 
 export interface DeviceDraft<T> {
   v: 1;
@@ -141,6 +141,23 @@ export interface ImportDraftData {
 export function isImportDraft(x: unknown): x is ImportDraftData {
   const d = x as ImportDraftData;
   return !!d && isArr(d.recipes) && d.recipes.every((r) => r && isStr(r.name) && isArr(r.ingredients));
+}
+
+/**
+ * V7 — chiusura banco multi-prodotto: per ricetta, inclusa sì/no, conteggio
+ * scritto e chiave di riga (stabile tra i ritentativi: la stessa riga non si
+ * scarica due volte, migration 072).
+ */
+export interface CounterCloseDraftData {
+  day: string; // YYYY-MM-DD (Roma): una bozza di ieri non si ripropone come di oggi
+  rows: Record<string, { include: boolean; qty: string; key: string }>;
+}
+export function isCounterCloseDraft(x: unknown): x is CounterCloseDraftData {
+  const d = x as CounterCloseDraftData;
+  return (
+    !!d && isStr(d.day) && !!d.rows && typeof d.rows === 'object' && !isArr(d.rows) &&
+    Object.values(d.rows).every((r) => r && typeof r.include === 'boolean' && isStr(r.qty) && isStr(r.key))
+  );
 }
 
 /** Bozza «vuota» = niente da riprendere (non si propone la ripresa). */

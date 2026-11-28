@@ -34,6 +34,18 @@ workspace bypassando i guard.
   Il `middleware.ts` fa **early-return** su `/portal*` (zero sessione Supabase).
 - `next.config.mjs` forza `Cache-Control: no-store` + `noindex` su `/portal/*`: **non rimuovere.**
 - Richiede env `SUPPLIER_TOKEN_SECRET` (≥32 char) e `NEXT_PUBLIC_APP_URL` per i link assoluti.
+- **V7 (UX-25):** il layout usa `resolvePortalAccess` e rende l'esito esatto **sulla pagina del link**: `expired`
+  (firma valida, data passata ⇒ nome ed email della pasticceria + «Chiedi un nuovo link» via `mailto:`), `revoked`
+  (versione superata / fornitore disattivato, idem), `invalid` (manomesso ⇒ nessun dato), `unavailable`
+  (configurazione o DB ⇒ «Riprova»). `/portal/expired` resta solo per i vecchi rimandi. Il contatto si mostra
+  **solo** dopo la verifica della firma. Ordine: azioni prima delle righe, residuo per riga da `quantity_received`.
+
+## Oggi, Banco, contesto (V7)
+
+- `/dashboard` compone le sezioni per **contesto** (`laboratorio` / `banco` / `titolare`, cookie per org, default per
+  ruolo: baker → laboratorio, owner e viewer → titolare) e **momento** (mattino < 11 ≤ servizio < 17 ≤ sera, Roma).
+  Il contesto è una preferenza di vista: i permessi restano RLS + service.
+- `/banco` (vendita a tap, ritiri di oggi, rimanenze) e `/banco/chiusura` (chiusura multi-prodotto, 072).
 
 ## Anti-pattern
 

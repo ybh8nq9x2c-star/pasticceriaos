@@ -359,3 +359,33 @@ Next 15.5.29.
 - **Verifica dopo il deploy:** nei log di build compare
   `✓ ADR 010: correzione del ping React applicata a 10 file`, e anche, nel prebuild, `… presente in 10 file`.
 - **Aggiornamento di Next:** la guardia di versione fa fallire l'install. Leggere l'ADR 010 prima di toccare la patch.
+
+## 13. Migration 072 — chiusura banco multi-prodotto (V7)
+
+`072_counter_close_batch.sql` (catena `CHAIN` dopo la 071). **Additiva**, si applica **prima** del deploy dell'app
+V7: la pagina `/banco/chiusura` chiama `close_counter_batch`; con l'app vecchia la funzione resta inutilizzata.
+
+- colonna `finished_goods_movements.request_key uuid` (nullable) + indice univoco parziale
+  `(organization_id, request_key) where request_key is not null`: nessuna riga esistente cambia;
+- RPC `close_counter_batch(p_lines jsonb, p_notes text)` SECURITY DEFINER, `execute` solo ad `authenticated`:
+  una riga `waste` negativa per prodotto con avanzati > 0, esito per riga (sottotransazione), viewer escluso
+  (P0050), stessa chiave ⇒ `replayed` (nessun secondo scarico). Materie prime non toccate.
+
+Preflight (read-only):
+
+```sql
+select count(*) from finished_goods_movements;                          -- annotare
+select 1 from pg_proc where proname = 'close_counter_batch';            -- atteso: nessuna riga
+```
+
+Verifica post-apply (read-only):
+
+```sql
+select count(*) from finished_goods_movements;                          -- uguale al preflight
+select count(*) from finished_goods_movements where request_key is not null;  -- 0
+select has_function_privilege('anon', 'public.close_counter_batch(jsonb, text)', 'execute');  -- false
+```
+
+Rollback (solo se l'app V7 non è ancora deployata, o dopo averla ritirata): in fondo alla migration. Le righe
+scritte dalla chiusura restano nel ledger (append-only) anche senza colonna: perdono solo la chiave di riprova.
+Test: `supabase/tests/counter_close_batch.test.sql`.

@@ -5,7 +5,7 @@
 
 import { requireOrgId, requireSession } from '@/modules/identity/service';
 import { createClient } from '@/lib/supabase/server';
-import { AuthError, BusinessRuleError } from '@/lib/errors';
+import { AuthError, BusinessRuleError, stripRpcPrefix } from '@/lib/errors';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import * as repo from './repository';
 import {
@@ -15,6 +15,8 @@ import {
   recordFinishedGoodsWasteSchema,
   initialStockSchema,
   createBatchSchema,
+  closeCounterSchema,
+  type CloseCounterInput,
 } from './schemas';
 import type { InventoryLevel, InventoryMovement, LowStockAlert, IngredientBatch, ExpiringBatch,
   StockSearchResult, StockSearchRow, IngredientAnswer, FinishedAnswer } from './types';
@@ -22,7 +24,7 @@ import { stockSearchSchema, answerTargetSchema, movementsFilterSchema, MOVEMENTS
   type MovementsFilter } from './schemas';
 import { collectReferences, movementSource, type MovementSourceInput, type WithSource } from './provenance';
 import { z } from 'zod';
-import { stockAnswer, splitBatches, plannedUse, finishedFuture, romeToday } from './answer';
+import { stockAnswer, splitBatches, plannedUse, finishedFuture, romeToday, romeDayStartIso } from './answer';
 import { expectedStock } from '@/lib/fact-state';
 import { actorLabel } from '@/lib/passage-receipt';
 import { listOpenOrderLines } from '@/modules/ordering/service';
@@ -186,6 +188,44 @@ export async function recordFinishedGoodsWaste(raw: unknown): Promise<void> {
     quantity: input.quantity,
     notes: `${input.reason}${input.note?.trim() ? ` — ${input.note.trim()}` : ''}`,
   });
+}
+
+export type CounterCloseStatus = 'recorded' | 'none' | 'replayed' | 'failed';
+export interface CounterCloseOutcome {
+  key: string;
+  recipeId: string;
+  status: CounterCloseStatus;
+  message: string | null;
+}
+
+/**
+ * V7 — chiusura banco multi-prodotto: UNA conferma, esito PER RIGA (072).
+ * Una riga rifiutata non annulla le altre; la riprova con la stessa chiave non
+ * scarica due volte. Riservata a owner/baker (il viewer è sola lettura, come
+ * la RPC che lo rifiuta comunque).
+ */
+export async function closeCounter(raw: unknown): Promise<CounterCloseOutcome[]> {
+  const session = await requireSession();
+  if (session.role === 'viewer') {
+    throw new AuthError('Non hai i permessi per registrare l\'invenduto.');
+  }
+  const input: CloseCounterInput = closeCounterSchema.parse(raw);
+  const keys = new Set(input.lines.map((l) => l.key));
+  if (keys.size !== input.lines.length) throw new BusinessRuleError('Righe duplicate nella chiusura.');
+  const res = await repo.closeCounterBatch(input.lines);
+  const known: CounterCloseStatus[] = ['recorded', 'none', 'replayed', 'failed'];
+  return res.map((r) => ({
+    key: r.key,
+    recipeId: r.recipeId,
+    status: (known as string[]).includes(r.status) ? (r.status as CounterCloseStatus) : 'failed',
+    message: r.message ? stripRpcPrefix(r.message) : null,
+  }));
+}
+
+/** V7 «Contati oggi» (rettifiche del giorno, ora di Roma). */
+export async function listTodayCounts(kind: 'materia' | 'banco', now: Date = new Date()) {
+  await requireOrgId();
+  return repo.listTodayCounts(kind, romeDayStartIso(romeToday(now)));
 }
 
 export interface AdjustStockResult {

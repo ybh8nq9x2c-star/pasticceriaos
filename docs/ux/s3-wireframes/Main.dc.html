@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Oggi telefono</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2D6A4F}a:hover{color:#1B4332}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #F7F5F0; font-family: Inter, system-ui, sans-serif; color: #1A1710; display: flex; flex-direction: column">
+  <header style="background: #FFFFFF; border-bottom: 1px solid #E6E1D6; padding: 12px 16px; display: flex; align-items: center; gap: 12px">
+    <div style="flex: 1; min-width: 0">
+      <p style="margin: 0; font-size: 18px; font-weight: 700">Oggi</p>
+      <p style="margin: 0; font-size: 12px; color: #6B6355">Giovedì 27 novembre · Mattino</p>
+    </div>
+    <button type="button" aria-label="Cambia contesto: ora Laboratorio" style="min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid #B7D9C3; background: #D8F3DC; color: #1B4332; font: 600 13px Inter, sans-serif">Laboratorio ▾</button>
+  </header>
+
+  <main style="flex: 1; overflow: hidden; padding: 16px; display: flex; flex-direction: column; gap: 16px">
+    <section aria-label="Da riprendere" style="display: flex; flex-direction: column; gap: 8px">
+      <p style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #6B6355">Da riprendere · 2</p>
+      <article style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+        <div>
+          <p style="margin: 0; font-size: 15px; font-weight: 600">Ricevimento · Molino Rossi</p>
+          <p style="margin: 2px 0 0; font-size: 13px; color: #6B6355">Aperto da <strong style="color: #1A1710">Anna</strong> alle 07:12 · salvato 07:43</p>
+          <p style="margin: 6px 0 0; font-size: 13px; color: #1A1710">Riga aperta: <strong>Farina 00</strong> · 3 di 8 righe controllate</p>
+        </div>
+        <div style="display: flex; gap: 8px">
+          <a href="Ricevi-telefono.dc.html" style="flex: 1; min-height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: #2D6A4F; color: #FFFFFF; font-size: 15px; font-weight: 600; text-decoration: none">Riprendi dalla riga</a>
+          <a href="Ricevi-desktop.dc.html" style="min-height: 48px; padding: 0 14px; display: flex; align-items: center; border-radius: 12px; border: 1px solid #D9D3C7; color: #1A1710; font-size: 14px; font-weight: 600; text-decoration: none">Dettaglio</a>
+        </div>
+      </article>
+      <article style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 16px; padding: 14px; display: flex; align-items: center; gap: 12px">
+        <div style="flex: 1; min-width: 0">
+          <p style="margin: 0; font-size: 15px; font-weight: 600">Piano di domani · bozza</p>
+          <p style="margin: 2px 0 0; font-size: 13px; color: #6B6355">Marco · 06:50 · salvata su questo dispositivo</p>
+        </div>
+        <button type="button" style="min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid #D9D3C7; background: #FFFFFF; font: 600 14px Inter, sans-serif; color: #1A1710">Riprendi</button>
+      </article>
+    </section>
+
+    <section aria-label="Adesso" style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+      <p style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #6B6355">Mattino · prossima cosa</p>
+      <p style="margin: 0; font-size: 16px; font-weight: 600">Ricevi Latteria Bianchi</p>
+      <p style="margin: 0; font-size: 13px; color: #6B6355">Consegna attesa alle 08:30 · 6 righe · ordine confermato dal fornitore</p>
+      <button type="button" style="min-height: 48px; border-radius: 12px; border: 0; background: #2D6A4F; color: #FFFFFF; font: 600 15px Inter, sans-serif">Inizia il ricevimento</button>
+    </section>
+
+    <section aria-label="Attività" style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 16px; overflow: hidden">
+      <p style="margin: 0; padding: 12px 14px 6px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #6B6355">Attività</p>
+      <div style="padding: 10px 14px; border-top: 1px solid #EFEBE3; display: flex; align-items: center; gap: 10px">
+        <div style="flex: 1; min-width: 0">
+          <p style="margin: 0; font-size: 14px; font-weight: 600">Panna fresca · lotto L-2311</p>
+          <p style="margin: 2px 0 0; font-size: 12px; color: #A93226; font-weight: 600">Scaduto · verifica</p>
+        </div>
+        <a href="Magazzino-telefono.dc.html" style="min-height: 44px; display: flex; align-items: center; font-size: 13px; font-weight: 600">Apri il lotto →</a>
+      </div>
+      <div style="padding: 10px 14px; border-top: 1px solid #EFEBE3; display: flex; align-items: center; gap: 10px">
+        <div style="flex: 1; min-width: 0">
+          <p style="margin: 0; font-size: 14px; font-weight: 600">Latteria Bianchi · ordine del 26/11</p>
+          <p style="margin: 2px 0 0; font-size: 12px; color: #1F618D; font-weight: 600">Confermato dal fornitore</p>
+        </div>
+        <a href="Ricevi-telefono.dc.html" style="min-height: 44px; display: flex; align-items: center; font-size: 13px; font-weight: 600">Apri l'ordine →</a>
+      </div>
+      <div style="padding: 10px 14px; border-top: 1px solid #EFEBE3">
+        <p style="margin: 0; font-size: 13px; color: #1E7E45; font-weight: 600">Controllo notturno 03:30 · nessuna anomalia</p>
+      </div>
+    </section>
+  </main>
+
+  <nav aria-label="Navigazione rapida" style="background: #FFFFFF; border-top: 1px solid #E6E1D6; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr))">
+    <a href="Main.dc.html" aria-current="page" style="min-height: 56px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #2D6A4F; text-decoration: none">Oggi</a>
+    <a href="Ricevi-telefono.dc.html" style="min-height: 56px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 500; color: #6B6355; text-decoration: none">Laboratorio</a>
+    <a href="Invenduto-telefono.dc.html" style="min-height: 56px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 500; color: #6B6355; text-decoration: none">Banco</a>
+    <a href="Magazzino-telefono.dc.html" style="min-height: 56px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 500; color: #6B6355; text-decoration: none">Magazzino</a>
+    <a href="Ruoli-telefono.dc.html" style="min-height: 56px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 500; color: #6B6355; text-decoration: none">Altro</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

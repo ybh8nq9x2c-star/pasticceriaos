@@ -4,7 +4,7 @@
 // =============================================================================
 
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
+import { PortalInlineProblem } from '@/components/portal/PortalInlineProblem';
 import { listPortalOrders } from '@/modules/portal/service';
 import { formatCurrency } from '@/lib/utils';
 import type { OrderStatus } from '@/lib/database.types';
@@ -30,7 +30,8 @@ export default async function PortalOrdersPage(props: { params: Promise<{ token:
   try {
     result = await listPortalOrders(params.token);
   } catch {
-    redirect('/portal/expired');
+    // Il layout ha già validato il link: qui un errore è un disservizio.
+    return <PortalInlineProblem retryHref={`/portal/${encodeURIComponent(params.token)}/orders`} />;
   }
   const { ctx, orders } = result;
 

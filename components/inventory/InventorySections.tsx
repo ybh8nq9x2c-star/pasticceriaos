@@ -1,0 +1,99 @@
+// =============================================================================
+// V7 Magazzino — toggle «Materie prime / Banco» e «Contati oggi» (nota
+// vincolante 3 del firm-off S3). Server components.
+//   «Contati oggi» = rettifiche del giorno (ora di Roma): materie prime =
+//   movimenti `manual_adjustment` di oggi; banco = rettifiche manuali dei finiti
+//   e scarti registrati con la chiusura banco (072).
+// =============================================================================
+
+import Link from 'next/link';
+import { SourceStamp } from '@/components/ui/SourceStamp';
+import type { SectionSource } from '@/lib/source-status';
+import { romeTime } from '@/lib/source-status';
+import { formatQuantity } from '@/components/ui/QuantityFact';
+import { UNIT_SHORT, cn } from '@/lib/utils';
+
+export type InventorySection = 'materie' | 'banco';
+
+export function InventorySectionToggle({ current }: { current: InventorySection }) {
+  const tabs: { key: InventorySection; label: string; href: string }[] = [
+    { key: 'materie', label: 'Materie prime', href: '/inventory' },
+    { key: 'banco', label: 'Banco', href: '/inventory?sezione=banco' },
+  ];
+  return (
+    <nav aria-label="Cosa cerchi" className="grid grid-cols-2 gap-2 rounded-2xl border border-border bg-surface-2 p-1 sm:inline-grid sm:w-auto" data-testid="inventory-section-toggle">
+      {tabs.map((t) => (
+        <Link
+          key={t.key}
+          href={t.href}
+          aria-current={t.key === current ? 'page' : undefined}
+          className={cn(
+            'flex min-h-[44px] items-center justify-center rounded-xl px-5 text-sm font-semibold transition-colors',
+            t.key === current ? 'bg-primary-light text-primary' : 'text-ink-muted hover:bg-surface-offset',
+          )}
+        >
+          {t.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+export interface TodayCountRow {
+  id: string;
+  itemId: string;
+  name: string;
+  delta: number;
+  unit: string;
+  note: string | null;
+  at: string;
+  kind: 'rettifica' | 'chiusura';
+}
+
+export function TodayCounts({
+  section,
+  rows,
+  source,
+}: {
+  section: InventorySection;
+  rows: TodayCountRow[] | null;
+  source: SectionSource;
+}) {
+  const unit = (u: string) => (u === 'pz' ? 'pz' : (UNIT_SHORT as Record<string, string>)[u] ?? u);
+  return (
+    <section aria-labelledby="contati-oggi" data-testid="today-counts" className="rounded-2xl border border-border bg-surface-2 overflow-hidden">
+      <div className="px-4 py-3 border-b border-divider">
+        <h2 id="contati-oggi" className="text-md font-semibold text-ink">Contati oggi</h2>
+        <p className="text-xs text-ink-muted">
+          {section === 'materie'
+            ? 'Rettifiche del giorno: conteggi che hanno portato il registrato a quanto c’era davvero.'
+            : 'Rettifiche del giorno al banco e invenduto registrato con la chiusura.'}
+        </p>
+      </div>
+      {rows && rows.length === 0 && <p className="px-4 py-4 text-sm text-ink-muted">Nessun conteggio registrato oggi.</p>}
+      {rows && rows.length > 0 && (
+        <ul className="divide-y divide-divider">
+          {rows.map((r) => (
+            <li key={r.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+              <span className="w-12 shrink-0 font-mono text-xs text-ink-muted tnum">{romeTime(r.at)}</span>
+              <Link
+                href={`/inventory/scheda/${section === 'materie' ? 'materia' : 'finito'}/${r.itemId}`}
+                className="min-w-0 flex-1 truncate font-medium text-ink hover:text-primary"
+              >
+                {r.name}
+                <span className="block truncate text-xs font-normal text-ink-muted">
+                  {r.kind === 'chiusura' ? 'Chiusura banco' : 'Rettifica'}
+                  {r.note && r.kind === 'rettifica' ? ` · ${r.note}` : ''}
+                </span>
+              </Link>
+              <span className={cn('font-mono font-semibold tnum whitespace-nowrap', r.delta < 0 ? 'text-danger' : 'text-success-strong')}>
+                {r.delta > 0 ? '+' : '−'}{formatQuantity(Math.abs(r.delta))} {unit(r.unit)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <SourceStamp source={source} retryHref={section === 'banco' ? '/inventory?sezione=banco' : '/inventory'} className="px-4 py-2 border-t border-divider" />
+    </section>
+  );
+}

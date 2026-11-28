@@ -4,8 +4,10 @@
 // =============================================================================
 
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 import { getPortalOrder } from '@/modules/portal/service';
+import { NotFoundError } from '@/lib/errors';
+import { PortalInlineProblem } from '@/components/portal/PortalInlineProblem';
+import { portalLineResidual } from '@/modules/portal/residual';
 import { PortalOrderActions } from './PortalOrderActions';
 import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
 
@@ -29,12 +31,21 @@ export default async function PortalOrderDetailPage(
 ) {
   const params = await props.params;
   let result;
+  const back = `/portal/${encodeURIComponent(params.token)}/orders`;
   try {
     result = await getPortalOrder(params.token, params.orderId);
-  } catch {
-    redirect(`/portal/${params.token}/orders`);
+  } catch (err) {
+    return (
+      <PortalInlineProblem
+        notFound={err instanceof NotFoundError}
+        backHref={back}
+        retryHref={`${back}/${encodeURIComponent(params.orderId)}`}
+      />
+    );
   }
   const { order } = result;
+  const showResidual = order.status === 'partial' || order.status === 'received' || order.lines.some((l) => l.received > 0);
+  const stillOpen = order.lines.filter((l) => portalLineResidual(l).remaining > 0).length;
 
   return (
     <div className="space-y-5">
@@ -50,7 +61,19 @@ export default async function PortalOrderDetailPage(
         )}
       </div>
 
+      {/* V7 UX-25: le azioni PRIMA delle righe (il fornitore apre il link per agire). */}
+      <PortalOrderActions token={params.token} orderId={order.id} status={order.status} />
+
+      {showResidual && (
+        <p className="rounded-xl border border-border bg-surface-2 px-3.5 py-2.5 text-sm text-ink" data-testid="portal-residual-summary">
+          {stillOpen === 0
+            ? 'La pasticceria ha registrato tutta la merce di questo ordine.'
+            : `Restano da consegnare ${stillOpen} rig${stillOpen === 1 ? 'a' : 'he'} su ${order.lines.length}: il dettaglio è riga per riga qui sotto.`}
+        </p>
+      )}
+
       {/* Righe come card (zero tabelle su mobile) */}
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-muted">Righe dell&apos;ordine</h2>
       <div className="space-y-2">
         {order.lines.map((l) => (
           <div key={l.id} className="bg-surface-2 rounded-xl border border-border p-3.5">
@@ -63,6 +86,20 @@ export default async function PortalOrderDetailPage(
                 {l.quantity} {UNIT_SHORT[l.unit]}
               </span>
             </div>
+            {showResidual && (() => {
+              const r = portalLineResidual(l);
+              return (
+                <p className="mt-1.5 text-xs text-ink" data-testid="portal-line-residual">
+                  Ordinati <span className="font-mono">{r.ordered}</span> · registrati{' '}
+                  <span className="font-mono">{r.received}</span> ·{' '}
+                  {r.remaining > 0 ? (
+                    <strong className="text-warning-strong">restano <span className="font-mono">{r.remaining}</span> {UNIT_SHORT[l.unit]}</strong>
+                  ) : (
+                    <strong className="text-success-strong">completa</strong>
+                  )}
+                </p>
+              );
+            })()}
             {l.unitPrice !== null && (
               <p className="text-xs text-ink-muted mt-1.5 text-right font-mono">
                 €{formatCurrency(l.unitPrice)}/{UNIT_SHORT[l.unit]} · tot €{formatCurrency(l.quantity * l.unitPrice)}
@@ -101,8 +138,6 @@ export default async function PortalOrderDetailPage(
         </div>
       )}
 
-      {/* Azioni (client): conferma / problema / upload */}
-      <PortalOrderActions token={params.token} orderId={order.id} status={order.status} />
     </div>
   );
 }

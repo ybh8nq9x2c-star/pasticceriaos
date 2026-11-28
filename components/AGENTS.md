@@ -39,3 +39,14 @@ marketplace/, receipts/, suppliers/   Componenti specifici di dominio (client wh
 ## Validazione
 
 `npm run typecheck`. UI/mobile: e2e `e2e/tests/60-faseF-mobile.spec.ts` + checklist mobile.
+
+## V7 (S3) — componenti nuovi
+
+- `ui/SourceStamp.tsx` + `lib/source-status.ts`: **ogni sezione con dati** mostra «Dati letti alle hh:mm» o
+  «Fonte non disponibile: <cosa> · tentativo delle hh:mm · Riprova» (nota vincolante 2 del firm-off S3). Le pagine
+  leggono con `settleSources` e passano `sectionSource([...reads])`. Mai un vuoto che sembra vero.
+- `today/ContextSwitcher.tsx`: preferenza di **vista** (cookie `bakeryos_vista_v1`, `lib/work-context.ts`), non un
+  permesso. Nessuna UI di ruoli. `today/ResumeQueue.tsx`: coda server + bozze del dispositivo.
+- `banco/QuickSale.tsx` (vendita a tap, stesso write-path della vendita manuale) e `banco/CounterCloseForm.tsx`.
+- `portal/PortalAccessProblem.tsx`: scaduto / non più attivo / non valido / disservizio (`modules/portal/access.ts`).
+- Tablet 768 px: tabelle e griglie a due colonne da `md`, tre colonne solo da `xl` (Oggi titolare) o `lg` (Ricevi).

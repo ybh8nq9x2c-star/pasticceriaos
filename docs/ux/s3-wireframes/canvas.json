@@ -1,0 +1,31 @@
+{
+  "v": 3,
+  "createdOnFiles": {"v": 1, "at": "2026-11-27T09:00:00Z"},
+  "title": "BakeryOS S3 · wireframe V7",
+  "launch": {"view": "canvas"},
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {"x": 0, "y": 0, "w": 390, "h": 844, "title": "1 · Oggi — telefono (Laboratorio, mattino)"},
+    "Ricevi-telefono.dc.html": {"x": 470, "y": 0, "w": 390, "h": 844, "title": "2 · Ricevi merce — telefono"},
+    "Magazzino-telefono.dc.html": {"x": 940, "y": 0, "w": 390, "h": 844, "title": "3 · Magazzino/Banco — risposta «Quanto ho?»"},
+    "Invenduto-telefono.dc.html": {"x": 1410, "y": 0, "w": 390, "h": 844, "title": "4 · Chiusura invenduto multi-prodotto"},
+    "Ruoli-telefono.dc.html": {"x": 1880, "y": 0, "w": 390, "h": 844, "title": "5 · Cambio contesto Banco / Laboratorio / Titolare"},
+    "Oggi-desktop.dc.html": {"x": 0, "y": 1190, "w": 1440, "h": 900, "title": "6 · Oggi — desktop (Titolare)"},
+    "Ricevi-desktop.dc.html": {"x": 1520, "y": 1190, "w": 1440, "h": 900, "title": "7 · Ricevi merce — desktop"}
+  },
+  "order": [
+    "Main.dc.html",
+    "Ricevi-telefono.dc.html",
+    "Magazzino-telefono.dc.html",
+    "Invenduto-telefono.dc.html",
+    "Ruoli-telefono.dc.html",
+    "Oggi-desktop.dc.html",
+    "Ricevi-desktop.dc.html"
+  ],
+  "notes": {
+    "t1": {"x": 0, "y": -300, "text": "Telefono · azione e stato (360–390 px)", "kind": "title1", "maxW": 2270},
+    "t2": {"x": 0, "y": 944, "text": "Desktop · confronto e provenienza (1440 px)", "kind": "title1", "maxW": 2960},
+    "n1": {"x": 2350, "y": 0, "w": 420, "text": "Da approvare (firm-off V7):\n1. Coda «Da riprendere» con proprietario, ora e riga aperta (1, 6)\n2. Ricevi merce come sessione riprendibile (2, 7)\n3. Scheda risposta «Quanto ho?» con fonte e futuro separato (3)\n4. Chiusura invenduto multi-prodotto, conferma unica, esito per riga (4)\n5. Accessi Banco / Laboratorio / Titolare + cambio rapido (5) — solo UI, i permessi restano sul server\n6. Feed azionabile: oggetto → stato → azione, link al lotto/consegna (1, 6)\n7. Desktop = confronto e provenienza; telefono = azione e stato (6, 7)\n\nDati di esempio sintetici.", "size": "m", "fill": "orange"}
+  },
+  "designSystems": []
+}

@@ -139,3 +139,33 @@ export async function recordFinishedGoodsWasteAction(
   revalidatePath('/analytics');
   return { status: 'success', message: 'Invenduto registrato: rimanenza aggiornata.' };
 }
+
+/**
+ * V7 — chiusura banco multi-prodotto: una conferma, esito per riga (072).
+ * Le righe arrivano come JSON nel campo `lines` (form client); niente redirect:
+ * il form mostra l'esito accanto a ogni riga e la riprova delle sole fallite.
+ */
+export type CloseCounterState =
+  | { status: 'idle' }
+  | { status: 'error'; error: string }
+  | { status: 'done'; outcomes: service.CounterCloseOutcome[] };
+
+export async function closeCounterAction(formData: FormData): Promise<CloseCounterState> {
+  let lines: unknown;
+  try {
+    lines = JSON.parse(formField(formData, 'lines') || '[]');
+  } catch {
+    return { status: 'error', error: 'Righe della chiusura non valide.' };
+  }
+  try {
+    const outcomes = await service.closeCounter({ lines });
+    revalidatePath('/dashboard');
+    revalidatePath('/banco');
+    revalidatePath('/banco/chiusura');
+    revalidatePath('/inventory');
+    revalidatePath('/sales');
+    return { status: 'done', outcomes };
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+}

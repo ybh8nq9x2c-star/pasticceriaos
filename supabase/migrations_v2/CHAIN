@@ -76,3 +76,4 @@
 069_ingredient_price_events.sql
 070_ingredient_price_precision.sql
 071_scheduled_job_target_config.sql
+072_counter_close_batch.sql

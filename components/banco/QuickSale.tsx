@@ -1,0 +1,145 @@
+'use client';
+
+// =============================================================================
+// <QuickSale> — V7 Banco: vendita a tap dai prodotti a banco (T1, PB-02 «al
+// banco dare precedenza a prodotti frequenti e quantità a tap»).
+// Un tap = +1 pezzo; «−» toglie; «Registra vendita» = UNA conferma.
+// Stesso write-path della vendita manuale (recordSaleAction → ingest_sale,
+// idempotente per external_sale_id): la chiave resta stabile finché la vendita
+// non è registrata, così un ritentativo dopo una risposta persa non duplica.
+// Il magazzino materie prime non cambia: la vendita scala solo il banco (050).
+// =============================================================================
+
+import { useMemo, useState, useTransition } from 'react';
+import Link from 'next/link';
+import { Minus } from 'lucide-react';
+import { recordSaleAction, type RecordSaleState } from '@/modules/sales/actions';
+import { newRequestKey } from '@/lib/device-draft';
+import { IDLE_STATE } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+
+export interface QuickSaleProduct {
+  recipeId: string;
+  name: string;
+  /** Rimanenza registrata a banco (riporto + prodotto − venduto − scartato). */
+  remaining: number;
+}
+
+export function QuickSale({ products, canWrite }: { products: QuickSaleProduct[]; canWrite: boolean }) {
+  const [qty, setQty] = useState<Record<string, number>>({});
+  const [requestKey, setRequestKey] = useState(() => newRequestKey());
+  const [state, setState] = useState<RecordSaleState>(IDLE_STATE);
+  const [pending, startTransition] = useTransition();
+
+  const lines = useMemo(() => products.filter((p) => (qty[p.recipeId] ?? 0) > 0), [products, qty]);
+  const pieces = lines.reduce((s, p) => s + (qty[p.recipeId] ?? 0), 0);
+
+  function add(id: string, d: number) {
+    setState(IDLE_STATE);
+    setQty((q) => ({ ...q, [id]: Math.max(0, (q[id] ?? 0) + d) }));
+  }
+
+  function submit() {
+    const fd = new FormData();
+    fd.set('externalSaleId', `banco-${requestKey}`);
+    fd.set('notes', 'Vendita al banco');
+    fd.set(
+      'lines',
+      JSON.stringify(
+        lines.map((p) => ({ externalProductRef: p.name, productName: p.name, recipeId: p.recipeId, quantity: qty[p.recipeId] })),
+      ),
+    );
+    startTransition(async () => {
+      const res = await recordSaleAction(IDLE_STATE, fd);
+      setState(res);
+      if (res.status === 'success') {
+        setQty({});
+        setRequestKey(newRequestKey());
+      }
+    });
+  }
+
+  return (
+    <div className="space-y-3" data-testid="quick-sale">
+      {/* Anche quando l'ultima vendita ha esaurito il banco, l'esito resta visibile. */}
+      {state.status === 'success' && 'saleId' in state && (
+        <p role="status" data-testid="quick-sale-outcome" className="rounded-xl bg-success-light px-3 py-2 text-sm text-success-strong">
+          {state.message}{' '}
+          <Link href={`/sales/${state.saleId}`} className="font-semibold underline">Apri la vendita →</Link>
+        </p>
+      )}
+      {products.length === 0 ? (
+        <p className="rounded-2xl border border-border bg-surface-2 p-4 text-sm text-ink-muted">
+          Nessun prodotto a banco registrato oggi. Registra la produzione (piano o{' '}
+          <Link href="/production/quick" className="font-semibold text-primary hover:underline">produzione rapida</Link>) o usa la{' '}
+          <Link href="/sales/new" className="font-semibold text-primary hover:underline">vendita manuale</Link>.
+        </p>
+      ) : (
+      <>
+      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+        {products.map((p) => {
+          const n = qty[p.recipeId] ?? 0;
+          return (
+            <li key={p.recipeId} className="relative">
+              <button
+                type="button"
+                disabled={!canWrite || pending}
+                onClick={() => add(p.recipeId, 1)}
+                data-testid="quick-sale-tile"
+                aria-label={`${p.name}: aggiungi un pezzo (ora ${n})`}
+                className={cn(
+                  'flex min-h-[72px] w-full flex-col items-start justify-between rounded-2xl border px-3 py-2.5 text-left transition-colors disabled:opacity-60',
+                  n > 0 ? 'border-primary-soft bg-primary-light' : 'border-border bg-surface-2 hover:bg-surface-offset',
+                )}
+              >
+                <span className="line-clamp-2 text-sm font-semibold text-ink">{p.name}</span>
+                <span className="mt-1 flex w-full items-baseline justify-between gap-2 text-xs text-ink-muted">
+                  <span>a banco <span className="font-mono tnum">{p.remaining}</span> pz</span>
+                  {n > 0 && <span className="font-mono text-md font-bold text-primary tnum">+{n}</span>}
+                </span>
+              </button>
+              {n > 0 && (
+                <button
+                  type="button"
+                  onClick={() => add(p.recipeId, -1)}
+                  aria-label={`${p.name}: togli un pezzo`}
+                  className="absolute -right-1 -top-1 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-surface-2 text-ink shadow-sm"
+                >
+                  <Minus size={14} aria-hidden="true" />
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="flex flex-col gap-2 rounded-2xl border border-border bg-surface-2 p-3 sm:flex-row sm:items-center">
+        <p className="flex-1 text-sm text-ink" aria-live="polite">
+          {pieces > 0
+            ? `${lines.length} prodott${lines.length === 1 ? 'o' : 'i'} · ${pieces} pz da registrare come venduti`
+            : 'Tocca un prodotto per aggiungerlo alla vendita.'}
+        </p>
+        <button
+          type="button"
+          onClick={submit}
+          disabled={!canWrite || pending || pieces === 0}
+          data-testid="quick-sale-submit"
+          className="min-h-[48px] rounded-xl bg-primary px-5 text-md font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60"
+        >
+          {pending ? 'Registrazione…' : `Registra vendita${pieces > 0 ? ` (${pieces} pz)` : ''}`}
+        </button>
+      </div>
+
+      </>
+      )}
+      {!canWrite && (
+        <p className="text-xs text-ink-muted">Il tuo ruolo è in sola lettura: puoi consultare il banco, non registrare vendite.</p>
+      )}
+      {state.status === 'error' && (
+        <p role="alert" className="text-sm text-danger">
+          {state.error} Niente è stato registrato: puoi riprovare, la vendita non verrà duplicata.
+        </p>
+      )}
+    </div>
+  );
+}

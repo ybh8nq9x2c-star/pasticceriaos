@@ -27,6 +27,11 @@ import { BulkDraftOrdersButton } from '@/components/inventory/BulkDraftOrdersBut
 import { STOCK_STATUS_BADGE } from '@/lib/status';
 import { StockSearchForm } from '@/components/inventory/StockSearchForm';
 import { Warehouse, Factory, AlertTriangle } from 'lucide-react';
+import { InventorySectionToggle, TodayCounts } from '@/components/inventory/InventorySections';
+import { SourceStamp } from '@/components/ui/SourceStamp';
+import { sectionSource, settleSources } from '@/lib/source-status';
+import { listTodayCounts } from '@/modules/inventory/service';
+import { getTodayFinishedGoodsTheoreticalSummary } from '@/modules/reporting/service';
 
 export const metadata: Metadata = { title: 'Magazzino' };
 
@@ -165,10 +170,13 @@ function MobileStockCard({ lv, expected }: { lv: InventoryStockFull; expected: E
 
 export default async function InventoryPage(
   props: {
-    searchParams: Promise<{ vista?: string }>;
+    searchParams: Promise<{ vista?: string; sezione?: string }>;
   }
 ) {
   const searchParams = await props.searchParams;
+  // V7: toggle «Materie prime / Banco» (nota vincolante 3).
+  if (searchParams.sezione === 'banco') return <BancoInventory />;
+  const readAt = new Date().toISOString();
   // Errore DB → error boundary del route group: meglio un errore esplicito
   // che un magazzino mostrato (falsamente) vuoto.
   const [levels, openLines] = await Promise.all([
@@ -177,6 +185,7 @@ export default async function InventoryPage(
     // disponibile» invece di un falso zero; il magazzino resta consultabile.
     listOpenOrderLines().catch(() => null),
   ]);
+  const counts = await listTodayCounts('materia').catch(() => null);
   const linesByIngredient = new Map<string, OpenOrderLine[]>();
   for (const l of openLines ?? []) {
     const arr = linesByIngredient.get(l.ingredientProductId) ?? [];
@@ -245,6 +254,14 @@ export default async function InventoryPage(
 
       {/* V3 · «Quanto ho adesso?»: ricerca sempre disponibile, in cima (T12). */}
       <StockSearchForm />
+      <InventorySectionToggle current="materie" />
+      <SourceStamp
+        source={sectionSource([
+          { label: 'scorte', ok: true, at: readAt },
+          { label: 'ordini aperti (atteso)', ok: openLines !== null, at: readAt },
+        ])}
+        retryHref="/inventory"
+      />
 
       {/* KPI strip (desktop: su mobile i conteggi vivono nei filtri qui sotto) */}
       <div className="hidden md:grid grid-cols-2 gap-5 md:grid-cols-4">
@@ -570,6 +587,13 @@ export default async function InventoryPage(
         </div>
       )}
 
+      {/* V7 · «Contati oggi» = rettifiche del giorno */}
+      <TodayCounts
+        section="materie"
+        rows={counts}
+        source={sectionSource([{ label: 'rettifiche di oggi', ok: counts !== null, at: readAt }])}
+      />
+
       {/* Link storico */}
       {levels.length > 0 && (
         <div className="flex justify-end">
@@ -581,6 +605,70 @@ export default async function InventoryPage(
           </Link>
         </div>
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// V7 — vista «Banco» del Magazzino: prodotti finiti registrati oggi, con la
+// fonte del numero (movimenti del banco) e «Contati oggi».
+// ---------------------------------------------------------------------------
+
+async function BancoInventory() {
+  const { values, reads } = await settleSources(
+    { banco: getTodayFinishedGoodsTheoreticalSummary(), contati: listTodayCounts('banco') },
+    { banco: 'banco di oggi', contati: 'rettifiche di oggi' },
+  );
+  const goods = values.banco ?? [];
+  const leftovers = goods.filter((g) => g.remainingTheoretical > 0).length;
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
+      <PageHeader
+        title="Magazzino"
+        subtitle="Banco: prodotti finiti registrati oggi"
+        action={
+          <Link
+            href="/banco/chiusura"
+            className="px-4 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors text-center whitespace-nowrap"
+          >
+            Chiudi il banco{leftovers > 0 ? ` (${leftovers})` : ''}
+          </Link>
+        }
+      />
+      <StockSearchForm />
+      <InventorySectionToggle current="banco" />
+      <section aria-labelledby="banco-oggi" className="rounded-2xl border border-border bg-surface-2 overflow-hidden" data-testid="inventory-banco">
+        <div className="px-4 py-3 border-b border-divider">
+          <h2 id="banco-oggi" className="text-md font-semibold text-ink">A banco oggi</h2>
+          <p className="text-xs text-ink-muted">Registrato = riporto di ieri + prodotto − venduto − scartato, dai movimenti del banco.</p>
+        </div>
+        {reads.banco.ok && goods.length === 0 && (
+          <p className="px-4 py-4 text-sm text-ink-muted">Nessun prodotto registrato a banco oggi: zero registrato, non un dato mancante.</p>
+        )}
+        {goods.length > 0 && (
+          <ul className="divide-y divide-divider">
+            {goods.map((g) => (
+              <li key={g.sellableProductId}>
+                <Link href={`/inventory/scheda/finito/${g.sellableProductId}`} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-offset min-h-[52px]">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold text-ink">{g.productName}</span>
+                    <span className="block text-xs text-ink-muted font-mono">
+                      {g.openingQty !== 0 && <>{g.openingQty} riporto · </>}
+                      {g.producedQty} prod · {g.soldQty} vend{g.wastedQty > 0 && <> · {g.wastedQty} scart.</>}
+                    </span>
+                  </span>
+                  <span className={`font-mono text-lg font-semibold tnum ${g.remainingTheoretical < 0 ? 'text-danger' : 'text-ink'}`}>
+                    {g.remainingTheoretical} <span className="text-sm">pz</span>
+                  </span>
+                  <span className="text-xs font-semibold text-success-strong">Registrato</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+        <SourceStamp source={sectionSource([reads.banco])} retryHref="/inventory?sezione=banco" className="px-4 py-2 border-t border-divider" />
+      </section>
+      <TodayCounts section="banco" rows={values.contati ?? null} source={sectionSource([reads.contati])} />
     </div>
   );
 }

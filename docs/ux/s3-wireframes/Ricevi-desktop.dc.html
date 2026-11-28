@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Ricevi merce desktop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2D6A4F}a:hover{color:#1B4332}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #F7F5F0; font-family: Inter, system-ui, sans-serif; color: #1A1710; display: grid; grid-template-columns: 300px minmax(0, 1fr) 380px">
+  <aside aria-label="Coda ricevimenti" style="background: #FFFFFF; border-right: 1px solid #E6E1D6; padding: 20px 16px; display: flex; flex-direction: column; gap: 10px">
+    <a href="Oggi-desktop.dc.html" style="font-size: 13px; font-weight: 600; text-decoration: none">← Oggi</a>
+    <p style="margin: 6px 0 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #6B6355">Ricevimenti</p>
+    <div style="border: 2px solid #2D6A4F; border-radius: 12px; padding: 12px; background: #F3FAF5">
+      <p style="margin: 0; font-size: 14px; font-weight: 600">Molino Rossi</p>
+      <p style="margin: 2px 0 0; font-size: 12px; color: #6B6355">Anna · salvato 07:43 · 3/8 righe</p>
+    </div>
+    <div style="border: 1px solid #E6E1D6; border-radius: 12px; padding: 12px">
+      <p style="margin: 0; font-size: 14px; font-weight: 600">Latteria Bianchi</p>
+      <p style="margin: 2px 0 0; font-size: 12px; color: #1F618D; font-weight: 600">Atteso alle 08:30</p>
+    </div>
+    <div style="border: 1px solid #E6E1D6; border-radius: 12px; padding: 12px">
+      <p style="margin: 0; font-size: 14px; font-weight: 600">Frutta Verdi</p>
+      <p style="margin: 2px 0 0; font-size: 12px; color: #8A5A14; font-weight: 600">Parziale · restano 2 righe</p>
+    </div>
+  </aside>
+
+  <main style="padding: 20px 24px; display: flex; flex-direction: column; gap: 14px; min-width: 0">
+    <div style="display: flex; align-items: flex-end; gap: 16px">
+      <div style="flex: 1">
+        <p style="margin: 0; font-size: 20px; font-weight: 700">Consegna da Molino Rossi</p>
+        <p style="margin: 2px 0 0; font-size: 13px; color: #6B6355">Ordine del 25/11 · DDT n. 4471 · aperta da Anna 07:12 · <span style="color: #1E7E45; font-weight: 600">Salvato 07:43</span></p>
+      </div>
+      <button type="button" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #2D6A4F; color: #FFFFFF; font: 600 14px Inter, sans-serif">Registra carico (5 pronte)</button>
+    </div>
+    <div style="background: #FFFFFF; border: 1px solid #E6E1D6; border-radius: 14px; overflow: hidden">
+      <div style="display: grid; grid-template-columns: minmax(0, 1.6fr) repeat(3, 90px) minmax(0, 1fr) 150px; font-size: 13px">
+        <span style="padding: 10px 14px; color: #6B6355; font-weight: 600">Prodotto</span><span style="padding: 10px 0; text-align: right; color: #6B6355; font-weight: 600">Ordinato</span><span style="padding: 10px 0; text-align: right; color: #6B6355; font-weight: 600">Arrivato</span><span style="padding: 10px 0; text-align: right; color: #6B6355; font-weight: 600">Resta</span><span style="padding: 10px 14px; color: #6B6355; font-weight: 600">Lotto · scadenza</span><span style="padding: 10px 14px; color: #6B6355; font-weight: 600">Stato</span>
+
+        <span style="padding: 12px 14px; border-top: 1px solid #EFEBE3; background: #FFFBF2; font-weight: 600">Farina 00</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; background: #FFFBF2; text-align: right; font-family: ui-monospace, Menlo, monospace">25 kg</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; background: #FFFBF2; text-align: right; font-family: ui-monospace, Menlo, monospace">20 kg</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; background: #FFFBF2; text-align: right; font-family: ui-monospace, Menlo, monospace; color: #8A5A14">5 kg</span><span style="padding: 12px 14px; border-top: 1px solid #EFEBE3; background: #FFFBF2">L-8823 · 30/04/27</span><span style="padding: 12px 14px; border-top: 1px solid #EFEBE3; background: #FFFBF2; color: #8A5A14; font-weight: 600">Con differenza</span>
+
+        <span style="padding: 12px 14px; border-top: 1px solid #EFEBE3">Zucchero semolato</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; text-align: right; font-family: ui-monospace, Menlo, monospace">10 kg</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; text-align: right; font-family: ui-monospace, Menlo, monospace">6 + 4 kg</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; text-align: right; font-family: ui-monospace, Menlo, monospace">0</span><span style="padding: 12px 14px; border-top: 1px solid #EFEBE3">2 lotti · S-101, S-104</span><span style="padding: 12px 14px; border-top: 1px solid #EFEBE3; color: #1E7E45; font-weight: 600">Pronta</span>
+
+        <span style="padding: 12px 14px; border-top: 1px solid #EFEBE3">«Burro pl. 82» (dal DDT)</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; text-align: right; font-family: ui-monospace, Menlo, monospace">—</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; text-align: right; font-family: ui-monospace, Menlo, monospace">5 kg</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; text-align: right; font-family: ui-monospace, Menlo, monospace">—</span><span style="padding: 12px 14px; border-top: 1px solid #EFEBE3">—</span><span style="padding: 12px 14px; border-top: 1px solid #EFEBE3; color: #A93226; font-weight: 600">Da associare</span>
+
+        <span style="padding: 12px 14px; border-top: 1px solid #EFEBE3">Uova cat. A</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; text-align: right; font-family: ui-monospace, Menlo, monospace">180 pz</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; text-align: right; font-family: ui-monospace, Menlo, monospace">180 pz</span><span style="padding: 12px 0; border-top: 1px solid #EFEBE3; text-align: right; font-family: ui-monospace, Menlo, monospace">0</span><span style="padding: 12px 14px; border-top: 1px solid #EFEBE3">U-77 · 10/12/26</span><span style="padding: 12px 14px; border-top: 1px solid #EFEBE3; color: #1E7E45; font-weight: 600">Pronta</span>
+      </div>
+    </div>
+    <p style="margin: 0; font-size: 12px; color: #6B6355">Selezionando una riga, a destra: dettaglio della correzione o il documento. Il magazzino cambia solo con «Registra carico».</p>
+  </main>
+
+  <aside aria-label="Documento e provenienza" style="background: #FFFFFF; border-left: 1px solid #E6E1D6; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+    <p style="margin: 0; font-size: 15px; font-weight: 700">DDT n. 4471 · foto</p>
+    <div role="img" aria-label="Anteprima della foto del DDT" style="height: 360px; border-radius: 12px; border: 1px dashed #D9D3C7; background: #F7F5F0; display: flex; align-items: center; justify-content: center; color: #6B6355; font-size: 13px">Anteprima del documento acquisito</div>
+    <p style="margin: 0; font-size: 13px; color: #1E7E45; font-weight: 600">Archiviato 07:14 · bucket documenti</p>
+    <div style="border-top: 1px solid #EFEBE3; padding-top: 12px; display: flex; flex-direction: column; gap: 6px; font-size: 13px">
+      <p style="margin: 0; font-weight: 600">Farina 00 · differenza</p>
+      <p style="margin: 0; color: #6B6355">Ordinati 25 kg, arrivati 20 kg. Restano 5 kg sull'ordine: puoi registrare il parziale ora e ricevere il resto più tardi.</p>
+      <p style="margin: 0; color: #6B6355">Prezzo: €0,92/kg · da fattura n. 345 del 12/11</p>
+    </div>
+  </aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

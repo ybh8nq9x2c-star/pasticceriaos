@@ -32,6 +32,8 @@ export interface ReceiptListItem {
   linesCount: number;
   receivedCount: number;
   createdAt: string;
+  /** V7: chi ha aperto il ricevimento (auth.uid). La UI dice «da te» / «da un altro utente»: i nomi non esistono. */
+  createdBy: string;
   /** V2: ultimo salvataggio della bozza (testata toccata a ogni modifica di riga). */
   updatedAt: string;
   sourceDocumentId: string | null;
@@ -78,6 +80,8 @@ export interface ReceiptDetail {
   ddtDate: string | null;
   notes: string | null;
   createdAt: string;
+  /** V7: chi ha aperto il ricevimento (proprietario della bozza). */
+  createdBy: string;
   updatedAt: string;
   completedAt: string | null;
   lines: ReceiptLineView[];

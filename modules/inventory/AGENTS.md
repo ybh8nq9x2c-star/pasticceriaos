@@ -129,3 +129,18 @@ Per modifiche ai write-path, esercita anche `e2e/tests/40-faseD-ricezione.spec.t
 - Il modello della ricevuta è `lib/passage-receipt.ts` (puro, testato), il rendering `components/shared/PassageReceipt.tsx`.
   Per un nuovo passaggio aggiungi un builder lì, non un riquadro locale.
 - FEFO di produzione (066): i lotti scaduti non si consumano in automatico; il movimento resta l'intera quantità.
+
+## Chiusura banco multi-prodotto e «Contati oggi» (V7)
+
+- **Write-path finiti per la chiusura:** RPC `close_counter_batch` (072) via `repository.closeCounterBatch` →
+  `service.closeCounter` (schema `closeCounterSchema`, viewer rifiutato anche nel service) → `actions.closeCounterAction`.
+  Una riga = un movimento `waste` negativo (avanzati > 0) con `request_key` = chiave della riga; 0 = «nessuno scarto».
+  **Esito per riga** (`recorded` / `none` / `replayed` / `failed`): una riga fallita non annulla le altre; la riprova
+  manda solo le fallite **con la stessa chiave** (nessun doppione). La RPC singola `record_finished_goods_waste` (059)
+  resta per il gesto puntuale da Oggi. UI: `/banco/chiusura` (`components/banco/CounterCloseForm.tsx`, bozza su
+  dispositivo `counter-close`), logica pura `lib/counter-close.ts`.
+- **«Contati oggi» = rettifiche del giorno** (ora di Roma, `answer.romeDayStartIso(romeToday(now))`):
+  materie prime = `inventory_movements` `manual_adjustment` di oggi; banco = `finished_goods_movements`
+  `manual_adjustment` + `waste` con `request_key` (chiusura banco). `service.listTodayCounts('materia' | 'banco')`.
+  UI: `components/inventory/InventorySections.tsx`, toggle `/inventory` ↔ `/inventory?sezione=banco`.
+- La scheda risposta dice fonte e orario di ogni lettura (`components/ui/SourceStamp.tsx`, `lib/source-status.ts`).
