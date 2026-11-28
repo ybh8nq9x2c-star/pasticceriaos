@@ -192,6 +192,8 @@ export function NewPlanForm({
 
   useEffect(() => {
     if (state.status === 'success' && 'planId' in state) {
+      // P3 round 3: clear() chiude sul server solo la bozza usata da questo form
+      // (ripresa o salvata qui); una bozza proposta e mai ripresa resta.
       draft.clear();
       router.push(`/production/${state.planId}${state.replayed ? '?gia=1' : '?creato=1'}`);
     }
@@ -275,6 +277,7 @@ export function NewPlanForm({
           openRow={draft.pending.openRow}
           onResume={resumeDraft}
           onDiscard={draft.discard}
+          discardFailed={draft.discardFailed}
         />
       )}
       {state.status === 'error' && (

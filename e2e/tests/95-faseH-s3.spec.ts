@@ -548,7 +548,7 @@ test.describe('H · bozze P3', () => {
     await freshPlan(page);
   });
 
-  test('H4i · P3 r2: «Scarta» aspetta il server e non tocca una copia v1 distinta; il ritardato non ricrea la bozza', async ({ page }) => {
+  test('H4i · P3 r2: «Scarta» aspetta il server (DELETE interrotto: la bozza resta) e non tocca una copia v1 distinta', async ({ page }) => {
     const { org } = await draftOwner(page);
     await freshPlan(page);
     const notes = page.locator('#plan-new-notes');
@@ -584,6 +584,64 @@ test.describe('H · bozze P3', () => {
     await page.getByRole('button', { name: 'Sì, scarta' }).click();
     await expect(page.getByTestId('draft-resume')).toHaveCount(0);
     expect(await page.evaluate((k) => localStorage.getItem(k), v1Key)).toBeNull();
+  });
+
+  test('H4k · P3 r3: import — la nuova analisi aspetta lo scarto della revisione precedente e salva la revisione nuova', async ({ page }) => {
+    await draftOwner(page);
+    const paste = page.getByLabel('Testo ricette');
+    const analyze = (t: string) => paste.fill(t).then(() => page.getByRole('button', { name: 'Continua' }).click());
+    // una revisione sul server (saveInitial), poi ricarica: banner al passo 0
+    await page.goto('/recipes/import');
+    const old = page.getByTestId('draft-resume');
+    if (await old.count()) {
+      await old.getByRole('button', { name: 'Scarta' }).click();
+      await page.getByRole('button', { name: 'Sì, scarta' }).click();
+      await expect(old).toHaveCount(0, { timeout: 15_000 });
+    }
+    await analyze('Torta H4k vecchia\nfarina 500 g\nzucchero 200 g');
+    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
+    await page.reload();
+    const banner = page.getByTestId('draft-resume');
+    await expect(banner).toContainText('Torta H4k vecchia');
+
+    // lo scarto non arriva: niente passaggio alla revisione, banner con l'esito
+    await page.route('**/api/work-drafts**', (route) => (route.request().method() === 'DELETE' ? route.abort() : route.continue()));
+    await analyze('Crostata H4k nuova\nfarina 300 g\nburro 150 g');
+    await expect(page.getByText('La bozza precedente sul server non si è potuta scartare')).toBeVisible({ timeout: 15_000 });
+    await expect(banner.getByTestId('draft-discard-failed')).toBeVisible();
+    await expect(paste).toBeVisible();
+    await page.unroute('**/api/work-drafts**');
+
+    // scarto confermato: revisione nuova, salvata (non solo presa come riferimento)
+    await page.getByRole('button', { name: 'Continua' }).click();
+    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
+    await page.reload();
+    await expect(page.getByTestId('draft-resume')).toContainText('Crostata H4k nuova');
+    await expect(page.getByTestId('draft-resume')).not.toContainText('Torta H4k vecchia');
+    await page.getByTestId('draft-resume').getByRole('button', { name: 'Scarta' }).click();
+    await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    await expect(page.getByTestId('draft-resume')).toHaveCount(0, { timeout: 15_000 });
+  });
+
+  test('H4l · P3 r3: un piano creato senza riprendere la bozza del server non la chiude', async ({ page }) => {
+    await draftOwner(page);
+    await freshPlan(page);
+    await page.locator('#plan-new-notes').fill('H4l bozza indipendente');
+    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
+    await page.reload();
+    await expect(page.getByTestId('draft-resume')).toContainText('Piano del');
+    // un piano nuovo, compilato senza toccare la bozza proposta
+    await page.getByLabel(/^Data produzione/).fill(`2027-0${1 + Math.floor(Math.random() * 9)}-1${Math.floor(Math.random() * 9)}`);
+    const select = page.getByLabel('Ricetta riga 1', { exact: true });
+    test.skip((await select.locator('option').count()) < 2, 'nessuna ricetta nel seed');
+    await select.selectOption({ index: 1 });
+    await page.getByRole('button', { name: 'Crea piano' }).click();
+    await page.waitForURL(/\/production\/[0-9a-f-]+\?(creato|gia)=1/, { timeout: 30_000 });
+    // la bozza indipendente è ancora sul server
+    await page.goto('/production/new');
+    await page.getByTestId('draft-resume').getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    await expect(page.locator('#plan-new-notes')).toHaveValue('H4l bozza indipendente');
+    await freshPlan(page);
   });
 
   test('H4j · P3 r2: dopo l\'invio del carrello si chiude solo la copia usata (v2), non una v1 distinta', async ({ page }) => {

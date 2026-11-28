@@ -245,8 +245,17 @@ export function RecipeImportWizard({
         return;
       }
       // una nuova analisi sostituisce la bozza di revisione precedente (il
-      // banner «Riparti dalla bozza» era visibile prima di questo gesto)
-      if (draft.pending) void draft.discard();
+      // banner «Riparti dalla bozza» era visibile prima di questo gesto).
+      // P3 round 3: si passa alla revisione solo DOPO che lo scarto è confermato;
+      // così il salvataggio parte sulla revisione nuova (decisione presa) e, se lo
+      // scarto non arriva, si resta qui con il banner e il suo esito.
+      if (draft.pending) {
+        const ok = await draft.discard();
+        if (!ok) {
+          setAnalyzeErr('La bozza precedente sul server non si è potuta scartare: la nuova analisi non la sostituisce ancora. Riprova tra poco.');
+          return;
+        }
+      }
       setRecipes(res.result.recipes.map(toEditRecipe));
       setGlobalWarnings(res.result.warnings);
       setStepIdx(2);
@@ -456,6 +465,7 @@ export function RecipeImportWizard({
           openRow={draft.pending.openRow}
           onResume={resumeDraft}
           onDiscard={draft.discard}
+          discardFailed={draft.discardFailed}
         />
       )}
 

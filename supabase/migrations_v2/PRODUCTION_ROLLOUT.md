@@ -708,3 +708,16 @@ query: la quantità proposta al conteggio e il saldo atteso mandato alla 077 ven
 - **Rollback:** `drop view public.v_counter_close_snapshot`, insieme al rideploy dell'app precedente.
 - **Test:** `counter_close_snapshot.test.sql` (movimento tra lettura e conferma, con controfattuale a due letture);
   unit `lib/__tests__/counter-close.test.ts` (ripresa di una bozza); e2e H4e2.
+
+### 21.5 Migration 084 — scarto delle bozze con la sequenza (P3, round 3)
+
+`084_work_drafts_discard_order.sql` ridefinisce `discard_work_draft` con la stessa firma della 081: sotto lo stesso
+lock, uno scarto con sequenza più bassa della bozza corrente **dello stesso scrittore** non cancella nulla né lascia
+la lapide (risponde `false`). Prima un DELETE in ritardo poteva cancellare una versione già confermata.
+
+- **Ordine:** dopo la 083, prima dell'app.
+- **App (stesso deploy):** l'import aspetta lo scarto della revisione precedente prima di passare alla nuova; il
+  successo di un piano chiude sul server solo la bozza ripresa o salvata da quel form.
+- **Rollback:** riapplicare `discard_work_draft` dalla 081.
+- **Test:** `work_drafts_write_order.test.sql` §084 (controfattuale con la 081: lo scarto obsoleto cancella); e2e
+  H4k, H4l.

@@ -27,6 +27,10 @@
 //     nascondere il banner: se non arriva, la bozza resta proposta e si dice;
 //   * la copia V5 del dispositivo si tocca solo se è QUELLA proposta o ripresa:
 //     scartare o chiudere la bozza del server non cancella una v1 distinta.
+// P3 round 3 (084): lo scarto porta la sua sequenza e il DB non cancella una
+// versione salvata dopo; `clear()` chiude sul server solo la bozza che questo
+// form ha davvero usato (ripresa o salvata da lui), mai una bozza indipendente
+// ancora in attesa di decisione; `discardFailed` lascia il banner visibile.
 // =============================================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -50,6 +54,8 @@ export interface WorkDraftApi<T> extends DeviceDraftApi<T> {
   error: string | null;
   /** Salvataggio sul server in corso (es. migrazione della copia del dispositivo). */
   saving: boolean;
+  /** P3 round 3: l'ultimo scarto della bozza proposta non è stato confermato dal server. */
+  discardFailed: boolean;
 }
 
 export const WORK_DRAFT_CLOSE_FAILED =
@@ -88,6 +94,9 @@ export function useWorkDraft<T>(opts: {
   const order = useRef(0);
   /** La copia V5 del dispositivo è quella che il form sta usando (ripresa, migrazione non confermata). */
   const usingLegacy = useRef(false);
+  /** Questo form ha usato la bozza del server (l'ha ripresa o ci ha salvato): solo allora clear() la chiude. */
+  const consumed = useRef(false);
+  const [discardFailed, setDiscardFailed] = useState(false);
 
   useEffect(() => {
     if (serverBlocked) {
@@ -143,6 +152,7 @@ export function useWorkDraft<T>(opts: {
       });
       if (mine !== seq.current) return false; // un salvataggio più recente è già partito
       if (res.status === 'saved') {
+        consumed.current = true;
         setSavedAt(res.savedAt);
         setError(null);
         return true;
@@ -165,6 +175,7 @@ export function useWorkDraft<T>(opts: {
     setPending(null);
     setDecided(true);
     if (d) {
+      consumed.current = true;
       baseline.current = JSON.stringify(d.data);
       if (pendingFrom === 'device') {
         // La copia del dispositivo resta finché il server non conferma.
@@ -194,7 +205,11 @@ export function useWorkDraft<T>(opts: {
       // P3 round 2: si nasconde solo dopo la conferma del server; la v1 del dispositivo
       // (non proposta: il server ha la precedenza) non si tocca.
       const ok = await discardWorkDraftRemote(kind, writerId.current, ++order.current);
-      if (!ok) return false; // il banner resta e lo dice (DraftResumeBanner)
+      if (!ok) {
+        setDiscardFailed(true); // il banner resta e lo dice (DraftResumeBanner), anche se lo scarto parte da un altro gesto
+        return false;
+      }
+      setDiscardFailed(false);
     } else if (pendingFrom === 'device') {
       removeLegacy(); // è la copia proposta e scartata
     }
@@ -230,7 +245,10 @@ export function useWorkDraft<T>(opts: {
     seq.current++;
     const legacyInUse = usingLegacy.current;
     usingLegacy.current = false;
-    if (!serverBlocked) {
+    const used = consumed.current;
+    consumed.current = false;
+    // round 3: una bozza del server mai ripresa né scritta da questo form è indipendente e resta
+    if (!serverBlocked && used) {
       // La lapide (081) impedisce a un salvataggio ancora in volo di ricreare la bozza.
       void discardWorkDraftRemote(kind, writerId.current, ++order.current).then((ok) => {
         if (!ok) setError(WORK_DRAFT_CLOSE_FAILED);
@@ -245,5 +263,5 @@ export function useWorkDraft<T>(opts: {
   }, [kind, removeLegacy, serverBlocked]);
 
   const pendingOrigin: DraftOrigin | null = pendingFrom === 'server' ? 'mine' : pendingFrom === 'device' ? 'legacy' : null;
-  return { pending, pendingFrom, pendingOrigin, savedAt, available: error === null, error, saving, requestKey, resume, discard, save, clear };
+  return { pending, pendingFrom, pendingOrigin, savedAt, available: error === null, error, saving, discardFailed, requestKey, resume, discard, save, clear };
 }

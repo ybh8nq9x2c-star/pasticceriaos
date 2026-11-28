@@ -17,6 +17,7 @@ export function DraftResumeBanner({
   openRow,
   onResume,
   onDiscard,
+  discardFailed: discardFailedOutside = false,
   where = 'device',
   origin = 'mine',
 }: {
@@ -37,6 +38,8 @@ export function DraftResumeBanner({
    * `false` = non confermato: il banner resta, con la bozza ancora proponibile.
    */
   onDiscard: () => void | Promise<boolean>;
+  /** P3 round 3: scarto non confermato partito da un altro gesto (es. nuova analisi dell'import). */
+  discardFailed?: boolean;
 }) {
   const [confirming, setConfirming] = useState(false);
   const [discarding, setDiscarding] = useState(false);
@@ -110,7 +113,7 @@ export function DraftResumeBanner({
           </>
         )}
       </div>
-      {discardFailed && (
+      {(discardFailed || discardFailedOutside) && (
         <p className="pl-6 text-xs font-semibold text-danger" data-testid="draft-discard-failed">
           Scarto non riuscito: il server non l&apos;ha confermato e la bozza è ancora salvata. Riprova tra poco.
         </p>

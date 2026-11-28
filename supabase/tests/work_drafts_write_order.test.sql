@@ -6,6 +6,7 @@
 --   2. dopo uno scarto (lapide), un salvataggio ritardato dello stesso scrittore
 --      non ricrea la bozza (discarded); una modifica successiva (seq maggiore) sì;
 --   3. uno scrittore diverso (altra scheda) scrive come prima;
+--   3b. (084) il salvataggio nuovo arriva prima dello scarto vecchio: la bozza resta;
 --   4. confini: viewer escluso dal salvataggio e dallo scarto, scrittore/seq
 --      incompleti rifiutati, la lapide non è leggibile dal client, colonne
 --      dell'ordine non concesse.
@@ -75,6 +76,22 @@ begin
   assert r->>'status' = 'saved', '081-3a altro scrittore: ' || r::text;
   select (d.payload->>'notes') into notes from public.get_my_work_draft('plan', '') d;
   assert notes = 'altra scheda', '081-3b ultimo scrittore vince tra scrittori diversi';
+
+  -- 084: verso inverso — il salvataggio nuovo (seq 6) arriva PRIMA dello scarto vecchio (seq 5)
+  r := public.save_work_draft('plan', '', '{"planDate":"","notes":"dopo lo svuotamento","rows":[]}'::jsonb, null, null, w2, 6);
+  assert r->>'status' = 'saved', '084-1a salvataggio nuovo: ' || r::text;
+  assert not public.discard_work_draft('plan', '', w2, 5), '084-1b lo scarto obsoleto non cancella';
+  select (d.payload->>'notes') into notes from public.get_my_work_draft('plan', '') d;
+  assert notes = 'dopo lo svuotamento', '084-1c la versione confermata sopravvive, trovato ' || coalesce(notes, 'null');
+  -- lo scarto obsoleto non lascia lapide: il form continua a salvare
+  r := public.save_work_draft('plan', '', '{"planDate":"","notes":"ancora","rows":[]}'::jsonb, null, null, w2, 7);
+  assert r->>'status' = 'saved', '084-1d nessuna lapide dallo scarto obsoleto: ' || r::text;
+  -- scarto più recente dello stesso scrittore: cancella
+  assert public.discard_work_draft('plan', '', w2, 8), '084-1e scarto attuale';
+  assert not exists (select 1 from public.get_my_work_draft('plan', '')), '084-1f nessuna bozza dopo lo scarto attuale';
+  -- scrittore diverso: lo scarto vale (la persona scarta ciò che vede)
+  r := public.save_work_draft('plan', '', '{"planDate":"","notes":"scheda B","rows":[]}'::jsonb, null, null, w1, 9);
+  assert public.discard_work_draft('plan', '', w2, 9), '084-1g scarto da un altro scrittore';
 
   -- chiamanti senza ordine (test e compatibilità): comportamento 075
   r := public.save_work_draft('recipe-import', '', '{"recipes":[]}'::jsonb);
