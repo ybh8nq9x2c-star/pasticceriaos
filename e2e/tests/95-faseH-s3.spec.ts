@@ -303,7 +303,7 @@ test.describe('H · titolare', () => {
     await expect(same.getByTestId('counter-row-stale')).toBeVisible();
     // la conferma non parte con il saldo vecchio né con quello nuovo senza revisione
     await page.getByTestId('counter-close-submit').click();
-    await expect(page.getByRole('alert')).toContainText('Ricontrolla prima');
+    await expect(page.getByRole('alert').filter({ hasText: 'Ricontrolla prima' })).toBeVisible();
     await expect(page.getByTestId('counter-row-outcome')).toHaveCount(0);
     // revisione esplicita: la riga torna confermabile
     await same.getByRole('button', { name: 'Ho ricontrollato: il conteggio è giusto' }).click();
