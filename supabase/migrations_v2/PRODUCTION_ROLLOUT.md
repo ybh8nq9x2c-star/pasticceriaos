@@ -481,3 +481,53 @@ Rollback: in fondo alla migration (prima ritirare l'app che usa le colonne). Tes
   - una lettura della bozza sul server fallita blocca il salvataggio della bozza, invece di sovrascriverla.
 - **Test:** `work_drafts.test.sql` §7; e2e H4f, H4g.
 
+## 17. Migration 076 e finestra dei prezzi 069/070 (Chiusura P0, P4)
+
+`076_price_events_integrity.sql`:
+- **Storico:** un ingrediente con storico dei prezzi non si cancella più (`P0218`, trigger BEFORE DELETE). La
+  cancellazione dell'organizzazione intera resta possibile.
+- **Replay concorrente:** l'applicazione della stessa riga di fattura è serializzata prima della lettura del replay.
+- **NaN:** escluso nei writer (`P0217`) e con vincoli su eventi, proiezione e righe di documento.
+
+**Pre-check (read-only), prima della 076:**
+```sql
+select count(*) from ingredient_price_events where unit_price = 'NaN'::numeric;   -- atteso 0
+select count(*) from ingredient_products where unit_price = 'NaN'::numeric;       -- atteso 0
+select count(*) from document_line_items where unit_price = 'NaN'::numeric;       -- atteso 0
+```
+Se un conteggio non è 0, la 076 fallisce **senza applicare nulla**: è una transazione unica. Correggere a mano quei
+valori, con il GO dell'owner, e riprovare.
+
+### Finestra in cui il codice di `main` usa ancora la colonna prezzo (069/070)
+
+Il codice live di `main` scrive `ingredient_products.unit_price` **direttamente**
+(`modules/catalog/repository.ts`, create/update ingrediente). Dalla 069 quella scrittura è respinta dal guard `P0214`.
+Tra l'apply della 069 e il deploy dell'app nuova, quindi:
+- **Cosa si rompe:** creare o modificare un ingrediente **con** un prezzo dà errore e non salva niente (`P0214`).
+- **Cosa funziona:** creare o modificare un ingrediente **senza** toccare il prezzo, ricevere merce, produrre,
+  vendere. La verifica di una fattura del codice vecchio salva lo stato del documento e poi fallisce sul prezzo.
+- **Perdita dati:** nessuna, il registro resta coerente.
+
+**Protezione della finestra:**
+1. Comunicare all'organizzazione pilota un **blocco dei prezzi** di 30 minuti: niente modifiche ai prezzi e niente
+   verifiche di fatture.
+2. Disattivare l'autodeploy di Railway da `main` per la durata della procedura, così il deploy parte solo al passo 6.
+3. **Backup** (§4): PITR attivo e timestamp UTC annotato subito prima della prima migration, più un `pg_dump` dello
+   schema `public`.
+4. Applicare la catena **in quest'ordine, nella stessa sessione**: 066 → 067 → 068 → 069 → 070 → 071 → 072 → 073 →
+   074 → 075 → 076, con i pre/post-check di §10, §11, §13–§17.
+5. **Edge function `expiry-alerts`** (§18): deploy *prima* dell'app, con il `CRON_SECRET` impostato.
+6. Deploy dell'app del branch (merge su `main`, o redeploy manuale), poi riattivare l'autodeploy.
+7. Verificare: il log di build mostra `ADR 010 … presente in 10 file`; modificare un prezzo di prova su un ingrediente
+   sintetico e controllare che crei un evento `manual`.
+8. Fine del blocco dei prezzi.
+
+**Rollback:**
+- **Prima del passo 6:** rollback delle migration in ordine inverso, con le note per sezione, oppure PITR al
+  timestamp del passo 3.
+- **Dopo il passo 6:** rideployare l'app precedente **e** tornare allo schema precedente con PITR. Il codice vecchio
+  non funziona contro la 069 (i prezzi restano bloccati), e il codice nuovo non funziona senza di essa. Non lasciare
+  mai l'app nuova contro un DB senza 069–076, né l'app vecchia contro un DB con 069.
+
+**Test:** `price_register_integrity.test.sql`; `concurrency/price_invoice_replay.sh`, a due sessioni reali, con la
+controprova che fallisce con la versione 069 del writer (`duplicate key … idx_ipe_invoice_line_once`).
