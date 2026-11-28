@@ -515,7 +515,9 @@ Tra l'apply della 069 e il deploy dell'app nuova, quindi:
 3. **Backup** (§4): PITR attivo e timestamp UTC annotato subito prima della prima migration, più un `pg_dump` dello
    schema `public`.
 4. Applicare la catena **in quest'ordine, nella stessa sessione**: 066 → 067 → 068 → 069 → 070 → 071 → 072 → 073 →
-   074 → 075 → 076 → 077 → 078 → 079 → 080 → 081 → 082 → 083, con i pre/post-check di §10, §11, §13–§21 (le migration del round 2 sono in §21).
+   074 → 075 → 076 → 077 → 078 → 079 → 080 → 081 → 082 → 083 → 084, con i pre/post-check di §10, §11, §13–§21 (le migration
+   del round 2 sono in §21, la 084 del round 3 nella sua sezione). Lo 058 → 065 vengono prima: la produzione è ferma alla
+   057, quindi la catena da applicare è **058 → 084** (27 migration), nell'ordine di `CHAIN`.
 5. **Edge function `expiry-alerts`** (§19): deploy *prima* dell'app, con il `CRON_SECRET` impostato.
 6. Deploy dell'app del branch (merge su `main`, o redeploy manuale), poi riattivare l'autodeploy.
 7. Verificare: il log di build mostra `ADR 010 … presente in 10 file`; modificare un prezzo di prova su un ingrediente
