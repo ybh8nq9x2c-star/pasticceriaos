@@ -1924,8 +1924,19 @@ Ho preso per buono il «file verificato» della conferma precedente e ho conside
 
    La lunghezza del segreto nel Vault non è leggibile con il ruolo della CLI: va confermata da Dashboard (§19).
 
+### Fase B — passo 3: Edge Function `expiry-alerts` (2026-11-29)
+
+- **Segreto presente:** `CRON_SECRET` risulta tra i Function Secrets, aggiornato alle 11:31 UTC.
+- **Difetto dello script corretto:** `scripts/deploy/expiry-alerts.sh` lo dava per assente. La CLI 3.x risponde in JSON
+  e lo script cercava il nome in una tabella di testo. Ora accetta entrambi i formati.
+- **Deploy:** `supabase functions deploy expiry-alerts --remote=btxmjfjctrwlmonbnjpz --yes`, con il consenso
+  dell'utente: funzione **ACTIVE, versione 3**.
+- **Da verificare (§19 passo 4, G10):** chiamata senza `x-cron-secret` → 401; chiamata dal job → 200; seconda chiamata
+  nello stesso giorno → `notified: 0`. Serve una chiave del gateway, che qui non è disponibile in chiaro, quindi le
+  chiamate le esegue l'utente. Va confermato anche, da Dashboard, che il Vault `expiry_alerts_cron_secret` coincide
+  con `CRON_SECRET`.
+
 **Prossimi passi, da fare con l'utente:**
-- passo 3: deploy della funzione `expiry-alerts`;
 - passo 4: deploy dell'app;
 - riattivazione dell'autodeploy;
 - fine del blocco operativo;
