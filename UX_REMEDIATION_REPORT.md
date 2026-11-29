@@ -1874,4 +1874,62 @@ container fermati.
 isolamento si salta perché le ricette del seed le creano le spec precedenti; il controfattuale di H4l viene quindi
 dalla suite completa, quello di H4m da una corsa singola sullo stesso stack.
 
-*(Il log della Fase B, il rilascio, si aggiunge qui dopo.)*
+### Fase B — passo 2: migration in produzione (2026-11-29)
+
+Progetto `btxmjfjctrwlmonbnjpz` (pasticceriaos), **Postgres 17**.
+
+**Conferme dell'utente prima del via:**
+- backup alle 11:35 UTC, punto di ritorno;
+- autodeploy di Railway spento;
+- `CRON_SECRET` impostato.
+
+Due campi del messaggio di conferma erano rimasti segnaposto: il metodo di backup e la fine della finestra di blocco.
+Ho preso per buono il «file verificato» della conferma precedente e ho considerato la finestra di circa 45 minuti.
+
+1. **Pre-check in sola lettura (11:37 UTC), tutti puliti:**
+   - produzione ferma alla 057;
+   - zero NaN nei prezzi;
+   - zero righe di piano con ricetta di un'altra organizzazione;
+   - zero incoerenze di tenant (`tenant_coherence.sql`) e zero ricevimenti aperti doppi;
+   - 2 utenti senza organizzazione, che dalla 080 ricevono P0043.
+
+   Baseline: 12 movimenti del banco, 14 ricevimenti, 330 notifiche, 28 ingredienti con prezzo.
+2. **058** applicata con il connettore Supabase (comandi identici al file, commenti tolti).
+3. **Prova generale su staging** (`psos-marketplace-staging`, PG 17). 058 → 066 sono passate; la **067** è fallita con
+   `customer_orders does not exist`. Staging non è una copia di produzione: nel suo storico mancano tra le altre 029,
+   032 e 034. Restano lì 058 → 066, sopra uno schema già divergente. **Decisione dell'utente:** procedere in
+   produzione senza prova generale su PG 17 per 067 → 084.
+4. **059 → 084 in produzione**, dalle 11:46:14 alle 11:47:21 UTC. Un file alla volta con
+   `supabase db query --remote --yes -f <file del repo>`, ognuno registrato in `supabase_migrations.schema_migrations`:
+   **26 su 26 senza errori**.
+5. **Post-check in sola lettura, tutti come attesi:**
+
+   | Controllo | Esito |
+   |---|---|
+   | migration 058 → 084 registrate | 27 |
+   | conteggi | invariati (banco 12, ricevimenti 14, notifiche 330, prezzi 28) |
+   | prezzi senza evento nel registro | 0 |
+   | firme con `assert_org_writer` | 10 |
+   | guardie 074 / 080 / 082 | 7 trigger |
+   | vincoli 076 / 079 | 4, validati |
+   | `payload` delle bozze leggibile dal client | no |
+   | `dedup_key` aggiornabile dal client | no |
+   | `read` aggiornabile dal client | sì |
+   | vista 083 accessibile ad anon | no |
+   | `portal_confirm_order` eseguibile da authenticated | no |
+   | firme delle bozze | 4 e 7 argomenti |
+   | job scadenze con URL nel comando | 0 |
+   | target dei job configurati | 1 |
+   | segreto del job nel Vault | presente |
+
+   La lunghezza del segreto nel Vault non è leggibile con il ruolo della CLI: va confermata da Dashboard (§19).
+
+**Prossimi passi, da fare con l'utente:**
+- passo 3: deploy della funzione `expiry-alerts`;
+- passo 4: deploy dell'app;
+- riattivazione dell'autodeploy;
+- fine del blocco operativo;
+- verifiche di §17 (log di build «ADR 010 … 10 file», prezzo di prova che crea un evento `manual`) e G10.
+
+**Finestra 069/070:** il codice live di `main` ora riceve `P0214` sulle modifiche di prezzo. Il blocco dei prezzi resta
+in vigore fino al deploy dell'app.
