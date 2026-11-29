@@ -4,6 +4,22 @@
 
 ---
 
+## Orientarsi nella console (F0)
+
+Da desktop, la navigazione principale della pasticceria ha cinque voci.
+
+| Voce | Dove porta |
+|---|---|
+| **Come va** | Oggi, con il riepilogo, le attività da riprendere e l’attivazione |
+| **Da confermare** | Feed Attività, con gli avvisi e i collegamenti già disponibili |
+| **Banco** | Vendita a tap, ritiri e chiusura banco |
+| **Setup** | Ricettario e accesso alle anagrafiche dal menu di servizio |
+| **Impostazioni** | Configurazione del workspace |
+
+Il **menu di servizio** contiene Guida e la sezione espandibile **Operativo** con Produzione, Vendite, Ordini, Ricevimenti, Documenti, Magazzino, Ingredienti, Fornitori, Analytics e Attività. Ad esempio, per aprire il wizard della cassa da Vendite scegli **Operativo → Vendite → POS**. I collegamenti salvati continuano a funzionare.
+
+Su telefono, la barra rapida resta **Oggi · Laboratorio · Banco · Magazzino**. Apri **Altro** per Guida, Setup, Impostazioni e **Operativo**. L’icona Attività in alto apre lo stesso feed di **Da confermare**.
+
 ## 2.1 Oggi (dashboard) — `/dashboard`
 
 - **Scopo**: rispondere a "cosa faccio adesso?" in una schermata. È la pagina più aperta della giornata.
@@ -31,7 +47,7 @@
 
 ## 2.3 Vendite (area commerciale unica) — `/sales`, `/sales/new`, `/sales/[id]`, `/sales/pos`, `/sales/inbox`
 
-- **Scopo**: tutto il commerciale in un posto: scontrini (POS+manuali), prenotazioni, salute della cassa. Nav a **voce unica** "Vendite"; tab interne Panoramica · Ordini cliente · POS.
+- **Scopo**: tutto il commerciale in un posto: scontrini (POS+manuali), prenotazioni, salute della cassa. Apri **Operativo → Vendite** nel menu di servizio. Le tab interne sono Panoramica · Ordini cliente · POS.
 - **Hub `/sales`**: KPI di oggi (n. vendite, incasso, "da risolvere"), **PosStatusCard** (stato onesto: Non collegato / In collaudo / N da collegare / N falliti / Attivo + UNA CTA contestuale da `derivePosCta`, pura e testata), prossimi ritiri, vendite recenti con storno.
 - **Vendita manuale `/sales/new`**: righe dinamiche, ricetta opzionale per riga (senza → registrata ma non dedotta), ID scontrino prefillato, CTA sticky. Scrive via `ingestSale('manual')` → RPC `ingest_sale` (atomica, idempotente su org+source+externalSaleId) → `sale_deduction` sui finiti per le righe risolte.
 - **Dettaglio `/sales/[id]`**: per ogni riga il prodotto POS e la **ricetta da cui è stato dedotto** (rende ovvio un mapping sbagliato); stati riga `deducted/unlinked/no_bom/unit_mismatch`; link diretto "Collega «SKU»" al wizard con highlight.

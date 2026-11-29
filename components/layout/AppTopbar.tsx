@@ -15,7 +15,7 @@ import { ActivityLink } from '@/components/shared/ActivityLink';
 import { ThemeToggle } from '@/components/shared/ThemeToggle';
 import { HelpLauncher } from '@/components/help/HelpLauncher';
 import {
-  CUSTOMER_NAV,
+  CUSTOMER_CONTEXT_NAV,
   SUPPLIER_NAV,
   activeNavItem,
   sectionOf,
@@ -31,7 +31,7 @@ interface AppTopbarProps {
 
 export function AppTopbar({ variant = 'customer', lowStockCount = 0, activityUnread = 0 }: AppTopbarProps) {
   const pathname = usePathname();
-  const sections = variant === 'customer' ? CUSTOMER_NAV : SUPPLIER_NAV;
+  const sections = variant === 'customer' ? CUSTOMER_CONTEXT_NAV : SUPPLIER_NAV;
   const item = activeNavItem(pathname, sections);
   const section = item ? sectionOf(item, sections) : null;
   const label =

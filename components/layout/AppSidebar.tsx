@@ -10,10 +10,12 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { ChevronDown, Menu } from 'lucide-react';
 import { Logo, LogoMark } from '@/components/shared/Logo';
 import { OrgBadge } from '@/components/layout/OrgBadge';
 import {
   CUSTOMER_NAV,
+  CUSTOMER_SERVICE_NAV,
   SUPPLIER_NAV,
   isActivePath,
   type NavSection,
@@ -56,58 +58,16 @@ export function AppSidebar({
         </Link>
       </div>
 
-      {/* Nav */}
-      <nav className="flex-1 overflow-y-auto px-2 xl:px-3 py-3">
-        {sections.map((section, idx) => (
-          <div key={section.title} className={cn(idx > 0 && 'mt-5')}>
-            <p className="hidden xl:block px-3 pb-1.5 text-xs font-medium uppercase tracking-wide text-ink-muted">
-              {section.title}
-            </p>
-            <ul className="space-y-0.5">
-              {section.items.map((item) => {
-                const active = isActivePath(pathname, item.href);
-                const Icon = item.icon;
-                const showBadge = item.href === '/inventory' && lowStockCount > 0;
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      title={item.label}
-                      aria-current={active ? 'page' : undefined}
-                      className={cn(
-                        'flex items-center gap-2.5 h-9 px-3 rounded-md text-sm transition-colors',
-                        'justify-center xl:justify-start',
-                        active
-                          ? 'bg-primary-light text-primary font-medium'
-                          : 'text-ink-muted hover:bg-surface-offset hover:text-ink',
-                      )}
-                    >
-                      <span className="relative inline-flex shrink-0">
-                        <Icon size={16} aria-hidden="true" />
-                        {showBadge && (
-                          <span
-                            aria-hidden="true"
-                            className="xl:hidden absolute -top-1.5 -right-1.5 w-2 h-2 rounded-full bg-danger"
-                          />
-                        )}
-                      </span>
-                      <span className="hidden xl:inline truncate">{item.label}</span>
-                      {showBadge && (
-                        <span
-                          aria-label={`${lowStockCount} ingredienti sotto soglia`}
-                          className="hidden xl:inline-flex ml-auto items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-danger text-danger-fg text-xs font-semibold leading-none"
-                        >
-                          {lowStockCount > 99 ? '99+' : lowStockCount}
-                        </span>
-                      )}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </nav>
+      <div className="flex-1 overflow-y-auto px-2 xl:px-3 py-3">
+        <nav aria-label={variant === 'customer' ? 'Destinazioni principali' : undefined}>
+          <SidebarSections sections={sections} pathname={pathname} lowStockCount={lowStockCount} />
+        </nav>
+        {variant === 'customer' && (
+          <nav aria-label="Menu di servizio" className="mt-4 border-t border-divider pt-3">
+            <SidebarSections sections={CUSTOMER_SERVICE_NAV} pathname={pathname} lowStockCount={lowStockCount} />
+          </nav>
+        )}
+      </div>
 
       {/* Org badge */}
       <div className="p-2 xl:p-3 border-t border-divider shrink-0">
@@ -120,4 +80,83 @@ export function AppSidebar({
       </div>
     </aside>
   );
+}
+
+function SidebarSections({ sections, pathname, lowStockCount }: {
+  sections: NavSection[];
+  pathname: string;
+  lowStockCount: number;
+}) {
+  return sections.map((section, index) => {
+    const links = (
+      <ul className="space-y-0.5">
+        {section.items.map((item) => {
+          const active = isActivePath(pathname, item.href);
+          const Icon = item.icon;
+          const showBadge = item.href === '/inventory' && lowStockCount > 0;
+          return (
+            <li key={item.href}>
+              <Link
+                href={item.href}
+                title={item.label}
+                aria-current={active ? 'page' : undefined}
+                className={cn(
+                  'flex items-center gap-2.5 h-9 px-3 rounded-md text-sm transition-colors',
+                  'justify-center xl:justify-start',
+                  active
+                    ? 'bg-primary-light text-primary font-medium'
+                    : 'text-ink-muted hover:bg-surface-offset hover:text-ink',
+                )}
+              >
+                <span className="relative inline-flex shrink-0">
+                  <Icon size={16} aria-hidden="true" />
+                  {showBadge && (
+                    <span
+                      aria-hidden="true"
+                      className="xl:hidden absolute -top-1.5 -right-1.5 w-2 h-2 rounded-full bg-danger"
+                    />
+                  )}
+                </span>
+                <span className="hidden xl:inline truncate">{item.label}</span>
+                {showBadge && (
+                  <span
+                    aria-label={`${lowStockCount} ingredienti sotto soglia`}
+                    className="hidden xl:inline-flex ml-auto items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-danger text-danger-fg text-xs font-semibold leading-none"
+                  >
+                    {lowStockCount > 99 ? '99+' : lowStockCount}
+                  </span>
+                )}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    );
+
+    if (section.collapsible) {
+      return (
+        <details key={section.title} className="group">
+          <summary
+            aria-label={section.title}
+            title={section.title}
+            className="flex h-9 cursor-pointer list-none items-center justify-center gap-2.5 rounded-md px-3 text-sm text-ink-muted hover:bg-surface-offset hover:text-ink xl:justify-start [&::-webkit-details-marker]:hidden"
+          >
+            <Menu size={16} aria-hidden="true" className="shrink-0" />
+            <span className="hidden xl:inline">{section.title}</span>
+            <ChevronDown size={14} aria-hidden="true" className="ml-auto hidden group-open:rotate-180 xl:block" />
+          </summary>
+          {links}
+        </details>
+      );
+    }
+
+    return (
+      <div key={section.title} className={cn(index > 0 && 'mt-5')}>
+        <p className="hidden xl:block px-3 pb-1.5 text-xs font-medium uppercase tracking-wide text-ink-muted">
+          {section.title}
+        </p>
+        {links}
+      </div>
+    );
+  });
 }

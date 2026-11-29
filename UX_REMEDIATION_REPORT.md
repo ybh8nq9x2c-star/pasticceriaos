@@ -1944,3 +1944,24 @@ Ho preso per buono il «file verificato» della conferma precedente e ho conside
 
 **Finestra 069/070:** il codice live di `main` ora riceve `P0214` sulle modifiche di prezzo. Il blocco dei prezzi resta
 in vigore fino al deploy dell'app.
+
+## F0 · Navigazione compatta della console
+
+29 novembre 2026 · Primo intervento di navigazione previsto da ADR 012 e dal blueprint WhatsApp centrale.
+
+| Superficie | Prima | Con F0 |
+|---|---|---|
+| Desktop pasticceria | 15 voci in Operativo, Approvvigionamento e Sistema | **Come va** `/dashboard`, **Da confermare** `/activity`, **Banco** `/banco`, **Setup** `/recipes` e **Impostazioni** `/settings`. |
+| Menu di servizio | Voci estese nel primario desktop e nel drawer mobile | Guida e gruppo espandibile **Operativo** con Produzione, Vendite, Ordini, Ricevimenti, Documenti, Magazzino, Ingredienti, Fornitori, Analytics e Attività. Su mobile **Altro** include anche Setup e Impostazioni. |
+| Barra rapida mobile | Oggi · Laboratorio · Banco · Magazzino, più Altro | Identiche etichette e destinazioni. L’icona Attività apre il feed di Da confermare. |
+| Titoli e percorso | Etichette delle tre sezioni precedenti | `Console / Come va` su `/dashboard` e `Operativo / Vendite` anche su `/customers` e sulle sottopagine. L’alias Attività resta nel servizio, mentre il percorso di `/activity` mostra Da confermare. |
+
+Le route usano ancora le schermate esistenti, comprese quelle dietro Operativo. Da confermare apre il feed Attività. VOL-2 spiega i percorsi per chi usa la console e VOL-3 associa i nuovi ingressi alle route. La configurazione del menu fornitore segue gli stessi ingressi di prima.
+
+**Test di navigazione.** Il test desktop entra in Vendite dal menu di servizio e verifica il percorso anche su Ordini cliente. Il test mobile verifica barra rapida e menu Operativo e apre Produzione. E26–27 cerca «Produzione» nella cella del registro movimenti, così il test verifica il movimento contabilizzato anche a menu chiuso.
+
+**Gate su Node 22.22.0.** Typecheck, 755 unit in 81 file e build passati. Lint con 0 errori e 35 avvisi. La build contiene la patch React di ADR 010 in 10 file. Manifest delle dipendenze e lockfile sono invariati.
+
+**E2E da zero.** `bash scripts/e2e/local.sh all` su copia isolata, stack locale nuovo, 83 migration applicate, seed sintetico e build di produzione. **96 passati, 0 falliti, 2 saltati** (A8 ed E35). Il primo giro aveva intercettato la voce Produzione nel menu chiuso durante E26–27. Il secondo giro completo, con il selettore della tabella, ha verificato anche E26–27. App e stack di test fermati alla fine.
+
+**Handover.** M1 parte con prenotazioni via testo e vocale dopo la conferma scritta di Meta o del BSP. Segue M2 con i promemoria e il lavoro sulla coda unificata.

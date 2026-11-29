@@ -28,44 +28,58 @@ import {
 } from 'lucide-react';
 
 export type NavItem = { href: string; label: string; icon: LucideIcon };
-export type NavSection = { title: string; items: NavItem[] };
+export type NavSection = { title: string; items: NavItem[]; collapsible?: boolean };
 
 // ── Customer workspace (route group `(main)`) ────────────────────────────────
+const customerSetup = { href: '/recipes', label: 'Setup', icon: BookOpen };
+const customerSettings = { href: '/settings', label: 'Impostazioni', icon: Settings };
+const customerHelp = { href: '/help', label: 'Guida', icon: LifeBuoy };
+
 export const CUSTOMER_NAV: NavSection[] = [
   {
-    title: 'Operativo',
+    title: 'Console',
     items: [
-      { href: '/dashboard',  label: 'Oggi',       icon: Home },
-      // V7: Banco = vendita a tap, ritiri di oggi, chiusura della sera.
-      { href: '/banco',      label: 'Banco',      icon: Store },
-      { href: '/production', label: 'Produzione', icon: ChefHat },
-      // UNA sola voce commerciale: l'hub /sales contiene panoramica, ordini
-      // cliente (/customers, stesso ambito) e setup POS (/sales/pos).
-      { href: '/sales',      label: 'Vendite',    icon: Receipt },
-      { href: '/recipes',    label: 'Ricette',    icon: BookOpen },
-    ],
-  },
-  {
-    title: 'Approvvigionamento',
-    items: [
-      { href: '/suppliers',   label: 'Fornitori',   icon: Truck },
-      { href: '/orders',      label: 'Ordini',      icon: ShoppingCart },
-      { href: '/receipts',    label: 'Ricevimenti', icon: PackageCheck },
-      { href: '/documents',   label: 'Documenti',   icon: FileText },
-      { href: '/inventory',   label: 'Magazzino',   icon: Warehouse },
-      { href: '/ingredients', label: 'Ingredienti', icon: Wheat },
-    ],
-  },
-  {
-    title: 'Sistema',
-    items: [
-      { href: '/activity',  label: 'Attività',     icon: Activity },
-      { href: '/analytics', label: 'Analytics',    icon: BarChart3 },
-      { href: '/help',      label: 'Guida',        icon: LifeBuoy },
-      { href: '/settings',  label: 'Impostazioni', icon: Settings },
+      { href: '/dashboard', label: 'Come va', icon: Home },
+      { href: '/activity', label: 'Da confermare', icon: Activity },
+      { href: '/banco', label: 'Banco', icon: Store },
+      customerSetup,
+      customerSettings,
     ],
   },
 ];
+
+const customerOperations: NavSection = {
+  title: 'Operativo',
+  collapsible: true,
+  items: [
+    { href: '/production', label: 'Produzione', icon: ChefHat },
+    { href: '/sales', label: 'Vendite', icon: Receipt },
+    { href: '/orders', label: 'Ordini', icon: ShoppingCart },
+    { href: '/receipts', label: 'Ricevimenti', icon: PackageCheck },
+    { href: '/documents', label: 'Documenti', icon: FileText },
+    { href: '/inventory', label: 'Magazzino', icon: Warehouse },
+    { href: '/ingredients', label: 'Ingredienti', icon: Wheat },
+    { href: '/suppliers', label: 'Fornitori', icon: Truck },
+    { href: '/analytics', label: 'Analytics', icon: BarChart3 },
+    { href: '/activity', label: 'Attività', icon: Activity },
+  ],
+};
+
+export const CUSTOMER_SERVICE_NAV: NavSection[] = [
+  { title: 'Servizio', items: [customerHelp] },
+  customerOperations,
+];
+
+export const CUSTOMER_MOBILE_MENU: NavSection[] = [
+  {
+    title: 'Servizio',
+    items: [customerHelp, customerSetup, customerSettings],
+  },
+  customerOperations,
+];
+
+// In caso di URL condiviso (Attività), il percorso usa la voce della console.
+export const CUSTOMER_CONTEXT_NAV = [...CUSTOMER_NAV, ...CUSTOMER_SERVICE_NAV];
 
 // Destinazioni primarie bottom nav mobile (la quinta è il drawer "Altro").
 // V7 (tavola Oggi telefono): Oggi · Laboratorio (coda ricevimenti) · Banco ·

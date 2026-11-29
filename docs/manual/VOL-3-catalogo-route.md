@@ -5,6 +5,18 @@
 > Guard: `mw` = middleware; `cust`/`supp` = `requireCustomerSession`/`requireSupplierSession`; `sess` = `requireSession`/`requireOrgId`; `tok` = verifica JWT portale; `hmac` = firma webhook. La RLS vale SEMPRE sotto.
 > Stato post-`371b0c7`: tutte le pagine di editing sono server-first (P0-1); non esistono più fetch client verso route interne.
 
+## Navigazione pasticceria (F0)
+
+| Ingresso primario desktop | Route esistente | Etichetta nel percorso |
+|---|---|---|
+| Come va | `/dashboard` | Console / Come va |
+| Da confermare | `/activity` | Console / Da confermare |
+| Banco | `/banco` | Console / Banco |
+| Setup | `/recipes` | Console / Setup |
+| Impostazioni | `/settings` | Console / Impostazioni |
+
+Il menu di servizio offre **Guida** (`/help`) e **Operativo** con `/production`, `/sales`, `/orders`, `/receipts`, `/documents`, `/inventory`, `/ingredients`, `/suppliers`, `/analytics` e `/activity`. Il percorso contestuale segue la voce più specifica e mantiene `/customers` e le sue sottopagine sotto **Operativo / Vendite**. Sul telefono il menu è sotto **Altro**, con anche Setup e Impostazioni. Le quattro scorciatoie puntano a `/dashboard`, `/receipts`, `/banco` e `/inventory`. [Configurazione delle voci](../../components/layout/navConfig.ts)
+
 ## 3.1 MATRICE 1 — Route → modulo → action → dati (bakery workspace `(main)`)
 
 | Route | Tipo | Dati caricati (server) | Action usate | Moduli |

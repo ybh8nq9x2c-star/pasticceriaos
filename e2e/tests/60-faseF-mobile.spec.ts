@@ -62,6 +62,27 @@ test.describe('mobile bakery', () => {
     expect.soft(await hasHorizontalOverflow(page)).toBe(false);
     await snap(page, 'F-mobile-dettaglio-ordine');
   });
+
+  test('F0 · navigazione rapida e percorsi operativi dal menu di servizio', async ({ page }) => {
+    await page.goto('/dashboard');
+    const quick = page.getByRole('navigation', { name: 'Navigazione rapida' });
+    await expect(quick.getByRole('link')).toHaveText(['Oggi', 'Laboratorio', 'Banco', /Magazzino/]);
+    await quick.getByRole('button', { name: 'Apri il menu di servizio' }).click();
+    const service = page.getByRole('navigation', { name: 'Menu di servizio' });
+    await expect(service.getByRole('link', { name: 'Guida' })).toHaveAttribute('href', '/help');
+    await expect(service.getByRole('link', { name: 'Setup' })).toHaveAttribute('href', '/recipes');
+    await expect(service.getByRole('link', { name: 'Impostazioni' })).toHaveAttribute('href', '/settings');
+    const operations = service.locator('details');
+    await expect(operations).toHaveJSProperty('open', false);
+    await operations.locator('summary').click();
+    await expect(operations.getByRole('link')).toHaveText([
+      'Produzione', 'Vendite', 'Ordini', 'Ricevimenti', 'Documenti',
+      /Magazzino/, 'Ingredienti', 'Fornitori', 'Analytics', 'Attività',
+    ]);
+    await operations.getByRole('link', { name: 'Produzione' }).click();
+    await expect(page).toHaveURL(/\/production$/);
+    await expect(service).toHaveCount(0);
+  });
 });
 
 test.describe('mobile supplier', () => {

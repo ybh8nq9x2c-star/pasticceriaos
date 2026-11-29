@@ -38,7 +38,7 @@ test('E25-26 · completa piano: scarico magazzino (P-01: nessun warning su short
 
 test('E26-27 · movimenti production_usage e lotti scalati (FEFO)', async ({ page }) => {
   await gotoTimed(page, '/inventory/movements', 'movimenti');
-  await expect(page.getByText(/produzione|production/i).first()).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Produzione', exact: true }).first()).toBeVisible();
   await snap(page, 'E-movimenti-produzione');
   await page.goto('/inventory/batches');
   await snap(page, 'E-lotti-residui');

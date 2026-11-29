@@ -4,7 +4,7 @@
 // <MobileChrome> — chrome di navigazione mobile (< lg), tre superfici:
 //   • top bar 52px: logo · titolo pagina · notifiche
 //   • bottom tab bar 56px: 4 destinazioni primarie + "Altro" (drawer)
-//   • drawer "Altro": navigazione completa + org + esci
+//   • drawer "Altro": menu di servizio per la pasticceria, menu completo per il fornitore
 // Stessa estetica chiara del desktop (superfici, token, Lucide). Nessun dato
 // inventato: i badge mostrano solo conteggi reali ricevuti via props.
 // =============================================================================
@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Menu, X, LogOut } from 'lucide-react';
+import { ChevronDown, Menu, X, LogOut } from 'lucide-react';
 import { signOutAction } from '@/modules/identity/actions';
 import { LogoMark } from '@/components/shared/Logo';
 import { NotificationBell } from '@/components/shared/NotificationBell';
@@ -21,7 +21,7 @@ import { ThemeToggle } from '@/components/shared/ThemeToggle';
 import { HelpLauncher } from '@/components/help/HelpLauncher';
 import { Badge } from '@/components/ui/Badge';
 import {
-  CUSTOMER_NAV, CUSTOMER_BOTTOM, SUPPLIER_NAV, SUPPLIER_BOTTOM,
+  CUSTOMER_CONTEXT_NAV, CUSTOMER_MOBILE_MENU, CUSTOMER_BOTTOM, SUPPLIER_NAV, SUPPLIER_BOTTOM,
   isActivePath, activeNavItem, type NavItem, type NavSection,
 } from './navConfig';
 import { cn } from '@/lib/utils';
@@ -40,9 +40,10 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
   const [open, setOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
 
-  const sections: NavSection[] = variant === 'customer' ? CUSTOMER_NAV : SUPPLIER_NAV;
+  const sections: NavSection[] = variant === 'customer' ? CUSTOMER_MOBILE_MENU : SUPPLIER_NAV;
+  const context = variant === 'customer' ? CUSTOMER_CONTEXT_NAV : SUPPLIER_NAV;
   const bottom: NavItem[] = variant === 'customer' ? CUSTOMER_BOTTOM : SUPPLIER_BOTTOM;
-  const title = activeNavItem(pathname, sections)?.label
+  const title = activeNavItem(pathname, context)?.label
     ?? (pathname.startsWith('/marketplace') ? 'Marketplace' : 'BakeryOs');
 
   // Chiudi il drawer al cambio rotta (dopo un tap di navigazione).
@@ -97,7 +98,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
           />
           <nav
             id="mobile-drawer"
-            aria-label="Menu completo"
+            aria-label={variant === 'customer' ? 'Menu di servizio' : 'Menu completo'}
             className="absolute inset-x-0 bottom-0 max-h-[85dvh] flex flex-col rounded-t-xl bg-surface border-t border-border shadow-lg pb-safe"
             style={{ animation: 'bk-sheet-in 220ms cubic-bezier(0.16,1,0.3,1) both' }}
           >
@@ -121,11 +122,8 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
             </div>
 
             <div className="flex-1 overflow-y-auto px-3 pb-2">
-              {sections.map((section) => (
-                <div key={section.title} className="mb-2">
-                  <p className="px-3 pt-2 pb-1 text-xs font-medium uppercase tracking-wide text-ink-muted">
-                    {section.title}
-                  </p>
+              {sections.map((section) => {
+                const links = (
                   <ul>
                     {section.items.map((item) => {
                       const active = isActivePath(pathname, item.href);
@@ -134,6 +132,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                         <li key={item.href}>
                           <Link
                             href={item.href}
+                            onClick={variant === 'customer' ? () => setOpen(false) : undefined}
                             aria-current={active ? 'page' : undefined}
                             className={cn(
                               'flex items-center gap-3 min-h-[44px] px-3 rounded-md text-md',
@@ -154,8 +153,29 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                       );
                     })}
                   </ul>
-                </div>
-              ))}
+                );
+
+                if (section.collapsible) {
+                  return (
+                    <details key={section.title} className="group mb-2">
+                      <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between rounded-md px-3 text-md font-medium text-ink hover:bg-surface-offset [&::-webkit-details-marker]:hidden">
+                        {section.title}
+                        <ChevronDown size={18} aria-hidden="true" className="group-open:rotate-180" />
+                      </summary>
+                      {links}
+                    </details>
+                  );
+                }
+
+                return (
+                  <div key={section.title} className="mb-2">
+                    <p className="px-3 pt-2 pb-1 text-xs font-medium uppercase tracking-wide text-ink-muted">
+                      {section.title}
+                    </p>
+                    {links}
+                  </div>
+                );
+              })}
             </div>
 
             <div className="flex items-center gap-3 px-4 py-3 border-t border-divider">
@@ -233,7 +253,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
           <button
             type="button"
             onClick={() => setOpen(true)}
-            aria-label="Apri il menu completo"
+            aria-label={variant === 'customer' ? 'Apri il menu di servizio' : 'Apri il menu completo'}
             aria-expanded={open}
             aria-controls="mobile-drawer"
             className="flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs font-medium text-ink-muted"

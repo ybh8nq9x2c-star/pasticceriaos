@@ -14,7 +14,17 @@ test.describe('area vendite', () => {
   test.use({ storageState: BAKERY_STATE });
 
   test('H · hub /sales: tab area + stato POS con CTA contestuale', async ({ page }) => {
-    await page.goto('/sales');
+    await page.goto('/dashboard');
+    const primary = page.getByRole('navigation', { name: 'Destinazioni principali' });
+    await expect(primary.getByRole('link')).toHaveText(['Come va', 'Da confermare', 'Banco', 'Setup', 'Impostazioni']);
+    await expect(primary.getByRole('link', { name: 'Come va' })).toHaveAttribute('aria-current', 'page');
+    const service = page.getByRole('navigation', { name: 'Menu di servizio' });
+    await expect(service.getByRole('link', { name: 'Guida' })).toHaveAttribute('href', '/help');
+    await expect(service.locator('details')).toHaveJSProperty('open', false);
+    await service.locator('summary').click();
+    await service.getByRole('link', { name: 'Vendite' }).click();
+    await expect(page).toHaveURL(/\/sales$/);
+    await expect(page.getByRole('navigation', { name: 'Percorso' }).getByRole('listitem')).toHaveText(['Operativo', 'Vendite']);
     await expect(page.getByTestId('sales-tab-overview')).toBeVisible();
     await expect(page.getByTestId('sales-tab-customers')).toBeVisible();
     await expect(page.getByTestId('sales-tab-pos')).toBeVisible();
@@ -29,6 +39,7 @@ test.describe('area vendite', () => {
     await expect(page.getByRole('heading', { name: 'Ordini cliente' })).toBeVisible();
     // Le tab restano visibili anche qui: è la stessa area mentale.
     await expect(page.getByTestId('sales-tab-overview')).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Percorso' }).locator('[aria-current="page"]')).toHaveText('Vendite');
   });
 
   test('H · wizard POS: 6 passi con stato reale + ricontrollo', async ({ page }) => {
