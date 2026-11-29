@@ -16,6 +16,15 @@ test.describe.configure({ mode: 'serial' });
 test('A1-A2 · dashboard iniziale leggibile e coerente', async ({ page }) => {
   await gotoTimed(page, '/dashboard', 'dashboard bakery');
   await expect(page.getByText('Buongiorno')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Come va' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cosa devo fare adesso?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Come sta andando' })).toBeVisible();
+  await expect(page.getByTestId('today-more')).toHaveJSProperty('open', false);
+  await page.getByTestId('today-more').locator('summary').click();
+  await page.getByRole('link', { name: 'Ordini e documenti' }).click();
+  await expect(page.getByRole('link', { name: 'Ordini in corso' })).toHaveAttribute('href', '/orders');
+  await expect(page.getByRole('link', { name: 'Documenti da verificare' })).toHaveAttribute('href', '/documents');
+  await page.getByRole('link', { name: 'Dettaglio di oggi e primi passi' }).click();
   // «KPI operativi» compare due volte (summary del pannello + titolo): il titolo.
   await expect(page.getByRole('heading', { name: 'KPI operativi' })).toBeVisible();
   await snap(page, 'A-dashboard');
@@ -119,7 +128,7 @@ test('A7 · V6 «Completa il costo»: solo prezzi mancanti, poi prezzo di vendit
 });
 
 test('A8 · V6 checklist per traccia: scelta del percorso, contatori del percorso, cassa facoltativa', async ({ page }) => {
-  await page.goto('/dashboard');
+  await page.goto('/dashboard/dettaglio');
   const card = page.getByTestId('activation-checklist');
   test.skip((await card.count()) === 0, 'organizzazione già attivata: la checklist non compare');
   if ((await card.getAttribute('data-track')) !== '') {

@@ -1965,3 +1965,64 @@ Le route usano ancora le schermate esistenti, comprese quelle dietro Operativo. 
 **E2E da zero.** `bash scripts/e2e/local.sh all` su copia isolata, stack locale nuovo, 83 migration applicate, seed sintetico e build di produzione. **96 passati, 0 falliti, 2 saltati** (A8 ed E35). Il primo giro aveva intercettato la voce Produzione nel menu chiuso durante E26–27. Il secondo giro completo, con il selettore della tabella, ha verificato anche E26–27. App e stack di test fermati alla fine.
 
 **Handover.** M1 parte con prenotazioni via testo e vocale dopo la conferma scritta di Meta o del BSP. Segue M2 con i promemoria e il lavoro sulla coda unificata.
+
+## F0b · Come va in tre blocchi
+
+29 novembre 2026 · Criteri di `DESIGN_MINIMALE.md` §5 e `ANALISI_UI_UX_PROFONDA.md` §8.
+
+| Superficie | Prima | Dopo |
+|---|---|---|
+| Come va | 7–10 sezioni visibili in base al contesto, 18 letture iniziali più il fabbisogno condizionale | Una priorità con un gesto, tre quantità del registro del banco di oggi, un dettaglio chiuso. Coda, agenda, KPI, attivazione, fabbisogni e layout per contesto restano in `/dashboard/dettaglio`, anche da **Da confermare → Bozze e dettaglio di oggi**. |
+| Banco | Vendita rapida, ritiri, lista rimanenze e chiusura in posizione variabile | Vendita rapida → Ritiri → Chiusura. Il saldo del banco chiude la pagina, il per-prodotto resta in Magazzino → Banco. |
+| Chiusura | Dato registrato, conteggio con molti riferimenti, conferma e ricevuta per riga | Stessa conferma, saldi e campi grandi, inizio con fonte e orario, esito per riga. |
+| Scheda materia / finito | Saldo, ricerca, stato, previsioni, lotti o resoconto e movimenti | Saldo e provenienza → tre ultimi movimenti → gesto o storico. Lotti, fabbisogni e origine restano in `/dettaglio`. Il deep link con `lotto` porta alla vista che evidenzia il lotto. |
+
+Il motore puro `lib/today-focus.ts` separa i dati noti dalle letture fallite. Accorpa per problema e fa confluire nel ricevimento già aperto la consegna collegata. Priorità esplicita: lotto scaduto o di oggi, consegne attese, verifica chiusura dopo le 17 di Roma, invii, lotti successivi, bozze. La coda accorpa le bozze server e del browser. Se una lettura manca, i problemi noti restano azionabili e «Tutto sotto controllo» resta riservato a letture complete. «Invenduti» è la quantità di scarti già registrati. «Rimasti» è il saldo, da contare a fine turno. La nota WhatsApp indica il canale in preparazione.
+
+### Checklist per superficie
+
+Il conteggio riguarda il contenuto della pagina. Shell condivisa e autenticazione sono trasversali. Si contano pulsanti, link e disclosure operativi, come «Bottoni+link» nell’analisi. Selettori, checkbox e input sono campi del modulo. I pannelli del feed e le viste V7 già esistenti si aprono sui loro percorsi di dettaglio. Per le fonti si contano le letture server del contenuto, come nella matrice di analisi. Una risoluzione della provenienza può leggere più tabelle in base ai tipi di riferimento. La lettura delle bozze del browser completa la fonte Bozze senza query server.
+
+| Pagina | Blocchi / azioni / fonti | Avviso e gesto | Tipografia, fonti e accessibilità |
+|---|---|---|---|
+| `/dashboard` | **3 / max 6 / 5**. Le fonti sono ordini, lotti, banco, ricevimenti, bozze. | Una frase e un gesto sulla priorità. Le altre sono nella coda, una per tipologia. | Atkinson, quantità a 30 px, fonte e tempo di lettura. Riprova sul guasto quando il collegamento alla coda non occupa già quel posto. |
+| `/banco` | **3 / max 6 / 2**. Registro del banco e ritiri. Un prodotto attivo mostra aggiungi/togli. Il selettore di prodotto conserva le quantità per una vendita multi-prodotto. | Fonte del banco giù: vendita manuale. Ritiri illeggibili: Riprova. Rimanenze illeggibili: chiusura aperta sulla sua lettura esplicita. | Quantità principali a 30 px, gesti rapidi a ≥44 px, stamp per le tre sezioni. |
+| `/banco/chiusura` | **2 / max 5 / 1**. Una lettura della 083. Selezione e conteggio sono campi del form. Il tasto «Ho ricontrollato» segue una riga alla volta. | Fonte giù: Riprova e conteggio assente. Bozza e riprova conservano il comportamento V7. | Conteggi principali a 30 px. Il timbro comune identifica lo snapshot dei dati. Gli esiti per riga restano scritti. |
+| `/inventory/scheda/[kind]/[id]` | **3 / max 6 / 4**. Anagrafica, proiezione, registro, provenienza. Al massimo tre link origine, un Riprova e due gesti finali. | Un gesto di riprova per le letture della scheda. Il conteggio apre lo strumento esistente. | Saldo e delta a 30 px, data e ora per movimento, fonte riletta con gli stessi controlli di accesso. |
+| `/activity?coda=oggi` · `?coda=operazioni` | **1 / max 6 / 5** e **1 / 3 / 0** rispettivamente. | Un gesto per riga. | Ramo coda usa gli stessi stati, fonti, font e focus di Come va. L’elenco Operazioni offre le destinazioni esistenti. |
+
+**Checklist comune.** Contrasti statici riportati sotto. Corpo del contenuto a 17 px, didascalie e fonti a 15 px, cifra operativa a 30 px. Focus visibile (anche sui `summary`), riduzione del movimento, icone Lucide senza emoji e contenuto che può andare a capo. Al Banco il prodotto predefinito resta vendibile con un tap e una conferma. Per un prodotto diverso si aggiunge la scelta nel selettore. In chiusura la revisione del saldo espone un pulsante alla volta, mentre tutti i conteggi restano modificabili. Il feed completo e i dettagli V7 conservano la densità precedente come viste di approfondimento.
+
+### Contrasto statico sRGB
+
+Metodo V1. Per ogni canale normalizzato (c), (c/12,92) fino a 0,04045, altrimenti (((c + 0,055) / 1,055)^{2,4}). Luminanza (L = 0,2126 R + 0,7152 G + 0,0722 B). Contrasto ((L_{max}+0,05)/(L_{min}+0,05)). Colori da `app/globals.css`. Le misure si riferiscono alle coppie informative usate nel contenuto F0b. Il testo inattivo sui pulsanti disabilitati e gli indicatori decorativi hanno un trattamento distinto.
+
+| Testo / superficie | Chiaro | Scuro |
+|---|---:|---:|
+| Testo / sfondo | 13,47 | 14,65 |
+| Testo / card | 14,68 | 12,90 |
+| Testo / intestazione crema | 13,18 | 11,27 |
+| Testo secondario / sfondo | 7,01 | 8,41 |
+| Testo secondario / card | 7,64 | 7,40 |
+| Testo secondario / crema | 6,86 | 6,47 |
+| Testo intestazione / crema | 8,15 | 10,38 |
+| Link / card | 7,09 | 9,39 |
+| CTA / primary | 7,09 | 10,66 |
+| CTA / primary hover | 9,07 | 13,49 |
+| Registrato / card | 6,26 | 10,87 |
+| Esito registrato / sfondo successo | 5,68 | 8,55 |
+| Da verificare / card | 6,40 | 11,01 |
+| Da verificare / crema | 5,75 | 9,62 |
+| Da verificare / sfondo avviso | 6,03 | 9,78 |
+| Rosso / card | 4,83 | 6,79 |
+| Rosso / sfondo distruttivo | 4,64 | 7,05 |
+| Rosso su crema, variante `danger-hover` | 5,81 | 5,15 |
+
+Atkinson Hyperlegible 400/700, tondo e corsivo, WOFF2 Latin di Fontsource **5.3.0** con tarball verificato tramite SHA-512 e licenza OFL inclusa. `next/font/local` serve i file a build eseguita, senza chiamate a Google Fonts. QuantityFact usa ancora le cifre tabulari monospaziate. [Fontsource, consultato il 29/11/2026](https://fontsource.org/fonts/atkinson-hyperlegible/use) · [Sorgente e licenza upstream](https://github.com/google/fonts/tree/main/ofl/atkinsonhyperlegible).
+
+### Verifiche
+
+- **Gate su Node 22.22.0** · typecheck, 761 unit in 82 file e build passati. Lint con 0 errori e 35 avvisi. Build con patch ADR 010 presente in 10 file. Dipendenze, lockfile e migration invariati.
+- **Browser, Come va** · Atkinson caricato e usato a 375/768/1024/1440 px. Corpo 17 px, tre quantità monospaziate a 30 px e nessun overflow del contenuto. Verifica in tema chiaro e scuro. Il primo controllo visivo ha rilevato che la dichiarazione di fallback in `:root` sovrascriveva la variabile di `next/font`. Il fallback ora è risolto al punto d’uso e il test asserisce font effettivo e font caricato.
+- **Copertura** · `today-focus.test.ts` esercita priorità, fusione, orario, fonti indisponibili, distinzione invio manuale e bozze locali. H2c verifica il registro banco indisponibile su Banco, Chiusura e Come va. H2d mantiene la prova in guasto sui piani nel dettaglio V7. La nuova prova revoca la lettura della vista ordini e controlla lo stato parziale di Come va. H9 mantiene le precedenti larghezze e i contesti, mentre il test F0b misura blocchi, azioni, reflow e navigazione da tastiera alle quattro larghezze della specifica.
+- **E2E da zero** · `bash scripts/e2e/local.sh all` con stack isolato, 83 migration, seed sintetico e build di produzione. **98 passati, 0 falliti, 2 skip preesistenti (A8 ed E35)**. Verifica di contrasto statico e prova visiva chiaro/scuro spuntate per Come va. Contrasto statico, tre blocchi al massimo, tetto dei pulsanti/link, fonte, focus e reflow spuntati per Come va, Banco, Chiusura e scheda stock nel test alle quattro larghezze. Le viste di dettaglio mantengono i test V7. Stack e app locali fermati dopo i test.

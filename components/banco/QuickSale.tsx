@@ -25,13 +25,16 @@ export interface QuickSaleProduct {
   remaining: number;
 }
 
-export function QuickSale({ products, canWrite }: { products: QuickSaleProduct[]; canWrite: boolean }) {
+export function QuickSale({ products, canWrite, compact = false }: { products: QuickSaleProduct[]; canWrite: boolean; compact?: boolean }) {
+  const [selectedId, setSelectedId] = useState<string>();
   const [qty, setQty] = useState<Record<string, number>>({});
   const [requestKey, setRequestKey] = useState(() => newRequestKey());
   const [state, setState] = useState<RecordSaleState>(IDLE_STATE);
   const [pending, startTransition] = useTransition();
 
   const lines = useMemo(() => products.filter((p) => (qty[p.recipeId] ?? 0) > 0), [products, qty]);
+  const selected = products.find((product) => product.recipeId === selectedId) ?? products[0];
+  const visibleProducts = compact && selected ? [selected] : products;
   const pieces = lines.reduce((s, p) => s + (qty[p.recipeId] ?? 0), 0);
 
   function add(id: string, d: number) {
@@ -65,10 +68,12 @@ export function QuickSale({ products, canWrite }: { products: QuickSaleProduct[]
       {state.status === 'success' && 'saleId' in state && (
         <p role="status" data-testid="quick-sale-outcome" className="rounded-xl bg-success-light px-3 py-2 text-sm text-success-strong">
           {state.message}{' '}
-          <Link href={`/sales/${state.saleId}`} className="font-semibold underline">Apri la vendita →</Link>
+          <Link href={`/sales/${state.saleId}`} className="inline-flex min-h-[44px] items-center font-semibold underline">Apri la vendita →</Link>
         </p>
       )}
-      {products.length === 0 ? (
+      {products.length === 0 && compact ? (
+        <p className="text-ink-muted">Nessun prodotto a banco registrato oggi.</p>
+      ) : products.length === 0 ? (
         <p className="rounded-2xl border border-border bg-surface-2 p-4 text-sm text-ink-muted">
           Nessun prodotto a banco registrato oggi. Registra la produzione (piano o{' '}
           <Link href="/production/quick" className="font-semibold text-primary hover:underline">produzione rapida</Link>) o usa la{' '}
@@ -76,8 +81,25 @@ export function QuickSale({ products, canWrite }: { products: QuickSaleProduct[]
         </p>
       ) : (
       <>
-      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-        {products.map((p) => {
+      {compact && products.length > 1 && (
+        <label className="block max-w-md font-semibold">
+          Prodotto
+          <select
+            className="mt-1 block min-h-[44px] w-full rounded-lg border border-border bg-surface-2 px-3"
+            value={selected.recipeId}
+            disabled={pending}
+            onChange={(event) => setSelectedId(event.target.value)}
+          >
+            {products.map((product) => (
+              <option key={product.recipeId} value={product.recipeId}>
+                {product.name}{qty[product.recipeId] ? ` · ${qty[product.recipeId]} da vendere` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <ul className={cn('grid gap-2', compact ? 'max-w-md' : 'min-[370px]:grid-cols-2 sm:grid-cols-3')}>
+        {visibleProducts.map((p) => {
           const n = qty[p.recipeId] ?? 0;
           return (
             <li key={p.recipeId} className="relative">
@@ -88,22 +110,32 @@ export function QuickSale({ products, canWrite }: { products: QuickSaleProduct[]
                 data-testid="quick-sale-tile"
                 aria-label={`${p.name}: aggiungi un pezzo (ora ${n})`}
                 className={cn(
-                  'flex min-h-[72px] w-full flex-col items-start justify-between rounded-2xl border px-3 py-2.5 text-left transition-colors disabled:opacity-60',
+                  'flex min-h-[72px] w-full flex-col items-start justify-between rounded-xl border px-3 py-2.5 text-left transition-colors',
+                  compact ? 'disabled:cursor-default' : 'disabled:opacity-60',
                   n > 0 ? 'border-primary-soft bg-primary-light' : 'border-border bg-surface-2 hover:bg-surface-offset',
                 )}
               >
-                <span className="line-clamp-2 text-sm font-semibold text-ink">{p.name}</span>
-                <span className="mt-1 flex w-full items-baseline justify-between gap-2 text-xs text-ink-muted">
-                  <span>a banco <span className="font-mono tnum">{p.remaining}</span> pz</span>
-                  {n > 0 && <span className="font-mono text-md font-bold text-primary tnum">+{n}</span>}
-                </span>
+                <span className="max-w-full break-words pr-7 text-sm font-semibold text-ink">{p.name}</span>
+                {compact ? (
+                  <span className="mt-1 flex max-w-full flex-wrap items-end gap-x-3 gap-y-1">
+                    <span className="f0b-label text-ink-muted">A banco</span>
+                    <span className="font-mono text-3xl tnum [overflow-wrap:anywhere]">{p.remaining.toLocaleString('it-IT')}</span>
+                    {n > 0 && <span className="font-mono text-3xl text-primary tnum">+{n}</span>}
+                  </span>
+                ) : (
+                  <span className="mt-1 flex w-full items-baseline justify-between gap-2 text-xs text-ink-muted">
+                    <span>a banco <span className="font-mono tnum">{p.remaining}</span> pz</span>
+                    {n > 0 && <span className="font-mono text-md font-bold text-primary tnum">+{n}</span>}
+                  </span>
+                )}
               </button>
               {n > 0 && (
                 <button
                   type="button"
                   onClick={() => add(p.recipeId, -1)}
                   aria-label={`${p.name}: togli un pezzo`}
-                  className="absolute -right-1 -top-1 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-surface-2 text-ink shadow-sm"
+                  disabled={pending}
+                  className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center rounded-full border border-border bg-surface-2 text-ink"
                 >
                   <Minus size={14} aria-hidden="true" />
                 </button>
@@ -116,9 +148,10 @@ export function QuickSale({ products, canWrite }: { products: QuickSaleProduct[]
       <div className="flex flex-col gap-2 rounded-2xl border border-border bg-surface-2 p-3 sm:flex-row sm:items-center">
         <p className="flex-1 text-sm text-ink" aria-live="polite">
           {pieces > 0
-            ? `${lines.length} prodott${lines.length === 1 ? 'o' : 'i'} · ${pieces} pz da registrare come venduti`
+            ? <>{lines.length} prodott{lines.length === 1 ? 'o' : 'i'} · <span className={compact ? 'font-mono text-3xl tnum' : undefined}>{pieces}</span> pz da registrare come venduti</>
             : 'Tocca un prodotto per aggiungerlo alla vendita.'}
         </p>
+        {(!compact || state.status !== 'success') && (
         <button
           type="button"
           onClick={submit}
@@ -128,6 +161,7 @@ export function QuickSale({ products, canWrite }: { products: QuickSaleProduct[]
         >
           {pending ? 'Registrazione…' : `Registra vendita${pieces > 0 ? ` (${pieces} pz)` : ''}`}
         </button>
+        )}
       </div>
 
       </>
@@ -136,7 +170,7 @@ export function QuickSale({ products, canWrite }: { products: QuickSaleProduct[]
         <p className="text-xs text-ink-muted">Il tuo ruolo è in sola lettura: puoi consultare il banco, non registrare vendite.</p>
       )}
       {state.status === 'error' && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className={cn("text-sm", compact ? "text-warning-strong" : "text-danger")}>
           {state.error} Niente è stato registrato: puoi riprovare, la vendita non verrà duplicata.
         </p>
       )}

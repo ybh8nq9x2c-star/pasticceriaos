@@ -33,6 +33,7 @@ async function loginAs(browser: Browser, who: { email: string; password: string 
   await page.getByRole('button', { name: 'Accedi' }).click();
   await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 45_000 });
   await expect(page.getByText('Buongiorno')).toBeVisible({ timeout: 30_000 });
+  await page.goto('/dashboard/dettaglio');
   return page;
 }
 
@@ -63,7 +64,7 @@ test.describe('H · titolare', () => {
   test.use({ storageState: BAKERY_STATE });
 
   test('H1 · cambio contesto = vista iniziale ricordata sul dispositivo, ogni sezione con fonte e orario', async ({ page }) => {
-    await gotoTimed(page, '/dashboard', 'oggi titolare');
+    await gotoTimed(page, '/dashboard/dettaglio', 'oggi titolare');
     await expect(page.getByTestId('today-view')).toContainText('Vista Titolare');
     await expect(page.getByTestId('today-agenda')).toBeVisible();
     // nota vincolante 2: ogni sezione con dati ha l'indicatore
@@ -124,7 +125,8 @@ test.describe('H · titolare', () => {
       }
     };
     const pages = [
-      ['/banco', ['chiusura', 'vendita-rapida', 'ritiri', 'rimanenze']],
+      ['/banco', ['chiusura', 'vendita-rapida', 'ritiri']],
+      ['/dashboard', ['prossima-cosa', 'banco-riepilogo']],
       ['/banco/chiusura', ['chiusura']],
       ['/inventory?sezione=banco', ['banco', 'contati-oggi']],
       ['/inventory', ['scorte', 'contati-oggi']],
@@ -134,7 +136,7 @@ test.describe('H · titolare', () => {
       await expectSections(url, sections);
     }
     // Oggi: le sezioni sempre presenti in ogni contesto
-    await page.goto('/dashboard');
+    await page.goto('/dashboard/dettaglio');
     await switchContext(page, 'titolare');
     await expectSections('Oggi · titolare', ['da-riprendere', 'agenda', 'kpi', 'attenzione', 'attivita', 'situazione', 'ordini', 'scorte', 'rimanenze']);
     await switchContext(page, 'banco');
@@ -162,7 +164,7 @@ test.describe('H · titolare', () => {
     const counted = Math.max(0, registered - 1);
     await input.fill(String(counted));
     await page.waitForTimeout(700); // salvataggio della bozza (debounce 400 ms)
-    await page.goto('/dashboard');
+    await page.goto('/dashboard/dettaglio');
     await page.goto('/banco/chiusura');
     await expect(page.getByTestId('draft-resume')).toBeVisible();
     await page.getByTestId('draft-resume').getByRole('button', { name: /Riparti/ }).click();
@@ -198,7 +200,7 @@ test.describe('H · titolare', () => {
     await lot.fill('L-E2E-CODA');
     await lot.blur();
     await page.waitForTimeout(800);
-    await page.goto('/dashboard');
+    await page.goto('/dashboard/dettaglio');
     const item = page.getByTestId('resume-item').filter({ hasText: 'Riga aperta: Burro coda E2E' });
     await expect(item).toBeVisible();
     await expect(item).toHaveAttribute('data-owner', 'me');
@@ -232,7 +234,7 @@ test.describe('H · titolare', () => {
     await expect(b2).toContainText('i colleghi la vedono');
     await b2.getByRole('button', { name: 'Riparti dalla bozza' }).click();
     await expect(p2.getByLabel(/^Note/)).toHaveValue('Bozza server E2E');
-    await p2.goto('/dashboard');
+    await p2.goto('/dashboard/dettaglio');
     const mine = p2.locator('[data-testid="resume-item"][data-kind="plan"]');
     await expect(mine).toHaveAttribute('data-owner', 'me');
     await expect(mine.getByRole('link', { name: 'Riprendi' })).toBeVisible();
@@ -364,12 +366,16 @@ test.describe('H · profili', () => {
     test.skip(!who, 'profilo banco non nel seed (E2E_BANCO_*)');
     const page = await loginAs(browser, who!);
     await ensureBancoStock(page);
-    await page.goto('/dashboard');
+    await page.goto('/dashboard/dettaglio');
     await switchContext(page, 'banco');
+    await page.goto('/banco');
     const tiles = page.getByTestId('quick-sale-tile');
     await expect(tiles.first()).toBeVisible();
     // T1: tap sui prodotti + una conferma; l'esito resta anche se il banco si svuota
+    await expect(tiles).toHaveCount(1);
     await tiles.first().click();
+    const gestures = page.locator('.f0b-page').locator(':is(a[href], button:not([disabled]), summary):visible');
+    expect(await gestures.count()).toBeLessThanOrEqual(6);
     await page.getByTestId('quick-sale-submit').click();
     await expect(page.getByTestId('quick-sale-outcome')).toContainText('Vendita registrata', { timeout: 45_000 });
     await page.context().close();
@@ -419,7 +425,7 @@ test.describe('H · profili', () => {
     await banner.getByRole('button', { name: 'Scarta' }).click();
     await page.getByRole('button', { name: 'Sì, scarta' }).click();
     await expect(banner).toHaveCount(0);
-    await page.goto('/dashboard');
+    await page.goto('/dashboard/dettaglio');
     await expect(page.locator('[data-testid="resume-item"][data-kind="plan"]')).toHaveCount(0);
     await ctx.close();
   });
@@ -460,7 +466,7 @@ test.describe('H · bozze P3', () => {
         legacy('sale', { externalSaleId: '', soldAt: '', notes: 'Bozza di un altro E2E', lines: [] })]);
 
     // coda di Oggi: la legacy c'è e lo dice; quella dell'altro utente no
-    await page.goto('/dashboard');
+    await page.goto('/dashboard/dettaglio');
     const items = page.getByTestId('resume-device-item');
     await expect(items.filter({ hasText: 'Vendita' })).toHaveCount(1);
     await expect(items.filter({ hasText: 'Vendita' })).toHaveAttribute('data-origin', 'legacy');
@@ -742,7 +748,7 @@ test.describe('H · viewport', () => {
     test(`H9 · ${width}px senza scroll orizzontale`, async ({ page }) => {
       await page.setViewportSize({ width, height: width < 768 ? 800 : 1000 });
       for (const ctx of ['titolare', 'laboratorio', 'banco'] as const) {
-        await page.goto('/dashboard');
+        await page.goto('/dashboard/dettaglio');
         if ((await page.getByTestId('context-switcher').getAttribute('data-context')) !== ctx) await switchContext(page, ctx);
         expect.soft(await hasHorizontalOverflow(page), `overflow su Oggi (${ctx}) a ${width}px`).toBe(false);
         await snap(page, `H9-${width}-oggi-${ctx}`);
@@ -751,10 +757,51 @@ test.describe('H · viewport', () => {
         await page.goto(p);
         expect.soft(await hasHorizontalOverflow(page), `overflow su ${p} a ${width}px`).toBe(false);
       }
-      await page.goto('/dashboard');
+      await page.goto('/dashboard/dettaglio');
       await switchContext(page, 'titolare');
     });
   }
+});
+
+test.describe('F0b · layout', () => {
+  test.use({ storageState: BAKERY_STATE });
+  test('tre blocchi, testo leggibile e reflow a 375/768/1024/1440', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/inventory/cerca?q=Burro');
+    const ingredient = page.getByTestId('stock-search-results').getByRole('link', { name: /Burro/ }).first();
+    if (await ingredient.isVisible()) await ingredient.click();
+    await expect(page.getByTestId('stock-answer')).toContainText('Burro');
+    const sheet = new URL(page.url()).pathname;
+    for (const width of [375, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const url of ['/dashboard', '/banco', '/banco/chiusura', sheet]) {
+        await page.goto(url);
+        const content = page.locator('.f0b-page');
+        await expect(content.getByRole('heading', { level: 1 })).toBeVisible();
+        expect.soft(await hasHorizontalOverflow(page), `${url} a ${width}px`).toBe(false);
+        expect.soft(await content.evaluate((el) => el.scrollWidth <= el.clientWidth), `reflow interno ${url} a ${width}px`).toBe(true);
+        expect(await content.locator(':scope > section, :scope > details').count()).toBeLessThanOrEqual(3);
+        expect(await content.locator(':is(a[href], button:not([disabled]), summary):visible').count()).toBeLessThanOrEqual(6);
+      }
+      await page.goto('/dashboard');
+      await expect(page.getByTestId('today-performance').getByText('Venduti', { exact: true })).toBeVisible();
+      await expect(page.getByTestId('today-performance').locator('.tnum').first()).toHaveCSS('font-size', '30px');
+      await page.evaluate(() => document.fonts.ready);
+      await expect(page.locator('body')).toHaveCSS('font-size', '17px');
+      await expect(page.locator('body')).toHaveCSS('font-family', /atkinson/i);
+      expect(await page.evaluate(() => [...document.fonts].some((font) =>
+        /^atkinson$/i.test(font.family.replace(/["']/g, '')) && font.status === 'loaded',
+      ))).toBe(true);
+      const more = page.getByTestId('today-more').locator('summary');
+      await page.keyboard.press('Tab');
+      await more.focus();
+      await expect(more).toHaveCSS('outline-style', 'solid');
+      await more.press('Enter');
+      await expect(page.getByTestId('today-more')).toHaveJSProperty('open', true);
+      expect(await page.locator('.f0b-page :is(a[href], button:not([disabled]), summary):visible').count()).toBeLessThanOrEqual(6);
+      expect(Number.parseFloat(await more.locator('svg').evaluate((el) => getComputedStyle(el).transitionDuration))).toBeLessThan(0.001);
+    }
+  });
 });
 
 // ── 4. Fornitore occasionale dal link (UX-25) ──────────────────────────────────
@@ -861,13 +908,18 @@ test.describe('H · fonti giù (stack locale)', () => {
         await page.goto('/banco');
         await expect(page.getByText('Nessuna rimanenza registrata a banco.')).toHaveCount(0);
         await expect(page.getByText('Nessun prodotto registrato a banco oggi.')).toHaveCount(0);
-        for (const sec of ['chiusura', 'vendita-rapida', 'rimanenze']) {
+        for (const sec of ['chiusura', 'vendita-rapida']) {
           await expect(page.locator(`[data-testid="source-stamp"][data-section="${sec}"]`)).toHaveAttribute('data-state', 'unavailable');
         }
         await expect(page.locator('[data-testid="source-stamp"][data-section="ritiri"]')).toHaveAttribute('data-state', 'ok');
         await page.goto('/banco/chiusura');
         await expect(page.getByTestId('counter-close')).toHaveCount(0);
         await expect(page.locator('[data-testid="source-stamp"][data-section="chiusura"]')).toHaveAttribute('data-state', 'unavailable');
+        await page.goto('/dashboard');
+        await expect(page.getByText('Tutto sotto controllo')).toHaveCount(0);
+        await expect(page.getByTestId('today-performance').getByText('Rimasti', { exact: true })).toHaveCount(0);
+        await expect(page.locator('[data-testid="source-stamp"][data-section="banco-riepilogo"]')).toHaveAttribute('data-state', 'unavailable');
+        await expect(page.locator('[data-testid="source-stamp"][data-section="prossima-cosa"]')).toContainText('registro del banco');
       },
     );
   });
@@ -884,7 +936,7 @@ test.describe('H · fonti giù (stack locale)', () => {
       'grant select on public.production_plans to authenticated',
       async () => {
         for (const ctx of ['laboratorio', 'titolare', 'banco'] as const) {
-          await page.goto('/dashboard');
+          await page.goto('/dashboard/dettaglio');
           await switchContext(page, ctx);
           await expect(page.locator('[data-testid="next-thing"][data-kind="create_plan"]')).toHaveCount(0);
           await expect(page.getByText('Crea il piano di oggi')).toHaveCount(0);
@@ -906,6 +958,24 @@ test.describe('H · fonti giù (stack locale)', () => {
             await expect(page.locator('[data-testid="source-stamp"][data-section="agenda"]')).not.toHaveAttribute('data-state', 'ok');
           }
         }
+      },
+    );
+  });
+
+  test('F0b · fonte ordini giù: la prossima cosa dichiara la lettura incompleta senza un falso tutto sotto controllo', async ({ page }) => {
+    test.skip(!container, 'solo con lo stack locale (scripts/e2e/local.sh)');
+    await withFault(
+      'revoke select on public.v_open_orders from authenticated',
+      'grant select on public.v_open_orders to authenticated',
+      async () => {
+        await page.goto('/dashboard');
+        const focus = page.getByTestId('today-focus');
+        const stamp = focus.getByTestId('source-stamp');
+        await expect(stamp).toHaveAttribute('data-state', 'partial');
+        await expect(stamp).toContainText(/Fonte non disponibile: ordini fornitore.*tentativo delle \d{2}:\d{2}/);
+        await expect(focus.getByText('Tutto sotto controllo')).toHaveCount(0);
+        await expect(focus.getByRole('link', { name: /Registra carico|Apri ordine|Vedi ordini/ })).toHaveCount(0);
+        await expect(page.getByTestId('today-performance').getByTestId('source-stamp')).toHaveAttribute('data-state', 'ok');
       },
     );
   });

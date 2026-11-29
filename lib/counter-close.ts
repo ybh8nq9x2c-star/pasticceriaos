@@ -37,7 +37,7 @@ export const COUNTER_OUTCOME_COPY: Record<CounterOutcomeStatus, { label: (qty: n
   recorded: { label: (q) => `${q} scartat${q === 1 ? 'o' : 'i'} · ${FACT_LABELS.recorded}`, tone: 'text-success-strong' },
   replayed: { label: (q) => `${q} scartat${q === 1 ? 'o' : 'i'} · già registrato (nessun doppione)`, tone: 'text-success-strong' },
   none: { label: () => 'Nessuno scarto', tone: 'text-ink-muted' },
-  failed: { label: () => 'Non riuscito · riprova', tone: 'text-danger' },
+  failed: { label: () => 'Non riuscito · riprova', tone: 'text-warning-strong' },
 };
 
 // ── P5 round 2: saldo atteso coerente con il dato mostrato al conteggio ─────────

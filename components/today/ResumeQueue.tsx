@@ -14,32 +14,8 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Package, Smartphone } from 'lucide-react';
-import {
-  buildDeviceResumeItems,
-  type DeviceDraftKindV7,
-  type DeviceResumeItem,
-  type ResumeItem,
-} from '@/lib/resume-queue';
-import {
-  parseDraft,
-  isCartDraft,
-  isCounterCloseDraft,
-  isImportDraft,
-  isPlanDraft,
-  isSaleDraft,
-  isMeaningfulCart,
-  isMeaningfulPlan,
-  isMeaningfulSale,
-} from '@/lib/device-draft';
+import { readDeviceResumeItems, type DeviceResumeItem, type ResumeItem } from '@/lib/resume-queue';
 import { cn } from '@/lib/utils';
-
-const VALIDATORS: Record<DeviceDraftKindV7, { is: (x: unknown) => boolean; meaningful?: (d: never) => boolean }> = {
-  sale: { is: isSaleDraft, meaningful: isMeaningfulSale as (d: never) => boolean },
-  plan: { is: isPlanDraft, meaningful: isMeaningfulPlan as (d: never) => boolean },
-  cart: { is: isCartDraft, meaningful: isMeaningfulCart as (d: never) => boolean },
-  'recipe-import': { is: isImportDraft },
-  'counter-close': { is: isCounterCloseDraft },
-};
 
 export function ResumeQueue({
   orgId,
@@ -61,21 +37,7 @@ export function ResumeQueue({
 
   useEffect(() => {
     try {
-      const ls = window.localStorage;
-      const keys: string[] = [];
-      for (let i = 0; i < ls.length; i++) {
-        const k = ls.key(i);
-        if (k) keys.push(k);
-      }
-      const now = new Date();
-      setDevice(
-        buildDeviceResumeItems(keys, orgId, userId, (key, kind) => {
-          const v = VALIDATORS[kind];
-          const d = parseDraft(ls.getItem(key), kind, v.is as (x: unknown) => x is never, now);
-          if (!d || (v.meaningful && !v.meaningful(d.data))) return null;
-          return { savedAt: d.savedAt, openRow: d.openRow };
-        }, now),
-      );
+      setDevice(readDeviceResumeItems(window.localStorage, orgId, userId, new Date()));
     } catch {
       /* localStorage non disponibile: restano le voci del server */
     }

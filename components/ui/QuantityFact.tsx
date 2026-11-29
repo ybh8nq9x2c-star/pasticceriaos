@@ -71,7 +71,7 @@ export function QuantityFact({
   caption?: string;
   /** Numero in rosso (es. sotto zero): lo stato testuale resta obbligatorio. */
   danger?: boolean;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'display';
   align?: 'start' | 'end';
   showDetail?: boolean;
   className?: string;
@@ -85,14 +85,15 @@ export function QuantityFact({
       )}
     >
       {caption && <span className="text-xs text-ink-muted">{caption}</span>}
-      <span className="whitespace-nowrap">
+      <span className={size === 'display' ? 'max-w-full break-words' : 'whitespace-nowrap'}>
         <span
           className={cn(
             'font-mono tnum font-semibold',
             size === 'sm' && 'text-sm',
             size === 'md' && 'text-md',
             size === 'lg' && 'text-xl',
-            danger ? 'text-danger' : 'text-ink',
+            size === 'display' && 'text-3xl [overflow-wrap:anywhere]',
+            danger ? (size === 'display' ? 'text-warning-strong' : 'text-danger') : 'text-ink',
           )}
         >
           {formatQuantity(quantity)}

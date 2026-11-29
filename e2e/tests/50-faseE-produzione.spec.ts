@@ -46,7 +46,7 @@ test('E26-27 · movimenti production_usage e lotti scalati (FEFO)', async ({ pag
 });
 
 test('E28-29 · dashboard e analytics riflettono la giornata', async ({ page }) => {
-  await gotoTimed(page, '/dashboard', 'dashboard post-produzione');
+  await gotoTimed(page, '/dashboard/dettaglio', 'dashboard post-produzione');
   // I KPI sono renderizzati due volte (dietro <details> su mobile, griglia su desktop): conta quello visibile.
   await expect(page.getByText('SPESA MESE CORRENTE').filter({ visible: true })).toBeVisible();
   await expect(page.getByText('FOOD COST MEDIO').filter({ visible: true })).toBeVisible();
@@ -61,7 +61,7 @@ test('E28-29 · dashboard e analytics riflettono la giornata', async ({ page }) 
 // ── V3 · «Quanto ho adesso?» (T12) — selettori aggiunti in V3, non ancora eseguiti ──
 
 test('E30 · T12: da Oggi la ricerca è subito disponibile e risponde con fonte e orario', async ({ page }) => {
-  await gotoTimed(page, '/dashboard', 'oggi con ricerca');
+  await gotoTimed(page, '/dashboard/dettaglio', 'oggi con ricerca');
   const search = page.getByTestId('stock-search');
   await expect(search).toBeVisible();
   await search.getByRole('searchbox').fill('Burro');
@@ -73,6 +73,8 @@ test('E30 · T12: da Oggi la ricerca è subito disponibile e risponde con fonte 
   if (await results.isVisible()) await results.getByRole('link', { name: /Burro/ }).first().click();
   await expect(page.getByTestId('stock-answer')).toContainText('Burro');
   await expect(page.getByTestId('stock-answer-source')).toContainText(/aggiornato .* · da .* del \d{2}\/\d{2}|Inventario ancora da inizializzare|Dato non disponibile/);
+  await expect(page.getByRole('heading', { name: 'Ultimi movimenti' })).toBeVisible();
+  await page.getByRole('link', { name: 'Dettaglio e storico' }).click();
   // Futuro separato dal saldo.
   await expect(page.getByTestId('stock-answer-future')).toContainText('non sono nel saldo');
   await expect(page.getByTestId('stock-answer-future')).toContainText('In arrivo');

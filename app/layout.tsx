@@ -2,14 +2,14 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 
-// UI font: Inter con feature settings da design system (cv11, ss01 in globals).
-// Self-hosted (W7): niente download da Google Fonts in build, che così funziona
-// offline. File = subset latin variabile (asse wght 100–900) da
-// @fontsource-variable/inter 5.3.0, licenza OFL in app/fonts/Inter-OFL.txt.
-const inter = localFont({
-  src: "./fonts/InterVariable-latin.woff2",
-  weight: "100 900",
-  style: "normal",
+// Atkinson Hyperlegible self-hosted, subset Latin da Fontsource (licenza OFL).
+const atkinson = localFont({
+  src: [
+    { path: "./fonts/AtkinsonHyperlegible-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/AtkinsonHyperlegible-700-normal.woff2", weight: "700", style: "normal" },
+    { path: "./fonts/AtkinsonHyperlegible-400-italic.woff2", weight: "400", style: "italic" },
+    { path: "./fonts/AtkinsonHyperlegible-700-italic.woff2", weight: "700", style: "italic" },
+  ],
   variable: "--font-sans",
   display: "swap",
   fallback: ["system-ui", "-apple-system", "Segoe UI", "sans-serif"],
@@ -36,7 +36,7 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#2D6A4F" },
+    { media: "(prefers-color-scheme: light)", color: "#92400E" },
     { media: "(prefers-color-scheme: dark)", color: "#131210" },
   ],
   width: "device-width",
@@ -54,7 +54,7 @@ const themeInitScript = `(function(){try{var t=localStorage.getItem("bakeryos-th
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="it" className={inter.variable} suppressHydrationWarning>
+    <html lang="it" className={atkinson.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>

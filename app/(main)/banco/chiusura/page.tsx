@@ -37,20 +37,16 @@ export default async function CounterClosePage() {
   const readable = reads.banco.ok;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto space-y-4 pb-32">
-      <div>
-        <Link href="/banco" className="text-sm text-ink-muted hover:text-ink" aria-label="Torna al Banco">← Banco</Link>
-        <h1 className="mt-1 text-2xl font-bold text-ink">Chiudi il banco · sera</h1>
-        <p className="text-sm text-ink-muted">Conta quello che resta. Un&apos;unica conferma per tutti i prodotti.</p>
-        <SourceStamp source={sectionSource([reads.banco])} retryHref="/banco/chiusura" section="chiusura" className="mt-1" />
-      </div>
+    <div className="f0b-page mx-auto max-w-2xl space-y-4 p-4 pb-32 sm:p-6 sm:pb-32 lg:px-8">
+      <header className="cream-heading rounded-xl p-5">
+        <Link href="/banco" className="inline-flex min-h-[44px] items-center font-semibold hover:underline" aria-label="Torna al Banco">← Banco</Link>
+        <h1 className="text-3xl font-bold">Chiudi il banco · sera</h1>
+        <p>Conta quello che resta. Un&apos;unica conferma per tutti i prodotti.</p>
+      </header>
+      <SourceStamp source={sectionSource([reads.banco])} retryHref="/banco/chiusura" section="chiusura" />
       {readable ? (
         <CounterCloseForm orgId={session.organizationId} userId={session.userId} day={romeToday(new Date())} products={products} canWrite={session.role !== 'viewer'} />
-      ) : (
-        <p className="rounded-2xl border border-warning-soft bg-warning-light/50 p-4 text-sm text-ink-muted">
-          Non riesco a leggere il banco di oggi: senza il registrato non propongo conteggi. Riprova tra poco.
-        </p>
-      )}
+      ) : null}
     </div>
   );
 }

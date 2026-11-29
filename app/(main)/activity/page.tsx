@@ -15,6 +15,8 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { MarkAllReadButton } from './MarkAllReadButton';
 import { cn } from '@/lib/utils';
+import { TodayFocusBlock } from '@/components/today/TodayFocusBlock';
+import { readTodayFocus } from '../dashboard/read-today-focus';
 
 export const metadata: Metadata = { title: 'Attività' };
 
@@ -28,7 +30,31 @@ function fmtTime(iso: string) {
   return new Date(iso).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
 }
 
-export default async function ActivityPage() {
+export default async function ActivityPage({ searchParams }: { searchParams: Promise<{ coda?: string }> }) {
+  const { coda } = await searchParams;
+  if (coda === 'oggi') {
+    const { focus, orgId, userId } = await readTodayFocus();
+    return (
+      <div className="f0b-page mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
+        <PageHeader title="Da confermare" />
+        <TodayFocusBlock focus={focus} orgId={orgId} userId={userId} queue />
+        <Link href="/activity" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Vedi attività</Link>
+      </div>
+    );
+  }
+  if (coda === 'operazioni') {
+    return (
+      <div className="f0b-page mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
+        <PageHeader title="Ordini e documenti" />
+        <ul className="divide-y divide-divider rounded-xl border border-border bg-surface-2 px-5">
+          <li><Link href="/orders" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Ordini in corso</Link></li>
+          <li><Link href="/documents" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Documenti da verificare</Link></li>
+          <li><Link href="/dashboard/dettaglio" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Dettaglio di oggi e primi passi</Link></li>
+        </ul>
+      </div>
+    );
+  }
+
   const [items, nightly] = await Promise.all([
     listActivity(50),
     // best-effort: senza 065 applicata la pagina resta utilizzabile
@@ -46,6 +72,11 @@ export default async function ActivityPage() {
         subtitle="Cosa è successo fuori dalle tue mani: fornitori, documenti, scadenze e controlli notturni."
         action={unread > 0 ? <MarkAllReadButton /> : undefined}
       />
+
+      <div className="flex flex-wrap gap-x-4">
+        <Link href="/activity?coda=oggi#coda" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Cose da fare oggi</Link>
+        <Link href="/dashboard/dettaglio#da-riprendere" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Bozze e dettaglio di oggi</Link>
+      </div>
 
       {check && (
         <p

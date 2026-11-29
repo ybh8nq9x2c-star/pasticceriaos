@@ -22,7 +22,7 @@ export function StockAnswerValue({
 }: {
   answer: StockAnswer;
   unit: string;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'display';
   align?: 'start' | 'end';
 }) {
   if (answer.quantity === null) {

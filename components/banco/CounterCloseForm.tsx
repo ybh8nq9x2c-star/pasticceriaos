@@ -115,6 +115,7 @@ export function CounterCloseForm({
   }
 
   const summary = useMemo(() => counterCloseSummary(products, rows), [products, rows]);
+  const firstStale = products.find((product) => stale.includes(product.recipeId) && !outcomes[product.recipeId]);
   const allIncluded = products.length > 0 && products.every((p) => rows[p.recipeId]?.include);
   const failedIds = Object.entries(outcomes).filter(([, o]) => o.status === 'failed').map(([id]) => id);
 
@@ -156,7 +157,7 @@ export function CounterCloseForm({
     return (
       <p className="rounded-2xl border border-border bg-surface-2 p-4 text-sm text-ink-muted" data-testid="counter-close-empty">
         Nessun prodotto registrato a banco oggi: non c&apos;è niente da chiudere. Se hai prodotto qualcosa, registra prima la{' '}
-        <Link href="/production/quick" className="font-semibold text-primary hover:underline">produzione</Link>.
+        <Link href="/production/quick" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">produzione</Link>.
       </p>
     );
   }
@@ -196,15 +197,15 @@ export function CounterCloseForm({
               <input
                 type="checkbox"
                 aria-label={`Includi ${p.name}`}
-                className="h-5 w-5 shrink-0 accent-[var(--color-primary)]"
+                className="h-11 w-11 shrink-0 accent-[var(--color-primary)]"
                 checked={row.include}
                 disabled={!!locked}
                 onChange={(e) => setRow(p.recipeId, { include: e.target.checked })}
               />
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold text-ink">{p.name}</p>
+              <div className="min-w-0 grow basis-32">
+                <p className="break-words font-semibold text-ink">{p.name}</p>
                 <p className="text-xs text-ink-muted">
-                  Registrati <span className="font-mono tnum">{p.registered}</span> pz
+                  Registrati <span className="font-mono text-3xl tnum [overflow-wrap:anywhere]">{p.registered}</span> pz
                   {p.openingQty !== 0 && <> (con riporto da ieri <span className="font-mono tnum">{p.openingQty}</span>)</>}
                 </p>
                 {stale.includes(p.recipeId) && !out && (
@@ -215,13 +216,15 @@ export function CounterCloseForm({
                         : <>ora <span className="font-mono tnum">{p.balance}</span>.</>}{' '}
                       Ricontrolla prima di confermare.
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => review(p.recipeId)}
-                      className="min-h-[44px] rounded-lg border border-border px-3 text-xs font-semibold text-ink hover:bg-surface-3"
-                    >
-                      Ho ricontrollato: il conteggio è giusto
-                    </button>
+                    {firstStale?.recipeId === p.recipeId && (
+                      <button
+                        type="button"
+                        onClick={() => review(p.recipeId)}
+                        className="min-h-[44px] rounded-lg border border-border px-3 text-xs font-semibold text-ink hover:bg-surface-offset"
+                      >
+                        Ho ricontrollato: il conteggio è giusto
+                      </button>
+                    )}
                   </div>
                 )}
                 {out && (
@@ -248,8 +251,8 @@ export function CounterCloseForm({
                     setStale((st) => st.filter((x) => x !== p.recipeId));
                   }}
                   className={cn(
-                    'h-12 w-20 rounded-xl border bg-surface-2 px-3 text-right font-mono text-md text-ink tnum',
-                    invalid ? 'border-danger' : 'border-border',
+                    'h-12 w-28 rounded-xl border bg-surface-2 px-3 text-right font-mono text-3xl text-ink tnum',
+                    invalid ? 'border-warning' : 'border-border',
                   )}
                 />
               </label>
@@ -258,14 +261,14 @@ export function CounterCloseForm({
         })}
       </ul>
 
-      <div className="sticky bottom-20 z-10 space-y-2 rounded-2xl border border-border bg-surface-2 p-3 shadow-sm lg:bottom-4">
+      <div className="sticky bottom-20 z-10 space-y-2 rounded-2xl border border-border bg-surface-2 p-3 lg:bottom-4">
         <p className="text-sm text-ink" aria-live="polite" data-testid="counter-close-summary">
           {summary.selected} prodott{summary.selected === 1 ? 'o' : 'i'} selezionat{summary.selected === 1 ? 'o' : 'i'} ·{' '}
-          {summary.pieces} pezz{summary.pieces === 1 ? 'o' : 'i'} da scaricare come invenduto
-          {summary.invalid > 0 && <span className="text-danger"> · {summary.invalid} conteggi da correggere</span>}
+          <span className="font-mono text-3xl tnum">{summary.pieces}</span> pezz{summary.pieces === 1 ? 'o' : 'i'} da scaricare come invenduto
+          {summary.invalid > 0 && <span className="text-warning-strong"> · {summary.invalid} conteggi da correggere</span>}
         </p>
         {error && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="text-sm text-warning-strong">
             {error} Il banco non è cambiato.
           </p>
         )}
@@ -282,7 +285,7 @@ export function CounterCloseForm({
         ) : done ? (
           <p className="text-sm font-semibold text-success-strong" data-testid="counter-close-done">
             Chiusura registrata: {closedIds.size} prodott{closedIds.size === 1 ? 'o' : 'i'}. Quello che non hai selezionato resta a banco come riporto per domani.{' '}
-            <Link href="/dashboard" className="text-primary underline">Torna a Oggi</Link>
+            <Link href="/dashboard" className="inline-flex min-h-[44px] items-center text-primary underline">Torna a Come va</Link>
           </p>
         ) : (
           <button

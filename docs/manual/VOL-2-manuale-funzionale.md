@@ -10,8 +10,8 @@ Da desktop, la navigazione principale della pasticceria ha cinque voci.
 
 | Voce | Dove porta |
 |---|---|
-| **Come va** | Oggi, con il riepilogo, le attività da riprendere e l’attivazione |
-| **Da confermare** | Feed Attività, con gli avvisi e i collegamenti già disponibili |
+| **Come va** | La prossima cosa da fare, i tre numeri di oggi e i collegamenti di approfondimento |
+| **Da confermare** | Feed Attività, accesso alle cose da fare e alle bozze di oggi |
 | **Banco** | Vendita a tap, ritiri e chiusura banco |
 | **Setup** | Ricettario e accesso alle anagrafiche dal menu di servizio |
 | **Impostazioni** | Configurazione del workspace |
@@ -20,16 +20,17 @@ Il **menu di servizio** contiene Guida e la sezione espandibile **Operativo** co
 
 Su telefono, la barra rapida resta **Oggi · Laboratorio · Banco · Magazzino**. Apri **Altro** per Guida, Setup, Impostazioni e **Operativo**. L’icona Attività in alto apre lo stesso feed di **Da confermare**.
 
-## 2.1 Oggi (dashboard) — `/dashboard`
+## 2.1 Come va — `/dashboard`
 
-- **Scopo**: rispondere a "cosa faccio adesso?" in una schermata. È la pagina più aperta della giornata.
-- **Schermate**: unica ([page.tsx](../../app/(main)/dashboard/page.tsx), Server Component, 11 sorgenti dati in `Promise.allSettled` con degradazione onesta per singola sorgente).
-- **Cosa vede l'utente**: (0) su mobile "Da fare adesso" — max 2 task prioritari 1-tap (`lib/priority-tasks`); (1) situazione di oggi: piano produzione, copertura stock del piano, ritiri clienti; (1b) **"Da riprendere"** (V2): bozze di ricevimento con oggetto, ultimo salvataggio e «Riprendi» (coda completa in V7); (2) "Richiede attenzione": ricevimenti non contabilizzati >2h, piani passati da confermare, ricette in perdita, documenti con anomalie, lotti in scadenza ≤3gg, ordini inviati senza conferma >24h; (3) azioni suggerite contestuali; (4) KPI (collassati su mobile); ordini fornitore in 3 secchi onesti (bozze/in attesa/parziali); scorte critiche con riordino 2×soglia; **rimanenze teoriche di oggi con "Registra invenduto"** (P0-3); top spesa.
-- **V6 — attivazione per traccia**: finché l'organizzazione non ha ottenuto un primo risultato, Oggi mostra «Attiva la tua pasticceria — da dove parti?» con tre percorsi: **Prima ricetta** («So quanto costa una porzione di un mio prodotto»: «Ho già un ricettario →» / «Parto dalla prima ricetta →»), **Prima consegna** (fornitore → ingredienti → primo ricevimento; scorte minime facoltative), **Primo piano** (ricetta → piano completato). Scelto il percorso, la card dice «Prima ricetta — 1 di 2 passi», il traguardo e il prossimo passo; il progresso conta **solo** i passi di quel percorso (non i contatori globali) e la cassa è sempre facoltativa. Il passo-traguardo della prima ricetta è fatto quando esiste una ricetta attiva con costo per porzione calcolabile e porta a «Completa il costo» della prima ricetta incompleta. La scelta è salvata **su questo dispositivo** («Cambia percorso» la azzera); senza scelta, la card sparisce se un percorso qualunque è già completo. Logica pura in `lib/activation.ts`, conteggi in `reporting/repository.getActivationCounts`.
-- **Azioni**: ogni riga è un link all'azione (aprire il piano, ordinare il mancante, confermare, registrare waste). La registrazione invenduto scrive `finished_goods_movements(waste)` via `recordFinishedGoodsWasteAction` con quantità prefillata alla rimanenza e motivi preset.
-- **Cosa succede nel sistema**: sola lettura tranne il waste. Se una query fallisce → banner "alcuni dati non disponibili", il resto resta usabile.
-- **Collegamenti**: è l'hub verso produzione, ordini, magazzino, documenti, lotti.
-- **Esempio reale**: alle 6:30 il titolare apre l'app: "Da fare adesso: ordina 3 ingredienti mancanti" → tap → bozza ordine precompilata; la sera: "Cannoncini: 12 prodotti · 9 venduti · 3 rimasti" → "Registra invenduto" → qty 3 già pronta → conferma.
+1. **Cosa devo fare adesso?** Mostra il problema più urgente tra consegne da controllare, lotti, invii, chiusura e bozze. «E N altre cose» apre **Da confermare → Cose da fare oggi**. «Tutto sotto controllo» appare con l’orario quando tutte le fonti della schermata sono state lette. Una fonte non disponibile appare con il suo nome e l’orario del tentativo.
+2. **Come sta andando.** Venduti, invenduti da scarti registrati e rimasti dal registro del banco di oggi. I rimasti vanno contati al termine del turno. Una fonte illeggibile lascia il riepilogo senza cifre e segnala il guasto.
+3. **Tutto il resto.** Apri il riquadro per Ordini e documenti, Scorte dettagliate e Attività. In **Da confermare → Bozze e dettaglio di oggi** ritrovi la coda di ripresa, i contesti Titolare/Laboratorio/Banco, l’agenda, i KPI, la ricerca e i primi passi. Puoi aprire anche `/dashboard/dettaglio` direttamente.
+
+La nota WhatsApp indica le attività previste per il canale in preparazione. Le operazioni di oggi si svolgono dai percorsi web.
+
+**Esempio.** Il mattino un lotto in scadenza ha priorità su una consegna attesa. Tocca **Vedi i lotti** per controllarlo e **e 1 altra cosa** per trovare la consegna. La sera puoi aprire **Chiudi il banco** e confrontare il registrato con il conteggio.
+
+Al **Banco** trovi Vendita rapida, Ritiri di oggi e Chiusura. Con più prodotti a banco scegli quello da aggiungere nel selettore. I pezzi già aggiunti restano nella vendita fino alla conferma. Le rimanenze per prodotto restano consultabili in Magazzino → Banco. Nella scheda delle scorte trovi saldo e fonte, ultimi movimenti e il gesto di conteggio o rettifica. **Dettaglio e storico** apre lotti, quantità attese ed eventuali fabbisogni separati dal saldo.
 
 ## 2.2 Produzione — `/production`, `/production/new`, `/production/[id]`, `/quick`, `/template`
 

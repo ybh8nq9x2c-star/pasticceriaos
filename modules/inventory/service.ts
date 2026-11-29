@@ -423,6 +423,37 @@ export async function searchStock(raw: unknown): Promise<StockSearchResult> {
   };
 }
 
+/** Prima schermata della scheda: anagrafica, saldo e ultimi movimenti con i loro riferimenti. */
+export async function getStockCard(raw: unknown) {
+  const orgId = await requireOrgId();
+  const { id, kind } = answerTargetSchema.parse(raw);
+  const ingredient = kind === 'materia' ? await repo.getIngredientHead(orgId, id) : null;
+  const recipe = kind === 'finito' ? await repo.getRecipeHead(orgId, id) : null;
+  const head = ingredient ?? recipe;
+  if (!head) return null;
+
+  const [level, ledger] = await Promise.all([
+    soft(ingredient
+      ? repo.getLevelByIngredient(orgId, id).then((row) => ({ quantity: row?.currentQuantity ?? null }))
+      : repo.listFinishedLevelsFor(orgId, [id]).then(([row]) => ({ quantity: row?.currentQuantity ?? null }))),
+    soft(ingredient ? repo.listIngredientLedger(orgId, id, 3) : repo.listFinishedLedger(orgId, id, 3)),
+  ]);
+  const sources = ledger?.length ? await attachSources(ledger) : { rows: [], partial: false };
+  return {
+    name: head.name,
+    unit: ingredient ? ingredient.unit as UnitOfMeasure : null,
+    answer: stockAnswer({
+      readFailed: level === null || ledger === null,
+      currentQuantity: level?.quantity ?? null,
+      hasMovements: (ledger?.length ?? 0) > 0,
+    }),
+    movements: sources.rows,
+    ledgerRead: ledger !== null,
+    provenanceRead: !sources.partial,
+    at: new Date().toISOString(),
+  };
+}
+
 export async function getIngredientAnswer(rawId: unknown, now = new Date()): Promise<IngredientAnswer | null> {
   const orgId = await requireOrgId();
   const { id } = answerTargetSchema.parse({ kind: 'materia', id: rawId });

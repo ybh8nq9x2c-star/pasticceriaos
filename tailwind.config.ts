@@ -39,7 +39,7 @@ const config: Config = {
       fontSize: {
         xs:    ["12px", { lineHeight: "16px", letterSpacing: "0.01em" }],
         sm:    ["13px", { lineHeight: "20px" }],
-        base:  ["14px", { lineHeight: "22px" }],
+        base:  ["17px", { lineHeight: "25px" }],
         md:    ["15px", { lineHeight: "24px" }],
         lg:    ["17px", { lineHeight: "26px", fontWeight: "500" }],
         xl:    ["20px", { lineHeight: "28px", fontWeight: "600" }],
@@ -47,7 +47,7 @@ const config: Config = {
         "3xl": ["30px", { lineHeight: "38px", fontWeight: "700" }],
       },
       fontFamily: {
-        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
+        sans: ["var(--font-sans, system-ui)", "system-ui", "sans-serif"],
         mono: ["var(--font-mono)", "ui-monospace", "monospace"],
       },
       borderRadius: {

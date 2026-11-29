@@ -10,7 +10,10 @@
 //       chiusura banco restano bozze di QUESTO dispositivo, dette come tali.
 // =============================================================================
 
-import { parseDraftStorageKey } from '@/lib/device-draft';
+import {
+  parseDraftStorageKey, parseDraft, isCartDraft, isCounterCloseDraft, isImportDraft,
+  isPlanDraft, isSaleDraft, isMeaningfulCart, isMeaningfulPlan, isMeaningfulSale,
+} from '@/lib/device-draft';
 
 export interface ResumableReceipt {
   id: string;
@@ -234,4 +237,32 @@ export function buildDeviceResumeItems(
     });
   }
   return out.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+}
+
+const DRAFT_VALIDATORS: Record<DeviceDraftKindV7, {
+  is: (value: unknown) => boolean;
+  meaningful?: (value: never) => boolean;
+}> = {
+  sale: { is: isSaleDraft, meaningful: isMeaningfulSale },
+  plan: { is: isPlanDraft, meaningful: isMeaningfulPlan },
+  cart: { is: isCartDraft, meaningful: isMeaningfulCart },
+  'recipe-import': { is: isImportDraft },
+  'counter-close': { is: isCounterCloseDraft },
+};
+
+/** Adattatore del browser. Le regole di validità sono le stesse nella coda e in Come va. */
+export function readDeviceResumeItems(storage: Storage, orgId: string, userId: string | null, now: Date) {
+  const keys: string[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (key) keys.push(key);
+  }
+  return buildDeviceResumeItems(keys, orgId, userId, (key, kind) => {
+    const validator = DRAFT_VALIDATORS[kind];
+    const draft = parseDraft(storage.getItem(key), kind, validator.is as (value: unknown) => value is never, now);
+    if (!draft || (validator.meaningful && !validator.meaningful(draft.data))) return null;
+    const data: unknown = draft.data as unknown;
+    if (kind === 'counter-close' && isCounterCloseDraft(data) && data.day !== dayKey(now)) return null;
+    return { savedAt: draft.savedAt, openRow: draft.openRow };
+  }, now);
 }

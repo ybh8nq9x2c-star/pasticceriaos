@@ -18,49 +18,49 @@
   --color-divider:         rgba(40, 30, 10, 0.06);
 
   /* Testo */
-  --color-text:            #1A1710;
-  --color-text-muted:      #6B6355;
+  --color-text:            #1F2937;
+  --color-text-muted:      #595345;
   /* faint (≈2:1) SOLO per elementi decorativi (icone aria-hidden, separatori,
      chevron): mai per testo informativo, che usa muted (≥4,5:1, UX-24). */
   --color-text-faint:      #B5AFA4;
   --color-text-inverse:    #FAFAF7;
 
-  /* Accent primario — verde bosco professionale */
-  --color-primary:         #2D6A4F;
-  --color-primary-hover:   #1B4332;
-  --color-primary-light:   #D8F3DC;
+  /* Da fare · marrone caldo. La tinta chiara è anche l’intestazione. */
+  --color-primary:         #92400E;
+  --color-primary-hover:   #78350F;
+  --color-primary-light:   #FEF3C7;
   --color-primary-fg:      #FFFFFF;
 
   /* Stato danger */
-  --color-danger:          #C0392B;
-  --color-danger-light:    #FDECEA;
+  --color-danger:          #DC2626;
+  --color-danger-light:    #FFF9F8;
   --color-danger-fg:       #FFFFFF;
 
   /* Stato warning */
-  --color-warning:         #E67E22;
-  --color-warning-light:   #FEF3E2;
+  --color-warning:         #B45309;
+  --color-warning-light:   #FFF7ED;
   --color-warning-fg:      #FFFFFF;
 
   /* Stato success */
-  --color-success:         #27AE60;
-  --color-success-light:   #E8F8EF;
+  --color-success:         #3D6B35;
+  --color-success-light:   #EFF6EB;
   --color-success-fg:      #FFFFFF;
 
   /* Stato info */
-  --color-info:            #2980B9;
-  --color-info-light:      #EBF5FB;
+  --color-info:            #92400E;
+  --color-info-light:      #FEF3C7;
   --color-info-fg:         #FFFFFF;
 
   /* Derivati: testo accessibile su tinte chiare, hover, bordi soft, ring */
-  --color-success-strong:  #1E7E45;
-  --color-warning-strong:  #8A5A14;
-  --color-info-strong:     #1F618D;
-  --color-danger-hover:    #A93226;
-  --color-primary-ring:    rgba(45, 106, 79, 0.30);
-  --color-primary-soft:    rgba(45, 106, 79, 0.35);
+  --color-success-strong:  #3D6B35;
+  --color-warning-strong:  #9A470C;
+  --color-info-strong:     #78350F;
+  --color-danger-hover:    #B91C1C;
+  --color-primary-ring:    rgba(146, 64, 14, 0.30);
+  --color-primary-soft:    rgba(146, 64, 14, 0.35);
   --color-danger-soft:     rgba(192, 57, 43, 0.35);
-  --color-success-soft:    rgba(39, 174, 96, 0.35);
-  --color-warning-soft:    rgba(230, 126, 34, 0.35);
+  --color-success-soft:    rgba(61, 107, 53, 0.35);
+  --color-warning-soft:    rgba(180, 83, 9, 0.35);
   --color-neutral-light:   rgba(40, 30, 10, 0.07);
   --color-bg-glass:        rgba(247, 245, 240, 0.95);
 
@@ -79,8 +79,7 @@
   /* Transizioni */
   --transition: 160ms cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* Font fallback (sovrascritti da next/font su <html>) */
-  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Stack monospaziato delle quantità. Il sans arriva da next/font su <html>. */
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
@@ -93,37 +92,39 @@
   --color-divider:         rgba(255, 255, 255, 0.04);
 
   --color-text:            #E8E3DA;
-  /* UX-24: muted era 3,80:1 su surface (#7A746A). U1 → #958F84; V1 → #A39D92 perché
-     #958F84 restava sotto 4,5:1 su neutral-light (4,19), primary-light/60 (4,39) e
-     primary-light (3,87). Ora ≥4,6:1 su tutte le superfici e tinte scure. */
-  --color-text-muted:      #A39D92;
+  /* Contrasto informativo anche sulle tinte calde del tema scuro. */
+  --color-text-muted:      #B4ADA1;
   --color-text-faint:      #4A4640;
   --color-text-inverse:    #131210;
 
-  --color-primary:         #52B788;
-  --color-primary-hover:   #74C69D;
-  --color-primary-light:   #1B3A2E;
+  --color-primary:         #F5B77F;
+  --color-primary-hover:   #FFD3A8;
+  --color-primary-light:   #382618;
   --color-primary-fg:      #131210;
 
   /* UX-24: danger su surface-2 era 4,31:1 → ora ≥4,9:1 (anche su danger-light). */
-  --color-danger:          #F05A4B;
+  --color-danger:          #FF8176;
   --color-danger-light:    #2D1512;
+  --color-danger-fg:       #131210;
 
-  --color-warning:         #F39C12;
-  --color-warning-light:   #2D2010;
+  --color-warning:         #F5B55E;
+  --color-warning-light:   #372510;
 
-  --color-success:         #2ECC71;
-  --color-success-light:   #122D1E;
+  --color-success:         #9BCD89;
+  --color-success-light:   #233620;
 
-  --color-info:            #3498DB;
-  --color-info-light:      #102030;
+  --color-info:            #F5B77F;
+  --color-info-light:      #382618;
+  --color-warning-fg:      #131210;
+  --color-success-fg:      #131210;
+  --color-info-fg:         #131210;
 
-  --color-success-strong:  #6FDFA0;
-  --color-warning-strong:  #F0B254;
-  --color-info-strong:     #7FC0F0;
+  --color-success-strong:  #B1DEA3;
+  --color-warning-strong:  #FFCA83;
+  --color-info-strong:     #FFD3A8;
   --color-danger-hover:    #FF6B5B;
-  --color-primary-ring:    rgba(82, 183, 136, 0.35);
-  --color-primary-soft:    rgba(82, 183, 136, 0.40);
+  --color-primary-ring:    rgba(245, 183, 127, 0.35);
+  --color-primary-soft:    rgba(245, 183, 127, 0.40);
   --color-danger-soft:     rgba(231, 76, 60, 0.45);
   --color-success-soft:    rgba(46, 204, 113, 0.40);
   --color-warning-soft:    rgba(243, 156, 18, 0.40);
@@ -145,8 +146,9 @@ html[data-theme="dark"] {
 }
 
 body {
-  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
-  font-feature-settings: "cv11" 1, "ss01" 1;
+  font-family: var(--font-sans, system-ui), system-ui, -apple-system, sans-serif;
+  font-size: 17px;
+  line-height: 1.5;
   background: var(--color-bg);
   color: var(--color-text);
   transition: background-color var(--transition), color var(--transition);
@@ -170,7 +172,8 @@ button:focus-visible,
 [tabindex]:focus-visible,
 input:focus-visible,
 select:focus-visible,
-textarea:focus-visible {
+textarea:focus-visible,
+summary:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
@@ -183,6 +186,21 @@ textarea:focus-visible {
   textarea {
     font-size: 16px;
   }
+}
+
+/* Corpi leggibili sulle pagine operative F0b, senza ingrandire il chrome. */
+.f0b-page :is(.text-xs, .f0b-label) { font-size: 15px; line-height: 1.4; }
+.f0b-page :is(.text-sm, .text-base, .text-md) { font-size: 17px; line-height: 1.45; }
+.f0b-page :is(a[href], button:not(:disabled), summary, label:has(input[type="checkbox"]:not(:disabled))) {
+  cursor: pointer;
+}
+
+.f0b-page [data-testid="source-stamp"] a { display: inline-flex; min-height: 44px; align-items: center; }
+.f0b-page .bg-primary-light .text-danger { color: var(--color-danger-hover); }
+
+.cream-heading {
+  background: var(--color-primary-light);
+  color: var(--color-primary-hover);
 }
 
 /* ── Safe area (notch iOS) ────────────────────────────────────────────────── */
