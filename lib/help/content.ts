@@ -260,7 +260,7 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
     blocks: [
       { kind: 'what', lines: [
         'Parti da un ingrediente sotto soglia ("Ordina") o crea l\'ordine. La quantità suggerita è già pronta.',
-        'Dal magazzino, "Ordina tutti i mancanti" crea una bozza per ogni fornitore.',
+        'Dal magazzino, "Prepara le bozze per fornitore" crea una bozza per ogni fornitore con scorte da riordinare.',
       ] },
       { kind: 'system', lines: [
         'L\'ordine passa "inviato" solo se parte davvero. La merce entra a magazzino con il Ricevimento, non con l\'ordine.',

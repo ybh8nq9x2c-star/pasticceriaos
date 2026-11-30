@@ -8,12 +8,11 @@
 
 import { useActionState } from 'react';
 import Link from 'next/link';
-import { ShoppingCart } from 'lucide-react';
 import { IDLE_STATE, type ActionState } from '@/lib/utils';
 import { createDraftsFromLowStockAction } from '@/modules/ordering/actions';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 
-export function BulkDraftOrdersButton({ alertCount }: { alertCount: number }) {
+export function BulkDraftOrdersButton() {
   const bound = (async (_prev: ActionState, _fd: FormData) =>
     createDraftsFromLowStockAction()) as (
     prev: ActionState,
@@ -24,8 +23,8 @@ export function BulkDraftOrdersButton({ alertCount }: { alertCount: number }) {
   if (state.status === 'success') {
     return (
       <div className="text-center">
-        <p className="text-sm font-semibold text-success-strong">✓ {state.message}</p>
-        <Link href="/orders" className="text-sm font-semibold text-primary hover:underline">
+        <p className="text-sm font-semibold text-success-strong">{state.message}</p>
+        <Link href="/orders" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">
           Rivedi e invia le bozze →
         </Link>
       </div>
@@ -35,10 +34,10 @@ export function BulkDraftOrdersButton({ alertCount }: { alertCount: number }) {
   return (
     <div>
       {state.status === 'error' && (
-        <p className="mb-1.5 text-xs text-danger">
+        <p className="mb-1.5 text-xs text-warning-strong">
           {state.error}{' '}
           {/fornitore/i.test(state.error) && (
-            <Link href="/ingredients" className="font-semibold text-primary hover:underline">
+            <Link href="/ingredients" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
               Assegna fornitori →
             </Link>
           )}
@@ -49,8 +48,7 @@ export function BulkDraftOrdersButton({ alertCount }: { alertCount: number }) {
           pendingLabel="Creo le bozze…"
           className="flex items-center justify-center gap-2 h-12 w-full rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover transition-colors"
         >
-          <ShoppingCart size={16} aria-hidden="true" />
-          Ordina tutti i mancanti ({alertCount})
+          Prepara le bozze per fornitore
         </SubmitButton>
       </form>
     </div>

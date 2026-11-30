@@ -2026,3 +2026,76 @@ Atkinson Hyperlegible 400/700, tondo e corsivo, WOFF2 Latin di Fontsource **5.3.
 - **Browser, Come va** · Atkinson caricato e usato a 375/768/1024/1440 px. Corpo 17 px, tre quantità monospaziate a 30 px e nessun overflow del contenuto. Verifica in tema chiaro e scuro. Il primo controllo visivo ha rilevato che la dichiarazione di fallback in `:root` sovrascriveva la variabile di `next/font`. Il fallback ora è risolto al punto d’uso e il test asserisce font effettivo e font caricato.
 - **Copertura** · `today-focus.test.ts` esercita priorità, fusione, orario, fonti indisponibili, distinzione invio manuale e bozze locali. H2c verifica il registro banco indisponibile su Banco, Chiusura e Come va. H2d mantiene la prova in guasto sui piani nel dettaglio V7. La nuova prova revoca la lettura della vista ordini e controlla lo stato parziale di Come va. H9 mantiene le precedenti larghezze e i contesti, mentre il test F0b misura blocchi, azioni, reflow e navigazione da tastiera alle quattro larghezze della specifica.
 - **E2E da zero** · `bash scripts/e2e/local.sh all` con stack isolato, 83 migration, seed sintetico e build di produzione. **98 passati, 0 falliti, 2 skip preesistenti (A8 ed E35)**. Verifica di contrasto statico e prova visiva chiaro/scuro spuntate per Come va. Contrasto statico, tre blocchi al massimo, tetto dei pulsanti/link, fonte, focus e reflow spuntati per Come va, Banco, Chiusura e scheda stock nel test alle quattro larghezze. Le viste di dettaglio mantengono i test V7. Stack e app locali fermati dopo i test.
+
+## F0b-2 · Magazzino essenziale
+
+30 novembre 2026 · Base `17856fe`. Criteri di `DESIGN_MINIMALE.md` §1–2 e §5, `ANALISI_UI_UX_PROFONDA.md` §4 e §6.2.
+
+| Vista | Prima | Dopo |
+|---|---|---|
+| Materie prime | Circa 10 sezioni e 10 tipi di azione tra toolbar, stati, filtri ed elenchi distinti per viewport. Tre letture. | **2 blocchi, 6 tipi di azione, 3 letture**. «Quanto ho?» raccoglie ricerca e riepilogo. «Le scorte» mostra prima i saldi da verificare, poi le scorte da riordinare. Le altre si aprono su richiesta. |
+| Banco | Ricerca, selettore, rimanenze e card separata per i conteggi. Due letture. | **2 blocchi, 5 tipi di azione, 2 letture**. Stesso schema di Materie, con «A banco oggi», schede prodotto e «Chiudi il banco». |
+
+`app/(main)/inventory/page.tsx` passa da **698 a 246 righe**. La mappatura e l’ordinamento puri sono in `lib/inventory-row-state.ts` (47 righe). `components/inventory/InventorySections.tsx` contiene il dettaglio «Contati oggi». Una struttura di righe si impila su telefono e si dispone in colonne da tablet. Le destinazioni e le scritture usano route, action e RPC esistenti.
+
+### Cosa è stato rimosso e dove si trova
+
+| Prima | Adesso |
+|---|---|
+| Scarica per ricetta nella testata | **Operativo → Scarica per ricetta**, accanto a **Produzione**, apre `/production/quick`. |
+| Storico movimenti a fondo pagina | **Operativo → Movimenti** e rimandi dalle schede. |
+| Fascia di KPI | Una riga con totale e conteggi delle eccezioni. |
+| Banner dei saldi negativi | Prime righe della lista, con «Da verificare · sotto zero». |
+| Chip Critici / Attenzione / Tutti | Eccezioni visibili, dettaglio «Mostra tutte le N scorte» per i registrati. |
+| Tre tabelle, barre e percentuali | Un elenco con quantità, unità e un gesto per riga. |
+| Cinque stati a colori | Tre stati testuali. Il motivo indica la soglia o spiega il saldo. |
+| Valore stimato | «Valore magazzino» e composizione per ingrediente in Analisi. |
+| Colonna della soglia | Motivo delle righe da riordinare. |
+| Scorciatoia «Ritiri per giorno» accanto alla ricerca | Rimane nella pagina di ricerca e nei percorsi del Banco. |
+
+### Checklist di pagina
+
+| Verifica | Materie prime | Banco |
+|---|---|---|
+| [x] Due blocchi e un gesto per eccezione | Ricerca e riepilogo, poi scorte. Conteggio o ordine secondo il motivo. «Aggiorna giacenza» apre la scheda con il conteggio esistente. | Ricerca e riepilogo, poi rimanenze. Ogni prodotto apre una scheda. |
+| [x] Tipi di azione | Cerca, toggle, gesto di riga, apertura dei dettagli, movimento manuale, bozze per fornitore. | Cerca, toggle, scheda, chiusura, apertura di «Contati oggi». |
+| [x] Limite delle fonti | Tre: `getInventoryStockFull`, `listOpenOrderLines`, `listTodayCounts('materia')`. | Due: `getTodayFinishedGoodsTheoreticalSummary`, `listTodayCounts('banco')`. |
+| [x] Fonte, orario e guasti | Timbro delle scorte e timbro dei conteggi visibili. Riepilogo assente se manca il saldo. «Atteso non disponibile» se mancano gli ordini. | Timbro del registro del banco e dei conteggi visibili. Riepilogo e righe disponibili dopo una lettura riuscita. |
+| [x] Contrasto e tipografia | Atkinson a 17 px, secondari a 15 px, saldi monospaziati a 30 px. Contrasto riportato sotto. | Stesse misure. |
+| [x] Accessibilità | Controlli da almeno 44 px, focus anche su `summary`, regola globale sul movimento ridotto. | Stesse misure e convenzioni. |
+| [x] Regole e ordine | 10 test unitari sullo stato, lo zero, i disattivati e l’ordine. | Saldi dai movimenti del banco di oggi. |
+
+Il riepilogo conta le righe con saldo leggibile anche quando manca una fonte secondaria. Ogni timbro in errore offre «Riprova» come recupero della lettura. «Contati oggi», «Mostra tutte» e i disattivati usano lo stesso gesto di apertura. Il controllo dei prezzi e la risoluzione dei lotti restano nelle viste esistenti.
+
+### Contrasto statico sRGB
+
+Metodo V1. Per ogni canale normalizzato (c), linearizzazione c/12,92 fino a 0,04045, altrimenti (((c+0,055)/1,055)^2,4). Luminanza (0,2126R+0,7152G+0,0722B). Rapporto ((Lmax+0,05)/(Lmin+0,05)). Coppie dei token di `app/globals.css`, inclusi hover e focus.
+
+| Testo o indicatore / superficie | Chiaro | Scuro |
+|---|---:|---:|
+| Testo / sfondo | 13,47 | 14,65 |
+| Testo / superficie elenco | 14,68 | 12,90 |
+| Testo secondario / sfondo | 7,01 | 8,41 |
+| Testo secondario / superficie elenco | 7,64 | 7,40 |
+| Testo secondario / superficie hover | 6,54 | 8,12 |
+| Titolo / intestazione crema | 8,15 | 10,38 |
+| Primario / crema | 6,37 | 8,20 |
+| Primario / sfondo | 6,51 | 10,66 |
+| Primario / superficie elenco | 7,09 | 9,39 |
+| Primario / superficie hover | 6,06 | 10,30 |
+| Avviso / sfondo | 5,88 | 12,51 |
+| Avviso / superficie elenco | 6,40 | 11,01 |
+| Successo / sfondo | 5,75 | 12,34 |
+| Successo / superficie elenco | 6,26 | 10,87 |
+| Testo del pulsante / primario | 7,09 | 10,66 |
+| Testo del pulsante / primario hover | 9,07 | 13,49 |
+
+### Verifica finale
+
+- **Browser Chromium.** Materie e Banco a **360, 375, 768, 1024 e 1440 px**, in chiaro e scuro. Tutte le 20 combinazioni sono passate: nessuno scroll orizzontale, controlli visibili da almeno 44 px, ricerca a 17 px e quantità a 30 px. I test aprono i conteggi e verificano anche il focus da tastiera sul dettaglio delle scorte.
+- **E2E da zero.** `bash scripts/e2e/local.sh all` su stack locale nuovo, 83 migration, seed sintetico e build di produzione: **103 passati, 0 falliti, 2 skip preesistenti (A8, E35)**. H2e ha revocato e ripristinato in locale la lettura di scorte, ordini e conteggi. H2f ha verificato il prefill della quantità con una soglia positiva. D20 controlla il carico ricevuto in Magazzino, il valore in Analisi e il movimento nello storico. App e stack fermati al termine.
+- **Gate Node 22.** Typecheck, **771 test unitari in 83 file** e build verdi. Lint con **0 errori** e 35 avvisi preesistenti. Il perimetro del commit comprende UI, navigazione, test e manuali. Lockfile invariato e nessuna migration aggiunta.
+
+### Residui
+
+La ricerca è sopra l’elenco. Le scorte registrate e quelle disattivate hanno due dettagli distinti. L’azione in blocco mostra il numero effettivo di bozze a operazione conclusa, perché la procedura esistente raggruppa per fornitore ed esclude le righe senza fornitore. L’etichetta iniziale indica il raggruppamento. Quando il pulsante è visibile, l’azione esistente continua a usare gli alert di riordino e può includere anche saldi negativi con fornitore assegnato. I collegamenti salvati a `?vista=critici` e `?vista=attenzione` aprono la vista standard con tutte le eccezioni. `?vista=tutti` apre anche i registrati.

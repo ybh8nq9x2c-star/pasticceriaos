@@ -51,7 +51,7 @@ Il menu di servizio offre **Guida** (`/help`) e **Operativo** con `/production`,
 | `/documents` | S | `listDocuments` + conteggi stato | — | documents |
 | `/documents/new` | S+C | fornitori/ordini | `createDocumentAction` (upload) | documents |
 | `/documents/[id]` | S+C | `getDocument` + righe + anomalie | `matchDocumentAction`, `resolveAnomalyAction`, `archiveDocumentAction` (MatchPanel) | documents, ordering |
-| `/inventory` | S | `getInventoryStockFull` | — (CTA→ordini/rettifica) | reporting, inventory |
+| `/inventory` | S+C | Materie: `getInventoryStockFull`, `listOpenOrderLines`, `listTodayCounts('materia')`. `?vista=tutti` apre le scorte registrate. `?sezione=banco`: `getTodayFinishedGoodsTheoreticalSummary`, `listTodayCounts('banco')`. | Bozze ordine via `createDraftsFromLowStockAction`; link a movimento, rettifica, ordine e chiusura esistenti | reporting, ordering, inventory |
 | `/inventory/cerca` | S | `searchStock` (Zod `stockSearchSchema`, RLS) | — (form GET) | inventory |
 | `/inventory/scheda/[kind]/[id]` | S | `getIngredientAnswer` / `getFinishedAnswer` | — | inventory, ordering |
 | `/inventory/ritiri` | S | `getPickupSummary` (Zod `isoDateSchema`) | — (form GET) | customers |

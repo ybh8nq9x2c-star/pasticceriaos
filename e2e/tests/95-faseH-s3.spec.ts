@@ -92,6 +92,7 @@ test.describe('H · titolare', () => {
     await page.getByTestId('inventory-section-toggle').getByRole('link', { name: 'Banco' }).click();
     await expect(page).toHaveURL(/sezione=banco/);
     await expect(page.getByTestId('inventory-banco')).toBeVisible();
+    await page.getByTestId('today-counts').locator('summary').click();
     await expect(page.getByTestId('today-counts')).toContainText('chiusura');
     await snap(page, 'H2-magazzino-banco');
   });
@@ -181,7 +182,9 @@ test.describe('H · titolare', () => {
 
     // il banco ha recepito: la rimanenza registrata è scesa e il conteggio compare in «Contati oggi»
     await page.goto('/inventory?sezione=banco');
+    await page.getByTestId('today-counts').locator('summary').click();
     await expect(page.getByTestId('today-counts')).toContainText('Chiusura banco');
+    await expect(page.getByTestId('today-counts').getByText('Chiusura banco', { exact: true }).first()).toBeVisible();
   });
 
   test('H4 · «Da riprendere»: bozza di ricevimento con proprietario e riga aperta, ripresa dalla riga', async ({ page }) => {
@@ -888,7 +891,7 @@ test.describe('H · fonti giù (stack locale)', () => {
   test.use({ storageState: BAKERY_STATE });
   const container = process.env.E2E_LOCAL_DB_CONTAINER;
   const psql = (sql: string) =>
-    execFileSync('docker', ['exec', container!, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-q', '-c', sql]);
+    execFileSync('docker', ['exec', container!, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-qAt', '-c', sql]);
 
   async function withFault(revoke: string, grant: string, body: () => Promise<void>) {
     psql(revoke);
@@ -922,6 +925,82 @@ test.describe('H · fonti giù (stack locale)', () => {
         await expect(page.locator('[data-testid="source-stamp"][data-section="prossima-cosa"]')).toContainText('registro del banco');
       },
     );
+  });
+
+  test('H2e · Magazzino: un errore di lettura resta circoscritto alla sua fonte', async ({ page }) => {
+    test.skip(!container, 'solo con lo stack locale (scripts/e2e/local.sh)');
+    const stamp = (section: string) => page.locator(`[data-testid="source-stamp"][data-section="${section}"]`);
+    const list = page.getByTestId('inventory-block-scorte');
+    const summary = page.getByTestId('inventory-block-quanto-ho');
+
+    await withFault(
+      'revoke select on public.v_inventory_stock_full from authenticated',
+      'grant select on public.v_inventory_stock_full to authenticated',
+      async () => {
+        await page.goto('/inventory');
+        await expect(page.getByTestId('inventory-unavailable')).toBeVisible();
+        await expect(summary).toContainText('Riepilogo non disponibile');
+        await expect(summary.getByRole('search')).toBeVisible();
+        await expect(list).toContainText('Non posso dire quante scorte ci sono');
+        await expect(list.getByText('Nessuna scorta da fare o da verificare')).toHaveCount(0);
+        await expect(list.getByTestId('inventory-row')).toHaveCount(0);
+        await expect(stamp('scorte')).toHaveAttribute('data-state', 'unavailable');
+        await expect(stamp('scorte').getByRole('link', { name: 'Riprova' })).toBeVisible();
+      },
+    );
+
+    await withFault(
+      'revoke select on public.order_line_items from authenticated',
+      'grant select on public.order_line_items to authenticated',
+      async () => {
+        await page.goto('/inventory?vista=tutti');
+        await expect(summary).toContainText(/\d+ ingredienti/);
+        await expect(stamp('scorte')).toHaveAttribute('data-state', 'partial');
+        await expect(list.getByText('Atteso non disponibile').first()).toBeVisible();
+      },
+    );
+
+    await withFault(
+      'revoke select on public.inventory_movements from authenticated',
+      'grant select on public.inventory_movements to authenticated',
+      async () => {
+        await page.goto('/inventory');
+        await expect(stamp('scorte')).toHaveAttribute('data-state', 'ok');
+        await expect(stamp('contati-oggi')).toHaveAttribute('data-state', 'unavailable');
+        await expect(list.getByTestId('today-counts').locator('summary')).toHaveText('Contati oggi · non disponibile');
+      },
+    );
+  });
+
+  test('H2f · Magazzino: sotto una soglia positiva propone il riordino', async ({ page }) => {
+    test.skip(!container, 'solo con lo stack locale (scripts/e2e/local.sh)');
+    const burro = page.getByTestId('inventory-row').filter({ hasText: 'Burro 82% m.g.' });
+    const action = burro.getByTestId('inventory-row-action');
+    await page.goto('/inventory?vista=tutti');
+    await expect(burro).toHaveAttribute('data-state', 'recorded');
+    const id = (await action.getAttribute('href'))?.split('/').at(-1);
+    if (!id || !/^[0-9a-f-]{36}$/.test(id)) throw new Error('Ingrediente del seed non trovato');
+    const where = `where ingredient_product_id = '${id}'`;
+    const [current, originalThreshold] = psql(`select current_quantity, min_threshold from public.inventory_levels ${where}`)
+      .toString().trim().split('|').map(Number);
+    expect(current).toBeGreaterThan(0);
+    expect(Number.isFinite(originalThreshold)).toBe(true);
+
+    psql(`update public.inventory_levels set min_threshold = current_quantity + 1 ${where}`);
+    try {
+      await page.goto('/inventory');
+      await expect(burro).toBeVisible();
+      await expect(burro).toHaveAttribute('data-state', 'to_do');
+      await expect(burro.getByTestId('inventory-row-state')).toHaveText('Da fare');
+      await expect(action).toHaveText('Ordina');
+      await expect(action).toHaveAttribute('href', `/orders/new?ingredient=${id}&qty=${Math.round((current + 2) * 1000) / 1000}`);
+      const rows = page.getByTestId('inventory-row').filter({ visible: true });
+      await expect(rows.first()).toHaveAttribute('data-state', 'to_verify');
+      await expect(rows.last()).toHaveAttribute('data-state', 'to_do');
+      await expect(page.getByRole('button', { name: 'Prepara le bozze per fornitore' })).toBeVisible();
+    } finally {
+      psql(`update public.inventory_levels set min_threshold = ${originalThreshold} ${where}`);
+    }
   });
 
   test('H2d · riepilogo del giorno illeggibile: mai «Crea il piano» né «Pianifica», prossima cosa e sezioni dipendenti dichiarate', async ({ page }) => {

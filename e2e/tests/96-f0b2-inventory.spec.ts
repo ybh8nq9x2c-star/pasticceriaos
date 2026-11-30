@@ -1,0 +1,125 @@
+import { expect, test } from '@playwright/test';
+import { BAKERY_STATE } from '../helpers/accounts';
+import { hasHorizontalOverflow, snap } from '../helpers/audit';
+
+test.use({ storageState: BAKERY_STATE });
+
+const stateOrder = { to_verify: 0, to_do: 1, recorded: 2 } as const;
+const actions = {
+  to_verify: { label: 'Conta e rettifica', href: /^\/ingredients\/[^/#]+#rettifica$/ },
+  to_do: { label: 'Ordina', href: /^\/orders\/new\?ingredient=[^&]+&qty=[\d.]+$/ },
+  recorded: { label: 'Aggiorna giacenza', href: /^\/inventory\/scheda\/materia\/[^/]+$/ },
+} as const;
+
+test('F0b-2 · Materie: eccezioni visibili e scorte registrate in un dettaglio', async ({ page }) => {
+  await page.goto('/inventory');
+  const summary = page.getByTestId('inventory-block-quanto-ho');
+  const list = page.getByTestId('inventory-block-scorte');
+  const all = list.getByTestId('inventory-all-stock');
+  const counts = list.getByTestId('today-counts');
+
+  await expect(summary.getByRole('heading', { name: 'Quanto ho?' })).toBeVisible();
+  await expect(summary).toContainText(/\d+ ingredienti · \d+ da fare · \d+ da verificare/);
+  await expect(list.getByRole('heading', { name: 'Le scorte' })).toBeVisible();
+  await expect(list.getByTestId('source-stamp').and(page.locator('[data-section="scorte"]'))).toBeVisible();
+  await expect(counts.getByTestId('source-stamp').and(page.locator('[data-section="contati-oggi"]'))).toBeVisible();
+  await expect(counts.locator('details')).toHaveJSProperty('open', false);
+  await expect(all).toHaveJSProperty('open', false);
+  await expect(list.locator('[data-state="recorded"][data-testid="inventory-row"]:visible')).toHaveCount(0);
+
+  const disclose = all.locator('summary');
+  await page.keyboard.press('Tab');
+  await disclose.focus();
+  await expect(disclose).toBeFocused();
+  await expect(disclose).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Enter');
+  await expect(all).toHaveJSProperty('open', true);
+
+  const rows = list.getByTestId('inventory-row').filter({ visible: true });
+  const states = await rows.evaluateAll((items) => items.map((row) => row.getAttribute('data-state')));
+  expect(states).toContain('recorded');
+  expect(states).toContain('to_verify');
+  const priorities = states.map((state) => stateOrder[state as keyof typeof stateOrder]);
+  expect(priorities.every(Number.isInteger)).toBe(true);
+  expect(priorities).toEqual([...priorities].sort((a, b) => a - b));
+  for (const [index, state] of states.entries()) {
+    const row = rows.nth(index);
+    const action = row.getByTestId('inventory-row-action');
+    const expected = actions[state as keyof typeof actions];
+    await expect(row.getByRole('link')).toHaveCount(1);
+    await expect(action).toBeVisible();
+    await expect(action).toHaveText(expected.label);
+    await expect(action).toHaveAttribute('href', expected.href);
+  }
+  await expect(list.getByTestId('stock-bar')).toHaveCount(0);
+  // I nomi di catalogo possono contenere «%», per esempio «Burro 82% m.g.».
+  const rowData = list.getByTestId('inventory-row').locator(':scope > :not(:first-child)');
+  expect((await rowData.allTextContents()).join(' ')).not.toContain('%');
+  await expect(list.getByTestId('inventory-row-state').filter({ hasText: /^(Critico|Basso|OK|Esaurito)$/i })).toHaveCount(0);
+  await expect(page.getByText('Su WhatsApp mi scrivi')).toHaveCount(0);
+
+  await page.goto('/inventory?vista=tutti');
+  await expect(all).toHaveJSProperty('open', true);
+  await page.goto('/inventory?vista=critici');
+  await expect(all).toHaveJSProperty('open', false);
+
+  const search = summary.getByRole('search');
+  await search.getByRole('searchbox').fill('Burro');
+  const submitted = page.waitForRequest((request) => request.isNavigationRequest()
+    && request.method() === 'GET' && new URL(request.url()).pathname === '/inventory/cerca');
+  await search.getByRole('button', { name: 'Cerca' }).click();
+  expect(new URL((await submitted).url()).searchParams.get('q')).toBe('Burro');
+  const result = page.getByTestId('stock-search-results').getByRole('link', { name: /Burro/ }).first();
+  const answer = page.getByTestId('stock-answer').filter({ hasText: 'Burro' });
+  await expect(result.or(answer)).toBeVisible();
+});
+
+test('F0b-2 · Banco: rimanenze registrate, schede e chiusura', async ({ page }) => {
+  await page.goto('/inventory');
+  const toggle = page.getByTestId('inventory-section-toggle');
+  await toggle.getByRole('link', { name: 'Banco' }).click();
+  await expect(page).toHaveURL(/\/inventory\?sezione=banco$/);
+  await expect(toggle.getByRole('link', { name: 'Banco' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('inventory-block-quanto-ho')).toContainText(/\d+ prodotti a banco · \d+ con rimanenza/);
+  const list = page.getByTestId('inventory-block-scorte');
+  await expect(list.getByRole('heading', { name: 'A banco oggi' })).toBeVisible();
+  await expect(list.getByTestId('source-stamp').and(page.locator('[data-section="banco"]'))).toBeVisible();
+  await expect(list.getByTestId('source-stamp').and(page.locator('[data-section="contati-oggi"]'))).toBeVisible();
+  await expect(list.getByTestId('today-counts').locator('details')).toHaveJSProperty('open', false);
+  await expect(page.getByRole('link', { name: /Chiudi il banco/ })).toHaveAttribute('href', '/banco/chiusura');
+  const firstRow = list.getByTestId('inventory-row').first();
+  await expect(firstRow.getByTestId('inventory-row-state')).toHaveText('Registrato');
+  await expect(firstRow.getByRole('link')).toHaveCount(1);
+  await expect(firstRow.getByRole('link', { name: 'Apri scheda' })).toHaveAttribute('href', /^\/inventory\/scheda\/finito\//);
+  await toggle.getByRole('link', { name: 'Materie prime' }).click();
+  await expect(page).toHaveURL(/\/inventory$/);
+  await expect(list.getByRole('heading', { name: 'Le scorte' })).toBeVisible();
+});
+
+test('F0b-2 · entrambe le viste leggibili da 360 a 1440 px nei due temi', async ({ page }) => {
+  test.setTimeout(120_000);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    for (const width of [360, 375, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const [section, url] of [['materie', '/inventory?vista=tutti'], ['banco', '/inventory?sezione=banco']] as const) {
+        await page.goto(url);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+        const layout = page.locator('.f0b-page');
+        await expect(layout.getByTestId('inventory-block-scorte')).toBeVisible();
+        await expect(layout.getByTestId('inventory-row').first()).toBeVisible();
+        const counts = layout.getByTestId('today-counts');
+        await counts.locator('summary').click();
+        expect(await hasHorizontalOverflow(page), `${section} · ${width}px · ${colorScheme}`).toBe(false);
+        const undersized = await layout.locator('a, button:not(:disabled), input, summary').filter({ visible: true })
+          .evaluateAll((targets) => targets
+            .filter((el) => el.getBoundingClientRect().height < 44)
+            .map((el) => el.textContent?.trim() || el.getAttribute('name')));
+        expect(undersized, `${section} · ${width}px · ${colorScheme}`).toEqual([]);
+        await expect(layout.getByRole('searchbox')).toHaveCSS('font-size', '17px');
+        await expect(layout.getByTestId('inventory-row').first().locator('.text-3xl')).toHaveCSS('font-size', '30px');
+        if (width === 375 || width === 768) await snap(page, `F0b2-${section}-${width}-${colorScheme}`);
+      }
+    }
+  }
+});

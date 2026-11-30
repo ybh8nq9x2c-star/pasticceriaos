@@ -7,6 +7,7 @@ import { test, expect } from '@playwright/test';
 import { BAKERY_STATE } from '../helpers/accounts';
 import { gotoTimed, loadState, logFinding, note, saveState, snap } from '../helpers/audit';
 import { ensureEmailSupplier, ensureIngredient } from '../helpers/flows';
+import { MARKETPLACE_ORDER_QTY } from '../helpers/dataset';
 
 test.use({ storageState: BAKERY_STATE });
 test.describe.configure({ mode: 'serial' });
@@ -25,10 +26,16 @@ test('D17-19 · ordine consegnato visibile + registra carico a magazzino', async
 });
 
 test('D20 · magazzino: livelli e valore aggiornati', async ({ page }) => {
-  await gotoTimed(page, '/inventory', 'magazzino');
-  await expect(page.getByText(/ingredienti tracciati/)).toBeVisible();
-  await expect(page.getByText('VALORE STIMATO')).toBeVisible();
+  await gotoTimed(page, '/inventory?vista=tutti', 'magazzino');
+  await expect(page.getByTestId('inventory-block-quanto-ho')).toContainText(/\d+ ingredienti/);
+  const burro = page.getByTestId('inventory-row').filter({ hasText: 'Burro 82% m.g.' });
+  await expect(burro).toBeVisible();
+  await expect(burro.locator('.text-3xl')).toHaveText(MARKETPLACE_ORDER_QTY['Burro 82% m.g.']);
+  await expect(burro.getByText('kg', { exact: true })).toBeVisible();
   await snap(page, 'D-magazzino');
+  await page.goto('/analytics');
+  const stockValue = page.getByText('Valore magazzino', { exact: true }).locator('..');
+  await expect(stockValue.getByText(/^\d[\d.]*,\d{2}$/)).toBeVisible();
   await page.goto('/inventory/movements');
   // V1: il tipo del movimento si chiama «Ricevimento» (prima «Carico»/purchase); il filtro «Tipo» ha le
   // stesse parole nelle <option>, quindi si cerca la cella di un movimento visibile.

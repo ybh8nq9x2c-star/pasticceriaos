@@ -76,9 +76,11 @@ test.describe('mobile bakery', () => {
     await expect(operations).toHaveJSProperty('open', false);
     await operations.locator('summary').click();
     await expect(operations.getByRole('link')).toHaveText([
-      'Produzione', 'Vendite', 'Ordini', 'Ricevimenti', 'Documenti',
-      /Magazzino/, 'Ingredienti', 'Fornitori', 'Analytics', 'Attività',
+      'Produzione', 'Scarica per ricetta', 'Vendite', 'Ordini', 'Ricevimenti', 'Documenti',
+      /Magazzino/, 'Movimenti', 'Ingredienti', 'Fornitori', 'Analytics', 'Attività',
     ]);
+    await expect(operations.getByRole('link', { name: 'Scarica per ricetta' })).toHaveAttribute('href', '/production/quick');
+    await expect(operations.getByRole('link', { name: 'Movimenti' })).toHaveAttribute('href', '/inventory/movements');
     await operations.getByRole('link', { name: 'Produzione' }).click();
     await expect(page).toHaveURL(/\/production$/);
     await expect(service).toHaveCount(0);

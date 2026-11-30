@@ -144,3 +144,17 @@ Per modifiche ai write-path, esercita anche `e2e/tests/40-faseD-ricezione.spec.t
   `manual_adjustment` + `waste` con `request_key` (chiusura banco). `service.listTodayCounts('materia' | 'banco')`.
   UI: `components/inventory/InventorySections.tsx`, toggle `/inventory` ↔ `/inventory?sezione=banco`.
 - La scheda risposta dice fonte e orario di ogni lettura (`components/ui/SourceStamp.tsx`, `lib/source-status.ts`).
+
+
+## Magazzino a due blocchi (F0b-2) — presentazione
+
+- `app/(main)/inventory/page.tsx` usa «Quanto ho?» per ricerca e riepilogo e «Le scorte» / «A banco oggi» per l’elenco.
+  Materie usa tre letture: `getInventoryStockFull`, `listOpenOrderLines`, `listTodayCounts('materia')`. Banco usa
+  `getTodayFinishedGoodsTheoreticalSummary` e `listTodayCounts('banco')`. Gli errori di lettura restano espliciti nella fonte interessata.
+- `lib/inventory-row-state.ts` decide lo stato operativo lato server. Saldo negativo → **Da verificare**.
+  Saldo non negativo sotto una soglia positiva → **Da fare**. Le altre righe sono **Registrato**, compreso lo zero
+  con soglia zero. Le eccezioni sono sempre visibili. Le righe registrate si aprono con `?vista=tutti`
+  e i disattivati regolari con giacenza hanno un dettaglio dedicato. Una sola azione per riga.
+- `components/inventory/InventorySections.tsx` tiene il timbro di «Contati oggi» visibile a dettaglio chiuso.
+  «Atteso» mantiene le regole di `lib/fact-state.ts` e resta separato dal saldo. Test in
+  `lib/__tests__/inventory-row-state.test.ts` e `e2e/tests/96-f0b2-inventory.spec.ts`.

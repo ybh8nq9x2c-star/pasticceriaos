@@ -25,6 +25,8 @@ import {
   Receipt,
   Activity,
   Store,
+  Factory,
+  History,
 } from 'lucide-react';
 
 export type NavItem = { href: string; label: string; icon: LucideIcon };
@@ -53,11 +55,13 @@ const customerOperations: NavSection = {
   collapsible: true,
   items: [
     { href: '/production', label: 'Produzione', icon: ChefHat },
+    { href: '/production/quick', label: 'Scarica per ricetta', icon: Factory },
     { href: '/sales', label: 'Vendite', icon: Receipt },
     { href: '/orders', label: 'Ordini', icon: ShoppingCart },
     { href: '/receipts', label: 'Ricevimenti', icon: PackageCheck },
     { href: '/documents', label: 'Documenti', icon: FileText },
     { href: '/inventory', label: 'Magazzino', icon: Warehouse },
+    { href: '/inventory/movements', label: 'Movimenti', icon: History },
     { href: '/ingredients', label: 'Ingredienti', icon: Wheat },
     { href: '/suppliers', label: 'Fornitori', icon: Truck },
     { href: '/analytics', label: 'Analytics', icon: BarChart3 },

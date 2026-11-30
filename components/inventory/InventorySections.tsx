@@ -54,46 +54,50 @@ export function TodayCounts({
   section,
   rows,
   source,
+  retryHref,
 }: {
   section: InventorySection;
   rows: TodayCountRow[] | null;
   source: SectionSource;
+  retryHref: string;
 }) {
   const unit = (u: string) => (u === 'pz' ? 'pz' : (UNIT_SHORT as Record<string, string>)[u] ?? u);
   return (
-    <section aria-labelledby="contati-oggi" data-testid="today-counts" className="rounded-2xl border border-border bg-surface-2 overflow-hidden">
-      <div className="px-4 py-3 border-b border-divider">
-        <h2 id="contati-oggi" className="text-md font-semibold text-ink">Contati oggi</h2>
-        <p className="text-xs text-ink-muted">
+    <div data-testid="today-counts" className="rounded-2xl border border-border bg-surface-2">
+      <details>
+        <summary className="min-h-[44px] rounded-xl px-4 py-2.5 text-sm font-semibold text-primary hover:bg-surface-offset">
+          Contati oggi · {rows === null ? 'non disponibile' : `${rows.length} ${rows.length === 1 ? 'rettifica' : 'rettifiche'}`}
+        </summary>
+        <p className="px-4 py-2 text-xs text-ink-muted">
           {section === 'materie'
             ? 'Rettifiche del giorno: conteggi che hanno portato il registrato a quanto c’era davvero.'
             : 'Rettifiche del giorno al banco e invenduto registrato con la chiusura.'}
         </p>
-      </div>
-      {rows && rows.length === 0 && <p className="px-4 py-4 text-sm text-ink-muted">Nessun conteggio registrato oggi.</p>}
-      {rows && rows.length > 0 && (
-        <ul className="divide-y divide-divider">
-          {rows.map((r) => (
-            <li key={r.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-              <span className="w-12 shrink-0 font-mono text-xs text-ink-muted tnum">{romeTime(r.at)}</span>
-              <Link
-                href={`/inventory/scheda/${section === 'materie' ? 'materia' : 'finito'}/${r.itemId}`}
-                className="min-w-0 flex-1 truncate font-medium text-ink hover:text-primary"
-              >
-                {r.name}
-                <span className="block truncate text-xs font-normal text-ink-muted">
-                  {r.kind === 'chiusura' ? 'Chiusura banco' : 'Rettifica'}
-                  {r.note && r.kind === 'rettifica' ? ` · ${r.note}` : ''}
+        {rows && rows.length === 0 && <p className="px-4 py-4 text-sm text-ink-muted">Nessun conteggio registrato oggi.</p>}
+        {rows && rows.length > 0 && (
+          <ul className="divide-y divide-divider">
+            {rows.map((r) => (
+              <li key={r.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                <span className="shrink-0 font-mono text-xs text-ink-muted tnum">{romeTime(r.at)}</span>
+                <Link
+                  href={`/inventory/scheda/${section === 'materie' ? 'materia' : 'finito'}/${r.itemId}`}
+                  className="flex min-h-[44px] min-w-0 flex-1 flex-col justify-center break-words font-medium text-ink hover:text-primary"
+                >
+                  {r.name}
+                  <span className="block text-xs font-normal text-ink-muted">
+                    {r.kind === 'chiusura' ? 'Chiusura banco' : 'Rettifica'}
+                    {r.note && r.kind === 'rettifica' ? ` · ${r.note}` : ''}
+                  </span>
+                </Link>
+                <span className={cn('font-mono font-semibold tnum whitespace-nowrap', r.delta < 0 ? 'text-warning-strong' : 'text-ink')}>
+                  {r.delta > 0 ? '+' : r.delta < 0 ? '−' : ''}{formatQuantity(Math.abs(r.delta))} {unit(r.unit)}
                 </span>
-              </Link>
-              <span className={cn('font-mono font-semibold tnum whitespace-nowrap', r.delta < 0 ? 'text-danger' : 'text-success-strong')}>
-                {r.delta > 0 ? '+' : '−'}{formatQuantity(Math.abs(r.delta))} {unit(r.unit)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <SourceStamp source={source} retryHref={section === 'banco' ? '/inventory?sezione=banco' : '/inventory'} section="contati-oggi" className="px-4 py-2 border-t border-divider" />
-    </section>
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
+      <SourceStamp source={source} retryHref={retryHref} section="contati-oggi" className="px-4 py-2 border-t border-divider" />
+    </div>
   );
 }
