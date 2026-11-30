@@ -1,307 +1,230 @@
-// =============================================================================
-// app/(main)/recipes/[id]/page.tsx
-// Dettaglio ricetta con FOOD COST REALE — Server Component.
-// Costi da v_recipe_cost_breakdown / v_recipe_costs: prezzo CORRENTE in
-// anagrafica di ogni ingrediente (proiezione del registro prezzi, 069). V4 →
-// ADR 007: ogni riga dichiara il prezzo usato, la sua unità e la sua origine
-// (ultimo evento: fattura, a mano, ricezione ordine, «non registrata») e porta
-// alla scheda ingrediente, dove c'è lo storico dagli eventi.
-// V6: lo stato del costo viene da `modules/reporting/cost-status.ts`: «Costo
-// incompleto: N ingredienti senza prezzo» (mai uno 0 implicito), «margine stimato
-// sugli ingredienti» con le esclusioni, e «Completa il costo →».
-// =============================================================================
-
-import { formatUnitPrice } from '@/lib/price-format';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Factory, Pencil } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { notFound } from 'next/navigation';
-import { getRecipe, getPriceOrigins } from '@/modules/catalog/service';
 import { PriceOriginLine } from '@/components/catalog/PriceOriginLine';
-import { getRecipeCostBreakdown } from '@/modules/reporting/service';
-import {
-  EXCLUDED_COSTS_NOTE,
-  MARGIN_LABEL_TITLE,
-  costStateLabel,
-  recipeCostState,
-} from '@/modules/reporting/cost-status';
-import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
+import { DetailDisclosure } from '@/components/ui/DetailDisclosure';
+import { formatQuantity } from '@/components/ui/QuantityFact';
+import { SourceStamp } from '@/components/ui/SourceStamp';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import type { Recipe } from '@/modules/catalog/types';
+import { formatUnitPrice } from '@/lib/price-format';
+import { sectionSource, settleSources } from '@/lib/source-status';
+import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
+import { getPriceOrigins, getRecipe } from '@/modules/catalog/service';
+import { EXCLUDED_COSTS_NOTE, MARGIN_LABEL_TITLE, costStateLabel, recipeCostState } from '@/modules/reporting/cost-status';
+import { getRecipeCostBreakdown } from '@/modules/reporting/service';
 
 export const metadata: Metadata = { title: 'Ricetta' };
 
-export default async function RecipeDetailPage(props: { params: Promise<{ id: string }> }) {
-  const params = await props.params;
-  let recipe: Recipe;
-  try {
-    recipe = await getRecipe(params.id);
-  } catch {
-    notFound();
+const linkClass = 'inline-flex min-h-[44px] max-w-full items-center font-semibold [overflow-wrap:anywhere] hover:underline';
+const primaryAction = `${linkClass} justify-center rounded-xl bg-primary px-4 py-2 text-center text-sm text-primary-fg hover:bg-primary-hover`;
+const secondaryAction = `${linkClass} justify-center rounded-xl border border-border bg-surface-2 px-4 py-2 text-center text-sm text-ink hover:bg-surface-offset`;
+const largeAmount = 'break-all font-mono text-3xl font-semibold text-ink tnum';
+
+export default async function RecipeDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const recipe = await getRecipe(id).catch(() => notFound());
+  const recipeRead = { label: 'ricetta', ok: true, at: new Date().toISOString() };
+  const recipeHref = `/recipes/${recipe.id}`;
+  const costHref = `${recipeHref}/costo`;
+  const editHref = `${recipeHref}/edit`;
+
+  const { values: { breakdown }, reads: { breakdown: breakdownRead } } = await settleSources(
+    { breakdown: getRecipeCostBreakdown(recipe.id) },
+    { breakdown: 'prezzi e costi degli ingredienti' },
+  );
+  const pricedIds = [...new Set(breakdown?.filter((line) => line.unitPrice !== null).map((line) => line.ingredientProductId))];
+  const originResult = pricedIds.length > 0 ? await settleSources(
+    { origins: getPriceOrigins(pricedIds) },
+    { origins: 'registro prezzi' },
+  ) : null;
+  const origins = originResult?.values.origins;
+  const compositionReads = [breakdownRead];
+  if (originResult) {
+    const read = originResult.reads.origins;
+    // Il servizio può restituire "unavailable" sulle singole righe senza lanciare.
+    compositionReads.push({
+      ...read,
+      ok: read.ok && pricedIds.every((productId) => {
+        const origin = origins?.get(productId);
+        return origin !== undefined && origin.kind !== 'unavailable' && origin.kind !== 'missing';
+      }),
+    });
   }
 
-  const breakdown = await getRecipeCostBreakdown(recipe.id);
-  // V4: origine del prezzo per riga; se la lettura fallisce, la colonna lo dice.
-  const origins = await getPriceOrigins(breakdown.map((l) => l.ingredientProductId)).catch(() => null);
-
-  const pricedTotal = breakdown.reduce((sum, l) => sum + (l.lineCost ?? 0), 0);
-  const unpricedLines = breakdown.filter((l) => l.lineCost === null);
-  const costState = recipeCostState({
+  const costState = breakdown && recipeCostState({
     basePortions: recipe.basePortions,
     sellPricePerPortion: recipe.sellPricePerPortion,
     lines: breakdown,
   });
-  const costHref = `/recipes/${recipe.id}/costo`;
+  const pricedLines = breakdown?.filter((line) => line.lineCost !== null) ?? [];
+  const pricedTotal = pricedLines.length > 0 ? pricedLines.reduce((sum, line) => sum + (line.lineCost ?? 0), 0) : null;
+  const partialTotal = breakdown && pricedLines.length < breakdown.length;
+  const incompatible = breakdown?.some((line) => line.unitPrice !== null && line.lineCost === null);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto">
-      {/* Breadcrumb */}
-      <div className="mb-6">
-        <Link href="/recipes" className="text-sm text-ink-muted hover:text-ink transition-colors">
-          ← Ricette
+    <div className="f0b-page mx-auto max-w-4xl space-y-6 p-4 sm:p-6 lg:p-8">
+      <header className="cream-heading space-y-2 rounded-2xl p-4 sm:p-5">
+        <Link href="/recipes" className={`${linkClass} gap-2 text-sm`}>
+          <ArrowLeft size={16} aria-hidden="true" /> Ricette
         </Link>
-        <div className="flex items-start gap-3 mt-3">
-          <span className="text-4xl leading-none">{recipe.emoji ?? '📖'}</span>
-          <div>
-            <h1 className="text-3xl font-bold text-ink">{recipe.name}</h1>
-            {recipe.category && (
-              <p className="text-sm text-ink-muted mt-0.5">{recipe.category}</p>
-            )}
-          </div>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <h1 className="min-w-0 break-words text-3xl font-bold">{recipe.name}</h1>
+          <StatusBadge label={recipe.isActive ? 'Attiva' : 'Inattiva'} variant={recipe.isActive ? 'green' : 'gray'} />
         </div>
-      </div>
+        {recipe.category && <p className="break-words text-sm">{recipe.category}</p>}
+      </header>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Colonna principale: ingredienti + costi */}
-        <div className="lg:col-span-2 space-y-6">
-          <div className="bg-surface-2 rounded-2xl border border-border p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-bold text-ink">
-                Ingredienti e costi
-                <span className="ml-2 text-xs font-sans font-normal text-ink-muted">
-                  per {recipe.basePortions} {recipe.basePortions === 1 ? 'porzione' : 'porzioni'}
-                </span>
-              </h2>
-            </div>
-
-            <p className="-mt-2 mb-4 text-xs text-ink-muted" data-testid="recipe-cost-basis">
-              Costo = quantità × prezzo corrente in anagrafica, convertito nell&apos;unità del prezzo. Periodo: oggi (non è
-              una media storica). Apri un ingrediente per vedere da dove viene il suo prezzo.
-            </p>
-
-            {breakdown.length === 0 ? (
-              <p className="text-sm text-ink-muted">Nessun ingrediente aggiunto.</p>
-            ) : (
-              <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-xs text-ink-muted border-b border-divider">
-                    <th className="text-left pb-2 font-semibold uppercase tracking-wide">Ingrediente</th>
-                    <th className="text-right pb-2 font-semibold pr-2 uppercase tracking-wide">Quantità</th>
-                    <th className="text-right pb-2 font-semibold pr-2 uppercase tracking-wide">Costo</th>
-                    <th className="text-right pb-2 font-semibold uppercase tracking-wide">Incidenza</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-divider">
-                  {breakdown.map((line) => (
-                    <tr key={line.recipeIngredientId}>
-                      <td className="py-3 text-ink">
-                        <Link href={`/ingredients/${line.ingredientProductId}#prezzo`} className="font-medium hover:text-primary hover:underline">
-                          {line.ingredientName}
-                        </Link>
-                        {line.unitPrice !== null && (
-                          <span className="block text-xs text-ink-muted font-mono">
-                            {formatUnitPrice(line.unitPrice, line.priceUnit)}
-                          </span>
-                        )}
-                        {line.unitPrice !== null && (origins?.get(line.ingredientProductId)
-                          ? <PriceOriginLine origin={origins.get(line.ingredientProductId)!} compact className="mt-0.5" />
-                          : <span className="block text-xs text-warning-strong">origine del prezzo non disponibile</span>)}
-                        {line.lineCost === null && (
-                          <Link
-                            href={line.unitPrice === null ? costHref : `/recipes/${recipe.id}/edit`}
-                            className="block text-xs text-warning-strong hover:underline"
-                            data-testid="recipe-line-missing-price"
-                          >
-                            {line.unitPrice === null
-                              ? 'Prezzo da inserire — completa il costo →'
-                              : `unità non convertibile (${UNIT_SHORT[line.unit]} → ${UNIT_SHORT[line.priceUnit]}) — correggi la ricetta →`}
-                          </Link>
-                        )}
-                      </td>
-                      <td className="py-3 text-right pr-2 font-mono text-ink whitespace-nowrap">
-                        {line.quantity % 1 === 0 ? line.quantity : line.quantity.toFixed(2)}{' '}
-                        <span className="text-xs text-ink-muted font-sans">{UNIT_SHORT[line.unit]}</span>
-                      </td>
-                      <td className="py-3 text-right pr-2 font-mono text-ink whitespace-nowrap">
-                        {line.lineCost !== null ? `€${formatCurrency(line.lineCost)}` : '—'}
-                      </td>
-                      <td className="py-3 text-right">
-                        {line.lineCost !== null && pricedTotal > 0 ? (
-                          <div className="flex items-center justify-end gap-2">
-                            <div className="w-14 h-1.5 bg-surface-offset rounded-full overflow-hidden">
-                              <div
-                                className="h-full bg-primary rounded-full"
-                                style={{ width: `${Math.round((line.lineCost / pricedTotal) * 100)}%` }}
-                              />
-                            </div>
-                            <span className="font-mono text-xs text-ink-muted w-9 text-right">
-                              {Math.round((line.lineCost / pricedTotal) * 100)}%
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-ink-muted">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                {pricedTotal > 0 && (
-                  <tfoot>
-                    <tr className="border-t border-border">
-                      <td className="pt-3 text-sm font-semibold text-ink-muted">
-                        Totale batch{unpricedLines.length > 0 ? ' (parziale)' : ''}
-                      </td>
-                      <td />
-                      <td className="pt-3 text-right pr-2 font-mono font-bold text-ink">
-                        €{formatCurrency(pricedTotal)}
-                      </td>
-                      <td />
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
-              </div>
-            )}
-          </div>
-
-          {recipe.notes && (
-            <div className="bg-surface-2 rounded-2xl border border-border p-6">
-              <h2 className="text-base font-bold text-ink mb-2">Note</h2>
-              <p className="text-sm text-ink whitespace-pre-wrap">{recipe.notes}</p>
-            </div>
-          )}
-        </div>
-
-        {/* Colonna laterale: food cost + info */}
-        <div className="space-y-4">
-          {/* Food cost card (V6: stato dichiarato, margine stimato, esclusioni) */}
-          <div className="bg-surface-2 rounded-2xl border border-border p-5 text-ink" data-testid="recipe-cost-card" data-cost-state={costState.kind}>
-            <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
-              Costo ingredienti
-            </h2>
-            {costState.kind === 'complete' ? (
+      <section data-testid="recipe-block-costo" aria-labelledby="recipe-cost" className="space-y-3">
+        <h2 id="recipe-cost" className="text-xl font-semibold text-ink">Il costo</h2>
+        <div data-testid="recipe-cost-card" data-cost-state={costState?.kind ?? 'unavailable'}
+          className="space-y-4 rounded-2xl border border-border bg-surface-2 p-4 sm:p-5">
+          {!costState ? <p className="text-sm font-semibold text-warning-strong">Non posso dire quanto costa.</p>
+            : costState.kind === 'complete' ? (
               <>
-                <p className="text-3xl font-bold leading-none tnum" data-testid="recipe-cost-per-portion">
+                <p data-testid="recipe-cost-per-portion" className={largeAmount}>
                   €{formatCurrency(costState.costPerPortion)}
-                  <span className="text-sm font-sans font-normal text-ink-muted"> /porzione</span>
+                  <span className="ml-1 font-sans text-sm font-normal text-ink-muted">per porzione</span>
                 </p>
-                <dl className="mt-4 space-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <dt className="text-ink-muted">Ricetta intera</dt>
-                    <dd className="font-mono">€{formatCurrency(costState.batchCost)}</dd>
-                  </div>
-                  {costState.marginPct !== null && costState.sellPricePerPortion !== null ? (
-                    <>
-                      <div className="flex justify-between">
-                        <dt className="text-ink-muted">Prezzo vendita</dt>
-                        <dd className="font-mono">€{formatCurrency(costState.sellPricePerPortion)}/porz.</dd>
-                      </div>
-                      <div className="flex justify-between items-center gap-3 pt-2 border-t border-divider" data-testid="recipe-margin">
-                        <dt className="text-ink-muted">{MARGIN_LABEL_TITLE}</dt>
-                        <dd className={`font-bold shrink-0 ${
-                          costState.marginPct >= 60 ? 'text-success-strong' :
-                          costState.marginPct >= 30 ? 'text-warning-strong' : 'text-danger'
-                        }`}>
-                          {costState.marginPct.toLocaleString('it-IT')}%
-                        </dd>
-                      </div>
-                      <div className="flex justify-between">
-                        <dt className="text-ink-muted">Differenza/porzione</dt>
-                        <dd className="font-mono">€{formatCurrency(costState.marginPerPortion ?? 0)}</dd>
-                      </div>
-                    </>
-                  ) : (
-                    <p className="text-xs text-ink-muted pt-2 border-t border-divider">
-                      Manca il prezzo di vendita per stimare il margine.{' '}
-                      <Link href={costHref} className="font-semibold text-primary hover:underline">Imposta il prezzo di vendita →</Link>
-                    </p>
-                  )}
-                </dl>
-                <p className="mt-3 text-xs text-ink-muted" data-testid="recipe-cost-exclusions">
-                  Margine stimato sugli ingredienti: {EXCLUDED_COSTS_NOTE}.
+                {costState.marginPct !== null && costState.sellPricePerPortion !== null && costState.marginPerPortion !== null ? (
+                  <dl className="grid gap-3 border-t border-divider pt-3 sm:grid-cols-3">
+                    <div className="min-w-0">
+                      <dt className="text-xs text-ink-muted">Prezzo di vendita</dt>
+                      <dd className="break-all font-mono text-sm font-semibold text-ink tnum">€{formatCurrency(costState.sellPricePerPortion)}/porz.</dd>
+                    </div>
+                    <div data-testid="recipe-margin" className="min-w-0">
+                      <dt className="text-xs text-ink-muted">{MARGIN_LABEL_TITLE}</dt>
+                      <dd className={`break-all font-mono text-sm font-semibold tnum ${costState.marginPct >= 60 ? 'text-success-strong'
+                        : costState.marginPct >= 30 ? 'text-warning-strong' : 'text-danger-hover'}`}>
+                        {formatQuantity(costState.marginPct)}%
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-xs text-ink-muted">Differenza per porzione</dt>
+                      <dd className="break-all font-mono text-sm font-semibold text-ink tnum">€{formatCurrency(costState.marginPerPortion)}</dd>
+                    </div>
+                  </dl>
+                ) : (
+                  <p className="text-xs text-ink-muted">Serve il prezzo di vendita per stimare il margine.</p>
+                )}
+                <p className="text-xs text-ink-muted" data-testid="recipe-cost-exclusions">
+                  {MARGIN_LABEL_TITLE} · {EXCLUDED_COSTS_NOTE}.
                 </p>
               </>
             ) : (
-              <div>
-                <p className="text-sm font-bold text-warning-strong" data-testid="recipe-cost-incomplete">
-                  {costStateLabel(costState)}
-                </p>
-                <p className="text-xs text-ink-muted mt-2">
-                  Il costo per porzione si calcola quando ogni ingrediente ha un prezzo e la resa è indicata: non mostriamo
-                  una cifra parziale come se fosse il costo.
-                </p>
-                {costState.kind === 'incomplete' && pricedTotal > 0 && (
-                  <p className="text-xs text-ink-muted mt-2">
-                    Somma dei soli ingredienti con prezzo: <span className="font-mono">€{formatCurrency(pricedTotal)}</span>{' '}
-                    ({breakdown.length - unpricedLines.length} di {breakdown.length} righe)
-                  </p>
-                )}
-                {costState.kind !== 'empty' && (
-                  <Link
-                    href={costHref}
-                    className="mt-3 flex items-center justify-center min-h-[44px] rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover"
-                    data-testid="recipe-complete-cost"
-                  >
-                    Completa il costo →
-                  </Link>
-                )}
-              </div>
+              <p className="text-sm font-semibold text-warning-strong" data-testid="recipe-cost-incomplete">{costStateLabel(costState)}</p>
             )}
-          </div>
 
-          <div className="bg-surface-2 rounded-2xl border border-border p-5">
-            <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
-              Info ricetta
-            </h2>
-            <dl className="space-y-3 text-sm">
-              <div>
-                <dt className="text-ink-muted text-xs">Porzioni base</dt>
-                <dd className="font-mono font-medium text-ink">{recipe.basePortions}</dd>
-              </div>
-              <div>
-                <dt className="text-ink-muted text-xs">Ingredienti</dt>
-                <dd className="font-mono font-medium text-ink">{recipe.ingredients.length}</dd>
-              </div>
-              <div>
-                <dt className="text-ink-muted text-xs">Stato</dt>
-                <dd className="mt-1">
-                  <StatusBadge
-                    label={recipe.isActive ? 'Attiva' : 'Inattiva'}
-                    variant={recipe.isActive ? 'green' : 'gray'}
-                  />
-                </dd>
-              </div>
-            </dl>
-          </div>
-
-          {recipe.ingredients.length > 0 && (
-            <Link
-              href={`/production/quick?recipe=${recipe.id}`}
-              className="block w-full py-3 text-center bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
-            >
-              <Factory size={16} className="inline-block mr-1.5 -mt-0.5" aria-hidden="true" /> Segna prodotto (scarica magazzino)
-            </Link>
+          {pricedTotal !== null && (
+            <div className="space-y-1 border-t border-divider pt-3">
+              <p className="text-xs font-semibold text-ink-muted">Totale batch{partialTotal ? ' (parziale)' : ''}</p>
+              <p data-testid="recipe-batch-total" className={largeAmount}>€{formatCurrency(pricedTotal)}</p>
+              {partialTotal ? (
+                <p className="text-xs text-ink-muted">
+                  {incompatible ? 'Somma dei soli ingredienti con costo calcolabile' : 'Somma dei soli ingredienti con prezzo'}
+                  {' '}({pricedLines.length} di {breakdown.length} righe)
+                </p>
+              ) : <p className="text-xs text-ink-muted">Ricetta intera</p>}
+            </div>
           )}
-
-          <Link
-            href={`/recipes/${recipe.id}/edit`}
-            className="block w-full py-3 text-center bg-surface-2 text-ink border border-border rounded-xl text-sm font-semibold hover:bg-surface-offset transition-colors"
-          >
-            <Pencil size={15} className="inline-block mr-1.5 -mt-0.5" aria-hidden="true" /> Modifica ricetta
-          </Link>
+          <p className="text-xs text-ink-muted">Fonti · ricetta e prezzi correnti in anagrafica</p>
+          <SourceStamp section="costo-ricetta" source={sectionSource([recipeRead, breakdownRead])} retryHref={recipeHref} />
         </div>
-      </div>
+
+        <div className="flex flex-wrap gap-2">
+          {costState && costState.kind !== 'empty' && (
+            costState.kind !== 'complete' ? (
+              <Link href={costHref} className={primaryAction} data-testid="recipe-complete-cost">Completa il costo →</Link>
+            ) : costState.marginPct === null && (
+              <Link href={costHref} className={primaryAction}>Imposta il prezzo di vendita →</Link>
+            )
+          )}
+          <Link href={editHref} className={secondaryAction}>Modifica ricetta</Link>
+          {recipe.ingredients.length > 0 && (
+            <Link href={`/production/quick?recipe=${recipe.id}`} className={secondaryAction}>Segna prodotto (scarica magazzino)</Link>
+          )}
+        </div>
+      </section>
+
+      <section data-testid="recipe-block-composizione" aria-labelledby="recipe-composition" className="space-y-3">
+        <h2 id="recipe-composition" className="text-xl font-semibold text-ink">Composizione</h2>
+        <p className="text-xs text-ink-muted" data-testid="recipe-cost-basis">
+          Costo = quantità × prezzo corrente in anagrafica, convertito nell&apos;unità del prezzo. Periodo: oggi (non è
+          una media storica). Apri un ingrediente per vedere da dove viene il suo prezzo.
+        </p>
+        <p className="text-xs text-ink-muted">Fonti · quantità in ricetta, prezzi in anagrafica e registro prezzi</p>
+        <SourceStamp section="composizione-ricetta" source={sectionSource(compositionReads)} retryHref={recipeHref} />
+
+        {!breakdown ? <p className="text-sm text-warning-strong">La composizione dei costi non è disponibile.</p>
+          : breakdown.length === 0 ? <p className="text-sm text-ink-muted">Nessun ingrediente aggiunto.</p>
+          : (
+            <ul className="divide-y divide-divider rounded-2xl border border-border bg-surface-2">
+              {breakdown.map((line) => {
+                const origin = origins?.get(line.ingredientProductId);
+                return (
+                  <li key={line.recipeIngredientId} data-testid="recipe-composition-row"
+                    className="grid min-w-0 gap-2 p-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] md:gap-x-4">
+                    <div className="min-w-0">
+                      <Link href={`/ingredients/${line.ingredientProductId}#prezzo`} className={`${linkClass} text-sm text-primary`}>
+                        {line.ingredientName}
+                      </Link>
+                      {line.unitPrice !== null && (
+                        <>
+                          <p className="break-words font-mono text-xs text-ink-muted tnum">{formatUnitPrice(line.unitPrice, line.priceUnit)}</p>
+                          {origin && origin.kind !== 'missing' ? (
+                            <PriceOriginLine origin={origin} compact
+                              className="mt-1 [overflow-wrap:anywhere] [&_a]:inline-flex [&_a]:min-h-[44px] [&_a]:items-center" />
+                          ) : <p className="text-xs text-warning-strong">Origine del prezzo non disponibile</p>}
+                        </>
+                      )}
+                      {line.lineCost === null && (
+                        <Link href={line.unitPrice === null ? costHref : editHref}
+                          className={`${linkClass} text-xs text-warning-strong`} data-testid="recipe-line-missing-price">
+                          {line.unitPrice === null ? 'Prezzo da inserire — completa il costo →'
+                            : `Unità non convertibile (${UNIT_SHORT[line.unit]} → ${UNIT_SHORT[line.priceUnit]}) — correggi la ricetta →`}
+                        </Link>
+                      )}
+                    </div>
+                    <p className="break-words text-xs text-ink-muted">
+                      Quantità <strong className="font-mono font-semibold text-ink tnum">{formatQuantity(line.quantity)}&nbsp;{UNIT_SHORT[line.unit]}</strong>
+                    </p>
+                    <p className="break-words text-xs text-ink-muted">
+                      Costo <strong className="font-mono font-semibold text-ink tnum">{line.lineCost !== null ? `€${formatCurrency(line.lineCost)}` : '—'}</strong>
+                    </p>
+                    {line.lineCost !== null && pricedTotal !== null && pricedTotal > 0 && (
+                      <p className="text-xs text-ink-muted">
+                        Incidenza <strong className="font-mono font-semibold text-ink tnum">{Math.round(100 * line.lineCost / pricedTotal)}%</strong>
+                        {partialTotal ? ' sul subtotale' : ''}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+      </section>
+
+      <DetailDisclosure label="Dettaglio" testId="recipe-block-dettaglio">
+        <DetailDisclosure label="Info ricetta">
+          <dl className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <dt className="text-xs text-ink-muted">Porzioni base</dt>
+              <dd className="font-mono text-sm font-semibold text-ink tnum">{formatQuantity(recipe.basePortions)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-ink-muted">Ingredienti</dt>
+              <dd className="font-mono text-sm font-semibold text-ink tnum">{formatQuantity(recipe.ingredients.length)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-ink-muted">Stato</dt>
+              <dd className="text-sm font-semibold text-ink">{recipe.isActive ? 'Attiva' : 'Inattiva'}</dd>
+            </div>
+          </dl>
+          <p className="text-xs text-ink-muted">Fonte · ricetta</p>
+          <SourceStamp section="dettaglio-ricetta" source={sectionSource([recipeRead])} />
+        </DetailDisclosure>
+        {recipe.notes && <p className="break-words whitespace-pre-wrap text-sm text-ink"><strong>Note</strong> · {recipe.notes}</p>}
+      </DetailDisclosure>
     </div>
   );
 }

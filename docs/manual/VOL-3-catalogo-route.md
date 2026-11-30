@@ -36,7 +36,7 @@ Il menu di servizio offre **Guida** (`/help`) e **Operativo** con `/production`,
 | `/customers/new` | S+C | ricette per le righe | `createCustomerOrderAction` | customers, catalog |
 | `/recipes` | S | `listRecipes` | — | catalog |
 | `/recipes/new` | S+C | `listIngredients` | `createRecipeAction` (V6: redirect a `/recipes/[id]/costo?flash=Ricetta creata`) | catalog |
-| `/recipes/[id]` | S | `getRecipe` + food cost breakdown | `deactivateRecipeAction` | catalog, reporting |
+| `/recipes/[id]` | S | `getRecipe`, `getRecipeCostBreakdown`, `getPriceOrigins`. Costo, Composizione e Dettaglio. Origini dove il prezzo è noto. | — | catalog, reporting |
 | `/recipes/[id]/costo` | S+C | `getRecipe` + `getRecipeCostBreakdown` + `getPriceOrigins` → `recipeCostState` (V6) | `completeRecipeCostAction` (payload JSON: `prices[]`, `basePortions?`, `sellPricePerPortion?`) | catalog, reporting |
 | `/recipes/[id]/edit` | S+C | ricetta+ingredienti via props | `updateRecipeAction` | catalog |
 | `/recipes/import` | S+C | — (upload) | actions del modulo recipe-import (parse/commit) | recipe-import, catalog |

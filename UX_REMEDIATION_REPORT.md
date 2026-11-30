@@ -2237,3 +2237,74 @@ Metodo V1. Ogni canale normalizzato è linearizzato con `c/12,92` fino a 0,04045
 ### Residui
 
 La voce «Analytics» del menu Operativo apre la pagina «Analisi». La spesa mensile mostra i mesi restituiti dalla fonte, senza interpolare mesi vuoti. «Spesa dell’ultimo mese» espone il mese a cui è attribuita la spesa. La quota nella classifica per scorte ha per base le sole scorte a valore positivo. Il totale di magazzino continua a usare il valore netto dei saldi valorizzati. La distribuzione riporta i livelli della vista di stock, mentre la riga delle scorte da riordinare usa la regola operativa del Magazzino.
+
+## F0b-5 · Ricetta essenziale
+
+30 novembre 2026 · Base `82b456e`. La scheda apre con il costo e mostra come si forma.
+
+| Prima | Dopo |
+|---|---|
+| 7 sezioni tra intestazione, tabella, colonne e azioni. Pagina da 307 righe. | **3 blocchi** in 230 righe. «Il costo», «Composizione» e «Dettaglio». |
+| Costo in una card laterale e azioni sparse. | **6 tipi di azione**. Completa il costo o imposta il prezzo di vendita, modifica, segna prodotto, apri la riga ingrediente e la relativa provenienza, correggi l’unità, apri il dettaglio. I primi tre gesti sono accanto al costo. |
+| Un guasto del calcolo ingredienti mandava la scheda all’error boundary. | **3 fonti esistenti**. Ricetta, calcolo ingredienti e registro prezzi. Il registro viene letto per gli ingredienti con un prezzo. Un guasto del calcolo mostra «Non posso dire quanto costa». Un guasto del registro lascia costo e quantità leggibili e segnala le origini mancanti sulle righe. |
+
+### Cosa è cambiato
+
+| Contenuto | Dove si trova |
+|---|---|
+| Card del costo | Primo blocco, con costo per porzione a 30 px, totale batch, margine stimato e relative esclusioni. I calcoli riusano `recipeCostState` e le diciture di `costStateLabel`. |
+| Tabella degli ingredienti | Elenco impilabile con quantità, costo e link al prezzo dell’ingrediente. La provenienza usa `PriceOriginLine` compatto, compresi i link al documento o all’ordine quando disponibili. |
+| Barretta di incidenza | Percentuale testuale. Con costo incompleto, l’incidenza usa il subtotale delle righe calcolabili e lo dichiara accanto al numero. |
+| Emoji nell’intestazione | Nome, categoria e stato testuale Attiva o Inattiva. |
+| Info ricetta e note | «Dettaglio» chiuso di default. |
+
+I timbri `costo-ricetta` e `composizione-ricetta` espongono lo stato e l’ora delle rispettive fonti. `dettaglio-ricetta` usa l’ora della lettura della ricetta. «Riprova» ricarica la scheda in caso di errore.
+
+### Contrasto statico sRGB
+
+Metodo V1. Ogni canale normalizzato è linearizzato con `c/12,92` fino a 0,04045 e `((c+0,055)/1,055)^2,4` oltre. Luminanza `0,2126R+0,7152G+0,0722B`. Rapporto `(Lmax+0,05)/(Lmin+0,05)`. I valori usano i token di `app/globals.css`.
+
+| Testo o indicatore / superficie | Chiaro | Scuro |
+|---|---:|---:|
+| Intestazione e ritorno / crema | 8,15 | 10,38 |
+| Testo / sfondo | 13,47 | 14,65 |
+| Testo / card | 14,68 | 12,90 |
+| Testo / azione secondaria al passaggio | 12,56 | 14,15 |
+| Secondario / sfondo | 7,01 | 8,41 |
+| Secondario / card | 7,64 | 7,40 |
+| Secondario e badge inattivo / superficie al passaggio | 6,54 | 8,12 |
+| Primario e focus / sfondo | 6,51 | 10,66 |
+| Primario e focus / card | 7,09 | 9,39 |
+| Primario e focus / superficie al passaggio | 6,06 | 10,30 |
+| Focus / crema | 6,37 | 8,20 |
+| Testo azione primaria / primario | 7,09 | 10,66 |
+| Testo azione primaria / primario al passaggio | 9,07 | 13,49 |
+| Avviso o margine intermedio / card | 6,40 | 11,01 |
+| Avviso / sfondo | 5,88 | 12,51 |
+| Margine basso / card | 6,47 | 5,89 |
+| Margine alto / card | 6,26 | 10,87 |
+| Stato Attiva / tinta successo | 5,68 | 8,55 |
+
+### Verifica finale
+
+- **Browser Chromium.** Scheda a 360, 375, 768, 1024 e 1440 px nei due temi. Tutte le 10 combinazioni con composizione leggibile, Dettaglio aperto durante la misura, corpo a 17 px, costo a 30 px, tocchi da almeno 44 px e nessuno scroll orizzontale. Focus visibile e apertura del Dettaglio da tastiera verificati.
+- **E2E da zero.** `bash scripts/e2e/local.sh all` con 83 migration applicate, dati sintetici e build di produzione. **116 passati, 0 falliti, 2 skip preesistenti (A8 ed E35)**. A6, A7, E34 e i quattro nuovi casi verdi. Le revoche di lettura della vista del calcolo e del registro sono state applicate separatamente e ripristinate a fine test. App e stack locali fermati.
+- **Gate Node 22.** Typecheck, **777 test unitari in 84 file** e build verdi. Lint con **0 errori** e 35 avvisi preesistenti. Il subtotale e la sua qualifica sono verificati con una ricetta sintetica dal costo incompleto. Manifest e lockfile invariati.
+
+### Residui
+
+Il registro prezzi mantiene il limite esistente di 200 ingredienti per chiamata. Se gli eventi non si leggono, gli importi provengono comunque dal calcolo con i prezzi in anagrafica. Il totale parziale e le sue quote descrivono soltanto le righe con costo calcolabile.
+
+## Chiusura F0b
+
+F0 ha introdotto la navigazione compatta. F0b ha applicato la stessa gerarchia alle cinque tappe della consultazione e del lavoro operativo.
+
+| Tappa | Esito | Limiti dichiarati |
+|---|---|---|
+| Come va | Priorità, tre quantità del banco e approfondimenti. | Le viste per contesto e il quadro esteso sono in «Tutto il resto». Le quantità del riepilogo dipendono dal registro del banco e dall’orario di lettura. |
+| Magazzino | Due blocchi e un gesto per riga. | La ricerca sta sopra gli elenchi. L’ordine in blocco mostra il conteggio effettivo dopo il raggruppamento e può includere saldi negativi con fornitore. |
+| Piano e ordine | Atto o gesto, contenuto e dettaglio. | I piani storici senza resoconto espongono lo stato noto. Nei ricevuti storici senza conteggio per riga, i lotti usano la quantità ordinata. |
+| Analisi | Tre indicatori, tendenze e classifiche in dettaglio. | Il grafico usa i mesi disponibili. Le quote per valore considerano le sole scorte a valore positivo. |
+| Ricetta | Costo prima, composizione e dettaglio. | La provenienza dipende dagli eventi disponibili. I subtotali dichiarano quante righe coprono. |
+
+Il commit F0b-5 resta locale sul ramo `security/audit-2026-11` in attesa di revisione.
