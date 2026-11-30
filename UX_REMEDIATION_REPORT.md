@@ -2308,3 +2308,91 @@ F0 ha introdotto la navigazione compatta. F0b ha applicato la stessa gerarchia a
 | Ricetta | Costo prima, composizione e dettaglio. | La provenienza dipende dagli eventi disponibili. I subtotali dichiarano quante righe coprono. |
 
 Il commit F0b-5 resta locale sul ramo `security/audit-2026-11` in attesa di revisione.
+
+## M1T · Pilota Telegram
+
+Il pilota riceve testo e note vocali in chat private autorizzate. Il modello estrae una prenotazione secondo il contratto `m1t-v1`. Il codice confronta i frammenti con il comando, risolve la ricetta nel catalogo pilota e verifica i valori prima di costruire il riepilogo. La conferma monouso emette il payload strutturato del dry-run nei log. Le sole operazioni sul database sono letture delle ricette attive filtrate per organizzazione. [ADR 013](docs/adr/013-telegram-transcription-pilot.md)
+
+### Fixture sintetiche
+
+Le date sono calcolate con orologio fissato al 1° dicembre 2025 a Roma, mentre in UTC è ancora il 30 novembre. I risultati provengono dai test con risposte JSON simulate. La tabella verifica le regole del codice su quelle risposte e lascia aperta la misurazione del modello reale. [Test di estrazione](modules/agent-capture/__tests__/capture.test.ts)
+
+| Input | Atteso | Ottenuto | Esito |
+|---|---|---|---|
+| Ciao, per sabato 6 dicembre vorrei una Sacher per 8 persone | Sacher, 1 pezzo, 6 dicembre 2025, 8 porzioni | Sacher, 1 pezzo, 6 dicembre 2025, 8 porzioni | Passa |
+| Vorrei una Sacher | Chiede la data | «Per quando?» | Passa |
+| Vorrei una Sacher per domani | Sacher, 1 pezzo, 2 dicembre | Sacher, 1 pezzo, 2 dicembre | Passa |
+| Una Sacher per sabato prossimo | Sacher, 1 pezzo, 6 dicembre | Sacher, 1 pezzo, 6 dicembre | Passa |
+| Vorrei un chilo e mezzo di Cannoli per domani | Cannoli, 1,5 kg, 2 dicembre | Cannoli, 1,5 kg, 2 dicembre | Passa |
+| Vorrei duekg di Cannoli per domani | Cannoli, 2 kg, 2 dicembre | Cannoli, 2 kg, 2 dicembre | Passa |
+| Due pezzi di croisant per domani | Croissant, 2 pezzi, 2 dicembre | Croissant, 2 pezzi, 2 dicembre | Passa |
+| Una sacher torta per domani | Torta Sacher, 1 pezzo, 2 dicembre | Torta Sacher, 1 pezzo, 2 dicembre | Passa |
+| Una Torta Luna per domani | Chiede il nome del prodotto | «Non trovo questo prodotto» | Passa |
+| Due panettoni e una Sacher per sabato | Chiede due messaggi anche se il modello propone solo la Sacher | «Mandami una prenotazione per messaggio» | Passa |
+| Quanto burro ho? | Risposta di cortesia | «Questo bot di prova capisce solo le prenotazioni» | Passa |
+| 3 Sacher per domani | Chiede l’unità anche se il modello restituisce pezzi | «Quanto, in kg o in pezzi?» | Passa |
+| Una Sacher per domani pomeriggio | 2 dicembre, preferenza pomeriggio, ora vuota | 2 dicembre, preferenza pomeriggio, ora vuota | Passa |
+| Una Sacher per il 5 o il 6 dicembre | Chiede una sola data | «Per quando?» | Passa |
+| Una Sacher per il 5 o il 6 | Chiede una sola data | «Per quando?» | Passa |
+| Una Sacher per il 5 o 6 dicembre | Chiede una sola data | «Per quando?» | Passa |
+| Una Sacher per domani o dopodomani | Chiede una sola data | «Per quando?» | Passa |
+| Solo una emoji | Chiede un comando testuale | «Scrivi il comando di prenotazione» | Passa |
+| Una Sacher per il 2025-12-06 alle 15:30 | 6 dicembre 2025, 15:30 | 6 dicembre 2025, 15:30 | Passa |
+| Una Sacher per il 31 febbraio 2026 | Rifiuta la data impossibile | «Per quando?» | Passa |
+| Due kg di farina con una Sacher per domani | Chiede la quantità della Sacher | «Quanto, in kg o in pezzi?» | Passa |
+| Una Sacher per domani alle 14 o 15 | Chiede l’ora o la fascia | «A che ora, o in quale fascia, vuoi ritirare?» | Passa |
+| Vorrei 2 o 3 kg di Cannoli per domani | Chiede una sola quantità | «Quanto, in kg o in pezzi?» | Passa |
+| Non vorrei una Sacher per domani | Riconosce la negazione | Risposta di cortesia | Passa |
+
+### Rubrica per le note vocali del personale
+
+Preparare almeno dieci note reali, includendo il rumore del laboratorio, gli accenti del personale, parole spezzate, quantità simili all’ascolto e almeno due comandi ambigui. Prima di inviare ogni nota, segnare nella tabella i valori attesi o il motivo di dubbio. Il bot mostra la trascrizione nella stessa chat privata, così il titolare può confrontarla con la nota. Usare l’ID di riga nella rubrica, evitando nomi e contatti dei clienti. Per una prova completa usare anche i tre pulsanti, compreso un secondo tocco sulla stessa proposta, e verificare che una correzione chieda di riscrivere il comando completo a testo.
+
+| Nota | Condizioni | Valori attesi o ambiguità | Trascrizione leggibile (sì/no) | Proposta esatta, errata o chiarimento | Dettaglio |
+|---|---|---|---|---|---|
+| V01 | | | | | |
+| V02 | | | | | |
+| V03 | | | | | |
+| V04 | | | | | |
+| V05 | | | | | |
+| V06 | | | | | |
+| V07 | | | | | |
+| V08 | | | | | |
+| V09 | | | | | |
+| V10 | | | | | |
+
+Leggere separatamente il rapporto tra proposte esatte e comandi chiari, il numero di proposte inventate sui comandi ambigui e il numero di trascrizioni leggibili senza indovinare. Una domanda pertinente su un caso ambiguo è un esito positivo. Obiettivi indicativi del pilota: almeno 90% di proposte esatte sui comandi chiari, zero proposte inventate sui casi ambigui e trascrizioni decifrabili. La decisione sul passaggio a WhatsApp resta al titolare.
+
+### Runbook di attivazione
+
+1. Creare un bot con `/newbot` in BotFather e disabilitare l’aggiunta ai gruppi con `/setjoingroups`. Raccogliere gli ID numerici delle chat private autorizzate. Prima di collegare il webhook, si possono leggere da `message.chat.id` con `getUpdates` dopo un messaggio sintetico `/start`. [Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
+2. Configurare il servizio Railway con una singola replica. Impostare `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` (generabile con `openssl rand -hex 32`), `TELEGRAM_PILOT_CHAT_IDS` (ID separati da virgola), `TELEGRAM_PILOT_ORG_ID` (UUID dell’organizzazione che possiede il catalogo) e `GEMINI_API_KEY` per testo e voce. La lettura usa `NEXT_PUBLIC_SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` già previste dal client admin. I segreti vanno solo nell’ambiente. Con la sola `ANTHROPIC_API_KEY` funziona l’estrazione da testo. I modelli predefiniti sono `gemini-3.8-flash` e `claude-sonnet-5-5`, sovrascrivibili con `AGENT_CAPTURE_GEMINI_MODEL` e `AGENT_CAPTURE_ANTHROPIC_MODEL`. [Gemini](https://aistudio.google.com/docs/models/gemini-3.8-flash) · [Claude](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)
+3. Dopo il deploy autorizzato, impostare `PILOT_BASE_URL` al dominio HTTPS dell’app, senza slash finale. Incollare nel terminale token e segreto quando richiesti dal seguente comando Bash. Il JSON atteso contiene `ok: true`.
+
+   ```bash
+   (
+     read -r -s -p 'Token bot: ' PILOT_BOT_TOKEN
+     printf '\n'
+     read -r -s -p 'Segreto webhook: ' PILOT_WEBHOOK_SECRET
+     printf '\n'
+     curl --fail-with-body --silent --show-error --config - <<EOF_CURL
+   url = "https://api.telegram.org/bot${PILOT_BOT_TOKEN}/setWebhook"
+   data-urlencode = "url=${PILOT_BASE_URL}/api/webhooks/telegram"
+   data-urlencode = "secret_token=${PILOT_WEBHOOK_SECRET}"
+   data-urlencode = "allowed_updates=[\"message\",\"callback_query\"]"
+   data-urlencode = "max_connections=1"
+   EOF_CURL
+   )
+   ```
+
+   [Telegram · setWebhook](https://core.telegram.org/bots/api#setwebhook)
+
+4. Controllare `getWebhookInfo`, poi provare una chat autorizzata e una privata fuori elenco. Dalla chat autorizzata inviare un testo e una nota vocale Telegram Ogg/Opus sotto 90 secondi. Controllare riepilogo, conferma monouso e un solo evento `conferma_dry_run` con ID organizzazione, ID ricetta, quantità, unità e data. Il payload include le preferenze di ritiro e le porzioni quando disponibili. Comandi, trascrizioni, audio e segreti sono esclusi dai log applicativi. Per sospendere il pilota, rimuovere il webhook con `deleteWebhook`. [Telegram · getWebhookInfo](https://core.telegram.org/bots/api#getwebhookinfo) · [Telegram · deleteWebhook](https://core.telegram.org/bots/api#deletewebhook)
+
+### Scelte del pilota e verifica
+
+- La revisione `m1t-v1` distingue le porzioni dalla quantità ordinata, tratta «pomeriggio» come preferenza senza ora e chiede chiarimenti su unità omesse, date alternative, nomi non univoci e orari concorrenti. La regola per «sabato prossimo» usa la prossima occorrenza strettamente futura nel calendario di Roma. I casi reali della rubrica possono guidare la revisione seguente.
+- Il webhook accetta il formato Ogg/Opus delle note vocali native, verifica la durata anche nel contenitore ricevuto e limita il download a 4 MiB. L’audio viene inviato inline a Gemini in memoria. BakeryOS salva zero file audio. La trascrizione compare nella chat Telegram per il confronto manuale. [Gemini · Audio](https://aistudio.google.com/docs/audio) · [Formato Ogg/Opus](https://www.rfc-editor.org/rfc/rfc7845.html)
+- Il segreto mancante o errato restituisce 403. Token mancante o configurazione pilota non valida restituiscono 503. Con webhook attivo e chiavi AI assenti il testo risponde che l’estrazione è indisponibile e la voce propone il comando a testo senza scaricare il file. L’ack precede il lavoro tramite `after()`. Dedup e stato sono in memoria, con 20 ingressi al minuto per chat e scadenza proposta di 15 minuti. Riavvii o deploy fanno decadere i pulsanti aperti e possono interrompere una lavorazione già accettata. [Next.js 15 · Self-hosting](https://nextjs.org/docs/15/app/guides/self-hosting#after)
+- Zero scritture, zero migration, zero RPC, manifest e lockfile invariati. Il pilota usa l’allowlist delle chat. Verifica del mittente, plausibilità storica e mapping definitivo del payload al modello d’ordine restano in M1. Il prompt M1 in Documenti era inaccessibile per i permessi di macOS, quindi il contratto è stato ricostruito dal prompt M1T, dall’ADR 013 e dalla proposta locale di cattura.
+- Gate in Node 22: typecheck, 816 test in 88 file e build verdi. Lint con 0 errori e 35 avvisi preesistenti. Le 24 fixture usano un provider simulato e la lettura del catalogo è coperta da un mock del client admin. Il bot reale, il webhook Railway e la qualità delle trascrizioni restano da collaudare con la rubrica. Dopo la misura, M1 WhatsApp resta vincolato alla conferma scritta di Meta o del BSP.

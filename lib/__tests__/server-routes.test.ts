@@ -4,8 +4,9 @@ import { resolve } from 'node:path';
 import { isServerToServerRoute, SERVER_TO_SERVER_PREFIXES } from '../server-routes';
 
 describe('eccezioni dichiarate al gate di sessione (W5)', () => {
-  it('il webhook POS è server-to-server; le API POS di sessione NO', () => {
+  it('i webhook POS e Telegram sono server-to-server; le API POS di sessione NO', () => {
     expect(isServerToServerRoute('/api/webhooks/mipos')).toBe(true);
+    expect(isServerToServerRoute('/api/webhooks/telegram')).toBe(true);
     expect(isServerToServerRoute('/api/pos/dry-run')).toBe(false);
     expect(isServerToServerRoute('/api/pos/replay-event/x')).toBe(false);
     expect(isServerToServerRoute('/dashboard')).toBe(false);
@@ -19,6 +20,7 @@ describe('eccezioni dichiarate al gate di sessione (W5)', () => {
     const re = new RegExp(`^${matcher}$`);
     for (const p of SERVER_TO_SERVER_PREFIXES) {
       expect(re.test(`${p}mipos`)).toBe(false); // escluso dal middleware
+      expect(re.test(`${p}telegram`)).toBe(false);
     }
     expect(re.test('/api/pos/dry-run')).toBe(true); // resta sotto il gate
     expect(re.test('/dashboard')).toBe(true);
