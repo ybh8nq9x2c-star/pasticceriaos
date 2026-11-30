@@ -46,9 +46,11 @@ test('B7 · crea piano produzione per domani', async ({ page }) => {
 test('B8-B9 · fabbisogno coerente, shortage e costo riordino', async ({ page }) => {
   const { planUrl } = (await import('../helpers/audit')).loadState();
   await page.goto(planUrl);
-  await expect(page.getByText('Fabbisogno ingredienti')).toBeVisible();
-  // «shortage» → «N da ordinare» (39ab48d, refactor mobile-first)
-  await expect(page.getByText(/\d+ da ordinare/)).toBeVisible();
+  await expect(page.getByTestId('plan-block-atto').getByText(/Mancan[oa] \d+ ingredient/)).toBeVisible();
+  const details = page.getByTestId('plan-block-dettaglio');
+  await details.locator(':scope > summary').click();
+  await details.getByText('Fabbisogno ingredienti', { exact: true }).click();
+  await expect(details.getByText(/Da fare/).first()).toBeVisible();
   await expect(page.getByText(/Costo riordino stimato/)).toBeVisible();
   await snap(page, 'B-fabbisogno');
 });

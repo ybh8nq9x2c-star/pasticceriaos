@@ -2099,3 +2099,82 @@ Metodo V1. Per ogni canale normalizzato (c), linearizzazione c/12,92 fino a 0,04
 ### Residui
 
 La ricerca è sopra l’elenco. Le scorte registrate e quelle disattivate hanno due dettagli distinti. L’azione in blocco mostra il numero effettivo di bozze a operazione conclusa, perché la procedura esistente raggruppa per fornitore ed esclude le righe senza fornitore. L’etichetta iniziale indica il raggruppamento. Quando il pulsante è visibile, l’azione esistente continua a usare gli alert di riordino e può includere anche saldi negativi con fornitore assegnato. I collegamenti salvati a `?vista=critici` e `?vista=attenzione` aprono la vista standard con tutte le eccezioni. `?vista=tutti` apre anche i registrati.
+
+## F0b-3 · Dettaglio piano e ordine essenziali
+
+30 novembre 2026 · Base `68925a2`. Criteri di `DESIGN_MINIMALE.md` §1–2 e §5 e di `ANALISI_UI_UX_PROFONDA.md` §4 e §6.
+
+| Pagina | Prima | Dopo |
+|---|---|---|
+| Piano `/production/[id]` | Ricette, fabbisogno, rimanenza, note, preflight, azioni e due resoconti distribuiti in due colonne. | **3 blocchi**. «L’atto» contiene conferma con anteprima o ricevuta, «Cosa produco» elenca le ricette, «Dettaglio» parte chiuso. La conferma usa lo stesso elemento su desktop e mobile. |
+| Ordine `/orders/[id]` | Avvisi, azioni, righe, residuo, lotti e storico aperti, con una seconda azione di ricezione sul parziale. | **3 blocchi**. «Il gesto» mostra l’azione per stato, «Cosa ordino» le righe e il totale, «Dettaglio» parte chiuso. La pipeline resta nell’intestazione. |
+
+| Verifica | Piano | Ordine |
+|---|---|---|
+| Azioni operative | **4 tipi**. Conferma, annulla, prepara bozze o componi l’ordine, apri dettaglio. I collegamenti di provenienza restano percorsi di consultazione. | **5 tipi**. Gesto per stato, annulla, registra documento, registra lotto, apri dettaglio. Dopo un invio fallito, il ricevimento manuale resta raggiungibile sotto Dettaglio. |
+| Fonti invocate dalle pagine | **3 aperto**: piano, fabbisogno, preflight. **5 completato**: piano, fabbisogno, rimanenza, movimenti, autore. **2 annullato**: piano e fabbisogno. | **2–3**. Ordine e storico sempre. Su bozza interna si legge il canale del fornitore. Su parziale o ricevuto si leggono i lotti. Le due condizioni sono disgiunte. |
+| Guasti | La ricevuta distingue l’autore del registro illeggibile da un autore assente. La lettura dei due registri dei movimenti può essere parziale. Il dialog mantiene il percorso V5 in caso di anteprima indisponibile. | Storico e lotti illeggibili espongono il timbro e la riprova. Il modulo dei lotti appare solo con dati leggibili. Se manca il canale della bozza interna, il gesto di invio attende una lettura riuscita. |
+
+### Dove si trovano i dettagli
+
+| Contenuto | Destinazione |
+|---|---|
+| Fabbisogno e costo stimato | Piano → Dettaglio → Fabbisogno ingredienti. I mancanti e le bozze sono anche sintetizzati nell’atto. |
+| Rimanenza teorica, movimenti e lotti usati | Piano completato → Dettaglio → Rimanenza teorica / Movimenti del piano / Lotti usati e scaduti. Il link nella ricevuta apre il dettaglio dei movimenti. |
+| Residuo parziale | Sintesi per unità nel gesto, righe in Ordine → Dettaglio → Ricezione parziale. |
+| Lotti e scadenze | Ordine → Dettaglio → Lotti e scadenze, con stato nel titolo. Sul parziale il modulo propone il ricevuto ancora da tracciare. |
+| Storico stato | Ordine → Dettaglio → Storico stato. |
+| Fornitore e note | Dettaglio. Il nome del fornitore resta titolo dell’ordine. Le note delle ricette restano sulle righe. |
+
+L’icona delle ricette è `BookOpen`. Il flash ordine usa il toast condiviso con `role="status"`. Il flash piano e gli esiti di bozze e lotti sono testuali. La pipeline usa il segno di spunta Lucide. La ricevuta di produzione occupa il posto della card di conferma separata. Le diciture di invio provengono da `DISPATCH_COPY`.
+
+### Contrasto statico sRGB
+
+Metodo V1. Canali normalizzati e linearizzati con `c/12,92` fino a 0,04045 e `((c+0,055)/1,055)^2,4` oltre. Luminanza `0,2126R+0,7152G+0,0722B`. Rapporto `(Lmax+0,05)/(Lmin+0,05)`.
+
+| Testo / superficie | Chiaro | Scuro |
+|---|---:|---:|
+| Testo / sfondo | 13,47 | 14,65 |
+| Testo / superficie | 14,04 | 13,76 |
+| Testo / card | 14,68 | 12,90 |
+| Testo / esito positivo | 13,32 | 10,14 |
+| Testo / avviso | 13,83 | 11,45 |
+| Secondario / sfondo | 7,01 | 8,41 |
+| Secondario / superficie | 7,31 | 7,90 |
+| Secondario / card | 7,64 | 7,40 |
+| Secondario / superficie hover | 6,54 | 8,12 |
+| Canale neutro / crema con tinta al 7% | 6,00 | 5,23 |
+| Secondario / esito positivo | 6,93 | 5,82 |
+| Secondario / avviso | 7,20 | 6,58 |
+| Titolo / crema | 8,15 | 10,38 |
+| Primario / crema | 6,37 | 8,20 |
+| Primario / sfondo | 6,51 | 10,66 |
+| Primario / superficie | 6,78 | 10,01 |
+| Primario / card | 7,09 | 9,39 |
+| Primario / superficie hover | 6,06 | 10,30 |
+| Primario / esito positivo | 6,43 | 7,38 |
+| Primario / avviso | 6,68 | 8,34 |
+| Testo pulsante / primario | 7,09 | 10,66 |
+| Testo pulsante / primario hover | 9,07 | 13,49 |
+| Avviso / sfondo | 5,88 | 12,51 |
+| Avviso / card | 6,40 | 11,01 |
+| Avviso / tinta avviso | 6,03 | 9,78 |
+| Successo / superficie | 5,99 | 11,59 |
+| Successo / card | 6,26 | 10,87 |
+| Successo / tinta successo | 5,68 | 8,55 |
+| Info / tinta info | 8,15 | 10,38 |
+| Badge negativo / tinta negativa | 4,64 | 7,05 |
+| Testo distruttivo / sfondo | 5,94 | 6,69 |
+| Testo distruttivo / superficie | 6,19 | 6,28 |
+| Testo distruttivo / card | 6,47 | 5,89 |
+| Testo distruttivo / tinta negativa | 6,21 | 6,11 |
+
+### Verifica finale
+
+- **Browser Chromium.** Piano completato e ordine parziale su **360, 375, 768, 1024 e 1440 px**, in chiaro e scuro. Tutte le 20 combinazioni senza scroll orizzontale, con corpo a 17 px, numeri operativi a 30 px e controlli visibili di almeno 44 px. Il test del piano aperto verifica il focus su `summary` e l’apertura da tastiera. Acquisite immagini a 375 e 768 px.
+- **E2E da zero.** `bash scripts/e2e/local.sh all` su stack isolato con 83 migration, seed sintetico e build di produzione. **108 passati, 0 falliti, 2 skip preesistenti (A8 ed E35)**. Passati E25, D25–27 e i cinque nuovi casi. I guasti simulati interessano fabbisogno, preflight, lotti, storico, canale e registro dell’autore. Il test del piano completato apre i movimenti dalla ricevuta e verifica il dettaglio dei lotti. App e stack fermati al termine.
+- **Gate Node 22.** Typecheck, **777 test unitari in 84 file** e build verdi. Lint con **0 errori** e 35 avvisi preesistenti. I sei casi su residuo e lotti coprono il parziale, il ricevuto storico, il raggruppamento per unità, la ripartizione, la conversione e le grandezze incompatibili. Manifest e lockfile invariati.
+
+### Residui
+
+I piani storici privi di resoconto mostrano lo stato completato e dichiarano che manca il resoconto. Il fabbisogno completo usa la vista esistente. L’anteprima usa il calcolo V5 per le infornate da confermare. Nei parziali, il residuo raggruppa solo quantità con la stessa unità. Nei ricevuti storici senza quantità per riga, per i lotti si conserva la quantità ordinata. Il riepilogo dei lotti converte solo unità compatibili secondo le stesse regole del ricevimento e ripartisce il totale tracciato tra le righe dello stesso ingrediente.

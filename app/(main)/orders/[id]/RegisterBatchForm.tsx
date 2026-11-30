@@ -24,27 +24,29 @@ export function RegisterBatchForm({
   const [state, formAction] = useActionState(recordBatchAction, IDLE_STATE);
 
   if (state.status === 'success') {
-    return <p className="text-xs font-semibold text-success-strong">✓ Lotto registrato</p>;
+    return <p role="status" className="text-xs font-semibold text-success-strong">Lotto registrato</p>;
   }
 
   return (
     // Mobile: griglia 2×2 con campi comodi da toccare; da sm: riga compatta.
-    <form action={formAction} className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+    <form action={formAction} className="order-batch-form grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
       <input type="hidden" name="purchaseOrderId" value={orderId} />
       <input type="hidden" name="ingredientProductId" value={ingredientProductId} />
       <input type="hidden" name="unit" value={unit} />
       <input
         name="lotNumber"
         type="text"
+        aria-label="Numero di lotto"
         placeholder="N° lotto"
         maxLength={100}
-        className="w-full sm:w-24 rounded-lg border border-border px-2.5 py-2.5 sm:py-1.5 text-sm sm:text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+        className="col-span-2 min-h-[44px] min-w-0 w-full sm:w-36 rounded-lg border border-border px-2.5 py-2.5 sm:py-1.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
       />
       <input
         name="expiryDate"
+        aria-label="Scadenza"
         type="date"
         required
-        className="w-full sm:w-auto rounded-lg border border-border px-2.5 py-2.5 sm:py-1.5 text-sm sm:text-xs focus:outline-none focus:ring-2 focus:ring-primary-ring"
+        className="min-h-[44px] min-w-0 w-full sm:w-40 rounded-lg border border-border px-2.5 py-2.5 sm:py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring"
       />
       <input
         name="quantity"
@@ -55,13 +57,13 @@ export function RegisterBatchForm({
         inputMode="decimal"
         aria-label="Quantità"
         defaultValue={defaultQuantity}
-        className="w-full sm:w-20 rounded-lg border border-border px-2.5 py-2.5 sm:py-1.5 text-sm sm:text-xs text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+        className="min-h-[44px] min-w-0 w-full sm:w-24 rounded-lg border border-border px-2.5 py-2.5 sm:py-1.5 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
       />
-      <SubmitButton className="w-full sm:w-auto px-3 py-2.5 sm:py-1.5 bg-primary text-primary-fg rounded-lg text-sm sm:text-xs font-semibold hover:bg-primary-hover">
+      <SubmitButton className="col-span-2 min-h-[44px] w-full sm:w-auto px-3 py-2.5 sm:py-1.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover">
         Registra
       </SubmitButton>
       {state.status === 'error' && (
-        <span className="text-xs text-danger col-span-2 sm:basis-full">{state.error}</span>
+        <span className="text-xs text-danger-hover col-span-2 sm:basis-full">{state.error}</span>
       )}
     </form>
   );

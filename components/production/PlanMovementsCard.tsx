@@ -38,14 +38,14 @@ export function PlanMovementsCard({
       ) : (
         <ul className="mt-1 space-y-1 text-xs">
           {ingredients.map((m) => (
-            <li key={m.id} className="flex items-baseline justify-between gap-3">
+            <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-x-3">
               <Link
                 href={`/inventory/movements?ingredient=${m.ingredientProductId}`}
-                className="min-w-0 truncate font-medium text-primary hover:underline"
+                className="inline-flex min-h-[44px] min-w-0 items-center break-words font-medium text-primary hover:underline"
               >
                 {m.ingredientName} →
               </Link>
-              <span className="shrink-0 font-mono tnum text-danger">
+              <span className="min-w-0 break-words font-mono tnum text-danger-hover">
                 {formatQuantity(Number(m.quantityDelta))} {UNIT_SHORT[m.unit]}
                 <span className="ml-2 text-ink-muted">{time(m.createdAt)}</span>
               </span>
@@ -62,14 +62,14 @@ export function PlanMovementsCard({
       ) : (
         <ul className="mt-1 space-y-1 text-xs">
           {finished.map((m) => (
-            <li key={m.id} className="flex items-baseline justify-between gap-3">
+            <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-x-3">
               <span className="min-w-0">
-                <Link href={`/inventory/scheda/finito/${m.recipeId}`} className="font-medium text-primary hover:underline">
+                <Link href={`/inventory/scheda/finito/${m.recipeId}`} className="inline-flex min-h-[44px] items-center break-words font-medium text-primary hover:underline">
                   {m.recipeName} →
                 </Link>
                 {m.notes && <span className="block text-warning-strong">{m.notes}</span>}
               </span>
-              <span className="shrink-0 font-mono tnum text-success-strong">
+              <span className="min-w-0 break-words font-mono tnum text-success-strong">
                 +{formatQuantity(m.quantityDelta)} pz
                 <span className="ml-2 text-ink-muted">{time(m.createdAt)}</span>
               </span>

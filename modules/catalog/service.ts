@@ -84,10 +84,14 @@ export async function listSuppliersWithChannel(activeOnly = true): Promise<Suppl
 }
 
 /** Come sopra per un singolo fornitore (scheda). */
-export async function getSupplierWithChannel(id: string): Promise<SupplierWithChannel> {
+export async function getSupplierWithChannel(
+  id: string,
+  { reportReadFailure = false }: { reportReadFailure?: boolean } = {},
+): Promise<SupplierWithChannel> {
+  const connected = listConnectedSuppliers();
   const [supplier, connections] = await Promise.all([
     getSupplier(id),
-    listConnectedSuppliers().catch(() => []),
+    reportReadFailure ? connected : connected.catch(() => []),
   ]);
   return withSupplierChannel([supplier], connections)[0];
 }

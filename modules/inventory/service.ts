@@ -529,15 +529,17 @@ export async function getFinishedAnswer(rawId: unknown, now = new Date()): Promi
 
 /**
  * V5 — «chi ha confermato e quando» per la ricevuta di passaggio, dal registro.
- * null = lettura non riuscita o nessun movimento (la ricevuta lo dichiara).
+ * Con reportReadFailure il chiamante può distinguere una lettura fallita da un registro senza movimenti.
  */
 export async function getPassageActor(
   referenceType: 'purchase_receipt' | 'production_plan',
   rawId: unknown,
+  { reportReadFailure = false }: { reportReadFailure?: boolean } = {},
 ): Promise<{ actor: string | null; at: string } | null> {
   const session = await requireSession();
   const id = z.string().uuid().parse(rawId);
-  const row = await soft(repo.getLastPosting(session.organizationId, referenceType, id));
+  const posting = repo.getLastPosting(session.organizationId, referenceType, id);
+  const row = reportReadFailure ? await posting : await soft(posting);
   if (!row) return null;
   return { actor: actorLabel(row.performedBy, session.userId), at: row.createdAt };
 }

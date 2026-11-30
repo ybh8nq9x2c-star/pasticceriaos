@@ -2,19 +2,18 @@
 // components/production/CompletionReportCard.tsx
 // Esito DICHIARATO del completamento produzione (RPC 060 → 066).
 // V5: in testa la RICEVUTA DI PASSAGGIO (chi ha confermato, cosa è stato
-// scalato e messo a banco, residuo, prossima azione); poi righe saltate con
-// «Correggi ricetta», lotti FEFO usati, quota senza lotto e lotti SCADUTI non
-// usati (066). Server Component, solo lettura.
+// scalato e messo a banco, residuo, prossima azione) e righe saltate.
+// Il dettaglio dei lotti usa lo stesso resoconto nel pannello chiuso della pagina.
 // =============================================================================
 
 import Link from 'next/link';
 import type { PlanCompletionReport } from '@/modules/production/types';
 import { planOutcomePassage } from '@/lib/passage-receipt';
 import { PassageReceipt } from '@/components/shared/PassageReceipt';
-
-function fmt(n: number) {
-  return n % 1 === 0 ? String(n) : n.toFixed(2);
-}
+import { DetailDisclosure } from '@/components/ui/DetailDisclosure';
+import { formatQuantity } from '@/components/ui/QuantityFact';
+import { SourceStamp } from '@/components/ui/SourceStamp';
+import { sectionSource } from '@/lib/source-status';
 
 const dateIt = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString('it-IT');
 
@@ -36,9 +35,6 @@ export function CompletionReportCard({
   actor?: string | null;
 }) {
   const incomplete = report.output.filter((o) => !o.ingredientsComplete);
-  const withLots = report.consumed.filter((c) => c.lots.length > 0);
-  const untracked = report.consumed.filter((c) => c.untrackedQuantity > 0);
-  const expired = report.consumed.filter((c) => c.expiredLotsSkipped.length > 0);
 
   const passage = planOutcomePassage(
     {
@@ -46,9 +42,9 @@ export function CompletionReportCard({
       completedAt,
       actor,
       consumedCount: report.consumed.length,
-      lotsUsed: withLots.reduce((s, c) => s + c.lots.length, 0),
-      untrackedCount: untracked.length,
-      expiredSkipped: expired.reduce((s, c) => s + c.expiredLotsSkipped.length, 0),
+      lotsUsed: report.consumed.reduce((s, c) => s + c.lots.length, 0),
+      untrackedCount: report.consumed.filter((row) => row.untrackedQuantity > 0).length,
+      expiredSkipped: report.consumed.reduce((s, c) => s + c.expiredLotsSkipped.length, 0),
       skipped: report.skipped.map((s) => ({ recipeName: s.recipeName, ingredientName: s.ingredientName })),
       output: report.output,
     },
@@ -65,16 +61,16 @@ export function CompletionReportCard({
             Scarico ingredienti incompleto: {report.skipped.length}{' '}
             {report.skipped.length === 1 ? 'riga saltata' : 'righe saltate'}
           </p>
-          <ul className="mt-2 space-y-1 text-xs text-ink">
+          <ul className="mt-2 space-y-1 break-words text-xs text-ink">
             {report.skipped.map((s, i) => (
               <li key={i}>
                 <span className="font-medium">{s.recipeName}</span> · {s.ingredientName}{' '}
-                {fmt(s.quantity)} {s.recipeUnit} — {REASON_LABEL[s.reason]}
+                {formatQuantity(s.quantity)} {s.recipeUnit} — {REASON_LABEL[s.reason]}
                 {s.reason === 'unit_incompatible' ? ` (magazzino in ${s.stockUnit})` : ''}
                 {s.recipeId && (
                   <>
                     {' '}
-                    <Link href={`/recipes/${s.recipeId}/edit`} className="font-semibold text-primary hover:underline">
+                    <Link href={`/recipes/${s.recipeId}/edit`} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
                       Correggi ricetta →
                     </Link>
                   </>
@@ -91,35 +87,43 @@ export function CompletionReportCard({
           )}
         </div>
       )}
-
-      {(withLots.length > 0 || untracked.length > 0 || expired.length > 0) && (
-        <div className="rounded-2xl border border-border bg-surface p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Lotti usati, a partire da quelli che scadono prima</p>
-          <ul className="mt-2 space-y-1 text-xs text-ink">
-            {withLots.map((c, i) => (
-              <li key={i}>
-                <span className="font-medium">{c.ingredientName}</span>:{' '}
-                {c.lots
-                  .map((l) => `${l.lotNumber ?? 'senza n.'} (scad. ${dateIt(l.expiryDate)}) ${fmt(l.quantity)} ${l.unit}`)
-                  .join(' · ')}
-              </li>
-            ))}
-            {untracked.map((c, i) => (
-              <li key={`u${i}`} className="text-ink-muted">
-                {c.ingredientName}: {fmt(c.untrackedQuantity)} {c.unit} da stock senza lotto
-              </li>
-            ))}
-            {expired.map((c, i) => (
-              <li key={`e${i}`} className="text-warning-strong" data-testid="report-expired-lot">
-                {c.ingredientName}: lotto scaduto non usato ·{' '}
-                {c.expiredLotsSkipped
-                  .map((l) => `${l.lotNumber ?? 'senza n.'} (scad. ${dateIt(l.expiryDate)}, residuo ${fmt(l.quantityRemaining)} ${l.unit})`)
-                  .join(' · ')}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </div>
+  );
+}
+
+export function CompletionReportLots({ report, readAt }: { report: PlanCompletionReport; readAt: string }) {
+  const withLots = report.consumed.filter((row) => row.lots.length > 0);
+  const untracked = report.consumed.filter((row) => row.untrackedQuantity > 0);
+  const expired = report.consumed.filter((row) => row.expiredLotsSkipped.length > 0);
+  if (withLots.length === 0 && untracked.length === 0 && expired.length === 0) return null;
+
+  return (
+    <DetailDisclosure label="Lotti usati e scaduti">
+      <p className="text-xs text-ink-muted">Lotti consumati a partire da quelli che scadono prima, dal resoconto del piano</p>
+      <SourceStamp section="lotti-piano" source={sectionSource([{ label: 'resoconto del piano', ok: true, at: readAt }])} />
+      <ul className="mt-2 space-y-1 break-words text-xs text-ink">
+        {withLots.map((c, i) => (
+          <li key={i}>
+            <span className="font-medium">{c.ingredientName}</span>:{' '}
+            {c.lots
+              .map((l) => `${l.lotNumber ?? 'senza n.'} (scad. ${dateIt(l.expiryDate)}) ${formatQuantity(l.quantity)} ${l.unit}`)
+              .join(' · ')}
+          </li>
+        ))}
+        {untracked.map((c, i) => (
+          <li key={`u${i}`} className="text-ink-muted">
+            {c.ingredientName}: {formatQuantity(c.untrackedQuantity)} {c.unit} da stock senza lotto
+          </li>
+        ))}
+        {expired.map((c, i) => (
+          <li key={`e${i}`} className="text-warning-strong" data-testid="report-expired-lot">
+            {c.ingredientName}: lotto scaduto non usato ·{' '}
+            {c.expiredLotsSkipped
+              .map((l) => `${l.lotNumber ?? 'senza n.'} (scad. ${dateIt(l.expiryDate)}, residuo ${formatQuantity(l.quantityRemaining)} ${l.unit})`)
+              .join(' · ')}
+          </li>
+        ))}
+      </ul>
+    </DetailDisclosure>
   );
 }

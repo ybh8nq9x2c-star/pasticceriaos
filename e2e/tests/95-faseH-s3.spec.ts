@@ -675,6 +675,7 @@ test.describe('H · bozze P3', () => {
     await page.waitForURL(/\/production\/[0-9a-f-]+\?(creato|gia)=1/, { timeout: 30_000 });
     expect(page.url(), 'il piano da zero è NUOVO, non un ritentativo della bozza').toContain('creato=1');
     const id1 = planIdOf(page.url());
+    await page.getByTestId('plan-block-dettaglio').locator(':scope > summary').click();
     await expect(page.getByText('H4l piano da zero')).toBeVisible();
 
     // 3. la bozza indipendente è ancora lì e, ripresa, crea un SECONDO piano con il suo contenuto
@@ -686,9 +687,11 @@ test.describe('H · bozze P3', () => {
     expect(page.url(), 'la bozza ripresa non ricade sul primo piano').toContain('creato=1');
     const id2 = planIdOf(page.url());
     expect(id2).not.toBe(id1);
+    await page.getByTestId('plan-block-dettaglio').locator(':scope > summary').click();
     await expect(page.getByText('H4l bozza indipendente')).toBeVisible();
     // il primo piano non è stato toccato dalla ripresa
     await page.goto(`/production/${id1}`);
+    await page.getByTestId('plan-block-dettaglio').locator(':scope > summary').click();
     await expect(page.getByText('H4l piano da zero')).toBeVisible();
     await expect(page.getByText('H4l bozza indipendente')).toHaveCount(0);
     // a lavoro registrato non resta nessuna bozza

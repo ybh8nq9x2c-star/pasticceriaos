@@ -22,9 +22,9 @@ export function DraftOrdersButton({ planId }: { planId: string }) {
 
   if (state.status === 'success') {
     return (
-      <div className="text-right">
-        <p className="text-xs font-semibold text-success-strong">✓ {state.message}</p>
-        <Link href="/orders" className="text-xs font-semibold text-primary hover:underline">
+      <div>
+        <p role="status" className="text-xs font-semibold text-success-strong">{state.message}</p>
+        <Link href="/orders" className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary hover:underline">
           Rivedi le bozze →
         </Link>
       </div>
@@ -32,15 +32,15 @@ export function DraftOrdersButton({ planId }: { planId: string }) {
   }
 
   return (
-    <div className="text-right shrink-0">
+    <div>
       {state.status === 'error' && (
         <div className="mb-1">
-          <p className="text-xs text-danger">{state.error}</p>
+          <p className="text-xs text-danger-hover">{state.error}</p>
           {/* CTA: il caso più comune è "ingredienti senza fornitore" (BUG-05) */}
           {/fornitore/i.test(state.error) && (
             <Link
               href="/ingredients"
-              className="inline-block mt-0.5 text-xs font-semibold text-primary hover:underline"
+              className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary hover:underline"
             >
               Assegna fornitori →
             </Link>
@@ -50,17 +50,11 @@ export function DraftOrdersButton({ planId }: { planId: string }) {
       <form action={formAction}>
         <SubmitButton
           pendingLabel="Generazione…"
-          className="px-3 py-2 bg-primary text-primary-fg rounded-xl text-xs font-semibold hover:bg-primary-hover"
+          className="min-h-[44px] rounded-xl border border-border px-3 py-2 text-sm font-semibold text-primary hover:bg-surface-offset"
         >
           <ShoppingCart size={14} aria-hidden="true" /> Genera bozze per fornitore
         </SubmitButton>
       </form>
-      <Link
-        href={`/orders/new?plan=${planId}`}
-        className="inline-block mt-1.5 text-xs font-semibold text-ink-muted hover:text-primary"
-      >
-        oppure componi a mano →
-      </Link>
     </div>
   );
 }

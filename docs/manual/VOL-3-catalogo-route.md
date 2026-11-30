@@ -24,7 +24,7 @@ Il menu di servizio offre **Guida** (`/help`) e **Operativo** con `/production`,
 | `/dashboard` | S+C | 11 sorgenti `allSettled`: summary, open orders, alert stock, food cost, scadenze, documenti, ordini cliente, top spesa, receipts aperti, piani, teorico finiti | `recordFinishedGoodsWasteAction` (RecordWasteButton) | reporting, inventory, goods-receipts, documents, customers, production, identity |
 | `/production` | S | `listPlans` (+stato derivato pending) | — | production |
 | `/production/new` | S+C | `listRecipes(true)`, `getPlanSuggestions`, `getCustomerOrdersForDate(oggi o ?data=)` — `allSettled` con `loadErrors` visibili; bozza su dispositivo (V5) | `createPlanAction`; on-demand: `previewRequirementsAction`, `ordersForPlanDateAction` | production, catalog, customers |
-| `/production/[id]` | S+C | `getPlan`, requirements | `completePlanAction`, `cancelPlanAction`, `updatePlanAction`, bozze ordine (`DraftOrdersButton`) | production, reporting, ordering |
+| `/production/[id]` | S+C | Piano e fabbisogno. Anteprima sui piani aperti. Rimanenze, movimenti e autore sui completati. | `completePlanAction`, `cancelPlanAction`, bozze da mancanti (`DraftOrdersButton`) | production, reporting, ordering, inventory |
 | `/production/quick` | S+C | ricette | `quickProduceAction` | production |
 | `/production/template` | S+C | template settimanale | `saveWeekTemplateAction`, `applyWeekTemplateAction` | production |
 | `/sales` (hub) | S+C | `listSales`, `getPosHealth('mipos')`, `listCustomerOrders` | `reverseSaleAction` (ReverseSaleButton) | sales, pos, customers |
@@ -46,7 +46,7 @@ Il menu di servizio offre **Guida** (`/help`) e **Operativo** con `/production`,
 | `/suppliers/[id]/price-list` | S+C | listino fornitore | `setSupplierPrice`, import da ultimo ordine | catalog |
 | `/orders` | S | `getOpenOrders`/lista PO con esiti invio | — | ordering, reporting |
 | `/orders/new` | S+C | ingredienti+fornitori (prefill `?ingredient&qty`) | `createOrderAction` → RPC 048 | ordering, catalog |
-| `/orders/[id]` | S+C | ordine+righe+history+batches | `sendOrderAction` (→`mark_order_sent`), `receiveOrderInFullAction`, `recordBatchAction`, cambio stato | ordering, goods-receipts, inventory |
+| `/orders/[id]` | S+C | Ordine e storico. Canale su bozza interna. Lotti su ricevuto o parziale. | `changeOrderStatusAction`, `cancelOrderAction`, `retryOrderDispatchAction`, `openReceiptForOrderAction`, `recordBatchAction` | ordering, goods-receipts, inventory |
 | `/receipts` · `/receipts/new` · `/receipts/[id]` | S+C | `ReceiptsIndexView/ReceiptNewView/ReceiptDetailView` (mode bakery): receipts, fornitori, ordini ricevibili, catalogo picker | `importDdtAction`, `createReceiptAction`, `registerScanAction`, `addManualLineAction`, `updateLineAction`, `resolveLineProductAction`, `createProductFromLineAction`, `completeReceiptAction`, `receiveAllAndCompleteAction`, `cancelReceiptAction` | goods-receipts, documents, catalog |
 | `/documents` | S | `listDocuments` + conteggi stato | — | documents |
 | `/documents/new` | S+C | fornitori/ordini | `createDocumentAction` (upload) | documents |

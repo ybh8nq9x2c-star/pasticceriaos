@@ -21,6 +21,7 @@ const FACT_TONE = { ok: 'text-ink', warn: 'text-warning-strong', muted: 'text-in
 
 export function PassageReceipt({ model, className }: { model: PassageReceiptModel; className?: string }) {
   const t = TONE[model.tone];
+  const NextLink = model.next?.href.startsWith('#') ? 'a' : Link;
   return (
     <section
       role="status"
@@ -53,13 +54,13 @@ export function PassageReceipt({ model, className }: { model: PassageReceiptMode
       {(model.next || model.secondary.length > 0) && (
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 pl-6">
           {model.next && (
-            <Link
+            <NextLink
               href={model.next.href}
               data-testid="passage-next"
               className="inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold text-primary hover:underline"
             >
-              {model.next.label} <ArrowRight size={14} aria-hidden="true" />
-            </Link>
+              {model.next.label} <ArrowRight size={14} aria-hidden="true" className="shrink-0" />
+            </NextLink>
           )}
           {model.secondary.map((a) => (
             <Link key={a.href} href={a.href} className="inline-flex min-h-[44px] items-center text-xs font-semibold text-ink-muted hover:text-ink hover:underline">

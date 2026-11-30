@@ -38,7 +38,7 @@ export function CompleteProductionButton({
   planId: string;
   recipeCount: number;
   totalPortions: number;
-  ingredientCount: number;
+  ingredientCount: number | null;
   shortageCount: number;
   /** null = anteprima non disponibile (lettura fallita): lo si dice, non si inventa. */
   preflight: PreflightResult | null;
@@ -76,7 +76,7 @@ export function CompleteProductionButton({
           'w-full py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors'
         }
       >
-        ✓ Conferma produzione eseguita
+        Conferma produzione eseguita
       </button>
 
       <ConfirmDialog
@@ -88,11 +88,12 @@ export function CompleteProductionButton({
         onConfirm={confirm}
         size="md"
       >
-        <div className="space-y-3 text-sm">
+        <div className="f0b-page space-y-3 break-words text-sm">
           <p className="text-ink">
             Metti a banco <strong>{pieces} pezz{pieces === 1 ? 'o' : 'i'}</strong> ({recipeCount} ricett
             {recipeCount === 1 ? 'a' : 'e'}) e scali{' '}
-            <strong>{ingredients} ingredient{ingredients === 1 ? 'e' : 'i'}</strong> dal magazzino.
+            {ingredients === null ? 'gli ingredienti usati' : <strong>{ingredients} ingredient{ingredients === 1 ? 'e' : 'i'}</strong>}
+            {' '}dal magazzino.
           </p>
           {preflight ? (
             <div className="max-h-[50vh] overflow-y-auto pr-1">
@@ -116,7 +117,7 @@ export function CompleteProductionButton({
             confermi, il magazzino non sa cosa hai usato né cosa hai prodotto.
           </p>
           {error && (
-            <p role="alert" className="rounded-lg bg-danger-light px-3 py-2 text-xs text-danger" data-testid="complete-production-error">
+            <p role="alert" className="rounded-lg bg-danger-light px-3 py-2 text-xs text-danger-hover" data-testid="complete-production-error">
               {error} Il magazzino non è cambiato: correggi e riprova da qui.
             </p>
           )}

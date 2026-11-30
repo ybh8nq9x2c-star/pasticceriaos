@@ -191,7 +191,8 @@ summary:focus-visible {
 /* Corpi leggibili sulle pagine operative F0b, senza ingrandire il chrome. */
 .f0b-page :is(.text-xs, .f0b-label) { font-size: 15px; line-height: 1.4; }
 .f0b-page :is(.text-sm, .text-base, .text-md) { font-size: 17px; line-height: 1.45; }
-.f0b-page input[type='search'].text-sm { font-size: 17px; }
+.f0b-page input[type='search'].text-sm,
+.f0b-page .order-batch-form input.text-sm { font-size: 17px; }
 .f0b-page :is(a[href], button:not(:disabled), summary, label:has(input[type="checkbox"]:not(:disabled))) {
   cursor: pointer;
 }

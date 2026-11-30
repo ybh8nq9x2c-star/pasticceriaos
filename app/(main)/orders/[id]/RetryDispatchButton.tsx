@@ -39,7 +39,7 @@ export function RetryDispatchButton({ orderId }: { orderId: string }) {
       </button>
       <span className="text-xs text-ink-muted">Parte una nuova email con lo stesso ordine.</span>
       {msg && (
-        <p role={msg.ok ? 'status' : 'alert'} className={cn('w-full text-sm', msg.ok ? 'text-success-strong' : 'text-danger')}>
+        <p role={msg.ok ? 'status' : 'alert'} className={cn('w-full text-sm', msg.ok ? 'text-success-strong' : 'text-danger-hover')}>
           {msg.text}
         </p>
       )}

@@ -13,19 +13,19 @@ test.describe.configure({ mode: 'serial' });
 test('E25-26 · completa piano: scarico magazzino (P-01: nessun warning su shortage)', async ({ page }) => {
   const { planUrl } = loadState();
   await page.goto(planUrl);
-  const shortagePrima = await page.getByText(/\d+ da ordinare/).textContent().catch(() => null);
+  const shortagePrima = await page.getByTestId('plan-block-atto').getByText(/Mancan[oa] \d+ ingredient/).textContent().catch(() => null);
   // V5: il dialog mostra il preflight (consumi per ingrediente, lotti, eccezioni)
   // e il bottone dichiara la scelta («Sì, ho prodotto questo» / «Conferma con N
   // righe saltate» / «Conferma anche sotto zero»).
   await page.getByTestId('complete-production').first().click();
   await expect(page.getByTestId('production-preflight')).toBeVisible();
   await page.getByRole('button', { name: /Sì, ho prodotto questo|Conferma con \d+ rigà?|Conferma con \d+ righe saltate|Conferma anche sotto zero/ }).click();
-  await expect(page.getByText('Produzione completata')).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText('Completato', { exact: true })).toBeVisible({ timeout: 45_000 });
   // V5: ricevuta di passaggio dell'esito (chi, cosa, residuo, prossima azione)
   await expect(page.locator('[data-testid="passage-receipt"][data-kind="plan_outcome"]')).toBeVisible();
   await expect(page.getByTestId('passage-residual')).toBeVisible();
   await snap(page, 'E-piano-completato');
-  if (shortagePrima && parseInt(shortagePrima) > 0) {
+  if (shortagePrima && Number(shortagePrima.match(/\d+/)?.[0]) > 0) {
     logFinding({
       id: 'P-01', severity: 'Medium', role: 'Bakery', area: 'Production', type: 'product',
       title: 'Completamento produzione con shortage permesso senza conferma → stock negativi',
@@ -109,6 +109,8 @@ test('E32 · tre movimenti ricostruibili: ricevimento, produzione, rettifica', a
   // 2. Produzione: piano completato → movimenti del piano → movimenti dell'ingrediente → di nuovo il piano.
   const { planUrl } = loadState();
   await page.goto(planUrl);
+  await page.getByTestId('plan-block-dettaglio').locator(':scope > summary').click();
+  await page.getByText('Movimenti del piano', { exact: true }).click();
   const planMovements = page.getByTestId('plan-movements');
   await expect(planMovements).toContainText('Materie prime scaricate');
   await planMovements.getByRole('link').first().click();

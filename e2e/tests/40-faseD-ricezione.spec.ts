@@ -46,7 +46,10 @@ test('D20 · magazzino: livelli e valore aggiornati', async ({ page }) => {
 test('D23 · lotti e scadenze sulla ricezione (BUG-02)', async ({ page }) => {
   const { poUrl } = loadState();
   await page.goto(poUrl!);
-  await expect(page.getByText('Lotti e scadenze')).toBeVisible();
+  await page.getByTestId('order-block-dettaglio').locator(':scope > summary').click();
+  const lots = page.locator('summary').filter({ hasText: 'Lotti e scadenze' });
+  await expect(lots).toBeVisible();
+  await lots.click();
   const form = page.locator('form').filter({ has: page.locator('input[name="lotNumber"]') }).first();
   await form.locator('input[name="lotNumber"]').fill('BU26-TEST');
   await form.locator('input[name="expiryDate"]').fill(new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10));

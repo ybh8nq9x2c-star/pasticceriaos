@@ -30,7 +30,7 @@ export function PreflightExceptions({ result }: { result: PreflightResult }) {
               <li key={`u${i}`}>
                 <strong>{e.recipeName} · {e.ingredientName}</strong> {formatQuantity(e.quantity)} {e.recipeUnit}: unità non
                 convertibile (magazzino in {e.stockUnit}). <strong>Non verrà scaricata</strong>.{' '}
-                <Link href={`/recipes/${e.recipeId}/edit`} className="font-semibold text-primary hover:underline">
+                <Link href={`/recipes/${e.recipeId}/edit`} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
                   Correggi ricetta →
                 </Link>
               </li>
@@ -41,7 +41,7 @@ export function PreflightExceptions({ result }: { result: PreflightResult }) {
               <li key={`r${i}`}>
                 <strong>{e.recipeName}</strong>: un ingrediente ({formatQuantity(e.quantity)} {e.recipeUnit}) non è leggibile in
                 questa organizzazione e non verrà scaricato.{' '}
-                <Link href={`/recipes/${e.recipeId}/edit`} className="font-semibold text-primary hover:underline">
+                <Link href={`/recipes/${e.recipeId}/edit`} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
                   Correggi ricetta →
                 </Link>
               </li>
@@ -94,7 +94,7 @@ export function PreflightSummary({ result }: { result: PreflightResult }) {
                 </div>
                 <p className="mt-0.5 text-xs text-ink-muted">
                   {c.stock === null ? 'Nessun saldo registrato' : `${FACT_LABELS.recorded} ${formatQuantity(c.stock)} ${c.unit}`} → dopo{' '}
-                  <span className={c.stockAfter < 0 ? 'font-semibold text-danger' : ''}>
+                  <span className={c.stockAfter < 0 ? 'font-semibold text-danger-hover' : ''}>
                     {formatQuantity(c.stockAfter)} {c.unit}
                   </span>
                 </p>

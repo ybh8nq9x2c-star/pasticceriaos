@@ -1,114 +1,103 @@
-// =============================================================================
-// app/(main)/production/[id]/page.tsx
-// Dettaglio piano di produzione con sezione fabbisogno ingredienti.
-// Server Component — azioni inlineate come void wrappers.
-// =============================================================================
-
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { ArrowLeft, BookOpen } from 'lucide-react';
 import { notFound } from 'next/navigation';
-import { getPlan, getPlanPreflight } from '@/modules/production/service';
-import { PreflightExceptions } from '@/components/production/PreflightSummary';
-import { getIngredientRequirements, getFinishedGoodsTheoretical } from '@/modules/reporting/service';
-import { cancelPlanAction } from '@/modules/production/actions';
-import { CompleteProductionButton } from './CompleteProductionButton';
-import { isPendingConfirmation } from '@/modules/production/status';
-import { DraftOrdersButton } from './DraftOrdersButton';
-import type { PlanStatus } from '@/modules/production/types';
-import { StatusBadge } from '@/components/ui/StatusBadge';
-import { SubmitButton } from '@/components/ui/SubmitButton';
-import { StickyActionBar } from '@/components/ui/StickyActionBar';
-import { UNIT_LABELS } from '@/lib/utils';
-import { CompletionReportCard } from '@/components/production/CompletionReportCard';
+import { CompletionReportCard, CompletionReportLots } from '@/components/production/CompletionReportCard';
 import { PlanMovementsCard } from '@/components/production/PlanMovementsCard';
-import { getPlanMovements, getPassageActor } from '@/modules/inventory/service';
+import { DetailDisclosure } from '@/components/ui/DetailDisclosure';
+import { QuantityFact, formatQuantity } from '@/components/ui/QuantityFact';
+import { SourceStamp } from '@/components/ui/SourceStamp';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { StickyActionBar } from '@/components/ui/StickyActionBar';
+import { SubmitButton } from '@/components/ui/SubmitButton';
+import { DatabaseError, NotFoundError } from '@/lib/errors';
+import { FACT_LABELS } from '@/lib/fact-state';
+import { sectionSource, settleSources } from '@/lib/source-status';
+import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
+import { getPassageActor, getPlanMovements } from '@/modules/inventory/service';
+import { cancelPlanAction } from '@/modules/production/actions';
+import { getPlan, getPlanPreflight } from '@/modules/production/service';
+import { isPendingConfirmation } from '@/modules/production/status';
+import type { PlanStatus } from '@/modules/production/types';
+import { getFinishedGoodsTheoretical, getIngredientRequirements } from '@/modules/reporting/service';
+import { CompleteProductionButton } from './CompleteProductionButton';
+import { DraftOrdersButton } from './DraftOrdersButton';
 
 export const metadata: Metadata = { title: 'Piano di produzione' };
 
-const STATUS_VARIANT: Record<PlanStatus, 'gray' | 'blue' | 'green' | 'red'> = {
-  draft:       'gray',
-  in_progress: 'blue',
-  completed:   'green',
-  cancelled:   'red',
-};
+const STATUS = {
+  draft: { label: 'Bozza', variant: 'gray' },
+  in_progress: { label: 'In corso', variant: 'blue' },
+  completed: { label: 'Completato', variant: 'green' },
+  cancelled: { label: 'Annullato', variant: 'red' },
+} as const satisfies Record<PlanStatus, { label: string; variant: string }>;
 
-const STATUS_LABELS: Record<PlanStatus, string> = {
-  draft:       'Bozza',
-  in_progress: 'In corso',
-  completed:   'Completato',
-  cancelled:   'Annullato',
-};
+const dateLabel = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString('it-IT', {
+  weekday: 'long', day: '2-digit', month: 'long', year: 'numeric',
+});
 
-function formatDate(iso: string) {
-  return new Date(iso + 'T00:00:00').toLocaleDateString('it-IT', {
-    weekday: 'long', day: '2-digit', month: 'long', year: 'numeric',
-  });
-}
-
-function formatQty(n: number) {
-  return n % 1 === 0 ? String(n) : n.toFixed(2);
-}
-
-export default async function ProductionDetailPage(props: {
+export default async function ProductionDetailPage({
+  params, searchParams,
+}: {
   params: Promise<{ id: string }>;
   searchParams: Promise<{ creato?: string; gia?: string }>;
 }) {
-  const params = await props.params;
-  const flags = await props.searchParams;
-  let plan;
-  try {
-    plan = await getPlan(params.id);
-  } catch {
-    notFound();
-  }
-
-  // Fabbisogno ingredienti reale: un errore qui deve emergere (error boundary),
-  // non nascondere silenziosamente la sezione shortage.
-  const requirements = await getIngredientRequirements(plan.id);
-
-  // Rimanenza teorica del giorno (FASE 1, derivata, read-only). La vista popola
-  // righe solo per piani CONFERMATI: prima della conferma sarà vuota → copy sobrio.
-  // Lettura secondaria: isolata, un suo errore non deve rompere la pagina del piano.
-  let finishedGoods: Awaited<ReturnType<typeof getFinishedGoodsTheoretical>> = [];
-  try {
-    finishedGoods = await getFinishedGoodsTheoretical(plan.planDate);
-  } catch {
-    finishedGoods = [];
-  }
-
-  // V4: i movimenti che il piano ha scritto nei due registri (resoconto
-  // ricostruibile). Lettura secondaria: null = non disponibile, mai «nessuno».
-  const planMovements = plan.status === 'completed'
-    ? await getPlanMovements(plan.id).catch(() => ({ ingredients: null, finished: null }))
-    : null;
-
-  // V5: chi ha confermato (dal registro) per la ricevuta di passaggio dell'esito.
-  const completionActor = plan.status === 'completed'
-    ? await getPassageActor('production_plan', plan.id).catch(() => null)
-    : null;
-
+  const { id } = await params;
+  const flags = await searchParams;
+  const plan = await getPlan(id).catch((error: unknown) => {
+    if (error instanceof NotFoundError || (error instanceof DatabaseError && error.pgCode === '22P02')) notFound();
+    throw error;
+  });
+  const planReadAt = new Date().toISOString();
+  const completed = plan.status === 'completed';
   const canComplete = plan.status === 'draft' || plan.status === 'in_progress';
-  // V5: preflight della conferma (letture). null = non disponibile, mai inventato.
-  const preflight = canComplete ? await getPlanPreflight(plan.id).catch(() => null) : null;
-  const canCancel   = plan.status !== 'completed' && plan.status !== 'cancelled';
-  const pending     = isPendingConfirmation(plan.planDate, plan.status); // passato + aperto
-  const totalPortions = plan.items.reduce((s, i) => s + i.totalPortions, 0);
-
-  const shortageItems = requirements.filter((r) => r.estimatedShortage > 0);
-  const okItems       = requirements.filter((r) => r.estimatedShortage <= 0);
-
-  // Inline server actions (void wrappers — PRESERVATI INVARIATI)
-  const planId = plan.id;
+  const pending = isPendingConfirmation(plan.planDate, plan.status);
+  const retryHref = `/production/${plan.id}`;
+  const { reads, values } = await settleSources({
+    requirements: getIngredientRequirements(plan.id),
+    preflight: canComplete ? getPlanPreflight(plan.id) : Promise.resolve(null),
+    finished: completed ? getFinishedGoodsTheoretical(plan.planDate) : Promise.resolve(null),
+    movements: completed ? getPlanMovements(plan.id) : Promise.resolve(null),
+    actor: completed ? getPassageActor('production_plan', plan.id, { reportReadFailure: true }) : Promise.resolve(null),
+  }, {
+    requirements: 'fabbisogno ingredienti',
+    preflight: 'anteprima di produzione',
+    finished: 'rimanenze del giorno',
+    movements: 'movimenti del piano',
+    actor: 'autore nel registro',
+  });
+  const { requirements, finished, movements, actor } = values;
+  const preflight = values.preflight ?? null;
+  const preflightShortages = preflight?.exceptions.filter((entry) => entry.kind === 'insufficient_stock').length;
+  const shortage = requirements?.filter((row) => row.estimatedShortage > 0) ?? [];
+  const reorderCost = shortage.some((row) => row.estimatedShortageCost !== null)
+    ? shortage.reduce((sum, row) => sum + (row.estimatedShortageCost ?? 0), 0)
+    : null;
+  const totalPortions = plan.items.reduce((sum, item) => sum + item.totalPortions, 0);
+  const movementSource = sectionSource(movements ? [
+    { ...reads.movements, label: 'movimenti delle materie prime', ok: movements.ingredients !== null },
+    { ...reads.movements, label: 'movimenti dei prodotti finiti', ok: movements.finished !== null },
+  ] : [reads.movements]);
 
   async function handleCancel(_formData: FormData): Promise<void> {
     'use server';
-    await cancelPlanAction(planId);
+    await cancelPlanAction(id);
   }
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-6">
+    <div className={`f0b-page mx-auto max-w-4xl space-y-6 p-4 sm:p-6 lg:p-8 ${canComplete ? 'max-lg:pb-24' : ''}`}>
+      <header className="cream-heading space-y-2 rounded-2xl p-4 sm:p-5">
+        <Link href="/production" className="inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold hover:underline">
+          <ArrowLeft size={16} aria-hidden="true" /> Produzione
+        </Link>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h1 className="min-w-0 break-words text-3xl font-bold capitalize">{dateLabel(plan.planDate)}</h1>
+          <StatusBadge label={pending ? 'Da confermare' : STATUS[plan.status].label}
+            variant={pending ? 'amber' : STATUS[plan.status].variant} />
+        </div>
+        <p className="text-sm">{plan.items.length} ricette · {formatQuantity(totalPortions)} porzioni</p>
+      </header>
 
-      {/* V5: esito del salvataggio dalla bozza (anche il ritentativo, ADR 008). */}
       {(flags.creato === '1' || flags.gia === '1') && (
         <p role="status" className="rounded-lg bg-success-light px-3 py-2 text-sm text-success-strong" data-testid="plan-saved">
           {flags.gia === '1'
@@ -118,357 +107,171 @@ export default async function ProductionDetailPage(props: {
         </p>
       )}
 
-      {/* Breadcrumb + header */}
-      <div>
-        <Link href="/production" className="text-sm text-ink-muted hover:text-ink transition-colors">
-          ← Produzione
-        </Link>
-        <div className="flex items-start justify-between gap-4 mt-3">
-          <div>
-            <h1 className="text-3xl font-bold text-ink capitalize leading-tight">
-              {formatDate(plan.planDate)}
-            </h1>
-            <p className="text-xs text-ink-muted font-mono mt-1.5">
-              {plan.items.length} ricette · {totalPortions} porzioni tot.
-            </p>
-          </div>
-          <StatusBadge
-            label={pending ? 'Da confermare' : STATUS_LABELS[plan.status]}
-            variant={pending ? 'amber' : STATUS_VARIANT[plan.status]}
-            className="text-sm px-3 py-1"
-          />
-        </div>
-      </div>
-
-      {/* Promemoria SOFT (piano passato non chiuso): niente auto-completamento,
-          solo invito a confermare ESPLICITAMENTE → scarico magazzino via completePlan. */}
-      {pending && (
-        <div className="mb-6 rounded-2xl border border-warning-soft bg-warning-light/50 px-5 py-4">
-          <p className="font-semibold text-ink">Questa produzione non è ancora confermata.</p>
-          <p className="text-sm text-ink-muted mt-1">
-            Il piano è di un giorno passato. Se l'hai prodotto, confermalo qui sotto: il magazzino verrà aggiornato.
-            Se non l'hai prodotto, puoi annullarlo. Nulla viene scaricato in automatico.
-          </p>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-
-        {/* ── Colonna principale ─────────────────────────────────────── */}
-        <div className="lg:col-span-2 space-y-6">
-
-          {/* Ricette nel piano */}
-          <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
-            <div className="px-6 py-4 border-b border-divider">
-              <h2 className="font-semibold text-[15px] text-ink">Ricette</h2>
-            </div>
-            {plan.items.length === 0 ? (
-              <div className="px-6 py-8 text-center text-sm text-ink-muted">
-                Nessuna ricetta in questo piano.
-              </div>
+      <section aria-labelledby="plan-atto" data-testid="plan-block-atto" className="space-y-3">
+        <h2 id="plan-atto" className="text-xl font-semibold text-ink">L’atto</h2>
+        {completed && (
+          <>
+            {plan.completionReport ? (
+              <CompletionReportCard report={plan.completionReport} planId={plan.id}
+                completedAt={actor?.at ?? plan.completedAt}
+                actor={reads.actor.ok ? actor?.actor ?? null : '· autore non disponibile'} />
             ) : (
-              <div className="divide-y divide-divider">
-                {plan.items.map((item) => (
-                  <div key={item.id} className="flex items-center gap-4 px-6 py-4">
-                    <span className="text-2xl leading-none shrink-0">{item.recipeEmoji ?? '📖'}</span>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-semibold text-ink">{item.recipeName}</p>
-                      <p className="text-xs text-ink-muted mt-0.5">
-                        {item.batchCount} batch × {item.basePortions} porz.
-                        {' = '}
-                        <span className="font-mono font-medium text-ink">{item.totalPortions} porzioni</span>
-                      </p>
-                      {item.notes && (
-                        <p className="text-xs text-ink-muted mt-1 italic">{item.notes}</p>
-                      )}
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <span className="text-2xl font-bold text-primary">
-                        {item.batchCount}×
-                      </span>
-                    </div>
+              <p className="text-sm text-ink-muted">
+                Produzione completata{plan.completedAt && ` il ${new Date(plan.completedAt).toLocaleString('it-IT', {
+                  timeZone: 'Europe/Rome', dateStyle: 'medium', timeStyle: 'short',
+                })}`}. Per questo piano non è stato registrato un resoconto.
+              </p>
+            )}
+            <p className="text-xs text-ink-muted">Resoconto dal piano e autore dal registro</p>
+            <SourceStamp section="resoconto" retryHref={retryHref}
+              source={sectionSource([{ label: 'piano', ok: true, at: planReadAt }, reads.actor])} />
+          </>
+        )}
+        {plan.status === 'cancelled' && <p className="text-sm text-ink-muted">Il piano è stato annullato.</p>}
+        {canComplete && (
+          <>
+            {pending && (
+              <p className="text-sm text-warning-strong">
+                Questa produzione non è ancora confermata. Il piano è di un giorno passato. Confermalo se hai prodotto, oppure annullalo.
+              </p>
+            )}
+            {preflight ? (
+              <p className="text-sm text-ink">
+                Servono {preflight.totals.ingredients} ingredienti
+                {' · '}{preflightShortages} mancanti
+              </p>
+            ) : <p className="text-sm font-semibold text-warning-strong">Anteprima non disponibile</p>}
+            <SourceStamp section="preflight" source={sectionSource([reads.preflight])} retryHref={retryHref} />
+            {!requirements && (
+              <div>
+                <p className="text-sm text-warning-strong">Non posso dire se basta.</p>
+                <SourceStamp section="fabbisogno-atto" source={sectionSource([reads.requirements])} retryHref={retryHref} />
+              </div>
+            )}
+            <div className="flex flex-wrap items-start gap-3">
+              <StickyActionBar fixedOnMobile className="lg:w-fit">
+                <CompleteProductionButton planId={plan.id} recipeCount={plan.items.length} totalPortions={totalPortions}
+                  ingredientCount={requirements?.length ?? null} shortageCount={shortage.length} preflight={preflight}
+                  className="min-h-[44px] w-full rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover" />
+              </StickyActionBar>
+              <form action={handleCancel}>
+                <SubmitButton pendingLabel="Annullamento…"
+                  className="min-h-[44px] rounded-xl border border-danger-soft px-4 text-sm font-semibold text-danger-hover hover:bg-danger-light">
+                  Annulla piano
+                </SubmitButton>
+              </form>
+            </div>
+            {shortage.length > 0 && (
+              <div className="space-y-1 rounded-xl border border-border bg-surface-2 p-3">
+                <p className="text-sm font-semibold text-ink">
+                  {shortage.length === 1 ? 'Manca 1 ingrediente' : `Mancano ${shortage.length} ingredienti`}
+                </p>
+                <DraftOrdersButton planId={plan.id} />
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
+      <section aria-labelledby="plan-content" data-testid="plan-block-ricette" className="space-y-3">
+        <h2 id="plan-content" className="text-xl font-semibold text-ink">Cosa produco</h2>
+        <p className="text-xs text-ink-muted">Ricette e porzioni dal piano</p>
+        <SourceStamp section="piano" source={sectionSource([{ label: 'piano', ok: true, at: planReadAt }])} />
+        {plan.items.length === 0 ? <p className="text-sm text-ink-muted">Nessuna ricetta in questo piano.</p> : (
+          <ul className="divide-y divide-divider rounded-2xl border border-border bg-surface-2">
+            {plan.items.map((item) => (
+              <li key={item.id} className="grid gap-2 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
+                <div className="flex min-w-0 items-start gap-2">
+                  <BookOpen size={18} aria-hidden="true" className="mt-1 shrink-0 text-primary" />
+                  <div className="min-w-0 break-words">
+                    <p className="font-semibold text-ink">{item.recipeName}</p>
+                    <p className="text-xs text-ink-muted">{formatQuantity(item.basePortions)} porzioni per infornata</p>
+                    {item.notes && <p className="text-xs text-ink-muted">{item.notes}</p>}
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
+                </div>
+                <div className="flex flex-wrap items-baseline gap-x-4">
+                  <span className="break-all font-mono text-3xl font-semibold text-primary tnum">{formatQuantity(item.batchCount)}×</span>
+                  <QuantityFact quantity={item.totalPortions} unit="porzioni" size="display" align="start" />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
-          {/* Fabbisogno ingredienti */}
-          {requirements.length > 0 && (
-            <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
-              <div className="flex items-center justify-between px-6 py-4 border-b border-divider">
-                <h2 className="font-semibold text-[15px] text-ink">
-                  Fabbisogno ingredienti
-                </h2>
-                {shortageItems.length > 0 && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-danger-light text-danger">
-                    <span className="w-1.5 h-1.5 rounded-full bg-danger" />
-                    {shortageItems.length} da ordinare
-                  </span>
-                )}
-              </div>
-
-              {/* Mobile: row-stack — prima i mancanti, poi gli OK */}
-              <div className="md:hidden divide-y divide-divider">
-                {[...shortageItems, ...okItems].map((req) => {
-                  const short = req.estimatedShortage > 0;
-                  return (
-                    <div key={req.ingredientProductId} className={`px-4 py-3 ${short ? 'bg-danger-light/40' : ''}`}>
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="text-sm font-medium text-ink truncate">{req.ingredientName}</p>
-                        {short ? (
-                          <span className="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-danger-light text-danger">
-                            manca {formatQty(req.estimatedShortage)} {UNIT_LABELS[req.unit]}
-                          </span>
-                        ) : (
-                          <span className="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-success-light text-success-strong">
-                            OK
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-ink-muted font-mono mt-1">
-                        serve {formatQty(req.totalRequired)} {UNIT_LABELS[req.unit]} · in casa {formatQty(req.currentStock)} {UNIT_LABELS[req.unit]}
+      <DetailDisclosure label="Dettaglio" testId="plan-block-dettaglio">
+        <DetailDisclosure label="Fabbisogno ingredienti">
+          <p className="text-xs text-ink-muted">Quantità dalle ricette e dalle scorte attuali</p>
+          <SourceStamp section="fabbisogno" source={sectionSource([reads.requirements])} retryHref={retryHref} />
+          {!requirements ? <p className="text-sm text-warning-strong">Non posso dire se basta.</p> : requirements.length === 0 ? (
+            <p className="text-sm text-ink-muted">Nessun fabbisogno registrato per questo piano.</p>
+          ) : (
+            <ul className="divide-y divide-divider">
+              {[...shortage, ...requirements.filter((row) => row.estimatedShortage <= 0)].map((row) => {
+                const unit = UNIT_SHORT[row.unit];
+                const missing = row.estimatedShortage > 0;
+                return (
+                  <li key={row.ingredientProductId} className="grid gap-1 break-words py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                    <div>
+                      <p className="font-semibold text-ink">{row.ingredientName}</p>
+                      <p className="text-xs text-ink-muted">
+                        Serve {formatQuantity(row.totalRequired)} {unit} · In casa {formatQuantity(row.currentStock)} {unit}
                       </p>
                     </div>
-                  );
-                })}
-              </div>
-
-              {/* Desktop: tabella completa */}
-              <div className="hidden md:block">
-              <table className="w-full text-sm">
-                <thead className="bg-bg border-b border-border">
-                  <tr>
-                    <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ingrediente</th>
-                    <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Necessario</th>
-                    <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Disponibile</th>
-                    <th className="text-center px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Stato</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-divider">
-                  {/* Shortage items prima */}
-                  {shortageItems.map((req) => (
-                    <tr key={req.ingredientProductId} className="bg-danger-light">
-                      <td className="px-6 py-3 font-medium text-ink">{req.ingredientName}</td>
-                      <td className="px-6 py-3 text-right font-mono text-ink">
-                        {formatQty(req.totalRequired)}{' '}
-                        <span className="text-xs text-ink-muted font-sans">{UNIT_LABELS[req.unit]}</span>
-                      </td>
-                      <td className="px-6 py-3 text-right font-mono text-danger">
-                        {formatQty(req.currentStock)}{' '}
-                        <span className="text-xs font-sans">{UNIT_LABELS[req.unit]}</span>
-                      </td>
-                      <td className="px-6 py-3 text-center">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-danger-light text-danger">
-                          −{formatQty(req.estimatedShortage)} {UNIT_LABELS[req.unit]}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                  {/* OK items */}
-                  {okItems.map((req) => (
-                    <tr key={req.ingredientProductId} className="hover:bg-surface-offset transition-colors">
-                      <td className="px-6 py-3 font-medium text-ink">{req.ingredientName}</td>
-                      <td className="px-6 py-3 text-right font-mono text-ink">
-                        {formatQty(req.totalRequired)}{' '}
-                        <span className="text-xs text-ink-muted font-sans">{UNIT_LABELS[req.unit]}</span>
-                      </td>
-                      <td className="px-6 py-3 text-right font-mono text-success-strong">
-                        {formatQty(req.currentStock)}{' '}
-                        <span className="text-xs font-sans">{UNIT_LABELS[req.unit]}</span>
-                      </td>
-                      <td className="px-6 py-3 text-center">
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-success-light text-success-strong">
-                          OK
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              </div>
-
-              {shortageItems.length > 0 && (
-                <div className="px-4 sm:px-6 py-4 border-t border-divider bg-bg flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-xs text-ink-muted">
-                    {shortageItems.length} ingrediente/i non sufficienti per completare il piano.
-                    {shortageItems.some((s) => s.estimatedShortageCost !== null) && (
-                      <> Costo riordino stimato:{' '}
-                        <span className="font-mono font-semibold text-ink">
-                          €{shortageItems.reduce((sum, s) => sum + (s.estimatedShortageCost ?? 0), 0).toFixed(2)}
-                        </span>
-                      </>
-                    )}
-                  </p>
-                  <DraftOrdersButton planId={plan.id} />
-                </div>
-              )}
+                    <p className="text-xs text-ink-muted">
+                      <strong className={missing ? 'text-primary' : 'text-success-strong'}>{missing ? 'Da fare' : FACT_LABELS.recorded}</strong>
+                      {missing ? ` · manca ${formatQuantity(row.estimatedShortage)} ${unit}` : ' · copre il fabbisogno'}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {reorderCost !== null && <p className="text-sm text-ink-muted">Costo riordino stimato · €{formatCurrency(reorderCost)}</p>}
+          {shortage.length > 0 && (
+            <div className="space-y-2">
+              {!canComplete && <DraftOrdersButton planId={plan.id} />}
+              <Link href={`/orders/new?plan=${plan.id}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">
+                Componi l’ordine a mano
+              </Link>
             </div>
           )}
+        </DetailDisclosure>
 
-          {/* Rimanenza teorica del giorno (FASE 1 — prodotti non ancora venduti). */}
-          <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
-            <div className="px-6 py-4 border-b border-divider">
-              <h2 className="font-semibold text-[15px] text-ink">Rimanenza teorica</h2>
-              <p className="text-xs text-ink-muted mt-0.5">
-                Calcolata da produzione confermata e vendite registrate del giorno.
-              </p>
-            </div>
-            {finishedGoods.length === 0 ? (
-              <div className="px-6 py-8 text-center text-sm text-ink-muted">
-                {plan.status === 'completed'
-                  ? 'Nessun prodotto finito da mostrare per questo piano.'
-                  : 'Disponibile dopo la conferma della produzione: misura i pezzi prodotti meno i venduti.'}
-              </div>
-            ) : (
-              <>
-                {/* Mobile: row-stack — nome + rimasti in evidenza */}
-                <div className="md:hidden divide-y divide-divider">
-                  {finishedGoods.map((g) => (
-                    <div key={g.sellableProductId} className="px-4 py-3 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-ink truncate">{g.productName}</p>
-                        <p className="text-xs text-ink-muted font-mono mt-0.5">
-                          prodotti {formatQty(g.producedQty)} · venduti {formatQty(g.soldQty)}
-                        </p>
+        {completed && (
+          <>
+            {plan.completionReport && <CompletionReportLots report={plan.completionReport} readAt={planReadAt} />}
+            <DetailDisclosure label="Rimanenza teorica">
+              <p className="text-xs text-ink-muted">Calcolata da produzione confermata e vendite registrate del giorno.</p>
+              <SourceStamp section="rimanenza" source={sectionSource([reads.finished])} retryHref={retryHref} />
+              {finished && (finished.length === 0 ? (
+                <p className="text-sm text-ink-muted">Nessun prodotto finito da mostrare per questo giorno.</p>
+              ) : (
+                <ul className="divide-y divide-divider">
+                  {finished.map((item) => (
+                    <li key={item.sellableProductId} className="grid gap-1 break-words py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                      <div>
+                        <p className="font-semibold text-ink">{item.productName}</p>
+                        <p className="text-xs text-ink-muted">Prodotti {formatQuantity(item.producedQty)} · Venduti {formatQuantity(item.soldQty)}</p>
                       </div>
-                      <div className="shrink-0 text-right">
-                        <p className={`font-mono font-semibold text-base ${g.remainingTheoretical < 0 ? 'text-danger' : 'text-ink'}`}>
-                          {formatQty(g.remainingTheoretical)}
-                        </p>
-                        <p className="text-[11px] text-ink-muted">rimasti</p>
-                      </div>
-                    </div>
+                      <QuantityFact quantity={item.remainingTheoretical} unit="pz rimasti" danger={item.remainingTheoretical < 0} size="display" align="start" />
+                    </li>
                   ))}
-                </div>
-
-                {/* Desktop: tabella completa */}
-                <div className="hidden md:block">
-                <table className="w-full text-sm">
-                  <thead className="bg-bg border-b border-border">
-                    <tr>
-                      <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Prodotto</th>
-                      <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Prodotti oggi</th>
-                      <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Venduti</th>
-                      <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Rimasti teorici</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-divider">
-                    {finishedGoods.map((g) => (
-                      <tr key={g.sellableProductId} className="hover:bg-surface-offset transition-colors">
-                        <td className="px-6 py-3 font-medium text-ink">{g.productName}</td>
-                        <td className="px-6 py-3 text-right font-mono text-ink">{formatQty(g.producedQty)}</td>
-                        <td className="px-6 py-3 text-right font-mono text-ink">{formatQty(g.soldQty)}</td>
-                        <td className={`px-6 py-3 text-right font-mono font-semibold ${g.remainingTheoretical < 0 ? 'text-danger' : 'text-ink'}`}>
-                          {formatQty(g.remainingTheoretical)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                </div>
-              </>
-            )}
-            <div className="px-6 py-3 border-t border-divider bg-bg">
+                </ul>
+              ))}
               <p className="text-xs text-ink-muted">
-                Stima per prodotti a pezzo (cornetti, monoporzioni, biscotti). Non considera scarti,
-                omaggi o invenduto del giorno prima.
+                Stima per prodotti a pezzo (cornetti, monoporzioni, biscotti). Non considera scarti, omaggi o invenduto del giorno prima.
               </p>
-            </div>
-          </div>
-
-        </div>
-
-        {/* ── Colonna azioni ─────────────────────────────────────────── */}
-        <div className="space-y-4">
-
-          {plan.notes && (
-            <div className="bg-surface-2 rounded-2xl border border-border p-5">
-              <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-2">Note</h2>
-              <p className="text-sm text-ink whitespace-pre-wrap">{plan.notes}</p>
-            </div>
-          )}
-
-          {plan.status === 'completed' && plan.completedAt && (
-            <div className="bg-success-light rounded-2xl border border-success-soft p-5 text-center">
-              <div className="w-10 h-10 rounded-full bg-success-light flex items-center justify-center mx-auto mb-2">
-                <span className="text-success-strong font-bold text-lg">✓</span>
-              </div>
-              <p className="text-sm text-success-strong font-semibold">Produzione completata</p>
-              <p className="text-xs text-success-strong font-mono mt-1">
-                {new Date(plan.completedAt).toLocaleDateString('it-IT', {
-                  day: '2-digit', month: 'short', year: 'numeric',
-                })}
-              </p>
-              <p className="text-xs text-ink-muted mt-2">
-                {plan.completionReport && plan.completionReport.skipped.length > 0
-                  ? 'Stock magazzino aggiornato, con righe saltate (vedi sotto).'
-                  : 'Stock magazzino aggiornato.'}
-              </p>
-            </div>
-          )}
-
-          {plan.status === 'completed' && plan.completionReport && (
-            <CompletionReportCard
-              report={plan.completionReport}
-              planId={plan.id}
-              completedAt={completionActor?.at ?? plan.completedAt}
-              actor={completionActor?.actor ?? null}
-            />
-          )}
-
-          {planMovements && (
-            <PlanMovementsCard ingredients={planMovements.ingredients} finished={planMovements.finished} />
-          )}
-
-          {canComplete && preflight && <PreflightExceptions result={preflight} />}
-
-          {canComplete && (
-            <div className="hidden lg:block">
-              {/* P0-B: ConfirmDialog con riepilogo (−ingredienti/+pezzi) prima
-                  del gesto contabile. Stessa action idempotente di sempre. */}
-              <CompleteProductionButton
-                planId={planId}
-                recipeCount={plan.items.length}
-                totalPortions={totalPortions}
-                ingredientCount={requirements.length}
-                shortageCount={shortageItems.length}
-                preflight={preflight}
-              />
-              <p className="mt-1.5 text-xs text-ink-muted text-center">
-                Scala gli ingredienti usati e mette a banco i pezzi prodotti.
-              </p>
-            </div>
-          )}
-
-          {canCancel && (
-            <form action={handleCancel}>
-              <SubmitButton
-                pendingLabel="Annullamento…"
-                className="w-full py-3 border border-danger-soft text-danger rounded-xl text-sm font-semibold hover:bg-danger-light transition-colors"
-              >
-                Annulla piano
-              </SubmitButton>
-            </form>
-          )}
-
-        </div>
-      </div>
-
-      {/* Mobile: CTA primaria sempre raggiungibile col pollice, sopra la tab bar */}
-      {canComplete && (
-        <StickyActionBar className="lg:hidden">
-          <CompleteProductionButton
-            planId={planId}
-            recipeCount={plan.items.length}
-            totalPortions={totalPortions}
-            ingredientCount={requirements.length}
-            shortageCount={shortageItems.length}
-            preflight={preflight}
-            className="w-full h-12 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
-          />
-        </StickyActionBar>
-      )}
+            </DetailDisclosure>
+            <DetailDisclosure label="Movimenti del piano">
+              <p className="text-xs text-ink-muted">Registri delle materie prime e dei prodotti finiti</p>
+              <SourceStamp section="movimenti-piano" source={movementSource} retryHref={retryHref} />
+              <PlanMovementsCard ingredients={movements?.ingredients ?? null} finished={movements?.finished ?? null} />
+            </DetailDisclosure>
+          </>
+        )}
+        {plan.notes && <p className="break-words whitespace-pre-wrap text-sm text-ink"><strong>Note</strong> · {plan.notes}</p>}
+      </DetailDisclosure>
     </div>
   );
 }
