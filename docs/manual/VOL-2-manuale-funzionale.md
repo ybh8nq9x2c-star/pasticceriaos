@@ -157,11 +157,13 @@ Al **Banco** trovi Vendita rapida, Ritiri di oggi e Chiusura. Con più prodotti 
 - **Esempio**: il piccolo produttore di uova riceve l'email, tocca il link, vede l'ordine, "Confermo", carica la foto del DDT: la pasticceria trova tutto già in `/documents`.
 - **V5 — link al singolo ordine nell'email**: il payload dell'invio (`lib/order-dispatch.ts`) porta `portalOrderUrl` = `/portal/<token>/orders/<id>`, firmato con la **versione corrente** del link del fornitore (nessuna rotazione, nessuna revoca). Entra solo se il portale è configurato (`SUPPLIER_TOKEN_SECRET`, `NEXT_PUBLIC_APP_URL`) e il titolare ha già attivato il portale per quel fornitore (almeno un link generato). Il link non finisce mai nello storico dell'ordine né nei log. Il servizio email esterno deve inserirlo nel testo: fuori dal repo.
 
-## 2.14 Analytics — `/analytics`
+## 2.14 Analisi — `/analytics`
 
-- **Scopo**: consultazione: stato scorte aggregato, valore magazzino, spesa mensile (6 mesi), top ingredienti per spesa, **food cost per ricetta** con margine e prezzi suggeriti.
-- **Onestà dei numeri**: tutto da query/viste reali; '—' quando mancano dati; ricette con ingredienti non convertibili escluse dichiaratamente dal food cost.
-- **Drill-down (V4)**: *Analisi → ricetta → ingrediente → prezzo e origine → ordine o listino*. Ogni livello dichiara periodo, unità e fonte: food cost «€ per porzione · prezzi correnti in anagrafica, oggi»; valore magazzino «saldo registrato × prezzo in anagrafica, oggi»; top ingredienti «tutti gli ordini ricevuti, senza limite di data, prezzi delle righe d'ordine, non da fattura» (nome → scheda ingrediente). Nella ricetta ogni riga mostra il prezzo usato (€/unità) e la sua origine; «Prezzo da inserire» e «unità non convertibile» sono distinti. **V6:** in Analisi una ricetta senza costo dice «Costo incompleto: N ingredienti senza prezzo o con unità da correggere» e il margine è «margine stimato» (sugli ingredienti; manodopera, energia e altri costi esclusi).
+- **Come va** mostra valore del magazzino, numero e importo degli ordini in corso e spesa dell’ultimo mese presente nei dati. La didascalia indica il mese. La riga degli ingredienti segnala le scorte da riordinare.
+- **Tendenze** mostra la spesa mensile degli ordini ricevuti, con importo e numero di ordini per mese. Le distribuzioni riportano i conteggi delle scorte e degli ordini per stato, compresi i parziali quando presenti.
+- **Dettaglio**, chiuso all’apertura, contiene il costo per porzione, gli ingredienti per spesa e per valore in scorta e gli ordini aperti recenti. Le righe aprono la ricetta, il prezzo dell’ingrediente o l’ordine.
+- **Dati mancanti**. Ogni blocco con dati indica fonte e ora. Se una lettura fallisce, la sezione indica il dato mancante e offre **Riprova**. Le altre fonti restano consultabili. Se solo alcune scorte hanno un prezzo, il valore le indica come totale parziale.
+- **Basi di calcolo**. Il valore del magazzino usa saldo registrato × prezzo attuale. La spesa per ingrediente considera tutti gli ordini ricevuti ai prezzi salvati sulle righe d’ordine. Nella ricetta, ogni riga indica prezzo per unità e provenienza. Prezzo mancante e unità non convertibile sono distinti. Il **margine stimato** riguarda gli ingredienti. Manodopera, energia e altri costi restano esclusi.
 - **Limite noto**: le domande "commerciali" (best seller, incasso vs POS) arriveranno con dati POS reali (VOL-8).
 
 ## 2.15 Impostazioni — `/settings`

@@ -16,6 +16,7 @@ const PAGINE_BAKERY = [
   ['/documents', 'documenti'],
   ['/ingredients/new', 'form nuovo ingrediente'],
   ['/inventory', 'magazzino'],
+  ['/analytics', 'analisi'],
   ['/inventory/cerca?q=burro', 'quanto ho adesso'],
   ['/inventory/ritiri', 'ritiri per giorno'],
   ['/inventory/movements?tipo=purchase_receipt', 'movimenti filtrati con fonte'],

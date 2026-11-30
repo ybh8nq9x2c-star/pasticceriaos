@@ -62,7 +62,7 @@ Il menu di servizio offre **Guida** (`/help`) e **Operativo** con `/production`,
 | `/marketplace/orders` | S | `listOrders` (filtro org esplicito + RLS) | — | marketplace |
 | `/marketplace/orders/new` | S+C | catalogo della connessione | `placeOrderAction` → RPC 051 | marketplace |
 | `/marketplace/orders/[id]` | S+C | `getOrder` (righe+history) | `changeOrderStatusAction`, `receiveMarketplaceOrderAction`, upload documento | marketplace, documents |
-| `/analytics` | S | stock full, open orders, spesa 6m, top spesa, food cost | — | reporting |
+| `/analytics` | S | Scorte, ordini aperti, spesa 6 mesi, spesa per ingrediente e costo ricette. Letture indipendenti nei blocchi Come va, Tendenze e Dettaglio. | — | reporting |
 | `/settings` | S+C | profilo org + fiscale | `updateFiscalProfileAction`, `verifyVatAction` | identity |
 | `/settings/pos` | S | — | — | **redirect** → `/sales/pos` (preserva `?highlight`) |
 

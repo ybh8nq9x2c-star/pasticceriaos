@@ -2178,3 +2178,62 @@ Metodo V1. Canali normalizzati e linearizzati con `c/12,92` fino a 0,04045 e `((
 ### Residui
 
 I piani storici privi di resoconto mostrano lo stato completato e dichiarano che manca il resoconto. Il fabbisogno completo usa la vista esistente. L’anteprima usa il calcolo V5 per le infornate da confermare. Nei parziali, il residuo raggruppa solo quantità con la stessa unità. Nei ricevuti storici senza quantità per riga, per i lotti si conserva la quantità ordinata. Il riepilogo dei lotti converte solo unità compatibili secondo le stesse regole del ricevimento e ripartisce il totale tracciato tra le righe dello stesso ingrediente.
+
+## F0b-4 · Analisi essenziale
+
+30 novembre 2026 · Base `0a67fd8`. Regola dei tre blocchi applicata alla consultazione di valori e tendenze.
+
+| Prima | Dopo |
+|---|---|
+| 8 blocchi, incluse quattro card KPI e tre tabelle aperte. | **3 blocchi**. «Come va» mostra i tre numeri in un gruppo, «Tendenze» mostra spesa e distribuzioni, «Dettaglio» resta chiuso. |
+| Barre impilate, badge e percentuali ripetevano gli stessi conteggi. | Due distribuzioni con stato e conteggio. La spesa mensile conserva il grafico con etichette, importi e numero di ordini. |
+| Un errore in una delle letture portava tutta la pagina all’error boundary. | **5 chiamate** alle fonti con `settleSources`. Il timbro elenca le fonti, indica l’orario e offre «Riprova» per il dato mancante. |
+| Collegamenti di approfondimento sparsi tra i pannelli. | **5 tipi di azione**. Riga ricetta, riga ingrediente, riga ordine, navigazione agli elenchi o alla prima ricetta, apertura dei dettagli. «Riprova» recupera una fonte che non ha risposto. |
+
+### Cosa cambia posto
+
+| Contenuto | Dove si trova |
+|---|---|
+| Card KPI | Tre numeri a 30 px in «Come va». Il conteggio ingredienti e le scorte da riordinare sono su una riga di testo. |
+| Barre impilate `StatusBar` | Conteggi a parole in «Tendenze». I parziali sono contati a parte quando presenti perché la vista degli ordini aperti li restituisce. |
+| Food cost per ricetta | Dettaglio dedicato con sei ricette, costi incompleti e margine stimato. Ogni ricetta apre il costo con la sua provenienza. |
+| Tabelle ingredienti | Un pannello «Ingredienti che pesano» con due classifiche separate e timbri distinti. La prima conserva spesa, quantità acquistata, ultimo prezzo e variazione. La seconda conserva giacenza, fornitore e valore. Un ingrediente può comparire in entrambe. |
+| Tabella ordini aperti | Righe impilabili con nome, data, stato, righe e importo. Gli inviati mostrano l’esito effettivo dalla fonte canonica `DISPATCH_COPY`. |
+| Emoji di ricette e vuoto, glifi ▲▼✓ | Nomi delle ricette e stato vuoto in testo. La variazione usa il segno e la parola «stabile» quando i prezzi coincidono. |
+
+«Come va» e «Tendenze» dipendono da scorte, ordini aperti e spesa degli ordini ricevuti. Nel «Dettaglio», il costo usa la fonte ricette, la classifica per spesa usa la fonte ingredienti, la classifica per valore usa le scorte e gli ordini recenti usano gli ordini aperti. Lo stato vuoto complessivo richiede tutte e cinque le letture riuscite. I totali monetari indicano quando derivano da importi o prezzi parziali.
+
+### Contrasto statico sRGB
+
+Metodo V1. Ogni canale normalizzato è linearizzato con `c/12,92` fino a 0,04045 e `((c+0,055)/1,055)^2,4` oltre. Luminanza `0,2126R+0,7152G+0,0722B`. Rapporto `(Lmax+0,05)/(Lmin+0,05)`. Valori ricavati dai token di `app/globals.css`.
+
+| Testo o indicatore / superficie | Chiaro | Scuro |
+|---|---:|---:|
+| Titolo / crema | 8,15 | 10,38 |
+| Testo / sfondo | 13,47 | 14,65 |
+| Testo / card | 14,68 | 12,90 |
+| Testo / riga al passaggio | 12,56 | 14,15 |
+| Secondario / sfondo | 7,01 | 8,41 |
+| Secondario / card | 7,64 | 7,40 |
+| Secondario o prezzo stabile / riga al passaggio | 6,54 | 8,12 |
+| Primario / sfondo | 6,51 | 10,66 |
+| Primario / card | 7,09 | 9,39 |
+| Primario / riga al passaggio e barra su traccia | 6,06 | 10,30 |
+| Avviso / sfondo | 5,88 | 12,51 |
+| Avviso / card | 6,40 | 11,01 |
+| Avviso / riga al passaggio | 5,48 | 12,08 |
+| Aumento / card | 6,47 | 5,89 |
+| Aumento / riga al passaggio | 5,53 | 6,46 |
+| Ribasso / card | 6,26 | 10,87 |
+| Ribasso / riga al passaggio | 5,36 | 11,92 |
+
+### Verifica finale
+
+- **Browser Chromium.** 360, 375, 768, 1024 e 1440 px in entrambi i temi, con i tre pannelli del Dettaglio aperti. In tutte le 10 combinazioni il corpo è a 17 px, i controlli di pagina misurano almeno 44 px e la pagina rimane entro la larghezza dello schermo. Il riepilogo usa cifre a 30 px. Focus visibile e apertura da tastiera verificati.
+- **Cinque guasti effettivi nello stack locale.** Revoca e ripristino separati sulle viste di scorte, ordini, spesa mensile, spesa per ingrediente e costo ricette. Verificati i timbri parziali e indisponibili, «Riprova» e la leggibilità dei valori delle altre fonti.
+- **E2E da zero.** `bash scripts/e2e/local.sh all` con 83 migration applicate, seed sintetico e build di produzione. **112 passati, 0 falliti, 2 skip preesistenti (A8 ed E35)**. D20, E28–29 ed E34 verdi. Analisi passa anche nel giro mobile della Fase F. Stack e app fermati al termine.
+- **Gate Node 22.** Typecheck, **777 test unitari in 84 file** e build verdi. Lint con **0 errori** e 35 avvisi preesistenti. I casi nuovi verificano la composizione nella suite browser. Manifest e lockfile invariati.
+
+### Residui
+
+La voce «Analytics» del menu Operativo apre la pagina «Analisi». La spesa mensile mostra i mesi restituiti dalla fonte, senza interpolare mesi vuoti. «Spesa dell’ultimo mese» espone il mese a cui è attribuita la spesa. La quota nella classifica per scorte ha per base le sole scorte a valore positivo. Il totale di magazzino continua a usare il valore netto dei saldi valorizzati. La distribuzione riporta i livelli della vista di stock, mentre la riga delle scorte da riordinare usa la regola operativa del Magazzino.

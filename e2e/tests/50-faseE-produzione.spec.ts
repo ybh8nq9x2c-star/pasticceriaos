@@ -53,7 +53,13 @@ test('E28-29 · dashboard e analytics riflettono la giornata', async ({ page }) 
   await snap(page, 'E-dashboard');
   await gotoTimed(page, '/analytics', 'analytics');
   await expect(page.getByText('Spesa mensile')).toBeVisible();
-  await expect(page.getByText('Food cost per ricetta')).toBeVisible();
+  const detail = page.getByTestId('analytics-block-dettaglio');
+  await detail.locator(':scope > summary').click();
+  const foodCost = detail.getByText('Food cost per ricetta', { exact: true });
+  await expect(foodCost).toBeVisible();
+  await foodCost.click();
+  await expect(detail.getByTestId('analytics-recipe-detail').locator('a[href^="/recipes/"]').first()).toBeVisible();
+  await detail.getByText('Ingredienti che pesano', { exact: true }).click();
   await expect(page.getByText(/TOP INGREDIENTI PER SPESA/i)).toBeVisible();
   await snap(page, 'E-analytics');
 });
@@ -144,6 +150,9 @@ test('E33 · export CSV della vista filtrata', async ({ page }) => {
 
 test('E34 · drill-down analisi → ricetta → ingrediente → origine del prezzo', async ({ page }) => {
   await gotoTimed(page, '/analytics', 'analytics · drill-down');
+  const detail = page.getByTestId('analytics-block-dettaglio');
+  await detail.locator(':scope > summary').click();
+  await detail.getByText('Food cost per ricetta', { exact: true }).click();
   await page.getByRole('link', { name: /porz\.|senza prezzo|non ha ingredienti/ }).first().click();
   await expect(page.getByTestId('recipe-cost-basis')).toContainText('prezzo corrente in anagrafica');
   await page.locator('a[href*="/ingredients/"][href$="#prezzo"]').first().click();

@@ -1,549 +1,333 @@
-// =============================================================================
-// app/(main)/analytics/page.tsx
-// Analisi — panoramica aggregata su magazzino + ordini — Server Component.
-// =============================================================================
-
-import { formatUnitPrice } from '@/lib/price-format';
-import { EXCLUDED_COSTS_NOTE, MARGIN_LABEL, costSummaryLabel } from '@/modules/reporting/cost-status';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { DetailDisclosure } from '@/components/ui/DetailDisclosure';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { formatQuantity } from '@/components/ui/QuantityFact';
+import { SourceStamp } from '@/components/ui/SourceStamp';
+import { stockRowState } from '@/lib/inventory-row-state';
+import { formatUnitPrice } from '@/lib/price-format';
+import { sectionSource, settleSources, type SourceRead } from '@/lib/source-status';
+import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
+import { DISPATCH_COPY } from '@/modules/ordering/status-display';
+import { EXCLUDED_COSTS_NOTE, MARGIN_LABEL, costSummaryLabel } from '@/modules/reporting/cost-status';
 import {
-  getInventoryStockFull,
-  getOpenOrders,
-  getMonthlySpend,
   getIngredientPurchaseStats,
+  getInventoryStockFull,
+  getMonthlySpend,
+  getOpenOrders,
   getRecipeCosts,
 } from '@/modules/reporting/service';
-import { formatCurrency, UNIT_LABELS, UNIT_SHORT } from '@/lib/utils';
-import { PageHeader } from '@/components/ui/PageHeader';
+import type { OpenOrder } from '@/modules/reporting/types';
 
 export const metadata: Metadata = { title: 'Analisi' };
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function pct(value: number, total: number) {
-  if (total === 0) return 0;
-  return Math.round((value / total) * 100);
-}
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString('it-IT', {
-    day: '2-digit', month: 'short', year: 'numeric',
-  });
-}
-
-// ---------------------------------------------------------------------------
-// KpiCard
-// ---------------------------------------------------------------------------
-
-function KpiCard({
-  label,
-  value,
-  sub,
-  accent,
-}: {
-  label: string;
-  value: string | number;
-  sub?: string;
-  accent?: 'red' | 'green' | 'gold' | 'navy';
-}) {
-  // Accento sobrio: StatusDot accanto alla label (mai border-left colorato).
-  const dotClass = {
-    red:   'bg-danger',
-    green: 'bg-success',
-    gold:  'bg-warning',
-    navy:  'bg-ink-faint',
-  }[accent ?? 'navy'];
-
-  return (
-    <div className="bg-surface-2 rounded-2xl border border-border px-5 py-4 shadow-sm">
-      <p className="flex items-center gap-1.5 text-xs font-semibold text-ink-muted uppercase tracking-wide"><span aria-hidden className={`w-1.5 h-1.5 rounded-full ${dotClass}`} />{label}</p>
-      <p className="text-2xl font-bold text-ink mt-1.5 leading-none">{value}</p>
-      {sub && <p className="text-xs text-ink-muted mt-1">{sub}</p>}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// StatusBar — horizontal stacked bar chart
-// ---------------------------------------------------------------------------
-
-function StatusBar({ items }: { items: { label: string; count: number; color: string }[] }) {
-  const total = items.reduce((s, i) => s + i.count, 0);
-  if (total === 0) return <div className="h-3 rounded-full bg-surface-offset" />;
-
-  return (
-    <div className="flex h-3 rounded-full overflow-hidden gap-px">
-      {items
-        .filter((i) => i.count > 0)
-        .map((item) => (
-          <div
-            key={item.label}
-            className={`h-full ${item.color}`}
-            style={{ width: `${pct(item.count, total)}%` }}
-            title={`${item.label}: ${item.count}`}
-          />
-        ))}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Page
-// ---------------------------------------------------------------------------
+const linkClass = 'inline-flex min-h-[44px] max-w-full items-center break-words text-sm font-semibold text-primary hover:underline';
+const rowClass = 'grid min-h-[44px] min-w-0 gap-1.5 break-words rounded-md py-3 hover:bg-surface-offset md:gap-x-4';
+const stockLabels = { out_of_stock: 'Esauriti', critical: 'Critici', low: 'Bassi', ok: 'In norma' };
+const orderLabels: Record<string, string> = { draft: 'Bozza', sent: 'Inviato', confirmed: 'Confermato', partial: 'Parziale' };
 
 function monthLabel(iso: string) {
-  return new Date(iso + 'T00:00:00').toLocaleDateString('it-IT', {
-    month: 'short', year: '2-digit',
-  });
+  return new Date(`${iso}T00:00:00`).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
+}
+
+function orderLabel(order: OpenOrder) {
+  if (order.status !== 'sent') return orderLabels[order.status] ?? 'Stato da controllare';
+  const outcome = order.dispatchOutcome;
+  return DISPATCH_COPY[outcome === 'delivered' || outcome === 'pending' || outcome === 'failed' ? outcome : 'manual'].label;
+}
+
+function AnalyticsSource({ section, reads }: { section: string; reads: SourceRead[] }) {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-3">
+      <p className="text-xs text-ink-muted">{reads.length === 1 ? 'Fonte' : 'Fonti'} · {reads.map(({ label }) => label).join(' · ')}</p>
+      <SourceStamp source={sectionSource(reads)} section={section} retryHref="/analytics" />
+    </div>
+  );
+}
+
+function OverviewNumber({ label, value, unit, note }: { label: string; value: string | null; unit?: string; note?: string }) {
+  return (
+    <div data-testid="analytics-metric" className="min-w-0 space-y-1">
+      <dt className="break-words text-xs font-semibold text-ink-muted">{label}</dt>
+      <dd className="text-ink">
+        <span data-testid="analytics-metric-value" className="break-all font-mono text-3xl font-semibold tnum">{value ?? '—'}</span>
+        {unit && value !== null && <span className="ml-1 text-xs">{unit}</span>}
+      </dd>
+      {note && <dd className="break-words text-xs text-ink-muted">{note}</dd>}
+    </div>
+  );
+}
+
+function Distribution({ items }: { items: { label: string; count: number }[] }) {
+  return (
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+      {items.map(({ label, count }) => (
+        <div key={label} className="flex flex-wrap items-baseline gap-x-2">
+          <dt className="text-xs text-ink-muted">{label}</dt>
+          <dd className="font-mono text-sm font-semibold text-ink tnum">{formatQuantity(count)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 export default async function AnalyticsPage() {
-  // Tutto da query reali; errori → error boundary, non zeri fittizi.
-  const [stock, orders, monthlySpend, ingredientStats, recipeCosts] = await Promise.all([
-    getInventoryStockFull(),
-    getOpenOrders(),
-    getMonthlySpend(6),
-    getIngredientPurchaseStats(10),
-    getRecipeCosts(),
-  ]);
+  const { values, reads } = await settleSources({
+    stock: getInventoryStockFull(),
+    orders: getOpenOrders(),
+    monthlySpend: getMonthlySpend(6),
+    ingredientStats: getIngredientPurchaseStats(10),
+    recipes: getRecipeCosts(),
+  }, {
+    stock: 'scorte e prezzi in anagrafica',
+    orders: 'ordini aperti',
+    monthlySpend: 'spesa da ordini ricevuti',
+    ingredientStats: 'spesa per ingrediente da ordini ricevuti',
+    recipes: 'costi delle ricette',
+  });
 
-  const activeRecipeCosts = recipeCosts.filter((r) => r.isActive);
-  const maxMonthSpend = Math.max(...monthlySpend.map((m) => m.totalSpend), 0);
-
-  // ── Stock aggregates ─────────────────────────────────────────────────────
-
-  const total = stock.length;
-  const outOfStock = stock.filter((s) => s.stockStatus === 'out_of_stock').length;
-  const critical   = stock.filter((s) => s.stockStatus === 'critical').length;
-  const low        = stock.filter((s) => s.stockStatus === 'low').length;
-  const ok         = stock.filter((s) => s.stockStatus === 'ok').length;
-  const alertCount = outOfStock + critical + low;
-
-  const stockValue = stock.reduce((sum, s) => sum + (s.stockValue ?? 0), 0);
-
-  // Top 5 ingredienti per valore
-  const topByValue = [...stock]
-    .filter((s) => (s.stockValue ?? 0) > 0)
-    .sort((a, b) => (b.stockValue ?? 0) - (a.stockValue ?? 0))
-    .slice(0, 5);
-
-  // ── Order aggregates ─────────────────────────────────────────────────────
-
-  const openCount     = orders.filter((o) => o.status === 'draft' || o.status === 'sent').length;
-  const confirmedCount = orders.filter((o) => o.status === 'confirmed').length;
-  const totalOrderValue = orders.reduce((sum, o) => sum + (o.totalAmount ?? 0), 0);
-
-  // ── Render ───────────────────────────────────────────────────────────────
+  const { stock, orders, monthlySpend, ingredientStats } = values;
+  const recipes = values.recipes?.filter((recipe) => recipe.isActive);
+  const unpricedStock = stock?.filter((item) => item.stockValue === null).length ?? 0;
+  const stockValue = stock && (stock.length === 0 || unpricedStock < stock.length)
+    ? stock.reduce((sum, item) => sum + (item.stockValue ?? 0), 0) : null;
+  const toOrder = stock?.filter((item) => stockRowState(item).state === 'to_do').length ?? 0;
+  const totalOrders = orders?.reduce((sum, order) => sum + (order.totalAmount ?? 0), 0);
+  const ordersWithoutTotal = orders?.filter((order) => order.totalAmount === null).length ?? 0;
+  const latestMonth = monthlySpend?.at(-1);
+  const maxSpend = Math.max(0, ...(monthlySpend ?? []).map((month) => month.totalSpend));
+  const hasReceived = monthlySpend?.some((month) => month.ordersReceived > 0);
+  const positiveStock = stock?.flatMap((item) => item.stockValue !== null && item.stockValue > 0
+    ? [{ item, value: item.stockValue }] : []);
+  const positiveStockValue = positiveStock?.reduce((sum, row) => sum + row.value, 0) ?? 0;
+  const topValue = positiveStock?.sort((a, b) => b.value - a.value).slice(0, 5);
+  const allEmpty = stock?.length === 0 && orders?.length === 0 && hasReceived === false
+    && ingredientStats?.length === 0 && recipes?.length === 0;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-8">
-      <PageHeader title="Analisi" subtitle="Panoramica aggregata su magazzino e ordini" />
+    <div className="f0b-page mx-auto max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8">
+      <PageHeader title="Analisi" className="cream-heading mb-0 rounded-2xl border-0 p-4 sm:p-5 [&_h1]:text-inherit" />
 
-      {/* ── KPI row ─────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
-        <KpiCard
-          label="Ingredienti totali"
-          value={total}
-          sub={`${ok} in norma`}
-          accent="navy"
-        />
-        <KpiCard
-          label="Alert attivi"
-          value={alertCount}
-          sub={outOfStock > 0 ? `${outOfStock} esauriti` : 'nessun esaurito'}
-          accent={alertCount > 0 ? 'red' : 'green'}
-        />
-        <KpiCard
-          label="Valore magazzino"
-          value={stockValue > 0 ? formatCurrency(stockValue) : '—'}
-          sub="saldo registrato × prezzo in anagrafica, oggi"
-          accent="gold"
-        />
-        <KpiCard
-          label="Ordini in corso"
-          value={openCount + confirmedCount}
-          sub={totalOrderValue > 0 ? formatCurrency(totalOrderValue) : undefined}
-          accent="navy"
-        />
-      </div>
-
-      {/* ── Due-panel row ────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-
-        {/* Distribuzione scorte */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-6">
-          <h2 className="text-base font-bold text-ink mb-4">
-            Distribuzione scorte
-          </h2>
-
-          {total === 0 ? (
-            <p className="text-sm text-ink-muted">Nessun ingrediente tracciato.</p>
-          ) : (
-            <>
-              <StatusBar
-                items={[
-                  { label: 'Esaurito', count: outOfStock, color: 'bg-danger' },
-                  { label: 'Critico',  count: critical,   color: 'bg-warning' },
-                  { label: 'Basso',    count: low,        color: 'bg-primary' },
-                  { label: 'OK',       count: ok,         color: 'bg-success' },
-                ]}
-              />
-              <div className="mt-4 space-y-2.5">
-                {[
-                  { label: 'Esauriti',  count: outOfStock, badge: 'bg-danger-light text-danger' },
-                  { label: 'Critici',   count: critical,   badge: 'bg-amber-100 text-amber-700' },
-                  { label: 'Bassi',     count: low,        badge: 'bg-primary-light text-primary-hover' },
-                  { label: 'In norma',  count: ok,         badge: 'bg-success-light text-success-strong' },
-                ].map(({ label, count, badge }) => (
-                  <div key={label} className="flex items-center justify-between text-sm">
-                    <span className="text-ink-muted">{label}</span>
-                    <div className="flex items-center gap-2">
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${badge}`}>
-                        {count}
-                      </span>
-                      <span className="text-xs text-ink-muted font-mono w-8 text-right">
-                        {pct(count, total)}%
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="mt-4 pt-3 border-t border-divider">
-                <Link
-                  href="/inventory"
-                  className="text-xs font-semibold text-primary hover:underline"
-                >
-                  Vai al magazzino →
-                </Link>
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Ordini aperti */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-6">
-          <h2 className="text-base font-bold text-ink mb-4">
-            Stato ordini aperti
-          </h2>
-
-          {orders.length === 0 ? (
-            <p className="text-sm text-ink-muted">Nessun ordine aperto.</p>
-          ) : (
-            <>
-              <StatusBar
-                items={[
-                  { label: 'Bozza',      count: orders.filter((o) => o.status === 'draft').length,     color: 'bg-ink-faint' },
-                  { label: 'Inviato',    count: orders.filter((o) => o.status === 'sent').length,      color: 'bg-primary' },
-                  { label: 'Confermato', count: orders.filter((o) => o.status === 'confirmed').length, color: 'bg-primary' },
-                ]}
-              />
-              <div className="mt-4 space-y-2.5">
-                {[
-                  { label: 'Bozza',      count: orders.filter((o) => o.status === 'draft').length,     badge: 'bg-neutral-light text-ink-muted' },
-                  { label: 'Inviato',    count: orders.filter((o) => o.status === 'sent').length,      badge: 'bg-primary-light text-primary-hover' },
-                  { label: 'Confermato', count: orders.filter((o) => o.status === 'confirmed').length, badge: 'bg-neutral-light text-ink' },
-                ].map(({ label, count, badge }) => (
-                  <div key={label} className="flex items-center justify-between text-sm">
-                    <span className="text-ink-muted">{label}</span>
-                    <div className="flex items-center gap-2">
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${badge}`}>
-                        {count}
-                      </span>
-                      <span className="text-xs text-ink-muted font-mono w-8 text-right">
-                        {pct(count, orders.length)}%
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="mt-4 pt-3 border-t border-divider">
-                <Link
-                  href="/orders"
-                  className="text-xs font-semibold text-primary hover:underline"
-                >
-                  Vai agli ordini →
-                </Link>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* ── Spesa mensile reale (ordini ricevuti) ────────────────────────── */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="bg-surface-2 rounded-2xl border border-border p-6">
-          <h2 className="text-base font-bold text-ink mb-1">
-            Spesa mensile
-          </h2>
-          <p className="text-xs text-ink-muted mb-4">
-            Valore ordini ricevuti, da prezzi snapshot reali (ultimi 6 mesi)
+      <section data-testid="analytics-block-come-va" aria-labelledby="analytics-summary" className="space-y-3">
+        <h2 id="analytics-summary" className="text-xl font-semibold text-ink">Come va</h2>
+        <dl className="grid grid-cols-1 gap-4 rounded-2xl border border-border bg-surface-2 p-4 sm:grid-cols-3">
+          <OverviewNumber label="Valore magazzino" value={stockValue === null ? null : formatCurrency(stockValue)} unit="€"
+            note={!stock ? 'Dato non disponibile' : stockValue === null ? 'Nessun prezzo per valorizzare le scorte'
+              : unpricedStock > 0 ? `Valore parziale · ${unpricedStock} senza prezzo` : 'Ai prezzi correnti'} />
+          <OverviewNumber label="Ordini in corso" value={orders ? formatQuantity(orders.length) : null}
+            note={totalOrders === undefined ? 'Dato non disponibile'
+              : orders?.length && ordersWithoutTotal === orders.length ? 'Importi non disponibili'
+              : `€${formatCurrency(totalOrders)} ${ordersWithoutTotal > 0 ? 'di importi noti' : 'totali'}`} />
+          <OverviewNumber label="Spesa dell’ultimo mese" value={latestMonth && latestMonth.ordersReceived > 0 ? formatCurrency(latestMonth.totalSpend) : null}
+            unit="€" note={!monthlySpend ? 'Dato non disponibile' : latestMonth && latestMonth.ordersReceived > 0
+              ? monthLabel(latestMonth.month) : 'Nessun ordine ricevuto'} />
+        </dl>
+        {stock && (
+          <p className="text-sm text-ink-muted">
+            {formatQuantity(stock.length)} ingredienti
+            {toOrder > 0 && (<> · {formatQuantity(toOrder)} scorte da riordinare{' · '}<Link href="/inventory" className={linkClass}>Vai al magazzino</Link></>)}
           </p>
+        )}
+        {allEmpty && <p className="text-sm text-ink-muted">Non ci sono ancora scorte, ordini o ricette da analizzare.</p>}
+        <AnalyticsSource section="come-va" reads={[reads.stock, reads.orders, reads.monthlySpend]} />
+      </section>
 
-          {monthlySpend.length === 0 ? (
-            <div className="py-8 text-center">
-              <p className="text-sm text-ink-muted">Nessun ordine ricevuto finora.</p>
-              <Link href="/orders" className="text-xs font-semibold text-primary hover:underline mt-1 inline-block">
-                Vai agli ordini →
-              </Link>
-            </div>
+      <section data-testid="analytics-block-tendenze" aria-labelledby="analytics-trends" className="space-y-4">
+        <h2 id="analytics-trends" className="text-xl font-semibold text-ink">Tendenze</h2>
+        <AnalyticsSource section="tendenze" reads={[reads.monthlySpend, reads.stock, reads.orders]} />
+        <div className="space-y-3 rounded-2xl border border-border bg-surface-2 p-4 sm:p-5">
+          <h3 className="text-base font-semibold text-ink">Spesa mensile</h3>
+          <p className="text-xs text-ink-muted">Valore degli ordini ricevuti ai prezzi d’ordine, ultimi sei mesi.</p>
+          {!monthlySpend ? <p className="text-sm text-warning-strong">Non posso dire quanto spendi.</p> : !hasReceived ? (
+            <p className="text-sm text-ink-muted">Nessun ordine ricevuto finora.</p>
           ) : (
-            <div className="space-y-2.5">
-              {monthlySpend.map((m) => (
-                <div key={m.month} className="flex items-center gap-3">
-                  <span className="text-xs font-mono text-ink-muted w-14 capitalize">{monthLabel(m.month)}</span>
-                  <div className="flex-1 h-5 bg-surface-offset rounded-md overflow-hidden">
-                    <div
-                      className="h-full bg-primary rounded-md flex items-center"
-                      style={{ width: `${maxMonthSpend > 0 ? Math.max(3, Math.round((m.totalSpend / maxMonthSpend) * 100)) : 0}%` }}
-                    />
-                  </div>
-                  <span className="text-xs font-mono font-semibold text-ink w-24 text-right">
-                    €{formatCurrency(m.totalSpend)}
+            <ul data-testid="analytics-monthly-spend" className="space-y-3">
+              {monthlySpend.map((month) => (
+                <li key={month.month} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_minmax(0,8rem)_minmax(0,7rem)]">
+                  <span className="min-w-0 break-words text-xs text-ink-muted">{monthLabel(month.month)}</span>
+                  <span className="text-right font-mono text-sm font-semibold text-ink tnum sm:col-start-3">
+                    €{formatCurrency(month.totalSpend)}
                   </span>
-                  <span className="text-xs text-ink-muted w-12 text-right">{m.ordersReceived} ord.</span>
-                </div>
+                  <span className="text-xs text-ink-muted sm:col-start-4">
+                    {month.ordersReceived} {month.ordersReceived === 1 ? 'ordine' : 'ordini'}
+                  </span>
+                  <div aria-hidden="true" className="col-span-2 h-2 self-center rounded-full bg-surface-offset sm:col-span-1 sm:col-start-2 sm:row-start-1">
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${maxSpend > 0 ? 100 * month.totalSpend / maxSpend : 0}%` }} />
+                  </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
+          {monthlySpend && <Link href="/orders" className={linkClass}>Vai agli ordini</Link>}
         </div>
 
-        {/* Food cost per ricetta */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-6">
-          <h2 className="text-base font-bold text-ink mb-1">
-            Food cost per ricetta
-          </h2>
-          <p className="text-xs text-ink-muted mb-4">
-            € per porzione · prezzi correnti in anagrafica, oggi (non una media del periodo); {MARGIN_LABEL} se il
-            prezzo di vendita è impostato ({EXCLUDED_COSTS_NOTE}). Apri una ricetta: ogni ingrediente mostra prezzo,
-            unità e origine.
-          </p>
-
-          {activeRecipeCosts.length === 0 ? (
-            <div className="py-8 text-center">
-              <p className="text-sm text-ink-muted">Nessuna ricetta attiva.</p>
-              <Link href="/recipes/new" className="text-xs font-semibold text-primary hover:underline mt-1 inline-block">
-                Crea la prima ricetta →
-              </Link>
-            </div>
-          ) : (
-            <div className="divide-y divide-divider">
-              {activeRecipeCosts.slice(0, 6).map((r) => (
-                <Link
-                  key={r.recipeId}
-                  href={`/recipes/${r.recipeId}`}
-                  className="flex items-center gap-3 py-2.5 group"
-                >
-                  <span className="text-lg leading-none">{r.emoji ?? '📖'}</span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-ink group-hover:text-primary truncate">{r.name}</p>
-                    {r.costPerPortion === null && (
-                      <p className="text-xs text-warning-strong">{costSummaryLabel(r)}</p>
-                    )}
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-sm font-mono font-semibold text-ink">
-                      {r.costPerPortion !== null ? `€${formatCurrency(r.costPerPortion)}/porz.` : '—'}
-                    </p>
-                    {r.marginPct !== null && (
-                      <p className={`text-xs font-semibold ${r.marginPct >= 60 ? 'text-success-strong' : r.marginPct >= 30 ? 'text-primary' : 'text-danger'}`}>
-                        margine stimato {r.marginPct}%
-                      </p>
-                    )}
-                  </div>
-                </Link>
-              ))}
-              {activeRecipeCosts.length > 6 && (
-                <Link href="/recipes" className="block text-xs font-semibold text-primary hover:underline pt-2.5">
-                  +{activeRecipeCosts.length - 6} altre ricette · tutte le ricette →
-                </Link>
-              )}
-            </div>
-          )}
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div data-testid="analytics-stock-distribution" className="space-y-2 rounded-2xl border border-border bg-surface-2 p-4">
+            <h3 className="text-base font-semibold text-ink">Distribuzione scorte</h3>
+            {!stock ? <p className="text-sm text-warning-strong">Non posso dire come sono distribuite le scorte.</p>
+              : stock.length === 0 ? <p className="text-sm text-ink-muted">Nessun ingrediente tracciato.</p>
+              : <>
+                <Distribution items={Object.entries(stockLabels).map(([status, label]) => ({
+                  label, count: stock.filter((item) => item.stockStatus === status).length,
+                }))} />
+                <Link href="/inventory" className={linkClass}>Vai al magazzino</Link>
+              </>}
+          </div>
+          <div data-testid="analytics-order-distribution" className="space-y-2 rounded-2xl border border-border bg-surface-2 p-4">
+            <h3 className="text-base font-semibold text-ink">Distribuzione ordini aperti</h3>
+            {!orders ? <p className="text-sm text-warning-strong">Non posso dire come sono distribuiti gli ordini.</p>
+              : orders.length === 0 ? <p className="text-sm text-ink-muted">Nessun ordine aperto.</p>
+              : <>
+                <Distribution items={Object.entries(orderLabels).map(([status, label]) => ({
+                  label, count: orders.filter((order) => order.status === status).length,
+                })).filter(({ label, count }) => label !== orderLabels.partial || count > 0)} />
+                <Link href="/orders" className={linkClass}>Vedi gli ordini aperti</Link>
+              </>}
+          </div>
         </div>
-      </div>
+      </section>
 
-      {/* ── Spesa per ingrediente + variazione prezzo fornitore ──────────── */}
-      {ingredientStats.length > 0 && (
-        <div>
-          <h2 className="font-semibold text-sm text-ink-muted uppercase tracking-wide mb-3">
-            Top ingredienti per spesa (ordini ricevuti)
-          </h2>
-          <p className="text-xs text-ink-muted -mt-2 mb-3" data-testid="analytics-spend-basis">
-            Periodo: tutti gli ordini ricevuti, senza limite di data. Spesa e prezzi sono quelli scritti sulle righe
-            d&apos;ordine (snapshot), non da fattura. Apri un ingrediente per vedere il prezzo usato nei costi e la sua origine.
+      <DetailDisclosure label="Dettaglio" testId="analytics-block-dettaglio">
+        <DetailDisclosure label="Food cost per ricetta" testId="analytics-recipe-detail">
+          <AnalyticsSource section="costi-ricette" reads={[reads.recipes]} />
+          <p className="text-xs text-ink-muted">
+            € per porzione ai prezzi correnti in anagrafica. Il {MARGIN_LABEL} usa il prezzo di vendita
+            ({EXCLUDED_COSTS_NOTE}).
           </p>
-          <div className="bg-surface-2 rounded-2xl border border-border overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-bg border-b border-border">
-                <tr>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ingrediente</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Qtà acquistata</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Spesa totale</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ultimo prezzo d&apos;ordine</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Variazione</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-divider">
-                {ingredientStats.map((item) => (
-                  <tr key={item.ingredientProductId} className="hover:bg-surface-offset transition-colors">
-                    <td className="px-6 py-3.5 font-medium text-ink">
-                      <Link href={`/ingredients/${item.ingredientProductId}#prezzo`} className="hover:text-primary hover:underline">
-                        {item.ingredientName}
+          {!recipes ? <p className="text-sm text-warning-strong">Non posso dire quanto costano le ricette.</p>
+            : recipes.length === 0 ? (
+              <>
+                <p className="text-sm text-ink-muted">Nessuna ricetta attiva.</p>
+                <Link href="/recipes/new" className={linkClass}>Crea la prima ricetta</Link>
+              </>
+            ) : (
+              <>
+                <ul className="divide-y divide-divider">
+                  {recipes.slice(0, 6).map((recipe) => (
+                    <li key={recipe.recipeId}>
+                      <Link href={`/recipes/${recipe.recipeId}`}
+                        className={`${rowClass} text-ink md:grid-cols-[minmax(0,1fr)_minmax(0,13rem)]`}>
+                        <span className="font-semibold text-primary">{recipe.name}</span>
+                        <span>
+                          {recipe.costPerPortion !== null ? (
+                            <span className="font-mono text-sm font-semibold tnum">€{formatCurrency(recipe.costPerPortion)}/porz.</span>
+                          ) : <span className="text-xs text-warning-strong">{costSummaryLabel(recipe)}</span>}
+                          {recipe.marginPct !== null && (
+                            <span className={`block text-xs ${recipe.marginPct >= 60 ? 'text-success-strong'
+                              : recipe.marginPct >= 30 ? 'text-primary' : 'text-danger-hover'}`}>
+                              margine stimato {formatQuantity(recipe.marginPct)}%
+                            </span>
+                          )}
+                        </span>
                       </Link>
-                    </td>
-                    <td className="px-6 py-3.5 text-right font-mono text-ink-muted text-xs">
-                      {item.totalQuantity !== null ? `${item.totalQuantity} ${UNIT_SHORT[item.unit]}` : '—'}
-                    </td>
-                    <td className="px-6 py-3.5 text-right font-mono font-semibold text-ink">
-                      €{formatCurrency(item.totalSpend)}
-                    </td>
-                    <td className="px-6 py-3.5 text-right font-mono text-ink-muted text-xs">
-                      {item.lastPrice !== null ? formatUnitPrice(item.lastPrice, item.unit) : '—'}
-                    </td>
-                    <td className="px-6 py-3.5 text-right">
-                      {item.priceChangePct === null ? (
-                        <span className="text-xs text-ink-muted">—</span>
-                      ) : item.priceChangePct === 0 ? (
-                        <span className="text-xs font-semibold text-ink-muted">stabile</span>
-                      ) : (
-                        <span className={`text-xs font-semibold ${item.priceChangePct > 0 ? 'text-danger' : 'text-success-strong'}`}>
-                          {item.priceChangePct > 0 ? '▲' : '▼'} {Math.abs(item.priceChangePct)}%
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+                    </li>
+                  ))}
+                </ul>
+                <Link href="/recipes" className={linkClass}>
+                  {recipes.length > 6 ? `+${recipes.length - 6} altre · tutte le ricette` : 'Tutte le ricette'}
+                </Link>
+              </>
+            )}
+        </DetailDisclosure>
 
-      {/* ── Top ingredienti per valore ───────────────────────────────────── */}
-      {topByValue.length > 0 && (
-        <div>
-          <h2 className="font-semibold text-sm text-ink-muted uppercase tracking-wide mb-3">
-            Top ingredienti per valore in scorta
-          </h2>
-          <div className="bg-surface-2 rounded-2xl border border-border overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-bg border-b border-border">
-                <tr>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">#</th>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ingrediente</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Scorta</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Valore</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">% totale</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-divider">
-                {topByValue.map((item, idx) => (
-                  <tr key={item.ingredientProductId} className="hover:bg-surface-offset transition-colors">
-                    <td className="px-6 py-3.5 text-ink-muted font-mono text-xs">{idx + 1}</td>
-                    <td className="px-6 py-3.5">
-                      <p className="font-medium text-ink">{item.ingredientName}</p>
-                      {item.supplierName && (
-                        <p className="text-xs text-ink-muted mt-0.5">{item.supplierName}</p>
-                      )}
-                    </td>
-                    <td className="px-6 py-3.5 text-right font-mono text-ink-muted text-xs">
-                      {item.currentQuantity} {UNIT_LABELS[item.unit]}
-                    </td>
-                    <td className="px-6 py-3.5 text-right font-mono font-semibold text-ink">
-                      {item.stockValue !== null ? formatCurrency(item.stockValue) : '—'}
-                    </td>
-                    <td className="px-6 py-3.5 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <div className="w-16 h-1.5 bg-surface-offset rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-primary rounded-full"
-                            style={{ width: `${pct(item.stockValue ?? 0, stockValue)}%` }}
-                          />
-                        </div>
-                        <span className="font-mono text-xs text-ink-muted">
-                          {pct(item.stockValue ?? 0, stockValue)}%
+        <DetailDisclosure label="Ingredienti che pesano" testId="analytics-ingredient-detail">
+          <section className="space-y-2" aria-labelledby="analytics-spend">
+            <h3 id="analytics-spend" className="text-base font-semibold text-ink">Top ingredienti per spesa</h3>
+            <AnalyticsSource section="spesa-ingredienti" reads={[reads.ingredientStats]} />
+            <p className="text-xs text-ink-muted" data-testid="analytics-spend-basis">
+              Tutti gli ordini ricevuti, senza limite di data. Spesa e prezzi provengono dalle righe d’ordine,
+              non dalle fatture. Nella scheda ingrediente trovi il prezzo usato nei costi e la sua origine.
+            </p>
+            {!ingredientStats ? <p className="text-sm text-warning-strong">Non posso dire quanto spendi per ingrediente.</p>
+              : ingredientStats.length === 0 ? <p className="text-sm text-ink-muted">Nessuna spesa per ingrediente registrata.</p>
+              : (
+                <ul className="divide-y divide-divider">
+                  {ingredientStats.map((item) => (
+                    <li key={item.ingredientProductId}>
+                      <Link href={`/ingredients/${item.ingredientProductId}#prezzo`}
+                        className={`${rowClass} md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)]`}>
+                        <span className="font-semibold text-primary">{item.ingredientName}</span>
+                        <span className="text-xs text-ink-muted">
+                          <strong className="block font-mono text-sm text-ink tnum">€{formatCurrency(item.totalSpend)}</strong>
+                          {item.totalQuantity === null ? 'Quantità non confrontabile'
+                            : `Acquistati ${formatQuantity(item.totalQuantity)} ${UNIT_SHORT[item.unit]}`}
                         </span>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* ── Ordini recenti ──────────────────────────────────────────────── */}
-      {orders.length > 0 && (
-        <div>
-          <h2 className="font-semibold text-sm text-ink-muted uppercase tracking-wide mb-3">
-            Ordini aperti recenti
-          </h2>
-          <div className="bg-surface-2 rounded-2xl border border-border overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-bg border-b border-border">
-                <tr>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Fornitore</th>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Data</th>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Stato</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Articoli</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Importo</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-divider">
-                {orders.slice(0, 5).map((order) => {
-                  const STATUS_BADGE: Record<string, string> = {
-                    draft:     'bg-neutral-light text-ink-muted',
-                    sent:      'bg-primary-light text-primary-hover',
-                    confirmed: 'bg-neutral-light text-ink',
-                  };
-                  const STATUS_LABEL: Record<string, string> = {
-                    draft: 'Bozza', sent: 'Inviato', confirmed: 'Confermato',
-                  };
-                  return (
-                    <tr key={order.orderId} className="hover:bg-surface-offset transition-colors">
-                      <td className="px-6 py-3.5 font-medium text-ink">{order.supplierName}</td>
-                      <td className="px-6 py-3.5 text-ink-muted text-xs font-mono whitespace-nowrap">
-                        {formatDate(order.orderDate)}
-                      </td>
-                      <td className="px-6 py-3.5">
-                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${STATUS_BADGE[order.status] ?? 'bg-neutral-light text-ink-muted'}`}>
-                          {STATUS_LABEL[order.status] ?? order.status}
+                        <span className="text-xs text-ink-muted">
+                          {item.lastPrice === null ? 'Ultimo prezzo non disponibile' : `Ultimo prezzo ${formatUnitPrice(item.lastPrice, item.unit)}`}
+                          <span className="block">
+                            {item.priceChangePct === null ? 'Variazione non disponibile' : item.priceChangePct === 0 ? 'Prezzo stabile' : (
+                              <>Variazione <strong className={item.priceChangePct > 0 ? 'text-danger-hover' : 'text-success-strong'}>
+                                {item.priceChangePct > 0 ? '+' : '−'}{formatQuantity(Math.abs(item.priceChangePct))}%
+                              </strong></>
+                            )}
+                          </span>
                         </span>
-                      </td>
-                      <td className="px-6 py-3.5 text-right font-mono text-ink-muted text-xs">
-                        {order.lineItemsCount}
-                      </td>
-                      <td className="px-6 py-3.5 text-right font-mono font-medium text-ink">
-                        {order.totalAmount !== null ? formatCurrency(order.totalAmount) : '—'}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <div className="flex justify-end mt-3">
-            <Link href="/orders" className="text-sm font-medium text-primary hover:underline">
-              Vedi tutti gli ordini →
-            </Link>
-          </div>
-        </div>
-      )}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+          </section>
+          <section className="space-y-2 border-t border-divider pt-4" aria-labelledby="analytics-value">
+            <h3 id="analytics-value" className="text-base font-semibold text-ink">Top ingredienti per valore in scorta</h3>
+            <AnalyticsSource section="valore-ingredienti" reads={[reads.stock]} />
+            <p className="text-xs text-ink-muted">Saldo registrato × prezzo corrente in anagrafica.</p>
+            {!topValue ? <p className="text-sm text-warning-strong">Non posso dire quanto valgono gli ingredienti.</p>
+              : topValue.length === 0 ? <p className="text-sm text-ink-muted">Nessun ingrediente con valore di scorta positivo.</p>
+              : (
+                <ul className="divide-y divide-divider">
+                  {topValue.map(({ item, value }) => (
+                    <li key={item.ingredientProductId}>
+                      <Link href={`/ingredients/${item.ingredientProductId}#prezzo`}
+                        className={`${rowClass} md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)]`}>
+                        <span>
+                          <strong className="block text-primary">{item.ingredientName}</strong>
+                          {item.supplierName && <span className="text-xs text-ink-muted">{item.supplierName}</span>}
+                        </span>
+                        <span className="text-xs text-ink-muted">Scorta {formatQuantity(item.currentQuantity)} {UNIT_SHORT[item.unit]}</span>
+                        <span className="text-xs text-ink-muted">
+                          <strong className="block font-mono text-sm text-ink tnum">€{formatCurrency(value)}</strong>
+                          {Math.round(100 * value / positiveStockValue)}% del valore delle scorte positive
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+          </section>
+        </DetailDisclosure>
 
-      {/* Empty state */}
-      {total === 0 && orders.length === 0 && monthlySpend.length === 0 && activeRecipeCosts.length === 0 && (
-        <div className="text-center py-20 bg-surface-2 rounded-2xl border border-border">
-          <p className="text-4xl mb-3">📊</p>
-          <p className="text-lg font-bold text-ink">Nessun dato disponibile</p>
-          <p className="text-sm text-ink-muted mt-1">
-            Aggiungi ingredienti e registra movimenti per vedere le analisi.
-          </p>
-        </div>
-      )}
+        <DetailDisclosure label="Ordini aperti recenti" testId="analytics-orders-detail">
+          <AnalyticsSource section="ordini-recenti" reads={[reads.orders]} />
+          {!orders ? <p className="text-sm text-warning-strong">Non posso elencare gli ordini aperti.</p>
+            : orders.length === 0 ? <p className="text-sm text-ink-muted">Nessun ordine aperto.</p>
+            : (
+              <>
+                <ul className="divide-y divide-divider">
+                  {orders.slice(0, 5).map((order) => (
+                    <li key={order.orderId}>
+                      <Link href={`/orders/${order.orderId}`}
+                        className={`${rowClass} md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)]`}>
+                        <span className="font-semibold text-primary">{order.supplierName}</span>
+                        <span className="text-xs text-ink-muted">
+                          {new Date(`${order.orderDate}T00:00:00`).toLocaleDateString('it-IT')}
+                          <span className="block font-semibold text-ink">{orderLabel(order)}</span>
+                        </span>
+                        <span className="text-xs text-ink-muted">
+                          {order.lineItemsCount} {order.lineItemsCount === 1 ? 'riga' : 'righe'}
+                          <span className="block font-mono text-sm text-ink tnum">
+                            {order.totalAmount !== null ? `€${formatCurrency(order.totalAmount)}` : 'Importo non disponibile'}
+                          </span>
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                <Link href="/orders" className={linkClass}>Vedi tutti gli ordini</Link>
+              </>
+            )}
+        </DetailDisclosure>
+      </DetailDisclosure>
     </div>
   );
 }
