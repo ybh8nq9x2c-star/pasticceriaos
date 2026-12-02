@@ -42,6 +42,12 @@ export interface EngineDeps {
   now: () => Date;
   /** Messaggi al minuto per mittente (default 20). */
   ratePerMinute?: number;
+  /**
+   * false = un mittente non collegato non riceve risposta e non può collegarsi
+   * con un codice. Lo usa il collaudo su Telegram (telegram.ts): lì il mittente
+   * ammesso è già deciso dall'ambiente di prova, mai da un messaggio.
+   */
+  acceptLinkCodes?: boolean;
 }
 
 const PROPOSAL_TTL_MS = 30 * 60 * 1000;
@@ -86,7 +92,10 @@ export async function handleInbound(message: Inbound, deps: EngineDeps): Promise
   if (message.rawType.startsWith('system')) return; // cambi di numero/identità: nessuna azione automatica
 
   const link = await repo.findActiveLink({ waUserId: message.userId, waPhone: message.phone });
-  if (!link) { await handleUnlinked(message, deps); return; }
+  if (!link) {
+    if (deps.acceptLinkCodes !== false) await handleUnlinked(message, deps);
+    return;
+  }
 
   // 1) deduplica PRIMA di ogni inferenza
   const { event, duplicate } = await repo.insertEvent({
