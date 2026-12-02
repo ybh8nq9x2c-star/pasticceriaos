@@ -95,6 +95,7 @@ Per un solo file: `npm test -- tests/90-sales-area.spec.ts`.
 | `setup` | `00-auth.setup.ts` | login dei due account, salva gli auth state in `e2e/.auth/` (ignorato da git) |
 | `audit-desktop` | `10`–`50`, `70` | giornata operativa: setup pasticceria, pianificazione, fornitore, ricezione, produzione, robustezza |
 | `audit-desktop` | `80-goods-receipts` | import DDT, riga non riconosciuta, discrepanza, ricevimento libero lato fornitore |
+| `audit-desktop` | `85-whatsapp` | canale WhatsApp (ADR 014): challenge e firma del webhook, collegamento da Impostazioni, messaggio → conferma → ricetta nel sito, divieti, vocale, scollegamento. **Solo stack locale**: Graph e OpenCode sono due server finti avviati dalla spec (porte 4791/4792); senza le variabili `E2E_WHATSAPP_*` la spec si salta |
 | `audit-desktop` | `90-sales-area` | hub vendite, ordini cliente, wizard POS, inbox, redirect legacy |
 | `audit-mobile` | `60-faseF-mobile` | flussi chiave su iPhone 14 |
 

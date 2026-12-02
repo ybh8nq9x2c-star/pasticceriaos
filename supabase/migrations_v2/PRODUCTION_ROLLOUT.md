@@ -874,3 +874,60 @@ per i post-check sulla vista usare i cataloghi (`information_schema`, `pg_views`
 **Rollback del rilascio.** App: rollback del deploy su Railway al precedente (`781e9f3f`, commit `49b6996`), compatibile
 con il DB alla 087. Migration: note di rollback di §22, §23 e §24, in ordine inverso.
 
+## 26. Migration 088 — canale WhatsApp del titolare (ADR 014)
+
+**Non applicata in produzione.** Va applicata solo con un incarico esplicito, insieme alla decisione di accendere il
+canale. Finché le variabili `WHATSAPP_*` e `SUPABASE_JWT_SECRET` non sono impostate nell'app, il webhook risponde 503 e
+la 088 non ha alcun effetto visibile.
+
+`088_whatsapp_channel.sql` è additiva:
+- `request_channel()`: legge il claim `bakeryos_channel` dal JWT della richiesta;
+- trigger `trg_whatsapp_forbid_suppliers` su `suppliers` (`P0260`), `trg_whatsapp_forbid_settings` su `organizations`,
+  `org_members`, `pos_configs`, `product_mappings`, `supplier_connection_keys`, `supplier_customer_connections`,
+  `production_template_items`, `supplier_price_list`, `scheduled_job_targets` (`P0261`) e
+  `trg_whatsapp_forbid_threshold` su `inventory_levels` (solo se cambia `min_threshold`). **Senza il claim non fanno
+  nulla**: sito, portale, cassa e cron restano come prima;
+- tabelle `whatsapp_links`, `whatsapp_events`, `whatsapp_ai_calls`, `whatsapp_proposals` con RLS attiva e nessun
+  privilegio per `anon` e `authenticated`;
+- RPC `whatsapp_link_start`, `whatsapp_link_revoke`, `whatsapp_link_status` (sessione del titolare) e
+  `whatsapp_link_claim` (solo `service_role`).
+
+**Quando applicarla.** Prima del deploy dell'app che contiene `modules/whatsapp`. L'app vecchia ignora gli oggetti
+nuovi. L'app nuova su un DB senza la 088 mostra in Impostazioni lo stato «nessun collegamento» e, se il canale fosse
+configurato, risponderebbe con un errore tecnico: per questo la 088 viene prima delle variabili d'ambiente.
+
+**Pre-check (read-only).**
+```sql
+-- nessun oggetto con questi nomi deve già esistere
+select tablename from pg_tables where schemaname = 'public' and tablename like 'whatsapp\_%';      -- atteso 0 righe
+select proname from pg_proc where pronamespace = 'public'::regnamespace
+   and (proname like 'whatsapp\_%' or proname in ('request_channel', 'fn_whatsapp_forbid_suppliers',
+        'fn_whatsapp_forbid_settings', 'fn_whatsapp_forbid_threshold'));                             -- atteso 0 righe
+-- le undici tabelle su cui nascono i trigger devono esistere tutte
+select count(*) from pg_tables where schemaname = 'public' and tablename in
+  ('suppliers', 'organizations', 'org_members', 'pos_configs', 'product_mappings', 'supplier_connection_keys',
+   'supplier_customer_connections', 'production_template_items', 'supplier_price_list', 'scheduled_job_targets',
+   'inventory_levels');                                                                              -- atteso 11
+```
+
+**Post-check.**
+```sql
+select count(*) from pg_trigger where not tgisinternal and tgname like 'trg_whatsapp_forbid_%';      -- atteso 11
+select count(*) from pg_tables where schemaname = 'public' and tablename like 'whatsapp\_%'
+   and rowsecurity;                                                                                  -- atteso 4
+select count(*) from information_schema.role_table_grants where table_schema = 'public'
+   and table_name like 'whatsapp\_%' and grantee in ('anon', 'authenticated');                      -- atteso 0
+select has_function_privilege('authenticated', 'public.whatsapp_link_claim(text, text, text, text, text)', 'execute'); -- atteso false
+```
+
+**Dopo la migration, per accendere il canale** (ognuno è un passo a sé, con il suo GO): variabili d'ambiente della
+sezione WhatsApp di `.env.example` su Railway; sottoscrizione del webhook Meta a `/api/webhooks/whatsapp`; verifica
+dell'endpoint OpenCode con `scripts/whatsapp/mimo-probe.mjs`; collegamento del numero del titolare da Impostazioni.
+
+**Rollback.** Prima spegnere il canale (togliere le variabili `WHATSAPP_*`), poi eseguire a mano
+`088_whatsapp_channel_down.sql` (in `CHAIN` è `!exclude`: non gira mai in avanti). Piani, ordini, ricevimenti e
+movimenti creati dal canale restano: sono dati di dominio normali, nati dai servizi di sempre.
+
+**Test:** `whatsapp_channel.test.sql` (divieti con e senza claim, anche da una RPC definer; privilegi delle tabelle;
+collegamento: solo il titolare, codice usato una volta, scaduto, numero già collegato; revoca che invalida le proposte).
+

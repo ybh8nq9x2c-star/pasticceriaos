@@ -101,6 +101,9 @@ actions.ts     'use server'. FormData → service → revalidatePath/redirect. T
 Moduli presenti: `catalog`, `customers`, `documents`, `goods-receipts`,
 `identity`, `inventory`, `marketplace`, `ordering`, `portal`, `production`, `reporting`, `work-drafts`
 (bozze sul server di piano e import, ADR 011: scrittura solo via RPC dal proprietario, lettura per org, scadenza 7 giorni).
+`whatsapp` è il canale del titolare ([ADR 014](docs/adr/014-whatsapp-channel.md)): non ha query proprie sul dominio,
+esegue solo le azioni del suo registro attraverso i servizi degli altri moduli. Prima di toccarlo:
+[`modules/whatsapp/AGENTS.md`](modules/whatsapp/AGENTS.md).
 
 ## 4. Vincoli di runtime e deploy (Railway)
 

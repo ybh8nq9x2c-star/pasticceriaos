@@ -235,7 +235,7 @@ describe('chiamate MiMo misurate', () => {
       'PDF con testo (parser esistente)': 0,
     });
     // Il registro delle misure conta le stesse chiamate (una riga per chiamata).
-    const { 'nuova foto': _photo, ...withoutPhoto } = measured;
+    const withoutPhoto = Object.fromEntries(Object.entries(measured).filter(([name]) => name !== 'nuova foto'));
     expect(rows).toEqual(withoutPhoto);
     expect(await aiCalls(m)).toBe(m.chat.mimoCalls);
     expect(m.chat.mimoCalls).toBe(5);

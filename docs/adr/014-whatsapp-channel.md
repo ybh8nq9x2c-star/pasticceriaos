@@ -1,0 +1,183 @@
+# ADR 014 — Canale WhatsApp del titolare
+
+**Stato:** implementato sul ramo `feat/whatsapp-channel`, collaudato sullo stack locale con Meta e OpenCode simulati. Non rilasciato: deploy, migration 088 in produzione e collegamento dei numeri reali sono un incarico a parte.
+**Collegati:** ADR 008 (requestKey), ADR 009 e 012 (analisi precedenti, non fonte di verità), ADR 013 (pilota Telegram, indipendente). Codice: [`modules/whatsapp/`](../../modules/whatsapp/AGENTS.md). Migration: `088_whatsapp_channel.sql`, rollout in `PRODUCTION_ROLLOUT.md` §26.
+
+## Contesto
+
+Il titolare vuole fare dalla chat le operazioni di ogni giorno che già fa nel gestionale: testo in italiano naturale, vocali, foto di fogli, foto con didascalia. Una richiesta di consultazione chiara riceve subito la risposta; una richiesta di modifica chiara riceve un riepilogo e si applica con **un tap di conferma**.
+
+Due divieti valgono anche per il titolare, con queste frasi:
+
+- «Da WhatsApp non si possono modificare le impostazioni.»
+- «Da WhatsApp non si possono aggiungere nuovi fornitori, neppure indirettamente.»
+
+## Decisione
+
+### Tre ruoli separati
+
+| Chi | Fa | Non fa |
+|---|---|---|
+| **MiMo** (`mimo-v2.6-flash` via OpenCode) | Trascrive un vocale o il testo di una foto in un JSON `{text, issues, status}` | Nessuno strumento, nessuna credenziale, nessun accesso al database, nessuna scelta di operazioni. Non riceve catalogo, cronologia o dati dell'organizzazione |
+| **BakeryOs** | Riconosce il mittente, interpreta, risolve i nomi, verifica, propone, applica | Non lascia a un modello il testo dei riepiloghi né la scelta dell'azione |
+| **Meta (Cloud API ufficiale)** | Trasporto dei messaggi | — |
+
+Il testo digitato **non passa da MiMo**. L'interpretazione è a regole (`interpret.ts`), senza modello.
+
+### Il canale agisce come il titolare, e il database lo sa
+
+Alla ricezione di un messaggio di un mittente collegato, il backend firma un JWT a vita breve (10 minuti) con `sub` = titolare, ruolo `authenticated` e il claim `bakeryos_channel = 'whatsapp'`. Il client Supabase costruito con quel JWT è messo in un `AsyncLocalStorage`; dentro quel contesto `createClient()` restituisce quello. Conseguenze:
+
+- i servizi di dominio, le RPC e la RLS esistenti restano **l'unico percorso di scrittura**: il canale non ha query proprie sulle tabelle di dominio;
+- i due divieti sono fatti rispettare **dal database** (migration 088), non solo dall'interprete: trigger su `suppliers` (`P0260`) e sulle tabelle di impostazione (`P0261`: organizzazione, membri e ruoli, POS e mappature, chiavi e connessioni fornitore, settimana tipo, listino fornitore, soglia minima, collegamento WhatsApp). Leggono il claim della richiesta, quindi fermano anche una RPC `security definer` richiamata indirettamente.
+
+### Registro esplicito delle azioni
+
+`registry.ts` elenca le 35 azioni eseguibili. Ogni voce ha id stabile, schema Zod chiuso, ruoli ammessi (oggi solo `owner`), effetti dichiarati e il servizio di dominio che la esegue. Un `actionId` che non è nel registro non si esegue, qualunque cosa dica il messaggio, un pulsante vecchio o una proposta alterata nel database. Non esistono voci per fornitori o impostazioni.
+
+Le scritture sono in due tempi:
+
+1. `preview(payload)` legge lo stato corrente e restituisce `resolved` (i valori che andranno al servizio), le righe del riepilogo costruite **da quei valori** e `state` (ciò che, se cambia, rende vecchio il riepilogo). L'impronta è `sha256(resolved, state)`.
+2. `apply(resolved)` chiama il servizio e verifica l'esito prima di dichiararlo.
+
+### Proposte
+
+Tabella `whatsapp_proposals`: legata a organizzazione, mittente verificato, azione, dati, revisione, scadenza (30 minuti). Stati: `open → applying → applied | failed`, oppure `cancelled | expired | superseded | revoked`.
+
+Al tap di conferma: presa atomica `open → applying` (il doppio tap perde la gara e riceve la ricevuta originale), ricontrollo di collegamento e ruolo, nuova `preview`, confronto dell'impronta. Se qualcosa è cambiato nel gestionale dopo il riepilogo, la versione vecchia non si applica e si mostra quella aggiornata. Un «ok» scritto non conferma mai: servono i pulsanti, i cui id sono `p:<proposta>:<revisione>:<verbo>`. «Correggi» aumenta la revisione e rende inutili i pulsanti precedenti. Scollegare il numero dal sito revoca nella stessa transazione le proposte aperte.
+
+### Identità
+
+- Webhook: challenge di sottoscrizione; firma `X-Hub-Signature-256` calcolata **sui byte ricevuti**; verifica dell'account business e del numero di destinazione prima di ogni lettura.
+- Collegamento: parte dal sito (Impostazioni → WhatsApp) con la sessione del titolare, che genera un codice a 8 cifre valido 10 minuti; il database conserva solo l'hash. Il numero si lega quando il webhook firmato riceve `COLLEGA 1234 5678`. Dalla chat non ci si collega né scollega.
+- Identificativo: id business-scoped di WhatsApp quando presente, altrimenti il numero.
+
+### Costo e ripetizioni
+
+- Deduplica sul `wamid` **prima** di ogni inferenza; la risposta composta si salva prima dell'invio, così una riconsegna la rimanda senza rielaborare.
+- La lettura di un media si salva sull'evento e si riusa per chiarimenti, correzioni e conferma. Lo stesso file (stesso sha256) rimandato non si rilegge.
+- PDF con testo: parser esistente, nessuna chiamata. Importazione ricette: nessuna AI a cascata.
+- `whatsapp_ai_calls` registra modello, esito, token, latenza e costo. **Mai** trascrizioni, foto o dati personali, né lì né nei log ordinari.
+
+Chiamate MiMo misurate dal collaudo (`07-errori-e-conteggi.itest.ts`):
+
+| Messaggio | Chiamate |
+|---|---|
+| Testo digitato, domanda scritta | 0 |
+| Tap di conferma, annullamento, scelta, «Correggi» + correzione scritta | 0 |
+| Nuovo vocale | 1 |
+| Nuova foto | 1 |
+| Risposta scritta a un chiarimento | 0 |
+| Riconsegna dello stesso evento, stessa foto rimandata, tap che riusa la lettura | 0 |
+| Nuova foto perché l'originale era tagliata | 1 |
+| Foto di una ricetta | 1 |
+| PDF con testo | 0 |
+
+### Letture incerte
+
+Si conserva l'originale e una copia normalizzata. I refusi delle parole si correggono solo verso un candidato unico; **mai** cifre, decimali, lotti, codici documento e date, e mai le parole che cambiano il senso («senza», «tranne», «già», «forse», «annulla», «invece»). La leggibilità è per campo: una cella vuota non è zero; un DDT di 20 righe con un lotto illeggibile conserva le altre 19 e chiede solo quel lotto; un foglio tagliato chiede la foto completa. Le conversioni si fanno solo se dimostrabili dai dati della ricetta, e si mostrano («30 pezzi richiesti · 3 infornate da 12 · 36 pezzi previsti»); porzioni e pezzi restano cose diverse; i contenitori («2 cartoni») non si convertono.
+
+Errore tecnico del fornitore, risposta troncata dal limite di output e «nessun testo leggibile» sono tre esiti distinti, con tre risposte diverse. Un timeout non è un vocale vuoto; una risposta troncata non è un documento completo.
+
+## Mappa delle operazioni quotidiane
+
+«Verifica» indica dove il titolare vede l'effetto nel sito.
+
+### Produzione
+
+| Cosa può chiedere | Dati richiesti | Azione → servizio | Effetti | Verifica |
+|---|---|---|---|---|
+| «Cosa facciamo domani?» | giorno (default oggi) | `production.plan_view` → `production.listPlans + getPlan` | nessuno | Produzione |
+| «Fabbisogno di domani» | giorno | `production.requirements` → `computePlanRequirements` | nessuno | dettaglio del piano |
+| «Domani 40 brioche e 2 infornate di cornetti» | ricette a catalogo, quantità, giorno | `production.plan_set` → `createPlan` (requestKey) / `updatePlan` | piano in bozza creato o righe aggiornate; nessun movimento | Produzione |
+| «Ho appena sfornato 24 cornetti» | ricetta, quantità | `production.quick_produce` → `quickProduce` | scarico ingredienti (FEFO), carico a banco | Produzione, Magazzino, Banco |
+| «Completa il piano di oggi» | giorno | `production.plan_complete` → `completePlan` | scarico delle infornate non ancora registrate | Produzione |
+| «Applica la settimana tipo» | — | `production.apply_template` → `applyWeekTemplate` | piani dei prossimi 7 giorni senza piano; la settimana tipo non cambia | Produzione |
+
+### Ordini ai fornitori
+
+| Cosa può chiedere | Dati richiesti | Azione → servizio | Effetti | Verifica |
+|---|---|---|---|---|
+| «A che punto sono gli ordini?» | fornitore (facoltativo) | `orders.status` → `ordering.listOrders` | nessuno | Ordini |
+| «Prepara l'ordine per Molino, 20 kg di farina» | fornitore **esistente**, ingredienti a catalogo, quantità | `orders.draft_create` → `createOrder` / `updateOrder` | bozza; **nessuna comunicazione al fornitore** | Ordini |
+| «Invia l'ordine a Molino» | bozza esistente | `orders.send` → `changeOrderStatus(sent)` | invio secondo il canale del fornitore; un ordine già inviato non riparte | Ordini (stato di invio) |
+| «Annulla l'ordine di Molino» | ordine in bozza o inviato | `orders.cancel` → `cancelOrder` | stato e storico; nessun effetto sul magazzino | Ordini |
+
+«Prepara» è una bozza, «Invia» è una comunicazione esterna: sono due azioni distinte.
+
+### Ricevimenti
+
+Ordinato, scritto sul DDT e fisicamente arrivato sono tre dati diversi.
+
+| Cosa può chiedere | Dati richiesti | Azione → servizio | Effetti | Verifica |
+|---|---|---|---|---|
+| «Cosa deve arrivare?» | — | `receipts.query` → `listReceivableOrders + listReceipts` | nessuno | Ricevimenti |
+| «Ne aspettavo 10, ne sono arrivati 8» | riga d'ordine, quantità arrivata, lotto (se letto) | `receipts.record` → `createReceipt → updateLine → completeReceipt` | carico degli 8; il residuo resta atteso | Ricevimenti, Magazzino |
+| «Sono arrivati 8 kg di mandorle» (senza ordine) | ingrediente a catalogo, quantità | `receipts.record_without_order` → `createReceipt → addManualLine → completeReceipt` | ricevimento libero e carico; nessun fornitore nuovo | Ricevimenti, Magazzino |
+| «È arrivato tutto l'ordine di Bianchi» | ordine | `receipts.receive_all` → `receiveOrderInFull` | carico del residuo, una volta sola | Ricevimenti, Magazzino |
+| «Apri il ricevimento dell'ordine di Bianchi» | ordine | `receipts.open` → `createReceipt(ordine)` | ricevimento aperto; nessun movimento | Ricevimenti |
+| Foto DDT → «Apri ricevimento» | foto, fornitore esistente, ordine | `receipts.open_from_document` → `acquireDocument + updateLine(lotto)` | ricevimento con foto e lotti annotati; **la foto non è un carico** | Ricevimenti |
+
+### Documenti
+
+| Cosa può chiedere | Dati richiesti | Azione → servizio | Effetti | Verifica |
+|---|---|---|---|---|
+| «Ci sono documenti da controllare?» | — | `documents.query` → `listDocuments` | nessuno | Documenti |
+| Foto o PDF + «archivia» / «confronta» | file, fornitore **esistente**, numero e data letti | `documents.archive_source` → `createDocument (+ archiveDocument \| matchDocumentToOrder)` | documento in archivio; nessun movimento, nessun prezzo | Documenti |
+| «Archivia il DDT DDT-2026-0090» | numero esatto | `documents.archive` → `archiveDocument` | stato archiviato | Documenti |
+| «Confronta la fattura FT-2026-0031 con l'ordine» | numero esatto | `documents.match` → `matchDocumentToOrder` | associazione e differenze | Documenti |
+| «L'anomalia del DDT … è risolta» | numero esatto | `documents.resolve_anomaly` → `resolveAnomaly` | anomalia chiusa; quantità e prezzi invariati | Documenti |
+
+Archiviare una fattura non aggiorna i prezzi. La stessa foto può voler dire archiviare, confrontare o ricevere: con la didascalia «archivia» si propone l'archiviazione; senza didascalia si fa una domanda breve con i pulsanti pertinenti. Fornitore non riconosciuto: il documento e la proposta restano, si chiede di scegliere un fornitore **già presente**; nessuna creazione, nessun «più simile».
+
+### Magazzino
+
+| Cosa può chiedere | Dati richiesti | Azione → servizio | Effetti | Verifica |
+|---|---|---|---|---|
+| «Quanto burro abbiamo?» | ingrediente | `inventory.stock` → `getIngredientAnswer` | nessuno | Magazzino |
+| «Cosa manca?» | — | `inventory.low_stock` → `getLowStockAlerts` | nessuno | Magazzino |
+| «Cosa scade?» | — | `inventory.expiring` → `getExpiringBatches` | nessuno | Magazzino |
+| «Ho contato 8 kg di mandorle» | ingrediente, quantità **finale** | `inventory.count` → `adjustStockToCount` | rettifica nel registro; riepilogo con prima · variazione · dopo | Magazzino (movimenti) |
+| «Butto 2 kg di burro, scaduto» | ingrediente, quantità, motivo | `inventory.waste` → `recordMovement(waste)` | movimento negativo | Magazzino |
+
+«Ho contato 8 kg» è la quantità finale, «Sono arrivati 8 kg» è un'entrata: «8 kg di mandorle» da solo fa scegliere fra le due. La soglia minima è un'impostazione: vietata.
+
+### Banco, vendite, prenotazioni, riepiloghi
+
+| Cosa può chiedere | Dati richiesti | Azione → servizio | Effetti | Verifica |
+|---|---|---|---|---|
+| «Cosa resta al banco?» | — | `counter.remaining` → `getTodayFinishedGoodsTheoreticalSummary` | nessuno | Banco |
+| «Ho venduto 5 brioche» | prodotto, quantità | `sales.record` → `ingestSale(manual)` | vendita manuale, una volta sola | Vendite, Banco |
+| «Butto 3 brioche invendute» | prodotto, quantità | `counter.waste` → `recordFinishedGoodsWaste` | scarto di prodotto finito | Banco |
+| «Chiudo il banco: avanzate 4 brioche e 2 crostate» | avanzi per prodotto | `counter.close` → `closeCounter` | invenduto per riga, ripetibile senza doppio scarico | Banco |
+| «Chi ritira domani?» | giorno | `bookings.query` → `getPickupSummary` | nessuno | Clienti |
+| «Prenota 2 crostate per Maria, sabato alle 10» | cliente, prodotti, giorno | `bookings.create` → `createCustomerOrder` (requestKey) | prenotazione, una sola | Clienti |
+| «La prenotazione di Maria è pronta / ritirata / annullata» | cliente | `bookings.set_status` → `changeCustomerOrderStatus` | avanzamento secondo le transizioni del gestionale | Clienti |
+| «Com'è andata oggi?» | — | `summary.today` → `getDashboardSummary` | nessuno | Oggi |
+
+### Importazione ricette
+
+| Cosa può chiedere | Dati richiesti | Azione → servizio | Effetti | Verifica |
+|---|---|---|---|---|
+| «Importa questa ricetta: …» oppure foto della ricetta | nome, resa dichiarata, ingredienti con dose leggibile | `recipes.import` → `recipeImport.importRecipes` | ricetta nuova; gli ingredienti non a catalogo nascono **senza fornitore** | Ricette |
+
+Una dose illeggibile resta aperta finché il titolare non la scrive; la resa mancante non si deduce; una ricetta con lo stesso nome non si sovrascrive.
+
+### Fuori dal canale, per decisione
+
+Fornitori (creare, modificare, disattivare, collegare al marketplace), ruoli e utenti, dati dell'organizzazione, POS e mappature, listini, soglie minime, modifica della settimana tipo, notifiche, collegamento WhatsApp. Un messaggio che contiene una parte ammessa e una vietata esegue solo la prima e dichiara quella esclusa; «Crea il fornitore Rossi e ordinagli 20 kg» non diventa un ordine a un altro Rossi.
+
+## Conseguenze
+
+- Aggiungere un'operazione al canale significa aggiungere una voce al registro e un'intenzione all'interprete. Nient'altro la rende eseguibile.
+- I divieti sopravvivono a un errore dell'interprete: sono nel registro e nel database.
+- L'interprete a regole non capisce tutto: ciò che non riconosce resta senza effetto e lo dice. È il prezzo di non far scegliere le operazioni a un modello.
+- Il limite di messaggi (20 al minuto) e quello dei tentativi di collegamento sono in memoria del processo: bastano con un'istanza sola.
+
+## Cosa manca per andare in produzione
+
+1. Migration 088 applicata (`PRODUCTION_ROLLOUT.md` §26).
+2. Variabili d'ambiente in `.env.example` (sezione WhatsApp), compreso `SUPABASE_JWT_SECRET`.
+3. App Meta con WhatsApp Cloud API, numero business, webhook sottoscritto a `/api/webhooks/whatsapp`. **Mai provato contro Meta reale.**
+4. Endpoint e chiave OpenCode per `mimo-v2.6-flash`. **Mai chiamato l'endpoint reale**: forma del blocco audio (`input_audio`, formato `ogg`) e indirizzo sono da verificare con `scripts/whatsapp/mimo-probe.mjs` prima di accendere vocali e foto. Senza queste variabili il canale funziona a testo e dichiara che la lettura di vocali e foto non è attiva.
+5. Collegamento del numero reale del titolare da Impostazioni → WhatsApp.
