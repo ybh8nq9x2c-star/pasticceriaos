@@ -76,7 +76,9 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     if (open >= 0) {
       return {
         kind: 'ask', field: 'line_quantity', index: open,
-        question: `Riga ${open + 1} «${payload.lines[open].description}»: la quantità non si legge. Scrivimela con l'unità (es. «5 kg»).${payload.lines.length === 2 ? ' L\'altra riga la tengo com\'è.' : payload.lines.length > 2 ? ` Le altre ${payload.lines.length - 1} righe le tengo come sono.` : ''}`,
+        question: `Riga ${open + 1} «${payload.lines[open].description}»: ${payload.lines[open].unit
+          ? `la quantità non si legge, l'unità sì (${payload.lines[open].unit}). Scrivimi solo il numero, ad esempio «5».`
+          : 'la quantità non si legge. Scrivimela con l\'unità (es. «5 kg»).'}${payload.lines.length === 2 ? ' L\'altra riga la tengo com\'è.' : payload.lines.length > 2 ? ` Le altre ${payload.lines.length - 1} righe le tengo come sono.` : ''}`,
       };
     }
     if (!payload.date) return { kind: 'ask', field: 'date', question: `Non leggo la data del ${kind}. Che data porta?` };

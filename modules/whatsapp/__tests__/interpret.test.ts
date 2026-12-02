@@ -311,3 +311,72 @@ describe('contenitori, prenotazioni, documenti in archivio', () => {
     expect(run('Applica la settimana tipo')[0]).toMatchObject({ type: 'write', draft: { actionId: 'production.apply_template' }, frame: { kind: 'direct' } });
   });
 });
+
+// Dal collaudo sul telefono (2026-12-02): un prodotto non deve sparire in silenzio né diventare un altro.
+describe('prodotti che il gestionale non conosce e più prodotti insieme', () => {
+  const explained = (out: Outcome[]) => out.filter((o): o is Extract<Outcome, { type: 'unknown' }> => o.type === 'unknown' && o.explained === true).map((o) => o.said);
+
+  it('«cioccolato al latte» non è «Latte intero»: la farina si registra, il cioccolato si dichiara', () => {
+    const out = run('sono arrivati: 2 KG di FARINA, 3KG di CIoccolato al LATTE');
+    expect(writes(out).map((w) => w.draft.payload)).toMatchObject([{ ingredientProductId: 'i-farina', receivedQty: 2, unit: 'kg' }]);
+    expect(explained(out)).toEqual([expect.stringMatching(/^Non trovo «3 kg di cioccolato al latte» tra i prodotti del gestionale: non l'ho incluso\. «Latte intero» è un altro prodotto/)]);
+  });
+
+  it('l\'ordine delle righe non sposta le quantità: i 3 kg del cioccolato non diventano farina', () => {
+    const out = run('sono arrivati 3 kg di cioccolato al latte e 2 kg di farina');
+    expect(writes(out).map((w) => w.draft.payload)).toMatchObject([{ ingredientProductId: 'i-farina', receivedQty: 2 }]);
+  });
+
+  it('da solo non diventa una domanda sul latte né una lettura degli ordini', () => {
+    for (const said of ['da ordinare: cioccolato al latte', 'quanto cioccolato al latte ho?']) {
+      const out = run(said);
+      expect(kinds(out)).toEqual(['unknown']);
+      expect(explained(out)[0]).toMatch(/Non trovo «cioccolato al latte» tra i prodotti del gestionale\. «Latte intero» è un altro prodotto/);
+    }
+  });
+
+  it('un nome del catalogo che contiene «al …» resta quello («biscotti al burro»)', () => {
+    const [w] = writes(run('domani 30 biscotti al burro'));
+    expect(w.draft.payload).toMatchObject({ items: [{ recipeId: 'r-biscotti-burro' }] });
+    expect(run('oltre al latte ordina 5 kg di burro').some((o) => o.type === 'unknown')).toBe(false);
+  });
+
+  it('due prodotti arrivati = due arrivi, ognuno con la sua quantità', () => {
+    const out = run('sono arrivati 8 kg di burro lotto L-2291/B e 6 litri di latte');
+    expect(writes(out).map((w) => w.draft)).toMatchObject([
+      { actionId: 'receipts.record', payload: { ingredientProductId: 'i-burro', receivedQty: 8, unit: 'kg', lotNumber: 'L-2291/B' } },
+      { actionId: 'receipts.record', payload: { ingredientProductId: 'i-latte', receivedQty: 6, unit: 'l', lotNumber: null } },
+    ]);
+    expect(out).toHaveLength(2);
+  });
+
+  it('un prodotto senza quantità accanto viene nominato, non saltato', () => {
+    const out = run('sono arrivati 8 kg di burro e il latte');
+    expect(writes(out).map((w) => w.draft.payload)).toMatchObject([{ ingredientProductId: 'i-burro', receivedQty: 8 }]);
+    expect(explained(out)).toEqual([expect.stringMatching(/^Per Latte intero non ho capito la quantità arrivata: non l'ho registrato\./)]);
+    expect(explained(run('sono arrivati burro e latte'))).toEqual([expect.stringMatching(/dimmi quanto è arrivato di ciascuno/)]);
+  });
+
+  it('un prodotto assente dal catalogo si dichiara in ordini, arrivi e piani', () => {
+    const order = run('ordina 5 kg di farina e 3 kg di nocciole');
+    expect(writes(order)[0].draft.payload).toMatchObject({ lines: [{ ingredientProductId: 'i-farina', quantity: 5 }] });
+    expect(explained(order)).toEqual([expect.stringMatching(/^Non trovo «3 kg di nocciole» tra i prodotti del gestionale: non l'ho incluso\./)]);
+    expect(explained(run('ordina 5 kg di farina, nocciole 3 kg'))[0]).toMatch(/«nocciole 3 kg»/);
+    // Senza un prodotto riconosciuto non si registra nulla su un ordine qualsiasi.
+    expect(kinds(run('sono arrivati 3 kg di nocciole'))).toEqual(['unknown']);
+    const plan = run('Piano di domani: Brioche 40, Bignè 30');
+    expect(writes(plan)[0].draft.payload).toMatchObject({ planDate: '2026-12-03', items: [{ recipeId: 'r-brioche', requestedPieces: 40 }] });
+    expect(explained(plan)[0]).toMatch(/«bignè 30»/);
+    expect(explained(run('oggi 40 brioche e 30 bignè'))[0]).toMatch(/«30 bignè»/);
+  });
+
+  it('non scambia per prodotti le parole di contorno', () => {
+    for (const said of [
+      'Burro: ne aspettavo 10, ne sono arrivati 8, gli altri venerdì',
+      'ne sono arrivati 8 kg, gli altri 2 kg venerdì',
+      'Sono arrivati 8 kg di burro stamattina',
+      'Oggi 40 brioche. Ieri ne abbiamo fatte 60.',
+      '15 crostate domani, anzi 12',
+    ]) expect(explained(run(said)), said).toEqual([]);
+  });
+});

@@ -60,7 +60,10 @@ const RATE_PER_MINUTE = 20;
 interface StoredTranscript { text: string; issues: TranscriptIssue[]; status: string; source: 'typed' | 'mimo' | 'pdf' | 'reused' }
 interface StoredPayload { draft: Draft | null; frame: Frame | null; notes: string[]; title?: string; lines?: string[]; confirmLabel?: string }
 interface StoredOption { label: string; value?: string; frame?: Frame; draft?: Draft }
-interface StoredPending { field: string; frame?: Frame; index?: number; options?: StoredOption[]; draft?: Draft }
+interface StoredPending { field: string; frame?: Frame; index?: number; options?: StoredOption[]; draft?: Draft; caption?: string }
+
+/** Esito «non capito» senza una spiegazione già pronta: l'unico che vale come «non era una richiesta». */
+const blank = (o: Outcome): boolean => o.type === 'unknown' && !o.explained;
 
 interface Turn {
   deps: EngineDeps;
@@ -368,11 +371,11 @@ async function onText(turn: Turn, body: string): Promise<void> {
   if (looksLikeRecipe(body) && body.split('\n').length >= 3) { await onRecipes(turn, body, null); return; }
 
   const outcomes = interpret(body, { today: turn.today, catalog: turn.catalog });
-  if (waiting && outcomes.every((o) => o.type === 'unknown')) {
+  if (waiting && outcomes.every(blank)) {
     turn.out.push(text(`Non ho capito la risposta. ${waiting.summary}`));
     return;
   }
-  if (outcomes.every((o) => o.type === 'unknown')) {
+  if (outcomes.every(blank)) {
     // «Archivia» scritto dopo «Cosa ne faccio?»: sceglie l'opzione, la scrittura resta da confermare col pulsante.
     const choice = open.find((p) => p.kind === 'choice');
     const options = (choice?.pending as StoredPending | null)?.options ?? [];
@@ -419,22 +422,22 @@ async function lateCaption(turn: Turn): Promise<string | null> {
   const later = await repo.latestTextAfter(turn.link.id, turn.event.created_at);
   const said = typeof later?.transcript?.text === 'string' ? later.transcript.text.trim() : '';
   if (!said || said.length > 200) return null;
-  return interpret(said, { today: turn.today, catalog: turn.catalog }).every((o) => o.type === 'unknown') ? said : null;
+  return interpret(said, { today: turn.today, catalog: turn.catalog }).every(blank) ? said : null;
 }
 
 async function presentAll(turn: Turn, outcomes: Outcome[], sourceEventId: string | null): Promise<void> {
   const skipped: string[] = [];
-  const unknown: string[] = [];
+  const unknown: Extract<Outcome, { type: 'unknown' }>[] = [];
   for (const outcome of outcomes) {
     if (outcome.type === 'ignored') skipped.push(`«${outcome.said}» — ${IGNORED_REASON[outcome.reason]}`);
-    else if (outcome.type === 'unknown') unknown.push(outcome.said);
+    else if (outcome.type === 'unknown') unknown.push(outcome);
     else await present(turn, outcome, sourceEventId);
   }
   const acted = outcomes.some((o) => o.type !== 'ignored' && o.type !== 'unknown');
   if (unknown.length > 0) {
     // Un messaggio già formulato (frase intera) si riporta com'è; un frammento si cita.
-    const explained = unknown.filter((u) => u.startsWith('Hai scritto'));
-    const plain = unknown.filter((u) => !u.startsWith('Hai scritto'));
+    const explained = unknown.filter((u) => u.explained).map((u) => u.said);
+    const plain = unknown.filter((u) => !u.explained).map((u) => u.said);
     for (const e of explained) turn.out.push(text(e));
     if (plain.length > 0) turn.out.push(text(acted || skipped.length > 0 || explained.length > 0 ? `Non ho capito: ${plain.map((u) => `«${u}»`).join(', ')}.` : HELP));
   }
@@ -600,9 +603,17 @@ function answerPayload(pending: StoredPending, reply: string, turn: Turn): Recor
       const lines = payload.lines as { quantity: number | null; unit: UnitOfMeasure | null }[] | undefined;
       const line = lines?.[pending.index ?? -1];
       const [quantity] = findQuantities(tokens, new Set());
-      if (!line || !quantity || quantity.unit?.kind !== 'stock' || !(quantity.amount > 0)) return null;
+      if (!line || !quantity || quantity.unitHole || !(quantity.amount > 0)) return null;
+      if (quantity.unit?.kind === 'stock') {
+        line.quantity = quantity.amount;
+        line.unit = quantity.unit.unit!;
+        return payload;
+      }
+      // Solo il numero («4»): vale se l'unità si leggeva sul documento e la risposta è soltanto quel numero.
+      // «2 cartoni» non si converte, e un numero dentro un'altra frase non è la risposta.
+      const only = tokens.filter((t) => t.kind !== 'punct').length === quantity.end - quantity.start;
+      if (quantity.unit || !line.unit || !only) return null;
       line.quantity = quantity.amount;
-      line.unit = quantity.unit.unit!;
       return payload;
     }
     default:
@@ -630,6 +641,26 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
     if (alone.some((o) => o.type === 'read') && !together.some((o) => o.type === 'write' || o.type === 'ask' || o.type === 'choice')) return false;
     await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
     await onMedia(turn, reply, transcript, source.id);
+    return true;
+  }
+
+  if (pending.field === 'cut') {
+    // La lettura segnalava un taglio: decide il titolare. È una scelta su COME leggere, non una scrittura:
+    // ciò che ne nasce passa comunque dal riepilogo e dal pulsante di conferma.
+    const said = fold(reply).replace(/[^\p{L}\d ]+/gu, ' ').trim();
+    const options = pending.options ?? [];
+    const typed = /\b(?:rimand\w*|rifaccio|rifar\w*|nuova foto|altra foto)\b/u.test(said) ? 'resend'
+      : /\b(?:usa|usala|usalo|usali|leggi|leggila|tienila|tieni)\b/u.test(said) && said.split(' ').length <= 6 ? 'use' : null;
+    const picked = options.find((o) => o.value === reply.trim() || fold(o.label) === fold(reply.trim())) ?? options.find((o) => o.value === typed);
+    if (!picked) return false;
+    const source = proposal.source_event_id ? await repo.getEvent(proposal.source_event_id) : null;
+    const transcript = source?.transcript as unknown as StoredTranscript | null | undefined;
+    await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+    if (picked.value !== 'use' || !source || !transcript || typeof transcript.text !== 'string') {
+      turn.out.push(text('Va bene, aspetto la nuova foto: inquadra tutto il foglio, senza altro attorno.'));
+      return true;
+    }
+    await onMedia(turn, pending.caption ?? null, transcript, source.id, true);
     return true;
   }
 
@@ -821,7 +852,7 @@ async function onRecipes(turn: Turn, body: string, sourceEventId: string | null)
   for (const recipe of recipes.slice(0, 3)) await presentBuilt(turn, buildFrame({ kind: 'recipe', recipes: [recipe] }, turn.catalog, []), sourceEventId);
 }
 
-async function onMedia(turn: Turn, caption: string | null, transcript: StoredTranscript, sourceEventId: string = turn.event.id): Promise<void> {
+async function onMedia(turn: Turn, caption: string | null, transcript: StoredTranscript, sourceEventId: string = turn.event.id, acceptCut = false): Promise<void> {
   const body = transcript.text;
   const said = (caption ?? '').trim();
   const eventId = sourceEventId;
@@ -832,17 +863,35 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
   const forbidden = captionOutcomes.find((o) => o.type === 'forbidden');
   if (forbidden && forbidden.type === 'forbidden') { turn.out.push(text(FORBIDDEN_REPLY[forbidden.rule], `Non eseguo: «${forbidden.said}».`)); return; }
 
-  if (isCut(transcript.issues)) {
-    // Si dice DOVE la lettura ha visto il taglio: se è lo sfondo e non il foglio, basta inquadrare solo il documento.
-    const where = transcript.issues.filter((i) => i.kind === 'fonte_tagliata').map((i) => i.where.trim()).filter(Boolean).slice(0, 2).join('; ').slice(0, 200);
-    turn.out.push(text(
-      'La foto sembra tagliata: potrebbero mancare delle righe. Rimandamela con il foglio intero nell\'inquadratura, così non lavoro su un documento incompleto.',
-      ...(where ? [`Punto segnalato: ${where}. Se è qualcosa attorno al foglio, inquadra solo il documento.`] : []),
-    ));
+  // Una foto nuova chiude la domanda rimasta aperta su una foto tagliata precedente.
+  if (sourceEventId === turn.event.id) {
+    for (const stale of (await repo.listOpenProposals(turn.link.id)).filter((p) => (p.pending as StoredPending | null)?.field === 'cut')) {
+      await repo.transitionProposal(stale.id, { status: 'open', revision: stale.revision }, { status: 'superseded' });
+    }
+  }
+  const cut = isCut(transcript.issues);
+  // DOVE la lettura ha visto il taglio: serve a capire se riguarda il foglio o ciò che gli sta attorno.
+  const cutWhere = transcript.issues.filter((i) => i.kind === 'fonte_tagliata').map((i) => i.where.trim()).filter(Boolean).slice(0, 2).join('; ').slice(0, 200);
+  if (cut && !acceptCut) {
+    // La lettura non sa distinguere un foglio tagliato da uno sfondo tagliato: lo decide il titolare,
+    // vedendo ciò che è stato letto. Nessuna scrittura parte da qui.
+    const options: StoredOption[] = [{ label: 'Usa ciò che leggo', value: 'use' }, { label: 'Rimando la foto', value: 'resend' }];
+    const summary = 'La foto potrebbe essere tagliata: tocca «Usa ciò che leggo» oppure «Rimando la foto».';
+    const proposal = await repo.insertProposal({
+      organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'question', actionId: 'media.context',
+      payload: { draft: null, frame: null, notes: [] } satisfies StoredPayload, summary,
+      pending: { field: 'cut', options, ...(said ? { caption: said.slice(0, 500) } : {}) } satisfies StoredPending, sourceEventId: eventId, expiresAt: expiry(turn),
+    });
+    turn.out.push(optionsMessage(proposal.id, proposal.revision, 'answer', [
+      `La foto sembra tagliata${cutWhere ? `. Punto segnalato: ${cutWhere}` : ''}.`,
+      `Nella foto leggo: «${body.trim().slice(0, 600)}»`,
+      'Se manca un pezzo del foglio rimandamela con tutto il documento nell\'inquadratura. Se il taglio riguarda solo ciò che sta attorno al foglio posso lavorare su quello che leggo: prima di ogni scrittura vedi comunque il riepilogo.',
+    ].join('\n'), options.map((o) => o.label)));
     return;
   }
   const unsure = transcript.issues.filter((i) => i.kind === 'associazione_incerta');
   const notes = unsure.length > 0 ? [`In ${unsure.length === 1 ? 'un punto' : `${unsure.length} punti`} non è chiaro a quale riga appartiene una quantità (${unsure.map((i) => i.where).slice(0, 3).join('; ')}): controlla il riepilogo.`] : [];
+  if (cut) notes.unshift(`La lettura segnalava un possibile taglio${cutWhere ? ` (${cutWhere})` : ''}: uso ciò che si legge perché me l'hai chiesto tu. Controlla che non manchino righe.`);
   const bare = fold(said);
 
   if (looksLikeDocument(body)) {
@@ -876,7 +925,11 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
     return;
   }
 
-  if (looksLikeRecipe(body) || /\bricett/u.test(bare)) { await onRecipes(turn, body, eventId); return; }
+  if (looksLikeRecipe(body) || /\bricett/u.test(bare)) {
+    if (cut) turn.out.push(text(notes[0]));
+    await onRecipes(turn, body, eventId);
+    return;
+  }
 
   // Foglio di lavoro (piano, conteggi, avanzi): le righe diventano una richiesta sola.
   const sheet = body.split(/\r?\n/u).map((l) => l.trim()).filter(Boolean).join(', ');
@@ -909,8 +962,8 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
   // Didascalia come contesto («piano di domani»): si legge insieme al foglio.
   const alone = interpret(sheet, ictx);
   const withContext = context && !bareNumber ? interpret(`${context.replace(/[.!?:]+$/u, '')}: ${sheet}`, ictx) : alone;
-  let useful = withContext.some((o) => o.type !== 'unknown') ? withContext : alone;
-  if (useful.every((o) => o.type === 'unknown')) {
+  let useful = withContext.some((o) => !blank(o)) ? withContext : alone;
+  if (useful.every(blank)) {
     const hint = 'Dimmi cos\'è, ad esempio «piano di domani»: lo leggo insieme al foglio, senza che tu rimandi la foto.';
     const question = said
       ? `Con «${said.slice(0, 80)}» non riconosco ancora un'operazione su questo foglio. ${hint}`

@@ -91,6 +91,22 @@ async function line(world: World, orderId: string) {
   return { ordered: Number(row.quantity_ordered), received: Number(row.quantity_received ?? 0), status: row.purchase_orders.status };
 }
 const movements = () => count(w, 'inventory_movements');
+/** Le scritture preparate e non ancora confermate (o le scelte che le precedono), lette dal registro del canale. */
+async function openDrafts(): Promise<{ ingredientProductId?: string; receivedQty?: number }[]> {
+  const { data, error } = await w.db.from('whatsapp_proposals').select('payload, pending').eq('organization_id', w.orgId).eq('status', 'open');
+  if (error) throw new Error(error.message);
+  type Draft = { payload: { ingredientProductId?: string; receivedQty?: number } };
+  return (data ?? []).flatMap((row) => {
+    const stored = row.payload as { draft?: Draft | null } | null;
+    const options = ((row.pending as { options?: { draft?: Draft }[] } | null)?.options ?? []).map((o) => o.draft).filter((d): d is Draft => !!d);
+    const drafts = stored?.draft ? [stored.draft] : options.slice(0, 1);
+    return drafts.map((d) => d.payload);
+  });
+}
+const closeOpen = async () => {
+  const { error } = await w.db.from('whatsapp_proposals').update({ status: 'cancelled' }).eq('organization_id', w.orgId).eq('status', 'open');
+  if (error) throw new Error(error.message);
+};
 
 beforeAll(async () => {
   w = await createWorld('tg', { link: false });
@@ -306,8 +322,8 @@ describe('dal collaudo sul telefono (2026-12-02): la lettura vera e «Archivia»
   it('appunto a mano che non è un documento: la risposta successiva vale per QUEL foglio, senza guida generica', async () => {
     const calls = w.chat.mimoCalls;
     const moved = await movements();
-    const out = await tg.photo({ text: '2 KG di FARINA\n3KG di CIoccolato al LATTE', issues: [{ where: 'seconda riga: scrittura irregolare', kind: 'illeggibile' }] });
-    expect(text(out)).toMatch(/Nella foto leggo: «2 KG di FARINA/);
+    const out = await tg.photo({ text: 'FARINA 2 KG\nBURRO 3 KG\nCIoccolato al LATTE 3KG', issues: [{ where: 'terza riga: scrittura irregolare', kind: 'illeggibile' }] });
+    expect(text(out)).toMatch(/Nella foto leggo: «FARINA 2 KG/);
     expect(text(out)).toMatch(/Dimmi cos'è, ad esempio «piano di domani»/);
     expect(text(out)).not.toMatch(/«archivia»/);
 
@@ -318,7 +334,57 @@ describe('dal collaudo sul telefono (2026-12-02): la lettura vera e «Archivia»
     expect(text(await tg.say('quanto burro mi resta?'))).toMatch(/Burro/);
     expect(w.chat.mimoCalls).toBe(calls + 1);
     expect(await movements()).toBe(moved);
-    expect(text(await tg.say('annulla'))).toMatch(/non faccio nulla|più proposte aperte/);
+
+    // «sono arrivati»: un arrivo per OGNI prodotto riconosciuto, ognuno con la sua quantità; il prodotto che il
+    // gestionale non conosce viene dichiarato e NON diventa «Latte intero».
+    const arrived = await tg.say('sono arrivati');
+    expect(w.chat.mimoCalls).toBe(calls + 1);
+    const drafts = await openDrafts();
+    expect(drafts.filter((d) => d.ingredientProductId === w.ingredients.farina).map((d) => d.receivedQty)).toEqual([2]);
+    expect(drafts.filter((d) => d.ingredientProductId === w.ingredients.burro).map((d) => d.receivedQty)).toEqual([3]);
+    expect(drafts.filter((d) => d.ingredientProductId === w.ingredients.latte)).toEqual([]);
+    expect(text(arrived)).toMatch(/Non trovo «cioccolato al latte 3 kg» tra i prodotti del gestionale: non l'ho incluso\. «Latte intero» è un altro prodotto/);
+    expect(text(arrived)).not.toMatch(/Quanto Latte intero|Arrivo di Latte/);
+    expect(await movements()).toBe(moved);
+    await closeOpen();
+  });
+
+  it('da solo, «2 kg di farina e 3 kg di cioccolato al latte» scritto: la farina si chiede, il cioccolato si dichiara', async () => {
+    const out = await tg.say('da ordinare: 2 kg di farina e 3 kg di cioccolato al latte');
+    expect(text(out)).toMatch(/Farina 00: 2 kg/);
+    expect(text(out)).not.toMatch(/Latte intero: /);
+    expect(text(out)).toMatch(/Non trovo «3 kg di cioccolato al latte» tra i prodotti del gestionale: non l'ho incluso/);
+    await closeOpen();
+  });
+
+  it('quantità illeggibile con l\'unità leggibile: basta il numero; un numero dentro un\'altra frase non è la risposta', async () => {
+    const docs = (await w.site(() => documents.listDocuments())).length;
+    const asked = await tg.photo({ text: real('DDT-2026-1204'), issues: [{ where: 'riga 2, quantità', kind: 'illeggibile' }] }, 'archivia');
+    expect(text(asked)).toMatch(/Riga 2 «Latte intero»: la quantità non si legge, l'unità sì \(l\)\. Scrivimi solo il numero, ad esempio «5»\./);
+    // «2 cartoni» non si converte in litri.
+    expect(hasConfirm(await tg.say('2 cartoni'))).toBe(false);
+    const answered = await tg.say('4');
+    expect(text(answered)).toMatch(/• Latte intero: 4 l/);
+    expect(lastButtons(answered)[0].text).toBe('Archivia DDT');
+    expect(await w.site(() => documents.listDocuments())).toHaveLength(docs);
+    expect(text(await tg.tap(verb(answered, 'confirm')))).toMatch(/DDT-2026-1204 di Bianchi Latticini archiviato: 2 righe/);
+    expect(await w.site(() => documents.listDocuments())).toHaveLength(docs + 1);
+  });
+
+  it('foto con lo sfondo tagliato: il titolare sceglie di usare ciò che si legge, poi conferma col pulsante', async () => {
+    const calls = w.chat.mimoCalls;
+    const docs = (await w.site(() => documents.listDocuments())).length;
+    const cut = await tg.photo({ text: real('DDT-2026-1205', '4 l'), issues: [{ where: 'sfondo: testo di una finestra dietro il documento', kind: 'fonte_tagliata' }] }, 'archivia');
+    expect(text(cut)).toMatch(/La foto sembra tagliata\. Punto segnalato: sfondo: testo di una finestra dietro il documento\./);
+    expect(lastButtons(cut).map((b) => b.text)).toEqual(['Usa ciò che leggo', 'Rimando la foto']);
+    expect(hasConfirm(cut)).toBe(false);
+    const used = await tg.tap(lastButtons(cut)[0].callback_data);
+    expect(w.chat.mimoCalls).toBe(calls + 1);
+    expect(text(used)).toMatch(/La lettura segnalava un possibile taglio/);
+    expect(text(used)).toMatch(/• Latte intero: 4 l/);
+    expect(await w.site(() => documents.listDocuments())).toHaveLength(docs);
+    expect(text(await tg.tap(verb(used, 'confirm')))).toMatch(/DDT-2026-1205 di Bianchi Latticini archiviato: 2 righe/);
+    expect(await w.site(() => documents.listDocuments())).toHaveLength(docs + 1);
   });
 });
 

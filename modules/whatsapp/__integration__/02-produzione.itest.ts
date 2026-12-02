@@ -146,18 +146,47 @@ describe('richieste ambigue e letture incomplete', () => {
 describe('foglio fotografato e didascalia', () => {
   const sheet = { text: 'Brioche 20' };
 
-  it('foto tagliata: chiede la foto completa; la nuova foto costa 1 lettura', async () => {
+  it('foto tagliata: nessuna proposta finché il titolare non decide; la nuova foto costa 1 lettura e chiude la domanda', async () => {
     const calls = w.chat.mimoCalls;
+    const writes = await count(w, 'whatsapp_proposals', (q) => q.eq('kind', 'write'));
     const cut = await w.chat.photo({ text: 'Piano\nBrioche 40\nCornetti', issues: [{ where: 'bordo inferiore', kind: 'fonte_tagliata' }] }, 'piano di dopodomani');
-    expect(body(cut)).toMatch(/tagliata/);
-    // Dice dove la lettura ha visto il taglio, così si capisce se è il foglio o ciò che gli sta attorno.
-    expect(body(cut)).toMatch(/Punto segnalato: bordo inferiore\./);
-    expect(cut.every((m) => m.type === 'text')).toBe(true);
+    // Dice dove la lettura ha visto il taglio e cosa ha letto: si capisce se è il foglio o ciò che gli sta attorno.
+    expect(body(cut)).toMatch(/La foto sembra tagliata\. Punto segnalato: bordo inferiore\./);
+    expect(body(cut)).toMatch(/Nella foto leggo: «Piano/);
+    expect(buttonsOf(cut).buttons.map((b) => b.title)).toEqual(['Usa ciò che leggo', 'Rimando la foto']);
+    expect(await count(w, 'whatsapp_proposals', (q) => q.eq('kind', 'write'))).toBe(writes);
     expect(w.chat.mimoCalls).toBe(calls + 1);
     const full = await w.chat.photo({ text: 'Piano\nBrioche 40\nCornetti vuoti 24' }, 'piano di dopodomani');
     expect(w.chat.mimoCalls).toBe(calls + 2);
     expect(await lastDraft(w)).toMatchObject({ actionId: 'production.plan_set', items: [[w.recipes.brioche, 2], [w.recipes.cornetti, 2]] });
+    // La domanda sulla foto vecchia non vale più: il suo pulsante non fa partire una seconda lettura del piano.
+    expect(body(await w.chat.tap(titleId(cut, 'Usa')))).toMatch(/riepilogo superato/);
+    expect(await count(w, 'whatsapp_proposals', (q) => q.eq('kind', 'write'))).toBe(writes + 1);
     await w.chat.tap(verbId(full, 'cancel'));
+  });
+
+  it('foto tagliata, «Usa ciò che leggo»: la proposta nasce dalla lettura già fatta, con l\'avviso nel riepilogo', async () => {
+    const calls = w.chat.mimoCalls;
+    const cut = await w.chat.photo({ text: 'Piano\nBrioche 40', issues: [{ where: 'sfondo: tastiera in alto', kind: 'fonte_tagliata' }] }, 'piano di dopodomani');
+    expect(cut.some((m) => m.type === 'buttons' && m.buttons.some((b) => b.id.endsWith(':confirm')))).toBe(false);
+    const used = await w.chat.tap(titleId(cut, 'Usa'));
+    expect(w.chat.mimoCalls).toBe(calls + 1);
+    expect(body(used)).toMatch(/La lettura segnalava un possibile taglio \(sfondo: tastiera in alto\): uso ciò che si legge perché me l'hai chiesto tu\. Controlla che non manchino righe\./);
+    // La didascalia della foto vale ancora: è il piano di dopodomani, e resta una proposta da confermare.
+    expect(await lastDraft(w)).toMatchObject({ actionId: 'production.plan_set', items: [[w.recipes.brioche, 2]] });
+    expect(body(used)).toMatch(/40 pezzi richiesti/);
+    // Secondo tap sulla stessa scelta: nessuna seconda proposta.
+    expect(body(await w.chat.tap(titleId(cut, 'Usa')))).toMatch(/riepilogo superato/);
+    await w.chat.tap(verbId(used, 'cancel'));
+  });
+
+  it('foto tagliata, «la rimando» scritto: aspetta la nuova foto senza proporre nulla', async () => {
+    const writes = await count(w, 'whatsapp_proposals', (q) => q.eq('kind', 'write'));
+    await w.chat.photo({ text: 'Piano\nBrioche 40', issues: [{ where: 'bordo destro', kind: 'fonte_tagliata' }] }, 'piano di dopodomani');
+    const out = await w.chat.say('la rimando');
+    expect(body(out)).toMatch(/aspetto la nuova foto/);
+    expect(await count(w, 'whatsapp_proposals', (q) => q.eq('kind', 'write'))).toBe(writes);
+    expect(await count(w, 'whatsapp_proposals', (q) => q.eq('status', 'open'))).toBe(0);
   });
 
   it('foglio «20» + «correggi le brioche da 20 a 40» = 40', async () => {

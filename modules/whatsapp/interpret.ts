@@ -15,7 +15,7 @@
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
 import {
-  buildVocabulary, findDates, findQuantities, formatQty, tokenize, words,
+  buildVocabulary, findDates, findQuantities, formatQty, STOPWORDS, tokenize, words,
   type DateMention, type Quantity, type Token,
 } from './language';
 import { findMentions, type Ambiguity, type Mention, type Ref } from './resolve';
@@ -30,7 +30,8 @@ export type Outcome =
   | { type: 'choice'; question: string; options: { label: string; frame: Frame }[]; notes: string[] }
   | { type: 'forbidden'; rule: 'suppliers' | 'settings'; said: string }
   | { type: 'ignored'; reason: 'hypothesis' | 'history' | 'reminder' | 'negated' | 'statement' | 'dependent'; said: string }
-  | { type: 'unknown'; said: string };
+  /** `explained`: `said` è già una frase completa per il titolare (cosa non torna e perché), non un frammento da citare. */
+  | { type: 'unknown'; said: string; explained?: true };
 
 export interface InterpretContext {
   today: string;
@@ -49,8 +50,18 @@ interface Clause {
   suppliers: Mention<SupplierRef>[];
   supplierDoubts: Ambiguity<SupplierRef>[];
   quantities: Quantity[];
+  /** Prodotti nominati che il gestionale non conosce: si dichiarano, non si saltano e non si accostano a un nome simile. */
+  strangers: Stranger[];
   hasHole: boolean;
   question: boolean;
+}
+
+interface Stranger {
+  start: number;
+  end: number;
+  said: string;
+  /** Il prodotto a catalogo che condivide una parola e NON va usato al suo posto («cioccolato al latte» ≠ «Latte intero»). */
+  near: string | null;
 }
 
 // Verbi che aprono una nuova richiesta dopo «e»: «ordina … e dimmi …».
@@ -84,6 +95,17 @@ function spans(list: { start: number; end: number }[]): Set<number> {
   return used;
 }
 
+// «cioccolato AL latte», «crema ALLA nocciola»: la parola dopo è una caratteristica, non il prodotto.
+const FLAVOUR_LEAD = /^a(?:l|llo|lla|i|gli|lle)$/u;
+// Parole che stanno accanto a una quantità o reggono «al …» senza essere il nome di un prodotto.
+const NOT_A_PRODUCT = new RegExp(String.raw`^(?:oltre|insieme|assieme|rispetto|fino|vicino|accanto|riguardo|grazie|quanto|dentro|davanti|merito|` +
+  String.raw`aggiung\w*|mett\w*|unisc\w*|pens\w*|arriv\w*|consegn\w*|ricev\w*|scaric\w*|aspett\w*|ordin\w*|riordin\w*|ritir\w*|dovevano|attes[oaie]|manc\w*|rest\w*|riman\w*|` +
+  String.raw`sono|erano|era|solo|soltanto|anche|ancora|circa|invece|anzi|senza|tranne|gia|forse|annulla|altr[oaie]|differenza|dopo|prima|poi|piu|meno|troppo|` +
+  String.raw`oggi|ieri|domani|stamattina|stasera|stanotte|adesso|ora|subito|appena|finora|mattina|sera|pomeriggio|notte|ne|lott[oi]|scadenz[ae]|scart\w*|peso|` +
+  String.raw`total[ei]|nett[oi]|lord[oi]|precis[oi]|esatt[oi]|scars[oi]|abbondant[ei]|cadauno|roba|merce|prodott[oi]|material[ei]|cos[ae]|quell[oaie]|quest[oaie]|` +
+  String.raw`euro|minut[oi]|or[ae]|giorn[oi]|settiman[ae]|mes[ei]|ann[oi]|volt[ae]|person[ae]|banco|piano|magazzino|forno|fornitor[ei]|client[ei]|` +
+  String.raw`numero|nr|tavolo|ddt|fattur[ae]|document[oi]|boll[ae]|pagina|pag|rig[ae]|cod|codice|art|articol[oi]|data|prezz[oi]|scont[oi]|iva|importo|tel|telefono)$`, 'u');
+
 function analyse(tokens: Token[], ctx: InterpretContext): Clause {
   const dates = findDates(tokens, ctx.today);
   const dateSpan = spans(dates);
@@ -93,9 +115,65 @@ function analyse(tokens: Token[], ctx: InterpretContext): Clause {
   const recipes = findMentions(tokens, ctx.catalog.recipes, afterSuppliers);
   const ingredients = findMentions(tokens, ctx.catalog.ingredients, afterSuppliers);
   // Ricetta e ingrediente sulla stessa parola: tiene il nome più lungo; a parità restano entrambi.
-  const keepRecipes = recipes.mentions.filter((r) => !ingredients.mentions.some((g) => overlap(r, g) && g.end - g.start > r.end - r.start));
-  const keepIngredients = ingredients.mentions.filter((g) => !recipes.mentions.some((r) => overlap(r, g) && r.end - r.start > g.end - g.start));
+  let keepRecipes = recipes.mentions.filter((r) => !ingredients.mentions.some((g) => overlap(r, g) && g.end - g.start > r.end - r.start));
+  let keepIngredients = ingredients.mentions.filter((g) => !recipes.mentions.some((r) => overlap(r, g) && r.end - r.start > g.end - g.start));
   const used = new Set([...afterSuppliers, ...spans(keepRecipes), ...spans(keepIngredients)]);
+  const quantities = findQuantities(tokens, used);
+
+  // ── Prodotti che il gestionale non conosce ──
+  const covered = new Set([...used, ...spans(recipes.ambiguous), ...spans(ingredients.ambiguous), ...spans(quantities)]);
+  const freeWord = (i: number): boolean => {
+    const x = tokens[i];
+    return !!x && x.kind === 'word' && x.norm.length >= 3 && !covered.has(i) && !STOPWORDS.has(x.norm) && !NOT_A_PRODUCT.test(x.norm) && !VERB_START.test(x.norm);
+  };
+  const strangers: Omit<Stranger, 'said'>[] = [];
+  // 1) «cioccolato al latte» con a catalogo solo «Latte intero»: il nome detto è un ALTRO prodotto.
+  const compound = (m: Mention<Ref>): boolean => {
+    const lead = tokens[m.start - 1];
+    if (lead?.kind !== 'word' || !FLAVOUR_LEAD.test(lead.norm) || !freeWord(m.start - 2)) return false;
+    strangers.push({ start: m.start - 2, end: m.end, near: m.ref.name });
+    return true;
+  };
+  keepRecipes = keepRecipes.filter((m) => !compound(m));
+  keepIngredients = keepIngredients.filter((m) => !compound(m));
+  for (const s of strangers) for (let i = s.start; i < s.end; i++) covered.add(i);
+
+  // 2) Una quantità che non sta accanto a nessun nome del catalogo ma a una parola sconosciuta:
+  //    «3 kg di nocciole», «nocciole 3 kg», «…, 30 bignè». Stesso abbinamento di `pair`, uno a uno.
+  const named = [...keepRecipes, ...keepIngredients].sort((a, b) => a.start - b.start);
+  const free = [...quantities];
+  const served = new Set<Mention<Ref>>();
+  for (const m of named) {
+    const at = free.findIndex((q) => q.end <= m.start && onlyGlue(tokens, q.end, m.start));
+    if (at >= 0) { free.splice(at, 1); served.add(m); }
+  }
+  for (const m of named) {
+    if (served.has(m)) continue;
+    const at = free.findIndex((q) => q.start >= m.end && onlyGlue(tokens, m.end, q.start));
+    if (at >= 0) free.splice(at, 1);
+  }
+  const breaks = (i: number): boolean => i < 0 || i >= tokens.length || (tokens[i].kind === 'punct' && /[,;:]/u.test(tokens[i].norm)) || tokens[i].norm === 'e';
+  const taken = new Set<Quantity>();
+  for (const q of free) {
+    // La quantità di un prodotto già riconosciuto come estraneo («3 kg di cioccolato al latte»).
+    const own = strangers.find((s) => (q.end <= s.start && onlyGlue(tokens, q.end, s.start)) || (q.start >= s.end && onlyGlue(tokens, s.end, q.start)));
+    if (own) { own.start = Math.min(own.start, q.start); own.end = Math.max(own.end, q.end); taken.add(q); continue; }
+    const explicit = q.unit?.kind === 'stock' || q.unit?.kind === 'container';
+    const bare = !q.unit && !q.unitHole && Number.isInteger(q.amount) && named.length > 0;
+    if (!explicit && !bare) continue;
+    let after = q.end;
+    while (after < tokens.length && tokens[after].kind === 'word' && /^(?:di|del|dello|della|dei|degli|delle|d)$/u.test(tokens[after].norm)) after++;
+    const glued = after > q.end;
+    const before = tokens[q.start - 1]?.kind === 'punct' && tokens[q.start - 1].norm === ':' ? q.start - 2 : q.start - 1;
+    let span: { start: number; end: number } | null = null;
+    if (freeWord(after) && (explicit ? glued || breaks(q.start - 1) : !glued && breaks(q.start - 1))) span = { start: q.start, end: after + 1 };
+    else if (freeWord(before) && breaks(before - 1) && (explicit || breaks(q.end))) span = { start: before, end: q.end };
+    if (!span) continue;
+    strangers.push({ ...span, near: null });
+    for (let i = span.start; i < span.end; i++) covered.add(i);
+    taken.add(q);
+  }
+
   const text = words(tokens);
   return {
     tokens, text,
@@ -104,7 +182,8 @@ function analyse(tokens: Token[], ctx: InterpretContext): Clause {
     recipes: keepRecipes, recipeDoubts: recipes.ambiguous,
     ingredients: keepIngredients, ingredientDoubts: ingredients.ambiguous,
     suppliers: suppliers.mentions, supplierDoubts: suppliers.ambiguous,
-    quantities: findQuantities(tokens, used),
+    quantities: quantities.filter((q) => !taken.has(q)),
+    strangers: strangers.sort((a, b) => a.start - b.start).map((s) => ({ ...s, said: tokens.slice(s.start, s.end).map((t) => t.raw).join(' ').toLowerCase() })),
     hasHole: tokens.some((t) => t.kind === 'hole'),
     question: tokens.some((t) => t.norm === '?') || /^(?:quant[oaie]|quando|cosa|che|come|dove|quale|quali|c e|ci sono|e arrivat)\b/u.test(text),
   };
@@ -237,7 +316,7 @@ function qualifierQuestion(clause: Clause): Outcome | null {
   const odd = [...clause.recipes, ...clause.ingredients].find((m) => m.qualifier);
   if (!odd) return null;
   return {
-    type: 'unknown',
+    type: 'unknown', explained: true,
     said: `Hai scritto «${odd.ref.name.toLowerCase()} ${odd.qualifier}», ma nel gestionale trovo solo «${odd.ref.name}». Non lo sostituisco da solo: se intendi quello, riscrivi il messaggio senza «${odd.qualifier}»; se è un prodotto diverso va prima creato dal sito.`,
   };
 }
@@ -298,16 +377,40 @@ function bookingWho(clause: Clause): string | null {
 }
 
 const read = (actionId: string, payload: Record<string, unknown> = {}): Outcome => ({ type: 'read', draft: { actionId, payload } });
+const explain = (said: string): Outcome => ({ type: 'unknown', explained: true, said });
 
-// ── Una frase → un esito ─────────────────────────────────────────────────────
-function interpretClause(clause: Clause, ctx: InterpretContext): Outcome {
-  const t = clause.text;
+/** Un prodotto nominato e assente dal gestionale si dichiara: né saltato in silenzio, né sostituito con uno dal nome simile. */
+function strangerOutcome(clause: Clause, alongside: boolean): Outcome | null {
+  if (clause.strangers.length === 0) return null;
+  const many = clause.strangers.length > 1;
+  const near = [...new Set(clause.strangers.map((s) => s.near).filter((n): n is string => !!n))];
+  return explain([
+    `Non trovo ${clause.strangers.map((s) => `«${s.said}»`).join(', ')} tra i prodotti del gestionale${alongside ? `: non ${many ? 'li ho inclusi' : 'l\'ho incluso'}` : ''}.`,
+    ...(near.length > 0 ? [`${near.map((n) => `«${n}»`).join(', ')} ${near.length === 1 ? 'è un altro prodotto' : 'sono altri prodotti'} e non ${near.length === 1 ? 'lo' : 'li'} uso al suo posto.`] : []),
+    'Se ha un altro nome riscrivimelo; se è nuovo va prima creato dal sito.',
+  ].join(' '));
+}
+
+// ── Una frase → i suoi esiti ─────────────────────────────────────────────────
+function interpretClause(clause: Clause, ctx: InterpretContext): Outcome[] {
   const blocked = forbidden(clause);
-  if (blocked) return blocked;
+  if (blocked) return [blocked];
   const skip = notAnOperation(clause);
-  if (skip) return skip;
+  if (skip) return [skip];
   const odd = qualifierQuestion(clause);
-  if (odd) return odd;
+  if (odd) return [odd];
+  const others = clause.recipes.length + clause.ingredients.length + clause.recipeDoubts.length + clause.ingredientDoubts.length > 0;
+  const lost = strangerOutcome(clause, others);
+  if (lost && !others) return [lost];
+  const main = [operate(clause, ctx)].flat();
+  // Se del resto della frase non si riconosce nessuna operazione, resta «non capito»: il prodotto
+  // estraneo si dichiara quando c'è qualcosa di proposto accanto a cui manca.
+  if (!lost || main.every((o) => o.type === 'unknown' && !o.explained)) return main;
+  return [...main.filter((o) => o.type !== 'unknown' || o.explained), lost];
+}
+
+function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
+  const t = clause.text;
 
   const notes: string[] = [];
   if (clause.hasHole) notes.push('Un punto del messaggio non era chiaro: controlla il riepilogo prima di confermare.');
@@ -347,26 +450,44 @@ function interpretClause(clause: Clause, ctx: InterpretContext): Outcome {
       return build({ kind: 'order_ref', op: 'receive_all', supplierId: supplier?.id ?? null, orderId: null });
     }
     if (clause.question && clause.quantities.length === 0) return read('orders.status', { supplierId: supplier?.id ?? null });
-    const all = [...clause.quantities].sort((a, b) => a.start - b.start);
-    const before = (q: Quantity, re: RegExp) => clause.tokens.slice(Math.max(0, q.start - 4), q.start).some((x) => re.test(x.norm));
-    const expectedQ = all.find((q) => before(q, /^(?:aspettav\w*|ordinat\w*|dovevano|attes[oi])$/u) || clause.tokens[q.start - 1]?.norm === 'su');
-    const receivedQ = all.find((q) => q !== expectedQ && (before(q, /^(?:arrivat[oaie]|consegnat[oaie]|ricevut[oaie]|scaricat[oaie])$/u) || true));
     const lot = clause.tokens.findIndex((x) => /^lott[oi]$/u.test(x.norm));
     const lotToken = lot >= 0 ? clause.tokens.slice(lot + 1).find((x) => x.kind === 'code' || x.kind === 'num') : undefined;
     const rest = /\b(?:gli altri|il resto|i restanti|le altre|la differenza)\b/u.test(t) ? (future ? `il resto ${future.label}` : 'il resto più avanti') : null;
-    return build({
-      kind: 'arrival',
-      ingredientId: clause.ingredients[0]?.ref.id ?? null,
+    const arrival = (ingredientId: string | null, receivedQ: Quantity | null, expected: number | null, lotNumber: string | null): Outcome => build({
+      kind: 'arrival', ingredientId,
       supplierId: supplier?.id ?? null, orderId: null,
       received: receivedQ ? {
         amount: receivedQ.amount, unit: receivedQ.unit?.kind === 'stock' ? receivedQ.unit.unit! : null,
         ...(receivedQ.unit && receivedQ.unit.kind !== 'stock' ? { containerLabel: receivedQ.raw.replace(/^[\d.,\s]+/u, '') || receivedQ.unit.label } : {}),
         ...(receivedQ.unitHole ? { unitHole: true } : {}),
       } : null,
-      expected: expectedQ ? expectedQ.amount : null,
-      lotNumber: lotToken ? lotToken.raw : null,
-      expiryDate: null, restNote: rest,
+      expected, lotNumber, expiryDate: null, restNote: rest,
     });
+
+    // Più prodotti nello stesso messaggio: un arrivo per ciascuno, ognuno con la SUA quantità.
+    // Nessuno viene saltato: chi non ha una quantità accanto viene nominato e richiesto.
+    if (clause.ingredients.length > 1) {
+      const counted = ing.pairs.filter((p) => p.quantity);
+      const open = ing.pairs.filter((p) => !p.quantity).map((p) => p.mention.ref);
+      // Il lotto vale per il prodotto nominato per ultimo prima di «lotto».
+      const lotOwner = lot >= 0 ? [...counted].reverse().find((p) => p.mention.start < lot) : undefined;
+      const out = counted.map((p) => arrival(p.mention.ref.id, p.quantity, null, p === lotOwner && lotToken ? lotToken.raw : null));
+      if (open.length > 0) {
+        const [first] = open;
+        out.push(explain(counted.length > 0
+          ? `Per ${open.map((r) => r.name).join(', ')} non ho capito la quantità arrivata: non ${open.length === 1 ? 'l\'ho registrato' : 'li ho registrati'}. Riscrivimela a parte, ad esempio «sono arrivati 5 ${first.unit} di ${first.name.toLowerCase()}».`
+          : `Hai nominato ${open.map((r) => r.name).join(', ')}: dimmi quanto è arrivato di ciascuno, ad esempio «sono arrivati 5 ${first.unit} di ${first.name.toLowerCase()}».`));
+      }
+      return out;
+    }
+
+    const all = [...clause.quantities].sort((a, b) => a.start - b.start);
+    const before = (q: Quantity, re: RegExp) => clause.tokens.slice(Math.max(0, q.start - 4), q.start).some((x) => re.test(x.norm));
+    const expectedQ = all.find((q) => before(q, /^(?:aspettav\w*|ordinat\w*|dovevano|attes[oi])$/u) || clause.tokens[q.start - 1]?.norm === 'su');
+    // La quantità scritta accanto al prodotto è la sua; altrimenti la prima che non è «quella attesa».
+    const own = ing.pairs[0]?.quantity ?? null;
+    const receivedQ = (own && own !== expectedQ ? own : null) ?? all.find((q) => q !== expectedQ) ?? null;
+    return arrival(clause.ingredients[0]?.ref.id ?? null, receivedQ, expectedQ ? expectedQ.amount : null, lotToken ? lotToken.raw : null);
   }
 
   // Chiusura del banco
@@ -539,16 +660,17 @@ export function interpret(text: string, ctx: InterpretContext): Outcome[] {
   const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
   const tokens = tokenize(text, buildVocabulary(names));
   const clauses = splitClauses(tokens).map((c) => analyse(c, ctx));
-  let outcomes = clauses.map((c) => interpretClause(c, ctx));
+  const byClause = clauses.flatMap((clause) => interpretClause(clause, ctx).map((outcome) => ({ outcome, clause })));
+  let outcomes = byClause.map((r) => r.outcome);
 
   // «Crea il fornitore Rossi e ordinagli 20 kg»: l'ordine dipende dal fornitore che
   // non si può creare. Non diventa un ordine verso un altro Rossi.
   if (outcomes.some((o) => o.type === 'forbidden' && o.rule === 'suppliers')) {
-    outcomes = outcomes.map((o, i) => {
+    outcomes = byClause.map(({ outcome: o, clause }) => {
       const isOrder = (o.type === 'write' || o.type === 'ask') && ((o.type === 'write' ? o.frame : o.pending.frame).kind === 'order');
-      const leans = /\b(?:ordin\w*gli|mand\w*gli|invi\w*gli|gli|le|lui|loro)\b/u.test(clauses[i].text) || isOrder;
-      return isOrder || (o.type === 'choice' && leans) || (o.type === 'unknown' && /\bordin/u.test(clauses[i].text))
-        ? { type: 'ignored', reason: 'dependent', said: clauses[i].said } as Outcome
+      const leans = /\b(?:ordin\w*gli|mand\w*gli|invi\w*gli|gli|le|lui|loro)\b/u.test(clause.text) || isOrder;
+      return isOrder || (o.type === 'choice' && leans) || (o.type === 'unknown' && /\bordin/u.test(clause.text))
+        ? { type: 'ignored', reason: 'dependent', said: clause.said } as Outcome
         : o;
     });
   }

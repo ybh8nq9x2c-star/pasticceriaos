@@ -96,6 +96,8 @@ function labeledNumber(rawLines: readonly string[]): string | null {
   return null;
 }
 
+const HOLE_UNIT: Record<string, UnitOfMeasure> = { kg: 'kg', gr: 'g', g: 'g', lt: 'l', l: 'l', ml: 'ml', pz: 'pz' };
+
 /** «Burro — lotto BU26» → «Burro»: via il lotto e la punteggiatura rimasta in coda. */
 const cleanName = (name: string): string => name.replace(/\s*lotto\b.*$/iu, '').replace(/[\s—–\-·:,;]+$/u, '').trim();
 
@@ -127,7 +129,9 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
     const description = raw.replace(/\[\s*(?:illeggibile|inaudibile)\s*\]\s*(?:kg|gr|g|lt|l|ml|pz)\b/giu, ' ').replace(HOLE, ' ').replace(/lotto\s*[:.]?\s*\S*/iu, ' ').replace(/\b\d+(?:[.,]\d+)?\s*(?:kg|gr|g|lt|l|ml|pz)?\b/giu, ' ').replace(/\s{2,}/gu, ' ').replace(/^[\s—–\-·:,;]+|[\s—–\-·:,;]+$/gu, '').trim();
     if (description.length < 3 || !/\p{L}{3}/u.test(description)) return; // segnaposto nell'intestazione o in un totale
     const lot = /lotto\s*[:.]?\s*([A-Z0-9][A-Z0-9\-./]{1,24})/iu.exec(raw);
-    lines.push({ description, quantity: null, unit: null, lotNumber: lot ? lot[1] : null, lotUnreadable: lotHole, ingredientProductId: null, order: index });
+    // L'unità scritta accanto alla quantità che non si legge è un dato letto: resta, e al titolare si chiede solo il numero.
+    const holeUnit = /\[\s*(?:illeggibile|inaudibile)\s*\]\s*(kg|gr|g|lt|l|ml|pz)\b/iu.exec(raw);
+    lines.push({ description, quantity: null, unit: holeUnit ? HOLE_UNIT[holeUnit[1].toLowerCase()] : null, lotNumber: lot ? lot[1] : null, lotUnreadable: lotHole, ingredientProductId: null, order: index });
   });
   lines.sort((a, b) => a.order - b.order);
 

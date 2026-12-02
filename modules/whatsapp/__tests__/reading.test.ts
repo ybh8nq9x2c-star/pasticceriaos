@@ -26,7 +26,7 @@ describe('lettura di un DDT', () => {
     expect(r.supplierId).toBe('s-bianchi');
     expect(r.lines.map((l) => [l.description, l.ingredientProductId, l.quantity, l.unit, l.lotNumber])).toEqual([
       ['Burro', 'i-burro', 10, 'kg', 'BU26-1202'],
-      ['Latte intero', 'i-latte', null, null, null],
+      ['Latte intero', 'i-latte', null, 'l', null], // la quantità non si legge, l'unità sì
     ]);
   });
 
@@ -72,13 +72,18 @@ describe('lettura di un DDT', () => {
   it('quantità illeggibile: la riga resta con la quantità aperta, non diventa zero', () => {
     const r = readDocument(ddt(['1     Burro        [illeggibile] kg    8,50', '2     Latte intero                 4 l      1,10      4,40']), [{ where: 'riga 1', kind: 'illeggibile' }], CATALOG);
     expect(r.lines).toHaveLength(2);
-    expect(r.lines[0]).toMatchObject({ ingredientProductId: 'i-burro', quantity: null });
+    expect(r.lines[0]).toMatchObject({ ingredientProductId: 'i-burro', quantity: null, unit: 'kg' });
     expect(r.lines[1].quantity).toBe(4);
   });
 
   it('quantità illeggibile con l\'unità leggibile: l\'unità non finisce nel nome del prodotto', () => {
     const r = readDocument(ddt(['1     Burro lotto BU26-1201        10 kg    8,50      85,00', '2     Latte intero                 [illeggibile] l      1,10      [illeggibile]']), [{ where: 'riga 2, quantità', kind: 'illeggibile' }], CATALOG);
-    expect(r.lines.map((l) => [l.description, l.ingredientProductId, l.quantity, l.unit])).toEqual([['Burro', 'i-burro', 10, 'kg'], ['Latte intero', 'i-latte', null, null]]);
+    expect(r.lines.map((l) => [l.description, l.ingredientProductId, l.quantity, l.unit])).toEqual([['Burro', 'i-burro', 10, 'kg'], ['Latte intero', 'i-latte', null, 'l']]);
+  });
+
+  it('l\'unità letta accanto alla quantità illeggibile resta; senza unità leggibile resta aperta anche lei', () => {
+    const r = readDocument(ddt(['1 | Latte intero | [celeratura] lt | 1,10 | [celeratura]', '2 | Burro | [illeggibile] | 8,50 | [illeggibile]']), [], CATALOG);
+    expect(r.lines.map((l) => [l.description, l.quantity, l.unit])).toEqual([['Latte intero', null, 'l'], ['Burro', null, null]]);
   });
 
   it('fattura riconosciuta dall\'intestazione', () => {
