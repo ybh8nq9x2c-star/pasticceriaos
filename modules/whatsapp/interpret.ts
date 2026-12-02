@@ -404,6 +404,19 @@ function interpretClause(clause: Clause, ctx: InterpretContext): Outcome {
     return build({ kind: 'booking', customer: customerName(clause), date: future?.iso ?? null, time: timeOf(clause), items: recipeItems });
   }
 
+  // Un documento GIÀ in archivio (prima degli ordini: «confronta la fattura con
+  // l'ordine» parla del documento). Il numero vale com'è scritto, mai per somiglianza.
+  if (!clause.question && /\b(?:document\w*|fattur\w*|ddt|boll[ae]|anomali\w*)\b/u.test(t)) {
+    const at = clause.tokens.findIndex((x) => /^(?:documento|fattura|ddt|bolla)$/u.test(x.norm));
+    const after = at >= 0 ? clause.tokens.slice(at + 1, at + 4).filter((x) => !/^(?:n|nr|numero|num)$/u.test(x.norm)) : [];
+    const number = after[0] && (after[0].kind === 'code' || after[0].kind === 'num') ? after[0].raw : null;
+    const ref = { number, supplierId: supplier?.id ?? null, documentId: null };
+    const direct = (actionId: string): Outcome => ({ type: 'write', frame: { kind: 'direct' }, notes, draft: { actionId, payload: ref } });
+    if (/\banomali\w*\b/u.test(t) && /\b(?:risolt\w*|chiud\w*|sistemat\w*|a posto)\b/u.test(t)) return direct('documents.resolve_anomaly');
+    if (/\b(?:confront\w*|abbin\w*|associ\w*)\b/u.test(t)) return direct('documents.match');
+    if (/\barchivi\w*\b/u.test(t)) return direct('documents.archive');
+  }
+
   // Ordini d'acquisto
   if (/\bordin\w*\b|\briordin\w*\b/u.test(t)) {
     if (/\b(?:invia\w*|manda\w*|spedisci\w*|inoltra\w*)\b/u.test(t)) return build({ kind: 'order_ref', op: 'send', supplierId: supplier?.id ?? null, orderId: null });
@@ -463,20 +476,7 @@ function interpretClause(clause: Clause, ctx: InterpretContext): Outcome {
   // Altre consultazioni
   if (/\b(?:cosa manca|sotto scorta|scorte basse|da riordinare|cosa devo ordinare|sotto soglia)\b/u.test(t)) return read('inventory.low_stock');
   if (/\b(?:scad\w*|in scadenza)\b/u.test(t)) return read('inventory.expiring');
-  if (/\b(?:document\w*|fattur\w*|ddt|boll[ae]|anomali\w*)\b/u.test(t)) {
-    // Un documento GIÀ in archivio: il numero vale com'è scritto, mai per somiglianza.
-    const at = clause.tokens.findIndex((x) => /^(?:documento|fattura|ddt|bolla)$/u.test(x.norm));
-    const after = at >= 0 ? clause.tokens.slice(at + 1, at + 4).filter((x) => !/^(?:n|nr|numero|num)$/u.test(x.norm)) : [];
-    const number = after[0] && (after[0].kind === 'code' || after[0].kind === 'num') ? after[0].raw : null;
-    const ref = { number, supplierId: supplier?.id ?? null, documentId: null };
-    const direct = (actionId: string): Outcome => ({ type: 'write', frame: { kind: 'direct' }, notes, draft: { actionId, payload: ref } });
-    if (!clause.question) {
-      if (/\banomali\w*\b/u.test(t) && /\b(?:risolt\w*|chiud\w*|sistemat\w*|a posto)\b/u.test(t)) return direct('documents.resolve_anomaly');
-      if (/\b(?:confront\w*|abbin\w*|associ\w*)\b/u.test(t)) return direct('documents.match');
-      if (/\barchivi\w*\b/u.test(t)) return direct('documents.archive');
-    }
-    return read('documents.query');
-  }
+  if (/\b(?:document\w*|fattur\w*|ddt|boll[ae]|anomali\w*)\b/u.test(t)) return read('documents.query');
   if (/\bricevimenti\b/u.test(t)) return read('receipts.query');
   if (/\b(?:rimanenz\w*|al banco|invenduto)\b/u.test(t)) return read('counter.remaining');
   if (/\b(?:riepilogo|come va|com e andata|situazione|come siamo messi)\b/u.test(t)) return read('summary.today');

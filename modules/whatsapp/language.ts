@@ -105,6 +105,10 @@ const LEXICON = [
   // mai «corretti» verso un'operazione ammessa («imposta» non diventa «importa»).
   'imposta', 'impostare', 'cambia', 'cambiare', 'modifica', 'modificare', 'crea', 'creare', 'elimina', 'cancella',
   'notifiche', 'listino', 'listini', 'ruolo', 'ruoli', 'permessi', 'utente', 'utenti', 'password', 'integrazione',
+  // Parole comuni a una lettera da un termine del canale: restano se stesse
+  // («che bella giornata» non parla di una bolla).
+  'bella', 'bello', 'belle', 'belli', 'balla', 'bollo', 'bolli', 'porta', 'porto', 'posta', 'posto', 'conto', 'conti',
+  'pezza', 'pazzo', 'ordina', 'ordine', 'ordini', 'fatta', 'fatto', 'fatte', 'fatti', 'tutta', 'tutto', 'tutte', 'tutti',
 ];
 
 /** Refuso tipico su parole corte: una doppia mancata («buro» → «burro», «pana» → «panna»). */

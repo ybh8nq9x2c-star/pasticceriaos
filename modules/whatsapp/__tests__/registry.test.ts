@@ -1,0 +1,88 @@
+// Il registro delle azioni ammesse: forma di ogni voce e ciò che NON deve esserci.
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('server-only', () => ({}));
+import { ACTIONS, ActionRefused, FORBIDDEN_REPLY, applyWrite, channelRule, fingerprintOf, getAction, previewWrite, runRead, userMessage } from '../registry';
+import type { ActionContext } from '../contract';
+import { CATALOG, TODAY } from './fixtures';
+
+const ctx: ActionContext = { today: TODAY, now: new Date(`${TODAY}T08:00:00Z`), userId: 'u', organizationId: 'o', catalog: CATALOG, source: null, requestKey: '00000000-0000-4000-8000-000000000000' };
+
+describe('registro delle azioni WhatsApp', () => {
+  it('ogni voce ha id stabile, schema, ruoli, effetti dichiarati e servizio di dominio', () => {
+    expect(ACTIONS.size).toBe(35);
+    for (const [id, action] of ACTIONS) {
+      expect(action.id).toBe(id);
+      expect(id).toMatch(/^[a-z]+(\.[a-z_]+)+$/);
+      expect(action.roles).toEqual(['owner']);
+      expect(action.effects.length, id).toBeGreaterThan(15);
+      expect(action.service, id).toMatch(/^[a-zA-Z-]+\.[a-zA-Z]+/);
+      expect(typeof action.schema.parse, id).toBe('function');
+      if (action.kind === 'read') expect(typeof action.answer, id).toBe('function');
+      else { expect(typeof action.preview, id).toBe('function'); expect(typeof action.apply, id).toBe('function'); }
+    }
+  });
+
+  it('gli id sono quelli dichiarati (un id rinominato romperebbe i pulsanti già inviati)', () => {
+    expect([...ACTIONS.keys()].sort()).toEqual([
+      'bookings.create', 'bookings.query', 'bookings.set_status',
+      'counter.close', 'counter.remaining', 'counter.waste',
+      'documents.archive', 'documents.archive_source', 'documents.match', 'documents.query', 'documents.resolve_anomaly',
+      'inventory.count', 'inventory.expiring', 'inventory.low_stock', 'inventory.stock', 'inventory.waste',
+      'orders.cancel', 'orders.draft_create', 'orders.send', 'orders.status',
+      'production.apply_template', 'production.plan_complete', 'production.plan_set', 'production.plan_view', 'production.quick_produce', 'production.requirements',
+      'receipts.open', 'receipts.open_from_document', 'receipts.query', 'receipts.receive_all', 'receipts.record', 'receipts.record_without_order',
+      'recipes.import', 'sales.record', 'summary.today',
+    ]);
+  });
+
+  it('nessuna voce per fornitori o impostazioni, e nessun servizio che li scriva', () => {
+    for (const [id, action] of ACTIONS) {
+      expect(id, id).not.toMatch(/supplier|fornitor|setting|impostaz|threshold|soglia|member|role|pos\b|link|price_list|listino|template_save/i);
+      expect(action.service, id).not.toMatch(/createSupplier|updateSupplier|deactivateSupplier|connectSupplier|updateThreshold|saveWeekTemplate|updateOrganization|inviteMember|updateMemberRole|upsertPrice|savePosConfig/);
+    }
+  });
+
+  it('gli schemi sono chiusi: un campo in più («crea il fornitore») è rifiutato', async () => {
+    for (const [id, action] of ACTIONS) {
+      const parsed = action.schema.safeParse({ createSupplier: true, supplierName: 'Rossi Nuovo', __proto__: null });
+      expect(parsed.success, id).toBe(false);
+    }
+    await expect(previewWrite('orders.draft_create', { supplierId: 's-molino', createSupplier: true }, 'owner', ctx)).rejects.toMatchObject({ reason: 'schema' });
+  });
+
+  it('azione sconosciuta, ruolo diverso dal titolare, lettura usata come scrittura: rifiutate prima di ogni servizio', async () => {
+    expect(() => getAction('suppliers.create')).toThrow(ActionRefused);
+    await expect(runRead('suppliers.create', {}, 'owner', ctx)).rejects.toMatchObject({ reason: 'unknown_action' });
+    await expect(previewWrite('settings.update', {}, 'owner', ctx)).rejects.toMatchObject({ reason: 'unknown_action' });
+    await expect(applyWrite('catalog.createSupplier', {}, 'owner', ctx)).rejects.toMatchObject({ reason: 'unknown_action' });
+    for (const role of ['admin', 'baker', 'counter', 'viewer', '']) {
+      await expect(runRead('inventory.stock', { ingredientProductIds: [] }, role, ctx), role).rejects.toMatchObject({ reason: 'role' });
+      await expect(previewWrite('inventory.count', {}, role, ctx), role).rejects.toMatchObject({ reason: 'role' });
+      await expect(applyWrite('inventory.count', {}, role, ctx), role).rejects.toMatchObject({ reason: 'role' });
+    }
+    await expect(runRead('inventory.count', {}, 'owner', ctx)).rejects.toBeInstanceOf(ActionRefused);
+    await expect(previewWrite('inventory.stock', {}, 'owner', ctx)).rejects.toBeInstanceOf(ActionRefused);
+    await expect(applyWrite('inventory.stock', {}, 'owner', ctx)).rejects.toBeInstanceOf(ActionRefused);
+  });
+
+  it('i divieti applicati dal database diventano le due frasi dell\'incarico', () => {
+    expect(channelRule({ pgCode: 'P0260' })).toBe('suppliers');
+    expect(channelRule({ pgCode: 'P0261' })).toBe('settings');
+    expect(channelRule({ pgCode: '23505' })).toBeNull();
+    expect(channelRule(new Error('x'))).toBeNull();
+    expect(userMessage({ pgCode: 'P0260' })).toContain('Da WhatsApp non si possono aggiungere nuovi fornitori, neppure indirettamente.');
+    expect(userMessage({ pgCode: 'P0261' })).toContain('Da WhatsApp non si possono modificare le impostazioni.');
+    expect(FORBIDDEN_REPLY.suppliers).toMatch(/^Da WhatsApp non si possono aggiungere nuovi fornitori, neppure indirettamente\./);
+    expect(FORBIDDEN_REPLY.settings).toMatch(/^Da WhatsApp non si possono modificare le impostazioni\./);
+    // Un errore tecnico non espone dettagli interni.
+    expect(userMessage(new Error('relation "suppliers" violates'))).toBe('Qualcosa non ha funzionato per un problema tecnico.');
+  });
+
+  it('l\'impronta cambia se cambiano i valori o lo stato letto', () => {
+    const a = fingerprintOf({ quantity: 8 }, { stock: 12 });
+    expect(fingerprintOf({ quantity: 8 }, { stock: 12 })).toBe(a);
+    expect(fingerprintOf({ quantity: 9 }, { stock: 12 })).not.toBe(a);
+    expect(fingerprintOf({ quantity: 8 }, { stock: 11 })).not.toBe(a);
+  });
+});

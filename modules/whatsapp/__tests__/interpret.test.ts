@@ -273,3 +273,32 @@ describe('fuori copertura', () => {
     expect(kinds(run('non fare le brioche domani'))).toEqual(['ignored:negated']);
   });
 });
+
+describe('contenitori, prenotazioni, documenti in archivio', () => {
+  const probe = (text: string) => JSON.stringify(run(text));
+
+  it('«sono arrivati 2 cartoni di burro» non diventa 2 kg: chiede la quantità', () => {
+    const [o] = run('Sono arrivati 2 cartoni di burro');
+    expect(o.type).toBe('ask');
+    expect(o.type === 'ask' && o.question).toMatch(/Non converto 2 cartoni di Burro: quanti kg sono arrivati\?/);
+    expect(writes(run('Sono arrivati 2 cartoni di burro'))).toEqual([]);
+  });
+
+  it('«la torta di Maria è pronta», «…è stata ritirata», «annulla la prenotazione di Maria»', () => {
+    expect(probe('La prenotazione di Maria è pronta')).toMatch(/"kind":"booking_ref","customer":"Maria","status":"ready"/);
+    expect(probe('Maria ha ritirato la sua prenotazione')).toMatch(/"kind":"booking_ref","customer":"Maria","status":"delivered"/);
+    expect(probe('Annulla la prenotazione di Maria')).toMatch(/"kind":"booking_ref","customer":"Maria","status":"cancelled"/);
+    expect(probe('Conferma la prenotazione di Maria')).toMatch(/"kind":"booking_ref","customer":"Maria","status":"confirmed"/);
+  });
+
+  it('documenti già in archivio: archivia, confronta, anomalia risolta — per numero, mai corretto', () => {
+    const archive = run('Archivia il DDT DDT-2026-0090');
+    expect(archive[0]).toMatchObject({ type: 'write', draft: { actionId: 'documents.archive', payload: { number: 'DDT-2026-0090' } }, frame: { kind: 'direct' } });
+    expect(run('Confronta la fattura FT-2026-0031 con l\'ordine')[0]).toMatchObject({ type: 'write', draft: { actionId: 'documents.match', payload: { number: 'FT-2026-0031' } } });
+    expect(run('L\'anomalia del DDT DDT-2026-0090 è risolta')[0]).toMatchObject({ type: 'write', draft: { actionId: 'documents.resolve_anomaly', payload: { number: 'DDT-2026-0090' } } });
+  });
+
+  it('«completa il piano di oggi» e «applica la settimana tipo» sono proposte dirette (senza «Correggi»)', () => {
+    expect(run('Applica la settimana tipo')[0]).toMatchObject({ type: 'write', draft: { actionId: 'production.apply_template' }, frame: { kind: 'direct' } });
+  });
+});
