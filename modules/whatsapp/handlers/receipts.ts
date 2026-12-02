@@ -11,6 +11,7 @@ import { convertQty } from '@/modules/goods-receipts/units';
 import * as inventory from '@/modules/inventory/service';
 import * as ordering from '@/modules/ordering/service';
 import { formatDate, formatQty } from '../language';
+import { chooseOrder } from './choose-order';
 import { blocked, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
 
 const uuid = z.string().uuid();
@@ -222,12 +223,7 @@ async function pickReceivable(payload: RefPayload, today: string, verb: string) 
   const pool = (await receipts.listReceivableOrders()).filter((o) => (!payload.supplierId || o.supplierId === payload.supplierId) && (!payload.orderId || o.id === payload.orderId));
   if (pool.length === 0) return { none: true as const };
   if (pool.length > 1) {
-    return {
-      choose: {
-        kind: 'choose' as const, question: `Quale ordine devo ${verb}?`,
-        options: pool.slice(0, 3).map((o) => ({ label: `${o.supplierName} ${formatDate(o.orderDate, today).replace(/^\S+ /u, '')}`.slice(0, 20), payload: { supplierId: o.supplierId, orderId: o.id } })),
-      },
-    };
+    return { choose: await chooseOrder(pool, `Quale ordine devo ${verb}?`, today, (o) => ({ supplierId: o.supplierId, orderId: o.id })) };
   }
   const order = await ordering.getOrder(pool[0].id);
   if (order.marketplaceOrderId) return { none: true as const };

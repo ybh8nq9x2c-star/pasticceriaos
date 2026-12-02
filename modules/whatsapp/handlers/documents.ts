@@ -10,6 +10,7 @@ import * as documents from '@/modules/documents/service';
 import { ANOMALY_TYPE_LABELS, DOCUMENT_TYPE_LABELS, type DocumentListItem } from '@/modules/documents/types';
 import * as ordering from '@/modules/ordering/service';
 import { fold, formatDate, formatQty } from '../language';
+import { chooseOrder } from './choose-order';
 import { blocked, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
 
 const uuid = z.string().uuid();
@@ -204,14 +205,18 @@ export const match: WriteAction<RefPayload & { orderId?: string | null }, { docu
     if ('choose' in found && found.choose) return found.choose;
     if ('none' in found) return blocked('Non trovo quel documento fra quelli da controllare.');
     const doc = found.document!;
-    const pool = (await ordering.listOrders()).filter((o) => o.supplierId === doc.supplierId && ['sent', 'confirmed', 'partial', 'received'].includes(o.status) && (!payload.orderId || o.id === payload.orderId) && (!doc.purchaseOrderId || o.id === doc.purchaseOrderId));
-    if (pool.length === 0) return blocked(`Non trovo un ordine inviato a ${doc.supplierName ?? 'questo fornitore'} con cui confrontarlo.`);
-    if (pool.length > 1) {
-      return {
-        kind: 'choose', question: 'Con quale ordine lo confronto?',
-        options: pool.slice(0, 3).map((o) => ({ label: `Ordine ${formatDate(o.orderDate, ctx.today).replace(/^\S+ /u, '')}`.slice(0, 20), payload: { ...payload, documentId: doc.id, orderId: o.id } })),
-      };
+    const candidates = (await ordering.listOrders()).filter((o) => o.supplierId === doc.supplierId && ['sent', 'confirmed', 'partial', 'received'].includes(o.status) && (!payload.orderId || o.id === payload.orderId) && (!doc.purchaseOrderId || o.id === doc.purchaseOrderId));
+    if (candidates.length === 0) return blocked(`Non trovo un ordine inviato a ${doc.supplierName ?? 'questo fornitore'} con cui confrontarlo.`);
+    // Più ordini aperti: restano solo quelli che contengono almeno un prodotto
+    // del documento (dato dimostrabile dalle righe). Se nessuno o più d'uno, si chiede.
+    let pool = candidates;
+    const products = new Set(doc.lines.map((l) => l.ingredientProductId).filter((id): id is string => Boolean(id)));
+    if (candidates.length > 1 && products.size > 0) {
+      const detailed = await Promise.all(candidates.slice(0, 12).map((o) => ordering.getOrder(o.id)));
+      const sharing = candidates.filter((o) => detailed.find((d) => d.id === o.id)?.lineItems.some((li) => products.has(li.ingredientProductId)));
+      if (sharing.length > 0) pool = sharing;
     }
+    if (pool.length > 1) return chooseOrder(pool, 'Con quale ordine lo confronto?', ctx.today, (o) => ({ ...payload, documentId: doc.id, orderId: o.id }));
     return {
       kind: 'ready', title: `Confrontare ${label(doc)} con l'ordine`, confirmLabel: 'Confronta',
       lines: [`${doc.supplierName ?? ''} · ordine del ${formatDate(pool[0].orderDate, ctx.today)} · ${doc.lines.length} righe sul documento`, 'Registro le differenze di quantità e prezzo. Nessun movimento di magazzino, nessun prezzo aggiornato.'],

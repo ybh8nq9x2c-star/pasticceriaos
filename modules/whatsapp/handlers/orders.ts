@@ -8,6 +8,7 @@ import * as ordering from '@/modules/ordering/service';
 import { DISPATCH_COPY, type DispatchState } from '@/modules/ordering/status-display';
 import type { PurchaseOrder, PurchaseOrderListItem } from '@/modules/ordering/types';
 import { formatDate, formatQty } from '../language';
+import { chooseOrder } from './choose-order';
 import { blocked, type ReadAction, type WriteAction } from '../contract';
 
 const uuid = z.string().uuid();
@@ -157,13 +158,7 @@ async function pick(payload: RefPayload, statuses: string[], ctx: { today: strin
   const pool = all.filter((o) => statuses.includes(o.status) && (!payload.supplierId || o.supplierId === payload.supplierId) && (!payload.orderId || o.id === payload.orderId));
   if (pool.length === 1) return { order: await ordering.getOrder(pool[0].id), all };
   if (pool.length === 0) return { none: true as const, all };
-  return {
-    all,
-    choose: {
-      kind: 'choose' as const, question: `Quale ordine devo ${verb}?`,
-      options: pool.slice(0, 3).map((o) => ({ label: `${o.supplierName} ${formatDate(o.orderDate).replace(/^\S+ /u, '')}`.slice(0, 20), payload: { supplierId: o.supplierId, orderId: o.id } })),
-    },
-  };
+  return { all, choose: await chooseOrder(pool, `Quale ordine devo ${verb}?`, ctx.today, (o) => ({ supplierId: o.supplierId, orderId: o.id })) };
 }
 
 const orderLines = (order: PurchaseOrder) => order.lineItems.map((li) => `• ${li.ingredientName}: ${qty(li.quantity, li.unitSnapshot)}`);
