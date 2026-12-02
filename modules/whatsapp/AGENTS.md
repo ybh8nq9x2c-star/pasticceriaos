@@ -47,6 +47,40 @@
 | `repository.ts` | Tabelle del canale (service role): collegamenti, eventi, proposte, misure |
 | `render.ts` | Testi e pulsanti (`p:<proposta>:<revisione>:<verbo>`) |
 | `app/api/webhooks/whatsapp/route.ts` | Ingresso HTTP |
+| `telegram.ts`, `telegram-bench.ts`, `app/api/webhooks/telegram/route.ts` | Telegram come **banco di prova** dello stesso motore (vedi sotto) |
+
+## Telegram: solo banco di prova
+
+Telegram **non è un canale del prodotto**: al lancio i clienti usano WhatsApp. Serve a provare dal
+telefono, in privato, lo stesso motore. Regole:
+
+- `telegram.ts` traduce soltanto il protocollo (aggiornamento Telegram → `Inbound`, `OutMessage` →
+  messaggio Telegram). **Niente interpretazione, niente regole di dominio, niente testi propri del
+  canale**: una correzione all'interprete vale per entrambi perché l'interprete è uno solo. Il
+  collaudo `09-telegram` confronta le risposte dei due canali sulla stessa frase.
+- Il JWT resta quello del canale (`bakeryos_channel = 'whatsapp'`): i divieti del database valgono
+  identici. I testi dicono «Da WhatsApp…» anche su Telegram, di proposito: si prova ciò che leggerà
+  il cliente.
+- **Spento fuori da un ambiente locale** (`readTelegramBenchConfig`): serve `TELEGRAM_TEST_ENGINE=1`,
+  Supabase su `127.0.0.1`/`localhost`, nessuna variabile `RAILWAY_*`. Con il database di produzione
+  la configurazione è sempre `null`. Non allentare questo controllo.
+- **Una chat, una pasticceria**, dichiarate nell'ambiente. Il collegamento chat ↔ titolare è una
+  riga di `whatsapp_links` con identità `telegram:<chat>` creata dalla preparazione dell'ambiente
+  (`scripts/telegram/seed.bench.ts`, `scripts/e2e/seed.ts`): **mai da un messaggio**
+  (`acceptLinkCodes: false`, quindi «COLLEGA …» da Telegram non collega nulla).
+- Senza quella configurazione la route Telegram resta il pilota M1T di sola trascrizione (ADR 013).
+
+```bash
+# .env.telegram (ignorato da git): TELEGRAM_BOT_TOKEN=…  [OPENCODE_BASE_URL=… OPENCODE_API_KEY=…]
+bash scripts/telegram/bench.sh pair         # abbina la chat del titolare al bot di collaudo
+bash scripts/telegram/bench.sh up           # stack Supabase isolato + pasticceria di prova + sito :3100 + ponte
+bash scripts/telegram/bench.sh credentials  # accesso al sito di prova
+bash scripts/telegram/bench.sh outbox       # invii ai fornitori SIMULATI (nessuna email reale)
+bash scripts/telegram/bench.sh down
+```
+
+Il banco usa un **secondo stack locale** (`bakeryos-telegram`, porte 55320-55324, cartella
+`~/.bakeryos-telegram`), separato da quello della suite e2e: una corsa di `local.sh all` non lo tocca.
 
 ## Aggiungere un'operazione
 
@@ -66,12 +100,13 @@ npm run test                                   # unità: interprete, lettura, Me
 bash scripts/e2e/local.sh stack                # stack Supabase locale (mai il cloud)
 bash scripts/e2e/local.sh whatsapp [filtro]    # integrazione: motore e servizi veri, trasporto e MiMo finti
 bash scripts/e2e/local.sh app && bash scripts/e2e/local.sh test 85-whatsapp   # route + sito, Graph e OpenCode simulati
+bash scripts/e2e/local.sh test 86-telegram      # route Telegram + sito, API di Telegram e OpenCode simulate
 bash scripts/e2e/local.sh down
 ```
 
 `__integration__/world.ts` crea per ogni file una pasticceria sintetica (`@example.test`) e
-rifiuta di partire se l'URL di Supabase non è locale. **Meta e OpenCode reali non sono mai
-chiamati da nessun collaudo.** La forma accettata dall'endpoint OpenCode vero si verifica a
+rifiuta di partire se l'URL di Supabase non è locale. **Meta, Telegram e OpenCode reali non sono
+mai chiamati da nessun collaudo** (Telegram vero si usa solo dal banco `scripts/telegram/bench.sh`). La forma accettata dall'endpoint OpenCode vero si verifica a
 mano con `scripts/whatsapp/mimo-probe.mjs`.
 
 ## Limiti noti

@@ -2781,3 +2781,90 @@ Meta e OpenCode in tutti questi giri sono simulati, come dichiarato sopra.
 - Limite di messaggi (20 al minuto) e dei tentativi di collegamento in memoria del processo: adatti a una sola istanza.
 - Il PDF di prova dei collaudi è scritto a mano e `pdf-parse` non lo apre: in quel collaudo l'estrazione del testo è sostituita, il resto del percorso è vero. L'estrazione reale è coperta dalla spec `80-goods-receipts`.
 - La spec `85-whatsapp` gira solo sullo stack locale (ha bisogno dei due server finti e dei segreti sintetici); altrove si salta.
+
+---
+
+## Telegram come banco di prova del canale (2026-12-02)
+
+**Ramo:** `feat/whatsapp-channel` (locale, non pushato). **Nessun push su `main`, nessun deploy, nessuna scrittura in produzione, nessuna migration nuova, `.env.local` mai letto.**
+
+Telegram serve solo a provare dal telefono: al lancio il canale dei clienti è WhatsApp. Il pilota Telegram esistente (ADR 013: route, segreto del webhook, client del bot) ora riceve anche foto, documenti e pressioni dei pulsanti, e li consegna allo **stesso motore** di WhatsApp: stesso interprete, stesso servizio MiMo, stesso registro delle azioni, stesse proposte e conferme, stessi divieti. `modules/whatsapp/telegram.ts` traduce soltanto il protocollo.
+
+### Cosa è simulato e cosa è reale
+
+| Parte | Stato |
+|---|---|
+| Interprete, registro, proposte, conferma col pulsante, servizi di dominio, RLS, trigger della 088 | **Reali**, su Supabase locale |
+| Sito dove si vede l'effetto | **Reale** (build di produzione dell'app, in locale) |
+| API di Telegram | **Simulata** in tutti i collaudi automatici e nella prova generale del banco. **Telegram vero non è mai stato chiamato**: serve il token di un bot di collaudo, che non è nel repo |
+| OpenCode / MiMo | **Simulato** nei collaudi. Quello vero non è mai stato chiamato (come per WhatsApp): indirizzo e formato audio restano ipotesi |
+| Invio degli ordini ai fornitori | **Simulato**: nel banco un ricevitore finto su questa macchina registra ogni invio; nessuna email parte |
+| Database | **Isolato**: stack Supabase locale dedicato (`bakeryos-telegram`), distinto dalla produzione e dallo stack della suite e2e |
+
+### Chi può usarlo e dove resta spento
+
+- **Una chat privata, una pasticceria di prova**, dichiarate nell'ambiente (`TELEGRAM_TEST_CHAT_ID`, `TELEGRAM_TEST_ORG_ID`). Le altre chat ricevono un solo avviso; i gruppi niente.
+- Il collegamento chat ↔ titolare lo crea la preparazione dell'ambiente (riga di `whatsapp_links` con identità `telegram:<chat>`), **mai un messaggio**: da Telegram «COLLEGA …» non collega nulla.
+- **Spento in produzione per costruzione** (`readTelegramBenchConfig`): si accende solo con `TELEGRAM_TEST_ENGINE=1` **e** Supabase su `127.0.0.1`/`localhost` **e** nessuna variabile `RAILWAY_*`. Con il database di produzione la configurazione è sempre assente e la route si comporta come prima (pilota M1T o 503).
+- I divieti restano: il JWT porta ancora `bakeryos_channel = 'whatsapp'`, quindi impostazioni e nuovi fornitori sono rifiutati dall'interprete, dal registro e dai trigger del database. I testi dicono «Da WhatsApp…» anche su Telegram: si prova ciò che leggerà il cliente.
+
+### Le tre prove richieste
+
+| Prova | Motore (integrazione `09-telegram`) | Route + sito (spec `86-telegram`) | Banco completo (prova generale) |
+|---|---|---|---|
+| «Del burro ne aspettavo dieci chili, ne sono arrivati otto» → riepilogo «Arrivati adesso: 8 kg», «Restano attesi: 2 kg»; «ok» scritto non conferma; tap → **8 kg** a magazzino, ordine 8/10 | verde | verde: nel sito `Burro 8 kg · Atteso 2 kg`, ordine «Mancano 2 kg» | verde: sito `Burro 8 kg · Atteso 2 kg` |
+| Secondo tap sullo stesso pulsante → «Già fatto, non lo ripeto», nessun secondo carico; stessa consegna ripetuta → nessuna risposta | verde | verde: ancora 8 kg | verde: ancora 8 kg |
+| Testo con refusi: «sono arivati gli altri 2 kili di buro» → 2 kg, e dice cosa ha letto | verde | verde: 10 kg, ordine ricevuto | verde: 10 kg |
+| DDT fotografato con quantità illeggibile → chiede solo quella quantità, poi «Archivia DDT»; archiviato, **zero movimenti** | verde | verde: documento sotto «Archiviati», magazzino invariato | non eseguita: nel banco la lettura delle foto richiede OpenCode vero |
+
+Altre prove nella suite `09-telegram`: vocale (una sola chiamata MiMo, stesso riepilogo del testo), quantità non udibile chiesta, DDT di fornitore sconosciuto, i due divieti, chat estranea, gruppo, pasticceria diversa da quella dichiarata, **parità WhatsApp ↔ Telegram** sulle stesse frasi, invio simulato al fornitore (una sola chiamata anche con doppio tap).
+
+**Prova generale del banco** (`scripts/telegram/bench.sh` con un Telegram finto su questa macchina al posto di quello vero): abbinamento della chat con codice a 6 cifre (un codice sbagliato da un'altra chat è ignorato), avvio dello stack isolato, pasticceria di prova, sito su `:3100`, ponte `getUpdates`; poi le prove sopra, lette sul sito con un browser vero; invio di un ordine a Molino Verdi finito nel registro degli invii simulati (indirizzo `@example.test`) e non ripetuto dal secondo tap; spegnimento con cancellazione dei dati e del file generato.
+
+### Difetti trovati e corretti (valgono per entrambi i canali)
+
+1. **Nome del prodotto sporcato dall'unità** quando la quantità è illeggibile: da `[illeggibile] l` usciva «Latte intero l». Corretto in `reading.ts`, con prova.
+2. **«Le altre 1 righe le tengo come sono»** nella domanda sulla riga illeggibile: ora «L'altra riga la tengo com'è».
+3. **«Ordine a Bianchi Latticini del oggi»** (e «inviato il oggi»): ora «di oggi, mercoledì 2 dicembre». Corretto una volta in `language.ts` (`ofDate`, `onDate`) per ricevimenti, ordini e documenti.
+4. **«Invia la bozza a Molino Verdi» non era capita** (il bot suggeriva solo «invia l'ordine a…»): ora vale come invio dell'ordine; anche «annulla la bozza di…». Una domanda sulla bozza non diventa un invio.
+5. `scripts/telegram/bench.sh`: l'indirizzo del Telegram finto non arrivava al ponte (trovato dalla prova generale).
+
+### Come si usa dal telefono
+
+```bash
+# .env.telegram nella radice del repo (ignorato da git):
+#   TELEGRAM_BOT_TOKEN=<token di un bot DEDICATO al collaudo>
+#   OPENCODE_BASE_URL=…  OPENCODE_API_KEY=…   (facoltativi: vocali e foto)
+bash scripts/telegram/bench.sh pair          # una volta: abbina la tua chat
+bash scripts/telegram/bench.sh up            # ambiente di prova da zero + sito su http://localhost:3100
+bash scripts/telegram/bench.sh credentials   # accesso al sito di prova
+bash scripts/telegram/bench.sh outbox        # invii ai fornitori simulati
+bash scripts/telegram/bench.sh down
+```
+
+Nel banco il burro parte da zero: dopo la prima prova il sito mostra esattamente il carico (8 kg).
+
+### Limiti dichiarati
+
+- **Telegram vero mai chiamato**: manca il token. Tutto ciò che sta fra `api.telegram.org` e il ponte è provato solo contro un server finto che ne imita i metodi usati.
+- **Vocali e foto dal telefono** dipendono da OpenCode vero, mai chiamato: senza chiavi il testo e i pulsanti funzionano e il bot dice che la lettura non è attiva; con le chiavi, la prima chiamata reale può rivelare differenze di formato.
+- Il banco rifiuta di partire se il bot ha già un webhook attivo altrove (non lo rimuove): serve un bot dedicato.
+- Quando un ordine viene «inviato» dal banco il bot risponde «email inviata»: è il testo reale del canale; l'invio è finito nel ricevitore finto.
+- Il banco gira sulla macchina dello sviluppatore: il telefono parla con Telegram, il ponte locale legge da Telegram. Il sito di prova si apre da questa macchina (`localhost:3100`), non dal telefono.
+
+### Controlli del repository (codice finale, Node 22)
+
+| Controllo | Esito |
+|---|---|
+| `npm run typecheck` | pulito |
+| `npm run lint` | 0 errori, 41 avvisi (numero invariato) |
+| `npm run test` | 938 prove in 95 file, tutte verdi (Telegram: 15; lingua e interprete: 2 nuove; lettura: 1 nuova) |
+| `npm run build` | compilato; route `/api/webhooks/telegram` e `/api/webhooks/whatsapp` presenti |
+| `bash scripts/e2e/local.sh whatsapp` | 130 prove d'integrazione in 9 file, tutte verdi (le 112 di WhatsApp + 18 di `09-telegram`) |
+| `bash scripts/e2e/local.sh all` | 132 passate, 2 saltate (`A8`, `E35`, come prima). Dentro: `85-whatsapp` (8) e `86-telegram` (6) |
+| `bash scripts/telegram/bench.sh pair/up/outbox/status/down` | eseguiti nella prova generale con Telegram finto; stack e dati eliminati alla fine |
+| `bash scripts/e2e/local.sh down` | stack e app locali fermati |
+
+Nel primo dei due giri completi è fallita una prova estranea al canale, `H4l` (bozze del piano: una navigazione dopo «Crea piano» non è partita entro 30 secondi) e le 14 successive dello stesso file non sono state eseguite. Rieseguita l'intera suite da zero sullo stesso codice: tutta verde. È il comportamento intermittente descritto in ADR 010 (navigazione persa su build di produzione), non una regressione di questo lavoro; resta da tenere d'occhio.
+
+Nessuna migration aggiunta: la catena SQL e le sue suite non sono cambiate rispetto al giro precedente e non sono state rieseguite.

@@ -167,6 +167,30 @@ Una dose illeggibile resta aperta finché il titolare non la scrive; la resa man
 
 Fornitori (creare, modificare, disattivare, collegare al marketplace), ruoli e utenti, dati dell'organizzazione, POS e mappature, listini, soglie minime, modifica della settimana tipo, notifiche, collegamento WhatsApp. Un messaggio che contiene una parte ammessa e una vietata esegue solo la prima e dichiara quella esclusa; «Crea il fornitore Rossi e ordinagli 20 kg» non diventa un ordine a un altro Rossi.
 
+## Telegram come banco di prova (aggiunta del 2026-12-02)
+
+Telegram **non è un canale del prodotto**: al lancio del SaaS i clienti usano WhatsApp. Serve al
+titolare per provare dal proprio telefono, in privato, lo stesso motore prima che Meta sia collegato.
+
+- **Stesso motore, nessuna copia.** La ricezione è quella del pilota M1T (ADR 013: route, segreto
+  del webhook, client del bot), estesa a foto, documenti e pulsanti. `modules/whatsapp/telegram.ts`
+  traduce soltanto il protocollo; da lì in poi è `handleInbound`: stesso interprete, stesso MiMo,
+  stesso registro, stesse proposte e conferme, stessi divieti. Il collaudo `09-telegram` confronta
+  le risposte dei due canali sulla stessa frase: una correzione all'interpretazione vale per entrambi.
+- **Stessa identità verso il database.** Il JWT porta ancora `bakeryos_channel = 'whatsapp'`: i
+  trigger della 088 valgono identici e non serve nessuna migration. I testi dicono «Da WhatsApp…»
+  anche su Telegram: si prova ciò che leggerà il cliente.
+- **Una chat privata, una pasticceria di prova.** Entrambe dichiarate nell'ambiente. Il collegamento
+  è una riga di `whatsapp_links` con identità `telegram:<chat>` creata dalla preparazione
+  dell'ambiente, mai da un messaggio: da Telegram «COLLEGA …» non collega nulla.
+- **Spento in produzione per costruzione.** Si accende solo con `TELEGRAM_TEST_ENGINE=1` **e**
+  Supabase su questa macchina **e** nessuna variabile `RAILWAY_*`. Con il database di produzione,
+  che è nel cloud, la configurazione è sempre assente e la route risponde come prima.
+- **Ambiente isolato.** `scripts/telegram/bench.sh` avvia un secondo stack Supabase locale, una
+  pasticceria sintetica con due ordini inviati, il sito di prova su `localhost:3100`, un ricevitore
+  finto degli invii ai fornitori (nessuna email reale) e un ponte `getUpdates` verso la route locale:
+  nessun webhook pubblico, nessun tunnel.
+
 ## Conseguenze
 
 - Aggiungere un'operazione al canale significa aggiungere una voce al registro e un'intenzione all'interprete. Nient'altro la rende eseguibile.
