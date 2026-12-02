@@ -272,6 +272,31 @@ function timeOf(clause: Clause): string | null {
   return hour < 24 && minute < 60 ? `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` : null;
 }
 
+/** A nome di chi è la prenotazione: «a nome…», «la prenotazione di…», oppure i nomi propri della frase. */
+function bookingWho(clause: Clause): string | null {
+  const named = customerName(clause);
+  if (named) return named;
+  const tokens = clause.tokens;
+  const stop = /^(?:e|ha|hanno|per|pronta|pronto|ritirato|ritirata|annulla|annullata|conferma|confermata|oggi|domani|la|il|di|del|della)$/u;
+  const at = tokens.findIndex((x, i) => /^prenotazion/u.test(x.norm) && /^(?:di|del|della|dei)$/u.test(tokens[i + 1]?.norm ?? ''));
+  if (at >= 0) {
+    const parts: string[] = [];
+    for (const x of tokens.slice(at + 2)) {
+      if (x.kind !== 'word' || stop.test(x.norm) || parts.length >= 3) break;
+      parts.push(x.raw);
+    }
+    if (parts.length > 0) return parts.join(' ');
+  }
+  // Nomi propri: la sequenza più lunga di parole con la maiuscola (escluso un verbo a inizio frase).
+  let best: string[] = [];
+  let run: string[] = [];
+  tokens.forEach((x, i) => {
+    const proper = x.kind === 'word' && /^\p{Lu}/u.test(x.raw) && !(i === 0 && stop.test(x.norm));
+    if (proper) { run.push(x.raw); if (run.length >= best.length) best = [...run]; } else run = [];
+  });
+  return best.length > 0 ? best.slice(0, 3).join(' ') : null;
+}
+
 const read = (actionId: string, payload: Record<string, unknown> = {}): Outcome => ({ type: 'read', draft: { actionId, payload } });
 
 // ── Una frase → un esito ─────────────────────────────────────────────────────
@@ -333,7 +358,11 @@ function interpretClause(clause: Clause, ctx: InterpretContext): Outcome {
       kind: 'arrival',
       ingredientId: clause.ingredients[0]?.ref.id ?? null,
       supplierId: supplier?.id ?? null, orderId: null,
-      received: receivedQ ? { amount: receivedQ.amount, unit: receivedQ.unit?.kind === 'stock' ? receivedQ.unit.unit! : null } : null,
+      received: receivedQ ? {
+        amount: receivedQ.amount, unit: receivedQ.unit?.kind === 'stock' ? receivedQ.unit.unit! : null,
+        ...(receivedQ.unit && receivedQ.unit.kind !== 'stock' ? { containerLabel: receivedQ.raw.replace(/^[\d.,\s]+/u, '') || receivedQ.unit.label } : {}),
+        ...(receivedQ.unitHole ? { unitHole: true } : {}),
+      } : null,
       expected: expectedQ ? expectedQ.amount : null,
       lotNumber: lotToken ? lotToken.raw : null,
       expiryDate: null, restNote: rest,
@@ -360,9 +389,15 @@ function interpretClause(clause: Clause, ctx: InterpretContext): Outcome {
   if (/\b(?:vendut[oaie]|vendita)\b/u.test(t) && clause.recipes.length > 0) return build({ kind: 'sale', lines: recipeItems });
 
   // Prenotazioni e ritiri
-  if (/\b(?:ritirat[oaie]|ha ritirato|hanno ritirato)\b/u.test(t)) {
-    const who = customerName(clause) ?? clause.tokens.filter((x) => x.kind === 'word' && /^\p{Lu}/u.test(x.raw)).map((x) => x.raw).slice(-1)[0] ?? null;
-    if (who) return build({ kind: 'booking_ref', customer: who, status: 'delivered' });
+  const aboutBooking = /\bprenotazion\w*\b/u.test(t);
+  const bookingStatus = /\b(?:ritirat[oaie]|ha ritirato|hanno ritirato)\b/u.test(t) ? 'delivered' as const
+    : aboutBooking && /\b(?:annull\w*|disdett\w*|disdic\w*)\b/u.test(t) ? 'cancelled' as const
+      : aboutBooking && /\bpront[oaie]\b/u.test(t) && !clause.question ? 'ready' as const
+        : aboutBooking && /\bconferm\w*\b/u.test(t) && !clause.question ? 'confirmed' as const
+          : null;
+  if (bookingStatus) {
+    const who = bookingWho(clause);
+    if (who) return build({ kind: 'booking_ref', customer: who, status: bookingStatus });
   }
   if (/\b(?:prenot\w*|ritir[oi]|ordine cliente|a nome)\b/u.test(t) || (clause.recipes.length > 0 && /\b(?:signor|signora|sig|cliente)\b/u.test(t))) {
     if (clause.recipes.length === 0) return read('bookings.query', { date: future?.iso ?? ctx.today });
@@ -392,10 +427,10 @@ function interpretClause(clause: Clause, ctx: InterpretContext): Outcome {
   if (/\bapri\w*\b/u.test(t) && /\bricevimento\b/u.test(t)) return build({ kind: 'order_ref', op: 'open_receipt', supplierId: supplier?.id ?? null, orderId: null });
 
   // Produzione
-  if (/\bsettimana tipo\b/u.test(t) && /\bapplic\w*\b/u.test(t)) return { type: 'write', frame: { kind: 'produced', items: [] }, notes, draft: { actionId: 'production.apply_template', payload: {} } };
+  if (/\bsettimana tipo\b/u.test(t) && /\bapplic\w*\b/u.test(t)) return { type: 'write', frame: { kind: 'direct' }, notes, draft: { actionId: 'production.apply_template', payload: {} } };
   if (/\b(?:fabbisogno|cosa (?:mi )?(?:serve|manca) per)\b/u.test(t)) return read('production.requirements', { date: future?.iso ?? ctx.today });
   if (/\b(?:complet\w*|chiud\w*|conferm\w*)\b/u.test(t) && /\b(?:piano|produzione)\b/u.test(t)) {
-    return { type: 'write', frame: { kind: 'produced', items: [] }, notes, draft: { actionId: 'production.plan_complete', payload: { planDate: future?.iso ?? ctx.today } } };
+    return { type: 'write', frame: { kind: 'direct' }, notes, draft: { actionId: 'production.plan_complete', payload: { planDate: future?.iso ?? ctx.today } } };
   }
   const producedVerb = /\b(?:sfornat\w*|appena (?:fatt|prodott|cott|uscit)\w*|(?:ho|abbiamo) (?:appena |gia )?(?:fatto|prodotto|finito|cotto|sfornato)|sono uscit\w*)\b/u.test(t);
   const planVerb = /\b(?:facciamo|faremo|produciamo|prepariamo|da fare|in piano|pianific\w*|in produzione|metti\w*|aggiung\w*|servono|faccio|preparo)\b/u.test(t);
@@ -428,7 +463,20 @@ function interpretClause(clause: Clause, ctx: InterpretContext): Outcome {
   // Altre consultazioni
   if (/\b(?:cosa manca|sotto scorta|scorte basse|da riordinare|cosa devo ordinare|sotto soglia)\b/u.test(t)) return read('inventory.low_stock');
   if (/\b(?:scad\w*|in scadenza)\b/u.test(t)) return read('inventory.expiring');
-  if (/\b(?:document\w*|fattur\w*|ddt|bolle|anomali\w*)\b/u.test(t)) return read('documents.query');
+  if (/\b(?:document\w*|fattur\w*|ddt|boll[ae]|anomali\w*)\b/u.test(t)) {
+    // Un documento GIÀ in archivio: il numero vale com'è scritto, mai per somiglianza.
+    const at = clause.tokens.findIndex((x) => /^(?:documento|fattura|ddt|bolla)$/u.test(x.norm));
+    const after = at >= 0 ? clause.tokens.slice(at + 1, at + 4).filter((x) => !/^(?:n|nr|numero|num)$/u.test(x.norm)) : [];
+    const number = after[0] && (after[0].kind === 'code' || after[0].kind === 'num') ? after[0].raw : null;
+    const ref = { number, supplierId: supplier?.id ?? null, documentId: null };
+    const direct = (actionId: string): Outcome => ({ type: 'write', frame: { kind: 'direct' }, notes, draft: { actionId, payload: ref } });
+    if (!clause.question) {
+      if (/\banomali\w*\b/u.test(t) && /\b(?:risolt\w*|chiud\w*|sistemat\w*|a posto)\b/u.test(t)) return direct('documents.resolve_anomaly');
+      if (/\b(?:confront\w*|abbin\w*|associ\w*)\b/u.test(t)) return direct('documents.match');
+      if (/\barchivi\w*\b/u.test(t)) return direct('documents.archive');
+    }
+    return read('documents.query');
+  }
   if (/\bricevimenti\b/u.test(t)) return read('receipts.query');
   if (/\b(?:rimanenz\w*|al banco|invenduto)\b/u.test(t)) return read('counter.remaining');
   if (/\b(?:riepilogo|come va|com e andata|situazione|come siamo messi)\b/u.test(t)) return read('summary.today');
@@ -688,6 +736,9 @@ export function amendFrame(original: Frame, reply: string, ctx: InterpretContext
       changed = true;
     }
   }
+  // Le proposte a voce singola tengono la riga in `item`: la lista sopra è una copia.
+  if (frame.kind === 'counter_waste' && recipeList) frame.item = recipeList[0];
+  if ((frame.kind === 'count' || frame.kind === 'waste') && ingredientList) frame.item = ingredientList[0];
   if (frame.kind === 'arrival') {
     const q = clause.quantities[clause.quantities.length - 1];
     if (q && (!q.unit || q.unit.kind === 'stock')) { frame.received = { amount: q.amount, unit: q.unit?.unit ?? frame.received?.unit ?? null }; changed = true; }

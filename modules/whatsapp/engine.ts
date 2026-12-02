@@ -71,6 +71,7 @@ const FRAME_ACTION: Record<Frame['kind'], string> = {
   plan: 'production.plan_set', produced: 'production.quick_produce', order: 'orders.draft_create', order_ref: 'orders.send',
   arrival: 'receipts.record', count: 'inventory.count', waste: 'inventory.waste', counter_waste: 'counter.waste',
   counter_close: 'counter.close', sale: 'sales.record', booking: 'bookings.create', booking_ref: 'bookings.set_status', recipe: 'recipes.import',
+  direct: 'direct',
 };
 
 const CONFIRM_WORDS = /^(?:ok|okay|okey|si|va bene|vabbene|confermo|conferma|confermato|procedi|vai|fatto|d accordo|certo|perfetto)$/u;
@@ -501,7 +502,7 @@ async function showPrepared(
       if (preface) turn.out.push(text(preface));
       turn.out.push(proposalMessage({
         proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes,
-        confirmLabel: result.confirmLabel, canFix: true,
+        confirmLabel: result.confirmLabel, canFix: frame?.kind !== 'direct',
       }));
     }
   }
@@ -666,7 +667,7 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
       turn.out.push(text('Va bene, non faccio nulla.'));
       return;
     case 'fix': {
-      if (proposal.kind !== 'write') { turn.out.push(text('Questo pulsante non è valido.')); return; }
+      if (proposal.kind !== 'write' || stored.frame?.kind === 'direct') { turn.out.push(text('Questo pulsante non è valido.')); return; }
       // Nuova revisione: i pulsanti del riepilogo precedente smettono di valere.
       const bumped = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { revision: proposal.revision + 1, pending: { field: 'amend' } satisfies StoredPending });
       if (!bumped) { turn.out.push(statusReply(turn, await repo.getProposal(proposal.id))); return; }

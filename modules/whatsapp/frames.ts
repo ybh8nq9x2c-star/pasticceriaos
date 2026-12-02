@@ -63,7 +63,7 @@ export type Frame =
   | { kind: 'order'; supplierId: string | null; lines: IngredientItem[]; expectedDate: string | null }
   | { kind: 'order_ref'; op: 'send' | 'cancel' | 'receive_all' | 'open_receipt'; supplierId: string | null; orderId: string | null }
   | { kind: 'arrival'; ingredientId: string | null; supplierId: string | null; orderId: string | null;
-      received: { amount: number; unit: UnitOfMeasure | null } | null; expected: number | null;
+      received: { amount: number; unit: UnitOfMeasure | null; containerLabel?: string; unitHole?: boolean } | null; expected: number | null;
       lotNumber: string | null; expiryDate: string | null; restNote: string | null; withoutOrder?: boolean }
   | { kind: 'count'; item: IngredientItem }
   | { kind: 'waste'; target: 'ingredient'; item: IngredientItem; reason: string }
@@ -71,7 +71,9 @@ export type Frame =
   | { kind: 'counter_close'; date: string; lines: RecipeItem[]; nothingLeft: boolean }
   | { kind: 'sale'; lines: RecipeItem[] }
   | { kind: 'booking'; customer: string | null; date: string | null; time: string | null; items: RecipeItem[] }
-  | { kind: 'booking_ref'; customer: string; status: 'delivered' | 'cancelled' | 'ready' }
+  | { kind: 'booking_ref'; customer: string; status: 'delivered' | 'cancelled' | 'ready' | 'confirmed' }
+  /** Azione diretta senza campi da correggere (applica settimana tipo, completa piano, documento in archivio). */
+  | { kind: 'direct' }
   | { kind: 'recipe'; recipes: RecipeDraft[] };
 
 export interface RecipeDraft {
@@ -253,6 +255,17 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
       if (!frame.received) {
         return { type: 'ask', notes, question: 'Quanto è arrivato? Scrivi la quantità ricevuta.', pending: { field: 'arrival_amount', frame } };
       }
+      const known = frame.ingredientId ? ingredient(frame.ingredientId) : null;
+      // Cartoni, sacchi, casse: quanto pesano non è dimostrabile da qui. Si chiede, non si converte.
+      if (frame.received.containerLabel) {
+        return {
+          type: 'ask', notes, pending: { field: 'arrival_amount', frame },
+          question: `Non converto ${formatQty(frame.received.amount)} ${frame.received.containerLabel}${known ? ` di ${known.name}` : ''}: ${known ? `quanti ${known.unit}` : 'quanto'} sono arrivati?`,
+        };
+      }
+      if (frame.received.unitHole) {
+        return { type: 'ask', notes, pending: { field: 'arrival_amount', frame }, question: `Non ho capito l'unità di misura: ${known ? `quanti ${known.unit} di ${known.name}` : 'quanto'} sono arrivati?` };
+      }
       let received = frame.received.amount;
       let unit = frame.received.unit;
       if (frame.ingredientId) {
@@ -343,6 +356,8 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
         },
       };
     }
+    case 'direct':
+      return { type: 'ask', notes, question: 'Riscrivimi la richiesta per intero.', pending: { field: 'date', frame } };
     case 'booking_ref':
       return { type: 'write', frame, notes, draft: { actionId: 'bookings.set_status', payload: { customerName: frame.customer, status: frame.status } } };
     case 'recipe': {
