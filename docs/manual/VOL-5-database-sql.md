@@ -96,6 +96,9 @@ Ogni tabella operativa ha policy per-org su `current_organization_id()`. Punti n
 | Ritentativo piano/prenotazione | chiave di richiesta: niente «data già occupata» né prenotazioni doppie | **067** (V5, ADR 008) |
 | Lotti multipli della stessa riga d'ordine | due conferme su lotti diversi non lasciano il ricevimento «Parziale» con la riga d'ordine completa | **068** (ADR 006) |
 | Origine del prezzo | registro prezzi append-only, `unit_price` proiezione, guard P0214, fattura proposta e applicata dall'utente, backfill `unknown` | **069** (ADR 007) |
+| Ruoli su vendite e ordini | gli 8 writer di vendite e ordini rifiutano il viewer (`P0050`); ricetta di un'altra organizzazione rifiutata (`P0045`); un piano con infornate registrate non si cancella dal client e non si porta a `completed` con un UPDATE (`P0051`) | **085** |
+| Annullamento di una bozza d'ordine | `sent_at` NULL vale per `draft` e `cancelled`: `draft → cancelled \| sent → confirmed → partial → received`; la conversione in ordine condiviso annulla davvero la bozza d'origine | **086** |
+| Fattore 1 nel fabbisogno | `v_ingredient_requirements` somma solo le righe ricetta convertibili e dichiara le altre (`unit_incompatible`, `excluded_lines`, `excluded_recipe_ids`); nessuna vista o funzione usa più il fattore 1 | **087** |
 
 ## 5.8 MATRICE 6 — Flusso business → source of truth → proiezioni/viste usate
 

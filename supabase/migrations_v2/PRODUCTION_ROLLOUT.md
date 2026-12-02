@@ -737,6 +737,8 @@ la lapide (risponde `false`). Prima un DELETE in ritardo poteva cancellare una v
 - **Piano:** dal client non si cancella un piano con infornate registrate e non si porta a `completed` con un UPDATE
   (`P0051`). L'annullamento (`cancelled`) resta un UPDATE diretto dell'app.
 
+**Stato: applicata in produzione il 2026-12-02 alle 10:52:11 UTC** (versione `20261202105220`), vedi §25.
+
 **Quando applicarla.** Oggi in produzione tutti i membri sono `owner`: non c'è esposizione, quindi la finestra è libera.
 **Diventa un vincolo prima di invitare il primo viewer o baker.** È indipendente dal deploy dell'app: nessun percorso
 applicativo cambia, e si può applicare prima o dopo.
@@ -837,3 +839,38 @@ tre colonne in meno, quindi `CREATE OR REPLACE` non basta). Va fatto con l'app v
 delle colonne.
 
 **Test:** `requirements_unit_incompatible.test.sql`.
+
+## 25. Rilascio in batch del 2026-12-02 — 085, 086, 087 e app `44a8f5b`
+
+Eseguito con backup confermato dall'owner e GO esplicito per ogni scrittura. Ordine seguito, valido anche per i
+prossimi rilasci di sole migration additive:
+
+1. **Push del ramo** su origin (nessun deploy).
+2. **Pre-check in sola lettura** di §22, §23 e §24.
+3. **Migration una alla volta**, nell'ordine di `CHAIN`, con
+   `supabase db query --remote=btxmjfjctrwlmonbnjpz --yes -f supabase/migrations_v2/<file>`. Dopo ognuna: registrazione
+   in `supabase_migrations.schema_migrations` (versione = orario UTC, nome = file senza estensione) e post-check della
+   sua sezione. Al primo errore: stop, niente push su `main`.
+   **Il riferimento del progetto va scritto esplicito:** `--remote` da solo risponde «progetto non collegato».
+4. **Confronto schema ↔ catena** (tabelle, colonne, viste, policy, trigger, vincoli, funzioni) contro una catena locale
+   ricostruita da zero.
+5. **Push su `main`** in fast-forward: l'autodeploy di Railway parte da solo. Nel log di build devono comparire
+   «ADR 010: correzione del ping React applicata a 10 file» e «presente in 10 file».
+6. **Smoke.**
+
+| Passo | Esito |
+|---|---|
+| 085 | applicata 10:52:11 UTC, registrata `20261202105220` |
+| 086 | applicata 10:52:30 UTC, registrata `20261202105230` |
+| 087 | applicata 10:52:49 UTC, registrata `20261202105249` |
+| Schema ↔ catena | identici; 5 funzioni vecchie diverse solo nei commenti interni |
+| Push su `main` | `49b6996` → `44a8f5b` alle 10:54:26 UTC |
+| Deploy Railway | `f048d260`, SUCCESS alle 10:56:40 UTC, commit `44a8f5b`; patch ADR 010 su 10 file |
+
+**Nota per i post-check.** Il ruolo di sola lettura della CLI non ha `EXECUTE` su `unit_conversion_factor`: leggere
+`v_ingredient_requirements` con `--read-only` dà `42501`. Non è un difetto dell'app (`authenticated` ha il permesso):
+per i post-check sulla vista usare i cataloghi (`information_schema`, `pg_views`) oppure il ruolo proprietario.
+
+**Rollback del rilascio.** App: rollback del deploy su Railway al precedente (`781e9f3f`, commit `49b6996`), compatibile
+con il DB alla 087. Migration: note di rollback di §22, §23 e §24, in ordine inverso.
+

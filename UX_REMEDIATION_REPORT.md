@@ -2590,3 +2590,100 @@ l'avviso «la bozza d'origine non è stata annullata»; senza la 087 si comporta
 - La conversione bozza → ordine condiviso non ha un e2e dall'interfaccia (coperta in SQL e nei test unitari).
 - Ingrediente con righe in parte convertibili: il totale è parziale finché la ricetta non viene corretta.
 - Fuori perimetro, invariati: D0, annullamento del piano via RPC, D6+D11, D9/D10, sonda M1T-2a.
+
+## Rilascio in batch · review-1 + review-2 in produzione (2026-12-02)
+
+Portate in produzione le correzioni accumulate: D3, D2, D5 (review-1), 085, 086 (D12) e 087 (D7). Nessun codice nuovo:
+solo rilascio. Backup di Supabase confermato dall'utente; GO espliciti per le migration, per il push su `main` e per la
+prova del prezzo.
+
+### Precondizioni
+
+| Controllo | Esito |
+|---|---|
+| Commit `fix(087)` con tutti i gate verdi | `44a8f5b` (gate nella sezione «Correzioni review-2») |
+| Stack e2e fermo | sì |
+| Albero | pulito salvo `docs/adr/013-telegram-transcription-pilot.md`, modificato dall'utente e non incluso |
+| Push del ramo | `security/audit-2026-11` da `bad9aee` a `44a8f5b`, nessun deploy |
+
+### Migration in produzione (Supabase `btxmjfjctrwlmonbnjpz`, Postgres 17.6)
+
+Un file alla volta con `supabase db query --remote=<ref> --yes -f <file del repo>`, ognuno registrato in
+`supabase_migrations.schema_migrations`. **3 su 3 senza errori.**
+
+| Migration | Applicata (UTC) | Versione registrata | Post-check |
+|---|---|---|---|
+| 085 | 10:52:11 | `20261202105220` | 8 writer su 8 con `assert_org_writer`; 18 firme in tutto; 5 trigger presenti e attivi; trigger del piano su `DELETE OR UPDATE` |
+| 086 | 10:52:30 | `20261202105230` | CHECK con `('draft','cancelled')` sul ramo `sent_at IS NULL`, convalidato |
+| 087 | 10:52:49 | `20261202105249` | vista a 19 colonne (16 precedenti in ordine, 3 nuove); 0 viste e 0 funzioni con fattore 1; `security_invoker=on`; grant di lettura ad `authenticated` |
+
+Pre-check letti prima: 0 righe in violazione del nuovo CHECK; 8 membri, tutti `owner`; 1 piano in bozza con infornate
+registrate (dopo la 085 non è più cancellabile dall'app); 1 riga ricetta con unità non convertibile («Crème Brûlée»,
+bacca di vaniglia in g contro pz), oggi in nessun piano: nessun numero è cambiato a schermo.
+
+**«cancelled ⇒ inviato», riverificato in produzione.** `sent_at` compare in una vista (`v_open_orders`, che la espone e
+filtra per stato `draft`/`sent`/`confirmed`/`partial`) e in tre funzioni che la valorizzano all'invio
+(`begin_order_dispatch`, `mark_order_sent`, `receive_marketplace_order`). Nessuna la legge come condizione.
+
+**Primo tentativo della 085 non partito.** `--remote` senza riferimento ha risposto «progetto non collegato» prima di
+connettersi: nessuna scrittura. Ripetuto con il riferimento esplicito.
+
+### Confronto schema ↔ catena
+
+Produzione contro la catena del repo ricostruita da zero (impronta di nomi, tipi, definizioni):
+
+| Oggetti | Numero | Esito |
+|---|---|---|
+| tabelle | 44 | identiche |
+| colonne (con tipo) | 656 | identiche |
+| viste | 18 | identiche |
+| policy (con condizioni) | 105 | identiche |
+| trigger (con tipo e stato) | 38 | identici |
+| vincoli CHECK | 87 | stessi nomi |
+| funzioni | 73 | stesse firme; 66 con corpo identico, 2 diverse solo negli spazi, 5 diverse solo nei commenti |
+
+Le 5 funzioni con commenti diversi sono vecchie e non toccate da questo rilascio: `fn_connection_column_guard`,
+`fn_marketplace_order_immutable_cols`, `fn_marketplace_order_status_guard`, `reverse_sale_system`,
+`run_nightly_reconciliation`. In produzione mancano i commenti `--` interni; tolti quelli, il codice è uguale.
+
+### Push su `main` e deploy
+
+| Passo | Esito |
+|---|---|
+| `main` | fast-forward `49b6996` → `44a8f5b`, push alle 10:54:26 UTC |
+| Deploy Railway | `f048d260`, **SUCCESS** alle 10:56:40 UTC, commit `44a8f5bc47350a6672797658c46ee6608e774069` |
+| Patch ADR 010 nel log di build | «applicata a 10 file» (postinstall) e «presente in 10 file» (prebuild) |
+| Avvio | Next.js 15.5.29, «Ready in 926ms», nessun errore nei log di runtime |
+
+**SHA di produzione: `44a8f5b`.** Il deploy precedente (`781e9f3f`, `49b6996`) resta disponibile per il rollback.
+
+### Smoke post-deploy
+
+| Prova | Come | Esito |
+|---|---|---|
+| App raggiungibile | HTTP senza sessione | `/login` 200; `/dashboard`, `/inventory`, `/analytics`, `/recipes`, `/orders`, `/production` rimandano al login |
+| §17 prezzo | SQL con la sessione del titolare di «QA Pasticceria Alfa», RPC `record_ingredient_price` (la stessa dell'app) su «SMOKE Farina 00» | evento `manual` creato (1,21 €/kg, seq 29), poi ripristino a 1,20 (seq 30); proiezione di nuovo a 1,20; nessun `P0214` |
+| 085 | cataloghi | 8 writer con la guardia, 5 trigger attivi |
+| D12 | cataloghi | il CHECK accetta `cancelled` senza `sent_at` |
+| D7 | cataloghi e dati | vista senza fattore 1; 132 righe di fabbisogno su 13 piani, nessuna marcata (l'unica riga ricetta incompatibile non è in alcun piano) |
+
+**Non fatto, dichiarato:**
+- **Superfici F0b dopo il login** (Come va, Magazzino, Analisi, Ricetta): non ho credenziali e non le uso. Da guardare
+  con il tuo account.
+- **D12 dall'interfaccia:** «Annulla ordine» su una bozza richiede una scrittura che non ha avuto il via. In produzione
+  oggi non ci sono bozze (5 ordini inviati, 11 ricevuti).
+- **D7 dall'interfaccia:** nessun piano contiene la riga incompatibile, quindi «unità da correggere» non compare ancora
+  da nessuna parte. Coperto dall'e2e locale.
+- **Prova del prezzo dall'interfaccia:** fatta in SQL sul percorso dell'app, non cliccando il form. Restano due eventi
+  `manual` di prova nel registro (append-only) dell'organizzazione QA.
+
+### D0, protezione di `main` e residui
+
+- **D0 resta aperto:** gli avvisi di scadenza sono fermi finché `CRON_SECRET` (almeno 32 caratteri) non è impostato nei
+  segreti della funzione e dove lo legge il job. È un'azione tua, con il runbook già dato.
+- **D4:** `main` e il ramo sono allineati sul codice. La protezione di `main` su GitHub (PR obbligatoria) è un'azione
+  tua nelle impostazioni del repository.
+- **Documentazione di rilascio:** questo report, `PRODUCTION_ROLLOUT.md` §22 e §25 e VOL-5 §5.7 sono in un commit di
+  sola documentazione sul ramo, **non** su `main`: un push su `main` farebbe ripartire il deploy.
+- Invariati: annullamento del piano via RPC, `handleCancel` che ignora l'esito, D6+D11, D9/D10, sonda M1T-2a,
+  Postgres 17 in produzione contro 15 nei test.
