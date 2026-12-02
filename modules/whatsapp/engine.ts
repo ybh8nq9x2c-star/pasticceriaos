@@ -833,7 +833,12 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
   if (forbidden && forbidden.type === 'forbidden') { turn.out.push(text(FORBIDDEN_REPLY[forbidden.rule], `Non eseguo: «${forbidden.said}».`)); return; }
 
   if (isCut(transcript.issues)) {
-    turn.out.push(text('La foto sembra tagliata: potrebbero mancare delle righe. Rimandamela con il foglio intero nell\'inquadratura, così non lavoro su un documento incompleto.'));
+    // Si dice DOVE la lettura ha visto il taglio: se è lo sfondo e non il foglio, basta inquadrare solo il documento.
+    const where = transcript.issues.filter((i) => i.kind === 'fonte_tagliata').map((i) => i.where.trim()).filter(Boolean).slice(0, 2).join('; ').slice(0, 200);
+    turn.out.push(text(
+      'La foto sembra tagliata: potrebbero mancare delle righe. Rimandamela con il foglio intero nell\'inquadratura, così non lavoro su un documento incompleto.',
+      ...(where ? [`Punto segnalato: ${where}. Se è qualcosa attorno al foglio, inquadra solo il documento.`] : []),
+    ));
     return;
   }
   const unsure = transcript.issues.filter((i) => i.kind === 'associazione_incerta');

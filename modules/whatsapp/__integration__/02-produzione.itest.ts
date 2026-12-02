@@ -150,6 +150,8 @@ describe('foglio fotografato e didascalia', () => {
     const calls = w.chat.mimoCalls;
     const cut = await w.chat.photo({ text: 'Piano\nBrioche 40\nCornetti', issues: [{ where: 'bordo inferiore', kind: 'fonte_tagliata' }] }, 'piano di dopodomani');
     expect(body(cut)).toMatch(/tagliata/);
+    // Dice dove la lettura ha visto il taglio, così si capisce se è il foglio o ciò che gli sta attorno.
+    expect(body(cut)).toMatch(/Punto segnalato: bordo inferiore\./);
     expect(cut.every((m) => m.type === 'text')).toBe(true);
     expect(w.chat.mimoCalls).toBe(calls + 1);
     const full = await w.chat.photo({ text: 'Piano\nBrioche 40\nCornetti vuoti 24' }, 'piano di dopodomani');
