@@ -33,3 +33,4 @@ posted_rows_identity_guards.test.sql
 work_drafts_write_order.test.sql
 notifications_client_guard.test.sql
 counter_close_snapshot.test.sql
+writer_roles_sales_orders.test.sql

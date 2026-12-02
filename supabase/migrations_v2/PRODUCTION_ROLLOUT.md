@@ -723,3 +723,43 @@ la lapide (risponde `false`). Prima un DELETE in ritardo poteva cancellare una v
 - **Rollback:** riapplicare `discard_work_draft` dalla 081.
 - **Test:** `work_drafts_write_order.test.sql` §084 (controfattuale con la 081: lo scarto obsoleto cancella); e2e
   H4k, H4l.
+
+## 22. Migration 085 — ruoli su vendite e ordini, guardie sul piano (ANALISI_CLAUDE D1, D8)
+
+`085_sales_orders_roles_plan_guards.sql`:
+- **Ruolo negli 8 writer** di vendite e ordini (`ingest_sale`, `reverse_sale`, `relink_sale_lines`, `set_order_status`,
+  `mark_order_sent`, `create_purchase_order`, `place_marketplace_order`, `connect_supplier_by_key_hash`): viewer →
+  `P0050`. I corpi sono quelli in vigore più la riga di guardia.
+- **Tenant della ricetta** in `ingest_sale` e `relink_sale_lines`: ricetta di un'altra organizzazione → `P0045`, nessuna
+  scrittura.
+- **Scritture dirette** su `purchase_orders`, `order_line_items`, `sales`, `sale_lines`: rifiutate al solo viewer
+  (`P0050`). Owner e baker passano, l'app non cambia.
+- **Piano:** dal client non si cancella un piano con infornate registrate e non si porta a `completed` con un UPDATE
+  (`P0051`). L'annullamento (`cancelled`) resta un UPDATE diretto dell'app.
+
+**Quando applicarla.** Oggi in produzione tutti i membri sono `owner`: non c'è esposizione, quindi la finestra è libera.
+**Diventa un vincolo prima di invitare il primo viewer o baker.** È indipendente dal deploy dell'app: nessun percorso
+applicativo cambia, e si può applicare prima o dopo.
+
+**Pre-check (read-only):**
+```sql
+-- membri non owner: se > 0 la 085 va applicata subito
+select role, count(*) from org_members group by 1;
+-- piani in bozza con infornate registrate (da ora non cancellabili dal client)
+select count(*) from production_plans p where p.status = 'draft'
+  and exists (select 1 from production_plan_items i where i.production_plan_id = p.id and i.posted_batch_count > 0);
+```
+
+**Post-check:**
+```sql
+select count(*) from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+ where s.nspname = 'public' and p.prosrc like '%assert_org_writer(%' and p.proname <> 'assert_org_writer';  -- atteso 18
+select tgname from pg_trigger where tgname in ('trg_purchase_orders_viewer_guard', 'trg_order_line_items_viewer_guard',
+  'trg_sales_viewer_guard', 'trg_sale_lines_viewer_guard', 'trg_plan_header_client_guard');                 -- attese 5
+```
+
+**Rollback:** riapplicare le 8 funzioni dalle migration d'origine (050, 048, 047, 051, 057), poi `drop trigger` dei
+cinque trigger e `drop function` di `fn_viewer_direct_write_guard()` e `fn_plan_header_client_guard()`. Nessun dato da
+ripristinare.
+
+**Test:** `writer_roles_sales_orders.test.sql`, con tre controfattuali a guardia spenta.

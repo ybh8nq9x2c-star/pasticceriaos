@@ -65,14 +65,15 @@ insert into writer_calls values
   ('discard_work_draft',        $q$select public.discard_work_draft('production_plan', '')$q$);
 grant select on writer_calls to authenticated;
 
--- dieci firme effettive con il controllo (otto nomi)
+-- censimento delle firme con il controllo: 10 firme / 8 nomi dalla 074, più le 8 firme / 8 nomi
+-- di vendite e ordini dalla 085 (provate una per una in writer_roles_sales_orders.test.sql)
 do $$ declare n int; begin
   select count(*) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
   where s.nspname = 'public' and p.prosrc like '%assert_org_writer(%' and p.proname <> 'assert_org_writer';
-  if n <> 10 then raise exception '[080-A0] attese 10 firme con assert_org_writer, trovate %', n; end if;
+  if n <> 18 then raise exception '[080-A0] attese 18 firme con assert_org_writer, trovate %', n; end if;
   select count(distinct p.proname) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
   where s.nspname = 'public' and p.prosrc like '%assert_org_writer(%' and p.proname <> 'assert_org_writer';
-  if n <> 8 then raise exception '[080-A0] attesi 8 nomi con assert_org_writer, trovati %', n; end if;
+  if n <> 16 then raise exception '[080-A0] attesi 16 nomi con assert_org_writer, trovati %', n; end if;
 end $$;
 
 select pg_temp.act_as('80000000-0000-0000-0000-0000000000c1');  -- autenticato, senza org

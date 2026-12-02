@@ -89,3 +89,4 @@
 082_notifications_client_guard.sql
 083_counter_close_snapshot.sql
 084_work_drafts_discard_order.sql
+085_sales_orders_roles_plan_guards.sql

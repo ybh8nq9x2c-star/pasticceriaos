@@ -2396,3 +2396,70 @@ Leggere separatamente il rapporto tra proposte esatte e comandi chiari, il numer
 - Il segreto mancante o errato restituisce 403. Token mancante o configurazione pilota non valida restituiscono 503. Con webhook attivo e chiavi AI assenti il testo risponde che l’estrazione è indisponibile e la voce propone il comando a testo senza scaricare il file. L’ack precede il lavoro tramite `after()`. Dedup e stato sono in memoria, con 20 ingressi al minuto per chat e scadenza proposta di 15 minuti. Riavvii o deploy fanno decadere i pulsanti aperti e possono interrompere una lavorazione già accettata. [Next.js 15 · Self-hosting](https://nextjs.org/docs/15/app/guides/self-hosting#after)
 - Zero scritture, zero migration, zero RPC, manifest e lockfile invariati. Il pilota usa l’allowlist delle chat. Verifica del mittente, plausibilità storica e mapping definitivo del payload al modello d’ordine restano in M1. Il prompt M1 in Documenti era inaccessibile per i permessi di macOS, quindi il contratto è stato ricostruito dal prompt M1T, dall’ADR 013 e dalla proposta locale di cattura.
 - Gate in Node 22: typecheck, 816 test in 88 file e build verdi. Lint con 0 errori e 35 avvisi preesistenti. Le 24 fixture usano un provider simulato e la lettura del catalogo è coperta da un mock del client admin. Il bot reale, il webhook Railway e la qualità delle trascrizioni restano da collaudare con la rubrica. Dopo la misura, M1 WhatsApp resta vincolato alla conferma scritta di Meta o del BSP.
+
+## Migration 085 · ruoli vendite/ordini e guardie piano (2026-12-02)
+
+Fonte: `ANALISI_CLAUDE.md`, difetti **D1** e **D8**. Base `bad9aee`. Nessuna modifica al codice applicativo, nessun push.
+**Esposizione oggi: nulla**, perché in produzione gli 8 membri sono tutti `owner`. La 085 va applicata prima di
+invitare il primo viewer o baker.
+
+### Cosa ho trovato leggendo, prima di scrivere
+
+- **Scritture dirette dell'app sugli ordini.** `modules/ordering/repository.ts` aggiorna `purchase_orders` (`patchOrder`)
+  e cancella e reinserisce `order_line_items` dal client; la RLS lì controlla solo l'organizzazione. Il ruolo nelle 8
+  RPC era quindi aggirabile con una PATCH. Come chiedeva il prompt mi sono fermato e ho chiesto: l'utente ha scelto di
+  **aggiungere alla 085 una guardia che rifiuta al solo viewer le scritture dirette** su ordini e vendite.
+- **Annullamento del piano.** `cancelPlan` è un UPDATE diretto a `status = 'cancelled'`, non una RPC. L'utente ha scelto
+  di **bloccare solo `completed`** e lasciare `cancelled` com'è.
+- **Perché la cascata sfuggiva alla 080.** La guardia sulle righe del piano scatta solo per le scritture dirette del
+  client. Le cancellazioni a cascata della FK girano con l'identità del proprietario della tabella, quindi per quel
+  trigger non sono «del client» e la riga con infornate veniva cancellata insieme al piano. La correzione sta sulla
+  testata: un trigger BEFORE DELETE su `production_plans`.
+
+### Cosa fa la 085
+
+| Punto | Correzione | Errore |
+|---|---|---|
+| D1 · ruolo | `assert_org_writer` come prima istruzione di `ingest_sale`, `reverse_sale`, `relink_sale_lines`, `set_order_status`, `mark_order_sent`, `create_purchase_order`, `place_marketplace_order`, `connect_supplier_by_key_hash` | `P0050` |
+| D1 · tenant | `ingest_sale` e `relink_sale_lines` verificano che ogni ricetta sia dell'organizzazione, prima di ogni scrittura | `P0045` |
+| D1 · scritture dirette | trigger su `purchase_orders`, `order_line_items`, `sales`, `sale_lines`: rifiuta il solo viewer | `P0050` |
+| D8 · DELETE piano | negato dal client se una riga ha `posted_batch_count > 0`; le bozze senza infornate restano cancellabili | `P0051` |
+| D8 · chiusura | UPDATE diretto verso `completed` negato; la RPC `complete_production_plan` resta la via | `P0051` |
+
+I corpi delle 8 funzioni sono la versione in vigore più le sole righe di guardia. Verificato con un diff contro le
+definizioni d'origine (050, 048, 047, 051, 057): **0 righe rimosse**, aggiunte solo le righe marcate «085».
+
+### Test e controfattuali
+
+`supabase/tests/writer_roles_sales_orders.test.sql`, la prima suite sulle vendite:
+- viewer rifiutato su ognuna delle 8 funzioni e sulle scritture dirette;
+- baker e owner ammessi: ordine creato e modificato, vendita registrata e stornata, riga collegata;
+- ricetta di un'altra organizzazione rifiutata in vendita e collegamento, senza vendita né movimento scritti;
+- piano con infornate non cancellabile, riga e movimenti intatti; bozza cancellabile; `completed` solo via RPC;
+- isolamento tra organizzazioni.
+
+Controfattuali a guardia spenta, dentro la suite (savepoint e rollback):
+- senza `assert_org_writer` il viewer registra una vendita;
+- senza il trigger sulla testata l'owner cancella il piano e la cascata porta via la riga con infornate;
+- senza il trigger sugli ordini il viewer modifica l'ordine.
+
+Controprova manuale sul tenant: con la versione 050 di `ingest_sale` la vendita con la ricetta di un'altra
+organizzazione viene accettata e scrive 1 movimento con `recipe_id` altrui; con la 085 è rifiutata.
+
+Il censimento nella suite 080 (`[080-A0]`) passa da 10 firme / 8 nomi a 18 / 16: è un conteggio, non un'asserzione di
+comportamento.
+
+### Residui e un difetto nuovo
+
+- **`cancelled` da client.** L'annullamento del piano resta un UPDATE diretto: un baker può annullare un piano via API
+  senza passare dall'app. Per chiuderlo servono una RPC di annullamento e una modifica a `cancelPlan`.
+- **`ingest_sale_system` / `reverse_sale_system`** (cassa, service role) non sono toccate: non hanno un utente né un
+  ruolo. Il tenant della ricetta lì dipende dalla mappatura prodotti della cassa.
+- **Writer non toccati:** restano fuori le RPC che la 074 e la 080 avevano già coperto e quelle di sola piattaforma.
+- **Difetto nuovo, non corretto (fuori perimetro):** annullare un ordine d'acquisto **in bozza** fallisce. L'app lo
+  permette (`draft → cancelled`, `modules/ordering/service.ts:33`) e chiama `set_order_status`, ma il vincolo
+  `purchase_orders_sent_at_status_check` (007) accetta `cancelled` solo con `sent_at` valorizzato: una bozza non ce
+  l'ha, quindi l'UPDATE è rifiutato (`23514`, «Valore non valido»). L'ho incontrato scrivendo la suite (verificato
+  in SQL; non riprodotto dall'interfaccia). Colpisce anche la conversione di una bozza in ordine condiviso: l'annullo
+  della bozza d'origine fallisce in silenzio (`modules/marketplace/actions.ts:114-120`, errore ignorato di proposito) e
+  la bozza resta in lista.
