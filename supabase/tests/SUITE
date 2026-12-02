@@ -36,3 +36,4 @@ counter_close_snapshot.test.sql
 writer_roles_sales_orders.test.sql
 purchase_order_cancel_draft.test.sql
 requirements_unit_incompatible.test.sql
+whatsapp_channel.test.sql

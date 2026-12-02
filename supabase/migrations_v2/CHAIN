@@ -92,3 +92,5 @@
 085_sales_orders_roles_plan_guards.sql
 086_purchase_order_cancel_draft.sql
 087_requirements_unit_incompatible.sql
+088_whatsapp_channel.sql
+!exclude 088_whatsapp_channel_down.sql   # rollback del canale WhatsApp: mai in avanti (PRODUCTION_ROLLOUT §26)
