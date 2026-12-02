@@ -892,9 +892,14 @@ la 088 non ha alcun effetto visibile.
 - RPC `whatsapp_link_start`, `whatsapp_link_revoke`, `whatsapp_link_status` (sessione del titolare) e
   `whatsapp_link_claim` (solo `service_role`).
 
-**Quando applicarla.** Prima del deploy dell'app che contiene `modules/whatsapp`. L'app vecchia ignora gli oggetti
+**Quando applicarla.** Prima di impostare le variabili d'ambiente del canale. L'app vecchia ignora gli oggetti
 nuovi. L'app nuova su un DB senza la 088 mostra in Impostazioni lo stato «nessun collegamento» e, se il canale fosse
 configurato, risponderebbe con un errore tecnico: per questo la 088 viene prima delle variabili d'ambiente.
+
+**Stato al 2026-12-02 (sera).** Su richiesta esplicita dell'owner il codice che contiene `modules/whatsapp` è stato
+portato su `main` e pubblicato da Railway **senza** applicare la 088 e senza variabili `WHATSAPP_*`: il canale è nel
+codice ma spento (webhook 503, Impostazioni «nessun collegamento», banco Telegram disattivato fuori da un ambiente
+locale). L'ordine per accenderlo resta: pre-check → 088 → post-check → variabili d'ambiente → smoke.
 
 **Pre-check (read-only).**
 ```sql

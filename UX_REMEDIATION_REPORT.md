@@ -2891,10 +2891,19 @@ Difetti che solo la lettura vera e l'uso reale hanno fatto emergere, corretti ne
 
 Controlli dopo queste correzioni: typecheck pulito · lint 0 errori · 941 prove di unità · 133 d'integrazione (9 file) · spec `85-whatsapp` e `86-telegram` verdi (17 con il setup). L'intera suite Playwright non è stata rieseguita dopo queste ultime correzioni.
 
-Osservati e **non corretti** (da decidere):
+Quattro punti osservati nel collaudo e **corretti dopo** su richiesta del titolare (commit `be7d5d2`, sempre nel motore condiviso):
 
-- Da un foglio con più prodotti e contesto «sono arrivati» viene proposto solo il primo prodotto, senza dire che gli altri sono stati saltati.
-- «Cioccolato al latte», che non è in catalogo, viene accostato a «Latte intero».
-- Alla domanda sulla quantità illeggibile, «4» senza unità non basta anche quando l'unità sul foglio si leggeva.
-- Qualsiasi segnalazione di «fonte tagliata» blocca la lettura, anche quando riguarda ciò che sta attorno al foglio.
+1. **Più prodotti arrivati, proposto solo il primo.** Ora nasce un arrivo per ogni prodotto riconosciuto, ognuno con la quantità scritta accanto. Un prodotto senza quantità viene nominato e richiesto; uno assente dal gestionale viene dichiarato («Non trovo «3 kg di nocciole» tra i prodotti del gestionale: non l'ho incluso»). Vale anche per ordini e piani: «Piano di domani: Brioche 40, Bignè 30» propone le brioche e dice che i bignè non ci sono.
+2. **«Cioccolato al latte» accostato a «Latte intero».** Un nome a catalogo che nel messaggio è solo una caratteristica («… AL latte») non viene più usato al posto del prodotto detto, e la sua quantità non passa a un altro prodotto.
+3. **«4» senza unità rifiutato anche con l'unità leggibile.** L'unità letta sul documento resta; la domanda chiede solo il numero. «2 cartoni» continua a non essere convertito, e un numero dentro un'altra frase non vale come risposta.
+4. **«Fonte tagliata» bloccava sempre.** Decisione presa qui: decide il titolare. Il bot mostra il punto segnalato e ciò che ha letto, con due pulsanti: «Usa ciò che leggo» (stessa lettura, nessuna nuova chiamata, avviso nel riepilogo, conferma col pulsante come per ogni scrittura) e «Rimando la foto». Una foto nuova chiude la domanda sulla precedente.
+
+Controlli dopo queste quattro correzioni: typecheck pulito · lint 0 errori (41 avvisi) · 950 prove di unità · 138 d'integrazione (9 file) · `npm run build` riuscita · **suite Playwright completa su stack pulito: 132 superate, 2 saltate (A8, E35, come prima), 0 fallite**.
+
+**Rilascio su `main` (2026-12-02, sera), su richiesta esplicita del titolare.** Il ramo `feat/whatsapp-channel` è stato portato su `main` in fast-forward: l'autodeploy di Railway pubblica il codice del canale **spento**. In produzione non è stata applicata la migration 088 e non sono state impostate le variabili `WHATSAPP_*` né `SUPABASE_JWT_SECRET`: il webhook WhatsApp risponde 503, Impostazioni mostra «nessun collegamento», e il banco Telegram resta spento perché `readTelegramBenchConfig` esige un Supabase locale e l'assenza delle variabili `RAILWAY_*`. Accendere il canale resta un incarico a parte (`PRODUCTION_ROLLOUT.md` §26).
+
+Limiti che restano, dichiarati:
+
+- Il riconoscimento di un prodotto estraneo è a regole: copre «quantità + unità + nome», «nome + quantità» in un elenco e «… al/alla + nome a catalogo». Un composto con «di» fra due nomi entrambi a catalogo («farina di mandorle» con «Farina» e «Mandorle») resta letto come due prodotti: il riepilogo lo mostra, ma non viene segnalato.
+- Le quattro correzioni sono provate con lettura simulata; dal telefono, con la lettura vera, vanno riprovate dopo il riavvio del banco.
 - Sul sito il documento archiviato porta la nota «Acquisito da WhatsApp» anche se arriva da Telegram: è coerente con l'identità unica del canale, ma va saputo.

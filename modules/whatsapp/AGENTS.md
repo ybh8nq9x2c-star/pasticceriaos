@@ -113,4 +113,10 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
 
 - Limite di messaggi e di tentativi di collegamento in memoria del processo (una sola istanza).
 - L'interprete è a regole: ciò che non riconosce resta senza effetto e lo dice.
+- **Nessun prodotto saltato in silenzio** (`interpret.ts`, `strangers`): un prodotto nominato e assente dal catalogo viene
+  dichiarato accanto alla proposta; un nome a catalogo usato solo come caratteristica («cioccolato AL latte») non
+  sostituisce il prodotto detto. Più prodotti con «sono arrivati» = un arrivo per ciascuno. Chi aggiunge un ramo
+  all'interprete deve usare `clause.quantities` (già ripulite delle quantità dei prodotti estranei), non ricalcolarle.
+- **Foto segnalata come tagliata** (`engine.ts`, domanda `cut`): non si rifiuta e non si procede da soli. Sceglie il
+  titolare fra «Usa ciò che leggo» e «Rimando la foto»; la scrittura che ne nasce passa comunque dal riepilogo.
 - Nessuna prova contro Meta e OpenCode reali: vedi «Cosa manca per andare in produzione» nell'ADR.
