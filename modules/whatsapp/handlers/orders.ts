@@ -7,7 +7,7 @@ import { formatCurrency } from '@/lib/utils';
 import * as ordering from '@/modules/ordering/service';
 import { DISPATCH_COPY, type DispatchState } from '@/modules/ordering/status-display';
 import type { PurchaseOrder, PurchaseOrderListItem } from '@/modules/ordering/types';
-import { formatDate, formatQty } from '../language';
+import { formatDate, formatQty, ofDate, onDate } from '../language';
 import { chooseOrder } from './choose-order';
 import { blocked, type ReadAction, type WriteAction } from '../contract';
 
@@ -27,7 +27,7 @@ function dispatchLine(order: { status: string; dispatchOutcome: string | null })
 }
 
 const describe = (o: PurchaseOrderListItem, today: string) =>
-  `${o.supplierName} · ${ORDER_STATE[o.status] ?? o.status} del ${formatDate(o.orderDate, today)} · ${o.lineItemsCount} rig${o.lineItemsCount === 1 ? 'a' : 'he'}${o.totalAmount !== null ? ` · ${formatCurrency(o.totalAmount)}` : ''}`;
+  `${o.supplierName} · ${ORDER_STATE[o.status] ?? o.status} ${ofDate(o.orderDate, today)} · ${o.lineItemsCount} rig${o.lineItemsCount === 1 ? 'a' : 'he'}${o.totalAmount !== null ? ` · ${formatCurrency(o.totalAmount)}` : ''}`;
 
 export const status: ReadAction<{ supplierId: string | null }> = {
   id: 'orders.status', kind: 'read', domain: 'ordini', roles: ['owner'],
@@ -91,7 +91,7 @@ export const draftCreate: WriteAction<DraftPayload, DraftResolved> = {
     if (drafts.length > 0 && !payload.target) {
       return {
         kind: 'choose',
-        question: `Con ${supplier.name} c'è già una bozza del ${formatDate(drafts[0].orderDate, ctx.today)} (${drafts[0].lineItemsCount} rig${drafts[0].lineItemsCount === 1 ? 'a' : 'he'}). Aggiungo lì o preparo una bozza nuova?`,
+        question: `Con ${supplier.name} c'è già una bozza ${ofDate(drafts[0].orderDate, ctx.today)} (${drafts[0].lineItemsCount} rig${drafts[0].lineItemsCount === 1 ? 'a' : 'he'}). Aggiungo lì o preparo una bozza nuova?`,
         options: [
           { label: 'Aggiungi alla bozza', payload: { ...payload, target: drafts[0].id } },
           { label: 'Nuova bozza', payload: { ...payload, target: 'new' } },
@@ -176,7 +176,7 @@ export const send: WriteAction<RefPayload, { orderId: string; supplierName: stri
       const sent = found.all.filter((o) => o.status === 'sent' && (!payload.supplierId || o.supplierId === payload.supplierId) && (!payload.orderId || o.id === payload.orderId))
         .sort((a, b) => (b.sentAt ?? '').localeCompare(a.sentAt ?? ''))[0];
       if (sent && (payload.orderId || payload.supplierId)) {
-        return { kind: 'done', message: `L'ordine a ${sent.supplierName} risulta già inviato${sent.sentAt ? ` il ${formatDate(sent.sentAt.slice(0, 10), ctx.today)}` : ''}${dispatchLine(sent) ? ` — ${dispatchLine(sent)!.toLowerCase()}` : ''}. Non lo invio una seconda volta.` };
+        return { kind: 'done', message: `L'ordine a ${sent.supplierName} risulta già inviato${sent.sentAt ? ` ${onDate(sent.sentAt.slice(0, 10), ctx.today)}` : ''}${dispatchLine(sent) ? ` — ${dispatchLine(sent)!.toLowerCase()}` : ''}. Non lo invio una seconda volta.` };
       }
       return blocked('Non trovo una bozza da inviare. Prima preparala: «prepara l\'ordine per …».');
     }

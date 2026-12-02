@@ -10,7 +10,7 @@ import * as receipts from '@/modules/goods-receipts/service';
 import { convertQty } from '@/modules/goods-receipts/units';
 import * as inventory from '@/modules/inventory/service';
 import * as ordering from '@/modules/ordering/service';
-import { formatDate, formatQty } from '../language';
+import { formatDate, formatQty, ofDate } from '../language';
 import { chooseOrder } from './choose-order';
 import { blocked, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
 
@@ -35,7 +35,7 @@ export const query: ReadAction<Record<string, never>> = {
     const [orders, open] = await Promise.all([receipts.listReceivableOrders(), receipts.listReceipts({ status: [...OPEN_RECEIPT] })]);
     if (orders.length === 0 && open.length === 0) return ['Nessun ordine in attesa di merce e nessun ricevimento aperto.'];
     return [
-      ...(orders.length > 0 ? ['Ordini che aspettano merce:', ...orders.slice(0, 10).map((o) => `• ${o.supplierName} del ${formatDate(o.orderDate, ctx.today)} · ${o.linesCount} rig${o.linesCount === 1 ? 'a' : 'he'}${o.status === 'partial' ? ' · arrivato in parte' : ''}`)] : []),
+      ...(orders.length > 0 ? ['Ordini che aspettano merce:', ...orders.slice(0, 10).map((o) => `• ${o.supplierName} ${ofDate(o.orderDate, ctx.today)} · ${o.linesCount} rig${o.linesCount === 1 ? 'a' : 'he'}${o.status === 'partial' ? ' · arrivato in parte' : ''}`)] : []),
       ...(open.length > 0 ? ['Ricevimenti aperti:', ...open.slice(0, 10).map((r) => `• ${r.supplierName ?? 'senza fornitore'} · ${r.receivedCount} di ${r.linesCount} righe compilate`)] : []),
     ];
   },
@@ -117,7 +117,7 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
     const residualBefore = line.ordered - line.received;
     const residualAfter = Math.round((residualBefore - delivered) * 10000) / 10000;
     const lines = [
-      `Ordine a ${line.supplierName} del ${formatDate(line.orderDate, ctx.today)}`,
+      `Ordine a ${line.supplierName} ${ofDate(line.orderDate, ctx.today)}`,
       `Ordinati: ${qty(line.ordered, line.unit)} · già arrivati: ${qty(line.received, line.unit)}`,
       `Arrivati adesso: ${qty(delivered, line.unit)}`,
       residualAfter > 0
@@ -331,7 +331,7 @@ export const openFromDocument: WriteAction<FromDocPayload, FromDocResolved> = {
     return {
       kind: 'ready', title: `Aprire il ricevimento da DDT · ${supplier.name}`, confirmLabel: 'Apri ricevimento',
       lines: [
-        order ? `Ordine del ${formatDate(order.orderDate, ctx.today)}: ${order.lineItems.map((li) => `${li.ingredientName} ${qty(Math.max(li.quantity - li.quantityReceived, 0), li.unitSnapshot)}`).join(', ')}` : `Nessun ordine aperto con ${supplier.name}: apro un ricevimento senza ordine.`,
+        order ? `Ordine ${ofDate(order.orderDate, ctx.today)}: ${order.lineItems.map((li) => `${li.ingredientName} ${qty(Math.max(li.quantity - li.quantityReceived, 0), li.unitSnapshot)}`).join(', ')}` : `Nessun ordine aperto con ${supplier.name}: apro un ricevimento senza ordine.`,
         `Allego la foto del DDT${lots.length > 0 ? ` e annoto ${lots.length} lott${lots.length === 1 ? 'o' : 'i'} sulle righe` : ''}.`,
         'Nessun carico a magazzino: la foto del DDT non è merce arrivata. Le quantità me le dici tu.',
       ],

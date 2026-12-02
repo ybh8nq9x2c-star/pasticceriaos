@@ -99,7 +99,8 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
       const [only] = parseDdtText(raw.replace(/lotto\s*[:.]?\s*\[\s*illeggibile\s*\]/iu, ' ')).lines;
       if (only) { lines.push({ description: only.rawName, quantity: only.qty, unit: only.unit, lotNumber: null, lotUnreadable: true, ingredientProductId: null, order: index }); return; }
     }
-    const description = raw.replace(HOLE, ' ').replace(/lotto\s*[:.]?\s*\S*/iu, ' ').replace(/\b\d+(?:[.,]\d+)?\s*(?:kg|gr|g|lt|l|ml|pz)?\b/giu, ' ').replace(/\s{2,}/gu, ' ').trim();
+    // «[illeggibile] l»: l'unità accanto alla quantità che non si legge non fa parte del nome.
+    const description = raw.replace(/\[\s*(?:illeggibile|inaudibile)\s*\]\s*(?:kg|gr|g|lt|l|ml|pz)\b/giu, ' ').replace(HOLE, ' ').replace(/lotto\s*[:.]?\s*\S*/iu, ' ').replace(/\b\d+(?:[.,]\d+)?\s*(?:kg|gr|g|lt|l|ml|pz)?\b/giu, ' ').replace(/\s{2,}/gu, ' ').trim();
     if (description.length < 3 || !/\p{L}{3}/u.test(description)) return; // segnaposto nell'intestazione o in un totale
     const lot = /lotto\s*[:.]?\s*([A-Z0-9][A-Z0-9\-./]{1,24})/iu.exec(raw);
     lines.push({ description, quantity: null, unit: null, lotNumber: lot ? lot[1] : null, lotUnreadable: lotHole, ingredientProductId: null, order: index });

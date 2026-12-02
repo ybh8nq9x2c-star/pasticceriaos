@@ -417,6 +417,12 @@ function interpretClause(clause: Clause, ctx: InterpretContext): Outcome {
     if (/\barchivi\w*\b/u.test(t)) return direct('documents.archive');
   }
 
+  // «invia la bozza a Molino», «annulla la bozza di Bianchi»: la bozza È l'ordine non ancora inviato.
+  if (!clause.question && /\bbozz[ae]\b/u.test(t) && !/\bordin\w*\b|\briordin\w*\b/u.test(t)) {
+    if (/\b(?:invia\w*|manda\w*|spedisci\w*|inoltra\w*)\b/u.test(t)) return build({ kind: 'order_ref', op: 'send', supplierId: supplier?.id ?? null, orderId: null });
+    if (/\bannulla\b/u.test(t)) return build({ kind: 'order_ref', op: 'cancel', supplierId: supplier?.id ?? null, orderId: null });
+  }
+
   // Ordini d'acquisto
   if (/\bordin\w*\b|\briordin\w*\b/u.test(t)) {
     if (/\b(?:invia\w*|manda\w*|spedisci\w*|inoltra\w*)\b/u.test(t)) return build({ kind: 'order_ref', op: 'send', supplierId: supplier?.id ?? null, orderId: null });

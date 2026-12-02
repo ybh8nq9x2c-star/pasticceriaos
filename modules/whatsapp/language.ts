@@ -307,6 +307,18 @@ export function formatDate(iso: string, today?: string): string {
   return label;
 }
 
+/** «di oggi, mercoledì 2 dicembre» / «del lunedì 30 novembre»: mai «del oggi». */
+export function ofDate(iso: string, today?: string): string {
+  const label = formatDate(iso, today);
+  return /^(?:oggi|domani),/u.test(label) ? `di ${label}` : `del ${label}`;
+}
+
+/** «oggi, mercoledì 2 dicembre» / «il lunedì 30 novembre»: mai «il oggi». */
+export function onDate(iso: string, today?: string): string {
+  const label = formatDate(iso, today);
+  return /^(?:oggi|domani),/u.test(label) ? label : `il ${label}`;
+}
+
 export function formatQty(value: number): string {
   return new Intl.NumberFormat('it-IT', { maximumFractionDigits: 3 }).format(value);
 }

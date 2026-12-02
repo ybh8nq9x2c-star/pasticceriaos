@@ -9,7 +9,7 @@ import { BusinessRuleError } from '@/lib/errors';
 import * as documents from '@/modules/documents/service';
 import { ANOMALY_TYPE_LABELS, DOCUMENT_TYPE_LABELS, type DocumentListItem } from '@/modules/documents/types';
 import * as ordering from '@/modules/ordering/service';
-import { fold, formatDate, formatQty } from '../language';
+import { fold, formatDate, formatQty, ofDate } from '../language';
 import { chooseOrder } from './choose-order';
 import { blocked, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
 
@@ -76,7 +76,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     if (open >= 0) {
       return {
         kind: 'ask', field: 'line_quantity', index: open,
-        question: `Riga ${open + 1} «${payload.lines[open].description}»: la quantità non si legge. Scrivimela con l'unità (es. «5 kg»). Le altre ${payload.lines.length - 1} righe le tengo come sono.`,
+        question: `Riga ${open + 1} «${payload.lines[open].description}»: la quantità non si legge. Scrivimela con l'unità (es. «5 kg»).${payload.lines.length === 2 ? ' L\'altra riga la tengo com\'è.' : payload.lines.length > 2 ? ` Le altre ${payload.lines.length - 1} righe le tengo come sono.` : ''}`,
       };
     }
     if (!payload.date) return { kind: 'ask', field: 'date', question: `Non leggo la data del ${kind}. Che data porta?` };
@@ -97,7 +97,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
         };
       }
       orderId = pool[0].id;
-      orderLine = [`Confronto con l'ordine del ${formatDate(pool[0].orderDate, ctx.today)}: ti dico subito le differenze.`];
+      orderLine = [`Confronto con l'ordine ${ofDate(pool[0].orderDate, ctx.today)}: ti dico subito le differenze.`];
     }
     const lines = payload.lines as { description: string; quantity: number; unit: string; ingredientProductId: string | null }[];
     return {
@@ -179,7 +179,7 @@ export const archiveExisting: WriteAction<RefPayload, { documentId: string; name
     return {
       kind: 'ready', title: `Archiviare ${label(doc)} · ${doc.supplierName ?? 'fornitore non indicato'}`, confirmLabel: 'Archivia documento',
       lines: [
-        `Del ${formatDate(doc.documentDate, ctx.today)} · ${doc.lines.length} righe · ora è ${DOC_STATE[doc.documentStatus]}`,
+        `Documento ${ofDate(doc.documentDate, ctx.today)} · ${doc.lines.length} righe · ora è ${DOC_STATE[doc.documentStatus]}`,
         ...(openAnomalies > 0 ? [`Ha ${openAnomalies} anomali${openAnomalies === 1 ? 'a aperta' : 'e aperte'}: archiviandolo restano non risolte.`] : []),
         doc.documentType === 'invoice' ? 'Archiviare la fattura non aggiorna i prezzi degli ingredienti.' : 'Nessun movimento di magazzino.',
       ],
@@ -219,7 +219,7 @@ export const match: WriteAction<RefPayload & { orderId?: string | null }, { docu
     if (pool.length > 1) return chooseOrder(pool, 'Con quale ordine lo confronto?', ctx.today, (o) => ({ ...payload, documentId: doc.id, orderId: o.id }));
     return {
       kind: 'ready', title: `Confrontare ${label(doc)} con l'ordine`, confirmLabel: 'Confronta',
-      lines: [`${doc.supplierName ?? ''} · ordine del ${formatDate(pool[0].orderDate, ctx.today)} · ${doc.lines.length} righe sul documento`, 'Registro le differenze di quantità e prezzo. Nessun movimento di magazzino, nessun prezzo aggiornato.'],
+      lines: [`${doc.supplierName ?? ''} · ordine ${ofDate(pool[0].orderDate, ctx.today)} · ${doc.lines.length} righe sul documento`, 'Registro le differenze di quantità e prezzo. Nessun movimento di magazzino, nessun prezzo aggiornato.'],
       resolved: { documentId: doc.id, orderId: pool[0].id, name: label(doc) }, state: { status: doc.documentStatus },
     };
   },

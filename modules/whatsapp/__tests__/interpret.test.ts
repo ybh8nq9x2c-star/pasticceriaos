@@ -127,6 +127,15 @@ describe('ordini', () => {
     expect(w.draft).toEqual({ actionId: 'orders.send', payload: { supplierId: 's-bianchi', orderId: null } });
   });
 
+  it('«Invia la bozza a Bianchi» vale come «invia l\'ordine»: la bozza è l\'ordine non ancora inviato', () => {
+    const [w] = writes(run('Invia la bozza a Bianchi'));
+    expect(w.draft).toEqual({ actionId: 'orders.send', payload: { supplierId: 's-bianchi', orderId: null } });
+    const [c] = writes(run('annulla la bozza di Bianchi'));
+    expect(c.draft).toMatchObject({ actionId: 'orders.cancel', payload: { supplierId: 's-bianchi' } });
+    // Una domanda sulla bozza non diventa un invio.
+    expect(writes(run('la bozza a Bianchi è stata inviata?'))).toHaveLength(0);
+  });
+
   it('cognome di due fornitori: chiede quale, fra quelli esistenti', () => {
     const [o] = run('Ordina 20 kg di zucchero da Rossi');
     expect(o.type).toBe('choice');

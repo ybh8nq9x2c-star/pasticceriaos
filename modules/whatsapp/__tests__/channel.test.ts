@@ -2,7 +2,7 @@
 // pulsanti, durata dei vocali, lingua.
 import { describe, expect, it } from 'vitest';
 import { opusSeconds } from '../audio';
-import { PROTECTED_WORDS, buildVocabulary, correctWord, tokenize } from '../language';
+import { PROTECTED_WORDS, buildVocabulary, correctWord, ofDate, onDate, tokenize } from '../language';
 import { createTransport, outboundBody, parseWebhook, readBounded, sign, splitForDelivery, verifyChallenge, verifySignature, type MetaConfig } from '../meta';
 import { MIMO_MODEL, MIMO_PROMPT, buildRequest, isMimoConfigured, outputBudget, parseTranscript, transcribe, type MimoDeps } from '../mimo';
 import { buttonId, optionsMessage, parseButtonId, proposalMessage } from '../render';
@@ -239,6 +239,14 @@ describe('durata del vocale', () => {
 });
 
 describe('lingua', () => {
+  it('date nelle frasi: «di oggi» e «oggi», mai «del oggi» o «il oggi»', () => {
+    expect(ofDate('2026-12-02', '2026-12-02')).toBe('di oggi, mercoledì 2 dicembre');
+    expect(ofDate('2026-12-03', '2026-12-02')).toBe('di domani, giovedì 3 dicembre');
+    expect(ofDate('2026-11-30', '2026-12-02')).toBe('del lunedì 30 novembre');
+    expect(onDate('2026-12-02', '2026-12-02')).toBe('oggi, mercoledì 2 dicembre');
+    expect(onDate('2026-11-30', '2026-12-02')).toBe('il lunedì 30 novembre');
+  });
+
   const vocabulary = buildVocabulary(['Brioche', 'Burro', 'Cornetti vuoti']);
   it('corregge i refusi delle parole, mai le parole che cambiano il senso', () => {
     expect(correctWord('buro', vocabulary)).toEqual({ norm: 'burro', corrected: true });

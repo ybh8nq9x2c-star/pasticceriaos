@@ -43,6 +43,11 @@ describe('lettura di un DDT', () => {
     expect(r.lines[1].quantity).toBe(4);
   });
 
+  it('quantità illeggibile con l\'unità leggibile: l\'unità non finisce nel nome del prodotto', () => {
+    const r = readDocument(ddt(['1     Burro lotto BU26-1201        10 kg    8,50      85,00', '2     Latte intero                 [illeggibile] l      1,10      [illeggibile]']), [{ where: 'riga 2, quantità', kind: 'illeggibile' }], CATALOG);
+    expect(r.lines.map((l) => [l.description, l.ingredientProductId, l.quantity, l.unit])).toEqual([['Burro', 'i-burro', 10, 'kg'], ['Latte intero', 'i-latte', null, null]]);
+  });
+
   it('fattura riconosciuta dall\'intestazione', () => {
     const r = readDocument(['BIANCHI LATTICINI', 'Via Roma 1, Torino', '', 'FATTURA', 'Numero: FT-2026-0090    Data: 01/12/2026', '', 'RIGA  DESCRIZIONE   QTA   PREZZO   TOTALE', '1     Burro        10 kg    9,90      99,00'].join('\n'), [], CATALOG);
     expect(r.documentType).toBe('invoice');
