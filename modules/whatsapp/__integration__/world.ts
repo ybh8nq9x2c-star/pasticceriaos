@@ -15,6 +15,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { runWithChannelClient } from '@/lib/supabase/channel-context';
 import * as catalog from '@/modules/catalog/service';
 import * as inventory from '@/modules/inventory/service';
+import * as marketplace from '@/modules/marketplace/service';
 import { handleInbound, type EngineDeps } from '../engine';
 import { startLink } from '../link';
 import type { Inbound, OutMessage } from '../meta';
@@ -282,6 +283,50 @@ export async function createWorld(tag: string, options: WorldOptions = {}): Prom
   const result: World = { tag, orgId, ownerId, email, chat, db, site, channel, ...world };
   if (options.link !== false) await linkChat(result, chat);
   return result;
+}
+
+export interface LinkedSupplier {
+  /** Riga in anagrafica della pasticceria (creata dal collegamento, come dal sito). */
+  supplierId: string;
+  supplierOrgId: string;
+  connectionId: string;
+  name: string;
+  items: Record<string, string>;
+  /** Esegue `fn` come il FORNITORE sul suo BakeryOs (sessione vera, nessun claim di canale). */
+  as<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+/**
+ * Un fornitore con account BakeryOs, catalogo pubblicato e collegamento attivo
+ * con la pasticceria del mondo: tutto con i servizi del sito (chiave generata dal
+ * fornitore, collegamento fatto dal titolare DAL SITO, mai dal canale).
+ */
+export async function connectSupplierOrg(world: World, name: string, catalogItems: { name: string; unit: string; unitPrice: string | null }[]): Promise<LinkedSupplier> {
+  assertLocalStack();
+  const suffix = randomBytes(4).toString('hex');
+  const email = `fornitore.${world.tag}.${suffix}@example.test`;
+  const password = randomBytes(12).toString('hex');
+  const created = await world.db.auth.admin.createUser({ email, password, email_confirm: true });
+  if (created.error || !created.data.user) throw new Error(`fornitore sintetico: ${created.error?.message}`);
+  const session = await ownerSession(email, password);
+  const org = await session.rpc('create_organization', { p_name: name, p_slug: `wa-forn-${suffix}`, p_city: 'Cuneo', p_account_type: 'supplier' });
+  if (org.error) throw new Error(`create_organization fornitore: ${org.error.message}`);
+  const supplierOrgId = (org.data as { organization_id: string }[])[0].organization_id;
+  const as = <T,>(fn: () => Promise<T>) => runWithChannelClient({ client: session, channel: 'whatsapp' }, fn);
+
+  const key = await as(async () => {
+    for (const item of catalogItems) await marketplace.upsertCatalogItem({ name: item.name, unit: item.unit, unitPrice: item.unitPrice ?? undefined });
+    return (await marketplace.generateSupplierKey({ label: 'collaudo' })).plaintext;
+  });
+  const connectionId = await world.site(() => marketplace.connectSupplier({ key }));
+  const row = await world.db.from('suppliers').select('id').eq('organization_id', world.orgId).eq('supplier_org_id', supplierOrgId).single();
+  if (row.error) throw new Error(`anagrafica del fornitore collegato: ${row.error.message}`);
+  const listed = await world.db.from('supplier_catalog_items').select('id, name').eq('supplier_org_id', supplierOrgId);
+  if (listed.error) throw new Error(`catalogo del fornitore: ${listed.error.message}`);
+  return {
+    supplierId: (row.data as { id: string }).id, supplierOrgId, connectionId, name, as,
+    items: Object.fromEntries((listed.data as { id: string; name: string }[]).map((i) => [i.name, i.id])),
+  };
 }
 
 /**

@@ -21,10 +21,10 @@ export const CATALOG: Catalog = {
     { id: 'i-uova', name: 'Uova', unit: 'pz', supplierId: null, unitPrice: 0.2 },
   ],
   suppliers: [
-    { id: 's-bianchi', name: 'Bianchi Latticini', connected: false },
-    { id: 's-molino', name: 'Molino Verdi', connected: false },
-    { id: 's-rossi-a', name: 'Rossi Angelo', connected: false },
-    { id: 's-rossi-b', name: 'Rossi Bruno', connected: false },
+    { id: 's-bianchi', name: 'Bianchi Latticini', connected: false, connectionId: null, supplierOrgId: null },
+    { id: 's-molino', name: 'Molino Verdi', connected: false, connectionId: null, supplierOrgId: null },
+    { id: 's-rossi-a', name: 'Rossi Angelo', connected: false, connectionId: null, supplierOrgId: null },
+    { id: 's-rossi-b', name: 'Rossi Bruno', connected: false, connectionId: null, supplierOrgId: null },
   ],
 };
 

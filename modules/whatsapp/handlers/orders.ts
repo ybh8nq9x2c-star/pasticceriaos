@@ -1,15 +1,20 @@
 // Ordini d'acquisto: stato, bozza, invio, annullo. «Prepara» = bozza, «Invia» =
 // comunicazione esterna: sono due azioni diverse con due conferme diverse.
 // Il fornitore è SEMPRE uno già presente nell'anagrafica dell'organizzazione.
+// Gli ordini ai fornitori collegati a BakeryOs (catalogo condiviso) si creano in
+// ./shared-orders; qui stato e annullo li conoscono, perché il titolare chiede
+// «a che punto sono gli ordini» senza distinguere il canale.
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import { formatCurrency } from '@/lib/utils';
+import * as marketplace from '@/modules/marketplace/service';
 import * as ordering from '@/modules/ordering/service';
 import { DISPATCH_COPY, type DispatchState } from '@/modules/ordering/status-display';
 import type { PurchaseOrder, PurchaseOrderListItem } from '@/modules/ordering/types';
 import { formatDate, formatQty, ofDate, onDate } from '../language';
 import { chooseOrder } from './choose-order';
 import { blocked, type ReadAction, type WriteAction } from '../contract';
+import { connectedSupplier, describeShared, openSharedOrders, sharedState } from './shared-orders';
 
 const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -31,14 +36,24 @@ const describe = (o: PurchaseOrderListItem, today: string) =>
 
 export const status: ReadAction<{ supplierId: string | null }> = {
   id: 'orders.status', kind: 'read', domain: 'ordini', roles: ['owner'],
-  effects: 'Nessuno: elenca gli ordini ai fornitori ancora aperti con lo stato di invio.',
-  service: 'ordering.listOrders',
+  effects: 'Nessuno: elenca gli ordini ai fornitori ancora aperti con lo stato di invio, compresi quelli inviati su BakeryOs ai fornitori collegati.',
+  service: 'ordering.listOrders / marketplace.listOrders',
   schema: z.object({ supplierId: uuid.nullable() }).strict(),
   async answer({ supplierId }, ctx) {
-    const open = (await ordering.listOrders()).filter((o) => OPEN.has(o.status) && (!supplierId || o.supplierId === supplierId));
-    if (open.length === 0) return [supplierId ? 'Nessun ordine aperto con questo fornitore.' : 'Nessun ordine aperto con i fornitori.'];
+    const linked = connectedSupplier(ctx, supplierId);
+    const [standard, shared] = await Promise.all([
+      ordering.listOrders(),
+      // Con un fornitore non collegato non ci sono ordini condivisi da cercare.
+      supplierId && !linked ? Promise.resolve([]) : openSharedOrders(linked?.supplierOrgId ?? null),
+    ]);
+    // Lo specchio di un ordine condiviso (nasce al carico) non si elenca due volte.
+    const sharedIds = new Set(shared.map((o) => o.id));
+    const open = standard.filter((o) => OPEN.has(o.status) && (!supplierId || o.supplierId === supplierId) && !(o.marketplaceOrderId && sharedIds.has(o.marketplaceOrderId)));
+    const count = open.length + shared.length;
+    if (count === 0) return [supplierId ? 'Nessun ordine aperto con questo fornitore.' : 'Nessun ordine aperto con i fornitori.'];
     return [
-      `Ordini aperti (${open.length}):`,
+      `Ordini aperti (${count}):`,
+      ...shared.slice(0, 6).map((o) => `• ${describeShared(o, ctx.today)}${o.status === 'delivered' ? ' — da caricare a magazzino' : ''}`),
       ...open.slice(0, 12).map((o) => {
         const sent = dispatchLine(o);
         return `• ${describe(o, ctx.today)}${o.expectedDate ? ` · consegna prevista ${formatDate(o.expectedDate, ctx.today)}` : ''}${sent ? ` — ${sent.toLowerCase()}` : ''}`;
@@ -79,7 +94,7 @@ export const draftCreate: WriteAction<DraftPayload, DraftResolved> = {
     // estraneo (proposta manipolata) non passa.
     const supplier = ctx.catalog.suppliers.find((s) => s.id === payload.supplierId);
     if (!supplier) return blocked('Questo fornitore non è nella tua anagrafica. Da WhatsApp non si possono aggiungere nuovi fornitori: scegline uno già presente.');
-    if (supplier.connected) return blocked(`${supplier.name} è collegato a BakeryOs: l'ordine si crea dal suo catalogo condiviso, dal sito.`);
+    if (supplier.connected) return blocked(`${supplier.name} è collegato a BakeryOs: per lui non si prepara una bozza, l'ordine parte dal suo catalogo condiviso. Riscrivimi cosa ordinare.`);
     for (const line of payload.lines) {
       const product = ctx.catalog.ingredients.find((i) => i.id === line.ingredientProductId);
       if (!product) return blocked(`«${line.name}» non è nel tuo catalogo ingredienti.`);
@@ -178,6 +193,8 @@ export const send: WriteAction<RefPayload, { orderId: string; supplierName: stri
       if (sent && (payload.orderId || payload.supplierId)) {
         return { kind: 'done', message: `L'ordine a ${sent.supplierName} risulta già inviato${sent.sentAt ? ` ${onDate(sent.sentAt.slice(0, 10), ctx.today)}` : ''}${dispatchLine(sent) ? ` — ${dispatchLine(sent)!.toLowerCase()}` : ''}. Non lo invio una seconda volta.` };
       }
+      const linked = connectedSupplier(ctx, payload.supplierId);
+      if (linked) return blocked(`${linked.name} è collegato a BakeryOs: per lui non c'è una bozza da inviare, l'ordine parte alla conferma. Scrivimi cosa ordinare, ad esempio «ordina 10 kg di burro a ${linked.name}».`);
       return blocked('Non trovo una bozza da inviare. Prima preparala: «prepara l\'ordine per …».');
     }
     const order = found.order!;
@@ -202,15 +219,48 @@ export const send: WriteAction<RefPayload, { orderId: string; supplierName: stri
   },
 };
 
-export const cancel: WriteAction<RefPayload, { orderId: string; supplierName: string; wasSent: boolean }> = {
+interface CancelResolved { orderId: string; supplierName: string; wasSent: boolean; shared?: boolean }
+
+/** Ordine condiviso da annullare: la pasticceria può farlo solo finché il fornitore non l'ha accettato. */
+async function sharedToCancel(payload: RefPayload, ctx: Parameters<WriteAction<RefPayload>['preview']>[1]) {
+  const linked = connectedSupplier(ctx, payload.supplierId);
+  if (payload.supplierId && !linked) return null;
+  const open = (await openSharedOrders(linked?.supplierOrgId ?? null)).filter((o) => !payload.orderId || o.id === payload.orderId);
+  if (open.length === 0) return null;
+  const waiting = open.filter((o) => o.status === 'submitted');
+  if (waiting.length === 0) {
+    const o = open[0];
+    return blocked(`L'ordine a ${o.counterpartyName} su BakeryOs è già ${sharedState(o.status)}: da qui non si può più annullare. Sentilo direttamente.`);
+  }
+  if (waiting.length > 1) {
+    const shown = waiting.slice(0, 3);
+    return {
+      kind: 'choose' as const,
+      question: ['Quale ordine devo annullare?', ...shown.map((o, n) => `${n + 1}. ${describeShared(o, ctx.today)}`)].join('\n'),
+      options: shown.map((o, n) => ({ label: `Ordine ${n + 1}`, payload: { supplierId: payload.supplierId, orderId: o.id } })),
+    };
+  }
+  const order = await marketplace.getOrder(waiting[0].id);
+  return {
+    kind: 'ready' as const, title: `Annullare l'ordine a ${order.counterpartyName} su BakeryOs (${sharedState(order.status)})`, confirmLabel: 'Annulla ordine',
+    lines: [
+      ...order.lines.map((l) => `• ${l.name}: ${qty(l.quantity, l.unit)}`),
+      'Il fornitore non l\'ha ancora accettato: lo vedrà annullato sul suo BakeryOs.',
+    ],
+    resolved: { orderId: order.id, supplierName: order.counterpartyName, wasSent: true, shared: true } satisfies CancelResolved,
+    state: { status: order.status, lines: order.lines.map((l) => [l.catalogItemId, l.quantity]) },
+  };
+}
+
+export const cancel: WriteAction<RefPayload, CancelResolved> = {
   id: 'orders.cancel', kind: 'write', domain: 'ordini', roles: ['owner'],
-  effects: 'Annulla un ordine in bozza o inviato (stato e storico insieme). Nessun effetto sul magazzino.',
-  service: 'ordering.cancelOrder',
+  effects: 'Annulla un ordine in bozza o inviato (stato e storico insieme), oppure un ordine su BakeryOs che il fornitore collegato non ha ancora accettato. Nessun effetto sul magazzino.',
+  service: 'ordering.cancelOrder / marketplace.changeOrderStatus(cancelled)',
   schema: refSchema,
   async preview(payload, ctx) {
     const found = await pick(payload, ['draft', 'sent', 'confirmed'], ctx, 'annullare');
     if ('choose' in found && found.choose) return found.choose;
-    if ('none' in found) return blocked('Non trovo un ordine aperto da annullare.');
+    if ('none' in found) return (await sharedToCancel(payload, ctx)) ?? blocked('Non trovo un ordine aperto da annullare.');
     const order = found.order!;
     return {
       kind: 'ready', title: `Annullare l'ordine a ${order.supplierName} (${ORDER_STATE[order.status]})`, confirmLabel: 'Annulla ordine',
@@ -222,7 +272,13 @@ export const cancel: WriteAction<RefPayload, { orderId: string; supplierName: st
       state: { status: order.status, updatedAt: order.updatedAt },
     };
   },
-  async apply({ orderId, supplierName, wasSent }) {
+  async apply({ orderId, supplierName, wasSent, shared }) {
+    if (shared) {
+      await marketplace.changeOrderStatus({ orderId, toStatus: 'cancelled', note: 'Annullato da WhatsApp' });
+      const order = await marketplace.getOrder(orderId);
+      if (order.status !== 'cancelled') throw new BusinessRuleError('L\'ordine non risulta annullato: controllalo dal sito.');
+      return { lines: [`Ordine a ${supplierName} annullato su BakeryOs: il fornitore lo vede annullato.`] };
+    }
     await ordering.cancelOrder(orderId, 'Annullato da WhatsApp');
     const order = await ordering.getOrder(orderId);
     if (order.status !== 'cancelled') throw new BusinessRuleError('L\'ordine non risulta annullato: controllalo dal sito.');

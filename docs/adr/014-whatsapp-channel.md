@@ -33,7 +33,7 @@ Alla ricezione di un messaggio di un mittente collegato, il backend firma un JWT
 
 ### Registro esplicito delle azioni
 
-`registry.ts` elenca le 35 azioni eseguibili. Ogni voce ha id stabile, schema Zod chiuso, ruoli ammessi (oggi solo `owner`), effetti dichiarati e il servizio di dominio che la esegue. Un `actionId` che non è nel registro non si esegue, qualunque cosa dica il messaggio, un pulsante vecchio o una proposta alterata nel database. Non esistono voci per fornitori o impostazioni.
+`registry.ts` elenca le 36 azioni eseguibili. Ogni voce ha id stabile, schema Zod chiuso, ruoli ammessi (oggi solo `owner`), effetti dichiarati e il servizio di dominio che la esegue. Un `actionId` che non è nel registro non si esegue, qualunque cosa dica il messaggio, un pulsante vecchio o una proposta alterata nel database. Non esistono voci per fornitori o impostazioni.
 
 Le scritture sono in due tempi:
 
@@ -98,12 +98,16 @@ Errore tecnico del fornitore, risposta troncata dal limite di output e «nessun 
 
 | Cosa può chiedere | Dati richiesti | Azione → servizio | Effetti | Verifica |
 |---|---|---|---|---|
-| «A che punto sono gli ordini?» | fornitore (facoltativo) | `orders.status` → `ordering.listOrders` | nessuno | Ordini |
+| «A che punto sono gli ordini?» | fornitore (facoltativo) | `orders.status` → `ordering.listOrders` / `marketplace.listOrders` | nessuno | Ordini; Ordini ai fornitori collegati |
 | «Prepara l'ordine per Molino, 20 kg di farina» | fornitore **esistente**, ingredienti a catalogo, quantità | `orders.draft_create` → `createOrder` / `updateOrder` | bozza; **nessuna comunicazione al fornitore** | Ordini |
 | «Invia l'ordine a Molino» | bozza esistente | `orders.send` → `changeOrderStatus(sent)` | invio secondo il canale del fornitore; un ordine già inviato non riparte | Ordini (stato di invio) |
 | «Annulla l'ordine di Molino» | ordine in bozza o inviato | `orders.cancel` → `cancelOrder` | stato e storico; nessun effetto sul magazzino | Ordini |
+| «Ordina 10 kg di burro al Caseificio» (fornitore **collegato a BakeryOs**) | fornitore già in anagrafica e collegato, ingredienti a catalogo, quantità | `orders.shared_place` → `marketplace.listCatalogForConnection` / `placeOrder` | ordine **inviato** al fornitore con voci e prezzi del suo catalogo condiviso; nessuna bozza; nessun effetto sul magazzino; nessun fornitore creato o collegato | Ordini ai fornitori collegati; «Ordini ricevuti» del fornitore |
+| «Annulla l'ordine al Caseificio» (collegato) | un ordine inviato e non ancora accettato | `orders.cancel` → `marketplace.changeOrderStatus(cancelled)` | il fornitore lo vede annullato; dopo l'accettazione non si annulla da qui | idem |
 
 «Prepara» è una bozza, «Invia» è una comunicazione esterna: sono due azioni distinte.
+
+**Fornitori collegati a BakeryOs (aggiunta successiva).** Per loro l'ordine non passa da una bozza: è lo stesso gesto di «Nuovo ordine» del sito, che crea e invia in una transazione. Il riepilogo mostra le voci e i prezzi **del fornitore** e dice che alla conferma l'ordine gli arriva. L'abbinamento fra l'ingrediente nominato e la voce di catalogo è per nome uguale o per unica voce che contiene le parole dette, sempre dichiarata; ciò che non si abbina resta fuori con il motivo, e decide il titolare se inviare il resto. Il collegamento a un fornitore resta un'operazione del sito: il divieto «nessun nuovo fornitore» non cambia.
 
 ### Ricevimenti
 

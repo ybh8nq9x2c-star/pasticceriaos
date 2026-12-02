@@ -18,6 +18,7 @@ import { AppError, BusinessRuleError, getErrorMessage } from '@/lib/errors';
 import type { Action, ActionContext, PreviewResult, ReadAction, Receipt, WriteAction } from './contract';
 import * as production from './handlers/production';
 import * as orders from './handlers/orders';
+import { placeShared } from './handlers/shared-orders';
 import * as receipts from './handlers/receipts';
 import * as documents from './handlers/documents';
 import * as inventory from './handlers/inventory';
@@ -27,7 +28,7 @@ import * as recipes from './handlers/recipes';
 
 const LIST: Action[] = [
   production.planView, production.requirements, production.planSet, production.quickProduce, production.planComplete, production.applyTemplate,
-  orders.status, orders.draftCreate, orders.send, orders.cancel,
+  orders.status, orders.draftCreate, orders.send, orders.cancel, placeShared,
   receipts.query, receipts.record, receipts.recordWithoutOrder, receipts.receiveAll, receipts.open, receipts.openFromDocument,
   documents.query, documents.archiveSource, documents.archiveExisting, documents.match, documents.resolveAnomaly,
   inventory.stock, inventory.lowStock, inventory.expiring, inventory.count, inventory.waste,

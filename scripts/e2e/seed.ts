@@ -309,8 +309,12 @@ async function main(): Promise<void> {
   await ensureUser(OWNER_WA);
   await ensureOrg(OWNER_WA, await signIn(OWNER_WA));
   await ensureUser(OWNER_TG);
-  const tgOrg = await ensureOrg(OWNER_TG, await signIn(OWNER_TG));
+  const tgTok = await signIn(OWNER_TG);
+  const tgOrg = await ensureOrg(OWNER_TG, tgTok);
   await ensureTelegramBench(tgOrg, OWNER_TG.email);
+  // Dopo il banco: il fornitore collegato nasce in anagrafica per ultimo (057), così
+  // i due fornitori «di carta» restano i primi. Serve all'ordine dal catalogo condiviso (86 · T7).
+  await ensureConnection(sOrg, sTok, tgTok);
   await ensureUser(OWNER_HOME);
   const homeOrg = await ensureOrg(OWNER_HOME, await signIn(OWNER_HOME));
   await ensureUser({ ...OWNER_HOME, ...HOME_VIEWER });

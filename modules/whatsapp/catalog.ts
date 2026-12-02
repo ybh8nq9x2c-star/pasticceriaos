@@ -31,6 +31,9 @@ export async function loadCatalog(): Promise<Catalog> {
       piecesPerBatch: r.yield_unit === 'pz' && r.yield_quantity !== null ? Number(r.yield_quantity) : null,
     })),
     ingredients: ingredients.map((i) => ({ id: i.id, name: i.name, unit: i.unit, supplierId: i.supplierId, unitPrice: i.unitPrice })),
-    suppliers: suppliers.map((s) => ({ id: s.id, name: s.name, connected: s.channel === 'bakeryos' })),
+    suppliers: suppliers.map((s) => ({
+      id: s.id, name: s.name, connected: s.channel === 'bakeryos',
+      connectionId: s.channel === 'bakeryos' ? s.connectionId : null, supplierOrgId: s.channel === 'bakeryos' ? s.supplierOrgId : null,
+    })),
   };
 }

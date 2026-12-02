@@ -116,6 +116,23 @@ describe('ordini', () => {
     });
   });
 
+  it('«Ordina 10 kg di burro al Molino Verdi»: «al» introduce il fornitore, non una caratteristica del burro', () => {
+    const [w] = writes(run('Ordina 10 kg di burro al Molino Verdi'));
+    expect(w.draft).toMatchObject({ actionId: 'orders.draft_create', payload: { supplierId: 's-molino', lines: [{ ingredientProductId: 'i-burro', quantity: 10, unit: 'kg' }] } });
+    // La caratteristica vera resta una domanda: «burro al tartufo» non diventa «Burro».
+    expect(run('Ordina 10 kg di burro al tartufo')[0]).toMatchObject({ type: 'unknown', explained: true });
+  });
+
+  it('fornitore collegato a BakeryOs → ordine dal suo catalogo condiviso, non una bozza', () => {
+    const linked = { ...CTX, catalog: { ...CTX.catalog, suppliers: CTX.catalog.suppliers.map((s) => (s.id === 's-bianchi' ? { ...s, connected: true, connectionId: 'c-bianchi', supplierOrgId: 'o-bianchi' } : s)) } };
+    const [w] = writes(interpret('Ordina 10 kg di burro a Bianchi', linked));
+    expect(w.draft).toMatchObject({ actionId: 'orders.shared_place', payload: { supplierId: 's-bianchi', supplierName: 'Bianchi Latticini', lines: [{ ingredientProductId: 'i-burro', quantity: 10, unit: 'kg' }] } });
+    // Senza nominarlo: vale il fornitore abituale dell'ingrediente, che è quello collegato.
+    expect(writes(interpret('Ordina 4 l di latte intero', linked))[0].draft.actionId).toBe('orders.shared_place');
+    // Un fornitore non collegato resta una bozza.
+    expect(writes(interpret('Ordina 5 kg di farina a Molino Verdi', linked))[0].draft.actionId).toBe('orders.draft_create');
+  });
+
   it('«Ordina 5 kg di farina e dimmi quanto burro resta» → lettura + proposta distinte', () => {
     const out = run('Ordina 5 kg di farina e dimmi quanto burro resta');
     expect(kinds(out)).toEqual(['write', 'read']);

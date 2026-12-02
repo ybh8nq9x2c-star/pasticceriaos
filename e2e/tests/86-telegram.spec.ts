@@ -7,15 +7,17 @@
 // dello stack locale è puntata da scripts/e2e/local.sh. Nessuna chiamata esce
 // dalla macchina. Vero è tutto il resto: route, segreto, motore, servizi, sito.
 // Pasticceria dedicata del seed («Pasticceria Telegram E2E») con un ordine
-// inviato a Bianchi Latticini di 10 kg di burro, e la chat ammessa già collegata.
+// inviato a Bianchi Latticini di 10 kg di burro, la chat ammessa già collegata e
+// il fornitore di prova collegato su BakeryOs (per l'ordine dal catalogo condiviso, T7).
 // =============================================================================
 
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import * as http from 'node:http';
 import { crc32, deflateSync } from 'node:zlib';
-import { TELEGRAM_OWNER } from '../helpers/accounts';
+import { SUPPLIER_STATE, TELEGRAM_OWNER } from '../helpers/accounts';
 import { login } from '../helpers/flows';
 import { note, snap } from '../helpers/audit';
+import { freshChatWindow, homeFixturesAvailable } from '../helpers/home-fixtures';
 
 const SECRET = process.env.E2E_TELEGRAM_WEBHOOK_SECRET?.trim() ?? '';
 const TOKEN = process.env.E2E_TELEGRAM_BOT_TOKEN?.trim() ?? '';
@@ -251,5 +253,78 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
     await page.goto('/suppliers');
     await expect(page.getByText('Rossi Telegram')).toHaveCount(0);
+  });
+
+  test('T7 · ordine a un fornitore collegato a BakeryOs: dal suo catalogo condiviso al suo sito, poi annullo', async ({ page, request, browser }) => {
+    // Il seed collega la pasticceria Telegram al fornitore di prova (stessa RPC del sito).
+    const LINKED = process.env.E2E_SUPPLIER_ORG_NAME;
+    test.skip(!LINKED, 'fornitore collegato assente (manca il seed locale)');
+    test.setTimeout(120_000);
+    // Le prove sopra hanno già scritto alla stessa chat in questo minuto: il limite dei messaggi riparte da qui.
+    const TG_ORG = process.env.E2E_TELEGRAM_ORG_ID ?? '';
+    if (homeFixturesAvailable && TG_ORG) freshChatWindow(TG_ORG);
+    const supplierSide = await browser.newContext({ storageState: SUPPLIER_STATE });
+    const sp = await supplierSide.newPage();
+    const received = sp.locator('table tbody tr', { hasText: 'Pasticceria Telegram E2E' });
+    await sp.goto('/supplier/orders?stato=in_attesa');
+    const before = await received.count();
+
+    // Il titolare nomina i propri ingredienti; l'ordine si fa con le voci e i prezzi del fornitore.
+    const out = await say(request, `Ordina 5 kg di burro e 25 kg di farina 00 a ${LINKED}`);
+    const summary = textOf(out);
+    expect(summary).toContain(`Ordine a ${LINKED} (collegato a BakeryOs)`);
+    expect(summary).toMatch(/• Burro 82% m\.g\. \(hai scritto «Burro»\): 5 kg × €\d+,\d{2}\/kg = €[\d.]+,\d{2}/);
+    expect(summary).toMatch(/• farina 00: 25 kg × €\d+,\d{2}\/kg = €[\d.]+,\d{2}/);
+    expect(summary).toMatch(/Totale: €[\d.]+,\d{2}/);
+    expect(summary).toContain('non c\'è una bozza');
+    expect(confirmOf(out)?.text).toBe('Invia ordine');
+    note(`T7: riepilogo = ${summary.split('\n').slice(0, 4).join(' | ')}`);
+
+    // Prima del tap al fornitore non arriva nulla; un «ok» scritto non invia.
+    expect(textOf(await say(request, 'ok'))).toContain('tocca il pulsante «Invia ordine»');
+    await sp.reload();
+    await expect(received).toHaveCount(before);
+
+    const confirm = confirmOf(out)!.callback_data;
+    const done = textOf(await tap(request, confirm));
+    expect(done).toContain(`Ordine inviato a ${LINKED} su BakeryOs (inviato)`);
+    expect(done).toContain('• Burro 82% m.g.: 5 kg');
+    expect(done).toContain('• farina 00: 25 kg');
+
+    // Sul sito del fornitore: un ordine in attesa in più, con le sue voci.
+    await sp.reload();
+    await expect(received).toHaveCount(before + 1);
+    await received.first().getByRole('link', { name: /Apri/ }).click();
+    await sp.waitForURL(/\/supplier\/orders\/[0-9a-f-]{36}/);
+    const supplierOrderUrl = new URL(sp.url()).pathname;
+    await expect(sp.getByText('Burro 82% m.g.').filter({ visible: true }).first()).toBeVisible();
+    await expect(sp.getByText('farina 00').filter({ visible: true }).first()).toBeVisible();
+    await expect(sp.getByText('Totale ordine').filter({ visible: true }).first()).toBeVisible();
+    await snap(sp, 'T7-fornitore-ordine-ricevuto');
+
+    // Secondo tap: la ricevuta originale, nessun secondo ordine.
+    expect(textOf(await tap(request, confirm))).toContain('Già fatto, non lo ripeto');
+    await sp.goto('/supplier/orders?stato=in_attesa');
+    await expect(received).toHaveCount(before + 1);
+
+    // Lato pasticceria: l'ordine è fra quelli ai collegati e nello stato ordini in chat.
+    expect(textOf(await say(request, 'A che punto sono gli ordini?'))).toContain(`${LINKED} · su BakeryOs · inviato`);
+    await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
+    await page.goto('/marketplace/orders');
+    await expect(page.locator('table tbody tr', { hasText: LINKED! }).filter({ hasText: 'Inviato' })).toHaveCount(1);
+    await snap(page, 'T7-pasticceria-ordine-inviato');
+
+    // Finché il fornitore non lo accetta si annulla dalla chat, sempre con conferma.
+    const cancel = await say(request, `Annulla l'ordine a ${LINKED}`);
+    expect(textOf(cancel)).toContain(`Annullare l'ordine a ${LINKED} su BakeryOs (inviato)`);
+    await sp.goto(supplierOrderUrl);
+    await expect(sp.getByText('Annullato', { exact: true }).filter({ visible: true })).toHaveCount(0);
+    expect(textOf(await tap(request, confirmOf(cancel)!.callback_data))).toContain('annullato');
+    await sp.reload();
+    await expect(sp.getByText('Annullato', { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    await snap(sp, 'T7-fornitore-ordine-annullato');
+    await sp.goto('/supplier/orders?stato=in_attesa');
+    await expect(received).toHaveCount(before);
+    await supplierSide.close();
   });
 });

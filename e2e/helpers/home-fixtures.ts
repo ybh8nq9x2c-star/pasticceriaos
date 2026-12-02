@@ -145,7 +145,20 @@ export function telegramHomeWorld(orgId: string, ownerEmail: string): Catalog & 
   const supplierName = one(`select name from suppliers where organization_id = '${orgId}' order by created_at limit 1`) || 'Molino Verdi';
   const catalog = ensureCatalog(orgId, ownerId, supplierName);
   clearTodayPlan(orgId);
+  freshChatWindow(orgId);
   return { orgId, ...catalog };
+}
+
+/**
+ * Il canale accetta 20 messaggi al minuto per mittente. Le spec parlano alla stessa chat di prova una
+ * dopo l'altra, in pochi secondi: chi comincia un blocco sposta indietro di due minuti TUTTI gli eventi
+ * della chat (ordine, deduplica e storico restano intatti), così il limite conta solo i propri messaggi.
+ * Senza, il vocale di 87·H2 arrivava ventiduesimo nel minuto e riceveva «aspetta» invece della lettura.
+ */
+export function freshChatWindow(orgId: string): void {
+  if (!/^[0-9a-f-]{36}$/.test(orgId)) throw new Error('fixture: organizzazione non valida');
+  db(`update whatsapp_events set created_at = created_at - interval '2 minutes'
+      where link_id in (select id from whatsapp_links where organization_id = '${orgId}')`);
 }
 
 export function clearTodayPlan(orgId: string): void {

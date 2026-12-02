@@ -113,7 +113,8 @@ export function findMentions<T extends Ref>(tokens: readonly Token[], refs: read
       if (chosen.hit.matched === chosen.parts.length && after?.kind === 'word' && QUALIFIER_LEAD.has(after.norm) && !skip.has(chosen.hit.end)) {
         const next = tokens[chosen.hit.end + 1];
         if (after.norm.startsWith('integral')) qualifier = after.raw;
-        else if (next?.kind === 'word' && !STOPWORDS.has(next.norm)) {
+        // «burro al Caseificio Alpi»: ciò che segue è un fornitore (o una data) già riconosciuto, non una caratteristica.
+        else if (next?.kind === 'word' && !STOPWORDS.has(next.norm) && !skip.has(chosen.hit.end + 1)) {
           // «senza zucchero», «alla crema»: una caratteristica che il nome a catalogo non ha.
           const longer = parts.some((p) => p.ref !== chosen!.ref && p.parts.length > chosen!.parts.length &&
             matchAt(tokens, i, p.parts, skip)?.matched === p.parts.length);

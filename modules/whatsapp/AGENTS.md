@@ -42,7 +42,8 @@
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
 | `interpret.ts`, `frames.ts` | Dal testo all'intenzione (a regole); `Frame` = proposta ancora correggibile |
 | `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo |
-| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 35 azioni; un file per dominio |
+| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 36 azioni; un file per dominio |
+| `shared-order.ts`, `handlers/shared-orders.ts` | Ordine a un fornitore **collegato a BakeryOs** dal suo catalogo condiviso (vedi sotto) |
 | `engine.ts` | Un messaggio in ingresso: identità, deduplica, lettura, proposta, conferma, ricevuta |
 | `repository.ts` | Tabelle del canale (service role): collegamenti, eventi, proposte, misure |
 | `render.ts` | Testi e pulsanti (`p:<proposta>:<revisione>:<verbo>`) |
@@ -57,6 +58,31 @@ rilegge. La home («Oggi») già aperta si aggiorna da sola quando cambia l'impr
 ordini o prezzi è già coperta; se tocca altro che la home mostra, va aggiunto all'impronta.
 `access.ts` (puro, testato) decide quale accesso al canale mostrare sulla home: mai un canale che in
 questo ambiente non c'è.
+
+## Ordini ai fornitori collegati a BakeryOs
+
+Un fornitore dell'anagrafica può essere «di carta» (email, portale, manuale) o **collegato a BakeryOs**
+(`lib/supplier-channel.ts`: `supplier_org_id` + connessione attiva). Il canale li tratta in due modi:
+
+- **Non collegato**: «Prepara / Ordina …» è una bozza (`orders.draft_create`), «Invia» la manda (`orders.send`).
+- **Collegato**: la stessa frase diventa `orders.shared_place` (lo decide `frames.ts` dal catalogo, non
+  l'interprete). Non c'è bozza: alla conferma l'ordine arriva al fornitore, con lo stesso servizio del sito
+  (`marketplace.placeOrder` → `place_marketplace_order`, idempotente sulla chiave della proposta).
+  `orders.draft_create` e `orders.send` su un collegato rispondono spiegando la differenza, non scrivono.
+- **Voci e prezzi sono del fornitore.** Il titolare nomina i propri ingredienti; `shared-order.ts` (puro,
+  testato) li porta sul catalogo condiviso: nome uguale, oppure **una sola** voce che contiene tutte le parole
+  dette (dichiarata nel riepilogo: «hai scritto «Burro»»). Più voci possibili, nessuna voce, unità non
+  convertibile: la riga resta fuori e il motivo viene detto; con altre righe valide il titolare sceglie
+  «Ordina il resto». Mai una scelta per somiglianza, mai una riga saltata in silenzio. Il totale si mostra
+  solo se ogni riga ha un prezzo a listino.
+- Se il fornitore cambia voce o prezzo fra riepilogo e conferma l'impronta cambia e l'ordine non parte.
+- Stato e annullo conoscono anche questi ordini (`orders.status`, `orders.cancel`): si annulla solo finché
+  il fornitore non ha accettato, come dal sito.
+- **Resta vietato** collegare un fornitore, crearne uno o cambiarne il catalogo: `orders.shared_place`
+  scrive solo `marketplace_orders` e le sue righe. Un prodotto che esiste solo nel catalogo del fornitore
+  (non fra gli ingredienti della pasticceria) dalla chat non si può nominare: si ordina dal sito.
+
+Collaudi: `__tests__/shared-order.test.ts`, `__integration__/10-ordini-collegati.itest.ts`, e2e `86` T7.
 
 ## Telegram: solo banco di prova
 

@@ -29,8 +29,11 @@ export interface IngredientRef extends Ref {
   unitPrice: number | null;
 }
 export interface SupplierRef extends Ref {
-  /** Collegato a BakeryOs: gli ordini passano dal catalogo condiviso, non da qui. */
+  /** Collegato a BakeryOs: l'ordine si fa dal SUO catalogo condiviso (`orders.shared_place`), non con una bozza. */
   connected: boolean;
+  /** Collegamento attivo e organizzazione del fornitore: valorizzati solo se `connected`. */
+  connectionId: string | null;
+  supplierOrgId: string | null;
 }
 export interface Catalog {
   recipes: RecipeRef[];
@@ -242,9 +245,14 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
           pending: { field: 'supplier', frame },
         };
       }
+      // Fornitore collegato a BakeryOs: niente bozza, l'ordine nasce dal suo catalogo condiviso.
+      const shared = catalog.suppliers.find((s) => s.id === supplierId)?.connected === true;
       return {
         type: 'write', frame: { ...frame, supplierId }, notes,
-        draft: { actionId: 'orders.draft_create', payload: { supplierId, supplierName: name(catalog, 'suppliers', supplierId), lines, expectedDate: frame.expectedDate } },
+        draft: {
+          actionId: shared ? 'orders.shared_place' : 'orders.draft_create',
+          payload: { supplierId, supplierName: name(catalog, 'suppliers', supplierId), lines, expectedDate: frame.expectedDate },
+        },
       };
     }
     case 'order_ref': {
