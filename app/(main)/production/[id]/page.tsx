@@ -19,6 +19,7 @@ import { cancelPlanAction } from '@/modules/production/actions';
 import { getPlan, getPlanPreflight } from '@/modules/production/service';
 import { isPendingConfirmation } from '@/modules/production/status';
 import type { PlanStatus } from '@/modules/production/types';
+import { excludedLabel, requirementRowState, sortRequirements } from '@/modules/reporting/requirement-state';
 import { getFinishedGoodsTheoretical, getIngredientRequirements } from '@/modules/reporting/service';
 import { CompleteProductionButton } from './CompleteProductionButton';
 import { DraftOrdersButton } from './DraftOrdersButton';
@@ -73,6 +74,7 @@ export default async function ProductionDetailPage({
   const reorderCost = shortage.some((row) => row.estimatedShortageCost !== null)
     ? shortage.reduce((sum, row) => sum + (row.estimatedShortageCost ?? 0), 0)
     : null;
+  const recipeNames = new Map(plan.items.map((item) => [item.recipeId, item.recipeName]));
   const totalPortions = plan.items.reduce((sum, item) => sum + item.totalPortions, 0);
   const movementSource = sectionSource(movements ? [
     { ...reads.movements, label: 'movimenti delle materie prime', ok: movements.ingredients !== null },
@@ -207,21 +209,47 @@ export default async function ProductionDetailPage({
             <p className="text-sm text-ink-muted">Nessun fabbisogno registrato per questo piano.</p>
           ) : (
             <ul className="divide-y divide-divider">
-              {[...shortage, ...requirements.filter((row) => row.estimatedShortage <= 0)].map((row) => {
+              {sortRequirements(requirements).map((row) => {
                 const unit = UNIT_SHORT[row.unit];
                 const missing = row.estimatedShortage > 0;
+                // 087 (D7): una riga con unità non convertibile è fuori dal totale e si dice.
+                const state = requirementRowState(row);
+                const excluded = state === 'unit_excluded' || state === 'unit_partial';
                 return (
-                  <li key={row.ingredientProductId} className="grid gap-1 break-words py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                  <li key={row.ingredientProductId} data-state={state} className="grid gap-1 break-words py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                     <div>
                       <p className="font-semibold text-ink">{row.ingredientName}</p>
                       <p className="text-xs text-ink-muted">
-                        Serve {formatQuantity(row.totalRequired)} {unit} · In casa {formatQuantity(row.currentStock)} {unit}
+                        {state === 'unit_excluded'
+                          ? `In casa ${formatQuantity(row.currentStock)} ${unit}`
+                          : `Serve ${formatQuantity(row.totalRequired)} ${unit} · In casa ${formatQuantity(row.currentStock)} ${unit}`}
                       </p>
                     </div>
-                    <p className="text-xs text-ink-muted">
-                      <strong className={missing ? 'text-primary' : 'text-success-strong'}>{missing ? 'Da fare' : FACT_LABELS.recorded}</strong>
-                      {missing ? ` · manca ${formatQuantity(row.estimatedShortage)} ${unit}` : ' · copre il fabbisogno'}
-                    </p>
+                    <div className="space-y-1 text-xs text-ink-muted">
+                      {excluded && (
+                        <div data-testid="requirement-unit-exception">
+                          <p>
+                            <strong className="text-danger">unità da correggere</strong> · {excludedLabel(state, row.excludedLines)}
+                          </p>
+                          {row.excludedRecipeIds.map((recipeId) => (
+                            <Link key={recipeId} href={`/recipes/${recipeId}/edit`}
+                              className="mr-3 inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">
+                              {row.excludedRecipeIds.length === 1
+                                ? 'Correggi la ricetta →'
+                                : `Correggi «${recipeNames.get(recipeId) ?? 'ricetta'}» →`}
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                      {state !== 'unit_excluded' && (
+                        <p>
+                          <strong className={missing ? 'text-primary' : 'text-success-strong'}>{missing ? 'Da fare' : FACT_LABELS.recorded}</strong>
+                          {missing
+                            ? ` · manca ${formatQuantity(row.estimatedShortage)} ${unit}`
+                            : excluded ? ' · copre le righe calcolate' : ' · copre il fabbisogno'}
+                        </p>
+                      )}
+                    </div>
                   </li>
                 );
               })}

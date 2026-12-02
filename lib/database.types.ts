@@ -1538,6 +1538,9 @@ export interface Database {
           supplier_id: string | null;
           supplier_name: string | null;
           supplier_email: string | null;
+          unit_incompatible: boolean;
+          excluded_lines: number;
+          excluded_recipe_ids: string[];
         };
         Relationships: [];
       };

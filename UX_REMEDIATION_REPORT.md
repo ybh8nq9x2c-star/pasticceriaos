@@ -2513,3 +2513,80 @@ in SQL e dal test unitario dell'action.
 **Residuo.** `handleCancel` nel dettaglio ordine (`app/(main)/orders/[id]/page.tsx:104`) ignora ancora l'esito di
 `cancelOrderAction`: se l'annullo fallisce per un altro motivo (ruolo, stato cambiato) la pagina non lo dice. Non è più
 il caso normale, ma resta un errore silenzioso.
+
+### D7 · il fabbisogno non conta più le unità incompatibili con fattore 1 (migration 087)
+
+**Prima.** `v_ingredient_requirements` (070) sommava `quantity × batch × coalesce(unit_conversion_factor(...), 1)`. Una
+riga ricetta con un'unità che non si converte in quella di magazzino entrava nel totale così com'era: «200 g» di uova
+tenute a pezzi diventavano «400 pz» su due infornate. Ne derivavano un «manca» falso nel dettaglio piano, una riga
+sbagliata nelle bozze d'ordine dai mancanti e un «Coperto ✓» o «Mancano N» inaffidabile in dashboard. Preflight e
+conferma quelle righe le escludono già: il fabbisogno prometteva un consumo che non sarebbe avvenuto.
+
+**Dopo.** Stessa regola dello spec `modules/production/requirements.ts`:
+- `total_required` somma solo le righe convertibili (0 se non ce ne sono); `estimated_shortage` e il suo costo seguono;
+- tre colonne nuove in coda: `unit_incompatible`, `excluded_lines`, `excluded_recipe_ids`;
+- le 16 colonne consumate restano con nome, ordine e tipo (verificato nel test); grant e `security_invoker` invariati.
+
+| Esempio del test (2 infornate) | Prima | Dopo |
+|---|---|---|
+| Uova a pezzi, ricetta 200 g | serve 400 pz, manca 400 pz | totale 0, nessun mancante, `unit_incompatible`, ricetta indicata |
+| Zucchero in g: 0,2 kg in una ricetta, 3 pz in un'altra | serve 403 g | serve 400 g, manca 300 g, una riga esclusa dichiarata |
+| Farina in kg, ricetta 500 g | serve 1 kg, manca 0,6 kg | invariato |
+
+**Nell'app.**
+- Dettaglio piano, «Fabbisogno ingredienti»: la riga esclusa compare in testa come «unità da correggere · esclusa dal
+  calcolo · Correggi la ricetta →» (link a `/recipes/<id>/edit`; con più ricette, un link per ricetta con il nome). Non
+  mostra «Serve» né «manca». Con un totale parziale dice «una riga esclusa dal calcolo» e «copre le righe calcolate».
+- Dashboard di dettaglio: con zero mancanti ma righe escluse non dice più «Coperto ✓»; dice «Da verificare» e manda al
+  piano.
+- Bozze d'ordine dai mancanti (`createDraftOrdersFromShortage`, `/orders/new?plan=`): nessuna modifica al codice. Leggono
+  `estimated_shortage > 0`, quindi la riga incompatibile non c'è più.
+- La lettura è tollerante: su un DB senza le colonne nuove l'app si comporta come prima.
+
+**Scelta dichiarata sul caso misto.** Per un ingrediente con righe in parte convertibili il mancante della quota
+calcolata è reale e resta nelle bozze d'ordine (nell'esempio, 300 g di zucchero). La quota esclusa non si può stimare:
+la riga è marcata finché la ricetta non viene corretta.
+
+**Test.**
+- SQL, `requirements_unit_incompatible.test.sql`: formula precedente documentata (400 e 403); ingrediente solo
+  incompatibile escluso e marcato; misto con la sola quota convertibile; farina invariata; bozza dai mancanti via
+  `create_purchase_order` senza la riga incompatibile; isolamento tra organizzazioni; contratto delle colonne.
+- Unitari, `modules/reporting/__tests__/requirement-state.test.ts` (4): stato della riga, ordinamento, «coperto» solo
+  senza esclusioni, etichetta.
+- e2e, nuovo test in `e2e/tests/97-f0b3-dettagli.spec.ts`: piano sintetico con una riga g → pz; il dettaglio mostra
+  «unità da correggere · esclusa dal calcolo», il link alla ricetta, niente «Serve» o «manca», nessun ordine proposto.
+
+**Verifica sullo schema dopo la catena:** nessuna funzione o vista in vigore contiene più
+`unit_conversion_factor(...), 1`. VOL-8 §8.2 punto 7 è chiuso (residuo C19/D7).
+
+### Gate (albero finale, 2026-12-02)
+
+| Gate | Esito |
+|---|---|
+| `npm run typecheck` | verde |
+| `npm run lint` | 0 errori, 35 avvisi (invariati) |
+| `npm run test` | 826 test in 90 file (erano 818 in 88: +4 action, +4 fabbisogno) |
+| `npm run build` | verde |
+| `bash scripts/db/local.sh all` | catena da zero fino alla 087 (86 file applicati, la 017 è esclusa), **37 suite** verdi |
+| `bash scripts/db/upgrade-check.sh` | base `b74f31c`, **30 migration di upgrade**, post-check e 37 suite verdi |
+| `bash scripts/e2e/local.sh all` | **118 passati, 0 falliti, 2 saltati** |
+| lockfile | invariati |
+
+Due numeri diversi da quelli attesi, entrambi in aumento:
+- **37 suite, non 35:** le due correzioni hanno ciascuna un file di test SQL nuovo.
+- **118 e2e, non 116:** D28 (annullamento della bozza) e D7 (unità da correggere nel dettaglio piano). I 2 saltati sono
+  gli stessi di prima (A8, E35).
+
+### Rollout
+
+`PRODUCTION_ROLLOUT.md` §23 (086) e §24 (087). **Entrambe prima del deploy dell'app.** Nessuna dipende dall'app: sono
+sicure con la versione oggi in produzione. Nel verso opposto, l'app nuova senza la 086 mostrerebbe a ogni conversione
+l'avviso «la bozza d'origine non è stata annullata»; senza la 087 si comporta come prima.
+
+### Residui
+
+- `handleCancel` nel dettaglio ordine ignora ancora l'esito dell'annullo (errore silenzioso se fallisce per ruolo o
+  stato cambiato).
+- La conversione bozza → ordine condiviso non ha un e2e dall'interfaccia (coperta in SQL e nei test unitari).
+- Ingrediente con righe in parte convertibili: il totale è parziale finché la ricetta non viene corretta.
+- Fuori perimetro, invariati: D0, annullamento del piano via RPC, D6+D11, D9/D10, sonda M1T-2a.

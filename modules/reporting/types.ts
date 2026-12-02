@@ -23,6 +23,11 @@ export interface IngredientRequirement {
   estimatedShortageCost: number | null;
   supplierId: string | null;
   supplierName: string | null;
+  /** 087 (D7): almeno una riga ricetta ha un'unità non convertibile ed è fuori da totalRequired. */
+  unitIncompatible: boolean;
+  excludedLines: number;
+  /** Le ricette da correggere. */
+  excludedRecipeIds: string[];
 }
 
 // ---------------------------------------------------------------------------

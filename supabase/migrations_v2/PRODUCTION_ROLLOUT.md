@@ -797,3 +797,43 @@ ordine condiviso …»; prima restava aperta in silenzio.
 (`select count(*) from purchase_orders where status = 'cancelled' and sent_at is null` deve dare 0).
 
 **Test:** `purchase_order_cancel_draft.test.sql`, con il controfattuale sul vincolo della 007.
+
+## 24. Migration 087 — il fabbisogno esclude e dichiara le unità non convertibili (review-2, D7)
+
+`087_requirements_unit_incompatible.sql` ridefinisce `v_ingredient_requirements` con `CREATE OR REPLACE VIEW`:
+- `total_required` somma solo le righe ricetta la cui unità si converte nell'unità di magazzino (prima: fattore 1);
+- tre colonne nuove in coda: `unit_incompatible`, `excluded_lines`, `excluded_recipe_ids`;
+- le 16 colonne precedenti restano con nome, ordine e tipo; grant e `security_invoker` invariati.
+
+**Quando applicarla.** **Prima del deploy** dell'app di questo ramo, insieme alla 086. Nessuna dipendenza dall'app, in
+nessuno dei due versi: l'app in produzione oggi ignora le colonne nuove (e smette subito di mostrare il fabbisogno a
+fattore 1); l'app nuova su un DB ancora alla 086 legge le colonne mancanti come «nessuna esclusione» e si comporta come
+prima.
+
+**Pre-check (read-only): cosa cambierà a schermo.**
+```sql
+-- righe ricetta con unità non convertibile nell'unità di magazzino: oggi contate con fattore 1
+select o.name as organizzazione, r.name as ricetta, ip.name as ingrediente, ri.quantity, ri.unit as unita_ricetta, ip.unit as unita_magazzino
+from recipe_ingredients ri
+join recipes r on r.id = ri.recipe_id
+join ingredient_products ip on ip.id = ri.ingredient_product_id
+join organizations o on o.id = r.organization_id
+where unit_conversion_factor(ri.unit, ip.unit) is null
+order by 1, 2, 3;
+```
+Se la query non restituisce righe, nessun numero cambia. Altrimenti, per quegli ingredienti il dettaglio piano passa da
+un fabbisogno inventato a «unità da correggere · esclusa dal calcolo».
+
+**Post-check:**
+```sql
+select count(*) from information_schema.columns
+ where table_schema = 'public' and table_name = 'v_ingredient_requirements';            -- atteso 19
+select count(*) from pg_views where schemaname = 'public'
+   and definition ~* 'unit_conversion_factor\([^)]*\)\s*,\s*\(?1';                       -- atteso 0
+```
+
+**Rollback:** `drop view public.v_ingredient_requirements;` e ricrearla dalla 070 con i suoi grant (la vista della 070 ha
+tre colonne in meno, quindi `CREATE OR REPLACE` non basta). Va fatto con l'app vecchia: quella nuova tollera l'assenza
+delle colonne.
+
+**Test:** `requirements_unit_incompatible.test.sql`.

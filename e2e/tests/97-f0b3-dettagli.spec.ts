@@ -277,3 +277,45 @@ test('F0b-3 · dettaglio responsivo, focus, tipografia e tocchi', async ({ page 
     }
   }
 });
+
+// ── D7 (087) · il fabbisogno dichiara le righe con unità non convertibile ─────
+// Una riga ricetta in grammi su un ingrediente tenuto a pezzi non entra più nel
+// totale con fattore 1: il dettaglio piano la dichiara e manda alla ricetta.
+// Fixture sintetiche dedicate, rimosse a fine test.
+test('D7 · fabbisogno: unità da correggere, esclusa dal calcolo', async ({ page }) => {
+  const org = db(`select organization_id from production_plans where id = '${completedPlan}'`);
+  const [ing, rec, plan] = db('select gen_random_uuid(), gen_random_uuid(), gen_random_uuid()').split('|');
+  db(`
+    insert into ingredient_products (id, organization_id, name, unit) values ('${ing}', '${org}', '[E2E] Uova a pezzi D7', 'pz');
+    insert into recipes (id, organization_id, name, base_portions) values ('${rec}', '${org}', '[E2E] Glassa D7', 10);
+    insert into recipe_ingredients (recipe_id, ingredient_product_id, quantity, unit) values ('${rec}', '${ing}', 200, 'g');
+    insert into production_plans (id, organization_id, plan_date, notes)
+      select '${plan}', '${org}', max(plan_date) + 7, 'Piano sintetico D7' from production_plans where organization_id = '${org}';
+    insert into production_plan_items (production_plan_id, recipe_id, batch_count, sort_order) values ('${plan}', '${rec}', 2, 0);
+  `);
+  try {
+    await page.goto(`/production/${plan}`);
+    await openDetail(page, 'plan', 'Fabbisogno ingredienti');
+    const detail = page.getByTestId('plan-block-dettaglio');
+    const row = detail.locator('li[data-state="unit_excluded"]');
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('[E2E] Uova a pezzi D7');
+    await expect(row.getByTestId('requirement-unit-exception')).toContainText('unità da correggere · esclusa dal calcolo');
+    // niente fabbisogno inventato (prima: «Serve 400 pz · manca 400 pz»)
+    await expect(row).not.toContainText('Serve');
+    await expect(row).not.toContainText('manca');
+    const fix = row.getByRole('link', { name: 'Correggi la ricetta →' });
+    await expect(fix).toHaveAttribute('href', `/recipes/${rec}/edit`);
+    expect((await fix.boundingBox())!.height, 'target touch del link').toBeGreaterThanOrEqual(44);
+    // nessun mancante → nessun ordine dai mancanti proposto
+    await expect(detail.getByRole('link', { name: /Componi l.ordine a mano/ })).toHaveCount(0);
+    await snap(page, 'D7-unita-da-correggere');
+  } finally {
+    db(`
+      delete from production_plans where id = '${plan}';
+      delete from recipes where id = '${rec}';
+      delete from inventory_levels where ingredient_product_id = '${ing}';
+      delete from ingredient_products where id = '${ing}';
+    `);
+  }
+});

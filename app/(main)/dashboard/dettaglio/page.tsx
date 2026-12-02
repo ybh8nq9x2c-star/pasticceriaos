@@ -25,6 +25,8 @@ import { getMobilePriorityTasks, type PriorityTaskKind } from '@/lib/priority-ta
 import { RecordWasteButton } from '@/components/inventory/RecordWasteButton';
 import { MobileTaskCard, type TaskTone } from '@/components/mobile/MobileTaskCard';
 import { MobileSectionHeader } from '@/components/mobile/MobileSectionHeader';
+import { FACT_LABELS } from '@/lib/fact-state';
+import { coverageSummary } from '@/modules/reporting/requirement-state';
 import {
   getDashboardSummary,
   getOpenOrders,
@@ -235,6 +237,8 @@ export default async function TodayPage() {
   // P8 (Chiusura P0): il fabbisogno è una fonte come le altre, con il suo orario di lettura.
   const requirementsRead: SourceRead = { label: 'fabbisogno del piano', ok: requirementsOk, at: new Date().toISOString() };
   const todayShortages = todayRequirements.filter((r) => r.estimatedShortage > 0);
+  // 087 (D7): righe ricetta con unità non convertibile, escluse dal calcolo → non si può dire «coperto».
+  const todayUnitToFix = coverageSummary(todayRequirements).unitToFix;
 
   const draftOrders = openOrders.filter((o) => o.status === 'draft');
   const undeliveredOrders = openOrders.filter((o) => o.status === 'sent' && o.dispatchOutcome !== 'delivered');
@@ -618,6 +622,16 @@ export default async function TodayPage() {
           <p className="text-2xl font-bold text-success-strong mt-1.5">Consumato ✓</p>
         ) : !requirementsOk ? (
           <SourceStamp source={sectionSource([requirementsRead])} retryHref="/dashboard/dettaglio" section="fabbisogno" className="mt-1.5 text-sm" />
+        ) : todayShortages.length === 0 && todayUnitToFix > 0 ? (
+          <>
+            <p className="text-2xl font-bold text-warning-strong mt-1.5">{FACT_LABELS.to_verify}</p>
+            <p className="text-xs text-ink-muted mt-1">
+              {todayUnitToFix} {todayUnitToFix === 1 ? 'ingrediente ha' : 'ingredienti hanno'} un&apos;unità da correggere: fuori dal calcolo
+            </p>
+            <Link href={`/production/${summary.todayPlan.id}`} className="inline-block mt-2 text-xs font-semibold text-primary hover:underline">
+              Apri il piano →
+            </Link>
+          </>
         ) : todayShortages.length === 0 ? (
           <>
             <p className="text-2xl font-bold text-success-strong mt-1.5">Coperto ✓</p>

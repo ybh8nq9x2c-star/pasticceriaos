@@ -114,6 +114,10 @@ export async function listIngredientRequirements(
     estimatedShortageCost: numOrNull(r.estimated_shortage_cost),
     supplierId:            r.supplier_id,
     supplierName:          r.supplier_name,
+    // 087 (D7). Tollerante: su un DB ancora alla 086 le colonne non ci sono.
+    unitIncompatible:      r.unit_incompatible === true,
+    excludedLines:         num(r.excluded_lines ?? 0),
+    excludedRecipeIds:     r.excluded_recipe_ids ?? [],
   }));
 }
 
