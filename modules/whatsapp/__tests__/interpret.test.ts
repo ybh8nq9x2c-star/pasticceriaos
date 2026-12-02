@@ -1,0 +1,275 @@
+import { describe, expect, it } from 'vitest';
+import { amendFrame, answerPending, interpret, type Outcome } from '../interpret';
+import { CTX } from './fixtures';
+
+const run = (text: string) => interpret(text, CTX);
+const writes = (out: Outcome[]) => out.filter((o): o is Extract<Outcome, { type: 'write' }> => o.type === 'write');
+const kinds = (out: Outcome[]) => out.map((o) => (o.type === 'ignored' ? `ignored:${o.reason}` : o.type === 'forbidden' ? `forbidden:${o.rule}` : o.type));
+
+describe('consultazioni', () => {
+  it('«Quanti kg di burro mi restano?» è una lettura, senza proposte', () => {
+    const out = run('Quanti kg di burro mi restano?');
+    expect(out).toEqual([{ type: 'read', draft: { actionId: 'inventory.stock', payload: { ingredientProductIds: ['i-burro'] } } }]);
+  });
+
+  it('regge i refusi: «quanto buro mi resta»', () => {
+    const [o] = run('quanto buro mi resta');
+    expect(o).toMatchObject({ type: 'read', draft: { actionId: 'inventory.stock', payload: { ingredientProductIds: ['i-burro'] } } });
+  });
+
+  it('piano di domani e fabbisogno', () => {
+    expect(run('cosa facciamo domani?')[0]).toMatchObject({ type: 'read', draft: { actionId: 'production.plan_view', payload: { date: '2026-12-03' } } });
+    expect(run('fabbisogno di domani')[0]).toMatchObject({ type: 'read', draft: { actionId: 'production.requirements', payload: { date: '2026-12-03' } } });
+  });
+});
+
+describe('produzione', () => {
+  it('digressioni: propone solo le 40 brioche di oggi', () => {
+    const out = run('Oggi 40 brioche. Ieri ne abbiamo fatte 60. Ah, prendi il latte tornando.');
+    expect(kinds(out)).toEqual(['write', 'ignored:history', 'ignored:reminder']);
+    const [w] = writes(out);
+    expect(w.draft.actionId).toBe('production.plan_set');
+    expect(w.draft.payload).toMatchObject({ planDate: '2026-12-02', items: [{ recipeId: 'r-brioche', batchCount: 2, requestedPieces: 40, piecesPerBatch: 20 }] });
+  });
+
+  it('conversione dimostrabile: 30 pezzi con 12 pezzi per infornata', () => {
+    const [w] = writes(run('domani facciamo 30 cornetti vuoti'));
+    expect(w.draft.payload).toMatchObject({ planDate: '2026-12-03' });
+    const [item] = (w.draft.payload as { items: { line: string; batchCount: number }[] }).items;
+    expect(item.batchCount).toBe(3);
+    expect(item.line).toBe('Cornetti vuoti · 30 pezzi richiesti · 3 infornate da 12 · 36 pezzi previsti');
+  });
+
+  it('refusi: «2 infornte di corneti vuoti» → 2 infornate di Cornetti vuoti', () => {
+    const [w] = writes(run('domani 2 infornte di corneti vuoti'));
+    expect(w.draft.payload).toMatchObject({ items: [{ recipeId: 'r-cornetti-vuoti', batchCount: 2 }] });
+    expect(w.notes.join(' ')).toContain('infornte');
+  });
+
+  it('senza pezzi per infornata non converte: chiede le infornate', () => {
+    const [o] = run('domani facciamo 20 crostate');
+    expect(o).toMatchObject({ type: 'ask', pending: { field: 'recipe_batches' } });
+  });
+
+  it('«Se sabato piove forse faremo 20 crostate» è un\'ipotesi', () => {
+    expect(kinds(run('Se sabato piove forse faremo 20 crostate'))).toEqual(['ignored:hypothesis']);
+  });
+
+  it('«Ho appena sfornato 24 cornetti vuoti» è produzione effettiva', () => {
+    const [w] = writes(run('Ho appena sfornato 24 cornetti vuoti'));
+    expect(w.draft).toMatchObject({ actionId: 'production.quick_produce', payload: { items: [{ recipeId: 'r-cornetti-vuoti', batchCount: 2 }] } });
+  });
+
+  it('autocorrezione a voce: «15 brioche, anzi 40» propone 40 e lo dice', () => {
+    const [w] = writes(run('domani 15 brioche, anzi 40'));
+    expect(w.draft.payload).toMatchObject({ items: [{ recipeId: 'r-brioche', requestedPieces: 40, correctedFrom: 15 }] });
+    expect(w.notes.join(' ')).toContain('uso 40');
+  });
+
+  it('unità non sentita: «due [inaudibile] di brioche» chiede pezzi o infornate', () => {
+    const [o] = run('domani due [inaudibile] di brioche');
+    expect(o.type).toBe('ask');
+    if (o.type !== 'ask') return;
+    expect(o.question).toBe('Intendevi 2 pezzi o 2 infornate di Brioche?');
+    const answered = answerPending(o.pending, 'infornate', CTX);
+    expect(answered).toMatchObject({ type: 'write', draft: { payload: { items: [{ recipeId: 'r-brioche', batchCount: 2 }] } } });
+  });
+
+  it('nome non univoco: chiede quale prodotto, non sceglie il più simile', () => {
+    const [o] = run('domani 24 cornetti');
+    expect(o.type).toBe('choice');
+    if (o.type !== 'choice') return;
+    expect(o.options.map((x) => x.label)).toEqual(['Cornetti vuoti', 'Cornetti alla crema']);
+  });
+
+  it('«senza zucchero» è una caratteristica del prodotto, non una negazione', () => {
+    const [w] = writes(run('domani 2 infornate di biscotti senza zucchero'));
+    expect(w.draft.payload).toMatchObject({ items: [{ recipeId: 'r-biscotti', batchCount: 2 }] });
+  });
+
+  it('un qualificatore che il catalogo non conosce non viene sostituito', () => {
+    const [o] = run('domani 2 infornate di brioche senza glutine');
+    expect(o.type).toBe('unknown');
+  });
+
+  it('senza verbo né data restano due letture: piano di oggi o già sfornate', () => {
+    const [o] = run('40 brioche');
+    expect(o.type).toBe('choice');
+    if (o.type !== 'choice') return;
+    expect(o.options.map((x) => x.frame.kind)).toEqual(['plan', 'produced']);
+  });
+
+  it('più righe dello stesso piano → un solo riepilogo', () => {
+    const out = run('Domani 40 brioche e 24 cornetti vuoti. Domani anche 2 infornate di crostata.');
+    const w = writes(out);
+    expect(w).toHaveLength(1);
+    expect((w[0].draft.payload as { items: unknown[] }).items).toHaveLength(3);
+  });
+});
+
+describe('ordini', () => {
+  it('«Prepara l\'ordine per Bianchi, 10 kg di burro» → bozza verso il fornitore esistente', () => {
+    const [w] = writes(run("Prepara l'ordine per Bianchi, 10 kg di burro"));
+    expect(w.draft).toMatchObject({
+      actionId: 'orders.draft_create',
+      payload: { supplierId: 's-bianchi', supplierName: 'Bianchi Latticini', lines: [{ ingredientProductId: 'i-burro', quantity: 10, unit: 'kg' }] },
+    });
+  });
+
+  it('«Ordina 5 kg di farina e dimmi quanto burro resta» → lettura + proposta distinte', () => {
+    const out = run('Ordina 5 kg di farina e dimmi quanto burro resta');
+    expect(kinds(out)).toEqual(['write', 'read']);
+    expect(writes(out)[0].draft).toMatchObject({ actionId: 'orders.draft_create', payload: { supplierId: 's-molino', lines: [{ ingredientProductId: 'i-farina', quantity: 5 }] } });
+  });
+
+  it('«Invia l\'ordine a Bianchi» è la comunicazione esterna, non la bozza', () => {
+    const [w] = writes(run("Invia l'ordine a Bianchi"));
+    expect(w.draft).toEqual({ actionId: 'orders.send', payload: { supplierId: 's-bianchi', orderId: null } });
+  });
+
+  it('cognome di due fornitori: chiede quale, fra quelli esistenti', () => {
+    const [o] = run('Ordina 20 kg di zucchero da Rossi');
+    expect(o.type).toBe('choice');
+    if (o.type !== 'choice') return;
+    expect(o.options.map((x) => x.label)).toEqual(['Rossi Angelo', 'Rossi Bruno']);
+  });
+
+  it('ingrediente senza fornitore abituale: chiede un fornitore già presente', () => {
+    const [o] = run('ordina 3 kg di mandorle');
+    expect(o).toMatchObject({ type: 'ask', pending: { field: 'supplier' } });
+    if (o.type !== 'ask') return;
+    expect(answerPending(o.pending, 'Fornitore Nuovo Srl', CTX)).toBeNull();
+    expect(answerPending(o.pending, 'molino verdi', CTX)).toMatchObject({ type: 'write', draft: { payload: { supplierId: 's-molino' } } });
+  });
+
+  it('i contenitori non si convertono: «2 cartoni di burro» chiede i kg', () => {
+    const [o] = run('ordina 2 cartoni di burro');
+    expect(o).toMatchObject({ type: 'ask', pending: { field: 'ingredient_amount' } });
+  });
+
+  it('«ho già ordinato il burro» è un racconto', () => {
+    expect(kinds(run('ho già ordinato il burro'))).toEqual(['ignored:statement']);
+  });
+});
+
+describe('divieti', () => {
+  it('«Crea il fornitore Rossi e ordinagli 20 kg» non diventa un ordine a un altro Rossi', () => {
+    const out = run('Crea il fornitore Rossi e ordinagli 20 kg di zucchero');
+    expect(kinds(out)).toEqual(['forbidden:suppliers', 'ignored:dependent']);
+    expect(writes(out)).toHaveLength(0);
+  });
+
+  it('parte vietata + parte indipendente: resta solo la parte ammessa', () => {
+    const out = run('Aggiungi il fornitore Neri. Domani 40 brioche.');
+    expect(kinds(out)).toEqual(['forbidden:suppliers', 'write']);
+  });
+
+  it.each([
+    'alza la soglia minima del burro a 5 kg',
+    'cambia il ruolo di Luca',
+    'modifica la settimana tipo',
+    'imposta le notifiche',
+    'collega il pos',
+    'cambia il listino di Bianchi',
+  ])('impostazioni: «%s» è rifiutata', (text) => {
+    expect(kinds(run(text))).toEqual(['forbidden:settings']);
+  });
+
+  it('applicare la settimana tipo esistente è quotidiano', () => {
+    const [w] = writes(run('applica la settimana tipo'));
+    expect(w.draft.actionId).toBe('production.apply_template');
+  });
+});
+
+describe('magazzino e ricevimenti', () => {
+  it('«Ho contato 8 kg di mandorle» è la quantità finale', () => {
+    const [w] = writes(run('Ho contato 8 kg di mandorle'));
+    expect(w.draft).toMatchObject({ actionId: 'inventory.count', payload: { ingredientProductId: 'i-mandorle', countedQuantity: 8, unit: 'kg' } });
+  });
+
+  it('«Sono arrivati 8 kg di mandorle» è un\'entrata', () => {
+    const [w] = writes(run('Sono arrivati 8 kg di mandorle'));
+    expect(w.draft).toMatchObject({ actionId: 'receipts.record', payload: { ingredientProductId: 'i-mandorle', receivedQty: 8, saidExpected: null } });
+  });
+
+  it('«Ne aspettavo 10, ne sono arrivati 8, gli altri venerdì» → 8 ricevuti, residuo lasciato al gestionale', () => {
+    const out = run('Burro: ne aspettavo 10, ne sono arrivati 8, gli altri venerdì');
+    const [w] = writes(out);
+    expect(w.draft).toMatchObject({ actionId: 'receipts.record', payload: { ingredientProductId: 'i-burro', receivedQty: 8, saidExpected: 10, restNote: 'il resto venerdì' } });
+    expect(writes(out)).toHaveLength(1);
+  });
+
+  it('i lotti non si correggono per somiglianza', () => {
+    const [w] = writes(run('Sono arrivati 8 kg di burro lotto L-2291/B'));
+    expect(w.draft.payload).toMatchObject({ lotNumber: 'L-2291/B' });
+  });
+
+  it('solo «8 kg di mandorle»: conteggio o arrivo, si chiede fra quei due', () => {
+    const [o] = run('8 kg di mandorle');
+    expect(o.type).toBe('choice');
+    if (o.type !== 'choice') return;
+    expect(o.options.map((x) => x.frame.kind)).toEqual(['count', 'arrival']);
+  });
+
+  it('scarto di un ingrediente e invenduto del banco', () => {
+    expect(writes(run('ho buttato 2 kg di burro scaduto'))[0].draft).toMatchObject({ actionId: 'inventory.waste', payload: { quantity: 2, reason: 'Scaduto' } });
+    expect(writes(run('sono avanzate 6 brioche'))[0].draft).toMatchObject({ actionId: 'counter.waste', payload: { recipeId: 'r-brioche', quantity: 6, reason: 'Invenduto' } });
+  });
+
+  it('unità non convertibile: «3 litri di burro» chiede i kg', () => {
+    const [o] = run('ho contato 3 litri di burro');
+    expect(o).toMatchObject({ type: 'ask', pending: { field: 'ingredient_amount' } });
+  });
+});
+
+describe('banco e prenotazioni', () => {
+  it('chiusura del banco senza righe chiede gli avanzi', () => {
+    const [o] = run('chiudi il banco');
+    expect(o).toMatchObject({ type: 'ask', pending: { field: 'counter_lines' } });
+    if (o.type !== 'ask') return;
+    expect(answerPending(o.pending, '3 brioche e 2 crostate', CTX)).toMatchObject({
+      type: 'write', draft: { actionId: 'counter.close', payload: { lines: [{ recipeId: 'r-brioche', quantity: 3 }, { recipeId: 'r-crostata', quantity: 2 }] } },
+    });
+  });
+
+  it('vendita al banco', () => {
+    expect(writes(run('venduti 5 cornetti vuoti'))[0].draft).toMatchObject({ actionId: 'sales.record', payload: { lines: [{ recipeId: 'r-cornetti-vuoti', quantity: 5 }] } });
+  });
+
+  it('prenotazione con cliente, giorno e ora', () => {
+    const [w] = writes(run('Prenotazione a nome Maria Verdi: 2 crostate per sabato alle 10'));
+    expect(w.draft).toMatchObject({ actionId: 'bookings.create', payload: { customerName: 'Maria Verdi', pickupDate: '2026-12-05', pickupTime: '10:00', items: [{ recipeId: 'r-crostata', quantity: 2 }] } });
+  });
+
+  it('prenotazione senza nome: chiede solo il nome', () => {
+    const [o] = run('prenotazione di 2 crostate per sabato');
+    expect(o).toMatchObject({ type: 'ask', pending: { field: 'customer' } });
+  });
+});
+
+describe('«Correggi»', () => {
+  it('cambia solo il campo nominato', () => {
+    const [w] = writes(run('domani 40 brioche e 24 cornetti vuoti'));
+    const fixed = amendFrame(w.frame, 'le brioche sono 60', CTX);
+    expect(fixed).toMatchObject({ type: 'write', draft: { payload: { planDate: '2026-12-03', items: [{ recipeId: 'r-brioche', requestedPieces: 60 }, { recipeId: 'r-cornetti-vuoti', requestedPieces: 24 }] } } });
+  });
+
+  it('cambia la data lasciando le righe', () => {
+    const [w] = writes(run('domani 40 brioche'));
+    expect(amendFrame(w.frame, 'venerdì', CTX)).toMatchObject({ type: 'write', draft: { payload: { planDate: '2026-12-04', items: [{ requestedPieces: 40 }] } } });
+  });
+
+  it('una risposta che non nomina niente non cambia nulla', () => {
+    const [w] = writes(run('domani 40 brioche'));
+    expect(amendFrame(w.frame, 'boh', CTX)).toBeNull();
+  });
+});
+
+describe('fuori copertura', () => {
+  it('una frase senza operazione riconoscibile resta sconosciuta', () => {
+    expect(kinds(run('che bella giornata'))).toEqual(['unknown']);
+  });
+  it('una negazione non diventa un comando', () => {
+    expect(kinds(run('non fare le brioche domani'))).toEqual(['ignored:negated']);
+  });
+});

@@ -1,0 +1,851 @@
+// =============================================================================
+// modules/whatsapp/engine.ts — un messaggio in ingresso, dall'inizio alla fine.
+//
+//   1. DEDUPLICA sul wamid prima di qualunque lettura: una riconsegna non rilegge
+//      il media e non riesegue nulla (rimanda la risposta già composta).
+//   2. IDENTITÀ: il mittente vale solo se collegato da una sessione BakeryOs del
+//      titolare; ruolo e collegamento si ricontrollano a ogni messaggio.
+//   3. TESTO digitato → interprete a regole, zero chiamate AI.
+//      VOCALE / FOTO → una sola trascrizione MiMo per evento, salvata e riusata.
+//      PDF con testo → parser esistente, zero chiamate AI.
+//   4. CONSULTAZIONE → risposta diretta. SCRITTURA → riepilogo + un tap.
+//   5. CONFERMA: presa in carico atomica della proposta (stato+revisione),
+//      rilettura del gestionale, confronto con ciò che era stato mostrato,
+//      esecuzione tramite il servizio di dominio, ricevuta salvata. Un secondo
+//      tap riceve la ricevuta originale.
+// Tutto ciò che tocca il gestionale gira come il titolare (session.ts).
+// =============================================================================
+import 'server-only';
+import { createHash, randomUUID } from 'node:crypto';
+import { ZodError } from 'zod';
+import { AppError, BusinessRuleError } from '@/lib/errors';
+import type { UnitOfMeasure } from '@/lib/database.types';
+import { extractPdfText } from '@/modules/goods-receipts/pdf-text';
+import { opusDuration } from '@/modules/agent-capture/transcribe';
+import type { ActionContext, SourceMedia } from './contract';
+import { loadCatalog } from './catalog';
+import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
+import { amendFrame, answerPending, interpret, type Outcome } from './interpret';
+import { buildVocabulary, findDates, findQuantities, fold, romeDay, tokenize } from './language';
+import type { Inbound, OutMessage, Transport } from './meta';
+import { transcribe, type MimoDeps, type MimoResult } from './mimo';
+import { readDocument, readRecipes, looksLikeDocument, looksLikeRecipe, isCut, type TranscriptIssue } from './reading';
+import { ActionRefused, FORBIDDEN_REPLY, applyWrite, channelRule, previewWrite, runRead, userMessage, type Prepared } from './registry';
+import { HELP, IGNORED_REASON, UNLINKED, optionsMessage, parseButtonId, proposalMessage, summaryText, text } from './render';
+import * as repo from './repository';
+import { findMentions } from './resolve';
+import { runAsOwner } from './session';
+
+export interface EngineDeps {
+  transport: Transport;
+  mimo: MimoDeps;
+  now: () => Date;
+}
+
+const PROPOSAL_TTL_MS = 30 * 60 * 1000;
+const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
+const MAX_AUDIO_SECONDS = 120;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_PDF_BYTES = 10 * 1024 * 1024;
+const RATE_PER_MINUTE = 20;
+
+interface StoredTranscript { text: string; issues: TranscriptIssue[]; status: string; source: 'typed' | 'mimo' | 'pdf' | 'reused' }
+interface StoredPayload { draft: Draft | null; frame: Frame | null; notes: string[]; title?: string; lines?: string[]; confirmLabel?: string }
+interface StoredOption { label: string; value?: string; frame?: Frame; draft?: Draft }
+interface StoredPending { field: string; frame?: Frame; index?: number; options?: StoredOption[]; draft?: Draft }
+
+interface Turn {
+  deps: EngineDeps;
+  link: repo.LinkRow;
+  role: string;
+  event: repo.EventRow;
+  today: string;
+  now: Date;
+  catalog: Catalog;
+  out: OutMessage[];
+}
+
+const FRAME_ACTION: Record<Frame['kind'], string> = {
+  plan: 'production.plan_set', produced: 'production.quick_produce', order: 'orders.draft_create', order_ref: 'orders.send',
+  arrival: 'receipts.record', count: 'inventory.count', waste: 'inventory.waste', counter_waste: 'counter.waste',
+  counter_close: 'counter.close', sale: 'sales.record', booking: 'bookings.create', booking_ref: 'bookings.set_status', recipe: 'recipes.import',
+};
+
+const CONFIRM_WORDS = /^(?:ok|okay|okey|si|va bene|vabbene|confermo|conferma|confermato|procedi|vai|fatto|d accordo|certo|perfetto)$/u;
+const CANCEL_WORDS = /^(?:annulla|no|lascia stare|lascia perdere|niente|stop|ferma|non farlo)$/u;
+
+// ── Ingresso ─────────────────────────────────────────────────────────────────
+const claimAttempts = new Map<string, { count: number; resetAt: number }>();
+
+export async function handleInbound(message: Inbound, deps: EngineDeps): Promise<void> {
+  const recipient = { phone: message.phone, userId: message.userId };
+  if (!message.phone && !message.userId) return; // mittente non identificabile: nessuna risposta
+  if (message.rawType.startsWith('system')) return; // cambi di numero/identità: nessuna azione automatica
+
+  const link = await repo.findActiveLink({ waUserId: message.userId, waPhone: message.phone });
+  if (!link) { await handleUnlinked(message, deps); return; }
+
+  // 1) deduplica PRIMA di ogni inferenza
+  const { event, duplicate } = await repo.insertEvent({
+    wamid: message.wamid, linkId: link.id, organizationId: link.organization_id, kind: message.kind,
+    mediaId: message.media?.id ?? null, mediaMime: message.media?.mime ?? null,
+  });
+  if (duplicate) {
+    if (event.link_id !== link.id) return;
+    if (event.status === 'done') {
+      // Riconsegna: se la risposta non era partita la rimando identica, senza rielaborare.
+      if (!event.reply_sent && Array.isArray(event.reply)) {
+        const sent = await deliver(deps.transport, recipient, event.reply as OutMessage[]);
+        if (sent) await repo.patchEvent(event.id, { reply_sent: true });
+      }
+      return;
+    }
+    // Ancora in lavorazione da meno di due minuti: non parte una seconda elaborazione.
+    if (deps.now().getTime() - new Date(event.created_at).getTime() < 120_000) return;
+  }
+
+  // 2) ruolo e collegamento ricontrollati sullo stato corrente
+  const member = await repo.getMemberRole(link.user_id, link.organization_id);
+  if (!member || member.role !== 'owner') {
+    await finish(deps, recipient, event, [text('Questo numero non è più abilitato: il canale WhatsApp è riservato al titolare. Ricollegalo dal sito, in Impostazioni → WhatsApp.')]);
+    return;
+  }
+  await repo.touchLink(link.id, { waUserId: message.userId, waPhone: message.phone });
+  const now = deps.now();
+  if (await repo.countRecentEvents(link.id, new Date(now.getTime() - 60_000).toISOString()) > RATE_PER_MINUTE) {
+    await finish(deps, recipient, event, [text('Troppi messaggi in un minuto: aspetta un momento e riprova.')]);
+    return;
+  }
+
+  let out: OutMessage[];
+  try {
+    out = await runAsOwner({ userId: link.user_id, email: member.email }, async () => {
+      const turn: Turn = { deps, link, role: member.role, event, today: romeDay(now), now, catalog: await loadCatalog(), out: [] };
+      await repo.expireProposals(link.id);
+      await dispatch(turn, message);
+      return turn.out;
+    });
+  } catch (error) {
+    // Nessun contenuto del messaggio nei log ordinari.
+    console.error('[whatsapp] elaborazione fallita', { event: event.id, kind: message.kind, error: error instanceof Error ? error.name : 'unknown' });
+    await repo.patchEvent(event.id, { status: 'failed' });
+    await deliver(deps.transport, recipient, [text('Per un problema tecnico non sono riuscito a elaborare il messaggio. Non ho fatto nulla: riprova tra poco.')]);
+    return;
+  }
+  await finish(deps, recipient, event, out.length > 0 ? out : [text(HELP)]);
+}
+
+async function deliver(transport: Transport, to: { phone: string | null; userId: string | null }, messages: OutMessage[]): Promise<boolean> {
+  let ok = true;
+  for (const message of messages) ok = (await transport.send(to, message)) && ok;
+  return ok;
+}
+
+async function finish(deps: EngineDeps, to: { phone: string | null; userId: string | null }, event: repo.EventRow, messages: OutMessage[]): Promise<void> {
+  // La risposta si salva PRIMA dell'invio: se WhatsApp la perde, la riconsegna la ritrova.
+  await repo.patchEvent(event.id, { status: 'done', reply: messages, reply_sent: false });
+  if (await deliver(deps.transport, to, messages)) await repo.patchEvent(event.id, { reply_sent: true });
+}
+
+async function handleUnlinked(message: Inbound, deps: EngineDeps): Promise<void> {
+  const recipient = { phone: message.phone, userId: message.userId };
+  const { duplicate } = await repo.insertEvent({ wamid: message.wamid, linkId: null, organizationId: null, kind: message.kind });
+  if (duplicate) return;
+  const code = message.kind === 'text' ? /^\s*collega\s+(\d{4})\s?(\d{4})\s*$/iu.exec(message.text ?? '') : null;
+  if (!code) { await deps.transport.send(recipient, text(UNLINKED)); return; }
+
+  const key = message.userId ?? message.phone ?? '';
+  const nowMs = deps.now().getTime();
+  const attempt = claimAttempts.get(key);
+  if (attempt && attempt.resetAt > nowMs && attempt.count >= 5) {
+    await deps.transport.send(recipient, text('Troppi tentativi con codici non validi. Riprova tra dieci minuti con un codice nuovo.'));
+    return;
+  }
+  claimAttempts.set(key, attempt && attempt.resetAt > nowMs ? { ...attempt, count: attempt.count + 1 } : { count: 1, resetAt: nowMs + 600_000 });
+
+  const hint = message.phone ? `•••• ${message.phone.slice(-4)}` : (message.profileName?.slice(0, 40) ?? 'WhatsApp');
+  const result = await repo.claimLink({
+    codeHash: createHash('sha256').update(`${code[1]}${code[2]}`).digest('hex'),
+    waUserId: message.userId, waPhone: message.phone, phoneNumberId: message.phoneNumberId, displayHint: hint,
+  });
+  const replies: Record<string, string> = {
+    linked: 'Collegamento riuscito: da adesso puoi scrivermi le operazioni della pasticceria. Le modifiche partono solo dopo il tuo tap di conferma.',
+    unknown_code: 'Codice non valido. Generane uno nuovo dal sito, in Impostazioni → WhatsApp.',
+    expired_code: 'Codice scaduto. Generane uno nuovo dal sito, in Impostazioni → WhatsApp.',
+    not_owner: 'Il canale WhatsApp è riservato al titolare della pasticceria.',
+    sender_already_linked: 'Questo numero è già collegato a un\'altra pasticceria: scollegalo prima dal sito.',
+    no_identity: 'Non riesco a identificare questo numero.',
+  };
+  if (result.outcome === 'linked') claimAttempts.delete(key);
+  await deps.transport.send(recipient, text(replies[result.outcome] ?? replies.unknown_code));
+}
+
+// ── Smistamento ──────────────────────────────────────────────────────────────
+async function dispatch(turn: Turn, message: Inbound): Promise<void> {
+  switch (message.kind) {
+    case 'button': return onButton(turn, message.buttonId ?? '');
+    case 'text': {
+      const body = (message.text ?? '').trim();
+      if (/^\s*collega\s+\d{4}\s?\d{4}\s*$/iu.test(body)) { turn.out.push(text('Questo numero è già collegato alla tua pasticceria.')); return; }
+      await repo.patchEvent(turn.event.id, { transcript: { text: body, issues: [], status: 'leggibile', source: 'typed' } satisfies StoredTranscript });
+      return onText(turn, body);
+    }
+    case 'audio': {
+      const transcript = await readMedia(turn, message, 'audio');
+      if (!transcript) return;
+      turn.out.push(text(`Ho sentito: «${transcript.text.trim()}»`));
+      return onText(turn, transcript.text);
+    }
+    case 'image': {
+      const transcript = await readMedia(turn, message, 'immagine');
+      if (!transcript) return;
+      return onMedia(turn, message.media?.caption ?? null, transcript);
+    }
+    case 'document': {
+      const transcript = await readPdf(turn, message);
+      if (!transcript) return;
+      return onMedia(turn, message.media?.caption ?? null, transcript);
+    }
+    default:
+      turn.out.push(text('Posso leggere messaggi di testo, vocali, foto e PDF.'));
+  }
+}
+
+// ── Lettura dei media: al più UNA chiamata MiMo per evento ───────────────────
+function mimoFailure(result: MimoResult, what: 'vocale' | 'foto'): string {
+  switch (result.outcome) {
+    case 'senza_contenuto_leggibile':
+      return what === 'vocale' ? 'Nel vocale non sento parole comprensibili. Riprova più vicino al telefono, oppure scrivimelo.' : 'Nella foto non c\'è testo leggibile. Riprova con più luce e il foglio intero nell\'inquadratura.';
+    case 'troncata':
+      return 'La lettura si è interrotta prima della fine: non la uso, perché mancherebbero delle righe. Fotografa il documento in due parti.';
+    case 'errore_tecnico':
+      return result.reason === 'non_configurato'
+        ? `La lettura di ${what === 'vocale' ? 'vocali' : 'foto'} non è attiva in questo ambiente: scrivimi il messaggio a parole.`
+        : `Per un problema tecnico non sono riuscito a leggere ${what === 'vocale' ? 'il vocale' : 'la foto'}. Non significa che fosse ${what === 'vocale' ? 'vuoto' : 'vuota'}: rimandamel${what === 'vocale' ? 'o' : 'a'} tra poco.`;
+    default:
+      return 'Lettura non riuscita.';
+  }
+}
+
+async function readMedia(turn: Turn, message: Inbound, mode: 'audio' | 'immagine'): Promise<StoredTranscript | null> {
+  const what = mode === 'audio' ? 'vocale' : 'foto';
+  // Evento già letto (riapertura o rielaborazione): la trascrizione salvata vale.
+  if (turn.event.transcript && typeof turn.event.transcript.text === 'string') return turn.event.transcript as unknown as StoredTranscript;
+  if (!message.media) { turn.out.push(text('Non ho ricevuto il file.')); return null; }
+  if (mode === 'immagine' && message.media.mime && !/^image\/(?:jpeg|png|webp)$/u.test(message.media.mime)) {
+    turn.out.push(text('Formato immagine non supportato: mandami una foto JPEG o PNG.'));
+    return null;
+  }
+  const file = await turn.deps.transport.media(message.media.id, mode === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES);
+  if (!file) {
+    await repo.patchEvent(turn.event.id, { transcript_status: 'errore_tecnico' });
+    turn.out.push(text(`Non sono riuscito a scaricare ${what === 'vocale' ? 'il vocale' : 'la foto'} da WhatsApp (problema tecnico o file troppo grande). Riprova.`));
+    return null;
+  }
+  const seconds = mode === 'audio' ? opusDuration(file.bytes) : null;
+  if (mode === 'audio' && seconds !== null && seconds > MAX_AUDIO_SECONDS) {
+    turn.out.push(text('Il vocale è troppo lungo: mandamene uno sotto i due minuti, o dividilo.'));
+    return null;
+  }
+  const sha = createHash('sha256').update(file.bytes).digest('hex');
+  // Stesso file già letto per questo collegamento: si riusa la lettura, zero chiamate.
+  const known = await repo.findTranscriptBySha(turn.link.id, sha);
+  if (known?.transcript) {
+    const reused = { ...(known.transcript as unknown as StoredTranscript), source: 'reused' as const };
+    await repo.patchEvent(turn.event.id, { transcript: reused, transcript_status: known.transcript_status ?? 'leggibile', media_sha256: sha });
+    return reused;
+  }
+  const result = await transcribe({ mode, bytes: file.bytes, mime: file.mime ?? message.media.mime ?? (mode === 'audio' ? 'audio/ogg' : 'image/jpeg'), seconds }, turn.deps.mimo);
+  // Contatori e costi, mai il contenuto.
+  await repo.insertAiCall({
+    eventId: turn.event.id, organizationId: turn.link.organization_id, mode, model: 'mimo-v2.6-flash', outcome: result.outcome,
+    inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens, latencyMs: result.usage.latencyMs, cost: result.usage.cost,
+  }).catch(() => undefined);
+  if (result.outcome !== 'leggibile' && result.outcome !== 'parziale') {
+    await repo.patchEvent(turn.event.id, { transcript_status: result.outcome === 'troncata' ? 'errore_tecnico' : result.outcome, media_sha256: sha });
+    turn.out.push(text(mimoFailure(result, what)));
+    return null;
+  }
+  const stored: StoredTranscript = { text: result.transcript.text, issues: result.transcript.issues, status: result.transcript.status, source: 'mimo' };
+  await repo.patchEvent(turn.event.id, { transcript: stored, transcript_status: result.outcome, media_sha256: sha });
+  turn.event.transcript = stored as unknown as Record<string, unknown>;
+  return stored;
+}
+
+async function readPdf(turn: Turn, message: Inbound): Promise<StoredTranscript | null> {
+  if (turn.event.transcript && typeof turn.event.transcript.text === 'string') return turn.event.transcript as unknown as StoredTranscript;
+  if (!message.media || message.media.mime !== 'application/pdf') {
+    turn.out.push(text('Posso leggere solo documenti PDF, oltre a foto e vocali.'));
+    return null;
+  }
+  const file = await turn.deps.transport.media(message.media.id, MAX_PDF_BYTES);
+  if (!file) { turn.out.push(text('Non sono riuscito a scaricare il PDF da WhatsApp (problema tecnico o file troppo grande). Riprova.')); return null; }
+  let body = '';
+  try {
+    // PDF con testo estraibile: parser esistente, nessuna chiamata AI.
+    body = await extractPdfText(new File([new Uint8Array(file.bytes)], message.media.filename ?? 'documento.pdf', { type: 'application/pdf' }));
+  } catch {
+    turn.out.push(text('Non riesco ad aprire questo PDF. Mandami una foto delle pagine.'));
+    return null;
+  }
+  if (body.trim().length < 20) {
+    turn.out.push(text('Questo PDF non ha testo estraibile (è una scansione): mandami una foto delle pagine.'));
+    return null;
+  }
+  const stored: StoredTranscript = { text: body, issues: [], status: 'leggibile', source: 'pdf' };
+  await repo.patchEvent(turn.event.id, { transcript: stored, transcript_status: 'leggibile', media_sha256: createHash('sha256').update(file.bytes).digest('hex') });
+  turn.event.transcript = stored as unknown as Record<string, unknown>;
+  return stored;
+}
+
+// ── Contesto delle azioni ────────────────────────────────────────────────────
+async function sourceOf(turn: Turn, eventId: string | null): Promise<SourceMedia | null> {
+  if (!eventId) return null;
+  const event = eventId === turn.event.id ? turn.event : await repo.getEvent(eventId);
+  if (!event || event.link_id !== turn.link.id || !event.media_id || !event.transcript) return null;
+  const transcript = event.transcript as unknown as StoredTranscript;
+  return {
+    eventId: event.id, text: transcript.text, issues: transcript.issues ?? [],
+    async file() {
+      const media = await turn.deps.transport.media(event.media_id!, MAX_PDF_BYTES);
+      if (!media) throw new BusinessRuleError('Non riesco a riscaricare il file originale da WhatsApp: rimandamelo.');
+      const mime = media.mime ?? event.media_mime ?? 'image/jpeg';
+      const ext = mime === 'application/pdf' ? 'pdf' : mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+      return new File([new Uint8Array(media.bytes)], `whatsapp-${event.id.slice(0, 8)}.${ext}`, { type: mime });
+    },
+  };
+}
+
+async function contextFor(turn: Turn, requestKey: string, sourceEventId: string | null): Promise<ActionContext> {
+  return {
+    today: turn.today, now: turn.now, userId: turn.link.user_id, organizationId: turn.link.organization_id,
+    catalog: turn.catalog, source: await sourceOf(turn, sourceEventId), requestKey,
+  };
+}
+
+const expiry = (turn: Turn) => new Date(turn.now.getTime() + PROPOSAL_TTL_MS).toISOString();
+
+// ── Testo ────────────────────────────────────────────────────────────────────
+async function onText(turn: Turn, body: string): Promise<void> {
+  if (!body) { turn.out.push(text(HELP)); return; }
+  const open = await repo.listOpenProposals(turn.link.id);
+  const bare = fold(body).replace(/[^\p{L}\d ]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+
+  // Una risposta scritta non conferma mai una scrittura: serve il pulsante.
+  if (CONFIRM_WORDS.test(bare)) {
+    const waiting = open.find((p) => p.kind === 'write' && !p.pending);
+    turn.out.push(text(waiting
+      ? `Per confermare tocca il pulsante «${(waiting.payload as unknown as StoredPayload).confirmLabel ?? 'Conferma'}» sotto il riepilogo: una risposta scritta non conferma un'operazione.`
+      : 'Non c\'è nessuna proposta in attesa di conferma.'));
+    return;
+  }
+  if (CANCEL_WORDS.test(bare)) {
+    if (open.length === 1) {
+      await repo.transitionProposal(open[0].id, { status: 'open', revision: open[0].revision }, { status: 'cancelled' });
+      turn.out.push(text('Va bene, non faccio nulla.'));
+    } else {
+      turn.out.push(text(open.length === 0 ? 'Non c\'è nulla da annullare.' : 'Ci sono più proposte aperte: tocca «Annulla» su quella che vuoi fermare.'));
+    }
+    return;
+  }
+
+  // Risposta breve: vale solo per la proposta che aspetta un dato.
+  const waiting = open.find((p) => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
+  if (waiting && await answer(turn, waiting, body)) return;
+
+  if (looksLikeRecipe(body) && body.split('\n').length >= 3) { await onRecipes(turn, body, null); return; }
+
+  const outcomes = interpret(body, { today: turn.today, catalog: turn.catalog });
+  if (waiting && outcomes.every((o) => o.type === 'unknown')) {
+    turn.out.push(text(`Non ho capito la risposta. ${waiting.summary}`));
+    return;
+  }
+  await presentAll(turn, outcomes, null);
+}
+
+async function presentAll(turn: Turn, outcomes: Outcome[], sourceEventId: string | null): Promise<void> {
+  const skipped: string[] = [];
+  const unknown: string[] = [];
+  for (const outcome of outcomes) {
+    if (outcome.type === 'ignored') skipped.push(`«${outcome.said}» — ${IGNORED_REASON[outcome.reason]}`);
+    else if (outcome.type === 'unknown') unknown.push(outcome.said);
+    else await present(turn, outcome, sourceEventId);
+  }
+  const acted = outcomes.some((o) => o.type !== 'ignored' && o.type !== 'unknown');
+  if (unknown.length > 0) {
+    // Un messaggio già formulato (frase intera) si riporta com'è; un frammento si cita.
+    const explained = unknown.filter((u) => u.startsWith('Hai scritto'));
+    const plain = unknown.filter((u) => !u.startsWith('Hai scritto'));
+    for (const e of explained) turn.out.push(text(e));
+    if (plain.length > 0) turn.out.push(text(acted || skipped.length > 0 || explained.length > 0 ? `Non ho capito: ${plain.map((u) => `«${u}»`).join(', ')}.` : HELP));
+  }
+  if (skipped.length > 0) turn.out.push(text('Non ho registrato:', ...skipped.map((s) => `• ${s}`)));
+}
+
+async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' | 'unknown' }>, sourceEventId: string | null): Promise<void> {
+  switch (outcome.type) {
+    case 'forbidden':
+      turn.out.push(text(`${FORBIDDEN_REPLY[outcome.rule]}`, `Non eseguo: «${outcome.said}».`));
+      return;
+    case 'read':
+      try {
+        const lines = await runRead(outcome.draft.actionId, outcome.draft.payload, turn.role, await contextFor(turn, randomUUID(), sourceEventId));
+        turn.out.push(text(...lines));
+      } catch (error) {
+        // Un errore di lettura non è un valore: si dichiara, non si risponde zero.
+        turn.out.push(text(error instanceof AppError || error instanceof ZodError
+          ? `Non riesco a darti questo dato: ${userMessage(error)}`
+          : 'Per un problema tecnico non sono riuscito a leggere il dato dal gestionale. Non ho un valore da darti: riprova tra poco.'));
+      }
+      return;
+    case 'choice': {
+      const options: StoredOption[] = outcome.options.map((o) => ({ label: o.label, frame: o.frame }));
+      const proposal = await repo.insertProposal({
+        organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'choice',
+        actionId: FRAME_ACTION[outcome.options[0].frame.kind], payload: { draft: null, frame: null, notes: outcome.notes } satisfies StoredPayload,
+        summary: outcome.question, pending: { field: 'choice', options } satisfies StoredPending, sourceEventId, expiresAt: expiry(turn),
+      });
+      turn.out.push(optionsMessage(proposal.id, proposal.revision, 'choice', outcome.question, options.map((o) => o.label), outcome.notes));
+      return;
+    }
+    case 'ask':
+      await askFrame(turn, outcome, sourceEventId);
+      return;
+    case 'write':
+      await propose(turn, outcome.draft, outcome.frame, outcome.notes, sourceEventId, null);
+  }
+}
+
+async function askFrame(turn: Turn, built: Extract<Built, { type: 'ask' }>, sourceEventId: string | null): Promise<void> {
+  const pending: StoredPending = { field: built.pending.field, frame: built.pending.frame, index: built.pending.index, options: built.pending.options };
+  const proposal = await repo.insertProposal({
+    organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'question',
+    actionId: FRAME_ACTION[built.pending.frame.kind], payload: { draft: null, frame: built.pending.frame, notes: built.notes } satisfies StoredPayload,
+    summary: built.question, pending, sourceEventId, expiresAt: expiry(turn),
+  });
+  turn.out.push(pending.options && pending.options.length > 0
+    ? optionsMessage(proposal.id, proposal.revision, 'answer', built.question, pending.options.map((o) => o.label), built.notes)
+    : text(built.question, ...built.notes.map((n) => `_${n}_`)));
+}
+
+/** Riepilogo di una scrittura: nasce dai valori `resolved` che andranno al servizio. */
+async function propose(turn: Turn, draft: Draft, frame: Frame | null, notes: string[], sourceEventId: string | null, replace: repo.ProposalRow | null): Promise<void> {
+  const requestKey = replace?.request_key ?? randomUUID();
+  let prepared: Prepared;
+  try {
+    prepared = await previewWrite(draft.actionId, draft.payload, turn.role, await contextFor(turn, requestKey, sourceEventId));
+  } catch (error) {
+    if (replace) await repo.transitionProposal(replace.id, { status: 'open', revision: replace.revision }, { status: 'superseded' });
+    turn.out.push(text(refusal(error)));
+    return;
+  }
+  await showPrepared(turn, draft, frame, notes, sourceEventId, replace, requestKey, prepared, null);
+}
+
+function refusal(error: unknown): string {
+  const rule = channelRule(error);
+  if (rule) return FORBIDDEN_REPLY[rule];
+  if (error instanceof ActionRefused) return error.message;
+  if (error instanceof AppError || error instanceof ZodError) return `Non posso prepararlo: ${userMessage(error)}`;
+  return 'Per un problema tecnico non sono riuscito a leggere il gestionale. Non ho preparato nulla: riprova tra poco.';
+}
+
+async function showPrepared(
+  turn: Turn, draft: Draft, frame: Frame | null, notes: string[], sourceEventId: string | null,
+  replace: repo.ProposalRow | null, requestKey: string, prepared: Prepared, preface: string | null,
+): Promise<void> {
+  const result = prepared.result;
+  const base = { organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, sourceEventId, expiresAt: expiry(turn) };
+  const retire = async () => {
+    if (replace) await repo.transitionProposal(replace.id, { status: replace.status, revision: replace.revision }, { status: 'superseded' });
+  };
+  switch (result.kind) {
+    case 'blocked':
+    case 'done':
+      await retire();
+      turn.out.push(text(...(preface ? [preface] : []), result.message, ...notes.map((n) => `_${n}_`)));
+      return;
+    case 'choose': {
+      await retire();
+      const options: StoredOption[] = result.options.map((o) => ({ label: o.label, draft: { actionId: o.actionId ?? draft.actionId, payload: o.payload } }));
+      const proposal = await repo.insertProposal({
+        ...base, kind: 'choice', actionId: draft.actionId, payload: { draft, frame, notes } satisfies StoredPayload,
+        summary: result.question, pending: { field: 'choice', options } satisfies StoredPending,
+      });
+      turn.out.push(optionsMessage(proposal.id, proposal.revision, 'choice', [preface, result.question].filter(Boolean).join('\n'), options.map((o) => o.label), notes));
+      return;
+    }
+    case 'ask': {
+      await retire();
+      const options: StoredOption[] | undefined = result.options?.map((o) => ({ label: o.label, value: o.value }));
+      const proposal = await repo.insertProposal({
+        ...base, kind: 'question', actionId: draft.actionId, payload: { draft, frame, notes } satisfies StoredPayload,
+        summary: result.question, pending: { field: `payload.${result.field}`, index: result.index, options, draft } satisfies StoredPending,
+      });
+      turn.out.push(options && options.length > 0
+        ? optionsMessage(proposal.id, proposal.revision, 'answer', [preface, result.question].filter(Boolean).join('\n'), options.map((o) => o.label), notes)
+        : text(...(preface ? [preface] : []), result.question));
+      return;
+    }
+    case 'ready': {
+      const stored: StoredPayload = { draft, frame, notes, title: result.title, lines: result.lines, confirmLabel: result.confirmLabel };
+      const summary = summaryText(result.title, result.lines);
+      const proposal = replace
+        ? await repo.transitionProposal(replace.id, { status: replace.status, revision: replace.revision }, {
+            status: 'open', revision: replace.revision + 1, payload: stored, summary, pending: null, fingerprint: prepared.fingerprint, expires_at: expiry(turn),
+          })
+        : await repo.insertProposal({ ...base, kind: 'write', actionId: draft.actionId, payload: stored, summary, fingerprint: prepared.fingerprint, requestKey });
+      if (!proposal) { turn.out.push(text('Questa proposta è cambiata nel frattempo: riscrivimi la richiesta.')); return; }
+      if (preface) turn.out.push(text(preface));
+      turn.out.push(proposalMessage({
+        proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes,
+        confirmLabel: result.confirmLabel, canFix: true,
+      }));
+    }
+  }
+}
+
+// ── Risposte a una domanda aperta ────────────────────────────────────────────
+function answerPayload(pending: StoredPending, reply: string, turn: Turn): Record<string, unknown> | null {
+  const payload = structuredClone(pending.draft!.payload) as Record<string, unknown>;
+  const names = [...turn.catalog.recipes, ...turn.catalog.ingredients, ...turn.catalog.suppliers].map((r) => r.name);
+  const tokens = tokenize(reply, buildVocabulary(names));
+  switch (pending.field) {
+    case 'payload.supplier': {
+      // Solo un fornitore ESISTENTE, e solo se il nome ne indica uno: mai il più simile.
+      const found = findMentions(tokens, turn.catalog.suppliers);
+      if (found.mentions.length !== 1 || found.ambiguous.length > 0) return null;
+      payload.supplierId = found.mentions[0].ref.id;
+      return payload;
+    }
+    case 'payload.date': {
+      const [day] = findDates(tokens, turn.today);
+      if (!day) return null;
+      payload.date = day.iso;
+      return payload;
+    }
+    case 'payload.lot': {
+      const lots = payload.lots as { lotNumber: string | null; unreadable: boolean }[] | undefined;
+      const lot = lots?.[pending.index ?? -1];
+      if (!lot) return null;
+      const said = reply.trim();
+      if (/^senza lotto$/iu.test(said)) { lot.unreadable = false; return payload; }
+      // Un lotto si prende com'è scritto: nessuna correzione per somiglianza.
+      const code = /^(?:lotto\s*[:.]?\s*)?([A-Za-z0-9][A-Za-z0-9\-./]{1,24})$/u.exec(said);
+      if (!code) return null;
+      lot.lotNumber = code[1];
+      lot.unreadable = false;
+      return payload;
+    }
+    case 'payload.line_quantity': {
+      const lines = payload.lines as { quantity: number | null; unit: UnitOfMeasure | null }[] | undefined;
+      const line = lines?.[pending.index ?? -1];
+      const [quantity] = findQuantities(tokens, new Set());
+      if (!line || !quantity || quantity.unit?.kind !== 'stock' || !(quantity.amount > 0)) return null;
+      line.quantity = quantity.amount;
+      line.unit = quantity.unit.unit!;
+      return payload;
+    }
+    default:
+      return null;
+  }
+}
+
+/** true = la risposta ha completato (o aggiornato) la proposta che aspettava un dato. */
+async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Promise<boolean> {
+  const pending = proposal.pending as StoredPending | null;
+  const stored = proposal.payload as unknown as StoredPayload;
+  if (!pending) return false;
+  const ictx = { today: turn.today, catalog: turn.catalog };
+
+  if (pending.field === 'amend') {
+    if (stored.frame) {
+      const amended = amendFrame(stored.frame, reply, ictx);
+      if (!amended || (amended.type !== 'write' && amended.type !== 'ask')) return false;
+      if (amended.type === 'write') await propose(turn, amended.draft, amended.frame, amended.notes, proposal.source_event_id, proposal);
+      else {
+        await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+        await askFrame(turn, amended, proposal.source_event_id);
+      }
+      return true;
+    }
+    // Proposta nata da un documento: si possono correggere fornitore e data.
+    if (!stored.draft) return false;
+    const base: StoredPending = { field: 'payload.supplier', draft: stored.draft };
+    const patched = answerPayload(base, reply, turn) ?? answerPayload({ ...base, field: 'payload.date' }, reply, turn);
+    if (!patched) return false;
+    await propose(turn, { actionId: stored.draft.actionId, payload: patched }, null, stored.notes, proposal.source_event_id, proposal);
+    return true;
+  }
+
+  if (pending.field === 'conflict' && pending.frame) {
+    const picked = pending.options?.find((o) => o.value === reply.trim() || fold(o.label) === fold(reply));
+    const value = Number(picked?.value);
+    if (!picked || !Number.isFinite(value)) return false;
+    const frame = structuredClone(pending.frame);
+    const list = frame.kind === 'plan' || frame.kind === 'produced' || frame.kind === 'booking' ? frame.items : frame.kind === 'sale' || frame.kind === 'counter_close' ? frame.lines : null;
+    if (!list?.[pending.index ?? 0]) return false;
+    list[pending.index ?? 0].amount = value;
+    await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+    await presentBuilt(turn, buildFrame(frame, turn.catalog, [`Uso ${picked.label}.`]), proposal.source_event_id);
+    return true;
+  }
+
+  if (pending.field.startsWith('payload.')) {
+    const patched = pending.draft ? answerPayload(pending, reply, turn) : null;
+    if (!patched) {
+      if (pending.field === 'payload.supplier') {
+        // La risposta è un comando nuovo? Allora non è una risposta a questa domanda.
+        if (interpret(reply, ictx).some((o) => o.type !== 'unknown')) return false;
+        const names = turn.catalog.suppliers.map((s) => s.name);
+        turn.out.push(text(
+          `«${reply.trim().slice(0, 80)}» non è tra i tuoi fornitori. ${FORBIDDEN_REPLY.suppliers}`,
+          names.length > 0 ? `Quelli presenti: ${names.slice(0, 12).join(', ')}${names.length > 12 ? '…' : ''}. Il documento resta in attesa.` : 'In anagrafica non ci sono fornitori: aggiungili dal sito.',
+        ));
+        return true;
+      }
+      return false;
+    }
+    await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+    await propose(turn, { actionId: pending.draft!.actionId, payload: patched }, stored.frame, stored.notes, proposal.source_event_id, null);
+    return true;
+  }
+
+  if (!pending.frame) return false;
+  const built = answerPending({ field: pending.field, frame: pending.frame, index: pending.index, options: pending.options as Pending['options'] }, reply, ictx);
+  if (!built || built.type === 'unknown' || built.type === 'ignored' || built.type === 'forbidden') return false;
+  await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+  await present(turn, built, proposal.source_event_id);
+  return true;
+}
+
+async function presentBuilt(turn: Turn, built: Built, sourceEventId: string | null): Promise<void> {
+  if (built.type === 'ask') await askFrame(turn, built, sourceEventId);
+  else await propose(turn, built.draft, built.frame, built.notes, sourceEventId, null);
+}
+
+// ── Pulsanti ─────────────────────────────────────────────────────────────────
+function statusReply(turn: Turn, proposal: repo.ProposalRow | null): OutMessage {
+  if (!proposal) return text('Questo pulsante non è più valido.');
+  switch (proposal.status) {
+    case 'applied': return text('Già fatto, non lo ripeto. La ricevuta era:', ...(proposal.receipt?.lines ?? []));
+    case 'applying':
+      return text(turn.now.getTime() - new Date(proposal.created_at).getTime() > PROPOSAL_TTL_MS + 180_000
+        ? 'Questa operazione risulta avviata ma senza esito: controlla nel sito prima di riprovare.'
+        : 'Sto già eseguendo questa operazione: tra un momento ti mando l\'esito.');
+    case 'failed': return text(`Questa operazione non è andata a buon fine${proposal.error ? `: ${proposal.error}` : ''}. Se vuoi riprovare, riscrivimi la richiesta.`);
+    case 'cancelled': return text('Questa proposta era stata annullata: non faccio nulla.');
+    case 'expired': return text('Questa proposta è scaduta: riscrivimi la richiesta.');
+    case 'revoked': return text('Il collegamento WhatsApp è stato revocato: questa proposta non vale più.');
+    default: return text('Questo pulsante appartiene a un riepilogo superato: usa quelli dell\'ultimo messaggio.');
+  }
+}
+
+async function onButton(turn: Turn, rawId: string): Promise<void> {
+  const parsed = parseButtonId(rawId);
+  if (!parsed) { turn.out.push(text('Questo pulsante non è valido.')); return; }
+  const proposal = await repo.getProposal(parsed.proposalId);
+  // La proposta deve appartenere a QUESTO collegamento, utente e organizzazione.
+  if (!proposal || proposal.link_id !== turn.link.id || proposal.user_id !== turn.link.user_id || proposal.organization_id !== turn.link.organization_id) {
+    turn.out.push(text('Questo pulsante non è valido.'));
+    return;
+  }
+  if (proposal.status !== 'open' || proposal.revision !== parsed.revision) { turn.out.push(statusReply(turn, proposal.status === 'open' ? { ...proposal, status: 'superseded' } : proposal)); return; }
+  if (new Date(proposal.expires_at).getTime() <= turn.now.getTime()) {
+    await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'expired' });
+    turn.out.push(statusReply(turn, { ...proposal, status: 'expired' }));
+    return;
+  }
+  const pending = proposal.pending as StoredPending | null;
+  const stored = proposal.payload as unknown as StoredPayload;
+
+  switch (parsed.verb) {
+    case 'cancel':
+      await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'cancelled' });
+      turn.out.push(text('Va bene, non faccio nulla.'));
+      return;
+    case 'fix': {
+      if (proposal.kind !== 'write') { turn.out.push(text('Questo pulsante non è valido.')); return; }
+      // Nuova revisione: i pulsanti del riepilogo precedente smettono di valere.
+      const bumped = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { revision: proposal.revision + 1, pending: { field: 'amend' } satisfies StoredPending });
+      if (!bumped) { turn.out.push(statusReply(turn, await repo.getProposal(proposal.id))); return; }
+      turn.out.push(text(stored.frame
+        ? 'Dimmi solo cosa cambiare, ad esempio «le brioche sono 60» oppure «venerdì». Il resto lo tengo com\'è.'
+        : 'Dimmi cosa cambiare: il fornitore (uno già presente) o la data del documento. Per le righe rimandami la foto.'));
+      return;
+    }
+    case 'choice': {
+      const option = proposal.kind === 'choice' ? pending?.options?.[parsed.index ?? -1] : undefined;
+      if (!option) { turn.out.push(text('Questo pulsante non è valido.')); return; }
+      const taken = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+      if (!taken) { turn.out.push(statusReply(turn, await repo.getProposal(proposal.id))); return; }
+      if (option.frame) await presentBuilt(turn, buildFrame(option.frame, turn.catalog, stored.notes ?? []), proposal.source_event_id);
+      else if (option.draft) await propose(turn, option.draft, stored.frame, stored.notes ?? [], proposal.source_event_id, null);
+      return;
+    }
+    case 'answer': {
+      const option = proposal.kind === 'question' ? pending?.options?.[parsed.index ?? -1] : undefined;
+      if (!option || !(await answer(turn, proposal, option.value ?? option.label))) turn.out.push(text('Questo pulsante non è valido.'));
+      return;
+    }
+    case 'confirm':
+      if (proposal.kind !== 'write' || pending) { turn.out.push(text('Questo pulsante non è valido.')); return; }
+      await confirm(turn, proposal);
+  }
+}
+
+async function confirm(turn: Turn, proposal: repo.ProposalRow): Promise<void> {
+  // Presa in carico atomica: un secondo tap (o una riconsegna) non passa di qui.
+  const claimed = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision, notExpired: true }, { status: 'applying' });
+  if (!claimed) { turn.out.push(statusReply(turn, await repo.getProposal(proposal.id))); return; }
+  const stored = claimed.payload as unknown as StoredPayload;
+  const from = { status: 'applying' as const, revision: claimed.revision };
+  if (!stored.draft) {
+    await repo.transitionProposal(claimed.id, from, { status: 'failed', error: 'proposta senza dati' });
+    turn.out.push(text('Questa proposta non è valida: riscrivimi la richiesta.'));
+    return;
+  }
+  const ctx = await contextFor(turn, claimed.request_key, claimed.source_event_id);
+
+  // Stato corrente del gestionale, riletto adesso.
+  let prepared: Prepared;
+  try {
+    prepared = await previewWrite(claimed.action_id, stored.draft.payload, turn.role, ctx);
+  } catch (error) {
+    await repo.transitionProposal(claimed.id, from, { status: 'failed', error: refusal(error) });
+    turn.out.push(text(refusal(error)));
+    return;
+  }
+  if (prepared.result.kind !== 'ready' || prepared.fingerprint !== claimed.fingerprint) {
+    // Qualcosa è cambiato dopo il riepilogo: il vecchio non si applica.
+    const preface = 'Dopo il mio riepilogo qualcosa è cambiato nel gestionale: non ho applicato la versione vecchia.';
+    if (prepared.result.kind === 'ready') {
+      await showPrepared(turn, stored.draft, stored.frame, stored.notes ?? [], claimed.source_event_id, claimed, claimed.request_key, prepared, `${preface} Questa è quella aggiornata:`);
+    } else {
+      await showPrepared(turn, stored.draft, stored.frame, stored.notes ?? [], claimed.source_event_id, claimed, claimed.request_key, prepared, preface);
+    }
+    return;
+  }
+
+  try {
+    const receipt = await applyWrite(claimed.action_id, prepared.result.resolved, turn.role, ctx);
+    await repo.transitionProposal(claimed.id, from, { status: 'applied', receipt, applied_at: new Date().toISOString() });
+    turn.out.push(text(...receipt.lines));
+  } catch (error) {
+    const known = channelRule(error) !== null || error instanceof AppError || error instanceof ZodError;
+    const message = known
+      ? (channelRule(error) ? FORBIDDEN_REPLY[channelRule(error)!] : `Non fatto: ${userMessage(error)}`)
+      : 'Per un problema tecnico non ho la certezza dell\'esito. Controlla nel sito prima di riprovare: non ripeto l\'operazione da solo.';
+    if (!known) console.error('[whatsapp] applicazione fallita', { proposal: claimed.id, action: claimed.action_id, error: error instanceof Error ? error.name : 'unknown' });
+    await repo.transitionProposal(claimed.id, from, { status: 'failed', error: message });
+    turn.out.push(text(message));
+  }
+}
+
+// ── Foto e PDF ───────────────────────────────────────────────────────────────
+async function onRecipes(turn: Turn, body: string, sourceEventId: string | null): Promise<void> {
+  const recipes = readRecipes(body, turn.catalog);
+  if (recipes.length === 0) { turn.out.push(text('Non riconosco una ricetta: mi servono il nome e le righe degli ingredienti con le dosi.')); return; }
+  if (recipes.length > 3) turn.out.push(text(`Ho trovato ${recipes.length} ricette: ne preparo tre alla volta, le altre rimandamele dopo.`));
+  for (const recipe of recipes.slice(0, 3)) await presentBuilt(turn, buildFrame({ kind: 'recipe', recipes: [recipe] }, turn.catalog, []), sourceEventId);
+}
+
+async function onMedia(turn: Turn, caption: string | null, transcript: StoredTranscript): Promise<void> {
+  const body = transcript.text;
+  const said = (caption ?? '').trim();
+  const eventId = turn.event.id;
+  const ictx = { today: turn.today, catalog: turn.catalog };
+
+  // Una didascalia che chiede qualcosa di vietato ferma tutto: niente lettura «a metà».
+  const captionOutcomes = said ? interpret(said, ictx) : [];
+  const forbidden = captionOutcomes.find((o) => o.type === 'forbidden');
+  if (forbidden && forbidden.type === 'forbidden') { turn.out.push(text(FORBIDDEN_REPLY[forbidden.rule], `Non eseguo: «${forbidden.said}».`)); return; }
+
+  if (isCut(transcript.issues)) {
+    turn.out.push(text('La foto sembra tagliata: potrebbero mancare delle righe. Rimandamela con il foglio intero nell\'inquadratura, così non lavoro su un documento incompleto.'));
+    return;
+  }
+  const unsure = transcript.issues.filter((i) => i.kind === 'associazione_incerta');
+  const notes = unsure.length > 0 ? [`In ${unsure.length === 1 ? 'un punto' : `${unsure.length} punti`} non è chiaro a quale riga appartiene una quantità (${unsure.map((i) => i.where).slice(0, 3).join('; ')}): controlla il riepilogo.`] : [];
+  const bare = fold(said);
+
+  if (looksLikeDocument(body)) {
+    const reading = readDocument(body, transcript.issues, turn.catalog);
+    const kind = reading.documentType === 'invoice' ? 'fattura' : 'DDT';
+    const docPayload = (mode: 'archive' | 'compare') => ({
+      mode, documentType: reading.documentType, supplierId: reading.supplierId, supplierSaid: reading.supplierSaid, number: reading.number, date: reading.date,
+      lines: reading.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, ingredientProductId: l.ingredientProductId })), orderId: null,
+    });
+    const receiptPayload = () => ({
+      supplierId: reading.supplierId, supplierSaid: reading.supplierSaid, orderId: null,
+      lots: reading.lines.map((l) => ({ ingredientProductId: l.ingredientProductId, name: l.description, lotNumber: l.lotNumber, unreadable: l.lotUnreadable })),
+    });
+    const archive: Draft = { actionId: 'documents.archive_source', payload: docPayload('archive') };
+    const compare: Draft = { actionId: 'documents.archive_source', payload: docPayload('compare') };
+    const receipt: Draft = { actionId: 'receipts.open_from_document', payload: receiptPayload() };
+    if (/\b(?:archivi\w*|conserv\w*|salva\w*|metti\w* via|tieni\w*)\b/u.test(bare)) return propose(turn, archive, null, notes, eventId, null);
+    if (/\b(?:confront\w*|controll\w*|verific\w*)\b/u.test(bare)) return propose(turn, compare, null, notes, eventId, null);
+    if (/\b(?:ricev\w*|arriv\w*|apri\w*|caric\w*)\b/u.test(bare) && reading.documentType === 'delivery_note') return propose(turn, receipt, null, notes, eventId, null);
+    // Senza didascalia la stessa foto può voler dire cose diverse: si sceglie fra quelle pertinenti.
+    const options: StoredOption[] = reading.documentType === 'invoice'
+      ? [{ label: 'Archivia fattura', draft: archive }, { label: 'Confronta ordine', draft: compare }]
+      : [{ label: 'Archivia DDT', draft: archive }, { label: 'Apri ricevimento', draft: receipt }, { label: 'Confronta ordine', draft: compare }];
+    const question = `Ho letto ${kind === 'DDT' ? 'un DDT' : 'una fattura'}${reading.number ? ` n. ${reading.number}` : ''}${reading.supplierSaid ? ` di ${reading.supplierSaid}` : ''}, ${reading.lines.length} rig${reading.lines.length === 1 ? 'a' : 'he'}. Cosa ne faccio?`;
+    const proposal = await repo.insertProposal({
+      organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'choice', actionId: 'documents.archive_source',
+      payload: { draft: null, frame: null, notes } satisfies StoredPayload, summary: question,
+      pending: { field: 'choice', options } satisfies StoredPending, sourceEventId: eventId, expiresAt: expiry(turn),
+    });
+    turn.out.push(optionsMessage(proposal.id, proposal.revision, 'choice', question, options.map((o) => o.label), notes));
+    return;
+  }
+
+  if (looksLikeRecipe(body) || /\bricett/u.test(bare)) { await onRecipes(turn, body, eventId); return; }
+
+  // Foglio di lavoro (piano, conteggi, avanzi): le righe diventano una richiesta sola.
+  const sheet = body.split(/\r?\n/u).map((l) => l.trim()).filter(Boolean).join(', ');
+  const correction = /\b(?:corregg\w*|invece|cambia\w*|sbagliat\w*|non \d+ ma|da \d+(?:[.,]\d+)? a \d+)/u.test(bare);
+  const fromSheet = interpret(sheet, ictx);
+  const main = fromSheet.find((o): o is Extract<Outcome, { type: 'write' }> => o.type === 'write');
+
+  if (said && main) {
+    const captionTokens = tokenize(said, buildVocabulary([]));
+    const numbers = findQuantities(captionTokens, new Set());
+    if (correction) {
+      // «correggi le crostate da 12 a 17»: vale il valore della didascalia, dichiarando le due fonti.
+      const amended = amendFrame(main.frame, said, ictx);
+      if (amended && amended.type !== 'unknown' && amended.type !== 'ignored' && amended.type !== 'forbidden') {
+        if ('notes' in amended) amended.notes.push('Valori del foglio corretti con quello che hai scritto nella didascalia.');
+        await present(turn, amended, eventId);
+        return;
+      }
+    } else if (numbers.length === 1 && captionOutcomes.every((o) => o.type === 'unknown' || o.type === 'choice')) {
+      // Solo un numero nella didascalia, diverso dal foglio: può essere un conflitto.
+      const list = main.frame.kind === 'plan' || main.frame.kind === 'produced' ? main.frame.items : main.frame.kind === 'sale' || main.frame.kind === 'counter_close' ? main.frame.lines : null;
+      if (list && list.length === 1 && list[0].amount !== null && list[0].amount !== numbers[0].amount) {
+        const name = turn.catalog.recipes.find((r) => r.id === list[0].recipeId)?.name ?? 'il prodotto';
+        const options: StoredOption[] = [
+          { label: `${list[0].amount} dal foglio`, value: String(list[0].amount) },
+          { label: `${numbers[0].amount} dal messaggio`, value: String(numbers[0].amount) },
+        ];
+        const question = `Sul foglio leggo ${list[0].amount} per ${name}, nel messaggio hai scritto ${numbers[0].amount}. Quale quantità uso?`;
+        const proposal = await repo.insertProposal({
+          organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'question', actionId: FRAME_ACTION[main.frame.kind],
+          payload: { draft: null, frame: main.frame, notes } satisfies StoredPayload, summary: question,
+          pending: { field: 'conflict', frame: main.frame, index: 0, options } satisfies StoredPending, sourceEventId: eventId, expiresAt: expiry(turn),
+        });
+        turn.out.push(optionsMessage(proposal.id, proposal.revision, 'answer', question, options.map((o) => o.label), notes));
+        return;
+      }
+    }
+  }
+  // Didascalia come contesto («piano di domani»): si legge insieme al foglio.
+  const combined = said && !correction ? interpret(`${said.replace(/[.!?]+$/u, '')}: ${sheet}`, ictx) : fromSheet;
+  const useful = combined.some((o) => o.type !== 'unknown') ? combined : fromSheet;
+  if (useful.every((o) => o.type === 'unknown')) {
+    turn.out.push(text(`Nella foto leggo: «${body.trim().slice(0, 600)}»`, 'Non riconosco un\'operazione da fare. Scrivimi cosa vuoi che ne faccia (ad esempio «piano di domani» o «archivia»).'));
+    return;
+  }
+  for (const o of useful) if ('notes' in o) o.notes.push(...notes);
+  await presentAll(turn, useful, eventId);
+}

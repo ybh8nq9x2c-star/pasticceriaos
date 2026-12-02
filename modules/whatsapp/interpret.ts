@@ -1,0 +1,705 @@
+// =============================================================================
+// modules/whatsapp/interpret.ts — dal testo (digitato o trascritto) alle
+// operazioni. REGOLE VERIFICABILI, nessuna chiamata AI, nessun I/O.
+//
+// Il testo viene diviso in frasi; ogni frase è letta da sola:
+//   • ipotesi («se sabato piove forse…»), confronti col passato («ieri 60»),
+//     promemoria («prendi il latte tornando») e negazioni NON diventano operazioni;
+//   • una consultazione chiara produce una lettura (nessuna conferma);
+//   • una modifica chiara produce un quadro (frames.ts) e poi una proposta;
+//   • se restano plausibili due operazioni, si chiede di scegliere fra quelle due;
+//   • le richieste su impostazioni e fornitori sono riconosciute per essere
+//     RIFIUTATE con la ragione: non esiste un quadro che le rappresenti.
+// Più righe della stessa operazione finiscono in UN quadro (una sola conferma);
+// operazioni diverse restano proposte distinte.
+// =============================================================================
+import type { UnitOfMeasure } from '@/lib/database.types';
+import {
+  buildVocabulary, findDates, findQuantities, formatQty, tokenize, words,
+  type DateMention, type Quantity, type Token,
+} from './language';
+import { findMentions, type Ambiguity, type Mention, type Ref } from './resolve';
+import {
+  buildFrame, type Built, type Catalog, type Draft, type Frame, type IngredientItem, type IngredientRef,
+  type Option, type Pending, type RecipeItem, type RecipeRef, type SaidUnit, type SupplierRef,
+} from './frames';
+
+export type Outcome =
+  | { type: 'read'; draft: Draft }
+  | Built
+  | { type: 'choice'; question: string; options: { label: string; frame: Frame }[]; notes: string[] }
+  | { type: 'forbidden'; rule: 'suppliers' | 'settings'; said: string }
+  | { type: 'ignored'; reason: 'hypothesis' | 'history' | 'reminder' | 'negated' | 'statement' | 'dependent'; said: string }
+  | { type: 'unknown'; said: string };
+
+export interface InterpretContext {
+  today: string;
+  catalog: Catalog;
+}
+
+interface Clause {
+  tokens: Token[];
+  text: string;
+  said: string;
+  dates: DateMention[];
+  recipes: Mention<RecipeRef>[];
+  recipeDoubts: Ambiguity<RecipeRef>[];
+  ingredients: Mention<IngredientRef>[];
+  ingredientDoubts: Ambiguity<IngredientRef>[];
+  suppliers: Mention<SupplierRef>[];
+  supplierDoubts: Ambiguity<SupplierRef>[];
+  quantities: Quantity[];
+  hasHole: boolean;
+  question: boolean;
+}
+
+// Verbi che aprono una nuova richiesta dopo «e»: «ordina … e dimmi …».
+const VERB_START = /^(?:dimmi|dammi|fammi|mostra\w*|ordin[ai]\w*|riordin\w*|invia\w*|manda\w*|spedisci\w*|prepar\w*|archivi\w*|conserv\w*|controll\w*|confront\w*|registr\w*|apri\w*|chiudi\w*|annulla\w*|crea\w*|aggiungi\w*|segna\w*|complet\w*|applic\w*|ricord\w*|prendi\w*|cambia\w*|modific\w*|imposta\w*|quant[oaie])$/u;
+
+function splitClauses(tokens: Token[]): Token[][] {
+  const clauses: Token[][] = [];
+  let current: Token[] = [];
+  const push = () => { if (current.some((t) => t.kind !== 'punct')) clauses.push(current); current = []; };
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t.kind === 'punct' && /[.;?!]/u.test(t.norm)) {
+      if (t.norm === '?') current.push(t);
+      push();
+      continue;
+    }
+    if (t.kind === 'word' && (t.norm === 'e' || t.norm === 'poi') && current.length > 0) {
+      const next = tokens[i + 1];
+      const after = next?.norm === 'poi' ? tokens[i + 2] : next;
+      if (after?.kind === 'word' && VERB_START.test(after.norm)) { push(); continue; }
+    }
+    current.push(t);
+  }
+  push();
+  return clauses;
+}
+
+function spans(list: { start: number; end: number }[]): Set<number> {
+  const used = new Set<number>();
+  for (const s of list) for (let i = s.start; i < s.end; i++) used.add(i);
+  return used;
+}
+
+function analyse(tokens: Token[], ctx: InterpretContext): Clause {
+  const dates = findDates(tokens, ctx.today);
+  const dateSpan = spans(dates);
+  // Fornitori prima degli ingredienti: «Bianchi» non deve diventare un prodotto.
+  const suppliers = findMentions(tokens, ctx.catalog.suppliers, dateSpan);
+  const afterSuppliers = new Set([...dateSpan, ...spans(suppliers.mentions), ...spans(suppliers.ambiguous)]);
+  const recipes = findMentions(tokens, ctx.catalog.recipes, afterSuppliers);
+  const ingredients = findMentions(tokens, ctx.catalog.ingredients, afterSuppliers);
+  // Ricetta e ingrediente sulla stessa parola: tiene il nome più lungo; a parità restano entrambi.
+  const keepRecipes = recipes.mentions.filter((r) => !ingredients.mentions.some((g) => overlap(r, g) && g.end - g.start > r.end - r.start));
+  const keepIngredients = ingredients.mentions.filter((g) => !recipes.mentions.some((r) => overlap(r, g) && r.end - r.start > g.end - g.start));
+  const used = new Set([...afterSuppliers, ...spans(keepRecipes), ...spans(keepIngredients)]);
+  const text = words(tokens);
+  return {
+    tokens, text,
+    said: tokens.map((t) => t.raw).join(' ').replace(/\s+([,.;:?!])/gu, '$1').trim(),
+    dates,
+    recipes: keepRecipes, recipeDoubts: recipes.ambiguous,
+    ingredients: keepIngredients, ingredientDoubts: ingredients.ambiguous,
+    suppliers: suppliers.mentions, supplierDoubts: suppliers.ambiguous,
+    quantities: findQuantities(tokens, used),
+    hasHole: tokens.some((t) => t.kind === 'hole'),
+    question: tokens.some((t) => t.norm === '?') || /^(?:quant[oaie]|quando|cosa|che|come|dove|quale|quali|c e|ci sono|e arrivat)\b/u.test(text),
+  };
+}
+
+function overlap(a: { start: number; end: number }, b: { start: number; end: number }) {
+  return a.start < b.end && b.start < a.end;
+}
+
+// ── Abbinamento quantità ↔ nome ──────────────────────────────────────────────
+interface Paired<T extends Ref> { mention: Mention<T>; quantity: Quantity | null; correctedFrom?: number }
+
+/** Solo articoli, preposizioni e «:» fra una quantità e il suo nome. */
+function onlyGlue(tokens: Token[], from: number, to: number): boolean {
+  for (let i = from; i < to; i++) {
+    const t = tokens[i];
+    if (t.kind === 'punct' && t.norm === ':') continue;
+    if (t.kind === 'word' && /^(?:di|del|dello|della|dei|degli|delle|d|il|lo|la|i|gli|le|l|ne)$/u.test(t.norm)) continue;
+    return false;
+  }
+  return true;
+}
+
+function pair<T extends Ref>(clause: Clause, mentions: Mention<T>[]): { pairs: Paired<T>[]; loose: Quantity[] } {
+  const free = [...clause.quantities];
+  const pairs: Paired<T>[] = mentions.map((mention) => ({ mention, quantity: null }));
+  // 1) quantità subito prima del nome: «40 brioche», «10 kg di burro»
+  for (const p of pairs) {
+    const at = free.findIndex((q) => q.end <= p.mention.start && onlyGlue(clause.tokens, q.end, p.mention.start));
+    if (at >= 0) p.quantity = free.splice(at, 1)[0];
+  }
+  // 2) quantità subito dopo: «burro 10 kg», «brioche: 40»
+  for (const p of pairs) {
+    if (p.quantity) continue;
+    const at = free.findIndex((q) => q.start >= p.mention.end && onlyGlue(clause.tokens, p.mention.end, q.start));
+    if (at >= 0) p.quantity = free.splice(at, 1)[0];
+  }
+  // 3) autocorrezione: «15 crostate, anzi 12» → vale 12, e si ricorda il 15
+  const fix = clause.tokens.findIndex((t, i) => t.norm === 'anzi' ||
+    (t.norm === 'dire' && clause.tokens[i - 1]?.norm === 'volevo') || (t.norm === 'aspetta' && clause.tokens[i - 1]?.norm === 'no'));
+  if (fix >= 0) {
+    const replacement = free.find((q) => q.start > fix);
+    const target = [...pairs].reverse().find((p) => p.quantity && p.mention.start < fix);
+    const namedAfter = pairs.some((p) => p.mention.start > fix);
+    if (replacement && target && !namedAfter) {
+      target.correctedFrom = target.quantity!.amount;
+      target.quantity = { ...replacement, unit: replacement.unit ?? target.quantity!.unit, unitHole: replacement.unitHole };
+      free.splice(free.indexOf(replacement), 1);
+    }
+  }
+  return { pairs, loose: free };
+}
+
+function recipeItem(p: Paired<RecipeRef>): RecipeItem {
+  const q = p.quantity;
+  let unit: SaidUnit = null;
+  if (q?.unitHole) unit = 'hole';
+  else if (q?.unit?.kind === 'batch') unit = 'batches';
+  else if (q?.unit?.kind === 'portion') unit = 'portions';
+  else if (q?.unit?.kind === 'container') unit = 'container';
+  else if (q?.unit?.kind === 'stock' && q.unit.unit === 'pz') unit = 'pieces';
+  else if (q?.unit?.kind === 'stock') unit = 'container'; // «2 kg di brioche»: non è un'unità di produzione
+  return {
+    recipeId: p.mention.ref.id, amount: q ? q.amount : null, unit,
+    correctedFrom: p.correctedFrom,
+    containerLabel: unit === 'container' ? (q?.raw.replace(/^[\d.,\s]+/u, '') || undefined) : undefined,
+  };
+}
+
+function ingredientItem(p: Paired<IngredientRef>): IngredientItem {
+  const q = p.quantity;
+  const stock = q?.unit?.kind === 'stock' ? q.unit.unit as UnitOfMeasure : null;
+  return {
+    ingredientId: p.mention.ref.id, amount: q ? q.amount : null, unit: stock,
+    unitHole: q?.unitHole || undefined,
+    containerLabel: q?.unit && q.unit.kind !== 'stock' ? q.raw.replace(/^[\d.,\s]+/u, '') : undefined,
+    correctedFrom: p.correctedFrom,
+  };
+}
+
+// ── Rifiuti: impostazioni e fornitori ────────────────────────────────────────
+const CHANGE = String.raw`(?:crea\w*|aggiung\w*|inserisc\w*|registr\w*|nuov[oaie]|mett\w*|modific\w*|cambi\w*|aggiorn\w*|elimin\w*|cancell\w*|disattiv\w*|attiv\w*|rinomin\w*|impost\w*|alz\w*|abbass\w*|port\w*|togli\w*|rimuov\w*|invit\w*|collega\w*|scollega\w*|gener\w*|ruot\w*|resett\w*|salv\w*|dai|dare)`;
+const SUPPLIER_WRITE = new RegExp(String.raw`\b${CHANGE}\b.*\bfornitor[ei]\b|\bfornitor[ei]\b.*\b${CHANGE}\b`, 'u');
+const SETTINGS_TOPIC = String.raw`(?:impostazion\w*|soglia|soglie|scorta minima|scorte minime|minimo|ruol[oi]|permess[oi]|utent[ei]|collaborator\w*|password|credenzial\w*|pos|cassa fiscale|registratore|notifich\w*|integrazion\w*|webhook|partita iva|ragione sociale|profilo fiscale|chiav[ei]|listino|listini|whatsapp|settimana tipo|modello ricorrente|nome della pasticceria|dati dell organizzazione)`;
+const SETTINGS_WRITE = new RegExp(String.raw`\b${CHANGE}\b.*\b${SETTINGS_TOPIC}\b|\b${SETTINGS_TOPIC}\b.*\b${CHANGE}\b`, 'u');
+
+function forbidden(clause: Clause): Outcome | null {
+  const t = clause.text;
+  if (SUPPLIER_WRITE.test(t)) return { type: 'forbidden', rule: 'suppliers', said: clause.said };
+  if (SETTINGS_WRITE.test(t)) {
+    // Applicare la settimana tipo ESISTENTE è un'operazione quotidiana, cambiarla no.
+    if (/\bsettimana tipo\b/u.test(t) && /\bapplic\w*\b/u.test(t) && !/\b(?:modific|cambi|salv|aggiorn|aggiung|togli)\w*\b/u.test(t)) return null;
+    return { type: 'forbidden', rule: 'settings', said: clause.said };
+  }
+  return null;
+}
+
+// ── Frasi che non sono operazioni ────────────────────────────────────────────
+function notAnOperation(clause: Clause): Outcome | null {
+  const t = clause.text;
+  if (/^se\b/u.test(t) || /\b(?:forse|magari|potremmo|potrei|pensavo|penserei|chissa|eventualmente|nel caso|dovessimo|sto pensando|stavo pensando)\b/u.test(t)) {
+    return { type: 'ignored', reason: 'hypothesis', said: clause.said };
+  }
+  if (/\b(?:ricordami|ricordati|ricorda di|promemoria)\b/u.test(t) || (/\b(?:prendi|compra|passa a prendere)\b/u.test(t) && /\b(?:tornando|passando|quando torni|rientrando|venendo|per casa)\b/u.test(t))) {
+    return { type: 'ignored', reason: 'reminder', said: clause.said };
+  }
+  if (clause.dates.some((d) => d.past)) return { type: 'ignored', reason: 'history', said: clause.said };
+  if (/\bnon\b/u.test(t) && !clause.question) return { type: 'ignored', reason: 'negated', said: clause.said };
+  // «ho già ordinato», «ho inviato l'ordine»: è un racconto, non un comando.
+  if (/\b(?:ho|abbiamo|avevo|avevamo|ha|hanno)\s+(?:gia\s+)?(?:ordinato|inviato|mandato|spedito|archiviato|pagato)\b/u.test(t)) {
+    return { type: 'ignored', reason: 'statement', said: clause.said };
+  }
+  return null;
+}
+
+function doubt<T extends Ref>(doubts: Ambiguity<T>[], kind: 'recipe' | 'ingredient' | 'supplier', frameFor: (ref: T) => Frame | null): Outcome | null {
+  const [first] = doubts;
+  if (!first) return null;
+  const options = first.candidates.slice(0, 3).map((ref) => ({ ref, frame: frameFor(ref) })).filter((o) => o.frame) as { ref: T; frame: Frame }[];
+  if (options.length < 2) return null;
+  const more = first.candidates.length > 3 ? ' Se è un altro, scrivimi il nome completo.' : '';
+  return {
+    type: 'choice', notes: [],
+    question: `«${first.said}»: ${kind === 'supplier' ? 'quale fornitore' : kind === 'recipe' ? 'quale prodotto' : 'quale ingrediente'} intendi?${more}`,
+    options: options.map((o) => ({ label: o.ref.name.slice(0, 20), frame: o.frame })),
+  };
+}
+
+function qualifierQuestion(clause: Clause): Outcome | null {
+  const odd = [...clause.recipes, ...clause.ingredients].find((m) => m.qualifier);
+  if (!odd) return null;
+  return {
+    type: 'unknown',
+    said: `Hai scritto «${odd.ref.name.toLowerCase()} ${odd.qualifier}», ma nel gestionale trovo solo «${odd.ref.name}». Non lo sostituisco da solo: se intendi quello, riscrivi il messaggio senza «${odd.qualifier}»; se è un prodotto diverso va prima creato dal sito.`,
+  };
+}
+
+function customerName(clause: Clause): string | null {
+  const tokens = clause.tokens;
+  const used = spans([...clause.dates, ...clause.recipes, ...clause.quantities]);
+  for (let i = 0; i < tokens.length; i++) {
+    const lead = tokens[i].norm;
+    const start =
+      (lead === 'nome' && tokens[i - 1]?.norm === 'a') ? i + 1
+        : /^(?:signor|signora|sig|sigra|cliente)$/u.test(lead) ? i + 1
+          : (lead === 'per' && tokens[i + 1]?.kind === 'word' && /^\p{Lu}/u.test(tokens[i + 1].raw) && !used.has(i + 1)) ? i + 1
+            : -1;
+    if (start < 0) continue;
+    const parts: string[] = [];
+    for (let j = start; j < tokens.length && parts.length < 3; j++) {
+      const t = tokens[j];
+      if (t.kind !== 'word' || used.has(j) || !/^\p{Lu}/u.test(t.raw)) break;
+      parts.push(t.raw);
+    }
+    if (parts.length > 0) return parts.join(' ');
+  }
+  return null;
+}
+
+function timeOf(clause: Clause): string | null {
+  const m = /\b(?:alle|ore|per le)\s+(\d{1,2})(?:[:.](\d{2}))?\b/u.exec(clause.tokens.map((t) => t.raw.toLowerCase()).join(' ').replace(/ ([:.]) /gu, '$1'));
+  if (!m) return null;
+  const hour = Number(m[1]);
+  const minute = Number(m[2] ?? 0);
+  return hour < 24 && minute < 60 ? `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` : null;
+}
+
+const read = (actionId: string, payload: Record<string, unknown> = {}): Outcome => ({ type: 'read', draft: { actionId, payload } });
+
+// ── Una frase → un esito ─────────────────────────────────────────────────────
+function interpretClause(clause: Clause, ctx: InterpretContext): Outcome {
+  const t = clause.text;
+  const blocked = forbidden(clause);
+  if (blocked) return blocked;
+  const skip = notAnOperation(clause);
+  if (skip) return skip;
+  const odd = qualifierQuestion(clause);
+  if (odd) return odd;
+
+  const notes: string[] = [];
+  if (clause.hasHole) notes.push('Un punto del messaggio non era chiaro: controlla il riepilogo prima di confermare.');
+  const fixed = clause.tokens.filter((x) => x.corrected);
+  if (fixed.length > 0) notes.push(`Ho letto ${fixed.map((x) => `«${x.raw}» come «${x.norm}»`).join(', ')}.`);
+  const build = (frame: Frame): Outcome => buildFrame(frame, ctx.catalog, notes);
+  const future = clause.dates.find((d) => !d.past) ?? null;
+  const supplier = clause.suppliers[0]?.ref ?? null;
+  const rec = pair(clause, clause.recipes);
+  const ing = pair(clause, clause.ingredients);
+  const recipeItems = rec.pairs.map(recipeItem);
+  const ingredientItems = ing.pairs.map(ingredientItem);
+  const noteCorrections = (items: (RecipeItem | IngredientItem)[]) => {
+    for (const item of items) {
+      if (item.correctedFrom !== undefined && item.amount !== null) notes.push(`Hai detto ${formatQty(item.correctedFrom)} e poi ${formatQty(item.amount)}: uso ${formatQty(item.amount)}.`);
+    }
+  };
+
+  // Consultazioni di magazzino: «quanti kg di burro mi restano?»
+  if (clause.ingredients.length > 0 && /\b(?:quant[oaie]|giacenz\w*)\b/u.test(t) &&
+      /\b(?:rest\w*|riman\w*|rimast\w*|abbiamo|ho|c e|ce|avanz\w*|giacenz\w*|disponibil\w*|magazzino|scort\w*)\b/u.test(t)) {
+    return read('inventory.stock', { ingredientProductIds: clause.ingredients.map((m) => m.ref.id) });
+  }
+  if (clause.ingredientDoubts.length > 0 && /\b(?:quant[oaie]|giacenz\w*)\b/u.test(t)) {
+    return read('inventory.stock', { ingredientProductIds: clause.ingredientDoubts[0].candidates.map((c) => c.id) });
+  }
+
+  // Conteggio: «ho contato 8 kg di mandorle» = quantità finale
+  if (/\b(?:contat[oaie]|conteggio|conta|inventario)\b/u.test(t) && clause.ingredients.length === 1) {
+    noteCorrections(ingredientItems);
+    return build({ kind: 'count', item: ingredientItems[0] });
+  }
+
+  // Arrivi: «ne aspettavo 10, ne sono arrivati 8, gli altri venerdì»
+  if (/\b(?:arrivat[oaie]|consegnat[oaie]|ricevut[oaie]|scaricat[oaie])\b/u.test(t)) {
+    if (/\btutt[oaie]\b/u.test(t) && clause.quantities.length === 0) {
+      return build({ kind: 'order_ref', op: 'receive_all', supplierId: supplier?.id ?? null, orderId: null });
+    }
+    if (clause.question && clause.quantities.length === 0) return read('orders.status', { supplierId: supplier?.id ?? null });
+    const all = [...clause.quantities].sort((a, b) => a.start - b.start);
+    const before = (q: Quantity, re: RegExp) => clause.tokens.slice(Math.max(0, q.start - 4), q.start).some((x) => re.test(x.norm));
+    const expectedQ = all.find((q) => before(q, /^(?:aspettav\w*|ordinat\w*|dovevano|attes[oi])$/u) || clause.tokens[q.start - 1]?.norm === 'su');
+    const receivedQ = all.find((q) => q !== expectedQ && (before(q, /^(?:arrivat[oaie]|consegnat[oaie]|ricevut[oaie]|scaricat[oaie])$/u) || true));
+    const lot = clause.tokens.findIndex((x) => /^lott[oi]$/u.test(x.norm));
+    const lotToken = lot >= 0 ? clause.tokens.slice(lot + 1).find((x) => x.kind === 'code' || x.kind === 'num') : undefined;
+    const rest = /\b(?:gli altri|il resto|i restanti|le altre|la differenza)\b/u.test(t) ? (future ? `il resto ${future.label}` : 'il resto più avanti') : null;
+    return build({
+      kind: 'arrival',
+      ingredientId: clause.ingredients[0]?.ref.id ?? null,
+      supplierId: supplier?.id ?? null, orderId: null,
+      received: receivedQ ? { amount: receivedQ.amount, unit: receivedQ.unit?.kind === 'stock' ? receivedQ.unit.unit! : null } : null,
+      expected: expectedQ ? expectedQ.amount : null,
+      lotNumber: lotToken ? lotToken.raw : null,
+      expiryDate: null, restNote: rest,
+    });
+  }
+
+  // Chiusura del banco
+  if (/\b(?:chiud\w*|chiusura)\b/u.test(t) && /\bbanco\b/u.test(t)) {
+    return build({ kind: 'counter_close', date: ctx.today, lines: recipeItems, nothingLeft: /\b(?:niente|nessun\w*|zero)\b/u.test(t) });
+  }
+
+  // Scarti e invenduto
+  if (/\b(?:buttat\w*|butta|scart\w*|scadut\w*|rovinat\w*|cadut\w*|invendut\w*|avanzat\w*)\b/u.test(t)) {
+    const reason = /\bscadut/u.test(t) ? 'Scaduto' : /\b(?:rovinat|cadut)/u.test(t) ? 'Danneggiato' : /\b(?:invendut|avanzat)/u.test(t) ? 'Invenduto' : 'Altro';
+    if (clause.recipes.length === 1 && clause.ingredients.length === 0) {
+      return build({ kind: 'counter_waste', item: recipeItems[0], reason });
+    }
+    if (clause.ingredients.length === 1) {
+      return build({ kind: 'waste', target: 'ingredient', item: ingredientItems[0], reason: reason === 'Invenduto' ? 'Altro' : reason });
+    }
+  }
+
+  // Vendita al banco
+  if (/\b(?:vendut[oaie]|vendita)\b/u.test(t) && clause.recipes.length > 0) return build({ kind: 'sale', lines: recipeItems });
+
+  // Prenotazioni e ritiri
+  if (/\b(?:ritirat[oaie]|ha ritirato|hanno ritirato)\b/u.test(t)) {
+    const who = customerName(clause) ?? clause.tokens.filter((x) => x.kind === 'word' && /^\p{Lu}/u.test(x.raw)).map((x) => x.raw).slice(-1)[0] ?? null;
+    if (who) return build({ kind: 'booking_ref', customer: who, status: 'delivered' });
+  }
+  if (/\b(?:prenot\w*|ritir[oi]|ordine cliente|a nome)\b/u.test(t) || (clause.recipes.length > 0 && /\b(?:signor|signora|sig|cliente)\b/u.test(t))) {
+    if (clause.recipes.length === 0) return read('bookings.query', { date: future?.iso ?? ctx.today });
+    return build({ kind: 'booking', customer: customerName(clause), date: future?.iso ?? null, time: timeOf(clause), items: recipeItems });
+  }
+
+  // Ordini d'acquisto
+  if (/\bordin\w*\b|\briordin\w*\b/u.test(t)) {
+    if (/\b(?:invia\w*|manda\w*|spedisci\w*|inoltra\w*)\b/u.test(t)) return build({ kind: 'order_ref', op: 'send', supplierId: supplier?.id ?? null, orderId: null });
+    if (/\bannulla\b/u.test(t)) return build({ kind: 'order_ref', op: 'cancel', supplierId: supplier?.id ?? null, orderId: null });
+    if (/\bapri\w*\b/u.test(t) && /\bricevimento\b/u.test(t)) return build({ kind: 'order_ref', op: 'open_receipt', supplierId: supplier?.id ?? null, orderId: null });
+    if (clause.ingredients.length > 0 && !clause.question) {
+      const picked = doubt(clause.supplierDoubts, 'supplier', (ref) => ({ kind: 'order', supplierId: ref.id, lines: ingredientItems, expectedDate: future?.iso ?? null }));
+      if (picked) return picked;
+      noteCorrections(ingredientItems);
+      return build({ kind: 'order', supplierId: supplier?.id ?? null, lines: ingredientItems, expectedDate: future?.iso ?? null });
+    }
+    if (clause.ingredientDoubts.length > 0 && !clause.question) {
+      const picked = doubt(clause.ingredientDoubts, 'ingredient', (ref) => ({
+        kind: 'order', supplierId: supplier?.id ?? null, expectedDate: future?.iso ?? null,
+        lines: [{ ingredientId: ref.id, amount: clause.quantities[0]?.amount ?? null, unit: clause.quantities[0]?.unit?.kind === 'stock' ? clause.quantities[0].unit.unit! : null }],
+      }));
+      if (picked) return picked;
+    }
+    return read('orders.status', { supplierId: supplier?.id ?? null });
+  }
+  if (/\bapri\w*\b/u.test(t) && /\bricevimento\b/u.test(t)) return build({ kind: 'order_ref', op: 'open_receipt', supplierId: supplier?.id ?? null, orderId: null });
+
+  // Produzione
+  if (/\bsettimana tipo\b/u.test(t) && /\bapplic\w*\b/u.test(t)) return { type: 'write', frame: { kind: 'produced', items: [] }, notes, draft: { actionId: 'production.apply_template', payload: {} } };
+  if (/\b(?:fabbisogno|cosa (?:mi )?(?:serve|manca) per)\b/u.test(t)) return read('production.requirements', { date: future?.iso ?? ctx.today });
+  if (/\b(?:complet\w*|chiud\w*|conferm\w*)\b/u.test(t) && /\b(?:piano|produzione)\b/u.test(t)) {
+    return { type: 'write', frame: { kind: 'produced', items: [] }, notes, draft: { actionId: 'production.plan_complete', payload: { planDate: future?.iso ?? ctx.today } } };
+  }
+  const producedVerb = /\b(?:sfornat\w*|appena (?:fatt|prodott|cott|uscit)\w*|(?:ho|abbiamo) (?:appena |gia )?(?:fatto|prodotto|finito|cotto|sfornato)|sono uscit\w*)\b/u.test(t);
+  const planVerb = /\b(?:facciamo|faremo|produciamo|prepariamo|da fare|in piano|pianific\w*|in produzione|metti\w*|aggiung\w*|servono|faccio|preparo)\b/u.test(t);
+  if (clause.recipes.length > 0 && rec.pairs.some((p) => p.quantity)) {
+    noteCorrections(recipeItems);
+    if (producedVerb) return build({ kind: 'produced', items: recipeItems });
+    if (future || planVerb) return build({ kind: 'plan', date: future?.iso ?? ctx.today, items: recipeItems });
+    // Nessun verbo e nessuna data: restano plausibili due letture, e solo quelle.
+    return {
+      type: 'choice', notes,
+      question: `${clause.said}: le metto nel piano di oggi o sono già sfornate?`,
+      options: [
+        { label: 'Piano di oggi', frame: { kind: 'plan', date: ctx.today, items: recipeItems } },
+        { label: 'Già sfornate', frame: { kind: 'produced', items: recipeItems } },
+      ],
+    };
+  }
+  if (clause.recipeDoubts.length > 0 && clause.quantities.length > 0) {
+    const q = clause.quantities[0];
+    const picked = doubt(clause.recipeDoubts, 'recipe', (ref) => {
+      const item = recipeItem({ mention: { ref, start: 0, end: 0, full: true, fuzzy: false, qualifier: null }, quantity: q });
+      return producedVerb ? { kind: 'produced', items: [item] } : { kind: 'plan', date: future?.iso ?? ctx.today, items: [item] };
+    });
+    if (picked) return picked;
+  }
+  if (/\b(?:piano|produzione|facciamo|in forno|da fare)\b/u.test(t) && (clause.question || /\b(?:mostra\w*|fammi vedere|dimmi|vedere)\b/u.test(t) || clause.recipes.length === 0)) {
+    return read('production.plan_view', { date: future?.iso ?? ctx.today });
+  }
+
+  // Altre consultazioni
+  if (/\b(?:cosa manca|sotto scorta|scorte basse|da riordinare|cosa devo ordinare|sotto soglia)\b/u.test(t)) return read('inventory.low_stock');
+  if (/\b(?:scad\w*|in scadenza)\b/u.test(t)) return read('inventory.expiring');
+  if (/\b(?:document\w*|fattur\w*|ddt|bolle|anomali\w*)\b/u.test(t)) return read('documents.query');
+  if (/\bricevimenti\b/u.test(t)) return read('receipts.query');
+  if (/\b(?:rimanenz\w*|al banco|invenduto)\b/u.test(t)) return read('counter.remaining');
+  if (/\b(?:riepilogo|come va|com e andata|situazione|come siamo messi)\b/u.test(t)) return read('summary.today');
+  if (clause.recipes.length > 0 && /\b(?:quant[oaie])\b/u.test(t)) return read('counter.remaining');
+
+  // Solo un ingrediente con una quantità: conteggio o arrivo? Si chiede fra quei due.
+  if (clause.ingredients.length === 1 && ing.pairs[0].quantity && clause.recipes.length === 0) {
+    const item = ingredientItems[0];
+    const ref = clause.ingredients[0].ref;
+    const label = `${formatQty(item.amount!)} ${item.unit ?? ref.unit}`;
+    return {
+      type: 'choice', notes,
+      question: `${label} di ${ref.name}: è il conteggio di quello che hai adesso, oppure merce arrivata?`,
+      options: [
+        { label: `Contati ${label}`.slice(0, 20), frame: { kind: 'count', item } },
+        {
+          label: `Arrivati ${label}`.slice(0, 20),
+          frame: { kind: 'arrival', ingredientId: ref.id, supplierId: null, orderId: null, received: { amount: item.amount!, unit: item.unit }, expected: null, lotNumber: null, expiryDate: null, restNote: null },
+        },
+      ],
+    };
+  }
+  if (clause.ingredients.length > 0 && clause.question) return read('inventory.stock', { ingredientProductIds: clause.ingredients.map((m) => m.ref.id) });
+
+  return { type: 'unknown', said: clause.said };
+}
+
+/** Più frasi sulla stessa operazione → un quadro solo (una conferma). */
+function merge(outcomes: Outcome[], ctx: InterpretContext): Outcome[] {
+  const out: Outcome[] = [];
+  for (const o of outcomes) {
+    if (o.type === 'write') {
+      const same = out.find((p): p is Extract<Outcome, { type: 'write' }> => p.type === 'write' && p.frame.kind === o.frame.kind && (
+        (p.frame.kind === 'plan' && o.frame.kind === 'plan' && p.frame.date === o.frame.date) ||
+        (p.frame.kind === 'order' && o.frame.kind === 'order' && p.frame.supplierId === o.frame.supplierId) ||
+        (p.frame.kind === 'sale' && o.frame.kind === 'sale')));
+      if (same) {
+        let merged: Frame | null = null;
+        if (same.frame.kind === 'plan' && o.frame.kind === 'plan') merged = { ...same.frame, items: [...same.frame.items, ...o.frame.items] };
+        if (same.frame.kind === 'order' && o.frame.kind === 'order') merged = { ...same.frame, lines: [...same.frame.lines, ...o.frame.lines] };
+        if (same.frame.kind === 'sale' && o.frame.kind === 'sale') merged = { ...same.frame, lines: [...same.frame.lines, ...o.frame.lines] };
+        if (merged) {
+          out[out.indexOf(same)] = buildFrame(merged, ctx.catalog, [...same.notes, ...o.notes]);
+          continue;
+        }
+      }
+    }
+    out.push(o);
+  }
+  return out;
+}
+
+export function interpret(text: string, ctx: InterpretContext): Outcome[] {
+  const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
+  const tokens = tokenize(text, buildVocabulary(names));
+  const clauses = splitClauses(tokens).map((c) => analyse(c, ctx));
+  let outcomes = clauses.map((c) => interpretClause(c, ctx));
+
+  // «Crea il fornitore Rossi e ordinagli 20 kg»: l'ordine dipende dal fornitore che
+  // non si può creare. Non diventa un ordine verso un altro Rossi.
+  if (outcomes.some((o) => o.type === 'forbidden' && o.rule === 'suppliers')) {
+    outcomes = outcomes.map((o, i) => {
+      const isOrder = (o.type === 'write' || o.type === 'ask') && ((o.type === 'write' ? o.frame : o.pending.frame).kind === 'order');
+      const leans = /\b(?:ordin\w*gli|mand\w*gli|invi\w*gli|gli|le|lui|loro)\b/u.test(clauses[i].text) || isOrder;
+      return isOrder || (o.type === 'choice' && leans) || (o.type === 'unknown' && /\bordin/u.test(clauses[i].text))
+        ? { type: 'ignored', reason: 'dependent', said: clauses[i].said } as Outcome
+        : o;
+    });
+  }
+  return merge(outcomes, ctx);
+}
+
+// ── Risposta breve a una domanda aperta ──────────────────────────────────────
+/**
+ * Completa SOLO il campo aperto con la risposta (testo o valore di un pulsante).
+ * Ritorna null se la risposta non riempie quel campo: il chiamante la tratta
+ * come un messaggio nuovo.
+ */
+export function answerPending(pending: Pending, reply: string, ctx: InterpretContext): Outcome | null {
+  const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
+  const tokens = tokenize(reply, buildVocabulary(names));
+  const text = words(tokens);
+  const dates = findDates(tokens, ctx.today);
+  const quantities = findQuantities(tokens, spans(dates));
+  const first = quantities[0] ?? null;
+  const frame = structuredClone(pending.frame) as Frame;
+  const rebuild = (f: Frame): Outcome => buildFrame(f, ctx.catalog, []);
+  const recipeItems = (f: Frame): RecipeItem[] | null =>
+    f.kind === 'plan' || f.kind === 'produced' || f.kind === 'booking' ? f.items
+      : f.kind === 'sale' || f.kind === 'counter_close' ? f.lines
+        : f.kind === 'counter_waste' ? [f.item] : null;
+  const ingredientItems = (f: Frame): IngredientItem[] | null =>
+    f.kind === 'order' ? f.lines : f.kind === 'count' || f.kind === 'waste' ? [f.item] : null;
+
+  switch (pending.field) {
+    case 'recipe_unit': {
+      const item = recipeItems(frame)?.[pending.index ?? 0];
+      if (!item) return null;
+      if (/\bpezz[oi]\b|\bpz\b/u.test(text)) item.unit = 'pieces';
+      else if (/\binfornat[ae]\b/u.test(text)) item.unit = 'batches';
+      else if (/\bporzion[ei]\b/u.test(text)) item.unit = 'portions';
+      else return null;
+      return rebuild(frame);
+    }
+    case 'recipe_batches': {
+      const item = recipeItems(frame)?.[pending.index ?? 0];
+      if (!item || !first || !Number.isInteger(first.amount) || first.amount <= 0 || (first.unit && first.unit.kind !== 'batch')) return null;
+      item.amount = first.amount;
+      item.unit = 'batches';
+      return rebuild(frame);
+    }
+    case 'recipe_pieces': {
+      const item = recipeItems(frame)?.[pending.index ?? 0];
+      if (!item || !first || first.amount < 0 || (first.unit && !(first.unit.kind === 'stock' && first.unit.unit === 'pz'))) return null;
+      item.amount = first.amount;
+      item.unit = 'pieces';
+      return rebuild(frame);
+    }
+    case 'ingredient_amount': {
+      const item = ingredientItems(frame)?.[pending.index ?? 0];
+      if (!item || !first || (first.unit && first.unit.kind !== 'stock')) return null;
+      item.amount = first.amount;
+      item.unit = first.unit?.unit ?? null;
+      item.unitHole = undefined;
+      item.containerLabel = undefined;
+      return rebuild(frame);
+    }
+    case 'arrival_amount': {
+      if (frame.kind !== 'arrival' || !first || (first.unit && first.unit.kind !== 'stock')) return null;
+      frame.received = { amount: first.amount, unit: first.unit?.unit ?? null };
+      return rebuild(frame);
+    }
+    case 'supplier': {
+      if (frame.kind !== 'order') return null;
+      // Solo fornitori ESISTENTI e solo se il nome è univoco: mai il «più simile».
+      const found = findMentions(tokens, ctx.catalog.suppliers);
+      if (found.mentions.length !== 1 || found.ambiguous.length > 0) return null;
+      frame.supplierId = found.mentions[0].ref.id;
+      return rebuild(frame);
+    }
+    case 'customer': {
+      if (frame.kind !== 'booking') return null;
+      const name = reply.trim().replace(/\s+/gu, ' ');
+      if (!name || name.length > 80 || /\d/u.test(name)) return null;
+      frame.customer = name;
+      return rebuild(frame);
+    }
+    case 'date': {
+      if (frame.kind !== 'booking') return null;
+      const day = dates.find((d) => !d.past);
+      if (!day) return null;
+      frame.date = day.iso;
+      return rebuild(frame);
+    }
+    case 'counter_lines': {
+      if (frame.kind !== 'counter_close') return null;
+      if (/\b(?:niente|nessun\w*|zero|nulla)\b/u.test(text)) { frame.nothingLeft = true; return rebuild(frame); }
+      const found = findMentions(tokens, ctx.catalog.recipes);
+      if (found.mentions.length === 0) return null;
+      const clause = { tokens, quantities } as Clause;
+      frame.lines = pair(clause, found.mentions).pairs.map(recipeItem);
+      return rebuild(frame);
+    }
+    case 'recipe_dose': {
+      if (frame.kind !== 'recipe' || !first || !first.unit || first.unit.kind !== 'stock' || !(first.amount > 0)) return null;
+      const line = frame.recipes[0].ingredients[pending.index ?? 0];
+      if (!line) return null;
+      line.quantity = first.amount;
+      line.unit = first.unit.unit!;
+      return rebuild(frame);
+    }
+    case 'recipe_portions': {
+      if (frame.kind !== 'recipe' || !first || !Number.isInteger(first.amount) || first.amount <= 0) return null;
+      frame.recipes[0].basePortions = first.amount;
+      return rebuild(frame);
+    }
+    case 'recipe_name': {
+      if (frame.kind !== 'recipe') return null;
+      const name = reply.trim().replace(/\s+/gu, ' ');
+      if (!name || name.length > 120) return null;
+      frame.recipes[0].name = name;
+      return rebuild(frame);
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * «Correggi»: la risposta cambia SOLO i campi che nomina (data, quantità,
+ * fornitore, una riga). Ritorna null se non è chiaro che cosa cambiare.
+ */
+export function amendFrame(original: Frame, reply: string, ctx: InterpretContext): Outcome | null {
+  const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
+  const tokens = tokenize(reply, buildVocabulary(names));
+  const clause = analyse(tokens, ctx);
+  const frame = structuredClone(original) as Frame;
+  const day = clause.dates.find((d) => !d.past);
+  const remove = /\b(?:togli|rimuovi|elimina|senza)\b/u.test(clause.text);
+  let changed = false;
+  // «le brioche sono 60»: un solo nome e un solo numero nella correzione vanno insieme.
+  const adopt = <T extends Ref>(pairs: { pairs: Paired<T>[]; loose: Quantity[] }) => {
+    if (pairs.pairs.length === 1 && !pairs.pairs[0].quantity && pairs.loose.length === 1) pairs.pairs[0].quantity = pairs.loose.pop()!;
+  };
+
+  if (day) {
+    if (frame.kind === 'plan') { frame.date = day.iso; changed = true; }
+    else if (frame.kind === 'booking') { frame.date = day.iso; changed = true; }
+    else if (frame.kind === 'order') { frame.expectedDate = day.iso; changed = true; }
+  }
+  if (frame.kind === 'order' && clause.suppliers.length === 1 && clause.supplierDoubts.length === 0) {
+    frame.supplierId = clause.suppliers[0].ref.id;
+    changed = true;
+  }
+  const recipeList = frame.kind === 'plan' || frame.kind === 'produced' || frame.kind === 'booking' ? frame.items
+    : frame.kind === 'sale' || frame.kind === 'counter_close' ? frame.lines
+      : frame.kind === 'counter_waste' ? [frame.item] : null;
+  const ingredientList = frame.kind === 'order' ? frame.lines : frame.kind === 'count' || frame.kind === 'waste' ? [frame.item] : null;
+
+  if (recipeList) {
+    const pairs = pair(clause, clause.recipes);
+    adopt(pairs);
+    for (const p of pairs.pairs) {
+      const at = recipeList.findIndex((i) => i.recipeId === p.mention.ref.id);
+      if (remove && at >= 0 && recipeList.length > 1) { recipeList.splice(at, 1); changed = true; continue; }
+      if (!p.quantity) continue;
+      const item = recipeItem(p);
+      if (at >= 0) recipeList[at] = item;
+      else if (frame.kind !== 'counter_waste') recipeList.push(item);
+      changed = true;
+    }
+    // Solo un numero («30 pezzi», «da 12 a 17»): vale se la proposta ha una riga sola.
+    const loose = pairs.loose[pairs.loose.length - 1];
+    if (!changed && loose && recipeList.length === 1 && clause.recipes.length === 0) {
+      const item = recipeItem({ mention: { ref: { id: recipeList[0].recipeId, name: '' } as RecipeRef, start: 0, end: 0, full: true, fuzzy: false, qualifier: null }, quantity: loose });
+      recipeList[0] = { ...item, unit: item.unit ?? recipeList[0].unit };
+      changed = true;
+    }
+  }
+  if (ingredientList) {
+    const pairs = pair(clause, clause.ingredients);
+    adopt(pairs);
+    for (const p of pairs.pairs) {
+      const at = ingredientList.findIndex((i) => i.ingredientId === p.mention.ref.id);
+      if (remove && at >= 0 && ingredientList.length > 1) { ingredientList.splice(at, 1); changed = true; continue; }
+      if (!p.quantity) continue;
+      const item = ingredientItem(p);
+      if (at >= 0) ingredientList[at] = item;
+      else if (frame.kind === 'order') ingredientList.push(item);
+      changed = true;
+    }
+    const loose = pairs.loose[pairs.loose.length - 1];
+    if (!changed && loose && ingredientList.length === 1 && clause.ingredients.length === 0 && (!loose.unit || loose.unit.kind === 'stock')) {
+      ingredientList[0] = { ...ingredientList[0], amount: loose.amount, unit: loose.unit?.unit ?? ingredientList[0].unit, unitHole: undefined, containerLabel: undefined };
+      changed = true;
+    }
+  }
+  if (frame.kind === 'arrival') {
+    const q = clause.quantities[clause.quantities.length - 1];
+    if (q && (!q.unit || q.unit.kind === 'stock')) { frame.received = { amount: q.amount, unit: q.unit?.unit ?? frame.received?.unit ?? null }; changed = true; }
+    const lot = clause.tokens.findIndex((x) => /^lott[oi]$/u.test(x.norm));
+    const lotToken = lot >= 0 ? clause.tokens.slice(lot + 1).find((x) => x.kind === 'code' || x.kind === 'num') : undefined;
+    if (lotToken) { frame.lotNumber = lotToken.raw; changed = true; }
+  }
+  if (frame.kind === 'booking') {
+    const who = customerName(clause);
+    if (who) { frame.customer = who; changed = true; }
+    const time = timeOf(clause);
+    if (time) { frame.time = time; changed = true; }
+  }
+  return changed ? buildFrame(frame, ctx.catalog, []) : null;
+}
+
+export type { Option };

@@ -8,6 +8,10 @@ import Link from 'next/link';
 import { requireSession, getFiscalProfile } from '@/modules/identity/service';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { FiscalProfileForm } from '@/components/settings/FiscalProfileForm';
+import { WhatsappLinkCard } from '@/components/settings/WhatsappLinkCard';
+import { getLinkStatus, type LinkStatus } from '@/modules/whatsapp/link';
+import { metaConfigFromEnv } from '@/modules/whatsapp/meta';
+import { isChannelSessionConfigured } from '@/modules/whatsapp/session';
 
 export const metadata: Metadata = { title: 'Impostazioni' };
 
@@ -49,6 +53,11 @@ export default async function SettingsPage() {
   const session = await requireSession();
   const fiscal = await getFiscalProfile();
   const roleLabel = ROLE_LABELS[session.role] ?? session.role;
+  // Lo stato del collegamento non deve mai impedire di aprire le Impostazioni.
+  const whatsapp: LinkStatus = await getLinkStatus().catch(() => ({
+    status: 'none' as const, displayHint: null, verifiedAt: null, codeExpiresAt: null, lastSeenAt: null,
+  }));
+  const whatsappConfigured = metaConfigFromEnv() !== null && isChannelSessionConfigured();
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto space-y-6">
@@ -72,6 +81,19 @@ export default async function SettingsPage() {
           <h2 className="text-base font-bold text-ink">Dati fiscali</h2>
         </div>
         <FiscalProfileForm initial={fiscal} canEdit={session.role === 'owner'} />
+      </div>
+
+      {/* WhatsApp: il collegamento parte da qui, mai dalla chat */}
+      <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+        <div className="px-6 py-4 border-b border-divider bg-bg">
+          <h2 className="text-base font-bold text-ink">WhatsApp</h2>
+        </div>
+        <WhatsappLinkCard
+          initial={whatsapp}
+          canManage={session.role === 'owner'}
+          configured={whatsappConfigured}
+          businessNumber={process.env.WHATSAPP_DISPLAY_NUMBER?.trim() || null}
+        />
       </div>
 
       {/* Soglie stock */}

@@ -1,0 +1,376 @@
+// =============================================================================
+// modules/whatsapp/frames.ts — dal «quadro» capito nel messaggio alla bozza di
+// azione del registro. PURO (nessun I/O).
+//
+// Un quadro (Frame) raccoglie ciò che il messaggio dice di UNA operazione:
+// oggetto, valori, riferimenti, con i punti ancora aperti. `buildFrame` lo
+// trasforma in una di tre cose:
+//   • una bozza completa (actionId + payload) pronta per il riepilogo;
+//   • una domanda sul SOLO campo aperto (unità, infornate, cliente, lotto…);
+//   • una scelta fra due letture plausibili.
+// Le conversioni sono solo quelle dimostrabili dai dati della ricetta o
+// dell'ingrediente: pezzi → infornate solo con i pezzi per infornata a
+// catalogo; porzioni ≠ pezzi; contenitori (teglie, cartoni…) mai convertiti.
+// =============================================================================
+import type { UnitOfMeasure } from '@/lib/database.types';
+import { convertQty } from '@/modules/goods-receipts/units';
+import { formatQty } from './language';
+import type { Ref } from './resolve';
+
+export interface RecipeRef extends Ref {
+  /** Porzioni per infornata (recipes.base_portions). */
+  basePortions: number;
+  /** Pezzi per infornata: solo se la resa è dichiarata in pezzi (yield_unit = 'pz'). */
+  piecesPerBatch: number | null;
+}
+export interface IngredientRef extends Ref {
+  unit: UnitOfMeasure;
+  supplierId: string | null;
+  unitPrice: number | null;
+}
+export interface SupplierRef extends Ref {
+  /** Collegato a BakeryOs: gli ordini passano dal catalogo condiviso, non da qui. */
+  connected: boolean;
+}
+export interface Catalog {
+  recipes: RecipeRef[];
+  ingredients: IngredientRef[];
+  suppliers: SupplierRef[];
+}
+
+export type SaidUnit = 'pieces' | 'batches' | 'portions' | 'container' | 'hole' | null;
+
+export interface RecipeItem {
+  recipeId: string;
+  amount: number | null;
+  unit: SaidUnit;
+  /** Valore sostituito da un'autocorrezione («15, anzi 12»). */
+  correctedFrom?: number;
+  containerLabel?: string;
+}
+export interface IngredientItem {
+  ingredientId: string;
+  amount: number | null;
+  unit: UnitOfMeasure | null;
+  unitHole?: boolean;
+  containerLabel?: string;
+  correctedFrom?: number;
+}
+
+export type Frame =
+  | { kind: 'plan'; date: string; items: RecipeItem[] }
+  | { kind: 'produced'; items: RecipeItem[] }
+  | { kind: 'order'; supplierId: string | null; lines: IngredientItem[]; expectedDate: string | null }
+  | { kind: 'order_ref'; op: 'send' | 'cancel' | 'receive_all' | 'open_receipt'; supplierId: string | null; orderId: string | null }
+  | { kind: 'arrival'; ingredientId: string | null; supplierId: string | null; orderId: string | null;
+      received: { amount: number; unit: UnitOfMeasure | null } | null; expected: number | null;
+      lotNumber: string | null; expiryDate: string | null; restNote: string | null; withoutOrder?: boolean }
+  | { kind: 'count'; item: IngredientItem }
+  | { kind: 'waste'; target: 'ingredient'; item: IngredientItem; reason: string }
+  | { kind: 'counter_waste'; item: RecipeItem; reason: 'Invenduto' | 'Danneggiato' | 'Scaduto' | 'Altro' }
+  | { kind: 'counter_close'; date: string; lines: RecipeItem[]; nothingLeft: boolean }
+  | { kind: 'sale'; lines: RecipeItem[] }
+  | { kind: 'booking'; customer: string | null; date: string | null; time: string | null; items: RecipeItem[] }
+  | { kind: 'booking_ref'; customer: string; status: 'delivered' | 'cancelled' | 'ready' }
+  | { kind: 'recipe'; recipes: RecipeDraft[] };
+
+export interface RecipeDraft {
+  name: string;
+  basePortions: number | null;
+  notes: string | null;
+  ingredients: { name: string; quantity: number | null; unit: UnitOfMeasure | null; productId: string | null; rawText: string }[];
+}
+
+export interface Draft {
+  actionId: string;
+  payload: Record<string, unknown>;
+}
+export interface Option {
+  label: string;
+  value: string;
+}
+export interface Pending {
+  field: string;
+  frame: Frame;
+  index?: number;
+  options?: Option[];
+}
+export type Built =
+  | { type: 'write'; draft: Draft; frame: Frame; notes: string[] }
+  | { type: 'ask'; question: string; pending: Pending; notes: string[] };
+
+const name = (catalog: Catalog, kind: 'recipes' | 'ingredients' | 'suppliers', id: string) =>
+  (catalog[kind] as Ref[]).find((r) => r.id === id)?.name ?? '';
+
+interface Batches {
+  batchCount: number;
+  line: string;
+  requestedPieces: number | null;
+  piecesPerBatch: number | null;
+}
+
+/** Infornate intere per la quantità detta. null = serve una domanda. */
+function toBatches(item: RecipeItem, recipe: RecipeRef): Batches | { ask: 'unit' | 'batches' | 'amount' } {
+  if (item.amount === null || !(item.amount > 0)) return { ask: 'amount' };
+  if (item.unit === 'hole') return { ask: 'unit' };
+  if (item.unit === 'container') return { ask: 'batches' };
+  if (item.unit === 'batches') {
+    if (!Number.isInteger(item.amount)) return { ask: 'batches' };
+    return { batchCount: item.amount, line: `${recipe.name} · ${formatQty(item.amount)} ${item.amount === 1 ? 'infornata' : 'infornate'}`, requestedPieces: null, piecesPerBatch: recipe.piecesPerBatch };
+  }
+  if (item.unit === 'portions') {
+    const batches = Math.ceil(item.amount / recipe.basePortions);
+    const made = batches * recipe.basePortions;
+    return {
+      batchCount: batches, requestedPieces: null, piecesPerBatch: null,
+      line: `${recipe.name} · ${formatQty(item.amount)} porzioni richieste · ${batches} ${batches === 1 ? 'infornata' : 'infornate'} da ${formatQty(recipe.basePortions)} · ${formatQty(made)} porzioni previste`,
+    };
+  }
+  // Pezzi (detti o sottintesi: «40 brioche»): servono i pezzi per infornata a catalogo.
+  if (recipe.piecesPerBatch === null) return { ask: 'batches' };
+  if (!Number.isInteger(item.amount)) return { ask: 'amount' };
+  const batches = Math.ceil(item.amount / recipe.piecesPerBatch);
+  const made = batches * recipe.piecesPerBatch;
+  return {
+    batchCount: batches, requestedPieces: item.amount, piecesPerBatch: recipe.piecesPerBatch,
+    line: `${recipe.name} · ${formatQty(item.amount)} pezzi richiesti · ${batches} ${batches === 1 ? 'infornata' : 'infornate'} da ${formatQty(recipe.piecesPerBatch)} · ${formatQty(made)} pezzi previsti`,
+  };
+}
+
+function askRecipeItem(frame: Frame, index: number, item: RecipeItem, recipe: RecipeRef, why: 'unit' | 'batches' | 'amount', notes: string[]): Built {
+  if (why === 'unit') {
+    const options: Option[] = [{ label: `${formatQty(item.amount!)} infornate`, value: 'infornate' }];
+    // «pezzi» ha senso solo se il gestionale sa quanti pezzi fa un'infornata.
+    if (recipe.piecesPerBatch !== null) options.unshift({ label: `${formatQty(item.amount!)} pezzi`, value: 'pezzi' });
+    const amountWord = formatQty(item.amount!);
+    return {
+      type: 'ask', notes,
+      question: options.length === 2
+        ? `Intendevi ${amountWord} pezzi o ${amountWord} infornate di ${recipe.name}?`
+        : `Non ho sentito l'unità: ${amountWord} infornate di ${recipe.name}?`,
+      pending: { field: 'recipe_unit', frame, index, options },
+    };
+  }
+  if (why === 'amount') {
+    return { type: 'ask', notes, question: `Quante infornate di ${recipe.name}?`, pending: { field: 'recipe_batches', frame, index } };
+  }
+  const said = item.unit === 'container' ? `${formatQty(item.amount!)} ${item.containerLabel ?? 'contenitori'}` : `${formatQty(item.amount!)} pezzi`;
+  return {
+    type: 'ask', notes,
+    question: item.unit === 'container'
+      ? `Per ${recipe.name} non so quante infornate sono ${said}: scrivimi il numero di infornate (1 infornata = ${formatQty(recipe.basePortions)} porzioni).`
+      : `Per ${recipe.name} il gestionale non ha i pezzi per infornata (1 infornata = ${formatQty(recipe.basePortions)} porzioni), quindi non converto ${said}. Quante infornate?`,
+    pending: { field: 'recipe_batches', frame, index },
+  };
+}
+
+/** Quantità di un ingrediente nell'unità del magazzino. null = non convertibile. */
+function toStockUnit(item: IngredientItem, ingredient: IngredientRef): { quantity: number; unit: UnitOfMeasure } | null {
+  if (item.amount === null) return null;
+  const from = item.unit ?? ingredient.unit;
+  const converted = convertQty(item.amount, from, ingredient.unit);
+  return converted === null ? null : { quantity: converted, unit: ingredient.unit };
+}
+
+function askIngredient(frame: Frame, index: number, item: IngredientItem, ingredient: IngredientRef, notes: string[]): Built | null {
+  if (item.amount === null || !(item.amount >= 0)) {
+    return { type: 'ask', notes, question: `Quanto ${ingredient.name}? Scrivi la quantità in ${ingredient.unit}.`, pending: { field: 'ingredient_amount', frame, index } };
+  }
+  if (item.containerLabel) {
+    return {
+      type: 'ask', notes,
+      question: `Non converto ${formatQty(item.amount)} ${item.containerLabel} di ${ingredient.name}: quanti ${ingredient.unit} sono?`,
+      pending: { field: 'ingredient_amount', frame, index },
+    };
+  }
+  if (item.unitHole) {
+    return { type: 'ask', notes, question: `Non ho capito l'unità: ${formatQty(item.amount)} ${ingredient.unit} di ${ingredient.name}?`, pending: { field: 'ingredient_amount', frame, index } };
+  }
+  if (toStockUnit(item, ingredient) === null) {
+    return {
+      type: 'ask', notes,
+      question: `${ingredient.name} è gestito in ${ingredient.unit}: non converto ${formatQty(item.amount)} ${item.unit}. Quanti ${ingredient.unit}?`,
+      pending: { field: 'ingredient_amount', frame, index },
+    };
+  }
+  return null;
+}
+
+export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = []): Built {
+  const recipe = (id: string) => catalog.recipes.find((r) => r.id === id)!;
+  const ingredient = (id: string) => catalog.ingredients.find((r) => r.id === id)!;
+
+  switch (frame.kind) {
+    case 'plan':
+    case 'produced': {
+      const items = [];
+      for (const [index, item] of frame.items.entries()) {
+        const ref = recipe(item.recipeId);
+        const batches = toBatches(item, ref);
+        if ('ask' in batches) return askRecipeItem(frame, index, item, ref, batches.ask, notes);
+        items.push({
+          recipeId: ref.id, recipeName: ref.name, batchCount: batches.batchCount, line: batches.line,
+          requestedPieces: batches.requestedPieces, piecesPerBatch: batches.piecesPerBatch,
+          correctedFrom: item.correctedFrom ?? null,
+        });
+      }
+      return frame.kind === 'plan'
+        ? { type: 'write', frame, notes, draft: { actionId: 'production.plan_set', payload: { planDate: frame.date, items } } }
+        : { type: 'write', frame, notes, draft: { actionId: 'production.quick_produce', payload: { items } } };
+    }
+    case 'order': {
+      const lines = [];
+      for (const [index, item] of frame.lines.entries()) {
+        const ref = ingredient(item.ingredientId);
+        const open = askIngredient(frame, index, item, ref, notes);
+        if (open) return open;
+        const stock = toStockUnit(item, ref)!;
+        lines.push({ ingredientProductId: ref.id, name: ref.name, quantity: stock.quantity, unit: stock.unit, unitPrice: ref.unitPrice });
+      }
+      let supplierId = frame.supplierId;
+      if (!supplierId) {
+        // Senza fornitore detto: vale quello abituale degli ingredienti, se è uno solo.
+        const usual = [...new Set(frame.lines.map((l) => ingredient(l.ingredientId).supplierId))];
+        if (usual.length === 1 && usual[0]) supplierId = usual[0];
+      }
+      if (!supplierId) {
+        return {
+          type: 'ask', notes,
+          question: 'A quale fornitore? Scrivi il nome di un fornitore già presente nel gestionale.',
+          pending: { field: 'supplier', frame },
+        };
+      }
+      return {
+        type: 'write', frame: { ...frame, supplierId }, notes,
+        draft: { actionId: 'orders.draft_create', payload: { supplierId, supplierName: name(catalog, 'suppliers', supplierId), lines, expectedDate: frame.expectedDate } },
+      };
+    }
+    case 'order_ref': {
+      const actionId = { send: 'orders.send', cancel: 'orders.cancel', receive_all: 'receipts.receive_all', open_receipt: 'receipts.open' }[frame.op];
+      return { type: 'write', frame, notes, draft: { actionId, payload: { supplierId: frame.supplierId, orderId: frame.orderId } } };
+    }
+    case 'arrival': {
+      if (!frame.received) {
+        return { type: 'ask', notes, question: 'Quanto è arrivato? Scrivi la quantità ricevuta.', pending: { field: 'arrival_amount', frame } };
+      }
+      let received = frame.received.amount;
+      let unit = frame.received.unit;
+      if (frame.ingredientId) {
+        const ref = ingredient(frame.ingredientId);
+        const stock = convertQty(received, unit ?? ref.unit, ref.unit);
+        if (stock === null) {
+          return { type: 'ask', notes, question: `${ref.name} è gestito in ${ref.unit}: quanti ${ref.unit} sono arrivati?`, pending: { field: 'arrival_amount', frame } };
+        }
+        received = stock;
+        unit = ref.unit;
+      }
+      return {
+        type: 'write', frame, notes,
+        draft: {
+          actionId: frame.withoutOrder ? 'receipts.record_without_order' : 'receipts.record',
+          payload: {
+            orderId: frame.orderId, supplierId: frame.supplierId, ingredientProductId: frame.ingredientId,
+            receivedQty: received, unit, saidExpected: frame.expected, lotNumber: frame.lotNumber,
+            expiryDate: frame.expiryDate, restNote: frame.restNote,
+          },
+        },
+      };
+    }
+    case 'count': {
+      const ref = ingredient(frame.item.ingredientId);
+      const open = askIngredient(frame, 0, frame.item, ref, notes);
+      if (open) return open;
+      const stock = toStockUnit(frame.item, ref)!;
+      return { type: 'write', frame, notes, draft: { actionId: 'inventory.count', payload: { ingredientProductId: ref.id, name: ref.name, countedQuantity: stock.quantity, unit: stock.unit } } };
+    }
+    case 'waste': {
+      const ref = ingredient(frame.item.ingredientId);
+      const open = askIngredient(frame, 0, frame.item, ref, notes);
+      if (open) return open;
+      const stock = toStockUnit(frame.item, ref)!;
+      if (stock.quantity <= 0) return { type: 'ask', notes, question: `Quanto ${ref.name} hai scartato?`, pending: { field: 'ingredient_amount', frame, index: 0 } };
+      return { type: 'write', frame, notes, draft: { actionId: 'inventory.waste', payload: { ingredientProductId: ref.id, name: ref.name, quantity: stock.quantity, unit: stock.unit, reason: frame.reason } } };
+    }
+    case 'counter_waste': {
+      const ref = recipe(frame.item.recipeId);
+      if (frame.item.amount === null || !(frame.item.amount > 0) || frame.item.unit === 'hole' || frame.item.unit === 'batches' || frame.item.unit === 'container') {
+        return { type: 'ask', notes, question: `Quanti pezzi di ${ref.name}?`, pending: { field: 'recipe_pieces', frame, index: 0 } };
+      }
+      return { type: 'write', frame, notes, draft: { actionId: 'counter.waste', payload: { recipeId: ref.id, name: ref.name, quantity: frame.item.amount, reason: frame.reason } } };
+    }
+    case 'counter_close': {
+      if (frame.lines.length === 0 && !frame.nothingLeft) {
+        return {
+          type: 'ask', notes,
+          question: 'Chiusura del banco: quanti pezzi sono avanzati? Scrivi ad esempio «3 cornetti e 2 crostate», oppure tocca «Niente avanzi».',
+          pending: { field: 'counter_lines', frame, options: [{ label: 'Niente avanzi', value: 'niente' }] },
+        };
+      }
+      for (const [index, item] of frame.lines.entries()) {
+        if (item.amount === null || item.unit === 'hole' || item.unit === 'batches' || item.unit === 'container') {
+          return { type: 'ask', notes, question: `Quanti pezzi di ${recipe(item.recipeId).name} sono avanzati?`, pending: { field: 'recipe_pieces', frame, index } };
+        }
+      }
+      return {
+        type: 'write', frame, notes,
+        draft: { actionId: 'counter.close', payload: { date: frame.date, nothingLeft: frame.nothingLeft, lines: frame.lines.map((l) => ({ recipeId: l.recipeId, name: recipe(l.recipeId).name, quantity: l.amount })) } },
+      };
+    }
+    case 'sale': {
+      for (const [index, item] of frame.lines.entries()) {
+        if (item.amount === null || !(item.amount > 0) || item.unit === 'hole' || item.unit === 'batches' || item.unit === 'container') {
+          return { type: 'ask', notes, question: `Quanti pezzi di ${recipe(item.recipeId).name} hai venduto?`, pending: { field: 'recipe_pieces', frame, index } };
+        }
+      }
+      return { type: 'write', frame, notes, draft: { actionId: 'sales.record', payload: { lines: frame.lines.map((l) => ({ recipeId: l.recipeId, name: recipe(l.recipeId).name, quantity: l.amount })) } } };
+    }
+    case 'booking': {
+      for (const [index, item] of frame.items.entries()) {
+        if (item.amount === null || !Number.isInteger(item.amount) || item.amount <= 0 || item.unit === 'hole' || item.unit === 'batches' || item.unit === 'container') {
+          return { type: 'ask', notes, question: `Quanti pezzi di ${recipe(item.recipeId).name} per la prenotazione?`, pending: { field: 'recipe_pieces', frame, index } };
+        }
+      }
+      if (!frame.customer) return { type: 'ask', notes, question: 'A nome di chi è la prenotazione?', pending: { field: 'customer', frame } };
+      if (!frame.date) return { type: 'ask', notes, question: 'Per quale giorno è il ritiro?', pending: { field: 'date', frame } };
+      return {
+        type: 'write', frame, notes,
+        draft: {
+          actionId: 'bookings.create',
+          payload: {
+            customerName: frame.customer, pickupDate: frame.date, pickupTime: frame.time,
+            items: frame.items.map((i) => ({ recipeId: i.recipeId, description: recipe(i.recipeId).name, quantity: i.amount })),
+          },
+        },
+      };
+    }
+    case 'booking_ref':
+      return { type: 'write', frame, notes, draft: { actionId: 'bookings.set_status', payload: { customerName: frame.customer, status: frame.status } } };
+    case 'recipe': {
+      const [first] = frame.recipes;
+      for (const [index, line] of first.ingredients.entries()) {
+        if (line.quantity === null || !(line.quantity > 0) || line.unit === null) {
+          // Una dose che non si legge resta aperta: mai una stima.
+          return {
+            type: 'ask', notes,
+            question: `Nella ricetta «${first.name}» non leggo la dose di «${line.name}». Scrivimi quantità e unità (es. «250 g»).`,
+            pending: { field: 'recipe_dose', frame, index },
+          };
+        }
+      }
+      if (first.basePortions === null) {
+        // La resa non si deduce da ricette simili.
+        return { type: 'ask', notes, question: `Quante porzioni rende «${first.name}»? Nella fonte la resa non c'è.`, pending: { field: 'recipe_portions', frame } };
+      }
+      return {
+        type: 'write', frame, notes,
+        draft: {
+          actionId: 'recipes.import',
+          payload: {
+            name: first.name, basePortions: first.basePortions, notes: first.notes,
+            ingredients: first.ingredients.map((l) => ({ name: l.name, quantity: l.quantity, unit: l.unit, productId: l.productId })),
+          },
+        },
+      };
+    }
+  }
+}

@@ -1,0 +1,231 @@
+// Produzione: piano (vista, creazione, correzione della bozza, fabbisogno),
+// produzione effettiva, completamento, settimana tipo ESISTENTE.
+// Servizi: modules/production/service.ts. Mai `saveWeekTemplate` (impostazione).
+import { z } from 'zod';
+import { BusinessRuleError } from '@/lib/errors';
+import * as production from '@/modules/production/service';
+import type { ProductionPlan } from '@/modules/production/types';
+import { formatDate, formatQty } from '../language';
+import { blocked, type ReadAction, type WriteAction } from '../contract';
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const uuid = z.string().uuid();
+
+const PLAN_STATE: Record<string, string> = {
+  draft: 'in bozza', in_progress: 'in lavorazione', completed: 'completato', cancelled: 'annullato',
+};
+
+async function planForDate(date: string): Promise<ProductionPlan | null> {
+  const plans = await production.listPlans();
+  const found = plans.find((p) => p.planDate === date && p.status !== 'cancelled');
+  return found ? production.getPlan(found.id) : null;
+}
+
+const batches = (n: number) => `${formatQty(n)} ${n === 1 ? 'infornata' : 'infornate'}`;
+
+export const planView: ReadAction<{ date: string }> = {
+  id: 'production.plan_view', kind: 'read', domain: 'produzione', roles: ['owner'],
+  effects: 'Nessuno: legge il piano di produzione di un giorno.',
+  service: 'production.listPlans + getPlan',
+  schema: z.object({ date: isoDate }).strict(),
+  async answer({ date }, ctx) {
+    const plan = await planForDate(date);
+    if (!plan) return [`Per ${formatDate(date, ctx.today)} non c'è ancora un piano di produzione.`];
+    return [
+      `Piano di ${formatDate(date, ctx.today)} (${PLAN_STATE[plan.status] ?? plan.status}):`,
+      ...plan.items.map((i) => `• ${i.recipeName} · ${batches(i.batchCount)} · ${formatQty(i.totalPortions)} porzioni`),
+    ];
+  },
+};
+
+export const requirements: ReadAction<{ date: string }> = {
+  id: 'production.requirements', kind: 'read', domain: 'produzione', roles: ['owner'],
+  effects: 'Nessuno: calcola il fabbisogno di ingredienti del piano e lo confronta con il magazzino.',
+  service: 'production.computePlanRequirements',
+  schema: z.object({ date: isoDate }).strict(),
+  async answer({ date }, ctx) {
+    const plan = await planForDate(date);
+    if (!plan) return [`Per ${formatDate(date, ctx.today)} non c'è un piano: senza piano non c'è un fabbisogno da calcolare.`];
+    const rows = await production.computePlanRequirements(plan.items.map((i) => ({ recipeId: i.recipeId, batchCount: i.batchCount })));
+    if (rows.length === 0) return [`Il piano di ${formatDate(date, ctx.today)} non ha ingredienti da calcolare.`];
+    const short = rows.filter((r) => r.shortage > 0);
+    const odd = rows.filter((r) => r.status === 'unit_incompatible');
+    return [
+      `Fabbisogno del piano di ${formatDate(date, ctx.today)}:`,
+      ...rows.map((r) => `• ${r.ingredientName}: servono ${formatQty(r.totalRequired)} ${r.unit}, in magazzino ${formatQty(r.currentStock)} ${r.unit}${r.shortage > 0 ? ` → mancano ${formatQty(r.shortage)} ${r.unit}` : ''}`),
+      short.length === 0 ? 'Il magazzino copre tutto.' : `Mancano ${short.length} ingredient${short.length === 1 ? 'e' : 'i'}.`,
+      ...(odd.length > 0 ? [`Attenzione: ${odd.map((r) => r.ingredientName).join(', ')} ha righe con unità non convertibili, escluse dal totale.`] : []),
+    ];
+  },
+};
+
+// ── Crea o corregge il piano di un giorno ───────────────────────────────────
+const planItem = z.object({
+  recipeId: uuid, recipeName: z.string(), batchCount: z.number().int().positive(), line: z.string(),
+  requestedPieces: z.number().nullable(), piecesPerBatch: z.number().nullable(), correctedFrom: z.number().nullable().optional(),
+}).strict();
+type PlanSetPayload = { planDate: string; items: z.infer<typeof planItem>[] };
+interface PlanSetResolved {
+  mode: 'create' | 'update';
+  planId: string | null;
+  planDate: string;
+  /** Righe COMPLETE che il servizio riceve (in aggiornamento: esistenti + nuove). */
+  items: { recipeId: string; batchCount: number; sortOrder: number; notes?: string | null }[];
+}
+
+export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
+  id: 'production.plan_set', kind: 'write', domain: 'produzione', roles: ['owner'],
+  effects: 'Crea il piano del giorno (bozza) oppure aggiorna le righe nominate di una bozza esistente. Nessun movimento di magazzino.',
+  service: 'production.createPlan (requestKey) / production.updatePlan',
+  schema: z.object({ planDate: isoDate, items: z.array(planItem).min(1).max(40) }).strict(),
+  async preview({ planDate, items }, ctx) {
+    if (planDate < ctx.today) return blocked('Non pianifico una data passata. Se è già prodotto, scrivimi «ho sfornato …».');
+    // Stessa ricetta nominata due volte: le infornate si sommano in una riga.
+    const wanted = new Map<string, { name: string; batchCount: number; line: string }>();
+    for (const item of items) {
+      const prev = wanted.get(item.recipeId);
+      wanted.set(item.recipeId, prev
+        ? { name: item.recipeName, batchCount: prev.batchCount + item.batchCount, line: `${item.recipeName} · ${batches(prev.batchCount + item.batchCount)}` }
+        : { name: item.recipeName, batchCount: item.batchCount, line: item.line });
+    }
+    const existing = await planForDate(planDate);
+    const day = formatDate(planDate, ctx.today);
+    if (!existing) {
+      const rows = [...wanted.entries()].map(([recipeId, w], i) => ({ recipeId, batchCount: w.batchCount, sortOrder: i }));
+      return {
+        kind: 'ready', title: `Piano di ${day}`, confirmLabel: 'Crea piano',
+        lines: [...[...wanted.values()].map((w) => `• ${w.line}`), 'Nasce in bozza: il magazzino non si muove finché non completi la produzione.'],
+        resolved: { mode: 'create', planId: null, planDate, items: rows },
+        state: { plan: null },
+      };
+    }
+    if (existing.status !== 'draft') {
+      return blocked(`Il piano di ${day} è ${PLAN_STATE[existing.status]}: da qui non cambio le sue righe. ${existing.status === 'in_progress' ? 'Se hai sfornato qualcosa in più scrivimi «ho sfornato …».' : ''}`.trim());
+    }
+    const merged: { recipeId: string; batchCount: number; name: string; notes: string | null }[] =
+      existing.items.map((i) => ({ recipeId: i.recipeId, batchCount: i.batchCount, name: i.recipeName, notes: i.notes }));
+    const lines: string[] = [];
+    for (const [recipeId, w] of wanted) {
+      const at = merged.findIndex((m) => m.recipeId === recipeId);
+      if (at >= 0) {
+        if (merged[at].batchCount === w.batchCount) lines.push(`• ${w.name}: già ${batches(w.batchCount)} (invariato)`);
+        else lines.push(`• ${w.line} (prima ${batches(merged[at].batchCount)})`);
+        merged[at].batchCount = w.batchCount;
+      } else {
+        lines.push(`• ${w.line} (nuova riga)`);
+        merged.push({ recipeId, batchCount: w.batchCount, name: w.name, notes: null });
+      }
+    }
+    const untouched = merged.filter((m) => !wanted.has(m.recipeId));
+    if (untouched.length > 0) lines.push(`Restano come sono: ${untouched.map((m) => `${m.name} ${batches(m.batchCount)}`).join(', ')}.`);
+    const same = existing.items.length === merged.length && existing.items.every((i) => merged.some((m) => m.recipeId === i.recipeId && m.batchCount === i.batchCount));
+    if (same) return { kind: 'done', message: `Il piano di ${day} è già così: ${existing.items.map((i) => `${i.recipeName} ${batches(i.batchCount)}`).join(', ')}.` };
+    return {
+      kind: 'ready', title: `Piano di ${day}: c'è già una bozza`, confirmLabel: 'Aggiorna piano', lines,
+      resolved: { mode: 'update', planId: existing.id, planDate, items: merged.map((m, i) => ({ recipeId: m.recipeId, batchCount: m.batchCount, sortOrder: i, notes: m.notes })) },
+      state: { plan: existing.id, status: existing.status, updatedAt: existing.updatedAt, items: existing.items.map((i) => [i.recipeId, i.batchCount]) },
+    };
+  },
+  async apply(resolved, ctx) {
+    const plan = resolved.mode === 'create'
+      ? await production.createPlan({ planDate: resolved.planDate, notes: '', items: resolved.items, requestKey: ctx.requestKey })
+      : await production.updatePlan(resolved.planId!, { items: resolved.items });
+    // Esito verificato sul piano riletto dal gestionale.
+    const missing = resolved.items.filter((w) => !plan.items.some((i) => i.recipeId === w.recipeId && i.batchCount === w.batchCount));
+    if (missing.length > 0) throw new BusinessRuleError('Il piano salvato non corrisponde al riepilogo: controllalo dal sito.');
+    return {
+      lines: [
+        `${resolved.mode === 'create' ? 'Piano creato' : 'Piano aggiornato'} per ${formatDate(plan.planDate, ctx.today)} (bozza):`,
+        ...plan.items.map((i) => `• ${i.recipeName} · ${batches(i.batchCount)}`),
+      ],
+    };
+  },
+};
+
+// ── Produzione effettiva ─────────────────────────────────────────────────────
+export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { items: { recipeId: string; recipeName: string; batchCount: number; line: string }[] }> = {
+  id: 'production.quick_produce', kind: 'write', domain: 'produzione', roles: ['owner'],
+  effects: 'Registra infornate GIÀ prodotte sul piano di oggi: scarica gli ingredienti (FEFO) e carica i pezzi a banco.',
+  service: 'production.quickProduce',
+  schema: z.object({ items: z.array(planItem).min(1).max(20) }).strict(),
+  async preview({ items }) {
+    return {
+      kind: 'ready', title: 'Produzione di oggi, già sfornata', confirmLabel: items.length === 1 ? `Registra ${batches(items[0].batchCount)}`.slice(0, 20) : 'Registra produzione',
+      lines: [...items.map((i) => `• ${i.line}`), 'Alla conferma scarico gli ingredienti dal magazzino e carico i pezzi a banco.'],
+      resolved: { items: items.map((i) => ({ recipeId: i.recipeId, recipeName: i.recipeName, batchCount: i.batchCount, line: i.line })) },
+      state: null,
+    };
+  },
+  async apply({ items }) {
+    const lines: string[] = [];
+    for (const [index, item] of items.entries()) {
+      try {
+        const result = await production.quickProduce({ recipeId: item.recipeId, batchCount: item.batchCount });
+        lines.push(`• ${item.recipeName} · ${batches(item.batchCount)} — ${result.summary}`);
+      } catch (error) {
+        // Le righe già registrate restano dichiarate: niente «tutto fallito» se una è passata.
+        if (index === 0) throw error;
+        lines.push(`• ${item.recipeName}: NON registrata (${error instanceof Error ? error.message : 'errore'}).`);
+      }
+    }
+    return { lines: ['Produzione registrata:', ...lines] };
+  },
+};
+
+export const planComplete: WriteAction<{ planDate: string }, { planId: string; planDate: string }> = {
+  id: 'production.plan_complete', kind: 'write', domain: 'produzione', roles: ['owner'],
+  effects: 'Completa il piano del giorno: scarica gli ingredienti delle infornate non ancora registrate e carica i prodotti finiti.',
+  service: 'production.completePlan',
+  schema: z.object({ planDate: isoDate }).strict(),
+  async preview({ planDate }, ctx) {
+    const plan = await planForDate(planDate);
+    const day = formatDate(planDate, ctx.today);
+    if (!plan) return blocked(`Per ${day} non c'è un piano da completare.`);
+    if (plan.status === 'completed') return { kind: 'done', message: `Il piano di ${day} risulta già completato.` };
+    if (planDate > ctx.today) return blocked(`Il piano di ${day} è nel futuro: lo completo il giorno in cui si produce.`);
+    return {
+      kind: 'ready', title: `Completare il piano di ${day}`, confirmLabel: 'Completa piano',
+      lines: [...plan.items.map((i) => `• ${i.recipeName} · ${batches(i.batchCount)}`), 'Alla conferma scarico gli ingredienti dal magazzino e carico i prodotti finiti.'],
+      resolved: { planId: plan.id, planDate },
+      state: { status: plan.status, updatedAt: plan.updatedAt, items: plan.items.map((i) => [i.recipeId, i.batchCount]) },
+    };
+  },
+  async apply({ planId, planDate }, ctx) {
+    await production.completePlan(planId);
+    const plan = await production.getPlan(planId);
+    if (plan.status !== 'completed') throw new BusinessRuleError('Il piano non risulta completato: controllalo dal sito.');
+    const skipped = plan.completionReport?.skipped.length ?? 0;
+    return {
+      lines: [
+        `Piano di ${formatDate(planDate, ctx.today)} completato: ${plan.completionReport?.consumed.length ?? 0} ingredienti scaricati.`,
+        ...(skipped > 0 ? [`${skipped} rig${skipped === 1 ? 'a non scaricata' : 'he non scaricate'} per unità non convertibile: correggile dal sito.`] : []),
+      ],
+    };
+  },
+};
+
+export const applyTemplate: WriteAction<Record<string, never>, { days: number }> = {
+  id: 'production.apply_template', kind: 'write', domain: 'produzione', roles: ['owner'],
+  effects: 'Applica la settimana tipo GIÀ SALVATA ai prossimi 7 giorni senza piano. Non modifica la settimana tipo.',
+  service: 'production.applyWeekTemplate',
+  schema: z.object({}).strict(),
+  async preview() {
+    const week = await production.getWeekTemplate();
+    const filled = week.filter((d) => d.items.length > 0);
+    if (filled.length === 0) return blocked('La settimana tipo è vuota. Si compila dal sito (Produzione → Settimana tipo): da WhatsApp non si modifica.');
+    return {
+      kind: 'ready', title: 'Applicare la settimana tipo', confirmLabel: 'Applica settimana',
+      lines: [`Creo i piani in bozza dei prossimi 7 giorni che non ne hanno uno (${filled.length} giorni della settimana tipo hanno ricette).`, 'I giorni che hanno già un piano non vengono toccati.'],
+      resolved: { days: filled.length }, state: null,
+    };
+  },
+  async apply(_resolved, ctx) {
+    const result = await production.applyWeekTemplate();
+    return {
+      lines: [
+        result.created.length > 0 ? `Piani creati: ${result.created.map((d) => formatDate(d, ctx.today)).join(', ')}.` : 'Nessun piano nuovo da creare.',
+        ...(result.skipped.length > 0 ? [`Già presenti, non toccati: ${result.skipped.map((d) => formatDate(d, ctx.today)).join(', ')}.`] : []),
+      ],
+    };
+  },
+};

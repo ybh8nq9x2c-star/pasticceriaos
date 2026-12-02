@@ -1,0 +1,117 @@
+// =============================================================================
+// modules/whatsapp/registry.ts — REGISTRO ESPLICITO delle azioni ammesse da
+// WhatsApp. È l'unica porta: un actionId che non è qui non si esegue, qualunque
+// cosa dica il messaggio, un vecchio pulsante o una proposta alterata.
+//
+// Non esistono (e non devono esistere) voci per:
+//   • fornitori: creare, modificare, disattivare, collegare — neppure
+//     indirettamente (import DDT, «crea prodotto dalla riga», ordini);
+//   • impostazioni: ruoli e permessi, dati dell'organizzazione, integrazioni,
+//     credenziali, POS, notifiche, soglie minime, listini, settimana tipo,
+//     collegamento WhatsApp stesso.
+// Il database applica gli stessi divieti al canale (088: P0260 / P0261), così
+// anche un percorso indiretto dentro una RPC viene fermato.
+// =============================================================================
+import { createHash } from 'node:crypto';
+import { ZodError } from 'zod';
+import { AppError, BusinessRuleError, getErrorMessage } from '@/lib/errors';
+import type { Action, ActionContext, PreviewResult, ReadAction, Receipt, WriteAction } from './contract';
+import * as production from './handlers/production';
+import * as orders from './handlers/orders';
+import * as receipts from './handlers/receipts';
+import * as documents from './handlers/documents';
+import * as inventory from './handlers/inventory';
+import * as counter from './handlers/counter';
+import * as bookings from './handlers/bookings';
+import * as recipes from './handlers/recipes';
+
+const LIST: Action[] = [
+  production.planView, production.requirements, production.planSet, production.quickProduce, production.planComplete, production.applyTemplate,
+  orders.status, orders.draftCreate, orders.send, orders.cancel,
+  receipts.query, receipts.record, receipts.recordWithoutOrder, receipts.receiveAll, receipts.open, receipts.openFromDocument,
+  documents.query, documents.archiveSource, documents.archiveExisting, documents.match, documents.resolveAnomaly,
+  inventory.stock, inventory.lowStock, inventory.expiring, inventory.count, inventory.waste,
+  counter.remaining, counter.wasteFinished, counter.close, counter.sale, counter.today,
+  bookings.query, bookings.create, bookings.setStatus,
+  recipes.importRecipe,
+];
+
+export const ACTIONS: ReadonlyMap<string, Action> = new Map(LIST.map((a) => [a.id, a]));
+
+export const FORBIDDEN_REPLY = {
+  suppliers: 'Da WhatsApp non si possono aggiungere nuovi fornitori, neppure indirettamente. L\'anagrafica fornitori si gestisce dal sito.',
+  settings: 'Da WhatsApp non si possono modificare le impostazioni. Si cambiano dal sito, nella sezione Impostazioni.',
+} as const;
+
+export class ActionRefused extends BusinessRuleError {
+  constructor(message: string, public readonly reason: 'unknown_action' | 'role' | 'schema' | 'channel_rule') {
+    super(message);
+    this.name = 'ActionRefused';
+  }
+}
+
+export function getAction(actionId: string): Action {
+  const action = ACTIONS.get(actionId);
+  if (!action) throw new ActionRefused('Questa operazione non è tra quelle eseguibili da WhatsApp.', 'unknown_action');
+  return action;
+}
+
+function parse<P>(action: Action, payload: unknown): P {
+  try {
+    return action.schema.parse(payload) as P;
+  } catch (error) {
+    if (error instanceof ZodError) throw new ActionRefused('I dati della proposta non sono validi: riscrivimi la richiesta.', 'schema');
+    throw error;
+  }
+}
+
+function assertRole(action: Action, role: string): void {
+  if (!(action.roles as readonly string[]).includes(role)) throw new ActionRefused('Il canale WhatsApp è riservato al titolare.', 'role');
+}
+
+/** I divieti del canale applicati dal database: stesso testo dei rifiuti dell'interprete. */
+export function channelRule(error: unknown): 'suppliers' | 'settings' | null {
+  const code = (error as { pgCode?: string })?.pgCode;
+  if (code === 'P0260') return 'suppliers';
+  if (code === 'P0261') return 'settings';
+  return null;
+}
+
+export function userMessage(error: unknown): string {
+  const rule = channelRule(error);
+  if (rule) return FORBIDDEN_REPLY[rule];
+  if (error instanceof AppError || error instanceof ZodError) return getErrorMessage(error);
+  return 'Qualcosa non ha funzionato per un problema tecnico.';
+}
+
+export async function runRead(actionId: string, payload: unknown, role: string, ctx: ActionContext): Promise<string[]> {
+  const action = getAction(actionId);
+  if (action.kind !== 'read') throw new ActionRefused('Questa operazione richiede una conferma.', 'unknown_action');
+  assertRole(action, role);
+  return (action as ReadAction<unknown>).answer(parse(action, payload), ctx);
+}
+
+export interface Prepared {
+  result: PreviewResult<unknown>;
+  /** Impronta di ciò che è stato mostrato e dello stato letto: cambia se cambia il gestionale. */
+  fingerprint: string | null;
+}
+
+export function fingerprintOf(resolved: unknown, state: unknown): string {
+  return createHash('sha256').update(JSON.stringify({ resolved, state })).digest('hex');
+}
+
+export async function previewWrite(actionId: string, payload: unknown, role: string, ctx: ActionContext): Promise<Prepared> {
+  const action = getAction(actionId);
+  if (action.kind !== 'write') throw new ActionRefused('Questa è una consultazione: non ha nulla da confermare.', 'unknown_action');
+  assertRole(action, role);
+  const result = await (action as WriteAction<unknown>).preview(parse(action, payload), ctx);
+  return { result, fingerprint: result.kind === 'ready' ? fingerprintOf(result.resolved, result.state) : null };
+}
+
+export async function applyWrite(actionId: string, resolved: unknown, role: string, ctx: ActionContext): Promise<Receipt> {
+  const action = getAction(actionId);
+  if (action.kind !== 'write') throw new ActionRefused('Questa è una consultazione: non ha nulla da confermare.', 'unknown_action');
+  assertRole(action, role);
+  return (action as WriteAction<unknown>).apply(resolved, ctx);
+}

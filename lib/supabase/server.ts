@@ -5,6 +5,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import type { Database } from '@/lib/database.types';
+import { currentChannelStore } from './channel-context';
 
 type CookieToSet = { name: string; value: string; options?: Record<string, unknown> };
 
@@ -13,6 +14,11 @@ type CookieToSet = { name: string; value: string; options?: Record<string, unkno
  * Usare in Server Components, Server Actions e Route Handlers.
  */
 export async function createClient<DB = Database>() {
+  // Canale senza cookie (WhatsApp, ADR 014): dentro `runWithChannelClient` il
+  // client è quello del titolare verificato dal canale. Stessa RLS, stesse RPC.
+  const channel = currentChannelStore();
+  if (channel) return channel.client as unknown as ReturnType<typeof createServerClient<DB>>;
+
   const cookieStore = await cookies();
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

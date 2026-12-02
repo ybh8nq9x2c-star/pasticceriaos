@@ -1,0 +1,157 @@
+// Magazzino: giacenze, scorte basse, scadenze, conteggi (quantità finale) e
+// scarti. Ogni scrittura passa dal registro dei movimenti (RPC del modulo
+// inventory): mai il saldo. La soglia minima è un'impostazione: qui non esiste.
+import { z } from 'zod';
+import { BusinessRuleError } from '@/lib/errors';
+import * as inventory from '@/modules/inventory/service';
+import { formatDate, formatQty } from '../language';
+import { blocked, type ReadAction, type WriteAction } from '../contract';
+
+const uuid = z.string().uuid();
+const unit = z.enum(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);
+const qty = (n: number, u: string) => `${formatQty(n)} ${u}`;
+
+export const stock: ReadAction<{ ingredientProductIds: string[] }> = {
+  id: 'inventory.stock', kind: 'read', domain: 'magazzino', roles: ['owner'],
+  effects: 'Nessuno: legge la giacenza dal registro dei movimenti, con lotti e merce attesa.',
+  service: 'inventory.getIngredientAnswer',
+  schema: z.object({ ingredientProductIds: z.array(uuid).min(1).max(8) }).strict(),
+  async answer({ ingredientProductIds }) {
+    const lines: string[] = [];
+    for (const id of ingredientProductIds) {
+      const answer = await inventory.getIngredientAnswer(id);
+      if (!answer) { lines.push('Non trovo questo ingrediente nel tuo magazzino.'); continue; }
+      // Un errore di lettura non vale zero: senza un numero onesto lo si dice.
+      if (answer.answer.quantity === null) {
+        lines.push(`${answer.name}: giacenza non disponibile (${answer.answer.detail}).`);
+        continue;
+      }
+      const parts = [`${answer.name}: ${qty(answer.answer.quantity, answer.unit)} in magazzino`];
+      if (answer.incoming && answer.incoming.quantity > 0) {
+        parts.push(`in arrivo ${qty(answer.incoming.quantity, answer.unit)} da ${answer.incoming.orderCount} ordin${answer.incoming.orderCount === 1 ? 'e' : 'i'}`);
+      }
+      const expiring = answer.batches?.valid[0];
+      if (expiring) parts.push(`primo lotto in scadenza il ${formatDate(expiring.expiryDate)}`);
+      if (answer.batches && answer.batches.expired.length > 0) parts.push(`${answer.batches.expired.length} lott${answer.batches.expired.length === 1 ? 'o scaduto' : 'i scaduti'} con residuo`);
+      lines.push(`${parts.join(' · ')}.`);
+    }
+    return lines;
+  },
+};
+
+export const lowStock: ReadAction<Record<string, never>> = {
+  id: 'inventory.low_stock', kind: 'read', domain: 'magazzino', roles: ['owner'],
+  effects: 'Nessuno: elenca gli ingredienti sotto la soglia minima già impostata.',
+  service: 'inventory.getLowStockAlerts',
+  schema: z.object({}).strict(),
+  async answer() {
+    const alerts = await inventory.getLowStockAlerts();
+    if (alerts.length === 0) return ['Nessun ingrediente sotto la scorta minima.'];
+    return [
+      `Sotto la scorta minima (${alerts.length}):`,
+      ...alerts.slice(0, 15).map((a) => `• ${a.ingredientName}: ${qty(a.currentQuantity, a.unit)} (minimo ${qty(a.minThreshold, a.unit)})${a.supplierName ? ` · ${a.supplierName}` : ''}`),
+      ...(alerts.length > 15 ? [`…e altri ${alerts.length - 15}: l'elenco completo è nel sito, in Magazzino.`] : []),
+    ];
+  },
+};
+
+export const expiring: ReadAction<Record<string, never>> = {
+  id: 'inventory.expiring', kind: 'read', domain: 'magazzino', roles: ['owner'],
+  effects: 'Nessuno: elenca i lotti in scadenza nei prossimi 7 giorni.',
+  service: 'inventory.getExpiringBatches',
+  schema: z.object({}).strict(),
+  async answer() {
+    const batches = await inventory.getExpiringBatches(7);
+    if (batches.length === 0) return ['Nessun lotto in scadenza nei prossimi 7 giorni.'];
+    return [
+      'Lotti in scadenza entro 7 giorni:',
+      ...batches.slice(0, 15).map((b) => `• ${b.ingredientName}${b.lotNumber ? ` (lotto ${b.lotNumber})` : ''}: ${qty(b.quantityRemaining, b.unit)}, scade il ${formatDate(b.expiryDate)}`),
+    ];
+  },
+};
+
+// ── Conteggio: la quantità detta è quella FINALE ─────────────────────────────
+interface CountResolved { ingredientProductId: string; name: string; countedQuantity: number; unit: string; previous: number; delta: number }
+export const count: WriteAction<{ ingredientProductId: string; name: string; countedQuantity: number; unit: string }, CountResolved> = {
+  id: 'inventory.count', kind: 'write', domain: 'magazzino', roles: ['owner'],
+  effects: 'Porta la giacenza al conteggio reale con un movimento di rettifica nel registro (differenza calcolata sul saldo corrente).',
+  service: 'inventory.adjustStockToCount',
+  schema: z.object({ ingredientProductId: uuid, name: z.string(), countedQuantity: z.number().min(0).max(1_000_000), unit }).strict(),
+  async preview(payload) {
+    const answer = await inventory.getIngredientAnswer(payload.ingredientProductId);
+    if (!answer) return blocked('Non trovo questo ingrediente nel tuo magazzino.');
+    if (answer.answer.state === 'unavailable') return blocked(`Non riesco a leggere la giacenza di ${answer.name} (${answer.answer.detail}): senza il saldo corrente non registro un conteggio.`);
+    const previous = answer.answer.quantity ?? 0;
+    const delta = Math.round((payload.countedQuantity - previous) * 1000) / 1000;
+    if (delta === 0) return { kind: 'done', message: `${answer.name}: il magazzino segna già ${qty(previous, answer.unit)}. Nessuna rettifica da registrare.` };
+    return {
+      kind: 'ready', title: `Conteggio di ${answer.name}`, confirmLabel: `Registra ${qty(payload.countedQuantity, answer.unit)}`.slice(0, 20),
+      lines: [
+        `Prima: ${qty(previous, answer.unit)}`,
+        `Variazione: ${delta > 0 ? '+' : '−'}${qty(Math.abs(delta), answer.unit)}`,
+        `Dopo: ${qty(payload.countedQuantity, answer.unit)}`,
+        'È un conteggio: il magazzino viene portato a questo valore.',
+      ],
+      resolved: { ...payload, unit: answer.unit, previous, delta },
+      // Se il saldo cambia prima della conferma, la differenza mostrata non vale più.
+      state: { previous },
+    };
+  },
+  async apply(resolved) {
+    const result = await inventory.adjustStockToCount({
+      ingredientProductId: resolved.ingredientProductId, countedQuantity: String(resolved.countedQuantity), unit: resolved.unit,
+    });
+    const level = await inventory.getLevelForIngredient(resolved.ingredientProductId);
+    if (!level || Math.abs(level.currentQuantity - resolved.countedQuantity) > 0.0005) {
+      throw new BusinessRuleError('La giacenza riletta non corrisponde al conteggio: controlla il magazzino dal sito.');
+    }
+    return {
+      lines: [
+        `${resolved.name}: conteggio salvato.`,
+        `Prima ${qty(result.previousQuantity, result.unit)} · variazione ${result.delta > 0 ? '+' : '−'}${qty(Math.abs(result.delta), result.unit)} · adesso ${qty(level.currentQuantity, level.unit)}.`,
+      ],
+    };
+  },
+};
+
+// ── Scarto di materia prima ──────────────────────────────────────────────────
+interface WasteResolved { ingredientProductId: string; name: string; quantity: number; unit: string; reason: string; previous: number }
+export const waste: WriteAction<{ ingredientProductId: string; name: string; quantity: number; unit: string; reason: string }, WasteResolved> = {
+  id: 'inventory.waste', kind: 'write', domain: 'magazzino', roles: ['owner'],
+  effects: 'Registra uno scarto di materia prima: movimento negativo nel registro del magazzino.',
+  service: 'inventory.recordMovement (waste)',
+  schema: z.object({ ingredientProductId: uuid, name: z.string(), quantity: z.number().positive().max(1_000_000), unit, reason: z.enum(['Danneggiato', 'Scaduto', 'Altro']) }).strict(),
+  async preview(payload) {
+    const answer = await inventory.getIngredientAnswer(payload.ingredientProductId);
+    if (!answer) return blocked('Non trovo questo ingrediente nel tuo magazzino.');
+    if (answer.answer.quantity === null) return blocked(`${answer.name}: giacenza non disponibile (${answer.answer.detail}). Non registro uno scarto senza un saldo di partenza.`);
+    const previous = answer.answer.quantity;
+    if (payload.quantity > previous + 0.0005) {
+      return blocked(`${answer.name}: in magazzino risultano ${qty(previous, answer.unit)}, meno dei ${qty(payload.quantity, answer.unit)} da scartare. Se il magazzino è sbagliato, dimmi prima quanto ne hai contato.`);
+    }
+    return {
+      kind: 'ready', title: `Scarto di ${answer.name}`, confirmLabel: `Scarta ${qty(payload.quantity, answer.unit)}`.slice(0, 20),
+      lines: [
+        `Motivo: ${payload.reason.toLowerCase()}`,
+        `Prima: ${qty(previous, answer.unit)}`,
+        `Variazione: −${qty(payload.quantity, answer.unit)}`,
+        `Dopo: ${qty(Math.round((previous - payload.quantity) * 1000) / 1000, answer.unit)}`,
+      ],
+      resolved: { ...payload, unit: answer.unit, previous },
+      state: { previous },
+    };
+  },
+  async apply(resolved) {
+    const movement = await inventory.recordMovement({
+      ingredientProductId: resolved.ingredientProductId, movementType: 'waste',
+      quantityDelta: String(resolved.quantity), unit: resolved.unit, notes: `Scarto da WhatsApp: ${resolved.reason}`,
+    });
+    const level = await inventory.getLevelForIngredient(resolved.ingredientProductId);
+    return {
+      lines: [
+        `${resolved.name}: scarto di ${qty(Math.abs(movement.quantityDelta), resolved.unit)} salvato (${resolved.reason.toLowerCase()}).`,
+        ...(level ? [`Adesso in magazzino: ${qty(level.currentQuantity, level.unit)}.`] : []),
+      ],
+    };
+  },
+};

@@ -1,0 +1,364 @@
+// Ricevimenti. Tre dati restano distinti: ORDINATO (riga d'ordine), DDT
+// (documento) e FISICAMENTE RICEVUTO (dichiarato dal titolare). La merce entra
+// solo dal goods receipt engine (createReceipt → updateLine → completeReceipt →
+// RPC complete_purchase_receipt): il carico è sempre `qty_received − qty_posted`,
+// quindi un parziale poi completato contabilizza soltanto il residuo.
+import { z } from 'zod';
+import { BusinessRuleError } from '@/lib/errors';
+import type { UnitOfMeasure } from '@/lib/database.types';
+import * as receipts from '@/modules/goods-receipts/service';
+import { convertQty } from '@/modules/goods-receipts/units';
+import * as inventory from '@/modules/inventory/service';
+import * as ordering from '@/modules/ordering/service';
+import { formatDate, formatQty } from '../language';
+import { blocked, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
+
+const uuid = z.string().uuid();
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const unit = z.enum(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);
+const qty = (n: number, u: string) => `${formatQty(n)} ${u}`;
+const OPEN_RECEIPT = ['draft', 'expected', 'partial', 'discrepancy'] as const;
+
+async function openReceiptFor(orderId: string) {
+  const list = await receipts.listReceipts({ status: [...OPEN_RECEIPT] });
+  const found = list.find((r) => r.purchaseOrderId === orderId);
+  return found ? receipts.getReceipt(found.id) : null;
+}
+
+export const query: ReadAction<Record<string, never>> = {
+  id: 'receipts.query', kind: 'read', domain: 'ricevimenti', roles: ['owner'],
+  effects: 'Nessuno: elenca gli ordini che aspettano merce e i ricevimenti ancora aperti.',
+  service: 'goodsReceipts.listReceivableOrders + listReceipts',
+  schema: z.object({}).strict(),
+  async answer(_payload, ctx) {
+    const [orders, open] = await Promise.all([receipts.listReceivableOrders(), receipts.listReceipts({ status: [...OPEN_RECEIPT] })]);
+    if (orders.length === 0 && open.length === 0) return ['Nessun ordine in attesa di merce e nessun ricevimento aperto.'];
+    return [
+      ...(orders.length > 0 ? ['Ordini che aspettano merce:', ...orders.slice(0, 10).map((o) => `• ${o.supplierName} del ${formatDate(o.orderDate, ctx.today)} · ${o.linesCount} rig${o.linesCount === 1 ? 'a' : 'he'}${o.status === 'partial' ? ' · arrivato in parte' : ''}`)] : []),
+      ...(open.length > 0 ? ['Ricevimenti aperti:', ...open.slice(0, 10).map((r) => `• ${r.supplierName ?? 'senza fornitore'} · ${r.receivedCount} di ${r.linesCount} righe compilate`)] : []),
+    ];
+  },
+};
+
+// ── Arrivo di una quantità su un ordine ──────────────────────────────────────
+const recordSchema = z.object({
+  orderId: uuid.nullable(), supplierId: uuid.nullable(), ingredientProductId: uuid.nullable(),
+  receivedQty: z.number().positive().max(1_000_000), unit: unit.nullable(), saidExpected: z.number().positive().nullable(),
+  lotNumber: z.string().max(100).nullable(), expiryDate: isoDate.nullable(), restNote: z.string().max(80).nullable(),
+}).strict();
+type RecordPayload = z.infer<typeof recordSchema>;
+interface RecordResolved {
+  orderId: string; supplierName: string; ingredientProductId: string; ingredientName: string;
+  delivered: number; lineUnit: UnitOfMeasure; ordered: number; receivedBefore: number;
+  lotNumber: string | null; expiryDate: string | null;
+}
+
+interface Candidate { orderId: string; supplierId: string; supplierName: string; orderDate: string; ingredientProductId: string; ordered: number; received: number; unit: UnitOfMeasure }
+
+async function candidates(): Promise<Candidate[]> {
+  const [lines, orders] = await Promise.all([ordering.listOpenOrderLines(), ordering.listOrders()]);
+  const byId = new Map(orders.map((o) => [o.id, o]));
+  return lines.flatMap((l) => {
+    const order = byId.get(l.orderId);
+    // Gli ordini specchio del marketplace si ricevono dal loro percorso, non da qui.
+    if (!order || order.marketplaceOrderId) return [];
+    return [{ orderId: l.orderId, supplierId: order.supplierId, supplierName: order.supplierName, orderDate: order.orderDate, ingredientProductId: l.ingredientProductId, ordered: l.quantityOrdered, received: l.quantityReceived ?? 0, unit: l.unit }];
+  }).filter((c) => c.ordered - c.received > 0.00005);
+}
+
+export const record: WriteAction<RecordPayload, RecordResolved> = {
+  id: 'receipts.record', kind: 'write', domain: 'ricevimenti', roles: ['owner'],
+  effects: 'Registra la quantità fisicamente arrivata su una riga d\'ordine e la carica a magazzino. Il residuo resta atteso sull\'ordine; nessun carico anticipato.',
+  service: 'goodsReceipts.createReceipt(ordine) → updateLine → completeReceipt',
+  schema: recordSchema,
+  async preview(payload, ctx): Promise<PreviewResult<RecordResolved>> {
+    const all = await candidates();
+    let pool = all.filter((c) =>
+      (!payload.orderId || c.orderId === payload.orderId) &&
+      (!payload.supplierId || c.supplierId === payload.supplierId) &&
+      (!payload.ingredientProductId || c.ingredientProductId === payload.ingredientProductId));
+    // «Ne aspettavo 10»: se una sola riga aperta ha quel residuo, l'ordine è identificato.
+    if (pool.length > 1 && payload.saidExpected !== null) {
+      const exact = pool.filter((c) => Math.abs(c.ordered - c.received - payload.saidExpected!) < 0.00005);
+      if (exact.length >= 1) pool = exact;
+    }
+    const name = (id: string) => ctx.catalog.ingredients.find((i) => i.id === id)?.name ?? 'prodotto';
+    if (pool.length === 0) {
+      if (payload.ingredientProductId) {
+        return {
+          kind: 'choose',
+          question: `Non trovo un ordine aperto che aspetti ${name(payload.ingredientProductId)}. È merce arrivata senza ordine?`,
+          options: [{ label: 'Carica senza ordine', actionId: 'receipts.record_without_order', payload: { ...payload, orderId: null } }],
+        };
+      }
+      return blocked('Non trovo ordini aperti che aspettino merce. Dimmi quale prodotto è arrivato e quanto, ad esempio «arrivati 8 kg di burro».');
+    }
+    if (pool.length > 1) {
+      return {
+        kind: 'choose', question: 'Su quale ordine registro l\'arrivo?',
+        options: pool.slice(0, 3).map((c) => ({
+          label: `${name(c.ingredientProductId)} ${c.supplierName}`.slice(0, 20),
+          payload: { ...payload, orderId: c.orderId, supplierId: c.supplierId, ingredientProductId: c.ingredientProductId },
+        })),
+      };
+    }
+    const line = pool[0];
+    const product = ctx.catalog.ingredients.find((i) => i.id === line.ingredientProductId);
+    const delivered = convertQty(payload.receivedQty, (payload.unit ?? product?.unit ?? line.unit) as UnitOfMeasure, line.unit);
+    if (delivered === null) return blocked(`L'ordine è in ${line.unit}: riscrivimi la quantità arrivata in ${line.unit}.`);
+
+    // Lavoro non confermato fatto dal sito sullo stesso ricevimento: non lo carico io.
+    const open = await openReceiptFor(line.orderId);
+    const pendingSite = open?.lines.filter((l) => l.qtyReceived > l.qtyPosted + 0.00005) ?? [];
+    if (pendingSite.length > 0) {
+      return blocked(`Sull'ordine a ${line.supplierName} c'è un ricevimento aperto dal sito con quantità non ancora confermate (${pendingSite.map((l) => l.productName ?? l.rawProductName).slice(0, 3).join(', ')}). Completalo o svuotalo dal sito: non voglio caricare quantità che non mi hai detto tu.`);
+    }
+    const residualBefore = line.ordered - line.received;
+    const residualAfter = Math.round((residualBefore - delivered) * 10000) / 10000;
+    const lines = [
+      `Ordine a ${line.supplierName} del ${formatDate(line.orderDate, ctx.today)}`,
+      `Ordinati: ${qty(line.ordered, line.unit)} · già arrivati: ${qty(line.received, line.unit)}`,
+      `Arrivati adesso: ${qty(delivered, line.unit)}`,
+      residualAfter > 0
+        ? `Restano attesi: ${qty(residualAfter, line.unit)}${payload.restNote ? ` (${payload.restNote})` : ''} — non li carico finché non arrivano.`
+        : residualAfter < 0 ? `Attenzione: sono ${qty(-residualAfter, line.unit)} in più dell'ordinato.` : 'Con questo arrivo la riga è completa.',
+      ...(payload.saidExpected !== null && Math.abs(payload.saidExpected - residualBefore) > 0.00005 ? [`Nota: mi hai detto che ne aspettavi ${formatQty(payload.saidExpected)}, nel gestionale il residuo è ${qty(residualBefore, line.unit)}.`] : []),
+      ...(payload.lotNumber ? [`Lotto: ${payload.lotNumber}`] : []),
+      ...(payload.expiryDate ? [`Scadenza: ${formatDate(payload.expiryDate)}`] : []),
+    ];
+    return {
+      kind: 'ready', title: `Arrivo di ${name(line.ingredientProductId)}`, confirmLabel: `Registra ${qty(delivered, line.unit)}`.slice(0, 20), lines,
+      resolved: {
+        orderId: line.orderId, supplierName: line.supplierName, ingredientProductId: line.ingredientProductId, ingredientName: name(line.ingredientProductId),
+        delivered, lineUnit: line.unit, ordered: line.ordered, receivedBefore: line.received, lotNumber: payload.lotNumber, expiryDate: payload.expiryDate,
+      },
+      // Se un collega riceve nel frattempo, «già arrivati» cambia e il riepilogo non vale più.
+      state: { received: line.received, ordered: line.ordered },
+    };
+  },
+  async apply(resolved) {
+    const receiptId = await receipts.createReceipt({ mode: 'bakery', supplierId: '', purchaseOrderId: resolved.orderId });
+    const detail = await receipts.getReceipt(receiptId);
+    if (detail.lines.some((l) => l.qtyReceived > l.qtyPosted + 0.00005)) {
+      throw new BusinessRuleError('Nel frattempo qualcuno ha compilato il ricevimento dal sito: non ho caricato nulla. Controlla il ricevimento aperto.');
+    }
+    const line = detail.lines.find((l) => l.productId === resolved.ingredientProductId && l.orderLineItemId !== null) ?? detail.lines.find((l) => l.productId === resolved.ingredientProductId);
+    if (!line) throw new BusinessRuleError('Il ricevimento dell\'ordine non ha più una riga per questo prodotto: controllalo dal sito.');
+    const inLineUnit = convertQty(resolved.delivered, resolved.lineUnit, line.unit);
+    if (inLineUnit === null) throw new BusinessRuleError('Unità della riga non convertibile.');
+    await receipts.updateLine({
+      lineId: line.id, qtyReceived: line.qtyPosted + inLineUnit,
+      ...(resolved.lotNumber ? { lotNumber: resolved.lotNumber } : {}), ...(resolved.expiryDate ? { expiryDate: resolved.expiryDate } : {}),
+    });
+    await receipts.completeReceipt(receiptId);
+
+    // Esito verificato sull'ordine e sul magazzino riletti.
+    const order = await ordering.getOrder(resolved.orderId);
+    const orderLine = order.lineItems.find((li) => li.ingredientProductId === resolved.ingredientProductId);
+    const receivedNow = orderLine?.quantityReceived ?? 0;
+    if (receivedNow < resolved.receivedBefore + resolved.delivered - 0.0005) {
+      throw new BusinessRuleError('Il carico non risulta sull\'ordine: controlla il ricevimento dal sito prima di riprovare.');
+    }
+    const level = await inventory.getLevelForIngredient(resolved.ingredientProductId);
+    const residual = Math.round((resolved.ordered - receivedNow) * 10000) / 10000;
+    return {
+      lines: [
+        `${resolved.ingredientName}: ${qty(resolved.delivered, resolved.lineUnit)} caricati a magazzino.`,
+        `Ordine a ${resolved.supplierName}: arrivati ${qty(receivedNow, resolved.lineUnit)} di ${qty(resolved.ordered, resolved.lineUnit)}${residual > 0 ? ` · restano attesi ${qty(residual, resolved.lineUnit)}` : ' · riga completa'}.`,
+        ...(level ? [`Adesso in magazzino: ${qty(level.currentQuantity, level.unit)}.`] : []),
+      ],
+    };
+  },
+};
+
+// ── Merce arrivata senza ordine ──────────────────────────────────────────────
+interface LooseResolved { ingredientProductId: string; name: string; quantity: number; unit: UnitOfMeasure; supplierId: string | null; lotNumber: string | null; expiryDate: string | null; before: number | null }
+export const recordWithoutOrder: WriteAction<RecordPayload, LooseResolved> = {
+  id: 'receipts.record_without_order', kind: 'write', domain: 'ricevimenti', roles: ['owner'],
+  effects: 'Apre un ricevimento senza ordine per un prodotto già a catalogo e carica la quantità a magazzino. Nessun fornitore nuovo.',
+  service: 'goodsReceipts.createReceipt → addManualLine → completeReceipt',
+  schema: recordSchema,
+  async preview(payload, ctx) {
+    const product = ctx.catalog.ingredients.find((i) => i.id === payload.ingredientProductId);
+    if (!product) return blocked('Dimmi quale prodotto del tuo catalogo è arrivato.');
+    const quantity = convertQty(payload.receivedQty, (payload.unit ?? product.unit) as UnitOfMeasure, product.unit);
+    if (quantity === null) return blocked(`${product.name} è gestito in ${product.unit}: riscrivimi la quantità in ${product.unit}.`);
+    // Fornitore: solo quello già in anagrafica per il prodotto (o nessuno).
+    const supplier = ctx.catalog.suppliers.find((s) => s.id === (payload.supplierId ?? product.supplierId)) ?? null;
+    const level = await inventory.getLevelForIngredient(product.id);
+    const before = level?.currentQuantity ?? null;
+    return {
+      kind: 'ready', title: `Arrivo senza ordine · ${product.name}`, confirmLabel: `Carica ${qty(quantity, product.unit)}`.slice(0, 20),
+      lines: [
+        `Arrivati: ${qty(quantity, product.unit)}${supplier ? ` · fornitore ${supplier.name}` : ' · senza fornitore indicato'}`,
+        ...(before !== null ? [`Magazzino: prima ${qty(before, product.unit)}, dopo ${qty(Math.round((before + quantity) * 10000) / 10000, product.unit)}`] : []),
+        ...(payload.lotNumber ? [`Lotto: ${payload.lotNumber}`] : []),
+        'È un\'entrata di merce, non un conteggio.',
+      ],
+      resolved: { ingredientProductId: product.id, name: product.name, quantity, unit: product.unit, supplierId: supplier?.id ?? null, lotNumber: payload.lotNumber, expiryDate: payload.expiryDate, before },
+      state: { before },
+    };
+  },
+  async apply(resolved) {
+    const receiptId = await receipts.createReceipt({ mode: 'bakery', supplierId: resolved.supplierId ?? '', purchaseOrderId: '', notes: 'Arrivo senza ordine registrato da WhatsApp' });
+    await receipts.addManualLine({
+      receiptId, productId: resolved.ingredientProductId, rawProductName: resolved.name, qtyReceived: resolved.quantity, unit: resolved.unit,
+      lotNumber: resolved.lotNumber ?? '', expiryDate: resolved.expiryDate ?? '',
+    });
+    await receipts.completeReceipt(receiptId);
+    const level = await inventory.getLevelForIngredient(resolved.ingredientProductId);
+    if (resolved.before !== null && (!level || level.currentQuantity < resolved.before + resolved.quantity - 0.0005)) {
+      throw new BusinessRuleError('Il carico non risulta a magazzino: controlla il ricevimento dal sito prima di riprovare.');
+    }
+    return { lines: [`${resolved.name}: ${qty(resolved.quantity, resolved.unit)} caricati a magazzino (senza ordine).`, ...(level ? [`Adesso in magazzino: ${qty(level.currentQuantity, level.unit)}.`] : [])] };
+  },
+};
+
+// ── Ordine arrivato per intero / apertura del ricevimento ───────────────────
+const refSchema = z.object({ supplierId: uuid.nullable(), orderId: uuid.nullable() }).strict();
+type RefPayload = z.infer<typeof refSchema>;
+
+async function pickReceivable(payload: RefPayload, today: string, verb: string) {
+  const pool = (await receipts.listReceivableOrders()).filter((o) => (!payload.supplierId || o.supplierId === payload.supplierId) && (!payload.orderId || o.id === payload.orderId));
+  if (pool.length === 0) return { none: true as const };
+  if (pool.length > 1) {
+    return {
+      choose: {
+        kind: 'choose' as const, question: `Quale ordine devo ${verb}?`,
+        options: pool.slice(0, 3).map((o) => ({ label: `${o.supplierName} ${formatDate(o.orderDate, today).replace(/^\S+ /u, '')}`.slice(0, 20), payload: { supplierId: o.supplierId, orderId: o.id } })),
+      },
+    };
+  }
+  const order = await ordering.getOrder(pool[0].id);
+  if (order.marketplaceOrderId) return { none: true as const };
+  return { order };
+}
+
+export const receiveAll: WriteAction<RefPayload, { orderId: string; supplierName: string; expected: { name: string; residual: number; unit: string }[] }> = {
+  id: 'receipts.receive_all', kind: 'write', domain: 'ricevimenti', roles: ['owner'],
+  effects: 'Registra come arrivato tutto il residuo di un ordine e lo carica a magazzino (una sola volta, anche se ripetuto).',
+  service: 'goodsReceipts.receiveOrderInFull',
+  schema: refSchema,
+  async preview(payload, ctx) {
+    const found = await pickReceivable(payload, ctx.today, 'segnare come arrivato');
+    if ('choose' in found && found.choose) return found.choose;
+    if ('none' in found) return { kind: 'done', message: 'Non ci sono ordini che aspettano merce: se era già stato ricevuto, il carico è già a magazzino.' };
+    const order = found.order!;
+    const expected = order.lineItems.map((li) => ({ name: li.ingredientName, residual: Math.round((li.quantity - li.quantityReceived) * 10000) / 10000, unit: li.unitSnapshot as string })).filter((l) => l.residual > 0);
+    if (expected.length === 0) return { kind: 'done', message: `L'ordine a ${order.supplierName} risulta già arrivato per intero.` };
+    return {
+      kind: 'ready', title: `Tutto arrivato · ordine a ${order.supplierName}`, confirmLabel: 'Registra tutto',
+      lines: [...expected.map((l) => `• ${l.name}: ${qty(l.residual, l.unit)}`), 'Alla conferma carico a magazzino queste quantità (il residuo dell\'ordine).'],
+      resolved: { orderId: order.id, supplierName: order.supplierName, expected },
+      state: { status: order.status, lines: order.lineItems.map((li) => [li.ingredientProductId, li.quantityReceived]) },
+    };
+  },
+  async apply({ orderId, supplierName, expected }) {
+    await receipts.receiveOrderInFull(orderId);
+    const order = await ordering.getOrder(orderId);
+    const open = order.lineItems.filter((li) => li.quantity - li.quantityReceived > 0.00005);
+    return {
+      lines: [
+        open.length === 0 ? `Ordine a ${supplierName}: tutto caricato a magazzino.` : `Ordine a ${supplierName}: caricato, ma ${open.length} rig${open.length === 1 ? 'a resta aperta' : 'he restano aperte'} (da sistemare dal sito).`,
+        ...expected.map((l) => `• ${l.name}: ${qty(l.residual, l.unit)}`),
+      ],
+    };
+  },
+};
+
+export const open: WriteAction<RefPayload, { orderId: string; supplierName: string }> = {
+  id: 'receipts.open', kind: 'write', domain: 'ricevimenti', roles: ['owner'],
+  effects: 'Apre (o ritrova) il ricevimento di un ordine con le righe del residuo. Nessun movimento di magazzino.',
+  service: 'goodsReceipts.createReceipt(ordine)',
+  schema: refSchema,
+  async preview(payload, ctx) {
+    const found = await pickReceivable(payload, ctx.today, 'aprire in ricevimento');
+    if ('choose' in found && found.choose) return found.choose;
+    if ('none' in found) return blocked('Non trovo un ordine inviato che aspetti merce.');
+    const order = found.order!;
+    const existing = await openReceiptFor(order.id);
+    if (existing) return { kind: 'done', message: `Il ricevimento dell'ordine a ${order.supplierName} è già aperto (${existing.lines.length} righe). Dimmi cosa è arrivato.` };
+    return {
+      kind: 'ready', title: `Aprire il ricevimento · ordine a ${order.supplierName}`, confirmLabel: 'Apri ricevimento',
+      lines: [...order.lineItems.map((li) => `• ${li.ingredientName}: attesi ${qty(Math.max(li.quantity - li.quantityReceived, 0), li.unitSnapshot)}`), 'Nessun carico a magazzino: le quantità arrivate me le dici tu.'],
+      resolved: { orderId: order.id, supplierName: order.supplierName }, state: { status: order.status },
+    };
+  },
+  async apply({ orderId, supplierName }) {
+    const receiptId = await receipts.createReceipt({ mode: 'bakery', supplierId: '', purchaseOrderId: orderId });
+    const detail = await receipts.getReceipt(receiptId);
+    return { lines: [`Ricevimento aperto per l'ordine a ${supplierName}: ${detail.lines.length} righe, nessun carico a magazzino.`, 'Dimmi cosa è arrivato, ad esempio «arrivati 8 kg di burro», oppure «è arrivato tutto».'] };
+  },
+};
+
+// ── Ricevimento aperto da una foto del DDT ───────────────────────────────────
+const lotSchema = z.object({ ingredientProductId: uuid.nullable(), name: z.string().max(200), lotNumber: z.string().max(100).nullable(), unreadable: z.boolean() }).strict();
+const fromDocSchema = z.object({
+  supplierId: uuid.nullable(), supplierSaid: z.string().max(200).nullable(), orderId: uuid.nullable(), lots: z.array(lotSchema).max(80),
+}).strict();
+type FromDocPayload = z.infer<typeof fromDocSchema>;
+interface FromDocResolved { supplierId: string; supplierName: string; orderId: string | null; lots: { ingredientProductId: string; lotNumber: string }[] }
+
+export const openFromDocument: WriteAction<FromDocPayload, FromDocResolved> = {
+  id: 'receipts.open_from_document', kind: 'write', domain: 'ricevimenti', roles: ['owner'],
+  effects: 'Apre il ricevimento dell\'ordine, allega la foto del DDT e annota i lotti letti. Nessun movimento di magazzino: la foto non è un carico.',
+  service: 'goodsReceipts.acquireDocument(photo) + updateLine(lotto)',
+  schema: fromDocSchema,
+  async preview(payload, ctx) {
+    if (!ctx.source) return blocked('Per aprire un ricevimento dal DDT mi serve la foto del documento.');
+    const supplier = ctx.catalog.suppliers.find((s) => s.id === payload.supplierId);
+    if (!supplier) {
+      return {
+        kind: 'ask', field: 'supplier',
+        question: `${payload.supplierSaid ? `Sul documento leggo «${payload.supplierSaid}», che non è tra i tuoi fornitori.` : 'Non leggo il fornitore sul documento.'} Da WhatsApp non si possono aggiungere nuovi fornitori: scrivimi il nome di un fornitore già presente.`,
+      };
+    }
+    const missing = payload.lots.findIndex((l) => l.unreadable && l.lotNumber === null);
+    if (missing >= 0) {
+      const sure = payload.lots.filter((l) => l.lotNumber !== null).length;
+      return {
+        kind: 'ask', field: 'lot', index: missing,
+        question: `Ho letto ${sure} lott${sure === 1 ? 'o' : 'i'} su ${payload.lots.length} righe. Per «${payload.lots[missing].name}» il lotto non si legge: scrivimelo, oppure tocca «Senza lotto».`,
+        options: [{ label: 'Senza lotto', value: 'senza lotto' }],
+      };
+    }
+    const found = await pickReceivable({ supplierId: supplier.id, orderId: payload.orderId }, ctx.today, 'aprire in ricevimento');
+    if ('choose' in found && found.choose) {
+      return { ...found.choose, options: found.choose.options.map((o) => ({ label: o.label, payload: { ...payload, orderId: o.payload.orderId } })) };
+    }
+    const order = 'order' in found ? found.order! : null;
+    if (order) {
+      const existing = await openReceiptFor(order.id);
+      if (existing?.sourceDocument) return { kind: 'done', message: `Per l'ordine a ${supplier.name} c'è già un ricevimento aperto con il DDT allegato. Dimmi cosa è arrivato.` };
+    }
+    const lots = payload.lots.filter((l): l is typeof l & { ingredientProductId: string; lotNumber: string } => !!l.ingredientProductId && !!l.lotNumber);
+    return {
+      kind: 'ready', title: `Aprire il ricevimento da DDT · ${supplier.name}`, confirmLabel: 'Apri ricevimento',
+      lines: [
+        order ? `Ordine del ${formatDate(order.orderDate, ctx.today)}: ${order.lineItems.map((li) => `${li.ingredientName} ${qty(Math.max(li.quantity - li.quantityReceived, 0), li.unitSnapshot)}`).join(', ')}` : `Nessun ordine aperto con ${supplier.name}: apro un ricevimento senza ordine.`,
+        `Allego la foto del DDT${lots.length > 0 ? ` e annoto ${lots.length} lott${lots.length === 1 ? 'o' : 'i'} sulle righe` : ''}.`,
+        'Nessun carico a magazzino: la foto del DDT non è merce arrivata. Le quantità me le dici tu.',
+      ],
+      resolved: { supplierId: supplier.id, supplierName: supplier.name, orderId: order?.id ?? null, lots: lots.map((l) => ({ ingredientProductId: l.ingredientProductId, lotNumber: l.lotNumber })) },
+      state: { order: order?.id ?? null, status: order?.status ?? null },
+    };
+  },
+  async apply(resolved, ctx) {
+    const file = await ctx.source!.file();
+    const result = await receipts.acquireDocument({ mode: 'bakery', kind: 'photo', supplierId: resolved.supplierId, purchaseOrderId: resolved.orderId ?? '' }, file);
+    const detail = await receipts.getReceipt(result.receiptId);
+    let noted = 0;
+    for (const lot of resolved.lots) {
+      const line = detail.lines.find((l) => l.productId === lot.ingredientProductId && !l.lotNumber);
+      if (!line) continue;
+      await receipts.updateLine({ lineId: line.id, lotNumber: lot.lotNumber });
+      noted++;
+    }
+    return {
+      lines: [
+        `Ricevimento aperto per ${resolved.supplierName}: ${detail.lines.length} righe, ${result.archived ? 'foto del DDT allegata' : 'ATTENZIONE: la foto non è stata archiviata, riallegala dal sito'}${noted > 0 ? `, ${noted} lott${noted === 1 ? 'o annotato' : 'i annotati'}` : ''}.`,
+        'Nessun movimento di magazzino. Dimmi cosa è arrivato: «arrivati 8 kg di burro» oppure «è arrivato tutto».',
+      ],
+    };
+  },
+};

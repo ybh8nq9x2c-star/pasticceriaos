@@ -168,6 +168,8 @@ create table if not exists public.whatsapp_events (
   kind              text        not null check (kind in ('text', 'audio', 'image', 'document', 'button', 'other')),
   status            text        not null default 'received'
                                 check (status in ('received', 'done', 'failed')),
+  media_id          text,       -- id del media su Meta: serve a riallegare la foto alla conferma, senza rileggerla
+  media_mime        text,
   media_sha256      text,
   transcript        jsonb,      -- lettura del media, riusata da interpretazione, correzione e conferma
   transcript_status text        check (transcript_status in

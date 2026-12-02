@@ -1,0 +1,94 @@
+// =============================================================================
+// modules/whatsapp/contract.ts — contratto di un'azione del registro WhatsApp.
+//
+// Ogni operazione che il canale può eseguire è una voce esplicita:
+//   id stabile · schema dell'input · ruoli ammessi · effetti dichiarati ·
+//   servizio di dominio che la esegue.
+// Il contenuto di un messaggio non sceglie funzioni, tabelle, query o endpoint:
+// può solo produrre un `Draft` il cui `actionId` deve esistere qui e il cui
+// payload deve passare lo schema.
+//
+// Scritture in due tempi:
+//   preview(payload) → legge lo stato CORRENTE del gestionale e restituisce
+//     `resolved` (gli stessi valori che andranno al servizio), le righe del
+//     riepilogo costruite da quei valori e `state` (ciò che, se cambia, rende
+//     vecchio il riepilogo);
+//   apply(resolved)  → chiama il servizio di dominio e VERIFICA l'esito prima di
+//     dichiararlo.
+// =============================================================================
+import type { z } from 'zod';
+import type { Catalog } from './frames';
+
+export interface SourceMedia {
+  eventId: string;
+  /** Lettura già eseguita del media (mai una seconda chiamata). */
+  text: string;
+  issues: { where: string; kind: string }[];
+  /** Scarica di nuovo il file originale per archiviarlo (nessuna inferenza). */
+  file: () => Promise<File>;
+}
+
+export interface ActionContext {
+  today: string;
+  now: Date;
+  userId: string;
+  organizationId: string;
+  catalog: Catalog;
+  /** Presente solo per le proposte nate da una foto o da un PDF. */
+  source: SourceMedia | null;
+  /** Chiave stabile della proposta: i servizi idempotenti la usano come requestKey. */
+  requestKey: string;
+}
+
+export interface ChooseOption {
+  label: string;
+  payload: Record<string, unknown>;
+  /** Solo se la scelta porta a un'ALTRA azione del registro. */
+  actionId?: string;
+}
+
+/** Campo del payload ancora aperto: la risposta completa SOLO quello. */
+export type OpenField = 'supplier' | 'date' | 'lot' | 'line_quantity';
+
+export type PreviewResult<R> =
+  | { kind: 'ready'; title: string; lines: string[]; confirmLabel: string; resolved: R; state: unknown }
+  | { kind: 'blocked'; message: string }
+  | { kind: 'choose'; question: string; options: ChooseOption[] }
+  | { kind: 'ask'; question: string; field: OpenField; index?: number; options?: { label: string; value: string }[] }
+  | { kind: 'done'; message: string };
+
+export interface Receipt {
+  /** Esito verificato, già in forma di messaggio. */
+  lines: string[];
+}
+
+export type Domain = 'produzione' | 'ordini' | 'ricevimenti' | 'documenti' | 'magazzino' | 'ricette' | 'banco' | 'prenotazioni' | 'riepiloghi';
+
+interface ActionBase<P> {
+  id: string;
+  domain: Domain;
+  /** Ruoli dell'organizzazione ammessi dal canale (oggi solo il titolare). */
+  roles: readonly ('owner')[];
+  /** Effetti dichiarati, in italiano: finiscono nella mappa delle operazioni. */
+  effects: string;
+  /** Servizio di dominio che esegue davvero l'operazione. */
+  service: string;
+  schema: z.ZodType<P>;
+}
+
+export interface ReadAction<P> extends ActionBase<P> {
+  kind: 'read';
+  answer(payload: P, ctx: ActionContext): Promise<string[]>;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export interface WriteAction<P, R = any> extends ActionBase<P> {
+  kind: 'write';
+  preview(payload: P, ctx: ActionContext): Promise<PreviewResult<R>>;
+  apply(resolved: R, ctx: ActionContext): Promise<Receipt>;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Action = ReadAction<any> | WriteAction<any, any>;
+
+export const blocked = (message: string) => ({ kind: 'blocked' as const, message });
