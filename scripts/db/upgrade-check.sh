@@ -2,22 +2,31 @@
 # =============================================================================
 # scripts/db/upgrade-check.sh — prova di UPGRADE (Chiusura P0, verifica 2):
 #   1. DB usa-e-getta supabase/postgres (come local.sh) + bootstrap di test;
-#   2. catena di `main` (001→057, estratta con git, *_down esclusi);
-#   3. dati rappresentativi nello schema di main (upgrade-baseline.sql);
-#   4. migration del branch dopo la 057, in ordine CHAIN (058→083);
+#   2. catena della BASE STORICA (001→057, estratta con git, *_down esclusi);
+#   3. dati rappresentativi nello schema della base (upgrade-baseline.sql);
+#   4. migration successive alla 057, in ordine CHAIN (058→ultima);
 #   5. post-check sui dati (upgrade-postcheck.sql) e SUITE SQL completa.
 # Mai contro un DB reale: il container è locale ed effimero.
-#   bash scripts/db/upgrade-check.sh [REF_BASE=main]
+#   bash scripts/db/upgrade-check.sh [REF_BASE=b74f31c]
+# La base predefinita è lo SHA fisso dell'ultimo `main` PRIMA della remediation
+# (b74f31c, schema fermo alla 057): dopo il merge del 29/11 `main` contiene già
+# 058→084 e non è più una base storica (prima il default era `main` e lo script
+# falliva al caricamento dei dati).
 # =============================================================================
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BASE="${1:-main}"
+BASE="${1:-b74f31c}"
 NAME=bakeryos-upgrade
 IMAGE="${BAKERYOS_SQLTEST_IMAGE:-supabase/postgres:15.20.0.005}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"; docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
 
+git -C "$ROOT" rev-parse --verify --quiet "$BASE^{commit}" >/dev/null || { echo "✗ base «$BASE» non trovata nel repo" >&2; exit 2; }
 git -C "$ROOT" archive "$BASE" supabase/migrations_v2 | tar -x -C "$WORK"
+if ls "$WORK/supabase/migrations_v2" | grep -qE '^058_'; then
+  echo "✗ la base «$BASE» contiene già la 058: non è una base storica (usa b74f31c o un commit precedente alla remediation)" >&2
+  exit 2
+fi
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker run -d --name "$NAME" -e POSTGRES_PASSWORD=postgres -v "$ROOT:/repo:ro" -v "$WORK:/base:ro" "$IMAGE" >/dev/null
 for _ in $(seq 1 60); do docker exec "$NAME" pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1 && break; sleep 2; done
