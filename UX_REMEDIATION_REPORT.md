@@ -2868,3 +2868,33 @@ Nel banco il burro parte da zero: dopo la prima prova il sito mostra esattamente
 Nel primo dei due giri completi è fallita una prova estranea al canale, `H4l` (bozze del piano: una navigazione dopo «Crea piano» non è partita entro 30 secondi) e le 14 successive dello stesso file non sono state eseguite. Rieseguita l'intera suite da zero sullo stesso codice: tutta verde. È il comportamento intermittente descritto in ADR 010 (navigazione persa su build di produzione), non una regressione di questo lavoro; resta da tenere d'occhio.
 
 Nessuna migration aggiunta: la catena SQL e le sue suite non sono cambiate rispetto al giro precedente e non sono state rieseguite.
+
+### Collaudo reale dal telefono (2026-12-02, pomeriggio)
+
+Dopo la consegna il titolare ha fornito il token del bot di collaudo e le chiavi OpenCode. Da qui **Telegram vero e OpenCode vero sono stati usati**, sempre e solo dal banco locale (`scripts/telegram/bench.sh`): database isolato, pasticceria di prova, invii ai fornitori simulati. Ogni esito è stato letto sul sito di prova e nel database locale.
+
+| Prova dal telefono | Esito |
+|---|---|
+| Testo «Del burro ne aspettavo 10kg so o arrivati 8» (con refuso) → riepilogo 8/2 → tap | **Riuscita**: sito `Burro 8 kg · Atteso 2 kg`, ordine parziale |
+| Testo «Sono arrivati gli altri due kg di burro» → tap | **Riuscita**: 10 kg, riga dell'ordine completa; ogni conferma applicata una volta |
+| Foto del DDT con la quantità del latte coperta (lettura vera, `mimo-v2.6-flash`) | Primo tentativo **fallito**: il lettore contava «0 righe». Dopo la correzione **riuscita**: chiede solo la quantità del latte, «4l» → «Archivia DDT» → documento sotto «Archiviati» con 2 righe e file allegato, magazzino invariato |
+| Secondo tap su «Archivia DDT» | **Riuscita**: «Già fatto», un solo documento |
+| Vocale «registra tre chili di burro» (lettura vera) | **Riuscita** al primo tentativo: trascritto in 5 s; il formato audio ipotizzato (`input_audio`, `ogg`) è giusto. Frase ambigua → il bot chiede «conteggio o merce arrivata?» |
+| «Arrivati 3 kg» → conferma → **secondo tap** sullo stesso pulsante | **Riuscita**: un solo movimento `+3 kg` (0 → 3), secondo tap «Già fatto», sito `Burro 3 kg · Atteso 7 kg` |
+
+Difetti che solo la lettura vera e l'uso reale hanno fatto emergere, corretti nel motore condiviso (commit `7dd0b8a`, `17c2ff9`):
+
+1. **Il DDT vero risultava con 0 righe.** Il servizio scrive le tabelle con `|` e ha usato un segnaposto diverso da quello chiesto (`[celeratura]`): forme mai viste dai collaudi con lettura simulata. Ora `reading.ts` le riporta alla forma nota; la trascrizione vera è diventata un caso di prova.
+2. **«Archivia» scritto come messaggio a parte non era capito**, né dopo «Cosa ne faccio?» né mentre la foto era ancora in lettura. Ora una risposta scritta che nomina una sola opzione la sceglie (la scrittura resta da confermare col pulsante), e un testo arrivato durante la lettura vale come didascalia di quella foto.
+3. **Per un appunto a mano il bot suggeriva «archivia» e poi non lo capiva.** Ora non lo suggerisce, e la risposta successiva vale per quel foglio senza rimandare la foto.
+4. **«Foto tagliata» senza dire dove.** Fotografando dallo schermo, la lettura ha segnalato come tagliato il testo sullo sfondo. Il rifiuto resta, ma ora riporta il punto segnalato.
+
+Controlli dopo queste correzioni: typecheck pulito · lint 0 errori · 941 prove di unità · 133 d'integrazione (9 file) · spec `85-whatsapp` e `86-telegram` verdi (17 con il setup). L'intera suite Playwright non è stata rieseguita dopo queste ultime correzioni.
+
+Osservati e **non corretti** (da decidere):
+
+- Da un foglio con più prodotti e contesto «sono arrivati» viene proposto solo il primo prodotto, senza dire che gli altri sono stati saltati.
+- «Cioccolato al latte», che non è in catalogo, viene accostato a «Latte intero».
+- Alla domanda sulla quantità illeggibile, «4» senza unità non basta anche quando l'unità sul foglio si leggeva.
+- Qualsiasi segnalazione di «fonte tagliata» blocca la lettura, anche quando riguarda ciò che sta attorno al foglio.
+- Sul sito il documento archiviato porta la nota «Acquisito da WhatsApp» anche se arriva da Telegram: è coerente con l'identità unica del canale, ma va saputo.
