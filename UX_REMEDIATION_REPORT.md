@@ -2687,3 +2687,97 @@ Le 5 funzioni con commenti diversi sono vecchie e non toccate da questo rilascio
   sola documentazione sul ramo, **non** su `main`: un push su `main` farebbe ripartire il deploy.
 - Invariati: annullamento del piano via RPC, `handleCancel` che ignora l'esito, D6+D11, D9/D10, sonda M1T-2a,
   Postgres 17 in produzione contro 15 nei test.
+
+## Canale WhatsApp del titolare (2026-12-02)
+
+Ramo `feat/whatsapp-channel`, non su `main`. Il titolare fa dalla chat le operazioni quotidiane già presenti nel gestionale: testo, vocali, foto di fogli, foto con didascalia. Decisione, architettura e mappa completa delle operazioni: [ADR 014](docs/adr/014-whatsapp-channel.md). Guida del modulo: [`modules/whatsapp/AGENTS.md`](modules/whatsapp/AGENTS.md). Migration `088_whatsapp_channel.sql`, rollout in `PRODUCTION_ROLLOUT.md` §26.
+
+**Non fatto, per incarico:** nessun push su `main`, nessun deploy, nessuna scrittura sulla produzione Supabase, nessun numero reale collegato. La 088 esiste solo nella catena locale.
+
+### Cosa è simulato e cosa è reale
+
+| Parte | Nei collaudi | Stato reale |
+|---|---|---|
+| Servizi di dominio, RPC, RLS, trigger della 088 | **veri**, su Postgres locale (stack Supabase locale) | uguali a quelli della produzione, salvo la 088 non ancora applicata |
+| Motore del canale, interprete, registro, proposte | **veri** | — |
+| Route `/api/webhooks/whatsapp`, pagina Impostazioni | **vere**, app compilata e avviata (`next build` + `next start`) | — |
+| Meta (Graph API) | **simulato**: trasporto finto nei collaudi d'integrazione, server HTTP locale nella spec Playwright | **mai chiamato**. Nessuna app Meta, nessun numero, nessun webhook sottoscritto |
+| MiMo via OpenCode | **simulato**: risposte preparate, chiamate contate | **mai chiamato**. Nessuna chiave. Indirizzo dell'endpoint e forma del blocco audio non verificati |
+
+Quindi: la qualità di trascrizione di `mimo-v2.6-flash` su vocali e foto vere **non è misurata**. È misurato che cosa fa BakeryOs con ciascun tipo di risposta (leggibile, parziale, vuota, troncata, errore).
+
+### Stato per operazione
+
+| Operazione | Stato reale | Collaudo | Prerequisiti mancanti |
+|---|---|---|---|
+| Collegamento del numero dal sito, scollegamento | pronto | integrazione 01, Playwright W3–W4, W8, SQL 088 | 088 in produzione, variabili `WHATSAPP_*` e `SUPABASE_JWT_SECRET`, app Meta |
+| Webhook: challenge, firma, account e numero | pronto | unità, Playwright W1–W2 | app Meta e sottoscrizione del webhook |
+| Consultazioni (piano, fabbisogno, giacenze, sotto scorta, scadenze, ordini, ricevimenti, documenti, banco, prenotazioni, riepilogo) | pronte | integrazione 02–05 | come sopra |
+| Piano di produzione: crea, aggiorna righe | pronto | integrazione 02 (scritto, con refusi, dettato, fotografato) | come sopra; per vocali e foto anche OpenCode |
+| Produzione già fatta, completamento del piano | pronto | integrazione 02, 05, 08 | come sopra |
+| Applicare la settimana tipo (modificarla è vietato) | pronto | integrazione 02, 06 | come sopra |
+| Ordine fornitore: bozza, invio, annullamento | pronto | integrazione 03, 08 | come sopra. L'invio reale usa il canale email già configurato del fornitore |
+| Ricevimento su ordine, parziale e residuo, senza ordine, tutto l'ordine, apertura | pronto | integrazione 04, 05, 08 | come sopra |
+| Ricevimento aperto da foto del DDT con lotti | pronto | integrazione 04 | come sopra + OpenCode |
+| Documenti: archivio da foto o PDF; confronto, anomalia e archiviazione di un documento già presente | pronto | integrazione 04, 08 | come sopra + OpenCode per le foto (il PDF con testo non lo usa) |
+| Magazzino: conteggio, scarto | pronto | integrazione 05 | come sopra |
+| Banco: vendita, invenduto, chiusura | pronto | integrazione 05 | come sopra |
+| Prenotazioni: crea, avanza di stato | pronto | integrazione 05 | come sopra |
+| Importazione ricetta da testo o foto | pronto | integrazione 05, Playwright W5 | come sopra + OpenCode per le foto |
+| Lettura di vocali | costruita, **non provata con audio vero** | integrazione 02, 07, Playwright W7 (MiMo simulato) | OpenCode: endpoint, chiave, formato audio verificato con `scripts/whatsapp/mimo-probe.mjs` |
+| Lettura di foto | costruita, **non provata con foto vere** | integrazione 02, 04, 05, 07 (MiMo simulato) | OpenCode: endpoint e chiave |
+| Impostazioni da WhatsApp | **vietato**, per decisione | integrazione 06, SQL 088, Playwright W6 | — |
+| Nuovi fornitori da WhatsApp, anche indirettamente | **vietato**, per decisione | integrazione 03, 04, 06, SQL 088, Playwright W6 | — |
+
+### Le dodici prove richieste
+
+| # | Prova | Dove | Esito |
+|---|---|---|---|
+| 1 | Stesso comando scritto bene, con refusi, dettato, fotografato → stessa proposta | `02-produzione` | passa |
+| 2 | Lettura incompleta: si chiede solo ciò che manca | `02` («due [inaudibile] di brioche»), `04` (lotto su 20 righe), `05` (dose della ricetta) | passa |
+| 3 | Archiviare un DDT: zero movimenti di magazzino | `04` | passa |
+| 4 | «Ne aspettavo 10, ne sono arrivati 8» con doppio tap: 8 kg una volta, poi solo il residuo | `04` | passa |
+| 5 | «Prepara l'ordine»: bozza, zero invii | `03` | passa |
+| 6 | Una proposta vecchia non sovrascrive una modifica fatta dopo dal sito | `02` (piano), `04` (ricevimento del collega), `05` (giacenza) | passa |
+| 7 | Modifica delle impostazioni: fallisce anche chiamando direttamente il gestore | `06`, SQL 088 | passa |
+| 8 | Fornitore sconosciuto: zero fornitori nuovi | `03`, `04`, `06` (anche percorso indiretto reale del marketplace e proposta manipolata) | passa |
+| 9 | Digressioni: «Oggi 40 brioche. Ieri ne abbiamo fatte 60. Ah, prendi il latte tornando.» → solo le 40 | `02` | passa |
+| 10 | Errori di database e del fornitore di trascrizione: nessun dato inventato | `07` | passa |
+| 11 | Titolare di un'altra organizzazione e mittente revocato | `01` | passa |
+| 12 | Chiamate MiMo effettive per tipo di messaggio | `07` (tabella nell'ADR 014) | passa: testo, domande, tap e chiarimenti scritti 0; nuovo vocale 1; nuova foto 1; riconsegne e stessi byte 0; nuova foto dopo una tagliata 1; PDF con testo 0 |
+
+Il piano di produzione è una delle prove, non l'obiettivo: ogni dominio ha un percorso completo messaggio → proposta → conferma → effetto letto dal servizio che alimenta la pagina del sito, un caso ambiguo e un tentativo doppio.
+
+### Difetti trovati dai collaudi e corretti prima della consegna
+
+- «Sono arrivati 2 cartoni di burro» diventava 2 kg: ora chiede i kg.
+- Dopo «Correggi» su un conteggio o uno scarto, la correzione scritta non cambiava il valore proposto.
+- «Che bella giornata» era letta come «bolla» (documenti).
+- «Confronta la fattura … con l'ordine» finiva sullo stato degli ordini.
+- Il numero di una fattura non veniva letto dal parser dei DDT: ora si legge solo dall'etichetta esplicita.
+- Due ordini allo stesso fornitore nello stesso giorno davano due pulsanti di scelta identici: ora la domanda elenca il contenuto di ciascuno e i pulsanti sono numerati.
+
+### Controlli del repository
+
+Tutti eseguiti sul codice finale del ramo, Node 22.
+
+| Controllo | Esito |
+|---|---|
+| `npm run typecheck` | pulito |
+| `npm run lint` | 0 errori, 41 avvisi (6 nel modulo nuovo: parametri non usati con prefisso `_`, come nel resto del repo) |
+| `npm run test` | 920 prove in 94 file, tutte verdi (94 del canale: interprete 52, lettura 10, Meta/MiMo/pulsanti/lingua 25, registro 7) |
+| `npm run build` | compilato; route `/api/webhooks/whatsapp` presente |
+| `bash scripts/db/local.sh all` | catena completa fino alla 088 e 38 suite SQL verdi (`whatsapp_channel.test.sql` compresa) |
+| `bash scripts/db/upgrade-check.sh` | upgrade dalla base storica e suite: verdi |
+| `bash scripts/e2e/local.sh whatsapp` | 112 prove d'integrazione in 8 file, tutte verdi (motore e servizi veri su Supabase locale) |
+| `bash scripts/e2e/local.sh all` | 126 passate, 2 saltate (`A8` e `E35`, per le loro condizioni sui dati del seed: non riguardano il canale). La spec `85-whatsapp` (8 prove) è dentro il giro; rieseguita da sola dopo l'ultima correzione: verde |
+| `bash scripts/e2e/local.sh down` | stack e app locali fermati |
+
+Meta e OpenCode in tutti questi giri sono simulati, come dichiarato sopra.
+
+### Limiti dichiarati
+
+- Interprete a regole: una frase fuori dalle forme previste resta senza effetto e il canale lo dice. Non c'è un modello che «capisce comunque».
+- Limite di messaggi (20 al minuto) e dei tentativi di collegamento in memoria del processo: adatti a una sola istanza.
+- Il PDF di prova dei collaudi è scritto a mano e `pdf-parse` non lo apre: in quel collaudo l'estrazione del testo è sostituita, il resto del percorso è vero. L'estrazione reale è coperta dalla spec `80-goods-receipts`.
+- La spec `85-whatsapp` gira solo sullo stack locale (ha bisogno dei due server finti e dei segreti sintetici); altrove si salta.
