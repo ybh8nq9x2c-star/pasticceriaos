@@ -81,11 +81,16 @@ export interface GroupLine {
  * per riga (atteso di ciascun lotto); lo stato del ricevimento lo calcola la
  * RPC per riga d'ordine (068, ADR 006).
  * Ritorna solo le righe il cui atteso cambia.
+ * Una riga a cui non resta quota (eccedenza oltre l'ordinato, o lotto che ha
+ * già coperto tutto) torna SENZA atteso (`null`), mai a 0: il vincolo
+ * `qty_expected > 0` rifiuterebbe lo 0 e il ricevimento andrebbe in errore su un
+ * caso normale (10 ordinati, lotto A da 10, lotto B in più). `null` è «merce
+ * non attesa», come le righe extra del DDT; la RPC (068) somma `coalesce(…, 0)`.
  */
 export function rebalanceGroupExpected(
   group: ReadonlyArray<GroupLine>,
   parentId: string,
-): { id: string; qtyExpected: number }[] {
+): { id: string; qtyExpected: number | null }[] {
   if (group.length < 2) return [];
   const round = (n: number) => Math.round(n * 10000) / 10000;
   const total = group.reduce((s, l) => s + (l.qtyExpected ?? 0), 0);
@@ -101,10 +106,13 @@ export function rebalanceGroupExpected(
   }
   assigned.set(parent.id, (assigned.get(parent.id) ?? 0) + Math.max(0, budget));
 
-  const changes: { id: string; qtyExpected: number }[] = [];
+  const changes: { id: string; qtyExpected: number | null }[] = [];
   for (const l of group) {
-    const next = round(assigned.get(l.id) ?? 0);
-    if (l.qtyExpected === null || Math.abs(l.qtyExpected - next) > EPS) {
+    const quota = round(assigned.get(l.id) ?? 0);
+    const next = quota > EPS ? quota : null;
+    if (next === null) {
+      if (l.qtyExpected !== null) changes.push({ id: l.id, qtyExpected: null });
+    } else if (l.qtyExpected === null || Math.abs(l.qtyExpected - next) > EPS) {
       changes.push({ id: l.id, qtyExpected: next });
     }
   }

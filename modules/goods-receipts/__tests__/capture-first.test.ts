@@ -108,6 +108,33 @@ describe('rebalanceGroupExpected (atteso diviso tra lotti, totale invariato)', (
     ]);
   });
 
+  it('D3 · secondo lotto tutto in eccedenza (10 ordinati, lotto A da 10, lotto B da 2) → B resta senza atteso, mai 0', () => {
+    const changes = rebalanceGroupExpected(
+      [
+        { id: 'p', qtyExpected: 10, qtyReceived: 10 },
+        { id: 'b', qtyExpected: null, qtyReceived: 2 },
+      ],
+      'p',
+    );
+    // prima: [{ id: 'b', qtyExpected: 0 }] → rifiutato dal vincolo qty_expected > 0
+    expect(changes).toEqual([]);
+  });
+
+  it('D3 · una riga che perde tutta la quota torna senza atteso (null), il totale resta sulle altre', () => {
+    const changes = rebalanceGroupExpected(
+      [
+        { id: 'p', qtyExpected: 6, qtyReceived: 10 },
+        { id: 's', qtyExpected: 4, qtyReceived: 3 },
+      ],
+      'p',
+    );
+    expect(changes).toEqual([
+      { id: 'p', qtyExpected: 10 },
+      { id: 's', qtyExpected: null },
+    ]);
+    expect(changes.every((c) => c.qtyExpected === null || c.qtyExpected > 0)).toBe(true);
+  });
+
   it('riga singola → nessun cambiamento', () => {
     expect(rebalanceGroupExpected([{ id: 'p', qtyExpected: 10, qtyReceived: 3 }], 'p')).toEqual([]);
   });
