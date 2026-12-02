@@ -61,3 +61,7 @@ export const WHATSAPP_OWNER = optionalProfile('WA');
 
 // Telegram come banco di prova (spec 86): titolare della pasticceria dedicata del seed locale.
 export const TELEGRAM_OWNER = optionalProfile('TG');
+
+// Home del mattino (spec 87, misure): titolare e sola lettura della pasticceria dedicata del seed locale.
+export const HOME_OWNER = optionalProfile('HOME');
+export const HOME_VIEWER = optionalProfile('HOME_VIEWER');

@@ -15,10 +15,13 @@ test.describe.configure({ mode: 'serial' });
 
 test('A1-A2 · dashboard iniziale leggibile e coerente', async ({ page }) => {
   await gotoTimed(page, '/dashboard', 'dashboard bakery');
-  await expect(page.getByText('Buongiorno')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Come va' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Cosa devo fare adesso?' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Come sta andando' })).toBeVisible();
+  // Home del mattino: niente saluto; data di lavoro e le tre domande, poi il banco.
+  await expect(page.getByText('Buongiorno')).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: /^Oggi/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 }).locator('time')).toBeVisible();
+  for (const name of ['Cosa prepariamo oggi?', 'Cosa devo fare adesso?', 'Quanto mi costa quello che preparo?', 'Banco di oggi']) {
+    await expect(page.getByRole('heading', { name })).toBeVisible();
+  }
   await expect(page.getByTestId('today-more')).toHaveJSProperty('open', false);
   await page.getByTestId('today-more').locator('summary').click();
   await page.getByRole('link', { name: 'Ordini e documenti' }).click();

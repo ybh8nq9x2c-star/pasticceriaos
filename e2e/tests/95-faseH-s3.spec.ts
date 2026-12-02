@@ -32,7 +32,7 @@ async function loginAs(browser: Browser, who: { email: string; password: string 
   await page.getByLabel('Password').fill(who.password);
   await page.getByRole('button', { name: 'Accedi' }).click();
   await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 45_000 });
-  await expect(page.getByText('Buongiorno')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'Cosa devo fare adesso?' })).toBeVisible({ timeout: 30_000 });
   await page.goto('/dashboard/dettaglio');
   return page;
 }
@@ -787,11 +787,15 @@ test.describe('F0b · layout', () => {
         expect.soft(await hasHorizontalOverflow(page), `${url} a ${width}px`).toBe(false);
         expect.soft(await content.evaluate((el) => el.scrollWidth <= el.clientWidth), `reflow interno ${url} a ${width}px`).toBe(true);
         expect(await content.locator(':scope > section, :scope > details').count()).toBeLessThanOrEqual(3);
-        expect(await content.locator(':is(a[href], button:not([disabled]), summary):visible').count()).toBeLessThanOrEqual(6);
+        // La home del mattino ha un link per ogni riga dei costi: lì il limite è sulle attività (poche, le più urgenti).
+        if (url === '/dashboard') expect(await page.getByTestId('home-task').count()).toBeLessThanOrEqual(3);
+        else expect(await content.locator(':is(a[href], button:not([disabled]), summary):visible').count()).toBeLessThanOrEqual(6);
       }
       await page.goto('/dashboard');
       await expect(page.getByTestId('today-performance').getByText('Venduti', { exact: true })).toBeVisible();
-      await expect(page.getByTestId('today-performance').locator('.tnum').first()).toHaveCSS('font-size', '30px');
+      await expect(page.getByTestId('today-performance').getByText('Scarti registrati', { exact: true })).toBeVisible();
+      await expect(page.getByTestId('today-performance').getByText('Rimanenza teorica', { exact: true })).toBeVisible();
+      await expect(page.getByTestId('today-performance').locator('.tnum').first()).toHaveCSS('font-variant-numeric', 'tabular-nums');
       await page.evaluate(() => document.fonts.ready);
       await expect(page.locator('body')).toHaveCSS('font-size', '17px');
       await expect(page.locator('body')).toHaveCSS('font-family', /atkinson/i);
@@ -804,7 +808,6 @@ test.describe('F0b · layout', () => {
       await expect(more).toHaveCSS('outline-style', 'solid');
       await more.press('Enter');
       await expect(page.getByTestId('today-more')).toHaveJSProperty('open', true);
-      expect(await page.locator('.f0b-page :is(a[href], button:not([disabled]), summary):visible').count()).toBeLessThanOrEqual(6);
       expect(Number.parseFloat(await more.locator('svg').evaluate((el) => getComputedStyle(el).transitionDuration))).toBeLessThan(0.001);
     }
   });
@@ -923,7 +926,7 @@ test.describe('H · fonti giù (stack locale)', () => {
         await expect(page.locator('[data-testid="source-stamp"][data-section="chiusura"]')).toHaveAttribute('data-state', 'unavailable');
         await page.goto('/dashboard');
         await expect(page.getByText('Tutto sotto controllo')).toHaveCount(0);
-        await expect(page.getByTestId('today-performance').getByText('Rimasti', { exact: true })).toHaveCount(0);
+        await expect(page.getByTestId('today-performance').getByText('Rimanenza teorica', { exact: true })).toHaveCount(0);
         await expect(page.locator('[data-testid="source-stamp"][data-section="banco-riepilogo"]')).toHaveAttribute('data-state', 'unavailable');
         await expect(page.locator('[data-testid="source-stamp"][data-section="prossima-cosa"]')).toContainText('registro del banco');
       },
@@ -1056,7 +1059,7 @@ test.describe('H · fonti giù (stack locale)', () => {
         await expect(stamp).toHaveAttribute('data-state', 'partial');
         await expect(stamp).toContainText(/Fonte non disponibile: ordini fornitore.*tentativo delle \d{2}:\d{2}/);
         await expect(focus.getByText('Tutto sotto controllo')).toHaveCount(0);
-        await expect(focus.getByRole('link', { name: /Registra carico|Apri ordine|Vedi ordini/ })).toHaveCount(0);
+        await expect(focus.getByRole('link', { name: /Registra il carico|Apri l’ordine|Vedi gli ordini|Vedi le consegne/ })).toHaveCount(0);
         await expect(page.getByTestId('today-performance').getByTestId('source-stamp')).toHaveAttribute('data-state', 'ok');
       },
     );

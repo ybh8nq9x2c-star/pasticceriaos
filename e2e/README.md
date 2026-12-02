@@ -97,6 +97,7 @@ Per un solo file: `npm test -- tests/90-sales-area.spec.ts`.
 | `audit-desktop` | `80-goods-receipts` | import DDT, riga non riconosciuta, discrepanza, ricevimento libero lato fornitore |
 | `audit-desktop` | `85-whatsapp` | canale WhatsApp (ADR 014): challenge e firma del webhook, collegamento da Impostazioni, messaggio → conferma → ricetta nel sito, divieti, vocale, scollegamento. **Solo stack locale**: Graph e OpenCode sono due server finti avviati dalla spec (porte 4791/4792); senza le variabili `E2E_WHATSAPP_*` la spec si salta |
 | `audit-desktop` | `86-telegram` | Telegram come banco di prova dello stesso motore: segreto del webhook, sola chat ammessa, «Del burro ne aspettavo dieci chili, ne sono arrivati otto» → riepilogo → tap → 8 kg nel magazzino e 2 kg di residuo sull'ordine nel sito, secondo tap senza doppio carico, testo con refusi, DDT fotografato con quantità illeggibile, divieti. **Solo stack locale**: l'API di Telegram e OpenCode sono due server finti avviati dalla spec (porte 4793/4792); senza le variabili `E2E_TELEGRAM_*` la spec si salta |
+| `audit-desktop` | `87-home-mattina` | La home del mattino («Oggi»), sei prove: piano comunicato in chat che compare sulla home **già aperta** senza ricaricare, e consegna duplicata che non lo raddoppia; vocale con ieri e oggi → nel piano solo oggi; foto con quantità illeggibile → chiarimento, nulla nei dati; costo ingredienti previsto (36 € per tre infornate da 12 €, «Manca il prezzo del burro», subtotale dichiarato, dettaglio e andamento con storico confrontabile, ritorno a Oggi); fonte non disponibile o analisi lenta (vista rallentata di 3 s) con piano e attività utilizzabili; telefono, tastiera, permessi e isolamento. **Solo stack locale** (fixture in `helpers/home-fixtures.ts`, chat simulata in `helpers/telegram-sim.ts`); altrove si salta |
 | `audit-desktop` | `90-sales-area` | hub vendite, ordini cliente, wizard POS, inbox, redirect legacy |
 | `audit-mobile` | `60-faseF-mobile` | flussi chiave su iPhone 14 |
 
@@ -114,3 +115,26 @@ ma per risultati puliti conviene un DB di staging azzerato.
   (macOS) da un testo monospazio con le stesse righe: la versione precedente era un PDF malformato.
 
 Tutto tranne il DDT è ignorato da git (`e2e/.gitignore`).
+
+## 6. Misure dei percorsi della home (`scripts/e2e/local.sh measure before|after`)
+
+Non fa parte della suite. `e2e/measure/home-paths.spec.ts` percorre tre percorsi sugli stessi dati
+(`helpers/home-fixtures.ts`), su due profili (telefono 390 px, desktop 1440 px), tre giri ciascuno:
+piano dalla chat al sito, attività dalla home alla soluzione, costo incompleto → prezzo dell'ingrediente.
+Per ogni tocco registra la **risposta visiva** (prima modifica del DOM dopo il tocco) e l'**esito**
+(la condizione attesa; per i passi `server: true` è la conferma del server). Conta anche le richieste
+verso Supabase all'apertura della home (log del gateway locale). I risultati vanno in
+`reports/home-paths/<before|after>-<profilo>.json`. I tempi sono di uno stack locale senza rete:
+servono al confronto prima/dopo, non come valori assoluti.
+
+Tre cose da sapere prima di toccarla:
+
+- **L'istante dell'esito lo segna la pagina** (un `MutationObserver` annota quando l'elemento atteso, o un
+  suo contenitore, entra nel documento). Le attese di Playwright (`expect`, `waitFor`) riprovano a gradini
+  (20/50/100/500 ms) e arrotondano per eccesso: usate come cronometro davano 850 ms dove il contenuto
+  arrivava a 330.
+- **Il «prima» si rimisura sull'app di partenza**, non si riusa un file vecchio: `E2E_APP_PREBUILD=<script>
+  scripts/e2e/local.sh app` con uno script che riporta la copia dell'app al commit di base, poi
+  `measure before`, poi di nuovo `local.sh app` per tornare all'app corrente.
+- Ogni passaggio fra aree diverse di `(main)` mostra lo scheletro di `app/(main)/loading.tsx` e React lo
+  tiene almeno ~300 ms anche se la risposta arriva in 100: è il pavimento di quelle navigazioni, prima e dopo.

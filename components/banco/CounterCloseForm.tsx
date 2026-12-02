@@ -285,7 +285,7 @@ export function CounterCloseForm({
         ) : done ? (
           <p className="text-sm font-semibold text-success-strong" data-testid="counter-close-done">
             Chiusura registrata: {closedIds.size} prodott{closedIds.size === 1 ? 'o' : 'i'}. Quello che non hai selezionato resta a banco come riporto per domani.{' '}
-            <Link href="/dashboard" className="inline-flex min-h-[44px] items-center text-primary underline">Torna a Come va</Link>
+            <Link href="/dashboard" className="inline-flex min-h-[44px] items-center text-primary underline">Torna a Oggi</Link>
           </p>
         ) : (
           <button

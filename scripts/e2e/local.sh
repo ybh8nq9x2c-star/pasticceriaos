@@ -9,6 +9,7 @@
 #   scripts/e2e/local.sh seed    # utenti/organizzazioni/collegamento/catalogo sintetici
 #   scripts/e2e/local.sh app     # copia pulita dell'app, next build + next start :3000
 #   scripts/e2e/local.sh test [args playwright]   # suite (o un file) contro l'app locale
+#   scripts/e2e/local.sh measure before|after     # tempi e passaggi dei tre percorsi della home (non è la suite)
 #   scripts/e2e/local.sh whatsapp [args vitest]   # canale WhatsApp: motore reale sullo stack (serve stack+seed)
 #   scripts/e2e/local.sh status  # cosa gira
 #   scripts/e2e/local.sh down    # ferma app e stack (volumi eliminati)
@@ -184,6 +185,11 @@ E2E_WA_PASSWORD=$(rand 16)
 E2E_TG_EMAIL=titolare.telegram.e2e@example.test
 E2E_TG_PASSWORD=$(rand 16)
 E2E_TG_CHAT_ID=700000001
+# Home del mattino (spec 87 e misure dei percorsi): pasticceria a sé, titolare + sola lettura.
+E2E_HOME_EMAIL=titolare.home.e2e@example.test
+E2E_HOME_PASSWORD=$(rand 16)
+E2E_HOME_VIEWER_EMAIL=lettura.home.e2e@example.test
+E2E_HOME_VIEWER_PASSWORD=$(rand 16)
 # Canale WhatsApp (ADR 014): segreti sintetici; Graph e OpenCode sono FINTI server
 # locali avviati dai collaudi (porte 4791/4792). Nessuna chiamata esce dalla macchina.
 SUPABASE_JWT_SECRET=$jwt
@@ -313,12 +319,26 @@ cmd_test() {
     E2E_OWNER2_EMAIL="$E2E_OWNER2_EMAIL" E2E_OWNER2_PASSWORD="$E2E_OWNER2_PASSWORD" \
     E2E_WA_EMAIL="$E2E_WA_EMAIL" E2E_WA_PASSWORD="$E2E_WA_PASSWORD" \
     E2E_TG_EMAIL="$E2E_TG_EMAIL" E2E_TG_PASSWORD="$E2E_TG_PASSWORD" E2E_TG_CHAT_ID="$E2E_TG_CHAT_ID" \
+    E2E_HOME_EMAIL="$E2E_HOME_EMAIL" E2E_HOME_PASSWORD="$E2E_HOME_PASSWORD" \
+    E2E_HOME_VIEWER_EMAIL="$E2E_HOME_VIEWER_EMAIL" E2E_HOME_VIEWER_PASSWORD="$E2E_HOME_VIEWER_PASSWORD" \
+    E2E_TELEGRAM_ORG_ID="${TELEGRAM_TEST_ORG_ID:-}" HOME_PATHS_MODE="${HOME_PATHS_MODE:-}" HOME_PATHS_OUT="${HOME_PATHS_OUT:-}" \
     E2E_TELEGRAM_WEBHOOK_SECRET="$TELEGRAM_WEBHOOK_SECRET" E2E_TELEGRAM_BOT_TOKEN="$TELEGRAM_BOT_TOKEN" \
     E2E_PORTAL_SIGNING_SECRET="$SUPPLIER_TOKEN_SECRET" \
     E2E_LOCAL_DB_CONTAINER="$DB_CONTAINER" \
     E2E_WHATSAPP_APP_SECRET="$WHATSAPP_APP_SECRET" E2E_WHATSAPP_VERIFY_TOKEN="$WHATSAPP_VERIFY_TOKEN" \
     E2E_WHATSAPP_PHONE_NUMBER_ID="$WHATSAPP_PHONE_NUMBER_ID" E2E_WHATSAPP_BUSINESS_ACCOUNT_ID="$WHATSAPP_BUSINESS_ACCOUNT_ID" \
-    npx playwright test --config=../playwright.config.ts "$@"
+    npx playwright test --config="${E2E_PW_CONFIG:-../playwright.config.ts}" "$@"
+}
+
+# ── 4b. misure dei percorsi della home (prima/dopo, stessi dati) ─────────────
+# HOME_PATHS_MODE=before|after decide quale interfaccia si percorre; i risultati
+# vanno in reports/home-paths/<modo>.json. Non fa parte della suite.
+cmd_measure() {
+  local mode="${1:-after}"; shift || true
+  [[ "$mode" == "before" || "$mode" == "after" ]] || die "uso: $0 measure before|after"
+  mkdir -p "$ROOT/reports/home-paths"
+  HOME_PATHS_MODE="$mode" HOME_PATHS_OUT="$ROOT/reports/home-paths" \
+    E2E_PW_CONFIG=./measure/playwright.config.ts cmd_test "$@"
 }
 
 # ── 5. canale WhatsApp: collaudi d'integrazione (vitest) ─────────────────────
@@ -357,9 +377,10 @@ case "${1:-all}" in
   seed)   cmd_seed ;;
   app)    cmd_app ;;
   test)   shift; cmd_test "$@" ;;
+  measure) shift; cmd_measure "$@" ;;
   whatsapp) shift; cmd_whatsapp "$@" ;;
   status) cmd_status ;;
   down)   cmd_down ;;
   all)    shift || true; cmd_stack; cmd_seed; cmd_app; cmd_test "$@" ;;
-  *) echo "uso: $0 all|stack|seed|app|test|whatsapp|status|down" >&2; exit 2 ;;
+  *) echo "uso: $0 all|stack|seed|app|test|measure|whatsapp|status|down" >&2; exit 2 ;;
 esac

@@ -22,8 +22,39 @@ describe('Come va: priorità e onestà delle letture', () => {
 
   it('presenta un ordine con ricevimento già aperto una volta sola', () => {
     const focus = todayFocus({ ...base, orders: [order], receipts: [{ purchaseOrderId: 'po', linesCount: 1, sourceDocumentId: null }] });
-    expect(focus.urgent?.kind).toBe('resume');
+    expect(focus.urgent?.kind).toBe('receipt');
     expect(focus.others).toHaveLength(0);
+  });
+
+  it('nomina il fornitore e porta al ricevimento, non a un elenco generico', () => {
+    const receipt = { id: 'rc-1', supplierName: 'Molino Rossi', purchaseOrderId: null, linesCount: 1, sourceDocumentId: null };
+    const focus = todayFocus({ ...base, receipts: [receipt] });
+    expect(focus.urgent).toMatchObject({ kind: 'receipt', label: 'Completa il ricevimento di Molino Rossi', href: '/receipts/rc-1' });
+    expect(focus.urgent?.text).toBe('Il ricevimento di Molino Rossi è da completare.');
+    // Chi non può scrivere lo apre in lettura; più ricevimenti → la coda dei ricevimenti.
+    expect(todayFocus({ ...base, canWrite: false, receipts: [receipt] }).urgent?.label).toBe('Vedi il ricevimento di Molino Rossi');
+    const many = todayFocus({ ...base, receipts: [receipt, { ...receipt, id: 'rc-2', supplierName: 'Bianchi' }] });
+    expect(many.urgent).toMatchObject({ label: 'Vedi i ricevimenti', href: '/receipts' });
+    // Un ricevimento senza righe né documento non è ancora lavoro da riprendere.
+    expect(todayFocus({ ...base, receipts: [{ ...receipt, linesCount: 0 }] }).allClear).toBe(true);
+  });
+
+  it('porta sopra il piano solo ciò che lo blocca: ingredienti che non bastano per il piano aperto', () => {
+    const planRead = { ...reads, plan: read, requirements: read };
+    const need = { ingredientName: 'Burro', unit: 'kg', totalRequired: 2, currentStock: 0.5, estimatedShortage: 1.5 };
+    const focus = todayFocus({ ...base, reads: planRead, plan: { id: 'pl', status: 'draft' }, requirements: [need], lots: [lot] });
+    expect(focus.blocker).toMatchObject({ kind: 'shortage', href: '/production/pl', label: 'Ordina i mancanti' });
+    expect(focus.blocker?.text).toBe('Burro non basta per il piano di oggi: servono 2 kg, in magazzino 0,5 kg.');
+    expect(focus.urgent).toBe(focus.blocker);
+    // Un lotto in scadenza è urgente ma non blocca: resta in coda, non sopra il piano.
+    expect(focus.others.map((t) => t.kind)).toEqual(['expiry']);
+    // Piano completato, piano assente o fabbisogno non letto: nessun blocco inferito.
+    expect(todayFocus({ ...base, reads: planRead, plan: { id: 'pl', status: 'completed' }, requirements: [need] }).blocker).toBeUndefined();
+    expect(todayFocus({ ...base, reads: planRead, plan: null, requirements: [need] }).blocker).toBeUndefined();
+    const down = todayFocus({ ...base, reads: { ...planRead, requirements: { ...read, label: 'fabbisogno', ok: false } }, plan: { id: 'pl', status: 'draft' }, requirements: [need] });
+    expect(down.blocker).toBeUndefined();
+    expect(down.allClear).toBe(false);
+    expect(sourceStampText(down.source)).toContain('fabbisogno');
   });
 
   it('dichiara il controllo solo a fonti complete, con orario di Roma', () => {

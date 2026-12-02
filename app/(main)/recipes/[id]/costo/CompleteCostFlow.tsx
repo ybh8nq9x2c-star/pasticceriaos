@@ -49,6 +49,7 @@ export function CompleteCostFlow({
   state,
   lines,
   originsAvailable,
+  returnTo = null,
 }: {
   recipeId: string;
   basePortions: number;
@@ -56,6 +57,8 @@ export function CompleteCostFlow({
   state: RecipeCostState;
   lines: CostFlowLine[];
   originsAvailable: boolean;
+  /** Da dove si è arrivati (home o dettaglio costi): a costo calcolato si torna lì con un tocco. */
+  returnTo?: { href: string; label: string } | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -100,6 +103,13 @@ export function CompleteCostFlow({
       {error && (
         <p role="alert" className="rounded-xl bg-danger-light px-4 py-2.5 text-sm text-danger" data-testid="cost-error">
           {error}
+        </p>
+      )}
+
+      {returnTo && state.kind === 'complete' && (
+        <p className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl bg-success-light px-4 py-2 text-sm text-success-strong" data-testid="cost-return">
+          <span className="inline-flex items-center gap-1.5 font-semibold"><CheckCircle2 size={16} aria-hidden="true" /> Costo calcolato: €{formatCurrency(state.costPerPortion)} a porzione.</span>
+          <Link href={returnTo.href} className="inline-flex min-h-[44px] items-center font-semibold underline">Torna a {returnTo.label}</Link>
         </p>
       )}
 

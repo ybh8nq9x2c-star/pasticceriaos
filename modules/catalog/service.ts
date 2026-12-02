@@ -495,6 +495,14 @@ export async function listAppliedInvoiceLines(rawLineIds: unknown): Promise<Set<
   return repo.listAppliedInvoiceLineIds(orgId, ids);
 }
 
+/** Eventi del registro prezzi (069) per più ingredienti: prezzo, unità e data, senza arricchimenti. */
+export async function getPriceTimeline(rawIds: unknown): Promise<{ ingredientProductId: string; unitPrice: number; unit: UnitOfMeasure; recordedAt: string }[]> {
+  const orgId = await requireOrgId();
+  const ids = [...new Set(z.array(z.string().uuid()).max(500).parse(rawIds))];
+  const events = await repo.listPriceEventsFor(orgId, ids);
+  return events.map((e) => ({ ingredientProductId: e.ingredientProductId, unitPrice: e.unitPrice, unit: e.unit, recordedAt: e.recordedAt }));
+}
+
 /** Storico prezzi di un ingrediente: SOLO dagli eventi registrati (069). */
 export async function getPriceHistory(rawId: unknown, limit = 20): Promise<PriceHistoryRow[]> {
   const orgId = await requireOrgId();

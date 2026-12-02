@@ -16,8 +16,8 @@ test.describe('area vendite', () => {
   test('H · hub /sales: tab area + stato POS con CTA contestuale', async ({ page }) => {
     await page.goto('/dashboard');
     const primary = page.getByRole('navigation', { name: 'Destinazioni principali' });
-    await expect(primary.getByRole('link')).toHaveText(['Come va', 'Da confermare', 'Banco', 'Setup', 'Impostazioni']);
-    await expect(primary.getByRole('link', { name: 'Come va' })).toHaveAttribute('aria-current', 'page');
+    await expect(primary.getByRole('link')).toHaveText(['Oggi', 'Da confermare', 'Banco', 'Setup', 'Impostazioni']);
+    await expect(primary.getByRole('link', { name: 'Oggi' })).toHaveAttribute('aria-current', 'page');
     const service = page.getByRole('navigation', { name: 'Menu di servizio' });
     await expect(service.getByRole('link', { name: 'Guida' })).toHaveAttribute('href', '/help');
     await expect(service.locator('details')).toHaveJSProperty('open', false);

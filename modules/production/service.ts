@@ -32,6 +32,12 @@ export async function getPlan(id: string): Promise<ProductionPlan> {
   return repo.getPlanById(id);
 }
 
+/** Il piano non annullato di un giorno (YYYY-MM-DD), o null se quel giorno non ne ha. */
+export async function getPlanForDate(planDate: string): Promise<ProductionPlan | null> {
+  const orgId = await requireOrgId();
+  return repo.getPlanByDate(orgId, planDate);
+}
+
 // ---------------------------------------------------------------------------
 // Settimana tipo (template settimanale → default; piano giornaliero → override)
 // ---------------------------------------------------------------------------

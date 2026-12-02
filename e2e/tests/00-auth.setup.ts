@@ -26,7 +26,7 @@ setup('login pasticceria (agente 1) e salva auth state', async ({ page }) => {
   // Il login redirige a '/' e il middleware smista a /dashboard. Con il redirect
   // di una server action (Next 15) il contenuto è già «Oggi» ma la barra può
   // restare su '/': si verifica il contenuto, poi la rotta canonica.
-  await expect(page.getByText('Buongiorno')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'Cosa devo fare adesso?' })).toBeVisible({ timeout: 30_000 });
   note(`Bakery login OK → ${page.url()}`);
   await page.goto(BAKERY.home);
   await expect(page).toHaveURL(/\/dashboard/);

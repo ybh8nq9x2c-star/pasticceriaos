@@ -41,7 +41,7 @@ export const CUSTOMER_NAV: NavSection[] = [
   {
     title: 'Console',
     items: [
-      { href: '/dashboard', label: 'Come va', icon: Home },
+      { href: '/dashboard', label: 'Oggi', icon: Home },
       { href: '/activity', label: 'Da confermare', icon: Activity },
       { href: '/banco', label: 'Banco', icon: Store },
       customerSetup,

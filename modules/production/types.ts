@@ -12,6 +12,8 @@ export interface ProductionPlanItem {
   recipeName: string;   // join da recipes
   recipeEmoji: string | null;
   batchCount: number;
+  /** Infornate già registrate a magazzino (produzione rapida o conferma del piano, 063). */
+  postedBatchCount: number;
   basePortions: number; // da recipes
   totalPortions: number; // computed: batchCount * basePortions
   notes: string | null;

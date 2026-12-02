@@ -6,3 +6,4 @@ artifacts/*.jsonl
 artifacts/*.log
 artifacts/state.json
 node_modules/
+artifacts/measure-results/

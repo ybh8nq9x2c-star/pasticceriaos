@@ -46,6 +46,7 @@ export async function getPlanById(id: string): Promise<ProductionPlan> {
         id,
         recipe_id,
         batch_count,
+        posted_batch_count,
         notes,
         sort_order,
         recipes ( name, emoji, base_portions )
@@ -57,6 +58,38 @@ export async function getPlanById(id: string): Promise<ProductionPlan> {
   if (error) throw mapSupabaseError(error);
   if (!data) throw new NotFoundError('Piano di produzione');
   return toPlan(data);
+}
+
+/**
+ * Il piano (non annullato) di un giorno, con le righe, in UNA lettura. UNIQUE(org,
+ * plan_date) vale sui piani non annullati: al più uno. Lo usano la home («Cosa
+ * prepariamo oggi?») e il canale: prima servivano l'elenco di tutti i piani e
+ * poi il dettaglio.
+ */
+export async function getPlanByDate(orgId: string, planDate: string): Promise<ProductionPlan | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('production_plans')
+    .select(`
+      *,
+      production_plan_items (
+        id,
+        recipe_id,
+        batch_count,
+        posted_batch_count,
+        notes,
+        sort_order,
+        recipes ( name, emoji, base_portions )
+      )
+    `)
+    .eq('organization_id', orgId)
+    .eq('plan_date', planDate)
+    .neq('status', 'cancelled')
+    .order('created_at', { ascending: false })
+    .limit(1);
+
+  if (error) throw mapSupabaseError(error);
+  return data && data[0] ? toPlan(data[0]) : null;
 }
 
 /**
@@ -269,6 +302,7 @@ function toPlan(row: any): ProductionPlan {
         recipeName:   item.recipes?.name ?? '',
         recipeEmoji:  item.recipes?.emoji ?? null,
         batchCount:   item.batch_count,
+        postedBatchCount: Number(item.posted_batch_count ?? 0),
         basePortions: item.recipes?.base_portions ?? 0,
         totalPortions: item.batch_count * (item.recipes?.base_portions ?? 0),
         notes:        item.notes,

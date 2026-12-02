@@ -23,21 +23,11 @@ export default async function MainLayout({
   // unauthenticated users to /login BEFORE any customer data is rendered.
   const session = await requireCustomerSession();
 
-  // Conta alert stock basso (best-effort: se fallisce non blocca il layout)
-  let lowStockCount = 0;
-  try {
-    const alerts = await getLowStockAlerts();
-    lowStockCount = alerts.length;
-  } catch {
-    // silently ignore
-  }
-  // Avvisi non letti del feed «Attività» (UX-21), best-effort come sopra.
-  let activityUnread = 0;
-  try {
-    activityUnread = await countUnreadActivity();
-  } catch {
-    // silently ignore
-  }
+  // Conteggi del chrome (scorte basse, avvisi non letti del feed «Attività», UX-21): best-effort e
+  // IN PARALLELO. Erano due attese in fila prima di ogni pagina; se una fallisce il layout non si ferma.
+  const [alerts, unread] = await Promise.allSettled([getLowStockAlerts(), countUnreadActivity()]);
+  const lowStockCount = alerts.status === 'fulfilled' ? alerts.value.length : 0;
+  const activityUnread = unread.status === 'fulfilled' ? unread.value : 0;
 
   return (
     <div className="flex min-h-screen bg-bg">

@@ -15,10 +15,8 @@ const PLAN_STATE: Record<string, string> = {
   draft: 'in bozza', in_progress: 'in lavorazione', completed: 'completato', cancelled: 'annullato',
 };
 
-async function planForDate(date: string): Promise<ProductionPlan | null> {
-  const plans = await production.listPlans();
-  const found = plans.find((p) => p.planDate === date && p.status !== 'cancelled');
-  return found ? production.getPlan(found.id) : null;
+function planForDate(date: string): Promise<ProductionPlan | null> {
+  return production.getPlanForDate(date);
 }
 
 const batches = (n: number) => `${formatQty(n)} ${n === 1 ? 'infornata' : 'infornate'}`;
@@ -26,7 +24,7 @@ const batches = (n: number) => `${formatQty(n)} ${n === 1 ? 'infornata' : 'infor
 export const planView: ReadAction<{ date: string }> = {
   id: 'production.plan_view', kind: 'read', domain: 'produzione', roles: ['owner'],
   effects: 'Nessuno: legge il piano di produzione di un giorno.',
-  service: 'production.listPlans + getPlan',
+  service: 'production.getPlanForDate',
   schema: z.object({ date: isoDate }).strict(),
   async answer({ date }, ctx) {
     const plan = await planForDate(date);

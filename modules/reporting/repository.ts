@@ -86,6 +86,7 @@ export async function getActivationCounts(orgId: string): Promise<ActivationCoun
 export async function listIngredientRequirements(
   orgId: string,
   planId?: string,
+  planDate?: string,
 ): Promise<IngredientRequirement[]> {
   const supabase = await createClient();
   let query = supabase
@@ -96,6 +97,8 @@ export async function listIngredientRequirements(
     .order('ingredient_name');
 
   if (planId) query = query.eq('production_plan_id', planId);
+  // Per giorno: la home legge il fabbisogno di oggi insieme al piano, senza aspettarne l'id.
+  if (planDate) query = query.eq('plan_date', planDate);
 
   const { data, error } = await query;
   if (error) throw mapSupabaseError(error);
@@ -405,6 +408,68 @@ export async function listRecipeCostBreakdown(
     lineCost:            numOrNull(r.line_cost),
     sortOrder:           num(r.sort_order),
   }));
+}
+
+/**
+ * Distinte con i costi di riga di PIÙ ricette in una sola lettura (la home e il
+ * dettaglio del costo previsto: una richiesta per il piano, non una per ricetta).
+ */
+export async function listRecipeCostBreakdowns(
+  orgId: string,
+  recipeIds: string[],
+): Promise<Map<string, RecipeCostLine[]>> {
+  const out = new Map<string, RecipeCostLine[]>();
+  if (recipeIds.length === 0) return out;
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('v_recipe_cost_breakdown')
+    .select('*')
+    .eq('organization_id', orgId)
+    .in('recipe_id', recipeIds)
+    .order('sort_order');
+
+  if (error) throw mapSupabaseError(error);
+
+  for (const r of data ?? []) {
+    const lines = out.get(r.recipe_id as string) ?? [];
+    lines.push({
+      recipeIngredientId:  r.recipe_ingredient_id,
+      ingredientProductId: r.ingredient_product_id,
+      ingredientName:      r.ingredient_name,
+      quantity:            num(r.quantity),
+      unit:                r.unit,
+      priceUnit:           r.price_unit,
+      unitPrice:           numOrNull(r.unit_price),
+      lineCost:            numOrNull(r.line_cost),
+      sortOrder:           num(r.sort_order),
+    });
+    out.set(r.recipe_id as string, lines);
+  }
+  return out;
+}
+
+/**
+ * Impronta di ciò che la home mostra (piano di oggi, ricevimenti e ordini aperti,
+ * ultimo prezzo registrato): poche colonne, nessun dato di dominio verso il
+ * browser. La home aperta la confronta con la propria per sapere se rileggere.
+ */
+export async function getTodayPulseRows(orgId: string, today: string): Promise<unknown[]> {
+  const supabase = await createClient();
+  const [plan, receipts, orders, price] = await Promise.all([
+    supabase.from('production_plans')
+      .select('id, status, updated_at, production_plan_items(recipe_id, batch_count, posted_batch_count)')
+      .eq('organization_id', orgId).eq('plan_date', today).neq('status', 'cancelled'),
+    supabase.from('purchase_receipts')
+      .select('id, status, updated_at')
+      .eq('organization_id', orgId).in('status', ['draft', 'expected', 'partial']).order('id'),
+    supabase.from('v_open_orders')
+      .select('order_id, status, expected_date, sent_at')
+      .eq('organization_id', orgId).order('order_id'),
+    supabase.from('ingredient_price_events')
+      .select('seq').eq('organization_id', orgId).order('seq', { ascending: false }).limit(1),
+  ]);
+  for (const r of [plan, receipts, orders, price]) if (r.error) throw mapSupabaseError(r.error);
+  return [plan.data, receipts.data, orders.data, price.data];
 }
 
 // ---------------------------------------------------------------------------

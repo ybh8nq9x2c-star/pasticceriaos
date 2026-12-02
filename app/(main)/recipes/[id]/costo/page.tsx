@@ -22,16 +22,22 @@ import { CompleteCostFlow, type CostFlowLine } from './CompleteCostFlow';
 export const metadata: Metadata = { title: 'Costo della ricetta' };
 export const dynamic = 'force-dynamic';
 
-export default async function RecipeCostPage(props: { params: Promise<{ id: string }> }) {
-  const params = await props.params;
-  let recipe: Recipe;
-  try {
-    recipe = await getRecipe(params.id);
-  } catch {
-    notFound();
-  }
+// Da dove si arriva: la home («Oggi») o il dettaglio dei costi. Dopo il salvataggio si torna lì,
+// non a un menu generico. Solo valori noti: il parametro non diventa mai un indirizzo.
+const RETURN_TO = {
+  oggi: { href: '/dashboard', label: 'Oggi' },
+  costi: { href: '/dashboard/costi', label: 'Costo ingredienti previsto' },
+} as const;
 
-  const breakdown = await getRecipeCostBreakdown(recipe.id);
+export default async function RecipeCostPage(props: { params: Promise<{ id: string }>; searchParams: Promise<{ da?: string }> }) {
+  const [params, query] = await Promise.all([props.params, props.searchParams]);
+  const returnTo = query.da === 'oggi' || query.da === 'costi' ? RETURN_TO[query.da] : null;
+  // Ricetta e distinta dipendono solo dall'id: si leggono insieme, non una dopo l'altra.
+  const [recipeRes, breakdownRes] = await Promise.allSettled([getRecipe(params.id), getRecipeCostBreakdown(params.id)]);
+  if (recipeRes.status === 'rejected') notFound();
+  const recipe: Recipe = recipeRes.value;
+  if (breakdownRes.status === 'rejected') throw breakdownRes.reason;
+  const breakdown = breakdownRes.value;
   const origins = await getPriceOrigins(breakdown.map((l) => l.ingredientProductId)).catch(() => null);
   const state = recipeCostState({
     basePortions: recipe.basePortions,
@@ -54,8 +60,8 @@ export default async function RecipeCostPage(props: { params: Promise<{ id: stri
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto">
       <div className="mb-5">
-        <Link href={`/recipes/${recipe.id}`} className="text-sm text-ink-muted hover:text-ink transition-colors">
-          ← {recipe.name}
+        <Link href={returnTo?.href ?? `/recipes/${recipe.id}`} className="inline-flex min-h-[44px] items-center text-sm text-ink-muted hover:text-ink transition-colors">
+          ← {returnTo?.label ?? recipe.name}
         </Link>
         <h1 className="text-2xl sm:text-3xl font-bold text-ink mt-2">
           {recipe.emoji ? `${recipe.emoji} ` : ''}Quanto costa una porzione di {recipe.name}?
@@ -71,6 +77,7 @@ export default async function RecipeCostPage(props: { params: Promise<{ id: stri
         state={state}
         lines={lines}
         originsAvailable={origins !== null}
+        returnTo={returnTo}
       />
     </div>
   );

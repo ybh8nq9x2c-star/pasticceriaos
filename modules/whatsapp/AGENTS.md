@@ -49,6 +49,15 @@
 | `app/api/webhooks/whatsapp/route.ts` | Ingresso HTTP |
 | `telegram.ts`, `telegram-bench.ts`, `app/api/webhooks/telegram/route.ts` | Telegram come **banco di prova** dello stesso motore (vedi sotto) |
 
+## Dal canale al sito
+
+Il canale non ha una vista propria dei dati: ciò che conferma finisce nei servizi di dominio, e il sito lo
+rilegge. La home («Oggi») già aperta si aggiorna da sola quando cambia l'impronta della giornata
+(`reporting.getHomePulse`, vedi `app/AGENTS.md`): un'operazione nuova del canale che tocca piano, ricevimenti,
+ordini o prezzi è già coperta; se tocca altro che la home mostra, va aggiunto all'impronta.
+`access.ts` (puro, testato) decide quale accesso al canale mostrare sulla home: mai un canale che in
+questo ambiente non c'è.
+
 ## Telegram: solo banco di prova
 
 Telegram **non è un canale del prodotto**: al lancio i clienti usano WhatsApp. Serve a provare dal

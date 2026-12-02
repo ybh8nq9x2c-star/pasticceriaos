@@ -31,6 +31,8 @@ import { requireSession } from '@/modules/identity/service';
 import { buildResumeItems, receiptOwner, OWNER_LABEL, savedLabel } from '@/lib/resume-queue';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import { sectionSource } from '@/lib/source-status';
+import { notFound } from 'next/navigation';
+import { NotFoundError } from '@/lib/errors';
 
 function basePath(mode: ReceiptMode): string {
   return mode === 'supplier' ? '/supplier/receipts' : '/receipts';
@@ -270,7 +272,9 @@ export async function ReceiptDetailView({
   linesRead?: number;
 }) {
   const [receipt, catalog, session, queueRes] = await Promise.all([
-    service.getReceipt(id),
+    // Un ricevimento che non esiste (o di un'altra pasticceria) è «non trovato», non un errore
+    // di caricamento: il try/catch della pagina non vede l'errore di un componente asincrono.
+    service.getReceipt(id).catch((err: unknown) => { if (err instanceof NotFoundError) notFound(); throw err; }),
     service.listCatalogForPicker(),
     requireSession(),
     // V7 — coda dei ricevimenti aperti accanto al dettaglio (tavola Ricevi desktop).
@@ -319,6 +323,7 @@ export async function ReceiptDetailView({
       actor: posting?.actor ?? null,
       postedAt: posting?.at ?? null,
       ordersHref: mode === 'bakery' ? (id) => `/orders/${id}` : undefined,
+      homeHref: mode === 'bakery' ? '/dashboard' : undefined,
       movementsHref: mode === 'bakery' ? '/inventory/movements?tipo=purchase_receipt' : undefined,
       receiptHref: `${base}/${receipt.id}`,
     },

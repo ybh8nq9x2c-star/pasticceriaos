@@ -40,11 +40,29 @@ workspace bypassando i guard.
   (configurazione o DB ⇒ «Riprova»). `/portal/expired` resta solo per i vecchi rimandi. Il contatto si mostra
   **solo** dopo la verifica della firma. Ordine: azioni prima delle righe, residuo per riga da `quantity_received`.
 
-## Oggi, Banco, contesto (V7)
+## Oggi (la home del mattino), Banco
 
-- `/dashboard` compone le sezioni per **contesto** (`laboratorio` / `banco` / `titolare`, cookie per org, default per
-  ruolo: baker → laboratorio, owner e viewer → titolare) e **momento** (mattino < 11 ≤ servizio < 17 ≤ sera, Roma).
-  Il contesto è una preferenza di vista: i permessi restano RLS + service.
+- `/dashboard` = **«Oggi»**: tre domande in quest'ordine. «Cosa prepariamo oggi?» (piano del giorno:
+  `components/today/HomePlan.tsx`), «Cosa devo fare adesso?» (`TodayFocusBlock`, regole in `lib/today-focus.ts`),
+  «Quanto mi costa quello che preparo?» (`HomeCosts`, regole in `modules/reporting/plan-cost.ts`). Sopra il piano
+  sta **solo** ciò che ferma la giornata (`focus.blocker`: ingredienti che non bastano per il piano aperto).
+  Niente saluto, banner o griglie di indicatori: le analisi estese vanno in `/dashboard/costi` e `/dashboard/dettaglio`.
+  **Telefono**: data, piano e pulsante della prima attività stanno nel primo schermo a 390×664 (sopra la barra in
+  basso; e2e 87 H6). Per questo sotto `sm` il pulsante dell'attività viene prima della frase e della spiegazione.
+- **Letture**: tutte in parallelo e indipendenti (`dashboard/read-today-focus.ts`, `settleSources`). I costi sono in
+  `<Suspense>`: piano e attività non aspettano le analisi. Una lettura fallita è «non disponibile» + «Riprova»,
+  mai «nessun piano» o un importo a zero. Il giorno di lavoro è quello di **Roma** (`romeToday`), non del server.
+- **Home aperta = home aggiornata**: `components/today/HomeLive.tsx` confronta ogni 8 s (a scheda visibile) l'impronta
+  di `GET /api/home/pulse` (`reporting.getHomePulse`: un hash, nessun dato) e chiama `router.refresh()` se cambia.
+  È così che il piano confermato in chat compare senza ricaricare. Chi aggiunge un dato alla home lo aggiunge
+  anche all'impronta (`reporting/repository.getTodayPulseRows`).
+- **Costi**: voce unica «Costo ingredienti previsto». `batchCost` della vista è una somma parziale se manca un prezzo:
+  non si mostra né si somma mai; la riga dice quale prezzo manca e porta a `/recipes/[id]/costo?da=oggi`. Subtotale
+  «di N ricette su M»; totale del piano solo con tutte le righe valorizzate. Un andamento («aumentato di …») si
+  mostra solo con storico confrontabile (`modules/reporting/cost-trend.ts`), con periodo e motivo.
+- **Canale**: `ChannelChip` mostra ciò che è vero in questo ambiente (`modules/whatsapp/access.ts`): banco di prova
+  Telegram, WhatsApp collegato, «Collega WhatsApp» (solo titolare), oppure nulla. Non è mai un requisito della home.
+- Banco: «Venduti», «Scarti registrati» e «Rimanenza teorica» sono tre fatti diversi e si chiamano così.
 - `/banco` (vendita a tap, ritiri di oggi, rimanenze) e `/banco/chiusura` (chiusura multi-prodotto, 072).
 
 ## Anti-pattern

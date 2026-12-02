@@ -87,6 +87,17 @@ const OWNER_TG = {
   type: 'customer',
 };
 const TG_CHAT_ID = env('E2E_TG_CHAT_ID');
+// Home del mattino (spec 87, misure dei percorsi): pasticceria a sé con il titolare e un
+// profilo di sola lettura. Ricette, prezzi, piano e ricevimento li crea la fixture della
+// spec (e2e/helpers/home-fixtures.ts), così ogni giro parte dagli stessi dati.
+const OWNER_HOME = {
+  email: env('E2E_HOME_EMAIL'),
+  password: env('E2E_HOME_PASSWORD'),
+  org: 'Pasticceria Home E2E',
+  slug: 'e2e-pasticceria-home',
+  type: 'customer',
+};
+const HOME_VIEWER = { email: env('E2E_HOME_VIEWER_EMAIL'), password: env('E2E_HOME_VIEWER_PASSWORD') };
 const BAKERY_CONTACT = 'ordini.e2e@example.test';
 const EXTERNAL_SUPPLIER = { name: 'Molino Esterno E2E', email: 'molino.esterno@example.test' };
 
@@ -300,6 +311,10 @@ async function main(): Promise<void> {
   await ensureUser(OWNER_TG);
   const tgOrg = await ensureOrg(OWNER_TG, await signIn(OWNER_TG));
   await ensureTelegramBench(tgOrg, OWNER_TG.email);
+  await ensureUser(OWNER_HOME);
+  const homeOrg = await ensureOrg(OWNER_HOME, await signIn(OWNER_HOME));
+  await ensureUser({ ...OWNER_HOME, ...HOME_VIEWER });
+  await ensureMember(homeOrg, HOME_VIEWER.email, 'viewer');
   if (process.env.E2E_SEED_OUT) writeFileSync(process.env.E2E_SEED_OUT, `TELEGRAM_TEST_ORG_ID=${tgOrg}\n`);
   const contact = await call(`/rest/v1/organizations?id=eq.${bOrg}`, {
     key: SERVICE, method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ email: BAKERY_CONTACT }),

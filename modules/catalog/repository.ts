@@ -580,6 +580,21 @@ export async function listLatestPriceEvents(orgId: string, ids: string[]): Promi
   return out;
 }
 
+/** Storico di più ingredienti in una lettura (dettaglio costi: confronto con una data passata). */
+export async function listPriceEventsFor(orgId: string, ids: string[]): Promise<PriceEventRow[]> {
+  if (ids.length === 0) return [];
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('ingredient_price_events')
+    .select(EVENT_COLS)
+    .eq('organization_id', orgId)
+    .in('ingredient_product_id', ids)
+    .order('seq', { ascending: false })
+    .limit(5000);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []).map(toPriceEvent);
+}
+
 /** Storico di un ingrediente, dal più recente. */
 export async function listPriceEvents(orgId: string, ingredientId: string, limit: number): Promise<PriceEventRow[]> {
   const supabase = await createClient();

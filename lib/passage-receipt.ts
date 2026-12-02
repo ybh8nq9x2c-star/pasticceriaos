@@ -99,6 +99,8 @@ export interface ReceiptPassageInput {
   actor: string | null;
   postedAt: string | null;
   ordersHref?: (orderId: string) => string;
+  /** Da dove riparte la giornata (la home «Oggi»): a ricevimento chiuso si torna lì con un tocco. */
+  homeHref?: string;
   /** Registro movimenti del workspace; assente = nessun link (es. fornitore). */
   movementsHref?: string;
   receiptHref: string;
@@ -162,6 +164,7 @@ export function receiptPassage(input: ReceiptPassageInput, now: Date): PassageRe
 
   const secondary: PassageAction[] = [];
   if (input.purchaseOrderId && input.ordersHref) secondary.push({ label: 'Apri l’ordine', href: input.ordersHref(input.purchaseOrderId) });
+  if (input.homeHref && draftPending.length === 0) secondary.push({ label: 'Torna a Oggi', href: input.homeHref });
 
   return {
     kind: 'receipt',
