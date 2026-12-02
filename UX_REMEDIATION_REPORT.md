@@ -2463,3 +2463,53 @@ comportamento.
   in SQL; non riprodotto dall'interfaccia). Colpisce anche la conversione di una bozza in ordine condiviso: l'annullo
   della bozza d'origine fallisce in silenzio (`modules/marketplace/actions.ts:114-120`, errore ignorato di proposito) e
   la bozza resta in lista.
+
+## Correzioni review-2 (2026-12-02)
+
+Due correzioni, una migration e un commit ciascuna: D12 (086) e D7 (087). Nessun push.
+
+### D12 · una bozza d'ordine si può annullare (migration 086)
+
+**Prima.** Il vincolo `purchase_orders_sent_at_status_check` (007) accettava `sent_at IS NULL` solo con `status = 'draft'`.
+Annullare una bozza (che non ha `sent_at`) falliva con `23514`. Due percorsi dell'app ci passavano:
+- «Annulla ordine» sul dettaglio di una bozza: l'azione falliva e la pagina non mostrava nulla;
+- «Crea ordine condiviso» da una bozza: l'annullo della bozza d'origine falliva e l'errore era ignorato di proposito
+  (`catch {}`), quindi la bozza restava aperta in lista.
+
+**Dopo.** `sent_at IS NULL` vale per `draft` e `cancelled`. Ciclo di vita: `draft → cancelled | sent → confirmed →
+partial → received`; un ordine inviato si annulla tenendo `sent_at`. `sent_at` continua a significare «quando è stato
+inviato».
+
+**Verifica fatta prima di scrivere: nessuno presume «cancelled ⇒ inviato».** Tutti i consumatori di `sent_at`:
+
+| Dove | Uso |
+|---|---|
+| `app/(main)/dashboard/dettaglio/page.tsx:269` | filtro `status === 'sent' && sentAt`: solo ordini inviati |
+| `modules/ordering/repository.ts`, `modules/reporting/repository.ts` | mapping della colonna e patch all'invio |
+| viste 021 / 049 | la espongono soltanto |
+| RPC 047 / 063 / 074 / 085 | la valorizzano all'invio |
+
+**Cambio di comportamento della conversione (dichiarato).** Dopo «Crea ordine condiviso», la bozza d'origine ora risulta
+`cancelled`, con la nota «Convertita in ordine condiviso …» nello storico: sparisce dalle bozze aperte. Prima restava
+`draft`. Il ramo che ignorava l'errore non lo ignora più (`modules/marketplace/actions.ts`): se l'annullo fallisce
+(per esempio la bozza è stata inviata nel frattempo), l'ordine condiviso resta valido, l'errore va nel log del server e
+il dettaglio dell'ordine mostra «la bozza d'origine non è stata annullata» con il link alla bozza
+(`?bozza=<id>`, `app/(main)/marketplace/orders/[id]/page.tsx`).
+
+**Test.**
+- SQL, `purchase_order_cancel_draft.test.sql`: bozza → `cancelled` dalla RPC dell'app con `sent_at` NULL e riga di
+  storico; ordine inviato → `cancelled` conserva `sent_at`; `draft → sent` e `draft → confirmed` senza `sent_at`
+  rifiutati (`23514`); bozza con `sent_at` rifiutata; controfattuale con il vincolo della 007 (l'annullo fallisce);
+  conversione: `place_marketplace_order` poi `set_order_status` lasciano la bozza `cancelled` con la nota.
+- Unitari, `modules/marketplace/__tests__/place-order-draft-conversion.test.ts` (4): annullo riuscito, annullo fallito
+  (redirect con `bozza=`, errore registrato), nessuna bozza d'origine, place fallito (bozza non toccata).
+- e2e, nuovo `D28` in `e2e/tests/40-faseD-ricezione.spec.ts`: crea una bozza, «Annulla ordine», la pagina dice
+  «Questo ordine è stato annullato» anche dopo il ricaricamento e non offre più invio né annullo. Il percorso non era
+  coperto: per questo il conteggio e2e sale di uno.
+
+**Non coperto da e2e:** la conversione dall'interfaccia (serve un fornitore prima solo email e poi collegato). È coperta
+in SQL e dal test unitario dell'action.
+
+**Residuo.** `handleCancel` nel dettaglio ordine (`app/(main)/orders/[id]/page.tsx:104`) ignora ancora l'esito di
+`cancelOrderAction`: se l'annullo fallisce per un altro motivo (ruolo, stato cambiato) la pagina non lo dice. Non è più
+il caso normale, ma resta un errore silenzioso.

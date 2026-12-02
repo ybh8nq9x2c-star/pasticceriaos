@@ -200,3 +200,31 @@ test('D25-27 · ordine → Ricevi merce → preview editabile → conferma (no p
   await expect(receipt.getByTestId('passage-residual')).not.toContainText('niente in sospeso');
   await snap(page, 'D25-carico-parziale-confermato');
 });
+
+// ── D28 · una bozza d'ordine si annulla (D12, migration 086) ──────────────────
+// Prima della 086 il vincolo sent_at/status rifiutava draft → cancelled: il
+// bottone «Annulla ordine» sulla bozza non faceva nulla. Self-contained.
+test('D28 · una bozza d\'ordine si annulla dal dettaglio', async ({ page }) => {
+  test.setTimeout(120_000);
+  await ensureIngredient(page, E2E_ORDER_ING);
+  await ensureEmailSupplier(page, E2E_EMAIL_SUPPLIER);
+  await page.goto('/orders/new');
+  await page.getByLabel(/^Fornitore/).selectOption({ label: `${E2E_EMAIL_SUPPLIER.name} — ${E2E_EMAIL_SUPPLIER.email}` });
+  await page.getByLabel('Ingrediente riga 1').selectOption({ label: E2E_ORDER_ING.name });
+  await page.getByLabel('Quantità riga 1').fill('3');
+  await page.getByRole('button', { name: 'Mostra dettagli' }).click();
+  await page.getByLabel(/^Note/).fill('[E2E] bozza da annullare');
+  await page.getByRole('button', { name: 'Rivedi ordine' }).click();
+  await page.getByRole('button', { name: 'Crea bozza' }).click();
+  await page.waitForURL(/\/orders\/[0-9a-f-]{36}/, { timeout: 30_000 });
+  const orderUrl = new URL(page.url()).pathname;
+
+  await page.getByRole('button', { name: 'Annulla ordine' }).click();
+  await expect(page.getByText('Questo ordine è stato annullato.')).toBeVisible({ timeout: 30_000 });
+  // Regge al ricaricamento (stato sul server) e non offre più invio né annullo.
+  await page.goto(orderUrl);
+  await expect(page.getByText('Questo ordine è stato annullato.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Invia ordine' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Annulla ordine' })).toHaveCount(0);
+  await snap(page, 'D28-bozza-annullata');
+});

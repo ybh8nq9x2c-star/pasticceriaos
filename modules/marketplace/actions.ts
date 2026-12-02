@@ -11,6 +11,8 @@ import { getErrorMessage } from '@/lib/errors';
 import { formField, type ActionState } from '@/lib/utils';
 import * as service from './service';
 
+const UUID_RE = /^[0-9a-f-]{36}$/i;
+
 export async function generateKeyAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   try {
     const { plaintext } = await service.generateSupplierKey({ label: formData.get('label') });
@@ -106,27 +108,37 @@ export async function placeOrderAction(_prev: ActionState, formData: FormData): 
   }
 
   // Conversione bozza → ordine condiviso: la bozza PO email d'origine viene
-  // ANNULLATA (con nota tracciabile) solo DOPO il place riuscito. Best-effort:
-  // se l'annullo fallisce (es. già inviata nel frattempo) l'ordine condiviso
-  // resta valido e la bozza resta visibile — mai bloccare il flusso principale.
+  // ANNULLATA (con nota tracciabile) solo DOPO il place riuscito. L'ordine
+  // condiviso resta valido anche se l'annullo fallisce (es. bozza inviata nel
+  // frattempo), ma l'errore NON si ignora più (D12, 086): fino alla 086 falliva
+  // sempre sul vincolo sent_at e la bozza restava aperta in silenzio. Ora si
+  // registra e il dettaglio lo dice, con il link alla bozza da chiudere a mano.
   const fromDraftId = formData.get('fromDraftId');
+  let draftLeftOpen: string | null = null;
   if (typeof fromDraftId === 'string' && fromDraftId) {
     try {
       const { cancelOrder } = await import('@/modules/ordering/service');
       await cancelOrder(fromDraftId, `Convertita in ordine condiviso ${orderId.slice(0, 8)}.`);
-      revalidatePath('/orders');
-      revalidatePath(`/orders/${fromDraftId}`);
-    } catch {
-      // la bozza resta: verrà comunque bloccata all'invio (guard fornitore connesso)
+    } catch (err) {
+      console.error('[marketplace] bozza d\'origine non annullata dopo la conversione', {
+        draftId: fromDraftId, orderId, error: getErrorMessage(err),
+      });
+      if (UUID_RE.test(fromDraftId)) draftLeftOpen = fromDraftId;
     }
+    revalidatePath('/orders');
+    revalidatePath(`/orders/${fromDraftId}`);
   }
 
   revalidatePath('/marketplace/orders');
   // V5: ?inviato=<connessione> → il dettaglio chiude la bozza del carrello su
   // questo dispositivo (solo dopo l'esito positivo).
+  // D12: ?bozza=<id> → il dettaglio avvisa che la bozza d'origine è rimasta aperta.
   const conn = formData.get('connectionId');
-  const sent = typeof conn === 'string' && /^[0-9a-f-]{36}$/i.test(conn) ? `?inviato=${conn}` : '';
-  redirect(`/marketplace/orders/${orderId}${sent}`);
+  const query = new URLSearchParams();
+  if (typeof conn === 'string' && UUID_RE.test(conn)) query.set('inviato', conn);
+  if (draftLeftOpen) query.set('bozza', draftLeftOpen);
+  const qs = query.toString();
+  redirect(`/marketplace/orders/${orderId}${qs ? `?${qs}` : ''}`);
 }
 
 /** Customer registers a delivered marketplace order into inventory (idempotent). */

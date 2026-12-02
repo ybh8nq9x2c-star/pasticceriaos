@@ -90,3 +90,4 @@
 083_counter_close_snapshot.sql
 084_work_drafts_discard_order.sql
 085_sales_orders_roles_plan_guards.sql
+086_purchase_order_cancel_draft.sql

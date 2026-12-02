@@ -763,3 +763,37 @@ cinque trigger e `drop function` di `fn_viewer_direct_write_guard()` e `fn_plan_
 ripristinare.
 
 **Test:** `writer_roles_sales_orders.test.sql`, con tre controfattuali a guardia spenta.
+
+## 23. Migration 086 — una bozza d'ordine si può annullare (review-2, D12)
+
+`086_purchase_order_cancel_draft.sql` ricrea il vincolo `purchase_orders_sent_at_status_check`: `sent_at IS NULL` vale
+per `draft` **e** `cancelled`; `sent_at` valorizzato vale per `sent`, `confirmed`, `received`, `partial`, `cancelled`.
+Ciclo di vita: `draft → cancelled | sent → confirmed → partial → received`; un ordine inviato si annulla tenendo `sent_at`.
+
+**Quando applicarla.** **Prima del deploy** dell'app di questo ramo: con la 086 la conversione bozza → ordine condiviso
+annulla davvero la bozza d'origine, e senza la 086 l'app nuova mostrerebbe a ogni conversione l'avviso «la bozza
+d'origine non è stata annullata». Nessuna dipendenza inversa: la 086 è sicura anche con l'app in produzione oggi
+(ogni riga esistente soddisfa il nuovo vincolo, più largo del precedente).
+
+**Pre-check (read-only):**
+```sql
+-- righe che violerebbero il nuovo vincolo: atteso 0 (il vecchio vincolo è più stretto)
+select count(*) from purchase_orders
+ where not ((sent_at is null and status in ('draft', 'cancelled'))
+         or (sent_at is not null and status in ('sent', 'confirmed', 'received', 'partial', 'cancelled')));
+```
+
+**Post-check:**
+```sql
+select pg_get_constraintdef(oid) from pg_constraint where conname = 'purchase_orders_sent_at_status_check';
+-- atteso: il ramo sent_at IS NULL elenca 'draft' e 'cancelled'
+```
+
+**Cambio di comportamento.** «Annulla ordine» su una bozza ora funziona (prima falliva sul vincolo e la pagina non lo
+diceva). Dopo «Crea ordine condiviso» da una bozza, la bozza d'origine risulta `cancelled` con la nota «Convertita in
+ordine condiviso …»; prima restava aperta in silenzio.
+
+**Rollback:** ripristinare il CHECK della 007, possibile solo se nessuna bozza è stata annullata nel frattempo
+(`select count(*) from purchase_orders where status = 'cancelled' and sent_at is null` deve dare 0).
+
+**Test:** `purchase_order_cancel_draft.test.sql`, con il controfattuale sul vincolo della 007.

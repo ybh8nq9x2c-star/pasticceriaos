@@ -34,3 +34,4 @@ work_drafts_write_order.test.sql
 notifications_client_guard.test.sql
 counter_close_snapshot.test.sql
 writer_roles_sales_orders.test.sql
+purchase_order_cancel_draft.test.sql
