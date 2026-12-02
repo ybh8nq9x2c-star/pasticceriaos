@@ -61,6 +61,20 @@ function matchIngredient(name: string, ingredients: readonly IngredientRef[]): s
   return resolveExactName(name, ingredients)?.id ?? null;
 }
 
+/**
+ * Numero del documento quando il parser DDT non lo riconosce (fatture): solo da
+ * un'etichetta esplicita («Numero: FT-2026-0090», «Fattura n. 12/A»), preso
+ * com'è scritto. Mai dedotto, mai corretto.
+ */
+function labeledNumber(rawLines: readonly string[]): string | null {
+  for (const line of rawLines.slice(0, 25)) {
+    if (HAS_HOLE.test(line)) continue;
+    const m = /\b(?:numero|fattura\s+n(?:[°.]|r\.?|um\.?)?|n[°.]|nr\.?)\s*:?\s*([A-Za-z0-9][A-Za-z0-9\-/.]{0,29})(?=\s|$)/iu.exec(line);
+    if (m && /\d/u.test(m[1]) && !/^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}$/u.test(m[1])) return m[1].replace(/[.]+$/u, '');
+  }
+  return null;
+}
+
 export function readDocument(text: string, issues: readonly TranscriptIssue[], catalog: Catalog): DocumentReading {
   const rawLines = text.split(/\r?\n/u);
   // Il parser lavora su una copia senza segnaposto; le righe che li contenevano
@@ -101,7 +115,7 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
     documentType: /\bfattura\b/iu.test(rawLines.slice(0, 12).join('\n')) ? 'invoice' : 'delivery_note',
     supplierSaid: parsed.header.supplierName,
     supplierId: supplier?.id ?? null,
-    number: parsed.header.ddtNumber,
+    number: parsed.header.ddtNumber ?? labeledNumber(rawLines),
     date: parsed.header.ddtDate,
     lines: lines.map(({ order: _order, ...line }) => ({ ...line, ingredientProductId: matchIngredient(line.description, catalog.ingredients) })),
     cut: isCut(issues),

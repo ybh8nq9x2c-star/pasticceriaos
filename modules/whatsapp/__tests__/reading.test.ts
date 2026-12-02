@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import { isCut, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes } from '../reading';
+import { CATALOG } from './fixtures';
+
+const ddt = (rows: string[], header = 'BIANCHI LATTICINI - Ingrosso alimentare') => [
+  header, 'Via Roma 1, 10100 Torino - P.IVA 01234567890', '', 'DOCUMENTO DI TRASPORTO (DDT)', 'Numero: DDT-2026-0500    Data: 01/12/2026',
+  'Destinatario: Pasticceria Sintetica', '', 'RIGA  DESCRIZIONE                  QTA      PREZZO    TOTALE', ...rows, '', 'Totale merce: EUR 89,40',
+].join('\n');
+
+describe('lettura di un DDT', () => {
+  it('numero, data, righe e fornitore esistente', () => {
+    const r = readDocument(ddt(['1     Burro lotto BU26-1201        10 kg    8,50      85,00', '2     Latte intero                 4 l      1,10      4,40']), [], CATALOG);
+    expect(r.documentType).toBe('delivery_note');
+    expect(r.number).toBe('DDT-2026-0500');
+    expect(r.date).toBe('2026-12-01');
+    expect(r.supplierId).toBe('s-bianchi');
+    expect(r.lines.map((l) => [l.ingredientProductId, l.quantity, l.unit, l.lotNumber])).toEqual([['i-burro', 10, 'kg', 'BU26-1201'], ['i-latte', 4, 'l', null]]);
+  });
+
+  it('fornitore non in anagrafica: resta ciò che è scritto, nessun abbinamento «al più simile»', () => {
+    const r = readDocument(ddt(['1     Burro        10 kg    8,50      85,00'], 'ROSSI SRL'), [], CATALOG);
+    expect(r.supplierId).toBeNull();
+    expect(r.supplierSaid).toMatch(/ROSSI/);
+  });
+
+  it('20 righe, un lotto illeggibile: 20 righe tenute, 19 lotti letti, uno da chiedere', () => {
+    const rows = Array.from({ length: 20 }, (_, i) => i === 7
+      ? `${i + 1}     Burro lotto [illeggibile]     2 kg    8,50      17,00`
+      : `${i + 1}     Burro lotto BU26-${String(1300 + i)}     2 kg    8,50      17,00`);
+    const r = readDocument(ddt(rows), [{ where: 'riga 8', kind: 'illeggibile' }], CATALOG);
+    expect(r.lines).toHaveLength(20);
+    expect(r.lines.filter((l) => l.lotNumber !== null)).toHaveLength(19);
+    expect(r.lines[7]).toMatchObject({ lotUnreadable: true, lotNumber: null, quantity: 2, unit: 'kg' });
+    // Un lotto non si corregge né si completa per somiglianza con i vicini.
+    expect(r.lines[6].lotNumber).toBe('BU26-1306');
+    expect(r.lines[8].lotNumber).toBe('BU26-1308');
+  });
+
+  it('quantità illeggibile: la riga resta con la quantità aperta, non diventa zero', () => {
+    const r = readDocument(ddt(['1     Burro        [illeggibile] kg    8,50', '2     Latte intero                 4 l      1,10      4,40']), [{ where: 'riga 1', kind: 'illeggibile' }], CATALOG);
+    expect(r.lines).toHaveLength(2);
+    expect(r.lines[0]).toMatchObject({ ingredientProductId: 'i-burro', quantity: null });
+    expect(r.lines[1].quantity).toBe(4);
+  });
+
+  it('fattura riconosciuta dall\'intestazione', () => {
+    const r = readDocument(['BIANCHI LATTICINI', 'Via Roma 1, Torino', '', 'FATTURA', 'Numero: FT-2026-0090    Data: 01/12/2026', '', 'RIGA  DESCRIZIONE   QTA   PREZZO   TOTALE', '1     Burro        10 kg    9,90      99,00'].join('\n'), [], CATALOG);
+    expect(r.documentType).toBe('invoice');
+    expect(r.number).toBe('FT-2026-0090');
+    expect(r.lines).toHaveLength(1);
+  });
+
+  it('fonte tagliata', () => {
+    expect(isCut([{ where: 'bordo', kind: 'fonte_tagliata' }])).toBe(true);
+    expect(isCut([{ where: 'riga 2', kind: 'illeggibile' }])).toBe(false);
+  });
+});
+
+describe('riconoscere che cos\'è', () => {
+  it('documento, ricetta o foglio di lavoro', () => {
+    expect(looksLikeDocument('DOCUMENTO DI TRASPORTO\nNumero 1')).toBe(true);
+    expect(looksLikeDocument('Brioche 40\nCornetti 24')).toBe(false);
+    expect(looksLikeRecipe('Frolla\nIngredienti:\n500 g farina')).toBe(true);
+    expect(looksLikeRecipe('Brioche 40\nCornetti 24')).toBe(false);
+  });
+});
+
+describe('lettura di una ricetta', () => {
+  it('dose illeggibile: l\'ingrediente resta con la dose aperta', () => {
+    const [recipe] = readRecipes('Frolla\nIngredienti:\n500 g farina 00\n[illeggibile] g burro\n200 g zucchero', CATALOG);
+    expect(recipe.name).toBe('Frolla');
+    expect(recipe.ingredients).toHaveLength(3);
+    const burro = recipe.ingredients.find((i) => /burro/i.test(i.name))!;
+    expect(burro.quantity).toBeNull();
+    expect(burro.productId).toBe('i-burro');
+  });
+
+  it('la resa mancante non viene dedotta', () => {
+    const [recipe] = readRecipes('Frolla\nIngredienti:\n500 g farina 00\n250 g burro', CATALOG);
+    expect(recipe.basePortions).toBeNull();
+  });
+
+  it('«Importa questa ricetta:» è il comando, non il titolo', () => {
+    const [recipe] = readRecipes('Importa questa ricetta:\nFrolla (10 porzioni)\n500 g farina 00\n250 g burro', CATALOG);
+    expect(recipe.name).toBe('Frolla');
+    expect(recipe.basePortions).toBe(10);
+  });
+});

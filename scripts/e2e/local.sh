@@ -9,6 +9,7 @@
 #   scripts/e2e/local.sh seed    # utenti/organizzazioni/collegamento/catalogo sintetici
 #   scripts/e2e/local.sh app     # copia pulita dell'app, next build + next start :3000
 #   scripts/e2e/local.sh test [args playwright]   # suite (o un file) contro l'app locale
+#   scripts/e2e/local.sh whatsapp [args vitest]   # canale WhatsApp: motore reale sullo stack (serve stack+seed)
 #   scripts/e2e/local.sh status  # cosa gira
 #   scripts/e2e/local.sh down    # ferma app e stack (volumi eliminati)
 #
@@ -141,7 +142,8 @@ rand() { node -e "process.stdout.write(require('crypto').randomBytes($1).toStrin
 cmd_env() {
   local api anon service
   api="$(stack_var API_URL)"; anon="$(stack_var ANON_KEY)"; service="$(stack_var SERVICE_ROLE_KEY)"
-  [[ -n "$api" && -n "$anon" && -n "$service" ]] || die "stack non avviato: esegui '$0 stack'"
+  local jwt; jwt="$(stack_var JWT_SECRET)"
+  [[ -n "$api" && -n "$anon" && -n "$service" && -n "$jwt" ]] || die "stack non avviato: esegui '$0 stack'"
   is_local_url "$api" || die "API_URL non locale: '$api'"
   # Password e segreti generati a ogni setup: sintetici, validi solo su questo stack.
   umask 077
@@ -170,6 +172,18 @@ E2E_VIEWER_EMAIL=magazzino.e2e@example.test
 E2E_VIEWER_PASSWORD=$(rand 16)
 E2E_OWNER2_EMAIL=titolare2.e2e@example.test
 E2E_OWNER2_PASSWORD=$(rand 16)
+# Canale WhatsApp (ADR 014): segreti sintetici; Graph e OpenCode sono FINTI server
+# locali avviati dai collaudi (porte 4791/4792). Nessuna chiamata esce dalla macchina.
+SUPABASE_JWT_SECRET=$jwt
+WHATSAPP_APP_SECRET=$(rand 32)
+WHATSAPP_VERIFY_TOKEN=$(rand 16)
+WHATSAPP_ACCESS_TOKEN=e2e-$(rand 16)
+WHATSAPP_PHONE_NUMBER_ID=100000000000001
+WHATSAPP_BUSINESS_ACCOUNT_ID=200000000000002
+WHATSAPP_DISPLAY_NUMBER="+39 000 0000000"
+WHATSAPP_GRAPH_URL=http://127.0.0.1:4791
+OPENCODE_BASE_URL=http://127.0.0.1:4792/v1
+OPENCODE_API_KEY=e2e-$(rand 16)
 EOF
   echo "✓ $ENV_FILE scritto (valori locali)"
 }
@@ -274,7 +288,24 @@ cmd_test() {
     E2E_OWNER2_EMAIL="$E2E_OWNER2_EMAIL" E2E_OWNER2_PASSWORD="$E2E_OWNER2_PASSWORD" \
     E2E_PORTAL_SIGNING_SECRET="$SUPPLIER_TOKEN_SECRET" \
     E2E_LOCAL_DB_CONTAINER="$DB_CONTAINER" \
+    E2E_WHATSAPP_APP_SECRET="$WHATSAPP_APP_SECRET" E2E_WHATSAPP_VERIFY_TOKEN="$WHATSAPP_VERIFY_TOKEN" \
+    E2E_WHATSAPP_PHONE_NUMBER_ID="$WHATSAPP_PHONE_NUMBER_ID" E2E_WHATSAPP_BUSINESS_ACCOUNT_ID="$WHATSAPP_BUSINESS_ACCOUNT_ID" \
     npx playwright test --config=../playwright.config.ts "$@"
+}
+
+# ── 5. canale WhatsApp: collaudi d'integrazione (vitest) ─────────────────────
+# Motore reale + servizi di dominio reali contro lo stack locale; Meta e OpenCode
+# sono finti e in-process. Solo le variabili di .env.e2e.local arrivano ai test.
+cmd_whatsapp() {
+  load_env
+  local vars=(PATH="$PATH" HOME="$HOME" NODE_ENV=test)
+  while IFS= read -r line; do
+    [[ "$line" =~ ^[A-Z_][A-Z0-9_]*= ]] || continue
+    case "$line" in E2E_*|BAKERYOS_E2E_*) continue ;; esac
+    vars+=("${line//\"/}")
+  done <"$ENV_FILE"
+  log "vitest (canale WhatsApp) contro $NEXT_PUBLIC_SUPABASE_URL"
+  (cd "$ROOT" && env -i "${vars[@]}" node node_modules/vitest/vitest.mjs run --config vitest.whatsapp.config.ts "$@")
 }
 
 cmd_status() {
@@ -298,8 +329,9 @@ case "${1:-all}" in
   seed)   cmd_seed ;;
   app)    cmd_app ;;
   test)   shift; cmd_test "$@" ;;
+  whatsapp) shift; cmd_whatsapp "$@" ;;
   status) cmd_status ;;
   down)   cmd_down ;;
   all)    shift || true; cmd_stack; cmd_seed; cmd_app; cmd_test "$@" ;;
-  *) echo "uso: $0 all|stack|seed|app|test|status|down" >&2; exit 2 ;;
+  *) echo "uso: $0 all|stack|seed|app|test|whatsapp|status|down" >&2; exit 2 ;;
 esac

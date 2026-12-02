@@ -21,7 +21,7 @@ import { ZodError } from 'zod';
 import { AppError, BusinessRuleError } from '@/lib/errors';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { extractPdfText } from '@/modules/goods-receipts/pdf-text';
-import { opusDuration } from '@/modules/agent-capture/transcribe';
+import { opusSeconds } from './audio';
 import type { ActionContext, SourceMedia } from './contract';
 import { loadCatalog } from './catalog';
 import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
@@ -40,6 +40,8 @@ export interface EngineDeps {
   transport: Transport;
   mimo: MimoDeps;
   now: () => Date;
+  /** Messaggi al minuto per mittente (default 20). */
+  ratePerMinute?: number;
 }
 
 const PROPOSAL_TTL_MS = 30 * 60 * 1000;
@@ -112,7 +114,7 @@ export async function handleInbound(message: Inbound, deps: EngineDeps): Promise
   }
   await repo.touchLink(link.id, { waUserId: message.userId, waPhone: message.phone });
   const now = deps.now();
-  if (await repo.countRecentEvents(link.id, new Date(now.getTime() - 60_000).toISOString()) > RATE_PER_MINUTE) {
+  if (await repo.countRecentEvents(link.id, new Date(now.getTime() - 60_000).toISOString()) > (deps.ratePerMinute ?? RATE_PER_MINUTE)) {
     await finish(deps, recipient, event, [text('Troppi messaggi in un minuto: aspetta un momento e riprova.')]);
     return;
   }
@@ -242,7 +244,7 @@ async function readMedia(turn: Turn, message: Inbound, mode: 'audio' | 'immagine
     turn.out.push(text(`Non sono riuscito a scaricare ${what === 'vocale' ? 'il vocale' : 'la foto'} da WhatsApp (problema tecnico o file troppo grande). Riprova.`));
     return null;
   }
-  const seconds = mode === 'audio' ? opusDuration(file.bytes) : null;
+  const seconds = mode === 'audio' ? opusSeconds(file.bytes) : null;
   if (mode === 'audio' && seconds !== null && seconds > MAX_AUDIO_SECONDS) {
     turn.out.push(text('Il vocale è troppo lungo: mandamene uno sotto i due minuti, o dividilo.'));
     return null;
@@ -578,16 +580,15 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
     return true;
   }
 
-  if (pending.field === 'conflict' && pending.frame) {
-    const picked = pending.options?.find((o) => o.value === reply.trim() || fold(o.label) === fold(reply));
-    const value = Number(picked?.value);
-    if (!picked || !Number.isFinite(value)) return false;
-    const frame = structuredClone(pending.frame);
-    const list = frame.kind === 'plan' || frame.kind === 'produced' || frame.kind === 'booking' ? frame.items : frame.kind === 'sale' || frame.kind === 'counter_close' ? frame.lines : null;
-    if (!list?.[pending.index ?? 0]) return false;
-    list[pending.index ?? 0].amount = value;
+  if (pending.field === 'conflict') {
+    // Foglio e didascalia dicevano numeri diversi: vale quello scelto, niente medie né preferenze.
+    const said = reply.trim();
+    const picked = pending.options?.find((o) => o.value === said || fold(o.label) === fold(said) || o.label.startsWith(`${said} `));
+    if (!picked?.value) return false;
     await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
-    await presentBuilt(turn, buildFrame(frame, turn.catalog, [`Uso ${picked.label}.`]), proposal.source_event_id);
+    const outcomes = interpret(picked.value, ictx);
+    for (const o of outcomes) if ('notes' in o) o.notes.push(`Uso ${picked.label}.`);
+    await presentAll(turn, outcomes, proposal.source_event_id);
     return true;
   }
 
@@ -804,47 +805,59 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
 
   // Foglio di lavoro (piano, conteggi, avanzi): le righe diventano una richiesta sola.
   const sheet = body.split(/\r?\n/u).map((l) => l.trim()).filter(Boolean).join(', ');
-  const correction = /\b(?:corregg\w*|invece|cambia\w*|sbagliat\w*|non \d+ ma|da \d+(?:[.,]\d+)? a \d+)/u.test(bare);
-  const fromSheet = interpret(sheet, ictx);
-  const main = fromSheet.find((o): o is Extract<Outcome, { type: 'write' }> => o.type === 'write');
+  const CORRECTION = /\b(?:corregg\w*|invece|sbagliat\w*)\b|\bnon \d+(?:[.,]\d+)? ma\b|\bda \d+(?:[.,]\d+)? a \d+/u;
+  const pieces = said.split(/[,;.]\s+|\n/u).map((p) => p.trim()).filter(Boolean);
+  const corrections = pieces.filter((p) => CORRECTION.test(fold(p)));
+  const context = pieces.filter((p) => !CORRECTION.test(fold(p))).join(', ');
+  const bareNumber = /^\d+(?:[.,]\d+)?$/u.test(said) ? said : null;
 
-  if (said && main) {
-    const captionTokens = tokenize(said, buildVocabulary([]));
-    const numbers = findQuantities(captionTokens, new Set());
-    if (correction) {
-      // «correggi le crostate da 12 a 17»: vale il valore della didascalia, dichiarando le due fonti.
-      const amended = amendFrame(main.frame, said, ictx);
-      if (amended && amended.type !== 'unknown' && amended.type !== 'ignored' && amended.type !== 'forbidden') {
-        if ('notes' in amended) amended.notes.push('Valori del foglio corretti con quello che hai scritto nella didascalia.');
-        await present(turn, amended, eventId);
-        return;
-      }
-    } else if (numbers.length === 1 && captionOutcomes.every((o) => o.type === 'unknown' || o.type === 'choice')) {
-      // Solo un numero nella didascalia, diverso dal foglio: può essere un conflitto.
-      const list = main.frame.kind === 'plan' || main.frame.kind === 'produced' ? main.frame.items : main.frame.kind === 'sale' || main.frame.kind === 'counter_close' ? main.frame.lines : null;
-      if (list && list.length === 1 && list[0].amount !== null && list[0].amount !== numbers[0].amount) {
-        const name = turn.catalog.recipes.find((r) => r.id === list[0].recipeId)?.name ?? 'il prodotto';
-        const options: StoredOption[] = [
-          { label: `${list[0].amount} dal foglio`, value: String(list[0].amount) },
-          { label: `${numbers[0].amount} dal messaggio`, value: String(numbers[0].amount) },
-        ];
-        const question = `Sul foglio leggo ${list[0].amount} per ${name}, nel messaggio hai scritto ${numbers[0].amount}. Quale quantità uso?`;
-        const proposal = await repo.insertProposal({
-          organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'question', actionId: FRAME_ACTION[main.frame.kind],
-          payload: { draft: null, frame: main.frame, notes } satisfies StoredPayload, summary: question,
-          pending: { field: 'conflict', frame: main.frame, index: 0, options } satisfies StoredPending, sourceEventId: eventId, expiresAt: expiry(turn),
-        });
-        turn.out.push(optionsMessage(proposal.id, proposal.revision, 'answer', question, options.map((o) => o.label), notes));
-        return;
-      }
+  if (bareNumber) {
+    // Solo un numero nella didascalia: se il foglio ne ha UNO e diverso, le due fonti sono in conflitto.
+    const onSheet = sheet.match(/\d+(?:[.,]\d+)?/gu) ?? [];
+    if (onSheet.length === 1 && Number(onSheet[0].replace(',', '.')) !== Number(bareNumber.replace(',', '.'))) {
+      const options: StoredOption[] = [
+        { label: `${onSheet[0]} dal foglio`, value: sheet },
+        { label: `${bareNumber} dal messaggio`, value: sheet.replace(onSheet[0], bareNumber) },
+      ];
+      const question = `Sul foglio leggo «${sheet.slice(0, 120)}», nel messaggio hai scritto ${bareNumber}. Quale quantità uso?`;
+      const proposal = await repo.insertProposal({
+        organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'question', actionId: 'production.plan_set',
+        payload: { draft: null, frame: null, notes } satisfies StoredPayload, summary: question,
+        pending: { field: 'conflict', options } satisfies StoredPending, sourceEventId: eventId, expiresAt: expiry(turn),
+      });
+      turn.out.push(optionsMessage(proposal.id, proposal.revision, 'answer', question, options.map((o) => o.label), notes));
+      return;
     }
+    if (onSheet.length > 1) notes.push(`Non so a quale riga si riferisce «${bareNumber}» nella didascalia: se devo cambiare una quantità, tocca «Correggi».`);
   }
+
   // Didascalia come contesto («piano di domani»): si legge insieme al foglio.
-  const combined = said && !correction ? interpret(`${said.replace(/[.!?]+$/u, '')}: ${sheet}`, ictx) : fromSheet;
-  const useful = combined.some((o) => o.type !== 'unknown') ? combined : fromSheet;
+  const alone = interpret(sheet, ictx);
+  const withContext = context && !bareNumber ? interpret(`${context.replace(/[.!?:]+$/u, '')}: ${sheet}`, ictx) : alone;
+  let useful = withContext.some((o) => o.type !== 'unknown') ? withContext : alone;
   if (useful.every((o) => o.type === 'unknown')) {
     turn.out.push(text(`Nella foto leggo: «${body.trim().slice(0, 600)}»`, 'Non riconosco un\'operazione da fare. Scrivimi cosa vuoi che ne faccia (ad esempio «piano di domani» o «archivia»).'));
     return;
+  }
+
+  // «correggi le crostate da 12 a 17»: vale la didascalia, dichiarando che il foglio diceva altro.
+  for (const correction of corrections) {
+    let applied = false;
+    const amend = (frame: Frame): Frame => {
+      const amended = amendFrame(frame, correction, ictx);
+      if (amended?.type === 'write') { applied = true; return amended.frame; }
+      if (amended?.type === 'ask') { applied = true; return amended.pending.frame; }
+      return frame;
+    };
+    useful = useful.map((o): Outcome => {
+      if (o.type === 'write') return { ...buildFrame(amend(o.frame), turn.catalog, o.notes) };
+      if (o.type === 'ask') return { ...buildFrame(amend(o.pending.frame), turn.catalog, o.notes) };
+      if (o.type === 'choice') return { ...o, options: o.options.map((x) => ({ ...x, frame: amend(x.frame) })) };
+      return o;
+    });
+    notes.push(applied
+      ? `Il foglio diceva altro: ho usato la correzione della didascalia («${correction.slice(0, 80)}»).`
+      : `Non sono riuscito ad applicare «${correction.slice(0, 80)}»: controlla il riepilogo o tocca «Correggi».`);
   }
   for (const o of useful) if ('notes' in o) o.notes.push(...notes);
   await presentAll(turn, useful, eventId);

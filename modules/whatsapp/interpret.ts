@@ -623,7 +623,9 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
  */
 export function amendFrame(original: Frame, reply: string, ctx: InterpretContext): Outcome | null {
   const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
-  const tokens = tokenize(reply, buildVocabulary(names));
+  // «da 12 a 17»: il valore nuovo è il secondo, il primo è quello che si corregge.
+  const said = reply.replace(/\bda\s+\d+(?:[.,]\d+)?\s+a\s+(\d+(?:[.,]\d+)?)/giu, '$1');
+  const tokens = tokenize(said, buildVocabulary(names));
   const clause = analyse(tokens, ctx);
   const frame = structuredClone(original) as Frame;
   const day = clause.dates.find((d) => !d.past);
