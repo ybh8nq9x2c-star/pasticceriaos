@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { PriceOriginLine } from '@/components/catalog/PriceOriginLine';
 import { DetailDisclosure } from '@/components/ui/DetailDisclosure';
 import { formatQuantity } from '@/components/ui/QuantityFact';
+import { DatabaseError, NotFoundError } from '@/lib/errors';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { formatUnitPrice } from '@/lib/price-format';
@@ -23,7 +24,12 @@ const largeAmount = 'break-all font-mono text-3xl font-semibold text-ink tnum';
 
 export default async function RecipeDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const recipe = await getRecipe(id).catch(() => notFound());
+  // D5: «non trovata» solo se la ricetta non esiste (o l'id non è un uuid). Un errore
+  // di lettura NON è una ricetta inesistente: risale all'error boundary, come nell'ordine.
+  const recipe = await getRecipe(id).catch((error: unknown) => {
+    if (error instanceof NotFoundError || (error instanceof DatabaseError && error.pgCode === '22P02')) notFound();
+    throw error;
+  });
   const recipeRead = { label: 'ricetta', ok: true, at: new Date().toISOString() };
   const recipeHref = `/recipes/${recipe.id}`;
   const costHref = `${recipeHref}/costo`;
