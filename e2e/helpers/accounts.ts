@@ -55,3 +55,6 @@ export const S3_PROFILES = {
   magazzino: optionalProfile('VIEWER'),
   titolare2: optionalProfile('OWNER2'),
 };
+
+// Canale WhatsApp (spec 85): titolare di una pasticceria dedicata del seed locale.
+export const WHATSAPP_OWNER = optionalProfile('WA');

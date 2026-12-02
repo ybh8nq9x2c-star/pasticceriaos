@@ -66,6 +66,15 @@ const OWNER2 = {
   slug: 'e2e-pasticceria-due',
   type: 'customer',
 };
+// Canale WhatsApp (ADR 014): una pasticceria a sé per la spec 85, così i suoi
+// effetti non entrano nella giornata operativa delle altre spec.
+const OWNER_WA = {
+  email: env('E2E_WA_EMAIL'),
+  password: env('E2E_WA_PASSWORD'),
+  org: 'Pasticceria WhatsApp E2E',
+  slug: 'e2e-pasticceria-whatsapp',
+  type: 'customer',
+};
 const BAKERY_CONTACT = 'ordini.e2e@example.test';
 const EXTERNAL_SUPPLIER = { name: 'Molino Esterno E2E', email: 'molino.esterno@example.test' };
 
@@ -245,6 +254,8 @@ async function main(): Promise<void> {
   for (const p of PROFILES) await ensureMember(bOrg, p.email, p.role);
   await ensureUser(OWNER2);
   const o2Org = await ensureOrg(OWNER2, await signIn(OWNER2));
+  await ensureUser(OWNER_WA);
+  await ensureOrg(OWNER_WA, await signIn(OWNER_WA));
   const contact = await call(`/rest/v1/organizations?id=eq.${bOrg}`, {
     key: SERVICE, method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ email: BAKERY_CONTACT }),
   });
