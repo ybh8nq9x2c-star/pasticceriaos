@@ -58,3 +58,6 @@ export const S3_PROFILES = {
 
 // Canale WhatsApp (spec 85): titolare di una pasticceria dedicata del seed locale.
 export const WHATSAPP_OWNER = optionalProfile('WA');
+
+// Telegram come banco di prova (spec 86): titolare della pasticceria dedicata del seed locale.
+export const TELEGRAM_OWNER = optionalProfile('TG');

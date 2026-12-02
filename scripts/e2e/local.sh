@@ -17,6 +17,9 @@
 # (node@22 di Homebrew o nvm), rsync, curl. Variabili opzionali:
 #   BAKERYOS_E2E_HOME  cartella di lavoro FUORI dal repo (default ~/.bakeryos-e2e)
 #   E2E_PORT           porta dell'app (default 3000)
+# Per un SECONDO stack isolato sulla stessa macchina (banco di prova Telegram,
+# scripts/telegram/bench.sh): E2E_PROJECT_ID, E2E_API_PORT, E2E_DB_PORT,
+# E2E_SHADOW_PORT, E2E_SMTP_PORT, E2E_ENV_FILE. I default sono quelli della suite.
 #
 # Isolamento:
 #   - lo stack vive in $BAKERYOS_E2E_HOME/stack (project_id bakeryos-e2e, Postgres 15);
@@ -33,8 +36,12 @@ WORK="${BAKERYOS_E2E_HOME:-$HOME/.bakeryos-e2e}"
 STACK="$WORK/stack"
 APP="$WORK/app"
 PORT="${E2E_PORT:-3000}"
-ENV_FILE="$ROOT/.env.e2e.local"
-PROJECT_ID="bakeryos-e2e"
+ENV_FILE="${E2E_ENV_FILE:-$ROOT/.env.e2e.local}"
+PROJECT_ID="${E2E_PROJECT_ID:-bakeryos-e2e}"
+API_PORT="${E2E_API_PORT:-54321}"
+DB_PORT="${E2E_DB_PORT:-54322}"
+SHADOW_PORT="${E2E_SHADOW_PORT:-54320}"
+SMTP_PORT="${E2E_SMTP_PORT:-54324}"
 DB_CONTAINER="supabase_db_$PROJECT_ID"
 NETWORK="supabase_network_$PROJECT_ID"
 EXCLUDED="studio,edge-runtime,logflare,vector,realtime,imgproxy,supavisor,postgres-meta"
@@ -70,11 +77,11 @@ write_stack_config() {
   cat >"$STACK/supabase/config.jsonc" <<EOF
 {
   "project_id": "$PROJECT_ID",
-  "api": { "enabled": true, "port": 54321, "schemas": ["public", "graphql_public"], "extra_search_path": ["public", "extensions"], "max_rows": 1000 },
-  "db": { "port": 54322, "shadow_port": 54320, "major_version": 15, "migrations": { "enabled": false }, "seed": { "enabled": false } },
+  "api": { "enabled": true, "port": $API_PORT, "schemas": ["public", "graphql_public"], "extra_search_path": ["public", "extensions"], "max_rows": 1000 },
+  "db": { "port": $DB_PORT, "shadow_port": $SHADOW_PORT, "major_version": 15, "migrations": { "enabled": false }, "seed": { "enabled": false } },
   "realtime": { "enabled": false },
   "studio": { "enabled": false },
-  "local_smtp": { "enabled": true, "port": 54324 },
+  "local_smtp": { "enabled": true, "port": $SMTP_PORT },
   "storage": { "enabled": true, "file_size_limit": "50MiB" },
   "auth": {
     "enabled": true,
@@ -174,6 +181,9 @@ E2E_OWNER2_EMAIL=titolare2.e2e@example.test
 E2E_OWNER2_PASSWORD=$(rand 16)
 E2E_WA_EMAIL=titolare.whatsapp.e2e@example.test
 E2E_WA_PASSWORD=$(rand 16)
+E2E_TG_EMAIL=titolare.telegram.e2e@example.test
+E2E_TG_PASSWORD=$(rand 16)
+E2E_TG_CHAT_ID=700000001
 # Canale WhatsApp (ADR 014): segreti sintetici; Graph e OpenCode sono FINTI server
 # locali avviati dai collaudi (porte 4791/4792). Nessuna chiamata esce dalla macchina.
 SUPABASE_JWT_SECRET=$jwt
@@ -186,6 +196,14 @@ WHATSAPP_DISPLAY_NUMBER="+39 000 0000000"
 WHATSAPP_GRAPH_URL=http://127.0.0.1:4791
 OPENCODE_BASE_URL=http://127.0.0.1:4792/v1
 OPENCODE_API_KEY=e2e-$(rand 16)
+# Telegram come banco di prova dello stesso motore (modules/whatsapp/telegram.ts):
+# token sintetico, API di Telegram FINTA su :4793, una chat e una pasticceria del seed
+# (TELEGRAM_TEST_ORG_ID lo aggiunge 'seed'). Nessuna chiamata esce dalla macchina.
+TELEGRAM_TEST_ENGINE=1
+TELEGRAM_BOT_TOKEN=700000001:e2e-$(rand 16)
+TELEGRAM_WEBHOOK_SECRET=$(rand 24)
+TELEGRAM_API_URL=http://127.0.0.1:4793
+TELEGRAM_TEST_CHAT_ID=700000001
 EOF
   echo "✓ $ENV_FILE scritto (valori locali)"
 }
@@ -203,7 +221,12 @@ cmd_seed() {
   cmd_env
   load_env
   log "seed sintetico (utenti, organizzazioni, collegamento, catalogo)"
-  node --experimental-strip-types --no-warnings "$ROOT/scripts/e2e/seed.ts"
+  local out; out="$(mktemp)"
+  E2E_SEED_OUT="$out" node --experimental-strip-types --no-warnings "$ROOT/scripts/e2e/seed.ts"
+  # La pasticceria del banco di prova Telegram nasce col seed: il suo id entra nell'env dell'app.
+  local tg_org; tg_org="$(sed -n 's/^TELEGRAM_TEST_ORG_ID=//p' "$out")"; rm -f "$out"
+  [[ "$tg_org" =~ ^[0-9a-f-]{36}$ ]] || die "il seed non ha restituito la pasticceria Telegram"
+  echo "TELEGRAM_TEST_ORG_ID=$tg_org" >>"$ENV_FILE"
 }
 
 # ── 3. app ──────────────────────────────────────────────────────────────────
@@ -289,6 +312,8 @@ cmd_test() {
     E2E_VIEWER_EMAIL="$E2E_VIEWER_EMAIL" E2E_VIEWER_PASSWORD="$E2E_VIEWER_PASSWORD" \
     E2E_OWNER2_EMAIL="$E2E_OWNER2_EMAIL" E2E_OWNER2_PASSWORD="$E2E_OWNER2_PASSWORD" \
     E2E_WA_EMAIL="$E2E_WA_EMAIL" E2E_WA_PASSWORD="$E2E_WA_PASSWORD" \
+    E2E_TG_EMAIL="$E2E_TG_EMAIL" E2E_TG_PASSWORD="$E2E_TG_PASSWORD" E2E_TG_CHAT_ID="$E2E_TG_CHAT_ID" \
+    E2E_TELEGRAM_WEBHOOK_SECRET="$TELEGRAM_WEBHOOK_SECRET" E2E_TELEGRAM_BOT_TOKEN="$TELEGRAM_BOT_TOKEN" \
     E2E_PORTAL_SIGNING_SECRET="$SUPPLIER_TOKEN_SECRET" \
     E2E_LOCAL_DB_CONTAINER="$DB_CONTAINER" \
     E2E_WHATSAPP_APP_SECRET="$WHATSAPP_APP_SECRET" E2E_WHATSAPP_VERIFY_TOKEN="$WHATSAPP_VERIFY_TOKEN" \

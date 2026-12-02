@@ -210,19 +210,27 @@ async function ownerSession(email: string, password: string): Promise<SupabaseCl
   return client;
 }
 
-export interface WorldOptions { link?: boolean; stock?: boolean }
+export interface WorldOptions {
+  link?: boolean;
+  stock?: boolean;
+  /** Identità fissa (banco di prova Telegram): di norma email, password e nome sono casuali. */
+  identity?: { email: string; password: string; orgName: string; slug: string };
+}
 
 export async function createWorld(tag: string, options: WorldOptions = {}): Promise<World> {
   assertLocalStack();
   const db = admin();
   const suffix = randomBytes(4).toString('hex');
-  const email = `wa.${tag}.${suffix}@example.test`;
-  const password = randomBytes(12).toString('hex');
+  const email = options.identity?.email ?? `wa.${tag}.${suffix}@example.test`;
+  const password = options.identity?.password ?? randomBytes(12).toString('hex');
+  if (!email.endsWith('@example.test')) throw new Error('Solo identità sintetiche @example.test.');
   const created = await db.auth.admin.createUser({ email, password, email_confirm: true });
   if (created.error || !created.data.user) throw new Error(`utente sintetico: ${created.error?.message}`);
   const ownerId = created.data.user.id;
   const session = await ownerSession(email, password);
-  const org = await session.rpc('create_organization', { p_name: `Pasticceria ${tag} ${suffix}`, p_slug: `wa-${tag}-${suffix}`, p_city: 'Torino', p_account_type: 'customer' });
+  const org = await session.rpc('create_organization', {
+    p_name: options.identity?.orgName ?? `Pasticceria ${tag} ${suffix}`, p_slug: options.identity?.slug ?? `wa-${tag}-${suffix}`, p_city: 'Torino', p_account_type: 'customer',
+  });
   if (org.error) throw new Error(`create_organization: ${org.error.message}`);
   const orgId = (org.data as { organization_id: string }[])[0].organization_id;
 
@@ -271,6 +279,19 @@ export async function createWorld(tag: string, options: WorldOptions = {}): Prom
   const result: World = { tag, orgId, ownerId, email, chat, db, site, channel, ...world };
   if (options.link !== false) await linkChat(result, chat);
   return result;
+}
+
+/**
+ * Collegamento della chat Telegram di prova: lo crea la PREPARAZIONE dell'ambiente
+ * (qui e in scripts/telegram), mai un messaggio. Identità `telegram:<chat>`.
+ */
+export async function linkTelegramChat(world: Pick<World, 'db' | 'orgId' | 'ownerId'>, chatId: number): Promise<string> {
+  const { data, error } = await world.db.from('whatsapp_links').insert({
+    organization_id: world.orgId, user_id: world.ownerId, status: 'active', wa_user_id: `telegram:${chatId}`,
+    phone_number_id: 'telegram', display_hint: 'Telegram di prova', verified_at: new Date().toISOString(),
+  }).select('id').single();
+  if (error) throw new Error(`collegamento Telegram: ${error.message}`);
+  return (data as { id: string }).id;
 }
 
 /** Collegamento reale: codice generato dal «sito», scritto in chat. */

@@ -21,6 +21,7 @@
 // =============================================================================
 
 import { createHash, randomBytes } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { SUPPLIER_CATALOG } from '../../e2e/helpers/dataset.ts';
 
 function env(name: string): string {
@@ -75,6 +76,17 @@ const OWNER_WA = {
   slug: 'e2e-pasticceria-whatsapp',
   type: 'customer',
 };
+// Telegram come banco di prova del motore (spec 86): pasticceria a sé con il minimo
+// per la prima prova (fornitore, burro, ordine inviato di 10 kg) e la chat ammessa
+// già collegata al titolare. Il collegamento nasce qui, mai da un messaggio.
+const OWNER_TG = {
+  email: env('E2E_TG_EMAIL'),
+  password: env('E2E_TG_PASSWORD'),
+  org: 'Pasticceria Telegram E2E',
+  slug: 'e2e-pasticceria-telegram',
+  type: 'customer',
+};
+const TG_CHAT_ID = env('E2E_TG_CHAT_ID');
 const BAKERY_CONTACT = 'ordini.e2e@example.test';
 const EXTERNAL_SUPPLIER = { name: 'Molino Esterno E2E', email: 'molino.esterno@example.test' };
 
@@ -240,6 +252,35 @@ async function ensureExternalSupplier(orgId: string, ownerEmail: string): Promis
   }
 }
 
+/** Catalogo minimo, ordine inviato (burro 10 kg) e collegamento della chat di prova. */
+async function ensureTelegramBench(orgId: string, ownerEmail: string): Promise<void> {
+  const owner = await userId(ownerEmail);
+  const insert = async (table: string, row: Record<string, unknown>): Promise<string> => {
+    const r = await call(`/rest/v1/${table}`, { key: SERVICE, method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) });
+    if (!r.ok) fail(`telegram · ${table}`, r);
+    return r.body[0].id as string;
+  };
+  const existing = await call(`/rest/v1/suppliers?select=id&organization_id=eq.${orgId}`, { key: SERVICE });
+  if (!existing.ok) fail('telegram · fornitori', existing);
+  if (!existing.body.length) {
+    const bianchi = await insert('suppliers', { organization_id: orgId, name: 'Bianchi Latticini', email: 'bianchi.telegram@example.test' });
+    const molino = await insert('suppliers', { organization_id: orgId, name: 'Molino Verdi', email: 'molino.telegram@example.test' });
+    const burro = await insert('ingredient_products', { organization_id: orgId, name: 'Burro', unit: 'kg', supplier_id: bianchi });
+    await insert('ingredient_products', { organization_id: orgId, name: 'Latte intero', unit: 'l', supplier_id: bianchi });
+    await insert('ingredient_products', { organization_id: orgId, name: 'Farina 00', unit: 'kg', supplier_id: molino });
+    const po = await insert('purchase_orders', { organization_id: orgId, supplier_id: bianchi, status: 'sent', notes: 'E2E Telegram · burro in arrivo', created_by: owner, sent_at: new Date().toISOString() });
+    await insert('order_line_items', { purchase_order_id: po, ingredient_product_id: burro, quantity_ordered: 10, quantity_received: 0, unit: 'kg', unit_price_snapshot: 8.5 });
+  }
+  const link = await call(`/rest/v1/whatsapp_links?select=id&user_id=eq.${owner}&status=eq.active`, { key: SERVICE });
+  if (!link.ok) fail('telegram · collegamento', link);
+  if (!link.body.length) {
+    await insert('whatsapp_links', {
+      organization_id: orgId, user_id: owner, status: 'active', wa_user_id: `telegram:${TG_CHAT_ID}`,
+      phone_number_id: 'telegram', display_hint: 'Telegram di prova', verified_at: new Date().toISOString(),
+    });
+  }
+}
+
 async function main(): Promise<void> {
   await ensureUser(BAKERY);
   await ensureUser(SUPPLIER);
@@ -256,6 +297,10 @@ async function main(): Promise<void> {
   const o2Org = await ensureOrg(OWNER2, await signIn(OWNER2));
   await ensureUser(OWNER_WA);
   await ensureOrg(OWNER_WA, await signIn(OWNER_WA));
+  await ensureUser(OWNER_TG);
+  const tgOrg = await ensureOrg(OWNER_TG, await signIn(OWNER_TG));
+  await ensureTelegramBench(tgOrg, OWNER_TG.email);
+  if (process.env.E2E_SEED_OUT) writeFileSync(process.env.E2E_SEED_OUT, `TELEGRAM_TEST_ORG_ID=${tgOrg}\n`);
   const contact = await call(`/rest/v1/organizations?id=eq.${bOrg}`, {
     key: SERVICE, method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ email: BAKERY_CONTACT }),
   });

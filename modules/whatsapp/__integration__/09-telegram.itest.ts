@@ -1,0 +1,376 @@
+// Telegram come banco di prova: gli stessi ingressi (testo, vocale, foto, pulsanti)
+// entrano nello STESSO motore di WhatsApp. Qui il client Telegram è finto; motore,
+// interprete, registro, servizi di dominio, RPC e trigger dei divieti sono veri.
+import * as http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { telegramUpdateSchema, type TelegramButton, type TelegramClient } from '@/modules/agent-capture/telegram';
+import * as documents from '@/modules/documents/service';
+import * as goodsReceipts from '@/modules/goods-receipts/service';
+import * as ordering from '@/modules/ordering/service';
+import { startLink } from '../link';
+import type { TelegramBenchConfig } from '../telegram';
+import { BENCH_CLOSED, BENCH_START, BENCH_UNLINKED, handleTelegramBenchUpdate } from '../telegram-bench';
+import { body, buttonsOf, count, createWorld, linkTelegramChat, png, stockOf, verbId, type MimoScript, type World } from './world';
+
+const CHAT = 700_000_000 + Math.floor(Math.random() * 90_000_000);
+const STRANGER = CHAT + 1;
+const TOKEN = '700000001:sintetico-collaudo';
+
+interface Sent { chatId: number; text: string; buttons: TelegramButton[] }
+
+/** Una chat Telegram finta: manda aggiornamenti al banco di prova e raccoglie le risposte. */
+class TelegramChat {
+  readonly sent: Sent[] = [];
+  readonly answered: string[] = [];
+  private updateId = Math.floor(Math.random() * 1e9);
+  constructor(private readonly world: World, readonly config: TelegramBenchConfig) {}
+
+  private plain = (html: string) => html.replace(/<\/?[bi]>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&');
+  readonly client: TelegramClient = {
+    send: async (chatId, text) => { this.sent.push({ chatId, text, buttons: [] }); return true; },
+    sendHtml: async (chatId, html, rows) => { this.sent.push({ chatId, text: this.plain(html), buttons: (rows ?? []).flat() }); return true; },
+    answer: async (id) => { this.answered.push(id); return true; },
+    download: async (id) => this.world.chat.media.get(id)?.bytes ?? null,
+  };
+
+  async deliver(update: Record<string, unknown>): Promise<Sent[]> {
+    const from = this.sent.length;
+    const parsed = telegramUpdateSchema.parse(update);
+    await handleTelegramBenchUpdate(this.config, parsed, { client: this.client, mimo: this.world.chat.deps().mimo, ratePerMinute: 100_000 });
+    return this.sent.slice(from);
+  }
+  message(part: Record<string, unknown>, chatId = this.config.chatId, type = 'private') {
+    return { update_id: ++this.updateId, message: { chat: { id: chatId, type }, ...part } };
+  }
+  say(text: string, chatId?: number) { return this.deliver(this.message({ text }, chatId)); }
+  tapUpdate(data: string, chatId = this.config.chatId) {
+    return { update_id: ++this.updateId, callback_query: { id: `cb-${this.updateId}`, message: { chat: { id: chatId, type: 'private' } }, data } };
+  }
+  tap(data: string, chatId?: number) { return this.deliver(this.tapUpdate(data, chatId)); }
+  voice(script: MimoScript) {
+    const media = this.world.chat.voiceMessage(script).media!;
+    return this.deliver(this.message({ voice: { file_id: media.id, duration: 4, file_size: 64 } }));
+  }
+  photo(script: MimoScript, caption: string | null = null) {
+    const media = this.world.chat.photoMessage(script, null, png(Math.floor(Math.random() * 1e6))).media!;
+    return this.deliver(this.message({ photo: [{ file_id: media.id, width: 960, height: 1280, file_size: 900 }], ...(caption ? { caption } : {}) }));
+  }
+}
+
+const text = (messages: Sent[]) => messages.map((m) => m.text).join('\n---\n');
+const lastButtons = (messages: Sent[]) => {
+  const found = [...messages].reverse().find((m) => m.buttons.length > 0);
+  if (!found) throw new Error(`Nessun pulsante in: ${text(messages)}`);
+  return found.buttons;
+};
+const verb = (messages: Sent[], v: 'confirm' | 'fix' | 'cancel') => {
+  const b = lastButtons(messages).find((x) => x.callback_data.endsWith(`:${v}`));
+  if (!b) throw new Error(`Nessun pulsante «${v}» in: ${text(messages)}`);
+  return b.callback_data;
+};
+const hasConfirm = (messages: Sent[]) => messages.some((m) => m.buttons.some((b) => b.callback_data.endsWith(':confirm')));
+
+const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
+const PHRASE = 'Del burro ne aspettavo dieci chili, ne sono arrivati otto';
+
+let w: World;
+let tg: TelegramChat;
+
+async function sentOrder(world: World, quantity: string): Promise<string> {
+  return world.site(async () => {
+    const order = await ordering.createOrder({ supplierId: world.suppliers.bianchi, orderDate: todayIso(), lineItems: [{ ingredientProductId: world.ingredients.burro, quantity, unitSnapshot: 'kg', unitPriceSnapshot: '8.5' }] });
+    await ordering.changeOrderStatus(order.id, { status: 'sent' });
+    return order.id;
+  });
+}
+async function line(world: World, orderId: string) {
+  const { data, error } = await world.db.from('order_line_items').select('quantity_ordered, quantity_received, purchase_orders!inner(status)').eq('purchase_order_id', orderId).single();
+  if (error) throw new Error(error.message);
+  const row = data as unknown as { quantity_ordered: number; quantity_received: number | null; purchase_orders: { status: string } };
+  return { ordered: Number(row.quantity_ordered), received: Number(row.quantity_received ?? 0), status: row.purchase_orders.status };
+}
+const movements = () => count(w, 'inventory_movements');
+
+beforeAll(async () => {
+  w = await createWorld('tg', { link: false });
+  await linkTelegramChat(w, CHAT);
+  tg = new TelegramChat(w, { token: TOKEN, chatId: CHAT, organizationId: w.orgId, apiUrl: 'http://127.0.0.1:1' });
+});
+
+describe('prima prova: «Del burro ne aspettavo dieci chili, ne sono arrivati otto»', () => {
+  let orderId: string;
+  let confirm: string;
+
+  it('ordine identificabile → riepilogo con 8 kg arrivati e 2 kg ancora attesi, nessun carico prima del tap', async () => {
+    orderId = await sentOrder(w, '10');
+    const before = (await stockOf(w, w.ingredients.burro))!;
+    const out = await tg.say(PHRASE);
+    expect(text(out)).toMatch(/Arrivo di Burro/);
+    expect(text(out)).toMatch(/Ordine a Bianchi Latticini/);
+    expect(text(out)).toMatch(/Ordinati: 10 kg · già arrivati: 0 kg/);
+    expect(text(out)).toMatch(/Arrivati adesso: 8 kg/);
+    // La data dell'ordine si legge in italiano: «di oggi», mai «del oggi».
+    expect(text(out)).toContain('Ordine a Bianchi Latticini di oggi, ');
+    expect(text(out)).toMatch(/Restano attesi: 2 kg/);
+    expect(lastButtons(out).map((b) => b.text)).toEqual(['Registra 8 kg', 'Correggi', 'Annulla']);
+    expect(out.every((m) => m.chatId === CHAT)).toBe(true);
+    expect(await stockOf(w, w.ingredients.burro)).toBe(before);
+    expect(w.chat.mimoCalls).toBe(0);
+    confirm = verb(out, 'confirm');
+  });
+
+  it('un «ok» scritto non conferma: serve il pulsante', async () => {
+    const before = (await stockOf(w, w.ingredients.burro))!;
+    expect(text(await tg.say('ok'))).toMatch(/tocca il pulsante «Registra 8 kg»/);
+    expect(await stockOf(w, w.ingredients.burro)).toBe(before);
+  });
+
+  it('tap → carico di 8 kg visibile nei servizi del sito; secondo tap e riconsegna non lo duplicano', async () => {
+    const before = (await stockOf(w, w.ingredients.burro))!;
+    const tapUpdate = tg.tapUpdate(confirm);
+    const done = await tg.deliver(tapUpdate);
+    expect(text(done)).toMatch(/Burro: 8 kg caricati a magazzino/);
+    expect(text(done)).toMatch(/arrivati 8 kg di 10 kg · restano attesi 2 kg/);
+    expect(tg.answered).toHaveLength(1);
+    expect(await stockOf(w, w.ingredients.burro)).toBe(before + 8);
+    expect(await line(w, orderId)).toMatchObject({ ordered: 10, received: 8 });
+    // Ciò che mostra il sito: l'ordine parziale e il ricevimento con 8 kg.
+    const order = await w.site(() => ordering.getOrder(orderId));
+    expect(order.status).toBe('partial');
+    expect(order.lineItems[0]).toMatchObject({ quantity: 10, quantityReceived: 8 });
+    const receipts = (await w.site(() => goodsReceipts.listReceipts())).filter((r) => r.purchaseOrderId === orderId);
+    expect(receipts).toHaveLength(1);
+    const moved = await movements();
+
+    // Telegram riconsegna lo stesso aggiornamento: nessuna seconda elaborazione, nessuna risposta.
+    expect(await tg.deliver(tapUpdate)).toHaveLength(0);
+    // Secondo tap sullo stesso pulsante: la ricevuta originale, nessun nuovo carico.
+    const again = await tg.tap(confirm);
+    expect(text(again)).toMatch(/Già fatto, non lo ripeto/);
+    expect(text(again)).toMatch(/Burro: 8 kg caricati a magazzino/);
+    expect(await stockOf(w, w.ingredients.burro)).toBe(before + 8);
+    expect(await movements()).toBe(moved);
+    expect(await line(w, orderId)).toMatchObject({ received: 8 });
+  });
+
+  it('testo con refusi: «sono arivati gli altri 2 kili di buro» → solo il residuo, dichiarando cosa ha letto', async () => {
+    const before = (await stockOf(w, w.ingredients.burro))!;
+    const out = await tg.say('sono arivati gli altri 2 kili di buro');
+    expect(text(out)).toMatch(/Arrivati adesso: 2 kg/);
+    expect(text(out)).toMatch(/Con questo arrivo la riga è completa/);
+    expect(text(out)).toMatch(/Ho letto «arivati» come «arrivati»/);
+    expect(text(out)).toMatch(/«buro» come «burro»/);
+    expect(lastButtons(out)[0].text).toBe('Registra 2 kg');
+    await tg.tap(verb(out, 'confirm'));
+    expect(await stockOf(w, w.ingredients.burro)).toBe(before + 2);
+    expect(await line(w, orderId)).toMatchObject({ ordered: 10, received: 10, status: 'received' });
+  });
+
+  it('i refusi non toccano le cifre: «arivati 8 kg di buro» resta 8, e senza ordine aperto lo dice', async () => {
+    const out = await tg.say('arivati 8 kg di buro');
+    expect(text(out)).toMatch(/Non trovo un ordine aperto che aspetti Burro/);
+    expect(hasConfirm(out)).toBe(false);
+    const picked = await tg.tap(lastButtons(out)[0].callback_data);
+    expect(lastButtons(picked)[0].text).toBe('Carica 8 kg');
+    await tg.tap(verb(picked, 'cancel'));
+  });
+});
+
+describe('la stessa frase dettata e fotografata', () => {
+  it('vocale: una sola lettura MiMo, stesso riepilogo del testo digitato', async () => {
+    const orderId = await sentOrder(w, '10');
+    const calls = w.chat.mimoCalls;
+    const typed = await tg.say(PHRASE);
+    await tg.tap(verb(typed, 'cancel'));
+    const spoken = await tg.voice({ text: PHRASE });
+    expect(w.chat.mimoCalls).toBe(calls + 1);
+    expect(spoken[0].text).toBe(`Ho sentito: «${PHRASE}»`);
+    expect(spoken[spoken.length - 1].text).toBe(typed[typed.length - 1].text);
+    expect(lastButtons(spoken).map((b) => b.text)).toEqual(lastButtons(typed).map((b) => b.text));
+    await tg.tap(verb(spoken, 'confirm'));
+    expect(await line(w, orderId)).toMatchObject({ ordered: 10, received: 8 });
+  });
+
+  it('vocale con un tratto non udibile sulla quantità: non la indovina, la chiede', async () => {
+    const out = await tg.voice({ text: 'Del burro ne sono arrivati [inaudibile] chili', issues: [{ where: 'quantità arrivata', kind: 'inaudibile' }] });
+    expect(hasConfirm(out)).toBe(false);
+    expect(text(out)).toMatch(/quant/i);
+    await w.db.from('whatsapp_proposals').update({ status: 'cancelled' }).eq('organization_id', w.orgId).eq('status', 'open');
+  });
+});
+
+describe('DDT fotografato con una quantità illeggibile', () => {
+  const ddt = [
+    'BIANCHI LATTICINI - Ingrosso alimentare', 'Via Roma 1, 10100 Torino - P.IVA 01234567890', '', 'DOCUMENTO DI TRASPORTO (DDT)',
+    'Numero: DDT-2026-0812    Data: 01/12/2026', 'Destinatario: Pasticceria Sintetica', '',
+    'RIGA  DESCRIZIONE                  QTA      PREZZO    TOTALE',
+    '1     Burro lotto BU26-1201        10 kg    8,50      85,00',
+    '2     Latte intero                 [illeggibile] l      1,10      [illeggibile]', '',
+  ].join('\n');
+
+  it('tiene la riga leggibile, chiede SOLO la quantità che non si legge, non carica nulla', async () => {
+    const calls = w.chat.mimoCalls;
+    const moved = await movements();
+    const out = await tg.photo({ text: ddt, issues: [{ where: 'riga 2, quantità', kind: 'illeggibile' }, { where: 'riga 2, totale', kind: 'illeggibile' }] }, 'archivia');
+    expect(w.chat.mimoCalls).toBe(calls + 1);
+    expect(text(out)).toMatch(/Riga 2 «Latte intero»: la quantità non si legge/);
+    expect(text(out)).toMatch(/L'altra riga la tengo com'è/);
+    expect(text(out)).not.toMatch(/Latte intero: \d/);
+    expect(hasConfirm(out)).toBe(false);
+    expect(await movements()).toBe(moved);
+    expect(await w.site(() => documents.listDocuments())).toHaveLength(0);
+
+    // Una risposta senza unità non basta; la quantità scritta dal titolare sì.
+    const answered = await tg.say('4 l');
+    expect(w.chat.mimoCalls).toBe(calls + 1);
+    expect(lastButtons(answered)[0].text).toBe('Archivia DDT');
+    expect(text(answered)).toMatch(/• Burro: 10 kg/);
+    expect(text(answered)).toMatch(/• Latte intero: 4 l/);
+    expect(text(answered)).toMatch(/Nessun movimento di magazzino/);
+    const done = await tg.tap(verb(answered, 'confirm'));
+    expect(text(done)).toMatch(/DDT-2026-0812 di Bianchi Latticini archiviato: 2 righe, file allegato/);
+    expect(await movements()).toBe(moved);
+    const [doc] = await w.site(() => documents.listDocuments());
+    expect(doc).toMatchObject({ documentNumber: 'DDT-2026-0812', documentStatus: 'archived' });
+    // Secondo tap: nessun secondo documento.
+    expect(text(await tg.tap(verb(answered, 'confirm')))).toMatch(/Già fatto/);
+    expect(await w.site(() => documents.listDocuments())).toHaveLength(1);
+  });
+});
+
+describe('divieti: valgono identici', () => {
+  it('nuovi fornitori e impostazioni restano vietati, zero righe nuove', async () => {
+    const suppliers = await count(w, 'suppliers');
+    const supplier = await tg.say('Aggiungi il fornitore Rossi Carni');
+    expect(supplier[0].text.startsWith('Da WhatsApp non si possono aggiungere nuovi fornitori, neppure indirettamente.')).toBe(true);
+    const settings = await tg.say('Imposta la soglia minima del burro a 5 kg');
+    expect(settings[0].text.startsWith('Da WhatsApp non si possono modificare le impostazioni.')).toBe(true);
+    expect(hasConfirm([...supplier, ...settings])).toBe(false);
+    expect(await count(w, 'suppliers')).toBe(suppliers);
+    expect(await count(w, 'whatsapp_proposals', (q) => q.eq('status', 'open'))).toBe(0);
+  });
+
+  it('foto di un DDT di un fornitore sconosciuto: nessun fornitore creato', async () => {
+    const suppliers = await count(w, 'suppliers');
+    const out = await tg.photo({ text: ['CASEIFICIO IGNOTO SRL', 'DOCUMENTO DI TRASPORTO (DDT)', 'Numero: DDT-9    Data: 01/12/2026', 'RIGA  DESCRIZIONE   QTA   PREZZO   TOTALE', '1     Burro        5 kg  8,50     42,50'].join('\n') }, 'archivia');
+    expect(text(out)).toMatch(/non è tra i tuoi fornitori/);
+    expect(text(out)).toMatch(/Da WhatsApp non si possono aggiungere nuovi fornitori/);
+    expect(text(await tg.say('Caseificio Ignoto'))).toMatch(/non è tra i tuoi fornitori/);
+    expect(await count(w, 'suppliers')).toBe(suppliers);
+    await w.db.from('whatsapp_proposals').update({ status: 'cancelled' }).eq('organization_id', w.orgId).eq('status', 'open');
+  });
+});
+
+describe('solo la chat privata e la pasticceria dichiarate', () => {
+  it('un\'altra chat riceve un avviso solo, nessun dato e nessun evento', async () => {
+    const events = await count(w, 'whatsapp_events');
+    const first = await tg.say('quanto burro mi resta?', STRANGER);
+    expect(first).toEqual([{ chatId: STRANGER, text: BENCH_CLOSED, buttons: [] }]);
+    expect(await tg.say('quanto burro mi resta?', STRANGER)).toHaveLength(0);
+    expect(await count(w, 'whatsapp_events')).toBe(events);
+  });
+
+  it('un pulsante valido premuto da un\'altra chat non esegue nulla', async () => {
+    const out = await tg.say('Ho contato 9 kg di zucchero');
+    const before = (await stockOf(w, w.ingredients.zucchero))!;
+    expect(await tg.tap(verb(out, 'confirm'), STRANGER)).toHaveLength(0);
+    expect(await stockOf(w, w.ingredients.zucchero)).toBe(before);
+    await tg.tap(verb(out, 'cancel'));
+  });
+
+  it('gruppi: ignorati', async () => {
+    expect(await tg.deliver(tg.message({ text: 'quanto burro mi resta?' }, -1001234, 'supergroup'))).toHaveLength(0);
+  });
+
+  it('la chat ammessa su un\'altra pasticceria non passa', async () => {
+    const other = new TelegramChat(w, { ...tg.config, organizationId: '11111111-1111-4111-8111-111111111111' });
+    expect(text(await other.say('quanto burro mi resta?'))).toBe(BENCH_UNLINKED);
+  });
+
+  it('da Telegram non ci si collega con un codice: il collegamento avviato dal sito resta in attesa', async () => {
+    const second = await createWorld('tg2', { link: false, stock: false });
+    const { code } = await second.site(() => startLink());
+    const chatId = CHAT + 2;
+    const unlinked = new TelegramChat(second, { token: TOKEN, chatId, organizationId: second.orgId, apiUrl: 'http://127.0.0.1:1' });
+    expect(text(await unlinked.say(`COLLEGA ${code.slice(0, 4)} ${code.slice(4)}`))).toBe(BENCH_UNLINKED);
+    const { data } = await second.db.from('whatsapp_links').select('status, wa_user_id').eq('organization_id', second.orgId);
+    expect(data).toEqual([{ status: 'pending', wa_user_id: null }]);
+  });
+
+  it('/start presenta il collaudo senza passare dal motore', async () => {
+    const events = await count(w, 'whatsapp_events');
+    expect(text(await tg.say('/start'))).toBe(BENCH_START);
+    expect(await count(w, 'whatsapp_events')).toBe(events);
+  });
+});
+
+describe('un solo interprete per i due canali', () => {
+  it('la stessa frase produce lo stesso riepilogo e gli stessi pulsanti su WhatsApp e su Telegram', async () => {
+    // Due pasticcerie nate uguali (stesso catalogo, stesse giacenze, stesso ordine aperto):
+    // una collegata a WhatsApp, l'altra alla chat Telegram di prova.
+    const wa = await createWorld('tgwa');
+    const twin = await createWorld('tgtw', { link: false });
+    const chatId = CHAT + 3;
+    await linkTelegramChat(twin, chatId);
+    const tg = new TelegramChat(twin, { token: TOKEN, chatId, organizationId: twin.orgId, apiUrl: 'http://127.0.0.1:1' });
+    await sentOrder(wa, '10');
+    await sentOrder(twin, '10');
+    for (const phrase of [PHRASE, 'Del buro ne aspetavo dieci chili, ne sono arivati otto', 'domani 40 brioche e 2 infornte di corneti vuoti', 'quanto buro mi resta']) {
+      const viaWhatsapp = await wa.chat.say(phrase);
+      const viaTelegram = await tg.say(phrase);
+      // WhatsApp segna titolo e note con * e _ a inizio e fine riga; Telegram con grassetto e corsivo.
+      const unmarked = (t: string) => t.split('\n').map((l) => l.replace(/^\*(.+)\*$/u, '$1').replace(/^_(.+)_$/u, '$1')).join('\n');
+      expect(viaTelegram.map((m) => m.text)).toEqual(viaWhatsapp.map((m) => unmarked(m.body)));
+      const waButtons = viaWhatsapp.some((m) => m.type === 'buttons') ? buttonsOf(viaWhatsapp).buttons.map((b) => b.title) : [];
+      const tgButtons = viaTelegram.some((m) => m.buttons.length > 0) ? lastButtons(viaTelegram).map((b) => b.text) : [];
+      expect(tgButtons).toEqual(waButtons);
+      if (waButtons.length > 0) { await wa.chat.tap(verbId(viaWhatsapp, 'cancel')); await tg.tap(verb(viaTelegram, 'cancel')); }
+    }
+    expect(body(await wa.chat.say('ok'))).toMatch(/Non c'è nessuna proposta/);
+  });
+});
+
+describe('invii esterni ai fornitori: simulati', () => {
+  const received: { idempotency: string | undefined; body: { type: string; order: { supplierName: string; supplierEmail: string; lines: { name: string; quantity: number; unit: string }[] } } }[] = [];
+  let sink: http.Server;
+  const previous = process.env.ORDER_DISPATCH_WEBHOOK_URL;
+
+  beforeAll(async () => {
+    sink = http.createServer((req, res) => {
+      let data = '';
+      req.on('data', (c) => { data += c; });
+      req.on('end', () => {
+        received.push({ idempotency: req.headers['idempotency-key'] as string | undefined, body: JSON.parse(data) });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('{"ok":true}');
+      });
+    });
+    await new Promise<void>((resolve) => sink.listen(0, '127.0.0.1', () => resolve()));
+    process.env.ORDER_DISPATCH_WEBHOOK_URL = `http://127.0.0.1:${(sink.address() as AddressInfo).port}/ordini`;
+  });
+  afterAll(async () => {
+    if (previous === undefined) delete process.env.ORDER_DISPATCH_WEBHOOK_URL; else process.env.ORDER_DISPATCH_WEBHOOK_URL = previous;
+    await new Promise<void>((resolve) => sink.close(() => resolve()));
+  });
+
+  it('«Invia l\'ordine a Molino Verdi»: un solo invio, verso il ricevitore locale, anche con doppio tap', async () => {
+    const draft = await tg.say('Prepara l\'ordine per Molino Verdi, 25 kg di farina');
+    expect(text(draft)).toMatch(/Bozza d'ordine a Molino Verdi/);
+    await tg.tap(verb(draft, 'confirm'));
+    expect(received).toHaveLength(0);
+    const out = await tg.say('Invia l\'ordine a Molino Verdi');
+    expect(lastButtons(out)[0].text).toBe('Invia ordine');
+    expect(received).toHaveLength(0);
+    const confirm = verb(out, 'confirm');
+    await tg.tap(confirm);
+    expect(received).toHaveLength(1);
+    expect(received[0].body.type).toBe('purchase_order.sent');
+    expect(received[0].body.order.supplierName).toBe('Molino Verdi');
+    expect(received[0].body.order.supplierEmail).toMatch(/@example\.test$/);
+    expect(received[0].body.order.lines).toMatchObject([{ name: 'Farina 00', quantity: 25, unit: 'kg' }]);
+    expect(received[0].idempotency).toBeTruthy();
+    expect(text(await tg.tap(confirm))).toMatch(/Già fatto/);
+    expect(received).toHaveLength(1);
+  });
+});

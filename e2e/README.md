@@ -96,6 +96,7 @@ Per un solo file: `npm test -- tests/90-sales-area.spec.ts`.
 | `audit-desktop` | `10`–`50`, `70` | giornata operativa: setup pasticceria, pianificazione, fornitore, ricezione, produzione, robustezza |
 | `audit-desktop` | `80-goods-receipts` | import DDT, riga non riconosciuta, discrepanza, ricevimento libero lato fornitore |
 | `audit-desktop` | `85-whatsapp` | canale WhatsApp (ADR 014): challenge e firma del webhook, collegamento da Impostazioni, messaggio → conferma → ricetta nel sito, divieti, vocale, scollegamento. **Solo stack locale**: Graph e OpenCode sono due server finti avviati dalla spec (porte 4791/4792); senza le variabili `E2E_WHATSAPP_*` la spec si salta |
+| `audit-desktop` | `86-telegram` | Telegram come banco di prova dello stesso motore: segreto del webhook, sola chat ammessa, «Del burro ne aspettavo dieci chili, ne sono arrivati otto» → riepilogo → tap → 8 kg nel magazzino e 2 kg di residuo sull'ordine nel sito, secondo tap senza doppio carico, testo con refusi, DDT fotografato con quantità illeggibile, divieti. **Solo stack locale**: l'API di Telegram e OpenCode sono due server finti avviati dalla spec (porte 4793/4792); senza le variabili `E2E_TELEGRAM_*` la spec si salta |
 | `audit-desktop` | `90-sales-area` | hub vendite, ordini cliente, wizard POS, inbox, redirect legacy |
 | `audit-mobile` | `60-faseF-mobile` | flussi chiave su iPhone 14 |
 
