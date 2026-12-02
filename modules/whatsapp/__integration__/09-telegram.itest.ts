@@ -239,6 +239,89 @@ describe('DDT fotografato con una quantità illeggibile', () => {
   });
 });
 
+describe('dal collaudo sul telefono (2026-12-02): la lettura vera e «Archivia» scritto dopo la foto', () => {
+  // Così ha risposto davvero mimo-v2.6-flash: tabella con «|», trattino prima del lotto, segnaposto «[celeratura]».
+  const real = (number: string, milk = '[celeratura] l') => [
+    'BIANCHI LATTICINI', 'Ingrosso alimentari · Via del Caseificio 12, 10100 Torino', 'P.IVA 00000000000 · ordini@bianchi-latticini.example.test', '',
+    'DOCUMENTO DI TRASPORTO', `Numero: ${number}`, 'Data: 02/12/2026', '', 'DESTINATARIO', 'Pasticceria di prova Telegram', 'Torino', '',
+    'RIGA | DESCRIZIONE | QUANTITÀ | PREZZO | TOTALE',
+    '1 | Burro — lotto BU26-1202 | 10 kg | 8,50 | 85,00',
+    `2 | Latte intero | ${milk} | 1,10 | ${milk.startsWith('[') ? '[celeratura]' : '4,40'}`,
+    '', 'Causale: vendita · Porto: franco · Colli: 2', 'Firma del conducente', 'G. Bianchi',
+  ].join('\n');
+  const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 25)); expect(ok()).toBe(true); };
+
+  it('«Archivia» scritto mentre la foto è ancora in lettura vale come didascalia: chiede solo la quantità del latte, poi archivia', async () => {
+    const calls = w.chat.mimoCalls;
+    const moved = await movements();
+    const docs = (await w.site(() => documents.listDocuments())).length;
+    let release!: () => void;
+    w.chat.mimoGate = new Promise<void>((resolve) => { release = resolve; });
+    const from = tg.sent.length;
+    const reading = tg.photo({ text: real('DDT-2026-1202'), issues: [{ where: 'riga 2, colonna QUANTITÀ: cifra coperta da censura', kind: 'illeggibile' }] });
+    await until(() => w.chat.mimoCalls === calls + 1);
+    const during = await tg.say('Archivia');
+    expect(text(during)).toMatch(/Sto ancora leggendo la foto che mi hai mandato: appena ho finito tengo conto di «Archivia»/);
+    release();
+    await reading;
+    w.chat.mimoGate = null;
+
+    const after = tg.sent.slice(from);
+    expect(text(after)).toMatch(/Riga 2 «Latte intero»: la quantità non si legge/);
+    expect(text(after)).not.toMatch(/0 righe|Cosa ne faccio/);
+    expect(hasConfirm(after)).toBe(false);
+
+    const answered = await tg.say('4 l');
+    expect(text(answered)).toMatch(/• Burro: 10 kg/);
+    expect(text(answered)).toMatch(/• Latte intero: 4 l/);
+    expect(lastButtons(answered)[0].text).toBe('Archivia DDT');
+    const done = await tg.tap(verb(answered, 'confirm'));
+    expect(text(done)).toMatch(/DDT-2026-1202 di Bianchi Latticini archiviato: 2 righe/);
+    expect(await movements()).toBe(moved);
+    expect(await w.site(() => documents.listDocuments())).toHaveLength(docs + 1);
+    expect(w.chat.mimoCalls).toBe(calls + 1);
+  });
+
+  it('foto senza didascalia → «Cosa ne faccio?»; «Archivia» scritto sceglie l\'opzione ma non conferma la scrittura', async () => {
+    const docs = (await w.site(() => documents.listDocuments())).length;
+    const asked = await tg.photo({ text: real('DDT-2026-1203', '4 l') });
+    expect(text(asked)).toMatch(/Ho letto un DDT n\. DDT-2026-1203 di BIANCHI LATTICINI, 2 righe\. Cosa ne faccio\?/);
+    expect(lastButtons(asked).map((b) => b.text)).toEqual(['Archivia DDT', 'Apri ricevimento', 'Confronta ordine']);
+
+    // Due opzioni nominate insieme: nessuna scelta.
+    expect(hasConfirm(await tg.say('archivia e confronta'))).toBe(false);
+
+    const chosen = await tg.say('Archivia');
+    expect(text(chosen)).toMatch(/• Latte intero: 4 l/);
+    expect(lastButtons(chosen)[0].text).toBe('Archivia DDT');
+    expect(await w.site(() => documents.listDocuments())).toHaveLength(docs);
+    // Il vecchio pulsante della scelta non vale più: la proposta è una sola.
+    expect(text(await tg.tap(lastButtons(asked)[0].callback_data))).not.toMatch(/archiviato/);
+    expect(text(await tg.say('ok'))).toMatch(/tocca il pulsante «Archivia DDT»/);
+    expect(await w.site(() => documents.listDocuments())).toHaveLength(docs);
+    expect(text(await tg.tap(verb(chosen, 'confirm')))).toMatch(/DDT-2026-1203 di Bianchi Latticini archiviato/);
+    expect(await w.site(() => documents.listDocuments())).toHaveLength(docs + 1);
+  });
+
+  it('appunto a mano che non è un documento: la risposta successiva vale per QUEL foglio, senza guida generica', async () => {
+    const calls = w.chat.mimoCalls;
+    const moved = await movements();
+    const out = await tg.photo({ text: '2 KG di FARINA\n3KG di CIoccolato al LATTE', issues: [{ where: 'seconda riga: scrittura irregolare', kind: 'illeggibile' }] });
+    expect(text(out)).toMatch(/Nella foto leggo: «2 KG di FARINA/);
+    expect(text(out)).toMatch(/Dimmi cos'è, ad esempio «piano di domani»/);
+    expect(text(out)).not.toMatch(/«archivia»/);
+
+    const reply = await tg.say('Archivia');
+    expect(text(reply)).toMatch(/Con «Archivia» non riconosco ancora un'operazione su questo foglio/);
+    expect(text(reply)).not.toMatch(/Non ho capito cosa fare/);
+    // Una domanda per conto suo si serve da sola.
+    expect(text(await tg.say('quanto burro mi resta?'))).toMatch(/Burro/);
+    expect(w.chat.mimoCalls).toBe(calls + 1);
+    expect(await movements()).toBe(moved);
+    expect(text(await tg.say('annulla'))).toMatch(/non faccio nulla|più proposte aperte/);
+  });
+});
+
 describe('divieti: valgono identici', () => {
   it('nuovi fornitori e impostazioni restano vietati, zero righe nuove', async () => {
     const suppliers = await count(w, 'suppliers');

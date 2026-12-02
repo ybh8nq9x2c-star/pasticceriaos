@@ -143,6 +143,24 @@ export async function patchEvent(id: string, patch: Partial<{
   if (error) throw mapSupabaseError(error);
 }
 
+/** Foto o PDF dello stesso collegamento arrivato da poco e ancora in lettura. */
+export async function findMediaBeingRead(linkId: string, sinceIso: string): Promise<EventRow | null> {
+  const { data, error } = await db().from('whatsapp_events').select('*')
+    .eq('link_id', linkId).in('kind', ['image', 'document']).eq('status', 'received').gte('created_at', sinceIso)
+    .order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return (data as EventRow | null) ?? null;
+}
+
+/** Ultimo messaggio di testo scritto dallo stesso collegamento DOPO un certo istante. */
+export async function latestTextAfter(linkId: string, afterIso: string): Promise<EventRow | null> {
+  const { data, error } = await db().from('whatsapp_events').select('*')
+    .eq('link_id', linkId).eq('kind', 'text').gt('created_at', afterIso)
+    .order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return (data as EventRow | null) ?? null;
+}
+
 /** Stessa foto o stesso vocale già letto per questo collegamento: la lettura si riusa. */
 export async function findTranscriptBySha(linkId: string, sha256: string): Promise<EventRow | null> {
   const { data, error } = await db().from('whatsapp_events').select('*')

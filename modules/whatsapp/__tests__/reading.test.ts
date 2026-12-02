@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isCut, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes } from '../reading';
+import { isCut, looksLikeDocument, looksLikeRecipe, normalizeTranscript, readDocument, readRecipes } from '../reading';
 import { CATALOG } from './fixtures';
 
 const ddt = (rows: string[], header = 'BIANCHI LATTICINI - Ingrosso alimentare') => [
@@ -8,6 +8,39 @@ const ddt = (rows: string[], header = 'BIANCHI LATTICINI - Ingrosso alimentare')
 ].join('\n');
 
 describe('lettura di un DDT', () => {
+  // Trascrizione VERA di mimo-v2.6-flash per la foto di un DDT sintetico (collaudo dal telefono,
+  // 2026-12-02): tabella con «|», trattino prima del lotto, segnaposto inventato «[celeratura]».
+  const REAL = [
+    'BIANCHI LATTICINI', 'Ingrosso alimentari · Via del Caseificio 12, 10100 Torino', 'P.IVA 00000000000 · ordini@bianchi-latticini.example.test', '',
+    'DOCUMENTO DI TRASPORTO', 'Numero: DDT-2026-1202', 'Data: 02/12/2026', '', 'DESTINATARIO', 'Pasticceria di prova Telegram', 'Torino', '',
+    'RIGA | DESCRIZIONE | QUANTITÀ | PREZZO | TOTALE',
+    '1 | Burro — lotto BU26-1202 | 10 kg | 8,50 | 85,00',
+    '2 | Latte intero | [celeratura] l | 1,10 | [celeratura]',
+    '', 'Causale: vendita · Porto: franco · Colli: 2', 'Trasporto a cura del mittente', 'Firma del conducente', 'G. Bianchi',
+  ].join('\n');
+
+  it('trascrizione vera: tabella con «|» e segnaposto diverso da quello chiesto → due righe, la quantità del latte aperta', () => {
+    const r = readDocument(REAL, [{ where: 'riga 2, colonna QUANTITÀ: cifra coperta da censura', kind: 'illeggibile' }], CATALOG);
+    expect(r.number).toBe('DDT-2026-1202');
+    expect(r.date).toBe('2026-12-02');
+    expect(r.supplierId).toBe('s-bianchi');
+    expect(r.lines.map((l) => [l.description, l.ingredientProductId, l.quantity, l.unit, l.lotNumber])).toEqual([
+      ['Burro', 'i-burro', 10, 'kg', 'BU26-1202'],
+      ['Latte intero', 'i-latte', null, null, null],
+    ]);
+  });
+
+  it('tabella markdown: la riga di separazione sparisce, le celle restano associate', () => {
+    const out = normalizeTranscript('| RIGA | DESCRIZIONE | QTA |\n|---|:---|---:|\n| 1 | Burro | [?] kg |\n| 2 | Latte [BIO] intero | 4 l |');
+    expect(out.split('\n')).toEqual(['RIGA   DESCRIZIONE   QTA', '1   Burro   [illeggibile] kg', '2   Latte [BIO] intero   4 l']);
+  });
+
+  it('fuori dalle tabelle solo i sinonimi noti diventano «illeggibile»; il resto fra quadre resta com\'è', () => {
+    expect(normalizeTranscript('Burro [coperto] kg')).toBe('Burro [illeggibile] kg');
+    expect(normalizeTranscript('Latte [non leggibile] l')).toBe('Latte [illeggibile] l');
+    expect(normalizeTranscript('Farina [BIO] 25 kg')).toBe('Farina [BIO] 25 kg');
+  });
+
   it('numero, data, righe e fornitore esistente', () => {
     const r = readDocument(ddt(['1     Burro lotto BU26-1201        10 kg    8,50      85,00', '2     Latte intero                 4 l      1,10      4,40']), [], CATALOG);
     expect(r.documentType).toBe('delivery_note');

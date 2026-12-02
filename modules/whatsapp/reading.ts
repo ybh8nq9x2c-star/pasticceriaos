@@ -23,6 +23,27 @@ export interface TranscriptIssue { where: string; kind: string }
 const HOLE = /\[\s*(?:illeggibile|inaudibile)\s*\]/giu;
 const HAS_HOLE = /\[\s*(?:illeggibile|inaudibile)\s*\]/iu;
 
+// Il modello vero non usa sempre il segnaposto chiesto («[celeratura]», «[coperto]», «[?]») e scrive
+// le tabelle con «|». Si riporta tutto alla forma che i parser conoscono, senza inventare nulla:
+// una cella fatta solo di un segnaposto fra quadre (con o senza unità) è un campo che non si legge.
+const UNIT_WORD = '(?:kg|gr|g|lt|l|ml|pz)';
+const HOLE_CELL = new RegExp(`^\\[[^\\]\\n]{1,40}\\](\\s*${UNIT_WORD})?$`, 'iu');
+const HOLE_SYNONYM = /\[\s*(?:non\s+(?:si\s+)?legg\w*|illegg?ibil\w*|copert\w*|censur\w*|cancell\w*|macchi\w*|sbavat\w*|celeratura|oscurat\w*|\?+|\.{3}|…)\s*\]/giu;
+
+export function normalizeTranscript(text: string): string {
+  return text.split(/\r?\n/u).flatMap((line) => {
+    if ((line.match(/\|/gu) ?? []).length < 2) return [line.replace(HOLE_SYNONYM, '[illeggibile]')];
+    const cells = line.split('|').map((c) => c.trim());
+    while (cells.length && cells[0] === '') cells.shift();
+    while (cells.length && cells[cells.length - 1] === '') cells.pop();
+    if (cells.length === 0 || cells.every((c) => /^:?-{2,}:?$/u.test(c))) return []; // riga di separazione della tabella
+    return [cells.map((cell) => {
+      const hole = HOLE_CELL.exec(cell);
+      return hole ? `[illeggibile]${hole[1] ? ` ${hole[1].trim()}` : ''}` : cell.replace(HOLE_SYNONYM, '[illeggibile]');
+    }).join('   ')];
+  }).join('\n');
+}
+
 export interface DocumentLine {
   description: string;
   quantity: number | null;
@@ -75,8 +96,11 @@ function labeledNumber(rawLines: readonly string[]): string | null {
   return null;
 }
 
+/** «Burro — lotto BU26» → «Burro»: via il lotto e la punteggiatura rimasta in coda. */
+const cleanName = (name: string): string => name.replace(/\s*lotto\b.*$/iu, '').replace(/[\s—–\-·:,;]+$/u, '').trim();
+
 export function readDocument(text: string, issues: readonly TranscriptIssue[], catalog: Catalog): DocumentReading {
-  const rawLines = text.split(/\r?\n/u);
+  const rawLines = normalizeTranscript(text).split(/\r?\n/u);
   // Il parser lavora su una copia senza segnaposto; le righe che li contenevano
   // vengono ripassate qui sotto per lasciare aperto il campo giusto.
   const parsed = parseDdtText(rawLines.filter((l) => !HAS_HOLE.test(l)).join('\n'));
@@ -87,7 +111,7 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
     const at = rawLines.findIndex((l, i) => i >= cursor && l.includes(line.rawName.split(' ')[0]) && l.includes(line.rawName.slice(-Math.min(6, line.rawName.length))));
     if (at >= 0) cursor = at + 1;
     lines.push({
-      description: line.rawName.replace(/\s*lotto\b.*$/iu, '').trim() || line.rawName, quantity: line.qty, unit: line.unit,
+      description: cleanName(line.rawName) || line.rawName, quantity: line.qty, unit: line.unit,
       lotNumber: line.lotNumber, lotUnreadable: false, ingredientProductId: null, order: at >= 0 ? at : cursor,
     });
   }
@@ -100,7 +124,7 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
       if (only) { lines.push({ description: only.rawName, quantity: only.qty, unit: only.unit, lotNumber: null, lotUnreadable: true, ingredientProductId: null, order: index }); return; }
     }
     // «[illeggibile] l»: l'unità accanto alla quantità che non si legge non fa parte del nome.
-    const description = raw.replace(/\[\s*(?:illeggibile|inaudibile)\s*\]\s*(?:kg|gr|g|lt|l|ml|pz)\b/giu, ' ').replace(HOLE, ' ').replace(/lotto\s*[:.]?\s*\S*/iu, ' ').replace(/\b\d+(?:[.,]\d+)?\s*(?:kg|gr|g|lt|l|ml|pz)?\b/giu, ' ').replace(/\s{2,}/gu, ' ').trim();
+    const description = raw.replace(/\[\s*(?:illeggibile|inaudibile)\s*\]\s*(?:kg|gr|g|lt|l|ml|pz)\b/giu, ' ').replace(HOLE, ' ').replace(/lotto\s*[:.]?\s*\S*/iu, ' ').replace(/\b\d+(?:[.,]\d+)?\s*(?:kg|gr|g|lt|l|ml|pz)?\b/giu, ' ').replace(/\s{2,}/gu, ' ').replace(/^[\s—–\-·:,;]+|[\s—–\-·:,;]+$/gu, '').trim();
     if (description.length < 3 || !/\p{L}{3}/u.test(description)) return; // segnaposto nell'intestazione o in un totale
     const lot = /lotto\s*[:.]?\s*([A-Z0-9][A-Z0-9\-./]{1,24})/iu.exec(raw);
     lines.push({ description, quantity: null, unit: null, lotNumber: lot ? lot[1] : null, lotUnreadable: lotHole, ingredientProductId: null, order: index });

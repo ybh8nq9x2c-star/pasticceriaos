@@ -211,12 +211,12 @@ async function dispatch(turn: Turn, message: Inbound): Promise<void> {
     case 'image': {
       const transcript = await readMedia(turn, message, 'immagine');
       if (!transcript) return;
-      return onMedia(turn, message.media?.caption ?? null, transcript);
+      return onMedia(turn, message.media?.caption?.trim() || await lateCaption(turn), transcript);
     }
     case 'document': {
       const transcript = await readPdf(turn, message);
       if (!transcript) return;
-      return onMedia(turn, message.media?.caption ?? null, transcript);
+      return onMedia(turn, message.media?.caption?.trim() || await lateCaption(turn), transcript);
     }
     default:
       turn.out.push(text('Posso leggere messaggi di testo, vocali, foto e PDF.'));
@@ -372,7 +372,54 @@ async function onText(turn: Turn, body: string): Promise<void> {
     turn.out.push(text(`Non ho capito la risposta. ${waiting.summary}`));
     return;
   }
+  if (outcomes.every((o) => o.type === 'unknown')) {
+    // «Archivia» scritto dopo «Cosa ne faccio?»: sceglie l'opzione, la scrittura resta da confermare col pulsante.
+    const choice = open.find((p) => p.kind === 'choice');
+    const options = (choice?.pending as StoredPending | null)?.options ?? [];
+    const index = typedOption(body, options);
+    if (choice && index >= 0) { await takeChoice(turn, choice, options[index]); return; }
+    // L'istruzione è arrivata mentre la foto è ancora in lettura: vale come didascalia di quella foto.
+    const reading = await repo.findMediaBeingRead(turn.link.id, new Date(turn.now.getTime() - LATE_CAPTION_MS).toISOString());
+    if (reading && reading.id !== turn.event.id) {
+      turn.out.push(text(`Sto ancora leggendo ${reading.kind === 'image' ? 'la foto' : 'il documento'} che mi hai mandato: appena ho finito tengo conto di «${body.slice(0, 80)}».`));
+      return;
+    }
+  }
   await presentAll(turn, outcomes, null);
+}
+
+const LATE_CAPTION_MS = 3 * 60_000;
+
+/**
+ * Indice dell'UNICA opzione nominata da una risposta scritta, altrimenti -1. Vale una parola
+ * uguale o con lo stesso inizio («archivialo» ↔ «Archivia DDT»); se le opzioni nominate sono due, nessuna.
+ */
+function typedOption(reply: string, options: readonly StoredOption[]): number {
+  const words = (value: string) => fold(value).replace(/[^\p{L}\d ]+/gu, ' ').split(/\s+/u).filter((w) => w.length >= 4);
+  const said = words(reply);
+  if (said.length === 0 || said.length > 6) return -1;
+  const same = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 5 && a.slice(0, 6) === b.slice(0, 6));
+  const hits = options.map((o, i) => (words(o.label).some((w) => said.some((x) => same(w, x))) ? i : -1)).filter((i) => i >= 0);
+  return hits.length === 1 ? hits[0] : -1;
+}
+
+async function takeChoice(turn: Turn, proposal: repo.ProposalRow, option: StoredOption): Promise<void> {
+  const stored = proposal.payload as unknown as StoredPayload;
+  const taken = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+  if (!taken) { turn.out.push(statusReply(turn, await repo.getProposal(proposal.id))); return; }
+  if (option.frame) await presentBuilt(turn, buildFrame(option.frame, turn.catalog, stored.notes ?? []), proposal.source_event_id);
+  else if (option.draft) await propose(turn, option.draft, stored.frame, stored.notes ?? [], proposal.source_event_id, null);
+}
+
+/**
+ * Istruzione scritta DOPO l'invio della foto, mentre era in lettura («Archivia»): vale come
+ * didascalia solo se da sola non era una richiesta (altrimenti è già stata servita per conto suo).
+ */
+async function lateCaption(turn: Turn): Promise<string | null> {
+  const later = await repo.latestTextAfter(turn.link.id, turn.event.created_at);
+  const said = typeof later?.transcript?.text === 'string' ? later.transcript.text.trim() : '';
+  if (!said || said.length > 200) return null;
+  return interpret(said, { today: turn.today, catalog: turn.catalog }).every((o) => o.type === 'unknown') ? said : null;
 }
 
 async function presentAll(turn: Turn, outcomes: Outcome[], sourceEventId: string | null): Promise<void> {
@@ -570,6 +617,22 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
   if (!pending) return false;
   const ictx = { today: turn.today, catalog: turn.catalog };
 
+  if (pending.field === 'sheet') {
+    const source = proposal.source_event_id ? await repo.getEvent(proposal.source_event_id) : null;
+    const transcript = source?.transcript as unknown as StoredTranscript | null | undefined;
+    if (!source || !transcript || typeof transcript.text !== 'string') return false;
+    // Una richiesta completa per conto suo («quanto burro ho?», «ho sfornato 24 cornetti») non è la
+    // risposta sul foglio: si serve da sola e la domanda resta aperta.
+    const alone = interpret(reply, ictx);
+    if (alone.some((o) => o.type === 'write' || o.type === 'forbidden')) return false;
+    const sheet = transcript.text.split(/\r?\n/u).map((l) => l.trim()).filter(Boolean).join(', ');
+    const together = interpret(`${reply.replace(/[.!?:]+$/u, '')}: ${sheet}`, ictx);
+    if (alone.some((o) => o.type === 'read') && !together.some((o) => o.type === 'write' || o.type === 'ask' || o.type === 'choice')) return false;
+    await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+    await onMedia(turn, reply, transcript, source.id);
+    return true;
+  }
+
   if (pending.field === 'amend') {
     if (stored.frame) {
       const amended = amendFrame(stored.frame, reply, ictx);
@@ -688,10 +751,7 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
     case 'choice': {
       const option = proposal.kind === 'choice' ? pending?.options?.[parsed.index ?? -1] : undefined;
       if (!option) { turn.out.push(text('Questo pulsante non è valido.')); return; }
-      const taken = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
-      if (!taken) { turn.out.push(statusReply(turn, await repo.getProposal(proposal.id))); return; }
-      if (option.frame) await presentBuilt(turn, buildFrame(option.frame, turn.catalog, stored.notes ?? []), proposal.source_event_id);
-      else if (option.draft) await propose(turn, option.draft, stored.frame, stored.notes ?? [], proposal.source_event_id, null);
+      await takeChoice(turn, proposal, option);
       return;
     }
     case 'answer': {
@@ -761,10 +821,10 @@ async function onRecipes(turn: Turn, body: string, sourceEventId: string | null)
   for (const recipe of recipes.slice(0, 3)) await presentBuilt(turn, buildFrame({ kind: 'recipe', recipes: [recipe] }, turn.catalog, []), sourceEventId);
 }
 
-async function onMedia(turn: Turn, caption: string | null, transcript: StoredTranscript): Promise<void> {
+async function onMedia(turn: Turn, caption: string | null, transcript: StoredTranscript, sourceEventId: string = turn.event.id): Promise<void> {
   const body = transcript.text;
   const said = (caption ?? '').trim();
-  const eventId = turn.event.id;
+  const eventId = sourceEventId;
   const ictx = { today: turn.today, catalog: turn.catalog };
 
   // Una didascalia che chiede qualcosa di vietato ferma tutto: niente lettura «a metà».
@@ -846,7 +906,17 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
   const withContext = context && !bareNumber ? interpret(`${context.replace(/[.!?:]+$/u, '')}: ${sheet}`, ictx) : alone;
   let useful = withContext.some((o) => o.type !== 'unknown') ? withContext : alone;
   if (useful.every((o) => o.type === 'unknown')) {
-    turn.out.push(text(`Nella foto leggo: «${body.trim().slice(0, 600)}»`, 'Non riconosco un\'operazione da fare. Scrivimi cosa vuoi che ne faccia (ad esempio «piano di domani» o «archivia»).'));
+    const hint = 'Dimmi cos\'è, ad esempio «piano di domani»: lo leggo insieme al foglio, senza che tu rimandi la foto.';
+    const question = said
+      ? `Con «${said.slice(0, 80)}» non riconosco ancora un'operazione su questo foglio. ${hint}`
+      : `Non riconosco un'operazione da fare. ${hint}`;
+    // La risposta successiva vale come didascalia di QUESTA foto: non serve rimandarla.
+    await repo.insertProposal({
+      organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'question', actionId: 'media.context',
+      payload: { draft: null, frame: null, notes: [] } satisfies StoredPayload, summary: hint,
+      pending: { field: 'sheet' } satisfies StoredPending, sourceEventId: eventId, expiresAt: expiry(turn),
+    });
+    turn.out.push(said ? text(question) : text(`Nella foto leggo: «${body.trim().slice(0, 600)}»`, question));
     return;
   }
 

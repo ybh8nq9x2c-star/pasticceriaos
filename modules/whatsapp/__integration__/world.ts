@@ -86,6 +86,8 @@ export class Chat {
   readonly media = new Map<string, { bytes: Buffer; mime: string }>();
   readonly mimoQueue: MimoScript[] = [];
   mimoCalls = 0;
+  /** Se impostata, la lettura finta aspetta questa promessa: serve a provare ciò che arriva MENTRE una foto è in lettura. */
+  mimoGate: Promise<void> | null = null;
   mediaDownloads = 0;
   /** true = WhatsApp «perde» le risposte (send fallisce). */
   dropReplies = false;
@@ -114,6 +116,7 @@ export class Chat {
         baseUrl: 'http://mimo.invalid/v1', apiKey: 'sintetica', timeoutMs: 5_000, audioFormat: 'ogg', sessionId: 'collaudo',
         fetch: (async () => {
           this.mimoCalls++;
+          if (this.mimoGate) await this.mimoGate;
           const next = this.mimoQueue.shift();
           if (!next) return new Response('nessuna risposta preparata', { status: 500 });
           if ('fail' in next) {
