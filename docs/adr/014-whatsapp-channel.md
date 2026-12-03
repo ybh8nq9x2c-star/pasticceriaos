@@ -139,7 +139,7 @@ Ordinato, scritto sul DDT e fisicamente arrivato sono tre dati diversi.
 | «Confronta la fattura FT-2026-0031 con l'ordine» | numero esatto | `documents.match` → `matchDocumentToOrder` | associazione e differenze | Documenti |
 | «L'anomalia del DDT … è risolta» | numero esatto | `documents.resolve_anomaly` → `resolveAnomaly` | anomalia chiusa; quantità e prezzi invariati | Documenti |
 
-Archiviare una fattura non aggiorna i prezzi. La stessa foto può voler dire archiviare, confrontare o ricevere: con la didascalia «archivia» si propone l'archiviazione; senza didascalia si fa una domanda breve con i pulsanti pertinenti. Fornitore non riconosciuto: il documento e la proposta restano, si chiede di scegliere un fornitore **già presente**; nessuna creazione, nessun «più simile».
+Archiviare una fattura non aggiorna i prezzi. La stessa foto può voler dire archiviare, confrontare o ricevere: con la didascalia «archivia» si propone l'archiviazione; senza didascalia si fa una domanda breve con i pulsanti pertinenti, preceduta dal riepilogo dei campi estratti (mai da un pezzo di trascrizione). Dal 3 dicembre 2026 un taglio segnalato dal trascrittore ferma il flusso solo se cade sulla tabella o non si riesce a collocarlo; un campo tagliato si chiede da solo; le righe di una tabella a colonne si leggono per colonna (ADR 015, R3, integrazione del 3 dicembre). Fornitore non riconosciuto: il documento e la proposta restano, si chiede di scegliere un fornitore **già presente**; nessuna creazione, nessun «più simile».
 
 ### Magazzino
 

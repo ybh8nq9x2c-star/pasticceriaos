@@ -76,7 +76,7 @@ export function pdf(lines: string[]): Buffer {
 }
 
 export type MimoScript =
-  | { text: string; issues?: { where: string; kind: 'inaudibile' | 'illeggibile' | 'associazione_incerta' | 'fonte_tagliata' }[]; status?: 'leggibile' | 'parziale' | 'senza_contenuto_leggibile' }
+  | { text: string; issues?: { where: string; kind: 'inaudibile' | 'illeggibile' | 'associazione_incerta' | 'fonte_tagliata'; zone?: 'tabella' | 'intestazione' | 'piede' | 'fuori_dal_documento' }[]; status?: 'leggibile' | 'parziale' | 'senza_contenuto_leggibile' }
   | { fail: 'timeout' | 'http' | 'troncata' | 'non_json' };
 
 export type Buttons = Extract<OutMessage, { type: 'buttons' }>;

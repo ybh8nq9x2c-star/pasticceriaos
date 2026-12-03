@@ -294,6 +294,8 @@ const fromDocSchema = z.object({
   supplierId: uuid.nullable(), supplierSaid: z.string().max(200).nullable(), orderId: uuid.nullable(), lots: z.array(lotSchema).max(80),
   // Numero e data letti sul DDT: l'identità con cui lo si riconosce se torna in un altro file (091).
   number: z.string().max(100).nullable().optional(), date: isoDate.nullable().optional(),
+  // Il numero c'è sul foglio ma la foto lo taglia: si chiede, perché è l'identità del documento.
+  numberOpen: z.boolean().optional(),
 }).strict();
 type FromDocPayload = z.infer<typeof fromDocSchema>;
 interface FromDocResolved { supplierId: string; supplierName: string; orderId: string | null; number: string | null; date: string | null; lots: { ingredientProductId: string; lotNumber: string }[] }
@@ -319,6 +321,13 @@ export const openFromDocument: WriteAction<FromDocPayload, FromDocResolved> = {
         kind: 'ask', field: 'lot', index: missing,
         question: `Ho letto ${sure} lott${sure === 1 ? 'o' : 'i'} su ${payload.lots.length} righe. Per «${payload.lots[missing].name}» il lotto non si legge: scrivimelo, oppure tocca «Senza lotto».`,
         options: [{ label: 'Senza lotto', value: 'senza lotto' }],
+      };
+    }
+    if (payload.numberOpen && !payload.number) {
+      return {
+        kind: 'ask', field: 'number',
+        question: 'Il numero di questo DDT nella foto non si legge per intero: non uso il pezzo che si vede. Scrivimelo com\'è stampato, oppure tocca «Senza numero».',
+        options: [{ label: 'Senza numero', value: 'senza numero' }],
       };
     }
     const found = await pickReceivable({ supplierId: supplier.id, orderId: payload.orderId }, ctx.today, 'aprire in ricevimento');

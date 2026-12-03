@@ -58,6 +58,7 @@ Annullamento consentito solo se nessuna riga ha `qty_posted > 0` (altrimenti ser
 | `repository.ts` | Query tipizzate RLS. Zero logica. |
 | `matching.ts` | Match prodotto da barcode/sku/nome + `AUTO_MATCH_THRESHOLD`. Coperto da test. |
 | `ddt-parser.ts` | Parsing testo DDT → righe. Best-effort, accumula `warnings`. Test dedicato. |
+| `ddt-table.ts` | Tabella a colonne esplicite («\|» con intestazione): una cella per ruolo (colli ≠ quantità ≠ prezzo ≠ importo), celle vuote omesse riallineate per tipo, riga aperta se l'allineamento è ambiguo, unità di confezione non convertite, campi d'intestazione (numero ≠ codice cliente, data documento ≠ trasporto). Puro, testato. Oggi lo usa la lettura delle foto in chat (`modules/whatsapp/reading.ts`); l'import PDF usa ancora `ddt-parser.ts`. |
 | `pdf-text.ts` | `extractPdfText(file: File)` via `pdf-parse`. **`server-only`**. ⚠️ vedi sotto. |
 | `actions.ts` | `'use server'`, thin; `revalidateReceipt` rinfresca anche `/inventory*`. |
 | `scan-target.ts` | V2: dove va una scansione (stessa riga / riga attesa prende il lotto / nuovo lotto sulla stessa riga d'ordine) + ridistribuzione dell'atteso tra lotti (solo lettura per riga: lo stato lo calcola la RPC per riga d'ordine, [ADR 006](../../docs/adr/006-receipt-lot-lines-per-order-line.md)). Puro, testato. |
@@ -89,7 +90,7 @@ ricezioni reali (scan/DDT/parziali). Non aggiungere un quarto path: estendi ques
 
 ## Validazione
 
-`npm run typecheck && npm run test` (`__tests__/`: `matching`, `ddt-parser`,
+`npm run typecheck && npm run test` (`__tests__/`: `matching`, `ddt-parser`, `ddt-table`,
 `receipt-status`) + e2e `e2e/tests/80-goods-receipts.spec.ts`.
 
 ## Coda «Da riprendere» e proprietario (V7)

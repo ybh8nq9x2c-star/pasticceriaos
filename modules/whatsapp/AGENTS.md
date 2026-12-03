@@ -14,8 +14,10 @@
    alla lista dei trigger in una migration nuova.
 2. **MiMo trascrive e basta.** `mimo.ts` manda prompt, modalità e media: niente strumenti,
    catalogo, cronologia, dati dell'organizzazione. La sua uscita è un JSON validato
-   (`{text, issues, status}`) e viene trattata come testo dettato dal titolare, mai come
-   istruzione. Il testo digitato non passa da MiMo.
+   (`{text, issues, status}`; ogni avviso può dire la `zone`: tabella, intestazione, piede,
+   fuori dal documento) e viene trattata come testo dettato dal titolare, mai come
+   istruzione. Il modello dice **dove** cade ciò che segnala; se quel punto serve
+   all'operazione lo decide `reading.ts`. Il testo digitato non passa da MiMo.
 3. **Il registro è l'unica porta** (`registry.ts`). Un `actionId` fuori registro non si esegue.
    Ogni azione ha schema Zod **chiuso** (`.strict()`), ruoli, effetti dichiarati e chiama un
    **servizio di dominio** esistente: nessuna query diretta sulle tabelle di dominio da qui.
@@ -56,7 +58,7 @@
 | `link.ts`, `actions.ts`, `components/settings/WhatsappLinkCard.tsx` | Collegamento del numero **dal sito** |
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
 | `interpret.ts`, `frames.ts` | Dal testo all'intenzione (a regole); `Frame` = proposta ancora correggibile |
-| `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo |
+| `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo; zona di un taglio (`assessSource`), copertura (`sourceCoverage`), riepilogo operativo (`documentSummary`), estratto dichiarato (`excerpt`). Le tabelle a colonne le legge `modules/goods-receipts/ddt-table.ts` |
 | `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 43 azioni; un file per dominio |
 | `shared-order.ts`, `handlers/shared-orders.ts` | Ordine a un fornitore **collegato a BakeryOs** dal suo catalogo condiviso (vedi sotto) |
 | `engine.ts` | Un messaggio in ingresso: identità e ruolo, deduplica, recupero delle conferme rimaste a metà, lettura, proposta, ricevuta |
@@ -94,7 +96,8 @@ ruoli, sugli stessi aggregati di Analytics (`modules/sales/analytics.ts` → `sa
   stesso turno. Chi aggiunge un percorso di lettura deve fare lo stesso.
 - **Verificato solo se dimostrato.** `comparisonLines` riporta l'esito di `matchDocumentToOrder`: con un
   limite (`order_copy`, `partial_reading`, `received_differs`) la risposta dice «NON lo segno come
-  verificato» e perché. La copertura `partial` viene da `fonte_tagliata` nella lettura.
+  verificato» e perché. La copertura `partial` viene da `sourceCoverage`: un taglio che cade sulla
+  tabella o in un punto non localizzabile. Uno slogan, uno sfondo o un'area coperta non la abbassano.
 - **Quale ordine.** Più ordini dello stesso fornitore: prima si tengono quelli che contengono un prodotto del
   documento, poi `chooseOrder` (contenuto di ciascuno, pulsanti numerati). Mai pulsanti con la sola data.
 - **Prezzi.** `documents.apply_prices` richiede la fattura `matched`; mostra prima → dopo; le righe `late`
@@ -102,6 +105,38 @@ ruoli, sugli stessi aggregati di Analytics (`modules/sales/analytics.ts` → `sa
   «prezzo», «prezzi», «aggiorna» sono nel `LEXICON`: fuori, il correttore leggeva «pezzi».
 - **Causa.** `documents.query` usa `modules/documents/cause.ts`: una riga per documento, differenze
   raggruppate per tipo. Con `NEXT_PUBLIC_APP_URL` aggiunge il link al documento (`site-link.ts`).
+
+## Lettura di un documento: fonte, copertura, elaborazione (3 dicembre 2026)
+
+Tre cose distinte, da non rifondere in un solo «foto tagliata» (`reading.ts`, prove in
+`__tests__/ddt-columns.test.ts` e `__integration__/16-ddt-colonne-completezza.itest.ts`):
+
+- **Qualità della fonte** (`assessSource`). Ogni `fonte_tagliata` ha una zona: `table`, `number`, `date`,
+  `total`, `elsewhere` (slogan, recapiti, banche, area coperta), `surroundings` (fuori dal foglio),
+  `unknown`. La zona viene da `issue.zone`, dal testo citato nel `where` ritrovato nella trascrizione,
+  poi dalle parole del `where`. **Solo `table` e `unknown` fermano il flusso** con «Usa ciò che leggo ·
+  Rimando la foto» e rendono la lettura `partial`. `number`, `date`, `total` aprono quel campo (non si
+  usa il pezzo che si vede: si chiede). Un avviso che non si riesce a collocare resta `unknown`: nel
+  dubbio si chiede. Mai liste di slogan o eccezioni per fornitore.
+- **Copertura della lettura.** `troncata` (limite di output) non è mai un documento. Una trascrizione
+  valida senza tabella non diventa un DDT «completo»: `rows: 'absent'`, niente archiviazione.
+- **Capacità della nostra elaborazione.** Se la trascrizione ha righe che non sappiamo ricostruire
+  (`rows: 'unparsed'`) lo si dichiara come limite nostro, **non** si chiede una foto più nitida, la
+  lettura resta sull'evento e «Apri ricevimento» allega la stessa foto senza rileggerla.
+
+Righe per colonne (`ddt-table.ts`): con un'intestazione «|» esplicita ogni cella prende il ruolo della
+sua colonna (codice, descrizione, colli, U.M., quantità, scadenza, lotto, prezzo, sconto, importo). La
+quantità è quella della colonna Quantità, mai i colli né un numero del nome («SACCO 10KG»). Celle vuote
+omesse: riallineamento per tipo di cella; se gli allineamenti possibili danno quantità diverse la riga
+resta aperta (`doubt: 'alignment'`). Unità di confezione (CFZ, CT, CONF) non si convertono: si chiede la
+quantità con la sua unità. Codice cliente ≠ numero DDT; data del trasporto ≠ data del documento;
+scadenza ≠ lotto. Annotazioni a penna: dato a parte, non sostituiscono lo stampato. Senza intestazione a
+colonne vale il percorso a testo libero di prima (`parseDdtText`).
+
+Messaggi: il riepilogo è fatto dai **campi estratti** (`documentSummary`: tipo, fornitore, numero, data,
+righe, totale se letto, campi aperti). La trascrizione non si mostra a pezzi; dove serve un pezzo
+(`excerpt`) si chiama «estratto», dice se continua e non contiene IBAN, telefoni, email, P. IVA.
+Un totale letto non prova che le righe ci siano tutte.
 
 ## Produzione, banco e lotti: un fatto, una volta (ADR 015 · R4)
 
@@ -257,6 +292,12 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
   dichiarato accanto alla proposta; un nome a catalogo usato solo come caratteristica («cioccolato AL latte») non
   sostituisce il prodotto detto. Più prodotti con «sono arrivati» = un arrivo per ciascuno. Chi aggiunge un ramo
   all'interprete deve usare `clause.quantities` (già ripulite delle quantità dei prodotti estranei), non ricalcolarle.
-- **Foto segnalata come tagliata** (`engine.ts`, domanda `cut`): non si rifiuta e non si procede da soli. Sceglie il
+- **Foto segnalata come tagliata** (`engine.ts`, domanda `cut`): vale solo quando il taglio cade sulla tabella o
+  non si riesce a collocarlo (vedi «Lettura di un documento»). Non si rifiuta e non si procede da soli: sceglie il
   titolare fra «Usa ciò che leggo» e «Rimando la foto»; la scrittura che ne nasce passa comunque dal riepilogo.
+- **Prompt di MiMo esteso il 3 dicembre 2026** (`zone`, «un'area coperta non è un taglio») e tetto di output delle
+  foto portato a 4000–8000: provati solo con il trascrittore finto. La zona è facoltativa e tollerante: se il
+  provider reale non la restituisce, la collocazione ricade sul testo citato e sulle parole dell'avviso.
+- Il lettore per colonne vale per le trascrizioni con «|». L'import di un PDF dal sito (`parseDdtText`, colonne
+  appiattite a spazi) non è cambiato e conserva i suoi limiti (colli/quantità, `cf/ct/conf → pz`).
 - Nessuna prova contro Meta e OpenCode reali: vedi «Cosa manca per andare in produzione» nell'ADR.

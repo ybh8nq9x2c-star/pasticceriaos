@@ -23,7 +23,7 @@ export interface SourceMedia {
   eventId: string;
   /** Lettura già eseguita del media (mai una seconda chiamata). */
   text: string;
-  issues: { where: string; kind: string }[];
+  issues: { where: string; kind: string; zone?: string | null }[];
   /** Impronta SHA-256 dei byte ricevuti (calcolata all'arrivo): identifica il file senza riscaricarlo. */
   sha256: string | null;
   /** Scarica di nuovo il file originale per archiviarlo (nessuna inferenza). */
@@ -50,7 +50,7 @@ export interface ChooseOption {
 }
 
 /** Campo del payload ancora aperto: la risposta completa SOLO quello. */
-export type OpenField = 'supplier' | 'date' | 'lot' | 'line_quantity';
+export type OpenField = 'supplier' | 'date' | 'number' | 'lot' | 'line_quantity';
 
 export type PreviewResult<R> =
   | { kind: 'ready'; title: string; lines: string[]; confirmLabel: string; resolved: R; state: unknown }

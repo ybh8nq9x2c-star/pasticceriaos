@@ -184,7 +184,7 @@ Un documento **non** diventa «verificato» quando:
 | Limite | Perché | Come si chiude |
 |---|---|---|
 | `order_copy` | le righe sono copiate dall'ordine: confrontarle con l'ordine non prova nulla | «Ho controllato le righe» sul documento (solo chi scrive) |
-| `partial_reading` | fonte tagliata: una riga non letta non è una riga mancante | acquisire il documento intero |
+| `partial_reading` | fonte tagliata **nella tabella** (o in un punto non localizzabile): una riga non letta non è una riga mancante | acquisire il documento intero |
 | `received_differs` | il DDT non ha un suo ricevimento e il documentato non coincide con il ricevuto dell'ordine | da solo: alla chiusura del ricevimento i documenti dell'ordine si riconfrontano (`refreshOrderComparisons`) |
 
 **Prezzi.** `document_line_items.unit_price` e l'anteprima lavorano a 8 decimali, come il registro: una
@@ -208,7 +208,29 @@ compreso: con la 091 un aggiornamento diretto sarebbe bastato a far risultare ve
 Policy restrittive sulle tre tabelle (INSERT, UPDATE, DELETE solo per ruoli diversi da viewer) e stesso
 controllo nel servizio (`requireWriterOrg`). La lettura non cambia.
 
+**Integrazione del 3 dicembre 2026: DDT reale a colonne.** Un DDT vero fotografato sul banco di prova
+locale (15 righe, trascrizione completa) veniva fermato da «La foto sembra tagliata» per uno slogan
+pubblicitario interrotto nell'intestazione, mostrava i primi 600 caratteri di recapiti e banche e, una
+volta letto, prendeva le quantità dalla colonna Colli, perdeva la riga in CFZ e non trovava il numero.
+Da allora (`modules/whatsapp/reading.ts`, `modules/goods-receipts/ddt-table.ts`):
+- un taglio ha una **zona**; ferma il flusso e rende la lettura parziale solo se cade sulla tabella o
+  non si riesce a collocarlo. Numero, data o totale tagliati aprono quel solo campo. Slogan, sfondo e
+  aree coperte non fermano nulla. Nessuna lista di slogan, nessuna eccezione per fornitore;
+- con un'intestazione di colonne esplicita le righe si leggono **per colonna**; un'unità che il
+  gestionale non conosce (CFZ) non si converte: si chiede. Codice cliente, data del trasporto e
+  scadenza non diventano numero, data del documento e lotto;
+- trascrizione completa ma righe non ricostruite = limite dell'elaborazione, dichiarato come tale e
+  senza chiedere un'altra foto; trascrizione senza tabella = nessun documento completo dedotto;
+- il messaggio è un riepilogo dei campi estratti («Ho riconosciuto il DDT n. … di …, del …. Ci sono N
+  righe da verificare e il totale indicato è … euro.») con «Archivia DDT · Apri ricevimento ·
+  Confronta ordine»; fotografare un DDT continua a non caricare il magazzino.
+Prove su documenti sintetici con la stessa struttura: `goods-receipts/__tests__/ddt-table.test.ts`,
+`whatsapp/__tests__/ddt-columns.test.ts`, `whatsapp/__integration__/16-ddt-colonne-completezza.itest.ts`.
+
 **Limiti dichiarati di R3.**
+- Il prompt del trascrittore esteso (`zone`) e il nuovo tetto di output non sono stati provati contro il
+  provider reale; la lettura del DDT vero ha impiegato 44,6 s con un timeout predefinito di 45 s.
+- Il lettore per colonne non vale per l'import PDF dal sito, che usa ancora il parser a testo libero.
 - La lettura in chat di una fattura riporta le quantità, non i prezzi di riga: `documents.apply_prices`
   vale per le fatture che hanno prezzi (registrate dal sito o caricate dal fornitore).
 - La foto scattata dal sito non viene letta: senza numero e data si riconosce solo come stesso file.

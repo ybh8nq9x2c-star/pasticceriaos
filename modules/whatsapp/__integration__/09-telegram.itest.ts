@@ -286,7 +286,7 @@ describe('dal collaudo sul telefono (2026-12-02): la lettura vera e «Archivia»
 
     const after = tg.sent.slice(from);
     expect(text(after)).toMatch(/Riga 2 «Latte intero»: la quantità non si legge/);
-    expect(text(after)).not.toMatch(/0 righe|Cosa ne faccio/);
+    expect(text(after)).not.toMatch(/0 righe|Cosa ne faccio|Cosa vuoi fare/);
     expect(hasConfirm(after)).toBe(false);
 
     const answered = await tg.say('4 l');
@@ -300,10 +300,11 @@ describe('dal collaudo sul telefono (2026-12-02): la lettura vera e «Archivia»
     expect(w.chat.mimoCalls).toBe(calls + 1);
   });
 
-  it('foto senza didascalia → «Cosa ne faccio?»; «Archivia» scritto sceglie l\'opzione ma non conferma la scrittura', async () => {
+  it('foto senza didascalia → «Cosa vuoi fare?»; «Archivia» scritto sceglie l\'opzione ma non conferma la scrittura', async () => {
     const docs = (await w.site(() => documents.listDocuments())).length;
     const asked = await tg.photo({ text: real('DDT-2026-1203', '4 l') });
-    expect(text(asked)).toMatch(/Ho letto un DDT n\. DDT-2026-1203 di BIANCHI LATTICINI, 2 righe\. Cosa ne faccio\?/);
+    // Riepilogo dai campi estratti (fornitore dell'anagrafica, data del documento), poi la scelta.
+    expect(text(asked)).toMatch(/Ho riconosciuto il DDT n\. DDT-2026-1203 di Bianchi Latticini, del 02\/12\/2026\. Ci sono 2 righe da verificare\.\nCosa vuoi fare\?/);
     expect(lastButtons(asked).map((b) => b.text)).toEqual(['Archivia DDT', 'Apri ricevimento', 'Confronta ordine']);
 
     // Due opzioni nominate insieme: nessuna scelta.
@@ -373,19 +374,36 @@ describe('dal collaudo sul telefono (2026-12-02): la lettura vera e «Archivia»
     expect(await w.site(() => documents.listDocuments())).toHaveLength(docs + 1);
   });
 
-  it('foto con lo sfondo tagliato: il titolare sceglie di usare ciò che si legge, poi conferma col pulsante', async () => {
+  it('foto con un bordo del foglio tagliato: il titolare sceglie di usare ciò che si legge, poi conferma col pulsante', async () => {
     const calls = w.chat.mimoCalls;
     const docs = (await w.site(() => documents.listDocuments())).length;
-    const cut = await tg.photo({ text: real('DDT-2026-1205', '4 l'), issues: [{ where: 'sfondo: testo di una finestra dietro il documento', kind: 'fonte_tagliata' }] }, 'archivia');
-    expect(text(cut)).toMatch(/La foto sembra tagliata\. Punto segnalato: sfondo: testo di una finestra dietro il documento\./);
+    const cut = await tg.photo({ text: real('DDT-2026-1205', '4 l'), issues: [{ where: 'bordo destro del foglio', kind: 'fonte_tagliata' }] }, 'archivia');
+    expect(text(cut)).toMatch(/La foto sembra tagliata\. Punto segnalato: bordo destro del foglio\./);
+    // Ciò che è stato riconosciuto, dai campi estratti: non un pezzo di intestazione con i recapiti.
+    expect(text(cut)).toMatch(/Ho riconosciuto il DDT n\. DDT-2026-1205 di Bianchi Latticini, del 02\/12\/2026\. Ci sono 2 righe da verificare\./);
+    expect(text(cut)).not.toMatch(/Nella foto leggo|P\.IVA|example\.test/);
     expect(lastButtons(cut).map((b) => b.text)).toEqual(['Usa ciò che leggo', 'Rimando la foto']);
     expect(hasConfirm(cut)).toBe(false);
     const used = await tg.tap(lastButtons(cut)[0].callback_data);
     expect(w.chat.mimoCalls).toBe(calls + 1);
     expect(text(used)).toMatch(/La lettura segnalava un possibile taglio/);
+    expect(text(used)).toMatch(/Lettura parziale \(foto tagliata\)/);
     expect(text(used)).toMatch(/• Latte intero: 4 l/);
     expect(await w.site(() => documents.listDocuments())).toHaveLength(docs);
     expect(text(await tg.tap(verb(used, 'confirm')))).toMatch(/DDT-2026-1205 di Bianchi Latticini archiviato: 2 righe/);
+    expect(await w.site(() => documents.listDocuments())).toHaveLength(docs + 1);
+  });
+
+  it('taglio segnalato sullo sfondo: nessuna domanda sul taglio, la proposta nasce subito e la lettura non è parziale', async () => {
+    // Nuovo criterio (3 dicembre 2026): ciò che sta dietro al documento non può nascondere righe del documento.
+    const calls = w.chat.mimoCalls;
+    const docs = (await w.site(() => documents.listDocuments())).length;
+    const out = await tg.photo({ text: real('DDT-2026-1206', '4 l'), issues: [{ where: 'sfondo: testo di una finestra dietro il documento', kind: 'fonte_tagliata' }] }, 'archivia');
+    expect(w.chat.mimoCalls).toBe(calls + 1);
+    expect(text(out)).not.toMatch(/sembra tagliata|Usa ciò che leggo|possibile taglio|Lettura parziale/);
+    expect(text(out)).toMatch(/• Latte intero: 4 l/);
+    expect(lastButtons(out)[0].text).toBe('Archivia DDT');
+    expect(text(await tg.tap(verb(out, 'confirm')))).toMatch(/DDT-2026-1206 di Bianchi Latticini archiviato: 2 righe/);
     expect(await w.site(() => documents.listDocuments())).toHaveLength(docs + 1);
   });
 });

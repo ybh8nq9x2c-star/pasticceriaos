@@ -29,7 +29,7 @@ import { amendFrame, answerPending, interpret, type Outcome } from './interpret'
 import { buildVocabulary, findDates, findQuantities, fold, romeDay, tokenize } from './language';
 import type { Inbound, OutMessage, Transport } from './meta';
 import { transcribe, type MimoDeps, type MimoResult } from './mimo';
-import { readDocument, readRecipes, looksLikeDocument, looksLikeRecipe, isCut, type TranscriptIssue } from './reading';
+import { assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes, type TranscriptIssue } from './reading';
 import { FORBIDDEN_REPLY, previewWrite, runRead, userMessage, type Prepared } from './registry';
 import { HELP, IGNORED_REASON, UNLINKED, optionsMessage, parseButtonId, proposalMessage, summaryText, text } from './render';
 import * as repo from './repository';
@@ -590,6 +590,16 @@ function answerPayload(pending: StoredPending, reply: string, turn: Turn): Recor
       payload.date = day.iso;
       return payload;
     }
+    case 'payload.number': {
+      // Il numero del documento si prende com'è scritto: nessuna correzione, nessuna deduzione.
+      const said = reply.trim();
+      if (/^senza numero$/iu.test(said)) { payload.number = null; payload.numberOpen = false; return payload; }
+      const code = /^(?:(?:ddt|fattura|documento|numero|n[°.]?)\s*[:.]?\s*)*([A-Za-z0-9][A-Za-z0-9\-/.]{0,29})$/iu.exec(said);
+      if (!code || !/\d/u.test(code[1])) return null;
+      payload.number = code[1];
+      payload.numberOpen = false;
+      return payload;
+    }
     case 'payload.lot': {
       const lots = payload.lots as { lotNumber: string | null; unreadable: boolean }[] | undefined;
       const lot = lots?.[pending.index ?? -1];
@@ -860,12 +870,19 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
       await repo.transitionProposal(stale.id, { status: 'open', revision: stale.revision }, { status: 'superseded' });
     }
   }
-  const cut = isCut(transcript.issues);
-  // DOVE la lettura ha visto il taglio: serve a capire se riguarda il foglio o ciò che gli sta attorno.
-  const cutWhere = transcript.issues.filter((i) => i.kind === 'fonte_tagliata').map((i) => i.where.trim()).filter(Boolean).slice(0, 2).join('; ').slice(0, 200);
+  // Il trascrittore segnala i tagli; QUI si valuta se possono nascondere dati che servono (righe della
+  // tabella, un campo non collocabile) oppure no (uno slogan interrotto, ciò che sta attorno al foglio).
+  const reading = looksLikeDocument(body) ? readDocument(body, transcript.issues, turn.catalog) : null;
+  const source = reading ? reading.source : assessSource(body, transcript.issues);
+  const cut = source.blocking;
+  const docSupplier = reading ? turn.catalog.suppliers.find((s) => s.id === reading.supplierId)?.name ?? reading.supplierSaid : null;
+  const shown = excerpt(body);
+  const readLine = shown.more ? `Estratto di ciò che leggo (il testo continua): «${shown.text}»` : `Nella foto leggo: «${shown.text}»`;
+  // DOVE la lettura ha visto il taglio che conta: serve a capire se riguarda il foglio o ciò che gli sta attorno.
+  const cutWhere = source.cuts.filter((c) => c.zone === 'table' || c.zone === 'unknown').map((c) => c.where).filter(Boolean).slice(0, 2).join('; ').slice(0, 200);
   if (cut && !acceptCut) {
-    // La lettura non sa distinguere un foglio tagliato da uno sfondo tagliato: lo decide il titolare,
-    // vedendo ciò che è stato letto. Nessuna scrittura parte da qui.
+    // Un taglio che può nascondere dati: lo decide il titolare, vedendo ciò che è stato riconosciuto.
+    // Nessuna scrittura parte da qui.
     const options: StoredOption[] = [{ label: 'Usa ciò che leggo', value: 'use' }, { label: 'Rimando la foto', value: 'resend' }];
     const summary = 'La foto potrebbe essere tagliata: tocca «Usa ciò che leggo» oppure «Rimando la foto».';
     const proposal = await repo.insertProposal({
@@ -875,8 +892,9 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
     });
     turn.out.push(optionsMessage(proposal.id, proposal.revision, 'answer', [
       `La foto sembra tagliata${cutWhere ? `. Punto segnalato: ${cutWhere}` : ''}.`,
-      `Nella foto leggo: «${body.trim().slice(0, 600)}»`,
-      'Se manca un pezzo del foglio rimandamela con tutto il documento nell\'inquadratura. Se il taglio riguarda solo ciò che sta attorno al foglio posso lavorare su quello che leggo: prima di ogni scrittura vedi comunque il riepilogo.',
+      ...(reading
+        ? [...documentSummary(reading, docSupplier), 'Potrebbero mancare righe o dati. Se manca un pezzo del foglio rimandamela con tutto il documento nell\'inquadratura. Se uso ciò che leggo, il documento resta una lettura parziale e non risulterà verificato; prima di ogni scrittura vedi comunque il riepilogo.']
+        : [readLine, 'Se manca un pezzo del foglio rimandamela con tutto il documento nell\'inquadratura. Se il taglio riguarda solo ciò che sta attorno al foglio posso lavorare su quello che leggo: prima di ogni scrittura vedi comunque il riepilogo.']),
     ].join('\n'), options.map((o) => o.label)));
     return;
   }
@@ -885,28 +903,50 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
   if (cut) notes.unshift(`La lettura segnalava un possibile taglio${cutWhere ? ` (${cutWhere})` : ''}: uso ciò che si legge perché me l'hai chiesto tu. Controlla che non manchino righe.`);
   const bare = fold(said);
 
-  if (looksLikeDocument(body)) {
-    const reading = readDocument(body, transcript.issues, turn.catalog);
-    const kind = reading.documentType === 'invoice' ? 'fattura' : 'DDT';
+  if (reading) {
     const docPayload = (mode: 'archive' | 'compare') => ({
       mode, documentType: reading.documentType, supplierId: reading.supplierId, supplierSaid: reading.supplierSaid, number: reading.number, date: reading.date,
-      lines: reading.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, ingredientProductId: l.ingredientProductId })), orderId: null,
+      ...(reading.numberOpen ? { numberOpen: true } : {}),
+      lines: reading.lines.map((l) => ({
+        description: l.description.slice(0, 300), quantity: l.quantity, unit: l.unit, ingredientProductId: l.ingredientProductId,
+        ...(l.unitSaid ? { unitSaid: l.unitSaid.slice(0, 20) } : {}), ...(l.doubt ? { doubt: l.doubt } : {}),
+      })), orderId: null,
     });
     const receiptPayload = () => ({
       supplierId: reading.supplierId, supplierSaid: reading.supplierSaid, orderId: null, number: reading.number, date: reading.date,
-      lots: reading.lines.map((l) => ({ ingredientProductId: l.ingredientProductId, name: l.description, lotNumber: l.lotNumber, unreadable: l.lotUnreadable })),
+      ...(reading.numberOpen ? { numberOpen: true } : {}),
+      lots: reading.lines.map((l) => ({ ingredientProductId: l.ingredientProductId, name: l.description.slice(0, 300), lotNumber: l.lotNumber, unreadable: l.lotUnreadable })),
     });
     const archive: Draft = { actionId: 'documents.archive_source', payload: docPayload('archive') };
     const compare: Draft = { actionId: 'documents.archive_source', payload: docPayload('compare') };
     const receipt: Draft = { actionId: 'receipts.open_from_document', payload: receiptPayload() };
+    if (reading.lines.some((l) => l.handwritten)) notes.push('Sul foglio ci sono annotazioni a penna: uso i dati stampati, le annotazioni non li sostituiscono.');
     if (/\b(?:archivi\w*|conserv\w*|salva\w*|metti\w* via|tieni\w*)\b/u.test(bare)) return propose(turn, archive, null, notes, eventId, null);
     if (/\b(?:confront\w*|controll\w*|verific\w*)\b/u.test(bare)) return propose(turn, compare, null, notes, eventId, null);
     if (/\b(?:ricev\w*|arriv\w*|apri\w*|caric\w*)\b/u.test(bare) && reading.documentType === 'delivery_note') return propose(turn, receipt, null, notes, eventId, null);
-    // Senza didascalia la stessa foto può voler dire cose diverse: si sceglie fra quelle pertinenti.
+    // Senza didascalia la stessa foto può voler dire cose diverse: un solo messaggio dice che cosa è
+    // stato riconosciuto (dai campi estratti, non da un pezzo di trascrizione) e fa scegliere l'operazione.
+    const summary = documentSummary(reading, docSupplier);
+    if (reading.lines.length === 0) {
+      // Niente righe: archiviare o confrontare non si può. Resta ciò che non dipende dalle righe.
+      if (reading.documentType === 'invoice') {
+        turn.out.push(text(...summary, 'Per registrarla con le sue righe usa il sito, in Magazzino › Documenti: la foto non va rimandata per questo.', ...notes));
+        return;
+      }
+      const options: StoredOption[] = [{ label: 'Apri ricevimento', draft: receipt }];
+      const question = [...summary, 'Posso aprire il ricevimento con questa foto allegata (cosa è arrivato me lo dici tu). Per archiviarlo con le righe usa il sito, in Magazzino › Documenti.'].join('\n');
+      const proposal = await repo.insertProposal({
+        organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'choice', actionId: 'receipts.open_from_document',
+        payload: { draft: null, frame: null, notes } satisfies StoredPayload, summary: question,
+        pending: { field: 'choice', options } satisfies StoredPending, sourceEventId: eventId, expiresAt: expiry(turn),
+      });
+      turn.out.push(optionsMessage(proposal.id, proposal.revision, 'choice', question, options.map((o) => o.label), notes));
+      return;
+    }
     const options: StoredOption[] = reading.documentType === 'invoice'
       ? [{ label: 'Archivia fattura', draft: archive }, { label: 'Confronta ordine', draft: compare }]
       : [{ label: 'Archivia DDT', draft: archive }, { label: 'Apri ricevimento', draft: receipt }, { label: 'Confronta ordine', draft: compare }];
-    const question = `Ho letto ${kind === 'DDT' ? 'un DDT' : 'una fattura'}${reading.number ? ` n. ${reading.number}` : ''}${reading.supplierSaid ? ` di ${reading.supplierSaid}` : ''}, ${reading.lines.length} rig${reading.lines.length === 1 ? 'a' : 'he'}. Cosa ne faccio?`;
+    const question = [...summary, 'Cosa vuoi fare?'].join('\n');
     const proposal = await repo.insertProposal({
       organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'choice', actionId: 'documents.archive_source',
       payload: { draft: null, frame: null, notes } satisfies StoredPayload, summary: question,
@@ -965,7 +1005,7 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
       payload: { draft: null, frame: null, notes: [] } satisfies StoredPayload, summary: hint,
       pending: { field: 'sheet' } satisfies StoredPending, sourceEventId: eventId, expiresAt: expiry(turn),
     });
-    turn.out.push(said ? text(question) : text(`Nella foto leggo: «${body.trim().slice(0, 600)}»`, question));
+    turn.out.push(said ? text(question) : text(readLine, question));
     return;
   }
 

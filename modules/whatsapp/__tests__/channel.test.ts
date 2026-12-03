@@ -166,7 +166,8 @@ describe('MiMo', () => {
   it('tetto di output proporzionato alla fonte', () => {
     expect(outputBudget({ ...audio, seconds: 5 })).toBeLessThan(outputBudget({ ...audio, seconds: 100 }));
     expect(outputBudget({ ...audio, seconds: 10_000 })).toBe(3000);
-    expect(outputBudget(photo)).toBe(2500);
+    // Il minimo per le foto non dipende dal peso del file: un DDT fitto può stare in pochi kB.
+    expect(outputBudget(photo)).toBe(4000);
     expect(outputBudget({ ...photo, bytes: Buffer.alloc(4_000_000) })).toBe(8000);
   });
 
@@ -178,6 +179,18 @@ describe('MiMo', () => {
     expect(parseTranscript('{"text":"x","issues":[],"status":"leggibile","azione":"crea_fornitore"}')).toBeNull();
     expect(parseTranscript('{"text":"x","issues":[{"where":"a","kind":"inventato"}],"status":"parziale"}')).toBeNull();
     expect(parseTranscript({ text: 'x' })).toBeNull();
+  });
+
+  it('zona di una segnalazione: facoltativa, e un valore non previsto non fa scartare la trascrizione', () => {
+    expect(MIMO_PROMPT).toMatch(/"zone": "tabella \| intestazione \| piede \| fuori_dal_documento"/);
+    expect(MIMO_PROMPT).toMatch(/Un’area coperta o oscurata non è un taglio/);
+    const parsed = (issue: string) => parseTranscript(`{"text":"x","issues":[${issue}],"status":"parziale"}`)?.issues[0];
+    expect(parsed('{"where":"sfondo","kind":"fonte_tagliata","zone":"fuori_dal_documento"}')).toEqual({ where: 'sfondo', kind: 'fonte_tagliata', zone: 'fuori_dal_documento' });
+    expect(parsed('{"where":"bordo","kind":"fonte_tagliata"}')).toEqual({ where: 'bordo', kind: 'fonte_tagliata' });
+    expect(parsed('{"where":"bordo","kind":"fonte_tagliata","zone":"altrove"}')).toEqual({ where: 'bordo', kind: 'fonte_tagliata', zone: null });
+    expect(parsed('{"where":"bordo","kind":"fonte_tagliata","zone":null}')).toEqual({ where: 'bordo', kind: 'fonte_tagliata', zone: null });
+    // Il tipo di segnalazione resta chiuso: la tolleranza vale solo per la zona.
+    expect(parseTranscript('{"text":"x","issues":[{"where":"a","kind":"inventato","zone":"tabella"}],"status":"parziale"}')).toBeNull();
   });
 
   it('esiti distinti: leggibile, parziale, vuoto, troncato, tecnico', async () => {

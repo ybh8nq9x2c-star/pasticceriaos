@@ -167,17 +167,39 @@ describe('foglio fotografato e didascalia', () => {
 
   it('foto tagliata, «Usa ciò che leggo»: la proposta nasce dalla lettura già fatta, con l\'avviso nel riepilogo', async () => {
     const calls = w.chat.mimoCalls;
-    const cut = await w.chat.photo({ text: 'Piano\nBrioche 40', issues: [{ where: 'sfondo: tastiera in alto', kind: 'fonte_tagliata' }] }, 'piano di dopodomani');
+    // Un taglio che non si sa collocare (un bordo del foglio) può nascondere righe: decide il titolare.
+    const cut = await w.chat.photo({ text: 'Piano\nBrioche 40', issues: [{ where: 'bordo destro del foglio', kind: 'fonte_tagliata' }] }, 'piano di dopodomani');
     expect(cut.some((m) => m.type === 'buttons' && m.buttons.some((b) => b.id.endsWith(':confirm')))).toBe(false);
     const used = await w.chat.tap(titleId(cut, 'Usa'));
     expect(w.chat.mimoCalls).toBe(calls + 1);
-    expect(body(used)).toMatch(/La lettura segnalava un possibile taglio \(sfondo: tastiera in alto\): uso ciò che si legge perché me l'hai chiesto tu\. Controlla che non manchino righe\./);
+    expect(body(used)).toMatch(/La lettura segnalava un possibile taglio \(bordo destro del foglio\): uso ciò che si legge perché me l'hai chiesto tu\. Controlla che non manchino righe\./);
     // La didascalia della foto vale ancora: è il piano di dopodomani, e resta una proposta da confermare.
     expect(await lastDraft(w)).toMatchObject({ actionId: 'production.plan_set', items: [[w.recipes.brioche, 2]] });
     expect(body(used)).toMatch(/40 pezzi richiesti/);
     // Secondo tap sulla stessa scelta: nessuna seconda proposta.
     expect(body(await w.chat.tap(titleId(cut, 'Usa')))).toMatch(/riepilogo superato/);
     await w.chat.tap(verbId(used, 'cancel'));
+  });
+
+  it('taglio segnalato su ciò che sta ATTORNO al foglio: nessuna domanda, la proposta nasce subito', async () => {
+    // Nuovo criterio (3 dicembre 2026): lo sfondo non può nascondere righe del foglio. Prima anche questo
+    // avviso fermava tutto con «Usa ciò che leggo».
+    const calls = w.chat.mimoCalls;
+    for (const issue of [
+      { where: 'sfondo: tastiera in alto', kind: 'fonte_tagliata' as const },
+      { where: 'oggetti accanto al foglio', kind: 'fonte_tagliata' as const, zone: 'fuori_dal_documento' as const },
+    ]) {
+      const out = await w.chat.photo({ text: 'Piano\nBrioche 40', issues: [issue] }, 'piano di dopodomani');
+      expect(body(out)).not.toMatch(/sembra tagliata|Usa ciò che leggo|possibile taglio/);
+      expect(await lastDraft(w)).toMatchObject({ actionId: 'production.plan_set', items: [[w.recipes.brioche, 2]] });
+      expect(body(out)).toMatch(/40 pezzi richiesti/);
+      await w.chat.tap(verbId(out, 'cancel'));
+    }
+    expect(w.chat.mimoCalls).toBe(calls + 2);
+    // Lo stesso avviso che nomina anche le righe del foglio resta una domanda.
+    const cut = await w.chat.photo({ text: 'Piano\nBrioche 40', issues: [{ where: 'sfondo e ultime righe del foglio', kind: 'fonte_tagliata' }] }, 'piano di dopodomani');
+    expect(buttonsOf(cut).buttons.map((b) => b.title)).toEqual(['Usa ciò che leggo', 'Rimando la foto']);
+    await w.chat.tap(titleId(cut, 'Rimando'));
   });
 
   it('foto tagliata, «la rimando» scritto: aspetta la nuova foto senza proporre nulla', async () => {

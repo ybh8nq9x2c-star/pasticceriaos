@@ -1,0 +1,355 @@
+// DDT reale a colonne, completezza della fonte e riepilogo (caso del 3 dicembre 2026).
+// Motore, registro, servizi e database veri; trascrittore finto; documento SINTETICO con la
+// stessa struttura di quello segnalato (vedi __tests__/ddt-columns.fixture.ts).
+import * as http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { telegramUpdateSchema, type TelegramButton, type TelegramClient } from '@/modules/agent-capture/telegram';
+import * as goodsReceipts from '@/modules/goods-receipts/service';
+import * as ordering from '@/modules/ordering/service';
+import { COLUMNS_ISSUES, COLUMNS_ROWS, ddtColumns, type FixtureIssue } from '../__tests__/ddt-columns.fixture';
+import type { TelegramBenchConfig } from '../telegram';
+import { handleTelegramBenchUpdate } from '../telegram-bench';
+import { body, buttonsOf, count, createWorld, linkTelegramChat, png, titleId, verbId, type MimoScript, type World } from './world';
+
+let w: World;
+beforeAll(async () => { w = await createWorld('ddtcol'); });
+
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
+const docsOf = async (number: string | null) => {
+  let q = w.db.from('commercial_documents').select('id, document_status, document_number, document_date, reading_coverage, storage_path, comparison').eq('organization_id', w.orgId);
+  q = number === null ? q.is('document_number', null) : q.eq('document_number', number);
+  const { data, error } = await q.order('created_at');
+  if (error) throw new Error(error.message);
+  return data as { id: string; document_status: string; document_number: string | null; document_date: string; reading_coverage: string; storage_path: string | null; comparison: { status?: string; limit?: string | null } | null }[];
+};
+const linesOf = async (documentId: string) => {
+  const { data, error } = await w.db.from('document_line_items').select('description, quantity, unit').eq('document_id', documentId).order('created_at');
+  if (error) throw new Error(error.message);
+  return (data as { description: string; quantity: number; unit: string }[]).map((l) => ({ ...l, quantity: Number(l.quantity) }));
+};
+const movements = () => count(w, 'inventory_movements');
+const documents = () => count(w, 'commercial_documents');
+const receipts = () => count(w, 'purchase_receipts');
+/** Conteggio su una tabella figlia (senza `organization_id`): il filtro passa dalla chiave del padre. */
+const childCount = async (table: string, column: string, value: string) => {
+  const { count: n, error } = await w.db.from(table).select('*', { count: 'exact', head: true }).eq(column, value);
+  if (error) throw new Error(`${table}: ${error.message}`);
+  return n ?? 0;
+};
+const NO_CFZ = COLUMNS_ROWS.filter((r) => !/\| CFZ \|/.test(r));
+const withRow = (rows: string[], index: number, row: string) => rows.map((r, i) => (i === index ? row : r));
+const cutAt = (where: string, zone?: FixtureIssue['zone']): FixtureIssue[] => [{ where, kind: 'fonte_tagliata', ...(zone ? { zone } : {}) }];
+const NO_CUT_QUESTION = /sembra tagliata|Usa ciò che leggo|Rimando la foto/;
+// Recapiti, coordinate bancarie e pubblicità dell'intestazione: non devono finire nei messaggi ordinari.
+const HEADER_NOISE = /IBAN|IT00X|IT00Y|Tel\.|0000\.00|example\.test|Al Fianco|Farine di una volta|P\. IVA|Nella foto leggo/;
+
+describe('slogan interrotto, tabella e dati operativi completi', () => {
+  it('nessuna domanda «Usa ciò che leggo»: riepilogo operativo e scelta dell\'operazione in un solo messaggio', async () => {
+    const calls = w.chat.mimoCalls;
+    const out = await w.chat.photo({ text: ddtColumns({ number: '4417' }), issues: COLUMNS_ISSUES });
+    expect(w.chat.mimoCalls).toBe(calls + 1);
+    expect(out).toHaveLength(1);
+    expect(body(out)).not.toMatch(NO_CUT_QUESTION);
+    expect(body(out)).toMatch(/Ho riconosciuto il DDT n\. 4417 di Molino Verdi, del 28\/11\/2026\. Ci sono 15 righe da verificare e il totale indicato è 612,35 euro\./);
+    expect(body(out)).toMatch(/Da completare: 1 riga con un'unità che non converto da solo \(CFZ\)\. Te lo chiedo prima di salvare\./);
+    expect(body(out)).toMatch(/Cosa vuoi fare\?/);
+    expect(buttonsOf(out).buttons.map((b) => b.title)).toEqual(['Archivia DDT', 'Apri ricevimento', 'Confronta ordine']);
+    // Trascrizione ben oltre i 600 caratteri: il messaggio è un riepilogo, non l'intestazione troncata.
+    expect(ddtColumns().length).toBeGreaterThan(600);
+    expect(body(out)).not.toMatch(HEADER_NOISE);
+    expect(body(out).length).toBeLessThan(500);
+  });
+
+  it('archiviato con le quantità della colonna Quantità, copertura completa, nessun movimento di magazzino', async () => {
+    const before = await movements();
+    const out = await w.chat.photo({ text: ddtColumns({ number: '4418', rows: NO_CFZ }), issues: COLUMNS_ISSUES }, 'archivia');
+    expect(body(out)).not.toMatch(/sembra tagliata|Lettura parziale|possibile taglio/);
+    expect(body(out)).toMatch(/• FARINA 00 SACCO 10KG: 40 kg/);
+    const done = await w.chat.tap(verbId(out, 'confirm'));
+    expect(body(done)).toMatch(/DDT n\. 4418 di Molino Verdi archiviato: 14 righe/);
+    const [doc] = await docsOf('4418');
+    expect(doc).toMatchObject({ reading_coverage: 'complete', document_date: '2026-11-28', document_status: 'archived' });
+    const lines = await linesOf(doc.id);
+    expect(lines).toHaveLength(14);
+    expect(lines[0]).toEqual({ description: 'FARINA 00 SACCO 10KG', quantity: 40, unit: 'kg' });
+    expect(lines[2]).toEqual({ description: 'LATTE INTERO UHT 1LX6', quantity: 12, unit: 'l' });
+    // 10 colli e 10.0 kg: restano 10 kg.
+    expect(lines.find((l) => l.description === 'SEMOLA RIMACINATA SACCO 10KG')).toMatchObject({ quantity: 10, unit: 'kg' });
+    expect(await movements()).toBe(before);
+  });
+
+  it('unità CFZ: una sola richiesta, nessuna conversione; «2 cartoni» non vale, «0,25 kg» sì e le 15 righe restano', async () => {
+    const calls = w.chat.mimoCalls;
+    const asked = await w.chat.photo({ text: ddtColumns({ number: '4419' }), issues: COLUMNS_ISSUES }, 'archivia');
+    expect(body(asked)).toMatch(/Riga 8 «PASTA VANIGLIA BARATTOLO 250GR»: sul documento leggo 1 CFZ, un'unità che non converto da solo\. Scrivimi la quantità da registrare con la sua unità \(es\. «5 kg» o «6 pz»\)\. Le altre 14 righe le tengo come sono\./);
+    expect(asked.some((m) => m.type === 'buttons' && m.buttons.some((b) => b.id.endsWith(':confirm')))).toBe(false);
+    // Un numero senza unità non basta: l'unità del documento non è una di quelle del gestionale.
+    const bare = await w.chat.say('1');
+    expect(bare.some((m) => m.type === 'buttons' && m.buttons.some((b) => b.id.endsWith(':confirm')))).toBe(false);
+    const answered = await w.chat.say('0,25 kg');
+    expect(body(answered)).toMatch(/Data documento: .* · 15 righe/);
+    const done = await w.chat.tap(verbId(answered, 'confirm'));
+    expect(body(done)).toMatch(/DDT n\. 4419 di Molino Verdi archiviato: 15 righe/);
+    const lines = await linesOf((await docsOf('4419'))[0].id);
+    expect(lines[7]).toEqual({ description: 'PASTA VANIGLIA BARATTOLO 250GR', quantity: 0.25, unit: 'kg' });
+    expect(lines.some((l) => l.unit === 'pz' && /VANIGLIA/.test(l.description))).toBe(false);
+    expect(w.chat.mimoCalls).toBe(calls + 1);
+  });
+});
+
+describe('campi realmente tagliati o illeggibili: richiesta mirata, non «foglio tagliato»', () => {
+  it('numero del documento tagliato nell\'intestazione: non si usa il pezzo che si vede, si chiede solo quello', async () => {
+    const asked = await w.chat.photo({ text: ddtColumns({ number: '44', rows: NO_CFZ }), issues: cutAt("intestazione: 'Numero Documento: 44' tagliato dal bordo destro") }, 'archivia');
+    expect(body(asked)).not.toMatch(NO_CUT_QUESTION);
+    expect(body(asked)).toMatch(/Il numero di questo DDT nella foto non si legge per intero: non uso il pezzo che si vede\. Scrivimelo com'è stampato, oppure tocca «Senza numero»\./);
+    expect(buttonsOf(asked).buttons.map((b) => b.title)).toEqual(['Senza numero']);
+    const answered = await w.chat.say('4420');
+    expect(body(answered)).toMatch(/Archiviare DDT n\. 4420 · Molino Verdi/);
+    expect(body(answered)).not.toMatch(/Lettura parziale/);
+    await w.chat.tap(verbId(answered, 'confirm'));
+    expect(await docsOf('44')).toHaveLength(0);
+    expect((await docsOf('4420'))[0]).toMatchObject({ reading_coverage: 'complete', document_status: 'archived' });
+  });
+
+  it('data del documento tagliata: si chiede la data; la data del trasporto non la sostituisce', async () => {
+    const asked = await w.chat.photo({ text: ddtColumns({ number: '4421', date: '28/11', rows: NO_CFZ }), issues: cutAt("intestazione 'Data Documento: 28/11'") }, 'archivia');
+    expect(body(asked)).not.toMatch(NO_CUT_QUESTION);
+    expect(body(asked)).toMatch(/Non leggo la data del DDT\. Che data porta\?/);
+    const answered = await w.chat.say('28/11/2026');
+    await w.chat.tap(verbId(answered, 'confirm'));
+    // 29/11/2026 era la data del trasporto: non è mai diventata la data del documento.
+    expect((await docsOf('4421'))[0]).toMatchObject({ document_date: '2026-11-28' });
+  });
+
+  it('quantità illeggibile su una riga di 15: le altre restano, una sola richiesta per quella, nessuno zero', async () => {
+    const rows = withRow(NO_CFZ, 5, '7788A | LIEVITO SECCO 1X1.BARATTOLO | 1 | KG | [illeggibile] | 31/12/2027 | 14.00000 | -10.00 | 12.60');
+    const asked = await w.chat.photo({ text: ddtColumns({ number: '4422', rows: [...rows, 'X15 | STRUTTO PANETTO KG 1 | 1 | KG | 1.0 | 31/12/2027 | 3.00000 | 3.00'] }), issues: [...COLUMNS_ISSUES, { where: 'riga 7788A, quantità', kind: 'illeggibile' }] }, 'archivia');
+    expect(body(asked)).toMatch(/Riga 6 «LIEVITO SECCO 1X1\.BARATTOLO»: la quantità non si legge, l'unità sì \(kg\)\. Scrivimi solo il numero, ad esempio «5»\. Le altre 14 righe le tengo come sono\./);
+    const answered = await w.chat.say('2');
+    expect(answered.filter((m) => /la quantità non si legge/.test(m.body))).toHaveLength(0);
+    await w.chat.tap(verbId(answered, 'confirm'));
+    const lines = await linesOf((await docsOf('4422'))[0].id);
+    expect(lines).toHaveLength(15);
+    expect(lines[5]).toEqual({ description: 'LIEVITO SECCO 1X1.BARATTOLO', quantity: 2, unit: 'kg' });
+    expect(lines.every((l) => l.quantity > 0)).toBe(true);
+  });
+});
+
+describe('fonte realmente incompleta: la protezione resta', () => {
+  it('fondo della tabella fuori dall\'immagine: si chiede, la lettura resta parziale, il confronto non la dà per verificata e non c\'è carico', async () => {
+    const orderId = await w.site(async () => {
+      const order = await ordering.createOrder({
+        supplierId: w.suppliers.molino, orderDate: today(),
+        lineItems: [{ ingredientProductId: w.ingredients.farina, quantity: '40', unitSnapshot: 'kg', unitPriceSnapshot: '1.29' }, { ingredientProductId: w.ingredients.zucchero, quantity: '10', unitSnapshot: 'kg', unitPriceSnapshot: '1.1' }],
+      });
+      await ordering.changeOrderStatus(order.id, { status: 'sent' });
+      return order.id;
+    });
+    await w.site(() => goodsReceipts.receiveOrderInFull(orderId));
+    const moved = await movements();
+    const opened = await receipts();
+    // Solo la prima riga è nell'inquadratura; il totale, se anche si leggesse, non proverebbe la completezza.
+    const asked = await w.chat.photo({ text: ddtColumns({ number: '4423', rows: COLUMNS_ROWS.slice(0, 1), footer: false }), issues: cutAt('fondo della tabella fuori dall\'immagine', 'tabella') }, 'confronta con l\'ordine');
+    expect(body(asked)).toMatch(/La foto sembra tagliata\. Punto segnalato: fondo della tabella fuori dall'immagine\./);
+    expect(body(asked)).toMatch(/Ho riconosciuto il DDT n\. 4423 di Molino Verdi, del 28\/11\/2026\. C'è 1 riga da verificare\./);
+    expect(body(asked)).toMatch(/Potrebbero mancare righe o dati/);
+    expect(body(asked)).not.toMatch(HEADER_NOISE);
+    expect(asked.some((m) => m.type === 'buttons' && m.buttons.some((b) => b.id.endsWith(':confirm')))).toBe(false);
+    const used = await w.chat.tap(titleId(asked, 'Usa ciò che leggo'));
+    expect(body(used)).toMatch(/Lettura parziale \(foto tagliata\)/);
+    const done = await w.chat.tap(verbId(used, 'confirm'));
+    expect(body(done)).toMatch(/NON lo segno come verificato/);
+    expect(body(done)).not.toMatch(/corrisponde all'ordine/);
+    const [doc] = await docsOf('4423');
+    expect(doc).toMatchObject({ reading_coverage: 'partial', document_status: 'received' });
+    expect(doc.comparison?.limit).toBe('partial_reading');
+    // Lo zucchero, che la foto non mostra, non è dichiarato «mancante»; nessun carico dedotto.
+    expect(await childCount('document_anomalies', 'document_id', doc.id)).toBe(0);
+    expect(await movements()).toBe(moved);
+    expect(await receipts()).toBe(opened);
+  });
+
+  it('risposta del trascrittore interrotta dal limite di output: nessun documento, nemmeno parziale', async () => {
+    const docs = await documents();
+    const out = await w.chat.photo({ fail: 'troncata' }, 'archivia');
+    expect(body(out)).toMatch(/si è interrotta prima della fine/);
+    expect(out.some((m) => m.type === 'buttons')).toBe(false);
+    expect(await documents()).toBe(docs);
+  });
+
+  it('tabella omessa dalla trascrizione senza alcun avviso: JSON valido, ma nessun documento completo dedotto', async () => {
+    const docs = await documents();
+    const noRows = ddtColumns({ number: '4424', header: '', rows: [] });
+    const asked = await w.chat.photo({ text: noRows });
+    expect(body(asked)).toMatch(/Ho riconosciuto il DDT n\. 4424 di Molino Verdi, del 28\/11\/2026, ma nella lettura non ci sono le righe degli articoli\. Se sul foglio ci sono, rimandami la foto con la tabella intera nell'inquadratura\./);
+    expect(buttonsOf(asked).buttons.map((b) => b.title)).toEqual(['Apri ricevimento']);
+    // Chiesto esplicitamente di archiviare: non si archivia un documento senza righe.
+    const forced = await w.chat.photo({ text: noRows.replace('4424', '4425') }, 'archivia');
+    expect(body(forced)).toMatch(/In questo DDT non leggo le righe degli articoli/);
+    expect(forced.some((m) => m.type === 'buttons' && m.buttons.some((b) => b.id.endsWith(':confirm')))).toBe(false);
+    expect(await documents()).toBe(docs);
+  });
+});
+
+describe('trascrizione completa, elaborazione incapace: errore nostro, distinto dalla foto', () => {
+  const rows = ['FARINA 00 | sacchi 4 | 40', 'ZUCCHERO | sacchi 1 | 10'];
+  const unreadableLayout = (number: string) => ddtColumns({ number, header: 'Merce | Imballo | Peso consegnato', rows });
+
+  it('lo dichiara come limite dell\'elaborazione, non chiede una foto più nitida, conserva la fonte e offre il recupero', async () => {
+    const calls = w.chat.mimoCalls;
+    const docs = await documents();
+    const asked = await w.chat.photo({ text: unreadableLayout('4426') });
+    expect(body(asked)).toMatch(/Ho riconosciuto il DDT n\. 4426 di Molino Verdi, del 28\/11\/2026, ma non sono riuscito a ricostruire le righe degli articoli\. La foto si legge: è un limite della mia elaborazione, quindi non serve rimandarla\./);
+    expect(body(asked)).not.toMatch(/più nitida|sembra tagliata/);
+    expect(buttonsOf(asked).buttons.map((b) => b.title)).toEqual(['Apri ricevimento']);
+    const forced = await w.chat.photo({ text: unreadableLayout('4427') }, 'archivia');
+    expect(body(forced)).toMatch(/Questo DDT si legge, ma non sono riuscito a ricostruire le righe degli articoli: è un limite della mia elaborazione, non della foto, quindi non serve rimandarla\./);
+    expect(body(forced)).not.toMatch(/più nitida/);
+    expect(buttonsOf(forced).buttons.map((b) => b.title)).toEqual(['Apri ricevimento']);
+    expect(await documents()).toBe(docs);
+    // La trascrizione resta sull'evento: il recupero non richiede una nuova lettura.
+    const { data } = await w.db.from('whatsapp_events').select('transcript').eq('organization_id', w.orgId).eq('kind', 'image').order('created_at', { ascending: false }).limit(1);
+    expect((data?.[0].transcript as { text: string }).text).toContain('Peso consegnato');
+    expect(w.chat.mimoCalls).toBe(calls + 2);
+  });
+
+  it('recupero senza nuova acquisizione: «Apri ricevimento» allega la stessa foto all\'ordine, senza carico', async () => {
+    const orderId = await w.site(async () => {
+      const order = await ordering.createOrder({ supplierId: w.suppliers.molino, orderDate: today(), lineItems: [{ ingredientProductId: w.ingredients.farina, quantity: '40', unitSnapshot: 'kg', unitPriceSnapshot: '1.29' }] });
+      await ordering.changeOrderStatus(order.id, { status: 'sent' });
+      return order.id;
+    });
+    const calls = w.chat.mimoCalls;
+    const moved = await movements();
+    const asked = await w.chat.photo({ text: unreadableLayout('4428') });
+    let step = await w.chat.tap(titleId(asked, 'Apri ricevimento'));
+    // Più ordini aperti allo stesso fornitore: si sceglie quello di questa prova dal suo contenuto.
+    for (let i = 0; i < 3 && !step.some((m) => m.type === 'buttons' && m.buttons.some((b) => b.id.endsWith(':confirm'))); i++) {
+      const wanted = body(step).split('\n').find((l) => /^\d+\. .*Farina 00 40 kg(?! e)/.test(l));
+      expect(wanted, body(step)).toBeTruthy();
+      step = await w.chat.tap(buttonsOf(step).buttons[Number(wanted![0]) - 1].id);
+    }
+    const done = await w.chat.tap(verbId(step, 'confirm'));
+    expect(body(done)).toMatch(/Nessun movimento di magazzino|ricevimento/i);
+    const { data } = await w.db.from('purchase_receipts').select('status, source_document_id').eq('purchase_order_id', orderId);
+    expect(data).toHaveLength(1);
+    expect(data![0].source_document_id).toBeTruthy();
+    expect(await movements()).toBe(moved);
+    expect(w.chat.mimoCalls).toBe(calls + 1);
+  });
+});
+
+describe('foto con dati oscurati, correzione scritta e ritentativo', () => {
+  it('niente ricostruzione delle parti coperte, nessuna nuova lettura, un solo documento e nessun carico', async () => {
+    const calls = w.chat.mimoCalls;
+    const docs = await documents();
+    const moved = await movements();
+    const bytes = png(424_242);
+    // Destinatario oscurato: un campo illeggibile dell'intestazione, non un taglio e non una riga.
+    const script: MimoScript = { text: ddtColumns({ number: '4429', date: null, rows: NO_CFZ }), issues: [{ where: 'Destinazione / indirizzo destinatario: area coperta', kind: 'illeggibile' }, { where: 'area coperta in verde sul destinatario', kind: 'fonte_tagliata' }] };
+    const asked = await w.chat.photo(script, 'archivia', bytes);
+    expect(body(asked)).not.toMatch(NO_CUT_QUESTION);
+    expect(body(asked)).toMatch(/Non leggo la data del DDT\. Che data porta\?/);
+    const proposal = await w.chat.say('27/11/2026');
+    expect(body(proposal)).toMatch(/Archiviare DDT n\. 4429 · Molino Verdi/);
+    expect(body(proposal)).not.toMatch(/Destinatario|campo oscurato|Lettura parziale/);
+    // Correzione scritta: cambia la data, il resto resta com'è e la foto non si rilegge.
+    await w.chat.tap(verbId(proposal, 'fix'));
+    const fixed = await w.chat.say('la data è il 28/11/2026');
+    expect(body(fixed)).toMatch(/Archiviare DDT n\. 4429 · Molino Verdi/);
+    expect(body(fixed)).toMatch(/• FARINA 00 SACCO 10KG: 40 kg/);
+    expect(w.chat.mimoCalls).toBe(calls + 1);
+    const done = await w.chat.tap(verbId(fixed, 'confirm'));
+    expect(body(done)).toMatch(/DDT n\. 4429 di Molino Verdi archiviato: 14 righe/);
+    // Secondo tap sulla stessa conferma e stessa foto rimandata: nessun secondo documento, nessuna nuova lettura.
+    expect(body(await w.chat.tap(verbId(fixed, 'confirm')))).toMatch(/Già fatto, non lo ripeto/);
+    const again = await w.chat.photo(null, 'archivia', bytes);
+    expect(w.chat.mimoCalls).toBe(calls + 1);
+    const retry = again.some((m) => m.type === 'buttons' && m.buttons.some((b) => b.id.endsWith(':confirm')))
+      ? await w.chat.tap(verbId(again, 'confirm'))
+      : again.some((m) => /Che data porta/.test(m.body)) ? await w.chat.say('28/11/2026') : again;
+    expect(body(retry)).toMatch(/già in archivio|era già in archivio|Non lo salvo una seconda volta/);
+    const saved = await docsOf('4429');
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ document_date: '2026-11-28', reading_coverage: 'complete' });
+    expect(await documents()).toBe(docs + 1);
+    expect(await movements()).toBe(moved);
+  });
+});
+
+describe('Telegram e WhatsApp simulato: stessa proposta e stessi controlli per lo stesso documento', () => {
+  interface Sent { text: string; buttons: TelegramButton[] }
+  const CHAT = 710_000_000 + Math.floor(Math.random() * 80_000_000);
+  const sent: Sent[] = [];
+  let updateId = Math.floor(Math.random() * 1e9);
+  let config: TelegramBenchConfig;
+  let server: http.Server;
+  // Pasticceria gemella (stesso catalogo, stessi fornitori) collegata alla chat Telegram di prova.
+  let twin: World;
+  const plain = (html: string) => html.replace(/<\/?[bi]>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&');
+  const client: TelegramClient = {
+    send: async (_chat, text) => { sent.push({ text, buttons: [] }); return true; },
+    sendHtml: async (_chat, html, rows) => { sent.push({ text: plain(html), buttons: (rows ?? []).flat() }); return true; },
+    answer: async () => true,
+    download: async (id) => twin.chat.media.get(id)?.bytes ?? null,
+  };
+  const deliver = async (update: Record<string, unknown>) => {
+    const from = sent.length;
+    await handleTelegramBenchUpdate(config, telegramUpdateSchema.parse(update), { client, mimo: twin.chat.deps().mimo, ratePerMinute: 100_000 });
+    return sent.slice(from);
+  };
+  const tgPhoto = (script: MimoScript, caption: string | null = null) => {
+    const media = twin.chat.photoMessage(script, null, png(Math.floor(Math.random() * 1e6))).media!;
+    return deliver({ update_id: ++updateId, message: { chat: { id: CHAT, type: 'private' }, photo: [{ file_id: media.id, width: 720, height: 1280, file_size: 116_000 }], ...(caption ? { caption } : {}) } });
+  };
+  const tgSay = (text: string) => deliver({ update_id: ++updateId, message: { chat: { id: CHAT, type: 'private' }, text } });
+  const text = (messages: Sent[]) => messages.map((m) => m.text).join('\n---\n');
+  // WhatsApp segna titolo e note con * e _ a inizio e fine riga; Telegram con grassetto e corsivo.
+  const unmarked = (t: string) => t.split('\n').map((l) => l.replace(/^\*(.+)\*$/u, '$1').replace(/^_(.+)_$/u, '$1')).join('\n');
+  const same = (tg: Sent[], wa: { body: string }[]) => expect(tg.map((m) => m.text)).toEqual(wa.map((m) => unmarked(m.body)));
+  const titles = (messages: Sent[]) => messages.flatMap((m) => m.buttons.map((b) => b.text));
+
+  beforeAll(async () => {
+    // Un finto Telegram su questa macchina: il banco rifiuta qualunque indirizzo che non sia locale.
+    server = http.createServer((_req, res) => { res.setHeader('content-type', 'application/json'); res.end('{"ok":true,"result":{}}'); });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    twin = await createWorld('ddttg', { link: false });
+    config = { token: '710000001:sintetico-collaudo', chatId: CHAT, organizationId: twin.orgId, apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+    await linkTelegramChat(twin, CHAT);
+  });
+  afterAll(async () => { await new Promise((resolve) => server.close(resolve)); });
+
+  it('senza didascalia: stesso riepilogo, stessi pulsanti', async () => {
+    const script = (number: string): MimoScript => ({ text: ddtColumns({ number }), issues: COLUMNS_ISSUES });
+    const wa = await w.chat.photo(script('4430'));
+    const tg = await tgPhoto(script('4430'));
+    same(tg, wa);
+    expect(titles(tg)).toEqual(buttonsOf(wa).buttons.map((b) => b.title));
+    expect(text(tg)).toMatch(/Ho riconosciuto il DDT n\. 4430 di Molino Verdi, del 28\/11\/2026\. Ci sono 15 righe da verificare e il totale indicato è 612,35 euro\./);
+    expect(text(tg)).not.toMatch(NO_CUT_QUESTION);
+  });
+
+  it('con «archivia»: stessa richiesta sulla riga CFZ, stessa proposta dopo la risposta', async () => {
+    const script = (number: string): MimoScript => ({ text: ddtColumns({ number }), issues: COLUMNS_ISSUES });
+    const waAsked = await w.chat.photo(script('4431'), 'archivia');
+    const waProposal = await w.chat.say('0,25 kg');
+    await w.chat.tap(verbId(waProposal, 'cancel'));
+    const tgAsked = await tgPhoto(script('4431'), 'archivia');
+    const tgProposal = await tgSay('0,25 kg');
+    same(tgAsked, waAsked);
+    same(tgProposal, waProposal);
+    expect(titles(tgProposal)).toEqual(buttonsOf(waProposal).buttons.map((b) => b.title));
+    expect(text(tgProposal)).toMatch(/• FARINA 00 SACCO 10KG: 40 kg/);
+  });
+
+  it('fondo della tabella tagliato: stessa domanda e stessa protezione su entrambi', async () => {
+    const script = (number: string): MimoScript => ({ text: ddtColumns({ number, rows: COLUMNS_ROWS.slice(0, 3), footer: false }), issues: cutAt('bordo inferiore del foglio') });
+    const wa = await w.chat.photo(script('4432'), 'archivia');
+    const tg = await tgPhoto(script('4432'), 'archivia');
+    same(tg, wa);
+    expect(titles(tg)).toEqual(['Usa ciò che leggo', 'Rimando la foto']);
+    await w.chat.tap(titleId(wa, 'Rimando la foto'));
+    await tgSay('la rimando');
+  });
+});

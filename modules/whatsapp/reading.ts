@@ -9,16 +9,31 @@
 //     lotto) e non fa sparire la riga;
 //   • una cella vuota non diventa zero;
 //   • il fornitore è riconosciuto solo se una riga dell'intestazione contiene
-//     per intero il nome di UN fornitore già in anagrafica.
+//     per intero il nome di UN fornitore già in anagrafica;
+//   • una tabella con intestazioni esplicite si legge cella per cella
+//     (goods-receipts/ddt-table): Colli non è Quantità, CFZ non è pezzi;
+//   • tre cose distinte: QUALITÀ DELLA FONTE (tagli segnalati e dove cadono:
+//     `SourceAssessment`), COPERTURA della lettura (`coverage`) e CAPACITÀ del
+//     parser (`rows`: un formato non ricostruito non è una foto illeggibile);
+//   • un taglio ferma il flusso solo se può nascondere dati operativi: uno slogan
+//     interrotto o lo sfondo no, una riga della tabella sì, un taglio che non si
+//     sa collocare resta incerto.
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { parseDdtText } from '@/modules/goods-receipts/ddt-parser';
+import { datesIn, findItemTable, headerWithoutOtherData, readDdtFields, segmentsOf, toIso, type DdtFields, type DdtTable, type LineDoubt } from '@/modules/goods-receipts/ddt-table';
 import { parseText } from '@/modules/recipe-import/parse';
 import { fold } from './language';
 import type { Catalog, IngredientRef, RecipeDraft } from './frames';
 import { resolveExactName } from './resolve';
 
-export interface TranscriptIssue { where: string; kind: string }
+export interface TranscriptIssue {
+  where: string;
+  kind: string;
+  /** Parte dell'immagine indicata dal trascrittore, se l'ha indicata (vedi mimo.ts). */
+  zone?: string | null;
+}
+export type { LineDoubt };
 
 const HOLE = /\[\s*(?:illeggibile|inaudibile)\s*\]/giu;
 const HAS_HOLE = /\[\s*(?:illeggibile|inaudibile)\s*\]/iu;
@@ -48,19 +63,58 @@ export interface DocumentLine {
   description: string;
   quantity: number | null;
   unit: UnitOfMeasure | null;
+  /** L'unità com'è scritta sul documento quando non è una di quelle del gestionale (CFZ, CT…). */
+  unitSaid: string | null;
+  /** Perché quantità o unità sono rimaste aperte. null = lette. */
+  doubt: LineDoubt | null;
   lotNumber: string | null;
   lotUnreadable: boolean;
   ingredientProductId: string | null;
+  /** Annotazione a penna sulla riga: fonte distinta, non sostituisce il dato stampato. */
+  handwritten: string | null;
 }
+
+/**
+ * Dove la lettura ha segnalato un taglio, per ciò che conta all'operazione:
+ *   table        righe o colonne degli articoli: possono mancare dati;
+ *   number/date  il campo dell'intestazione resta APERTO e si chiede;
+ *   total        il totale non si mostra (non serve a salvare il documento);
+ *   elsewhere    un punto del foglio che non porta dati usati (uno slogan, un recapito);
+ *   surroundings ciò che sta attorno al foglio;
+ *   unknown      non si capisce: resta incerto, e decide chi scrive.
+ */
+export type CutZone = 'table' | 'number' | 'date' | 'total' | 'elsewhere' | 'surroundings' | 'unknown';
+export interface SourceAssessment {
+  cuts: { where: string; zone: CutZone }[];
+  /** Almeno un taglio può nascondere dati operativi (table | unknown). */
+  blocking: boolean;
+  numberCut: boolean;
+  dateCut: boolean;
+}
+
 export interface DocumentReading {
   documentType: 'delivery_note' | 'invoice';
   supplierSaid: string | null;
   supplierId: string | null;
   number: string | null;
+  /** Il numero c'è sul foglio ma la foto lo taglia: non si usa ciò che resta, si chiede. */
+  numberOpen: boolean;
   date: string | null;
+  /** Data del trasporto: un campo a sé, mai usato come data del documento. */
+  transportDate: string | null;
+  /** Totale del documento com'è stampato, se letto dalla sua etichetta. */
+  total: string | null;
   lines: DocumentLine[];
-  /** La fonte sembra tagliata: potrebbero mancare righe. */
+  /**
+   * Come sono nate le righe. `columns` = tabella con intestazioni, cella per cella; `text` = testo libero;
+   * `unparsed` = la trascrizione ha righe ma l'elaborazione non le ha ricostruite (limite nostro, non della
+   * foto); `absent` = nella trascrizione non c'è una tabella di articoli.
+   */
+  rows: 'columns' | 'text' | 'unparsed' | 'absent';
+  source: SourceAssessment;
+  /** Un taglio che può nascondere righe o dati: potrebbero mancare. */
   cut: boolean;
+  coverage: 'complete' | 'partial';
 }
 
 export function isCut(issues: readonly TranscriptIssue[]): boolean {
@@ -68,7 +122,8 @@ export function isCut(issues: readonly TranscriptIssue[]): boolean {
 }
 
 export function looksLikeDocument(text: string): boolean {
-  const head = text.split('\n').slice(0, 15).join('\n');
+  // Un'intestazione vera (ragione sociale, recapiti, banche, slogan) può superare le quindici righe.
+  const head = text.split('\n').slice(0, 30).join('\n');
   return /\b(?:d\.?\s?d\.?\s?t\.?|documento di trasporto|bolla di (?:consegna|accompagnamento)|fattura|nota di credito)\b/iu.test(head);
 }
 
@@ -101,29 +156,149 @@ const HOLE_UNIT: Record<string, UnitOfMeasure> = { kg: 'kg', gr: 'g', g: 'g', lt
 /** «Burro — lotto BU26» → «Burro»: via il lotto e la punteggiatura rimasta in coda. */
 const cleanName = (name: string): string => name.replace(/\s*lotto\b.*$/iu, '').replace(/[\s—–\-·:,;]+$/u, '').trim();
 
-export function readDocument(text: string, issues: readonly TranscriptIssue[], catalog: Catalog): DocumentReading {
-  const rawLines = normalizeTranscript(text).split(/\r?\n/u);
+// ── Dove cade un taglio segnalato ────────────────────────────────────────────
+// Il testo fra virgolette nel «where» è ciò che il trascrittore ha letto nel punto del taglio.
+const QUOTED = /(?<![\p{L}\d])['"«“‘]([^\n]{4,160}?)['"»”’](?![\p{L}\d])/gu;
+const AROUND_SHEET = /\bsfondo\b|\b(?:dietro|sotto|attorno|intorno|accanto|fuori)\s+(?:a|al|allo|alla|il|lo|la|dal|dallo|dalla|del|dello|della)\s+(?:foglio|documento|pagina|carta|ddt|fattura|bolla)\b|\bnon\s+(?:fa|fanno)\s+parte\s+del\s+(?:foglio|documento)\b/u;
+const ABOUT_TABLE = /\btabella\b|\brigh[ea]\b|\barticol[oi]\b|\bcolonn[ae]\b|\bquantita\b|\bimport[oi]\b|\bprodott[oi]\b|\bfondo\b|\bin basso\b|\binferiore\b|\bultim[ae]\b|\bsegue\b|\bpagina successiva\b/u;
+const ABOUT_NUMBER = /\bnumero\b[^.;]*\b(?:documento|ddt|bolla|fattura)\b|\b(?:documento|ddt|bolla|fattura)\b[^.;]*\bnumero\b/u;
+const ABOUT_DATE = /\bdata\b(?![^.;]*\b(?:trasporto|ritiro|consegna|scadenza)\b)/u;
+const COVERED_AREA = /\bcopert\w*|\boscurat\w*|\bcensur\w*/u;
+const NUMBER_LABEL = /(?<![\p{L}])(?:numero|num\.|nr\.?|n[°º.])(?![\p{L}])/iu;
+const DATE_LABEL = /(?<![\p{L}])data(?![\p{L}])/iu;
+const OTHER_DATA = /(?<![\p{L}])(?:cod(?:ice|\.)?\s*(?:cliente|destinatario|fiscale|sdi|univoco)|p(?:artita|\.)?\s*iva|tel(?:efono|\.)?|fax|cell(?:ulare|\.)?|iban|e-?mail|trasporto|ritiro|scad\w*|ordine|via|viale|piazza|corso|cap)(?![\p{L}])|@/iu;
+
+interface DocumentStructure {
+  lines: readonly string[];
+  table: DdtTable | null;
+  fields: DdtFields;
+  /** Righe del testo da cui vengono numero e data letti senza etichetta completa. */
+  numberLine: number | null;
+  dateLine: number | null;
+  hasNumber: boolean;
+  hasDate: boolean;
+}
+
+const WORSE: Record<CutZone, number> = { table: 6, unknown: 5, number: 4, date: 3, total: 2, elsewhere: 1, surroundings: 0 };
+
+function zoneAt(index: number, snippet: string, doc: DocumentStructure): CutZone {
+  if (doc.table && index >= doc.table.headerLine && index <= doc.table.lastLine) return 'table';
+  const segments = segmentsOf(doc.lines[index]);
+  const position = segments.findIndex((s) => fold(s).includes(snippet));
+  const here = (at: { line: number; segment: number } | undefined) => !!at && at.line === index && (position < 0 || at.segment === position);
+  if (here(doc.fields.at.documentNumber)) return 'number';
+  if (here(doc.fields.at.documentDate)) return 'date';
+  if (here(doc.fields.at.total)) return 'total';
+  const segment = position >= 0 ? segments[position] : doc.lines[index];
+  if (OTHER_DATA.test(segment)) return 'elsewhere';
+  // Un'etichetta di numero o data rimasta senza il suo valore: il campo è quello.
+  if (NUMBER_LABEL.test(segment) || doc.numberLine === index) return 'number';
+  if (DATE_LABEL.test(segment) || doc.dateLine === index) return 'date';
+  // Senza cifre non può essere un numero, una data, una quantità o un importo.
+  if (!/\d/u.test(segment)) return 'elsewhere';
+  // Un punto dell'intestazione con delle cifre, fuori dalla tabella: può nascondere solo il numero o la
+  // data del documento. Se entrambi sono stati letti altrove, interi, non nasconde nulla che serva;
+  // altrimenti il campo che manca resta aperto e si chiede (non «il foglio è tagliato» in generale).
+  if (!doc.hasNumber) return 'number';
+  if (!doc.hasDate) return 'date';
+  return 'elsewhere';
+}
+
+/** `doc` null = foglio di lavoro (piano, conteggi, ricetta): ogni riga è un dato, vale solo «attorno al foglio». */
+function assess(issues: readonly TranscriptIssue[], doc: DocumentStructure | null): SourceAssessment {
+  const cuts = issues.filter((i) => i.kind === 'fonte_tagliata').map((issue) => {
+    const where = issue.where.trim();
+    const said = fold(where);
+    const zone = ((): CutZone => {
+      if (issue.zone === 'fuori_dal_documento') return 'surroundings';
+      if (issue.zone === 'tabella') return doc ? 'table' : 'unknown';
+      if (!doc) return AROUND_SHEET.test(said) && !ABOUT_TABLE.test(said) ? 'surroundings' : 'unknown';
+      // Un'area coperta non è un foglio tagliato: i campi che copre restano aperti uno per uno.
+      if (COVERED_AREA.test(said) && !/\btagliat\w*|\bfuori\b|\bmanca\w*/u.test(said)) return 'elsewhere';
+      const located: CutZone[] = [];
+      for (const quoted of where.matchAll(QUOTED)) {
+        const snippet = fold(quoted[1].replace(/(?:\.{2,}|…)\s*$/u, ''));
+        if (snippet.length < 5) continue;
+        doc.lines.forEach((line, index) => { if (fold(line).includes(snippet)) located.push(zoneAt(index, snippet, doc)); });
+      }
+      if (located.length > 0) return located.reduce((a, b) => (WORSE[b] > WORSE[a] ? b : a));
+      if (AROUND_SHEET.test(said) && !ABOUT_TABLE.test(said)) return 'surroundings';
+      if (ABOUT_TABLE.test(said)) return 'table';
+      if (ABOUT_NUMBER.test(said)) return 'number';
+      if (ABOUT_DATE.test(said)) return 'date';
+      return 'unknown';
+    })();
+    return { where, zone };
+  });
+  return {
+    cuts,
+    blocking: cuts.some((c) => c.zone === 'table' || c.zone === 'unknown'),
+    numberCut: cuts.some((c) => c.zone === 'number'),
+    dateCut: cuts.some((c) => c.zone === 'date'),
+  };
+}
+
+function structureOf(text: string): DocumentStructure {
+  const lines = text.split(/\r?\n/u);
+  const table = findItemTable(lines);
+  return { lines, table, fields: readDdtFields(lines, table), numberLine: null, dateLine: null, hasNumber: false, hasDate: false };
+}
+
+/** Come valutare i tagli segnalati su questa fonte: documento commerciale oppure foglio di lavoro. */
+export function assessSource(text: string, issues: readonly TranscriptIssue[]): SourceAssessment {
+  if (!looksLikeDocument(text)) return assess(issues, null);
+  return readDocument(text, issues, { recipes: [], ingredients: [], suppliers: [] }).source;
+}
+
+/** Copertura della lettura: parziale solo se un taglio può nascondere righe o dati, non per uno slogan. */
+export function sourceCoverage(text: string, issues: readonly TranscriptIssue[]): 'complete' | 'partial' {
+  return assessSource(text, issues).blocking ? 'partial' : 'complete';
+}
+
+/** Data dell'intestazione scritta senza l'etichetta completa: mai «la prima che capita». */
+function looseDate(header: readonly string[]): { iso: string; line: number } | null {
+  const head = header.slice(0, 25);
+  // 1. «Data: 02/12/2026»
+  for (let i = 0; i < head.length; i++) {
+    const m = /(?<![\p{L}])data\s*[:.]?\s*(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})/iu.exec(head[i]);
+    const iso = m ? toIso(m[1], m[2], m[3]) : null;
+    if (iso) return { iso, line: i };
+  }
+  // 2. la riga che nomina il documento («DDT n. 12 del 03/12/2026»)
+  for (let i = 0; i < head.length; i++) {
+    if (!/\b(?:d\.?\s?d\.?\s?t\.?|documento di trasporto|bolla|fattura)\b/iu.test(head[i])) continue;
+    const dates = datesIn(head[i]);
+    if (dates.length === 1) return { iso: dates[0], line: i };
+  }
+  // 3. una sola data in tutta l'intestazione
+  const all = head.flatMap((line, i) => datesIn(line).map((iso) => ({ iso, line: i })));
+  return new Set(all.map((d) => d.iso)).size === 1 ? all[0] : null;
+}
+
+/** Righe da testo libero (nessuna tabella con intestazioni): la coppia numero–unità di ddt-parser. */
+function textLines(rawLines: readonly string[]): Omit<DocumentLine, 'ingredientProductId'>[] {
   // Il parser lavora su una copia senza segnaposto; le righe che li contenevano
   // vengono ripassate qui sotto per lasciare aperto il campo giusto.
   const parsed = parseDdtText(rawLines.filter((l) => !HAS_HOLE.test(l)).join('\n'));
-
-  const lines: (DocumentLine & { order: number })[] = [];
+  const lines: (Omit<DocumentLine, 'ingredientProductId'> & { order: number })[] = [];
   let cursor = 0;
   for (const line of parsed.lines) {
     const at = rawLines.findIndex((l, i) => i >= cursor && l.includes(line.rawName.split(' ')[0]) && l.includes(line.rawName.slice(-Math.min(6, line.rawName.length))));
     if (at >= 0) cursor = at + 1;
     lines.push({
-      description: cleanName(line.rawName) || line.rawName, quantity: line.qty, unit: line.unit,
-      lotNumber: line.lotNumber, lotUnreadable: false, ingredientProductId: null, order: at >= 0 ? at : cursor,
+      description: cleanName(line.rawName) || line.rawName, quantity: line.qty, unit: line.unit, unitSaid: null, doubt: null,
+      lotNumber: line.lotNumber, lotUnreadable: false, handwritten: null, order: at >= 0 ? at : cursor,
     });
   }
   rawLines.forEach((raw, index) => {
     if (!HAS_HOLE.test(raw)) return;
+    // «Destinatario: [illeggibile]» è un campo dell'intestazione che non si legge, non un articolo.
+    if (/^[^:\d[\]]{2,60}:\s*\[\s*illeggibile\s*\][\s.]*$/iu.test(raw.trim())) return;
     const lotHole = /lotto\s*[:.]?\s*\[\s*illeggibile\s*\]/iu.test(raw);
     if (lotHole) {
       // Quantità leggibile, lotto no: la riga resta, il lotto si chiede.
       const [only] = parseDdtText(raw.replace(/lotto\s*[:.]?\s*\[\s*illeggibile\s*\]/iu, ' ')).lines;
-      if (only) { lines.push({ description: only.rawName, quantity: only.qty, unit: only.unit, lotNumber: null, lotUnreadable: true, ingredientProductId: null, order: index }); return; }
+      if (only) { lines.push({ description: only.rawName, quantity: only.qty, unit: only.unit, unitSaid: null, doubt: null, lotNumber: null, lotUnreadable: true, handwritten: null, order: index }); return; }
     }
     // «[illeggibile] l»: l'unità accanto alla quantità che non si legge non fa parte del nome.
     const description = raw.replace(/\[\s*(?:illeggibile|inaudibile)\s*\]\s*(?:kg|gr|g|lt|l|ml|pz)\b/giu, ' ').replace(HOLE, ' ').replace(/lotto\s*[:.]?\s*\S*/iu, ' ').replace(/\b\d+(?:[.,]\d+)?\s*(?:kg|gr|g|lt|l|ml|pz)?\b/giu, ' ').replace(/\s{2,}/gu, ' ').replace(/^[\s—–\-·:,;]+|[\s—–\-·:,;]+$/gu, '').trim();
@@ -131,24 +306,151 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
     const lot = /lotto\s*[:.]?\s*([A-Z0-9][A-Z0-9\-./]{1,24})/iu.exec(raw);
     // L'unità scritta accanto alla quantità che non si legge è un dato letto: resta, e al titolare si chiede solo il numero.
     const holeUnit = /\[\s*(?:illeggibile|inaudibile)\s*\]\s*(kg|gr|g|lt|l|ml|pz)\b/iu.exec(raw);
-    lines.push({ description, quantity: null, unit: holeUnit ? HOLE_UNIT[holeUnit[1].toLowerCase()] : null, lotNumber: lot ? lot[1] : null, lotUnreadable: lotHole, ingredientProductId: null, order: index });
+    lines.push({ description, quantity: null, unit: holeUnit ? HOLE_UNIT[holeUnit[1].toLowerCase()] : null, unitSaid: null, doubt: 'unreadable', lotNumber: lot ? lot[1] : null, lotUnreadable: lotHole, handwritten: null, order: index });
   });
   lines.sort((a, b) => a.order - b.order);
+  return lines.map(({ order: _order, ...line }) => line);
+}
+
+/** La trascrizione ha righe che sembrano articoli (celle con lettere e cifre) anche se non le abbiamo ricostruite? */
+function hasItemLikeRows(lines: readonly string[]): boolean {
+  // Riga con celle: almeno una cella di sole cifre (una quantità) e una con un nome.
+  const withCells = lines.some((l) => {
+    if (!l.includes('|')) return false;
+    const cells = l.split('|').map((c) => c.trim());
+    return cells.some((c) => /^\d{1,6}(?:[.,]\d{1,4})?$/u.test(c)) && cells.some((c) => /\p{L}{3}/u.test(c) && !/:\s*\S/u.test(c));
+  });
+  if (withCells) return true;
+  const head = lines.findIndex((l) => /\b(?:descrizione|articolo|prodotto)\b/iu.test(l) && /\b(?:q\.?\s?t\.?\s?[aà]|quantit[aà]|qta)\b/iu.test(l));
+  return head >= 0 && lines.slice(head + 1, head + 40).some((l) => /\p{L}{3}/u.test(l) && /\d/u.test(l));
+}
+
+export function readDocument(text: string, issues: readonly TranscriptIssue[], catalog: Catalog): DocumentReading {
+  const structure = structureOf(text);
+  const { table, fields } = structure;
+  // Per il testo libero le tabelle senza intestazioni riconoscibili si riportano alla forma che il parser conosce.
+  const rawLines = normalizeTranscript(text).split(/\r?\n/u);
+
+  // Intestazione: prima i campi con la loro etichetta, poi ciò che resta tolti i segmenti di ALTRI dati.
+  const header = headerWithoutOtherData(structure.lines, table).map((l) => l.replace(HOLE_SYNONYM, '[illeggibile]'));
+  const loose = parseDdtText(header.filter((l) => !HAS_HOLE.test(l)).join('\n')).header;
+  let number = fields.documentNumber ?? loose.ddtNumber ?? labeledNumber(header);
+  if (number && !fields.documentNumber) structure.numberLine = structure.lines.findIndex((l) => l.includes(number!));
+  const freeDate = fields.documentDate ? null : looseDate(header);
+  let date = fields.documentDate ?? freeDate?.iso ?? null;
+  if (freeDate) structure.dateLine = freeDate.line;
+  structure.hasNumber = number !== null;
+  structure.hasDate = date !== null;
+
+  const source = assess(issues, structure);
+  // Un campo che la foto taglia non si usa per ciò che ne resta: resta aperto e si chiede.
+  if (source.numberCut) number = null;
+  if (source.dateCut) date = null;
+
+  const found: Omit<DocumentLine, 'ingredientProductId'>[] = table
+    ? table.lines.map((l) => ({
+        description: l.description || (l.code ? `Articolo ${l.code}` : `Riga ${l.row} della tabella`),
+        quantity: l.doubt === 'alignment' || l.doubt === 'unrecognized' ? null : l.quantity,
+        unit: l.unit, unitSaid: l.unitSaid, doubt: l.doubt, lotNumber: l.lotNumber, lotUnreadable: l.lotUnreadable, handwritten: l.handwritten,
+      }))
+    : textLines(rawLines);
+  const rows: DocumentReading['rows'] = found.length > 0 ? (table ? 'columns' : 'text')
+    : (table ? false : hasItemLikeRows(structure.lines)) ? 'unparsed' : 'absent';
 
   // Fornitore: una riga dell'intestazione che contiene per intero il nome di UN fornitore esistente.
-  const header = rawLines.slice(0, 10).map((l) => fold(l));
-  const named = catalog.suppliers.filter((s) => header.some((h) => h.includes(fold(s.name))));
+  const top = rawLines.slice(0, 10).map((l) => fold(l));
+  const named = catalog.suppliers.filter((s) => top.some((h) => h.includes(fold(s.name))));
   const supplier = named.length === 1 ? named[0] : null;
 
   return {
     documentType: /\bfattura\b/iu.test(rawLines.slice(0, 12).join('\n')) ? 'invoice' : 'delivery_note',
-    supplierSaid: parsed.header.supplierName,
+    supplierSaid: loose.supplierName,
     supplierId: supplier?.id ?? null,
-    number: parsed.header.ddtNumber ?? labeledNumber(rawLines),
-    date: parsed.header.ddtDate,
-    lines: lines.map(({ order: _order, ...line }) => ({ ...line, ingredientProductId: matchIngredient(line.description, catalog.ingredients) })),
-    cut: isCut(issues),
+    number, numberOpen: source.numberCut,
+    date, transportDate: fields.transportDate,
+    total: source.cuts.some((c) => c.zone === 'total') ? null : fields.total,
+    lines: found.map((line) => ({ ...line, ingredientProductId: matchIngredient(line.description, catalog.ingredients) })),
+    rows, source,
+    cut: source.blocking,
+    coverage: source.blocking ? 'partial' : 'complete',
   };
+}
+
+// ── Ciò che si mostra: un riepilogo dei campi estratti, non un pezzo di trascrizione ──
+const dmy = (iso: string) => iso.split('-').reverse().join('/');
+const rowsWord = (n: number) => `${n} rig${n === 1 ? 'a' : 'he'}`;
+
+/** Ciò che resta da chiedere prima di salvare: una voce per tipo, mai un elenco di celle. */
+export function openFields(reading: DocumentReading): string[] {
+  const of = (doubts: LineDoubt[]) => reading.lines.filter((l) => l.doubt !== null && doubts.includes(l.doubt) && (l.quantity === null || l.unit === null));
+  const unreadable = of(['unreadable', 'covered', 'empty']);
+  const units = of(['unit']);
+  const unsure = of(['alignment', 'unrecognized']);
+  const said = [...new Set(units.map((l) => l.unitSaid).filter((u): u is string => !!u))];
+  return [
+    ...(reading.numberOpen ? ['il numero del documento non si legge per intero nella foto'] : []),
+    ...(reading.date === null ? [reading.source.dateCut ? 'la data del documento non si legge per intero nella foto' : 'la data del documento non si legge'] : []),
+    ...(unreadable.length > 0 ? [`in ${rowsWord(unreadable.length)} la quantità non si legge`] : []),
+    ...(units.length > 0 ? [`${rowsWord(units.length)} con un'unità che non converto da solo${said.length > 0 ? ` (${said.join(', ')})` : ''}`] : []),
+    ...(unsure.length > 0 ? [`${rowsWord(unsure.length)} della tabella che non sono riuscito a ricostruire`] : []),
+  ];
+}
+
+/**
+ * Riepilogo operativo del documento, dai campi realmente estratti: tipo, fornitore, numero,
+ * data, righe riconosciute, campi aperti, totale se letto. Niente recapiti, banche o pubblicità.
+ */
+export function documentSummary(reading: DocumentReading, supplierName: string | null): string[] {
+  const invoice = reading.documentType === 'invoice';
+  const known = reading.number !== null;
+  const what = invoice ? (known ? 'la fattura' : 'una fattura') : (known ? 'il DDT' : 'un DDT');
+  const head = `${what}${known ? ` n. ${reading.number}` : ''}${supplierName ? ` di ${supplierName}` : ''}${reading.date ? `${known || supplierName ? ',' : ''} del ${dmy(reading.date)}` : ''}`;
+  const total = reading.total ? `il totale indicato è ${reading.total} euro` : null;
+  const open = openFields(reading);
+  const todo = open.length > 0 ? [`Da completare: ${open.join('; ')}. Te lo chiedo prima di salvare.`] : [];
+  const pen = reading.lines.filter((l) => l.handwritten).length;
+  const notes = pen > 0 ? [`Sul foglio ci sono annotazioni a penna (${rowsWord(pen)}): uso i dati stampati, le annotazioni non li sostituiscono.`] : [];
+  if (reading.lines.length === 0) {
+    return [
+      reading.rows === 'unparsed'
+        ? `Ho riconosciuto ${head}, ma non sono riuscito a ricostruire le righe degli articoli. La foto si legge: è un limite della mia elaborazione, quindi non serve rimandarla.`
+        : `Ho riconosciuto ${head}, ma nella lettura non ci sono le righe degli articoli. Se sul foglio ci sono, rimandami la foto con la tabella intera nell'inquadratura.`,
+      ...(total ? [`${total[0].toUpperCase()}${total.slice(1)}.`] : []),
+      ...todo.filter(() => reading.numberOpen || reading.date === null),
+    ];
+  }
+  const n = reading.lines.length;
+  // Prosa, non un'etichetta di stato: le righe lette vanno ancora controllate da chi conferma.
+  const rows = n === 1 ? 'C\'è 1 riga da verificare' : `Ci sono ${n} righe da verificare`;
+  return [
+    `Ho riconosciuto ${head}. ${rows}${total ? ` e ${total}` : ''}.`,
+    ...todo, ...notes,
+  ];
+}
+
+const PRIVATE_LINE = /\biban\b|\bswift\b|\bbic\b|@|\btel(?:efono|\.)?\s*[:.]?\s*[\d+]|\bfax\b|\bcell(?:ulare|\.)?\s*[:.]?\s*[\d+]|\bp(?:artita|\.)?\s*iva\b|\bcodice fiscale\b|\bwww\.|https?:/iu;
+
+/**
+ * Un ESTRATTO della lettura, dichiarato come tale: righe intere, mai un campo troncato a metà,
+ * e senza le righe di recapiti e coordinate bancarie. `more` = il testo continua oltre l'estratto.
+ */
+export function excerpt(text: string, max = 280): { text: string; more: boolean } {
+  const lines = text.split(/\r?\n/u).map((l) => l.trim()).filter(Boolean);
+  const shown: string[] = [];
+  let size = 0;
+  let more = false;
+  for (const line of lines) {
+    if (PRIVATE_LINE.test(line)) { more = true; continue; }
+    if (size + line.length > max) {
+      // La prima riga troppo lunga si accorcia a una parola intera; le successive restano fuori.
+      if (shown.length === 0) shown.push(`${line.slice(0, max).replace(/\s+\S*$/u, '')}…`);
+      more = true;
+      break;
+    }
+    shown.push(line);
+    size += line.length + 1;
+  }
+  return { text: shown.join('\n'), more };
 }
 
 const SENTINEL = 987654321;

@@ -14,6 +14,7 @@ import type { AnomalyType, UnitOfMeasure } from '@/lib/database.types';
 import { derivedUnitPrice, formatPriceAmount } from '@/lib/price-format';
 import * as ordering from '@/modules/ordering/service';
 import { fold, formatDate, formatQty, ofDate } from '../language';
+import { readDocument, sourceCoverage } from '../reading';
 import { siteLink } from '../site-link';
 import { chooseOrder } from './choose-order';
 import { WRITERS, READERS, blocked, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
@@ -58,12 +59,17 @@ export const query: ReadAction<{ documentType?: 'invoice' | 'delivery_note' | nu
 // ── Archiviare (o confrontare) la foto / il PDF appena ricevuto ─────────────
 const docLine = z.object({
   description: z.string().min(1).max(300), quantity: z.number().positive().nullable(), unit: unit.nullable(), ingredientProductId: uuid.nullable(),
+  // Solo per la domanda sul campo aperto: l'unità com'è scritta (CFZ, CT…) e perché la riga non è completa.
+  unitSaid: z.string().max(20).nullable().optional(),
+  doubt: z.enum(['unreadable', 'covered', 'empty', 'unit', 'alignment', 'unrecognized']).nullable().optional(),
 }).strict();
 const sourceSchema = z.object({
   mode: z.enum(['archive', 'compare']),
   documentType: z.enum(['delivery_note', 'invoice']),
   supplierId: uuid.nullable(), supplierSaid: z.string().max(200).nullable(),
   number: z.string().max(100).nullable(), date: isoDate.nullable(),
+  // Il numero c'è sul foglio ma la foto lo taglia: si chiede, non si usa ciò che ne resta.
+  numberOpen: z.boolean().optional(),
   lines: z.array(docLine).max(120), orderId: uuid.nullable(),
   // Esiste già un documento con la stessa identità (fornitore, tipo, numero, data)
   // ma un file diverso: lo dice chi scrive se questo lo corregge o è un altro.
@@ -109,17 +115,47 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
         question: `${payload.supplierSaid ? `Sul documento leggo «${payload.supplierSaid}», che non è tra i tuoi fornitori.` : 'Non leggo il fornitore sul documento.'} Da WhatsApp non si possono aggiungere nuovi fornitori: scrivimi il nome di un fornitore già presente e tengo il documento da parte.`,
       };
     }
-    if (payload.lines.length === 0) return blocked(`Non leggo nessuna riga articolo in questo ${kind}: mandami una foto più nitida e completa.`);
-    const open = payload.lines.findIndex((l) => l.quantity === null || l.unit === null);
-    if (open >= 0) {
+    if (payload.lines.length === 0) {
+      // Senza righe non si archivia e non si confronta. Si dice PERCHÉ: una trascrizione che ha le righe
+      // ma che non siamo riusciti a ricostruire è un limite dell'elaborazione, non una foto da rifare.
+      const rows = readDocument(ctx.source.text, ctx.source.issues, ctx.catalog).rows;
+      const fromSite = `Per registrarlo con le righe usa il sito, in Magazzino › Documenti.`;
+      const why = rows === 'unparsed'
+        ? `Questo ${kind} si legge, ma non sono riuscito a ricostruire le righe degli articoli: è un limite della mia elaborazione, non della foto, quindi non serve rimandarla. ${fromSite}`
+        : `In questo ${kind} non leggo le righe degli articoli. Se sul foglio ci sono, rimandami la foto con la tabella intera nell'inquadratura. ${fromSite}`;
+      if (payload.documentType !== 'delivery_note') return blocked(why);
       return {
-        kind: 'ask', field: 'line_quantity', index: open,
-        question: `Riga ${open + 1} «${payload.lines[open].description}»: ${payload.lines[open].unit
-          ? `la quantità non si legge, l'unità sì (${payload.lines[open].unit}). Scrivimi solo il numero, ad esempio «5».`
-          : 'la quantità non si legge. Scrivimela con l\'unità (es. «5 kg»).'}${payload.lines.length === 2 ? ' L\'altra riga la tengo com\'è.' : payload.lines.length > 2 ? ` Le altre ${payload.lines.length - 1} righe le tengo come sono.` : ''}`,
+        kind: 'choose', question: `${why} Intanto posso aprire il ricevimento con questa foto allegata.`,
+        options: [{
+          label: 'Apri ricevimento', actionId: 'receipts.open_from_document',
+          payload: { supplierId: supplier.id, supplierSaid: payload.supplierSaid, orderId: null, number: payload.number, date: payload.date, ...(payload.numberOpen ? { numberOpen: true } : {}), lots: [] },
+        }],
       };
     }
+    const open = payload.lines.findIndex((l) => l.quantity === null || l.unit === null);
+    if (open >= 0) {
+      const line = payload.lines[open];
+      const others = payload.lines.length === 2 ? ' L\'altra riga la tengo com\'è.' : payload.lines.length > 2 ? ` Le altre ${payload.lines.length - 1} righe le tengo come sono.` : '';
+      const head = `Riga ${open + 1} «${line.description}»: `;
+      const withUnit = 'Scrivimela con l\'unità (es. «5 kg»).';
+      const question = line.quantity !== null
+        // Quantità letta, unità no: una confezione non diventa pezzi o chili senza sapere quanto contiene.
+        ? `${head}sul documento leggo ${formatQty(line.quantity)}${line.unitSaid ? ` ${line.unitSaid}` : ''}, ${line.unitSaid ? 'un\'unità che non converto da solo' : 'senza un\'unità'}. Scrivimi la quantità da registrare con la sua unità (es. «5 kg» o «6 pz»).`
+        : line.doubt === 'alignment' || line.doubt === 'unrecognized'
+          ? `${head}non sono riuscito ad associare con certezza le celle alle colonne, quindi non scelgo io la quantità. ${withUnit}`
+          : line.unit
+            ? `${head}la quantità ${line.doubt === 'covered' ? 'è coperta nella foto' : line.doubt === 'empty' ? 'non è scritta' : 'non si legge'}, l'unità sì (${line.unit}). Scrivimi solo il numero, ad esempio «5».`
+            : `${head}la quantità ${line.doubt === 'covered' ? 'è coperta nella foto' : line.doubt === 'empty' ? 'non è scritta' : 'non si legge'}. ${withUnit}`;
+      return { kind: 'ask', field: 'line_quantity', index: open, question: `${question}${others}` };
+    }
     if (!payload.date) return { kind: 'ask', field: 'date', question: `Non leggo la data del ${kind}. Che data porta?` };
+    if (payload.numberOpen && !payload.number) {
+      return {
+        kind: 'ask', field: 'number',
+        question: `Il numero di questo ${kind} nella foto non si legge per intero: non uso il pezzo che si vede. Scrivimelo com'è stampato, oppure tocca «Senza numero».`,
+        options: [{ label: 'Senza numero', value: 'senza numero' }],
+      };
+    }
 
     // Identità di acquisizione: lo stesso file (impronta dei byte ricevuti), oppure
     // lo stesso fornitore, tipo, numero e data. Numero e data da soli non bastano.
@@ -173,7 +209,8 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
       orderLine = [`Confronto con l'ordine ${ofDate(pool[0].orderDate, ctx.today)}: ti dico ordinato, ricevuto e documentato.`];
     }
     const lines = payload.lines as { description: string; quantity: number; unit: string; ingredientProductId: string | null }[];
-    const coverage = ctx.source.issues.some((i) => i.kind === 'fonte_tagliata') ? 'partial' as const : 'complete' as const;
+    // Parziale solo se un taglio può nascondere righe o dati: uno slogan interrotto o lo sfondo non contano.
+    const coverage = sourceCoverage(ctx.source.text, ctx.source.issues);
     return {
       kind: 'ready',
       title: `${payload.mode === 'compare' ? 'Confrontare' : 'Archiviare'} ${kind}${payload.number ? ` n. ${payload.number}` : ''} · ${supplier.name}`,
