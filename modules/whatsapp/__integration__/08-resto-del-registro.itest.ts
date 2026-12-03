@@ -141,10 +141,11 @@ describe('documenti già in archivio: confronta, anomalia, archivia', () => {
 
   it('documento caricato dal sito → «Confronta il DDT … con l\'ordine»: differenza registrata, zero movimenti, prezzo invariato', async () => {
     await sentOrder(w.ingredients.mandorle, w.suppliers.bianchi, '10', '12');
-    // Il DDT dichiara 8 kg invece di 10: caricato dal sito, ancora da controllare.
+    // Il DDT dichiara 12 kg invece di 10: caricato dal sito, ancora da controllare.
+    // (R3: un DDT SOTTO l'ordinato è una consegna parziale, non un'anomalia; quel caso è nel collaudo 13.)
     await w.site(() => documents.createDocument({
       supplierId: w.suppliers.bianchi, documentType: 'delivery_note', documentNumber: NUMBER, documentDate: today(),
-      lines: [{ ingredientProductId: w.ingredients.mandorle, description: 'Mandorle', quantity: '8', unit: 'kg', unitPrice: '12' }],
+      lines: [{ ingredientProductId: w.ingredients.mandorle, description: 'Mandorle', quantity: '12', unit: 'kg', unitPrice: '12' }],
     }));
     expect(body(await w.chat.say('Ci sono documenti da controllare?'))).toMatch(new RegExp(NUMBER));
 

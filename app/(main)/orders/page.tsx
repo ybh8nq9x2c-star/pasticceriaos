@@ -11,12 +11,27 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { OrdersMobileList } from '@/components/orders/OrdersMobileList';
 import { OrdersDesktopTable } from '@/components/orders/OrdersDesktopTable';
+import { WarehouseTabs } from '@/components/warehouse/WarehouseTabs';
+import { filtersQuery } from '@/lib/warehouse-views';
+import type { OrderStatus } from '@/lib/database.types';
 import { ShoppingCart } from 'lucide-react';
 
-export const metadata: Metadata = { title: 'Ordini' };
+export const metadata: Metadata = { title: 'Ordini · Magazzino' };
 
-export default async function OrdersPage() {
-  const [orders, suppliersWithChannel] = await Promise.all([
+// Viste per stato: un ordine sta in una sola. «In arrivo» = inviato e non ancora tutto ricevuto.
+const STATES: { key: string; label: string; statuses: readonly OrderStatus[] }[] = [
+  { key: 'bozze', label: 'Bozze', statuses: ['draft'] },
+  { key: 'in_arrivo', label: 'In arrivo', statuses: ['sent', 'confirmed', 'partial'] },
+  { key: 'ricevuti', label: 'Ricevuti', statuses: ['received'] },
+  { key: 'annullati', label: 'Annullati', statuses: ['cancelled'] },
+];
+const norm = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+
+export default async function OrdersPage(props: { searchParams: Promise<{ stato?: string; q?: string }> }) {
+  const searchParams = await props.searchParams;
+  const state = STATES.find((s) => s.key === searchParams.stato) ?? null;
+  const q = (searchParams.q ?? '').trim().slice(0, 80);
+  const [allOrders, suppliersWithChannel] = await Promise.all([
     listOrders(),
     listSuppliersWithChannel().catch(() => []),
   ]);
@@ -26,11 +41,20 @@ export default async function OrdersPage() {
     .filter((s) => s.channel === 'bakeryos')
     .map((s) => s.id);
 
+  const orders = allOrders.filter((o) => (!state || state.statuses.includes(o.status)) && (!q || norm(o.supplierName).includes(norm(q))));
+  const hrefFor = (key: string | null) => {
+    const p = new URLSearchParams();
+    if (key) p.set('stato', key);
+    if (q) p.set('q', q);
+    const s = p.toString();
+    return s ? `/orders?${s}` : '/orders';
+  };
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
       <PageHeader
         title="Ordini d'acquisto"
-        subtitle={`${orders.length} ordine/i`}
+        subtitle={state || q ? `${orders.length} di ${allOrders.length} ordini` : `${orders.length} ordine/i`}
         action={
           <Link
             href="/orders/new"
@@ -41,7 +65,33 @@ export default async function OrdersPage() {
         }
       />
 
-      {orders.length === 0 ? (
+      <WarehouseTabs active="ordini" query={filtersQuery('ordini', searchParams)} />
+
+      {allOrders.length > 0 && (
+        <div className="mb-4 space-y-3">
+          <form method="get" className="flex flex-wrap items-end gap-2" data-testid="orders-search" role="search">
+            {state && <input type="hidden" name="stato" value={state.key} />}
+            <label className="flex-1 min-w-[12rem] text-xs font-semibold text-ink-muted">
+              Cerca per fornitore
+              <input type="search" name="q" defaultValue={q} maxLength={80} placeholder="Es. Molino"
+                className="mt-1 block h-11 w-full rounded-xl border border-border bg-surface-2 px-3 text-sm text-ink" />
+            </label>
+            <button type="submit" className="h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">Cerca</button>
+            {q && <Link href={hrefFor(state?.key ?? null).replace(/[?&]q=[^&]*/u, '').replace(/\?$/u, '') || '/orders'} className="h-11 inline-flex items-center rounded-xl border border-border px-3 text-sm font-semibold text-ink hover:bg-surface-offset">Azzera</Link>}
+          </form>
+          <nav aria-label="Filtra per stato" className="flex flex-wrap gap-2" data-testid="orders-status-filter">
+            {[{ key: null as string | null, label: `Tutti (${allOrders.length})` }, ...STATES.map((s) => ({ key: s.key as string | null, label: `${s.label} (${allOrders.filter((o) => s.statuses.includes(o.status)).length})` }))].map((f) => (
+              <Link key={f.key ?? 'all'} href={hrefFor(f.key)} aria-current={(state?.key ?? null) === f.key ? 'page' : undefined}
+                className={`px-3 min-h-[44px] inline-flex items-center rounded-full text-xs font-semibold border transition-colors ${
+                  (state?.key ?? null) === f.key ? 'bg-primary text-primary-fg border-primary' : 'bg-surface-2 text-ink-muted border-border hover:border-primary-soft'}`}>
+                {f.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
+      )}
+
+      {allOrders.length === 0 ? (
         <EmptyState
           icon={ShoppingCart}
           title="Nessun ordine d'acquisto"
@@ -49,6 +99,11 @@ export default async function OrdersPage() {
           ctaHref="/orders/new"
           ctaLabel="Crea ordine"
         />
+      ) : orders.length === 0 ? (
+        <div className="bg-surface-2 rounded-2xl border border-border p-8 text-center" data-testid="orders-empty-filter">
+          <p className="text-base font-bold text-ink">Nessun ordine con questi filtri</p>
+          <Link href="/orders" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">Mostra tutti gli ordini →</Link>
+        </div>
       ) : (
         <>
           {/* Mobile: card azionabili, default "da gestire", storico collassato. */}

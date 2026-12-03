@@ -2,7 +2,8 @@
 // nav-commercial.test.ts — navigazione dopo il Reduction System (ADR 015):
 // nessuna voce «Vendite» né «Scarica per ricetta»; Analytics nella Console al
 // posto di Setup; ricette e anagrafiche nel menu di servizio; i vecchi percorsi
-// /sales/… accendono Analytics e /customers accende il Banco.
+// /sales/… accendono Analytics e /customers accende il Banco. R3: una sola
+// voce «Magazzino» per scorte, ordini d'acquisto, ricevimenti e documenti.
 // =============================================================================
 
 import { describe, expect, it } from 'vitest';
@@ -40,9 +41,38 @@ describe('navigazione senza Vendite', () => {
     expect(allItems.filter((i) => i.href === '/analytics')).toHaveLength(1);
   });
 
-  it('produzione, documenti, ricevimenti e magazzino restano raggiungibili', () => {
-    const hrefs = allItems.map((i) => i.href);
-    for (const href of ['/production', '/documents', '/receipts', '/inventory', '/orders']) expect(hrefs, href).toContain(href);
+  it('R3 · il menu operativo ha UNA voce Magazzino: ordini, ricevimenti, documenti e movimenti non sono voci a sé', () => {
+    const operativo = CUSTOMER_SERVICE_NAV.find((s) => s.title === 'Operativo')!.items.map((i) => [i.label, i.href]);
+    expect(operativo).toEqual([['Produzione', '/production'], ['Magazzino', '/inventory'], ['Ingredienti', '/ingredients'], ['Fornitori', '/suppliers']]);
+    for (const item of everySurface) {
+      expect(['/orders', '/receipts', '/documents', '/inventory/movements'], item.label).not.toContain(item.href);
+    }
+    // Stesso menu operativo nel drawer del telefono.
+    expect(CUSTOMER_MOBILE_MENU.find((s) => s.title === 'Operativo')!.items.map((i) => i.href)).toEqual(['/production', '/inventory', '/ingredients', '/suppliers']);
+  });
+
+  it('R3 · ordini d\'acquisto, ricevimenti, documenti e movimenti accendono Magazzino (percorso: Operativo › Magazzino)', () => {
+    for (const path of ['/inventory', '/inventory/movements', '/orders', '/orders/new', '/orders/0b0f3c1e-0000-4000-8000-000000000000', '/receipts', '/receipts/new', '/documents', '/documents/0b0f3c1e-0000-4000-8000-000000000000']) {
+      const item = activeNavItem(path, CUSTOMER_CONTEXT_NAV);
+      expect(item?.href, path).toBe('/inventory');
+      expect(item && sectionOf(item, CUSTOMER_CONTEXT_NAV), path).toBe('Operativo');
+    }
+    // Gli ordini CLIENTE restano del Banco: non sono acquisti.
+    expect(isActivePath('/customers', '/inventory')).toBe(false);
+    // Un percorso che comincia allo stesso modo non è dell'area.
+    expect(isActivePath('/orders-archive', '/inventory')).toBe(false);
+  });
+
+  it('R3 · barra in basso del telefono: Oggi, Produzione, Banco, Magazzino; su ogni pagina una sola voce accesa', () => {
+    expect(CUSTOMER_BOTTOM.map((i) => [i.label, i.href])).toEqual([['Oggi', '/dashboard'], ['Produzione', '/production'], ['Banco', '/banco'], ['Magazzino', '/inventory']]);
+    for (const path of ['/dashboard', '/production', '/banco', '/inventory', '/orders', '/receipts/new', '/documents', '/customers', '/analytics', '/recipes']) {
+      expect(CUSTOMER_BOTTOM.filter((i) => isActivePath(path, i.href)).length, path).toBeLessThanOrEqual(1);
+    }
+    expect(CUSTOMER_BOTTOM.filter((i) => isActivePath('/receipts', i.href)).map((i) => i.href)).toEqual(['/inventory']);
+  });
+
+  it('«Da confermare» ha una sola voce (Console): non si ripete fra le operative', () => {
+    expect(allItems.filter((i) => i.href === '/activity')).toHaveLength(1);
   });
 
   it('i vecchi percorsi delle vendite accendono Analytics nella Console', () => {
@@ -64,7 +94,8 @@ describe('navigazione senza Vendite', () => {
   });
 
   it('nessuna regressione sulle altre voci', () => {
-    expect(activeNavItem('/orders', CUSTOMER_CONTEXT_NAV)?.href).toBe('/orders');
+    expect(activeNavItem('/production/plan', CUSTOMER_CONTEXT_NAV)?.href).toBe('/production');
+    expect(activeNavItem('/ingredients/new', CUSTOMER_CONTEXT_NAV)?.href).toBe('/ingredients');
     expect(isActivePath('/orders', '/analytics')).toBe(false);
     expect(isActivePath('/analytics', '/analytics')).toBe(true);
   });

@@ -67,7 +67,8 @@ test.describe('mobile bakery', () => {
   test('F0 · navigazione rapida e percorsi operativi dal menu di servizio', async ({ page }) => {
     await page.goto('/dashboard');
     const quick = page.getByRole('navigation', { name: 'Navigazione rapida' });
-    await expect(quick.getByRole('link')).toHaveText(['Oggi', 'Laboratorio', 'Banco', /Magazzino/]);
+    // R3 (ADR 015): i ricevimenti sono una vista di Magazzino; al loro posto nella barra c'è Produzione.
+    await expect(quick.getByRole('link')).toHaveText(['Oggi', 'Produzione', 'Banco', /Magazzino/]);
     await quick.getByRole('button', { name: 'Apri il menu di servizio' }).click();
     const service = page.getByRole('navigation', { name: 'Menu di servizio' });
     await expect(service.getByRole('link', { name: 'Guida' })).toHaveAttribute('href', '/help');
@@ -77,17 +78,27 @@ test.describe('mobile bakery', () => {
     const operations = service.locator('details');
     await expect(operations).toHaveJSProperty('open', false);
     await operations.locator('summary').click();
-    await expect(operations.getByRole('link')).toHaveText([
-      'Produzione', 'Ordini', 'Ricevimenti', 'Documenti',
-      /Magazzino/, 'Movimenti', 'Ingredienti', 'Fornitori', 'Attività',
-    ]);
+    // R3: una voce sola per scorte, ordini, ricevimenti, documenti e movimenti («Da confermare» è nella barra in alto).
+    await expect(operations.getByRole('link')).toHaveText(['Produzione', /Magazzino/, 'Ingredienti', 'Fornitori']);
+    await expect(operations.getByRole('link', { name: /Magazzino/ })).toHaveAttribute('href', '/inventory');
     // ADR 015: nessuna voce «Vendite» né «Scarica per ricetta», in nessun punto del menu.
     await expect(service.getByRole('link', { name: 'Vendite', exact: true })).toHaveCount(0);
     await expect(service.getByRole('link', { name: 'Scarica per ricetta' })).toHaveCount(0);
-    await expect(operations.getByRole('link', { name: 'Movimenti' })).toHaveAttribute('href', '/inventory/movements');
     await operations.getByRole('link', { name: 'Produzione' }).click();
     await expect(page).toHaveURL(/\/production$/);
     await expect(service).toHaveCount(0);
+    // I movimenti (e ordini, ricevimenti, documenti) si raggiungono dalle schede di Magazzino.
+    await quick.getByRole('link', { name: /Magazzino/ }).click();
+    await expect(page).toHaveURL(/\/inventory$/);
+    const tabs = page.getByTestId('warehouse-tabs');
+    await expect(tabs.getByRole('link')).toHaveText([/Scorte/, /Ordini/, /Ricevimenti/, /Documenti/, /Movimenti/]);
+    await expect(page.getByTestId('warehouse-tab-movimenti')).toHaveAttribute('href', '/inventory/movements');
+    await expect(page.getByTestId('warehouse-tab-ordini')).toHaveAttribute('href', '/orders');
+    await expect(page.getByTestId('warehouse-tab-ricevimenti')).toHaveAttribute('href', '/receipts');
+    await expect(page.getByTestId('warehouse-tab-documenti')).toHaveAttribute('href', '/documents');
+    // «Da confermare» resta a un tocco anche sul telefono: icona nella barra in alto.
+    // (il link della sidebar da desktop esiste nel DOM ma è nascosto: conta quello visibile)
+    await expect(page.locator('a[href="/activity"]').filter({ visible: true })).toHaveCount(1);
   });
 });
 

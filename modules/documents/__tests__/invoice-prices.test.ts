@@ -21,7 +21,7 @@ describe('proposeInvoicePrices — la fattura propone, l\'utente applica (ADR 00
     expect(isPriceProposalEligible('invoice', 'anomaly')).toBe(false);
     expect(isPriceProposalEligible('delivery_note', 'matched')).toBe(false);
     expect(proposeInvoicePrices({ ...base, documentStatus: 'anomaly', lines: [line({ id: 'l1' })] }))
-      .toEqual({ eligible: false, rows: [], toApply: 0 });
+      .toEqual({ eligible: false, rows: [], toApply: 0, late: 0 });
   });
 
   it('prima/dopo nell\'unità del prodotto, con conversione (fattura in kg, burro in g)', () => {
@@ -61,11 +61,63 @@ describe('proposeInvoicePrices — la fattura propone, l\'utente applica (ADR 00
       ...base,
       lines: [line({ id: 'l1', unitPrice: null }), line({ id: 'l2', ingredientProductId: null }), line({ id: 'l3', ingredientProductId: 'altro' })],
     });
-    expect(p).toEqual({ eligible: true, rows: [], toApply: 0 });
+    expect(p).toEqual({ eligible: true, rows: [], toApply: 0, late: 0 });
   });
 
   it('etichetta del bottone', () => {
     expect(applyPricesLabel(1)).toBe('Applica il prezzo della fattura');
     expect(applyPricesLabel(3)).toBe('Applica i 3 prezzi della fattura');
+  });
+
+  // ── Reduction System R3 (091) ──────────────────────────────────────────────
+  it('R3 · precisione del registro (8 decimali): €0,45/kg su un prodotto in grammi è 0,00045 €/g, non 0,0005', () => {
+    const heads = new Map<string, IngredientPriceHead>([[BUR, { name: 'Burro', unit: 'g', unitPrice: null }]]);
+    const p = proposeInvoicePrices({ ...base, ingredients: heads, lines: [line({ id: 'l1', ingredientProductId: BUR, unitPrice: 0.45, unit: 'kg' })] });
+    expect(p.rows[0]).toMatchObject({ after: 0.00045, status: 'apply' });
+  });
+
+  it('R3 · variazione piccola (0,45 → 0,46 €/kg su un prodotto in grammi) è una variazione, non «uguale»', () => {
+    // Prima della 091 l'anteprima arrotondava a 4 decimali con soglia 0,00005: 0,00045 e 0,00046 risultavano lo stesso prezzo.
+    const heads = new Map<string, IngredientPriceHead>([[BUR, { name: 'Burro', unit: 'g', unitPrice: 0.00045 }]]);
+    const p = proposeInvoicePrices({ ...base, ingredients: heads, lines: [line({ id: 'l1', ingredientProductId: BUR, unitPrice: 0.46, unit: 'kg' })] });
+    expect(p.rows[0]).toMatchObject({ before: 0.00045, after: 0.00046, status: 'apply' });
+    expect(p.toApply).toBe(1);
+    // …mentre lo stesso prezzo scritto in un'altra unità resta «uguale» (nessun falso cambiamento da virgola mobile).
+    const same = proposeInvoicePrices({ ...base, ingredients: heads, lines: [line({ id: 'l1', ingredientProductId: BUR, unitPrice: 0.45, unit: 'kg' })] });
+    expect(same.rows[0].status).toBe('same');
+  });
+
+  it('R3 · prezzi frazionari: 1,2345 €/kg e 0,333333 €/pz non perdono cifre', () => {
+    const heads = new Map<string, IngredientPriceHead>([
+      [FAR, { name: 'Farina 00', unit: 'kg', unitPrice: 1.2344 }],
+      [UOV, { name: 'Uova', unit: 'pz', unitPrice: 0.33 }],
+    ]);
+    const p = proposeInvoicePrices({
+      ...base, ingredients: heads,
+      lines: [line({ id: 'l1', unitPrice: 1.2345 }), line({ id: 'l2', ingredientProductId: UOV, unitPrice: 0.333333, unit: 'pz' })],
+    });
+    expect(p.rows.map((r) => [r.after, r.status])).toEqual([[1.2345, 'apply'], [0.333333, 'apply']]);
+  });
+
+  it('R3 · fattura tardiva: più vecchia del prezzo corrente → «late», non «apply»; stessa data → si applica', () => {
+    const headDates = new Map([[FAR, '2026-11-20'], [UOV, '2026-11-10']]);
+    const late = proposeInvoicePrices({
+      ...base, documentDate: '2026-11-12', headDates,
+      lines: [line({ id: 'l1', unitPrice: 0.9 }), line({ id: 'l2', ingredientProductId: UOV, unitPrice: 0.3, unit: 'pz' })],
+    });
+    // Farina: prezzo corrente del 20/11, fattura del 12/11 → tardiva. Uova: prezzo del 10/11 → la fattura è più recente.
+    expect(late.rows.map((r) => [r.status, r.currentPriceDate])).toEqual([['late', '2026-11-20'], ['apply', null]]);
+    expect(late).toMatchObject({ toApply: 1, late: 1 });
+    const sameDay = proposeInvoicePrices({ ...base, documentDate: '2026-11-20', headDates, lines: [line({ id: 'l1', unitPrice: 0.9 })] });
+    expect(sameDay.rows[0].status).toBe('apply');
+  });
+
+  it('R3 · una fattura tardiva con lo STESSO prezzo resta «same»; senza prezzo corrente non è mai tardiva', () => {
+    const headDates = new Map([[FAR, '2026-11-20']]);
+    const same = proposeInvoicePrices({ ...base, documentDate: '2026-11-01', headDates, lines: [line({ id: 'l1', unitPrice: 0.8 })] });
+    expect(same.rows[0].status).toBe('same');
+    // Il burro non ha un prezzo corrente né una data: la fattura vecchia è comunque l'informazione migliore.
+    const first = proposeInvoicePrices({ ...base, documentDate: '2026-01-01', headDates, lines: [line({ id: 'l1', ingredientProductId: BUR, unitPrice: 9, unit: 'kg' })] });
+    expect(first.rows[0].status).toBe('apply');
   });
 });

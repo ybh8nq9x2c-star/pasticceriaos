@@ -274,6 +274,9 @@ async function readMedia(turn: Turn, message: Inbound, mode: 'audio' | 'immagine
   if (known?.transcript) {
     const reused = { ...(known.transcript as unknown as StoredTranscript), source: 'reused' as const };
     await repo.patchEvent(turn.event.id, { transcript: reused, transcript_status: known.transcript_status ?? 'leggibile', media_sha256: sha });
+    // Anche in memoria: l'azione chiesta nella didascalia parte in questo stesso turno e deve trovare la sorgente.
+    turn.event.transcript = reused as unknown as Record<string, unknown>;
+    turn.event.media_sha256 = sha;
     return reused;
   }
   const result = await transcribe({ mode, bytes: file.bytes, mime: file.mime ?? message.media.mime ?? (mode === 'audio' ? 'audio/ogg' : 'image/jpeg'), seconds }, turn.deps.mimo);
@@ -290,6 +293,7 @@ async function readMedia(turn: Turn, message: Inbound, mode: 'audio' | 'immagine
   const stored: StoredTranscript = { text: result.transcript.text, issues: result.transcript.issues, status: result.transcript.status, source: 'mimo' };
   await repo.patchEvent(turn.event.id, { transcript: stored, transcript_status: result.outcome, media_sha256: sha });
   turn.event.transcript = stored as unknown as Record<string, unknown>;
+  turn.event.media_sha256 = sha;
   return stored;
 }
 
@@ -314,8 +318,10 @@ async function readPdf(turn: Turn, message: Inbound): Promise<StoredTranscript |
     return null;
   }
   const stored: StoredTranscript = { text: body, issues: [], status: 'leggibile', source: 'pdf' };
-  await repo.patchEvent(turn.event.id, { transcript: stored, transcript_status: 'leggibile', media_sha256: createHash('sha256').update(file.bytes).digest('hex') });
+  const pdfSha = createHash('sha256').update(file.bytes).digest('hex');
+  await repo.patchEvent(turn.event.id, { transcript: stored, transcript_status: 'leggibile', media_sha256: pdfSha });
   turn.event.transcript = stored as unknown as Record<string, unknown>;
+  turn.event.media_sha256 = pdfSha;
   return stored;
 }
 
@@ -326,7 +332,7 @@ async function sourceOf(turn: Turn, eventId: string | null): Promise<SourceMedia
   if (!event || event.link_id !== turn.link.id || !event.media_id || !event.transcript) return null;
   const transcript = event.transcript as unknown as StoredTranscript;
   return {
-    eventId: event.id, text: transcript.text, issues: transcript.issues ?? [],
+    eventId: event.id, text: transcript.text, issues: transcript.issues ?? [], sha256: event.media_sha256 ?? null,
     async file() {
       const media = await turn.deps.transport.media(event.media_id!, MAX_PDF_BYTES);
       if (!media) throw new BusinessRuleError('Non riesco a riscaricare il file originale da WhatsApp: rimandamelo.');
@@ -887,7 +893,7 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
       lines: reading.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, ingredientProductId: l.ingredientProductId })), orderId: null,
     });
     const receiptPayload = () => ({
-      supplierId: reading.supplierId, supplierSaid: reading.supplierSaid, orderId: null,
+      supplierId: reading.supplierId, supplierSaid: reading.supplierSaid, orderId: null, number: reading.number, date: reading.date,
       lots: reading.lines.map((l) => ({ ingredientProductId: l.ingredientProductId, name: l.description, lotNumber: l.lotNumber, unreadable: l.lotUnreadable })),
     });
     const archive: Draft = { actionId: 'documents.archive_source', payload: docPayload('archive') };

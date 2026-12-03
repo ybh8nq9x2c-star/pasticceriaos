@@ -20,8 +20,10 @@ export async function createDocumentAction(
     const rawLines = formData.get('lines');
     const lines = rawLines ? JSON.parse(rawLines as string) : [];
     const file = formData.get('file');
-    documentId = await service.createDocument(
+    const sameAs = formData.get('sameAs');
+    const outcome = await service.acquireDocument(
       {
+        ...(sameAs === 'correction' || sameAs === 'distinct' ? { sameAs } : {}),
         supplierId:      formData.get('supplierId'),
         purchaseOrderId: formData.get('purchaseOrderId'),
         documentType:    formData.get('documentType'),
@@ -34,12 +36,37 @@ export async function createDocumentAction(
       },
       file instanceof File ? file : null,
     );
+    documentId = outcome.documentId;
   } catch (err) {
+    // 091: stessa identità di un documento già in archivio → il form chiede se è una correzione o un documento distinto.
+    if (err instanceof service.DocumentTwinError) {
+      return { status: 'error', error: err.message, fieldErrors: { sameAs: [err.twinId] } };
+    }
     return { status: 'error', error: getErrorMessage(err) };
   }
   revalidatePath('/documents');
+  revalidatePath('/orders');
   revalidatePath('/dashboard');
   redirect(`/documents/${documentId}`);
+}
+
+/** 091: «Ho controllato le righe sul documento» — le righe copiate dall'ordine diventano una dichiarazione dell'operatore. */
+export async function confirmCopiedLinesAction(documentId: string, _prev: ActionState, _formData: FormData): Promise<ActionState> {
+  try {
+    const result = await service.confirmCopiedLines(documentId);
+    revalidatePath(`/documents/${documentId}`);
+    revalidatePath('/documents');
+    revalidatePath('/dashboard');
+    return {
+      status: 'success',
+      message: !result ? 'Righe confermate.'
+        : result.status === 'matched' ? 'Righe confermate: il documento corrisponde all\'ordine.'
+        : result.status === 'anomaly' ? `Righe confermate: ${result.anomaliesCount} differenze da controllare.`
+        : 'Righe confermate.',
+    };
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
 }
 
 export async function runMatchingAction(
@@ -64,7 +91,9 @@ export async function runMatchingAction(
       message:
         result.status === 'matched'
           ? `Documento verificato: nessuna anomalia.${priceNote}`
-          : `Verifica eseguita: ${result.anomaliesCount} differenze da controllare.`,
+          : result.status === 'unverified'
+            ? `Nessuna differenza, ma il documento non è verificato: ${result.limit === 'order_copy' ? 'le righe sono copiate dall\'ordine. Controllale sul documento e confermale.' : result.limit === 'received_differs' ? 'i DDT non coincidono con il ricevuto a magazzino. Registra l\'arrivo: il confronto si aggiorna da solo.' : 'la lettura è parziale.'}`
+            : `Verifica eseguita: ${result.anomaliesCount} differenze da controllare.`,
     };
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
@@ -123,7 +152,9 @@ export async function applyInvoicePricesAction(
 ): Promise<ActionState> {
   try {
     const lineIds = formData.getAll('lineId').map(String);
-    const result = await service.applyInvoicePrices(documentId, lineIds.length > 0 ? lineIds : undefined);
+    // 091: una fattura più vecchia del prezzo corrente si applica solo se chiesto in modo esplicito.
+    const allowLate = formData.get('allowLate') === '1';
+    const result = await service.applyInvoicePrices(documentId, lineIds.length > 0 ? lineIds : undefined, { allowLate });
     revalidatePath(`/documents/${documentId}`);
     revalidatePath('/ingredients');
     revalidatePath('/recipes');
@@ -134,11 +165,15 @@ export async function applyInvoicePricesAction(
         error: `Applicati ${result.applied}. Non applicati: ${result.failed.map((f) => `${f.name} (${f.reason})`).join('; ')}. Riprova: quelli già applicati non si duplicano.`,
       };
     }
+    const lateNote = result.late.length > 0
+      ? ` ${result.late.length === 1 ? '1 prezzo non è stato cambiato' : `${result.late.length} prezzi non sono stati cambiati`}: la fattura è più vecchia del prezzo corrente.`
+      : '';
     return {
       status: 'success',
-      message: result.applied === 1
-        ? 'Prezzo applicato: l\'ingrediente ora dice «da fattura».'
-        : `${result.applied} prezzi applicati: gli ingredienti ora dicono «da fattura».`,
+      message: (result.applied === 0 ? 'Nessun prezzo applicato.'
+        : result.applied === 1
+          ? 'Prezzo applicato: l\'ingrediente ora dice «da fattura».'
+          : `${result.applied} prezzi applicati: gli ingredienti ora dicono «da fattura».`) + lateNote,
     };
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };

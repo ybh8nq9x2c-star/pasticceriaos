@@ -4,28 +4,32 @@
 // anomalie, PROPOSTA dei prezzi da fattura verificata (ADR 007: l'utente applica).
 // =============================================================================
 
-import { requireOrgId } from '@/modules/identity/service';
+import { requireOrgId, requireSession } from '@/modules/identity/service';
 import { requireSupplierSession } from '@/modules/identity/workspace';
 import { createClient } from '@/lib/supabase/server';
 import { uploadCommercialDocument } from '@/lib/storage';
 import { AuthError, BusinessRuleError, NotFoundError, mapSupabaseError, getErrorMessage } from '@/lib/errors';
 import { z } from 'zod';
-import { getPriceHeads, listAppliedInvoiceLines, recordIngredientPrice } from '@/modules/catalog/service';
+import { getPriceHeadDates, getPriceHeads, listAppliedInvoiceLines, recordIngredientPrice } from '@/modules/catalog/service';
 import {
   isPriceProposalEligible, proposeInvoicePrices, type InvoicePriceProposal,
 } from './invoice-prices';
 import * as repo from './repository';
 import { normalizeName } from './matching';
+import { compareDocument, type VerificationLimit } from './compare';
 import { createDocumentSchema, supplierUploadSchema, resolveAnomalySchema } from './schemas';
-import type { CommercialDocument, DocumentListItem } from './types';
-import type { AnomalyType, UnitOfMeasure } from '@/lib/database.types';
+import { DOCUMENT_TYPE_LABELS, type CommercialDocument, type DocumentListItem } from './types';
+import type { DocumentType, UnitOfMeasure } from '@/lib/database.types';
+import { sha256OfFile } from '@/lib/file-hash';
+import { unitConversionFactor } from '@/lib/units';
 
-const QTY_EPSILON = 0.001;
-/** Soglia anomalia prezzo: 1% del prezzo ordinato, minimo 1 centesimo. */
-function priceThreshold(orderedPrice: number): number {
-  return Math.max(0.01, Math.abs(orderedPrice) * 0.01);
+
+/** Scritture sui documenti: il viewer legge soltanto (091: anche RLS restrittiva). */
+async function requireWriterOrg(action: string): Promise<string> {
+  const session = await requireSession();
+  if (session.role === 'viewer') throw new AuthError(`Non hai i permessi per ${action}.`);
+  return session.organizationId;
 }
-
 
 // ---------------------------------------------------------------------------
 // Queries
@@ -44,68 +48,226 @@ export async function getDocument(id: string): Promise<CommercialDocument> {
 }
 
 // ---------------------------------------------------------------------------
-// Creazione (lato bakery)
+// Acquisizione (lato bakery) — identità, ripresa, nessun doppione (091)
 // ---------------------------------------------------------------------------
 
-export async function createDocument(raw: unknown, file?: File | null): Promise<string> {
+/** Esiste già un documento con la stessa identità: serve una scelta esplicita, non un secondo documento. */
+export class DocumentTwinError extends BusinessRuleError {
+  constructor(message: string, readonly twinId: string) {
+    super(message);
+    this.name = 'DocumentTwinError';
+  }
+}
+
+export interface AcquireOutcome {
+  documentId: string;
+  /**
+   * null = documento nuovo · same_file = lo stesso file era già acquisito ·
+   * resumed = acquisizione ripresa (mancavano righe o file) · correction/distinct
+   * = documento nuovo, dichiarato tale rispetto a uno con la stessa identità.
+   */
+  reused: null | 'same_file' | 'resumed' | 'correction' | 'distinct';
+  /** Esito dell'archiviazione del file, separato dal documento (che esiste comunque). */
+  fileStored: boolean;
+  /** Il confronto con l'ordine, se è stato fatto; `error` se il documento c'è ma il confronto è fallito. */
+  comparison: MatchOutcome | { error: string } | null;
+}
+
+/** Documenti già in archivio che potrebbero essere questo (stesso file, o stessa identità commerciale). */
+export async function findDocumentTwins(raw: {
+  sha?: string | null; supplierId: string | null; documentType: DocumentType; number: string | null; date: string | null;
+}): Promise<repo.DocumentTwin[]> {
   const orgId = await requireOrgId();
+  return repo.findTwins(orgId, {
+    sha: raw.sha ?? null, supplierId: raw.supplierId, documentType: raw.documentType, number: raw.number, date: raw.date,
+  });
+}
+
+async function compareSafely(documentId: string): Promise<AcquireOutcome['comparison']> {
+  try {
+    return await matchDocumentToOrder(documentId);
+  } catch (err) {
+    // Il documento è salvato: il confronto si riprova dalla sua pagina, non si perde nulla.
+    return { error: getErrorMessage(err) };
+  }
+}
+
+/**
+ * Acquisisce un documento UNA volta.
+ *   • Stesso file già acquisito → si riusa quel documento. Se l'acquisizione di
+ *     prima si era fermata (testata senza righe, file non archiviato, confronto
+ *     non fatto) questo passaggio la completa: nessun dato da ricopiare.
+ *   • Stessa identità (fornitore, tipo, numero, data) con un file diverso: se
+ *     il documento esistente è ancora senza righe lo si completa (la foto e poi
+ *     il PDF dello stesso DDT sono un documento solo); se è già compilato serve
+ *     dire se questo è una CORREZIONE o un documento DISTINTO (`sameAs`).
+ * L'esito è per parti: documento, file, confronto. Mai un «fatto» globale se
+ * una parte è rimasta indietro.
+ */
+export async function acquireDocument(raw: unknown, file?: File | null): Promise<AcquireOutcome> {
+  const orgId = await requireWriterOrg('registrare un documento');
   const input = createDocumentSchema.parse(raw);
+  const hasFile = !!file && file.size > 0;
+  const sha = hasFile ? await sha256OfFile(file as File) : null;
+  const orderId = input.purchaseOrderId || null;
+  const lines: repo.InsertLineRow[] = input.lines.map((l) => ({
+    orderLineItemId:     l.orderLineItemId || null,
+    ingredientProductId: l.ingredientProductId || null,
+    description:         l.description,
+    quantity:            l.quantity,
+    unit:                l.unit,
+    unitPrice:           l.unitPrice,
+    source:              l.source ?? 'operator',
+  }));
 
-  // Upload del PDF/foto PRIMA del record: se fallisce, nessun documento orfano.
+  const twins = await repo.findTwins(orgId, {
+    sha, supplierId: input.supplierId, documentType: input.documentType, number: input.documentNumber || null, date: input.documentDate,
+  });
+  const sameFile = twins.find((t) => t.relation === 'same_file') ?? null;
+  const sameIdentity = twins.filter((t) => t.relation === 'same_identity');
+  const unfinished = sameIdentity.find((t) => t.linesCount === 0) ?? null;
+  const target = sameFile ?? (input.sameAs ? null : unfinished);
+
+  if (target) {
+    const resumed = target.linesCount === 0 || !target.storagePath || (!!orderId && !target.purchaseOrderId);
+    if (target.linesCount === 0) await repo.insertLines(target.id, lines);
+    let stored = !!target.storagePath;
+    if (!stored && hasFile) {
+      const storagePath = await uploadCommercialDocument(file as File, orgId, input.documentType).catch(() => null);
+      if (storagePath) {
+        await repo.patchDocument(target.id, { storagePath, contentSha256: target.contentSha256 ?? sha });
+        stored = true;
+      }
+    }
+    if (orderId && !target.purchaseOrderId) await repo.patchDocument(target.id, { purchaseOrderId: orderId });
+    const linked = orderId ?? target.purchaseOrderId;
+    return {
+      documentId: target.id,
+      reused: sameFile && !resumed ? 'same_file' : 'resumed',
+      fileStored: stored,
+      comparison: linked && resumed ? await compareSafely(target.id) : null,
+    };
+  }
+
+  if (sameIdentity.length > 0 && !input.sameAs) {
+    const t = sameIdentity[0];
+    throw new DocumentTwinError(
+      `${DOCUMENT_TYPE_LABELS[t.documentType]} n. ${t.documentNumber} del ${t.documentDate.split('-').reverse().join('/')} di questo fornitore è già in archivio. ` +
+      'Se questo è una correzione di quel documento, o un documento diverso con lo stesso numero, indicalo e lo salvo come tale.',
+      t.id,
+    );
+  }
+
+  // Upload PRIMA del record. Se fallisce: per un documento scritto a mano si
+  // ferma tutto (nessun documento orfano di file); il chiamante che vuole
+  // comunque la testata la riprende rimandando lo stesso file.
   let storagePath: string | null = null;
-  if (file && file.size > 0) {
-    storagePath = await uploadCommercialDocument(file, orgId, input.documentType);
+  if (hasFile) storagePath = await uploadCommercialDocument(file as File, orgId, input.documentType);
+
+  let documentId: string;
+  try {
+    documentId = await repo.insertDocument(
+      {
+        organizationId:     orgId,
+        supplierId:         input.supplierId,
+        purchaseOrderId:    orderId,
+        marketplaceOrderId: null,
+        documentType:       input.documentType,
+        documentNumber:     input.documentNumber || null,
+        documentDate:       input.documentDate,
+        dueDate:            input.dueDate || null,
+        totalAmount:        input.totalAmount,
+        notes:              input.notes || null,
+        uploadedByOrgId:    orgId,
+        storagePath,
+        contentSha256:      sha,
+        readingCoverage:    input.readingCoverage ?? null,
+        twinDocumentId:     input.sameAs ? sameIdentity[0]?.id ?? null : null,
+        twinRelation:       input.sameAs ?? null,
+      },
+      lines,
+    );
+  } catch (err) {
+    // Due caricamenti simultanei dello stesso file: l'indice unico ne lascia passare uno.
+    const again = sha ? (await repo.findTwins(orgId, { sha, supplierId: null, documentType: input.documentType, number: null, date: null }))[0] : null;
+    if (again) return { documentId: again.id, reused: 'same_file', fileStored: !!again.storagePath, comparison: null };
+    throw err;
   }
 
-  const documentId = await repo.insertDocument(
-    {
-      organizationId:     orgId,
-      supplierId:         input.supplierId,
-      purchaseOrderId:    input.purchaseOrderId || null,
-      marketplaceOrderId: null,
-      documentType:       input.documentType,
-      documentNumber:     input.documentNumber || null,
-      documentDate:       input.documentDate,
-      dueDate:            input.dueDate || null,
-      totalAmount:        input.totalAmount,
-      notes:              input.notes || null,
-      uploadedByOrgId:    orgId,
-      storagePath,
-    },
-    input.lines.map((l) => ({
-      orderLineItemId:     l.orderLineItemId || null,
-      ingredientProductId: l.ingredientProductId || null,
-      description:         l.description,
-      quantity:            l.quantity,
-      unit:                l.unit,
-      unitPrice:           l.unitPrice,
-    })),
-  );
+  return {
+    documentId,
+    reused: sameIdentity.length > 0 && input.sameAs ? input.sameAs : null,
+    fileStored: storagePath !== null,
+    comparison: orderId ? await compareSafely(documentId) : null,
+  };
+}
 
-  // Matching automatico se il documento è già agganciato a un ordine.
-  if (input.purchaseOrderId) {
-    await matchDocumentToOrder(documentId);
-  }
-  return documentId;
+/** Compatibilità: i chiamanti che vogliono solo l'identificativo. */
+export async function createDocument(raw: unknown, file?: File | null): Promise<string> {
+  return (await acquireDocument(raw, file)).documentId;
 }
 
 // ---------------------------------------------------------------------------
-// Matching documento ↔ ordine
+// Confronto ordinato · ricevuto · documentato (compare.ts)
 // ---------------------------------------------------------------------------
 
 interface OrderLineRow {
   id: string;
   ingredient_product_id: string;
   quantity_ordered: number;
+  quantity_received: number | null;
+  unit: UnitOfMeasure;
   unit_price_snapshot: number | null;
   ingredient_products: { name: string } | null;
 }
 
-export async function matchDocumentToOrder(
-  documentId: string,
-  purchaseOrderId?: string,
-): Promise<{ status: 'matched' | 'anomaly'; anomaliesCount: number; pricesToApply: number }> {
+export interface MatchOutcome {
+  /** unverified = nessuna differenza, ma la fonte non permette di dirlo verificato. */
+  status: 'matched' | 'anomaly' | 'unverified';
+  anomaliesCount: number;
+  pricesToApply: number;
+  limit: VerificationLimit | null;
+  notes: string[];
+}
+
+function sumInOrderUnit(rows: repo.LinkedQuantityRow[], unitOf: Map<string, UnitOfMeasure>): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    const target = unitOf.get(r.orderLineItemId);
+    if (!target) continue;
+    const f = unitConversionFactor(r.unit, target);
+    if (f === null) continue; // unità non confrontabile: non entra in una somma di quantità
+    out.set(r.orderLineItemId, Math.round(((out.get(r.orderLineItemId) ?? 0) + r.quantity * f) * 10000) / 10000);
+  }
+  return out;
+}
+
+/**
+ * Rifà il confronto dei documenti di un ordine che aspettavano il RICEVUTO:
+ * quelli fermi su «i DDT non coincidono con il ricevuto» e quelli con una
+ * differenza aperta rispetto al ricevuto. Lo chiamano la chiusura di un
+ * ricevimento e il confronto di un altro documento dello stesso ordine: così
+ * ordine, consegne parziali, DDT e fatture si ricompongono senza che nessuno
+ * debba riaprire i documenti uno a uno. Un errore su un documento non ferma gli altri.
+ */
+export async function refreshOrderComparisons(orderId: string, exceptDocumentId?: string): Promise<number> {
   const orgId = await requireOrgId();
+  const waiting = (await repo.listDocumentsOfOrder(orgId, orderId)).filter((d) =>
+    d.id !== exceptDocumentId &&
+    (d.documentStatus === 'received' || d.documentStatus === 'anomaly') &&
+    (d.verificationLimit === 'received_differs' || (d.openAnomalyTypes.received_mismatch ?? 0) > 0));
+  let done = 0;
+  for (const d of waiting) {
+    try {
+      await matchDocumentToOrder(d.id, undefined, { cascade: false });
+      done++;
+    } catch { /* il documento resta com'era: si riprova dalla sua pagina */ }
+  }
+  return done;
+}
+
+export async function matchDocumentToOrder(documentId: string, purchaseOrderId?: string, opts: { cascade?: boolean } = {}): Promise<MatchOutcome> {
+  const orgId = await requireWriterOrg('confrontare un documento con l\'ordine');
   const doc = await repo.getDocumentById(documentId);
   if (doc.organizationId !== orgId) throw new NotFoundError('Documento');
 
@@ -135,7 +297,7 @@ export async function matchDocumentToOrder(
   }
   const { data: orderLines, error } = await supabase
     .from('order_line_items')
-    .select('id, ingredient_product_id, quantity_ordered, unit_price_snapshot, ingredient_products(name)')
+    .select('id, ingredient_product_id, quantity_ordered, quantity_received, unit, unit_price_snapshot, ingredient_products(name)')
     .eq('purchase_order_id', targetOrderId)
     .returns<OrderLineRow[]>();
   if (error) throw mapSupabaseError(error);
@@ -143,114 +305,45 @@ export async function matchDocumentToOrder(
     throw new BusinessRuleError('L\'ordine selezionato non ha righe.');
   }
 
+  const unitOf = new Map(orderLines.map((o) => [o.id, o.unit]));
+  const [others, receipts] = await Promise.all([
+    repo.listOtherDocumented(orgId, targetOrderId, doc.documentType, documentId),
+    repo.listReceiptsOfDocument(documentId),
+  ]);
+  const own = receipts.filter((r) => r.status !== 'cancelled' && r.purchaseOrderId === targetOrderId);
+  const posted = await repo.listPostedOnReceipts(own.map((r) => r.id));
+
+  const result = compareDocument({
+    documentType: doc.documentType,
+    coverage: doc.readingCoverage,
+    totalAmount: doc.totalAmount,
+    lines: doc.lines.map((l) => ({
+      id: l.id, orderLineItemId: l.orderLineItemId, ingredientProductId: l.ingredientProductId, description: l.description,
+      quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, source: l.source,
+    })),
+    orderLines: orderLines.map((o) => ({
+      id: o.id, ingredientProductId: o.ingredient_product_id, name: o.ingredient_products?.name ?? null,
+      ordered: Number(o.quantity_ordered), unit: o.unit,
+      unitPrice: o.unit_price_snapshot !== null ? Number(o.unit_price_snapshot) : null,
+      received: Number(o.quantity_received ?? 0),
+    })),
+    otherDocumented: sumInOrderUnit(others, unitOf),
+    receivedOnOwnReceipt: posted.length > 0 ? sumInOrderUnit(posted, unitOf) : null,
+  });
+
   // Reset anomalie aperte precedenti (re-matching idempotente).
   await repo.deleteAnomalies(documentId);
-
-  const anomalies: { anomalyType: AnomalyType; description: string; expectedValue: string | null; actualValue: string | null }[] = [];
   const now = new Date().toISOString();
-  const matchedOrderLineIds = new Set<string>();
-
-  for (const line of doc.lines) {
-    // Match in ordine di affidabilità: 1) order_line_item_id esplicito,
-    // 2) ingrediente, 3) fallback per nome normalizzato — necessario per le
-    // righe caricate dal fornitore, che non conoscono gli ID del cliente
-    // (BUG-03: senza fallback ogni riga risultava "non ordinata"+"mancante").
-    const lineName = normalizeName(line.description);
-    const target =
-      (line.orderLineItemId && orderLines.find((o) => o.id === line.orderLineItemId)) ||
-      (line.ingredientProductId &&
-        orderLines.find(
-          (o) => o.ingredient_product_id === line.ingredientProductId && !matchedOrderLineIds.has(o.id),
-        )) ||
-      (lineName !== '' &&
-        orderLines.find(
-          (o) => normalizeName(o.ingredient_products?.name) === lineName && !matchedOrderLineIds.has(o.id),
-        )) ||
-      null;
-
-    if (!target) {
-      anomalies.push({
-        anomalyType: 'extra_item',
-        description: `"${line.description}" non corrisponde ad alcuna riga dell'ordine.`,
-        expectedValue: null,
-        actualValue: `${line.quantity} ${line.unit}`,
-      });
-      await repo.patchLineMatch(line.id, {
-        orderLineItemId: null,
-        ingredientProductId: line.ingredientProductId,
-        quantityVariance: null,
-        priceVariance: null,
-        matchedAt: null,
-      });
-      continue;
-    }
-
-    matchedOrderLineIds.add(target.id);
-    const ordered = Number(target.quantity_ordered);
-    const orderedPrice = target.unit_price_snapshot !== null ? Number(target.unit_price_snapshot) : null;
-
-    const qtyVariance = Math.round((line.quantity - ordered) * 10000) / 10000;
-    const priceVariance =
-      line.unitPrice !== null && orderedPrice !== null
-        ? Math.round((line.unitPrice - orderedPrice) * 10000) / 10000
-        : null;
-
-    if (Math.abs(qtyVariance) > QTY_EPSILON) {
-      anomalies.push({
-        anomalyType: 'quantity_mismatch',
-        description: `${line.description}: quantità documento diversa dall'ordinato.`,
-        expectedValue: `${ordered} ${line.unit}`,
-        actualValue: `${line.quantity} ${line.unit}`,
-      });
-    }
-    if (priceVariance !== null && orderedPrice !== null && Math.abs(priceVariance) > priceThreshold(orderedPrice)) {
-      const pct = orderedPrice > 0 ? Math.round((priceVariance / orderedPrice) * 1000) / 10 : null;
-      anomalies.push({
-        anomalyType: 'price_mismatch',
-        description: `${line.description}: prezzo documento diverso dallo snapshot ordine${pct !== null ? ` (${pct > 0 ? '+' : ''}${pct}%)` : ''}.`,
-        expectedValue: `€${orderedPrice.toFixed(4)}`,
-        actualValue: `€${line.unitPrice!.toFixed(4)}`,
-      });
-    }
-
-    await repo.patchLineMatch(line.id, {
-      orderLineItemId: target.id,
-      ingredientProductId: target.ingredient_product_id,
-      quantityVariance: qtyVariance,
-      priceVariance,
-      matchedAt: now,
+  for (const l of result.lines) {
+    await repo.patchLineMatch(l.lineId, {
+      orderLineItemId: l.orderLineItemId,
+      ingredientProductId: l.ingredientProductId,
+      quantityVariance: l.quantityVariance,
+      priceVariance: l.priceVariance,
+      matchedAt: l.matched ? now : null,
     });
   }
-
-  // Righe ordine senza corrispondenza nel documento
-  for (const o of orderLines) {
-    if (!matchedOrderLineIds.has(o.id)) {
-      anomalies.push({
-        anomalyType: 'missing_item',
-        description: `"${o.ingredient_products?.name ?? 'Riga ordine'}" ordinato ma assente dal documento.`,
-        expectedValue: `${Number(o.quantity_ordered)}`,
-        actualValue: null,
-      });
-    }
-  }
-
-  // Coerenza totale documento vs somma righe documento
-  if (doc.totalAmount !== null) {
-    const linesTotal = doc.lines.reduce(
-      (s, l) => s + (l.unitPrice !== null ? l.quantity * l.unitPrice : 0),
-      0,
-    );
-    if (doc.lines.every((l) => l.unitPrice !== null) && Math.abs(linesTotal - doc.totalAmount) > 0.01) {
-      anomalies.push({
-        anomalyType: 'total_mismatch',
-        description: 'Il totale dichiarato non coincide con la somma delle righe.',
-        expectedValue: `€${linesTotal.toFixed(2)}`,
-        actualValue: `€${doc.totalAmount.toFixed(2)}`,
-      });
-    }
-  }
-
-  await repo.insertAnomalies(documentId, anomalies);
+  await repo.insertAnomalies(documentId, result.anomalies);
 
   // Backfill fornitore: i documenti caricati dal fornitore possono nascere
   // senza supplier_id (anagrafica cliente non ancora creata al momento
@@ -266,12 +359,15 @@ export async function matchDocumentToOrder(
     supplierIdPatch = poSupplier?.supplier_id ?? undefined;
   }
 
-  const status = anomalies.length === 0 ? 'matched' : 'anomaly';
+  // «Verificato» solo senza differenze E con una fonte che lo permette. Senza
+  // differenze ma con righe copiate dall'ordine o lettura parziale il documento
+  // resta «da controllare»: il confronto non ha verificato nulla di nuovo.
   await repo.patchDocument(documentId, {
-    status,
+    status: result.status === 'matched' ? 'matched' : result.status === 'anomaly' ? 'anomaly' : 'received',
     purchaseOrderId: targetOrderId,
     supplierId: supplierIdPatch,
-    matchedAt: status === 'matched' ? now : null,
+    matchedAt: result.status === 'matched' ? now : null,
+    comparison: { comparedAt: now, limit: result.limit, notes: result.notes, figures: result.figures },
   });
 
   // ADR 007 (069, decisione 2): la fattura verificata senza anomalie NON scrive
@@ -280,12 +376,46 @@ export async function matchDocumentToOrder(
   // applyInvoicePrices registra gli eventi `invoice`. Qui si conta solo la proposta
   // (il beneficio della verifica resta visibile: P1-F).
   let pricesToApply = 0;
-  if (status === 'matched' && doc.documentType === 'invoice') {
+  if (result.status === 'matched' && doc.documentType === 'invoice') {
     const proposal = await getInvoicePriceProposal(documentId).catch(() => null);
     pricesToApply = proposal?.toApply ?? 0;
   }
 
-  return { status, anomaliesCount: anomalies.length, pricesToApply };
+  // Questo documento cambia il «documentato» dell'ordine: gli altri che
+  // aspettavano il ricevuto vanno riguardati (una volta, senza ricorsione).
+  if (opts.cascade !== false) await refreshOrderComparisons(targetOrderId, documentId).catch(() => 0);
+
+  return { status: result.status, anomaliesCount: result.anomalies.length, pricesToApply, limit: result.limit, notes: result.notes };
+}
+
+/**
+ * L'operatore dichiara di aver controllato sul documento le righe che erano
+ * state copiate dall'ordine: da quel momento sono una sua dichiarazione, e il
+ * confronto si rifà. È l'unico modo in cui un documento precompilato dall'ordine
+ * può diventare «verificato».
+ */
+export async function confirmCopiedLines(documentId: string): Promise<MatchOutcome | null> {
+  const orgId = await requireWriterOrg('confermare le righe di un documento');
+  const doc = await repo.getDocumentById(documentId);
+  if (doc.organizationId !== orgId) throw new NotFoundError('Documento');
+  if (doc.documentStatus === 'archived') throw new BusinessRuleError('Il documento è archiviato.');
+  const changed = await repo.markCopiedLinesChecked(documentId);
+  if (changed === 0) throw new BusinessRuleError('Questo documento non ha righe copiate dall\'ordine da controllare.');
+  return doc.purchaseOrderId || doc.marketplaceOrderId ? matchDocumentToOrder(documentId) : null;
+}
+
+/** Collegamenti di un documento: i ricevimenti che ne sono nati. */
+export async function getDocumentLinks(documentId: string): Promise<{ receipts: repo.DocumentReceiptLink[] }> {
+  const orgId = await requireOrgId();
+  const doc = await repo.getDocumentById(documentId);
+  if (doc.organizationId !== orgId) throw new NotFoundError('Documento');
+  return { receipts: await repo.listReceiptsOfDocument(documentId) };
+}
+
+/** Documenti collegati a un ordine d'acquisto (scheda dell'ordine). */
+export async function listDocumentsForOrder(orderId: string): Promise<DocumentListItem[]> {
+  const orgId = await requireOrgId();
+  return repo.listDocumentsOfOrder(orgId, z.string().uuid().parse(orderId));
 }
 
 // ---------------------------------------------------------------------------
@@ -295,16 +425,19 @@ export async function matchDocumentToOrder(
 export async function getInvoicePriceProposal(documentId: string): Promise<InvoicePriceProposal> {
   const doc = await getDocument(documentId);
   if (!isPriceProposalEligible(doc.documentType, doc.documentStatus)) {
-    return { eligible: false, rows: [], toApply: 0 };
+    return { eligible: false, rows: [], toApply: 0, late: 0 };
   }
   const ingredientIds = [...new Set(doc.lines.map((l) => l.ingredientProductId).filter((x): x is string => !!x))];
-  const [heads, applied] = await Promise.all([
+  const [heads, applied, headDates] = await Promise.all([
     getPriceHeads(ingredientIds),
     listAppliedInvoiceLines(doc.lines.map((l) => l.id)),
+    getPriceHeadDates(ingredientIds),
   ]);
   return proposeInvoicePrices({
     documentType: doc.documentType,
     documentStatus: doc.documentStatus,
+    documentDate: doc.documentDate,
+    headDates,
     lines: doc.lines.map((l) => ({
       id: l.id, ingredientProductId: l.ingredientProductId, description: l.description,
       unitPrice: l.unitPrice === null ? null : Number(l.unitPrice), unit: l.unit,
@@ -319,6 +452,8 @@ export async function getInvoicePriceProposal(documentId: string): Promise<Invoi
 export interface ApplyInvoicePricesResult {
   applied: number;
   failed: { lineId: string; name: string; reason: string }[];
+  /** 091 — righe non applicate perché la fattura è più vecchia del prezzo corrente. */
+  late: { lineId: string; name: string; currentPriceDate: string }[];
 }
 
 /**
@@ -326,14 +461,22 @@ export interface ApplyInvoicePricesResult {
  * Ogni riga è un evento indipendente e idempotente (la RPC restituisce lo
  * stesso evento per una riga già applicata): un errore a metà si ritenta.
  */
-export async function applyInvoicePrices(documentId: string, rawLineIds?: unknown): Promise<ApplyInvoicePricesResult> {
+export async function applyInvoicePrices(
+  documentId: string, rawLineIds?: unknown, opts: { allowLate?: boolean } = {},
+): Promise<ApplyInvoicePricesResult> {
   const only = rawLineIds === undefined ? null : new Set(z.array(z.string().uuid()).max(500).parse(rawLineIds));
   const proposal = await getInvoicePriceProposal(documentId);
   if (!proposal.eligible) {
     throw new BusinessRuleError('I prezzi si applicano solo da una fattura verificata.');
   }
-  const rows = proposal.rows.filter((r) => r.status === 'apply' && (only === null || only.has(r.lineId)));
-  const result: ApplyInvoicePricesResult = { applied: 0, failed: [] };
+  // Regola temporale (091): una fattura più vecchia del prezzo corrente non lo
+  // cambia. Si applica solo su richiesta esplicita, riga per riga.
+  const wanted = proposal.rows.filter((r) => only === null || only.has(r.lineId));
+  const rows = wanted.filter((r) => r.status === 'apply' || (opts.allowLate === true && r.status === 'late'));
+  const result: ApplyInvoicePricesResult = {
+    applied: 0, failed: [],
+    late: opts.allowLate ? [] : wanted.filter((r) => r.status === 'late').map((r) => ({ lineId: r.lineId, name: r.ingredientName, currentPriceDate: r.currentPriceDate ?? '' })),
+  };
   for (const r of rows) {
     try {
       await recordIngredientPrice({
@@ -342,6 +485,7 @@ export async function applyInvoicePrices(documentId: string, rawLineIds?: unknow
         unit: r.invoiceUnit,
         source: 'invoice',
         sourceId: r.lineId,
+        allowLate: r.status === 'late',
       });
       result.applied++;
     } catch (err) {
@@ -356,7 +500,7 @@ export async function applyInvoicePrices(documentId: string, rawLineIds?: unknow
 // ---------------------------------------------------------------------------
 
 export async function resolveAnomaly(raw: unknown): Promise<void> {
-  await requireOrgId();
+  await requireWriterOrg('chiudere un\'anomalia');
   const { anomalyId } = resolveAnomalySchema.parse(raw);
 
   const supabase = await createClient();
@@ -365,15 +509,18 @@ export async function resolveAnomaly(raw: unknown): Promise<void> {
 
   const documentId = await repo.resolveAnomaly(anomalyId, user.id);
 
-  // Ultima anomalia risolta -> il documento diventa verificato.
+  // Ultima anomalia risolta -> il documento diventa verificato, a meno che la
+  // fonte non lo permetta (righe copiate dall'ordine, lettura parziale: 091).
   const open = await repo.countOpenAnomalies(documentId);
   if (open === 0) {
-    await repo.patchDocument(documentId, { status: 'matched', matchedAt: new Date().toISOString() });
+    const doc = await repo.getDocumentById(documentId);
+    if (doc.comparison?.limit) await repo.patchDocument(documentId, { status: 'received', matchedAt: null });
+    else await repo.patchDocument(documentId, { status: 'matched', matchedAt: new Date().toISOString() });
   }
 }
 
 export async function archiveDocument(id: string): Promise<void> {
-  const orgId = await requireOrgId();
+  const orgId = await requireWriterOrg('archiviare un documento');
   const doc = await repo.getDocumentById(id);
   if (doc.organizationId !== orgId) throw new NotFoundError('Documento');
   await repo.patchDocument(id, { status: 'archived' });
@@ -466,6 +613,9 @@ export async function supplierUploadDocument(raw: unknown): Promise<string> {
         quantity:            Number(l.quantity),
         unit:                l.unit,
         unitPrice:           l.unit_price_snapshot !== null ? Number(l.unit_price_snapshot) : null,
+        // 091: sono lo snapshot dell'ordine, non una lettura del documento. Il
+        // confronto non può dichiararle verificate finché il cliente non le controlla.
+        source:              'order_copy' as const,
       };
     }),
   );

@@ -21,7 +21,8 @@ export interface DocLinePrefill {
   unitPrice: string;
 }
 
-interface LineRow extends DocLinePrefill { key: number }
+/** `copied` = riga precompilata dall'ordine e non toccata: non è una lettura del documento (091). */
+interface LineRow extends DocLinePrefill { key: number; copied: boolean }
 
 let keyCounter = 0;
 const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary bg-surface-2';
@@ -29,7 +30,7 @@ const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 
 const EMPTY_LINE = (): LineRow => ({
   key: ++keyCounter, orderLineItemId: null, ingredientProductId: null,
-  description: '', quantity: '', unit: 'kg', unitPrice: '',
+  description: '', quantity: '', unit: 'kg', unitPrice: '', copied: false,
 });
 
 export function NewDocumentForm({
@@ -48,12 +49,20 @@ export function NewDocumentForm({
   const [state, formAction] = useActionState(createDocumentAction, IDLE_STATE);
   const [rows, setRows] = useState<LineRow[]>(
     prefillLines && prefillLines.length > 0
-      ? prefillLines.map((l) => ({ ...l, key: ++keyCounter }))
+      ? prefillLines.map((l) => ({ ...l, key: ++keyCounter, copied: true }))
       : [EMPTY_LINE()],
   );
+  // «Ho controllato le righe sul documento»: le righe precompilate diventano una dichiarazione dell'operatore.
+  const [checked, setChecked] = useState(false);
+  // Valori dell'ultimo invio: dopo un errore il form riparte da lì, non da vuoto.
+  const [last, setLast] = useState<Record<string, string>>({});
+  const copiedRows = rows.filter((r) => r.copied).length;
+  const twinId = state.status === 'error' ? state.fieldErrors?.sameAs?.[0] ?? null : null;
 
   function updateRow(key: number, field: keyof DocLinePrefill, value: string) {
-    setRows((p) => p.map((r) => (r.key === key ? { ...r, [field]: value } : r)));
+    // Toccare quantità, unità o prezzo significa averli scritti dal documento: la riga non è più una copia.
+    const edits = field === 'quantity' || field === 'unit' || field === 'unitPrice';
+    setRows((p) => p.map((r) => (r.key === key ? { ...r, [field]: value, copied: edits ? false : r.copied } : r)));
   }
 
   function handleSubmit(formData: FormData) {
@@ -64,7 +73,11 @@ export function NewDocumentForm({
       quantity:            r.quantity,
       unit:                r.unit,
       unitPrice:           r.unitPrice,
+      source:              r.copied && !checked ? 'order_copy' : 'operator',
     }))));
+    const kept: Record<string, string> = {};
+    for (const [k, v] of formData.entries()) if (typeof v === 'string' && k !== 'lines') kept[k] = v;
+    setLast(kept);
     formAction(formData);
   }
 
@@ -82,16 +95,35 @@ export function NewDocumentForm({
 
       <form action={handleSubmit} className="space-y-6">
         {state.status === 'error' && (
-          <div className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
+          <div className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger" role="alert" data-testid="document-form-error">
             {state.error}
           </div>
+        )}
+        {twinId && (
+          // 091: stessa identità di un documento già in archivio. Serve una scelta esplicita, mai un doppione silenzioso.
+          <fieldset className="rounded-2xl border border-border bg-surface-2 p-4 space-y-2" data-testid="document-twin-choice">
+            <legend className="px-1 text-sm font-semibold text-ink">Che cos&apos;è questo documento?</legend>
+            <p className="text-xs text-ink-muted">
+              <Link href={`/documents/${twinId}`} target="_blank" className="font-semibold text-primary hover:underline">Apri quello già in archivio ↗</Link>
+              {' '}per controllare. Se è lo stesso documento, non serve registrarlo di nuovo.
+            </p>
+            <label className="flex min-h-[44px] items-center gap-3 text-sm text-ink">
+              <input type="radio" name="sameAs" value="correction" required className="h-5 w-5" />
+              È una correzione di quel documento
+            </label>
+            <label className="flex min-h-[44px] items-center gap-3 text-sm text-ink">
+              <input type="radio" name="sameAs" value="distinct" required className="h-5 w-5" />
+              È un documento diverso con lo stesso numero
+            </label>
+            <p className="text-xs text-ink-muted">Se avevi allegato un file, selezionalo di nuovo prima di registrare.</p>
+          </fieldset>
         )}
 
         <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label htmlFor="document-documentType" className={labelClass}>Tipo documento <span className="text-danger">*</span></label>
-              <select id="document-documentType" name="documentType" required defaultValue="invoice" className={fieldClass}>
+              <select id="document-documentType" name="documentType" required defaultValue={last.documentType ?? 'invoice'} className={fieldClass}>
                 <option value="delivery_note">DDT (documento di trasporto)</option>
                 <option value="invoice">Fattura</option>
                 <option value="order_confirmation">Conferma ordine</option>
@@ -100,21 +132,21 @@ export function NewDocumentForm({
             </div>
             <div>
               <label htmlFor="document-documentNumber" className={labelClass}>Numero documento</label>
-              <input id="document-documentNumber" name="documentNumber" type="text" maxLength={100} placeholder="es. FT-2026/041" className={fieldClass} />
+              <input id="document-documentNumber" name="documentNumber" type="text" maxLength={100} placeholder="es. FT-2026/041" defaultValue={last.documentNumber ?? ''} className={fieldClass} />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label htmlFor="document-supplierId" className={labelClass}>Fornitore <span className="text-danger">*</span></label>
-              <select id="document-supplierId" name="supplierId" required defaultValue={prefillSupplierId ?? ''} className={fieldClass}>
+              <select id="document-supplierId" name="supplierId" required defaultValue={last.supplierId ?? prefillSupplierId ?? ''} className={fieldClass}>
                 <option value="">Seleziona…</option>
                 {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>
             <div>
               <label htmlFor="document-purchaseOrderId" className={labelClass}>Ordine collegato</label>
-              <select id="document-purchaseOrderId" name="purchaseOrderId" defaultValue={prefillOrderId ?? ''} className={fieldClass}>
+              <select id="document-purchaseOrderId" name="purchaseOrderId" defaultValue={last.purchaseOrderId ?? prefillOrderId ?? ''} className={fieldClass}>
                 <option value="">Nessuno (lo associ dopo)</option>
                 {orders.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
               </select>
@@ -124,21 +156,21 @@ export function NewDocumentForm({
           <div className="grid grid-cols-3 gap-4">
             <div>
               <label htmlFor="document-documentDate" className={labelClass}>Data documento <span className="text-danger">*</span></label>
-              <input id="document-documentDate" name="documentDate" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} className={fieldClass} />
+              <input id="document-documentDate" name="documentDate" type="date" required defaultValue={last.documentDate ?? new Date().toISOString().slice(0, 10)} className={fieldClass} />
             </div>
             <div>
               <label htmlFor="document-dueDate" className={labelClass}>Scadenza pagamento</label>
-              <input id="document-dueDate" name="dueDate" type="date" className={fieldClass} />
+              <input id="document-dueDate" name="dueDate" type="date" defaultValue={last.dueDate ?? ''} className={fieldClass} />
             </div>
             <div>
               <label htmlFor="document-totalAmount" className={labelClass}>Totale documento (€)</label>
-              <input id="document-totalAmount" name="totalAmount" type="number" step="0.01" min={0} placeholder="0,00" className={fieldClass} />
+              <input id="document-totalAmount" name="totalAmount" type="number" step="0.01" min={0} placeholder="0,00" defaultValue={last.totalAmount ?? ''} className={fieldClass} />
             </div>
           </div>
 
           <div>
             <label htmlFor="document-notes" className={labelClass}>Note</label>
-            <textarea id="document-notes" name="notes" rows={2} maxLength={2000} className={`${fieldClass} resize-none`} />
+            <textarea id="document-notes" name="notes" rows={2} maxLength={2000} defaultValue={last.notes ?? ''} className={`${fieldClass} resize-none`} />
           </div>
 
           <div>
@@ -170,10 +202,19 @@ export function NewDocumentForm({
             </button>
           </div>
           {prefillLines && prefillLines.length > 0 && (
-            <p className="text-xs text-ink-muted mb-3 bg-bg rounded-xl p-3">
-              Righe precompilate dall'ordine: correggi quantità e prezzi con i valori
-              REALI del documento — le differenze verranno rilevate come anomalie.
-            </p>
+            <div className="mb-3 bg-bg rounded-xl p-3 space-y-2" data-testid="document-copied-lines" data-copied={copiedRows}>
+              <p className="text-xs text-ink-muted">
+                Righe precompilate dall&apos;ordine: correggi quantità e prezzi con i valori
+                REALI del documento — le differenze verranno rilevate come anomalie.
+                {copiedRows > 0 && ' Una riga lasciata com\'è resta una copia dell\'ordine: da sola non verifica nulla.'}
+              </p>
+              {copiedRows > 0 && (
+                <label className="flex min-h-[44px] items-center gap-3 text-sm text-ink">
+                  <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} className="h-5 w-5" data-testid="document-lines-checked" />
+                  Ho controllato le righe sul documento: quantità e prezzi sono quelli scritti lì
+                </label>
+              )}
+            </div>
           )}
 
           <div className="space-y-3">
@@ -201,7 +242,7 @@ export function NewDocumentForm({
                   {['g','kg','ml','l','pz','bustina','foglio'].map((u) => <option key={u} value={u}>{u}</option>)}
                 </select>
                 <input
-                  type="number" step="0.0001" min="0" placeholder="€/u"
+                  type="number" step="any" min="0" placeholder="€/u"
                   value={row.unitPrice}
                   onChange={(e) => updateRow(row.key, 'unitPrice', e.target.value)}
                   className="col-span-1 rounded-xl border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"

@@ -78,9 +78,15 @@ test('P1 · navigazione: Analytics nella Console, nessuna voce Vendite o Scarica
   await expect(service.getByRole('link', { name: 'Ricette e anagrafiche' })).toHaveAttribute('href', '/recipes');
   await service.locator('summary').click();
   for (const gone of ['Vendite', 'Scarica per ricetta']) await expect(page.getByRole('link', { name: gone, exact: true })).toHaveCount(0);
-  for (const [label, href] of [['Produzione', '/production'], ['Documenti', '/documents'], ['Ricevimenti', '/receipts']] as const) {
-    await expect(service.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href);
+  // R3: documenti e ricevimenti sono viste di «Magazzino» (una voce sola nel menu).
+  for (const [label, href] of [['Produzione', '/production'], ['Magazzino', '/inventory']] as const) {
+    await expect(service.getByRole('link', { name: label }).first()).toHaveAttribute('href', href);
   }
+  await page.goto('/inventory');
+  for (const [key, href] of [['documenti', '/documents'], ['ricevimenti', '/receipts']] as const) {
+    await expect(page.getByTestId(`warehouse-tab-${key}`)).toHaveAttribute('href', href);
+  }
+  await page.goto('/dashboard');
   await primary.getByRole('link', { name: 'Analytics' }).click();
   await expect(page).toHaveURL(/\/analytics$/);
   await expect(page.getByRole('navigation', { name: 'Percorso' }).getByRole('listitem')).toHaveText(['Console', 'Analytics']);
@@ -197,8 +203,13 @@ test('P4 · grafico per giorno sull\'intero periodo: 60 scontrini, annulli, gior
   await snap(page, 'R2-analytics-vendite-1440');
 
   // Tastiera: la barra è un collegamento, Invio apre il giorno.
-  await bar(YESTERDAY).focus();
-  await expect(bar(YESTERDAY)).toBeFocused();
+  // Lo screenshot a pagina intera qui sopra ridimensiona la finestra e la ripristina: un focus
+  // dato in quell'istante può andare perso (non è un comportamento dell'app). Si ridà il focus
+  // finché resta; l'asserzione è la stessa: la barra prende il focus e Invio apre il giorno.
+  await expect(async () => {
+    await bar(YESTERDAY).focus();
+    await expect(bar(YESTERDAY)).toBeFocused({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp(`periodo=7g&giorno=${YESTERDAY}#giorno$`));
   const detail = page.getByTestId('sales-day-detail');
@@ -265,7 +276,12 @@ test('P6 · telefono e tablet: grafico leggibile, tabella equivalente, nessuno s
       targets.filter((el) => el.getBoundingClientRect().height < 44).map((el) => el.textContent?.trim()));
     expect(small, `${width}px`).toEqual([]);
     // Su telefono il grafico scorre dentro il suo riquadro e parte dai giorni più recenti.
-    if (width === 375) await expect(section.locator(`[data-testid="sales-bar"][data-day="${TODAY}"]`)).toBeInViewport({ ratio: 0.5 });
+    // La pagina è scesa alla tabella appena aperta: si riporta in vista il RIQUADRO del grafico
+    // (scorrimento verticale della pagina), senza toccare lo scorrimento interno che si verifica.
+    if (width === 375) {
+      await section.getByRole('group', { name: /per giorno/ }).scrollIntoViewIfNeeded();
+      await expect(section.locator(`[data-testid="sales-bar"][data-day="${TODAY}"]`)).toBeInViewport({ ratio: 0.5 });
+    }
     await snap(page, `R2-analytics-vendite-${width}`);
     await page.goto(`/analytics?periodo=7g&giorno=${YESTERDAY}`);
     await expect(page.getByTestId('sales-day-detail')).toBeVisible();

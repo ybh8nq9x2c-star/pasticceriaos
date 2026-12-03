@@ -16,7 +16,13 @@ import { sectionSource, settleSources } from '@/lib/source-status';
 import { orderChannel } from '@/lib/supplier-channel';
 import { formatCurrency, IDLE_STATE, UNIT_SHORT } from '@/lib/utils';
 import { getSupplierWithChannel } from '@/modules/catalog/service';
+import { DocumentFactTag } from '@/components/documents/DocumentFactTag';
+import { documentCause } from '@/modules/documents/cause';
+import { listDocumentsForOrder } from '@/modules/documents/service';
+import { DOCUMENT_TYPE_LABELS } from '@/modules/documents/types';
 import { openReceiptForOrderAction } from '@/modules/goods-receipts/actions';
+import { listReceipts } from '@/modules/goods-receipts/service';
+import { RECEIPT_STATUS_LABELS } from '@/modules/goods-receipts/types';
 import { getBatchesForOrder } from '@/modules/inventory/service';
 import { cancelOrderAction, changeOrderStatusAction } from '@/modules/ordering/actions';
 import { orderBatchRemainder, orderRemainder } from '@/modules/ordering/detail-quantities';
@@ -83,9 +89,14 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     history: getOrderHistory(order.id),
     batches: hasGoods ? getBatchesForOrder(order.id) : Promise.resolve(null),
     supplier: checksChannel ? getSupplierWithChannel(order.supplierId, { reportReadFailure: true }) : Promise.resolve(null),
-  }, { history: 'storico dell’ordine', batches: 'lotti e scadenze', supplier: 'canale del fornitore' });
+    // R3: l'ordine mostra i SUOI ricevimenti e documenti (una bozza non ne ha).
+    receipts: isDraft ? Promise.resolve([]) : listReceipts({ purchaseOrderId: order.id }),
+    documents: isDraft ? Promise.resolve([]) : listDocumentsForOrder(order.id),
+  }, { history: 'storico dell’ordine', batches: 'lotti e scadenze', supplier: 'canale del fornitore', receipts: 'ricevimenti dell’ordine', documents: 'documenti dell’ordine' });
 
   const { history, batches, supplier } = values;
+  const orderReceipts = (values.receipts ?? []).filter((r) => r.status !== 'cancelled');
+  const orderDocuments = values.documents ?? [];
   const lotRemainder = hasGoods && batches ? orderBatchRemainder(order.lineItems, batches, status) : null;
   const { openLines, amounts } = orderRemainder(isPartial ? order.lineItems : []);
   const residual = [...amounts].map(([unit, quantity]) => `${formatQuantity(quantity)} ${UNIT_SHORT[unit]}`).join(' e ');
@@ -241,6 +252,68 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           </div>
         </div>
       </section>
+
+      {!isDraft && (
+        <section aria-labelledby="order-collegati" data-testid="order-block-collegati" className="space-y-3">
+          <h2 id="order-collegati" className="text-xl font-semibold text-ink">Ricevimenti e documenti</h2>
+          <p className="text-xs text-ink-muted">Ciò che è arrivato e ciò che il fornitore ha dichiarato per quest’ordine</p>
+          <SourceStamp section="collegati-ordine" retryHref={retryHref} source={sectionSource([reads.receipts, reads.documents])} />
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="rounded-2xl border border-border bg-surface-2 p-4" data-testid="order-receipts">
+              <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-muted">Ricevimenti</h3>
+              {!reads.receipts.ok ? (
+                <p className="mt-2 text-sm text-warning-strong">Dato non disponibile</p>
+              ) : orderReceipts.length === 0 ? (
+                <p className="mt-2 text-sm text-ink-muted">Nessun ricevimento: la merce non è ancora stata registrata.</p>
+              ) : (
+                <ul className="mt-1 divide-y divide-divider">
+                  {orderReceipts.map((r) => (
+                    <li key={r.id}>
+                      <Link href={`/receipts/${r.id}`} data-testid="order-receipt-link"
+                        className="flex min-h-[44px] items-center justify-between gap-3 py-2 text-sm hover:underline">
+                        <span className="min-w-0">
+                          <span className="font-semibold text-ink">{RECEIPT_STATUS_LABELS[r.status]}</span>
+                          <span className="ml-2 text-xs text-ink-muted">
+                            {dateLabel((r.completedAt ?? r.createdAt).slice(0, 10))}{r.ddtNumber ? ` · DDT ${r.ddtNumber}` : ''}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-xs text-ink-muted tnum">{r.receivedCount}/{r.linesCount} righe</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="rounded-2xl border border-border bg-surface-2 p-4" data-testid="order-documents">
+              <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-muted">Documenti</h3>
+              {!reads.documents.ok ? (
+                <p className="mt-2 text-sm text-warning-strong">Dato non disponibile</p>
+              ) : orderDocuments.length === 0 ? (
+                <p className="mt-2 text-sm text-ink-muted">Nessun DDT o fattura collegati a quest’ordine.</p>
+              ) : (
+                <ul className="mt-1 divide-y divide-divider">
+                  {orderDocuments.map((d) => {
+                    const cause = documentCause(d);
+                    return (
+                      <li key={d.id}>
+                        <Link href={`/documents/${d.id}`} data-testid="order-document-link"
+                          className="flex min-h-[44px] items-start justify-between gap-3 py-2 text-sm hover:underline">
+                          <span className="min-w-0">
+                            <span className="font-semibold text-ink">{DOCUMENT_TYPE_LABELS[d.documentType]}{d.documentNumber ? ` ${d.documentNumber}` : ''}</span>
+                            <span className="ml-2 text-xs text-ink-muted">{dateLabel(d.documentDate)}</span>
+                            {cause && <span className="block text-xs text-warning-strong">{cause}</span>}
+                          </span>
+                          <DocumentFactTag status={d.documentStatus} openAnomalies={d.openAnomalies} size="sm" align="end" className="shrink-0" />
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       <DetailDisclosure label="Dettaglio" testId="order-block-dettaglio">
         {isPartial && (

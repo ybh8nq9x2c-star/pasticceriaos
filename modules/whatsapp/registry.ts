@@ -31,7 +31,7 @@ const LIST: Action[] = [
   production.planView, production.requirements, production.planSet, production.quickProduce, production.planComplete, production.applyTemplate,
   orders.status, orders.draftCreate, orders.send, orders.cancel, placeShared,
   receipts.query, receipts.record, receipts.recordWithoutOrder, receipts.receiveAll, receipts.open, receipts.openFromDocument,
-  documents.query, documents.archiveSource, documents.archiveExisting, documents.match, documents.resolveAnomaly,
+  documents.query, documents.archiveSource, documents.archiveExisting, documents.match, documents.resolveAnomaly, documents.applyPrices,
   inventory.stock, inventory.lowStock, inventory.expiring, inventory.count, inventory.waste,
   counter.remaining, counter.wasteFinished, counter.close, counter.sale, counter.today,
   bookings.query, bookings.create, bookings.setStatus,

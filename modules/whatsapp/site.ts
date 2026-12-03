@@ -97,7 +97,7 @@ async function sourceOf(proposal: repo.ProposalRow, eventId: string | null): Pro
   if (!event || event.link_id !== proposal.link_id || !event.media_id || !event.transcript) return null;
   const transcript = event.transcript as unknown as { text: string; issues?: SourceMedia['issues'] };
   return {
-    eventId: event.id, text: transcript.text, issues: transcript.issues ?? [],
+    eventId: event.id, text: transcript.text, issues: transcript.issues ?? [], sha256: event.media_sha256 ?? null,
     async file() { throw new BusinessRuleError('Il file originale è nella chat: questa operazione si conferma da lì.'); },
   };
 }

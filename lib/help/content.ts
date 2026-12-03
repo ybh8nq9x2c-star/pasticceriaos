@@ -119,6 +119,8 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
       { kind: 'system', lines: [
         'Al completamento la merce entra a magazzino materie prime; lotto e scadenza vengono registrati.',
         'Ricevere due volte NON raddoppia: il sistema conta solo la differenza non ancora registrata.',
+        'Lo stesso DDT caricato due volte (stessa foto, o la foto e poi il PDF) riporta al ricevimento di allora: non ne apre un secondo.',
+        'Ogni scansione conta una volta: due colli letti insieme sono due, lo stesso invio ripetuto dalla rete è uno.',
       ] },
       { kind: 'see', lines: [
         'Righe gialle "da collegare": manca il prodotto → scegli dal catalogo o crealo al volo.',
@@ -138,6 +140,7 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
       ] },
       { kind: 'links', pairs: [
         { label: 'Gestisci lotti e scadenze', href: '/help/scadenze' },
+        { label: 'Controlla DDT e fatture', href: '/help/documenti' },
         { label: 'Ordina le materie prime', href: '/help/ordini-fornitore' },
       ] },
     ],
@@ -289,6 +292,11 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
     title: 'Capire il magazzino',
     lede: 'Il magazzino è la somma dei movimenti, non un numero che si modifica. Ci sono due magazzini distinti: materie prime e prodotti finiti.',
     blocks: [
+      { kind: 'what', lines: [
+        'Nel menu c\'è una voce sola, "Magazzino". In alto le schede: Scorte, Ordini, Ricevimenti, Documenti, Movimenti.',
+        'Ogni scheda ricorda i filtri dell\'ultima volta: tornando da un\'altra ritrovi la stessa selezione.',
+        'Da un ordine arrivi ai suoi ricevimenti e documenti; da un documento al ricevimento, all\'ordine e alle differenze.',
+      ] },
       { kind: 'see', lines: [
         'Le giacenze sono mostrate a eccezioni: dove agire (sotto zero → conta; sotto soglia → ordina).',
         'La soglia minima è ciò che fa scattare gli avvisi: senza soglia, niente alert.',
@@ -303,6 +311,45 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
       { kind: 'links', pairs: [
         { label: 'Correggi lo stock', href: '/help/rettifica' },
         { label: 'Lotti e scadenze', href: '/help/scadenze' },
+        { label: 'Controlla DDT e fatture', href: '/help/documenti' },
+      ] },
+    ],
+  },
+
+  documents: {
+    id: 'documents',
+    title: 'Controlla DDT e fatture',
+    lede: 'Un documento si confronta con ciò che hai ordinato e con ciò che è entrato a magazzino. "Verificato" vuol dire che i tre coincidono, non che il documento è stato caricato.',
+    blocks: [
+      { kind: 'when', lines: ['Quando arriva un DDT o una fattura, o quando in Magazzino › Documenti c\'è qualcosa "da controllare".'] },
+      { kind: 'what', lines: [
+        'Carica il documento una volta: dal ricevimento, da Documenti, o mandando la foto in chat.',
+        'Apri il documento: per ogni riga vedi ordinato, ricevuto e documentato nella stessa unità.',
+        'Fattura verificata con prezzi diversi dai tuoi: vedi prima e dopo, e scegli quali applicare.',
+      ] },
+      { kind: 'system', lines: [
+        'Lo stesso file non crea un secondo documento. Stesso fornitore, numero e data da un altro file: ti chiede se è una correzione o un altro documento.',
+        'Le unità si convertono: 4000 g sono 4 kg. 5 g contro 5 kg è una differenza; kg contro pezzi non si confronta.',
+        'Un DDT sotto l\'ordinato è una consegna parziale, non un errore: il resto resta atteso. Più DDT e più fatture sullo stesso ordine si sommano.',
+        'Archiviare o confrontare un documento non muove il magazzino e non cambia i prezzi.',
+      ] },
+      { kind: 'see', lines: [
+        'Nell\'elenco, sotto ogni documento da controllare c\'è la causa: "prezzo diverso dall\'ordine su 3 righe", "righe copiate dall\'ordine".',
+        '"Non verificato" senza differenze: le righe sono copiate dall\'ordine, la foto era tagliata, oppure la merce non è ancora registrata.',
+      ] },
+      { kind: 'ifthen', pairs: [
+        { label: 'Righe copiate dall\'ordine → controllale sul foglio e premi "Ho controllato le righe"' },
+        { label: 'DDT caricato prima della merce → registra l\'arrivo: il confronto si aggiorna da solo' },
+        { label: 'Fattura più vecchia del prezzo che usi oggi → non lo cambia; se vuoi davvero quel prezzo lo applichi tu dal sito' },
+        { label: 'Foto tagliata → rimandala intera: una riga non letta non è una riga mancante' },
+      ] },
+      { kind: 'never', lines: [
+        'Non ricaricare un documento "per sicurezza": se è lo stesso, il sistema ti riporta a quello di prima.',
+        'Non chiudere un\'anomalia senza averla guardata: chiuderla non corregge quantità né prezzi.',
+      ] },
+      { kind: 'links', pairs: [
+        { label: 'Ricevi la consegna', href: '/help/ricevimenti' },
+        { label: 'Capire il magazzino', href: '/help/magazzino' },
       ] },
     ],
   },
@@ -370,7 +417,7 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
 
 export const HELP_SECTIONS: HelpSection[] = [
   { id: 'giornata', title: 'La giornata', articleIds: ['today', 'close-day'] },
-  { id: 'magazzino-flussi', title: 'Merce e magazzino', articleIds: ['receiving', 'inventory', 'stock-adjust', 'expiry'] },
+  { id: 'magazzino-flussi', title: 'Merce e magazzino', articleIds: ['receiving', 'documents', 'inventory', 'stock-adjust', 'expiry'] },
   { id: 'produzione', title: 'Produzione', articleIds: ['production'] },
   { id: 'commerciale', title: 'Vendite e clienti', articleIds: ['sales', 'customer-orders'] },
   { id: 'acquisti', title: 'Acquisti', articleIds: ['supplier-orders'] },
@@ -389,6 +436,7 @@ export const HELP_SLUGS: Record<string, string> = {
   'customer-orders': 'ordini-cliente',
   'supplier-orders': 'ordini-fornitore',
   inventory: 'magazzino',
+  documents: 'documenti',
   'close-day': 'chiusura',
   'fix-mistakes': 'correggi-errore',
   'alerts-colors': 'alert-colori',
@@ -423,6 +471,7 @@ const ROUTE_HELP: [prefix: string, articleId: string][] = [
   ['/analytics', 'sales'],
   ['/customers', 'customer-orders'],
   ['/orders', 'supplier-orders'],
+  ['/documents', 'documents'],
   ['/marketplace', 'supplier-orders'],
 ];
 

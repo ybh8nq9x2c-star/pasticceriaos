@@ -1,44 +1,74 @@
 // =============================================================================
 // app/(main)/documents/page.tsx
-// Documenti commerciali (DDT, fatture, conferme) — lista con stato matching.
+// Documenti commerciali (DDT, fatture, conferme) — vista «Documenti» dell'area
+// Magazzino. Ogni documento ancora da guardare dice PERCHÉ (modules/documents/
+// cause.ts) e porta al suo ordine. Filtri e ricerca stanno nell'indirizzo e
+// vengono ricordati per vista (lib/warehouse-views.ts).
 // =============================================================================
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { listDocuments } from '@/modules/documents/service';
-import { DOCUMENT_TYPE_LABELS } from '@/modules/documents/types';
+import { DOCUMENT_TYPE_LABELS, type DocumentListItem } from '@/modules/documents/types';
+import { documentCause } from '@/modules/documents/cause';
 import { DocumentFactTag } from '@/components/documents/DocumentFactTag';
+import { WarehouseTabs } from '@/components/warehouse/WarehouseTabs';
+import { filtersQuery } from '@/lib/warehouse-views';
 import { formatCurrency } from '@/lib/utils';
 import { PageHeader } from '@/components/ui/PageHeader';
-import type { DocumentStatus } from '@/lib/database.types';
+import type { DocumentStatus, DocumentType } from '@/lib/database.types';
 import { FACT_LABELS } from '@/lib/fact-state';
 
-export const metadata: Metadata = { title: 'Documenti' };
+export const metadata: Metadata = { title: 'Documenti · Magazzino' };
 
 function fmtDate(iso: string) {
   return new Date(iso + 'T00:00:00').toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+const STATUSES: readonly DocumentStatus[] = ['received', 'anomaly', 'matched', 'archived'];
+const TYPES: readonly DocumentType[] = ['delivery_note', 'invoice', 'order_confirmation', 'credit_note'];
+const norm = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+
+function matchesSearch(d: DocumentListItem, q: string): boolean {
+  const needle = norm(q);
+  return norm(d.documentNumber ?? '').includes(needle) || norm(d.supplierName ?? '').includes(needle) || norm(DOCUMENT_TYPE_LABELS[d.documentType]).includes(needle);
+}
+
 export default async function DocumentsPage(
   props: {
-    searchParams: Promise<{ stato?: string }>;
+    searchParams: Promise<{ stato?: string; tipo?: string; q?: string }>;
   }
 ) {
   const searchParams = await props.searchParams;
   const docs = await listDocuments();
-  const filter = searchParams.stato as DocumentStatus | undefined;
-  const filtered = filter ? docs.filter((d) => d.documentStatus === filter) : docs.filter((d) => d.documentStatus !== 'archived');
+  const filter = STATUSES.find((s) => s === searchParams.stato);
+  const type = TYPES.find((t) => t === searchParams.tipo);
+  const q = (searchParams.q ?? '').trim().slice(0, 80);
+  const byStatus = filter ? docs.filter((d) => d.documentStatus === filter) : docs.filter((d) => d.documentStatus !== 'archived');
+  const filtered = byStatus.filter((d) => (!type || d.documentType === type) && (!q || matchesSearch(d, q)));
 
   const counts = {
     da_verificare: docs.filter((d) => d.documentStatus === 'received').length,
     anomalie: docs.filter((d) => d.documentStatus === 'anomaly').length,
   };
+  const hrefWith = (next: { stato?: string | null; tipo?: string | null }) => {
+    const p = new URLSearchParams();
+    const stato = next.stato === undefined ? filter : next.stato;
+    const tipo = next.tipo === undefined ? type : next.tipo;
+    if (stato) p.set('stato', stato);
+    if (tipo) p.set('tipo', tipo);
+    if (q) p.set('q', q);
+    const s = p.toString();
+    return s ? `/documents?${s}` : '/documents';
+  };
+  const chip = (active: boolean) => `px-3 min-h-[44px] inline-flex items-center rounded-full text-xs font-semibold border transition-colors ${
+    active ? 'bg-primary text-primary-fg border-primary' : 'bg-surface-2 text-ink-muted border-border hover:border-primary-soft'}`;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
       <PageHeader
         title="Documenti"
-        subtitle="DDT, fatture e conferme ordine — controlla quantità e prezzi rispetto all'ordine"
+        subtitle="DDT, fatture e conferme ordine: ordinato, ricevuto e documentato a confronto"
         action={
           <Link
             href="/documents/new"
@@ -48,11 +78,40 @@ export default async function DocumentsPage(
           </Link>
         }
       />
+      <WarehouseTabs
+        active="documenti"
+        query={filtersQuery('documenti', searchParams)}
+        attention={{ documenti: counts.da_verificare + counts.anomalie }}
+      />
 
-      {/* Filtri */}
-      <div className="flex flex-wrap gap-2">
+      {/* Ricerca e filtri: tutti nell'indirizzo (GET), funzionano senza JavaScript. */}
+      <form method="get" className="flex flex-wrap items-end gap-2" data-testid="documents-search" role="search">
+        {filter && <input type="hidden" name="stato" value={filter} />}
+        <label className="flex-1 min-w-[12rem] text-xs font-semibold text-ink-muted">
+          Cerca per numero o fornitore
+          <input
+            type="search" name="q" defaultValue={q} maxLength={80} placeholder="Es. FT-2026-0031 o Molino"
+            className="mt-1 block h-11 w-full rounded-xl border border-border bg-surface-2 px-3 text-sm text-ink"
+          />
+        </label>
+        <label className="text-xs font-semibold text-ink-muted">
+          Tipo
+          <select name="tipo" defaultValue={type ?? ''} className="mt-1 block h-11 rounded-xl border border-border bg-surface-2 px-3 text-sm text-ink">
+            <option value="">Tutti</option>
+            {TYPES.map((t) => <option key={t} value={t}>{DOCUMENT_TYPE_LABELS[t]}</option>)}
+          </select>
+        </label>
+        <button type="submit" className="h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">Cerca</button>
+        {(q || type) && (
+          <Link href={filter ? `/documents?stato=${filter}` : '/documents'} className="h-11 inline-flex items-center rounded-xl border border-border px-3 text-sm font-semibold text-ink hover:bg-surface-offset">
+            Azzera
+          </Link>
+        )}
+      </form>
+
+      <nav aria-label="Filtra per stato" className="flex flex-wrap gap-2" data-testid="documents-status-filter">
         {[
-          { key: undefined, label: `Attivi (${docs.filter((d) => d.documentStatus !== 'archived').length})` },
+          { key: null, label: `Attivi (${docs.filter((d) => d.documentStatus !== 'archived').length})` },
           // V1: stesse etichette di scorte e ricevimento (lib/fact-state.ts).
           { key: 'received', label: `${FACT_LABELS.to_verify} · da confrontare (${counts.da_verificare})` },
           { key: 'anomaly', label: `${FACT_LABELS.to_verify} · differenze (${counts.anomalie})` },
@@ -61,93 +120,104 @@ export default async function DocumentsPage(
         ].map((f) => (
           <Link
             key={f.key ?? 'all'}
-            href={f.key ? `/documents?stato=${f.key}` : '/documents'}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-              filter === f.key
-                ? 'bg-primary text-primary-fg border-primary'
-                : 'bg-surface-2 text-ink-muted border-border hover:border-primary-soft'
-            }`}
+            href={hrefWith({ stato: f.key })}
+            aria-current={(filter ?? null) === f.key ? 'page' : undefined}
+            className={chip((filter ?? null) === f.key)}
           >
             {f.label}
           </Link>
         ))}
-      </div>
+      </nav>
 
       {filtered.length === 0 ? (
-        <div className="bg-surface-2 rounded-2xl border border-border p-10 text-center">
-          <p className="text-4xl mb-3">🧾</p>
-          <p className="text-lg font-bold text-ink">Nessun documento</p>
+        <div className="bg-surface-2 rounded-2xl border border-border p-10 text-center" data-testid="documents-empty">
+          <p className="text-lg font-bold text-ink">{docs.length === 0 ? 'Nessun documento' : 'Nessun documento con questi filtri'}</p>
           <p className="text-sm text-ink-muted mt-1 max-w-md mx-auto">
-            Registra DDT e fatture dei fornitori: il sistema li confronta con gli
-            ordini e segnala automaticamente differenze di quantità e prezzo.
+            {docs.length === 0
+              ? 'Registra DDT e fatture dei fornitori: il sistema li confronta con gli ordini e con ciò che è stato ricevuto, e segnala le differenze di quantità e prezzo.'
+              : 'Cambia la ricerca o lo stato per vedere gli altri documenti.'}
           </p>
-          <Link href="/documents/new" className="inline-block mt-4 text-sm font-semibold text-primary hover:underline">
-            Registra il primo documento →
+          <Link href={docs.length === 0 ? '/documents/new' : '/documents'} className="inline-flex min-h-[44px] items-center mt-2 text-sm font-semibold text-primary hover:underline">
+            {docs.length === 0 ? 'Registra il primo documento →' : 'Mostra tutti i documenti attivi →'}
           </Link>
         </div>
       ) : (
         <>
         {/* Mobile: card stack */}
         <div className="md:hidden space-y-3">
-          {filtered.map((d) => (
-            <Link
-              key={d.id}
-              href={`/documents/${d.id}`}
-              className="block bg-surface-2 rounded-xl border border-border p-4 active:bg-surface-offset"
-            >
-              <div className="flex justify-between items-start gap-3 mb-1.5">
-                <span className="text-sm font-semibold text-ink">
-                  {DOCUMENT_TYPE_LABELS[d.documentType]}
-                  {d.documentNumber && <span className="font-mono font-normal text-ink-muted"> {d.documentNumber}</span>}
-                </span>
-                <DocumentFactTag status={d.documentStatus} openAnomalies={d.openAnomalies} size="sm" align="end" className="shrink-0" />
-              </div>
-              <p className="text-xs text-ink-muted">{d.supplierName ?? '—'}</p>
-              <div className="mt-2 flex justify-between items-center text-xs">
-                <span className="font-mono text-ink-muted">{fmtDate(d.documentDate)}</span>
-                <span className="font-mono font-semibold text-ink">
-                  {d.totalAmount !== null ? `€${formatCurrency(d.totalAmount)}` : `${d.linesCount} righe`}
-                </span>
-              </div>
-            </Link>
-          ))}
+          {filtered.map((d) => {
+            const cause = documentCause(d);
+            return (
+              <Link
+                key={d.id}
+                href={`/documents/${d.id}`}
+                data-testid="document-card"
+                className="block bg-surface-2 rounded-xl border border-border p-4 active:bg-surface-offset"
+              >
+                <div className="flex justify-between items-start gap-3 mb-1.5">
+                  <span className="text-sm font-semibold text-ink">
+                    {DOCUMENT_TYPE_LABELS[d.documentType]}
+                    {d.documentNumber && <span className="font-mono font-normal text-ink-muted"> {d.documentNumber}</span>}
+                  </span>
+                  <DocumentFactTag status={d.documentStatus} openAnomalies={d.openAnomalies} size="sm" align="end" className="shrink-0" />
+                </div>
+                <p className="text-xs text-ink-muted">{d.supplierName ?? '—'}{d.purchaseOrderId ? ' · collegato a un ordine' : ''}</p>
+                {cause && <p className="mt-1.5 text-xs text-warning-strong" data-testid="document-cause">Perché: {cause}</p>}
+                <div className="mt-2 flex justify-between items-center text-xs">
+                  <span className="font-mono text-ink-muted">{fmtDate(d.documentDate)}</span>
+                  <span className="font-mono font-semibold text-ink">
+                    {d.totalAmount !== null ? `€${formatCurrency(d.totalAmount)}` : `${d.linesCount} righe`}
+                  </span>
+                </div>
+              </Link>
+            );
+          })}
         </div>
 
         {/* Desktop: tabella */}
-        <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
+        <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-bg border-b border-border">
               <tr>
                 <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Documento</th>
                 <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Fornitore</th>
                 <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Data</th>
-                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Stato</th>
+                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Stato e causa</th>
                 <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Totale</th>
-                <th className="px-6 py-3"></th>
+                <th className="px-6 py-3"><span className="sr-only">Collegamenti</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-divider">
-              {filtered.map((d) => (
-                <tr key={d.id} className="hover:bg-surface-offset transition-colors">
-                  <td className="px-6 py-3.5">
-                    <p className="font-medium text-ink">{DOCUMENT_TYPE_LABELS[d.documentType]}</p>
-                    <p className="text-xs text-ink-muted font-mono">{d.documentNumber ?? `${d.linesCount} righe`}</p>
-                  </td>
-                  <td className="px-6 py-3.5 text-ink">{d.supplierName ?? '—'}</td>
-                  <td className="px-6 py-3.5 text-xs font-mono text-ink-muted whitespace-nowrap">{fmtDate(d.documentDate)}</td>
-                  <td className="px-6 py-3.5">
-                    <DocumentFactTag status={d.documentStatus} openAnomalies={d.openAnomalies} />
-                  </td>
-                  <td className="px-6 py-3.5 text-right font-mono font-medium text-ink">
-                    {d.totalAmount !== null ? `€${formatCurrency(d.totalAmount)}` : '—'}
-                  </td>
-                  <td className="px-6 py-3.5 text-right">
-                    <Link href={`/documents/${d.id}`} className="text-xs font-semibold text-primary hover:underline">
-                      Apri →
-                    </Link>
-                  </td>
-                </tr>
-              ))}
+              {filtered.map((d) => {
+                const cause = documentCause(d);
+                return (
+                  <tr key={d.id} className="hover:bg-surface-offset transition-colors" data-testid="document-row">
+                    <td className="px-6 py-3.5">
+                      <p className="font-medium text-ink">{DOCUMENT_TYPE_LABELS[d.documentType]}</p>
+                      <p className="text-xs text-ink-muted font-mono">{d.documentNumber ?? `${d.linesCount} righe`}</p>
+                    </td>
+                    <td className="px-6 py-3.5 text-ink">{d.supplierName ?? '—'}</td>
+                    <td className="px-6 py-3.5 text-xs font-mono text-ink-muted whitespace-nowrap">{fmtDate(d.documentDate)}</td>
+                    <td className="px-6 py-3.5 max-w-xs">
+                      <DocumentFactTag status={d.documentStatus} openAnomalies={d.openAnomalies} />
+                      {cause && <p className="mt-1 text-xs text-ink-muted" data-testid="document-cause">{cause}</p>}
+                    </td>
+                    <td className="px-6 py-3.5 text-right font-mono tnum font-medium text-ink">
+                      {d.totalAmount !== null ? `€${formatCurrency(d.totalAmount)}` : '—'}
+                    </td>
+                    <td className="px-6 py-3.5 text-right whitespace-nowrap">
+                      {d.purchaseOrderId && (
+                        <Link href={`/orders/${d.purchaseOrderId}`} className="mr-3 text-xs font-semibold text-primary hover:underline" data-testid="document-order-link">
+                          Ordine
+                        </Link>
+                      )}
+                      <Link href={`/documents/${d.id}`} className="text-xs font-semibold text-primary hover:underline">
+                        Apri →
+                      </Link>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -21,7 +21,10 @@ const STATUS_NOTE: Record<Exclude<InvoicePriceStatus, 'apply'>, string> = {
   applied: 'applicato',
   superseded: 'vale la riga successiva dello stesso ingrediente',
   unconvertible: 'unità non convertibile: non si applica',
+  late: 'fattura più vecchia del prezzo corrente: non lo cambia',
 };
+
+const itDate = (iso: string | null | undefined) => (iso ? iso.split('-').reverse().join('/') : '');
 
 export function InvoicePricesPanel({ documentId, proposal }: { documentId: string; proposal: InvoicePriceProposal }) {
   const bound = applyInvoicePricesAction.bind(null, documentId) as (
@@ -67,7 +70,12 @@ export function InvoicePricesPanel({ documentId, proposal }: { documentId: strin
                     <Link href={`/ingredients/${r.ingredientProductId}#prezzo`} className="font-medium text-ink hover:underline">
                       {r.ingredientName}
                     </Link>
-                    {r.status !== 'apply' && <span className="block text-xs">{STATUS_NOTE[r.status]}</span>}
+                    {r.status !== 'apply' && (
+                      <span className="block text-xs">
+                        {STATUS_NOTE[r.status]}
+                        {r.status === 'late' && r.currentPriceDate ? ` (prezzo corrente del ${itDate(r.currentPriceDate)})` : ''}
+                      </span>
+                    )}
                   </td>
                   <td className="px-6 py-3 text-right font-mono">€{eur(r.invoicePrice)}/{UNIT_SHORT[r.invoiceUnit]}</td>
                   <td className="px-6 py-3 text-right font-mono">
@@ -92,10 +100,32 @@ export function InvoicePricesPanel({ documentId, proposal }: { documentId: strin
               {applyPricesLabel(proposal.toApply)}
             </SubmitButton>
           ) : (
-            <p className="text-xs text-ink-muted">Nessun prezzo da applicare: sono già tutti aggiornati.</p>
+            <p className="text-xs text-ink-muted">
+              {proposal.late > 0 ? 'Nessun prezzo da applicare in automatico.' : 'Nessun prezzo da applicare: sono già tutti aggiornati.'}
+            </p>
           )}
         </div>
       </form>
+      {proposal.late > 0 && (
+        // Regola temporale (091): una fattura più vecchia del prezzo corrente non lo cambia.
+        // Resta possibile applicarla, ma è una scelta a parte, mai inclusa nel pulsante principale.
+        <form action={formAction} className="px-6 py-4 border-t border-divider space-y-2" data-testid="invoice-prices-late">
+          <input type="hidden" name="allowLate" value="1" />
+          {proposal.rows.filter((r) => r.status === 'late').map((r) => (
+            <input key={r.lineId} type="hidden" name="lineId" value={r.lineId} />
+          ))}
+          <p className="text-xs text-ink-muted">
+            {proposal.late === 1 ? 'Un prezzo di questa fattura è' : `${proposal.late} prezzi di questa fattura sono`} più
+            {' '}vecchi del prezzo corrente dell&apos;ingrediente. Applicandoli, il prezzo corrente torna a quello della fattura.
+          </p>
+          <SubmitButton
+            pendingLabel="Applico…"
+            className="min-h-[44px] px-4 border border-border text-ink rounded-xl text-sm font-semibold hover:bg-surface-offset transition-colors"
+          >
+            {proposal.late === 1 ? 'Applica comunque il prezzo più vecchio' : `Applica comunque i ${proposal.late} prezzi più vecchi`}
+          </SubmitButton>
+        </form>
+      )}
     </div>
   );
 }

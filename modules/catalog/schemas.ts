@@ -143,6 +143,8 @@ export const recordPriceSchema = z
     source: z.enum(['manual', 'invoice', 'import']),
     sourceId: z.string().uuid().nullish(),
     notes: z.string().trim().max(500).nullish(),
+    /** 091: applica anche se la fattura è più vecchia del prezzo corrente (richiesta esplicita). */
+    allowLate: z.boolean().optional(),
   })
   .refine((v) => (v.source === 'invoice') === !!v.sourceId, {
     message: 'Solo un prezzo da fattura ha (e richiede) la riga del documento',

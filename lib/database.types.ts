@@ -77,7 +77,15 @@ export type AnomalyType =
   | 'price_mismatch'
   | 'extra_item'
   | 'missing_item'
-  | 'total_mismatch';
+  | 'total_mismatch'
+  // 091: unità non confrontabili · documento diverso dal ricevuto
+  | 'unit_mismatch'
+  | 'received_mismatch';
+
+/** 091 — provenienza di una riga di documento. `order_copy` non è una fonte indipendente. */
+export type DocumentLineSource = 'document_read' | 'operator' | 'order_copy';
+/** 091 — copertura della lettura del documento. */
+export type ReadingCoverage = 'complete' | 'partial';
 
 // ── ordini clienti (migration 029) ────────────────────────────────────────────
 
@@ -767,6 +775,12 @@ export interface Database {
           matched_at: string | null;
           created_at: string;
           updated_at: string;
+          // 091 — identità di acquisizione, copertura, esito del confronto
+          content_sha256: string | null;
+          reading_coverage: ReadingCoverage | null;
+          twin_document_id: string | null;
+          twin_relation: 'correction' | 'distinct' | null;
+          comparison: Json | null;
         };
         Insert: {
           id?: string;
@@ -774,6 +788,11 @@ export interface Database {
           supplier_id?: string | null;
           purchase_order_id?: string | null;
           marketplace_order_id?: string | null;
+          content_sha256?: string | null;
+          reading_coverage?: ReadingCoverage | null;
+          twin_document_id?: string | null;
+          twin_relation?: 'correction' | 'distinct' | null;
+          comparison?: Json | null;
           document_type: DocumentType;
           document_status?: DocumentStatus;
           document_number?: string | null;
@@ -791,6 +810,11 @@ export interface Database {
         Update: {
           supplier_id?: string | null;
           purchase_order_id?: string | null;
+          content_sha256?: string | null;
+          reading_coverage?: ReadingCoverage | null;
+          twin_document_id?: string | null;
+          twin_relation?: 'correction' | 'distinct' | null;
+          comparison?: Json | null;
           document_status?: DocumentStatus;
           document_number?: string | null;
           document_date?: string;
@@ -830,10 +854,12 @@ export interface Database {
           price_variance: number | null;
           matched_at: string | null;
           created_at: string;
+          source: DocumentLineSource;
         };
         Insert: {
           id?: string;
           document_id: string;
+          source?: DocumentLineSource;
           order_line_item_id?: string | null;
           ingredient_product_id?: string | null;
           description: string;
@@ -846,6 +872,7 @@ export interface Database {
           matched_at?: string | null;
         };
         Update: {
+          source?: DocumentLineSource;
           order_line_item_id?: string | null;
           ingredient_product_id?: string | null;
           quantity_variance?: number | null;
@@ -2085,6 +2112,11 @@ export interface Database {
         Args: { p_receipt_id: string };
         Returns: ReceiptStatus;
       };
+      // 091 — scansione atomica con chiave (retry = nessun incremento)
+      apply_receipt_scan: {
+        Args: { p_receipt_id: string; p_scan_key: string | null; p_plan: Json };
+        Returns: Json;
+      };
       complete_production_plan: {
         Args: { p_plan_id: string };
         Returns: undefined;
@@ -2163,8 +2195,15 @@ export interface Database {
           p_source: IngredientPriceSource;
           p_source_id?: string | null;
           p_notes?: string | null;
+          /** 091: applica anche una fattura più vecchia del prezzo corrente. */
+          p_allow_late?: boolean;
         };
         Returns: string;
+      };
+      // 091 — data di validità del prezzo corrente (regola delle fatture tardive)
+      ingredient_price_head_dates: {
+        Args: { p_ingredient_product_ids: string[] };
+        Returns: { ingredient_product_id: string; head_date: string | null }[];
       };
     };
 

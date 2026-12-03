@@ -35,6 +35,13 @@ export const acquireDocumentSchema = z.object({
   kind: z.enum(['photo', 'pdf']),
   supplierId: z.string().uuid('Fornitore non valido').nullish().or(z.literal('')),
   purchaseOrderId: z.string().uuid('Ordine non valido').nullish().or(z.literal('')),
+  /**
+   * 091 — numero e data del DDT quando chi acquisisce li ha già letti (la chat
+   * legge la foto; il sito, per una foto, non legge nulla). Servono a riconoscere
+   * lo stesso DDT se poi arriva in un altro file (la foto e poi il PDF).
+   */
+  ddtNumber: z.string().trim().min(1).max(100).nullish(),
+  ddtDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data del DDT non valida').nullish(),
 });
 
 export const attachDocumentSchema = z.object({
@@ -82,6 +89,12 @@ export const scanSchema = z.object({
   // Raw payload GS1 originale: il service lo riparsa e ne persiste i dati di
   // tracciabilità (SSCC/GTIN/colli/date/AI). Vuoto per scan non-GS1.
   gs1Raw: optionalText(200),
+  /**
+   * 091 — chiave della scansione FISICA, generata da chi scansiona. Il retry
+   * dello stesso invio la ripete e non incrementa due volte; due scansioni vere
+   * hanno due chiavi e incrementano due volte. Assente = nessuna deduplica.
+   */
+  scanKey: z.string().trim().min(8).max(80).nullish().or(z.literal('')),
 });
 
 export const createProductFromLineSchema = z.object({

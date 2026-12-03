@@ -33,6 +33,8 @@ import { SourceStamp } from '@/components/ui/SourceStamp';
 import { sectionSource } from '@/lib/source-status';
 import { notFound } from 'next/navigation';
 import { NotFoundError } from '@/lib/errors';
+import { WarehouseTabs } from '@/components/warehouse/WarehouseTabs';
+import { filtersQuery } from '@/lib/warehouse-views';
 
 function basePath(mode: ReceiptMode): string {
   return mode === 'supplier' ? '/supplier/receipts' : '/receipts';
@@ -88,6 +90,9 @@ export async function ReceiptsIndexView({
           </ButtonLink>
         }
       />
+
+      {/* R3: i ricevimenti sono una vista dell'area Magazzino (solo console bakery). */}
+      {mode === 'bakery' && <WarehouseTabs active="ricevimenti" query={filtersQuery('ricevimenti', searchParams)} />}
 
       {/* V2: i tre ingressi direttamente dalla lista (T3: un tap in meno). */}
       <div className="mb-5">
@@ -264,12 +269,15 @@ export async function ReceiptDetailView({
   id,
   acquired,
   linesRead,
+  alreadyAcquired,
 }: {
   mode: ReceiptMode;
   id: string;
   /** V2: arrivo dalla cattura (foto/PDF) → ricevuta di acquisizione. */
   acquired?: 'photo' | 'pdf';
   linesRead?: number;
+  /** 091: il DDT caricato era già stato acquisito → si è tornati a questo ricevimento. */
+  alreadyAcquired?: { reason: 'same_file' | 'same_document'; linesAdded: boolean };
 }) {
   const [receipt, catalog, session, queueRes] = await Promise.all([
     // Un ricevimento che non esiste (o di un'altra pasticceria) è «non trovato», non un errore
@@ -426,6 +434,21 @@ export async function ReceiptDetailView({
           <p className={archived ? 'text-success-strong' : 'text-danger'}>
             {archived ? 'Archiviazione: file conservato nei documenti.' : 'Archiviazione: non riuscita. Il ricevimento è salvato, il file no: riallegalo qui sotto.'}
           </p>
+        </div>
+      )}
+      {alreadyAcquired && (
+        <div role="status" data-testid="receipt-already-acquired" data-reason={alreadyAcquired.reason}
+          className="rounded-md border border-border bg-warning-light px-3 py-2.5 text-sm text-ink space-y-1">
+          <p className="font-semibold">Questo DDT era già stato acquisito</p>
+          <p>
+            {alreadyAcquired.reason === 'same_file'
+              ? 'È lo stesso file caricato in precedenza.'
+              : 'Ha lo stesso fornitore, numero e data di un DDT già in archivio.'}{' '}
+            Sei sul ricevimento di allora: non ne ho aperto un secondo e non ho proposto di nuovo le quantità.
+            {alreadyAcquired.linesAdded && ' Il documento di prima non aveva righe: ho aggiunto quelle lette adesso.'}
+            {!editable && ' Il carico di questo ricevimento è già a magazzino.'}
+          </p>
+          <p className="text-ink-muted">Se è un documento diverso con lo stesso numero, registralo da Documenti indicando che è distinto.</p>
         </div>
       )}
       {receipt.notes && (

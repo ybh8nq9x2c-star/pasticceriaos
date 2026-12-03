@@ -999,3 +999,74 @@ nessuna coppia di vendite condivide `(organization_id, source, external_sale_id)
 **Test:** `reduction_commands_count.test.sql`, `reduction_pos_regime_sales_days.test.sql` (40 suite verdi con
 `npm run db:local`); integrazione `modules/whatsapp/__integration__/11-…` e `12-vendite-pos.itest.ts`.
 
+## 28. Migration 091 — Reduction System R3 (ADR 015): identità dei documenti, scansioni con chiave, regola temporale dei prezzi
+
+> **STATO: NON APPLICATA IN PRODUZIONE.** Scritta e provata solo su database locali (`npm run db:local`,
+> stack e2e). Applicarla richiede un incarico e un GO espliciti, come ogni scrittura su `btxmjfjctrwlmonbnjpz`.
+> Ordine: **089 → 090 → 091 → deploy dell'app**. L'app di questo ramo chiama `apply_receipt_scan`,
+> `ingredient_price_head_date` e `record_ingredient_price(…, p_allow_late)`: senza la 091 lo scanner e il
+> salvataggio del prezzo di un ingrediente falliscono.
+
+**091 `reduction_receiving_documents`** — additiva sui dati, con tre punti da conoscere:
+- colonne nuove su `commercial_documents` (`content_sha256`, `reading_coverage`, `twin_document_id`,
+  `twin_relation`, `comparison`) e su `document_line_items` (`source`, default `operator`); indice unico
+  parziale `uq_cd_org_sha (organization_id, content_sha256)`: i documenti esistenti hanno impronta nulla e
+  non ne sono toccati;
+- `document_line_items.unit_price` e `price_variance` passano a 8 decimali (`alter column … type`): riscrive
+  la tabella sotto lock esclusivo. Su una tabella grande va fatto in una finestra tranquilla;
+- **`record_ingredient_price` viene eliminata e ricreata con un parametro in più** (`p_allow_late boolean
+  default false`). Tra il `drop` e il `create` la funzione non esiste: la migrazione va applicata in una
+  transazione sola (lo è, se applicata come file unico) e **prima** del deploy dell'app;
+- backfill della provenienza: le righe dei documenti caricati dal fornitore diventano `order_copy` (lo erano
+  già di fatto). Effetto visibile: quei documenti, se riconfrontati, non risultano più «verificati» finché
+  qualcuno non conferma le righe. Gli stati già scritti non vengono modificati dalla migrazione;
+- tabella `purchase_receipt_scans` (scrive solo `apply_receipt_scan`), tipi di anomalia `unit_mismatch` e
+  `received_mismatch`, funzione di lettura `ingredient_price_head_date`;
+- **policy restrittive** su `commercial_documents`, `document_line_items`, `document_anomalies`: INSERT,
+  UPDATE e DELETE solo per ruoli diversi da `viewer`. Chi oggi è viewer e registrava documenti dal sito non
+  potrà più farlo (era un difetto: l'interfaccia già nascondeva i comandi).
+
+**Pre-check (read-only).**
+```sql
+-- 1) nessun oggetto con questi nomi esiste già
+select proname from pg_proc where pronamespace = 'public'::regnamespace
+   and proname in ('apply_receipt_scan', 'ingredient_price_head_date');                         -- atteso 0 righe
+select tablename from pg_tables where schemaname = 'public' and tablename = 'purchase_receipt_scans'; -- 0 righe
+-- 2) la firma di record_ingredient_price che la 091 sostituisce è quella attesa (6 argomenti)
+select pg_get_function_identity_arguments(oid) from pg_proc
+ where pronamespace = 'public'::regnamespace and proname = 'record_ingredient_price';           -- 1 riga, senza p_allow_late
+-- 3) dimensione della tabella che cambia tipo di colonna
+select count(*) from public.document_line_items;
+-- 4) viewer che hanno registrato documenti (perderanno la scrittura: informarli)
+select m.organization_id, count(*) from public.org_members m where m.role = 'viewer' group by 1;
+-- 5) anomalie con tipi fuori dall'elenco nuovo (il vincolo viene ricreato)
+select anomaly_type, count(*) from public.document_anomalies group by 1;                        -- solo i 5 tipi storici
+```
+
+**Post-check.**
+```sql
+select numeric_scale from information_schema.columns
+ where table_name = 'document_line_items' and column_name = 'unit_price';                       -- 8
+select count(*) from public.commercial_documents where content_sha256 is not null;              -- 0 subito dopo
+select pg_get_function_identity_arguments(oid) from pg_proc
+ where pronamespace = 'public'::regnamespace and proname = 'record_ingredient_price';           -- 1 riga, con p_allow_late
+select has_function_privilege('anon', 'public.apply_receipt_scan(uuid, text, jsonb)', 'execute'); -- false
+select polname, polpermissive from pg_policy
+ where polrelid in ('public.commercial_documents'::regclass, 'public.document_line_items'::regclass,
+                    'public.document_anomalies'::regclass) and polname like '%_writer_%';       -- 9 righe, tutte false
+select has_table_privilege('authenticated', 'public.purchase_receipt_scans', 'insert');         -- false
+```
+Smoke dopo il deploy: il menu mostra una sola voce «Magazzino» con le schede; scanner di un ricevimento di
+prova (due scansioni = +2); salvataggio a mano del prezzo di un ingrediente; pagina di un documento con il
+riquadro «Ordinato · ricevuto · documentato».
+
+**Rollback.** Prima il codice (deploy precedente), poi il database. L'app precedente chiama
+`record_ingredient_price` con 6 argomenti nominati: la firma nuova li accetta (il settimo ha un default),
+quindi il solo ritorno del codice non richiede nulla sul database. Le colonne e la tabella nuove possono
+restare. Per togliere il divieto ai viewer: `drop policy <tabella>_writer_<insert|update|delete>` sulle tre
+tabelle. Riportare i prezzi di riga a 4 decimali perderebbe cifre: non farlo.
+
+**Test:** `reduction_receiving_documents.test.sql` (41 suite verdi con `npm run db:local`);
+`ingredient_price_events.test.sql` e `posted_rows_identity_guards.test.sql` adattate alla regola nuova
+(date delle fatture di prova e censimento delle firme: asserzioni invariate); integrazione
+`modules/whatsapp/__integration__/13-ricevimento-documenti-r3.itest.ts`.

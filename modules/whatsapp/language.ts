@@ -100,7 +100,7 @@ const LEXICON = [
   'avanzate', 'avanzato', 'fornitore', 'fornitori', 'soglia', 'impostazioni', 'ricetta', 'ricette', 'importa',
   'ingredienti', 'procedimento', 'completa', 'riepilogo', 'settimana', 'applica', 'bozza', 'correggi',
   'lunedi', 'martedi', 'mercoledi', 'giovedi', 'venerdi', 'sabato', 'domenica', 'quanto', 'quanti', 'quante',
-  'cliente', 'clienti', 'lotto', 'lotti', 'aggiungi', 'registra', 'mostra', 'dimmi',
+  'cliente', 'clienti', 'lotto', 'lotti', 'aggiungi', 'registra', 'mostra', 'dimmi', 'prezzo', 'prezzi', 'aggiorna',
   // Verbi e temi delle richieste che il canale RIFIUTA: devono restare riconoscibili,
   // mai «corretti» verso un'operazione ammessa («imposta» non diventa «importa»).
   'imposta', 'impostare', 'cambia', 'cambiare', 'modifica', 'modificare', 'crea', 'creare', 'elimina', 'cancella',

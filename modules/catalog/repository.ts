@@ -522,6 +522,7 @@ export async function recordIngredientPrice(params: {
   source: IngredientPriceSource;
   sourceId?: string | null;
   notes?: string | null;
+  allowLate?: boolean;
 }): Promise<string> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc('record_ingredient_price', {
@@ -531,9 +532,24 @@ export async function recordIngredientPrice(params: {
     p_source: params.source,
     p_source_id: params.sourceId ?? null,
     p_notes: params.notes ?? null,
+    p_allow_late: params.allowLate ?? false,
   });
   if (error) throw mapSupabaseError(error);
   return data as string;
+}
+
+/**
+ * 091 — data di validità del prezzo corrente per ingrediente: la data della
+ * fattura se l'ultimo evento viene da una fattura, altrimenti il giorno
+ * (Europe/Rome) in cui è stato registrato. Serve alla regola delle fatture tardive.
+ */
+export async function listPriceHeadDates(ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('ingredient_price_head_dates', { p_ingredient_product_ids: ids });
+  if (error) throw mapSupabaseError(error);
+  const rows = (data ?? []) as { ingredient_product_id: string; head_date: string | null }[];
+  return new Map(rows.filter((r) => r.head_date !== null).map((r) => [r.ingredient_product_id, r.head_date as string]));
 }
 
 export interface PriceEventRow {

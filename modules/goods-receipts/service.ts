@@ -18,6 +18,7 @@ import { createClient } from '@/lib/supabase/server';
 import { assertValidUpload, uploadCommercialDocument } from '@/lib/storage';
 import { AuthError, BusinessRuleError, mapSupabaseError, NotFoundError } from '@/lib/errors';
 import * as documentsRepo from '@/modules/documents/repository';
+import { refreshOrderComparisons } from '@/modules/documents/service';
 import { createIngredient } from '@/modules/catalog/service';
 import type { Database, ReceiptStatus, UnitOfMeasure } from '@/lib/database.types';
 import * as repo from './repository';
@@ -47,6 +48,7 @@ import { parseGs1, gs1ToLineFields } from './gs1';
 import { convertQty, unitConversionFactor } from './units';
 import { planScan, rebalanceGroupExpected } from './scan-target';
 import { mergeDdtIntoSession } from './ddt-merge';
+import { sha256OfFile } from '@/lib/file-hash';
 import { wholeLineQuantity } from './review';
 import type { ReceiptDetail, ReceiptListItem, ReceiptMode } from './types';
 
@@ -146,6 +148,77 @@ export interface ImportDdtResult {
   unmatchedCount: number;
   /** V2: esito di archiviazione SEPARATO dal ricevimento (che esiste comunque). */
   archived: boolean;
+  /** 091 — questo DDT era già stato acquisito: è il ricevimento di allora, niente di nuovo è stato creato. */
+  duplicate?: DdtDuplicate | null;
+}
+
+/**
+ * 091 — il DDT riconosciuto come già trattato.
+ *   same_file     = lo stesso file;
+ *   same_document = stesso fornitore, numero e data (la foto e poi il PDF dello stesso DDT);
+ * `completed`: il ricevimento di allora ha già carichi a magazzino o è chiuso.
+ * `linesAdded`: il documento di allora non aveva righe e questa lettura le ha portate.
+ */
+export interface DdtDuplicate {
+  reason: 'same_file' | 'same_document';
+  documentId: string;
+  receiptStatus: ReceiptStatus;
+  linesAdded: boolean;
+}
+
+/**
+ * Cerca il DDT fra i documenti già acquisiti e, se c'è, il suo ricevimento
+ * ancora valido. Il riconoscimento usa l'impronta del file e, quando la lettura
+ * dà numero e data, l'identità commerciale: fornitore + numero + data. Numero e
+ * data da soli NON bastano (senza fornitore non si deduce nulla).
+ */
+async function findAcquiredDdt(
+  orgId: string, sha: string, key: { supplierId: string | null; number: string | null; date: string | null },
+): Promise<{ twin: documentsRepo.DocumentTwin; receiptId: string | null; receiptStatus: ReceiptStatus | null } | null> {
+  const twins = await documentsRepo.findTwins(orgId, {
+    sha, supplierId: key.supplierId, documentType: 'delivery_note', number: key.number, date: key.date,
+  });
+  const twin = twins.find((t) => t.relation === 'same_file') ?? twins.find((t) => t.relation === 'same_identity') ?? null;
+  if (!twin) return null;
+  const live = (await documentsRepo.listReceiptsOfDocument(twin.id)).filter((r) => r.status !== 'cancelled');
+  const receipt = live[live.length - 1] ?? null;
+  return { twin, receiptId: receipt?.id ?? null, receiptStatus: (receipt?.status as ReceiptStatus | undefined) ?? null };
+}
+
+const ddtLines = (parsed: ParsedDdt): documentsRepo.InsertLineRow[] =>
+  parsed.lines.map((l) => ({
+    orderLineItemId: null,
+    ingredientProductId: null,
+    description: l.rawName,
+    quantity: l.qty,
+    unit: l.unit,
+    unitPrice: null,
+    source: 'document_read' as const,
+  }));
+
+/**
+ * Il DDT è già stato acquisito e ha un ricevimento valido: si torna a quello.
+ * Unica cosa che una seconda copia può aggiungere: le righe, se il documento di
+ * allora non ne aveva (foto senza lettura) e questa lettura sì. Mai un secondo
+ * ricevimento, mai quantità proposte due volte.
+ */
+async function reuseAcquiredDdt(
+  orgId: string,
+  found: { twin: documentsRepo.DocumentTwin; receiptId: string; receiptStatus: ReceiptStatus },
+  parsed: ParsedDdt | null,
+): Promise<DdtDuplicate> {
+  let linesAdded = false;
+  if (parsed && parsed.lines.length > 0 && found.twin.linesCount === 0) {
+    await documentsRepo.insertLines(found.twin.id, ddtLines(parsed));
+    linesAdded = true;
+    if (OPEN_STATUSES.includes(found.receiptStatus)) await mergeParsedDdt(found.receiptId, orgId, parsed);
+  }
+  return {
+    reason: found.twin.relation === 'same_file' ? 'same_file' : 'same_document',
+    documentId: found.twin.id,
+    receiptStatus: found.receiptStatus,
+    linesAdded,
+  };
 }
 
 type LineInsert = Database['public']['Tables']['purchase_receipt_lines']['Insert'];
@@ -240,10 +313,22 @@ export async function importDdt(raw: unknown, file: File): Promise<ImportDdtResu
     parsed.warnings.push('Nessuna riga leggibile nel PDF: aggiungi le righe a mano o scansiona i colli.');
   }
 
-  // Il DDT viene SEMPRE conservato come documento collegato (tracciabilità).
-  const storagePath = await tryArchive(file, orgId);
+  // 091 — DDT già trattato: si torna al ricevimento di allora, senza crearne un secondo.
+  const sha = await sha256OfFile(file);
+  const found = await findAcquiredDdt(orgId, sha, {
+    supplierId: input.supplierId || null, number: parsed.header.ddtNumber, date: parsed.header.ddtDate,
+  });
+  if (found?.receiptId && found.receiptStatus) {
+    const duplicate = await reuseAcquiredDdt(orgId, { twin: found.twin, receiptId: found.receiptId, receiptStatus: found.receiptStatus }, parsed);
+    return { receiptId: found.receiptId, parsed, matchedCount: 0, unmatchedCount: 0, archived: !!found.twin.storagePath, duplicate };
+  }
 
-  const documentId = await documentsRepo.insertDocument(
+  // Il DDT viene SEMPRE conservato come documento collegato (tracciabilità).
+  // Documento già in archivio ma senza un ricevimento valido (annullato): si riusa, non se ne crea un altro.
+  const storagePath = found ? found.twin.storagePath : await tryArchive(file, orgId);
+  if (found && found.twin.linesCount === 0) await documentsRepo.insertLines(found.twin.id, ddtLines(parsed));
+
+  const documentId = found?.twin.id ?? await documentsRepo.insertDocument(
     {
       organizationId: orgId,
       supplierId: input.supplierId || null,
@@ -251,23 +336,22 @@ export async function importDdt(raw: unknown, file: File): Promise<ImportDdtResu
       marketplaceOrderId: null,
       documentType: 'delivery_note',
       documentNumber: parsed.header.ddtNumber,
+      // La colonna è obbligatoria: senza data letta resta il giorno di acquisizione, DICHIARATO nelle note.
       documentDate: parsed.header.ddtDate ?? new Date().toISOString().slice(0, 10),
       dueDate: null,
       totalAmount: null,
-      notes: parsed.header.supplierName
-        ? `Importato dal goods receipt engine — mittente dichiarato: ${parsed.header.supplierName}`
-        : 'Importato dal goods receipt engine.',
+      notes: [
+        parsed.header.supplierName
+          ? `Importato dal goods receipt engine — mittente dichiarato: ${parsed.header.supplierName}`
+          : 'Importato dal goods receipt engine.',
+        ...(parsed.header.ddtDate ? [] : ['Data del documento non letta: quella indicata è il giorno di acquisizione.']),
+      ].join(' '),
       uploadedByOrgId: orgId,
       storagePath,
+      contentSha256: sha,
+      readingCoverage: parsed.lines.length > 0 ? 'complete' : null,
     },
-    parsed.lines.map((l) => ({
-      orderLineItemId: null,
-      ingredientProductId: null,
-      description: l.rawName,
-      quantity: l.qty,
-      unit: l.unit,
-      unitPrice: null,
-    })),
+    ddtLines(parsed),
   );
 
   // Matching PRIMA di creare il receipt, così gli avvisi sulle unità finiscono nelle note.
@@ -303,6 +387,8 @@ export interface AcquireResult {
   archived: boolean;
   /** Righe lette dal documento (solo PDF con testo); null per la foto. */
   linesRead: number | null;
+  /** 091 — DDT già acquisito: nessun nuovo ricevimento, nessuna quantità proposta una seconda volta. */
+  duplicate?: DdtDuplicate | null;
 }
 
 /**
@@ -329,11 +415,31 @@ export async function acquireDocument(raw: unknown, file: File): Promise<Acquire
 
   if (input.kind === 'pdf' && !input.purchaseOrderId) {
     const r = await importDdt({ mode: input.mode, supplierId: input.supplierId }, file);
-    return { receiptId: r.receiptId, kind: 'pdf', archived: r.archived, linesRead: r.parsed.lines.length };
+    return { receiptId: r.receiptId, kind: 'pdf', archived: r.archived, linesRead: r.parsed.lines.length, duplicate: r.duplicate ?? null };
   }
 
   // Lettura PRIMA di aprire la bozza: un PDF illeggibile non lascia gusci.
   const parsed = type === 'application/pdf' ? parseDdtText(await extractPdfText(file)) : null;
+
+  // 091 — DDT già trattato (stesso file, o stesso fornitore/numero/data): si
+  // torna al suo ricevimento. Vale anche se quel ricevimento è già chiuso: lo
+  // stesso DDT non giustifica un secondo carico.
+  const sha = await sha256OfFile(file);
+  let keySupplier = input.supplierId || null;
+  if (!keySupplier && input.purchaseOrderId && (parsed?.header.ddtNumber ?? input.ddtNumber)) {
+    keySupplier = (await listReceivableOrders()).find((o) => o.id === input.purchaseOrderId)?.supplierId ?? null;
+  }
+  // Numero e data: dal PDF letto qui, oppure da chi ha già letto la foto (la chat).
+  const ddtNumber = parsed?.header.ddtNumber ?? input.ddtNumber ?? null;
+  const ddtDate = parsed?.header.ddtDate ?? input.ddtDate ?? null;
+  const found = await findAcquiredDdt(orgId, sha, { supplierId: keySupplier, number: ddtNumber, date: ddtDate });
+  if (found?.receiptId && found.receiptStatus) {
+    const duplicate = await reuseAcquiredDdt(orgId, { twin: found.twin, receiptId: found.receiptId, receiptStatus: found.receiptStatus }, parsed);
+    return {
+      receiptId: found.receiptId, kind: type === 'application/pdf' ? 'pdf' : 'photo',
+      archived: !!found.twin.storagePath, linesRead: parsed ? parsed.lines.length : null, duplicate,
+    };
+  }
 
   const receiptId = await createReceipt({
     mode: input.mode,
@@ -342,32 +448,31 @@ export async function acquireDocument(raw: unknown, file: File): Promise<Acquire
   });
   const receipt = await repo.getReceiptRow(receiptId);
 
-  const storagePath = await tryArchive(file, orgId);
-  let documentId: string | null = null;
+  // Documento già in archivio senza un ricevimento valido: si riusa (file già caricato una volta).
+  const storagePath = found ? found.twin.storagePath : await tryArchive(file, orgId);
+  let documentId: string | null = found?.twin.id ?? null;
   try {
-    documentId = await documentsRepo.insertDocument(
+    if (found && parsed && parsed.lines.length > 0 && found.twin.linesCount === 0) {
+      await documentsRepo.insertLines(found.twin.id, ddtLines(parsed));
+    }
+    documentId ??= await documentsRepo.insertDocument(
       {
         organizationId: orgId,
         supplierId: receipt.supplier_id,
         purchaseOrderId: parsed ? receipt.purchase_order_id : null,
         marketplaceOrderId: null,
         documentType: 'delivery_note',
-        documentNumber: parsed?.header.ddtNumber ?? receipt.ddt_number,
-        documentDate: parsed?.header.ddtDate ?? receipt.ddt_date ?? new Date().toISOString().slice(0, 10),
+        documentNumber: ddtNumber ?? receipt.ddt_number,
+        documentDate: ddtDate ?? receipt.ddt_date ?? new Date().toISOString().slice(0, 10),
         dueDate: null,
         totalAmount: null,
         notes: parsed ? 'DDT PDF caricato sul ricevimento dell\'ordine.' : 'Foto del DDT acquisita dal ricevimento (senza lettura automatica).',
         uploadedByOrgId: orgId,
         storagePath,
+        contentSha256: sha,
+        readingCoverage: parsed && parsed.lines.length > 0 ? 'complete' : null,
       },
-      (parsed?.lines ?? []).map((l) => ({
-        orderLineItemId: null,
-        ingredientProductId: null,
-        description: l.rawName,
-        quantity: l.qty,
-        unit: l.unit,
-        unitPrice: null,
-      })),
+      parsed ? ddtLines(parsed) : [],
     );
   } catch (err) {
     console.error('[goods-receipts] registrazione documento fallita', err);
@@ -376,8 +481,8 @@ export async function acquireDocument(raw: unknown, file: File): Promise<Acquire
   if (documentId && !receipt.source_document_id) {
     await repo.patchReceipt(receiptId, {
       source_document_id: documentId,
-      ddt_number: receipt.ddt_number ?? parsed?.header.ddtNumber ?? null,
-      ddt_date: receipt.ddt_date ?? parsed?.header.ddtDate ?? null,
+      ddt_number: receipt.ddt_number ?? ddtNumber,
+      ddt_date: receipt.ddt_date ?? ddtDate,
     });
   } else {
     await touchReceipt(receiptId);
@@ -455,6 +560,7 @@ export async function attachReceiptDocument(raw: unknown, file: File): Promise<v
   if (receipt.organization_id !== orgId) throw new NotFoundError('Ricevimento');
   if (receipt.status === 'cancelled') throw new BusinessRuleError('Il ricevimento è annullato.');
 
+  const sha = await sha256OfFile(file);
   const path = await uploadCommercialDocument(file, orgId, 'delivery_note');
 
   if (receipt.source_document_id) {
@@ -462,7 +568,7 @@ export async function attachReceiptDocument(raw: unknown, file: File): Promise<v
     if (doc.storagePath) {
       throw new BusinessRuleError('Il documento di questo ricevimento è già archiviato.');
     }
-    await documentsRepo.patchDocument(receipt.source_document_id, { storagePath: path });
+    await documentsRepo.patchDocument(receipt.source_document_id, { storagePath: path, contentSha256: doc.contentSha256 ?? sha });
   } else {
     const documentId = await documentsRepo.insertDocument(
       {
@@ -478,6 +584,7 @@ export async function attachReceiptDocument(raw: unknown, file: File): Promise<v
         notes: 'Allegato al ricevimento.',
         uploadedByOrgId: orgId,
         storagePath: path,
+        contentSha256: sha,
       },
       [],
     );
@@ -511,6 +618,8 @@ export interface ScanOutcome {
    */
   link: 'increment' | 'attach_to_expected' | 'new_lot_same_line' | 'new_line';
   lotNumber: string | null;
+  /** 091 — questa scansione (stessa chiave) era già stata registrata: nessun incremento ora. */
+  replayed?: boolean;
 }
 
 /**
@@ -543,7 +652,7 @@ async function rebalanceOrderLineGroup(receiptId: string, orderLineItemId: strin
  */
 export async function registerScan(raw: unknown): Promise<ScanOutcome> {
   const orgId = await requireOrgId();
-  const userId = await requireUserId();
+  await requireUserId();
   const input = scanSchema.parse(raw);
 
   const receipt = await repo.getReceiptRow(input.receiptId);
@@ -553,14 +662,14 @@ export async function registerScan(raw: unknown): Promise<ScanOutcome> {
   const code = normalizeBarcode(input.code) || input.code.trim();
   const catalog = await repo.listCatalogRefs(orgId);
   const match = matchProduct(catalog, { barcode: input.code, sku: input.code });
-  const now = new Date().toISOString();
   const lot = (input.lotNumber ?? '').trim() || null;
   const expiry = input.expiryDate || null;
+  const scanKey = (input.scanKey ?? '').trim() || null;
 
   // Tracciabilità GS1: riparsa il raw payload (server = unica fonte) e ricava le
   // colonne canoniche + raw + mappa AI completa. Nessun dato GS1 utile va perso.
   const gs1 = input.gs1Raw ? gs1ToLineFields(parseGs1(input.gs1Raw)) : null;
-  const gs1Cols = gs1
+  const gs1Plan = gs1
     ? {
         gtin: gs1.gtin,
         sscc: gs1.sscc,
@@ -571,81 +680,45 @@ export async function registerScan(raw: unknown): Promise<ScanOutcome> {
       }
     : {};
 
+  // Il piano nasce dalla lettura corrente; la SCRITTURA è della RPC (091), che
+  // sotto il lock del ricevimento incrementa a partire dal valore vero in quel
+  // momento e riconosce la chiave di una scansione già registrata. Così due
+  // scansioni simultanee sono due incrementi e il retry della stessa nessuno.
   const detail = await repo.getReceiptDetail(input.receiptId);
+  const common = { qty: input.qty, lot, expiry, barcode: code, gs1: gs1Plan };
 
   if (match && match.confidence >= AUTO_MATCH_THRESHOLD) {
     const plan = planScan(detail.lines, match.product.id, lot);
     const base = { status: 'matched' as const, productName: match.product.name, suggestions: [], lotNumber: lot };
-
-    if (plan.kind === 'increment' || plan.kind === 'attach_to_expected') {
-      const existing = detail.lines.find((l) => l.id === plan.lineId)!;
-      await repo.patchLine(existing.id, {
-        qty_received: existing.qtyReceived + input.qty,
-        // increment: stesso lotto già sulla riga; attach: la riga attesa prende QUESTO lotto.
-        lot_number: plan.kind === 'attach_to_expected' ? lot : existing.lotNumber,
-        // Scadenza solo dalla lettura corrente; se non c'è resta quella della riga.
-        expiry_date: expiry ?? existing.expiryDate,
-        scanned_by: userId,
-        scanned_at: now,
-        line_status: existing.lineStatus === 'pending' ? 'matched' : existing.lineStatus,
-        // Riempi i dati GS1 solo se la scan ne porta (non azzerarli su re-scan).
-        ...gs1Cols,
-      });
-      await rebalanceOrderLineGroup(input.receiptId, existing.orderLineItemId);
-      await touchReceipt(input.receiptId, existing.id);
-      return { ...base, lineId: existing.id, link: plan.kind };
-    }
-
-    const lineId = await repo.insertLine({
-      receipt_id: input.receiptId,
+    const parent = plan.kind === 'new_lot_same_line' ? detail.lines.find((l) => l.id === plan.parentLineId) : null;
+    const applied = await repo.applyScan(input.receiptId, scanKey, {
+      ...common,
+      kind: plan.kind,
+      line_id: plan.kind === 'increment' || plan.kind === 'attach_to_expected' ? plan.lineId : null,
       product_id: match.product.id,
       order_line_item_id: plan.kind === 'new_lot_same_line' ? plan.orderLineItemId : null,
-      raw_product_name: match.product.name,
+      raw_name: match.product.name,
       sku: match.product.sku,
-      barcode: code,
-      qty_received: input.qty,
-      unit:
-        plan.kind === 'new_lot_same_line'
-          ? detail.lines.find((l) => l.id === plan.parentLineId)?.unit ?? match.product.unit
-          : match.product.unit,
-      lot_number: lot,
-      expiry_date: expiry,
-      line_status: 'matched',
-      sort_order: detail.lines.length,
-      scanned_by: userId,
-      scanned_at: now,
-      ...gs1Cols,
+      unit: parent?.unit ?? match.product.unit,
     });
-    if (plan.kind === 'new_lot_same_line') {
-      await rebalanceOrderLineGroup(input.receiptId, plan.orderLineItemId);
+    const link = (['increment', 'attach_to_expected', 'new_lot_same_line', 'new_line'] as const).find((k) => k === applied.link) ?? plan.kind;
+    if (!applied.replayed && applied.lineId) {
+      const line = (await repo.getReceiptDetail(input.receiptId)).lines.find((l) => l.id === applied.lineId);
+      await rebalanceOrderLineGroup(input.receiptId, line?.orderLineItemId ?? null);
     }
-    await touchReceipt(input.receiptId, lineId);
-    return { ...base, lineId, link: plan.kind };
+    return { ...base, lineId: applied.lineId, link, replayed: applied.replayed };
   }
 
   // Codice non riconosciuto: riga pending con il codice, scelta manuale in UI.
-  const lineId = await repo.insertLine({
-    receipt_id: input.receiptId,
-    raw_product_name: `Codice ${code}`,
-    barcode: code,
-    qty_received: input.qty,
-    unit: 'pz',
-    lot_number: lot,
-    expiry_date: expiry,
-    line_status: 'pending',
-    sort_order: detail.lines.length,
-    scanned_by: userId,
-    scanned_at: now,
-    ...gs1Cols,
-  });
-  await touchReceipt(input.receiptId, lineId);
+  const applied = await repo.applyScan(input.receiptId, scanKey, { ...common, kind: 'unmatched', unit: 'pz', raw_name: `Codice ${code}` });
   return {
     status: 'unmatched',
-    lineId,
+    lineId: applied.lineId,
     productName: null,
     suggestions: suggestProducts(catalog, code, 5),
     link: 'new_line',
     lotNumber: lot,
+    replayed: applied.replayed,
   };
 }
 
@@ -912,6 +985,9 @@ export async function completeReceipt(id: string): Promise<ReceiptStatus> {
   const supabase = await createClient<Database>();
   const { data, error } = await supabase.rpc('complete_purchase_receipt', { p_receipt_id: id });
   if (error) throw mapSupabaseError(error);
+  // 091: il ricevuto dell'ordine è cambiato. I DDT e le fatture che aspettavano
+  // la merce si riconfrontano da soli; il carico è già scritto e non dipende da questo.
+  if (receipt.purchase_order_id) await refreshOrderComparisons(receipt.purchase_order_id).catch(() => 0);
   return data as ReceiptStatus;
 }
 

@@ -135,7 +135,9 @@ function SidebarSections({ sections, pathname, lowStockCount }: {
 
     if (section.collapsible) {
       return (
-        <details key={section.title} className="group">
+        // La sezione si apre da sola quando la pagina corrente è una sua voce: la voce
+        // accesa non resta nascosta dietro il titolo (es. il dettaglio di un ordine).
+        <details key={section.title} className="group" open={section.items.some((i) => isActivePath(pathname, i.href)) || undefined}>
           <summary
             aria-label={section.title}
             title={section.title}

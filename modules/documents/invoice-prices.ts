@@ -34,7 +34,8 @@ export type InvoicePriceStatus =
   | 'same'           // il prezzo corrente è già questo
   | 'applied'        // questa riga è già stata applicata (evento esistente)
   | 'superseded'     // un'altra riga successiva dello stesso ingrediente vale come proposta
-  | 'unconvertible'; // unità della fattura non convertibile in quella del prodotto
+  | 'unconvertible'  // unità della fattura non convertibile in quella del prodotto
+  | 'late';          // fattura più vecchia del prezzo corrente: non lo cambia da sola (091)
 
 export interface InvoicePriceRow {
   lineId: string;
@@ -49,6 +50,8 @@ export interface InvoicePriceRow {
   /** Prezzo che risulterà nell'unità del prodotto; null se non convertibile. */
   after: number | null;
   status: InvoicePriceStatus;
+  /** Data di validità del prezzo corrente, quando la riga è `late`. */
+  currentPriceDate?: string | null;
 }
 
 export interface InvoicePriceProposal {
@@ -57,9 +60,22 @@ export interface InvoicePriceProposal {
   rows: InvoicePriceRow[];
   /** Righe da applicare (status 'apply'). */
   toApply: number;
+  /** Righe di una fattura più vecchia del prezzo corrente (status 'late'): si applicano solo su richiesta. */
+  late: number;
 }
 
-const EPS = 0.00005;
+/**
+ * Precisione del registro prezzi: numeric(18,8). L'anteprima usa la stessa
+ * scala, altrimenti €0,45/kg su un prodotto in grammi (0,00045 €/g) verrebbe
+ * mostrato come 0,0005 e una variazione piccola (0,45 → 0,46 €/kg) sparirebbe.
+ */
+export function roundPrice(n: number): number {
+  return Math.round(n * 1e8) / 1e8;
+}
+/** Due prezzi sono lo stesso prezzo: differenza sotto l'ultima cifra conservata, relativa alla grandezza. */
+function samePrice(a: number, b: number): boolean {
+  return Math.abs(a - b) <= Math.max(1e-8, Math.abs(b) * 1e-6);
+}
 
 export function isPriceProposalEligible(documentType: DocumentType, status: DocumentStatus): boolean {
   return documentType === 'invoice' && status === 'matched';
@@ -72,9 +88,13 @@ export function proposeInvoicePrices(params: {
   ingredients: ReadonlyMap<string, IngredientPriceHead>;
   /** Righe del documento già applicate (eventi `invoice` esistenti). */
   appliedLineIds: ReadonlySet<string>;
+  /** Data della fattura (AAAA-MM-GG). Con `headDates` attiva la regola delle fatture tardive. */
+  documentDate?: string | null;
+  /** Data di validità del prezzo corrente per ingrediente (ingredient_price_head_dates). */
+  headDates?: ReadonlyMap<string, string>;
 }): InvoicePriceProposal {
   if (!isPriceProposalEligible(params.documentType, params.documentStatus)) {
-    return { eligible: false, rows: [], toApply: 0 };
+    return { eligible: false, rows: [], toApply: 0, late: 0 };
   }
 
   const candidates = params.lines.filter(
@@ -88,12 +108,15 @@ export function proposeInvoicePrices(params: {
   const rows: InvoicePriceRow[] = candidates.map((l) => {
     const ing = params.ingredients.get(l.ingredientProductId)!;
     const f = unitConversionFactor(l.unit, ing.unit);
-    const after = f === null || f === 0 ? null : Math.round((l.unitPrice / f) * 10000) / 10000;
+    const after = f === null || f === 0 ? null : roundPrice(l.unitPrice / f);
+    const head = params.headDates?.get(l.ingredientProductId) ?? null;
     let status: InvoicePriceStatus;
     if (params.appliedLineIds.has(l.id)) status = 'applied';
     else if (after === null) status = 'unconvertible';
     else if (lastLineFor.get(l.ingredientProductId) !== l.id) status = 'superseded';
-    else if (ing.unitPrice !== null && Math.abs(ing.unitPrice - after) <= EPS) status = 'same';
+    else if (ing.unitPrice !== null && samePrice(ing.unitPrice, after)) status = 'same';
+    // Fattura tardiva: il prezzo corrente vale da una data successiva a quella della fattura.
+    else if (params.documentDate && head && params.documentDate < head) status = 'late';
     else status = 'apply';
     return {
       lineId: l.id,
@@ -106,10 +129,15 @@ export function proposeInvoicePrices(params: {
       before: ing.unitPrice,
       after,
       status,
+      currentPriceDate: status === 'late' ? head : null,
     };
   });
 
-  return { eligible: true, rows, toApply: rows.filter((r) => r.status === 'apply').length };
+  return {
+    eligible: true, rows,
+    toApply: rows.filter((r) => r.status === 'apply').length,
+    late: rows.filter((r) => r.status === 'late').length,
+  };
 }
 
 export function applyPricesLabel(n: number): string {

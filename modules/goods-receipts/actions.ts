@@ -87,7 +87,9 @@ export async function importDdtAction(
       file,
     );
     receiptId = result.receiptId;
-    summary = `acquired=pdf&read=${result.parsed.lines.length}`;
+    summary = result.duplicate
+      ? `gia=${result.duplicate.reason}${result.duplicate.linesAdded ? '&righe=1' : ''}`
+      : `acquired=pdf&read=${result.parsed.lines.length}`;
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }
@@ -124,8 +126,11 @@ export async function acquireDocumentAction(
       },
       file,
     );
-    const params = new URLSearchParams({ acquired: result.kind });
-    if (result.linesRead !== null) params.set('read', String(result.linesRead));
+    // 091 — DDT già acquisito: si atterra sul ricevimento di allora, con l'avviso (nessuna nuova bozza).
+    const params = result.duplicate
+      ? new URLSearchParams({ gia: result.duplicate.reason, ...(result.duplicate.linesAdded ? { righe: '1' } : {}) })
+      : new URLSearchParams({ acquired: result.kind });
+    if (!result.duplicate && result.linesRead !== null) params.set('read', String(result.linesRead));
     target = `${basePath(mode)}/${result.receiptId}?${params.toString()}`;
     revalidateReceipt(mode, result.receiptId);
   } catch (err) {
@@ -202,12 +207,15 @@ export async function registerScanAction(
       lotNumber: formField(formData, 'lotNumber'),
       expiryDate: formField(formData, 'expiryDate'),
       gs1Raw: formField(formData, 'gs1Raw'),
+      scanKey: formField(formData, 'scanKey'),
     });
     revalidateReceipt(mode, formField(formData, 'receiptId'));
     return {
       status: 'success',
       message:
-        outcome.status !== 'matched'
+        outcome.replayed
+          ? 'Questa scansione era già registrata: non l\'ho contata due volte.'
+          : outcome.status !== 'matched'
           ? 'Codice non riconosciuto: associa il prodotto dalla riga creata.'
           : outcome.link === 'new_lot_same_line'
             ? `${outcome.productName}: nuovo lotto per la stessa consegna${outcome.lotNumber ? ` (${outcome.lotNumber})` : ' · lotto mancante'}. Aggiunto alla stessa riga d'ordine, in bozza.`

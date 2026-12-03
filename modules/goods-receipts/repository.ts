@@ -88,6 +88,23 @@ export async function insertLine(row: LineInsert): Promise<string> {
   return data.id;
 }
 
+/**
+ * 091 — applica una scansione in UNA transazione, sotto il lock del ricevimento:
+ * l'incremento è relativo al valore corrente (mai «letto + n»), la chiave rende
+ * il retry innocuo. `replayed` = questa scansione era già stata registrata.
+ */
+export async function applyScan(
+  receiptId: string, scanKey: string | null, plan: Record<string, unknown>,
+): Promise<{ replayed: boolean; lineId: string | null; link: string }> {
+  const supabase = await createClient<Database>();
+  const { data, error } = await supabase.rpc('apply_receipt_scan', {
+    p_receipt_id: receiptId, p_scan_key: scanKey, p_plan: plan as Database['public']['Functions']['apply_receipt_scan']['Args']['p_plan'],
+  });
+  if (error) throw mapSupabaseError(error);
+  const r = (data ?? {}) as { replayed?: boolean; line_id?: string | null; link?: string };
+  return { replayed: r.replayed === true, lineId: r.line_id ?? null, link: r.link ?? 'new_line' };
+}
+
 export async function patchLine(lineId: string, fields: LineUpdate): Promise<void> {
   const supabase = await createClient<Database>();
   const { error } = await supabase
@@ -149,6 +166,8 @@ export interface ListReceiptsFilter {
   status?: ReceiptStatus[] | null;
   supplierId?: string | null;
   search?: string | null;
+  /** R3: i ricevimenti di UN ordine (scheda dell'ordine). */
+  purchaseOrderId?: string | null;
 }
 
 export async function listReceipts(
@@ -165,6 +184,7 @@ export async function listReceipts(
   if (filter.status && filter.status.length > 0) q = q.in('status', filter.status);
   if (filter.supplierId) q = q.eq('supplier_id', filter.supplierId);
   if (filter.search) q = q.ilike('ddt_number', `%${filter.search}%`);
+  if (filter.purchaseOrderId) q = q.eq('purchase_order_id', filter.purchaseOrderId);
 
   const { data: receipts, error } = await q;
   if (error) throw mapSupabaseError(error);

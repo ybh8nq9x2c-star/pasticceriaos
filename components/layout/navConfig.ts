@@ -10,8 +10,6 @@ import {
   ChefHat,
   BookOpen,
   Truck,
-  ShoppingCart,
-  FileText,
   Warehouse,
   Wheat,
   BarChart3,
@@ -24,7 +22,6 @@ import {
   KeyRound,
   Activity,
   Store,
-  History,
 } from 'lucide-react';
 
 export type NavItem = { href: string; label: string; icon: LucideIcon };
@@ -52,21 +49,23 @@ export const CUSTOMER_NAV: NavSection[] = [
   },
 ];
 
+// Reduction System R3: UNA voce «Magazzino» per scorte, ordini d'acquisto,
+// ricevimenti, documenti e movimenti. Le viste interne (components/warehouse/
+// WarehouseTabs) tengono distinti i fatti; qui si riunisce solo l'accesso.
+// «Da confermare» sta nella Console: non si ripete qui.
 const customerOperations: NavSection = {
   title: 'Operativo',
   collapsible: true,
   items: [
     { href: '/production', label: 'Produzione', icon: ChefHat },
-    { href: '/orders', label: 'Ordini', icon: ShoppingCart },
-    { href: '/receipts', label: 'Ricevimenti', icon: PackageCheck },
-    { href: '/documents', label: 'Documenti', icon: FileText },
     { href: '/inventory', label: 'Magazzino', icon: Warehouse },
-    { href: '/inventory/movements', label: 'Movimenti', icon: History },
     { href: '/ingredients', label: 'Ingredienti', icon: Wheat },
     { href: '/suppliers', label: 'Fornitori', icon: Truck },
-    { href: '/activity', label: 'Attività', icon: Activity },
   ],
 };
+
+/** Percorsi che appartengono all'area Magazzino pur non stando sotto /inventory. */
+export const WAREHOUSE_PATHS = ['/orders', '/receipts', '/documents'] as const;
 
 export const CUSTOMER_SERVICE_NAV: NavSection[] = [
   { title: 'Servizio', items: [customerHelp, customerSetup] },
@@ -85,13 +84,13 @@ export const CUSTOMER_MOBILE_MENU: NavSection[] = [
 export const CUSTOMER_CONTEXT_NAV = [...CUSTOMER_NAV, ...CUSTOMER_SERVICE_NAV];
 
 // Destinazioni primarie bottom nav mobile (la quinta è il drawer "Altro").
-// V7 (tavola Oggi telefono): Oggi · Laboratorio (coda ricevimenti) · Banco ·
-// Magazzino. Produzione e Ordini restano nel drawer e in Oggi per contesto.
+// R3: i ricevimenti sono una vista di Magazzino, quindi la barra non li ripete:
+// Oggi · Produzione · Banco · Magazzino. Una sola voce accesa per pagina.
 export const CUSTOMER_BOTTOM: NavItem[] = [
-  { href: '/dashboard',  label: 'Oggi',        icon: Home },
-  { href: '/receipts',   label: 'Laboratorio', icon: PackageCheck },
-  { href: '/banco',      label: 'Banco',       icon: Store },
-  { href: '/inventory',  label: 'Magazzino',   icon: Warehouse },
+  { href: '/dashboard',  label: 'Oggi',       icon: Home },
+  { href: '/production', label: 'Produzione', icon: ChefHat },
+  { href: '/banco',      label: 'Banco',      icon: Store },
+  { href: '/inventory',  label: 'Magazzino',  icon: Warehouse },
 ];
 
 // ── Supplier workspace (`/supplier`) ─────────────────────────────────────────
@@ -128,6 +127,8 @@ export function isActivePath(pathname: string, href: string): boolean {
   if (href === '/supplier') return pathname === href; // home: exact match only
   // Lo storico delle vendite, gli scontrini e la cassa (/sales/…) si leggono in Analytics.
   if (href === '/analytics' && (pathname === '/sales' || pathname.startsWith('/sales/'))) return true;
+  // Ordini d'acquisto, ricevimenti e documenti sono viste dell'area Magazzino.
+  if (href === '/inventory' && WAREHOUSE_PATHS.some((p) => pathname === p || pathname.startsWith(p + '/'))) return true;
   // Prenotazioni e ritiri (/customers) si raggiungono dal Banco.
   if (href === '/banco' && (pathname === '/customers' || pathname.startsWith('/customers/'))) return true;
   return pathname === href || pathname.startsWith(href + '/');

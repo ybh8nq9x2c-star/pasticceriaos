@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import type { UnitOfMeasure } from '@/lib/database.types';
+import * as documents from '@/modules/documents/service';
 import * as receipts from '@/modules/goods-receipts/service';
 import { convertQty } from '@/modules/goods-receipts/units';
 import * as inventory from '@/modules/inventory/service';
@@ -291,13 +292,15 @@ export const open: WriteAction<RefPayload, { orderId: string; supplierName: stri
 const lotSchema = z.object({ ingredientProductId: uuid.nullable(), name: z.string().max(200), lotNumber: z.string().max(100).nullable(), unreadable: z.boolean() }).strict();
 const fromDocSchema = z.object({
   supplierId: uuid.nullable(), supplierSaid: z.string().max(200).nullable(), orderId: uuid.nullable(), lots: z.array(lotSchema).max(80),
+  // Numero e data letti sul DDT: l'identità con cui lo si riconosce se torna in un altro file (091).
+  number: z.string().max(100).nullable().optional(), date: isoDate.nullable().optional(),
 }).strict();
 type FromDocPayload = z.infer<typeof fromDocSchema>;
-interface FromDocResolved { supplierId: string; supplierName: string; orderId: string | null; lots: { ingredientProductId: string; lotNumber: string }[] }
+interface FromDocResolved { supplierId: string; supplierName: string; orderId: string | null; number: string | null; date: string | null; lots: { ingredientProductId: string; lotNumber: string }[] }
 
 export const openFromDocument: WriteAction<FromDocPayload, FromDocResolved> = {
   id: 'receipts.open_from_document', kind: 'write', domain: 'ricevimenti', roles: WRITERS,
-  effects: 'Apre il ricevimento dell\'ordine, allega la foto del DDT e annota i lotti letti. Nessun movimento di magazzino: la foto non è un carico.',
+  effects: 'Apre il ricevimento dell\'ordine, allega la foto del DDT e annota i lotti letti. Un DDT già acquisito (stesso file, o stesso fornitore, numero e data) riporta al ricevimento di allora senza aprirne un secondo. Nessun movimento di magazzino: la foto non è un carico.',
   service: 'goodsReceipts.acquireDocument(photo) + updateLine(lotto)',
   schema: fromDocSchema,
   async preview(payload, ctx) {
@@ -327,22 +330,56 @@ export const openFromDocument: WriteAction<FromDocPayload, FromDocResolved> = {
       const existing = await openReceiptFor(order.id);
       if (existing?.sourceDocument) return { kind: 'done', message: `Per l'ordine a ${supplier.name} c'è già un ricevimento aperto con il DDT allegato. Dimmi cosa è arrivato.` };
     }
+    // DDT già acquisito (stesso file, o stesso fornitore, numero e data) con un ricevimento valido:
+    // lo si dice subito, senza proporre un'apertura che non avverrebbe.
+    const twins = await documents.findDocumentTwins({
+      sha: ctx.source.sha256, supplierId: supplier.id, documentType: 'delivery_note', number: payload.number ?? null, date: payload.date ?? null,
+    });
+    for (const twin of twins) {
+      const live = (await documents.getDocumentLinks(twin.id)).receipts.filter((r) => r.status !== 'cancelled');
+      const last = live[live.length - 1];
+      if (!last) continue;
+      const closed = last.status === 'completed' || last.status === 'partial';
+      return {
+        kind: 'done',
+        message: [
+          `Questo DDT${twin.documentNumber ? ` n. ${twin.documentNumber}` : ''} di ${supplier.name} era già stato acquisito (${twin.relation === 'same_file' ? 'è lo stesso file' : 'stesso fornitore, numero e data'}): non apro un secondo ricevimento.`,
+          closed ? 'Il suo ricevimento è già registrato a magazzino: non carico nulla una seconda volta.' : 'Il suo ricevimento è ancora aperto. Dimmi cosa è arrivato.',
+        ].join('\n'),
+      };
+    }
     const lots = payload.lots.filter((l): l is typeof l & { ingredientProductId: string; lotNumber: string } => !!l.ingredientProductId && !!l.lotNumber);
     return {
-      kind: 'ready', title: `Aprire il ricevimento da DDT · ${supplier.name}`, confirmLabel: 'Apri ricevimento',
+      kind: 'ready', title: `Aprire il ricevimento da DDT${payload.number ? ` n. ${payload.number}` : ''} · ${supplier.name}`, confirmLabel: 'Apri ricevimento',
       lines: [
         order ? `Ordine ${ofDate(order.orderDate, ctx.today)}: ${order.lineItems.map((li) => `${li.ingredientName} ${qty(Math.max(li.quantity - li.quantityReceived, 0), li.unitSnapshot)}`).join(', ')}` : `Nessun ordine aperto con ${supplier.name}: apro un ricevimento senza ordine.`,
         `Allego la foto del DDT${lots.length > 0 ? ` e annoto ${lots.length} lott${lots.length === 1 ? 'o' : 'i'} sulle righe` : ''}.`,
         'Nessun carico a magazzino: la foto del DDT non è merce arrivata. Le quantità me le dici tu.',
       ],
-      resolved: { supplierId: supplier.id, supplierName: supplier.name, orderId: order?.id ?? null, lots: lots.map((l) => ({ ingredientProductId: l.ingredientProductId, lotNumber: l.lotNumber })) },
+      resolved: { supplierId: supplier.id, supplierName: supplier.name, orderId: order?.id ?? null, number: payload.number ?? null, date: payload.date ?? null, lots: lots.map((l) => ({ ingredientProductId: l.ingredientProductId, lotNumber: l.lotNumber })) },
       state: { order: order?.id ?? null, status: order?.status ?? null },
     };
   },
   async apply(resolved, ctx) {
     const file = await ctx.source!.file();
-    const result = await receipts.acquireDocument({ mode: 'bakery', kind: 'photo', supplierId: resolved.supplierId, purchaseOrderId: resolved.orderId ?? '' }, file);
+    const result = await receipts.acquireDocument({
+      mode: 'bakery', kind: 'photo', supplierId: resolved.supplierId, purchaseOrderId: resolved.orderId ?? '',
+      ddtNumber: resolved.number, ddtDate: resolved.date,
+    }, file);
     const detail = await receipts.getReceipt(result.receiptId);
+    if (result.duplicate) {
+      // DDT già acquisito: si torna al ricevimento di allora. Niente di nuovo, nessun lotto riscritto.
+      const closed = detail.status === 'completed' || detail.status === 'partial';
+      return {
+        lines: [
+          `Questo DDT era già stato acquisito (${result.duplicate.reason === 'same_file' ? 'è lo stesso file' : 'stesso fornitore, numero e data'}): non apro un secondo ricevimento.`,
+          closed
+            ? `Il ricevimento di ${resolved.supplierName} è già stato registrato a magazzino: non carico nulla una seconda volta.`
+            : `Il ricevimento di ${resolved.supplierName} è ancora aperto, ${detail.lines.length} righe. Dimmi cosa è arrivato: «arrivati 8 kg di burro» oppure «è arrivato tutto».`,
+          'Nessun movimento di magazzino.',
+        ],
+      };
+    }
     let noted = 0;
     for (const lot of resolved.lots) {
       const line = detail.lines.find((l) => l.productId === lot.ingredientProductId && !l.lotNumber);

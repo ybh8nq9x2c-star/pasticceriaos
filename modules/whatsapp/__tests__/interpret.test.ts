@@ -324,6 +324,15 @@ describe('contenitori, prenotazioni, documenti in archivio', () => {
     expect(run('L\'anomalia del DDT DDT-2026-0090 è risolta')[0]).toMatchObject({ type: 'write', draft: { actionId: 'documents.resolve_anomaly', payload: { number: 'DDT-2026-0090' } } });
   });
 
+  it('R3 · «applica i prezzi della fattura …» è una proposta sul documento; «fatture da verificare» legge solo le fatture', () => {
+    expect(run('Applica i prezzi della fattura FT-2026-0031')[0]).toMatchObject({ type: 'write', draft: { actionId: 'documents.apply_prices', payload: { number: 'FT-2026-0031' } }, frame: { kind: 'direct' } });
+    // Senza «fattura» non è questa azione: un prezzo non si cambia a parole.
+    expect(JSON.stringify(run('Aggiorna i prezzi'))).not.toContain('documents.apply_prices');
+    expect(run('Mostrami fatture da verificare')[0]).toMatchObject({ type: 'read', draft: { actionId: 'documents.query', payload: { documentType: 'invoice' } } });
+    expect(run('Ci sono DDT da controllare?')[0]).toMatchObject({ type: 'read', draft: { actionId: 'documents.query', payload: { documentType: 'delivery_note' } } });
+    expect(run('Documenti da verificare')[0]).toMatchObject({ type: 'read', draft: { actionId: 'documents.query', payload: {} } });
+  });
+
   it('«completa il piano di oggi» e «applica la settimana tipo» sono proposte dirette (senza «Correggi»)', () => {
     expect(run('Applica la settimana tipo')[0]).toMatchObject({ type: 'write', draft: { actionId: 'production.apply_template' }, frame: { kind: 'direct' } });
   });

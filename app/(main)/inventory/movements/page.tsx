@@ -3,6 +3,8 @@
 // Storico movimenti di magazzino — Server Component.
 // =============================================================================
 
+import { WarehouseTabs } from '@/components/warehouse/WarehouseTabs';
+import { filtersQuery } from '@/lib/warehouse-views';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { listMovementsWithSources } from '@/modules/inventory/service';
@@ -102,6 +104,8 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
           </Link>
         </div>
       </div>
+
+      <WarehouseTabs active="movimenti" query={filtersQuery('movimenti', { tipo: filter.tipo ?? undefined, dal: filter.dal ?? undefined, al: filter.al ?? undefined })} />
 
       {/* Filtri in URL (GET): funzionano senza JavaScript, l'export usa gli stessi. */}
       <form method="get" className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4 items-end" data-testid="movements-filter">

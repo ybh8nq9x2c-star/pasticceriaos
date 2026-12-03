@@ -132,8 +132,9 @@ Ordinato, scritto sul DDT e fisicamente arrivato sono tre dati diversi.
 
 | Cosa può chiedere | Dati richiesti | Azione → servizio | Effetti | Verifica |
 |---|---|---|---|---|
-| «Ci sono documenti da controllare?» | — | `documents.query` → `listDocuments` | nessuno | Documenti |
-| Foto o PDF + «archivia» / «confronta» | file, fornitore **esistente**, numero e data letti | `documents.archive_source` → `createDocument (+ archiveDocument \| matchDocumentToOrder)` | documento in archivio; nessun movimento, nessun prezzo | Documenti |
+| «Ci sono documenti da controllare?» · «Mostrami fatture da verificare» | — (tipo, se nominato) | `documents.query` → `listDocuments` | nessuno: elenco con la **causa** di ciascun documento, raggruppata per tipo di differenza | Magazzino › Documenti |
+| Foto o PDF + «archivia» / «confronta» | file, fornitore **esistente**, numero e data letti | `documents.archive_source` → `acquireDocument (+ matchDocumentToOrder)` | documento in archivio **una volta** (stesso file o stessa identità: ripresa, oppure scelta fra correzione e documento distinto); esito per parti; nessun movimento, nessun prezzo | Magazzino › Documenti |
+| «Applica i prezzi della fattura FT-2026-0031» | numero esatto, fattura **verificata** | `documents.apply_prices` → `applyInvoicePrices` | prezzi correnti aggiornati (prima → dopo nel riepilogo); le righe più vecchie del prezzo corrente non si applicano dalla chat | Ingredienti, storico prezzi |
 | «Archivia il DDT DDT-2026-0090» | numero esatto | `documents.archive` → `archiveDocument` | stato archiviato | Documenti |
 | «Confronta la fattura FT-2026-0031 con l'ordine» | numero esatto | `documents.match` → `matchDocumentToOrder` | associazione e differenze | Documenti |
 | «L'anomalia del DDT … è risolta» | numero esatto | `documents.resolve_anomaly` → `resolveAnomaly` | anomalia chiusa; quantità e prezzi invariati | Documenti |

@@ -209,10 +209,14 @@ end $$;
 
 -- ═════════════ 8. fonti e fattura verificata ═════════════════════════════════
 reset role;
+-- 091: i documenti portano la data di OGGI. I prezzi a mano di questa suite sono
+-- registrati oggi, e dalla 091 una fattura più vecchia del prezzo corrente non lo
+-- cambia (P0280, provato in reduction_receiving_documents.test.sql): con una data
+-- fissa nel passato questa sezione proverebbe la regola temporale, non le fonti.
 insert into commercial_documents (id, organization_id, document_type, document_status, document_number, document_date) values
-  ('7d000000-0000-0000-0000-0000000000a1', '7aaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'invoice',       'matched', '345', '2026-11-12'),
-  ('7d000000-0000-0000-0000-0000000000a2', '7aaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'invoice',       'anomaly', '346', '2026-11-13'),
-  ('7d000000-0000-0000-0000-0000000000a3', '7aaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'delivery_note', 'matched', 'D1',  '2026-11-13');
+  ('7d000000-0000-0000-0000-0000000000a1', '7aaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'invoice',       'matched', '345', (now() at time zone 'Europe/Rome')::date),
+  ('7d000000-0000-0000-0000-0000000000a2', '7aaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'invoice',       'anomaly', '346', (now() at time zone 'Europe/Rome')::date),
+  ('7d000000-0000-0000-0000-0000000000a3', '7aaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'delivery_note', 'matched', 'D1',  (now() at time zone 'Europe/Rome')::date);
 insert into document_line_items (id, document_id, ingredient_product_id, description, quantity, unit, unit_price) values
   ('7f000000-0000-0000-0000-0000000000a1', '7d000000-0000-0000-0000-0000000000a1', '7e000000-0000-0000-0000-0000000000b1', 'Burro', 5, 'kg', 10.00),
   ('7f000000-0000-0000-0000-0000000000a2', '7d000000-0000-0000-0000-0000000000a2', '7e000000-0000-0000-0000-0000000000b1', 'Burro', 5, 'kg', 11.00),

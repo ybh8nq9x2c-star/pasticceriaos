@@ -24,6 +24,8 @@ export interface SourceMedia {
   /** Lettura già eseguita del media (mai una seconda chiamata). */
   text: string;
   issues: { where: string; kind: string }[];
+  /** Impronta SHA-256 dei byte ricevuti (calcolata all'arrivo): identifica il file senza riscaricarlo. */
+  sha256: string | null;
   /** Scarica di nuovo il file originale per archiviarlo (nessuna inferenza). */
   file: () => Promise<File>;
 }

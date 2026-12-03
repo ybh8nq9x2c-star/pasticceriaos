@@ -7,7 +7,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getDocument, getInvoicePriceProposal } from '@/modules/documents/service';
+import { getDocument, getDocumentLinks, getInvoicePriceProposal } from '@/modules/documents/service';
+import { requireSession } from '@/modules/identity/service';
+import { VERIFICATION_LIMIT_LABEL } from '@/modules/documents/compare';
+import { RECEIPT_STATUS_LABELS } from '@/modules/goods-receipts/types';
+import type { ReceiptStatus } from '@/lib/database.types';
+import { formatUnitPrice } from '@/lib/price-format';
+import { ConfirmCopiedLines } from './ConfirmCopiedLines';
 import { listOrders } from '@/modules/ordering/service';
 import { getDocumentSignedUrl } from '@/lib/storage';
 import { resolveAnomalyAction, archiveDocumentAction } from '@/modules/documents/actions';
@@ -18,6 +24,7 @@ import { DocumentFactTag } from '@/components/documents/DocumentFactTag';
 import {
   DOCUMENT_TYPE_LABELS,
   ANOMALY_TYPE_LABELS,
+  LINE_SOURCE_LABELS,
 } from '@/modules/documents/types';
 import { formatCurrency, IDLE_STATE, UNIT_SHORT } from '@/lib/utils';
 import type { CommercialDocument } from '@/modules/documents/types';
@@ -45,6 +52,14 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
     : [];
 
   const openAnomalies = doc.anomalies.filter((a) => !a.resolved);
+  // Collegamenti (best-effort): la pagina resta leggibile se non si caricano.
+  const [links, session] = await Promise.all([
+    getDocumentLinks(doc.id).catch(() => null),
+    requireSession(),
+  ]);
+  const canWrite = session.role !== 'viewer';
+  const cmp = doc.comparison;
+  const qty = (n: number) => String(Math.round(n * 10000) / 10000).replace('.', ',');
   // ADR 007: fattura verificata → prezzi PROPOSTI (best-effort: null = non leggibile).
   const priceProposal = isPriceProposalEligible(doc.documentType, doc.documentStatus)
     ? await getInvoicePriceProposal(doc.id).catch(() => null)
@@ -114,6 +129,66 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
             </div>
           )}
 
+          {/* 091 — Ordinato · ricevuto · documentato: tre dati, tre fonti */}
+          {cmp && (cmp.figures.length > 0 || cmp.notes.length > 0 || cmp.limit) && (
+            <section className="bg-surface-2 rounded-2xl border border-border overflow-hidden" data-testid="doc-comparison" data-limit={cmp.limit ?? ''}>
+              <div className="px-6 py-4 border-b border-divider">
+                <h2 className="font-semibold text-[15px] text-ink">Ordinato, ricevuto, documentato</h2>
+                <p className="mt-1 text-xs text-ink-muted">
+                  L&apos;ordinato viene dall&apos;ordine, il ricevuto dai carichi registrati a magazzino, il documentato da questo documento
+                  e dagli altri dello stesso ordine. Quantità nell&apos;unità dell&apos;ordine.
+                </p>
+              </div>
+              {cmp.limit && (
+                <div className="px-6 py-4 border-b border-divider bg-warning-light" data-testid="doc-verification-limit">
+                  <p className="text-sm font-semibold text-ink">{VERIFICATION_LIMIT_LABEL[cmp.limit]}</p>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    {cmp.limit === 'order_copy'
+                      ? 'Confrontare con l\'ordine righe copiate dall\'ordine non verifica nulla. Guarda quantità e prezzi sul documento: se corrispondono confermale, altrimenti correggile registrando il documento con i dati giusti.'
+                      : cmp.limit === 'received_differs'
+                        ? 'Il documento non ha differenze sue, ma il totale dei DDT dell\'ordine non è quello che risulta ricevuto a magazzino: la merce non è ancora stata registrata, oppure manca un DDT. Quando registri l\'arrivo o archivi l\'altro DDT il confronto si aggiorna da solo.'
+                        : 'La fonte è tagliata o la lettura si è interrotta: confronto solo ciò che si legge, e non segno come mancanti le righe che non vedo.'}
+                  </p>
+                  {cmp.limit === 'order_copy' && doc.documentStatus !== 'archived' && <ConfirmCopiedLines documentId={doc.id} canWrite={canWrite} />}
+                </div>
+              )}
+              {cmp.figures.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm" data-testid="doc-comparison-table">
+                    <thead className="bg-bg border-b border-border">
+                      <tr>
+                        <th scope="col" className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Prodotto</th>
+                        <th scope="col" className="text-right px-4 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ordinato</th>
+                        <th scope="col" className="text-right px-4 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ricevuto</th>
+                        <th scope="col" className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Documentato</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-divider">
+                      {cmp.figures.map((f) => (
+                        <tr key={f.orderLineItemId} data-testid="doc-comparison-row">
+                          <th scope="row" className="px-6 py-3 text-left font-medium text-ink">{f.name}</th>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums">{qty(f.ordered)} <span className="text-xs text-ink-muted">{UNIT_SHORT[f.unit]}</span></td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums">{qty(f.received)} <span className="text-xs text-ink-muted">{UNIT_SHORT[f.unit]}</span></td>
+                          <td className="px-6 py-3 text-right font-mono tabular-nums">
+                            {qty(f.documented)} <span className="text-xs text-ink-muted">{UNIT_SHORT[f.unit]}</span>
+                            {f.documentedElsewhere > 0 && (
+                              <span className="block text-xs text-ink-muted">+ {qty(f.documentedElsewhere)} {UNIT_SHORT[f.unit]} su altri documenti</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {cmp.notes.length > 0 && (
+                <ul className="px-6 py-4 border-t border-divider space-y-1.5 text-sm text-ink" data-testid="doc-comparison-notes">
+                  {cmp.notes.map((n) => <li key={n}>{n}</li>)}
+                </ul>
+              )}
+            </section>
+          )}
+
           {/* Righe con varianze */}
           <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
             <div className="px-6 py-4 border-b border-divider">
@@ -135,13 +210,14 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
                   <tr key={l.id} className={l.orderLineItemId === null && doc.matchedAt ? 'bg-danger-light' : ''}>
                     <td className="px-6 py-3 text-ink">
                       {l.description}
+                      <span className="block text-xs text-ink-muted" data-testid="doc-line-source" data-source={l.source}>{LINE_SOURCE_LABELS[l.source]}</span>
                       {l.orderLineItemId === null && doc.purchaseOrderId && (
                         <span className="block text-xs text-danger">non corrisponde a righe ordine</span>
                       )}
                     </td>
                     <td className="px-6 py-3 text-right font-mono">{l.quantity} <span className="text-xs text-ink-muted">{UNIT_SHORT[l.unit]}</span></td>
                     <td className="px-6 py-3 text-right font-mono text-ink-muted">
-                      {l.unitPrice !== null ? `€${formatCurrency(l.unitPrice)}` : '—'}
+                      {l.unitPrice !== null ? formatUnitPrice(l.unitPrice, l.unit, { derived: false }) : '—'}
                     </td>
                     <td className="px-6 py-3 text-right font-mono text-xs">
                       {l.quantityVariance === null ? '—' : l.quantityVariance === 0 ? <span className="text-success-strong">0</span> : (
@@ -149,8 +225,11 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
                       )}
                     </td>
                     <td className="px-6 py-3 text-right font-mono text-xs">
-                      {l.priceVariance === null ? '—' : Math.abs(l.priceVariance) < 0.005 ? <span className="text-success-strong">0</span> : (
-                        <span className="text-danger">{l.priceVariance > 0 ? '+' : ''}€{l.priceVariance.toFixed(4)}</span>
+                      {l.priceVariance === null ? '—' : Math.abs(l.priceVariance) < 1e-8 ? <span className="text-success-strong">0</span> : (
+                        // La differenza è per unità dell'ordine e può essere molto piccola (€/g): non si arrotonda a zero.
+                        <span className={openAnomalies.some((a) => a.anomalyType === 'price_mismatch') ? 'text-danger' : 'text-ink-muted'}>
+                          {l.priceVariance > 0 ? '+' : '−'}€{Math.abs(l.priceVariance).toFixed(Math.abs(l.priceVariance) < 0.01 ? 6 : 4).replace('.', ',')}
+                        </span>
                       )}
                     </td>
                   </tr>
@@ -221,6 +300,25 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
                   <dt className="text-ink-muted">Ordine</dt>
                   <dd><Link href={`/orders/${doc.purchaseOrderId}`} className="text-xs font-semibold text-primary hover:underline">Apri ordine →</Link></dd>
                 </div>
+              )}
+              {(links?.receipts ?? []).map((r) => (
+                <div key={r.id} className="flex justify-between items-center" data-testid="doc-link-receipt">
+                  <dt className="text-ink-muted">Ricevimento</dt>
+                  <dd>
+                    <Link href={`/receipts/${r.id}`} className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary hover:underline">
+                      {RECEIPT_STATUS_LABELS[r.status as ReceiptStatus] ?? r.status} →
+                    </Link>
+                  </dd>
+                </div>
+              ))}
+              {doc.twinDocumentId && (
+                <div className="flex justify-between items-center" data-testid="doc-link-twin">
+                  <dt className="text-ink-muted">{doc.twinRelation === 'correction' ? 'Corregge' : 'Stesso numero di'}</dt>
+                  <dd><Link href={`/documents/${doc.twinDocumentId}`} className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary hover:underline">Apri l&apos;altro documento →</Link></dd>
+                </div>
+              )}
+              {doc.readingCoverage === 'partial' && (
+                <div className="flex justify-between"><dt className="text-ink-muted">Lettura</dt><dd className="text-warning-strong text-xs font-semibold">parziale</dd></div>
               )}
               {doc.notes && <div><dt className="text-ink-muted text-xs">Note</dt><dd className="text-ink mt-0.5">{doc.notes}</dd></div>}
             </dl>

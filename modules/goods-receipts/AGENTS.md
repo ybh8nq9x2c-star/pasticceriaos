@@ -116,3 +116,26 @@ ricezioni reali (scan/DDT/parziali). Non aggiungere un quarto path: estendi ques
 - `complete_purchase_receipt` controlla il ruolo (`assert_org_writer`).
 - Un nuovo campo scritto dall'app va **aggiunto consapevolmente**: la guardia blocca solo le colonne interne
   elencate, non le altre.
+
+## DDT già acquisito e scansioni con chiave (091, ADR 015 · R3)
+
+- **Un DDT, un ricevimento.** `importDdt` e `acquireDocument` cercano prima il documento già in archivio
+  (`findAcquiredDdt`): stesso file (impronta SHA-256) oppure stesso fornitore, numero e data. Se ha un
+  ricevimento non annullato si torna a quello (`duplicate` nell'esito, banner «receipt-already-acquired»),
+  **anche se è già contabilizzato**: lo stesso foglio non giustifica un secondo carico. Una seconda copia può
+  aggiungere solo le righe, se il documento di allora non ne aveva (foto, poi PDF). Numero e data senza
+  fornitore non identificano nulla.
+- **Chi ha già letto la foto lo dice.** `acquireDocumentSchema.ddtNumber` / `ddtDate`: il sito non legge le
+  foto, la chat sì. Senza quei due campi il documento nato dalla foto non ha identità e il PDF dello stesso
+  DDT apre un secondo ricevimento. Non toglierli dalla chiamata di `receipts.open_from_document`.
+- **Scanner.** `registerScan` decide *dove* va la scansione (`scan-target.ts`, puro) e passa il piano a
+  `apply_receipt_scan(receipt, scanKey, plan)`: lock del ricevimento, incremento `qty_received + n` sulla
+  riga, registro in `purchase_receipt_scans`. Mai più «leggo la quantità e scrivo il totale» dall'app: due
+  scansioni simultanee ne perdevano una. La chiave la genera il dispositivo per ogni scansione fisica
+  (`ScannerPanel`), e il retry la riusa: stessa chiave = `replayed`, stessa chiave con altri dati = `P0281`.
+- **Alla chiusura** `completeReceipt` richiama `refreshOrderComparisons(ordine)`: i documenti dell'ordine che
+  aspettavano la merce si riconfrontano da soli (vedi `modules/documents/compare.ts`, limite
+  `received_differs`).
+- Collaudi: `supabase/tests/reduction_receiving_documents.test.sql` (sezione 1) e
+  `modules/whatsapp/__integration__/13-ricevimento-documenti-r3.itest.ts` (collaudi 6 e 7).
+

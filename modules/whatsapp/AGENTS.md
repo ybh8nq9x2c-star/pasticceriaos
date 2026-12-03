@@ -57,7 +57,7 @@
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
 | `interpret.ts`, `frames.ts` | Dal testo all'intenzione (a regole); `Frame` = proposta ancora correggibile |
 | `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo |
-| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 39 azioni; un file per dominio |
+| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 40 azioni; un file per dominio |
 | `shared-order.ts`, `handlers/shared-orders.ts` | Ordine a un fornitore **collegato a BakeryOs** dal suo catalogo condiviso (vedi sotto) |
 | `engine.ts` | Un messaggio in ingresso: identità e ruolo, deduplica, recupero delle conferme rimaste a metà, lettura, proposta, ricevuta |
 | `settle.ts` | **Conferma** e **recupero** di una proposta: unica implementazione per chat e sito |
@@ -80,6 +80,28 @@ ruoli, sugli stessi aggregati di Analytics (`modules/sales/analytics.ts` → `sa
 - si dice «valore degli scontrini», mai «incasso»;
 - `sales.record` («Venduto 5 brioche») nel regime POS non apre una proposta: `preview` risponde `done` con ciò
   che la cassa ha già mandato. Il divieto vero è nel database (`P0272`), non qui.
+
+## Documenti: una volta, con la causa (ADR 015 · R3)
+
+`handlers/documents.ts`, sei azioni. Regole da non rompere:
+
+- **Identità.** `documents.archive_source` e `receipts.open_from_document` cercano i gemelli con
+  `findDocumentTwins` (impronta del file `ctx.source.sha256`, oppure fornitore + numero + data letti). Stesso
+  file → `done`; stessa identità e documento di allora senza righe → ripresa, senza doppioni; stessa identità
+  e documento compilato → `choose` fra «È una correzione» e «È un altro documento». Senza scelta non nasce nulla.
+- **`ctx.source` vale nel turno della foto.** Il motore aggiorna `turn.event` in memoria (lettura **e**
+  impronta) sia per la foto nuova sia per quella riusata: un'azione chiesta nella didascalia parte nello
+  stesso turno. Chi aggiunge un percorso di lettura deve fare lo stesso.
+- **Verificato solo se dimostrato.** `comparisonLines` riporta l'esito di `matchDocumentToOrder`: con un
+  limite (`order_copy`, `partial_reading`, `received_differs`) la risposta dice «NON lo segno come
+  verificato» e perché. La copertura `partial` viene da `fonte_tagliata` nella lettura.
+- **Quale ordine.** Più ordini dello stesso fornitore: prima si tengono quelli che contengono un prodotto del
+  documento, poi `chooseOrder` (contenuto di ciascuno, pulsanti numerati). Mai pulsanti con la sola data.
+- **Prezzi.** `documents.apply_prices` richiede la fattura `matched`; mostra prima → dopo; le righe `late`
+  (fattura più vecchia del prezzo corrente) le dichiara e non le applica: lo sblocco è solo dal sito.
+  «prezzo», «prezzi», «aggiorna» sono nel `LEXICON`: fuori, il correttore leggeva «pezzi».
+- **Causa.** `documents.query` usa `modules/documents/cause.ts`: una riga per documento, differenze
+  raggruppate per tipo. Con `NEXT_PUBLIC_APP_URL` aggiunge il link al documento (`site-link.ts`).
 
 ## Dal canale al sito
 

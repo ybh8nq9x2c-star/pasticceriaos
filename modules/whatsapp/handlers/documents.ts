@@ -7,9 +7,14 @@
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import * as documents from '@/modules/documents/service';
-import { ANOMALY_TYPE_LABELS, DOCUMENT_TYPE_LABELS, type DocumentListItem } from '@/modules/documents/types';
+import { ANOMALY_TYPE_LABELS, DOCUMENT_TYPE_LABELS } from '@/modules/documents/types';
+import { VERIFICATION_LIMIT_LABEL } from '@/modules/documents/compare';
+import { documentCause } from '@/modules/documents/cause';
+import type { AnomalyType, UnitOfMeasure } from '@/lib/database.types';
+import { derivedUnitPrice, formatPriceAmount } from '@/lib/price-format';
 import * as ordering from '@/modules/ordering/service';
 import { fold, formatDate, formatQty, ofDate } from '../language';
+import { siteLink } from '../site-link';
 import { chooseOrder } from './choose-order';
 import { WRITERS, READERS, blocked, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
 
@@ -21,19 +26,31 @@ const DOC_STATE: Record<string, string> = { received: 'da controllare', matched:
 const label = (d: { documentType: keyof typeof DOCUMENT_TYPE_LABELS; documentNumber: string | null }) =>
   `${DOCUMENT_TYPE_LABELS[d.documentType]}${d.documentNumber ? ` n. ${d.documentNumber}` : ''}`;
 
-export const query: ReadAction<Record<string, never>> = {
+const queryType = z.enum(['invoice', 'delivery_note']).nullable().optional();
+export const query: ReadAction<{ documentType?: 'invoice' | 'delivery_note' | null }> = {
   id: 'documents.query', kind: 'read', domain: 'documenti', roles: READERS,
-  effects: 'Nessuno: elenca i documenti ancora da controllare e quelli con anomalie aperte.',
+  effects: 'Nessuno: elenca i documenti ancora da controllare (tutti, solo le fatture o solo i DDT), ciascuno con la causa e il rimando al documento.',
   service: 'documents.listDocuments',
-  schema: z.object({}).strict(),
-  async answer(_payload, ctx) {
-    const all = await documents.listDocuments();
+  schema: z.object({ documentType: queryType }).strict(),
+  async answer(payload, ctx) {
+    const type = payload.documentType ?? null;
+    const noun = type === 'invoice' ? ['fattura', 'fatture', 'Nessuna fattura'] : type === 'delivery_note' ? ['DDT', 'DDT', 'Nessun DDT'] : ['documento', 'documenti', 'Nessun documento'];
+    const all = (await documents.listDocuments()).filter((d) => !type || d.documentType === type);
     const open = all.filter((d) => d.documentStatus === 'received' || d.documentStatus === 'anomaly');
-    if (all.length === 0) return ['Nessun documento in archivio.'];
-    if (open.length === 0) return [`Nessun documento da controllare. In archivio ce ne sono ${all.length}.`];
+    if (all.length === 0) return [`${noun[2]} in archivio.`];
+    if (open.length === 0) return [`${noun[2]} da controllare. In archivio ce ne sono ${all.length}.`];
+    const shown = open.slice(0, 10);
     return [
-      `Documenti da guardare (${open.length}):`,
-      ...open.slice(0, 12).map((d) => `• ${label(d)} · ${d.supplierName ?? 'fornitore non indicato'} · ${formatDate(d.documentDate, ctx.today)} · ${DOC_STATE[d.documentStatus]}${d.openAnomalies > 0 ? ` (${d.openAnomalies} anomali${d.openAnomalies === 1 ? 'a' : 'e'})` : ''}`),
+      `${noun[1][0].toUpperCase()}${noun[1].slice(1)} da verificare (${open.length}):`,
+      ...shown.flatMap((d) => {
+        const link = siteLink(`/documents/${d.id}`);
+        return [
+          `• ${label(d)} · ${d.supplierName ?? 'fornitore non indicato'} · ${formatDate(d.documentDate, ctx.today)}`,
+          `  Causa: ${documentCause(d) ?? 'da controllare'}.${link ? ` ${link}` : ''}`,
+        ];
+      }),
+      ...(open.length > shown.length ? [`…e altri ${open.length - shown.length}: li trovi in Magazzino › Documenti.`] : []),
+      ...(shown.some((d) => !siteLink(`/documents/${d.id}`)) ? ['Li apri dal sito in Magazzino › Documenti.'] : []),
     ];
   },
 };
@@ -48,18 +65,39 @@ const sourceSchema = z.object({
   supplierId: uuid.nullable(), supplierSaid: z.string().max(200).nullable(),
   number: z.string().max(100).nullable(), date: isoDate.nullable(),
   lines: z.array(docLine).max(120), orderId: uuid.nullable(),
+  // Esiste già un documento con la stessa identità (fornitore, tipo, numero, data)
+  // ma un file diverso: lo dice chi scrive se questo lo corregge o è un altro.
+  sameAs: z.enum(['correction', 'distinct']).nullable().optional(),
 }).strict();
 type SourcePayload = z.infer<typeof sourceSchema>;
 interface SourceResolved {
   mode: 'archive' | 'compare'; documentType: 'delivery_note' | 'invoice'; supplierId: string; supplierName: string;
   number: string | null; date: string; orderId: string | null;
+  sameAs: 'correction' | 'distinct' | null; coverage: 'complete' | 'partial';
   lines: { description: string; quantity: number; unit: string; ingredientProductId: string | null }[];
+}
+
+/** Le parti dell'esito del confronto, senza mai dire «fatto» se una è rimasta indietro. */
+function comparisonLines(name: string, comparison: documents.AcquireOutcome['comparison'], anomalies: { anomalyType: AnomalyType; description: string }[], documentNumber: string | null): string[] {
+  if (comparison === null) return [`${name}: il confronto con l'ordine NON è stato fatto. Scrivimi «confronta ${documentNumber ? `il documento ${documentNumber}` : 'il documento'} con l'ordine».`];
+  if ('error' in comparison) return [`${name} è salvato, ma il confronto con l'ordine NON è riuscito: ${comparison.error}`, 'Il documento resta da controllare: riprova il confronto, non serve rimandare la foto.'];
+  const head = comparison.status === 'matched' ? `${name}: corrisponde all'ordine.`
+    : comparison.status === 'unverified' ? `${name}: nessuna differenza trovata, ma NON lo segno come verificato. ${comparison.limit ? VERIFICATION_LIMIT_LABEL[comparison.limit] : 'Fonte non verificabile'}.`
+      : `${name}: ${anomalies.length} differenz${anomalies.length === 1 ? 'a' : 'e'} da guardare.`;
+  return [
+    head,
+    ...anomalies.slice(0, 8).map((a) => `• ${ANOMALY_TYPE_LABELS[a.anomalyType]}: ${a.description}`),
+    ...comparison.notes.slice(0, 4).map((n) => `· ${n}`),
+    ...(comparison.status === 'matched' && comparison.pricesToApply > 0
+      ? [`${comparison.pricesToApply === 1 ? 'C\'è un prezzo' : `Ci sono ${comparison.pricesToApply} prezzi`} da applicare: scrivimi «applica i prezzi della fattura${documentNumber ? ` ${documentNumber}` : ''}».`]
+      : []),
+  ];
 }
 
 export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
   id: 'documents.archive_source', kind: 'write', domain: 'documenti', roles: WRITERS,
-  effects: 'Salva il documento fotografato (file + righe lette) nell\'archivio documenti; in modalità confronto lo associa all\'ordine e segnala le differenze. Nessun movimento di magazzino, nessun aggiornamento prezzi.',
-  service: 'documents.createDocument (+ archiveDocument | matchDocumentToOrder)',
+  effects: 'Salva UNA volta il documento fotografato (file + righe lette) nell\'archivio documenti: se quel file o quel documento c\'è già lo riusa o ne completa l\'acquisizione. In modalità confronto lo associa all\'ordine e riporta ordinato, ricevuto e documentato. Nessun movimento di magazzino, nessun aggiornamento prezzi.',
+  service: 'documents.findDocumentTwins + acquireDocument (+ archiveDocument | matchDocumentToOrder)',
   schema: sourceSchema,
   async preview(payload, ctx): Promise<PreviewResult<SourceResolved>> {
     if (!ctx.source) return blocked('Per archiviare mi serve la foto o il PDF del documento.');
@@ -83,25 +121,59 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     }
     if (!payload.date) return { kind: 'ask', field: 'date', question: `Non leggo la data del ${kind}. Che data porta?` };
 
-    const existing = (await documents.listDocuments()).find((d: DocumentListItem) =>
-      d.documentType === payload.documentType && !!payload.number && fold(d.documentNumber ?? '') === fold(payload.number) && fold(d.supplierName ?? '') === fold(supplier.name));
-    if (existing) return { kind: 'done', message: `${label(existing)} di ${supplier.name} è già in archivio (${DOC_STATE[existing.documentStatus]}): non lo salvo una seconda volta.` };
+    // Identità di acquisizione: lo stesso file (impronta dei byte ricevuti), oppure
+    // lo stesso fornitore, tipo, numero e data. Numero e data da soli non bastano.
+    const twins = await documents.findDocumentTwins({
+      sha: ctx.source.sha256, supplierId: supplier.id, documentType: payload.documentType, number: payload.number, date: payload.date,
+    });
+    const twinName = (t: (typeof twins)[number]) => `${DOCUMENT_TYPE_LABELS[t.documentType]}${t.documentNumber ? ` n. ${t.documentNumber}` : ''} ${ofDate(t.documentDate, ctx.today)}`;
+    const sameFile = twins.find((t) => t.relation === 'same_file') ?? null;
+    const sameIdentity = twins.filter((t) => t.relation === 'same_identity');
+    let resume: (typeof twins)[number] | null = null;
+    if (sameFile) {
+      const unfinished = sameFile.linesCount === 0 || !sameFile.storagePath || (payload.mode === 'compare' && !sameFile.purchaseOrderId);
+      if (!unfinished) {
+        return {
+          kind: 'done',
+          message: `Questo file è già in archivio: ${twinName(sameFile)} di ${supplier.name}, ${DOC_STATE[sameFile.documentStatus]}. Non lo salvo una seconda volta.${payload.mode === 'compare' ? ` Per rifare il confronto scrivimi «confronta ${sameFile.documentNumber ? `il documento ${sameFile.documentNumber}` : 'il documento'} con l'ordine».` : ''}`,
+        };
+      }
+      resume = sameFile;
+    } else if (sameIdentity.length > 0 && !payload.sameAs) {
+      resume = sameIdentity.find((t) => t.linesCount === 0) ?? null;
+      if (!resume) {
+        const t = sameIdentity[0];
+        return {
+          kind: 'choose',
+          question: `${twinName(t)} di ${supplier.name} è già in archivio (${DOC_STATE[t.documentStatus]}), ma da un altro file. Se è lo stesso documento non serve fare nulla. Altrimenti dimmi cos'è questo:`,
+          options: [
+            { label: 'È una correzione', payload: { ...payload, sameAs: 'correction' } },
+            { label: 'È un altro documento', payload: { ...payload, sameAs: 'distinct' } },
+          ],
+        };
+      }
+    }
 
     let orderId: string | null = null;
     let orderLine: string[] = [];
     if (payload.mode === 'compare') {
-      const pool = (await ordering.listOrders()).filter((o) => o.supplierId === supplier.id && ['sent', 'confirmed', 'partial', 'received'].includes(o.status) && (!payload.orderId || o.id === payload.orderId));
-      if (pool.length === 0) return blocked(`Non trovo un ordine inviato a ${supplier.name} con cui confrontare questo ${kind}. Posso archiviarlo: rimandami la foto scrivendo «archivia».`);
-      if (pool.length > 1 && !payload.orderId) {
-        return {
-          kind: 'choose', question: `Con quale ordine a ${supplier.name} lo confronto?`,
-          options: pool.slice(0, 3).map((o) => ({ label: `Ordine ${formatDate(o.orderDate, ctx.today).replace(/^\S+ /u, '')}`.slice(0, 20), payload: { ...payload, orderId: o.id } })),
-        };
+      const candidates = (await ordering.listOrders()).filter((o) => o.supplierId === supplier.id && ['sent', 'confirmed', 'partial', 'received'].includes(o.status) && (!payload.orderId || o.id === payload.orderId));
+      if (candidates.length === 0) return blocked(`Non trovo un ordine inviato a ${supplier.name} con cui confrontare questo ${kind}. Posso archiviarlo: rimandami la foto scrivendo «archivia».`);
+      // Più ordini: restano quelli che contengono almeno un prodotto letto sul documento.
+      // Se ne resta più d'uno si chiede, mostrando il CONTENUTO di ciascuno (stessa data ≠ stesso ordine).
+      let pool = candidates;
+      const read = new Set((payload.lines as { ingredientProductId: string | null }[]).map((l) => l.ingredientProductId).filter((id): id is string => Boolean(id)));
+      if (pool.length > 1 && read.size > 0) {
+        const detailed = await Promise.all(pool.slice(0, 12).map((o) => ordering.getOrder(o.id)));
+        const sharing = pool.filter((o) => detailed.find((d) => d.id === o.id)?.lineItems.some((li) => read.has(li.ingredientProductId)));
+        if (sharing.length > 0) pool = sharing;
       }
+      if (pool.length > 1) return chooseOrder(pool, `Con quale ordine a ${supplier.name} lo confronto?`, ctx.today, (o) => ({ ...payload, orderId: o.id }));
       orderId = pool[0].id;
-      orderLine = [`Confronto con l'ordine ${ofDate(pool[0].orderDate, ctx.today)}: ti dico subito le differenze.`];
+      orderLine = [`Confronto con l'ordine ${ofDate(pool[0].orderDate, ctx.today)}: ti dico ordinato, ricevuto e documentato.`];
     }
     const lines = payload.lines as { description: string; quantity: number; unit: string; ingredientProductId: string | null }[];
+    const coverage = ctx.source.issues.some((i) => i.kind === 'fonte_tagliata') ? 'partial' as const : 'complete' as const;
     return {
       kind: 'ready',
       title: `${payload.mode === 'compare' ? 'Confrontare' : 'Archiviare'} ${kind}${payload.number ? ` n. ${payload.number}` : ''} · ${supplier.name}`,
@@ -110,33 +182,50 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
         `Data documento: ${formatDate(payload.date, ctx.today)} · ${lines.length} rig${lines.length === 1 ? 'a' : 'he'}`,
         ...lines.slice(0, 8).map((l) => `• ${l.description}: ${formatQty(l.quantity)} ${l.unit}`),
         ...(lines.length > 8 ? [`…e altre ${lines.length - 8} righe`] : []),
+        ...(resume ? [`È già in archivio un'acquisizione rimasta a metà di questo documento: completo quella, senza crearne una seconda.`] : []),
+        ...(payload.sameAs === 'correction' ? ['Lo salvo come CORREZIONE del documento già in archivio: nel confronto vale questo.'] : []),
+        ...(payload.sameAs === 'distinct' ? ['Lo salvo come documento DISTINTO da quello già in archivio con lo stesso numero.'] : []),
+        ...(coverage === 'partial' ? ['Lettura parziale (foto tagliata): finché non lo controlli sul sito non risulterà verificato.'] : []),
         ...orderLine,
         `Nessun movimento di magazzino${payload.documentType === 'invoice' ? ' e nessun prezzo aggiornato' : ''}: salvo solo il documento.`,
       ],
-      resolved: { mode: payload.mode, documentType: payload.documentType, supplierId: supplier.id, supplierName: supplier.name, number: payload.number, date: payload.date, orderId, lines },
-      state: { order: orderId },
+      resolved: { mode: payload.mode, documentType: payload.documentType, supplierId: supplier.id, supplierName: supplier.name, number: payload.number, date: payload.date, orderId, sameAs: payload.sameAs ?? null, coverage, lines },
+      state: { order: orderId, twin: resume?.id ?? null, twins: twins.length },
     };
   },
   async apply(resolved, ctx) {
     const file = await ctx.source!.file();
-    const id = await documents.createDocument({
+    const outcome = await documents.acquireDocument({
       supplierId: resolved.supplierId, purchaseOrderId: resolved.orderId ?? '', documentType: resolved.documentType,
       documentNumber: resolved.number ?? '', documentDate: resolved.date, notes: 'Acquisito da WhatsApp',
-      lines: resolved.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, ingredientProductId: l.ingredientProductId ?? '' })),
+      readingCoverage: resolved.coverage, ...(resolved.sameAs ? { sameAs: resolved.sameAs } : {}),
+      lines: resolved.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, ingredientProductId: l.ingredientProductId ?? '', source: 'document_read' })),
     }, file);
+    const id = outcome.documentId;
     if (resolved.mode === 'archive') await documents.archiveDocument(id);
-    // Esito verificato sul documento riletto.
+    // Esito verificato sul documento riletto, parte per parte: documento, file, confronto.
     const doc = await documents.getDocument(id);
     const name = label(doc);
+    const saved = outcome.reused === 'same_file' ? `${name} di ${resolved.supplierName} era già in archivio: non ho creato un secondo documento`
+      : outcome.reused === 'resumed' ? `${name} di ${resolved.supplierName}: ho completato l'acquisizione già iniziata, senza doppioni`
+        : outcome.reused === 'correction' ? `${name} di ${resolved.supplierName} salvato come correzione del documento precedente`
+          : outcome.reused === 'distinct' ? `${name} di ${resolved.supplierName} salvato come documento distinto`
+            : `${name} di ${resolved.supplierName} ${resolved.mode === 'archive' ? 'archiviato' : 'salvato'}`;
+    const fileLine = doc.storagePath ? 'file allegato' : 'ATTENZIONE: file NON allegato, rimandami la stessa foto e lo completo';
     if (resolved.mode === 'archive') {
       if (doc.documentStatus !== 'archived') throw new BusinessRuleError('Il documento è stato salvato ma non risulta archiviato: controllalo dal sito.');
-      return { lines: [`${name} di ${resolved.supplierName} archiviato: ${doc.lines.length} righe${doc.storagePath ? ', file allegato' : ', ATTENZIONE: file non allegato'}.`, 'Nessun movimento di magazzino.'] };
+      return { lines: [`${saved}: ${doc.lines.length} righe, ${fileLine}.`, 'Nessun movimento di magazzino.'] };
     }
-    const openAnomalies = doc.anomalies.filter((a) => !a.resolved);
+    let comparison = outcome.comparison;
+    if (comparison === null && resolved.orderId) {
+      // Documento riusato senza confronto: lo si fa ora, e se non riesce lo si dice.
+      comparison = await documents.matchDocumentToOrder(id, resolved.orderId).catch((err: unknown) => ({ error: err instanceof Error ? err.message : 'errore non previsto' }));
+    }
+    const after = await documents.getDocument(id);
     return {
       lines: [
-        openAnomalies.length === 0 ? `${name} di ${resolved.supplierName} salvato: corrisponde all'ordine.` : `${name} di ${resolved.supplierName} salvato: ${openAnomalies.length} differenz${openAnomalies.length === 1 ? 'a' : 'e'} rispetto all'ordine.`,
-        ...openAnomalies.slice(0, 8).map((a) => `• ${ANOMALY_TYPE_LABELS[a.anomalyType]}: ${a.description}`),
+        `${saved}: ${after.lines.length} righe, ${fileLine}.`,
+        ...comparisonLines(name, comparison, after.anomalies.filter((a) => !a.resolved), after.documentNumber),
         'Nessun movimento di magazzino.',
       ],
     };
@@ -147,9 +236,10 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
 const refSchema = z.object({ number: z.string().max(100).nullable(), supplierId: uuid.nullable(), documentId: uuid.nullable(), anomalyId: uuid.nullable().optional() }).strict();
 type RefPayload = z.infer<typeof refSchema>;
 
-async function pickDocument(payload: RefPayload, statuses: string[], supplierName: string | null, verb: string) {
+async function pickDocument(payload: RefPayload, statuses: string[], supplierName: string | null, verb: string, types: readonly string[] | null = null) {
   const pool = (await documents.listDocuments()).filter((d) =>
     statuses.includes(d.documentStatus) &&
+    (!types || types.includes(d.documentType)) &&
     (!payload.documentId || d.id === payload.documentId) &&
     // Numeri di documento: confronto esatto, mai per somiglianza.
     (!payload.number || fold(d.documentNumber ?? '') === fold(payload.number)) &&
@@ -198,7 +288,7 @@ export const archiveExisting: WriteAction<RefPayload, { documentId: string; name
 
 export const match: WriteAction<RefPayload & { orderId?: string | null }, { documentId: string; orderId: string; name: string }> = {
   id: 'documents.match', kind: 'write', domain: 'documenti', roles: WRITERS,
-  effects: 'Associa un documento già presente a un ordine dello stesso fornitore e ne registra le differenze. Nessun movimento di magazzino.',
+  effects: 'Associa un documento già presente a un ordine dello stesso fornitore e ne registra le differenze fra ordinato, ricevuto e documentato. Non lo dichiara verificato se le righe sono copiate dall\'ordine o la lettura è parziale. Nessun movimento di magazzino.',
   service: 'documents.matchDocumentToOrder',
   schema: refSchema.extend({ orderId: uuid.nullable().optional() }).strict(),
   async preview(payload, ctx) {
@@ -221,20 +311,14 @@ export const match: WriteAction<RefPayload & { orderId?: string | null }, { docu
     if (pool.length > 1) return chooseOrder(pool, 'Con quale ordine lo confronto?', ctx.today, (o) => ({ ...payload, documentId: doc.id, orderId: o.id }));
     return {
       kind: 'ready', title: `Confrontare ${label(doc)} con l'ordine`, confirmLabel: 'Confronta',
-      lines: [`${doc.supplierName ?? ''} · ordine ${ofDate(pool[0].orderDate, ctx.today)} · ${doc.lines.length} righe sul documento`, 'Registro le differenze di quantità e prezzo. Nessun movimento di magazzino, nessun prezzo aggiornato.'],
+      lines: [`${doc.supplierName ?? ''} · ordine ${ofDate(pool[0].orderDate, ctx.today)} · ${doc.lines.length} righe sul documento`, 'Confronto ordinato, ricevuto e documentato nella stessa unità, e i prezzi. Nessun movimento di magazzino, nessun prezzo aggiornato.'],
       resolved: { documentId: doc.id, orderId: pool[0].id, name: label(doc) }, state: { status: doc.documentStatus },
     };
   },
   async apply({ documentId, orderId, name }) {
     const result = await documents.matchDocumentToOrder(documentId, orderId);
     const doc = await documents.getDocument(documentId);
-    const openAnomalies = doc.anomalies.filter((a) => !a.resolved);
-    return {
-      lines: [
-        result.status === 'matched' ? `${name}: corrisponde all'ordine.` : `${name}: ${openAnomalies.length} differenz${openAnomalies.length === 1 ? 'a' : 'e'} rispetto all'ordine.`,
-        ...openAnomalies.slice(0, 8).map((a) => `• ${ANOMALY_TYPE_LABELS[a.anomalyType]}: ${a.description}`),
-      ],
-    };
+    return { lines: comparisonLines(name, result, doc.anomalies.filter((a) => !a.resolved), doc.documentNumber) };
   },
 };
 
@@ -269,5 +353,75 @@ export const resolveAnomaly: WriteAction<RefPayload, { anomalyId: string; docume
     const left = doc.anomalies.filter((a) => !a.resolved).length;
     if (doc.anomalies.find((a) => a.id === anomalyId)?.resolved !== true) throw new BusinessRuleError('L\'anomalia non risulta risolta: controllala dal sito.');
     return { lines: [`${name}: anomalia segnata come risolta.${left > 0 ? ` Ne restano ${left} aperte.` : ' Il documento ora è verificato.'}`] };
+  },
+};
+
+
+// ── Prezzi di una fattura verificata ─────────────────────────────────────────
+/** Prezzo come lo legge un pasticcere: al kg / litro quando il prodotto è in g / ml. */
+function chatPrice(value: number, unit: UnitOfMeasure): string {
+  const d = derivedUnitPrice(value, unit);
+  return d ? `€${formatPriceAmount(d.value)}/${d.unit}` : `€${formatPriceAmount(value)}/${unit}`;
+}
+
+interface PricesResolved { documentId: string; name: string; lineIds: string[]; late: number }
+
+export const applyPrices: WriteAction<RefPayload, PricesResolved> = {
+  id: 'documents.apply_prices', kind: 'write', domain: 'documenti', roles: WRITERS,
+  effects: 'Aggiorna il prezzo corrente degli ingredienti con i prezzi di una fattura VERIFICATA, riga per riga (un evento di prezzo per riga, ripetibile senza doppioni). Una fattura più vecchia del prezzo corrente non lo cambia: quelle righe restano da decidere sul sito. Nessun movimento di magazzino.',
+  service: 'documents.getInvoicePriceProposal + applyInvoicePrices',
+  schema: refSchema,
+  async preview(payload, ctx) {
+    const supplier = ctx.catalog.suppliers.find((s) => s.id === payload.supplierId)?.name ?? null;
+    const found = await pickDocument(payload, ['received', 'matched', 'anomaly'], supplier, 'usare per i prezzi', ['invoice']);
+    if ('choose' in found && found.choose) return found.choose;
+    if ('none' in found) return blocked('Non trovo quella fattura fra quelle aperte.');
+    const doc = found.document!;
+    if (doc.documentStatus !== 'matched') {
+      const open = doc.anomalies.filter((a) => !a.resolved).length;
+      return blocked(`${label(doc)} non è ancora verificata${open > 0 ? ` (${open} anomali${open === 1 ? 'a aperta' : 'e aperte'})` : doc.comparison?.limit ? `: ${VERIFICATION_LIMIT_LABEL[doc.comparison.limit].toLowerCase()}` : ': va prima confrontata con l\'ordine'}. I prezzi si applicano solo da una fattura verificata.`);
+    }
+    const proposal = await documents.getInvoicePriceProposal(doc.id);
+    const toApply = proposal.rows.filter((r) => r.status === 'apply');
+    const late = proposal.rows.filter((r) => r.status === 'late');
+    const lateLines = late.slice(0, 4).map((r) => `• ${r.ingredientName}: resta ${r.before === null ? 'senza prezzo' : chatPrice(r.before, r.productUnit)} (in vigore ${r.currentPriceDate ? ofDate(r.currentPriceDate, ctx.today) : 'da dopo la fattura'}); la fattura dice ${r.after === null ? '—' : chatPrice(r.after, r.productUnit)}`);
+    if (toApply.length === 0) {
+      if (late.length > 0) {
+        return {
+          kind: 'done',
+          message: [`${label(doc)} ${ofDate(doc.documentDate, ctx.today)} è più vecchia dei prezzi correnti: non li cambio.`, ...lateLines, 'Se vuoi comunque riportare un prezzo più vecchio si fa dal sito, nella pagina della fattura.'].join('\n'),
+        };
+      }
+      const priced = doc.lines.some((l) => l.unitPrice !== null);
+      return { kind: 'done', message: priced ? `${label(doc)}: nessun prezzo da applicare, i prezzi correnti sono già questi.` : `${label(doc)} non riporta prezzi di riga: non c'è nulla da applicare.` };
+    }
+    return {
+      kind: 'ready', title: `Applicare i prezzi di ${label(doc)} · ${doc.supplierName ?? ''}`.trim(),
+      confirmLabel: toApply.length === 1 ? 'Applica il prezzo' : `Applica ${toApply.length} prezzi`,
+      lines: [
+        `Fattura ${ofDate(doc.documentDate, ctx.today)}, verificata. Cambio il prezzo corrente di ${toApply.length === 1 ? 'un ingrediente' : `${toApply.length} ingredienti`}:`,
+        ...toApply.slice(0, 8).map((r) => `• ${r.ingredientName}: ${r.before === null ? 'nessun prezzo' : chatPrice(r.before, r.productUnit)} → ${chatPrice(r.after as number, r.productUnit)}`),
+        ...(toApply.length > 8 ? [`…e altri ${toApply.length - 8}`] : []),
+        ...(late.length > 0 ? [`NON cambio ${late.length === 1 ? 'un prezzo' : `${late.length} prezzi`} perché il prezzo corrente è più recente della fattura:`, ...lateLines] : []),
+        'I costi delle ricette si ricalcolano con i prezzi nuovi. Nessun movimento di magazzino.',
+      ],
+      resolved: { documentId: doc.id, name: label(doc), lineIds: toApply.map((r) => r.lineId), late: late.length },
+      state: { status: doc.documentStatus, lines: toApply.map((r) => `${r.lineId}:${r.before}:${r.after}`).join('|') },
+    };
+  },
+  async apply({ documentId, name, lineIds, late }) {
+    const result = await documents.applyInvoicePrices(documentId, lineIds);
+    // Esito riletto: una riga applicata non è più «da applicare».
+    const left = (await documents.getInvoicePriceProposal(documentId)).rows.filter((r) => lineIds.includes(r.lineId) && r.status === 'apply');
+    if (result.applied === 0 && result.failed.length > 0) throw new BusinessRuleError(`Nessun prezzo applicato. ${result.failed[0].name}: ${result.failed[0].reason}`);
+    return {
+      lines: [
+        `${name}: ${result.applied === 1 ? 'un prezzo applicato' : `${result.applied} prezzi applicati`} su ${lineIds.length}.`,
+        ...result.failed.slice(0, 4).map((f) => `• NON applicato ${f.name}: ${f.reason}`),
+        ...(left.length > 0 && result.failed.length === 0 ? [`ATTENZIONE: ${left.length} rig${left.length === 1 ? 'a risulta' : 'he risultano'} ancora da applicare, controlla la fattura dal sito.`] : []),
+        ...(late > 0 ? [`${late === 1 ? 'Un prezzo è rimasto' : `${late} prezzi sono rimasti`} com'era: la fattura è più vecchia del prezzo corrente.`] : []),
+        'Nessun movimento di magazzino.',
+      ],
+    };
   },
 };

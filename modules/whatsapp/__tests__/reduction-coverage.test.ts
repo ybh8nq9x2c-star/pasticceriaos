@@ -20,7 +20,6 @@ const sample = JSON.parse(readFileSync(join(process.cwd(), 'reports/reduction-sy
  */
 const NOT_YET: Record<string, string> = {
   T13: 'R5 · lettura costs.recipe_change dagli eventi di prezzo e dalle dosi',
-  A05: 'R3 · documents.apply_prices con regola temporale',
   A07: 'Il valore degli scontrini si legge (sales.summary); la SPESA del periodo e gli incassi veri (pagamenti) non hanno ancora una lettura in chat',
   L03: 'R4 · ottenuto effettivo diverso dal previsto',
   R06: 'Scanner dei colli: lettore fisico collegato al sito, nessun gesto equivalente in chat',
@@ -65,12 +64,12 @@ describe('campione delle attività quotidiane', () => {
     }
     expect(Object.fromEntries(by)).toEqual({
       titolare: { done: 14, all: 15 },
-      amministrazione: { done: 5, all: 7 },
+      amministrazione: { done: 6, all: 7 },
       ricevimento: { done: 6, all: 7 },
       laboratorio: { done: 6, all: 7 },
       banco: { done: 7, all: 7 },
       consultazione: { done: 1, all: 1 },
     });
-    expect(sample.activities.filter(covered)).toHaveLength(39);
+    expect(sample.activities.filter(covered)).toHaveLength(40);
   });
 });

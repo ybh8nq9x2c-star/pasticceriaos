@@ -20,6 +20,8 @@ describe('routeToHelpId', () => {
     expect(routeToHelpId('/sales/pos')).toBe('sales');
     expect(routeToHelpId('/customers')).toBe('customer-orders');
     expect(routeToHelpId('/orders/1')).toBe('supplier-orders');
+    expect(routeToHelpId('/documents')).toBe('documents');
+    expect(routeToHelpId('/documents/abc')).toBe('documents');
   });
 
   it('rotta sconosciuta → null (drawer mostra la guida generale)', () => {

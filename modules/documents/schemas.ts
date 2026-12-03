@@ -28,6 +28,8 @@ export const documentLineSchema = z.object({
     .pipe(z.number().positive('Quantità riga > 0')),
   unit: z.enum(UNITS),
   unitPrice: moneyField,
+  /** 091 — provenienza: letta dal documento, scritta dall'operatore, copiata dall'ordine. */
+  source: z.enum(['document_read', 'operator', 'order_copy']).optional(),
 });
 
 export const createDocumentSchema = z.object({
@@ -40,6 +42,10 @@ export const createDocumentSchema = z.object({
   totalAmount: moneyField,
   notes: z.string().trim().max(2000).optional().or(z.literal('')),
   lines: z.array(documentLineSchema).min(1, 'Aggiungi almeno una riga'),
+  /** 091 — la lettura della fonte è completa o parziale (foto tagliata, risposta troncata). */
+  readingCoverage: z.enum(['complete', 'partial']).optional(),
+  /** 091 — esiste già un documento con la stessa identità: questo è una sua correzione o un documento distinto. */
+  sameAs: z.enum(['correction', 'distinct']).optional(),
 });
 
 export const supplierUploadSchema = z.object({

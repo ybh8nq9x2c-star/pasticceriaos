@@ -62,18 +62,20 @@ insert into writer_calls values
   ('begin_order_dispatch',      $q$select * from public.begin_order_dispatch(gen_random_uuid(), 'email')$q$),
   ('record_order_dispatch',     $q$select public.record_order_dispatch(gen_random_uuid(), gen_random_uuid(), 'delivered', null)$q$),
   ('receive_marketplace_order', $q$select public.receive_marketplace_order(gen_random_uuid())$q$),
-  ('discard_work_draft',        $q$select public.discard_work_draft('production_plan', '')$q$);
+  ('discard_work_draft',        $q$select public.discard_work_draft('production_plan', '')$q$),
+  ('apply_receipt_scan',        $q$select public.apply_receipt_scan(gen_random_uuid(), null, '{"kind":"increment","qty":1}'::jsonb)$q$);
 grant select on writer_calls to authenticated;
 
 -- censimento delle firme con il controllo: 10 firme / 8 nomi dalla 074, più le 8 firme / 8 nomi
 -- di vendite e ordini dalla 085 (provate una per una in writer_roles_sales_orders.test.sql)
+-- e apply_receipt_scan dalla 091 (qui nel contratto uniforme; il resto in reduction_receiving_documents.test.sql)
 do $$ declare n int; begin
   select count(*) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
   where s.nspname = 'public' and p.prosrc like '%assert_org_writer(%' and p.proname <> 'assert_org_writer';
-  if n <> 18 then raise exception '[080-A0] attese 18 firme con assert_org_writer, trovate %', n; end if;
+  if n <> 19 then raise exception '[080-A0] attese 19 firme con assert_org_writer, trovate %', n; end if;
   select count(distinct p.proname) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
   where s.nspname = 'public' and p.prosrc like '%assert_org_writer(%' and p.proname <> 'assert_org_writer';
-  if n <> 16 then raise exception '[080-A0] attesi 16 nomi con assert_org_writer, trovati %', n; end if;
+  if n <> 17 then raise exception '[080-A0] attesi 17 nomi con assert_org_writer, trovati %', n; end if;
 end $$;
 
 select pg_temp.act_as('80000000-0000-0000-0000-0000000000c1');  -- autenticato, senza org

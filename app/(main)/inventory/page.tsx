@@ -11,6 +11,8 @@ import { FACT_LABELS, expectedStock, expectedStockFact, unconfirmedExpectedFact,
 import { sortStockRows, type StockRowState } from '@/lib/inventory-row-state';
 import { sectionSource, settleSources, type SectionSource } from '@/lib/source-status';
 import { UNIT_SHORT } from '@/lib/utils';
+import { WarehouseTabs } from '@/components/warehouse/WarehouseTabs';
+import { filtersQuery } from '@/lib/warehouse-views';
 import { listTodayCounts } from '@/modules/inventory/service';
 import { listOpenOrderLines } from '@/modules/ordering/service';
 import { getInventoryStockFull, getTodayFinishedGoodsTheoreticalSummary } from '@/modules/reporting/service';
@@ -25,9 +27,11 @@ const stateTone: Record<StockRowState, string> = {
 };
 
 function InventoryLayout({
-  section, heading, summary, action, source, sourceLabel, retryHref, children,
+  section, heading, summary, action, source, sourceLabel, retryHref, filters, children,
 }: {
   section: InventorySection;
+  /** Filtri correnti della vista Scorte, ricordati fra le viste di Magazzino. */
+  filters: string;
   heading: string;
   summary: string | null;
   action: ReactNode;
@@ -40,6 +44,7 @@ function InventoryLayout({
     <div className="f0b-page mx-auto max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8"
       data-testid={summary === null ? 'inventory-unavailable' : undefined}>
       <PageHeader title="Magazzino" action={action} className="cream-heading mb-0 rounded-2xl border-0 p-4 sm:p-5 [&_h1]:text-inherit" />
+      <WarehouseTabs active="scorte" query={filters} />
       <InventorySectionToggle current={section} />
       <section aria-labelledby="inventory-quanto-ho" data-testid="inventory-block-quanto-ho" className="space-y-3">
         <h2 id="inventory-quanto-ho" className="text-xl font-semibold text-ink">Quanto ho?</h2>
@@ -168,7 +173,7 @@ async function MaterieInventory({ showAll }: { showAll: boolean }) {
   };
 
   return (
-    <InventoryLayout section="materie" heading="Le scorte" summary={summary}
+    <InventoryLayout section="materie" heading="Le scorte" summary={summary} filters={filtersQuery('scorte', { vista: showAll ? 'tutti' : undefined })}
       action={<Link href="/inventory/movement" className={primaryAction}>+ Registra movimento</Link>}
       source={sectionSource(stock ? [reads.stock, reads.orders] : [reads.stock])}
       sourceLabel="Saldi dal magazzino · atteso dagli ordini d’acquisto" retryHref={retryHref}>
@@ -212,7 +217,7 @@ async function BancoInventory() {
   const summary = goods ? `${goods.length} prodotti a banco · ${leftovers} con rimanenza` : null;
 
   return (
-    <InventoryLayout section="banco" heading="A banco oggi" summary={summary}
+    <InventoryLayout section="banco" heading="A banco oggi" summary={summary} filters={filtersQuery('scorte', { sezione: 'banco' })}
       action={
         <Link href="/banco/chiusura" className={primaryAction}>
           Chiudi il banco{leftovers ? ` (${leftovers})` : ''}

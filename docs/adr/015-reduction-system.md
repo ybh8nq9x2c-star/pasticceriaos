@@ -136,6 +136,90 @@ una lettura; «Ieri abbiamo venduto 60 brioche» resta un racconto che non regis
 - Il recupero dello storico dalla cassa a pagine (pull) non esiste: la cassa spinge gli eventi e li
   ripete; il recupero è il reinvio. Gli scontrini mancanti si vedono, non si richiedono da soli.
 
+## R3 — ricevimento e documenti: com'è fatto (migrazione 091)
+
+**Una voce sola, «Magazzino».** Il menu operativo passa da cinque voci a una: Scorte, Ordini,
+Ricevimenti, Documenti e Movimenti sono le schede della stessa area (`components/warehouse/WarehouseTabs`,
+`lib/warehouse-views.ts`). Gli indirizzi restano quelli di prima (`/inventory`, `/orders`, `/receipts`,
+`/documents`, `/inventory/movements`), quindi segnalibri e link dei messaggi continuano a valere; tutti
+accendono «Magazzino» nel menu, nel drawer e nella barra in basso (che diventa Oggi · Produzione · Banco ·
+Magazzino). Ogni vista ricorda i filtri dell'ultima visita (cookie `bo_wh_<vista>`, 30 giorni, mai dati):
+tornando da un'altra scheda si ritrova la stessa selezione. Ordini e Documenti hanno ricerca e filtro di
+stato; la scheda di un ordine mostra i suoi ricevimenti e documenti, quella di un documento porta a
+ricevimento, ordine e anomalie. Il workspace fornitore non cambia.
+
+**Identità di acquisizione.** Un documento acquisito ha un'impronta del file
+(`commercial_documents.content_sha256`, unica per organizzazione) e un'identità commerciale: fornitore,
+tipo, numero, data. Le regole, uguali per sito e chat (`documents.acquireDocument`,
+`goodsReceipts.acquireDocument`):
+
+| Caso | Esito |
+|---|---|
+| Stesso file | si torna al documento (e al suo ricevimento): nessun secondo documento, nessuna riga in più |
+| Altro file, stessa identità, documento di allora senza righe (foto poi PDF) | è lo stesso documento: le righe lette si aggiungono una volta |
+| Altro file, stessa identità, documento già compilato | **si chiede**: correzione (`twin_relation = correction`) o documento distinto (`distinct`). Senza scelta non nasce nulla |
+| Acquisizione interrotta (testata senza righe, file non archiviato, confronto non fatto) | il passaggio successivo la completa |
+
+Numero e data da soli non bastano: senza fornitore non si deduce nulla. La foto del DDT aperta dalla chat
+porta nel documento numero e data letti; senza, il PDF dello stesso DDT caricato dal sito non veniva
+riconosciuto e apriva un secondo ricevimento (difetto trovato dal collaudo 13 e chiuso). Un DDT il cui
+ricevimento è già contabilizzato non ne apre un altro: lo stesso foglio non giustifica un secondo carico.
+L'esito di un'acquisizione è **per parti** (documento, file, confronto): se il file non si archivia lo si
+dice, e nessuna risposta dice «fatto» per intero.
+
+**Scanner.** Ogni scansione fisica ha una chiave (`scanKey`) generata dal dispositivo e passa da
+`apply_receipt_scan`: l'incremento avviene nel database sulla riga bloccata (`qty = qty + n`), non più
+come «leggo, sommo, scrivo». Due scansioni simultanee sono due incrementi; lo stesso invio ripetuto è un
+replay senza effetto (`purchase_receipt_scans`); la stessa chiave con dati diversi è rifiutata (`P0281`).
+
+**Confronto a tre.** `modules/documents/compare.ts` (puro) confronta ordinato, ricevuto e documentato
+nella stessa unità (`lib/units`): 4000 g sono 4 kg, 5 g non sono 5 kg, kg contro pezzi è
+`unit_mismatch` e i numeri nudi non si confrontano. Un DDT sotto l'ordinato è una **consegna parziale**
+(nota con il residuo), non un'anomalia; più DDT e più fatture sullo stesso ordine si sommano (fattura
+cumulativa); fatturare più del ricevuto è `received_mismatch`. Ogni riga ha una provenienza
+(`document_line_items.source`: `operator`, `document_read`, `order_copy`; le righe caricate dal
+fornitore sul proprio ordine nascono `order_copy`).
+Un documento **non** diventa «verificato» quando:
+
+| Limite | Perché | Come si chiude |
+|---|---|---|
+| `order_copy` | le righe sono copiate dall'ordine: confrontarle con l'ordine non prova nulla | «Ho controllato le righe» sul documento (solo chi scrive) |
+| `partial_reading` | fonte tagliata: una riga non letta non è una riga mancante | acquisire il documento intero |
+| `received_differs` | il DDT non ha un suo ricevimento e il documentato non coincide con il ricevuto dell'ordine | da solo: alla chiusura del ricevimento i documenti dell'ordine si riconfrontano (`refreshOrderComparisons`) |
+
+**Prezzi.** `document_line_items.unit_price` e l'anteprima lavorano a 8 decimali, come il registro: una
+variazione da 0,45 a 0,46 €/kg su un prodotto tenuto in grammi non risulta più «uguale». Regola temporale
+esplicita: un prezzo da fattura non sostituisce un prezzo corrente **più recente** della data della
+fattura (`P0280`). La data di validità del prezzo corrente è la data della fattura (fonte `invoice`), la
+data dell'ordine (fonte `order_receipt`: il prezzo è quello pattuito all'ordine, non quello del giorno di
+arrivo) o il giorno di registrazione (le altre fonti), nel fuso `Europe/Rome`. Le righe tardive sono
+mostrate come tali; si applicano solo con una richiesta esplicita dal sito (`p_allow_late`), mai dalla
+chat.
+
+**Agente.** `documents.query` risponde a «Mostrami fatture da verificare» con tipo, fornitore, data e
+**causa** di ciascun documento; la stessa differenza su più righe è una causa sola
+(`modules/documents/cause.ts`). `documents.apply_prices` (nuova, solo chi scrive) mostra prima → dopo e
+applica i prezzi di una fattura verificata; le righe tardive le dichiara e non le applica. Nel confronto
+da foto la scelta fra più ordini mostra il contenuto di ciascuno, non tre pulsanti con la stessa data.
+Registro: 40 azioni.
+
+**Ruoli.** Le policy della 027 lasciavano scrivere documenti, righe e anomalie a qualunque membro, viewer
+compreso: con la 091 un aggiornamento diretto sarebbe bastato a far risultare verificato un documento.
+Policy restrittive sulle tre tabelle (INSERT, UPDATE, DELETE solo per ruoli diversi da viewer) e stesso
+controllo nel servizio (`requireWriterOrg`). La lettura non cambia.
+
+**Limiti dichiarati di R3.**
+- La lettura in chat di una fattura riporta le quantità, non i prezzi di riga: `documents.apply_prices`
+  vale per le fatture che hanno prezzi (registrate dal sito o caricate dal fornitore).
+- La foto scattata dal sito non viene letta: senza numero e data si riconosce solo come stesso file.
+- Se la data del DDT non si legge, il documento prende il giorno di acquisizione (dichiarato in nota):
+  lo stesso DDT riacquisito un altro giorno da un altro file non verrebbe riconosciuto.
+- Un prezzo a mano registrato dopo la data di una fattura la rende tardiva: è la regola, lo sblocco è
+  esplicito e solo dal sito. Un prezzo tardivo non applicato non entra nello storico.
+- Le note di credito non vengono sottratte dal fatturato cumulato dell'ordine.
+- Una proposta della chat che deve riallegare il file originale si conferma dalla chat, non dal sito.
+- `lib/database.types.ts` è aggiornato a mano (lo stack locale non è collegato al generatore).
+
 ## Misura del 90%
 
 Campione di attività quotidiane per ruolo in `reports/reduction-system/activity-sample.json`, definito

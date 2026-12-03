@@ -168,10 +168,18 @@ export async function recordIngredientPrice(params: {
   source: 'manual' | 'invoice' | 'import';
   sourceId?: string | null;
   notes?: string | null;
+  allowLate?: boolean;
 }): Promise<string> {
   await requireOrgId();
   const p = recordPriceSchema.parse(params);
   return repo.recordIngredientPrice(p);
+}
+
+/** 091 — data di validità del prezzo corrente, per la regola delle fatture tardive. */
+export async function getPriceHeadDates(rawIds: unknown): Promise<Map<string, string>> {
+  await requireOrgId();
+  const ids = z.array(z.string().uuid()).max(500).parse(rawIds);
+  return repo.listPriceHeadDates(ids);
 }
 
 export async function deactivateIngredient(id: string): Promise<IngredientProduct> {

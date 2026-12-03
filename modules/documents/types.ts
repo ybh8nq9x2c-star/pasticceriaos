@@ -10,7 +10,19 @@ import type {
   DocumentType,
   DocumentStatus,
   AnomalyType,
+  DocumentLineSource,
+  ReadingCoverage,
 } from '@/lib/database.types';
+import type { CompareFigure, VerificationLimit } from './compare';
+
+/** Esito dell'ultimo confronto ordinato–ricevuto–documentato (091), come lo conserva il documento. */
+export interface DocumentComparison {
+  comparedAt: string;
+  /** Perché il documento non può dirsi verificato pur senza differenze. */
+  limit: VerificationLimit | null;
+  notes: string[];
+  figures: CompareFigure[];
+}
 
 export interface DocumentLine {
   id: string;
@@ -24,6 +36,8 @@ export interface DocumentLine {
   quantityVariance: number | null;
   priceVariance: number | null;
   matchedAt: string | null;
+  /** 091 — letta dal documento, scritta dall'operatore o copiata dall'ordine. */
+  source: DocumentLineSource;
 }
 
 export interface DocumentAnomaly {
@@ -56,6 +70,11 @@ export interface CommercialDocument {
   uploadedByOrgId: string | null;
   matchedAt: string | null;
   createdAt: string;
+  contentSha256: string | null;
+  readingCoverage: ReadingCoverage | null;
+  twinDocumentId: string | null;
+  twinRelation: 'correction' | 'distinct' | null;
+  comparison: DocumentComparison | null;
   lines: DocumentLine[];
   anomalies: DocumentAnomaly[];
 }
@@ -70,7 +89,11 @@ export interface DocumentListItem {
   supplierName: string | null;
   purchaseOrderId: string | null;
   openAnomalies: number;
+  /** Anomalie aperte per tipo: la stessa questione su più righe si legge come una causa sola. */
+  openAnomalyTypes: Partial<Record<AnomalyType, number>>;
   linesCount: number;
+  /** 091 — senza differenze ma non verificabile: righe copiate dall'ordine o lettura parziale. */
+  verificationLimit: VerificationLimit | null;
 }
 
 export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
@@ -94,4 +117,12 @@ export const ANOMALY_TYPE_LABELS: Record<AnomalyType, string> = {
   extra_item: 'Riga non ordinata',
   missing_item: 'Riga ordinata mancante',
   total_mismatch: 'Totale documento incoerente',
+  unit_mismatch: 'Unità non confrontabili',
+  received_mismatch: 'Diverso dal ricevuto',
+};
+
+export const LINE_SOURCE_LABELS: Record<DocumentLineSource, string> = {
+  document_read: 'Letta dal documento',
+  operator: 'Scritta dall\'operatore',
+  order_copy: 'Copiata dall\'ordine',
 };

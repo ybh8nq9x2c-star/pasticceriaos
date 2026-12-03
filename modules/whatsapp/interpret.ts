@@ -553,6 +553,8 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     const number = after[0] && (after[0].kind === 'code' || after[0].kind === 'num') ? after[0].raw : null;
     const ref = { number, supplierId: supplier?.id ?? null, documentId: null };
     const direct = (actionId: string): Outcome => ({ type: 'write', frame: { kind: 'direct' }, notes, draft: { actionId, payload: ref } });
+    // «applica i prezzi della fattura FT-12»: solo una fattura, solo il verbo esplicito.
+    if (/\bprezz[oi]\b/u.test(t) && /\b(?:applic\w*|aggiorn\w*|riport\w*)\b/u.test(t) && /\bfattur\w*\b/u.test(t)) return direct('documents.apply_prices');
     if (/\banomali\w*\b/u.test(t) && /\b(?:risolt\w*|chiud\w*|sistemat\w*|a posto)\b/u.test(t)) return direct('documents.resolve_anomaly');
     if (/\b(?:confront\w*|abbin\w*|associ\w*)\b/u.test(t)) return direct('documents.match');
     if (/\barchivi\w*\b/u.test(t)) return direct('documents.archive');
@@ -623,7 +625,12 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   // Altre consultazioni
   if (/\b(?:cosa manca|sotto scorta|scorte basse|da riordinare|cosa devo ordinare|sotto soglia)\b/u.test(t)) return read('inventory.low_stock');
   if (/\b(?:scad\w*|in scadenza)\b/u.test(t)) return read('inventory.expiring');
-  if (/\b(?:document\w*|fattur\w*|ddt|boll[ae]|anomali\w*)\b/u.test(t)) return read('documents.query');
+  if (/\b(?:document\w*|fattur\w*|ddt|boll[ae]|anomali\w*)\b/u.test(t)) {
+    // «fatture da verificare» / «DDT da controllare»: solo quel tipo; altrimenti tutti.
+    const invoices = /\bfattur\w*\b/u.test(t);
+    const notes_ = /\b(?:ddt|boll[ae])\b/u.test(t);
+    return read('documents.query', invoices !== notes_ ? { documentType: invoices ? 'invoice' : 'delivery_note' } : {});
+  }
   if (/\bricevimenti\b/u.test(t)) return read('receipts.query');
   if (/\b(?:rimanenz\w*|al banco|invenduto)\b/u.test(t)) return read('counter.remaining');
   if (/\b(?:riepilogo|come va|com e andata|situazione|come siamo messi)\b/u.test(t)) return read('summary.today');

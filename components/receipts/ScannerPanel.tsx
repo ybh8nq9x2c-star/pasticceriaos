@@ -208,6 +208,7 @@ export function ScannerPanel({
 
 
   // ── Invio del codice confermato ─────────────────────────────────────────────
+  const scanKeyRef = useRef<{ signature: string; key: string } | null>(null);
   function submitScan(scannedCode: string) {
     const fd = new FormData();
     fd.set('mode', mode);
@@ -219,10 +220,19 @@ export function ScannerPanel({
     // Tracciabilità: invia il raw GS1 originale; il server lo riparsa e persiste
     // SSCC/GTIN/colli/date/AI. Solo per letture GS1 (non per EAN/codici semplici).
     if (parsed?.isGs1 && parsed.raw) fd.set('gs1Raw', parsed.raw);
+    // 091 — una chiave per ogni scansione fisica. Se l'invio non riceve risposta e si
+    // riprova con gli STESSI dati, la chiave è la stessa e il server non conta due volte.
+    // Cambiando codice, quantità o lotto è un'altra scansione: chiave nuova.
+    const signature = [scannedCode, qty || '1', lot, expiry].join('|');
+    if (!scanKeyRef.current || scanKeyRef.current.signature !== signature) {
+      scanKeyRef.current = { signature, key: crypto.randomUUID() };
+    }
+    fd.set('scanKey', scanKeyRef.current.key);
     startTransition(async () => {
       const res = await registerScanAction(IDLE_STATE, fd);
       setResult(res);
       if (res.status === 'success') {
+        scanKeyRef.current = null;
         setCode(null);
         setParsed(null);
         setQty('1');
