@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { telegramUpdateSchema, type TelegramButton, type TelegramClient } from '@/modules/agent-capture/telegram';
 import * as goodsReceipts from '@/modules/goods-receipts/service';
 import * as ordering from '@/modules/ordering/service';
-import { COLUMNS_ISSUES, COLUMNS_ROWS, ddtColumns, type FixtureIssue } from '../__tests__/ddt-columns.fixture';
+import { COLUMNS_ISSUES, COLUMNS_ROWS, COLUMNS_ROWS_EXPLICIT, PROVIDER_ISSUES, ddtColumns, misread, type FixtureIssue } from '../__tests__/ddt-columns.fixture';
 import type { TelegramBenchConfig } from '../telegram';
 import { handleTelegramBenchUpdate } from '../telegram-bench';
 import { body, buttonsOf, count, createWorld, linkTelegramChat, png, titleId, verbId, type MimoScript, type World } from './world';
@@ -275,6 +275,88 @@ describe('foto con dati oscurati, correzione scritta e ritentativo', () => {
     expect(saved[0]).toMatchObject({ document_date: '2026-11-28', reading_coverage: 'complete' });
     expect(await documents()).toBe(docs + 1);
     expect(await movements()).toBe(moved);
+  });
+});
+
+describe('provider reale con il prompt esteso: celle vuote dette «tagliate» e quantità trascritte male', () => {
+  const EXPLICIT_NO_CFZ = COLUMNS_ROWS_EXPLICIT.filter((r) => !/\| CFZ \|/.test(r));
+  const hasConfirm = (out: { type: string; buttons?: { id: string }[] }[]) => out.some((m) => m.type === 'buttons' && (m.buttons ?? []).some((b) => b.id.endsWith(':confirm')));
+
+  it('celle vuote segnalate come «fonte tagliata» (anche con zona «tabella»): nessuna domanda sul taglio, riepilogo e scelta', async () => {
+    const out = await w.chat.photo({ text: ddtColumns({ number: '4440', rows: COLUMNS_ROWS_EXPLICIT }), issues: PROVIDER_ISSUES });
+    expect(out).toHaveLength(1);
+    expect(body(out)).not.toMatch(NO_CUT_QUESTION);
+    expect(body(out)).toMatch(/Ho riconosciuto il DDT n\. 4440 di Molino Verdi, del 28\/11\/2026\. Ci sono 15 righe da verificare e il totale indicato è 612,35 euro\./);
+    expect(body(out)).toMatch(/Da completare: 1 riga con un'unità che non converto da solo \(CFZ\)\. Te lo chiedo prima di salvare\./);
+    expect(buttonsOf(out).buttons.map((b) => b.title)).toEqual(['Archivia DDT', 'Apri ricevimento', 'Confronta ordine']);
+  });
+
+  it('archiviato per intero: copertura completa, le scadenze non stampate non aprono nulla', async () => {
+    const out = await w.chat.photo({ text: ddtColumns({ number: '4441', rows: EXPLICIT_NO_CFZ }), issues: PROVIDER_ISSUES }, 'archivia');
+    expect(body(out)).not.toMatch(/sembra tagliata|Lettura parziale|possibile taglio/);
+    expect(hasConfirm(out)).toBe(true);
+    await w.chat.tap(verbId(out, 'confirm'));
+    const [doc] = await docsOf('4441');
+    expect(doc).toMatchObject({ reading_coverage: 'complete', document_status: 'archived' });
+    expect(await linesOf(doc.id)).toHaveLength(14);
+  });
+
+  it('quantità che non torna con prezzo, sconto e importo: non si salva in silenzio; due pulsanti, vale quello scelto', async () => {
+    const calls = w.chat.mimoCalls;
+    const rows = misread(EXPLICIT_NO_CFZ, '77', '1.0', '10.0');
+    const first = await w.chat.photo({ text: ddtColumns({ number: '4442', rows }), issues: PROVIDER_ISSUES });
+    expect(body(first)).toMatch(/Da completare: 1 riga in cui quantità, prezzo e importo non tornano fra loro\. Te lo chiedo prima di salvare\./);
+    const asked = await w.chat.tap(titleId(first, 'Archivia DDT'));
+    expect(body(asked)).toMatch(/Riga 9 «GELATINA IN FOGLI KG\. 1»: leggo 10 kg, ma con il prezzo e lo sconto letti l'importo sarebbe 144,00 €, sul documento è 14,40 €\. Con 1 kg i conti tornano\. Guarda il foglio: quale quantità registro\? Le altre righe non cambiano\./);
+    expect(buttonsOf(asked).buttons.map((b) => b.title)).toEqual(['10 kg', '1 kg']);
+    expect(hasConfirm(asked)).toBe(false);
+    const proposal = await w.chat.tap(titleId(asked, '1 kg'));
+    expect(body(proposal)).toMatch(/Archiviare DDT n\. 4442 · Molino Verdi/);
+    expect(hasConfirm(proposal)).toBe(true);
+    await w.chat.tap(verbId(proposal, 'confirm'));
+    const lines = await linesOf((await docsOf('4442'))[0].id);
+    expect(lines).toHaveLength(14);
+    expect(lines[8]).toEqual({ description: 'GELATINA IN FOGLI KG. 1', quantity: 1, unit: 'kg' });
+    // Le altre righe sono quelle lette.
+    expect(lines[0]).toEqual({ description: 'FARINA 00 SACCO 10KG', quantity: 40, unit: 'kg' });
+    expect(w.chat.mimoCalls).toBe(calls + 1);
+  });
+
+  it('due righe che non tornano: una domanda per volta; la risposta scritta vale come il pulsante, il valore letto resta se confermato', async () => {
+    const rows = misread(misread(EXPLICIT_NO_CFZ, '77', '1.0', '10.0'), '660912', '1.0', '10.0');
+    const asked = await w.chat.photo({ text: ddtColumns({ number: '4443', rows }), issues: PROVIDER_ISSUES }, 'archivia');
+    expect(body(asked)).toMatch(/Riga 9 «GELATINA IN FOGLI KG\. 1»: leggo 10 kg/);
+    const second = await w.chat.say('1');
+    expect(body(second)).toMatch(/Riga 14 «SALE FINO 10\/12 SACCHETTO KG 1»: leggo 10 kg, ma con il prezzo e lo sconto letti l'importo sarebbe 6,00 €, sul documento è 0,60 €\. Con 1 kg i conti tornano\./);
+    // Chi ha il foglio conferma il valore letto: resta quello, e non si richiede.
+    const proposal = await w.chat.tap(titleId(second, '10 kg'));
+    expect(hasConfirm(proposal)).toBe(true);
+    await w.chat.tap(verbId(proposal, 'confirm'));
+    const lines = await linesOf((await docsOf('4443'))[0].id);
+    expect([lines[8].quantity, lines[13].quantity]).toEqual([1, 10]);
+  });
+
+  it('i conti non tornano e nessuna quantità li fa tornare: un solo pulsante con il valore letto, oppure si scrive', async () => {
+    const rows = EXPLICIT_NO_CFZ.map((r) => (r.startsWith('ZUC0055 |') ? r.replace('| 10.45', '| 7.77') : r));
+    const asked = await w.chat.photo({ text: ddtColumns({ number: '4444', rows }), issues: PROVIDER_ISSUES }, 'archivia');
+    expect(body(asked)).toMatch(/Riga 2 «ZUCCHERO SEMOLATO - SACCO KG10»: leggo 10 kg, ma con il prezzo e lo sconto letti l'importo sarebbe 10,45 €, sul documento è 7,77 €\. Uno di questi numeri è letto male\./);
+    expect(buttonsOf(asked).buttons.map((b) => b.title)).toEqual(['10 kg']);
+    const proposal = await w.chat.say('8 kg');
+    await w.chat.tap(verbId(proposal, 'confirm'));
+    expect((await linesOf((await docsOf('4444'))[0].id))[1]).toMatchObject({ quantity: 8, unit: 'kg' });
+  });
+
+  it('taglio segnalato su una riga che nulla verifica (documento senza prezzi): la quantità letta si conferma, il documento non è «tagliato»', async () => {
+    const header = 'Codice | Descrizione della merce o servizio | Colli | U.M. | Quantità | Scadenza';
+    const rows = EXPLICIT_NO_CFZ.map((r) => r.split('|').slice(0, 6).map((c) => c.trim()).join(' | '));
+    const issues: FixtureIssue[] = [{ where: 'riga codice NOCC10 (GRANELLA NOCCIOLE KG.10) tagliata dal bordo destro', kind: 'fonte_tagliata', zone: 'tabella' }];
+    const asked = await w.chat.photo({ text: ddtColumns({ number: '4445', header, rows }), issues }, 'archivia');
+    expect(body(asked)).not.toMatch(NO_CUT_QUESTION);
+    expect(body(asked)).toMatch(/Riga 8 «GRANELLA NOCCIOLE KG\.10»: la lettura segnala che in questo punto la foto potrebbe tagliare il foglio\. Leggo 10 kg: tocca il pulsante se è giusto, oppure scrivimi la quantità che vedi sul foglio\./);
+    const proposal = await w.chat.tap(titleId(asked, '10 kg'));
+    expect(body(proposal)).not.toMatch(/Lettura parziale/);
+    await w.chat.tap(verbId(proposal, 'confirm'));
+    expect((await docsOf('4445'))[0]).toMatchObject({ reading_coverage: 'complete' });
   });
 });
 

@@ -17,11 +17,17 @@
 //     parser (`rows`: un formato non ricostruito non è una foto illeggibile);
 //   • un taglio ferma il flusso solo se può nascondere dati operativi: uno slogan
 //     interrotto o lo sfondo no, una riga della tabella sì, un taglio che non si
-//     sa collocare resta incerto.
+//     sa collocare resta incerto;
+//   • conta DOVE cade ciò che l'avviso cita, non la zona che il trascrittore
+//     dichiara: una cella vuota del piede detta «tabella» non nasconde righe, e un
+//     avviso su una riga già letta, a tabella chiusa dal piede, è un dubbio su
+//     quella riga;
+//   • una quantità letta che non torna con prezzo, sconto e importo della sua riga
+//     non si usa in silenzio: resta aperta e sceglie chi ha il foglio.
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { parseDdtText } from '@/modules/goods-receipts/ddt-parser';
-import { datesIn, findItemTable, headerWithoutOtherData, readDdtFields, segmentsOf, toIso, type DdtFields, type DdtTable, type LineDoubt } from '@/modules/goods-receipts/ddt-table';
+import { datesIn, findItemTable, headerWithoutOtherData, readDdtFields, roleOfWord, segmentsOf, toIso, type ColumnRole, type DdtFields, type DdtTable, type LineArithmetic, type LineDoubt } from '@/modules/goods-receipts/ddt-table';
 import { parseText } from '@/modules/recipe-import/parse';
 import { fold } from './language';
 import type { Catalog, IngredientRef, RecipeDraft } from './frames';
@@ -67,6 +73,8 @@ export interface DocumentLine {
   unitSaid: string | null;
   /** Perché quantità o unità sono rimaste aperte. null = lette. */
   doubt: LineDoubt | null;
+  /** Con `doubt: 'arithmetic'`: l'importo atteso, quello stampato e la quantità che farebbe tornare i conti. */
+  check: LineArithmetic | null;
   lotNumber: string | null;
   lotUnreadable: boolean;
   ingredientProductId: string | null;
@@ -77,15 +85,17 @@ export interface DocumentLine {
 /**
  * Dove la lettura ha segnalato un taglio, per ciò che conta all'operazione:
  *   table        righe o colonne degli articoli: possono mancare dati;
+ *   row          una riga già letta, a tabella chiusa dal piede: dubbio su QUELLA riga;
  *   number/date  il campo dell'intestazione resta APERTO e si chiede;
  *   total        il totale non si mostra (non serve a salvare il documento);
  *   elsewhere    un punto del foglio che non porta dati usati (uno slogan, un recapito);
  *   surroundings ciò che sta attorno al foglio;
  *   unknown      non si capisce: resta incerto, e decide chi scrive.
  */
-export type CutZone = 'table' | 'number' | 'date' | 'total' | 'elsewhere' | 'surroundings' | 'unknown';
+export type CutZone = 'table' | 'row' | 'number' | 'date' | 'total' | 'elsewhere' | 'surroundings' | 'unknown';
 export interface SourceAssessment {
-  cuts: { where: string; zone: CutZone }[];
+  /** `rows`: righe del testo trascritto a cui l'avviso si riferisce (zona `row`); `affects`: può riguardare la quantità. */
+  cuts: { where: string; zone: CutZone; rows?: number[]; affects?: boolean }[];
   /** Almeno un taglio può nascondere dati operativi (table | unknown). */
   blocking: boolean;
   numberCut: boolean;
@@ -179,56 +189,116 @@ interface DocumentStructure {
   hasDate: boolean;
 }
 
-const WORSE: Record<CutZone, number> = { table: 6, unknown: 5, number: 4, date: 3, total: 2, elsewhere: 1, surroundings: 0 };
+const WORSE: Record<CutZone, number> = { table: 7, unknown: 6, number: 5, date: 4, row: 3, total: 2, elsewhere: 1, surroundings: 0 };
 
-function zoneAt(index: number, snippet: string, doc: DocumentStructure): CutZone {
-  if (doc.table && index >= doc.table.headerLine && index <= doc.table.lastLine) return 'table';
+// Parole che stanno in ogni avviso e in ogni documento: da sole non dicono DOVE cade un taglio.
+const GENERIC = new Set(['documento', 'documenti', 'trasporto', 'ddt', 'fattura', 'bolla', 'foglio', 'pagina', 'pag', 'tabella', 'riga', 'righe',
+  'colonna', 'colonne', 'intestazione', 'piede', 'bordo', 'margine', 'destro', 'destra', 'sinistro', 'sinistra', 'superiore', 'inferiore',
+  'alto', 'basso', 'campo', 'campi', 'cella', 'celle', 'parte', 'zona', 'area', 'testo', 'foto', 'immagine', 'contenuto', 'numero', 'data',
+  'codice', 'del', 'della', 'dello', 'dei', 'delle', 'dal', 'dalla', 'alla', 'con', 'per', 'non', 'sul', 'sulla', 'una', 'che']);
+const tokensOf = (value: string): string[] => fold(value).split(/[^\p{L}\d]+/u).filter(Boolean);
+const specific = (token: string) => !GENERIC.has(token) && (token.length >= 3 || /\d/u.test(token));
+
+/** Il tratto più lungo di parole consecutive comuni alle due sequenze, pesato sulle parole che dicono qualcosa. */
+function sharedRun(said: readonly string[], line: readonly string[]): { tokens: string[]; weight: number } {
+  let best = { tokens: [] as string[], weight: 0 };
+  for (let a = 0; a < said.length; a++) {
+    for (let b = 0; b < line.length; b++) {
+      let n = 0;
+      while (a + n < said.length && b + n < line.length && said[a + n] === line[b + n]) n++;
+      if (n === 0) continue;
+      const tokens = said.slice(a, a + n);
+      const weight = tokens.filter(specific).length;
+      if (weight > best.weight || (weight === best.weight && tokens.length > best.tokens.length)) best = { tokens, weight };
+    }
+  }
+  return best;
+}
+
+const OPERATIONAL_ROLES: readonly ColumnRole[] = ['quantity', 'unit', 'packages', 'description'];
+
+interface Located { zone: CutZone; row?: number; affects?: boolean }
+
+/** `inSegment` riconosce il segmento della riga in cui cade il punto citato; `rest` sono le parole dell'avviso fuori dalla citazione. */
+function zoneAt(index: number, inSegment: (segment: string) => boolean, rest: readonly string[], doc: DocumentStructure): Located {
+  if (doc.table && index >= doc.table.headerLine && index <= doc.table.lastLine) {
+    // Una riga già letta, con il resto del documento trascritto DOPO la tabella: sotto non mancano righe.
+    // Il dubbio è su quella riga, e riguarda la quantità solo se l'avviso non nomina altre colonne.
+    const item = doc.table.lines.some((l) => l.sourceLine === index);
+    const closed = doc.lines.slice(doc.table.lastLine + 1).some((l) => l.trim() !== '');
+    if (!item || !closed) return { zone: 'table' };
+    const roles = rest.map(roleOfWord).filter((role) => role !== 'other' && role !== 'code');
+    return { zone: 'row', row: index, affects: roles.length === 0 || roles.some((role) => OPERATIONAL_ROLES.includes(role)) };
+  }
   const segments = segmentsOf(doc.lines[index]);
-  const position = segments.findIndex((s) => fold(s).includes(snippet));
+  const position = segments.findIndex(inSegment);
   const here = (at: { line: number; segment: number } | undefined) => !!at && at.line === index && (position < 0 || at.segment === position);
-  if (here(doc.fields.at.documentNumber)) return 'number';
-  if (here(doc.fields.at.documentDate)) return 'date';
-  if (here(doc.fields.at.total)) return 'total';
+  if (here(doc.fields.at.documentNumber)) return { zone: 'number' };
+  if (here(doc.fields.at.documentDate)) return { zone: 'date' };
+  if (here(doc.fields.at.total)) return { zone: 'total' };
   const segment = position >= 0 ? segments[position] : doc.lines[index];
-  if (OTHER_DATA.test(segment)) return 'elsewhere';
+  if (OTHER_DATA.test(segment)) return { zone: 'elsewhere' };
   // Un'etichetta di numero o data rimasta senza il suo valore: il campo è quello.
-  if (NUMBER_LABEL.test(segment) || doc.numberLine === index) return 'number';
-  if (DATE_LABEL.test(segment) || doc.dateLine === index) return 'date';
+  if (NUMBER_LABEL.test(segment) || doc.numberLine === index) return { zone: 'number' };
+  if (DATE_LABEL.test(segment) || doc.dateLine === index) return { zone: 'date' };
   // Senza cifre non può essere un numero, una data, una quantità o un importo.
-  if (!/\d/u.test(segment)) return 'elsewhere';
+  if (!/\d/u.test(segment)) return { zone: 'elsewhere' };
   // Un punto dell'intestazione con delle cifre, fuori dalla tabella: può nascondere solo il numero o la
   // data del documento. Se entrambi sono stati letti altrove, interi, non nasconde nulla che serva;
   // altrimenti il campo che manca resta aperto e si chiede (non «il foglio è tagliato» in generale).
-  if (!doc.hasNumber) return 'number';
-  if (!doc.hasDate) return 'date';
-  return 'elsewhere';
+  if (!doc.hasNumber) return { zone: 'number' };
+  if (!doc.hasDate) return { zone: 'date' };
+  return { zone: 'elsewhere' };
+}
+
+/** Dove cade ciò che l'avviso cita: fra virgolette, oppure come parole consecutive ritrovate nel testo. */
+function locate(where: string, doc: DocumentStructure): Located[] {
+  const located: Located[] = [];
+  const said = tokensOf(where);
+  for (const quoted of where.matchAll(QUOTED)) {
+    const snippet = fold(quoted[1].replace(/(?:\.{2,}|…)\s*$/u, ''));
+    if (snippet.length < 5) continue;
+    const cited = new Set(tokensOf(snippet));
+    const rest = said.filter((t) => !cited.has(t));
+    doc.lines.forEach((line, index) => { if (fold(line).includes(snippet)) located.push(zoneAt(index, (s) => fold(s).includes(snippet), rest, doc)); });
+  }
+  if (located.length > 0) return located;
+  // Senza virgolette: almeno due parole significative consecutive dell'avviso ritrovate in una riga del testo
+  // («Peso Netto», il codice e il nome di un articolo). Le parole generiche («documento di trasporto») non bastano.
+  const runs = doc.lines.map((line) => sharedRun(said, tokensOf(line)));
+  const top = Math.max(0, ...runs.map((r) => r.weight));
+  if (top < 2) return [];
+  runs.forEach((run, index) => {
+    if (run.weight < top) return;
+    const joined = ` ${run.tokens.join(' ')} `;
+    const cited = new Set(run.tokens);
+    located.push(zoneAt(index, (s) => ` ${tokensOf(s).join(' ')} `.includes(joined), said.filter((t) => !cited.has(t)), doc));
+  });
+  return located;
 }
 
 /** `doc` null = foglio di lavoro (piano, conteggi, ricetta): ogni riga è un dato, vale solo «attorno al foglio». */
 function assess(issues: readonly TranscriptIssue[], doc: DocumentStructure | null): SourceAssessment {
-  const cuts = issues.filter((i) => i.kind === 'fonte_tagliata').map((issue) => {
+  const cuts = issues.filter((i) => i.kind === 'fonte_tagliata').map((issue): SourceAssessment['cuts'][number] => {
     const where = issue.where.trim();
     const said = fold(where);
-    const zone = ((): CutZone => {
-      if (issue.zone === 'fuori_dal_documento') return 'surroundings';
-      if (issue.zone === 'tabella') return doc ? 'table' : 'unknown';
-      if (!doc) return AROUND_SHEET.test(said) && !ABOUT_TABLE.test(said) ? 'surroundings' : 'unknown';
-      // Un'area coperta non è un foglio tagliato: i campi che copre restano aperti uno per uno.
-      if (COVERED_AREA.test(said) && !/\btagliat\w*|\bfuori\b|\bmanca\w*/u.test(said)) return 'elsewhere';
-      const located: CutZone[] = [];
-      for (const quoted of where.matchAll(QUOTED)) {
-        const snippet = fold(quoted[1].replace(/(?:\.{2,}|…)\s*$/u, ''));
-        if (snippet.length < 5) continue;
-        doc.lines.forEach((line, index) => { if (fold(line).includes(snippet)) located.push(zoneAt(index, snippet, doc)); });
-      }
-      if (located.length > 0) return located.reduce((a, b) => (WORSE[b] > WORSE[a] ? b : a));
-      if (AROUND_SHEET.test(said) && !ABOUT_TABLE.test(said)) return 'surroundings';
-      if (ABOUT_TABLE.test(said)) return 'table';
-      if (ABOUT_NUMBER.test(said)) return 'number';
-      if (ABOUT_DATE.test(said)) return 'date';
-      return 'unknown';
-    })();
-    return { where, zone };
+    if (issue.zone === 'fuori_dal_documento') return { where, zone: 'surroundings' };
+    if (!doc) return { where, zone: issue.zone !== 'tabella' && AROUND_SHEET.test(said) && !ABOUT_TABLE.test(said) ? 'surroundings' : 'unknown' };
+    // Un'area coperta non è un foglio tagliato: i campi che copre restano aperti uno per uno.
+    if (COVERED_AREA.test(said) && !/\btagliat\w*|\bfuori\b|\bmanca\w*/u.test(said)) return { where, zone: 'elsewhere' };
+    // Prima DOVE cade ciò che l'avviso cita; la zona dichiarata dal trascrittore vale solo se non si riesce a collocarlo.
+    const located = locate(where, doc);
+    if (located.length > 0) {
+      const zone = located.map((l) => l.zone).reduce((a, b) => (WORSE[b] > WORSE[a] ? b : a));
+      if (zone !== 'row') return { where, zone };
+      const rows = located.filter((l) => l.zone === 'row');
+      return { where, zone, rows: [...new Set(rows.map((l) => l.row!))], affects: rows.some((l) => l.affects) };
+    }
+    if (AROUND_SHEET.test(said) && !ABOUT_TABLE.test(said)) return { where, zone: 'surroundings' };
+    if (ABOUT_TABLE.test(said) || issue.zone === 'tabella') return { where, zone: 'table' };
+    if (ABOUT_NUMBER.test(said)) return { where, zone: 'number' };
+    if (ABOUT_DATE.test(said)) return { where, zone: 'date' };
+    return { where, zone: 'unknown' };
   });
   return {
     cuts,
@@ -286,7 +356,7 @@ function textLines(rawLines: readonly string[]): Omit<DocumentLine, 'ingredientP
     const at = rawLines.findIndex((l, i) => i >= cursor && l.includes(line.rawName.split(' ')[0]) && l.includes(line.rawName.slice(-Math.min(6, line.rawName.length))));
     if (at >= 0) cursor = at + 1;
     lines.push({
-      description: cleanName(line.rawName) || line.rawName, quantity: line.qty, unit: line.unit, unitSaid: null, doubt: null,
+      description: cleanName(line.rawName) || line.rawName, quantity: line.qty, unit: line.unit, unitSaid: null, doubt: null, check: null,
       lotNumber: line.lotNumber, lotUnreadable: false, handwritten: null, order: at >= 0 ? at : cursor,
     });
   }
@@ -298,7 +368,7 @@ function textLines(rawLines: readonly string[]): Omit<DocumentLine, 'ingredientP
     if (lotHole) {
       // Quantità leggibile, lotto no: la riga resta, il lotto si chiede.
       const [only] = parseDdtText(raw.replace(/lotto\s*[:.]?\s*\[\s*illeggibile\s*\]/iu, ' ')).lines;
-      if (only) { lines.push({ description: only.rawName, quantity: only.qty, unit: only.unit, unitSaid: null, doubt: null, lotNumber: null, lotUnreadable: true, handwritten: null, order: index }); return; }
+      if (only) { lines.push({ description: only.rawName, quantity: only.qty, unit: only.unit, unitSaid: null, doubt: null, check: null, lotNumber: null, lotUnreadable: true, handwritten: null, order: index }); return; }
     }
     // «[illeggibile] l»: l'unità accanto alla quantità che non si legge non fa parte del nome.
     const description = raw.replace(/\[\s*(?:illeggibile|inaudibile)\s*\]\s*(?:kg|gr|g|lt|l|ml|pz)\b/giu, ' ').replace(HOLE, ' ').replace(/lotto\s*[:.]?\s*\S*/iu, ' ').replace(/\b\d+(?:[.,]\d+)?\s*(?:kg|gr|g|lt|l|ml|pz)?\b/giu, ' ').replace(/\s{2,}/gu, ' ').replace(/^[\s—–\-·:,;]+|[\s—–\-·:,;]+$/gu, '').trim();
@@ -306,7 +376,7 @@ function textLines(rawLines: readonly string[]): Omit<DocumentLine, 'ingredientP
     const lot = /lotto\s*[:.]?\s*([A-Z0-9][A-Z0-9\-./]{1,24})/iu.exec(raw);
     // L'unità scritta accanto alla quantità che non si legge è un dato letto: resta, e al titolare si chiede solo il numero.
     const holeUnit = /\[\s*(?:illeggibile|inaudibile)\s*\]\s*(kg|gr|g|lt|l|ml|pz)\b/iu.exec(raw);
-    lines.push({ description, quantity: null, unit: holeUnit ? HOLE_UNIT[holeUnit[1].toLowerCase()] : null, unitSaid: null, doubt: 'unreadable', lotNumber: lot ? lot[1] : null, lotUnreadable: lotHole, handwritten: null, order: index });
+    lines.push({ description, quantity: null, unit: holeUnit ? HOLE_UNIT[holeUnit[1].toLowerCase()] : null, unitSaid: null, doubt: 'unreadable', check: null, lotNumber: lot ? lot[1] : null, lotUnreadable: lotHole, handwritten: null, order: index });
   });
   lines.sort((a, b) => a.order - b.order);
   return lines.map(({ order: _order, ...line }) => line);
@@ -351,9 +421,21 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
     ? table.lines.map((l) => ({
         description: l.description || (l.code ? `Articolo ${l.code}` : `Riga ${l.row} della tabella`),
         quantity: l.doubt === 'alignment' || l.doubt === 'unrecognized' ? null : l.quantity,
-        unit: l.unit, unitSaid: l.unitSaid, doubt: l.doubt, lotNumber: l.lotNumber, lotUnreadable: l.lotUnreadable, handwritten: l.handwritten,
+        unit: l.unit, unitSaid: l.unitSaid, doubt: l.doubt, check: l.doubt === 'arithmetic' ? l.arithmetic : null,
+        lotNumber: l.lotNumber, lotUnreadable: l.lotUnreadable, handwritten: l.handwritten,
       }))
     : textLines(rawLines);
+  // Un taglio segnalato su una riga letta: se i suoi numeri tornano fra loro la riga è intera;
+  // altrimenti la quantità letta va confermata da chi ha il foglio.
+  if (table) {
+    for (const cut of source.cuts) {
+      if (cut.zone !== 'row' || !cut.affects) continue;
+      for (const row of cut.rows ?? []) {
+        const at = table.lines.findIndex((l) => l.sourceLine === row);
+        if (at >= 0 && !table.lines[at].reconciled && found[at].doubt === null && found[at].quantity !== null) found[at].doubt = 'cut';
+      }
+    }
+  }
   const rows: DocumentReading['rows'] = found.length > 0 ? (table ? 'columns' : 'text')
     : (table ? false : hasItemLikeRows(structure.lines)) ? 'unparsed' : 'absent';
 
@@ -383,6 +465,8 @@ const rowsWord = (n: number) => `${n} rig${n === 1 ? 'a' : 'he'}`;
 /** Ciò che resta da chiedere prima di salvare: una voce per tipo, mai un elenco di celle. */
 export function openFields(reading: DocumentReading): string[] {
   const of = (doubts: LineDoubt[]) => reading.lines.filter((l) => l.doubt !== null && doubts.includes(l.doubt) && (l.quantity === null || l.unit === null));
+  const mismatched = reading.lines.filter((l) => l.doubt === 'arithmetic').length;
+  const maybeCut = reading.lines.filter((l) => l.doubt === 'cut').length;
   const unreadable = of(['unreadable', 'covered', 'empty']);
   const units = of(['unit']);
   const unsure = of(['alignment', 'unrecognized']);
@@ -393,6 +477,8 @@ export function openFields(reading: DocumentReading): string[] {
     ...(unreadable.length > 0 ? [`in ${rowsWord(unreadable.length)} la quantità non si legge`] : []),
     ...(units.length > 0 ? [`${rowsWord(units.length)} con un'unità che non converto da solo${said.length > 0 ? ` (${said.join(', ')})` : ''}`] : []),
     ...(unsure.length > 0 ? [`${rowsWord(unsure.length)} della tabella che non sono riuscito a ricostruire`] : []),
+    ...(mismatched > 0 ? [`${rowsWord(mismatched)} in cui quantità, prezzo e importo non tornano fra loro`] : []),
+    ...(maybeCut > 0 ? [`${rowsWord(maybeCut)} che la foto potrebbe tagliare`] : []),
   ];
 }
 

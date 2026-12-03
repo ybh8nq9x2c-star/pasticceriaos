@@ -15,7 +15,11 @@
 //   • una riga che non si riesce a leggere resta nell'elenco come problema
 //     puntuale, non sparisce;
 //   • i campi dell'intestazione si leggono dalla loro etichetta: codice cliente ≠
-//     numero del documento, data del documento ≠ data del trasporto.
+//     numero del documento, data del documento ≠ data del trasporto;
+//   • quando la riga porta prezzo, sconto e importo, i suoi numeri devono tornare
+//     fra loro (quantità × prezzo × sconto = importo). Se non tornano la quantità
+//     resta APERTA con il valore letto e, se esiste, quello che fa tornare i conti:
+//     sceglie chi ha il foglio davanti, non il parser.
 // Mai un throw per formato inatteso.
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
@@ -31,7 +35,19 @@ export type LineDoubt =
   | 'empty'         // la cella della quantità è vuota
   | 'unit'          // quantità letta, unità assente o non convertibile (confezione)
   | 'alignment'     // più associazioni cella–colonna possibili
-  | 'unrecognized'; // la cella non è un numero, o la riga non ha la forma attesa
+  | 'unrecognized'  // la cella non è un numero, o la riga non ha la forma attesa
+  | 'arithmetic'    // quantità letta, ma quantità × prezzo × sconto non dà l'importo della riga
+  | 'cut';          // quantità letta, ma la lettura segnala un taglio su questa riga e nulla la verifica
+
+/** I numeri della riga che non tornano fra loro. */
+export interface LineArithmetic {
+  /** quantità letta × prezzo × sconto. */
+  expected: number;
+  /** Importo stampato sulla riga. */
+  amount: number;
+  /** La quantità che farebbe tornare i conti, se è un valore plausibile; null se non c'è. */
+  implied: number | null;
+}
 
 export interface TableLine {
   /** Posizione nella tabella, da 1. */
@@ -52,6 +68,10 @@ export interface TableLine {
   doubt: LineDoubt | null;
   /** Annotazione a penna trovata nella riga: fonte distinta, non sostituisce il dato stampato. */
   handwritten: string | null;
+  /** Quantità, prezzo, sconto e importo letti tornano fra loro: la riga si verifica da sola. */
+  reconciled: boolean;
+  /** Valorizzato quando NON tornano (vedi `doubt: 'arithmetic'`). */
+  arithmetic: LineArithmetic | null;
 }
 
 export interface DdtTable {
@@ -211,6 +231,43 @@ function align(cells: readonly string[], roles: readonly ColumnRole[]): { byColu
   return { byColumn, agreed };
 }
 
+// ── Controllo aritmetico ─────────────────────────────────────────────────────
+const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
+/** Tolleranza sull'importo: arrotondamenti di stampa e prezzi a cinque decimali. */
+const tolerance = (amount: number) => Math.max(0.02, Math.abs(amount) * 0.005);
+
+/** «-10.00» · «10%» · «10+5» → fattore moltiplicativo. Cella vuota = nessuno sconto. null = non è uno sconto. */
+function discountFactor(cell: string): number | null {
+  const bare = cell.trim();
+  if (bare === '') return 1;
+  const parts = bare.split('+').map((part) => toNumber(part.replace(/%/gu, '').trim()));
+  if (parts.some((p) => p === null || Math.abs(p) > 100)) return null;
+  return (parts as number[]).reduce((factor, p) => factor * (1 - Math.abs(p) / 100), 1);
+}
+
+interface Priced { line: TableLine; unitNet: number; amount: number }
+
+/**
+ * Applica il controllo SOLO se il documento stesso mostra che la formula lo descrive: almeno tre
+ * righe tornano e sono la maggioranza netta di quelle verificabili. Altrimenti (importi lordi,
+ * prezzi con IVA, colonne di altro significato) non si apre nulla.
+ */
+function reconcile(priced: readonly Priced[]): void {
+  const holds = (p: Priced, quantity: number) => Math.abs(quantity * p.unitNet - p.amount) <= tolerance(p.amount);
+  const ok = priced.filter((p) => holds(p, p.line.quantity!));
+  if (ok.length < 3 || ok.length < priced.length * 0.6) return;
+  for (const p of priced) {
+    if (holds(p, p.line.quantity!)) { p.line.reconciled = true; continue; }
+    const exact = p.unitNet > 0 ? p.amount / p.unitNet : null;
+    // Una quantità plausibile: intera o con un decimale, che dà l'importo al centesimo. Con più
+    // decimali o più tolleranza un valore «che torna» si trova quasi sempre, e non direbbe nulla.
+    const candidate = exact === null ? null : [round(exact, 0), round(exact, 1)].find((q) => q > 0 && Math.abs(q * p.unitNet - p.amount) <= 0.011) ?? null;
+    p.line.arithmetic = { expected: round(p.line.quantity! * p.unitNet, 2), amount: p.amount, implied: candidate !== null && candidate !== p.line.quantity ? candidate : null };
+    // L'unità non convertibile si chiede comunque: una domanda sola per riga.
+    if (p.line.doubt === null) p.line.doubt = 'arithmetic';
+  }
+}
+
 const LOT_IN_TEXT = /lotto\s*[:.]?\s*([A-Z0-9][A-Z0-9\-./]{1,24})/iu;
 const LOT_HOLE = /lotto\s*[:.]?\s*\[[^\]\n]{1,40}\]/iu;
 const NOT_AN_ITEM = /^(?:totale|tot\.|imponibile|iva\b|sconto|spese|trasporto|riporto|a riportare|segue|netto a pagare)/u;
@@ -243,6 +300,7 @@ export function findItemTable(lines: readonly string[]): DdtTable | null {
   const nextContent = (from: number) => { let j = from; while (j < lines.length && lines[j].trim() === '') j++; return j; };
 
   const table: DdtTable = { headerLine, lastLine: headerLine, columns, lines: [], total: null };
+  const priced: Priced[] = [];
   for (let i = headerLine + 1; i < lines.length; i++) {
     const raw = lines[i];
     if (raw.trim() === '') {
@@ -298,6 +356,7 @@ export function findItemTable(lines: readonly string[]): DdtTable | null {
       packages: null, quantity: null, unit: null, unitSaid: null,
       lotNumber: null, lotUnreadable: false, expiry: null, doubt: null,
       handwritten: handwritten ? (handwritten[1] ?? handwritten[2] ?? '').trim() || 'annotazione' : null,
+      reconciled: false, arithmetic: null,
     };
     table.lines.push(line);
     table.lastLine = i;
@@ -323,11 +382,25 @@ export function findItemTable(lines: readonly string[]): DdtTable | null {
     if (quantity.kind === 'number' && quantity.amount > 0) {
       line.quantity = quantity.amount;
       if (!unit) line.doubt = 'unit';
+      // Prezzo, sconto e importo: solo se ciascuno ha la SUA cella (nessun allineamento indovinato).
+      const placed = (role: ColumnRole) => at(role) >= 0 && aligned.byColumn[at(role)] !== null;
+      if (placed('price') && placed('amount') && (at('discount') < 0 || placed('discount'))) {
+        const price = toNumber(cell('price').replace(HANDWRITTEN, ' ').trim());
+        const amount = toNumber(cell('amount').replace(HANDWRITTEN, ' ').trim());
+        const factor = at('discount') < 0 ? 1 : discountFactor(cell('discount').replace(HANDWRITTEN, ' '));
+        if (price !== null && price > 0 && amount !== null && amount > 0 && factor !== null) priced.push({ line, unitNet: price * factor, amount });
+      }
     } else {
       line.doubt = quantity.kind === 'hole' ? (quantity.covered ? 'covered' : 'unreadable') : quantity.kind === 'empty' ? 'empty' : 'unrecognized';
     }
   }
+  reconcile(priced);
   return table;
+}
+
+/** Il ruolo di colonna che una parola nomina («scadenza», «quantità», «importo»), se ne nomina uno. */
+export function roleOfWord(word: string): ColumnRole {
+  return roleOf(word);
 }
 
 // ── Campi dell'intestazione, ciascuno dalla sua etichetta ────────────────────

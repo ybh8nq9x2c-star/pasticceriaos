@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { assessSource, documentSummary, excerpt, openFields, readDocument, sourceCoverage } from '../reading';
 import { CATALOG } from './fixtures';
-import { COLUMNS_HEADER, COLUMNS_ISSUES, COLUMNS_ROWS, SLOGAN_CUT, ddtColumns, type FixtureIssue } from './ddt-columns.fixture';
+import { COLUMNS_HEADER, COLUMNS_ISSUES, COLUMNS_ROWS, COLUMNS_ROWS_EXPLICIT, PROVIDER_ISSUES, SLOGAN_CUT, ddtColumns, misread, type FixtureIssue } from './ddt-columns.fixture';
 
 describe('DDT a colonne: quantità, righe e intestazione', () => {
   const reading = readDocument(ddtColumns(), COLUMNS_ISSUES, CATALOG);
@@ -55,8 +55,11 @@ describe(`dove cade il taglio segnalato: qualità della fonte, per ciò che serv
   it('la regola non dipende dal testo dello slogan né dal fornitore: vale la posizione nel foglio', () => {
     const other = ddtColumns({ supplier: 'BIANCHI LATTICINI' }).replace(SLOGAN_CUT, 'Dal 1950 la freschezza che fa la diff...');
     expect(zones(other, cutAt('riga in alto «Dal 1950 la freschezza che fa la diff...»'))).toEqual(['elsewhere']);
-    // Lo stesso avviso su una riga della tabella o sul numero NON viene ignorato.
-    expect(zones(ddtColumns(), cutAt("riga 'GRANELLA NOCCIOLE KG.10' tagliata"))).toEqual(['table']);
+    // Lo stesso avviso su una riga della tabella o sul numero NON viene ignorato. Su una riga già letta,
+    // con il piede del documento trascritto sotto la tabella, è un dubbio su quella riga (criterio del
+    // 3 dicembre sera); se dopo l'ultima riga la trascrizione finisce, resta un taglio della tabella.
+    expect(zones(ddtColumns(), cutAt("riga 'GRANELLA NOCCIOLE KG.10' tagliata"))).toEqual(['row']);
+    expect(zones(ddtColumns({ footer: false }), cutAt("riga 'GRANELLA NOCCIOLE KG.10' tagliata"))).toEqual(['table']);
     expect(zones(ddtColumns(), cutAt("intestazione 'Numero Documento: 4417'"))).toEqual(['number']);
   });
 
@@ -187,5 +190,74 @@ describe(`riepilogo operativo al posto dell'intestazione troncata`, () => {
     expect(long.text.split('\n').every((line) => ddtColumns().includes(line))).toBe(true);
     expect(long.text.length).toBeLessThanOrEqual(280);
     expect(COLUMNS_HEADER).toMatch(/Colli/);
+  });
+});
+
+describe('provider reale con il prompt esteso (3 dicembre 2026, sera): celle vuote segnalate come «fonte tagliata»', () => {
+  const text = ddtColumns({ rows: COLUMNS_ROWS_EXPLICIT });
+
+  it('celle vuote di righe lette, del piede e dell\'intestazione: nessun blocco, lettura completa, 15 righe', () => {
+    const reading = readDocument(text, PROVIDER_ISSUES, CATALOG);
+    expect(reading.source.cuts.map((c) => c.zone)).toEqual(['elsewhere', 'elsewhere', 'row', 'row']);
+    expect([reading.cut, reading.coverage, reading.lines.length]).toEqual([false, 'complete', 15]);
+    expect([reading.number, reading.date]).toEqual(['4417', '2026-11-28']);
+    // Una scadenza non stampata non apre la quantità della riga.
+    expect(reading.lines.filter((l) => l.doubt !== null).map((l) => l.doubt)).toEqual(['unit']);
+    expect(sourceCoverage(text, PROVIDER_ISSUES)).toBe('complete');
+  });
+
+  it('la zona «tabella» detta dal trascrittore non basta: conta dove cade ciò che cita', () => {
+    const footer: FixtureIssue[] = [{ where: 'celle vuote Peso Netto e Peso Lordo', kind: 'fonte_tagliata', zone: 'tabella' }];
+    expect(assessSource(text, footer).blocking).toBe(false);
+    // Senza nulla che lo collochi, «tabella» resta un taglio della tabella.
+    const vague: FixtureIssue[] = [{ where: 'parte destra non visibile', kind: 'fonte_tagliata', zone: 'tabella' }];
+    expect(assessSource(text, vague)).toMatchObject({ blocking: true, cuts: [{ zone: 'table' }] });
+  });
+
+  it('un taglio su una riga letta, a tabella chiusa dal piede: dubbio su quella riga, non sul documento', () => {
+    const onRow: FixtureIssue[] = [{ where: 'riga codice NOCC10 (GRANELLA NOCCIOLE KG.10) tagliata dal bordo destro', kind: 'fonte_tagliata', zone: 'tabella' }];
+    // I numeri della riga tornano fra loro: la riga è intera, non si chiede nulla.
+    const whole = readDocument(text, onRow, CATALOG);
+    expect([whole.cut, whole.coverage, whole.lines[8].doubt]).toEqual([false, 'complete', null]);
+    // Senza prezzi non c'è modo di verificarla: la quantità letta va confermata.
+    const header = 'Codice | Descrizione della merce o servizio | Colli | U.M. | Quantità | Scadenza';
+    const bare = ddtColumns({ header, rows: COLUMNS_ROWS_EXPLICIT.map((r) => r.split('|').slice(0, 6).map((c) => c.trim()).join(' | ')) });
+    const unsure = readDocument(bare, onRow, CATALOG);
+    expect([unsure.cut, unsure.lines[8].quantity, unsure.lines[8].doubt]).toEqual([false, 10, 'cut']);
+    expect(openFields(unsure)).toContain('1 riga che la foto potrebbe tagliare');
+  });
+
+  it('la stessa segnalazione, se dopo l\'ultima riga la trascrizione finisce, resta un taglio della tabella', () => {
+    const open = ddtColumns({ rows: COLUMNS_ROWS_EXPLICIT.slice(0, 9), footer: false });
+    const onRow: FixtureIssue[] = [{ where: 'riga codice NOCC10 (GRANELLA NOCCIOLE KG.10) tagliata dal bordo inferiore', kind: 'fonte_tagliata', zone: 'tabella' }];
+    expect(readDocument(open, onRow, CATALOG)).toMatchObject({ cut: true, coverage: 'partial' });
+  });
+
+  it('parole generiche del foglio non collocano un taglio: «documento di trasporto tagliato a destra» resta incerto', () => {
+    const vague: FixtureIssue[] = [{ where: 'documento di trasporto tagliato sul bordo destro', kind: 'fonte_tagliata' }];
+    expect(assessSource(text, vague)).toMatchObject({ blocking: true, cuts: [{ zone: 'unknown' }] });
+  });
+
+  it('numero del documento tagliato, citato senza virgolette: resta aperto quel campo', () => {
+    const cut: FixtureIssue[] = [{ where: 'Numero Documento 44 tagliato dal bordo destro', kind: 'fonte_tagliata', zone: 'intestazione' }];
+    const reading = readDocument(ddtColumns({ number: '44', rows: COLUMNS_ROWS_EXPLICIT }), cut, CATALOG);
+    expect([reading.number, reading.numberOpen, reading.cut]).toEqual([null, true, false]);
+  });
+});
+
+describe('quantità trascritta male: i numeri della riga non tornano fra loro', () => {
+  const rows = misread(misread(COLUMNS_ROWS_EXPLICIT, '77', '1.0', '10.0'), '660912', '1.0', '10.0');
+  const reading = readDocument(ddtColumns({ rows }), PROVIDER_ISSUES, CATALOG);
+
+  it('le righe restano 15; quelle che non tornano sono aperte, con il valore letto e quello che torna', () => {
+    expect(reading.lines).toHaveLength(15);
+    const open = reading.lines.filter((l) => l.doubt === 'arithmetic');
+    expect(open.map((l) => [l.description, l.quantity, l.check?.implied])).toEqual([['GELATINA IN FOGLI KG. 1', 10, 1], ['SALE FINO 10/12 SACCHETTO KG 1', 10, 1]]);
+    expect(reading.lines[9].check).toMatchObject({ expected: 144, amount: 14.4 });
+  });
+
+  it('il riepilogo lo dice in una voce, senza elencare celle', () => {
+    expect(openFields(reading)).toContain('2 righe in cui quantità, prezzo e importo non tornano fra loro');
+    expect(documentSummary(reading, 'Molino Verdi').join('\n')).toMatch(/Da completare: .*2 righe in cui quantità, prezzo e importo non tornano fra loro/);
   });
 });

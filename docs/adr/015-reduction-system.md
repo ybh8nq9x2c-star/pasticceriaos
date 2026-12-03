@@ -227,9 +227,24 @@ Da allora (`modules/whatsapp/reading.ts`, `modules/goods-receipts/ddt-table.ts`)
 Prove su documenti sintetici con la stessa struttura: `goods-receipts/__tests__/ddt-table.test.ts`,
 `whatsapp/__tests__/ddt-columns.test.ts`, `whatsapp/__integration__/16-ddt-colonne-completezza.itest.ts`.
 
+**Seconda integrazione, la sera del 3 dicembre 2026 (prima prova con il provider reale).** La stessa
+pagina, rifotografata sul banco con il codice nuovo, è stata fermata di nuovo: il trascrittore usava
+«fonte tagliata» per le celle vuote (due scadenze non stampate, i pesi del piede detti «tabella», un campo
+vuoto dell'intestazione) e la regola si fidava della zona dichiarata. Inoltre due letture della stessa
+pagina davano quantità diverse su quattro righe, e l'importo di riga mostrava quale era sbagliata. Da allora:
+- la zona di un taglio si decide da **dove cade ciò che l'avviso cita**; la zona dichiarata dal
+  trascrittore è l'ultima risorsa. Un avviso su una riga già letta, a tabella chiusa dal piede, è un
+  dubbio su quella riga e non sul documento;
+- **controllo aritmetico per riga**: quantità × prezzo × sconto deve dare l'importo. Se non torna, la
+  quantità non si salva in silenzio: il canale chiede quale registrare, mostrando il valore letto e, se
+  esiste, quello che fa tornare i conti. Decide chi ha il foglio; il parser non corregge.
+
 **Limiti dichiarati di R3.**
-- Il prompt del trascrittore esteso (`zone`) e il nuovo tetto di output non sono stati provati contro il
-  provider reale; la lettura del DDT vero ha impiegato 44,6 s con un timeout predefinito di 45 s.
+- La lettura di una pagina di DDT con il provider reale impiega circa 44 s, su un timeout predefinito di
+  45 s (`OPENCODE_TIMEOUT_MS`): in produzione va alzato prima di accendere le foto. L'ultima frase del
+  prompt («una cella vuota non è un taglio») non è ancora stata riprovata sul provider.
+- Il controllo aritmetico non c'è sui DDT senza prezzi e non vede errori sotto lo 0,5% dell'importo: lì
+  una cifra trascritta male passa. Le righe aperte si chiedono una alla volta.
 - Il lettore per colonne non vale per l'import PDF dal sito, che usa ancora il parser a testo libero.
 - La lettura in chat di una fattura riporta le quantità, non i prezzi di riga: `documents.apply_prices`
   vale per le fatture che hanno prezzi (registrate dal sito o caricate dal fornitore).

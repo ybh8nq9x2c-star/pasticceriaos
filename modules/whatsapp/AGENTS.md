@@ -111,13 +111,20 @@ ruoli, sugli stessi aggregati di Analytics (`modules/sales/analytics.ts` → `sa
 Tre cose distinte, da non rifondere in un solo «foto tagliata» (`reading.ts`, prove in
 `__tests__/ddt-columns.test.ts` e `__integration__/16-ddt-colonne-completezza.itest.ts`):
 
-- **Qualità della fonte** (`assessSource`). Ogni `fonte_tagliata` ha una zona: `table`, `number`, `date`,
-  `total`, `elsewhere` (slogan, recapiti, banche, area coperta), `surroundings` (fuori dal foglio),
-  `unknown`. La zona viene da `issue.zone`, dal testo citato nel `where` ritrovato nella trascrizione,
-  poi dalle parole del `where`. **Solo `table` e `unknown` fermano il flusso** con «Usa ciò che leggo ·
-  Rimando la foto» e rendono la lettura `partial`. `number`, `date`, `total` aprono quel campo (non si
-  usa il pezzo che si vede: si chiede). Un avviso che non si riesce a collocare resta `unknown`: nel
-  dubbio si chiede. Mai liste di slogan o eccezioni per fornitore.
+- **Qualità della fonte** (`assessSource`). Ogni `fonte_tagliata` ha una zona: `table`, `row`, `number`,
+  `date`, `total`, `elsewhere` (slogan, recapiti, banche, area coperta, piede), `surroundings` (fuori dal
+  foglio), `unknown`. **Conta dove cade ciò che l'avviso cita, non la zona che il trascrittore dichiara**
+  (`locate`): prima il testo fra virgolette, poi almeno due parole significative consecutive del `where`
+  ritrovate in una riga della trascrizione (le parole generiche, `GENERIC`, non bastano), poi le parole
+  chiave, e solo alla fine `issue.zone`. Il provider reale chiama «tagliate» le celle vuote e «tabella»
+  il piede: per questo la sua zona è l'ultima risorsa. **Solo `table` e `unknown` fermano il flusso** con
+  «Usa ciò che leggo · Rimando la foto» e rendono la lettura `partial`. `number`, `date`, `total` aprono
+  quel campo (non si usa il pezzo che si vede: si chiede). `row` = l'avviso cita una riga già letta e
+  dopo la tabella la trascrizione continua (totale, piede): sotto non mancano righe, il dubbio è su
+  quella riga. Se nomina solo colonne non operative (scadenza, prezzo…) non apre nulla; altrimenti la
+  quantità letta si conferma, salvo che i numeri della riga tornino fra loro. Se la trascrizione finisce
+  con l'ultima riga resta `table`. Un avviso che non si riesce a collocare resta `unknown`: nel dubbio si
+  chiede. Mai liste di slogan o eccezioni per fornitore.
 - **Copertura della lettura.** `troncata` (limite di output) non è mai un documento. Una trascrizione
   valida senza tabella non diventa un DDT «completo»: `rows: 'absent'`, niente archiviazione.
 - **Capacità della nostra elaborazione.** Se la trascrizione ha righe che non sappiamo ricostruire
@@ -132,6 +139,15 @@ resta aperta (`doubt: 'alignment'`). Unità di confezione (CFZ, CT, CONF) non si
 quantità con la sua unità. Codice cliente ≠ numero DDT; data del trasporto ≠ data del documento;
 scadenza ≠ lotto. Annotazioni a penna: dato a parte, non sostituiscono lo stampato. Senza intestazione a
 colonne vale il percorso a testo libero di prima (`parseDdtText`).
+
+**La trascrizione sbaglia le cifre** (osservato sul provider reale: «10.0» al posto di «1.0» su tre righe
+di quindici, diverse da una lettura all'altra della stessa pagina). Quando la riga porta prezzo, sconto
+e importo, `ddt-table.ts` verifica quantità × prezzo × sconto = importo (`reconcile`): se non torna la
+riga resta aperta (`doubt: 'arithmetic'`, `check`) e `documents.archive_source` chiede quale quantità
+registrare, con un pulsante per il valore letto e uno per quello che fa tornare i conti, se esiste. Il
+controllo vale solo se il documento stesso mostra che la formula lo descrive (almeno tre righe che
+tornano e il 60% di quelle verificabili) e solo se prezzo, sconto e importo hanno ciascuno la propria
+cella. Non corregge nulla da solo: sceglie chi ha il foglio. Un DDT senza prezzi non ha questa verifica.
 
 Messaggi: il riepilogo è fatto dai **campi estratti** (`documentSummary`: tipo, fornitore, numero, data,
 righe, totale se letto, campi aperti). La trascrizione non si mostra a pezzi; dove serve un pezzo
@@ -295,9 +311,11 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
 - **Foto segnalata come tagliata** (`engine.ts`, domanda `cut`): vale solo quando il taglio cade sulla tabella o
   non si riesce a collocarlo (vedi «Lettura di un documento»). Non si rifiuta e non si procede da soli: sceglie il
   titolare fra «Usa ciò che leggo» e «Rimando la foto»; la scrittura che ne nasce passa comunque dal riepilogo.
-- **Prompt di MiMo esteso il 3 dicembre 2026** (`zone`, «un'area coperta non è un taglio») e tetto di output delle
-  foto portato a 4000–8000: provati solo con il trascrittore finto. La zona è facoltativa e tollerante: se il
-  provider reale non la restituisce, la collocazione ricade sul testo citato e sulle parole dell'avviso.
+- **Prompt di MiMo esteso il 3 dicembre 2026** (`zone`, «un'area coperta non è un taglio», «una cella vuota non è
+  un taglio») e tetto di output delle foto portato a 4000–8000. Con il provider reale, la sera del 3 dicembre: la
+  zona arriva, le celle vuote restano nella riga, ma `fonte_tagliata` veniva usata per le celle vuote (da qui
+  l'ultima frase, non ancora riprovata) e la lettura di una pagina ha impiegato 44 s su un timeout di 45
+  (`OPENCODE_TIMEOUT_MS`; il banco Telegram lo tiene a 90 s).
 - Il lettore per colonne vale per le trascrizioni con «|». L'import di un PDF dal sito (`parseDdtText`, colonne
   appiattite a spazi) non è cambiato e conserva i suoi limiti (colli/quantità, `cf/ct/conf → pz`).
 - Nessuna prova contro Meta e OpenCode reali: vedi «Cosa manca per andare in produzione» nell'ADR.

@@ -61,8 +61,13 @@ const docLine = z.object({
   description: z.string().min(1).max(300), quantity: z.number().positive().nullable(), unit: unit.nullable(), ingredientProductId: uuid.nullable(),
   // Solo per la domanda sul campo aperto: l'unità com'è scritta (CFZ, CT…) e perché la riga non è completa.
   unitSaid: z.string().max(20).nullable().optional(),
-  doubt: z.enum(['unreadable', 'covered', 'empty', 'unit', 'alignment', 'unrecognized']).nullable().optional(),
+  doubt: z.enum(['unreadable', 'covered', 'empty', 'unit', 'alignment', 'unrecognized', 'arithmetic', 'cut']).nullable().optional(),
+  // Con `arithmetic`: importo atteso dai numeri letti, importo stampato, quantità che farebbe tornare i conti.
+  check: z.object({ expected: z.number(), amount: z.number(), implied: z.number().positive().nullable() }).strict().nullable().optional(),
 }).strict();
+/** Quantità e unità lette, ma da confermare: i numeri della riga non tornano, o la lettura segnala un taglio su quella riga. */
+const toConfirm = (line: z.infer<typeof docLine>) => line.doubt === 'arithmetic' || line.doubt === 'cut';
+const euro = (value: number) => value.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const sourceSchema = z.object({
   mode: z.enum(['archive', 'compare']),
   documentType: z.enum(['delivery_note', 'invoice']),
@@ -132,9 +137,29 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
         }],
       };
     }
-    const open = payload.lines.findIndex((l) => l.quantity === null || l.unit === null);
+    const open = payload.lines.findIndex((l) => l.quantity === null || l.unit === null || toConfirm(l));
     if (open >= 0) {
       const line = payload.lines[open];
+      if (line.quantity !== null && line.unit !== null && toConfirm(line)) {
+        // La quantità si legge, ma non si usa in silenzio: sceglie chi ha il foglio davanti.
+        const read = `${formatQty(line.quantity)} ${line.unit}`;
+        const rest = payload.lines.length > 1 ? ' Le altre righe non cambiano.' : '';
+        const head = `Riga ${open + 1} «${line.description}»: `;
+        if (line.doubt === 'cut') {
+          return {
+            kind: 'ask', field: 'line_quantity', index: open,
+            question: `${head}la lettura segnala che in questo punto la foto potrebbe tagliare il foglio. Leggo ${read}: tocca il pulsante se è giusto, oppure scrivimi la quantità che vedi sul foglio.${rest}`,
+            options: [{ label: read, value: read }],
+          };
+        }
+        const implied = line.check?.implied ? `${formatQty(line.check.implied)} ${line.unit}` : null;
+        const sums = line.check ? ` con il prezzo e lo sconto letti l'importo sarebbe ${euro(line.check.expected)} €, sul documento è ${euro(line.check.amount)} €.` : ' quantità, prezzo e importo letti non tornano fra loro.';
+        return {
+          kind: 'ask', field: 'line_quantity', index: open,
+          question: `${head}leggo ${read}, ma${sums} ${implied ? `Con ${implied} i conti tornano. Guarda il foglio: quale quantità registro?` : 'Uno di questi numeri è letto male. Guarda il foglio: tocca il pulsante se la quantità è giusta, oppure scrivimi quella che vedi.'}${rest}`,
+          options: [{ label: read, value: read }, ...(implied ? [{ label: implied, value: implied }] : [])],
+        };
+      }
       const others = payload.lines.length === 2 ? ' L\'altra riga la tengo com\'è.' : payload.lines.length > 2 ? ` Le altre ${payload.lines.length - 1} righe le tengo come sono.` : '';
       const head = `Riga ${open + 1} «${line.description}»: `;
       const withUnit = 'Scrivimela con l\'unità (es. «5 kg»).';

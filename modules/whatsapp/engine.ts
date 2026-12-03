@@ -614,21 +614,23 @@ function answerPayload(pending: StoredPending, reply: string, turn: Turn): Recor
       return payload;
     }
     case 'payload.line_quantity': {
-      const lines = payload.lines as { quantity: number | null; unit: UnitOfMeasure | null }[] | undefined;
+      const lines = payload.lines as { quantity: number | null; unit: UnitOfMeasure | null; doubt?: string | null; check?: unknown }[] | undefined;
       const line = lines?.[pending.index ?? -1];
       const [quantity] = findQuantities(tokens, new Set());
       if (!line || !quantity || quantity.unitHole || !(quantity.amount > 0)) return null;
+      // La risposta chiude il dubbio su questa riga: la quantità ora è quella detta da chi ha il foglio.
+      const settled = () => { delete line.doubt; delete line.check; return payload; };
       if (quantity.unit?.kind === 'stock') {
         line.quantity = quantity.amount;
         line.unit = quantity.unit.unit!;
-        return payload;
+        return settled();
       }
       // Solo il numero («4»): vale se l'unità si leggeva sul documento e la risposta è soltanto quel numero.
       // «2 cartoni» non si converte, e un numero dentro un'altra frase non è la risposta.
       const only = tokens.filter((t) => t.kind !== 'punct').length === quantity.end - quantity.start;
       if (quantity.unit || !line.unit || !only) return null;
       line.quantity = quantity.amount;
-      return payload;
+      return settled();
     }
     default:
       return null;
@@ -909,7 +911,7 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
       ...(reading.numberOpen ? { numberOpen: true } : {}),
       lines: reading.lines.map((l) => ({
         description: l.description.slice(0, 300), quantity: l.quantity, unit: l.unit, ingredientProductId: l.ingredientProductId,
-        ...(l.unitSaid ? { unitSaid: l.unitSaid.slice(0, 20) } : {}), ...(l.doubt ? { doubt: l.doubt } : {}),
+        ...(l.unitSaid ? { unitSaid: l.unitSaid.slice(0, 20) } : {}), ...(l.doubt ? { doubt: l.doubt } : {}), ...(l.check ? { check: l.check } : {}),
       })), orderId: null,
     });
     const receiptPayload = () => ({

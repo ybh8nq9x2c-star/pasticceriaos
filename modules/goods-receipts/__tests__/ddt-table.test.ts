@@ -124,3 +124,64 @@ describe('intestazione: ogni campo dalla sua etichetta', () => {
     expect(datesIn('19.40.90 poi 03/12/2026 e 3/12/26')).toEqual(['2026-12-03']);
   });
 });
+
+describe('controllo aritmetico per riga: quantità × prezzo × sconto contro l\'importo', () => {
+  const rows = [
+    'A1 | FARINA 00 | 4 | KG | 40.0 | 31/10/2027 | 1.29000 | -10.00 | 46.44',
+    'A2 | ZUCCHERO | 1 | KG | 10.0 | 30/06/2028 | 1.10000 | -5.00 | 10.45',
+    'A3 | CACAO | 1 | KG | 10.0 | 31/01/2028 | 7.80000 | | 78.00',
+    'A4 | GELATINA | 1 | KG | 1.0 | 31/05/2028 | 16.00000 | -10.00 | 14.40',
+  ];
+  const check = (list: string[], header?: string) => table(list, header).lines.map((l) => [l.quantity, l.doubt, l.reconciled, l.arithmetic?.implied ?? null]);
+
+  it('righe che tornano: nessun dubbio, e la riga risulta verificata dai suoi stessi numeri', () => {
+    expect(check(rows)).toEqual([[40, null, true, null], [10, null, true, null], [10, null, true, null], [1, null, true, null]]);
+  });
+
+  it('quantità trascritta male (10 al posto di 1): la riga resta aperta, con la quantità che farebbe tornare i conti', () => {
+    const wrong = rows.map((r) => r.replace('| KG | 1.0 | 31/05/2028', '| KG | 10.0 | 31/05/2028'));
+    const lines = table(wrong).lines;
+    expect([lines[3].quantity, lines[3].doubt, lines[3].reconciled]).toEqual([10, 'arithmetic', false]);
+    expect(lines[3].arithmetic).toMatchObject({ expected: 144, amount: 14.4, implied: 1 });
+    // Le altre righe non cambiano.
+    expect(lines.slice(0, 3).map((l) => l.doubt)).toEqual([null, null, null]);
+  });
+
+  it('i conti non tornano e nessuna quantità plausibile li fa tornare (prezzo o sconto letti male): aperta, senza suggerimento', () => {
+    const wrong = rows.map((r) => r.replace('1.10000 | -5.00 | 10.45', '1.10000 | -5.00 | 7.77'));
+    const line = table(wrong).lines[1];
+    expect([line.doubt, line.arithmetic?.implied]).toEqual(['arithmetic', null]);
+  });
+
+  it('arrotondamenti e prezzi a cinque decimali non aprono la riga', () => {
+    expect(check(['B1 | UVETTA | 1 | KG | 10.0 | 31/10/2027 | 4.06500 | -10.00 | 36.45', ...rows])[0]).toEqual([10, null, true, null]);
+  });
+
+  it('se la formula non vale per la maggior parte delle righe (altro significato delle colonne) non si apre nulla', () => {
+    // Importo lordo, prima dello sconto: il controllo non descrive questo documento.
+    const gross = [
+      'A1 | FARINA 00 | 4 | KG | 40.0 | 31/10/2027 | 1.29000 | -10.00 | 51.60',
+      'A2 | ZUCCHERO | 1 | KG | 10.0 | 30/06/2028 | 1.10000 | -5.00 | 11.00',
+      'A4 | GELATINA | 1 | KG | 1.0 | 31/05/2028 | 16.00000 | -10.00 | 16.00',
+      'A3 | CACAO | 1 | KG | 10.0 | 31/01/2028 | 7.80000 | | 78.00',
+    ];
+    expect(table(gross).lines.map((l) => [l.doubt, l.reconciled])).toEqual([[null, false], [null, false], [null, false], [null, false]]);
+  });
+
+  it('celle omesse (non si sa quale fra prezzo, sconto e importo manca): nessun controllo, nessun dubbio inventato', () => {
+    const omitted = ['A3 | CACAO | 1 | KG | 10.0 | 31/01/2028 | 7.80000 | 78.00', ...rows.slice(0, 2), rows[3]];
+    expect(table(omitted).lines[0]).toMatchObject({ quantity: 10, doubt: null, reconciled: false, arithmetic: null });
+  });
+
+  it('unità di confezione: resta la domanda sull\'unità, non una seconda sul conto', () => {
+    const lines = table([...rows, 'A5 | VANIGLIA | 1 | CFZ | 1.0 | 30/04/2028 | 18.50000 | | 16.65']).lines;
+    expect(lines[4].doubt).toBe('unit');
+  });
+
+  it('sconti in cascata («10+5») e documento senza colonna dello sconto', () => {
+    expect(check(['C1 | BURRO | 1 | KG | 10.0 | 31/01/2028 | 10.00000 | 10+5 | 85.50', ...rows])[0]).toEqual([10, null, true, null]);
+    const header = 'Codice | Descrizione | U.M. | Quantità | Prezzo | Importo';
+    const plain = ['D1 | BURRO | KG | 10.0 | 9.00 | 90.00', 'D2 | LATTE | LT | 12.0 | 1.00 | 12.00', 'D3 | PANNA | LT | 6.0 | 3.00 | 18.00', 'D4 | UOVA | KG | 50.0 | 2.00 | 10.00'];
+    expect(table(plain, header).lines.map((l) => [l.doubt, l.arithmetic?.implied ?? null])).toEqual([[null, null], [null, null], [null, null], ['arithmetic', 5]]);
+  });
+});
