@@ -876,8 +876,9 @@ con il DB alla 087. Migration: note di rollback di §22, §23 e §24, in ordine 
 
 ## 26. Migration 088 — canale WhatsApp del titolare (ADR 014)
 
-**Non applicata in produzione.** Va applicata solo con un incarico esplicito, insieme alla decisione di accendere il
-canale. Finché le variabili `WHATSAPP_*` e `SUPABASE_JWT_SECRET` non sono impostate nell'app, il webhook risponde 503 e
+**Applicata in produzione il 2026-12-03** (GO esplicito dell'owner, vedi §31). Il canale resta **spento**: le variabili
+`WHATSAPP_*` non sono impostate; accenderlo è un passo a sé, con il suo GO. Testo precedente, per riferimento: va applicata
+solo con un incarico esplicito, insieme alla decisione di accendere il canale. Finché le variabili `WHATSAPP_*` e `SUPABASE_JWT_SECRET` non sono impostate nell'app, il webhook risponde 503 e
 la 088 non ha alcun effetto visibile.
 
 `088_whatsapp_channel.sql` è additiva:
@@ -938,7 +939,7 @@ collegamento: solo il titolare, codice usato una volta, scaduto, numero già col
 
 ## 27. Migration 089 e 090 — Reduction System (ADR 015): chiavi di comando, conteggio, regime delle vendite
 
-> **STATO: NON APPLICATE IN PRODUZIONE.** Scritte e provate solo su database locali (`npm run db:local`,
+> **STATO: APPLICATE IN PRODUZIONE il 2026-12-03** (GO esplicito dell'owner; pre-check e post-check superati; funzioni identiche byte per byte allo stack locale, vedi §31). Testo precedente, per riferimento: scritte e provate solo su database locali (`npm run db:local`,
 > stack e2e). Applicarle richiede un incarico e un GO espliciti, come ogni scrittura su `btxmjfjctrwlmonbnjpz`.
 > Ordine: **089 → 090 → deploy dell'app**. L'app di questo ramo usa oggetti di entrambe.
 
@@ -1001,7 +1002,7 @@ nessuna coppia di vendite condivide `(organization_id, source, external_sale_id)
 
 ## 28. Migration 091 — Reduction System R3 (ADR 015): identità dei documenti, scansioni con chiave, regola temporale dei prezzi
 
-> **STATO: NON APPLICATA IN PRODUZIONE.** Scritta e provata solo su database locali (`npm run db:local`,
+> **STATO: APPLICATA IN PRODUZIONE il 2026-12-03** (GO esplicito dell'owner; pre-check e post-check superati; funzioni identiche byte per byte allo stack locale, vedi §31). Testo precedente, per riferimento: scritta e provata solo su database locali (`npm run db:local`,
 > stack e2e). Applicarla richiede un incarico e un GO espliciti, come ogni scrittura su `btxmjfjctrwlmonbnjpz`.
 > Ordine: **089 → 090 → 091 → deploy dell'app**. L'app di questo ramo chiama `apply_receipt_scan`,
 > `ingredient_price_head_date` e `record_ingredient_price(…, p_allow_late)`: senza la 091 lo scanner e il
@@ -1075,7 +1076,7 @@ tabelle. Riportare i prezzi di riga a 4 decimali perderebbe cifre: non farlo.
 
 ## 29. Migration 092 — Reduction System R4 (ADR 015): produzione con ottenuto e chiave, lotti coerenti, chiusura del banco
 
-> **STATO: NON APPLICATA IN PRODUZIONE.** Scritta e provata solo su database locali (`npm run db:local`,
+> **STATO: APPLICATA IN PRODUZIONE il 2026-12-03** (GO esplicito dell'owner; pre-check e post-check superati; funzioni identiche byte per byte allo stack locale, vedi §31). Testo precedente, per riferimento: scritta e provata solo su database locali (`npm run db:local`,
 > stack e2e). Applicarla richiede un incarico e un GO espliciti, come ogni scrittura su `btxmjfjctrwlmonbnjpz`.
 > Ordine: **089 → 090 → 091 → 092 → deploy dell'app**. L'app di questo ramo chiama `quick_produce` e
 > `complete_production_plan` con chiave e ottenuti, `record_stock_exit`, `recipe_production_fingerprint` e
@@ -1164,7 +1165,7 @@ registro: non cancellarle.
 
 ## 30. Migration 093 — Reduction System R5 (ADR 015): «ho sfornato» conta fra le infornate del piano
 
-> **STATO: NON APPLICATA IN PRODUZIONE.** Scritta e provata solo su database locali (`npm run db:local`,
+> **STATO: APPLICATA IN PRODUZIONE il 2026-12-03** (GO esplicito dell'owner; pre-check e post-check superati; funzioni identiche byte per byte allo stack locale, vedi §31). Testo precedente, per riferimento: scritta e provata solo su database locali (`npm run db:local`,
 > `scripts/db/upgrade-check.sh`, stack e2e). Applicarla richiede un incarico e un GO espliciti, come ogni
 > scrittura su `btxmjfjctrwlmonbnjpz`. Ordine: **089 → 090 → 091 → 092 → 093 → deploy dell'app**.
 > L'app di questo ramo funziona anche senza la 093 (stessa firma di `quick_produce`): senza, resta il
@@ -1207,3 +1208,33 @@ select has_function_privilege('authenticated', 'public.quick_produce(uuid, integ
 **Rollback.** Rieseguire la sola definizione di `quick_produce` contenuta nella 092 (blocco «2b»). Nessun
 dato da ripristinare: le righe di piano scritte con la regola nuova restano valide anche con la vecchia.
 
+---
+
+## 31. Rilascio del 2026-12-03 — 088 → 093 e app del ramo `feat/reduction-system`
+
+Su richiesta esplicita dell'owner («GO: migrazioni, poi push»). Ordine eseguito: pre-check di tutti i paragrafi
+§26–§30 in una lettura sola → 088 → 089 → 090 → 091 → 092 → 093 (una `apply_migration` per file, nome = nome del
+file) → post-check → push su `main` (deploy Railway).
+
+**Pre-check (prima di scrivere).** Nessun oggetto delle sei migrazioni presente; 11 tabelle dei trigger presenti;
+vincolo `sales_external_unique` a tre colonne; 0 doppioni di identità delle vendite; 0 vendite POS; 27 righe in
+`document_line_items`; 0 membri viewer; anomalie solo dei quattro tipi storici; firme di `quick_produce`,
+`complete_production_plan`, `record_finished_goods_waste` senza `p_request_key`; 0 prodotti finiti sotto zero; 0 piani
+aperti con righe registrate a metà.
+
+**Post-check.** Tutti i valori attesi dei paragrafi §26–§30, con una correzione al §26: i trigger
+`trg_whatsapp_forbid_%` sono **12**, non 11 (il dodicesimo è su `whatsapp_links`, creato dalla stessa 088; anche lo
+stack locale ne ha 12). Tutte le organizzazioni restano in regime `manual`; `counter_counts` vuota; 19 ingredienti
+con una quota di registro senza lotto (dato di partenza, informativo).
+
+**Integrità di ciò che è stato applicato.** Per ogni funzione creata o ricreata dalle sei migrazioni (33) e per la
+vista `v_inventory_lot_coverage`, `md5(pg_get_functiondef)` in produzione coincide con lo stack locale su cui girano
+suite SQL, integrazione ed e2e. Le 781 colonne dello schema `public` coincidono (nome, tipo, scala, nullabilità).
+
+**Differenze preesistenti, non toccate.** Sette funzioni, nessuna delle sei migrazioni le definisce, hanno in
+produzione un testo diverso dalla catena locale: `fn_connection_column_guard`, `fn_marketplace_order_immutable_cols`,
+`fn_marketplace_order_status_guard`, `is_org_owner`, `reverse_sale_system`, `run_nightly_reconciliation`,
+`update_inventory_level_from_movement`. Non è stato indagato se la differenza è di sola forma: va guardata con un
+incarico a sé, prima di fidarsi di `upgrade-check.sh` come specchio esatto della produzione.
+
+**Non fatto.** Nessuna variabile d'ambiente cambiata; canale WhatsApp spento; regime POS non attivato per nessuno.

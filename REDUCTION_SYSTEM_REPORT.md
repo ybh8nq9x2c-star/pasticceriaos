@@ -3,6 +3,13 @@
 Data: 3 dicembre 2026 · Ramo: `feat/reduction-system` · Base: `d5f68fb` (= `main` al momento dell'avvio)
 Decisioni e dettaglio tecnico: [ADR 015](docs/adr/015-reduction-system.md) · Mappa delle azioni del canale: [ADR 014](docs/adr/014-whatsapp-channel.md)
 
+> **Aggiornamento del 3 dicembre 2026, dopo la stesura.** Su richiesta esplicita dell'owner le migrazioni
+> 088 → 093 sono state applicate in produzione (pre-check e post-check superati, funzioni identiche byte per byte a
+> quelle collaudate in locale) e il ramo è stato portato su `main`. Dove questo report dice «non applicata in
+> produzione» o «nessun push» descrive lo stato al momento della stesura; il dettaglio del rilascio è in
+> `supabase/migrations_v2/PRODUCTION_ROLLOUT.md` §31. Restano vere tutte le altre affermazioni, in particolare:
+> il 90% sul campo non è misurato, il canale WhatsApp è spento, il regime POS non è attivo per nessuno.
+
 ## 1. Esito in breve
 
 - Il lavoro è in **cinque commit locali**, uno per incremento (R1–R5), ciascuno dopo i propri gate, più il commit di
