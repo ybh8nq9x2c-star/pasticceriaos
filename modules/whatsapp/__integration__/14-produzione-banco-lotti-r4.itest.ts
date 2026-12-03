@@ -276,16 +276,24 @@ describe('collaudo 12 · banco: conteggio con movimento concorrente, scarto sopr
   it('chiusura riuscita in parte: le righe salvate restano, quelle rifiutate si riprendono con la stessa chiave', async () => {
     const brioche = { key: randomUUID(), recipeId: w.recipes.brioche, counted: 4, waste: 1, expectedBalance: 4 };
     const cornetti = { key: randomUUID(), recipeId: w.recipes.cornetti, counted: 10, waste: 10, expectedBalance: 99 }; // saldo visto sbagliato
-    const outcomes = await w.site(() => inventory.closeCounter({ lines: [brioche, cornetti] }));
-    expect(outcomes.map((o) => o.status)).toEqual(['recorded', 'failed']);
-    expect(outcomes[0]).toMatchObject({ counted: 4, wasted: 1, kept: 3, difference: 0 });
-    expect(outcomes[1].message).toMatch(/è cambiato dal conteggio/);
+    // Gli esiti si abbinano per CHIAVE, come fanno sito e chat: il database lavora le righe in ordine di
+    // ricetta (per non incrociare i lock), non nell'ordine d'invio. Questa prova prima li leggeva per
+    // posizione e dipendeva dagli id casuali delle ricette.
+    const byKey = (list: Awaited<ReturnType<typeof inventory.closeCounter>>) => new Map(list.map((o) => [o.key, o]));
+    const outcomes = byKey(await w.site(() => inventory.closeCounter({ lines: [brioche, cornetti] })));
+    expect(outcomes.size).toBe(2);
+    expect(outcomes.get(brioche.key)?.status).toBe('recorded');
+    expect(outcomes.get(cornetti.key)?.status).toBe('failed');
+    expect(outcomes.get(brioche.key)).toMatchObject({ counted: 4, wasted: 1, kept: 3, difference: 0 });
+    expect(outcomes.get(cornetti.key)?.message).toMatch(/è cambiato dal conteggio/);
     expect(await banco(w, w.recipes.brioche)).toBe(3);
     expect(await banco(w, w.recipes.cornetti)).toBe(12);
     // Si riprende SOLO la riga rifiutata, con il saldo riletto; quella riuscita, se reinviata, non si ripete.
-    const retry = await w.site(() => inventory.closeCounter({ lines: [brioche, { ...cornetti, expectedBalance: 12 }] }));
-    expect(retry.map((o) => o.status)).toEqual(['replayed', 'recorded']);
-    expect(retry[1]).toMatchObject({ counted: 10, wasted: 10, kept: 0, difference: -2 });
+    const retry = byKey(await w.site(() => inventory.closeCounter({ lines: [brioche, { ...cornetti, expectedBalance: 12 }] })));
+    expect(retry.size).toBe(2);
+    expect(retry.get(brioche.key)?.status).toBe('replayed');
+    expect(retry.get(cornetti.key)?.status).toBe('recorded');
+    expect(retry.get(cornetti.key)).toMatchObject({ counted: 10, wasted: 10, kept: 0, difference: -2 });
     expect(await banco(w, w.recipes.brioche)).toBe(3);
     expect(await banco(w, w.recipes.cornetti)).toBe(0);
     // Scarto maggiore del contato: rifiutato prima di arrivare al database.

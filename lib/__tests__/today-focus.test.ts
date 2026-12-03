@@ -92,3 +92,14 @@ describe('Come va: priorità e onestà delle letture', () => {
   });
 
 });
+
+describe('R5 · una causa, una volta: i lotti già scaduti stanno nella coda per cause', () => {
+  it('solo lotti scaduti: la voce dichiara che la coda per cause la copre', () => {
+    const focus = todayFocus({ ...base, lots: [{ ...lot, daysToExpiry: -1 }, { ...lot, batchId: 'altro', daysToExpiry: -3 }] });
+    expect(focus.urgent).toMatchObject({ kind: 'expiry', covers: 'lots_expired' });
+  });
+  it('un lotto che scade oggi o nei prossimi giorni NON è coperto: la coda per cause non lo mostra', () => {
+    expect(todayFocus({ ...base, lots: [lot] }).urgent?.covers).toBeUndefined();
+    expect(todayFocus({ ...base, lots: [{ ...lot, daysToExpiry: -1 }, { ...lot, batchId: 'altro', daysToExpiry: 2 }] }).urgent?.covers).toBeUndefined();
+  });
+});

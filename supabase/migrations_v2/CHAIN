@@ -98,3 +98,4 @@
 090_reduction_pos_regime_sales_days.sql
 091_reduction_receiving_documents.sql
 092_reduction_production_lots_closing.sql
+093_reduction_quick_produce_counts_plan.sql

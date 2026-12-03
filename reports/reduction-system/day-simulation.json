@@ -1,0 +1,549 @@
+{
+  "kind": "simulated",
+  "note": "Risultato SIMULATO: una giornata sintetica svolta in chat da un collaudo d'integrazione (servizi e database veri locali, trasporto simulato). Non è una misura sul campo: non contiene tempi, attese, errori di persone reali né richieste di assistenza.",
+  "producedBy": "modules/whatsapp/__integration__/15-giornata-completa-r5.itest.ts",
+  "sample": "reports/reduction-system/activity-sample.json",
+  "target": 0.9,
+  "total": {
+    "concluded": 43,
+    "all": 44,
+    "ratio": 0.9773
+  },
+  "byPersona": {
+    "titolare": {
+      "concluded": 15,
+      "all": 15,
+      "typed": 14,
+      "taps": 7,
+      "media": 1,
+      "modelCalls": 1
+    },
+    "amministrazione": {
+      "concluded": 7,
+      "all": 7,
+      "typed": 7,
+      "taps": 4,
+      "media": 1,
+      "modelCalls": 1
+    },
+    "ricevimento": {
+      "concluded": 6,
+      "all": 7,
+      "typed": 5,
+      "taps": 5,
+      "media": 1,
+      "modelCalls": 1
+    },
+    "laboratorio": {
+      "concluded": 7,
+      "all": 7,
+      "typed": 7,
+      "taps": 5,
+      "media": 0,
+      "modelCalls": 0
+    },
+    "banco": {
+      "concluded": 7,
+      "all": 7,
+      "typed": 8,
+      "taps": 4,
+      "media": 0,
+      "modelCalls": 0
+    },
+    "consultazione": {
+      "concluded": 1,
+      "all": 1,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    }
+  },
+  "activities": [
+    {
+      "id": "T01",
+      "persona": "titolare",
+      "role": "owner",
+      "actionId": "production.plan_view",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "T02",
+      "persona": "titolare",
+      "role": "owner",
+      "actionId": "production.plan_set",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "T03",
+      "persona": "titolare",
+      "role": "owner",
+      "actionId": "production.requirements",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "T04",
+      "persona": "titolare",
+      "role": "owner",
+      "actionId": "production.apply_template",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "T05",
+      "persona": "titolare",
+      "role": "owner",
+      "actionId": "orders.status",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "T06",
+      "persona": "titolare",
+      "role": "owner",
+      "actionId": "orders.draft_create",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "T07",
+      "persona": "titolare",
+      "role": "owner",
+      "actionId": "orders.send",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "T08",
+      "persona": "titolare",
+      "role": "owner",
+      "actionId": "orders.shared_place",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "T09",
+      "persona": "titolare",
+      "role": "owner",
+      "actionId": "orders.cancel",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "T10",
+      "persona": "titolare",
+      "role": "owner",
+      "actionId": "summary.today",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "T11",
+      "persona": "titolare",
+      "role": "owner",
+      "actionId": "sales.summary",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "T12",
+      "persona": "titolare",
+      "role": "owner",
+      "actionId": "sales.top_products",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "T13",
+      "persona": "titolare",
+      "role": "owner",
+      "actionId": "costs.recipe_change",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "T14",
+      "persona": "titolare",
+      "role": "owner",
+      "actionId": "inventory.low_stock",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "T15",
+      "persona": "titolare",
+      "role": "owner",
+      "actionId": "recipes.import",
+      "concludedInChat": true,
+      "typed": 0,
+      "taps": 1,
+      "media": 1,
+      "modelCalls": 1
+    },
+    {
+      "id": "A01",
+      "persona": "amministrazione",
+      "role": "baker",
+      "actionId": "documents.query",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "A02",
+      "persona": "amministrazione",
+      "role": "baker",
+      "actionId": "documents.archive_source",
+      "concludedInChat": true,
+      "typed": 0,
+      "taps": 1,
+      "media": 1,
+      "modelCalls": 1
+    },
+    {
+      "id": "A03",
+      "persona": "amministrazione",
+      "role": "baker",
+      "actionId": "documents.match",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "A04",
+      "persona": "amministrazione",
+      "role": "baker",
+      "actionId": "documents.resolve_anomaly",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "A05",
+      "persona": "amministrazione",
+      "role": "baker",
+      "actionId": "documents.apply_prices",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "A06",
+      "persona": "amministrazione",
+      "role": "baker",
+      "actionId": "sales.receipts",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "A07",
+      "persona": "amministrazione",
+      "role": "baker",
+      "actionId": "sales.summary",
+      "concludedInChat": true,
+      "typed": 2,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "R01",
+      "persona": "ricevimento",
+      "role": "baker",
+      "actionId": "receipts.query",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "R02",
+      "persona": "ricevimento",
+      "role": "baker",
+      "actionId": "receipts.record",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "R03",
+      "persona": "ricevimento",
+      "role": "baker",
+      "actionId": "receipts.receive_all",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "R04",
+      "persona": "ricevimento",
+      "role": "baker",
+      "actionId": "receipts.record_without_order",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 2,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "R05",
+      "persona": "ricevimento",
+      "role": "baker",
+      "actionId": "receipts.open_from_document",
+      "concludedInChat": true,
+      "typed": 0,
+      "taps": 1,
+      "media": 1,
+      "modelCalls": 1
+    },
+    {
+      "id": "R06",
+      "persona": "ricevimento",
+      "role": "baker",
+      "actionId": null,
+      "concludedInChat": false,
+      "typed": 0,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0,
+      "reason": "lettore fisico dei colli collegato al sito: nessun gesto equivalente in chat"
+    },
+    {
+      "id": "R07",
+      "persona": "ricevimento",
+      "role": "baker",
+      "actionId": "inventory.expiring",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "L01",
+      "persona": "laboratorio",
+      "role": "baker",
+      "actionId": "production.plan_view",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "L02",
+      "persona": "laboratorio",
+      "role": "baker",
+      "actionId": "production.quick_produce",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "L03",
+      "persona": "laboratorio",
+      "role": "baker",
+      "actionId": "production.quick_produce",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "L04",
+      "persona": "laboratorio",
+      "role": "baker",
+      "actionId": "production.plan_complete",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "L05",
+      "persona": "laboratorio",
+      "role": "baker",
+      "actionId": "inventory.stock",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "L06",
+      "persona": "laboratorio",
+      "role": "baker",
+      "actionId": "inventory.count",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "L07",
+      "persona": "laboratorio",
+      "role": "baker",
+      "actionId": "inventory.waste",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "B01",
+      "persona": "banco",
+      "role": "baker",
+      "actionId": "counter.remaining",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "B02",
+      "persona": "banco",
+      "role": "baker",
+      "actionId": "counter.waste",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "B03",
+      "persona": "banco",
+      "role": "baker",
+      "actionId": "counter.close",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "B04",
+      "persona": "banco",
+      "role": "baker",
+      "actionId": "bookings.query",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "B05",
+      "persona": "banco",
+      "role": "baker",
+      "actionId": "bookings.create",
+      "concludedInChat": true,
+      "typed": 2,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "B06",
+      "persona": "banco",
+      "role": "baker",
+      "actionId": "bookings.set_status",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 1,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "B07",
+      "persona": "banco",
+      "role": "baker",
+      "actionId": "sales.receipts",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    },
+    {
+      "id": "V01",
+      "persona": "consultazione",
+      "role": "viewer",
+      "actionId": "inventory.stock",
+      "concludedInChat": true,
+      "typed": 1,
+      "taps": 0,
+      "media": 0,
+      "modelCalls": 0
+    }
+  ]
+}

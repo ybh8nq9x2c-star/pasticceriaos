@@ -239,6 +239,8 @@ ricetta vista nella proposta (`recipe_production_fingerprint`).
   rifatto con la ricetta nuova.
 - Le infornate già registrate dalla rapida non vengono riscaricate dal completamento (063, invariato).
   Il reinvio del completamento restituisce l'esito registrato, non «piano già completato».
+  **Corretto in R5 (093):** fino alla 092 la rapida si *sommava* alle infornate previste; ora conta prima
+  fra quelle. Vedi «R5».
 - Nel canale: «Ho sfornato 92 brioche rispetto alle 100 previste» → una proposta con «ottenuti 92 su 100
   previsti: a banco carico 92», una conferma. `production.quick_produce` e `production.plan_complete`
   sono `idempotent: true`.
@@ -291,8 +293,114 @@ due pulsanti, «Li butto» / «Li conservo». `counter.close`, `counter.waste` e
 - Alla chiusura, la destinazione non detta costa un tocco in più: è il prezzo di «nessuno scarto implicito».
 - `lib/database.types.ts` è aggiornato a mano.
 
+## R5 — coda per cause, giornata completa, misura: com'è fatto (migrazione 093)
+
+**Coda per cause.** «Da confermare» (`/activity?coda=oggi`) mostra, dopo le proposte aperte in chat, le
+eccezioni raggruppate per **causa**: una causa, una voce, una correzione. Il raggruppamento è un modulo
+puro (`modules/activity/decision-queue.ts`), alimentato da letture che esistevano già
+(`modules/activity/queue-service.ts`, con `settleSources`: una fonte che non si legge è dichiarata, mai
+trasformata in «nessuna eccezione»). Lo usano il sito (`components/today/CauseQueue.tsx`) e il canale
+(`queue.causes`, «cosa c'è da decidere?»): stessi gruppi, stesse parole.
+
+| Causa | Occorrenze | Correzione | Una correzione chiude tutto? | In chat |
+|---|---|---|---|---|
+| scontrini falliti (`pos_failed`) | scontrini con lo stesso errore | elenco degli scontrini fermi | no | solo dal sito |
+| prodotto di cassa non collegato (`pos_unmapped`) | righe di scontrino con quel codice | collegare il prodotto alla ricetta | **sì** (il collegamento riprende tutte le righe) | no: è un'impostazione |
+| banco sotto zero (`counter_negative`) | prodotti | «Registra produzione fatta» con la ricetta già scelta | no | «Ho sfornato …» |
+| documenti (`document`) | documenti con la stessa causa (`documents/cause.ts`) | il documento | no: ognuno va guardato | «Documenti da verificare» |
+| lotti scaduti (`lots_expired`) | ingredienti | scarto con tipo e ingrediente già scelti | no | «Butto … scaduto» |
+| lotti oltre il registro (`lots_excess`) | ingredienti | scheda dell'ingrediente (conteggio) | no | «Ho contato …» |
+
+La colonna «chiude tutto» è dichiarata nel gruppo (`fix.resolvesAll`) ed è vera solo dove è dimostrata:
+il collaudo collega il prodotto dal sito e verifica che le 30 righe ferme ripartano e la voce sparisca.
+Dove non lo è la pagina non lo promette. La quota «senza lotto» (`lots_unattributed`) **non** entra nella
+coda: è la condizione normale di chi non usa i lotti, e riempirebbe la coda di rumore. Resta visibile
+nella scheda dell'ingrediente e nel movimento.
+
+La correzione porta il contesto con sé: `/inventory/movement?tipo=waste&ingrediente=<id>` apre lo scarto
+con tipo, ingrediente e **unità dell'ingrediente** già scelti (solo `waste` e `return_to_supplier`, solo
+un ingrediente dell'organizzazione: nessun valore arbitrario dall'indirizzo). Sulla stessa pagina una
+causa compare una volta: la voce «lotto scaduto» di «Cose da fare oggi» si ritira quando la coda per
+cause la mostra già (`FocusTask.covers`).
+
+**Tre letture nuove nel canale** (`handlers/insights.ts`, registro a 43 azioni, tutte `READERS`):
+
+| Azione | Domanda | Fonte, la stessa del sito |
+|---|---|---|
+| `costs.recipe_change` | «perché il costo della brioche è cambiato?» | `reporting/cost-trend`: ricetta di oggi ai prezzi di 30 giorni fa, con il prezzo che è cambiato e la sua origine |
+| `purchases.spend` | «quanto abbiamo speso questo mese?» | `v_monthly_purchase_spend` (ordini ricevuti) |
+| `queue.causes` | «cosa c'è da decidere?» | la coda per cause |
+
+Sono calcoli e lo dicono: il costo confronta la ricetta **di oggi** ai prezzi di allora (le dosi non hanno
+uno storico); senza un prezzo registrato a quella data risponde «non posso confrontarlo», non zero; la
+spesa è quella degli ordini ricevuti ai prezzi dell'ordine, non fatture né pagamenti.
+
+**«Ho sfornato» conta fra le infornate del piano (093).** Difetto riprodotto dal collaudo del cambio
+turno: piano con 2 infornate di brioche, al mattino «ho sfornato 20 brioche», la sera «completa il
+piano» → 3 infornate scaricate e 60 pezzi a banco per 2 infornate fatte. Dalla 063 la rapida si sommava
+sempre alla riga del piano. Ora le infornate dette contano prima fra quelle previste e non ancora
+registrate; solo l'eccedenza allunga il piano; senza righe previste, o a piano completato, si aggiunge
+come prima. Il rapporto porta `plan_line` (`from_plan`, `extra`, `remaining`) e lo dicono sia il
+riepilogo prima della conferma («questa la conto fra quelle, non in più. Ne resterà 1 da fare.») sia la
+ricevuta («contata fra le 2 del piano: ne resta 1 da fare»). Firma e permessi della funzione invariati.
+
+**Altri difetti trovati dalla giornata simulata e chiusi, ciascuno con una prova che prima falliva:**
+
+- «cosa manca?» veniva corretto in «cosa manda?» e restava senza risposta; «cosa devo ordinare?» finiva
+  sullo stato degli ordini. Ora sono le scorte sotto soglia (`interpret.test.ts`).
+- La foto di una ricetta intestata «Ricetta» veniva importata come «Ricetta 1» (`reading.test.ts`).
+- Un ritiro non si poteva chiudere dalla chat: «ha ritirato» su una prenotazione confermata rispondeva
+  che il passo successivo era «In produzione», stato che il canale non sa impostare. Ora da «Confermato»
+  in poi un fatto avvenuto porta con sé i passi in mezzo (`customers/status-path.ts`: solo transizioni
+  ammesse, una dopo l'altra, dichiarate nel riepilogo). Da «Da confermare» non si salta nulla: la
+  conferma è una decisione.
+- «è» divideva le frasi come una «e» congiunzione («perché il costo … è cambiato?» diventava due frasi).
+- Movimento di magazzino dal sito: l'unità partiva sempre da «g» (su un prodotto in litri il primo invio
+  veniva rifiutato) e dopo un errore i menu mostravano «Acquisto ricevuto» e nessun ingrediente mentre il
+  pulsante diceva «Registra scarto». Ora unità dell'ingrediente, e un errore non cancella nulla (e2e 994 C4).
+- Il collaudo R4 della chiusura parziale leggeva gli esiti per posizione: dipendeva dagli id casuali delle
+  ricette. Ora li abbina per chiave, come sito e chat (nessun cambio al prodotto).
+
+**Prove.** Unità: `modules/activity/__tests__/decision-queue.test.ts`, `customers/__tests__/status-path.test.ts`,
+`production/__tests__/completion-report.test.ts`, `whatsapp/__tests__/{interpret,reading,registry,reduction-coverage}.test.ts`,
+`lib/__tests__/today-focus.test.ts`. SQL: `supabase/tests/reduction_quick_produce_plan.test.sql`. Integrazione:
+`modules/whatsapp/__integration__/15-giornata-completa-r5.itest.ts` (letture nuove, coda per cause, giornata
+completa per persona, cambio turno, rete intermittente). e2e: `e2e/tests/994-coda-per-cause-r5.spec.ts`
+(desktop, telefono, tablet 768 px, tastiera, bersagli ≥ 44 px, tabella equivalente al grafico).
+
+### Limiti dichiarati di R5
+
+- **R06** (lettore dei colli) resta fuori dal canale: è un dispositivo collegato al sito.
+- **A07** «Spesa e incassi del periodo» è coperta con lo stesso limite del sito: BakeryOS non registra
+  pagamenti, quindi «incassi» è il valore degli scontrini e «spesa» è quella degli ordini ricevuti. La
+  lettura prudente che non conta A07 è 42 su 44.
+- `costs.recipe_change` non vede una modifica alle dosi (non hanno storico) e guarda 30 giorni fissi.
+- La coda per cause non raggruppa le proposte aperte in chat (restano una per riga, sopra la coda) e non
+  include la quota senza lotto. I collegamenti di cassa non si fanno dalla chat (impostazione).
+- Dalla chat non si imposta «In produzione» su una prenotazione: non serve più per chiudere un ritiro,
+  ma chi vuole quello stato intermedio lo segna dal sito.
+- Il ritiro in un gesto fa più scritture in sequenza (una per transizione), non una transazione: se si
+  ferma a metà lo stato è comunque valido e la conferma successiva riparte da lì.
+- La 093 cambia il significato di «ho sfornato» quando il piano prevede quella ricetta. Chi la usava per
+  dire «in più rispetto al piano» ora lo legge nel riepilogo prima di confermare, e a piano esaurito
+  l'infornata resta in più come prima.
+- Nomi di prodotto nelle frasi suggerite per la chat sono in minuscolo («latte intero»).
+
 ## Misura del 90%
 
 Campione di attività quotidiane per ruolo in `reports/reduction-system/activity-sample.json`, definito
 prima dell'implementazione. Le esclusioni sono dichiarate lì; un'attività difficile non esce dal
 denominatore. Il rapporto distingue: capacità nel registro, prova d'integrazione, misura sul campo.
+
+| Livello | Che cosa dice | Dove sta | Valore dopo R5 |
+|---|---|---|---|
+| **Obiettivo** | il 90% delle attività quotidiane di ogni persona si conclude in chat | questo ADR | 90% |
+| **Strutturale** | l'azione esiste nel registro ed è permessa al ruolo della persona | `whatsapp/__tests__/reduction-coverage.test.ts` | 43 su 44 (prudente, senza A07: 42 su 44) |
+| **Simulato** | ogni attività del campione è stata svolta in chat, dalla persona con il ruolo giusto, fino all'effetto sul gestionale, su servizi e database veri locali | `reports/reduction-system/day-simulation.json`, scritto dal collaudo 15 | 43 su 44 |
+| **Sul campo** | persone vere, in giornate vere: tempi, errori, richieste di aiuto | **non misurato** | — |
+
+Il risultato simulato non è una misura sul campo e non la sostituisce: non contiene tempi, attese, frasi
+dette in modo imprevisto né il numero di volte in cui una persona ha dovuto aprire il sito. Il 90% si
+potrà dichiarare raggiunto solo con quella misura. Il file della simulazione è prodotto dal collaudo e
+solo quando la giornata è stata svolta per intero; la prova strutturale verifica che non dichiari più
+attività di quante il registro ne permetta.

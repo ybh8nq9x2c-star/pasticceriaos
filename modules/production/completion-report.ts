@@ -51,6 +51,15 @@ export function toCompletionReport(raw: any): PlanCompletionReport | null {
     })),
     consumptionBasis: 'recipe',
     replayed: raw.replayed === true,
+    planLine: raw.plan_line && typeof raw.plan_line === 'object'
+      ? {
+          plannedBefore: Number(raw.plan_line.planned_before ?? 0),
+          postedBefore: Number(raw.plan_line.posted_before ?? 0),
+          fromPlan: Number(raw.plan_line.from_plan ?? 0),
+          extra: Number(raw.plan_line.extra ?? 0),
+          remaining: Number(raw.plan_line.remaining ?? 0),
+        }
+      : null,
   };
 }
 
@@ -74,8 +83,25 @@ export function quickProduceSummary(report: PlanCompletionReport | null): string
   for (const d of yieldDifferences(report)) {
     parts.push(`ottenuti ${d.obtained} su ${d.expected} previsti (ingredienti scalati per le infornate intere, come da ricetta)`);
   }
+  const counted = planLineText(report.planLine ?? null);
+  if (counted) parts.push(counted);
   if (report.replayed) parts.push('già registrato prima: non ripetuto');
   if (report.skipped.length > 0) parts.push(`${report.skipped.length} rig${report.skipped.length === 1 ? 'a non scaricata' : 'he non scaricate'} (unità da correggere)`);
   if (expired > 0) parts.push(`${expired} lott${expired === 1 ? 'o scaduto non usato' : 'i scaduti non usati'}`);
   return parts.join(' · ') + '.';
+}
+
+const infornate = (n: number) => `${n} ${n === 1 ? 'infornata' : 'infornate'}`;
+
+/**
+ * 093: una frase su come la produzione detta è stata contata rispetto al piano del giorno.
+ * Vuota quando il piano non prevedeva quella ricetta (niente da dichiarare: si è solo aggiunta).
+ */
+export function planLineText(line: PlanCompletionReport['planLine']): string | null {
+  if (!line || line.plannedBefore <= 0) return null;
+  if (line.fromPlan === 0) return `in più rispetto al piano (${line.plannedBefore === 1 ? 'l\'infornata prevista era già registrata' : `le ${line.plannedBefore} infornate previste erano già registrate`})`;
+  const left = line.remaining > 0 ? `ne ${line.remaining === 1 ? 'resta' : 'restano'} ${line.remaining} da fare` : 'il piano per questa ricetta è fatto';
+  return line.extra > 0
+    ? `${infornate(line.fromPlan)} del piano e ${line.extra} in più: ${left}`
+    : `contat${line.fromPlan === 1 ? 'a' : 'e'} fra le ${line.plannedBefore} del piano: ${left}`;
 }

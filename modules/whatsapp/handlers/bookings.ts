@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import * as customers from '@/modules/customers/service';
+import { pathToStatus } from '@/modules/customers/status-path';
 import { CUSTOMER_ORDER_STATUS_LABELS, CUSTOMER_ORDER_TRANSITIONS } from '@/modules/customers/types';
 import { fold, formatDate, formatQty } from '../language';
 import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
@@ -73,7 +74,7 @@ type StatusPayload = { customerName: string; status: 'confirmed' | 'ready' | 'de
 
 export const setStatus: WriteAction<StatusPayload, { orderId: string; customerName: string; status: StatusPayload['status'] }> = {
   id: 'bookings.set_status', kind: 'write', domain: 'prenotazioni', roles: WRITERS,
-  effects: 'Fa avanzare lo stato di una prenotazione (confermata, pronta, ritirata, annullata) secondo le transizioni del gestionale.',
+  effects: 'Fa avanzare lo stato di una prenotazione (confermata, pronta, ritirata, annullata) secondo le transizioni del gestionale. Da «Confermato» in poi segna anche i passi in mezzo (in produzione, pronta), uno dopo l\'altro; da «Da confermare» non salta la conferma.',
   service: 'customers.changeCustomerOrderStatus',
   schema: z.object({ customerName: z.string().trim().min(1).max(200), status: z.enum(['confirmed', 'ready', 'delivered', 'cancelled']), orderId: uuid.optional() }).strict(),
   async preview(payload, ctx) {
@@ -90,21 +91,30 @@ export const setStatus: WriteAction<StatusPayload, { orderId: string; customerNa
     const order = await customers.getCustomerOrder(pool[0].id);
     if (order.status === payload.status) return { kind: 'done', message: `La prenotazione di ${order.customerName} risulta già ${STATUS_VERB[payload.status].done}.` };
     // Le transizioni sono quelle del gestionale: un passo non ammesso si spiega, non si forza.
-    if (!CUSTOMER_ORDER_TRANSITIONS[order.status].includes(payload.status)) {
+    // R5: un fatto già avvenuto porta con sé i passi in mezzo («ha ritirato» una prenotazione confermata:
+    // è stata prodotta ed era pronta). La conferma no: da «Da confermare» non si salta nulla.
+    const path = pathToStatus(order.status, payload.status);
+    if (path === null) {
       const next = CUSTOMER_ORDER_TRANSITIONS[order.status].filter((s) => s !== 'cancelled');
       return blocked(`La prenotazione di ${order.customerName} è «${CUSTOMER_ORDER_STATUS_LABELS[order.status]}»: da lì non può passare direttamente a «${CUSTOMER_ORDER_STATUS_LABELS[payload.status]}».${next.length > 0 ? ` Il passo successivo è «${CUSTOMER_ORDER_STATUS_LABELS[next[0]]}».` : ''}`);
     }
+    const between = path.slice(0, -1);
     return {
       kind: 'ready', title: `Prenotazione di ${order.customerName}`, confirmLabel: STATUS_VERB[payload.status].label,
       lines: [
         `Ritiro ${formatDate(order.pickupDate, ctx.today)}: ${order.items.map((i) => `${formatQty(i.quantity)} ${i.description}`).join(', ')}`,
         `Stato: da «${CUSTOMER_ORDER_STATUS_LABELS[order.status]}» a «${CUSTOMER_ORDER_STATUS_LABELS[payload.status]}».`,
+        ...(between.length > 0 ? [`Segno anche ${between.length === 1 ? 'il passo' : 'i passi'} in mezzo (${between.map((s) => `«${CUSTOMER_ORDER_STATUS_LABELS[s]}»`).join(', ')}): non devi farlo tu.`] : []),
       ],
       resolved: { orderId: order.id, customerName: order.customerName, status: payload.status }, state: { status: order.status },
     };
   },
   async apply({ orderId, customerName, status }) {
-    await customers.changeCustomerOrderStatus(orderId, { status });
+    // Si riparte dallo stato di ADESSO: se un tentativo si è fermato a metà, i passi già fatti non si ripetono.
+    const before = await customers.getCustomerOrder(orderId);
+    const path = pathToStatus(before.status, status);
+    if (path === null) throw new BusinessRuleError(`La prenotazione è «${CUSTOMER_ORDER_STATUS_LABELS[before.status]}»: non può più passare a «${CUSTOMER_ORDER_STATUS_LABELS[status]}».`);
+    for (const step of path) await customers.changeCustomerOrderStatus(orderId, { status: step });
     const order = await customers.getCustomerOrder(orderId);
     if (order.status !== status) throw new BusinessRuleError('Lo stato della prenotazione non risulta cambiato: controllala dal sito.');
     return { lines: [`Prenotazione di ${customerName} ${STATUS_VERB[status].done}.`] };

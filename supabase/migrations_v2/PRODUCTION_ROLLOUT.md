@@ -1159,3 +1159,51 @@ registro: non cancellarle.
 `fefo_expired_lots.test.sql` adattate alle firme nuove; integrazione
 `modules/whatsapp/__integration__/14-produzione-banco-lotti-r4.itest.ts`; e2e
 `e2e/tests/993-produzione-banco-r4.spec.ts`. I numeri delle corse stanno in `REDUCTION_SYSTEM_REPORT.md`.
+
+---
+
+## 30. Migration 093 — Reduction System R5 (ADR 015): «ho sfornato» conta fra le infornate del piano
+
+> **STATO: NON APPLICATA IN PRODUZIONE.** Scritta e provata solo su database locali (`npm run db:local`,
+> `scripts/db/upgrade-check.sh`, stack e2e). Applicarla richiede un incarico e un GO espliciti, come ogni
+> scrittura su `btxmjfjctrwlmonbnjpz`. Ordine: **089 → 090 → 091 → 092 → 093 → deploy dell'app**.
+> L'app di questo ramo funziona anche senza la 093 (stessa firma di `quick_produce`): senza, resta il
+> comportamento vecchio e la ricevuta non dice come è stata contata l'infornata.
+
+**093 `reduction_quick_produce_counts_plan`** — un solo `create or replace function public.quick_produce(...)`,
+stessa firma e stessi permessi della 092. Nessuna tabella, nessun dato toccato, rieseguibile.
+
+- **Cambia un comportamento**: quando il piano del giorno prevede la ricetta e ha infornate non ancora
+  registrate, la produzione detta (sito «Registra produzione fatta», canale «ho sfornato …») conta **fra
+  quelle**; solo l'eccedenza allunga il piano. Prima si sommava sempre: piano da 2, rapida 1, completamento
+  = 3 infornate scaricate per 2 fatte.
+- Senza righe previste, o a piano già completato, il comportamento è quello di prima (si aggiunge).
+- Il rapporto restituito ha un campo in più, `plan_line`. Gli esiti già salvati in `command_keys` non lo
+  hanno: l'app lo tratta come assente.
+- I piani aperti al momento della migrazione non vengono toccati: se una rapida era già stata sommata a un
+  piano non ancora completato, quel piano conserva la riga «allungata». Vale la pena completare o
+  controllare i piani aperti del giorno prima di applicarla (pre-check 2).
+
+**Pre-check (read-only).**
+```sql
+-- 1) la firma è quella della 092
+select pg_get_function_identity_arguments(oid) from pg_proc
+ where pronamespace = 'public'::regnamespace and proname = 'quick_produce';
+ -- p_recipe_id uuid, p_batch_count integer, p_plan_date date, p_request_key uuid, p_actual_output numeric, p_expected_fingerprint text
+-- 2) piani non completati con righe in parte registrate (rapide già sommate con la regola vecchia)
+select p.organization_id, p.plan_date, count(*) as righe
+  from public.production_plan_items i join public.production_plans p on p.id = i.production_plan_id
+ where p.status in ('draft', 'in_progress') and i.posted_batch_count > 0 and i.posted_batch_count < i.batch_count
+ group by 1, 2 order by 2 desc;
+```
+
+**Post-check.**
+```sql
+select obj_description('public.quick_produce(uuid, integer, date, uuid, numeric, text)'::regprocedure) like '%093%'; -- true
+select has_function_privilege('anon', 'public.quick_produce(uuid, integer, date, uuid, numeric, text)', 'execute');          -- false
+select has_function_privilege('authenticated', 'public.quick_produce(uuid, integer, date, uuid, numeric, text)', 'execute'); -- true
+```
+
+**Rollback.** Rieseguire la sola definizione di `quick_produce` contenuta nella 092 (blocco «2b»). Nessun
+dato da ripristinare: le righe di piano scritte con la regola nuova restano valide anche con la vecchia.
+

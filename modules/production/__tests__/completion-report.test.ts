@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { quickProduceSummary, toCompletionReport, yieldDifferences } from '../completion-report';
+import { planLineText, quickProduceSummary, toCompletionReport, yieldDifferences } from '../completion-report';
 
 describe('toCompletionReport (060)', () => {
   it('piano pre-060 o non completato → null', () => {
@@ -123,5 +123,27 @@ describe('092: ottenuto effettivo, previsto e reinvio', () => {
     expect(quickProduceSummary(r)).toContain('già registrato prima: non ripetuto');
     // Solo `true` esplicito vale come reinvio.
     expect(toCompletionReport({ ...raw, replayed: 'true' })!.replayed).toBe(false);
+  });
+});
+
+describe('093: la produzione detta conta fra le infornate del piano', () => {
+  const raw = (plan_line: unknown) => ({ consumed: [{ ingredient_name: 'Farina', quantity: 1, unit: 'kg' }], skipped: [], output: [{ recipe_name: 'Brioche', quantity: 20 }], plan_line });
+
+  it('piano da 2, detta 1: «contata fra le 2 del piano: ne resta 1 da fare»', () => {
+    const r = toCompletionReport(raw({ planned_before: 2, posted_before: 0, from_plan: 1, extra: 0, remaining: 1 }));
+    expect(r?.planLine).toEqual({ plannedBefore: 2, postedBefore: 0, fromPlan: 1, extra: 0, remaining: 1 });
+    expect(quickProduceSummary(r)).toBe('Scarico registrato: 1 ingrediente scalato · 20 pz a banco · contata fra le 2 del piano: ne resta 1 da fare.');
+  });
+  it('l\'ultima prevista: «il piano per questa ricetta è fatto»', () => {
+    expect(planLineText({ plannedBefore: 2, postedBefore: 1, fromPlan: 1, extra: 0, remaining: 0 })).toBe('contata fra le 2 del piano: il piano per questa ricetta è fatto');
+  });
+  it('più di quelle previste: dichiara la parte del piano e quella in più', () => {
+    expect(planLineText({ plannedBefore: 2, postedBefore: 0, fromPlan: 2, extra: 1, remaining: 0 })).toBe('2 infornate del piano e 1 in più: il piano per questa ricetta è fatto');
+    expect(planLineText({ plannedBefore: 2, postedBefore: 2, fromPlan: 0, extra: 1, remaining: 0 })).toBe('in più rispetto al piano (le 2 infornate previste erano già registrate)');
+  });
+  it('ricetta fuori piano o esito precedente alla 093: niente da dichiarare', () => {
+    expect(planLineText({ plannedBefore: 0, postedBefore: 0, fromPlan: 0, extra: 2, remaining: 0 })).toBeNull();
+    expect(toCompletionReport(raw(undefined))?.planLine).toBeNull();
+    expect(quickProduceSummary(toCompletionReport(raw(undefined)))).toBe('Scarico registrato: 1 ingrediente scalato · 20 pz a banco.');
   });
 });

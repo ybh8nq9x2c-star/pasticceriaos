@@ -37,6 +37,11 @@ export interface FocusTask {
   href: string;
   urgency: number;
   verify: boolean;
+  /**
+   * R5: la stessa cosa è già una voce della coda per cause («Da confermare»). Dove le due stanno
+   * sulla stessa pagina la voce si mostra una volta sola, lì dove ha la sua correzione.
+   */
+  covers?: 'lots_expired';
 }
 
 interface FocusReceipt {
@@ -142,6 +147,8 @@ export function todayFocus(input: FocusInput) {
     const when = lot.daysToExpiry < 0 ? 'è scaduto' : lot.daysToExpiry === 0 ? 'scade oggi' : lot.daysToExpiry === 1 ? 'scade domani' : `scade tra ${lot.daysToExpiry} giorni`;
     tasks.push({
       kind: 'expiry', urgency: lot.daysToExpiry <= 0 ? 10 : 40, verify: true,
+      // Solo lotti già scaduti: è esattamente il gruppo «lotti scaduti» della coda per cause.
+      ...(lots.every((l) => l.daysToExpiry < 0) ? { covers: 'lots_expired' as const } : {}),
       text: lots.length === 1 ? `Un lotto di ${lot.ingredientName} ${when}.` : `${lots.length} lotti sono da verificare, il primo di ${lot.ingredientName} ${when}.`,
       label: lots.length === 1 ? `Vedi il lotto di ${lot.ingredientName}` : 'Vedi i lotti', href: '/inventory/batches',
     });

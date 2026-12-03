@@ -38,10 +38,23 @@ const MOVEMENT_TYPES = [
 const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 
-export function MovementForm({ ingredients, lots = [], coverage = [] }: { ingredients: IngredientOption[]; lots?: LotOption[]; coverage?: CoverageOption[] }) {
+export function MovementForm({ ingredients, lots = [], coverage = [], initialType, initialIngredientId }: {
+  ingredients: IngredientOption[]; lots?: LotOption[]; coverage?: CoverageOption[];
+  /** R5: chi arriva dalla coda «Da confermare» trova tipo e ingrediente già scelti. Solo valori noti. */
+  initialType?: string; initialIngredientId?: string;
+}) {
   const router = useRouter();
-  const [movType, setMovType] = useState('purchase_receipt');
-  const [ingredientId, setIngredientId] = useState('');
+  const [movType, setMovType] = useState(initialType ?? 'purchase_receipt');
+  const [ingredientId, setIngredientId] = useState(initialIngredientId ?? '');
+  // R5: l'unità parte da quella dell'ingrediente scelto (prima era sempre «g»: su un prodotto in litri
+  // il primo invio veniva rifiutato). Quantità e note sono stato del componente: un errore non le cancella.
+  const unitOf = (id: string) => ingredients.find((i) => i.id === id)?.unit ?? null;
+  const [unit, setUnit] = useState(() => unitOf(initialIngredientId ?? '') ?? 'g');
+  const [quantity, setQuantity] = useState('');
+  const [notes, setNotes] = useState('');
+  // Dopo ogni esito React azzera il form: i menu a tendina controllati restavano a schermo sul primo valore
+  // («Acquisto ricevuto», nessun ingrediente) mentre lo stato diceva altro. Si rimontano con il valore vero.
+  const [tick, setTick] = useState(0);
   const [state, formAction] = useActionState(recordMovementAction, IDLE_STATE);
   const [exitState, exitAction] = useActionState(recordStockExitAction, IDLE_STATE);
   // Identità di questa uscita: resta la stessa finché non riesce, poi se ne prende una nuova.
@@ -53,9 +66,11 @@ export function MovementForm({ ingredients, lots = [], coverage = [] }: { ingred
 
   useEffect(() => {
     if (state.status === 'success') router.push('/inventory');
+    if (state.status !== 'idle') setTick((t) => t + 1);
   }, [state, router]);
   useEffect(() => {
-    if (exitState.status === 'success') { setRequestKey(newRequestKey()); router.refresh(); }
+    if (exitState.status === 'success') { setRequestKey(newRequestKey()); setQuantity(''); setNotes(''); router.refresh(); }
+    if (exitState.status !== 'idle') setTick((t) => t + 1);
   }, [exitState, router]);
 
   return (
@@ -84,6 +99,7 @@ export function MovementForm({ ingredients, lots = [], coverage = [] }: { ingred
             Tipo movimento <span className="text-danger">*</span>
           </label>
           <select
+            key={`type-${tick}`}
             id="movement-movementType"
             name="movementType"
             value={movType}
@@ -107,11 +123,12 @@ export function MovementForm({ ingredients, lots = [], coverage = [] }: { ingred
             Ingrediente <span className="text-danger">*</span>
           </label>
           <select
+            key={`ingredient-${tick}`}
             id="movement-ingredientProductId"
             name="ingredientProductId"
             required
             value={ingredientId}
-            onChange={(e) => setIngredientId(e.target.value)}
+            onChange={(e) => { setIngredientId(e.target.value); const u = unitOf(e.target.value); if (u) setUnit(u); }}
             className={fieldClass}
           >
             <option value="">Seleziona ingrediente…</option>
@@ -133,7 +150,7 @@ export function MovementForm({ ingredients, lots = [], coverage = [] }: { ingred
                 Nessun lotto con residuo per questo ingrediente: l’uscita resta nel registro come quantità senza lotto.
               </p>
             ) : (
-              <select id="movement-batchId" name="batchId" required={mustPickLot} defaultValue="" key={`${ingredientId}-${movType}`} className={fieldClass}>
+              <select id="movement-batchId" name="batchId" required={mustPickLot} defaultValue="" key={`${ingredientId}-${movType}-${tick}`} className={fieldClass}>
                 <option value="">{mustPickLot ? 'Scegli il lotto da rendere…' : 'Scelgo io: prima il lotto che scade prima'}</option>
                 {ownLots.map((l) => (
                   <option key={l.id} value={l.id}>
@@ -168,6 +185,8 @@ export function MovementForm({ ingredients, lots = [], coverage = [] }: { ingred
               step="0.001"
               min={isExit ? '0.001' : undefined}
               required
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
               placeholder="0.00"
               className={`${fieldClass} font-mono`}
             />
@@ -176,7 +195,7 @@ export function MovementForm({ ingredients, lots = [], coverage = [] }: { ingred
             <label htmlFor="movement-unit" className={labelClass}>
               Unità <span className="text-danger">*</span>
             </label>
-            <select id="movement-unit" name="unit" className={fieldClass}>
+            <select key={`unit-${tick}`} id="movement-unit" name="unit" value={unit} onChange={(e) => setUnit(e.target.value)} className={fieldClass}>
               {['g','kg','ml','l','pz','bustina','foglio'].map((u) => (
                 <option key={u} value={u}>{u}</option>
               ))}
@@ -197,6 +216,8 @@ export function MovementForm({ ingredients, lots = [], coverage = [] }: { ingred
             name="notes"
             rows={2}
             maxLength={500}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
             required={movType === 'manual_adjustment'}
             placeholder={movType === 'manual_adjustment' ? 'Motivo della rettifica (obbligatorio)' : ''}
             className={`${fieldClass} resize-none`}

@@ -123,6 +123,16 @@ describe('lettura di una ricetta', () => {
     expect(recipe.basePortions).toBeNull();
   });
 
+  it('foglio intestato «Ricetta»: il nome è la riga dopo, non «Ricetta 1»', () => {
+    // Difetto riprodotto dalla giornata simulata (R5): la foto di una ricetta veniva importata con un nome provvisorio.
+    const [recipe] = readRecipes('Ricetta\nFrolla alle mandorle (10 porzioni)\n500 g farina 00\n250 g burro\n100 g mandorle', CATALOG);
+    expect(recipe.name).toBe('Frolla alle mandorle');
+    expect(recipe.basePortions).toBe(10);
+    expect(recipe.ingredients).toHaveLength(3);
+    // Un nome che COMINCIA con «Ricetta» non è un'intestazione e resta com'è stato scritto dal parser condiviso.
+    expect(readRecipes('Ricetta della nonna (8 porzioni)\n500 g farina 00\n250 g burro', CATALOG)[0].name).not.toMatch(/^Ricetta \d+$/);
+  });
+
   it('«Importa questa ricetta:» è il comando, non il titolo', () => {
     const [recipe] = readRecipes('Importa questa ricetta:\nFrolla (10 porzioni)\n500 g farina 00\n250 g burro', CATALOG);
     expect(recipe.name).toBe('Frolla');

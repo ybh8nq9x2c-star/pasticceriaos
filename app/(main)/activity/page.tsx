@@ -19,6 +19,8 @@ import { TodayFocusBlock } from '@/components/today/TodayFocusBlock';
 import { readTodayFocus } from '../dashboard/read-today-focus';
 import { ChannelProposals } from '@/components/today/ChannelProposals';
 import { listMyProposals } from '@/modules/whatsapp/site';
+import { CauseQueue } from '@/components/today/CauseQueue';
+import { readDecisionQueue } from '@/modules/activity/queue-service';
 
 export const metadata: Metadata = { title: 'Attività' };
 
@@ -36,12 +38,14 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const { coda } = await searchParams;
   if (coda === 'oggi') {
     // Le proposte della chat non sono un requisito della coda: se il canale non risponde, la coda resta.
-    const [{ focus, orgId, userId }, proposals] = await Promise.all([readTodayFocus(), listMyProposals().catch(() => [])]);
+    // R5: le eccezioni arrivano raggruppate per causa (una causa, una correzione), dopo le proposte aperte.
+    const [{ focus, orgId, userId, canWrite }, proposals, queue] = await Promise.all([readTodayFocus(), listMyProposals().catch(() => []), readDecisionQueue()]);
     return (
       <div className="f0b-page mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
-        <PageHeader title="Da confermare" />
+        <PageHeader title="Da confermare" subtitle="Proposte aperte ed eccezioni che aspettano una decisione, raggruppate per causa." />
         <ChannelProposals proposals={proposals} />
-        <TodayFocusBlock focus={focus} orgId={orgId} userId={userId} queue />
+        <CauseQueue groups={queue.groups} source={queue.source} canWrite={canWrite} />
+        <TodayFocusBlock focus={focus} orgId={orgId} userId={userId} queue coveredByQueue={queue.groups.map((g) => g.kind)} />
         <Link href="/activity" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Vedi attività</Link>
       </div>
     );

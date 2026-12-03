@@ -57,7 +57,7 @@
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
 | `interpret.ts`, `frames.ts` | Dal testo all'intenzione (a regole); `Frame` = proposta ancora correggibile |
 | `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo |
-| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 40 azioni; un file per dominio |
+| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 43 azioni; un file per dominio |
 | `shared-order.ts`, `handlers/shared-orders.ts` | Ordine a un fornitore **collegato a BakeryOs** dal suo catalogo condiviso (vedi sotto) |
 | `engine.ts` | Un messaggio in ingresso: identità e ruolo, deduplica, recupero delle conferme rimaste a metà, lettura, proposta, ricevuta |
 | `settle.ts` | **Conferma** e **recupero** di una proposta: unica implementazione per chat e sito |
@@ -120,6 +120,31 @@ ruoli, sugli stessi aggregati di Analytics (`modules/sales/analytics.ts` → `sa
 - **Scarti con chiave.** `counter.waste` (mai oltre il saldo a banco: `blocked` in anteprima, `P0059` nel database)
   e `inventory.waste` (`recordStockExit`: la ricevuta elenca i lotti e la quota «senza lotto»).
 - Queste cinque azioni sono `idempotent: true`. Il reso al fornitore non è un'azione del canale: si fa dal sito.
+
+## Letture su costi, spesa e coda; un fatto porta i suoi passi (ADR 015 · R5)
+
+`handlers/insights.ts`, tre **letture** per i tre ruoli. Regole da non rompere:
+
+- **Stessi calcoli del sito.** `costs.recipe_change` usa `reporting/cost-trend` (ricetta di oggi ai prezzi di
+  30 giorni fa) e dichiara che è un calcolo; senza un prezzo registrato a quella data risponde «non posso
+  confrontarlo», mai una differenza inventata. `purchases.spend` è la spesa degli ordini ricevuti: lo dice, e
+  dice che BakeryOS non registra pagamenti. `queue.causes` legge `modules/activity/decision-queue`, lo stesso
+  raggruppamento di «Da confermare»: una fonte non letta non diventa «nessuna eccezione».
+- **Domande, non racconti.** `asksInsight` (in `interpret.ts`) esenta queste domande dal filtro «racconto» come
+  `asksSales`. «è» verbo non divide la frase. «costo», «spesa», «manca» e simili stanno nel `LEXICON`: fuori,
+  il correttore li avvicinava ad altre parole («cosa manca?» diventava «cosa manda?»).
+- **«Ho sfornato» e il piano (093).** L'anteprima di `production.quick_produce` legge il piano di oggi e dichiara
+  come conterà l'infornata («la conto fra quelle, non in più» / «in più rispetto al piano»); il piano entra
+  nell'impronta della proposta (`state.plan`). La regola vera è nel database (`quick_produce`, `plan_line`).
+- **Ritiro in un gesto.** `bookings.set_status` segue `customers/status-path.ts`: da «Confermato» in poi i
+  passi in mezzo si fanno uno dopo l'altro con il servizio del sito e sono scritti nel riepilogo; da «Da
+  confermare» non si salta la conferma. Non aggiungere scorciatoie fuori da `CUSTOMER_ORDER_TRANSITIONS`.
+- **Intestazione di una ricetta.** «Ricetta» da sola in testa a un foglio è l'intestazione, non il nome.
+
+Il collaudo `15-giornata-completa-r5` svolge in chat **ogni** attività del campione
+(`reports/reduction-system/activity-sample.json`) con la persona del ruolo giusto e scrive
+`reports/reduction-system/day-simulation.json` (risultato **simulato**, non misura sul campo). Chi aggiunge
+un'attività al campione deve aggiungere il suo flusso lì: il collaudo confronta i due elenchi.
 
 ## Dal canale al sito
 

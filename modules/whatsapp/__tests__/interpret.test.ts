@@ -502,3 +502,79 @@ describe('vendite: chiedere non è registrare (ADR 015)', () => {
     expect(kinds(run('Ieri abbiamo venduto 60 brioche'))).toEqual(['ignored:history']);
   });
 });
+
+describe('R5 · «cosa manca?»: le scorte sotto soglia si chiedono con le parole di tutti i giorni', () => {
+  // Difetto riprodotto dalla giornata simulata: «manca» veniva corretto in «manda» e la domanda restava senza risposta;
+  // «cosa devo ordinare?» finiva sullo stato degli ordini.
+  it.each(['cosa manca?', 'cosa manca', 'cosa devo ordinare?', 'cosa è sotto scorta?', 'cosa c\'è da riordinare?'])('«%s» → scorte sotto soglia', (text) => {
+    const out = run(text);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ type: 'read', draft: { actionId: 'inventory.low_stock' } });
+  });
+  it('«cosa mi manca per domani?» resta il fabbisogno; «manda l\'ordine a Bianchi» resta un invio', () => {
+    expect(run('cosa mi manca per domani?')[0]).toMatchObject({ type: 'read', draft: { actionId: 'production.requirements' } });
+    expect(kinds(run('manda l\'ordine a Bianchi'))).toEqual(['write']);
+    expect(run('a che punto sono gli ordini?')[0]).toMatchObject({ type: 'read', draft: { actionId: 'orders.status' } });
+  });
+});
+
+describe('R5 · letture su costi, spesa e coda per cause', () => {
+  const readOf = (text: string) => {
+    const out = run(text);
+    expect(out, text).toHaveLength(1);
+    expect(out[0].type, text).toBe('read');
+    return (out[0] as Extract<Outcome, { type: 'read' }>).draft;
+  };
+
+  it.each([
+    'perché il costo della brioche è cambiato?',
+    'come mai la brioche costa di più?',
+    'quanto costa una porzione di brioche',
+    'il costo delle brioche è aumentato?',
+  ])('«%s» → costo della ricetta, nessuna proposta', (text) => {
+    expect(readOf(text)).toEqual({ actionId: 'costs.recipe_change', payload: { recipeId: 'r-brioche' } });
+  });
+
+  it('senza la ricetta chiede quale: non ne sceglie una', () => {
+    const out = run('perché il costo della ricetta è cambiato?');
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ type: 'unknown', explained: true });
+    expect((out[0] as { said: string }).said).toContain('Di quale ricetta');
+  });
+
+  it('una domanda sul costo non è mai una modifica del prezzo (che resta vietata dalla chat)', () => {
+    expect(kinds(run('cambia il listino di Bianchi'))).toEqual(['forbidden:settings']);
+    expect(writes(run('perché il costo della brioche è cambiato?'))).toHaveLength(0);
+  });
+
+  it.each([
+    ['quanto abbiamo speso questo mese?', 1],
+    ['quanto abbiamo speso il mese scorso', 2],
+    ['spesa degli ultimi 6 mesi', 6],
+    ['quanto spendiamo in acquisti?', 3],
+    ['spesa dell\'anno', 12],
+  ])('«%s» → spesa del periodo (%i mesi)', (text, months) => {
+    expect(readOf(text as string)).toEqual({ actionId: 'purchases.spend', payload: { months } });
+  });
+
+  it.each([
+    'cosa c\'è da decidere?',
+    'cosa devo sistemare',
+    'ci sono eccezioni aperte?',
+    'cosa c\'è in sospeso',
+    'cosa c\'è da confermare?',
+  ])('«%s» → coda per cause', (text) => {
+    expect(readOf(text)).toEqual({ actionId: 'queue.causes', payload: {} });
+  });
+
+  it('«documenti da confermare» resta la lettura dei documenti, «ordini in sospeso» quella degli ordini', () => {
+    expect(readOf('documenti da confermare').actionId).toBe('documents.query');
+    expect(run('ordini in sospeso')[0]).not.toMatchObject({ draft: { actionId: 'queue.causes' } });
+  });
+
+  it('le letture già esistenti non cambiano: giacenza, vendite, riepilogo', () => {
+    expect(readOf('Quanti kg di burro mi restano?').actionId).toBe('inventory.stock');
+    expect(readOf('quanto abbiamo venduto ieri?').actionId).toBe('sales.summary');
+    expect(readOf('riepilogo').actionId).toBe('summary.today');
+  });
+});

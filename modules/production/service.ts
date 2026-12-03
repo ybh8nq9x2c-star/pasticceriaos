@@ -367,6 +367,8 @@ export async function quickProduce(raw: unknown): Promise<{ planId: string | nul
   // piano per ogni rapida → collisione con UNIQUE(org, plan_date) dalla seconda.
   // 092: chiave del comando (replay senza secondo consumo), ottenuto effettivo e impronta
   // della ricetta vista alla proposta.
+  // 093: se il piano di oggi prevede la ricetta, le infornate contano PRIMA fra quelle previste e non
+  // ancora registrate; solo l'eccedenza allunga il piano. `report.planLine` dice come è stata contata.
   const { planId, report } = await repo.quickProduceRpc(input.recipeId, input.batchCount, {
     requestKey: input.requestKey, actualOutput: input.actualOutput, expectedFingerprint: input.expectedFingerprint,
   });

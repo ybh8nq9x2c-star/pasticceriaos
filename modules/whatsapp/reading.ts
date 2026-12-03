@@ -161,7 +161,10 @@ export function readRecipes(text: string, catalog: Catalog): RecipeDraft[] {
     return name.length >= 2 ? `${SENTINEL} g ${name}` : line;
   }).join('\n')
     // «Importa questa ricetta:» è il comando, non il titolo.
-    .replace(/^\s*(?:importa|salva|aggiungi|nuova)\b[^\n:]*\bricett\w*\s*:?[ \t]*/imu, '');
+    .replace(/^\s*(?:importa|salva|aggiungi|nuova)\b[^\n:]*\bricett\w*\s*:?[ \t]*/imu, '')
+    // «Ricetta» da sola in testa al foglio è l'intestazione, non il nome: senza toglierla il nome vero
+    // restava nelle note e la ricetta nasceva come «Ricetta 1».
+    .replace(/^\s*ricett[ae]\s*:?[ \t]*\r?\n/iu, '');
 
   return parseText(prepared).map((recipe) => ({
     name: recipe.name,

@@ -11,7 +11,10 @@ import { MovementForm } from './MovementForm';
 
 export const metadata: Metadata = { title: 'Registra movimento' };
 
-export default async function MovementPage() {
+const PREFILL_TYPES = ['waste', 'return_to_supplier'] as const;
+
+export default async function MovementPage(props: { searchParams: Promise<{ tipo?: string; ingrediente?: string }> }) {
+  const query = await props.searchParams;
   // R4 (092): scarto e reso scelgono il lotto, e mostrano quanta merce non ne ha uno.
   const [ingredients, lots, coverage] = await Promise.all([listIngredients(), getOpenBatches(), getLotCoverage()]);
   const today = new Date().toISOString().slice(0, 10);
@@ -25,6 +28,9 @@ export default async function MovementPage() {
         <h1 className="text-3xl font-bold text-ink mt-3">Registra movimento</h1>
       </div>
       <MovementForm
+        // R5: dalla coda per cause si arriva con tipo e ingrediente già scelti (solo valori che esistono).
+        initialType={PREFILL_TYPES.find((t) => t === query.tipo)}
+        initialIngredientId={ingredients.find((i) => i.id === query.ingrediente)?.id}
         ingredients={ingredients.map((i) => ({ id: i.id, name: i.name, unit: i.unit }))}
         lots={lots.map((l) => ({
           id: l.id, ingredientId: l.ingredientProductId, lotNumber: l.lotNumber, expiryDate: l.expiryDate,

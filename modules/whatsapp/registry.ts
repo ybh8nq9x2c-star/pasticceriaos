@@ -26,6 +26,7 @@ import * as counter from './handlers/counter';
 import * as bookings from './handlers/bookings';
 import * as recipes from './handlers/recipes';
 import * as salesReads from './handlers/sales';
+import * as insights from './handlers/insights';
 
 const LIST: Action[] = [
   production.planView, production.requirements, production.planSet, production.quickProduce, production.planComplete, production.applyTemplate,
@@ -37,6 +38,8 @@ const LIST: Action[] = [
   bookings.query, bookings.create, bookings.setStatus,
   recipes.importRecipe,
   salesReads.summary, salesReads.topProducts, salesReads.dayReceipts,
+  // R5: solo letture (costo di una ricetta, spesa del periodo, coda per cause).
+  insights.recipeCostChange, insights.purchaseSpend, insights.decisionCauses,
 ];
 
 export const ACTIONS: ReadonlyMap<string, Action> = new Map(LIST.map((a) => [a.id, a]));

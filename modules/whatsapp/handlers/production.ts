@@ -159,7 +159,26 @@ export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { 
   async preview({ items }, ctx) {
     const lines: ProducedLine[] = [];
     const shown: string[] = [];
+    // 093: le infornate dette contano prima fra quelle che il piano di oggi prevede e non sono ancora
+    // registrate. Lo si dice PRIMA della conferma: stesso fatto, una volta sola.
+    const todayPlan = await production.getPlanForDate(ctx.today);
+    const planned = new Map((todayPlan && todayPlan.status !== 'cancelled' ? todayPlan.items : []).map((i) => [i.recipeId, i]));
+    const counting: string[] = [];
+    const planState: [string, number, number][] = [];
     for (const [index, item] of items.entries()) {
+      const inPlan = planned.get(item.recipeId);
+      if (inPlan) {
+        planState.push([item.recipeId, inPlan.batchCount, inPlan.postedBatchCount]);
+        const left = Math.max(0, inPlan.batchCount - inPlan.postedBatchCount);
+        if (left >= item.batchCount) {
+          const after = left - item.batchCount;
+          counting.push(`Il piano di oggi prevede ${batches(inPlan.batchCount)} di ${item.recipeName}${inPlan.postedBatchCount > 0 ? ` (${inPlan.postedBatchCount} già registrat${inPlan.postedBatchCount === 1 ? 'a' : 'e'})` : ''}: ${item.batchCount === 1 ? 'questa la conto fra quelle' : 'queste le conto fra quelle'}, non in più. ${after > 0 ? `Ne ${after === 1 ? 'resterà' : 'resteranno'} ${after} da fare.` : 'Il piano per questa ricetta sarà fatto.'}`);
+        } else if (left > 0) {
+          counting.push(`Il piano di oggi prevede ancora ${batches(left)} di ${item.recipeName}: ${item.batchCount - left} ${item.batchCount - left === 1 ? 'è' : 'sono'} in più rispetto al piano.`);
+        } else {
+          counting.push(`Le infornate di ${item.recipeName} previste dal piano di oggi sono già registrate: ${item.batchCount === 1 ? 'questa è' : 'queste sono'} in più.`);
+        }
+      }
       const proposal = await production.getProducedProposal(item.recipeId);
       const expected = proposal.outputPerBatch === null ? null : proposal.outputPerBatch * item.batchCount;
       // Pezzi detti («ho sfornato 92 brioche»): sono l'ottenuto. Senza pezzi detti vale la resa di ricetta.
@@ -181,10 +200,12 @@ export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { 
         declared
           ? 'Gli ingredienti li scalo per le infornate intere, come da ricetta (è un calcolo): la resa diversa non cambia il consumo. Se hai fatto meno infornate, correggi il numero.'
           : 'Alla conferma scarico gli ingredienti dal magazzino e carico i pezzi a banco.',
+        ...counting,
       ],
       resolved: { items: lines },
-      // Ricetta cambiata fra riepilogo e conferma (resa o dosi): la proposta non vale più.
-      state: { recipes: lines.map((l) => [l.recipeId, l.fingerprint]) },
+      // Ricetta cambiata fra riepilogo e conferma (resa o dosi), o piano avanzato nel frattempo
+      // (un collega ha registrato un'infornata): la proposta non vale più, si rilegge.
+      state: { recipes: lines.map((l) => [l.recipeId, l.fingerprint]), plan: planState },
     };
   },
   async apply({ items }) {

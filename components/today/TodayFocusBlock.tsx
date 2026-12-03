@@ -11,12 +11,14 @@ import { SourceStamp } from '@/components/ui/SourceStamp';
 /** Sulla home: poche attività, le più urgenti. Il resto è a un tocco, nella coda. */
 const HOME_TASKS = 3;
 
-export function TodayFocusBlock({ focus, orgId, userId, queue = false, className }: {
+export function TodayFocusBlock({ focus, orgId, userId, queue = false, className, coveredByQueue = [] }: {
   focus: TodayFocus;
   orgId: string;
   userId: string;
   /** Coda completa (Attività · oggi). Sulla home il blocco che ferma il piano sta sopra il piano, non qui. */
   queue?: boolean;
+  /** R5: cause già mostrate dalla coda per cause sulla stessa pagina: qui non si ripetono. */
+  coveredByQueue?: readonly string[];
   className?: string;
 }) {
   const [device, setDevice] = useState<{ count: number | null; at: string }>();
@@ -33,7 +35,9 @@ export function TodayFocusBlock({ focus, orgId, userId, queue = false, className
 
   const model = device ? includeDeviceDrafts(focus, device.count, device.at) : focus;
   const all = model.urgent ? [model.urgent, ...model.others] : [];
-  const listed = queue ? all : all.filter((task) => task !== model.blocker);
+  const uncovered = all.filter((task) => !(task.covers && coveredByQueue.includes(task.covers)));
+  const hidden = all.length - uncovered.length;
+  const listed = queue ? uncovered : uncovered.filter((task) => task !== model.blocker);
   const tasks = queue ? listed : listed.slice(0, HOME_TASKS);
   const more = listed.length - tasks.length;
   const retryHref = queue ? (tasks.length < 5 ? '/activity?coda=oggi' : undefined) : '/dashboard';
@@ -60,6 +64,9 @@ export function TodayFocusBlock({ focus, orgId, userId, queue = false, className
             </li>
           ))}
         </ol>
+      )}
+      {queue && hidden > 0 && tasks.length === 0 && (
+        <p data-testid="focus-covered" className="text-ink-muted">Nient’altro per oggi oltre alle eccezioni qui sopra.</p>
       )}
       {device && model.allClear && (
         <p className="flex items-center gap-2 font-semibold text-success-strong">

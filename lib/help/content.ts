@@ -59,6 +59,9 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
         { label: 'C\'è "1 piano da confermare" → confermalo PRIMA di fare il piano di oggi' },
         { label: 'C\'è "riceviment* non contabilizzat*" → aprilo e completalo: il magazzino non è aggiornato' },
         { label: 'La sera compare "Chiudi la giornata" → seguila: chiude produzione, invenduto, ricevimenti, POS' },
+        { label: 'In "Da confermare" vedi le eccezioni raggruppate per causa → correggi la causa una volta: 12 scontrini fermi per lo stesso prodotto sono una voce sola' },
+        { label: 'La correzione si apre già compilata (ingrediente, tipo, ricetta) → non ricopiare niente: controlla e conferma' },
+        { label: 'Sei in chat → scrivi "cosa c\'è da decidere?": ricevi le stesse voci, con la frase per sistemarle o il link al sito' },
       ] },
       { kind: 'never', lines: [
         'Non ignorare un rosso ritentando altro: quel rosso è la cosa che conta.',
@@ -94,6 +97,8 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
       { kind: 'ifthen', pairs: [
         { label: 'Le infornate reali sono diverse dal piano → correggi le quantità nel piano, poi conferma' },
         { label: 'Hai già sfornato, anche fuori piano → "Registra produzione fatta" dentro Produzione: scrivi i pezzi OTTENUTI, anche se diversi dal previsto' },
+        { label: 'La ricetta sfornata è nel piano di oggi → l\'infornata conta fra quelle previste, non in più: a fine giornata "Completa" scarica solo quelle che mancano. L\'esito te lo dice ("ne resta 1 da fare")' },
+        { label: 'Ne hai fatte più del piano → le prime contano nel piano, le altre risultano "in più": non devi cambiare il piano' },
         { label: 'Ne sono usciti meno del previsto (92 invece di 100) → a banco entrano i 92; gli ingredienti scendono per le infornate intere, come da ricetta' },
         { label: 'Hai premuto due volte o la pagina si è bloccata → riprova: la stessa produzione non viene registrata due volte' },
         { label: 'Un ingrediente ha unità strana e viene saltato → controlla di non aver saltato un ricevimento' },
@@ -259,6 +264,8 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
       { kind: 'ifthen', pairs: [
         { label: 'La cliente ritira → "Consegnato · registra vendita": conferma la vendita precompilata' },
         { label: 'Non devi registrare la vendita (es. omaggio) → premi Annulla: il "consegnato" resta comunque' },
+        { label: 'Sei in chat e la cliente ha ritirato → "Maria Bruni ha ritirato": se la prenotazione è confermata segna da solo anche "In produzione" e "Pronto", con una conferma' },
+        { label: 'La prenotazione è ancora "Da confermare" → prima confermala: quella è una tua decisione e non viene saltata' },
       ] },
       { kind: 'links', pairs: [
         { label: 'Vendite e cassa', href: '/help/vendite' },
@@ -392,6 +399,8 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
         { label: 'Prodotto collegato alla ricetta sbagliata → correggi il collegamento in Cassa → Collega i prodotti' },
         { label: 'Produzione confermata con numeri sbagliati → correggi con rettifiche (il piano non si ri-conferma)' },
         { label: 'Conteggio diverso dal sistema → scheda ingrediente → "Conteggio" → il numero vero' },
+        { label: 'Lo stesso avviso ripetuto tante volte → apri "Da confermare": è una voce sola con il numero di casi. Dove è scritto "una sola correzione sistema tutte le occorrenze", basta farla una volta' },
+        { label: 'Scarto rifiutato (quantità o unità) → correggi solo il campo sbagliato: tipo, ingrediente e quantità restano come li avevi messi' },
       ] },
       { kind: 'never', lines: [
         'Non ritentare a raffica su un errore rosso del sistema (unità incompatibile, transizione non permessa): il messaggio dice cosa fare.',

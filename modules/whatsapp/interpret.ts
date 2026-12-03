@@ -79,7 +79,9 @@ function splitClauses(tokens: Token[]): Token[][] {
       push();
       continue;
     }
-    if (t.kind === 'word' && (t.norm === 'e' || t.norm === 'poi') && current.length > 0) {
+    // «il costo È cambiato»: «è» è il verbo, non la congiunzione. Non apre una richiesta nuova.
+    const verbToBe = t.norm === 'e' && /^(?:è|é|e')$/iu.test(t.raw.trim());
+    if (t.kind === 'word' && (t.norm === 'e' || t.norm === 'poi') && current.length > 0 && !verbToBe) {
       const next = tokens[i + 1];
       const after = next?.norm === 'poi' ? tokens[i + 2] : next;
       // «butto 2 brioche e conservo 5»: è la stessa operazione al banco, non una nuova richiesta.
@@ -368,6 +370,16 @@ function asksSales(clause: Clause): boolean {
   return clause.question || SALES_ASKING.test(clause.text) || !(clause.recipes.length > 0 && clause.quantities.length > 0);
 }
 
+// R5 — domande su spesa e costi: anche al passato («il mese scorso») restano letture.
+const SPEND_WORDS = /\b(?:spes[oae]|spendiamo|spendo|acquisti)\b/u;
+const COST_WORDS = /\b(?:cost[oi]|costa|costano)\b/u;
+const ASKING = /\b(?:perche|come mai|quant[oaie]|cambiat\w*|aumentat\w*|salit\w*|sces\w*|diminuit\w*|dimmi|mostra\w*|fammi vedere)\b/u;
+function asksInsight(clause: Clause): boolean {
+  const t = clause.text;
+  if (clause.ingredients.length > 0) return false;
+  return (SPEND_WORDS.test(t) && clause.recipes.length === 0 && !/\blista\b/u.test(t)) || (COST_WORDS.test(t) && (clause.question || ASKING.test(t)));
+}
+
 // ── Frasi che non sono operazioni ────────────────────────────────────────────
 function notAnOperation(clause: Clause): Outcome | null {
   const t = clause.text;
@@ -378,7 +390,7 @@ function notAnOperation(clause: Clause): Outcome | null {
     return { type: 'ignored', reason: 'reminder', said: clause.said };
   }
   // Il passato è un racconto, tranne quando si chiede delle vendite: «quanto abbiamo venduto ieri?» è una lettura.
-  if (clause.dates.some((d) => d.past) && !asksSales(clause)) return { type: 'ignored', reason: 'history', said: clause.said };
+  if (clause.dates.some((d) => d.past) && !asksSales(clause) && !asksInsight(clause)) return { type: 'ignored', reason: 'history', said: clause.said };
   if (/\bnon\b/u.test(t) && !clause.question) return { type: 'ignored', reason: 'negated', said: clause.said };
   // «ho già ordinato», «ho inviato l'ordine»: è un racconto, non un comando.
   if (/\b(?:ho|abbiamo|avevo|avevamo|ha|hanno)\s+(?:gia\s+)?(?:ordinato|inviato|mandato|spedito|archiviato|pagato)\b/u.test(t)) {
@@ -516,6 +528,30 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
       if (item.correctedFrom !== undefined && item.amount !== null) notes.push(`Hai detto ${formatQty(item.correctedFrom)} e poi ${formatQty(item.amount)}: uso ${formatQty(item.amount)}.`);
     }
   };
+
+  // ── R5: letture su coda, costi e spesa (mai una scrittura) ────────────────
+  // «cosa c'è da decidere?», «cosa devo sistemare?», «eccezioni aperte»
+  if (/\b(?:da (?:decidere|sistemare|risolvere|confermare)|(?:devo|dobbiamo) (?:decidere|sistemare|risolvere)|in sospeso|eccezion\w*)\b/u.test(t) &&
+      clause.recipes.length === 0 && clause.ingredients.length === 0 && clause.quantities.length === 0 &&
+      !/\b(?:document\w*|fattur\w*|ddt|boll[ae]|ordin\w*|prenotazion\w*|ricevimenti|piano|produzione)\b/u.test(t)) {
+    return read('queue.causes');
+  }
+  // «Cosa manca?», «cosa devo ordinare?»: le scorte sotto soglia. Va letta PRIMA delle regole sugli ordini:
+  // «ordinare» senza un prodotto né una quantità non è un ordine, è la domanda su che cosa serve.
+  if (clause.ingredients.length === 0 && clause.quantities.length === 0 && /\b(?:cosa (?:devo|dobbiamo|c e da) (?:ri)?ordinare|da riordinare)\b/u.test(t)) return read('inventory.low_stock');
+  // «perché il costo della brioche è cambiato?», «quanto costa una porzione di crostata?»
+  if (COST_WORDS.test(t) && clause.ingredients.length === 0 && (clause.question || ASKING.test(t))) {
+    if (clause.recipes.length > 0) return read('costs.recipe_change', { recipeId: clause.recipes[0].ref.id });
+    if (/\b(?:ricett\w*|porzion\w*|prodott\w*)\b/u.test(t)) return explain('Di quale ricetta vuoi sapere il costo? Scrivi ad esempio «perché è cambiato il costo della brioche».');
+  }
+  // «quanto abbiamo speso questo mese?», «spesa degli ultimi 3 mesi»
+  if (SPEND_WORDS.test(t) && clause.recipes.length === 0 && clause.ingredients.length === 0 && !/\blista\b/u.test(t) &&
+      (clause.question || /\b(?:quant[oaie]|mostra\w*|dimmi|fammi vedere|mes[ei]|trimestre|anno|periodo)\b/u.test(t))) {
+    const said = t.match(/\bultimi (\d{1,2}) mesi\b/u);
+    const months = said ? Math.min(12, Math.max(1, Number(said[1])))
+      : /\banno\b/u.test(t) ? 12 : /\btrimestre\b/u.test(t) ? 3 : /\b(?:mese scorso|scorso mese)\b/u.test(t) ? 2 : /\bquesto mese\b|\bdel mese\b/u.test(t) ? 1 : 3;
+    return read('purchases.spend', { months });
+  }
 
   // Consultazioni di magazzino: «quanti kg di burro mi restano?»
   if (clause.ingredients.length > 0 && /\b(?:quant[oaie]|giacenz\w*)\b/u.test(t) &&

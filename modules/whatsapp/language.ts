@@ -103,6 +103,11 @@ const LEXICON = [
   'ingredienti', 'procedimento', 'completa', 'riepilogo', 'settimana', 'applica', 'bozza', 'correggi',
   'lunedi', 'martedi', 'mercoledi', 'giovedi', 'venerdi', 'sabato', 'domenica', 'quanto', 'quanti', 'quante',
   'cliente', 'clienti', 'lotto', 'lotti', 'aggiungi', 'registra', 'mostra', 'dimmi', 'prezzo', 'prezzi', 'aggiorna',
+  // R5: letture su costi, spesa e coda. Fuori dal lessico il correttore le avvicinava ad altre parole.
+  'costo', 'costi', 'costa', 'costano', 'cambiato', 'aumentato', 'diminuito', 'speso', 'spesa', 'spese', 'spendiamo',
+  'acquisti', 'decidere', 'sistemare', 'risolvere', 'sospeso', 'eccezioni', 'confermare', 'perche', 'mese', 'mesi',
+  // «cosa manca?» diventava «cosa manda?» (una lettera da «manda») e non si capiva più.
+  'manca', 'mancano',
   // Verbi e temi delle richieste che il canale RIFIUTA: devono restare riconoscibili,
   // mai «corretti» verso un'operazione ammessa («imposta» non diventa «importa»).
   'imposta', 'impostare', 'cambia', 'cambiare', 'modifica', 'modificare', 'crea', 'creare', 'elimina', 'cancella',

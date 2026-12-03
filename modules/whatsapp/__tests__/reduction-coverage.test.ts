@@ -19,15 +19,22 @@ const sample = JSON.parse(readFileSync(join(process.cwd(), 'reports/reduction-sy
  * un incremento le chiude davvero; non si allunga per far tornare i conti.
  */
 const NOT_YET: Record<string, string> = {
-  T13: 'R5 · lettura costs.recipe_change dagli eventi di prezzo e dalle dosi',
-  A07: 'Il valore degli scontrini si legge (sales.summary); la SPESA del periodo e gli incassi veri (pagamenti) non hanno ancora una lettura in chat',
   R06: 'Scanner dei colli: lettore fisico collegato al sito, nessun gesto equivalente in chat',
 };
 
+/**
+ * Attività che per dirsi coperte chiedono PIÙ di un'azione del registro.
+ * A07 «Spesa e incassi del periodo» = la spesa (purchases.spend) e il valore degli scontrini
+ * (sales.summary): le stesse due letture di Analytics. Limite dichiarato, uguale nel sito e in chat:
+ * BakeryOS non registra pagamenti, quindi «incassi» è il valore degli scontrini e «spesa» è quella
+ * degli ordini ricevuti. Il report riporta anche la lettura prudente che non conta A07.
+ */
+const ALSO_NEEDS: Record<string, string[]> = { A07: ['purchases.spend'] };
+
 const covered = (a: Activity): boolean => {
   if (NOT_YET[a.id]) return false;
-  const action = a.actionId ? ACTIONS.get(a.actionId) : undefined;
-  return !!action && action.roles.includes(a.orgRole);
+  const ids = [a.actionId, ...(ALSO_NEEDS[a.id] ?? [])];
+  return ids.every((id) => { const action = id ? ACTIONS.get(id) : undefined; return !!action && action.roles.includes(a.orgRole); });
 };
 
 describe('campione delle attività quotidiane', () => {
@@ -62,14 +69,28 @@ describe('campione delle attività quotidiane', () => {
       by.set(a.persona, row);
     }
     expect(Object.fromEntries(by)).toEqual({
-      titolare: { done: 14, all: 15 },
-      amministrazione: { done: 6, all: 7 },
+      // T13 chiusa da R5: costs.recipe_change (integrazione 15-giornata-completa-r5, blocco A).
+      titolare: { done: 15, all: 15 },
+      // A07 chiusa da R5 con il limite dichiarato sopra (spesa + valore degli scontrini, nessun pagamento).
+      amministrazione: { done: 7, all: 7 },
       ricevimento: { done: 6, all: 7 },
       // L03 chiusa da R4: «92 su 100 previsti» (integrazione 14-produzione-banco-lotti-r4).
       laboratorio: { done: 7, all: 7 },
       banco: { done: 7, all: 7 },
       consultazione: { done: 1, all: 1 },
     });
-    expect(sample.activities.filter(covered)).toHaveLength(41);
+    expect(sample.activities.filter(covered)).toHaveLength(43);
+    // Lettura prudente dichiarata nel report: senza A07 (i pagamenti non esistono in BakeryOS) restano 42 su 44.
+    expect(sample.activities.filter((a) => covered(a) && a.id !== 'A07')).toHaveLength(42);
+  });
+
+  it('la misura simulata della giornata, se presente, non dichiara più di quella strutturale', () => {
+    let day: { kind: string; total: { concluded: number; all: number }; activities: { id: string; concludedInChat: boolean }[] };
+    try { day = JSON.parse(readFileSync(join(process.cwd(), 'reports/reduction-system/day-simulation.json'), 'utf8')); } catch { return; }
+    expect(day.kind).toBe('simulated');
+    expect(day.total.all).toBe(sample.activities.length);
+    for (const row of day.activities.filter((r) => r.concludedInChat)) {
+      expect(covered(sample.activities.find((a) => a.id === row.id)!), row.id).toBe(true);
+    }
   });
 });

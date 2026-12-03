@@ -56,6 +56,12 @@ export interface PlanCompletionReport {
   consumptionBasis: 'recipe';
   /** true se la RPC ha restituito un esito già registrato (stessa chiave). */
   replayed: boolean;
+  /**
+   * 093, solo produzione rapida: come le infornate dette sono state contate rispetto al piano del giorno.
+   * `fromPlan` erano previste e non ancora registrate, `extra` hanno allungato il piano, `remaining` restano da fare.
+   * null per il completamento del piano e per gli esiti precedenti alla 093.
+   */
+  planLine?: { plannedBefore: number; postedBefore: number; fromPlan: number; extra: number; remaining: number } | null;
 }
 
 export interface ProductionPlan {
