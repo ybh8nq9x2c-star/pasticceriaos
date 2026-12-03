@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { producedHref } from '@/lib/production-links';
 import { ArrowLeft } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { PriceOriginLine } from '@/components/catalog/PriceOriginLine';
@@ -147,7 +148,7 @@ export default async function RecipeDetailPage({ params }: { params: Promise<{ i
           )}
           <Link href={editHref} className={secondaryAction}>Modifica ricetta</Link>
           {recipe.ingredients.length > 0 && (
-            <Link href={`/production/quick?recipe=${recipe.id}`} className={secondaryAction}>Segna prodotto (scarica magazzino)</Link>
+            <Link href={producedHref(recipe.id)} className={secondaryAction}>Segna prodotto (scarica magazzino)</Link>
           )}
         </div>
       </section>

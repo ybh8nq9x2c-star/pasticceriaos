@@ -6,7 +6,10 @@
 // voce «Magazzino» per scorte, ordini d'acquisto, ricevimenti e documenti.
 // =============================================================================
 
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { producedHref } from '../production-links';
 import {
   CUSTOMER_BOTTOM, CUSTOMER_CONTEXT_NAV, CUSTOMER_MOBILE_MENU, CUSTOMER_NAV, CUSTOMER_SERVICE_NAV, activeNavItem, isActivePath, sectionOf,
 } from '@/components/layout/navConfig';
@@ -91,6 +94,38 @@ describe('navigazione senza Vendite', () => {
 
   it('/production/quick resta dentro Produzione', () => {
     expect(activeNavItem('/production/quick', CUSTOMER_CONTEXT_NAV)?.href).toBe('/production');
+  });
+
+  // R4 (ADR 015): «Scarica per ricetta» ritirato come ingresso autonomo.
+  it('la produzione fatta si registra dentro Produzione: stesso indirizzo da ogni punto, ricetta conservata solo se è un id valido', () => {
+    const id = '0b7a3c1e-2f4d-4a6b-8c9d-1e2f3a4b5c6d';
+    expect(producedHref()).toBe('/production?registra=1#registra');
+    expect(producedHref(null)).toBe('/production?registra=1#registra');
+    expect(producedHref(id)).toBe(`/production?registra=1&recipe=${id}#registra`);
+    // Un valore che non è un id non finisce nell'indirizzo.
+    expect(producedHref('../settings')).toBe('/production?registra=1#registra');
+    expect(producedHref('x" onload="y')).toBe('/production?registra=1#registra');
+    expect(activeNavItem('/production', CUSTOMER_CONTEXT_NAV)?.href).toBe('/production');
+  });
+
+  it('nessuna pagina o componente collega più /production/quick: resta solo il rinvio', () => {
+    const roots = ['app', 'components', 'lib', 'modules'];
+    const hits: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) { if (!['node_modules', '__tests__', '__integration__'].includes(entry.name)) walk(full); continue; }
+        if (!/\.(?:ts|tsx)$/.test(entry.name)) continue;
+        const text = readFileSync(full, 'utf8');
+        if (/['"`]\/production\/quick/.test(text)) hits.push(full);
+      }
+    };
+    for (const root of roots) walk(join(process.cwd(), root));
+    expect(hits).toEqual([]);
+    // Il vecchio indirizzo esiste ancora e fa una cosa sola: rinvia alla sezione di Produzione.
+    const page = readFileSync(join(process.cwd(), 'app/(main)/production/quick/page.tsx'), 'utf8');
+    expect(page).toMatch(/redirect\(producedHref\(recipe\)\)/);
+    expect(page).not.toMatch(/QuickProduceForm/);
   });
 
   it('nessuna regressione sulle altre voci', () => {

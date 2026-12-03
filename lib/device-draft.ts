@@ -188,7 +188,7 @@ export interface CounterCloseDraftData {
    * P5 round 2: `balance` = saldo atteso letto INSIEME alla quantità proposta (083) e
    * conservato con il conteggio fino a revisione o conferma. Assente nelle bozze precedenti.
    */
-  rows: Record<string, { include: boolean; qty: string; key: string; balance?: number }>;
+  rows: Record<string, { include: boolean; qty: string; key: string; balance?: number; keep?: string }>;
 }
 export function isCounterCloseDraft(x: unknown): x is CounterCloseDraftData {
   const d = x as CounterCloseDraftData;
@@ -196,7 +196,8 @@ export function isCounterCloseDraft(x: unknown): x is CounterCloseDraftData {
     !!d && isStr(d.day) && !!d.rows && typeof d.rows === 'object' && !isArr(d.rows) &&
     Object.values(d.rows).every(
       (r) => r && typeof r.include === 'boolean' && isStr(r.qty) && isStr(r.key) &&
-        (r.balance === undefined || (typeof r.balance === 'number' && Number.isFinite(r.balance))),
+        (r.balance === undefined || (typeof r.balance === 'number' && Number.isFinite(r.balance))) &&
+        (r.keep === undefined || isStr(r.keep)),
     )
   );
 }

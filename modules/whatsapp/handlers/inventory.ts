@@ -124,8 +124,9 @@ export const count: WriteAction<{ ingredientProductId: string; name: string; cou
 interface WasteResolved { ingredientProductId: string; name: string; quantity: number; unit: string; reason: string; previous: number }
 export const waste: WriteAction<{ ingredientProductId: string; name: string; quantity: number; unit: string; reason: string }, WasteResolved> = {
   id: 'inventory.waste', kind: 'write', domain: 'magazzino', roles: WRITERS,
-  effects: 'Registra uno scarto di materia prima: movimento negativo nel registro del magazzino.',
-  service: 'inventory.recordMovement (waste)',
+  effects: 'Registra uno scarto di materia prima: movimento negativo nel registro del magazzino e scarico dai lotti (prima quelli che scadono prima, scaduti inclusi) nella stessa transazione. La quota senza lotto resta dichiarata.',
+  service: 'inventory.recordStockExit (record_stock_exit: registro + lotti, requestKey)',
+  idempotent: true,
   schema: z.object({ ingredientProductId: uuid, name: z.string(), quantity: z.number().positive().max(1_000_000), unit, reason: z.enum(['Danneggiato', 'Scaduto', 'Altro']) }).strict(),
   async preview(payload) {
     const answer = await inventory.getIngredientAnswer(payload.ingredientProductId);
@@ -147,16 +148,19 @@ export const waste: WriteAction<{ ingredientProductId: string; name: string; qua
       state: { previous },
     };
   },
-  async apply(resolved) {
-    const movement = await inventory.recordMovement({
-      ingredientProductId: resolved.ingredientProductId, movementType: 'waste',
-      quantityDelta: String(resolved.quantity), unit: resolved.unit, notes: `Scarto da WhatsApp: ${resolved.reason}`,
+  async apply(resolved, ctx) {
+    // R4 (092): registro e lotti nella stessa transazione, con la chiave della proposta
+    // (un reinvio non scarta due volte). I lotti toccati e la quota senza lotto si dichiarano.
+    const exit = await inventory.recordStockExit({
+      ingredientProductId: resolved.ingredientProductId, kind: 'waste',
+      quantity: resolved.quantity, unit: resolved.unit, notes: `Scarto da WhatsApp: ${resolved.reason}`, requestKey: ctx.requestKey,
     });
-    const level = await inventory.getLevelForIngredient(resolved.ingredientProductId);
     return {
       lines: [
-        `${resolved.name}: scarto di ${qty(Math.abs(movement.quantityDelta), resolved.unit)} salvato (${resolved.reason.toLowerCase()}).`,
-        ...(level ? [`Adesso in magazzino: ${qty(level.currentQuantity, level.unit)}.`] : []),
+        `${resolved.name}: scarto di ${qty(exit.quantity, exit.unit)} salvato (${resolved.reason.toLowerCase()})${exit.replayed ? ' — già registrato prima, non ripetuto' : ''}.`,
+        ...exit.lots.map((l) => `• dal lotto ${l.lotNumber ?? 'senza numero'} (scade il ${formatDate(l.expiryDate)}): ${qty(l.quantity, l.unit)}`),
+        ...(exit.untrackedQuantity > 0 ? [`• ${qty(exit.untrackedQuantity, exit.unit)} senza lotto: nel registro la quantità c'era, nei lotti no.`] : []),
+        `Adesso in magazzino: ${qty(exit.qtyAfter, exit.unit)}.`,
       ],
     };
   },

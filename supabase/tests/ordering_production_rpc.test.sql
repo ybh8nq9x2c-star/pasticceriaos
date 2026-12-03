@@ -51,8 +51,9 @@ begin
   if to_regprocedure('public.receive_purchase_order(uuid)') is null then
     raise exception 'PRECHECK FAIL: manca RPC public.receive_purchase_order(uuid)';
   end if;
-  if to_regprocedure('public.complete_production_plan(uuid)') is null then
-    raise exception 'PRECHECK FAIL: manca RPC public.complete_production_plan(uuid)';
+  -- 092: la RPC ha due parametri in coda con default (chiave, ottenuti); la chiamata a un argomento resta valida.
+  if to_regprocedure('public.complete_production_plan(uuid, uuid, jsonb)') is null then
+    raise exception 'PRECHECK FAIL: manca RPC public.complete_production_plan(uuid, uuid, jsonb)';
   end if;
 
   -- Tabelle coinvolte

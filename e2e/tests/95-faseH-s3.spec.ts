@@ -37,17 +37,22 @@ async function loginAs(browser: Browser, who: { email: string; password: string 
   return page;
 }
 
-/** Se il banco di oggi è vuoto, registra una produzione rapida (flusso reale, nessun dato iniettato). */
+/**
+ * Se il banco di oggi è vuoto, registra una produzione fatta (flusso reale, nessun dato iniettato).
+ * R4 (ADR 015): `/production/quick` non è più un ingresso a sé. Il vecchio indirizzo porta alla
+ * sezione «Registra la produzione» dentro Produzione, e l'esito resta sulla pagina.
+ */
 async function ensureBancoStock(page: Page): Promise<boolean> {
   await page.goto('/banco/chiusura');
   if ((await page.getByTestId('counter-close-empty').count()) === 0) return true;
   await page.goto('/production/quick');
+  await expect(page).toHaveURL(/\/production\?registra=1/);
   const select = page.getByLabel('Ricetta prodotta');
   if ((await select.locator('option').count()) < 2) return false;
   await select.selectOption({ index: 1 });
   await page.waitForURL(/recipe=/);
-  await page.getByRole('button', { name: 'Conferma scarico e aggiorna magazzino' }).click();
-  await page.waitForURL((u) => !u.search.includes('recipe='), { timeout: 45_000 }).catch(() => undefined);
+  await page.getByTestId('produced-submit').click();
+  await expect(page.getByTestId('produced-outcome')).toBeVisible({ timeout: 45_000 });
   await page.goto('/banco/chiusura');
   return (await page.getByTestId('counter-close-empty').count()) === 0;
 }
@@ -160,7 +165,7 @@ test.describe('H · titolare', () => {
 
     // interruzione: correggo il primo conteggio, esco, rientro → «Riparti dalla bozza»
     const first = rows.first();
-    const input = first.getByLabel('Avanzati');
+    const input = first.getByLabel('Contati', { exact: true });
     const registered = Number(await input.inputValue());
     const counted = Math.max(0, registered - 1);
     await input.fill(String(counted));
@@ -169,7 +174,7 @@ test.describe('H · titolare', () => {
     await page.goto('/banco/chiusura');
     await expect(page.getByTestId('draft-resume')).toBeVisible();
     await page.getByTestId('draft-resume').getByRole('button', { name: /Riparti/ }).click();
-    await expect(page.getByTestId('counter-row').first().getByLabel('Avanzati')).toHaveValue(String(counted));
+    await expect(page.getByTestId('counter-row').first().getByLabel('Contati', { exact: true })).toHaveValue(String(counted));
 
     await page.getByTestId('counter-close-submit').click();
     const outcomes = page.getByTestId('counter-row-outcome');
@@ -282,7 +287,7 @@ test.describe('H · titolare', () => {
     test.skip(!stocked, 'nessuna ricetta per una produzione rapida: banco vuoto');
     await page.goto('/banco/chiusura');
     await expect(page.getByTestId('draft-resume')).toHaveCount(0);
-    const input = page.getByTestId('counter-row').first().getByLabel('Avanzati');
+    const input = page.getByTestId('counter-row').first().getByLabel('Contati', { exact: true });
     const v = Number(await input.inputValue());
     await input.fill(String(v + 1));
     await expect(page.getByText('Conteggio salvato su questo dispositivo')).toBeVisible();
@@ -291,7 +296,7 @@ test.describe('H · titolare', () => {
     const banner = page.getByTestId('draft-resume');
     await expect(banner).toBeVisible();
     await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
-    await expect(page.getByTestId('counter-row').first().getByLabel('Avanzati')).toHaveValue(String(v + 1));
+    await expect(page.getByTestId('counter-row').first().getByLabel('Contati', { exact: true })).toHaveValue(String(v + 1));
     await page.reload();
     await page.getByTestId('draft-resume').getByRole('button', { name: 'Scarta' }).click();
     await page.getByRole('button', { name: 'Sì, scarta' }).click();
@@ -304,21 +309,23 @@ test.describe('H · titolare', () => {
     await page.goto('/banco/chiusura');
     const row = page.getByTestId('counter-row').first();
     const recipe = (await row.getAttribute('data-recipe'))!;
-    const input = row.getByLabel('Avanzati');
+    const input = row.getByLabel('Contati', { exact: true });
     const v = Number(await input.inputValue());
     await input.fill(String(Math.max(0, v - 1)));
     await expect(page.getByText('Conteggio salvato su questo dispositivo')).toBeVisible();
     await page.waitForTimeout(700); // debounce 400 ms
 
     // il banco cambia dopo il conteggio salvato: un'altra infornata dello stesso prodotto
+    // (il vecchio indirizzo della rapida porta alla sezione di Produzione, con la ricetta conservata)
     await page.goto(`/production/quick?recipe=${recipe}`);
-    await page.getByRole('button', { name: 'Conferma scarico e aggiorna magazzino' }).click();
-    await page.waitForURL((u) => !u.search.includes('recipe='), { timeout: 45_000 }).catch(() => undefined);
+    await expect(page).toHaveURL(new RegExp(`/production\\?registra=1&recipe=${recipe}`));
+    await page.getByTestId('produced-submit').click();
+    await expect(page.getByTestId('produced-outcome')).toBeVisible({ timeout: 45_000 });
 
     await page.goto('/banco/chiusura');
     await page.getByTestId('draft-resume').getByRole('button', { name: 'Riparti dalla bozza' }).click();
     const same = page.locator(`[data-testid="counter-row"][data-recipe="${recipe}"]`);
-    await expect(same.getByLabel('Avanzati')).toHaveValue(String(Math.max(0, v - 1)));
+    await expect(same.getByLabel('Contati', { exact: true })).toHaveValue(String(Math.max(0, v - 1)));
     await expect(same.getByTestId('counter-row-stale')).toBeVisible();
     // la conferma non parte con il saldo vecchio né con quello nuovo senza revisione
     await page.getByTestId('counter-close-submit').click();

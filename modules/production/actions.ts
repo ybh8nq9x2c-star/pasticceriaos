@@ -137,6 +137,10 @@ export async function quickProduceAction(
     res = await service.quickProduce({
       recipeId:   formData.get('recipeId'),
       batchCount: formData.get('batchCount'),
+      // 092: ottenuto effettivo (facoltativo), chiave del comando e impronta della ricetta mostrata.
+      actualOutput: formData.get('actualOutput'),
+      requestKey: formData.get('requestKey'),
+      expectedFingerprint: formData.get('expectedFingerprint'),
     });
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
@@ -149,9 +153,13 @@ export async function quickProduceAction(
   return { status: 'success', message: res.summary, planId: res.planId };
 }
 
-export async function completePlanAction(id: string): Promise<ActionState> {
+export async function completePlanAction(
+  id: string,
+  options: { requestKey?: string; actuals?: { recipeId: string; actualOutput: number }[] } = {},
+): Promise<ActionState> {
   try {
-    await service.completePlan(id);
+    // 092: chiave del comando (il reinvio non consuma due volte) e pezzi ottenuti per ricetta.
+    await service.completePlan(id, options);
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }

@@ -40,3 +40,4 @@ whatsapp_channel.test.sql
 reduction_commands_count.test.sql
 reduction_pos_regime_sales_days.test.sql
 reduction_receiving_documents.test.sql
+reduction_production_lots_closing.test.sql

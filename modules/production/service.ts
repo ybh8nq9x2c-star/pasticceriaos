@@ -3,6 +3,7 @@
 // Business logic per production plans.
 // =============================================================================
 
+import { z } from 'zod';
 import { requireOrgId, requireSession } from '@/modules/identity/service';
 import { createClient } from '@/lib/supabase/server';
 import { AuthError, BusinessRuleError, mapSupabaseError } from '@/lib/errors';
@@ -13,8 +14,8 @@ import { aggregateLiveRequirements, type RecipeBomForReq, type LiveRequirement }
 import { computeApplyCandidates } from './template';
 import { computePlanPreflight, romeToday, type PreflightResult } from './preflight';
 import { quickProduceSummary } from './completion-report';
-import { createPlanSchema, quickProduceSchema, updatePlanSchema, saveWeekTemplateSchema } from './schemas';
-import type { ProductionPlan, ProductionPlanListItem, WeekTemplateDay, ApplyTemplateResult } from './types';
+import { completePlanOptionsSchema, createPlanSchema, quickProduceSchema, updatePlanSchema, saveWeekTemplateSchema } from './schemas';
+import type { PlanCompletionReport, ProductionPlan, ProductionPlanListItem, WeekTemplateDay, ApplyTemplateResult } from './types';
 import type { CreatePlanInput, QuickProduceInput, UpdatePlanInput } from './schemas';
 
 export type { LiveRequirement };
@@ -312,10 +313,13 @@ export async function updatePlan(id: string, raw: unknown): Promise<ProductionPl
   return repo.getPlanById(id);
 }
 
-export async function completePlan(id: string): Promise<void> {
+export async function completePlan(id: string, rawOptions: unknown = {}): Promise<PlanCompletionReport | null> {
+  const options = completePlanOptionsSchema.parse(rawOptions ?? {});
   const existing = await repo.getPlanById(id);
 
-  if (existing.status === 'completed') {
+  // 092: con la chiave il reinvio della stessa conferma restituisce l'esito già registrato
+  // (lo decide la RPC, in transazione). Senza chiave un piano completato resta rifiutato qui.
+  if (existing.status === 'completed' && !options.requestKey) {
     throw new BusinessRuleError('Il piano è già completato.');
   }
   if (existing.status === 'cancelled') {
@@ -325,9 +329,27 @@ export async function completePlan(id: string): Promise<void> {
   // Chiusura piano = write-path TRANSAZIONALE (RPC 019): inserisce i movimenti
   // production_usage (negativi) per ogni ingrediente × batch e poi marca il piano
   // 'completed', atomicamente. Niente scarico parziale né doppio scarico al retry.
-  const supabase = await createClient();
-  const { error } = await supabase.rpc('complete_production_plan', { p_plan_id: id });
-  if (error) throw mapSupabaseError(error);
+  return repo.completePlanRpc(id, { requestKey: options.requestKey, actuals: options.actuals });
+}
+
+/** 092: impronta di dosi e resa, da portare nella proposta e confrontare alla conferma. */
+export async function getRecipeFingerprint(recipeId: string): Promise<string | null> {
+  await requireOrgId();
+  return repo.recipeFingerprintRpc(z.string().uuid().parse(recipeId));
+}
+
+/**
+ * 092: ciò che la proposta di «produzione fatta» deve mostrare e portare con sé:
+ * pezzi previsti per infornata (come li calcola la RPC) e impronta della ricetta.
+ */
+export async function getProducedProposal(recipeId: string): Promise<{ outputPerBatch: number | null; fingerprint: string | null }> {
+  const orgId = await requireOrgId();
+  const id = z.string().uuid().parse(recipeId);
+  const [outputPerBatch, fingerprint] = await Promise.all([
+    repo.getRecipeOutputPerBatch(orgId, id),
+    repo.recipeFingerprintRpc(id),
+  ]);
+  return { outputPerBatch, fingerprint };
 }
 
 /**
@@ -337,14 +359,18 @@ export async function completePlan(id: string): Promise<void> {
  * esattamente come un piano normale. NESSUN secondo write-path di scarico stock.
  * Se il completamento fallisce, il piano-bozza viene annullato (niente bozze orfane).
  */
-export async function quickProduce(raw: unknown): Promise<{ planId: string | null; summary: string }> {
+export async function quickProduce(raw: unknown): Promise<{ planId: string | null; summary: string; report: PlanCompletionReport | null }> {
   const input: QuickProduceInput = quickProduceSchema.parse(raw);
   // 063: UNA RPC — find-or-create del piano di OGGI, +N infornate postate subito
   // (posted_batch_count). Ripetibile più volte al giorno, anche a piano completato;
   // il completamento successivo non riscarica queste infornate. Prima: un nuovo
   // piano per ogni rapida → collisione con UNIQUE(org, plan_date) dalla seconda.
-  const { planId, report } = await repo.quickProduceRpc(input.recipeId, input.batchCount);
-  return { planId, summary: quickProduceSummary(report) };
+  // 092: chiave del comando (replay senza secondo consumo), ottenuto effettivo e impronta
+  // della ricetta vista alla proposta.
+  const { planId, report } = await repo.quickProduceRpc(input.recipeId, input.batchCount, {
+    requestKey: input.requestKey, actualOutput: input.actualOutput, expectedFingerprint: input.expectedFingerprint,
+  });
+  return { planId, summary: quickProduceSummary(report), report };
 }
 
 

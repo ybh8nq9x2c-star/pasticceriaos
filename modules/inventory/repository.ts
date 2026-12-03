@@ -207,6 +207,20 @@ export async function listBatchesForOrder(orgId: string, purchaseOrderId: string
   return (data ?? []).map(toBatch);
 }
 
+/** 092: lotti con residuo, per scegliere da quale lotto esce uno scarto o un reso (FEFO: prima chi scade prima). */
+export async function listOpenBatches(orgId: string): Promise<IngredientBatch[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('ingredient_batches')
+    .select('*, ingredient_products(name)')
+    .eq('organization_id', orgId)
+    .gt('quantity_remaining', 0)
+    .order('expiry_date')
+    .limit(2000);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []).map(toBatch);
+}
+
 export async function listExpiringBatches(orgId: string, withinDays: number): Promise<ExpiringBatch[]> {
   const supabase = await createClient();
   const limitDate = new Date();
@@ -302,33 +316,126 @@ export async function insertFinishedGoodsWaste(row: {
   recipeId: string;
   quantity: number;
   notes: string | null;
+  /** 092: chiave del comando (replay senza secondo scarto). */
+  requestKey?: string;
 }): Promise<void> {
   const supabase = await createClient();
   const { error } = await supabase.rpc('record_finished_goods_waste' as never, {
     p_recipe_id: row.recipeId,
     p_quantity:  row.quantity,
     p_notes:     row.notes,
+    p_request_key: row.requestKey ?? null,
   } as never);
   if (error) throw mapSupabaseError(error);
 }
 
+export interface StockExitRow {
+  movementId: string;
+  quantity: number;
+  unit: UnitOfMeasure;
+  qtyBefore: number;
+  qtyAfter: number;
+  lots: { batchId: string; lotNumber: string | null; expiryDate: string; quantity: number; unit: UnitOfMeasure }[];
+  untrackedQuantity: number;
+  replayed: boolean;
+}
+
+/** 092: scarto o reso di una materia prima, registro + lotti (RPC record_stock_exit). */
+export async function recordStockExitRpc(row: {
+  ingredientProductId: string;
+  kind: 'waste' | 'return_to_supplier';
+  quantity: number;
+  unit: UnitOfMeasure;
+  batchId?: string;
+  notes?: string | null;
+  requestKey?: string;
+}): Promise<StockExitRow> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('record_stock_exit' as never, {
+    p_ingredient_product_id: row.ingredientProductId,
+    p_kind: row.kind,
+    p_quantity: row.quantity,
+    p_unit: row.unit,
+    p_batch_id: row.batchId ?? null,
+    p_notes: row.notes ?? null,
+    p_request_key: row.requestKey ?? null,
+  } as never);
+  if (error) throw mapSupabaseError(error);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const r = (data ?? {}) as any;
+  return {
+    movementId: String(r.movement_id ?? ''),
+    quantity: Number(r.quantity ?? 0),
+    unit: r.unit as UnitOfMeasure,
+    qtyBefore: Number(r.qty_before ?? 0),
+    qtyAfter: Number(r.qty_after ?? 0),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    lots: (Array.isArray(r.lots) ? r.lots : []).map((l: any) => ({
+      batchId: String(l.batch_id ?? ''), lotNumber: l.lot_number ?? null, expiryDate: String(l.expiry_date ?? ''),
+      quantity: Number(l.quantity ?? 0), unit: l.unit as UnitOfMeasure,
+    })),
+    untrackedQuantity: Number(r.untracked_quantity ?? 0),
+    replayed: r.replayed === true,
+  };
+}
+
+export interface LotCoverageRow {
+  ingredientProductId: string;
+  unit: UnitOfMeasure;
+  ledgerQuantity: number;
+  lotsQuantity: number;
+  expiredQuantity: number;
+  openLots: number;
+  unattributedQuantity: number;
+  lotsExcessQuantity: number;
+}
+
+/** 092: registro contro lotti, per ingrediente (vista v_inventory_lot_coverage). */
+export async function listLotCoverage(orgId: string, ingredientProductIds?: string[]): Promise<LotCoverageRow[]> {
+  const supabase = await createClient();
+  let query = supabase
+    .from('v_inventory_lot_coverage' as never)
+    .select('ingredient_product_id, unit, ledger_quantity, lots_quantity, expired_quantity, open_lots, unattributed_quantity, lots_excess_quantity' as never)
+    .eq('organization_id' as never, orgId as never);
+  if (ingredientProductIds && ingredientProductIds.length > 0) query = query.in('ingredient_product_id' as never, ingredientProductIds as never);
+  const { data, error } = await query;
+  if (error) throw mapSupabaseError(error);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return ((data ?? []) as any[]).map((r) => ({
+    ingredientProductId: String(r.ingredient_product_id),
+    unit: r.unit as UnitOfMeasure,
+    ledgerQuantity: Number(r.ledger_quantity ?? 0),
+    lotsQuantity: Number(r.lots_quantity ?? 0),
+    expiredQuantity: Number(r.expired_quantity ?? 0),
+    openLots: Number(r.open_lots ?? 0),
+    unattributedQuantity: Number(r.unattributed_quantity ?? 0),
+    lotsExcessQuantity: Number(r.lots_excess_quantity ?? 0),
+  }));
+}
+
 /** V7 (072): chiusura banco, esito per riga dalla RPC. */
 export async function closeCounterBatch(
-  lines: { key: string; recipeId: string; quantity: number; expectedBalance: number }[],
-): Promise<{ key: string; recipeId: string; status: string; code: string | null; message: string | null }[]> {
+  lines: { key: string; recipeId: string; counted: number; waste: number; expectedBalance: number }[],
+): Promise<{
+  key: string; recipeId: string; status: string; code: string | null; message: string | null;
+  counted: number | null; wasted: number | null; kept: number | null; difference: number | null;
+}[]> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc('close_counter_batch' as never, {
-    p_lines: lines.map((l) => ({ key: l.key, recipe_id: l.recipeId, quantity: l.quantity, expected_balance: l.expectedBalance })),
+    // 092: contato e scarto distinti; la differenza sul registrato è una rettifica di conteggio.
+    p_lines: lines.map((l) => ({ key: l.key, recipe_id: l.recipeId, counted: l.counted, waste: l.waste, expected_balance: l.expectedBalance })),
     p_notes: 'Chiusura banco',
   } as never);
   if (error) throw mapSupabaseError(error);
   const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+  const num = (v: unknown): number | null => (v === undefined || v === null ? null : Number(v));
   return rows.map((r) => ({
     key: String(r.key ?? ''),
     recipeId: String(r.recipe_id ?? ''),
     status: String(r.status ?? 'failed'),
     code: typeof r.code === 'string' ? r.code : null,
     message: typeof r.message === 'string' ? r.message : null,
+    counted: num(r.counted), wasted: num(r.wasted), kept: num(r.kept), difference: num(r.difference),
   }));
 }
 

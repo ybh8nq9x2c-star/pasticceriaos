@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { quickProduceSummary, toCompletionReport } from '../completion-report';
+import { quickProduceSummary, toCompletionReport, yieldDifferences } from '../completion-report';
 
 describe('toCompletionReport (060)', () => {
   it('piano pre-060 o non completato → null', () => {
@@ -70,5 +70,58 @@ describe('quickProduceSummary (V5, T5)', () => {
     });
     expect(quickProduceSummary(r)).toBe('Scarico registrato: 2 ingredienti scalati · 10 pz a banco · 1 riga non scaricata (unità da correggere) · 1 lotto scaduto non usato.');
     expect(quickProduceSummary(null)).toBe('Scarico registrato: magazzino aggiornato.');
+  });
+});
+
+describe('092: ottenuto effettivo, previsto e reinvio', () => {
+  const raw = {
+    version: 8,
+    consumption_basis: 'recipe',
+    consumed: [{ ingredient_name: 'Farina', quantity: 5, unit: 'kg', lots: [] }],
+    skipped: [],
+    output: [
+      { recipe_name: 'Brioche', quantity: 92, expected_quantity: 100, yield_source: 'declared', batches: 5, ingredients_complete: true },
+      { recipe_name: 'Cornetti', quantity: 24, expected_quantity: 24, yield_source: 'recipe', batches: 2, ingredients_complete: true },
+    ],
+  };
+
+  it('porta previsto, fonte della resa e infornate; il consumo è dichiarato come calcolo', () => {
+    const r = toCompletionReport(raw)!;
+    expect(r.output[0]).toMatchObject({ quantity: 92, expectedQuantity: 100, yieldSource: 'declared', batches: 5 });
+    expect(r.output[1]).toMatchObject({ quantity: 24, expectedQuantity: 24, yieldSource: 'recipe', batches: 2 });
+    expect(r.consumptionBasis).toBe('recipe');
+    expect(r.replayed).toBe(false);
+  });
+
+  it('un esito precedente alla v8 non inventa il previsto: null, resa «da ricetta», nessuna differenza', () => {
+    const old = toCompletionReport({ consumed: [], skipped: [], output: [{ recipe_name: 'Pane', quantity: 20 }] })!;
+    expect(old.output[0]).toMatchObject({ expectedQuantity: null, yieldSource: 'recipe', batches: null });
+    expect(yieldDifferences(old)).toEqual([]);
+    expect(yieldDifferences(null)).toEqual([]);
+  });
+
+  it('yieldDifferences: solo le ricette con ottenuto dichiarato e diverso dal previsto', () => {
+    expect(yieldDifferences(toCompletionReport(raw))).toEqual([{ recipeName: 'Brioche', obtained: 92, expected: 100 }]);
+    // Dichiarato ma uguale al previsto: non è una differenza.
+    const same = toCompletionReport({ ...raw, output: [{ recipe_name: 'Brioche', quantity: 100, expected_quantity: 100, yield_source: 'declared' }] });
+    expect(yieldDifferences(same)).toEqual([]);
+    // Una fonte sconosciuta non diventa «dichiarata».
+    const odd = toCompletionReport({ ...raw, output: [{ recipe_name: 'Brioche', quantity: 92, expected_quantity: 100, yield_source: 'boh' }] });
+    expect(odd!.output[0].yieldSource).toBe('recipe');
+    expect(yieldDifferences(odd)).toEqual([]);
+  });
+
+  it('il riepilogo dice ottenuti su previsti e che gli ingredienti seguono le infornate intere', () => {
+    expect(quickProduceSummary(toCompletionReport(raw))).toBe(
+      'Scarico registrato: 1 ingrediente scalato · 116 pz a banco · ottenuti 92 su 100 previsti (ingredienti scalati per le infornate intere, come da ricetta).',
+    );
+  });
+
+  it('un reinvio riconosciuto dalla chiave si dichiara: «già registrato prima: non ripetuto»', () => {
+    const r = toCompletionReport({ ...raw, replayed: true })!;
+    expect(r.replayed).toBe(true);
+    expect(quickProduceSummary(r)).toContain('già registrato prima: non ripetuto');
+    // Solo `true` esplicito vale come reinvio.
+    expect(toCompletionReport({ ...raw, replayed: 'true' })!.replayed).toBe(false);
   });
 });

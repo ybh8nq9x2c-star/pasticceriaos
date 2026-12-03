@@ -15,6 +15,7 @@
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { producedHref } from '@/lib/production-links';
 import type { LucideIcon } from 'lucide-react';
 import {
   Package, Ban, AlertTriangle, Hourglass, Mail, ReceiptText, TrendingDown,
@@ -771,7 +772,7 @@ export default async function TodayPage() {
               {g.remainingTheoretical < 0 && (
                 <p className="basis-full text-xs text-ink-muted">
                   Venduto più di quanto risulta prodotto: o manca una{' '}
-                  <Link href="/production/quick" className="text-primary font-semibold hover:underline">produzione da registrare</Link>{' '}
+                  <Link href={producedHref()} className="text-primary font-semibold hover:underline">produzione da registrare</Link>{' '}
                   o un prodotto della cassa è{' '}
                   <Link href="/sales/pos#mappatura" className="text-primary font-semibold hover:underline">collegato alla ricetta sbagliata</Link>.
                 </p>

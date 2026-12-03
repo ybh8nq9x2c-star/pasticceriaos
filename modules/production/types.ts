@@ -41,7 +41,21 @@ export interface PlanCompletionReport {
     stockUnit: string;
     reason: 'unit_incompatible' | 'ingredient_other_org';
   }[];
-  output: { recipeName: string; quantity: number; ingredientsComplete: boolean }[];
+  output: {
+    recipeName: string;
+    /** Pezzi caricati a banco: l'ottenuto dichiarato, altrimenti infornate × resa. */
+    quantity: number;
+    ingredientsComplete: boolean;
+    /** 092: infornate × resa della ricetta. null per esiti precedenti alla v8. */
+    expectedQuantity: number | null;
+    /** 092: da dove viene `quantity`. */
+    yieldSource: 'declared' | 'recipe';
+    batches: number | null;
+  }[];
+  /** 092: il consumo degli ingredienti è un CALCOLO (infornate × ricetta), non una misura. */
+  consumptionBasis: 'recipe';
+  /** true se la RPC ha restituito un esito già registrato (stessa chiave). */
+  replayed: boolean;
 }
 
 export interface ProductionPlan {

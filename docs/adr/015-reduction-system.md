@@ -220,6 +220,77 @@ controllo nel servizio (`requireWriterOrg`). La lettura non cambia.
 - Una proposta della chat che deve riallegare il file originale si conferma dalla chat, non dal sito.
 - `lib/database.types.ts` è aggiornato a mano (lo stack locale non è collegato al generatore).
 
+## R4 — produzione, banco e lotti: com'è fatto (migrazione 092)
+
+**«Scarica per ricetta» non è più un ingresso.** `/production/quick` resta come indirizzo e rinvia a
+`/production?registra=1[&recipe=<id>]#registra` conservando la ricetta (`lib/production-links.ts`): il
+gesto «Produzione fatta» vive dentro Produzione, accanto al piano del giorno. Nessun file dell'app
+collega più l'indirizzo vecchio (controllo in `lib/__tests__/nav-commercial.test.ts`).
+
+**Produzione: ottenuto effettivo, una volta sola.** `quick_produce` e `complete_production_plan` ricevono
+la chiave della richiesta (089), i pezzi **ottenuti** e, per la rapida, l'impronta di resa e dosi della
+ricetta vista nella proposta (`recipe_production_fingerprint`).
+
+- A banco entrano i pezzi ottenuti. Il consumo degli ingredienti resta **infornate × ricetta** ed è
+  dichiarato come calcolo (`consumption_basis = 'recipe'`): una resa diversa non riduce in proporzione
+  gli ingredienti. Chi ha fatto meno infornate corregge il numero di infornate.
+- Stessa chiave e stessi dati → esito di allora, nessun secondo consumo. Stessa chiave e dati diversi →
+  `P0270`. Ricetta cambiata fra proposta e conferma → `P0274`: la conferma si ferma e il riepilogo viene
+  rifatto con la ricetta nuova.
+- Le infornate già registrate dalla rapida non vengono riscaricate dal completamento (063, invariato).
+  Il reinvio del completamento restituisce l'esito registrato, non «piano già completato».
+- Nel canale: «Ho sfornato 92 brioche rispetto alle 100 previste» → una proposta con «ottenuti 92 su 100
+  previsti: a banco carico 92», una conferma. `production.quick_produce` e `production.plan_complete`
+  sono `idempotent: true`.
+
+**Lotti coerenti con il registro.** Scarto e reso al fornitore di una materia prima scalano anche i lotti
+(`inventory_movement_lots` collega movimento e lotti): prima il registro scendeva e i lotti no.
+`record_stock_exit` riceve la chiave e, se serve, il lotto: lo scarto prende prima i lotti scaduti e poi
+FEFO; il reso con più lotti aperti chiede quale (`P0057`) e non supera il lotto indicato (`P0054`).
+La quantità che il registro ha e i lotti no è **dichiarata** nell'esito («senza lotto») e in
+`v_inventory_lot_coverage` (quota senza lotto, lotti oltre il registro, quota in lotti scaduti): nessuna
+compensazione automatica. La produzione continua a non consumare lotti scaduti (066) e lo dice
+(`expired_lots_skipped`). Sito: `/inventory/movement` mostra i lotti aperti e la copertura; canale:
+`inventory.waste` risponde con i lotti da cui è uscita la quantità.
+
+**Chiusura del banco: tre fatti distinti.** Per ogni prodotto si dichiarano i pezzi **contati** e quelli
+**scartati**; i **conservati** sono la differenza e restano a banco. `close_counter_batch` (v3) registra:
+
+| Fatto | Come entra nel registro |
+|---|---|
+| contati ≠ registrati | `manual_adjustment` della differenza: rettifica di conteggio, **né vendita né scarto** |
+| scartati | `waste`, mai oltre i contati (`P0058`) |
+| conservati | nessun movimento: restano nel saldo |
+
+Ogni riga è salvata in `counter_counts` con il saldo visto; il saldo cambiato nel frattempo ferma la riga
+(`P0053`) e le altre proseguono. Una riga fallita si riprende con la stessa chiave. I prodotti con saldo
+negativo compaiono nella pagina di chiusura con l'avviso, non selezionati. Lo scarto puntuale
+(`record_finished_goods_waste`) ha chiave e non supera il saldo a banco (`P0059`).
+Nel canale `counter.close` resta una sola azione (il registro ha ancora 40 azioni): «Sono rimaste 7
+brioche» è una rilevazione (nessuno scarto); «Butto 2 brioche e ne conservo 5» porta contati 7, scartati
+2, conservati 5; «Chiudo il banco: avanzate 4 brioche» senza dire la destinazione fa una domanda sola con
+due pulsanti, «Li butto» / «Li conservo». `counter.close`, `counter.waste` e `inventory.waste` sono
+`idempotent: true`.
+
+**Prove.** `supabase/tests/reduction_production_lots_closing.test.sql`; integrazione
+`modules/whatsapp/__integration__/14-produzione-banco-lotti-r4.itest.ts` (collaudi 11 e 12); e2e
+`e2e/tests/993-produzione-banco-r4.spec.ts`.
+
+### Limiti dichiarati di R4
+
+- Le righe `{quantity}` della 077 (chiamate vecchie di `close_counter_batch`) restano valide e non hanno
+  il controllo dello scartabile sul contato.
+- Fra il calcolo dell'impronta e la lettura delle dosi resta una finestra minima, mitigata dal blocco
+  `for share` sulla ricetta.
+- `record_inventory_movement` (059) attribuisce i lotti in automatico anche per il reso; il lotto
+  esplicito passa da `record_stock_exit`, che è la via del sito e del canale.
+- Un conteggio di materia prima sotto la somma dei lotti è visibile (`lots_excess_quantity`), non compensato.
+- Dal canale non si registra un reso al fornitore (solo dal sito) e non si raccolgono i pezzi ottenuti al
+  completamento del piano (solo dal sito). Lo scarto di più prodotti finiti in un solo messaggio non è gestito.
+- «Ho sfornato 92 pezzi» senza il prodotto fa chiedere il nome: nessuna deduzione dal piano del giorno.
+- Alla chiusura, la destinazione non detta costa un tocco in più: è il prezzo di «nessuno scarto implicito».
+- `lib/database.types.ts` è aggiornato a mano.
+
 ## Misura del 90%
 
 Campione di attività quotidiane per ruolo in `reports/reduction-system/activity-sample.json`, definito

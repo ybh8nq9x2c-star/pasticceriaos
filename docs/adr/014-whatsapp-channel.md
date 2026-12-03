@@ -96,8 +96,8 @@ Errore tecnico del fornitore, risposta troncata dal limite di output e «nessun 
 | «Cosa facciamo domani?» | giorno (default oggi) | `production.plan_view` → `production.listPlans + getPlan` | nessuno | Produzione |
 | «Fabbisogno di domani» | giorno | `production.requirements` → `computePlanRequirements` | nessuno | dettaglio del piano |
 | «Domani 40 brioche e 2 infornate di cornetti» | ricette a catalogo, quantità, giorno | `production.plan_set` → `createPlan` (requestKey) / `updatePlan` | piano in bozza creato o righe aggiornate; nessun movimento | Produzione |
-| «Ho appena sfornato 24 cornetti» | ricetta, quantità | `production.quick_produce` → `quickProduce` | scarico ingredienti (FEFO), carico a banco | Produzione, Magazzino, Banco |
-| «Completa il piano di oggi» | giorno | `production.plan_complete` → `completePlan` | scarico delle infornate non ancora registrate | Produzione |
+| «Ho appena sfornato 24 cornetti» · «Ho sfornato 92 brioche rispetto alle 100 previste» | ricetta, pezzi ottenuti (e previsti, se diversi) | `production.quick_produce` → `quickProduce` (chiave, ottenuto, impronta della ricetta — 092) | scarico ingredienti per le infornate intere (FEFO), a banco i pezzi **ottenuti**; una volta sola anche al reinvio | Produzione, Magazzino, Banco |
+| «Completa il piano di oggi» | giorno | `production.plan_complete` → `completePlan` (chiave — 092) | scarico delle sole infornate non ancora registrate; il reinvio restituisce l'esito di allora | Produzione |
 | «Applica la settimana tipo» | — | `production.apply_template` → `applyWeekTemplate` | piani dei prossimi 7 giorni senza piano; la settimana tipo non cambia | Produzione |
 
 ### Ordini ai fornitori
@@ -149,7 +149,7 @@ Archiviare una fattura non aggiorna i prezzi. La stessa foto può voler dire arc
 | «Cosa manca?» | — | `inventory.low_stock` → `getLowStockAlerts` | nessuno | Magazzino |
 | «Cosa scade?» | — | `inventory.expiring` → `getExpiringBatches` | nessuno | Magazzino |
 | «Ho contato 8 kg di mandorle» | ingrediente, quantità **finale** | `inventory.count` → `adjustStockToCount` | rettifica nel registro; riepilogo con prima · variazione · dopo | Magazzino (movimenti) |
-| «Butto 2 kg di burro, scaduto» | ingrediente, quantità, motivo | `inventory.waste` → `recordMovement(waste)` | movimento negativo | Magazzino |
+| «Butto 2 kg di burro, scaduto» | ingrediente, quantità, motivo | `inventory.waste` → `recordStockExit` (chiave — 092) | movimento negativo **e** scarico dei lotti (prima i scaduti, poi FEFO); la quota senza lotto è dichiarata | Magazzino |
 
 «Ho contato 8 kg» è la quantità finale, «Sono arrivati 8 kg» è un'entrata: «8 kg di mandorle» da solo fa scegliere fra le due. La soglia minima è un'impostazione: vietata.
 
@@ -159,8 +159,8 @@ Archiviare una fattura non aggiorna i prezzi. La stessa foto può voler dire arc
 |---|---|---|---|---|
 | «Cosa resta al banco?» | — | `counter.remaining` → `getTodayFinishedGoodsTheoreticalSummary` | nessuno | Banco |
 | «Ho venduto 5 brioche» | prodotto, quantità | `sales.record` → `ingestSale(manual)` | vendita manuale, una volta sola | Vendite, Banco |
-| «Butto 3 brioche invendute» | prodotto, quantità | `counter.waste` → `recordFinishedGoodsWaste` | scarto di prodotto finito | Banco |
-| «Chiudo il banco: avanzate 4 brioche e 2 crostate» | avanzi per prodotto | `counter.close` → `closeCounter` | invenduto per riga, ripetibile senza doppio scarico | Banco |
+| «Butto 3 brioche invendute» | prodotto, quantità | `counter.waste` → `recordFinishedGoodsWaste` (chiave — 092) | scarto di prodotto finito, mai oltre il saldo a banco | Banco |
+| «Sono rimaste 7 brioche» · «Butto 2 brioche e ne conservo 5» · «Chiudo il banco: avanzate 4 brioche e 2 crostate» | contati per prodotto; quanti si buttano e quanti si conservano (alla chiusura, se non detto, lo chiede con due pulsanti) | `counter.close` → `closeCounter` (092) | per riga: differenza di conteggio come rettifica (né vendita né scarto), scarto solo dei pezzi dichiarati, conservati a banco; ripetibile senza doppio effetto | Banco |
 | «Chi ritira domani?» | giorno | `bookings.query` → `getPickupSummary` | nessuno | Clienti |
 | «Prenota 2 crostate per Maria, sabato alle 10» | cliente, prodotti, giorno | `bookings.create` → `createCustomerOrder` (requestKey) | prenotazione, una sola | Clienti |
 | «La prenotazione di Maria è pronta / ritirata / annullata» | cliente | `bookings.set_status` → `changeCustomerOrderStatus` | avanzamento secondo le transizioni del gestionale | Clienti |

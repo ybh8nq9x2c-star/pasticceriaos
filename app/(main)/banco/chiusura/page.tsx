@@ -27,9 +27,14 @@ export default async function CounterClosePage() {
     { banco: 'banco di oggi' },
   );
   const goods = values.banco ?? [];
-  // A banco = rimanenza registrata > 0. Uno zero o un negativo non si «chiude»
-  // (il negativo è un'eccezione da spiegare in Oggi, non un avanzo).
-  const onCounter = goods.filter((g) => g.remainingTheoretical > 0);
+  // A banco = rimanenza registrata > 0. Uno zero non si «chiude».
+  // R4 (092): un saldo NEGATIVO si vede anche qui (sono usciti più pezzi di quelli registrati
+  // come prodotti). Non è un avanzo e non viene incluso da solo: chi chiude può dichiarare
+  // quanti ne ha contati, e il banco torna a quel numero con una rettifica di conteggio.
+  const onCounter = [
+    ...goods.filter((g) => g.remainingTheoretical > 0),
+    ...goods.filter((g) => g.remainingTheoretical < 0 || (g.remainingTheoretical === 0 && g.balance < 0)),
+  ];
   const products = onCounter.map((g) => ({
     recipeId: g.sellableProductId, name: g.productName, registered: g.remainingTheoretical, openingQty: g.openingQty,
     balance: g.balance,
@@ -41,7 +46,7 @@ export default async function CounterClosePage() {
       <header className="cream-heading rounded-xl p-5">
         <Link href="/banco" className="inline-flex min-h-[44px] items-center font-semibold hover:underline" aria-label="Torna al Banco">← Banco</Link>
         <h1 className="text-3xl font-bold">Chiudi il banco · sera</h1>
-        <p>Conta quello che resta. Un&apos;unica conferma per tutti i prodotti.</p>
+        <p>Conta quello che resta e di&apos; quanti pezzi conservi per domani: gli altri escono come invenduto. Un&apos;unica conferma per tutti i prodotti.</p>
       </header>
       <SourceStamp source={sectionSource([reads.banco])} retryHref="/banco/chiusura" section="chiusura" />
       {readable ? (

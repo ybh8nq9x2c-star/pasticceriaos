@@ -7,6 +7,7 @@ import * as production from '@/modules/production/service';
 import type { ProductionPlan } from '@/modules/production/types';
 import { formatDate, formatQty } from '../language';
 import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
+import { derivedKey } from './counter';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const uuid = z.string().uuid();
@@ -61,6 +62,8 @@ export const requirements: ReadAction<{ date: string }> = {
 const planItem = z.object({
   recipeId: uuid, recipeName: z.string(), batchCount: z.number().int().positive(), line: z.string(),
   requestedPieces: z.number().nullable(), piecesPerBatch: z.number().nullable(), correctedFrom: z.number().nullable().optional(),
+  // R4 (092): pezzi DAVVERO ottenuti, quando chi scrive li dichiara («ho sfornato 92 su 100»).
+  obtainedPieces: z.number().min(0).max(1_000_000).nullable().optional(),
 }).strict();
 type PlanSetPayload = { planDate: string; items: z.infer<typeof planItem>[] };
 interface PlanSetResolved {
@@ -141,24 +144,58 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
 };
 
 // ── Produzione effettiva ─────────────────────────────────────────────────────
-export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { items: { recipeId: string; recipeName: string; batchCount: number; line: string }[] }> = {
+// R4 (092). Tre garanzie: (1) ogni ricetta della proposta ha la sua chiave, quindi un
+// reinvio non consuma due volte; (2) la proposta porta l'impronta della ricetta vista
+// (resa e dosi): se cambia prima della conferma non si applica; (3) i pezzi ottenuti
+// dichiarati vanno a banco così come sono, mentre gli ingredienti si scalano per le
+// infornate intere della ricetta — nessuna riduzione proporzionale inventata.
+interface ProducedLine { key: string; recipeId: string; recipeName: string; batchCount: number; actualOutput: number | null; expected: number | null; fingerprint: string | null }
+export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { items: ProducedLine[] }> = {
   id: 'production.quick_produce', kind: 'write', domain: 'produzione', roles: WRITERS,
-  effects: 'Registra infornate GIÀ prodotte sul piano di oggi: scarica gli ingredienti (FEFO) e carica i pezzi a banco.',
-  service: 'production.quickProduce',
+  effects: 'Registra infornate GIÀ prodotte sul piano di oggi: scarica gli ingredienti (FEFO) per le infornate intere e carica a banco i pezzi previsti dalla ricetta oppure quelli ottenuti dichiarati. Ripetibile senza doppio consumo; se la ricetta cambia dopo il riepilogo non si applica.',
+  service: 'production.quickProduce (requestKey, actualOutput, expectedFingerprint)',
+  idempotent: true,
   schema: z.object({ items: z.array(planItem).min(1).max(20) }).strict(),
-  async preview({ items }) {
+  async preview({ items }, ctx) {
+    const lines: ProducedLine[] = [];
+    const shown: string[] = [];
+    for (const [index, item] of items.entries()) {
+      const proposal = await production.getProducedProposal(item.recipeId);
+      const expected = proposal.outputPerBatch === null ? null : proposal.outputPerBatch * item.batchCount;
+      // Pezzi detti («ho sfornato 92 brioche»): sono l'ottenuto. Senza pezzi detti vale la resa di ricetta.
+      const said = item.obtainedPieces ?? item.requestedPieces ?? null;
+      const actualOutput = said !== null && said !== expected ? said : null;
+      lines.push({
+        key: derivedKey(ctx.requestKey, `produce:${index}:${item.recipeId}`), recipeId: item.recipeId, recipeName: item.recipeName,
+        batchCount: item.batchCount, actualOutput, expected, fingerprint: proposal.fingerprint,
+      });
+      shown.push(actualOutput !== null
+        ? `• ${item.recipeName} · ${batches(item.batchCount)} · ottenuti ${formatQty(actualOutput)}${expected !== null ? ` su ${formatQty(expected)} previsti` : ''}: a banco carico ${formatQty(actualOutput)}`
+        : `• ${item.recipeName} · ${batches(item.batchCount)}${expected !== null ? ` · ${formatQty(expected)} a banco` : ''}`);
+    }
+    const declared = lines.some((l) => l.actualOutput !== null);
     return {
       kind: 'ready', title: 'Produzione di oggi, già sfornata', confirmLabel: items.length === 1 ? `Registra ${batches(items[0].batchCount)}`.slice(0, 20) : 'Registra produzione',
-      lines: [...items.map((i) => `• ${i.line}`), 'Alla conferma scarico gli ingredienti dal magazzino e carico i pezzi a banco.'],
-      resolved: { items: items.map((i) => ({ recipeId: i.recipeId, recipeName: i.recipeName, batchCount: i.batchCount, line: i.line })) },
-      state: null,
+      lines: [
+        ...shown,
+        declared
+          ? 'Gli ingredienti li scalo per le infornate intere, come da ricetta (è un calcolo): la resa diversa non cambia il consumo. Se hai fatto meno infornate, correggi il numero.'
+          : 'Alla conferma scarico gli ingredienti dal magazzino e carico i pezzi a banco.',
+      ],
+      resolved: { items: lines },
+      // Ricetta cambiata fra riepilogo e conferma (resa o dosi): la proposta non vale più.
+      state: { recipes: lines.map((l) => [l.recipeId, l.fingerprint]) },
     };
   },
   async apply({ items }) {
     const lines: string[] = [];
     for (const [index, item] of items.entries()) {
       try {
-        const result = await production.quickProduce({ recipeId: item.recipeId, batchCount: item.batchCount });
+        const result = await production.quickProduce({
+          recipeId: item.recipeId, batchCount: item.batchCount, requestKey: item.key,
+          ...(item.actualOutput !== null ? { actualOutput: item.actualOutput } : {}),
+          ...(item.fingerprint ? { expectedFingerprint: item.fingerprint } : {}),
+        });
         lines.push(`• ${item.recipeName} · ${batches(item.batchCount)} — ${result.summary}`);
       } catch (error) {
         // Le righe già registrate restano dichiarate: niente «tutto fallito» se una è passata.
@@ -172,8 +209,9 @@ export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { 
 
 export const planComplete: WriteAction<{ planDate: string }, { planId: string; planDate: string }> = {
   id: 'production.plan_complete', kind: 'write', domain: 'produzione', roles: WRITERS,
-  effects: 'Completa il piano del giorno: scarica gli ingredienti delle infornate non ancora registrate e carica i prodotti finiti.',
-  service: 'production.completePlan',
+  effects: 'Completa il piano del giorno: scarica gli ingredienti delle infornate non ancora registrate e carica i prodotti finiti. Un reinvio restituisce l\'esito già registrato, senza secondo scarico.',
+  service: 'production.completePlan (requestKey)',
+  idempotent: true,
   schema: z.object({ planDate: isoDate }).strict(),
   async preview({ planDate }, ctx) {
     const plan = await planForDate(planDate);
@@ -183,19 +221,20 @@ export const planComplete: WriteAction<{ planDate: string }, { planId: string; p
     if (planDate > ctx.today) return blocked(`Il piano di ${day} è nel futuro: lo completo il giorno in cui si produce.`);
     return {
       kind: 'ready', title: `Completare il piano di ${day}`, confirmLabel: 'Completa piano',
-      lines: [...plan.items.map((i) => `• ${i.recipeName} · ${batches(i.batchCount)}`), 'Alla conferma scarico gli ingredienti dal magazzino e carico i prodotti finiti.'],
+      lines: [...plan.items.map((i) => `• ${i.recipeName} · ${batches(i.batchCount)}`), 'Alla conferma scarico gli ingredienti delle infornate non ancora registrate e carico i prodotti finiti.'],
       resolved: { planId: plan.id, planDate },
       state: { status: plan.status, updatedAt: plan.updatedAt, items: plan.items.map((i) => [i.recipeId, i.batchCount]) },
     };
   },
   async apply({ planId, planDate }, ctx) {
-    await production.completePlan(planId);
+    const report = await production.completePlan(planId, { requestKey: ctx.requestKey });
     const plan = await production.getPlan(planId);
     if (plan.status !== 'completed') throw new BusinessRuleError('Il piano non risulta completato: controllalo dal sito.');
-    const skipped = plan.completionReport?.skipped.length ?? 0;
+    const done = report ?? plan.completionReport;
+    const skipped = done?.skipped.length ?? 0;
     return {
       lines: [
-        `Piano di ${formatDate(planDate, ctx.today)} completato: ${plan.completionReport?.consumed.length ?? 0} ingredienti scaricati.`,
+        `Piano di ${formatDate(planDate, ctx.today)} completato: ${done?.consumed.length ?? 0} ingredienti scaricati${report?.replayed ? ' (già registrato prima: non ripetuto)' : ''}.`,
         ...(skipped > 0 ? [`${skipped} rig${skipped === 1 ? 'a non scaricata' : 'he non scaricate'} per unità non convertibile: correggile dal sito.`] : []),
       ],
     };

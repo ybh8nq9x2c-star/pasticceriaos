@@ -35,6 +35,43 @@ export async function recordMovementAction(
   return { status: 'success', message: 'Movimento registrato.' };
 }
 
+/**
+ * R4 (092) — scarto o reso di una materia prima: registro e lotti nella stessa transazione.
+ * Il messaggio dice da quali lotti è uscita la merce e quanta non aveva un lotto.
+ */
+export async function recordStockExitAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    const exit = await service.recordStockExit({
+      ingredientProductId: formField(formData, 'ingredientProductId'),
+      kind:                formField(formData, 'movementType'),
+      quantity:            formField(formData, 'quantityDelta'),
+      unit:                formField(formData, 'unit'),
+      batchId:             formField(formData, 'batchId') || undefined,
+      notes:               formField(formData, 'notes'),
+      requestKey:          formField(formData, 'requestKey') || undefined,
+    });
+    revalidatePath('/inventory');
+    revalidatePath('/inventory/movements');
+    revalidatePath('/inventory/batches');
+    const n = (v: number) => v.toLocaleString('it-IT', { maximumFractionDigits: 3 });
+    const lots = exit.lots.map((l) => `lotto ${l.lotNumber ?? 'senza numero'} (scad. ${l.expiryDate.split('-').reverse().join('/')}) ${n(l.quantity)} ${l.unit}`);
+    return {
+      status: 'success',
+      message: [
+        `${formField(formData, 'movementType') === 'return_to_supplier' ? 'Reso' : 'Scarto'} registrato: ${n(exit.quantity)} ${exit.unit}${exit.replayed ? ' (già registrato prima: non ripetuto)' : ''}.`,
+        lots.length > 0 ? `Usciti da: ${lots.join(' · ')}.` : null,
+        exit.untrackedQuantity > 0 ? `${n(exit.untrackedQuantity)} ${exit.unit} senza lotto: nel registro la quantità c'era, nei lotti no.` : null,
+        `Adesso in magazzino: ${n(exit.qtyAfter)} ${exit.unit}.`,
+      ].filter(Boolean).join(' '),
+    };
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+}
+
 export async function adjustStockAction(
   _prev: ActionState,
   formData: FormData,
@@ -131,6 +168,8 @@ export async function recordFinishedGoodsWasteAction(
       quantity: formField(formData, 'quantity'),
       reason:   formField(formData, 'reason'),
       note:     formField(formData, 'note'),
+      // 092: identità di questo scarto. Se la risposta si perde, riprovare non scarica due volte.
+      requestKey: formField(formData, 'requestKey') || undefined,
     });
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };

@@ -43,6 +43,10 @@ con check `current_organization_id()` esplicito. Inventario delle RPC che muovon
 | `begin_order_dispatch` / `record_order_dispatch` | 063 | Invio ordine: sent + `dispatch_id` stabile PRIMA dell'email; doppio submit non rispedisce |
 | `rotate_supplier_portal_token` | 063 | Unica via per ruotare il link del portale (solo owner) |
 | `record_inventory_movement` / `record_finished_goods_waste` | 059 | Unici write-path client verso i ledger |
+| `quick_produce` / `complete_production_plan` | **092** | Chiave di comando (replay, `P0270`), pezzi **ottenuti** (a banco entra l'ottenuto; il consumo resta infornate × ricetta, `consumption_basis = 'recipe'`), impronta della ricetta attesa (`P0274`). Il completamento con chiave restituisce l'esito anche al reinvio |
+| `record_stock_exit` | **092** | Scarto o reso al fornitore di materia prima: registro **e** lotti (`inventory_movement_lots`), lotto esplicito (`P0057` da indicare, `P0054` insufficiente), quota senza lotto dichiarata. `record_inventory_movement` usa la stessa attribuzione |
+| `close_counter_batch` (v3) | 072→077→**092** | Righe `{counted, waste}`: differenza sul saldo = `manual_adjustment` (né vendita né scarto), scarto ≤ contato (`P0058`), riga in `counter_counts`; saldo cambiato = `P0053` per riga |
+| `record_finished_goods_waste` | 059→**092** | Chiave di comando e controllo sotto lock: mai oltre il saldo a banco (`P0059`) |
 | `open_receipt_for_order` | 061 | Find-or-create atomico della sessione di ricevimento |
 | `rotate_pos_webhook_secret` | 062 | Ruota il segreto HMAC per-config della cassa |
 | `create_organization` | 011 | Onboarding org + membership |

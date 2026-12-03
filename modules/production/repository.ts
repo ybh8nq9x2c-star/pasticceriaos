@@ -242,16 +242,60 @@ export async function createPlanKeyed(args: {
 export async function quickProduceRpc(
   recipeId: string,
   batchCount: number,
+  opts: { requestKey?: string; actualOutput?: number; expectedFingerprint?: string } = {},
 ): Promise<{ planId: string | null; report: ReturnType<typeof toCompletionReport> }> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc('quick_produce' as never, {
     p_recipe_id: recipeId,
     p_batch_count: batchCount,
+    p_request_key: opts.requestKey ?? null,
+    p_actual_output: opts.actualOutput ?? null,
+    p_expected_fingerprint: opts.expectedFingerprint ?? null,
   } as never);
   if (error) throw mapSupabaseError(error);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const raw = data as any;
   return { planId: raw?.plan_id ? String(raw.plan_id) : null, report: toCompletionReport(raw) };
+}
+
+/** Completamento transazionale del piano (RPC complete_production_plan, 092: chiave e ottenuti). */
+export async function completePlanRpc(
+  planId: string,
+  opts: { requestKey?: string; actuals?: { recipeId: string; actualOutput: number }[] } = {},
+): Promise<ReturnType<typeof toCompletionReport>> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('complete_production_plan' as never, {
+    p_plan_id: planId,
+    p_request_key: opts.requestKey ?? null,
+    p_actuals: opts.actuals && opts.actuals.length > 0
+      ? opts.actuals.map((a) => ({ recipe_id: a.recipeId, actual_output: a.actualOutput }))
+      : null,
+  } as never);
+  if (error) throw mapSupabaseError(error);
+  return toCompletionReport(data);
+}
+
+/** Pezzi caricati a banco per infornata: la resa dichiarata, altrimenti le porzioni (come la RPC). */
+export async function getRecipeOutputPerBatch(orgId: string, recipeId: string): Promise<number | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('recipes')
+    .select('base_portions, yield_quantity')
+    .eq('id', recipeId)
+    .eq('organization_id', orgId)
+    .maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  if (!data) return null;
+  const row = data as unknown as { base_portions: number; yield_quantity: number | null };
+  return Number(row.yield_quantity ?? row.base_portions);
+}
+
+/** Impronta di dosi e resa della ricetta (RPC recipe_production_fingerprint, 092). */
+export async function recipeFingerprintRpc(recipeId: string): Promise<string | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('recipe_production_fingerprint' as never, { p_recipe_id: recipeId } as never);
+  if (error) throw mapSupabaseError(error);
+  return typeof data === 'string' ? data : null;
 }
 
 export async function patchPlan(

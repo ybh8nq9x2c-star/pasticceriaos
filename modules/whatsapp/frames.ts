@@ -50,6 +50,10 @@ export interface RecipeItem {
   /** Valore sostituito da un'autocorrezione («15, anzi 12»). */
   correctedFrom?: number;
   containerLabel?: string;
+  /** R4 — produzione fatta: pezzi DAVVERO ottenuti («92 su 100»): `amount` resta il previsto. */
+  obtained?: number | null;
+  /** R4 — banco: pezzi da scartare fra quelli contati (`amount` = contati). Assente = decide `destination`. */
+  waste?: number | null;
 }
 export interface IngredientItem {
   ingredientId: string;
@@ -71,7 +75,12 @@ export type Frame =
   | { kind: 'count'; item: IngredientItem }
   | { kind: 'waste'; target: 'ingredient'; item: IngredientItem; reason: string }
   | { kind: 'counter_waste'; item: RecipeItem; reason: 'Invenduto' | 'Danneggiato' | 'Scaduto' | 'Altro' }
-  | { kind: 'counter_close'; date: string; lines: RecipeItem[]; nothingLeft: boolean }
+  /**
+   * Banco (R4): `closing` false = sola rilevazione («sono rimaste 7 brioche»), nessuno scarto.
+   * `destination`: che cosa si fa dei pezzi contati quando la riga non lo dice ('waste' = si buttano,
+   * 'keep' = restano a banco, null = alla chiusura si chiede).
+   */
+  | { kind: 'counter_close'; date: string; lines: RecipeItem[]; nothingLeft: boolean; closing?: boolean; destination?: 'waste' | 'keep' | null }
   | { kind: 'sale'; lines: RecipeItem[] }
   | { kind: 'booking'; customer: string | null; date: string | null; time: string | null; items: RecipeItem[] }
   | { kind: 'booking_ref'; customer: string; status: 'delivered' | 'cancelled' | 'ready' | 'confirmed' }
@@ -217,6 +226,8 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
           recipeId: ref.id, recipeName: ref.name, batchCount: batches.batchCount, line: batches.line,
           requestedPieces: batches.requestedPieces, piecesPerBatch: batches.piecesPerBatch,
           correctedFrom: item.correctedFrom ?? null,
+          // Solo per la produzione fatta: i pezzi ottenuti dichiarati viaggiano con la riga.
+          ...(frame.kind === 'produced' && item.obtained !== undefined && item.obtained !== null ? { obtainedPieces: item.obtained } : {}),
         });
       }
       return frame.kind === 'plan'
@@ -320,6 +331,7 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
       return { type: 'write', frame, notes, draft: { actionId: 'counter.waste', payload: { recipeId: ref.id, name: ref.name, quantity: frame.item.amount, reason: frame.reason } } };
     }
     case 'counter_close': {
+      const closing = frame.closing !== false;
       if (frame.lines.length === 0 && !frame.nothingLeft) {
         return {
           type: 'ask', notes,
@@ -329,12 +341,32 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
       }
       for (const [index, item] of frame.lines.entries()) {
         if (item.amount === null || item.unit === 'hole' || item.unit === 'batches' || item.unit === 'container') {
-          return { type: 'ask', notes, question: `Quanti pezzi di ${recipe(item.recipeId).name} sono avanzati?`, pending: { field: 'recipe_pieces', frame, index } };
+          return { type: 'ask', notes, question: `Quanti pezzi di ${recipe(item.recipeId).name} ${closing ? 'sono avanzati' : 'hai contato'}?`, pending: { field: 'recipe_pieces', frame, index } };
         }
+      }
+      // Che cosa si fa dei pezzi contati. Una rilevazione non scarta niente; alla chiusura la
+      // destinazione serve davvero, quindi — se il messaggio non la dice — si chiede (un tocco).
+      const destination = frame.destination ?? (closing ? null : 'keep');
+      const undecided = frame.lines.some((l) => (l.waste === undefined || l.waste === null) && (l.amount ?? 0) > 0);
+      if (!frame.nothingLeft && undecided && destination === null) {
+        return {
+          type: 'ask', notes,
+          question: 'Chiusura del banco: i pezzi avanzati li butti o li conservi per domani? Se ne butti solo una parte scrivimi ad esempio «butto 2 brioche e ne conservo 5».',
+          pending: { field: 'counter_destination', frame, options: [{ label: 'Li butto', value: 'butto' }, { label: 'Li conservo', value: 'conservo' }] },
+        };
       }
       return {
         type: 'write', frame, notes,
-        draft: { actionId: 'counter.close', payload: { date: frame.date, nothingLeft: frame.nothingLeft, lines: frame.lines.map((l) => ({ recipeId: l.recipeId, name: recipe(l.recipeId).name, quantity: l.amount })) } },
+        draft: {
+          actionId: 'counter.close',
+          payload: {
+            date: frame.date, nothingLeft: frame.nothingLeft, closing,
+            lines: frame.lines.map((l) => ({
+              recipeId: l.recipeId, name: recipe(l.recipeId).name, counted: l.amount,
+              waste: l.waste ?? (destination === 'waste' ? l.amount : 0),
+            })),
+          },
+        },
       };
     }
     case 'sale': {

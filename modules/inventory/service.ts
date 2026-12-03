@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/server';
 import { AuthError, BusinessRuleError, stripRpcPrefix } from '@/lib/errors';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import * as repo from './repository';
+import type { StockExitInput } from './schemas';
 import {
   createMovementSchema,
   updateThresholdSchema,
@@ -16,6 +17,7 @@ import {
   initialStockSchema,
   createBatchSchema,
   closeCounterSchema,
+  stockExitSchema,
   type CloseCounterInput,
 } from './schemas';
 import type { InventoryLevel, InventoryMovement, LowStockAlert, IngredientBatch, ExpiringBatch,
@@ -187,7 +189,31 @@ export async function recordFinishedGoodsWaste(raw: unknown): Promise<void> {
     recipeId: input.recipeId,
     quantity: input.quantity,
     notes: `${input.reason}${input.note?.trim() ? ` — ${input.note.trim()}` : ''}`,
+    requestKey: input.requestKey,
   });
+}
+
+/**
+ * R4 (092) — scarto o reso al fornitore di una MATERIA PRIMA: il registro e i lotti
+ * scendono insieme. Prima il registro scendeva e i lotti restavano com'erano.
+ * L'esito dichiara i lotti toccati e la quota senza lotto (mai compensata).
+ */
+export async function recordStockExit(raw: unknown): Promise<repo.StockExitRow> {
+  const session = await requireSession();
+  if (session.role === 'viewer') {
+    throw new AuthError('Non hai i permessi per modificare il magazzino.');
+  }
+  const input: StockExitInput = stockExitSchema.parse(raw);
+  return repo.recordStockExitRpc({
+    ingredientProductId: input.ingredientProductId, kind: input.kind, quantity: input.quantity, unit: input.unit,
+    batchId: input.batchId, notes: input.notes || null, requestKey: input.requestKey,
+  });
+}
+
+/** R4 (092): registro contro lotti. Quantità senza lotto e lotti oltre il registro restano visibili. */
+export async function getLotCoverage(ingredientProductIds?: string[]): Promise<repo.LotCoverageRow[]> {
+  const orgId = await requireOrgId();
+  return repo.listLotCoverage(orgId, ingredientProductIds);
 }
 
 export type CounterCloseStatus = 'recorded' | 'none' | 'replayed' | 'failed';
@@ -196,6 +222,12 @@ export interface CounterCloseOutcome {
   recipeId: string;
   status: CounterCloseStatus;
   message: string | null;
+  /** 092: numeri della rilevazione registrata (null per righe fallite). */
+  counted: number | null;
+  wasted: number | null;
+  kept: number | null;
+  /** contati − registrati al momento del conteggio: rettifica di conteggio, né vendita né scarto. */
+  difference: number | null;
 }
 
 /**
@@ -219,6 +251,7 @@ export async function closeCounter(raw: unknown): Promise<CounterCloseOutcome[]>
     recipeId: r.recipeId,
     status: (known as string[]).includes(r.status) ? (r.status as CounterCloseStatus) : 'failed',
     message: r.message ? stripRpcPrefix(r.message) : null,
+    counted: r.counted, wasted: r.wasted, kept: r.kept, difference: r.difference,
   }));
 }
 
@@ -344,6 +377,12 @@ export async function recordBatch(raw: unknown): Promise<string> {
 export async function getBatchesForOrder(purchaseOrderId: string): Promise<IngredientBatch[]> {
   const orgId = await requireOrgId();
   return repo.listBatchesForOrder(orgId, purchaseOrderId);
+}
+
+/** R4 (092): lotti con residuo, per scegliere da quale lotto esce uno scarto o un reso. */
+export async function getOpenBatches(): Promise<IngredientBatch[]> {
+  const orgId = await requireOrgId();
+  return repo.listOpenBatches(orgId);
 }
 
 /** Lotti in scadenza entro N giorni (default 7) con ricette suggerite. */

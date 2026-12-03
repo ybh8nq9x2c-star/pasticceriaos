@@ -2117,9 +2117,48 @@ export interface Database {
         Args: { p_receipt_id: string; p_scan_key: string | null; p_plan: Json };
         Returns: Json;
       };
+      // 092 — completamento con chiave e pezzi ottenuti: restituisce l'esito (anche al reinvio)
       complete_production_plan: {
-        Args: { p_plan_id: string };
-        Returns: undefined;
+        Args: { p_plan_id: string; p_request_key?: string | null; p_actuals?: Json | null };
+        Returns: Json;
+      };
+      // 092 — produzione fatta: chiave, ottenuto effettivo, impronta della ricetta vista
+      quick_produce: {
+        Args: {
+          p_recipe_id: string;
+          p_batch_count: number;
+          p_plan_date?: string | null;
+          p_request_key?: string | null;
+          p_actual_output?: number | null;
+          p_expected_fingerprint?: string | null;
+        };
+        Returns: Json;
+      };
+      recipe_production_fingerprint: {
+        Args: { p_recipe_id: string };
+        Returns: string;
+      };
+      // 092 — scarto o reso di materia prima: registro e lotti nella stessa transazione
+      record_stock_exit: {
+        Args: {
+          p_ingredient_product_id: string;
+          p_kind: 'waste' | 'return_to_supplier';
+          p_quantity: number;
+          p_unit: UnitOfMeasure;
+          p_batch_id?: string | null;
+          p_notes?: string | null;
+          p_request_key?: string | null;
+        };
+        Returns: Json;
+      };
+      // 092 — righe { key, recipe_id, counted, waste, expected_balance }: contato, scartato, conservato
+      close_counter_batch: {
+        Args: { p_lines: Json; p_notes?: string | null };
+        Returns: Json;
+      };
+      record_finished_goods_waste: {
+        Args: { p_recipe_id: string; p_quantity: number; p_notes?: string | null; p_request_key?: string | null };
+        Returns: string;
       };
       create_organization: {
         Args: {

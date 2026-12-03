@@ -65,7 +65,29 @@ export const quickProduceSchema = z.object({
     .number()
     .int('Il numero di infornate deve essere intero')
     .positive('Indica almeno 1 infornata'),
+  /**
+   * 092: pezzi OTTENUTI davvero. Vuoto = la resa della ricetta. Non cambia il consumo
+   * degli ingredienti, che resta infornate × ricetta (calcolo dichiarato nell'esito).
+   */
+  actualOutput: z.preprocess(
+    (v) => (v === '' || v === null || v === undefined ? undefined : typeof v === 'string' ? Number(v.replace(',', '.')) : v),
+    z.number({ invalid_type_error: 'Ottenuto non valido' }).min(0, 'L\'ottenuto non può essere negativo').max(1_000_000, 'Ottenuto fuori range').optional(),
+  ),
+  /** 092: chiave del comando. Lo stesso invio ripetuto non consuma due volte. */
+  requestKey: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.string().uuid('Richiesta non valida').optional()),
+  /** 092: impronta di dosi e resa vista alla proposta; se la ricetta è cambiata la conferma si ferma. */
+  expectedFingerprint: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.string().max(64).optional()),
 });
+
+/** 092: completamento del piano con chiave e ottenuti per ricetta. */
+export const completePlanOptionsSchema = z.object({
+  requestKey: z.string().uuid('Richiesta non valida').optional(),
+  actuals: z.array(z.object({
+    recipeId: z.string().uuid('Ricetta non valida'),
+    actualOutput: z.number().min(0, 'L\'ottenuto non può essere negativo').max(1_000_000, 'Ottenuto fuori range'),
+  })).max(100).optional(),
+});
+export type CompletePlanOptions = z.infer<typeof completePlanOptionsSchema>;
 
 // ---------------------------------------------------------------------------
 // Settimana tipo (template settimanale di produzione)

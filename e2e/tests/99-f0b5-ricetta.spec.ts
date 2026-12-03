@@ -35,7 +35,8 @@ test('F0b-5 · costo prima, composizione e dettaglio da tastiera', async ({ page
   await expect(cost(page).getByTestId('recipe-cost-exclusions')).toContainText('manodopera, energia e altri costi non sono inclusi');
   await expect(page.getByRole('link', { name: 'Modifica ricetta' })).toHaveAttribute('href', `${recipe}/edit`);
   await expect(page.getByRole('link', { name: 'Segna prodotto (scarica magazzino)' }))
-    .toHaveAttribute('href', `/production/quick?recipe=${recipe.split('/').at(-1)}`);
+    // R4 (ADR 015): la produzione fatta si registra dentro Produzione, con la ricetta già scelta.
+    .toHaveAttribute('href', `/production?registra=1&recipe=${recipe.split('/').at(-1)}#registra`);
   await expect(composition(page).getByTestId('recipe-cost-basis')).toContainText('prezzo corrente in anagrafica');
   await expect(composition(page).getByTestId('recipe-composition-row').first()).toBeVisible();
   await expect(composition(page).locator('a[href^="/ingredients/"][href$="#prezzo"]').first()).toBeVisible();

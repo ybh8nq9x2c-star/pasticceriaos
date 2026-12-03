@@ -6,12 +6,15 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { listIngredients } from '@/modules/catalog/service';
+import { getLotCoverage, getOpenBatches } from '@/modules/inventory/service';
 import { MovementForm } from './MovementForm';
 
 export const metadata: Metadata = { title: 'Registra movimento' };
 
 export default async function MovementPage() {
-  const ingredients = await listIngredients();
+  // R4 (092): scarto e reso scelgono il lotto, e mostrano quanta merce non ne ha uno.
+  const [ingredients, lots, coverage] = await Promise.all([listIngredients(), getOpenBatches(), getLotCoverage()]);
+  const today = new Date().toISOString().slice(0, 10);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-xl mx-auto">
@@ -23,6 +26,14 @@ export default async function MovementPage() {
       </div>
       <MovementForm
         ingredients={ingredients.map((i) => ({ id: i.id, name: i.name, unit: i.unit }))}
+        lots={lots.map((l) => ({
+          id: l.id, ingredientId: l.ingredientProductId, lotNumber: l.lotNumber, expiryDate: l.expiryDate,
+          remaining: l.quantityRemaining, unit: l.unit, expired: l.expiryDate < today,
+        }))}
+        coverage={coverage.map((c) => ({
+          ingredientId: c.ingredientProductId, unit: c.unit, ledger: c.ledgerQuantity, inLots: c.lotsQuantity,
+          unattributed: c.unattributedQuantity, lotsExcess: c.lotsExcessQuantity, expired: c.expiredQuantity,
+        }))}
       />
     </div>
   );

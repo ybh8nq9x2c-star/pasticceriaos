@@ -97,3 +97,4 @@
 089_reduction_commands_count_members.sql
 090_reduction_pos_regime_sales_days.sql
 091_reduction_receiving_documents.sql
+092_reduction_production_lots_closing.sql

@@ -16,11 +16,16 @@
 //     quantità proposta (una sola lettura, 083), si salva nella bozza e si cambia
 //     solo con una revisione («Ho ricontrollato» o una correzione del conteggio).
 //     Alla ripresa, se il banco è cambiato, la riga va rivista prima di confermare.
+//   * R4 (092): tre fatti distinti per riga. «Contati» = quanti ce ne sono davvero;
+//     «Conservo» = quanti restano per domani; gli altri si scartano. Se i contati
+//     non coincidono con i registrati, la differenza è una RETTIFICA DI CONTEGGIO
+//     (né vendita né scarto) e l'esito lo dice. Un saldo negativo si vede.
 // I prodotti non selezionati restano a banco e passano come riporto a domani.
 // =============================================================================
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
+import { producedHref } from '@/lib/production-links';
 import { closeCounterAction, type CloseCounterState } from '@/modules/inventory/actions';
 import { useDeviceDraft } from '@/components/shared/useDeviceDraft';
 import { DraftResumeBanner } from '@/components/shared/DraftResume';
@@ -35,6 +40,8 @@ import {
   COUNTER_OUTCOME_COPY,
   counterCloseLines,
   counterCloseSummary,
+  counterOutcomeDetail,
+  counterRowSplit,
   initialCounterRows,
   parseCount,
   resumeCounterRows,
@@ -76,7 +83,10 @@ export function CounterCloseForm({
   const [rows, setRows] = useState<Record<string, Row>>(() => initialCounterRows(products, newRequestKey));
   /** Righe riprese da una bozza su un banco che nel frattempo è cambiato: da rivedere. */
   const [stale, setStale] = useState<string[]>([]);
-  const [outcomes, setOutcomes] = useState<Record<string, { status: CounterOutcomeStatus; message: string | null }>>({});
+  const [outcomes, setOutcomes] = useState<Record<string, {
+    status: CounterOutcomeStatus; message: string | null;
+    counted: number | null; wasted: number | null; kept: number | null; difference: number | null;
+  }>>({});
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -93,7 +103,7 @@ export function CounterCloseForm({
   useEffect(() => {
     const changed = Object.entries(rows).find(([id, r]) => {
       const p = products.find((x) => x.recipeId === id);
-      return p && r.qty !== String(Math.max(0, p.registered));
+      return p && (r.qty !== String(Math.max(0, p.registered)) || (r.keep ?? '0') !== '0');
     });
     save({ day, rows }, changed ? products.find((p) => p.recipeId === changed[0])?.name ?? null : null);
   }, [rows, day, products, save]);
@@ -142,7 +152,9 @@ export function CounterCloseForm({
       if (res.status === 'done') {
         setOutcomes((cur) => {
           const next = { ...cur };
-          for (const o of res.outcomes) next[o.recipeId] = { status: o.status, message: o.message };
+          for (const o of res.outcomes) {
+            next[o.recipeId] = { status: o.status, message: o.message, counted: o.counted, wasted: o.wasted, kept: o.kept, difference: o.difference };
+          }
           return next;
         });
         if (res.outcomes.every((o) => o.status !== 'failed')) draft.clear();
@@ -157,7 +169,7 @@ export function CounterCloseForm({
     return (
       <p className="rounded-2xl border border-border bg-surface-2 p-4 text-sm text-ink-muted" data-testid="counter-close-empty">
         Nessun prodotto registrato a banco oggi: non c&apos;è niente da chiudere. Se hai prodotto qualcosa, registra prima la{' '}
-        <Link href="/production/quick" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">produzione</Link>.
+        <Link href={producedHref()} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">produzione</Link>.
       </p>
     );
   }
@@ -191,6 +203,12 @@ export function CounterCloseForm({
           const row = rows[p.recipeId];
           const out = outcomes[p.recipeId];
           const invalid = row.include && parseCount(row.qty) === null;
+          const split = counterRowSplit(row);
+          const keepInvalid = row.include && !invalid && split === null;
+          const counted = parseCount(row.qty);
+          // La differenza è sul saldo del banco: è quello che la conferma confronta nel database.
+          const diff = row.include && counted !== null ? counted - p.balance : 0;
+          const negative = p.registered < 0 || p.balance < 0;
           const locked = done && out && out.status !== 'failed';
           return (
             <li key={p.recipeId} className="flex flex-wrap items-center gap-3 px-4 py-3" data-testid="counter-row" data-recipe={p.recipeId}>
@@ -208,6 +226,18 @@ export function CounterCloseForm({
                   Registrati <span className="font-mono text-3xl tnum [overflow-wrap:anywhere]">{p.registered}</span> pz
                   {p.openingQty !== 0 && <> (con riporto da ieri <span className="font-mono tnum">{p.openingQty}</span>)</>}
                 </p>
+                {negative && !out && (
+                  <p className="mt-1 text-xs font-semibold text-warning-strong" data-testid="counter-row-negative">
+                    Saldo negativo: sono usciti più pezzi di quelli registrati come prodotti. Seleziona la riga e scrivi quanti
+                    ne hai contati: il banco torna al contato, senza inventare vendite o scarti.
+                  </p>
+                )}
+                {diff !== 0 && !out && !negative && (
+                  <p className="mt-1 text-xs text-ink-muted" data-testid="counter-row-difference">
+                    {Math.abs(diff)} in {diff < 0 ? 'meno' : 'più'} dei registrati: lo segno come differenza di conteggio, non come
+                    vendita né come scarto.
+                  </p>
+                )}
                 {stale.includes(p.recipeId) && !out && (
                   <div className="mt-1 space-y-1" data-testid="counter-row-stale">
                     <p className="text-xs font-semibold text-warning-strong">
@@ -233,13 +263,16 @@ export function CounterCloseForm({
                     data-status={out.status}
                     className={cn('mt-0.5 text-xs font-semibold', COUNTER_OUTCOME_COPY[out.status].tone)}
                   >
-                    {COUNTER_OUTCOME_COPY[out.status].label(parseCount(row.qty) ?? 0)}
+                    {COUNTER_OUTCOME_COPY[out.status].label(out.wasted ?? split?.waste ?? 0)}
                     {out.status === 'failed' && out.message ? ` · ${out.message}` : ''}
+                    {out.status !== 'failed' && counterOutcomeDetail(out) && (
+                      <span className="block font-normal text-ink-muted" data-testid="counter-row-detail">{counterOutcomeDetail(out)}</span>
+                    )}
                   </p>
                 )}
               </div>
               <label className="flex items-center gap-2 text-xs text-ink-muted">
-                Avanzati
+                Contati
                 <input
                   value={row.qty}
                   inputMode="numeric"
@@ -256,6 +289,32 @@ export function CounterCloseForm({
                   )}
                 />
               </label>
+              <label className="flex items-center gap-2 text-xs text-ink-muted">
+                Conservo
+                <input
+                  value={row.keep ?? '0'}
+                  inputMode="numeric"
+                  disabled={!row.include || !!locked}
+                  aria-invalid={keepInvalid || undefined}
+                  aria-label={`Pezzi di ${p.name} conservati per domani`}
+                  data-testid="counter-row-keep"
+                  onChange={(e) => setRow(p.recipeId, { keep: e.target.value })}
+                  className={cn(
+                    'h-12 w-20 rounded-xl border bg-surface-2 px-3 text-right font-mono text-xl text-ink tnum',
+                    keepInvalid ? 'border-warning' : 'border-border',
+                  )}
+                />
+              </label>
+              {row.include && split && !out && (
+                <p className="basis-full text-right text-xs text-ink-muted" data-testid="counter-row-split">
+                  {split.waste} da scartare · {split.kept} restano a banco
+                </p>
+              )}
+              {keepInvalid && (
+                <p className="basis-full text-right text-xs text-warning-strong" role="alert">
+                  Non puoi conservarne più di quanti ne hai contati.
+                </p>
+              )}
             </li>
           );
         })}
@@ -265,6 +324,7 @@ export function CounterCloseForm({
         <p className="text-sm text-ink" aria-live="polite" data-testid="counter-close-summary">
           {summary.selected} prodott{summary.selected === 1 ? 'o' : 'i'} selezionat{summary.selected === 1 ? 'o' : 'i'} ·{' '}
           <span className="font-mono text-3xl tnum">{summary.pieces}</span> pezz{summary.pieces === 1 ? 'o' : 'i'} da scaricare come invenduto
+          {summary.kept > 0 && <> · <span className="font-mono tnum" data-testid="counter-close-kept">{summary.kept}</span> conservat{summary.kept === 1 ? 'o' : 'i'} per domani</>}
           {summary.invalid > 0 && <span className="text-warning-strong"> · {summary.invalid} conteggi da correggere</span>}
         </p>
         {error && (

@@ -14,6 +14,7 @@ import { recordFinishedGoodsWasteAction } from '@/modules/inventory/actions';
 import { WASTE_REASONS } from '@/modules/inventory/schemas';
 import { IDLE_STATE } from '@/lib/utils';
 import { FACT_LABELS } from '@/lib/fact-state';
+import { newRequestKey } from '@/lib/device-draft';
 
 export function RecordWasteButton({
   recipeId,
@@ -32,6 +33,8 @@ export function RecordWasteButton({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  // 092: la stessa chiave finché questo scarto non riesce (un doppio tocco o una risposta persa non scaricano due volte).
+  const [requestKey] = useState(() => newRequestKey());
 
   async function submit() {
     setPending(true);
@@ -40,6 +43,7 @@ export function RecordWasteButton({
     fd.set('recipeId', recipeId);
     fd.set('quantity', qty);
     fd.set('reason', reason);
+    fd.set('requestKey', requestKey);
     const res = await recordFinishedGoodsWasteAction(IDLE_STATE, fd);
     setPending(false);
     if (res.status === 'error') {

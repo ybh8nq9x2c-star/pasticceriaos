@@ -1070,3 +1070,92 @@ tabelle. Riportare i prezzi di riga a 4 decimali perderebbe cifre: non farlo.
 `ingredient_price_events.test.sql` e `posted_rows_identity_guards.test.sql` adattate alla regola nuova
 (date delle fatture di prova e censimento delle firme: asserzioni invariate); integrazione
 `modules/whatsapp/__integration__/13-ricevimento-documenti-r3.itest.ts`.
+
+---
+
+## 29. Migration 092 — Reduction System R4 (ADR 015): produzione con ottenuto e chiave, lotti coerenti, chiusura del banco
+
+> **STATO: NON APPLICATA IN PRODUZIONE.** Scritta e provata solo su database locali (`npm run db:local`,
+> stack e2e). Applicarla richiede un incarico e un GO espliciti, come ogni scrittura su `btxmjfjctrwlmonbnjpz`.
+> Ordine: **089 → 090 → 091 → 092 → deploy dell'app**. L'app di questo ramo chiama `quick_produce` e
+> `complete_production_plan` con chiave e ottenuti, `record_stock_exit`, `recipe_production_fingerprint` e
+> `close_counter_batch` con righe `{counted, waste}`: senza la 092 produzione fatta, scarto/reso di materia
+> prima e chiusura del banco falliscono.
+
+**092 `reduction_production_lots_closing`** — additiva sui dati (nessuna riga esistente viene riscritta), con
+questi punti da conoscere:
+
+- **tre funzioni vengono eliminate e ricreate con parametri in più in coda** (tutti con default):
+  `quick_produce(uuid, integer, date)` → `(…, p_request_key, p_actual_output, p_expected_fingerprint)`;
+  `complete_production_plan(uuid)` → `(…, p_request_key, p_actuals)`;
+  `record_finished_goods_waste(uuid, numeric, text)` → `(…, p_request_key)`. Tra `drop` e `create` la funzione
+  non esiste: la migrazione va applicata in una transazione sola (lo è, se applicata come file unico) e
+  **prima** del deploy dell'app. Le chiamate dell'app precedente (argomenti nominati, senza i nuovi) restano valide;
+- `post_production_items` (interna) passa alla v8: a banco entra l'ottenuto dichiarato, il consumo resta
+  infornate × ricetta. Senza ottenuto dichiarato il comportamento è quello di prima;
+- tabelle nuove `inventory_movement_lots` e `counter_counts` (RLS attiva, sola lettura per `authenticated`,
+  scrivono solo le RPC), vista `v_inventory_lot_coverage` (`security_invoker`);
+- **`record_inventory_movement` ora scala anche i lotti** per scarto e reso (prima scendeva solo il registro).
+  Effetto visibile dal primo scarto dopo la migrazione: le quantità dei lotti aperti diminuiscono. I movimenti
+  passati **non** vengono riattribuiti: la differenza storica fra registro e lotti resta e si legge nella vista;
+- **`record_finished_goods_waste` rifiuta uno scarto oltre il saldo a banco** (`P0059`) e `close_counter_batch`
+  rifiuta uno scarto oltre il contato (`P0058`). Chi oggi scarta più pezzi di quelli registrati riceverà un
+  errore leggibile: prima deve correggere il conteggio.
+
+**Pre-check (read-only).**
+```sql
+-- 1) le firme che la 092 sostituisce sono quelle attese
+select proname, pg_get_function_identity_arguments(oid) from pg_proc
+ where pronamespace = 'public'::regnamespace
+   and proname in ('quick_produce', 'complete_production_plan', 'record_finished_goods_waste')
+ order by 1;                                                          -- 3 righe, senza p_request_key
+-- 2) nessun oggetto nuovo esiste già
+select tablename from pg_tables where schemaname = 'public'
+   and tablename in ('inventory_movement_lots', 'counter_counts');    -- 0 righe
+select proname from pg_proc where pronamespace = 'public'::regnamespace
+   and proname in ('record_stock_exit', 'recipe_production_fingerprint', 'allocate_stock_exit'); -- 0 righe
+-- 3) la tabella delle chiavi di comando (089) c'è
+select to_regclass('public.command_keys');                            -- non nullo
+-- 4) quanto registro e lotti sono già distanti oggi (solo per conoscere il punto di partenza)
+select count(*) filter (where l.current_quantity > coalesce(b.q, 0)) as registro_oltre_i_lotti,
+       count(*) filter (where coalesce(b.q, 0) > greatest(l.current_quantity, 0)) as lotti_oltre_il_registro
+  from public.inventory_levels l
+  left join lateral (select sum(ib.quantity_remaining) q from public.ingredient_batches ib
+                      where ib.ingredient_product_id = l.ingredient_product_id
+                        and ib.is_active and ib.quantity_remaining > 0) b on true;
+-- 5) prodotti finiti con saldo negativo (compariranno nella chiusura con l'avviso)
+select count(*) from public.finished_goods_levels where current_quantity < 0;
+```
+La query 4 somma i lotti senza conversione di unità: è un ordine di grandezza. Il dato esatto, dopo la
+migrazione, è `v_inventory_lot_coverage`.
+
+**Post-check.**
+```sql
+select proname, pg_get_function_identity_arguments(oid) from pg_proc
+ where pronamespace = 'public'::regnamespace
+   and proname in ('quick_produce', 'complete_production_plan', 'record_finished_goods_waste')
+ order by 1;                                                          -- 3 righe, una per nome, con p_request_key
+select has_function_privilege('anon', 'public.record_stock_exit(uuid, text, numeric, unit_of_measure, uuid, text, uuid)', 'execute'); -- false
+select has_function_privilege('authenticated', 'public.allocate_stock_exit(uuid, uuid, uuid, numeric, unit_of_measure, uuid, boolean)', 'execute'); -- false
+select has_table_privilege('authenticated', 'public.counter_counts', 'insert');           -- false
+select has_table_privilege('authenticated', 'public.inventory_movement_lots', 'insert');  -- false
+select relrowsecurity from pg_class where oid in ('public.counter_counts'::regclass, 'public.inventory_movement_lots'::regclass); -- t, t
+select count(*) from public.counter_counts;                                               -- 0 subito dopo
+select count(*) from public.v_inventory_lot_coverage where unattributed_quantity > 0;     -- informativo
+```
+Smoke dopo il deploy: «Produzione fatta» dentro Produzione con pezzi ottenuti diversi dal previsto (a banco
+entrano gli ottenuti); `/production/quick` rinvia a Produzione; uno scarto di materia prima da
+`/inventory/movement` elenca i lotti da cui è uscito; chiusura del banco con contati e conservati su un
+prodotto di prova.
+
+**Rollback.** Prima il codice (deploy precedente), poi, solo se serve, il database. L'app precedente chiama le
+tre funzioni con gli argomenti di prima: le firme nuove li accettano, quindi il solo ritorno del codice non
+richiede nulla sul database. Le tabelle e la vista nuove possono restare. Restano attivi anche con l'app
+precedente i due controlli nuovi (`P0058`, `P0059`) e lo scarico dei lotti allo scarto: sono correzioni, non
+vanno tolte. Le righe di `counter_counts` e `inventory_movement_lots` scritte nel frattempo sono parte del
+registro: non cancellarle.
+
+**Test:** `reduction_production_lots_closing.test.sql`; `ordering_production_rpc.test.sql` e
+`fefo_expired_lots.test.sql` adattate alle firme nuove; integrazione
+`modules/whatsapp/__integration__/14-produzione-banco-lotti-r4.itest.ts`; e2e
+`e2e/tests/993-produzione-banco-r4.spec.ts`. I numeri delle corse stanno in `REDUCTION_SYSTEM_REPORT.md`.

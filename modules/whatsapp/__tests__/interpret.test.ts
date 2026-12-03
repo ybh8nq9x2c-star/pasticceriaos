@@ -55,6 +55,24 @@ describe('produzione', () => {
     expect(kinds(run('Se sabato piove forse faremo 20 crostate'))).toEqual(['ignored:hypothesis']);
   });
 
+  it('R4 · «ho sfornato 92 brioche rispetto alle 100 previste»: infornate per 100, ottenuto 92', () => {
+    for (const said of ['Ho sfornato 92 brioche rispetto alle 100 previste', 'ho sfornato 92 brioche su 100', 'ho sfornato 92 pezzi di brioche invece di 100', 'ho sfornato 5 infornate di brioche, uscite 92']) {
+      const [w] = writes(run(said));
+      expect(w.draft.actionId, said).toBe('production.quick_produce');
+      expect(w.draft.payload, said).toMatchObject({ items: [{ recipeId: 'r-brioche', batchCount: 5, obtainedPieces: 92 }] });
+    }
+    // Senza il previsto: 92 pezzi detti, infornate intere (5 da 20). L'ottenuto resta 92 (requestedPieces).
+    const [plain] = writes(run('ho sfornato 92 brioche'));
+    expect(plain.draft.payload).toMatchObject({ items: [{ recipeId: 'r-brioche', batchCount: 5, requestedPieces: 92, piecesPerBatch: 20 }] });
+    expect((plain.draft.payload as { items: Record<string, unknown>[] }).items[0]).not.toHaveProperty('obtainedPieces');
+    // Senza prodotto: si chiede il nome, non si indovina.
+    const [lost] = run('Ho sfornato 92 pezzi rispetto ai 100 previsti');
+    expect(lost).toMatchObject({ type: 'unknown', explained: true });
+    // Il piano non porta mai pezzi ottenuti.
+    const [plan] = writes(run('domani facciamo 92 brioche'));
+    expect((plan.draft.payload as { items: Record<string, unknown>[] }).items[0]).not.toHaveProperty('obtainedPieces');
+  });
+
   it('«Ho appena sfornato 24 cornetti vuoti» è produzione effettiva', () => {
     const [w] = writes(run('Ho appena sfornato 24 cornetti vuoti'));
     expect(w.draft).toMatchObject({ actionId: 'production.quick_produce', payload: { items: [{ recipeId: 'r-cornetti-vuoti', batchCount: 2 }] } });
@@ -239,7 +257,23 @@ describe('magazzino e ricevimenti', () => {
 
   it('scarto di un ingrediente e invenduto del banco', () => {
     expect(writes(run('ho buttato 2 kg di burro scaduto'))[0].draft).toMatchObject({ actionId: 'inventory.waste', payload: { quantity: 2, reason: 'Scaduto' } });
-    expect(writes(run('sono avanzate 6 brioche'))[0].draft).toMatchObject({ actionId: 'counter.waste', payload: { recipeId: 'r-brioche', quantity: 6, reason: 'Invenduto' } });
+    // Lo scarto dei finiti parte solo quando è DETTO («invendute», «buttate»).
+    expect(writes(run('6 brioche invendute'))[0].draft).toMatchObject({ actionId: 'counter.waste', payload: { recipeId: 'r-brioche', quantity: 6, reason: 'Invenduto' } });
+    expect(writes(run('ho buttato 6 brioche avanzate'))[0].draft).toMatchObject({ actionId: 'counter.waste', payload: { recipeId: 'r-brioche', quantity: 6, reason: 'Invenduto' } });
+    expect(writes(run('butto 3 brioche'))[0].draft).toMatchObject({ actionId: 'counter.waste', payload: { recipeId: 'r-brioche', quantity: 3, reason: 'Altro' } });
+  });
+
+  it('R4 · «sono avanzate 6 brioche» è la rilevazione della rimanenza: nessuno scarto implicito', () => {
+    for (const said of ['sono avanzate 6 brioche', 'Sono rimaste 6 brioche', 'restano 6 brioche', 'conservo 6 brioche']) {
+      const out = run(said);
+      expect(kinds(out), said).toEqual(['write']);
+      expect(writes(out)[0].draft, said).toEqual({
+        actionId: 'counter.close',
+        payload: { date: '2026-12-02', nothingLeft: false, closing: false, lines: [{ recipeId: 'r-brioche', name: 'Brioche', counted: 6, waste: 0 }] },
+      });
+    }
+    // Una domanda resta una lettura.
+    expect(run('quante brioche sono rimaste?')[0]).toMatchObject({ type: 'read', draft: { actionId: 'counter.remaining' } });
   });
 
   it('unità non convertibile: «3 litri di burro» chiede i kg', () => {
@@ -253,9 +287,39 @@ describe('banco e prenotazioni', () => {
     const [o] = run('chiudi il banco');
     expect(o).toMatchObject({ type: 'ask', pending: { field: 'counter_lines' } });
     if (o.type !== 'ask') return;
-    expect(answerPending(o.pending, '3 brioche e 2 crostate', CTX)).toMatchObject({
-      type: 'write', draft: { actionId: 'counter.close', payload: { lines: [{ recipeId: 'r-brioche', quantity: 3 }, { recipeId: 'r-crostata', quantity: 2 }] } },
+    // R4: gli avanzi detti sono i CONTATI. Che cosa farne alla chiusura si chiede, non si presume.
+    const lines = answerPending(o.pending, '3 brioche e 2 crostate', CTX);
+    expect(lines).toMatchObject({ type: 'ask', pending: { field: 'counter_destination', options: [{ value: 'butto' }, { value: 'conservo' }] } });
+    if (lines?.type !== 'ask') return;
+    expect(answerPending(lines.pending, 'butto', CTX)).toMatchObject({
+      type: 'write', draft: { actionId: 'counter.close', payload: { closing: true, lines: [{ recipeId: 'r-brioche', counted: 3, waste: 3 }, { recipeId: 'r-crostata', counted: 2, waste: 2 }] } },
     });
+    expect(answerPending(lines.pending, 'conservo', CTX)).toMatchObject({
+      type: 'write', draft: { actionId: 'counter.close', payload: { closing: true, lines: [{ recipeId: 'r-brioche', counted: 3, waste: 0 }, { recipeId: 'r-crostata', counted: 2, waste: 0 }] } },
+    });
+    // Una risposta che non dice la destinazione non riempie il campo.
+    expect(answerPending(lines.pending, 'boh', CTX)).toBeNull();
+  });
+
+  it('R4 · chiusura con la destinazione detta: nessuna domanda in più', () => {
+    expect(writes(run('chiudi il banco: butto 3 brioche'))[0].draft).toMatchObject({ actionId: 'counter.close', payload: { closing: true, lines: [{ recipeId: 'r-brioche', counted: 3, waste: 3 }] } });
+    expect(writes(run('chiudi il banco, conservo 3 brioche per domani'))[0].draft).toMatchObject({ actionId: 'counter.close', payload: { closing: true, lines: [{ recipeId: 'r-brioche', counted: 3, waste: 0 }] } });
+    expect(writes(run('chiudi il banco, niente avanzi'))[0].draft).toMatchObject({ actionId: 'counter.close', payload: { nothingLeft: true, lines: [] } });
+  });
+
+  it('R4 · «butto 2 brioche e ne conservo 5»: contati 7, scartati 2, una sola rilevazione', () => {
+    for (const said of ['Butto 2 brioche e ne conservo 5', 'butto 2 brioche e conservo 5', 'brioche: 2 le butto, 5 le tengo', 'sono rimaste 7 brioche, ne butto 2 e ne conservo 5']) {
+      const out = run(said);
+      expect(kinds(out), said).toEqual(['write']);
+      expect(writes(out)[0].draft, said).toEqual({
+        actionId: 'counter.close',
+        payload: { date: '2026-12-02', nothingLeft: false, closing: false, lines: [{ recipeId: 'r-brioche', name: 'Brioche', counted: 7, waste: 2 }] },
+      });
+    }
+    // Totale detto che non torna con le due parti: si dice, non si sceglie un numero.
+    const [odd] = run('sono rimaste 9 brioche, ne butto 2 e ne conservo 5');
+    expect(odd).toMatchObject({ type: 'unknown', explained: true });
+    expect(odd.type === 'unknown' && odd.said).toContain('I conti non tornano');
   });
 
   it('vendita al banco', () => {

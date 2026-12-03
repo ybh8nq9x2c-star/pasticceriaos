@@ -130,7 +130,28 @@ export const recordFinishedGoodsWasteSchema = z.object({
     .pipe(z.number().positive('La quantità deve essere maggiore di 0').max(100_000, 'Quantità fuori range')),
   reason: z.enum(WASTE_REASONS),
   note: z.string().trim().max(300).optional().or(z.literal('')),
+  /** 092: chiave del comando. Lo stesso scarto ripetuto non si registra due volte. */
+  requestKey: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.string().uuid('Richiesta non valida').optional()),
 });
+
+/**
+ * 092 — uscita di una materia prima (scarto o reso al fornitore): registro e lotti
+ * nella stessa transazione. `batchId` = il lotto che esce; senza, la RPC attribuisce
+ * per scadenza (scarto) o chiede il lotto se ce n'è più d'uno aperto (reso).
+ */
+export const stockExitSchema = z.object({
+  ingredientProductId: z.string().uuid('ID ingrediente non valido'),
+  kind: z.enum(['waste', 'return_to_supplier']),
+  quantity: z
+    .union([z.string(), z.number()])
+    .transform((v) => (typeof v === 'number' ? v : parseFloat(v.replace(',', '.'))))
+    .pipe(z.number().positive('La quantità deve essere maggiore di 0').max(1_000_000, 'Quantità fuori range')),
+  unit: z.enum(UNITS),
+  batchId: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.string().uuid('Lotto non valido').optional()),
+  notes: z.string().trim().max(500).optional().or(z.literal('')),
+  requestKey: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.string().uuid('Richiesta non valida').optional()),
+});
+export type StockExitInput = z.infer<typeof stockExitSchema>;
 
 /**
  * V7 — chiusura banco multi-prodotto (072). Una riga per prodotto incluso:
@@ -143,13 +164,20 @@ export const closeCounterSchema = z.object({
       z.object({
         key: z.string().uuid('Riga non valida'),
         recipeId: z.string().uuid('Prodotto non valido'),
-        quantity: z
+        // 092: pezzi CONTATI a banco (rilevazione) e pezzi da SCARTARE fra quelli contati.
+        // Conservati = contati − scartati. La differenza fra contati e registrati è una
+        // rettifica di conteggio che la RPC registra a parte: né vendita né scarto.
+        counted: z
           .union([z.string(), z.number()])
           .transform((v) => (typeof v === 'number' ? v : parseFloat(v.replace(',', '.'))))
-          .pipe(z.number().min(0, 'Gli avanzati non possono essere negativi').max(100_000, 'Quantità fuori range')),
+          .pipe(z.number().min(0, 'I contati non possono essere negativi').max(100_000, 'Quantità fuori range')),
+        waste: z
+          .union([z.string(), z.number()])
+          .transform((v) => (typeof v === 'number' ? v : parseFloat(v.replace(',', '.'))))
+          .pipe(z.number().min(0, 'Gli scartati non possono essere negativi').max(100_000, 'Quantità fuori range')),
         // P5 (077): saldo del banco che chi ha contato aveva davanti; la RPC lo confronta sotto lock.
         expectedBalance: z.number().finite('Saldo non valido'),
-      }),
+      }).refine((l) => l.waste <= l.counted, { message: 'Non puoi scartare più pezzi di quelli contati', path: ['waste'] }),
     )
     .min(1, 'Seleziona almeno un prodotto')
     .max(200, 'Troppi prodotti in una chiusura'),

@@ -12,6 +12,7 @@
 
 import { useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
+import { producedHref } from '@/lib/production-links';
 import { Minus } from 'lucide-react';
 import { recordSaleAction, type RecordSaleState } from '@/modules/sales/actions';
 import { newRequestKey } from '@/lib/device-draft';
@@ -76,7 +77,7 @@ export function QuickSale({ products, canWrite, compact = false }: { products: Q
       ) : products.length === 0 ? (
         <p className="rounded-2xl border border-border bg-surface-2 p-4 text-sm text-ink-muted">
           Nessun prodotto a banco registrato oggi. Registra la produzione (piano o{' '}
-          <Link href="/production/quick" className="font-semibold text-primary hover:underline">produzione rapida</Link>) o usa la{' '}
+          <Link href={producedHref()} className="font-semibold text-primary hover:underline">produzione fatta</Link>) o usa la{' '}
           <Link href="/sales/new" className="font-semibold text-primary hover:underline">vendita manuale</Link>.
         </p>
       ) : (

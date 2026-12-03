@@ -5,21 +5,32 @@
 // Movimento manuale di magazzino MATERIE PRIME. Gli ingredienti arrivano dal
 // SERVER via props (P0-1). Per l'invenduto dei PRODOTTI FINITI c'è il flusso
 // dedicato sulla dashboard (dominio separato: mai mischiare i due ledger).
+// R4 (092): scarto e reso al fornitore passano da `record_stock_exit`: registro e
+// lotti nella stessa transazione. Si sceglie il lotto (o lo sceglie la scadenza),
+// e la merce che nel registro c'è ma nei lotti no resta dichiarata.
 // =============================================================================
 
 import { useEffect, useState, useActionState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { IDLE_STATE } from '@/lib/utils';
-import { recordMovementAction } from '@/modules/inventory/actions';
+import { recordMovementAction, recordStockExitAction } from '@/modules/inventory/actions';
+import { newRequestKey } from '@/lib/device-draft';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { HelpInlineHint } from '@/components/help/HelpInlineHint';
 
 export interface IngredientOption { id: string; name: string; unit: string }
+export interface LotOption { id: string; ingredientId: string; lotNumber: string | null; expiryDate: string; remaining: number; unit: string; expired: boolean }
+export interface CoverageOption { ingredientId: string; unit: string; ledger: number; inLots: number; unattributed: number; lotsExcess: number; expired: number }
+
+const EXIT_TYPES = ['waste', 'return_to_supplier'];
+const n = (v: number) => v.toLocaleString('it-IT', { maximumFractionDigits: 3 });
+const day = (iso: string) => iso.split('-').reverse().join('/');
 
 const MOVEMENT_TYPES = [
   { value: 'purchase_receipt', label: 'Acquisto ricevuto' },
   { value: 'waste',             label: 'Scarico / Scarto' },
+  { value: 'return_to_supplier', label: 'Reso al fornitore' },
   { value: 'manual_adjustment', label: 'Rettifica manuale' },
   { value: 'initial_stock',     label: 'Stock iniziale' },
 ] as const;
@@ -27,22 +38,45 @@ const MOVEMENT_TYPES = [
 const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 
-export function MovementForm({ ingredients }: { ingredients: IngredientOption[] }) {
+export function MovementForm({ ingredients, lots = [], coverage = [] }: { ingredients: IngredientOption[]; lots?: LotOption[]; coverage?: CoverageOption[] }) {
   const router = useRouter();
   const [movType, setMovType] = useState('purchase_receipt');
+  const [ingredientId, setIngredientId] = useState('');
   const [state, formAction] = useActionState(recordMovementAction, IDLE_STATE);
+  const [exitState, exitAction] = useActionState(recordStockExitAction, IDLE_STATE);
+  // Identità di questa uscita: resta la stessa finché non riesce, poi se ne prende una nuova.
+  const [requestKey, setRequestKey] = useState(() => newRequestKey());
+  const isExit = EXIT_TYPES.includes(movType);
+  const ownLots = lots.filter((l) => l.ingredientId === ingredientId);
+  const cover = coverage.find((c) => c.ingredientId === ingredientId) ?? null;
+  const mustPickLot = movType === 'return_to_supplier' && ownLots.length > 1;
 
   useEffect(() => {
     if (state.status === 'success') router.push('/inventory');
   }, [state, router]);
+  useEffect(() => {
+    if (exitState.status === 'success') { setRequestKey(newRequestKey()); router.refresh(); }
+  }, [exitState, router]);
 
   return (
-    <form action={formAction} className="space-y-6">
-      {state.status === 'error' && (
+    <form action={isExit ? exitAction : formAction} className="space-y-6">
+      {!isExit && state.status === 'error' && (
         <div className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
           {state.error}
         </div>
       )}
+      {isExit && exitState.status === 'error' && (
+        <div role="alert" data-testid="stock-exit-error" className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
+          {exitState.error}
+        </div>
+      )}
+      {isExit && exitState.status === 'success' && (
+        <div role="status" data-testid="stock-exit-outcome" className="rounded-xl bg-success-light border border-success-soft p-3 text-sm text-success-strong">
+          {exitState.message}{' '}
+          <Link href="/inventory" className="font-semibold underline">Torna al magazzino</Link>
+        </div>
+      )}
+      {isExit && <input type="hidden" name="requestKey" value={requestKey} />}
 
       <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
         <div>
@@ -72,7 +106,14 @@ export function MovementForm({ ingredients }: { ingredients: IngredientOption[] 
           <label htmlFor="movement-ingredientProductId" className={labelClass}>
             Ingrediente <span className="text-danger">*</span>
           </label>
-          <select id="movement-ingredientProductId" name="ingredientProductId" required className={fieldClass}>
+          <select
+            id="movement-ingredientProductId"
+            name="ingredientProductId"
+            required
+            value={ingredientId}
+            onChange={(e) => setIngredientId(e.target.value)}
+            className={fieldClass}
+          >
             <option value="">Seleziona ingrediente…</option>
             {ingredients.map((i) => (
               <option key={i.id} value={i.id}>
@@ -81,6 +122,39 @@ export function MovementForm({ ingredients }: { ingredients: IngredientOption[] 
             ))}
           </select>
         </div>
+
+        {isExit && ingredientId && (
+          <div data-testid="stock-exit-lots">
+            <label htmlFor="movement-batchId" className={labelClass}>
+              Lotto {mustPickLot ? <span className="text-danger">*</span> : <span className="text-ink-muted font-normal text-xs"> (opz.)</span>}
+            </label>
+            {ownLots.length === 0 ? (
+              <p className="text-sm text-ink-muted" data-testid="stock-exit-no-lots">
+                Nessun lotto con residuo per questo ingrediente: l’uscita resta nel registro come quantità senza lotto.
+              </p>
+            ) : (
+              <select id="movement-batchId" name="batchId" required={mustPickLot} defaultValue="" key={`${ingredientId}-${movType}`} className={fieldClass}>
+                <option value="">{mustPickLot ? 'Scegli il lotto da rendere…' : 'Scelgo io: prima il lotto che scade prima'}</option>
+                {ownLots.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.lotNumber ?? 'Senza numero'} · scade il {day(l.expiryDate)}{l.expired ? ' (SCADUTO)' : ''} · restano {n(l.remaining)} {l.unit}
+                  </option>
+                ))}
+              </select>
+            )}
+            {cover && (cover.unattributed > 0 || cover.lotsExcess > 0 || cover.expired > 0) && (
+              <p className="mt-1.5 text-xs text-warning-strong" data-testid="stock-exit-coverage">
+                In magazzino {n(cover.ledger)} {cover.unit}, nei lotti {n(cover.inLots)} {cover.unit}.
+                {cover.unattributed > 0 && <> {n(cover.unattributed)} {cover.unit} non hanno un lotto.</>}
+                {cover.lotsExcess > 0 && <> I lotti superano il registro di {n(cover.lotsExcess)} {cover.unit}: va ricontato.</>}
+                {cover.expired > 0 && <> {n(cover.expired)} {cover.unit} sono in lotti scaduti.</>}
+              </p>
+            )}
+            {mustPickLot && (
+              <p className="mt-1.5 text-xs text-ink-muted">Un reso riguarda una consegna precisa: con più lotti aperti va indicato quale.</p>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-4">
           <div>
@@ -92,6 +166,7 @@ export function MovementForm({ ingredients }: { ingredients: IngredientOption[] 
               name="quantityDelta"
               type="number"
               step="0.001"
+              min={isExit ? '0.001' : undefined}
               required
               placeholder="0.00"
               className={`${fieldClass} font-mono`}
@@ -140,7 +215,7 @@ export function MovementForm({ ingredients }: { ingredients: IngredientOption[] 
           pendingLabel="Registrazione…"
           className="flex-1 py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
         >
-          Registra movimento
+          {movType === 'return_to_supplier' ? 'Registra reso' : movType === 'waste' ? 'Registra scarto' : 'Registra movimento'}
         </SubmitButton>
       </div>
     </form>

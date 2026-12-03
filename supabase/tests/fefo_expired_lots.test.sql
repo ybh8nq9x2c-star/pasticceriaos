@@ -63,7 +63,7 @@ declare
   v_scad numeric; v_oggi numeric; v_dopo numeric; v_bscad numeric; n int;
 begin
   v_report := public.complete_production_plan('7b000000-0000-0000-0000-0000000009d1');
-  assert (v_report ->> 'version')::int = 7, 'V5-1: esito versione 7 atteso, trovato ' || coalesce(v_report ->> 'version', 'null');
+  assert (v_report ->> 'version')::int = 8, 'V5-1: esito versione 8 atteso (092: la v7 più ottenuto e base del consumo), trovato ' || coalesce(v_report ->> 'version', 'null');
 
   -- 1) farina 300 g: SCADUTO intatto, OGGI 100→0, DOPO 1000→800
   select quantity_remaining into v_scad from ingredient_batches where id = '7b000000-0000-0000-0000-00000000b0e1';
@@ -99,7 +99,7 @@ begin
   -- 3) quick_produce: stessa regola, due rapide oggi → entrambe a esito (T5)
   v_q := public.quick_produce('7b000000-0000-0000-0000-0000000007e1', 1, null);
   v_q2 := public.quick_produce('7b000000-0000-0000-0000-0000000007e1', 1, null);
-  assert (v_q ->> 'version')::int = 7 and (v_q2 ->> 'version')::int = 7, 'V5-3: rapide con esito versione 7';
+  assert (v_q ->> 'version')::int = 8 and (v_q2 ->> 'version')::int = 8, 'V5-3: rapide con esito versione 8';
   select quantity_remaining into v_scad from ingredient_batches where id = '7b000000-0000-0000-0000-00000000b0e1';
   select quantity_remaining into v_dopo from ingredient_batches where id = '7b000000-0000-0000-0000-00000000b0e3';
   assert v_scad = 500, 'V5-3: la rapida non tocca il lotto scaduto, residuo ' || v_scad;

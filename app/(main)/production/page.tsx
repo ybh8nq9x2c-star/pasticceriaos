@@ -1,11 +1,17 @@
 // =============================================================================
 // app/(main)/production/page.tsx
 // Lista piani di produzione — Server Component.
+// R4 (ADR 015): qui si registra anche la produzione già fatta (sezione #registra,
+// ?registra=1&recipe=…). È l'unico ingresso: «Scarica per ricetta» è ritirata e
+// /production/quick porta qui conservando la ricetta.
 // =============================================================================
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { listPlans } from '@/modules/production/service';
+import { getProducedProposal, listPlans } from '@/modules/production/service';
+import { listRecipes, getRecipe } from '@/modules/catalog/service';
+import { QuickProduceForm, type SelectedRecipe } from '@/components/production/QuickProduceForm';
+import { producedHref } from '@/lib/production-links';
 import { isPendingConfirmation } from '@/modules/production/status';
 import type { PlanStatus } from '@/modules/production/types';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -35,8 +41,33 @@ function formatDate(iso: string) {
   });
 }
 
-export default async function ProductionPage() {
+export const dynamic = 'force-dynamic';
+
+export default async function ProductionPage(props: { searchParams: Promise<{ registra?: string; recipe?: string }> }) {
+  const searchParams = await props.searchParams;
+  const registering = searchParams.registra === '1' || !!searchParams.recipe;
   const plans = await listPlans();
+
+  // Sezione «Registra una produzione fatta»: ricette attive e, se scelta, la ricetta con
+  // dosi, pezzi per infornata e impronta (la conferma la confronta in transazione).
+  const recipes = registering ? await listRecipes() : [];
+  let selected: SelectedRecipe | null = null;
+  if (registering && searchParams.recipe) {
+    try {
+      const [r, proposal] = await Promise.all([getRecipe(searchParams.recipe), getProducedProposal(searchParams.recipe)]);
+      selected = {
+        id: r.id,
+        name: r.name,
+        basePortions: r.basePortions,
+        outputPerBatch: proposal.outputPerBatch ?? r.basePortions,
+        fingerprint: proposal.fingerprint,
+        ingredients: r.ingredients.map((i) => ({ name: i.ingredientName, quantity: i.quantity, unit: i.unit })),
+      };
+    } catch {
+      // ricetta inesistente o di un'altra organizzazione (RLS): nessuna selezione
+      selected = null;
+    }
+  }
   const pendingCount = plans.filter((p) => isPendingConfirmation(p.planDate, p.status)).length;
 
   return (
@@ -46,6 +77,14 @@ export default async function ProductionPage() {
         subtitle={`${plans.length} piano/i`}
         action={
           <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+            <Link
+              href={producedHref()}
+              scroll={false}
+              data-testid="produced-open"
+              className="px-4 py-2.5 bg-surface-2 text-ink border border-border rounded-xl text-sm font-semibold hover:bg-surface-offset transition-colors text-center whitespace-nowrap"
+            >
+              Registra produzione fatta
+            </Link>
             <Link
               href="/production/template"
               className="px-4 py-2.5 bg-surface-2 text-ink border border-border rounded-xl text-sm font-semibold hover:bg-surface-offset transition-colors text-center whitespace-nowrap"
@@ -61,6 +100,15 @@ export default async function ProductionPage() {
           </div>
         }
       />
+
+      {registering && (
+        <div className="mb-5">
+          <QuickProduceForm
+            recipes={recipes.map((r) => ({ id: r.id, name: r.name, basePortions: r.basePortions }))}
+            selected={selected}
+          />
+        </div>
+      )}
 
       {/* Promemoria SOFT: piani passati non chiusi (stato derivato, niente auto-completamento). */}
       {pendingCount > 0 && (

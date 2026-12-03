@@ -93,7 +93,9 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
       ] },
       { kind: 'ifthen', pairs: [
         { label: 'Le infornate reali sono diverse dal piano → correggi le quantità nel piano, poi conferma' },
-        { label: 'Hai prodotto qualcosa fuori piano → usa "Produzione veloce"' },
+        { label: 'Hai già sfornato, anche fuori piano → "Registra produzione fatta" dentro Produzione: scrivi i pezzi OTTENUTI, anche se diversi dal previsto' },
+        { label: 'Ne sono usciti meno del previsto (92 invece di 100) → a banco entrano i 92; gli ingredienti scendono per le infornate intere, come da ricetta' },
+        { label: 'Hai premuto due volte o la pagina si è bloccata → riprova: la stessa produzione non viene registrata due volte' },
         { label: 'Un ingrediente ha unità strana e viene saltato → controlla di non aver saltato un ricevimento' },
       ] },
       { kind: 'never', lines: [
@@ -304,6 +306,8 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
       { kind: 'system', lines: [
         'Materie prime: entrano con la ricezione, escono con la produzione.',
         'Prodotti finiti: entrano con la produzione confermata, escono con la vendita.',
+        'Scarto e reso al fornitore di una materia prima scalano anche i lotti: lo scarto prende prima quelli scaduti; per il reso, se i lotti aperti sono più di uno, scegli tu quale.',
+        'Se il registro ha più merce di quella presente nei lotti, la differenza è mostrata come "senza lotto": non viene aggiustata da sola.',
       ] },
       { kind: 'never', lines: [
         'Non cercare di scrivere la giacenza direttamente: si corregge sempre con una rettifica tracciata.',
@@ -361,12 +365,13 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
     blocks: [
       { kind: 'ifthen', pairs: [
         { label: 'Produzione da confermare → confermala col riepilogo' },
-        { label: 'Invenduto sul banco → "Registra invenduto" (quantità già pronta)' },
+        { label: 'Banco a fine giornata → "Chiudi il banco": scrivi quanti pezzi hai CONTATO e quanti ne CONSERVI per domani; gli altri escono come invenduto' },
+        { label: 'Contati diversi dai registrati → la differenza resta una differenza di conteggio: non diventa una vendita né uno scarto' },
         { label: 'Ricevimenti ancora aperti → chiudili' },
         { label: 'Cassa con problemi → collega i prodotti o riprova gli scontrini falliti' },
       ] },
       { kind: 'ifthen', pairs: [
-        { label: 'Rimanenza NEGATIVA → hai venduto più del prodotto registrato: manca una produzione veloce o un prodotto è collegato alla ricetta sbagliata' },
+        { label: 'Rimanenza NEGATIVA → hai venduto più del prodotto registrato: manca una "Registra produzione fatta" (dentro Produzione) o un prodotto è collegato alla ricetta sbagliata. Nella chiusura la riga compare con l\'avviso' },
       ] },
       { kind: 'links', pairs: [
         { label: 'Vendite e cassa', href: '/help/vendite' },

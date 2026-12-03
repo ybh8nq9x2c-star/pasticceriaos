@@ -2,6 +2,10 @@
 // lib/counter-close.ts — V7 chiusura banco multi-prodotto (puro, testato).
 // Conteggio scritto → numero, riepilogo prima della conferma, lessico
 // dell'esito per riga (tavola Invenduto-telefono).
+// R4 (092): tre fatti distinti per riga. CONTATI (`qty`) = quanti ce ne sono
+// davvero; CONSERVATI (`keep`) = quanti restano per domani; SCARTATI = contati −
+// conservati. La differenza fra contati e registrati è una rettifica di conteggio
+// (né vendita né scarto) che la RPC registra a parte.
 // =============================================================================
 
 import { FACT_LABELS } from '@/lib/fact-state';
@@ -15,22 +19,61 @@ export function parseCount(raw: string): number | null {
   return Number(t);
 }
 
+/** Conservati scritti → numero. Vuoto o assente = 0 (tutto scartato, come prima della 092). */
+export function parseKeep(raw: string | undefined): number | null {
+  if (raw === undefined || raw.trim() === '') return 0;
+  return parseCount(raw);
+}
+
+/** Contati, conservati e scartati di una riga; null se un numero non è valido o si conserva più del contato. */
+export function counterRowSplit(row: { qty: string; keep?: string }): { counted: number; kept: number; waste: number } | null {
+  const counted = parseCount(row.qty);
+  const kept = parseKeep(row.keep);
+  if (counted === null || kept === null || kept > counted) return null;
+  return { counted, kept, waste: counted - kept };
+}
+
+/** `pieces` = pezzi da SCARTARE (contati − conservati); `kept` = pezzi che restano a banco. */
 export function counterCloseSummary(
   products: ReadonlyArray<{ recipeId: string }>,
-  rows: Record<string, { include: boolean; qty: string }>,
-): { selected: number; pieces: number; invalid: number } {
+  rows: Record<string, { include: boolean; qty: string; keep?: string }>,
+): { selected: number; pieces: number; kept: number; invalid: number } {
   let selected = 0;
   let pieces = 0;
+  let kept = 0;
   let invalid = 0;
   for (const p of products) {
     const r = rows[p.recipeId];
     if (!r?.include) continue;
     selected++;
-    const n = parseCount(r.qty);
-    if (n === null) invalid++;
-    else pieces += n;
+    const split = counterRowSplit(r);
+    if (split === null) invalid++;
+    else {
+      pieces += split.waste;
+      kept += split.kept;
+    }
   }
-  return { selected, pieces, invalid };
+  return { selected, pieces, kept, invalid };
+}
+
+/** Numeri dell'esito di una riga registrata (092). */
+export interface CounterOutcomeNumbers {
+  counted: number | null;
+  wasted: number | null;
+  kept: number | null;
+  /** contati − registrati al momento del conteggio. */
+  difference: number | null;
+}
+
+/** «2 scartati · 5 conservati · 3 in meno dei registrati (rettifica di conteggio)». */
+export function counterOutcomeDetail(o: CounterOutcomeNumbers): string | null {
+  if (o.counted === null || o.wasted === null || o.kept === null) return null;
+  const parts = [`contati ${o.counted}`, `${o.wasted} scartat${o.wasted === 1 ? 'o' : 'i'}`, `${o.kept} conservat${o.kept === 1 ? 'o' : 'i'}`];
+  if (o.difference !== null && o.difference !== 0) {
+    const n = Math.abs(o.difference);
+    parts.push(`${n} in ${o.difference < 0 ? 'meno' : 'più'} dei registrati: rettifica di conteggio, non vendita né scarto`);
+  }
+  return parts.join(' · ');
 }
 
 export const COUNTER_OUTCOME_COPY: Record<CounterOutcomeStatus, { label: (qty: number) => string; tone: string }> = {
@@ -45,7 +88,10 @@ export const COUNTER_OUTCOME_COPY: Record<CounterOutcomeStatus, { label: (qty: n
 /** Riga del form: il conteggio porta con sé il saldo su cui è stato proposto o rivisto. */
 export interface CounterRow {
   include: boolean;
+  /** Pezzi CONTATI. */
   qty: string;
+  /** Pezzi CONSERVATI per domani (092). Assente o vuoto = 0. */
+  keep?: string;
   key: string;
   /** Saldo atteso (077) letto con la quantità proposta (083) o adottato alla revisione. */
   balance?: number;
@@ -66,7 +112,7 @@ export function initialCounterRows(
 ): Record<string, CounterRow> {
   const out: Record<string, CounterRow> = {};
   for (const p of products) {
-    out[p.recipeId] = { include: p.registered > 0, qty: String(Math.max(0, p.registered)), key: newKey(), balance: p.balance };
+    out[p.recipeId] = { include: p.registered > 0, qty: String(Math.max(0, p.registered)), keep: '0', key: newKey(), balance: p.balance };
   }
   return out;
 }
@@ -105,11 +151,15 @@ export function counterCloseLines(
   ids: ReadonlyArray<string>,
   rows: Record<string, CounterRow>,
   stale: ReadonlyArray<string>,
-): { ok: true; lines: { key: string; recipeId: string; quantity: number; expectedBalance: number }[] } | { ok: false; needReview: string[] } {
+): { ok: true; lines: { key: string; recipeId: string; counted: number; waste: number; expectedBalance: number }[] } | { ok: false; needReview: string[] } {
   const needReview = ids.filter((id) => stale.includes(id) || rows[id]?.balance === undefined);
   if (needReview.length > 0) return { ok: false, needReview };
   return {
     ok: true,
-    lines: ids.map((id) => ({ key: rows[id].key, recipeId: id, quantity: parseCount(rows[id].qty) ?? -1, expectedBalance: rows[id].balance! })),
+    lines: ids.map((id) => {
+      // Riga non valida: valori che la validazione del servizio rifiuta (mai un invio «aggiustato»).
+      const split = counterRowSplit(rows[id]) ?? { counted: -1, waste: -1 };
+      return { key: rows[id].key, recipeId: id, counted: split.counted, waste: split.waste, expectedBalance: rows[id].balance! };
+    }),
   };
 }

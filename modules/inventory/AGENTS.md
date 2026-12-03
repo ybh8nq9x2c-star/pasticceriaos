@@ -139,6 +139,16 @@ Per modifiche ai write-path, esercita anche `e2e/tests/40-faseD-ricezione.spec.t
   manda solo le fallite **con la stessa chiave** (nessun doppione). La RPC singola `record_finished_goods_waste` (059)
   resta per il gesto puntuale da Oggi. UI: `/banco/chiusura` (`components/banco/CounterCloseForm.tsx`, bozza su
   dispositivo `counter-close`), logica pura `lib/counter-close.ts`.
+- **092 — contati, scartati, conservati.** Le righe della chiusura portano `{counted, waste}` (`closeCounterSchema`):
+  la differenza fra contato e saldo è una rettifica di conteggio (`manual_adjustment`, mai vendita né scarto), lo
+  scarto non supera il contato (`P0058`), i conservati restano a banco. L'esito per riga porta
+  `counted/wasted/kept/difference`; `lib/counter-close.ts` (`counterRowSplit`, `counterOutcomeDetail`) è la logica
+  pura. La pagina mostra anche i saldi negativi, non selezionati. `recordFinishedGoodsWaste` passa la chiave e non
+  supera il saldo a banco (`P0059`).
+- **092 — uscite di materia prima con i lotti.** Scarto e reso al fornitore passano da `service.recordStockExit`
+  (`stockExitSchema` → RPC `record_stock_exit`, chiave obbligata dal form): registro e lotti nella stessa
+  transazione, esito con i lotti toccati e la quota «senza lotto». `service.getOpenBatches()` e
+  `getLotCoverage()` alimentano `/inventory/movement`. Non compensare mai la differenza registro/lotti: si mostra.
 - **«Contati oggi» = rettifiche del giorno** (ora di Roma, `answer.romeDayStartIso(romeToday(now))`):
   materie prime = `inventory_movements` `manual_adjustment` di oggi; banco = `finished_goods_movements`
   `manual_adjustment` + `waste` con `request_key` (chiusura banco). `service.listTodayCounts('materia' | 'banco')`.

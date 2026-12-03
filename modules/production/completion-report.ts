@@ -45,8 +45,21 @@ export function toCompletionReport(raw: any): PlanCompletionReport | null {
       recipeName: String(o.recipe_name ?? ''),
       quantity: Number(o.quantity ?? 0),
       ingredientsComplete: o.ingredients_complete !== false,
+      expectedQuantity: o.expected_quantity === undefined || o.expected_quantity === null ? null : Number(o.expected_quantity),
+      yieldSource: o.yield_source === 'declared' ? 'declared' : 'recipe',
+      batches: o.batches === undefined || o.batches === null ? null : Number(o.batches),
     })),
+    consumptionBasis: 'recipe',
+    replayed: raw.replayed === true,
   };
+}
+
+/** 092: «ottenuti 92 su 100 previsti» per le sole ricette con resa dichiarata diversa. */
+export function yieldDifferences(report: PlanCompletionReport | null): { recipeName: string; obtained: number; expected: number }[] {
+  if (!report) return [];
+  return report.output
+    .filter((o) => o.yieldSource === 'declared' && o.expectedQuantity !== null && o.expectedQuantity !== o.quantity)
+    .map((o) => ({ recipeName: o.recipeName, obtained: o.quantity, expected: o.expectedQuantity! }));
 }
 
 /** V5 (T5): l'esito della rapida dice cosa è cambiato, non solo «fatto». */
@@ -58,6 +71,10 @@ export function quickProduceSummary(report: PlanCompletionReport | null): string
     `Scarico registrato: ${report.consumed.length} ingredient${report.consumed.length === 1 ? 'e scalato' : 'i scalati'}`,
     `${pieces} pz a banco`,
   ];
+  for (const d of yieldDifferences(report)) {
+    parts.push(`ottenuti ${d.obtained} su ${d.expected} previsti (ingredienti scalati per le infornate intere, come da ricetta)`);
+  }
+  if (report.replayed) parts.push('già registrato prima: non ripetuto');
   if (report.skipped.length > 0) parts.push(`${report.skipped.length} rig${report.skipped.length === 1 ? 'a non scaricata' : 'he non scaricate'} (unità da correggere)`);
   if (expired > 0) parts.push(`${expired} lott${expired === 1 ? 'o scaduto non usato' : 'i scaduti non usati'}`);
   return parts.join(' · ') + '.';

@@ -103,6 +103,24 @@ ruoli, sugli stessi aggregati di Analytics (`modules/sales/analytics.ts` → `sa
 - **Causa.** `documents.query` usa `modules/documents/cause.ts`: una riga per documento, differenze
   raggruppate per tipo. Con `NEXT_PUBLIC_APP_URL` aggiunge il link al documento (`site-link.ts`).
 
+## Produzione, banco e lotti: un fatto, una volta (ADR 015 · R4)
+
+`handlers/production.ts`, `handlers/counter.ts`, `handlers/inventory.ts`. Regole da non rompere:
+
+- **Ottenuto, non previsto.** `production.quick_produce` porta al servizio i pezzi **detti** (`obtainedPieces`)
+  quando differiscono da infornate × resa; il riepilogo dice «ottenuti 92 su 100 previsti: a banco carico 92» e
+  dichiara che gli ingredienti si scalano per le infornate intere (è un calcolo). La proposta porta l'impronta
+  della ricetta (`state.recipes`): se cambia, la conferma non applica la versione vecchia (`P0274` nel database).
+- **Chiavi derivate.** Più ricette in un messaggio = una proposta, una conferma, una chiave per ricetta
+  (`derivedKey(ctx.requestKey, …)`): il recupero ripete solo ciò che manca.
+- **Contato ≠ scartato ≠ venduto.** `counter.close` porta per riga `counted` e `waste`. «Sono rimaste 7 brioche» è
+  una rilevazione (`closing: false`, scarto 0); lo scarto esiste solo se detto («butto», «scarto», «invenduto»…);
+  alla chiusura la destinazione non detta si chiede con `counter_destination` («Li butto» / «Li conservo»).
+  La differenza fra contato e registrato si mostra come «differenza di conteggio», mai come vendita o scarto.
+- **Scarti con chiave.** `counter.waste` (mai oltre il saldo a banco: `blocked` in anteprima, `P0059` nel database)
+  e `inventory.waste` (`recordStockExit`: la ricevuta elenca i lotti e la quota «senza lotto»).
+- Queste cinque azioni sono `idempotent: true`. Il reso al fornitore non è un'azione del canale: si fa dal sito.
+
 ## Dal canale al sito
 
 Il canale non ha una vista propria dei dati: ciò che conferma finisce nei servizi di dominio, e il sito lo

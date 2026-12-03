@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as customers from '@/modules/customers/service';
 import * as catalog from '@/modules/catalog/service';
 import * as inventory from '@/modules/inventory/service';
-import { body, buttonsOf, count, createWorld, stockOf, verbId, type World } from './world';
+import { body, buttonsOf, count, createWorld, stockOf, titleId, verbId, type World } from './world';
 
 let w: World;
 beforeAll(async () => { w = await createWorld('mag'); });
@@ -115,12 +115,29 @@ describe('banco', () => {
   it('avanzi di fine giornata e chiusura del banco', async () => {
     const out = await w.chat.say('Chiudi il banco');
     expect(body(out)).toMatch(/avanz/i);
-    const answered = await w.chat.say('avanzate 3 brioche');
+    // R4 (092): gli avanzi detti sono i pezzi CONTATI. Alla chiusura la destinazione serve, e se
+    // il messaggio non la dice si chiede: nessuno scarto implicito.
+    const asked = await w.chat.say('avanzate 3 brioche');
+    expect(body(asked)).toMatch(/li butti o li conservi/);
+    expect(buttonsOf(asked).buttons.map((b) => b.title)).toEqual(['Li butto', 'Li conservo']);
+    expect(asked.some((m) => m.type === 'buttons' && m.buttons.some((b) => b.id.endsWith(':confirm')))).toBe(false);
+    const wasted = () => count(w, 'finished_goods_movements', (q) => q.eq('recipe_id', w.recipes.brioche).eq('movement_type', 'waste'));
+    expect(await wasted()).toBe(0);
+    const answered = await w.chat.tap(titleId(asked, 'Li butto'));
     expect(buttonsOf(answered).buttons[0].title).toBe('Chiudi banco');
-    expect(body(answered)).toMatch(/Brioche: 3 pezzi avanzati/);
+    // Registrati 35 (40 sfornate − 5 vendute), contati 3: la differenza è di conteggio, lo scarto è 3.
+    expect(body(answered)).toMatch(/Brioche: registrati 35, contati 3 · differenza di conteggio −32 · da scartare 3 · restano a banco 0/);
+    expect(body(answered)).toMatch(/non è una vendita e non è uno scarto/);
+    const sold = await count(w, 'sales');
     const done = await w.chat.tap(verbId(answered, 'confirm'));
     expect(body(done)).toMatch(/Chiusura del banco salvata/);
+    expect(body(done)).toMatch(/Brioche: contati 3 · scartati 3 · restano a banco 0 · differenza di conteggio −32/);
     expect(body(await w.chat.tap(verbId(answered, 'confirm')))).toMatch(/Già fatto/);
+    // Uno scarto solo (3 pezzi), nessuna vendita nata dalla differenza, banco a zero.
+    expect(await wasted()).toBe(1);
+    expect(await count(w, 'sales')).toBe(sold);
+    const { data: level } = await w.db.from('finished_goods_levels').select('current_quantity').eq('organization_id', w.orgId).eq('recipe_id', w.recipes.brioche).single();
+    expect(Number((level as { current_quantity: number }).current_quantity)).toBe(0);
   });
 
   it('com\'è andata oggi: riepilogo senza proposte', async () => {

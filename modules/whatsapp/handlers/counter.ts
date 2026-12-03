@@ -36,76 +36,116 @@ export const remaining: ReadAction<Record<string, never>> = {
 
 export const wasteFinished: WriteAction<{ recipeId: string; name: string; quantity: number; reason: 'Invenduto' | 'Danneggiato' | 'Scaduto' | 'Altro' }> = {
   id: 'counter.waste', kind: 'write', domain: 'banco', roles: WRITERS,
-  effects: 'Registra invenduto o scarto di un prodotto finito: movimento negativo nel registro dei prodotti finiti.',
-  service: 'inventory.recordFinishedGoodsWaste',
+  effects: 'Registra invenduto o scarto di un prodotto finito: movimento negativo nel registro dei prodotti finiti. Non si scarta più di quanto risulta a banco: la quantità si controlla nel database sotto lock, e un reinvio non scarica due volte.',
+  service: 'inventory.recordFinishedGoodsWaste (requestKey)',
+  idempotent: true,
   schema: z.object({ recipeId: uuid, name: z.string(), quantity: z.number().positive().max(100_000), reason: z.enum(['Invenduto', 'Danneggiato', 'Scaduto', 'Altro']) }).strict(),
   async preview(payload) {
-    const rows = await reporting.getTodayFinishedGoodsTheoreticalSummary();
-    const row = rows.find((r) => r.sellableProductId === payload.recipeId);
-    const left = row?.remainingTheoretical ?? null;
+    const row = (await reporting.getCounterCloseSnapshot()).find((r) => r.sellableProductId === payload.recipeId);
+    const balance = row?.balance ?? 0;
+    // R4 (092): lo scartabile è ciò che risulta a banco. Sopra quel numero non si scarta:
+    // prima si dice quanti ce ne sono davvero (conteggio), poi si scarta.
+    if (payload.quantity > balance + 0.0005) {
+      return blocked(`${payload.name}: a banco ne risultano ${formatQty(balance)}, meno dei ${formatQty(payload.quantity)} da scartare. Se a banco ce ne sono di più, scrivimi prima quanti ne hai contati («sono rimaste ${formatQty(payload.quantity)} ${payload.name.toLowerCase()}»).`);
+    }
     return {
       kind: 'ready', title: `${payload.reason} · ${payload.name}`, confirmLabel: `Registra ${pieces(payload.quantity)}`.slice(0, 20),
       lines: [
         `${pieces(payload.quantity)} di ${payload.name} da togliere dal banco (${payload.reason.toLowerCase()}).`,
-        left === null ? 'Oggi per questo prodotto non risultano movimenti al banco.' : `Rimanenza teorica: prima ${formatQty(left)}, dopo ${formatQty(left - payload.quantity)}.`,
-        ...(left !== null && payload.quantity > left ? ['Attenzione: è più della rimanenza che risulta dai movimenti.'] : []),
+        `A banco: prima ${formatQty(balance)}, dopo ${formatQty(balance - payload.quantity)}.`,
       ],
-      resolved: payload, state: { left },
+      resolved: payload, state: { balance },
     };
   },
-  async apply(resolved) {
-    const before = (await reporting.getTodayFinishedGoodsTheoreticalSummary()).find((r) => r.sellableProductId === resolved.recipeId)?.wastedQty ?? 0;
-    await inventory.recordFinishedGoodsWaste({ recipeId: resolved.recipeId, quantity: resolved.quantity, reason: resolved.reason, note: 'da WhatsApp' });
-    const row = (await reporting.getTodayFinishedGoodsTheoreticalSummary()).find((r) => r.sellableProductId === resolved.recipeId);
-    const ok = row && row.wastedQty >= before + resolved.quantity - 0.0005;
+  async apply(resolved, ctx) {
+    await inventory.recordFinishedGoodsWaste({ recipeId: resolved.recipeId, quantity: resolved.quantity, reason: resolved.reason, note: 'da WhatsApp', requestKey: ctx.requestKey });
+    const row = (await reporting.getCounterCloseSnapshot()).find((r) => r.sellableProductId === resolved.recipeId);
     return {
       lines: [
-        ok ? `${resolved.name}: ${pieces(resolved.quantity)} salvati come ${resolved.reason.toLowerCase()}.` : `${resolved.name}: ${resolved.reason.toLowerCase()} salvato.`,
-        ...(row ? [`Rimanenza teorica adesso: ${formatQty(row.remainingTheoretical)}.`] : []),
+        `${resolved.name}: ${pieces(resolved.quantity)} salvati come ${resolved.reason.toLowerCase()}.`,
+        ...(row ? [`A banco adesso: ${formatQty(row.balance)}.`] : []),
       ],
     };
   },
 };
 
-interface CloseResolved { lines: { key: string; recipeId: string; name: string; quantity: number; expectedBalance: number }[] }
-export const close: WriteAction<{ date: string; nothingLeft: boolean; lines: { recipeId: string; name: string; quantity: number }[] }, CloseResolved> = {
+// ── Rilevazione e chiusura del banco (R4, 092) ───────────────────────────────
+// Tre fatti distinti per prodotto: CONTATI (quanti ce ne sono davvero), SCARTATI
+// (quanti se ne buttano) e CONSERVATI (contati − scartati, restano a banco).
+// La differenza fra contati e registrati è una rettifica di conteggio: non è una
+// vendita e non è uno scarto. «Sono rimaste 7 brioche» è solo la rilevazione.
+interface CloseLine { key: string; recipeId: string; name: string; counted: number; waste: number; expectedBalance: number }
+interface CloseResolved { closing: boolean; lines: CloseLine[] }
+const signed = (n: number) => `${n > 0 ? '+' : '−'}${formatQty(Math.abs(n))}`;
+
+export const close: WriteAction<{ date: string; nothingLeft: boolean; closing?: boolean; lines: { recipeId: string; name: string; counted: number; waste: number }[] }, CloseResolved> = {
   id: 'counter.close', kind: 'write', domain: 'banco', roles: WRITERS,
-  effects: 'Chiusura del banco: registra come invenduto gli avanzi dichiarati, una riga per prodotto, ciascuna ripetibile senza doppio scarico.',
-  service: 'inventory.closeCounter',
+  effects: 'Rilevazione o chiusura del banco: per ogni prodotto registra i pezzi contati, quelli scartati e quelli conservati. La differenza fra contati e registrati è una rettifica di conteggio (né vendita né scarto); lo scarto non supera il contato. Una riga per prodotto, ciascuna ripetibile senza doppio scarico.',
+  service: 'inventory.closeCounter (close_counter_batch v3: contati, scartati, saldo visto)',
+  idempotent: true,
   schema: z.object({
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), nothingLeft: z.boolean(),
-    lines: z.array(z.object({ recipeId: uuid, name: z.string(), quantity: z.number().min(0).max(100_000) }).strict()).max(60),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), nothingLeft: z.boolean(), closing: z.boolean().optional(),
+    lines: z.array(z.object({ recipeId: uuid, name: z.string(), counted: z.number().min(0).max(100_000), waste: z.number().min(0).max(100_000) }).strict()).max(60),
   }).strict(),
   async preview(payload, ctx) {
-    if (payload.date !== ctx.today) return blocked('La chiusura del banco vale solo per oggi.');
+    const closing = payload.closing !== false;
+    if (payload.date !== ctx.today) return blocked('Il conteggio del banco vale solo per oggi.');
     const snapshot = await reporting.getCounterCloseSnapshot();
     const wanted = payload.nothingLeft ? [] : payload.lines;
     if (wanted.length === 0) return { kind: 'done', message: 'Nessun avanzo da registrare: il banco resta com\'è. Se è avanzato qualcosa, scrivimi quanti pezzi.' };
+    const over = wanted.find((l) => l.waste > l.counted);
+    if (over) return blocked(`${over.name}: non posso scartarne ${formatQty(over.waste)} se ne hai contati ${formatQty(over.counted)}.`);
     const lines = wanted.map((l) => {
-      const row = snapshot.find((s) => s.sellableProductId === l.recipeId);
-      return { key: derivedKey(ctx.requestKey, l.recipeId), recipeId: l.recipeId, name: l.name, quantity: l.quantity, expectedBalance: row?.balance ?? 0, left: row?.remainingTheoretical ?? null };
+      const balance = snapshot.find((s) => s.sellableProductId === l.recipeId)?.balance ?? 0;
+      return { key: derivedKey(ctx.requestKey, l.recipeId), recipeId: l.recipeId, name: l.name, counted: l.counted, waste: l.waste, expectedBalance: balance };
     });
+    // Solo rilevazione, e il banco segna già quel numero: non c'è niente da scrivere.
+    if (!closing && lines.every((l) => l.waste === 0 && l.counted === l.expectedBalance)) {
+      return { kind: 'done', message: lines.map((l) => `${l.name}: a banco ne risultano già ${formatQty(l.counted)}. Nessuna correzione da registrare.`).join('\n') };
+    }
+    const anyWaste = lines.some((l) => l.waste > 0);
+    const anyDiff = lines.some((l) => l.counted !== l.expectedBalance);
     return {
-      kind: 'ready', title: 'Chiusura del banco di oggi', confirmLabel: 'Chiudi banco',
+      kind: 'ready',
+      title: closing ? 'Chiusura del banco di oggi' : anyWaste ? 'Banco: contati e scartati' : 'Rimanenza a banco',
+      confirmLabel: closing ? 'Chiudi banco' : anyWaste ? 'Registra' : 'Registra conteggio',
       lines: [
-        ...lines.map((l) => `• ${l.name}: ${pieces(l.quantity)} avanzati${l.left === null ? ' (oggi nessun movimento al banco)' : ` · rimanenza teorica ${formatQty(l.left)}`}`),
-        'Gli avanzi vengono registrati come invenduto di oggi.',
+        ...lines.map((l) => {
+          const diff = l.counted - l.expectedBalance;
+          return [
+            `• ${l.name}: registrati ${formatQty(l.expectedBalance)}, contati ${formatQty(l.counted)}`,
+            diff !== 0 ? `differenza di conteggio ${signed(diff)}` : null,
+            l.waste > 0 ? `da scartare ${formatQty(l.waste)}` : null,
+            `restano a banco ${formatQty(l.counted - l.waste)}`,
+          ].filter(Boolean).join(' · ');
+        }),
+        ...(anyDiff ? ['La differenza fra contati e registrati la segno come differenza di conteggio: non è una vendita e non è uno scarto.'] : []),
+        anyWaste ? 'I pezzi da scartare escono dal banco come invenduto; gli altri restano per domani.' : 'Non scarto niente: i pezzi contati restano a banco.',
       ],
-      resolved: { lines: lines.map(({ left: _left, ...rest }) => rest) },
+      resolved: { closing, lines },
       state: { balances: lines.map((l) => [l.recipeId, l.expectedBalance]) },
     };
   },
   async apply(resolved) {
-    const outcomes = await inventory.closeCounter({ lines: resolved.lines.map((l) => ({ key: l.key, recipeId: l.recipeId, quantity: l.quantity, expectedBalance: l.expectedBalance })) });
+    const outcomes = await inventory.closeCounter({ lines: resolved.lines.map((l) => ({ key: l.key, recipeId: l.recipeId, counted: l.counted, waste: l.waste, expectedBalance: l.expectedBalance })) });
     const byKey = new Map(outcomes.map((o) => [o.key, o]));
     const failed = resolved.lines.filter((l) => byKey.get(l.key)?.status === 'failed' || !byKey.has(l.key));
+    const what = resolved.closing ? 'Chiusura del banco' : 'Conteggio del banco';
     return {
       lines: [
-        failed.length === 0 ? 'Chiusura del banco salvata:' : 'Chiusura del banco salvata in parte:',
+        failed.length === 0 ? `${what} salvat${resolved.closing ? 'a' : 'o'}:` : `${what} salvat${resolved.closing ? 'a' : 'o'} in parte: le righe NON salvate sono da riprendere.`,
         ...resolved.lines.map((l) => {
           const o = byKey.get(l.key);
           if (!o || o.status === 'failed') return `• ${l.name}: NON salvata${o?.message ? ` (${o.message})` : ''}`;
-          return `• ${l.name}: ${pieces(l.quantity)} di invenduto${o.status === 'replayed' ? ' (già salvati prima, non ripetuti)' : ''}`;
+          const counted = o.counted ?? l.counted;
+          const wasted = o.wasted ?? l.waste;
+          const diff = o.difference ?? 0;
+          return [
+            `• ${l.name}: contati ${formatQty(counted)}`,
+            wasted > 0 ? `scartati ${formatQty(wasted)}` : null,
+            `restano a banco ${formatQty(o.kept ?? counted - wasted)}`,
+            diff !== 0 ? `differenza di conteggio ${signed(diff)}` : null,
+          ].filter(Boolean).join(' · ') + (o.status === 'replayed' ? ' (già salvati prima, non ripetuti)' : '');
         }),
       ],
     };
