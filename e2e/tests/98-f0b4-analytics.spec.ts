@@ -72,7 +72,10 @@ test('F0b-4 · riepilogo, tendenze e dettaglio consultabili', async ({ page }) =
   }
   await expect(page.getByTestId('analytics-orders-detail').getByText('Ordini aperti recenti', { exact: true })).toBeVisible();
   await expect(page.getByTestId('analytics-orders-detail').locator('a[href^="/orders/"]').first()).toBeVisible();
-  await expect(page.locator('.f0b-page table')).toHaveCount(0);
+  // L'unica tabella della pagina è quella equivalente al grafico delle vendite (ADR 015); il resto resta a righe.
+  await expect(page.locator('.f0b-page table')).toHaveCount(1);
+  await expect(page.locator('.f0b-page table')).toHaveAttribute('data-testid', 'sales-days-table');
+  for (const block of ['analytics-block-come-va', 'analytics-block-tendenze', 'analytics-block-dettaglio']) await expect(page.getByTestId(block).locator('table')).toHaveCount(0);
   await expect(page.locator('.f0b-page')).not.toContainText(/[📖📊▲▼✓]|Su WhatsApp mi scrivi/u);
 });
 

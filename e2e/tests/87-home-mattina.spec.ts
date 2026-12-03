@@ -410,9 +410,11 @@ test.describe('Home del mattino · costi, fonti, accesso', () => {
       await expect(costRow(page, 'Croissant')).toContainText('Manca il prezzo del burro');
       await expect(page.getByTestId('home-cost-missing')).toHaveText(/Vedi il dettaglio/);
       await expect(page.getByTestId('home-cost-missing')).toHaveAttribute('href', new RegExp(`/dashboard/costi#r-${world.recipes.croissant}`));
-      // Il banco di prova è la chat del titolare: agli altri profili non si annuncia un canale che per loro non c'è.
-      // (Dove WhatsApp è configurato, l'invito a collegare il proprio numero vale per ogni membro: access.test.ts.)
-      await expect(page.getByTestId('home-channel')).toHaveCount(0);
+      // ADR 015: ogni membro collega il PROPRIO numero, anche chi legge soltanto (dal canale consulta, non scrive).
+      // Questa pasticceria non è quella del banco di prova Telegram: il canale vero di questo ambiente è WhatsApp,
+      // e l'invito porta alle impostazioni, mai a una chat che per questo profilo non c'è.
+      await expect(page.getByTestId('home-channel')).toHaveAttribute('data-channel', 'whatsapp-link');
+      await expect(page.getByTestId('home-channel')).toHaveAttribute('href', '/settings');
       // Link diretto al flusso del prezzo: anche provandoci, il prezzo non si scrive.
       await page.goto(`/recipes/${world.recipes.croissant}/costo?da=oggi`);
       const field = page.getByLabel('Burro — € al kg');

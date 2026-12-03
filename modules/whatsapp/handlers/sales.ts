@@ -1,0 +1,113 @@
+// Vendite: SOLO letture. Gli stessi aggregati, periodi e avvertenze di Analytics
+// (modules/sales/analytics + coverage): giorno operativo Europe/Rome, intero
+// periodo calcolato nel database. Una vendita non si registra da qui: nasce dallo
+// scontrino della cassa (ADR 015); `sales.record` resta per il regime manuale.
+import { z } from 'zod';
+import { formatCurrency } from '@/lib/utils';
+import * as analytics from '@/modules/sales/analytics';
+import { COVERAGE_LABEL, comparePeriods, coverageDetail, previousPeriod, summarizePeriod, type SalesDay } from '@/modules/sales/coverage';
+import { READERS, type ActionContext, type ReadAction } from '../contract';
+import { formatDate, formatQty } from '../language';
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const period = { from: isoDate, to: isoDate, label: z.string().max(80) };
+const euro = (n: number) => `€${formatCurrency(n)}`;
+const receipts = (n: number) => `${n} ${n === 1 ? 'scontrino' : 'scontrini'}`;
+const pieces = (n: number) => `${formatQty(n)} ${n === 1 ? 'pezzo' : 'pezzi'}`;
+const clock = (now: Date) => new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' }).format(now);
+const time = (iso: string) => new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+const span = (from: string, to: string) => (from === to ? formatDate(from) : `dal ${formatDate(from)} al ${formatDate(to)}`);
+
+function sourceLine(ctx: ActionContext, regime: string): string {
+  return `Fonte: ${regime === 'pos' ? 'scontrini della cassa' : 'vendite registrate (regime manuale)'} · giorni di calendario italiani · letto alle ${clock(ctx.now)}.`;
+}
+
+const NOT_CASH = 'È il valore degli scontrini, non l\'incasso: i pagamenti non sono fra i dati ricevuti.';
+
+function dayLines(d: SalesDay): string[] {
+  // Un giorno senza dati dalla cassa non ha un valore da dire.
+  if (d.coverage === 'no_data') return [`• ${COVERAGE_LABEL.no_data}: ${coverageDetail(d)}`];
+  return [
+    `• Scontrini: ${d.receipts}${d.reversedReceipts > 0 ? ` (${d.reversedReceipts} ${d.reversedReceipts === 1 ? 'annullato' : 'annullati'})` : ''}`,
+    `• Valore: ${euro(d.netAmount)} al netto degli annulli${d.reversedReceipts > 0 ? ` (${euro(d.grossAmount)} lordi, ${euro(d.reversedAmount)} annullati)` : ''}`,
+    ...(d.amountMissing > 0 ? [`• ${receipts(d.amountMissing)} senza importo: non ${d.amountMissing === 1 ? 'è compreso' : 'sono compresi'} nel valore.`] : []),
+    `• Pezzi venduti: ${formatQty(d.unitsLinked + d.unitsUnlinked)}${d.unitsUnlinked > 0 ? ` (${formatQty(d.unitsUnlinked)} di articoli non collegati a una ricetta)` : ''}`,
+    `• ${COVERAGE_LABEL[d.coverage]}: ${coverageDetail(d)}`,
+  ];
+}
+
+export const summary: ReadAction<{ from: string; to: string; label: string }> = {
+  id: 'sales.summary', kind: 'read', domain: 'banco', roles: READERS,
+  effects: 'Nessuno: valore e numero degli scontrini del periodo, con copertura dei giorni e confronto con il periodo precedente.',
+  service: 'sales-analytics.getSalesDaily (sales_daily)',
+  schema: z.object(period).strict(),
+  async answer({ from, to, label }, ctx) {
+    const [days, regime] = await Promise.all([analytics.getSalesDaily(from, to), analytics.getSalesRegime()]);
+    if (days.length === 1) {
+      return [`Vendite di ${label} (${formatDate(from)}):`, ...dayLines(days[0]), NOT_CASH, sourceLine(ctx, regime.regime)];
+    }
+    const total = summarizePeriod(days);
+    const before = previousPeriod(from, to);
+    const comparison = comparePeriods(total, summarizePeriod(await analytics.getSalesDaily(before.from, before.to)));
+    return [
+      `Vendite di ${label} (${span(from, to)}):`,
+      `• Scontrini: ${total.receipts}${total.reversedReceipts > 0 ? ` (${total.reversedReceipts} annullati)` : ''}`,
+      `• Valore: ${euro(total.netAmount)} al netto degli annulli${total.reversedReceipts > 0 ? ` (${euro(total.grossAmount)} lordi, ${euro(total.reversedAmount)} annullati)` : ''}`,
+      `• Pezzi venduti: ${formatQty(total.units)}`,
+      ...(comparison.deltaAmount !== null
+        ? [`• ${comparison.deltaAmount >= 0 ? '+' : '−'}${euro(Math.abs(comparison.deltaAmount))}${comparison.deltaPercent !== null ? ` (${comparison.deltaPercent >= 0 ? '+' : '−'}${formatQty(Math.abs(comparison.deltaPercent))}%)` : ''}. ${comparison.note}`]
+        : [`• ${comparison.note}`]),
+      ...(total.caveats.length > 0 ? [`Attenzione: ${total.caveats.join('; ')}.`] : ['Tutti i giorni del periodo sono verificati.']),
+      NOT_CASH,
+      sourceLine(ctx, regime.regime),
+    ];
+  },
+};
+
+export const topProducts: ReadAction<{ from: string; to: string; label: string; recipeIds?: string[] }> = {
+  id: 'sales.top_products', kind: 'read', domain: 'banco', roles: READERS,
+  effects: 'Nessuno: prodotti più venduti del periodo per quantità (pezzi o porzioni), annulli esclusi.',
+  service: 'sales-analytics.getTopProducts (sales_top_products)',
+  schema: z.object({ ...period, recipeIds: z.array(z.string().uuid()).max(10).optional() }).strict(),
+  async answer({ from, to, label, recipeIds }, ctx) {
+    const [all, days, regime] = await Promise.all([analytics.getTopProducts(from, to, 50), analytics.getSalesDaily(from, to), analytics.getSalesRegime()]);
+    const total = summarizePeriod(days);
+    const warn = total.caveats.length > 0 ? [`Attenzione: ${total.caveats.join('; ')}.`] : [];
+    if (recipeIds && recipeIds.length > 0) {
+      // Una domanda su prodotti precisi: la risposta nomina ciascuno, anche quando non risulta venduto.
+      const asked = recipeIds.map((id) => {
+        const found = all.find((p) => p.recipeId === id);
+        const name = ctx.catalog.recipes.find((r) => r.id === id)?.name ?? 'Prodotto';
+        return found ? `• ${found.productName}: ${pieces(found.quantity)} in ${receipts(found.receipts)}` : `• ${name}: nessuna vendita negli scontrini ricevuti`;
+      });
+      return [`Venduto ${label} (${span(from, to)}):`, ...asked, ...warn, sourceLine(ctx, regime.regime)];
+    }
+    if (all.length === 0) return [`Prodotti più venduti ${label} (${span(from, to)}): nessuna riga di vendita negli scontrini ricevuti.`, ...warn, sourceLine(ctx, regime.regime)];
+    return [
+      `Prodotti più venduti ${label} (${span(from, to)}), per quantità:`,
+      ...all.slice(0, 8).map((p, i) => `${i + 1}. ${p.productName}: ${pieces(p.quantity)} in ${receipts(p.receipts)}${p.linked ? '' : ' · non collegato a una ricetta'}`),
+      ...warn,
+      sourceLine(ctx, regime.regime),
+    ];
+  },
+};
+
+export const dayReceipts: ReadAction<{ day: string; label: string }> = {
+  id: 'sales.receipts', kind: 'read', domain: 'banco', roles: READERS,
+  effects: 'Nessuno: gli scontrini di un giorno (ora, numero, importo, stato), con la copertura del giorno.',
+  service: 'sales-analytics.listSalesForDay (sales_for_day)',
+  schema: z.object({ day: isoDate, label: z.string().max(80) }).strict(),
+  async answer({ day, label }, ctx) {
+    const [list, days, regime] = await Promise.all([analytics.listSalesForDay(day, 12, 0), analytics.getSalesDaily(day, day), analytics.getSalesRegime()]);
+    const d = days[0];
+    if (d.receipts === 0) return [`Scontrini di ${label} (${formatDate(day)}): nessuno ricevuto.`, `${COVERAGE_LABEL[d.coverage]}: ${coverageDetail(d)}`, sourceLine(ctx, regime.regime)];
+    const shown = list.slice(0, 10);
+    return [
+      `Scontrini di ${label} (${formatDate(day)}): ${d.receipts}, per ${euro(d.netAmount)} al netto degli annulli.`,
+      ...shown.map((s) => `• ${time(s.soldAt)} · n. ${s.externalSaleId}${s.externalStoreId ? ` (cassa ${s.externalStoreId})` : ''} · ${s.totalAmount === null ? 'importo non comunicato' : euro(s.totalAmount)}${s.status === 'reversed' || s.status === 'void' ? ' · annullato' : ''}`),
+      ...(d.receipts > shown.length ? [`…e altri ${d.receipts - shown.length}: l'elenco completo è nel sito, in Analytics → ${formatDate(day)}.`] : []),
+      `${COVERAGE_LABEL[d.coverage]}: ${coverageDetail(d)}`,
+      sourceLine(ctx, regime.regime),
+    ];
+  },
+};

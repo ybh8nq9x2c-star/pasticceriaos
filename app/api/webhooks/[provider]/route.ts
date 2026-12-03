@@ -24,7 +24,7 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient, isAdminClientConfigured } from '@/lib/supabase/admin';
 import { getPosAdapter } from '@/modules/pos/adapter';
-import { ingestPosEvent } from '@/modules/pos/ingest';
+import { ingestPosEvent, recordDayClosure } from '@/modules/pos/ingest';
 import * as posRepo from '@/modules/pos/repository';
 import { webhookKeyFor } from '@/modules/pos/secret';
 
@@ -93,7 +93,24 @@ export async function POST(req: Request, props: { params: Promise<{ provider: st
     );
   }
 
-  // 4) parse completo + ingest
+  // 4a) chiusura giornaliera della cassa: riferimento esterno per la quadratura, nessuna vendita
+  try {
+    const closure = adapter.parseDayClosure(body);
+    if (closure) {
+      try {
+        await recordDayClosure(binding.organizationId, closure, admin);
+      } catch (err) {
+        console.error('[pos-webhook] chiusura non registrata, la cassa ritenterà', { provider, error: (err as Error).message });
+        return retryLater('not_persisted');
+      }
+      return NextResponse.json({ ok: true, status: 'closure_recorded', day: closure.business_day }, { status: 200 });
+    }
+  } catch (err) {
+    console.error('[pos-webhook] chiusura non valida', { provider, error: (err as Error).message });
+    return NextResponse.json({ ok: false, error: 'invalid_payload' }, { status: 400 });
+  }
+
+  // 4b) parse completo + ingest
   let incoming;
   try {
     incoming = adapter.parsePayload(body);

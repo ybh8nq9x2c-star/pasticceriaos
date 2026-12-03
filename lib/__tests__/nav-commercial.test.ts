@@ -1,42 +1,72 @@
 // =============================================================================
-// nav-commercial.test.ts — regressione sulla FUSIONE dell'area commerciale:
-// una sola voce "Vendite" in nav (niente doppione "Ordini clienti"), e
-// /customers tiene accesa la voce Vendite (è una tab della stessa area).
+// nav-commercial.test.ts — navigazione dopo il Reduction System (ADR 015):
+// nessuna voce «Vendite» né «Scarica per ricetta»; Analytics nella Console al
+// posto di Setup; ricette e anagrafiche nel menu di servizio; i vecchi percorsi
+// /sales/… accendono Analytics e /customers accende il Banco.
 // =============================================================================
 
 import { describe, expect, it } from 'vitest';
 import {
-  CUSTOMER_CONTEXT_NAV, CUSTOMER_NAV, CUSTOMER_SERVICE_NAV, activeNavItem, isActivePath, sectionOf,
+  CUSTOMER_BOTTOM, CUSTOMER_CONTEXT_NAV, CUSTOMER_MOBILE_MENU, CUSTOMER_NAV, CUSTOMER_SERVICE_NAV, activeNavItem, isActivePath, sectionOf,
 } from '@/components/layout/navConfig';
 
 const allItems = CUSTOMER_CONTEXT_NAV.flatMap((s) => s.items);
+const everySurface = [...CUSTOMER_CONTEXT_NAV, ...CUSTOMER_MOBILE_MENU].flatMap((s) => s.items).concat(CUSTOMER_BOTTOM);
 
-describe('nav area commerciale unica', () => {
-  it('esiste UNA sola voce /sales e NESSUNA voce /customers', () => {
-    expect(allItems.filter((i) => i.href === '/sales')).toHaveLength(1);
-    expect(allItems.find((i) => i.href === '/customers')).toBeUndefined();
+describe('navigazione senza Vendite', () => {
+  it('nessuna superficie (sidebar, menu di servizio, drawer mobile, barra in basso) ha Vendite, Scarica per ricetta o una voce /customers', () => {
+    for (const item of everySurface) {
+      expect(item.href, item.label).not.toBe('/sales');
+      expect(item.href, item.label).not.toBe('/production/quick');
+      expect(item.href, item.label).not.toBe('/customers');
+      expect(item.label).not.toMatch(/^Vendite$|Scarica per ricetta/);
+    }
   });
 
-  it('la voce commerciale si chiama Vendite', () => {
-    expect(allItems.find((i) => i.href === '/sales')?.label).toBe('Vendite');
-    expect(CUSTOMER_NAV.flatMap((s) => s.items).some((i) => i.href === '/sales')).toBe(false);
-    expect(CUSTOMER_SERVICE_NAV.find((s) => s.title === 'Operativo')?.items.some((i) => i.href === '/sales')).toBe(true);
+  it('la Console è: Oggi, Da confermare, Banco, Analytics, Impostazioni', () => {
+    expect(CUSTOMER_NAV).toHaveLength(1);
+    expect(CUSTOMER_NAV[0].title).toBe('Console');
+    expect(CUSTOMER_NAV[0].items.map((i) => [i.label, i.href])).toEqual([
+      ['Oggi', '/dashboard'], ['Da confermare', '/activity'], ['Banco', '/banco'], ['Analytics', '/analytics'], ['Impostazioni', '/settings'],
+    ]);
   });
 
-  it('/customers e sottopagine attivano la voce Vendite (stessa area)', () => {
-    expect(isActivePath('/customers', '/sales')).toBe(true);
-    expect(isActivePath('/customers/new', '/sales')).toBe(true);
-    expect(activeNavItem('/customers', CUSTOMER_CONTEXT_NAV)?.href).toBe('/sales');
+  it('ricette e anagrafiche restano raggiungibili dal menu di servizio, su desktop e su telefono', () => {
+    const desktop = CUSTOMER_SERVICE_NAV.find((s) => s.title === 'Servizio')!.items.map((i) => i.href);
+    const mobile = CUSTOMER_MOBILE_MENU.find((s) => s.title === 'Servizio')!.items.map((i) => i.href);
+    expect(desktop).toContain('/recipes');
+    expect(mobile).toEqual(expect.arrayContaining(['/recipes', '/analytics', '/settings', '/help']));
+    // Analytics ha UNA voce: non compare anche fra le operative.
+    expect(allItems.filter((i) => i.href === '/analytics')).toHaveLength(1);
   });
 
-  it('/sales/pos e /sales/inbox restano dentro Vendite', () => {
-    expect(activeNavItem('/sales/pos', CUSTOMER_CONTEXT_NAV)?.href).toBe('/sales');
-    expect(activeNavItem('/sales/inbox', CUSTOMER_CONTEXT_NAV)?.href).toBe('/sales');
+  it('produzione, documenti, ricevimenti e magazzino restano raggiungibili', () => {
+    const hrefs = allItems.map((i) => i.href);
+    for (const href of ['/production', '/documents', '/receipts', '/inventory', '/orders']) expect(hrefs, href).toContain(href);
   });
 
-  it('nessuna regressione sulle altre voci (es. /orders ≠ vendite)', () => {
+  it('i vecchi percorsi delle vendite accendono Analytics nella Console', () => {
+    for (const path of ['/sales', '/sales/pos', '/sales/inbox', '/sales/0b0f3c1e-0000-4000-8000-000000000000', '/sales/new']) {
+      const item = activeNavItem(path, CUSTOMER_CONTEXT_NAV);
+      expect(item?.href, path).toBe('/analytics');
+      expect(item && sectionOf(item, CUSTOMER_CONTEXT_NAV), path).toBe('Console');
+    }
+  });
+
+  it('prenotazioni e ritiri (/customers) accendono il Banco, non gli acquisti', () => {
+    expect(isActivePath('/customers', '/banco')).toBe(true);
+    expect(activeNavItem('/customers/new', CUSTOMER_CONTEXT_NAV)?.href).toBe('/banco');
+    expect(isActivePath('/customers', '/orders')).toBe(false);
+  });
+
+  it('/production/quick resta dentro Produzione', () => {
+    expect(activeNavItem('/production/quick', CUSTOMER_CONTEXT_NAV)?.href).toBe('/production');
+  });
+
+  it('nessuna regressione sulle altre voci', () => {
     expect(activeNavItem('/orders', CUSTOMER_CONTEXT_NAV)?.href).toBe('/orders');
-    expect(isActivePath('/orders', '/sales')).toBe(false);
+    expect(isActivePath('/orders', '/analytics')).toBe(false);
+    expect(isActivePath('/analytics', '/analytics')).toBe(true);
   });
 
   it('il percorso di /activity preferisce la voce Da confermare della console', () => {

@@ -936,3 +936,66 @@ movimenti creati dal canale restano: sono dati di dominio normali, nati dai serv
 **Test:** `whatsapp_channel.test.sql` (divieti con e senza claim, anche da una RPC definer; privilegi delle tabelle;
 collegamento: solo il titolare, codice usato una volta, scaduto, numero già collegato; revoca che invalida le proposte).
 
+## 27. Migration 089 e 090 — Reduction System (ADR 015): chiavi di comando, conteggio, regime delle vendite
+
+> **STATO: NON APPLICATE IN PRODUZIONE.** Scritte e provate solo su database locali (`npm run db:local`,
+> stack e2e). Applicarle richiede un incarico e un GO espliciti, come ogni scrittura su `btxmjfjctrwlmonbnjpz`.
+> Ordine: **089 → 090 → deploy dell'app**. L'app di questo ramo usa oggetti di entrambe.
+
+**089 `reduction_commands_count_members`** — additiva: tabella `command_keys`, RPC `record_inventory_count`
+(conteggio con chiave e saldo visto: `P0270`, `P0271`), collegamento del numero per ogni membro (non solo il
+titolare). Non modifica righe esistenti.
+
+**090 `reduction_pos_regime_sales_days`** — additiva sui dati, **cambia un vincolo**:
+- `organizations.sales_regime` (default `manual`) e `sales_regime_since`: ogni organizzazione resta nel regime
+  manuale finché il suo titolare non lo cambia. Nessun comportamento cambia da solo.
+- `sales.external_store_id` (default `''`), riempito per le vendite POS dal negozio dell'evento, e il vincolo di
+  unicità passa da `(organization_id, source, external_sale_id)` a
+  `(organization_id, source, external_store_id, external_sale_id)`.
+- `ingest_sale`, `ingest_sale_system` ridefinite sul nuovo vincolo; trigger `sales_regime_guard`; tabella
+  `pos_day_closures`; funzioni di lettura `sales_daily`, `sales_top_products`, `sales_for_day`; RPC
+  `set_sales_regime`, `record_pos_day_closure`.
+
+**Pre-check (read-only).**
+```sql
+-- 1) nessun oggetto con questi nomi esiste già
+select proname from pg_proc where pronamespace = 'public'::regnamespace
+   and proname in ('set_sales_regime', 'sales_regime_guard', 'record_pos_day_closure', 'sales_daily',
+                   'sales_top_products', 'sales_for_day', 'record_inventory_count');            -- atteso 0 righe
+select tablename from pg_tables where schemaname = 'public'
+   and tablename in ('command_keys', 'pos_day_closures');                                       -- atteso 0 righe
+-- 2) il vincolo che la 090 sostituisce ha il nome atteso
+select conname from pg_constraint where conrelid = 'public.sales'::regclass and contype = 'u';  -- annotare
+-- 3) dopo il riempimento del negozio non devono nascere doppioni: per ogni vendita POS, il negozio del suo evento
+select s.organization_id, s.source, coalesce(e.external_store_id, '') as store, s.external_sale_id, count(*)
+  from public.sales s left join public.pos_events e on e.sale_id = s.id and e.event_type = 'sale'
+ group by 1, 2, 3, 4 having count(*) > 1;                                                       -- atteso 0 righe
+-- 4) quante vendite POS esistono (per stimare il riempimento)
+select count(*) from public.sales where source like 'pos:%';
+```
+La query 3 con righe = **NO-GO**: va capito a mano perché due vendite avrebbero la stessa identità.
+
+**Post-check.**
+```sql
+select count(*) from public.organizations where sales_regime <> 'manual';                       -- atteso 0
+select conname, pg_get_constraintdef(oid) from pg_constraint
+ where conrelid = 'public.sales'::regclass and conname = 'sales_external_unique';               -- 4 colonne
+select tgname from pg_trigger where tgrelid = 'public.sales'::regclass and tgname = 'sales_regime_guard'; -- 1 riga
+select has_function_privilege('authenticated', 'public.record_pos_day_closure(uuid, text, text, date, integer, bigint, text, text, jsonb)', 'execute'); -- false
+select has_function_privilege('anon', 'public.sales_daily(date, date)', 'execute');             -- false
+```
+Smoke dopo il deploy: `/analytics` mostra la sezione «Vendite» con «regime manuale»; `/sales` porta a
+`/analytics#vendite`; `/sales/pos` mostra «Regime delle vendite».
+
+**Attivare il regime POS per un'attività** non è parte dell'applicazione della migrazione: è una scelta del
+titolare, dal sito, dopo il collaudo della sua cassa. Prerequisito non ancora soddisfatto: la verifica del
+contratto reale del provider (ADR 015, «Limiti dichiarati di R2»).
+
+**Rollback.** Prima il codice (deploy precedente), poi il database. Non esiste uno script `down`: le colonne e
+le tabelle nuove possono restare senza effetti (regime `manual` ovunque). Se serve togliere il divieto:
+`drop trigger sales_regime_guard on public.sales;`. Tornare al vecchio vincolo di unicità è possibile solo se
+nessuna coppia di vendite condivide `(organization_id, source, external_sale_id)` con negozi diversi.
+
+**Test:** `reduction_commands_count.test.sql`, `reduction_pos_regime_sales_days.test.sql` (40 suite verdi con
+`npm run db:local`); integrazione `modules/whatsapp/__integration__/11-…` e `12-vendite-pos.itest.ts`.
+

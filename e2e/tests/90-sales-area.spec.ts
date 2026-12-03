@@ -1,7 +1,10 @@
 // =============================================================================
-// FASE H — Area commerciale unica (post-ristrutturazione Vendite, P0-5).
-// Copertura minima dei path critici: hub /sales con tab e stato POS, ordini
-// cliente come tab della stessa area, wizard /sales/pos, inbox, redirect legacy.
+// FASE H — Vendite, prenotazioni e cassa dopo il Reduction System (ADR 015).
+// «Vendite» non è più una voce di menu: lo storico e la lettura economica sono
+// in Analytics (Console). Copertura dei path critici: sezione Vendite di
+// Analytics con collegamenti e stato POS, ordini cliente dal Banco, wizard
+// /sales/pos, inbox, redirect dei vecchi indirizzi. Questa pasticceria resta nel
+// regime MANUALE (il regime POS è provato dalla spec 991 su un'altra).
 // Selettori: data-testid stabili (sales-tab-*, pos-status-cta) dove esistono.
 // =============================================================================
 
@@ -13,18 +16,32 @@ test.describe.configure({ mode: 'serial' });
 test.describe('area vendite', () => {
   test.use({ storageState: BAKERY_STATE });
 
-  test('H · hub /sales: tab area + stato POS con CTA contestuale', async ({ page }) => {
+  test('H · Vendite in Analytics (Console): collegamenti dell\'area + stato POS con CTA contestuale', async ({ page }) => {
     await page.goto('/dashboard');
     const primary = page.getByRole('navigation', { name: 'Destinazioni principali' });
-    await expect(primary.getByRole('link')).toHaveText(['Oggi', 'Da confermare', 'Banco', 'Setup', 'Impostazioni']);
+    await expect(primary.getByRole('link')).toHaveText(['Oggi', 'Da confermare', 'Banco', 'Analytics', 'Impostazioni']);
     await expect(primary.getByRole('link', { name: 'Oggi' })).toHaveAttribute('aria-current', 'page');
     const service = page.getByRole('navigation', { name: 'Menu di servizio' });
     await expect(service.getByRole('link', { name: 'Guida' })).toHaveAttribute('href', '/help');
+    await expect(service.getByRole('link', { name: 'Ricette e anagrafiche' })).toHaveAttribute('href', '/recipes');
     await expect(service.locator('details')).toHaveJSProperty('open', false);
     await service.locator('summary').click();
-    await service.getByRole('link', { name: 'Vendite' }).click();
-    await expect(page).toHaveURL(/\/sales$/);
-    await expect(page.getByRole('navigation', { name: 'Percorso' }).getByRole('listitem')).toHaveText(['Operativo', 'Vendite']);
+    // Nessuna voce «Vendite» né «Scarica per ricetta», neanche fra le operative.
+    await expect(service.getByRole('link', { name: 'Vendite', exact: true })).toHaveCount(0);
+    await expect(service.getByRole('link', { name: 'Scarica per ricetta' })).toHaveCount(0);
+    await primary.getByRole('link', { name: 'Analytics' }).click();
+    await expect(page).toHaveURL(/\/analytics$/);
+    await expect(page.getByRole('navigation', { name: 'Percorso' }).getByRole('listitem')).toHaveText(['Console', 'Analytics']);
+    // Il vecchio indirizzo dell'hub resta valido e porta qui.
+    await page.goto('/sales');
+    await expect(page).toHaveURL(/\/analytics#vendite$/);
+    await expect(page.getByTestId('analytics-block-vendite')).toBeVisible();
+    await expect(page.getByTestId('sales-regime')).toContainText('regime manuale');
+    await expect(page.getByTestId('sales-chart')).toBeVisible();
+    // 30 giorni: la tabella equivalente c'è, richiudibile.
+    await expect(page.getByTestId('sales-days-disclosure')).toHaveJSProperty('open', false);
+    await page.getByTestId('sales-days-disclosure').locator('summary').click();
+    await expect(page.getByTestId('sales-day-row')).toHaveCount(30);
     await expect(page.getByTestId('sales-tab-overview')).toBeVisible();
     await expect(page.getByTestId('sales-tab-customers')).toBeVisible();
     await expect(page.getByTestId('sales-tab-pos')).toBeVisible();
@@ -32,14 +49,16 @@ test.describe('area vendite', () => {
     await expect(page.getByTestId('pos-status-cta')).toBeVisible();
   });
 
-  test('H · ordini cliente = tab della stessa area (non voce di menu)', async ({ page }) => {
-    await page.goto('/sales');
+  test('H · ordini cliente raggiungibili da Analytics e dal Banco (non voce di menu)', async ({ page }) => {
+    await page.goto('/analytics');
     await page.getByTestId('sales-tab-customers').click();
     await expect(page).toHaveURL(/\/customers$/);
     await expect(page.getByRole('heading', { name: 'Ordini cliente' })).toBeVisible();
-    // Le tab restano visibili anche qui: è la stessa area mentale.
-    await expect(page.getByTestId('sales-tab-overview')).toBeVisible();
-    await expect(page.getByRole('navigation', { name: 'Percorso' }).locator('[aria-current="page"]')).toHaveText('Vendite');
+    // I collegamenti dell'area restano visibili anche qui; il percorso è quello del Banco.
+    await expect(page.getByTestId('sales-tab-overview')).toHaveAttribute('href', '/analytics#vendite');
+    await expect(page.getByRole('navigation', { name: 'Percorso' }).locator('[aria-current="page"]')).toHaveText('Banco');
+    await page.goto('/sales/pos');
+    await expect(page.getByRole('navigation', { name: 'Percorso' }).locator('[aria-current="page"]')).toHaveText('Analytics');
   });
 
   test('H · wizard POS: 6 passi con stato reale + ricontrollo', async ({ page }) => {
@@ -49,6 +68,9 @@ test.describe('area vendite', () => {
     await expect(page.getByRole('heading', { name: 'Collega i prodotti alle ricette' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Cassa collegata' })).toBeVisible();
     await expect(page.getByTestId('pos-refresh-status')).toBeVisible();
+    // Il regime si dichiara qui: manuale finché la cassa non è collegata e verificata.
+    await expect(page.getByTestId('sales-regime-card')).toHaveAttribute('data-regime', 'manual');
+    await expect(page.getByTestId('sales-regime-current')).toContainText('vendite inserite a mano');
   });
 
   test('H · inbox POS raggiungibile e onesta da vuota', async ({ page }) => {

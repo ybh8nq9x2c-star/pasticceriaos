@@ -116,6 +116,7 @@ export async function findSaleIdByExternal(
   source: string,
   externalSaleId: string,
   client?: SalesDb,
+  externalStoreId = '',
 ): Promise<string | null> {
   const supabase = await resolveDb(client);
   const { data, error } = await supabase
@@ -123,6 +124,8 @@ export async function findSaleIdByExternal(
     .select('id')
     .eq('organization_id', orgId)
     .eq('source', source)
+    // external_store_id è 090 (non ancora nei tipi generati): l'identità è nel suo negozio.
+    .eq('external_store_id' as 'external_sale_id', externalStoreId)
     .eq('external_sale_id', externalSaleId)
     .maybeSingle();
   if (error) throw mapSupabaseError(error);

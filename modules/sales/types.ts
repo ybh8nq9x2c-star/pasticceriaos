@@ -31,6 +31,8 @@ export interface CanonicalSaleLine {
 
 export interface CanonicalSale {
   externalSaleId: string;
+  /** Negozio/cassa che ha emesso lo scontrino: parte dell'identità (090). Vuoto per le sorgenti senza ambito. */
+  externalStoreId?: string | null;
   source: string;
   soldAt: string; // ISO
   totalAmount?: number | null;

@@ -71,16 +71,19 @@ test.describe('mobile bakery', () => {
     await quick.getByRole('button', { name: 'Apri il menu di servizio' }).click();
     const service = page.getByRole('navigation', { name: 'Menu di servizio' });
     await expect(service.getByRole('link', { name: 'Guida' })).toHaveAttribute('href', '/help');
-    await expect(service.getByRole('link', { name: 'Setup' })).toHaveAttribute('href', '/recipes');
+    await expect(service.getByRole('link', { name: 'Ricette e anagrafiche' })).toHaveAttribute('href', '/recipes');
+    await expect(service.getByRole('link', { name: 'Analytics' })).toHaveAttribute('href', '/analytics');
     await expect(service.getByRole('link', { name: 'Impostazioni' })).toHaveAttribute('href', '/settings');
     const operations = service.locator('details');
     await expect(operations).toHaveJSProperty('open', false);
     await operations.locator('summary').click();
     await expect(operations.getByRole('link')).toHaveText([
-      'Produzione', 'Scarica per ricetta', 'Vendite', 'Ordini', 'Ricevimenti', 'Documenti',
-      /Magazzino/, 'Movimenti', 'Ingredienti', 'Fornitori', 'Analytics', 'Attività',
+      'Produzione', 'Ordini', 'Ricevimenti', 'Documenti',
+      /Magazzino/, 'Movimenti', 'Ingredienti', 'Fornitori', 'Attività',
     ]);
-    await expect(operations.getByRole('link', { name: 'Scarica per ricetta' })).toHaveAttribute('href', '/production/quick');
+    // ADR 015: nessuna voce «Vendite» né «Scarica per ricetta», in nessun punto del menu.
+    await expect(service.getByRole('link', { name: 'Vendite', exact: true })).toHaveCount(0);
+    await expect(service.getByRole('link', { name: 'Scarica per ricetta' })).toHaveCount(0);
     await expect(operations.getByRole('link', { name: 'Movimenti' })).toHaveAttribute('href', '/inventory/movements');
     await operations.getByRole('link', { name: 'Produzione' }).click();
     await expect(page).toHaveURL(/\/production$/);

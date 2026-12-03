@@ -139,6 +139,7 @@ export async function recordFinishedGoodsWasteAction(
   revalidatePath('/dashboard');
   revalidatePath('/sales');
   revalidatePath('/analytics');
+  revalidatePath('/analytics');
   return { status: 'success', message: 'Invenduto registrato: rimanenza aggiornata.' };
 }
 
@@ -166,6 +167,8 @@ export async function closeCounterAction(formData: FormData): Promise<CloseCount
     revalidatePath('/banco/chiusura');
     revalidatePath('/inventory');
     revalidatePath('/sales');
+    revalidatePath('/analytics');
+  revalidatePath('/analytics');
     return { status: 'done', outcomes };
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };

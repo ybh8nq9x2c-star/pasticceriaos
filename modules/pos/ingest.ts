@@ -11,7 +11,7 @@ import type { Json } from '@/lib/database.types';
 import * as salesService from '@/modules/sales/service';
 import type { CanonicalSale } from '@/modules/sales/types';
 import type { SalesDb } from '@/modules/sales/repository';
-import { posSource, type IncomingSale } from './adapter';
+import { incomingSaleGaps, posSource, type IncomingSale, type PosDayClosure } from './adapter';
 import { normalizePosRef } from './normalize';
 import * as repo from './repository';
 
@@ -48,9 +48,12 @@ export function buildCanonicalSale(
   const source = posSource(incoming.provider);
   const canonical: CanonicalSale = {
     externalSaleId: incoming.external_receipt_id,
+    // Il numero di scontrino vale dentro il suo negozio: due casse con lo stesso numero sono due vendite (090).
+    externalStoreId: incoming.store_id ?? '',
     source,
-    soldAt: incoming.sold_at,
-    totalAmount: incoming.total_cents / 100,
+    soldAt: incoming.sold_at ?? '',
+    // Totale non comunicato = importo mancante, non zero.
+    totalAmount: incoming.total_cents === null || incoming.total_cents === undefined ? null : incoming.total_cents / 100,
     customerId: null,
     notes: null,
     lines: incoming.lines.map((l, i) => {
@@ -61,8 +64,8 @@ export function buildCanonicalSale(
         externalLineId: String(i),
         externalProductRef: l.pos_item_id,
         productName: l.pos_item_name || m?.posItemName || l.pos_item_id,
-        quantity: l.quantity * portions,
-        unitPrice: l.unit_price_cents / 100,
+        quantity: (l.quantity ?? 0) * portions,
+        unitPrice: l.unit_price_cents === null || l.unit_price_cents === undefined ? null : l.unit_price_cents / 100,
         recipeId: null,
       };
     }),
@@ -98,7 +101,7 @@ export async function ingestPosEvent(orgId: string, incoming: IncomingSale, clie
 
   try {
     if (incoming.is_reversal) {
-      const saleId = await salesService.findSaleIdForExternal(orgId, source, incoming.external_receipt_id, client);
+      const saleId = await salesService.findSaleIdForExternal(orgId, source, incoming.external_receipt_id, client, incoming.store_id ?? '');
       if (!saleId) {
         // La vendita originale può arrivare dopo (ordine di consegna non garantito):
         // registrato come failed, recuperabile dall'inbox o dal reinvio della cassa.
@@ -108,6 +111,13 @@ export async function ingestPosEvent(orgId: string, incoming: IncomingSale, clie
       await salesService.reverseSaleAsSystem(orgId, saleId, client);
       await repo.markReversed(client, orgId, event.id, saleId);
       return { status: 'reversed', saleId, ...resumed };
+    }
+
+    // Scontrino incompleto: resta acquisito e visibile, ma non diventa una vendita con valori presunti.
+    const gaps = incomingSaleGaps(incoming);
+    if (gaps.length > 0) {
+      await repo.markFailed(client, orgId, event.id, incompleteReceipt(gaps));
+      return { status: 'failed', ...resumed };
     }
 
     const mappings = await repo.loadMappings(client, orgId, source, incoming.lines.map((l) => l.pos_item_id));
@@ -122,4 +132,20 @@ export async function ingestPosEvent(orgId: string, incoming: IncomingSale, clie
     await repo.markFailed(client, orgId, event.id, getErrorMessage(err)).catch(() => undefined);
     return { status: isPermanent(err) ? 'failed' : 'retry', ...resumed };
   }
+}
+
+export const incompleteReceipt = (gaps: string[]) =>
+  `Scontrino incompleto dalla cassa: manca ${gaps.join(', ')}. Non è stato registrato con valori presunti: va recuperato dalla cassa.`;
+
+/** Chiusura giornaliera: riferimento esterno per la quadratura (090). L'ultima ricevuta per negozio e giorno vale. */
+export async function recordDayClosure(orgId: string, closure: PosDayClosure, client: SalesDb): Promise<string> {
+  // La RPC è 090 e non è ancora nei tipi generati.
+  const { data, error } = await (client as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }> })
+    .rpc('record_pos_day_closure', {
+      p_org: orgId, p_provider: closure.provider, p_store: closure.store_id ?? '', p_day: closure.business_day,
+      p_receipts: closure.receipts_count, p_total_cents: closure.total_cents, p_first: closure.first_receipt ?? '',
+      p_last: closure.last_receipt ?? '', p_raw: closure as unknown as Json,
+    });
+  if (error) throw new Error(error.message);
+  return data as string;
 }

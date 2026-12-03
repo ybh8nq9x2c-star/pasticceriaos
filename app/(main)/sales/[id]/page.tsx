@@ -62,7 +62,7 @@ export default async function SaleDetailPage(props: {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto">
       <div className="mb-6">
-        <Link href="/sales" className="text-sm text-ink-muted hover:text-ink transition-colors">
+        <Link href="/analytics#vendite" className="text-sm text-ink-muted hover:text-ink transition-colors">
           ← Vendite
         </Link>
         <h1 className="text-2xl font-bold text-ink mt-3">

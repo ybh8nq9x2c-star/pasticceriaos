@@ -11,10 +11,12 @@ import { formField, type ActionState } from '@/lib/utils';
 
 /** V5: l'esito porta l'id della vendita, per aprire la ricevuta di passaggio. */
 export type RecordSaleState = ActionState | { status: 'success'; message?: string; saleId: string; replayed?: boolean };
+import * as analytics from './analytics';
 import * as service from './service';
 
 function revalidateSales() {
-  revalidatePath('/sales');
+  revalidatePath('/analytics');
+  revalidatePath('/banco');
   revalidatePath('/inventory');
   revalidatePath('/inventory/movements');
   revalidatePath('/dashboard');
@@ -88,6 +90,29 @@ export async function reverseSaleAction(_prev: ActionState, formData: FormData):
     await service.reverseSale({ saleId: formField(formData, 'saleId') });
     revalidateSales();
     return { status: 'success', message: 'Vendita stornata: magazzino ripristinato.' };
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+}
+
+/**
+ * Regime delle vendite (ADR 015). Solo il titolare, solo dal sito: il database
+ * lo verifica di nuovo (P0050) e rifiuta il regime POS senza una cassa collegata
+ * e verificata (P0273). Dal regime POS in poi nessuna vendita si inserisce a mano (P0272).
+ */
+export async function setSalesRegimeAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const regime = formField(formData, 'regime');
+  if (regime !== 'pos' && regime !== 'manual') return { status: 'error', error: 'Regime non valido.' };
+  try {
+    const result = await analytics.setSalesRegime(regime);
+    revalidatePath('/', 'layout');
+    if (!result.changed) return { status: 'success', message: 'Il regime era già questo: nulla è cambiato.' };
+    return {
+      status: 'success',
+      message: regime === 'pos'
+        ? 'Regime POS attivo: da ora le vendite nascono solo dagli scontrini della cassa.'
+        : 'Regime manuale attivo: le vendite si inseriscono di nuovo a mano.',
+    };
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }

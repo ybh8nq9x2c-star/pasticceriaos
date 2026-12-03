@@ -6,6 +6,7 @@ import { z } from 'zod';
 import * as inventory from '@/modules/inventory/service';
 import * as reporting from '@/modules/reporting/service';
 import * as sales from '@/modules/sales/service';
+import * as salesAnalytics from '@/modules/sales/analytics';
 import { formatQty } from '../language';
 import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
 
@@ -114,10 +115,32 @@ export const close: WriteAction<{ date: string; nothingLeft: boolean; lines: { r
 interface SaleResolved { externalSaleId: string; lines: { recipeId: string; name: string; quantity: number }[] }
 export const sale: WriteAction<{ lines: { recipeId: string; name: string; quantity: number }[] }, SaleResolved> = {
   id: 'sales.record', kind: 'write', domain: 'banco', roles: WRITERS,
-  effects: 'Registra una vendita manuale: scala i prodotti finiti dal banco. Lo stesso messaggio non la registra due volte.',
+  effects: 'Solo nel regime manuale: registra una vendita a mano e scala i prodotti finiti dal banco. Nel regime POS non registra nulla: risponde con ciò che la cassa ha già mandato.',
   service: 'sales.ingestSale (manual)',
   schema: z.object({ lines: z.array(z.object({ recipeId: uuid, name: z.string(), quantity: z.number().positive().max(100_000) }).strict()).min(1).max(40) }).strict(),
   async preview(payload, ctx) {
+    // Regime POS: la vendita nasce dallo scontrino. Qui si consulta e si spiega, non si scrive
+    // (il database la respingerebbe comunque: P0272).
+    const regime = await salesAnalytics.getSalesRegime();
+    if (regime.regime === 'pos') {
+      const [days, sold] = await Promise.all([salesAnalytics.getSalesDaily(ctx.today, ctx.today), salesAnalytics.getTopProducts(ctx.today, ctx.today, 50)]);
+      const today = days[0];
+      return {
+        kind: 'done',
+        message: [
+          'Qui le vendite arrivano dagli scontrini della cassa: non ne registro una a mano, sarebbe un doppione.',
+          today.receipts > 0
+            ? `Oggi dalla cassa ${today.receipts === 1 ? 'è arrivato 1 scontrino' : `sono arrivati ${today.receipts} scontrini`}.`
+            : 'Oggi dalla cassa non è ancora arrivato nessuno scontrino.',
+          ...payload.lines.map((l) => {
+            const found = sold.find((p) => p.recipeId === l.recipeId);
+            return found ? `• ${l.name}: ${pieces(found.quantity)} negli scontrini di oggi.` : `• ${l.name}: non ancora negli scontrini di oggi.`;
+          }),
+          ...(today.pendingEvents > 0 ? [`${today.pendingEvents} ${today.pendingEvents === 1 ? 'scontrino è arrivato ma non è ancora registrato' : 'scontrini sono arrivati ma non sono ancora registrati'}: si sistemano dal sito, in Analytics.`] : []),
+          'Se lo scontrino è stato battuto, compare alla prossima sincronizzazione; se non compare va recuperato dalla cassa, non riscritto qui.',
+        ].join('\n'),
+      };
+    }
     return {
       kind: 'ready', title: 'Vendita al banco', confirmLabel: 'Registra vendita',
       lines: [...payload.lines.map((l) => `• ${l.name}: ${pieces(l.quantity)}`), 'Alla conferma i pezzi escono dal banco come venduti.'],

@@ -22,10 +22,8 @@ import {
   PackageCheck,
   Users,
   KeyRound,
-  Receipt,
   Activity,
   Store,
-  Factory,
   History,
 } from 'lucide-react';
 
@@ -33,7 +31,11 @@ export type NavItem = { href: string; label: string; icon: LucideIcon };
 export type NavSection = { title: string; items: NavItem[]; collapsible?: boolean };
 
 // ── Customer workspace (route group `(main)`) ────────────────────────────────
-const customerSetup = { href: '/recipes', label: 'Setup', icon: BookOpen };
+// Reduction System (ADR 015): Analytics entra nella Console al posto di Setup; ricette e
+// anagrafiche restano nel menu di servizio. Nessuna voce «Vendite» (lo storico e la lettura
+// economica sono in Analytics) e nessuna «Scarica per ricetta» (si registra da Produzione).
+const customerSetup = { href: '/recipes', label: 'Ricette e anagrafiche', icon: BookOpen };
+const customerAnalytics = { href: '/analytics', label: 'Analytics', icon: BarChart3 };
 const customerSettings = { href: '/settings', label: 'Impostazioni', icon: Settings };
 const customerHelp = { href: '/help', label: 'Guida', icon: LifeBuoy };
 
@@ -44,7 +46,7 @@ export const CUSTOMER_NAV: NavSection[] = [
       { href: '/dashboard', label: 'Oggi', icon: Home },
       { href: '/activity', label: 'Da confermare', icon: Activity },
       { href: '/banco', label: 'Banco', icon: Store },
-      customerSetup,
+      customerAnalytics,
       customerSettings,
     ],
   },
@@ -55,8 +57,6 @@ const customerOperations: NavSection = {
   collapsible: true,
   items: [
     { href: '/production', label: 'Produzione', icon: ChefHat },
-    { href: '/production/quick', label: 'Scarica per ricetta', icon: Factory },
-    { href: '/sales', label: 'Vendite', icon: Receipt },
     { href: '/orders', label: 'Ordini', icon: ShoppingCart },
     { href: '/receipts', label: 'Ricevimenti', icon: PackageCheck },
     { href: '/documents', label: 'Documenti', icon: FileText },
@@ -64,20 +64,19 @@ const customerOperations: NavSection = {
     { href: '/inventory/movements', label: 'Movimenti', icon: History },
     { href: '/ingredients', label: 'Ingredienti', icon: Wheat },
     { href: '/suppliers', label: 'Fornitori', icon: Truck },
-    { href: '/analytics', label: 'Analytics', icon: BarChart3 },
     { href: '/activity', label: 'Attività', icon: Activity },
   ],
 };
 
 export const CUSTOMER_SERVICE_NAV: NavSection[] = [
-  { title: 'Servizio', items: [customerHelp] },
+  { title: 'Servizio', items: [customerHelp, customerSetup] },
   customerOperations,
 ];
 
 export const CUSTOMER_MOBILE_MENU: NavSection[] = [
   {
     title: 'Servizio',
-    items: [customerHelp, customerSetup, customerSettings],
+    items: [customerHelp, customerAnalytics, customerSetup, customerSettings],
   },
   customerOperations,
 ];
@@ -127,11 +126,10 @@ export const SUPPLIER_BOTTOM: NavItem[] = [
 /** Longest-prefix active match (shared by every nav surface). */
 export function isActivePath(pathname: string, href: string): boolean {
   if (href === '/supplier') return pathname === href; // home: exact match only
-  // Area commerciale unica: /customers (ordini cliente) vive DENTRO "Vendite"
-  // (tab dell'hub /sales), quindi tiene accesa la stessa voce di menu.
-  if (href === '/sales' && (pathname === '/customers' || pathname.startsWith('/customers/'))) {
-    return true;
-  }
+  // Lo storico delle vendite, gli scontrini e la cassa (/sales/…) si leggono in Analytics.
+  if (href === '/analytics' && (pathname === '/sales' || pathname.startsWith('/sales/'))) return true;
+  // Prenotazioni e ritiri (/customers) si raggiungono dal Banco.
+  if (href === '/banco' && (pathname === '/customers' || pathname.startsWith('/customers/'))) return true;
   return pathname === href || pathname.startsWith(href + '/');
 }
 

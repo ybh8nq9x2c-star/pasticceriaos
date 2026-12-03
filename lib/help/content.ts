@@ -205,7 +205,9 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
     lede: 'La vendita scala solo i prodotti finiti (il banco), mai le materie prime. Un prodotto non collegato viene registrato ma non scala niente.',
     blocks: [
       { kind: 'what', lines: [
-        'Con il POS collegato gli scontrini entrano da soli. Vendite fuori cassa: "Registra vendita".',
+        'Le vendite si leggono in Analytics: una barra per giorno, la tabella dei giorni e, aprendo un giorno, i suoi scontrini.',
+        'Regime POS (cassa collegata e verificata): le vendite nascono solo dagli scontrini. Nessuna vendita si inserisce a mano, né dal sito né scrivendo all\'agente.',
+        'Regime manuale (senza cassa): "Registra vendita" e la vendita rapida al Banco. Il regime si legge e si cambia in Cassa → Regime delle vendite; lo cambia solo il titolare.',
         'La card della cassa dice sempre se funziona e qual è l\'unica cosa da fare adesso.',
       ] },
       { kind: 'system', lines: [
@@ -215,14 +217,21 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
       { kind: 'see', lines: [
         '"Da collegare" = prodotto della cassa senza ricetta: le sue vendite non scalano finché non lo colleghi.',
         '"Falliti" nell\'inbox = scontrini interi non registrati: vanno riprovati.',
+        'Sotto ogni barra c\'è un segno: = verificato con la chiusura cassa · ≈ non verificato · … giornata in corso · ! incompleto · ? senza dati dalla cassa · M inserite a mano.',
+        'Un giorno "senza dati" non ha barra: non vuol dire che non si è venduto, vuol dire che dalla cassa non è arrivato nulla.',
+        'Il valore è quello degli scontrini al netto degli annulli. Non è l\'incasso: i pagamenti non arrivano dalla cassa.',
       ] },
       { kind: 'ifthen', pairs: [
         { label: 'Prodotto nuovo "da collegare" → collegalo nel wizard POS: le vendite passate si sistemano da sole' },
         { label: 'Scontrini falliti → aprili nell\'inbox e premi Riprova' },
-        { label: 'Ritiro di una torta prenotata → segna "Consegnato" E registra la vendita, altrimenti il banco non scende' },
+        { label: 'Ritiro di una torta prenotata, regime manuale → segna "Consegnato" E registra la vendita, altrimenti il banco non scende' },
+        { label: 'Ritiro di una torta prenotata, regime POS → segna "Consegnato" e batti lo scontrino in cassa: la vendita è lo scontrino' },
+        { label: 'Uno scontrino non compare → non riscriverlo: si recupera dalla cassa. Il giorno resta "incompleto" finché manca' },
+        { label: 'Vuoi sapere quanto hai venduto senza aprire il sito → scrivi all\'agente "quanto abbiamo venduto ieri?"' },
       ] },
       { kind: 'never', lines: [
         'Non registrare l\'invenduto dei dolci come scarico ingredienti: sono due magazzini diversi.',
+        'Nel regime POS non cercare un modo per inserire una vendita a mano: la stessa vendita conterebbe due volte.',
       ] },
       { kind: 'links', pairs: [
         { label: 'Ordini cliente e ritiri', href: '/help/ordini-cliente' },
@@ -411,6 +420,7 @@ const ROUTE_HELP: [prefix: string, articleId: string][] = [
   ['/sales/inbox', 'sales'],
   ['/sales/pos', 'sales'],
   ['/sales', 'sales'],
+  ['/analytics', 'sales'],
   ['/customers', 'customer-orders'],
   ['/orders', 'supplier-orders'],
   ['/marketplace', 'supplier-orders'],

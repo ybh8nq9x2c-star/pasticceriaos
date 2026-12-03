@@ -48,6 +48,7 @@ export async function upsertPosMappingAction(_prev: ActionState, formData: FormD
 
   revalidatePath('/sales/pos');
   revalidatePath('/sales');
+  revalidatePath('/analytics');
   revalidatePath('/sales/inbox');
   return { status: 'success', message: `Prodotto collegato.${suffix}` };
 }
@@ -66,6 +67,7 @@ export async function savePosConfigAction(_prev: ActionState, formData: FormData
   }
   revalidatePath('/sales/pos');
   revalidatePath('/sales');
+  revalidatePath('/analytics');
   return { status: 'success', message: 'Configurazione salvata: la cassa ora risolve la tua organizzazione.' };
 }
 
@@ -75,6 +77,8 @@ export async function replayPosEventAction(eventId: string): Promise<ActionState
     const res = await service.replayPosEvent(eventId);
     revalidatePath('/sales/inbox');
     revalidatePath('/sales');
+    revalidatePath('/analytics');
+  revalidatePath('/analytics');
     revalidatePath('/inventory');
     if (res.status === 'nothing_to_do') {
       return {

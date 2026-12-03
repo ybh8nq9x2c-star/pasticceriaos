@@ -3,6 +3,10 @@ import Link from 'next/link';
 import { requireSession } from '@/modules/identity/service';
 import { getTodayFinishedGoodsTheoreticalSummary } from '@/modules/reporting/service';
 import { listCustomerOrders } from '@/modules/customers/service';
+import { getSalesDaily, getSalesRegime } from '@/modules/sales/analytics';
+import { COVERAGE_LABEL, coverageDetail, isUnknown } from '@/modules/sales/coverage';
+import { romeToday } from '@/modules/sales/period';
+import { formatCurrency } from '@/lib/utils';
 import { QuantityFact } from '@/components/ui/QuantityFact';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import { QuickSale } from '@/components/banco/QuickSale';
@@ -17,9 +21,13 @@ export default async function BancoPage() {
   const session = await requireSession();
   const today = todayISODate();
   const { values, reads } = await settleSources(
-    { banco: getTodayFinishedGoodsTheoreticalSummary(), ritiri: listCustomerOrders() },
-    { banco: 'registro del banco di oggi', ritiri: 'ritiri prenotati' },
+    { banco: getTodayFinishedGoodsTheoreticalSummary(), ritiri: listCustomerOrders(), regime: getSalesRegime(), cassa: getSalesDaily(romeToday(), romeToday()) },
+    { banco: 'registro del banco di oggi', ritiri: 'ritiri prenotati', regime: 'regime delle vendite', cassa: 'scontrini di oggi' },
   );
+  // Regime POS (ADR 015): al Banco non c'è una seconda cassa. Se il regime non si legge, il
+  // comando di vendita non viene offerto: meglio un gesto in meno che una vendita doppia.
+  const manualSales = values.regime?.regime === 'manual';
+  const cassa = values.cassa?.[0] ?? null;
   const goods = values.banco ?? [];
   const pickups = (values.ritiri ?? []).filter((o) => o.pickupDate === today)
     .sort((a, b) => (a.pickupTime ?? '99').localeCompare(b.pickupTime ?? '99'));
@@ -36,6 +44,7 @@ export default async function BancoPage() {
         <h1 className="text-3xl font-bold">Banco</h1>
       </header>
 
+      {manualSales ? (
       <section aria-labelledby="vendita" className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
         <h2 id="vendita" className="text-2xl font-bold">Vendita rapida</h2>
         <SourceStamp source={counterSource} section="vendita-rapida" retryHref={canWrite ? undefined : '/banco'} />
@@ -46,6 +55,29 @@ export default async function BancoPage() {
           </Link>
         )}
       </section>
+      ) : (
+      <section aria-labelledby="vendita" data-testid="banco-pos-sales" className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
+        <h2 id="vendita" className="text-2xl font-bold">Vendite dalla cassa</h2>
+        {!reads.regime.ok ? (
+          <p className="text-warning-strong">Non riesco a leggere il regime delle vendite: per non rischiare una vendita doppia, qui non si registra nulla.</p>
+        ) : !cassa ? (
+          <p className="text-warning-strong">Non riesco a leggere gli scontrini di oggi. Non è uno zero.</p>
+        ) : isUnknown(cassa) ? (
+          <p>{COVERAGE_LABEL[cassa.coverage]}: {coverageDetail(cassa)}</p>
+        ) : (
+          <p>
+            <span className="font-mono text-3xl font-semibold tnum">{cassa.receipts}</span>{' '}
+            {cassa.receipts === 1 ? 'scontrino' : 'scontrini'} oggi · <span className="font-mono font-semibold tnum">€{formatCurrency(cassa.netAmount)}</span> al netto degli annulli
+            <span className="block text-sm text-ink-muted">{COVERAGE_LABEL[cassa.coverage]}: {coverageDetail(cassa)}</span>
+          </p>
+        )}
+        <p className="text-sm text-ink-muted">Ogni vendita nasce dallo scontrino battuto in cassa: qui non se ne inserisce una seconda.</p>
+        <SourceStamp source={sectionSource([reads.regime, reads.cassa])} section="vendite-cassa" retryHref="/banco" />
+        <Link href={`/analytics?periodo=7g&giorno=${romeToday()}#giorno`} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
+          Apri gli scontrini di oggi
+        </Link>
+      </section>
+      )}
 
       <section aria-labelledby="ritiri" className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
         <h2 id="ritiri" className="text-2xl font-bold">Ritiri di oggi</h2>

@@ -72,6 +72,7 @@ export async function ingestCanonicalSale(
   // 3) Payload per la RPC atomica (snake_case lato DB).
   const payload = {
     external_sale_id: sale.externalSaleId,
+    external_store_id: sale.externalStoreId ?? '',
     source: sale.source,
     sold_at: sale.soldAt,
     status: saleStatus,
@@ -138,8 +139,9 @@ export async function findSaleIdForExternal(
   source: string,
   externalSaleId: string,
   client: repo.SalesDb,
+  externalStoreId = '',
 ): Promise<string | null> {
-  return repo.findSaleIdByExternal(orgId, source, externalSaleId, client);
+  return repo.findSaleIdByExternal(orgId, source, externalSaleId, client, externalStoreId);
 }
 
 /**

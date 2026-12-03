@@ -9,6 +9,7 @@ import { redirect } from 'next/navigation';
 import { getErrorMessage } from '@/lib/errors';
 import type { ActionState } from '@/lib/utils';
 import * as service from './service';
+import { getSalesRegime } from '@/modules/sales/analytics';
 
 export async function createCustomerOrderAction(
   _prev: ActionState,
@@ -61,12 +62,19 @@ export async function changeCustomerOrderStatusAction(
  * (la vendita nasce dal form, con nota che cita l'ordine).
  */
 export async function deliverAndProposeSaleAction(orderId: string): Promise<ActionState> {
+  let regime: 'manual' | 'pos';
   try {
+    // Letto PRIMA di scrivere: se il regime non si legge, il ritiro non cambia stato a metà.
+    regime = (await getSalesRegime()).regime;
     await service.changeCustomerOrderStatus(orderId, { status: 'delivered' });
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }
   revalidatePath('/customers');
+  revalidatePath('/banco');
   revalidatePath('/dashboard');
+  // Regime POS (ADR 015): la vendita è lo scontrino battuto in cassa. «Consegnato» chiude il
+  // ritiro e basta: nessun secondo form, nessun secondo scarico del banco.
+  if (regime === 'pos') redirect('/customers?consegnata=1');
   redirect(`/sales/new?ordine=${orderId}`);
 }

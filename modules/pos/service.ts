@@ -5,7 +5,7 @@
 // =============================================================================
 
 import { requireSession } from '@/modules/identity/service';
-import { AuthError, mapSupabaseError } from '@/lib/errors';
+import { AuthError, BusinessRuleError, mapSupabaseError } from '@/lib/errors';
 import { createClient } from '@/lib/supabase/server';
 import { listRecipes } from '@/modules/catalog/service';
 import { listUnlinkedProducts } from '@/modules/sales/service';
@@ -15,8 +15,8 @@ import { savePosConfigSchema, upsertPosMappingSchema } from './schemas';
 import { derivePosCta, type PosCta, type PosHealthSnapshot } from './status';
 import { normalizePosRef as norm } from './normalize';
 import { masterSecret, webhookKeyFor, type PosConfigBinding } from './secret';
-import { getPosAdapter, posSource, type IncomingSale } from './adapter';
-import { buildCanonicalSale } from './ingest';
+import { getPosAdapter, incomingSaleGaps, posSource, type IncomingSale } from './adapter';
+import { buildCanonicalSale, incompleteReceipt } from './ingest';
 import { loadMappings } from './repository';
 import { buildRelinkLines, type UnlinkedSaleLine } from './relink';
 import { compareDailyTotals, type PosEventDaily, type SalesDaily, type ReconciliationRow } from './reconciliation';
@@ -527,7 +527,7 @@ export async function replayPosEvent(eventId: string): Promise<PosReplayResult> 
   if (event.status === 'failed' || event.status === 'received') {
     if (incoming.is_reversal) {
       const saleId = await salesRepo.findSaleIdByExternal(
-        session.organizationId, source, incoming.external_receipt_id,
+        session.organizationId, source, incoming.external_receipt_id, undefined, incoming.store_id ?? '',
       );
       if (!saleId) throw new AuthError('Storno: vendita originale ancora assente. Importa prima la vendita.');
       await salesRepo.reverseSaleRpc(saleId);
@@ -538,6 +538,9 @@ export async function replayPosEvent(eventId: string): Promise<PosReplayResult> 
       return { status: 'reprocessed', saleId };
     }
 
+    // Uno scontrino incompleto non si «ripara» riprovando: i dati mancanti li ha solo la cassa.
+    const gaps = incomingSaleGaps(incoming);
+    if (gaps.length > 0) throw new BusinessRuleError(incompleteReceipt(gaps));
     const mappings = await loadMappings(supabase, session.organizationId, source, incoming.lines.map((l) => l.pos_item_id));
     const { canonical, unlinked } = buildCanonicalSale(incoming, mappings);
     const summary = await salesService.ingestCanonicalSale(session.organizationId, canonical, { nameFallback: false });
@@ -609,16 +612,38 @@ export async function relinkEventsForRef(source: string, posItemId: string): Pro
   const ref = norm(posItemId);
   const provider = source.startsWith('pos:') ? source.slice(4) : source;
 
+  // TUTTI gli eventi con quel riferimento, a pagine fino a esaurimento: prima ci si fermava ai
+  // 25 più recenti e il resto restava scollegato senza che nessuno lo sapesse (audit §8).
+  // Gli id si raccolgono PRIMA di rielaborare: il replay toglie l'evento dal filtro.
+  // Il confronto è sul riferimento NORMALIZZATO: `unlinked` conserva il codice come lo scrive la
+  // cassa («PLU-COR»), la mappatura lo salva normalizzato («plu-cor»). Cercare il normalizzato
+  // dentro il JSON non trovava mai un codice con una maiuscola.
+  const PAGE = 200;
+  const MAX_EVENTS = 5000;
+  const collect = async (): Promise<{ data: { id: string }[]; error: { message: string } | null }> => {
+    const ids: { id: string }[] = [];
+    for (let from = 0; from < MAX_EVENTS; from += PAGE) {
+      const page = await supabase
+        .from('pos_events')
+        .select('id, unlinked')
+        .eq('organization_id', session.organizationId)
+        .eq('provider', provider)
+        .eq('status', 'processed')
+        .not('unlinked', 'is', null)
+        .order('received_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (page.error) return { data: [], error: page.error };
+      const rows = (page.data ?? []) as { id: string; unlinked: unknown }[];
+      for (const row of rows) {
+        if (Array.isArray(row.unlinked) && row.unlinked.some((u) => typeof u === 'string' && norm(u) === ref)) ids.push({ id: row.id });
+      }
+      if (rows.length < PAGE) break;
+    }
+    return { data: ids, error: null };
+  };
   const [{ data, error }, failedRes] = await Promise.all([
-    supabase
-      .from('pos_events')
-      .select('id')
-      .eq('organization_id', session.organizationId)
-      .eq('provider', provider)
-      .eq('status', 'processed')
-      .contains('unlinked', JSON.stringify([ref]))
-      .order('received_at', { ascending: false })
-      .limit(25),
+    collect(),
     supabase
       .from('pos_events')
       .select('id', { count: 'exact', head: true })
@@ -626,7 +651,7 @@ export async function relinkEventsForRef(source: string, posItemId: string): Pro
       .eq('provider', provider)
       .eq('status', 'failed'),
   ]);
-  if (error) throw mapSupabaseError(error);
+  if (error) throw mapSupabaseError(error as Parameters<typeof mapSupabaseError>[0]);
   if (failedRes.error) throw mapSupabaseError(failedRes.error);
 
   let relinked = 0;

@@ -6,6 +6,8 @@
 // =============================================================================
 
 import type { Metadata } from 'next';
+import Link from 'next/link';
+import { getSalesRegime } from '@/modules/sales/analytics';
 import { listLinkableRecipes } from '@/modules/sales/service';
 import { getCustomerOrder } from '@/modules/customers/service';
 import { requireSession } from '@/modules/identity/service';
@@ -20,6 +22,28 @@ export default async function NewSalePage(
   }
 ) {
   const searchParams = await props.searchParams;
+  // Regime POS (ADR 015): nessuna vendita a mano. Il vecchio indirizzo resta valido ma non
+  // offre il comando; il database lo rifiuterebbe comunque (P0272).
+  if ((await getSalesRegime()).regime === 'pos') {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4 p-4 sm:p-6 lg:p-8" data-testid="sales-manual-blocked">
+        <h1 className="text-2xl font-bold text-ink">Le vendite arrivano dalla cassa</h1>
+        <p className="text-sm text-ink">
+          Questa attività è nel regime POS: ogni vendita nasce dallo scontrino battuto in cassa. Inserirne una a mano
+          creerebbe un doppione e scalerebbe il banco due volte, quindi qui non si può fare.
+        </p>
+        <p className="text-sm text-ink-muted">
+          Se uno scontrino non compare, non va riscritto: si recupera dalla cassa. Gli scontrini arrivati ma non
+          registrati sono negli «Scontrini della cassa».
+        </p>
+        <div className="flex flex-wrap gap-x-5">
+          <Link href="/analytics#vendite" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">Vendite in Analytics</Link>
+          <Link href="/sales/inbox" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">Scontrini della cassa</Link>
+          <Link href="/customers" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">Prenotazioni e ritiri</Link>
+        </div>
+      </div>
+    );
+  }
   const [recipes, session] = await Promise.all([listLinkableRecipes(), requireSession()]);
   const orgId = session.organizationId;
 

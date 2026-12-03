@@ -51,7 +51,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
       <PageHeader
         title="Scontrini della cassa"
         subtitle="Ogni scontrino arrivato dalla cassa e che fine ha fatto."
-        backHref="/sales"
+        backHref="/analytics#vendite"
         backLabel="Vendite"
         action={
           <Link

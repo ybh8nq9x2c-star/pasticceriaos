@@ -19,6 +19,7 @@ import {
   type DateMention, type Quantity, type Token,
 } from './language';
 import { findMentions, type Ambiguity, type Mention, type Ref } from './resolve';
+import { salesPeriod } from './sales-period';
 import {
   buildFrame, type Built, type Catalog, type Draft, type Frame, type IngredientItem, type IngredientRef,
   type Option, type Pending, type RecipeItem, type RecipeRef, type SaidUnit, type SupplierRef,
@@ -281,6 +282,15 @@ function forbidden(clause: Clause): Outcome | null {
   return null;
 }
 
+// ── Vendite: chiedere non è registrare ───────────────────────────────────────
+const SALES_WORDS = /\b(?:vendut[oaie]|vendite|vendita|vendiamo|si vende|incass\w*|scontrin\w*)\b/u;
+const SALES_ASKING = /\b(?:quant[oaie]|mostra\w*|fammi vedere|dimmi|vedere|elenco|lista|cerca\w*|trova\w*|qual[ei]|com e andat\w*|piu vendut\w*|di piu)\b/u;
+/** Una domanda o una richiesta di vedere le vendite. «Ho venduto 5 brioche» (prodotto + quantità, senza domanda) non lo è. */
+function asksSales(clause: Clause): boolean {
+  if (!SALES_WORDS.test(clause.text)) return false;
+  return clause.question || SALES_ASKING.test(clause.text) || !(clause.recipes.length > 0 && clause.quantities.length > 0);
+}
+
 // ── Frasi che non sono operazioni ────────────────────────────────────────────
 function notAnOperation(clause: Clause): Outcome | null {
   const t = clause.text;
@@ -290,7 +300,8 @@ function notAnOperation(clause: Clause): Outcome | null {
   if (/\b(?:ricordami|ricordati|ricorda di|promemoria)\b/u.test(t) || (/\b(?:prendi|compra|passa a prendere)\b/u.test(t) && /\b(?:tornando|passando|quando torni|rientrando|venendo|per casa)\b/u.test(t))) {
     return { type: 'ignored', reason: 'reminder', said: clause.said };
   }
-  if (clause.dates.some((d) => d.past)) return { type: 'ignored', reason: 'history', said: clause.said };
+  // Il passato è un racconto, tranne quando si chiede delle vendite: «quanto abbiamo venduto ieri?» è una lettura.
+  if (clause.dates.some((d) => d.past) && !asksSales(clause)) return { type: 'ignored', reason: 'history', said: clause.said };
   if (/\bnon\b/u.test(t) && !clause.question) return { type: 'ignored', reason: 'negated', said: clause.said };
   // «ho già ordinato», «ho inviato l'ordine»: è un racconto, non un comando.
   if (/\b(?:ho|abbiamo|avevo|avevamo|ha|hanno)\s+(?:gia\s+)?(?:ordinato|inviato|mandato|spedito|archiviato|pagato)\b/u.test(t)) {
@@ -506,7 +517,16 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     }
   }
 
-  // Vendita al banco
+  // Letture delle vendite: una domanda o una richiesta di vedere non registra nulla.
+  if (asksSales(clause)) {
+    const period = salesPeriod(t, ctx.today);
+    if (/\bscontrin\w*\b/u.test(t)) return read('sales.receipts', { day: period.to, label: period.from === period.to ? period.label : `${period.label}, ultimo giorno` });
+    if (clause.recipes.length > 0) return read('sales.top_products', { ...period, recipeIds: [...new Set(clause.recipes.map((r) => r.ref.id))].slice(0, 10) });
+    if (/\b(?:piu vendut\w*|vend\w* di piu|si vende di piu|cosa si vende|cosa vendiamo|prodotti vendut\w*)\b/u.test(t)) return read('sales.top_products', { ...period });
+    return read('sales.summary', { ...period });
+  }
+
+  // Vendita al banco (dichiarata: «ho venduto 5 brioche»). Nel regime POS l'azione risponde con gli scontrini.
   if (/\b(?:vendut[oaie]|vendita)\b/u.test(t) && clause.recipes.length > 0) return build({ kind: 'sale', lines: recipeItems });
 
   // Prenotazioni e ritiri

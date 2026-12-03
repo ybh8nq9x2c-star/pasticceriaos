@@ -13,6 +13,7 @@ import { formatCurrency, IDLE_STATE } from '@/lib/utils';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { SalesTabs } from '@/components/sales/SalesTabs';
+import { getSalesRegime } from '@/modules/sales/analytics';
 import { CUSTOMER_ORDER_BADGE } from '@/lib/status';
 import type { CustomerOrderStatus } from '@/lib/database.types';
 
@@ -24,7 +25,7 @@ function fmtDate(iso: string) {
   });
 }
 
-function AdvanceButton({ orderId, status }: { orderId: string; status: CustomerOrderStatus }) {
+function AdvanceButton({ orderId, status, posRegime }: { orderId: string; status: CustomerOrderStatus; posRegime: boolean }) {
   const next = CUSTOMER_ORDER_TRANSITIONS[status].find((s) => s !== 'cancelled');
   if (!next) return null;
 
@@ -42,7 +43,7 @@ function AdvanceButton({ orderId, status }: { orderId: string; status: CustomerO
           type="submit"
           className="px-3 py-1.5 bg-primary text-primary-fg rounded-lg text-xs font-semibold hover:bg-primary-hover whitespace-nowrap"
         >
-          → Consegnato · registra vendita
+          {posRegime ? '→ Consegnato' : '→ Consegnato · registra vendita'}
         </button>
       </form>
     );
@@ -68,7 +69,7 @@ function AdvanceButton({ orderId, status }: { orderId: string; status: CustomerO
 
 export default async function CustomerOrdersPage(
   props: {
-    searchParams: Promise<{ storico?: string; creata?: string; gia?: string }>;
+    searchParams: Promise<{ storico?: string; creata?: string; gia?: string; consegnata?: string }>;
   }
 ) {
   const searchParams = await props.searchParams;
@@ -77,7 +78,8 @@ export default async function CustomerOrdersPage(
   const created = searchParams.creata
     ? await getBookingPassage(searchParams.creata, searchParams.gia === '1').catch(() => null)
     : null;
-  const orders = await listCustomerOrders(showClosed);
+  const [orders, regime] = await Promise.all([listCustomerOrders(showClosed), getSalesRegime().catch(() => null)]);
+  const posRegime = regime?.regime === 'pos';
   const visible = showClosed
     ? orders.filter((o) => o.status === 'delivered' || o.status === 'cancelled')
     : orders;
@@ -108,6 +110,11 @@ export default async function CustomerOrdersPage(
       />
 
       {created && <PassageReceipt model={created} />}
+      {searchParams.consegnata === '1' && (
+        <p role="status" data-testid="booking-delivered-pos" className="rounded-xl bg-success-light px-4 py-3 text-sm text-success-strong">
+          Ritiro consegnato. La vendita è lo scontrino battuto in cassa: non va reinserita qui, e il banco non viene scalato una seconda volta.
+        </p>
+      )}
 
       <div className="flex gap-2">
         <Link
@@ -165,7 +172,7 @@ export default async function CustomerOrdersPage(
                   <Badge variant={CUSTOMER_ORDER_BADGE[o.status]} size="sm">
                     {CUSTOMER_ORDER_STATUS_LABELS[o.status]}
                   </Badge>
-                  {!showClosed && <AdvanceButton orderId={o.id} status={o.status} />}
+                  {!showClosed && <AdvanceButton orderId={o.id} status={o.status} posRegime={posRegime} />}
                 </div>
               ))}
             </div>

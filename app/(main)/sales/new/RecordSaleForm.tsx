@@ -178,7 +178,7 @@ export function RecordSaleForm({
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto">
       <div className="mb-6">
-        <Link href="/sales" className="text-sm text-ink-muted hover:text-ink transition-colors">
+        <Link href="/analytics#vendite" className="text-sm text-ink-muted hover:text-ink transition-colors">
           ← Vendite
         </Link>
         <h1 className="text-3xl font-bold text-ink mt-3">Registra vendita</h1>
@@ -330,7 +330,7 @@ export function RecordSaleForm({
         {/* CTA sempre visibile su mobile (sopra la tab bar), statica su desktop */}
         <StickyActionBar>
           <div className="flex gap-3">
-            <Link href="/sales" className="flex-1 h-12 flex items-center justify-center rounded-xl border border-border text-sm font-semibold text-ink bg-surface-2 hover:bg-surface-offset">
+            <Link href="/analytics#vendite" className="flex-1 h-12 flex items-center justify-center rounded-xl border border-border text-sm font-semibold text-ink bg-surface-2 hover:bg-surface-offset">
               Annulla
             </Link>
             <SubmitButton

@@ -95,3 +95,52 @@ describe('miposAdapter.parsePayload', () => {
     expect(() => miposAdapter.parsePayload({ type: 'sale', items: [] })).toThrow();
   });
 });
+
+// ── Reduction System (ADR 015): un campo che manca non diventa zero né «adesso» ──
+import { incomingSaleGaps } from '../adapter';
+
+describe('miposAdapter: campi mancanti e chiusura giornaliera', () => {
+  it('scontrino completo: nessuna lacuna, importo e negozio letti', () => {
+    const sale = miposAdapter.parsePayload(salePayload);
+    expect(incomingSaleGaps(sale)).toEqual([]);
+    expect(sale).toMatchObject({ store_id: 'STORE-1', total_cents: 480, sold_at: '2026-06-23T10:00:00Z' });
+  });
+
+  it('senza data: la data NON diventa quella di ricezione', () => {
+    const sale = miposAdapter.parsePayload({ type: 'receipt.created', receipt: { ...salePayload.receipt, created_at: undefined } });
+    expect(sale.sold_at).toBeNull();
+    expect(incomingSaleGaps(sale)).toContain('data e ora di vendita');
+  });
+
+  it('senza totale: l\'importo resta sconosciuto, non zero', () => {
+    const sale = miposAdapter.parsePayload({ type: 'receipt.created', receipt: { ...salePayload.receipt, total_cents: undefined } });
+    expect(sale.total_cents).toBeNull();
+    // L'importo mancante non impedisce di registrare la vendita: le righe ci sono.
+    expect(incomingSaleGaps(sale)).toEqual([]);
+  });
+
+  it('riga senza quantità: lacuna dichiarata, non «1» e non «0»', () => {
+    const sale = miposAdapter.parsePayload({ type: 'receipt.created', receipt: { ...salePayload.receipt, items: [{ sku: 'PLU-1', name: 'Cornetto', unit_price_cents: 120 }] } });
+    expect(sale.lines[0].quantity).toBeNull();
+    expect(incomingSaleGaps(sale)).toEqual(['quantità di una riga']);
+  });
+
+  it('scontrino senza righe: lacuna dichiarata', () => {
+    const sale = miposAdapter.parsePayload({ type: 'receipt.created', receipt: { ...salePayload.receipt, items: [] } });
+    expect(incomingSaleGaps(sale)).toEqual(['righe degli articoli']);
+  });
+
+  it('chiusura giornaliera: giorno, cassa, numero di scontrini e totale', () => {
+    expect(miposAdapter.parseDayClosure({ type: 'day_closure', closure: { store_id: 'STORE-1', business_day: '2026-06-23', receipts_count: 61, total_cents: 30510, first_receipt: 'RCP-1', last_receipt: 'RCP-61' } }))
+      .toEqual({ provider: 'mipos', store_id: 'STORE-1', business_day: '2026-06-23', receipts_count: 61, total_cents: 30510, first_receipt: 'RCP-1', last_receipt: 'RCP-61' });
+    // Zero scontrini è un dato vero: una giornata chiusa senza vendite.
+    expect(miposAdapter.parseDayClosure({ type: 'z_report', closure: { business_day: '2026-06-24', receipts_count: 0 } }))
+      .toMatchObject({ receipts_count: 0, total_cents: null, store_id: null });
+  });
+
+  it('uno scontrino non è una chiusura; una chiusura senza numero di scontrini è rifiutata', () => {
+    expect(miposAdapter.parseDayClosure(salePayload)).toBeNull();
+    expect(() => miposAdapter.parseDayClosure({ type: 'day_closure', closure: { business_day: '2026-06-23' } })).toThrow();
+    expect(() => miposAdapter.parseDayClosure({ type: 'day_closure', closure: { business_day: '2026-06-23', receipts_count: -1 } })).toThrow();
+  });
+});

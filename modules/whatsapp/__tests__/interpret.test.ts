@@ -397,3 +397,35 @@ describe('prodotti che il gestionale non conosce e più prodotti insieme', () =>
     ]) expect(explained(run(said)), said).toEqual([]);
   });
 });
+
+describe('vendite: chiedere non è registrare (ADR 015)', () => {
+  const draft = (text: string) => { const [o] = run(text); return o.type === 'read' || o.type === 'write' ? o.draft : o; };
+
+  it('«Quanto abbiamo venduto ieri?» è una lettura del giorno, non un racconto scartato', () => {
+    expect(run('Quanto abbiamo venduto ieri?')).toEqual([{ type: 'read', draft: { actionId: 'sales.summary', payload: { from: '2026-12-01', to: '2026-12-01', label: 'ieri' } } }]);
+  });
+
+  it('periodi: oggi, settimana, mese scorso, ultimi 7 giorni', () => {
+    expect(draft('quanto abbiamo venduto?')).toMatchObject({ actionId: 'sales.summary', payload: { from: '2026-12-02', to: '2026-12-02', label: 'oggi' } });
+    expect(draft('come sono andate le vendite questa settimana?')).toMatchObject({ actionId: 'sales.summary', payload: { from: '2026-11-30', to: '2026-12-02' } });
+    expect(draft('vendite del mese scorso')).toMatchObject({ actionId: 'sales.summary', payload: { from: '2026-11-01', to: '2026-11-30' } });
+    expect(draft('incasso degli ultimi 7 giorni')).toMatchObject({ actionId: 'sales.summary', payload: { from: '2026-11-26', to: '2026-12-02' } });
+  });
+
+  it('prodotti più venduti, e la domanda su un prodotto preciso', () => {
+    expect(draft('quali sono i prodotti più venduti questa settimana?')).toMatchObject({ actionId: 'sales.top_products', payload: { from: '2026-11-30', to: '2026-12-02' } });
+    expect(draft('cosa si vende di più?')).toMatchObject({ actionId: 'sales.top_products', payload: { label: 'oggi' } });
+    expect(draft('quante brioche abbiamo venduto ieri?')).toMatchObject({ actionId: 'sales.top_products', payload: { from: '2026-12-01', to: '2026-12-01', recipeIds: ['r-brioche'] } });
+  });
+
+  it('scontrini di un giorno', () => {
+    expect(draft('fammi vedere gli scontrini di ieri')).toMatchObject({ actionId: 'sales.receipts', payload: { day: '2026-12-01', label: 'ieri' } });
+    expect(draft('cerca lo scontrino di oggi')).toMatchObject({ actionId: 'sales.receipts', payload: { day: '2026-12-02' } });
+  });
+
+  it('«Ho venduto 5 brioche» resta una vendita dichiarata; «Ieri abbiamo venduto 60 brioche» resta un racconto', () => {
+    const [w] = writes(run('Ho venduto 5 brioche'));
+    expect(w.draft.actionId).toBe('sales.record');
+    expect(kinds(run('Ieri abbiamo venduto 60 brioche'))).toEqual(['ignored:history']);
+  });
+});

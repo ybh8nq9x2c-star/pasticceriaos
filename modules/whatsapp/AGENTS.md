@@ -57,7 +57,7 @@
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
 | `interpret.ts`, `frames.ts` | Dal testo all'intenzione (a regole); `Frame` = proposta ancora correggibile |
 | `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo |
-| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 36 azioni; un file per dominio |
+| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 39 azioni; un file per dominio |
 | `shared-order.ts`, `handlers/shared-orders.ts` | Ordine a un fornitore **collegato a BakeryOs** dal suo catalogo condiviso (vedi sotto) |
 | `engine.ts` | Un messaggio in ingresso: identità e ruolo, deduplica, recupero delle conferme rimaste a metà, lettura, proposta, ricevuta |
 | `settle.ts` | **Conferma** e **recupero** di una proposta: unica implementazione per chat e sito |
@@ -66,6 +66,20 @@
 | `render.ts` | Testi e pulsanti (`p:<proposta>:<revisione>:<verbo>`) |
 | `app/api/webhooks/whatsapp/route.ts` | Ingresso HTTP |
 | `telegram.ts`, `telegram-bench.ts`, `app/api/webhooks/telegram/route.ts` | Telegram come **banco di prova** dello stesso motore (vedi sotto) |
+
+## Vendite: si leggono, non si dettano (ADR 015 · R2)
+
+`handlers/sales.ts` ha solo **letture** (`sales.summary`, `sales.top_products`, `sales.receipts`), per i tre
+ruoli, sugli stessi aggregati di Analytics (`modules/sales/analytics.ts` → `sales_daily`, `sales_top_products`,
+`sales_for_day`; parole e avvertenze da `modules/sales/coverage.ts`). Il periodo detto a parole lo risolve
+`sales-period.ts` (puro). Regole da non rompere:
+
+- una domanda sulle vendite è una lettura anche se parla del passato (`asksSales` in `interpret.ts` la esenta
+  dal filtro «racconto»); «Ieri abbiamo venduto 60 brioche» resta un racconto;
+- un giorno senza dati dalla cassa **non è zero**: la risposta lo dice e non stampa «€0,00»;
+- si dice «valore degli scontrini», mai «incasso»;
+- `sales.record` («Venduto 5 brioche») nel regime POS non apre una proposta: `preview` risponde `done` con ciò
+  che la cassa ha già mandato. Il divieto vero è nel database (`P0272`), non qui.
 
 ## Dal canale al sito
 

@@ -68,6 +68,74 @@ collegamenti a servizi reali restano fuori da questo ADR: richiedono un incarico
 - **Aggregati di vendita nel database** (giorno operativo `Europe/Rome`), separati dalla lista paginata.
   Un giorno senza flusso POS affidabile è «incompleto», non zero.
 
+## R2 — vendite solo dalla cassa: com'è fatto (migrazione 090)
+
+**Regime.** `organizations.sales_regime` nasce `manual`. Lo cambia il titolare dal sito
+(`set_sales_regime`, scheda «Regime delle vendite» in `/sales/pos`): il regime `pos` è rifiutato senza
+una cassa collegata e verificata (`P0273`), quindi nessun percorso viene spento prima che la fonte
+esista. Nel regime `pos` il trigger `sales_regime_guard` respinge ogni vendita con fonte diversa da
+`pos:%` (`P0272`): vale per il form, il Banco, l'agente e una scrittura diretta. Di conseguenza:
+
+| Superficie | Regime manuale | Regime POS |
+|---|---|---|
+| Banco · vendita rapida, «Vendita manuale» | presenti | assenti: «Vendite dalla cassa» (scontrini di oggi) |
+| `/sales/new` | form | pagina che spiega e rimanda; nessun comando |
+| Prenotazione «Consegnato» | apre la vendita precompilata | chiude il ritiro e basta |
+| Agente «Venduto 5 brioche» (`sales.record`) | riepilogo e conferma | nessuna proposta: spiega e mostra ciò che la cassa ha mandato |
+| Proposta di vendita aperta prima del cambio | — | alla conferma non si applica |
+
+**Identità dello scontrino.** `sales` è unica su `(organization_id, source, external_store_id,
+external_sale_id)`: due casse con lo stesso numero sono due vendite; il reinvio non ne crea una terza;
+lo storno cerca la vendita nel suo negozio. Un campo che manca non viene sostituito: senza data, senza
+righe o senza quantità lo scontrino resta acquisito in `pos_events` come non registrato (visibile,
+recuperabile dalla cassa); senza totale la vendita si registra con importo mancante, dichiarato.
+
+**Quadratura.** `pos_day_closures` conserva la chiusura giornaliera dichiarata dalla cassa (numero di
+scontrini e, se c'è, totale) per negozio e giorno: è il riferimento esterno che rivela gli scontrini mai
+arrivati. `sales_daily(dal, al)` restituisce una riga per giorno di calendario `Europe/Rome` con la
+copertura:
+
+| Copertura | Significato | Nel grafico |
+|---|---|---|
+| `complete` | la chiusura coincide con gli scontrini ricevuti (anche a zero: zero vero) | `=` |
+| `incomplete` | scontrini arrivati ma non registrati, o la chiusura ne dichiara di più | `!` |
+| `unverified` | scontrini ricevuti, nessuna chiusura con cui confrontarli | `≈` |
+| `open` | oggi | `…` |
+| `no_data` | regime POS, giorno passato, nulla dalla cassa: **non è zero**, non ha barra | `?` |
+| `manual` | giorno fuori dal regime POS: vendite inserite a mano | `M` |
+
+**Analytics** (`components/analytics/SalesSection.tsx`, `modules/sales/{analytics,coverage,period}.ts`):
+una barra per giorno del periodo (7 giorni, 30 giorni, mese, mese scorso, date scelte), la tabella
+equivalente, i totali dell'intero periodo con le avvertenze accanto, il confronto con il periodo
+precedente della stessa lunghezza (non calcolato se uno dei due ha giorni senza dati o incompleti), i
+prodotti più venduti per quantità, e — aprendo un giorno — gli scontrini che lo compongono, 50 per
+pagina. I totali vengono sempre da `sales_daily`, mai dalla pagina degli scontrini. Periodo, giorno e
+pagina vivono nell'indirizzo. `/sales` porta qui conservando giorno e periodo; `/sales/<id>`,
+`/sales/inbox` e `/sales/pos` restano dove sono e accendono «Analytics» nella Console.
+
+**Parole.** Il valore mostrato è quello degli scontrini (lordo, annullati, netto): non si chiama
+«incasso», perché i pagamenti non sono fra i dati ricevuti. Quantità (pezzi o porzioni) e importi stanno
+in colonne separate; i prodotti più venduti sono ordinati per quantità, senza importo per prodotto (il
+prezzo di cassa è per unità di cassa, la quantità registrata può essere in porzioni).
+
+**Agente.** Tre letture nuove, per i tre ruoli: `sales.summary`, `sales.top_products`, `sales.receipts`
+(`modules/whatsapp/handlers/sales.ts`). Usano le stesse funzioni di Analytics e dicono periodo, fonte,
+orario di lettura, copertura e avvertenze. Una domanda sul passato («Quanto abbiamo venduto ieri?») è
+una lettura; «Ieri abbiamo venduto 60 brioche» resta un racconto che non registra nulla.
+
+**Limiti dichiarati di R2.**
+- Il contratto reale del provider (campi, sedi, chiusura giornaliera, recupero dello storico, sconti,
+  resi parziali, pagamenti) non è stato verificato su specifiche o campioni del provider: l'adattatore
+  `mipos` legge i nomi di campo che già tollerava. Finché non lo è, il regime POS non va attivato su
+  un'attività reale. La forma dell'evento di chiusura (`day_closure` / `z_report`) è un'ipotesi.
+- Pagamenti, acconti e saldi non arrivano: nessun «incasso». Sconti e resi parziali non hanno un modello
+  proprio: l'annullo è dell'intero scontrino.
+- Il collegamento stabile fra prenotazione e scontrino non c'è: «Consegnato» non apre più una vendita,
+  ma lo scontrino della torta non è legato alla sua prenotazione. Serve un riferimento sullo scontrino
+  (dato del provider); un abbinamento a mano sarebbe un gesto in più.
+- Il recupero dello storico dalla cassa a pagine (pull) non esiste: la cassa spinge gli eventi e li
+  ripete; il recupero è il reinvio. Gli scontrini mancanti si vedono, non si richiedono da soli.
+
 ## Misura del 90%
 
 Campione di attività quotidiane per ruolo in `reports/reduction-system/activity-sample.json`, definito

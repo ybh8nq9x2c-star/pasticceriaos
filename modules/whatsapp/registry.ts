@@ -25,6 +25,7 @@ import * as inventory from './handlers/inventory';
 import * as counter from './handlers/counter';
 import * as bookings from './handlers/bookings';
 import * as recipes from './handlers/recipes';
+import * as salesReads from './handlers/sales';
 
 const LIST: Action[] = [
   production.planView, production.requirements, production.planSet, production.quickProduce, production.planComplete, production.applyTemplate,
@@ -35,6 +36,7 @@ const LIST: Action[] = [
   counter.remaining, counter.wasteFinished, counter.close, counter.sale, counter.today,
   bookings.query, bookings.create, bookings.setStatus,
   recipes.importRecipe,
+  salesReads.summary, salesReads.topProducts, salesReads.dayReceipts,
 ];
 
 export const ACTIONS: ReadonlyMap<string, Action> = new Map(LIST.map((a) => [a.id, a]));

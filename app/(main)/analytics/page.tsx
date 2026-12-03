@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { RECEIPTS_PER_PAGE, SalesSection } from '@/components/analytics/SalesSection';
 import { DetailDisclosure } from '@/components/ui/DetailDisclosure';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { formatQuantity } from '@/components/ui/QuantityFact';
@@ -8,7 +9,9 @@ import { stockRowState } from '@/lib/inventory-row-state';
 import { formatUnitPrice } from '@/lib/price-format';
 import { sectionSource, settleSources, type SourceRead } from '@/lib/source-status';
 import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
+import { requireSession } from '@/modules/identity/service';
 import { DISPATCH_COPY } from '@/modules/ordering/status-display';
+import { getPosHealth } from '@/modules/pos/service';
 import { EXCLUDED_COSTS_NOTE, MARGIN_LABEL, costSummaryLabel } from '@/modules/reporting/cost-status';
 import {
   getIngredientPurchaseStats,
@@ -18,6 +21,9 @@ import {
   getRecipeCosts,
 } from '@/modules/reporting/service';
 import type { OpenOrder } from '@/modules/reporting/types';
+import { getSalesDaily, getSalesRegime, getTopProducts, listSalesForDay } from '@/modules/sales/analytics';
+import { comparePeriods, previousPeriod, summarizePeriod } from '@/modules/sales/coverage';
+import { resolveDay, resolvePeriod, romeToday } from '@/modules/sales/period';
 
 export const metadata: Metadata = { title: 'Analisi' };
 
@@ -71,14 +77,38 @@ function Distribution({ items }: { items: { label: string; count: number }[] }) 
   );
 }
 
-export default async function AnalyticsPage() {
+export default async function AnalyticsPage(props: {
+  searchParams: Promise<{ periodo?: string; dal?: string; al?: string; giorno?: string; pagina?: string }>;
+}) {
+  const params = await props.searchParams;
+  const session = await requireSession();
+  // Vendite: periodo, giorno e pagina vivono nell'indirizzo. I totali vengono dagli aggregati
+  // dell'intero periodo (sales_daily); la lista degli scontrini è una lettura a parte, paginata.
+  const today = romeToday();
+  const period = resolvePeriod(params, today);
+  const openDay = resolveDay(params.giorno, period);
+  const receiptsPage = Math.min(Math.max(Number.parseInt(params.pagina ?? '1', 10) || 1, 1), 1000);
+  const before = previousPeriod(period.from, period.to);
+
   const { values, reads } = await settleSources({
+    salesDays: getSalesDaily(period.from, period.to),
+    salesBefore: getSalesDaily(before.from, before.to),
+    salesTop: getTopProducts(period.from, period.to, 10),
+    salesRegime: getSalesRegime(),
+    posHealth: getPosHealth('mipos'),
+    daySales: openDay ? listSalesForDay(openDay, RECEIPTS_PER_PAGE, (receiptsPage - 1) * RECEIPTS_PER_PAGE) : Promise.resolve(null),
     stock: getInventoryStockFull(),
     orders: getOpenOrders(),
     monthlySpend: getMonthlySpend(6),
     ingredientStats: getIngredientPurchaseStats(10),
     recipes: getRecipeCosts(),
   }, {
+    salesDays: 'vendite per giorno',
+    salesBefore: 'vendite del periodo precedente',
+    salesTop: 'prodotti venduti',
+    salesRegime: 'regime delle vendite',
+    posHealth: 'stato della cassa',
+    daySales: 'scontrini del giorno',
     stock: 'scorte e prezzi in anagrafica',
     orders: 'ordini aperti',
     monthlySpend: 'spesa da ordini ricevuti',
@@ -86,7 +116,10 @@ export default async function AnalyticsPage() {
     recipes: 'costi delle ricette',
   });
 
-  const { stock, orders, monthlySpend, ingredientStats } = values;
+  const { stock, orders, monthlySpend, ingredientStats, salesDays } = values;
+  const salesSummary = salesDays ? summarizePeriod(salesDays) : null;
+  const salesComparison = salesSummary && values.salesBefore ? comparePeriods(salesSummary, summarizePeriod(values.salesBefore)) : null;
+  const openDayRow = openDay ? salesDays?.find((d) => d.day === openDay) ?? null : null;
   const recipes = values.recipes?.filter((recipe) => recipe.isActive);
   const unpricedStock = stock?.filter((item) => item.stockValue === null).length ?? 0;
   const stockValue = stock && (stock.length === 0 || unpricedStock < stock.length)
@@ -107,6 +140,22 @@ export default async function AnalyticsPage() {
   return (
     <div className="f0b-page mx-auto max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8">
       <PageHeader title="Analisi" className="cream-heading mb-0 rounded-2xl border-0 p-4 sm:p-5 [&_h1]:text-inherit" />
+
+      {salesDays && salesSummary ? (
+        <>
+          <SalesSection period={period} today={today} days={salesDays} summary={salesSummary} comparison={salesComparison}
+            top={values.salesTop ?? null} regime={values.salesRegime ?? null} health={values.posHealth ?? null}
+            canWrite={session.role !== 'viewer'}
+            detail={openDayRow ? { day: openDayRow, sales: values.daySales ?? null, page: receiptsPage } : null} />
+          <AnalyticsSource section="vendite" reads={[reads.salesDays, reads.salesTop, reads.salesRegime]} />
+        </>
+      ) : (
+        <section id="vendite" data-testid="analytics-block-vendite" aria-labelledby="analytics-sales" className="space-y-3">
+          <h2 id="analytics-sales" className="text-xl font-semibold text-ink">Vendite</h2>
+          <p className="text-sm text-warning-strong">Non posso dire quanto si è venduto: la lettura delle vendite non ha risposto. Non è uno zero.</p>
+          <AnalyticsSource section="vendite" reads={[reads.salesDays]} />
+        </section>
+      )}
 
       <section data-testid="analytics-block-come-va" aria-labelledby="analytics-summary" className="space-y-3">
         <h2 id="analytics-summary" className="text-xl font-semibold text-ink">Come va</h2>

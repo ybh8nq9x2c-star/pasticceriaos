@@ -22,6 +22,9 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Badge } from '@/components/ui/Badge';
 import { SalesTabs } from '@/components/sales/SalesTabs';
 import { PosStatusCard } from '@/components/sales/PosStatusCard';
+import { SalesRegimeCard } from '@/components/sales/SalesRegimeCard';
+import { requireSession } from '@/modules/identity/service';
+import { getSalesRegime } from '@/modules/sales/analytics';
 import { PosMappingForm } from './PosMappingForm';
 import { PosConfigForm } from './PosConfigForm';
 import { DryRunTester } from './DryRunTester';
@@ -60,6 +63,7 @@ function StepCard({
 
 export default async function PosWizardPage(props: { searchParams: Promise<{ highlight?: string }> }) {
   const searchParams = await props.searchParams;
+  const [session, regime] = await Promise.all([requireSession(), getSalesRegime().catch(() => null)]);
   const [health, config, mappings, unmapped, recipes, webhookSecret] = await Promise.all([
     getPosHealth('mipos'),
     getPosConfig('mipos'),
@@ -269,6 +273,13 @@ export default async function PosWizardPage(props: { searchParams: Promise<{ hig
             </p>
           )}
         </StepCard>
+      </div>
+
+      {/* Da dove nascono le vendite: si decide qui, dopo che la cassa è collegata e provata. */}
+      <div className="mt-6">
+        {regime
+          ? <SalesRegimeCard regime={regime.regime} since={regime.since} posVerified={regime.posVerified} isOwner={session.role === 'owner'} />
+          : <p className="rounded-2xl border border-border bg-surface-2 p-4 text-sm text-warning-strong">Non riesco a leggere il regime delle vendite. Riprova tra poco.</p>}
       </div>
     </div>
   );
