@@ -1,7 +1,7 @@
 // Tabella a colonne esplicite: ogni cella resta associata alla sua intestazione.
 // Dati sintetici.
 import { describe, expect, it } from 'vitest';
-import { datesIn, findItemTable, headerWithoutOtherData, readDdtFields, splitCells } from '../ddt-table';
+import { datesIn, findItemTable, headerWithoutOtherData, readDdtFields, splitCells, verifiedUnitPrice } from '../ddt-table';
 
 const table = (rows: string[], header = 'Codice | Descrizione | Colli | U.M. | Quantità | Scadenza | Prezzo | Sconto | Importo') => findItemTable([header, ...rows])!;
 const pick = (rows: string[], header?: string) => table(rows, header).lines.map((l) => [l.description, l.packages, l.quantity, l.unit, l.unitSaid, l.doubt]);
@@ -183,5 +183,53 @@ describe('controllo aritmetico per riga: quantità × prezzo × sconto contro l\
     const header = 'Codice | Descrizione | U.M. | Quantità | Prezzo | Importo';
     const plain = ['D1 | BURRO | KG | 10.0 | 9.00 | 90.00', 'D2 | LATTE | LT | 12.0 | 1.00 | 12.00', 'D3 | PANNA | LT | 6.0 | 3.00 | 18.00', 'D4 | UOVA | KG | 50.0 | 2.00 | 10.00'];
     expect(table(plain, header).lines.map((l) => [l.doubt, l.arithmetic?.implied ?? null])).toEqual([[null, null], [null, null], [null, null], ['arithmetic', 5]]);
+  });
+});
+
+describe('prezzo netto di riga: si tiene solo se l\'importo stampato è verificato dai numeri della riga', () => {
+  const ROWS = [
+    'A1 | FARINA 00 SACCO 10KG | 4 | KG | 40.0 | 31/10/2027 | 1.29000 | -10.00 | 46.44',
+    'A2 | ZUCCHERO SEMOLATO | 1 | KG | 10.0 | 30/06/2028 | 1.10000 | -5.00 | 10.45',
+    'A3 | CACAO AMARO | 1 | KG | 10.0 | 31/01/2028 | 7.80000 | | 78.00',
+    'A4 | GELATINA IN FOGLI | 1 | KG | 10.0 | 31/05/2028 | 16.00000 | -10.00 | 14.40',
+    'A5 | PASTA VANIGLIA 250GR | 1 | CFZ | 1.0 | 30/04/2028 | 18.50000 | | 18.50',
+  ];
+
+  it('ogni riga verificabile porta ciò che è stampato: quantità, prezzo già scontato, importo', () => {
+    const lines = table(ROWS).lines;
+    expect(lines[0].printed).toEqual({ quantity: 40, net: 1.161, amount: 46.44 });
+    expect(lines[2].printed).toEqual({ quantity: 10, net: 7.8, amount: 78 });
+    // Anche la riga che non torna e quella con l'unità non convertibile: decide chi salva, con la quantità finale.
+    expect(lines[3].printed).toEqual({ quantity: 10, net: 14.4, amount: 14.4 });
+    expect(lines[4].printed).toEqual({ quantity: 1, net: 18.5, amount: 18.5 });
+  });
+
+  it('senza prezzi, o se il documento non segue la formula, non c\'è nulla da tenere', () => {
+    expect(table(['A1 | FARINA | 4 | KG | 40.0 | | | |', 'A2 | ZUCCHERO | 1 | KG | 10.0 | | | |']).lines.every((l) => l.printed === null)).toBe(true);
+    // Importi che non sono quantità × prezzo (es. prezzi lordi): nessuna riga torna, nessun prezzo.
+    const gross = ['A1 | FARINA | 4 | KG | 40.0 | | 1.00 | | 48.80', 'A2 | ZUCCHERO | 1 | KG | 10.0 | | 1.00 | | 12.20', 'A3 | CACAO | 1 | KG | 10.0 | | 2.00 | | 24.40', 'A4 | SALE | 1 | KG | 5.0 | | 1.00 | | 6.10'];
+    expect(table(gross).lines.every((l) => l.printed === null)).toBe(true);
+  });
+
+  it('prezzo per unità registrata = importo ÷ quantità, solo se la quantità registrata fa tornare i conti', () => {
+    const [flour, , , jelly, vanilla] = table(ROWS).lines;
+    expect(verifiedUnitPrice(flour.printed, 40, false)).toBe(1.161);
+    // Quantità letta male (10) e confermata così: i conti non tornano, il prezzo resta vuoto.
+    expect(verifiedUnitPrice(jelly.printed, 10, false)).toBeNull();
+    // Scelta la quantità che fa tornare i conti (1): prezzo netto 14,40.
+    expect(verifiedUnitPrice(jelly.printed, 1, false)).toBe(14.4);
+    // Unità riscritta da chi ha il foglio (1 CFZ → 0,25 kg): l'importo era verificato su «1», il prezzo è per kg.
+    expect(verifiedUnitPrice(vanilla.printed, 0.25, true)).toBe(74);
+    // Quantità cambiata nella stessa unità a un valore che non torna: niente prezzo.
+    expect(verifiedUnitPrice(flour.printed, 45, false)).toBeNull();
+    expect(verifiedUnitPrice(null, 10, false)).toBeNull();
+    expect(verifiedUnitPrice(flour.printed, 0, false)).toBeNull();
+  });
+
+  it('il prezzo salvato ridà l\'importo stampato al centesimo, anche con prezzi a cinque decimali', () => {
+    const [line] = table(['B1 | BURRO | 5 | KG | 5.00 | | 9.19999 | -10.00 | 41.40', ...ROWS.slice(0, 3)]).lines;
+    const price = verifiedUnitPrice(line.printed, 5, false)!;
+    expect(price).toBe(8.28);
+    expect(Math.round(5 * price * 100) / 100).toBe(41.4);
   });
 });

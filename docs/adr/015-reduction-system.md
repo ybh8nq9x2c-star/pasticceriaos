@@ -239,6 +239,16 @@ pagina davano quantità diverse su quattro righe, e l'importo di riga mostrava q
   quantità non si salva in silenzio: il canale chiede quale registrare, mostrando il valore letto e, se
   esiste, quello che fa tornare i conti. Decide chi ha il foglio; il parser non corregge.
 
+**Terza integrazione, 3 dicembre 2026 (prezzi di un DDT valorizzato).** Archiviando dal canale il
+documento conteneva solo quantità e unità: prezzi, importi e totale, già letti e usati per il controllo
+aritmetico, andavano persi. Ora `documents.archive_source` salva per ogni riga il prezzo netto per unità
+registrata (importo stampato ÷ quantità registrata), **solo se i conti della riga tornano**, e il totale
+solo se è la somma degli importi stampati. Una riga che non torna resta senza prezzo; un totale con IVA
+o spese non si salva come totale delle righe e il riepilogo lo dice. Vale per il DDT, non per la fattura
+fotografata. Nessun prezzo del catalogo cambia: lì un prezzo entra solo da una fattura verificata, con
+la sua conferma, e il database lo impone (`P0215`). Nel confronto con l'ordine un prezzo del DDT diverso
+da quello ordinato diventa una differenza da guardare.
+
 **Limiti dichiarati di R3.**
 - La lettura di una pagina di DDT con il provider reale impiega circa 44 s, su un timeout predefinito di
   45 s (`OPENCODE_TIMEOUT_MS`): in produzione va alzato prima di accendere le foto. L'ultima frase del

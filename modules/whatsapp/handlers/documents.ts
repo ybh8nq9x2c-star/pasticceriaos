@@ -9,6 +9,7 @@ import { BusinessRuleError } from '@/lib/errors';
 import * as documents from '@/modules/documents/service';
 import { ANOMALY_TYPE_LABELS, DOCUMENT_TYPE_LABELS } from '@/modules/documents/types';
 import { VERIFICATION_LIMIT_LABEL } from '@/modules/documents/compare';
+import { verifiedUnitPrice } from '@/modules/goods-receipts/ddt-table';
 import { documentCause } from '@/modules/documents/cause';
 import type { AnomalyType, UnitOfMeasure } from '@/lib/database.types';
 import { derivedUnitPrice, formatPriceAmount } from '@/lib/price-format';
@@ -65,6 +66,8 @@ const docLine = z.object({
   doubt: z.enum(['unreadable', 'covered', 'empty', 'unit', 'alignment', 'unrecognized', 'arithmetic', 'cut']).nullable().optional(),
   // Con `arithmetic`: importo atteso dai numeri letti, importo stampato, quantità che farebbe tornare i conti.
   check: z.object({ expected: z.number(), amount: z.number(), implied: z.number().positive().nullable() }).strict().nullable().optional(),
+  // Quantità, prezzo netto e importo STAMPATI sulla riga (solo DDT a colonne con i prezzi): il prezzo si salva se i conti tornano.
+  printed: z.object({ quantity: z.number().positive(), net: z.number().positive(), amount: z.number().positive() }).strict().nullable().optional(),
 }).strict();
 /** Quantità e unità lette, ma da confermare: i numeri della riga non tornano, o la lettura segnala un taglio su quella riga. */
 const toConfirm = (line: z.infer<typeof docLine>) => line.doubt === 'arithmetic' || line.doubt === 'cut';
@@ -80,13 +83,36 @@ const sourceSchema = z.object({
   // Esiste già un documento con la stessa identità (fornitore, tipo, numero, data)
   // ma un file diverso: lo dice chi scrive se questo lo corregge o è un altro.
   sameAs: z.enum(['correction', 'distinct']).nullable().optional(),
+  // Totale stampato sul documento, se letto per intero.
+  total: z.number().positive().nullable().optional(),
 }).strict();
 type SourcePayload = z.infer<typeof sourceSchema>;
 interface SourceResolved {
   mode: 'archive' | 'compare'; documentType: 'delivery_note' | 'invoice'; supplierId: string; supplierName: string;
   number: string | null; date: string; orderId: string | null;
   sameAs: 'correction' | 'distinct' | null; coverage: 'complete' | 'partial';
-  lines: { description: string; quantity: number; unit: string; ingredientProductId: string | null }[];
+  lines: { description: string; quantity: number; unit: string; ingredientProductId: string | null; unitPrice: number | null }[];
+  /** Totale del documento: solo se coincide con la somma degli importi stampati sulle righe. */
+  totalAmount: number | null;
+}
+
+/**
+ * Prezzi di un DDT valorizzato. Riga: prezzo netto per unità registrata, solo se l'importo stampato
+ * è verificato dai numeri della riga (`verifiedUnitPrice`). Totale: solo se ogni riga porta il suo
+ * importo e la somma è il totale stampato; un totale con IVA o spese non è il totale delle righe e
+ * non si salva come tale. Vale per il DDT: i prezzi di una fattura fotografata restano fuori, perché
+ * da una fattura verificata i prezzi si possono applicare al catalogo.
+ */
+function pricing(payload: SourcePayload): { prices: (number | null)[]; sum: number; totalAmount: number | null; totalRead: number | null } {
+  const none = { prices: payload.lines.map(() => null), sum: 0, totalAmount: null, totalRead: null };
+  if (payload.documentType !== 'delivery_note') return none;
+  const prices = payload.lines.map((l) => (l.quantity === null ? null : verifiedUnitPrice(l.printed, l.quantity, Boolean(l.unitSaid))));
+  const cents = (value: number) => Math.round(value * 100) / 100;
+  const sum = cents(payload.lines.reduce((s, l, i) => s + (prices[i] === null ? 0 : l.printed!.amount), 0));
+  const totalRead = payload.total ?? null;
+  const printedSum = payload.lines.every((l) => l.printed) ? cents(payload.lines.reduce((s, l) => s + l.printed!.amount, 0)) : null;
+  const totalAmount = totalRead !== null && printedSum !== null && Math.abs(printedSum - totalRead) <= 0.01 ? totalRead : null;
+  return { prices, sum, totalAmount, totalRead };
 }
 
 /** Le parti dell'esito del confronto, senza mai dire «fatto» se una è rimasta indietro. */
@@ -108,7 +134,7 @@ function comparisonLines(name: string, comparison: documents.AcquireOutcome['com
 
 export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
   id: 'documents.archive_source', kind: 'write', domain: 'documenti', roles: WRITERS,
-  effects: 'Salva UNA volta il documento fotografato (file + righe lette) nell\'archivio documenti: se quel file o quel documento c\'è già lo riusa o ne completa l\'acquisizione. In modalità confronto lo associa all\'ordine e riporta ordinato, ricevuto e documentato. Nessun movimento di magazzino, nessun aggiornamento prezzi.',
+  effects: 'Salva UNA volta il documento fotografato (file + righe lette) nell\'archivio documenti: se quel file o quel documento c\'è già lo riusa o ne completa l\'acquisizione. In modalità confronto lo associa all\'ordine e riporta ordinato, ricevuto e documentato. Di un DDT con i prezzi salva sul documento il prezzo netto delle righe i cui conti tornano e il totale se è la loro somma. Nessun movimento di magazzino, nessun aggiornamento dei prezzi del catalogo.',
   service: 'documents.findDocumentTwins + acquireDocument (+ archiveDocument | matchDocumentToOrder)',
   schema: sourceSchema,
   async preview(payload, ctx): Promise<PreviewResult<SourceResolved>> {
@@ -234,7 +260,17 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
       orderId = pool[0].id;
       orderLine = [`Confronto con l'ordine ${ofDate(pool[0].orderDate, ctx.today)}: ti dico ordinato, ricevuto e documentato.`];
     }
-    const lines = payload.lines as { description: string; quantity: number; unit: string; ingredientProductId: string | null }[];
+    const priced = pricing(payload);
+    const lines = payload.lines.map((l, i) => ({ description: l.description, quantity: l.quantity as number, unit: l.unit as string, ingredientProductId: l.ingredientProductId, unitPrice: priced.prices[i] }));
+    const withPrice = priced.prices.filter((p) => p !== null).length;
+    const priceLines = withPrice === 0 ? [] : [
+      withPrice === lines.length
+        ? `Prezzi netti di tutte le ${lines.length} righe: somma ${euro(priced.sum)} €${priced.totalAmount !== null ? ', come il totale del documento' : ''}.`
+        : `Prezzo netto di ${withPrice} ${withPrice === 1 ? 'riga' : 'righe'} su ${lines.length}: le altre restano senza prezzo, perché i loro numeri non tornano o il prezzo non è stampato.${priced.totalAmount !== null ? ` Totale del documento: ${euro(priced.totalAmount)} €.` : ''}`,
+      ...(priced.totalRead !== null && priced.totalAmount === null
+        ? [`Il totale indicato (${euro(priced.totalRead)} €) è diverso dalla somma delle righe: può comprendere IVA o spese, non lo salvo come totale.`]
+        : []),
+    ];
     // Parziale solo se un taglio può nascondere righe o dati: uno slogan interrotto o lo sfondo non contano.
     const coverage = sourceCoverage(ctx.source.text, ctx.source.issues);
     return {
@@ -249,10 +285,11 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
         ...(payload.sameAs === 'correction' ? ['Lo salvo come CORREZIONE del documento già in archivio: nel confronto vale questo.'] : []),
         ...(payload.sameAs === 'distinct' ? ['Lo salvo come documento DISTINTO da quello già in archivio con lo stesso numero.'] : []),
         ...(coverage === 'partial' ? ['Lettura parziale (foto tagliata): finché non lo controlli sul sito non risulterà verificato.'] : []),
+        ...priceLines,
         ...orderLine,
-        `Nessun movimento di magazzino${payload.documentType === 'invoice' ? ' e nessun prezzo aggiornato' : ''}: salvo solo il documento.`,
+        `Nessun movimento di magazzino${payload.documentType === 'invoice' ? ' e nessun prezzo aggiornato' : withPrice > 0 ? ' e nessun prezzo del catalogo aggiornato' : ''}: salvo solo il documento.`,
       ],
-      resolved: { mode: payload.mode, documentType: payload.documentType, supplierId: supplier.id, supplierName: supplier.name, number: payload.number, date: payload.date, orderId, sameAs: payload.sameAs ?? null, coverage, lines },
+      resolved: { mode: payload.mode, documentType: payload.documentType, supplierId: supplier.id, supplierName: supplier.name, number: payload.number, date: payload.date, orderId, sameAs: payload.sameAs ?? null, coverage, lines, totalAmount: priced.totalAmount },
       state: { order: orderId, twin: resume?.id ?? null, twins: twins.length },
     };
   },
@@ -262,7 +299,8 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
       supplierId: resolved.supplierId, purchaseOrderId: resolved.orderId ?? '', documentType: resolved.documentType,
       documentNumber: resolved.number ?? '', documentDate: resolved.date, notes: 'Acquisito da WhatsApp',
       readingCoverage: resolved.coverage, ...(resolved.sameAs ? { sameAs: resolved.sameAs } : {}),
-      lines: resolved.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, ingredientProductId: l.ingredientProductId ?? '', source: 'document_read' })),
+      ...(resolved.totalAmount !== null ? { totalAmount: resolved.totalAmount } : {}),
+      lines: resolved.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, ingredientProductId: l.ingredientProductId ?? '', ...(l.unitPrice !== null ? { unitPrice: l.unitPrice } : {}), source: 'document_read' })),
     }, file);
     const id = outcome.documentId;
     if (resolved.mode === 'archive') await documents.archiveDocument(id);
@@ -275,9 +313,15 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
           : outcome.reused === 'distinct' ? `${name} di ${resolved.supplierName} salvato come documento distinto`
             : `${name} di ${resolved.supplierName} ${resolved.mode === 'archive' ? 'archiviato' : 'salvato'}`;
     const fileLine = doc.storagePath ? 'file allegato' : 'ATTENZIONE: file NON allegato, rimandami la stessa foto e lo completo';
+    // Prezzi e totale: si dichiara ciò che risulta sul documento riletto, non ciò che si voleva salvare.
+    const pricesSaved = (saved: { lines: { unitPrice: number | null }[]; totalAmount: number | null }): string[] => {
+      const n = saved.lines.filter((l) => l.unitPrice !== null).length;
+      if (n === 0 && !resolved.lines.some((l) => l.unitPrice !== null)) return [];
+      return [`Prezzo salvato su ${n} ${n === 1 ? 'riga' : 'righe'}; totale ${saved.totalAmount !== null ? `${euro(saved.totalAmount)} €` : 'non salvato'}.`];
+    };
     if (resolved.mode === 'archive') {
       if (doc.documentStatus !== 'archived') throw new BusinessRuleError('Il documento è stato salvato ma non risulta archiviato: controllalo dal sito.');
-      return { lines: [`${saved}: ${doc.lines.length} righe, ${fileLine}.`, 'Nessun movimento di magazzino.'] };
+      return { lines: [`${saved}: ${doc.lines.length} righe, ${fileLine}.`, ...pricesSaved(doc), 'Nessun movimento di magazzino.'] };
     }
     let comparison = outcome.comparison;
     if (comparison === null && resolved.orderId) {
@@ -288,6 +332,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     return {
       lines: [
         `${saved}: ${after.lines.length} righe, ${fileLine}.`,
+        ...pricesSaved(after),
         ...comparisonLines(name, comparison, after.anomalies.filter((a) => !a.resolved), after.documentNumber),
         'Nessun movimento di magazzino.',
       ],

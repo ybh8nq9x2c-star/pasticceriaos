@@ -29,7 +29,7 @@ import { amendFrame, answerPending, interpret, type Outcome } from './interpret'
 import { buildVocabulary, findDates, findQuantities, fold, romeDay, tokenize } from './language';
 import type { Inbound, OutMessage, Transport } from './meta';
 import { transcribe, type MimoDeps, type MimoResult } from './mimo';
-import { assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes, type TranscriptIssue } from './reading';
+import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes, type TranscriptIssue } from './reading';
 import { FORBIDDEN_REPLY, previewWrite, runRead, userMessage, type Prepared } from './registry';
 import { HELP, IGNORED_REASON, UNLINKED, optionsMessage, parseButtonId, proposalMessage, summaryText, text } from './render';
 import * as repo from './repository';
@@ -915,7 +915,10 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
       lines: reading.lines.map((l) => ({
         description: l.description.slice(0, 300), quantity: l.quantity, unit: l.unit, ingredientProductId: l.ingredientProductId,
         ...(l.unitSaid ? { unitSaid: l.unitSaid.slice(0, 20) } : {}), ...(l.doubt ? { doubt: l.doubt } : {}), ...(l.check ? { check: l.check } : {}),
+        // Quantità, prezzo netto e importo stampati: servono a salvare il prezzo solo se i conti tornano.
+        ...(l.printed ? { printed: l.printed } : {}),
       })), orderId: null,
+      ...(amountOf(reading.total) !== null ? { total: amountOf(reading.total) } : {}),
     });
     const receiptPayload = () => ({
       supplierId: reading.supplierId, supplierSaid: reading.supplierSaid, orderId: null, number: reading.number, date: reading.date,

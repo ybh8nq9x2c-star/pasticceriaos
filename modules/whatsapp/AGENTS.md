@@ -159,6 +159,18 @@ controllo vale solo se il documento stesso mostra che la formula lo descrive (al
 tornano e il 60% di quelle verificabili) e solo se prezzo, sconto e importo hanno ciascuno la propria
 cella. Non corregge nulla da solo: sceglie chi ha il foglio. Un DDT senza prezzi non ha questa verifica.
 
+**Prezzi di un DDT valorizzato** (`pricing` in `handlers/documents.ts`, `verifiedUnitPrice` in
+`ddt-table.ts`). `documents.archive_source` salva sul documento, riga per riga, il **prezzo netto per
+unità registrata** (importo stampato ÷ quantità registrata), solo se quantità × prezzo scontato dà
+l'importo stampato: con la quantità scelta da chi ha il foglio se i conti non tornavano, sulla quantità
+stampata se l'unità non era convertibile ed è stata riscritta (1 CFZ → 0,25 kg). Una riga i cui conti
+non tornano resta **senza prezzo**. Il totale si salva solo se ogni riga porta il suo importo e la somma
+è il totale stampato: un totale con IVA o spese non è il totale delle righe (il confronto lo segnalerebbe
+come `total_mismatch`) e il riepilogo lo dice prima della conferma. La ricevuta dichiara ciò che risulta
+sul documento riletto. **Solo DDT**: i prezzi di una fattura fotografata restano fuori, perché da una
+fattura verificata i prezzi si applicano al catalogo. Nessun prezzo del catalogo cambia: il database
+accetta un prezzo da una riga solo se è di una fattura verificata (`P0215`).
+
 Messaggi: il riepilogo è fatto dai **campi estratti** (`documentSummary`: tipo, fornitore, numero, data,
 righe, totale se letto, campi aperti). La trascrizione non si mostra a pezzi; dove serve un pezzo
 (`excerpt`) si chiama «estratto», dice se continua e non contiene IBAN, telefoni, email, P. IVA.

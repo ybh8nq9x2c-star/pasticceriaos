@@ -49,6 +49,16 @@ export interface LineArithmetic {
   implied: number | null;
 }
 
+/** I numeri di prezzo di una riga com'è stampata, quando il documento li rende verificabili. */
+export interface LinePricing {
+  /** Quantità stampata, nell'unità del documento. */
+  quantity: number;
+  /** Prezzo unitario già scontato (prezzo × sconto). */
+  net: number;
+  /** Importo stampato sulla riga. */
+  amount: number;
+}
+
 export interface TableLine {
   /** Posizione nella tabella, da 1. */
   row: number;
@@ -72,6 +82,12 @@ export interface TableLine {
   reconciled: boolean;
   /** Valorizzato quando NON tornano (vedi `doubt: 'arithmetic'`). */
   arithmetic: LineArithmetic | null;
+  /**
+   * Quantità, prezzo netto e importo stampati: solo se ognuno ha la sua cella e il documento mostra
+   * che importo = quantità × prezzo × sconto. C'è anche sulle righe che non tornano: se e quale
+   * prezzo tenere lo decide `verifiedUnitPrice` con la quantità che si registra davvero.
+   */
+  printed: LinePricing | null;
 }
 
 export interface DdtTable {
@@ -257,6 +273,7 @@ function reconcile(priced: readonly Priced[]): void {
   const ok = priced.filter((p) => holds(p, p.line.quantity!));
   if (ok.length < 3 || ok.length < priced.length * 0.6) return;
   for (const p of priced) {
+    p.line.printed = { quantity: p.line.quantity!, net: round(p.unitNet, 8), amount: p.amount };
     if (holds(p, p.line.quantity!)) { p.line.reconciled = true; continue; }
     const exact = p.unitNet > 0 ? p.amount / p.unitNet : null;
     // Una quantità plausibile: intera o con un decimale, che dà l'importo al centesimo. Con più
@@ -274,6 +291,20 @@ const NOT_AN_ITEM = /^(?:totale|tot\.|imponibile|iva\b|sconto|spese|trasporto|ri
 const cleanDescription = (value: string) => value.replace(HANDWRITTEN, ' ').replace(/\s*lotto\b.*$/iu, '').replace(/\s{2,}/gu, ' ').replace(/[\s—–\-·:,;]+$/u, '').trim();
 
 /** La tabella degli articoli, se il testo ne ha una con intestazioni esplicite (descrizione + quantità). */
+/**
+ * Prezzo netto per unità REGISTRATA, o null. Si tiene solo se l'importo stampato è verificato dai
+ * numeri della riga: quantità registrata × prezzo netto = importo. Se l'unità stampata non era
+ * convertibile e la quantità è stata riscritta da chi ha il foglio (`restated`: 1 CFZ → 0,25 kg),
+ * la verifica è sulla quantità stampata. Il prezzo è importo ÷ quantità registrata: ridà l'importo
+ * stampato al centesimo anche quando il prezzo di listino ha più decimali di quelli stampati.
+ */
+export function verifiedUnitPrice(printed: LinePricing | null | undefined, quantity: number, restated: boolean): number | null {
+  if (!printed || !(quantity > 0)) return null;
+  const checked = restated ? printed.quantity : quantity;
+  if (Math.abs(checked * printed.net - printed.amount) > tolerance(printed.amount)) return null;
+  return round(printed.amount / quantity, 8);
+}
+
 export function findItemTable(lines: readonly string[]): DdtTable | null {
   let headerLine = -1;
   let columns: DdtTable['columns'] = [];
@@ -356,7 +387,7 @@ export function findItemTable(lines: readonly string[]): DdtTable | null {
       packages: null, quantity: null, unit: null, unitSaid: null,
       lotNumber: null, lotUnreadable: false, expiry: null, doubt: null,
       handwritten: handwritten ? (handwritten[1] ?? handwritten[2] ?? '').trim() || 'annotazione' : null,
-      reconciled: false, arithmetic: null,
+      reconciled: false, arithmetic: null, printed: null,
     };
     table.lines.push(line);
     table.lastLine = i;

@@ -27,7 +27,7 @@
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { parseDdtText } from '@/modules/goods-receipts/ddt-parser';
-import { datesIn, findItemTable, headerWithoutOtherData, readDdtFields, roleOfWord, segmentsOf, toIso, type ColumnRole, type DdtFields, type DdtTable, type LineArithmetic, type LineDoubt } from '@/modules/goods-receipts/ddt-table';
+import { datesIn, findItemTable, headerWithoutOtherData, readDdtFields, roleOfWord, segmentsOf, toIso, type ColumnRole, type DdtFields, type DdtTable, type LineArithmetic, type LineDoubt, type LinePricing } from '@/modules/goods-receipts/ddt-table';
 import { parseText } from '@/modules/recipe-import/parse';
 import { fold } from './language';
 import type { Catalog, IngredientRef, RecipeDraft } from './frames';
@@ -75,11 +75,22 @@ export interface DocumentLine {
   doubt: LineDoubt | null;
   /** Con `doubt: 'arithmetic'`: l'importo atteso, quello stampato e la quantità che farebbe tornare i conti. */
   check: LineArithmetic | null;
+  /** Quantità, prezzo netto e importo stampati sulla riga, quando il documento li rende verificabili. */
+  printed: LinePricing | null;
   lotNumber: string | null;
   lotUnreadable: boolean;
   ingredientProductId: string | null;
   /** Annotazione a penna sulla riga: fonte distinta, non sostituisce il dato stampato. */
   handwritten: string | null;
+}
+
+/** Un importo com'è stampato («1.234,56», «545,90», «545.90») → numero; null se non è un importo. */
+export function amountOf(text: string | null | undefined): number | null {
+  const bare = (text ?? '').replace(/[€\s]/gu, '');
+  if (!/^\d[\d.,]*$/u.test(bare)) return null;
+  const plain = bare.includes(',') ? bare.replace(/\./gu, '').replace(',', '.') : /^\d{1,3}(?:\.\d{3})+$/u.test(bare) ? bare.replace(/\./gu, '') : bare;
+  const value = Number(plain);
+  return Number.isFinite(value) && value > 0 ? value : null;
 }
 
 /**
@@ -356,7 +367,7 @@ function textLines(rawLines: readonly string[]): Omit<DocumentLine, 'ingredientP
     const at = rawLines.findIndex((l, i) => i >= cursor && l.includes(line.rawName.split(' ')[0]) && l.includes(line.rawName.slice(-Math.min(6, line.rawName.length))));
     if (at >= 0) cursor = at + 1;
     lines.push({
-      description: cleanName(line.rawName) || line.rawName, quantity: line.qty, unit: line.unit, unitSaid: null, doubt: null, check: null,
+      description: cleanName(line.rawName) || line.rawName, quantity: line.qty, unit: line.unit, unitSaid: null, doubt: null, check: null, printed: null,
       lotNumber: line.lotNumber, lotUnreadable: false, handwritten: null, order: at >= 0 ? at : cursor,
     });
   }
@@ -368,7 +379,7 @@ function textLines(rawLines: readonly string[]): Omit<DocumentLine, 'ingredientP
     if (lotHole) {
       // Quantità leggibile, lotto no: la riga resta, il lotto si chiede.
       const [only] = parseDdtText(raw.replace(/lotto\s*[:.]?\s*\[\s*illeggibile\s*\]/iu, ' ')).lines;
-      if (only) { lines.push({ description: only.rawName, quantity: only.qty, unit: only.unit, unitSaid: null, doubt: null, check: null, lotNumber: null, lotUnreadable: true, handwritten: null, order: index }); return; }
+      if (only) { lines.push({ description: only.rawName, quantity: only.qty, unit: only.unit, unitSaid: null, doubt: null, check: null, printed: null, lotNumber: null, lotUnreadable: true, handwritten: null, order: index }); return; }
     }
     // «[illeggibile] l»: l'unità accanto alla quantità che non si legge non fa parte del nome.
     const description = raw.replace(/\[\s*(?:illeggibile|inaudibile)\s*\]\s*(?:kg|gr|g|lt|l|ml|pz)\b/giu, ' ').replace(HOLE, ' ').replace(/lotto\s*[:.]?\s*\S*/iu, ' ').replace(/\b\d+(?:[.,]\d+)?\s*(?:kg|gr|g|lt|l|ml|pz)?\b/giu, ' ').replace(/\s{2,}/gu, ' ').replace(/^[\s—–\-·:,;]+|[\s—–\-·:,;]+$/gu, '').trim();
@@ -376,7 +387,7 @@ function textLines(rawLines: readonly string[]): Omit<DocumentLine, 'ingredientP
     const lot = /lotto\s*[:.]?\s*([A-Z0-9][A-Z0-9\-./]{1,24})/iu.exec(raw);
     // L'unità scritta accanto alla quantità che non si legge è un dato letto: resta, e al titolare si chiede solo il numero.
     const holeUnit = /\[\s*(?:illeggibile|inaudibile)\s*\]\s*(kg|gr|g|lt|l|ml|pz)\b/iu.exec(raw);
-    lines.push({ description, quantity: null, unit: holeUnit ? HOLE_UNIT[holeUnit[1].toLowerCase()] : null, unitSaid: null, doubt: 'unreadable', check: null, lotNumber: lot ? lot[1] : null, lotUnreadable: lotHole, handwritten: null, order: index });
+    lines.push({ description, quantity: null, unit: holeUnit ? HOLE_UNIT[holeUnit[1].toLowerCase()] : null, unitSaid: null, doubt: 'unreadable', check: null, printed: null, lotNumber: lot ? lot[1] : null, lotUnreadable: lotHole, handwritten: null, order: index });
   });
   lines.sort((a, b) => a.order - b.order);
   return lines.map(({ order: _order, ...line }) => line);
@@ -421,7 +432,7 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
     ? table.lines.map((l) => ({
         description: l.description || (l.code ? `Articolo ${l.code}` : `Riga ${l.row} della tabella`),
         quantity: l.doubt === 'alignment' || l.doubt === 'unrecognized' ? null : l.quantity,
-        unit: l.unit, unitSaid: l.unitSaid, doubt: l.doubt, check: l.doubt === 'arithmetic' ? l.arithmetic : null,
+        unit: l.unit, unitSaid: l.unitSaid, doubt: l.doubt, check: l.doubt === 'arithmetic' ? l.arithmetic : null, printed: l.printed,
         lotNumber: l.lotNumber, lotUnreadable: l.lotUnreadable, handwritten: l.handwritten,
       }))
     : textLines(rawLines);

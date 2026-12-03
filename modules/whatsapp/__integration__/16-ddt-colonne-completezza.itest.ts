@@ -360,6 +360,143 @@ describe('provider reale con il prompt esteso: celle vuote dette «tagliate» e 
   });
 });
 
+describe('prezzi e totale di un DDT valorizzato: si salvano solo se verificati, il catalogo non cambia', () => {
+  const EXPLICIT_NO_CFZ = COLUMNS_ROWS_EXPLICIT.filter((r) => !/\| CFZ \|/.test(r));
+  // Somma degli importi stampati sulle 15 righe del documento sintetico, e senza la riga CFZ.
+  const SUM_15 = '504,03';
+  const SUM_14 = '485,53';
+  const pricedLinesOf = async (documentId: string) => {
+    const { data, error } = await w.db.from('document_line_items').select('description, quantity, unit, unit_price, line_total').eq('document_id', documentId).order('created_at');
+    if (error) throw new Error(error.message);
+    return (data as { description: string; quantity: number; unit: string; unit_price: number | null; line_total: number | null }[])
+      .map((l) => ({ description: l.description, quantity: Number(l.quantity), unit: l.unit, price: l.unit_price === null ? null : Number(l.unit_price), amount: l.line_total === null ? null : Number(l.line_total) }));
+  };
+  // L'ordine delle righe lette dal database non è garantito: si cerca la riga, non la posizione.
+  const byName = <T extends { description: string }>(lines: T[], name: string) => lines.find((l) => l.description === name);
+  const totalOf = async (documentId: string) => {
+    const { data, error } = await w.db.from('commercial_documents').select('total_amount').eq('id', documentId).single();
+    if (error) throw new Error(error.message);
+    return data.total_amount === null ? null : Number(data.total_amount);
+  };
+  const catalogPrices = async () => {
+    const { data, error } = await w.db.from('ingredient_products').select('id, unit_price').eq('organization_id', w.orgId).order('id');
+    if (error) throw new Error(error.message);
+    return JSON.stringify(data);
+  };
+  const priceEvents = () => count(w, 'ingredient_price_events');
+
+  it('tutte le righe tornano e il totale è la loro somma: prezzo netto, importo e totale in archivio; nessun prezzo del catalogo toccato', async () => {
+    const [prices, events, moved] = [await catalogPrices(), await priceEvents(), await movements()];
+    const out = await w.chat.photo({ text: ddtColumns({ number: '4460', rows: EXPLICIT_NO_CFZ, total: SUM_14 }), issues: PROVIDER_ISSUES }, 'archivia');
+    expect(body(out)).toMatch(/Prezzi netti di tutte le 14 righe: somma 485,53 €, come il totale del documento\./);
+    expect(body(out)).toMatch(/Nessun movimento di magazzino e nessun prezzo del catalogo aggiornato: salvo solo il documento\./);
+    const done = await w.chat.tap(verbId(out, 'confirm'));
+    expect(body(done)).toMatch(/DDT n\. 4460 di Molino Verdi archiviato: 14 righe, file allegato\./);
+    expect(body(done)).toMatch(/Prezzo salvato su 14 righe; totale 485,53 €\./);
+    const [doc] = await docsOf('4460');
+    const lines = await pricedLinesOf(doc.id);
+    // 1,29 con sconto 10% = 1,161 €/kg; importo 46,44 come stampato.
+    expect(byName(lines, 'FARINA 00 SACCO 10KG')).toEqual({ description: 'FARINA 00 SACCO 10KG', quantity: 40, unit: 'kg', price: 1.161, amount: 46.44 });
+    // Riga senza sconto.
+    expect(lines.find((l) => l.description === 'CACAO AMARO 22/24 KG.10 SACCO')).toMatchObject({ price: 7.8, amount: 78 });
+    expect(lines.every((l) => l.price !== null && l.amount !== null)).toBe(true);
+    expect(Math.round(lines.reduce((s, l) => s + (l.amount ?? 0), 0) * 100) / 100).toBe(485.53);
+    expect(await totalOf(doc.id)).toBe(485.53);
+    expect(await catalogPrices()).toBe(prices);
+    expect(await priceEvents()).toBe(events);
+    expect(await movements()).toBe(moved);
+  });
+
+  it('totale indicato diverso dalla somma delle righe (IVA, spese): i prezzi si salvano, il totale no, e lo dice prima della conferma', async () => {
+    const out = await w.chat.photo({ text: ddtColumns({ number: '4461', rows: EXPLICIT_NO_CFZ }), issues: PROVIDER_ISSUES }, 'archivia');
+    expect(body(out)).toMatch(/Prezzi netti di tutte le 14 righe: somma 485,53 €\./);
+    expect(body(out)).toMatch(/Il totale indicato \(612,35 €\) è diverso dalla somma delle righe: può comprendere IVA o spese, non lo salvo come totale\./);
+    const done = await w.chat.tap(verbId(out, 'confirm'));
+    expect(body(done)).toMatch(/Prezzo salvato su 14 righe; totale non salvato\./);
+    const [doc] = await docsOf('4461');
+    expect((await pricedLinesOf(doc.id)).every((l) => l.price !== null)).toBe(true);
+    expect(await totalOf(doc.id)).toBeNull();
+  });
+
+  it('quantità che non tornava: scelta quella che fa tornare i conti, la riga ha il suo prezzo', async () => {
+    const rows = misread(EXPLICIT_NO_CFZ, '77', '1.0', '10.0');
+    const asked = await w.chat.photo({ text: ddtColumns({ number: '4462', rows, total: SUM_14 }), issues: PROVIDER_ISSUES }, 'archivia');
+    const proposal = await w.chat.tap(titleId(asked, '1 kg'));
+    expect(body(proposal)).toMatch(/Prezzi netti di tutte le 14 righe: somma 485,53 €, come il totale del documento\./);
+    await w.chat.tap(verbId(proposal, 'confirm'));
+    const [doc] = await docsOf('4462');
+    const lines = await pricedLinesOf(doc.id);
+    expect(byName(lines, 'GELATINA IN FOGLI KG. 1')).toEqual({ description: 'GELATINA IN FOGLI KG. 1', quantity: 1, unit: 'kg', price: 14.4, amount: 14.4 });
+    expect(await totalOf(doc.id)).toBe(485.53);
+  });
+
+  it('quantità che non torna confermata com\'è: quella riga resta senza prezzo, le altre no; il totale stampato resta verificato', async () => {
+    const rows = misread(EXPLICIT_NO_CFZ, '77', '1.0', '10.0');
+    const asked = await w.chat.photo({ text: ddtColumns({ number: '4463', rows, total: SUM_14 }), issues: PROVIDER_ISSUES }, 'archivia');
+    const proposal = await w.chat.tap(titleId(asked, '10 kg'));
+    expect(body(proposal)).toMatch(/Prezzo netto di 13 righe su 14: le altre restano senza prezzo, perché i loro numeri non tornano o il prezzo non è stampato\./);
+    const done = await w.chat.tap(verbId(proposal, 'confirm'));
+    expect(body(done)).toMatch(/Prezzo salvato su 13 righe; totale 485,53 €\./);
+    const [doc] = await docsOf('4463');
+    const lines = await pricedLinesOf(doc.id);
+    expect(byName(lines, 'GELATINA IN FOGLI KG. 1')).toEqual({ description: 'GELATINA IN FOGLI KG. 1', quantity: 10, unit: 'kg', price: null, amount: null });
+    expect(lines.filter((l) => l.price !== null)).toHaveLength(13);
+    expect(await totalOf(doc.id)).toBe(485.53);
+  });
+
+  it('unità non convertibile riscritta da chi ha il foglio (1 CFZ → 0,25 kg): prezzo per l\'unità registrata, importo stampato', async () => {
+    const asked = await w.chat.photo({ text: ddtColumns({ number: '4464', rows: COLUMNS_ROWS_EXPLICIT, total: SUM_15 }), issues: PROVIDER_ISSUES }, 'archivia');
+    const proposal = await w.chat.say('0,25 kg');
+    expect(body(proposal)).toMatch(/Prezzi netti di tutte le 15 righe: somma 504,03 €, come il totale del documento\./);
+    await w.chat.tap(verbId(proposal, 'confirm'));
+    const [doc] = await docsOf('4464');
+    const lines = await pricedLinesOf(doc.id);
+    expect(byName(lines, 'PASTA VANIGLIA BARATTOLO 250GR')).toEqual({ description: 'PASTA VANIGLIA BARATTOLO 250GR', quantity: 0.25, unit: 'kg', price: 74, amount: 18.5 });
+    expect(await totalOf(doc.id)).toBe(504.03);
+  });
+
+  it('DDT senza prezzi: nulla da salvare, il riepilogo resta quello di prima', async () => {
+    const bare = EXPLICIT_NO_CFZ.map((r) => r.split('|').slice(0, 6).map((c) => c.trim()).join(' | '));
+    const out = await w.chat.photo({ text: ddtColumns({ number: '4465', header: 'Codice | Descrizione della merce o servizio | Colli | U.M. | Quantità | Scadenza', rows: bare, total: null }), issues: [] }, 'archivia');
+    expect(body(out)).not.toMatch(/Prezz|totale/i);
+    expect(body(out)).toMatch(/Nessun movimento di magazzino: salvo solo il documento\./);
+    const done = await w.chat.tap(verbId(out, 'confirm'));
+    expect(body(done)).not.toMatch(/Prezzo salvato/);
+    const [doc] = await docsOf('4465');
+    expect((await pricedLinesOf(doc.id)).every((l) => l.price === null && l.amount === null)).toBe(true);
+    expect(await totalOf(doc.id)).toBeNull();
+  });
+
+  it('confronto con l\'ordine: il prezzo del DDT diverso da quello ordinato diventa una differenza da guardare', async () => {
+    // Ordine inviato a Bianchi Latticini con il burro a 8,00 €/kg; sul DDT il netto è 9,20 − 10% = 8,28 €/kg.
+    await w.site(async () => {
+      const order = await ordering.createOrder({ supplierId: w.suppliers.bianchi, orderDate: today(), lineItems: [{ ingredientProductId: w.ingredients.burro, quantity: '5', unitSnapshot: 'kg', unitPriceSnapshot: '8' }] });
+      await ordering.changeOrderStatus(order.id, { status: 'sent' });
+    });
+    const rows = ['5501 | BURRO | 5 | KG | 5.00 | | 9.20000 | -10.00 | 41.40', '1002003 | LATTE | 6 | LT | 12.0 | 15/03/2027 | 1.05000 | -10.00 | 11.34', 'ZUC0055 | ZUCCHERO | 1 | KG | 10.0 | 30/06/2028 | 1.10000 | -5.00 | 10.45'];
+    const out = await w.chat.photo({ text: ddtColumns({ supplier: 'BIANCHI LATTICINI S.R.L.', number: '4466', rows, total: '63,19' }), issues: [] }, 'confronta con l\'ordine');
+    expect(body(out)).toMatch(/Confrontare DDT n\. 4466 · Bianchi Latticini/);
+    await w.chat.tap(verbId(out, 'confirm'));
+    const [doc] = await docsOf('4466');
+    const lines = await pricedLinesOf(doc.id);
+    expect(byName(lines, 'BURRO')).toMatchObject({ description: 'BURRO', price: 8.28, amount: 41.4 });
+    const { data } = await w.db.from('document_anomalies').select('anomaly_type').eq('document_id', doc.id);
+    expect((data ?? []).map((a) => a.anomaly_type)).toContain('price_mismatch');
+  });
+
+  it('fattura: i prezzi di riga dal canale restano come prima (non salvati), così nessun prezzo diventa applicabile al catalogo da una foto', async () => {
+    const text = ddtColumns({ number: '4467', rows: EXPLICIT_NO_CFZ, total: SUM_14 }).replace('Documento di Trasporto', 'Fattura');
+    const out = await w.chat.photo({ text, issues: [] }, 'archivia');
+    expect(body(out)).toMatch(/Archiviare Fattura n\. 4467 · Molino Verdi/);
+    expect(body(out)).not.toMatch(/Prezzi netti|Prezzo netto/);
+    expect(body(out)).toMatch(/Nessun movimento di magazzino e nessun prezzo aggiornato: salvo solo il documento\./);
+    await w.chat.tap(verbId(out, 'confirm'));
+    const [doc] = await docsOf('4467');
+    expect((await pricedLinesOf(doc.id)).every((l) => l.price === null)).toBe(true);
+    expect(await totalOf(doc.id)).toBeNull();
+  });
+});
+
 describe('Telegram e WhatsApp simulato: stessa proposta e stessi controlli per lo stesso documento', () => {
   interface Sent { text: string; buttons: TelegramButton[] }
   const CHAT = 710_000_000 + Math.floor(Math.random() * 80_000_000);
