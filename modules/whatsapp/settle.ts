@@ -20,6 +20,7 @@ import 'server-only';
 import { ZodError } from 'zod';
 import { AppError } from '@/lib/errors';
 import type { ActionContext, Receipt } from './contract';
+import { isTechnical, logTechnical } from './errors';
 import type { Draft, Frame } from './frames';
 import { ACTIONS, ActionRefused, FORBIDDEN_REPLY, applyWrite, channelRule, previewWrite, userMessage, type Prepared } from './registry';
 import * as repo from './repository';
@@ -52,11 +53,17 @@ export function refusal(error: unknown): string {
   const rule = channelRule(error);
   if (rule) return FORBIDDEN_REPLY[rule];
   if (error instanceof ActionRefused) return error.message;
-  if (error instanceof AppError || error instanceof ZodError) return `Non posso prepararlo: ${userMessage(error)}`;
+  // Un guasto del database non è un motivo da riferire: ha la frase del problema tecnico.
+  if ((error instanceof AppError || error instanceof ZodError) && !isTechnical(error)) return `Non posso prepararlo: ${userMessage(error)}`;
   return 'Per un problema tecnico non sono riuscito a leggere il gestionale. Non ho preparato nulla: riprova tra poco.';
 }
 
-const isKnown = (error: unknown) => channelRule(error) !== null || error instanceof AppError || error instanceof ZodError;
+/**
+ * «Conosciuto» = il gestionale ha detto di no, quindi l'operazione NON è avvenuta. Un guasto del
+ * database arriva incartato come errore dell'app ma non dice questo: la risposta può non essere
+ * mai arrivata. Segue la strada degli errori tecnici (esito non certo, recupero con la chiave).
+ */
+const isKnown = (error: unknown) => channelRule(error) !== null || ((error instanceof AppError || error instanceof ZodError) && !isTechnical(error));
 const isIdempotent = (actionId: string) => {
   const action = ACTIONS.get(actionId);
   return action?.kind === 'write' && action.idempotent === true;
@@ -79,6 +86,7 @@ export async function settleProposal(proposal: repo.ProposalRow, role: string, c
   try {
     prepared = await previewWrite(claimed.action_id, stored.draft.payload, role, ctx);
   } catch (error) {
+    logTechnical('rilettura alla conferma', claimed.action_id, error);
     await repo.transitionProposal(claimed.id, from, { status: 'failed', error: refusal(error) });
     return { outcome: 'refused', message: refusal(error) };
   }
@@ -97,7 +105,7 @@ export async function settleProposal(proposal: repo.ProposalRow, role: string, c
       await repo.transitionProposal(claimed.id, from, { status: 'failed', error: message });
       return { outcome: 'failed', message };
     }
-    console.error('[whatsapp] applicazione fallita', { proposal: claimed.id, action: claimed.action_id, error: error instanceof Error ? error.name : 'unknown' });
+    console.error('[whatsapp] applicazione fallita', { proposal: claimed.id, action: claimed.action_id, error: error instanceof Error ? error.name : 'unknown', ...(isTechnical(error) ? { code: (error as { pgCode?: string }).pgCode || 'senza_codice' } : {}) });
     if (isIdempotent(claimed.action_id)) {
       // La scrittura può essere avvenuta: resta in carico e il recupero la verifica con la stessa chiave.
       await repo.transitionProposal(claimed.id, from, { payload: { ...stored, applying: prepared.result.resolved, interrupted: true } satisfies StoredPayload });
@@ -141,7 +149,7 @@ export async function recoverProposal(proposal: repo.ProposalRow, role: string, 
     return (await repo.transitionProposal(proposal.id, from, { status: 'applied', receipt, applied_at: new Date().toISOString() })) ? { outcome: 'applied', receipt } : { outcome: 'taken' };
   } catch (error) {
     if (!isKnown(error) && !(error instanceof ActionRefused)) {
-      console.error('[whatsapp] recupero fallito', { proposal: proposal.id, action: proposal.action_id, error: error instanceof Error ? error.name : 'unknown' });
+      console.error('[whatsapp] recupero fallito', { proposal: proposal.id, action: proposal.action_id, error: error instanceof Error ? error.name : 'unknown', ...(isTechnical(error) ? { code: (error as { pgCode?: string }).pgCode || 'senza_codice' } : {}) });
       return { outcome: 'again' };
     }
     const message = `Un'operazione rimasta senza risposta non risulta registrata: ${channelRule(error) ? FORBIDDEN_REPLY[channelRule(error)!] : error instanceof ActionRefused ? error.message : userMessage(error)}`;

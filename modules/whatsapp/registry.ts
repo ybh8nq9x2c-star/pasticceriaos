@@ -14,8 +14,9 @@
 // =============================================================================
 import { createHash } from 'node:crypto';
 import { ZodError } from 'zod';
-import { AppError, BusinessRuleError, getErrorMessage } from '@/lib/errors';
+import { BusinessRuleError } from '@/lib/errors';
 import type { Action, ActionContext, PreviewResult, ReadAction, Receipt, WriteAction } from './contract';
+import { reasonOf } from './errors';
 import * as production from './handlers/production';
 import * as orders from './handlers/orders';
 import { placeShared } from './handlers/shared-orders';
@@ -90,8 +91,8 @@ export function channelRule(error: unknown): 'suppliers' | 'settings' | null {
 export function userMessage(error: unknown): string {
   const rule = channelRule(error);
   if (rule) return FORBIDDEN_REPLY[rule];
-  if (error instanceof AppError || error instanceof ZodError) return getErrorMessage(error);
-  return 'Qualcosa non ha funzionato per un problema tecnico.';
+  // Il testo di un guasto del database (colonne, tabelle, rete) non arriva in chat: vedi errors.ts.
+  return reasonOf(error);
 }
 
 export async function runRead(actionId: string, payload: unknown, role: string, ctx: ActionContext): Promise<string[]> {

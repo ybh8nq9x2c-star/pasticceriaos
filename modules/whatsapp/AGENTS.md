@@ -48,6 +48,15 @@
    dei refusi (`language.ts`) riguarda solo le parole, solo verso un candidato unico, mai verso
    o da una parola protetta («senza», «tranne», «già», «forse», «annulla», «invece»).
 
+11. **Il testo di un guasto del database non arriva in chat.** I servizi incartano ogni errore del
+   database in un errore dell'app (`mapSupabaseError`): la regola sollevata da una funzione SQL
+   (classe `P0…`) e i tre vincoli con una frase propria si riferiscono; tutto il resto (colonna
+   o tabella che manca, permesso negato, PGRST…, risposta mai arrivata) è **tecnico**
+   (`errors.ts`). In chat ha la frase del problema tecnico, senza nomi di colonne o tabelle; alla
+   conferma segue la strada dell'esito non certo, **mai «Non fatto»**: il gestionale non ha detto
+   di no. Un messaggio d'errore mostrato in chat passa da `reasonOf`/`userMessage`/`refusal`, non
+   da `error.message`.
+
 ## File
 
 | File | Ruolo |
@@ -63,6 +72,7 @@
 | `shared-order.ts`, `handlers/shared-orders.ts` | Ordine a un fornitore **collegato a BakeryOs** dal suo catalogo condiviso (vedi sotto) |
 | `engine.ts` | Un messaggio in ingresso: identità e ruolo, deduplica, recupero delle conferme rimaste a metà, lettura, proposta, ricevuta |
 | `settle.ts` | **Conferma** e **recupero** di una proposta: unica implementazione per chat e sito |
+| `errors.ts` | Cosa di un errore si può dire in chat: `isTechnical` (guasto del database, distinto sul **codice** dalla regola del gestionale), `reasonOf`, `logTechnical` (nei log il codice, mai il testo) |
 | `site.ts`, `site-actions.ts`, `components/today/ChannelProposals.tsx` | Le proposte aperte in chat viste, confermate o annullate **dal sito** (`/activity?coda=oggi`) |
 | `repository.ts` | Tabelle del canale (service role): collegamenti, eventi, proposte, misure |
 | `render.ts` | Testi e pulsanti (`p:<proposta>:<revisione>:<verbo>`) |

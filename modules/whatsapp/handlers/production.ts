@@ -6,6 +6,7 @@ import { BusinessRuleError } from '@/lib/errors';
 import * as production from '@/modules/production/service';
 import type { ProductionPlan } from '@/modules/production/types';
 import { formatDate, formatQty } from '../language';
+import { reasonOf } from '../errors';
 import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
 import { derivedKey } from './counter';
 
@@ -221,7 +222,7 @@ export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { 
       } catch (error) {
         // Le righe già registrate restano dichiarate: niente «tutto fallito» se una è passata.
         if (index === 0) throw error;
-        lines.push(`• ${item.recipeName}: NON registrata (${error instanceof Error ? error.message : 'errore'}).`);
+        lines.push(`• ${item.recipeName}: NON registrata (${reasonOf(error).replace(/\.$/, '')}).`);
       }
     }
     return { lines: ['Produzione registrata:', ...lines] };

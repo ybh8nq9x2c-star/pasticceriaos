@@ -15,6 +15,7 @@ import { derivedUnitPrice, formatPriceAmount } from '@/lib/price-format';
 import * as ordering from '@/modules/ordering/service';
 import { fold, formatDate, formatQty, ofDate } from '../language';
 import { readDocument, sourceCoverage } from '../reading';
+import { reasonOf } from '../errors';
 import { siteLink } from '../site-link';
 import { chooseOrder } from './choose-order';
 import { WRITERS, READERS, blocked, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
@@ -281,7 +282,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     let comparison = outcome.comparison;
     if (comparison === null && resolved.orderId) {
       // Documento riusato senza confronto: lo si fa ora, e se non riesce lo si dice.
-      comparison = await documents.matchDocumentToOrder(id, resolved.orderId).catch((err: unknown) => ({ error: err instanceof Error ? err.message : 'errore non previsto' }));
+      comparison = await documents.matchDocumentToOrder(id, resolved.orderId).catch((err: unknown) => ({ error: reasonOf(err) }));
     }
     const after = await documents.getDocument(id);
     return {

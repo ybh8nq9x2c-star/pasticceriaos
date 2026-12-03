@@ -6,7 +6,7 @@ import * as catalog from '@/modules/catalog/service';
 import * as pdfText from '@/modules/goods-receipts/pdf-text';
 import * as inventory from '@/modules/inventory/service';
 import * as sales from '@/modules/sales/service';
-import { BusinessRuleError } from '@/lib/errors';
+import { BusinessRuleError, mapSupabaseError } from '@/lib/errors';
 import { aiCalls, body, buttonsOf, count, createWorld, pdf, png, stockOf, titleId, verbId, type World } from './world';
 
 let w: World;
@@ -206,6 +206,56 @@ describe('errori del gestionale: mai un dato inventato', () => {
   it('regola del gestionale violata alla conferma: «Non fatto», con il motivo del servizio', async () => {
     const out = await w.chat.say('Ho contato 9 kg di burro');
     vi.spyOn(inventory, 'adjustStockToCount').mockRejectedValue(new BusinessRuleError('Giacenza bloccata per inventario in corso.'));
+    const tapped = await w.chat.tap(verbId(out, 'confirm'));
+    expect(body(tapped)).toMatch(/^Non fatto: Giacenza bloccata per inventario in corso\./);
+  });
+
+  // 3 dicembre, banco Telegram: uno schema non allineato ha portato in chat «column … does not exist».
+  // Il servizio non lancia un Error qualunque: lancia l'errore del database GIÀ incartato come errore
+  // dell'app, e così passava per una regola del gestionale. Nomi di fantasia, stessa forma.
+  const INTERNAL = /column|relation|does not exist|fetch failed|sample_/i;
+  const missingColumn = () => mapSupabaseError({ code: '42703', message: 'column sample_documents.sample_hash does not exist' });
+
+  it('errore del database senza regola mentre prepara il riepilogo: nessun testo tecnico in chat, nessuna proposta', async () => {
+    const before = await proposals();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(inventory, 'getIngredientAnswer').mockRejectedValue(missingColumn());
+    const out = await w.chat.say('Ho contato 9 kg di burro');
+    expect(body(out)).not.toMatch(INTERNAL);
+    expect(body(out)).toMatch(/problema tecnico/);
+    expect(body(out)).toMatch(/Non ho preparato nulla/);
+    expect(out.every((m) => m.type === 'text')).toBe(true);
+    expect(await proposals()).toBe(before);
+    // Nei log resta il codice, non il testo dell'errore.
+    expect(JSON.stringify(logged.mock.calls)).toMatch(/42703/);
+    expect(JSON.stringify(logged.mock.calls)).not.toMatch(INTERNAL);
+  });
+
+  it('errore del database senza regola su una domanda: «non ho un valore», senza testo tecnico', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(inventory, 'getIngredientAnswer').mockRejectedValue(missingColumn());
+    const out = await w.chat.say('Quanto burro abbiamo?');
+    expect(body(out)).not.toMatch(INTERNAL);
+    expect(body(out)).toMatch(/Non ho un valore da darti/);
+  });
+
+  it('database irraggiungibile durante la conferma: esito NON certo, mai «Non fatto» né il testo di rete', async () => {
+    const before = await count(w, 'sales');
+    const out = await w.chat.say('Venduto 2 brioche');
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // Così arriva davvero un errore di rete da supabase-js: un oggetto errore senza codice.
+    vi.spyOn(sales, 'ingestSale').mockRejectedValue(mapSupabaseError({ message: 'TypeError: fetch failed' }));
+    const tapped = await w.chat.tap(verbId(out, 'confirm'));
+    expect(body(tapped)).not.toMatch(INTERNAL);
+    expect(body(tapped)).not.toMatch(/Non fatto/);
+    expect(body(tapped)).toMatch(/non ho la certezza dell'esito/);
+    vi.restoreAllMocks();
+    expect(await count(w, 'sales')).toBe(before);
+  });
+
+  it('regola del gestionale sollevata dal database (codice P0…): il motivo resta detto', async () => {
+    const out = await w.chat.say('Ho contato 9 kg di burro');
+    vi.spyOn(inventory, 'adjustStockToCount').mockRejectedValue(mapSupabaseError({ code: 'P0212', message: 'Giacenza bloccata per inventario in corso.' }));
     const tapped = await w.chat.tap(verbId(out, 'confirm'));
     expect(body(tapped)).toMatch(/^Non fatto: Giacenza bloccata per inventario in corso\./);
   });

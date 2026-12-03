@@ -36,6 +36,7 @@ import * as repo from './repository';
 import { findMentions } from './resolve';
 import { runAsMember } from './session';
 import { isInterrupted, recoverProposal, refusal, settleProposal, type StoredPayload } from './settle';
+import { isTechnical, logTechnical } from './errors';
 
 export interface EngineDeps {
   transport: Transport;
@@ -467,7 +468,8 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
         turn.out.push(text(...lines));
       } catch (error) {
         // Un errore di lettura non è un valore: si dichiara, non si risponde zero.
-        turn.out.push(text(error instanceof AppError || error instanceof ZodError
+        logTechnical('lettura', outcome.draft.actionId, error);
+        turn.out.push(text((error instanceof AppError || error instanceof ZodError) && !isTechnical(error)
           ? `Non riesco a darti questo dato: ${userMessage(error)}`
           : 'Per un problema tecnico non sono riuscito a leggere il dato dal gestionale. Non ho un valore da darti: riprova tra poco.'));
       }
@@ -510,6 +512,7 @@ async function propose(turn: Turn, draft: Draft, frame: Frame | null, notes: str
     prepared = await previewWrite(draft.actionId, draft.payload, turn.role, await contextFor(turn, requestKey, sourceEventId));
   } catch (error) {
     if (replace) await repo.transitionProposal(replace.id, { status: 'open', revision: replace.revision }, { status: 'superseded' });
+    logTechnical('riepilogo', draft.actionId, error);
     turn.out.push(text(refusal(error)));
     return;
   }
