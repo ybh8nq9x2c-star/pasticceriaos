@@ -1,0 +1,434 @@
+{
+ "definedAt": "2026-12-03",
+ "base": "d5f68fb",
+ "rule": "Ogni attività conta una volta. Il denominatore sono tutte le attività ammesse al canale, comprese quelle non ancora supportate. Le esclusioni sono fissate qui, prima dell'implementazione.",
+ "exclusions": [
+  {
+   "what": "Impostazioni dell'organizzazione, collegamento della cassa e abbinamenti POS",
+   "why": "vietate al canale (ADR 014, P0261)"
+  },
+  {
+   "what": "Nuovi fornitori e collegamento a un fornitore BakeryOs",
+   "why": "vietati al canale (ADR 014, P0260)"
+  },
+  {
+   "what": "Inviti, ruoli e permessi delle persone",
+   "why": "gestione dei permessi: solo dal sito"
+  },
+  {
+   "what": "Configurazione iniziale (catalogo ingredienti, soglie, settimana tipo da zero)",
+   "why": "non quotidiana"
+  },
+  {
+   "what": "Collegamento del proprio numero al canale",
+   "why": "nasce dal sito per costruzione"
+  }
+ ],
+ "automated": [
+  {
+   "id": "P01",
+   "persona": "banco",
+   "activity": "Vendita al banco (scontrino della cassa)",
+   "how": "webhook POS → vendita e scarico dei finiti, zero gesti in BakeryOs",
+   "countedIn": "automatiche, fuori dal rapporto del 90%"
+  }
+ ],
+ "activities": [
+  {
+   "id": "T01",
+   "persona": "titolare",
+   "orgRole": "owner",
+   "activity": "Vedere il piano di oggi",
+   "actionId": "production.plan_view",
+   "agentAtBase": true,
+   "siteAtBase": "Oggi"
+  },
+  {
+   "id": "T02",
+   "persona": "titolare",
+   "orgRole": "owner",
+   "activity": "Comunicare o cambiare il piano del giorno",
+   "actionId": "production.plan_set",
+   "agentAtBase": true,
+   "siteAtBase": "Produzione → Nuovo piano → righe → Salva"
+  },
+  {
+   "id": "T03",
+   "persona": "titolare",
+   "orgRole": "owner",
+   "activity": "Sapere cosa manca per il piano",
+   "actionId": "production.requirements",
+   "agentAtBase": true,
+   "siteAtBase": "Produzione → piano → fabbisogno"
+  },
+  {
+   "id": "T04",
+   "persona": "titolare",
+   "orgRole": "owner",
+   "activity": "Applicare la settimana tipo",
+   "actionId": "production.apply_template",
+   "agentAtBase": true,
+   "siteAtBase": "Produzione → Settimana tipo → Applica"
+  },
+  {
+   "id": "T05",
+   "persona": "titolare",
+   "orgRole": "owner",
+   "activity": "Stato degli ordini ai fornitori",
+   "actionId": "orders.status",
+   "agentAtBase": true,
+   "siteAtBase": "Ordini"
+  },
+  {
+   "id": "T06",
+   "persona": "titolare",
+   "orgRole": "owner",
+   "activity": "Preparare un ordine (bozza)",
+   "actionId": "orders.draft_create",
+   "agentAtBase": true,
+   "siteAtBase": "Ordini → Nuovo → righe → Salva"
+  },
+  {
+   "id": "T07",
+   "persona": "titolare",
+   "orgRole": "owner",
+   "activity": "Inviare un ordine",
+   "actionId": "orders.send",
+   "agentAtBase": true,
+   "siteAtBase": "Ordini → ordine → Invia"
+  },
+  {
+   "id": "T08",
+   "persona": "titolare",
+   "orgRole": "owner",
+   "activity": "Ordinare a un fornitore collegato a BakeryOs",
+   "actionId": "orders.shared_place",
+   "agentAtBase": true,
+   "siteAtBase": "Marketplace → Nuovo ordine → righe → Invia"
+  },
+  {
+   "id": "T09",
+   "persona": "titolare",
+   "orgRole": "owner",
+   "activity": "Annullare un ordine",
+   "actionId": "orders.cancel",
+   "agentAtBase": true,
+   "siteAtBase": "Ordini → ordine → Annulla"
+  },
+  {
+   "id": "T10",
+   "persona": "titolare",
+   "orgRole": "owner",
+   "activity": "Riepilogo della giornata",
+   "actionId": "summary.today",
+   "agentAtBase": true,
+   "siteAtBase": "Oggi + Banco"
+  },
+  {
+   "id": "T11",
+   "persona": "titolare",
+   "orgRole": "owner",
+   "activity": "Quanto abbiamo venduto (ieri, settimana, periodo)",
+   "actionId": "sales.summary",
+   "agentAtBase": false,
+   "siteAtBase": "Vendite (ultime 50) / Analytics"
+  },
+  {
+   "id": "T12",
+   "persona": "titolare",
+   "orgRole": "owner",
+   "activity": "Prodotti più venduti",
+   "actionId": "sales.top_products",
+   "agentAtBase": false,
+   "siteAtBase": "Analytics"
+  },
+  {
+   "id": "T13",
+   "persona": "titolare",
+   "orgRole": "owner",
+   "activity": "Perché il costo di una ricetta è cambiato",
+   "actionId": "costs.recipe_change",
+   "agentAtBase": false,
+   "siteAtBase": "Oggi → Costi → ricetta"
+  },
+  {
+   "id": "T14",
+   "persona": "titolare",
+   "orgRole": "owner",
+   "activity": "Scorte sotto soglia",
+   "actionId": "inventory.low_stock",
+   "agentAtBase": true,
+   "siteAtBase": "Magazzino (filtro)"
+  },
+  {
+   "id": "T15",
+   "persona": "titolare",
+   "orgRole": "owner",
+   "activity": "Importare una ricetta da foto",
+   "actionId": "recipes.import",
+   "agentAtBase": true,
+   "siteAtBase": "Ricette → Importa"
+  },
+  {
+   "id": "A01",
+   "persona": "amministrazione",
+   "orgRole": "baker",
+   "activity": "Documenti e fatture da verificare",
+   "actionId": "documents.query",
+   "agentAtBase": false,
+   "siteAtBase": "Documenti (filtro)"
+  },
+  {
+   "id": "A02",
+   "persona": "amministrazione",
+   "orgRole": "baker",
+   "activity": "Archiviare un DDT o una fattura (foto o PDF)",
+   "actionId": "documents.archive_source",
+   "agentAtBase": false,
+   "siteAtBase": "Documenti → Nuovo → file + testata + righe"
+  },
+  {
+   "id": "A03",
+   "persona": "amministrazione",
+   "orgRole": "baker",
+   "activity": "Collegare un documento all'ordine e confrontarlo",
+   "actionId": "documents.match",
+   "agentAtBase": false,
+   "siteAtBase": "Documento → Collega → Verifica"
+  },
+  {
+   "id": "A04",
+   "persona": "amministrazione",
+   "orgRole": "baker",
+   "activity": "Chiudere un'anomalia del confronto",
+   "actionId": "documents.resolve_anomaly",
+   "agentAtBase": false,
+   "siteAtBase": "Documento → anomalia → Risolvi"
+  },
+  {
+   "id": "A05",
+   "persona": "amministrazione",
+   "orgRole": "baker",
+   "activity": "Applicare i prezzi di una fattura verificata",
+   "actionId": "documents.apply_prices",
+   "agentAtBase": false,
+   "siteAtBase": "Documento → Prezzi → Applica"
+  },
+  {
+   "id": "A06",
+   "persona": "amministrazione",
+   "orgRole": "baker",
+   "activity": "Trovare gli scontrini di un giorno",
+   "actionId": "sales.receipts",
+   "agentAtBase": false,
+   "siteAtBase": "Vendite (lista)"
+  },
+  {
+   "id": "A07",
+   "persona": "amministrazione",
+   "orgRole": "baker",
+   "activity": "Spesa e incassi del periodo",
+   "actionId": "sales.summary",
+   "agentAtBase": false,
+   "siteAtBase": "Analytics"
+  },
+  {
+   "id": "R01",
+   "persona": "ricevimento",
+   "orgRole": "baker",
+   "activity": "Cosa deve arrivare oggi",
+   "actionId": "receipts.query",
+   "agentAtBase": false,
+   "siteAtBase": "Ricevimenti"
+  },
+  {
+   "id": "R02",
+   "persona": "ricevimento",
+   "orgRole": "baker",
+   "activity": "Registrare un arrivo sull'ordine (anche parziale)",
+   "actionId": "receipts.record",
+   "agentAtBase": false,
+   "siteAtBase": "Ricevimenti → ordine → quantità per riga → Conferma"
+  },
+  {
+   "id": "R03",
+   "persona": "ricevimento",
+   "orgRole": "baker",
+   "activity": "Registrare «arrivato tutto»",
+   "actionId": "receipts.receive_all",
+   "agentAtBase": false,
+   "siteAtBase": "Ricevimento → Segna tutto → Conferma"
+  },
+  {
+   "id": "R04",
+   "persona": "ricevimento",
+   "orgRole": "baker",
+   "activity": "Registrare un arrivo senza ordine",
+   "actionId": "receipts.record_without_order",
+   "agentAtBase": false,
+   "siteAtBase": "Ricevimenti → Nuovo → righe → Conferma"
+  },
+  {
+   "id": "R05",
+   "persona": "ricevimento",
+   "orgRole": "baker",
+   "activity": "Aprire il ricevimento dalla foto del DDT",
+   "actionId": "receipts.open_from_document",
+   "agentAtBase": false,
+   "siteAtBase": "Ricevimenti → Nuovo → foto"
+  },
+  {
+   "id": "R06",
+   "persona": "ricevimento",
+   "orgRole": "baker",
+   "activity": "Scansionare i colli con il lettore",
+   "actionId": null,
+   "agentAtBase": false,
+   "siteAtBase": "Ricevimento → Scanner (per collo)"
+  },
+  {
+   "id": "R07",
+   "persona": "ricevimento",
+   "orgRole": "baker",
+   "activity": "Merce in scadenza",
+   "actionId": "inventory.expiring",
+   "agentAtBase": false,
+   "siteAtBase": "Magazzino → Lotti"
+  },
+  {
+   "id": "L01",
+   "persona": "laboratorio",
+   "orgRole": "baker",
+   "activity": "Cosa preparo oggi",
+   "actionId": "production.plan_view",
+   "agentAtBase": false,
+   "siteAtBase": "Oggi / Produzione"
+  },
+  {
+   "id": "L02",
+   "persona": "laboratorio",
+   "orgRole": "baker",
+   "activity": "Registrare una produzione fatta",
+   "actionId": "production.quick_produce",
+   "agentAtBase": false,
+   "siteAtBase": "Scarica per ricetta → ricetta → infornate → Conferma"
+  },
+  {
+   "id": "L03",
+   "persona": "laboratorio",
+   "orgRole": "baker",
+   "activity": "Registrare l'ottenuto diverso dal previsto",
+   "actionId": "production.quick_produce",
+   "agentAtBase": false,
+   "siteAtBase": "non disponibile"
+  },
+  {
+   "id": "L04",
+   "persona": "laboratorio",
+   "orgRole": "baker",
+   "activity": "Chiudere il piano del giorno",
+   "actionId": "production.plan_complete",
+   "agentAtBase": false,
+   "siteAtBase": "Produzione → piano → Completa → conferma"
+  },
+  {
+   "id": "L05",
+   "persona": "laboratorio",
+   "orgRole": "baker",
+   "activity": "Quanto ne abbiamo di un ingrediente",
+   "actionId": "inventory.stock",
+   "agentAtBase": false,
+   "siteAtBase": "Magazzino → cerca"
+  },
+  {
+   "id": "L06",
+   "persona": "laboratorio",
+   "orgRole": "baker",
+   "activity": "Conteggio di una materia prima",
+   "actionId": "inventory.count",
+   "agentAtBase": false,
+   "siteAtBase": "Magazzino → Movimento → Conta e rettifica"
+  },
+  {
+   "id": "L07",
+   "persona": "laboratorio",
+   "orgRole": "baker",
+   "activity": "Scarto di una materia prima",
+   "actionId": "inventory.waste",
+   "agentAtBase": false,
+   "siteAtBase": "Magazzino → Movimento → Scarto"
+  },
+  {
+   "id": "B01",
+   "persona": "banco",
+   "orgRole": "baker",
+   "activity": "Cosa c'è al banco",
+   "actionId": "counter.remaining",
+   "agentAtBase": false,
+   "siteAtBase": "Banco"
+  },
+  {
+   "id": "B02",
+   "persona": "banco",
+   "orgRole": "baker",
+   "activity": "Buttare un prodotto finito",
+   "actionId": "counter.waste",
+   "agentAtBase": false,
+   "siteAtBase": "Banco → Scarto"
+  },
+  {
+   "id": "B03",
+   "persona": "banco",
+   "orgRole": "baker",
+   "activity": "Chiusura di fine turno",
+   "actionId": "counter.close",
+   "agentAtBase": false,
+   "siteAtBase": "Banco → Chiusura → quantità per riga → Conferma"
+  },
+  {
+   "id": "B04",
+   "persona": "banco",
+   "orgRole": "baker",
+   "activity": "Prenotazioni e ritiri di oggi",
+   "actionId": "bookings.query",
+   "agentAtBase": false,
+   "siteAtBase": "Banco → Ritiri"
+  },
+  {
+   "id": "B05",
+   "persona": "banco",
+   "orgRole": "baker",
+   "activity": "Prendere una prenotazione",
+   "actionId": "bookings.create",
+   "agentAtBase": false,
+   "siteAtBase": "Vendite → Ordini cliente → Nuovo"
+  },
+  {
+   "id": "B06",
+   "persona": "banco",
+   "orgRole": "baker",
+   "activity": "Segnare un ritiro consegnato",
+   "actionId": "bookings.set_status",
+   "agentAtBase": false,
+   "siteAtBase": "Ritiro → Consegnato (+ form vendita)"
+  },
+  {
+   "id": "B07",
+   "persona": "banco",
+   "orgRole": "baker",
+   "activity": "Cercare uno scontrino",
+   "actionId": "sales.receipts",
+   "agentAtBase": false,
+   "siteAtBase": "Vendite (lista)"
+  },
+  {
+   "id": "V01",
+   "persona": "consultazione",
+   "orgRole": "viewer",
+   "activity": "Leggere scorte, piano e vendite senza poter scrivere",
+   "actionId": "inventory.stock",
+   "agentAtBase": false,
+   "siteAtBase": "sito in sola lettura"
+  }
+ ]
+}

@@ -10,7 +10,8 @@
 // conferma esplicita prima di scrivere.
 // =============================================================================
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Boxes, Plus, Minus } from 'lucide-react';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { adjustStockAction, recordMovementAction } from '@/modules/inventory/actions';
@@ -60,6 +61,11 @@ export function StockAdjustPanel({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const router = useRouter();
+  // Identità del conteggio in corso: resta la stessa finché non riesce (un nuovo conteggio ne prende una nuova).
+  const [countKey, setCountKey] = useState(() => crypto.randomUUID());
+  // Il saldo riletto dal server (dopo un rifiuto o un aggiornamento) sostituisce quello in pagina.
+  useEffect(() => { setCurrent(initialQuantity); }, [initialQuantity]);
 
   const num = parseFloat(value.replace(',', '.'));
   const hasNum = value.trim() !== '' && !Number.isNaN(num);
@@ -95,15 +101,22 @@ export function StockAdjustPanel({
       fd.set('ingredientProductId', ingredientId);
       fd.set('countedQuantity', value.replace(',', '.'));
       fd.set('unit', unit);
+      // 089: il saldo che ho davanti e l'identità di questo conteggio. Se il saldo è cambiato
+      // il server lo dice; se la risposta si perde, riprovare non scrive due volte.
+      if (current !== null) fd.set('expectedQuantity', String(current));
+      fd.set('requestKey', countKey);
       res = await adjustStockAction(IDLE_STATE, fd);
     }
     setPending(false);
     if (res.status === 'success') {
       if (newStock !== null) setCurrent(newStock);
+      setCountKey(crypto.randomUUID());
       reset();
       setFeedback({ kind: 'success', text: res.status === 'success' ? (res.message ?? 'Stock aggiornato.') : '' });
     } else if (res.status === 'error') {
       setFeedback({ kind: 'error', text: res.error });
+      // Saldo cambiato o altro rifiuto: rileggo dal server, così il prossimo conteggio parte dal saldo vero.
+      router.refresh();
     }
   }
 

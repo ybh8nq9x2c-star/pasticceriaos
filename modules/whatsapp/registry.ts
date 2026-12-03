@@ -67,7 +67,11 @@ function parse<P>(action: Action, payload: unknown): P {
 }
 
 function assertRole(action: Action, role: string): void {
-  if (!(action.roles as readonly string[]).includes(role)) throw new ActionRefused('Il canale WhatsApp è riservato al titolare.', 'role');
+  if (!(action.roles as readonly string[]).includes(role)) {
+    throw new ActionRefused(role === 'viewer'
+      ? 'Il tuo profilo è in sola lettura: posso risponderti, ma questa operazione non la registro.'
+      : 'Con il tuo profilo questa operazione non si può fare.', 'role');
+  }
 }
 
 /** I divieti del canale applicati dal database: stesso testo dei rifiuti dell'interprete. */

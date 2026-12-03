@@ -13,7 +13,7 @@ import { DISPATCH_COPY, type DispatchState } from '@/modules/ordering/status-dis
 import type { PurchaseOrder, PurchaseOrderListItem } from '@/modules/ordering/types';
 import { formatDate, formatQty, ofDate, onDate } from '../language';
 import { chooseOrder } from './choose-order';
-import { blocked, type ReadAction, type WriteAction } from '../contract';
+import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
 import { connectedSupplier, describeShared, openSharedOrders, sharedState } from './shared-orders';
 
 const uuid = z.string().uuid();
@@ -35,7 +35,7 @@ const describe = (o: PurchaseOrderListItem, today: string) =>
   `${o.supplierName} · ${ORDER_STATE[o.status] ?? o.status} ${ofDate(o.orderDate, today)} · ${o.lineItemsCount} rig${o.lineItemsCount === 1 ? 'a' : 'he'}${o.totalAmount !== null ? ` · ${formatCurrency(o.totalAmount)}` : ''}`;
 
 export const status: ReadAction<{ supplierId: string | null }> = {
-  id: 'orders.status', kind: 'read', domain: 'ordini', roles: ['owner'],
+  id: 'orders.status', kind: 'read', domain: 'ordini', roles: READERS,
   effects: 'Nessuno: elenca gli ordini ai fornitori ancora aperti con lo stato di invio, compresi quelli inviati su BakeryOs ai fornitori collegati.',
   service: 'ordering.listOrders / marketplace.listOrders',
   schema: z.object({ supplierId: uuid.nullable() }).strict(),
@@ -82,7 +82,7 @@ const toLineItem = (l: { ingredientProductId: string; quantity: number; unit: st
 });
 
 export const draftCreate: WriteAction<DraftPayload, DraftResolved> = {
-  id: 'orders.draft_create', kind: 'write', domain: 'ordini', roles: ['owner'],
+  id: 'orders.draft_create', kind: 'write', domain: 'ordini', roles: WRITERS,
   effects: 'Crea una bozza d\'ordine verso un fornitore esistente, o aggiunge righe a una sua bozza. Nessuna comunicazione al fornitore.',
   service: 'ordering.createOrder / ordering.updateOrder',
   schema: z.object({
@@ -179,7 +179,7 @@ async function pick(payload: RefPayload, statuses: string[], ctx: { today: strin
 const orderLines = (order: PurchaseOrder) => order.lineItems.map((li) => `• ${li.ingredientName}: ${qty(li.quantity, li.unitSnapshot)}`);
 
 export const send: WriteAction<RefPayload, { orderId: string; supplierName: string }> = {
-  id: 'orders.send', kind: 'write', domain: 'ordini', roles: ['owner'],
+  id: 'orders.send', kind: 'write', domain: 'ordini', roles: WRITERS,
   effects: 'Invia al fornitore una bozza esistente (email o consegna manuale secondo il canale del fornitore). Un ordine già inviato non riparte.',
   service: 'ordering.changeOrderStatus(sent) → begin_order_dispatch / record_order_dispatch',
   schema: refSchema,
@@ -253,7 +253,7 @@ async function sharedToCancel(payload: RefPayload, ctx: Parameters<WriteAction<R
 }
 
 export const cancel: WriteAction<RefPayload, CancelResolved> = {
-  id: 'orders.cancel', kind: 'write', domain: 'ordini', roles: ['owner'],
+  id: 'orders.cancel', kind: 'write', domain: 'ordini', roles: WRITERS,
   effects: 'Annulla un ordine in bozza o inviato (stato e storico insieme), oppure un ordine su BakeryOs che il fornitore collegato non ha ancora accettato. Nessun effetto sul magazzino.',
   service: 'ordering.cancelOrder / marketplace.changeOrderStatus(cancelled)',
   schema: refSchema,

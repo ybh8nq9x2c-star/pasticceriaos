@@ -6,7 +6,7 @@ import { BusinessRuleError } from '@/lib/errors';
 import * as production from '@/modules/production/service';
 import type { ProductionPlan } from '@/modules/production/types';
 import { formatDate, formatQty } from '../language';
-import { blocked, type ReadAction, type WriteAction } from '../contract';
+import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const uuid = z.string().uuid();
@@ -22,7 +22,7 @@ function planForDate(date: string): Promise<ProductionPlan | null> {
 const batches = (n: number) => `${formatQty(n)} ${n === 1 ? 'infornata' : 'infornate'}`;
 
 export const planView: ReadAction<{ date: string }> = {
-  id: 'production.plan_view', kind: 'read', domain: 'produzione', roles: ['owner'],
+  id: 'production.plan_view', kind: 'read', domain: 'produzione', roles: READERS,
   effects: 'Nessuno: legge il piano di produzione di un giorno.',
   service: 'production.getPlanForDate',
   schema: z.object({ date: isoDate }).strict(),
@@ -37,7 +37,7 @@ export const planView: ReadAction<{ date: string }> = {
 };
 
 export const requirements: ReadAction<{ date: string }> = {
-  id: 'production.requirements', kind: 'read', domain: 'produzione', roles: ['owner'],
+  id: 'production.requirements', kind: 'read', domain: 'produzione', roles: READERS,
   effects: 'Nessuno: calcola il fabbisogno di ingredienti del piano e lo confronta con il magazzino.',
   service: 'production.computePlanRequirements',
   schema: z.object({ date: isoDate }).strict(),
@@ -72,7 +72,7 @@ interface PlanSetResolved {
 }
 
 export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
-  id: 'production.plan_set', kind: 'write', domain: 'produzione', roles: ['owner'],
+  id: 'production.plan_set', kind: 'write', domain: 'produzione', roles: WRITERS,
   effects: 'Crea il piano del giorno (bozza) oppure aggiorna le righe nominate di una bozza esistente. Nessun movimento di magazzino.',
   service: 'production.createPlan (requestKey) / production.updatePlan',
   schema: z.object({ planDate: isoDate, items: z.array(planItem).min(1).max(40) }).strict(),
@@ -142,7 +142,7 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
 
 // ── Produzione effettiva ─────────────────────────────────────────────────────
 export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { items: { recipeId: string; recipeName: string; batchCount: number; line: string }[] }> = {
-  id: 'production.quick_produce', kind: 'write', domain: 'produzione', roles: ['owner'],
+  id: 'production.quick_produce', kind: 'write', domain: 'produzione', roles: WRITERS,
   effects: 'Registra infornate GIÀ prodotte sul piano di oggi: scarica gli ingredienti (FEFO) e carica i pezzi a banco.',
   service: 'production.quickProduce',
   schema: z.object({ items: z.array(planItem).min(1).max(20) }).strict(),
@@ -171,7 +171,7 @@ export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { 
 };
 
 export const planComplete: WriteAction<{ planDate: string }, { planId: string; planDate: string }> = {
-  id: 'production.plan_complete', kind: 'write', domain: 'produzione', roles: ['owner'],
+  id: 'production.plan_complete', kind: 'write', domain: 'produzione', roles: WRITERS,
   effects: 'Completa il piano del giorno: scarica gli ingredienti delle infornate non ancora registrate e carica i prodotti finiti.',
   service: 'production.completePlan',
   schema: z.object({ planDate: isoDate }).strict(),
@@ -203,7 +203,7 @@ export const planComplete: WriteAction<{ planDate: string }, { planId: string; p
 };
 
 export const applyTemplate: WriteAction<Record<string, never>, { days: number }> = {
-  id: 'production.apply_template', kind: 'write', domain: 'produzione', roles: ['owner'],
+  id: 'production.apply_template', kind: 'write', domain: 'produzione', roles: WRITERS,
   effects: 'Applica la settimana tipo GIÀ SALVATA ai prossimi 7 giorni senza piano. Non modifica la settimana tipo.',
   service: 'production.applyWeekTemplate',
   schema: z.object({}).strict(),

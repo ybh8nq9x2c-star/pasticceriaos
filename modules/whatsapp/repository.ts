@@ -63,6 +63,7 @@ export interface ProposalRow {
   error: string | null;
   expires_at: string;
   created_at: string;
+  updated_at: string;
 }
 
 // ── Collegamenti ─────────────────────────────────────────────────────────────
@@ -208,6 +209,24 @@ export async function getProposal(id: string): Promise<ProposalRow | null> {
   const { data, error } = await db().from('whatsapp_proposals').select('*').eq('id', id).maybeSingle();
   if (error) throw mapSupabaseError(error);
   return (data as ProposalRow | null) ?? null;
+}
+
+/** Proposte rimaste «in applicazione»: la scrittura è partita, la ricevuta non è stata salvata. */
+export async function listApplyingProposals(linkId: string): Promise<ProposalRow[]> {
+  const { data, error } = await db().from('whatsapp_proposals').select('*')
+    .eq('link_id', linkId).eq('status', 'applying').order('created_at', { ascending: true }).limit(5);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []) as ProposalRow[];
+}
+
+/** Scritture in attesa di conferma (o con conferma rimasta a metà) aperte in chat da questa persona: le mostra il sito. */
+export async function listMemberProposals(userId: string, organizationId: string): Promise<ProposalRow[]> {
+  const { data, error } = await db().from('whatsapp_proposals').select('*')
+    .eq('user_id', userId).eq('organization_id', organizationId).eq('kind', 'write').is('pending', null)
+    .or(`status.eq.applying,and(status.eq.open,expires_at.gt.${new Date().toISOString()})`)
+    .order('created_at', { ascending: false }).limit(10);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []) as ProposalRow[];
 }
 
 export async function listOpenProposals(linkId: string): Promise<ProposalRow[]> {

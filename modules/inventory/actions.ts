@@ -44,6 +44,8 @@ export async function adjustStockAction(
       ingredientProductId: formField(formData, 'ingredientProductId'),
       countedQuantity:     formField(formData, 'countedQuantity'),
       unit:                formField(formData, 'unit'),
+      expectedQuantity:    formField(formData, 'expectedQuantity') || undefined,
+      requestKey:          formField(formData, 'requestKey') || undefined,
     });
     revalidatePath('/inventory');
     revalidatePath('/inventory/movements');

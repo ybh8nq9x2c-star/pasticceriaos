@@ -36,14 +36,28 @@ describe('collegamento del numero', () => {
     expect(body(await a.chat.say('COLLEGA 1234 5678'))).toMatch(/già collegato/);
   });
 
-  it('un collaboratore non può collegare il proprio numero', async () => {
+  it('un collaboratore collega il PROPRIO numero, con la sua sessione (Reduction System, decisione 2)', async () => {
     const email = `wa.baker.${randomBytes(4).toString('hex')}@example.test`;
     const password = randomBytes(12).toString('hex');
     const user = await a.db.auth.admin.createUser({ email, password, email_confirm: true });
     await a.db.from('org_members').insert({ organization_id: a.orgId, user_id: user.data.user!.id, role: 'baker' });
     const session = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
     await session.auth.signInWithPassword({ email, password });
-    await expect(runWithChannelClient({ client: session, channel: 'whatsapp' }, () => startLink())).rejects.toThrow(/titolare/);
+    const started = await runWithChannelClient({ client: session, channel: 'whatsapp' }, () => startLink());
+    expect(started.code).toMatch(/^\d{8}$/);
+    // Il codice lega il numero a LUI: il collegamento del titolare resta quello di prima.
+    const { data } = await a.db.from('whatsapp_links').select('user_id, status').eq('organization_id', a.orgId).eq('status', 'pending');
+    expect((data ?? []).map((l) => l.user_id)).toEqual([user.data.user!.id]);
+    expect((await a.site(() => getLinkStatus())).status).toBe('active');
+  });
+
+  it('chi non è membro di nessuna pasticceria non avvia un collegamento', async () => {
+    const email = `wa.estraneo.${randomBytes(4).toString('hex')}@example.test`;
+    const password = randomBytes(12).toString('hex');
+    await a.db.auth.admin.createUser({ email, password, email_confirm: true });
+    const session = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
+    await session.auth.signInWithPassword({ email, password });
+    await expect(runWithChannelClient({ client: session, channel: 'whatsapp' }, () => startLink())).rejects.toThrow();
   });
 
   it('dal canale non ci si collega né scollega (impostazione)', async () => {
@@ -126,11 +140,20 @@ describe('revoca e ruolo', () => {
     expect(await stockOf(b, b.ingredients.mandorle)).toBe(5);
   });
 
-  it('se il titolare non è più titolare, il numero smette di valere', async () => {
+  it('declassato a sola lettura, la proposta vecchia non si applica; da collaboratore sì (il ruolo è quello di ADESSO)', async () => {
     const proposal = await b.chat.say('ho contato 9 kg di mandorle');
-    await b.db.from('org_members').update({ role: 'baker' }).eq('organization_id', b.orgId).eq('user_id', b.ownerId);
-    expect(body(await b.chat.tap(verbId(proposal, 'confirm')))).toMatch(/non è più abilitato/);
-    expect(await stockOf(b, b.ingredients.mandorle)).toBe(5);
-    await b.db.from('org_members').update({ role: 'owner' }).eq('organization_id', b.orgId).eq('user_id', b.ownerId);
+    await b.db.from('org_members').update({ role: 'viewer' }).eq('organization_id', b.orgId).eq('user_id', b.ownerId);
+    try {
+      expect(body(await b.chat.tap(verbId(proposal, 'confirm')))).toMatch(/sola lettura/);
+      expect(await stockOf(b, b.ingredients.mandorle)).toBe(5);
+      // Il viewer continua a consultare.
+      expect(body(await b.chat.say('quante mandorle abbiamo?'))).toMatch(/5\s?kg/);
+      await b.db.from('org_members').update({ role: 'baker' }).eq('organization_id', b.orgId).eq('user_id', b.ownerId);
+      const again = await b.chat.say('ho contato 9 kg di mandorle');
+      expect(body(await b.chat.tap(verbId(again, 'confirm')))).toMatch(/conteggio salvato/);
+      expect(await stockOf(b, b.ingredients.mandorle)).toBe(9);
+    } finally {
+      await b.db.from('org_members').update({ role: 'owner' }).eq('organization_id', b.orgId).eq('user_id', b.ownerId);
+    }
   });
 });

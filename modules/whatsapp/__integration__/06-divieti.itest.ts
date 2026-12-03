@@ -175,10 +175,17 @@ describe('nessuna modifica alle impostazioni', () => {
     }
   });
 
-  it('un ruolo diverso dal titolare non esegue azioni, neppure chiamando il registro', async () => {
+  it('la matrice azione–ruolo regge anche chiamando il registro: il viewer legge e non scrive, un ruolo inesistente non fa nulla', async () => {
     const c = await w.channel(ctx);
-    await expect(w.channel(() => runRead('inventory.stock', { ingredientProductIds: [w.ingredients.burro] }, 'baker', c))).rejects.toBeInstanceOf(ActionRefused);
-    await expect(w.channel(() => previewWrite('inventory.count', { ingredientProductId: w.ingredients.burro, name: 'Burro', countedQuantity: 1, unit: 'kg' }, 'viewer', c))).rejects.toBeInstanceOf(ActionRefused);
+    expect((await w.channel(() => runRead('inventory.stock', { ingredientProductIds: [w.ingredients.burro] }, 'viewer', c))).join('\n')).toMatch(/Burro/);
+    const count = { ingredientProductId: w.ingredients.burro, name: 'Burro', countedQuantity: 1, unit: 'kg' };
+    await expect(w.channel(() => previewWrite('inventory.count', count, 'viewer', c))).rejects.toBeInstanceOf(ActionRefused);
+    await expect(w.channel(() => applyWrite('inventory.count', { ...count, previous: 12 }, 'viewer', c))).rejects.toBeInstanceOf(ActionRefused);
+    for (const role of ['', 'admin', 'supplier', 'OWNER']) {
+      await expect(w.channel(() => runRead('inventory.stock', { ingredientProductIds: [w.ingredients.burro] }, role, c)), role).rejects.toBeInstanceOf(ActionRefused);
+      await expect(w.channel(() => previewWrite('inventory.count', count, role, c)), role).rejects.toBeInstanceOf(ActionRefused);
+    }
+    expect(await stockOf(w, w.ingredients.burro)).toBe(12);
   });
 });
 

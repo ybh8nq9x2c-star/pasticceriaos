@@ -4,13 +4,13 @@ import { BusinessRuleError } from '@/lib/errors';
 import * as customers from '@/modules/customers/service';
 import { CUSTOMER_ORDER_STATUS_LABELS, CUSTOMER_ORDER_TRANSITIONS } from '@/modules/customers/types';
 import { fold, formatDate, formatQty } from '../language';
-import { blocked, type ReadAction, type WriteAction } from '../contract';
+import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
 
 const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 export const query: ReadAction<{ date: string }> = {
-  id: 'bookings.query', kind: 'read', domain: 'prenotazioni', roles: ['owner'],
+  id: 'bookings.query', kind: 'read', domain: 'prenotazioni', roles: READERS,
   effects: 'Nessuno: elenca le prenotazioni in ritiro in un giorno.',
   service: 'customers.getPickupSummary',
   schema: z.object({ date: isoDate }).strict(),
@@ -29,7 +29,7 @@ const item = z.object({ recipeId: uuid, description: z.string().min(1).max(300),
 type CreatePayload = { customerName: string; pickupDate: string; pickupTime: string | null; items: z.infer<typeof item>[] };
 
 export const create: WriteAction<CreatePayload, CreatePayload> = {
-  id: 'bookings.create', kind: 'write', domain: 'prenotazioni', roles: ['owner'],
+  id: 'bookings.create', kind: 'write', domain: 'prenotazioni', roles: WRITERS,
   effects: 'Crea una prenotazione cliente con ritiro in una data. La stessa conferma ripetuta non ne crea due.',
   service: 'customers.createCustomerOrder (requestKey)',
   schema: z.object({ customerName: z.string().trim().min(1).max(200), pickupDate: isoDate, pickupTime: z.string().regex(/^\d{2}:\d{2}$/).nullable(), items: z.array(item).min(1).max(30) }).strict(),
@@ -72,7 +72,7 @@ const STATUS_VERB: Record<string, { label: string; done: string }> = {
 type StatusPayload = { customerName: string; status: 'confirmed' | 'ready' | 'delivered' | 'cancelled'; orderId?: string };
 
 export const setStatus: WriteAction<StatusPayload, { orderId: string; customerName: string; status: StatusPayload['status'] }> = {
-  id: 'bookings.set_status', kind: 'write', domain: 'prenotazioni', roles: ['owner'],
+  id: 'bookings.set_status', kind: 'write', domain: 'prenotazioni', roles: WRITERS,
   effects: 'Fa avanzare lo stato di una prenotazione (confermata, pronta, ritirata, annullata) secondo le transizioni del gestionale.',
   service: 'customers.changeCustomerOrderStatus',
   schema: z.object({ customerName: z.string().trim().min(1).max(200), status: z.enum(['confirmed', 'ready', 'delivered', 'cancelled']), orderId: uuid.optional() }).strict(),

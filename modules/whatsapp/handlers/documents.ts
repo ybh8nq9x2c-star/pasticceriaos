@@ -11,7 +11,7 @@ import { ANOMALY_TYPE_LABELS, DOCUMENT_TYPE_LABELS, type DocumentListItem } from
 import * as ordering from '@/modules/ordering/service';
 import { fold, formatDate, formatQty, ofDate } from '../language';
 import { chooseOrder } from './choose-order';
-import { blocked, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
+import { WRITERS, READERS, blocked, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
 
 const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -22,7 +22,7 @@ const label = (d: { documentType: keyof typeof DOCUMENT_TYPE_LABELS; documentNum
   `${DOCUMENT_TYPE_LABELS[d.documentType]}${d.documentNumber ? ` n. ${d.documentNumber}` : ''}`;
 
 export const query: ReadAction<Record<string, never>> = {
-  id: 'documents.query', kind: 'read', domain: 'documenti', roles: ['owner'],
+  id: 'documents.query', kind: 'read', domain: 'documenti', roles: READERS,
   effects: 'Nessuno: elenca i documenti ancora da controllare e quelli con anomalie aperte.',
   service: 'documents.listDocuments',
   schema: z.object({}).strict(),
@@ -57,7 +57,7 @@ interface SourceResolved {
 }
 
 export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
-  id: 'documents.archive_source', kind: 'write', domain: 'documenti', roles: ['owner'],
+  id: 'documents.archive_source', kind: 'write', domain: 'documenti', roles: WRITERS,
   effects: 'Salva il documento fotografato (file + righe lette) nell\'archivio documenti; in modalità confronto lo associa all\'ordine e segnala le differenze. Nessun movimento di magazzino, nessun aggiornamento prezzi.',
   service: 'documents.createDocument (+ archiveDocument | matchDocumentToOrder)',
   schema: sourceSchema,
@@ -167,7 +167,7 @@ async function pickDocument(payload: RefPayload, statuses: string[], supplierNam
 }
 
 export const archiveExisting: WriteAction<RefPayload, { documentId: string; name: string }> = {
-  id: 'documents.archive', kind: 'write', domain: 'documenti', roles: ['owner'],
+  id: 'documents.archive', kind: 'write', domain: 'documenti', roles: WRITERS,
   effects: 'Segna come archiviato un documento già presente. Non aggiorna i prezzi e non muove il magazzino.',
   service: 'documents.archiveDocument',
   schema: refSchema,
@@ -197,7 +197,7 @@ export const archiveExisting: WriteAction<RefPayload, { documentId: string; name
 };
 
 export const match: WriteAction<RefPayload & { orderId?: string | null }, { documentId: string; orderId: string; name: string }> = {
-  id: 'documents.match', kind: 'write', domain: 'documenti', roles: ['owner'],
+  id: 'documents.match', kind: 'write', domain: 'documenti', roles: WRITERS,
   effects: 'Associa un documento già presente a un ordine dello stesso fornitore e ne registra le differenze. Nessun movimento di magazzino.',
   service: 'documents.matchDocumentToOrder',
   schema: refSchema.extend({ orderId: uuid.nullable().optional() }).strict(),
@@ -239,7 +239,7 @@ export const match: WriteAction<RefPayload & { orderId?: string | null }, { docu
 };
 
 export const resolveAnomaly: WriteAction<RefPayload, { anomalyId: string; documentId: string; name: string; description: string }> = {
-  id: 'documents.resolve_anomaly', kind: 'write', domain: 'documenti', roles: ['owner'],
+  id: 'documents.resolve_anomaly', kind: 'write', domain: 'documenti', roles: WRITERS,
   effects: 'Segna come risolta un\'anomalia di un documento. Non corregge quantità né prezzi.',
   service: 'documents.resolveAnomaly',
   schema: refSchema,

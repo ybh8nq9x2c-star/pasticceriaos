@@ -1,5 +1,6 @@
 // =============================================================================
-// modules/whatsapp/session.ts — il canale agisce COME il titolare collegato.
+// modules/whatsapp/session.ts — il canale agisce COME la persona collegata (ADR 015:
+// titolare, laboratorio, banco… ognuno con la propria identità e il proprio ruolo).
 //
 // Il webhook non ha cookie di sessione. Invece di aprire un secondo percorso di
 // scrittura con il service role, il server firma un JWT di breve durata per
@@ -60,7 +61,12 @@ function ownerClient(identity: ChannelIdentity): SupabaseClient {
   return client;
 }
 
-/** Esegue `fn` con i servizi di dominio che operano come il titolare collegato. */
-export function runAsOwner<T>(identity: ChannelIdentity, fn: () => Promise<T>): Promise<T> {
+/**
+ * Esegue `fn` con i servizi di dominio che operano come la persona collegata: il JWT porta il SUO
+ * utente, quindi RLS, `assert_org_writer` e i ruoli valgono per lei, mai per il titolare.
+ */
+export function runAsMember<T>(identity: ChannelIdentity, fn: () => Promise<T>): Promise<T> {
   return runWithChannelClient({ client: ownerClient(identity), channel: 'whatsapp' }, fn);
 }
+/** Nome storico (il canale era riservato al titolare): stesso comportamento. */
+export const runAsOwner = runAsMember;

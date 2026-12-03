@@ -3,12 +3,14 @@
 // interprete, registro, servizi di dominio, RPC e trigger dei divieti sono veri.
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { telegramUpdateSchema, type TelegramButton, type TelegramClient } from '@/modules/agent-capture/telegram';
 import * as documents from '@/modules/documents/service';
 import * as goodsReceipts from '@/modules/goods-receipts/service';
+import * as inventory from '@/modules/inventory/service';
 import * as ordering from '@/modules/ordering/service';
 import { startLink } from '../link';
+import { confirmFromSite, listMyProposals } from '../site';
 import type { TelegramBenchConfig } from '../telegram';
 import { BENCH_CLOSED, BENCH_START, BENCH_UNLINKED, handleTelegramBenchUpdate } from '../telegram-bench';
 import { body, buttonsOf, count, createWorld, linkTelegramChat, png, stockOf, verbId, type MimoScript, type World } from './world';
@@ -521,5 +523,62 @@ describe('invii esterni ai fornitori: simulati', () => {
     expect(received[0].idempotency).toBeTruthy();
     expect(text(await tg.tap(confirm))).toMatch(/Già fatto/);
     expect(received).toHaveLength(1);
+  });
+});
+
+// Reduction System · R1 — chiusura della fase: un flusso operativo completo passa da
+// Telegram (banco di prova, stesso motore) al dominio e al sito, con concorrenza e
+// risposta persa. Modalità provata: banco operativo su database locale isolato.
+describe('R1 · da Telegram al dominio e al sito: conteggio di magazzino', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  const adjustments = () => count(w, 'inventory_movements', (q) => q.eq('ingredient_product_id', w.ingredients.zucchero).eq('movement_type', 'manual_adjustment'));
+  const setZucchero = (qty: string) => w.site(() => inventory.adjustStockToCount({ ingredientProductId: w.ingredients.zucchero, countedQuantity: qty, unit: 'kg' }))
+    .catch((e: Error) => { if (!/già allineato/.test(e.message)) throw e; });
+
+  it('proposta da Telegram visibile sul sito nello stesso stato; confermata dal sito, il pulsante di Telegram è consumato', async () => {
+    await closeOpen();
+    await setZucchero('20');
+    const before = await adjustments();
+    const out = await tg.say('ho contato 18 kg di zucchero');
+    expect(text(out)).toMatch(/Conteggio di Zucchero/);
+    const listed = await w.site(() => listMyProposals());
+    expect(listed).toHaveLength(1);
+    for (const line of listed[0].lines) expect(text(out)).toContain(line);
+    expect((await w.site(() => confirmFromSite(listed[0].id, listed[0].revision))).outcome).toBe('applied');
+    expect(await stockOf(w, w.ingredients.zucchero)).toBe(18);
+    expect(text(await tg.tap(verb(out, 'confirm')))).toMatch(/Già fatto, non lo ripeto/);
+    expect(await adjustments()).toBe(before + 1);
+  });
+
+  it('un collega conta dal sito dopo il riepilogo: il tap su Telegram non applica il valore vecchio e mostra il riepilogo aggiornato', async () => {
+    const out = await tg.say('ho contato 15 kg di zucchero');
+    await setZucchero('17');
+    const before = await adjustments();
+    const tapped = await tg.tap(verb(out, 'confirm'));
+    expect(text(tapped)).toMatch(/qualcosa è cambiato nel gestionale/);
+    expect(text(tapped)).toMatch(/17/);
+    expect(await stockOf(w, w.ingredients.zucchero)).toBe(17);
+    expect(await adjustments()).toBe(before);
+    // Il vecchio pulsante non vale più; quello nuovo applica una volta.
+    expect(text(await tg.tap(verb(out, 'confirm')))).toMatch(/superato/);
+    expect(text(await tg.tap(verb(tapped, 'confirm')))).toMatch(/conteggio salvato/);
+    expect(await stockOf(w, w.ingredients.zucchero)).toBe(15);
+    expect(await adjustments()).toBe(before + 1);
+  });
+
+  it('risposta persa dopo la scrittura: il messaggio successivo su Telegram verifica l\'esito, un solo movimento', async () => {
+    const before = await adjustments();
+    const out = await tg.say('ho contato 14 kg di zucchero');
+    const real = inventory.adjustStockToCount;
+    vi.spyOn(inventory, 'adjustStockToCount').mockImplementationOnce(async (input) => { await real(input); throw new Error('connessione chiusa'); });
+    expect(text(await tg.tap(verb(out, 'confirm')))).toMatch(/Non ho ancora la conferma dell'esito/);
+    expect(await adjustments()).toBe(before + 1);
+    const next = await tg.say('quanto zucchero abbiamo?');
+    expect(text(next)).toMatch(/è registrata, una volta sola/);
+    expect(text(next)).toMatch(/14\s?kg/);
+    expect(await adjustments()).toBe(before + 1);
+    expect(await stockOf(w, w.ingredients.zucchero)).toBe(14);
+    expect(text(await tg.tap(verb(out, 'confirm')))).toMatch(/Già fatto, non lo ripeto/);
+    expect(await adjustments()).toBe(before + 1);
   });
 });

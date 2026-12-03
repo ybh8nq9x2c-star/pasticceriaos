@@ -90,7 +90,7 @@ export default async function SettingsPage() {
         </div>
         <WhatsappLinkCard
           initial={whatsapp}
-          canManage={session.role === 'owner'}
+          canManage
           configured={whatsappConfigured}
           businessNumber={process.env.WHATSAPP_DISPLAY_NUMBER?.trim() || null}
         />

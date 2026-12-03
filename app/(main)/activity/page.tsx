@@ -17,6 +17,8 @@ import { MarkAllReadButton } from './MarkAllReadButton';
 import { cn } from '@/lib/utils';
 import { TodayFocusBlock } from '@/components/today/TodayFocusBlock';
 import { readTodayFocus } from '../dashboard/read-today-focus';
+import { ChannelProposals } from '@/components/today/ChannelProposals';
+import { listMyProposals } from '@/modules/whatsapp/site';
 
 export const metadata: Metadata = { title: 'Attività' };
 
@@ -33,10 +35,12 @@ function fmtTime(iso: string) {
 export default async function ActivityPage({ searchParams }: { searchParams: Promise<{ coda?: string }> }) {
   const { coda } = await searchParams;
   if (coda === 'oggi') {
-    const { focus, orgId, userId } = await readTodayFocus();
+    // Le proposte della chat non sono un requisito della coda: se il canale non risponde, la coda resta.
+    const [{ focus, orgId, userId }, proposals] = await Promise.all([readTodayFocus(), listMyProposals().catch(() => [])]);
     return (
       <div className="f0b-page mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
         <PageHeader title="Da confermare" />
+        <ChannelProposals proposals={proposals} />
         <TodayFocusBlock focus={focus} orgId={orgId} userId={userId} queue />
         <Link href="/activity" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Vedi attività</Link>
       </div>

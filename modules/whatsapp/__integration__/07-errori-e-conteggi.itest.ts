@@ -135,10 +135,10 @@ describe('errori del gestionale: mai un dato inventato', () => {
     expect(await proposals()).toBe(before);
   });
 
-  it('errore tecnico durante la conferma: esito NON certo dichiarato, niente «Salvato», niente ripetizione al secondo tap', async () => {
+  it('errore tecnico durante la conferma di un\'azione SENZA chiave di comando: esito NON certo dichiarato, niente «Salvato», niente ripetizione al secondo tap', async () => {
     const before = (await stockOf(w, w.ingredients.burro))!;
-    const out = await w.chat.say('Ho contato 9 kg di burro');
-    const spy = vi.spyOn(inventory, 'adjustStockToCount').mockRejectedValue(new Error('socket hang up'));
+    const out = await w.chat.say('Butto 1 kg di burro scaduto');
+    const spy = vi.spyOn(inventory, 'recordMovement').mockRejectedValue(new Error('socket hang up'));
     const tapped = await w.chat.tap(verbId(out, 'confirm'));
     expect(body(tapped)).toMatch(/non ho la certezza dell'esito/);
     expect(body(tapped)).not.toMatch(/Registrato|Salvato|Giacenza aggiornata/i);
@@ -151,6 +151,29 @@ describe('errori del gestionale: mai un dato inventato', () => {
     expect(await stockOf(w, w.ingredients.burro)).toBe(before);
     const { data } = await w.db.from('whatsapp_proposals').select('status, receipt').eq('organization_id', w.orgId).order('created_at', { ascending: false }).limit(1).single();
     expect(data).toMatchObject({ status: 'failed', receipt: null });
+  });
+
+  it('errore tecnico durante la conferma di un conteggio (azione CON chiave di comando): niente «Salvato», l\'esito lo verifica il recupero e il movimento è uno solo', async () => {
+    const before = (await stockOf(w, w.ingredients.burro))!;
+    const movements = () => count(w, 'inventory_movements', (q) => q.eq('ingredient_product_id', w.ingredients.burro).eq('movement_type', 'manual_adjustment'));
+    const had = await movements();
+    const out = await w.chat.say('Ho contato 9 kg di burro');
+    const spy = vi.spyOn(inventory, 'adjustStockToCount').mockRejectedValueOnce(new Error('socket hang up'));
+    const tapped = await w.chat.tap(verbId(out, 'confirm'));
+    expect(body(tapped)).toMatch(/Non ho ancora la conferma dell'esito/);
+    expect(body(tapped)).not.toMatch(/Registrato|Salvato|conteggio salvato|Giacenza aggiornata/i);
+    expect(body(tapped)).not.toMatch(/socket hang up/);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(await stockOf(w, w.ingredients.burro)).toBe(before);
+    // Al passaggio successivo l'esito viene verificato con la stessa chiave: una scrittura, non due.
+    const again = await w.chat.tap(verbId(out, 'confirm'));
+    expect(body(again)).toMatch(/è registrata, una volta sola/);
+    expect(await movements()).toBe(had + 1);
+    expect(await stockOf(w, w.ingredients.burro)).toBe(9);
+    const third = await w.chat.tap(verbId(out, 'confirm'));
+    expect(body(third)).toMatch(/Già fatto, non lo ripeto/);
+    expect(await movements()).toBe(had + 1);
+    await w.site(() => inventory.adjustStockToCount({ ingredientProductId: w.ingredients.burro, countedQuantity: String(before), unit: 'kg' }));
   });
 
   it('regola del gestionale violata alla conferma: «Non fatto», con il motivo del servizio', async () => {

@@ -10,7 +10,7 @@ import { formatUnitPrice } from '@/lib/price-format';
 import { formatCurrency } from '@/lib/utils';
 import * as marketplace from '@/modules/marketplace/service';
 import { ORDER_STATUS_LABELS, type MarketplaceOrderStatus, type MarketplaceOrderSummary } from '@/modules/marketplace/types';
-import { blocked, type ActionContext, type WriteAction } from '../contract';
+import { WRITERS, blocked, type ActionContext, type WriteAction } from '../contract';
 import type { SupplierRef } from '../frames';
 import { formatDate, formatQty, ofDate } from '../language';
 import { describeLeft, matchSharedOrder, type SharedOrderLine } from '../shared-order';
@@ -78,7 +78,7 @@ const totalLine = (total: number | null, unpriced: number) => total !== null
 const forSupplier = (iso: string) => formatDate(iso);
 
 export const placeShared: WriteAction<Payload, Resolved> = {
-  id: 'orders.shared_place', kind: 'write', domain: 'ordini', roles: ['owner'],
+  id: 'orders.shared_place', kind: 'write', domain: 'ordini', roles: WRITERS,
   effects: 'Invia un ordine a un fornitore già collegato a BakeryOs, con le voci e i prezzi del suo catalogo condiviso. L\'ordine arriva al fornitore alla conferma. Nessun effetto sul magazzino.',
   service: 'marketplace.listCatalogForConnection / marketplace.placeOrder (place_marketplace_order)',
   schema,

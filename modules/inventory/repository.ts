@@ -5,6 +5,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
+import type { UnitOfMeasure } from '@/lib/database.types';
 import type { InventoryLevel, InventoryMovement, LowStockAlert, IngredientBatch, ExpiringBatch } from './types';
 import type { CreateMovementInput, UpdateThresholdInput } from './schemas';
 import { referenceKey, type ResolvedReference } from './provenance';
@@ -92,6 +93,36 @@ export async function listMovements(
   const { data, error } = await query;
   if (error) throw mapSupabaseError(error);
   return (data ?? []).map(toMovement);
+}
+
+export interface InventoryCountResult {
+  movementId: string | null;
+  previous: number;
+  counted: number;
+  delta: number;
+  unit: UnitOfMeasure;
+  /** true = stessa richiesta già registrata: è l'esito di allora, nessun nuovo movimento. */
+  replayed: boolean;
+}
+
+/**
+ * Conteggio assoluto di una materia prima (089): saldo letto sotto lock, confronto con il saldo
+ * visto, chiave di richiesta. Il delta lo calcola il database, mai l'app.
+ */
+export async function recordInventoryCount(input: {
+  ingredientProductId: string; counted: number; unit: UnitOfMeasure; expectedBalance?: number; requestKey?: string;
+}): Promise<InventoryCountResult> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('record_inventory_count' as never, {
+    p_ingredient_product_id: input.ingredientProductId,
+    p_counted: input.counted,
+    p_unit: input.unit,
+    p_expected_balance: input.expectedBalance ?? null,
+    p_request_key: input.requestKey ?? null,
+  } as never);
+  if (error) throw mapSupabaseError(error);
+  const r = data as unknown as { movement_id: string | null; previous: number; counted: number; delta: number; unit: UnitOfMeasure; replayed: boolean };
+  return { movementId: r.movement_id, previous: Number(r.previous), counted: Number(r.counted), delta: Number(r.delta), unit: r.unit, replayed: Boolean(r.replayed) };
 }
 
 /**

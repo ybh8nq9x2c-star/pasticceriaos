@@ -5,14 +5,14 @@ import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import * as inventory from '@/modules/inventory/service';
 import { formatDate, formatQty } from '../language';
-import { blocked, type ReadAction, type WriteAction } from '../contract';
+import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
 
 const uuid = z.string().uuid();
 const unit = z.enum(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);
 const qty = (n: number, u: string) => `${formatQty(n)} ${u}`;
 
 export const stock: ReadAction<{ ingredientProductIds: string[] }> = {
-  id: 'inventory.stock', kind: 'read', domain: 'magazzino', roles: ['owner'],
+  id: 'inventory.stock', kind: 'read', domain: 'magazzino', roles: READERS,
   effects: 'Nessuno: legge la giacenza dal registro dei movimenti, con lotti e merce attesa.',
   service: 'inventory.getIngredientAnswer',
   schema: z.object({ ingredientProductIds: z.array(uuid).min(1).max(8) }).strict(),
@@ -40,7 +40,7 @@ export const stock: ReadAction<{ ingredientProductIds: string[] }> = {
 };
 
 export const lowStock: ReadAction<Record<string, never>> = {
-  id: 'inventory.low_stock', kind: 'read', domain: 'magazzino', roles: ['owner'],
+  id: 'inventory.low_stock', kind: 'read', domain: 'magazzino', roles: READERS,
   effects: 'Nessuno: elenca gli ingredienti sotto la soglia minima già impostata.',
   service: 'inventory.getLowStockAlerts',
   schema: z.object({}).strict(),
@@ -56,7 +56,7 @@ export const lowStock: ReadAction<Record<string, never>> = {
 };
 
 export const expiring: ReadAction<Record<string, never>> = {
-  id: 'inventory.expiring', kind: 'read', domain: 'magazzino', roles: ['owner'],
+  id: 'inventory.expiring', kind: 'read', domain: 'magazzino', roles: READERS,
   effects: 'Nessuno: elenca i lotti in scadenza nei prossimi 7 giorni.',
   service: 'inventory.getExpiringBatches',
   schema: z.object({}).strict(),
@@ -73,9 +73,10 @@ export const expiring: ReadAction<Record<string, never>> = {
 // ── Conteggio: la quantità detta è quella FINALE ─────────────────────────────
 interface CountResolved { ingredientProductId: string; name: string; countedQuantity: number; unit: string; previous: number; delta: number }
 export const count: WriteAction<{ ingredientProductId: string; name: string; countedQuantity: number; unit: string }, CountResolved> = {
-  id: 'inventory.count', kind: 'write', domain: 'magazzino', roles: ['owner'],
-  effects: 'Porta la giacenza al conteggio reale con un movimento di rettifica nel registro (differenza calcolata sul saldo corrente).',
-  service: 'inventory.adjustStockToCount',
+  id: 'inventory.count', kind: 'write', domain: 'magazzino', roles: WRITERS,
+  effects: 'Porta la giacenza al conteggio reale con un movimento di rettifica nel registro. La differenza si calcola nel database sul saldo sotto lock; se il saldo è cambiato dopo il riepilogo il conteggio non si applica.',
+  service: 'inventory.adjustStockToCount (record_inventory_count: saldo visto + requestKey)',
+  idempotent: true,
   schema: z.object({ ingredientProductId: uuid, name: z.string(), countedQuantity: z.number().min(0).max(1_000_000), unit }).strict(),
   async preview(payload) {
     const answer = await inventory.getIngredientAnswer(payload.ingredientProductId);
@@ -97,18 +98,23 @@ export const count: WriteAction<{ ingredientProductId: string; name: string; cou
       state: { previous },
     };
   },
-  async apply(resolved) {
+  async apply(resolved, ctx) {
+    // Saldo visto nel riepilogo e chiave della proposta: il database respinge un saldo cambiato
+    // e riconosce la ripetizione (risposta persa) senza un secondo movimento.
     const result = await inventory.adjustStockToCount({
       ingredientProductId: resolved.ingredientProductId, countedQuantity: String(resolved.countedQuantity), unit: resolved.unit,
+      expectedQuantity: String(resolved.previous), requestKey: ctx.requestKey,
     });
-    const level = await inventory.getLevelForIngredient(resolved.ingredientProductId);
-    if (!level || Math.abs(level.currentQuantity - resolved.countedQuantity) > 0.0005) {
-      throw new BusinessRuleError('La giacenza riletta non corrisponde al conteggio: controlla il magazzino dal sito.');
+    if (!result.replayed) {
+      const level = await inventory.getLevelForIngredient(resolved.ingredientProductId);
+      if (!level || Math.abs(level.currentQuantity - resolved.countedQuantity) > 0.0005) {
+        throw new BusinessRuleError('La giacenza riletta non corrisponde al conteggio: controlla il magazzino dal sito.');
+      }
     }
     return {
       lines: [
         `${resolved.name}: conteggio salvato.`,
-        `Prima ${qty(result.previousQuantity, result.unit)} · variazione ${result.delta > 0 ? '+' : '−'}${qty(Math.abs(result.delta), result.unit)} · adesso ${qty(level.currentQuantity, level.unit)}.`,
+        `Prima ${qty(result.previousQuantity, result.unit)} · variazione ${result.delta > 0 ? '+' : '−'}${qty(Math.abs(result.delta), result.unit)} · contato ${qty(result.newQuantity, result.unit)}.`,
       ],
     };
   },
@@ -117,7 +123,7 @@ export const count: WriteAction<{ ingredientProductId: string; name: string; cou
 // ── Scarto di materia prima ──────────────────────────────────────────────────
 interface WasteResolved { ingredientProductId: string; name: string; quantity: number; unit: string; reason: string; previous: number }
 export const waste: WriteAction<{ ingredientProductId: string; name: string; quantity: number; unit: string; reason: string }, WasteResolved> = {
-  id: 'inventory.waste', kind: 'write', domain: 'magazzino', roles: ['owner'],
+  id: 'inventory.waste', kind: 'write', domain: 'magazzino', roles: WRITERS,
   effects: 'Registra uno scarto di materia prima: movimento negativo nel registro del magazzino.',
   service: 'inventory.recordMovement (waste)',
   schema: z.object({ ingredientProductId: uuid, name: z.string(), quantity: z.number().positive().max(1_000_000), unit, reason: z.enum(['Danneggiato', 'Scaduto', 'Altro']) }).strict(),

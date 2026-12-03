@@ -6,7 +6,7 @@
 --   3) con il claim del canale: impostazioni → P0261 (organizzazione, ruoli,
 --      settimana tipo, soglia minima, cassa) mentre un movimento di magazzino
 --      passa e la proiezione della giacenza si aggiorna;
---   4) collegamento: solo il titolare, mai dal canale; codice sbagliato, scaduto,
+--   4) collegamento: ogni membro per sé (089), mai dal canale; codice sbagliato, scaduto,
 --      giusto; mittente già collegato altrove; revoca che invalida le proposte;
 --   5) le tabelle del canale non sono leggibili né scrivibili dal client.
 -- Transazione + ROLLBACK.
@@ -114,7 +114,9 @@ end $$;
 
 -- 4) collegamento
 select pg_temp.act_as('88000000-0000-4000-8000-0000000000a2');
-select pg_temp.expect_error($q$select public.whatsapp_link_start(repeat('b', 64))$q$, array['P0050'], '088-4a solo il titolare collega');
+-- 089 (ADR 015): ogni membro collega il PROPRIO numero. Il baker avvia e ritira il suo collegamento.
+select public.whatsapp_link_start(repeat('b', 64));
+select public.whatsapp_link_revoke();
 select pg_temp.act_as('88000000-0000-4000-8000-0000000000a1');
 select pg_temp.expect_error($q$select public.whatsapp_link_start('non-un-hash')$q$, array['P0262'], '088-4b hash non valido');
 select public.whatsapp_link_start(repeat('c', 64));
@@ -178,7 +180,8 @@ do $$ begin
     '088-4r la revoca invalida le proposte aperte';
 end $$;
 
--- se chi ha avviato il collegamento non è più titolare, il codice non collega
+-- 089 (ADR 015): chi è stato declassato resta membro e collega il proprio numero, con il ruolo che ha ora.
+-- Chi non è più membro non collega: reduction_commands_count.test.sql (089-6c).
 select pg_temp.act_as('88000000-0000-4000-8000-0000000000a1');
 select public.whatsapp_link_start(repeat('9', 64));
 reset role;
@@ -187,7 +190,7 @@ do $$
 declare r jsonb;
 begin
   r := public.whatsapp_link_claim(repeat('9', 64), 'IT.1000', null, 'pn-1', 'Profilo A');
-  assert r ->> 'outcome' = 'not_owner', '088-4s declassato: nessun collegamento: ' || r::text;
+  assert r ->> 'outcome' = 'linked', '088-4s declassato a baker: collega come baker: ' || r::text;
 end $$;
 
 rollback;

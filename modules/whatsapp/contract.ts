@@ -62,13 +62,22 @@ export interface Receipt {
   lines: string[];
 }
 
+export type ChannelRole = 'owner' | 'baker' | 'viewer';
+/** Consultazioni: chiunque faccia parte dell'organizzazione. */
+export const READERS: readonly ChannelRole[] = ['owner', 'baker', 'viewer'];
+/** Scritture operative: chi può scrivere anche dal sito (owner e baker). Il viewer resta in sola lettura. */
+export const WRITERS: readonly ChannelRole[] = ['owner', 'baker'];
+
 export type Domain = 'produzione' | 'ordini' | 'ricevimenti' | 'documenti' | 'magazzino' | 'ricette' | 'banco' | 'prenotazioni' | 'riepiloghi';
 
 interface ActionBase<P> {
   id: string;
   domain: Domain;
-  /** Ruoli dell'organizzazione ammessi dal canale (oggi solo il titolare). */
-  roles: readonly ('owner')[];
+  /**
+   * Ruoli dell'organizzazione ammessi dal canale (ADR 015): ogni mittente agisce con il PROPRIO ruolo.
+   * Non allarga mai i permessi: il servizio di dominio e il database li ricontrollano comunque.
+   */
+  roles: readonly ChannelRole[];
   /** Effetti dichiarati, in italiano: finiscono nella mappa delle operazioni. */
   effects: string;
   /** Servizio di dominio che esegue davvero l'operazione. */
@@ -84,6 +93,12 @@ export interface ReadAction<P> extends ActionBase<P> {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export interface WriteAction<P, R = any> extends ActionBase<P> {
   kind: 'write';
+  /**
+   * true solo se il servizio di dominio riconosce `ctx.requestKey`: ripetere `apply` con gli stessi
+   * valori restituisce lo stesso esito senza un secondo effetto. Solo queste azioni vengono riprese
+   * da sole dopo un'interruzione fra scrittura e ricevuta; le altre dichiarano l'esito incerto.
+   */
+  idempotent?: boolean;
   preview(payload: P, ctx: ActionContext): Promise<PreviewResult<R>>;
   apply(resolved: R, ctx: ActionContext): Promise<Receipt>;
 }

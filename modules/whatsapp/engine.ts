@@ -22,7 +22,7 @@ import { AppError, BusinessRuleError } from '@/lib/errors';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { extractPdfText } from '@/modules/goods-receipts/pdf-text';
 import { opusSeconds } from './audio';
-import type { ActionContext, SourceMedia } from './contract';
+import type { ActionContext, ChannelRole, SourceMedia } from './contract';
 import { loadCatalog } from './catalog';
 import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
 import { amendFrame, answerPending, interpret, type Outcome } from './interpret';
@@ -30,11 +30,12 @@ import { buildVocabulary, findDates, findQuantities, fold, romeDay, tokenize } f
 import type { Inbound, OutMessage, Transport } from './meta';
 import { transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { readDocument, readRecipes, looksLikeDocument, looksLikeRecipe, isCut, type TranscriptIssue } from './reading';
-import { ActionRefused, FORBIDDEN_REPLY, applyWrite, channelRule, previewWrite, runRead, userMessage, type Prepared } from './registry';
+import { FORBIDDEN_REPLY, previewWrite, runRead, userMessage, type Prepared } from './registry';
 import { HELP, IGNORED_REASON, UNLINKED, optionsMessage, parseButtonId, proposalMessage, summaryText, text } from './render';
 import * as repo from './repository';
 import { findMentions } from './resolve';
-import { runAsOwner } from './session';
+import { runAsMember } from './session';
+import { isInterrupted, recoverProposal, refusal, settleProposal, type StoredPayload } from './settle';
 
 export interface EngineDeps {
   transport: Transport;
@@ -48,6 +49,8 @@ export interface EngineDeps {
    * ammesso è già deciso dall'ambiente di prova, mai da un messaggio.
    */
   acceptLinkCodes?: boolean;
+  /** Dopo quanto una proposta ferma «in applicazione» si considera interrotta (default 45 s). */
+  interruptedAfterMs?: number;
 }
 
 const PROPOSAL_TTL_MS = 30 * 60 * 1000;
@@ -56,9 +59,9 @@ const MAX_AUDIO_SECONDS = 120;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
 const RATE_PER_MINUTE = 20;
+const isChannelRole = (role: string): role is ChannelRole => role === 'owner' || role === 'baker' || role === 'viewer';
 
 interface StoredTranscript { text: string; issues: TranscriptIssue[]; status: string; source: 'typed' | 'mimo' | 'pdf' | 'reused' }
-interface StoredPayload { draft: Draft | null; frame: Frame | null; notes: string[]; title?: string; lines?: string[]; confirmLabel?: string }
 interface StoredOption { label: string; value?: string; frame?: Frame; draft?: Draft }
 interface StoredPending { field: string; frame?: Frame; index?: number; options?: StoredOption[]; draft?: Draft; caption?: string }
 
@@ -121,8 +124,9 @@ export async function handleInbound(message: Inbound, deps: EngineDeps): Promise
 
   // 2) ruolo e collegamento ricontrollati sullo stato corrente
   const member = await repo.getMemberRole(link.user_id, link.organization_id);
-  if (!member || member.role !== 'owner') {
-    await finish(deps, recipient, event, [text('Questo numero non è più abilitato: il canale WhatsApp è riservato al titolare. Ricollegalo dal sito, in Impostazioni → WhatsApp.')]);
+  // ADR 015: ogni persona agisce con il PROPRIO ruolo, riletto a ogni messaggio (declassamento e uscita valgono subito).
+  if (!member || !isChannelRole(member.role)) {
+    await finish(deps, recipient, event, [text('Questo numero non è più abilitato: non fai più parte della pasticceria collegata. Ricollegalo dal sito, in Impostazioni → WhatsApp.')]);
     return;
   }
   await repo.touchLink(link.id, { waUserId: message.userId, waPhone: message.phone });
@@ -134,9 +138,11 @@ export async function handleInbound(message: Inbound, deps: EngineDeps): Promise
 
   let out: OutMessage[];
   try {
-    out = await runAsOwner({ userId: link.user_id, email: member.email }, async () => {
+    out = await runAsMember({ userId: link.user_id, email: member.email }, async () => {
       const turn: Turn = { deps, link, role: member.role, event, today: romeDay(now), now, catalog: await loadCatalog(), out: [] };
       await repo.expireProposals(link.id);
+      // Una risposta persa non resta in sospeso: l'esito si verifica prima di leggere il messaggio nuovo.
+      await recoverInterrupted(turn);
       await dispatch(turn, message);
       return turn.out;
     });
@@ -187,7 +193,7 @@ async function handleUnlinked(message: Inbound, deps: EngineDeps): Promise<void>
     linked: 'Collegamento riuscito: da adesso puoi scrivermi le operazioni della pasticceria. Le modifiche partono solo dopo il tuo tap di conferma.',
     unknown_code: 'Codice non valido. Generane uno nuovo dal sito, in Impostazioni → WhatsApp.',
     expired_code: 'Codice scaduto. Generane uno nuovo dal sito, in Impostazioni → WhatsApp.',
-    not_owner: 'Il canale WhatsApp è riservato al titolare della pasticceria.',
+    not_member: 'Questo codice non vale più: chi lo ha generato non fa più parte della pasticceria.',
     sender_already_linked: 'Questo numero è già collegato a un\'altra pasticceria: scollegalo prima dal sito.',
     no_identity: 'Non riesco a identificare questo numero.',
   };
@@ -504,14 +510,6 @@ async function propose(turn: Turn, draft: Draft, frame: Frame | null, notes: str
   await showPrepared(turn, draft, frame, notes, sourceEventId, replace, requestKey, prepared, null);
 }
 
-function refusal(error: unknown): string {
-  const rule = channelRule(error);
-  if (rule) return FORBIDDEN_REPLY[rule];
-  if (error instanceof ActionRefused) return error.message;
-  if (error instanceof AppError || error instanceof ZodError) return `Non posso prepararlo: ${userMessage(error)}`;
-  return 'Per un problema tecnico non sono riuscito a leggere il gestionale. Non ho preparato nulla: riprova tra poco.';
-}
-
 async function showPrepared(
   turn: Turn, draft: Draft, frame: Frame | null, notes: string[], sourceEventId: string | null,
   replace: repo.ProposalRow | null, requestKey: string, prepared: Prepared, preface: string | null,
@@ -755,7 +753,12 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
     turn.out.push(text('Questo pulsante non è valido.'));
     return;
   }
-  if (proposal.status !== 'open' || proposal.revision !== parsed.revision) { turn.out.push(statusReply(turn, proposal.status === 'open' ? { ...proposal, status: 'superseded' } : proposal)); return; }
+  if (proposal.status !== 'open' || proposal.revision !== parsed.revision) {
+    // Il recupero di inizio turno può averla già chiusa: si risponde con lo stato di ADESSO.
+    const current = proposal.status === 'applying' ? (await repo.getProposal(proposal.id)) ?? proposal : proposal;
+    turn.out.push(statusReply(turn, current.status === 'open' ? { ...current, status: 'superseded' } : current));
+    return;
+  }
   if (new Date(proposal.expires_at).getTime() <= turn.now.getTime()) {
     await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'expired' });
     turn.out.push(statusReply(turn, { ...proposal, status: 'expired' }));
@@ -797,50 +800,32 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
 }
 
 async function confirm(turn: Turn, proposal: repo.ProposalRow): Promise<void> {
-  // Presa in carico atomica: un secondo tap (o una riconsegna) non passa di qui.
-  const claimed = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision, notExpired: true }, { status: 'applying' });
-  if (!claimed) { turn.out.push(statusReply(turn, await repo.getProposal(proposal.id))); return; }
-  const stored = claimed.payload as unknown as StoredPayload;
-  const from = { status: 'applying' as const, revision: claimed.revision };
-  if (!stored.draft) {
-    await repo.transitionProposal(claimed.id, from, { status: 'failed', error: 'proposta senza dati' });
-    turn.out.push(text('Questa proposta non è valida: riscrivimi la richiesta.'));
-    return;
-  }
-  const ctx = await contextFor(turn, claimed.request_key, claimed.source_event_id);
-
-  // Stato corrente del gestionale, riletto adesso.
-  let prepared: Prepared;
-  try {
-    prepared = await previewWrite(claimed.action_id, stored.draft.payload, turn.role, ctx);
-  } catch (error) {
-    await repo.transitionProposal(claimed.id, from, { status: 'failed', error: refusal(error) });
-    turn.out.push(text(refusal(error)));
-    return;
-  }
-  if (prepared.result.kind !== 'ready' || prepared.fingerprint !== claimed.fingerprint) {
-    // Qualcosa è cambiato dopo il riepilogo: il vecchio non si applica.
-    const preface = 'Dopo il mio riepilogo qualcosa è cambiato nel gestionale: non ho applicato la versione vecchia.';
-    if (prepared.result.kind === 'ready') {
-      await showPrepared(turn, stored.draft, stored.frame, stored.notes ?? [], claimed.source_event_id, claimed, claimed.request_key, prepared, `${preface} Questa è quella aggiornata:`);
-    } else {
-      await showPrepared(turn, stored.draft, stored.frame, stored.notes ?? [], claimed.source_event_id, claimed, claimed.request_key, prepared, preface);
+  const settled = await settleProposal(proposal, turn.role, (requestKey, sourceEventId) => contextFor(turn, requestKey, sourceEventId));
+  switch (settled.outcome) {
+    case 'taken': turn.out.push(statusReply(turn, settled.current)); return;
+    case 'applied': turn.out.push(text(...settled.receipt.lines)); return;
+    case 'changed': {
+      // Qualcosa è cambiato dopo il riepilogo: il vecchio non si applica.
+      const { claimed, stored, prepared } = settled;
+      const preface = 'Dopo il mio riepilogo qualcosa è cambiato nel gestionale: non ho applicato la versione vecchia.';
+      await showPrepared(turn, stored.draft!, stored.frame, stored.notes ?? [], claimed.source_event_id, claimed, claimed.request_key, prepared,
+        prepared.result.kind === 'ready' ? `${preface} Questa è quella aggiornata:` : preface);
+      return;
     }
-    return;
+    default: turn.out.push(text(settled.message));
   }
+}
 
-  try {
-    const receipt = await applyWrite(claimed.action_id, prepared.result.resolved, turn.role, ctx);
-    await repo.transitionProposal(claimed.id, from, { status: 'applied', receipt, applied_at: new Date().toISOString() });
-    turn.out.push(text(...receipt.lines));
-  } catch (error) {
-    const known = channelRule(error) !== null || error instanceof AppError || error instanceof ZodError;
-    const message = known
-      ? (channelRule(error) ? FORBIDDEN_REPLY[channelRule(error)!] : `Non fatto: ${userMessage(error)}`)
-      : 'Per un problema tecnico non ho la certezza dell\'esito. Controlla nel sito prima di riprovare: non ripeto l\'operazione da solo.';
-    if (!known) console.error('[whatsapp] applicazione fallita', { proposal: claimed.id, action: claimed.action_id, error: error instanceof Error ? error.name : 'unknown' });
-    await repo.transitionProposal(claimed.id, from, { status: 'failed', error: message });
-    turn.out.push(text(message));
+/** Conferme rimaste a metà (risposta persa, processo interrotto): l'esito si verifica al primo passaggio utile. */
+async function recoverInterrupted(turn: Turn): Promise<void> {
+  const stuck = (await repo.listApplyingProposals(turn.link.id)).filter((p) => isInterrupted(p, turn.now, turn.deps.interruptedAfterMs));
+  for (const proposal of stuck) {
+    const recovered = await recoverProposal(proposal, turn.role, (requestKey, sourceEventId) => contextFor(turn, requestKey, sourceEventId));
+    if (recovered.outcome === 'applied') turn.out.push(text('Ho verificato un\'operazione rimasta senza risposta: è registrata, una volta sola.', ...recovered.receipt.lines));
+    else if (recovered.outcome === 'failed') turn.out.push(text(recovered.message));
+    else if (recovered.outcome === 'uncertain') {
+      turn.out.push(text('Un\'operazione di prima risulta avviata ma non ho la conferma dell\'esito. Controlla nel sito prima di riprovare: non la ripeto da solo.', `Era: ${proposal.summary.split('\n')[0]}`));
+    }
   }
 }
 

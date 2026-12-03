@@ -69,6 +69,17 @@ export const adjustStockSchema = z.object({
     .transform((v) => parseFloat(v.replace(',', '.')))
     .pipe(z.number().min(0, 'Il conteggio non può essere negativo')),
   unit: z.enum(UNITS),
+  /**
+   * Saldo che l'operatore aveva davanti quando ha contato, nella stessa unità del conteggio.
+   * Se nel frattempo è cambiato, il database respinge il conteggio (P0271) invece di applicarlo alla cieca.
+   */
+  expectedQuantity: z
+    .string()
+    .transform((v) => parseFloat(v.replace(',', '.')))
+    .pipe(z.number().min(-1_000_000_000).max(1_000_000_000))
+    .optional(),
+  /** Identità del gesto: lo stesso conteggio ripetuto (risposta persa) non scrive un secondo movimento. */
+  requestKey: z.string().uuid().optional(),
 });
 
 // ---------------------------------------------------------------------------

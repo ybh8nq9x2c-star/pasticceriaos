@@ -1,0 +1,149 @@
+// =============================================================================
+// modules/whatsapp/site.ts — le proposte del canale viste e chiuse DAL SITO.
+//
+// Una proposta nata in chat è una riga di `whatsapp_proposals`: il sito mostra
+// quella stessa riga, nello stesso stato, a chi l'ha aperta. Confermarla da qui
+// passa dalla stessa presa in carico della chat (settle.ts): chi arriva secondo
+// — il pulsante in chat o quello del sito — trova l'esito già scritto. La
+// scrittura gira con la sessione del sito (ruolo corrente, nessun claim di
+// canale), con la stessa chiave: lo stesso fatto converge sullo stesso id.
+//
+// Limite dichiarato: il file originale di una foto o di un PDF resta nella chat;
+// le azioni che devono riallegarlo si confermano da lì.
+// =============================================================================
+import 'server-only';
+import { BusinessRuleError, NotFoundError } from '@/lib/errors';
+import { requireSession } from '@/modules/identity/service';
+import { loadCatalog } from './catalog';
+import type { ActionContext, SourceMedia } from './contract';
+import { romeDay } from './language';
+import { summaryText } from './render';
+import * as repo from './repository';
+import { isInterrupted, recoverProposal, settleProposal, type ContextFor, type StoredPayload } from './settle';
+
+const PROPOSAL_TTL_MS = 30 * 60 * 1000;
+
+export interface SiteProposal {
+  id: string;
+  revision: number;
+  actionId: string;
+  title: string;
+  lines: string[];
+  notes: string[];
+  confirmLabel: string;
+  /** `applying` = conferma partita e non ancora chiusa: il sito offre la verifica dell'esito. */
+  status: 'open' | 'applying';
+  createdAt: string;
+  expiresAt: string;
+}
+
+export type SiteOutcome =
+  | { outcome: 'applied'; lines: string[] }
+  /** Il gestionale è cambiato: questo è il riepilogo aggiornato, da riconfermare. */
+  | { outcome: 'changed'; proposal: SiteProposal }
+  /** Già chiusa altrove, scaduta, rifiutata o non riuscita: `message` dice quale. */
+  | { outcome: 'closed'; message: string };
+
+const view = (p: repo.ProposalRow): SiteProposal => {
+  const stored = p.payload as unknown as StoredPayload;
+  return {
+    id: p.id, revision: p.revision, actionId: p.action_id,
+    title: stored.title ?? p.summary.split('\n')[0], lines: stored.lines ?? p.summary.split('\n').slice(1), notes: stored.notes ?? [],
+    confirmLabel: stored.confirmLabel ?? 'Conferma', status: p.status === 'applying' ? 'applying' : 'open',
+    createdAt: p.created_at, expiresAt: p.expires_at,
+  };
+};
+
+const CLOSED: Partial<Record<repo.ProposalStatus, string>> = {
+  applied: 'Già fatto dalla chat: non viene ripetuto.',
+  applying: 'La conferma è in corso: tra un momento vedi l\'esito.',
+  cancelled: 'Questa proposta era stata annullata.',
+  expired: 'Questa proposta è scaduta: riscrivi la richiesta.',
+  revoked: 'Il collegamento della chat è stato revocato: questa proposta non vale più.',
+  superseded: 'Questa proposta è stata sostituita da un riepilogo più recente.',
+};
+const closedMessage = (p: repo.ProposalRow | null): string => {
+  if (!p) return 'Questa proposta non c\'è più.';
+  if (p.status === 'applied') return ['Già fatto: non viene ripetuto.', ...(p.receipt?.lines ?? [])].join('\n');
+  if (p.status === 'failed') return `Questa operazione non è andata a buon fine${p.error ? `: ${p.error}` : ''}.`;
+  return CLOSED[p.status] ?? 'Questa proposta non è più valida.';
+};
+
+/** Le proposte di scrittura che la persona ha aperte in chat, come le vede lì. */
+export async function listMyProposals(): Promise<SiteProposal[]> {
+  const session = await requireSession();
+  return (await repo.listMemberProposals(session.userId, session.organizationId)).map(view);
+}
+
+async function own(id: string): Promise<{ proposal: repo.ProposalRow; role: string; contextFor: ContextFor }> {
+  const session = await requireSession();
+  const proposal = await repo.getProposal(id);
+  // Solo chi l'ha aperta, nella sua organizzazione: una proposta altrui «non esiste».
+  if (!proposal || proposal.user_id !== session.userId || proposal.organization_id !== session.organizationId || proposal.kind !== 'write') {
+    throw new NotFoundError('Proposta');
+  }
+  const now = new Date();
+  const catalog = await loadCatalog();
+  const contextFor: ContextFor = async (requestKey, sourceEventId): Promise<ActionContext> => ({
+    today: romeDay(now), now, userId: session.userId, organizationId: session.organizationId, catalog,
+    source: await sourceOf(proposal, sourceEventId), requestKey,
+  });
+  return { proposal, role: session.role, contextFor };
+}
+
+async function sourceOf(proposal: repo.ProposalRow, eventId: string | null): Promise<SourceMedia | null> {
+  if (!eventId) return null;
+  const event = await repo.getEvent(eventId);
+  if (!event || event.link_id !== proposal.link_id || !event.media_id || !event.transcript) return null;
+  const transcript = event.transcript as unknown as { text: string; issues?: SourceMedia['issues'] };
+  return {
+    eventId: event.id, text: transcript.text, issues: transcript.issues ?? [],
+    async file() { throw new BusinessRuleError('Il file originale è nella chat: questa operazione si conferma da lì.'); },
+  };
+}
+
+export async function confirmFromSite(id: string, revision: number): Promise<SiteOutcome> {
+  const { proposal, role, contextFor } = await own(id);
+  if (proposal.status === 'applying') {
+    // Conferma rimasta a metà (anche partita dalla chat): se ne verifica l'esito, senza un secondo effetto.
+    if (!isInterrupted(proposal, new Date())) return { outcome: 'closed', message: CLOSED.applying! };
+    const recovered = await recoverProposal(proposal, role, contextFor);
+    if (recovered.outcome === 'applied') return { outcome: 'applied', lines: ['Verificato: è registrata, una volta sola.', ...recovered.receipt.lines] };
+    if (recovered.outcome === 'failed') return { outcome: 'closed', message: recovered.message };
+    if (recovered.outcome === 'uncertain') return { outcome: 'closed', message: 'L\'operazione risulta avviata ma senza un esito verificabile da qui: controlla il registro prima di riprovare.' };
+    if (recovered.outcome === 'again') return { outcome: 'closed', message: 'Non riesco ancora a verificare l\'esito per un problema tecnico: riprova tra poco. Nulla viene registrato due volte.' };
+    return { outcome: 'closed', message: closedMessage(await repo.getProposal(id)) };
+  }
+  if (proposal.status !== 'open' || proposal.pending) return { outcome: 'closed', message: closedMessage(proposal) };
+  if (proposal.revision !== revision) return { outcome: 'changed', proposal: view(proposal) };
+
+  const settled = await settleProposal(proposal, role, contextFor);
+  switch (settled.outcome) {
+    case 'applied': return { outcome: 'applied', lines: settled.receipt.lines };
+    case 'taken': return { outcome: 'closed', message: closedMessage(settled.current) };
+    case 'changed': {
+      const { claimed, stored, prepared } = settled;
+      const from = { status: 'applying' as const, revision: claimed.revision };
+      if (prepared.result.kind === 'ready') {
+        // Stessa riga, revisione nuova: il pulsante del vecchio riepilogo (in chat e qui) non vale più.
+        const next: StoredPayload = { draft: stored.draft, frame: stored.frame, notes: stored.notes ?? [], title: prepared.result.title, lines: prepared.result.lines, confirmLabel: prepared.result.confirmLabel };
+        const reopened = await repo.transitionProposal(claimed.id, from, {
+          status: 'open', revision: claimed.revision + 1, payload: next, summary: summaryText(prepared.result.title, prepared.result.lines),
+          pending: null, fingerprint: prepared.fingerprint, expires_at: new Date(Date.now() + PROPOSAL_TTL_MS).toISOString(),
+        });
+        if (reopened) return { outcome: 'changed', proposal: view(reopened) };
+        return { outcome: 'closed', message: closedMessage(await repo.getProposal(id)) };
+      }
+      await repo.transitionProposal(claimed.id, from, { status: 'superseded' });
+      const why = prepared.result.kind === 'blocked' || prepared.result.kind === 'done' ? prepared.result.message : 'Serve un chiarimento: riscrivi la richiesta in chat.';
+      return { outcome: 'closed', message: `Dopo il riepilogo qualcosa è cambiato nel gestionale: non è stato applicato nulla. ${why}` };
+    }
+    default: return { outcome: 'closed', message: settled.message };
+  }
+}
+
+export async function cancelFromSite(id: string, revision: number): Promise<SiteOutcome> {
+  const { proposal } = await own(id);
+  const cancelled = proposal.status === 'open' ? await repo.transitionProposal(id, { status: 'open', revision }, { status: 'cancelled' }) : null;
+  return { outcome: 'closed', message: cancelled ? 'Annullata: non è stato registrato nulla.' : closedMessage(await repo.getProposal(id)) };
+}

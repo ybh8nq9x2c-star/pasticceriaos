@@ -8,7 +8,7 @@ import { BusinessRuleError } from '@/lib/errors';
 import { listRecipes } from '@/modules/catalog/service';
 import { importRecipes } from '@/modules/recipe-import/service';
 import { fold, formatQty } from '../language';
-import { blocked, type WriteAction } from '../contract';
+import { WRITERS, blocked, type WriteAction } from '../contract';
 
 const unit = z.enum(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);
 const line = z.object({ name: z.string().trim().min(1).max(200), quantity: z.number().positive().max(1_000_000), unit, productId: z.string().uuid().nullable() }).strict();
@@ -19,7 +19,7 @@ const schema = z.object({
 type Payload = z.infer<typeof schema>;
 
 export const importRecipe: WriteAction<Payload, Payload> = {
-  id: 'recipes.import', kind: 'write', domain: 'ricette', roles: ['owner'],
+  id: 'recipes.import', kind: 'write', domain: 'ricette', roles: WRITERS,
   effects: 'Crea una ricetta nuova con i suoi ingredienti. Gli ingredienti non a catalogo nascono senza fornitore. Una ricetta con lo stesso nome non viene toccata.',
   service: 'recipeImport.importRecipes',
   schema,

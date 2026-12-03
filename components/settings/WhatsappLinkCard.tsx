@@ -41,7 +41,7 @@ export function WhatsappLinkCard({ initial, canManage, configured, businessNumbe
         </p>
       )}
 
-      {!canManage && <p className="text-sm text-ink-muted">Solo il titolare può collegare il proprio numero.</p>}
+      {!canManage && <p className="text-sm text-ink-muted">Il collegamento del numero non è disponibile per questo profilo.</p>}
 
       {active && (
         <div className="space-y-3">

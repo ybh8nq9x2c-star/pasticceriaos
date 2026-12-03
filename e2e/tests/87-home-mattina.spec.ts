@@ -410,7 +410,8 @@ test.describe('Home del mattino · costi, fonti, accesso', () => {
       await expect(costRow(page, 'Croissant')).toContainText('Manca il prezzo del burro');
       await expect(page.getByTestId('home-cost-missing')).toHaveText(/Vedi il dettaglio/);
       await expect(page.getByTestId('home-cost-missing')).toHaveAttribute('href', new RegExp(`/dashboard/costi#r-${world.recipes.croissant}`));
-      // L'invito a collegare WhatsApp è del titolare.
+      // Il banco di prova è la chat del titolare: agli altri profili non si annuncia un canale che per loro non c'è.
+      // (Dove WhatsApp è configurato, l'invito a collegare il proprio numero vale per ogni membro: access.test.ts.)
       await expect(page.getByTestId('home-channel')).toHaveCount(0);
       // Link diretto al flusso del prezzo: anche provandoci, il prezzo non si scrive.
       await page.goto(`/recipes/${world.recipes.croissant}/costo?da=oggi`);

@@ -236,13 +236,17 @@ export interface AdjustStockResult {
   newQuantity: number;
   delta: number;
   unit: UnitOfMeasure;
+  /** true = stessa richiesta già registrata (risposta persa): esito di allora, nessun nuovo movimento. */
+  replayed: boolean;
 }
 
 /**
- * Rettifica al volo: porta lo stock di un ingrediente ESATTAMENTE al conteggio
- * reale. Calcola il delta firmato server-side (su lettura fresca della giacenza)
- * e lo registra come movimento manual_adjustment: il trigger riproietta
- * inventory_levels. Riservata a owner/baker; il viewer è sola lettura.
+ * Conteggio: porta lo stock di un ingrediente ESATTAMENTE al conteggio reale.
+ * Il database calcola la differenza sul saldo sotto lock e la registra come
+ * movimento manual_adjustment (il trigger riproietta inventory_levels). Con
+ * `expectedQuantity` un saldo cambiato nel frattempo respinge il conteggio (P0271);
+ * con `requestKey` la ripetizione restituisce l'esito già registrato.
+ * Riservata a owner/baker; il viewer è sola lettura.
  */
 export async function adjustStockToCount(raw: unknown): Promise<AdjustStockResult> {
   const session = await requireSession();
@@ -252,26 +256,20 @@ export async function adjustStockToCount(raw: unknown): Promise<AdjustStockResul
 
   const input: AdjustStockInput = adjustStockSchema.parse(raw);
 
-  // Delta calcolato dalla giacenza FRESCA (non da un valore stale del client):
-  // così il risultato finale è sempre = conteggio reale, anche con concorrenza.
-  const level = await getLevelForIngredient(input.ingredientProductId);
-  const previous = level?.currentQuantity ?? 0;
-  const unit = level?.unit ?? input.unit;
-  const delta = Math.round((input.countedQuantity - previous) * 1000) / 1000;
-
-  if (delta === 0) {
+  // 089: conteggio, saldo visto e differenza nella STESSA transazione, sotto lock
+  // (record_inventory_count). Prima il delta nasceva qui, da una lettura separata: due
+  // conteggi partiti dallo stesso saldo si sommavano (audit §4).
+  const result = await repo.recordInventoryCount({
+    ingredientProductId: input.ingredientProductId,
+    counted: input.countedQuantity,
+    unit: input.unit,
+    expectedBalance: input.expectedQuantity,
+    requestKey: input.requestKey,
+  });
+  if (result.delta === 0 && !result.replayed) {
     throw new BusinessRuleError('Lo stock è già allineato al conteggio inserito.');
   }
-
-  await recordMovement({
-    ingredientProductId: input.ingredientProductId,
-    movementType:        'manual_adjustment',
-    quantityDelta:       String(delta),
-    unit,
-    notes:               `Rettifica inventario: conteggio reale ${input.countedQuantity} ${unit} (prima ${previous} ${unit})`,
-  });
-
-  return { previousQuantity: previous, newQuantity: input.countedQuantity, delta, unit };
+  return { previousQuantity: result.previous, newQuantity: result.counted, delta: result.delta, unit: result.unit, replayed: result.replayed };
 }
 
 /**

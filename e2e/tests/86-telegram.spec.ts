@@ -327,4 +327,37 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     await expect(received).toHaveCount(before);
     await supplierSide.close();
   });
+  test('T8 · R1: conteggio proposto su Telegram, visto e confermato dal SITO; il pulsante in chat risulta consumato', async ({ page, request }) => {
+    const TG_ORG = process.env.E2E_TELEGRAM_ORG_ID ?? '';
+    if (homeFixturesAvailable && TG_ORG) freshChatWindow(TG_ORG);
+    const readings = mimo.calls;
+    await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
+    const farina30 = (p: Page) => p.getByTestId('inventory-row').filter({ hasText: /Farina 00\s*30\s*kg/ });
+    await page.goto('/inventory?vista=tutti');
+    await expect(page.getByTestId('inventory-row').first()).toBeVisible();
+    await expect(farina30(page)).toHaveCount(0);
+
+    const out = await say(request, 'ho contato 30 kg di farina 00');
+    expect(textOf(out)).toContain('Conteggio di Farina 00');
+    const confirm = confirmOf(out)!.callback_data;
+
+    // La stessa proposta, nello stesso stato, nella coda «Da confermare» del sito.
+    await page.goto('/activity?coda=oggi');
+    const card = page.getByTestId('channel-proposal').filter({ hasText: 'Conteggio di Farina 00' });
+    await expect(card).toHaveCount(1);
+    for (const line of textOf(out).split('\n').filter((l) => /30\s?kg/.test(l)).slice(0, 1)) await expect(card).toContainText(line.replace(/^[•\s]+/, ''));
+    await snap(page, 'T8-da-confermare-proposta-dalla-chat');
+    await card.getByRole('button', { name: 'Registra 30 kg' }).click();
+    await expect(card.getByTestId('channel-proposal-outcome').first()).toContainText('conteggio salvato');
+    await snap(page, 'T8-confermata-dal-sito');
+
+    // Il pulsante in chat non applica una seconda volta: risponde con la ricevuta di allora.
+    expect(textOf(await tap(request, confirm))).toContain('Già fatto, non lo ripeto');
+    await page.goto('/inventory?vista=tutti');
+    await expect(farina30(page)).toHaveCount(1);
+    await page.goto('/activity?coda=oggi');
+    await expect(page.getByTestId('channel-proposal')).toHaveCount(0);
+    // Testo digitato e tap: nessuna chiamata al modello.
+    expect(mimo.calls).toBe(readings);
+  });
 });

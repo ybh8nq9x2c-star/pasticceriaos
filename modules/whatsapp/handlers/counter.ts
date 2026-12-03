@@ -7,7 +7,7 @@ import * as inventory from '@/modules/inventory/service';
 import * as reporting from '@/modules/reporting/service';
 import * as sales from '@/modules/sales/service';
 import { formatQty } from '../language';
-import { blocked, type ReadAction, type WriteAction } from '../contract';
+import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
 
 const uuid = z.string().uuid();
 const pieces = (n: number) => `${formatQty(n)} ${n === 1 ? 'pezzo' : 'pezzi'}`;
@@ -19,7 +19,7 @@ export function derivedKey(requestKey: string, part: string): string {
 }
 
 export const remaining: ReadAction<Record<string, never>> = {
-  id: 'counter.remaining', kind: 'read', domain: 'banco', roles: ['owner'],
+  id: 'counter.remaining', kind: 'read', domain: 'banco', roles: READERS,
   effects: 'Nessuno: legge prodotto, venduto, scartato e rimanenza teorica di oggi.',
   service: 'reporting.getTodayFinishedGoodsTheoreticalSummary',
   schema: z.object({}).strict(),
@@ -34,7 +34,7 @@ export const remaining: ReadAction<Record<string, never>> = {
 };
 
 export const wasteFinished: WriteAction<{ recipeId: string; name: string; quantity: number; reason: 'Invenduto' | 'Danneggiato' | 'Scaduto' | 'Altro' }> = {
-  id: 'counter.waste', kind: 'write', domain: 'banco', roles: ['owner'],
+  id: 'counter.waste', kind: 'write', domain: 'banco', roles: WRITERS,
   effects: 'Registra invenduto o scarto di un prodotto finito: movimento negativo nel registro dei prodotti finiti.',
   service: 'inventory.recordFinishedGoodsWaste',
   schema: z.object({ recipeId: uuid, name: z.string(), quantity: z.number().positive().max(100_000), reason: z.enum(['Invenduto', 'Danneggiato', 'Scaduto', 'Altro']) }).strict(),
@@ -68,7 +68,7 @@ export const wasteFinished: WriteAction<{ recipeId: string; name: string; quanti
 
 interface CloseResolved { lines: { key: string; recipeId: string; name: string; quantity: number; expectedBalance: number }[] }
 export const close: WriteAction<{ date: string; nothingLeft: boolean; lines: { recipeId: string; name: string; quantity: number }[] }, CloseResolved> = {
-  id: 'counter.close', kind: 'write', domain: 'banco', roles: ['owner'],
+  id: 'counter.close', kind: 'write', domain: 'banco', roles: WRITERS,
   effects: 'Chiusura del banco: registra come invenduto gli avanzi dichiarati, una riga per prodotto, ciascuna ripetibile senza doppio scarico.',
   service: 'inventory.closeCounter',
   schema: z.object({
@@ -113,7 +113,7 @@ export const close: WriteAction<{ date: string; nothingLeft: boolean; lines: { r
 
 interface SaleResolved { externalSaleId: string; lines: { recipeId: string; name: string; quantity: number }[] }
 export const sale: WriteAction<{ lines: { recipeId: string; name: string; quantity: number }[] }, SaleResolved> = {
-  id: 'sales.record', kind: 'write', domain: 'banco', roles: ['owner'],
+  id: 'sales.record', kind: 'write', domain: 'banco', roles: WRITERS,
   effects: 'Registra una vendita manuale: scala i prodotti finiti dal banco. Lo stesso messaggio non la registra due volte.',
   service: 'sales.ingestSale (manual)',
   schema: z.object({ lines: z.array(z.object({ recipeId: uuid, name: z.string(), quantity: z.number().positive().max(100_000) }).strict()).min(1).max(40) }).strict(),
@@ -139,7 +139,7 @@ export const sale: WriteAction<{ lines: { recipeId: string; name: string; quanti
 };
 
 export const today: ReadAction<Record<string, never>> = {
-  id: 'summary.today', kind: 'read', domain: 'riepiloghi', roles: ['owner'],
+  id: 'summary.today', kind: 'read', domain: 'riepiloghi', roles: READERS,
   effects: 'Nessuno: riepilogo del giorno (piano, ordini aperti, scorte basse, banco).',
   service: 'reporting.getDashboardSummary',
   schema: z.object({}).strict(),

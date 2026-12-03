@@ -14,7 +14,9 @@ describe('registro delle azioni WhatsApp', () => {
     for (const [id, action] of ACTIONS) {
       expect(action.id).toBe(id);
       expect(id).toMatch(/^[a-z]+(\.[a-z_]+)+$/);
-      expect(action.roles).toEqual(['owner']);
+      // ADR 015: la matrice è esplicita. Consultazioni a chi fa parte dell'organizzazione,
+      // scritture a chi può scrivere anche dal sito; il viewer non scrive mai.
+      expect(action.roles, action.id).toEqual(action.kind === 'read' ? ['owner', 'baker', 'viewer'] : ['owner', 'baker']);
       expect(action.effects.length, id).toBeGreaterThan(15);
       expect(action.service, id).toMatch(/^[a-zA-Z-]+\.[a-zA-Z]+/);
       expect(typeof action.schema.parse, id).toBe('function');
@@ -56,10 +58,22 @@ describe('registro delle azioni WhatsApp', () => {
     await expect(runRead('suppliers.create', {}, 'owner', ctx)).rejects.toMatchObject({ reason: 'unknown_action' });
     await expect(previewWrite('settings.update', {}, 'owner', ctx)).rejects.toMatchObject({ reason: 'unknown_action' });
     await expect(applyWrite('catalog.createSupplier', {}, 'owner', ctx)).rejects.toMatchObject({ reason: 'unknown_action' });
-    for (const role of ['admin', 'baker', 'counter', 'viewer', '']) {
+    // Un ruolo che non esiste non passa da nessuna porta, nemmeno in lettura.
+    for (const role of ['admin', 'counter', '']) {
       await expect(runRead('inventory.stock', { ingredientProductIds: [] }, role, ctx), role).rejects.toMatchObject({ reason: 'role' });
       await expect(previewWrite('inventory.count', {}, role, ctx), role).rejects.toMatchObject({ reason: 'role' });
       await expect(applyWrite('inventory.count', {}, role, ctx), role).rejects.toMatchObject({ reason: 'role' });
+    }
+    // Il viewer non acquista facoltà di scrittura: rifiutato per ruolo PRIMA di guardare i dati,
+    // in anteprima e in applicazione (anche chiamando direttamente il gestore).
+    for (const action of [...ACTIONS.values()].filter((a) => a.kind === 'write')) {
+      await expect(previewWrite(action.id, {}, 'viewer', ctx), action.id).rejects.toMatchObject({ reason: 'role' });
+      await expect(applyWrite(action.id, {}, 'viewer', ctx), action.id).rejects.toMatchObject({ reason: 'role' });
+    }
+    // Il baker scrive con il proprio ruolo: il rifiuto qui è sui dati mancanti, non sul ruolo.
+    {
+      const role = 'baker';
+      await expect(previewWrite('inventory.count', {}, role, ctx), role).rejects.toMatchObject({ reason: 'schema' });
     }
     await expect(runRead('inventory.count', {}, 'owner', ctx)).rejects.toBeInstanceOf(ActionRefused);
     await expect(previewWrite('inventory.stock', {}, 'owner', ctx)).rejects.toBeInstanceOf(ActionRefused);

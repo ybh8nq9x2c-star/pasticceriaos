@@ -19,7 +19,7 @@ import * as marketplace from '@/modules/marketplace/service';
 import { handleInbound, type EngineDeps } from '../engine';
 import { startLink } from '../link';
 import type { Inbound, OutMessage } from '../meta';
-import { runAsOwner } from '../session';
+import { runAsMember, runAsOwner } from '../session';
 
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
 const ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
@@ -94,6 +94,8 @@ export class Chat {
   dropReplies = false;
   /** I collaudi mandano molti messaggi in pochi secondi: il limite si prova a parte. */
   ratePerMinute = 100_000;
+  /** Soglia oltre la quale una conferma ferma si considera interrotta (default del motore: 45 s). */
+  interruptedAfterMs: number | undefined = undefined;
   private seq = 0;
 
   constructor(readonly sender: { phone: string | null; userId: string | null }, readonly phoneNumberId = '100000000000001') {}
@@ -102,6 +104,7 @@ export class Chat {
     return {
       now: () => new Date(),
       ratePerMinute: this.ratePerMinute,
+      interruptedAfterMs: this.interruptedAfterMs,
       transport: {
         send: async (_to, message) => {
           if (this.dropReplies) return false;
@@ -342,10 +345,44 @@ export async function linkTelegramChat(world: Pick<World, 'db' | 'orgId' | 'owne
   return (data as { id: string }).id;
 }
 
-/** Collegamento reale: codice generato dal «sito», scritto in chat. */
-export async function linkChat(world: World, chat: Chat): Promise<OutMessage[]> {
+/** Collegamento reale: codice generato dal «sito» da chi collega il PROPRIO numero, scritto in chat. */
+export async function linkChat(world: Pick<World, 'site'>, chat: Chat): Promise<OutMessage[]> {
   const { code } = await world.site(() => startLink());
   return chat.say(`COLLEGA ${code.slice(0, 4)} ${code.slice(4)}`);
+}
+
+export interface Member {
+  userId: string;
+  email: string;
+  role: 'baker' | 'viewer';
+  chat: Chat;
+  /** Esegue `fn` come questa persona sul SITO (sessione vera, nessun claim di canale). */
+  site<T>(fn: () => Promise<T>): Promise<T>;
+  /** Esegue `fn` come questa persona dal CANALE. */
+  channel<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+/**
+ * Un collaboratore sintetico della pasticceria del mondo, con la sua identità e la
+ * sua chat. L'appartenenza la crea la PREPARAZIONE dell'ambiente (come un invito
+ * accettato); il numero lo collega lui, dal sito, con la sua sessione.
+ */
+export async function addMember(world: World, role: 'baker' | 'viewer', options: { link?: boolean } = {}): Promise<Member> {
+  assertLocalStack();
+  const suffix = randomBytes(4).toString('hex');
+  const email = `wa.${role}.${world.tag}.${suffix}@example.test`;
+  const password = randomBytes(12).toString('hex');
+  const created = await world.db.auth.admin.createUser({ email, password, email_confirm: true });
+  if (created.error || !created.data.user) throw new Error(`collaboratore sintetico: ${created.error?.message}`);
+  const userId = created.data.user.id;
+  const joined = await world.db.from('org_members').insert({ organization_id: world.orgId, user_id: userId, role });
+  if (joined.error) throw new Error(`org_members: ${joined.error.message}`);
+  const session = await ownerSession(email, password);
+  const site = <T,>(fn: () => Promise<T>) => runWithChannelClient({ client: session, channel: 'whatsapp' }, fn);
+  const channel = <T,>(fn: () => Promise<T>) => runAsMember({ userId, email }, fn);
+  const chat = new Chat({ phone: `39334${Math.floor(1000000 + Math.random() * 8999999)}`, userId: `IT.${randomBytes(8).toString('hex')}` });
+  if (options.link !== false) await linkChat({ site }, chat);
+  return { userId, email, role, chat, site, channel };
 }
 
 // ── Letture di controllo (service role, sempre filtrate per organizzazione) ──

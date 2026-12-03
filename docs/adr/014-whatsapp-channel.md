@@ -1,5 +1,11 @@
 # ADR 014 — Canale WhatsApp del titolare
 
+> **Aggiornamento del 2026-12-03 (ADR 015, migration 089).** Il canale non è più riservato al titolare:
+> ogni membro collega il proprio numero e agisce con la propria identità e il ruolo corrente
+> (consultazioni: owner, baker, viewer; scritture: owner e baker). Dove questo documento dice
+> «il titolare» o «solo `owner`», vale il mittente collegato con la matrice di ADR 015. I due divieti
+> (impostazioni, nuovi fornitori) e tutto il resto restano come scritti qui.
+
 **Stato:** implementato sul ramo `feat/whatsapp-channel`, collaudato sullo stack locale con Meta e OpenCode simulati. Non rilasciato: deploy, migration 088 in produzione e collegamento dei numeri reali sono un incarico a parte.
 **Collegati:** ADR 008 (requestKey), ADR 009 e 012 (analisi precedenti, non fonte di verità), ADR 013 (pilota Telegram, indipendente). Codice: [`modules/whatsapp/`](../../modules/whatsapp/AGENTS.md). Migration: `088_whatsapp_channel.sql`, rollout in `PRODUCTION_ROLLOUT.md` §26.
 
@@ -33,7 +39,7 @@ Alla ricezione di un messaggio di un mittente collegato, il backend firma un JWT
 
 ### Registro esplicito delle azioni
 
-`registry.ts` elenca le 36 azioni eseguibili. Ogni voce ha id stabile, schema Zod chiuso, ruoli ammessi (oggi solo `owner`), effetti dichiarati e il servizio di dominio che la esegue. Un `actionId` che non è nel registro non si esegue, qualunque cosa dica il messaggio, un pulsante vecchio o una proposta alterata nel database. Non esistono voci per fornitori o impostazioni.
+`registry.ts` elenca le 36 azioni eseguibili. Ogni voce ha id stabile, schema Zod chiuso, ruoli ammessi (dal 2026-12-03 la matrice di ADR 015; alla nascita solo `owner`), effetti dichiarati e il servizio di dominio che la esegue. Un `actionId` che non è nel registro non si esegue, qualunque cosa dica il messaggio, un pulsante vecchio o una proposta alterata nel database. Non esistono voci per fornitori o impostazioni.
 
 Le scritture sono in due tempi:
 

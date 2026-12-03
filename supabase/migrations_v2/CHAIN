@@ -94,3 +94,4 @@
 087_requirements_unit_incompatible.sql
 088_whatsapp_channel.sql
 !exclude 088_whatsapp_channel_down.sql   # rollback del canale WhatsApp: mai in avanti (PRODUCTION_ROLLOUT §26)
+089_reduction_commands_count_members.sql

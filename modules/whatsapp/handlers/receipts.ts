@@ -12,7 +12,7 @@ import * as inventory from '@/modules/inventory/service';
 import * as ordering from '@/modules/ordering/service';
 import { formatDate, formatQty, ofDate } from '../language';
 import { chooseOrder } from './choose-order';
-import { blocked, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
+import { WRITERS, READERS, blocked, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
 
 const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -27,7 +27,7 @@ async function openReceiptFor(orderId: string) {
 }
 
 export const query: ReadAction<Record<string, never>> = {
-  id: 'receipts.query', kind: 'read', domain: 'ricevimenti', roles: ['owner'],
+  id: 'receipts.query', kind: 'read', domain: 'ricevimenti', roles: READERS,
   effects: 'Nessuno: elenca gli ordini che aspettano merce e i ricevimenti ancora aperti.',
   service: 'goodsReceipts.listReceivableOrders + listReceipts',
   schema: z.object({}).strict(),
@@ -68,7 +68,7 @@ async function candidates(): Promise<Candidate[]> {
 }
 
 export const record: WriteAction<RecordPayload, RecordResolved> = {
-  id: 'receipts.record', kind: 'write', domain: 'ricevimenti', roles: ['owner'],
+  id: 'receipts.record', kind: 'write', domain: 'ricevimenti', roles: WRITERS,
   effects: 'Registra la quantità fisicamente arrivata su una riga d\'ordine e la carica a magazzino. Il residuo resta atteso sull\'ordine; nessun carico anticipato.',
   service: 'goodsReceipts.createReceipt(ordine) → updateLine → completeReceipt',
   schema: recordSchema,
@@ -175,7 +175,7 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
 // ── Merce arrivata senza ordine ──────────────────────────────────────────────
 interface LooseResolved { ingredientProductId: string; name: string; quantity: number; unit: UnitOfMeasure; supplierId: string | null; lotNumber: string | null; expiryDate: string | null; before: number | null }
 export const recordWithoutOrder: WriteAction<RecordPayload, LooseResolved> = {
-  id: 'receipts.record_without_order', kind: 'write', domain: 'ricevimenti', roles: ['owner'],
+  id: 'receipts.record_without_order', kind: 'write', domain: 'ricevimenti', roles: WRITERS,
   effects: 'Apre un ricevimento senza ordine per un prodotto già a catalogo e carica la quantità a magazzino. Nessun fornitore nuovo.',
   service: 'goodsReceipts.createReceipt → addManualLine → completeReceipt',
   schema: recordSchema,
@@ -231,7 +231,7 @@ async function pickReceivable(payload: RefPayload, today: string, verb: string) 
 }
 
 export const receiveAll: WriteAction<RefPayload, { orderId: string; supplierName: string; expected: { name: string; residual: number; unit: string }[] }> = {
-  id: 'receipts.receive_all', kind: 'write', domain: 'ricevimenti', roles: ['owner'],
+  id: 'receipts.receive_all', kind: 'write', domain: 'ricevimenti', roles: WRITERS,
   effects: 'Registra come arrivato tutto il residuo di un ordine e lo carica a magazzino (una sola volta, anche se ripetuto).',
   service: 'goodsReceipts.receiveOrderInFull',
   schema: refSchema,
@@ -263,7 +263,7 @@ export const receiveAll: WriteAction<RefPayload, { orderId: string; supplierName
 };
 
 export const open: WriteAction<RefPayload, { orderId: string; supplierName: string }> = {
-  id: 'receipts.open', kind: 'write', domain: 'ricevimenti', roles: ['owner'],
+  id: 'receipts.open', kind: 'write', domain: 'ricevimenti', roles: WRITERS,
   effects: 'Apre (o ritrova) il ricevimento di un ordine con le righe del residuo. Nessun movimento di magazzino.',
   service: 'goodsReceipts.createReceipt(ordine)',
   schema: refSchema,
@@ -296,7 +296,7 @@ type FromDocPayload = z.infer<typeof fromDocSchema>;
 interface FromDocResolved { supplierId: string; supplierName: string; orderId: string | null; lots: { ingredientProductId: string; lotNumber: string }[] }
 
 export const openFromDocument: WriteAction<FromDocPayload, FromDocResolved> = {
-  id: 'receipts.open_from_document', kind: 'write', domain: 'ricevimenti', roles: ['owner'],
+  id: 'receipts.open_from_document', kind: 'write', domain: 'ricevimenti', roles: WRITERS,
   effects: 'Apre il ricevimento dell\'ordine, allega la foto del DDT e annota i lotti letti. Nessun movimento di magazzino: la foto non è un carico.',
   service: 'goodsReceipts.acquireDocument(photo) + updateLine(lotto)',
   schema: fromDocSchema,

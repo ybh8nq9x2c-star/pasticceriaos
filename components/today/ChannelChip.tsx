@@ -1,8 +1,8 @@
 // =============================================================================
 // <ChannelChip> — accesso al canale, riconoscibile e discreto.
 // Mostra solo ciò che è vero in questo ambiente (modules/whatsapp/access.ts):
-// il banco di prova Telegram, WhatsApp collegato, oppure l'invito a collegarlo
-// (solo al titolare). Se non c'è nulla da dire non occupa spazio: la home si
+// il banco di prova Telegram (chat del titolare), WhatsApp collegato, oppure l'invito
+// a collegare il proprio numero (ogni membro, ADR 015). Se non c'è nulla da dire non occupa spazio: la home si
 // consulta comunque. Server component.
 // =============================================================================
 

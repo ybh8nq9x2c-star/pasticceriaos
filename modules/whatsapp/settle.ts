@@ -1,0 +1,150 @@
+// =============================================================================
+// modules/whatsapp/settle.ts — la CONFERMA di una proposta e il recupero di una
+// conferma rimasta a metà. Una sola implementazione per la chat (engine.ts) e
+// per il sito (site.ts): chi conferma per primo prende la proposta, l'altro
+// trova l'esito già scritto.
+//
+//   presa in carico atomica (open → applying, stessa revisione)
+//   → stato del gestionale RILETTO adesso, con i permessi di ADESSO
+//   → impronta uguale al riepilogo? altrimenti nulla si applica
+//   → valori in partenza salvati nella proposta
+//   → servizio di dominio con la chiave della proposta
+//   → ricevuta salvata
+//
+// Se il processo si ferma fra la scrittura e la ricevuta:
+//   • azione idempotente (il servizio riconosce la chiave): si ripete con gli
+//     STESSI valori e la STESSA chiave → stesso esito, nessun secondo effetto;
+//   • altre azioni: esito incerto, detto una volta, mai ripetuto da soli.
+// =============================================================================
+import 'server-only';
+import { ZodError } from 'zod';
+import { AppError } from '@/lib/errors';
+import type { ActionContext, Receipt } from './contract';
+import type { Draft, Frame } from './frames';
+import { ACTIONS, ActionRefused, FORBIDDEN_REPLY, applyWrite, channelRule, previewWrite, userMessage, type Prepared } from './registry';
+import * as repo from './repository';
+
+export interface StoredPayload {
+  draft: Draft | null; frame: Frame | null; notes: string[]; title?: string; lines?: string[]; confirmLabel?: string;
+  /** Valori `resolved` consegnati al servizio alla conferma: servono al recupero dopo un'interruzione. */
+  applying?: unknown;
+  /** L'applicazione è terminata senza un esito leggibile: il recupero può partire subito. */
+  interrupted?: boolean;
+}
+
+export type ContextFor = (requestKey: string, sourceEventId: string | null) => Promise<ActionContext>;
+
+export type Settled =
+  /** Qualcun altro (un secondo tap, il sito, la chat) l'ha già presa: `current` è lo stato di adesso. */
+  | { outcome: 'taken'; current: repo.ProposalRow | null }
+  | { outcome: 'refused'; message: string }
+  /** Il gestionale è cambiato dopo il riepilogo: la proposta è ANCORA in carico al chiamante, che decide come ripresentarla. */
+  | { outcome: 'changed'; claimed: repo.ProposalRow; stored: StoredPayload; prepared: Prepared }
+  | { outcome: 'applied'; receipt: Receipt }
+  | { outcome: 'failed'; message: string }
+  /** Azione idempotente senza esito leggibile: resta in carico, la verifica il recupero. */
+  | { outcome: 'unconfirmed'; message: string };
+
+export const UNCONFIRMED = 'Non ho ancora la conferma dell\'esito. Lo verifico io al tuo prossimo messaggio: l\'operazione non viene registrata due volte.';
+export const UNCERTAIN = 'Per un problema tecnico non ho la certezza dell\'esito. Controlla nel sito prima di riprovare: non ripeto l\'operazione da solo.';
+
+export function refusal(error: unknown): string {
+  const rule = channelRule(error);
+  if (rule) return FORBIDDEN_REPLY[rule];
+  if (error instanceof ActionRefused) return error.message;
+  if (error instanceof AppError || error instanceof ZodError) return `Non posso prepararlo: ${userMessage(error)}`;
+  return 'Per un problema tecnico non sono riuscito a leggere il gestionale. Non ho preparato nulla: riprova tra poco.';
+}
+
+const isKnown = (error: unknown) => channelRule(error) !== null || error instanceof AppError || error instanceof ZodError;
+const isIdempotent = (actionId: string) => {
+  const action = ACTIONS.get(actionId);
+  return action?.kind === 'write' && action.idempotent === true;
+};
+
+export async function settleProposal(proposal: repo.ProposalRow, role: string, contextFor: ContextFor): Promise<Settled> {
+  // Presa in carico atomica: un secondo tap, una riconsegna o l'altra superficie non passano di qui.
+  const claimed = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision, notExpired: true }, { status: 'applying' });
+  if (!claimed) return { outcome: 'taken', current: await repo.getProposal(proposal.id) };
+  const stored = claimed.payload as unknown as StoredPayload;
+  const from = { status: 'applying' as const, revision: claimed.revision };
+  if (!stored.draft) {
+    await repo.transitionProposal(claimed.id, from, { status: 'failed', error: 'proposta senza dati' });
+    return { outcome: 'refused', message: 'Questa proposta non è valida: riscrivimi la richiesta.' };
+  }
+  const ctx = await contextFor(claimed.request_key, claimed.source_event_id);
+
+  // Stato corrente del gestionale, riletto adesso.
+  let prepared: Prepared;
+  try {
+    prepared = await previewWrite(claimed.action_id, stored.draft.payload, role, ctx);
+  } catch (error) {
+    await repo.transitionProposal(claimed.id, from, { status: 'failed', error: refusal(error) });
+    return { outcome: 'refused', message: refusal(error) };
+  }
+  if (prepared.result.kind !== 'ready' || prepared.fingerprint !== claimed.fingerprint) return { outcome: 'changed', claimed, stored, prepared };
+
+  // I valori che partono verso il servizio restano scritti nella proposta: se il processo si ferma fra
+  // la scrittura e la ricevuta, il recupero riparte da QUESTI, non da un'anteprima rifatta a cose fatte.
+  await repo.transitionProposal(claimed.id, from, { payload: { ...stored, applying: prepared.result.resolved } satisfies StoredPayload });
+  try {
+    const receipt = await applyWrite(claimed.action_id, prepared.result.resolved, role, ctx);
+    await repo.transitionProposal(claimed.id, from, { status: 'applied', receipt, applied_at: new Date().toISOString() });
+    return { outcome: 'applied', receipt };
+  } catch (error) {
+    if (isKnown(error)) {
+      const message = channelRule(error) ? FORBIDDEN_REPLY[channelRule(error)!] : `Non fatto: ${userMessage(error)}`;
+      await repo.transitionProposal(claimed.id, from, { status: 'failed', error: message });
+      return { outcome: 'failed', message };
+    }
+    console.error('[whatsapp] applicazione fallita', { proposal: claimed.id, action: claimed.action_id, error: error instanceof Error ? error.name : 'unknown' });
+    if (isIdempotent(claimed.action_id)) {
+      // La scrittura può essere avvenuta: resta in carico e il recupero la verifica con la stessa chiave.
+      await repo.transitionProposal(claimed.id, from, { payload: { ...stored, applying: prepared.result.resolved, interrupted: true } satisfies StoredPayload });
+      return { outcome: 'unconfirmed', message: UNCONFIRMED };
+    }
+    await repo.transitionProposal(claimed.id, from, { status: 'failed', error: UNCERTAIN });
+    return { outcome: 'failed', message: UNCERTAIN };
+  }
+}
+
+/** Dopo quanto una proposta ferma «in applicazione» si considera interrotta (un'applicazione dura pochi secondi). */
+export const INTERRUPTED_AFTER_MS = 45_000;
+
+export const isInterrupted = (proposal: repo.ProposalRow, now: Date, afterMs: number = INTERRUPTED_AFTER_MS): boolean =>
+  proposal.status === 'applying'
+  && ((proposal.payload as unknown as StoredPayload).interrupted === true
+    || now.getTime() - new Date(proposal.updated_at ?? proposal.created_at).getTime() > afterMs);
+
+export type Recovered =
+  | { outcome: 'applied'; receipt: Receipt }
+  /** Non ripetibile senza rischio: esito incerto, la proposta è chiusa come non riuscita. */
+  | { outcome: 'uncertain' }
+  | { outcome: 'failed'; message: string }
+  /** Ancora un problema tecnico: resta in carico, si riprova al prossimo passaggio. */
+  | { outcome: 'again' }
+  /** Nel frattempo l'ha chiusa qualcun altro. */
+  | { outcome: 'taken' };
+
+/**
+ * Risposta persa o processo interrotto fra la scrittura e la ricevuta. I permessi sono
+ * quelli di ADESSO: un mittente declassato non recupera una scrittura.
+ */
+export async function recoverProposal(proposal: repo.ProposalRow, role: string, contextFor: ContextFor): Promise<Recovered> {
+  const from = { status: 'applying' as const, revision: proposal.revision };
+  const stored = proposal.payload as unknown as StoredPayload;
+  if (!isIdempotent(proposal.action_id) || stored.applying === undefined) {
+    return (await repo.transitionProposal(proposal.id, from, { status: 'failed', error: 'esito non confermato' })) ? { outcome: 'uncertain' } : { outcome: 'taken' };
+  }
+  try {
+    const receipt = await applyWrite(proposal.action_id, stored.applying, role, await contextFor(proposal.request_key, proposal.source_event_id));
+    return (await repo.transitionProposal(proposal.id, from, { status: 'applied', receipt, applied_at: new Date().toISOString() })) ? { outcome: 'applied', receipt } : { outcome: 'taken' };
+  } catch (error) {
+    if (!isKnown(error) && !(error instanceof ActionRefused)) {
+      console.error('[whatsapp] recupero fallito', { proposal: proposal.id, action: proposal.action_id, error: error instanceof Error ? error.name : 'unknown' });
+      return { outcome: 'again' };
+    }
+    const message = `Un'operazione rimasta senza risposta non risulta registrata: ${channelRule(error) ? FORBIDDEN_REPLY[channelRule(error)!] : error instanceof ActionRefused ? error.message : userMessage(error)}`;
+    return (await repo.transitionProposal(proposal.id, from, { status: 'failed', error: message })) ? { outcome: 'failed', message } : { outcome: 'taken' };
+  }
+}

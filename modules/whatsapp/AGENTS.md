@@ -23,11 +23,26 @@
    template di `render.ts`. Nessun testo libero di un modello.
 5. **Si conferma solo con il pulsante.** Un «ok» scritto non conferma. Alla conferma si rilegge
    lo stato: se l'impronta è cambiata, la versione vecchia non si applica.
-6. **Mai dichiarare un esito non verificato.** Errore tecnico ≠ dato vuoto ≠ zero. Un errore in
-   `apply` di natura tecnica risponde «non ho la certezza dell'esito» e non ripete da solo.
+6. **Mai dichiarare un esito non verificato.** Errore tecnico ≠ dato vuoto ≠ zero. Un errore
+   tecnico in `apply` non diventa mai «Salvato». Se l'azione è `idempotent: true` (il servizio
+   riconosce `ctx.requestKey` e conserva l'esito) la proposta resta `applying` e il **recupero**
+   la ripete con la stessa chiave e gli stessi valori al primo passaggio utile: un solo effetto.
+   Se non lo è, risponde «non ho la certezza dell'esito» e non ripete da solo.
 7. **Niente contenuti nei log.** Trascrizioni e file stanno su `whatsapp_events`; i log
    ordinari e `whatsapp_ai_calls` portano solo tipi, esiti, token, latenza, costo.
-8. **Cifre, decimali, lotti, codici, date non si correggono per somiglianza.** La correzione
+8. **Il mittente agisce con la PROPRIA identità e il ruolo di ADESSO** (ADR 015). Ogni membro
+   collega il suo numero; il JWT del canale è firmato per lui (`runAsMember`), quindi RLS,
+   `assert_org_writer` e `performed_by` sono i suoi. La matrice azione–ruolo è nel registro
+   (`READERS` / `WRITERS` in `contract.ts`): consultazioni a owner, baker e viewer; scritture a
+   owner e baker. Il viewer non scrive mai, e il database lo respinge anche se il registro
+   venisse chiamato con un ruolo falso. Ruolo e appartenenza si rileggono a ogni messaggio,
+   a ogni tap e nel recupero: una proposta vecchia non porta con sé i permessi di prima.
+9. **Una proposta, una conferma, ovunque.** La conferma è in `settle.ts` ed è la stessa per la
+   chat (`engine.ts`) e per il sito (`site.ts`, coda «Da confermare»): presa in carico atomica
+   della stessa riga di `whatsapp_proposals`, stato riletto, impronta, valori in partenza
+   salvati (`payload.applying`), servizio con la chiave della proposta, ricevuta. Non duplicare
+   questa sequenza in un terzo punto.
+10. **Cifre, decimali, lotti, codici, date non si correggono per somiglianza.** La correzione
    dei refusi (`language.ts`) riguarda solo le parole, solo verso un candidato unico, mai verso
    o da una parola protetta («senza», «tranne», «già», «forse», «annulla», «invece»).
 
@@ -37,14 +52,16 @@
 |---|---|
 | `meta.ts` | Cloud API: challenge, firma sui byte, payload in ingresso, messaggi in uscita, download dei media. Puro tranne `createTransport` |
 | `mimo.ts` | Prompt (`MIMO_PROMPT`), richiesta, validazione dell'uscita, esiti distinti (leggibile, parziale, vuoto, troncato, tecnico) |
-| `session.ts` + `lib/supabase/channel-context.ts` | JWT del canale e client nel contesto asincrono (`runAsOwner`) |
+| `session.ts` + `lib/supabase/channel-context.ts` | JWT del canale e client nel contesto asincrono (`runAsMember`: l'identità è quella del mittente) |
 | `link.ts`, `actions.ts`, `components/settings/WhatsappLinkCard.tsx` | Collegamento del numero **dal sito** |
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
 | `interpret.ts`, `frames.ts` | Dal testo all'intenzione (a regole); `Frame` = proposta ancora correggibile |
 | `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo |
 | `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 36 azioni; un file per dominio |
 | `shared-order.ts`, `handlers/shared-orders.ts` | Ordine a un fornitore **collegato a BakeryOs** dal suo catalogo condiviso (vedi sotto) |
-| `engine.ts` | Un messaggio in ingresso: identità, deduplica, lettura, proposta, conferma, ricevuta |
+| `engine.ts` | Un messaggio in ingresso: identità e ruolo, deduplica, recupero delle conferme rimaste a metà, lettura, proposta, ricevuta |
+| `settle.ts` | **Conferma** e **recupero** di una proposta: unica implementazione per chat e sito |
+| `site.ts`, `site-actions.ts`, `components/today/ChannelProposals.tsx` | Le proposte aperte in chat viste, confermate o annullate **dal sito** (`/activity?coda=oggi`) |
 | `repository.ts` | Tabelle del canale (service role): collegamenti, eventi, proposte, misure |
 | `render.ts` | Testi e pulsanti (`p:<proposta>:<revisione>:<verbo>`) |
 | `app/api/webhooks/whatsapp/route.ts` | Ingresso HTTP |
@@ -56,6 +73,12 @@ Il canale non ha una vista propria dei dati: ciò che conferma finisce nei servi
 rilegge. La home («Oggi») già aperta si aggiorna da sola quando cambia l'impronta della giornata
 (`reporting.getHomePulse`, vedi `app/AGENTS.md`): un'operazione nuova del canale che tocca piano, ricevimenti,
 ordini o prezzi è già coperta; se tocca altro che la home mostra, va aggiunto all'impronta.
+Vale anche il verso opposto: una proposta aperta in chat è **la stessa riga** che il sito mostra in
+«Da confermare» a chi l'ha aperta (`site.listMyProposals`). Confermarla lì usa `settle.ts` con la sessione
+del sito e la chiave della proposta: il pulsante in chat risponde poi «Già fatto, non lo ripeto» con la
+ricevuta di allora. Se nel frattempo il gestionale è cambiato, la riga torna aperta con una revisione
+nuova e il riepilogo aggiornato; i pulsanti vecchi (chat e sito) non valgono più. Limite: il file
+originale di una foto resta nella chat, quindi le azioni che lo riallegano si confermano da lì.
 `access.ts` (puro, testato) decide quale accesso al canale mostrare sulla home: mai un canale che in
 questo ambiente non c'è.
 
@@ -121,8 +144,11 @@ Il banco usa un **secondo stack locale** (`bakeryos-telegram`, porte 55320-55324
 
 1. Esiste già nel sito e ha un servizio di dominio? Se no, non è lavoro di questo modulo.
 2. È un'impostazione o tocca i fornitori? Allora non si aggiunge.
-3. Voce in `handlers/<dominio>.ts` (schema chiuso, `preview` che rilegge lo stato, `apply` che
-   verifica l'esito) e in `LIST` di `registry.ts`; aggiorna l'elenco in `registry.test.ts`.
+3. Voce in `handlers/<dominio>.ts` (schema chiuso, `roles: READERS | WRITERS`, `preview` che
+   rilegge lo stato, `apply` che verifica l'esito) e in `LIST` di `registry.ts`; aggiorna
+   l'elenco in `registry.test.ts`. Dichiara `idempotent: true` **solo** se il servizio riceve
+   `ctx.requestKey`, restituisce lo stesso esito a parità di contenuto e rifiuta la stessa
+   chiave con contenuto diverso: è ciò che autorizza il recupero a ripetere la chiamata.
 4. Intenzione in `interpret.ts`, con un test in `__tests__/interpret.test.ts`.
 5. Un collaudo d'integrazione: messaggio → proposta → conferma → effetto letto dal servizio
    che alimenta la pagina del sito, più un caso ambiguo e un tentativo doppio.

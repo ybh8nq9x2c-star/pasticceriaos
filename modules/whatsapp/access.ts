@@ -13,7 +13,7 @@ export type ChannelAccess =
   | { kind: 'telegram_test' }
   /** Numero collegato: si scrive al numero business. `href` null se il numero non è pubblicato. */
   | { kind: 'whatsapp_active'; href: string | null }
-  /** Configurato ma non collegato: solo il titolare può collegarlo, dal sito. */
+  /** Configurato ma non collegato: ognuno collega il proprio numero, dal sito (ADR 015). */
   | { kind: 'whatsapp_link' };
 
 export interface ChannelAccessInput {
@@ -28,11 +28,15 @@ export interface ChannelAccessInput {
 }
 
 export function channelAccess(input: ChannelAccessInput): ChannelAccess {
-  if (input.telegramBenchOrgId && input.telegramBenchOrgId === input.organizationId) return { kind: 'telegram_test' };
+  // Il banco di prova ha UN mittente predisposto dall'ambiente: la chat del titolare. Agli altri
+  // profili della pasticceria di prova non si mostra un canale che per loro non c'è.
+  if (input.telegramBenchOrgId && input.telegramBenchOrgId === input.organizationId) {
+    return input.role === 'owner' ? { kind: 'telegram_test' } : { kind: 'none' };
+  }
   if (!input.whatsappConfigured || input.linkStatus === null) return { kind: 'none' };
   if (input.linkStatus === 'active') {
     const digits = (input.displayNumber ?? '').replace(/\D/gu, '');
     return { kind: 'whatsapp_active', href: digits.length >= 8 ? `https://wa.me/${digits}` : null };
   }
-  return input.role === 'owner' ? { kind: 'whatsapp_link' } : { kind: 'none' };
+  return ['owner', 'baker', 'viewer'].includes(input.role) ? { kind: 'whatsapp_link' } : { kind: 'none' };
 }
