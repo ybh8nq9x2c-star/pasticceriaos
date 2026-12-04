@@ -875,7 +875,8 @@ test.describe('H · bozze P3', () => {
     // confermato dal server: si esce senza domanda e la pagina riaperta propone il testo, bloccata
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     const before = dialogs.length;
-    await page.reload();
+    // stesso modo di ricaricare di sopra: senza domanda la pagina si ricarica (con la domanda, respinta, resterebbe)
+    await Promise.all([page.waitForEvent('load'), page.evaluate(() => { setTimeout(() => location.reload(), 0); })]);
     await expect(page.locator('form[data-draft-state]')).toHaveAttribute('data-draft-state', 'pending');
     await expect(notes).toBeDisabled();
     await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
@@ -908,8 +909,11 @@ test.describe('H · bozze P3', () => {
     await page.keyboard.type('H4s testo nuovo');
     await written;
     expect(serverPlanNotes(user)).toBe('H4s testo nuovo');
-    page.on('dialog', (d) => void d.accept());
+    // la pagina non sa ancora se è salvato: avvisa; si esce lo stesso
+    const dialogs: string[] = [];
+    page.on('dialog', (d) => { dialogs.push(d.type()); void d.accept(); });
     await page.evaluate(() => { setTimeout(() => location.reload(), 0); });
+    await expect.poll(() => dialogs, { timeout: 5_000 }).toContain('beforeunload');
     await expect(page.locator('form[data-draft-state]')).toHaveAttribute('data-draft-state', 'pending', { timeout: 15_000 });
     await expect(notes).toBeDisabled();
     await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
@@ -964,6 +968,18 @@ test.describe('H · bozze P3', () => {
       const note = page.getByTestId('draft-saved-note');
       await expect(note).toHaveAttribute('data-state', 'error');
       await expect(note).toContainText('non viene salvato');
+      // una sola modifica senza bozza: ricaricando, il browser chiede prima di perderla; si resta
+      await notes.click();
+      await page.keyboard.press('H');
+      await expect(notes).toHaveValue('H');
+      await page.waitForTimeout(500); // l'effetto che registra beforeunload gira dopo il render
+      const dialogs: string[] = [];
+      const onDialog = (d: import('@playwright/test').Dialog) => { dialogs.push(d.type()); void d.dismiss(); };
+      page.on('dialog', onDialog);
+      await page.evaluate(() => { setTimeout(() => location.reload(), 0); });
+      await expect.poll(() => dialogs, { timeout: 5_000 }).toContain('beforeunload');
+      page.off('dialog', onDialog);
+      await expect(notes).toHaveValue('H');
       await fillPlan(page, uniqueDate(), 'H4p scritto senza bozza');
       await expect(note).toHaveAttribute('data-state', 'error');
       await expect(note).toContainText('non viene salvato');
