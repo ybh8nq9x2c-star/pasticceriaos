@@ -4,7 +4,7 @@
 // <MobileChrome> — chrome di navigazione mobile (< lg), tre superfici:
 //   • top bar 52px: logo · titolo pagina · notifiche
 //   • bottom tab bar 56px: 4 destinazioni primarie + "Altro" (drawer); col testo del browser molto grande
-//     (`bigtext:`) le voci vanno a capo su più righe e l'altezza vera finisce in --tabbar-h (residuo 3)
+//     (`tabwrap:`) le voci vanno a capo su più righe e l'altezza vera finisce in --tabbar-h (residuo 3)
 //   • drawer "Altro": menu di servizio per la pasticceria, menu completo per il fornitore
 // Stessa estetica chiara del desktop (superfici, token, Lucide). Nessun dato
 // inventato: i badge mostrano solo conteggi reali ricevuti via props.
@@ -253,12 +253,12 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
         aria-label="Navigazione rapida"
         className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-surface border-t border-border pb-safe"
       >
-        {/* A 16 px colonne uguali come sempre; col testo molto grande (`bigtext:`) le voci, larghe quanto la loro
-            etichetta intera con l'icona accanto (righe da 44 px invece di 56), riempiono le righe e vanno a capo
-            invece di sovrapporsi o tagliarsi. */}
+        {/* Colonne uguali finché le etichette ci stanno; quando lo schermo è stretto rispetto al testo (`tabwrap:`)
+            le voci, larghe quanto la loro etichetta intera con l'icona accanto (righe da 44 px invece di 56),
+            riempiono le righe e vanno a capo invece di sovrapporsi o tagliarsi. */}
         <div
           ref={tabRowRef}
-          className="grid bigtext:flex bigtext:flex-wrap"
+          className="grid tabwrap:flex tabwrap:flex-wrap"
           style={{ gridTemplateColumns: `repeat(${bottom.length + 1}, minmax(0, 1fr))` }}
         >
           {bottom.map((item) => {
@@ -271,11 +271,11 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'relative flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs bigtext:flex-[1_1_auto] bigtext:min-w-max bigtext:flex-row bigtext:gap-1.5 bigtext:min-h-[44px] bigtext:px-1.5',
+                  'relative flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs tabwrap:flex-[1_1_auto] tabwrap:min-w-max tabwrap:flex-row tabwrap:gap-1.5 tabwrap:min-h-[44px] tabwrap:px-1.5',
                   active ? 'text-ink font-bold' : 'text-ink-muted',
                 )}
               >
-                <span className={cn('relative inline-flex', showBadge && 'bigtext:mr-2')}>
+                <span className={cn('relative inline-flex', showBadge && 'tabwrap:mr-2')}>
                   <Icon size={22} aria-hidden="true" />
                   {showBadge && (
                     <span
@@ -286,8 +286,8 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                     </span>
                   )}
                 </span>
-                {/* Etichette in rem: 14 px a 16 px come prima, poi crescono col testo del browser (niente più tetto). */}
-                <span className="leading-none text-sm">{item.label}</span>
+                {/* Etichette in rem (text-xs della voce): 14 px a 16 px come prima, poi crescono col testo del browser (niente più tetto). */}
+                <span className="leading-none">{item.label}</span>
                 {active && (
                   <span aria-hidden="true" className="absolute top-0 h-0.5 w-8 rounded-full bg-accent" />
                 )}
@@ -300,10 +300,10 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
             aria-label={variant === 'customer' ? 'Apri il menu di servizio' : 'Apri il menu completo'}
             aria-expanded={open}
             aria-controls="mobile-drawer"
-            className="flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs text-ink-muted bigtext:flex-[1_1_auto] bigtext:min-w-max bigtext:flex-row bigtext:gap-1.5 bigtext:min-h-[44px] bigtext:px-1.5"
+            className="flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs text-ink-muted tabwrap:flex-[1_1_auto] tabwrap:min-w-max tabwrap:flex-row tabwrap:gap-1.5 tabwrap:min-h-[44px] tabwrap:px-1.5"
           >
             <Menu size={22} aria-hidden="true" />
-            <span className="leading-none text-sm">Altro</span>
+            <span className="leading-none">Altro</span>
           </button>
         </div>
       </nav>

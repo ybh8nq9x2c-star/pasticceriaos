@@ -94,6 +94,10 @@ const config: Config = {
       // reale), 390 px a 20, 468 a 24, 624 a 32. A 16 px su 320 px o più non scatta mai: l'aspetto non cambia.
       // Registrata dopo `coarse`/`fine`, quindi le sue regole vincono a parità di specificità.
       addVariant("bigtext", "@media (max-width: 19.5em)");
+      // Solo per la barra in basso: cinque colonne uguali reggono le etichette («Produzione», «Magazzino», 14 px a
+      // 16 px) fino a circa 22em di larghezza; sotto vanno a capo. 22.25em = 356 px a 16 px: telefoni da 360 e
+      // 375 px invariati, da 320 px a capo anche a 16 px (colonne da 64 px, più strette di «Produzione»).
+      addVariant("tabwrap", "@media (max-width: 22.25em)");
     }),
   ],
 };
