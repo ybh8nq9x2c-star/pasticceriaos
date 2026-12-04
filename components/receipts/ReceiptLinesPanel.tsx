@@ -444,8 +444,9 @@ function LineRow({
             </div>
           )}
 
-          {/* qty / lotto / scadenza */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
+          {/* qty / lotto / scadenza. Colonne dalla larghezza della riga, non dello schermo: a 16 px sono le stesse
+              di prima (4 da 768 in su, 2 a 375); con il testo grande del browser scendono invece di tagliare le etichette. */}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2 items-end">
             <Input
               label={`Ricevuto (${line.unit})`}
               inputMode="decimal"
