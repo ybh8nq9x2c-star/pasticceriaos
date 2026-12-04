@@ -48,7 +48,10 @@
 //     è confermato dal server (la bozza resta, il banner lo dice, si riprova);
 //   * lettura della bozza fallita: il form resta bloccato finché non si riprova o si sceglie esplicitamente
 //     «Continua senza bozza» (`continueWithoutDraft`), sapendo che quello che si scrive non è salvato;
-//   * dopo «Scarta» lo stato del form (quello iniziale: non si poteva modificare) si salva come prima.
+//   * dopo «Scarta» lo stato del form (quello iniziale: non si poteva modificare) si salva come prima;
+//   * testo non ancora confermato dal server (attesa di 800 ms, POST in volo, salvataggio non riuscito, oppure
+//     scritto dopo «Continua senza bozza»): la pagina chiede conferma prima di uscire (`beforeunload`). Prima,
+//     ricaricando in quel momento, la pagina si riapriva vuota senza avviso e il testo era perso in silenzio.
 // =============================================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -131,6 +134,10 @@ export function useWorkDraft<T>(opts: {
   /** Ultimo stato del form passato a save(): dopo «Scarta» si salva questo, senza aspettare un'altra modifica. */
   const latest = useRef<{ data: T; openRow: string | null } | null>(null);
   const flushAfterDiscard = useRef(false);
+  /** Residuo 1: c'è testo che il server non ha ancora confermato (vedi `beforeunload` sotto). */
+  const [unsaved, setUnsaved] = useState(false);
+  /** Primo stato visto con la bozza non leggibile: dopo «Continua senza bozza», diverso da questo = testo non salvato. */
+  const blockedBaseline = useRef<string | null>(null);
 
   useEffect(() => {
     if (serverBlocked) {
@@ -190,6 +197,7 @@ export function useWorkDraft<T>(opts: {
       if (res.status === 'saved') {
         setSavedAt(res.savedAt);
         setError(null);
+        if (!timer.current) setUnsaved(false); // nessuna modifica in attesa dopo questa
         return true;
       }
       if (res.status === 'stale' || res.status === 'discarded') {
@@ -236,6 +244,7 @@ export function useWorkDraft<T>(opts: {
     if (pendingFrom === 'server') {
       if (serverBlocked) return false;
       if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
       seq.current++;
       // P3 round 2: si nasconde solo dopo la conferma del server; la v1 del dispositivo
       // (non proposta: il server ha la precedenza) non si tocca.
@@ -259,18 +268,27 @@ export function useWorkDraft<T>(opts: {
 
   const save = useCallback(
     (data: T, openRow: string | null = null) => {
-      if (serverBlocked) return;
+      if (serverBlocked) {
+        // non si salva (sostituirebbe la bozza non letta): si tiene solo conto se c'è testo da perdere
+        const j = JSON.stringify(data);
+        if (blockedBaseline.current === null) blockedBaseline.current = j;
+        setUnsaved(j !== blockedBaseline.current);
+        return;
+      }
       latest.current = { data, openRow };
       const json = JSON.stringify(data);
       const step = draftSaveDecision(baseline.current, json, { decided, saveInitial, savedAt });
       baseline.current = step.baseline;
       if (!step.save) return;
       if (timer.current) clearTimeout(timer.current);
+      setUnsaved(true);
       timer.current = setTimeout(() => {
+        timer.current = null;
         if (isMeaningful && !isMeaningful(data)) {
           seq.current++;
           void discardWorkDraftRemote(kind, writerId.current, ++order.current);
           setSavedAt(null);
+          setUnsaved(false); // niente di significativo da perdere
           return;
         }
         void push(data, openRow, requestKey);
@@ -288,6 +306,9 @@ export function useWorkDraft<T>(opts: {
 
   const clear = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    setUnsaved(false); // registrato: niente più da perdere
+    blockedBaseline.current = null;
     seq.current++;
     const legacyInUse = usingLegacy.current;
     usingLegacy.current = false;
@@ -308,6 +329,18 @@ export function useWorkDraft<T>(opts: {
     baseline.current = null;
     setRequestKey(newRequestKey());
   }, [kind, removeLegacy, serverBlocked]);
+
+  // Residuo 1: uscire o ricaricare con testo non confermato fa chiedere conferma al browser (non più in silenzio).
+  // Registrato solo finché serve: a form salvato, registrato o smontato non c'è nessuna domanda.
+  useEffect(() => {
+    if (!unsaved) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [unsaved]);
 
   const pendingOrigin: DraftOrigin | null = pendingFrom === 'server' ? 'mine' : pendingFrom === 'device' ? 'legacy' : null;
   const ready = decided || pending !== null;
