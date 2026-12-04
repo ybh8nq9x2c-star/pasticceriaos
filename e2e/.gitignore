@@ -7,3 +7,4 @@ artifacts/*.log
 artifacts/state.json
 node_modules/
 artifacts/measure-results/
+artifacts/design-results/
