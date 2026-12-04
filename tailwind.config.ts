@@ -41,16 +41,17 @@ const config: Config = {
       },
       // Scala del redesign (docs/design/DESIGN_SYSTEM.md §2). Pesi reali del font: 400 e 700.
       // `micro` (12 px) SOLO per contatori nei pallini e tacche ridondanti dei grafici.
+      // Testo in rem (16 px = 1rem): segue la dimensione del testo scelta nel browser. Stessi valori a 16 px.
       fontSize: {
-        micro: ["12px", { lineHeight: "16px" }],
-        xs:    ["14px", { lineHeight: "20px" }],
-        sm:    ["15px", { lineHeight: "22px" }],
-        base:  ["17px", { lineHeight: "26px" }],
-        md:    ["17px", { lineHeight: "26px" }],
-        lg:    ["19px", { lineHeight: "28px" }],
-        xl:    ["21px", { lineHeight: "28px", fontWeight: "700" }],
-        "2xl": ["24px", { lineHeight: "32px", fontWeight: "700" }],
-        "3xl": ["30px", { lineHeight: "38px", fontWeight: "700" }],
+        micro: ["0.75rem", { lineHeight: "1rem" }],
+        xs:    ["0.875rem", { lineHeight: "1.25rem" }],
+        sm:    ["0.9375rem", { lineHeight: "1.375rem" }],
+        base:  ["1.0625rem", { lineHeight: "1.625rem" }],
+        md:    ["1.0625rem", { lineHeight: "1.625rem" }],
+        lg:    ["1.1875rem", { lineHeight: "1.75rem" }],
+        xl:    ["1.3125rem", { lineHeight: "1.75rem", fontWeight: "700" }],
+        "2xl": ["1.5rem", { lineHeight: "2rem", fontWeight: "700" }],
+        "3xl": ["1.875rem", { lineHeight: "2.375rem", fontWeight: "700" }],
       },
       fontFamily: {
         sans: ["var(--font-sans, system-ui)", "system-ui", "sans-serif"],

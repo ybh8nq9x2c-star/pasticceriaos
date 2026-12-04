@@ -5,8 +5,11 @@
 // Tre profili Chromium, stessa finestra 1440×900 e stessi argomenti:
 //   controllo   nessuna preferenza                       → atteso inner 1440, DPR 1
 //   zoom 200%   partition.default_zoom_level = log2/log1,2 (lo zoom Cmd/Ctrl + del browser)
-//   caratteri   webkit.webprefs.default_font_size = 32 (Impostazioni → Dimensione carattere)
-// Per ogni pagina: dimensioni, DPR, visualViewport.scale, font radice, e i controlli geometrici.
+//   caratteri   webkit.webprefs.default_font_size = 20, 24, 32 (Impostazioni → Dimensione carattere),
+//               a 1440×900 e con viewport 375×812 (residuo 3: il testo deve seguire la preferenza)
+// Per ogni pagina: dimensioni, DPR, visualViewport.scale, font radice e del corpo (atteso: preferenza × 17/16,
+// prova che il profilo è applicato), i controlli geometrici, il testo che NON segue la preferenza (sotto
+// 0,86 × radice, esclusi aria-hidden: 14 px a 16 è 0,875) e i campi più bassi del proprio testo.
 // channel 'chromium' (Chrome completo in headless): la headless shell ignora le Preferences del profilo.
 // Fuori dal runner perché @playwright/test inietta deviceScaleFactor in launchPersistentContext.
 // =============================================================================
@@ -54,7 +57,26 @@ const audit = () => {
     const s = getComputedStyle(el);
     if ((s.textOverflow === 'ellipsis' || s.overflow === 'hidden' || s.overflowX === 'hidden') && el.scrollWidth > el.clientWidth + 1) truncated.push(el.textContent.trim().slice(0, 50));
   }
+  const root = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const fixed = [];
+  const seen = new Set();
+  const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+    const el = n.parentElement;
+    if (!n.textContent.trim() || !el || seen.has(el)) continue;
+    seen.add(el);
+    if (!vis(el) || el.closest('[aria-hidden="true"], .sr-only, script, style')) continue;
+    const fs = parseFloat(getComputedStyle(el).fontSize);
+    if (fs < root * 0.86) fixed.push(`${n.textContent.trim().slice(0, 30)} (${fs}px)`);
+  }
+  const cramped = [];
+  for (const c of document.querySelectorAll('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea')) {
+    if (!vis(c)) continue;
+    const fs = parseFloat(getComputedStyle(c).fontSize);
+    if (c.getBoundingClientRect().height < fs * 1.5) cramped.push(`${c.getAttribute('aria-label') || c.name || c.id || c.tagName} ${Math.round(c.getBoundingClientRect().height)}px/${fs}px`);
+  }
   return {
+    testoNonScalato: fixed.length, testoNonScalatoEsempi: fixed.slice(0, 5), campiStretti: cramped.length, campiStrettiEsempi: cramped.slice(0, 5),
     innerWidth, outerWidth, dpr: devicePixelRatio, scale: visualViewport ? visualViewport.scale : null,
     rootFont: getComputedStyle(document.documentElement).fontSize, bodyFont: getComputedStyle(document.body).fontSize,
     overflowPx: overflow > 1 ? overflow : 0, offscreen: offs.length, offs: offs.slice(0, 5), clipped, truncated: truncated.slice(0, 8), truncatedCount: truncated.length,
@@ -62,18 +84,25 @@ const audit = () => {
 };
 
 (async () => {
+  const font = (px) => ({ webkit: { webprefs: { default_font_size: px } } });
+  const phone = { width: 375, height: 812 };
   const variants = [
-    ['controllo', {}],
-    ['zoom 200%', { partition: { default_zoom_level: { x: Math.log(2) / Math.log(1.2) } } }],
-    ['caratteri 32px', { webkit: { webprefs: { default_font_size: 32 } } }],
+    ['controllo', {}, null],
+    ['zoom 200%', { partition: { default_zoom_level: { x: Math.log(2) / Math.log(1.2) } } }, null],
+    ['caratteri 20px', font(20), null],
+    ['caratteri 24px', font(24), null],
+    ['caratteri 32px', font(32), null],
+    ['controllo 375', {}, phone],
+    ['caratteri 24px 375', font(24), phone],
+    ['caratteri 32px 375', font(32), phone],
   ];
   const out = {};
   let receipt = null;
-  for (const [label, prefs] of variants) {
+  for (const [label, prefs, vp] of variants) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-zoom-'));
     fs.mkdirSync(path.join(dir, 'Default'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'Default', 'Preferences'), JSON.stringify(prefs));
-    const ctx = await chromium.launchPersistentContext(dir, { channel: 'chromium', headless: true, viewport: null, args: ['--window-size=1440,900'], locale: 'it-IT' });
+    const ctx = await chromium.launchPersistentContext(dir, { channel: 'chromium', headless: true, viewport: vp, args: ['--window-size=1440,900'], locale: 'it-IT' });
     await ctx.addCookies(cookies);
     const page = ctx.pages()[0] || await ctx.newPage();
     if (!receipt) {
@@ -87,7 +116,7 @@ const audit = () => {
       await page.waitForLoadState('networkidle').catch(() => {});
       const key = url === receipt ? '/receipts/<id>' : url;
       pages[key] = await page.evaluate(audit);
-      if (url === '/dashboard' || url === receipt || url === '/banco/chiusura') {
+      if (url === '/dashboard' || url === receipt || url === '/banco/chiusura' || url === '/ingredients') {
         await page.screenshot({ path: path.join(outDir, `C4-${label.replace(/\W+/g, '-')}-${key.replace(/\W+/g, '-')}.png`) });
       }
     }
@@ -98,6 +127,6 @@ const audit = () => {
   const file = path.join(outDir, 'zoom.json');
   fs.writeFileSync(file, JSON.stringify(out, null, 1));
   for (const [label, pages] of Object.entries(out)) for (const [u, r] of Object.entries(pages)) {
-    console.log(label.padEnd(15), u.padEnd(16), `inner ${r.innerWidth} outer ${r.outerWidth} dpr ${r.dpr} scale ${r.scale} root ${r.rootFont} body ${r.bodyFont}`, `| ovf ${r.overflowPx} off ${r.offscreen} clip ${r.clipped.length} trunc ${r.truncatedCount}`);
+    console.log(label.padEnd(15), u.padEnd(16), `inner ${r.innerWidth} outer ${r.outerWidth} dpr ${r.dpr} scale ${r.scale} root ${r.rootFont} body ${r.bodyFont}`, `| ovf ${r.overflowPx} off ${r.offscreen} clip ${r.clipped.length} trunc ${r.truncatedCount} fisso ${r.testoNonScalato} campi ${r.campiStretti}`);
   }
 })();

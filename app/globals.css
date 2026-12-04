@@ -165,7 +165,7 @@ html[data-theme="dark"] {
 
 body {
   font-family: var(--font-sans, system-ui), system-ui, -apple-system, sans-serif;
-  font-size: 17px;
+  font-size: 1.0625rem; /* 17 px con il testo del browser a 16 px: segue la preferenza */
   line-height: 1.5;
   background: var(--color-bg);
   color: var(--color-text);
@@ -229,16 +229,16 @@ summary:focus-visible {
   input:not([type='checkbox']):not([type='radio']),
   select,
   textarea {
-    font-size: 16px;
+    font-size: max(16px, 1rem);
   }
 }
 
 /* Corpi leggibili sulle pagine operative (classe storica .f0b-page: Oggi, Magazzino,
    Analytics, Banco, dettaglio documento e ricevimento…), senza ingrandire il chrome. */
-.f0b-page :is(.text-xs, .f0b-label) { font-size: 15px; line-height: 1.4; }
-.f0b-page :is(.text-sm, .text-base, .text-md) { font-size: 17px; line-height: 1.45; }
+.f0b-page :is(.text-xs, .f0b-label) { font-size: 0.9375rem; line-height: 1.4; }
+.f0b-page :is(.text-sm, .text-base, .text-md) { font-size: 1.0625rem; line-height: 1.45; }
 .f0b-page input[type='search'].text-sm,
-.f0b-page .order-batch-form input.text-sm { font-size: 17px; }
+.f0b-page .order-batch-form input.text-sm { font-size: 1.0625rem; }
 .f0b-page :is(a[href], button:not(:disabled), summary, label:has(input[type="checkbox"]:not(:disabled))) {
   cursor: pointer;
 }

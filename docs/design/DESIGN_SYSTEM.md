@@ -60,6 +60,13 @@ Pagine operative (`.f0b-page`, ora anche dettaglio documento e ricevimento): `te
 (che ora è Atkinson con cifre tabulari); unità subito dopo, `text-ink-muted`, mai a capo da sola.
 `code`/`kbd` restano monospazio.
 
+**Dimensione del testo del browser.** I valori in px sopra valgono con il testo del browser a 16 px (il
+predefinito). Nel codice la scala, il corpo e le regole di `.f0b-page` sono in `rem` (17 px = `1.0625rem`):
+chi sceglie un testo più grande nelle impostazioni del browser lo ottiene in tutte le pagine. Niente
+`font-size` in px per testo che si legge; restano in px solo le iniziali dell'avatar e il marchio, che
+riempiono un riquadro fisso. I punti di rottura del layout restano in px: con il testo molto grande la
+colonna non si restringe come con lo zoom (verifica in `reports/design/README.md`).
+
 ## 3. Spazio, raggi, ombre
 
 | Token | Valore |
@@ -76,7 +83,7 @@ Pagine operative (`.f0b-page`, ora anche dettaglio documento e ricevimento): `te
 | `Button` secondary | contorno `border`, testo `ink` |
 | `Button` ghost | testo `ink-muted`, hover `surface-offset` |
 | `Button` danger | pieno `danger` solo per l'effetto distruttivo confermato |
-| Link (`.link`) | testo `primary`, grassetto, sottolineatura 1 px sempre visibile; mai su voci di navigazione, schede, pulsanti |
+| Link (`.link`) | testo `primary`, grassetto, sottolineatura 1 px sempre visibile; mai su voci di navigazione, schede, pulsanti. Un link da solo (in una cella, in fondo a una riga, «← Indietro») è un bersaglio come un pulsante: `inline-flex items-center coarse:min-h-[44px]` (44 px su touch). Solo il link dentro una frase resta alto quanto la riga |
 | Link con icona (`.link` + `<svg>` figlio) | «Apri il piano ›», «Dettaglio ›», righe con chevron: niente sottolineatura a riposo (l'icona è l'affordance), sottolineata in hover. Regola CSS unica `.link:has(> svg)` |
 | Riga-link con importo | testo `ink` + chevron, nessuna sottolineatura: il numero non si sottolinea mai |
 | Altezze | `sm` 32 · `md` 40 · `lg` 44; su touch (`coarse:`) minimo 44. Variante `fine:` (mouse) per stringere solo dove su touch si resta a 44 (barre del grafico vendite) |
