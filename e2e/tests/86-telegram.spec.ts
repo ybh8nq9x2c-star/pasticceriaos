@@ -360,4 +360,107 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     // Testo digitato e tap: nessuna chiamata al modello.
     expect(mimo.calls).toBe(readings);
   });
+
+  test('T9 · DDT → «merce arrivata»: due scelte, UNA conferma; il sito mostra documento, provenienza e riga rimasta aperta', async ({ page, request }) => {
+    test.setTimeout(120_000);
+    const TG_ORG = process.env.E2E_TELEGRAM_ORG_ID ?? '';
+    if (homeFixturesAvailable && TG_ORG) freshChatWindow(TG_ORG);
+    const readings = mimo.calls;
+    const fileId = `arrivo${Date.now()}`;
+    files.set(fileId, png((Date.now() + 7) % 16_000_000));
+    // Documento sintetico a colonne: 4 colli, U.M. KG, quantità 40,0; una riga in un'unità non convertibile.
+    mimo.next = {
+      text: [
+        'MOLINO VERDI S.R.L.', 'Via dei Mulini 12 - 00000 Città Sintetica (XX)', 'P. IVA 00000000000 - SDI: XXXX0XX', 'Documento di Trasporto',
+        'Codice Cliente: 0000000009999 | Data Documento: 03/12/2026 | Numero Documento: 7790',
+        'Pagamento: 30 giorni fine mese | Causale del trasporto: Vendita | Pag. 1', '',
+        'Codice | Descrizione | Colli | U.M. | Quantità',
+        'FC10 | FARINA PER CROISSANT 10KG | 4 | KG | 40,0',
+        'VAN0250 | PASTA VANIGLIA BARATTOLO 250GR | 1 | CFZ | 1',
+        '', 'Trasporto a mezzo ______ Vettore',
+        'N Colli 5 | Peso Netto | Peso Lordo | Data e Ora del Trasporto 03/12/2026 05:00 | Aspetto esterno dei beni',
+        'Firma conducente', 'Annotazioni', 'Firma destinatario',
+      ].join('\n'),
+      issues: [],
+      status: 'leggibile',
+    };
+    await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
+    const croissant = (p: Page) => p.getByTestId('inventory-row').filter({ hasText: 'Farina per croissant 10kg' });
+    await page.goto('/inventory?vista=tutti');
+    await expect(page.getByTestId('inventory-row').first()).toBeVisible();
+    await expect(croissant(page)).toHaveCount(0);
+    const farina00 = (p: Page) => p.getByTestId('inventory-row').filter({ hasText: 'Farina 00' });
+    const farinaBefore = (await farina00(page).first().innerText()).replace(/\s+/g, ' ');
+
+    const from = sent.length;
+    const photo = { update_id: ++updateId, message: { message_id: updateId, chat: { id: CHAT, type: 'private' }, caption: 'merce arrivata', photo: [{ file_id: fileId, width: 960, height: 1280, file_size: files.get(fileId)!.length }] } };
+    expect((await post(request, photo)).status()).toBe(200);
+    await expect.poll(() => buttons(sent.slice(from)).length, { timeout: 30_000 }).toBeGreaterThan(0);
+    expect(mimo.calls).toBe(readings + 1);
+
+    // Due scelte necessarie, nessuna conferma finché restano: la farina somiglia a «Farina 00»
+    // (non la collego da solo) e la riga in CFZ non ha una quantità che posso caricare.
+    let step = sent.slice(from);
+    const chosen: string[] = [];
+    const asked: string[] = [];
+    for (let i = 0; i < 3 && !confirmOf(step); i++) {
+      const choice = buttons(step).find((b) => b.text === 'Prodotto nuovo' || b.text === 'Lascia aperta');
+      expect(choice, textOf(step)).toBeTruthy();
+      asked.push(textOf(step));
+      chosen.push(choice!.text);
+      step = await tap(request, choice!.callback_data);
+    }
+    expect([...chosen].sort()).toEqual(['Lascia aperta', 'Prodotto nuovo']);
+    expect(asked.join('\n')).toContain('FARINA PER CROISSANT 10KG [FC10]: somiglia a «Farina 00», ma non è detto che sia lo stesso prodotto.');
+    expect(asked.join('\n')).toContain('sul documento leggo 1 CFZ');
+
+    const summary = textOf(step);
+    expect(summary).toContain('FARINA PER CROISSANT 10KG [FC10] → nuovo prodotto «Farina per croissant 10kg» in kg · 40 kg');
+    expect(summary).toContain('Restano aperte, non le carico (1)');
+    expect(summary).not.toMatch(/· 4 kg|· 400 kg|· 10 kg/);
+    expect(confirmOf(step)?.text).toBe('Registra arrivo');
+    note(`T9: riepilogo = ${summary.split('\n').slice(0, 6).join(' | ')}`);
+
+    // Prima del tap nel sito non c'è nulla: né il prodotto né il carico.
+    await page.reload();
+    await expect(croissant(page)).toHaveCount(0);
+
+    const confirm = confirmOf(step)!.callback_data;
+    const done = textOf(await tap(request, confirm));
+    expect(done).toContain('Farina per croissant 10kg');
+    expect(done).toContain('Ricevimento: parziale');
+    expect(done).toContain('Righe ancora aperte (1)');
+
+    // Sul sito: il prodotto nuovo con 40 kg; «Farina 00» non ha ricevuto nulla da questo documento.
+    await page.reload();
+    await expect(croissant(page)).toContainText(/40\s*kg/);
+    expect((await farina00(page).first().innerText()).replace(/\s+/g, ' ')).toBe(farinaBefore);
+    await snap(page, 'T9-magazzino-prodotto-nuovo-40kg');
+
+    // Lo stesso lavoro nella pagina del ricevimento: documento, provenienza e riga rimasta aperta.
+    await page.goto('/receipts?tab=open');
+    await page.locator('a[href^="/receipts/"]', { hasText: 'DDT 7790' }).first().click();
+    await page.waitForURL(/\/receipts\/[0-9a-f-]{36}/);
+    // Una riga aperta contiene anche il menu dei prodotti: le righe si riconoscono da ciò che riporta il documento.
+    const row = (documented: string) => page.locator('li[id^="receipt-line-"]').filter({ has: page.getByTestId('receipt-line-document').filter({ hasText: documented }) });
+    const flour = row('Sul DDT: 40 kg');
+    await expect(flour).toHaveCount(1);
+    await expect(flour).toContainText('Farina per croissant 10kg');
+    await expect(flour.getByTestId('receipt-line-document')).toContainText('ricevuto come da DDT');
+    await expect(flour.getByTestId('receipt-line-open')).toHaveCount(0);
+    const vanilla = row('Sul DDT: 1 CFZ');
+    await expect(vanilla).toHaveCount(1);
+    await expect(vanilla).toContainText('PASTA VANIGLIA BARATTOLO 250GR');
+    await expect(vanilla.getByTestId('receipt-line-document')).not.toContainText('ricevuto');
+    await expect(vanilla.getByTestId('receipt-line-open')).toContainText('Da collegare.');
+    await expect(vanilla.getByTestId('receipt-line-open')).toContainText('unità «CFZ» non convertibile');
+    await snap(page, 'T9-ricevimento-documento-e-riga-aperta');
+
+    // Secondo tap: la ricevuta di allora, nessun secondo carico né un secondo prodotto.
+    expect(textOf(await tap(request, confirm))).toContain('Già fatto, non lo ripeto');
+    await page.goto('/inventory?vista=tutti');
+    await expect(croissant(page)).toHaveCount(1);
+    await expect(croissant(page)).toContainText(/40\s*kg/);
+    expect(mimo.calls).toBe(readings + 1);
+  });
 });

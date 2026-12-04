@@ -33,6 +33,8 @@ import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, lo
 import { FORBIDDEN_REPLY, previewWrite, runRead, userMessage, type Prepared } from './registry';
 import { HELP, IGNORED_REASON, UNLINKED, optionsMessage, parseButtonId, proposalMessage, summaryText, text } from './render';
 import * as repo from './repository';
+import { amendReceiving } from './receiving-amend';
+import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchReceiving, receivingRows } from './handlers/receiving';
 import { findMentions } from './resolve';
 import { runAsMember } from './session';
 import { isInterrupted, recoverProposal, refusal, settleProposal, type StoredPayload } from './settle';
@@ -377,9 +379,27 @@ async function onText(turn: Turn, body: string): Promise<void> {
     return;
   }
 
+  // Rettifica a un riepilogo di merce arrivata («del burro ne sono arrivati 8 kg», «riga 3: 8 kg»,
+  // «la riga 2 è Farina 00»): cambia SOLO quella riga della stessa bozza; la conferma resta il pulsante.
+  if (await amendOpenReceiving(turn, open, body)) return;
+
   // Risposta breve: vale solo per la proposta che aspetta un dato.
   const waiting = open.find((p) => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
   if (waiting && await answer(turn, waiting, body)) return;
+
+  // L'etichetta di un'opzione scritta per intero («Merce arrivata», «Apri ricevimento») è quella scelta.
+  const asked = open.find((p) => p.kind === 'choice');
+  const labels = (asked?.pending as StoredPending | null)?.options ?? [];
+  const exact = labels.filter((o) => fold(o.label) === fold(body.trim()));
+  if (asked && exact.length === 1) { await takeChoice(turn, asked, exact[0]); return; }
+
+  // «È arrivato tutto come da DDT»: la merce del documento, non il residuo di un ordine. Vale per
+  // l'opzione già offerta o per l'ultimo DDT letto in questa chat: la foto non va rimandata.
+  if (DOCUMENT_ARRIVAL.test(bare) && await arrivalFromDocument(turn, open, asked ?? null, labels, body)) return;
+  // Menu di un DDT aperto: poche parole che nominano UNA sua opzione («apri il ricevimento», «aggiungi i
+  // prodotti al catalogo») scelgono quella, prima che l'interprete le legga come una richiesta sugli ordini.
+  const named = asked && labels.some((o) => o.draft?.actionId === RECEIVE_ACTION) ? typedOption(body, labels) : -1;
+  if (asked && named >= 0) { await takeChoice(turn, asked, labels[named]); return; }
 
   if (looksLikeRecipe(body) && body.split('\n').length >= 3) { await onRecipes(turn, body, null); return; }
 
@@ -405,6 +425,70 @@ async function onText(turn: Turn, body: string): Promise<void> {
 }
 
 const LATE_CAPTION_MS = 3 * 60_000;
+/** Un arrivo riferito al DOCUMENTO («come da DDT», «tutto come in bolla»). */
+const DOCUMENT_ARRIVAL = /^(?=.*\b(?:ddt|d d t|bolla|documento)\b)(?=.*\b(?:arrivat\w*|ricevut\w*|consegnat\w*|caric\w*)\b)/u;
+const RECENT_DOCUMENT_MS = 12 * 60 * 60_000;
+
+const draftOf = (proposal: repo.ProposalRow): Draft | null =>
+  (proposal.payload as unknown as StoredPayload).draft ?? (proposal.pending as StoredPending | null)?.draft ?? null;
+
+/** true = il messaggio era una rettifica alla bozza di merce arrivata aperta, ed è stata applicata (o chiarita). */
+async function amendOpenReceiving(turn: Turn, open: repo.ProposalRow[], body: string): Promise<boolean> {
+  const proposal = open.find((p) => isReceivingAction(draftOf(p)?.actionId));
+  const draft = proposal ? draftOf(proposal) : null;
+  if (!proposal || !draft) return false;
+  const rows = receivingRows(draft.payload, turn.catalog);
+  const amend = amendReceiving(body, rows, turn.catalog.ingredients);
+  if (!amend) return false;
+  if (amend.kind === 'ambiguous') {
+    turn.out.push(text(
+      'Più righe del DDT corrispondono a quello che hai scritto:',
+      ...amend.rows.slice(0, 6).map((i) => `${i + 1}. ${rows[i].description}`),
+      `Dimmi quale con il numero della riga, ad esempio «riga ${amend.rows[0] + 1}: 8 kg». Non ho cambiato nulla.`,
+    ));
+    return true;
+  }
+  const patched = patchReceiving(draft.payload, amend.patches);
+  if (!patched) return false;
+  const stored = proposal.payload as unknown as StoredPayload;
+  const changed = amend.patches.map((p) => `riga ${p.index + 1}`).join(', ');
+  const notes = [...(stored.notes ?? []).filter((n) => !n.startsWith('Corretto:')), `Corretto: ${changed}. Il resto è com'era.`];
+  if (proposal.kind === 'write') {
+    // Stessa proposta, revisione nuova: i pulsanti del riepilogo precedente smettono di valere.
+    await propose(turn, { actionId: draft.actionId, payload: patched }, null, notes, proposal.source_event_id, proposal);
+  } else {
+    await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+    await propose(turn, { actionId: draft.actionId, payload: patched }, null, notes, proposal.source_event_id, null);
+  }
+  return true;
+}
+
+/** «È arrivato tutto come da DDT» senza foto in questo messaggio. true = servito. */
+async function arrivalFromDocument(turn: Turn, open: repo.ProposalRow[], choice: repo.ProposalRow | null, options: readonly StoredOption[], body: string): Promise<boolean> {
+  const offered = options.find((o) => o.draft?.actionId === RECEIVE_ACTION);
+  if (choice && offered) { await takeChoice(turn, choice, offered); return true; }
+  // Una bozza di merce arrivata è già aperta: si ripresenta quella (stato riletto), non ne nasce una seconda.
+  const current = open.find((p) => draftOf(p)?.actionId === RECEIVE_ACTION);
+  if (current) {
+    const stored = current.payload as unknown as StoredPayload;
+    const draft = draftOf(current)!;
+    if (current.kind === 'write') await propose(turn, draft, null, stored.notes ?? [], current.source_event_id, current);
+    else {
+      await repo.transitionProposal(current.id, { status: 'open', revision: current.revision }, { status: 'superseded' });
+      await propose(turn, draft, null, stored.notes ?? [], current.source_event_id, null);
+    }
+    return true;
+  }
+  const recent = await repo.listReadMedia(turn.link.id, new Date(turn.now.getTime() - RECENT_DOCUMENT_MS).toISOString());
+  for (const event of recent) {
+    const transcript = event.transcript as unknown as StoredTranscript | null;
+    if (!transcript || typeof transcript.text !== 'string' || !looksLikeDocument(transcript.text)) continue;
+    if (readDocument(transcript.text, transcript.issues ?? [], turn.catalog).documentType !== 'delivery_note') continue;
+    await onMedia(turn, body, transcript, event.id);
+    return true;
+  }
+  return false;
+}
 
 /**
  * Indice dell'UNICA opzione nominata da una risposta scritta, altrimenti -1. Vale una parola
@@ -617,12 +701,27 @@ function answerPayload(pending: StoredPending, reply: string, turn: Turn): Recor
       return payload;
     }
     case 'payload.line_quantity': {
-      const lines = payload.lines as { quantity: number | null; unit: UnitOfMeasure | null; doubt?: string | null; check?: unknown }[] | undefined;
+      const lines = payload.lines as { quantity: number | null; unit: UnitOfMeasure | null; doubt?: string | null; check?: unknown; skip?: boolean; received?: { quantity: number; unit: UnitOfMeasure | null } | null }[] | undefined;
       const line = lines?.[pending.index ?? -1];
+      // «Lascia aperta» vale solo dove è stata offerta: la riga resta nel ricevimento senza quantità, con il motivo.
+      if (line && fold(reply.trim()) === fold(LEAVE_OPEN) && pending.options?.some((o) => fold(o.value ?? o.label) === fold(LEAVE_OPEN))) {
+        line.skip = true;
+        return payload;
+      }
       const [quantity] = findQuantities(tokens, new Set());
       if (!line || !quantity || quantity.unitHole || !(quantity.amount > 0)) return null;
       // La risposta chiude il dubbio su questa riga: la quantità ora è quella detta da chi ha il foglio.
       const settled = () => { delete line.doubt; delete line.check; return payload; };
+      // Merce arrivata: se ciò che il documento riporta è già chiaro, la risposta dice quanto è ARRIVATO
+      // (una quantità detta), e ciò che il documento riporta resta com'è.
+      if (isReceivingAction(pending.draft?.actionId) && line.quantity !== null && line.unit !== null && line.doubt !== 'arithmetic' && line.doubt !== 'cut') {
+        const only = tokens.filter((t) => t.kind !== 'punct').length === quantity.end - quantity.start;
+        if (quantity.unit?.kind === 'stock') { line.received = { quantity: quantity.amount, unit: quantity.unit.unit! }; delete line.skip; return payload; }
+        if (quantity.unit || !only) return null;
+        line.received = { quantity: quantity.amount, unit: null };
+        delete line.skip;
+        return payload;
+      }
       if (quantity.unit?.kind === 'stock') {
         line.quantity = quantity.amount;
         line.unit = quantity.unit.unit!;
@@ -800,7 +899,9 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
       if (!bumped) { turn.out.push(statusReply(turn, await repo.getProposal(proposal.id))); return; }
       turn.out.push(text(stored.frame
         ? 'Dimmi solo cosa cambiare, ad esempio «le brioche sono 60» oppure «venerdì». Il resto lo tengo com\'è.'
-        : 'Dimmi cosa cambiare: il fornitore (uno già presente) o la data del documento. Per le righe rimandami la foto.'));
+        : isReceivingAction(stored.draft?.actionId)
+          ? 'Dimmi cosa cambiare, una riga alla volta: «riga 3: 8 kg», «del burro ne sono arrivati 8 kg», «il lievito non è arrivato», «la riga 2 è Farina 00», «la riga 2 è un prodotto nuovo». Oppure il fornitore (uno già presente) o la data. Il resto lo tengo com\'è.'
+          : 'Dimmi cosa cambiare: il fornitore (uno già presente) o la data del documento. Per le righe rimandami la foto.'));
       return;
     }
     case 'choice': {
@@ -913,6 +1014,7 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
       mode, documentType: reading.documentType, supplierId: reading.supplierId, supplierSaid: reading.supplierSaid, number: reading.number, date: reading.date,
       ...(reading.numberOpen ? { numberOpen: true } : {}),
       lines: reading.lines.map((l) => ({
+        ...(l.code ? { code: l.code.slice(0, 100) } : {}),
         description: l.description.slice(0, 300), quantity: l.quantity, unit: l.unit, ingredientProductId: l.ingredientProductId,
         ...(l.unitSaid ? { unitSaid: l.unitSaid.slice(0, 20) } : {}), ...(l.doubt ? { doubt: l.doubt } : {}), ...(l.check ? { check: l.check } : {}),
         // Quantità, prezzo netto e importo stampati: servono a salvare il prezzo solo se i conti tornano.
@@ -925,13 +1027,32 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
       ...(reading.numberOpen ? { numberOpen: true } : {}),
       lots: reading.lines.map((l) => ({ ingredientProductId: l.ingredientProductId, name: l.description.slice(0, 300), lotNumber: l.lotNumber, unreadable: l.lotUnreadable })),
     });
+    // Merce arrivata / solo catalogo (094): le righe portano il codice articolo e la lettura originale.
+    const arrivalPayload = () => ({
+      supplierId: reading.supplierId, supplierSaid: reading.supplierSaid, number: reading.number, date: reading.date,
+      ...(reading.numberOpen ? { numberOpen: true } : {}), orderId: null,
+      lines: reading.lines.map((l) => ({
+        code: l.code ? l.code.slice(0, 100) : null, description: l.description.slice(0, 300), quantity: l.quantity, unit: l.unit,
+        ...(l.unitSaid ? { unitSaid: l.unitSaid.slice(0, 20) } : {}), ...(l.doubt ? { doubt: l.doubt } : {}), ...(l.check ? { check: l.check } : {}),
+        read: { quantity: l.quantity, unit: l.unit },
+      })),
+    });
+    const arrival: Draft = { actionId: RECEIVE_ACTION, payload: arrivalPayload() };
+    const toCatalog: Draft = { actionId: CATALOG_ACTION, payload: arrivalPayload() };
+    const isDdt = reading.documentType === 'delivery_note';
     const archive: Draft = { actionId: 'documents.archive_source', payload: docPayload('archive') };
     const compare: Draft = { actionId: 'documents.archive_source', payload: docPayload('compare') };
     const receipt: Draft = { actionId: 'receipts.open_from_document', payload: receiptPayload() };
     if (reading.lines.some((l) => l.handwritten)) notes.push('Sul foglio ci sono annotazioni a penna: uso i dati stampati, le annotazioni non li sostituiscono.');
+    // «Aggiungi i prodotti al catalogo»: solo catalogo, nessun carico. Prima di «archivia» («metti…»).
+    if (isDdt && reading.lines.length > 0 && /\b(?:aggiung\w*|crea\w*|inserisc\w*|metti\w*)\b.*\b(?:catalogo|prodott\w*|ingredient\w*)\b/u.test(bare)) return propose(turn, toCatalog, null, notes, eventId, null);
     if (/\b(?:archivi\w*|conserv\w*|salva\w*|metti\w* via|tieni\w*)\b/u.test(bare)) return propose(turn, archive, null, notes, eventId, null);
     if (/\b(?:confront\w*|controll\w*|verific\w*)\b/u.test(bare)) return propose(turn, compare, null, notes, eventId, null);
-    if (/\b(?:ricev\w*|arriv\w*|apri\w*|caric\w*)\b/u.test(bare) && reading.documentType === 'delivery_note') return propose(turn, receipt, null, notes, eventId, null);
+    // «Apri il ricevimento»: lo apre e basta. «È arrivato / ricevuto / carica»: la merce del documento,
+    // con le sue quantità, dopo UNA conferma. Senza righe lette resta solo l'apertura.
+    if (isDdt && (/\bapri\w*\b/u.test(bare) || (reading.lines.length === 0 && /\b(?:ricev\w*|arriv\w*|caric\w*)\b/u.test(bare)))) return propose(turn, receipt, null, notes, eventId, null);
+    if (isDdt && /\b(?:ricev\w*|arriv\w*|caric\w*|consegnat\w*)\b/u.test(bare)) return propose(turn, arrival, null, notes, eventId, null);
+    if (!isDdt && /\b(?:ricev\w*|arriv\w*|caric\w*)\b/u.test(bare)) notes.push('Una fattura non carica merce: l\'arrivo si registra dal DDT o dal ricevimento.');
     // Senza didascalia la stessa foto può voler dire cose diverse: un solo messaggio dice che cosa è
     // stato riconosciuto (dai campi estratti, non da un pezzo di trascrizione) e fa scegliere l'operazione.
     const summary = documentSummary(reading, docSupplier);
@@ -953,8 +1074,12 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
     }
     const options: StoredOption[] = reading.documentType === 'invoice'
       ? [{ label: 'Archivia fattura', draft: archive }, { label: 'Confronta ordine', draft: compare }]
-      : [{ label: 'Archivia DDT', draft: archive }, { label: 'Apri ricevimento', draft: receipt }, { label: 'Confronta ordine', draft: compare }];
-    const question = [...summary, 'Cosa vuoi fare?'].join('\n');
+      // Tre pulsanti (il limite del canale); le altre due operazioni si scelgono scrivendole.
+      : [{ label: 'Merce arrivata', draft: arrival }, { label: 'Archivia DDT', draft: archive }, { label: 'Confronta ordine', draft: compare },
+        { label: 'Apri ricevimento', draft: receipt }, { label: 'Aggiungi prodotti', draft: toCatalog }];
+    const question = [...summary, isDdt
+      ? 'Cosa vuoi fare? Puoi anche scrivermi «apri ricevimento» o «aggiungi i prodotti».'
+      : 'Cosa vuoi fare?'].join('\n');
     const proposal = await repo.insertProposal({
       organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'choice', actionId: 'documents.archive_source',
       payload: { draft: null, frame: null, notes } satisfies StoredPayload, summary: question,

@@ -93,3 +93,41 @@ describe('suggestProducts (override manuale)', () => {
     expect(suggestProducts(CATALOG, '')).toHaveLength(0);
   });
 });
+
+// DDT → catalogo (4 dicembre 2026): un codice o un nome uguale non basta a dire che è lo stesso
+// prodotto. Sul codice di prima queste prove falliscono: lo SKU valeva su tutto il catalogo e il
+// nome identico vinceva anche con un codice diverso o con due ingredienti omonimi.
+describe('matchProduct — codice e nome non collegano da soli', () => {
+  const BY_SUPPLIER: (CatalogProductRef & { supplierId: string | null })[] = [
+    { id: 'p-farina-a', name: 'Farina 00', sku: 'F00', barcode: null, unit: 'kg', supplierId: 's-a' },
+    { id: 'p-semola-b', name: 'Semola', sku: 'F00', barcode: null, unit: 'kg', supplierId: 's-b' },
+    { id: 'p-burro', name: 'Burro', sku: 'BUR-1', barcode: null, unit: 'kg', supplierId: 's-a' },
+  ];
+  const auto = (m: ReturnType<typeof matchProduct>) => Boolean(m && m.confidence >= AUTO_MATCH_THRESHOLD);
+
+  it('lo stesso codice articolo di DUE fornitori non è un collegamento automatico senza sapere il fornitore', () => {
+    expect(auto(matchProduct(BY_SUPPLIER, { sku: 'F00' }))).toBe(false);
+  });
+
+  it('con il fornitore del documento il codice vale solo fra i SUOI prodotti', () => {
+    const m = matchProduct(BY_SUPPLIER, { sku: 'F00', supplierId: 's-b' } as Parameters<typeof matchProduct>[1]);
+    expect(m?.product.id).toBe('p-semola-b');
+    expect(auto(m)).toBe(true);
+    // Il codice di un prodotto di un ALTRO fornitore non collega la riga.
+    expect(auto(matchProduct(BY_SUPPLIER, { sku: 'BUR-1', supplierId: 's-b' } as Parameters<typeof matchProduct>[1]))).toBe(false);
+  });
+
+  it('nome identico ma codice articolo diverso: resta un suggerimento', () => {
+    const m = matchProduct(BY_SUPPLIER, { sku: 'BUR-9', name: 'Burro' });
+    expect(m?.product.id).toBe('p-burro');
+    expect(auto(m)).toBe(false);
+  });
+
+  it('due ingredienti con lo stesso nome: nessuno dei due è scelto in automatico', () => {
+    const twins: CatalogProductRef[] = [
+      { id: 'p-1', name: 'Lievito', sku: null, barcode: null, unit: 'kg' },
+      { id: 'p-2', name: 'lievito', sku: null, barcode: null, unit: 'pz' },
+    ];
+    expect(auto(matchProduct(twins, { name: 'Lievito' }))).toBe(false);
+  });
+});

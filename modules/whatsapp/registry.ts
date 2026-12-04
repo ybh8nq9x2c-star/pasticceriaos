@@ -5,7 +5,9 @@
 //
 // Non esistono (e non devono esistere) voci per:
 //   • fornitori: creare, modificare, disattivare, collegare — neppure
-//     indirettamente (import DDT, «crea prodotto dalla riga», ordini);
+//     indirettamente (import DDT, «crea prodotto dalla riga», ordini). Dal 094 un
+//     DDT può far nascere PRODOTTI a catalogo, mai un fornitore: se il fornitore
+//     del documento non è in anagrafica il lavoro resta in attesa;
 //   • impostazioni: ruoli e permessi, dati dell'organizzazione, integrazioni,
 //     credenziali, POS, notifiche, soglie minime, listini, settimana tipo,
 //     collegamento WhatsApp stesso.
@@ -21,6 +23,7 @@ import * as production from './handlers/production';
 import * as orders from './handlers/orders';
 import { placeShared } from './handlers/shared-orders';
 import * as receipts from './handlers/receipts';
+import * as receiving from './handlers/receiving';
 import * as documents from './handlers/documents';
 import * as inventory from './handlers/inventory';
 import * as counter from './handlers/counter';
@@ -33,6 +36,8 @@ const LIST: Action[] = [
   production.planView, production.requirements, production.planSet, production.quickProduce, production.planComplete, production.applyTemplate,
   orders.status, orders.draftCreate, orders.send, orders.cancel, placeShared,
   receipts.query, receipts.record, receipts.recordWithoutOrder, receipts.receiveAll, receipts.open, receipts.openFromDocument,
+  // 094: DDT → catalogo → ricevimento. Prodotti nuovi solo per un fornitore GIÀ in anagrafica.
+  receiving.receiveDocument, receiving.addFromDocument,
   documents.query, documents.archiveSource, documents.archiveExisting, documents.match, documents.resolveAnomaly, documents.applyPrices,
   inventory.stock, inventory.lowStock, inventory.expiring, inventory.count, inventory.waste,
   counter.remaining, counter.wasteFinished, counter.close, counter.sale, counter.today,

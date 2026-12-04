@@ -14,6 +14,9 @@ import { documentCause } from '@/modules/documents/cause';
 import type { AnomalyType, UnitOfMeasure } from '@/lib/database.types';
 import { derivedUnitPrice, formatPriceAmount } from '@/lib/price-format';
 import * as ordering from '@/modules/ordering/service';
+import { loadReceivingState, resolveItemLinks, setItemLink } from '@/modules/goods-receipts/document-receiving';
+import { itemKey, proposeLink } from '@/modules/goods-receipts/item-links';
+import { chooseLinks, lineHead, type UndecidedLink } from './link-choice';
 import { fold, formatDate, formatQty, ofDate } from '../language';
 import { readDocument, sourceCoverage } from '../reading';
 import { reasonOf } from '../errors';
@@ -60,6 +63,10 @@ export const query: ReadAction<{ documentType?: 'invoice' | 'delivery_note' | nu
 
 // ── Archiviare (o confrontare) la foto / il PDF appena ricevuto ─────────────
 const docLine = z.object({
+  // Codice articolo del fornitore, com'è stampato (094): serve a ritrovare il collegamento verificato.
+  code: z.string().max(100).nullable().optional(),
+  // Confronto con l'ordine: collegamento SCELTO per la riga (un ingrediente, oppure nessuno dei candidati).
+  link: z.union([z.object({ kind: z.literal('existing'), productId: uuid }).strict(), z.object({ kind: z.literal('none') }).strict()]).nullable().optional(),
   description: z.string().min(1).max(300), quantity: z.number().positive().nullable(), unit: unit.nullable(), ingredientProductId: uuid.nullable(),
   // Solo per la domanda sul campo aperto: l'unità com'è scritta (CFZ, CT…) e perché la riga non è completa.
   unitSaid: z.string().max(20).nullable().optional(),
@@ -69,9 +76,58 @@ const docLine = z.object({
   // Quantità, prezzo netto e importo STAMPATI sulla riga (solo DDT a colonne con i prezzi): il prezzo si salva se i conti tornano.
   printed: z.object({ quantity: z.number().positive(), net: z.number().positive(), amount: z.number().positive() }).strict().nullable().optional(),
 }).strict();
-/** Quantità e unità lette, ma da confermare: i numeri della riga non tornano, o la lettura segnala un taglio su quella riga. */
-const toConfirm = (line: z.infer<typeof docLine>) => line.doubt === 'arithmetic' || line.doubt === 'cut';
 const euro = (value: number) => value.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Riga di un documento come la porta una proposta: ciò che serve a chiedere quantità e unità. */
+export interface AskableLine {
+  description: string; quantity: number | null; unit: string | null; unitSaid?: string | null;
+  doubt?: string | null; check?: { expected: number; amount: number; implied: number | null } | null;
+}
+/** Quantità e unità lette, ma da confermare: i numeri della riga non tornano, o la lettura segnala un taglio su quella riga. */
+export const toConfirm = (line: AskableLine) => line.doubt === 'arithmetic' || line.doubt === 'cut';
+
+/**
+ * La domanda MIRATA sulla riga `open`: quantità non letta, unità non convertibile, numeri che non
+ * tornano o taglio sulla riga. La usano l'archiviazione e la merce arrivata: stessa domanda, stessa
+ * risposta (`line_quantity`). `extra` aggiunge una via d'uscita dichiarata (es. «Lascia aperta»).
+ */
+export function askLineQuantity(lines: readonly AskableLine[], open: number, extra?: { label: string; value: string }): Extract<PreviewResult<never>, { kind: 'ask' }> {
+  const more = extra ? [extra] : [];
+  const tail = extra ? ` Oppure tocca «${extra.label}».` : '';
+  const line = lines[open];
+  if (line.quantity !== null && line.unit !== null && toConfirm(line)) {
+    // La quantità si legge, ma non si usa in silenzio: sceglie chi ha il foglio davanti.
+    const read = `${formatQty(line.quantity)} ${line.unit}`;
+    const rest = lines.length > 1 ? ' Le altre righe non cambiano.' : '';
+    const head = `Riga ${open + 1} «${line.description}»: `;
+    if (line.doubt === 'cut') {
+      return {
+        kind: 'ask', field: 'line_quantity', index: open,
+        question: `${head}la lettura segnala che in questo punto la foto potrebbe tagliare il foglio. Leggo ${read}: tocca il pulsante se è giusto, oppure scrivimi la quantità che vedi sul foglio.${rest}${tail}`,
+        options: [{ label: read, value: read }, ...more],
+      };
+    }
+    const implied = line.check?.implied ? `${formatQty(line.check.implied)} ${line.unit}` : null;
+    const sums = line.check ? ` con il prezzo e lo sconto letti l'importo sarebbe ${euro(line.check.expected)} €, sul documento è ${euro(line.check.amount)} €.` : ' quantità, prezzo e importo letti non tornano fra loro.';
+    return {
+      kind: 'ask', field: 'line_quantity', index: open,
+      question: `${head}leggo ${read}, ma${sums} ${implied ? `Con ${implied} i conti tornano. Guarda il foglio: quale quantità registro?` : 'Uno di questi numeri è letto male. Guarda il foglio: tocca il pulsante se la quantità è giusta, oppure scrivimi quella che vedi.'}${rest}${tail}`,
+      options: [{ label: read, value: read }, ...(implied ? [{ label: implied, value: implied }] : []), ...more],
+    };
+  }
+  const others = lines.length === 2 ? ' L\'altra riga la tengo com\'è.' : lines.length > 2 ? ` Le altre ${lines.length - 1} righe le tengo come sono.` : '';
+  const head = `Riga ${open + 1} «${line.description}»: `;
+  const withUnit = 'Scrivimela con l\'unità (es. «5 kg»).';
+  const question = line.quantity !== null
+    // Quantità letta, unità no: una confezione non diventa pezzi o chili senza sapere quanto contiene.
+    ? `${head}sul documento leggo ${formatQty(line.quantity)}${line.unitSaid ? ` ${line.unitSaid}` : ''}, ${line.unitSaid ? 'un\'unità che non converto da solo' : 'senza un\'unità'}. Scrivimi la quantità da registrare con la sua unità (es. «5 kg» o «6 pz»).`
+    : line.doubt === 'alignment' || line.doubt === 'unrecognized'
+      ? `${head}non sono riuscito ad associare con certezza le celle alle colonne, quindi non scelgo io la quantità. ${withUnit}`
+      : line.unit
+        ? `${head}la quantità ${line.doubt === 'covered' ? 'è coperta nella foto' : line.doubt === 'empty' ? 'non è scritta' : 'non si legge'}, l'unità sì (${line.unit}). Scrivimi solo il numero, ad esempio «5».`
+        : `${head}la quantità ${line.doubt === 'covered' ? 'è coperta nella foto' : line.doubt === 'empty' ? 'non è scritta' : 'non si legge'}. ${withUnit}`;
+  return { kind: 'ask', field: 'line_quantity', index: open, question: `${question}${others}${tail}`, ...(extra ? { options: more } : {}) };
+}
+
 const sourceSchema = z.object({
   mode: z.enum(['archive', 'compare']),
   documentType: z.enum(['delivery_note', 'invoice']),
@@ -85,8 +141,11 @@ const sourceSchema = z.object({
   sameAs: z.enum(['correction', 'distinct']).nullable().optional(),
   // Totale stampato sul documento, se letto per intero.
   total: z.number().positive().nullable().optional(),
+  // «Scelgo riga per riga»: i collegamenti incerti si chiedono uno alla volta (solo nel confronto).
+  links: z.enum(['each']).nullable().optional(),
 }).strict();
 type SourcePayload = z.infer<typeof sourceSchema>;
+type SourceLink = SourcePayload['lines'][number]['link'];
 interface SourceResolved {
   mode: 'archive' | 'compare'; documentType: 'delivery_note' | 'invoice'; supplierId: string; supplierName: string;
   number: string | null; date: string; orderId: string | null;
@@ -94,6 +153,8 @@ interface SourceResolved {
   lines: { description: string; quantity: number; unit: string; ingredientProductId: string | null; unitPrice: number | null }[];
   /** Totale del documento: solo se coincide con la somma degli importi stampati sulle righe. */
   totalAmount: number | null;
+  /** Collegamenti scelti nel confronto: si salvano come verificati per il fornitore (094). */
+  linkChoices?: { itemKey: string; itemCode: string | null; itemDescription: string; productId: string }[];
 }
 
 /**
@@ -165,41 +226,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
       };
     }
     const open = payload.lines.findIndex((l) => l.quantity === null || l.unit === null || toConfirm(l));
-    if (open >= 0) {
-      const line = payload.lines[open];
-      if (line.quantity !== null && line.unit !== null && toConfirm(line)) {
-        // La quantità si legge, ma non si usa in silenzio: sceglie chi ha il foglio davanti.
-        const read = `${formatQty(line.quantity)} ${line.unit}`;
-        const rest = payload.lines.length > 1 ? ' Le altre righe non cambiano.' : '';
-        const head = `Riga ${open + 1} «${line.description}»: `;
-        if (line.doubt === 'cut') {
-          return {
-            kind: 'ask', field: 'line_quantity', index: open,
-            question: `${head}la lettura segnala che in questo punto la foto potrebbe tagliare il foglio. Leggo ${read}: tocca il pulsante se è giusto, oppure scrivimi la quantità che vedi sul foglio.${rest}`,
-            options: [{ label: read, value: read }],
-          };
-        }
-        const implied = line.check?.implied ? `${formatQty(line.check.implied)} ${line.unit}` : null;
-        const sums = line.check ? ` con il prezzo e lo sconto letti l'importo sarebbe ${euro(line.check.expected)} €, sul documento è ${euro(line.check.amount)} €.` : ' quantità, prezzo e importo letti non tornano fra loro.';
-        return {
-          kind: 'ask', field: 'line_quantity', index: open,
-          question: `${head}leggo ${read}, ma${sums} ${implied ? `Con ${implied} i conti tornano. Guarda il foglio: quale quantità registro?` : 'Uno di questi numeri è letto male. Guarda il foglio: tocca il pulsante se la quantità è giusta, oppure scrivimi quella che vedi.'}${rest}`,
-          options: [{ label: read, value: read }, ...(implied ? [{ label: implied, value: implied }] : [])],
-        };
-      }
-      const others = payload.lines.length === 2 ? ' L\'altra riga la tengo com\'è.' : payload.lines.length > 2 ? ` Le altre ${payload.lines.length - 1} righe le tengo come sono.` : '';
-      const head = `Riga ${open + 1} «${line.description}»: `;
-      const withUnit = 'Scrivimela con l\'unità (es. «5 kg»).';
-      const question = line.quantity !== null
-        // Quantità letta, unità no: una confezione non diventa pezzi o chili senza sapere quanto contiene.
-        ? `${head}sul documento leggo ${formatQty(line.quantity)}${line.unitSaid ? ` ${line.unitSaid}` : ''}, ${line.unitSaid ? 'un\'unità che non converto da solo' : 'senza un\'unità'}. Scrivimi la quantità da registrare con la sua unità (es. «5 kg» o «6 pz»).`
-        : line.doubt === 'alignment' || line.doubt === 'unrecognized'
-          ? `${head}non sono riuscito ad associare con certezza le celle alle colonne, quindi non scelgo io la quantità. ${withUnit}`
-          : line.unit
-            ? `${head}la quantità ${line.doubt === 'covered' ? 'è coperta nella foto' : line.doubt === 'empty' ? 'non è scritta' : 'non si legge'}, l'unità sì (${line.unit}). Scrivimi solo il numero, ad esempio «5».`
-            : `${head}la quantità ${line.doubt === 'covered' ? 'è coperta nella foto' : line.doubt === 'empty' ? 'non è scritta' : 'non si legge'}. ${withUnit}`;
-      return { kind: 'ask', field: 'line_quantity', index: open, question: `${question}${others}` };
-    }
+    if (open >= 0) return askLineQuantity(payload.lines, open);
     if (!payload.date) return { kind: 'ask', field: 'date', question: `Non leggo la data del ${kind}. Che data porta?` };
     if (payload.numberOpen && !payload.number) {
       return {
@@ -242,17 +269,66 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
       }
     }
 
+    // Collegamenti (094): solo quelli certi (già verificato per il fornitore, stesso codice, nome identico
+    // e unico). Una somiglianza non collega: in archivio la riga resta testo; nel confronto con l'ordine,
+    // dove il collegamento decide l'esito, si CHIEDE (candidati e motivo), e la scelta resta nella bozza.
+    // Confronto: gli ordini possibili e i loro prodotti vengono prima dei collegamenti. Un collegamento
+    // incerto si chiede solo se porta a un prodotto ORDINATO: per le altre righe non cambierebbe l'esito.
+    let candidates: Awaited<ReturnType<typeof ordering.listOrders>> = [];
+    let detailed: Awaited<ReturnType<typeof ordering.getOrder>>[] = [];
+    if (payload.mode === 'compare') {
+      candidates = (await ordering.listOrders()).filter((o) => o.supplierId === supplier.id && ['sent', 'confirmed', 'partial', 'received'].includes(o.status) && (!payload.orderId || o.id === payload.orderId));
+      if (candidates.length === 0) return blocked(`Non trovo un ordine inviato a ${supplier.name} con cui confrontare questo ${kind}. Posso archiviarlo: rimandami la foto scrivendo «archivia».`);
+      detailed = await Promise.all(candidates.slice(0, 12).map((o) => ordering.getOrder(o.id)));
+    }
+    const ordered = new Set(detailed.flatMap((d) => d.lineItems.map((li) => li.ingredientProductId)));
+    const items = payload.lines.map((l) => ({ code: l.code ?? null, description: l.description, unit: l.unit as UnitOfMeasure | null }));
+    let linkedIds: (string | null)[];
+    const linkChoices: NonNullable<SourceResolved['linkChoices']> = [];
+    const chosenLines: string[] = [];
+    if (payload.mode === 'compare') {
+      const known = await loadReceivingState({ supplierId: supplier.id, number: null, date: null });
+      const undecided: UndecidedLink[] = [];
+      linkedIds = payload.lines.map((l, i) => {
+        if (l.link?.kind === 'none') return null;
+        if (l.link?.kind === 'existing') {
+          const chosen = known.products.find((p) => p.id === (l.link as { productId: string }).productId);
+          if (chosen) {
+            const key = itemKey(items[i]);
+            if (key) linkChoices.push({ itemKey: key, itemCode: items[i].code, itemDescription: l.description, productId: chosen.id });
+            chosenLines.push(`${lineHead(i, items[i])} → ${chosen.name}`);
+            return chosen.id;
+          }
+        }
+        const proposal = proposeLink(items[i], supplier.id, known.products, known.links);
+        if (proposal.kind === 'existing') return proposal.product.id;
+        if (proposal.kind === 'ambiguous') {
+          const inOrder = proposal.candidates.filter((c) => ordered.has(c.id));
+          if (inOrder.length > 0) undecided.push({ i, proposal: { ...proposal, candidates: inOrder } });
+        }
+        return null;
+      });
+      if (undecided.length > 0) {
+        return chooseLinks<SourceLink, SourcePayload['lines'][number], SourcePayload>(payload, undecided, {
+          none: { kind: 'none' }, existing: (productId) => ({ kind: 'existing', productId }),
+          noneOne: 'Nessuno di questi', noneAll: 'Nessuno di questi',
+          askOne: () => 'Per confrontarla con l\'ordine devo sapere se è uno di questi ingredienti.',
+          askAll: 'Per confrontarle con l\'ordine devo sapere a quali ingredienti corrispondono. Non collego nulla finché non lo dici tu.',
+        });
+      }
+    } else {
+      linkedIds = await resolveItemLinks(supplier.id, items);
+    }
+    const linkedCount = linkedIds.filter(Boolean).length;
+
     let orderId: string | null = null;
     let orderLine: string[] = [];
     if (payload.mode === 'compare') {
-      const candidates = (await ordering.listOrders()).filter((o) => o.supplierId === supplier.id && ['sent', 'confirmed', 'partial', 'received'].includes(o.status) && (!payload.orderId || o.id === payload.orderId));
-      if (candidates.length === 0) return blocked(`Non trovo un ordine inviato a ${supplier.name} con cui confrontare questo ${kind}. Posso archiviarlo: rimandami la foto scrivendo «archivia».`);
       // Più ordini: restano quelli che contengono almeno un prodotto letto sul documento.
       // Se ne resta più d'uno si chiede, mostrando il CONTENUTO di ciascuno (stessa data ≠ stesso ordine).
       let pool = candidates;
-      const read = new Set((payload.lines as { ingredientProductId: string | null }[]).map((l) => l.ingredientProductId).filter((id): id is string => Boolean(id)));
+      const read = new Set(linkedIds.filter((id): id is string => Boolean(id)));
       if (pool.length > 1 && read.size > 0) {
-        const detailed = await Promise.all(pool.slice(0, 12).map((o) => ordering.getOrder(o.id)));
         const sharing = pool.filter((o) => detailed.find((d) => d.id === o.id)?.lineItems.some((li) => read.has(li.ingredientProductId)));
         if (sharing.length > 0) pool = sharing;
       }
@@ -261,7 +337,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
       orderLine = [`Confronto con l'ordine ${ofDate(pool[0].orderDate, ctx.today)}: ti dico ordinato, ricevuto e documentato.`];
     }
     const priced = pricing(payload);
-    const lines = payload.lines.map((l, i) => ({ description: l.description, quantity: l.quantity as number, unit: l.unit as string, ingredientProductId: l.ingredientProductId, unitPrice: priced.prices[i] }));
+    const lines = payload.lines.map((l, i) => ({ description: l.description, quantity: l.quantity as number, unit: l.unit as string, ingredientProductId: linkedIds[i], unitPrice: priced.prices[i] }));
     const withPrice = priced.prices.filter((p) => p !== null).length;
     const priceLines = withPrice === 0 ? [] : [
       withPrice === lines.length
@@ -281,6 +357,11 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
         `Data documento: ${formatDate(payload.date, ctx.today)} · ${lines.length} rig${lines.length === 1 ? 'a' : 'he'}`,
         ...lines.slice(0, 8).map((l) => `• ${l.description}: ${formatQty(l.quantity)} ${l.unit}`),
         ...(lines.length > 8 ? [`…e altre ${lines.length - 8} righe`] : []),
+        // Ciò che resta solo testo va detto: in archivio quelle righe non hanno un ingrediente.
+        ...(payload.documentType === 'delivery_note' && linkedCount < lines.length
+          ? [`Collegate a un tuo ingrediente: ${linkedCount} ${linkedCount === 1 ? 'riga' : 'righe'} su ${lines.length}. Le altre restano come testo: per creare i prodotti o registrare la merce scrivimi «è arrivato tutto come da DDT».`]
+          : []),
+        ...(chosenLines.length > 0 ? [`Collegate da te (${chosenLines.length}): ${chosenLines.join('; ')}. Salvo ${chosenLines.length === 1 ? 'questo collegamento' : 'questi collegamenti'} per i prossimi documenti di ${supplier.name}.`] : []),
         ...(resume ? [`È già in archivio un'acquisizione rimasta a metà di questo documento: completo quella, senza crearne una seconda.`] : []),
         ...(payload.sameAs === 'correction' ? ['Lo salvo come CORREZIONE del documento già in archivio: nel confronto vale questo.'] : []),
         ...(payload.sameAs === 'distinct' ? ['Lo salvo come documento DISTINTO da quello già in archivio con lo stesso numero.'] : []),
@@ -289,7 +370,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
         ...orderLine,
         `Nessun movimento di magazzino${payload.documentType === 'invoice' ? ' e nessun prezzo aggiornato' : withPrice > 0 ? ' e nessun prezzo del catalogo aggiornato' : ''}: salvo solo il documento.`,
       ],
-      resolved: { mode: payload.mode, documentType: payload.documentType, supplierId: supplier.id, supplierName: supplier.name, number: payload.number, date: payload.date, orderId, sameAs: payload.sameAs ?? null, coverage, lines, totalAmount: priced.totalAmount },
+      resolved: { mode: payload.mode, documentType: payload.documentType, supplierId: supplier.id, supplierName: supplier.name, number: payload.number, date: payload.date, orderId, sameAs: payload.sameAs ?? null, coverage, lines, totalAmount: priced.totalAmount, ...(linkChoices.length > 0 ? { linkChoices } : {}) },
       state: { order: orderId, twin: resume?.id ?? null, twins: twins.length },
     };
   },
@@ -329,9 +410,16 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
       comparison = await documents.matchDocumentToOrder(id, resolved.orderId).catch((err: unknown) => ({ error: reasonOf(err) }));
     }
     const after = await documents.getDocument(id);
+    // Collegamenti scelti: si salvano come verificati per il fornitore. Un errore qui non cambia l'esito del documento.
+    let savedLinks = 0;
+    for (const choice of resolved.linkChoices ?? []) {
+      try { await setItemLink({ supplierId: resolved.supplierId, ...choice }); savedLinks++; } catch { /* dichiarato sotto */ }
+    }
+    const wanted = resolved.linkChoices?.length ?? 0;
     return {
       lines: [
         `${saved}: ${after.lines.length} righe, ${fileLine}.`,
+        ...(wanted > 0 ? [savedLinks === wanted ? `Collegamenti salvati per ${resolved.supplierName}: ${savedLinks}.` : `Collegamenti salvati: ${savedLinks} su ${wanted}. Gli altri li potrai scegliere di nuovo al prossimo documento.`] : []),
         ...pricesSaved(after),
         ...comparisonLines(name, comparison, after.anomalies.filter((a) => !a.resolved), after.documentNumber),
         'Nessun movimento di magazzino.',

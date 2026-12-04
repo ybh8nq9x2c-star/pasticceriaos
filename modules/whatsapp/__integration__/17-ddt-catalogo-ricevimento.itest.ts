@@ -1,0 +1,1042 @@
+// DDT → catalogo → ricevimento (094): prodotti nuovi, collegamenti espliciti e merce arrivata con le
+// quantità del documento, dopo UNA conferma. Motore, registro, servizi, RPC e database veri;
+// trascrittore finto; documenti SINTETICI (vedi __tests__/ddt-columns.fixture.ts). I numeri fra
+// parentesi nei titoli sono gli scenari dell'incarico (§9).
+import { randomUUID } from 'node:crypto';
+import * as http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { telegramUpdateSchema, type TelegramButton, type TelegramClient } from '@/modules/agent-capture/telegram';
+import * as catalog from '@/modules/catalog/service';
+import * as receiving from '@/modules/goods-receipts/document-receiving';
+import { documentKeys, itemKey } from '@/modules/goods-receipts/item-links';
+import * as goodsReceipts from '@/modules/goods-receipts/service';
+import * as ordering from '@/modules/ordering/service';
+import type { OutMessage } from '../meta';
+import { COLUMNS_ISSUES, COLUMNS_ROWS, ddtColumns, type ColumnsDdt } from '../__tests__/ddt-columns.fixture';
+import { confirmFromSite, listMyProposals } from '../site';
+import type { TelegramBenchConfig } from '../telegram';
+import { handleTelegramBenchUpdate } from '../telegram-bench';
+import { addMember, body, buttonsOf, count, createWorld, linkTelegramChat, png, stockOf, titleId, verbId, type Member, type MimoScript, type World } from './world';
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
+/** Tabella essenziale: codice, descrizione, colli, unità, quantità. I colli NON sono la quantità. */
+const HEAD = 'Codice | Descrizione | Colli | U.M. | Quantità';
+const note = (number: string, rows: string[], more: ColumnsDdt = {}): MimoScript =>
+  ({ text: ddtColumns({ number, rows, header: HEAD, total: null, ...more }), issues: [] });
+
+interface Product { id: string; name: string; sku: string | null; unit: string; supplier_id: string | null; unit_price: number | null }
+const productsOf = async (world: World): Promise<Product[]> => {
+  const { data, error } = await world.db.from('ingredient_products').select('id, name, sku, unit, supplier_id, unit_price').eq('organization_id', world.orgId).order('created_at');
+  if (error) throw new Error(error.message);
+  return data as Product[];
+};
+const product = async (world: World, name: string): Promise<Product> => {
+  const found = (await productsOf(world)).filter((p) => p.name === name);
+  if (found.length !== 1) throw new Error(`«${name}»: ${found.length} prodotti a catalogo`);
+  return found[0];
+};
+const stockNamed = async (world: World, name: string) => stockOf(world, (await product(world, name)).id);
+interface Receipt { id: string; status: string; purchase_order_id: string | null; source_document_id: string | null }
+const receiptsOf = async (world: World, number: string): Promise<Receipt[]> => {
+  const { data, error } = await world.db.from('purchase_receipts').select('id, status, purchase_order_id, source_document_id').eq('organization_id', world.orgId).eq('ddt_number', number).order('created_at');
+  if (error) throw new Error(error.message);
+  return data as Receipt[];
+};
+interface Line {
+  id: string; raw_product_name: string; sku: string | null; product_id: string | null; qty_expected: number | null; qty_received: number; qty_posted: number; unit: string;
+  qty_documented: number | null; document_unit: string | null; document_key: string | null; open_reason: string | null; received_basis: string | null; order_line_item_id: string | null;
+}
+const linesOf = async (world: World, receiptId: string): Promise<Line[]> => {
+  const { data, error } = await world.db.from('purchase_receipt_lines')
+    .select('id, raw_product_name, sku, product_id, qty_expected, qty_received, qty_posted, unit, qty_documented, document_unit, document_key, open_reason, received_basis, order_line_item_id')
+    .eq('receipt_id', receiptId).order('sort_order');
+  if (error) throw new Error(error.message);
+  const n = (v: unknown) => (v === null ? null : Number(v));
+  return (data as Line[]).map((l) => ({ ...l, qty_expected: n(l.qty_expected), qty_received: Number(l.qty_received), qty_posted: Number(l.qty_posted), qty_documented: n(l.qty_documented) }));
+};
+const lineOf = (lines: Line[], description: string): Line => {
+  const found = lines.find((l) => l.raw_product_name === description);
+  if (!found) throw new Error(`riga «${description}» assente: ${lines.map((l) => l.raw_product_name).join(' | ')}`);
+  return found;
+};
+const movements = (world: World) => count(world, 'inventory_movements');
+const allReceipts = (world: World) => count(world, 'purchase_receipts');
+const links = (world: World) => count(world, 'supplier_item_links');
+const docsOf = async (world: World, number: string) => {
+  const { data, error } = await world.db.from('commercial_documents').select('id, document_status, document_type, storage_path, reading_coverage, purchase_order_id').eq('organization_id', world.orgId).eq('document_number', number).order('created_at');
+  if (error) throw new Error(error.message);
+  return data as { id: string; document_status: string; document_type: string; storage_path: string | null; reading_coverage: string; purchase_order_id: string | null }[];
+};
+const docLinks = async (world: World, documentId: string) => {
+  const { data, error } = await world.db.from('document_line_items').select('description, ingredient_product_id').eq('document_id', documentId).order('created_at');
+  if (error) throw new Error(error.message);
+  return data as { description: string; ingredient_product_id: string | null }[];
+};
+const hasConfirm = (messages: OutMessage[]) => messages.some((m) => m.type === 'buttons' && m.buttons.some((b) => b.id.endsWith(':confirm')));
+const titles = (messages: OutMessage[]) => buttonsOf(messages).buttons.map((b) => b.title);
+const lastProposal = async (world: World, userId: string) => {
+  const { data, error } = await world.db.from('whatsapp_proposals').select('*').eq('organization_id', world.orgId).eq('user_id', userId).order('created_at', { ascending: false }).limit(1).single();
+  if (error) throw new Error(error.message);
+  return data as { id: string; revision: number; status: string; request_key: string; action_id: string };
+};
+const ARRIVED = 'è arrivato tutto come da ddt';
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('catalogo vuoto: una pasticceria parte dal suo primo DDT (1, 15)', () => {
+  let e: World;
+  beforeAll(async () => { e = await createWorld('rcv1', { emptyCatalog: true }); });
+
+  it('15 righe: foto → «Merce arrivata» → una domanda mirata → un riepilogo → UNA conferma: 15 prodotti, 15 carichi, ricevimento chiuso', async () => {
+    expect(await productsOf(e)).toHaveLength(0);
+    // Lo slogan dell'intestazione è interrotto (COLUMNS_ISSUES), la tabella è integra.
+    const menu = await e.chat.photo({ text: ddtColumns({ number: '5101' }), issues: COLUMNS_ISSUES });
+    expect(body(menu)).toMatch(/Ho riconosciuto il DDT n\. 5101 di Molino Verdi, del 28\/11\/2026\. Ci sono 15 righe da verificare/);
+    expect(titles(menu)).toEqual(['Merce arrivata', 'Archivia DDT', 'Confronta ordine']);
+    expect(body(menu)).not.toMatch(/sembra tagliata|Usa ciò che leggo/);
+    // La foto non carica nulla.
+    expect(await movements(e)).toBe(0);
+
+    const asked = await e.chat.tap(titleId(menu, 'Merce arrivata'));
+    expect(body(asked)).toMatch(/Riga 8 «PASTA VANIGLIA BARATTOLO 250GR»: sul documento leggo 1 CFZ, un'unità che non converto da solo\./);
+    expect(body(asked)).toMatch(/Le altre 14 righe le tengo come sono\. Oppure tocca «Lascia aperta»\./);
+    expect(titles(asked)).toEqual(['Lascia aperta']);
+    expect(hasConfirm(asked)).toBe(false);
+
+    const summary = await e.chat.say('0,25 kg');
+    const shown = body(summary);
+    expect(shown).toMatch(/Merce arrivata · DDT n\. 5101 · Molino Verdi/);
+    expect(shown).toMatch(/15 righe · senza ordine/);
+    expect(shown).toMatch(/Prodotti nuovi \(15\), fornitore Molino Verdi:/);
+    expect(shown).toMatch(/1\. FARINA 00 SACCO 10KG \[ABC123\] → nuovo prodotto «Farina 00 sacco 10kg» in kg · 40 kg/);
+    expect(shown).toMatch(/3\. LATTE INTERO UHT 1LX6 \[1002003\] → nuovo prodotto «Latte intero uht 1lx6» in l · 12 l/);
+    expect(shown).toMatch(/8\. PASTA VANIGLIA BARATTOLO 250GR \[VAN0250\] → nuovo prodotto «Pasta vaniglia barattolo 250gr» in kg · 0,25 kg \(sul DDT 1 CFZ: quantità detta da te\)/);
+    expect(shown).toMatch(/Alla conferma creo 15 prodotti, collego le righe indicate, registro la merce ricevuta \(15 righe\)\. Il ricevimento si chiude\./);
+    expect(shown).toMatch(/Con il tap dichiari che questa merce è arrivata fisicamente/);
+    expect(shown).not.toMatch(/Restano aperte|Lettura parziale|IBAN|Tel\./);
+    expect(titles(summary)).toContain('Registra arrivo');
+    // Una sola lettura, e fino al tap nulla è scritto: prodotti e collegamenti restano nella bozza.
+    expect(e.chat.mimoCalls).toBe(1);
+    expect(await productsOf(e)).toHaveLength(0);
+    expect(await links(e)).toBe(0);
+    expect(await allReceipts(e)).toBe(0);
+
+    const done = await e.chat.tap(verbId(summary, 'confirm'));
+    const receiptText = body(done);
+    expect(receiptText).toMatch(/DDT n\. 5101 di Molino Verdi: merce registrata a magazzino\./);
+    expect(receiptText).toMatch(/Prodotti creati \(15\): Farina 00 sacco 10kg \(kg\)/);
+    expect(receiptText).toMatch(/Righe collegate: 15\./);
+    expect(receiptText).toMatch(/Quantità ricevute \(15\):/);
+    expect(receiptText).toMatch(/• Farina 00 sacco 10kg: 40 kg \(come da DDT\)/);
+    expect(receiptText).toMatch(/• Pasta vaniglia barattolo 250gr: 0,25 kg \(quantità detta da te\)/);
+    expect(receiptText).toMatch(/Righe ancora aperte: nessuna\./);
+    expect(receiptText).toMatch(/Ricevimento: completo · 15 righe\./);
+    expect(receiptText).toMatch(/Allegato: la foto del DDT è in archivio e collegata al ricevimento\./);
+
+    const products = await productsOf(e);
+    expect(products).toHaveLength(15);
+    expect(products.every((p) => p.supplier_id === e.suppliers.molino)).toBe(true);
+    expect(products.find((p) => p.sku === 'ABC123')).toMatchObject({ name: 'Farina 00 sacco 10kg', unit: 'kg' });
+    // I prezzi stampati sul DDT non sono prezzi verificati: i prodotti nascono senza prezzo, il registro prezzi è vuoto.
+    expect(products.every((p) => p.unit_price === null || Number(p.unit_price) === 0)).toBe(true);
+    expect(await count(e, 'ingredient_price_events')).toBe(0);
+    expect(await links(e)).toBe(15);
+    const found = await receiptsOf(e, '5101');
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ status: 'completed', purchase_order_id: null });
+    const lines = await linesOf(e, found[0].id);
+    expect(lines).toHaveLength(15);
+    expect(lines.every((l) => l.product_id !== null && l.qty_posted > 0 && l.open_reason === null)).toBe(true);
+    expect(await movements(e)).toBe(15);
+    expect(await stockNamed(e, 'Farina 00 sacco 10kg')).toBe(40);
+    expect(await stockNamed(e, 'Pasta vaniglia barattolo 250gr')).toBe(0.25);
+    // Provenienze distinte sulla riga: ciò che riporta il documento ≠ ciò che è stato dichiarato arrivato.
+    expect(lineOf(lines, 'FARINA 00 SACCO 10KG')).toMatchObject({ qty_documented: 40, qty_posted: 40, unit: 'kg', received_basis: 'as_document' });
+    expect(lineOf(lines, 'PASTA VANIGLIA BARATTOLO 250GR')).toMatchObject({ qty_documented: 1, document_unit: 'CFZ', qty_posted: 0.25, unit: 'kg', received_basis: 'stated' });
+    // Allegato: il DDT è in archivio con il file, collegato al ricevimento. Il sito rilegge lo stesso lavoro.
+    const [doc] = await docsOf(e, '5101');
+    expect(doc.storage_path).not.toBeNull();
+    expect(found[0].source_document_id).toBe(doc.id);
+    const seen = await e.site(() => goodsReceipts.getReceipt(found[0].id));
+    expect(seen).toMatchObject({ status: 'completed', ddtNumber: '5101' });
+    expect(seen.lines.find((l) => l.rawProductName === 'PASTA VANIGLIA BARATTOLO 250GR')).toMatchObject({ qtyDocumented: 1, documentUnit: 'CFZ', receivedBasis: 'stated' });
+  });
+
+  it('la conferma è il pulsante: «ok» scritto non registra nulla; il pulsante toccato due volte non ripete', async () => {
+    const summary = await e.chat.photo(note('5102', ['SEM9 | SEMI DI PAPAVERO BUSTA | 1 | KG | 2,0']), ARRIVED);
+    expect(body(summary)).toMatch(/Prodotti nuovi \(1\)/);
+    const before = await movements(e);
+    expect(body(await e.chat.say('ok'))).toMatch(/tocca il pulsante «Registra arrivo»/);
+    expect(await movements(e)).toBe(before);
+    const id = verbId(summary, 'confirm');
+    await e.chat.tap(id);
+    expect(body(await e.chat.tap(id))).toMatch(/Già fatto, non lo ripeto/);
+    expect(await movements(e)).toBe(before + 1);
+    expect(await receiptsOf(e, '5102')).toHaveLength(1);
+  });
+});
+
+describe('quantità attendibili prima del carico (4)', () => {
+  let e: World;
+  beforeAll(async () => { e = await createWorld('rcv4', { emptyCatalog: true }); });
+
+  it('FARINA PER CROISSANT 10KG · colli 4 · U.M. KG · quantità 40,0 → 40 kg: non 4, non 400, non 10', async () => {
+    const summary = await e.chat.photo(note('5110', ['FC10 | FARINA PER CROISSANT 10KG | 4 | KG | 40,0']), 'merce arrivata');
+    expect(body(summary)).toMatch(/1\. FARINA PER CROISSANT 10KG \[FC10\] → nuovo prodotto «Farina per croissant 10kg» in kg · 40 kg/);
+    expect(body(summary)).not.toMatch(/· 4 kg|· 400 kg|· 10 kg|· 160 kg/);
+    await e.chat.tap(verbId(summary, 'confirm'));
+    expect(await stockNamed(e, 'Farina per croissant 10kg')).toBe(40);
+    const [receipt] = await receiptsOf(e, '5110');
+    const [line] = await linesOf(e, receipt.id);
+    expect(line).toMatchObject({ qty_documented: 40, qty_expected: 40, qty_received: 40, qty_posted: 40, unit: 'kg', received_basis: 'as_document', sku: 'FC10' });
+    expect((line.document_unit ?? '').toLowerCase()).toBe('kg');
+  });
+});
+
+describe('riga con unità non riconosciuta: resta irrisolta, niente falsa completezza (5, 8)', () => {
+  let e: World;
+  const bytes = png(5_120_001);
+  beforeAll(async () => { e = await createWorld('rcv5', { emptyCatalog: true }); });
+
+  it('«Lascia aperta»: 14 righe caricate, la riga CFZ resta visibile con il motivo, il ricevimento NON è completo', async () => {
+    const asked = await e.chat.photo({ text: ddtColumns({ number: '5120' }), issues: COLUMNS_ISSUES }, ARRIVED, bytes);
+    expect(body(asked)).toMatch(/Riga 8 «PASTA VANIGLIA BARATTOLO 250GR»: sul documento leggo 1 CFZ/);
+    const summary = await e.chat.tap(titleId(asked, 'Lascia aperta'));
+    const shown = body(summary);
+    expect(shown).toMatch(/Prodotti nuovi \(14\), fornitore Molino Verdi:/);
+    expect(shown).toMatch(/Restano aperte, non le carico \(1\):\n8\. PASTA VANIGLIA BARATTOLO 250GR \[VAN0250\] → da collegare — unità «CFZ» non convertibile: serve la quantità in kg, g, l, ml o pz \(sul documento: 1 CFZ\)/);
+    expect(shown).toMatch(/Alla conferma creo 14 prodotti, collego le righe indicate, registro la merce ricevuta \(14 righe\)\. Il ricevimento resta aperto per ciò che manca\./);
+    const done = await e.chat.tap(verbId(summary, 'confirm'));
+    expect(body(done)).toMatch(/Righe ancora aperte \(1\):\n• PASTA VANIGLIA BARATTOLO 250GR — unità «CFZ» non convertibile/);
+    expect(body(done)).toMatch(/Ricevimento: parziale: resta aperto per ciò che manca · 15 righe\./);
+    expect(body(done)).not.toMatch(/Ricevimento: completo/);
+    const [receipt] = await receiptsOf(e, '5120');
+    expect(receipt.status).toBe('partial');
+    const lines = await linesOf(e, receipt.id);
+    expect(lines).toHaveLength(15);
+    // La riga non è sparita: è lì, senza prodotto, senza carico, con ciò che riporta il documento.
+    expect(lineOf(lines, 'PASTA VANIGLIA BARATTOLO 250GR')).toMatchObject({ product_id: null, qty_posted: 0, qty_received: 0, qty_documented: 1, document_unit: 'CFZ' });
+    expect(lineOf(lines, 'PASTA VANIGLIA BARATTOLO 250GR').open_reason).toMatch(/unità «CFZ» non convertibile/);
+    expect(await productsOf(e)).toHaveLength(14);
+    expect(await movements(e)).toBe(14);
+  });
+
+  it('lo stesso DDT ripreso da una frase, senza rimandare la foto: solo la riga rimasta, le altre non si ricaricano', async () => {
+    const calls = e.chat.mimoCalls;
+    const asked = await e.chat.say(ARRIVED);
+    expect(e.chat.mimoCalls).toBe(calls);
+    expect(body(asked)).toMatch(/Riga 8 «PASTA VANIGLIA BARATTOLO 250GR»: sul documento leggo 1 CFZ/);
+    const summary = await e.chat.say('0,25 kg');
+    const shown = body(summary);
+    expect(shown).toMatch(/Già registrate con questo DDT, non le ricarico \(14\)/);
+    expect(shown).toMatch(/Prodotti nuovi \(1\), fornitore Molino Verdi:\n8\. PASTA VANIGLIA BARATTOLO 250GR \[VAN0250\] → nuovo prodotto «Pasta vaniglia barattolo 250gr» in kg · 0,25 kg/);
+    expect(shown).toMatch(/registro la merce ricevuta \(1 riga\)\. Il ricevimento si chiude\./);
+    await e.chat.tap(verbId(summary, 'confirm'));
+    const found = await receiptsOf(e, '5120');
+    expect(found).toHaveLength(1);
+    expect(found[0].status).toBe('completed');
+    expect(await linesOf(e, found[0].id)).toHaveLength(15);
+    expect(await productsOf(e)).toHaveLength(15);
+    expect(await movements(e)).toBe(15);
+    expect(await stockNamed(e, 'Farina 00 sacco 10kg')).toBe(40);
+  });
+
+  it('stessa foto reinviata e seconda acquisizione dello stesso documento: l\'esito, mai un secondo carico', async () => {
+    const calls = e.chat.mimoCalls;
+    const moved = await movements(e);
+    const again = await e.chat.photo(null, ARRIVED, bytes);
+    // Stesso file: nessuna seconda lettura.
+    expect(e.chat.mimoCalls).toBe(calls);
+    expect(body(again)).toMatch(/DDT n\. 5120 di Molino Verdi è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
+    expect(body(again)).toMatch(/Residuo da ricevere: nessuno\./);
+    expect(hasConfirm(again)).toBe(false);
+    // Un'altra foto dello stesso documento (file diverso, stessa identità): si legge, ma l'esito è lo stesso.
+    const second = await e.chat.photo({ text: ddtColumns({ number: '5120' }), issues: COLUMNS_ISSUES }, ARRIVED);
+    expect(e.chat.mimoCalls).toBe(calls + 1);
+    expect(body(second)).toMatch(/è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
+    expect(hasConfirm(second)).toBe(false);
+    expect(await movements(e)).toBe(moved);
+    expect(await receiptsOf(e, '5120')).toHaveLength(1);
+    expect(await productsOf(e)).toHaveLength(15);
+  });
+});
+
+describe('tabella realmente incompleta: una lettura parziale non diventa «tutto ricevuto» (15)', () => {
+  let e: World;
+  beforeAll(async () => { e = await createWorld('rcv15', { emptyCatalog: true }); });
+
+  it('fondo della tabella tagliato: si chiede; con «Usa ciò che leggo» si carica ciò che si legge e il ricevimento resta aperto', async () => {
+    const rows = [COLUMNS_ROWS[1], COLUMNS_ROWS[4], COLUMNS_ROWS[8]];
+    const asked = await e.chat.photo({ text: ddtColumns({ number: '5130', rows, footer: false }), issues: [{ where: 'bordo inferiore del foglio', kind: 'fonte_tagliata' }] }, ARRIVED);
+    expect(body(asked)).toMatch(/La foto sembra tagliata/);
+    expect(titles(asked)).toEqual(['Usa ciò che leggo', 'Rimando la foto']);
+    expect(hasConfirm(asked)).toBe(false);
+    const summary = await e.chat.tap(titleId(asked, 'Usa ciò che leggo'));
+    expect(body(summary)).toMatch(/Lettura parziale \(foto tagliata\): potrebbero mancare righe\. Il ricevimento NON risulterà completo\./);
+    expect(body(summary)).toMatch(/registro la merce ricevuta \(3 righe\)\. Il ricevimento resta aperto per ciò che manca\./);
+    const done = await e.chat.tap(verbId(summary, 'confirm'));
+    expect(body(done)).toMatch(/Ricevimento: parziale/);
+    const [receipt] = await receiptsOf(e, '5130');
+    expect(receipt.status).toBe('partial');
+    expect(await movements(e)).toBe(3);
+    expect((await docsOf(e, '5130'))[0]).toMatchObject({ reading_coverage: 'partial' });
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('collegamenti: una scelta visibile, mai una somiglianza (2, 3, 7, 11)', () => {
+  let a: World;
+  const FLOURS = [
+    'FC10 | FARINA PER CROISSANT 10KG | 4 | KG | 40,0',
+    'FB25 | FARINA PER BISCOTTERIA 25KG | 1 | KG | 25,0',
+    'BUR5 | BURRO PER PASTICCERIA PANETTO | 5 | KG | 5,0',
+  ];
+  beforeAll(async () => { a = await createWorld('rcv2'); });
+
+  it('archiviare il DDT non collega le due farine a «Farina 00»: restano testo, e lo dice', async () => {
+    const out = await a.chat.photo(note('5200', FLOURS), 'archivia');
+    expect(body(out)).toMatch(/Collegate a un tuo ingrediente: 0 righe su 3\./);
+    await a.chat.tap(verbId(out, 'confirm'));
+    const [doc] = await docsOf(a, '5200');
+    expect((await docLinks(a, doc.id)).map((l) => l.ingredient_product_id)).toEqual([null, null, null]);
+  });
+
+  it('due farine diverse e un burro simili al catalogo: una domanda sola, nessun pulsante di conferma, nulla collegato in silenzio', async () => {
+    const asked = await a.chat.photo(note('5201', FLOURS), ARRIVED);
+    const shown = body(asked);
+    expect(shown).toMatch(/3 righe somigliano a ingredienti che hai già, ma non è detto che siano lo stesso prodotto:/);
+    expect(shown).toMatch(/1\. FARINA PER CROISSANT 10KG \[FC10\] → «Farina 00»\?/);
+    expect(shown).toMatch(/2\. FARINA PER BISCOTTERIA 25KG \[FB25\] → «Farina 00»\?/);
+    expect(shown).toMatch(/3\. BURRO PER PASTICCERIA PANETTO \[BUR5\] → «Burro»\?/);
+    expect(shown).toMatch(/Non collego nulla finché non lo dici tu\./);
+    expect(titles(asked)).toEqual(['Sono prodotti nuovi', 'Uso quelli indicati', 'Scelgo riga per riga']);
+    expect(hasConfirm(asked)).toBe(false);
+    expect(await links(a)).toBe(0);
+    expect(await allReceipts(a)).toBe(0);
+
+    // La scelta È la risposta: segue il riepilogo completo, non un secondo «sei sicuro?» sullo stesso punto.
+    const summary = await a.chat.tap(titleId(asked, 'Sono prodotti nuovi'));
+    expect(body(summary)).toMatch(/Prodotti nuovi \(3\), fornitore Molino Verdi:/);
+    expect(body(summary)).toMatch(/1\. FARINA PER CROISSANT 10KG \[FC10\] → nuovo prodotto «Farina per croissant 10kg» in kg · 40 kg/);
+    expect(body(summary)).toMatch(/2\. FARINA PER BISCOTTERIA 25KG \[FB25\] → nuovo prodotto «Farina per biscotteria 25kg» in kg · 25 kg/);
+    expect(body(summary)).not.toMatch(/somigliano/);
+    await a.chat.tap(verbId(summary, 'confirm'));
+
+    // Tre prodotti distinti; «Farina 00» e «Burro» non hanno ricevuto nulla.
+    expect(await stockNamed(a, 'Farina per croissant 10kg')).toBe(40);
+    expect(await stockNamed(a, 'Farina per biscotteria 25kg')).toBe(25);
+    expect(await stockNamed(a, 'Burro per pasticceria panetto')).toBe(5);
+    expect(await stockOf(a, a.ingredients.farina)).toBe(50);
+    expect(await stockOf(a, a.ingredients.burro)).toBe(12);
+    expect(await links(a)).toBe(3);
+    expect((await receiptsOf(a, '5201'))[0].status).toBe('completed');
+  });
+
+  it('collegamento già verificato per codice del fornitore: il DDT successivo non chiede nulla (foto + una conferma)', async () => {
+    const calls = a.chat.mimoCalls;
+    const summary = await a.chat.photo(note('5202', ['FC10 | FARINA CROISSANT SACCO KG 10 | 2 | KG | 20,0', 'FB25 | FARINA PER BISCOTTERIA 25KG | 2 | KG | 50,0', 'BUR5 | BURRO PER PASTICCERIA PANETTO | 3 | KG | 3,0']), ARRIVED);
+    expect(a.chat.mimoCalls).toBe(calls + 1);
+    expect(hasConfirm(summary)).toBe(true);
+    expect(body(summary)).toMatch(/Già a catalogo \(3\):/);
+    // La descrizione è cambiata, il codice no: vale il collegamento salvato per questo fornitore.
+    expect(body(summary)).toMatch(/1\. FARINA CROISSANT SACCO KG 10 \[FC10\] → Farina per croissant 10kg \(collegamento già verificato\) · 20 kg/);
+    expect(body(summary)).not.toMatch(/somigliano|Prodotti nuovi/);
+    const before = (await productsOf(a)).length;
+    await a.chat.tap(verbId(summary, 'confirm'));
+    expect((await productsOf(a)).length).toBe(before);
+    expect(await stockNamed(a, 'Farina per croissant 10kg')).toBe(60);
+    expect(await stockNamed(a, 'Farina per biscotteria 25kg')).toBe(75);
+    expect(await stockOf(a, a.ingredients.farina)).toBe(50);
+  });
+
+  it('«Scelgo riga per riga»: un ingrediente esistente, un altro cercato per nome, un prodotto distinto', async () => {
+    const asked = await a.chat.photo(note('5203', ['ZV01 | ZUCCHERO A VELO SACCO | 1 | KG | 5,0', 'MT02 | MANDORLE TOSTATE | 1 | KG | 2,0', 'LS03 | LATTE SCREMATO BRICK | 6 | LT | 6,0']), ARRIVED);
+    expect(titles(asked)).toContain('Scelgo riga per riga');
+    const first = await a.chat.tap(titleId(asked, 'Scelgo riga per riga'));
+    expect(body(first)).toMatch(/Riga 1\. ZUCCHERO A VELO SACCO \[ZV01\]: somiglia a «Zucchero», ma non è detto che sia lo stesso prodotto\./);
+    expect(body(first)).toMatch(/Per collegarla a un altro ingrediente scrivimi «la riga 1 è» seguito dal suo nome\./);
+    expect(body(first)).toMatch(/Poi restano 2 righe da decidere\./);
+    expect(titles(first)).toEqual(['Zucchero', 'Prodotto nuovo']);
+    // 1) prodotto distinto
+    const second = await a.chat.tap(titleId(first, 'Prodotto nuovo'));
+    expect(body(second)).toMatch(/Riga 2\. MANDORLE TOSTATE \[MT02\]/);
+    // 2) l'ingrediente proposto
+    const third = await a.chat.tap(titleId(second, 'Mandorle'));
+    expect(body(third)).toMatch(/Riga 3\. LATTE SCREMATO BRICK \[LS03\]/);
+    expect(hasConfirm(third)).toBe(false);
+    // 3) un altro ingrediente, cercato per nome (qui: quello proposto, scritto a mano)
+    const summary = await a.chat.say('la riga 3 è Latte intero');
+    const shown = body(summary);
+    expect(shown).toMatch(/Già a catalogo \(2\):/);
+    expect(shown).toMatch(/2\. MANDORLE TOSTATE \[MT02\] → Mandorle \(scelto da te\) · 2 kg/);
+    expect(shown).toMatch(/3\. LATTE SCREMATO BRICK \[LS03\] → Latte intero \(scelto da te\) · 6 l/);
+    expect(shown).toMatch(/Prodotti nuovi \(1\), fornitore Molino Verdi:\n1\. ZUCCHERO A VELO SACCO \[ZV01\] → nuovo prodotto «Zucchero a velo sacco» in kg · 5 kg/);
+    // Una scelta già fatta non si richiede di nuovo nello stesso lavoro.
+    expect(shown).not.toMatch(/somiglia/);
+    await a.chat.tap(verbId(summary, 'confirm'));
+    expect(await stockOf(a, a.ingredients.mandorle)).toBe(7);
+    expect(await stockOf(a, a.ingredients.latte)).toBe(16);
+    expect(await stockOf(a, a.ingredients.zucchero)).toBe(20);
+    expect(await stockNamed(a, 'Zucchero a velo sacco')).toBe(5);
+  });
+
+  it('rettifiche scritte: frase ambigua → chiede la riga; una riga corretta; una riga non arrivata; il vecchio pulsante non vale più', async () => {
+    const summary = await a.chat.photo(note('5204', ['FC10 | FARINA PER CROISSANT 10KG | 1 | KG | 10,0', 'FB25 | FARINA PER BISCOTTERIA 25KG | 1 | KG | 25,0', 'BUR5 | BURRO PER PASTICCERIA PANETTO | 4 | KG | 4,0']), ARRIVED);
+    expect(body(summary)).toMatch(/Già a catalogo \(3\):/);
+    const oldConfirm = verbId(summary, 'confirm');
+    const unclear = await a.chat.say('della farina ne sono arrivati 5 kg');
+    expect(body(unclear)).toMatch(/Più righe del DDT corrispondono a quello che hai scritto:\n1\. FARINA PER CROISSANT 10KG\n2\. FARINA PER BISCOTTERIA 25KG/);
+    expect(body(unclear)).toMatch(/Non ho cambiato nulla\./);
+    const fixed = await a.chat.say('riga 2: 5 kg');
+    expect(body(fixed)).toMatch(/Arrivate in parte \(1\):\n2\. FARINA PER BISCOTTERIA 25KG \[FB25\] → Farina per biscotteria 25kg \(collegamento già verificato\) · 5 kg · quantità detta da te — arrivati 5 kg su 25 kg del documento/);
+    expect(body(fixed)).toMatch(/Corretto: riga 2\. Il resto è com'era\./);
+    const final = await a.chat.say('il burro non è arrivato');
+    expect(body(final)).toMatch(/Restano aperte, non le carico \(1\):\n3\. BURRO PER PASTICCERIA PANETTO \[BUR5\] → Burro per pasticceria panetto \(collegamento già verificato\) — dichiarata non arrivata/);
+    expect(body(final)).toMatch(/registro la merce ricevuta \(2 righe\)\. Il ricevimento resta aperto per ciò che manca\./);
+    // Il pulsante del primo riepilogo (25 kg di farina, 4 kg di burro) non applica più nulla.
+    const moved = await movements(a);
+    const stale = await a.chat.tap(oldConfirm);
+    expect(await movements(a)).toBe(moved);
+    expect(body(stale)).not.toMatch(/merce registrata/);
+    const butter = await stockNamed(a, 'Burro per pasticceria panetto');
+    const biscuit = await stockNamed(a, 'Farina per biscotteria 25kg');
+    const done = await a.chat.tap(verbId(final, 'confirm'));
+    expect(body(done)).toMatch(/• Farina per biscotteria 25kg: 5 kg \(quantità detta da te\)/);
+    expect(body(done)).toMatch(/• Farina per croissant 10kg: 10 kg \(come da DDT\)/);
+    expect(body(done)).toMatch(/Righe ancora aperte \(2\):/);
+    expect(await stockNamed(a, 'Farina per biscotteria 25kg')).toBe((biscuit ?? 0) + 5);
+    expect(await stockNamed(a, 'Burro per pasticceria panetto')).toBe(butter);
+    const [receipt] = await receiptsOf(a, '5204');
+    expect(receipt.status).toBe('partial');
+    const lines = await linesOf(a, receipt.id);
+    expect(lineOf(lines, 'FARINA PER BISCOTTERIA 25KG')).toMatchObject({ qty_documented: 25, qty_expected: 25, qty_posted: 5, received_basis: 'stated' });
+    expect(lineOf(lines, 'BURRO PER PASTICCERIA PANETTO')).toMatchObject({ qty_posted: 0, open_reason: 'dichiarata non arrivata' });
+  });
+
+  it('solo «aggiungi i prodotti al catalogo»: una conferma, prodotti e collegamenti, nessun ricevimento e nessun carico', async () => {
+    const had = { receipts: await allReceipts(a), moved: await movements(a), products: (await productsOf(a)).length };
+    const summary = await a.chat.photo(note('5205', ['CAN7 | CANNELLA IN POLVERE | 1 | KG | 1,0', 'FC10 | FARINA PER CROISSANT 10KG | 1 | KG | 10,0']), 'aggiungi i prodotti al catalogo');
+    const shown = body(summary);
+    expect(shown).toMatch(/Aggiungere prodotti al catalogo · DDT n\. 5205 · Molino Verdi/);
+    expect(shown).toMatch(/Prodotti nuovi \(1\), fornitore Molino Verdi:\n1\. CANNELLA IN POLVERE \[CAN7\] → «Cannella in polvere» in kg/);
+    expect(shown).toMatch(/Già a catalogo \(1\): non cambiano\./);
+    expect(shown).toMatch(/Nessun carico a magazzino, nessun ricevimento\./);
+    expect(titles(summary)).toContain('Aggiungi prodotti');
+    const done = await a.chat.tap(verbId(summary, 'confirm'));
+    expect(body(done)).toMatch(/catalogo aggiornato\.\nProdotti creati \(1\): Cannella in polvere \(kg\)\./);
+    expect(body(done)).toMatch(/Nessun carico a magazzino, nessun ricevimento\./);
+    expect((await productsOf(a)).length).toBe(had.products + 1);
+    expect(await allReceipts(a)).toBe(had.receipts);
+    expect(await movements(a)).toBe(had.moved);
+    expect(await stockNamed(a, 'Cannella in polvere')).toBeNull();
+    expect((await product(a, 'Cannella in polvere'))).toMatchObject({ sku: 'CAN7', supplier_id: a.suppliers.molino });
+  });
+
+  it('fornitore non in anagrafica: non lo creo dalla chat, tengo il documento e dico il passaggio', async () => {
+    const suppliers = await count(a, 'suppliers');
+    const asked = await a.chat.photo(note('5206', ['X1 | NOCI SGUSCIATE | 1 | KG | 1,0'], { supplier: 'FRUTTA SECCA SINTETICA S.P.A.' }), ARRIVED);
+    expect(body(asked)).toMatch(/non è tra i tuoi fornitori\. Da WhatsApp non si possono aggiungere nuovi fornitori/);
+    expect(body(asked)).toMatch(/Tengo il documento da parte\./);
+    expect(hasConfirm(asked)).toBe(false);
+    expect(await count(a, 'suppliers')).toBe(suppliers);
+    // Il fornitore esiste già con un altro nome: basta dirlo, il lavoro riprende da dov'era.
+    const summary = await a.chat.say('Rossi Angelo');
+    expect(body(summary)).toMatch(/Merce arrivata · DDT n\. 5206 · Rossi Angelo/);
+    expect(body(summary)).toMatch(/Prodotti nuovi \(1\), fornitore Rossi Angelo:/);
+    await a.chat.tap(verbId(summary, 'cancel'));
+    expect(await count(a, 'suppliers')).toBe(suppliers);
+  });
+});
+
+describe('unità incompatibili e confezioni senza conversione nota (6)', () => {
+  let b: World;
+  beforeAll(async () => { b = await createWorld('rcv6'); });
+
+  it('stesso nome ma un\'altra unità: si chiede; nessuna conversione inventata; la confezione resta aperta; la quantità detta sblocca la riga', async () => {
+    const rows = ['LAT1 | LATTE INTERO | 12 | KG | 12,0', 'BUR1 | BURRO | 5 | KG | 5,0', 'PAN6 | PANNA FRESCA BRICK | 1 | CT | 1,0'];
+    const asked = await b.chat.photo(note('5301', rows, { supplier: 'BIANCHI LATTICINI S.R.L.' }), ARRIVED);
+    // Un nome identico non basta: l'unità non si converte.
+    expect(body(asked)).toMatch(/Riga 1\. LATTE INTERO \[LAT1\]: «Latte intero» ha lo stesso nome ma è gestito in l\./);
+    expect(titles(asked)).toEqual(['Latte intero', 'Prodotto nuovo']);
+    const unitAsked = await b.chat.tap(titleId(asked, 'Latte intero'));
+    expect(body(unitAsked)).toMatch(/Riga 3 «PANNA FRESCA BRICK»: sul documento leggo 1 CT, un'unità che non converto da solo\./);
+    const summary = await b.chat.tap(titleId(unitAsked, 'Lascia aperta'));
+    const shown = body(summary);
+    expect(shown).toMatch(/Già a catalogo \(1\):\n2\. BURRO \[BUR1\] → Burro \(stesso nome\) · 5 kg/);
+    expect(shown).toMatch(/Restano aperte, non le carico \(2\):/);
+    expect(shown).toMatch(/1\. LATTE INTERO \[LAT1\] → da collegare — il documento è in kg, «Latte intero» è gestito in l: nessuna conversione nota\./);
+    expect(shown).toMatch(/3\. PANNA FRESCA BRICK \[PAN6\] → da collegare — unità «CT» non convertibile/);
+    expect(shown).not.toMatch(/12 l\b/);
+
+    // Chi ha la merce davanti dice quanto è arrivato nell'unità di magazzino: resta una quantità DETTA.
+    const fixed = await b.chat.say('riga 1: 12 l');
+    expect(body(fixed)).toMatch(/1\. LATTE INTERO \[LAT1\] → Latte intero \(scelto da te\) · 12 l \(sul DDT 12 kg: quantità detta da te\)/);
+    expect(body(fixed)).toMatch(/Restano aperte, non le carico \(1\):/);
+    const done = await b.chat.tap(verbId(fixed, 'confirm'));
+    expect(body(done)).toMatch(/• Latte intero: 12 l \(quantità detta da te\)/);
+    expect(body(done)).toMatch(/Ricevimento: parziale/);
+    expect(await stockOf(b, b.ingredients.latte)).toBe(22);
+    expect(await stockOf(b, b.ingredients.burro)).toBe(17);
+    const [receipt] = await receiptsOf(b, '5301');
+    expect(receipt.status).toBe('partial');
+    const lines = await linesOf(b, receipt.id);
+    expect(lineOf(lines, 'LATTE INTERO')).toMatchObject({ qty_posted: 12, unit: 'l', qty_documented: 12, received_basis: 'stated' });
+    expect((lineOf(lines, 'LATTE INTERO').document_unit ?? '').toLowerCase()).toBe('kg');
+    expect(lineOf(lines, 'PANNA FRESCA BRICK')).toMatchObject({ product_id: null, qty_posted: 0, qty_documented: 1, document_unit: 'CT' });
+    // Nessun prodotto inventato per la confezione senza conversione.
+    expect((await productsOf(b)).some((p) => /panna/i.test(p.name))).toBe(false);
+  });
+});
+
+describe('ricevimento completo, parziale, residuo; correzioni dal sito (7, 8, 11)', () => {
+  let c: World;
+  beforeAll(async () => { c = await createWorld('rcv7'); });
+
+  it('«dello zucchero ne sono arrivati 8 kg»: parziale; poi la frase senza foto propone SOLO il residuo', async () => {
+    const summary = await c.chat.photo(note('5401', ['ZUC1 | ZUCCHERO | 1 | KG | 10,0', 'FAR1 | FARINA 00 | 2 | KG | 20,0']), ARRIVED);
+    expect(body(summary)).toMatch(/Già a catalogo \(2\):\n1\. ZUCCHERO \[ZUC1\] → Zucchero \(stesso nome\) · 10 kg\n2\. FARINA 00 \[FAR1\] → Farina 00 \(stesso nome\) · 20 kg/);
+    expect(body(summary)).toMatch(/Il ricevimento si chiude\./);
+    const fixed = await c.chat.say('dello zucchero ne sono arrivati 8 kg');
+    expect(body(fixed)).toMatch(/Arrivate in parte \(1\):\n1\. ZUCCHERO \[ZUC1\] → Zucchero \(stesso nome\) · 8 kg · quantità detta da te — arrivati 8 kg su 10 kg del documento/);
+    expect(body(fixed)).toMatch(/Il ricevimento resta aperto per ciò che manca\./);
+    await c.chat.tap(verbId(fixed, 'confirm'));
+    expect(await stockOf(c, c.ingredients.zucchero)).toBe(28);
+    expect(await stockOf(c, c.ingredients.farina)).toBe(70);
+    const [receipt] = await receiptsOf(c, '5401');
+    expect(receipt.status).toBe('partial');
+    expect(lineOf(await linesOf(c, receipt.id), 'ZUCCHERO')).toMatchObject({ qty_expected: 10, qty_documented: 10, qty_posted: 8, received_basis: 'stated', open_reason: 'arrivati 8 kg su 10 kg del documento' });
+
+    // Il resto arriva dopo: non serve la foto, e non si ripropone l'intero carico.
+    const calls = c.chat.mimoCalls;
+    const moved = await movements(c);
+    const rest = await c.chat.say('è arrivato tutto come da DDT');
+    expect(c.chat.mimoCalls).toBe(calls);
+    expect(body(rest)).toMatch(/Già registrate con questo DDT, non le ricarico \(1\): Farina 00\./);
+    expect(body(rest)).toMatch(/1\. ZUCCHERO \[ZUC1\] → Zucchero \((?:stesso nome|collegamento già verificato)\) · 2 kg · già caricati 8 kg/);
+    expect(body(rest)).toMatch(/registro la merce ricevuta \(1 riga\)\. Il ricevimento si chiude\./);
+    await c.chat.tap(verbId(rest, 'confirm'));
+    expect(await movements(c)).toBe(moved + 1);
+    expect(await stockOf(c, c.ingredients.zucchero)).toBe(30);
+    expect(await stockOf(c, c.ingredients.farina)).toBe(70);
+    const after = await receiptsOf(c, '5401');
+    expect(after).toHaveLength(1);
+    expect(after[0].status).toBe('completed');
+  });
+
+  it('una correzione dal sito invalida il riepilogo aperto in chat: il residuo completato dal sito non si carica due volte', async () => {
+    const first = await c.chat.photo(note('5402', ['ZUC1 | ZUCCHERO | 1 | KG | 6,0', 'FAR1 | FARINA 00 | 1 | KG | 10,0']), ARRIVED);
+    const partial = await c.chat.say('riga 1: 4 kg');
+    await c.chat.tap(verbId(partial, 'confirm'));
+    expect(first.length).toBeGreaterThan(0);
+    const [receipt] = await receiptsOf(c, '5402');
+    expect(receipt.status).toBe('partial');
+    const sugar = await stockOf(c, c.ingredients.zucchero);
+    // Riepilogo del residuo aperto in chat…
+    const rest = await c.chat.say(ARRIVED);
+    expect(body(rest)).toMatch(/· 2 kg · già caricati 4 kg/);
+    // …ma intanto il sito completa lo stesso ricevimento (stessi servizi, stesso carico canonico).
+    expect(await c.site(() => goodsReceipts.receiveAllAndComplete(receipt.id))).toBe('completed');
+    expect(await stockOf(c, c.ingredients.zucchero)).toBe((sugar ?? 0) + 2);
+    const moved = await movements(c);
+    const tapped = await c.chat.tap(verbId(rest, 'confirm'));
+    expect(body(tapped)).toMatch(/Dopo il mio riepilogo qualcosa è cambiato/);
+    expect(body(tapped)).toMatch(/è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
+    expect(await movements(c)).toBe(moved);
+    expect(await stockOf(c, c.ingredients.zucchero)).toBe((sugar ?? 0) + 2);
+  });
+
+  it('una conferma in chat aggiorna il sito: il sito corregge il collegamento di una riga rimasta aperta, senza un altro percorso contabile', async () => {
+    const asked = await c.chat.photo(note('5403', ['MIE1 | MIELE MILLEFIORI SECCHIO | 1 | KG | 3,0', 'FAR1 | FARINA 00 | 1 | KG | 5,0']), ARRIVED);
+    const summary = hasConfirm(asked) ? asked : await c.chat.tap(titleId(asked, 'Prodotto nuovo'));
+    const noHoney = await c.chat.say('riga 1: non è arrivata');
+    expect(body(noHoney)).toMatch(/1\. MIELE MILLEFIORI SECCHIO \[MIE1\] → da collegare — dichiarata non arrivata/);
+    expect(summary.length).toBeGreaterThan(0);
+    await c.chat.tap(verbId(noHoney, 'confirm'));
+    const [receipt] = await receiptsOf(c, '5403');
+    expect(receipt.status).toBe('partial');
+    // Il sito vede la stessa riga, aperta con il motivo, e la porta avanti con i servizi del ricevimento.
+    const seen = await c.site(() => goodsReceipts.getReceipt(receipt.id));
+    const open = seen.lines.find((l) => l.rawProductName === 'MIELE MILLEFIORI SECCHIO')!;
+    expect(open).toMatchObject({ productId: null, qtyPosted: 0, openReason: 'dichiarata non arrivata', qtyDocumented: 3 });
+    await c.site(() => goodsReceipts.resolveLineProduct({ lineId: open.id, productId: c.ingredients.mandorle }));
+    await c.site(() => goodsReceipts.updateLine({ lineId: open.id, qtyReceived: '3' }));
+    expect(await c.site(() => goodsReceipts.completeReceipt(receipt.id))).toBe('completed');
+    expect(await stockOf(c, c.ingredients.mandorle)).toBe(8);
+    // In chat lo stesso DDT ora riporta l'esito del sito: nessun carico riproposto.
+    const again = await c.chat.say(ARRIVED);
+    expect(body(again)).toMatch(/è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
+    expect(body(again)).toMatch(/• Mandorle: 3 kg/);
+    expect(hasConfirm(again)).toBe(false);
+    // Il collegamento scelto SUL SITO vale anche in chat: al DDT successivo lo stesso articolo non si chiede più.
+    const next = await c.chat.photo(note('5404', ['MIE1 | MIELE MILLEFIORI SECCHIO | 1 | KG | 1,0']), ARRIVED);
+    expect(body(next)).toMatch(/1\. MIELE MILLEFIORI SECCHIO \[MIE1\] → Mandorle \(collegamento già verificato\) · 1 kg/);
+    await c.chat.tap(verbId(next, 'cancel'));
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('una conferma, un effetto: doppio tap, risposta persa, riavvio, chat e sito insieme (9, 12)', () => {
+  let d: World;
+  beforeAll(async () => { d = await createWorld('rcv9'); });
+  const one = (number: string, kg: string) => note(number, [`MAN1 | MANDORLE | 1 | KG | ${kg}`]);
+
+  it('doppio tap nello stesso istante: un ricevimento, un movimento', async () => {
+    const summary = await d.chat.photo(one('5501', '3,0'), ARRIVED);
+    const id = verbId(summary, 'confirm');
+    const moved = await movements(d);
+    const [x, y] = await Promise.all([d.chat.tap(id), d.chat.tap(id)]);
+    expect([x, y].filter((r) => /merce registrata a magazzino/.test(body(r)) && !/Già fatto/.test(body(r)))).toHaveLength(1);
+    expect(await receiptsOf(d, '5501')).toHaveLength(1);
+    expect(await movements(d)).toBe(moved + 1);
+    expect(await stockOf(d, d.ingredients.mandorle)).toBe(8);
+  });
+
+  it('tap in chat e conferma dal sito insieme: un solo carico; il sito vede la stessa proposta', async () => {
+    const summary = await d.chat.photo(one('5502', '1,0'), ARRIVED);
+    const listed = await d.site(() => listMyProposals());
+    expect(listed[0]).toMatchObject({ actionId: 'receipts.receive_document', status: 'open', confirmLabel: 'Registra arrivo' });
+    expect(listed[0].title).toMatch(/Merce arrivata · DDT n\. 5502 · Molino Verdi/);
+    expect(listed[0].lines.join('\n')).toMatch(/1\. MANDORLE \[MAN1\] → Mandorle \((?:stesso nome|collegamento già verificato)\) · 1 kg/);
+    const moved = await movements(d);
+    const id = verbId(summary, 'confirm');
+    const [x, y, z] = await Promise.all([d.chat.tap(id), d.site(() => confirmFromSite(listed[0].id, listed[0].revision)), d.chat.tap(id)]);
+    const applied = [/merce registrata/.test(body(x)) && !/Già fatto/.test(body(x)), y.outcome === 'applied', /merce registrata/.test(body(z)) && !/Già fatto/.test(body(z))];
+    expect(applied.filter(Boolean)).toHaveLength(1);
+    expect(await receiptsOf(d, '5502')).toHaveLength(1);
+    expect(await movements(d)).toBe(moved + 1);
+    expect(await stockOf(d, d.ingredients.mandorle)).toBe(9);
+    expect((await lastProposal(d, d.ownerId)).status).toBe('applied');
+  });
+
+  it('confermata dal sito: il carico è registrato e l\'allegato è dichiarato NON collegato (il file è nella chat)', async () => {
+    await d.chat.photo(one('5503', '1,0'), ARRIVED);
+    const [listed] = await d.site(() => listMyProposals());
+    const done = await d.site(() => confirmFromSite(listed.id, listed.revision));
+    expect(done.outcome).toBe('applied');
+    const lines = done.outcome === 'applied' ? done.lines.join('\n') : '';
+    expect(lines).toMatch(/merce registrata a magazzino/);
+    expect(lines).toMatch(/Allegato: la foto del DDT NON è collegata al ricevimento \(Il file originale è nella chat[^)]*\)\. Il carico è registrato comunque/);
+    const [receipt] = await receiptsOf(d, '5503');
+    expect(receipt).toMatchObject({ status: 'completed', source_document_id: null });
+    expect(await stockOf(d, d.ingredients.mandorle)).toBe(10);
+  });
+
+  it('risposta persa: la ricevuta non arriva, il secondo tap trova l\'esito e non ripete', async () => {
+    const summary = await d.chat.photo(one('5504', '1,0'), ARRIVED);
+    const moved = await movements(d);
+    d.chat.dropReplies = true;
+    await d.chat.tap(verbId(summary, 'confirm'));
+    d.chat.dropReplies = false;
+    expect(await movements(d)).toBe(moved + 1);
+    const again = await d.chat.tap(verbId(summary, 'confirm'));
+    expect(body(again)).toMatch(/Già fatto, non lo ripeto/);
+    expect(body(again)).toMatch(/merce registrata a magazzino/);
+    expect(await movements(d)).toBe(moved + 1);
+    expect(await receiptsOf(d, '5504')).toHaveLength(1);
+  });
+
+  it('riavvio fra scrittura e ricevuta: nessun «fatto» non verificato; il recupero ripete con la stessa chiave, un solo effetto', async () => {
+    const summary = await d.chat.photo(one('5505', '2,0'), ARRIVED);
+    const moved = await movements(d);
+    const stock = await stockOf(d, d.ingredients.mandorle);
+    const real = receiving.receiveDeliveryNote;
+    const spy = vi.spyOn(receiving, 'receiveDeliveryNote').mockImplementationOnce(async (raw, key) => {
+      await real(raw, key);
+      throw new Error('connessione chiusa prima della risposta');
+    });
+    const tapped = await d.chat.tap(verbId(summary, 'confirm'));
+    expect(body(tapped)).toMatch(/Non ho ancora la conferma dell'esito/);
+    expect(body(tapped)).not.toMatch(/merce registrata|connessione chiusa/);
+    expect((await lastProposal(d, d.ownerId)).status).toBe('applying');
+    expect(await movements(d)).toBe(moved + 1);
+    const next = await d.chat.say('quanto latte abbiamo?');
+    expect(body(next)).toMatch(/è registrata, una volta sola/);
+    expect(body(next)).toMatch(/DDT n\. 5505 di Molino Verdi: merce registrata a magazzino/);
+    expect(body(next)).toMatch(/Allegato: la foto del DDT è (?:in archivio e )?collegata al ricevimento/);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(await movements(d)).toBe(moved + 1);
+    expect(await stockOf(d, d.ingredients.mandorle)).toBe((stock ?? 0) + 2);
+    expect(await receiptsOf(d, '5505')).toHaveLength(1);
+    expect((await lastProposal(d, d.ownerId)).status).toBe('applied');
+  });
+
+  it('interruzione PRIMA della scrittura: nessun effetto parziale; il recupero la esegue una volta', async () => {
+    const summary = await d.chat.photo(note('5506', ['ANI1 | ANICE STELLATO | 1 | KG | 1,0', 'MAN1 | MANDORLE | 1 | KG | 1,0']), ARRIVED);
+    const before = { moved: await movements(d), products: (await productsOf(d)).length };
+    vi.spyOn(receiving, 'receiveDeliveryNote').mockImplementationOnce(async () => { throw new Error('socket hang up'); });
+    expect(body(await d.chat.tap(verbId(summary, 'confirm')))).toMatch(/Non ho ancora la conferma dell'esito/);
+    expect(await movements(d)).toBe(before.moved);
+    expect((await productsOf(d)).length).toBe(before.products);
+    expect(await receiptsOf(d, '5506')).toHaveLength(0);
+    const again = await d.chat.tap(verbId(summary, 'confirm'));
+    expect(body(again)).toMatch(/è registrata, una volta sola/);
+    expect(await movements(d)).toBe(before.moved + 2);
+    expect((await productsOf(d)).length).toBe(before.products + 1);
+    expect(await receiptsOf(d, '5506')).toHaveLength(1);
+  });
+
+  it('allegato che fallisce fuori dalla transazione: il carico resta, la ricevuta lo dichiara, lo stato non si perde', async () => {
+    const summary = await d.chat.photo(one('5507', '1,0'), ARRIVED);
+    const moved = await movements(d);
+    vi.spyOn(receiving, 'attachDocumentToReceipt').mockRejectedValueOnce(new Error('storage non raggiungibile'));
+    const done = await d.chat.tap(verbId(summary, 'confirm'));
+    expect(body(done)).toMatch(/merce registrata a magazzino/);
+    expect(body(done)).toMatch(/Allegato: la foto del DDT NON è collegata al ricevimento/);
+    expect(body(done)).not.toMatch(/storage non raggiungibile/);
+    expect(await movements(d)).toBe(moved + 1);
+    const [receipt] = await receiptsOf(d, '5507');
+    expect(receipt).toMatchObject({ status: 'completed', source_document_id: null });
+    // Il documento è comunque in archivio: dal sito si ricollega.
+    expect(await docsOf(d, '5507')).toHaveLength(1);
+  });
+});
+
+describe('garanzie nel backend, anche aggirando la chat (10, 12, 13)', () => {
+  let g: World;
+  let other: World;
+  let baker: Member;
+  let viewer: Member;
+  beforeAll(async () => {
+    g = await createWorld('rcv10');
+    other = await createWorld('rcv10x');
+    baker = await addMember(g, 'baker');
+    viewer = await addMember(g, 'viewer');
+  });
+
+  type Command = receiving.DeliveryNoteCommand;
+  const lineFor = (item: { code: string; description: string; quantity: number; link?: 'new' | 'existing'; productId?: string; newName?: string }, key: string): Command['lines'][number] => ({
+    key, description: item.description, code: item.code, link: item.link ?? 'new', productId: item.productId ?? null,
+    newName: item.link === 'existing' ? null : item.newName ?? item.description, newUnit: item.link === 'existing' ? null : 'kg',
+    linkKey: itemKey({ code: item.code, description: item.description }), lineId: null, orderLineId: null, seenPosted: 0,
+    quantity: item.quantity, unit: 'kg', expected: item.quantity, docQuantity: item.quantity, docUnit: 'KG', basis: 'as_document', openReason: null,
+  });
+  const command = (world: World, number: string, items: Parameters<typeof lineFor>[0][]): Command => {
+    const keys = documentKeys(items);
+    return { mode: 'receive', supplierId: world.suppliers.molino, number, date: '2026-11-28', orderId: null, receiptId: null, incomplete: false, lines: items.map((item, i) => lineFor(item, `${number}·${keys[i]}`)) };
+  };
+
+  it('due operatori propongono insieme lo stesso prodotto nuovo: un solo prodotto, due carichi', async () => {
+    const row = ['NOC9 | GRANELLA DI NOCCIOLE | 1 | KG | 2,0'];
+    const mine = await g.chat.photo(note('5601', row), ARRIVED);
+    const theirs = await baker.chat.photo(note('5602', row), ARRIVED);
+    expect(body(mine)).toMatch(/Prodotti nuovi \(1\)/);
+    expect(body(theirs)).toMatch(/Prodotti nuovi \(1\)/);
+    const [x, y] = await Promise.all([g.chat.tap(verbId(mine, 'confirm')), baker.chat.tap(verbId(theirs, 'confirm'))]);
+    // Chi arriva secondo: o il database riusa il prodotto appena nato, o il riepilogo torna aggiornato da riconfermare.
+    for (const [chat, reply] of [[g.chat, x], [baker.chat, y]] as const) {
+      if (hasConfirm(reply)) {
+        expect(body(reply)).toMatch(/Dopo il mio riepilogo qualcosa è cambiato/);
+        expect(body(reply)).toMatch(/Già a catalogo \(1\)/);
+        await chat.tap(verbId(reply, 'confirm'));
+      }
+    }
+    expect((await productsOf(g)).filter((p) => /granella di nocciole/i.test(p.name))).toHaveLength(1);
+    expect(await stockNamed(g, 'Granella di nocciole')).toBe(4);
+    expect((await receiptsOf(g, '5601'))[0].status).toBe('completed');
+    expect((await receiptsOf(g, '5602'))[0].status).toBe('completed');
+  });
+
+  it('stessa creazione concorrente chiamando direttamente il servizio (senza riepilogo): una creata, una riusata', async () => {
+    const item = { code: 'PIS7', description: 'PASTA DI PISTACCHIO', quantity: 1, newName: 'Pasta di pistacchio' };
+    const [x, y] = await Promise.all([
+      g.site(() => receiving.receiveDeliveryNote(command(g, '5611', [item]), randomUUID())),
+      baker.site(() => receiving.receiveDeliveryNote(command(g, '5612', [item]), randomUUID())),
+    ]);
+    expect(x.outcome.created.length + y.outcome.created.length).toBe(1);
+    expect(x.outcome.reused.length + y.outcome.reused.length).toBe(1);
+    expect((await productsOf(g)).filter((p) => p.name === 'Pasta di pistacchio')).toHaveLength(1);
+    expect(await stockNamed(g, 'Pasta di pistacchio')).toBe(2);
+  });
+
+  it('nessuna fusione per solo nome: stesso nome con un altro codice articolo viene rifiutato, non unito', async () => {
+    const products = (await productsOf(g)).length;
+    const item = { code: 'ALTRO-CODICE', description: 'PASTA DI PISTACCHIO', quantity: 1, newName: 'Pasta di pistacchio' };
+    await expect(g.site(() => receiving.receiveDeliveryNote(command(g, '5613', [item]), randomUUID()))).rejects.toThrow(/esiste già|nome/i);
+    expect((await productsOf(g)).length).toBe(products);
+    expect(await receiptsOf(g, '5613')).toHaveLength(0);
+    expect(await stockNamed(g, 'Pasta di pistacchio')).toBe(2);
+  });
+
+  it('errore a metà del comando: nessun effetto parziale (né prodotti, né collegamenti, né ricevimento, né movimenti)', async () => {
+    const before = { products: (await productsOf(g)).length, links: await links(g), receipts: await allReceipts(g), moved: await movements(g) };
+    const bad = command(g, '5620', [
+      { code: 'OK1', description: 'ZENZERO CANDITO', quantity: 2, newName: 'Zenzero candito' },
+      // Seconda riga: collegata a un ingrediente di un'ALTRA organizzazione.
+      { code: 'KO2', description: 'RIGA NON VALIDA', quantity: 1, link: 'existing', productId: other.ingredients.burro },
+    ]);
+    await expect(g.site(() => receiving.receiveDeliveryNote(bad, randomUUID()))).rejects.toThrow();
+    expect({ products: (await productsOf(g)).length, links: await links(g), receipts: await allReceipts(g), moved: await movements(g) }).toEqual(before);
+  });
+
+  it('chiave di comando: stessi dati → stesso esito, nessun secondo effetto; dati diversi → rifiuto esplicito', async () => {
+    const key = randomUUID();
+    const item = { code: 'VAN1', description: 'VANILLINA', quantity: 1, newName: 'Vanillina' };
+    const first = await g.site(() => receiving.receiveDeliveryNote(command(g, '5630', [item]), key));
+    const moved = await movements(g);
+    const replay = await g.site(() => receiving.receiveDeliveryNote(command(g, '5630', [item]), key));
+    expect(first.outcome.replayed).toBe(false);
+    expect(replay.outcome).toMatchObject({ replayed: true, receiptId: first.outcome.receiptId, status: 'completed' });
+    expect(replay.outcome.created).toEqual(first.outcome.created);
+    expect(await movements(g)).toBe(moved);
+    await expect(g.site(() => receiving.receiveDeliveryNote(command(g, '5630', [{ ...item, quantity: 5 }]), key))).rejects.toThrow(/già stata registrata con dati diversi/);
+    expect(await movements(g)).toBe(moved);
+    expect(await stockNamed(g, 'Vanillina')).toBe(1);
+  });
+
+  it('revisione della proposta: uno stato visto che non è più quello corrente viene rifiutato, non sovrascritto', async () => {
+    const item = { code: 'COC1', description: 'COCCO RAPE', quantity: 2, newName: 'Cocco rapè' };
+    const first = await g.site(() => receiving.receiveDeliveryNote({ ...command(g, '5640', [{ ...item, quantity: 1 }]), incomplete: true }, randomUUID()));
+    expect(first.outcome.status).toBe('partial');
+    const moved = await movements(g);
+    // Riepilogo vecchio: «non c'era un ricevimento» → il database dice che ora c'è.
+    await expect(g.site(() => receiving.receiveDeliveryNote(command(g, '5640', [item]), randomUUID()))).rejects.toThrow();
+    // Riepilogo vecchio: «già caricati 0» mentre ne risulta 1.
+    const stale = command(g, '5640', [item]);
+    const line = first.receipt!.lines[0];
+    await expect(g.site(() => receiving.receiveDeliveryNote({ ...stale, receiptId: first.outcome.receiptId, lines: [{ ...stale.lines[0], link: 'existing', productId: line.productId, newName: null, newUnit: null, lineId: line.id, seenPosted: 0 }] }, randomUUID()))).rejects.toThrow();
+    expect(await movements(g)).toBe(moved);
+    expect(await stockNamed(g, 'Cocco rapè')).toBe(1);
+  });
+
+  it('ingresso validato: comando con campi in più o quantità su una riga senza prodotto → rifiutato prima del database', async () => {
+    const good = command(g, '5650', [{ code: 'Z1', description: 'ZAFFERANO', quantity: 1 }]);
+    await expect(g.site(() => receiving.receiveDeliveryNote({ ...good, table: 'inventory_movements' }, randomUUID()))).rejects.toThrow();
+    await expect(g.site(() => receiving.receiveDeliveryNote({ ...good, lines: [{ ...good.lines[0], link: 'open', productId: null, newName: null, newUnit: null }] }, randomUUID()))).rejects.toThrow(/senza prodotto non si carica/);
+    expect(await receiptsOf(g, '5650')).toHaveLength(0);
+  });
+
+  it('viewer: in chat non apre proposte; chiamando il servizio o la RPC direttamente viene respinto dal database', async () => {
+    const before = { products: (await productsOf(g)).length, receipts: await allReceipts(g), moved: await movements(g) };
+    const out = await viewer.chat.photo(note('5660', ['V1 | VIEWER PROVA | 1 | KG | 1,0']), ARRIVED);
+    expect(body(out)).toMatch(/sola lettura/);
+    expect(hasConfirm(out)).toBe(false);
+    const cmd = command(g, '5661', [{ code: 'V2', description: 'VIEWER DIRETTO', quantity: 1 }]);
+    await expect(viewer.site(() => receiving.receiveDeliveryNote(cmd, randomUUID()))).rejects.toThrow();
+    await expect(viewer.channel(() => receiving.receiveDeliveryNote(cmd, randomUUID()))).rejects.toThrow();
+    expect({ products: (await productsOf(g)).length, receipts: await allReceipts(g), moved: await movements(g) }).toEqual(before);
+  });
+
+  it('altra organizzazione: fornitore, ingrediente o ricevimento altrui non si usano; nulla si scrive da nessuna delle due parti', async () => {
+    const mine = { products: (await productsOf(g)).length, receipts: await allReceipts(g), moved: await movements(g) };
+    const theirs = { products: (await productsOf(other)).length, receipts: await allReceipts(other), moved: await movements(other) };
+    // Il fornitore è della pasticceria g: l'altra non può ricevere a suo nome.
+    await expect(other.site(() => receiving.receiveDeliveryNote(command(g, '5670', [{ code: 'X1', description: 'ESTRANEO', quantity: 1 }]), randomUUID()))).rejects.toThrow();
+    // Un ricevimento di g indicato da un comando dell'altra organizzazione.
+    const [known] = await receiptsOf(g, '5630');
+    const foreign = command(other, '5630', [{ code: 'VAN1', description: 'VANILLINA', quantity: 3 }]);
+    await expect(other.site(() => receiving.receiveDeliveryNote({ ...foreign, receiptId: known.id }, randomUUID()))).rejects.toThrow();
+    expect({ products: (await productsOf(g)).length, receipts: await allReceipts(g), moved: await movements(g) }).toEqual(mine);
+    expect({ products: (await productsOf(other)).length, receipts: await allReceipts(other), moved: await movements(other) }).toEqual(theirs);
+  });
+
+  it('il collaboratore (baker) registra un arrivo ordinario da solo: nessuna seconda approvazione del titolare, movimento a suo nome', async () => {
+    const summary = await baker.chat.photo(note('5680', ['MAN1 | MANDORLE | 1 | KG | 1,0']), ARRIVED);
+    const done = await baker.chat.tap(verbId(summary, 'confirm'));
+    expect(body(done)).toMatch(/merce registrata a magazzino/);
+    const { data, error } = await g.db.from('inventory_movements').select('performed_by').eq('organization_id', g.orgId).eq('ingredient_product_id', g.ingredients.mandorle).order('created_at', { ascending: false }).limit(1).single();
+    if (error) throw new Error(error.message);
+    expect((data as { performed_by: string }).performed_by).toBe(baker.userId);
+  });
+
+  it('modifica dopo il riepilogo: il prodotto «nuovo» nel frattempo creato dal sito non nasce due volte; torna il riepilogo aggiornato', async () => {
+    const summary = await g.chat.photo(note('5690', ['SES1 | SESAMO BIANCO | 1 | KG | 3,0']), ARRIVED);
+    expect(body(summary)).toMatch(/Prodotti nuovi \(1\)/);
+    const siteId = (await g.site(() => catalog.createIngredient({ name: 'Sesamo bianco decorticato', unit: 'kg', supplierId: g.suppliers.molino, sku: 'SES1' }))).id;
+    const moved = await movements(g);
+    const tapped = await g.chat.tap(verbId(summary, 'confirm'));
+    expect(body(tapped)).toMatch(/Dopo il mio riepilogo qualcosa è cambiato/);
+    expect(body(tapped)).toMatch(/1\. SESAMO BIANCO \[SES1\] → Sesamo bianco decorticato \(stesso codice articolo\) · 3 kg/);
+    expect(await movements(g)).toBe(moved);
+    expect((await productsOf(g)).filter((p) => /sesamo/i.test(p.name))).toHaveLength(1);
+    await g.chat.tap(verbId(tapped, 'confirm'));
+    expect(await stockOf(g, siteId)).toBe(3);
+    expect((await productsOf(g)).filter((p) => /sesamo/i.test(p.name))).toHaveLength(1);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('con un ordine, senza ordine, e la fattura che arriva dopo (14)', () => {
+  let o: World;
+  beforeAll(async () => { o = await createWorld('rcv14'); });
+
+  it('DDT di un ordine inviato: ordinato, documentato e ricevuto sulla stessa riga; la riga in più entra come non ordinata', async () => {
+    const orderId = await o.site(async () => {
+      const order = await ordering.createOrder({
+        supplierId: o.suppliers.molino, orderDate: today(),
+        lineItems: [{ ingredientProductId: o.ingredients.farina, quantity: '40', unitSnapshot: 'kg', unitPriceSnapshot: '0.9' }, { ingredientProductId: o.ingredients.zucchero, quantity: '10', unitSnapshot: 'kg', unitPriceSnapshot: '1.2' }],
+      });
+      await ordering.changeOrderStatus(order.id, { status: 'sent' });
+      return order.id;
+    });
+    const summary = await o.chat.photo(note('5801', ['FAR1 | FARINA 00 | 4 | KG | 40,0', 'ZUC1 | ZUCCHERO | 1 | KG | 8,0', 'SAL1 | SALE FINO SACCHETTO | 1 | KG | 1,0']), ARRIVED);
+    const shown = body(summary);
+    expect(shown).toMatch(/ordine [^\n]*: ordinato, documentato e ricevuto restano sulla stessa riga/);
+    expect(shown).toMatch(/Già a catalogo \(2\):/);
+    expect(shown).toMatch(/Prodotti nuovi \(1\), fornitore Molino Verdi:\n3\. SALE FINO SACCHETTO \[SAL1\]/);
+    const done = await o.chat.tap(verbId(summary, 'confirm'));
+    expect(body(done)).toMatch(/merce registrata a magazzino/);
+    const [receipt] = await receiptsOf(o, '5801');
+    expect(receipt.purchase_order_id).toBe(orderId);
+    const lines = await linesOf(o, receipt.id);
+    const flour = lines.find((l) => l.product_id === o.ingredients.farina)!;
+    const sugar = lines.find((l) => l.product_id === o.ingredients.zucchero)!;
+    expect(flour).toMatchObject({ qty_expected: 40, qty_documented: 40, qty_posted: 40 });
+    expect(flour.order_line_item_id).not.toBeNull();
+    // Ordinati 10, documentati 8, ricevuti 8: i tre numeri restano distinti.
+    expect(sugar).toMatchObject({ qty_expected: 10, qty_documented: 8, qty_posted: 8 });
+    expect(lineOf(lines, 'SALE FINO SACCHETTO')).toMatchObject({ order_line_item_id: null, qty_posted: 1 });
+    const order = await o.site(() => ordering.getOrder(orderId));
+    expect(order.lineItems.find((li) => li.ingredientProductId === o.ingredients.farina)!.quantityReceived).toBe(40);
+    expect(order.lineItems.find((li) => li.ingredientProductId === o.ingredients.zucchero)!.quantityReceived).toBe(8);
+    expect(await stockOf(o, o.ingredients.farina)).toBe(90);
+    expect(await stockOf(o, o.ingredients.zucchero)).toBe(28);
+    // Il DDT archiviato è collegato all'ordine: il confronto con l'ordine resta possibile.
+    expect((await docsOf(o, '5801'))[0]).toMatchObject({ purchase_order_id: orderId });
+  });
+
+  it('più del residuo dell\'ordine: l\'eccedenza non si carica da qui, la riga resta aperta con il motivo', async () => {
+    const moved = await movements(o);
+    const summary = await o.chat.photo(note('5802', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0']), ARRIVED);
+    expect(body(summary)).toMatch(/il documento riporta 5 kg, l'ordine ne aspetta ancora 2 kg: dimmi quanti ne carico su questo ordine \(«riga 1: 2 kg»\)/);
+    expect(body(summary)).toMatch(/Tengo il documento da parte\./);
+    expect(hasConfirm(summary)).toBe(false);
+    // La bozza resta aperta: basta la quantità, senza rimandare la foto.
+    const fixed = await o.chat.say('2 kg');
+    expect(body(fixed)).toMatch(/1\. ZUCCHERO \[ZUC1\] → Zucchero \((?:stesso nome|collegamento già verificato)\) · 2 kg/);
+    await o.chat.tap(verbId(fixed, 'confirm'));
+    expect(await movements(o)).toBe(moved + 1);
+    expect(await stockOf(o, o.ingredients.zucchero)).toBe(30);
+  });
+
+  it('senza ordine: percorso della merce non ordinata, stesso ricevimento canonico', async () => {
+    const summary = await o.chat.photo(note('5803', ['MAN1 | MANDORLE | 1 | KG | 2,0']), ARRIVED);
+    expect(body(summary)).toMatch(/senza ordine/);
+    await o.chat.tap(verbId(summary, 'confirm'));
+    const [receipt] = await receiptsOf(o, '5803');
+    expect(receipt).toMatchObject({ status: 'completed', purchase_order_id: null });
+    expect(await stockOf(o, o.ingredients.mandorle)).toBe(7);
+  });
+
+  it('la fattura che segue il DDT non genera un secondo ingresso di merce, nemmeno se la didascalia parla di arrivo', async () => {
+    const moved = await movements(o);
+    const had = await allReceipts(o);
+    const stock = await stockOf(o, o.ingredients.farina);
+    const invoice = ddtColumns({ number: 'FT-5801', rows: ['FAR1 | FARINA 00 | 4 | KG | 40,0', 'ZUC1 | ZUCCHERO | 1 | KG | 8,0'], header: HEAD, total: null }).replace('Documento di Trasporto', 'Fattura\nRif. DDT n. 5801 del 28/11/2026');
+    const out = await o.chat.photo({ text: invoice, issues: [] }, 'è arrivata la merce, carica');
+    expect(body(out)).toMatch(/Una fattura non carica merce: l'arrivo si registra dal DDT o dal ricevimento\./);
+    expect(titles(out)).not.toContain('Merce arrivata');
+    // Archiviata o confrontata che sia, la fattura non muove il magazzino.
+    const archive = titles(out).find((t) => /archivia/i.test(t));
+    if (archive) {
+      const proposal = await o.chat.tap(titleId(out, archive));
+      if (hasConfirm(proposal)) await o.chat.tap(verbId(proposal, 'confirm'));
+    }
+    expect(await movements(o)).toBe(moved);
+    expect(await allReceipts(o)).toBe(had);
+    expect(await stockOf(o, o.ingredients.farina)).toBe(stock);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('Telegram e WhatsApp simulato: stesso motore, stesse risposte, stessi effetti (16)', () => {
+  interface Sent { text: string; buttons: TelegramButton[] }
+  const CHAT = 720_000_000 + Math.floor(Math.random() * 70_000_000);
+  const sent: Sent[] = [];
+  let updateId = Math.floor(Math.random() * 1e9);
+  let config: TelegramBenchConfig;
+  let server: http.Server;
+  let wa: World;
+  let twin: World;
+  const plain = (html: string) => html.replace(/<\/?[bi]>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&');
+  const client: TelegramClient = {
+    send: async (_chat, text) => { sent.push({ text, buttons: [] }); return true; },
+    sendHtml: async (_chat, html, rows) => { sent.push({ text: plain(html), buttons: (rows ?? []).flat() }); return true; },
+    answer: async () => true,
+    download: async (id) => twin.chat.media.get(id)?.bytes ?? null,
+  };
+  const deliver = async (update: Record<string, unknown>) => {
+    const from = sent.length;
+    await handleTelegramBenchUpdate(config, telegramUpdateSchema.parse(update), { client, mimo: twin.chat.deps().mimo, ratePerMinute: 100_000 });
+    return sent.slice(from);
+  };
+  const tgPhoto = (script: MimoScript, caption: string | null = null) => {
+    const media = twin.chat.photoMessage(script, null, png(Math.floor(Math.random() * 1e6))).media!;
+    return deliver({ update_id: ++updateId, message: { chat: { id: CHAT, type: 'private' }, photo: [{ file_id: media.id, width: 720, height: 1280, file_size: 116_000 }], ...(caption ? { caption } : {}) } });
+  };
+  const tgSay = (text: string) => deliver({ update_id: ++updateId, message: { chat: { id: CHAT, type: 'private' }, text } });
+  const tgTap = (messages: Sent[], title: string) => {
+    const button = messages.flatMap((m) => m.buttons).find((b) => b.text.toLowerCase().includes(title.toLowerCase()));
+    if (!button) throw new Error(`Telegram: nessun pulsante «${title}»`);
+    return deliver({ update_id: ++updateId, callback_query: { id: `cb-${updateId}`, message: { chat: { id: CHAT, type: 'private' } }, data: button.callback_data } });
+  };
+  const unmarked = (t: string) => t.split('\n').map((l) => l.replace(/^\*(.+)\*$/u, '$1').replace(/^_(.+)_$/u, '$1')).join('\n');
+  // I link al sito portano l'id del ricevimento, diverso nelle due pasticcerie.
+  const neutral = (t: string) => t.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>');
+  // Un riepilogo lungo viene consegnato come testo + «titolo / Confermi?» con i pulsanti (`splitForDelivery`):
+  // il banco Telegram lo fa qui, WhatsApp nel trasporto reale (che il collaudo sostituisce). Il contenuto
+  // confrontato è lo stesso: si toglie solo quel richiamo.
+  const tgTexts = (out: Sent[]) => out.filter((m, i) => !(i > 0 && m.buttons.length > 0 && /\nConfermi\?$/u.test(m.text))).map((m) => neutral(m.text));
+  const same = (tg: Sent[], waOut: OutMessage[]) => expect(tgTexts(tg)).toEqual(waOut.map((m) => neutral(unmarked(m.body))));
+  const tgTitles = (messages: Sent[]) => messages.flatMap((m) => m.buttons.map((b) => b.text));
+
+  beforeAll(async () => {
+    server = http.createServer((_req, res) => { res.setHeader('content-type', 'application/json'); res.end('{"ok":true,"result":{}}'); });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    wa = await createWorld('rcv16', { emptyCatalog: true });
+    twin = await createWorld('rcv16tg', { link: false, emptyCatalog: true });
+    config = { token: '720000001:sintetico-collaudo', chatId: CHAT, organizationId: twin.orgId, apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+    await linkTelegramChat(twin, CHAT);
+  });
+  afterAll(async () => { await new Promise((resolve) => server.close(resolve)); });
+
+  it('catalogo vuoto, 15 righe: stesso menu, stessa domanda, stesso riepilogo, stessa ricevuta, stessi prodotti e giacenze', async () => {
+    const script = (): MimoScript => ({ text: ddtColumns({ number: '5901' }), issues: COLUMNS_ISSUES });
+    const waMenu = await wa.chat.photo(script());
+    const tgMenu = await tgPhoto(script());
+    same(tgMenu, waMenu);
+    expect(tgTitles(tgMenu)).toEqual(titles(waMenu));
+    expect(tgTitles(tgMenu)).toEqual(['Merce arrivata', 'Archivia DDT', 'Confronta ordine']);
+
+    const waAsked = await wa.chat.tap(titleId(waMenu, 'Merce arrivata'));
+    const tgAsked = await tgTap(tgMenu, 'Merce arrivata');
+    same(tgAsked, waAsked);
+    expect(tgTitles(tgAsked)).toEqual(['Lascia aperta']);
+
+    const waSummary = await wa.chat.say('0,25 kg');
+    const tgSummary = await tgSay('0,25 kg');
+    same(tgSummary, waSummary);
+    expect(tgTitles(tgSummary)).toEqual(titles(waSummary));
+
+    const waDone = await wa.chat.tap(verbId(waSummary, 'confirm'));
+    const tgDone = await tgTap(tgSummary, 'Registra arrivo');
+    same(tgDone, waDone);
+    expect(tgDone.map((m) => m.text).join('\n')).toMatch(/Prodotti creati \(15\)/);
+
+    const names = (list: Product[]) => list.map((p) => `${p.name}|${p.sku}|${p.unit}`).sort();
+    expect(names(await productsOf(twin))).toEqual(names(await productsOf(wa)));
+    expect(await movements(twin)).toBe(15);
+    expect(await movements(wa)).toBe(15);
+    expect((await receiptsOf(twin, '5901'))[0].status).toBe('completed');
+    expect(await stockNamed(twin, 'Farina 00 sacco 10kg')).toBe(40);
+  });
+
+  it('frase scritta e rettifica: «è arrivato tutto come da DDT» e «riga 1: 3 kg» danno lo stesso esito sui due canali', async () => {
+    const script = (): MimoScript => note('5902', ['ABC123 | FARINA 00 SACCO 10KG | 1 | KG | 10,0']);
+    const waMenu = await wa.chat.photo(script());
+    const tgMenu = await tgPhoto(script());
+    same(tgMenu, waMenu);
+    const waSummary = await wa.chat.say('è arrivato tutto come da DDT');
+    const tgSummary = await tgSay('è arrivato tutto come da DDT');
+    same(tgSummary, waSummary);
+    const waFixed = await wa.chat.say('riga 1: 3 kg');
+    const tgFixed = await tgSay('riga 1: 3 kg');
+    same(tgFixed, waFixed);
+    await wa.chat.tap(verbId(waFixed, 'confirm'));
+    await tgTap(tgFixed, 'Registra arrivo');
+    expect(await stockNamed(twin, 'Farina 00 sacco 10kg')).toBe(43);
+    expect(await stockNamed(wa, 'Farina 00 sacco 10kg')).toBe(43);
+    expect((await receiptsOf(twin, '5902'))[0].status).toBe('partial');
+  });
+});

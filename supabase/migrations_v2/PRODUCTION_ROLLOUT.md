@@ -1238,3 +1238,69 @@ produzione un testo diverso dalla catena locale: `fn_connection_column_guard`, `
 incarico a sé, prima di fidarsi di `upgrade-check.sh` come specchio esatto della produzione.
 
 **Non fatto.** Nessuna variabile d'ambiente cambiata; canale WhatsApp spento; regime POS non attivato per nessuno.
+
+---
+
+## 32. Migration 094 — DDT → catalogo → ricevimento (ADR 015 · addendum)
+
+> **STATO: NON APPLICATA IN PRODUZIONE.** Scritta e provata solo su database locali (`npm run db:local`,
+> stack e2e, banco Telegram). Applicarla richiede un incarico e un GO espliciti, come ogni scrittura su
+> `btxmjfjctrwlmonbnjpz`. Ordine: **094 → deploy dell'app**. Il sito di questo ramo tollera l'assenza
+> della 094 (le colonne nuove si leggono come assenti, il salvataggio del collegamento è best-effort), **il
+> canale no**: archiviazione e confronto di un DDT in chat leggono `supplier_item_links`, e «Merce
+> arrivata» chiama `receive_delivery_note`. Non fare il deploy prima della migrazione.
+
+**094 `ddt_catalog_receiving`** — additiva e rieseguibile. Nessuna funzione esistente cambia firma o corpo;
+`complete_purchase_receipt` resta l'unico punto in cui il ricevimento muove il magazzino.
+
+- Tabella `supplier_item_links` (RLS attiva, `select` per organizzazione, nessuna scrittura diretta).
+- `purchase_receipt_lines`: colonne nullable `qty_documented`, `document_unit`, `document_key`,
+  `open_reason`, `received_basis`; indice unico parziale `uq_receipt_lines_document_key`
+  `(receipt_id, document_key)`; trigger `trg_receipt_line_document_guard` (`P0051` sulle scritture dirette
+  dei tre campi del documento).
+- Funzioni: `supplier_item_link_upsert` (interna, execute revocato), `set_supplier_item_link`,
+  `find_delivery_note_receipt`, `receive_delivery_note`, `attach_receipt_document` (execute ad
+  `authenticated`, revocato a `public` e `anon`).
+- Nessun dato esistente viene modificato: le righe di ricevimento già presenti restano con i campi nuovi a
+  `null` («nessun dato dal documento»).
+
+**Pre-check (read-only).**
+```sql
+-- 1) nessun oggetto della 094 già presente
+select to_regclass('public.supplier_item_links') is null as tabella_assente;
+select count(*) = 0 as colonne_assenti from information_schema.columns
+ where table_schema = 'public' and table_name = 'purchase_receipt_lines'
+   and column_name in ('qty_documented', 'document_unit', 'document_key', 'open_reason', 'received_basis');
+select count(*) = 0 as funzioni_assenti from pg_proc
+ where pronamespace = 'public'::regnamespace
+   and proname in ('receive_delivery_note', 'set_supplier_item_link', 'attach_receipt_document', 'find_delivery_note_receipt', 'supplier_item_link_upsert');
+-- 2) prerequisiti: chiavi di comando (089) e chiavi (organization_id, id) di fornitori (059) e ingredienti (069)
+select to_regclass('public.command_keys') is not null as chiavi_di_comando;
+select count(*) = 2 as chiavi_per_organizzazione from pg_constraint
+ where conname in ('suppliers_org_id_key', 'ingredient_products_org_id_key') and contype = 'u';
+```
+Se una delle due chiavi mancasse, la creazione di `supplier_item_links` fallirebbe sulle chiavi esterne
+composite e la migrazione si fermerebbe senza aver scritto nulla (una transazione per file).
+
+**Post-check.**
+```sql
+select count(*) = 5 from information_schema.columns
+ where table_schema = 'public' and table_name = 'purchase_receipt_lines'
+   and column_name in ('qty_documented', 'document_unit', 'document_key', 'open_reason', 'received_basis'); -- true
+select relrowsecurity from pg_class where oid = 'public.supplier_item_links'::regclass;                      -- true
+select has_table_privilege('authenticated', 'public.supplier_item_links', 'insert');                         -- false
+select has_function_privilege('anon', 'public.receive_delivery_note(jsonb, uuid)', 'execute');               -- false
+select has_function_privilege('authenticated', 'public.receive_delivery_note(jsonb, uuid)', 'execute');      -- true
+select has_function_privilege('authenticated', 'public.supplier_item_link_upsert(uuid, uuid, text, text, text, uuid)', 'execute'); -- false
+select count(*) = 1 from pg_trigger where tgname = 'trg_receipt_line_document_guard' and not tgisinternal;   -- true
+-- censimento del controllo di ruolo (posted_rows_identity_guards.test.sql): 22 firme, 20 nomi
+select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace
+   and p.prosrc like '%assert_org_writer(%' and p.proname <> 'assert_org_writer';                            -- 22
+```
+
+**Rollback.** Nessun `*_down.sql`: gli oggetti sono additivi. Per tornare indietro prima di qualunque uso:
+`drop function` delle cinque funzioni, `drop trigger trg_receipt_line_document_guard`, `drop index
+uq_receipt_lines_document_key`, `drop table supplier_item_links`; le cinque colonne possono restare (nullable,
+ignorate dall'app precedente). Dopo il primo uso **non** si tolgono colonne e tabella: contengono ciò che i
+documenti riportavano e le scelte di collegamento di chi ha operato.
+

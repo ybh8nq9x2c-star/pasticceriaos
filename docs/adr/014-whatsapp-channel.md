@@ -127,6 +127,8 @@ Ordinato, scritto sul DDT e fisicamente arrivato sono tre dati diversi.
 | «È arrivato tutto l'ordine di Bianchi» | ordine | `receipts.receive_all` → `receiveOrderInFull` | carico del residuo, una volta sola | Ricevimenti, Magazzino |
 | «Apri il ricevimento dell'ordine di Bianchi» | ordine | `receipts.open` → `createReceipt(ordine)` | ricevimento aperto; nessun movimento | Ricevimenti |
 | Foto DDT → «Apri ricevimento» | foto, fornitore esistente, ordine | `receipts.open_from_document` → `acquireDocument + updateLine(lotto)` | ricevimento con foto e lotti annotati; **la foto non è un carico** | Ricevimenti |
+| Foto DDT → «Merce arrivata» · «È arrivato tutto come da DDT» · «del burro ne sono arrivati 8 kg» | foto (o DDT già letto), fornitore **esistente**, scelte sui collegamenti incerti, quantità non leggibili | `receipts.receive_document` → `receiveDeliveryNote` (RPC `receive_delivery_note`, 094) + `attachDocumentToReceipt` | **una conferma**: prodotti che mancano creati, righe collegate, quantità dichiarate arrivate caricate (`complete_purchase_receipt`); righe irrisolte aperte con il motivo; con un ordine, sulla sessione dell'ordine; una volta sola anche al reinvio | Ricevimenti, Magazzino, Ingredienti |
+| Foto DDT → «Aggiungi i prodotti al catalogo» | foto, fornitore **esistente**, scelte sui collegamenti incerti | `catalog.add_from_document` → `receiveDeliveryNote` (modalità `catalog`) | prodotti nuovi (senza prezzo) e collegamenti verificati; **nessun ricevimento, nessun movimento** | Ingredienti |
 
 ### Documenti
 

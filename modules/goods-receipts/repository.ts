@@ -6,21 +6,34 @@
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import type { Database, ReceiptStatus } from '@/lib/database.types';
+// 094: tabelle, colonne e RPC nuove si leggono dai tipi rigenerati dal database (scripts/db/gen-types.sh).
+import type { Database as GeneratedDatabase, Json } from '@/lib/database.generated';
 import type { CatalogProductRef } from './matching';
+import type { LinkProduct, VerifiedLink } from './item-links';
 import type { ReceiptDetail, ReceiptLineView, ReceiptListItem, SupplierType } from './types';
 
 type ReceiptRow = Database['public']['Tables']['purchase_receipts']['Row'];
 type ReceiptInsert = Database['public']['Tables']['purchase_receipts']['Insert'];
 type LineRow = Database['public']['Tables']['purchase_receipt_lines']['Row'];
 type LineInsert = Database['public']['Tables']['purchase_receipt_lines']['Insert'];
-type LineUpdate = Database['public']['Tables']['purchase_receipt_lines']['Update'];
+type GeneratedLine = GeneratedDatabase['public']['Tables']['purchase_receipt_lines'];
+/** Colonne della 094: ciò che riporta il documento, distinto da ciò che è stato dichiarato arrivato. */
+type DocumentColumns = Pick<GeneratedLine['Row'], 'qty_documented' | 'document_unit' | 'document_key' | 'open_reason' | 'received_basis'>;
+/** Dal sito si scrivono solo motivo e provenienza: ciò che riporta il documento lo scrive la conferma (guard P0051). */
+type LineUpdate = Database['public']['Tables']['purchase_receipt_lines']['Update'] & Partial<Pick<GeneratedLine['Update'], 'open_reason' | 'received_basis'>>;
 type OrderLineRow = Database['public']['Tables']['order_line_items']['Row'];
 
 const num = (v: unknown): number => (v == null ? 0 : Number(v));
 const numOrNull = (v: unknown): number | null => (v == null ? null : Number(v));
 
 function toLineView(l: LineRow, productName: string | null): ReceiptLineView {
+  const doc = l as LineRow & Partial<DocumentColumns>;
   return {
+    qtyDocumented: numOrNull(doc.qty_documented),
+    documentUnit: doc.document_unit ?? null,
+    documentKey: doc.document_key ?? null,
+    openReason: doc.open_reason ?? null,
+    receivedBasis: doc.received_basis === 'as_document' || doc.received_basis === 'stated' ? doc.received_basis : null,
     id: l.id,
     productId: l.product_id,
     orderLineItemId: l.order_line_item_id ?? null,
@@ -106,7 +119,8 @@ export async function applyScan(
 }
 
 export async function patchLine(lineId: string, fields: LineUpdate): Promise<void> {
-  const supabase = await createClient<Database>();
+  // Tipi rigenerati: la riga porta anche le colonne della 094 (motivo, provenienza).
+  const supabase = await createClient<GeneratedDatabase>();
   const { error } = await supabase
     .from('purchase_receipt_lines')
     .update(fields)
@@ -336,7 +350,7 @@ export async function listCatalogRefs(orgId: string): Promise<CatalogProductRef[
   const supabase = await createClient<Database>();
   const { data, error } = await supabase
     .from('ingredient_products')
-    .select('id, name, sku, barcode, unit')
+    .select('id, name, sku, barcode, unit, supplier_id')
     .eq('organization_id', orgId)
     .eq('is_active', true)
     .order('name');
@@ -347,5 +361,78 @@ export async function listCatalogRefs(orgId: string): Promise<CatalogProductRef[
     sku: p.sku,
     barcode: p.barcode,
     unit: p.unit,
+    supplierId: p.supplier_id,
   }));
+}
+
+// ---------------------------------------------------------------------------
+// 094 — DDT → catalogo → ricevimento
+// ---------------------------------------------------------------------------
+
+/** Ingredienti attivi con fornitore e codice articolo: il catalogo su cui si propongono i collegamenti. */
+export async function listLinkProducts(orgId: string): Promise<LinkProduct[]> {
+  const supabase = await createClient<Database>();
+  const { data, error } = await supabase
+    .from('ingredient_products')
+    .select('id, name, unit, supplier_id, sku')
+    .eq('organization_id', orgId)
+    .eq('is_active', true)
+    .order('name');
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []).map((p) => ({ id: p.id, name: p.name, unit: p.unit, supplierId: p.supplier_id, sku: p.sku }));
+}
+
+/** Tutti i nomi già usati (anche da ingredienti disattivati): il catalogo ammette un nome una volta sola. */
+export async function listProductNames(orgId: string): Promise<string[]> {
+  const supabase = await createClient<Database>();
+  const { data, error } = await supabase.from('ingredient_products').select('name').eq('organization_id', orgId);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []).map((p) => p.name);
+}
+
+export async function listItemLinks(orgId: string, supplierId: string): Promise<VerifiedLink[]> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase
+    .from('supplier_item_links')
+    .select('item_key, ingredient_product_id')
+    .eq('organization_id', orgId)
+    .eq('supplier_id', supplierId);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []).map((l) => ({ itemKey: l.item_key, productId: l.ingredient_product_id }));
+}
+
+/** Il ricevimento valido di un DDT (stesso fornitore, numero e data), o null. */
+export async function findDeliveryNoteReceipt(supplierId: string, number: string, date: string): Promise<string | null> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('find_delivery_note_receipt', { p_supplier_id: supplierId, p_number: number, p_date: date });
+  if (error) throw mapSupabaseError(error);
+  return (data as string | null) ?? null;
+}
+
+export async function receiveDeliveryNote(command: Json, requestKey: string | null): Promise<Json> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('receive_delivery_note', { p_command: command, ...(requestKey ? { p_request_key: requestKey } : {}) });
+  if (error) throw mapSupabaseError(error);
+  return data;
+}
+
+export async function attachReceiptDocument(receiptId: string, documentId: string): Promise<boolean> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('attach_receipt_document', { p_receipt_id: receiptId, p_document_id: documentId });
+  if (error) throw mapSupabaseError(error);
+  return data === true;
+}
+
+/** Salva (o, con `productId` null, toglie) il collegamento verificato di un articolo del fornitore. */
+export async function setSupplierItemLink(input: {
+  supplierId: string; itemKey: string; itemCode: string | null; itemDescription: string; productId: string | null;
+}): Promise<void> {
+  const supabase = await createClient<GeneratedDatabase>();
+  // Il generatore dichiara gli argomenti non nulli; la funzione accetta null per codice e ingrediente.
+  const args = {
+    p_supplier_id: input.supplierId, p_item_key: input.itemKey, p_item_code: input.itemCode, p_item_description: input.itemDescription,
+    p_ingredient_product_id: input.productId,
+  } as unknown as GeneratedDatabase['public']['Functions']['set_supplier_item_link']['Args'];
+  const { error } = await supabase.rpc('set_supplier_item_link', args);
+  if (error) throw mapSupabaseError(error);
 }

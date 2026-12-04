@@ -3,9 +3,13 @@
 // Matching prodotto PURO e testabile per il goods receipt engine.
 // Centralizza la logica di riconoscimento usata da scanner e import DDT:
 //   1. exact match su barcode        → confidence 1.0
-//   2. exact match su SKU            → confidence 0.95
-//   3. nome normalizzato identico    → confidence 0.90   (auto-match)
+//   2. exact match su SKU            → confidence 0.95, solo se indica UN prodotto e, quando
+//                                      si conosce il fornitore del documento, un SUO prodotto
+//   3. nome normalizzato identico    → confidence 0.90   (auto-match), solo se è l'unico con quel
+//                                      nome e il suo codice non contraddice quello della riga
 //   4. prefisso/contenimento nome    → confidence ≤0.60  (solo suggerimento)
+// Un codice o un nome uguale che non rispetta queste condizioni resta un SUGGERIMENTO (0.60):
+// lo sceglie chi ha il documento davanti, non il matcher (DDT → catalogo, 4 dicembre 2026).
 // La normalizzazione del nome è la STESSA del matching documentale
 // (modules/documents/matching.normalizeName): un'unica semantica in tutta l'app.
 // =============================================================================
@@ -22,6 +26,8 @@ export interface CatalogProductRef {
   sku: string | null;
   barcode: string | null;
   unit: UnitOfMeasure;
+  /** Fornitore abituale del prodotto: il codice articolo è SUO, non del catalogo intero. */
+  supplierId?: string | null;
 }
 
 export type MatchedBy = 'barcode' | 'sku' | 'name' | 'name-partial';
@@ -56,7 +62,12 @@ export interface MatchQuery {
   barcode?: string | null;
   sku?: string | null;
   name?: string | null;
+  /** Fornitore del documento, se noto: il codice articolo vale solo fra i suoi prodotti. */
+  supplierId?: string | null;
 }
+
+/** Sotto la soglia automatica: un candidato da proporre, mai da applicare. */
+const SUGGESTION = 0.6;
 
 /**
  * Miglior match per la query, o null. Deterministico e puro.
@@ -74,14 +85,25 @@ export function matchProduct(
 
   const sku = normalizeSku(query.sku);
   if (sku) {
-    const hit = catalog.find((p) => normalizeSku(p.sku) === sku);
-    if (hit) return { product: hit, matchedBy: 'sku', confidence: 0.95 };
+    const sameCode = catalog.filter((p) => normalizeSku(p.sku) === sku);
+    // Il codice è del fornitore: con il fornitore del documento vale solo fra i SUOI prodotti;
+    // senza, vale solo se nel catalogo lo porta un prodotto solo.
+    const own = query.supplierId ? sameCode.filter((p) => p.supplierId === query.supplierId) : sameCode;
+    if (own.length === 1) return { product: own[0], matchedBy: 'sku', confidence: 0.95 };
+    if (sameCode.length > 0 && !normalizeName(query.name)) return { product: (own[0] ?? sameCode[0]), matchedBy: 'sku', confidence: SUGGESTION };
   }
 
   const name = normalizeName(query.name);
   if (name) {
-    const exact = catalog.find((p) => normalizeName(p.name) === name);
-    if (exact) return { product: exact, matchedBy: 'name', confidence: 0.9 };
+    const sameName = catalog.filter((p) => normalizeName(p.name) === name);
+    if (sameName.length > 0) {
+      const exact = sameName[0];
+      // Un nome uguale non basta se gli omonimi sono più d'uno o se il codice della riga è un altro.
+      const otherCode = Boolean(sku) && Boolean(normalizeSku(exact.sku)) && normalizeSku(exact.sku) !== sku;
+      return sameName.length === 1 && !otherCode
+        ? { product: exact, matchedBy: 'name', confidence: 0.9 }
+        : { product: exact, matchedBy: 'name-partial', confidence: SUGGESTION };
+    }
 
     const partial = suggestProducts(catalog, query.name ?? '', 1)[0];
     if (partial) return partial;

@@ -160,3 +160,14 @@ export function resolveExactName<T extends Ref>(said: string, refs: readonly T[]
   });
   return contained.length === 1 ? contained[0] : null;
 }
+
+/**
+ * Riga di un documento → l'ingrediente con ESATTAMENTE quel nome, se è uno solo. Nessun
+ * contenimento: «Farina 00 per croissant» non è «Farina 00» finché qualcuno non lo dice.
+ */
+export function resolveSameName<T extends Ref>(said: string, refs: readonly T[]): T | null {
+  const key = nameTokens(said).join(' ');
+  if (!key) return null;
+  const same = refs.filter((ref) => nameTokens(ref.name).join(' ') === key);
+  return same.length === 1 ? same[0] : null;
+}

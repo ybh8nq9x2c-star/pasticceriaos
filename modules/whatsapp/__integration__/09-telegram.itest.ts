@@ -305,7 +305,7 @@ describe('dal collaudo sul telefono (2026-12-02): la lettura vera e «Archivia»
     const asked = await tg.photo({ text: real('DDT-2026-1203', '4 l') });
     // Riepilogo dai campi estratti (fornitore dell'anagrafica, data del documento), poi la scelta.
     expect(text(asked)).toMatch(/Ho riconosciuto il DDT n\. DDT-2026-1203 di Bianchi Latticini, del 02\/12\/2026\. Ci sono 2 righe da verificare\.\nCosa vuoi fare\?/);
-    expect(lastButtons(asked).map((b) => b.text)).toEqual(['Archivia DDT', 'Apri ricevimento', 'Confronta ordine']);
+    expect(lastButtons(asked).map((b) => b.text)).toEqual(['Merce arrivata', 'Archivia DDT', 'Confronta ordine']);
 
     // Due opzioni nominate insieme: nessuna scelta.
     expect(hasConfirm(await tg.say('archivia e confronta'))).toBe(false);

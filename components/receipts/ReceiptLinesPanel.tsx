@@ -13,6 +13,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { AlertTriangle, CheckCheck, Layers, PackagePlus, Save } from 'lucide-react';
+import { documentLineFacts } from '@/modules/goods-receipts/document-line';
 import { gs1DetailRows } from '@/modules/goods-receipts/gs1';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -277,6 +278,8 @@ function LineRow({
   }
 
   const showProductPicker = editable && (!line.productId || changeProductOpen) && line.qtyPosted === 0;
+  // 094: ciò che la riga dice del documento da cui viene (stessi fatti del riepilogo in chat).
+  const doc = documentLineFacts(line);
 
   return (
     <li
@@ -302,11 +305,29 @@ function LineRow({
               .filter(Boolean)
               .join(' · ') || '—'}
           </p>
+          {(doc.documented || doc.basis) && (
+            <p className="text-xs text-ink-muted" data-testid="receipt-line-document">
+              {[doc.documented, doc.basis].filter(Boolean).join(' · ')}
+            </p>
+          )}
         </div>
         <Badge variant={RECEIPT_LINE_BADGE[line.lineStatus]} size="sm">
           {LINE_STATUS_LABELS[line.lineStatus]}
         </Badge>
       </div>
+
+      {/* 094: riga rimasta aperta dal DDT. Resta visibile con il motivo, anche a ricevimento chiuso. */}
+      {(doc.open || (doc.unlinked && doc.documented)) && (
+        <p className="flex items-start gap-1.5 text-xs" data-testid="receipt-line-open">
+          <AlertTriangle size={14} aria-hidden="true" className="shrink-0 mt-px text-warning-strong" />
+          <span>
+            <strong className="text-warning-strong">{doc.unlinked ? 'Da collegare.' : 'Riga aperta.'}</strong>{' '}
+            <span className="text-ink-muted">
+              {doc.open ?? 'Questa riga del documento non ha ancora un ingrediente: finché non la colleghi non entra a magazzino.'}
+            </span>
+          </span>
+        </p>
+      )}
 
       {isNewLot && (
         <p className="flex items-center gap-1.5 text-xs font-medium text-info-strong">

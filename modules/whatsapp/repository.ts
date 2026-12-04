@@ -153,6 +153,15 @@ export async function findMediaBeingRead(linkId: string, sinceIso: string): Prom
   return (data as EventRow | null) ?? null;
 }
 
+/** Foto o PDF già letti dello stesso collegamento, dal più recente: «è arrivato tutto come da DDT» riusa la lettura, senza rimandare la foto. */
+export async function listReadMedia(linkId: string, sinceIso: string, limit = 5): Promise<EventRow[]> {
+  const { data, error } = await db().from('whatsapp_events').select('*')
+    .eq('link_id', linkId).in('kind', ['image', 'document']).in('transcript_status', ['leggibile', 'parziale']).gte('created_at', sinceIso)
+    .order('created_at', { ascending: false }).limit(limit);
+  if (error) throw mapSupabaseError(error);
+  return (data as EventRow[] | null) ?? [];
+}
+
 /** Ultimo messaggio di testo scritto dallo stesso collegamento DOPO un certo istante. */
 export async function latestTextAfter(linkId: string, afterIso: string): Promise<EventRow | null> {
   const { data, error } = await db().from('whatsapp_events').select('*')

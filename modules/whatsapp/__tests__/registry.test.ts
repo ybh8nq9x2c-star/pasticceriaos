@@ -10,7 +10,7 @@ const ctx: ActionContext = { today: TODAY, now: new Date(`${TODAY}T08:00:00Z`), 
 
 describe('registro delle azioni WhatsApp', () => {
   it('ogni voce ha id stabile, schema, ruoli, effetti dichiarati e servizio di dominio', () => {
-    expect(ACTIONS.size).toBe(43);
+    expect(ACTIONS.size).toBe(45);
     for (const [id, action] of ACTIONS) {
       expect(action.id).toBe(id);
       expect(id).toMatch(/^[a-z]+(\.[a-z_]+)+$/);
@@ -28,6 +28,7 @@ describe('registro delle azioni WhatsApp', () => {
   it('gli id sono quelli dichiarati (un id rinominato romperebbe i pulsanti già inviati)', () => {
     expect([...ACTIONS.keys()].sort()).toEqual([
       'bookings.create', 'bookings.query', 'bookings.set_status',
+      'catalog.add_from_document',
       'costs.recipe_change',
       'counter.close', 'counter.remaining', 'counter.waste',
       'documents.apply_prices', 'documents.archive', 'documents.archive_source', 'documents.match', 'documents.query', 'documents.resolve_anomaly',
@@ -35,7 +36,7 @@ describe('registro delle azioni WhatsApp', () => {
       'orders.cancel', 'orders.draft_create', 'orders.send', 'orders.shared_place', 'orders.status',
       'production.apply_template', 'production.plan_complete', 'production.plan_set', 'production.plan_view', 'production.quick_produce', 'production.requirements',
       'purchases.spend', 'queue.causes',
-      'receipts.open', 'receipts.open_from_document', 'receipts.query', 'receipts.receive_all', 'receipts.record', 'receipts.record_without_order',
+      'receipts.open', 'receipts.open_from_document', 'receipts.query', 'receipts.receive_all', 'receipts.receive_document', 'receipts.record', 'receipts.record_without_order',
       'recipes.import', 'sales.receipts', 'sales.record', 'sales.summary', 'sales.top_products', 'summary.today',
     ]);
   });

@@ -130,11 +130,13 @@ describe('la foto di un DDT', () => {
     const moved = await movements();
     const photo = w.chat.photoMessage({ text: ddt('DDT-2026-0501') });
     const out = await w.chat.deliver(photo);
-    expect(buttonsOf(out).buttons.map((b) => b.title)).toEqual(['Archivia DDT', 'Apri ricevimento', 'Confronta ordine']);
+    expect(buttonsOf(out).buttons.map((b) => b.title)).toEqual(['Merce arrivata', 'Archivia DDT', 'Confronta ordine']);
     expect(w.chat.mimoCalls).toBe(calls + 1);
     // Riconsegna dello stesso messaggio: nessuna nuova lettura, nessuna nuova risposta.
     expect(await w.chat.deliver(photo)).toHaveLength(0);
-    const picked = await w.chat.tap(titleId(out, 'Apri ricevimento'));
+    // «Apri ricevimento» resta fra le scelte (094: i tre pulsanti vanno a merce arrivata, archivio e confronto): si scrive.
+    expect(body(out)).toMatch(/Puoi anche scrivermi «apri ricevimento» o «aggiungi i prodotti»\./);
+    const picked = await w.chat.say('Apri ricevimento');
     expect(buttonsOf(picked).buttons[0].title).toBe('Apri ricevimento');
     expect(body(picked)).toMatch(/Nessun carico a magazzino/);
     const done = await w.chat.tap(verbId(picked, 'confirm'));

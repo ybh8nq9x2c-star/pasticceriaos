@@ -50,6 +50,7 @@ import { planScan, rebalanceGroupExpected } from './scan-target';
 import { mergeDdtIntoSession } from './ddt-merge';
 import { sha256OfFile } from '@/lib/file-hash';
 import { wholeLineQuantity } from './review';
+import { codeKey, nameKey } from './item-links';
 import type { ReceiptDetail, ReceiptListItem, ReceiptMode } from './types';
 
 const OPEN_STATUSES: ReceiptStatus[] = ['draft', 'expected', 'partial'];
@@ -233,10 +234,12 @@ type PreparedDdtLine = Omit<LineInsert, 'receipt_id'>;
 function prepareDdtLines(
   parsed: ParsedDdt,
   catalog: CatalogProductRef[],
+  supplierId: string | null,
 ): { lines: PreparedDdtLine[]; matched: number; source: ParsedDdt['lines'] } {
   let matched = 0;
   const lines = parsed.lines.map((l, i) => {
-    const m = matchProduct(catalog, { sku: l.sku, name: l.rawName });
+    // Il codice articolo vale fra i prodotti del fornitore del ricevimento (094): mai su tutto il catalogo.
+    const m = matchProduct(catalog, { sku: l.sku, name: l.rawName, supplierId });
     let auto = Boolean(m && m.confidence >= AUTO_MATCH_THRESHOLD);
     let qtyExpected = l.qty;
     let unit: UnitOfMeasure = l.unit;
@@ -356,7 +359,7 @@ export async function importDdt(raw: unknown, file: File): Promise<ImportDdtResu
 
   // Matching PRIMA di creare il receipt, così gli avvisi sulle unità finiscono nelle note.
   const catalog = await repo.listCatalogRefs(orgId);
-  const prepared = prepareDdtLines(parsed, catalog);
+  const prepared = prepareDdtLines(parsed, catalog, input.supplierId || null);
 
   const receiptId = await repo.insertReceipt({
     organization_id: orgId,
@@ -501,8 +504,8 @@ export async function acquireDocument(raw: unknown, file: File): Promise<Acquire
 /** Applica le righe di un DDT letto alla sessione aperta (vedi ddt-merge.ts). */
 async function mergeParsedDdt(receiptId: string, orgId: string, parsed: ParsedDdt): Promise<void> {
   const catalog = await repo.listCatalogRefs(orgId);
-  const prepared = prepareDdtLines(parsed, catalog);
   const detail = await repo.getReceiptDetail(receiptId);
+  const prepared = prepareDdtLines(parsed, catalog, detail.supplier?.id ?? null);
   assertOpen(detail.status);
 
   const plan = mergeDdtIntoSession(
@@ -661,7 +664,7 @@ export async function registerScan(raw: unknown): Promise<ScanOutcome> {
 
   const code = normalizeBarcode(input.code) || input.code.trim();
   const catalog = await repo.listCatalogRefs(orgId);
-  const match = matchProduct(catalog, { barcode: input.code, sku: input.code });
+  const match = matchProduct(catalog, { barcode: input.code, sku: input.code, supplierId: receipt.supplier_id });
   const lot = (input.lotNumber ?? '').trim() || null;
   const expiry = input.expiryDate || null;
   const scanKey = (input.scanKey ?? '').trim() || null;
@@ -835,11 +838,40 @@ export async function updateLine(raw: unknown): Promise<void> {
     line_status: input.discrepancyReason ? 'discrepancy' : undefined,
     scanned_by: input.viaScan ? userId : undefined,
     scanned_at: input.viaScan ? new Date().toISOString() : undefined,
+    // 094: su una riga nata da un DDT, la quantità scritta dal sito è DETTA da chi ha ricevuto
+    // (ciò che riporta il documento resta in qty_documented); se la riga ha un prodotto non è più aperta.
+    ...(input.qtyReceived !== undefined && (line as { document_key?: string | null }).document_key
+      ? { received_basis: 'stated', ...(line.product_id ? { open_reason: null } : {}) }
+      : {}),
   });
   if (input.qtyReceived !== undefined) {
     await rebalanceOrderLineGroup(receipt.id, line.order_line_item_id ?? null);
   }
   await touchReceipt(receipt.id, input.lineId);
+}
+
+/**
+ * 094 — una riga collegata a mano (o con un prodotto creato dalla riga) è una scelta verificata: la
+ * prossima volta lo stesso articolo di quel fornitore non si chiede più. Vale per le righe che portano
+ * la descrizione del documento, quindi non per quelle precompilate dall'ordine. Il collegamento della
+ * riga è già scritto: se il salvataggio della scelta fallisce non la si perde, lo si annota e basta.
+ */
+async function rememberItemLink(
+  receipt: { supplier_id: string | null },
+  line: { sku: string | null; raw_product_name: string; order_line_item_id?: string | null },
+  productId: string,
+  documentKey: string | null,
+): Promise<void> {
+  if (!receipt.supplier_id || (line.order_line_item_id && !documentKey)) return;
+  const itemKey = codeKey(line.sku) ?? nameKey(line.raw_product_name);
+  if (!itemKey) return;
+  try {
+    await repo.setSupplierItemLink({
+      supplierId: receipt.supplier_id, itemKey, itemCode: line.sku, itemDescription: line.raw_product_name.slice(0, 300), productId,
+    });
+  } catch (error) {
+    console.error('[goods-receipts] collegamento articolo-fornitore non salvato', { code: (error as { pgCode?: string })?.pgCode ?? 'senza_codice' });
+  }
 }
 
 /** Associa manualmente una riga non riconosciuta a un prodotto del catalogo. */
@@ -864,9 +896,12 @@ export async function resolveLineProduct(raw: unknown): Promise<void> {
 
   // UNITÀ: la riga passa all'unità del prodotto SOLO convertendo le quantità.
   // Non convertibile → errore esplicito (mai "2 pz" che diventano "2 kg").
+  // 094: una riga rimasta aperta senza quantità (unità del documento non convertibile) non ha nulla da
+  // convertire: prende l'unità del prodotto e basta.
   const lineUnit = line.unit as UnitOfMeasure;
+  const nothingToConvert = Number(line.qty_received) === 0 && line.qty_expected === null;
   const factor = unitConversionFactor(lineUnit, product.unit);
-  if (factor === null) {
+  if (factor === null && !nothingToConvert) {
     throw new BusinessRuleError(
       `Unità incompatibili: la riga è in ${lineUnit}, il prodotto "${product.name}" è in ${product.unit}. ` +
       `Azzera la quantità di questa riga e aggiungine una manuale in ${product.unit}, oppure scegli un altro prodotto.`,
@@ -876,12 +911,15 @@ export async function resolveLineProduct(raw: unknown): Promise<void> {
   await repo.patchLine(input.lineId, {
     product_id: product.id,
     unit: product.unit,
-    qty_received: convertQty(Number(line.qty_received), lineUnit, product.unit) ?? Number(line.qty_received),
+    qty_received: nothingToConvert ? 0 : convertQty(Number(line.qty_received), lineUnit, product.unit) ?? Number(line.qty_received),
     qty_expected:
       line.qty_expected === null ? null : convertQty(Number(line.qty_expected), lineUnit, product.unit),
     line_status: 'matched',
+    // 094: la riga non è più «da collegare».
+    open_reason: null,
   });
   await touchReceipt(receipt.id, input.lineId);
+  await rememberItemLink(receipt, line, product.id, (line as { document_key?: string | null }).document_key ?? null);
 
   // Apprendimento barcode: se la riga ha un codice e il prodotto non ne ha uno,
   // salvalo sul prodotto (i prossimi scan matchano da soli).
@@ -917,7 +955,8 @@ export async function createProductFromLine(raw: unknown): Promise<void> {
   // UNITÀ: il nuovo prodotto nasce in input.unit e la riga vi si aggancia —
   // le quantità della riga vanno convertite, o l'unità scelta è incompatibile.
   const lineUnit = line.unit as UnitOfMeasure;
-  const qtyReceivedConv = convertQty(Number(line.qty_received), lineUnit, input.unit);
+  // 094: riga aperta senza quantità → nulla da convertire, il prodotto nasce nell'unità scelta.
+  const qtyReceivedConv = Number(line.qty_received) === 0 && line.qty_expected === null ? 0 : convertQty(Number(line.qty_received), lineUnit, input.unit);
   if (qtyReceivedConv === null) {
     throw new BusinessRuleError(
       `Unità incompatibili: la riga è in ${lineUnit} ma stai creando il prodotto in ${input.unit}. ` +
@@ -952,8 +991,11 @@ export async function createProductFromLine(raw: unknown): Promise<void> {
     qty_expected:
       line.qty_expected === null ? null : convertQty(Number(line.qty_expected), lineUnit, input.unit),
     line_status: 'matched',
+    open_reason: null,
   });
   await touchReceipt(receipt.id);
+  // La chiave nasce dalla descrizione del documento, non dal nome scelto per il prodotto.
+  await rememberItemLink(receipt, line, created.id, (line as { document_key?: string | null }).document_key ?? null);
 }
 
 // ---------------------------------------------------------------------------

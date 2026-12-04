@@ -23,6 +23,9 @@ migrations_v2/NOTES.md, PRODUCTION_ROLLOUT.md  ← leggi prima di applicare in p
   Locale/CI: `npm run db:local` (Docker). Contro un DB: `npm run db:chain`. **Non** usare `supabase db push`
   (legge la cartella legacy `migrations/`). Nuova migration = file + riga in `CHAIN`.
 - Dopo modifiche allo schema, **rigenera `lib/database.types.ts`** (non editarlo a mano).
+  Dalla 094 l'uscita del generatore è `lib/database.generated.ts`: `bash scripts/db/gen-types.sh`
+  (`supabase gen types` su un database **locale** con la catena applicata; rifiuta tutto ciò che non è
+  127.0.0.1/localhost). Il codice nuovo legge da lì tabelle, colonne e RPC nuove.
 
 ## RPC = unità transazionali (write-path critici)
 
@@ -49,6 +52,8 @@ con check `current_organization_id()` esplicito. Inventario delle RPC che muovon
 | `close_counter_batch` (v3) | 072→077→**092** | Righe `{counted, waste}`: differenza sul saldo = `manual_adjustment` (né vendita né scarto), scarto ≤ contato (`P0058`), riga in `counter_counts`; saldo cambiato = `P0053` per riga |
 | `record_finished_goods_waste` | 059→**092** | Chiave di comando e controllo sotto lock: mai oltre il saldo a banco (`P0059`) |
 | `open_receipt_for_order` | 061 | Find-or-create atomico della sessione di ricevimento |
+| `receive_delivery_note` | **094** | DDT → catalogo → ricevimento in una transazione: prodotti nuovi (senza prezzo), collegamenti verificati, righe con ciò che riporta il documento, carico **via `complete_purchase_receipt`** (nessun write-path nuovo sul ledger). Chiave di comando (`P0270`), stato visto ricontrollato sotto lock (`P0290`), modalità `catalog` senza ricevimento |
+| `set_supplier_item_link` / `attach_receipt_document` | **094** | Collegamento verificato articolo del fornitore → ingrediente (`supplier_item_links`, scritta solo dalle RPC); legame fra DDT archiviato e ricevimento, anche a ricevimento chiuso |
 | `rotate_pos_webhook_secret` | 062 | Ruota il segreto HMAC per-config della cassa |
 | `create_organization` | 011 | Onboarding org + membership |
 | `current_account_type` | 012 | account_type org (usato da middleware + workspace guard) |

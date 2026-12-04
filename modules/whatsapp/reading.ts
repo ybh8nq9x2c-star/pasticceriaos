@@ -31,7 +31,7 @@ import { datesIn, findItemTable, headerWithoutOtherData, readDdtFields, roleOfWo
 import { parseText } from '@/modules/recipe-import/parse';
 import { fold } from './language';
 import type { Catalog, IngredientRef, RecipeDraft } from './frames';
-import { resolveExactName } from './resolve';
+import { resolveExactName, resolveSameName } from './resolve';
 
 export interface TranscriptIssue {
   where: string;
@@ -66,6 +66,8 @@ export function normalizeTranscript(text: string): string {
 }
 
 export interface DocumentLine {
+  /** Codice articolo del fornitore com'è stampato nella sua colonna; null se il documento non lo riporta. */
+  code: string | null;
   description: string;
   quantity: number | null;
   unit: UnitOfMeasure | null;
@@ -153,9 +155,18 @@ export function looksLikeRecipe(text: string): boolean {
   return /\b(?:ingredienti|ricetta|procedimento|preparazione)\b/iu.test(text) || /^\s*(?:importa|salva|nuova)\b[^\n]*\bricett/imu.test(text);
 }
 
-/** Abbinamento al catalogo SOLO se univoco: nome esatto o contenuto per intero. */
+/** Ingrediente di una RICETTA: nome esatto o contenuto per intero, solo se univoco. */
 function matchIngredient(name: string, ingredients: readonly IngredientRef[]): string | null {
   return resolveExactName(name, ingredients)?.id ?? null;
+}
+
+/**
+ * Riga di un DOCUMENTO: solo il nome identico e unico. Una parola in comune non collega nulla
+ * («Farina 00 per croissant» e «Farina 00 per biscotteria» non sono entrambe «Farina 00»): i
+ * collegamenti verificati, i codici articolo e le scelte stanno in goods-receipts/item-links.
+ */
+function sameIngredient(name: string, ingredients: readonly IngredientRef[]): string | null {
+  return resolveSameName(name, ingredients)?.id ?? null;
 }
 
 /**
@@ -367,6 +378,7 @@ function textLines(rawLines: readonly string[]): Omit<DocumentLine, 'ingredientP
     const at = rawLines.findIndex((l, i) => i >= cursor && l.includes(line.rawName.split(' ')[0]) && l.includes(line.rawName.slice(-Math.min(6, line.rawName.length))));
     if (at >= 0) cursor = at + 1;
     lines.push({
+      code: line.sku ?? null,
       description: cleanName(line.rawName) || line.rawName, quantity: line.qty, unit: line.unit, unitSaid: null, doubt: null, check: null, printed: null,
       lotNumber: line.lotNumber, lotUnreadable: false, handwritten: null, order: at >= 0 ? at : cursor,
     });
@@ -379,7 +391,7 @@ function textLines(rawLines: readonly string[]): Omit<DocumentLine, 'ingredientP
     if (lotHole) {
       // Quantità leggibile, lotto no: la riga resta, il lotto si chiede.
       const [only] = parseDdtText(raw.replace(/lotto\s*[:.]?\s*\[\s*illeggibile\s*\]/iu, ' ')).lines;
-      if (only) { lines.push({ description: only.rawName, quantity: only.qty, unit: only.unit, unitSaid: null, doubt: null, check: null, printed: null, lotNumber: null, lotUnreadable: true, handwritten: null, order: index }); return; }
+      if (only) { lines.push({ code: null, description: only.rawName, quantity: only.qty, unit: only.unit, unitSaid: null, doubt: null, check: null, printed: null, lotNumber: null, lotUnreadable: true, handwritten: null, order: index }); return; }
     }
     // «[illeggibile] l»: l'unità accanto alla quantità che non si legge non fa parte del nome.
     const description = raw.replace(/\[\s*(?:illeggibile|inaudibile)\s*\]\s*(?:kg|gr|g|lt|l|ml|pz)\b/giu, ' ').replace(HOLE, ' ').replace(/lotto\s*[:.]?\s*\S*/iu, ' ').replace(/\b\d+(?:[.,]\d+)?\s*(?:kg|gr|g|lt|l|ml|pz)?\b/giu, ' ').replace(/\s{2,}/gu, ' ').replace(/^[\s—–\-·:,;]+|[\s—–\-·:,;]+$/gu, '').trim();
@@ -387,7 +399,7 @@ function textLines(rawLines: readonly string[]): Omit<DocumentLine, 'ingredientP
     const lot = /lotto\s*[:.]?\s*([A-Z0-9][A-Z0-9\-./]{1,24})/iu.exec(raw);
     // L'unità scritta accanto alla quantità che non si legge è un dato letto: resta, e al titolare si chiede solo il numero.
     const holeUnit = /\[\s*(?:illeggibile|inaudibile)\s*\]\s*(kg|gr|g|lt|l|ml|pz)\b/iu.exec(raw);
-    lines.push({ description, quantity: null, unit: holeUnit ? HOLE_UNIT[holeUnit[1].toLowerCase()] : null, unitSaid: null, doubt: 'unreadable', check: null, printed: null, lotNumber: lot ? lot[1] : null, lotUnreadable: lotHole, handwritten: null, order: index });
+    lines.push({ code: null, description, quantity: null, unit: holeUnit ? HOLE_UNIT[holeUnit[1].toLowerCase()] : null, unitSaid: null, doubt: 'unreadable', check: null, printed: null, lotNumber: lot ? lot[1] : null, lotUnreadable: lotHole, handwritten: null, order: index });
   });
   lines.sort((a, b) => a.order - b.order);
   return lines.map(({ order: _order, ...line }) => line);
@@ -430,6 +442,7 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
 
   const found: Omit<DocumentLine, 'ingredientProductId'>[] = table
     ? table.lines.map((l) => ({
+        code: l.code,
         description: l.description || (l.code ? `Articolo ${l.code}` : `Riga ${l.row} della tabella`),
         quantity: l.doubt === 'alignment' || l.doubt === 'unrecognized' ? null : l.quantity,
         unit: l.unit, unitSaid: l.unitSaid, doubt: l.doubt, check: l.doubt === 'arithmetic' ? l.arithmetic : null, printed: l.printed,
@@ -462,7 +475,7 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
     number, numberOpen: source.numberCut,
     date, transportDate: fields.transportDate,
     total: source.cuts.some((c) => c.zone === 'total') ? null : fields.total,
-    lines: found.map((line) => ({ ...line, ingredientProductId: matchIngredient(line.description, catalog.ingredients) })),
+    lines: found.map((line) => ({ ...line, ingredientProductId: sameIngredient(line.description, catalog.ingredients) })),
     rows, source,
     cut: source.blocking,
     coverage: source.blocking ? 'partial' : 'complete',

@@ -68,7 +68,8 @@
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
 | `interpret.ts`, `frames.ts` | Dal testo all'intenzione (a regole); `Frame` = proposta ancora correggibile |
 | `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo; zona di un taglio (`assessSource`), copertura (`sourceCoverage`), riepilogo operativo (`documentSummary`), estratto dichiarato (`excerpt`). Le tabelle a colonne le legge `modules/goods-receipts/ddt-table.ts` |
-| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 43 azioni; un file per dominio |
+| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 45 azioni; un file per dominio |
+| `handlers/receiving.ts`, `handlers/link-choice.ts`, `receiving-amend.ts` | **DDT → catalogo → ricevimento** (094): «merce arrivata» e «aggiungi i prodotti» da un documento letto, domanda raggruppata sui collegamenti incerti, rettifiche scritte a una riga (vedi sotto) |
 | `shared-order.ts`, `handlers/shared-orders.ts` | Ordine a un fornitore **collegato a BakeryOs** dal suo catalogo condiviso (vedi sotto) |
 | `engine.ts` | Un messaggio in ingresso: identità e ruolo, deduplica, recupero delle conferme rimaste a metà, lettura, proposta, ricevuta |
 | `settle.ts` | **Conferma** e **recupero** di una proposta: unica implementazione per chat e sito |
@@ -175,6 +176,63 @@ Messaggi: il riepilogo è fatto dai **campi estratti** (`documentSummary`: tipo,
 righe, totale se letto, campi aperti). La trascrizione non si mostra a pezzi; dove serve un pezzo
 (`excerpt`) si chiama «estratto», dice se continua e non contiene IBAN, telefoni, email, P. IVA.
 Un totale letto non prova che le righe ci siano tutte.
+
+## DDT → catalogo → ricevimento: una conferma (094, ADR 015 · addendum)
+
+`handlers/receiving.ts`, due azioni di scrittura con un solo costruttore del riepilogo:
+`receipts.receive_document` («Merce arrivata», «è arrivato tutto come da DDT») e
+`catalog.add_from_document` («aggiungi i prodotti al catalogo»: nessun ricevimento, nessun carico).
+Entrambe finiscono in `goods-receipts/document-receiving.receiveDeliveryNote` → RPC
+`receive_delivery_note`: prodotti nuovi, collegamenti, righe del ricevimento e carico in **una**
+transazione. Leggi anche [`../goods-receipts/AGENTS.md`](../goods-receipts/AGENTS.md) («DDT → catalogo → ricevimento»).
+
+Regole da non rompere:
+
+- **La foto non è un arrivo.** Il documento dice che cosa *riporta* (`qty_documented`, `document_unit`);
+  il pulsante dichiara che cosa è *arrivato* (`qty_received`, `received_basis`: `as_document` o `stated`).
+  Senza il tap non nasce nulla; «ok» scritto non conferma.
+- **Menu del DDT**: `Merce arrivata · Archivia DDT · Confronta ordine` (tre pulsanti: il limite è di Meta).
+  «Apri ricevimento» e «Aggiungi i prodotti» si scrivono; la domanda del menu lo dice.
+- **Collegamenti: una scelta, mai una somiglianza.** La proposta è di `goods-receipts/item-links.proposeLink`
+  (verificato per fornitore → codice articolo → nome identico e unico; il resto sono *candidati*). Le righe
+  incerte si chiedono **insieme** (`link-choice.chooseLinks`): «Sono prodotti nuovi · Uso quelli indicati ·
+  Scelgo riga per riga». La scelta è la risposta: segue il riepilogo, non un secondo «sei sicuro?».
+  «la riga 3 è Latte intero» / «la riga 2 è un prodotto nuovo» correggono una riga (`receiving-amend.ts`).
+  Anche `documents.archive_source` segue la regola: in archivio collega solo le righe certe e lo dice; nel
+  confronto con l'ordine chiede solo per le righe incerte che hanno un candidato **fra i prodotti ordinati**,
+  e salva la scelta (`setItemLink`) per i prossimi documenti di quel fornitore.
+- **Quantità**: quella della colonna Quantità (4 colli · KG · 40,0 = 40 kg). Unità non convertibile o
+  quantità dubbia → domanda mirata con «Lascia aperta»; la riga lasciata aperta **resta nel ricevimento**
+  con il motivo (`open_reason`) e il ricevimento non risulta completo. Lettura parziale (tabella tagliata,
+  «Usa ciò che leggo») → comando `incomplete`, ricevimento `partial`.
+- **Rettifiche** prima della conferma: «del burro ne sono arrivati 8 kg», «riga 2: 5 kg», «il lievito non è
+  arrivato». Una frase corregge una riga; se ne indica due si chiede il numero. La quantità detta è
+  `stated`, non riscrive ciò che riporta il documento (`answerPayload` in `engine.ts` fa lo stesso per la
+  risposta a `line_quantity` quando la riga ha già quantità e unità chiare).
+- **Prodotti nuovi**: nome dalla descrizione, unità della riga, fornitore **già in anagrafica**, codice
+  articolo come SKU. Nessun prezzo (i prezzi seguono il registro prezzi), nessuna conversione, lotto o
+  scadenza inventati. Fornitore non riconosciuto → domanda (`ask` sul campo `supplier`) che tiene il
+  documento da parte e dice il passaggio: il nome di un fornitore già presente, oppure aggiungerlo dal
+  sito. Nessun fornitore nasce dalla chat.
+- **Ordine**: se il fornitore ha un ordine inviato che contiene i prodotti, il ricevimento è quello
+  dell'ordine (`open_receipt_for_order` dentro la RPC) e le righe adottano le righe d'ordine; una riga in
+  più entra come non ordinata. Oltre il residuo dell'ordine non si carica da qui (P0046 resta nel
+  motore): la riga torna come domanda, con la bozza conservata. Senza ordine: ricevimento libero.
+- **Già fatto**: stesso DDT (file, oppure fornitore + numero + data) con il ricevimento chiuso → `done`
+  con l'esito; con un residuo → si propone **solo** il residuo («Già registrate con questo DDT, non le
+  ricarico»). Una fattura dopo il DDT non apre mai questo percorso.
+- **Recupero**: le due azioni sono `idempotent` (chiave di comando `ctx.requestKey`). Stato visto nel
+  riepilogo (`lineId`, `seenPosted`, prodotti creati nel frattempo) ricontrollato sotto lock: se è cambiato
+  `P0290` → «Dopo il mio riepilogo qualcosa è cambiato», riepilogo nuovo. Dal sito la stessa proposta si
+  conferma da «Da confermare»; lì il file della chat non c'è e la ricevuta dichiara l'allegato **non
+  collegato**.
+- **Ricevuta verificata**: prodotti creati, righe collegate, quantità caricate, righe ancora aperte, stato
+  dell'allegato, lette dal ricevimento **riletto** dopo la scrittura. L'allegato (`attachDocumentToReceipt`)
+  è fuori dalla transazione: se fallisce il carico resta e la ricevuta lo dice.
+
+Collaudo: `__integration__/17-ddt-catalogo-ricevimento.itest.ts` (catalogo vuoto con 15 righe, due farine,
+collegamento per codice, 40 kg, unità non convertibile, parziale e residuo, reinvio, doppio tap, risposta
+persa, riavvio, chat + sito, due operatori, chiamate dirette, ordine, fattura successiva, Telegram = WhatsApp).
 
 ## Produzione, banco e lotti: un fatto, una volta (ADR 015 · R4)
 
@@ -340,4 +398,8 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
   (`OPENCODE_TIMEOUT_MS`; il banco Telegram lo tiene a 90 s).
 - Il lettore per colonne vale per le trascrizioni con «|». L'import di un PDF dal sito (`parseDdtText`, colonne
   appiattite a spazi) non è cambiato e conserva i suoi limiti (colli/quantità, `cf/ct/conf → pz`).
+- **DDT → ricevimento (094)**: lotti e scadenze letti dal DDT non vengono portati sul carico (si aggiungono dal
+  sito, sulla riga); nel confronto con l'ordine non si cerca un ingrediente per nome né si creano prodotti;
+  l'eccedenza oltre il residuo di un ordine si registra dal sito; il file originale si allega solo dalla chat
+  (una conferma dal sito dichiara l'allegato non collegato); un DDT senza numero si riconosce solo dallo stesso file.
 - Nessuna prova contro Meta e OpenCode reali: vedi «Cosa manca per andare in produzione» nell'ADR.

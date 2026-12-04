@@ -42,3 +42,4 @@ reduction_pos_regime_sales_days.test.sql
 reduction_receiving_documents.test.sql
 reduction_production_lots_closing.test.sql
 reduction_quick_produce_plan.test.sql
+ddt_catalog_receiving.test.sql

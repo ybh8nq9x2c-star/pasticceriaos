@@ -12,13 +12,17 @@ describe('DDT a colonne: quantità, righe e intestazione', () => {
   it('4 colli, U.M. KG, quantità 40.0 → 40 kg: né i colli né il «10KG» del nome sostituiscono la quantità', () => {
     const farina = reading.lines[0];
     expect([farina.description, farina.quantity, farina.unit]).toEqual(['FARINA 00 SACCO 10KG', 40, 'kg']);
-    expect(farina.ingredientProductId).toBe('i-farina');
+    // 4 dicembre 2026: la lettura non collega più per contenimento («FARINA 00 SACCO 10KG» contiene
+    // «Farina 00» ma non è detto che sia quell'ingrediente): il collegamento è una scelta visibile
+    // (goods-receipts/item-links). Prima questa riga asseriva 'i-farina'.
+    expect(farina.ingredientProductId).toBeNull();
+    expect(farina.code).toBe('ABC123');
   });
 
   it('tutte le 15 righe restano, nell\'ordine del documento, con la quantità della colonna Quantità', () => {
     expect(reading.lines).toHaveLength(COLUMNS_ROWS.length);
     expect(reading.lines.map((l) => l.quantity)).toEqual([40, 10, 12, 5, 10, 1, 10, 1, 10, 1, 1, 10, 1, 10, 1]);
-    expect(reading.lines[2]).toMatchObject({ description: 'LATTE INTERO UHT 1LX6', quantity: 12, unit: 'l', ingredientProductId: 'i-latte' });
+    expect(reading.lines[2]).toMatchObject({ description: 'LATTE INTERO UHT 1LX6', quantity: 12, unit: 'l', ingredientProductId: null, code: '1002003' });
     // Riga senza la cella Scadenza (8 celle su 9): la quantità resta quella della sua colonna.
     expect(reading.lines[3]).toMatchObject({ description: 'BURRO PANETTO CONFEZIONE DA 1', quantity: 5, unit: 'kg' });
     // Riga con 10 colli e 10.0 kg: non diventa «pezzi».

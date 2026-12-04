@@ -433,6 +433,49 @@ completa per persona, cambio turno, rete intermittente). e2e: `e2e/tests/994-cod
   l'infornata resta in più come prima.
 - Nomi di prodotto nelle frasi suggerite per la chat sono in minuscolo («latte intero»).
 
+## Addendum — DDT → catalogo → ricevimento: com'è fatto (migrazione 094)
+
+**Problema riprodotto (4 dicembre 2026).** Un DDT reale di 15 righe letto sul banco di prova finiva in
+archivio come testo: il catalogo aveva pochi ingredienti, dal canale non si poteva creare un prodotto e
+«arrivato» andava ridettato riga per riga. Tre delle quindici righe risultavano «collegate», ma per
+**contenimento del nome**: una descrizione che conteneva «farina» diventava l'ingrediente «Farina 00».
+Con un ordine aperto, la conferma falliva con un errore di appartenenza della riga (la sessione appena
+creata non era visibile all'istruzione che la leggeva).
+
+**Decisione.** Un solo comando, una sola conferma. `receive_delivery_note` (094) crea i prodotti che
+mancano, salva i collegamenti scelti, scrive le righe con ciò che il documento riporta e carica la merce
+dichiarata arrivata, in una transazione; lo stock si muove comunque solo da `complete_purchase_receipt`.
+Non è un percorso contabile nuovo: è il ricevimento di sempre, e il sito prosegue sullo stesso
+ricevimento con i servizi di sempre.
+
+| Punto | Com'è fatto |
+|---|---|
+| Documento ≠ arrivo | `qty_documented` / `document_unit` (ciò che il foglio riporta) restano distinti da `qty_received` + `received_basis` (`as_document`: confermato come da DDT · `stated`: quantità detta). La foto non carica nulla; il tap dichiara l'arrivo |
+| Collegamenti | Una scelta, mai una somiglianza (`goods-receipts/item-links.ts`): verificato per organizzazione + fornitore + codice (o descrizione), poi codice = SKU dello stesso fornitore, poi nome identico e unico. Il resto sono candidati mostrati in **una** domanda raggruppata. La scelta si salva (`supplier_item_links`) e non si richiede più, da chat o da sito |
+| Prodotti nuovi | Nome, unità della riga, fornitore già in anagrafica, codice articolo. Nessun prezzo, conversione, lotto, scadenza o aliquota inventati. Nessun fornitore nasce dalla chat |
+| Quantità | Colonna Quantità (4 colli · KG · 40,0 = 40 kg). Unità non convertibile, quantità dubbia, tabella tagliata: domanda mirata oppure riga **aperta con il motivo**; una lettura incompleta non diventa «tutto ricevuto» (`incomplete` → ricevimento `partial`) |
+| Una conferma | Il riepilogo dichiara tutti gli effetti («creo N prodotti, collego le righe indicate, registro la merce ricevuta»). Risolvere un'ambiguità non è seguita da un secondo «sei sicuro?». «Aggiungi i prodotti» è un'azione a sé: una conferma, nessun carico |
+| Garanzie | Zod all'ingresso; ruolo e organizzazione ricontrollati nel database (`assert_org_writer`, FK composite); chiave di comando legata al contenuto (`P0270` se cambia); stato visto nel riepilogo confrontato sotto lock (`P0290`); un prodotto nuovo proposto da due operatori nasce una volta; nessuna fusione per nome; un errore annulla tutto |
+| Ordine | Con un ordine inviato del fornitore il ricevimento è la sessione dell'ordine: ordinato, documentato e ricevuto sulla stessa riga. Senza ordine: ricevimento libero. Una fattura successiva non apre questo percorso |
+| Ripresa | Stesso DDT (file o fornitore + numero + data): esito o **solo** residuo. Doppio tap, risposta persa, riavvio, chat e sito insieme: un effetto. L'allegato è un passo fuori dalla transazione e la ricevuta ne dichiara lo stato |
+| Sito | La pagina del ricevimento mostra, con le stesse parole, «Sul DDT: …», la provenienza e la riga rimasta aperta («Da collegare» / «Riga aperta»). «Associa» e «Crea prodotto» salvano il collegamento verificato. Una correzione dal sito invalida il riepilogo aperto in chat |
+
+**Difetti corretti, con la prova che fallisce prima e passa dopo:** collegamento per contenimento
+(`goods-receipts/__tests__/matching.test.ts`, `whatsapp/__tests__/ddt-links.test.ts`); sessione dell'ordine
+non vista dalla RPC (`supabase/tests/ddt_catalog_receiving.test.sql`, casi 8h–8l); bozza persa
+sull'eccedenza di un ordine e falsa «riga non ordinata» nel confronto (collaudi 16 e 17).
+
+### Limiti dichiarati dell'addendum
+
+- Lotti e scadenze letti dal DDT non entrano nel carico: si aggiungono dal sito sulla riga.
+- Nel confronto con l'ordine non si cerca un ingrediente per nome e non si creano prodotti: lì si sceglie
+  fra i candidati ordinati o si lascia la riga non collegata.
+- L'eccedenza oltre il residuo di un ordine non si carica dalla chat (P0046 resta nel motore): si registra dal sito.
+- Il file originale vive nella chat: una conferma dal sito registra il carico e dichiara l'allegato non collegato.
+- Un DDT senza numero si riconosce solo dallo stesso file.
+- «Apri ricevimento» e «Aggiungi i prodotti» non hanno un pulsante nel menu (tre pulsanti): si scrivono.
+- Nessuna prova con MiMo, Meta o Telegram reali; la 094 non è applicata in produzione (runbook §32).
+
 ## Misura del 90%
 
 Campione di attività quotidiane per ruolo in `reports/reduction-system/activity-sample.json`, definito

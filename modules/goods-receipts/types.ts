@@ -70,6 +70,17 @@ export interface ReceiptLineView {
   productionDate: string | null;
   gs1Raw: string | null;
   gs1Ai: Record<string, string> | null;
+  // ── Riga nata da un DDT confermato (094) — null sulle righe compilate a mano ──
+  /** Quantità riportata dal documento, nell'unità scritta sul documento (`documentUnit`). */
+  qtyDocumented: number | null;
+  /** Unità com'è scritta sul documento (KG, CFZ, CT…). */
+  documentUnit: string | null;
+  /** Chiave della riga dentro il documento: la ritrova quando il DDT torna. */
+  documentKey: string | null;
+  /** Perché la riga è ancora aperta (prodotto da collegare, unità non convertibile…). null = risolta. */
+  openReason: string | null;
+  /** `as_document` = dichiarata arrivata come da documento; `stated` = quantità detta da chi ha ricevuto. */
+  receivedBasis: 'as_document' | 'stated' | null;
 }
 
 export interface ReceiptDetail {

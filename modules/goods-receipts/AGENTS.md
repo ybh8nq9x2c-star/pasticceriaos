@@ -64,6 +64,9 @@ Annullamento consentito solo se nessuna riga ha `qty_posted > 0` (altrimenti ser
 | `scan-target.ts` | V2: dove va una scansione (stessa riga / riga attesa prende il lotto / nuovo lotto sulla stessa riga d'ordine) + ridistribuzione dell'atteso tra lotti (solo lettura per riga: lo stato lo calcola la RPC per riga d'ordine, [ADR 006](../../docs/adr/006-receipt-lot-lines-per-order-line.md)). Puro, testato. |
 | `review.ts` | V2: eccezioni prima del carico (`partitionForReview`), residuo per riga d'ordine, «Tutta la riga». Puro, testato; stessa semantica per UI e service. |
 | `ddt-merge.ts` | V2: PDF caricato su una sessione d'ordine → righe attese, senza righe parallele. Puro, testato. |
+| `item-links.ts` | 094: a quale ingrediente corrisponde una riga del documento. Un collegamento è una **scelta**: verificato per fornitore → codice articolo → nome identico e unico; ciò che somiglia è solo un candidato. Puro, testato. |
+| `document-receiving.ts` | 094: stato da leggere prima del riepilogo (`loadReceivingState`), comando validato (`deliveryNoteCommandSchema`), `receiveDeliveryNote` → RPC `receive_delivery_note`, esito **riletto**; `attachDocumentToReceipt`, `setItemLink`. |
+| `document-line.ts` | 094: ciò che una riga dice del documento («Sul DDT: 40 kg», provenienza, motivo della riga aperta). Puro, testato; lo usa `ReceiptLinesPanel`. |
 
 ## Ricevuta di passaggio (V5)
 
@@ -91,7 +94,7 @@ ricezioni reali (scan/DDT/parziali). Non aggiungere un quarto path: estendi ques
 ## Validazione
 
 `npm run typecheck && npm run test` (`__tests__/`: `matching`, `ddt-parser`, `ddt-table`,
-`receipt-status`) + e2e `e2e/tests/80-goods-receipts.spec.ts`.
+`receipt-status`, `item-links`, `document-line`) + e2e `e2e/tests/80-goods-receipts.spec.ts`.
 
 ## Coda «Da riprendere» e proprietario (V7)
 
@@ -140,3 +143,46 @@ ricezioni reali (scan/DDT/parziali). Non aggiungere un quarto path: estendi ques
 - Collaudi: `supabase/tests/reduction_receiving_documents.test.sql` (sezione 1) e
   `modules/whatsapp/__integration__/13-ricevimento-documenti-r3.itest.ts` (collaudi 6 e 7).
 
+## DDT → catalogo → ricevimento (094, ADR 015 · addendum)
+
+Una pasticceria può partire dal catalogo vuoto: il primo DDT crea i prodotti, li collega al fornitore e
+carica la merce dichiarata arrivata, con **una** conferma. Non è un quarto write-path: lo stock si muove
+solo da `complete_purchase_receipt`, chiamata dentro la RPC.
+
+- **`receive_delivery_note(p_command jsonb, p_request_key uuid)`**, una transazione:
+  prodotti nuovi → collegamenti (`supplier_item_links`) → righe del ricevimento → carico. Righe del comando:
+  `existing` (ingrediente scelto), `new` (nome, unità, fornitore del documento, codice come SKU, **senza
+  prezzo**), `open` (resta visibile, senza prodotto o senza quantità, con `open_reason`). `mode: 'catalog'`
+  = solo prodotti e collegamenti.
+  - Chiave di comando (089): stessi dati → stesso esito; dati diversi → `P0270`.
+  - Lock per organizzazione e sul ricevimento. Lo stato visto nel riepilogo (ricevimento, `lineId`,
+    `seenPosted`, prodotto «nuovo» nel frattempo nato) si confronta lì: se è cambiato `P0290` e non si
+    applica nulla. Due operatori con lo stesso prodotto nuovo: uno lo crea, l'altro lo riusa (stesso
+    fornitore, stesso codice o stessa descrizione); stesso nome con un altro codice → rifiuto (`P0290`,
+    dettaglio `name`), **mai fusione per nome**. Unità non convertibili fra riga, ricevimento e
+    ingrediente → `P0212`.
+  - Con un ordine (`orderLineId`) il ricevimento è la sessione dell'ordine (`open_receipt_for_order`):
+    resta il confronto ordinato / documentato / ricevuto sulla stessa riga; l'eccedenza la rifiuta il
+    motore (P0046), non questa RPC.
+  - Una riga `open` o `incomplete: true` (lettura parziale) non lasciano il ricevimento `completed`.
+  - Un errore annulla tutto: né prodotti, né collegamenti, né righe, né movimenti.
+- **Documento ≠ dichiarato.** `qty_documented`, `document_unit`, `document_key` li scrive solo la RPC
+  (guard `trg_receipt_line_document_guard`, P0051 dal client). `qty_received` + `received_basis`
+  (`as_document` | `stated`) dicono che cosa è stato dichiarato arrivato. La pagina del ricevimento li
+  mostra con `document-line.documentLineFacts` (`receipt-line-document`, `receipt-line-open`), con le
+  stesse parole del riepilogo in chat.
+- **Collegamenti verificati** (`supplier_item_links`, chiave `code:<codice>` o `name:<descrizione>` per
+  fornitore): scrivono solo le RPC (`receive_delivery_note`, `set_supplier_item_link`). Dal sito,
+  «Associa» e «Crea prodotto» su una riga salvano la scelta (`rememberItemLink`, best-effort): il DDT
+  successivo non la richiede, in chat come sul sito.
+- **`matchProduct` non collega più per contenimento** del nome: una descrizione che *contiene* il nome di
+  un ingrediente è un candidato, non un match. «Farina per croissant» e «Farina per biscotteria» non
+  diventano «Farina 00».
+- **Allegato fuori dalla transazione**: `attach_receipt_document` lega il DDT archiviato al ricevimento
+  anche se è già chiuso. Se l'upload o il legame falliscono il carico resta e l'esito lo dichiara.
+- **Tipi**: tabelle, colonne e RPC della 094 si leggono da `lib/database.generated.ts`
+  (`bash scripts/db/gen-types.sh`, solo da un database locale con la catena applicata). Non si ritocca a
+  mano, come `lib/database.types.ts`.
+- Collaudi: `supabase/tests/ddt_catalog_receiving.test.sql`,
+  `modules/whatsapp/__integration__/17-ddt-catalogo-ricevimento.itest.ts`, e2e `86-telegram` T9
+  (chat → conferma → pagina del ricevimento).

@@ -220,6 +220,8 @@ async function ownerSession(email: string, password: string): Promise<SupabaseCl
 export interface WorldOptions {
   link?: boolean;
   stock?: boolean;
+  /** Pasticceria appena nata: solo i fornitori in anagrafica, nessun ingrediente, nessuna ricetta, nessuna giacenza. */
+  emptyCatalog?: boolean;
   /** Identità fissa (banco di prova Telegram): di norma email, password e nome sono casuali. */
   identity?: { email: string; password: string; orgName: string; slug: string };
 }
@@ -253,6 +255,7 @@ export async function createWorld(tag: string, options: WorldOptions = {}): Prom
       rossiA: await supplier('Rossi Angelo', `rossi.a.${suffix}@example.test`),
       rossiB: await supplier('Rossi Bruno', `rossi.b.${suffix}@example.test`),
     };
+    if (options.emptyCatalog) return { suppliers, ingredients: {} as World['ingredients'], recipes: {} as World['recipes'] };
     const ingredient = async (name: string, unit: string, supplierId: string | null, unitPrice: string) =>
       (await catalog.createIngredient({ name, unit, supplierId, unitPrice })).id;
     const ingredients = {
@@ -277,7 +280,7 @@ export async function createWorld(tag: string, options: WorldOptions = {}): Prom
     return { suppliers, ingredients, recipes };
   });
   // Pezzi per infornata dichiarati SOLO dove servono (la crostata resta senza resa in pezzi).
-  for (const [id, pieces] of [[world.recipes.brioche, 20], [world.recipes.cornetti, 12]] as const) {
+  for (const [id, pieces] of options.emptyCatalog ? [] : [[world.recipes.brioche, 20], [world.recipes.cornetti, 12]] as const) {
     const { error } = await db.from('recipes').update({ yield_quantity: pieces, yield_unit: 'pz' }).eq('id', id);
     if (error) throw new Error(`resa ricetta: ${error.message}`);
   }

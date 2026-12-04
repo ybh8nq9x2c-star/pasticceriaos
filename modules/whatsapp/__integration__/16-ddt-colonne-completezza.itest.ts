@@ -5,6 +5,7 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { telegramUpdateSchema, type TelegramButton, type TelegramClient } from '@/modules/agent-capture/telegram';
+import { setItemLink } from '@/modules/goods-receipts/document-receiving';
 import * as goodsReceipts from '@/modules/goods-receipts/service';
 import * as ordering from '@/modules/ordering/service';
 import { COLUMNS_ISSUES, COLUMNS_ROWS, COLUMNS_ROWS_EXPLICIT, PROVIDER_ISSUES, ddtColumns, misread, type FixtureIssue } from '../__tests__/ddt-columns.fixture';
@@ -54,7 +55,7 @@ describe('slogan interrotto, tabella e dati operativi completi', () => {
     expect(body(out)).toMatch(/Ho riconosciuto il DDT n\. 4417 di Molino Verdi, del 28\/11\/2026\. Ci sono 15 righe da verificare e il totale indicato è 612,35 euro\./);
     expect(body(out)).toMatch(/Da completare: 1 riga con un'unità che non converto da solo \(CFZ\)\. Te lo chiedo prima di salvare\./);
     expect(body(out)).toMatch(/Cosa vuoi fare\?/);
-    expect(buttonsOf(out).buttons.map((b) => b.title)).toEqual(['Archivia DDT', 'Apri ricevimento', 'Confronta ordine']);
+    expect(buttonsOf(out).buttons.map((b) => b.title)).toEqual(['Merce arrivata', 'Archivia DDT', 'Confronta ordine']);
     // Trascrizione ben oltre i 600 caratteri: il messaggio è un riepilogo, non l'intestazione troncata.
     expect(ddtColumns().length).toBeGreaterThan(600);
     expect(body(out)).not.toMatch(HEADER_NOISE);
@@ -156,8 +157,13 @@ describe('fonte realmente incompleta: la protezione resta', () => {
     expect(body(asked)).toMatch(/Potrebbero mancare righe o dati/);
     expect(body(asked)).not.toMatch(HEADER_NOISE);
     expect(asked.some((m) => m.type === 'buttons' && m.buttons.some((b) => b.id.endsWith(':confirm')))).toBe(false);
-    const used = await w.chat.tap(titleId(asked, 'Usa ciò che leggo'));
+    // 094: «FARINA 00 SACCO 10KG» somiglia a «Farina 00» ma non è un collegamento finché non lo dice chi scrive.
+    const linkAsked = await w.chat.tap(titleId(asked, 'Usa ciò che leggo'));
+    expect(body(linkAsked)).toMatch(/Riga 1\. FARINA 00 SACCO 10KG \[ABC123\]: somiglia a «Farina 00», ma non è detto che sia lo stesso prodotto\./);
+    expect(buttonsOf(linkAsked).buttons.map((b) => b.title)).toEqual(['Farina 00', 'Nessuno di questi']);
+    const used = await w.chat.tap(titleId(linkAsked, 'Farina 00'));
     expect(body(used)).toMatch(/Lettura parziale \(foto tagliata\)/);
+    expect(body(used)).toMatch(/Collegate da te \(1\): 1\. FARINA 00 SACCO 10KG \[ABC123\] → Farina 00\./);
     const done = await w.chat.tap(verbId(used, 'confirm'));
     expect(body(done)).toMatch(/NON lo segno come verificato/);
     expect(body(done)).not.toMatch(/corrisponde all'ordine/);
@@ -288,7 +294,7 @@ describe('provider reale con il prompt esteso: celle vuote dette «tagliate» e 
     expect(body(out)).not.toMatch(NO_CUT_QUESTION);
     expect(body(out)).toMatch(/Ho riconosciuto il DDT n\. 4440 di Molino Verdi, del 28\/11\/2026\. Ci sono 15 righe da verificare e il totale indicato è 612,35 euro\./);
     expect(body(out)).toMatch(/Da completare: 1 riga con un'unità che non converto da solo \(CFZ\)\. Te lo chiedo prima di salvare\./);
-    expect(buttonsOf(out).buttons.map((b) => b.title)).toEqual(['Archivia DDT', 'Apri ricevimento', 'Confronta ordine']);
+    expect(buttonsOf(out).buttons.map((b) => b.title)).toEqual(['Merce arrivata', 'Archivia DDT', 'Confronta ordine']);
   });
 
   it('archiviato per intero: copertura completa, le scadenze non stampate non aprono nulla', async () => {
@@ -526,7 +532,10 @@ describe('Telegram e WhatsApp simulato: stessa proposta e stessi controlli per l
   const text = (messages: Sent[]) => messages.map((m) => m.text).join('\n---\n');
   // WhatsApp segna titolo e note con * e _ a inizio e fine riga; Telegram con grassetto e corsivo.
   const unmarked = (t: string) => t.split('\n').map((l) => l.replace(/^\*(.+)\*$/u, '$1').replace(/^_(.+)_$/u, '$1')).join('\n');
-  const same = (tg: Sent[], wa: { body: string }[]) => expect(tg.map((m) => m.text)).toEqual(wa.map((m) => unmarked(m.body)));
+  // Un riepilogo oltre i 1000 caratteri viene consegnato come testo + «titolo / Confermi?» con i pulsanti: il banco
+  // Telegram lo fa qui, WhatsApp nel trasporto reale (che il collaudo sostituisce). Si confronta il contenuto.
+  const same = (tg: Sent[], wa: { body: string }[]) =>
+    expect(tg.filter((m, i) => !(i > 0 && m.buttons.length > 0 && /\nConfermi\?$/u.test(m.text))).map((m) => m.text)).toEqual(wa.map((m) => unmarked(m.body)));
   const titles = (messages: Sent[]) => messages.flatMap((m) => m.buttons.map((b) => b.text));
 
   beforeAll(async () => {
@@ -536,6 +545,9 @@ describe('Telegram e WhatsApp simulato: stessa proposta e stessi controlli per l
     twin = await createWorld('ddttg', { link: false });
     config = { token: '710000001:sintetico-collaudo', chatId: CHAT, organizationId: twin.orgId, apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
     await linkTelegramChat(twin, CHAT);
+    // Stesso stato della pasticceria di WhatsApp: lì il confronto di prima ha salvato un collegamento
+    // verificato (scelto dall'operatore) fra l'articolo ABC123 di Molino Verdi e «Farina 00».
+    await twin.site(() => setItemLink({ supplierId: twin.suppliers.molino, itemKey: 'code:abc123', itemCode: 'ABC123', itemDescription: 'FARINA 00 SACCO 10KG', productId: twin.ingredients.farina }));
   });
   afterAll(async () => { await new Promise((resolve) => server.close(resolve)); });
 
