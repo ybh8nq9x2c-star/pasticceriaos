@@ -261,7 +261,7 @@ async function audit(page: Page, touch: boolean) {
       const walker = document.createTreeWalker(ctl, NodeFilter.SHOW_TEXT);
       let worst = 0;
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        if (!n.textContent?.trim()) continue;
+        if (!n.textContent?.trim() || n.parentElement?.closest('.sr-only')) continue; // testo per lettori di schermo
         const range = document.createRange(); range.selectNodeContents(n);
         const tr = range.getBoundingClientRect();
         if (tr.width < 1) continue;

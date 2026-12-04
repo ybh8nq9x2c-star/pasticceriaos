@@ -361,8 +361,8 @@ export async function ReceiptDetailView({
                   q.id === receipt.id ? 'border-primary-soft bg-primary-light' : 'border-border bg-surface-2 hover:bg-surface-offset',
                 )}
               >
-                <span className="block truncate font-semibold text-ink">{q.title.replace(/^Ricevimento · /, '')}</span>
-                <span className="block truncate text-xs text-ink-muted">{q.ownerLabel} · salvato {q.savedLabel}</span>
+                <span className="block font-semibold text-ink [overflow-wrap:anywhere]">{q.title.replace(/^Ricevimento · /, '')}</span>
+                <span className="block text-xs text-ink-muted [overflow-wrap:anywhere]">{q.ownerLabel} · salvato {q.savedLabel}</span>
               </Link>
             </li>
           ))}
