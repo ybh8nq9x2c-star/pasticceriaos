@@ -233,7 +233,7 @@ export function CompleteReceiptBar({
           </p>
         )}
         {hasWork && canFillAll && (
-          <button type="button" onClick={fillAll} className="mt-1.5 text-xs font-semibold text-primary hover:underline">
+          <button type="button" onClick={fillAll} className="mt-1.5 text-xs font-semibold text-primary link">
             Segna in bozza anche le altre righe come attese →
           </button>
         )}

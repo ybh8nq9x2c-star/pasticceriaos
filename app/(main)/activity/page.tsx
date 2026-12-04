@@ -46,7 +46,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         <ChannelProposals proposals={proposals} />
         <CauseQueue groups={queue.groups} source={queue.source} canWrite={canWrite} />
         <TodayFocusBlock focus={focus} orgId={orgId} userId={userId} queue coveredByQueue={queue.groups.map((g) => g.kind)} />
-        <Link href="/activity" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Vedi attività</Link>
+        <Link href="/activity" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Vedi attività</Link>
       </div>
     );
   }
@@ -55,9 +55,9 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       <div className="f0b-page mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
         <PageHeader title="Ordini e documenti" />
         <ul className="divide-y divide-divider rounded-xl border border-border bg-surface-2 px-5">
-          <li><Link href="/orders" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Ordini in corso</Link></li>
-          <li><Link href="/documents" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Documenti da verificare</Link></li>
-          <li><Link href="/dashboard/dettaglio" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Dettaglio di oggi e primi passi</Link></li>
+          <li><Link href="/orders" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Ordini in corso</Link></li>
+          <li><Link href="/documents" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Documenti da verificare</Link></li>
+          <li><Link href="/dashboard/dettaglio" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Dettaglio di oggi e primi passi</Link></li>
         </ul>
       </div>
     );
@@ -82,8 +82,8 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       />
 
       <div className="flex flex-wrap gap-x-4">
-        <Link href="/activity?coda=oggi#coda" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Cose da fare oggi</Link>
-        <Link href="/dashboard/dettaglio#da-riprendere" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Bozze e dettaglio di oggi</Link>
+        <Link href="/activity?coda=oggi#coda" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Cose da fare oggi</Link>
+        <Link href="/dashboard/dettaglio#da-riprendere" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Bozze e dettaglio di oggi</Link>
       </div>
 
       {check && (
@@ -116,7 +116,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       ) : (
         groups.map((g) => (
           <section key={g.label} aria-label={g.label} className="space-y-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-muted first-letter:uppercase">{g.label}</h2>
+            <h2 className="text-xs font-semibold text-ink-muted first-letter:uppercase">{g.label}</h2>
             <ul className="bg-surface-2 rounded-2xl border border-border divide-y divide-divider overflow-hidden">
               {g.items.map((it) => {
                 const ui = KIND_UI[it.kind] ?? KIND_UI.info;
@@ -140,7 +140,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                       {href && cta && (
                         <Link
                           href={href}
-                          className="mt-1.5 inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline"
+                          className="mt-1.5 inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link"
                         >
                           {cta} →
                         </Link>

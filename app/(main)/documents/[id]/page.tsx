@@ -84,7 +84,7 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
 
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-6">
+    <div className="f0b-page p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
       <div>
         <Link href="/documents" className="text-sm text-ink-muted hover:text-ink transition-colors">
           ← Documenti
@@ -115,7 +115,7 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
                   href={fileUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-xs font-semibold text-primary hover:underline"
+                  className="text-xs font-semibold text-primary link"
                 >
                   Apri in nuova scheda ↗
                 </a>
@@ -157,10 +157,10 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
                   <table className="w-full text-sm" data-testid="doc-comparison-table">
                     <thead className="bg-bg border-b border-border">
                       <tr>
-                        <th scope="col" className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Prodotto</th>
-                        <th scope="col" className="text-right px-4 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ordinato</th>
-                        <th scope="col" className="text-right px-4 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ricevuto</th>
-                        <th scope="col" className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Documentato</th>
+                        <th scope="col" className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Prodotto</th>
+                        <th scope="col" className="text-right px-4 py-3 font-semibold text-ink-muted text-xs">Ordinato</th>
+                        <th scope="col" className="text-right px-4 py-3 font-semibold text-ink-muted text-xs">Ricevuto</th>
+                        <th scope="col" className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Documentato</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-divider">
@@ -198,11 +198,11 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
             <table className="w-full text-sm">
               <thead className="bg-bg border-b border-border">
                 <tr>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Descrizione</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Qtà</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">€/u</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Δ Qtà</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Δ Prezzo</th>
+                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Descrizione</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Qtà</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">€/u</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Δ Qtà</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Δ Prezzo</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider">
@@ -289,7 +289,7 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
         {/* Colonna azioni */}
         <div className="space-y-4">
           <div className="bg-surface-2 rounded-2xl border border-border p-5">
-            <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">Dettagli</h2>
+            <h2 className="text-xs font-semibold text-ink-muted mb-3">Dettagli</h2>
             <dl className="space-y-2.5 text-sm">
               <div className="flex justify-between"><dt className="text-ink-muted">Righe</dt><dd className="font-mono">{doc.lines.length}</dd></div>
               {doc.dueDate && (
@@ -298,14 +298,14 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
               {doc.purchaseOrderId && (
                 <div className="flex justify-between items-center">
                   <dt className="text-ink-muted">Ordine</dt>
-                  <dd><Link href={`/orders/${doc.purchaseOrderId}`} className="text-xs font-semibold text-primary hover:underline">Apri ordine →</Link></dd>
+                  <dd><Link href={`/orders/${doc.purchaseOrderId}`} className="text-xs font-semibold text-primary link">Apri ordine →</Link></dd>
                 </div>
               )}
               {(links?.receipts ?? []).map((r) => (
                 <div key={r.id} className="flex justify-between items-center" data-testid="doc-link-receipt">
                   <dt className="text-ink-muted">Ricevimento</dt>
                   <dd>
-                    <Link href={`/receipts/${r.id}`} className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary hover:underline">
+                    <Link href={`/receipts/${r.id}`} className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary link">
                       {RECEIPT_STATUS_LABELS[r.status as ReceiptStatus] ?? r.status} →
                     </Link>
                   </dd>
@@ -314,7 +314,7 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
               {doc.twinDocumentId && (
                 <div className="flex justify-between items-center" data-testid="doc-link-twin">
                   <dt className="text-ink-muted">{doc.twinRelation === 'correction' ? 'Corregge' : 'Stesso numero di'}</dt>
-                  <dd><Link href={`/documents/${doc.twinDocumentId}`} className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary hover:underline">Apri l&apos;altro documento →</Link></dd>
+                  <dd><Link href={`/documents/${doc.twinDocumentId}`} className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary link">Apri l&apos;altro documento →</Link></dd>
                 </div>
               )}
               {doc.readingCoverage === 'partial' && (

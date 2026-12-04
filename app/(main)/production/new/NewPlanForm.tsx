@@ -308,7 +308,7 @@ export function NewPlanForm({
               required
               value={planDate}
               onChange={(e) => onDateChange(e.target.value)}
-              className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary"
+              className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
             />
           </div>
         </div>
@@ -324,7 +324,7 @@ export function NewPlanForm({
             maxLength={2000}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary resize-none"
+            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus resize-none"
           />
         </div>
       </div>
@@ -381,7 +381,7 @@ export function NewPlanForm({
       {/* Template ricorrenti: riparti da un piano sensato, non da zero */}
       {suggestions.length > 0 && (
         <div className="rounded-2xl border border-border bg-surface-2 p-4">
-          <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-2">Riparti da un piano</p>
+          <p className="text-xs font-semibold text-ink-muted mb-2">Riparti da un piano</p>
           <div className="flex flex-wrap gap-2">
             {suggestions.map((s) => (
               <button
@@ -441,7 +441,7 @@ export function NewPlanForm({
           <button
             type="button"
             onClick={addRow}
-            className="min-h-[44px] px-2 text-xs font-semibold text-primary hover:underline"
+            className="min-h-[44px] px-2 text-xs font-semibold text-primary link"
           >
             + Aggiungi ricetta
           </button>
@@ -467,7 +467,7 @@ export function NewPlanForm({
                   aria-label={`Ricetta riga ${idx + 1}`}
                   value={row.recipeId}
                   onChange={(e) => updateRow(row.key, 'recipeId', e.target.value)}
-                  className="min-w-full sm:min-w-0 sm:flex-1 rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring bg-surface-2"
+                  className="min-w-full sm:min-w-0 sm:flex-1 rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring bg-surface-2"
                 >
                   <option value="">Seleziona ricetta…</option>
                   {recipes.map((r) => (

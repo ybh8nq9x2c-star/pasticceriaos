@@ -76,7 +76,7 @@ export default async function SupplierDetailPage(props: { params: Promise<{ id: 
           className="bg-surface-2 rounded-2xl border border-border p-5 hover:border-primary-soft transition-colors flex flex-col justify-between"
         >
           <div>
-            <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-2">
+            <h2 className="text-xs font-semibold text-ink-muted mb-2">
               Listino prezzi
             </h2>
             <p className="text-xs text-ink-muted">

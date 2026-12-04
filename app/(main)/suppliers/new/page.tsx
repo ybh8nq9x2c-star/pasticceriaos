@@ -11,7 +11,7 @@ import { IDLE_STATE } from '@/lib/utils';
 import { createSupplierAction } from '@/modules/catalog/actions';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary bg-surface-2';
+const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 const optClass   = 'text-ink-muted font-normal text-xs';
 

@@ -49,7 +49,7 @@ export function ResumeQueue({
 
   return (
     <section aria-label="Da riprendere" data-testid="resume-queue" className="space-y-2">
-      <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Da riprendere · {total}</h2>
+      <h2 className="text-xs font-semibold text-ink-muted">Da riprendere · {total}</h2>
       <ul className={cn('space-y-2', layout === 'column' && 'lg:space-y-3')}>
         {shownServer.map((it) => {
           const row = it.lastLine;
@@ -127,7 +127,7 @@ export function ResumeQueue({
         ))}
       </ul>
       {items.length > limit && (
-        <Link href={moreHref} className="inline-block text-xs font-semibold text-primary hover:underline">
+        <Link href={moreHref} className="inline-block text-xs font-semibold text-primary link">
           Altri {items.length - limit} da riprendere →
         </Link>
       )}

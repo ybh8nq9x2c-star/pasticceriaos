@@ -175,7 +175,7 @@ function PricesStep({
     return (
       <div className="rounded-2xl border border-border bg-surface-2 p-5 text-sm text-ink-muted" data-testid="cost-empty">
         {costStateLabel(state)}.{' '}
-        <Link href={`/recipes/${recipeId}/edit`} className="font-semibold text-primary hover:underline">
+        <Link href={`/recipes/${recipeId}/edit`} className="font-semibold text-primary link">
           Aggiungi gli ingredienti →
         </Link>
       </div>
@@ -261,7 +261,7 @@ function PricesStep({
             <button
               type="button"
               onClick={() => setChangeYield(true)}
-              className="min-h-[44px] px-2 text-xs font-semibold text-primary hover:underline"
+              className="min-h-[44px] px-2 text-xs font-semibold text-primary link"
             >
               Cambia
             </button>
@@ -346,7 +346,7 @@ function ResultStep({
         <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-success-strong">
           <CheckCircle2 size={14} aria-hidden="true" /> Costo calcolato
         </p>
-        <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Costo per pezzo</p>
+        <p className="mt-2 text-xs font-semibold text-ink-muted">Costo per pezzo</p>
         <p className="text-3xl font-bold text-ink tnum" data-testid="cost-per-portion">
           €{formatCurrency(state.costPerPortion)}
           <span className="text-sm font-normal text-ink-muted"> a porzione · resa {basePortions}</span>
@@ -357,7 +357,7 @@ function ResultStep({
         </p>
 
         <div className="mt-4 border-t border-divider pt-3" data-testid="cost-margin">
-          <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{MARGIN_LABEL_TITLE}</p>
+          <p className="text-xs font-semibold text-ink-muted">{MARGIN_LABEL_TITLE}</p>
           {state.marginPct !== null && state.sellPricePerPortion !== null ? (
             <>
               <p className={`text-2xl font-bold tnum ${
@@ -368,14 +368,14 @@ function ResultStep({
                   {' '}· €{formatCurrency(state.marginPerPortion ?? 0)} a pezzo su €{formatCurrency(state.sellPricePerPortion)}
                 </span>
               </p>
-              <button type="button" onClick={onEditSell} className="min-h-[44px] text-xs font-semibold text-primary hover:underline">
+              <button type="button" onClick={onEditSell} className="min-h-[44px] text-xs font-semibold text-primary link">
                 Cambia prezzo di vendita
               </button>
             </>
           ) : (
             <p className="text-sm text-ink-muted">
               Serve il prezzo di vendita.{' '}
-              <button type="button" onClick={onEditSell} className="min-h-[44px] font-semibold text-primary hover:underline">
+              <button type="button" onClick={onEditSell} className="min-h-[44px] font-semibold text-primary link">
                 Imposta il prezzo di vendita
               </button>
             </p>
@@ -394,7 +394,7 @@ function ResultStep({
           {lines.map((l) => (
             <li key={l.key} className="py-2.5 flex items-start justify-between gap-3 text-sm">
               <span className="min-w-0">
-                <Link href={`/ingredients/${l.ingredientProductId}#prezzo`} className="font-medium text-ink hover:text-primary hover:underline">
+                <Link href={`/ingredients/${l.ingredientProductId}#prezzo`} className="font-medium text-ink hover:text-primary link">
                   {l.name}
                 </Link>
                 <span className="block text-xs text-ink-muted font-mono">

@@ -102,7 +102,7 @@ export default async function OrdersPage(props: { searchParams: Promise<{ stato?
       ) : orders.length === 0 ? (
         <div className="bg-surface-2 rounded-2xl border border-border p-8 text-center" data-testid="orders-empty-filter">
           <p className="text-base font-bold text-ink">Nessun ordine con questi filtri</p>
-          <Link href="/orders" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">Mostra tutti gli ordini →</Link>
+          <Link href="/orders" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Mostra tutti gli ordini →</Link>
         </div>
       ) : (
         <>

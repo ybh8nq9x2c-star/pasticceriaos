@@ -260,7 +260,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           <SourceStamp section="collegati-ordine" retryHref={retryHref} source={sectionSource([reads.receipts, reads.documents])} />
           <div className="grid gap-3 md:grid-cols-2">
             <div className="rounded-2xl border border-border bg-surface-2 p-4" data-testid="order-receipts">
-              <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-muted">Ricevimenti</h3>
+              <h3 className="text-sm font-semibold text-ink-muted">Ricevimenti</h3>
               {!reads.receipts.ok ? (
                 <p className="mt-2 text-sm text-warning-strong">Dato non disponibile</p>
               ) : orderReceipts.length === 0 ? (
@@ -285,7 +285,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               )}
             </div>
             <div className="rounded-2xl border border-border bg-surface-2 p-4" data-testid="order-documents">
-              <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-muted">Documenti</h3>
+              <h3 className="text-sm font-semibold text-ink-muted">Documenti</h3>
               {!reads.documents.ok ? (
                 <p className="mt-2 text-sm text-warning-strong">Dato non disponibile</p>
               ) : orderDocuments.length === 0 ? (
@@ -329,7 +329,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                       </p>
                     </div>
                     <p className="text-xs text-ink-muted">
-                      <strong className="text-primary">Da fare</strong> · Manca {formatQuantity(missing)} {UNIT_SHORT[line.unitSnapshot]}
+                      <strong className="text-todo">Da fare</strong> · Manca {formatQuantity(missing)} {UNIT_SHORT[line.unitSnapshot]}
                     </p>
                   </li>
                 ))}
@@ -346,7 +346,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             <SourceStamp section="lotti" source={sectionSource([reads.batches])} retryHref={retryHref} />
             {batches && lotRemainder && (
               <>
-                <Link href="/inventory/batches" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
+                <Link href="/inventory/batches" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
                   Tutte le scadenze
                 </Link>
                 {batches.length > 0 && (
@@ -367,7 +367,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                   <div key={line.id} className="space-y-2 border-t border-divider pt-3">
                     <p className="break-words font-semibold text-ink">{line.ingredientName}</p>
                     <p className="text-xs text-ink-muted">
-                      <strong className="text-primary">Da fare</strong> · Registra {formatQuantity(missing)} {UNIT_SHORT[line.unitSnapshot]} ricevuti
+                      <strong className="text-todo">Da fare</strong> · Registra {formatQuantity(missing)} {UNIT_SHORT[line.unitSnapshot]} ricevuti
                     </p>
                     <RegisterBatchForm orderId={order.id} ingredientProductId={line.ingredientProductId}
                       defaultQuantity={missing} unit={line.unitSnapshot} />

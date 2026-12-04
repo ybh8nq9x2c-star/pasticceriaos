@@ -20,7 +20,7 @@ export function ConnectSupplierForm() {
         <button type="submit" className="px-4 py-2.5 rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover min-h-[44px]">Collega</button>
       </div>
       {state.status === 'error' && <p className="text-sm text-danger">{state.error}</p>}
-      {state.status === 'success' && <p className="text-sm text-green-700">{state.message}</p>}
+      {state.status === 'success' && <p className="text-sm text-success-strong">{state.message}</p>}
     </form>
   );
 }

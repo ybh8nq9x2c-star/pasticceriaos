@@ -37,9 +37,9 @@ export default async function NewSalePage(
           registrati sono negli «Scontrini della cassa».
         </p>
         <div className="flex flex-wrap gap-x-5">
-          <Link href="/analytics#vendite" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">Vendite in Analytics</Link>
-          <Link href="/sales/inbox" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">Scontrini della cassa</Link>
-          <Link href="/customers" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">Prenotazioni e ritiri</Link>
+          <Link href="/analytics#vendite" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Vendite in Analytics</Link>
+          <Link href="/sales/inbox" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Scontrini della cassa</Link>
+          <Link href="/customers" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Prenotazioni e ritiri</Link>
         </div>
       </div>
     );

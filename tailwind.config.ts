@@ -24,7 +24,10 @@ const config: Config = {
         divider:   "var(--color-divider)",
         // Testo
         ink:       { DEFAULT: "var(--color-text)", muted: "var(--color-text-muted)", faint: "var(--color-text-faint)", inverse: "var(--color-text-inverse)" },
-        // Accent + stati
+        // Azione/selezione (antracite), marchio (solo segni), focus + stati
+        accent:    "var(--color-accent)",
+        focus:     { DEFAULT: "var(--color-focus)", ring: "var(--color-focus-ring)" },
+        todo:      "var(--color-todo)",
         primary:   { DEFAULT: "var(--color-primary)", hover: "var(--color-primary-hover)", light: "var(--color-primary-light)", fg: "var(--color-primary-fg)", ring: "var(--color-primary-ring)", soft: "var(--color-primary-soft)" },
         danger:    { DEFAULT: "var(--color-danger)", hover: "var(--color-danger-hover)", light: "var(--color-danger-light)", fg: "var(--color-danger-fg)", soft: "var(--color-danger-soft)" },
         warning:   { DEFAULT: "var(--color-warning)", strong: "var(--color-warning-strong)", light: "var(--color-warning-light)", fg: "var(--color-warning-fg)", soft: "var(--color-warning-soft)" },
@@ -36,25 +39,31 @@ const config: Config = {
       borderColor: {
         DEFAULT: "var(--color-border)",
       },
+      // Scala del redesign (docs/design/DESIGN_SYSTEM.md §2). Pesi reali del font: 400 e 700.
+      // `micro` (12 px) SOLO per contatori nei pallini e tacche ridondanti dei grafici.
       fontSize: {
-        xs:    ["12px", { lineHeight: "16px", letterSpacing: "0.01em" }],
-        sm:    ["13px", { lineHeight: "20px" }],
-        base:  ["17px", { lineHeight: "25px" }],
-        md:    ["15px", { lineHeight: "24px" }],
-        lg:    ["17px", { lineHeight: "26px", fontWeight: "500" }],
-        xl:    ["20px", { lineHeight: "28px", fontWeight: "600" }],
-        "2xl": ["24px", { lineHeight: "32px", fontWeight: "600" }],
+        micro: ["12px", { lineHeight: "16px" }],
+        xs:    ["14px", { lineHeight: "20px" }],
+        sm:    ["15px", { lineHeight: "22px" }],
+        base:  ["17px", { lineHeight: "26px" }],
+        md:    ["17px", { lineHeight: "26px" }],
+        lg:    ["19px", { lineHeight: "28px" }],
+        xl:    ["21px", { lineHeight: "28px", fontWeight: "700" }],
+        "2xl": ["24px", { lineHeight: "32px", fontWeight: "700" }],
         "3xl": ["30px", { lineHeight: "38px", fontWeight: "700" }],
       },
       fontFamily: {
         sans: ["var(--font-sans, system-ui)", "system-ui", "sans-serif"],
-        mono: ["var(--font-mono)", "ui-monospace", "monospace"],
+        // `font-mono` marca i numeri: Atkinson con cifre tabulari (globals.css). Il monospazio
+        // vero resta a code/kbd tramite --font-mono.
+        mono: ["var(--font-sans, system-ui)", "system-ui", "sans-serif"],
       },
       borderRadius: {
         sm: "var(--radius-sm)",
         md: "var(--radius-md)",
         lg: "var(--radius-lg)",
         xl: "var(--radius-xl)",
+        "2xl": "var(--radius-2xl)",
       },
       boxShadow: {
         sm: "var(--shadow-sm)",

@@ -38,7 +38,7 @@ export function SourceStamp({
       {down && retryHref && (
         <>
           {' · '}
-          <a href={retryHref} className="font-semibold text-primary underline-offset-2 hover:underline">
+          <a href={retryHref} className="font-semibold text-primary underline-offset-2 link">
             Riprova
           </a>
         </>

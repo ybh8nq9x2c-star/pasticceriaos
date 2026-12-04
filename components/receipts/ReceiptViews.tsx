@@ -345,11 +345,11 @@ export async function ReceiptDetailView({
   });
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto lg:max-w-[1440px] lg:grid lg:grid-cols-[240px_minmax(0,1fr)_320px] lg:items-start lg:gap-6">
+    <div className="f0b-page p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto lg:max-w-[1440px] lg:grid lg:grid-cols-[240px_minmax(0,1fr)_320px] lg:items-start lg:gap-6">
       {/* V7 — coda ricevimenti (desktop): gli altri aperti, il corrente evidenziato. */}
       <aside aria-label="Coda ricevimenti" className="hidden lg:block space-y-2" data-testid="receipt-queue">
         <Link href={mode === 'bakery' ? '/dashboard' : base} className="text-sm text-ink-muted hover:text-ink">← {mode === 'bakery' ? 'Oggi' : 'Ricevimenti'}</Link>
-        <p className="pt-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Ricevimenti aperti</p>
+        <p className="pt-2 text-xs font-semibold text-ink-muted">Ricevimenti aperti</p>
         <ul className="space-y-1.5">
           {queue.map((q) => (
             <li key={q.id}>
@@ -503,7 +503,7 @@ export async function ReceiptDetailView({
             <span className="font-medium">DDT archiviato</span>
             <span className="text-xs text-ink-muted">{savedLabel(doc.createdAt, nowDate)}</span>
             {mode === 'bakery' && (
-              <Link href={`/documents/${doc.id}`} className="text-sm font-semibold text-primary hover:underline">
+              <Link href={`/documents/${doc.id}`} className="text-sm font-semibold text-primary link">
                 Apri documento →
               </Link>
             )}

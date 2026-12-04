@@ -102,9 +102,9 @@ export function SuppliersDirectory({ suppliers }: { suppliers: DirectorySupplier
             <table className="w-full text-sm">
               <thead className="bg-bg border-b border-border">
                 <tr>
-                  <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Nome</th>
-                  <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Contatti</th>
-                  <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Canale</th>
+                  <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Nome</th>
+                  <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Contatti</th>
+                  <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Canale</th>
                   <th className="px-6 py-3.5" />
                 </tr>
               </thead>
@@ -129,7 +129,7 @@ export function SuppliersDirectory({ suppliers }: { suppliers: DirectorySupplier
                       </div>
                     </td>
                     <td className="px-6 py-4 text-right">
-                      <Link href={`/suppliers/${s.id}`} className="text-primary text-xs font-semibold hover:underline">
+                      <Link href={`/suppliers/${s.id}`} className="text-primary text-xs font-semibold link">
                         Scheda →
                       </Link>
                     </td>

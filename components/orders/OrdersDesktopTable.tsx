@@ -62,12 +62,12 @@ function OrdersTable({
               )}
             </th>
           )}
-          <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Fornitore</th>
-          <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Data ordine</th>
-          <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Consegna prevista</th>
-          <th className="text-center px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Stato</th>
-          <th className="text-right px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Righe</th>
-          <th className="text-right px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Totale</th>
+          <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Fornitore</th>
+          <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Data ordine</th>
+          <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Consegna prevista</th>
+          <th className="text-center px-6 py-3.5 font-semibold text-ink-muted text-xs">Stato</th>
+          <th className="text-right px-6 py-3.5 font-semibold text-ink-muted text-xs">Righe</th>
+          <th className="text-right px-6 py-3.5 font-semibold text-ink-muted text-xs">Totale</th>
         </tr>
       </thead>
       <tbody className="divide-y divide-divider">
@@ -158,7 +158,7 @@ export function OrdersDesktopTable({
       {closed.length > 0 && (
         <details className="group rounded-2xl border border-border bg-surface-2 overflow-hidden">
           <summary className="flex items-center justify-between min-h-[48px] px-6 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
-            <span className="text-sm font-semibold text-ink-muted uppercase tracking-wide">
+            <span className="text-sm font-semibold text-ink-muted">
               Storico ({closed.length})
             </span>
             <ChevronDown size={16} aria-hidden="true" className="text-ink-faint transition-transform group-open:rotate-180" />

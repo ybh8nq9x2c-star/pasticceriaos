@@ -48,7 +48,7 @@ export default async function BatchesPage() {
           <p className="text-sm text-ink-muted mt-1 max-w-md mx-auto">
             I lotti si registrano alla ricezione di un ordine, dalla pagina dell'ordine ricevuto.
           </p>
-          <Link href="/orders" className="inline-block mt-3 text-sm font-semibold text-primary hover:underline">
+          <Link href="/orders" className="inline-block mt-3 text-sm font-semibold text-primary link">
             Vai agli ordini →
           </Link>
         </div>
@@ -100,11 +100,11 @@ export default async function BatchesPage() {
             <table className="w-full text-sm">
               <thead className="bg-bg border-b border-border">
                 <tr>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ingrediente</th>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Lotto</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Residuo</th>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Scadenza</th>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Usalo in</th>
+                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Ingrediente</th>
+                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Lotto</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Residuo</th>
+                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Scadenza</th>
+                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Usalo in</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider">

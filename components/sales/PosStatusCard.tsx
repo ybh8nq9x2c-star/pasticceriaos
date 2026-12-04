@@ -68,7 +68,7 @@ export function PosStatusCard({ health }: { health: PosHealth }) {
           {cta.label}
         </Link>
         {health.cta.state !== 'live' && health.cta.state !== 'setup' && (
-          <Link href="/sales/inbox" className="inline-flex min-h-[44px] items-center px-1 text-xs font-semibold text-primary hover:underline">
+          <Link href="/sales/inbox" className="inline-flex min-h-[44px] items-center px-1 text-xs font-semibold text-primary link">
             Inbox eventi →
           </Link>
         )}

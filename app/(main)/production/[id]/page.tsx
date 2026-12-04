@@ -233,7 +233,7 @@ export default async function ProductionDetailPage({
                           </p>
                           {row.excludedRecipeIds.map((recipeId) => (
                             <Link key={recipeId} href={`/recipes/${recipeId}/edit`}
-                              className="mr-3 inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">
+                              className="mr-3 inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
                               {row.excludedRecipeIds.length === 1
                                 ? 'Correggi la ricetta →'
                                 : `Correggi «${recipeNames.get(recipeId) ?? 'ricetta'}» →`}
@@ -243,7 +243,7 @@ export default async function ProductionDetailPage({
                       )}
                       {state !== 'unit_excluded' && (
                         <p>
-                          <strong className={missing ? 'text-primary' : 'text-success-strong'}>{missing ? 'Da fare' : FACT_LABELS.recorded}</strong>
+                          <strong className={missing ? 'text-todo' : 'text-success-strong'}>{missing ? 'Da fare' : FACT_LABELS.recorded}</strong>
                           {missing
                             ? ` · manca ${formatQuantity(row.estimatedShortage)} ${unit}`
                             : excluded ? ' · copre le righe calcolate' : ' · copre il fabbisogno'}
@@ -259,7 +259,7 @@ export default async function ProductionDetailPage({
           {shortage.length > 0 && (
             <div className="space-y-2">
               {!canComplete && <DraftOrdersButton planId={plan.id} />}
-              <Link href={`/orders/new?plan=${plan.id}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">
+              <Link href={`/orders/new?plan=${plan.id}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
                 Componi l’ordine a mano
               </Link>
             </div>

@@ -77,11 +77,11 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
             {ingredientId && (
               <>
                 {' · '}
-                <Link href={`/inventory/scheda/materia/${ingredientId}`} className="font-semibold text-primary hover:underline">
+                <Link href={`/inventory/scheda/materia/${ingredientId}`} className="font-semibold text-primary link">
                   quanto ne ho
                 </Link>
                 {' · '}
-                <Link href="/inventory/movements" className="font-semibold text-primary hover:underline">
+                <Link href="/inventory/movements" className="font-semibold text-primary link">
                   tutti i prodotti
                 </Link>
               </>
@@ -193,11 +193,11 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
           <table className="w-full text-sm">
             <thead className="bg-bg border-b border-border">
               <tr>
-                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Data</th>
-                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Tipo</th>
-                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ingrediente</th>
-                <th className="text-right px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Δ Quantità</th>
-                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Fonte e note</th>
+                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Data</th>
+                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Tipo</th>
+                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Ingrediente</th>
+                <th className="text-right px-6 py-3.5 font-semibold text-ink-muted text-xs">Δ Quantità</th>
+                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Fonte e note</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-divider">

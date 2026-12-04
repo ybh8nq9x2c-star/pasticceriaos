@@ -43,7 +43,7 @@ function Row({
       <div className="flex items-center gap-3">
         <span className="text-sm font-medium text-ink">{value}</span>
         {href && (
-          <Link href={href} className="text-xs font-semibold text-primary hover:underline shrink-0">
+          <Link href={href} className="text-xs font-semibold text-primary link shrink-0">
             {hrefLabel ?? 'Gestisci →'}
           </Link>
         )}

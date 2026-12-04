@@ -23,9 +23,9 @@ export function Card<T extends React.ElementType = 'div'>({
   return (
     <Tag
       className={cn(
-        'bg-surface border border-border rounded-lg shadow-sm',
+        'bg-surface-2 border border-border rounded-xl shadow-sm',
         interactive &&
-          'transition-all duration-150 ease-smooth cursor-pointer hover:shadow-md hover:border-[color:var(--color-primary)]/20',
+          'transition-colors duration-150 ease-smooth cursor-pointer hover:border-[color:var(--color-primary-soft)]',
         className,
       )}
       {...rest}
@@ -44,7 +44,7 @@ export function CardHeader({ className, children }: { className?: string; childr
 }
 
 export function CardTitle({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <h2 className={cn('text-md font-semibold text-ink', className)}>{children}</h2>;
+  return <h2 className={cn('text-lg font-semibold text-ink', className)}>{children}</h2>;
 }
 
 export function CardBody({ className, children }: { className?: string; children: React.ReactNode }) {

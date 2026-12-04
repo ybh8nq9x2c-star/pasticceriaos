@@ -34,7 +34,7 @@ export function PortalAccessProblemView({
         </div>
         {bakery && (problem === 'expired' || problem === 'revoked') && (
           <div className="rounded-xl border border-border bg-surface px-4 py-3 text-sm" data-testid="portal-bakery-contact">
-            <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Pasticceria</p>
+            <p className="text-xs font-semibold text-ink-muted">Pasticceria</p>
             <p className="font-semibold text-ink">{bakery.name}</p>
             {bakery.email ? (
               <p className="text-ink-muted break-all">{bakery.email}</p>

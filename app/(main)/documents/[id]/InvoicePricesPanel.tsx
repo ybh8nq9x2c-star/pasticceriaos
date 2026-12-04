@@ -56,10 +56,10 @@ export function InvoicePricesPanel({ documentId, proposal }: { documentId: strin
           <table className="w-full text-sm">
             <thead className="bg-bg border-b border-border">
               <tr>
-                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ingrediente</th>
-                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">In fattura</th>
-                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Prima</th>
-                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Dopo</th>
+                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Ingrediente</th>
+                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">In fattura</th>
+                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Prima</th>
+                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Dopo</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-divider">

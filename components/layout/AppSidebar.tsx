@@ -4,8 +4,9 @@
 // <AppSidebar> — navigazione desktop (≥lg) per entrambi i workspace.
 //   • lg (1024–1279px): rail compatta icone-only con tooltip nativo
 //   • xl (≥1280px):     sidebar completa 240px con label e sezioni
-// Voci e icone arrivano da navConfig (unica fonte di verità). Stato attivo:
-// bg-primary-light + testo primary (mai border-left colorato).
+// Voci e icone arrivano da navConfig (unica fonte di verità). Stato attivo
+// (redesign D1): fondo neutro primary-light + testo ink 700 + icona nel colore del
+// marchio (accent, unico segno di marchio oltre al logo). Mai border-left colorato.
 // =============================================================================
 
 import Link from 'next/link';
@@ -47,13 +48,13 @@ export function AppSidebar({
       className="hidden lg:flex sticky top-0 h-screen w-[68px] xl:w-60 shrink-0 flex-col bg-surface border-r border-border"
     >
       {/* Logo */}
-      <div className="flex items-center px-3 xl:px-5 h-14 border-b border-divider shrink-0">
+      <div className="flex items-center px-3 xl:px-5 h-14 shrink-0">
         <Link
           href={homeHref}
           aria-label="BakeryOs — vai alla dashboard"
           className="inline-flex items-center text-ink rounded-md"
         >
-          <span className="xl:hidden"><LogoMark size={22} /></span>
+          <span className="xl:hidden text-accent"><LogoMark size={22} /></span>
           <span className="hidden xl:inline-flex"><Logo size={22} /></span>
         </Link>
       </div>
@@ -101,15 +102,15 @@ function SidebarSections({ sections, pathname, lowStockCount }: {
                 title={item.label}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex items-center gap-2.5 h-9 px-3 rounded-md text-sm transition-colors',
+                  'flex items-center gap-2.5 h-10 px-3 rounded-lg text-sm transition-colors',
                   'justify-center xl:justify-start',
                   active
-                    ? 'bg-primary-light text-primary font-medium'
+                    ? 'bg-primary-light text-ink font-bold'
                     : 'text-ink-muted hover:bg-surface-offset hover:text-ink',
                 )}
               >
-                <span className="relative inline-flex shrink-0">
-                  <Icon size={16} aria-hidden="true" />
+                <span className={cn('relative inline-flex shrink-0', active && 'text-accent')}>
+                  <Icon size={18} aria-hidden="true" />
                   {showBadge && (
                     <span
                       aria-hidden="true"
@@ -121,7 +122,7 @@ function SidebarSections({ sections, pathname, lowStockCount }: {
                 {showBadge && (
                   <span
                     aria-label={`${lowStockCount} ingredienti sotto soglia`}
-                    className="hidden xl:inline-flex ml-auto items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-danger text-danger-fg text-xs font-semibold leading-none"
+                    className="hidden xl:inline-flex ml-auto items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-danger text-danger-fg text-micro font-bold leading-none"
                   >
                     {lowStockCount > 99 ? '99+' : lowStockCount}
                   </span>
@@ -141,9 +142,9 @@ function SidebarSections({ sections, pathname, lowStockCount }: {
           <summary
             aria-label={section.title}
             title={section.title}
-            className="flex h-9 cursor-pointer list-none items-center justify-center gap-2.5 rounded-md px-3 text-sm text-ink-muted hover:bg-surface-offset hover:text-ink xl:justify-start [&::-webkit-details-marker]:hidden"
+            className="flex h-10 cursor-pointer list-none items-center justify-center gap-2.5 rounded-lg px-3 text-sm text-ink-muted hover:bg-surface-offset hover:text-ink xl:justify-start [&::-webkit-details-marker]:hidden"
           >
-            <Menu size={16} aria-hidden="true" className="shrink-0" />
+            <Menu size={18} aria-hidden="true" className="shrink-0" />
             <span className="hidden xl:inline">{section.title}</span>
             <ChevronDown size={14} aria-hidden="true" className="ml-auto hidden group-open:rotate-180 xl:block" />
           </summary>
@@ -154,7 +155,7 @@ function SidebarSections({ sections, pathname, lowStockCount }: {
 
     return (
       <div key={section.title} className={cn(index > 0 && 'mt-5')}>
-        <p className="hidden xl:block px-3 pb-1.5 text-xs font-medium uppercase tracking-wide text-ink-muted">
+        <p className="hidden xl:block px-3 pb-1.5 text-xs text-ink-muted">
           {section.title}
         </p>
         {links}

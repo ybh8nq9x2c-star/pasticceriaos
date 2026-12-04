@@ -12,7 +12,7 @@ import { savePosConfigAction } from '@/modules/pos/actions';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 
 const field =
-  'w-full rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring';
+  'w-full rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring';
 
 export function PosConfigForm({
   provider = 'mipos',

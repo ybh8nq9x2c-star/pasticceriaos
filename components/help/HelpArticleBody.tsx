@@ -34,7 +34,7 @@ export function HelpArticleBody({ article }: { article: HelpArticle }) {
         const Icon = meta.icon;
         return (
           <section key={i} aria-label={meta.label}>
-            <h3 className={`flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide mb-1.5 ${meta.tone}`}>
+            <h3 className={`flex items-center gap-1.5 text-xs font-bold mb-1.5 ${meta.tone}`}>
               <Icon size={13} aria-hidden="true" className="shrink-0" />
               {meta.label}
             </h3>
@@ -55,7 +55,7 @@ export function HelpArticleBody({ article }: { article: HelpArticle }) {
                 {block.pairs.map((p, j) => (
                   <li key={j}>
                     {p.href ? (
-                      <Link href={p.href} className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">
+                      <Link href={p.href} className="inline-flex items-center gap-1 text-sm font-semibold text-primary link">
                         {p.label} <ArrowRight size={13} aria-hidden="true" />
                       </Link>
                     ) : (
@@ -72,7 +72,7 @@ export function HelpArticleBody({ article }: { article: HelpArticle }) {
                   <li key={j} className="flex gap-2 text-sm leading-snug">
                     <CornerDownRight size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-ink-faint" />
                     {p.href ? (
-                      <Link href={p.href} className="text-primary font-medium hover:underline">{p.label}</Link>
+                      <Link href={p.href} className="text-primary font-medium link">{p.label}</Link>
                     ) : (
                       <span className="text-ink">{p.label}</span>
                     )}

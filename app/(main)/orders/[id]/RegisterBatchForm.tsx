@@ -39,14 +39,14 @@ export function RegisterBatchForm({
         aria-label="Numero di lotto"
         placeholder="N° lotto"
         maxLength={100}
-        className="col-span-2 min-h-[44px] min-w-0 w-full sm:w-36 rounded-lg border border-border px-2.5 py-2.5 sm:py-1.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+        className="col-span-2 min-h-[44px] min-w-0 w-full sm:w-36 rounded-lg border border-border px-2.5 py-2.5 sm:py-1.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
       />
       <input
         name="expiryDate"
         aria-label="Scadenza"
         type="date"
         required
-        className="min-h-[44px] min-w-0 w-full sm:w-40 rounded-lg border border-border px-2.5 py-2.5 sm:py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring"
+        className="min-h-[44px] min-w-0 w-full sm:w-40 rounded-lg border border-border px-2.5 py-2.5 sm:py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
       />
       <input
         name="quantity"
@@ -57,7 +57,7 @@ export function RegisterBatchForm({
         inputMode="decimal"
         aria-label="Quantità"
         defaultValue={defaultQuantity}
-        className="min-h-[44px] min-w-0 w-full sm:w-24 rounded-lg border border-border px-2.5 py-2.5 sm:py-1.5 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+        className="min-h-[44px] min-w-0 w-full sm:w-24 rounded-lg border border-border px-2.5 py-2.5 sm:py-1.5 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
       />
       <SubmitButton className="col-span-2 min-h-[44px] w-full sm:w-auto px-3 py-2.5 sm:py-1.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover">
         Registra

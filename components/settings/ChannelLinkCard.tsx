@@ -92,7 +92,7 @@ export function ChannelLinkCard({ channel = 'whatsapp', initial, configured, bus
           )}
           <form action={startAction}>
             <input type="hidden" name="channel" value={channel} />
-            <button type="submit" disabled={starting} className={`${buttonClass} bg-primary text-white hover:opacity-90`}>
+            <button type="submit" disabled={starting} className={`${buttonClass} bg-primary text-primary-fg hover:opacity-90`}>
               {starting ? 'Genero…' : code || initial.status === 'pending' ? 'Genera un nuovo codice' : copy.link}
             </button>
           </form>

@@ -34,14 +34,14 @@ export function ThemeToggle({ className }: { className?: string }) {
       onClick={toggle}
       aria-label={theme === 'dark' ? 'Passa al tema chiaro' : 'Passa al tema scuro'}
       className={cn(
-        'inline-flex items-center justify-center w-9 h-9 rounded-md text-ink-muted',
+        'inline-flex items-center justify-center w-10 h-10 coarse:w-11 coarse:h-11 rounded-lg text-ink-muted',
         'hover:text-ink hover:bg-surface-offset transition-colors',
         className,
       )}
     >
       {/* Renderizza entrambe e nasconde via CSS: niente flash di hydration */}
-      <Sun size={16} className="hidden [html[data-theme=dark]_&]:block" aria-hidden="true" />
-      <Moon size={16} className="block [html[data-theme=dark]_&]:hidden" aria-hidden="true" />
+      <Sun size={18} className="hidden [html[data-theme=dark]_&]:block" aria-hidden="true" />
+      <Moon size={18} className="block [html[data-theme=dark]_&]:hidden" aria-hidden="true" />
     </button>
   );
 }

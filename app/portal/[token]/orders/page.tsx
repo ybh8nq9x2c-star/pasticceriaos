@@ -57,13 +57,13 @@ export default async function PortalOrdersPage(props: { params: Promise<{ token:
         <>
           {pending.length > 0 && (
             <section className="space-y-3">
-              <h2 className="text-xs font-semibold text-primary-hover uppercase tracking-wide">Da confermare</h2>
+              <h2 className="text-xs font-semibold text-primary-hover">Da confermare</h2>
               {pending.map((o) => <OrderCard key={o.id} token={params.token} order={o} />)}
             </section>
           )}
           {others.length > 0 && (
             <section className="space-y-3">
-              <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide">In corso e storico</h2>
+              <h2 className="text-xs font-semibold text-ink-muted">In corso e storico</h2>
               {others.map((o) => <OrderCard key={o.id} token={params.token} order={o} />)}
             </section>
           )}

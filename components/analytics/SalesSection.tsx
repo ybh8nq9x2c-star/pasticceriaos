@@ -28,7 +28,7 @@ import { PERIOD_CHOICES, periodQuery, type AnalyticsPeriod } from '@/modules/sal
 
 export const RECEIPTS_PER_PAGE = 50;
 
-const linkClass = 'inline-flex min-h-[44px] max-w-full items-center break-words text-sm font-semibold text-primary hover:underline';
+const linkClass = 'inline-flex min-h-[44px] max-w-full items-center break-words text-sm font-semibold text-primary link';
 const euro = (n: number) => `€${formatCurrency(n)}`;
 const receiptsLabel = (n: number) => `${formatQuantity(n)} ${n === 1 ? 'scontrino' : 'scontrini'}`;
 const at = (day: string) => new Date(`${day}T12:00:00Z`);
@@ -184,7 +184,7 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
                     aria-current={selected ? 'true' : undefined}
                     aria-label={`${longDay(d.day)}: ${dayValueText(d)}. ${COVERAGE_LABEL[d.coverage]}.`}
                     title={`${shortDay(d.day)} · ${dayValueText(d)} · ${COVERAGE_LABEL[d.coverage]}`}
-                    className={`group flex w-full flex-col rounded-md px-0.5 pb-1 hover:bg-surface-offset focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${selected ? 'bg-surface-offset' : ''}`}>
+                    className={`group flex w-full flex-col rounded-md px-0.5 pb-1 hover:bg-surface-offset focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${selected ? 'bg-surface-offset' : ''}`}>
                     <span aria-hidden="true" className="relative flex-1">
                       {unknown
                         ? <span className="absolute inset-x-0 bottom-0 top-1 rounded-t border border-dashed border-border" />
@@ -237,7 +237,7 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
                     <tr key={d.day} data-testid="sales-day-row" data-day={d.day} data-coverage={d.coverage}>
                       <th scope="row" className="px-3 text-left font-normal">
                         <Link href={`/analytics${periodQuery(period, { giorno: d.day })}#giorno`} scroll={false}
-                          className="inline-flex min-h-[44px] items-center font-semibold capitalize text-primary hover:underline">
+                          className="inline-flex min-h-[44px] items-center font-semibold capitalize text-primary link">
                           {shortDay(d.day)}
                         </Link>
                       </th>
@@ -270,7 +270,7 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
                     <span className="font-mono text-xs text-ink-muted tnum">{i + 1}</span>
                     <span className="min-w-0 break-words text-sm">
                       {p.recipeId
-                        ? <Link href={`/recipes/${p.recipeId}`} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">{p.productName}</Link>
+                        ? <Link href={`/recipes/${p.recipeId}`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">{p.productName}</Link>
                         : <span className="font-semibold text-ink">{p.productName}</span>}
                       {!p.linked && <span className="block text-xs text-warning-strong">Non collegato a una ricetta: il banco non è stato scalato</span>}
                     </span>

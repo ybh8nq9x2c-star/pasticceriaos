@@ -108,7 +108,7 @@ export async function HomeCosts({ plan, canWrite, className }: {
                   href={`${COSTS_DETAIL}#r-${row.recipeId}`}
                   data-testid="home-cost-value"
                   aria-label={`${row.recipeName}: ${euro(row.plannedCost)} per ${batches(row.batchCount)}. Apri il dettaglio`}
-                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 text-right text-primary hover:underline"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 text-right text-primary link"
                 >
                   <span>
                     <span className="tnum block font-mono text-lg font-semibold">{euro(row.plannedCost)}</span>
@@ -126,7 +126,7 @@ export async function HomeCosts({ plan, canWrite, className }: {
                 <p className="break-words font-semibold">{row.recipeName}</p>
                 <p className="f0b-label font-semibold text-warning-strong">{rowReason(row)}</p>
               </div>
-              <Link href={fix.href} data-testid="home-cost-missing" aria-label={`${row.recipeName}: ${rowReason(row)}. ${fix.label}`} className="inline-flex min-h-[44px] shrink-0 items-center gap-1 font-semibold text-primary hover:underline">
+              <Link href={fix.href} data-testid="home-cost-missing" aria-label={`${row.recipeName}: ${rowReason(row)}. ${fix.label}`} className="inline-flex min-h-[44px] shrink-0 items-center gap-1 font-semibold text-primary link">
                 {fix.label} <ChevronRight size={18} aria-hidden="true" />
               </Link>
             </li>
@@ -149,7 +149,7 @@ export async function HomeCosts({ plan, canWrite, className }: {
       )}
       <p className="f0b-label text-ink-muted">{PLANNED_COST_SCOPE}</p>
       <div className="flex flex-wrap items-center justify-between gap-x-4">
-        <Link href={COSTS_DETAIL} className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-primary hover:underline">
+        <Link href={COSTS_DETAIL} className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-primary link">
           Dettaglio dei costi <ChevronRight size={18} aria-hidden="true" />
         </Link>
         <SourceStamp source={source} section="costi" />

@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: 'Magazzino' };
 const primaryAction = 'inline-flex min-h-[44px] items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover';
 const stateTone: Record<StockRowState, string> = {
   to_verify: 'text-warning-strong',
-  to_do: 'text-primary',
+  to_do: 'text-todo',
   recorded: 'text-success-strong',
 };
 
@@ -96,7 +96,7 @@ function StockRow({
         {reason && <span className="text-ink-muted"> · {reason}</span>}
       </p>
       <Link href={action.href} data-testid="inventory-row-action"
-        className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-border px-3 py-1.5 text-center text-sm font-semibold text-primary hover:bg-surface-offset hover:underline">
+        className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-border px-3 py-1.5 text-center text-sm font-semibold text-primary hover:bg-surface-offset">
         {action.label}
       </Link>
     </li>

@@ -73,7 +73,7 @@ export default async function PortalOrderDetailPage(
       )}
 
       {/* Righe come card (zero tabelle su mobile) */}
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-muted">Righe dell&apos;ordine</h2>
+      <h2 className="text-sm font-semibold text-ink-muted">Righe dell&apos;ordine</h2>
       <div className="space-y-2">
         {order.lines.map((l) => (
           <div key={l.id} className="bg-surface-2 rounded-xl border border-border p-3.5">
@@ -117,7 +117,7 @@ export default async function PortalOrderDetailPage(
 
       {order.notes && (
         <div className="bg-surface-2 rounded-xl border border-border p-3.5 text-sm">
-          <p className="text-xs text-ink-muted uppercase font-semibold mb-1">Note della pasticceria</p>
+          <p className="text-xs text-ink-muted font-semibold mb-1">Note della pasticceria</p>
           {order.notes}
         </div>
       )}
@@ -125,7 +125,7 @@ export default async function PortalOrderDetailPage(
       {/* Documenti già inviati */}
       {order.documents.length > 0 && (
         <div className="bg-surface-2 rounded-xl border border-border p-3.5">
-          <p className="text-xs text-ink-muted uppercase font-semibold mb-2">Documenti inviati</p>
+          <p className="text-xs text-ink-muted font-semibold mb-2">Documenti inviati</p>
           <ul className="space-y-1.5">
             {order.documents.map((d) => (
               <li key={d.id} className="text-sm text-ink flex items-center gap-2">

@@ -14,7 +14,7 @@ export default async function SupplierCustomersPage() {
               <p className="font-medium truncate">{c.customerName}</p>
               <p className="text-xs text-ink-muted">Collegato il {new Date(c.connectedAt).toLocaleDateString('it-IT')}</p>
             </div>
-            <span className="text-xs text-green-700 font-semibold">Attivo</span>
+            <span className="text-xs text-success-strong font-semibold">Attivo</span>
           </div>
         ))}
       </div>

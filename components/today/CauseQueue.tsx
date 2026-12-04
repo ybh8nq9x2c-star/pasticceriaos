@@ -45,7 +45,7 @@ export function CauseQueue({ groups, source, canWrite }: { groups: CauseGroup[];
                 {g.items.map((item, i) => (
                   <li key={i} className="break-words tabular-nums">
                     {item.href
-                      ? <Link href={item.href} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline sm:min-h-0">{item.label}</Link>
+                      ? <Link href={item.href} className="inline-flex min-h-[44px] items-center font-semibold text-primary link sm:min-h-0">{item.label}</Link>
                       : item.label}
                   </li>
                 ))}

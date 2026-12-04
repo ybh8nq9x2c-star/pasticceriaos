@@ -97,7 +97,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
           onChange={(e) => {
             if (e.target.value) router.push(producedHref(e.target.value), { scroll: false });
           }}
-          className="w-full rounded-xl border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+          className="w-full rounded-xl border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
         >
           <option value="">— Scegli una ricetta —</option>
           {recipes.map((r) => (
@@ -124,7 +124,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
                 inputMode="numeric"
                 value={batches}
                 onChange={(e) => setBatches(e.target.value)}
-                className="h-12 w-32 rounded-xl border border-border px-3 text-sm text-center font-mono bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                className="h-12 w-32 rounded-xl border border-border px-3 text-sm text-center font-mono bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
               />
               <p className="mt-1 text-xs text-ink-muted">
                 1 infornata = {selected.outputPerBatch} pezzi · previsti <strong data-testid="produced-expected">{expected}</strong>
@@ -141,7 +141,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
                 onChange={(e) => setObtained(e.target.value)}
                 aria-invalid={obtainedInvalid || undefined}
                 data-testid="produced-obtained"
-                className="h-12 w-32 rounded-xl border border-border px-3 text-sm text-center font-mono bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                className="h-12 w-32 rounded-xl border border-border px-3 text-sm text-center font-mono bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
               />
               <p className="mt-1 text-xs text-ink-muted">Vuoto = {expected} pezzi a banco.</p>
             </div>
@@ -159,7 +159,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
 
           {/* Anteprima sola lettura di ciò che verrà scalato */}
           <div className="rounded-xl border border-divider overflow-hidden">
-            <div className="px-3 py-2 bg-bg border-b border-divider text-xs font-semibold uppercase tracking-wide text-ink-muted">
+            <div className="px-3 py-2 bg-bg border-b border-divider text-xs font-semibold text-ink-muted">
               Scende dal magazzino (calcolo da ricetta × infornate)
             </div>
             {selected.ingredients.length === 0 ? (

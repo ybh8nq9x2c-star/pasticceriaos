@@ -13,12 +13,12 @@ export default async function UnauthorizedPage(props: PageProps) {
   return (
     <div className="min-h-screen bg-bg flex items-center justify-center p-6">
       <div className="max-w-md w-full bg-surface-2 rounded-2xl shadow-lg p-10 text-center space-y-6">
-        <div className="w-16 h-16 rounded-full bg-red-100 flex items-center justify-center mx-auto">
+        <div className="w-16 h-16 rounded-full bg-danger-light flex items-center justify-center mx-auto">
           <span className="text-3xl">🔒</span>
         </div>
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Accesso non autorizzato</h1>
-          <p className="mt-2 text-sm text-gray-500">
+          <h1 className="text-2xl font-bold text-ink">Accesso non autorizzato</h1>
+          <p className="mt-2 text-sm text-ink-muted">
             Non hai i permessi per accedere a questa sezione
             {from ? ` (${from})` : ''}. Ogni account può usare solo il proprio workspace.
           </p>

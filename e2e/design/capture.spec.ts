@@ -217,6 +217,8 @@ async function audit(page: Page, touch: boolean) {
       document.querySelectorAll('a[href], button, [role="button"], summary, input:not([type="hidden"]), select, textarea, label:has(input[type="checkbox"])').forEach((el) => {
         if (!visible(el) || el.closest('[aria-hidden="true"]')) return;
         const r = el.getBoundingClientRect();
+        // Campi visivamente nascosti (input file dietro un'etichetta): non sono bersagli.
+        if (r.width <= 2 || r.height <= 2) return;
         // Link dentro un paragrafo: eccezione WCAG 2.5.8 per i bersagli in linea.
         if (el.tagName === 'A' && getComputedStyle(el).display === 'inline') return;
         if (el.tagName === 'INPUT' && ['checkbox', 'radio'].includes((el as HTMLInputElement).type) && el.closest('label')) return;
@@ -265,8 +267,10 @@ test('schermate del redesign', async ({ browser }) => {
         const ctx = await contextFor(browser, storage, vp, theme);
         const page = await ctx.newPage();
         const t0 = Date.now();
-        const res = await page.goto(url, { waitUntil: 'networkidle' }).catch(() => null);
-        await page.waitForTimeout(250);
+        // Non `networkidle`: la home si rilegge da sola (HomeLive) e la rete non resta mai ferma.
+        const res = await page.goto(url, { waitUntil: 'load' }).catch(() => null);
+        await page.evaluate(() => document.fonts.ready).catch(() => undefined);
+        await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => undefined);
         const file = `${shot.id}--${vp.id}-${theme}.png`;
         await page.screenshot({ path: path.join(OUT, file), fullPage: true });
         const checks = await audit(page, vp.touch);
@@ -275,6 +279,7 @@ test('schermate del redesign', async ({ browser }) => {
           status: res?.status() ?? null, loadMs: Date.now() - t0, ...checks,
         });
         await ctx.close();
+        fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 1));
       }
     } finally {
       if (shot.revoke) db('grant', shot.revoke);

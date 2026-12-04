@@ -319,7 +319,7 @@ export function ScannerPanel({
       {parsed?.isGs1 ? (
         <div className="rounded-md bg-surface-offset px-3 py-2 space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs uppercase tracking-wide text-ink-muted">Etichetta GS1-128 letta</p>
+            <p className="text-xs text-ink-muted">Etichetta GS1-128 letta</p>
             <Badge variant="info" size="sm">GS1</Badge>
           </div>
           <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-0.5 text-sm">
@@ -341,7 +341,7 @@ export function ScannerPanel({
       ) : (
         <div className="flex items-center justify-between gap-3 rounded-md bg-surface-offset px-3 py-2">
           <div className="min-w-0">
-            <p className="text-xs uppercase tracking-wide text-ink-muted">Codice letto</p>
+            <p className="text-xs text-ink-muted">Codice letto</p>
             <p className="font-mono text-md text-ink truncate">{code}</p>
           </div>
           <Badge variant="info" size="sm">1 · Codice</Badge>
@@ -536,7 +536,7 @@ function ManualScanField({
           <button
             type="button"
             onClick={() => inputRef.current?.focus()}
-            className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
+            className="text-xs font-semibold text-primary link inline-flex items-center gap-1"
           >
             <Crosshair size={13} aria-hidden="true" /> Metti a fuoco il campo scanner
           </button>

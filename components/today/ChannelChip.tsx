@@ -20,10 +20,10 @@ export function ChannelChip({ access }: { access: ChannelAccess }) {
     return <p data-testid="home-channel" data-channel="telegram-test" className={`${chip} text-ink-muted`}>{icon} Chat di prova: Telegram</p>;
   }
   if (access.kind === 'whatsapp_link') {
-    return <Link href="/settings" data-testid="home-channel" data-channel="whatsapp-link" className={`${chip} text-primary hover:underline`}>{icon} Collega WhatsApp</Link>;
+    return <Link href="/settings" data-testid="home-channel" data-channel="whatsapp-link" className={`${chip} text-primary link`}>{icon} Collega WhatsApp</Link>;
   }
   return access.href ? (
-    <a href={access.href} target="_blank" rel="noopener noreferrer" data-testid="home-channel" data-channel="whatsapp" className={`${chip} text-primary hover:underline`}>{icon} Scrivi su WhatsApp</a>
+    <a href={access.href} target="_blank" rel="noopener noreferrer" data-testid="home-channel" data-channel="whatsapp" className={`${chip} text-primary link`}>{icon} Scrivi su WhatsApp</a>
   ) : (
     <p data-testid="home-channel" data-channel="whatsapp" className={`${chip} text-ink-muted`}>{icon} WhatsApp collegato</p>
   );

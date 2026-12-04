@@ -18,7 +18,7 @@ export type SalesTabKey = (typeof TABS)[number]['key'];
 
 export function SalesTabs({ active }: { active: SalesTabKey }) {
   return (
-    <nav aria-label="Vendite, prenotazioni e cassa" className="flex gap-1.5 overflow-x-auto -mx-1 px-1 mb-5">
+    <nav aria-label="Vendite, prenotazioni e cassa" className="flex gap-1 overflow-x-auto border-b border-border mb-5">
       {TABS.map((t) => (
         <Link
           key={t.key}
@@ -26,10 +26,11 @@ export function SalesTabs({ active }: { active: SalesTabKey }) {
           data-testid={`sales-tab-${t.key}`}
           aria-current={t.key === active ? 'page' : undefined}
           className={cn(
-            'whitespace-nowrap rounded-full px-3.5 min-h-[44px] inline-flex items-center text-sm border transition-colors',
+            // Stesse schede sottolineate di WarehouseTabs (docs/design/DESIGN_SYSTEM.md §4).
+            'relative -mb-px whitespace-nowrap px-3 min-h-[44px] inline-flex items-center text-sm border-b-2 transition-colors',
             t.key === active
-              ? 'bg-primary-light text-primary border-primary-soft font-semibold'
-              : 'border-border text-ink-muted hover:bg-surface-offset',
+              ? 'border-ink text-ink font-bold'
+              : 'border-transparent font-semibold text-ink-muted hover:text-ink hover:border-border',
           )}
         >
           {t.label}

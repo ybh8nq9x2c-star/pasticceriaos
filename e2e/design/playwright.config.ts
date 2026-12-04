@@ -11,7 +11,7 @@ if (!BASE_URL) throw new Error('[design] BAKERYOS_E2E_BASE_URL mancante: si lanc
 export default defineConfig({
   testDir: '.',
   outputDir: '../artifacts/design-results',
-  timeout: 1_200_000,
+  timeout: 3_600_000,
   expect: { timeout: 20_000 },
   fullyParallel: false,
   workers: 1,

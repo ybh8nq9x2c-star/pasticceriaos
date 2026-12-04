@@ -132,7 +132,7 @@ export function ReceiptLinesPanel({
         <>
           {review.exceptions.length > 0 && (
             <div>
-              <p className="px-4 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-warning-strong">
+              <p className="px-4 pt-3 pb-1 text-xs font-semibold text-warning-strong">
                 {FACT_LABELS.to_verify} · {review.exceptions.length}
               </p>
               <ul className="divide-y divide-divider">
@@ -729,7 +729,7 @@ function AddLineForm({
 
   return (
     <div className="border-t border-divider px-4 py-3 space-y-2">
-      <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
+      <p className="text-xs font-medium text-ink-muted">
         Aggiungi riga manualmente
       </p>
       <div className="grid grid-cols-1 sm:grid-cols-[1fr,1fr,auto] gap-2 items-end">

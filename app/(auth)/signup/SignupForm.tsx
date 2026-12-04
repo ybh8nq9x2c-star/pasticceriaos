@@ -25,7 +25,7 @@ export function SignupForm({ next }: { next: string }) {
         <h1 className="text-xl font-bold text-ink">Crea il tuo account</h1>
         <p className="mt-1 text-sm text-ink-muted">
           Hai già un account?{' '}
-          <Link href={invited ? `/login?next=${encodeURIComponent(next)}` : '/login'} className="text-primary font-semibold hover:underline">
+          <Link href={invited ? `/login?next=${encodeURIComponent(next)}` : '/login'} className="text-primary font-semibold link">
             Accedi
           </Link>
         </p>
@@ -63,7 +63,7 @@ export function SignupForm({ next }: { next: string }) {
             required
             autoComplete="email"
             placeholder="marco@pasticceria.it"
-            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary"
+            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
           />
         </div>
 
@@ -77,7 +77,7 @@ export function SignupForm({ next }: { next: string }) {
             autoComplete="new-password"
             minLength={8}
             placeholder="Minimo 8 caratteri"
-            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary"
+            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
           />
         </div>
 

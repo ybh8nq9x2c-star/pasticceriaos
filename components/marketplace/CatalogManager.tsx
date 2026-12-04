@@ -95,7 +95,7 @@ export function CatalogManager({ items }: { items: CatalogItem[] }) {
       {/* Tablet/desktop: table */}
       <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
         <table className="w-full text-sm">
-          <thead className="bg-bg text-ink-muted text-xs uppercase">
+          <thead className="bg-bg text-ink-muted text-xs">
             <tr>
               <th className="text-left px-4 py-3">Prodotto</th>
               <th className="text-left px-4 py-3">Unità</th>

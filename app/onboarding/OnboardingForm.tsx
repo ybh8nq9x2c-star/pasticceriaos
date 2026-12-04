@@ -16,7 +16,7 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import { LEGAL_FORMS, LEGAL_FORM_LABELS, guessLegalForm } from '@/modules/identity/vat';
 import { Logo } from '@/components/shared/Logo';
 
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary bg-surface-2';
+const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 
 const COPY = {
@@ -82,7 +82,7 @@ export function OnboardingForm({ pendingInvitePath }: { pendingInvitePath: strin
               Se sei qui perché una pasticceria ti ha invitato, <strong>non crearne una nuova</strong>: un account appartiene a una sola
               organizzazione.
             </p>
-            <Link href={pendingInvitePath} className="inline-block text-sm font-semibold text-primary hover:underline">
+            <Link href={pendingInvitePath} className="inline-block text-sm font-semibold text-primary link">
               Apri l&apos;invito →
             </Link>
           </div>
@@ -229,7 +229,7 @@ export function OnboardingForm({ pendingInvitePath }: { pendingInvitePath: strin
                         <button
                           type="button"
                           onClick={() => setOrgName(legalName.trim())}
-                          className="text-xs font-semibold text-primary hover:underline mb-1.5"
+                          className="text-xs font-semibold text-primary link mb-1.5"
                         >
                           ↑ Usa come nome attività
                         </button>

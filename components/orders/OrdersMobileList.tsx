@@ -69,7 +69,7 @@ export function OrdersMobileList({
             <button
               type="button"
               onClick={() => sel.toggleMany(draftIds)}
-              className="text-xs font-semibold text-primary hover:underline"
+              className="text-xs font-semibold text-primary link"
             >
               {sel.allSelected(draftIds) ? 'Deseleziona bozze' : `Seleziona le ${draftIds.length} bozze`}
             </button>
@@ -147,7 +147,7 @@ export function OrdersMobileList({
       {closed.length > 0 && (
         <details className="group rounded-2xl border border-border bg-surface-2 overflow-hidden">
           <summary className="flex items-center justify-between min-h-[48px] px-4 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
-            <span className="text-sm font-semibold text-ink-muted uppercase tracking-wide">
+            <span className="text-sm font-semibold text-ink-muted">
               Storico ({closed.length})
             </span>
             <ChevronDown size={16} aria-hidden="true" className="text-ink-faint transition-transform group-open:rotate-180" />

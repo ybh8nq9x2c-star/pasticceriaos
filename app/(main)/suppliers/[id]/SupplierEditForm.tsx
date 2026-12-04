@@ -13,7 +13,7 @@ import { updateSupplierAction, deactivateSupplierAction } from '@/modules/catalo
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import type { Supplier } from '@/modules/catalog/types';
 
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary bg-surface-2';
+const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 const optClass   = 'text-ink-muted font-normal text-xs';
 
@@ -147,7 +147,7 @@ export function SupplierEditForm({ supplier }: { supplier: Supplier }) {
               <button
                 type="button"
                 onClick={handleDeactivate}
-                className="px-4 py-2 text-sm font-semibold text-white bg-danger rounded-xl hover:bg-danger-hover transition-colors"
+                className="px-4 py-2 text-sm font-semibold text-danger-fg bg-danger rounded-xl hover:bg-danger-hover transition-colors"
               >
                 Conferma disattivazione
               </button>

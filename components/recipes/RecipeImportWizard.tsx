@@ -645,7 +645,7 @@ function Stepper({ activeIndex }: { activeIndex: number }) {
                 state === 'current'
                   ? 'bg-primary text-primary-fg'
                   : state === 'done'
-                    ? 'bg-success text-white'
+                    ? 'bg-success text-success-fg'
                     : 'bg-surface-offset text-ink-muted',
               )}
             >
@@ -1000,7 +1000,7 @@ function RecipeCard({
           </div>
 
           <div className="space-y-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">Ingredienti</p>
+            <p className="text-xs font-medium text-ink-muted">Ingredienti</p>
             {recipe.ingredients.map((ing) => (
               <IngredientRow
                 key={ing.key}
@@ -1010,7 +1010,7 @@ function RecipeCard({
                 onRemove={() => onRemoveIngredient(ing.key)}
               />
             ))}
-            <button type="button" onClick={onAddIngredient} className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1">
+            <button type="button" onClick={onAddIngredient} className="text-xs font-semibold text-primary link inline-flex items-center gap-1">
               <Plus size={14} /> Aggiungi ingrediente
             </button>
           </div>
@@ -1159,7 +1159,7 @@ function ImportedCostList({ created, compact = false }: { created: ImportedRecip
       {created.length > shown.length && (
         <li className="px-3 py-2 text-xs text-ink-muted">
           +{created.length - shown.length} altre ·{' '}
-          <Link href="/recipes" className="font-semibold text-primary hover:underline">tutte le ricette →</Link>
+          <Link href="/recipes" className="font-semibold text-primary link">tutte le ricette →</Link>
         </li>
       )}
     </ul>

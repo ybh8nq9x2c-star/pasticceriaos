@@ -1,7 +1,7 @@
 'use client';
 
 // =============================================================================
-// <AppTopbar> — barra contestuale desktop (≥lg), 48px.
+// <AppTopbar> — barra contestuale desktop (≥lg), 56px.
 // Sinistra: breadcrumb testuale (sezione / pagina) dalla navConfig.
 // Destra: notifiche (alert reali), tema, CTA contestuale del workspace.
 // Su mobile è nascosta: la navigazione vive in <MobileChrome>.
@@ -39,17 +39,17 @@ export function AppTopbar({ variant = 'customer', lowStockCount = 0, activityUnr
     (pathname.startsWith('/marketplace') ? 'Marketplace' : 'BakeryOs');
 
   return (
-    <header className="hidden lg:flex sticky top-0 z-40 h-12 items-center justify-between gap-4 px-6 bg-bg border-b border-divider">
+    <header className="hidden lg:flex sticky top-0 z-40 h-14 items-center justify-between gap-4 px-6 bg-glass backdrop-blur border-b border-divider">
       {/* Breadcrumb */}
       <nav aria-label="Percorso" className="min-w-0">
-        <ol className="flex items-center gap-1.5 text-sm text-ink-muted">
+        <ol className="flex items-center gap-2 text-sm text-ink-muted">
           {section && (
             <>
               <li className="truncate">{section}</li>
               <li aria-hidden="true" className="text-ink-faint">/</li>
             </>
           )}
-          <li aria-current="page" className="font-medium text-ink truncate">
+          <li aria-current="page" className="font-bold text-ink truncate">
             {label}
           </li>
         </ol>
@@ -57,10 +57,11 @@ export function AppTopbar({ variant = 'customer', lowStockCount = 0, activityUnr
 
       {/* Azioni */}
       <div className="flex items-center gap-1.5 shrink-0">
+        {/* Redesign D1: azione globale SECONDARIA (contorno). L'azione principale è quella della pagina. */}
         {variant === 'customer' && (
           <Link
             href="/orders/new"
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-primary text-primary-fg text-sm font-medium hover:bg-primary-hover transition-colors"
+            className="mr-1 inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border border-border bg-surface-2 text-ink text-sm font-semibold hover:bg-surface-offset transition-colors"
           >
             <Plus size={16} aria-hidden="true" />
             Nuovo ordine
@@ -76,7 +77,7 @@ export function AppTopbar({ variant = 'customer', lowStockCount = 0, activityUnr
               : `${lowStockCount} ordini da evadere`
           }
         />
-        {variant === 'customer' && <HelpLauncher className="inline-flex items-center justify-center w-9 h-9 rounded-md text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors" />}
+        {variant === 'customer' && <HelpLauncher className="inline-flex items-center justify-center w-10 h-10 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors" />}
         <ThemeToggle />
       </div>
     </header>

@@ -169,7 +169,7 @@ export function CounterCloseForm({
     return (
       <p className="rounded-2xl border border-border bg-surface-2 p-4 text-sm text-ink-muted" data-testid="counter-close-empty">
         Nessun prodotto registrato a banco oggi: non c&apos;è niente da chiudere. Se hai prodotto qualcosa, registra prima la{' '}
-        <Link href={producedHref()} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">produzione</Link>.
+        <Link href={producedHref()} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">produzione</Link>.
       </p>
     );
   }

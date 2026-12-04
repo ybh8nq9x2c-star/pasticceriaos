@@ -119,7 +119,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
                   {e.externalStoreId && ` · negozio ${e.externalStoreId}`}
                   {` · ${e.linesCount} rig${e.linesCount === 1 ? 'a' : 'he'}`}
                   {e.saleId && (
-                    <> · <Link href={`/sales/${e.saleId}`} className="text-primary hover:underline">vendita →</Link></>
+                    <> · <Link href={`/sales/${e.saleId}`} className="text-primary link">vendita →</Link></>
                   )}
                 </p>
                 {e.errorText && (
@@ -130,7 +130,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
                   {e.unlinked.length > 0 && (
                     <Link
                       href={`/sales/pos?highlight=${encodeURIComponent(e.unlinked[0])}`}
-                      className="text-xs font-semibold text-primary hover:underline"
+                      className="text-xs font-semibold text-primary link"
                     >
                       Collega prodotti →
                     </Link>

@@ -95,7 +95,7 @@ export function PriceListEditor({
           <select
             value={newIngredientId}
             onChange={(e) => setNewIngredientId(e.target.value)}
-            className="flex-1 rounded-xl border border-border px-3 py-2.5 bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+            className="flex-1 rounded-xl border border-border px-3 py-2.5 bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
           >
             <option value="">Seleziona ingrediente…</option>
             {unpricedIngredients.map((i) => (
@@ -112,7 +112,7 @@ export function PriceListEditor({
             placeholder={selectedNew ? `€/${UNIT_SHORT[selectedNew.unit]}` : '€/unità'}
             value={newPrice}
             onChange={(e) => setNewPrice(e.target.value)}
-            className="w-full sm:w-32 rounded-xl border border-border px-3 py-2.5 text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+            className="w-full sm:w-32 rounded-xl border border-border px-3 py-2.5 text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
           />
           <button
             disabled={!newIngredientId || !newPrice || isPending}
@@ -176,10 +176,10 @@ export function PriceListEditor({
             <table className="w-full text-sm">
               <thead className="bg-bg border-b border-border">
                 <tr>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Prodotto</th>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">SKU</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Prezzo</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Dal</th>
+                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Prodotto</th>
+                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">SKU</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Prezzo</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Dal</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider">

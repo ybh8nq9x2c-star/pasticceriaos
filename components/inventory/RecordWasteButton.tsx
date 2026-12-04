@@ -81,7 +81,7 @@ export function RecordWasteButton({
           onChange={(e) => setQty(e.target.value)}
           inputMode="decimal"
           aria-label={`Quantità di ${productName} da buttare`}
-          className="w-20 h-10 rounded-lg border border-border px-2 text-sm font-mono text-center bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+          className="w-20 h-10 rounded-lg border border-border px-2 text-sm font-mono text-center bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
         />
         <span className="text-xs text-ink-muted">pezzi</span>
         <div className="flex flex-wrap gap-1 ml-auto">
@@ -112,7 +112,7 @@ export function RecordWasteButton({
           type="button"
           onClick={submit}
           disabled={pending || !qty.trim()}
-          className="flex-[2] h-10 rounded-lg bg-danger text-white text-xs font-semibold hover:bg-danger-hover disabled:opacity-60"
+          className="flex-[2] h-10 rounded-lg bg-danger text-danger-fg text-xs font-semibold hover:bg-danger-hover disabled:opacity-60"
         >
           {pending ? 'Registro…' : 'Conferma'}
         </button>

@@ -70,7 +70,7 @@ export function CompletionReportCard({
                 {s.recipeId && (
                   <>
                     {' '}
-                    <Link href={`/recipes/${s.recipeId}/edit`} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
+                    <Link href={`/recipes/${s.recipeId}/edit`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
                       Correggi ricetta →
                     </Link>
                   </>

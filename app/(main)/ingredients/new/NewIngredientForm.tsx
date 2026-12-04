@@ -16,7 +16,7 @@ import { supplierLabel } from '@/lib/entity-label';
 
 export interface SupplierOption { id: string; name: string; email?: string | null }
 
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary bg-surface-2';
+const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 const optClass   = 'text-ink-muted font-normal text-xs';
 
@@ -94,7 +94,7 @@ export function NewIngredientForm({
                     </span>
                     <Link
                       href={`/ingredients/${s.product.id}`}
-                      className="shrink-0 text-xs font-semibold text-primary hover:underline"
+                      className="shrink-0 text-xs font-semibold text-primary link"
                     >
                       Usa questo →
                     </Link>

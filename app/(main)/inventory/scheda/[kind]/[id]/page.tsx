@@ -82,7 +82,7 @@ export default async function StockCardPage(props: {
         <Link href={actionHref} className={`${button} bg-primary text-primary-fg hover:bg-primary-hover`}>
           {card.unit ? (card.answer.state === 'not_initialized' ? 'Fai il carico iniziale' : 'Conta adesso') : 'Apri il conteggio'}
         </Link>
-        <Link href={detailHref} className={`${button} text-primary hover:underline`}>Dettaglio e storico</Link>
+        <Link href={detailHref} className={`${button} text-primary link`}>Dettaglio e storico</Link>
       </section>
     </div>
   );

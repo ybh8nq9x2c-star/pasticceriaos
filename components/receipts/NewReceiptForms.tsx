@@ -229,7 +229,7 @@ export function CaptureEntries({
       <form action={acquireAction} className="mt-2">
         {hidden}
         <input ref={anyKindRef} type="hidden" name="kind" value="photo" />
-        <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
+        <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 text-sm font-semibold text-primary link">
           <ImageUp size={15} aria-hidden="true" />
           Scegli file (foto o PDF già sul telefono)
           <input

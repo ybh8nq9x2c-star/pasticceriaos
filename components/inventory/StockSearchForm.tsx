@@ -42,7 +42,7 @@ export function StockSearchForm({
             maxLength={60}
             required
             placeholder="Quanto ho? Burro, Sacher, lotto…"
-            className="h-11 w-full rounded-xl border border-border bg-surface-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+            className="h-11 w-full rounded-xl border border-border bg-surface-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-muted focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus/30"
           />
         </div>
         <button

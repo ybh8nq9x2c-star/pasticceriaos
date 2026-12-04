@@ -57,7 +57,7 @@ const IngredientRow = memo(function IngredientRow({
         )}
       </td>
       <td className="px-4 py-4 text-right">
-        <Link href={`/ingredients/${ing.id}`} className="text-primary text-xs font-semibold hover:underline">
+        <Link href={`/ingredients/${ing.id}`} className="text-primary text-xs font-semibold link">
           Modifica
         </Link>
       </td>
@@ -196,11 +196,11 @@ export function IngredientsManager({
                     className="h-4 w-4 rounded border-border accent-primary"
                   />
                 </th>
-                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Nome</th>
-                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">SKU</th>
-                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Unità</th>
-                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Prezzo/unità</th>
-                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Fornitore</th>
+                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs">Nome</th>
+                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs">SKU</th>
+                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs">Unità</th>
+                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs">Prezzo/unità</th>
+                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs">Fornitore</th>
                 <th className="px-4 py-3.5" />
               </tr>
             </thead>
@@ -221,7 +221,7 @@ export function IngredientsManager({
           value={supplierId}
           onChange={(e) => setSupplierId(e.target.value)}
           aria-label="Fornitore da assegnare"
-          className="flex-1 rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring"
+          className="flex-1 rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
         >
           <option value="">
             {suppliers.length === 0 ? '— Nessun fornitore: creane uno prima —' : `— ${verb} a… —`}

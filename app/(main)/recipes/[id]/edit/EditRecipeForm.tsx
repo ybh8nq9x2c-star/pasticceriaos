@@ -37,7 +37,7 @@ export interface EditableRecipe {
 
 let keyCounter = 0;
 
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary bg-surface-2';
+const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 
 export function EditRecipeForm({
@@ -212,7 +212,7 @@ export function EditRecipeForm({
             <button
               type="button"
               onClick={addRow}
-              className="text-xs font-semibold text-primary hover:underline"
+              className="text-xs font-semibold text-primary link"
             >
               + Aggiungi riga
             </button>
@@ -226,7 +226,7 @@ export function EditRecipeForm({
                 <select
                   value={row.ingredientProductId}
                   onChange={(e) => updateRow(row.key, 'ingredientProductId', e.target.value)}
-                  className="flex-1 rounded-xl border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring bg-surface-2"
+                  className="flex-1 rounded-xl border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring bg-surface-2"
                 >
                   <option value="">Seleziona ingrediente…</option>
                   {ingredientOptions.map((o) => (
@@ -240,13 +240,13 @@ export function EditRecipeForm({
                   placeholder="Qtà"
                   value={row.quantity}
                   onChange={(e) => updateRow(row.key, 'quantity', e.target.value)}
-                  className="w-20 rounded-xl border border-border px-3 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                  className="w-20 rounded-xl border border-border px-3 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 />
 
                 <select
                   value={row.unit}
                   onChange={(e) => updateRow(row.key, 'unit', e.target.value)}
-                  className="w-24 rounded-xl border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring bg-surface-2"
+                  className="w-24 rounded-xl border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring bg-surface-2"
                 >
                   {UNITS.map((u) => (
                     <option key={u} value={u}>{u}</option>

@@ -105,7 +105,7 @@ export default async function SupplierOrdersPage(
           {/* Tablet/desktop: table */}
           <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
             <table className="w-full text-sm">
-              <thead className="bg-bg text-ink-muted text-xs uppercase">
+              <thead className="bg-bg text-ink-muted text-xs">
                 <tr>
                   <th className="text-left px-4 py-3">Cliente</th>
                   <th className="text-left px-4 py-3">Ricevuto</th>
@@ -126,7 +126,7 @@ export default async function SupplierOrdersPage(
                     <td className="px-4 py-3 text-right">{o.lineCount}</td>
                     <td className="px-4 py-3 text-right font-mono">€{formatCurrency(o.totalValue)}</td>
                     <td className="px-4 py-3 text-right">
-                      <Link href={`/supplier/orders/${o.orderId}`} className="text-primary font-semibold hover:underline">Apri →</Link>
+                      <Link href={`/supplier/orders/${o.orderId}`} className="text-primary font-semibold link">Apri →</Link>
                     </td>
                   </tr>
                 ))}

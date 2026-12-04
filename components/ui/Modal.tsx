@@ -66,20 +66,20 @@ export function Modal({
           // mobile: bottom sheet full-width
           'rounded-t-xl max-h-[88dvh] motion-safe:[animation:bk-sheet-in_200ms_cubic-bezier(0.16,1,0.3,1)_both]',
           // desktop: dialog centrato
-          'sm:rounded-lg sm:max-h-[80vh] sm:motion-safe:[animation:bk-modal-in_160ms_cubic-bezier(0.16,1,0.3,1)_both]',
+          'sm:rounded-xl sm:max-h-[80vh] sm:motion-safe:[animation:bk-modal-in_160ms_cubic-bezier(0.16,1,0.3,1)_both]',
           widths[size],
           'flex flex-col',
         )}
       >
         <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-divider shrink-0">
-          <h2 className="text-md font-semibold text-ink">{title}</h2>
+          <h2 className="text-lg font-bold text-ink">{title}</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Chiudi finestra"
-            className="-m-1.5 p-1.5 rounded-md text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors"
+            className="-my-2 -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors"
           >
-            <X size={16} aria-hidden="true" />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
         <div className="px-5 py-4 overflow-y-auto">{children}</div>

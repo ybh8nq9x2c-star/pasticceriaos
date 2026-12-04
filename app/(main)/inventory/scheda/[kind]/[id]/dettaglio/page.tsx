@@ -48,7 +48,7 @@ function dateTimeIt(iso: string) {
 function Block({ title, children, testId }: { title: string; children: React.ReactNode; testId?: string }) {
   return (
     <section className="rounded-2xl border border-border bg-surface-2 p-4 sm:p-5" data-testid={testId}>
-      <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-ink-muted">{title}</h2>
+      <h2 className="mb-3 text-sm font-semibold text-ink-muted">{title}</h2>
       {children}
     </section>
   );
@@ -73,7 +73,7 @@ function AnswerHead({
   const src = answer.state === 'unavailable' ? null : lastMovementSource(last, now);
   return (
     <header className="rounded-2xl border border-border bg-surface-2 p-5" data-testid="stock-answer">
-      <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{subtitle}</p>
+      <p className="text-xs font-semibold text-ink-muted">{subtitle}</p>
       <div className="mt-1 flex items-start justify-between gap-4">
         <h1 className="min-w-0 text-2xl font-bold leading-tight text-ink sm:text-3xl">{name}</h1>
         <StockAnswerValue answer={answer} unit={unit} size="lg" />
@@ -83,7 +83,7 @@ function AnswerHead({
           <>
             <span className="font-semibold text-ink">{answer.label}</span> · {src.updated} ·{' '}
             {last?.source?.href ? (
-              <Link href={last.source.href} className="font-semibold text-primary hover:underline" data-testid="stock-answer-source-link">
+              <Link href={last.source.href} className="font-semibold text-primary link" data-testid="stock-answer-source-link">
                 {src.source}
               </Link>
             ) : (
@@ -343,7 +343,7 @@ function FinishedCard({ a, now }: { a: FinishedAnswer; now: Date }) {
           </div>
         )}
         <div className="mt-3 flex flex-wrap gap-3 text-xs">
-          <Link href="/inventory/ritiri" className="font-semibold text-primary hover:underline">Ritiri per giorno →</Link>
+          <Link href="/inventory/ritiri" className="font-semibold text-primary link">Ritiri per giorno →</Link>
         </div>
       </Block>
 

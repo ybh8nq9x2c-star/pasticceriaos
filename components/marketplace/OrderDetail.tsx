@@ -17,7 +17,7 @@ export function OrderDetail({
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto space-y-5 sm:space-y-6">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs text-ink-muted uppercase">{counterpartyLabel}</p>
+          <p className="text-xs text-ink-muted">{counterpartyLabel}</p>
           <h1 className="text-xl sm:text-2xl font-bold truncate">{order.counterpartyName}</h1>
           <p className="text-sm text-ink-muted">Ordine #{order.id.slice(0, 8)}</p>
         </div>
@@ -43,7 +43,7 @@ export function OrderDetail({
       {/* Tablet/desktop: table */}
       <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
         <table className="w-full text-sm">
-          <thead className="bg-bg text-ink-muted text-xs uppercase">
+          <thead className="bg-bg text-ink-muted text-xs">
             <tr>
               <th className="text-left px-4 py-3">Prodotto</th>
               <th className="text-right px-4 py-3">Qtà</th>
@@ -72,7 +72,7 @@ export function OrderDetail({
 
       {order.notes && (
         <div className="bg-surface-2 rounded-2xl border border-border p-4 text-sm">
-          <p className="text-xs text-ink-muted uppercase mb-1">Note</p>{order.notes}
+          <p className="text-xs text-ink-muted mb-1">Note</p>{order.notes}
         </div>
       )}
 

@@ -24,7 +24,7 @@ export function DraftOrdersButton({ planId }: { planId: string }) {
     return (
       <div>
         <p role="status" className="text-xs font-semibold text-success-strong">{state.message}</p>
-        <Link href="/orders" className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary hover:underline">
+        <Link href="/orders" className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary link">
           Rivedi le bozze →
         </Link>
       </div>
@@ -40,7 +40,7 @@ export function DraftOrdersButton({ planId }: { planId: string }) {
           {/fornitore/i.test(state.error) && (
             <Link
               href="/ingredients"
-              className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary hover:underline"
+              className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary link"
             >
               Assegna fornitori →
             </Link>

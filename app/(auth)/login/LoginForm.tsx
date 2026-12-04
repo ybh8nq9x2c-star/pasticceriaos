@@ -39,7 +39,7 @@ export function LoginForm({ next }: { next: string }) {
         <h1 className="text-xl font-bold text-ink">Accedi al tuo workspace</h1>
         <p className="mt-1 text-sm text-ink-muted">
           Non hai un account?{' '}
-          <Link href={isInvitePath(next) ? `/signup?next=${encodeURIComponent(next)}` : '/signup'} className="text-primary font-semibold hover:underline">
+          <Link href={isInvitePath(next) ? `/signup?next=${encodeURIComponent(next)}` : '/signup'} className="text-primary font-semibold link">
             Registrati
           </Link>
         </p>
@@ -69,7 +69,7 @@ export function LoginForm({ next }: { next: string }) {
             required
             autoComplete="email"
             placeholder="marco@pasticceria.it"
-            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary"
+            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
           />
         </div>
 
@@ -82,7 +82,7 @@ export function LoginForm({ next }: { next: string }) {
             required
             autoComplete="current-password"
             placeholder="La tua password"
-            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary"
+            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
           />
         </div>
 

@@ -50,7 +50,7 @@ export default async function BancoPage() {
         <SourceStamp source={counterSource} section="vendita-rapida" retryHref={canWrite ? undefined : '/banco'} />
         {reads.banco.ok && <QuickSale products={products} canWrite={canWrite} compact />}
         {canWrite && (
-          <Link href="/sales/new" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
+          <Link href="/sales/new" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
             Vendita manuale
           </Link>
         )}
@@ -73,7 +73,7 @@ export default async function BancoPage() {
         )}
         <p className="text-sm text-ink-muted">Ogni vendita nasce dallo scontrino battuto in cassa: qui non se ne inserisce una seconda.</p>
         <SourceStamp source={sectionSource([reads.regime, reads.cassa])} section="vendite-cassa" retryHref="/banco" />
-        <Link href={`/analytics?periodo=7g&giorno=${romeToday()}#giorno`} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
+        <Link href={`/analytics?periodo=7g&giorno=${romeToday()}#giorno`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
           Apri gli scontrini di oggi
         </Link>
       </section>
@@ -96,7 +96,7 @@ export default async function BancoPage() {
         )}
         <SourceStamp source={sectionSource([reads.ritiri])} retryHref="/banco" section="ritiri" />
         {reads.ritiri.ok && (
-          <Link href={pickups.length ? '/customers' : '/inventory/ritiri'} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
+          <Link href={pickups.length ? '/customers' : '/inventory/ritiri'} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
             {pickups.length ? 'Apri i ritiri' : 'Vedi altri giorni'}
           </Link>
         )}

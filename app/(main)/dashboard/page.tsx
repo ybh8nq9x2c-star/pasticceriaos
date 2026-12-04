@@ -33,7 +33,7 @@ import { readTodayFocus } from './read-today-focus';
 export const metadata: Metadata = { title: 'Oggi' };
 export const dynamic = 'force-dynamic';
 
-const moreLink = 'inline-flex min-h-[44px] items-center rounded-lg px-4 py-2 font-semibold text-primary hover:underline';
+const moreLink = 'inline-flex min-h-[44px] items-center rounded-lg px-4 py-2 font-semibold text-primary';
 const pieces = (value: number) => value.toLocaleString('it-IT');
 
 /** «mercoledì 2 dicembre» dal giorno di lavoro (YYYY-MM-DD, Roma). */
@@ -98,7 +98,7 @@ export default async function TodayPage() {
         <section aria-labelledby="counter-title" data-testid="today-performance" className="space-y-2 rounded-xl border border-border bg-surface-2 p-4 sm:p-5 lg:col-span-2">
           <div className="flex flex-wrap items-center justify-between gap-x-4">
             <h2 id="counter-title" className="text-xl font-bold">Banco di oggi</h2>
-            <Link href="/banco" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">Apri il banco</Link>
+            <Link href="/banco" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Apri il banco</Link>
           </div>
           {totals ? (
             <>

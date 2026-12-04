@@ -77,8 +77,8 @@ export function QuickSale({ products, canWrite, compact = false }: { products: Q
       ) : products.length === 0 ? (
         <p className="rounded-2xl border border-border bg-surface-2 p-4 text-sm text-ink-muted">
           Nessun prodotto a banco registrato oggi. Registra la produzione (piano o{' '}
-          <Link href={producedHref()} className="font-semibold text-primary hover:underline">produzione fatta</Link>) o usa la{' '}
-          <Link href="/sales/new" className="font-semibold text-primary hover:underline">vendita manuale</Link>.
+          <Link href={producedHref()} className="font-semibold text-primary link">produzione fatta</Link>) o usa la{' '}
+          <Link href="/sales/new" className="font-semibold text-primary link">vendita manuale</Link>.
         </p>
       ) : (
       <>

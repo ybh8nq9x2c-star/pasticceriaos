@@ -64,7 +64,7 @@ export function KeyManager({ keys }: { keys: ConnectionKeyView[] }) {
       {/* Tablet/desktop: table */}
       <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
         <table className="w-full text-sm">
-          <thead className="bg-bg text-ink-muted text-xs uppercase">
+          <thead className="bg-bg text-ink-muted text-xs">
             <tr><th className="text-left px-4 py-3">Prefisso</th><th className="text-left px-4 py-3">Etichetta</th><th className="text-left px-4 py-3">Stato</th><th className="px-4 py-3"></th></tr>
           </thead>
           <tbody>
@@ -73,7 +73,7 @@ export function KeyManager({ keys }: { keys: ConnectionKeyView[] }) {
               <tr key={k.id} className="border-t border-divider">
                 <td className="px-4 py-3 font-mono">{k.keyPrefix}…</td>
                 <td className="px-4 py-3">{k.label ?? '—'}</td>
-                <td className="px-4 py-3">{k.isActive ? <span className="text-green-700">Attiva</span> : <span className="text-ink-muted">Revocata</span>}</td>
+                <td className="px-4 py-3">{k.isActive ? <span className="text-success-strong">Attiva</span> : <span className="text-ink-muted">Revocata</span>}</td>
                 <td className="px-4 py-3 text-right">
                   {k.isActive && (
                     <form action={revAction}>

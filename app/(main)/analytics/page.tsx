@@ -27,7 +27,7 @@ import { resolveDay, resolvePeriod, romeToday } from '@/modules/sales/period';
 
 export const metadata: Metadata = { title: 'Analisi' };
 
-const linkClass = 'inline-flex min-h-[44px] max-w-full items-center break-words text-sm font-semibold text-primary hover:underline';
+const linkClass = 'inline-flex min-h-[44px] max-w-full items-center break-words text-sm font-semibold text-primary link';
 const rowClass = 'grid min-h-[44px] min-w-0 gap-1.5 break-words rounded-md py-3 hover:bg-surface-offset md:gap-x-4';
 const stockLabels = { out_of_stock: 'Esauriti', critical: 'Critici', low: 'Bassi', ok: 'In norma' };
 const orderLabels: Record<string, string> = { draft: 'Bozza', sent: 'Inviato', confirmed: 'Confermato', partial: 'Parziale' };

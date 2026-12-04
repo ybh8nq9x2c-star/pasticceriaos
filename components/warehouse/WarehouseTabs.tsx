@@ -26,7 +26,8 @@ export async function WarehouseTabs({
   const jar = await cookies();
   return (
     <>
-      <nav aria-label="Viste del magazzino" data-testid="warehouse-tabs" className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1 mb-5">
+      {/* Redesign D1: schede sottolineate (non pillole). La scheda attiva è testo ink 700 con barra 2 px. */}
+      <nav aria-label="Viste del magazzino" data-testid="warehouse-tabs" className="flex gap-1 overflow-x-auto border-b border-border mb-5">
         {WAREHOUSE_VIEWS.map((v) => {
           const isActive = v.key === active;
           const count = attention[v.key] ?? 0;
@@ -37,11 +38,11 @@ export async function WarehouseTabs({
               data-testid={`warehouse-tab-${v.key}`}
               aria-current={isActive ? 'page' : undefined}
               className={cn(
-                'whitespace-nowrap rounded-full px-3.5 min-h-[44px] inline-flex items-center gap-1.5 text-sm border transition-colors',
-                'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                'relative -mb-px whitespace-nowrap px-3 min-h-[44px] inline-flex items-center gap-1.5 text-sm border-b-2 transition-colors',
+                'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
                 isActive
-                  ? 'bg-primary-light text-primary border-primary-soft font-semibold'
-                  : 'border-border text-ink-muted hover:bg-surface-offset',
+                  ? 'border-ink text-ink font-bold'
+                  : 'border-transparent font-semibold text-ink-muted hover:text-ink hover:border-border',
               )}
             >
               {v.label}

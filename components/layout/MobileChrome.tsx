@@ -71,12 +71,12 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
           <Link
             href={variant === 'customer' ? '/dashboard' : '/supplier'}
             aria-label="BakeryOs — vai alla dashboard"
-            className="inline-flex items-center justify-center w-10 h-10 rounded-md text-ink shrink-0"
+            className="inline-flex items-center justify-center w-11 h-11 rounded-lg text-accent shrink-0"
           >
             <LogoMark size={24} />
           </Link>
-          <h2 className="flex-1 min-w-0 truncate text-md font-semibold text-ink">{title}</h2>
-          {variant === 'customer' && <HelpLauncher className="inline-flex items-center justify-center w-10 h-10 rounded-md text-ink-muted hover:text-ink active:bg-surface-offset transition-colors shrink-0" />}
+          <h2 className="flex-1 min-w-0 truncate text-md font-bold text-ink">{title}</h2>
+          {variant === 'customer' && <HelpLauncher className="inline-flex items-center justify-center w-11 h-11 rounded-lg text-ink-muted hover:text-ink active:bg-surface-offset transition-colors shrink-0" />}
           {variant === 'customer' && <ActivityLink unread={activityUnread} className="w-11 h-11" />}
           <NotificationBell
             count={variant === 'customer' ? lowStockCount : 0}
@@ -135,16 +135,16 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                             onClick={variant === 'customer' ? () => setOpen(false) : undefined}
                             aria-current={active ? 'page' : undefined}
                             className={cn(
-                              'flex items-center gap-3 min-h-[44px] px-3 rounded-md text-md',
+                              'flex items-center gap-3 min-h-[44px] px-3 rounded-lg text-md',
                               active
-                                ? 'bg-primary-light text-primary font-medium'
+                                ? 'bg-primary-light text-ink font-bold'
                                 : 'text-ink hover:bg-surface-offset',
                             )}
                           >
-                            <Icon size={18} aria-hidden="true" className="shrink-0" />
+                            <Icon size={18} aria-hidden="true" className={cn('shrink-0', active && 'text-accent')} />
                             <span className="truncate">{item.label}</span>
                             {item.href === '/inventory' && lowStockCount > 0 && (
-                              <span className="ml-auto inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-danger text-danger-fg text-xs font-semibold">
+                              <span className="ml-auto inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-danger text-danger-fg text-micro font-bold">
                                 {lowStockCount > 99 ? '99+' : lowStockCount}
                               </span>
                             )}
@@ -169,7 +169,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
 
                 return (
                   <div key={section.title} className="mb-2">
-                    <p className="px-3 pt-2 pb-1 text-xs font-medium uppercase tracking-wide text-ink-muted">
+                    <p className="px-3 pt-2 pb-1 text-xs text-ink-muted">
                       {section.title}
                     </p>
                     {links}
@@ -228,8 +228,8 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'relative flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs font-medium',
-                  active ? 'text-primary' : 'text-ink-muted',
+                  'relative flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs',
+                  active ? 'text-ink font-bold' : 'text-ink-muted',
                 )}
               >
                 <span className="relative inline-flex">
@@ -237,7 +237,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                   {showBadge && (
                     <span
                       aria-label={`${lowStockCount} alert`}
-                      className="absolute -top-1 -right-2 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-danger text-danger-fg text-xs font-semibold leading-none"
+                      className="absolute -top-1 -right-2 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-danger text-danger-fg text-micro font-bold leading-none"
                     >
                       {lowStockCount > 9 ? '9+' : lowStockCount}
                     </span>
@@ -245,7 +245,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                 </span>
                 <span className="leading-none">{item.label}</span>
                 {active && (
-                  <span aria-hidden="true" className="absolute bottom-1 w-1 h-1 rounded-full bg-primary" />
+                  <span aria-hidden="true" className="absolute top-0 h-0.5 w-8 rounded-full bg-accent" />
                 )}
               </Link>
             );
@@ -256,7 +256,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
             aria-label={variant === 'customer' ? 'Apri il menu di servizio' : 'Apri il menu completo'}
             aria-expanded={open}
             aria-controls="mobile-drawer"
-            className="flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs font-medium text-ink-muted"
+            className="flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs text-ink-muted"
           >
             <Menu size={22} aria-hidden="true" />
             <span className="leading-none">Altro</span>

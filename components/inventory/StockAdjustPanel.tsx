@@ -191,7 +191,7 @@ export function StockAdjustPanel({
                         type="button"
                         aria-label="Togli"
                         onClick={() => setSign(-1)}
-                        className={`px-3 ${sign === -1 ? 'bg-danger text-white' : 'bg-surface-2 text-ink-muted hover:text-ink'}`}
+                        className={`px-3 ${sign === -1 ? 'bg-danger text-danger-fg' : 'bg-surface-2 text-ink-muted hover:text-ink'}`}
                       >
                         <Minus size={16} />
                       </button>
@@ -199,7 +199,7 @@ export function StockAdjustPanel({
                         type="button"
                         aria-label="Aggiungi"
                         onClick={() => setSign(1)}
-                        className={`px-3 ${sign === 1 ? 'bg-success text-white' : 'bg-surface-2 text-ink-muted hover:text-ink'}`}
+                        className={`px-3 ${sign === 1 ? 'bg-success text-success-fg' : 'bg-surface-2 text-ink-muted hover:text-ink'}`}
                       >
                         <Plus size={16} />
                       </button>
@@ -210,7 +210,7 @@ export function StockAdjustPanel({
                       inputMode="decimal"
                       placeholder="0"
                       aria-label="Quantità da aggiungere o togliere"
-                      className="w-28 rounded-xl border border-border px-3 py-2.5 text-sm font-mono text-center bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                      className="w-28 rounded-xl border border-border px-3 py-2.5 text-sm font-mono text-center bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                     />
                     <span className="flex items-center px-1 text-sm text-ink-muted shrink-0">{UNIT_LABELS[unit]}</span>
                     <button
@@ -242,7 +242,7 @@ export function StockAdjustPanel({
                       onChange={(e) => setNote(e.target.value)}
                       placeholder="nota (opz.)"
                       aria-label="Nota rettifica"
-                      className="flex-1 min-w-[6rem] rounded-full border border-border bg-surface-2 px-3 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                      className="flex-1 min-w-[6rem] rounded-full border border-border bg-surface-2 px-3 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-focus-ring"
                     />
                   </div>
                 </div>
@@ -254,7 +254,7 @@ export function StockAdjustPanel({
                     inputMode="decimal"
                     placeholder={current !== null ? fmt(current) : '0'}
                     aria-label="Conteggio reale"
-                    className="w-36 rounded-xl border border-border px-3 py-2.5 text-sm font-mono text-center bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                    className="w-36 rounded-xl border border-border px-3 py-2.5 text-sm font-mono text-center bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   />
                   <span className="flex items-center px-2 text-sm text-ink-muted shrink-0">{UNIT_LABELS[unit]}</span>
                   <button

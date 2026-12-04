@@ -17,7 +17,7 @@ import {
 import type { OrderStatus } from '@/lib/database.types';
 
 const fieldClass =
-  'w-full rounded-xl border border-border px-3 py-3 bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring';
+  'w-full rounded-xl border border-border px-3 py-3 bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring';
 
 export function PortalOrderActions({
   token,

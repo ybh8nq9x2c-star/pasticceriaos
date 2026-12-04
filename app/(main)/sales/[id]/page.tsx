@@ -108,13 +108,13 @@ export default async function SaleDetailPage(props: {
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <Badge variant={cfg.variant} size="sm">{cfg.label}</Badge>
                   {l.recipeName ? (
-                    <Link href={`/recipes/${l.recipeId}`} className="text-xs font-semibold text-primary hover:underline">
+                    <Link href={`/recipes/${l.recipeId}`} className="text-xs font-semibold text-primary link">
                       da «{l.recipeName}» →
                     </Link>
                   ) : (
                     <Link
                       href={`/sales/pos?highlight=${encodeURIComponent(l.externalProductRef)}`}
-                      className="text-xs font-semibold text-primary hover:underline"
+                      className="text-xs font-semibold text-primary link"
                     >
                       Collega «{l.externalProductRef}» →
                     </Link>
@@ -153,7 +153,7 @@ export default async function SaleDetailPage(props: {
                     {l.recipeName ? (
                       <span className="inline-flex items-center gap-1.5 text-ink">
                         <ArrowRight className="size-3.5 text-ink-faint" aria-hidden="true" />
-                        <Link href={`/recipes/${l.recipeId}`} className="font-medium text-primary hover:underline">
+                        <Link href={`/recipes/${l.recipeId}`} className="font-medium text-primary link">
                           {l.recipeName}
                         </Link>
                       </span>
@@ -162,7 +162,7 @@ export default async function SaleDetailPage(props: {
                         <Badge variant="warning" size="sm">Prodotto non collegato</Badge>
                         <Link
                           href={`/sales/pos?highlight=${encodeURIComponent(l.externalProductRef)}`}
-                          className="text-xs font-semibold text-primary hover:underline"
+                          className="text-xs font-semibold text-primary link"
                         >
                           Collega «{l.externalProductRef}» →
                         </Link>

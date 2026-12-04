@@ -142,7 +142,7 @@ export default async function CustomerOrdersPage(
             produzione del giorno giusto.
           </p>
           {!showClosed && (
-            <Link href="/customers/new" className="inline-block mt-4 text-sm font-semibold text-primary hover:underline">
+            <Link href="/customers/new" className="inline-block mt-4 text-sm font-semibold text-primary link">
               Registra il primo ordine →
             </Link>
           )}
@@ -150,7 +150,7 @@ export default async function CustomerOrdersPage(
       ) : (
         [...byDate.entries()].map(([date, dateOrders]) => (
           <div key={date}>
-            <h2 className={`font-semibold text-sm uppercase tracking-wide mb-3 capitalize ${date === today ? 'text-primary' : 'text-ink-muted'}`}>
+            <h2 className={`font-bold text-sm mb-3 first-letter:uppercase ${date === today ? 'text-ink' : 'text-ink-muted'}`}>
               {date === today ? '★ Oggi — ' : ''}{fmtDate(date)}
               <span className="ml-2 font-normal normal-case">
                 ({dateOrders.reduce((s, o) => s + o.piecesCount, 0)} pezzi)

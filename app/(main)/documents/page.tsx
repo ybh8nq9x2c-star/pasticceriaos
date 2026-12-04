@@ -137,7 +137,7 @@ export default async function DocumentsPage(
               ? 'Registra DDT e fatture dei fornitori: il sistema li confronta con gli ordini e con ciò che è stato ricevuto, e segnala le differenze di quantità e prezzo.'
               : 'Cambia la ricerca o lo stato per vedere gli altri documenti.'}
           </p>
-          <Link href={docs.length === 0 ? '/documents/new' : '/documents'} className="inline-flex min-h-[44px] items-center mt-2 text-sm font-semibold text-primary hover:underline">
+          <Link href={docs.length === 0 ? '/documents/new' : '/documents'} className="inline-flex min-h-[44px] items-center mt-2 text-sm font-semibold text-primary link">
             {docs.length === 0 ? 'Registra il primo documento →' : 'Mostra tutti i documenti attivi →'}
           </Link>
         </div>
@@ -179,11 +179,11 @@ export default async function DocumentsPage(
           <table className="w-full text-sm">
             <thead className="bg-bg border-b border-border">
               <tr>
-                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Documento</th>
-                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Fornitore</th>
-                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Data</th>
-                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Stato e causa</th>
-                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Totale</th>
+                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Documento</th>
+                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Fornitore</th>
+                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Data</th>
+                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Stato e causa</th>
+                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Totale</th>
                 <th className="px-6 py-3"><span className="sr-only">Collegamenti</span></th>
               </tr>
             </thead>
@@ -207,11 +207,11 @@ export default async function DocumentsPage(
                     </td>
                     <td className="px-6 py-3.5 text-right whitespace-nowrap">
                       {d.purchaseOrderId && (
-                        <Link href={`/orders/${d.purchaseOrderId}`} className="mr-3 text-xs font-semibold text-primary hover:underline" data-testid="document-order-link">
+                        <Link href={`/orders/${d.purchaseOrderId}`} className="mr-3 text-xs font-semibold text-primary link" data-testid="document-order-link">
                           Ordine
                         </Link>
                       )}
-                      <Link href={`/documents/${d.id}`} className="text-xs font-semibold text-primary hover:underline">
+                      <Link href={`/documents/${d.id}`} className="text-xs font-semibold text-primary link">
                         Apri →
                       </Link>
                     </td>

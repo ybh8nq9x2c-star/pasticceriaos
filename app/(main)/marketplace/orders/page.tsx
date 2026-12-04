@@ -65,7 +65,7 @@ export default async function CustomerOrdersPage() {
           {/* Tablet/desktop: table */}
           <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
             <table className="w-full text-sm">
-              <thead className="bg-bg text-ink-muted text-xs uppercase">
+              <thead className="bg-bg text-ink-muted text-xs">
                 <tr><th className="text-left px-4 py-3">Fornitore</th><th className="text-left px-4 py-3">Inviato</th><th className="text-left px-4 py-3">Stato</th><th className="text-right px-4 py-3">Righe</th><th className="text-right px-4 py-3">Totale</th><th className="px-4 py-3"></th></tr>
               </thead>
               <tbody>
@@ -81,7 +81,7 @@ export default async function CustomerOrdersPage() {
                     </td>
                     <td className="px-4 py-3 text-right">{o.lineCount}</td>
                     <td className="px-4 py-3 text-right">{formatCurrency(o.total)} €</td>
-                    <td className="px-4 py-3 text-right"><Link href={`/marketplace/orders/${o.id}`} className="text-primary font-semibold hover:underline">Apri →</Link></td>
+                    <td className="px-4 py-3 text-right"><Link href={`/marketplace/orders/${o.id}`} className="text-primary font-semibold link">Apri →</Link></td>
                   </tr>
                 ))}
               </tbody>

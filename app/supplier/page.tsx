@@ -39,7 +39,7 @@ function KpiCard({
   const inner = (
     <div className="relative rounded-2xl border border-border bg-surface-2 px-5 py-4 overflow-hidden transition-all hover:shadow-[0_4px_24px_rgba(15,25,35,0.10)] hover:-translate-y-px">
       {accent && <span className={`absolute top-0 left-0 h-full w-1 rounded-l-2xl ${accent}`} />}
-      <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">{label}</p>
+      <p className="text-xs font-semibold text-ink-muted">{label}</p>
       <p className="text-[30px] font-bold text-ink mt-1 leading-none">{value}</p>
       {sub && <p className="text-xs text-ink-muted mt-1.5">{sub}</p>}
     </div>
@@ -168,7 +168,7 @@ export default async function SupplierDashboardPage() {
           <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
               <h2 className="font-semibold text-[15px] text-ink">Ordini recenti</h2>
-              <Link href="/supplier/orders" className="text-xs font-semibold text-primary hover:underline">
+              <Link href="/supplier/orders" className="text-xs font-semibold text-primary link">
                 Tutti →
               </Link>
             </div>
@@ -196,7 +196,7 @@ export default async function SupplierDashboardPage() {
           <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
               <h2 className="font-semibold text-[15px] text-ink">Top clienti</h2>
-              <Link href="/supplier/analytics" className="text-xs font-semibold text-primary hover:underline">
+              <Link href="/supplier/analytics" className="text-xs font-semibold text-primary link">
                 Analisi →
               </Link>
             </div>
@@ -236,14 +236,14 @@ export default async function SupplierDashboardPage() {
         <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
           <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
             <h2 className="font-semibold text-[15px] text-ink">Top prodotti venduti</h2>
-            <Link href="/supplier/analytics" className="text-xs font-semibold text-primary hover:underline">
+            <Link href="/supplier/analytics" className="text-xs font-semibold text-primary link">
               Analisi →
             </Link>
           </div>
           {/* Guardia 375px: la tabella scorre nel wrapper, mai la pagina. */}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-bg text-ink-muted text-xs uppercase">
+              <thead className="bg-bg text-ink-muted text-xs">
                 <tr>
                   <th className="text-left px-5 py-2.5">Prodotto</th>
                   <th className="text-right px-5 py-2.5">Qtà</th>

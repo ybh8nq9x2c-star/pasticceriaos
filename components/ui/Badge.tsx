@@ -1,5 +1,6 @@
 // =============================================================================
-// <Badge> — stato entità. Pill, uppercase xs, niente bordi colorati né ombre.
+// <Badge> — stato entità. Pill in tondo (niente maiuscolo), xs grassetto, niente ombre.
+// Il testo dice lo stato; il colore lo rinforza soltanto.
 // =============================================================================
 
 import { cn } from '@/lib/utils';
@@ -10,14 +11,14 @@ export type BadgeVariant = 'success' | 'warning' | 'danger' | 'info' | 'neutral'
 const VARIANTS: Record<BadgeVariant, string> = {
   success: 'bg-success-light text-success-strong',
   warning: 'bg-warning-light text-warning-strong',
-  danger:  'bg-danger-light text-danger',
+  danger:  'bg-danger-light text-danger-hover',
   info:    'bg-info-light text-info-strong',
   neutral: 'bg-surface-offset text-ink-muted',
-  primary: 'bg-primary-light text-primary',
+  primary: 'bg-primary-light text-ink',
 };
 
 const SIZES = {
-  sm: 'px-2 py-0.5 text-xs',
+  sm: 'px-2 py-px text-xs',
   md: 'px-2.5 py-0.5 text-xs',
 } as const;
 
@@ -35,7 +36,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-full font-medium uppercase tracking-wide whitespace-nowrap animate-state-fade',
+        'inline-flex items-center rounded-full font-semibold whitespace-nowrap animate-state-fade',
         VARIANTS[variant],
         SIZES[size],
         className,

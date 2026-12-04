@@ -48,7 +48,7 @@ const newLine = (): LineRow => ({
 
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 const fieldClass =
-  'w-full rounded-xl border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary';
+  'w-full rounded-xl border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus';
 
 // Default leggibile per l'ID scontrino (l'idempotenza è su org+source+id).
 const defaultSaleId = () => {
@@ -253,7 +253,7 @@ export function RecordSaleForm({
             <button
               type="button"
               onClick={() => setLines((p) => [...p, newLine()])}
-              className="min-h-[44px] px-3 -my-2 -mr-3 text-xs font-semibold text-primary hover:underline"
+              className="min-h-[44px] px-3 -my-2 -mr-3 text-xs font-semibold text-primary link"
             >
               + Aggiungi riga
             </button>
@@ -271,7 +271,7 @@ export function RecordSaleForm({
                     placeholder="Nome/codice prodotto — es. Cannoncino"
                     value={line.externalProductRef}
                     onChange={(e) => update(line.key, 'externalProductRef', e.target.value)}
-                    className="flex-1 min-w-0 h-11 rounded-lg border border-border px-3 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                    className="flex-1 min-w-0 h-11 rounded-lg border border-border px-3 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   />
                   {lines.length > 1 && (
                     <button
@@ -291,20 +291,20 @@ export function RecordSaleForm({
                     aria-label="Quantità"
                     value={line.quantity}
                     onChange={(e) => update(line.key, 'quantity', e.target.value)}
-                    className="w-24 h-11 rounded-lg border border-border px-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                    className="w-24 h-11 rounded-lg border border-border px-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   />
                   <input
                     type="number" step="0.01" min="0" inputMode="decimal" placeholder="€ unitario"
                     aria-label="Prezzo unitario"
                     value={line.unitPrice}
                     onChange={(e) => update(line.key, 'unitPrice', e.target.value)}
-                    className="flex-1 min-w-0 h-11 rounded-lg border border-border px-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                    className="flex-1 min-w-0 h-11 rounded-lg border border-border px-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   />
                 </div>
                 <select
                   value={line.recipeId}
                   onChange={(e) => update(line.key, 'recipeId', e.target.value)}
-                  className="w-full h-11 rounded-lg border border-border px-2 text-sm bg-surface-2 text-ink-muted focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                  className="w-full h-11 rounded-lg border border-border px-2 text-sm bg-surface-2 text-ink-muted focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 >
                   <option value="">Ricetta: auto (per nome/collegamento)…</option>
                   {recipes.map((r) => (

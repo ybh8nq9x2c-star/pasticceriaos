@@ -27,7 +27,7 @@ export function MatchPanel({
 
   return (
     <div className="bg-surface-2 rounded-2xl border border-border p-5">
-      <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">
+      <h2 className="text-xs font-semibold text-ink-muted mb-3">
         Confronto con l&apos;ordine
       </h2>
       {state.status === 'error' && (
@@ -40,7 +40,7 @@ export function MatchPanel({
         <select
           name="purchaseOrderId"
           defaultValue={currentOrderId ?? ''}
-          className="w-full rounded-xl border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+          className="w-full rounded-xl border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
         >
           <option value="">Seleziona ordine…</option>
           {orders.map((o) => (
