@@ -197,6 +197,10 @@ kbd {
   text-decoration-color: currentColor;
   text-decoration-thickness: 2px;
 }
+/* Link d'azione con icona (Apri il piano ›, Dettaglio ›, righe con chevron): l'icona è
+   già l'affordance, quindi niente sottolineatura a riposo; torna in hover. */
+.link:has(> svg) { text-decoration-line: none; }
+.link:has(> svg):hover { text-decoration-line: underline; }
 
 /* Numeri tabellari nelle celle numeriche */
 .tnum { font-variant-numeric: tabular-nums; }
@@ -237,15 +241,6 @@ summary:focus-visible {
 
 .f0b-page [data-testid="source-stamp"] a { display: inline-flex; min-height: 44px; align-items: center; }
 .f0b-page .bg-primary-light .text-danger { color: var(--color-danger-hover); }
-
-/* Storica intestazione crema: dal redesign è un'intestazione neutra senza riquadro. */
-.cream-heading {
-  background: transparent;
-  color: var(--color-text);
-  padding-left: 0 !important;
-  padding-right: 0 !important;
-  padding-top: 0 !important;
-}
 
 /* ── Safe area (notch iOS) ────────────────────────────────────────────────── */
 

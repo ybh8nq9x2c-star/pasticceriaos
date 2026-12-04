@@ -108,7 +108,7 @@ export async function ReceiptsIndexView({
               href={`${base}?tab=${t.key}${searchParams.supplier ? `&supplier=${searchParams.supplier}` : ''}`}
               aria-current={t.key === tab.key ? 'page' : undefined}
               className={cn(
-                'whitespace-nowrap rounded-full px-3 min-h-[36px] inline-flex items-center text-sm border transition-colors',
+                'whitespace-nowrap rounded-full px-3 min-h-[36px] coarse:min-h-[44px] inline-flex items-center text-sm border transition-colors',
                 t.key === tab.key
                   ? 'bg-primary-light text-primary border-primary-soft font-medium'
                   : 'border-border text-ink-muted hover:bg-surface-offset',
@@ -125,7 +125,7 @@ export async function ReceiptsIndexView({
             id="receipt-supplier"
             name="supplier"
             defaultValue={searchParams.supplier ?? ''}
-            className="rounded-md border border-border bg-surface-2 px-2.5 min-h-[36px] text-sm text-ink"
+            className="rounded-md border border-border bg-surface-2 px-2.5 min-h-[36px] coarse:min-h-[44px] text-sm text-ink"
           >
             <option value="">Tutti i fornitori</option>
             {suppliers.map((s) => (
@@ -134,7 +134,7 @@ export async function ReceiptsIndexView({
           </select>
           <button
             type="submit"
-            className="rounded-md border border-border px-3 min-h-[36px] text-sm text-ink-muted hover:bg-surface-offset"
+            className="rounded-md border border-border px-3 min-h-[36px] coarse:min-h-[44px] text-sm text-ink-muted hover:bg-surface-offset"
           >
             Filtra
           </button>
@@ -389,9 +389,11 @@ export async function ReceiptDetailView({
           .filter(Boolean)
           .join(' · ') || undefined}
         actions={
-          <Badge variant={RECEIPT_STATUS_BADGE[receipt.status]}>
-            {RECEIPT_STATUS_LABELS[receipt.status]}
-          </Badge>
+          <span className="self-start">
+            <Badge variant={RECEIPT_STATUS_BADGE[receipt.status]}>
+              {RECEIPT_STATUS_LABELS[receipt.status]}
+            </Badge>
+          </span>
         }
       />
 
@@ -461,7 +463,7 @@ export async function ReceiptDetailView({
         {receipt.purchaseOrderId && mode === 'bakery' && (
           <Link
             href={`/orders/${receipt.purchaseOrderId}`}
-            className="inline-flex items-center min-h-[36px] px-3 rounded-md border border-border text-ink-muted hover:bg-surface-offset"
+            className="inline-flex items-center min-h-[36px] coarse:min-h-[44px] px-3 rounded-md border border-border text-ink-muted hover:bg-surface-offset"
           >
             Ordine collegato →
           </Link>
@@ -469,7 +471,7 @@ export async function ReceiptDetailView({
         {editable && (
           <a
             href="#scanner"
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-md bg-primary-light text-primary text-sm"
+            className="inline-flex items-center gap-1.5 min-h-[36px] coarse:min-h-[44px] px-3 rounded-md bg-primary-light text-primary text-sm"
           >
             <ScanLine size={14} aria-hidden="true" /> Scansiona lotto qui sotto
           </a>

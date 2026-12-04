@@ -133,7 +133,7 @@ function SidebarSections({ sections, pathname, lowStockCount }: {
                 {showBadge && (
                   <span
                     aria-label={`${lowStockCount} ingredienti sotto soglia`}
-                    className="hidden xl:inline-flex ml-auto items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-danger text-danger-fg text-micro font-bold leading-none"
+                    className="hidden xl:inline-flex ml-auto items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-danger text-danger-fg text-xs font-bold leading-none"
                   >
                     {lowStockCount > 99 ? '99+' : lowStockCount}
                   </span>

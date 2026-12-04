@@ -46,8 +46,8 @@ barrato è un glifo del font (leggibilità), non un difetto.
 
 | Classe | Dimensione / interlinea | Uso |
 |---|---|---|
-| `text-micro` | 12 / 16 | **solo** contatori nei pallini e tacche ridondanti dei grafici |
-| `text-xs` | 14 / 20 | metadati brevi nel chrome (badge, contatori) |
+| `text-micro` | 12 / 16 | **solo** tacche ridondanti dei grafici (`aria-hidden`, la tabella equivalente porta il dato) |
+| `text-xs` | 14 / 20 | metadati brevi nel chrome (badge, contatori nei pallini da 20 px) |
 | `text-sm` | 15 / 22 | testo secondario, navigazione, celle dense |
 | `text-base` / `text-md` | 17 / 26 | testo operativo |
 | `text-lg` | 19 / 28 | titolo di riquadro |
@@ -65,23 +65,28 @@ Pagine operative (`.f0b-page`, ora anche dettaglio documento e ricevimento): `te
 | Token | Valore |
 |---|---|
 | Spaziatura | scala Tailwind 4 px; riquadro `p-4` telefono, `p-5` da `sm`; fra sezioni `space-y-6` |
-| Raggi | `sm` 6 · `md` 8 · `lg` 10 · `xl` 12 · `2xl` 14 · `full` |
+| Raggi | `sm` 6 · `md` 8 · `lg` 10 (pulsanti, campi) · `xl` 12 (riquadri, dialoghi) · `2xl` 14 (non usato dalle pagine) · `full` (pillole, pallini) |
 | Ombre | `sm` quasi nulla (riquadri si reggono sul bordo) · `md` menu · `lg` dialoghi |
 
 ## 4. Componenti
 
 | Componente | Regola |
 |---|---|
-| `Button` primary | pieno antracite, testo bianco; una sola per zona |
+| `Button` primary | pieno antracite, testo bianco; **uno solo per schermata** visibile: se c'è il blocco «piano fermo», le azioni sotto sono contornate |
 | `Button` secondary | contorno `border`, testo `ink` |
 | `Button` ghost | testo `ink-muted`, hover `surface-offset` |
 | `Button` danger | pieno `danger` solo per l'effetto distruttivo confermato |
 | Link (`.link`) | testo `primary`, grassetto, sottolineatura 1 px sempre visibile; mai su voci di navigazione, schede, pulsanti |
-| Altezze | `sm` 32 · `md` 40 · `lg` 44; su touch (`coarse:`) minimo 44 |
+| Link con icona (`.link` + `<svg>` figlio) | «Apri il piano ›», «Dettaglio ›», righe con chevron: niente sottolineatura a riposo (l'icona è l'affordance), sottolineata in hover. Regola CSS unica `.link:has(> svg)` |
+| Riga-link con importo | testo `ink` + chevron, nessuna sottolineatura: il numero non si sottolinea mai |
+| Altezze | `sm` 32 · `md` 40 · `lg` 44; su touch (`coarse:`) minimo 44. Variante `fine:` (mouse) per stringere solo dove su touch si resta a 44 (barre del grafico vendite) |
+| Etichette lunghe nei pulsanti a tutta larghezza | vanno a capo (`whitespace-normal`, altezza ≥ 44) invece di uscire dal bordo |
 | `Badge` | tondo, `text-xs` grassetto, fondo `-light` + testo `-strong` |
 | `PageHeader` | titolo `text-2xl`/`3xl`, sottotitolo `ink-muted`, azioni a destra; nessun riquadro colorato |
 | `Card` | `surface-2`, bordo 1 px, raggio `xl`, ombra `sm` |
-| Schede (`WarehouseTabs`) | sottolineate: attiva = testo `ink` 700 + barra 2 px `ink`; contatore come badge `warning` |
+| Schede (`WarehouseTabs`, `SalesTabs`) | sottolineate: attiva = testo `ink` 700 + barra 2 px `ink`; contatore come badge `warning`. Sotto `sm` le schede vanno a capo (tutte visibili, nessuna tagliata); da `sm` una riga |
+| Contatori nel chrome | pallino 20 px, `text-xs` 700; il numero è ripetuto nel nome accessibile |
+| Canale (`ChannelChip`) | home: riga discreta sotto il titolo; sidebar: sopra l'organizzazione; telefono: nel menu «Altro». Stesse parole ovunque (`channelCopy`). Niente banner |
 | `SourceStamp` | `text-sm` `ink-muted`; giù = `warning-strong` + «Riprova» |
 | `QuantityFact` | numero 700 tabulare, unità `ink-muted`, stato testuale con pallino |
 | Sidebar | `surface`, voci `text-sm` 40 px; attiva = `primary-light` + testo `ink` 700 + icona `accent` |

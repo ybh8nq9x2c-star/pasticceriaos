@@ -108,7 +108,7 @@ export async function HomeCosts({ plan, canWrite, className }: {
                   href={`${COSTS_DETAIL}#r-${row.recipeId}`}
                   data-testid="home-cost-value"
                   aria-label={`${row.recipeName}: ${euro(row.plannedCost)} per ${batches(row.batchCount)}. Apri il dettaglio`}
-                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 text-right text-primary link"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg text-right text-ink hover:text-primary-hover"
                 >
                   <span>
                     <span className="tnum block font-mono text-lg font-semibold">{euro(row.plannedCost)}</span>

@@ -27,7 +27,7 @@ export async function WarehouseTabs({
   return (
     <>
       {/* Redesign D1: schede sottolineate (non pillole). La scheda attiva è testo ink 700 con barra 2 px. */}
-      <nav aria-label="Viste del magazzino" data-testid="warehouse-tabs" className="flex gap-1 overflow-x-auto border-b border-border mb-5">
+      <nav aria-label="Viste del magazzino" data-testid="warehouse-tabs" className="flex flex-wrap gap-x-1 sm:flex-nowrap sm:overflow-x-auto border-b border-border mb-5">
         {WAREHOUSE_VIEWS.map((v) => {
           const isActive = v.key === active;
           const count = attention[v.key] ?? 0;

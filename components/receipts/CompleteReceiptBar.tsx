@@ -32,6 +32,9 @@ import { ISSUE_COPY, partitionForReview } from '@/modules/goods-receipts/review'
 import { IDLE_STATE, cn, type ActionState } from '@/lib/utils';
 import { useReceiptDraft } from './ReceiptDraftContext';
 
+// Su telefono l'etichetta lunga va a capo invece di uscire dal bordo (redesign D2).
+const WRAP = 'h-auto coarse:h-auto min-h-[44px] min-w-0 whitespace-normal py-2 text-center leading-tight';
+
 export function CompleteReceiptBar({
   receipt,
   mode,
@@ -198,7 +201,7 @@ export function CompleteReceiptBar({
                   <button
                     type="button"
                     onClick={() => goToLine(firstBlocking.id)}
-                    className="min-h-[36px] rounded-md border border-danger-soft bg-surface-2 px-2.5 font-semibold"
+                    className="min-h-[36px] coarse:min-h-[44px] rounded-md border border-danger-soft bg-surface-2 px-2.5 font-semibold"
                   >
                     Vai alla riga
                   </button>
@@ -216,12 +219,12 @@ export function CompleteReceiptBar({
             </Button>
           )}
           {!hasWork && canFillAll ? (
-            <Button fullWidth variant="secondary" loading={pending} onClick={fillAll}>
+            <Button fullWidth variant="secondary" loading={pending} onClick={fillAll} className={WRAP}>
               <ListChecks size={16} aria-hidden="true" />
               Segna tutto arrivato
             </Button>
           ) : (
-            <Button fullWidth loading={pending} disabled={!canComplete} onClick={complete}>
+            <Button fullWidth loading={pending} disabled={!canComplete} onClick={complete} className={WRAP}>
               <CheckCircle2 size={16} aria-hidden="true" />
               {phase === 'saving' ? 'Salvo le righe…' : 'Conferma e aggiorna magazzino'}
             </Button>

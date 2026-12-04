@@ -36,7 +36,7 @@ export function NotificationBell({
       {count > 0 && (
         <span
           aria-hidden="true"
-          className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-danger text-danger-fg text-micro font-bold leading-[18px] text-center"
+          className="absolute -top-0.5 -right-0.5 min-w-5 h-5 px-1 rounded-full bg-danger text-danger-fg text-xs font-bold leading-5 text-center"
         >
           {count > 99 ? '99+' : count}
         </span>

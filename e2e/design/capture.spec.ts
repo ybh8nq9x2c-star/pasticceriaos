@@ -272,8 +272,13 @@ test('schermate del redesign', async ({ browser }) => {
         await page.evaluate(() => document.fonts.ready).catch(() => undefined);
         await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => undefined);
         const file = `${shot.id}--${vp.id}-${theme}.png`;
-        await page.screenshot({ path: path.join(OUT, file), fullPage: true });
+        // Controlli PRIMA della schermata, e schermata senza `fullPage`: in Chromium `fullPage`
+        // azzera l'emulazione touch (pointer: coarse → fine) e le misure dei bersagli mentirebbero.
+        // Si allunga invece il viewport all'altezza della pagina, che conserva l'emulazione.
         const checks = await audit(page, vp.touch);
+        const fullHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+        await page.setViewportSize({ width: vp.width, height: Math.max(vp.height, Math.min(fullHeight, 16_000)) });
+        await page.screenshot({ path: path.join(OUT, file) });
         report.push({
           id: shot.id, family: shot.family, url: page.url().replace(/^https?:\/\/[^/]+/, ''), viewport: vp.id, theme, file,
           status: res?.status() ?? null, loadMs: Date.now() - t0, ...checks,

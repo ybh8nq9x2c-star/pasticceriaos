@@ -50,4 +50,29 @@ fornitore e portale. Nessuna migration, nessun cambio di regole contabili o di a
 
 ## Direzione scelta
 
-_(da fissare dopo la revisione iniziale dell'advisor)_
+Fissata dopo la prima revisione dell'advisor (esito «modifiche richieste», tutte applicate).
+
+**Neutro di lavoro, marchio piccolo.** Fondo grigio carta `#F5F5F3`, riquadri bianchi con bordo
+1 px e quasi nessuna ombra; in scuro le stesse relazioni su `#111214`. L'azione, la selezione e i
+link sono antracite (`primary`), non arancio: così il colore resta libero per dire uno **stato**.
+Il caramello (`accent`) compare solo nel logo e nel segno della voce attiva: mai testo, dati o
+stati. «Da fare» ha un suo token (`todo`, antracite) e non prende più il colore del marchio.
+
+**Gerarchia per peso e spazio, non per scatole colorate.** Le intestazioni crema diventano titoli
+semplici; i titoli di sezione sono in minuscolo normale (niente maiuscoletto); i numeri sono
+tabulari in Atkinson (via il monospazio), con l'unità accanto in `ink-muted`.
+
+**Un'azione piena per schermata.** «Nuovo ordine» in barra diventa secondario; nella home, se c'è
+il blocco «piano fermo», le azioni dei compiti sono contornate. Link in linea sottolineati sempre
+(`.link`); link con icona (chevron) senza sottolineatura a riposo.
+
+**Leggibilità operativa.** Scala con `xs` 14 e `sm` 15; nelle pagine operative (`.f0b-page`,
+esteso a documento e ricevimento) il testo di lavoro è 17 px. 12 px resta solo per tacche
+ridondanti dei grafici. Bersagli ≥ 44 px su touch; focus blu dedicato, mai uno stato.
+
+**Canale dell'agente visibile, non invadente.** Una riga con le stesse parole nella home, nel
+piede della sidebar e nel menu «Altro»: WhatsApp se configurato, «Chat di prova: Telegram» sul
+banco locale, «Collega la chat di prova» solo se lo stato del collegamento è stato letto.
+
+**Cosa non cambia.** Percorsi, URL, permessi, regime POS, distinzioni registrato / atteso /
+da verificare / fonte non disponibile, e nessuna migration.

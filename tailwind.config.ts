@@ -86,6 +86,8 @@ const config: Config = {
     // Alza i target a 44/48px senza gonfiare la densità desktop.
     plugin(({ addVariant }) => {
       addVariant("coarse", "@media (pointer: coarse)");
+      // Redesign D2: `fine:` = mouse/trackpad. Serve a stringere ciò che su touch resta ≥ 44 px.
+      addVariant("fine", "@media (pointer: fine)");
     }),
   ],
 };

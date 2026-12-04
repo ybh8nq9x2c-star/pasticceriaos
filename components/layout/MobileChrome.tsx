@@ -148,7 +148,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                             <Icon size={18} aria-hidden="true" className={cn('shrink-0', active && 'text-accent')} />
                             <span className="truncate">{item.label}</span>
                             {item.href === '/inventory' && lowStockCount > 0 && (
-                              <span className="ml-auto inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-danger text-danger-fg text-micro font-bold">
+                              <span className="ml-auto inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-danger text-danger-fg text-xs font-bold">
                                 {lowStockCount > 99 ? '99+' : lowStockCount}
                               </span>
                             )}
@@ -247,7 +247,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                   {showBadge && (
                     <span
                       aria-label={`${lowStockCount} alert`}
-                      className="absolute -top-1 -right-2 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-danger text-danger-fg text-micro font-bold leading-none"
+                      className="absolute -top-1 -right-2 inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-danger text-danger-fg text-xs font-bold leading-none"
                     >
                       {lowStockCount > 9 ? '9+' : lowStockCount}
                     </span>
