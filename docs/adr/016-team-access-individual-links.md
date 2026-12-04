@@ -2,8 +2,8 @@
 
 Stato: adottato il 4 dicembre 2026. Estende ADR 014 (canale WhatsApp) e ADR 015 §2 («ogni mittente
 agisce con la propria identità e il proprio ruolo»). Migration: `095_team_access_channel_links.sql`.
-Base del lavoro: `d01b533` (ramo `feat/reduction-system`). **La 095 non è applicata in produzione**:
-rilascio e migrazione richiedono un incarico separato (vedi `PRODUCTION_ROLLOUT.md` §33).
+Base del lavoro: `d01b533` (ramo `feat/reduction-system`). La 095 è stata applicata in produzione il
+4 dicembre 2026 su GO dell'owner (esito in `PRODUCTION_ROLLOUT.md` §33).
 
 ## Contesto
 

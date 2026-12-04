@@ -2912,9 +2912,10 @@ Limiti che restano, dichiarati:
 
 Base `d01b533` (ramo `feat/reduction-system`). Decisioni, matrice dei permessi e limiti:
 [ADR 016](docs/adr/016-team-access-individual-links.md). Guida per titolare e dipendente e prova manuale:
-[`docs/guide/persone-e-accessi.md`](docs/guide/persone-e-accessi.md). Migration `095` **non applicata in
-produzione** (`PRODUCTION_ROLLOUT.md` §33). Nessun push, nessun deploy, nessuna lettura o scrittura sul
-database di produzione, nessun messaggio o invito reale.
+[`docs/guide/persone-e-accessi.md`](docs/guide/persone-e-accessi.md). Durante l'incarico: nessun push, nessun
+deploy, nessuna lettura o scrittura sul database di produzione, nessun messaggio o invito reale. In seguito,
+su GO dell'owner, la `095` è stata applicata in produzione e il ramo portato su `main`
+(`PRODUCTION_ROLLOUT.md` §33).
 
 ### I cinque punti della verifica precedente, ricontrollati sul codice
 

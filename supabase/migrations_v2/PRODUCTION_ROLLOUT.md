@@ -1325,7 +1325,9 @@ documenti riportavano e le scelte di collegamento di chi ha operato.
 
 ## 33. Migration 095 — Persone e accessi: inviti, collegamenti per canale (ADR 016)
 
-> **STATO: NON APPLICATA IN PRODUZIONE.** Scritta e provata solo su database locali (`npm run db:local`,
+> **STATO: APPLICATA IN PRODUZIONE il 2026-12-04** (GO esplicito dell'owner alla richiesta di push: «095 in
+> prod, poi push»; una `apply_migration` con il nome del file; pre-check e post-check superati, vedi in fondo al
+> paragrafo). Testo precedente, per riferimento: scritta e provata solo su database locali (`npm run db:local`,
 > stack e2e). Applicarla richiede un incarico e un GO espliciti, come ogni scrittura su `btxmjfjctrwlmonbnjpz`.
 > Ordine: **095 → deploy dell'app**, senza finestra lunga fra i due. L'app di questo ramo **non funziona senza
 > la 095** nelle parti nuove (Impostazioni → «Persone e accessi», collegamento del numero, canale: chiamano
@@ -1401,3 +1403,25 @@ colonne possono restare. Dopo il primo invito accettato **non** si torna indietr
 e `audit_logs` sono la traccia di chi ha fatto entrare chi.
 
 **Non fa parte della 095**: accendere il canale WhatsApp, variabili d'ambiente, regime POS. Restano passi a sé.
+
+**Esito dell'applicazione (2026-12-04).**
+
+- *Pre-check:* nessun oggetto della 095 presente (tabelle, colonne, 0 funzioni `team_*` / `channel_link_*`);
+  ultima migrazione registrata la 094; 7 organizzazioni, 8 membri (tutti `owner`); 0 utenti con più di una
+  appartenenza; 0 organizzazioni senza titolare; 0 righe in `whatsapp_links` (quindi nessuna etichetta di
+  canale da cambiare); policy di `org_members` = le quattro della 009; `create_organization` è `security
+  definer`; funzioni e colonne di 088/089 richiamate dalla migrazione presenti.
+- *Post-check:* colonne `channel` e `revoked_reason`; indice `whatsapp_links_one_open_per_user_channel`
+  presente e quello della 088 rimosso; `authenticated` su `org_members`: select sì, insert/update/delete no;
+  unica policy rimasta `org_members_select`; `org_invites` e `whatsapp_link_attempts` con RLS attiva e nessun
+  accesso per `authenticated`; `team_invite_create` e `channel_link_start` eseguibili da `authenticated`;
+  `team_invite_accept` non da `anon`; `team_assert_owner`, `channel_link_claim` e `whatsapp_close_links` non
+  da `authenticated`; trigger `trg_org_members_single_org` e `trg_org_member_removed` su `org_members`,
+  `trg_whatsapp_forbid_settings` su `org_invites`.
+- *Integrità:* l'impronta delle 20 funzioni della 095 (`md5(pg_get_functiondef)` aggregato), quella delle
+  colonne di `org_invites`, `whatsapp_link_attempts`, `whatsapp_links` e quella dei loro vincoli coincidono
+  con il database locale su cui girano suite SQL, integrazione ed e2e.
+- *Dati:* 7 organizzazioni e 8 membri come prima, stessi ruoli; `org_invites` vuota; nessun'altra tabella
+  toccata.
+- *Non fatto:* nessuna variabile d'ambiente cambiata; canale WhatsApp e regime POS restano come prima. La
+  prova dal sito («Persone e accessi» con l'account del titolare) resta da fare a mano dopo il deploy.
