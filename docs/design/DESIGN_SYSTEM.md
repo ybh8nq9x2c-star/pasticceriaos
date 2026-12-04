@@ -1,0 +1,114 @@
+# Design System — BakeryOS Console
+
+Unica specifica visiva corrente. Fonte dei valori: `app/globals.css` (variabili) e `tailwind.config.ts`
+(nomi delle classi). Le pagine usano solo i nomi qui sotto; niente esadecimali nelle pagine.
+Direzione e motivazioni: [`DESIGN_BRIEF.md`](DESIGN_BRIEF.md).
+
+## 1. Colore
+
+Tre famiglie che non si mescolano: **neutri** (superfici, testo, azioni), **marchio** (solo segni non
+informativi), **stati** (sempre accompagnati da testo).
+
+| Token (classe) | Chiaro | Scuro | Uso |
+|---|---|---|---|
+| `bg` | `#F5F5F3` | `#111214` | fondo pagina |
+| `surface` / `surface-2` | `#FFFFFF` | `#17181B` / `#1C1D20` | sidebar, riquadri, righe |
+| `surface-offset` | `#EFEFEC` | `#24262A` | hover, campi spenti, fondi secondari |
+| `border` / `divider` | `#E3E3DF` / `#ECECE8` | `#2E3035` / `#26282C` | bordi 1 px, separatori di riga |
+| `ink` | `#1D2024` | `#ECEDEE` | testo |
+| `ink-muted` | `#5B6068` | `#A6ABB3` | testo secondario informativo (≥ 4,5:1 su tutte le superfici) |
+| `ink-faint` | `#A1A5AB` | `#4A4E55` | **solo** decorazione (icone `aria-hidden`, separatori) |
+| `primary` | `#1D2024` | `#ECEDEE` | azione principale, link, selezione. È antracite: **non è il marchio** |
+| `primary-light` / `primary-soft` | `#ECECE9` / ink 28% | `#2A2C31` / ink 30% | fondo e bordo dell'elemento selezionato |
+| `accent` | `#A0521C` | `#E0A46E` | marchio: logo, segno della voce attiva. **Mai testo, mai dati, mai stati** |
+| `focus` | `#2563EB` | `#79A8FF` | anello di focus 2 px, scostamento 2 px |
+
+### Stati (testo + colore, mai solo colore)
+
+| Stato | Etichetta | Testo (`-strong`) chiaro/scuro | Fondo (`-light`) | Pallino |
+|---|---|---|---|---|
+| `success` | Registrato, Completato | `#2E6B2F` / `#9AD9A5` | `#EDF6EC` / `#18291B` | pieno |
+| `info` | Atteso | `#1E40AF` / `#A9C7FF` | `#EEF3FF` / `#17233D` | pieno |
+| `warning` | Da verificare, parziale, fonte non disponibile | `#8A4B08` / `#F7C77E` | `#FFF6E5` / `#2E2512` | pieno |
+| `danger` | Errore, bloccante, sotto zero che ferma | `#B42318` / `#FF8A80` | `#FEF1F0` / `#331816` | pieno |
+| `todo` | Da fare | `ink` | — | pieno `ink` |
+
+Decisioni sostituite: il marrone `#92400E` non è più primary; `info` non coincide più con il primary;
+la voce attiva non usa più il fondo crema (`bg-primary-light` era `#FEF3C7`); niente intestazioni crema
+(`.cream-heading` diventa neutra).
+
+## 2. Tipografia
+
+Atkinson Hyperlegible self-hosted. **Pesi reali: 400 e 700.** `font-medium` (500) rende 400 e
+`font-semibold` (600) rende 700: nessuno stato o selezione può dipendere da `font-medium`. Cifre
+tabulari native (`tabular-nums`): '1111' e '0000' hanno la stessa larghezza a 400 e 700. Lo zero
+barrato è un glifo del font (leggibilità), non un difetto.
+
+| Classe | Dimensione / interlinea | Uso |
+|---|---|---|
+| `text-micro` | 12 / 16 | **solo** contatori nei pallini e tacche ridondanti dei grafici |
+| `text-xs` | 14 / 20 | metadati brevi nel chrome (badge, contatori) |
+| `text-sm` | 15 / 22 | testo secondario, navigazione, celle dense |
+| `text-base` / `text-md` | 17 / 26 | testo operativo |
+| `text-lg` | 19 / 28 | titolo di riquadro |
+| `text-xl` | 21 / 28 | titolo di sezione |
+| `text-2xl` | 24 / 32 | titolo di pagina (telefono) |
+| `text-3xl` | 30 / 38 | titolo di pagina (desktop), numero principale |
+
+Pagine operative (`.f0b-page`, ora anche dettaglio documento e ricevimento): `text-xs` → 15 px,
+`text-sm` → 17 px. Nessun titolo operativo in maiuscolo; badge in tondo. Numeri: `tnum` o `font-mono`
+(che ora è Atkinson con cifre tabulari); unità subito dopo, `text-ink-muted`, mai a capo da sola.
+`code`/`kbd` restano monospazio.
+
+## 3. Spazio, raggi, ombre
+
+| Token | Valore |
+|---|---|
+| Spaziatura | scala Tailwind 4 px; riquadro `p-4` telefono, `p-5` da `sm`; fra sezioni `space-y-6` |
+| Raggi | `sm` 6 · `md` 8 · `lg` 10 · `xl` 12 · `2xl` 14 · `full` |
+| Ombre | `sm` quasi nulla (riquadri si reggono sul bordo) · `md` menu · `lg` dialoghi |
+
+## 4. Componenti
+
+| Componente | Regola |
+|---|---|
+| `Button` primary | pieno antracite, testo bianco; una sola per zona |
+| `Button` secondary | contorno `border`, testo `ink` |
+| `Button` ghost | testo `ink-muted`, hover `surface-offset` |
+| `Button` danger | pieno `danger` solo per l'effetto distruttivo confermato |
+| Link (`.link`) | testo `primary`, grassetto, sottolineatura 1 px sempre visibile; mai su voci di navigazione, schede, pulsanti |
+| Altezze | `sm` 32 · `md` 40 · `lg` 44; su touch (`coarse:`) minimo 44 |
+| `Badge` | tondo, `text-xs` grassetto, fondo `-light` + testo `-strong` |
+| `PageHeader` | titolo `text-2xl`/`3xl`, sottotitolo `ink-muted`, azioni a destra; nessun riquadro colorato |
+| `Card` | `surface-2`, bordo 1 px, raggio `xl`, ombra `sm` |
+| Schede (`WarehouseTabs`) | sottolineate: attiva = testo `ink` 700 + barra 2 px `ink`; contatore come badge `warning` |
+| `SourceStamp` | `text-sm` `ink-muted`; giù = `warning-strong` + «Riprova» |
+| `QuantityFact` | numero 700 tabulare, unità `ink-muted`, stato testuale con pallino |
+| Sidebar | `surface`, voci `text-sm` 40 px; attiva = `primary-light` + testo `ink` 700 + icona `accent` |
+| Topbar | 56 px su `bg`; percorso a sinistra; «Nuovo ordine» **secondario** (contorno) |
+| Focus | `outline: 2px solid var(--color-focus)`, `outline-offset: 2px` su ogni elemento interattivo |
+| Disabled | opacità 50%, nessun puntatore; loading = spinner + `aria-busy` |
+| Motion | 160 ms; `prefers-reduced-motion` azzera animazioni e transizioni |
+
+## 5. Layout e responsive
+
+| Larghezza | Struttura |
+|---|---|
+| < 768 | barra superiore + bottom nav (Oggi · Produzione · Banco · Magazzino · Altro); una colonna |
+| 768–1023 | come telefono, griglie a due colonne da `md` |
+| 1024–1279 | sidebar a icone 68 px + topbar |
+| ≥ 1280 | sidebar 240 px con etichette |
+
+Contenuto: `max-w-6xl` per Oggi, `max-w-5xl` per liste e analisi, dettagli a due colonne da `lg`.
+
+## 6. Stati di pagina
+
+| Stato | Resa |
+|---|---|
+| Dati presenti | fatto principale in alto, poi eccezioni e azione, poi storico (`details`) |
+| Vuoto reale | frase che dice cosa manca + un'azione (`EmptyState`) |
+| Caricamento | `Skeleton` con le dimensioni del contenuto |
+| Fonte non disponibile | `SourceStamp` `unavailable` + frase «Non posso dire…»; **mai** zero o vuoto |
+| Dati parziali | `SourceStamp` `partial` + nota «Dato non definitivo» (`warning`) |
+| Sola lettura | azioni di scrittura assenti, testo che lo dice dove serve |
+| Errore e recupero | messaggio vicino al comando, dati inseriti conservati, «Riprova» |

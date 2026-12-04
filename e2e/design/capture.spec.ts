@@ -1,0 +1,284 @@
+// =============================================================================
+// e2e/design/capture.spec.ts — schermate prima/dopo del redesign e controlli
+// automatici per ogni schermata (non collauda il comportamento: quello resta
+// alla suite). Per ogni pagina, viewport e tema:
+//   - schermata intera (PNG) in $DESIGN_SHOTS_OUT/<modo>/<id>--<vp>-<tema>.png;
+//   - testo informativo sotto 4,5:1 (3:1 per testo grande), con colori e campione;
+//   - scorrimento orizzontale della pagina (overflow);
+//   - al telefono e al tablet, bersagli interattivi visibili sotto 44 px;
+//   - testo sotto 14 px che non sia decorativo.
+// Il rapporto è $DESIGN_SHOTS_OUT/<modo>/report.json. Stessi dati prima e dopo:
+// si lancia su uno stack appena ricostruito (`local.sh all` o `seed`).
+// =============================================================================
+
+import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { BAKERY, HOME_OWNER, HOME_VIEWER, S3_PROFILES, SUPPLIER } from '../helpers/accounts';
+import { freshHomeWorld, homeFixturesAvailable } from '../helpers/home-fixtures';
+
+const MODE = process.env.DESIGN_SHOTS_MODE === 'before' ? 'before' : 'after';
+const OUT = path.join(process.env.DESIGN_SHOTS_OUT ?? path.resolve(__dirname, '..', 'artifacts', 'design'), MODE);
+const ONLY = (process.env.DESIGN_ONLY ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+const CONTAINER = process.env.E2E_LOCAL_DB_CONTAINER ?? '';
+
+type Theme = 'light' | 'dark';
+interface Viewport { id: string; width: number; height: number; touch: boolean }
+const VP: Record<string, Viewport> = {
+  '375': { id: '375', width: 375, height: 812, touch: true },
+  '768': { id: '768', width: 768, height: 1024, touch: true },
+  '1024': { id: '1024', width: 1024, height: 768, touch: false },
+  '1440': { id: '1440', width: 1440, height: 900, touch: false },
+};
+/** Matrice completa: quattro viewport nei due temi. Ridotta: quattro viewport in chiaro, 375 e 1440 in scuro. */
+const FULL: [string, Theme][] = Object.keys(VP).flatMap((v) => [[v, 'light'], [v, 'dark']] as [string, Theme][]);
+const REDUCED: [string, Theme][] = [['375', 'light'], ['768', 'light'], ['1024', 'light'], ['1440', 'light'], ['375', 'dark'], ['1440', 'dark']];
+const SMALL: [string, Theme][] = [['375', 'light'], ['1440', 'light'], ['1440', 'dark']];
+
+type Account = 'bakery' | 'supplier' | 'home' | 'homeViewer' | 'owner2' | 'anon';
+interface Shot {
+  id: string;
+  account: Account;
+  /** Indirizzo, oppure la lista da cui prendere il primo dettaglio. */
+  url: string;
+  detailFrom?: { list: string; pattern: RegExp };
+  matrix: [string, Theme][];
+  /** Relazione da rendere illeggibile per la durata della schermata (fonte non disponibile). */
+  revoke?: string;
+  family: string;
+}
+
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const detail = (list: string, base: string) => ({ list, pattern: new RegExp(`^${base}/${UUID}$`) });
+
+const SHOTS: Shot[] = [
+  // A · struttura comune e B · pilota
+  { id: 'oggi', family: 'B1 Oggi', account: 'home', url: '/dashboard', matrix: FULL },
+  { id: 'oggi-ricca', family: 'B1 Oggi', account: 'bakery', url: '/dashboard', matrix: REDUCED },
+  { id: 'magazzino', family: 'B2 Magazzino', account: 'bakery', url: '/inventory', matrix: FULL },
+  { id: 'magazzino-banco', family: 'B2 Magazzino', account: 'bakery', url: '/inventory?sezione=banco', matrix: SMALL },
+  { id: 'ricevimenti', family: 'B2 Magazzino', account: 'bakery', url: '/receipts', matrix: REDUCED },
+  { id: 'ricevimento', family: 'B2 Magazzino', account: 'bakery', url: '', detailFrom: detail('/receipts', '/receipts'), matrix: FULL },
+  { id: 'documenti', family: 'B2 Magazzino', account: 'bakery', url: '/documents', matrix: REDUCED },
+  { id: 'documento', family: 'B2 Magazzino', account: 'bakery', url: '', detailFrom: detail('/documents', '/documents'), matrix: FULL },
+  { id: 'ordini', family: 'B2 Magazzino', account: 'bakery', url: '/orders', matrix: REDUCED },
+  { id: 'ordine', family: 'B2 Magazzino', account: 'bakery', url: '', detailFrom: detail('/orders', '/orders'), matrix: SMALL },
+  { id: 'movimento', family: 'B2 Magazzino', account: 'bakery', url: '/inventory/movement', matrix: SMALL },
+  { id: 'analytics', family: 'B3 Analytics', account: 'bakery', url: '/analytics', matrix: FULL },
+  // C · estensione
+  { id: 'da-confermare', family: 'C Da confermare', account: 'bakery', url: '/activity?coda=oggi', matrix: REDUCED },
+  { id: 'attivita', family: 'C Da confermare', account: 'bakery', url: '/activity', matrix: SMALL },
+  { id: 'banco', family: 'C Banco', account: 'bakery', url: '/banco', matrix: REDUCED },
+  { id: 'banco-chiusura', family: 'C Banco', account: 'bakery', url: '/banco/chiusura', matrix: SMALL },
+  { id: 'produzione', family: 'C Produzione', account: 'bakery', url: '/production', matrix: REDUCED },
+  { id: 'prenotazioni', family: 'C Ordini clienti', account: 'bakery', url: '/customers', matrix: SMALL },
+  { id: 'nuovo-ordine', family: 'C Ordini', account: 'bakery', url: '/orders/new', matrix: SMALL },
+  { id: 'ricette', family: 'C Ricette', account: 'bakery', url: '/recipes', matrix: REDUCED },
+  { id: 'ricetta', family: 'C Ricette', account: 'bakery', url: '', detailFrom: detail('/recipes', '/recipes'), matrix: SMALL },
+  { id: 'ingredienti', family: 'C Ingredienti', account: 'bakery', url: '/ingredients', matrix: REDUCED },
+  { id: 'ingrediente', family: 'C Ingredienti', account: 'bakery', url: '', detailFrom: detail('/ingredients', '/ingredients'), matrix: SMALL },
+  { id: 'fornitori', family: 'C Fornitori', account: 'bakery', url: '/suppliers', matrix: SMALL },
+  { id: 'impostazioni', family: 'C Impostazioni', account: 'bakery', url: '/settings', matrix: REDUCED },
+  { id: 'vendite', family: 'C Analytics', account: 'bakery', url: '/sales', matrix: SMALL },
+  { id: 'guida', family: 'C Guida', account: 'bakery', url: '/help', matrix: SMALL },
+  { id: 'login', family: 'C Autenticazione', account: 'anon', url: '/login', matrix: REDUCED },
+  { id: 'invito-non-valido', family: 'C Invito', account: 'anon', url: '/invite/token-non-valido', matrix: SMALL },
+  { id: 'portale-non-valido', family: 'Portale', account: 'anon', url: '/portal/token-non-valido', matrix: SMALL },
+  { id: 'fornitore-home', family: 'Fornitore', account: 'supplier', url: '/supplier', matrix: SMALL },
+  { id: 'fornitore-ordini', family: 'Fornitore', account: 'supplier', url: '/supplier/orders', matrix: SMALL },
+  // Stati: sola lettura, vuoto reale, fonte non disponibile
+  { id: 'oggi-sola-lettura', family: 'Stato sola lettura', account: 'homeViewer', url: '/dashboard', matrix: SMALL },
+  { id: 'magazzino-sola-lettura', family: 'Stato sola lettura', account: 'homeViewer', url: '/inventory', matrix: SMALL },
+  { id: 'oggi-altra-org', family: 'Stato vuoto', account: 'owner2', url: '/dashboard', matrix: SMALL },
+  { id: 'analytics-altra-org', family: 'Stato vuoto', account: 'owner2', url: '/analytics', matrix: SMALL },
+  { id: 'magazzino-fonte-giu', family: 'Stato fonte non disponibile', account: 'bakery', url: '/inventory', revoke: 'v_inventory_stock_full', matrix: SMALL },
+  { id: 'analytics-fonte-giu', family: 'Stato fonte non disponibile', account: 'bakery', url: '/analytics', revoke: 'v_monthly_purchase_spend', matrix: SMALL },
+  { id: 'oggi-fonte-giu', family: 'Stato fonte non disponibile', account: 'home', url: '/dashboard', revoke: 'v_inventory_stock_full', matrix: SMALL },
+];
+
+const credentials: Record<Exclude<Account, 'anon'>, { email: string; password: string } | null> = {
+  bakery: BAKERY,
+  supplier: SUPPLIER,
+  home: HOME_OWNER,
+  homeViewer: HOME_VIEWER,
+  owner2: S3_PROFILES.titolare2,
+};
+
+function db(verb: 'revoke' | 'grant', relation: string) {
+  execFileSync('docker', ['exec', CONTAINER, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-q', '-c',
+    `${verb} select on public.${relation} ${verb === 'revoke' ? 'from' : 'to'} authenticated`]);
+}
+
+async function storageFor(browser: Browser, account: Account): Promise<string | undefined> {
+  if (account === 'anon') return undefined;
+  const file = path.join(OUT, '..', `.auth-${account}.json`);
+  const cred = credentials[account];
+  if (!cred) return undefined;
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(cred.email);
+  await page.getByLabel('Password').fill(cred.password);
+  await page.getByRole('button', { name: 'Accedi' }).click();
+  await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 45_000 });
+  await ctx.storageState({ path: file });
+  await ctx.close();
+  return file;
+}
+
+async function contextFor(browser: Browser, storage: string | undefined, vp: Viewport, theme: Theme): Promise<BrowserContext> {
+  const ctx = await browser.newContext({
+    storageState: storage,
+    viewport: { width: vp.width, height: vp.height },
+    hasTouch: vp.touch,
+    isMobile: vp.width < 768,
+    colorScheme: theme,
+    reducedMotion: 'reduce',
+  });
+  await ctx.addInitScript((t) => { try { localStorage.setItem('bakeryos-theme', t); } catch { /* */ } }, theme);
+  return ctx;
+}
+
+/** Controlli calcolati nella pagina: contrasto, overflow, bersagli, testo piccolo. */
+async function audit(page: Page, touch: boolean) {
+  return page.evaluate((isTouch) => {
+    const parse = (c: string): [number, number, number, number] | null => {
+      const m = c.match(/rgba?\(([^)]+)\)/);
+      if (!m) return null;
+      const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+      return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
+    };
+    const lum = ([r, g, b]: number[]) => {
+      const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const blend = (top: number[], bottom: number[]) => {
+      const a = top[3];
+      return [top[0] * a + bottom[0] * (1 - a), top[1] * a + bottom[1] * (1 - a), top[2] * a + bottom[2] * (1 - a), 1];
+    };
+    const bgOf = (el: Element | null): number[] => {
+      const stack: number[][] = [];
+      for (let n = el; n; n = n.parentElement) {
+        const c = parse(getComputedStyle(n).backgroundColor);
+        if (c && c[3] > 0) { stack.push(c); if (c[3] >= 1) break; }
+      }
+      let bg = [255, 255, 255, 1];
+      const root = parse(getComputedStyle(document.documentElement).backgroundColor);
+      if (root && root[3] > 0) bg = root;
+      for (let i = stack.length - 1; i >= 0; i--) bg = blend(stack[i], bg);
+      return bg;
+    };
+    const visible = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05;
+    };
+    const lowContrast: { text: string; ratio: number; size: number; color: string; bg: string }[] = [];
+    let evaluated = 0;
+    const skippedColors: string[] = [];
+    // Campione di prova: #B0B0B0 su bianco (2,2:1) deve risultare sotto soglia, altrimenti il controllo non prova nulla.
+    const probe = document.createElement('span');
+    probe.textContent = 'campione-contrasto';
+    probe.style.cssText = 'position:absolute;left:0;top:0;color:#B0B0B0;background:#FFFFFF;font-size:16px';
+    document.body.appendChild(probe);
+    const smallText: { text: string; size: number }[] = [];
+    const seen = new Set<Element>();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent?.trim();
+      const el = node.parentElement;
+      if (!text || !el || seen.has(el)) continue;
+      seen.add(el);
+      if (!visible(el) || el.closest('[aria-hidden="true"], script, style, noscript, .sr-only')) continue;
+      if (el.closest('button:disabled, [aria-disabled="true"], input:disabled')) continue;
+      const s = getComputedStyle(el);
+      const fg = parse(s.color);
+      if (!fg) { skippedColors.push(s.color); continue; }
+      evaluated++;
+      const bg = bgOf(el);
+      const fgc = blend(fg, bg);
+      const l1 = lum(fgc), l2 = lum(bg);
+      const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+      const size = parseFloat(s.fontSize);
+      const bold = Number(s.fontWeight) >= 700;
+      const large = size >= 24 || (bold && size >= 18.66);
+      if (ratio < (large ? 3 : 4.5)) {
+        lowContrast.push({ text: text.slice(0, 50), ratio: Math.round(ratio * 100) / 100, size, color: s.color, bg: `rgb(${bg.slice(0, 3).map(Math.round).join(',')})` });
+      }
+      if (size < 14) smallText.push({ text: text.slice(0, 50), size });
+    }
+    probe.remove();
+    const probeIndex = lowContrast.findIndex((c) => c.text === 'campione-contrasto');
+    const probeCaught = probeIndex >= 0;
+    if (probeCaught) lowContrast.splice(probeIndex, 1);
+    const smallTargets: { text: string; w: number; h: number }[] = [];
+    if (isTouch) {
+      document.querySelectorAll('a[href], button, [role="button"], summary, input:not([type="hidden"]), select, textarea, label:has(input[type="checkbox"])').forEach((el) => {
+        if (!visible(el) || el.closest('[aria-hidden="true"]')) return;
+        const r = el.getBoundingClientRect();
+        // Link dentro un paragrafo: eccezione WCAG 2.5.8 per i bersagli in linea.
+        if (el.tagName === 'A' && getComputedStyle(el).display === 'inline') return;
+        if (el.tagName === 'INPUT' && ['checkbox', 'radio'].includes((el as HTMLInputElement).type) && el.closest('label')) return;
+        if (r.height < 44 || r.width < 24) {
+          smallTargets.push({ text: ((el as HTMLElement).innerText || el.getAttribute('aria-label') || el.tagName).trim().slice(0, 40), w: Math.round(r.width), h: Math.round(r.height) });
+        }
+      });
+    }
+    const overflow = document.documentElement.scrollWidth - window.innerWidth;
+    return { contrastCheck: { evaluated, skipped: skippedColors.length, skippedSample: [...new Set(skippedColors)].slice(0, 3), probeCaught }, lowContrast, smallText, smallTargets, overflowPx: overflow > 1 ? overflow : 0, height: document.documentElement.scrollHeight };
+  }, touch);
+}
+
+test('schermate del redesign', async ({ browser }) => {
+  test.skip(!CONTAINER, 'solo sullo stack E2E locale (scripts/e2e/local.sh design)');
+  fs.mkdirSync(OUT, { recursive: true });
+  const shots = ONLY.length ? SHOTS.filter((s) => ONLY.includes(s.id)) : SHOTS;
+
+  // Pasticceria «Home» nuova, con piano, ricevimento e scorte: la home ha qualcosa da dire.
+  if (homeFixturesAvailable && HOME_OWNER && shots.some((s) => s.account === 'home' || s.account === 'homeViewer')) {
+    freshHomeWorld(HOME_OWNER.email, HOME_VIEWER?.email ?? null);
+  }
+
+  const storages = new Map<Account, string | undefined>();
+  const report: Record<string, unknown>[] = [];
+  for (const shot of shots) {
+    if (!storages.has(shot.account)) storages.set(shot.account, await storageFor(browser, shot.account));
+    const storage = storages.get(shot.account);
+    if (shot.account !== 'anon' && !storage) { report.push({ id: shot.id, skipped: 'account assente nel seed' }); continue; }
+
+    let url = shot.url;
+    if (shot.detailFrom) {
+      const ctx = await contextFor(browser, storage, VP['1440'], 'light');
+      const page = await ctx.newPage();
+      await page.goto(shot.detailFrom.list);
+      const hrefs = await page.locator('a[href]').evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''));
+      url = hrefs.find((h) => shot.detailFrom!.pattern.test(h.split('?')[0])) ?? '';
+      await ctx.close();
+      if (!url) { report.push({ id: shot.id, skipped: `nessun dettaglio in ${shot.detailFrom.list}` }); continue; }
+    }
+
+    if (shot.revoke) db('revoke', shot.revoke);
+    try {
+      for (const [vpId, theme] of shot.matrix) {
+        const vp = VP[vpId];
+        const ctx = await contextFor(browser, storage, vp, theme);
+        const page = await ctx.newPage();
+        const t0 = Date.now();
+        const res = await page.goto(url, { waitUntil: 'networkidle' }).catch(() => null);
+        await page.waitForTimeout(250);
+        const file = `${shot.id}--${vp.id}-${theme}.png`;
+        await page.screenshot({ path: path.join(OUT, file), fullPage: true });
+        const checks = await audit(page, vp.touch);
+        report.push({
+          id: shot.id, family: shot.family, url: page.url().replace(/^https?:\/\/[^/]+/, ''), viewport: vp.id, theme, file,
+          status: res?.status() ?? null, loadMs: Date.now() - t0, ...checks,
+        });
+        await ctx.close();
+      }
+    } finally {
+      if (shot.revoke) db('grant', shot.revoke);
+    }
+  }
+  fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 1));
+});
