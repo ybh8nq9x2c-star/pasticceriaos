@@ -139,3 +139,20 @@ Tre cose da sapere prima di toccarla:
   `measure before`, poi di nuovo `local.sh app` per tornare all'app corrente.
 - Ogni passaggio fra aree diverse di `(main)` mostra lo scheletro di `app/(main)/loading.tsx` e React lo
   tiene almeno ~300 ms anche se la risposta arriva in 100: è il pavimento di quelle navigazioni, prima e dopo.
+
+## 7. Schermate del redesign (`scripts/e2e/local.sh design before|after`)
+
+Non fa parte della suite. `e2e/design/capture.spec.ts` apre ~40 pagine e stati (dati, vuoto, sola lettura,
+fonte non disponibile simulata revocando una vista a `authenticated`, fornitore, portale, accesso) a
+375/768/1024/1440 px in chiaro e scuro; 375 e 768 con touch. Scrive le schermate e `report.json` in
+`~/.bakeryos-e2e/design/<before|after>/`. Per ogni schermata il report ha: contrasto < 4,5:1 (con una sonda
+`#B0B0B0` che **deve** risultare presa), testo < 14 px, bersagli < 44 px su touch, elementi oltre il bordo destro.
+`DESIGN_ONLY=oggi,analytics` limita le pagine. Confronto: `node e2e/design/compare.mjs <before>/report.json
+<after>/report.json` (tabella Markdown).
+
+- I controlli girano **prima** della schermata e la schermata **non** usa `fullPage`: in Chromium `fullPage`
+  azzera l'emulazione touch (`pointer: coarse` → `fine`) e le misure dei bersagli mentirebbero. Si allunga
+  il viewport all'altezza della pagina; per questo la sidebar sticky (`h-screen`) può sembrare più corta
+  della pagina nelle schermate desktop: è un effetto della cattura.
+- Il «prima» si ricattura come per le misure (§6): `E2E_APP_PREBUILD` con uno script che riporta la copia
+  al commit di base, sullo stesso stato del DB del «dopo».

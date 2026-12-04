@@ -26,7 +26,7 @@ export function PriceOriginLine({
   return (
     <span className={cn('flex flex-col gap-0.5 text-xs', className)} data-testid="price-origin" data-kind={origin.kind}>
       {origin.href ? (
-        <Link href={origin.href} className="font-semibold text-primary link" data-testid="price-origin-link">
+        <Link href={origin.href} className="inline-flex min-h-[44px] items-center font-semibold text-primary link fine:min-h-0" data-testid="price-origin-link">
           {origin.label} →
         </Link>
       ) : (

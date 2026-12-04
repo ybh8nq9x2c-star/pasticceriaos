@@ -62,7 +62,11 @@ workspace bypassando i guard.
   «di N ricette su M»; totale del piano solo con tutte le righe valorizzate. Un andamento («aumentato di …») si
   mostra solo con storico confrontabile (`modules/reporting/cost-trend.ts`), con periodo e motivo.
 - **Canale**: `ChannelChip` mostra ciò che è vero in questo ambiente (`modules/whatsapp/access.ts`): banco di prova
-  Telegram, WhatsApp collegato, «Collega WhatsApp» (solo titolare), oppure nulla. Non è mai un requisito della home.
+  Telegram collegato («Chat di prova: Telegram»), «Collega la chat di prova» (banco attivo, WhatsApp non configurato,
+  stato del collegamento **letto**), WhatsApp collegato, «Collega WhatsApp» (ogni membro, ADR 015), oppure nulla.
+  Stesse parole (`channelCopy`) nella home (`variant="chip"`), nel piede della sidebar e nel menu «Altro» del telefono
+  (`variant="nav"`, letto dal layout `(main)` dentro l'`allSettled` del chrome; mai su fornitore e portale). Se la
+  lettura fallisce non si mostra nulla. Non è mai un requisito della home.
 - Banco: «Venduti», «Scarti registrati» e «Rimanenza teorica» sono tre fatti diversi e si chiamano così.
 - `/banco` (vendita a tap, ritiri di oggi, rimanenze) e `/banco/chiusura` (chiusura multi-prodotto, 072).
 
