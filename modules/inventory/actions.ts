@@ -6,7 +6,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { getErrorMessage } from '@/lib/errors';
+import { getErrorMessage, logSystemError, systemErrorKind } from '@/lib/errors';
 import { formField, type ActionState } from '@/lib/utils';
 import * as service from './service';
 
@@ -189,15 +189,21 @@ export async function recordFinishedGoodsWasteAction(
  */
 export type CloseCounterState =
   | { status: 'idle' }
-  | { status: 'error'; error: string }
+  /** `unchanged`: certo che il banco non è cambiato (false = esito non noto, si dice di controllare). */
+  | { status: 'error'; error: string; unchanged: boolean }
   | { status: 'done'; outcomes: service.CounterCloseOutcome[] };
+
+const COUNTER_CLOSE_REJECTED =
+  'Chiusura non registrata per un problema tecnico del gestionale. I conteggi restano qui: riprova tra qualche minuto e, se si ripete, avvisa chi gestisce BakeryOs.';
+const COUNTER_CLOSE_UNKNOWN =
+  'Il gestionale non ha dato un esito: la chiusura potrebbe non essere stata registrata. I conteggi restano qui; controlla il Banco prima di riprovare.';
 
 export async function closeCounterAction(formData: FormData): Promise<CloseCounterState> {
   let lines: unknown;
   try {
     lines = JSON.parse(formField(formData, 'lines') || '[]');
   } catch {
-    return { status: 'error', error: 'Righe della chiusura non valide.' };
+    return { status: 'error', error: 'Righe della chiusura non valide.', unchanged: true };
   }
   try {
     const outcomes = await service.closeCounter({ lines });
@@ -210,6 +216,12 @@ export async function closeCounterAction(formData: FormData): Promise<CloseCount
   revalidatePath('/analytics');
     return { status: 'done', outcomes };
   } catch (err) {
-    return { status: 'error', error: getErrorMessage(err) };
+    // Il testo tecnico del database (es. «permission denied for function …») resta nel log del server.
+    const kind = systemErrorKind(err);
+    if (kind === null) return { status: 'error', error: getErrorMessage(err), unchanged: true };
+    logSystemError('closeCounter', err);
+    return kind === 'rejected'
+      ? { status: 'error', error: COUNTER_CLOSE_REJECTED, unchanged: true }
+      : { status: 'error', error: COUNTER_CLOSE_UNKNOWN, unchanged: false };
   }
 }

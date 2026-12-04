@@ -87,7 +87,8 @@ export function CounterCloseForm({
     status: CounterOutcomeStatus; message: string | null;
     counted: number | null; wasted: number | null; kept: number | null; difference: number | null;
   }>>({});
-  const [error, setError] = useState<string | null>(null);
+  // `unchanged`: si sa che il banco non è cambiato (si dice); false = esito non noto.
+  const [error, setError] = useState<{ text: string; unchanged: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
 
   const draft = useDeviceDraft<CounterCloseDraftData>({
@@ -138,7 +139,7 @@ export function CounterCloseForm({
     const built = counterCloseLines(ids, rows, stale);
     if (!built.ok) {
       const names = built.needReview.map((id) => products.find((p) => p.recipeId === id)?.name ?? id).join(', ');
-      setError(`Ricontrolla prima ${names}: il banco è cambiato dal conteggio salvato.`);
+      setError({ text: `Ricontrolla prima ${names}: il banco è cambiato dal conteggio salvato.`, unchanged: true });
       return;
     }
     const fd = new FormData();
@@ -150,11 +151,11 @@ export function CounterCloseForm({
       } catch {
         // Nessuna risposta (rete giù, server irraggiungibile): il modulo resta con i conteggi, non la pagina
         // d'errore generica. Non si sa se la chiusura è arrivata: si dice così, e come verificarlo.
-        setError('Nessuna risposta dal server: la chiusura potrebbe non essere stata registrata. I conteggi restano qui; controlla il Banco prima di riprovare.');
+        setError({ text: 'Nessuna risposta dal server: la chiusura potrebbe non essere stata registrata. I conteggi restano qui; controlla il Banco prima di riprovare.', unchanged: false });
         return;
       }
       if (res.status === 'error') {
-        setError(res.error);
+        setError({ text: res.error, unchanged: res.unchanged });
         return;
       }
       if (res.status === 'done') {
@@ -340,7 +341,7 @@ export function CounterCloseForm({
         </p>
         {error && (
           <p role="alert" className="text-sm text-warning-strong">
-            {error} Il banco non è cambiato.
+            {error.text}{error.unchanged ? ' Il banco non è cambiato.' : ''}
           </p>
         )}
         {failedIds.length > 0 ? (
