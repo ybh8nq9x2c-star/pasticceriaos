@@ -164,10 +164,11 @@ export async function ReceiptsIndexView({
                 className="flex items-center gap-3 rounded-lg border border-border bg-surface-2 px-4 py-3 shadow-sm hover:border-primary-soft hover:shadow-md transition-all"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-ink truncate">
+                  {/* A capo, non troncati: con il testo a 14 px la riga dei dettagli non sta in 375 px. */}
+                  <p className="text-sm font-medium text-ink [overflow-wrap:anywhere]">
                     {r.supplierName ?? 'Fornitore non specificato'}
                   </p>
-                  <p className="text-xs text-ink-muted truncate">
+                  <p className="text-xs text-ink-muted [overflow-wrap:anywhere]">
                     {[
                       r.ddtNumber ? `DDT ${r.ddtNumber}` : null,
                       r.ddtDate ? formatDateShort(r.ddtDate) : formatDateShort(r.createdAt),
