@@ -30,9 +30,11 @@ const VP: Record<string, Viewport> = {
   '768': { id: '768', width: 768, height: 1024, touch: true },
   '1024': { id: '1024', width: 1024, height: 768, touch: false },
   '1440': { id: '1440', width: 1440, height: 900, touch: false },
+  // Tablet orizzontale con il dito: solo nella matrice completa (DESIGN_MATRIX=full).
+  '1024t': { id: '1024t', width: 1024, height: 768, touch: true },
 };
 /** Matrice completa: quattro viewport nei due temi. Ridotta: quattro viewport in chiaro, 375 e 1440 in scuro. */
-const FULL: [string, Theme][] = Object.keys(VP).flatMap((v) => [[v, 'light'], [v, 'dark']] as [string, Theme][]);
+const FULL: [string, Theme][] = ['375', '768', '1024', '1440'].flatMap((v) => [[v, 'light'], [v, 'dark']] as [string, Theme][]);
 const REDUCED: [string, Theme][] = [['375', 'light'], ['768', 'light'], ['1024', 'light'], ['1440', 'light'], ['375', 'dark'], ['1440', 'dark']];
 const SMALL: [string, Theme][] = [['375', 'light'], ['1440', 'light'], ['1440', 'dark']];
 
@@ -83,6 +85,7 @@ const SHOTS: Shot[] = [
   { id: 'vendite', family: 'C Analytics', account: 'bakery', url: '/sales', matrix: SMALL },
   { id: 'guida', family: 'C Guida', account: 'bakery', url: '/help', matrix: SMALL },
   { id: 'login', family: 'C Autenticazione', account: 'anon', url: '/login', matrix: REDUCED },
+  { id: 'registrazione', family: 'C Autenticazione', account: 'anon', url: '/signup', matrix: REDUCED },
   { id: 'invito-non-valido', family: 'C Invito', account: 'anon', url: '/invite/token-non-valido', matrix: SMALL },
   { id: 'portale-non-valido', family: 'Portale', account: 'anon', url: '/portal/token-non-valido', matrix: SMALL },
   { id: 'fornitore-home', family: 'Fornitore', account: 'supplier', url: '/supplier', matrix: SMALL },
@@ -255,7 +258,9 @@ async function audit(page: Page, touch: boolean) {
 test('schermate del redesign', async ({ browser }) => {
   test.skip(!CONTAINER, 'solo sullo stack E2E locale (scripts/e2e/local.sh design)');
   fs.mkdirSync(OUT, { recursive: true });
-  const shots = ONLY.length ? SHOTS.filter((s) => ONLY.includes(s.id)) : SHOTS;
+  // DESIGN_MATRIX=full: ogni pagina su tutti i viewport e i due temi (più lento, per la verifica finale).
+  const picked = ONLY.length ? SHOTS.filter((s) => ONLY.includes(s.id)) : SHOTS;
+  const shots = process.env.DESIGN_MATRIX === 'full' ? picked.map((s) => ({ ...s, matrix: [...FULL, ['1024t', 'light']] as [string, Theme][] })) : picked;
 
   // Pasticceria «Home» nuova, con piano, ricevimento e scorte: la home ha qualcosa da dire.
   if (homeFixturesAvailable && HOME_OWNER && shots.some((s) => s.account === 'home' || s.account === 'homeViewer')) {

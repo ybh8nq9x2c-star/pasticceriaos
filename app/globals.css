@@ -202,6 +202,10 @@ kbd {
 .link:has(> svg) { text-decoration-line: none; }
 .link:has(> svg):hover { text-decoration-line: underline; }
 
+/* Segnaposto dei campi: ink-muted (≥ 5,4:1 su ogni superficie, nei due temi). Il colore di
+   default del browser scende sotto 4,5:1 sui riquadri scuri. */
+::placeholder { color: var(--color-text-muted); opacity: 1; }
+
 /* Numeri tabellari nelle celle numeriche */
 .tnum { font-variant-numeric: tabular-nums; }
 
