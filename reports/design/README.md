@@ -22,9 +22,13 @@ implementati; non sono una dichiarazione di accessibilità completa né di assen
 - La matrice prima → dopo qui sotto confronta `9318c89` con `8b4a25a` (175 coppie pagina × viewport × tema;
   `before/report.json`, `after/report.json`). Le correzioni successive sono misurate dalla **matrice completa
   su `60ec49a`, `0b625ef` e `dfe9d32`** (sezione dedicata, `full/report.json` di `dfe9d32`), che non ha un «prima» corrispondente per 1024 touch.
-- Schermate in `before/` e `after/`: 14 coppie, stessa pagina, viewport e tema. Le «dopo» sono della
-  matrice completa su `dfe9d32` (stato della suite dopo una corsa completa: stesse entità del seed, orari e
-  quantità diversi da `before/`). `after/report.json` resta la matrice ridotta di `8b4a25a`.
+- Schermate in `before/` (`9318c89`) e `after/` (`dfe9d32`, matrice completa): 16 coppie, stessa pagina,
+  viewport e tema, stesse entità del seed. Differenze di dati, non di struttura: orari e quantità; in
+  `oggi-ricca` «dopo» compare il compito «Da verificare · Chiudi il banco», che la home mostra solo dopo
+  l'orario di chiusura (`closingTime` in `lib/today-focus.ts`, stessa logica di `9318c89`): la cattura
+  «prima» è delle 15:20, la «dopo» delle 18:22. `after/report.json` resta la matrice ridotta di `8b4a25a`.
+- `gerarchia-60ec49a/`: ordini e fornitori a 375 prima della correzione della gerarchia (azione della card
+  piena, «Cerca» e «Collega» pieni), per decidere la regola confrontandoli con `after/`.
 
 ## Matrice prima → dopo (controlli automatici)
 
@@ -237,7 +241,7 @@ etichetta (`elementFromPoint`), e un tocco reale sull'angolo in alto a sinistra 
 |---|---|---|
 | Caricamento | navigazione client verso `/inventory` con la risposta RSC ritardata 3 s | scheletro, nessuno zero finto; dopo `ca1e995` anche annunciato |
 | Dati parziali | `revoke select` su `ingredient_price_events` (dettaglio ingrediente) e su `finished_goods_movements` (`/banco`), poi `grant` | ingrediente: nome e modulo presenti, «Origine del prezzo non disponibile» e «Storico non disponibile» dichiarati; banco: «Fonte non disponibile» su vendita rapida e chiusura, nessuna rimanenza finta. Recupero: dopo il `grant` e il ricaricamento tutte le sezioni `ok`. «Riprova» non compare su quelle due sezioni per chi può scrivere (`banco/page.tsx`, scelta di `9318c89`): il recupero è ricaricare |
-| Testo lungo | nome di ingrediente e fornitore portati a 140 caratteri con una parola senza spazi; 9 pagine a 375 e 1440 | dopo `dfe9d32` nessun fuori bordo, scorrimento o troncatura: 0 su 18 coppie, nomi interi dove compaiono, 0 bersagli piccoli secondo la regola della matrice. A parte, 17 link «Modifica» isolati di 57×17 in `/ingredients` a 375 (e «← Ricevimenti» 109×21): la matrice esenta i link in linea e non li conta; sono uguali a `9318c89` e non sono stati corretti né verificati contro l'eccezione di spaziatura di WCAG 2.5.8 |
+| Testo lungo | nome di ingrediente e fornitore portati a 140 caratteri con una parola senza spazi; 9 pagine a 375 e 1440 | dopo `dfe9d32` nessun fuori bordo, scorrimento o troncatura: 0 su 18 coppie, nomi interi dove compaiono, 0 bersagli piccoli secondo la regola della matrice. A parte, 17 link «Modifica» isolati di 57×17 in `/ingredients` a 375 (e «← Ricevimenti» 109×21): la matrice esenta i link in linea e non li conta; stesso numero a `9318c89` (dimensioni non confrontate); non corretti né verificati contro l'eccezione di spaziatura di WCAG 2.5.8: vedi «Cosa resta aperto» |
 | Errore e recupero di un'azione | chiusura del banco: 1) POST dell'azione interrotto; 2) `revoke execute` su `close_counter_batch`; 3) `grant` e stesso gesto | 1) vedi correzioni; 2) modulo e conteggi restano, avviso «permission denied for function close_counter_batch Il banco non è cambiato.»: **messaggio tecnico del database mostrato all'utente** (mappatura degli errori dell'azione, non toccata); 3) registrato «39 scartati» |
 | Invito valido e accettazione | titolare di «Squadra E2E» crea un invito sola lettura a un indirizzo `@example.test` nuovo; pagina anonima a 375 e 1440; registrazione; accettazione; account e righe cancellati alla fine | pagine pulite (0 fuori bordo, 0 bersagli piccoli); il ruolo è spiegato prima di accettare; dopo, `/dashboard` di «Pasticceria Squadra E2E» |
 | Portale valido | link generato per «Molino Esterno E2E», elenco e ordine da anonimo a 375 e 1440 | 0 fuori bordo, 0 troncati, 0 bersagli piccoli |
@@ -329,6 +333,9 @@ registra quando l'esito compare e quando sparisce.
 - H4h: la pulizia di `freshPlan` non aspetta il banner. Rosso deterministico quando resta una bozza.
 - Messaggio tecnico del database mostrato nella chiusura del banco quando la funzione fallisce.
 - Preferenza dei caratteri del browser ignorata: token in px.
+- Bersagli piccoli non contati dalla matrice: 17 link «Modifica» isolati di 57×17 in `/ingredients` a 375
+  (fuori da una frase, quindi non coperti dall'esenzione dei link in linea) e «← Ricevimenti» 109×21. La
+  matrice li esenta come link in linea; stesso numero a `9318c89`. Eccezione di spaziatura non verificata.
 - `BottomSheet` (selettore di vista): stesso schema del `Modal` prima della correzione, senza trappola né
   ritorno del fuoco. Non misurato né corretto.
 - Lettore di schermo reale non provato: annunci e ruoli sono letti dal DOM, non ascoltati.

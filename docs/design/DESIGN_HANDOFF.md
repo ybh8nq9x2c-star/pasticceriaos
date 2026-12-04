@@ -19,7 +19,8 @@ disponibile; nessun risparmio dichiarato.
 
 - `primary` antracite per azione/link/selezione; marchio (`accent`) solo logo e voce attiva.
 - Un pulsante pieno per modulo, uno per coda (`DESIGN_SYSTEM.md` §4); link in linea sottolineati.
-- Testo operativo 17 px, niente < 14 px per informazioni; bersagli ≥ 44 px su touch.
+- Testo operativo 17 px, niente < 14 px per informazioni; bersagli ≥ 44 px su touch (la matrice esenta i link
+  in linea, anche quelli isolati: vedi i limiti).
 - Spec e2e invariati (`git diff 9318c89 -- e2e/tests e2e/helpers` vuoto); aggiornato solo il test unitario di
   `access.ts`, per il nuovo caso `telegram_link`.
 - **Revocabile**: `telegram_link` in `modules/whatsapp/access.ts` («Collega la chat di prova»), coperto solo da
@@ -55,8 +56,8 @@ disponibile; nessun risparmio dichiarato.
   - H4h: `freshPlan` non aspetta il banner della bozza;
   - messaggio tecnico del database nella chiusura del banco;
   - preferenza dei caratteri del browser ignorata (token in px);
-  - 17 link «Modifica» isolati di 57×17 in `/ingredients` a 375, esentati dalla matrice come link in linea
-    (eccezione di spaziatura di WCAG 2.5.8 non verificata).
+  - bersagli piccoli non contati: 17 link «Modifica» isolati di 57×17 in `/ingredients` a 375, esentati dalla
+    matrice come link in linea (stesso numero a `9318c89`; eccezione di spaziatura di WCAG 2.5.8 non verificata).
 - `BottomSheet` senza trappola del fuoco; lettore di schermo reale non provato.
 - `npm run build` nel repo non eseguito (`.env.local`); build verificata sulla copia pulita.
 - Grafico vendite visto solo a zero (il seed non ha importi).
@@ -74,6 +75,7 @@ invariato dell'azione) e non toccano l'aspetto da rivedere.
 
 ## Prossimo passo
 
-Revisione umana delle schermate in `reports/design/after/` (da `dfe9d32`). Da decidere: l'azione delle card
-ripetute (ordini al telefono) e «Cerca»/«Collega» passati a contornati, con la regola aggiunta in §4. Poi PR verso `main` (il push su main deploya).
+Revisione umana delle schermate in `reports/design/after/` (da `dfe9d32`, accanto a `before/` di `9318c89`). Da decidere: l'azione delle card
+ripetute (ordini al telefono) e «Cerca»/«Collega» passati a contornati, con la regola aggiunta in §4:
+  confronto in `reports/design/gerarchia-60ec49a/` e `after/` (`ordini`, `fornitori` a 375). Poi PR verso `main` (il push su main deploya).
 T8 (esito della conferma dal sito) e la pulizia di H4h vanno trattati a parte.
