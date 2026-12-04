@@ -678,7 +678,17 @@ test.describe('H · bozze P3', () => {
     await page.locator('#plan-new-notes').fill(notes);
   }
   const planIdOf = (url: string) => /\/production\/([0-9a-f-]{36})/.exec(url)?.[1] ?? '';
-  const uniqueDate = () => `2027-${String(1 + Math.floor(Math.random() * 12)).padStart(2, '0')}-${String(1 + Math.floor(Math.random() * 28)).padStart(2, '0')}`;
+  // Una data del 2027 senza piani: production_plans è unico su (organizzazione, data) e una data a caso già usata da un
+  // test precedente faceva fallire «Crea piano» con «Esiste già un record con questi dati» (H4l una volta, H4p una volta).
+  // Senza DB locale si torna alla data a caso.
+  const randomDate = () => `2027-${String(1 + Math.floor(Math.random() * 12)).padStart(2, '0')}-${String(1 + Math.floor(Math.random() * 28)).padStart(2, '0')}`;
+  const uniqueDate = () => {
+    if (!homeFixturesAvailable) return randomDate();
+    try {
+      return db(`select to_char(d, 'YYYY-MM-DD') from generate_series('2027-01-01'::date, '2027-12-28'::date, '1 day') d
+        where not exists (select 1 from production_plans p where p.plan_date = d) order by random() limit 1`) || randomDate();
+    } catch { return randomDate(); }
+  };
 
   test('H4l · Fase A: la bozza ripresa crea il suo piano; un piano da zero dopo ha la chiave propria e ne crea un ALTRO', async ({ page }) => {
     await draftOwner(page);
@@ -868,6 +878,39 @@ test.describe('H · bozze P3', () => {
     await expect(page.locator('form[data-draft-state]')).toHaveAttribute('data-draft-state', 'pending');
     await expect(page.getByTestId('draft-resume')).toContainText('Tua bozza salvata');
     await freshPlan(page);
+  });
+
+  test('H4q · bozza ripresa, invio arrivato due volte al server (stessa chiave): un solo piano', async ({ page }) => {
+    test.skip(!homeFixturesAvailable, 'serve il DB locale per contare i piani');
+    const { user } = await draftOwner(page);
+    await freshPlan(page);
+    const note = `H4q bozza ${Date.now()}`;
+    await fillPlan(page, uniqueDate(), note);
+    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
+    await expect.poll(() => serverPlanNotes(user)).toBe(note);
+    await page.reload();
+    await page.getByTestId('draft-resume').getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    await expect(page.locator('#plan-new-notes')).toHaveValue(note);
+    // la richiesta di «Crea piano» parte due volte verso il server (come un ritentativo di rete); al browser
+    // torna la SECONDA risposta. Stessa chiave della bozza: il server deve riconoscere il doppione.
+    let sent = 0;
+    await page.route('**/production/new', async (route) => {
+      const req = route.request();
+      if (req.method() !== 'POST' || !req.headers()['next-action']) return route.continue();
+      sent++;
+      await route.fetch();
+      const second = await route.fetch();
+      await route.fulfill({ response: second });
+    });
+    await page.getByRole('button', { name: 'Crea piano' }).click();
+    await page.waitForURL(/\/production\/[0-9a-f-]+\?(creato|gia)=1/, { timeout: 30_000 });
+    await page.unroute('**/production/new');
+    expect(sent).toBe(1);
+    const id = planIdOf(page.url());
+    expect(db(`select count(*) from production_plans where notes = '${note}'`), 'nessun doppio effetto').toBe('1');
+    expect(db(`select id from production_plans where notes = '${note}'`)).toBe(id);
+    await page.goto('/production/new');
+    await expect(page.getByTestId('draft-resume'), 'lavoro registrato: nessuna bozza residua').toHaveCount(0);
   });
 
   test('H4j · P3 r2: dopo l\'invio del carrello si chiude solo la copia usata (v2), non una v1 distinta', async ({ page }) => {
