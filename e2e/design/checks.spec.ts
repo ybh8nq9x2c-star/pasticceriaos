@@ -746,11 +746,13 @@ test('R1 · H4h: la sequenza esatta del test, con e senza una bozza del piano su
       }
       let posts = 0;
       await page.route('**/api/work-drafts', async (route) => { if (route.request().method() === 'POST') posts++; await route.continue(); });
-      await page.locator('#plan-new-notes').fill('H4h prima versione');
+      // dal residuo 1 il campo resta bloccato finché la bozza proposta non è risolta: lo si registra (6 s, poi avanti)
+      let campoBloccato = false;
+      try { await page.locator('#plan-new-notes').fill('H4h prima versione', { timeout: 6_000 }); } catch { campoBloccato = true; }
       let pass = true;
       try { await expect.poll(() => posts, { timeout: 5_000 }).toBe(1); } catch { pass = false; }
       const bannerDopo = await server.count();
-      runs.push({ braccio: arm, sequenza: seq, attributo, bozzeSulServer, countDiFreshPlan: seen, bannerDopoIlPoll: bannerDopo, post: posts, primoPostEntro5s: pass });
+      runs.push({ braccio: arm, sequenza: seq, attributo, bozzeSulServer, countDiFreshPlan: seen, bannerDopoIlPoll: bannerDopo, campoBloccato, post: posts, primoPostEntro5s: pass });
       await page.unroute('**/api/work-drafts');
       if (arm.startsWith('D')) await page.unroute('**/_next/static/chunks/**');
       await discardIfAny(page);
@@ -873,9 +875,13 @@ test('C10 · bozza già salvata: apertura, modifica prima di scegliere, «Ripart
     await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
     await reload();
   }
+  /** Con la bozza in sospeso il campo può essere bloccato (residuo 1): si prova 3 s e si registra se ha scritto. */
+  const tryFill = async (text: string) => { try { await notes.fill(text, { timeout: 3_000 }); return true; } catch { return false; } };
   const view = async () => ({
     banner: await banner.count() > 0,
     avvisoNonSalvato: await page.getByTestId('draft-edited-held').count() > 0,
+    campoBloccato: await notes.isDisabled(),
+    sceltaSpiegata: await page.getByTestId('draft-choice-first').count() > 0,
     campo: await notes.inputValue(),
     server: dbNotes(),
   });
@@ -884,16 +890,16 @@ test('C10 · bozza già salvata: apertura, modifica prima di scegliere, «Ripart
     await seed('C10 salvata A');
     const aOpen = await view();
     posts = 0;
-    await notes.fill('C10 scritta A');
+    const typedA = await tryFill('C10 scritta A');
     await waitSave();
-    const aEdited = { ...(await view()), post: posts };
+    const aEdited = { ...(await view()), scritto: typedA, post: posts };
     await shot(page, 'C10-A-modifica-senza-scelta');
     await reload();
     out['A apertura, modifica senza scegliere, ricarica'] = { apertura: aOpen, dopoLaModifica: aEdited, dopoRicarica: await view() };
 
     // B · modifica, poi «Riparti dalla bozza»
     posts = 0;
-    await notes.fill('C10 scritta B');
+    const typedB = await tryFill('C10 scritta B');
     await waitSave();
     await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
     const askedB = await page.getByText('Sostituire quello che hai scritto con la bozza salvata?').count() > 0;
@@ -903,17 +909,17 @@ test('C10 · bozza già salvata: apertura, modifica prima di scegliere, «Ripart
       await page.getByRole('button', { name: 'Sì, riprendi la bozza' }).click();
     }
     await waitSave();
-    out['B modifica, poi «Riparti dalla bozza»'] = { chiedeConferma: askedB, campoSubitoDopoIlClic: fieldAfterClick, dopo: { ...(await view()), post: posts } };
+    out['B modifica, poi «Riparti dalla bozza»'] = { scritto: typedB, chiedeConferma: askedB, campoSubitoDopoIlClic: fieldAfterClick, dopo: { ...(await view()), post: posts } };
 
     // C · modifica, poi «Scarta», poi si esce e si rientra
     await seed('C10 salvata C');
     posts = 0;
-    await notes.fill('C10 scritta C');
+    const typedC = await tryFill('C10 scritta C');
     await waitSave();
     await banner.getByRole('button', { name: 'Scarta' }).click();
     await page.getByRole('button', { name: 'Sì, scarta' }).click();
     await waitSave();
-    const cAfter = { ...(await view()), post: posts };
+    const cAfter = { ...(await view()), scritto: typedC, post: posts };
     await page.goto('/dashboard');
     await open_();
     out['C modifica, poi «Scarta», uscita e rientro'] = { dopoLoScarto: cAfter, rientro: await view() };

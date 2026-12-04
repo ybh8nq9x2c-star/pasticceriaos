@@ -40,13 +40,15 @@
 //   * la chiave di richiesta del form è SUA: quella della bozza proposta si adotta solo
 //     alla ripresa. Un piano creato da zero con la bozza ancora in attesa non riusa la
 //     chiave di quella bozza (altrimenti la ripresa successiva ricadeva sul primo piano).
-// Bozza già salvata e form modificato prima di scegliere (verifica finale del redesign, H4h):
-//   * finché la bozza proposta aspetta una scelta non si salva nulla (salvare sostituirebbe la bozza):
-//     `heldBack` dice che il form è stato modificato e non è salvato, il banner lo spiega;
-//   * dopo «Scarta» quello che è già scritto nel form si salva subito, senza aspettare un'altra modifica
-//     (prima restava non salvato e si perdeva uscendo);
-//   * `ready`: il hook ha controllato se c'è una bozza da proporre (dopo l'idratazione). Prima di allora
-//     il banner non c'è ancora anche se la bozza esiste.
+// Bozza già salvata (residuo 1 del redesign):
+//   * `locked`: il form non si modifica finché la bozza proposta non è risolta. Prima si poteva scrivere
+//     con la scelta in sospeso, ma salvare avrebbe sostituito la bozza, quindi quel testo si perdeva alla
+//     ricarica. Ora prima si sceglie («Riparti dalla bozza» o «Scarta», confermati), poi si scrive;
+//   * vale anche prima dell'idratazione (`ready` falso: il controllo non è ancora fatto) e se lo scarto non
+//     è confermato dal server (la bozza resta, il banner lo dice, si riprova);
+//   * lettura della bozza fallita: il form resta bloccato finché non si riprova o si sceglie esplicitamente
+//     «Continua senza bozza» (`continueWithoutDraft`), sapendo che quello che si scrive non è salvato;
+//   * dopo «Scarta» lo stato del form (quello iniziale: non si poteva modificare) si salva come prima.
 // =============================================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -74,8 +76,12 @@ export interface WorkDraftApi<T> extends DeviceDraftApi<T> {
   discardFailed: boolean;
   /** Controllo della bozza da proporre fatto (dopo l'idratazione): prima, `pending` è null anche se c'è. */
   ready: boolean;
-  /** Il form è stato modificato mentre una bozza aspetta la scelta: quelle modifiche non sono salvate. */
-  heldBack: boolean;
+  /** Il form non va reso modificabile: bozza da risolvere, controllo non ancora fatto o lettura fallita. */
+  locked: boolean;
+  /** Lettura della bozza fallita e nessuna scelta fatta: si propone di riprovare o continuare senza. */
+  unavailablePending: boolean;
+  /** Dopo una lettura fallita: si lavora senza bozza, sapendo che non si salva. */
+  continueWithoutDraft: () => void;
 }
 
 export const WORK_DRAFT_CLOSE_FAILED =
@@ -121,7 +127,7 @@ export function useWorkDraft<T>(opts: {
    */
   const consumed = useRef(false);
   const [discardFailed, setDiscardFailed] = useState(false);
-  const [heldBack, setHeldBack] = useState(false);
+  const [withoutDraft, setWithoutDraft] = useState(false);
   /** Ultimo stato del form passato a save(): dopo «Scarta» si salva questo, senza aspettare un'altra modifica. */
   const latest = useRef<{ data: T; openRow: string | null } | null>(null);
   const flushAfterDiscard = useRef(false);
@@ -203,7 +209,6 @@ export function useWorkDraft<T>(opts: {
     if (d?.requestKey) setRequestKey(d.requestKey);
     setPending(null);
     setDecided(true);
-    setHeldBack(false);
     if (d) {
       consumed.current = true;
       baseline.current = JSON.stringify(d.data);
@@ -249,7 +254,6 @@ export function useWorkDraft<T>(opts: {
     setSavedAt(null);
     // il form tenuto durante la scelta ora si salva (effetto qui sotto, con `decided` aggiornato)
     flushAfterDiscard.current = true;
-    setHeldBack(false);
     return true;
   }, [kind, pendingFrom, removeLegacy, serverBlocked]);
 
@@ -260,7 +264,6 @@ export function useWorkDraft<T>(opts: {
       const json = JSON.stringify(data);
       const step = draftSaveDecision(baseline.current, json, { decided, saveInitial, savedAt });
       baseline.current = step.baseline;
-      if (!decided) setHeldBack(json !== step.baseline);
       if (!step.save) return;
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
@@ -308,5 +311,11 @@ export function useWorkDraft<T>(opts: {
 
   const pendingOrigin: DraftOrigin | null = pendingFrom === 'server' ? 'mine' : pendingFrom === 'device' ? 'legacy' : null;
   const ready = decided || pending !== null;
-  return { pending, pendingFrom, pendingOrigin, savedAt, available: error === null, error, saving, discardFailed, ready, heldBack, requestKey, resume, discard, save, clear };
+  const unavailablePending = serverBlocked && !withoutDraft;
+  const locked = !ready || pending !== null || unavailablePending;
+  const continueWithoutDraft = useCallback(() => setWithoutDraft(true), []);
+  return {
+    pending, pendingFrom, pendingOrigin, savedAt, available: error === null, error, saving, discardFailed, ready,
+    locked, unavailablePending, continueWithoutDraft, requestKey, resume, discard, save, clear,
+  };
 }

@@ -623,7 +623,7 @@ test.describe('H · bozze P3', () => {
     expect(await page.evaluate((k) => localStorage.getItem(k), v1Key)).toBeNull();
   });
 
-  test('H4k · P3 r3: import — la nuova analisi aspetta lo scarto della revisione precedente e salva la revisione nuova', async ({ page }) => {
+  test('H4k · P3 r3: import — con una revisione salvata si sceglie prima; scarto non confermato: resta; poi la revisione nuova si salva', async ({ page }) => {
     await draftOwner(page);
     const paste = page.getByLabel('Testo ricette');
     const analyze = (t: string) => paste.fill(t).then(() => page.getByRole('button', { name: 'Continua' }).click());
@@ -641,16 +641,25 @@ test.describe('H · bozze P3', () => {
     const banner = page.getByTestId('draft-resume');
     await expect(banner).toContainText('Torta H4k vecchia');
 
-    // lo scarto non arriva: niente passaggio alla revisione, banner con l'esito
+    // residuo 1 del redesign: con la revisione salvata in attesa di scelta non si incolla né si analizza
+    // (una nuova analisi la sostituirebbe); prima la scelta. Prima del residuo si poteva analizzare subito e
+    // la nuova analisi aspettava lo scarto: quel passaggio dall'interfaccia ora non c'è più.
+    await expect(paste).toBeDisabled();
+    // lo scarto non arriva: la revisione resta, il banner lo dice, l'incolla resta bloccato
     await page.route('**/api/work-drafts**', (route) => (route.request().method() === 'DELETE' ? route.abort() : route.continue()));
-    await analyze('Crostata H4k nuova\nfarina 300 g\nburro 150 g');
-    await expect(page.getByText('La bozza precedente sul server non si è potuta scartare')).toBeVisible({ timeout: 15_000 });
-    await expect(banner.getByTestId('draft-discard-failed')).toBeVisible();
-    await expect(paste).toBeVisible();
+    await banner.getByRole('button', { name: 'Scarta' }).click();
+    await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    await expect(banner.getByTestId('draft-discard-failed')).toBeVisible({ timeout: 15_000 });
+    await expect(banner).toContainText('Torta H4k vecchia');
+    await expect(paste).toBeDisabled();
     await page.unroute('**/api/work-drafts**');
+    await banner.getByRole('button', { name: 'Scarta' }).click();
+    await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    await expect(banner).toHaveCount(0, { timeout: 15_000 });
+    await expect(paste).toBeEnabled();
 
     // scarto confermato: revisione nuova, salvata (non solo presa come riferimento)
-    await page.getByRole('button', { name: 'Continua' }).click();
+    await analyze('Crostata H4k nuova\nfarina 300 g\nburro 150 g');
     await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
     await page.reload();
     await expect(page.getByTestId('draft-resume')).toContainText('Crostata H4k nuova');
@@ -671,7 +680,7 @@ test.describe('H · bozze P3', () => {
   const planIdOf = (url: string) => /\/production\/([0-9a-f-]{36})/.exec(url)?.[1] ?? '';
   const uniqueDate = () => `2027-${String(1 + Math.floor(Math.random() * 12)).padStart(2, '0')}-${String(1 + Math.floor(Math.random() * 28)).padStart(2, '0')}`;
 
-  test('H4l · Fase A: piano indipendente con chiave propria; la bozza ripresa dopo crea un ALTRO piano', async ({ page }) => {
+  test('H4l · Fase A: la bozza ripresa crea il suo piano; un piano da zero dopo ha la chiave propria e ne crea un ALTRO', async ({ page }) => {
     await draftOwner(page);
     await freshPlan(page);
     // 1. una bozza completa sul server (data, ricetta, note), poi ricarica: proposta e NON ripresa
@@ -680,35 +689,39 @@ test.describe('H · bozze P3', () => {
     await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
     await page.reload();
     await expect(page.getByTestId('draft-resume')).toContainText('Piano del');
+    // residuo 1 del redesign: con la bozza in attesa non si crea un piano da zero (prima si poteva, e il
+    // testo scritto intanto non era salvato); si sceglie prima
+    await expect(page.getByRole('button', { name: 'Crea piano' })).toBeDisabled();
 
-    // 2. un piano nuovo da zero, con la bozza ancora in attesa
+    // 2. la bozza ripresa crea il SUO piano, con il suo contenuto
+    await page.getByTestId('draft-resume').getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    await expect(page.locator('#plan-new-notes')).toHaveValue('H4l bozza indipendente');
+    await page.getByRole('button', { name: 'Crea piano' }).click();
+    await page.waitForURL(/\/production\/[0-9a-f-]+\?(creato|gia)=1/, { timeout: 30_000 });
+    expect(page.url(), 'la bozza ripresa crea un piano nuovo').toContain('creato=1');
+    const id1 = planIdOf(page.url());
+    await page.getByTestId('plan-block-dettaglio').locator(':scope > summary').click();
+    await expect(page.getByText('H4l bozza indipendente')).toBeVisible();
+
+    // 3. a lavoro registrato non resta nessuna bozza; un piano da zero ha la chiave propria e crea un ALTRO piano
+    await page.goto('/production/new');
+    await expect(page.locator('form[data-draft-state]')).toHaveAttribute('data-draft-state', 'none');
+    await expect(page.getByTestId('draft-resume')).toHaveCount(0);
     let dNew = uniqueDate();
     while (dNew === dOld) dNew = uniqueDate();
     await fillPlan(page, dNew, 'H4l piano da zero');
     await page.getByRole('button', { name: 'Crea piano' }).click();
     await page.waitForURL(/\/production\/[0-9a-f-]+\?(creato|gia)=1/, { timeout: 30_000 });
-    expect(page.url(), 'il piano da zero è NUOVO, non un ritentativo della bozza').toContain('creato=1');
-    const id1 = planIdOf(page.url());
-    await page.getByTestId('plan-block-dettaglio').locator(':scope > summary').click();
-    await expect(page.getByText('H4l piano da zero')).toBeVisible();
-
-    // 3. la bozza indipendente è ancora lì e, ripresa, crea un SECONDO piano con il suo contenuto
-    await page.goto('/production/new');
-    await page.getByTestId('draft-resume').getByRole('button', { name: 'Riparti dalla bozza' }).click();
-    await expect(page.locator('#plan-new-notes')).toHaveValue('H4l bozza indipendente');
-    await page.getByRole('button', { name: 'Crea piano' }).click();
-    await page.waitForURL(/\/production\/[0-9a-f-]+\?(creato|gia)=1/, { timeout: 30_000 });
-    expect(page.url(), 'la bozza ripresa non ricade sul primo piano').toContain('creato=1');
+    expect(page.url(), 'il piano da zero è NUOVO, non un ritentativo della bozza ripresa').toContain('creato=1');
     const id2 = planIdOf(page.url());
     expect(id2).not.toBe(id1);
     await page.getByTestId('plan-block-dettaglio').locator(':scope > summary').click();
-    await expect(page.getByText('H4l bozza indipendente')).toBeVisible();
-    // il primo piano non è stato toccato dalla ripresa
+    await expect(page.getByText('H4l piano da zero')).toBeVisible();
+    // il primo piano non è stato toccato dal secondo
     await page.goto(`/production/${id1}`);
     await page.getByTestId('plan-block-dettaglio').locator(':scope > summary').click();
-    await expect(page.getByText('H4l piano da zero')).toBeVisible();
-    await expect(page.getByText('H4l bozza indipendente')).toHaveCount(0);
-    // a lavoro registrato non resta nessuna bozza
+    await expect(page.getByText('H4l bozza indipendente')).toBeVisible();
+    await expect(page.getByText('H4l piano da zero')).toHaveCount(0);
     await page.goto('/production/new');
     await expect(page.getByTestId('draft-resume')).toHaveCount(0);
   });
@@ -746,66 +759,114 @@ test.describe('H · bozze P3', () => {
   const serverPlanNotes = (user: string) =>
     db(`select coalesce((select payload->>'notes' from work_drafts where owner_id = '${user}' and kind = 'plan'), '')`);
 
-  test('H4n · bozza già salvata e form modificato prima di scegliere: lo si dice, la bozza resta; «Scarta» salva quello che è scritto', async ({ page }) => {
+  /** Bozza del piano salvata dal flusso reale (nota `text`), poi la pagina riaperta con la bozza proposta. */
+  async function savedPlanDraft(page: Page, user: string, text: string) {
+    await freshPlan(page);
+    await page.locator('#plan-new-notes').fill(text);
+    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
+    await expect.poll(() => serverPlanNotes(user)).toBe(text);
+    await page.reload();
+    await expect(page.locator('form[data-draft-state]')).toHaveAttribute('data-draft-state', 'pending');
+  }
+
+  // Residuo 1 del redesign: con una bozza già salvata la pagina non si modifica finché non si sceglie. Prima si
+  // poteva scrivere con la scelta in sospeso; il testo non si salvava (avrebbe sostituito la bozza) e si perdeva
+  // ricaricando. H4n e H4o falliscono sulla build che lasciava il form modificabile (bd84038).
+  test('H4n · bozza già salvata: la pagina non si modifica finché non scegli; ricaricando la bozza resta; «Scarta» sblocca e si salva', async ({ page }) => {
     test.skip(!homeFixturesAvailable, 'serve il DB locale per leggere la bozza sul server');
     const { user } = await draftOwner(page);
-    await freshPlan(page);
+    await savedPlanDraft(page, user, 'H4n bozza salvata');
     const notes = page.locator('#plan-new-notes');
-    const form = page.locator('form[data-draft-state]');
     const banner = page.getByTestId('draft-resume');
-    await notes.fill('H4n bozza salvata');
-    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
-    await expect.poll(() => serverPlanNotes(user)).toBe('H4n bozza salvata');
-    // apertura con la bozza salvata: proposta, nessuna scelta ancora
-    await page.reload();
-    await expect(form).toHaveAttribute('data-draft-state', 'pending');
     let posts = 0;
     page.on('request', (r) => { if (r.url().includes('/api/work-drafts') && r.method() === 'POST') posts++; });
-    await notes.fill('H4n scritto senza scegliere');
-    await expect(banner.getByTestId('draft-edited-held')).toBeVisible();
-    // oltre il debounce dell'autosalvataggio (800 ms): con la scelta in sospeso non deve partire nulla
+    // nessun campo dove scrivere qualcosa che andrebbe perso; la scelta è spiegata
+    await expect(notes).toBeDisabled();
+    await expect(page.locator('#plan-new-planDate')).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Crea piano' })).toBeDisabled();
+    await expect(banner.getByTestId('draft-choice-first')).toBeVisible();
+    // oltre il debounce (800 ms): con la scelta in sospeso non parte nessun salvataggio che sostituisca la bozza
     await page.waitForTimeout(2_000);
-    expect(posts, 'salvare ora sostituirebbe la bozza in attesa di scelta').toBe(0);
+    expect(posts).toBe(0);
     expect(serverPlanNotes(user)).toBe('H4n bozza salvata');
-    // «Scarta»: la bozza vecchia esce e quello che è scritto si salva subito, senza un'altra modifica
+    // ricaricando prima di scegliere: stessa bozza, ancora proposta, pagina ancora bloccata
+    await page.reload();
+    await expect(page.locator('form[data-draft-state]')).toHaveAttribute('data-draft-state', 'pending');
+    await expect(notes).toBeDisabled();
+    expect(serverPlanNotes(user)).toBe('H4n bozza salvata');
+    // «Scarta», confermato dal server: la pagina si sblocca e quello che si scrive dopo si salva
     await banner.getByRole('button', { name: 'Scarta' }).click();
     await page.getByRole('button', { name: 'Sì, scarta' }).click();
-    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
-    await expect.poll(() => serverPlanNotes(user)).toBe('H4n scritto senza scegliere');
-    // uscita e rientro: si riprende quello che era scritto
-    await page.goto('/dashboard');
-    await page.goto('/production/new');
-    await expect(form).toHaveAttribute('data-draft-state', 'pending');
-    await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
-    await expect(notes).toHaveValue('H4n scritto senza scegliere');
+    await expect(banner).toHaveCount(0, { timeout: 15_000 });
+    await expect(notes).toBeEnabled();
+    await notes.fill('H4n scritto dopo lo scarto');
+    await expect.poll(() => serverPlanNotes(user), { timeout: 15_000 }).toBe('H4n scritto dopo lo scarto');
     await freshPlan(page);
   });
 
-  test('H4o · bozza già salvata e form modificato: «Riparti dalla bozza» chiede conferma; ripresa e modifica si salvano', async ({ page }) => {
+  test('H4o · bozza già salvata: scarto non confermato → la bozza resta e la pagina resta bloccata; «Riparti» riprende e si salva', async ({ page }) => {
     test.skip(!homeFixturesAvailable, 'serve il DB locale per leggere la bozza sul server');
     const { user } = await draftOwner(page);
-    await freshPlan(page);
+    await savedPlanDraft(page, user, 'H4o bozza salvata');
     const notes = page.locator('#plan-new-notes');
     const banner = page.getByTestId('draft-resume');
-    await notes.fill('H4o bozza salvata');
-    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
-    await page.reload();
-    await expect(page.locator('form[data-draft-state]')).toHaveAttribute('data-draft-state', 'pending');
-    await notes.fill('H4o scritto senza scegliere');
-    // riprendere sostituirebbe quello che è scritto: prima si chiede
-    await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
-    await expect(banner).toContainText('Sostituire quello che hai scritto con la bozza salvata?');
-    await expect(notes).toHaveValue('H4o scritto senza scegliere');
-    await banner.getByRole('button', { name: 'No, tengo quello che ho scritto' }).click();
-    await expect(notes).toHaveValue('H4o scritto senza scegliere');
+    // lo scarto non arriva al server: la bozza resta, la pagina resta bloccata, si dice come riprovare
+    await page.route('**/api/work-drafts?*', (route) => (route.request().method() === 'DELETE' ? route.fulfill({ status: 500, body: '{}' }) : route.continue()));
+    await banner.getByRole('button', { name: 'Scarta' }).click();
+    await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    await expect(banner.getByTestId('draft-discard-failed')).toBeVisible();
+    await expect(notes).toBeDisabled();
     expect(serverPlanNotes(user)).toBe('H4o bozza salvata');
+    await page.unroute('**/api/work-drafts?*');
+    // «Riparti dalla bozza»: si sblocca con il contenuto salvato; la modifica dopo la ripresa si salva
     await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
-    await banner.getByRole('button', { name: 'Sì, riprendi la bozza' }).click();
-    await expect(notes).toHaveValue('H4o bozza salvata');
     await expect(banner).toHaveCount(0);
-    // ripresa, poi modifica: la modifica sostituisce la bozza ripresa (è la stessa)
+    await expect(notes).toBeEnabled();
+    await expect(notes).toHaveValue('H4o bozza salvata');
     await notes.fill('H4o bozza ripresa e modificata');
     await expect.poll(() => serverPlanNotes(user), { timeout: 15_000 }).toBe('H4o bozza ripresa e modificata');
+    await freshPlan(page);
+  });
+
+  test('H4p · lettura della bozza fallita: pagina bloccata, bozza intatta; «Continua senza bozza» non la sovrascrive, nemmeno registrando; riprovando torna', async ({ page }) => {
+    test.skip(!homeFixturesAvailable, 'serve il DB locale per simulare il guasto della lettura');
+    const { user } = await draftOwner(page);
+    await savedPlanDraft(page, user, 'H4p bozza salvata');
+    const notes = page.locator('#plan-new-notes');
+    const gate = page.getByTestId('draft-unavailable');
+    let posts = 0;
+    page.on('request', (r) => { if (r.url().includes('/api/work-drafts') && r.method() === 'POST') posts++; });
+    db('revoke execute on function public.get_my_work_draft(text, text) from authenticated');
+    try {
+      await page.reload();
+      await expect(page.locator('form[data-draft-state]')).toHaveAttribute('data-draft-state', 'unavailable');
+      await expect(gate).toBeVisible();
+      await expect(notes).toBeDisabled();
+      // scelta esplicita: si lavora senza bozza, e niente sostituisce quella che non si è letta
+      await gate.getByRole('button', { name: 'Continua senza bozza' }).click();
+      await expect(notes).toBeEnabled();
+      // l'avviso che quello che si scrive non si salva è sotto il form prima e durante la scrittura
+      const note = page.getByTestId('draft-saved-note');
+      await expect(note).toHaveAttribute('data-state', 'error');
+      await expect(note).toContainText('non viene salvato');
+      await fillPlan(page, uniqueDate(), 'H4p scritto senza bozza');
+      await expect(note).toHaveAttribute('data-state', 'error');
+      await expect(note).toContainText('non viene salvato');
+      await page.waitForTimeout(2_000);
+      expect(posts).toBe(0);
+      expect(serverPlanNotes(user)).toBe('H4p bozza salvata');
+      // registrare il lavoro fatto senza bozza non tocca la bozza che non si è letta
+      await page.getByRole('button', { name: 'Crea piano' }).click();
+      await page.waitForURL(/\/production\/[0-9a-f-]+\?creato=1/, { timeout: 30_000 });
+      await page.waitForTimeout(1_000);
+      expect(serverPlanNotes(user)).toBe('H4p bozza salvata');
+    } finally {
+      db('grant execute on function public.get_my_work_draft(text, text) to authenticated');
+    }
+    // «Riprova a leggere la bozza» ricarica la pagina: la bozza di prima è ancora lì
+    await page.goto('/production/new');
+    await expect(page.locator('form[data-draft-state]')).toHaveAttribute('data-draft-state', 'pending');
+    await expect(page.getByTestId('draft-resume')).toContainText('Tua bozza salvata');
     await freshPlan(page);
   });
 

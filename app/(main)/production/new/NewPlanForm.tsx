@@ -17,7 +17,7 @@ import { useEffect, useRef, useState, useTransition, useActionState } from 'reac
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Cake } from 'lucide-react';
-import { IDLE_STATE, UNIT_LABELS } from '@/lib/utils';
+import { IDLE_STATE, UNIT_LABELS, cn } from '@/lib/utils';
 import {
   createPlanAction,
   ordersForPlanDateAction,
@@ -26,7 +26,7 @@ import {
   type PlanDateOrder,
 } from '@/modules/production/actions';
 import { PassageReceipt } from '@/components/shared/PassageReceipt';
-import { DraftResumeBanner, DraftSavedNote } from '@/components/shared/DraftResume';
+import { DraftResumeBanner, DraftSavedNote, DraftUnavailableGate } from '@/components/shared/DraftResume';
 import { useWorkDraft, type ServerDraftSnapshot } from '@/components/shared/useWorkDraft';
 import { legacyDraftStorageKey, isMeaningfulPlan, isPlanDraft, type PlanDraftData } from '@/lib/device-draft';
 import { applyBookingsToPlan, bookingToPlanPassage, type PassageReceiptModel } from '@/lib/passage-receipt';
@@ -255,8 +255,12 @@ export function NewPlanForm({
 
   return (
     // data-draft-state: «checking» finché il hook non ha controllato se c'è una bozza da proporre (prima
-    // dell'idratazione il banner non c'è ancora anche se la bozza esiste); poi «pending» o «none».
-    <form action={handleSubmit} className="space-y-6" data-draft-state={!draft.ready ? 'checking' : draft.pending ? 'pending' : 'none'}>
+    // dell'idratazione il banner non c'è ancora anche se la bozza esiste); poi «pending», «unavailable» o «none».
+    <form
+      action={handleSubmit}
+      className="space-y-6"
+      data-draft-state={!draft.ready ? 'checking' : draft.pending ? 'pending' : draft.unavailablePending ? 'unavailable' : 'none'}
+    >
       {/* Sorgenti server non disponibili: dirlo chiaramente, mai liste mute. */}
       {loadErrors.length > 0 && (
         <div role="alert" className="rounded-xl bg-warning-light border border-warning-soft p-3 text-sm text-warning-strong">
@@ -280,9 +284,16 @@ export function NewPlanForm({
           onResume={resumeDraft}
           onDiscard={draft.discard}
           discardFailed={draft.discardFailed}
-          edited={draft.heldBack}
+          locksForm
         />
       )}
+      {draft.unavailablePending && <DraftUnavailableGate onContinue={draft.continueWithoutDraft} />}
+      {/* Residuo 1: niente da scrivere finché la bozza salvata non è risolta (anche prima dell'idratazione). */}
+      <fieldset
+        disabled={draft.locked}
+        data-testid="draft-locked-area"
+        className={cn('m-0 min-w-0 space-y-6 border-0 p-0', (draft.pending || draft.unavailablePending) && 'opacity-60')}
+      >
       {state.status === 'error' && (
         <div role="alert" className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
           {state.error}{' '}
@@ -620,6 +631,7 @@ export function NewPlanForm({
           </SubmitButton>
         </div>
       </StickyActionBar>
+      </fieldset>
     </form>
   );
 }

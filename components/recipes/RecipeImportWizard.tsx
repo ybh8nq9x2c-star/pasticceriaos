@@ -8,7 +8,7 @@
 // =============================================================================
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
-import { DraftResumeBanner, DraftSavedNote } from '@/components/shared/DraftResume';
+import { DraftResumeBanner, DraftSavedNote, DraftUnavailableGate } from '@/components/shared/DraftResume';
 import { useWorkDraft, type ServerDraftSnapshot } from '@/components/shared/useWorkDraft';
 import { legacyDraftStorageKey, isImportDraft } from '@/lib/device-draft';
 import Link from 'next/link';
@@ -440,7 +440,7 @@ export function RecipeImportWizard({
   }
 
   return (
-    <div className="max-w-3xl mx-auto p-4 sm:p-6 lg:p-8 space-y-5" data-draft-state={!draft.ready ? 'checking' : draft.pending ? 'pending' : 'none'}>
+    <div className="max-w-3xl mx-auto p-4 sm:p-6 lg:p-8 space-y-5" data-draft-state={!draft.ready ? 'checking' : draft.pending ? 'pending' : draft.unavailablePending ? 'unavailable' : 'none'}>
       <div>
         <Link href="/recipes" className="text-sm text-ink-muted hover:text-ink transition-colors">
           ← Ricette
@@ -466,9 +466,17 @@ export function RecipeImportWizard({
           onResume={resumeDraft}
           onDiscard={draft.discard}
           discardFailed={draft.discardFailed}
-          edited={draft.heldBack}
+          locksForm
         />
       )}
+      {draft.unavailablePending && <DraftUnavailableGate onContinue={draft.continueWithoutDraft} />}
+
+      {/* Residuo 1: si incolla o si carica solo dopo aver risolto la bozza salvata (una nuova analisi la sostituirebbe). */}
+      <fieldset
+        disabled={draft.locked}
+        data-testid="draft-locked-area"
+        className={cn('m-0 min-w-0 space-y-5 border-0 p-0', (draft.pending || draft.unavailablePending) && 'opacity-60')}
+      >
 
       {stepIdx <= 1 && !mapping && (
         <InputStep
@@ -623,6 +631,8 @@ export function RecipeImportWizard({
           </div>
         </div>
       )}
+
+      </fieldset>
 
       {stepIdx === 3 && summary && <DoneStep summary={summary} />}
     </div>
