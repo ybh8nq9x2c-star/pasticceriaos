@@ -129,7 +129,7 @@ export function SuppliersDirectory({ suppliers }: { suppliers: DirectorySupplier
                       </div>
                     </td>
                     <td className="px-6 py-4 text-right">
-                      <Link href={`/suppliers/${s.id}`} className="text-primary text-xs font-semibold link">
+                      <Link href={`/suppliers/${s.id}`} className="whitespace-nowrap text-primary text-xs font-semibold link">
                         Scheda →
                       </Link>
                     </td>

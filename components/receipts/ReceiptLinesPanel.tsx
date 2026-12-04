@@ -444,8 +444,8 @@ function LineRow({
             </div>
           )}
 
-          {/* qty / lotto / scadenza — da lg c'è la coda a fianco: due colonne finché lo spazio non basta per quattro */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 2xl:grid-cols-4 gap-2 items-end">
+          {/* qty / lotto / scadenza */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
             <Input
               label={`Ricevuto (${line.unit})`}
               inputMode="decimal"
