@@ -31,6 +31,8 @@ export interface WorkspaceSession {
   email: string;
   orgId: string;
   organizationName: string;
+  /** Ruolo nell'organizzazione (owner, baker, viewer…): serve al chrome per il canale. */
+  role: string;
   accountType: AccountType;
 }
 
@@ -52,6 +54,7 @@ async function requireWorkspace(expected: AccountType): Promise<WorkspaceSession
     email: session.email,
     orgId: session.organizationId,
     organizationName: session.organizationName,
+    role: session.role,
     accountType: expected,
   };
 }

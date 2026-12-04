@@ -14,6 +14,8 @@ import { usePathname } from 'next/navigation';
 import { ChevronDown, Menu } from 'lucide-react';
 import { Logo, LogoMark } from '@/components/shared/Logo';
 import { OrgBadge } from '@/components/layout/OrgBadge';
+import { ChannelChip } from '@/components/today/ChannelChip';
+import type { ChannelAccess } from '@/modules/whatsapp/access';
 import {
   CUSTOMER_NAV,
   CUSTOMER_SERVICE_NAV,
@@ -29,6 +31,8 @@ interface AppSidebarProps {
   userEmail: string;
   /** Alert reali (scorte sotto soglia) mostrati come badge su Magazzino. */
   lowStockCount?: number;
+  /** Canale dell'agente (solo pasticceria): una riga discreta sopra l'organizzazione. */
+  channel?: ChannelAccess;
 }
 
 export function AppSidebar({
@@ -36,6 +40,7 @@ export function AppSidebar({
   orgName,
   userEmail,
   lowStockCount = 0,
+  channel,
 }: AppSidebarProps) {
   const pathname = usePathname();
   const sections: NavSection[] = variant === 'customer' ? CUSTOMER_NAV : SUPPLIER_NAV;
@@ -70,8 +75,14 @@ export function AppSidebar({
         )}
       </div>
 
-      {/* Org badge */}
+      {/* Canale + org badge */}
       <div className="p-2 xl:p-3 border-t border-divider shrink-0">
+        {variant === 'customer' && channel && (
+          <div className="mb-1">
+            <div className="xl:hidden"><ChannelChip access={channel} variant="nav" collapsed /></div>
+            <div className="hidden xl:block"><ChannelChip access={channel} variant="nav" /></div>
+          </div>
+        )}
         <div className="xl:hidden">
           <OrgBadge orgName={orgName} email={userEmail} workspaceLabel={workspaceLabel} collapsed />
         </div>

@@ -20,6 +20,8 @@ import { ActivityLink } from '@/components/shared/ActivityLink';
 import { ThemeToggle } from '@/components/shared/ThemeToggle';
 import { HelpLauncher } from '@/components/help/HelpLauncher';
 import { Badge } from '@/components/ui/Badge';
+import { ChannelChip } from '@/components/today/ChannelChip';
+import type { ChannelAccess } from '@/modules/whatsapp/access';
 import {
   CUSTOMER_CONTEXT_NAV, CUSTOMER_MOBILE_MENU, CUSTOMER_BOTTOM, SUPPLIER_NAV, SUPPLIER_BOTTOM,
   isActivePath, activeNavItem, type NavItem, type NavSection,
@@ -33,9 +35,11 @@ interface MobileChromeProps {
   lowStockCount?: number;
   /** Avvisi non letti nel feed «Attività» (solo workspace cliente). */
   activityUnread?: number;
+  /** Canale dell'agente (solo pasticceria): una riga nel menu «Altro», non un banner. */
+  channel?: ChannelAccess;
 }
 
-export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, activityUnread = 0 }: MobileChromeProps) {
+export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, activityUnread = 0, channel }: MobileChromeProps) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -178,15 +182,21 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
               })}
             </div>
 
+            {variant === 'customer' && channel && (
+              <div className="px-2 py-1 border-t border-divider">
+                <ChannelChip access={channel} variant="nav" />
+              </div>
+            )}
+
             <div className="flex items-center gap-3 px-4 py-3 border-t border-divider">
               <span
                 aria-hidden="true"
-                className="flex items-center justify-center w-9 h-9 rounded-md bg-primary-light text-primary text-sm font-semibold shrink-0"
+                className="flex items-center justify-center w-9 h-9 rounded-lg bg-primary-light text-ink text-sm font-bold shrink-0"
               >
                 {(orgName.trim().charAt(0) || '?').toUpperCase()}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium text-ink truncate">{orgName}</span>
+                <span className="block text-sm font-bold text-ink break-words line-clamp-2">{orgName}</span>
                 <span className="flex items-center gap-2 mt-0.5">
                   <Badge variant="primary" size="sm">
                     {variant === 'customer' ? 'Pasticceria' : 'Fornitore'}
@@ -198,7 +208,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                 <button
                   type="submit"
                   aria-label="Esci dall'account"
-                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-md border border-border text-sm font-medium text-ink-muted hover:text-danger hover:bg-danger-light transition-colors"
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border border-border text-sm font-semibold text-ink-muted hover:text-danger hover:bg-danger-light transition-colors"
                 >
                   <LogOut size={14} aria-hidden="true" />
                   Esci

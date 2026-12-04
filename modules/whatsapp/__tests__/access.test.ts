@@ -18,10 +18,13 @@ describe('accesso al canale sulla home', () => {
     expect(channelAccess({ ...bench, telegramLinkStatus: 'active' })).toEqual({ kind: 'telegram_test' });
     expect(channelAccess({ ...bench, telegramLinkStatus: 'active', role: 'baker' })).toEqual({ kind: 'telegram_test' });
     expect(channelAccess({ ...bench, telegramLinkStatus: 'active', role: 'viewer' })).toEqual({ kind: 'telegram_test' });
-    // Banco acceso ma chat non collegata (da nessuno, o da un collega): niente annuncio.
-    for (const status of ['none', 'pending', 'expired', null] as const) {
-      expect(channelAccess({ ...bench, telegramLinkStatus: status })).toEqual({ kind: 'none' });
+    // Banco acceso ma chat di questa persona non collegata: nessun annuncio della chat (non è sua), ma lo stato
+    // esplicito con il passo per collegarla (redesign §8). Stato non letto: niente, come prima.
+    for (const status of ['none', 'pending', 'expired'] as const) {
+      expect(channelAccess({ ...bench, telegramLinkStatus: status })).toEqual({ kind: 'telegram_link' });
     }
+    expect(channelAccess({ ...bench, telegramLinkStatus: null })).toEqual({ kind: 'none' });
+    expect(channelAccess({ ...bench, telegramLinkStatus: 'none', role: '' })).toEqual({ kind: 'none' });
     // Banco spento: un collegamento Telegram rimasto nel database non annuncia nulla.
     expect(channelAccess({ ...base, telegramBench: false, telegramLinkStatus: 'active' })).toEqual({ kind: 'none' });
     // Il collegamento Telegram di un altro non nasconde lo stato WhatsApp di questa persona.
