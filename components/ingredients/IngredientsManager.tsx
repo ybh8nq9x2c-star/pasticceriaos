@@ -59,7 +59,8 @@ const IngredientRow = memo(function IngredientRow({
         )}
       </td>
       <td className="px-4 py-4 text-right">
-        <Link href={`/ingredients/${ing.id}`} className="text-primary text-xs font-semibold link">
+        {/* Link da solo nella cella, non dentro una frase: bersaglio di 44 px come un pulsante. */}
+        <Link href={`/ingredients/${ing.id}`} className="link inline-flex items-center text-xs font-semibold text-primary coarse:min-h-[44px]">
           Modifica
         </Link>
       </td>

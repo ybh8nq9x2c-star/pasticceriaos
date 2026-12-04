@@ -225,7 +225,7 @@ export async function ReceiptNewView({
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto">
       <div className="mb-4">
-        <Link href={base} className="text-sm text-ink-muted hover:text-ink transition-colors">
+        <Link href={base} className="inline-flex items-center text-sm text-ink-muted transition-colors hover:text-ink coarse:min-h-[44px]">
           ← Ricevimenti
         </Link>
       </div>
@@ -375,7 +375,7 @@ export async function ReceiptDetailView({
 
       <div className="space-y-4 min-w-0">
       <div>
-        <Link href={base} className="text-sm text-ink-muted hover:text-ink transition-colors">
+        <Link href={base} className="inline-flex items-center text-sm text-ink-muted transition-colors hover:text-ink coarse:min-h-[44px]">
           ← Ricevimenti
         </Link>
       </div>

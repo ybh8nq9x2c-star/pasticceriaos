@@ -126,7 +126,7 @@ export default async function SupplierOrdersPage(
                     <td className="px-4 py-3 text-right">{o.lineCount}</td>
                     <td className="px-4 py-3 text-right font-mono">€{formatCurrency(o.totalValue)}</td>
                     <td className="px-4 py-3 text-right">
-                      <Link href={`/supplier/orders/${o.orderId}`} className="text-primary font-semibold link">Apri →</Link>
+                      <Link href={`/supplier/orders/${o.orderId}`} className="link inline-flex items-center font-semibold text-primary coarse:min-h-[44px]">Apri →</Link>
                     </td>
                   </tr>
                 ))}

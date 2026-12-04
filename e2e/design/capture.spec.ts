@@ -216,19 +216,40 @@ async function audit(page: Page, touch: boolean) {
     const probeCaught = probeIndex >= 0;
     if (probeCaught) lowContrast.splice(probeIndex, 1);
     const smallTargets: { text: string; w: number; h: number }[] = [];
+    // Eccezione WCAG 2.5.8 «in linea»: vale per un link DENTRO una frase, non per un link `display:inline`
+    // che sta da solo nella sua cella o riga. Prima bastava `display:inline` (così 17 «Modifica» di
+    // /ingredients a 375 non venivano contati). Ora: il blocco che contiene il link deve avere altro testo.
+    const inSentence = (a: Element) => {
+      let box: Element | null = a.parentElement;
+      while (box && ['inline', 'contents'].includes(getComputedStyle(box).display)) box = box.parentElement;
+      const all = ((box as HTMLElement | null)?.innerText ?? '').replace(/\s+/g, ' ');
+      const own = ((a as HTMLElement).innerText ?? '').replace(/\s+/g, ' ').trim();
+      return /[\p{L}\p{N}]{2,}/u.test(all.replace(own, ''));
+    };
+    // Sonda: un link isolato deve risultare piccolo, uno dentro una frase no; altrimenti la regola non prova nulla.
+    const targetProbe = { isolatedCaught: false, sentenceExempt: false };
+    const probeBox = document.createElement('div');
+    probeBox.style.cssText = 'position:absolute;left:0;top:0;width:300px;font-size:16px;line-height:20px';
+    probeBox.innerHTML = '<div><a href="#sonda-isolato">sonda-isolato</a></div><p>Una frase con <a href="#sonda-frase">sonda-frase</a> dentro.</p>';
+    if (isTouch) document.body.appendChild(probeBox);
     if (isTouch) {
       document.querySelectorAll('a[href], button, [role="button"], summary, input:not([type="hidden"]), select, textarea, label:has(input[type="checkbox"])').forEach((el) => {
         if (!visible(el) || el.closest('[aria-hidden="true"]')) return;
         const r = el.getBoundingClientRect();
         // Campi visivamente nascosti (input file dietro un'etichetta): non sono bersagli.
         if (r.width <= 2 || r.height <= 2) return;
-        // Link dentro un paragrafo: eccezione WCAG 2.5.8 per i bersagli in linea.
-        if (el.tagName === 'A' && getComputedStyle(el).display === 'inline') return;
+        // Link dentro una frase: eccezione WCAG 2.5.8 per i bersagli in linea (vedi `inSentence`).
+        if (el.tagName === 'A' && getComputedStyle(el).display === 'inline' && inSentence(el)) return;
         if (el.tagName === 'INPUT' && ['checkbox', 'radio'].includes((el as HTMLInputElement).type) && el.closest('label')) return;
         if (r.height < 44 || r.width < 24) {
           smallTargets.push({ text: ((el as HTMLElement).innerText || el.getAttribute('aria-label') || el.tagName).trim().slice(0, 40), w: Math.round(r.width), h: Math.round(r.height) });
         }
       });
+      const iso = smallTargets.findIndex((t) => t.text === 'sonda-isolato');
+      targetProbe.isolatedCaught = iso >= 0;
+      if (iso >= 0) smallTargets.splice(iso, 1);
+      targetProbe.sentenceExempt = !smallTargets.some((t) => t.text === 'sonda-frase');
+      probeBox.remove();
     }
     const overflow = document.documentElement.scrollWidth - window.innerWidth;
     // Fuori bordo anche quando il documento non scorre: <main> ha overflow-y-auto, quindi un
@@ -269,7 +290,7 @@ async function audit(page: Page, touch: boolean) {
       }
       if (worst > 2) clipped.push({ text: (ctl.innerText || '').trim().slice(0, 40), by: Math.round(worst) });
     }
-    return { contrastCheck: { evaluated, skipped: skippedColors.length, skippedSample: [...new Set(skippedColors)].slice(0, 3), probeCaught }, lowContrast, smallText, smallTargets, overflowPx: overflow > 1 ? overflow : 0, offscreen: offscreen.slice(0, 12), offscreenCount: offscreen.length, clipped: clipped.slice(0, 12), clippedCount: clipped.length, height: document.documentElement.scrollHeight };
+    return { contrastCheck: { evaluated, skipped: skippedColors.length, skippedSample: [...new Set(skippedColors)].slice(0, 3), probeCaught }, targetProbe: isTouch ? targetProbe : null, lowContrast, smallText, smallTargets, overflowPx: overflow > 1 ? overflow : 0, offscreen: offscreen.slice(0, 12), offscreenCount: offscreen.length, clipped: clipped.slice(0, 12), clippedCount: clipped.length, height: document.documentElement.scrollHeight };
   }, touch);
 }
 

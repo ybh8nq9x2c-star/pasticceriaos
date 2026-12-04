@@ -97,7 +97,7 @@ function OrdersTable({
                 </td>
               )}
               <td className="px-6 py-4">
-                <Link href={`/orders/${order.id}`} className="font-semibold text-ink hover:text-primary">
+                <Link href={`/orders/${order.id}`} className="inline-flex items-center font-semibold text-ink hover:text-primary coarse:min-h-[44px]">
                   {order.supplierName}
                 </Link>
                 <div className="mt-1">
