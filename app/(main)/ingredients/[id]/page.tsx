@@ -57,8 +57,8 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
         <Link href="/ingredients" className="inline-flex min-h-[44px] items-center text-sm text-ink-muted hover:text-ink transition-colors">
           ← Ingredienti
         </Link>
-        <div className="flex items-center justify-between mt-3">
-          <h1 className="text-3xl font-bold text-ink">{ingredient.name}</h1>
+        <div className="flex items-center justify-between gap-3 mt-3">
+          <h1 className="min-w-0 text-3xl font-bold text-ink [overflow-wrap:anywhere]">{ingredient.name}</h1>
           <Badge variant={ingredient.isActive ? 'success' : 'neutral'}>
             {ingredient.isActive ? 'Attivo' : 'Inattivo'}
           </Badge>

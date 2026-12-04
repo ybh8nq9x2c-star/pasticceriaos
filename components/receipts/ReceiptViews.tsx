@@ -118,14 +118,14 @@ export async function ReceiptsIndexView({
             </Link>
           ))}
         </nav>
-        <form method="get" className="flex items-center gap-2 ml-auto">
+        <form method="get" className="flex min-w-0 max-w-full items-center gap-2 ml-auto">
           <input type="hidden" name="tab" value={tab.key} />
           <label htmlFor="receipt-supplier" className="sr-only">Filtra per fornitore</label>
           <select
             id="receipt-supplier"
             name="supplier"
             defaultValue={searchParams.supplier ?? ''}
-            className="rounded-md border border-border bg-surface-2 px-2.5 min-h-[36px] coarse:min-h-[44px] text-sm text-ink"
+            className="min-w-0 max-w-full rounded-md border border-border bg-surface-2 px-2.5 min-h-[36px] coarse:min-h-[44px] text-sm text-ink"
           >
             <option value="">Tutti i fornitori</option>
             {suppliers.map((s) => (

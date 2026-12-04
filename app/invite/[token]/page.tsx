@@ -91,7 +91,7 @@ export default async function InvitePage(props: { params: Promise<{ token: strin
     const role = preview.role ?? 'viewer';
     return (
       <Shell>
-        <h1 className="text-lg font-bold text-ink">Entra in {preview.organizationName}</h1>
+        <h1 className="text-lg font-bold text-ink [overflow-wrap:anywhere]">Entra in {preview.organizationName}</h1>
         <p className="text-sm text-ink" data-testid="invite-status">
           Sei stato invitato come <strong>{ROLE_LABELS[role] ?? role}</strong>, con l&apos;account <strong>{user.email}</strong>.
         </p>

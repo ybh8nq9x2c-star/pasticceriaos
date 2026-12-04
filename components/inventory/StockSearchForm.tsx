@@ -47,7 +47,7 @@ export function StockSearchForm({
         </div>
         <button
           type="submit"
-          className="inline-flex items-center justify-center h-11 shrink-0 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors"
+          className="inline-flex items-center justify-center h-11 shrink-0 rounded-lg border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
         >
           Cerca
         </button>

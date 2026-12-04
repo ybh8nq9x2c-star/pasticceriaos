@@ -144,7 +144,15 @@ export function CounterCloseForm({
     const fd = new FormData();
     fd.set('lines', JSON.stringify(built.lines));
     startTransition(async () => {
-      const res: CloseCounterState = await closeCounterAction(fd);
+      let res: CloseCounterState;
+      try {
+        res = await closeCounterAction(fd);
+      } catch {
+        // Nessuna risposta (rete giù, server irraggiungibile): il modulo resta con i conteggi, non la pagina
+        // d'errore generica. Non si sa se la chiusura è arrivata: si dice così, e come verificarlo.
+        setError('Nessuna risposta dal server: la chiusura potrebbe non essere stata registrata. I conteggi restano qui; controlla il Banco prima di riprovare.');
+        return;
+      }
       if (res.status === 'error') {
         setError(res.error);
         return;

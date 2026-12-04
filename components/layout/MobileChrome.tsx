@@ -27,6 +27,7 @@ import {
   isActivePath, activeNavItem, type NavItem, type NavSection,
 } from './navConfig';
 import { cn } from '@/lib/utils';
+import { useDialogFocus } from '@/components/ui/useDialogFocus';
 
 interface MobileChromeProps {
   variant: 'customer' | 'supplier';
@@ -43,6 +44,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
 
   const sections: NavSection[] = variant === 'customer' ? CUSTOMER_MOBILE_MENU : SUPPLIER_NAV;
   const context = variant === 'customer' ? CUSTOMER_CONTEXT_NAV : SUPPLIER_NAV;
@@ -52,6 +54,9 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
 
   // Chiudi il drawer al cambio rotta (dopo un tap di navigazione).
   useEffect(() => { setOpen(false); }, [pathname]);
+
+  // Tab resta nel menu; alla chiusura il fuoco torna ad «Altro». Prima dell'effetto sotto (fuoco iniziale).
+  useDialogFocus(drawerRef, open);
 
   // Esc chiude; scroll body bloccato; focus iniziale sul bottone di chiusura.
   useEffect(() => {
@@ -101,6 +106,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
             className="absolute inset-0 bg-black/40"
           />
           <nav
+            ref={drawerRef}
             id="mobile-drawer"
             aria-label={variant === 'customer' ? 'Menu di servizio' : 'Menu completo'}
             className="absolute inset-x-0 bottom-0 max-h-[85dvh] flex flex-col rounded-t-xl bg-surface border-t border-border shadow-lg pb-safe"

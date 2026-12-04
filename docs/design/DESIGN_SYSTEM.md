@@ -72,7 +72,7 @@ Pagine operative (`.f0b-page`, ora anche dettaglio documento e ricevimento): `te
 
 | Componente | Regola |
 |---|---|
-| `Button` primary | pieno antracite, testo bianco; **al massimo uno per modulo o riquadro** (l'azione che chiude quel modulo). Nelle code (CauseQueue «Eccezioni, per causa», «Cose da fare oggi») **al massimo uno per coda**: pieno la prima voce, le altre contornate; su Oggi, se c'è il blocco «piano fermo»/«Prepara il piano», il pieno è solo quello. Da confermare mostra due code, quindi due pieni |
+| `Button` primary | pieno antracite, testo bianco; **al massimo uno per modulo o riquadro** (l'azione che chiude quel modulo). Nelle code (CauseQueue «Eccezioni, per causa», «Cose da fare oggi») **al massimo uno per coda**: pieno la prima voce, le altre contornate; su Oggi, se c'è il blocco «piano fermo»/«Prepara il piano», il pieno è solo quello. Da confermare mostra due code, quindi due pieni. **Elenchi di card ripetute** (ordini al telefono): l'azione di ogni card è contornata; il pieno resta all'azione della pagina. **Ricerca e moduli accessori** di una pagina elenco («Cerca», «Collega» con chiave): contornati |
 | `Button` secondary | contorno `border`, testo `ink` |
 | `Button` ghost | testo `ink-muted`, hover `surface-offset` |
 | `Button` danger | pieno `danger` solo per l'effetto distruttivo confermato |

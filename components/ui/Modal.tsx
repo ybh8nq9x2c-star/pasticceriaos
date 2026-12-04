@@ -1,6 +1,7 @@
 // =============================================================================
 // <Modal> — dialog centrato (≥640px) / full bottom sheet (mobile).
-// Esc per chiudere, click sull'overlay, scroll-lock, ruolo dialog.
+// Esc per chiudere, click sull'overlay, scroll-lock, ruolo dialog; Tab resta dentro e alla chiusura
+// il fuoco torna al comando che l'ha aperto (useDialogFocus).
 // =============================================================================
 
 'use client';
@@ -8,6 +9,7 @@
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useDialogFocus } from './useDialogFocus';
 
 export function Modal({
   open,
@@ -25,6 +27,9 @@ export function Modal({
   size?: 'sm' | 'md' | 'lg';
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // Prima dell'effetto che mette il fuoco nel pannello: deve ricordare chi aveva il fuoco all'apertura.
+  useDialogFocus(dialogRef, open);
 
   useEffect(() => {
     if (!open) return;
@@ -48,6 +53,7 @@ export function Modal({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center"
       role="dialog"
       aria-modal="true"

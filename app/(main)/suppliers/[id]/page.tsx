@@ -37,7 +37,7 @@ export default async function SupplierDetailPage(props: { params: Promise<{ id: 
           ← Fornitori
         </Link>
         <div className="flex items-center justify-between gap-3 mt-3">
-          <h1 className="text-3xl font-bold text-ink">{supplier.name}</h1>
+          <h1 className="min-w-0 text-3xl font-bold text-ink [overflow-wrap:anywhere]">{supplier.name}</h1>
           {supplier.isActive && <Badge variant="success">Attivo</Badge>}
         </div>
       </div>

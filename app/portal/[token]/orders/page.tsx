@@ -41,7 +41,7 @@ export default async function PortalOrdersPage(props: { params: Promise<{ token:
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-ink">Ciao, {ctx.supplierName}</h1>
+        <h1 className="text-2xl font-bold text-ink [overflow-wrap:anywhere]">Ciao, {ctx.supplierName}</h1>
         <p className="text-sm text-ink-muted mt-0.5">
           {pending.length > 0
             ? `${pending.length} ${pending.length === 1 ? 'ordine attende' : 'ordini attendono'} la tua conferma`

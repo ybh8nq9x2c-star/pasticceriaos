@@ -90,7 +90,7 @@ export function OrdersMobileList({
                   {/* Checkbox selezione: SOLO bozze (le uniche inviabili). Fuori dal
                       Link per non collidere col tap sulla testata. */}
                   {isDraft && (
-                    <label className="flex shrink-0 items-center pl-4 pr-1 active:bg-surface-offset">
+                    <label className="flex shrink-0 items-center pl-4 pr-3 active:bg-surface-offset">
                       <input
                         type="checkbox"
                         checked={checked}
@@ -120,10 +120,11 @@ export function OrdersMobileList({
                         <SupplierChannelBadge channel={orderChannel(o.marketplaceOrderId)} />
                       </div>
                     </Link>
-                    {/* UNA primary action per card */}
+                    {/* UNA azione per card, a contorno: in un elenco di card ripetute il pieno resta all'azione
+                        della pagina («Nuovo ordine»), altrimenti sei blocchi pieni uguali non dicono più cosa conta. */}
                     <div className="px-4 pb-3.5 pt-1">
                       {receivable ? (
-                        <Button fullWidth size="lg" onClick={() => setReceiveOrder(o)}>
+                        <Button fullWidth size="lg" variant="secondary" onClick={() => setReceiveOrder(o)}>
                           {o.status === 'partial' ? 'Ricevi il resto' : 'Ricevuto'}
                         </Button>
                       ) : (
