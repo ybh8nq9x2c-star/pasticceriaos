@@ -63,7 +63,7 @@ export function PosStatusCard({ health }: { health: PosHealth }) {
         <Link
           href={cta.href}
           data-testid="pos-status-cta"
-          className="inline-flex items-center justify-center min-h-[44px] rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors"
         >
           {cta.label}
         </Link>

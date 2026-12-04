@@ -162,7 +162,7 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
         <form action={withItems(saveAction)} className="sm:flex-1">
           <SubmitButton
             pendingLabel="Salvataggio…"
-            className="w-full py-3 rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
           >
             Salva settimana tipo
           </SubmitButton>
@@ -171,7 +171,7 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
           <SubmitButton
             disabled={total === 0}
             pendingLabel="Applico…"
-            className="w-full py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors"
           >
             Applica alla settimana
           </SubmitButton>

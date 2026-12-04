@@ -50,7 +50,7 @@ function SubmitButton({ disabled }: { disabled: boolean }) {
       type="submit"
       disabled={disabled || pending}
       data-testid="produced-submit"
-      className="w-full py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 inline-flex items-center justify-center gap-2 transition-colors"
+      className="min-h-[44px] w-full py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 inline-flex items-center justify-center gap-2 transition-colors"
     >
       <ArrowDownToLine size={16} aria-hidden="true" />
       {pending ? 'Registrazione…' : 'Registra produzione e aggiorna magazzino'}

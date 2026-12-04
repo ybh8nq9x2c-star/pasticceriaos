@@ -94,7 +94,7 @@ export function HelpLauncher({ className }: { className?: string }) {
             <div className="px-4 py-3 border-t border-divider shrink-0">
               <Link
                 href={article ? `/help/${slugForArticle(article.id)}` : '/help'}
-                className="flex items-center justify-center gap-2 min-h-[44px] rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
+                className="flex items-center justify-center gap-2 min-h-[44px] rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
               >
                 <BookOpen size={16} aria-hidden="true" />
                 {article ? 'Apri la guida completa' : 'Vai alla guida'}

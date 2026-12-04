@@ -58,7 +58,7 @@ export default async function OrdersPage(props: { searchParams: Promise<{ stato?
         action={
           <Link
             href="/orders/new"
-            className="px-4 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
           >
             + Nuovo ordine
           </Link>
@@ -76,8 +76,8 @@ export default async function OrdersPage(props: { searchParams: Promise<{ stato?
               <input type="search" name="q" defaultValue={q} maxLength={80} placeholder="Es. Molino"
                 className="mt-1 block h-11 w-full rounded-xl border border-border bg-surface-2 px-3 text-sm text-ink" />
             </label>
-            <button type="submit" className="h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">Cerca</button>
-            {q && <Link href={hrefFor(state?.key ?? null).replace(/[?&]q=[^&]*/u, '').replace(/\?$/u, '') || '/orders'} className="h-11 inline-flex items-center rounded-xl border border-border px-3 text-sm font-semibold text-ink hover:bg-surface-offset">Azzera</Link>}
+            <button type="submit" className="inline-flex items-center justify-center h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">Cerca</button>
+            {q && <Link href={hrefFor(state?.key ?? null).replace(/[?&]q=[^&]*/u, '').replace(/\?$/u, '') || '/orders'} className="h-11 inline-flex items-center rounded-lg border border-border px-3 text-sm font-semibold text-ink hover:bg-surface-offset">Azzera</Link>}
           </form>
           <nav aria-label="Filtra per stato" className="flex flex-wrap gap-2" data-testid="orders-status-filter">
             {[{ key: null as string | null, label: `Tutti (${allOrders.length})` }, ...STATES.map((s) => ({ key: s.key as string | null, label: `${s.label} (${allOrders.filter((o) => s.statuses.includes(o.status)).length})` }))].map((f) => (

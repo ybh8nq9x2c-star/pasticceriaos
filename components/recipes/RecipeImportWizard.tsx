@@ -1198,10 +1198,10 @@ function DoneStep({ summary }: { summary: ImportSummary }) {
         </div>
       )}
       <div className="flex gap-2 justify-center">
-        <Link href="/recipes" className="px-4 py-2.5 rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover">
+        <Link href="/recipes" className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover">
           Vai alle ricette
         </Link>
-        <Link href="/recipes/import" className="px-4 py-2.5 rounded-xl border border-border text-ink text-sm font-semibold hover:bg-surface-offset">
+        <Link href="/recipes/import" className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg border border-border text-ink text-sm font-semibold hover:bg-surface-offset">
           Importa altre
         </Link>
       </div>

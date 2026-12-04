@@ -155,7 +155,7 @@ export function OrderComposer({
         style={{ bottom: 'calc(56px + env(safe-area-inset-bottom))' }}
       >
         <span className="text-sm shrink-0">Totale: <strong className="font-mono">{total.toFixed(2)} €</strong></span>
-        <button type="submit" className="flex-1 sm:flex-none px-5 py-3 rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover min-h-[48px]">
+        <button type="submit" className="inline-flex items-center justify-center flex-1 sm:flex-none px-5 py-3 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover min-h-[48px]">
           Invia ordine
         </button>
       </div>

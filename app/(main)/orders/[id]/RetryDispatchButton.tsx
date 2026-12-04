@@ -32,7 +32,7 @@ export function RetryDispatchButton({ orderId }: { orderId: string }) {
         type="button"
         onClick={retry}
         disabled={pending}
-        className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover disabled:opacity-60"
+        className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover disabled:opacity-60"
       >
         <RefreshCw size={15} className={cn(pending && 'animate-spin')} aria-hidden="true" />
         {pending ? 'Invio in corso…' : 'Riprova invio'}

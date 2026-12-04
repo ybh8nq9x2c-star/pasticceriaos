@@ -46,7 +46,7 @@ export function BulkDraftOrdersButton() {
       <form action={formAction}>
         <SubmitButton
           pendingLabel="Creo le bozze…"
-          className="flex items-center justify-center gap-2 h-12 w-full rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover transition-colors"
+          className="flex items-center justify-center gap-2 h-12 w-full rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover transition-colors"
         >
           Prepara le bozze per fornitore
         </SubmitButton>

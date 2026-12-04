@@ -46,7 +46,7 @@ export function PosConfigForm({
       {state.status === 'success' && <p role="status" className="text-sm text-success-strong">{state.message}</p>}
       <SubmitButton
         pendingLabel="Salvataggio…"
-        className="min-h-[44px] rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover"
+        className="inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover"
       >
         Salva collegamento
       </SubmitButton>

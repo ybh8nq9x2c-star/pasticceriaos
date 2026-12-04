@@ -19,7 +19,7 @@ import { getInventoryStockFull, getTodayFinishedGoodsTheoreticalSummary } from '
 
 export const metadata: Metadata = { title: 'Magazzino' };
 
-const primaryAction = 'inline-flex min-h-[44px] items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover';
+const primaryAction = 'inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover';
 const stateTone: Record<StockRowState, string> = {
   to_verify: 'text-warning-strong',
   to_do: 'text-todo',
@@ -96,7 +96,7 @@ function StockRow({
         {reason && <span className="text-ink-muted"> · {reason}</span>}
       </p>
       <Link href={action.href} data-testid="inventory-row-action"
-        className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-border px-3 py-1.5 text-center text-sm font-semibold text-primary hover:bg-surface-offset">
+        className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border px-3 py-1.5 text-center text-sm font-semibold text-primary hover:bg-surface-offset">
         {action.label}
       </Link>
     </li>
@@ -121,7 +121,7 @@ function ExpectedQuantity({ expected, unit }: { expected: ExpectedStock | null; 
 }
 
 const rowList = 'divide-y divide-divider rounded-xl border border-border bg-surface-2';
-const disclosureSummary = 'min-h-[44px] rounded-xl border border-border bg-surface-2 px-4 py-2.5 text-sm font-semibold text-primary hover:bg-surface-offset';
+const disclosureSummary = 'inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg border border-border bg-surface-2 px-4 py-2.5 text-sm font-semibold text-primary hover:bg-surface-offset';
 
 async function MaterieInventory({ showAll }: { showAll: boolean }) {
   const { values, reads } = await settleSources(

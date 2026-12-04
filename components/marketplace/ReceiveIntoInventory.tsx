@@ -61,7 +61,7 @@ export function ReceiveIntoInventory({
         <input type="hidden" name="orderId" value={orderId} />
         <SubmitButton
           pendingLabel="Registrazione…"
-          className="w-full py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
         >
           📦 Registra carico a magazzino
         </SubmitButton>

@@ -24,7 +24,7 @@ export function KeyManager({ keys }: { keys: ConnectionKeyView[] }) {
         <div className="flex flex-col sm:flex-row gap-2">
           <input name="label" placeholder="Etichetta (es. Bar Centrale)"
             className="flex-1 rounded-xl border border-border px-3 py-2.5 text-base sm:text-sm min-h-[44px]" />
-          <button type="submit" className="px-4 py-2.5 rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover min-h-[44px]">
+          <button type="submit" className="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover min-h-[44px]">
             Genera
           </button>
         </div>

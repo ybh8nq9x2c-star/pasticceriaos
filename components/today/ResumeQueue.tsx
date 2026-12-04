@@ -93,7 +93,7 @@ export function ResumeQueue({
                   {isReceipt && (
                     <Link
                       href={it.href}
-                      className="flex min-h-[48px] items-center rounded-xl border border-border px-4 text-sm font-semibold text-ink hover:bg-surface-offset"
+                      className="flex min-h-[48px] items-center rounded-lg border border-border px-4 text-sm font-semibold text-ink hover:bg-surface-offset"
                     >
                       Dettaglio
                     </Link>
@@ -119,7 +119,7 @@ export function ResumeQueue({
             </div>
             <Link
               href={d.href}
-              className="inline-flex min-h-[44px] items-center rounded-xl border border-border px-4 text-sm font-semibold text-ink hover:bg-surface-offset"
+              className="inline-flex min-h-[44px] items-center rounded-lg border border-border px-4 text-sm font-semibold text-ink hover:bg-surface-offset"
             >
               Riprendi
             </Link>

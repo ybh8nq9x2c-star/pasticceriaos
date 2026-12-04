@@ -13,7 +13,7 @@ export function MarkAllReadButton() {
       <button
         type="submit"
         disabled={pending}
-        className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset disabled:opacity-60 whitespace-nowrap"
+        className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset disabled:opacity-60 whitespace-nowrap"
       >
         <CheckCheck size={16} aria-hidden="true" />
         {pending ? 'Un attimo…' : 'Segna tutto come letto'}

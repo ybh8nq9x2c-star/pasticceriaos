@@ -22,7 +22,7 @@ function SubmitButton() {
       type="submit"
       disabled={pending}
       aria-busy={pending || undefined}
-      className="w-full py-3 bg-primary hover:bg-primary-hover text-primary-fg rounded-xl font-semibold text-sm transition-all disabled:opacity-60"
+      className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 bg-primary hover:bg-primary-hover text-primary-fg rounded-lg font-semibold text-sm transition-all disabled:opacity-60"
     >
       {pending ? 'Accesso in corso…' : 'Accedi'}
     </button>

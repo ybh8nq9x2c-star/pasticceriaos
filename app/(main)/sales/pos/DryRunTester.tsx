@@ -68,7 +68,7 @@ export function DryRunTester({ provider = 'mipos' }: { provider?: string }) {
           type="button"
           onClick={run}
           disabled={busy}
-          className="min-h-[44px] rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60"
         >
           {busy ? 'Verifica…' : payload.trim() ? 'Prova questo scontrino' : 'Prova con l’esempio'}
         </button>

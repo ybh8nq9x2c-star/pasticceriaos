@@ -154,7 +154,7 @@ export default async function ProductionDetailPage({
               <StickyActionBar fixedOnMobile className="lg:w-fit">
                 <CompleteProductionButton planId={plan.id} recipeCount={plan.items.length} totalPortions={totalPortions}
                   ingredientCount={requirements?.length ?? null} shortageCount={shortage.length} preflight={preflight}
-                  className="min-h-[44px] w-full rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover" />
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover" />
               </StickyActionBar>
               <form action={handleCancel}>
                 <SubmitButton pendingLabel="Annullamento…"

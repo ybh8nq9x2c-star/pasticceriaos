@@ -91,14 +91,14 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
         <div className="flex flex-col sm:flex-row gap-2 shrink-0">
           <a
             href={exportHref(filter)}
-            className="px-4 py-2.5 bg-surface-2 text-ink border border-border rounded-xl text-sm font-semibold hover:bg-surface-offset transition-colors text-center"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-surface-2 text-ink border border-border rounded-lg text-sm font-semibold hover:bg-surface-offset transition-colors text-center"
             data-testid="movements-export"
           >
             Scarica CSV
           </a>
           <Link
             href="/inventory/movement"
-            className="px-4 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors text-center"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors text-center"
           >
             + Registra movimento
           </Link>
@@ -126,13 +126,13 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
           <input type="date" name="al" defaultValue={filter.al ?? ''} className="mt-1 block h-11 w-full rounded-xl border border-border bg-surface-2 px-3 text-sm text-ink" />
         </label>
         <div className="col-span-2 sm:col-span-1 flex gap-2">
-          <button type="submit" className="h-11 flex-1 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">
+          <button type="submit" className="inline-flex items-center justify-center h-11 flex-1 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">
             Filtra
           </button>
           {filtered && (
             <Link
               href={ingredientId ? `/inventory/movements?ingredient=${ingredientId}` : '/inventory/movements'}
-              className="h-11 inline-flex items-center rounded-xl border border-border px-3 text-sm font-semibold text-ink hover:bg-surface-offset"
+              className="h-11 inline-flex items-center rounded-lg border border-border px-3 text-sm font-semibold text-ink hover:bg-surface-offset"
             >
               Azzera
             </Link>

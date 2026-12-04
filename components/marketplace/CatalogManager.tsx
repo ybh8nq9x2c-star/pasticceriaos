@@ -68,7 +68,7 @@ export function CatalogManager({ items }: { items: CatalogItem[] }) {
         <div><label htmlFor="catalog-unit" className="block text-xs text-ink-muted mb-1">Unità *</label>
           <select id="catalog-unit" name="unit" required className={`${field} w-full`}>{UNITS.map((u) => <option key={u} value={u}>{u}</option>)}</select></div>
         <div><label htmlFor="catalog-unitPrice" className="block text-xs text-ink-muted mb-1">Prezzo per unità (€)</label><input id="catalog-unitPrice" name="unitPrice" inputMode="decimal" placeholder="1,20" className={`${field} w-full`} /></div>
-        <button type="submit" className="px-4 py-2.5 rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover min-h-[44px]">Aggiungi</button>
+        <button type="submit" className="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover min-h-[44px]">Aggiungi</button>
         {addState.status === 'error' && <p className="col-span-full text-sm text-danger">{addState.error}</p>}
       </form>
 

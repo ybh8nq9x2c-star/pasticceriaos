@@ -234,7 +234,7 @@ export function IngredientsManager({
           type="button"
           disabled={!supplierId || pending}
           onClick={assign}
-          className="shrink-0 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60 transition-colors"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] shrink-0 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60 transition-colors"
         >
           {pending ? '…' : `${verb} (${sel.count})`}
         </button>

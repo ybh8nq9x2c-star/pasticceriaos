@@ -56,7 +56,7 @@ export function PortalLinkPanel({ supplierId }: { supplierId: string }) {
           <div className="flex gap-2">
             <button
               onClick={handleCopy}
-              className="flex-1 min-h-[44px] bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover"
+              className="inline-flex items-center justify-center flex-1 min-h-[44px] bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover"
             >
               {copied ? '✓ Copiato' : 'Copia link'}
             </button>
@@ -64,7 +64,7 @@ export function PortalLinkPanel({ supplierId }: { supplierId: string }) {
               href={url}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[44px] px-4 inline-flex items-center border border-border rounded-xl text-sm font-semibold text-ink hover:bg-surface-offset"
+              className="min-h-[44px] px-4 inline-flex items-center border border-border rounded-lg text-sm font-semibold text-ink hover:bg-surface-offset"
             >
               Apri ↗
             </a>
@@ -77,7 +77,7 @@ export function PortalLinkPanel({ supplierId }: { supplierId: string }) {
         <button
           onClick={handleGenerate}
           disabled={pending}
-          className="w-full min-h-[44px] bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-60"
+          className="inline-flex items-center justify-center w-full min-h-[44px] bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover disabled:opacity-60"
         >
           {pending ? 'Generazione…' : '🔗 Genera link portale'}
         </button>

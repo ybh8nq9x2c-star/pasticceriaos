@@ -81,19 +81,19 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
               href={producedHref()}
               scroll={false}
               data-testid="produced-open"
-              className="px-4 py-2.5 bg-surface-2 text-ink border border-border rounded-xl text-sm font-semibold hover:bg-surface-offset transition-colors text-center whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-surface-2 text-ink border border-border rounded-lg text-sm font-semibold hover:bg-surface-offset transition-colors text-center whitespace-nowrap"
             >
               Registra produzione fatta
             </Link>
             <Link
               href="/production/template"
-              className="px-4 py-2.5 bg-surface-2 text-ink border border-border rounded-xl text-sm font-semibold hover:bg-surface-offset transition-colors text-center whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-surface-2 text-ink border border-border rounded-lg text-sm font-semibold hover:bg-surface-offset transition-colors text-center whitespace-nowrap"
             >
               Settimana tipo
             </Link>
             <Link
               href="/production/new"
-              className="px-4 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors text-center whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors text-center whitespace-nowrap"
             >
               + Nuovo piano
             </Link>

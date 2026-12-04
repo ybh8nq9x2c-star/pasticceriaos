@@ -330,12 +330,12 @@ export function RecordSaleForm({
         {/* CTA sempre visibile su mobile (sopra la tab bar), statica su desktop */}
         <StickyActionBar>
           <div className="flex gap-3">
-            <Link href="/analytics#vendite" className="flex-1 h-12 flex items-center justify-center rounded-xl border border-border text-sm font-semibold text-ink bg-surface-2 hover:bg-surface-offset">
+            <Link href="/analytics#vendite" className="flex-1 h-12 flex items-center justify-center rounded-lg border border-border text-sm font-semibold text-ink bg-surface-2 hover:bg-surface-offset">
               Annulla
             </Link>
             <SubmitButton
               pendingLabel="Registrazione…"
-              className="flex-[2] h-12 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+              className="inline-flex items-center justify-center flex-[2] h-12 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
             >
               Registra vendita
             </SubmitButton>

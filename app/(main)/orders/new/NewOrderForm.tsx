@@ -408,7 +408,7 @@ export function NewOrderForm({
             </p>
             <Link
               href={`/marketplace/orders/new?connection=${connectedSupplier.connectionId}`}
-              className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors sm:w-auto"
+              className="min-h-[44px] mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors sm:w-auto"
             >
               Crea ordine condiviso <ArrowRight size={16} aria-hidden="true" />
             </Link>
@@ -491,13 +491,13 @@ export function NewOrderForm({
             <button
               type="button"
               onClick={() => setReviewing(false)}
-              className="flex-1 py-3 text-center rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 text-center rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset"
             >
               ← Torna a modificare
             </button>
             <SubmitButton
               pendingLabel="Creazione…"
-              className="flex-1 py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
             >
               Crea bozza
             </SubmitButton>
@@ -506,14 +506,14 @@ export function NewOrderForm({
           <div className="flex gap-3">
             <Link
               href="/orders"
-              className="flex-1 py-3 text-center rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 text-center rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset"
             >
               Annulla
             </Link>
             <button
               type="button"
               onClick={goToReview}
-              className="flex-1 py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
             >
               Rivedi ordine
             </button>

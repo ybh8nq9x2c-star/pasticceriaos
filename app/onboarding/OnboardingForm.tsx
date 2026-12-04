@@ -277,7 +277,7 @@ export function OnboardingForm({ pendingInvitePath }: { pendingInvitePath: strin
 
             <SubmitButton
               pendingLabel="Creazione in corso…"
-              className="w-full py-3 bg-primary hover:bg-primary-hover text-primary-fg rounded-xl font-semibold text-sm transition-colors mt-2"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 bg-primary hover:bg-primary-hover text-primary-fg rounded-lg font-semibold text-sm transition-colors mt-2"
             >
               {copy.cta}
             </SubmitButton>

@@ -24,10 +24,10 @@ export default async function UnauthorizedPage(props: PageProps) {
           </p>
         </div>
         <div className="flex flex-col gap-2">
-          <Link href="/" className="block w-full py-3 rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover">
+          <Link href="/" className="min-h-[44px] block w-full py-3 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover">
             Vai al mio workspace
           </Link>
-          <Link href="/login" className="block w-full py-3 rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset">
+          <Link href="/login" className="min-h-[44px] block w-full py-3 rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset">
             Accedi con un altro account
           </Link>
         </div>

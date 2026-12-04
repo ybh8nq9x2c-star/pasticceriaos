@@ -108,13 +108,13 @@ export function SupplierEditForm({ supplier }: { supplier: Supplier }) {
         <div className="flex gap-3">
           <Link
             href="/suppliers"
-            className="flex-1 py-3 text-center rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 text-center rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
           >
             Annulla
           </Link>
           <SubmitButton
             pendingLabel="Salvataggio…"
-            className="flex-1 py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
           >
             Salva modifiche
           </SubmitButton>
@@ -140,14 +140,14 @@ export function SupplierEditForm({ supplier }: { supplier: Supplier }) {
               <button
                 type="button"
                 onClick={() => setConfirming(false)}
-                className="px-4 py-2 text-sm font-semibold text-ink border border-border rounded-xl hover:bg-surface-offset transition-colors"
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 text-sm font-semibold text-ink border border-border rounded-lg hover:bg-surface-offset transition-colors"
               >
                 Annulla
               </button>
               <button
                 type="button"
                 onClick={handleDeactivate}
-                className="px-4 py-2 text-sm font-semibold text-danger-fg bg-danger rounded-xl hover:bg-danger-hover transition-colors"
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 text-sm font-semibold text-danger-fg bg-danger rounded-lg hover:bg-danger-hover transition-colors"
               >
                 Conferma disattivazione
               </button>

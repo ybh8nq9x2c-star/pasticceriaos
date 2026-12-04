@@ -27,7 +27,7 @@ const ROLE_NOTES: Record<string, string> = {
   baker: 'Potrai consultare i dati della pasticceria e registrare le operazioni di ogni giorno, dal sito e dal tuo canale.',
   viewer: 'Potrai consultare i dati della pasticceria. Non potrai registrare né modificare nulla.',
 };
-const buttonClass = 'inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors';
+const buttonClass = 'inline-flex min-h-[44px] items-center justify-center rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors';
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (

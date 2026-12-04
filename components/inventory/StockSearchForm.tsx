@@ -47,7 +47,7 @@ export function StockSearchForm({
         </div>
         <button
           type="submit"
-          className="h-11 shrink-0 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors"
+          className="inline-flex items-center justify-center h-11 shrink-0 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors"
         >
           Cerca
         </button>
@@ -55,7 +55,7 @@ export function StockSearchForm({
       {showPickupsLink && (
         <Link
           href="/inventory/ritiri"
-          className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
+          className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
         >
           <CalendarDays className="size-4" aria-hidden="true" /> Ritiri per giorno
         </Link>

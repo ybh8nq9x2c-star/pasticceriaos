@@ -122,13 +122,13 @@ function IngredientCard({ a, now, highlightLot }: { a: IngredientAnswer; now: Da
       <div className="flex flex-wrap gap-2">
         <Link
           href={`/inventory/movements?ingredient=${a.id}`}
-          className="inline-flex h-11 items-center rounded-xl border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset"
+          className="inline-flex h-11 items-center rounded-lg border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset"
         >
           Perché questo numero · Movimenti di {a.name} →
         </Link>
         <Link
           href={`/ingredients/${a.id}#rettifica`}
-          className="inline-flex h-11 items-center rounded-xl border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset"
+          className="inline-flex h-11 items-center rounded-lg border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset"
         >
           {a.answer.state === 'not_initialized' ? 'Fai il carico iniziale' : 'Conta adesso'}
         </Link>

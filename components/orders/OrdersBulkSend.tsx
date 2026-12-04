@@ -74,7 +74,7 @@ export function OrdersBulkSend({
         <button
           type="button"
           onClick={() => setConfirmOpen(true)}
-          className="ml-auto inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors"
+          className="min-h-[44px] ml-auto inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors"
         >
           <Send size={15} aria-hidden="true" /> Invia selezionate
         </button>
@@ -91,7 +91,7 @@ export function OrdersBulkSend({
               type="button"
               onClick={() => setConfirmOpen(false)}
               disabled={pending}
-              className="px-4 py-2.5 rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset disabled:opacity-60"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset disabled:opacity-60"
             >
               Annulla
             </button>
@@ -99,7 +99,7 @@ export function OrdersBulkSend({
               type="button"
               onClick={confirmSend}
               disabled={pending}
-              className="px-4 py-2.5 rounded-xl bg-primary text-sm font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg bg-primary text-sm font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60"
             >
               {pending ? 'Invio…' : `Invia ${n} ordin${n === 1 ? 'e' : 'i'}`}
             </button>
@@ -130,7 +130,7 @@ export function OrdersBulkSend({
           <button
             type="button"
             onClick={closeResult}
-            className="px-4 py-2.5 rounded-xl bg-primary text-sm font-semibold text-primary-fg hover:bg-primary-hover"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg bg-primary text-sm font-semibold text-primary-fg hover:bg-primary-hover"
           >
             Chiudi
           </button>

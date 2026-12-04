@@ -217,7 +217,7 @@ export function StockAdjustPanel({
                       type="button"
                       disabled={!willChange || pending}
                       onClick={() => setConfirmOpen(true)}
-                      className="flex-1 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors"
+                      className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors"
                     >
                       {pending ? 'Registro…' : 'Registra'}
                     </button>
@@ -261,7 +261,7 @@ export function StockAdjustPanel({
                     type="button"
                     disabled={!willChange || pending}
                     onClick={() => setConfirmOpen(true)}
-                    className="flex-1 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors"
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors"
                   >
                     {pending ? 'Allineo…' : 'Allinea'}
                   </button>

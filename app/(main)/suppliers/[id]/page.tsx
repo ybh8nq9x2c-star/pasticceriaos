@@ -60,7 +60,7 @@ export default async function SupplierDetailPage(props: { params: Promise<{ id: 
           {isConnected && (
             <Link
               href={`/marketplace/orders/new?connection=${supplier.connectionId}`}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors"
+              className="min-h-[44px] inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors"
             >
               Ordina internamente <ArrowRight size={16} aria-hidden="true" />
             </Link>

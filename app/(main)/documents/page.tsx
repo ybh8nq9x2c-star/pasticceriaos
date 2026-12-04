@@ -72,7 +72,7 @@ export default async function DocumentsPage(
         action={
           <Link
             href="/documents/new"
-            className="px-4 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
           >
             + Registra documento
           </Link>
@@ -101,9 +101,9 @@ export default async function DocumentsPage(
             {TYPES.map((t) => <option key={t} value={t}>{DOCUMENT_TYPE_LABELS[t]}</option>)}
           </select>
         </label>
-        <button type="submit" className="h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">Cerca</button>
+        <button type="submit" className="inline-flex items-center justify-center h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">Cerca</button>
         {(q || type) && (
-          <Link href={filter ? `/documents?stato=${filter}` : '/documents'} className="h-11 inline-flex items-center rounded-xl border border-border px-3 text-sm font-semibold text-ink hover:bg-surface-offset">
+          <Link href={filter ? `/documents?stato=${filter}` : '/documents'} className="h-11 inline-flex items-center rounded-lg border border-border px-3 text-sm font-semibold text-ink hover:bg-surface-offset">
             Azzera
           </Link>
         )}

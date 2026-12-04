@@ -46,7 +46,7 @@ export function SupplierDocumentUpload({ orderId }: { orderId: string }) {
         <input name="notes" type="text" maxLength={500} placeholder="Note (opz.)" className={fieldClass} />
         <SubmitButton
           pendingLabel="Invio…"
-          className="w-full py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
         >
           Aggiungi riferimenti
         </SubmitButton>

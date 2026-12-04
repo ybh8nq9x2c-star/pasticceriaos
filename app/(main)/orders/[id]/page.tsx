@@ -43,8 +43,8 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
   cancelled: 'Annullato',
 };
 
-const primaryAction = 'inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-primary px-4 py-2 text-center text-sm font-semibold text-primary-fg hover:bg-primary-hover';
-const secondaryAction = 'inline-flex min-h-[44px] items-center justify-center rounded-xl border border-border px-4 py-2 text-center text-sm font-semibold text-ink hover:bg-surface-offset';
+const primaryAction = 'inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-primary px-4 py-2 text-center text-sm font-semibold text-primary-fg hover:bg-primary-hover';
+const secondaryAction = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border px-4 py-2 text-center text-sm font-semibold text-ink hover:bg-surface-offset';
 const dateLabel = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString('it-IT', {
   day: '2-digit', month: 'long', year: 'numeric',
 });

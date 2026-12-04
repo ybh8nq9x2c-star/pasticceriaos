@@ -123,7 +123,7 @@ export function PriceListEditor({
                 setNewPrice('');
               }
             }}
-            className="min-h-[44px] px-5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover disabled:opacity-50"
           >
             Aggiungi
           </button>
@@ -212,7 +212,7 @@ export function PriceListEditor({
       <button
         onClick={handleImport}
         disabled={isPending}
-        className="w-full min-h-[48px] border border-border text-ink rounded-xl text-sm font-semibold hover:bg-surface-offset disabled:opacity-60 transition-colors"
+        className="inline-flex items-center justify-center w-full min-h-[48px] border border-border text-ink rounded-lg text-sm font-semibold hover:bg-surface-offset disabled:opacity-60 transition-colors"
       >
         {isPending ? 'Operazione in corso…' : '⬇️ Importa prezzi dall\'ultimo ordine ricevuto'}
       </button>

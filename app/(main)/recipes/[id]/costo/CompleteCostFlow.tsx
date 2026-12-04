@@ -418,14 +418,14 @@ function ResultStep({
       <div className="flex flex-col gap-2 sm:flex-row">
         <Link
           href={`/recipes/${recipeId}`}
-          className="flex-1 inline-flex items-center justify-center min-h-[44px] rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover"
+          className="flex-1 inline-flex items-center justify-center min-h-[44px] rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover"
           data-testid="cost-open-recipe"
         >
           Vai alla ricetta
         </Link>
         <Link
           href="/dashboard"
-          className="flex-1 inline-flex items-center justify-center min-h-[44px] rounded-xl border border-border text-ink text-sm font-semibold hover:bg-surface-offset"
+          className="flex-1 inline-flex items-center justify-center min-h-[44px] rounded-lg border border-border text-ink text-sm font-semibold hover:bg-surface-offset"
         >
           Torna a Oggi
         </Link>

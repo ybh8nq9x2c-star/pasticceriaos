@@ -49,7 +49,7 @@ export function MatchPanel({
         </select>
         <SubmitButton
           pendingLabel="Verifica…"
-          className="w-full py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
         >
           {currentOrderId ? 'Rifai il confronto' : 'Associa e verifica'}
         </SubmitButton>

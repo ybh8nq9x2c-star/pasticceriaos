@@ -83,7 +83,7 @@ export function SignupForm({ next }: { next: string }) {
 
         <SubmitButton
           pendingLabel="Creazione account…"
-          className="w-full py-3 bg-primary hover:bg-primary-hover text-primary-fg rounded-xl font-semibold text-sm transition-all"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 bg-primary hover:bg-primary-hover text-primary-fg rounded-lg font-semibold text-sm transition-all"
         >
           Crea account
         </SubmitButton>

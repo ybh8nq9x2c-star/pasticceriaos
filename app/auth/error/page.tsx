@@ -34,13 +34,13 @@ export default async function AuthErrorPage(props: { searchParams: Promise<{ rea
           <div className="mt-6 flex flex-col gap-2">
             <Link
               href="/login"
-              className="w-full py-3 bg-primary hover:bg-primary-hover text-primary-fg rounded-xl font-semibold text-sm transition-colors"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 bg-primary hover:bg-primary-hover text-primary-fg rounded-lg font-semibold text-sm transition-colors"
             >
               Vai al login
             </Link>
             <Link
               href="/signup"
-              className="w-full py-3 border border-border text-ink rounded-xl font-semibold text-sm hover:bg-surface-offset transition-colors"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 border border-border text-ink rounded-lg font-semibold text-sm hover:bg-surface-offset transition-colors"
             >
               Registrati di nuovo
             </Link>

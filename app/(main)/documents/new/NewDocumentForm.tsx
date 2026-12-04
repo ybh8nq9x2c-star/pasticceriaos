@@ -262,12 +262,12 @@ export function NewDocumentForm({
         </div>
 
         <div className="flex gap-3">
-          <Link href="/documents" className="flex-1 py-3 text-center rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset">
+          <Link href="/documents" className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 text-center rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset">
             Annulla
           </Link>
           <SubmitButton
             pendingLabel="Registrazione…"
-            className="flex-1 py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
           >
             Registra e verifica
           </SubmitButton>

@@ -57,7 +57,7 @@ export function LinkSaleLinesForm({
       <div className="flex flex-wrap items-center gap-3">
         <SubmitButton
           pendingLabel="Collego…"
-          className="h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover"
+          className="inline-flex items-center justify-center h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover"
         >
           Collega e aggiorna
         </SubmitButton>

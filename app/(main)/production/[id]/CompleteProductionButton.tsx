@@ -95,7 +95,7 @@ export function CompleteProductionButton({
         data-testid="complete-production"
         className={
           className ??
-          'w-full py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors'
+          'inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors'
         }
       >
         Conferma produzione eseguita

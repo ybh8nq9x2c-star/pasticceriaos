@@ -50,7 +50,7 @@ export function DraftOrdersButton({ planId }: { planId: string }) {
       <form action={formAction}>
         <SubmitButton
           pendingLabel="Generazione…"
-          className="min-h-[44px] rounded-xl border border-border px-3 py-2 text-sm font-semibold text-primary hover:bg-surface-offset"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg border border-border px-3 py-2 text-sm font-semibold text-primary hover:bg-surface-offset"
         >
           <ShoppingCart size={14} aria-hidden="true" /> Genera bozze per fornitore
         </SubmitButton>

@@ -44,7 +44,7 @@ function writeTrack(orgId: string, track: ActivationTrack | null) {
 }
 
 const choiceClass =
-  'inline-flex items-center min-h-[44px] px-3 rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset';
+  'inline-flex items-center min-h-[44px] px-3 rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset';
 
 export function ActivationChecklist({
   orgId,

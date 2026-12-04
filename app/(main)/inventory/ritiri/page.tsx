@@ -72,7 +72,7 @@ export default async function PickupsPage(props: { searchParams: Promise<{ data?
             className="h-11 rounded-xl border border-border bg-surface-2 px-3 text-sm text-ink"
           />
         </label>
-        <button type="submit" className="h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">
+        <button type="submit" className="inline-flex items-center justify-center h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">
           Mostra
         </button>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Scorciatoie giorno">

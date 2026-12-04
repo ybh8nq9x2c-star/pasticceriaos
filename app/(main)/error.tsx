@@ -30,7 +30,7 @@ export default function MainError({
         )}
         <button
           onClick={reset}
-          className="mt-6 px-6 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] mt-6 px-6 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
         >
           Riprova
         </button>
