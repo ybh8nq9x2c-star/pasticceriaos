@@ -213,19 +213,19 @@ export function CompleteReceiptBar({
         )}
 
         {/* Azioni opposte (Annulla / Conferma) distanziate: niente tap sbagliato. */}
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {canCancel && (
             <Button variant="ghost" className="text-danger" onClick={() => setCancelOpen(true)}>
               <XCircle size={16} aria-hidden="true" /> Annulla
             </Button>
           )}
           {!hasWork && canFillAll ? (
-            <Button fullWidth variant="secondary" loading={pending} onClick={fillAll} className={WRAP}>
+            <Button variant="secondary" loading={pending} onClick={fillAll} className={cn(WRAP, 'flex-1')}>
               <ListChecks size={16} aria-hidden="true" />
               Segna tutto arrivato
             </Button>
           ) : (
-            <Button fullWidth loading={pending} disabled={!canComplete} onClick={complete} className={WRAP}>
+            <Button loading={pending} disabled={!canComplete} onClick={complete} className={cn(WRAP, 'flex-1')}>
               <CheckCircle2 size={16} aria-hidden="true" />
               {phase === 'saving' ? 'Salvo le righe…' : 'Conferma e aggiorna magazzino'}
             </Button>

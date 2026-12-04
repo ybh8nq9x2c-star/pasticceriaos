@@ -259,7 +259,9 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                     </span>
                   )}
                 </span>
-                <span className="leading-none">{item.label}</span>
+                {/* Etichette della barra: seguono la dimensione del testo fino a 14 px, poi si fermano (cinque voci in
+                    375 px: oltre si sovrappongono). Il nome della pagina resta nel titolo, che scala. */}
+                <span className="leading-none text-[length:min(0.875rem,14px)]">{item.label}</span>
                 {active && (
                   <span aria-hidden="true" className="absolute top-0 h-0.5 w-8 rounded-full bg-accent" />
                 )}
@@ -275,7 +277,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
             className="flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs text-ink-muted"
           >
             <Menu size={22} aria-hidden="true" />
-            <span className="leading-none">Altro</span>
+            <span className="leading-none text-[length:min(0.875rem,14px)]">Altro</span>
           </button>
         </div>
       </nav>

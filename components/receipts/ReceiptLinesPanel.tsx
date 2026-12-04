@@ -461,16 +461,17 @@ function LineRow({
               onChange={(e) => setExpiry(e.target.value)}
               onBlur={onFieldBlur}
             />
-            <div className="flex gap-2">
+            {/* flex-1 invece di w-full: con il testo grande del browser il segnale va a capo invece di uscire dallo schermo. */}
+            <div className="flex flex-wrap gap-2">
               {canFillWhole && !dirty ? (
-                <Button size="sm" fullWidth loading={pending} onClick={fillWhole}>
+                <Button size="sm" className="flex-1" loading={pending} onClick={fillWhole}>
                   Tutta la riga
                 </Button>
               ) : (
                 <Button
                   size="sm"
                   variant="secondary"
-                  fullWidth
+                  className="flex-1"
                   disabled={!dirty}
                   loading={saveState === 'saving'}
                   onClick={() => void save()}

@@ -86,7 +86,7 @@ export default async function TodayPage() {
         </section>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-5">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-5">
         <HomePlan plan={plan} read={planRead} canWrite={canWrite} today={today} className="lg:col-start-1 lg:row-start-1" />
 
         <TodayFocusBlock focus={focus} orgId={home.orgId} userId={home.userId} className="lg:col-start-2 lg:row-span-2 lg:row-start-1" />
