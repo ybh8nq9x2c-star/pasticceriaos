@@ -12,6 +12,9 @@
    ========================================================================== */
 
 :root {
+  /* Residuo 3: altezza della barra in basso (senza safe area). 56 px a 16 px; MobileChrome la aggiorna quando
+     col testo grande del browser le voci vanno su più righe. Usata dalle barre appiccicate e dal margine in fondo. */
+  --tabbar-h: 56px;
   /* Superfici — neutre (D1 redesign: sostituiscono la carta forno calda) */
   --color-bg:              #F5F5F3;
   --color-surface:         #FFFFFF;

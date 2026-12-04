@@ -36,7 +36,9 @@ export function Badge({
   return (
     <span
       className={cn(
+        // residuo 3: col testo molto grande il badge va a capo invece di uscire dal contenitore
         'inline-flex items-center rounded-full font-semibold whitespace-nowrap animate-state-fade',
+        'bigtext:whitespace-normal bigtext:max-w-full bigtext:[overflow-wrap:anywhere]',
         VARIANTS[variant],
         SIZES[size],
         className,

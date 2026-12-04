@@ -89,6 +89,11 @@ const config: Config = {
       addVariant("coarse", "@media (pointer: coarse)");
       // Redesign D2: `fine:` = mouse/trackpad. Serve a stringere ciò che su touch resta ≥ 44 px.
       addVariant("fine", "@media (pointer: fine)");
+      // Residuo 3: `bigtext:` = testo del browser molto più grande dello schermo (es. 200 % su telefono).
+      // Nelle media query `em` è la dimensione del testo del browser: 19,5em = 312 px a 16 px (nessun telefono
+      // reale), 390 px a 20, 468 a 24, 624 a 32. A 16 px su 320 px o più non scatta mai: l'aspetto non cambia.
+      // Registrata dopo `coarse`/`fine`, quindi le sue regole vincono a parità di specificità.
+      addVariant("bigtext", "@media (max-width: 19.5em)");
     }),
   ],
 };

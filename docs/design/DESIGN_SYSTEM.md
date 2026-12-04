@@ -64,10 +64,21 @@ Pagine operative (`.f0b-page`, ora anche dettaglio documento e ricevimento): `te
 predefinito). Nel codice la scala, il corpo e le regole di `.f0b-page` sono in `rem` (17 px = `1.0625rem`):
 chi sceglie un testo più grande nelle impostazioni del browser lo ottiene in tutte le pagine. Niente
 `font-size` in px per testo che si legge; restano in px solo le iniziali dell'avatar e il marchio, che
-riempiono un riquadro fisso, e le etichette della barra in basso su telefono, che restano a 14 px, la loro misura a 16 px, e non
-crescono (`min(0.875rem,14px)`): oltre, cinque voci in 375 px si sovrappongono. Una griglia
+riempiono un riquadro fisso. Una griglia
 a una colonna è `grid-cols-1`, non la traccia `auto`, che con il testo grande si allarga oltre lo schermo. I punti di rottura del layout restano in px: con il testo molto grande la
 colonna non si restringe come con lo zoom (verifica in `reports/design/README.md`).
+
+**Testo molto grande (`bigtext:`).** Variante Tailwind `@media (max-width: 19.5em)`: nelle media query `em` è
+il testo del browser, quindi scatta quando lo schermo è stretto *rispetto al testo* (375 px con il testo da
+20 px in su; a 16 px mai su schermi da 320 px in su, quindi l'aspetto normale non cambia). Sotto `bigtext:`:
+pulsanti e badge vanno a capo dentro sé stessi e non superano il contenitore (il pulsante cresce in altezza,
+almeno 44 px); le righe titolo + badge vanno a capo; la barra in basso, a colonne uguali a 16 px, mette le voci
+larghe quanto la loro etichetta intera e le manda su più righe. Le etichette della barra sono `text-sm` in rem
+(14 px a 16 px) e crescono col testo, senza tetto. L'altezza vera della riga delle voci è in `--tabbar-h`
+(56 px di partenza, aggiornata da `MobileChrome`): le barre appiccicate sopra la barra usano
+`bottom-[calc(var(--tabbar-h,56px)+env(safe-area-inset-bottom))]` e il fondo delle pagine
+`pb-[calc(var(--tabbar-h,56px)+2.5rem)]`, mai 56 px scritti a mano. Un `min-w-[12rem]` in una riga che va a capo
+è `min-w-[min(12rem,100%)]`. Prova: `e2e/design/bigtext.cjs` (separata dallo zoom, che resta in `zoom.cjs`).
 
 ## 3. Spazio, raggi, ombre
 

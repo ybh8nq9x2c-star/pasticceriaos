@@ -610,7 +610,7 @@ export function RecipeImportWizard({
           )}
 
           <div
-            className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] lg:bottom-0 z-30 -mx-4 px-4 py-3 bg-glass backdrop-blur border-t border-divider sm:mx-0 sm:px-0 sm:bg-transparent sm:backdrop-blur-0 sm:border-0"
+            className="sticky bottom-[calc(var(--tabbar-h,56px)+env(safe-area-inset-bottom))] lg:bottom-0 z-30 -mx-4 px-4 py-3 bg-glass backdrop-blur border-t border-divider sm:mx-0 sm:px-0 sm:bg-transparent sm:backdrop-blur-0 sm:border-0"
           >
             {readyRecipes.length === 0 && selected.length > 0 && (
               <p className="mb-1.5 text-xs text-ink-muted">
@@ -776,7 +776,7 @@ function MappingStep({
       )}
 
       <div
-        className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] lg:bottom-0 z-30 -mx-4 px-4 py-3 bg-glass backdrop-blur border-t border-divider sm:mx-0 sm:px-0 sm:bg-transparent sm:backdrop-blur-0 sm:border-0"
+        className="sticky bottom-[calc(var(--tabbar-h,56px)+env(safe-area-inset-bottom))] lg:bottom-0 z-30 -mx-4 px-4 py-3 bg-glass backdrop-blur border-t border-divider sm:mx-0 sm:px-0 sm:bg-transparent sm:backdrop-blur-0 sm:border-0"
       >
         {!canContinue && (
           <p className="mb-1.5 text-xs text-ink-muted">

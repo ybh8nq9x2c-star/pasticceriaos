@@ -3,7 +3,8 @@
 // =============================================================================
 // <MobileChrome> — chrome di navigazione mobile (< lg), tre superfici:
 //   • top bar 52px: logo · titolo pagina · notifiche
-//   • bottom tab bar 56px: 4 destinazioni primarie + "Altro" (drawer)
+//   • bottom tab bar 56px: 4 destinazioni primarie + "Altro" (drawer); col testo del browser molto grande
+//     (`bigtext:`) le voci vanno a capo su più righe e l'altezza vera finisce in --tabbar-h (residuo 3)
 //   • drawer "Altro": menu di servizio per la pasticceria, menu completo per il fornitore
 // Stessa estetica chiara del desktop (superfici, token, Lucide). Nessun dato
 // inventato: i badge mostrano solo conteggi reali ricevuti via props.
@@ -43,6 +44,24 @@ interface MobileChromeProps {
 export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, activityUnread = 0, channel }: MobileChromeProps) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  // Residuo 3: l'altezza della riga delle voci (senza safe area) in --tabbar-h, letta dalle barre appiccicate e
+  // dal margine in fondo alle pagine. 56 px a 16 px (come il valore di partenza in globals.css); di più quando
+  // col testo grande le voci vanno a capo; nessun valore quando la barra è nascosta (da lg).
+  const tabRowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = tabRowRef.current;
+    if (!row || typeof ResizeObserver === 'undefined') return;
+    const root = document.documentElement;
+    const apply = () => {
+      const h = row.getBoundingClientRect().height;
+      if (h > 0) root.style.setProperty('--tabbar-h', `${Math.round(h)}px`);
+      else root.style.removeProperty('--tabbar-h');
+    };
+    apply();
+    const ro = new ResizeObserver(apply);
+    ro.observe(row);
+    return () => { ro.disconnect(); root.style.removeProperty('--tabbar-h'); };
+  }, []);
   const closeRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
 
@@ -76,7 +95,10 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
     <>
       {/* ── Top bar mobile ─────────────────────────────────────────────────── */}
       <header className="lg:hidden sticky top-0 z-40 bg-surface border-b border-border safe-area-pt">
-        <div className="flex items-center gap-2 h-[52px] px-3">
+        {/* Residuo 3: col testo molto grande i pulsanti (in rem) superano 52 px; la barra cresce con loro invece di
+            tagliarne i contatori. Il titolo, che lì non ci sta, resta per i lettori di schermo: il nome della pagina
+            è il suo titolo nel contenuto. */}
+        <div className="flex items-center gap-2 h-[52px] px-3 bigtext:h-auto bigtext:min-h-[52px]">
           <Link
             href={variant === 'customer' ? '/dashboard' : '/supplier'}
             aria-label="BakeryOs — vai alla dashboard"
@@ -84,7 +106,8 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
           >
             <LogoMark size={24} />
           </Link>
-          <h2 className="flex-1 min-w-0 line-clamp-2 text-md font-bold leading-tight text-ink">{title}</h2>
+          <h2 className="flex-1 min-w-0 line-clamp-2 text-md font-bold leading-tight text-ink bigtext:sr-only">{title}</h2>
+          <span aria-hidden="true" className="hidden flex-1 bigtext:block" />
           {variant === 'customer' && <HelpLauncher className="inline-flex items-center justify-center w-11 h-11 rounded-lg text-ink-muted hover:text-ink active:bg-surface-offset transition-colors shrink-0" />}
           {variant === 'customer' && <ActivityLink unread={activityUnread} className="w-11 h-11" />}
           <NotificationBell
@@ -230,8 +253,12 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
         aria-label="Navigazione rapida"
         className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-surface border-t border-border pb-safe"
       >
+        {/* A 16 px colonne uguali come sempre; col testo molto grande (`bigtext:`) le voci, larghe quanto la loro
+            etichetta intera con l'icona accanto (righe da 44 px invece di 56), riempiono le righe e vanno a capo
+            invece di sovrapporsi o tagliarsi. */}
         <div
-          className="grid"
+          ref={tabRowRef}
+          className="grid bigtext:flex bigtext:flex-wrap"
           style={{ gridTemplateColumns: `repeat(${bottom.length + 1}, minmax(0, 1fr))` }}
         >
           {bottom.map((item) => {
@@ -244,11 +271,11 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'relative flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs',
+                  'relative flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs bigtext:flex-[1_1_auto] bigtext:min-w-max bigtext:flex-row bigtext:gap-2 bigtext:min-h-[44px] bigtext:px-2',
                   active ? 'text-ink font-bold' : 'text-ink-muted',
                 )}
               >
-                <span className="relative inline-flex">
+                <span className="relative inline-flex bigtext:mr-2">
                   <Icon size={22} aria-hidden="true" />
                   {showBadge && (
                     <span
@@ -259,9 +286,8 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                     </span>
                   )}
                 </span>
-                {/* Etichette della barra: restano a 14 px (la misura a 16 px) anche con il testo grande del browser,
-                    perché cinque voci in 375 px oltre si sovrappongono. Eccezione dichiarata in DESIGN_SYSTEM. */}
-                <span className="leading-none text-[length:min(0.875rem,14px)]">{item.label}</span>
+                {/* Etichette in rem: 14 px a 16 px come prima, poi crescono col testo del browser (niente più tetto). */}
+                <span className="leading-none text-sm">{item.label}</span>
                 {active && (
                   <span aria-hidden="true" className="absolute top-0 h-0.5 w-8 rounded-full bg-accent" />
                 )}
@@ -274,10 +300,10 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
             aria-label={variant === 'customer' ? 'Apri il menu di servizio' : 'Apri il menu completo'}
             aria-expanded={open}
             aria-controls="mobile-drawer"
-            className="flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs text-ink-muted"
+            className="flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs text-ink-muted bigtext:flex-[1_1_auto] bigtext:min-w-max bigtext:flex-row bigtext:gap-2 bigtext:min-h-[44px] bigtext:px-2"
           >
             <Menu size={22} aria-hidden="true" />
-            <span className="leading-none text-[length:min(0.875rem,14px)]">Altro</span>
+            <span className="leading-none text-sm">Altro</span>
           </button>
         </div>
       </nav>

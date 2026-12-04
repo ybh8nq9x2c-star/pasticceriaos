@@ -152,7 +152,7 @@ export function OrderComposer({
       {/* Action bar: sticky just above the mobile tab bar, static on desktop */}
       <div
         className="sticky lg:static z-30 -mx-4 sm:-mx-6 lg:mx-0 px-4 sm:px-6 lg:px-0 py-3 bg-glass backdrop-blur border-t border-border lg:border-0 lg:bg-transparent flex items-center justify-between gap-3"
-        style={{ bottom: 'calc(56px + env(safe-area-inset-bottom))' }}
+        style={{ bottom: 'calc(var(--tabbar-h, 56px) + env(safe-area-inset-bottom))' }}
       >
         <span className="text-sm shrink-0">Totale: <strong className="font-mono">{total.toFixed(2)} €</strong></span>
         <button type="submit" className="inline-flex items-center justify-center flex-1 sm:flex-none px-5 py-3 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover min-h-[48px]">

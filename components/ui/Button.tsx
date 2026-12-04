@@ -30,10 +30,15 @@ const SIZES: Record<ButtonSize, string> = {
   lg: 'h-11 coarse:h-12 px-5 text-base gap-2',
 };
 
+// Residuo 3: col testo del browser molto grande (`bigtext:`) l'etichetta va a capo dentro il pulsante, che cresce
+// in altezza (almeno 44 px) e non supera la larghezza del contenitore, invece di uscire dallo schermo o tagliarsi.
 const BASE =
   'inline-flex items-center justify-center rounded-lg font-semibold select-none ' +
   'transition-colors duration-150 ease-smooth ' +
-  'disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap';
+  'disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap ' +
+  'bigtext:whitespace-normal bigtext:h-auto bigtext:min-h-[44px] bigtext:py-2 bigtext:text-center bigtext:max-w-full ' +
+  // l'icona va su una riga sua se accanto non c'è posto per la parola più lunga; spezzare la parola è l'ultima risorsa
+  'bigtext:flex-wrap bigtext:[overflow-wrap:anywhere]';
 
 export function Spinner({ className }: { className?: string }) {
   return (

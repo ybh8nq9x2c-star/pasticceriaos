@@ -149,15 +149,15 @@ export function CompleteReceiptBar({
       <div
         id="conferma"
         className={cn(
-          // UX-11: SOPRA la tab bar mobile (56px + safe area), come StickyActionBar:
+          // UX-11: SOPRA la tab bar mobile (--tabbar-h, 56 px a 16 px, + safe area), come StickyActionBar:
           // con bottom-0 la CTA finiva sotto la barra fissa (z-40).
-          'sticky bottom-[calc(56px+env(safe-area-inset-bottom))] lg:static lg:bottom-auto z-30 -mx-4 px-4 sm:mx-0 sm:px-0 py-3',
+          'sticky bottom-[calc(var(--tabbar-h,56px)+env(safe-area-inset-bottom))] lg:static lg:bottom-auto z-30 -mx-4 px-4 sm:mx-0 sm:px-0 py-3',
           'bg-glass backdrop-blur lg:bg-transparent lg:backdrop-blur-0 border-t border-divider lg:border-0',
         )}
       >
         {state.status === 'error' && (
           <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 rounded-md bg-danger-light px-3 py-2 text-sm text-danger">
-            <span className="flex-1 min-w-[12rem]">{state.error}</span>
+            <span className="flex-1 min-w-[min(12rem,100%)]">{state.error}</span>
             {errorLine && (
               <button
                 type="button"

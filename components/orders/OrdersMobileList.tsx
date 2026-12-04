@@ -103,7 +103,7 @@ export function OrdersMobileList({
                   <div className="min-w-0 flex-1">
                     {/* Testata cliccabile → dettaglio (zona ampia, nessun bottone annidato) */}
                     <Link href={`/orders/${o.id}`} className="block px-4 pt-3.5 pb-2 active:bg-surface-offset transition-colors">
-                      <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center justify-between gap-3 bigtext:flex-wrap">
                         <p className="min-w-0 text-md font-semibold text-ink [overflow-wrap:anywhere]">{o.supplierName}</p>
                         <StatusBadge label={badge.label} variant={badge.variant} className="shrink-0" />
                       </div>

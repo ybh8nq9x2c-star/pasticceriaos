@@ -266,7 +266,7 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
             : (
               <ol className="divide-y divide-divider">
                 {top.map((p, i) => (
-                  <li key={`${p.recipeId ?? 'x'}-${p.productName}`} className="grid min-h-[44px] grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 py-2" data-testid="sales-top-row">
+                  <li key={`${p.recipeId ?? 'x'}-${p.productName}`} className="grid min-h-[44px] grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 py-2 bigtext:grid-cols-[2rem_minmax(0,1fr)]" data-testid="sales-top-row">
                     <span className="font-mono text-xs text-ink-muted tnum">{i + 1}</span>
                     <span className="min-w-0 break-words text-sm">
                       {p.recipeId
@@ -274,7 +274,8 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
                         : <span className="font-semibold text-ink">{p.productName}</span>}
                       {!p.linked && <span className="block text-xs text-warning-strong">Non collegato a una ricetta: il banco non è stato scalato</span>}
                     </span>
-                    <span className="text-right text-xs text-ink-muted">
+                    {/* col testo molto grande la quantità va sotto il nome, che altrimenti finisce schiacciato sotto di lei */}
+                    <span className="text-right text-xs text-ink-muted bigtext:col-start-2 bigtext:text-left">
                       <strong className="block font-mono text-sm text-ink tnum">{formatQuantity(p.quantity)} pz</strong>
                       in {receiptsLabel(p.receipts)}
                     </span>

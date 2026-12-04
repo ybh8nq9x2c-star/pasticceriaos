@@ -71,7 +71,7 @@ export default async function OrdersPage(props: { searchParams: Promise<{ stato?
         <div className="mb-4 space-y-3">
           <form method="get" className="flex flex-wrap items-end gap-2" data-testid="orders-search" role="search">
             {state && <input type="hidden" name="stato" value={state.key} />}
-            <label className="flex-1 min-w-[12rem] text-xs font-semibold text-ink-muted">
+            <label className="flex-1 min-w-[min(12rem,100%)] text-xs font-semibold text-ink-muted">
               Cerca per fornitore
               <input type="search" name="q" defaultValue={q} maxLength={80} placeholder="Es. Molino"
                 className="mt-1 block h-11 w-full rounded-xl border border-border bg-surface-2 px-3 text-sm text-ink" />

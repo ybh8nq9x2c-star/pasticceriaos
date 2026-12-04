@@ -78,7 +78,7 @@ export function Modal({
         )}
       >
         <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-divider shrink-0">
-          <h2 className="text-lg font-bold text-ink">{title}</h2>
+          <h2 className="min-w-0 text-lg font-bold text-ink [overflow-wrap:anywhere]">{title}</h2>
           <button
             type="button"
             onClick={onClose}

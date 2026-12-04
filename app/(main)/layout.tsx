@@ -60,7 +60,7 @@ export default async function MainLayout({
           <Suspense fallback={null}>
             <FlashToast />
           </Suspense>
-          <div className="flex-1 pb-24 lg:pb-0">
+          <div className="flex-1 pb-[calc(var(--tabbar-h,56px)+2.5rem)] lg:pb-0">
             {children}
           </div>
         </ToastProvider>
