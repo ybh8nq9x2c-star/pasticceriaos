@@ -18,7 +18,7 @@ export type SalesTabKey = (typeof TABS)[number]['key'];
 
 export function SalesTabs({ active }: { active: SalesTabKey }) {
   return (
-    <nav aria-label="Vendite, prenotazioni e cassa" className="flex gap-1 overflow-x-auto border-b border-border mb-5">
+    <nav aria-label="Vendite, prenotazioni e cassa" className="flex flex-wrap gap-x-1 sm:flex-nowrap sm:overflow-x-auto border-b border-border mb-5">
       {TABS.map((t) => (
         <Link
           key={t.key}

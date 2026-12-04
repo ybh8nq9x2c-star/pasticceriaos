@@ -58,8 +58,9 @@ export function TodayFocusBlock({ focus, orgId, userId, queue = false, className
                 <p className="hidden break-words font-semibold sm:block">{task.text}</p>
                 {task.why && <p className="f0b-label hidden text-ink-muted sm:block">{task.why}</p>}
               </div>
-              {/* Redesign D2: un solo pulsante pieno per schermata. Pieno il primo compito, se sopra non c'è già il blocco; gli altri contornati. */}
-              <Link href={task.href} className={index === 0 && !model.blocker ? taskPrimary : taskSecondary}>{task.label}</Link>
+              {/* Redesign D2: al massimo un pulsante pieno per schermata. Nella home i compiti sono contornati
+                  (il pieno è del blocco «piano fermo» o di «Prepara il piano»); nella coda è pieno il primo. */}
+              <Link href={task.href} className={queue && index === 0 ? taskPrimary : taskSecondary}>{task.label}</Link>
               {/* Sul telefono l'azione (che nomina già la cosa) viene prima dei dettagli: resta nel primo schermo. */}
               <div className="basis-full sm:hidden">
                 <p className="break-words font-semibold">{task.text}</p>

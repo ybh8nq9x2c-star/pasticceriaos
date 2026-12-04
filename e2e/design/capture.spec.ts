@@ -228,7 +228,27 @@ async function audit(page: Page, touch: boolean) {
       });
     }
     const overflow = document.documentElement.scrollWidth - window.innerWidth;
-    return { contrastCheck: { evaluated, skipped: skippedColors.length, skippedSample: [...new Set(skippedColors)].slice(0, 3), probeCaught }, lowContrast, smallText, smallTargets, overflowPx: overflow > 1 ? overflow : 0, height: document.documentElement.scrollHeight };
+    // Fuori bordo anche quando il documento non scorre: <main> ha overflow-y-auto, quindi un
+    // elemento che esce a destra viene tagliato senza allargare la pagina. Si segnala ogni
+    // elemento visibile oltre il bordo, salvo dentro uno scorritore voluto (non main/body).
+    const offscreen: { text: string; right: number }[] = [];
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>('body *'))) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2 || r.right <= window.innerWidth + 1) continue;
+      const st = getComputedStyle(el);
+      if (st.visibility === 'hidden' || st.position === 'fixed' && r.left >= window.innerWidth) continue;
+      let contained = false;
+      for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        if (a.tagName === 'MAIN') break;
+        const ox = getComputedStyle(a).overflowX;
+        if ((ox === 'auto' || ox === 'scroll') && a.getBoundingClientRect().right <= window.innerWidth + 1) { contained = true; break; }
+        // overflow hidden/clip NON conta come contenuto: un elemento tagliato è un difetto.
+      }
+      if (contained) continue;
+      if (el.closest('[aria-hidden="true"], .sr-only')) continue;
+      offscreen.push({ text: (el.innerText || el.tagName).trim().slice(0, 40), right: Math.round(r.right - window.innerWidth) });
+    }
+    return { contrastCheck: { evaluated, skipped: skippedColors.length, skippedSample: [...new Set(skippedColors)].slice(0, 3), probeCaught }, lowContrast, smallText, smallTargets, overflowPx: overflow > 1 ? overflow : 0, offscreen: offscreen.slice(0, 12), offscreenCount: offscreen.length, height: document.documentElement.scrollHeight };
   }, touch);
 }
 

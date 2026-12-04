@@ -72,7 +72,7 @@ Pagine operative (`.f0b-page`, ora anche dettaglio documento e ricevimento): `te
 
 | Componente | Regola |
 |---|---|
-| `Button` primary | pieno antracite, testo bianco; **uno solo per schermata** visibile: se c'è il blocco «piano fermo», le azioni sotto sono contornate |
+| `Button` primary | pieno antracite, testo bianco; **al massimo uno per schermata**. Home: pieno solo il blocco «piano fermo» o «Prepara il piano»; i compiti sono contornati (nella coda «Cose da fare oggi» è pieno il primo) |
 | `Button` secondary | contorno `border`, testo `ink` |
 | `Button` ghost | testo `ink-muted`, hover `surface-offset` |
 | `Button` danger | pieno `danger` solo per l'effetto distruttivo confermato |
