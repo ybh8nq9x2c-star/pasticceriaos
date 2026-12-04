@@ -171,7 +171,12 @@ aspetta il rilevamento automatico della home (`HomeLive`): la differenza di temp
 | `bash scripts/e2e/local.sh all` (base, prima del lavoro) | 175 passati, 0 falliti, 2 saltati |
 | `bash scripts/e2e/local.sh all` su `cbc3052` (dopo il D2) | 175 / 0 / 2 |
 | `bash scripts/e2e/local.sh all` su `8b4a25a` | 175 / 0 / 2 |
-| `bash scripts/e2e/local.sh all` su `94ddcf6` (HEAD del codice) | 175 / 0 / 2 |
+| `bash scripts/e2e/local.sh all` su `94ddcf6` | 175 / 0 / 2 |
+| `bash scripts/e2e/local.sh all` su `06a6e86` (HEAD del codice), 1ª corsa | 173 / **1** / 2, 1 non eseguito: T8 di `86-telegram` (esito della scheda dopo la conferma dal sito; la proposta risulta applicata). Intermittente già prima di questo branch; `ChannelProposals.tsx` non è stato toccato |
+| `local.sh all 86-telegram` su `06a6e86` | 12 / 0 |
+| `local.sh all` su `06a6e86`, 2ª corsa | 157 / **1** / 2, 17 non eseguiti: H4h di `95-faseH-s3` (il primo autosalvataggio non parte entro 5 s, test a tempo). `NewPlanForm.tsx` ha solo cambi di classi |
+| `local.sh all 95-faseH-s3` su `06a6e86` | 11 / **1** / 3: H6 (vendita rapida) non trova la tessera perché, da solo, lo spec non ha lo stato lasciato dagli spec precedenti |
+| `local.sh all` su `06a6e86`, 3ª corsa | **175 / 0 / 2** |
 | `npx tsc --noEmit -p .` | pulito |
 | `npx vitest run` | 116 file, 1249 test passati |
 | `npm run lint` | 0 errori, 40 avvisi (gli stessi di prima) |
