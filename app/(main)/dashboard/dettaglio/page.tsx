@@ -81,7 +81,7 @@ function KpiCard({ label, value, sub, href, accentClass }: {
   label: string; value: string | number; sub?: string; href?: string; accentClass?: string;
 }) {
   const inner = (
-    <div className="relative rounded-xl border border-border bg-surface-2 px-5 py-4 overflow-hidden transition-all hover:shadow-[0_4px_24px_rgba(26,43,74,0.10)] hover:-translate-y-px">
+    <div className="relative rounded-xl border border-border bg-surface-2 px-5 py-4 overflow-hidden transition-all hover:border-[color:var(--color-primary-soft)]">
       {accentClass && <span className={`absolute top-0 left-0 h-full w-1 rounded-l-2xl ${accentClass}`} />}
       <p className="text-xs font-semibold text-ink-muted">{label}</p>
       <p className="text-3xl font-bold text-ink mt-1 leading-none tnum">{value}</p>
@@ -594,7 +594,7 @@ export default async function TodayPage() {
     <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
       <Link
         href={summary.todayPlan ? `/production/${summary.todayPlan.id}` : '/production/new'}
-        className="block bg-surface-2 rounded-xl border border-border p-5 hover:shadow-[0_4px_24px_rgba(26,43,74,0.10)] transition-all"
+        className="block bg-surface-2 rounded-xl border border-border p-5 hover:border-[color:var(--color-primary-soft)] transition-all"
       >
         <p className="text-xs font-semibold text-ink-muted">Piano produzione di oggi</p>
         {!reads.summary.ok ? (
@@ -650,7 +650,7 @@ export default async function TodayPage() {
       </div>
       <Link
         href="/customers"
-        className="block bg-surface-2 rounded-xl border border-border p-5 hover:shadow-[0_4px_24px_rgba(26,43,74,0.10)] transition-all"
+        className="block bg-surface-2 rounded-xl border border-border p-5 hover:border-[color:var(--color-primary-soft)] transition-all"
       >
         <p className="text-xs font-semibold text-ink-muted">Ritiri clienti oggi</p>
         {!reads.customerOrders.ok ? (

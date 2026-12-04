@@ -8,6 +8,7 @@
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { ChevronRight } from 'lucide-react';
 import { getProducedProposal, listPlans } from '@/modules/production/service';
 import { listRecipes, getRecipe } from '@/modules/catalog/service';
 import { QuickProduceForm, type SelectedRecipe } from '@/components/production/QuickProduceForm';
@@ -137,12 +138,12 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
             <Link
               key={plan.id}
               href={`/production/${plan.id}`}
-              className="flex items-center gap-4 bg-surface-2 rounded-xl border border-border p-5 hover:border-primary-soft hover:shadow-[0_4px_24px_rgba(26,43,74,0.08)] transition-all group"
+              className="flex items-center gap-3 bg-surface-2 rounded-xl border border-border p-4 sm:p-5 hover:border-[color:var(--color-primary-soft)] transition-colors group"
             >
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-3">
-                  <p className="font-semibold text-ink group-hover:text-primary">
-                    📅 {formatDate(plan.planDate)}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <p className="whitespace-nowrap font-semibold text-ink">
+                    {formatDate(plan.planDate)}
                   </p>
                   {/* Derivato: passato + aperto → "Da confermare" (ambra), niente cambio stato DB. */}
                   <StatusBadge
@@ -155,14 +156,14 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
                 )}
               </div>
               <div className="text-right text-sm shrink-0">
-                <p className="font-medium text-ink font-mono">{plan.itemsCount} ricette</p>
+                <p className="whitespace-nowrap text-ink tnum">{plan.itemsCount} ricette</p>
                 {plan.completedAt && (
-                  <p className="text-xs text-success-strong mt-0.5">
+                  <p className="whitespace-nowrap text-xs text-success-strong mt-0.5">
                     ✓ {formatDate(plan.completedAt.slice(0, 10))}
                   </p>
                 )}
               </div>
-              <span className="text-ink-muted group-hover:text-primary text-lg">›</span>
+              <ChevronRight size={18} aria-hidden="true" className="shrink-0 text-ink-muted group-hover:text-ink" />
             </Link>
             );
           })}

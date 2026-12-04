@@ -35,7 +35,7 @@ export function LoginForm({ next }: { next: string }) {
   return (
     <div className="space-y-8">
       <div>
-        <Logo size={30} />
+        <div className="mb-4 lg:hidden"><Logo size={30} /></div>
         <h1 className="text-xl font-bold text-ink">Accedi al tuo workspace</h1>
         <p className="mt-1 text-sm text-ink-muted">
           Non hai un account?{' '}

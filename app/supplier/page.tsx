@@ -37,7 +37,7 @@ function KpiCard({
   accent?: string;
 }) {
   const inner = (
-    <div className="relative rounded-xl border border-border bg-surface-2 px-5 py-4 overflow-hidden transition-all hover:shadow-[0_4px_24px_rgba(15,25,35,0.10)] hover:-translate-y-px">
+    <div className="relative rounded-xl border border-border bg-surface-2 px-5 py-4 overflow-hidden transition-all hover:border-[color:var(--color-primary-soft)]">
       {accent && <span className={`absolute top-0 left-0 h-full w-1 rounded-l-2xl ${accent}`} />}
       <p className="text-xs font-semibold text-ink-muted">{label}</p>
       <p className="text-3xl font-bold text-ink mt-1 leading-none">{value}</p>

@@ -175,7 +175,7 @@ export function OnboardingForm({ pendingInvitePath }: { pendingInvitePath: strin
                 className="flex w-full items-center justify-between px-3 py-2.5 text-sm font-medium text-ink"
                 aria-expanded={showFiscal}
               >
-                <span>🧾 Dati fiscali <span className="text-ink-muted font-normal">(opzionale)</span></span>
+                <span>Dati fiscali <span className="text-ink-muted font-normal">(opzionale)</span></span>
                 <span className="text-ink-muted">{showFiscal ? '−' : '+'}</span>
               </button>
 

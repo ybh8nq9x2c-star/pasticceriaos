@@ -52,7 +52,7 @@ export default async function RecipesPage() {
             <Link
               key={recipe.id}
               href={`/recipes/${recipe.id}`}
-              className="bg-surface-2 rounded-xl border border-border p-5 hover:border-primary-soft hover:shadow-[0_4px_24px_rgba(26,43,74,0.08)] transition-all group"
+              className="bg-surface-2 rounded-xl border border-border p-5 hover:border-primary-soft transition-all group"
             >
               <div className="flex items-start gap-3">
                 <span className="text-3xl leading-none">{recipe.emoji ?? '📖'}</span>

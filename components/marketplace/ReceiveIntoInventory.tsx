@@ -63,7 +63,7 @@ export function ReceiveIntoInventory({
           pendingLabel="Registrazione…"
           className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
         >
-          📦 Registra carico a magazzino
+          Registra carico a magazzino
         </SubmitButton>
       </form>
     </div>
