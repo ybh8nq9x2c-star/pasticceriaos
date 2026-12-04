@@ -112,13 +112,13 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                 <span className="text-md font-semibold">BakeryOs</span>
               </span>
               <div className="flex items-center gap-1">
-                <ThemeToggle className="w-10 h-10" />
+                <ThemeToggle className="w-11 h-11" />
                 <button
                   ref={closeRef}
                   type="button"
                   onClick={() => setOpen(false)}
                   aria-label="Chiudi il menu"
-                  className="inline-flex items-center justify-center w-10 h-10 rounded-md text-ink-muted hover:bg-surface-offset"
+                  className="inline-flex items-center justify-center w-11 h-11 rounded-lg text-ink-muted hover:bg-surface-offset"
                 >
                   <X size={18} aria-hidden="true" />
                 </button>

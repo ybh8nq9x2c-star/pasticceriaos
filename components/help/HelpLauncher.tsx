@@ -42,7 +42,7 @@ export function HelpLauncher({ className }: { className?: string }) {
         aria-haspopup="dialog"
         className={
           className ??
-          'inline-flex items-center justify-center w-10 h-10 rounded-md text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors'
+          'inline-flex items-center justify-center w-10 h-10 coarse:w-11 coarse:h-11 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors'
         }
       >
         <HelpCircle size={20} aria-hidden="true" />

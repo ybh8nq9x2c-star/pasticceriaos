@@ -51,7 +51,7 @@ export function OrgBadge({
           type="submit"
           aria-label="Esci dall'account"
           title="Esci"
-          className="inline-flex items-center justify-center w-10 h-10 rounded-lg text-ink-muted hover:text-danger hover:bg-danger-light transition-colors"
+          className="inline-flex items-center justify-center w-10 h-10 coarse:w-11 coarse:h-11 rounded-lg text-ink-muted hover:text-danger hover:bg-danger-light transition-colors"
         >
           <LogOut size={16} aria-hidden="true" />
         </button>

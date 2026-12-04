@@ -77,7 +77,7 @@ export function AppTopbar({ variant = 'customer', lowStockCount = 0, activityUnr
               : `${lowStockCount} ordini da evadere`
           }
         />
-        {variant === 'customer' && <HelpLauncher className="inline-flex items-center justify-center w-10 h-10 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors" />}
+        {variant === 'customer' && <HelpLauncher className="inline-flex items-center justify-center w-10 h-10 coarse:w-11 coarse:h-11 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors" />}
         <ThemeToggle />
       </div>
     </header>
