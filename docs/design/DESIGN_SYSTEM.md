@@ -64,8 +64,8 @@ Pagine operative (`.f0b-page`, ora anche dettaglio documento e ricevimento): `te
 predefinito). Nel codice la scala, il corpo e le regole di `.f0b-page` sono in `rem` (17 px = `1.0625rem`):
 chi sceglie un testo più grande nelle impostazioni del browser lo ottiene in tutte le pagine. Niente
 `font-size` in px per testo che si legge; restano in px solo le iniziali dell'avatar e il marchio, che
-riempiono un riquadro fisso, e le etichette della barra in basso su telefono, che crescono fino a 14 px e poi
-si fermano (`min(0.875rem,14px)`: cinque voci in 375 px; il nome della pagina resta nel titolo). Una griglia
+riempiono un riquadro fisso, e le etichette della barra in basso su telefono, che restano a 14 px, la loro misura a 16 px, e non
+crescono (`min(0.875rem,14px)`): oltre, cinque voci in 375 px si sovrappongono. Una griglia
 a una colonna è `grid-cols-1`, non la traccia `auto`, che con il testo grande si allarga oltre lo schermo. I punti di rottura del layout restano in px: con il testo molto grande la
 colonna non si restringe come con lo zoom (verifica in `reports/design/README.md`).
 

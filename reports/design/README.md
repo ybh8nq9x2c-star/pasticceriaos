@@ -22,11 +22,15 @@ implementati; non sono una dichiarazione di accessibilità completa né di assen
 - La matrice prima → dopo qui sotto confronta `9318c89` con `8b4a25a` (175 coppie pagina × viewport × tema;
   `before/report.json`, `after/report.json`). Le correzioni successive sono misurate dalla **matrice completa
   su `60ec49a`, `0b625ef` e `dfe9d32`** (sezione dedicata, `full/report.json` di `dfe9d32`), che non ha un «prima» corrispondente per 1024 touch.
-- Schermate in `before/` (`9318c89`) e `after/` (`1b4921c`, matrice completa; prima erano di `dfe9d32`): 16 coppie, stessa pagina,
-  viewport e tema, stesse entità del seed. Differenze di dati, non di struttura: orari e quantità; in
-  `oggi-ricca` «dopo» compare il compito «Da verificare · Chiudi il banco», che la home mostra solo dopo
-  l'orario di chiusura (`closingTime` in `lib/today-focus.ts`, stessa logica di `9318c89`): la cattura
-  «prima» è delle 15:20, la «dopo» delle 18:22. `after/report.json` resta la matrice ridotta di `8b4a25a`.
+- Schermate in `before/` (`9318c89`) e `after/` (`1b4921c`, matrice completa catturata subito dopo una suite
+  su stack appena riseminato, senza i controlli in mezzo; prima erano di `dfe9d32`): 16 coppie, stessa
+  pagina, viewport e tema, stesse entità del seed.
+  - Le differenze sono di dati, non di struttura: orari e quantità.
+  - In `oggi-ricca` «dopo» compare il compito «Da verificare · Chiudi il banco»: la home lo mostra solo dopo
+    l'orario di chiusura (`closingTime` in `lib/today-focus.ts`, stessa logica di `9318c89`).
+  - Una prima cattura da `1b4921c`, fatta dopo C7d, R1, C10 e T8, mostrava il banco già chiuso e 126
+    scarti: è stata scartata e rifatta.
+  - `after/report.json` resta la matrice ridotta di `8b4a25a`.
 - `gerarchia-60ec49a/`: ordini e fornitori a 375 prima della correzione della gerarchia (azione della card
   piena, «Cerca» e «Collega» pieni), per decidere la regola confrontandoli con `after/`.
 
@@ -330,8 +334,9 @@ registra quando l'esito compare e quando sparisce.
 ### Cosa restava aperto a `dfe9d32`
 
 - ~~Esito della conferma dal sito invisibile (T8)~~, ~~H4h~~, ~~messaggio tecnico del database nella chiusura
-  del banco~~, ~~preferenza dei caratteri ignorata~~, ~~bersagli piccoli non contati~~: chiusi nella sezione
-  «Residui prima del rilascio» qui sotto, con i loro limiti.
+  del banco~~, ~~bersagli piccoli non contati~~: chiusi nella sezione «Residui prima del rilascio» qui sotto.
+- Preferenza dei caratteri ignorata e testo perso con una bozza già salvata: **risolti in parte**, stessa
+  sezione.
 - `BottomSheet` (selettore di vista): stesso schema del `Modal` prima della correzione, senza trappola né
   ritorno del fuoco. Non misurato né corretto.
 - Lettore di schermo reale non provato: annunci e ruoli sono letti dal DOM, non ascoltati.
@@ -348,7 +353,7 @@ che il testo in rem aveva fatto emergere. Le riproduzioni «prima» girano sulla
 (`~/.bakeryos-e2e/residui-dopo-1b4921c*`), con lo stesso stack locale e lo stesso seed sintetico. Le corse
 intermedie su `e61191e` e `fe68c0f` sono in `residui-dopo*` e `residui-dopo-fe68c0f*`.
 
-### 1 · Bozza già salvata (`f01ee5f`)
+### 1 · Bozza già salvata (`f01ee5f`) — risolto in parte
 
 **Riproduzione** (C10, utente del seed con una bozza del piano già sul server):
 
@@ -415,7 +420,7 @@ intermedie su `e61191e` e `fe68c0f` sono in `residui-dopo*` e `residui-dopo-fe68
   `getErrorMessage` e possono mostrare un testo di Postgres su un errore di sistema; per estenderla serve un
   intervento più ampio, non fatto qui. Nessuna migration.
 
-### 3 · Dimensione del testo del browser (`7463dc2`, `fe68c0f`, `1b4921c`)
+### 3 · Dimensione del testo del browser (`7463dc2`, `fe68c0f`, `1b4921c`) — risolto in parte
 
 - **Riproduzione** (`zoom.cjs`, profili Chromium reali con `default_font_size` 20/24/32 e zoom 200 % a
   parte, a 1440 e a 375). Prima:
@@ -434,8 +439,9 @@ intermedie su `e61191e` e `fe68c0f` sono in `residui-dopo*` e `residui-dopo-fe68
   - token e corpo in rem, identici a 16 px: 17 px restano 17 px;
   - in px restano solo avatar e wordmark (decorativi, dentro un cerchio o un logo) e i breakpoint;
   - regola in `DESIGN_SYSTEM.md`;
-  - etichette della barra in basso fino a 14 px, poi ferme: cinque voci in 375 px. È un'eccezione
-    dichiarata, contata in «fisso»; il nome della pagina resta nel titolo, che scala;
+  - etichette della barra in basso ferme a 14 px, la loro misura a 16 px: **non crescono**. Cinque voci in
+    375 px oltre si sovrappongono. È un'eccezione dichiarata, contata in «fisso». Le ho guardate a 24 e 32 px:
+    si leggono, l'icona e la voce attiva in grassetto restano;
   - home `grid-cols-1`;
   - righe del ricevimento a colonne dalla larghezza della riga (`auto-fit`, minimo 7rem; a 16 px le stesse
     colonne di prima);
@@ -444,8 +450,14 @@ intermedie su `e61191e` e `fe68c0f` sono in `residui-dopo*` e `residui-dopo-fe68
   token per token sul diff di `tailwind.config.ts` e `globals.css`). Il profilo di controllo dà corpo
   17 px e zero problemi a 1440 e a 375. La schermata `ricevimento--375` è uguale a quella di `dfe9d32` salvo
   orari e «← Ricevimenti», più alto (44 px su touch, residuo 4).
-  - Il confronto pixel per pixel delle 360 schermate della matrice non è una prova: le due matrici girano su
-    stati del DB diversi (documenti, proposte, piani), e 308 schermate differiscono per i dati.
+  - Confronto pixel per pixel delle 360 schermate tra le matrici pulite di `dfe9d32` e `1b4921c`, entrambe
+    catturate subito dopo la suite. Separa solo in parte i dati dal layout (orari e quantità cambiano).
+    - **126 schermate identiche.**
+    - Altezza cambiata solo dove ci sono i link a 44 px su touch: ingredienti 1024t, ordini 768/1024t,
+      ricevimento e ingrediente a 375. Più +1–2 px sul ricevimento col mouse.
+    - Il resto differisce per lo 0,03–10 % dei pixel. Visto a occhio `ingredienti--1440` (6 %): tabella e
+      «Modifica» identici; cambia solo la barra laterale disegnata fino in fondo alla schermata.
+    - Le corse con i controlli in mezzo non sono confrontabili: 52 schermate identiche su 360.
 - **Prova** (`zoom.cjs` su `1b4921c`, 7 pagine per profilo):
 
 | Profilo | Corpo prima → dopo | Testo che non segue (per pagina) prima → dopo | Tagli | Fuori schermo | Campi bassi |
@@ -465,8 +477,12 @@ intermedie su `e61191e` e `fe68c0f` sono in `residui-dopo*` e `residui-dopo-fe68
   - a 375: ricevimento con «Avvia fotocamera» e «Crea prodotto» fuori;
   - a 1440: etichette del grafico analytics tagliate di 17 px (prima 2 px, 30 in entrambi i casi);
   - a 1440: briciole del titolo troncate con ellissi (2 per pagina).
-  - A 24 px non resta nessun taglio né elemento fuori schermo; restano le troncature con ellissi del titolo
-    a 375 (1 per pagina, come prima) e del nome riga nel ricevimento (+2).
+  - A 24 px non resta nessun taglio né elemento fuori schermo. Restano le troncature con ellissi:
+    - titolo della barra in alto a 375, 1 per pagina come prima («Og» invece di «Ogg»);
+    - nome della riga nel ricevimento, +2.
+  - A 32 px su 375 i contatori della barra in alto escono dal bordo superiore (visto nella schermata).
+  - I pulsanti fuori schermo a 32 px non sono stati provati con il tocco o la tastiera: **non verificato**
+    se restano usabili.
 
 ### 4 · Link «Modifica» e bersagli piccoli (`c4227c1`)
 
@@ -486,6 +502,11 @@ intermedie su `e61191e` e `fe68c0f` sono in `residui-dopo*` e `residui-dopo-fe68
   restano 0 → 0. In C7c, link in linea isolati 17 → 0 su `/ingredients` e 1 → 0 sul ricevimento.
 - **Restringimento dichiarato**: la richiesta diceva 44 px. Lo sono su touch; col mouse i link
   restano dell'altezza del testo, come il resto del chrome (UX-11).
+  - Col mouse `inline-flex` sposta di 2 px quello che segue «← Ricevimenti» (C8 a 1440: «Aggiungi» da
+    @1476 a @1478).
+  - Oltre ai 17 «Modifica» sono stati corretti gli altri link isolati che la regola nuova ha trovato:
+    «Scheda →», «Apri →», «← Ricevimenti» e il nome del fornitore in Ordini. Il perimetro è più largo della
+    richiesta e lo dichiaro.
 
 ### 5 · T8 riproducibile (`e61191e`)
 
@@ -534,7 +555,16 @@ La frase precedente «spec e2e invariati» non vale più.
 - **Bozza: testo scritto prima di scegliere** (scenario A): resta avvisato ma non conservato alla ricarica.
   Conservarlo senza sovrascrivere la bozza vuol dire tenerlo in una seconda bozza o in locale: è un
   intervento più ampio, non fatto qui.
-- **Fixture T8**: non gestisce proposte in stato `applying`.
+- **Fixture T8**: non gestisce proposte in stato `applying`, e parte solo con `homeFixturesAvailable` e
+  `E2E_TELEGRAM_ORG_ID` (stack locale).
+- **Import ricette**: ha avuto la stessa modifica della bozza (avviso, `data-draft-state`) ma nessun test;
+  C10, H4n e H4o coprono solo il piano.
+- **`zoom.cjs`** misura 7 pagine della pasticceria. Che restino in px solo marchio, avatar e barra è
+  verificato con un grep sul codice (`app`, `components`, `lib`), non sulle pagine.
+- **Perimetro allargato, dichiarato**:
+  - `ChannelProposals` (prodotto) è cambiato dentro il commit `test(telegram)` del residuo 5;
+  - per il residuo 3 sono cambiati barra in basso, home e ricevimento;
+  - per il residuo 4, gli altri quattro link isolati.
 - **Testo al 200 % su telefono**: i casi aperti sopra (ordini, analytics, ricevimento).
 - **Logo e iniziali dell'avatar in px**; i punti di rottura restano in px.
 - **C8 su `/banco`**: le differenze rispetto a `dfe9d32` dipendono dallo stato. C7d ora chiude il banco
@@ -566,8 +596,8 @@ Ogni riga è **una** corsa. H4h e T8 non sono «risolti» dalle corse verdi: son
 (H4h: rosso deterministico quando una bozza del piano resta sul server; T8: esito visibile meno di 70 ms),
 con la stessa riproduzione sul baseline.
 | `npx tsc --noEmit -p .` (su `ca1e995`, `0b625ef`, `dfe9d32`, `e61191e`, `fe68c0f`, `1b4921c`) | pulito |
-| `npx vitest run` (su `1b4921c`) | 116 file, 1253 test passati (+4 di `systemErrorKind`) |
-| `npm run lint` (su `1b4921c`) | 0 errori, 40 avvisi (gli stessi di `dfe9d32`) |
+| `npx vitest run` (su `eaef0c4`, codice uguale a `1b4921c`) | 116 file, 1253 test passati (+4 di `systemErrorKind`) |
+| `npm run lint` (su `eaef0c4`, codice uguale a `1b4921c`) | 0 errori, 40 avvisi (gli stessi di `dfe9d32`) |
 | `bash scripts/db/local.sh all` (su `e61191e`, `fe68c0f`, `1b4921c`) | exit 0: 46 suite SQL verdi, riconciliazione notturna eseguita |
 | `bash scripts/e2e/local.sh whatsapp` (su `e61191e`, `fe68c0f`, `1b4921c`) | exit 0: 18 file, 411 test |
 | Build | `next build` della copia pulita in `local.sh app`/`all` (senza `.env*`), riuscita a `0b625ef`, `dfe9d32`, `e61191e`, `fe68c0f`, `1b4921c` |

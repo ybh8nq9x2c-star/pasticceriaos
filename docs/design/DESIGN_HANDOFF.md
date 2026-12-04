@@ -83,7 +83,9 @@ disponibile; nessun risparmio dichiarato.
     mostrare un testo di Postgres);
   - con il testo al 200 % su telefono: schede degli ordini, analytics e ricevimento con tagli o elementi
     fuori schermo (a 24 px nessuno);
-  - etichette della barra in basso ferme a 14 px (eccezione dichiarata);
+  - etichette della barra in basso ferme a 14 px, non crescono (eccezione dichiarata);
+  - titolo della barra in alto troncato a 375 col testo grande (anche prima);
+  - import ricette senza test della nuova gestione della bozza;
   - link a 44 px solo su touch (col mouse restano alti come il testo);
   - H4l rosso una volta, causa sconosciuta;
   - bozze del dispositivo (`useDeviceDraft`) con lo stesso schema, non verificate;
@@ -99,14 +101,18 @@ disponibile; nessun risparmio dichiarato.
 ## Verdetto
 
 **Rilasciabile dopo la revisione visiva del proprietario, che resta il passo che manca.**
-- I cinque residui sono chiusi, ciascuno con riproduzione prima e dopo, sullo stesso stack e lo stesso seed.
+- I residui 2, 4 e 5 sono risolti; l'1 e il 3 **in parte**. Ciascuno ha riproduzione prima e dopo, sullo
+  stesso stack e lo stesso seed.
+  - 1: il testo scritto prima di scegliere ora è avvisato, ma si perde alla ricarica.
+  - 3: il testo cresce e a 24 px regge, ma a 32 px su telefono restano tagli e controlli fuori schermo, non
+    provati al tocco.
 - Tutti i gate del repository sono verdi su `1b4921c`, con la build della copia pulita al posto di
   `npm run build`.
 - A 16 px l'aspetto non cambia (token rem = px/16), salvo i link isolati più alti su touch.
-- I limiti sopra non bloccano il rilascio: nessuno perde lavoro salvato o mostra dati sbagliati.
-  - La bozza salvata non viene mai sovrascritta.
-  - Il testo al 200 % su telefono prima non cresceva affatto.
-  - Vanno comunque decisi e tracciati.
+- Secondo me i limiti sopra non bloccano il rilascio, ma vanno decisi e tracciati:
+  - la bozza salvata non viene mai sovrascritta, e chi scrive prima di scegliere ora è avvisato;
+  - con il testo al 200 % su telefono prima il testo non cresceva affatto;
+  - restano casi da sistemare, nessuno con dati sbagliati.
 - Nessun push, merge o deploy: la PR verso `main` va aperta solo dopo il sì del proprietario, perché il
   push su `main` deploya.
 
