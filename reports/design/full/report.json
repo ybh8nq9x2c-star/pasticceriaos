@@ -7,7 +7,7 @@
   "theme": "light",
   "file": "oggi--375-light.png",
   "status": 200,
-  "loadMs": 715,
+  "loadMs": 677,
   "contrastCheck": {
    "evaluated": 61,
    "skipped": 0,
@@ -32,7 +32,7 @@
   "theme": "dark",
   "file": "oggi--375-dark.png",
   "status": 200,
-  "loadMs": 989,
+  "loadMs": 997,
   "contrastCheck": {
    "evaluated": 61,
    "skipped": 0,
@@ -57,7 +57,7 @@
   "theme": "light",
   "file": "oggi--768-light.png",
   "status": 200,
-  "loadMs": 720,
+  "loadMs": 1014,
   "contrastCheck": {
    "evaluated": 61,
    "skipped": 0,
@@ -82,7 +82,7 @@
   "theme": "dark",
   "file": "oggi--768-dark.png",
   "status": 200,
-  "loadMs": 1005,
+  "loadMs": 979,
   "contrastCheck": {
    "evaluated": 61,
    "skipped": 0,
@@ -107,7 +107,7 @@
   "theme": "light",
   "file": "oggi--1024-light.png",
   "status": 200,
-  "loadMs": 717,
+  "loadMs": 712,
   "contrastCheck": {
    "evaluated": 58,
    "skipped": 0,
@@ -132,7 +132,7 @@
   "theme": "dark",
   "file": "oggi--1024-dark.png",
   "status": 200,
-  "loadMs": 972,
+  "loadMs": 1001,
   "contrastCheck": {
    "evaluated": 58,
    "skipped": 0,
@@ -157,7 +157,7 @@
   "theme": "light",
   "file": "oggi--1440-light.png",
   "status": 200,
-  "loadMs": 725,
+  "loadMs": 716,
   "contrastCheck": {
    "evaluated": 77,
    "skipped": 0,
@@ -182,7 +182,7 @@
   "theme": "dark",
   "file": "oggi--1440-dark.png",
   "status": 200,
-  "loadMs": 738,
+  "loadMs": 1005,
   "contrastCheck": {
    "evaluated": 77,
    "skipped": 0,
@@ -207,7 +207,7 @@
   "theme": "light",
   "file": "oggi--1024t-light.png",
   "status": 200,
-  "loadMs": 729,
+  "loadMs": 727,
   "contrastCheck": {
    "evaluated": 58,
    "skipped": 0,
@@ -232,9 +232,9 @@
   "theme": "light",
   "file": "oggi-ricca--375-light.png",
   "status": 200,
-  "loadMs": 979,
+  "loadMs": 687,
   "contrastCheck": {
-   "evaluated": 62,
+   "evaluated": 65,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -247,7 +247,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 1879
+  "height": 2061
  },
  {
   "id": "oggi-ricca",
@@ -257,9 +257,9 @@
   "theme": "dark",
   "file": "oggi-ricca--375-dark.png",
   "status": 200,
-  "loadMs": 702,
+  "loadMs": 701,
   "contrastCheck": {
-   "evaluated": 62,
+   "evaluated": 65,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -272,7 +272,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 1879
+  "height": 2061
  },
  {
   "id": "oggi-ricca",
@@ -282,9 +282,9 @@
   "theme": "light",
   "file": "oggi-ricca--768-light.png",
   "status": 200,
-  "loadMs": 996,
+  "loadMs": 977,
   "contrastCheck": {
-   "evaluated": 62,
+   "evaluated": 65,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -297,7 +297,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 1548
+  "height": 1645
  },
  {
   "id": "oggi-ricca",
@@ -307,9 +307,9 @@
   "theme": "dark",
   "file": "oggi-ricca--768-dark.png",
   "status": 200,
-  "loadMs": 985,
+  "loadMs": 707,
   "contrastCheck": {
-   "evaluated": 62,
+   "evaluated": 65,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -322,7 +322,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 1548
+  "height": 1645
  },
  {
   "id": "oggi-ricca",
@@ -332,9 +332,9 @@
   "theme": "light",
   "file": "oggi-ricca--1024-light.png",
   "status": 200,
-  "loadMs": 968,
+  "loadMs": 973,
   "contrastCheck": {
-   "evaluated": 58,
+   "evaluated": 61,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -357,9 +357,9 @@
   "theme": "dark",
   "file": "oggi-ricca--1024-dark.png",
   "status": 200,
-  "loadMs": 968,
+  "loadMs": 712,
   "contrastCheck": {
-   "evaluated": 58,
+   "evaluated": 61,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -382,9 +382,9 @@
   "theme": "light",
   "file": "oggi-ricca--1440-light.png",
   "status": 200,
-  "loadMs": 1014,
+  "loadMs": 976,
   "contrastCheck": {
-   "evaluated": 78,
+   "evaluated": 81,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -407,9 +407,9 @@
   "theme": "dark",
   "file": "oggi-ricca--1440-dark.png",
   "status": 200,
-  "loadMs": 736,
+  "loadMs": 713,
   "contrastCheck": {
-   "evaluated": 78,
+   "evaluated": 81,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -432,9 +432,9 @@
   "theme": "light",
   "file": "oggi-ricca--1024t-light.png",
   "status": 200,
-  "loadMs": 732,
+  "loadMs": 950,
   "contrastCheck": {
-   "evaluated": 58,
+   "evaluated": 61,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -457,7 +457,7 @@
   "theme": "light",
   "file": "magazzino--375-light.png",
   "status": 200,
-  "loadMs": 696,
+  "loadMs": 688,
   "contrastCheck": {
    "evaluated": 111,
    "skipped": 0,
@@ -482,7 +482,7 @@
   "theme": "dark",
   "file": "magazzino--375-dark.png",
   "status": 200,
-  "loadMs": 700,
+  "loadMs": 690,
   "contrastCheck": {
    "evaluated": 111,
    "skipped": 0,
@@ -507,7 +507,7 @@
   "theme": "light",
   "file": "magazzino--768-light.png",
   "status": 200,
-  "loadMs": 686,
+  "loadMs": 685,
   "contrastCheck": {
    "evaluated": 111,
    "skipped": 0,
@@ -532,7 +532,7 @@
   "theme": "dark",
   "file": "magazzino--768-dark.png",
   "status": 200,
-  "loadMs": 709,
+  "loadMs": 705,
   "contrastCheck": {
    "evaluated": 111,
    "skipped": 0,
@@ -557,7 +557,7 @@
   "theme": "light",
   "file": "magazzino--1024-light.png",
   "status": 200,
-  "loadMs": 717,
+  "loadMs": 706,
   "contrastCheck": {
    "evaluated": 107,
    "skipped": 0,
@@ -582,7 +582,7 @@
   "theme": "dark",
   "file": "magazzino--1024-dark.png",
   "status": 200,
-  "loadMs": 702,
+  "loadMs": 724,
   "contrastCheck": {
    "evaluated": 107,
    "skipped": 0,
@@ -607,7 +607,7 @@
   "theme": "light",
   "file": "magazzino--1440-light.png",
   "status": 200,
-  "loadMs": 709,
+  "loadMs": 713,
   "contrastCheck": {
    "evaluated": 127,
    "skipped": 0,
@@ -632,7 +632,7 @@
   "theme": "dark",
   "file": "magazzino--1440-dark.png",
   "status": 200,
-  "loadMs": 724,
+  "loadMs": 737,
   "contrastCheck": {
    "evaluated": 127,
    "skipped": 0,
@@ -657,7 +657,7 @@
   "theme": "light",
   "file": "magazzino--1024t-light.png",
   "status": 200,
-  "loadMs": 711,
+  "loadMs": 710,
   "contrastCheck": {
    "evaluated": 107,
    "skipped": 0,
@@ -682,7 +682,7 @@
   "theme": "light",
   "file": "magazzino-banco--375-light.png",
   "status": 200,
-  "loadMs": 684,
+  "loadMs": 680,
   "contrastCheck": {
    "evaluated": 57,
    "skipped": 0,
@@ -707,7 +707,7 @@
   "theme": "dark",
   "file": "magazzino-banco--375-dark.png",
   "status": 200,
-  "loadMs": 685,
+  "loadMs": 676,
   "contrastCheck": {
    "evaluated": 57,
    "skipped": 0,
@@ -732,7 +732,7 @@
   "theme": "light",
   "file": "magazzino-banco--768-light.png",
   "status": 200,
-  "loadMs": 691,
+  "loadMs": 663,
   "contrastCheck": {
    "evaluated": 57,
    "skipped": 0,
@@ -757,7 +757,7 @@
   "theme": "dark",
   "file": "magazzino-banco--768-dark.png",
   "status": 200,
-  "loadMs": 684,
+  "loadMs": 673,
   "contrastCheck": {
    "evaluated": 57,
    "skipped": 0,
@@ -782,7 +782,7 @@
   "theme": "light",
   "file": "magazzino-banco--1024-light.png",
   "status": 200,
-  "loadMs": 718,
+  "loadMs": 678,
   "contrastCheck": {
    "evaluated": 53,
    "skipped": 0,
@@ -807,7 +807,7 @@
   "theme": "dark",
   "file": "magazzino-banco--1024-dark.png",
   "status": 200,
-  "loadMs": 719,
+  "loadMs": 704,
   "contrastCheck": {
    "evaluated": 53,
    "skipped": 0,
@@ -832,7 +832,7 @@
   "theme": "light",
   "file": "magazzino-banco--1440-light.png",
   "status": 200,
-  "loadMs": 725,
+  "loadMs": 726,
   "contrastCheck": {
    "evaluated": 73,
    "skipped": 0,
@@ -882,7 +882,7 @@
   "theme": "light",
   "file": "magazzino-banco--1024t-light.png",
   "status": 200,
-  "loadMs": 730,
+  "loadMs": 704,
   "contrastCheck": {
    "evaluated": 53,
    "skipped": 0,
@@ -907,7 +907,7 @@
   "theme": "light",
   "file": "ricevimenti--375-light.png",
   "status": 200,
-  "loadMs": 701,
+  "loadMs": 692,
   "contrastCheck": {
    "evaluated": 37,
    "skipped": 0,
@@ -922,7 +922,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 1114
+  "height": 1134
  },
  {
   "id": "ricevimenti",
@@ -932,7 +932,7 @@
   "theme": "dark",
   "file": "ricevimenti--375-dark.png",
   "status": 200,
-  "loadMs": 694,
+  "loadMs": 684,
   "contrastCheck": {
    "evaluated": 37,
    "skipped": 0,
@@ -947,7 +947,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 1114
+  "height": 1134
  },
  {
   "id": "ricevimenti",
@@ -957,7 +957,7 @@
   "theme": "light",
   "file": "ricevimenti--768-light.png",
   "status": 200,
-  "loadMs": 959,
+  "loadMs": 701,
   "contrastCheck": {
    "evaluated": 41,
    "skipped": 0,
@@ -982,7 +982,7 @@
   "theme": "dark",
   "file": "ricevimenti--768-dark.png",
   "status": 200,
-  "loadMs": 686,
+  "loadMs": 676,
   "contrastCheck": {
    "evaluated": 41,
    "skipped": 0,
@@ -1007,7 +1007,7 @@
   "theme": "light",
   "file": "ricevimenti--1024-light.png",
   "status": 200,
-  "loadMs": 701,
+  "loadMs": 702,
   "contrastCheck": {
    "evaluated": 37,
    "skipped": 0,
@@ -1032,7 +1032,7 @@
   "theme": "dark",
   "file": "ricevimenti--1024-dark.png",
   "status": 200,
-  "loadMs": 685,
+  "loadMs": 699,
   "contrastCheck": {
    "evaluated": 37,
    "skipped": 0,
@@ -1057,7 +1057,7 @@
   "theme": "light",
   "file": "ricevimenti--1440-light.png",
   "status": 200,
-  "loadMs": 711,
+  "loadMs": 713,
   "contrastCheck": {
    "evaluated": 57,
    "skipped": 0,
@@ -1082,7 +1082,7 @@
   "theme": "dark",
   "file": "ricevimenti--1440-dark.png",
   "status": 200,
-  "loadMs": 697,
+  "loadMs": 677,
   "contrastCheck": {
    "evaluated": 57,
    "skipped": 0,
@@ -1127,10 +1127,35 @@
  {
   "id": "ricevimento",
   "family": "B2 Magazzino",
-  "url": "/receipts/ee67ee75-7f77-49de-8025-bb0ef5f4eb62",
+  "url": "/receipts/bfa493e8-3f24-4960-ab12-e4e5f4fce5d5",
   "viewport": "375",
   "theme": "light",
   "file": "ricevimento--375-light.png",
+  "status": 200,
+  "loadMs": 711,
+  "contrastCheck": {
+   "evaluated": 55,
+   "skipped": 0,
+   "skippedSample": [],
+   "probeCaught": true
+  },
+  "lowContrast": [],
+  "smallText": [],
+  "smallTargets": [],
+  "overflowPx": 0,
+  "offscreen": [],
+  "offscreenCount": 0,
+  "clipped": [],
+  "clippedCount": 0,
+  "height": 2553
+ },
+ {
+  "id": "ricevimento",
+  "family": "B2 Magazzino",
+  "url": "/receipts/bfa493e8-3f24-4960-ab12-e4e5f4fce5d5",
+  "viewport": "375",
+  "theme": "dark",
+  "file": "ricevimento--375-dark.png",
   "status": 200,
   "loadMs": 710,
   "contrastCheck": {
@@ -1152,37 +1177,12 @@
  {
   "id": "ricevimento",
   "family": "B2 Magazzino",
-  "url": "/receipts/ee67ee75-7f77-49de-8025-bb0ef5f4eb62",
-  "viewport": "375",
-  "theme": "dark",
-  "file": "ricevimento--375-dark.png",
-  "status": 200,
-  "loadMs": 705,
-  "contrastCheck": {
-   "evaluated": 55,
-   "skipped": 0,
-   "skippedSample": [],
-   "probeCaught": true
-  },
-  "lowContrast": [],
-  "smallText": [],
-  "smallTargets": [],
-  "overflowPx": 0,
-  "offscreen": [],
-  "offscreenCount": 0,
-  "clipped": [],
-  "clippedCount": 0,
-  "height": 2553
- },
- {
-  "id": "ricevimento",
-  "family": "B2 Magazzino",
-  "url": "/receipts/ee67ee75-7f77-49de-8025-bb0ef5f4eb62",
+  "url": "/receipts/bfa493e8-3f24-4960-ab12-e4e5f4fce5d5",
   "viewport": "768",
   "theme": "light",
   "file": "ricevimento--768-light.png",
   "status": 200,
-  "loadMs": 688,
+  "loadMs": 693,
   "contrastCheck": {
    "evaluated": 56,
    "skipped": 0,
@@ -1202,12 +1202,12 @@
  {
   "id": "ricevimento",
   "family": "B2 Magazzino",
-  "url": "/receipts/ee67ee75-7f77-49de-8025-bb0ef5f4eb62",
+  "url": "/receipts/bfa493e8-3f24-4960-ab12-e4e5f4fce5d5",
   "viewport": "768",
   "theme": "dark",
   "file": "ricevimento--768-dark.png",
   "status": 200,
-  "loadMs": 692,
+  "loadMs": 683,
   "contrastCheck": {
    "evaluated": 56,
    "skipped": 0,
@@ -1227,12 +1227,12 @@
  {
   "id": "ricevimento",
   "family": "B2 Magazzino",
-  "url": "/receipts/ee67ee75-7f77-49de-8025-bb0ef5f4eb62",
+  "url": "/receipts/bfa493e8-3f24-4960-ab12-e4e5f4fce5d5",
   "viewport": "1024",
   "theme": "light",
   "file": "ricevimento--1024-light.png",
   "status": 200,
-  "loadMs": 707,
+  "loadMs": 723,
   "contrastCheck": {
    "evaluated": 52,
    "skipped": 0,
@@ -1252,12 +1252,12 @@
  {
   "id": "ricevimento",
   "family": "B2 Magazzino",
-  "url": "/receipts/ee67ee75-7f77-49de-8025-bb0ef5f4eb62",
+  "url": "/receipts/bfa493e8-3f24-4960-ab12-e4e5f4fce5d5",
   "viewport": "1024",
   "theme": "dark",
   "file": "ricevimento--1024-dark.png",
   "status": 200,
-  "loadMs": 718,
+  "loadMs": 715,
   "contrastCheck": {
    "evaluated": 52,
    "skipped": 0,
@@ -1277,12 +1277,12 @@
  {
   "id": "ricevimento",
   "family": "B2 Magazzino",
-  "url": "/receipts/ee67ee75-7f77-49de-8025-bb0ef5f4eb62",
+  "url": "/receipts/bfa493e8-3f24-4960-ab12-e4e5f4fce5d5",
   "viewport": "1440",
   "theme": "light",
   "file": "ricevimento--1440-light.png",
   "status": 200,
-  "loadMs": 733,
+  "loadMs": 758,
   "contrastCheck": {
    "evaluated": 83,
    "skipped": 0,
@@ -1302,12 +1302,12 @@
  {
   "id": "ricevimento",
   "family": "B2 Magazzino",
-  "url": "/receipts/ee67ee75-7f77-49de-8025-bb0ef5f4eb62",
+  "url": "/receipts/bfa493e8-3f24-4960-ab12-e4e5f4fce5d5",
   "viewport": "1440",
   "theme": "dark",
   "file": "ricevimento--1440-dark.png",
   "status": 200,
-  "loadMs": 738,
+  "loadMs": 728,
   "contrastCheck": {
    "evaluated": 83,
    "skipped": 0,
@@ -1327,12 +1327,12 @@
  {
   "id": "ricevimento",
   "family": "B2 Magazzino",
-  "url": "/receipts/ee67ee75-7f77-49de-8025-bb0ef5f4eb62",
+  "url": "/receipts/bfa493e8-3f24-4960-ab12-e4e5f4fce5d5",
   "viewport": "1024t",
   "theme": "light",
   "file": "ricevimento--1024t-light.png",
   "status": 200,
-  "loadMs": 727,
+  "loadMs": 732,
   "contrastCheck": {
    "evaluated": 52,
    "skipped": 0,
@@ -1357,7 +1357,7 @@
   "theme": "light",
   "file": "documenti--375-light.png",
   "status": 200,
-  "loadMs": 702,
+  "loadMs": 704,
   "contrastCheck": {
    "evaluated": 57,
    "skipped": 0,
@@ -1382,7 +1382,7 @@
   "theme": "dark",
   "file": "documenti--375-dark.png",
   "status": 200,
-  "loadMs": 689,
+  "loadMs": 685,
   "contrastCheck": {
    "evaluated": 57,
    "skipped": 0,
@@ -1407,7 +1407,7 @@
   "theme": "light",
   "file": "documenti--768-light.png",
   "status": 200,
-  "loadMs": 709,
+  "loadMs": 706,
   "contrastCheck": {
    "evaluated": 68,
    "skipped": 0,
@@ -1432,7 +1432,7 @@
   "theme": "dark",
   "file": "documenti--768-dark.png",
   "status": 200,
-  "loadMs": 705,
+  "loadMs": 685,
   "contrastCheck": {
    "evaluated": 68,
    "skipped": 0,
@@ -1457,7 +1457,7 @@
   "theme": "light",
   "file": "documenti--1024-light.png",
   "status": 200,
-  "loadMs": 733,
+  "loadMs": 700,
   "contrastCheck": {
    "evaluated": 64,
    "skipped": 0,
@@ -1482,7 +1482,7 @@
   "theme": "dark",
   "file": "documenti--1024-dark.png",
   "status": 200,
-  "loadMs": 721,
+  "loadMs": 732,
   "contrastCheck": {
    "evaluated": 64,
    "skipped": 0,
@@ -1507,7 +1507,7 @@
   "theme": "light",
   "file": "documenti--1440-light.png",
   "status": 200,
-  "loadMs": 709,
+  "loadMs": 739,
   "contrastCheck": {
    "evaluated": 84,
    "skipped": 0,
@@ -1532,7 +1532,7 @@
   "theme": "dark",
   "file": "documenti--1440-dark.png",
   "status": 200,
-  "loadMs": 724,
+  "loadMs": 736,
   "contrastCheck": {
    "evaluated": 84,
    "skipped": 0,
@@ -1557,7 +1557,7 @@
   "theme": "light",
   "file": "documenti--1024t-light.png",
   "status": 200,
-  "loadMs": 746,
+  "loadMs": 732,
   "contrastCheck": {
    "evaluated": 64,
    "skipped": 0,
@@ -1577,12 +1577,12 @@
  {
   "id": "documento",
   "family": "B2 Magazzino",
-  "url": "/documents/3cb8fc4f-469c-43f1-b9d2-c2c22da4fc73",
+  "url": "/documents/48ad8f7b-f9fc-499b-93b7-58f1e3760ae3",
   "viewport": "375",
   "theme": "light",
   "file": "documento--375-light.png",
   "status": 200,
-  "loadMs": 949,
+  "loadMs": 979,
   "contrastCheck": {
    "evaluated": 40,
    "skipped": 0,
@@ -1602,12 +1602,12 @@
  {
   "id": "documento",
   "family": "B2 Magazzino",
-  "url": "/documents/3cb8fc4f-469c-43f1-b9d2-c2c22da4fc73",
+  "url": "/documents/48ad8f7b-f9fc-499b-93b7-58f1e3760ae3",
   "viewport": "375",
   "theme": "dark",
   "file": "documento--375-dark.png",
   "status": 200,
-  "loadMs": 948,
+  "loadMs": 678,
   "contrastCheck": {
    "evaluated": 40,
    "skipped": 0,
@@ -1627,12 +1627,12 @@
  {
   "id": "documento",
   "family": "B2 Magazzino",
-  "url": "/documents/3cb8fc4f-469c-43f1-b9d2-c2c22da4fc73",
+  "url": "/documents/48ad8f7b-f9fc-499b-93b7-58f1e3760ae3",
   "viewport": "768",
   "theme": "light",
   "file": "documento--768-light.png",
   "status": 200,
-  "loadMs": 963,
+  "loadMs": 966,
   "contrastCheck": {
    "evaluated": 40,
    "skipped": 0,
@@ -1652,12 +1652,12 @@
  {
   "id": "documento",
   "family": "B2 Magazzino",
-  "url": "/documents/3cb8fc4f-469c-43f1-b9d2-c2c22da4fc73",
+  "url": "/documents/48ad8f7b-f9fc-499b-93b7-58f1e3760ae3",
   "viewport": "768",
   "theme": "dark",
   "file": "documento--768-dark.png",
   "status": 200,
-  "loadMs": 968,
+  "loadMs": 970,
   "contrastCheck": {
    "evaluated": 40,
    "skipped": 0,
@@ -1677,12 +1677,12 @@
  {
   "id": "documento",
   "family": "B2 Magazzino",
-  "url": "/documents/3cb8fc4f-469c-43f1-b9d2-c2c22da4fc73",
+  "url": "/documents/48ad8f7b-f9fc-499b-93b7-58f1e3760ae3",
   "viewport": "1024",
   "theme": "light",
   "file": "documento--1024-light.png",
   "status": 200,
-  "loadMs": 955,
+  "loadMs": 948,
   "contrastCheck": {
    "evaluated": 36,
    "skipped": 0,
@@ -1702,12 +1702,12 @@
  {
   "id": "documento",
   "family": "B2 Magazzino",
-  "url": "/documents/3cb8fc4f-469c-43f1-b9d2-c2c22da4fc73",
+  "url": "/documents/48ad8f7b-f9fc-499b-93b7-58f1e3760ae3",
   "viewport": "1024",
   "theme": "dark",
   "file": "documento--1024-dark.png",
   "status": 200,
-  "loadMs": 701,
+  "loadMs": 718,
   "contrastCheck": {
    "evaluated": 36,
    "skipped": 0,
@@ -1727,12 +1727,12 @@
  {
   "id": "documento",
   "family": "B2 Magazzino",
-  "url": "/documents/3cb8fc4f-469c-43f1-b9d2-c2c22da4fc73",
+  "url": "/documents/48ad8f7b-f9fc-499b-93b7-58f1e3760ae3",
   "viewport": "1440",
   "theme": "light",
   "file": "documento--1440-light.png",
   "status": 200,
-  "loadMs": 963,
+  "loadMs": 958,
   "contrastCheck": {
    "evaluated": 56,
    "skipped": 0,
@@ -1752,12 +1752,12 @@
  {
   "id": "documento",
   "family": "B2 Magazzino",
-  "url": "/documents/3cb8fc4f-469c-43f1-b9d2-c2c22da4fc73",
+  "url": "/documents/48ad8f7b-f9fc-499b-93b7-58f1e3760ae3",
   "viewport": "1440",
   "theme": "dark",
   "file": "documento--1440-dark.png",
   "status": 200,
-  "loadMs": 719,
+  "loadMs": 690,
   "contrastCheck": {
    "evaluated": 56,
    "skipped": 0,
@@ -1777,12 +1777,12 @@
  {
   "id": "documento",
   "family": "B2 Magazzino",
-  "url": "/documents/3cb8fc4f-469c-43f1-b9d2-c2c22da4fc73",
+  "url": "/documents/48ad8f7b-f9fc-499b-93b7-58f1e3760ae3",
   "viewport": "1024t",
   "theme": "light",
   "file": "documento--1024t-light.png",
   "status": 200,
-  "loadMs": 693,
+  "loadMs": 685,
   "contrastCheck": {
    "evaluated": 36,
    "skipped": 0,
@@ -1807,7 +1807,7 @@
   "theme": "light",
   "file": "ordini--375-light.png",
   "status": 200,
-  "loadMs": 737,
+  "loadMs": 719,
   "contrastCheck": {
    "evaluated": 77,
    "skipped": 0,
@@ -1832,7 +1832,7 @@
   "theme": "dark",
   "file": "ordini--375-dark.png",
   "status": 200,
-  "loadMs": 686,
+  "loadMs": 694,
   "contrastCheck": {
    "evaluated": 77,
    "skipped": 0,
@@ -1857,7 +1857,7 @@
   "theme": "light",
   "file": "ordini--768-light.png",
   "status": 200,
-  "loadMs": 705,
+  "loadMs": 706,
   "contrastCheck": {
    "evaluated": 105,
    "skipped": 0,
@@ -1882,7 +1882,7 @@
   "theme": "dark",
   "file": "ordini--768-dark.png",
   "status": 200,
-  "loadMs": 722,
+  "loadMs": 703,
   "contrastCheck": {
    "evaluated": 105,
    "skipped": 0,
@@ -1907,7 +1907,7 @@
   "theme": "light",
   "file": "ordini--1024-light.png",
   "status": 200,
-  "loadMs": 722,
+  "loadMs": 720,
   "contrastCheck": {
    "evaluated": 101,
    "skipped": 0,
@@ -1932,7 +1932,7 @@
   "theme": "dark",
   "file": "ordini--1024-dark.png",
   "status": 200,
-  "loadMs": 734,
+  "loadMs": 717,
   "contrastCheck": {
    "evaluated": 101,
    "skipped": 0,
@@ -1957,7 +1957,7 @@
   "theme": "light",
   "file": "ordini--1440-light.png",
   "status": 200,
-  "loadMs": 749,
+  "loadMs": 761,
   "contrastCheck": {
    "evaluated": 121,
    "skipped": 0,
@@ -1982,7 +1982,7 @@
   "theme": "dark",
   "file": "ordini--1440-dark.png",
   "status": 200,
-  "loadMs": 772,
+  "loadMs": 744,
   "contrastCheck": {
    "evaluated": 121,
    "skipped": 0,
@@ -2007,7 +2007,7 @@
   "theme": "light",
   "file": "ordini--1024t-light.png",
   "status": 200,
-  "loadMs": 742,
+  "loadMs": 738,
   "contrastCheck": {
    "evaluated": 101,
    "skipped": 0,
@@ -2027,12 +2027,12 @@
  {
   "id": "ordine",
   "family": "B2 Magazzino",
-  "url": "/orders/8c0936d7-6356-4782-92cd-c9c53874d66c",
+  "url": "/orders/2cab8b46-57e7-43c0-b7f8-ba0ffc1db122",
   "viewport": "375",
   "theme": "light",
   "file": "ordine--375-light.png",
   "status": 200,
-  "loadMs": 670,
+  "loadMs": 922,
   "contrastCheck": {
    "evaluated": 47,
    "skipped": 0,
@@ -2052,12 +2052,12 @@
  {
   "id": "ordine",
   "family": "B2 Magazzino",
-  "url": "/orders/8c0936d7-6356-4782-92cd-c9c53874d66c",
+  "url": "/orders/2cab8b46-57e7-43c0-b7f8-ba0ffc1db122",
   "viewport": "375",
   "theme": "dark",
   "file": "ordine--375-dark.png",
   "status": 200,
-  "loadMs": 668,
+  "loadMs": 672,
   "contrastCheck": {
    "evaluated": 47,
    "skipped": 0,
@@ -2077,12 +2077,12 @@
  {
   "id": "ordine",
   "family": "B2 Magazzino",
-  "url": "/orders/8c0936d7-6356-4782-92cd-c9c53874d66c",
+  "url": "/orders/2cab8b46-57e7-43c0-b7f8-ba0ffc1db122",
   "viewport": "768",
   "theme": "light",
   "file": "ordine--768-light.png",
   "status": 200,
-  "loadMs": 691,
+  "loadMs": 653,
   "contrastCheck": {
    "evaluated": 47,
    "skipped": 0,
@@ -2102,12 +2102,12 @@
  {
   "id": "ordine",
   "family": "B2 Magazzino",
-  "url": "/orders/8c0936d7-6356-4782-92cd-c9c53874d66c",
+  "url": "/orders/2cab8b46-57e7-43c0-b7f8-ba0ffc1db122",
   "viewport": "768",
   "theme": "dark",
   "file": "ordine--768-dark.png",
   "status": 200,
-  "loadMs": 666,
+  "loadMs": 687,
   "contrastCheck": {
    "evaluated": 47,
    "skipped": 0,
@@ -2127,12 +2127,12 @@
  {
   "id": "ordine",
   "family": "B2 Magazzino",
-  "url": "/orders/8c0936d7-6356-4782-92cd-c9c53874d66c",
+  "url": "/orders/2cab8b46-57e7-43c0-b7f8-ba0ffc1db122",
   "viewport": "1024",
   "theme": "light",
   "file": "ordine--1024-light.png",
   "status": 200,
-  "loadMs": 691,
+  "loadMs": 700,
   "contrastCheck": {
    "evaluated": 43,
    "skipped": 0,
@@ -2152,12 +2152,12 @@
  {
   "id": "ordine",
   "family": "B2 Magazzino",
-  "url": "/orders/8c0936d7-6356-4782-92cd-c9c53874d66c",
+  "url": "/orders/2cab8b46-57e7-43c0-b7f8-ba0ffc1db122",
   "viewport": "1024",
   "theme": "dark",
   "file": "ordine--1024-dark.png",
   "status": 200,
-  "loadMs": 688,
+  "loadMs": 698,
   "contrastCheck": {
    "evaluated": 43,
    "skipped": 0,
@@ -2177,12 +2177,12 @@
  {
   "id": "ordine",
   "family": "B2 Magazzino",
-  "url": "/orders/8c0936d7-6356-4782-92cd-c9c53874d66c",
+  "url": "/orders/2cab8b46-57e7-43c0-b7f8-ba0ffc1db122",
   "viewport": "1440",
   "theme": "light",
   "file": "ordine--1440-light.png",
   "status": 200,
-  "loadMs": 692,
+  "loadMs": 696,
   "contrastCheck": {
    "evaluated": 63,
    "skipped": 0,
@@ -2202,12 +2202,12 @@
  {
   "id": "ordine",
   "family": "B2 Magazzino",
-  "url": "/orders/8c0936d7-6356-4782-92cd-c9c53874d66c",
+  "url": "/orders/2cab8b46-57e7-43c0-b7f8-ba0ffc1db122",
   "viewport": "1440",
   "theme": "dark",
   "file": "ordine--1440-dark.png",
   "status": 200,
-  "loadMs": 952,
+  "loadMs": 689,
   "contrastCheck": {
    "evaluated": 63,
    "skipped": 0,
@@ -2227,12 +2227,12 @@
  {
   "id": "ordine",
   "family": "B2 Magazzino",
-  "url": "/orders/8c0936d7-6356-4782-92cd-c9c53874d66c",
+  "url": "/orders/2cab8b46-57e7-43c0-b7f8-ba0ffc1db122",
   "viewport": "1024t",
   "theme": "light",
   "file": "ordine--1024t-light.png",
   "status": 200,
-  "loadMs": 683,
+  "loadMs": 715,
   "contrastCheck": {
    "evaluated": 43,
    "skipped": 0,
@@ -2257,7 +2257,7 @@
   "theme": "light",
   "file": "movimento--375-light.png",
   "status": 200,
-  "loadMs": 675,
+  "loadMs": 682,
   "contrastCheck": {
    "evaluated": 24,
    "skipped": 0,
@@ -2282,7 +2282,7 @@
   "theme": "dark",
   "file": "movimento--375-dark.png",
   "status": 200,
-  "loadMs": 675,
+  "loadMs": 667,
   "contrastCheck": {
    "evaluated": 24,
    "skipped": 0,
@@ -2307,7 +2307,7 @@
   "theme": "light",
   "file": "movimento--768-light.png",
   "status": 200,
-  "loadMs": 676,
+  "loadMs": 657,
   "contrastCheck": {
    "evaluated": 24,
    "skipped": 0,
@@ -2332,7 +2332,7 @@
   "theme": "dark",
   "file": "movimento--768-dark.png",
   "status": 200,
-  "loadMs": 663,
+  "loadMs": 668,
   "contrastCheck": {
    "evaluated": 24,
    "skipped": 0,
@@ -2357,7 +2357,7 @@
   "theme": "light",
   "file": "movimento--1024-light.png",
   "status": 200,
-  "loadMs": 691,
+  "loadMs": 682,
   "contrastCheck": {
    "evaluated": 20,
    "skipped": 0,
@@ -2382,7 +2382,7 @@
   "theme": "dark",
   "file": "movimento--1024-dark.png",
   "status": 200,
-  "loadMs": 697,
+  "loadMs": 699,
   "contrastCheck": {
    "evaluated": 20,
    "skipped": 0,
@@ -2407,7 +2407,7 @@
   "theme": "light",
   "file": "movimento--1440-light.png",
   "status": 200,
-  "loadMs": 659,
+  "loadMs": 671,
   "contrastCheck": {
    "evaluated": 40,
    "skipped": 0,
@@ -2432,7 +2432,7 @@
   "theme": "dark",
   "file": "movimento--1440-dark.png",
   "status": 200,
-  "loadMs": 694,
+  "loadMs": 670,
   "contrastCheck": {
    "evaluated": 40,
    "skipped": 0,
@@ -2457,7 +2457,7 @@
   "theme": "light",
   "file": "movimento--1024t-light.png",
   "status": 200,
-  "loadMs": 657,
+  "loadMs": 689,
   "contrastCheck": {
    "evaluated": 20,
    "skipped": 0,
@@ -2482,7 +2482,7 @@
   "theme": "light",
   "file": "analytics--375-light.png",
   "status": 200,
-  "loadMs": 1052,
+  "loadMs": 1035,
   "contrastCheck": {
    "evaluated": 384,
    "skipped": 0,
@@ -2507,7 +2507,7 @@
   "theme": "dark",
   "file": "analytics--375-dark.png",
   "status": 200,
-  "loadMs": 1022,
+  "loadMs": 1038,
   "contrastCheck": {
    "evaluated": 384,
    "skipped": 0,
@@ -2532,7 +2532,7 @@
   "theme": "light",
   "file": "analytics--768-light.png",
   "status": 200,
-  "loadMs": 1014,
+  "loadMs": 1024,
   "contrastCheck": {
    "evaluated": 384,
    "skipped": 0,
@@ -2557,7 +2557,7 @@
   "theme": "dark",
   "file": "analytics--768-dark.png",
   "status": 200,
-  "loadMs": 1036,
+  "loadMs": 1042,
   "contrastCheck": {
    "evaluated": 384,
    "skipped": 0,
@@ -2607,7 +2607,7 @@
   "theme": "dark",
   "file": "analytics--1024-dark.png",
   "status": 200,
-  "loadMs": 1038,
+  "loadMs": 1040,
   "contrastCheck": {
    "evaluated": 380,
    "skipped": 0,
@@ -2632,7 +2632,7 @@
   "theme": "light",
   "file": "analytics--1440-light.png",
   "status": 200,
-  "loadMs": 1067,
+  "loadMs": 1045,
   "contrastCheck": {
    "evaluated": 400,
    "skipped": 0,
@@ -2657,7 +2657,7 @@
   "theme": "dark",
   "file": "analytics--1440-dark.png",
   "status": 200,
-  "loadMs": 1040,
+  "loadMs": 1037,
   "contrastCheck": {
    "evaluated": 400,
    "skipped": 0,
@@ -2682,7 +2682,7 @@
   "theme": "light",
   "file": "analytics--1024t-light.png",
   "status": 200,
-  "loadMs": 1059,
+  "loadMs": 1030,
   "contrastCheck": {
    "evaluated": 380,
    "skipped": 0,
@@ -2707,9 +2707,9 @@
   "theme": "light",
   "file": "da-confermare--375-light.png",
   "status": 200,
-  "loadMs": 685,
+  "loadMs": 959,
   "contrastCheck": {
-   "evaluated": 48,
+   "evaluated": 51,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -2722,7 +2722,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 2032
+  "height": 2215
  },
  {
   "id": "da-confermare",
@@ -2732,9 +2732,9 @@
   "theme": "dark",
   "file": "da-confermare--375-dark.png",
   "status": 200,
-  "loadMs": 689,
+  "loadMs": 665,
   "contrastCheck": {
-   "evaluated": 48,
+   "evaluated": 51,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -2747,7 +2747,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 2032
+  "height": 2215
  },
  {
   "id": "da-confermare",
@@ -2757,9 +2757,9 @@
   "theme": "light",
   "file": "da-confermare--768-light.png",
   "status": 200,
-  "loadMs": 692,
+  "loadMs": 711,
   "contrastCheck": {
-   "evaluated": 48,
+   "evaluated": 51,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -2772,7 +2772,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 1450
+  "height": 1547
  },
  {
   "id": "da-confermare",
@@ -2782,9 +2782,9 @@
   "theme": "dark",
   "file": "da-confermare--768-dark.png",
   "status": 200,
-  "loadMs": 709,
+  "loadMs": 700,
   "contrastCheck": {
-   "evaluated": 48,
+   "evaluated": 51,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -2797,7 +2797,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 1450
+  "height": 1547
  },
  {
   "id": "da-confermare",
@@ -2807,9 +2807,9 @@
   "theme": "light",
   "file": "da-confermare--1024-light.png",
   "status": 200,
-  "loadMs": 706,
+  "loadMs": 707,
   "contrastCheck": {
-   "evaluated": 44,
+   "evaluated": 47,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -2822,7 +2822,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 1273
+  "height": 1370
  },
  {
   "id": "da-confermare",
@@ -2832,9 +2832,9 @@
   "theme": "dark",
   "file": "da-confermare--1024-dark.png",
   "status": 200,
-  "loadMs": 705,
+  "loadMs": 723,
   "contrastCheck": {
-   "evaluated": 44,
+   "evaluated": 47,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -2847,7 +2847,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 1273
+  "height": 1370
  },
  {
   "id": "da-confermare",
@@ -2857,9 +2857,9 @@
   "theme": "light",
   "file": "da-confermare--1440-light.png",
   "status": 200,
-  "loadMs": 713,
+  "loadMs": 708,
   "contrastCheck": {
-   "evaluated": 64,
+   "evaluated": 67,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -2872,7 +2872,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 1273
+  "height": 1370
  },
  {
   "id": "da-confermare",
@@ -2882,9 +2882,9 @@
   "theme": "dark",
   "file": "da-confermare--1440-dark.png",
   "status": 200,
-  "loadMs": 738,
+  "loadMs": 724,
   "contrastCheck": {
-   "evaluated": 64,
+   "evaluated": 67,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -2897,7 +2897,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 1273
+  "height": 1370
  },
  {
   "id": "da-confermare",
@@ -2907,9 +2907,9 @@
   "theme": "light",
   "file": "da-confermare--1024t-light.png",
   "status": 200,
-  "loadMs": 710,
+  "loadMs": 695,
   "contrastCheck": {
-   "evaluated": 44,
+   "evaluated": 47,
    "skipped": 0,
    "skippedSample": [],
    "probeCaught": true
@@ -2922,7 +2922,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 1365
+  "height": 1462
  },
  {
   "id": "attivita",
@@ -2932,7 +2932,7 @@
   "theme": "light",
   "file": "attivita--375-light.png",
   "status": 200,
-  "loadMs": 641,
+  "loadMs": 652,
   "contrastCheck": {
    "evaluated": 21,
    "skipped": 0,
@@ -2957,7 +2957,7 @@
   "theme": "dark",
   "file": "attivita--375-dark.png",
   "status": 200,
-  "loadMs": 712,
+  "loadMs": 669,
   "contrastCheck": {
    "evaluated": 21,
    "skipped": 0,
@@ -2982,7 +2982,7 @@
   "theme": "light",
   "file": "attivita--768-light.png",
   "status": 200,
-  "loadMs": 672,
+  "loadMs": 655,
   "contrastCheck": {
    "evaluated": 21,
    "skipped": 0,
@@ -3007,7 +3007,7 @@
   "theme": "dark",
   "file": "attivita--768-dark.png",
   "status": 200,
-  "loadMs": 667,
+  "loadMs": 631,
   "contrastCheck": {
    "evaluated": 21,
    "skipped": 0,
@@ -3032,7 +3032,7 @@
   "theme": "light",
   "file": "attivita--1024-light.png",
   "status": 200,
-  "loadMs": 668,
+  "loadMs": 670,
   "contrastCheck": {
    "evaluated": 17,
    "skipped": 0,
@@ -3057,7 +3057,7 @@
   "theme": "dark",
   "file": "attivita--1024-dark.png",
   "status": 200,
-  "loadMs": 669,
+  "loadMs": 665,
   "contrastCheck": {
    "evaluated": 17,
    "skipped": 0,
@@ -3082,7 +3082,7 @@
   "theme": "light",
   "file": "attivita--1440-light.png",
   "status": 200,
-  "loadMs": 676,
+  "loadMs": 678,
   "contrastCheck": {
    "evaluated": 37,
    "skipped": 0,
@@ -3107,7 +3107,7 @@
   "theme": "dark",
   "file": "attivita--1440-dark.png",
   "status": 200,
-  "loadMs": 684,
+  "loadMs": 668,
   "contrastCheck": {
    "evaluated": 37,
    "skipped": 0,
@@ -3132,7 +3132,7 @@
   "theme": "light",
   "file": "attivita--1024t-light.png",
   "status": 200,
-  "loadMs": 680,
+  "loadMs": 662,
   "contrastCheck": {
    "evaluated": 17,
    "skipped": 0,
@@ -3157,7 +3157,7 @@
   "theme": "light",
   "file": "banco--375-light.png",
   "status": 200,
-  "loadMs": 667,
+  "loadMs": 683,
   "contrastCheck": {
    "evaluated": 28,
    "skipped": 0,
@@ -3182,7 +3182,7 @@
   "theme": "dark",
   "file": "banco--375-dark.png",
   "status": 200,
-  "loadMs": 666,
+  "loadMs": 665,
   "contrastCheck": {
    "evaluated": 28,
    "skipped": 0,
@@ -3207,7 +3207,7 @@
   "theme": "light",
   "file": "banco--768-light.png",
   "status": 200,
-  "loadMs": 671,
+  "loadMs": 688,
   "contrastCheck": {
    "evaluated": 28,
    "skipped": 0,
@@ -3257,7 +3257,7 @@
   "theme": "light",
   "file": "banco--1024-light.png",
   "status": 200,
-  "loadMs": 687,
+  "loadMs": 700,
   "contrastCheck": {
    "evaluated": 24,
    "skipped": 0,
@@ -3307,7 +3307,7 @@
   "theme": "light",
   "file": "banco--1440-light.png",
   "status": 200,
-  "loadMs": 693,
+  "loadMs": 690,
   "contrastCheck": {
    "evaluated": 44,
    "skipped": 0,
@@ -3332,7 +3332,7 @@
   "theme": "dark",
   "file": "banco--1440-dark.png",
   "status": 200,
-  "loadMs": 687,
+  "loadMs": 706,
   "contrastCheck": {
    "evaluated": 44,
    "skipped": 0,
@@ -3357,7 +3357,7 @@
   "theme": "light",
   "file": "banco--1024t-light.png",
   "status": 200,
-  "loadMs": 683,
+  "loadMs": 679,
   "contrastCheck": {
    "evaluated": 24,
    "skipped": 0,
@@ -3382,7 +3382,7 @@
   "theme": "light",
   "file": "banco-chiusura--375-light.png",
   "status": 200,
-  "loadMs": 662,
+  "loadMs": 660,
   "contrastCheck": {
    "evaluated": 23,
    "skipped": 0,
@@ -3407,7 +3407,7 @@
   "theme": "dark",
   "file": "banco-chiusura--375-dark.png",
   "status": 200,
-  "loadMs": 666,
+  "loadMs": 636,
   "contrastCheck": {
    "evaluated": 23,
    "skipped": 0,
@@ -3432,7 +3432,7 @@
   "theme": "light",
   "file": "banco-chiusura--768-light.png",
   "status": 200,
-  "loadMs": 636,
+  "loadMs": 653,
   "contrastCheck": {
    "evaluated": 23,
    "skipped": 0,
@@ -3457,7 +3457,7 @@
   "theme": "dark",
   "file": "banco-chiusura--768-dark.png",
   "status": 200,
-  "loadMs": 649,
+  "loadMs": 652,
   "contrastCheck": {
    "evaluated": 23,
    "skipped": 0,
@@ -3482,7 +3482,7 @@
   "theme": "light",
   "file": "banco-chiusura--1024-light.png",
   "status": 200,
-  "loadMs": 663,
+  "loadMs": 686,
   "contrastCheck": {
    "evaluated": 19,
    "skipped": 0,
@@ -3507,7 +3507,7 @@
   "theme": "dark",
   "file": "banco-chiusura--1024-dark.png",
   "status": 200,
-  "loadMs": 666,
+  "loadMs": 687,
   "contrastCheck": {
    "evaluated": 19,
    "skipped": 0,
@@ -3532,7 +3532,7 @@
   "theme": "light",
   "file": "banco-chiusura--1440-light.png",
   "status": 200,
-  "loadMs": 669,
+  "loadMs": 670,
   "contrastCheck": {
    "evaluated": 39,
    "skipped": 0,
@@ -3557,7 +3557,7 @@
   "theme": "dark",
   "file": "banco-chiusura--1440-dark.png",
   "status": 200,
-  "loadMs": 705,
+  "loadMs": 675,
   "contrastCheck": {
    "evaluated": 39,
    "skipped": 0,
@@ -3582,7 +3582,7 @@
   "theme": "light",
   "file": "banco-chiusura--1024t-light.png",
   "status": 200,
-  "loadMs": 683,
+  "loadMs": 696,
   "contrastCheck": {
    "evaluated": 19,
    "skipped": 0,
@@ -3607,7 +3607,7 @@
   "theme": "light",
   "file": "produzione--375-light.png",
   "status": 200,
-  "loadMs": 689,
+  "loadMs": 683,
   "contrastCheck": {
    "evaluated": 38,
    "skipped": 0,
@@ -3622,7 +3622,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 1018
+  "height": 1046
  },
  {
   "id": "produzione",
@@ -3632,7 +3632,7 @@
   "theme": "dark",
   "file": "produzione--375-dark.png",
   "status": 200,
-  "loadMs": 708,
+  "loadMs": 664,
   "contrastCheck": {
    "evaluated": 38,
    "skipped": 0,
@@ -3647,7 +3647,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 1018
+  "height": 1046
  },
  {
   "id": "produzione",
@@ -3657,7 +3657,7 @@
   "theme": "light",
   "file": "produzione--768-light.png",
   "status": 200,
-  "loadMs": 664,
+  "loadMs": 687,
   "contrastCheck": {
    "evaluated": 38,
    "skipped": 0,
@@ -3682,7 +3682,7 @@
   "theme": "dark",
   "file": "produzione--768-dark.png",
   "status": 200,
-  "loadMs": 683,
+  "loadMs": 682,
   "contrastCheck": {
    "evaluated": 38,
    "skipped": 0,
@@ -3707,7 +3707,7 @@
   "theme": "light",
   "file": "produzione--1024-light.png",
   "status": 200,
-  "loadMs": 716,
+  "loadMs": 687,
   "contrastCheck": {
    "evaluated": 34,
    "skipped": 0,
@@ -3732,7 +3732,7 @@
   "theme": "dark",
   "file": "produzione--1024-dark.png",
   "status": 200,
-  "loadMs": 742,
+  "loadMs": 718,
   "contrastCheck": {
    "evaluated": 34,
    "skipped": 0,
@@ -3757,7 +3757,7 @@
   "theme": "light",
   "file": "produzione--1440-light.png",
   "status": 200,
-  "loadMs": 713,
+  "loadMs": 677,
   "contrastCheck": {
    "evaluated": 54,
    "skipped": 0,
@@ -3782,7 +3782,7 @@
   "theme": "dark",
   "file": "produzione--1440-dark.png",
   "status": 200,
-  "loadMs": 703,
+  "loadMs": 684,
   "contrastCheck": {
    "evaluated": 54,
    "skipped": 0,
@@ -3807,7 +3807,7 @@
   "theme": "light",
   "file": "produzione--1024t-light.png",
   "status": 200,
-  "loadMs": 698,
+  "loadMs": 729,
   "contrastCheck": {
    "evaluated": 34,
    "skipped": 0,
@@ -3832,7 +3832,7 @@
   "theme": "light",
   "file": "prenotazioni--375-light.png",
   "status": 200,
-  "loadMs": 664,
+  "loadMs": 657,
   "contrastCheck": {
    "evaluated": 22,
    "skipped": 0,
@@ -3857,7 +3857,7 @@
   "theme": "dark",
   "file": "prenotazioni--375-dark.png",
   "status": 200,
-  "loadMs": 645,
+  "loadMs": 662,
   "contrastCheck": {
    "evaluated": 22,
    "skipped": 0,
@@ -3882,7 +3882,7 @@
   "theme": "light",
   "file": "prenotazioni--768-light.png",
   "status": 200,
-  "loadMs": 692,
+  "loadMs": 673,
   "contrastCheck": {
    "evaluated": 22,
    "skipped": 0,
@@ -3932,7 +3932,7 @@
   "theme": "light",
   "file": "prenotazioni--1024-light.png",
   "status": 200,
-  "loadMs": 697,
+  "loadMs": 669,
   "contrastCheck": {
    "evaluated": 18,
    "skipped": 0,
@@ -3957,7 +3957,7 @@
   "theme": "dark",
   "file": "prenotazioni--1024-dark.png",
   "status": 200,
-  "loadMs": 696,
+  "loadMs": 688,
   "contrastCheck": {
    "evaluated": 18,
    "skipped": 0,
@@ -3982,7 +3982,7 @@
   "theme": "light",
   "file": "prenotazioni--1440-light.png",
   "status": 200,
-  "loadMs": 719,
+  "loadMs": 675,
   "contrastCheck": {
    "evaluated": 38,
    "skipped": 0,
@@ -4007,7 +4007,7 @@
   "theme": "dark",
   "file": "prenotazioni--1440-dark.png",
   "status": 200,
-  "loadMs": 680,
+  "loadMs": 682,
   "contrastCheck": {
    "evaluated": 38,
    "skipped": 0,
@@ -4032,7 +4032,7 @@
   "theme": "light",
   "file": "prenotazioni--1024t-light.png",
   "status": 200,
-  "loadMs": 673,
+  "loadMs": 680,
   "contrastCheck": {
    "evaluated": 18,
    "skipped": 0,
@@ -4057,7 +4057,7 @@
   "theme": "light",
   "file": "nuovo-ordine--375-light.png",
   "status": 200,
-  "loadMs": 664,
+  "loadMs": 645,
   "contrastCheck": {
    "evaluated": 20,
    "skipped": 0,
@@ -4082,7 +4082,7 @@
   "theme": "dark",
   "file": "nuovo-ordine--375-dark.png",
   "status": 200,
-  "loadMs": 668,
+  "loadMs": 663,
   "contrastCheck": {
    "evaluated": 20,
    "skipped": 0,
@@ -4107,7 +4107,7 @@
   "theme": "light",
   "file": "nuovo-ordine--768-light.png",
   "status": 200,
-  "loadMs": 669,
+  "loadMs": 651,
   "contrastCheck": {
    "evaluated": 20,
    "skipped": 0,
@@ -4132,7 +4132,7 @@
   "theme": "dark",
   "file": "nuovo-ordine--768-dark.png",
   "status": 200,
-  "loadMs": 668,
+  "loadMs": 673,
   "contrastCheck": {
    "evaluated": 20,
    "skipped": 0,
@@ -4157,7 +4157,7 @@
   "theme": "light",
   "file": "nuovo-ordine--1024-light.png",
   "status": 200,
-  "loadMs": 683,
+  "loadMs": 696,
   "contrastCheck": {
    "evaluated": 16,
    "skipped": 0,
@@ -4182,7 +4182,7 @@
   "theme": "dark",
   "file": "nuovo-ordine--1024-dark.png",
   "status": 200,
-  "loadMs": 685,
+  "loadMs": 679,
   "contrastCheck": {
    "evaluated": 16,
    "skipped": 0,
@@ -4207,7 +4207,7 @@
   "theme": "light",
   "file": "nuovo-ordine--1440-light.png",
   "status": 200,
-  "loadMs": 718,
+  "loadMs": 698,
   "contrastCheck": {
    "evaluated": 36,
    "skipped": 0,
@@ -4232,7 +4232,7 @@
   "theme": "dark",
   "file": "nuovo-ordine--1440-dark.png",
   "status": 200,
-  "loadMs": 713,
+  "loadMs": 687,
   "contrastCheck": {
    "evaluated": 36,
    "skipped": 0,
@@ -4257,7 +4257,7 @@
   "theme": "light",
   "file": "nuovo-ordine--1024t-light.png",
   "status": 200,
-  "loadMs": 694,
+  "loadMs": 677,
   "contrastCheck": {
    "evaluated": 16,
    "skipped": 0,
@@ -4282,7 +4282,7 @@
   "theme": "light",
   "file": "ricette--375-light.png",
   "status": 200,
-  "loadMs": 695,
+  "loadMs": 680,
   "contrastCheck": {
    "evaluated": 36,
    "skipped": 0,
@@ -4307,7 +4307,7 @@
   "theme": "dark",
   "file": "ricette--375-dark.png",
   "status": 200,
-  "loadMs": 698,
+  "loadMs": 685,
   "contrastCheck": {
    "evaluated": 36,
    "skipped": 0,
@@ -4332,7 +4332,7 @@
   "theme": "light",
   "file": "ricette--768-light.png",
   "status": 200,
-  "loadMs": 707,
+  "loadMs": 685,
   "contrastCheck": {
    "evaluated": 36,
    "skipped": 0,
@@ -4357,7 +4357,7 @@
   "theme": "dark",
   "file": "ricette--768-dark.png",
   "status": 200,
-  "loadMs": 688,
+  "loadMs": 684,
   "contrastCheck": {
    "evaluated": 36,
    "skipped": 0,
@@ -4382,7 +4382,7 @@
   "theme": "light",
   "file": "ricette--1024-light.png",
   "status": 200,
-  "loadMs": 720,
+  "loadMs": 699,
   "contrastCheck": {
    "evaluated": 32,
    "skipped": 0,
@@ -4407,7 +4407,7 @@
   "theme": "dark",
   "file": "ricette--1024-dark.png",
   "status": 200,
-  "loadMs": 701,
+  "loadMs": 685,
   "contrastCheck": {
    "evaluated": 32,
    "skipped": 0,
@@ -4432,7 +4432,7 @@
   "theme": "light",
   "file": "ricette--1440-light.png",
   "status": 200,
-  "loadMs": 715,
+  "loadMs": 692,
   "contrastCheck": {
    "evaluated": 52,
    "skipped": 0,
@@ -4457,7 +4457,7 @@
   "theme": "dark",
   "file": "ricette--1440-dark.png",
   "status": 200,
-  "loadMs": 795,
+  "loadMs": 704,
   "contrastCheck": {
    "evaluated": 52,
    "skipped": 0,
@@ -4482,7 +4482,7 @@
   "theme": "light",
   "file": "ricette--1024t-light.png",
   "status": 200,
-  "loadMs": 711,
+  "loadMs": 693,
   "contrastCheck": {
    "evaluated": 32,
    "skipped": 0,
@@ -4502,12 +4502,12 @@
  {
   "id": "ricetta",
   "family": "C Ricette",
-  "url": "/recipes/71c08e55-aba8-4d1b-8c3e-366cda04d84f",
+  "url": "/recipes/d4bcbe04-e878-486f-80c7-b17736c0a6bf",
   "viewport": "375",
   "theme": "light",
   "file": "ricetta--375-light.png",
   "status": 200,
-  "loadMs": 969,
+  "loadMs": 675,
   "contrastCheck": {
    "evaluated": 108,
    "skipped": 0,
@@ -4527,12 +4527,12 @@
  {
   "id": "ricetta",
   "family": "C Ricette",
-  "url": "/recipes/71c08e55-aba8-4d1b-8c3e-366cda04d84f",
+  "url": "/recipes/d4bcbe04-e878-486f-80c7-b17736c0a6bf",
   "viewport": "375",
   "theme": "dark",
   "file": "ricetta--375-dark.png",
   "status": 200,
-  "loadMs": 983,
+  "loadMs": 955,
   "contrastCheck": {
    "evaluated": 108,
    "skipped": 0,
@@ -4552,12 +4552,12 @@
  {
   "id": "ricetta",
   "family": "C Ricette",
-  "url": "/recipes/71c08e55-aba8-4d1b-8c3e-366cda04d84f",
+  "url": "/recipes/d4bcbe04-e878-486f-80c7-b17736c0a6bf",
   "viewport": "768",
   "theme": "light",
   "file": "ricetta--768-light.png",
   "status": 200,
-  "loadMs": 997,
+  "loadMs": 696,
   "contrastCheck": {
    "evaluated": 108,
    "skipped": 0,
@@ -4577,12 +4577,12 @@
  {
   "id": "ricetta",
   "family": "C Ricette",
-  "url": "/recipes/71c08e55-aba8-4d1b-8c3e-366cda04d84f",
+  "url": "/recipes/d4bcbe04-e878-486f-80c7-b17736c0a6bf",
   "viewport": "768",
   "theme": "dark",
   "file": "ricetta--768-dark.png",
   "status": 200,
-  "loadMs": 1007,
+  "loadMs": 707,
   "contrastCheck": {
    "evaluated": 108,
    "skipped": 0,
@@ -4602,12 +4602,12 @@
  {
   "id": "ricetta",
   "family": "C Ricette",
-  "url": "/recipes/71c08e55-aba8-4d1b-8c3e-366cda04d84f",
+  "url": "/recipes/d4bcbe04-e878-486f-80c7-b17736c0a6bf",
   "viewport": "1024",
   "theme": "light",
   "file": "ricetta--1024-light.png",
   "status": 200,
-  "loadMs": 742,
+  "loadMs": 704,
   "contrastCheck": {
    "evaluated": 104,
    "skipped": 0,
@@ -4627,12 +4627,12 @@
  {
   "id": "ricetta",
   "family": "C Ricette",
-  "url": "/recipes/71c08e55-aba8-4d1b-8c3e-366cda04d84f",
+  "url": "/recipes/d4bcbe04-e878-486f-80c7-b17736c0a6bf",
   "viewport": "1024",
   "theme": "dark",
   "file": "ricetta--1024-dark.png",
   "status": 200,
-  "loadMs": 743,
+  "loadMs": 722,
   "contrastCheck": {
    "evaluated": 104,
    "skipped": 0,
@@ -4652,12 +4652,12 @@
  {
   "id": "ricetta",
   "family": "C Ricette",
-  "url": "/recipes/71c08e55-aba8-4d1b-8c3e-366cda04d84f",
+  "url": "/recipes/d4bcbe04-e878-486f-80c7-b17736c0a6bf",
   "viewport": "1440",
   "theme": "light",
   "file": "ricetta--1440-light.png",
   "status": 200,
-  "loadMs": 1019,
+  "loadMs": 724,
   "contrastCheck": {
    "evaluated": 124,
    "skipped": 0,
@@ -4677,12 +4677,12 @@
  {
   "id": "ricetta",
   "family": "C Ricette",
-  "url": "/recipes/71c08e55-aba8-4d1b-8c3e-366cda04d84f",
+  "url": "/recipes/d4bcbe04-e878-486f-80c7-b17736c0a6bf",
   "viewport": "1440",
   "theme": "dark",
   "file": "ricetta--1440-dark.png",
   "status": 200,
-  "loadMs": 739,
+  "loadMs": 713,
   "contrastCheck": {
    "evaluated": 124,
    "skipped": 0,
@@ -4702,12 +4702,12 @@
  {
   "id": "ricetta",
   "family": "C Ricette",
-  "url": "/recipes/71c08e55-aba8-4d1b-8c3e-366cda04d84f",
+  "url": "/recipes/d4bcbe04-e878-486f-80c7-b17736c0a6bf",
   "viewport": "1024t",
   "theme": "light",
   "file": "ricetta--1024t-light.png",
   "status": 200,
-  "loadMs": 731,
+  "loadMs": 982,
   "contrastCheck": {
    "evaluated": 104,
    "skipped": 0,
@@ -4732,7 +4732,7 @@
   "theme": "light",
   "file": "ingredienti--375-light.png",
   "status": 200,
-  "loadMs": 696,
+  "loadMs": 656,
   "contrastCheck": {
    "evaluated": 122,
    "skipped": 0,
@@ -4757,7 +4757,7 @@
   "theme": "dark",
   "file": "ingredienti--375-dark.png",
   "status": 200,
-  "loadMs": 698,
+  "loadMs": 690,
   "contrastCheck": {
    "evaluated": 122,
    "skipped": 0,
@@ -4782,7 +4782,7 @@
   "theme": "light",
   "file": "ingredienti--768-light.png",
   "status": 200,
-  "loadMs": 759,
+  "loadMs": 712,
   "contrastCheck": {
    "evaluated": 122,
    "skipped": 0,
@@ -4807,7 +4807,7 @@
   "theme": "dark",
   "file": "ingredienti--768-dark.png",
   "status": 200,
-  "loadMs": 728,
+  "loadMs": 723,
   "contrastCheck": {
    "evaluated": 122,
    "skipped": 0,
@@ -4832,7 +4832,7 @@
   "theme": "light",
   "file": "ingredienti--1024-light.png",
   "status": 200,
-  "loadMs": 740,
+  "loadMs": 759,
   "contrastCheck": {
    "evaluated": 118,
    "skipped": 0,
@@ -4857,7 +4857,7 @@
   "theme": "dark",
   "file": "ingredienti--1024-dark.png",
   "status": 200,
-  "loadMs": 746,
+  "loadMs": 739,
   "contrastCheck": {
    "evaluated": 118,
    "skipped": 0,
@@ -4882,7 +4882,7 @@
   "theme": "light",
   "file": "ingredienti--1440-light.png",
   "status": 200,
-  "loadMs": 747,
+  "loadMs": 739,
   "contrastCheck": {
    "evaluated": 138,
    "skipped": 0,
@@ -4907,7 +4907,7 @@
   "theme": "dark",
   "file": "ingredienti--1440-dark.png",
   "status": 200,
-  "loadMs": 769,
+  "loadMs": 753,
   "contrastCheck": {
    "evaluated": 138,
    "skipped": 0,
@@ -4932,7 +4932,7 @@
   "theme": "light",
   "file": "ingredienti--1024t-light.png",
   "status": 200,
-  "loadMs": 746,
+  "loadMs": 722,
   "contrastCheck": {
    "evaluated": 118,
    "skipped": 0,
@@ -4952,12 +4952,12 @@
  {
   "id": "ingrediente",
   "family": "C Ingredienti",
-  "url": "/ingredients/323c0385-d363-443a-82e4-2b21167eef21",
+  "url": "/ingredients/1bb27a02-1252-4417-abc8-9b236cde62ee",
   "viewport": "375",
   "theme": "light",
   "file": "ingrediente--375-light.png",
   "status": 200,
-  "loadMs": 693,
+  "loadMs": 999,
   "contrastCheck": {
    "evaluated": 79,
    "skipped": 0,
@@ -4977,12 +4977,12 @@
  {
   "id": "ingrediente",
   "family": "C Ingredienti",
-  "url": "/ingredients/323c0385-d363-443a-82e4-2b21167eef21",
+  "url": "/ingredients/1bb27a02-1252-4417-abc8-9b236cde62ee",
   "viewport": "375",
   "theme": "dark",
   "file": "ingrediente--375-dark.png",
   "status": 200,
-  "loadMs": 1013,
+  "loadMs": 675,
   "contrastCheck": {
    "evaluated": 79,
    "skipped": 0,
@@ -5002,12 +5002,12 @@
  {
   "id": "ingrediente",
   "family": "C Ingredienti",
-  "url": "/ingredients/323c0385-d363-443a-82e4-2b21167eef21",
+  "url": "/ingredients/1bb27a02-1252-4417-abc8-9b236cde62ee",
   "viewport": "768",
   "theme": "light",
   "file": "ingrediente--768-light.png",
   "status": 200,
-  "loadMs": 715,
+  "loadMs": 976,
   "contrastCheck": {
    "evaluated": 79,
    "skipped": 0,
@@ -5027,12 +5027,12 @@
  {
   "id": "ingrediente",
   "family": "C Ingredienti",
-  "url": "/ingredients/323c0385-d363-443a-82e4-2b21167eef21",
+  "url": "/ingredients/1bb27a02-1252-4417-abc8-9b236cde62ee",
   "viewport": "768",
   "theme": "dark",
   "file": "ingrediente--768-dark.png",
   "status": 200,
-  "loadMs": 695,
+  "loadMs": 726,
   "contrastCheck": {
    "evaluated": 79,
    "skipped": 0,
@@ -5052,12 +5052,12 @@
  {
   "id": "ingrediente",
   "family": "C Ingredienti",
-  "url": "/ingredients/323c0385-d363-443a-82e4-2b21167eef21",
+  "url": "/ingredients/1bb27a02-1252-4417-abc8-9b236cde62ee",
   "viewport": "1024",
   "theme": "light",
   "file": "ingrediente--1024-light.png",
   "status": 200,
-  "loadMs": 728,
+  "loadMs": 705,
   "contrastCheck": {
    "evaluated": 75,
    "skipped": 0,
@@ -5077,12 +5077,12 @@
  {
   "id": "ingrediente",
   "family": "C Ingredienti",
-  "url": "/ingredients/323c0385-d363-443a-82e4-2b21167eef21",
+  "url": "/ingredients/1bb27a02-1252-4417-abc8-9b236cde62ee",
   "viewport": "1024",
   "theme": "dark",
   "file": "ingrediente--1024-dark.png",
   "status": 200,
-  "loadMs": 736,
+  "loadMs": 723,
   "contrastCheck": {
    "evaluated": 75,
    "skipped": 0,
@@ -5102,12 +5102,12 @@
  {
   "id": "ingrediente",
   "family": "C Ingredienti",
-  "url": "/ingredients/323c0385-d363-443a-82e4-2b21167eef21",
+  "url": "/ingredients/1bb27a02-1252-4417-abc8-9b236cde62ee",
   "viewport": "1440",
   "theme": "light",
   "file": "ingrediente--1440-light.png",
   "status": 200,
-  "loadMs": 1014,
+  "loadMs": 750,
   "contrastCheck": {
    "evaluated": 95,
    "skipped": 0,
@@ -5127,12 +5127,12 @@
  {
   "id": "ingrediente",
   "family": "C Ingredienti",
-  "url": "/ingredients/323c0385-d363-443a-82e4-2b21167eef21",
+  "url": "/ingredients/1bb27a02-1252-4417-abc8-9b236cde62ee",
   "viewport": "1440",
   "theme": "dark",
   "file": "ingrediente--1440-dark.png",
   "status": 200,
-  "loadMs": 986,
+  "loadMs": 723,
   "contrastCheck": {
    "evaluated": 95,
    "skipped": 0,
@@ -5152,12 +5152,12 @@
  {
   "id": "ingrediente",
   "family": "C Ingredienti",
-  "url": "/ingredients/323c0385-d363-443a-82e4-2b21167eef21",
+  "url": "/ingredients/1bb27a02-1252-4417-abc8-9b236cde62ee",
   "viewport": "1024t",
   "theme": "light",
   "file": "ingrediente--1024t-light.png",
   "status": 200,
-  "loadMs": 727,
+  "loadMs": 720,
   "contrastCheck": {
    "evaluated": 75,
    "skipped": 0,
@@ -5182,7 +5182,7 @@
   "theme": "light",
   "file": "fornitori--375-light.png",
   "status": 200,
-  "loadMs": 683,
+  "loadMs": 693,
   "contrastCheck": {
    "evaluated": 40,
    "skipped": 0,
@@ -5207,7 +5207,7 @@
   "theme": "dark",
   "file": "fornitori--375-dark.png",
   "status": 200,
-  "loadMs": 670,
+  "loadMs": 673,
   "contrastCheck": {
    "evaluated": 40,
    "skipped": 0,
@@ -5232,7 +5232,7 @@
   "theme": "light",
   "file": "fornitori--768-light.png",
   "status": 200,
-  "loadMs": 721,
+  "loadMs": 991,
   "contrastCheck": {
    "evaluated": 47,
    "skipped": 0,
@@ -5257,7 +5257,7 @@
   "theme": "dark",
   "file": "fornitori--768-dark.png",
   "status": 200,
-  "loadMs": 712,
+  "loadMs": 690,
   "contrastCheck": {
    "evaluated": 47,
    "skipped": 0,
@@ -5282,7 +5282,7 @@
   "theme": "light",
   "file": "fornitori--1024-light.png",
   "status": 200,
-  "loadMs": 746,
+  "loadMs": 717,
   "contrastCheck": {
    "evaluated": 43,
    "skipped": 0,
@@ -5307,7 +5307,7 @@
   "theme": "dark",
   "file": "fornitori--1024-dark.png",
   "status": 200,
-  "loadMs": 713,
+  "loadMs": 720,
   "contrastCheck": {
    "evaluated": 43,
    "skipped": 0,
@@ -5332,7 +5332,7 @@
   "theme": "light",
   "file": "fornitori--1440-light.png",
   "status": 200,
-  "loadMs": 725,
+  "loadMs": 694,
   "contrastCheck": {
    "evaluated": 63,
    "skipped": 0,
@@ -5357,7 +5357,7 @@
   "theme": "dark",
   "file": "fornitori--1440-dark.png",
   "status": 200,
-  "loadMs": 752,
+  "loadMs": 737,
   "contrastCheck": {
    "evaluated": 63,
    "skipped": 0,
@@ -5382,7 +5382,7 @@
   "theme": "light",
   "file": "fornitori--1024t-light.png",
   "status": 200,
-  "loadMs": 719,
+  "loadMs": 712,
   "contrastCheck": {
    "evaluated": 43,
    "skipped": 0,
@@ -5407,7 +5407,7 @@
   "theme": "light",
   "file": "impostazioni--375-light.png",
   "status": 200,
-  "loadMs": 691,
+  "loadMs": 688,
   "contrastCheck": {
    "evaluated": 97,
    "skipped": 0,
@@ -5432,7 +5432,7 @@
   "theme": "dark",
   "file": "impostazioni--375-dark.png",
   "status": 200,
-  "loadMs": 703,
+  "loadMs": 674,
   "contrastCheck": {
    "evaluated": 97,
    "skipped": 0,
@@ -5457,7 +5457,7 @@
   "theme": "light",
   "file": "impostazioni--768-light.png",
   "status": 200,
-  "loadMs": 693,
+  "loadMs": 710,
   "contrastCheck": {
    "evaluated": 97,
    "skipped": 0,
@@ -5482,7 +5482,7 @@
   "theme": "dark",
   "file": "impostazioni--768-dark.png",
   "status": 200,
-  "loadMs": 716,
+  "loadMs": 708,
   "contrastCheck": {
    "evaluated": 97,
    "skipped": 0,
@@ -5507,7 +5507,7 @@
   "theme": "light",
   "file": "impostazioni--1024-light.png",
   "status": 200,
-  "loadMs": 733,
+  "loadMs": 723,
   "contrastCheck": {
    "evaluated": 93,
    "skipped": 0,
@@ -5532,7 +5532,7 @@
   "theme": "dark",
   "file": "impostazioni--1024-dark.png",
   "status": 200,
-  "loadMs": 751,
+  "loadMs": 727,
   "contrastCheck": {
    "evaluated": 93,
    "skipped": 0,
@@ -5557,7 +5557,7 @@
   "theme": "light",
   "file": "impostazioni--1440-light.png",
   "status": 200,
-  "loadMs": 734,
+  "loadMs": 749,
   "contrastCheck": {
    "evaluated": 113,
    "skipped": 0,
@@ -5582,7 +5582,7 @@
   "theme": "dark",
   "file": "impostazioni--1440-dark.png",
   "status": 200,
-  "loadMs": 728,
+  "loadMs": 745,
   "contrastCheck": {
    "evaluated": 113,
    "skipped": 0,
@@ -5607,7 +5607,7 @@
   "theme": "light",
   "file": "impostazioni--1024t-light.png",
   "status": 200,
-  "loadMs": 746,
+  "loadMs": 722,
   "contrastCheck": {
    "evaluated": 93,
    "skipped": 0,
@@ -5632,7 +5632,7 @@
   "theme": "light",
   "file": "vendite--375-light.png",
   "status": 200,
-  "loadMs": 1153,
+  "loadMs": 1118,
   "contrastCheck": {
    "evaluated": 384,
    "skipped": 0,
@@ -5657,7 +5657,7 @@
   "theme": "dark",
   "file": "vendite--375-dark.png",
   "status": 200,
-  "loadMs": 1138,
+  "loadMs": 1090,
   "contrastCheck": {
    "evaluated": 384,
    "skipped": 0,
@@ -5682,7 +5682,7 @@
   "theme": "light",
   "file": "vendite--768-light.png",
   "status": 200,
-  "loadMs": 1093,
+  "loadMs": 1076,
   "contrastCheck": {
    "evaluated": 384,
    "skipped": 0,
@@ -5707,7 +5707,7 @@
   "theme": "dark",
   "file": "vendite--768-dark.png",
   "status": 200,
-  "loadMs": 1098,
+  "loadMs": 1108,
   "contrastCheck": {
    "evaluated": 384,
    "skipped": 0,
@@ -5732,7 +5732,7 @@
   "theme": "light",
   "file": "vendite--1024-light.png",
   "status": 200,
-  "loadMs": 1125,
+  "loadMs": 807,
   "contrastCheck": {
    "evaluated": 380,
    "skipped": 0,
@@ -5757,7 +5757,7 @@
   "theme": "dark",
   "file": "vendite--1024-dark.png",
   "status": 200,
-  "loadMs": 1137,
+  "loadMs": 1107,
   "contrastCheck": {
    "evaluated": 380,
    "skipped": 0,
@@ -5782,7 +5782,7 @@
   "theme": "light",
   "file": "vendite--1440-light.png",
   "status": 200,
-  "loadMs": 1149,
+  "loadMs": 814,
   "contrastCheck": {
    "evaluated": 400,
    "skipped": 0,
@@ -5807,7 +5807,7 @@
   "theme": "dark",
   "file": "vendite--1440-dark.png",
   "status": 200,
-  "loadMs": 1165,
+  "loadMs": 1105,
   "contrastCheck": {
    "evaluated": 400,
    "skipped": 0,
@@ -5832,7 +5832,7 @@
   "theme": "light",
   "file": "vendite--1024t-light.png",
   "status": 200,
-  "loadMs": 1163,
+  "loadMs": 1114,
   "contrastCheck": {
    "evaluated": 380,
    "skipped": 0,
@@ -5857,7 +5857,7 @@
   "theme": "light",
   "file": "guida--375-light.png",
   "status": 200,
-  "loadMs": 706,
+  "loadMs": 682,
   "contrastCheck": {
    "evaluated": 45,
    "skipped": 0,
@@ -5882,7 +5882,7 @@
   "theme": "dark",
   "file": "guida--375-dark.png",
   "status": 200,
-  "loadMs": 777,
+  "loadMs": 688,
   "contrastCheck": {
    "evaluated": 45,
    "skipped": 0,
@@ -5907,7 +5907,7 @@
   "theme": "light",
   "file": "guida--768-light.png",
   "status": 200,
-  "loadMs": 766,
+  "loadMs": 713,
   "contrastCheck": {
    "evaluated": 45,
    "skipped": 0,
@@ -5932,7 +5932,7 @@
   "theme": "dark",
   "file": "guida--768-dark.png",
   "status": 200,
-  "loadMs": 708,
+  "loadMs": 707,
   "contrastCheck": {
    "evaluated": 45,
    "skipped": 0,
@@ -5957,7 +5957,7 @@
   "theme": "light",
   "file": "guida--1024-light.png",
   "status": 200,
-  "loadMs": 704,
+  "loadMs": 688,
   "contrastCheck": {
    "evaluated": 41,
    "skipped": 0,
@@ -5982,7 +5982,7 @@
   "theme": "dark",
   "file": "guida--1024-dark.png",
   "status": 200,
-  "loadMs": 724,
+  "loadMs": 703,
   "contrastCheck": {
    "evaluated": 41,
    "skipped": 0,
@@ -6007,7 +6007,7 @@
   "theme": "light",
   "file": "guida--1440-light.png",
   "status": 200,
-  "loadMs": 757,
+  "loadMs": 699,
   "contrastCheck": {
    "evaluated": 61,
    "skipped": 0,
@@ -6032,7 +6032,7 @@
   "theme": "dark",
   "file": "guida--1440-dark.png",
   "status": 200,
-  "loadMs": 708,
+  "loadMs": 729,
   "contrastCheck": {
    "evaluated": 61,
    "skipped": 0,
@@ -6057,7 +6057,7 @@
   "theme": "light",
   "file": "guida--1024t-light.png",
   "status": 200,
-  "loadMs": 732,
+  "loadMs": 687,
   "contrastCheck": {
    "evaluated": 41,
    "skipped": 0,
@@ -6082,7 +6082,7 @@
   "theme": "light",
   "file": "login--375-light.png",
   "status": 200,
-  "loadMs": 582,
+  "loadMs": 573,
   "contrastCheck": {
    "evaluated": 8,
    "skipped": 0,
@@ -6107,7 +6107,7 @@
   "theme": "dark",
   "file": "login--375-dark.png",
   "status": 200,
-  "loadMs": 588,
+  "loadMs": 583,
   "contrastCheck": {
    "evaluated": 8,
    "skipped": 0,
@@ -6132,7 +6132,7 @@
   "theme": "light",
   "file": "login--768-light.png",
   "status": 200,
-  "loadMs": 618,
+  "loadMs": 589,
   "contrastCheck": {
    "evaluated": 8,
    "skipped": 0,
@@ -6157,7 +6157,7 @@
   "theme": "dark",
   "file": "login--768-dark.png",
   "status": 200,
-  "loadMs": 590,
+  "loadMs": 597,
   "contrastCheck": {
    "evaluated": 8,
    "skipped": 0,
@@ -6182,7 +6182,7 @@
   "theme": "light",
   "file": "login--1024-light.png",
   "status": 200,
-  "loadMs": 612,
+  "loadMs": 587,
   "contrastCheck": {
    "evaluated": 14,
    "skipped": 0,
@@ -6207,7 +6207,7 @@
   "theme": "dark",
   "file": "login--1024-dark.png",
   "status": 200,
-  "loadMs": 594,
+  "loadMs": 584,
   "contrastCheck": {
    "evaluated": 14,
    "skipped": 0,
@@ -6232,7 +6232,7 @@
   "theme": "light",
   "file": "login--1440-light.png",
   "status": 200,
-  "loadMs": 601,
+  "loadMs": 606,
   "contrastCheck": {
    "evaluated": 14,
    "skipped": 0,
@@ -6257,7 +6257,7 @@
   "theme": "dark",
   "file": "login--1440-dark.png",
   "status": 200,
-  "loadMs": 608,
+  "loadMs": 595,
   "contrastCheck": {
    "evaluated": 14,
    "skipped": 0,
@@ -6282,7 +6282,7 @@
   "theme": "light",
   "file": "login--1024t-light.png",
   "status": 200,
-  "loadMs": 597,
+  "loadMs": 586,
   "contrastCheck": {
    "evaluated": 14,
    "skipped": 0,
@@ -6307,7 +6307,7 @@
   "theme": "light",
   "file": "registrazione--375-light.png",
   "status": 200,
-  "loadMs": 598,
+  "loadMs": 574,
   "contrastCheck": {
    "evaluated": 9,
    "skipped": 0,
@@ -6332,7 +6332,7 @@
   "theme": "dark",
   "file": "registrazione--375-dark.png",
   "status": 200,
-  "loadMs": 577,
+  "loadMs": 586,
   "contrastCheck": {
    "evaluated": 9,
    "skipped": 0,
@@ -6357,7 +6357,7 @@
   "theme": "light",
   "file": "registrazione--768-light.png",
   "status": 200,
-  "loadMs": 586,
+  "loadMs": 584,
   "contrastCheck": {
    "evaluated": 9,
    "skipped": 0,
@@ -6382,7 +6382,7 @@
   "theme": "dark",
   "file": "registrazione--768-dark.png",
   "status": 200,
-  "loadMs": 580,
+  "loadMs": 585,
   "contrastCheck": {
    "evaluated": 9,
    "skipped": 0,
@@ -6407,7 +6407,7 @@
   "theme": "light",
   "file": "registrazione--1024-light.png",
   "status": 200,
-  "loadMs": 588,
+  "loadMs": 586,
   "contrastCheck": {
    "evaluated": 15,
    "skipped": 0,
@@ -6432,7 +6432,7 @@
   "theme": "dark",
   "file": "registrazione--1024-dark.png",
   "status": 200,
-  "loadMs": 598,
+  "loadMs": 600,
   "contrastCheck": {
    "evaluated": 15,
    "skipped": 0,
@@ -6507,7 +6507,7 @@
   "theme": "light",
   "file": "registrazione--1024t-light.png",
   "status": 200,
-  "loadMs": 599,
+  "loadMs": 594,
   "contrastCheck": {
    "evaluated": 15,
    "skipped": 0,
@@ -6532,7 +6532,7 @@
   "theme": "light",
   "file": "invito-non-valido--375-light.png",
   "status": 200,
-  "loadMs": 557,
+  "loadMs": 556,
   "contrastCheck": {
    "evaluated": 4,
    "skipped": 0,
@@ -6557,7 +6557,7 @@
   "theme": "dark",
   "file": "invito-non-valido--375-dark.png",
   "status": 200,
-  "loadMs": 544,
+  "loadMs": 549,
   "contrastCheck": {
    "evaluated": 4,
    "skipped": 0,
@@ -6582,7 +6582,7 @@
   "theme": "light",
   "file": "invito-non-valido--768-light.png",
   "status": 200,
-  "loadMs": 551,
+  "loadMs": 570,
   "contrastCheck": {
    "evaluated": 4,
    "skipped": 0,
@@ -6607,7 +6607,7 @@
   "theme": "dark",
   "file": "invito-non-valido--768-dark.png",
   "status": 200,
-  "loadMs": 559,
+  "loadMs": 561,
   "contrastCheck": {
    "evaluated": 4,
    "skipped": 0,
@@ -6632,7 +6632,7 @@
   "theme": "light",
   "file": "invito-non-valido--1024-light.png",
   "status": 200,
-  "loadMs": 566,
+  "loadMs": 551,
   "contrastCheck": {
    "evaluated": 4,
    "skipped": 0,
@@ -6657,7 +6657,7 @@
   "theme": "dark",
   "file": "invito-non-valido--1024-dark.png",
   "status": 200,
-  "loadMs": 543,
+  "loadMs": 563,
   "contrastCheck": {
    "evaluated": 4,
    "skipped": 0,
@@ -6682,7 +6682,7 @@
   "theme": "light",
   "file": "invito-non-valido--1440-light.png",
   "status": 200,
-  "loadMs": 561,
+  "loadMs": 569,
   "contrastCheck": {
    "evaluated": 4,
    "skipped": 0,
@@ -6707,7 +6707,7 @@
   "theme": "dark",
   "file": "invito-non-valido--1440-dark.png",
   "status": 200,
-  "loadMs": 566,
+  "loadMs": 567,
   "contrastCheck": {
    "evaluated": 4,
    "skipped": 0,
@@ -6757,7 +6757,7 @@
   "theme": "light",
   "file": "portale-non-valido--375-light.png",
   "status": 200,
-  "loadMs": 558,
+  "loadMs": 561,
   "contrastCheck": {
    "evaluated": 5,
    "skipped": 0,
@@ -6782,7 +6782,7 @@
   "theme": "dark",
   "file": "portale-non-valido--375-dark.png",
   "status": 200,
-  "loadMs": 565,
+  "loadMs": 545,
   "contrastCheck": {
    "evaluated": 5,
    "skipped": 0,
@@ -6807,7 +6807,7 @@
   "theme": "light",
   "file": "portale-non-valido--768-light.png",
   "status": 200,
-  "loadMs": 548,
+  "loadMs": 588,
   "contrastCheck": {
    "evaluated": 5,
    "skipped": 0,
@@ -6832,7 +6832,7 @@
   "theme": "dark",
   "file": "portale-non-valido--768-dark.png",
   "status": 200,
-  "loadMs": 569,
+  "loadMs": 565,
   "contrastCheck": {
    "evaluated": 5,
    "skipped": 0,
@@ -6882,7 +6882,7 @@
   "theme": "dark",
   "file": "portale-non-valido--1024-dark.png",
   "status": 200,
-  "loadMs": 563,
+  "loadMs": 564,
   "contrastCheck": {
    "evaluated": 5,
    "skipped": 0,
@@ -6907,7 +6907,7 @@
   "theme": "light",
   "file": "portale-non-valido--1440-light.png",
   "status": 200,
-  "loadMs": 575,
+  "loadMs": 571,
   "contrastCheck": {
    "evaluated": 5,
    "skipped": 0,
@@ -6932,7 +6932,7 @@
   "theme": "dark",
   "file": "portale-non-valido--1440-dark.png",
   "status": 200,
-  "loadMs": 562,
+  "loadMs": 567,
   "contrastCheck": {
    "evaluated": 5,
    "skipped": 0,
@@ -6957,7 +6957,7 @@
   "theme": "light",
   "file": "portale-non-valido--1024t-light.png",
   "status": 200,
-  "loadMs": 563,
+  "loadMs": 559,
   "contrastCheck": {
    "evaluated": 5,
    "skipped": 0,
@@ -6982,7 +6982,7 @@
   "theme": "light",
   "file": "fornitore-home--375-light.png",
   "status": 200,
-  "loadMs": 960,
+  "loadMs": 653,
   "contrastCheck": {
    "evaluated": 71,
    "skipped": 0,
@@ -7007,7 +7007,7 @@
   "theme": "dark",
   "file": "fornitore-home--375-dark.png",
   "status": 200,
-  "loadMs": 986,
+  "loadMs": 956,
   "contrastCheck": {
    "evaluated": 71,
    "skipped": 0,
@@ -7057,7 +7057,7 @@
   "theme": "dark",
   "file": "fornitore-home--768-dark.png",
   "status": 200,
-  "loadMs": 986,
+  "loadMs": 953,
   "contrastCheck": {
    "evaluated": 73,
    "skipped": 0,
@@ -7082,7 +7082,7 @@
   "theme": "light",
   "file": "fornitore-home--1024-light.png",
   "status": 200,
-  "loadMs": 970,
+  "loadMs": 953,
   "contrastCheck": {
    "evaluated": 69,
    "skipped": 0,
@@ -7107,7 +7107,7 @@
   "theme": "dark",
   "file": "fornitore-home--1024-dark.png",
   "status": 200,
-  "loadMs": 984,
+  "loadMs": 668,
   "contrastCheck": {
    "evaluated": 69,
    "skipped": 0,
@@ -7132,7 +7132,7 @@
   "theme": "light",
   "file": "fornitore-home--1440-light.png",
   "status": 200,
-  "loadMs": 962,
+  "loadMs": 957,
   "contrastCheck": {
    "evaluated": 83,
    "skipped": 0,
@@ -7157,7 +7157,7 @@
   "theme": "dark",
   "file": "fornitore-home--1440-dark.png",
   "status": 200,
-  "loadMs": 970,
+  "loadMs": 703,
   "contrastCheck": {
    "evaluated": 83,
    "skipped": 0,
@@ -7182,7 +7182,7 @@
   "theme": "light",
   "file": "fornitore-home--1024t-light.png",
   "status": 200,
-  "loadMs": 978,
+  "loadMs": 966,
   "contrastCheck": {
    "evaluated": 69,
    "skipped": 0,
@@ -7207,7 +7207,7 @@
   "theme": "light",
   "file": "fornitore-ordini--375-light.png",
   "status": 200,
-  "loadMs": 940,
+  "loadMs": 937,
   "contrastCheck": {
    "evaluated": 22,
    "skipped": 0,
@@ -7232,7 +7232,7 @@
   "theme": "dark",
   "file": "fornitore-ordini--375-dark.png",
   "status": 200,
-  "loadMs": 646,
+  "loadMs": 932,
   "contrastCheck": {
    "evaluated": 22,
    "skipped": 0,
@@ -7257,7 +7257,7 @@
   "theme": "light",
   "file": "fornitore-ordini--768-light.png",
   "status": 200,
-  "loadMs": 654,
+  "loadMs": 922,
   "contrastCheck": {
    "evaluated": 31,
    "skipped": 0,
@@ -7282,7 +7282,7 @@
   "theme": "dark",
   "file": "fornitore-ordini--768-dark.png",
   "status": 200,
-  "loadMs": 655,
+  "loadMs": 947,
   "contrastCheck": {
    "evaluated": 31,
    "skipped": 0,
@@ -7307,7 +7307,7 @@
   "theme": "light",
   "file": "fornitore-ordini--1024-light.png",
   "status": 200,
-  "loadMs": 949,
+  "loadMs": 650,
   "contrastCheck": {
    "evaluated": 27,
    "skipped": 0,
@@ -7332,7 +7332,7 @@
   "theme": "dark",
   "file": "fornitore-ordini--1024-dark.png",
   "status": 200,
-  "loadMs": 950,
+  "loadMs": 953,
   "contrastCheck": {
    "evaluated": 27,
    "skipped": 0,
@@ -7357,7 +7357,7 @@
   "theme": "light",
   "file": "fornitore-ordini--1440-light.png",
   "status": 200,
-  "loadMs": 956,
+  "loadMs": 650,
   "contrastCheck": {
    "evaluated": 41,
    "skipped": 0,
@@ -7382,7 +7382,7 @@
   "theme": "dark",
   "file": "fornitore-ordini--1440-dark.png",
   "status": 200,
-  "loadMs": 673,
+  "loadMs": 934,
   "contrastCheck": {
    "evaluated": 41,
    "skipped": 0,
@@ -7407,7 +7407,7 @@
   "theme": "light",
   "file": "fornitore-ordini--1024t-light.png",
   "status": 200,
-  "loadMs": 653,
+  "loadMs": 930,
   "contrastCheck": {
    "evaluated": 27,
    "skipped": 0,
@@ -7432,7 +7432,7 @@
   "theme": "light",
   "file": "oggi-sola-lettura--375-light.png",
   "status": 200,
-  "loadMs": 691,
+  "loadMs": 674,
   "contrastCheck": {
    "evaluated": 61,
    "skipped": 0,
@@ -7457,7 +7457,7 @@
   "theme": "dark",
   "file": "oggi-sola-lettura--375-dark.png",
   "status": 200,
-  "loadMs": 1001,
+  "loadMs": 704,
   "contrastCheck": {
    "evaluated": 61,
    "skipped": 0,
@@ -7482,7 +7482,7 @@
   "theme": "light",
   "file": "oggi-sola-lettura--768-light.png",
   "status": 200,
-  "loadMs": 991,
+  "loadMs": 975,
   "contrastCheck": {
    "evaluated": 61,
    "skipped": 0,
@@ -7507,7 +7507,7 @@
   "theme": "dark",
   "file": "oggi-sola-lettura--768-dark.png",
   "status": 200,
-  "loadMs": 971,
+  "loadMs": 1004,
   "contrastCheck": {
    "evaluated": 61,
    "skipped": 0,
@@ -7532,7 +7532,7 @@
   "theme": "light",
   "file": "oggi-sola-lettura--1024-light.png",
   "status": 200,
-  "loadMs": 1004,
+  "loadMs": 969,
   "contrastCheck": {
    "evaluated": 58,
    "skipped": 0,
@@ -7557,7 +7557,7 @@
   "theme": "dark",
   "file": "oggi-sola-lettura--1024-dark.png",
   "status": 200,
-  "loadMs": 708,
+  "loadMs": 973,
   "contrastCheck": {
    "evaluated": 58,
    "skipped": 0,
@@ -7582,7 +7582,7 @@
   "theme": "light",
   "file": "oggi-sola-lettura--1440-light.png",
   "status": 200,
-  "loadMs": 981,
+  "loadMs": 704,
   "contrastCheck": {
    "evaluated": 77,
    "skipped": 0,
@@ -7607,7 +7607,7 @@
   "theme": "dark",
   "file": "oggi-sola-lettura--1440-dark.png",
   "status": 200,
-  "loadMs": 728,
+  "loadMs": 988,
   "contrastCheck": {
    "evaluated": 77,
    "skipped": 0,
@@ -7632,7 +7632,7 @@
   "theme": "light",
   "file": "oggi-sola-lettura--1024t-light.png",
   "status": 200,
-  "loadMs": 989,
+  "loadMs": 712,
   "contrastCheck": {
    "evaluated": 58,
    "skipped": 0,
@@ -7657,7 +7657,7 @@
   "theme": "light",
   "file": "magazzino-sola-lettura--375-light.png",
   "status": 200,
-  "loadMs": 686,
+  "loadMs": 690,
   "contrastCheck": {
    "evaluated": 46,
    "skipped": 0,
@@ -7682,7 +7682,7 @@
   "theme": "dark",
   "file": "magazzino-sola-lettura--375-dark.png",
   "status": 200,
-  "loadMs": 664,
+  "loadMs": 683,
   "contrastCheck": {
    "evaluated": 46,
    "skipped": 0,
@@ -7707,7 +7707,7 @@
   "theme": "light",
   "file": "magazzino-sola-lettura--768-light.png",
   "status": 200,
-  "loadMs": 665,
+  "loadMs": 652,
   "contrastCheck": {
    "evaluated": 46,
    "skipped": 0,
@@ -7732,7 +7732,7 @@
   "theme": "dark",
   "file": "magazzino-sola-lettura--768-dark.png",
   "status": 200,
-  "loadMs": 699,
+  "loadMs": 684,
   "contrastCheck": {
    "evaluated": 46,
    "skipped": 0,
@@ -7757,7 +7757,7 @@
   "theme": "light",
   "file": "magazzino-sola-lettura--1024-light.png",
   "status": 200,
-  "loadMs": 720,
+  "loadMs": 721,
   "contrastCheck": {
    "evaluated": 43,
    "skipped": 0,
@@ -7782,7 +7782,7 @@
   "theme": "dark",
   "file": "magazzino-sola-lettura--1024-dark.png",
   "status": 200,
-  "loadMs": 715,
+  "loadMs": 683,
   "contrastCheck": {
    "evaluated": 43,
    "skipped": 0,
@@ -7807,7 +7807,7 @@
   "theme": "light",
   "file": "magazzino-sola-lettura--1440-light.png",
   "status": 200,
-  "loadMs": 719,
+  "loadMs": 730,
   "contrastCheck": {
    "evaluated": 62,
    "skipped": 0,
@@ -7832,7 +7832,7 @@
   "theme": "dark",
   "file": "magazzino-sola-lettura--1440-dark.png",
   "status": 200,
-  "loadMs": 729,
+  "loadMs": 710,
   "contrastCheck": {
    "evaluated": 62,
    "skipped": 0,
@@ -7857,7 +7857,7 @@
   "theme": "light",
   "file": "magazzino-sola-lettura--1024t-light.png",
   "status": 200,
-  "loadMs": 706,
+  "loadMs": 689,
   "contrastCheck": {
    "evaluated": 43,
    "skipped": 0,
@@ -7882,7 +7882,7 @@
   "theme": "light",
   "file": "oggi-altra-org--375-light.png",
   "status": 200,
-  "loadMs": 652,
+  "loadMs": 654,
   "contrastCheck": {
    "evaluated": 38,
    "skipped": 0,
@@ -7907,7 +7907,7 @@
   "theme": "dark",
   "file": "oggi-altra-org--375-dark.png",
   "status": 200,
-  "loadMs": 652,
+  "loadMs": 648,
   "contrastCheck": {
    "evaluated": 38,
    "skipped": 0,
@@ -7932,7 +7932,7 @@
   "theme": "light",
   "file": "oggi-altra-org--768-light.png",
   "status": 200,
-  "loadMs": 687,
+  "loadMs": 688,
   "contrastCheck": {
    "evaluated": 38,
    "skipped": 0,
@@ -7982,7 +7982,7 @@
   "theme": "light",
   "file": "oggi-altra-org--1024-light.png",
   "status": 200,
-  "loadMs": 701,
+  "loadMs": 662,
   "contrastCheck": {
    "evaluated": 35,
    "skipped": 0,
@@ -8007,7 +8007,7 @@
   "theme": "dark",
   "file": "oggi-altra-org--1024-dark.png",
   "status": 200,
-  "loadMs": 697,
+  "loadMs": 671,
   "contrastCheck": {
    "evaluated": 35,
    "skipped": 0,
@@ -8032,7 +8032,7 @@
   "theme": "light",
   "file": "oggi-altra-org--1440-light.png",
   "status": 200,
-  "loadMs": 681,
+  "loadMs": 691,
   "contrastCheck": {
    "evaluated": 54,
    "skipped": 0,
@@ -8057,7 +8057,7 @@
   "theme": "dark",
   "file": "oggi-altra-org--1440-dark.png",
   "status": 200,
-  "loadMs": 704,
+  "loadMs": 687,
   "contrastCheck": {
    "evaluated": 54,
    "skipped": 0,
@@ -8082,7 +8082,7 @@
   "theme": "light",
   "file": "oggi-altra-org--1024t-light.png",
   "status": 200,
-  "loadMs": 689,
+  "loadMs": 694,
   "contrastCheck": {
    "evaluated": 35,
    "skipped": 0,
@@ -8107,7 +8107,7 @@
   "theme": "light",
   "file": "analytics-altra-org--375-light.png",
   "status": 200,
-  "loadMs": 730,
+  "loadMs": 1020,
   "contrastCheck": {
    "evaluated": 270,
    "skipped": 0,
@@ -8132,7 +8132,7 @@
   "theme": "dark",
   "file": "analytics-altra-org--375-dark.png",
   "status": 200,
-  "loadMs": 1012,
+  "loadMs": 1023,
   "contrastCheck": {
    "evaluated": 270,
    "skipped": 0,
@@ -8157,7 +8157,7 @@
   "theme": "light",
   "file": "analytics-altra-org--768-light.png",
   "status": 200,
-  "loadMs": 1037,
+  "loadMs": 1007,
   "contrastCheck": {
    "evaluated": 270,
    "skipped": 0,
@@ -8182,7 +8182,7 @@
   "theme": "dark",
   "file": "analytics-altra-org--768-dark.png",
   "status": 200,
-  "loadMs": 1038,
+  "loadMs": 1025,
   "contrastCheck": {
    "evaluated": 270,
    "skipped": 0,
@@ -8207,7 +8207,7 @@
   "theme": "light",
   "file": "analytics-altra-org--1024-light.png",
   "status": 200,
-  "loadMs": 1047,
+  "loadMs": 1042,
   "contrastCheck": {
    "evaluated": 267,
    "skipped": 0,
@@ -8232,7 +8232,7 @@
   "theme": "dark",
   "file": "analytics-altra-org--1024-dark.png",
   "status": 200,
-  "loadMs": 1031,
+  "loadMs": 1041,
   "contrastCheck": {
    "evaluated": 267,
    "skipped": 0,
@@ -8257,7 +8257,7 @@
   "theme": "light",
   "file": "analytics-altra-org--1440-light.png",
   "status": 200,
-  "loadMs": 1046,
+  "loadMs": 1028,
   "contrastCheck": {
    "evaluated": 286,
    "skipped": 0,
@@ -8282,7 +8282,7 @@
   "theme": "dark",
   "file": "analytics-altra-org--1440-dark.png",
   "status": 200,
-  "loadMs": 1028,
+  "loadMs": 1039,
   "contrastCheck": {
    "evaluated": 286,
    "skipped": 0,
@@ -8307,7 +8307,7 @@
   "theme": "light",
   "file": "analytics-altra-org--1024t-light.png",
   "status": 200,
-  "loadMs": 1010,
+  "loadMs": 1013,
   "contrastCheck": {
    "evaluated": 267,
    "skipped": 0,
@@ -8332,7 +8332,7 @@
   "theme": "light",
   "file": "magazzino-fonte-giu--375-light.png",
   "status": 200,
-  "loadMs": 643,
+  "loadMs": 640,
   "contrastCheck": {
    "evaluated": 29,
    "skipped": 0,
@@ -8357,7 +8357,7 @@
   "theme": "dark",
   "file": "magazzino-fonte-giu--375-dark.png",
   "status": 200,
-  "loadMs": 684,
+  "loadMs": 685,
   "contrastCheck": {
    "evaluated": 29,
    "skipped": 0,
@@ -8382,7 +8382,7 @@
   "theme": "light",
   "file": "magazzino-fonte-giu--768-light.png",
   "status": 200,
-  "loadMs": 670,
+  "loadMs": 669,
   "contrastCheck": {
    "evaluated": 29,
    "skipped": 0,
@@ -8407,7 +8407,7 @@
   "theme": "dark",
   "file": "magazzino-fonte-giu--768-dark.png",
   "status": 200,
-  "loadMs": 669,
+  "loadMs": 666,
   "contrastCheck": {
    "evaluated": 29,
    "skipped": 0,
@@ -8432,7 +8432,7 @@
   "theme": "light",
   "file": "magazzino-fonte-giu--1024-light.png",
   "status": 200,
-  "loadMs": 704,
+  "loadMs": 691,
   "contrastCheck": {
    "evaluated": 25,
    "skipped": 0,
@@ -8457,7 +8457,7 @@
   "theme": "dark",
   "file": "magazzino-fonte-giu--1024-dark.png",
   "status": 200,
-  "loadMs": 684,
+  "loadMs": 701,
   "contrastCheck": {
    "evaluated": 25,
    "skipped": 0,
@@ -8482,7 +8482,7 @@
   "theme": "light",
   "file": "magazzino-fonte-giu--1440-light.png",
   "status": 200,
-  "loadMs": 709,
+  "loadMs": 708,
   "contrastCheck": {
    "evaluated": 45,
    "skipped": 0,
@@ -8507,7 +8507,7 @@
   "theme": "dark",
   "file": "magazzino-fonte-giu--1440-dark.png",
   "status": 200,
-  "loadMs": 705,
+  "loadMs": 688,
   "contrastCheck": {
    "evaluated": 45,
    "skipped": 0,
@@ -8532,7 +8532,7 @@
   "theme": "light",
   "file": "magazzino-fonte-giu--1024t-light.png",
   "status": 200,
-  "loadMs": 641,
+  "loadMs": 676,
   "contrastCheck": {
    "evaluated": 25,
    "skipped": 0,
@@ -8557,7 +8557,7 @@
   "theme": "light",
   "file": "analytics-fonte-giu--375-light.png",
   "status": 200,
-  "loadMs": 1015,
+  "loadMs": 995,
   "contrastCheck": {
    "evaluated": 382,
    "skipped": 0,
@@ -8572,7 +8572,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 3871
+  "height": 3913
  },
  {
   "id": "analytics-fonte-giu",
@@ -8582,7 +8582,7 @@
   "theme": "dark",
   "file": "analytics-fonte-giu--375-dark.png",
   "status": 200,
-  "loadMs": 1020,
+  "loadMs": 1023,
   "contrastCheck": {
    "evaluated": 382,
    "skipped": 0,
@@ -8597,7 +8597,7 @@
   "offscreenCount": 0,
   "clipped": [],
   "clippedCount": 0,
-  "height": 3871
+  "height": 3913
  },
  {
   "id": "analytics-fonte-giu",
@@ -8607,7 +8607,7 @@
   "theme": "light",
   "file": "analytics-fonte-giu--768-light.png",
   "status": 200,
-  "loadMs": 1042,
+  "loadMs": 987,
   "contrastCheck": {
    "evaluated": 382,
    "skipped": 0,
@@ -8632,7 +8632,7 @@
   "theme": "dark",
   "file": "analytics-fonte-giu--768-dark.png",
   "status": 200,
-  "loadMs": 1035,
+  "loadMs": 1042,
   "contrastCheck": {
    "evaluated": 382,
    "skipped": 0,
@@ -8657,7 +8657,7 @@
   "theme": "light",
   "file": "analytics-fonte-giu--1024-light.png",
   "status": 200,
-  "loadMs": 1044,
+  "loadMs": 1027,
   "contrastCheck": {
    "evaluated": 378,
    "skipped": 0,
@@ -8682,7 +8682,7 @@
   "theme": "dark",
   "file": "analytics-fonte-giu--1024-dark.png",
   "status": 200,
-  "loadMs": 1039,
+  "loadMs": 1053,
   "contrastCheck": {
    "evaluated": 378,
    "skipped": 0,
@@ -8707,7 +8707,7 @@
   "theme": "light",
   "file": "analytics-fonte-giu--1440-light.png",
   "status": 200,
-  "loadMs": 1047,
+  "loadMs": 1046,
   "contrastCheck": {
    "evaluated": 398,
    "skipped": 0,
@@ -8732,7 +8732,7 @@
   "theme": "dark",
   "file": "analytics-fonte-giu--1440-dark.png",
   "status": 200,
-  "loadMs": 1057,
+  "loadMs": 1036,
   "contrastCheck": {
    "evaluated": 398,
    "skipped": 0,
@@ -8757,7 +8757,7 @@
   "theme": "light",
   "file": "analytics-fonte-giu--1024t-light.png",
   "status": 200,
-  "loadMs": 1042,
+  "loadMs": 1032,
   "contrastCheck": {
    "evaluated": 378,
    "skipped": 0,
@@ -8782,7 +8782,7 @@
   "theme": "light",
   "file": "oggi-fonte-giu--375-light.png",
   "status": 200,
-  "loadMs": 969,
+  "loadMs": 951,
   "contrastCheck": {
    "evaluated": 61,
    "skipped": 0,
@@ -8807,7 +8807,7 @@
   "theme": "dark",
   "file": "oggi-fonte-giu--375-dark.png",
   "status": 200,
-  "loadMs": 966,
+  "loadMs": 954,
   "contrastCheck": {
    "evaluated": 61,
    "skipped": 0,
@@ -8832,7 +8832,7 @@
   "theme": "light",
   "file": "oggi-fonte-giu--768-light.png",
   "status": 200,
-  "loadMs": 974,
+  "loadMs": 968,
   "contrastCheck": {
    "evaluated": 61,
    "skipped": 0,
@@ -8857,7 +8857,7 @@
   "theme": "dark",
   "file": "oggi-fonte-giu--768-dark.png",
   "status": 200,
-  "loadMs": 968,
+  "loadMs": 951,
   "contrastCheck": {
    "evaluated": 61,
    "skipped": 0,
@@ -8882,7 +8882,7 @@
   "theme": "light",
   "file": "oggi-fonte-giu--1024-light.png",
   "status": 200,
-  "loadMs": 969,
+  "loadMs": 968,
   "contrastCheck": {
    "evaluated": 58,
    "skipped": 0,
@@ -8907,7 +8907,7 @@
   "theme": "dark",
   "file": "oggi-fonte-giu--1024-dark.png",
   "status": 200,
-  "loadMs": 706,
+  "loadMs": 971,
   "contrastCheck": {
    "evaluated": 58,
    "skipped": 0,
@@ -8932,7 +8932,7 @@
   "theme": "light",
   "file": "oggi-fonte-giu--1440-light.png",
   "status": 200,
-  "loadMs": 1008,
+  "loadMs": 973,
   "contrastCheck": {
    "evaluated": 77,
    "skipped": 0,
@@ -8957,7 +8957,7 @@
   "theme": "dark",
   "file": "oggi-fonte-giu--1440-dark.png",
   "status": 200,
-  "loadMs": 717,
+  "loadMs": 735,
   "contrastCheck": {
    "evaluated": 77,
    "skipped": 0,
@@ -8982,7 +8982,7 @@
   "theme": "light",
   "file": "oggi-fonte-giu--1024t-light.png",
   "status": 200,
-  "loadMs": 717,
+  "loadMs": 706,
   "contrastCheck": {
    "evaluated": 58,
    "skipped": 0,

@@ -158,3 +158,13 @@ porta ogni pagina a tutte e quattro le viewport nei due temi, più 1024 con touc
   della pagina nelle schermate desktop: è un effetto della cattura.
 - Il «prima» si ricattura come per le misure (§6): `E2E_APP_PREBUILD` con uno script che riporta la copia
   al commit di base, sullo stesso stato del DB del «dopo».
+- **Verifiche mirate** (`e2e/design/checks.spec.ts`, solo con `DESIGN_CHECKS=1`, così `design after` da solo
+  resta la matrice): `DESIGN_CHECKS=1 bash scripts/e2e/local.sh design after checks.spec.ts -g "C2|R1"`.
+  Tastiera, menu e dialoghi, movimento ridotto, ricevimento e chiusura banco, area delle caselle, stati
+  (caricamento, parziale, testo lungo, errore e recupero, invito, portale), pulsanti pieni, riproduzioni di
+  H4h e T8, richieste della home. Modificano il DB locale (revoke/grant, nomi, chiusura del banco, un account
+  d'invito) e ripristinano nel `finally`; i risultati in `<modo>/checks/checks.json`.
+- **Zoom reale del browser** (`e2e/design/zoom.cjs`, fuori dal runner, che inietta `deviceScaleFactor`):
+  `cd e2e && NODE_PATH=$PWD/node_modules node design/zoom.cjs <storageState.json> <uscita>`. Zoom 200 % e
+  caratteri 32 px da preferenze del profilo Chromium, con un profilo di controllo senza preferenze: senza il
+  controllo, `innerWidth` 720 e DPR 2 non provano che lo zoom sia stato applicato.

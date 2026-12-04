@@ -4,6 +4,10 @@ Branch `design/pillar-redesign`, base `9318c89`. Dati sintetici del seed e2e loc
 Specifica visiva: [`docs/design/DESIGN_SYSTEM.md`](../../docs/design/DESIGN_SYSTEM.md). Stato e limiti:
 [`docs/design/DESIGN_HANDOFF.md`](../../docs/design/DESIGN_HANDOFF.md).
 
+**Verdetto della verifica finale (`0b625ef`): pronto per revisione visiva del proprietario.** Difetti aperti,
+tutti presenti anche a `9318c89`: vedi «Cosa resta aperto». Gli zeri delle matrici valgono per i controlli
+implementati; non sono una dichiarazione di accessibilità completa né di assenza di difetti.
+
 ## Come sono state prese le misure
 
 - **Stessi dati, quasi lo stesso stato**: suite completa da zero (`local.sh all`) → `design after` sull'app
@@ -17,7 +21,7 @@ Specifica visiva: [`docs/design/DESIGN_SYSTEM.md`](../../docs/design/DESIGN_SYST
   misurava male i bersagli: è stato rifatto e non va citato.
 - La matrice prima → dopo qui sotto confronta `9318c89` con `8b4a25a` (175 coppie pagina × viewport × tema;
   `before/report.json`, `after/report.json`). Le correzioni successive sono misurate dalla **matrice completa
-  su `60ec49a`** (sezione dedicata, `full/report.json`), che non ha un «prima» corrispondente per 1024 touch.
+  su `60ec49a` e poi su `0b625ef`** (sezione dedicata, `full/report.json` di `0b625ef`), che non ha un «prima» corrispondente per 1024 touch.
 - Schermate in `before/` e `after/`: 14 coppie, stessa pagina, viewport e tema. Le «dopo» sono di `8b4a25a`
   salvo `ricevimento--375-light` e `banco-chiusura--375-light`, di `06a6e86` (prese su un DB più avanti
   nello stato della suite: stesse entità del seed, orari diversi).
@@ -74,7 +78,7 @@ schermata (prova che il controllo sa fallire).
 L'ultimo bersaglio < 44 px («Da ricezione ordine del …», scheda ingrediente a 375) è corretto in
 `4d1baa8`; ricatturata la sola pagina: 0 bersagli < 44 px, 0 fuori bordo, 0 contrasti a 375/1440/1440d.
 
-## Matrice completa su `60ec49a` (solo «dopo»)
+## Matrice completa su `60ec49a` e `0b625ef` (solo «dopo»)
 
 `DESIGN_MATRIX=full bash scripts/e2e/local.sh design after`: 40 pagine e stati, ognuno a 375, 768, 1024 e 1440
 nei due temi, più 1024 con touch (tablet orizzontale) in chiaro. Oltre ai controlli della matrice sopra, conta
@@ -97,7 +101,10 @@ campi «Ricevuto»/«Scadenza» e nomi troncati nella coda del ricevimento a 102
 falsi positivi sul testo `.sr-only` (esclusi dal controllo). Su `06a6e86` tutto a zero. La revisione a occhio a 1024 ha poi trovato «Aggiungi riga manualmente» stretto e
 fuori dal riquadro nel ricevimento (colonna centrale ~280 px: la misura sui nodi di testo non lo coglie
 perché il campo è un `input`) → `60ec49a`: coda laterale solo da 1400 px. Ricatturata la matrice completa su
-`60ec49a`: 360 coppie, ancora tutto a zero.
+`60ec49a`: 360 coppie, ancora tutto a zero. Dopo le correzioni della verifica finale ricatturata su `0b625ef`:
+360 coppie, tutto a zero, sonda presa in 360 (`full/report.json` è ora questa corsa). Gli zeri valgono per i
+controlli implementati: per esempio i nomi del seed sono brevi, e i titoli tagliati li ha trovati solo il
+controllo mirato con nomi da 140 caratteri.
 
 ## Revisione visiva (schermate guardate)
 
@@ -155,22 +162,168 @@ stato del DB, tre giri per percorso. File in `home-paths/`.
 
 Le 2 richieste in più all'apertura di ogni pagina sono la lettura dello stato del canale nel layout
 (riga in sidebar e nel menu «Altro»): partono in parallelo con gli altri conteggi del chrome. Da `858809d`
-layout e home dovrebbero condividere la lettura (`cache` di React): atteso, non misurato. Il percorso 1
+layout e home condividono la lettura (`cache` di React): **misurato** nella verifica finale (sotto). Il percorso 1
 aspetta il rilevamento automatico della home (`HomeLive`): la differenza di tempo è il passo del polling.
 
-## Controlli d'interazione (script Playwright sull'app locale, `94ddcf6`)
+## Verifica finale mirata (codice `0b625ef`, strumenti `04acd49`)
 
-Non rieseguiti dopo i commit di codice successivi (`858809d` … `60ec49a`): quelli cambiano classi di
-bersagli, filtri, ricevimento e chiusura banco, non il fuoco né i dialoghi.
+**Build e configurazione.** Tutte le misure sono sulla copia pulita di `local.sh app`/`all`: `rsync` del
+working tree senza `.git`, `e2e`, `reports` e `.env*`, `next build` da zero e `next start` su `:3000` con le
+sole variabili di `.env.e2e.local`, contro lo stack locale `bakeryos-e2e` e il seed sintetico. Nessuna
+credenziale cloud. Tre build:
 
-| Controllo | Esito |
-|---|---|
-| Tastiera: 40 Tab su /dashboard, /inventory, /analytics a 1440 | 115 fuochi, tutti con anello ≥ 2 px (`focus`) |
-| Zoom 200 % (finestra 1440 → layout 720 px, DPR 2) su 6 pagine | 0 scorrimento orizzontale, 0 elementi fuori bordo |
-| Movimento ridotto (`reducedMotion: reduce`) su /dashboard | 0 transizioni/animazioni > 10 ms su 45 elementi |
-| Menu «Altro» a 375 (chiaro e scuro) | etichettato, fuoco dentro, Esc chiude, chiudi 44×44, riga del canale 44 px |
-| Dialogo di conferma «Annulla ricevimento» a 375 | `aria-modal`, etichettato, fuoco dentro, Esc chiude, chiudi 44×44 |
-| Sidebar desktop in una finestra normale | sticky, alta quanto il viewport |
+- **prima delle correzioni**: codice `60ec49a` (HEAD `4b93c81`);
+- **dopo**: `ca1e995`, poi `0b625ef` (solo l'elenco dei ricevimenti cambia tra le due);
+- **baseline**: la stessa copia sostituita con `git archive 9318c89` (`E2E_APP_PREBUILD`).
+
+**Strumenti.** `e2e/design/checks.spec.ts` (`local.sh design after|before checks.spec.ts -g "…"`) ed
+`e2e/design/zoom.cjs` (con `node`, fuori dal runner). Risultati grezzi in `~/.bakeryos-e2e/design-checks*/`,
+fuori dal repo. Dopo l'ultima correzione: suite completa da zero su `0b625ef` **175 / 0 / 2**, matrice completa
+ricatturata su `0b625ef` (360 coppie, tutto a zero, sonda presa in 360: `full/report.json`), `C7c` ripetuto.
+
+### Correzioni (difetti trovati qui, presenti anche a `9318c89` salvo dove detto)
+
+| Difetto (riproduzione) | Prima | Dopo | Commit |
+|---|---|---|---|
+| Menu «Altro» a 375: Tab esce dal menu, alla chiusura il fuoco va al `body` | 24 uscite su 31 Tab (baseline 25) | 0 uscite; il fuoco torna ad «Altro» | `ca1e995` |
+| Dialogo di conferma (`Modal`, `aria-modal`): Tab va alla pagina sotto il velo, fuoco non restituito | 28 su 31 (baseline 28) | 0; il fuoco torna ad «Annulla» | `ca1e995` |
+| Scheletro di caricamento muto per i lettori di schermo | 0 `role=status`, 0 `aria-busy` | «Caricamento della pagina…» annunciato, `aria-busy` | `ca1e995` |
+| Chiusura banco, rete giù durante la conferma: la pagina d'errore generica «Impossibile caricare i dati · Failed to fetch» sostituisce il modulo | modulo perso | il modulo resta con il conteggio scritto (38) e dice che la chiusura potrebbe non essere registrata | `ca1e995` |
+| Nome lungo con parola senza spazi: titolo dell'ingrediente tagliato a 375 (si perdono anche le righe intere) | 2 elementi fuori bordo (baseline 3) | 0 | `ca1e995` |
+| Filtro fornitore di `/receipts` più largo dello schermo con un nome lungo | 3 fuori bordo (baseline 3) | 0 | `ca1e995` |
+| Casella «bozza» degli ordini al telefono: etichetta larga 40 px, angoli destri sul link della riga | 2 angoli su 4 | 4 su 4 | `ca1e995` |
+| Ordini al telefono: sei pulsanti pieni uguali, uno per card, sotto «Nuovo ordine» | 7 pieni nella pagina | 1 | `ca1e995` |
+| «Cerca» del magazzino e «Collega» dei fornitori pieni accanto all'azione della pagina | 2 pieni nel primo schermo | 1 | `ca1e995` |
+| **Introdotto dal redesign**: testo a 14 px, la riga dei dettagli dell'elenco ricevimenti (`truncate` di `9318c89`) si tronca a 375 | 1 troncata (baseline 0) | a capo | `0b625ef` |
+
+Il titolo e il filtro non lasciavano scorrimento orizzontale (`overflow` 0): li ha trovati il controllo
+«elemento oltre il bordo», non la matrice, che usa i nomi brevi del seed.
+
+### Controlli ripetuti sulle ultime modifiche (su `ca1e995`)
+
+| Controllo | Metodo | Esito |
+|---|---|---|
+| Tastiera | 7 pagine × 1024 e 1440, fino a 80 Tab per pagina: anello (outline ≥ 2 px o `box-shadow`), dentro lo schermo, non coperto (`elementFromPoint`) | 0 senza anello, 0 fuori schermo, 0 coperti su 14 coppie. Le pagine lunghe arrivano al limite degli 80 Tab: è controllato l'inizio della pagina, non tutto. Il controllo dell'anello accetta qualunque `box-shadow`, anche uno già presente a riposo |
+| Menu «Altro» e conferma a 375 | aperti da tastiera; Esc subito e posizione del fuoco; poi 25 Tab e 6 Maiusc+Tab | vedi tabella sopra; Esc chiude, chiudi 44×44. La conferma in scuro non è stata misurata in questa corsa (il primo ricevimento dell'elenco non aveva «Annulla») |
+| Movimento ridotto | 5 pagine con `reduce`, controllo con `no-preference` | 0 elementi in movimento con `reduce`; 22–59 senza preferenza (il controllo li vede) |
+| **Zoom reale 200 %** | preferenza di zoom del profilo Chromium (`partition.default_zoom_level`), finestra 1440×900, Chrome completo in headless; **controllo**: stesso avvio senza preferenza | zoom: `innerWidth` 720, `outerWidth` 1440, DPR 2; controllo: 1440, 1440, DPR 1. Su 7 pagine: 0 scorrimento, 0 fuori bordo, 0 testo fuori dal controllo, 0 troncati. È lo zoom del browser (Cmd/Ctrl +), non un viewport ridotto |
+| Caratteri del browser a 32 px | `webkit.webprefs.default_font_size` | **non rispettati**: radice 32 px, testo del corpo resta 17 px (token in px, anche a `9318c89`). Con la radice raddoppiata, spaziature in rem: 30 etichette dei giorni di Analisi sforano di 2 px, 5 controlli del ricevimento (baseline: 5 nel ricevimento, 51 fuori bordo negli ordini). Limite aperto, non corretto |
+| Ricevimento | 375 touch, 1024, 1024 touch, 1440 | «Conferma e aggiorna magazzino» con il testo dentro e nello schermo (375: 208×92, va a capo); coda laterale solo a 1440; 0 fuori bordo |
+| Chiusura banco 375 | spunta riga, «Seleziona tutti», conteggio | senza spunta «Contati» disabilitato, con spunta abilitato; tutti tolti / messi; «5 da scartare · 0 restano a banco»; campi allineati |
+
+### Caselle: area cliccabile reale
+
+Per ogni casella visibile (fino a 6 per pagina; `/banco/chiusura`, `/ingredients`, `/orders`, a 375 touch e
+1440): i quattro angoli del quadrato da 44 px centrato sulla casella devono colpire la casella o la sua
+etichetta (`elementFromPoint`), e un tocco reale sull'angolo in alto a sinistra deve cambiarne lo stato.
+
+- Disegno 20×20 ovunque; etichette 44×44, «Seleziona tutti» del banco 343×48 a 375 (riga intera).
+- 4 angoli su 4 e tocco riuscito per tutte, dopo `ca1e995` anche la bozza degli ordini.
+- Un'eccezione: «Cioccolato fondente» in `/ingredients` a 375, 2 angoli su 4 perché la riga è sotto la
+  barra di navigazione fissa in quella posizione di scorrimento. Non è l'area della casella.
+- `/documents/new` e il ricevimento non hanno caselle visibili con i dati del seed: non provati.
+
+### Stati
+
+| Stato | Come | Esito |
+|---|---|---|
+| Caricamento | navigazione client verso `/inventory` con la risposta RSC ritardata 3 s | scheletro, nessuno zero finto; dopo `ca1e995` anche annunciato |
+| Dati parziali | `revoke select` su `ingredient_price_events` (dettaglio ingrediente) e su `finished_goods_movements` (`/banco`), poi `grant` | ingrediente: nome e modulo presenti, «Origine del prezzo non disponibile» e «Storico non disponibile» dichiarati; banco: «Fonte non disponibile» su vendita rapida e chiusura, nessuna rimanenza finta. Recupero: dopo il `grant` e il ricaricamento tutte le sezioni `ok`. «Riprova» non compare su quelle due sezioni per chi può scrivere (`banco/page.tsx`, scelta di `9318c89`): il recupero è ricaricare |
+| Testo lungo | nome di ingrediente e fornitore portati a 140 caratteri con una parola senza spazi; 9 pagine a 375 e 1440 | dopo le correzioni nessun fuori bordo né scorrimento. Restano **troncati con ellissi** i nomi dei fornitori negli elenchi degli ordini e dei fornitori a 375 (anche a `9318c89`; il nome intero è nel dettaglio) |
+| Errore e recupero di un'azione | chiusura del banco: 1) POST dell'azione interrotto; 2) `revoke execute` su `close_counter_batch`; 3) `grant` e stesso gesto | 1) vedi correzioni; 2) modulo e conteggi restano, avviso «permission denied for function close_counter_batch Il banco non è cambiato.»: **messaggio tecnico del database mostrato all'utente** (mappatura degli errori dell'azione, non toccata); 3) registrato «39 scartati» |
+| Invito valido e accettazione | titolare di «Squadra E2E» crea un invito sola lettura a un indirizzo `@example.test` nuovo; pagina anonima a 375 e 1440; registrazione; accettazione; account e righe cancellati alla fine | pagine pulite (0 fuori bordo, 0 bersagli piccoli); il ruolo è spiegato prima di accettare; dopo, `/dashboard` di «Pasticceria Squadra E2E» |
+| Portale valido | link generato per «Molino Esterno E2E», elenco e ordine da anonimo a 375 e 1440 | 0 fuori bordo, 0 troncati, 0 bersagli piccoli |
+
+Il caso della conferma con la rete giù, sul baseline, non è stato riprodotto: la corsa su HEAD aveva già
+chiuso il banco e la copia a `9318c89` non aveva prodotti da chiudere. L'attribuzione al baseline viene dal
+codice: `send()` di `CounterCloseForm` e `app/(main)/error.tsx` sono gli stessi di `9318c89`, salvo classi.
+
+### Gerarchia dei pulsanti pieni
+
+Contati i pulsanti con lo sfondo `primary` su 22 pagine a 1440 e 375 (`C8`). Dopo `ca1e995`:
+
+- ogni pagina ha al massimo un pieno nel primo schermo;
+- unica eccezione, Da confermare a 1440: due, uno per coda, come prevede §4 (due code);
+- moduli più in basso (Impostazioni: 4 moduli, 4 pieni) e pieni disabilitati del ricevimento a parte.
+
+La regola «uno per modulo o card» non bastava negli elenchi di card ripetute: §4 ora dice che lì l'azione
+della card è contornata.
+
+### Richieste della home
+
+Stesso metodo della misura precedente: `local.sh measure after`, percorso 0, cinque aperture.
+
+- `0b625ef`: **22** richieste Supabase sia al telefono sia al desktop.
+- Valori precedenti nel report: 22 a `9318c89`, 24 a `94ddcf6`.
+- Le corse non erano sullo stesso stato del DB, quindi il numero è coerente con la lettura condivisa ma da
+  solo non la prova. Il confronto che la prova è quello qui sotto, nella stessa sessione sulle due build.
+
+Conteggio per pagina dal log del gateway locale (`R3`, account della home, cinque aperture, mediana):
+
+| | `/dashboard` totali | `/dashboard` `channel_link_status` | `/inventory` totali | `/inventory` `channel_link_status` |
+|---|---|---|---|---|
+| `9318c89` | 21 | 2 | 9 | 0 |
+| `60ec49a` | 21 | 2 | 11 | 2 |
+
+- **Verificato**: sulla home layout e pagina condividono la lettura dello stato del canale. Con `cache` le
+  letture restano 2 (Telegram e WhatsApp); senza sarebbero 4.
+- **Non è un'ottimizzazione delle altre pagine**: ogni pagina diversa dalla home ha ancora 2 richieste in più
+  rispetto a `9318c89`, cioè la riga del canale nel layout.
+
+### H4h e T8: riproduzioni comparabili
+
+Stessa riproduzione sulle due build (`R1`, `R2`), stessi passi del test, nessuna asserzione o attesa cambiata.
+
+**H4h** (`95-faseH-s3`, il primo autosalvataggio del piano entro 5 s). Sequenza esatta di `freshPlan`:
+`goto`, poi subito `count()` del banner, poi `route`, `fill` e attesa di 5 s.
+
+| Braccio | `60ec49a` | `9318c89` |
+|---|---|---|
+| A · una bozza del piano già sul server | **12 falliti su 12**: `count()` dà 0 in 12/12, il banner compare dopo, nessun POST | **12 su 12**, stesso meccanismo |
+| B · nessuna bozza | 0 su 12 | 0 su 12 |
+| C · bozza scartata dall'interfaccia come nella pulizia di H4g, contesto chiuso subito | 0 su 6 | 0 su 6 |
+
+- **Meccanismo**: `count()` non aspetta, e alla risposta di `goto` la pagina non è ancora idratata (15/15).
+  Se una bozza del piano di quell'utente è rimasta sul server, `freshPlan` non la vede e non la scarta. La
+  bozza in sospeso blocca l'autosalvataggio (`decided` falso in `useWorkDraft`), e l'asserzione fallisce
+  sempre.
+- **Attribuzione**: difetto del test, uguale nel baseline.
+- **Incertezza**: quale passo della suite abbia lasciato la bozza nella corsa rossa non è stato identificato.
+  Sono candidati gli altri test che usano lo stesso `count()` non atteso e quelli che creano bozze del piano.
+- **Non corretto qui**: la correzione è nel test, attendere in modo deterministico la decisione sulla bozza.
+
+**T8** (`86-telegram`, «conteggio salvato» nella scheda dopo la conferma dal sito). Un `MutationObserver`
+registra quando l'esito compare e quando sparisce.
+
+| | `60ec49a` | `9318c89` |
+|---|---|---|
+| Esito comparso dopo il clic | 118–149 ms | 100–452 ms |
+| Esito visibile per | **53–67 ms**, poi la scheda sparisce | **49–60 ms**, poi la scheda sparisce |
+| Asserzione di T8 soddisfatta | 1 su 6 | 4 su 6 |
+
+- **Meccanismo**: la conferma applicata fa `router.refresh()` e `revalidatePath`. La proposta esce dalla coda
+  e la scheda, con dentro l'esito, si smonta.
+- **Difetto di prodotto, uguale nel baseline**: chi conferma dal sito non vede la conferma, che resta a
+  schermo per meno di un decimo di secondo. `ChannelProposals.tsx` e `site-actions.ts` non sono stati
+  toccati.
+- T8 passa quando Playwright legge in quella finestra. La differenza 1/6 contro 4/6, su sei giri, non
+  permette di dire che una build passi più spesso.
+- **Non corretto qui**: è logica del canale, non del redesign.
+
+### Cosa resta aperto (non corretto)
+
+- Esito della conferma dal sito invisibile (T8, sopra): difetto di prodotto, anche a `9318c89`.
+- H4h: la pulizia di `freshPlan` non aspetta il banner. Rosso deterministico quando resta una bozza.
+- Messaggio tecnico del database mostrato nella chiusura del banco quando la funzione fallisce.
+- Preferenza dei caratteri del browser ignorata: token in px.
+- Nomi dei fornitori troncati negli elenchi degli ordini e dei fornitori a 375.
+- `BottomSheet` (selettore di vista): stesso schema del `Modal` prima della correzione, senza trappola né
+  ritorno del fuoco. Non misurato né corretto.
+- Lettore di schermo reale non provato: annunci e ruoli sono letti dal DOM, non ascoltati.
+
+I controlli d'interazione di `94ddcf6` (40 Tab, zoom «720 px / DPR 2» senza controllo, menu e dialogo
+senza prova della trappola) sono sostituiti da questa sezione: il primo dichiarava «fuoco dentro» per menu e
+dialogo, ma non provava che il fuoco ci restasse.
 
 ## Suite e controlli del repository
 
@@ -185,11 +338,17 @@ bersagli, filtri, ricevimento e chiusura banco, non il fuoco né i dialoghi.
 | `local.sh all` su `06a6e86`, 2ª corsa | 157 / **1** / 2, 17 non eseguiti: H4h di `95-faseH-s3` (il primo autosalvataggio non parte entro 5 s). `NewPlanForm.tsx` ha solo cambi di classi; causa non riprodotta né provata sul baseline |
 | `local.sh all 95-faseH-s3` su `06a6e86` | 11 / **1** / 3: H6 (vendita rapida) non trova la tessera; probabile dipendenza dallo stato lasciato dagli spec precedenti (passa nella suite completa), non verificata sul baseline |
 | `local.sh all` su `06a6e86`, 3ª corsa | **175 / 0 / 2** |
-| `bash scripts/e2e/local.sh all` su `60ec49a` (HEAD del codice) | **175 / 0 / 2** |
-| `npx tsc --noEmit -p .` | pulito |
+| `bash scripts/e2e/local.sh all` su `60ec49a` | **175 / 0 / 2** |
+| `bash scripts/e2e/local.sh all` su `ca1e995` (correzioni della verifica finale) | **175 / 0 / 2** |
+| `bash scripts/e2e/local.sh all` su `0b625ef` (HEAD del codice) | **175 / 0 / 2** |
+
+Ogni riga è **una** corsa. H4h e T8 non sono «risolti» dalle corse verdi: sono spiegati nella verifica finale
+(H4h: rosso deterministico quando una bozza del piano resta sul server; T8: esito visibile meno di 70 ms),
+con la stessa riproduzione sul baseline.
+| `npx tsc --noEmit -p .` (su `ca1e995`/`0b625ef`) | pulito |
 | `npx vitest run` | 116 file, 1249 test passati |
 | `npm run lint` | 0 errori, 40 avvisi (gli stessi di prima) |
-| Build | `next build` della copia pulita in `local.sh app` (senza `.env*`), riuscita |
+| Build | `next build` della copia pulita in `local.sh app`/`all` (senza `.env*`), riuscita a `0b625ef` |
 
 `npm run build` **non** è stato eseguito nel repository: Next caricherebbe `.env.local`, che punta al cloud
 e non va usato. La build verificata è quella della copia pulita.

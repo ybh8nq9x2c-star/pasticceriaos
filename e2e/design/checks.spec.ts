@@ -1,6 +1,6 @@
 // =============================================================================
 // e2e/design/checks.spec.ts — verifiche mirate del redesign (non è la suite).
-// Lanciato da `scripts/e2e/local.sh design after checks.spec.ts` sullo stack locale
+// Lanciato da `DESIGN_CHECKS=1 scripts/e2e/local.sh design after checks.spec.ts` sullo stack locale
 // usa-e-getta, solo con dati sintetici del seed (@example.test). Scrive
 // $DESIGN_SHOTS_OUT/<modo>/checks/checks.json e le schermate degli stati.
 //
@@ -33,6 +33,8 @@ const BASE = process.env.BAKERYOS_E2E_BASE_URL ?? 'http://localhost:3000';
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
 test.skip(!/^supabase_db_bakeryos-e2e$/.test(CONTAINER), 'solo sullo stack locale usa-e-getta (scripts/e2e/local.sh)');
+// Solo su richiesta: `design after` senza filtro resta la sola matrice (capture.spec.ts).
+test.skip(process.env.DESIGN_CHECKS !== '1', 'verifiche mirate: DESIGN_CHECKS=1');
 
 fs.mkdirSync(OUT, { recursive: true });
 const RESULTS = path.join(OUT, 'checks.json');
