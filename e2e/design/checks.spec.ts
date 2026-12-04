@@ -660,6 +660,30 @@ test('C8 · pulsanti pieni visibili per pagina, con posizione', async ({ browser
   record('C8 pulsanti pieni', out);
 });
 
+// ── C9 · troncature con i dati del seed (nomi normali), stesse pagine di C8 ─────
+test('C9 · testo troncato con ellissi o tagliato, con i nomi del seed, a 375 e 1440', async ({ browser }) => {
+  const out: Record<string, unknown> = {};
+  const probe = await open(browser, 'bakery', { width: 1440, height: 900 });
+  const details = [
+    await firstDetail(probe.page, '/receipts', '/receipts'), await firstDetail(probe.page, '/documents', '/documents'),
+    await firstDetail(probe.page, '/orders', '/orders'), await firstDetail(probe.page, '/ingredients', '/ingredients'),
+    await firstDetail(probe.page, '/recipes', '/recipes'),
+  ];
+  await probe.ctx.close();
+  const urls = ['/dashboard', '/activity?coda=oggi', '/inventory', '/inventory?vista=tutti', '/receipts', '/documents', '/orders', '/orders/new', '/banco', '/banco/chiusura', '/production', '/production/new', '/customers', '/recipes', '/ingredients', '/suppliers', '/settings', '/analytics', ...details];
+  for (const vp of [{ width: 375, height: 812, touch: true }, { width: 1440, height: 900 }]) {
+    const { ctx, page } = await open(browser, 'bakery', vp);
+    for (const url of urls) {
+      await page.goto(url);
+      await page.waitForLoadState('networkidle').catch(() => {});
+      const a = await audit(page, !!vp.touch);
+      if (a.truncatedCount || a.clipped.length || a.offscreen || a.overflowPx) out[`${vp.width} ${url.replace(new RegExp(UUID), '<id>')}`] = { troncati: a.truncated, tagliatiNelControllo: a.clipped, fuoriBordo: a.offs, scorrimento: a.overflowPx };
+    }
+    await ctx.close();
+  }
+  record('C9 troncature', { pagine: urls.length * 2, conTroncatureOTagli: out });
+});
+
 // ── R1 · H4h: bozza del piano già sul server e primo autosalvataggio ─────────
 // Sequenza ESATTA di H4h (freshPlan: goto e subito count(), poi route, fill, poll 5 s), senza nulla in mezzo.
 // Bracci: A bozza sul server prima del goto · B nessuna bozza · C bozza scartata dall'interfaccia come fa
