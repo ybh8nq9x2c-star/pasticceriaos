@@ -16,7 +16,7 @@ import { supplierLabel } from '@/lib/entity-label';
 
 export interface SupplierOption { id: string; name: string; email?: string | null }
 
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
+const fieldClass = 'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 const optClass   = 'text-ink-muted font-normal text-xs';
 

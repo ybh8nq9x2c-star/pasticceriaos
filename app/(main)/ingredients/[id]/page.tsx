@@ -54,7 +54,7 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto">
       <div className="mb-6">
-        <Link href="/ingredients" className="text-sm text-ink-muted hover:text-ink transition-colors">
+        <Link href="/ingredients" className="inline-flex min-h-[44px] items-center text-sm text-ink-muted hover:text-ink transition-colors">
           ← Ingredienti
         </Link>
         <div className="flex items-center justify-between mt-3">
@@ -125,7 +125,7 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
       <section className="mt-4 rounded-xl border border-border bg-surface-2 p-5" data-testid="ingredient-recent-movements">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-sm font-semibold text-ink-muted">Ultimi movimenti</h2>
-          <Link href={`/inventory/movements?ingredient=${params.id}`} className="text-xs font-semibold text-primary link">
+          <Link href={`/inventory/movements?ingredient=${params.id}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
             Tutti i movimenti →
           </Link>
         </div>

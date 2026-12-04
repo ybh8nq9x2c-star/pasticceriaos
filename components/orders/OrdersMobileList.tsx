@@ -69,7 +69,7 @@ export function OrdersMobileList({
             <button
               type="button"
               onClick={() => sel.toggleMany(draftIds)}
-              className="text-xs font-semibold text-primary link"
+              className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link"
             >
               {sel.allSelected(draftIds) ? 'Deseleziona bozze' : `Seleziona le ${draftIds.length} bozze`}
             </button>

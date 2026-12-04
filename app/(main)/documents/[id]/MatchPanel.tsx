@@ -40,7 +40,7 @@ export function MatchPanel({
         <select
           name="purchaseOrderId"
           defaultValue={currentOrderId ?? ''}
-          className="w-full rounded-xl border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+          className="min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
         >
           <option value="">Seleziona ordine…</option>
           {orders.map((o) => (

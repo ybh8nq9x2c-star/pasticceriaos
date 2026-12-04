@@ -63,7 +63,7 @@ export function SignupForm({ next }: { next: string }) {
             required
             autoComplete="email"
             placeholder="marco@pasticceria.it"
-            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
+            className="min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
           />
         </div>
 
@@ -77,7 +77,7 @@ export function SignupForm({ next }: { next: string }) {
             autoComplete="new-password"
             minLength={8}
             placeholder="Minimo 8 caratteri"
-            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
+            className="min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
           />
         </div>
 

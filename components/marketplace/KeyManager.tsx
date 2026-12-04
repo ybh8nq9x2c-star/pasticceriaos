@@ -53,7 +53,7 @@ export function KeyManager({ keys }: { keys: ConnectionKeyView[] }) {
               {k.isActive && (
                 <form action={revAction} className="mt-2">
                   <input type="hidden" name="keyId" value={k.id} />
-                  <button type="submit" className="text-danger text-xs font-semibold hover:underline min-h-[36px]">Revoca</button>
+                  <button type="submit" className="text-danger text-xs font-semibold hover:underline min-h-[36px] coarse:min-h-[44px]">Revoca</button>
                 </form>
               )}
             </div>

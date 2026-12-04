@@ -16,7 +16,7 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import { LEGAL_FORMS, LEGAL_FORM_LABELS, guessLegalForm } from '@/modules/identity/vat';
 import { Logo } from '@/components/shared/Logo';
 
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
+const fieldClass = 'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 
 const COPY = {

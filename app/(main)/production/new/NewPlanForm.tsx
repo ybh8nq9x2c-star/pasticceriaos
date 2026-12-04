@@ -308,7 +308,7 @@ export function NewPlanForm({
               required
               value={planDate}
               onChange={(e) => onDateChange(e.target.value)}
-              className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
+              className="min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
             />
           </div>
         </div>
@@ -467,7 +467,7 @@ export function NewPlanForm({
                   aria-label={`Ricetta riga ${idx + 1}`}
                   value={row.recipeId}
                   onChange={(e) => updateRow(row.key, 'recipeId', e.target.value)}
-                  className="min-w-full sm:min-w-0 sm:flex-1 rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring bg-surface-2"
+                  className="min-h-[44px] min-w-full sm:min-w-0 sm:flex-1 rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring bg-surface-2"
                 >
                   <option value="">Seleziona ricetta…</option>
                   {recipes.map((r) => (

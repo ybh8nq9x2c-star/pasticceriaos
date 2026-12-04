@@ -58,7 +58,7 @@ export default async function NewMarketplaceOrderPage(
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto">
-      <Link href={draftId ? `/orders/${draftId}` : '/suppliers'} className="inline-flex items-center min-h-[40px] text-sm text-ink-muted hover:text-ink">
+      <Link href={draftId ? `/orders/${draftId}` : '/suppliers'} className="inline-flex items-center min-h-[40px] coarse:min-h-[44px] text-sm text-ink-muted hover:text-ink">
         ← {draftId ? 'Bozza ordine' : 'Fornitori'}
       </Link>
       <h1 className="text-2xl sm:text-3xl font-bold mt-1 mb-1">Nuovo ordine</h1>

@@ -47,7 +47,7 @@ export function WebhookSecretPanel({ scheme, version, verifiedAt, secret }: Prop
             <button
               type="button"
               onClick={() => setShown((v) => !v)}
-              className="px-3 min-h-[36px] rounded-xl border border-border text-xs font-semibold text-ink hover:bg-surface-offset"
+              className="px-3 min-h-[36px] coarse:min-h-[44px] rounded-xl border border-border text-xs font-semibold text-ink hover:bg-surface-offset"
             >
               {shown ? 'Nascondi' : 'Mostra'}
             </button>
@@ -66,7 +66,7 @@ export function WebhookSecretPanel({ scheme, version, verifiedAt, secret }: Prop
       )}
 
       <form action={formAction} className="flex items-center gap-3">
-        <SubmitButton className="px-3 min-h-[36px] rounded-xl border border-border text-xs font-semibold text-ink hover:bg-surface-offset">
+        <SubmitButton className="px-3 min-h-[36px] coarse:min-h-[44px] rounded-xl border border-border text-xs font-semibold text-ink hover:bg-surface-offset">
           {scheme === 'legacy_global' ? 'Genera firma dedicata' : 'Genera nuova firma'}
         </SubmitButton>
         {state.status === 'success' && <span className="text-xs text-success-strong">{state.message}</span>}

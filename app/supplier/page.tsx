@@ -168,7 +168,7 @@ export default async function SupplierDashboardPage() {
           <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
               <h2 className="font-semibold text-sm text-ink">Ordini recenti</h2>
-              <Link href="/supplier/orders" className="text-xs font-semibold text-primary link">
+              <Link href="/supplier/orders" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
                 Tutti →
               </Link>
             </div>
@@ -196,7 +196,7 @@ export default async function SupplierDashboardPage() {
           <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
               <h2 className="font-semibold text-sm text-ink">Top clienti</h2>
-              <Link href="/supplier/analytics" className="text-xs font-semibold text-primary link">
+              <Link href="/supplier/analytics" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
                 Analisi →
               </Link>
             </div>
@@ -236,7 +236,7 @@ export default async function SupplierDashboardPage() {
         <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
           <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
             <h2 className="font-semibold text-sm text-ink">Top prodotti venduti</h2>
-            <Link href="/supplier/analytics" className="text-xs font-semibold text-primary link">
+            <Link href="/supplier/analytics" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
               Analisi →
             </Link>
           </div>

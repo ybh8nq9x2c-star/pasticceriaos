@@ -14,7 +14,7 @@ import { upsertPosMappingAction } from '@/modules/pos/actions';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 
 const field =
-  'rounded-lg border border-border bg-surface-2 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring';
+  'min-h-[44px] rounded-lg border border-border bg-surface-2 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring';
 
 export function PosMappingForm({
   source = 'pos:mipos',

@@ -95,7 +95,7 @@ export function PriceListEditor({
           <select
             value={newIngredientId}
             onChange={(e) => setNewIngredientId(e.target.value)}
-            className="flex-1 rounded-xl border border-border px-3 py-2.5 bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+            className="min-h-[44px] flex-1 rounded-lg border border-border px-3 py-2.5 bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
           >
             <option value="">Seleziona ingrediente…</option>
             {unpricedIngredients.map((i) => (
@@ -112,7 +112,7 @@ export function PriceListEditor({
             placeholder={selectedNew ? `€/${UNIT_SHORT[selectedNew.unit]}` : '€/unità'}
             value={newPrice}
             onChange={(e) => setNewPrice(e.target.value)}
-            className="w-full sm:w-32 rounded-xl border border-border px-3 py-2.5 text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
+            className="min-h-[44px] w-full sm:w-32 rounded-lg border border-border px-3 py-2.5 text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
           />
           <button
             disabled={!newIngredientId || !newPrice || isPending}
@@ -258,7 +258,7 @@ function PriceCell({
           if (e.key === 'Enter') { e.preventDefault(); onSubmit(); }
           if (e.key === 'Escape') onCancel();
         }}
-        className="w-24 rounded-lg border border-primary-soft px-2 py-2 text-right font-mono focus:outline-none"
+        className="min-h-[44px] w-24 rounded-lg border border-primary-soft px-2 py-2 text-right font-mono focus:outline-none"
       />
       <button onClick={onSubmit} disabled={pending} className="text-success-strong font-bold px-2 min-h-[44px]">✓</button>
       <button onClick={onCancel} disabled={pending} className="text-ink-muted px-1 min-h-[44px]">×</button>

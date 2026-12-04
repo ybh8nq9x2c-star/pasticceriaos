@@ -726,7 +726,7 @@ export default async function TodayPage() {
               <p className="text-sm font-semibold text-ink">Produzione di oggi confermata</p>
               <p className="text-xs text-ink-muted">Ingredienti scalati e pezzi a banco: il resoconto è nel piano</p>
             </div>
-            <Link href={`/production/${p.id}`} className="text-xs font-semibold text-primary link">Resoconto →</Link>
+            <Link href={`/production/${p.id}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Resoconto →</Link>
           </li>
         ))}
       </ul>
@@ -789,7 +789,7 @@ export default async function TodayPage() {
     <section aria-labelledby="vendita-rapida" className="space-y-2">
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="vendita-rapida" className="font-semibold text-sm text-ink-muted">Vendita rapida</h2>
-        <Link href="/banco" className="text-xs font-semibold text-primary link">Banco →</Link>
+        <Link href="/banco" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Banco →</Link>
       </div>
       {reads.finishedGoods.ok && (
         <QuickSale
@@ -805,7 +805,7 @@ export default async function TodayPage() {
     <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
       <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
         <h2 className="font-semibold text-sm text-ink">Ordini fornitore</h2>
-        <Link href="/orders" className="text-xs font-semibold text-primary link">Tutti →</Link>
+        <Link href="/orders" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Tutti →</Link>
       </div>
       {!reads.openOrders.ok ? null : draftOrders.length === 0 && undeliveredOrders.length === 0 && awaitingOrders.length === 0 && partialOrders.length === 0 ? (
         <p className="px-5 py-8 text-sm text-ink-muted text-center">Nessun ordine aperto. Le bozze si generano dal piano produzione.</p>
@@ -905,7 +905,7 @@ export default async function TodayPage() {
     <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
       <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
         <h2 className="font-semibold text-sm text-ink">Scorte critiche</h2>
-        <Link href="/inventory" className="text-xs font-semibold text-primary link">Magazzino →</Link>
+        <Link href="/inventory" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Magazzino →</Link>
       </div>
       {!reads.stockAlerts.ok ? null : stockAlerts.length === 0 ? (
         <p className="px-5 py-8 text-sm text-ink-muted text-center">Tutte le scorte sono sopra soglia. ✓</p>
@@ -957,7 +957,7 @@ export default async function TodayPage() {
       <div className="bg-surface-2 rounded-xl border border-border px-6 py-5">
         <div className="flex items-center justify-between">
           <p className="text-xs font-semibold text-ink-muted">Top ingredienti per spesa</p>
-          <Link href="/analytics" className="text-xs font-semibold text-primary link">Analisi →</Link>
+          <Link href="/analytics" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Analisi →</Link>
         </div>
         <div className="mt-3 space-y-2">
           {topSpend.map((item, idx) => {

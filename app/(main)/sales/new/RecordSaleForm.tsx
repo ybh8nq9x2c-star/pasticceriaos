@@ -48,7 +48,7 @@ const newLine = (): LineRow => ({
 
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 const fieldClass =
-  'w-full rounded-xl border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus';
+  'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus';
 
 // Default leggibile per l'ID scontrino (l'idempotenza è su org+source+id).
 const defaultSaleId = () => {
@@ -253,7 +253,7 @@ export function RecordSaleForm({
             <button
               type="button"
               onClick={() => setLines((p) => [...p, newLine()])}
-              className="min-h-[44px] px-3 -my-2 -mr-3 text-xs font-semibold text-primary link"
+              className="inline-flex min-h-[44px] items-center px-3 -my-2 -mr-3 text-sm font-semibold text-primary link"
             >
               + Aggiungi riga
             </button>

@@ -58,10 +58,10 @@ export default async function SupplierOrdersPage(
           <Link
             key={f.key}
             href={f.key === 'tutti' ? '/supplier/orders' : `/supplier/orders?stato=${f.key}`}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+            className={`inline-flex min-h-[36px] coarse:min-h-[44px] items-center px-3 rounded-full text-sm font-semibold border transition-colors ${
               activeFilter.key === f.key
-                ? 'bg-primary text-primary-fg border-primary'
-                : 'bg-surface-2 text-ink-muted border-border hover:border-primary'
+                ? 'bg-primary-light text-ink font-bold border-[color:var(--color-primary-soft)]'
+                : 'bg-surface-2 text-ink-muted border-border hover:text-ink'
             }`}
           >
             {f.label} ({countFor(f)})

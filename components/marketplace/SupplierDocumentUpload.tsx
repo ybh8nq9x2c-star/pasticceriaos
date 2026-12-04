@@ -12,7 +12,7 @@ import { IDLE_STATE } from '@/lib/utils';
 import { supplierUploadDocumentAction } from '@/modules/documents/actions';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus';
+const fieldClass = 'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus';
 
 export function SupplierDocumentUpload({ orderId }: { orderId: string }) {
   const [state, formAction] = useActionState(supplierUploadDocumentAction, IDLE_STATE);

@@ -1047,7 +1047,7 @@ function IngredientRow({
           aria-label="Unità"
           value={ing.unit}
           onChange={(e) => onPatch({ unit: e.target.value as UnitOfMeasure | '' })}
-          className={`w-24 rounded-md border bg-surface-2 px-2 min-h-[40px] text-sm text-ink ${
+          className={`w-24 rounded-md border bg-surface-2 px-2 min-h-[40px] coarse:min-h-[44px] text-sm text-ink ${
             ing.unit ? 'border-border' : 'border-warning ring-1 ring-warning' // non scelta → da confermare
           }`}
         >
@@ -1071,7 +1071,7 @@ function IngredientRow({
               onPatch({ create: false, productId: v, name: c?.name ?? ing.name, unit: c?.unit ?? ing.unit });
             }
           }}
-          className="flex-1 min-w-0 rounded-md border border-border bg-surface-2 px-2 min-h-[40px] text-sm text-ink"
+          className="flex-1 min-w-0 rounded-md border border-border bg-surface-2 px-2 min-h-[40px] coarse:min-h-[44px] text-sm text-ink"
         >
           <option value={CREATE}>➕ Crea nuovo: «{ing.name || '—'}»</option>
           {catalog.map((c) => (

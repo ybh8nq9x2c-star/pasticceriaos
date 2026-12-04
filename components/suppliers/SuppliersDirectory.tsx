@@ -41,8 +41,8 @@ export function SuppliersDirectory({ suppliers }: { suppliers: DirectorySupplier
 
   const chip = (active: boolean) =>
     cn(
-      'px-3 py-1.5 rounded-full text-sm font-medium transition-colors whitespace-nowrap',
-      active ? 'bg-primary text-primary-fg' : 'bg-surface-2 text-ink-muted border border-border hover:text-ink',
+      'inline-flex min-h-[36px] coarse:min-h-[44px] items-center px-3 rounded-full text-sm font-semibold transition-colors whitespace-nowrap',
+      active ? 'bg-primary-light text-ink font-bold border border-[color:var(--color-primary-soft)]' : 'bg-surface-2 text-ink-muted border border-border hover:text-ink',
     );
 
   return (

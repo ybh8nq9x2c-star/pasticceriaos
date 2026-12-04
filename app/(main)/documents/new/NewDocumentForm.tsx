@@ -25,7 +25,7 @@ export interface DocLinePrefill {
 interface LineRow extends DocLinePrefill { key: number; copied: boolean }
 
 let keyCounter = 0;
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
+const fieldClass = 'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 
 const EMPTY_LINE = (): LineRow => ({
@@ -196,7 +196,7 @@ export function NewDocumentForm({
             <button
               type="button"
               onClick={() => setRows((p) => [...p, EMPTY_LINE()])}
-              className="text-xs font-semibold text-primary link"
+              className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link"
             >
               + Aggiungi riga
             </button>
@@ -226,18 +226,18 @@ export function NewDocumentForm({
                   placeholder="Descrizione"
                   value={row.description}
                   onChange={(e) => updateRow(row.key, 'description', e.target.value)}
-                  className="col-span-5 rounded-xl border border-border px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                  className="min-h-[44px] col-span-5 rounded-lg border border-border px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 />
                 <input
                   type="number" step="0.001" min="0" placeholder="Qtà"
                   value={row.quantity}
                   onChange={(e) => updateRow(row.key, 'quantity', e.target.value)}
-                  className="col-span-2 rounded-xl border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                  className="min-h-[44px] col-span-2 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 />
                 <select
                   value={row.unit}
                   onChange={(e) => updateRow(row.key, 'unit', e.target.value)}
-                  className="col-span-2 rounded-xl border border-border px-2 py-2 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                  className="min-h-[44px] col-span-2 rounded-lg border border-border px-2 py-2 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 >
                   {['g','kg','ml','l','pz','bustina','foglio'].map((u) => <option key={u} value={u}>{u}</option>)}
                 </select>
@@ -245,7 +245,7 @@ export function NewDocumentForm({
                   type="number" step="any" min="0" placeholder="€/u"
                   value={row.unitPrice}
                   onChange={(e) => updateRow(row.key, 'unitPrice', e.target.value)}
-                  className="col-span-1 rounded-xl border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                  className="min-h-[44px] col-span-1 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 />
                 {rows.length > 1 && (
                   <button

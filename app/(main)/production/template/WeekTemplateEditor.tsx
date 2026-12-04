@@ -113,7 +113,7 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
           <section key={d.weekday} className="bg-surface-2 rounded-xl border border-border p-4">
             <div className="flex items-center justify-between mb-2">
               <h2 className="text-sm font-bold text-ink">{DAY_LABELS[d.weekday]}</h2>
-              <button type="button" onClick={() => addRow(d.weekday)} className="text-xs font-semibold text-primary link">
+              <button type="button" onClick={() => addRow(d.weekday)} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
                 + Ricetta
               </button>
             </div>
@@ -127,7 +127,7 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
                       value={r.recipeId}
                       onChange={(e) => updateRow(d.weekday, r.key, 'recipeId', e.target.value)}
                       aria-label="Ricetta"
-                      className="flex-1 rounded-lg border border-border bg-surface-2 px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                      className="min-h-[44px] flex-1 rounded-lg border border-border bg-surface-2 px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
                     >
                       <option value="">Seleziona ricetta…</option>
                       {recipes.map((rec) => (
@@ -140,7 +140,7 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
                       value={r.batchCount}
                       onChange={(e) => updateRow(d.weekday, r.key, 'batchCount', e.target.value)}
                       aria-label="Infornate"
-                      className="w-16 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                      className="min-h-[44px] w-16 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                     />
                     <button
                       type="button"

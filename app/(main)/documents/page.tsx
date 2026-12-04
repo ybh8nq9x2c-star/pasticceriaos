@@ -211,7 +211,7 @@ export default async function DocumentsPage(
                           Ordine
                         </Link>
                       )}
-                      <Link href={`/documents/${d.id}`} className="text-xs font-semibold text-primary link">
+                      <Link href={`/documents/${d.id}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
                         Apri →
                       </Link>
                     </td>

@@ -41,7 +41,7 @@ function AdvanceButton({ orderId, status, posRegime }: { orderId: string; status
       <form action={handleDeliver}>
         <button
           type="submit"
-          className="px-3 py-1.5 bg-primary text-primary-fg rounded-lg text-xs font-semibold hover:bg-primary-hover whitespace-nowrap"
+          className="inline-flex min-h-[36px] coarse:min-h-[44px] items-center px-3 border border-border bg-surface-2 text-ink rounded-lg text-sm font-semibold hover:border-[color:var(--color-primary-soft)] hover:bg-surface-offset whitespace-nowrap"
         >
           {posRegime ? '→ Consegnato' : '→ Consegnato · registra vendita'}
         </button>
@@ -59,7 +59,7 @@ function AdvanceButton({ orderId, status, posRegime }: { orderId: string; status
       <input type="hidden" name="status" value={next} />
       <button
         type="submit"
-        className="px-3 py-1.5 bg-primary text-primary-fg rounded-lg text-xs font-semibold hover:bg-primary-hover whitespace-nowrap"
+        className="inline-flex min-h-[36px] coarse:min-h-[44px] items-center px-3 border border-border bg-surface-2 text-ink rounded-lg text-sm font-semibold hover:border-[color:var(--color-primary-soft)] hover:bg-surface-offset whitespace-nowrap"
       >
         → {CUSTOMER_ORDER_STATUS_LABELS[next]}
       </button>
@@ -119,13 +119,13 @@ export default async function CustomerOrdersPage(
       <div className="flex gap-2">
         <Link
           href="/customers"
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${!showClosed ? 'bg-primary text-primary-fg border-primary' : 'bg-surface-2 text-ink-muted border-border'}`}
+          className={`inline-flex min-h-[36px] coarse:min-h-[44px] items-center px-3 rounded-full text-sm font-semibold border ${!showClosed ? 'bg-primary-light text-ink font-bold border-[color:var(--color-primary-soft)]' : 'bg-surface-2 text-ink-muted border-border'}`}
         >
           In corso
         </Link>
         <Link
           href="/customers?storico=1"
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${showClosed ? 'bg-primary text-primary-fg border-primary' : 'bg-surface-2 text-ink-muted border-border'}`}
+          className={`inline-flex min-h-[36px] coarse:min-h-[44px] items-center px-3 rounded-full text-sm font-semibold border ${showClosed ? 'bg-primary-light text-ink font-bold border-[color:var(--color-primary-soft)]' : 'bg-surface-2 text-ink-muted border-border'}`}
         >
           Storico
         </Link>

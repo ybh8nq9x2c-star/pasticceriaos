@@ -77,7 +77,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
           <Link
             key={t.key}
             href={t.key === 'all' ? '/sales/inbox' : `/sales/inbox?tab=${t.key}`}
-            className={`shrink-0 flex items-center min-h-[40px] px-4 rounded-xl border text-sm font-semibold transition-colors ${
+            className={`shrink-0 flex items-center min-h-[40px] coarse:min-h-[44px] px-4 rounded-xl border text-sm font-semibold transition-colors ${
               tab === t.key
                 ? 'border-primary-soft bg-primary-light text-primary'
                 : 'border-border bg-surface-2 text-ink-muted hover:bg-surface-offset'
@@ -130,7 +130,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
                   {e.unlinked.length > 0 && (
                     <Link
                       href={`/sales/pos?highlight=${encodeURIComponent(e.unlinked[0])}`}
-                      className="text-xs font-semibold text-primary link"
+                      className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link"
                     >
                       Collega prodotti →
                     </Link>

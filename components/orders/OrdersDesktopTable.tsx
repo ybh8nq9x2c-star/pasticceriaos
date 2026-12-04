@@ -52,13 +52,15 @@ function OrdersTable({
           {withSelection && (
             <th className="w-10 px-4 py-3.5">
               {draftIds.length > 0 && (
-                <input
-                  type="checkbox"
-                  checked={sel.allSelected(draftIds)}
-                  onChange={() => sel.toggleMany(draftIds)}
-                  aria-label="Seleziona tutte le bozze"
-                  className="h-4 w-4 rounded border-border accent-primary"
-                />
+                <label className="-m-3 inline-flex cursor-pointer p-3">
+                  <input
+                    type="checkbox"
+                    checked={sel.allSelected(draftIds)}
+                    onChange={() => sel.toggleMany(draftIds)}
+                    aria-label="Seleziona tutte le bozze"
+                    className="h-5 w-5 rounded border-border accent-primary"
+                  />
+                </label>
               )}
             </th>
           )}
@@ -82,13 +84,15 @@ function OrdersTable({
               {withSelection && (
                 <td className="px-4 py-4">
                   {isSendableDraft && (
-                    <input
-                      type="checkbox"
-                      checked={sel.has(order.id)}
-                      onChange={() => sel.toggle(order.id)}
-                      aria-label={`Seleziona bozza ${order.supplierName}`}
-                      className="h-4 w-4 rounded border-border accent-primary"
-                    />
+                    <label className="-m-3 inline-flex cursor-pointer p-3">
+                      <input
+                        type="checkbox"
+                        checked={sel.has(order.id)}
+                        onChange={() => sel.toggle(order.id)}
+                        aria-label={`Seleziona bozza ${order.supplierName}`}
+                        className="h-5 w-5 rounded border-border accent-primary"
+                      />
+                    </label>
                   )}
                 </td>
               )}
@@ -149,7 +153,7 @@ export function OrdersDesktopTable({
           Nessun ordine da gestire. ✓
         </p>
       ) : (
-        <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
+        <div className="bg-surface-2 rounded-xl border border-border overflow-x-auto">
           <OrdersTable orders={open} sel={sel} sendableDraft={sendableDraft} draftIds={draftIds} withSelection />
         </div>
       )}
@@ -163,7 +167,7 @@ export function OrdersDesktopTable({
             </span>
             <ChevronDown size={16} aria-hidden="true" className="text-ink-faint transition-transform group-open:rotate-180" />
           </summary>
-          <div className="border-t border-divider">
+          <div className="border-t border-divider overflow-x-auto">
             <OrdersTable orders={closed} sel={sel} sendableDraft={sendableDraft} draftIds={[]} withSelection={false} />
           </div>
         </details>

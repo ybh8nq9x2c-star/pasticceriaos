@@ -97,7 +97,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
           onChange={(e) => {
             if (e.target.value) router.push(producedHref(e.target.value), { scroll: false });
           }}
-          className="w-full rounded-xl border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+          className="min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
         >
           <option value="">— Scegli una ricetta —</option>
           {recipes.map((r) => (

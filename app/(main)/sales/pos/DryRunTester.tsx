@@ -60,7 +60,7 @@ export function DryRunTester({ provider = 'mipos' }: { provider?: string }) {
         placeholder={EXAMPLE}
         rows={7}
         spellCheck={false}
-        className="w-full rounded-xl border border-border bg-bg px-3 py-2.5 font-mono text-xs leading-snug focus:outline-none focus:ring-2 focus:ring-focus-ring"
+        className="min-h-[44px] w-full rounded-lg border border-border bg-bg px-3 py-2.5 font-mono text-xs leading-snug focus:outline-none focus:ring-2 focus:ring-focus-ring"
         aria-label="Payload scontrino di prova (JSON)"
       />
       <div className="flex flex-wrap items-center gap-2">
