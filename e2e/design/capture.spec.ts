@@ -251,7 +251,25 @@ async function audit(page: Page, touch: boolean) {
       if (el.closest('[aria-hidden="true"], .sr-only')) continue;
       offscreen.push({ text: (el.innerText || el.tagName).trim().slice(0, 40), right: Math.round(r.right - window.innerWidth) });
     }
-    return { contrastCheck: { evaluated, skipped: skippedColors.length, skippedSample: [...new Set(skippedColors)].slice(0, 3), probeCaught }, lowContrast, smallText, smallTargets, overflowPx: overflow > 1 ? overflow : 0, offscreen: offscreen.slice(0, 12), offscreenCount: offscreen.length, height: document.documentElement.scrollHeight };
+    // Testo che esce dal proprio controllo (pulsante, link, etichetta): il controllo resta dentro il
+    // bordo ma l'etichetta senza a capo deborda (es. `whitespace-nowrap` di Button). Si misurano i
+    // nodi di testo con un Range, perché il testo non è un elemento.
+    const clipped: { text: string; by: number }[] = [];
+    for (const ctl of Array.from(document.querySelectorAll<HTMLElement>('button, a, [role="button"], label'))) {
+      const cr = ctl.getBoundingClientRect();
+      if (cr.width < 2 || cr.height < 2 || ctl.closest('[aria-hidden="true"], .sr-only')) continue;
+      const walker = document.createTreeWalker(ctl, NodeFilter.SHOW_TEXT);
+      let worst = 0;
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (!n.textContent?.trim()) continue;
+        const range = document.createRange(); range.selectNodeContents(n);
+        const tr = range.getBoundingClientRect();
+        if (tr.width < 1) continue;
+        worst = Math.max(worst, cr.left - tr.left, tr.right - cr.right);
+      }
+      if (worst > 2) clipped.push({ text: (ctl.innerText || '').trim().slice(0, 40), by: Math.round(worst) });
+    }
+    return { contrastCheck: { evaluated, skipped: skippedColors.length, skippedSample: [...new Set(skippedColors)].slice(0, 3), probeCaught }, lowContrast, smallText, smallTargets, overflowPx: overflow > 1 ? overflow : 0, offscreen: offscreen.slice(0, 12), offscreenCount: offscreen.length, clipped: clipped.slice(0, 12), clippedCount: clipped.length, height: document.documentElement.scrollHeight };
   }, touch);
 }
 

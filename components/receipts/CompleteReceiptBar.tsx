@@ -33,7 +33,8 @@ import { IDLE_STATE, cn, type ActionState } from '@/lib/utils';
 import { useReceiptDraft } from './ReceiptDraftContext';
 
 // Su telefono l'etichetta lunga va a capo invece di uscire dal bordo (redesign D2).
-const WRAP = 'h-auto coarse:h-auto min-h-[44px] min-w-0 whitespace-normal py-2 text-center leading-tight';
+// `!` perché Button ha `whitespace-nowrap` nella base e `cn` non fonde le classi (nowrap vince in CSS).
+const WRAP = 'h-auto coarse:h-auto min-h-[44px] min-w-0 !whitespace-normal py-2 text-center leading-tight';
 
 export function CompleteReceiptBar({
   receipt,

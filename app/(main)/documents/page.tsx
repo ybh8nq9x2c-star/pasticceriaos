@@ -62,7 +62,7 @@ export default async function DocumentsPage(
     return s ? `/documents?${s}` : '/documents';
   };
   const chip = (active: boolean) => `px-3 min-h-[44px] inline-flex items-center rounded-full text-xs font-semibold border transition-colors ${
-    active ? 'bg-primary text-primary-fg border-primary' : 'bg-surface-2 text-ink-muted border-border hover:border-primary-soft'}`;
+    active ? 'bg-primary-light text-ink font-bold border-[color:var(--color-primary-soft)]' : 'bg-surface-2 text-ink-muted border-border hover:text-ink'}`;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
@@ -101,7 +101,7 @@ export default async function DocumentsPage(
             {TYPES.map((t) => <option key={t} value={t}>{DOCUMENT_TYPE_LABELS[t]}</option>)}
           </select>
         </label>
-        <button type="submit" className="inline-flex items-center justify-center h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">Cerca</button>
+        <button type="submit" className="inline-flex items-center justify-center h-11 rounded-lg border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset">Cerca</button>
         {(q || type) && (
           <Link href={filter ? `/documents?stato=${filter}` : '/documents'} className="h-11 inline-flex items-center rounded-lg border border-border px-3 text-sm font-semibold text-ink hover:bg-surface-offset">
             Azzera

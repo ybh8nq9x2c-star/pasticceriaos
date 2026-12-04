@@ -212,14 +212,17 @@ export function CounterCloseForm({
           const locked = done && out && out.status !== 'failed';
           return (
             <li key={p.recipeId} className="flex flex-wrap items-center gap-3 px-4 py-3" data-testid="counter-row" data-recipe={p.recipeId}>
-              <input
-                type="checkbox"
-                aria-label={`Includi ${p.name}`}
-                className="h-11 w-11 shrink-0 accent-[var(--color-primary)]"
-                checked={row.include}
-                disabled={!!locked}
-                onChange={(e) => setRow(p.recipeId, { include: e.target.checked })}
-              />
+              {/* Casella 20 px come «Seleziona tutti»; la label porta il bersaglio a 44 px. */}
+              <label className="-m-3 inline-flex shrink-0 cursor-pointer p-3">
+                <input
+                  type="checkbox"
+                  aria-label={`Includi ${p.name}`}
+                  className="h-5 w-5 accent-[var(--color-primary)]"
+                  checked={row.include}
+                  disabled={!!locked}
+                  onChange={(e) => setRow(p.recipeId, { include: e.target.checked })}
+                />
+              </label>
               <div className="min-w-0 grow basis-32">
                 <p className="break-words font-semibold text-ink">{p.name}</p>
                 <p className="text-xs text-ink-muted">
@@ -272,7 +275,7 @@ export function CounterCloseForm({
                 )}
               </div>
               <label className="flex items-center gap-2 text-xs text-ink-muted">
-                Contati
+                <span className="w-20 shrink-0">Contati</span>
                 <input
                   value={row.qty}
                   inputMode="numeric"
@@ -290,7 +293,7 @@ export function CounterCloseForm({
                 />
               </label>
               <label className="flex items-center gap-2 text-xs text-ink-muted">
-                Conservo
+                <span className="w-20 shrink-0">Conservo</span>
                 <input
                   value={row.keep ?? '0'}
                   inputMode="numeric"
@@ -300,7 +303,7 @@ export function CounterCloseForm({
                   data-testid="counter-row-keep"
                   onChange={(e) => setRow(p.recipeId, { keep: e.target.value })}
                   className={cn(
-                    'h-12 w-20 rounded-xl border bg-surface-2 px-3 text-right font-mono text-xl text-ink tnum',
+                    'h-12 w-28 rounded-xl border bg-surface-2 px-3 text-right font-mono text-xl text-ink tnum',
                     keepInvalid ? 'border-warning' : 'border-border',
                   )}
                 />

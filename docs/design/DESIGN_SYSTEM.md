@@ -72,7 +72,7 @@ Pagine operative (`.f0b-page`, ora anche dettaglio documento e ricevimento): `te
 
 | Componente | Regola |
 |---|---|
-| `Button` primary | pieno antracite, testo bianco; **al massimo uno per schermata**. Home: pieno solo il blocco «piano fermo» o «Prepara il piano»; i compiti sono contornati (nella coda «Cose da fare oggi» è pieno il primo) |
+| `Button` primary | pieno antracite, testo bianco; **al massimo uno per modulo o riquadro** (l'azione che chiude quel modulo). Su Oggi e sulle code (CauseQueue, «Cose da fare oggi», Da confermare) **al massimo uno per schermata**: pieno il blocco «piano fermo»/«Prepara il piano» oppure la prima voce della coda; le altre voci sono contornate |
 | `Button` secondary | contorno `border`, testo `ink` |
 | `Button` ghost | testo `ink-muted`, hover `surface-offset` |
 | `Button` danger | pieno `danger` solo per l'effetto distruttivo confermato |
@@ -80,7 +80,7 @@ Pagine operative (`.f0b-page`, ora anche dettaglio documento e ricevimento): `te
 | Link con icona (`.link` + `<svg>` figlio) | «Apri il piano ›», «Dettaglio ›», righe con chevron: niente sottolineatura a riposo (l'icona è l'affordance), sottolineata in hover. Regola CSS unica `.link:has(> svg)` |
 | Riga-link con importo | testo `ink` + chevron, nessuna sottolineatura: il numero non si sottolinea mai |
 | Altezze | `sm` 32 · `md` 40 · `lg` 44; su touch (`coarse:`) minimo 44. Variante `fine:` (mouse) per stringere solo dove su touch si resta a 44 (barre del grafico vendite) |
-| Etichette lunghe nei pulsanti a tutta larghezza | vanno a capo (`whitespace-normal`, altezza ≥ 44) invece di uscire dal bordo |
+| Etichette lunghe nei pulsanti a tutta larghezza | vanno a capo (`!whitespace-normal`: la base di `Button` ha `whitespace-nowrap` e `cn` non fonde le classi; altezza ≥ 44) invece di uscire dal bordo |
 | `Badge` | tondo, `text-xs` grassetto, fondo `-light` + testo `-strong` |
 | `PageHeader` | titolo `text-2xl`/`3xl`, sottotitolo `ink-muted`, azioni a destra; nessun riquadro colorato |
 | `Card` | `surface-2`, bordo 1 px, raggio `xl`, ombra `sm` |
@@ -91,6 +91,11 @@ Pagine operative (`.f0b-page`, ora anche dettaglio documento e ricevimento): `te
 | `QuantityFact` | numero 700 tabulare, unità `ink-muted`, stato testuale con pallino |
 | Sidebar | `surface`, voci `text-sm` 40 px; attiva = `primary-light` + testo `ink` 700 + icona `accent` |
 | Topbar | 56 px su `bg`; percorso a sinistra; «Nuovo ordine» **secondario** (contorno) |
+| Filtri a pillola | `rounded-full`, bordo `border`; attivo = fondo `primary-light` + testo `ink` 700 (mai solo colore); `aria-pressed` se è un pulsante, `aria-current` se è un link nell'indirizzo (Documenti); ≥ 44 px su touch |
+| Casella di spunta | quadrato 20 px (`h-5 w-5`, `accent-primary`) dentro una `<label>` che porta il bersaglio a 44 px (`-m-3 p-3`); mai `<label>` annidate |
+| Campi (`input`, `select`, `textarea`) | altezza minima 44 px, testo ≥ `text-sm` (17 px nella pagina), bordo `border`, fuoco = anello `focus-ring`; segnaposto `ink-muted` con opacità 1 (regola globale `::placeholder`, contrasto ≥ 4,5:1) |
+| Tabelle | sempre dentro un contenitore `overflow-x-auto` (la tabella scorre, la pagina no); intestazioni `text-xs` 700 `ink-muted` ammesse perché ripetono il nome della colonna, il dato nelle celle resta ≥ 14 px |
+| Pannello di autenticazione | accesso e registrazione (`app/(auth)/layout.tsx`): da `lg` pannello sinistro neutro (`surface` + bordo, icone `ink-muted`), modulo a destra su `bg`; nessuna illustrazione, marchio solo nel logo; un solo pulsante pieno |
 | Focus | `outline: 2px solid var(--color-focus)`, `outline-offset: 2px` su ogni elemento interattivo |
 | Disabled | opacità 50%, nessun puntatore; loading = spinner + `aria-busy` |
 | Motion | 160 ms; `prefers-reduced-motion` azzera animazioni e transizioni |

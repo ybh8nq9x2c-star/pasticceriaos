@@ -49,13 +49,13 @@ export function SuppliersDirectory({ suppliers }: { suppliers: DirectorySupplier
     <div className="space-y-4">
       {/* Filtri rapidi per canale */}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={chip(filter === 'all')} onClick={() => setFilter('all')}>
+        <button type="button" aria-pressed={filter === 'all'} className={chip(filter === 'all')} onClick={() => setFilter('all')}>
           Tutti ({counts.all})
         </button>
-        <button type="button" className={chip(filter === 'bakeryos')} onClick={() => setFilter('bakeryos')}>
+        <button type="button" aria-pressed={filter === 'bakeryos'} className={chip(filter === 'bakeryos')} onClick={() => setFilter('bakeryos')}>
           Connessi BakeryOS ({counts.bakeryos})
         </button>
-        <button type="button" className={chip(filter === 'email')} onClick={() => setFilter('email')}>
+        <button type="button" aria-pressed={filter === 'email'} className={chip(filter === 'email')} onClick={() => setFilter('email')}>
           Non connessi ({counts.email})
         </button>
       </div>

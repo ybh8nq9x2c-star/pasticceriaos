@@ -172,10 +172,10 @@ export function IngredientsManager({
 
       {/* Filtri */}
       <div className="flex items-center gap-2">
-        <button type="button" className={chip(filter === 'all')} onClick={() => setFilter('all')}>
+        <button type="button" aria-pressed={filter === 'all'} className={chip(filter === 'all')} onClick={() => setFilter('all')}>
           Tutti ({ingredients.length})
         </button>
-        <button type="button" className={chip(filter === 'no-supplier')} onClick={() => setFilter('no-supplier')}>
+        <button type="button" aria-pressed={filter === 'no-supplier'} className={chip(filter === 'no-supplier')} onClick={() => setFilter('no-supplier')}>
           Senza fornitore ({noSupplierCount})
         </button>
       </div>
