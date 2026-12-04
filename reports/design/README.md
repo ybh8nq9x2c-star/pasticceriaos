@@ -6,14 +6,21 @@ Specifica visiva: [`docs/design/DESIGN_SYSTEM.md`](../../docs/design/DESIGN_SYST
 
 ## Come sono state prese le misure
 
-- **Stesso stato, stessi dati**: suite completa da zero (`local.sh all`) → `design after` sull'app
-  corrente → stessa copia ricostruita a `9318c89` (`E2E_APP_PREBUILD`) → `design before` → app corrente.
+- **Stessi dati, quasi lo stesso stato**: suite completa da zero (`local.sh all`) → `design after` sull'app
+  corrente → `measure after` → stessa copia ricostruita a `9318c89` (`E2E_APP_PREBUILD`) → `design before`
+  → `measure before` → app corrente. Tra le due catture è passato `measure after`, che sullo stesso DB
+  prepara un piano dalla chat (percorso 1) e scrive un campo (percorso 3): le schermate «prima» possono
+  differire da quelle «dopo» per questi dati, non per la struttura delle pagine. Che questo non sposti i
+  conteggi della matrice non è stato verificato a parte.
 - **Stesso metodo** per prima e dopo (`e2e/design/capture.spec.ts`): controlli eseguiti prima della
   schermata, nessun `fullPage` (azzera l'emulazione touch). Il primo «prima» del D0 usava `fullPage` e
   misurava male i bersagli: è stato rifatto e non va citato.
-- Le schermate «dopo» sono di `8b4a25a`; i due commit successivi (`4d1baa8`, `94ddcf6`) cambiano solo
-  classi (origine del prezzo, pulsanti del menu «Altro») e sono verificati a parte (sotto).
-- `before/report.json` e `after/report.json` sono i report completi (175 coppie pagina × viewport × tema).
+- La matrice prima → dopo qui sotto confronta `9318c89` con `8b4a25a` (175 coppie pagina × viewport × tema;
+  `before/report.json`, `after/report.json`). Le correzioni successive sono misurate dalla **matrice completa
+  su `06a6e86`** (sezione dedicata, `full/report.json`), che non ha un «prima» corrispondente per 1024 touch.
+- Schermate in `before/` e `after/`: 14 coppie, stessa pagina, viewport e tema. Le «dopo» sono di `8b4a25a`
+  salvo `ricevimento--375-light` e `banco-chiusura--375-light`, di `06a6e86` (prese su un DB più avanti
+  nello stato della suite: stesse entità del seed, orari diversi).
 
 ## Matrice prima → dopo (controlli automatici)
 
@@ -67,6 +74,38 @@ schermata (prova che il controllo sa fallire).
 L'ultimo bersaglio < 44 px («Da ricezione ordine del …», scheda ingrediente a 375) è corretto in
 `4d1baa8`; ricatturata la sola pagina: 0 bersagli < 44 px, 0 fuori bordo, 0 contrasti a 375/1440/1440d.
 
+## Matrice completa su `06a6e86` (solo «dopo»)
+
+`DESIGN_MATRIX=full bash scripts/e2e/local.sh design after`: 40 pagine e stati, ognuno a 375, 768, 1024 e 1440
+nei due temi, più 1024 con touch (tablet orizzontale) in chiaro. Oltre ai controlli della matrice sopra, conta
+il **testo che esce dal proprio controllo** (pulsante, link, etichetta), misurato sui nodi di testo: il
+controllo «fuori bordo» guarda gli elementi e non aveva visto l'etichetta tagliata del ricevimento.
+
+| Viewport | Coppie | Contrasto < 4,5:1 | Testo < 14 px | Bersagli < 44 px (touch) | Fuori bordo | Testo fuori dal controllo | Sonda |
+|---|---|---|---|---|---|---|---|
+| 375 (touch) | 80 | 0 | 0 | 0 | 0 | 0 | presa in tutte |
+| 768 (touch) | 80 | 0 | 0 | 0 | 0 | 0 | presa in tutte |
+| 1024 | 80 | 0 | 0 | — | 0 | 0 | presa in tutte |
+| 1440 | 80 | 0 | 0 | — | 0 | 0 | presa in tutte |
+| 1024 touch | 40 | 0 | 0 | 0 | 0 | 0 | presa in tutte |
+| **Totale** | **360** | **0** | **0** | **0** | **0** | **0** | |
+
+Corsa per corsa: su `858809d` 1024 touch dava **494 bersagli < 44 px**, tutti nel chrome (voci della sidebar
+40 px, logo 22 px, «Operativo», «Nuovo ordine») → corretti in `b9026c0`. Su `b9026c0` il nuovo controllo
+dava testo fuori dal controllo in: etichetta «Conferma e aggiorna magazzino» a 375 (corretta in `9ed6dbe`),
+campi «Ricevuto»/«Scadenza» e nomi troncati nella coda del ricevimento a 1024 (corretti in `06a6e86`), più
+falsi positivi sul testo `.sr-only` (esclusi dal controllo). Su `06a6e86` tutto a zero.
+
+## Revisione visiva (schermate guardate)
+
+Guardate a occhio, oltre ai controlli automatici: Oggi, Magazzino, documento, ricevimento, Analisi (D2);
+banco 1440, chiusura del banco 375, Da confermare 1440, ordini 768, ricetta 1440, ingrediente 375, nuovo
+ordine 375, fornitori 1440, prenotazioni 1440, produzione 375, ricevimento 375 (D3). Corretti dopo la
+revisione: etichetta del ricevimento tagliata, casella di riga 44 px e campi disallineati nella chiusura del
+banco, pillole attive piene e «Cerca» pieno accanto all'azione della pagina (ordini, documenti). Le altre
+pagine della matrice (portale, fornitore, invito, registrazione, guida, attività, movimento, vendite,
+impostazioni) hanno solo i controlli automatici.
+
 ## Contrasto dei token
 
 | Coppia | Chiaro | Scuro | Soglia |
@@ -110,7 +149,8 @@ stato del DB, tre giri per percorso. File in `home-paths/`.
 | 3 · dal costo incompleto all’ingrediente | desktop | 2 → 2 | 1 → 1 | 436 → 432 |
 
 Le 2 richieste in più all'apertura di ogni pagina sono la lettura dello stato del canale nel layout
-(riga in sidebar e nel menu «Altro»): partono in parallelo con gli altri conteggi del chrome. Il percorso 1
+(riga in sidebar e nel menu «Altro»): partono in parallelo con gli altri conteggi del chrome. Da `858809d`
+layout e home condividono la lettura (`cache` di React); le richieste non sono state rimisurate. Il percorso 1
 aspetta il rilevamento automatico della home (`HomeLive`): la differenza di tempo è il passo del polling.
 
 ## Controlli d'interazione (script Playwright sull'app locale, HEAD)
