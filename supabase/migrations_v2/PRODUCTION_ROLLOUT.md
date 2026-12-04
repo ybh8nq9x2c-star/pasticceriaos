@@ -1243,7 +1243,9 @@ incarico a sé, prima di fidarsi di `upgrade-check.sh` come specchio esatto dell
 
 ## 32. Migration 094 — DDT → catalogo → ricevimento (ADR 015 · addendum)
 
-> **STATO: NON APPLICATA IN PRODUZIONE.** Scritta e provata solo su database locali (`npm run db:local`,
+> **STATO: APPLICATA IN PRODUZIONE il 2026-12-04** (GO esplicito dell'owner: «Applica 094 in prod e poi pusha su
+> main per il deploy»; una `apply_migration` con il nome del file; pre-check e post-check superati, vedi in fondo
+> al paragrafo). Testo precedente, per riferimento: scritta e provata solo su database locali (`npm run db:local`,
 > stack e2e, banco Telegram). Applicarla richiede un incarico e un GO espliciti, come ogni scrittura su
 > `btxmjfjctrwlmonbnjpz`. Ordine: **094 → deploy dell'app**. Il sito di questo ramo tollera l'assenza
 > della 094 (le colonne nuove si leggono come assenti, il salvataggio del collegamento è best-effort), **il
@@ -1304,3 +1306,19 @@ uq_receipt_lines_document_key`, `drop table supplier_item_links`; le cinque colo
 ignorate dall'app precedente). Dopo il primo uso **non** si tolgono colonne e tabella: contengono ciò che i
 documenti riportavano e le scelte di collegamento di chi ha operato.
 
+**Esito dell'applicazione (2026-12-04).**
+
+- *Pre-check:* nessun oggetto della 094 presente; `command_keys` e le due chiavi `(organization_id, id)`
+  presenti; le otto funzioni richiamate dalla migrazione presenti; ultima migrazione registrata la 093;
+  19 firme con `assert_org_writer`; 26 righe in `purchase_receipt_lines`.
+- *Post-check:* 5 colonne nuove; RLS attiva su `supplier_item_links` con una policy di lettura
+  (`authenticated`: select sì, insert no; `anon`: nulla); `receive_delivery_note` eseguibile da
+  `authenticated` e non da `anon`; `supplier_item_link_upsert` non eseguibile da `authenticated`; trigger e
+  indice presenti; **22 firme / 20 nomi** con `assert_org_writer`; 796 colonne nello schema `public`, come lo
+  stack locale.
+- *Integrità:* `md5(pg_get_functiondef)` delle sei funzioni della 094, l'impronta delle colonne di
+  `supplier_item_links` e quella dei vincoli nuovi coincidono con il database locale su cui girano suite
+  SQL, integrazione ed e2e.
+- *Dati:* le 26 righe di ricevimento esistenti restano con i cinque campi nuovi a `null`;
+  `supplier_item_links` è vuota. Nessun'altra tabella toccata.
+- *Non fatto:* nessuna variabile d'ambiente cambiata; canale WhatsApp e regime POS restano come prima.
