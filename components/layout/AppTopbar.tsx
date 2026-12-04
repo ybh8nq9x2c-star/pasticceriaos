@@ -61,7 +61,7 @@ export function AppTopbar({ variant = 'customer', lowStockCount = 0, activityUnr
         {variant === 'customer' && (
           <Link
             href="/orders/new"
-            className="mr-1 inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border border-border bg-surface-2 text-ink text-sm font-semibold hover:bg-surface-offset transition-colors"
+            className="mr-1 inline-flex items-center gap-1.5 h-10 coarse:h-11 px-3 rounded-lg border border-border bg-surface-2 text-ink text-sm font-semibold hover:bg-surface-offset transition-colors"
           >
             <Plus size={16} aria-hidden="true" />
             Nuovo ordine

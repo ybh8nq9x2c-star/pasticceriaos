@@ -57,7 +57,7 @@ export function AppSidebar({
         <Link
           href={homeHref}
           aria-label="BakeryOs — vai alla dashboard"
-          className="inline-flex items-center text-ink rounded-md"
+          className="inline-flex items-center text-ink rounded-md justify-center coarse:min-h-[44px] coarse:min-w-[44px]"
         >
           <span className="xl:hidden text-accent"><LogoMark size={22} /></span>
           <span className="hidden xl:inline-flex"><Logo size={22} /></span>
@@ -113,7 +113,7 @@ function SidebarSections({ sections, pathname, lowStockCount }: {
                 title={item.label}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex items-center gap-2.5 h-10 px-3 rounded-lg text-sm transition-colors',
+                  'flex items-center gap-2.5 h-10 coarse:h-11 px-3 rounded-lg text-sm transition-colors',
                   'justify-center xl:justify-start',
                   active
                     ? 'bg-primary-light text-ink font-bold'
@@ -153,7 +153,7 @@ function SidebarSections({ sections, pathname, lowStockCount }: {
           <summary
             aria-label={section.title}
             title={section.title}
-            className="flex h-10 cursor-pointer list-none items-center justify-center gap-2.5 rounded-lg px-3 text-sm text-ink-muted hover:bg-surface-offset hover:text-ink xl:justify-start [&::-webkit-details-marker]:hidden"
+            className="flex h-10 coarse:h-11 cursor-pointer list-none items-center justify-center gap-2.5 rounded-lg px-3 text-sm text-ink-muted hover:bg-surface-offset hover:text-ink xl:justify-start [&::-webkit-details-marker]:hidden"
           >
             <Menu size={18} aria-hidden="true" className="shrink-0" />
             <span className="hidden xl:inline">{section.title}</span>

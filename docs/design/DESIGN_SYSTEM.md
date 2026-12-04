@@ -72,7 +72,7 @@ Pagine operative (`.f0b-page`, ora anche dettaglio documento e ricevimento): `te
 
 | Componente | Regola |
 |---|---|
-| `Button` primary | pieno antracite, testo bianco; **al massimo uno per modulo o riquadro** (l'azione che chiude quel modulo). Su Oggi e sulle code (CauseQueue, «Cose da fare oggi», Da confermare) **al massimo uno per schermata**: pieno il blocco «piano fermo»/«Prepara il piano» oppure la prima voce della coda; le altre voci sono contornate |
+| `Button` primary | pieno antracite, testo bianco; **al massimo uno per modulo o riquadro** (l'azione che chiude quel modulo). Nelle code (CauseQueue «Eccezioni, per causa», «Cose da fare oggi») **al massimo uno per coda**: pieno la prima voce, le altre contornate; su Oggi, se c'è il blocco «piano fermo»/«Prepara il piano», il pieno è solo quello. Da confermare mostra due code, quindi due pieni |
 | `Button` secondary | contorno `border`, testo `ink` |
 | `Button` ghost | testo `ink-muted`, hover `surface-offset` |
 | `Button` danger | pieno `danger` solo per l'effetto distruttivo confermato |
@@ -89,8 +89,8 @@ Pagine operative (`.f0b-page`, ora anche dettaglio documento e ricevimento): `te
 | Canale (`ChannelChip`) | home: riga discreta sotto il titolo; sidebar: sopra l'organizzazione; telefono: nel menu «Altro». Stesse parole ovunque (`channelCopy`). Niente banner |
 | `SourceStamp` | `text-sm` `ink-muted`; giù = `warning-strong` + «Riprova» |
 | `QuantityFact` | numero 700 tabulare, unità `ink-muted`, stato testuale con pallino |
-| Sidebar | `surface`, voci `text-sm` 40 px; attiva = `primary-light` + testo `ink` 700 + icona `accent` |
-| Topbar | 56 px su `bg`; percorso a sinistra; «Nuovo ordine» **secondario** (contorno) |
+| Sidebar | `surface`, voci `text-sm` 40 px (44 px su touch, es. tablet 1024 orizzontale; logo 44×44); attiva = `primary-light` + testo `ink` 700 + icona `accent` |
+| Topbar | 56 px su `bg`; percorso a sinistra; «Nuovo ordine» **secondario** (contorno), 40 px, 44 su touch |
 | Filtri a pillola | `rounded-full`, bordo `border`; attivo = fondo `primary-light` + testo `ink` 700 (mai solo colore); `aria-pressed` se è un pulsante, `aria-current` se è un link nell'indirizzo (Documenti); ≥ 44 px su touch |
 | Casella di spunta | quadrato 20 px (`h-5 w-5`, `accent-primary`) dentro una `<label>` che porta il bersaglio a 44 px (`-m-3 p-3`); mai `<label>` annidate |
 | Campi (`input`, `select`, `textarea`) | altezza minima 44 px, testo ≥ `text-sm` (17 px nella pagina), bordo `border`, fuoco = anello `focus-ring`; segnaposto `ink-muted` con opacità 1 (regola globale `::placeholder`, contrasto ≥ 4,5:1) |

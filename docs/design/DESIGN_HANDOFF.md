@@ -15,17 +15,27 @@ dichiara il proprio modello: non è stato verificato che fosse Fable 5.2. Consum
 | `0f78e21`, `cbc3052` | D2: Oggi, Magazzino (lista, documento, ricevimento), Analisi; correzioni dopo revisione |
 | `307ad4f`, `4ff51f4`, `5eb7daf`, `8b4a25a` | D3: passate meccaniche, pulsanti/campi ≥ 44 px, filtri, tabelle, autenticazione |
 | `4d1baa8`, `94ddcf6` | manuali; ultimi bersagli (origine del prezzo, menu «Altro») |
+| `858809d` | segnaposto a contrasto pieno; stato del canale letto una volta per richiesta (`cache`); matrice completa nella cattura |
+| `9ed6dbe` | revisione visiva D3: etichetta del ricevimento a capo davvero, filtri uniformi (`aria-pressed`), chiusura banco allineata; controllo del testo che esce dal controllo |
 
 ## Decisioni
 
 - `primary` antracite per azione/link/selezione; marchio (`accent`) solo logo e voce attiva; `todo` per «Da fare».
-- Al massimo un pulsante pieno per schermata; link in linea sottolineati, con icona no.
+- Un pulsante pieno per modulo o riquadro, uno per coda (vedi `DESIGN_SYSTEM.md` §4); link in linea sottolineati, con icona no.
 - Testo operativo 17 px, niente < 14 px per informazioni; bersagli ≥ 44 px su touch (`coarse:`/`fine:`).
 - Nessuno spec e2e toccato (asserzioni e selettori invariati); aggiornato solo il test unitario di `access.ts` per `telegram_link`.
 - **Revocabile**: `telegram_link` in `modules/whatsapp/access.ts` («Collega la chat di prova» se il banco
   Telegram è attivo, WhatsApp non configurato e lo stato è stato letto). Coperto solo da test unitari: nello
   stack e2e WhatsApp è configurato, quindi non compare mai. Per revocarlo: togliere il ramo e il caso in
   `channelCopy`.
+
+## Revisioni dell'advisor
+
+| # | Su | Esito | Seguito |
+|---|---|---|---|
+| 1 | direzione (D0–D1) | modifiche richieste | applicate in D1/D2 |
+| 2 | pagine pilota (D2) | 4 punti bloccanti | applicati in `cbc3052` |
+| 3 | verifica finale (D4) | matrice completa, revisione visiva D3, specifica allineata al codice | applicati in `858809d`, `9ed6dbe` e nei documenti |
 
 ## Verifiche
 
