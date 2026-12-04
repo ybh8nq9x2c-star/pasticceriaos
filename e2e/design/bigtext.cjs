@@ -5,7 +5,8 @@
 // completo, viewport 375×812), ma qui ogni misura è un'asserzione e l'uscita è 1 se una fallisce.
 // Lo zoom del browser NON è provato qui: resta in zoom.cjs (profilo «zoom 200%»), separato.
 // Profili: «controllo 375» (16 px, l'aspetto di sempre), «caratteri 24px 375», «caratteri 32px 375».
-// Pagine: /orders, /analytics, il primo ricevimento. Per ogni pagina e stato:
+// Pagine: /orders, /analytics, il primo ricevimento, poi di nuovo con le sezioni chiuse (<details>) aperte. Per ogni
+// pagina e stato:
 //   - nessun elemento fuori dal bordo destro o tagliato da quello in alto, nessun controllo col testo tagliato
 //     (stessa misura di zoom.cjs);
 //   - ogni controllo visibile in main, nell'intestazione e nella barra in basso è cliccabile davvero
@@ -218,6 +219,17 @@ async function checkBar(page, where, profile) {
       const b = await checkBar(page, where, profile);
       await shot(key.replace(/\W+/g, '-'));
       res[key] = { off: g.off, clipped: g.clipped, tried: t.tried, notTappable: t.bad, bar: b };
+      // le sezioni chiuse (<details>) aperte come farebbe chi usa la pagina: il loro contenuto è misurato solo così
+      const closed = page.locator('main details:not([open]) > summary').locator('visible=true');
+      let n = 0;
+      while (n < 30 && await closed.count() > 0) { await closed.first().click(); n++; }
+      if (n > 0) {
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+        const w2 = `${where} con ${n} sezioni aperte`;
+        const g2 = await checkGeometry(page, 'body', w2);
+        const t2 = await tappable(page, 'main', w2);
+        res[`${key} sezioni aperte`] = { opened: n, off: g2.off, clipped: g2.clipped, tried: t2.tried, notTappable: t2.bad };
+      }
     };
 
     // ── Ordini ────────────────────────────────────────────────────────────────

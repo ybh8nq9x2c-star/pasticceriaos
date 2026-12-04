@@ -271,11 +271,11 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'relative flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs bigtext:flex-[1_1_auto] bigtext:min-w-max bigtext:flex-row bigtext:gap-2 bigtext:min-h-[44px] bigtext:px-2',
+                  'relative flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs bigtext:flex-[1_1_auto] bigtext:min-w-max bigtext:flex-row bigtext:gap-1.5 bigtext:min-h-[44px] bigtext:px-1.5',
                   active ? 'text-ink font-bold' : 'text-ink-muted',
                 )}
               >
-                <span className="relative inline-flex bigtext:mr-2">
+                <span className={cn('relative inline-flex', showBadge && 'bigtext:mr-2')}>
                   <Icon size={22} aria-hidden="true" />
                   {showBadge && (
                     <span
@@ -300,7 +300,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
             aria-label={variant === 'customer' ? 'Apri il menu di servizio' : 'Apri il menu completo'}
             aria-expanded={open}
             aria-controls="mobile-drawer"
-            className="flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs text-ink-muted bigtext:flex-[1_1_auto] bigtext:min-w-max bigtext:flex-row bigtext:gap-2 bigtext:min-h-[44px] bigtext:px-2"
+            className="flex flex-col items-center justify-center gap-1 min-h-[56px] text-xs text-ink-muted bigtext:flex-[1_1_auto] bigtext:min-w-max bigtext:flex-row bigtext:gap-1.5 bigtext:min-h-[44px] bigtext:px-1.5"
           >
             <Menu size={22} aria-hidden="true" />
             <span className="leading-none text-sm">Altro</span>

@@ -25,8 +25,9 @@ export function BulkActionBar({
   noun?: string;
   className?: string;
 }) {
-  // Residuo 3: la barra è fissa sopra il contenuto; col testo molto grande è alta e coprirebbe l'ultima riga
-  // dell'elenco. Sotto `bigtext:` un segnaposto alto quanto la barra la tiene libera (a 16 px basta il margine).
+  // Residuo 3: la barra è fissa sopra il contenuto e più alta del margine lasciato sopra la barra in basso: copriva
+  // le ultime righe dell'elenco (anche a 16 px, con lo storico degli ordini aperto; col testo grande di più).
+  // Un segnaposto alto quanto la barra, sotto lg, le tiene raggiungibili.
   const barRef = useRef<HTMLDivElement>(null);
   const [barH, setBarH] = useState(0);
   const shown = count > 0;
@@ -40,7 +41,7 @@ export function BulkActionBar({
   if (!shown) return null;
   return (
     <>
-    <div aria-hidden="true" className="hidden bigtext:block lg:!hidden" style={{ height: barH }} />
+    <div aria-hidden="true" className="lg:hidden" style={{ height: barH }} />
     <div
       ref={barRef}
       className={cn(

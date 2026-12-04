@@ -28,7 +28,9 @@ import { resolveDay, resolvePeriod, romeToday } from '@/modules/sales/period';
 export const metadata: Metadata = { title: 'Analisi' };
 
 const linkClass = 'inline-flex min-h-[44px] max-w-full items-center break-words text-sm font-semibold text-primary link';
-const rowClass = 'grid min-h-[44px] min-w-0 gap-1.5 break-words rounded-md py-3 hover:bg-surface-offset md:gap-x-4';
+// grid-cols-[minmax(0,1fr)]: sotto md una colonna larga quanto la riga (la traccia implicita `auto` si allarga sulla
+// parola più lunga e col testo grande esce dal riquadro); le parole senza spazi vanno a capo invece di uscire.
+const rowClass = 'grid min-h-[44px] min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 break-words [overflow-wrap:anywhere] rounded-md py-3 hover:bg-surface-offset md:gap-x-4';
 const stockLabels = { out_of_stock: 'Esauriti', critical: 'Critici', low: 'Bassi', ok: 'In norma' };
 const orderLabels: Record<string, string> = { draft: 'Bozza', sent: 'Inviato', confirmed: 'Confermato', partial: 'Parziale' };
 

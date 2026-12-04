@@ -160,9 +160,10 @@ export function OrdersMobileList({
                 <Link
                   key={o.id}
                   href={`/orders/${o.id}`}
-                  className="flex items-center gap-3 px-4 min-h-[52px] active:bg-surface-offset transition-colors"
+                  className="flex items-center gap-3 px-4 min-h-[52px] active:bg-surface-offset transition-colors bigtext:flex-wrap bigtext:gap-y-1 bigtext:py-2"
                 >
-                  <span className="flex-1 min-w-0 text-sm text-ink [overflow-wrap:anywhere]">{o.supplierName}</span>
+                  {/* col testo molto grande data e stato vanno sotto: accanto schiacciavano il nome a poche lettere per riga */}
+                  <span className="flex-1 min-w-0 text-sm text-ink [overflow-wrap:anywhere] bigtext:basis-full">{o.supplierName}</span>
                   <span className="text-xs font-mono text-ink-muted shrink-0">{fmtDate(o.orderDate)}</span>
                   <StatusBadge label={badge.label} variant={badge.variant} />
                 </Link>
