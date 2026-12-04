@@ -2907,3 +2907,79 @@ Limiti che restano, dichiarati:
 - Il riconoscimento di un prodotto estraneo è a regole: copre «quantità + unità + nome», «nome + quantità» in un elenco e «… al/alla + nome a catalogo». Un composto con «di» fra due nomi entrambi a catalogo («farina di mandorle» con «Farina» e «Mandorle») resta letto come due prodotti: il riepilogo lo mostra, ma non viene segnalato.
 - Le quattro correzioni sono provate con lettura simulata; dal telefono, con la lettura vera, vanno riprovate dopo il riavvio del banco.
 - Sul sito il documento archiviato porta la nota «Acquisito da WhatsApp» anche se arriva da Telegram: è coerente con l'identità unica del canale, ma va saputo.
+
+## Persone e accessi: inviti, collegamenti individuali, isolamento (2026-12-04)
+
+Base `d01b533` (ramo `feat/reduction-system`). Decisioni, matrice dei permessi e limiti:
+[ADR 016](docs/adr/016-team-access-individual-links.md). Guida per titolare e dipendente e prova manuale:
+[`docs/guide/persone-e-accessi.md`](docs/guide/persone-e-accessi.md). Migration `095` **non applicata in
+produzione** (`PRODUCTION_ROLLOUT.md` §33). Nessun push, nessun deploy, nessuna lettura o scrittura sul
+database di produzione, nessun messaggio o invito reale.
+
+### I cinque punti della verifica precedente, ricontrollati sul codice
+
+| Rilievo (su `4912c41`) | Esito | Cosa è cambiato |
+|---|---|---|
+| Telegram ammette una sola chat e una sola pasticceria | confermato | banco senza chat né organizzazione nell'ambiente: ogni mittente è risolto dal proprio collegamento sul canale `telegram`; nessuna whitelist |
+| Il motore opera già con l'identità del membro | confermato, **non riscritto** | `runAsMember`, registro e `settle.ts` invariati |
+| Un solo collegamento attivo/in attesa per utente, senza canale | confermato | `whatsapp_links.channel` esplicito; unicità per (utente, canale) e per identità del canale |
+| Impostazioni: collegamento personale sì, gestione collaboratori no | confermato | sezione «Persone e accessi» (solo titolare), pagina `/invite/<token>`, RPC `team_*` |
+| La riconsegna di un evento completato reinvia la risposta prima di ricontrollare l'appartenenza | **riprodotto** | `recipientGate` prima di ogni consegna (duplicati e fine turno); alla rimozione il database cancella le risposte non consegnate |
+
+### Difetto «risposta dopo la revoca»: prova rossa e verde
+
+Stesso collaudo, prima e dopo la correzione (`18-persone-accessi`, «risposta salvata ma non consegnata, membro
+rimosso, evento riconsegnato»):
+
+- **prima** (codice di `d01b533`): rosso, `expected 'Farina 00: 50 kg in magazzino.' not to match /50\s?kg/`
+  — il dato aziendale partiva verso chi era stato rimosso;
+- **dopo**: verde. Il caso è coperto a due livelli, provati separatamente: il database (la rimozione cancella la
+  risposta non consegnata) e il solo motore (collegamento e risposta ripristinati ad arte, appartenenza
+  assente: la risposta è trattenuta e sostituita dall'avviso).
+
+### Collaudi eseguiti (4 dicembre 2026, Node 22, tutto su database locali)
+
+| Gate | Comando | Esito |
+|---|---|---|
+| Tipi | `npx tsc --noEmit -p .` | 0 errori |
+| Unità | `npx vitest run` | 116 file, 1249 test verdi |
+| Lint | `npm run lint` | 0 errori, 40 avvisi (nessuno nei file nuovi) |
+| Build | `npm run build` | completata |
+| SQL | `bash scripts/db/local.sh all` | 46 suite verdi; `team_access_concurrency.sh` T1–T4 OK |
+| Integrazione canale | `bash scripts/e2e/local.sh whatsapp` | 18 file, 411 test verdi (`18-persone-accessi`: 35) |
+| E2E | `bash scripts/e2e/local.sh all 85-whatsapp 86-telegram 87-home-mattina 88-persone-accessi` | 33 verdi (3 setup, 85: 8, 86: 9, 87: 6, 88: 7) |
+| Seed del banco | `scripts/telegram/seed.bench.ts` sullo stack e2e locale | 2 pasticcerie, 6 persone, credenziali in un file a permessi 600 |
+
+I 18 casi dell'incarico sono nel file `18-persone-accessi.itest.ts`, un gruppo `describe` per caso (o coppia di
+casi), con motore, servizi e database veri e trasporti finti. La concorrenza a livello di database (codice
+consumato due volte, identità contesa, invito accettato due volte, due titolari che si declassano) è in
+`team_access_concurrency.sh`. Il percorso nel browser (invito → accettazione → collegamento → uso →
+declassamento → chiusura del collegamento → rimozione) è nella spec `88`.
+
+### Asserzioni esistenti modificate, e perché
+
+Nessuna asserzione è stata tolta per ottenere un verde. Sono cambiate solo quelle che descrivevano il modello
+che l'incarico chiedeva di superare:
+
+- `__tests__/telegram.test.ts`, `__tests__/access.test.ts`, gruppo Telegram di `09-telegram.itest.ts`, T2 di
+  `86-telegram.spec.ts`: asserivano «una sola chat ammessa, dichiarata nell'ambiente» e il relativo avviso. Ora
+  asseriscono «solo chat private collegate; le altre ricevono le istruzioni, mai un dato; i gruppi niente».
+- `supabase/tests/whatsapp_channel.test.sql` (088-3b) e `06-divieti.itest.ts`: la scrittura diretta su
+  `org_members` dal canale era respinta da `P0261`; ora è respinta prima, dal grant (`42501`). L'invariante
+  (scrittura rifiutata, ruolo invariato) è asserita come prima.
+- `11-ruoli-conferma-recupero.itest.ts`: **non modificato**. Una variante del recupero che lo avrebbe fatto
+  cambiare è stata ritirata (vedi limiti nell'ADR).
+
+### Che cosa è dimostrato, che cosa no
+
+- **Dimostrato dai collaudi**: invito (scaduto, annullato, riusato, persona sbagliata), collegamento (codice
+  errato, riusato, conteso, identità contesa), uso per persona e per pasticceria anche in contemporanea,
+  attribuzione delle scritture, rifiuto del viewer anche su servizi e RPC, pulsanti e oggetti altrui rifiutati,
+  revoca e rimozione su ogni percorso di consegna, ricollegamento, convivenza Telegram/WhatsApp, ultimo
+  titolare, Telegram operativo spento fuori dal locale.
+- **Verifica solo statica**: le righe della matrice dei permessi che riguardano profilo fiscale, link del
+  portale, regime POS, eliminazioni e ripetizione dell'invio (lette in migration e codice, non ricollaudate
+  qui); le query di pre-check e post-check del rollout (scritte, mai eseguite su produzione).
+- **Non eseguito su servizi reali**: WhatsApp (Meta) e Telegram veri; `bench.sh up` per intero con il bot
+  reale (provati la sintassi degli script e il seed a due pasticcerie); consegna di un invito a una persona
+  vera; applicazione della 095 in produzione.

@@ -9,13 +9,14 @@ import { readTelegramBenchConfig } from '@/modules/whatsapp/telegram';
  * se WhatsApp è configurato in questo ambiente; qualunque errore diventa
  * «niente da mostrare»: il canale non è mai un requisito della home.
  */
-export async function readChannel(organizationId: string, role: string): Promise<ChannelAccess> {
-  const telegramBenchOrgId = readTelegramBenchConfig(process.env)?.organizationId ?? null;
+export async function readChannel(_organizationId: string, role: string): Promise<ChannelAccess> {
+  const telegramBench = isChannelSessionConfigured() && readTelegramBenchConfig(process.env) !== null;
   const whatsappConfigured = metaConfigFromEnv() !== null && isChannelSessionConfigured();
-  const needsStatus = whatsappConfigured && telegramBenchOrgId !== organizationId;
-  const linkStatus = needsStatus ? await getLinkStatus().then((s) => s.status).catch(() => null) : null;
+  const telegramLinkStatus = telegramBench ? await getLinkStatus('telegram').then((s) => s.status).catch(() => null) : null;
+  const needsStatus = whatsappConfigured && telegramLinkStatus !== 'active';
+  const linkStatus = needsStatus ? await getLinkStatus('whatsapp').then((s) => s.status).catch(() => null) : null;
   return channelAccess({
-    organizationId, role, telegramBenchOrgId, whatsappConfigured, linkStatus,
+    role, telegramBench, telegramLinkStatus, whatsappConfigured, linkStatus,
     displayNumber: process.env.WHATSAPP_DISPLAY_NUMBER?.trim() || null,
   });
 }

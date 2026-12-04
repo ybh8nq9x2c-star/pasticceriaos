@@ -63,4 +63,26 @@ export const HELP = [
   '• una foto del DDT, un vocale, una ricetta da importare',
 ].join('\n');
 
-export const UNLINKED = 'Questo numero non è collegato a BakeryOs. Il titolare può collegarlo dal sito, in Impostazioni → WhatsApp.';
+export const UNLINKED = 'Questo numero non è collegato a BakeryOs. Ognuno collega il proprio dal sito, con il proprio account: Impostazioni → WhatsApp.';
+
+/**
+ * Parole del canale nei messaggi sul collegamento. È presentazione: il motore, le regole e i
+ * controlli sono gli stessi per WhatsApp (il prodotto) e per Telegram (il banco di prova locale).
+ */
+export const CHANNEL_WORDS = {
+  whatsapp: { sender: 'Questo numero', settings: 'Impostazioni → WhatsApp', unlinked: UNLINKED },
+  telegram: {
+    sender: 'Questa chat', settings: 'Impostazioni → Telegram di prova',
+    unlinked: 'Questa chat non è collegata a BakeryOs. Per collegarla accedi al sito di prova con il TUO account, apri Impostazioni → Telegram di prova, genera il codice e scrivilo qui.',
+  },
+} as const;
+export type ChannelName = keyof typeof CHANNEL_WORDS;
+
+/** Chi non fa più parte della pasticceria non riceve dati, solo questo avviso. */
+export const notMemberNotice = (channel: ChannelName) =>
+  `${CHANNEL_WORDS[channel].sender} non è più abilitat${channel === 'telegram' ? 'a' : 'o'}: non fai più parte della pasticceria collegata. Da qui i suoi dati non sono più disponibili.`;
+/** Il collegamento è stato chiuso mentre la risposta era in preparazione o in attesa di consegna. */
+export const linkClosedNotice = (channel: ChannelName) =>
+  `Il collegamento di ${channel === 'telegram' ? 'questa chat' : 'questo numero'} è stato chiuso: la risposta che stavo preparando non viene inviata. Per ricollegarl${channel === 'telegram' ? 'a' : 'o'} usa il sito, in ${CHANNEL_WORDS[channel].settings}.`;
+export const revokedByOwnerNotice = (channel: ChannelName) =>
+  `Il titolare ha chiuso il collegamento di ${channel === 'telegram' ? 'questa chat' : 'questo numero'}. Puoi ricollegarl${channel === 'telegram' ? 'a' : 'o'} dal sito con il tuo account, in ${CHANNEL_WORDS[channel].settings}.`;

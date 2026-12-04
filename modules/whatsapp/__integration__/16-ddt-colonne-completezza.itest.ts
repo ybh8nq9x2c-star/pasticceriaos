@@ -543,7 +543,7 @@ describe('Telegram e WhatsApp simulato: stessa proposta e stessi controlli per l
     server = http.createServer((_req, res) => { res.setHeader('content-type', 'application/json'); res.end('{"ok":true,"result":{}}'); });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     twin = await createWorld('ddttg', { link: false });
-    config = { token: '710000001:sintetico-collaudo', chatId: CHAT, organizationId: twin.orgId, apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+    config = { token: '710000001:sintetico-collaudo', apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
     await linkTelegramChat(twin, CHAT);
     // Stesso stato della pasticceria di WhatsApp: lì il confronto di prima ha salvato un collegamento
     // verificato (scelto dall'operatore) fra l'articolo ABC123 di Molino Verdi e «Farina 00».

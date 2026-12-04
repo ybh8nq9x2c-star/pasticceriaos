@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 094_ddt_catalog_receiving.sql
+// Ultima migration della catena al momento della generazione: 095_team_access_channel_links.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -767,6 +767,26 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_received_order_lines"
       referencedColumns: ["purchase_order_id"]
+    }
+                  ]
+                },"org_invites": {
+                  Row: {
+                    "accepted_at": string | null,"accepted_by": string | null,"created_at": string,"email": string,"expires_at": string,"id": string,"invited_by": string | null,"organization_id": string,"revoked_at": string | null,"revoked_by": string | null,"role": Database["public"]['Enums']["org_role"],"status": string,"token_hash": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "accepted_at"?: string | null,"accepted_by"?: string | null,"created_at"?: string,"email": string,"expires_at": string,"id"?: string,"invited_by"?: string | null,"organization_id": string,"revoked_at"?: string | null,"revoked_by"?: string | null,"role": Database["public"]['Enums']["org_role"],"status"?: string,"token_hash": string
+                  }
+                  Update: {
+                    "accepted_at"?: string | null,"accepted_by"?: string | null,"created_at"?: string,"email"?: string,"expires_at"?: string,"id"?: string,"invited_by"?: string | null,"organization_id"?: string,"revoked_at"?: string | null,"revoked_by"?: string | null,"role"?: Database["public"]['Enums']["org_role"],"status"?: string,"token_hash"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "org_invites_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
     }
                   ]
                 },"org_members": {
@@ -1605,16 +1625,30 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"whatsapp_links": {
+                },"whatsapp_link_attempts": {
                   Row: {
-                    "code_expires_at": string | null,"code_hash": string | null,"created_at": string,"display_hint": string | null,"id": string,"last_seen_at": string | null,"organization_id": string,"phone_number_id": string | null,"revoked_at": string | null,"status": string,"user_id": string,"verified_at": string | null,"wa_phone": string | null,"wa_user_id": string | null
+                    "failures": number,"sender_key": string,"updated_at": string,"window_started_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "code_expires_at"?: string | null,"code_hash"?: string | null,"created_at"?: string,"display_hint"?: string | null,"id"?: string,"last_seen_at"?: string | null,"organization_id": string,"phone_number_id"?: string | null,"revoked_at"?: string | null,"status"?: string,"user_id": string,"verified_at"?: string | null,"wa_phone"?: string | null,"wa_user_id"?: string | null
+                    "failures"?: number,"sender_key": string,"updated_at"?: string,"window_started_at"?: string
                   }
                   Update: {
-                    "code_expires_at"?: string | null,"code_hash"?: string | null,"created_at"?: string,"display_hint"?: string | null,"id"?: string,"last_seen_at"?: string | null,"organization_id"?: string,"phone_number_id"?: string | null,"revoked_at"?: string | null,"status"?: string,"user_id"?: string,"verified_at"?: string | null,"wa_phone"?: string | null,"wa_user_id"?: string | null
+                    "failures"?: number,"sender_key"?: string,"updated_at"?: string,"window_started_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"whatsapp_links": {
+                  Row: {
+                    "channel": string,"code_expires_at": string | null,"code_hash": string | null,"created_at": string,"display_hint": string | null,"id": string,"last_seen_at": string | null,"organization_id": string,"phone_number_id": string | null,"revoked_at": string | null,"revoked_reason": string | null,"status": string,"user_id": string,"verified_at": string | null,"wa_phone": string | null,"wa_user_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "channel"?: string,"code_expires_at"?: string | null,"code_hash"?: string | null,"created_at"?: string,"display_hint"?: string | null,"id"?: string,"last_seen_at"?: string | null,"organization_id": string,"phone_number_id"?: string | null,"revoked_at"?: string | null,"revoked_reason"?: string | null,"status"?: string,"user_id": string,"verified_at"?: string | null,"wa_phone"?: string | null,"wa_user_id"?: string | null
+                  }
+                  Update: {
+                    "channel"?: string,"code_expires_at"?: string | null,"code_hash"?: string | null,"created_at"?: string,"display_hint"?: string | null,"id"?: string,"last_seen_at"?: string | null,"organization_id"?: string,"phone_number_id"?: string | null,"revoked_at"?: string | null,"revoked_reason"?: string | null,"status"?: string,"user_id"?: string,"verified_at"?: string | null,"wa_phone"?: string | null,"wa_user_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -2124,6 +2158,18 @@ isOneToOne: false
               "dispatch_id": string,"should_dispatch": boolean
             }[]
                            },
+"channel_link_claim":
+{ Args: { "p_channel": string,"p_code_hash": string,"p_display_hint": string,"p_phone_number_id": string,"p_wa_phone": string,"p_wa_user_id": string }; Returns: Json
+                           },
+"channel_link_revoke":
+{ Args: { "p_channel": string }; Returns: number
+                           },
+"channel_link_start":
+{ Args: { "p_channel": string,"p_code_hash": string }; Returns: Json
+                           },
+"channel_link_status":
+{ Args: { "p_channel": string }; Returns: Json
+                           },
 "close_counter_batch":
 { Args: { "p_lines": Json,"p_notes"?: string }; Returns: Json
                            },
@@ -2344,8 +2390,38 @@ isOneToOne: false
 "supplier_item_link_upsert":
 { Args: { "p_code": string,"p_description": string,"p_key": string,"p_org": string,"p_product": string,"p_supplier": string }; Returns: undefined
                            },
+"team_assert_owner":
+{ Args: { "p_lock": boolean }; Returns: string
+                           },
+"team_invite_accept":
+{ Args: { "p_token_hash": string }; Returns: Json
+                           },
+"team_invite_create":
+{ Args: { "p_email": string,"p_role": Database["public"]['Enums']["org_role"],"p_token_hash": string }; Returns: Json
+                           },
+"team_invite_preview":
+{ Args: { "p_token_hash": string }; Returns: Json
+                           },
+"team_invite_revoke":
+{ Args: { "p_invite_id": string }; Returns: undefined
+                           },
+"team_member_remove":
+{ Args: { "p_user_id": string }; Returns: undefined
+                           },
+"team_member_revoke_link":
+{ Args: { "p_link_id": string }; Returns: undefined
+                           },
+"team_member_set_role":
+{ Args: { "p_role": Database["public"]['Enums']["org_role"],"p_user_id": string }; Returns: undefined
+                           },
+"team_overview":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "unit_conversion_factor":
 { Args: { "p_from": Database["public"]['Enums']["unit_of_measure"],"p_to": Database["public"]['Enums']["unit_of_measure"] }; Returns: number
+                           },
+"whatsapp_close_links":
+{ Args: { "p_link_ids": (string)[],"p_reason": string }; Returns: number
                            },
 "whatsapp_link_claim":
 { Args: { "p_code_hash": string,"p_display_hint": string,"p_phone_number_id": string,"p_wa_phone": string,"p_wa_user_id": string }; Returns: Json

@@ -77,8 +77,9 @@ const OWNER_WA = {
   type: 'customer',
 };
 // Telegram come banco di prova del motore (spec 86): pasticceria a sé con il minimo
-// per la prima prova (fornitore, burro, ordine inviato di 10 kg) e la chat ammessa
-// già collegata al titolare. Il collegamento nasce qui, mai da un messaggio.
+// per la prima prova (fornitore, burro, ordine inviato di 10 kg) e la chat del titolare
+// già collegata sul canale 'telegram' (preparazione dell'ambiente per la spec 86). Il
+// collegamento vero, con codice dalla propria sessione, lo esercita la spec 88.
 const OWNER_TG = {
   email: env('E2E_TG_EMAIL'),
   password: env('E2E_TG_PASSWORD'),
@@ -98,6 +99,16 @@ const OWNER_HOME = {
   type: 'customer',
 };
 const HOME_VIEWER = { email: env('E2E_HOME_VIEWER_EMAIL'), password: env('E2E_HOME_VIEWER_PASSWORD') };
+// Persone e accessi (spec 88): pasticceria a sé con il solo titolare e il catalogo minimo, più una
+// persona con il proprio account e NESSUNA organizzazione, che la spec invita, collega e rimuove.
+const OWNER_TEAM = {
+  email: env('E2E_TEAM_EMAIL'),
+  password: env('E2E_TEAM_PASSWORD'),
+  org: 'Pasticceria Squadra E2E',
+  slug: 'e2e-pasticceria-squadra',
+  type: 'customer',
+};
+const TEAM_NEW = { email: env('E2E_TEAM_NEW_EMAIL'), password: env('E2E_TEAM_NEW_PASSWORD') };
 const BAKERY_CONTACT = 'ordini.e2e@example.test';
 const EXTERNAL_SUPPLIER = { name: 'Molino Esterno E2E', email: 'molino.esterno@example.test' };
 
@@ -263,8 +274,8 @@ async function ensureExternalSupplier(orgId: string, ownerEmail: string): Promis
   }
 }
 
-/** Catalogo minimo, ordine inviato (burro 10 kg) e collegamento della chat di prova. */
-async function ensureTelegramBench(orgId: string, ownerEmail: string): Promise<void> {
+/** Catalogo minimo, ordine inviato (burro 10 kg) e, se indicata, collegamento Telegram della chat del titolare. */
+async function ensureTelegramBench(orgId: string, ownerEmail: string, chatId: string | null = TG_CHAT_ID): Promise<void> {
   const owner = await userId(ownerEmail);
   const insert = async (table: string, row: Record<string, unknown>): Promise<string> => {
     const r = await call(`/rest/v1/${table}`, { key: SERVICE, method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) });
@@ -282,11 +293,12 @@ async function ensureTelegramBench(orgId: string, ownerEmail: string): Promise<v
     const po = await insert('purchase_orders', { organization_id: orgId, supplier_id: bianchi, status: 'sent', notes: 'E2E Telegram · burro in arrivo', created_by: owner, sent_at: new Date().toISOString() });
     await insert('order_line_items', { purchase_order_id: po, ingredient_product_id: burro, quantity_ordered: 10, quantity_received: 0, unit: 'kg', unit_price_snapshot: 8.5 });
   }
-  const link = await call(`/rest/v1/whatsapp_links?select=id&user_id=eq.${owner}&status=eq.active`, { key: SERVICE });
+  if (!chatId) return;
+  const link = await call(`/rest/v1/whatsapp_links?select=id&user_id=eq.${owner}&channel=eq.telegram&status=eq.active`, { key: SERVICE });
   if (!link.ok) fail('telegram · collegamento', link);
   if (!link.body.length) {
     await insert('whatsapp_links', {
-      organization_id: orgId, user_id: owner, status: 'active', wa_user_id: `telegram:${TG_CHAT_ID}`,
+      organization_id: orgId, user_id: owner, channel: 'telegram', status: 'active', wa_user_id: `telegram:${chatId}`,
       phone_number_id: 'telegram', display_hint: 'Telegram di prova', verified_at: new Date().toISOString(),
     });
   }
@@ -319,6 +331,10 @@ async function main(): Promise<void> {
   const homeOrg = await ensureOrg(OWNER_HOME, await signIn(OWNER_HOME));
   await ensureUser({ ...OWNER_HOME, ...HOME_VIEWER });
   await ensureMember(homeOrg, HOME_VIEWER.email, 'viewer');
+  await ensureUser(OWNER_TEAM);
+  const teamOrg = await ensureOrg(OWNER_TEAM, await signIn(OWNER_TEAM));
+  await ensureTelegramBench(teamOrg, OWNER_TEAM.email, null);
+  await ensureUser({ ...OWNER_TEAM, ...TEAM_NEW });
   if (process.env.E2E_SEED_OUT) writeFileSync(process.env.E2E_SEED_OUT, `TELEGRAM_TEST_ORG_ID=${tgOrg}\n`);
   const contact = await call(`/rest/v1/organizations?id=eq.${bOrg}`, {
     key: SERVICE, method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ email: BAKERY_CONTACT }),

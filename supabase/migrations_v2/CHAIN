@@ -100,3 +100,4 @@
 092_reduction_production_lots_closing.sql
 093_reduction_quick_produce_counts_plan.sql
 094_ddt_catalog_receiving.sql
+095_team_access_channel_links.sql

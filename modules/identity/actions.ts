@@ -8,6 +8,7 @@
 
 import { redirect } from 'next/navigation';
 import { safeNextPath } from '@/lib/safe-next';
+import { isInvitePath } from '@/lib/invite-link';
 import { revalidatePath } from 'next/cache';
 import { getErrorMessage } from '@/lib/errors';
 import type { ActionState } from '@/lib/utils';
@@ -32,14 +33,20 @@ export async function signUpAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  let hasSession = false;
   try {
-    await service.signUp({
+    ({ hasSession } = await service.signUp({
       email:    formData.get('email') as string,
       password: formData.get('password') as string,
-    });
+    }));
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }
+
+  // Registrazione partita da un invito e sessione già attiva (conferma email spenta: solo stack locale):
+  // si torna all'invito. Con la conferma attiva l'invito lo ripropone l'onboarding (lib/invite-link.ts).
+  const next = safeNextPath(formData.get('next'), '');
+  if (hasSession && isInvitePath(next)) redirect(next);
 
   // Con email confirmation attiva l'utente NON ha ancora sessione: mostriamo lo
   // stato "controlla la mail" (niente redirect a /onboarding che rimbalzerebbe a

@@ -65,3 +65,7 @@ export const TELEGRAM_OWNER = optionalProfile('TG');
 // Home del mattino (spec 87, misure): titolare e sola lettura della pasticceria dedicata del seed locale.
 export const HOME_OWNER = optionalProfile('HOME');
 export const HOME_VIEWER = optionalProfile('HOME_VIEWER');
+
+// Persone e accessi (spec 88): titolare di una pasticceria a sé e una persona senza organizzazione, dal seed locale.
+export const TEAM_OWNER = optionalProfile('TEAM');
+export const TEAM_NEW = optionalProfile('TEAM_NEW');

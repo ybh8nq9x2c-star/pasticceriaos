@@ -8,17 +8,17 @@
 // segreto del webhook, esattamente come farebbe Telegram. Non interpreta nulla e
 // non scrive mai il contenuto dei messaggi nei log.
 //
-//   node scripts/telegram/poll.mjs pair   → abbina la TUA chat (codice a 6 cifre)
 //   node scripts/telegram/poll.mjs run    → consegna gli aggiornamenti all'app
 //
-// Variabili: TELEGRAM_BOT_TOKEN; per `run` anche TELEGRAM_WEBHOOK_SECRET e
-// TELEGRAM_BENCH_TARGET (URL locale della route); per `pair` TELEGRAM_BENCH_CHAT_FILE.
+// Consegna gli aggiornamenti di QUALSIASI chat: chi può operare lo decide l'app,
+// dal collegamento verificato del mittente (codice generato dalla sua sessione
+// del sito). Qui non c'è nessun elenco di chat ammesse e nessun abbinamento.
+//
+// Variabili: TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET e TELEGRAM_BENCH_TARGET
+// (URL locale della route).
 // Se il bot ha un webhook attivo altrove (es. un altro ambiente) si ferma e lo
 // dice: non lo rimuove, perché potrebbe servire a quell'ambiente.
 // =============================================================================
-import { randomInt } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
-
 const mode = process.argv[2];
 const token = (process.env.TELEGRAM_BOT_TOKEN ?? '').trim();
 const api = (process.env.TELEGRAM_API_URL ?? 'https://api.telegram.org').replace(/\/+$/u, '');
@@ -26,7 +26,7 @@ const log = (...parts) => console.log(new Date().toISOString().slice(11, 19), ..
 const die = (message) => { console.error(`✗ ${message}`); process.exit(1); };
 
 if (!/^\d+:[A-Za-z0-9_-]+$/u.test(token)) die('TELEGRAM_BOT_TOKEN mancante o non valido.');
-if (mode !== 'pair' && mode !== 'run') die('uso: poll.mjs pair|run');
+if (mode !== 'run') die('uso: poll.mjs run');
 
 async function call(method, payload, timeoutMs = 15_000) {
   const response = await fetch(`${api}/bot${token}/${method}`, {
@@ -75,26 +75,6 @@ async function* updates(offset) {
 const kindOf = (update) => update.callback_query ? 'pulsante'
   : update.message?.voice ? 'vocale' : update.message?.photo ? 'foto' : update.message?.document ? 'documento' : update.message?.text ? 'testo' : 'altro';
 
-async function pair() {
-  const file = process.env.TELEGRAM_BENCH_CHAT_FILE;
-  if (!file) die('TELEGRAM_BENCH_CHAT_FILE mancante.');
-  const me = await ensurePolling();
-  const code = String(randomInt(100_000, 1_000_000));
-  console.log(`\nApri Telegram dal telefono, cerca @${me.username} e scrivigli questo codice:\n\n    ${code}\n\nAspetto dieci minuti…`);
-  const deadline = Date.now() + 600_000;
-  for await (const update of updates(await skipBacklog())) {
-    if (Date.now() > deadline) die('tempo scaduto: rilancia l\'abbinamento.');
-    const message = update.message;
-    if (!message || message.chat?.type !== 'private' || (message.text ?? '').trim() !== code) continue;
-    writeFileSync(file, `${message.chat.id}\n`, { mode: 0o600 });
-    // Conferma l'aggiornamento letto, così non torna al prossimo avvio.
-    await call('getUpdates', { offset: update.update_id + 1, limit: 1, timeout: 0 }).catch(() => undefined);
-    await call('sendMessage', { chat_id: message.chat.id, text: 'Chat abbinata al collaudo di BakeryOs. Quando l\'ambiente di prova è avviato puoi scrivermi le operazioni.' }).catch(() => undefined);
-    console.log('✓ chat abbinata: da adesso il bot di prova risponde solo a questa chat.');
-    return;
-  }
-}
-
 async function run() {
   const secret = (process.env.TELEGRAM_WEBHOOK_SECRET ?? '').trim();
   const target = (process.env.TELEGRAM_BENCH_TARGET ?? '').trim();
@@ -124,4 +104,4 @@ async function run() {
   }
 }
 
-(mode === 'pair' ? pair() : run()).catch((error) => die(error instanceof Error ? error.message : 'errore'));
+run().catch((error) => die(error instanceof Error ? error.message : 'errore'));

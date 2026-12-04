@@ -986,7 +986,7 @@ describe('Telegram e WhatsApp simulato: stesso motore, stesse risposte, stessi e
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     wa = await createWorld('rcv16', { emptyCatalog: true });
     twin = await createWorld('rcv16tg', { link: false, emptyCatalog: true });
-    config = { token: '720000001:sintetico-collaudo', chatId: CHAT, organizationId: twin.orgId, apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+    config = { token: '720000001:sintetico-collaudo', apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
     await linkTelegramChat(twin, CHAT);
   });
   afterAll(async () => { await new Promise((resolve) => server.close(resolve)); });

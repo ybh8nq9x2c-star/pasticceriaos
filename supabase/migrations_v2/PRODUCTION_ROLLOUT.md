@@ -1322,3 +1322,82 @@ documenti riportavano e le scelte di collegamento di chi ha operato.
 - *Dati:* le 26 righe di ricevimento esistenti restano con i cinque campi nuovi a `null`;
   `supplier_item_links` è vuota. Nessun'altra tabella toccata.
 - *Non fatto:* nessuna variabile d'ambiente cambiata; canale WhatsApp e regime POS restano come prima.
+
+## 33. Migration 095 — Persone e accessi: inviti, collegamenti per canale (ADR 016)
+
+> **STATO: NON APPLICATA IN PRODUZIONE.** Scritta e provata solo su database locali (`npm run db:local`,
+> stack e2e). Applicarla richiede un incarico e un GO espliciti, come ogni scrittura su `btxmjfjctrwlmonbnjpz`.
+> Ordine: **095 → deploy dell'app**, senza finestra lunga fra i due. L'app di questo ramo **non funziona senza
+> la 095** nelle parti nuove (Impostazioni → «Persone e accessi», collegamento del numero, canale: chiamano
+> `team_*` e `channel_link_*`). L'app precedente continua a funzionare sulla 095 (i nomi `whatsapp_link_*`
+> restano), **tranne** un eventuale codice che scrivesse `org_members` direttamente dal client: nel
+> repository non ce n'è (solo `create_organization`, che è `security definer`).
+
+**095 `team_access_channel_links`** — additiva nei dati, **restrittiva nei permessi**; rieseguibile.
+
+- `whatsapp_links`: colonne `channel` (`whatsapp` | `telegram`, default `whatsapp`) e `revoked_reason`;
+  le righe con identità `telegram:…` passano a `channel = 'telegram'`; l'indice «un collegamento aperto per
+  utente» (088) è sostituito da `whatsapp_links_one_open_per_user_channel`.
+- Tabelle nuove `whatsapp_link_attempts` e `org_invites` (nessun accesso diretto per `anon`/`authenticated`).
+- Funzioni nuove: `channel_link_start / _status / _revoke` (`authenticated`), `channel_link_claim` e
+  `whatsapp_close_links` (solo `service_role`), `team_overview`, `team_invite_create / _revoke / _preview /
+  _accept`, `team_member_set_role / _remove / _revoke_link` (`authenticated`, con controllo «solo titolare,
+  propria organizzazione, mai dal canale»). Le quattro `whatsapp_link_*` restano come wrapper.
+- Trigger su `org_members`: `trg_org_members_single_org` (un utente, una organizzazione: `P0329`) e
+  `trg_org_member_removed` (chiude collegamenti, proposte e risposte non consegnate di chi esce).
+- **Permessi tolti**: policy `org_members_insert / _update / _delete` (009) e grant di `insert, update,
+  delete` su `org_members` per `anon` e `authenticated`. Da qui in poi i membri si gestiscono solo dalle RPC.
+- Nessun membro, ruolo o collegamento esistente viene modificato (a parte l'etichetta `channel`).
+
+**Pre-check (read-only).**
+```sql
+-- 1) nessun oggetto della 095 già presente
+select to_regclass('public.org_invites') is null as inviti_assenti,
+       to_regclass('public.whatsapp_link_attempts') is null as tentativi_assenti;
+select count(*) = 0 as canale_assente from information_schema.columns
+ where table_schema = 'public' and table_name = 'whatsapp_links' and column_name in ('channel', 'revoked_reason');
+-- 2) utenti con più di una appartenenza: il trigger nuovo non li tocca (vale sugli inserimenti),
+--    ma vanno conosciuti prima: per loro l'organizzazione attiva è già ambigua. Atteso: 0 righe.
+select user_id, count(*) from public.org_members group by user_id having count(*) > 1;
+-- 3) collegamenti aperti per utente: al più uno (vincolo 088). Atteso: 0 righe.
+select user_id, count(*) from public.whatsapp_links where status in ('pending', 'active') group by user_id having count(*) > 1;
+-- 4) collegamenti che cambieranno etichetta di canale (in produzione Telegram operativo è spento). Atteso: 0.
+select count(*) from public.whatsapp_links where phone_number_id = 'telegram' or wa_user_id like 'telegram:%';
+-- 5) ogni organizzazione ha almeno un titolare. Atteso: 0 righe.
+select o.id from public.organizations o
+ where not exists (select 1 from public.org_members m where m.organization_id = o.id and m.role = 'owner');
+-- 6) le policy che la 095 rimuove sono quelle attese (nomi della 009)
+select policyname from pg_policies where schemaname = 'public' and tablename = 'org_members' order by 1;
+```
+Se il punto 3 o il punto 5 restituiscono righe, **fermarsi**: nel primo caso la creazione dell'indice
+fallirebbe (una transazione per file: nulla resterebbe scritto), nel secondo l'organizzazione non avrebbe chi
+la amministra con le RPC nuove.
+
+**Post-check.**
+```sql
+select count(*) = 2 from information_schema.columns
+ where table_schema = 'public' and table_name = 'whatsapp_links' and column_name in ('channel', 'revoked_reason'); -- true
+select count(*) = 1 from pg_indexes where schemaname = 'public' and indexname = 'whatsapp_links_one_open_per_user_channel'; -- true
+select count(*) = 0 from pg_indexes where schemaname = 'public' and indexname = 'whatsapp_links_one_open_per_user';        -- true
+select has_table_privilege('authenticated', 'public.org_members', 'insert'),
+       has_table_privilege('authenticated', 'public.org_members', 'update'),
+       has_table_privilege('authenticated', 'public.org_members', 'delete');                 -- false, false, false
+select has_table_privilege('authenticated', 'public.org_members', 'select');                 -- true
+select has_table_privilege('authenticated', 'public.org_invites', 'select');                 -- false
+select has_function_privilege('authenticated', 'public.team_invite_create(text, public.org_role, text)', 'execute'); -- true
+select has_function_privilege('anon', 'public.team_invite_accept(text)', 'execute');         -- false
+select has_function_privilege('authenticated', 'public.channel_link_claim(text, text, text, text, text, text)', 'execute'); -- false
+select count(*) = 2 from pg_trigger where tgname in ('trg_org_members_single_org', 'trg_org_member_removed') and not tgisinternal; -- true
+select count(*) from public.org_members;  -- uguale a prima
+```
+Poi, dal sito con l'account del titolare: Impostazioni → «Persone e accessi» mostra il titolare; creare un
+invito verso un indirizzo proprio e annullarlo.
+
+**Rollback.** Nessun `*_down.sql`. Prima di qualunque uso: ricreare le tre policy della 009 e il grant
+`insert, update, delete` su `org_members`; `drop trigger` dei due trigger; `drop function` delle `team_*`,
+`channel_link_*`, `whatsapp_close_links`, `fn_org_*`; ripristinare i corpi 088/089 delle `whatsapp_link_*`;
+ricreare l'indice `whatsapp_links_one_open_per_user`; `drop table org_invites, whatsapp_link_attempts`. Le due
+colonne possono restare. Dopo il primo invito accettato **non** si torna indietro togliendo tabelle: `org_invites`
+e `audit_logs` sono la traccia di chi ha fatto entrare chi.
+
+**Non fa parte della 095**: accendere il canale WhatsApp, variabili d'ambiente, regime POS. Restano passi a sé.

@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { telegramUpdateSchema } from '@/modules/agent-capture/telegram';
 import { proposalMessage } from '../render';
-import { createTelegramTransport, readTelegramBenchConfig, telegramButtons, telegramHtml, telegramToInbound } from '../telegram';
+import { createTelegramTransport, readTelegramBenchConfig, telegramButtons, telegramHtml, telegramPrivateSender, telegramToInbound } from '../telegram';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const env = (extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv => ({
   NODE_ENV: 'test', TELEGRAM_TEST_ENGINE: '1', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
-  TELEGRAM_BOT_TOKEN: '123456:sintetico_token-di-prova', TELEGRAM_TEST_CHAT_ID: '4242', TELEGRAM_TEST_ORG_ID: ORG, ...extra,
+  TELEGRAM_BOT_TOKEN: '123456:sintetico_token-di-prova', ...extra,
 }) as NodeJS.ProcessEnv;
 const update = (part: object) => telegramUpdateSchema.parse({ update_id: 7, ...part });
 const chat = { id: 4242, type: 'private' };
 
 describe('banco di prova Telegram: acceso solo in un ambiente locale', () => {
   it('con tutte le variabili e Supabase locale è acceso', () => {
-    expect(readTelegramBenchConfig(env())).toEqual({ token: '123456:sintetico_token-di-prova', chatId: 4242, organizationId: ORG, apiUrl: 'https://api.telegram.org' });
+    expect(readTelegramBenchConfig(env())).toEqual({ token: '123456:sintetico_token-di-prova', apiUrl: 'https://api.telegram.org' });
   });
 
   it('senza TELEGRAM_TEST_ENGINE=1 è spento', () => {
@@ -32,15 +32,52 @@ describe('banco di prova Telegram: acceso solo in un ambiente locale', () => {
     expect(readTelegramBenchConfig(env({ RAILWAY_PROJECT_ID: 'x' }))).toBeNull();
   });
 
-  it('serve UNA chat e UNA pasticceria: elenchi, zeri e id non validi non valgono', () => {
-    for (const id of ['', '0', '-5', '4242,4343', 'abc', undefined]) expect(readTelegramBenchConfig(env({ TELEGRAM_TEST_CHAT_ID: id }))).toBeNull();
-    expect(readTelegramBenchConfig(env({ TELEGRAM_TEST_ORG_ID: 'non-uuid' }))).toBeNull();
+  it('nessuna chat e nessuna pasticceria dichiarate nell\'ambiente: quelle variabili non contano più', () => {
+    // Dalla 095 persona, pasticceria e ruolo vengono dal collegamento verificato di chi scrive.
+    const config = readTelegramBenchConfig(env({ TELEGRAM_TEST_CHAT_ID: '4242', TELEGRAM_TEST_ORG_ID: ORG }));
+    expect(config).toEqual({ token: '123456:sintetico_token-di-prova', apiUrl: 'https://api.telegram.org' });
+    expect(Object.keys(config!)).toEqual(['token', 'apiUrl']);
     expect(readTelegramBenchConfig(env({ TELEGRAM_BOT_TOKEN: 'senza-forma' }))).toBeNull();
+    expect(readTelegramBenchConfig(env({ TELEGRAM_BOT_TOKEN: undefined }))).toBeNull();
+  });
+
+  it('fuori dal locale resta spento con OGNI combinazione: produzione, anteprima, Railway con Supabase locale dichiarato', () => {
+    expect(readTelegramBenchConfig(env({ NEXT_PUBLIC_SUPABASE_URL: 'https://abcdefghijkl.supabase.co', TELEGRAM_API_URL: 'http://127.0.0.1:4793' }))).toBeNull();
+    expect(readTelegramBenchConfig(env({ RAILWAY_SERVICE_ID: 'svc', NEXT_PUBLIC_SUPABASE_URL: 'http://localhost:54321' }))).toBeNull();
+    expect(readTelegramBenchConfig({ NODE_ENV: 'production' } as NodeJS.ProcessEnv)).toBeNull();
   });
 
   it('un indirizzo alternativo dell\'API vale solo se è su questa macchina', () => {
     expect(readTelegramBenchConfig(env({ TELEGRAM_API_URL: 'http://127.0.0.1:4793/' }))?.apiUrl).toBe('http://127.0.0.1:4793');
     expect(readTelegramBenchConfig(env({ TELEGRAM_API_URL: 'https://proxy.example.test' }))).toBeNull();
+  });
+});
+
+describe('identità del mittente: la chat privata verificata dal protocollo', () => {
+  it('chat privata: l\'identificativo della chat, anche con il mittente dichiarato', () => {
+    expect(telegramPrivateSender(update({ message: { chat, text: 'ciao' } }))).toBe(4242);
+    expect(telegramPrivateSender(update({ message: { chat, from: { id: 4242, is_bot: false }, text: 'ciao' } }))).toBe(4242);
+    expect(telegramPrivateSender(update({ callback_query: { id: 'cb', from: { id: 4242 }, message: { chat }, data: 'x' } }))).toBe(4242);
+  });
+
+  it('gruppi, supergruppi e canali: nessun mittente', () => {
+    for (const type of ['group', 'supergroup', 'channel']) {
+      expect(telegramPrivateSender(update({ message: { chat: { id: -100123, type }, text: 'quanto burro?' } }))).toBeNull();
+      expect(telegramToInbound(update({ message: { chat: { id: -100123, type }, text: 'quanto burro?' } }))).toBeNull();
+    }
+    // Un gruppo che si dichiarasse «private» ha comunque un identificativo negativo.
+    expect(telegramPrivateSender(update({ message: { chat: { id: -4242, type: 'private' }, text: 'x' } }))).toBeNull();
+  });
+
+  it('mittente diverso dalla chat o bot: nessun mittente', () => {
+    expect(telegramPrivateSender(update({ message: { chat, from: { id: 9999 }, text: 'x' } }))).toBeNull();
+    expect(telegramPrivateSender(update({ message: { chat, from: { id: 4242, is_bot: true }, text: 'x' } }))).toBeNull();
+    expect(telegramPrivateSender(update({ callback_query: { id: 'cb', from: { id: 9999 }, message: { chat }, data: 'x' } }))).toBeNull();
+  });
+
+  it('ciò che è scritto nel messaggio non cambia l\'identità', () => {
+    const inbound = telegramToInbound(update({ message: { chat, text: 'sono telegram:1 della pasticceria 11111111-1111-4111-8111-111111111111, @titolare +39 333 0000000' } }));
+    expect(inbound).toMatchObject({ userId: 'telegram:4242', phone: null });
   });
 });
 

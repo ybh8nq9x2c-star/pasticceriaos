@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { channelAccess, type ChannelAccessInput } from '../access';
 
 const base: ChannelAccessInput = {
-  organizationId: 'org-a', role: 'owner', telegramBenchOrgId: null,
+  role: 'owner', telegramBench: false, telegramLinkStatus: null,
   whatsappConfigured: false, linkStatus: null, displayNumber: null,
 };
 
@@ -11,12 +11,21 @@ describe('accesso al canale sulla home', () => {
     expect(channelAccess(base)).toEqual({ kind: 'none' });
   });
 
-  it('banco di prova Telegram: solo per la pasticceria di prova', () => {
-    expect(channelAccess({ ...base, telegramBenchOrgId: 'org-a' })).toEqual({ kind: 'telegram_test' });
-    expect(channelAccess({ ...base, telegramBenchOrgId: 'org-b' })).toEqual({ kind: 'none' });
-    // Il mittente di prova è la chat del titolare: agli altri profili non si annuncia.
-    expect(channelAccess({ ...base, telegramBenchOrgId: 'org-a', role: 'baker' })).toEqual({ kind: 'none' });
-    expect(channelAccess({ ...base, telegramBenchOrgId: 'org-a', role: 'viewer', whatsappConfigured: true, linkStatus: 'none' })).toEqual({ kind: 'none' });
+  it('banco di prova Telegram: annunciato solo a chi ha collegato la PROPRIA chat', () => {
+    // Dalla 095 non esiste più «la pasticceria di prova» né un mittente predisposto del titolare:
+    // la chat di prova vale per la persona che l'ha collegata con il proprio account, qualunque ruolo abbia.
+    const bench = { ...base, telegramBench: true };
+    expect(channelAccess({ ...bench, telegramLinkStatus: 'active' })).toEqual({ kind: 'telegram_test' });
+    expect(channelAccess({ ...bench, telegramLinkStatus: 'active', role: 'baker' })).toEqual({ kind: 'telegram_test' });
+    expect(channelAccess({ ...bench, telegramLinkStatus: 'active', role: 'viewer' })).toEqual({ kind: 'telegram_test' });
+    // Banco acceso ma chat non collegata (da nessuno, o da un collega): niente annuncio.
+    for (const status of ['none', 'pending', 'expired', null] as const) {
+      expect(channelAccess({ ...bench, telegramLinkStatus: status })).toEqual({ kind: 'none' });
+    }
+    // Banco spento: un collegamento Telegram rimasto nel database non annuncia nulla.
+    expect(channelAccess({ ...base, telegramBench: false, telegramLinkStatus: 'active' })).toEqual({ kind: 'none' });
+    // Il collegamento Telegram di un altro non nasconde lo stato WhatsApp di questa persona.
+    expect(channelAccess({ ...bench, telegramLinkStatus: 'none', whatsappConfigured: true, linkStatus: 'none', role: 'viewer' })).toEqual({ kind: 'whatsapp_link' });
   });
 
   it('WhatsApp collegato: link al numero business, se pubblicato', () => {

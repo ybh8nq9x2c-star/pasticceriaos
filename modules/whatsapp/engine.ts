@@ -3,8 +3,13 @@
 //
 //   1. DEDUPLICA sul wamid prima di qualunque lettura: una riconsegna non rilegge
 //      il media e non riesegue nulla (rimanda la risposta già composta).
-//   2. IDENTITÀ: il mittente vale solo se collegato da una sessione BakeryOs del
-//      titolare; ruolo e collegamento si ricontrollano a ogni messaggio.
+//   2. IDENTITÀ: il mittente vale solo se collegato dalla sessione BakeryOs
+//      della PERSONA (ognuno il proprio canale); ruolo e collegamento si
+//      ricontrollano a ogni messaggio.
+//   2b. CONSEGNA: prima di inviare QUALSIASI risposta — quella appena composta
+//      dopo una lettura lenta e quella memorizzata che una riconsegna farebbe
+//      ripartire — si ricontrolla che il destinatario sia ancora collegato e
+//      ancora nella pasticceria. Altrimenti parte solo un avviso senza dati.
 //   3. TESTO digitato → interprete a regole, zero chiamate AI.
 //      VOCALE / FOTO → una sola trascrizione MiMo per evento, salvata e riusata.
 //      PDF con testo → parser esistente, zero chiamate AI.
@@ -13,7 +18,7 @@
 //      rilettura del gestionale, confronto con ciò che era stato mostrato,
 //      esecuzione tramite il servizio di dominio, ricevuta salvata. Un secondo
 //      tap riceve la ricevuta originale.
-// Tutto ciò che tocca il gestionale gira come il titolare (session.ts).
+// Tutto ciò che tocca il gestionale gira come la persona collegata (session.ts).
 // =============================================================================
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
@@ -31,7 +36,7 @@ import type { Inbound, OutMessage, Transport } from './meta';
 import { transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes, type TranscriptIssue } from './reading';
 import { FORBIDDEN_REPLY, previewWrite, runRead, userMessage, type Prepared } from './registry';
-import { HELP, IGNORED_REASON, UNLINKED, optionsMessage, parseButtonId, proposalMessage, summaryText, text } from './render';
+import { CHANNEL_WORDS, HELP, IGNORED_REASON, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, summaryText, text, type ChannelName } from './render';
 import * as repo from './repository';
 import { amendReceiving } from './receiving-amend';
 import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchReceiving, receivingRows } from './handlers/receiving';
@@ -47,10 +52,12 @@ export interface EngineDeps {
   /** Messaggi al minuto per mittente (default 20). */
   ratePerMinute?: number;
   /**
-   * false = un mittente non collegato non riceve risposta e non può collegarsi
-   * con un codice. Lo usa il collaudo su Telegram (telegram.ts): lì il mittente
-   * ammesso è già deciso dall'ambiente di prova, mai da un messaggio.
+   * Canale del trasporto (default 'whatsapp'). Decide in quale canale si cerca il collegamento del
+   * mittente e le parole dei messaggi sul collegamento: mai le regole. Un codice generato per un
+   * canale non collega un mittente dell'altro.
    */
+  channel?: ChannelName;
+  /** false = un mittente non collegato non riceve risposta e non può collegarsi con un codice. */
   acceptLinkCodes?: boolean;
   /** Dopo quanto una proposta ferma «in applicazione» si considera interrotta (default 45 s). */
   interruptedAfterMs?: number;
@@ -95,12 +102,25 @@ const CANCEL_WORDS = /^(?:annulla|no|lascia stare|lascia perdere|niente|stop|fer
 // ── Ingresso ─────────────────────────────────────────────────────────────────
 const claimAttempts = new Map<string, { count: number; resetAt: number }>();
 
+/** Il destinatario può ancora ricevere dati della pasticceria? Letto ADESSO, mai dallo stato di inizio turno. */
+type Gate = 'ok' | 'unlinked' | 'not_member';
+async function recipientGate(link: repo.LinkRow, message: Pick<Inbound, 'userId' | 'phone'>): Promise<Gate> {
+  const current = await repo.getLink(link.id);
+  const same = !!current && ((!!current.wa_user_id && current.wa_user_id === message.userId) || (!!current.wa_phone && current.wa_phone === message.phone));
+  // Collegamento chiuso perché la persona è stata rimossa: lo si dice per quello che è, senza invitare a ricollegarsi.
+  if (!current || current.status !== 'active' || !same) return current?.revoked_reason === 'member_removed' ? 'not_member' : 'unlinked';
+  const role = await repo.getMembershipRole(current.user_id, current.organization_id);
+  return role && isChannelRole(role) ? 'ok' : 'not_member';
+}
+const gateNotice = (gate: Exclude<Gate, 'ok'>, channel: ChannelName): OutMessage => text(gate === 'not_member' ? notMemberNotice(channel) : linkClosedNotice(channel));
+
 export async function handleInbound(message: Inbound, deps: EngineDeps): Promise<void> {
   const recipient = { phone: message.phone, userId: message.userId };
+  const channel: ChannelName = deps.channel ?? 'whatsapp';
   if (!message.phone && !message.userId) return; // mittente non identificabile: nessuna risposta
   if (message.rawType.startsWith('system')) return; // cambi di numero/identità: nessuna azione automatica
 
-  const link = await repo.findActiveLink({ waUserId: message.userId, waPhone: message.phone });
+  const link = await repo.findActiveLink({ channel, waUserId: message.userId, waPhone: message.phone });
   if (!link) {
     if (deps.acceptLinkCodes !== false) await handleUnlinked(message, deps);
     return;
@@ -112,10 +132,17 @@ export async function handleInbound(message: Inbound, deps: EngineDeps): Promise
     mediaId: message.media?.id ?? null, mediaMime: message.media?.mime ?? null,
   });
   if (duplicate) {
+    // L'evento appartiene al collegamento che lo ha ricevuto: una nuova identità o una nuova persona non lo eredita.
     if (event.link_id !== link.id) return;
     if (event.status === 'done') {
-      // Riconsegna: se la risposta non era partita la rimando identica, senza rielaborare.
+      // Riconsegna: se la risposta non era partita la rimando identica, senza rielaborare — ma solo a chi può ancora riceverla.
       if (!event.reply_sent && Array.isArray(event.reply)) {
+        const gate = await recipientGate(link, message);
+        if (gate !== 'ok') {
+          // Il contenuto memorizzato viene SOSTITUITO dall'avviso: nessuna riconsegna futura potrà rimandarlo.
+          await withhold(deps, recipient, event, link, gate);
+          return;
+        }
         const sent = await deliver(deps.transport, recipient, event.reply as OutMessage[]);
         if (sent) await repo.patchEvent(event.id, { reply_sent: true });
       }
@@ -129,7 +156,7 @@ export async function handleInbound(message: Inbound, deps: EngineDeps): Promise
   const member = await repo.getMemberRole(link.user_id, link.organization_id);
   // ADR 015: ogni persona agisce con il PROPRIO ruolo, riletto a ogni messaggio (declassamento e uscita valgono subito).
   if (!member || !isChannelRole(member.role)) {
-    await finish(deps, recipient, event, [text('Questo numero non è più abilitato: non fai più parte della pasticceria collegata. Ricollegalo dal sito, in Impostazioni → WhatsApp.')]);
+    await withhold(deps, recipient, event, link, 'not_member');
     return;
   }
   await repo.touchLink(link.id, { waUserId: message.userId, waPhone: message.phone });
@@ -156,7 +183,8 @@ export async function handleInbound(message: Inbound, deps: EngineDeps): Promise
     await deliver(deps.transport, recipient, [text('Per un problema tecnico non sono riuscito a elaborare il messaggio. Non ho fatto nulla: riprova tra poco.')]);
     return;
   }
-  await finish(deps, recipient, event, out.length > 0 ? out : [text(HELP)]);
+  // L'elaborazione può essere durata a lungo (lettura di una foto): chi riceve si ricontrolla ora.
+  await finish(deps, recipient, event, out.length > 0 ? out : [text(HELP)], { link, message });
 }
 
 async function deliver(transport: Transport, to: { phone: string | null; userId: string | null }, messages: OutMessage[]): Promise<boolean> {
@@ -165,40 +193,82 @@ async function deliver(transport: Transport, to: { phone: string | null; userId:
   return ok;
 }
 
-async function finish(deps: EngineDeps, to: { phone: string | null; userId: string | null }, event: repo.EventRow, messages: OutMessage[]): Promise<void> {
+/**
+ * Chiude il turno. Con `guard` (ogni risposta che può contenere dati) ricontrolla ADESSO collegamento e
+ * appartenenza: una lettura lenta può finire dopo una revoca, e in quel caso parte solo l'avviso.
+ * Limite inevitabile: ciò che è già stato consegnato non si può ritirare.
+ */
+async function finish(
+  deps: EngineDeps, to: { phone: string | null; userId: string | null }, event: repo.EventRow, messages: OutMessage[],
+  guard?: { link: repo.LinkRow; message: Pick<Inbound, 'userId' | 'phone'> },
+): Promise<void> {
+  if (guard) {
+    const gate = await recipientGate(guard.link, guard.message);
+    if (gate !== 'ok') { await withhold(deps, to, event, guard.link, gate); return; }
+  }
   // La risposta si salva PRIMA dell'invio: se WhatsApp la perde, la riconsegna la ritrova.
   await repo.patchEvent(event.id, { status: 'done', reply: messages, reply_sent: false });
   if (await deliver(deps.transport, to, messages)) await repo.patchEvent(event.id, { reply_sent: true });
 }
 
+/** Destinatario non più autorizzato: niente dati, solo l'avviso; le proposte ancora aperte smettono di valere. */
+async function withhold(
+  deps: EngineDeps, to: { phone: string | null; userId: string | null }, event: repo.EventRow, link: repo.LinkRow, gate: Exclude<Gate, 'ok'>,
+): Promise<void> {
+  const notice = [gateNotice(gate, deps.channel ?? 'whatsapp')];
+  await repo.revokeOpenProposals(link.id);
+  await repo.patchEvent(event.id, { status: 'done', reply: notice, reply_sent: false });
+  console.info('[whatsapp] risposta trattenuta', { reason: gate });
+  if (await deliver(deps.transport, to, notice)) await repo.patchEvent(event.id, { reply_sent: true });
+}
+
+/**
+ * Mittente senza collegamento attivo: non legge dati, non crea proposte, non modifica nulla. Riceve
+ * solo le istruzioni per collegarsi, oppure — con un codice generato dalla SUA sessione del sito —
+ * completa il collegamento. Organizzazione e ruolo vengono dal collegamento avviato sul sito.
+ */
 async function handleUnlinked(message: Inbound, deps: EngineDeps): Promise<void> {
   const recipient = { phone: message.phone, userId: message.userId };
+  const channel: ChannelName = deps.channel ?? 'whatsapp';
+  const words = CHANNEL_WORDS[channel];
   const { duplicate } = await repo.insertEvent({ wamid: message.wamid, linkId: null, organizationId: null, kind: message.kind });
   if (duplicate) return;
   const code = message.kind === 'text' ? /^\s*collega\s+(\d{4})\s?(\d{4})\s*$/iu.exec(message.text ?? '') : null;
-  if (!code) { await deps.transport.send(recipient, text(UNLINKED)); return; }
+  if (!code) {
+    // Se questa identità aveva un collegamento chiuso da altri, lo si dice (senza alcun dato della pasticceria).
+    const last = await repo.findLastRevokedLink({ channel, waUserId: message.userId, waPhone: message.phone });
+    const notice = last?.revoked_reason === 'member_removed' ? notMemberNotice(channel)
+      : last?.revoked_reason === 'owner' ? revokedByOwnerNotice(channel) : words.unlinked;
+    await deps.transport.send(recipient, text(notice));
+    return;
+  }
 
-  const key = message.userId ?? message.phone ?? '';
+  const tooMany = `Troppi tentativi con codici non validi. Riprova tra dieci minuti con un codice nuovo, generato dal sito in ${words.settings}.`;
+  const key = `${channel}:${message.userId ?? message.phone ?? ''}`;
   const nowMs = deps.now().getTime();
   const attempt = claimAttempts.get(key);
   if (attempt && attempt.resetAt > nowMs && attempt.count >= 5) {
-    await deps.transport.send(recipient, text('Troppi tentativi con codici non validi. Riprova tra dieci minuti con un codice nuovo.'));
+    await deps.transport.send(recipient, text(tooMany));
     return;
   }
   claimAttempts.set(key, attempt && attempt.resetAt > nowMs ? { ...attempt, count: attempt.count + 1 } : { count: 1, resetAt: nowMs + 600_000 });
 
-  const hint = message.phone ? `•••• ${message.phone.slice(-4)}` : (message.profileName?.slice(0, 40) ?? 'WhatsApp');
+  // Mai il numero o l'identificativo interi: solo un'etichetta per riconoscere il collegamento nelle Impostazioni.
+  const hint = channel === 'telegram'
+    ? `Telegram •••• ${(message.userId ?? '').replace(/\D/gu, '').slice(-4)}`
+    : message.phone ? `•••• ${message.phone.slice(-4)}` : (message.profileName?.slice(0, 40) ?? 'WhatsApp');
   const result = await repo.claimLink({
-    codeHash: createHash('sha256').update(`${code[1]}${code[2]}`).digest('hex'),
+    channel, codeHash: createHash('sha256').update(`${code[1]}${code[2]}`).digest('hex'),
     waUserId: message.userId, waPhone: message.phone, phoneNumberId: message.phoneNumberId, displayHint: hint,
   });
   const replies: Record<string, string> = {
-    linked: 'Collegamento riuscito: da adesso puoi scrivermi le operazioni della pasticceria. Le modifiche partono solo dopo il tuo tap di conferma.',
-    unknown_code: 'Codice non valido. Generane uno nuovo dal sito, in Impostazioni → WhatsApp.',
-    expired_code: 'Codice scaduto. Generane uno nuovo dal sito, in Impostazioni → WhatsApp.',
+    linked: 'Collegamento riuscito: da adesso puoi scrivermi le operazioni della pasticceria, con il tuo account e il tuo ruolo. Le modifiche partono solo dopo il tuo tap di conferma.',
+    unknown_code: `Codice non valido. Generane uno nuovo dal sito, in ${words.settings}.`,
+    expired_code: `Codice scaduto. Generane uno nuovo dal sito, in ${words.settings}.`,
     not_member: 'Questo codice non vale più: chi lo ha generato non fa più parte della pasticceria.',
-    sender_already_linked: 'Questo numero è già collegato a un\'altra pasticceria: scollegalo prima dal sito.',
-    no_identity: 'Non riesco a identificare questo numero.',
+    sender_already_linked: `${words.sender} è già collegat${channel === 'telegram' ? 'a' : 'o'} a un altro account: va scollegat${channel === 'telegram' ? 'a' : 'o'} prima dal sito.`,
+    no_identity: `Non riesco a identificare ${channel === 'telegram' ? 'questa chat' : 'questo numero'}.`,
+    too_many_attempts: tooMany,
   };
   if (result.outcome === 'linked') claimAttempts.delete(key);
   await deps.transport.send(recipient, text(replies[result.outcome] ?? replies.unknown_code));
@@ -210,7 +280,11 @@ async function dispatch(turn: Turn, message: Inbound): Promise<void> {
     case 'button': return onButton(turn, message.buttonId ?? '');
     case 'text': {
       const body = (message.text ?? '').trim();
-      if (/^\s*collega\s+\d{4}\s?\d{4}\s*$/iu.test(body)) { turn.out.push(text('Questo numero è già collegato alla tua pasticceria.')); return; }
+      if (/^\s*collega\s+\d{4}\s?\d{4}\s*$/iu.test(body)) {
+        const tg = (turn.deps.channel ?? 'whatsapp') === 'telegram';
+        turn.out.push(text(`${tg ? 'Questa chat è già collegata' : 'Questo numero è già collegato'} alla tua pasticceria.`));
+        return;
+      }
       await repo.patchEvent(turn.event.id, { transcript: { text: body, issues: [], status: 'leggibile', source: 'typed' } satisfies StoredTranscript });
       return onText(turn, body);
     }

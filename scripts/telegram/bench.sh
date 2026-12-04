@@ -6,17 +6,21 @@
 # Questo script avvia sulla tua macchina un ambiente di prova completo e isolato:
 #   • uno stack Supabase LOCALE tutto suo (progetto bakeryos-telegram, porte
 #     55320-55324): non è la produzione e non è lo stack della suite e2e;
-#   • una pasticceria di prova sintetica con fornitori, ricette, giacenze e due
-#     ordini inviati (Bianchi Latticini: burro 10 kg, latte 6 l · Molino Verdi).
-#     Il burro parte da zero: dopo la prima prova il sito mostra il carico esatto;
+#   • DUE pasticcerie di prova sintetiche e SEI persone (A: titolare, due
+#     collaboratori, una sola lettura · B: titolare e un collaboratore), con
+#     fornitori, ricette e giacenze DIVERSE fra le due. In A due ordini inviati
+#     (Bianchi Latticini: burro 10 kg, latte 6 l · Molino Verdi) e burro a zero:
+#     dopo la prima prova il sito mostra il carico esatto;
 #   • il sito di prova su http://localhost:3100, dove vedi l'effetto di ogni conferma;
 #   • un ricevitore FINTO degli invii ai fornitori: nessuna email parte davvero;
 #   • il ponte con Telegram (getUpdates): niente webhook pubblico, niente tunnel.
-# Il bot risponde solo alla chat che abbini tu e solo su quella pasticceria.
+# Nessuna chat è abbinata in anticipo: ogni persona entra nel sito di prova con le
+# PROPRIE credenziali, genera un codice da Impostazioni → «Telegram di prova» e lo
+# scrive al bot dalla propria chat privata. Il bot opera con la persona, la pasticceria
+# e il ruolo di quel collegamento; a chi non è collegato manda solo le istruzioni.
 #
-#   bash scripts/telegram/bench.sh pair         # una volta: abbina la TUA chat al bot
 #   bash scripts/telegram/bench.sh up           # avvia tutto da zero (dati di prova nuovi)
-#   bash scripts/telegram/bench.sh credentials  # indirizzo, email e password del sito di prova
+#   bash scripts/telegram/bench.sh credentials  # indirizzo del sito di prova, email e password di ogni persona
 #   bash scripts/telegram/bench.sh outbox       # invii ai fornitori simulati finora
 #   bash scripts/telegram/bench.sh status | logs | down
 #
@@ -35,7 +39,7 @@ WORK="${BAKERYOS_TELEGRAM_HOME:-$HOME/.bakeryos-telegram}"
 SECRETS="${TELEGRAM_BENCH_SECRETS:-$ROOT/.env.telegram}"
 PORT="${TELEGRAM_BENCH_PORT:-3100}"
 OUTBOX_PORT="${TELEGRAM_BENCH_OUTBOX_PORT:-4794}"
-CHAT_FILE="$WORK/chat-id"
+CREDENTIALS_FILE="$WORK/credenziali.txt"
 OUTBOX_FILE="$WORK/invii-fornitori.jsonl"
 LOCAL="$ROOT/scripts/e2e/local.sh"
 
@@ -81,19 +85,9 @@ stop_pid() {
   if [[ -f "$file" ]]; then kill "$(cat "$file")" 2>/dev/null || true; rm -f "$file"; fi
 }
 
-cmd_pair() {
-  need_token
-  mkdir -p "$WORK"
-  stop_pid poller   # un solo lettore di getUpdates alla volta
-  TELEGRAM_BOT_TOKEN="$TOKEN" TELEGRAM_BENCH_CHAT_FILE="$CHAT_FILE" node "$ROOT/scripts/telegram/poll.mjs" pair
-}
-
 cmd_up() {
   need_token
   mkdir -p "$WORK"
-  [[ -f "$CHAT_FILE" ]] || die "nessuna chat abbinata: esegui prima '$0 pair'"
-  local chat; chat="$(tr -d '[:space:]' <"$CHAT_FILE")"
-  [[ "$chat" =~ ^[1-9][0-9]*$ ]] || die "chat abbinata non valida: rilancia '$0 pair'"
 
   stop_pid poller; stop_pid outbox
   bash "$LOCAL" stack
@@ -111,11 +105,8 @@ cmd_up() {
     echo "TELEGRAM_TEST_ENGINE=1"
     echo "TELEGRAM_BOT_TOKEN=$TOKEN"
     echo "TELEGRAM_WEBHOOK_SECRET=$(rand 24)"
-    echo "TELEGRAM_TEST_CHAT_ID=$chat"
     [[ -n "$API_URL" ]] && echo "TELEGRAM_API_URL=$API_URL"
     echo "ORDER_DISPATCH_WEBHOOK_URL=http://127.0.0.1:$OUTBOX_PORT/ordini"
-    echo "E2E_BENCH_EMAIL=titolare.telegram@example.test"
-    echo "E2E_BENCH_PASSWORD=$(rand 12)"
     local name value
     for name in OPENCODE_BASE_URL OPENCODE_API_KEY OPENCODE_AUDIO_FORMAT OPENCODE_TIMEOUT_MS; do
       value="$(secret "$name")"
@@ -134,7 +125,7 @@ cmd_up() {
   TELEGRAM_BENCH_OUTBOX="$OUTBOX_FILE" TELEGRAM_BENCH_OUTBOX_PORT="$OUTBOX_PORT" nohup node "$ROOT/scripts/telegram/outbox.mjs" >"$WORK/outbox.log" 2>&1 </dev/null &
   echo $! >"$WORK/outbox.pid"
 
-  log "pasticceria di prova (servizi veri sullo stack locale)"
+  log "pasticcerie e persone di prova (servizi veri sullo stack locale)"
   local vars=(PATH="$PATH" HOME="$HOME" NODE_ENV=test) line out
   out="$(mktemp)"
   while IFS= read -r line; do
@@ -142,13 +133,13 @@ cmd_up() {
     vars+=("${line//\"/}")
   done <"$ENV_FILE"
   (cd "$ROOT" && env -i "${vars[@]}" TELEGRAM_BENCH_OUT="$out" node node_modules/vitest/vitest.mjs run --config scripts/telegram/vitest.seed.config.ts) >"$WORK/seed.log" 2>&1 \
-    || { tail -30 "$WORK/seed.log"; die "preparazione della pasticceria di prova fallita (log: $WORK/seed.log)"; }
-  local org; org="$(sed -n 's/^TELEGRAM_TEST_ORG_ID=//p' "$out")"; rm -f "$out"
-  [[ "$org" =~ ^[0-9a-f-]{36}$ ]] || die "la preparazione non ha restituito la pasticceria di prova"
-  echo "TELEGRAM_TEST_ORG_ID=$org" >>"$ENV_FILE"
+    || { rm -f "$out"; tail -30 "$WORK/seed.log"; die "preparazione delle pasticcerie di prova fallita (log: $WORK/seed.log)"; }
+  [[ -s "$out" ]] || { rm -f "$out"; die "la preparazione non ha restituito le credenziali di prova"; }
+  # Credenziali sintetiche del sito di prova: restano in un file locale a permessi ristretti.
+  mv "$out" "$CREDENTIALS_FILE"; chmod 600 "$CREDENTIALS_FILE"
   # Il registro degli invii simulati parte vuoto: conta solo ciò che confermi tu dalla chat.
   : >"$OUTBOX_FILE"
-  echo "✓ pasticceria di prova pronta, chat abbinata collegata"
+  echo "✓ due pasticcerie di prova pronte, sei persone, nessuna chat collegata"
 
   bash "$LOCAL" app
 
@@ -161,17 +152,18 @@ cmd_up() {
   kill -0 "$(cat "$WORK/poller.pid")" 2>/dev/null || { tail -5 "$WORK/poller.log"; die "il ponte con Telegram non è partito"; }
 
   echo
-  echo "✓ Banco di prova pronto. Scrivi al bot dal telefono."
+  echo "✓ Banco di prova pronto."
+  echo "  Ogni persona: accede al sito con le proprie credenziali → Impostazioni → «Telegram di prova»"
+  echo "  → «Collega la mia chat Telegram» → scrive il codice al bot dalla propria chat privata."
   cmd_credentials
   echo "  Invii ai fornitori simulati: bash scripts/telegram/bench.sh outbox"
   echo "  Per fermare tutto:           bash scripts/telegram/bench.sh down"
 }
 
 cmd_credentials() {
-  [[ -f "$ENV_FILE" ]] || die "ambiente di prova non avviato: esegui '$0 up'"
+  [[ -f "$ENV_FILE" && -f "$CREDENTIALS_FILE" ]] || die "ambiente di prova non avviato: esegui '$0 up'"
   echo "  Sito di prova: http://localhost:$PORT"
-  echo "  Email:         $(env_value E2E_BENCH_EMAIL)"
-  echo "  Password:      $(env_value E2E_BENCH_PASSWORD)"
+  sed 's/^/  /' "$CREDENTIALS_FILE"
 }
 
 cmd_outbox() {
@@ -197,18 +189,17 @@ cmd_logs() {
 cmd_down() {
   stop_pid poller; stop_pid outbox
   bash "$LOCAL" down
-  # Il file generato contiene il token del bot: non resta in giro a banco spento.
-  rm -f "$ENV_FILE"
+  # Il file generato contiene il token del bot: non resta in giro a banco spento. Idem le credenziali di prova.
+  rm -f "$ENV_FILE" "$CREDENTIALS_FILE"
   echo "✓ banco di prova Telegram fermato (dati di prova eliminati)"
 }
 
 case "${1:-}" in
-  pair)        cmd_pair ;;
   up)          cmd_up ;;
   credentials) cmd_credentials ;;
   outbox)      cmd_outbox ;;
   status)      cmd_status ;;
   logs)        shift; cmd_logs "${1:-20}" ;;
   down)        cmd_down ;;
-  *) echo "uso: $0 pair|up|credentials|outbox|status|logs|down" >&2; exit 2 ;;
+  *) echo "uso: $0 up|credentials|outbox|status|logs|down" >&2; exit 2 ;;
 esac

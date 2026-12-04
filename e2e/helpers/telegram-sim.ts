@@ -1,5 +1,5 @@
 // =============================================================================
-// e2e/helpers/telegram-sim.ts — il «telefono» del titolare nei collaudi.
+// e2e/helpers/telegram-sim.ts — il «telefono» di una persona nei collaudi.
 //
 // Telegram è il banco di prova dello stesso motore di WhatsApp (modules/whatsapp/
 // telegram.ts). Qui l'API di Telegram (:4793) e OpenCode/MiMo (:4792) sono due
@@ -83,7 +83,8 @@ export class TelegramSim {
   // motore li scarterebbe come consegne duplicate (200 senza risposta).
   private updateId = Date.now();
 
-  readonly chatId = CHAT;
+  /** Di norma la chat del titolare predisposta dal seed; la spec 88 usa la chat di un'altra persona. */
+  constructor(readonly chatId: number = CHAT) {}
 
   async start(): Promise<void> {
     const token = TOKEN.replace(/[^\w:-]/g, '');
@@ -129,7 +130,7 @@ export class TelegramSim {
 
   textUpdate(text: string): Record<string, unknown> {
     const id = ++this.updateId;
-    return { update_id: id, message: { message_id: id, chat: { id: CHAT, type: 'private' }, text } };
+    return { update_id: id, message: { message_id: id, chat: { id: this.chatId, type: 'private' }, text } };
   }
 
   say(request: APIRequestContext, text: string): Promise<Sent[]> { return this.deliver(request, this.textUpdate(text)); }
@@ -137,7 +138,7 @@ export class TelegramSim {
   /** Il tocco di un pulsante come aggiornamento: riconsegnarlo identico simula una consegna duplicata. */
   tapUpdate(data: string): Record<string, unknown> {
     const id = ++this.updateId;
-    return { update_id: id, callback_query: { id: `cb-${id}`, message: { message_id: 1, chat: { id: CHAT, type: 'private' } }, data } };
+    return { update_id: id, callback_query: { id: `cb-${id}`, message: { message_id: 1, chat: { id: this.chatId, type: 'private' } }, data } };
   }
 
   tap(request: APIRequestContext, data: string): Promise<Sent[]> { return this.deliver(request, this.tapUpdate(data)); }
@@ -148,7 +149,7 @@ export class TelegramSim {
     const fileId = `voce${id}`;
     this.files.set(fileId, { bytes: oggVoice(6, id), path: `voice/${fileId}.oga`, type: 'audio/ogg' });
     this.mimoNext = heard;
-    return this.slow(request, { update_id: id, message: { message_id: id, chat: { id: CHAT, type: 'private' }, voice: { file_id: fileId, duration: 6, mime_type: 'audio/ogg', file_size: this.files.get(fileId)!.bytes.length } } });
+    return this.slow(request, { update_id: id, message: { message_id: id, chat: { id: this.chatId, type: 'private' }, voice: { file_id: fileId, duration: 6, mime_type: 'audio/ogg', file_size: this.files.get(fileId)!.bytes.length } } });
   }
 
   /** Foto: come sopra, con la lettura di MiMo dichiarata dal collaudo. */
@@ -159,7 +160,7 @@ export class TelegramSim {
     this.mimoNext = read;
     return this.slow(request, {
       update_id: id,
-      message: { message_id: id, chat: { id: CHAT, type: 'private' }, ...(caption ? { caption } : {}), photo: [{ file_id: fileId, width: 960, height: 1280, file_size: this.files.get(fileId)!.bytes.length }] },
+      message: { message_id: id, chat: { id: this.chatId, type: 'private' }, ...(caption ? { caption } : {}), photo: [{ file_id: fileId, width: 960, height: 1280, file_size: this.files.get(fileId)!.bytes.length }] },
     });
   }
 

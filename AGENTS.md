@@ -101,7 +101,8 @@ actions.ts     'use server'. FormData → service → revalidatePath/redirect. T
 Moduli presenti: `catalog`, `customers`, `documents`, `goods-receipts`,
 `identity`, `inventory`, `marketplace`, `ordering`, `portal`, `production`, `reporting`, `work-drafts`
 (bozze sul server di piano e import, ADR 011: scrittura solo via RPC dal proprietario, lettura per org, scadenza 7 giorni).
-`whatsapp` è il canale del titolare ([ADR 014](docs/adr/014-whatsapp-channel.md)): non ha query proprie sul dominio,
+`whatsapp` è il canale di ogni persona della pasticceria ([ADR 014](docs/adr/014-whatsapp-channel.md), persone e
+collegamenti in [ADR 016](docs/adr/016-team-access-individual-links.md)): non ha query proprie sul dominio,
 esegue solo le azioni del suo registro attraverso i servizi degli altri moduli. Prima di toccarlo:
 [`modules/whatsapp/AGENTS.md`](modules/whatsapp/AGENTS.md).
 
@@ -146,6 +147,7 @@ Se la modifica tocca SQL/RPC: l'unico modo di applicarla è una nuova migration 
 |------|--------|
 | `middleware.ts` | Gating workspace + RPC binding fragile + esclusione portale |
 | `modules/identity/workspace.ts` | Guard autoritativi customer/supplier |
+| `modules/identity/team.ts` + RPC `team_*` (095) | Persone e accessi: `org_members` e `org_invites` si scrivono **solo** da queste RPC (solo titolare, propria pasticceria, mai dal canale). Nel codice applicativo niente `insert/update/delete` diretti (il service role resta a seed e collaudi). Un account = una pasticceria (`P0329`). [ADR 016](docs/adr/016-team-access-individual-links.md) |
 | `lib/database.types.ts` | Tipi generati dal DB: rigenera, non editare a mano |
 | `lib/supabase/{server,middleware,admin}.ts` | Client SSR/admin. `admin` = service role, solo server |
 | `next.config.mjs` | externals pdf-parse, header no-store sul portale |

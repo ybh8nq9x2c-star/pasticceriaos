@@ -13,12 +13,13 @@
 //   • serve TELEGRAM_TEST_ENGINE=1 (assente = spento);
 //   • Supabase deve essere su questa macchina (127.0.0.1 / localhost): con il
 //     database di produzione, che è nel cloud, la configurazione è sempre null;
-//   • su Railway (RAILWAY_* presenti) è spento comunque;
-//   • risponde a UNA chat privata e a UNA pasticceria, entrambe dichiarate
-//     nell'ambiente. Il collegamento chat ↔ titolare lo crea la preparazione
-//     dell'ambiente di prova (scripts/telegram/bench.sh), mai un messaggio.
+//   • su Railway (RAILWAY_* presenti) è spento comunque.
+// Dalla 095 il banco non è più legato a UNA chat e a UNA pasticceria dichiarate
+// nell'ambiente: ogni mittente è risolto dal PROPRIO collegamento verificato
+// (codice generato dalla sua sessione del sito e scritto nella sua chat privata),
+// quindi si provano più persone e più pasticcerie. Un mittente sconosciuto non
+// legge e non scrive nulla: riceve solo le istruzioni per collegarsi.
 // =============================================================================
-import { z } from 'zod';
 import type { TelegramButton, TelegramClient, TelegramUpdate } from '@/modules/agent-capture/telegram';
 import { splitForDelivery, type Inbound, type OutMessage, type Transport } from './meta';
 
@@ -27,8 +28,6 @@ const OFFICIAL_API = 'https://api.telegram.org';
 
 export interface TelegramBenchConfig {
   token: string;
-  chatId: number;
-  organizationId: string;
   /** API di Telegram: quella ufficiale, oppure un finto server LOCALE nei collaudi. */
   apiUrl: string;
 }
@@ -50,18 +49,32 @@ export function readTelegramBenchConfig(env: NodeJS.ProcessEnv): TelegramBenchCo
   if (!isLocalUrl(env.NEXT_PUBLIC_SUPABASE_URL)) return null;
   if (Object.keys(env).some((name) => name.startsWith('RAILWAY_') && env[name])) return null;
   const token = env.TELEGRAM_BOT_TOKEN?.trim();
-  const chat = env.TELEGRAM_TEST_CHAT_ID?.trim() ?? '';
-  const org = z.string().uuid().safeParse(env.TELEGRAM_TEST_ORG_ID?.trim());
-  if (!token || !/^\d+:[A-Za-z0-9_-]+$/u.test(token) || !org.success) return null;
-  if (!/^[1-9]\d*$/u.test(chat) || !Number.isSafeInteger(Number(chat))) return null;
+  if (!token || !/^\d+:[A-Za-z0-9_-]+$/u.test(token)) return null;
   const api = env.TELEGRAM_API_URL?.trim();
   // Un indirizzo alternativo vale solo se è su questa macchina (finto Telegram dei collaudi).
   if (api && !isLocalUrl(api)) return null;
-  return { token, chatId: Number(chat), organizationId: org.data, apiUrl: (api ?? OFFICIAL_API).replace(/\/+$/u, '') };
+  return { token, apiUrl: (api ?? OFFICIAL_API).replace(/\/+$/u, '') };
 }
 
-/** Identità del mittente nel collegamento del canale (colonna `wa_user_id`). */
+/**
+ * Identità del mittente nel collegamento del canale (colonna `wa_user_id`): l'identificativo numerico
+ * della chat PRIVATA, che nel protocollo coincide con quello dell'utente ed è stabile. Mai lo username,
+ * mai un numero di telefono, mai qualcosa scritto nel messaggio.
+ */
 export const telegramSender = (chatId: number) => `telegram:${chatId}`;
+
+/**
+ * La chat privata di una persona: tipo `private`, identificativo positivo e, quando Telegram dichiara
+ * il mittente, lo stesso identificativo e non un bot. Gruppi, canali e inoltri di bot restano fuori.
+ */
+export function telegramPrivateSender(update: TelegramUpdate): number | null {
+  const callback = update.callback_query;
+  const chat = update.message?.chat ?? callback?.message?.chat;
+  if (!chat || chat.type !== 'private' || chat.id <= 0) return null;
+  const from = update.message?.from ?? callback?.from;
+  if (from && (from.is_bot === true || from.id !== chat.id)) return null;
+  return chat.id;
+}
 
 const IMAGE_MIME = /^image\/(?:jpeg|png|webp)$/u;
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -71,7 +84,7 @@ export function telegramToInbound(update: TelegramUpdate): Inbound | null {
   const callback = update.callback_query;
   const message = update.message;
   const chat = message?.chat ?? callback?.message?.chat;
-  if (!chat || chat.type !== 'private') return null;
+  if (!chat || telegramPrivateSender(update) === null) return null;
   const base = {
     // update_id è unico per bot: una riconsegna dello stesso aggiornamento è un duplicato.
     wamid: `telegram:${chat.id}:${update.update_id}`,
@@ -131,7 +144,7 @@ const mimeFromBytes = (bytes: Buffer): string | null => {
   return null;
 };
 
-/** Il trasporto del canale sopra il client del pilota: il destinatario è SEMPRE la chat ammessa. */
+/** Il trasporto del canale sopra il client del pilota: il destinatario è SEMPRE la chat che ha scritto. */
 export function createTelegramTransport(client: Pick<TelegramClient, 'sendHtml' | 'download'>, chatId: number): Transport {
   return {
     async send(_to, message) {

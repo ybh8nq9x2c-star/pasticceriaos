@@ -4,7 +4,8 @@
 // Le tabelle whatsapp_* non sono leggibili né scrivibili dai client: ci arriva
 // soltanto il service role, da qui. Nessuna regola di dominio in questo file e
 // nessuna tabella di dominio: le operazioni del gestionale passano dai servizi
-// dei moduli, eseguiti come il titolare (session.ts).
+// dei moduli, eseguiti come la PERSONA collegata (session.ts). Il service role
+// qui serve solo a riconoscere il mittente e a tenere eventi e proposte.
 // =============================================================================
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -15,11 +16,16 @@ import { mapSupabaseError } from '@/lib/errors';
 // dal DB, non si edita a mano): qui il client è volutamente non tipizzato.
 const db = (): SupabaseClient => createAdminClient() as unknown as SupabaseClient;
 
+/** Canale del collegamento (095): WhatsApp è il prodotto, Telegram il banco di prova locale. */
+export type LinkChannel = 'whatsapp' | 'telegram';
+
 export interface LinkRow {
   id: string;
   organization_id: string;
   user_id: string;
+  channel: LinkChannel;
   status: 'pending' | 'active' | 'revoked';
+  revoked_reason: 'self' | 'owner' | 'member_removed' | 'expired_code' | 'replaced' | null;
   wa_user_id: string | null;
   wa_phone: string | null;
   phone_number_id: string | null;
@@ -67,11 +73,25 @@ export interface ProposalRow {
 }
 
 // ── Collegamenti ─────────────────────────────────────────────────────────────
-export async function findActiveLink(sender: { waUserId: string | null; waPhone: string | null }): Promise<LinkRow | null> {
-  // Prima l'identificativo business-scoped (sempre presente), poi il numero.
+export async function findActiveLink(sender: { channel?: LinkChannel; waUserId: string | null; waPhone: string | null }): Promise<LinkRow | null> {
+  const channel = sender.channel ?? 'whatsapp';
+  // Prima l'identificativo business-scoped (sempre presente), poi il numero. Sempre dentro il canale del mittente.
   for (const [column, value] of [['wa_user_id', sender.waUserId], ['wa_phone', sender.waPhone]] as const) {
     if (!value) continue;
-    const { data, error } = await db().from('whatsapp_links').select('*').eq('status', 'active').eq(column, value).maybeSingle();
+    const { data, error } = await db().from('whatsapp_links').select('*').eq('status', 'active').eq('channel', channel).eq(column, value).maybeSingle();
+    if (error) throw mapSupabaseError(error);
+    if (data) return data as LinkRow;
+  }
+  return null;
+}
+
+/** L'ultimo collegamento CHIUSO di questa identità: serve solo a dire al mittente perché non vale più. */
+export async function findLastRevokedLink(sender: { channel?: LinkChannel; waUserId: string | null; waPhone: string | null }): Promise<LinkRow | null> {
+  const channel = sender.channel ?? 'whatsapp';
+  for (const [column, value] of [['wa_user_id', sender.waUserId], ['wa_phone', sender.waPhone]] as const) {
+    if (!value) continue;
+    const { data, error } = await db().from('whatsapp_links').select('*').eq('status', 'revoked').eq('channel', channel).eq(column, value)
+      .order('revoked_at', { ascending: false }).limit(1).maybeSingle();
     if (error) throw mapSupabaseError(error);
     if (data) return data as LinkRow;
   }
@@ -95,10 +115,10 @@ export async function touchLink(id: string, patch: { waUserId?: string | null; w
 }
 
 export async function claimLink(args: {
-  codeHash: string; waUserId: string | null; waPhone: string | null; phoneNumberId: string; displayHint: string | null;
+  channel?: LinkChannel; codeHash: string; waUserId: string | null; waPhone: string | null; phoneNumberId: string; displayHint: string | null;
 }): Promise<{ outcome: string; link_id?: string }> {
-  const { data, error } = await db().rpc('whatsapp_link_claim', {
-    p_code_hash: args.codeHash, p_wa_user_id: args.waUserId, p_wa_phone: args.waPhone,
+  const { data, error } = await db().rpc('channel_link_claim', {
+    p_channel: args.channel ?? 'whatsapp', p_code_hash: args.codeHash, p_wa_user_id: args.waUserId, p_wa_phone: args.waPhone,
     p_phone_number_id: args.phoneNumberId, p_display_hint: args.displayHint,
   });
   if (error) throw mapSupabaseError(error);
@@ -112,6 +132,13 @@ export async function getMemberRole(userId: string, organizationId: string): Pro
   if (!data) return null;
   const { data: user } = await db().auth.admin.getUserById(userId);
   return { role: (data as { role: string }).role, email: user?.user?.email ?? null };
+}
+
+/** Solo il ruolo, senza passare da GoTrue: il controllo prima di OGNI consegna deve costare una query. */
+export async function getMembershipRole(userId: string, organizationId: string): Promise<string | null> {
+  const { data, error } = await db().from('org_members').select('role').eq('user_id', userId).eq('organization_id', organizationId).maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return data ? (data as { role: string }).role : null;
 }
 
 // ── Eventi (deduplica prima di qualsiasi inferenza) ──────────────────────────
@@ -261,6 +288,13 @@ export async function transitionProposal(
   const { data, error } = await query.select('*').maybeSingle();
   if (error) throw mapSupabaseError(error);
   return (data as ProposalRow | null) ?? null;
+}
+
+/** Chi non è più autorizzato non lascia proposte confermabili: i pulsanti già mostrati smettono di valere. */
+export async function revokeOpenProposals(linkId: string): Promise<void> {
+  const { error } = await db().from('whatsapp_proposals').update({ status: 'revoked', updated_at: new Date().toISOString() })
+    .eq('link_id', linkId).eq('status', 'open');
+  if (error) throw mapSupabaseError(error);
 }
 
 export async function expireProposals(linkId: string): Promise<void> {

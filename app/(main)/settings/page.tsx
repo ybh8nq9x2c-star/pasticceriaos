@@ -8,10 +8,13 @@ import Link from 'next/link';
 import { requireSession, getFiscalProfile } from '@/modules/identity/service';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { FiscalProfileForm } from '@/components/settings/FiscalProfileForm';
-import { WhatsappLinkCard } from '@/components/settings/WhatsappLinkCard';
+import { ChannelLinkCard } from '@/components/settings/ChannelLinkCard';
+import { TeamAccessCard } from '@/components/settings/TeamAccessCard';
+import { getTeamOverview, type TeamOverview } from '@/modules/identity/team';
 import { getLinkStatus, type LinkStatus } from '@/modules/whatsapp/link';
 import { metaConfigFromEnv } from '@/modules/whatsapp/meta';
 import { isChannelSessionConfigured } from '@/modules/whatsapp/session';
+import { readTelegramBenchConfig } from '@/modules/whatsapp/telegram';
 
 export const metadata: Metadata = { title: 'Impostazioni' };
 
@@ -54,10 +57,14 @@ export default async function SettingsPage() {
   const fiscal = await getFiscalProfile();
   const roleLabel = ROLE_LABELS[session.role] ?? session.role;
   // Lo stato del collegamento non deve mai impedire di aprire le Impostazioni.
-  const whatsapp: LinkStatus = await getLinkStatus().catch(() => ({
-    status: 'none' as const, displayHint: null, verifiedAt: null, codeExpiresAt: null, lastSeenAt: null,
-  }));
+  const noLink: LinkStatus = { status: 'none', displayHint: null, verifiedAt: null, codeExpiresAt: null, lastSeenAt: null };
+  const whatsapp: LinkStatus = await getLinkStatus('whatsapp').catch(() => noLink);
   const whatsappConfigured = metaConfigFromEnv() !== null && isChannelSessionConfigured();
+  // Telegram: solo dove il banco di prova locale è acceso (mai in produzione: vedi modules/whatsapp/telegram.ts).
+  const telegramBench = isChannelSessionConfigured() && readTelegramBenchConfig(process.env) !== null;
+  const telegram: LinkStatus | null = telegramBench ? await getLinkStatus('telegram').catch(() => noLink) : null;
+  // Persone e accessi: solo il titolare (lo ricontrolla il database). Un errore non blocca le Impostazioni.
+  const team: TeamOverview | null = session.role === 'owner' ? await getTeamOverview().catch(() => null) : null;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto space-y-6">
@@ -83,18 +90,40 @@ export default async function SettingsPage() {
         <FiscalProfileForm initial={fiscal} canEdit={session.role === 'owner'} />
       </div>
 
-      {/* WhatsApp: il collegamento parte da qui, mai dalla chat */}
+      {/* Persone e accessi: inviti, ruoli, rimozioni (solo titolare) */}
+      {session.role === 'owner' && (
+        <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+          <div className="px-6 py-4 border-b border-divider bg-bg">
+            <h2 className="text-base font-bold text-ink">Persone e accessi</h2>
+          </div>
+          {team
+            ? <TeamAccessCard overview={team} />
+            : <p className="px-6 py-5 text-sm text-ink-muted" data-testid="team-unavailable">Non riesco a leggere le persone della pasticceria in questo momento. Riprova fra poco.</p>}
+        </div>
+      )}
+
+      {/* WhatsApp: ognuno collega il PROPRIO numero da qui, mai dalla chat */}
       <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
         <div className="px-6 py-4 border-b border-divider bg-bg">
           <h2 className="text-base font-bold text-ink">WhatsApp</h2>
         </div>
-        <WhatsappLinkCard
+        <ChannelLinkCard
+          channel="whatsapp"
           initial={whatsapp}
-          canManage
           configured={whatsappConfigured}
           businessNumber={process.env.WHATSAPP_DISPLAY_NUMBER?.trim() || null}
         />
       </div>
+
+      {/* Telegram: banco di prova locale dello stesso motore */}
+      {telegram && (
+        <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+          <div className="px-6 py-4 border-b border-divider bg-bg">
+            <h2 className="text-base font-bold text-ink">Telegram di prova (solo in locale)</h2>
+          </div>
+          <ChannelLinkCard channel="telegram" initial={telegram} configured />
+        </div>
+      )}
 
       {/* Soglie stock */}
       <SectionCard title="Soglie magazzino">

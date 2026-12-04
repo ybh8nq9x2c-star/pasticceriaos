@@ -5,6 +5,9 @@ import { MAX_VOICE_BYTES } from './transcribe';
 const BASE = 'https://api.telegram.org';
 
 const chatSchema = z.object({ id: z.number().int().safe(), type: z.string() });
+// Mittente dichiarato dal protocollo (non dal testo del messaggio): serve al banco di prova del motore
+// per verificare che in una chat privata chi scrive sia la persona della chat, e non un bot.
+const fromSchema = z.object({ id: z.number().int().safe(), is_bot: z.boolean().optional() });
 const voiceSchema = z.object({
   file_id: z.string().min(1).max(512),
   duration: z.number().int().nonnegative(),
@@ -18,11 +21,12 @@ const documentSchema = fileSchema.extend({ file_name: z.string().max(300).option
 export const telegramUpdateSchema = z.object({
   update_id: z.number().int().safe().nonnegative(),
   message: z.object({
-    chat: chatSchema, text: z.string().max(4096).optional(), voice: voiceSchema.optional(),
+    chat: chatSchema, from: fromSchema.optional(), text: z.string().max(4096).optional(), voice: voiceSchema.optional(),
     caption: z.string().max(1024).optional(), photo: z.array(photoSchema).max(12).optional(), document: documentSchema.optional(),
   }).optional(),
   callback_query: z.object({
     id: z.string().min(1).max(128),
+    from: fromSchema.optional(),
     message: z.object({ chat: chatSchema }).optional(),
     data: z.string().max(64).optional(),
   }).optional(),

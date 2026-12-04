@@ -7,7 +7,7 @@
 // dello stack locale è puntata da scripts/e2e/local.sh. Nessuna chiamata esce
 // dalla macchina. Vero è tutto il resto: route, segreto, motore, servizi, sito.
 // Pasticceria dedicata del seed («Pasticceria Telegram E2E») con un ordine
-// inviato a Bianchi Latticini di 10 kg di burro, la chat ammessa già collegata e
+// inviato a Bianchi Latticini di 10 kg di burro, la chat del titolare già collegata e
 // il fornitore di prova collegato su BakeryOs (per l'ordine dal catalogo condiviso, T7).
 // =============================================================================
 
@@ -129,11 +129,13 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     expect(sent).toHaveLength(0);
   });
 
-  test('T2 · solo la chat privata ammessa: le altre ricevono un avviso, i gruppi niente', async ({ request }) => {
+  test('T2 · solo le chat private collegate: le altre ricevono le istruzioni per collegarsi, i gruppi niente', async ({ request }) => {
     const stranger = await say(request, 'quanto burro mi resta?', CHAT + 1);
     expect(stranger).toHaveLength(1);
     expect(stranger[0].chat_id).toBe(CHAT + 1);
-    expect(textOf(stranger)).toContain('non è aperto ad altre chat');
+    // 095: non c'è più una sola chat ammessa. Chi non ha collegato la propria chat riceve solo come collegarsi.
+    expect(textOf(stranger)).toContain('Questa chat non è collegata a BakeryOs');
+    expect(textOf(stranger)).toContain('Impostazioni → Telegram di prova');
     expect(textOf(stranger)).not.toMatch(/\d\s*kg/);
     expect(await say(request, 'quanto burro mi resta?', -1001234, 'supergroup')).toHaveLength(0);
   });

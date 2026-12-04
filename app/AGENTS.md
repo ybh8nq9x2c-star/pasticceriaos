@@ -7,7 +7,8 @@ App Router Next.js 15 (React 19; `params`/`searchParams` sono Promise da `await`
 
 ```
 app/(auth)/        login, signup            → pubblico (layout dedicato)
-app/onboarding/    scelta account_type      → authed, org opzionale
+app/onboarding/    scelta account_type      → authed, org opzionale (con un invito in sospeso ripropone l'invito)
+app/invite/[token] accettazione di un invito → aperta a tutti: senza sessione chiede login/registrazione (cookie httpOnly `bos_invite`, 1 h)
 app/auth/callback/ scambio OAuth/magic-link → pubblico
 app/(main)/        BAKERY / CUSTOMER        → layout guard: requireCustomerSession()
 app/supplier/      SUPPLIER                 → layout guard: requireSupplierSession()

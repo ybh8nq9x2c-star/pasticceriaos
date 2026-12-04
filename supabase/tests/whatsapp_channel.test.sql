@@ -89,7 +89,9 @@ end $$;
 -- 3) dal canale: impostazioni chiuse, operazioni quotidiane aperte
 select pg_temp.act_as('88000000-0000-4000-8000-0000000000a1', 'whatsapp');
 select pg_temp.expect_error($q$update organizations set name = 'Altro nome' where id = '88000000-1111-4000-8000-00000000000a'$q$, array['P0261'], '088-3a dati organizzazione');
-select pg_temp.expect_error($q$update org_members set role = 'owner' where user_id = '88000000-0000-4000-8000-0000000000a2'$q$, array['P0261'], '088-3b ruoli');
+-- Dalla 095 i ruoli si cambiano solo con team_member_set_role: dal canale resta P0261, e l'UPDATE diretto non è concesso a nessuno.
+select pg_temp.expect_error($q$select public.team_member_set_role('88000000-0000-4000-8000-0000000000a2', 'owner')$q$, array['P0261'], '088-3b ruoli');
+select pg_temp.expect_error($q$update org_members set role = 'owner' where user_id = '88000000-0000-4000-8000-0000000000a2'$q$, array['42501'], '088-3b-bis ruoli, scrittura diretta');
 select pg_temp.expect_error($q$insert into production_template_items (organization_id, weekday, recipe_id, batch_count) values ('88000000-1111-4000-8000-00000000000a', 1, '88000000-4444-4000-8000-0000000000a1', 2)$q$, array['P0261'], '088-3c settimana tipo');
 select pg_temp.expect_error($q$select public.whatsapp_link_start(repeat('a', 64))$q$, array['P0261'], '088-3d collegamento dal canale');
 select pg_temp.expect_error($q$select public.whatsapp_link_revoke()$q$, array['P0261'], '088-3e revoca dal canale');

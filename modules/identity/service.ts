@@ -22,7 +22,7 @@ import {
 // Auth
 // ---------------------------------------------------------------------------
 
-export async function signUp(input: SignUpInput): Promise<{ userId: string }> {
+export async function signUp(input: SignUpInput): Promise<{ userId: string; hasSession: boolean }> {
   const validated = signUpSchema.parse(input);
   const supabase = await createClient();
 
@@ -39,7 +39,8 @@ export async function signUp(input: SignUpInput): Promise<{ userId: string }> {
   if (error) throw new AuthError(error.message);
   if (!data.user) throw new AuthError('Signup fallito: nessun utente restituito');
 
-  return { userId: data.user.id };
+  // `hasSession` è vero solo dove la conferma dell'email è spenta (stack locale): la sessione nasce subito.
+  return { userId: data.user.id, hasSession: !!data.session };
 }
 
 export async function signIn(input: SignInInput): Promise<{ userId: string }> {

@@ -12,7 +12,7 @@ import * as ordering from '@/modules/ordering/service';
 import { startLink } from '../link';
 import { confirmFromSite, listMyProposals } from '../site';
 import type { TelegramBenchConfig } from '../telegram';
-import { BENCH_CLOSED, BENCH_START, BENCH_UNLINKED, handleTelegramBenchUpdate } from '../telegram-bench';
+import { BENCH_START, BENCH_UNLINKED, handleTelegramBenchUpdate } from '../telegram-bench';
 import { body, buttonsOf, count, createWorld, linkTelegramChat, png, stockOf, verbId, type MimoScript, type World } from './world';
 
 const CHAT = 700_000_000 + Math.floor(Math.random() * 90_000_000);
@@ -20,13 +20,15 @@ const STRANGER = CHAT + 1;
 const TOKEN = '700000001:sintetico-collaudo';
 
 interface Sent { chatId: number; text: string; buttons: TelegramButton[] }
+/** Il banco non dichiara più chat né pasticceria: `chatId` è solo la chat da cui QUESTO test scrive. */
+interface TestBench extends TelegramBenchConfig { chatId: number }
 
 /** Una chat Telegram finta: manda aggiornamenti al banco di prova e raccoglie le risposte. */
 class TelegramChat {
   readonly sent: Sent[] = [];
   readonly answered: string[] = [];
   private updateId = Math.floor(Math.random() * 1e9);
-  constructor(private readonly world: World, readonly config: TelegramBenchConfig) {}
+  constructor(private readonly world: World, readonly config: TestBench) {}
 
   private plain = (html: string) => html.replace(/<\/?[bi]>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&');
   readonly client: TelegramClient = {
@@ -113,7 +115,7 @@ const closeOpen = async () => {
 beforeAll(async () => {
   w = await createWorld('tg', { link: false });
   await linkTelegramChat(w, CHAT);
-  tg = new TelegramChat(w, { token: TOKEN, chatId: CHAT, organizationId: w.orgId, apiUrl: 'http://127.0.0.1:1' });
+  tg = new TelegramChat(w, { token: TOKEN, chatId: CHAT, apiUrl: 'http://127.0.0.1:1' });
 });
 
 describe('prima prova: «Del burro ne aspettavo dieci chili, ne sono arrivati otto»', () => {
@@ -431,11 +433,11 @@ describe('divieti: valgono identici', () => {
   });
 });
 
-describe('solo la chat privata e la pasticceria dichiarate', () => {
+describe('solo chat private collegate: ognuna opera sulla pasticceria del proprio collegamento', () => {
   it('un\'altra chat riceve un avviso solo, nessun dato e nessun evento', async () => {
     const events = await count(w, 'whatsapp_events');
     const first = await tg.say('quanto burro mi resta?', STRANGER);
-    expect(first).toEqual([{ chatId: STRANGER, text: BENCH_CLOSED, buttons: [] }]);
+    expect(first).toEqual([{ chatId: STRANGER, text: BENCH_UNLINKED, buttons: [] }]);
     expect(await tg.say('quanto burro mi resta?', STRANGER)).toHaveLength(0);
     expect(await count(w, 'whatsapp_events')).toBe(events);
   });
@@ -452,19 +454,43 @@ describe('solo la chat privata e la pasticceria dichiarate', () => {
     expect(await tg.deliver(tg.message({ text: 'quanto burro mi resta?' }, -1001234, 'supergroup'))).toHaveLength(0);
   });
 
-  it('la chat ammessa su un\'altra pasticceria non passa', async () => {
-    const other = new TelegramChat(w, { ...tg.config, organizationId: '11111111-1111-4111-8111-111111111111' });
-    expect(text(await other.say('quanto burro mi resta?'))).toBe(BENCH_UNLINKED);
+  it('nessuna pasticceria «del banco»: la stessa chat risponde con i dati del proprio collegamento, un\'altra chat con i suoi', async () => {
+    // Prima del 095 la pasticceria era dichiarata nell'ambiente. Ora la decide il collegamento di chi scrive.
+    const second = await createWorld('tg2b', { link: false });
+    const chatId = CHAT + 4;
+    await linkTelegramChat(second, chatId);
+    await second.site(() => inventory.adjustStockToCount({ ingredientProductId: second.ingredients.burro, countedQuantity: '3.7', unit: 'kg' }));
+    const other = new TelegramChat(second, { ...tg.config, chatId });
+    const mine = (await stockOf(w, w.ingredients.burro))!;
+    expect(mine).not.toBe(3.7);
+    const [a, b] = await Promise.all([tg.say('quanto burro mi resta?'), other.say('quanto burro mi resta?')]);
+    expect(text(b)).toContain('3,7 kg');
+    expect(text(a)).not.toContain('3,7 kg');
+    expect(text(a)).toMatch(/Burro: .* kg/);
+    expect(a.every((m) => m.chatId === CHAT) && b.every((m) => m.chatId === chatId)).toBe(true);
   });
 
-  it('da Telegram non ci si collega con un codice: il collegamento avviato dal sito resta in attesa', async () => {
+  it('un codice nato per WhatsApp non collega una chat Telegram: resta in attesa', async () => {
     const second = await createWorld('tg2', { link: false, stock: false });
     const { code } = await second.site(() => startLink());
     const chatId = CHAT + 2;
-    const unlinked = new TelegramChat(second, { token: TOKEN, chatId, organizationId: second.orgId, apiUrl: 'http://127.0.0.1:1' });
-    expect(text(await unlinked.say(`COLLEGA ${code.slice(0, 4)} ${code.slice(4)}`))).toBe(BENCH_UNLINKED);
-    const { data } = await second.db.from('whatsapp_links').select('status, wa_user_id').eq('organization_id', second.orgId);
-    expect(data).toEqual([{ status: 'pending', wa_user_id: null }]);
+    const unlinked = new TelegramChat(second, { token: TOKEN, chatId, apiUrl: 'http://127.0.0.1:1' });
+    const out = text(await unlinked.say(`COLLEGA ${code.slice(0, 4)} ${code.slice(4)}`));
+    expect(out).toMatch(/Codice non valido/);
+    const { data } = await second.db.from('whatsapp_links').select('status, wa_user_id, channel').eq('organization_id', second.orgId);
+    expect(data).toEqual([{ status: 'pending', wa_user_id: null, channel: 'whatsapp' }]);
+    expect(text(await unlinked.say('quanto burro mi resta?'))).not.toMatch(/kg/);
+  });
+
+  it('con un codice generato per Telegram dalla propria sessione la chat si collega e opera con il proprio ruolo', async () => {
+    const second = await createWorld('tg3', { link: false });
+    const { code } = await second.site(() => startLink('telegram'));
+    const chatId = CHAT + 5;
+    const mine = new TelegramChat(second, { token: TOKEN, chatId, apiUrl: 'http://127.0.0.1:1' });
+    expect(text(await mine.say(`COLLEGA ${code.slice(0, 4)} ${code.slice(4)}`))).toMatch(/Collegamento riuscito/);
+    const { data } = await second.db.from('whatsapp_links').select('status, wa_user_id, channel, user_id').eq('organization_id', second.orgId);
+    expect(data).toEqual([{ status: 'active', wa_user_id: `telegram:${chatId}`, channel: 'telegram', user_id: second.ownerId }]);
+    expect(text(await mine.say('quanto burro mi resta?'))).toMatch(/kg/);
   });
 
   it('/start presenta il collaudo senza passare dal motore', async () => {
@@ -482,7 +508,7 @@ describe('un solo interprete per i due canali', () => {
     const twin = await createWorld('tgtw', { link: false });
     const chatId = CHAT + 3;
     await linkTelegramChat(twin, chatId);
-    const tg = new TelegramChat(twin, { token: TOKEN, chatId, organizationId: twin.orgId, apiUrl: 'http://127.0.0.1:1' });
+    const tg = new TelegramChat(twin, { token: TOKEN, chatId, apiUrl: 'http://127.0.0.1:1' });
     await sentOrder(wa, '10');
     await sentOrder(twin, '10');
     for (const phrase of [PHRASE, 'Del buro ne aspetavo dieci chili, ne sono arivati otto', 'domani 40 brioche e 2 infornte di corneti vuoti', 'quanto buro mi resta']) {

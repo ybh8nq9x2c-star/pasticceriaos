@@ -1,0 +1,50 @@
+// =============================================================================
+// Una chat Telegram finta per i collaudi d'integrazione: consegna aggiornamenti
+// al banco di prova (`handleTelegramBenchUpdate`) con un client Telegram finto e
+// raccoglie le risposte. Nessuna configurazione di chat o pasticceria: come nel
+// banco vero, chi scrive è riconosciuto dal PROPRIO collegamento.
+// =============================================================================
+import { telegramUpdateSchema, type TelegramButton, type TelegramClient } from '@/modules/agent-capture/telegram';
+import { handleTelegramBenchUpdate } from '../telegram-bench';
+import type { Chat } from './world';
+
+export interface TelegramSent { chatId: number; text: string; buttons: TelegramButton[] }
+
+const CONFIG = { token: '730000001:sintetico-collaudo', apiUrl: 'http://127.0.0.1:1' };
+let nextUpdate = Math.floor(Math.random() * 1e9);
+
+export class TelegramTestChat {
+  readonly sent: TelegramSent[] = [];
+  readonly answered: string[] = [];
+  dropReplies = false;
+  /** `engine` presta la lettura finta (MiMo) e i media di una chat del mondo. */
+  constructor(readonly chatId: number, private readonly engine: Chat) {}
+
+  private plain = (html: string) => html.replace(/<\/?[bi]>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&');
+  readonly client: TelegramClient = {
+    send: async (chatId, text) => { if (this.dropReplies) return false; this.sent.push({ chatId, text, buttons: [] }); return true; },
+    sendHtml: async (chatId, html, rows) => { if (this.dropReplies) return false; this.sent.push({ chatId, text: this.plain(html), buttons: (rows ?? []).flat() }); return true; },
+    answer: async (id) => { this.answered.push(id); return true; },
+    download: async (id) => this.engine.media.get(id)?.bytes ?? null,
+  };
+
+  async deliver(update: Record<string, unknown>): Promise<TelegramSent[]> {
+    const from = this.sent.length;
+    await handleTelegramBenchUpdate(CONFIG, telegramUpdateSchema.parse(update), { client: this.client, mimo: this.engine.deps().mimo, ratePerMinute: 100_000 });
+    return this.sent.slice(from);
+  }
+  message(part: Record<string, unknown>, chat: { id: number; type: string } = { id: this.chatId, type: 'private' }) {
+    return { update_id: ++nextUpdate, message: { chat, ...part } };
+  }
+  say(text: string) { return this.deliver(this.message({ text })); }
+  tap(data: string) {
+    return this.deliver({ update_id: ++nextUpdate, callback_query: { id: `cb-${nextUpdate}`, message: { chat: { id: this.chatId, type: 'private' } }, data } });
+  }
+}
+
+export const tgText = (messages: TelegramSent[]) => messages.map((m) => m.text).join('\n---\n');
+export const tgVerb = (messages: TelegramSent[], verb: 'confirm' | 'fix' | 'cancel') => {
+  const found = [...messages].reverse().flatMap((m) => m.buttons).find((b) => b.callback_data.endsWith(`:${verb}`));
+  if (!found) throw new Error(`Nessun pulsante «${verb}» in: ${tgText(messages)}`);
+  return found.callback_data;
+};

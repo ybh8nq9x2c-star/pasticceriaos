@@ -1,8 +1,11 @@
 # modules/whatsapp/ — Agent Guide
 
-> Canale WhatsApp del **titolare**: fa dalla chat le operazioni di ogni giorno che già
-> esistono nel gestionale. Decisione e mappa completa delle operazioni:
-> [ADR 014](../../docs/adr/014-whatsapp-channel.md). Migration: `088_whatsapp_channel.sql`.
+> Canale WhatsApp di **ogni persona della pasticceria** (titolare, collaboratori, sola lettura):
+> ciascuno collega il proprio numero e fa dalla chat, con il proprio ruolo, le operazioni di ogni
+> giorno che già esistono nel gestionale. Decisione e mappa completa delle operazioni:
+> [ADR 014](../../docs/adr/014-whatsapp-channel.md). Persone, inviti, collegamenti per canale e
+> matrice dei permessi: [ADR 016](../../docs/adr/016-team-access-individual-links.md).
+> Migration: `088_whatsapp_channel.sql`, `095_team_access_channel_links.sql`.
 
 ## Invarianti (non negoziabili)
 
@@ -56,6 +59,25 @@
    conferma segue la strada dell'esito non certo, **mai «Non fatto»**: il gestionale non ha detto
    di no. Un messaggio d'errore mostrato in chat passa da `reasonOf`/`userMessage`/`refusal`, non
    da `error.message`.
+12. **Un collegamento è di UNA persona su UN canale** (095, ADR 016). `whatsapp_links.channel`
+   è esplicito (`whatsapp` | `telegram`): una persona ha al più un collegamento aperto per canale,
+   un'identità del canale appartiene al più a una persona. Nasce solo dalla sessione del sito di
+   quella persona (`channel_link_start`) e si completa dal suo canale con un codice a 8 cifre,
+   monouso, 10 minuti, conservato come hash (`channel_link_claim`: consumo atomico, appartenenza
+   ricontrollata, tentativi contati nel database). Organizzazione e ruolo non vengono mai dal
+   testo. Un codice nato per un canale non collega l'altro. Ricollegarsi chiude il collegamento
+   di prima e revoca le sue proposte aperte: bozze, pulsanti e risposte in attesa non passano alla
+   nuova identità né a un'altra persona.
+13. **Prima di consegnare, si ricontrolla il destinatario** (`recipientGate` in `engine.ts`).
+   Vale per la risposta appena preparata (`finish`) **e per la riconsegna di una risposta
+   memorizzata** (evento duplicato): collegamento ancora attivo, stessa persona, ancora membro
+   della stessa pasticceria. Se no, il contenuto non parte: arriva solo l'avviso
+   (`notMemberNotice`, `revokedByOwnerNotice`, `linkClosedNotice`) e la risposta memorizzata viene
+   svuotata. Alla rimozione di un membro il database fa la sua parte da solo (trigger della 095):
+   chiude i collegamenti, revoca le proposte aperte, chiude come «esito non verificato» le
+   conferme rimaste a metà, cancella le risposte non consegnate. Chi aggiunge un percorso che
+   invia qualcosa al mittente deve passare dal cancello. Limite dichiarato: ciò che è già stato
+   consegnato non si ritira.
 
 ## File
 
@@ -64,14 +86,14 @@
 | `meta.ts` | Cloud API: challenge, firma sui byte, payload in ingresso, messaggi in uscita, download dei media. Puro tranne `createTransport` |
 | `mimo.ts` | Prompt (`MIMO_PROMPT`), richiesta, validazione dell'uscita, esiti distinti (leggibile, parziale, vuoto, troncato, tecnico) |
 | `session.ts` + `lib/supabase/channel-context.ts` | JWT del canale e client nel contesto asincrono (`runAsMember`: l'identità è quella del mittente) |
-| `link.ts`, `actions.ts`, `components/settings/WhatsappLinkCard.tsx` | Collegamento del numero **dal sito** |
+| `link.ts`, `actions.ts`, `components/settings/ChannelLinkCard.tsx` | Collegamento del **proprio** numero (o della propria chat Telegram di prova) **dal sito**: `startLink(channel)`, `claimLink`, `revokeLink(channel)` sulle RPC `channel_link_*` |
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
 | `interpret.ts`, `frames.ts` | Dal testo all'intenzione (a regole); `Frame` = proposta ancora correggibile |
 | `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo; zona di un taglio (`assessSource`), copertura (`sourceCoverage`), riepilogo operativo (`documentSummary`), estratto dichiarato (`excerpt`). Le tabelle a colonne le legge `modules/goods-receipts/ddt-table.ts` |
 | `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 45 azioni; un file per dominio |
 | `handlers/receiving.ts`, `handlers/link-choice.ts`, `receiving-amend.ts` | **DDT → catalogo → ricevimento** (094): «merce arrivata» e «aggiungi i prodotti» da un documento letto, domanda raggruppata sui collegamenti incerti, rettifiche scritte a una riga (vedi sotto) |
 | `shared-order.ts`, `handlers/shared-orders.ts` | Ordine a un fornitore **collegato a BakeryOs** dal suo catalogo condiviso (vedi sotto) |
-| `engine.ts` | Un messaggio in ingresso: identità e ruolo, deduplica, recupero delle conferme rimaste a metà, lettura, proposta, ricevuta |
+| `engine.ts` | Un messaggio in ingresso: identità e ruolo, deduplica, recupero delle conferme rimaste a metà, lettura, proposta, ricevuta; `recipientGate` prima di ogni consegna |
 | `settle.ts` | **Conferma** e **recupero** di una proposta: unica implementazione per chat e sito |
 | `errors.ts` | Cosa di un errore si può dire in chat: `isTechnical` (guasto del database, distinto sul **codice** dalla regola del gestionale), `reasonOf`, `logTechnical` (nei log il codice, mai il testo) |
 | `site.ts`, `site-actions.ts`, `components/today/ChannelProposals.tsx` | Le proposte aperte in chat viste, confermate o annullate **dal sito** (`/activity?coda=oggi`) |
@@ -320,35 +342,44 @@ Collaudi: `__tests__/shared-order.test.ts`, `__integration__/10-ordini-collegati
 ## Telegram: solo banco di prova
 
 Telegram **non è un canale del prodotto**: al lancio i clienti usano WhatsApp. Serve a provare dal
-telefono, in privato, lo stesso motore. Regole:
+telefono, in privato, lo stesso motore, anche **con più persone e più pasticcerie**. Regole:
 
 - `telegram.ts` traduce soltanto il protocollo (aggiornamento Telegram → `Inbound`, `OutMessage` →
-  messaggio Telegram). **Niente interpretazione, niente regole di dominio, niente testi propri del
-  canale**: una correzione all'interprete vale per entrambi perché l'interprete è uno solo. Il
-  collaudo `09-telegram` confronta le risposte dei due canali sulla stessa frase.
+  messaggio Telegram). **Niente interpretazione, niente regole di dominio**: una correzione
+  all'interprete vale per entrambi perché l'interprete è uno solo. Il collaudo `09-telegram`
+  confronta le risposte dei due canali sulla stessa frase. Le sole parole diverse sono quelle del
+  collegamento (`CHANNEL_WORDS` in `render.ts`: «questa chat», «Impostazioni → Telegram di prova»).
 - Il JWT resta quello del canale (`bakeryos_channel = 'whatsapp'`): i divieti del database valgono
-  identici. I testi dicono «Da WhatsApp…» anche su Telegram, di proposito: si prova ciò che leggerà
-  il cliente.
+  identici. I testi operativi dicono «Da WhatsApp…» anche su Telegram, di proposito: si prova ciò
+  che leggerà il cliente.
 - **Spento fuori da un ambiente locale** (`readTelegramBenchConfig`): serve `TELEGRAM_TEST_ENGINE=1`,
   Supabase su `127.0.0.1`/`localhost`, nessuna variabile `RAILWAY_*`. Con il database di produzione
   la configurazione è sempre `null`. Non allentare questo controllo.
-- **Una chat, una pasticceria**, dichiarate nell'ambiente. Il collegamento chat ↔ titolare è una
-  riga di `whatsapp_links` con identità `telegram:<chat>` creata dalla preparazione dell'ambiente
-  (`scripts/telegram/seed.bench.ts`, `scripts/e2e/seed.ts`): **mai da un messaggio**
-  (`acceptLinkCodes: false`, quindi «COLLEGA …» da Telegram non collega nulla).
+- **Nessuna chat e nessuna pasticceria nell'ambiente.** La configurazione del banco è solo
+  `{ token, apiUrl }`. Il mittente è l'**id della chat privata** che Telegram certifica
+  (`telegramPrivateSender`: `chat.type === 'private'`, `from.id === chat.id`, non un bot): mai lo
+  username, mai un numero scritto nel messaggio. Gruppi e canali: nessuna risposta, nessun dato.
+- **Ogni mittente è risolto dal PROPRIO collegamento** sul canale `telegram`: persona,
+  pasticceria e ruolo vengono da lì. Chi non è collegato non entra nel motore operativo: riceve
+  le istruzioni per collegarsi (una volta ogni dieci minuti) e l'unica cosa che passa è un codice
+  generato dalla sua sessione del sito («COLLEGA 1234 5678»). **Non esiste una lista di chat
+  ammesse e nessun mittente nuovo viene assegnato al titolare del banco.**
+- WhatsApp e Telegram convivono: stessa persona, due collegamenti distinti (`channel`), proposte e
+  conversazioni separate per collegamento.
 - Senza quella configurazione la route Telegram resta il pilota M1T di sola trascrizione (ADR 013).
 
 ```bash
 # .env.telegram (ignorato da git): TELEGRAM_BOT_TOKEN=…  [OPENCODE_BASE_URL=… OPENCODE_API_KEY=…]
-bash scripts/telegram/bench.sh pair         # abbina la chat del titolare al bot di collaudo
-bash scripts/telegram/bench.sh up           # stack Supabase isolato + pasticceria di prova + sito :3100 + ponte
-bash scripts/telegram/bench.sh credentials  # accesso al sito di prova
+bash scripts/telegram/bench.sh up           # stack Supabase isolato + DUE pasticcerie e SEI persone di prova + sito :3100 + ponte
+bash scripts/telegram/bench.sh credentials  # indirizzo del sito, email e password di ogni persona (file locale a permessi 600)
 bash scripts/telegram/bench.sh outbox       # invii ai fornitori SIMULATI (nessuna email reale)
 bash scripts/telegram/bench.sh down
 ```
 
 Il banco usa un **secondo stack locale** (`bakeryos-telegram`, porte 55320-55324, cartella
 `~/.bakeryos-telegram`), separato da quello della suite e2e: una corsa di `local.sh all` non lo tocca.
+`up` riparte da dati nuovi. La prova a due persone e due pasticcerie è descritta passo per passo in
+[`docs/guide/persone-e-accessi.md`](../../docs/guide/persone-e-accessi.md).
 
 ## Aggiungere un'operazione
 
@@ -372,6 +403,7 @@ bash scripts/e2e/local.sh stack                # stack Supabase locale (mai il c
 bash scripts/e2e/local.sh whatsapp [filtro]    # integrazione: motore e servizi veri, trasporto e MiMo finti
 bash scripts/e2e/local.sh app && bash scripts/e2e/local.sh test 85-whatsapp   # route + sito, Graph e OpenCode simulati
 bash scripts/e2e/local.sh test 86-telegram      # route Telegram + sito, API di Telegram e OpenCode simulate
+bash scripts/e2e/local.sh test 88-persone-accessi   # invito → accettazione → collegamento → uso → declassamento → revoca → rimozione
 bash scripts/e2e/local.sh down
 ```
 
@@ -382,7 +414,14 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
 
 ## Limiti noti
 
-- Limite di messaggi e di tentativi di collegamento in memoria del processo (una sola istanza).
+- Limite di messaggi in memoria del processo (una sola istanza). I tentativi di collegamento hanno anche un
+  conteggio durevole nel database (`whatsapp_link_attempts`, 095), **per mittente**: non esiste un tetto globale.
+- **Persone e accessi (095)**: una risposta già consegnata non si ritira; fra il controllo del destinatario e
+  l'invio resta una finestra di millisecondi; una conferma rimasta a metà quando la persona viene rimossa è
+  chiusa come «esito non verificato» (la scrittura può essere avvenuta: si vede dal sito); se la persona viene
+  solo declassata, il recupero dice «non risulta registrata» perché il gestionale rifiuta la chiave con il ruolo
+  di adesso, e non può verificare se la prima scrittura era arrivata; una lettura già memorizzata resta
+  consegnabile a chi è stato declassato a sola lettura (tutte le letture sono dei tre ruoli).
 - L'interprete è a regole: ciò che non riconosce resta senza effetto e lo dice.
 - **Nessun prodotto saltato in silenzio** (`interpret.ts`, `strangers`): un prodotto nominato e assente dal catalogo viene
   dichiarato accanto alla proposta; un nome a catalogo usato solo come caratteristica («cioccolato AL latte») non

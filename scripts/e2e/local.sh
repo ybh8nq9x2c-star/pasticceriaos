@@ -190,6 +190,11 @@ E2E_HOME_EMAIL=titolare.home.e2e@example.test
 E2E_HOME_PASSWORD=$(rand 16)
 E2E_HOME_VIEWER_EMAIL=lettura.home.e2e@example.test
 E2E_HOME_VIEWER_PASSWORD=$(rand 16)
+# Persone e accessi (spec 88): titolare di una pasticceria a sé e una persona senza organizzazione.
+E2E_TEAM_EMAIL=titolare.squadra.e2e@example.test
+E2E_TEAM_PASSWORD=$(rand 16)
+E2E_TEAM_NEW_EMAIL=nuova.collaboratrice.e2e@example.test
+E2E_TEAM_NEW_PASSWORD=$(rand 16)
 # Canale WhatsApp (ADR 014): segreti sintetici; Graph e OpenCode sono FINTI server
 # locali avviati dai collaudi (porte 4791/4792). Nessuna chiamata esce dalla macchina.
 SUPABASE_JWT_SECRET=$jwt
@@ -203,13 +208,14 @@ WHATSAPP_GRAPH_URL=http://127.0.0.1:4791
 OPENCODE_BASE_URL=http://127.0.0.1:4792/v1
 OPENCODE_API_KEY=e2e-$(rand 16)
 # Telegram come banco di prova dello stesso motore (modules/whatsapp/telegram.ts):
-# token sintetico, API di Telegram FINTA su :4793, una chat e una pasticceria del seed
-# (TELEGRAM_TEST_ORG_ID lo aggiunge 'seed'). Nessuna chiamata esce dalla macchina.
+# token sintetico, API di Telegram FINTA su :4793. Nessuna chiamata esce dalla macchina.
+# Dalla 095 l'app non legge più una chat né una pasticceria dall'ambiente: ogni mittente
+# è risolto dal proprio collegamento. TELEGRAM_TEST_ORG_ID (aggiunto da 'seed') serve
+# solo ai collaudi, che lo ricevono come E2E_TELEGRAM_ORG_ID.
 TELEGRAM_TEST_ENGINE=1
 TELEGRAM_BOT_TOKEN=700000001:e2e-$(rand 16)
 TELEGRAM_WEBHOOK_SECRET=$(rand 24)
 TELEGRAM_API_URL=http://127.0.0.1:4793
-TELEGRAM_TEST_CHAT_ID=700000001
 EOF
   echo "✓ $ENV_FILE scritto (valori locali)"
 }
@@ -229,7 +235,7 @@ cmd_seed() {
   log "seed sintetico (utenti, organizzazioni, collegamento, catalogo)"
   local out; out="$(mktemp)"
   E2E_SEED_OUT="$out" node --experimental-strip-types --no-warnings "$ROOT/scripts/e2e/seed.ts"
-  # La pasticceria del banco di prova Telegram nasce col seed: il suo id entra nell'env dell'app.
+  # La pasticceria Telegram del seed: il suo id serve solo ai collaudi (l'app non lo legge).
   local tg_org; tg_org="$(sed -n 's/^TELEGRAM_TEST_ORG_ID=//p' "$out")"; rm -f "$out"
   [[ "$tg_org" =~ ^[0-9a-f-]{36}$ ]] || die "il seed non ha restituito la pasticceria Telegram"
   echo "TELEGRAM_TEST_ORG_ID=$tg_org" >>"$ENV_FILE"
@@ -321,6 +327,8 @@ cmd_test() {
     E2E_TG_EMAIL="$E2E_TG_EMAIL" E2E_TG_PASSWORD="$E2E_TG_PASSWORD" E2E_TG_CHAT_ID="$E2E_TG_CHAT_ID" \
     E2E_HOME_EMAIL="$E2E_HOME_EMAIL" E2E_HOME_PASSWORD="$E2E_HOME_PASSWORD" \
     E2E_HOME_VIEWER_EMAIL="$E2E_HOME_VIEWER_EMAIL" E2E_HOME_VIEWER_PASSWORD="$E2E_HOME_VIEWER_PASSWORD" \
+    E2E_TEAM_EMAIL="${E2E_TEAM_EMAIL:-}" E2E_TEAM_PASSWORD="${E2E_TEAM_PASSWORD:-}" \
+    E2E_TEAM_NEW_EMAIL="${E2E_TEAM_NEW_EMAIL:-}" E2E_TEAM_NEW_PASSWORD="${E2E_TEAM_NEW_PASSWORD:-}" \
     E2E_TELEGRAM_ORG_ID="${TELEGRAM_TEST_ORG_ID:-}" HOME_PATHS_MODE="${HOME_PATHS_MODE:-}" HOME_PATHS_OUT="${HOME_PATHS_OUT:-}" \
     E2E_TELEGRAM_WEBHOOK_SECRET="$TELEGRAM_WEBHOOK_SECRET" E2E_TELEGRAM_BOT_TOKEN="$TELEGRAM_BOT_TOKEN" \
     E2E_PORTAL_SIGNING_SECRET="$SUPPLIER_TOKEN_SECRET" \

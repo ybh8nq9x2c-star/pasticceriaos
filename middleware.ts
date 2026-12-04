@@ -3,6 +3,8 @@
 // Route protection + dual-workspace gating.
 //
 //   /login /signup /auth/callback       -> public
+//   /invite/<token>                     -> open to everyone (signed in or not, with or without org):
+//                                          the page itself decides what to show; the DB decides who may accept
 //   /onboarding                         -> authed, org optional (account-type chosen here)
 //   /supplier/*                         -> authed + org + account_type = 'supplier'
 //   everything else (the (main) app)    -> authed + org + account_type = 'customer'
@@ -17,6 +19,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { updateSession } from '@/lib/supabase/middleware';
 import { gateWorkspace } from '@/lib/workspace-gate';
 import { isServerToServerRoute } from '@/lib/server-routes';
+import { INVITE_COOKIE, INVITE_COOKIE_MAX_AGE_S, INVITE_PREFIX, inviteTokenFromPath } from '@/lib/invite-link';
 
 const PUBLIC_ROUTES = ['/login', '/signup', '/auth/callback', '/auth/confirm', '/auth/error'];
 const SEMI_AUTH_ROUTES = ['/onboarding'];
@@ -46,6 +49,19 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/favicon') ||
     /\.(?:svg|png|jpg|jpeg|gif|webp|ico)$/.test(pathname)
   ) {
+    return supabaseResponse;
+  }
+
+  // Link di invito (095): si apre sempre. Senza sessione la pagina propone di accedere o registrarsi
+  // con l'email invitata; con una sessione mostra l'esito per QUELL'account. Il token ben formato viene
+  // ricordato un'ora su questo dispositivo, così dopo la conferma dell'email l'onboarding lo ripropone.
+  if (pathname.startsWith(INVITE_PREFIX)) {
+    const token = inviteTokenFromPath(pathname);
+    if (token && !user) {
+      supabaseResponse.cookies.set(INVITE_COOKIE, token, {
+        path: '/', maxAge: INVITE_COOKIE_MAX_AGE_S, sameSite: 'lax', httpOnly: true, secure: process.env.NODE_ENV === 'production',
+      });
+    }
     return supabaseResponse;
   }
 

@@ -146,7 +146,8 @@ describe('nessuna modifica alle impostazioni', () => {
       return error?.code ?? ((data ?? []).length === 0 ? 'nessuna riga' : 'ok');
     };
     expect(await w.channel(() => direct('organizations', { name: 'Altro nome' }, 'id', w.orgId))).toBe('P0261');
-    expect(['P0261', 'nessuna riga']).toContain(await w.channel(() => direct('org_members', { role: 'viewer' }, 'user_id', w.ownerId)));
+    // Dalla 095 nessun ruolo applicativo scrive direttamente su org_members (solo le RPC team_*): il rifiuto arriva già dal grant (42501).
+    expect(['P0261', '42501', 'nessuna riga']).toContain(await w.channel(() => direct('org_members', { role: 'viewer' }, 'user_id', w.ownerId)));
     const member = await w.db.from('org_members').select('role').eq('organization_id', w.orgId).eq('user_id', w.ownerId).single();
     expect(member.data!.role).toBe('owner');
     const org = await w.db.from('organizations').select('name').eq('id', w.orgId).single();

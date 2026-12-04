@@ -2,8 +2,8 @@
 // modules/whatsapp/access.ts — l'accesso al canale mostrato sulla home.
 //
 // Puro e testato. La home dice del canale solo ciò che è vero in questo
-// ambiente: il banco di prova Telegram quando è acceso per QUESTA pasticceria,
-// WhatsApp quando è configurato. Se niente è configurato, o lo stato del
+// ambiente e per QUESTA persona: la chat di prova Telegram quando l'ha collegata
+// lei, WhatsApp quando è configurato. Se niente è configurato, o lo stato del
 // collegamento non si legge, non mostra nulla: la home resta consultabile.
 // =============================================================================
 
@@ -17,10 +17,11 @@ export type ChannelAccess =
   | { kind: 'whatsapp_link' };
 
 export interface ChannelAccessInput {
-  organizationId: string;
   role: string;
-  /** Pasticceria del banco di prova Telegram, se acceso. */
-  telegramBenchOrgId: string | null;
+  /** Banco di prova Telegram acceso in questo ambiente (solo stack locale). */
+  telegramBench: boolean;
+  /** Collegamento Telegram di QUESTA persona; null = non letto. */
+  telegramLinkStatus: 'none' | 'pending' | 'expired' | 'active' | null;
   whatsappConfigured: boolean;
   /** null = stato non letto (RPC assente o in errore). */
   linkStatus: 'none' | 'pending' | 'expired' | 'active' | null;
@@ -28,11 +29,9 @@ export interface ChannelAccessInput {
 }
 
 export function channelAccess(input: ChannelAccessInput): ChannelAccess {
-  // Il banco di prova ha UN mittente predisposto dall'ambiente: la chat del titolare. Agli altri
-  // profili della pasticceria di prova non si mostra un canale che per loro non c'è.
-  if (input.telegramBenchOrgId && input.telegramBenchOrgId === input.organizationId) {
-    return input.role === 'owner' ? { kind: 'telegram_test' } : { kind: 'none' };
-  }
+  // Dalla 095 il banco di prova non ha più un mittente predisposto: la chat di prova si annuncia solo
+  // a chi l'ha collegata con il proprio account. Agli altri vale ciò che è vero per WhatsApp.
+  if (input.telegramBench && input.telegramLinkStatus === 'active') return { kind: 'telegram_test' };
   if (!input.whatsappConfigured || input.linkStatus === null) return { kind: 'none' };
   if (input.linkStatus === 'active') {
     const digits = (input.displayNumber ?? '').replace(/\D/gu, '');

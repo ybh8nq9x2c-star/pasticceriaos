@@ -336,13 +336,15 @@ export async function connectSupplierOrg(world: World, name: string, catalogItem
 }
 
 /**
- * Collegamento della chat Telegram di prova: lo crea la PREPARAZIONE dell'ambiente
- * (qui e in scripts/telegram), mai un messaggio. Identità `telegram:<chat>`.
+ * Collegamento Telegram del TITOLARE del mondo, creato dalla PREPARAZIONE del test
+ * (scorciatoia per i collaudi che non riguardano il collegamento). Il percorso vero,
+ * con il codice generato dalla propria sessione, è `linkTelegramWithCode` e sta nei
+ * test 09 e 18. Identità `telegram:<chat>`, canale 'telegram'.
  */
 export async function linkTelegramChat(world: Pick<World, 'db' | 'orgId' | 'ownerId'>, chatId: number): Promise<string> {
   const { data, error } = await world.db.from('whatsapp_links').insert({
     organization_id: world.orgId, user_id: world.ownerId, status: 'active', wa_user_id: `telegram:${chatId}`,
-    phone_number_id: 'telegram', display_hint: 'Telegram di prova', verified_at: new Date().toISOString(),
+    channel: 'telegram', phone_number_id: 'telegram', display_hint: 'Telegram di prova', verified_at: new Date().toISOString(),
   }).select('id').single();
   if (error) throw new Error(`collegamento Telegram: ${error.message}`);
   return (data as { id: string }).id;
@@ -370,11 +372,12 @@ export interface Member {
  * sua chat. L'appartenenza la crea la PREPARAZIONE dell'ambiente (come un invito
  * accettato); il numero lo collega lui, dal sito, con la sua sessione.
  */
-export async function addMember(world: World, role: 'baker' | 'viewer', options: { link?: boolean } = {}): Promise<Member> {
+export async function addMember(world: World, role: 'baker' | 'viewer', options: { link?: boolean; identity?: { email: string; password: string } } = {}): Promise<Member> {
   assertLocalStack();
   const suffix = randomBytes(4).toString('hex');
-  const email = `wa.${role}.${world.tag}.${suffix}@example.test`;
-  const password = randomBytes(12).toString('hex');
+  const email = options.identity?.email ?? `wa.${role}.${world.tag}.${suffix}@example.test`;
+  const password = options.identity?.password ?? randomBytes(12).toString('hex');
+  if (!email.endsWith('@example.test')) throw new Error('Solo identità sintetiche @example.test.');
   const created = await world.db.auth.admin.createUser({ email, password, email_confirm: true });
   if (created.error || !created.data.user) throw new Error(`collaboratore sintetico: ${created.error?.message}`);
   const userId = created.data.user.id;
@@ -386,6 +389,24 @@ export async function addMember(world: World, role: 'baker' | 'viewer', options:
   const chat = new Chat({ phone: `39334${Math.floor(1000000 + Math.random() * 8999999)}`, userId: `IT.${randomBytes(8).toString('hex')}` });
   if (options.link !== false) await linkChat({ site }, chat);
   return { userId, email, role, chat, site, channel };
+}
+
+export interface Person {
+  userId: string;
+  email: string;
+  /** Esegue `fn` come questa persona sul SITO (sessione vera). */
+  site<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+/** Una persona sintetica con il proprio account e NESSUNA organizzazione: chi riceve un invito. */
+export async function createPerson(db: SupabaseClient, tag: string, options: { emailConfirmed?: boolean } = {}): Promise<Person> {
+  assertLocalStack();
+  const email = `wa.persona.${tag}.${randomBytes(4).toString('hex')}@example.test`;
+  const password = randomBytes(12).toString('hex');
+  const created = await db.auth.admin.createUser({ email, password, email_confirm: options.emailConfirmed !== false });
+  if (created.error || !created.data.user) throw new Error(`persona sintetica: ${created.error?.message}`);
+  const session = await ownerSession(email, password);
+  return { userId: created.data.user.id, email, site: <T,>(fn: () => Promise<T>) => runWithChannelClient({ client: session, channel: 'whatsapp' }, fn) };
 }
 
 // ── Letture di controllo (service role, sempre filtrate per organizzazione) ──

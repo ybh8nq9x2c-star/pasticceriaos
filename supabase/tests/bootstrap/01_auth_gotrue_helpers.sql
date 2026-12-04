@@ -38,3 +38,8 @@ as $$
     nullif(current_setting('request.jwt.claims', true), '')
   )::jsonb;
 $$;
+
+-- GoTrue aggiunge `email_confirmed_at` ad auth.users con le proprie migration
+-- (l'immagine nuda ha solo lo schema storico). La 095 la legge per accettare un
+-- invito solo con l'email verificata: qui la colonna esiste come su Supabase.
+alter table auth.users add column if not exists email_confirmed_at timestamptz;
