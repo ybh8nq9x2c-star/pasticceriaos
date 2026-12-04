@@ -269,10 +269,12 @@ export function useWorkDraft<T>(opts: {
   const save = useCallback(
     (data: T, openRow: string | null = null) => {
       if (serverBlocked) {
-        // non si salva (sostituirebbe la bozza non letta): si tiene solo conto se c'è testo da perdere
+        // non si salva (sostituirebbe la bozza non letta): si tiene solo conto se c'è lavoro da perdere.
+        // Con `isMeaningful` (piano, import) conta il contenuto, non il primo stato visto: l'import chiama
+        // save() solo dalla revisione, e quella prima revisione è già lavoro.
         const j = JSON.stringify(data);
         if (blockedBaseline.current === null) blockedBaseline.current = j;
-        setUnsaved(j !== blockedBaseline.current);
+        setUnsaved(isMeaningful ? isMeaningful(data) : j !== blockedBaseline.current);
         return;
       }
       latest.current = { data, openRow };
