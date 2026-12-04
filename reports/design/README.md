@@ -4,8 +4,11 @@ Branch `design/pillar-redesign`, base `9318c89`. Dati sintetici del seed e2e loc
 Specifica visiva: [`docs/design/DESIGN_SYSTEM.md`](../../docs/design/DESIGN_SYSTEM.md). Stato e limiti:
 [`docs/design/DESIGN_HANDOFF.md`](../../docs/design/DESIGN_HANDOFF.md).
 
-**Verdetto della verifica finale (`dfe9d32`): pronto per revisione visiva del proprietario.** Difetti aperti,
-tutti presenti anche a `9318c89`: vedi «Cosa resta aperto». Gli zeri delle matrici valgono per i controlli
+**Verdetto (codice `3182f86`, versione finale `25e135a`).** Completamento tecnico: i cinque residui sono chiusi
+per i controlli descritti qui, con i limiti dichiarati in ciascuno (in particolare il testo a 32 px su desktop,
+fuori perimetro). **Approvazione visiva del proprietario: non ancora data**, è il passo che manca prima della
+PR. Storico: la verifica finale di `dfe9d32` aveva dato «pronto per revisione visiva» con difetti aperti
+presenti anche a `9318c89` (vedi «Cosa restava aperto»). Gli zeri delle matrici valgono per i controlli
 implementati; non sono una dichiarazione di accessibilità completa né di assenza di difetti.
 
 ## Come sono state prese le misure
@@ -22,9 +25,11 @@ implementati; non sono una dichiarazione di accessibilità completa né di assen
 - La matrice prima → dopo qui sotto confronta `9318c89` con `8b4a25a` (175 coppie pagina × viewport × tema;
   `before/report.json`, `after/report.json`). Le correzioni successive sono misurate dalla **matrice completa
   su `60ec49a`, `0b625ef` e `dfe9d32`** (sezione dedicata, `full/report.json` di `dfe9d32`), che non ha un «prima» corrispondente per 1024 touch.
-- Schermate in `before/` (`9318c89`) e `after/` (`1b4921c`, matrice completa catturata subito dopo una suite
-  su stack appena riseminato, senza i controlli in mezzo; prima erano di `dfe9d32`): 16 coppie, stessa
-  pagina, viewport e tema, stesse entità del seed.
+- Schermate in `before/` (`9318c89`) e `after/` (`3182f86`, matrice completa catturata subito dopo una suite
+  su stack appena riseminato, senza i controlli in mezzo; prima erano di `1b4921c` e ancora prima di
+  `dfe9d32`): 16 coppie, stessa pagina, viewport e tema, stesse entità del seed.
+  - Rispetto a `1b4921c` stesse dimensioni salvo `produzione--375` (due piani in più, creati da H4p e H4q) e
+    `documento--1440` (una riga in più nel documento): dati, non layout.
   - Le differenze sono di dati, non di struttura: orari e quantità.
   - In `oggi-ricca` «dopo» compare il compito «Da verificare · Chiudi il banco»: la home lo mostra solo dopo
     l'orario di chiusura (`closingTime` in `lib/today-focus.ts`, stessa logica di `9318c89`).
@@ -345,50 +350,93 @@ I controlli d'interazione di `94ddcf6` (40 Tab, zoom «720 px / DPR 2» senza co
 senza prova della trappola) sono sostituiti da questa sezione: il primo dichiarava «fuoco dentro» per menu e
 dialogo, ma non provava che il fuoco ci restasse.
 
-## Residui prima del rilascio (codice `1b4921c`)
+## Residui prima del rilascio (codice `3182f86`)
 
-Sette commit su `dfe9d32`: uno per residuo, più due seguiti del residuo 3 (`fe68c0f`, `1b4921c`) per i difetti
-che il testo in rem aveva fatto emergere. Le riproduzioni «prima» girano sulla build di `dfe9d32`
-(`~/.bakeryos-e2e/residui-prima*`), le prove «dopo» sulla build di `1b4921c`
-(`~/.bakeryos-e2e/residui-dopo-1b4921c*`), con lo stesso stack locale e lo stesso seed sintetico. Le corse
-intermedie su `e61191e` e `fe68c0f` sono in `residui-dopo*` e `residui-dopo-fe68c0f*`.
+Dieci commit su `dfe9d32`, uno o più per residuo. Prima giro (`f01ee5f`…`1b4921c`): residui 2, 4 e 5 chiusi, 1 e 3
+in parte. Secondo giro, solo su 1 e 3: `d320d02` (residuo 1), `588ff14` e `3182f86` (residuo 3), più `25e135a`
+(solo `e2e/tests`: H4q e date dei piani).
+- Riproduzioni «prima» del primo giro: build di `dfe9d32` (`~/.bakeryos-e2e/residui-prima*`).
+- Riproduzioni «prima» del secondo giro: build di `1b4921c` (copia a `bd84038`, codice identico), con i test
+  nuovi lanciati contro di essa prima di ricostruire (`~/.bakeryos-e2e/r1-rosso-1b4921c*`,
+  `r3-rosso-1b4921c*`).
+- Prove «dopo»: build di `3182f86` (`~/.bakeryos-e2e/residui-dopo-3182f86*`, cattura pulita in
+  `residui-pulita-3182f86*`), stesso stack locale e stesso seed sintetico.
 
-### 1 · Bozza già salvata (`f01ee5f`) — risolto in parte
+### 1 · Bozza già salvata (`f01ee5f`, `d320d02`, `25e135a`) — chiuso tecnicamente
 
-**Riproduzione** (C10, utente del seed con una bozza del piano già sul server):
+**Prima** (`1b4921c`): con una bozza già sul server il form restava modificabile. Quello che si scriveva
+prima di scegliere era avvisato ma non salvato (salvarlo avrebbe sostituito la bozza), e ricaricando si
+perdeva.
 
-| Scenario | Prima (`dfe9d32`) | Dopo (`1b4921c`) |
+**Dopo** (`d320d02`): finché la bozza non è ripresa o scartata il form non si modifica: niente di scritto da
+perdere. Il banner spiega la scelta: «Prima di scrivere, scegli: «Riparti dalla bozza» continua il lavoro
+salvato; «Scarta» la elimina e parti da capo…».
+- Il form (piano di produzione e import ricette) è un `fieldset` disabilitato in tre casi:
+  - finché il hook non ha controllato se c'è una bozza;
+  - con una bozza in attesa di scelta;
+  - con la lettura della bozza fallita, finché non si sceglie esplicitamente di continuare senza.
+- «Scarta» sblocca solo quando il server conferma la cancellazione.
+- Un solo sistema di bozze (quello di ADR 011); nessuna migration.
+
+**Riproduzione C10** (utente del seed, bozza del piano già sul server):
+
+| Scenario | Prima (`1b4921c`) | Dopo (`3182f86`) |
 |---|---|---|
-| A · apro, scrivo senza scegliere, ricarico | nessun avviso; 0 POST; quello che ho scritto è perso | avviso «finché non scegli, non viene salvato»; 0 POST; la bozza salvata resta intatta; **quello che ho scritto si perde ancora alla ricarica** (avvisato, non conservato) |
-| B · scrivo, poi «Riparti dalla bozza» | il testo scritto è sostituito senza chiedere | chiede conferma; il campo resta com'è finché non confermo; dopo il sì: bozza ripresa |
-| C · scrivo, poi «Scarta», esco e rientro | 0 POST, sul server nessuna bozza, testo perso | 1 POST: sul server il testo scritto; al rientro lo propone da riprendere |
+| A · apro, provo a scrivere senza scegliere, ricarico | campo modificabile, testo scritto, avviso, 0 POST; **dopo la ricarica il testo è perso** | campo disabilitato, scelta spiegata: il tentativo di scrittura non entra; 0 POST; bozza intatta; dopo la ricarica stessa situazione |
+| B · poi «Riparti dalla bozza» | chiedeva conferma per sostituire il testo scritto | nessun testo da sostituire: riprende subito; campo = bozza |
+| C · poi «Scarta», esco e rientro | il testo scritto diventava la bozza | niente era stato scritto; dopo lo scarto confermato form vuoto e libero, nessuna bozza |
 | D · riprendo, poi modifico | salvato | salvato (invariato) |
 
-- **Trigger**: aprire una pagina con autosalvataggio (piano di produzione, import ricette) quando sul server
-  c'è già una bozza di quell'utente e scrivere prima di scegliere «Riparti» o «Scarta».
-- **Impatto**: perdita silenziosa di quanto scritto; la bozza salvata non era mai sovrascritta.
-- **Recuperabilità**: la bozza salvata resta recuperabile; il testo scritto dopo no.
-- **Causa**: in `useWorkDraft`, con una bozza in sospeso `decided` è falso e il salvataggio si ferma per
-  non sovrascriverla. Era giusto, ma non era detto. In più, «Scarta» non salvava subito quanto già scritto,
-  e «Riparti» lo sostituiva senza chiedere.
-- **Correzione**: la bozza in sospeso continua a bloccare il salvataggio, quindi nessuna sovrascrittura.
-  - Avviso «finché non scegli, non viene salvato».
-  - «Riparti» chiede conferma se hai già scritto.
-  - «Scarta» salva subito il testo del form al posto della bozza.
-  - Nessuna bozza viene cancellata per aggirare il blocco.
-  - `data-draft-state` (`checking`/`pending`/`none`) sul form.
-- **H4h**: il flake era nel test. `freshPlan` contava il banner con `count()` prima che comparisse, e
-  con una bozza rimasta il primo autosalvataggio non partiva mai. R1 braccio A: 12/12 rossi su `dfe9d32`.
-  `freshPlan` ora aspetta che `data-draft-state` non sia `checking`. Bracci nuovi A2 e D2 (anche con
-  idratazione rallentata di 1,5 s): **0 falliti su 6 ciascuno**, attributo letto `pending` (A2) e `none` (D2),
-  primo POST entro 5 s in 12/12. Il braccio A con la sequenza vecchia resta 12/12 rosso, come riferimento.
-  - Su `dfe9d32` A2/D2 «passavano» solo perché l'attributo non esisteva: attesa a vuoto di 30 s,
-    `attributo='assente'`.
-- **Prova**: C10 sopra; H4n e H4o nuovi in `95-faseH-s3` (nella suite finale: H4n, H4o, H4h e H4l passati); R1.
-- **Non spiegato**: H4l rosso una volta nella corsa diagnostica su `dfe9d32` (data del piano ripresa a
-  oggi invece della data compilata, poi «Esiste già un record…»). L'ipotesi dell'idratazione è smentita:
-  8/8 con ritardi 0, 1,5 e 3 s. **Causa sconosciuta**. Nelle tre suite complete successive
-  (`e61191e`, `fe68c0f`, `1b4921c`) H4l è passato: non è una prova che il difetto non ci sia.
+**Errori e recupero**:
+- **Scarto fallito** (H4o, DELETE risposto 500): la bozza resta sul server, il banner dice «Scarto non
+  riuscito… Riprova tra poco», il form resta bloccato; «Riparti» funziona e la modifica dopo si salva.
+- **Lettura fallita** (H4p, permesso su `get_my_work_draft` revocato nel DB locale): la pagina resta bloccata
+  e mostra un avviso (`role="alert"`) con due scelte, «Riprova a leggere la bozza» (ricarica) e «Continua senza
+  bozza».
+  - Continuando senza bozza, sotto il form resta l'avviso «quello che scrivi qui non viene salvato. Registra
+    prima di chiudere o ricaricare la pagina»: la perdita non è silenziosa.
+  - 0 POST: la bozza non letta non si sovrascrive, e registrare un piano non la cancella.
+  - Tornata la lettura, la bozza è ancora lì.
+- **Ripresa**: applica la bozza già letta, senza rete; non ha un caso di errore suo. Il salvataggio che segue
+  ha i suoi stati (in corso, salvata, non salvata).
+
+**POST in volo, ricarica, chiave idempotente**:
+- Con la scelta in sospeso non parte nessun autosalvataggio: H4n, 0 POST dopo 2 s (debounce 800 ms).
+- Ricaricando prima di scegliere la bozza resta quella, ancora proposta, e la pagina resta bloccata (H4n).
+- Un autosalvataggio ritardato non sovrascrive quello più recente: H4h, e R1 nei controlli.
+- Piano creato con il primo autosalvataggio ancora in volo: nessuna bozza residua (H4m).
+- Chiave:
+  - la bozza ripresa crea il suo piano; un piano da zero dopo ha la chiave propria e crea un altro piano,
+    senza toccare il primo (H4l);
+  - **H4q, nuovo**: la richiesta di «Crea piano» di una bozza ripresa arriva due volte al server con la
+    stessa chiave → un solo piano nel DB, stesso id, nessuna bozza residua.
+
+**Prove che falliscono sul difetto** (sulla build `1b4921c`, prima di ricostruire, un test per corsa perché
+il gruppo è seriale): H4k, H4l, H4n, H4o rossi su `toBeDisabled` (campo o «Crea piano» ancora modificabili);
+H4p rosso su `data-draft-state = unavailable` (la lettura fallita non era distinta). H4q è stato scritto dopo
+la correzione e non è stato provato sulla build vecchia: prova la chiave, che non è cambiata.
+
+**Test e2e cambiati** (diff su `e2e/tests` rispetto a `1b4921c`: 25 righe con `expect` tolte, 47 aggiunte):
+- H4n e H4o riscritti; H4p e H4q nuovi.
+- H4k (import ricette): tolta l'attesa del messaggio «La bozza precedente sul server non si è potuta
+  scartare». Quel percorso (scrivere una revisione nuova sopra una bozza in attesa) non è più raggiungibile
+  dall'interfaccia; ora il test prova che lo scarto fallito lascia la bozza e il campo bloccato.
+- H4l: tolto lo scenario «piano da zero con una bozza in attesa», che ora non si può fare (il pulsante è
+  disabilitato, ed è asserito); restano bozza ripresa → suo piano e piano da zero → piano nuovo.
+- Le altre righe tolte asserivano il comportamento vecchio (testo scritto con la scelta in sospeso, «Sostituire
+  quello che hai scritto…»). Nessun timeout o retry esistente cambiato.
+- `uniqueDate` sceglie una data del 2027 senza piani nel DB locale: vedi «H4p e le date dei piani» sotto.
+
+**H4p e le date dei piani**: nella prima suite su `3182f86` H4p è fallito una volta al `waitForURL` dopo «Crea
+piano» (14 test dopo non eseguiti); nelle suite su `588ff14`, sulla cattura pulita di `3182f86` e in due giri
+del gruppo H4g–H4q è passato.
+- `production_plans` è unico su (organizzazione, data) e i test sceglievano una data del 2027 a caso: un
+  doppione dà «Esiste già un record con questi dati», lo stesso messaggio visto nel rosso mai spiegato di H4l.
+- Causa **probabile, non provata**: le schermate di quella corsa sono state sovrascritte dalla successiva.
+- Ora la data è scelta tra quelle senza piani.
+
+- **Limite**: le bozze del dispositivo (`useDeviceDraft`: vendita, carrello, chiusura banco) hanno un
+  meccanismo diverso e non sono state toccate.
 
 ### 2 · Errore del database nella chiusura del banco (`a465ecc`)
 
@@ -420,7 +468,9 @@ intermedie su `e61191e` e `fe68c0f` sono in `residui-dopo*` e `residui-dopo-fe68
   `getErrorMessage` e possono mostrare un testo di Postgres su un errore di sistema; per estenderla serve un
   intervento più ampio, non fatto qui. Nessuna migration.
 
-### 3 · Dimensione del testo del browser (`7463dc2`, `fe68c0f`, `1b4921c`) — risolto in parte
+### 3 · Dimensione del testo del browser (`7463dc2`, `fe68c0f`, `1b4921c`, `588ff14`, `3182f86`) — chiuso tecnicamente su telefono
+
+**Primo giro** (`7463dc2`…`1b4921c`): il testo segue la preferenza del browser.
 
 - **Riproduzione** (`zoom.cjs`, profili Chromium reali con `default_font_size` 20/24/32 e zoom 200 % a
   parte, a 1440 e a 375). Prima:
@@ -439,9 +489,7 @@ intermedie su `e61191e` e `fe68c0f` sono in `residui-dopo*` e `residui-dopo-fe68
   - token e corpo in rem, identici a 16 px: 17 px restano 17 px;
   - in px restano solo avatar e wordmark (decorativi, dentro un cerchio o un logo) e i breakpoint;
   - regola in `DESIGN_SYSTEM.md`;
-  - etichette della barra in basso ferme a 14 px, la loro misura a 16 px: **non crescono**. Cinque voci in
-    375 px oltre si sovrappongono. È un'eccezione dichiarata, contata in «fisso». Le ho guardate a 24 e 32 px:
-    si leggono, l'icona e la voce attiva in grassetto restano;
+  - etichette della barra in basso ferme a 14 px (eccezione tolta nel secondo giro, sotto);
   - home `grid-cols-1`;
   - righe del ricevimento a colonne dalla larghezza della riga (`auto-fit`, minimo 7rem; a 16 px le stesse
     colonne di prima);
@@ -458,7 +506,8 @@ intermedie su `e61191e` e `fe68c0f` sono in `residui-dopo*` e `residui-dopo-fe68
     - Il resto differisce per lo 0,03–10 % dei pixel. Visto a occhio `ingredienti--1440` (6 %): tabella e
       «Modifica» identici; cambia solo la barra laterale disegnata fino in fondo alla schermata.
     - Le corse con i controlli in mezzo non sono confrontabili: 52 schermate identiche su 360.
-- **Prova** (`zoom.cjs` su `1b4921c`, 7 pagine per profilo):
+- **Prova del primo giro** (`zoom.cjs` su `1b4921c`, 7 pagine per profilo; la colonna «dopo» qui è `1b4921c`, i
+  valori di `3182f86` sono nella tabella del secondo giro):
 
 | Profilo | Corpo prima → dopo | Testo che non segue (per pagina) prima → dopo | Tagli | Fuori schermo | Campi bassi |
 |---|---|---|---|---|---|
@@ -471,18 +520,109 @@ intermedie su `e61191e` e `fe68c0f` sono in `residui-dopo*` e `residui-dopo-fe68
 
 - **Zoom della pagina** (200 %), verificato a parte con un profilo vero: finestra interna 720, DPR 2; zero
   tagli, fuori schermo, troncature e campi bassi su 7 pagine, prima e dopo.
-- **Aperto a 32 px (testo al 200 %)**, introdotto dal testo che ora cresce:
-  - a 375: schede degli ordini tagliate (4), fuori schermo «Cerca per fornitore» e il filtro canale;
-  - a 375: analytics con 5 tagli e «Non collegato» fuori;
-  - a 375: ricevimento con «Avvia fotocamera» e «Crea prodotto» fuori;
-  - a 1440: etichette del grafico analytics tagliate di 17 px (prima 2 px, 30 in entrambi i casi);
-  - a 1440: briciole del titolo troncate con ellissi (2 per pagina).
-  - A 24 px non resta nessun taglio né elemento fuori schermo. Restano le troncature con ellissi:
-    - titolo della barra in alto a 375, 1 per pagina come prima («Og» invece di «Ogg»);
-    - nome della riga nel ricevimento, +2.
-  - A 32 px su 375 i contatori della barra in alto escono dal bordo superiore (visto nella schermata).
-  - I pulsanti fuori schermo a 32 px non sono stati provati con il tocco o la tastiera: **non verificato**
-    se restano usabili.
+**Secondo giro** (`588ff14`, `3182f86`): controlli tagliati o fuori schermo a 32 px su telefono ed etichette della
+barra ferme a 14 px.
+
+- **Prova nuova, separata dallo zoom**: `e2e/design/bigtext.cjs`. Profili Chromium reali con il testo a 16
+  (controllo), 24 e 32 px su 375×812; lo zoom 200 % resta in `zoom.cjs`, profilo a parte. Ogni misura è
+  un'asserzione e l'uscita è 1 se una fallisce.
+  - Pagine: Ordini, Analytics, il primo ricevimento.
+  - Misure:
+    - nessun elemento fuori dal bordo destro o tagliato da quello in alto;
+    - nessun controllo col testo tagliato;
+    - ogni controllo visibile in pagina, intestazione e barra in basso supera il click di prova di
+      Playwright: fallisce se è coperto, fuori schermo o irraggiungibile;
+    - etichette della barra ≥ 0,74 × radice, intere;
+    - in fondo alla pagina nulla sotto la barra;
+    - a 16 px barra su una riga da 56 px e `--tabbar-h` = 56 px.
+  - Stati, senza scrivere nel DB:
+    - ordini con una bozza selezionata (barra delle azioni);
+    - foglio «Ricevuto» aperto e chiuso con «Annulla»;
+    - ricevimento: dialogo «Annullare il ricevimento?» aperto e chiuso senza confermare;
+    - un errore vero: quantità «-5» rifiutata dal server, «La quantità non può essere negativa», con «Vai alla
+      riga»;
+    - poi le sezioni chiuse (`<details>`) aperte cliccando il sommario, e misura ripetuta.
+- **Prima** (`1b4921c`, prova lanciata sulla build vecchia prima di ricostruire): **18 asserzioni fallite**,
+  `~/.bakeryos-e2e/r3-rosso-1b4921c.log`. Il messaggio di `588ff14` dice 28: era una corsa precedente con
+  misure sbagliate (scorrimento non istantaneo, contenuto dei `<details>` chiusi contato come visibile),
+  corrette prima della corsa valida.
+  - etichette della barra a 14 px con radice 24 o 32 px: 8;
+  - ordini a 32 px: «Cerca per fornitore» e il campo fuori di 41 px, il badge «Email/manuale» di 50 px; 4
+    schede col testo tagliato (fino a 63 px); con una bozza selezionata anche «Deseleziona» fuori;
+  - foglio «Ricevuto»: «Conferma ricezione» tagliata di 16 px;
+  - analytics: «Non collegato» fuori; il link «Croissant classico» nei prodotti più venduti coperto dalla
+    colonna della quantità, quindi non cliccabile;
+  - ricevimento: «Avvia fotocamera» e «Crea prodotto» fuori; nel dialogo «Chiudi finestra» fuori di 22 px e
+    «Annulla ricevimento» tagliata di 16 px.
+- **Su `588ff14`**, con la prova estesa alle sezioni aperte: 3 asserzioni fallite
+  (`r3-dettagli-rosso-588ff14.log`):
+  - righe di analytics tagliate di 10–14 px;
+  - righe dello storico ordini alte 793 px, nome schiacciato a poche lettere per riga, coperte dalla barra
+    delle azioni;
+  - **anche a 16 px**, con lo storico aperto e una bozza selezionata, la barra delle azioni copriva le ultime
+    righe. È un difetto di prima, non del testo grande.
+- **Causa**:
+  - pulsanti e badge `whitespace-nowrap`;
+  - righe titolo + stato senza a capo;
+  - `min-w-[12rem]` più largo dello schermo;
+  - tracce di griglia `auto` che si allargano sulla parola più lunga;
+  - barra in basso a colonne fisse con le etichette bloccate a 14 px per non sovrapporsi;
+  - barra in alto alta 52 px con pulsanti in rem;
+  - 56 px scritti a mano in ogni barra appiccicata.
+- **Correzione**: variante `bigtext:` = `@media (max-width: 19.5em)`. In una media query `em` è il testo
+  del browser: scatta a 375 px dal testo di 20 px in su, a 16 px mai su schermi da 320 px in su. Così
+  l'aspetto normale non cambia.
+  - Button: sotto `bigtext:` va a capo, cresce in altezza (minimo 44 px), non supera il contenitore; l'icona
+    va su una riga sua se serve.
+  - Badge e badge del canale: vanno a capo.
+  - Schede degli ordini, storico, barra delle azioni, titolo dei dialoghi, prodotti più venduti: vanno a capo
+    o in colonna.
+  - Ricerca degli ordini ed errore del ricevimento: `min-w-[min(12rem,100%)]`.
+  - Righe di analytics: `grid-cols-[minmax(0,1fr)]`.
+  - **Barra in basso**:
+    - tolto il tetto: etichette `text-sm` in rem, 14 px a 16 px come prima, poi crescono;
+    - a 16 px colonne uguali, una riga da 56 px, come prima;
+    - col testo grande, voci intere con l'icona accanto, su più righe da 44 px: a 24 px due righe (88 px), a
+      32 px tre (132 px);
+    - l'altezza vera è in `--tabbar-h` (56 px di partenza in `globals.css`, aggiornata da `MobileChrome` con
+      un `ResizeObserver`), usata dalle barre appiccicate, dalla barra delle azioni e dal fondo delle pagine.
+  - **Barra delle azioni**: un segnaposto alto quanto la barra, sotto lg, tiene raggiungibili le ultime righe.
+    È a ogni dimensione del testo, perché il difetto c'era anche a 16 px.
+  - **Barra in alto**: sotto `bigtext:` cresce con i pulsanti invece di tagliarne i contatori. Il titolo
+    duplicato della barra, che a 32 px già non si vedeva, resta solo per i lettori di schermo: il nome della
+    pagina è il titolo nel contenuto.
+- **Dopo** (`3182f86`): `bigtext.cjs` **0 asserzioni fallite, 0 stati non provati**, sia nella catena completa
+  sia sulla build ricostruita. `zoom.cjs` (7 pagine per profilo):
+
+| Profilo | Tagli `1b4921c` → `3182f86` | Fuori schermo | Testo che non segue la preferenza | Troncature con ellissi |
+|---|---|---|---|---|
+| controllo 1440 e 375 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| zoom 200 % (profilo a parte) | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| caratteri 24 px, 375 | 0 → 0 | 0 → 0 | 5 per pagina (la barra) → 0 | ricevimento 2 → 2 |
+| caratteri 32 px, 375 | 9 → 0 | 6 → 0 | 5 per pagina → 0 | ricevimento 2 → 2 |
+| caratteri 32 px, 1440 | 34 → 34 | 0 → 0 | 1 (il marchio) → 1 | 2 per pagina → 2 |
+
+- **A 16 px**:
+  - controllo di `bigtext.cjs` e di `zoom.cjs` a zero;
+  - matrice completa pulita su 360 coppie: contrasto, testo < 14 px, bersagli e overflow tutti a 0, come a
+    `1b4921c`;
+  - le 16 schermate di `after/` hanno le stesse dimensioni di quelle di `1b4921c`, salvo `produzione--375`
+    (+191 px: due piani in più creati da H4p e H4q prima della cattura) e `documento--1440` (+89 px: una riga
+    in più nel documento del seed). Viste a occhio: stesso layout.
+- **Limiti aperti**:
+  - **a 1440 col testo a 32 px**: etichette del grafico di analytics (30) e quattro voci del ricevimento
+    tagliate. La più grave è «Conferma e aggiorna magazzino», tagliata di 6 px; le altre sono «Oppure
+    inserisci il codice manualmente» e le etichette «Ricevuto (pz)» e «Scadenza». Fuori dal perimetro
+    (telefono): **non verificato** se restano usabili;
+  - troncature con ellissi volute (nome della riga del ricevimento, briciole a 1440);
+  - a 24 px il contatore «4» copre l'icona di Magazzino nella barra (l'etichetta resta intera);
+  - con il testo a 32 px barra in alto (≈ 96 px) e barra in basso (132 px) occupano circa il 28 % di 812 px;
+    con una bozza selezionata la barra delle azioni ne prende altri ≈ 300;
+  - ridimensionamento del testo di iOS/Android non provato: `bigtext:` dipende dalla dimensione del testo del
+    browser, provata solo con la preferenza di Chromium;
+  - la prova del bordo in alto è stata aggiunta dopo la corsa rossa su `1b4921c` (i contatori tagliati erano
+    visti nella schermata), quella delle sezioni aperte dopo `588ff14`: nessuna delle due è stata provata
+    sulla build `1b4921c`.
 
 ### 4 · Link «Modifica» e bersagli piccoli (`c4227c1`)
 
@@ -508,7 +648,12 @@ intermedie su `e61191e` e `fe68c0f` sono in `residui-dopo*` e `residui-dopo-fe68
     «Scheda →», «Apri →», «← Ricevimenti» e il nome del fornitore in Ordini. Il perimetro è più largo della
     richiesta e lo dichiaro.
 
-### 5 · T8 riproducibile (`e61191e`)
+### 5 · T8 riproducibile e correzione di `ChannelProposals` (`e61191e`)
+
+Il commit si chiama `test(telegram)` ma contiene **due cose**: la stabilizzazione del test T8 e una
+**correzione del prodotto** in `components/today/ChannelProposals.tsx`. Senza la seconda, chi confermava dal
+sito un conteggio proposto dal canale vedeva l'esito per circa 50 ms, poi la carta spariva. Il nome del
+commit non è stato cambiato (nessuna riscrittura della storia).
 
 - **Riproduzione**: due giri di T8 sullo stesso DB, prima.
   - 1º giro passato, perché R2 aveva lasciato Farina 00 a 3x kg.
@@ -521,8 +666,8 @@ intermedie su `e61191e` e `fe68c0f` sono in `residui-dopo*` e `residui-dopo-fe68
 - **Correzione**:
   - `telegramCountFixture` riporta Farina 00 alla scorta del seed (0 kg, senza lotti) con un movimento
     tracciato, e fa scadere le proposte aperte rimaste da giri precedenti;
-  - `ChannelProposals` tiene la carta confermata con il suo esito; `data-open` dice quante sono aperte
-    all'ultima lettura;
+  - **prodotto**: `ChannelProposals` tiene la carta confermata con il suo esito, invece di smontarla al
+    `router.refresh()`; `data-open` dice quante sono aperte all'ultima lettura;
   - T8 asserisce `data-open = 0` e poi di nuovo l'esito;
   - nessuna asserzione tolta, nessun retry, nessun timeout cambiato.
 - **Prova** (su `1b4921c`):
@@ -535,13 +680,21 @@ intermedie su `e61191e` e `fe68c0f` sono in `residui-dopo*` e `residui-dopo-fe68
 
 ### Test e2e: cosa è cambiato
 
-Le modifiche ai test e2e rispetto a `9318c89` e a `dfe9d32` (`e2e/tests`, `e2e/helpers`, contate sul diff):
-- 0 `expect` rimossi, 19 aggiunti;
-- nessun timeout o retry esistente modificato;
-- i 4 timeout nel diff sono di asserzioni nuove (H4n/H4o) e usano i 15 s già usati dal file;
-- aggiunta l'attesa di `data-draft-state` in `freshPlan`, col timeout predefinito.
-
-La frase precedente «spec e2e invariati» non vale più.
+- **Primo giro**, rispetto a `9318c89` e `dfe9d32` (`e2e/tests`, `e2e/helpers`, contate sul diff):
+  - 0 `expect` rimossi, 19 aggiunti;
+  - nessun timeout o retry esistente modificato;
+  - aggiunta l'attesa di `data-draft-state` in `freshPlan`;
+  - fixture di T8.
+- **Secondo giro**, rispetto a `1b4921c`: 25 righe con `expect` tolte e 47 aggiunte, tutte in H4k, H4l, H4n,
+  H4o, H4p, H4q.
+  - Le tolte asserivano il comportamento vecchio della bozza, che non è più raggiungibile (dettaglio nel
+    residuo 1).
+  - `uniqueDate` non sceglie più date già usate.
+  - Nessun timeout o retry esistente cambiato. I timeout nel diff sono di asserzioni nuove e usano i 15 s e
+    30 s già usati dal file.
+- **Strumenti di verifica**, non della suite:
+  - `e2e/design/bigtext.cjs`, nuovo;
+  - `e2e/design/checks.spec.ts`: R1 e C10 registrano se il campo è bloccato.
 
 ### Limiti e prove mancanti
 
@@ -551,21 +704,21 @@ La frase precedente «spec e2e invariati» non vale più.
 - **Data del piano duplicata**: «Esiste già un record con questi dati» resta generico.
 - **Ridimensionamento del testo del sistema operativo** su telefono (iOS/Android) non provato: solo la
   preferenza di Chromium.
-- **H4l**: causa sconosciuta (sopra).
-- **Bozza: testo scritto prima di scegliere** (scenario A): resta avvisato ma non conservato alla ricarica.
-  Conservarlo senza sovrascrivere la bozza vuol dire tenerlo in una seconda bozza o in locale: è un
-  intervento più ampio, non fatto qui.
+- **H4l e H4p**: un rosso ciascuno, causa probabile la data del piano doppia (residuo 1), non provata.
 - **Fixture T8**: non gestisce proposte in stato `applying`, e parte solo con `homeFixturesAvailable` e
   `E2E_TELEGRAM_ORG_ID` (stack locale).
-- **Import ricette**: ha avuto la stessa modifica della bozza (avviso, `data-draft-state`) ma nessun test;
-  C10, H4n e H4o coprono solo il piano.
+- **Import ricette**: blocco del form provato da H4k (scarto non confermato, poi revisione nuova salvata); la
+  lettura fallita (H4p) e la chiave (H4q) sono provate solo sul piano.
 - **`zoom.cjs`** misura 7 pagine della pasticceria. Che restino in px solo marchio, avatar e barra è
   verificato con un grep sul codice (`app`, `components`, `lib`), non sulle pagine.
 - **Perimetro allargato, dichiarato**:
-  - `ChannelProposals` (prodotto) è cambiato dentro il commit `test(telegram)` del residuo 5;
-  - per il residuo 3 sono cambiati barra in basso, home e ricevimento;
+  - `ChannelProposals`: correzione del prodotto dentro il commit `test(telegram)` del residuo 5;
+  - per il residuo 3 sono cambiati componenti condivisi, perciò tutte le pagine: `Button`, `Badge`, `Modal`,
+    barra in alto e in basso, barre appiccicate, barra delle azioni;
+  - sotto `bigtext:` le stesse regole valgono anche nelle pagine non provate da `bigtext.cjs`;
+  - la barra delle azioni copriva le ultime righe anche a 16 px: corretta a ogni dimensione;
   - per il residuo 4, gli altri quattro link isolati.
-- **Testo al 200 % su telefono**: i casi aperti sopra (ordini, analytics, ricevimento).
+- **Testo al 200 % a 1440**: grafico di analytics e quattro voci del ricevimento tagliati (residuo 3).
 - **Logo e iniziali dell'avatar in px**; i punti di rottura restano in px.
 - **C8 su `/banco`**: le differenze rispetto a `dfe9d32` dipendono dallo stato. C7d ora chiude il banco
   prima di C8, e infatti «Conferma chiusura» e «Registra vendita» mancano.
@@ -590,17 +743,26 @@ La frase precedente «spec e2e invariati» non vale più.
 | `bash scripts/e2e/local.sh all` su `dfe9d32` | **175 / 0 / 2** |
 | `bash scripts/e2e/local.sh all` su `e61191e` (cinque residui) | **177 / 0 / 2** (+H4n, H4o) |
 | `bash scripts/e2e/local.sh all` su `fe68c0f` | **177 / 0 / 2** |
-| `bash scripts/e2e/local.sh all` su `1b4921c` (HEAD del codice) | **177 / 0 / 2** |
+| `bash scripts/e2e/local.sh all` su `1b4921c` | **177 / 0 / 2** |
+| `bash scripts/e2e/local.sh all` su `588ff14` | **178 / 0 / 2** (+H4p) |
+| `bash scripts/e2e/local.sh all` su `3182f86`, 1ª corsa | 164 / **1** / 2, 14 non eseguiti: H4p al `waitForURL` dopo «Crea piano» (causa probabile: data del piano doppia, residuo 1) |
+| `bash scripts/e2e/local.sh all` su `3182f86`, cattura pulita (con H4q appena scritto, query sbagliata) | 165 / **1** / 2, 13 non eseguiti: H4q, nome della tabella errato nel test (`production_plan`) |
+| gruppo H4g–H4q di `95-faseH-s3` su `3182f86` con test corretti, due giri | 14 / 0 e 14 / 0 |
+| `bash scripts/e2e/local.sh all` su `25e135a` (versione finale; codice = `3182f86`) | **179 / 0 / 2** (+H4q) |
 
 Ogni riga è **una** corsa. H4h e T8 non sono «risolti» dalle corse verdi: sono spiegati nella verifica finale
 (H4h: rosso deterministico quando una bozza del piano resta sul server; T8: esito visibile meno di 70 ms),
 con la stessa riproduzione sul baseline.
-| `npx tsc --noEmit -p .` (su `ca1e995`, `0b625ef`, `dfe9d32`, `e61191e`, `fe68c0f`, `1b4921c`) | pulito |
-| `npx vitest run` (su `eaef0c4`, codice uguale a `1b4921c`) | 116 file, 1253 test passati (+4 di `systemErrorKind`) |
-| `npm run lint` (su `eaef0c4`, codice uguale a `1b4921c`) | 0 errori, 40 avvisi (gli stessi di `dfe9d32`) |
-| `bash scripts/db/local.sh all` (su `e61191e`, `fe68c0f`, `1b4921c`) | exit 0: 46 suite SQL verdi, riconciliazione notturna eseguita |
-| `bash scripts/e2e/local.sh whatsapp` (su `e61191e`, `fe68c0f`, `1b4921c`) | exit 0: 18 file, 411 test |
-| Build | `next build` della copia pulita in `local.sh app`/`all` (senza `.env*`), riuscita a `0b625ef`, `dfe9d32`, `e61191e`, `fe68c0f`, `1b4921c` |
+| `npx tsc --noEmit -p .` (su `ca1e995`, `0b625ef`, `dfe9d32`, `e61191e`, `fe68c0f`, `1b4921c`, `588ff14`, `3182f86`) | pulito |
+| `npx vitest run` (su `588ff14` e `3182f86`) | 116 file, 1253 test passati |
+| `npm run lint` (su `588ff14` e `3182f86`) | 0 errori, 40 avvisi (gli stessi di `dfe9d32`) |
+| `bash scripts/db/local.sh all` (su `e61191e`, `fe68c0f`, `1b4921c`, `588ff14`, `3182f86`) | exit 0: 46 suite SQL verdi, riconciliazione notturna eseguita |
+| `bash scripts/e2e/local.sh whatsapp` (su `e61191e`, `fe68c0f`, `1b4921c`, `588ff14`, `3182f86`) | exit 0: 18 file, 411 test |
+| Controlli su `3182f86`: R1, C10, C7d, R2, C6, C2, C7c, C8, C9 | 9 passati; log dell'app: una riga `[closeCounter] errore di sistema` (42501), 0 email o token |
+| `zoom.cjs` e `bigtext.cjs` su `3182f86` | vedi residuo 3: `bigtext.cjs` 0 asserzioni fallite |
+| T8 due volte sullo stesso DB su `3182f86` | passato e passato |
+| Matrice completa su `3182f86` (dopo i controlli e in cattura pulita) | 360 coppie: contrasto, testo < 14 px, bersagli, overflow a 0 |
+| Build | `next build` della copia pulita in `local.sh app`/`all` (senza `.env*`), riuscita a `0b625ef`, `dfe9d32`, `e61191e`, `fe68c0f`, `1b4921c`, `588ff14`, `3182f86`, `25e135a` |
 
 `npm run build` **non** è stato eseguito nel repository: Next caricherebbe `.env.local`, che punta al cloud
 e non va usato. La build verificata è quella della copia pulita.
