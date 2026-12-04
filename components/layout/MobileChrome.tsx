@@ -84,7 +84,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
           >
             <LogoMark size={24} />
           </Link>
-          <h2 className="flex-1 min-w-0 truncate text-md font-bold text-ink">{title}</h2>
+          <h2 className="flex-1 min-w-0 line-clamp-2 text-md font-bold leading-tight text-ink">{title}</h2>
           {variant === 'customer' && <HelpLauncher className="inline-flex items-center justify-center w-11 h-11 rounded-lg text-ink-muted hover:text-ink active:bg-surface-offset transition-colors shrink-0" />}
           {variant === 'customer' && <ActivityLink unread={activityUnread} className="w-11 h-11" />}
           <NotificationBell

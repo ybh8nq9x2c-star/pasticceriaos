@@ -945,14 +945,17 @@ function RecipeCard({
           : 'shadow-sm',
       )}
     >
-      <header className="flex items-center gap-2 px-3 py-2.5 border-b border-divider">
-        <input
-          type="checkbox"
-          checked={recipe.selected}
-          onChange={(e) => onPatch({ selected: e.target.checked })}
-          aria-label={`Importa ${recipe.name}`}
-          className="h-4 w-4 accent-[var(--color-primary)]"
-        />
+      <header className="flex items-center gap-3 px-3 py-2.5 border-b border-divider">
+        {/* Casella 20 px; la label porta il bersaglio a 44 px (come nella chiusura del banco). */}
+        <label className="-m-3 inline-flex shrink-0 cursor-pointer p-3">
+          <input
+            type="checkbox"
+            checked={recipe.selected}
+            onChange={(e) => onPatch({ selected: e.target.checked })}
+            aria-label={`Importa ${recipe.name}`}
+            className="h-5 w-5 accent-[var(--color-primary)]"
+          />
+        </label>
         <button
           type="button"
           onClick={() => onPatch({ expanded: !recipe.expanded })}

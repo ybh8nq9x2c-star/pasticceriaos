@@ -87,7 +87,7 @@ export function PreflightSummary({ result }: { result: PreflightResult }) {
             {result.consumption.map((c) => (
               <li key={c.ingredientProductId} className="px-3 py-2">
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="min-w-0 truncate font-medium text-ink">{c.ingredientName}</span>
+                  <span className="min-w-0 font-medium text-ink [overflow-wrap:anywhere]">{c.ingredientName}</span>
                   <span className="shrink-0 font-mono tabular-nums text-ink">
                     −{formatQuantity(c.quantity)} {c.unit}
                   </span>

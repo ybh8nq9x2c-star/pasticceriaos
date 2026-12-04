@@ -104,8 +104,8 @@ export function OrdersMobileList({
                     {/* Testata cliccabile → dettaglio (zona ampia, nessun bottone annidato) */}
                     <Link href={`/orders/${o.id}`} className="block px-4 pt-3.5 pb-2 active:bg-surface-offset transition-colors">
                       <div className="flex items-center justify-between gap-3">
-                        <p className="text-md font-semibold text-ink truncate">{o.supplierName}</p>
-                        <StatusBadge label={badge.label} variant={badge.variant} />
+                        <p className="min-w-0 text-md font-semibold text-ink [overflow-wrap:anywhere]">{o.supplierName}</p>
+                        <StatusBadge label={badge.label} variant={badge.variant} className="shrink-0" />
                       </div>
                       <p className="text-sm text-ink-muted mt-1">
                         {fmtDate(o.orderDate)} · {o.lineItemsCount} prodott{o.lineItemsCount === 1 ? 'o' : 'i'}
@@ -162,7 +162,7 @@ export function OrdersMobileList({
                   href={`/orders/${o.id}`}
                   className="flex items-center gap-3 px-4 min-h-[52px] active:bg-surface-offset transition-colors"
                 >
-                  <span className="flex-1 min-w-0 text-sm text-ink truncate">{o.supplierName}</span>
+                  <span className="flex-1 min-w-0 text-sm text-ink [overflow-wrap:anywhere]">{o.supplierName}</span>
                   <span className="text-xs font-mono text-ink-muted shrink-0">{fmtDate(o.orderDate)}</span>
                   <StatusBadge label={badge.label} variant={badge.variant} />
                 </Link>

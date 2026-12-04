@@ -152,7 +152,7 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
                   />
                 </div>
                 {plan.notes && (
-                  <p className="text-xs text-ink-muted mt-1 truncate">{plan.notes}</p>
+                  <p className="text-xs text-ink-muted mt-1 [overflow-wrap:anywhere]">{plan.notes}</p>
                 )}
               </div>
               <div className="text-right text-sm shrink-0">

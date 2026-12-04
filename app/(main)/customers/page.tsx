@@ -160,7 +160,7 @@ export default async function CustomerOrdersPage(
               {dateOrders.map((o) => (
                 <div key={o.id} className="flex items-center gap-4 px-6 py-3.5">
                   <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-ink truncate">{o.customerName}</p>
+                    <p className="font-semibold text-ink [overflow-wrap:anywhere]">{o.customerName}</p>
                     <p className="text-xs text-ink-muted mt-0.5">
                       {o.piecesCount} {o.piecesCount === 1 ? 'pezzo' : 'pezzi'} · {o.itemsCount} {o.itemsCount === 1 ? 'articolo' : 'articoli'}
                       {o.pickupTime && ` · ritiro ${o.pickupTime.slice(0, 5)}`}

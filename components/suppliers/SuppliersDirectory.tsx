@@ -80,13 +80,13 @@ export function SuppliersDirectory({ suppliers }: { suppliers: DirectorySupplier
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-semibold text-ink truncate">{s.name}</p>
+                      <p className="font-semibold text-ink [overflow-wrap:anywhere]">{s.name}</p>
                       <p className="text-xs text-ink-muted mt-0.5">{CHANNEL_COPY[s.channel].sub}</p>
                     </div>
-                    <SupplierChannelBadge channel={s.channel} />
+                    <SupplierChannelBadge channel={s.channel} className="shrink-0" />
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-3">
-                    <p className="text-sm text-ink-muted truncate">{s.email}</p>
+                    <p className="min-w-0 text-sm text-ink-muted [overflow-wrap:anywhere]">{s.email}</p>
                     {s.hasPriceList && (
                       <span className="shrink-0 text-xs font-medium text-ink-muted">Listino attivo</span>
                     )}

@@ -539,7 +539,7 @@ export function NewPlanForm({
                 <div key={req.ingredientProductId} className="border-b border-divider pb-2 last:border-0 last:pb-0">
                   <div className="flex items-center gap-2">
                     <span className={`w-2 h-2 rounded-full shrink-0 ${cfg.dot}`} />
-                    <span className="flex-1 min-w-0 text-sm font-medium text-ink truncate">{req.ingredientName}</span>
+                    <span className="flex-1 min-w-0 text-sm font-medium text-ink [overflow-wrap:anywhere]">{req.ingredientName}</span>
                     {req.status === 'unit_incompatible' ? (
                       <span className="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-danger-light text-danger">
                         unità da correggere
