@@ -44,7 +44,7 @@ export default async function SupplierDetailPage(props: { params: Promise<{ id: 
 
       {/* Hero canale: stato connessione onesto + azione coerente. */}
       <div
-        className={`mb-6 rounded-2xl border p-5 ${
+        className={`mb-6 rounded-xl border p-5 ${
           isConnected ? 'border-primary-soft bg-primary-light/60' : 'border-border bg-surface-2'
         }`}
       >
@@ -73,7 +73,7 @@ export default async function SupplierDetailPage(props: { params: Promise<{ id: 
         <PortalLinkPanel supplierId={supplier.id} />
         <Link
           href={`/suppliers/${supplier.id}/price-list`}
-          className="bg-surface-2 rounded-2xl border border-border p-5 hover:border-primary-soft transition-colors flex flex-col justify-between"
+          className="bg-surface-2 rounded-xl border border-border p-5 hover:border-primary-soft transition-colors flex flex-col justify-between"
         >
           <div>
             <h2 className="text-xs font-semibold text-ink-muted mb-2">

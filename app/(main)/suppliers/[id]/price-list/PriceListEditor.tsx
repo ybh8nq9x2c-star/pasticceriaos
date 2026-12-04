@@ -89,7 +89,7 @@ export function PriceListEditor({
       )}
 
       {/* Aggiungi prodotto */}
-      <div className="bg-surface-2 rounded-2xl border border-border p-5">
+      <div className="bg-surface-2 rounded-xl border border-border p-5">
         <h2 className="text-sm font-semibold text-ink mb-3">Aggiungi prodotto al listino</h2>
         <div className="flex flex-col sm:flex-row gap-2">
           <select
@@ -137,7 +137,7 @@ export function PriceListEditor({
 
       {/* Listino */}
       {entries.length === 0 ? (
-        <div className="bg-surface-2 rounded-2xl border border-border p-10 text-center">
+        <div className="bg-surface-2 rounded-xl border border-border p-10 text-center">
           <p className="text-4xl mb-3">💶</p>
           <p className="text-lg font-bold text-ink">Listino vuoto</p>
           <p className="text-sm text-ink-muted mt-1 max-w-md mx-auto">
@@ -172,7 +172,7 @@ export function PriceListEditor({
           </div>
 
           {/* Desktop: tabella */}
-          <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
+          <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-hidden">
             <table className="w-full text-sm">
               <thead className="bg-bg border-b border-border">
                 <tr>

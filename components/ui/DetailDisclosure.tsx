@@ -8,7 +8,7 @@ export function DetailDisclosure({
   testId?: string;
 }) {
   return (
-    <details data-testid={testId} className="rounded-2xl border border-border bg-surface-2">
+    <details data-testid={testId} className="rounded-xl border border-border bg-surface-2">
       <summary className="min-h-[44px] break-words rounded-xl px-4 py-2.5 text-sm font-semibold text-primary hover:bg-surface-offset">
         {label}
       </summary>

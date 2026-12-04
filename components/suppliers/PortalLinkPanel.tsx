@@ -37,7 +37,7 @@ export function PortalLinkPanel({ supplierId }: { supplierId: string }) {
   }
 
   return (
-    <div className="bg-surface-2 rounded-2xl border border-border p-5">
+    <div className="bg-surface-2 rounded-xl border border-border p-5">
       <h2 className="text-xs font-semibold text-ink-muted mb-2">
         Portale fornitore
       </h2>

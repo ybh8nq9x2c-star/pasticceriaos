@@ -89,7 +89,7 @@ export default async function SaleDetailPage(props: {
         correggi il collegamento in <Link href="/sales/pos#mappatura" className="text-primary underline">Cassa → Collega i prodotti</Link>.
       </p>
 
-      <div className="overflow-hidden rounded-2xl border border-border">
+      <div className="overflow-hidden rounded-xl border border-border">
         {/* Mobile: card per riga — prodotto, qtà, ricetta, stato */}
         <div className="md:hidden divide-y divide-divider bg-surface-2">
           {lines.map((l) => {

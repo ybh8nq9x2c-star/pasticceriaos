@@ -93,7 +93,7 @@ export function MovementForm({ ingredients, lots = [], coverage = [], initialTyp
       )}
       {isExit && <input type="hidden" name="requestKey" value={requestKey} />}
 
-      <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
+      <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
         <div>
           <label htmlFor="movement-movementType" className={labelClass}>
             Tipo movimento <span className="text-danger">*</span>

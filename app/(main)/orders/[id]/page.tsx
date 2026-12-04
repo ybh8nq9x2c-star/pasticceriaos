@@ -53,7 +53,7 @@ const money = (amount: number | null) => amount === null ? '—' : `€${formatC
 function OrderPipeline({ status }: { status: OrderStatus }) {
   const current = pipelineIndex(status);
   return (
-    <ol aria-label="Stato dell’ordine" className="grid grid-cols-3 gap-2 rounded-2xl border border-border bg-surface-2 px-4 py-3">
+    <ol aria-label="Stato dell’ordine" className="grid grid-cols-3 gap-2 rounded-xl border border-border bg-surface-2 px-4 py-3">
       {ORDER_PIPELINE.map((step, index) => (
         <li key={step} aria-current={index === current ? 'step' : undefined} className="flex flex-col items-center gap-1.5 text-center">
           <span className={`flex size-9 items-center justify-center rounded-full text-xs font-semibold ${index === current
@@ -136,7 +136,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   return (
     <div className={`f0b-page mx-auto max-w-4xl space-y-6 p-4 sm:p-6 lg:p-8 ${hasPrimary ? 'max-lg:pb-24' : ''}`}>
       <header className="space-y-3">
-        <div className="cream-heading space-y-2 rounded-2xl p-4 sm:p-5">
+        <div className="space-y-2">
           <Link href="/orders" className="inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold hover:underline">
             <ArrowLeft size={16} aria-hidden="true" /> Ordini
           </Link>
@@ -230,7 +230,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         <h2 id="order-righe" className="text-xl font-semibold text-ink">Cosa ordino</h2>
         <p className="text-xs text-ink-muted">Quantità e prezzi dall’ordine</p>
         <SourceStamp section="righe-ordine" source={sectionSource([{ label: 'righe dell’ordine', ok: true, at: orderReadAt }])} />
-        <div className="rounded-2xl border border-border bg-surface-2">
+        <div className="rounded-xl border border-border bg-surface-2">
           {order.lineItems.length === 0 && <p className="p-4 text-sm text-ink-muted">Nessuna riga in quest’ordine.</p>}
           {order.lineItems.length > 0 && (
             <ul className="divide-y divide-divider">
@@ -259,7 +259,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           <p className="text-xs text-ink-muted">Ciò che è arrivato e ciò che il fornitore ha dichiarato per quest’ordine</p>
           <SourceStamp section="collegati-ordine" retryHref={retryHref} source={sectionSource([reads.receipts, reads.documents])} />
           <div className="grid gap-3 md:grid-cols-2">
-            <div className="rounded-2xl border border-border bg-surface-2 p-4" data-testid="order-receipts">
+            <div className="rounded-xl border border-border bg-surface-2 p-4" data-testid="order-receipts">
               <h3 className="text-sm font-semibold text-ink-muted">Ricevimenti</h3>
               {!reads.receipts.ok ? (
                 <p className="mt-2 text-sm text-warning-strong">Dato non disponibile</p>
@@ -284,7 +284,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                 </ul>
               )}
             </div>
-            <div className="rounded-2xl border border-border bg-surface-2 p-4" data-testid="order-documents">
+            <div className="rounded-xl border border-border bg-surface-2 p-4" data-testid="order-documents">
               <h3 className="text-sm font-semibold text-ink-muted">Documenti</h3>
               {!reads.documents.ok ? (
                 <p className="mt-2 text-sm text-warning-strong">Dato non disponibile</p>

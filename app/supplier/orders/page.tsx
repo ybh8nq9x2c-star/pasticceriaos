@@ -70,13 +70,13 @@ export default async function SupplierOrdersPage(
       </div>
 
       {orders.length === 0 ? (
-        <div className="bg-surface-2 rounded-2xl border border-border p-8 sm:p-10 text-center text-ink-muted">
+        <div className="bg-surface-2 rounded-xl border border-border p-8 sm:p-10 text-center text-ink-muted">
           Nessun ordine ricevuto. Genera una chiave in{' '}
           <Link href="/supplier/keys" className="text-primary underline">Chiavi di accesso</Link>{' '}
           e condividila con i tuoi clienti.
         </div>
       ) : filtered.length === 0 ? (
-        <div className="bg-surface-2 rounded-2xl border border-border p-8 text-center text-ink-muted">
+        <div className="bg-surface-2 rounded-xl border border-border p-8 text-center text-ink-muted">
           Nessun ordine con questo stato.
         </div>
       ) : (
@@ -87,7 +87,7 @@ export default async function SupplierOrdersPage(
               <li key={o.orderId}>
                 <Link
                   href={`/supplier/orders/${o.orderId}`}
-                  className="block bg-surface-2 rounded-2xl border border-border p-4 active:bg-surface-offset"
+                  className="block bg-surface-2 rounded-xl border border-border p-4 active:bg-surface-offset"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <span className="font-semibold leading-tight">{o.customerName ?? '—'}</span>
@@ -103,7 +103,7 @@ export default async function SupplierOrdersPage(
           </ul>
 
           {/* Tablet/desktop: table */}
-          <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
+          <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-hidden">
             <table className="w-full text-sm">
               <thead className="bg-bg text-ink-muted text-xs">
                 <tr>

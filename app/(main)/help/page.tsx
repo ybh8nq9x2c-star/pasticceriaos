@@ -20,7 +20,7 @@ export default function HelpIndexPage() {
         subtitle="Come si lavora in BakeryOS, per quello che stai facendo. Ogni scheda è corta e concreta."
       />
 
-      <div className="mb-6 flex items-start gap-3 rounded-2xl border border-primary-soft bg-primary-light/50 p-4">
+      <div className="mb-6 flex items-start gap-3 rounded-xl border border-primary-soft bg-primary-light/50 p-4">
         <LifeBuoy size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" />
         <p className="text-sm text-ink">
           In ogni schermata trovi il <strong>?</strong> in alto: apre l’aiuto di <em>quella</em> pagina.
@@ -32,7 +32,7 @@ export default function HelpIndexPage() {
         {HELP_SECTIONS.map((section) => (
           <section key={section.id}>
             <h2 className="text-xs font-bold text-ink-muted mb-2">{section.title}</h2>
-            <div className="rounded-2xl border border-border bg-surface-2 divide-y divide-divider overflow-hidden">
+            <div className="rounded-xl border border-border bg-surface-2 divide-y divide-divider overflow-hidden">
               {section.articleIds.map((id) => {
                 const a = HELP_ARTICLES[id];
                 if (!a) return null;

@@ -23,7 +23,7 @@ export function ReceiveIntoInventory({
 
   if (linkedPurchaseOrderId) {
     return (
-      <div className="bg-success-light rounded-2xl border border-success-soft p-4 sm:p-5">
+      <div className="bg-success-light rounded-xl border border-success-soft p-4 sm:p-5">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-full bg-success-light flex items-center justify-center shrink-0">
             <span className="text-success-strong font-bold">✓</span>
@@ -46,7 +46,7 @@ export function ReceiveIntoInventory({
   }
 
   return (
-    <div className="bg-surface-2 rounded-2xl border border-border p-4 sm:p-5">
+    <div className="bg-surface-2 rounded-xl border border-border p-4 sm:p-5">
       <h2 className="font-semibold mb-1">Ricezione merce</h2>
       <p className="text-xs text-ink-muted mb-3">
         L'ordine è stato consegnato. Registra il carico: crea i movimenti di

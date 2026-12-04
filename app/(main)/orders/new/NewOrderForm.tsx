@@ -179,7 +179,7 @@ export function NewOrderForm({
       </div>
 
       {prefillNote && (
-        <div className="mb-6 rounded-2xl bg-primary-light border border-primary-soft p-4">
+        <div className="mb-6 rounded-xl bg-primary-light border border-primary-soft p-4">
           <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary-hover">
             <ClipboardList size={15} aria-hidden="true" className="shrink-0" /> Bozza generata dal fabbisogno
           </p>
@@ -198,7 +198,7 @@ export function NewOrderForm({
             i campi restano nel DOM e vengono inviati col submit finale. --- */}
         <div className={reviewing ? 'hidden' : 'space-y-6'}>
         {/* Testata ordine */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
+        <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-ink">Dettagli ordine</h2>
             <button
@@ -303,7 +303,7 @@ export function NewOrderForm({
         {/* Righe ordine — solo per fornitori NON collegati (ordine standard con
             ingredienti locali). Per i collegati si compone dal catalogo (sotto). */}
         {!connectedSupplier && (
-        <div className="bg-surface-2 rounded-2xl border border-border p-6">
+        <div className="bg-surface-2 rounded-xl border border-border p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-bold text-ink">
               Prodotti <span className="text-danger">*</span>
@@ -401,7 +401,7 @@ export function NewOrderForm({
             dal fornitore, non dagli ingredienti locali. CTA che porta al composer
             marketplace (già preselezionato sulla connessione). */}
         {connectedSupplier && (
-          <div className="rounded-2xl border border-primary-soft bg-primary-light/60 p-6">
+          <div className="rounded-xl border border-primary-soft bg-primary-light/60 p-6">
             <p className="text-sm text-ink">
               Ordine interno condiviso con <strong>{connectedSupplier.name}</strong>: componi le righe
               scegliendo dal suo catalogo. Il fornitore lo vedrà subito nella sua coda ordini.
@@ -420,7 +420,7 @@ export function NewOrderForm({
         {/* --- FASE REVIEW: riepilogo prima della scrittura. Nessuna bozza è
             ancora stata salvata. --- */}
         {reviewing && (
-          <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-4">
+          <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-4">
             <div>
               <h2 className="text-base font-bold text-ink">Rivedi prima di creare la bozza</h2>
               <p className="text-xs text-ink-muted mt-1">

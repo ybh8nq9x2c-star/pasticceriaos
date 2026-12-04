@@ -37,10 +37,10 @@ function KpiCard({
   accent?: string;
 }) {
   const inner = (
-    <div className="relative rounded-2xl border border-border bg-surface-2 px-5 py-4 overflow-hidden transition-all hover:shadow-[0_4px_24px_rgba(15,25,35,0.10)] hover:-translate-y-px">
+    <div className="relative rounded-xl border border-border bg-surface-2 px-5 py-4 overflow-hidden transition-all hover:shadow-[0_4px_24px_rgba(15,25,35,0.10)] hover:-translate-y-px">
       {accent && <span className={`absolute top-0 left-0 h-full w-1 rounded-l-2xl ${accent}`} />}
       <p className="text-xs font-semibold text-ink-muted">{label}</p>
-      <p className="text-[30px] font-bold text-ink mt-1 leading-none">{value}</p>
+      <p className="text-3xl font-bold text-ink mt-1 leading-none">{value}</p>
       {sub && <p className="text-xs text-ink-muted mt-1.5">{sub}</p>}
     </div>
   );
@@ -151,7 +151,7 @@ export default async function SupplierDashboardPage() {
       </div>
 
       {!hasAnyOrder && (
-        <div className="bg-surface-2 rounded-2xl border border-border p-8 sm:p-10 text-center">
+        <div className="bg-surface-2 rounded-xl border border-border p-8 sm:p-10 text-center">
           <p className="text-4xl mb-3">📥</p>
           <p className="text-lg font-bold text-ink">Nessun ordine ricevuto</p>
           <p className="text-sm text-ink-muted mt-1 max-w-md mx-auto">
@@ -165,9 +165,9 @@ export default async function SupplierDashboardPage() {
       {hasAnyOrder && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {/* Ordini recenti */}
-          <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+          <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
-              <h2 className="font-semibold text-[15px] text-ink">Ordini recenti</h2>
+              <h2 className="font-semibold text-sm text-ink">Ordini recenti</h2>
               <Link href="/supplier/orders" className="text-xs font-semibold text-primary link">
                 Tutti →
               </Link>
@@ -193,9 +193,9 @@ export default async function SupplierDashboardPage() {
           </div>
 
           {/* Top clienti */}
-          <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+          <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
-              <h2 className="font-semibold text-[15px] text-ink">Top clienti</h2>
+              <h2 className="font-semibold text-sm text-ink">Top clienti</h2>
               <Link href="/supplier/analytics" className="text-xs font-semibold text-primary link">
                 Analisi →
               </Link>
@@ -233,9 +233,9 @@ export default async function SupplierDashboardPage() {
 
       {/* Top prodotti */}
       {products.length > 0 && (
-        <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+        <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
           <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
-            <h2 className="font-semibold text-[15px] text-ink">Top prodotti venduti</h2>
+            <h2 className="font-semibold text-sm text-ink">Top prodotti venduti</h2>
             <Link href="/supplier/analytics" className="text-xs font-semibold text-primary link">
               Analisi →
             </Link>

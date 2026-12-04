@@ -62,7 +62,7 @@ export function ResumeQueue({
               data-owner={it.owner}
               data-kind={isReceipt ? 'receipt' : it.href === '/production/new' ? 'plan' : 'recipe-import'}
               {...(isReceipt ? { 'data-receipt-id': it.id } : { 'data-draft-id': it.id })}
-              className="rounded-2xl border border-border bg-surface-2 p-4 space-y-2.5"
+              className="rounded-xl border border-border bg-surface-2 p-4 space-y-2.5"
             >
               <div className="flex items-start gap-3">
                 <Package size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-ink-muted" />
@@ -108,7 +108,7 @@ export function ResumeQueue({
             key={d.key}
             data-testid="resume-device-item"
             data-origin={d.origin}
-            className="flex items-center gap-3 rounded-2xl border border-border bg-surface-2 p-4"
+            className="flex items-center gap-3 rounded-xl border border-border bg-surface-2 p-4"
           >
             <Smartphone size={18} aria-hidden="true" className="shrink-0 text-ink-muted" />
             <div className="min-w-0 flex-1">

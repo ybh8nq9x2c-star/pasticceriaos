@@ -112,7 +112,7 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
 
       {/* Promemoria SOFT: piani passati non chiusi (stato derivato, niente auto-completamento). */}
       {pendingCount > 0 && (
-        <div className="mb-4 rounded-2xl border border-warning-soft bg-warning-light/50 px-5 py-3 flex items-start gap-3">
+        <div className="mb-4 rounded-xl border border-warning-soft bg-warning-light/50 px-5 py-3 flex items-start gap-3">
           <Clock className="size-5 text-warning-strong shrink-0 mt-0.5" aria-hidden="true" />
           <p className="text-sm text-ink">
             <strong>{pendingCount} pian{pendingCount === 1 ? 'o' : 'i'} da confermare:</strong> produzione di giorni
@@ -137,7 +137,7 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
             <Link
               key={plan.id}
               href={`/production/${plan.id}`}
-              className="flex items-center gap-4 bg-surface-2 rounded-2xl border border-border p-5 hover:border-primary-soft hover:shadow-[0_4px_24px_rgba(26,43,74,0.08)] transition-all group"
+              className="flex items-center gap-4 bg-surface-2 rounded-xl border border-border p-5 hover:border-primary-soft hover:shadow-[0_4px_24px_rgba(26,43,74,0.08)] transition-all group"
             >
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-3">

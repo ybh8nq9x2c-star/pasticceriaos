@@ -90,7 +90,7 @@ export function RecordWasteButton({
               key={r}
               type="button"
               onClick={() => setReason(r)}
-              className={`px-2 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+              className={`px-2 py-1 rounded-full text-xs font-semibold transition-colors ${
                 reason === r ? 'bg-primary text-primary-fg' : 'border border-border text-ink-muted hover:text-ink'
               }`}
             >

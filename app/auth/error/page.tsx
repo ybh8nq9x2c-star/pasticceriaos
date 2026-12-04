@@ -21,7 +21,7 @@ export default async function AuthErrorPage(props: { searchParams: Promise<{ rea
           <Logo size={30} className="justify-center" />
         </div>
 
-        <div className="bg-surface-2 rounded-2xl border border-border p-8">
+        <div className="bg-surface-2 rounded-xl border border-border p-8">
           <div className="mx-auto mb-4 w-12 h-12 rounded-full bg-warning-light flex items-center justify-center text-2xl">
             ⚠️
           </div>

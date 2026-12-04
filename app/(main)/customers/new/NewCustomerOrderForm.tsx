@@ -82,7 +82,7 @@ export function NewCustomerOrderForm({ recipes }: { recipes: { id: string; name:
           </div>
         )}
 
-        <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
+        <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
           <h2 className="text-base font-bold text-ink">Cliente e ritiro</h2>
           <div>
             <label htmlFor="customer-order-customerName" className={labelClass}>Nome cliente <span className="text-danger">*</span></label>
@@ -119,7 +119,7 @@ export function NewCustomerOrderForm({ recipes }: { recipes: { id: string; name:
         </div>
 
         {/* Articoli */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-6">
+        <div className="bg-surface-2 rounded-xl border border-border p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-bold text-ink">
               Articoli <span className="text-danger">*</span>

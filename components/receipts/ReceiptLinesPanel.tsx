@@ -535,7 +535,7 @@ function LineRow({
             ))}
           </dl>
           {line.gs1Raw && (
-            <p className="mt-2 text-[11px] text-ink-muted break-all">
+            <p className="mt-2 text-xs text-ink-muted break-all">
               raw: <span className="font-mono">{line.gs1Raw}</span>
             </p>
           )}

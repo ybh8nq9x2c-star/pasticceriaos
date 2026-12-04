@@ -49,7 +49,7 @@ export function NewIngredientForm({
   const exactDuplicate = suggestions.find((s) => s.matchedBy === 'name');
 
   return (
-    <div className="bg-surface-2 rounded-2xl border border-border p-6">
+    <div className="bg-surface-2 rounded-xl border border-border p-6">
       <form action={formAction} className="space-y-5">
         {state.status === 'error' && (
           <div className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">

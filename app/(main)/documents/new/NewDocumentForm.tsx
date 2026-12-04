@@ -101,7 +101,7 @@ export function NewDocumentForm({
         )}
         {twinId && (
           // 091: stessa identità di un documento già in archivio. Serve una scelta esplicita, mai un doppione silenzioso.
-          <fieldset className="rounded-2xl border border-border bg-surface-2 p-4 space-y-2" data-testid="document-twin-choice">
+          <fieldset className="rounded-xl border border-border bg-surface-2 p-4 space-y-2" data-testid="document-twin-choice">
             <legend className="px-1 text-sm font-semibold text-ink">Che cos&apos;è questo documento?</legend>
             <p className="text-xs text-ink-muted">
               <Link href={`/documents/${twinId}`} target="_blank" className="font-semibold text-primary link">Apri quello già in archivio ↗</Link>
@@ -119,7 +119,7 @@ export function NewDocumentForm({
           </fieldset>
         )}
 
-        <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
+        <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label htmlFor="document-documentType" className={labelClass}>Tipo documento <span className="text-danger">*</span></label>
@@ -188,7 +188,7 @@ export function NewDocumentForm({
         </div>
 
         {/* Righe */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-6">
+        <div className="bg-surface-2 rounded-xl border border-border p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-bold text-ink">
               Righe documento <span className="text-danger">*</span>

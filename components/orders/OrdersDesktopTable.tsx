@@ -145,18 +145,18 @@ export function OrdersDesktopTable({
     <div className="hidden md:block space-y-4">
       {/* ── Da gestire: le uniche righe che richiedono un'azione ─────────────── */}
       {open.length === 0 ? (
-        <p className="rounded-2xl border border-border bg-surface-2 px-6 py-8 text-sm text-ink-muted text-center">
+        <p className="rounded-xl border border-border bg-surface-2 px-6 py-8 text-sm text-ink-muted text-center">
           Nessun ordine da gestire. ✓
         </p>
       ) : (
-        <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+        <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
           <OrdersTable orders={open} sel={sel} sendableDraft={sendableDraft} draftIds={draftIds} withSelection />
         </div>
       )}
 
       {/* ── Storico: collassato, stessa convenzione del mobile ───────────────── */}
       {closed.length > 0 && (
-        <details className="group rounded-2xl border border-border bg-surface-2 overflow-hidden">
+        <details className="group rounded-xl border border-border bg-surface-2 overflow-hidden">
           <summary className="flex items-center justify-between min-h-[48px] px-6 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
             <span className="text-sm font-semibold text-ink-muted">
               Storico ({closed.length})

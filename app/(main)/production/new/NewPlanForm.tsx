@@ -293,7 +293,7 @@ export function NewPlanForm({
       )}
 
       {/* Dati piano */}
-      <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
+      <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
         <h2 className="text-base font-bold text-ink">Dettagli piano</h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -331,7 +331,7 @@ export function NewPlanForm({
 
       {/* Ordini clienti per la data scelta */}
       {ordersError ? (
-        <div role="alert" className="rounded-2xl border border-warning-soft bg-warning-light/50 p-4 text-sm text-warning-strong">
+        <div role="alert" className="rounded-xl border border-warning-soft bg-warning-light/50 p-4 text-sm text-warning-strong">
           Non riesco a leggere gli ordini clienti per questa data ({ordersError}).{' '}
           <button type="button" onClick={() => loadOrdersFor(planDate)} className="font-semibold underline">
             Riprova
@@ -340,7 +340,7 @@ export function NewPlanForm({
       ) : ordersPending ? (
         <p className="text-xs text-ink-muted px-1">Controllo gli ordini clienti per questa data…</p>
       ) : customerOrders.length > 0 ? (
-        <div className="rounded-2xl border border-primary-soft bg-primary-light p-5">
+        <div className="rounded-xl border border-primary-soft bg-primary-light p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary-hover">
@@ -380,7 +380,7 @@ export function NewPlanForm({
 
       {/* Template ricorrenti: riparti da un piano sensato, non da zero */}
       {suggestions.length > 0 && (
-        <div className="rounded-2xl border border-border bg-surface-2 p-4">
+        <div className="rounded-xl border border-border bg-surface-2 p-4">
           <p className="text-xs font-semibold text-ink-muted mb-2">Riparti da un piano</p>
           <div className="flex flex-wrap gap-2">
             {suggestions.map((s) => (
@@ -425,7 +425,7 @@ export function NewPlanForm({
       )}
 
       {/* Ricette nel piano */}
-      <div id="piano-ricette" className="bg-surface-2 rounded-2xl border border-border p-6 scroll-mt-24">
+      <div id="piano-ricette" className="bg-surface-2 rounded-xl border border-border p-6 scroll-mt-24">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-base font-bold text-ink">
             Ricette <span className="text-danger">*</span>
@@ -513,13 +513,13 @@ export function NewPlanForm({
 
       {/* Fabbisogno LIVE — si aggiorna da solo; se il calcolo fallisce, LO DICE. */}
       {reqError && (
-        <div role="alert" className="rounded-2xl border border-warning-soft bg-warning-light/50 p-4 text-sm text-warning-strong">
+        <div role="alert" className="rounded-xl border border-warning-soft bg-warning-light/50 p-4 text-sm text-warning-strong">
           Fabbisogno non aggiornato ({reqError}). I numeri sotto potrebbero essere vecchi — riprova
           modificando una quantità.
         </div>
       )}
       {(requirements.length > 0 || reqLoading) && (
-        <div id="fabbisogno" className="bg-surface-2 rounded-2xl border border-border p-6 scroll-mt-24">
+        <div id="fabbisogno" className="bg-surface-2 rounded-xl border border-border p-6 scroll-mt-24">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-base font-bold text-ink">Fabbisogno ingredienti</h2>
             <span className="text-xs text-ink-muted">{reqLoading ? 'Aggiorno…' : 'Aggiornato'}</span>

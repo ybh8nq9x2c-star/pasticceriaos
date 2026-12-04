@@ -136,7 +136,7 @@ export function StockAdjustPanel({
   );
 
   return (
-    <div className="mt-8 rounded-2xl border border-border bg-surface-2 p-6">
+    <div className="mt-8 rounded-xl border border-border bg-surface-2 p-6">
       <h3 className="text-base font-bold text-ink mb-1 flex items-center gap-2">
         <Boxes size={18} aria-hidden="true" /> Rettifica stock
       </h3>

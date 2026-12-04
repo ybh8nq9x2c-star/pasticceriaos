@@ -76,7 +76,7 @@ export function OnboardingForm({ pendingInvitePath }: { pendingInvitePath: strin
         </div>
 
         {pendingInvitePath && (
-          <div className="mb-5 rounded-2xl border border-primary bg-surface-2 p-5 space-y-2" data-testid="onboarding-invite">
+          <div className="mb-5 rounded-xl border border-primary bg-surface-2 p-5 space-y-2" data-testid="onboarding-invite">
             <p className="text-sm font-semibold text-ink">Hai un invito da accettare</p>
             <p className="text-sm text-ink-muted">
               Se sei qui perché una pasticceria ti ha invitato, <strong>non crearne una nuova</strong>: un account appartiene a una sola
@@ -88,7 +88,7 @@ export function OnboardingForm({ pendingInvitePath }: { pendingInvitePath: strin
           </div>
         )}
 
-        <div className="bg-surface-2 rounded-2xl border border-border p-8">
+        <div className="bg-surface-2 rounded-xl border border-border p-8">
           <form action={formAction} className="space-y-5">
             {state.status === 'error' && (
               <div className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">

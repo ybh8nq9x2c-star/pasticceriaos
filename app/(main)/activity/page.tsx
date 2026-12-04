@@ -117,7 +117,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         groups.map((g) => (
           <section key={g.label} aria-label={g.label} className="space-y-2">
             <h2 className="text-xs font-semibold text-ink-muted first-letter:uppercase">{g.label}</h2>
-            <ul className="bg-surface-2 rounded-2xl border border-border divide-y divide-divider overflow-hidden">
+            <ul className="bg-surface-2 rounded-xl border border-border divide-y divide-divider overflow-hidden">
               {g.items.map((it) => {
                 const ui = KIND_UI[it.kind] ?? KIND_UI.info;
                 const Icon = ui.icon;

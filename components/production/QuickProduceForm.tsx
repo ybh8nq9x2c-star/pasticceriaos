@@ -81,7 +81,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
 
   return (
     <section id="registra" aria-labelledby="produced-title" data-testid="produced-section"
-      className="scroll-mt-20 space-y-4 rounded-2xl border border-primary-soft bg-surface-2 p-5">
+      className="scroll-mt-20 space-y-4 rounded-xl border border-primary-soft bg-surface-2 p-5">
       <div>
         <h2 id="produced-title" className="text-lg font-semibold text-ink">Hai già sfornato? Registra la produzione</h2>
         <p className="mt-1 text-sm text-ink-muted">

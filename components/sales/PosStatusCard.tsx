@@ -20,7 +20,7 @@ export function PosStatusCard({ health }: { health: PosHealth }) {
   return (
     <section
       aria-label="Stato POS"
-      className="rounded-2xl border border-border bg-surface-2 p-4 sm:p-5"
+      className="rounded-xl border border-border bg-surface-2 p-4 sm:p-5"
     >
       <div className="flex items-center gap-2.5">
         <span className="w-9 h-9 rounded-full bg-primary-light flex items-center justify-center shrink-0">

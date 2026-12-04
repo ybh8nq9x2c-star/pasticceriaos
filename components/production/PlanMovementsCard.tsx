@@ -27,7 +27,7 @@ export function PlanMovementsCard({
   finished: PlanFinishedMovement[] | null;
 }) {
   return (
-    <div id="movimenti-piano" className="scroll-mt-24 rounded-2xl border border-border bg-surface p-4" data-testid="plan-movements">
+    <div id="movimenti-piano" className="scroll-mt-24 rounded-xl border border-border bg-surface p-4" data-testid="plan-movements">
       <p className="text-xs font-semibold text-ink-muted">Movimenti registrati da questo piano</p>
 
       <p className="mt-3 text-xs font-semibold text-ink">Materie prime scaricate</p>

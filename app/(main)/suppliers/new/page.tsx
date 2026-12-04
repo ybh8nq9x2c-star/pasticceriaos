@@ -27,7 +27,7 @@ export default function NewSupplierPage() {
         <h1 className="text-3xl font-bold text-ink mt-3">Nuovo fornitore</h1>
       </div>
 
-      <div className="bg-surface-2 rounded-2xl border border-border p-6">
+      <div className="bg-surface-2 rounded-xl border border-border p-6">
         <form action={formAction} className="space-y-5">
           {state.status === 'error' && (
             <div className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">

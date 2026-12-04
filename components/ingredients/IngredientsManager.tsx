@@ -179,11 +179,11 @@ export function IngredientsManager({
       </div>
 
       {visible.length === 0 ? (
-        <div className="rounded-2xl border border-border bg-surface-2 p-8 text-center text-sm text-ink-muted">
+        <div className="rounded-xl border border-border bg-surface-2 p-8 text-center text-sm text-ink-muted">
           {filter === 'no-supplier' ? 'Tutti gli ingredienti hanno un fornitore. 🎉' : 'Nessun ingrediente.'}
         </div>
       ) : (
-        <div className="bg-surface-2 rounded-2xl border border-border overflow-x-auto">
+        <div className="bg-surface-2 rounded-xl border border-border overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-bg border-b border-border">
               <tr>

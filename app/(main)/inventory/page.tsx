@@ -43,7 +43,7 @@ function InventoryLayout({
   return (
     <div className="f0b-page mx-auto max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8"
       data-testid={summary === null ? 'inventory-unavailable' : undefined}>
-      <PageHeader title="Magazzino" action={action} className="cream-heading mb-0 rounded-2xl border-0 p-4 sm:p-5 [&_h1]:text-inherit" />
+      <PageHeader title="Magazzino" action={action} className="mb-0" />
       <WarehouseTabs active="scorte" query={filters} />
       <InventorySectionToggle current={section} />
       <section aria-labelledby="inventory-quanto-ho" data-testid="inventory-block-quanto-ho" className="space-y-3">
@@ -120,7 +120,7 @@ function ExpectedQuantity({ expected, unit }: { expected: ExpectedStock | null; 
   );
 }
 
-const rowList = 'divide-y divide-divider rounded-2xl border border-border bg-surface-2';
+const rowList = 'divide-y divide-divider rounded-xl border border-border bg-surface-2';
 const disclosureSummary = 'min-h-[44px] rounded-xl border border-border bg-surface-2 px-4 py-2.5 text-sm font-semibold text-primary hover:bg-surface-offset';
 
 async function MaterieInventory({ showAll }: { showAll: boolean }) {

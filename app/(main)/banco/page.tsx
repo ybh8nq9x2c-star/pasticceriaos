@@ -40,7 +40,7 @@ export default async function BancoPage() {
 
   return (
     <div className="f0b-page mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
-      <header className="cream-heading rounded-xl p-5">
+      <header>
         <h1 className="text-3xl font-bold">Banco</h1>
       </header>
 

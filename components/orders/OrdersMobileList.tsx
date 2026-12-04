@@ -59,7 +59,7 @@ export function OrdersMobileList({
     <div className="space-y-4">
       {/* ── Da gestire (default: solo ciò che richiede azione) ─────────────── */}
       {open.length === 0 ? (
-        <p className="rounded-2xl border border-border bg-surface-2 px-5 py-6 text-sm text-ink-muted text-center">
+        <p className="rounded-xl border border-border bg-surface-2 px-5 py-6 text-sm text-ink-muted text-center">
           Nessun ordine da gestire. ✓
         </p>
       ) : (
@@ -84,7 +84,7 @@ export function OrdersMobileList({
             return (
               <div
                 key={o.id}
-                className={`rounded-2xl border overflow-hidden ${checked ? 'border-primary bg-primary-light/30' : 'border-border bg-surface-2'}`}
+                className={`rounded-xl border overflow-hidden ${checked ? 'border-primary bg-primary-light/30' : 'border-border bg-surface-2'}`}
               >
                 <div className="flex items-stretch">
                   {/* Checkbox selezione: SOLO bozze (le uniche inviabili). Fuori dal
@@ -145,7 +145,7 @@ export function OrdersMobileList({
 
       {/* ── Storico (secondario, collassato di default) ───────────────────── */}
       {closed.length > 0 && (
-        <details className="group rounded-2xl border border-border bg-surface-2 overflow-hidden">
+        <details className="group rounded-xl border border-border bg-surface-2 overflow-hidden">
           <summary className="flex items-center justify-between min-h-[48px] px-4 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
             <span className="text-sm font-semibold text-ink-muted">
               Storico ({closed.length})

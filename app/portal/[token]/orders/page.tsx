@@ -50,7 +50,7 @@ export default async function PortalOrdersPage(props: { params: Promise<{ token:
       </div>
 
       {orders.length === 0 ? (
-        <div className="bg-surface-2 rounded-2xl border border-border p-8 text-center text-sm text-ink-muted">
+        <div className="bg-surface-2 rounded-xl border border-border p-8 text-center text-sm text-ink-muted">
           Nessun ordine da {ctx.organizationName} al momento.
         </div>
       ) : (
@@ -84,7 +84,7 @@ function OrderCard({
   return (
     <Link
       href={`/portal/${token}/orders/${order.id}`}
-      className="block bg-surface-2 rounded-2xl border border-border p-4 active:bg-surface-offset transition-colors"
+      className="block bg-surface-2 rounded-xl border border-border p-4 active:bg-surface-offset transition-colors"
     >
       <div className="flex items-start justify-between gap-3">
         <div>

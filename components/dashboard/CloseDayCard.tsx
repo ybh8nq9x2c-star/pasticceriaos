@@ -21,7 +21,7 @@ export function CloseDayCard({ steps, source }: { steps: CloseDayStep[]; source?
     <section
       aria-label="Chiudi la giornata"
       data-testid="close-day-card"
-      className="rounded-2xl border border-primary-soft bg-primary-light/40 overflow-hidden"
+      className="rounded-xl border border-primary-soft bg-primary-light/40 overflow-hidden"
     >
       <div className="flex items-center gap-2.5 px-5 py-3.5 border-b border-primary-soft/60">
         <span className="w-8 h-8 rounded-full bg-primary-light flex items-center justify-center shrink-0">

@@ -41,7 +41,7 @@ export function OrderDetail({
       </div>
 
       {/* Tablet/desktop: table */}
-      <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
+      <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-bg text-ink-muted text-xs">
             <tr>
@@ -71,19 +71,19 @@ export function OrderDetail({
       </div>
 
       {order.notes && (
-        <div className="bg-surface-2 rounded-2xl border border-border p-4 text-sm">
+        <div className="bg-surface-2 rounded-xl border border-border p-4 text-sm">
           <p className="text-xs text-ink-muted mb-1">Note</p>{order.notes}
         </div>
       )}
 
       {footer}
 
-      <div className="bg-surface-2 rounded-2xl border border-border p-4 sm:p-5">
+      <div className="bg-surface-2 rounded-xl border border-border p-4 sm:p-5">
         <h2 className="font-semibold mb-3">Azioni</h2>
         <StatusActions orderId={order.id} status={order.status} side={side} />
       </div>
 
-      <div className="bg-surface-2 rounded-2xl border border-border p-4 sm:p-5">
+      <div className="bg-surface-2 rounded-xl border border-border p-4 sm:p-5">
         <h2 className="font-semibold mb-3">Storico stato</h2>
         <ol className="space-y-2 text-sm">
           {order.history.map((h) => (

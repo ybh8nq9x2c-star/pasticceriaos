@@ -132,7 +132,7 @@ export default async function CustomerOrdersPage(
       </div>
 
       {visible.length === 0 ? (
-        <div className="bg-surface-2 rounded-2xl border border-border p-10 text-center">
+        <div className="bg-surface-2 rounded-xl border border-border p-10 text-center">
           <p className="text-4xl mb-3">🎂</p>
           <p className="text-lg font-bold text-ink">
             {showClosed ? 'Nessun ordine nello storico' : 'Nessun ordine cliente in corso'}
@@ -156,7 +156,7 @@ export default async function CustomerOrdersPage(
                 ({dateOrders.reduce((s, o) => s + o.piecesCount, 0)} pezzi)
               </span>
             </h2>
-            <div className="bg-surface-2 rounded-2xl border border-border divide-y divide-divider overflow-hidden">
+            <div className="bg-surface-2 rounded-xl border border-border divide-y divide-divider overflow-hidden">
               {dateOrders.map((o) => (
                 <div key={o.id} className="flex items-center gap-4 px-6 py-3.5">
                   <div className="flex-1 min-w-0">

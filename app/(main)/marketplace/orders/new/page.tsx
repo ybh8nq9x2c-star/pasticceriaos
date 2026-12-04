@@ -19,7 +19,7 @@ export default async function NewMarketplaceOrderPage(
       <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto">
         <h1 className="text-2xl sm:text-3xl font-bold mb-4">Nuovo ordine</h1>
         <p className="text-sm text-ink-muted mb-4">Scegli un fornitore collegato:</p>
-        <div className="bg-surface-2 rounded-2xl border border-border divide-y divide-divider">
+        <div className="bg-surface-2 rounded-xl border border-border divide-y divide-divider">
           {suppliers.length === 0 && <p className="p-6 text-center text-ink-muted">Nessun fornitore collegato. Vai su <Link href="/suppliers" className="text-primary underline">Fornitori</Link>.</p>}
           {suppliers.map((s) => (
             <Link key={s.connectionId} href={`/marketplace/orders/new?connection=${s.connectionId}`}
@@ -66,7 +66,7 @@ export default async function NewMarketplaceOrderPage(
 
       {/* Esito onesto della conversione: cosa è stato precompilato e cosa NO. */}
       {match && (
-        <div className="mb-5 rounded-2xl border border-primary-soft bg-primary-light/60 px-4 py-3 text-sm text-ink">
+        <div className="mb-5 rounded-xl border border-primary-soft bg-primary-light/60 px-4 py-3 text-sm text-ink">
           <p>
             <strong>{match.matchedCount}</strong> rig{match.matchedCount === 1 ? 'a' : 'he'} della bozza
             precompilat{match.matchedCount === 1 ? 'a' : 'e'} dal catalogo.

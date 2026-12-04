@@ -229,7 +229,7 @@ export function RecordSaleForm({
           </div>
         )}
 
-        <div className="bg-surface-2 rounded-2xl border border-border p-4 sm:p-6 space-y-5">
+        <div className="bg-surface-2 rounded-xl border border-border p-4 sm:p-6 space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="sale-externalSaleId" className={labelClass}>ID scontrino <span className="text-danger">*</span></label>
@@ -247,7 +247,7 @@ export function RecordSaleForm({
         </div>
 
         {/* Righe vendita */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-6">
+        <div className="bg-surface-2 rounded-xl border border-border p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-bold text-ink">Prodotti venduti <span className="text-danger">*</span></h2>
             <button

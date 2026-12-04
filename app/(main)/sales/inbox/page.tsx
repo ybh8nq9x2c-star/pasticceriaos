@@ -65,7 +65,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
 
       {/* Riconciliazione ultimi 7 giorni: onesta, senza correzioni automatiche. */}
       {mismatchDays > 0 && (
-        <div className="rounded-2xl border border-warning-soft bg-warning-light/50 px-5 py-3 text-sm text-ink">
+        <div className="rounded-xl border border-warning-soft bg-warning-light/50 px-5 py-3 text-sm text-ink">
           <strong>{mismatchDays} giorn{mismatchDays === 1 ? 'o' : 'i'}</strong> negli ultimi 7 con differenze tra cassa e
           BakeryOS (scontrini non importati, prodotti non collegati o importi che non tornano). Controlla gli scontrini qui sotto.
         </div>
@@ -99,7 +99,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
           }
         />
       ) : (
-        <div className="bg-surface-2 rounded-2xl border border-border divide-y divide-divider overflow-hidden">
+        <div className="bg-surface-2 rounded-xl border border-border divide-y divide-divider overflow-hidden">
           {events.map((e) => {
             const badge = STATUS_BADGE[e.status] ?? { label: e.status, variant: 'neutral' as BadgeVariant };
             const replayable = e.status === 'failed' || (e.status === 'processed' && e.unlinked.length > 0);
@@ -137,7 +137,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
                   )}
                   <details className="text-xs text-ink-muted">
                     <summary className="cursor-pointer select-none font-semibold hover:text-ink">Dati ricevuti dalla cassa</summary>
-                    <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-bg border border-divider p-2 font-mono text-[11px] leading-snug">
+                    <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-bg border border-divider p-2 font-mono text-xs leading-snug">
                       {JSON.stringify(e.rawPayload, null, 2)}
                     </pre>
                   </details>

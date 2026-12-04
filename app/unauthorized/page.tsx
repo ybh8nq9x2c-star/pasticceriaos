@@ -12,7 +12,7 @@ export default async function UnauthorizedPage(props: PageProps) {
 
   return (
     <div className="min-h-screen bg-bg flex items-center justify-center p-6">
-      <div className="max-w-md w-full bg-surface-2 rounded-2xl shadow-lg p-10 text-center space-y-6">
+      <div className="max-w-md w-full bg-surface-2 rounded-xl shadow-lg p-10 text-center space-y-6">
         <div className="w-16 h-16 rounded-full bg-danger-light flex items-center justify-center mx-auto">
           <span className="text-3xl">🔒</span>
         </div>

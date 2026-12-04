@@ -20,7 +20,7 @@ export function SalesRegimeCard({ regime, since, posVerified, isOwner }: { regim
 
   return (
     <section id="regime" aria-labelledby="sales-regime-title" data-testid="sales-regime-card" data-regime={regime}
-      className="scroll-mt-20 space-y-3 rounded-2xl border border-border bg-surface-2 p-4 sm:p-5">
+      className="scroll-mt-20 space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
       <h2 id="sales-regime-title" className="text-base font-bold text-ink">Regime delle vendite</h2>
       <p className="text-sm text-ink" data-testid="sales-regime-current">
         {regime === 'pos'

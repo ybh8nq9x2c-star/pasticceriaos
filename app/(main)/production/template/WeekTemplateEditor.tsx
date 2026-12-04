@@ -110,7 +110,7 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
 
       <div className="space-y-3">
         {days.map((d) => (
-          <section key={d.weekday} className="bg-surface-2 rounded-2xl border border-border p-4">
+          <section key={d.weekday} className="bg-surface-2 rounded-xl border border-border p-4">
             <div className="flex items-center justify-between mb-2">
               <h2 className="text-sm font-bold text-ink">{DAY_LABELS[d.weekday]}</h2>
               <button type="button" onClick={() => addRow(d.weekday)} className="text-xs font-semibold text-primary link">

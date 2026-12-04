@@ -64,7 +64,7 @@ export function TodayCounts({
 }) {
   const unit = (u: string) => (u === 'pz' ? 'pz' : (UNIT_SHORT as Record<string, string>)[u] ?? u);
   return (
-    <div data-testid="today-counts" className="rounded-2xl border border-border bg-surface-2">
+    <div data-testid="today-counts" className="rounded-xl border border-border bg-surface-2">
       <details>
         <summary className="min-h-[44px] rounded-xl px-4 py-2.5 text-sm font-semibold text-primary hover:bg-surface-offset">
           Contati oggi · {rows === null ? 'non disponibile' : `${rows.length} ${rows.length === 1 ? 'rettifica' : 'rettifiche'}`}

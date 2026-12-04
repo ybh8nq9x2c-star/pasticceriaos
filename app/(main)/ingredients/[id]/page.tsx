@@ -75,7 +75,7 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
       />
 
       {/* V4 → ADR 007 — Provenienza: prezzo → ultimo evento del registro → fattura/ordine; storico dagli eventi. */}
-      <section id="prezzo" className="mt-6 rounded-2xl border border-border bg-surface-2 p-5" data-testid="ingredient-price-origin">
+      <section id="prezzo" className="mt-6 rounded-xl border border-border bg-surface-2 p-5" data-testid="ingredient-price-origin">
         <h2 className="text-sm font-semibold text-ink-muted">Prezzo e origine</h2>
         <p className="mt-2 text-sm text-ink">
           {ingredient.unitPrice !== null
@@ -122,7 +122,7 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
         )}
       </section>
 
-      <section className="mt-4 rounded-2xl border border-border bg-surface-2 p-5" data-testid="ingredient-recent-movements">
+      <section className="mt-4 rounded-xl border border-border bg-surface-2 p-5" data-testid="ingredient-recent-movements">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-sm font-semibold text-ink-muted">Ultimi movimenti</h2>
           <Link href={`/inventory/movements?ingredient=${params.id}`} className="text-xs font-semibold text-primary link">

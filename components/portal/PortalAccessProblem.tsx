@@ -22,7 +22,7 @@ export function PortalAccessProblemView({
   return (
     <div className="min-h-screen bg-bg flex items-center justify-center p-4">
       <div
-        className="max-w-sm w-full bg-surface-2 rounded-2xl border border-border p-6 space-y-4"
+        className="max-w-sm w-full bg-surface-2 rounded-xl border border-border p-6 space-y-4"
         data-testid="portal-access-problem"
         data-problem={problem}
         role={problem === 'unavailable' ? 'alert' : undefined}

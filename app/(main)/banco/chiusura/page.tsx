@@ -43,7 +43,7 @@ export default async function CounterClosePage() {
 
   return (
     <div className="f0b-page mx-auto max-w-2xl space-y-4 p-4 pb-32 sm:p-6 sm:pb-32 lg:px-8">
-      <header className="cream-heading rounded-xl p-5">
+      <header>
         <Link href="/banco" className="inline-flex min-h-[44px] items-center font-semibold hover:underline" aria-label="Torna al Banco">← Banco</Link>
         <h1 className="text-3xl font-bold">Chiudi il banco · sera</h1>
         <p>Conta quello che resta e di&apos; quanti pezzi conservi per domani: gli altri escono come invenduto. Un&apos;unica conferma per tutti i prodotti.</p>

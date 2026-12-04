@@ -30,7 +30,7 @@ export function BulkActionBar({
       className={cn(
         // Ancorata SOPRA la bottom tab bar (56px) + notch; statica da lg.
         'fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 border-t border-divider bg-glass backdrop-blur px-4 py-3',
-        'lg:static lg:bottom-auto lg:mt-4 lg:rounded-2xl lg:border lg:border-border lg:bg-surface-2 lg:backdrop-blur-0',
+        'lg:static lg:bottom-auto lg:mt-4 lg:rounded-xl lg:border lg:border-border lg:bg-surface-2 lg:backdrop-blur-0',
         className,
       )}
     >

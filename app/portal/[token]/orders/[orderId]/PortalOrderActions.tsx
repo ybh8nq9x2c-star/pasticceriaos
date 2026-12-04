@@ -73,7 +73,7 @@ export function PortalOrderActions({
     <div className="space-y-4">
       {/* Conferma */}
       {status === 'sent' && (
-        <div className="bg-surface-2 rounded-2xl border border-border p-4 space-y-3">
+        <div className="bg-surface-2 rounded-xl border border-border p-4 space-y-3">
           {confirmError && <p className="text-sm text-danger">{confirmError}</p>}
           <button
             onClick={handleConfirm}
@@ -91,25 +91,25 @@ export function PortalOrderActions({
         </div>
       )}
       {status === 'confirmed' && (
-        <div className="bg-neutral-light rounded-2xl border border-border p-4 text-sm text-ink">
+        <div className="bg-neutral-light rounded-xl border border-border p-4 text-sm text-ink">
           ✓ Hai confermato questo ordine. Quando consegni, allega il DDT qui sotto.
         </div>
       )}
       {status === 'partial' && (
-        <div className="bg-warning-light rounded-2xl border border-warning-soft p-4 text-sm text-warning-strong">
+        <div className="bg-warning-light rounded-xl border border-warning-soft p-4 text-sm text-warning-strong">
           Consegna parziale: la pasticceria ha registrato solo una parte della merce. Il resto risulta
           ancora da consegnare. Allega il DDT della prossima consegna o segnala un problema.
         </div>
       )}
       {status === 'received' && (
-        <div className="bg-success-light rounded-2xl border border-success-soft p-4 text-sm text-success-strong">
+        <div className="bg-success-light rounded-xl border border-success-soft p-4 text-sm text-success-strong">
           ✓ La pasticceria ha registrato la consegna. Puoi allegare la fattura qui sotto.
         </div>
       )}
 
       {/* Segnala problema */}
       {(showIssue || status !== 'sent') && status !== 'received' && (
-        <div className={`bg-surface-2 rounded-2xl border border-border p-4 ${!showIssue && status === 'sent' ? 'hidden' : ''}`}>
+        <div className={`bg-surface-2 rounded-xl border border-border p-4 ${!showIssue && status === 'sent' ? 'hidden' : ''}`}>
           {issueState.status === 'success' ? (
             <p className="text-sm font-semibold text-success-strong">✓ {issueState.message}</p>
           ) : (
@@ -142,7 +142,7 @@ export function PortalOrderActions({
       )}
 
       {/* Upload documento */}
-      <div className="bg-surface-2 rounded-2xl border border-border p-4">
+      <div className="bg-surface-2 rounded-xl border border-border p-4">
         <p className="text-sm font-semibold text-ink mb-1">Allega DDT o fattura</p>
         <p className="text-xs text-ink-muted mb-3">
           Fotografa il documento o scegli un PDF. Le righe vengono precompilate

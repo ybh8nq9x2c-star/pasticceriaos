@@ -40,7 +40,7 @@ export default async function StockCardPage(props: {
 
   return (
     <div className="f0b-page mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
-      <section className="cream-heading space-y-2 rounded-xl p-5" data-testid="stock-answer">
+      <section className="space-y-2" data-testid="stock-answer">
         <h1 className="break-words text-3xl font-bold">{card.name}</h1>
         <StockAnswerValue answer={card.answer} unit={unit} size="display" align="start" />
         <p className="f0b-label" data-testid="stock-answer-source">

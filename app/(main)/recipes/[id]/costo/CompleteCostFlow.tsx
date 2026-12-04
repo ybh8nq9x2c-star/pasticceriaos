@@ -173,7 +173,7 @@ function PricesStep({
 
   if (state.kind === 'empty') {
     return (
-      <div className="rounded-2xl border border-border bg-surface-2 p-5 text-sm text-ink-muted" data-testid="cost-empty">
+      <div className="rounded-xl border border-border bg-surface-2 p-5 text-sm text-ink-muted" data-testid="cost-empty">
         {costStateLabel(state)}.{' '}
         <Link href={`/recipes/${recipeId}/edit`} className="font-semibold text-primary link">
           Aggiungi gli ingredienti →
@@ -197,7 +197,7 @@ function PricesStep({
   }
 
   return (
-    <form onSubmit={submit} className="rounded-2xl border border-border bg-surface-2 p-5 space-y-4" data-testid="cost-prices-step">
+    <form onSubmit={submit} className="rounded-xl border border-border bg-surface-2 p-5 space-y-4" data-testid="cost-prices-step">
       <div>
         <p className="text-sm font-bold text-ink" data-testid="cost-incomplete-label">{costStateLabel(state)}</p>
         {missing.length > 0 && (
@@ -295,7 +295,7 @@ function SellStep({
   return (
     <form
       onSubmit={(e) => { e.preventDefault(); if (value.trim()) onSave(value.trim()); }}
-      className="rounded-2xl border border-border bg-surface-2 p-5 space-y-4"
+      className="rounded-xl border border-border bg-surface-2 p-5 space-y-4"
       data-testid="cost-sell-step"
     >
       <p className="text-sm text-ink">
@@ -342,7 +342,7 @@ function ResultStep({
 }) {
   return (
     <div className="space-y-4" data-testid="cost-result">
-      <div className="rounded-2xl border border-border bg-surface-2 p-5">
+      <div className="rounded-xl border border-border bg-surface-2 p-5">
         <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-success-strong">
           <CheckCircle2 size={14} aria-hidden="true" /> Costo calcolato
         </p>
@@ -386,7 +386,7 @@ function ResultStep({
         </div>
       </div>
 
-      <details className="rounded-2xl border border-border bg-surface-2 p-5" data-testid="cost-sources">
+      <details className="rounded-xl border border-border bg-surface-2 p-5" data-testid="cost-sources">
         <summary className="cursor-pointer text-sm font-semibold text-ink min-h-[44px] flex items-center">
           Da dove vengono i prezzi ({lines.length} ingredienti)
         </summary>

@@ -154,7 +154,7 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
       )}
 
       {movements.length === 0 ? (
-        <div className="text-center py-20 bg-surface-2 rounded-2xl border border-border">
+        <div className="text-center py-20 bg-surface-2 rounded-xl border border-border">
           <ClipboardList size={40} className="mx-auto mb-3 text-ink-faint" aria-hidden="true" />
           <p className="text-lg font-bold text-ink">Nessun movimento</p>
           <p className="text-sm text-ink-muted mt-1">I movimenti vengono registrati automaticamente dagli ordini e dalla produzione.</p>
@@ -163,14 +163,14 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
         <>
         {/* Mobile (P0-4): card-stack — il ledger leggibile da telefono.
             Gerarchia: Δ quantità (il fatto) → ingrediente → tipo → data → nota. */}
-        <div className="md:hidden bg-surface-2 rounded-2xl border border-border divide-y divide-divider overflow-hidden">
+        <div className="md:hidden bg-surface-2 rounded-xl border border-border divide-y divide-divider overflow-hidden">
           {movements.map((mv) => (
             <div key={mv.id} className="p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-ink truncate">{mv.ingredientName}</p>
                   <p className="mt-1">
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${MOVEMENT_BADGE[mv.movementType] ?? 'bg-neutral-light text-ink'}`}>
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${MOVEMENT_BADGE[mv.movementType] ?? 'bg-neutral-light text-ink'}`}>
                       {movementTypeLabel(mv.movementType)}
                     </span>
                   </p>
@@ -180,7 +180,7 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
                     {mv.quantityDelta >= 0 ? '+' : ''}{mv.quantityDelta}
                     <span className="text-xs font-normal text-ink-muted ml-1">{UNIT_LABELS[mv.unit]}</span>
                   </p>
-                  <p className="text-[11px] font-mono text-ink-muted mt-0.5">{formatDate(mv.createdAt)}</p>
+                  <p className="text-xs font-mono text-ink-muted mt-0.5">{formatDate(mv.createdAt)}</p>
                 </div>
               </div>
               <MovementSourceLink source={mv.source} className="mt-1.5" />
@@ -189,7 +189,7 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
         </div>
 
         {/* Desktop: tabella completa; V4 «Fonte e note» al posto delle note troncate. */}
-        <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-x-auto">
+        <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-bg border-b border-border">
               <tr>

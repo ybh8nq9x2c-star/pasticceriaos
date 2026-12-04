@@ -62,7 +62,7 @@ export function CatalogManager({ items }: { items: CatalogItem[] }) {
 
   return (
     <div className="space-y-6">
-      <form action={addAction} className="bg-surface-2 rounded-2xl border border-border p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3 items-end">
+      <form action={addAction} className="bg-surface-2 rounded-xl border border-border p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3 items-end">
         <div className="sm:col-span-2"><label htmlFor="catalog-name" className="block text-xs text-ink-muted mb-1">Nome *</label><input id="catalog-name" name="name" required className={`${field} w-full`} /></div>
         <div><label htmlFor="catalog-sku" className="block text-xs text-ink-muted mb-1">SKU</label><input id="catalog-sku" name="sku" maxLength={50} placeholder="FAR-00-25" className={`${field} w-full`} /></div>
         <div><label htmlFor="catalog-unit" className="block text-xs text-ink-muted mb-1">Unità *</label>
@@ -78,10 +78,10 @@ export function CatalogManager({ items }: { items: CatalogItem[] }) {
       {/* Mobile: card stack */}
       <ul className="md:hidden space-y-3">
         {sorted.length === 0 && (
-          <li className="bg-surface-2 rounded-2xl border border-border p-6 text-center text-ink-muted">Nessun prodotto. Aggiungi il primo.</li>
+          <li className="bg-surface-2 rounded-xl border border-border p-6 text-center text-ink-muted">Nessun prodotto. Aggiungi il primo.</li>
         )}
         {sorted.map((i) => (
-          <li key={i.id} className={`bg-surface-2 rounded-2xl border border-border p-4 flex items-center justify-between gap-3 ${i.isActive ? '' : 'opacity-80'}`}>
+          <li key={i.id} className={`bg-surface-2 rounded-xl border border-border p-4 flex items-center justify-between gap-3 ${i.isActive ? '' : 'opacity-80'}`}>
             <div className="min-w-0">
               <p className="font-medium truncate">{i.name}{i.sku ? <span className="text-ink-muted"> · {i.sku}</span> : null}</p>
               <p className="text-xs text-ink-muted mt-0.5">{priceLabel(i)}</p>
@@ -93,7 +93,7 @@ export function CatalogManager({ items }: { items: CatalogItem[] }) {
       </ul>
 
       {/* Tablet/desktop: table */}
-      <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
+      <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-bg text-ink-muted text-xs">
             <tr>

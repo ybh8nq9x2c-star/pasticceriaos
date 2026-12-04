@@ -66,7 +66,7 @@ export function IngredientEditForm({
           </div>
         )}
 
-        <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
+        <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label htmlFor="ingredient-edit-name" className={labelClass}>
@@ -188,7 +188,7 @@ export function IngredientEditForm({
       </div>
 
       {ingredient.isActive && (
-        <div className="mt-8 border border-danger-soft rounded-2xl p-5">
+        <div className="mt-8 border border-danger-soft rounded-xl p-5">
           <h3 className="text-sm font-semibold text-danger mb-1">Disattiva ingrediente</h3>
           <p className="text-xs text-ink-muted mb-4">
             L&apos;ingrediente verrà escluso da nuove ricette e ordini.

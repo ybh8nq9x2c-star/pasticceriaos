@@ -60,7 +60,7 @@ export function HelpLauncher({ className }: { className?: string }) {
           <div
             className="absolute inset-x-0 bottom-0 sm:inset-0 sm:m-auto sm:h-fit sm:max-w-lg
                        flex flex-col max-h-[88dvh] sm:max-h-[85vh]
-                       rounded-t-2xl sm:rounded-2xl bg-surface border-t sm:border border-border shadow-lg pb-safe"
+                       rounded-t-2xl sm:rounded-xl bg-surface border-t sm:border border-border shadow-lg pb-safe"
             style={{ animation: 'bk-sheet-in 220ms cubic-bezier(0.16,1,0.3,1) both' }}
           >
             <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-2 border-b border-divider shrink-0">

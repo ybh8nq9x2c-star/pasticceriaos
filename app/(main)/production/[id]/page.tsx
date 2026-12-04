@@ -88,7 +88,7 @@ export default async function ProductionDetailPage({
 
   return (
     <div className={`f0b-page mx-auto max-w-4xl space-y-6 p-4 sm:p-6 lg:p-8 ${canComplete ? 'max-lg:pb-24' : ''}`}>
-      <header className="cream-heading space-y-2 rounded-2xl p-4 sm:p-5">
+      <header className="space-y-2">
         <Link href="/production" className="inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold hover:underline">
           <ArrowLeft size={16} aria-hidden="true" /> Produzione
         </Link>
@@ -180,7 +180,7 @@ export default async function ProductionDetailPage({
         <p className="text-xs text-ink-muted">Ricette e porzioni dal piano</p>
         <SourceStamp section="piano" source={sectionSource([{ label: 'piano', ok: true, at: planReadAt }])} />
         {plan.items.length === 0 ? <p className="text-sm text-ink-muted">Nessuna ricetta in questo piano.</p> : (
-          <ul className="divide-y divide-divider rounded-2xl border border-border bg-surface-2">
+          <ul className="divide-y divide-divider rounded-xl border border-border bg-surface-2">
             {plan.items.map((item) => (
               <li key={item.id} className="grid gap-2 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
                 <div className="flex min-w-0 items-start gap-2">

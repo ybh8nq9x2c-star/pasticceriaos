@@ -18,7 +18,7 @@ export function SupplierDocumentUpload({ orderId }: { orderId: string }) {
   const [state, formAction] = useActionState(supplierUploadDocumentAction, IDLE_STATE);
 
   return (
-    <div className="bg-surface-2 rounded-2xl border border-border p-4 sm:p-5">
+    <div className="bg-surface-2 rounded-xl border border-border p-4 sm:p-5">
       <h2 className="font-semibold mb-1">Aggiungi riferimenti del DDT o della fattura</h2>
       <p className="text-xs text-ink-muted mb-3">
         Numero, data e totale del documento per questo ordine (nessun file da allegare): il

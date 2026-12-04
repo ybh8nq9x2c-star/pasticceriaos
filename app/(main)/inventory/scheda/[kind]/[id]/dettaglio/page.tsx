@@ -47,7 +47,7 @@ function dateTimeIt(iso: string) {
 
 function Block({ title, children, testId }: { title: string; children: React.ReactNode; testId?: string }) {
   return (
-    <section className="rounded-2xl border border-border bg-surface-2 p-4 sm:p-5" data-testid={testId}>
+    <section className="rounded-xl border border-border bg-surface-2 p-4 sm:p-5" data-testid={testId}>
       <h2 className="mb-3 text-sm font-semibold text-ink-muted">{title}</h2>
       {children}
     </section>
@@ -72,7 +72,7 @@ function AnswerHead({
 }) {
   const src = answer.state === 'unavailable' ? null : lastMovementSource(last, now);
   return (
-    <header className="rounded-2xl border border-border bg-surface-2 p-5" data-testid="stock-answer">
+    <header className="rounded-xl border border-border bg-surface-2 p-5" data-testid="stock-answer">
       <p className="text-xs font-semibold text-ink-muted">{subtitle}</p>
       <div className="mt-1 flex items-start justify-between gap-4">
         <h1 className="min-w-0 text-2xl font-bold leading-tight text-ink sm:text-3xl">{name}</h1>

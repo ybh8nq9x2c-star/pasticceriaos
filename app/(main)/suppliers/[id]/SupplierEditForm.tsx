@@ -45,7 +45,7 @@ export function SupplierEditForm({ supplier }: { supplier: Supplier }) {
           </div>
         )}
 
-        <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
+        <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
           <div>
             <label htmlFor="supplier-edit-name" className={labelClass}>
               Nome <span className="text-danger">*</span>
@@ -122,7 +122,7 @@ export function SupplierEditForm({ supplier }: { supplier: Supplier }) {
       </form>
 
       {supplier.isActive && (
-        <div className="mt-8 border border-danger-soft rounded-2xl p-5">
+        <div className="mt-8 border border-danger-soft rounded-xl p-5">
           <h3 className="text-sm font-semibold text-danger mb-1">Disattiva fornitore</h3>
           <p className="text-xs text-ink-muted mb-4">
             Il fornitore verrà nascosto dai nuovi ordini. L&apos;operazione è reversibile.

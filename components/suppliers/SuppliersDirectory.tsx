@@ -61,7 +61,7 @@ export function SuppliersDirectory({ suppliers }: { suppliers: DirectorySupplier
       </div>
 
       {visible.length === 0 ? (
-        <div className="rounded-2xl border border-border bg-surface-2 p-8 text-center text-sm text-ink-muted">
+        <div className="rounded-xl border border-border bg-surface-2 p-8 text-center text-sm text-ink-muted">
           {filter === 'bakeryos'
             ? 'Nessun fornitore collegato a BakeryOS. Collegane uno con la sua chiave qui sopra.'
             : filter === 'email'
@@ -76,7 +76,7 @@ export function SuppliersDirectory({ suppliers }: { suppliers: DirectorySupplier
               <li key={s.id}>
                 <Link
                   href={`/suppliers/${s.id}`}
-                  className="block rounded-2xl border border-border bg-surface-2 p-4 active:bg-surface-offset transition-colors"
+                  className="block rounded-xl border border-border bg-surface-2 p-4 active:bg-surface-offset transition-colors"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -98,7 +98,7 @@ export function SuppliersDirectory({ suppliers }: { suppliers: DirectorySupplier
           </ul>
 
           {/* Desktop: tabella */}
-          <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-x-auto">
+          <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-bg border-b border-border">
                 <tr>

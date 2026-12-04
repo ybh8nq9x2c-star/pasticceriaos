@@ -13,7 +13,7 @@ export default function MainLoading() {
       </div>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="h-24 rounded-2xl bg-surface-offset" />
+          <div key={i} className="h-24 rounded-xl bg-surface-offset" />
         ))}
       </div>
       <div className="space-y-2">

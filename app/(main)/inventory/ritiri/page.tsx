@@ -95,7 +95,7 @@ export default async function PickupsPage(props: { searchParams: Promise<{ data?
 
       {res && (
         <>
-          <section className="rounded-2xl border border-border bg-surface-2 p-5" data-testid="pickups-answer">
+          <section className="rounded-xl border border-border bg-surface-2 p-5" data-testid="pickups-answer">
             <p className="text-xs font-semibold text-ink-muted">Ritiri di {longDateLabel(res.summary.date)}</p>
             {res.summary.orderCount === 0 ? (
               <p className="mt-1 text-xl font-bold text-ink">Nessuna prenotazione registrata</p>
@@ -122,7 +122,7 @@ export default async function PickupsPage(props: { searchParams: Promise<{ data?
           {res.summary.products.length > 0 && (
             <section aria-labelledby="per-prodotto">
               <h2 id="per-prodotto" className="mb-2 text-sm font-semibold text-ink-muted">Per prodotto</h2>
-              <ul className="divide-y divide-divider overflow-hidden rounded-2xl border border-border bg-surface-2">
+              <ul className="divide-y divide-divider overflow-hidden rounded-xl border border-border bg-surface-2">
                 {res.summary.products.map((p) => (
                   <li key={p.key} className="flex items-start justify-between gap-3 px-4 py-3">
                     <div className="min-w-0">
@@ -153,7 +153,7 @@ export default async function PickupsPage(props: { searchParams: Promise<{ data?
           {res.orders.length > 0 && (
             <section aria-labelledby="prenotazioni">
               <h2 id="prenotazioni" className="mb-2 text-sm font-semibold text-ink-muted">Prenotazioni</h2>
-              <ul className="divide-y divide-divider overflow-hidden rounded-2xl border border-border bg-surface-2">
+              <ul className="divide-y divide-divider overflow-hidden rounded-xl border border-border bg-surface-2">
                 {res.orders.map((o) => (
                   <li key={o.id} className="flex items-start justify-between gap-3 px-4 py-3">
                     <div className="min-w-0">

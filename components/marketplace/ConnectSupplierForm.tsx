@@ -11,7 +11,7 @@ export function ConnectSupplierForm() {
   useEffect(() => { if (state.status === 'success') router.refresh(); }, [state, router]);
 
   return (
-    <form action={action} className="bg-surface-2 rounded-2xl border border-border p-5 space-y-3">
+    <form action={action} className="bg-surface-2 rounded-xl border border-border p-5 space-y-3">
       <h2 className="font-semibold">Collega un fornitore</h2>
       <p className="text-xs text-ink-muted">Inserisci la chiave che ti ha condiviso il fornitore (formato PSOS-XXXX-XXXX-XXXX).</p>
       <div className="flex flex-col sm:flex-row gap-2">

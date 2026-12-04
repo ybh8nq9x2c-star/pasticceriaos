@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: 'Impostazioni' };
 
 function SectionCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+    <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
       <div className="px-6 py-4 border-b border-divider bg-bg">
         <h2 className="text-base font-bold text-ink">{title}</h2>
       </div>
@@ -83,7 +83,7 @@ export default async function SettingsPage() {
       </SectionCard>
 
       {/* Dati fiscali (profilo P.IVA introdotto in onboarding, completabile qui) */}
-      <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+      <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
         <div className="px-6 py-4 border-b border-divider bg-bg">
           <h2 className="text-base font-bold text-ink">Dati fiscali</h2>
         </div>
@@ -92,7 +92,7 @@ export default async function SettingsPage() {
 
       {/* Persone e accessi: inviti, ruoli, rimozioni (solo titolare) */}
       {session.role === 'owner' && (
-        <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+        <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
           <div className="px-6 py-4 border-b border-divider bg-bg">
             <h2 className="text-base font-bold text-ink">Persone e accessi</h2>
           </div>
@@ -103,7 +103,7 @@ export default async function SettingsPage() {
       )}
 
       {/* WhatsApp: ognuno collega il PROPRIO numero da qui, mai dalla chat */}
-      <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+      <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
         <div className="px-6 py-4 border-b border-divider bg-bg">
           <h2 className="text-base font-bold text-ink">WhatsApp</h2>
         </div>
@@ -117,7 +117,7 @@ export default async function SettingsPage() {
 
       {/* Telegram: banco di prova locale dello stesso motore */}
       {telegram && (
-        <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+        <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
           <div className="px-6 py-4 border-b border-divider bg-bg">
             <h2 className="text-base font-bold text-ink">Telegram di prova (solo in locale)</h2>
           </div>
@@ -163,7 +163,7 @@ export default async function SettingsPage() {
             Collega i prodotti del registratore di cassa alle ricette: ogni scontrino emesso scarica
             automaticamente il magazzino in base alla distinta base.
           </p>
-          <Link href="/sales/pos" className="inline-block text-sm font-semibold text-primary link">
+          <Link href="/sales/pos" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
             Gestisci mappature POS →
           </Link>
         </div>

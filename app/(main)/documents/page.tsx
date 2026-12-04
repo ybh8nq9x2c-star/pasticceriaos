@@ -130,7 +130,7 @@ export default async function DocumentsPage(
       </nav>
 
       {filtered.length === 0 ? (
-        <div className="bg-surface-2 rounded-2xl border border-border p-10 text-center" data-testid="documents-empty">
+        <div className="bg-surface-2 rounded-xl border border-border p-10 text-center" data-testid="documents-empty">
           <p className="text-lg font-bold text-ink">{docs.length === 0 ? 'Nessun documento' : 'Nessun documento con questi filtri'}</p>
           <p className="text-sm text-ink-muted mt-1 max-w-md mx-auto">
             {docs.length === 0
@@ -175,7 +175,7 @@ export default async function DocumentsPage(
         </div>
 
         {/* Desktop: tabella */}
-        <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-x-auto">
+        <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-bg border-b border-border">
               <tr>

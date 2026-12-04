@@ -110,7 +110,7 @@ export function EditRecipeForm({
         )}
 
         {/* Dati ricetta */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
+        <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
           <h2 className="text-base font-bold text-ink">Dettagli ricetta</h2>
 
           <div className="grid grid-cols-6 gap-4">
@@ -204,7 +204,7 @@ export function EditRecipeForm({
         </div>
 
         {/* Ingredienti */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-6">
+        <div className="bg-surface-2 rounded-xl border border-border p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-bold text-ink">
               Ingredienti <span className="text-danger">*</span>

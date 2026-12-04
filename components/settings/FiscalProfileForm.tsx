@@ -15,7 +15,7 @@ import { LEGAL_FORMS, LEGAL_FORM_LABELS, normalizeLegalForm } from '@/modules/id
 import type { FiscalProfile } from '@/modules/identity/types';
 
 const fieldClass =
-  'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
+  'w-full min-h-[44px] rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 
 function formatDate(iso: string) {
@@ -215,7 +215,7 @@ function SaveButton() {
   return (
     <button
       type="submit"
-      className="px-5 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+      className="min-h-[44px] px-5 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
     >
       Salva dati fiscali
     </button>

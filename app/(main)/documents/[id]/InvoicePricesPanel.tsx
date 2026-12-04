@@ -35,17 +35,17 @@ export function InvoicePricesPanel({ documentId, proposal }: { documentId: strin
 
   if (proposal.rows.length === 0) {
     return (
-      <div className="bg-surface-2 rounded-2xl border border-border p-5" data-testid="invoice-prices">
-        <h2 className="font-semibold text-[15px] text-ink">Prezzi della fattura</h2>
+      <div className="bg-surface-2 rounded-xl border border-border p-5" data-testid="invoice-prices">
+        <h2 className="font-semibold text-sm text-ink">Prezzi della fattura</h2>
         <p className="mt-1 text-sm text-ink-muted">Nessuna riga con prezzo collegata a un ingrediente: non c&apos;è niente da applicare.</p>
       </div>
     );
   }
 
   return (
-    <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden" data-testid="invoice-prices" data-to-apply={proposal.toApply}>
+    <div className="bg-surface-2 rounded-xl border border-border overflow-hidden" data-testid="invoice-prices" data-to-apply={proposal.toApply}>
       <div className="px-6 py-4 border-b border-divider">
-        <h2 className="font-semibold text-[15px] text-ink">Prezzi della fattura</h2>
+        <h2 className="font-semibold text-sm text-ink">Prezzi della fattura</h2>
         <p className="mt-1 text-xs text-ink-muted">
           La fattura è verificata. I prezzi degli ingredienti <strong>non cambiano da soli</strong>: controlla il prima/dopo e
           applicali. Ogni ingrediente dirà «da fattura» con il link a questo documento, e il prezzo di prima resta nello storico.

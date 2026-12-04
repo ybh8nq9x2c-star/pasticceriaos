@@ -19,7 +19,7 @@ export function KeyManager({ keys }: { keys: ConnectionKeyView[] }) {
 
   return (
     <div className="space-y-6">
-      <form action={genAction} className="bg-surface-2 rounded-2xl border border-border p-5 space-y-3">
+      <form action={genAction} className="bg-surface-2 rounded-xl border border-border p-5 space-y-3">
         <h2 className="font-semibold">Genera una nuova chiave</h2>
         <div className="flex flex-col sm:flex-row gap-2">
           <input name="label" placeholder="Etichetta (es. Bar Centrale)"
@@ -39,9 +39,9 @@ export function KeyManager({ keys }: { keys: ConnectionKeyView[] }) {
 
       {/* Mobile: card stack */}
       <ul className="md:hidden space-y-3">
-        {keys.length === 0 && <li className="bg-surface-2 rounded-2xl border border-border p-6 text-center text-ink-muted">Nessuna chiave generata.</li>}
+        {keys.length === 0 && <li className="bg-surface-2 rounded-xl border border-border p-6 text-center text-ink-muted">Nessuna chiave generata.</li>}
         {keys.map((k) => (
-          <li key={k.id} className="bg-surface-2 rounded-2xl border border-border p-4 flex items-center justify-between gap-3">
+          <li key={k.id} className="bg-surface-2 rounded-xl border border-border p-4 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="font-mono font-semibold truncate">{k.keyPrefix}…</p>
               <p className="text-xs text-ink-muted truncate">{k.label ?? '—'}</p>
@@ -62,7 +62,7 @@ export function KeyManager({ keys }: { keys: ConnectionKeyView[] }) {
       </ul>
 
       {/* Tablet/desktop: table */}
-      <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
+      <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-bg text-ink-muted text-xs">
             <tr><th className="text-left px-4 py-3">Prefisso</th><th className="text-left px-4 py-3">Etichetta</th><th className="text-left px-4 py-3">Stato</th><th className="px-4 py-3"></th></tr>

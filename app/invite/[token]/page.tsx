@@ -34,7 +34,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen bg-bg flex items-center justify-center p-4">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center"><Logo size={30} className="justify-center" /></div>
-        <div className="bg-surface-2 rounded-2xl border border-border p-8 space-y-4" data-testid="invite-page">{children}</div>
+        <div className="bg-surface-2 rounded-xl border border-border p-8 space-y-4" data-testid="invite-page">{children}</div>
       </div>
     </div>
   );

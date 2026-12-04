@@ -76,7 +76,7 @@ export default async function SuppliersPage() {
       </div>
 
       {/* Collegamento via chiave (ex-marketplace, assorbito qui) */}
-      <div className="bg-surface-2 rounded-2xl border border-border p-6">
+      <div className="bg-surface-2 rounded-xl border border-border p-6">
         <h2 className="text-base font-bold text-ink mb-1">
           Collega un fornitore con il workspace
         </h2>
