@@ -4,13 +4,15 @@
 // Stessa tecnica di zoom.cjs (preferenza reale webkit.webprefs.default_font_size in un profilo Chromium
 // completo, viewport 375×812), ma qui ogni misura è un'asserzione e l'uscita è 1 se una fallisce.
 // Lo zoom del browser NON è provato qui: resta in zoom.cjs (profilo «zoom 200%»), separato.
-// Profili: «controllo 375» (16 px, l'aspetto di sempre), «caratteri 24px 375», «caratteri 32px 375».
+// Telefono col tocco (hasTouch): `pointer: coarse` vero, verificato in ogni pagina; i controlli si provano con tap di prova.
+// Profili: «controllo 375» (16 px, l'aspetto di sempre), «caratteri 24px 375», «caratteri 32px 375»; poi solo la barra
+// in basso a 16–20 px su 320–412 px (tra l'aspetto normale e la soglia di `bigtext:`).
 // Pagine: /orders, /analytics, il primo ricevimento, poi di nuovo con le sezioni chiuse (<details>) aperte. Per ogni
 // pagina e stato:
 //   - nessun elemento fuori dal bordo destro o tagliato da quello in alto, nessun controllo col testo tagliato
 //     (stessa misura di zoom.cjs);
 //   - ogni controllo visibile in main, nell'intestazione e nella barra in basso è cliccabile davvero
-//     (click di prova di Playwright: fallisce se è coperto, fuori schermo o non raggiungibile);
+//     (tap di prova di Playwright: fallisce se è coperto, fuori schermo o non raggiungibile);
 //   - la barra in basso: etichette che crescono col testo (≥ 0,74 × radice: text-xs), intere, mai sopra
 //     il contenuto (in fondo alla pagina l'ultimo elemento di main e le barre fisse finiscono sopra la barra);
 //     a 16 px una riga alta 56 px.
@@ -124,7 +126,7 @@ const failures = [];
 const notTried = [];
 const fail = (where, what, detail) => failures.push(`${where} · ${what}${detail ? `: ${detail}` : ''}`);
 
-/** Click di prova su ogni controllo visibile in `rootSel`: coperto, fuori schermo o irraggiungibile = errore. */
+/** Tap di prova su ogni controllo visibile in `rootSel`: coperto, fuori schermo o irraggiungibile = errore. */
 async function tappable(page, rootSel, where) {
   const ctl = page.locator(rootSel).locator(CONTROLS);
   const n = await ctl.count();
@@ -135,7 +137,7 @@ async function tappable(page, rootSel, where) {
     if (!(await c.isVisible().catch(() => false))) continue;
     if (await c.isDisabled().catch(() => false)) continue;
     tried++;
-    try { await c.click({ trial: true, timeout: 2_000 }); }
+    try { await c.tap({ trial: true, timeout: 2_000 }); }
     catch (e) {
       const name = await c.evaluate((el) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''} «${(el.innerText || el.getAttribute('aria-label') || el.getAttribute('name') || el.getAttribute('placeholder') || el.closest('label')?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 40)}»`).catch(() => '?');
       bad.push(`${name} — ${String(e.message).split('\n').find((l) => /intercept|outside|not visible|not stable|Timeout/.test(l))?.trim().slice(0, 90) || 'non cliccabile'}`);
@@ -166,10 +168,15 @@ async function checkBar(page, where, profile) {
   await page.waitForTimeout(300);
   const b = await page.evaluate(barState, [BAR]);
   if (!b) { fail(where, 'barra in basso assente'); return null; }
-  if (profile.px === 16) {
+  if (profile.px === 16 && (profile.width || 375) >= 360) {
     if (b.rows !== 1) fail(where, `a 16 px la barra deve stare su una riga (righe ${b.rows})`);
     if (Math.abs(b.rowHeight - 56) > 1) fail(where, `a 16 px la riga della barra deve essere 56 px (${b.rowHeight})`);
     if (b.tabbarVar && b.tabbarVar !== '56px') fail(where, `--tabbar-h a 16 px deve essere 56px (${b.tabbarVar})`);
+  }
+  // a 16 px le etichette restano 14 px (text-xs): l'aspetto di base della barra non cambia
+  if (profile.px === 16) {
+    const off = b.labels.filter((l) => Math.abs(l.font - 14) > 0.1);
+    if (off.length) fail(where, 'a 16 px le etichette della barra devono essere 14 px', off.map((l) => `${l.text} ${l.font}px`).join(', '));
   }
   const small = b.labels.filter((l) => l.font < b.root * 0.74);
   if (small.length) fail(where, `etichette della barra che non crescono col testo (radice ${b.root} px)`, small.map((l) => `${l.text} ${l.font}px`).join(', '));
@@ -187,6 +194,9 @@ async function checkBar(page, where, profile) {
     { label: 'controllo 375', px: 16, prefs: {} },
     { label: 'caratteri 24px 375', px: 24, prefs: { webkit: { webprefs: { default_font_size: 24 } } } },
     { label: 'caratteri 32px 375', px: 32, prefs: { webkit: { webprefs: { default_font_size: 32 } } } },
+    // solo la barra in basso, tra 16 px e la soglia di `bigtext:` (colonne uguali o a capo con `tabwrap:`)
+    ...[[16, 320], [16, 360], [17, 375], [18, 360], [18, 375], [19, 375], [19, 390], [20, 412]].map(([px, width]) => (
+      { label: `barra ${px}px ${width}`, px, width, barOnly: true, prefs: px === 16 ? {} : { webkit: { webprefs: { default_font_size: px } } } })),
   ];
   const out = {};
   let receipt = null;
@@ -194,7 +204,8 @@ async function checkBar(page, where, profile) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-bigtext-'));
     fs.mkdirSync(path.join(dir, 'Default'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'Default', 'Preferences'), JSON.stringify(profile.prefs));
-    const ctx = await chromium.launchPersistentContext(dir, { channel: 'chromium', headless: true, viewport: phone, locale: 'it-IT' });
+    // hasTouch: telefono vero per le media query (`pointer: coarse` → regole `coarse:` attive) e click di prova col tocco
+    const ctx = await chromium.launchPersistentContext(dir, { channel: 'chromium', headless: true, viewport: { ...phone, width: profile.width || phone.width }, hasTouch: true, locale: 'it-IT' });
     await ctx.addCookies(cookies);
     const page = ctx.pages()[0] || await ctx.newPage();
     const P = profile.label;
@@ -209,6 +220,7 @@ async function checkBar(page, where, profile) {
       await page.goto(BASE + url, { waitUntil: 'load' });
       await page.waitForLoadState('networkidle').catch(() => {});
       const body = parseFloat(await page.evaluate(() => getComputedStyle(document.body).fontSize));
+      if (!(await page.evaluate(() => matchMedia('(pointer: coarse)').matches))) fail(`${P} ${url}`, 'tocco non emulato: (pointer: coarse) falso');
       if (Math.abs(body - profile.px * 17 / 16) > 0.5) fail(`${P} ${url}`, `profilo non applicato (corpo ${body} px, atteso ${profile.px * 17 / 16})`);
     };
     const pageCheck = async (url, key) => {
@@ -232,6 +244,17 @@ async function checkBar(page, where, profile) {
       }
     };
 
+    if (profile.barOnly) {
+      await open('/orders');
+      const where = `${P} /orders`;
+      await tappable(page, BAR, where);
+      res['/orders barra'] = await checkBar(page, where, profile);
+      await shot('barra');
+      out[P] = res;
+      await ctx.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+      continue;
+    }
     // ── Ordini ────────────────────────────────────────────────────────────────
     await pageCheck('/orders', '/orders');
     const pick = page.getByRole('checkbox', { name: /^Seleziona bozza/ }).first();
