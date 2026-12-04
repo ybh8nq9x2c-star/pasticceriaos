@@ -22,7 +22,7 @@ implementati; non sono una dichiarazione di accessibilità completa né di assen
 - La matrice prima → dopo qui sotto confronta `9318c89` con `8b4a25a` (175 coppie pagina × viewport × tema;
   `before/report.json`, `after/report.json`). Le correzioni successive sono misurate dalla **matrice completa
   su `60ec49a`, `0b625ef` e `dfe9d32`** (sezione dedicata, `full/report.json` di `dfe9d32`), che non ha un «prima» corrispondente per 1024 touch.
-- Schermate in `before/` (`9318c89`) e `after/` (`dfe9d32`, matrice completa): 16 coppie, stessa pagina,
+- Schermate in `before/` (`9318c89`) e `after/` (`1b4921c`, matrice completa; prima erano di `dfe9d32`): 16 coppie, stessa pagina,
   viewport e tema, stesse entità del seed. Differenze di dati, non di struttura: orari e quantità; in
   `oggi-ricca` «dopo» compare il compito «Da verificare · Chiudi il banco», che la home mostra solo dopo
   l'orario di chiusura (`closingTime` in `lib/today-focus.ts`, stessa logica di `9318c89`): la cattura
@@ -327,15 +327,11 @@ registra quando l'esito compare e quando sparisce.
   permette di dire che una build passi più spesso.
 - **Non corretto qui**: è logica del canale, non del redesign.
 
-### Cosa resta aperto (non corretto)
+### Cosa restava aperto a `dfe9d32`
 
-- Esito della conferma dal sito invisibile (T8, sopra): difetto di prodotto, anche a `9318c89`.
-- H4h: la pulizia di `freshPlan` non aspetta il banner. Rosso deterministico quando resta una bozza.
-- Messaggio tecnico del database mostrato nella chiusura del banco quando la funzione fallisce.
-- Preferenza dei caratteri del browser ignorata: token in px.
-- Bersagli piccoli non contati dalla matrice: 17 link «Modifica» isolati di 57×17 in `/ingredients` a 375
-  (fuori da una frase, quindi non coperti dall'esenzione dei link in linea) e «← Ricevimenti» 109×21. La
-  matrice li esenta come link in linea; stesso numero a `9318c89`. Eccezione di spaziatura non verificata.
+- ~~Esito della conferma dal sito invisibile (T8)~~, ~~H4h~~, ~~messaggio tecnico del database nella chiusura
+  del banco~~, ~~preferenza dei caratteri ignorata~~, ~~bersagli piccoli non contati~~: chiusi nella sezione
+  «Residui prima del rilascio» qui sotto, con i loro limiti.
 - `BottomSheet` (selettore di vista): stesso schema del `Modal` prima della correzione, senza trappola né
   ritorno del fuoco. Non misurato né corretto.
 - Lettore di schermo reale non provato: annunci e ruoli sono letti dal DOM, non ascoltati.
@@ -343,6 +339,207 @@ registra quando l'esito compare e quando sparisce.
 I controlli d'interazione di `94ddcf6` (40 Tab, zoom «720 px / DPR 2» senza controllo, menu e dialogo
 senza prova della trappola) sono sostituiti da questa sezione: il primo dichiarava «fuoco dentro» per menu e
 dialogo, ma non provava che il fuoco ci restasse.
+
+## Residui prima del rilascio (codice `1b4921c`)
+
+Sette commit su `dfe9d32`: uno per residuo, più due seguiti del residuo 3 (`fe68c0f`, `1b4921c`) per i difetti
+che il testo in rem aveva fatto emergere. Le riproduzioni «prima» girano sulla build di `dfe9d32`
+(`~/.bakeryos-e2e/residui-prima*`), le prove «dopo» sulla build di `1b4921c`
+(`~/.bakeryos-e2e/residui-dopo-1b4921c*`), con lo stesso stack locale e lo stesso seed sintetico. Le corse
+intermedie su `e61191e` e `fe68c0f` sono in `residui-dopo*` e `residui-dopo-fe68c0f*`.
+
+### 1 · Bozza già salvata (`f01ee5f`)
+
+**Riproduzione** (C10, utente del seed con una bozza del piano già sul server):
+
+| Scenario | Prima (`dfe9d32`) | Dopo (`1b4921c`) |
+|---|---|---|
+| A · apro, scrivo senza scegliere, ricarico | nessun avviso; 0 POST; quello che ho scritto è perso | avviso «finché non scegli, non viene salvato»; 0 POST; la bozza salvata resta intatta; **quello che ho scritto si perde ancora alla ricarica** (avvisato, non conservato) |
+| B · scrivo, poi «Riparti dalla bozza» | il testo scritto è sostituito senza chiedere | chiede conferma; il campo resta com'è finché non confermo; dopo il sì: bozza ripresa |
+| C · scrivo, poi «Scarta», esco e rientro | 0 POST, sul server nessuna bozza, testo perso | 1 POST: sul server il testo scritto; al rientro lo propone da riprendere |
+| D · riprendo, poi modifico | salvato | salvato (invariato) |
+
+- **Trigger**: aprire una pagina con autosalvataggio (piano di produzione, import ricette) quando sul server
+  c'è già una bozza di quell'utente e scrivere prima di scegliere «Riparti» o «Scarta».
+- **Impatto**: perdita silenziosa di quanto scritto; la bozza salvata non era mai sovrascritta.
+- **Recuperabilità**: la bozza salvata resta recuperabile; il testo scritto dopo no.
+- **Causa**: in `useWorkDraft`, con una bozza in sospeso `decided` è falso e il salvataggio si ferma per
+  non sovrascriverla. Era giusto, ma non era detto. In più, «Scarta» non salvava subito quanto già scritto,
+  e «Riparti» lo sostituiva senza chiedere.
+- **Correzione**: la bozza in sospeso continua a bloccare il salvataggio, quindi nessuna sovrascrittura.
+  - Avviso «finché non scegli, non viene salvato».
+  - «Riparti» chiede conferma se hai già scritto.
+  - «Scarta» salva subito il testo del form al posto della bozza.
+  - Nessuna bozza viene cancellata per aggirare il blocco.
+  - `data-draft-state` (`checking`/`pending`/`none`) sul form.
+- **H4h**: il flake era nel test. `freshPlan` contava il banner con `count()` prima che comparisse, e
+  con una bozza rimasta il primo autosalvataggio non partiva mai. R1 braccio A: 12/12 rossi su `dfe9d32`.
+  `freshPlan` ora aspetta che `data-draft-state` non sia `checking`. Bracci nuovi A2 e D2 (anche con
+  idratazione rallentata di 1,5 s): **0 falliti su 6 ciascuno**, attributo letto `pending` (A2) e `none` (D2),
+  primo POST entro 5 s in 12/12. Il braccio A con la sequenza vecchia resta 12/12 rosso, come riferimento.
+  - Su `dfe9d32` A2/D2 «passavano» solo perché l'attributo non esisteva: attesa a vuoto di 30 s,
+    `attributo='assente'`.
+- **Prova**: C10 sopra; H4n e H4o nuovi in `95-faseH-s3` (nella suite finale: H4n, H4o, H4h e H4l passati); R1.
+- **Non spiegato**: H4l rosso una volta nella corsa diagnostica su `dfe9d32` (data del piano ripresa a
+  oggi invece della data compilata, poi «Esiste già un record…»). L'ipotesi dell'idratazione è smentita:
+  8/8 con ritardi 0, 1,5 e 3 s. **Causa sconosciuta**. Nelle tre suite complete successive
+  (`e61191e`, `fe68c0f`, `1b4921c`) H4l è passato: non è una prova che il difetto non ci sia.
+
+### 2 · Errore del database nella chiusura del banco (`a465ecc`)
+
+- **Riproduzione** (C7d, permesso revocato sulla funzione nel DB locale).
+  - Prima a schermo: «permission denied for function close_counter_batch Il banco non è cambiato.»
+  - Dopo: «Chiusura non registrata per un problema tecnico del gestionale. I conteggi restano qui: riprova
+    tra qualche minuto e, se si ripete, avvisa chi gestisce BakeryOs. Il banco non è cambiato.»; la
+    riprova registra 39 scartati. Rete interrotta: «Nessuna risposta dal server: la chiusura potrebbe non
+    essere stata registrata…», senza «Il banco non è cambiato».
+- **Causa**: un errore non tradotto passava dal ramo di default di `mapSupabaseError` con il testo di
+  Postgres.
+  - Gli errori per riga erano già tradotti (092); restava quello dell'intera chiamata.
+  - Il suffisso «Il banco non è cambiato.» seguiva anche l'errore di rete, quando non è certo (introdotto in
+    `ca1e995`).
+- **Correzione**: `systemErrorKind` lascia come sono i messaggi già pensati per l'utente: P0, 23505,
+  23503, 23514, Zod e AppError. Gli errori di sistema sono di due tipi:
+  - **con codice** (rifiutato): «Chiusura non registrata per un problema tecnico… riprova tra qualche
+    minuto e, se si ripete, avvisa chi gestisce BakeryOs», più «Il banco non è cambiato»;
+  - **senza codice** (esito non noto): «la chiusura potrebbe non essere stata registrata… controlla il
+    Banco prima di riprovare», senza dire che il banco non è cambiato.
+  - In entrambi i casi il log del server riceve `[closeCounter] errore di sistema { code, message ≤300 }`.
+- **Prova**:
+  - 4 test unitari in `lib/__tests__/errors.test.ts`;
+  - C7d;
+  - log dell'app durante i controlli: una riga `[closeCounter] errore di sistema { code: '42501', message:
+    'permission denied for function close_counter_batch' }`;
+  - nel log, 0 righe con indirizzi email, `Bearer`, `eyJ` o `token`.
+- **Limite**: la correzione copre solo la chiusura del banco. Le altre azioni usano ancora
+  `getErrorMessage` e possono mostrare un testo di Postgres su un errore di sistema; per estenderla serve un
+  intervento più ampio, non fatto qui. Nessuna migration.
+
+### 3 · Dimensione del testo del browser (`7463dc2`, `fe68c0f`, `1b4921c`)
+
+- **Riproduzione** (`zoom.cjs`, profili Chromium reali con `default_font_size` 20/24/32 e zoom 200 % a
+  parte, a 1440 e a 375). Prima:
+  - la radice seguiva la preferenza, il corpo restava a 17 px;
+  - testo non scalato: dashboard 69–78 nodi, analytics fino a 419;
+  - a 32 px: analytics con 30 controlli tagliati.
+- **Causa**: token `fontSize` e corpo in px.
+- **Difetti fatti emergere dal primo passo** (`7463dc2`, misurati su `e61191e`): con il testo che finalmente
+  cresce, alcuni layout non reggevano.
+  - a 24 px su 375: le etichette della barra in basso si sovrapponevano in ogni pagina;
+  - a 32 px: le schede della home uscivano a destra (traccia `auto` della griglia);
+  - nel ricevimento: il segnale di discrepanza fuori schermo, «Conferma e aggiorna magazzino» tagliata di
+    4 px, le etichette «Ricevuto (pz)» e «Scadenza» tagliate di 30–42 px a 1440.
+  Le correzioni di `fe68c0f` e `1b4921c` sono qui sotto.
+- **Correzione**:
+  - token e corpo in rem, identici a 16 px: 17 px restano 17 px;
+  - in px restano solo avatar e wordmark (decorativi, dentro un cerchio o un logo) e i breakpoint;
+  - regola in `DESIGN_SYSTEM.md`;
+  - etichette della barra in basso fino a 14 px, poi ferme: cinque voci in 375 px. È un'eccezione
+    dichiarata, contata in «fisso»; il nome della pagina resta nel titolo, che scala;
+  - home `grid-cols-1`;
+  - righe del ricevimento a colonne dalla larghezza della riga (`auto-fit`, minimo 7rem; a 16 px le stesse
+    colonne di prima);
+  - conferma del ricevimento `grow basis-40`.
+- **Identico a 16 px**: ogni token rem è il vecchio valore px diviso 16, dimensione e interlinea (verificato
+  token per token sul diff di `tailwind.config.ts` e `globals.css`). Il profilo di controllo dà corpo
+  17 px e zero problemi a 1440 e a 375. La schermata `ricevimento--375` è uguale a quella di `dfe9d32` salvo
+  orari e «← Ricevimenti», più alto (44 px su touch, residuo 4).
+  - Il confronto pixel per pixel delle 360 schermate della matrice non è una prova: le due matrici girano su
+    stati del DB diversi (documenti, proposte, piani), e 308 schermate differiscono per i dati.
+- **Prova** (`zoom.cjs` su `1b4921c`, 7 pagine per profilo):
+
+| Profilo | Corpo prima → dopo | Testo che non segue (per pagina) prima → dopo | Tagli | Fuori schermo | Campi bassi |
+|---|---|---|---|---|---|
+| controllo 1440 e 375 | 17 → 17 px | 0 → 0 | 0 → 0 | 0 → 0 | 0 |
+| caratteri 20 px, 1440 | 17 → 21,25 px | 28–419 → 1 (il marchio) | 0 → 0 | 0 → 0 | 0 |
+| caratteri 24 px, 1440 | 17 → 25,5 px | 28–419 → 1 | 1 → 0 | 0 → 0 | 0 |
+| caratteri 32 px, 1440 | 17 → 34 px | 28–422 → 1 | 35 → 34 | 0 → 0 | 0 |
+| caratteri 24 px, 375 | 17 → 25,5 px | 12–403 → 5 (la barra) | 0 → 0 | 0 → 0 | 0 |
+| caratteri 32 px, 375 | 17 → 34 px | 11–406 → 5 | 0 → 9 | 3 → 6 | 0 |
+
+- **Zoom della pagina** (200 %), verificato a parte con un profilo vero: finestra interna 720, DPR 2; zero
+  tagli, fuori schermo, troncature e campi bassi su 7 pagine, prima e dopo.
+- **Aperto a 32 px (testo al 200 %)**, introdotto dal testo che ora cresce:
+  - a 375: schede degli ordini tagliate (4), fuori schermo «Cerca per fornitore» e il filtro canale;
+  - a 375: analytics con 5 tagli e «Non collegato» fuori;
+  - a 375: ricevimento con «Avvia fotocamera» e «Crea prodotto» fuori;
+  - a 1440: etichette del grafico analytics tagliate di 17 px (prima 2 px, 30 in entrambi i casi);
+  - a 1440: briciole del titolo troncate con ellissi (2 per pagina).
+  - A 24 px non resta nessun taglio né elemento fuori schermo; restano le troncature con ellissi del titolo
+    a 375 (1 per pagina, come prima) e del nome riga nel ricevimento (+2).
+
+### 4 · Link «Modifica» e bersagli piccoli (`c4227c1`)
+
+- **Perché il controllo li escludeva**: la matrice esentava ogni `<a>` con `display: inline` come «link
+  dentro una frase» (eccezione di WCAG 2.5.8). Un link solo nella sua cella è inline ma non è in una frase.
+- **Verifica nuova**: l'esenzione vale solo se il blocco che contiene il link ha altro testo. Una sonda
+  inserita in ogni pagina touch prova che il controllo vede il caso reale: un link isolato deve risultare
+  piccolo, un link in frase esente.
+- **Prima** (`dfe9d32`, regola nuova): sonda presa 200/200 ed esente 200/200; **114 bersagli piccoli in 19
+  coppie**:
+  - «Modifica» 85 (17 per pagina);
+  - «Scheda →» 12, «A»/nome fornitore in Ordini 6, «Apri →» 6, «← Ricevimenti» 5.
+- **Correzione**: `inline-flex items-center coarse:min-h-[44px]` su quei link. 44 px su dispositivi touch,
+  come il resto del chrome (UX-11); col mouse l'aspetto non cambia.
+- **Prova**: matrice completa, 360 coppie. Bersagli piccoli **114 → 0**; sonda presa 200/200 ed esente
+  200/200, quindi `coarse:` si applica nelle viste touch della matrice. Contrasto, testo < 14 px e overflow
+  restano 0 → 0. In C7c, link in linea isolati 17 → 0 su `/ingredients` e 1 → 0 sul ricevimento.
+- **Restringimento dichiarato**: la richiesta diceva 44 px. Lo sono su touch; col mouse i link
+  restano dell'altezza del testo, come il resto del chrome (UX-11).
+
+### 5 · T8 riproducibile (`e61191e`)
+
+- **Riproduzione**: due giri di T8 sullo stesso DB, prima.
+  - 1º giro passato, perché R2 aveva lasciato Farina 00 a 3x kg.
+  - 2º giro rosso alla riga 340: `farina30 toHaveCount(0)`, ricevuto 1.
+  - R2: l'esito «conteggio salvato» restava visibile 51–57 ms.
+- **Cause**:
+  - (a) T8 dipendeva dalla scorta di Farina 00 lasciata da altri test e dalle proposte ancora aperte;
+  - (b) difetto di prodotto: dopo la conferma dal sito `router.refresh()` rileggeva le proposte aperte e la
+    carta, con dentro l'esito, si smontava.
+- **Correzione**:
+  - `telegramCountFixture` riporta Farina 00 alla scorta del seed (0 kg, senza lotti) con un movimento
+    tracciato, e fa scadere le proposte aperte rimaste da giri precedenti;
+  - `ChannelProposals` tiene la carta confermata con il suo esito; `data-open` dice quante sono aperte
+    all'ultima lettura;
+  - T8 asserisce `data-open = 0` e poi di nuovo l'esito;
+  - nessuna asserzione tolta, nessun retry, nessun timeout cambiato.
+- **Prova** (su `1b4921c`):
+  - T8 due volte di fila sullo stesso DB, senza reseed: **passato e passato** (prima: passato, poi rosso);
+  - R2, 6 conferme: esito comparso dopo 104–132 ms e **mai sparito**; asserzione di T8 soddisfatta 6/6
+    (prima 4/6, visibile 48–59 ms);
+  - nella suite completa T8 è passato.
+- **Limite**: la fixture non gestisce proposte in stato `applying` (non ne restano nei giri osservati).
+  Telegram live è un incarico separato.
+
+### Test e2e: cosa è cambiato
+
+Le modifiche ai test e2e rispetto a `9318c89` e a `dfe9d32` (`e2e/tests`, `e2e/helpers`, contate sul diff):
+- 0 `expect` rimossi, 19 aggiunti;
+- nessun timeout o retry esistente modificato;
+- i 4 timeout nel diff sono di asserzioni nuove (H4n/H4o) e usano i 15 s già usati dal file;
+- aggiunta l'attesa di `data-draft-state` in `freshPlan`, col timeout predefinito.
+
+La frase precedente «spec e2e invariati» non vale più.
+
+### Limiti e prove mancanti
+
+- **Bozze del dispositivo** (`useDeviceDraft`: vendita, carrello, chiusura banco): stesso schema `decided`,
+  non verificato né corretto qui.
+- **Altre azioni con messaggi di Postgres**: vedi il residuo 2.
+- **Data del piano duplicata**: «Esiste già un record con questi dati» resta generico.
+- **Ridimensionamento del testo del sistema operativo** su telefono (iOS/Android) non provato: solo la
+  preferenza di Chromium.
+- **H4l**: causa sconosciuta (sopra).
+- **Bozza: testo scritto prima di scegliere** (scenario A): resta avvisato ma non conservato alla ricarica.
+  Conservarlo senza sovrascrivere la bozza vuol dire tenerlo in una seconda bozza o in locale: è un
+  intervento più ampio, non fatto qui.
+- **Fixture T8**: non gestisce proposte in stato `applying`.
+- **Testo al 200 % su telefono**: i casi aperti sopra (ordini, analytics, ricevimento).
+- **Logo e iniziali dell'avatar in px**; i punti di rottura restano in px.
+- **C8 su `/banco`**: le differenze rispetto a `dfe9d32` dipendono dallo stato. C7d ora chiude il banco
+  prima di C8, e infatti «Conferma chiusura» e «Registra vendita» mancano.
+- **Lettore di schermo reale e `BottomSheet`**: come prima.
 
 ## Suite e controlli del repository
 
@@ -360,15 +557,20 @@ dialogo, ma non provava che il fuoco ci restasse.
 | `bash scripts/e2e/local.sh all` su `60ec49a` | **175 / 0 / 2** |
 | `bash scripts/e2e/local.sh all` su `ca1e995` (correzioni della verifica finale) | **175 / 0 / 2** |
 | `bash scripts/e2e/local.sh all` su `0b625ef` | **175 / 0 / 2** |
-| `bash scripts/e2e/local.sh all` su `dfe9d32` (HEAD del codice) | **175 / 0 / 2** |
+| `bash scripts/e2e/local.sh all` su `dfe9d32` | **175 / 0 / 2** |
+| `bash scripts/e2e/local.sh all` su `e61191e` (cinque residui) | **177 / 0 / 2** (+H4n, H4o) |
+| `bash scripts/e2e/local.sh all` su `fe68c0f` | **177 / 0 / 2** |
+| `bash scripts/e2e/local.sh all` su `1b4921c` (HEAD del codice) | **177 / 0 / 2** |
 
 Ogni riga è **una** corsa. H4h e T8 non sono «risolti» dalle corse verdi: sono spiegati nella verifica finale
 (H4h: rosso deterministico quando una bozza del piano resta sul server; T8: esito visibile meno di 70 ms),
 con la stessa riproduzione sul baseline.
-| `npx tsc --noEmit -p .` (su `ca1e995`, `0b625ef`, `dfe9d32`) | pulito |
-| `npx vitest run` (ripetuto su `dfe9d32`) | 116 file, 1249 test passati |
-| `npm run lint` (ripetuto su `dfe9d32`) | 0 errori, 40 avvisi (gli stessi di prima) |
-| Build | `next build` della copia pulita in `local.sh app`/`all` (senza `.env*`), riuscita a `0b625ef` e a `dfe9d32` |
+| `npx tsc --noEmit -p .` (su `ca1e995`, `0b625ef`, `dfe9d32`, `e61191e`, `fe68c0f`, `1b4921c`) | pulito |
+| `npx vitest run` (su `1b4921c`) | 116 file, 1253 test passati (+4 di `systemErrorKind`) |
+| `npm run lint` (su `1b4921c`) | 0 errori, 40 avvisi (gli stessi di `dfe9d32`) |
+| `bash scripts/db/local.sh all` (su `e61191e`, `fe68c0f`, `1b4921c`) | exit 0: 46 suite SQL verdi, riconciliazione notturna eseguita |
+| `bash scripts/e2e/local.sh whatsapp` (su `e61191e`, `fe68c0f`, `1b4921c`) | exit 0: 18 file, 411 test |
+| Build | `next build` della copia pulita in `local.sh app`/`all` (senza `.env*`), riuscita a `0b625ef`, `dfe9d32`, `e61191e`, `fe68c0f`, `1b4921c` |
 
 `npm run build` **non** è stato eseguito nel repository: Next caricherebbe `.env.local`, che punta al cloud
 e non va usato. La build verificata è quella della copia pulita.
