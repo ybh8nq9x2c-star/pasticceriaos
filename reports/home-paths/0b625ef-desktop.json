@@ -1,0 +1,84 @@
+{
+  "mode": "after",
+  "profile": "desktop",
+  "at": "2026-12-04T17:06:55.633Z",
+  "summary": {
+    "0 · apertura della home": {
+      "runs": 5,
+      "ttfbMs": 82,
+      "contentMs": 87,
+      "supabaseRequests": {
+        "auth": 1,
+        "rest": 21,
+        "total": 22
+      }
+    },
+    "1 · piano dalla chat al sito": {
+      "runs": 3,
+      "taps": 0,
+      "typedFields": 0,
+      "totalMs": {
+        "median": 7492,
+        "min": 7485,
+        "max": 7502
+      },
+      "steps": [],
+      "notes": [
+        "conferma in chat → risposta del bot: 137 ms (server)",
+        "home già aperta: nessun tocco, nessuna ricarica",
+        "conferma in chat → risposta del bot: 124 ms (server)",
+        "conferma in chat → risposta del bot: 128 ms (server)"
+      ]
+    },
+    "2 · attività dalla home alla soluzione": {
+      "runs": 3,
+      "taps": 2,
+      "typedFields": 0,
+      "totalMs": {
+        "median": 391,
+        "min": 387,
+        "max": 418
+      },
+      "steps": [
+        {
+          "label": "home → «Completa il ricevimento di Molino Rossi»",
+          "server": false,
+          "visualMs": 19,
+          "doneMs": 319
+        },
+        {
+          "label": "«Conferma e aggiorna magazzino»",
+          "server": true,
+          "visualMs": 3,
+          "doneMs": 68
+        }
+      ],
+      "notes": []
+    },
+    "3 · dal costo incompleto all’ingrediente": {
+      "runs": 3,
+      "taps": 2,
+      "typedFields": 1,
+      "totalMs": {
+        "median": 432,
+        "min": 420,
+        "max": 435
+      },
+      "steps": [
+        {
+          "label": "home → «Manca il prezzo del burro»",
+          "server": false,
+          "visualMs": 29,
+          "doneMs": 330
+        },
+        {
+          "label": "«Calcola il costo»",
+          "server": true,
+          "visualMs": 2,
+          "doneMs": 102
+        }
+      ],
+      "notes": []
+    }
+  }
+}

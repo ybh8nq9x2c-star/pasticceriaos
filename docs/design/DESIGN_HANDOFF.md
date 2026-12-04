@@ -1,6 +1,6 @@
 # Design handoff — redesign della console
 
-**Branch** `design/pillar-redesign` da `9318c89` (= origin/main); **HEAD del codice `0b625ef`**. Nessun push,
+**Branch** `design/pillar-redesign` da `9318c89` (= origin/main); **HEAD del codice `dfe9d32`**. Nessun push,
 merge o deploy. **Esecutore** Opus 5.5 (`claude-opus-5-5`); **advisor**: lo strumento `advisor` della
 sessione, che non dichiara il modello (non verificato che fosse Fable 5.2). Consumo di token per sessione non
 disponibile; nessun risparmio dichiarato.
@@ -12,7 +12,8 @@ disponibile; nessun risparmio dichiarato.
 - Revisione 3: `858809d` (segnaposto, `cache` del canale, matrice completa), `9ed6dbe` (ricevimento, filtri,
   chiusura banco), `b9026c0` (chrome 44 px su touch), `06a6e86`, `60ec49a` (ricevimento a 1024)
 - Verifica finale: `ca1e995` (fuoco nei pannelli, caricamento annunciato, rete giù nella chiusura banco, nomi
-  lunghi, gerarchia dei pieni), `0b625ef` (elenco ricevimenti a capo), strumenti `04acd49`
+  lunghi, gerarchia dei pieni), `0b625ef` (elenco ricevimenti a capo), `dfe9d32` (nomi normali a capo a 375, casella dell'import ricette
+  a 44 px), strumenti `04acd49` e `b3cfe85` (C9)
 
 ## Decisioni
 
@@ -36,16 +37,16 @@ disponibile; nessun risparmio dichiarato.
 [`reports/design/README.md`](../../reports/design/README.md):
 - **Matrice prima → dopo** su 175 coppie: contrasto 10 → 0, testo < 14 px 5774 → 0, bersagli 443 → 1,
   fuori bordo 24 → 0.
-- **Matrice completa** su 360 coppie a `60ec49a` e di nuovo a `0b625ef`: tutto a zero.
-- **Verifica finale mirata** su `ca1e995`/`0b625ef`, con le stesse riproduzioni sulla copia a `9318c89`:
+- **Matrice completa** su 360 coppie a `60ec49a`, `0b625ef` e `dfe9d32`: tutto a zero.
+- **Verifica finale mirata** su `ca1e995`, `0b625ef` e `dfe9d32`, con le stesse riproduzioni sulla copia a `9318c89`:
   - tastiera, menu e dialoghi, movimento ridotto;
   - zoom reale 200 % con profilo di controllo;
   - area delle caselle e stati (caricamento, parziale, testo lungo, errore e recupero, invito, portale);
-  - gerarchia dei pieni e richieste della home;
+  - gerarchia dei pieni, testo troncato con i nomi del seed (C9) e richieste della home;
   - H4h e T8.
 - Gli zeri valgono per i controlli implementati: non è una dichiarazione di accessibilità completa.
-- **Suite**: su `ca1e995` 175/0/2; su `0b625ef` 175/0/2; una corsa ciascuna.
-- **Gate**: tsc pulito, vitest 1249/1249, lint 0 errori.
+- **Suite**: su `ca1e995`, `0b625ef` e `dfe9d32` 175/0/2; una corsa ciascuna.
+- **Gate** (ripetuti su `dfe9d32`): tsc pulito, vitest 1249/1249, lint 0 errori e 40 avvisi.
 
 ## Limiti e controlli non eseguiti
 
@@ -54,7 +55,8 @@ disponibile; nessun risparmio dichiarato.
   - H4h: `freshPlan` non aspetta il banner della bozza;
   - messaggio tecnico del database nella chiusura del banco;
   - preferenza dei caratteri del browser ignorata (token in px);
-  - nomi dei fornitori troncati negli elenchi a 375.
+  - 17 link «Modifica» isolati di 57×17 in `/ingredients` a 375, esentati dalla matrice come link in linea
+    (eccezione di spaziatura di WCAG 2.5.8 non verificata).
 - `BottomSheet` senza trappola del fuoco; lettore di schermo reale non provato.
 - `npm run build` nel repo non eseguito (`.env.local`); build verificata sulla copia pulita.
 - Grafico vendite visto solo a zero (il seed non ha importi).
@@ -63,12 +65,15 @@ disponibile; nessun risparmio dichiarato.
 
 ## Verdetto
 
-**Pronto per revisione visiva del proprietario.** L'unico difetto introdotto dal redesign trovato nella verifica
-finale (dettagli dell'elenco ricevimenti troncati a 375) è corretto in `0b625ef`. I difetti aperti sopra sono
+**Pronto per revisione visiva del proprietario.** I difetti introdotti o aggravati dal redesign trovati nella
+verifica finale sono della stessa famiglia, testo troncato a 375 col corpo a 17 px: dettagli dell'elenco
+ricevimenti (`0b625ef`) e fornitori, email, note del piano, ingredienti, clienti e titolo della barra mobile
+(`dfe9d32`; C9 da 13 troncature in 7 pagine a 0 su 46 coppie). I difetti aperti sopra sono
 presenti anche a `9318c89` (riproduzione sulla copia di base; il messaggio del database dal codice
 invariato dell'azione) e non toccano l'aspetto da rivedere.
 
 ## Prossimo passo
 
-Revisione umana delle schermate in `reports/design/after/`, poi PR verso `main` (il push su main deploya).
+Revisione umana delle schermate in `reports/design/after/` (da `dfe9d32`). Da decidere: l'azione delle card
+ripetute (ordini al telefono) e «Cerca»/«Collega» passati a contornati, con la regola aggiunta in §4. Poi PR verso `main` (il push su main deploya).
 T8 (esito della conferma dal sito) e la pulizia di H4h vanno trattati a parte.

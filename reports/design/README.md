@@ -4,7 +4,7 @@ Branch `design/pillar-redesign`, base `9318c89`. Dati sintetici del seed e2e loc
 Specifica visiva: [`docs/design/DESIGN_SYSTEM.md`](../../docs/design/DESIGN_SYSTEM.md). Stato e limiti:
 [`docs/design/DESIGN_HANDOFF.md`](../../docs/design/DESIGN_HANDOFF.md).
 
-**Verdetto della verifica finale (`0b625ef`): pronto per revisione visiva del proprietario.** Difetti aperti,
+**Verdetto della verifica finale (`dfe9d32`): pronto per revisione visiva del proprietario.** Difetti aperti,
 tutti presenti anche a `9318c89`: vedi «Cosa resta aperto». Gli zeri delle matrici valgono per i controlli
 implementati; non sono una dichiarazione di accessibilità completa né di assenza di difetti.
 
@@ -21,10 +21,10 @@ implementati; non sono una dichiarazione di accessibilità completa né di assen
   misurava male i bersagli: è stato rifatto e non va citato.
 - La matrice prima → dopo qui sotto confronta `9318c89` con `8b4a25a` (175 coppie pagina × viewport × tema;
   `before/report.json`, `after/report.json`). Le correzioni successive sono misurate dalla **matrice completa
-  su `60ec49a` e poi su `0b625ef`** (sezione dedicata, `full/report.json` di `0b625ef`), che non ha un «prima» corrispondente per 1024 touch.
-- Schermate in `before/` e `after/`: 14 coppie, stessa pagina, viewport e tema. Le «dopo» sono di `8b4a25a`
-  salvo `ricevimento--375-light` e `banco-chiusura--375-light`, di `06a6e86` (prese su un DB più avanti
-  nello stato della suite: stesse entità del seed, orari diversi).
+  su `60ec49a`, `0b625ef` e `dfe9d32`** (sezione dedicata, `full/report.json` di `dfe9d32`), che non ha un «prima» corrispondente per 1024 touch.
+- Schermate in `before/` e `after/`: 14 coppie, stessa pagina, viewport e tema. Le «dopo» sono della
+  matrice completa su `dfe9d32` (stato della suite dopo una corsa completa: stesse entità del seed, orari e
+  quantità diversi da `before/`). `after/report.json` resta la matrice ridotta di `8b4a25a`.
 
 ## Matrice prima → dopo (controlli automatici)
 
@@ -78,7 +78,7 @@ schermata (prova che il controllo sa fallire).
 L'ultimo bersaglio < 44 px («Da ricezione ordine del …», scheda ingrediente a 375) è corretto in
 `4d1baa8`; ricatturata la sola pagina: 0 bersagli < 44 px, 0 fuori bordo, 0 contrasti a 375/1440/1440d.
 
-## Matrice completa su `60ec49a` e `0b625ef` (solo «dopo»)
+## Matrice completa su `60ec49a`, `0b625ef` e `dfe9d32` (solo «dopo»)
 
 `DESIGN_MATRIX=full bash scripts/e2e/local.sh design after`: 40 pagine e stati, ognuno a 375, 768, 1024 e 1440
 nei due temi, più 1024 con touch (tablet orizzontale) in chiaro. Oltre ai controlli della matrice sopra, conta
@@ -102,7 +102,8 @@ falsi positivi sul testo `.sr-only` (esclusi dal controllo). Su `06a6e86` tutto 
 fuori dal riquadro nel ricevimento (colonna centrale ~280 px: la misura sui nodi di testo non lo coglie
 perché il campo è un `input`) → `60ec49a`: coda laterale solo da 1400 px. Ricatturata la matrice completa su
 `60ec49a`: 360 coppie, ancora tutto a zero. Dopo le correzioni della verifica finale ricatturata su `0b625ef`:
-360 coppie, tutto a zero, sonda presa in 360 (`full/report.json` è ora questa corsa). Gli zeri valgono per i
+360 coppie, tutto a zero; di nuovo su `dfe9d32`: 360 coppie, tutto a zero, sonda presa in 360
+(`full/report.json` è ora questa corsa). Gli zeri valgono per i
 controlli implementati: per esempio i nomi del seed sono brevi, e i titoli tagliati li ha trovati solo il
 controllo mirato con nomi da 140 caratteri.
 
@@ -165,7 +166,7 @@ Le 2 richieste in più all'apertura di ogni pagina sono la lettura dello stato d
 layout e home condividono la lettura (`cache` di React): **misurato** nella verifica finale (sotto). Il percorso 1
 aspetta il rilevamento automatico della home (`HomeLive`): la differenza di tempo è il passo del polling.
 
-## Verifica finale mirata (codice `0b625ef`, strumenti `04acd49`)
+## Verifica finale mirata (codice `dfe9d32`, strumenti `04acd49` e `5e1268b`)
 
 **Build e configurazione.** Tutte le misure sono sulla copia pulita di `local.sh app`/`all`: `rsync` del
 working tree senza `.git`, `e2e`, `reports` e `.env*`, `next build` da zero e `next start` su `:3000` con le
@@ -173,13 +174,16 @@ sole variabili di `.env.e2e.local`, contro lo stack locale `bakeryos-e2e` e il s
 credenziale cloud. Tre build:
 
 - **prima delle correzioni**: codice `60ec49a` (HEAD `4b93c81`);
-- **dopo**: `ca1e995`, poi `0b625ef` (solo l'elenco dei ricevimenti cambia tra le due);
+- **dopo**: `ca1e995`, poi `0b625ef` (elenco dei ricevimenti) e `dfe9d32` (troncature a 375, casella
+  dell'import ricette);
 - **baseline**: la stessa copia sostituita con `git archive 9318c89` (`E2E_APP_PREBUILD`).
 
-**Strumenti.** `e2e/design/checks.spec.ts` (`local.sh design after|before checks.spec.ts -g "…"`) ed
+**Strumenti.** `e2e/design/checks.spec.ts` (`DESIGN_CHECKS=1 local.sh design after|before checks.spec.ts -g "…"`; il
+controllo su `DESIGN_CHECKS` è da `5e1268b`, C9 da `b3cfe85`) ed
 `e2e/design/zoom.cjs` (con `node`, fuori dal runner). Risultati grezzi in `~/.bakeryos-e2e/design-checks*/`,
-fuori dal repo. Dopo l'ultima correzione: suite completa da zero su `0b625ef` **175 / 0 / 2**, matrice completa
-ricatturata su `0b625ef` (360 coppie, tutto a zero, sonda presa in 360: `full/report.json`), `C7c` ripetuto.
+fuori dal repo. Dopo l'ultima correzione (`dfe9d32`): suite completa da zero **175 / 0 / 2** (una corsa),
+matrice completa ricatturata (360 coppie, tutto a zero, sonda presa in 360: `full/report.json`), poi C2, C6,
+C7c, C8 e C9 ripetuti sullo stato fresco della suite.
 
 ### Correzioni (difetti trovati qui, presenti anche a `9318c89` salvo dove detto)
 
@@ -195,6 +199,8 @@ ricatturata su `0b625ef` (360 coppie, tutto a zero, sonda presa in 360: `full/re
 | Ordini al telefono: sei pulsanti pieni uguali, uno per card, sotto «Nuovo ordine» | 7 pieni nella pagina | 1 | `ca1e995` |
 | «Cerca» del magazzino e «Collega» dei fornitori pieni accanto all'azione della pagina | 2 pieni nel primo schermo | 1 | `ca1e995` |
 | **Introdotto dal redesign**: testo a 14 px, la riga dei dettagli dell'elenco ricevimenti (`truncate` di `9318c89`) si tronca a 375 | 1 troncata (baseline 0) | a capo | `0b625ef` |
+| **Introdotto o aggravato dal redesign**: con i nomi normali del seed (C9, 23 pagine × 375 e 1440) a 375 si troncano il fornitore negli ordini e nei fornitori, l'email del fornitore (a `9318c89` no), le note del piano, gli ingredienti del nuovo piano, il cliente nelle prenotazioni, il titolo della barra mobile «Ricette e anagrafiche». Il fornitore negli ordini e nei fornitori era troncato anche a `9318c89`; gli altri non sono stati misurati sul baseline | 13 troncature in 7 pagine | 0 su 46 coppie (23 pagine × 375 e 1440); i nomi vanno a capo, l'etichetta di stato resta intera | `dfe9d32` |
+| Casella «Importa <ricetta>» dell'import: 16 px senza etichetta, fuori dalla matrice (stato non catturato) | 16×16 | 20 px in una label da 44 | `dfe9d32` |
 
 Il titolo e il filtro non lasciavano scorrimento orizzontale (`overflow` 0): li ha trovati il controllo
 «elemento oltre il bordo», non la matrice, che usa i nomi brevi del seed.
@@ -204,7 +210,7 @@ Il titolo e il filtro non lasciavano scorrimento orizzontale (`overflow` 0): li 
 | Controllo | Metodo | Esito |
 |---|---|---|
 | Tastiera | 7 pagine × 1024 e 1440, fino a 80 Tab per pagina: anello (outline ≥ 2 px o `box-shadow`), dentro lo schermo, non coperto (`elementFromPoint`) | 0 senza anello, 0 fuori schermo, 0 coperti su 14 coppie. Le pagine lunghe arrivano al limite degli 80 Tab: è controllato l'inizio della pagina, non tutto. Il controllo dell'anello accetta qualunque `box-shadow`, anche uno già presente a riposo |
-| Menu «Altro» e conferma a 375 | aperti da tastiera; Esc subito e posizione del fuoco; poi 25 Tab e 6 Maiusc+Tab | vedi tabella sopra; Esc chiude, chiudi 44×44. La conferma in scuro non è stata misurata in questa corsa (il primo ricevimento dell'elenco non aveva «Annulla») |
+| Menu «Altro» e conferma a 375 | aperti da tastiera; Esc subito e posizione del fuoco; poi 25 Tab e 6 Maiusc+Tab | vedi tabella sopra; Esc chiude, chiudi 44×44. La conferma in scuro non era stata misurata su `ca1e995`; su `dfe9d32` chiaro e scuro: 0 uscite, Esc chiude, il fuoco torna al comando |
 | Movimento ridotto | 5 pagine con `reduce`, controllo con `no-preference` | 0 elementi in movimento con `reduce`; 22–59 senza preferenza (il controllo li vede) |
 | **Zoom reale 200 %** | preferenza di zoom del profilo Chromium (`partition.default_zoom_level`), finestra 1440×900, Chrome completo in headless; **controllo**: stesso avvio senza preferenza | zoom: `innerWidth` 720, `outerWidth` 1440, DPR 2; controllo: 1440, 1440, DPR 1. Su 7 pagine: 0 scorrimento, 0 fuori bordo, 0 testo fuori dal controllo, 0 troncati. È lo zoom del browser (Cmd/Ctrl +), non un viewport ridotto |
 | Caratteri del browser a 32 px | `webkit.webprefs.default_font_size` | **non rispettati**: radice 32 px, testo del corpo resta 17 px (token in px, anche a `9318c89`). Con la radice raddoppiata, spaziature in rem: 30 etichette dei giorni di Analisi sforano di 2 px, 5 controlli del ricevimento (baseline: 5 nel ricevimento, 51 fuori bordo negli ordini). Limite aperto, non corretto |
@@ -218,10 +224,12 @@ Per ogni casella visibile (fino a 6 per pagina; `/banco/chiusura`, `/ingredients
 etichetta (`elementFromPoint`), e un tocco reale sull'angolo in alto a sinistra deve cambiarne lo stato.
 
 - Disegno 20×20 ovunque; etichette 44×44, «Seleziona tutti» del banco 343×48 a 375 (riga intera).
-- 4 angoli su 4 e tocco riuscito per tutte, dopo `ca1e995` anche la bozza degli ordini.
+- 4 angoli su 4 e tocco riuscito per tutte, dopo `ca1e995` anche la bozza degli ordini (48×168); stesso esito
+  ripetuto su `dfe9d32`.
 - Un'eccezione: «Cioccolato fondente» in `/ingredients` a 375, 2 angoli su 4 perché la riga è sotto la
   barra di navigazione fissa in quella posizione di scorrimento. Non è l'area della casella.
-- `/documents/new` e il ricevimento non hanno caselle visibili con i dati del seed: non provati.
+- `/documents/new` e il ricevimento non hanno caselle visibili con i dati del seed: non provati. La casella
+  dell'import ricette (`dfe9d32`) non è nel controllo: lo stato con le ricette proposte non è catturato.
 
 ### Stati
 
@@ -229,7 +237,7 @@ etichetta (`elementFromPoint`), e un tocco reale sull'angolo in alto a sinistra 
 |---|---|---|
 | Caricamento | navigazione client verso `/inventory` con la risposta RSC ritardata 3 s | scheletro, nessuno zero finto; dopo `ca1e995` anche annunciato |
 | Dati parziali | `revoke select` su `ingredient_price_events` (dettaglio ingrediente) e su `finished_goods_movements` (`/banco`), poi `grant` | ingrediente: nome e modulo presenti, «Origine del prezzo non disponibile» e «Storico non disponibile» dichiarati; banco: «Fonte non disponibile» su vendita rapida e chiusura, nessuna rimanenza finta. Recupero: dopo il `grant` e il ricaricamento tutte le sezioni `ok`. «Riprova» non compare su quelle due sezioni per chi può scrivere (`banco/page.tsx`, scelta di `9318c89`): il recupero è ricaricare |
-| Testo lungo | nome di ingrediente e fornitore portati a 140 caratteri con una parola senza spazi; 9 pagine a 375 e 1440 | dopo le correzioni nessun fuori bordo né scorrimento. Restano **troncati con ellissi** i nomi dei fornitori negli elenchi degli ordini e dei fornitori a 375 (anche a `9318c89`; il nome intero è nel dettaglio) |
+| Testo lungo | nome di ingrediente e fornitore portati a 140 caratteri con una parola senza spazi; 9 pagine a 375 e 1440 | dopo `dfe9d32` nessun fuori bordo, scorrimento o troncatura: 0 su 18 coppie, nomi interi dove compaiono, 0 bersagli piccoli secondo la regola della matrice. A parte, 17 link «Modifica» isolati di 57×17 in `/ingredients` a 375 (e «← Ricevimenti» 109×21): la matrice esenta i link in linea e non li conta; sono uguali a `9318c89` e non sono stati corretti né verificati contro l'eccezione di spaziatura di WCAG 2.5.8 |
 | Errore e recupero di un'azione | chiusura del banco: 1) POST dell'azione interrotto; 2) `revoke execute` su `close_counter_batch`; 3) `grant` e stesso gesto | 1) vedi correzioni; 2) modulo e conteggi restano, avviso «permission denied for function close_counter_batch Il banco non è cambiato.»: **messaggio tecnico del database mostrato all'utente** (mappatura degli errori dell'azione, non toccata); 3) registrato «39 scartati» |
 | Invito valido e accettazione | titolare di «Squadra E2E» crea un invito sola lettura a un indirizzo `@example.test` nuovo; pagina anonima a 375 e 1440; registrazione; accettazione; account e righe cancellati alla fine | pagine pulite (0 fuori bordo, 0 bersagli piccoli); il ruolo è spiegato prima di accettare; dopo, `/dashboard` di «Pasticceria Squadra E2E» |
 | Portale valido | link generato per «Molino Esterno E2E», elenco e ordine da anonimo a 375 e 1440 | 0 fuori bordo, 0 troncati, 0 bersagli piccoli |
@@ -240,7 +248,9 @@ codice: `send()` di `CounterCloseForm` e `app/(main)/error.tsx` sono gli stessi 
 
 ### Gerarchia dei pulsanti pieni
 
-Contati i pulsanti con lo sfondo `primary` su 22 pagine a 1440 e 375 (`C8`). Dopo `ca1e995`:
+Contati i pulsanti con lo sfondo `primary` su 22 pagine a 1440 e 375 (`C8`, su `dfe9d32` con lo stato fresco della
+suite: nelle corse precedenti C8 girava dopo la chiusura del banco e su `/banco/chiusura` non trovava
+«Conferma chiusura»). Dopo le correzioni:
 
 - ogni pagina ha al massimo un pieno nel primo schermo;
 - unica eccezione, Da confermare a 1440: due, uno per coda, come prevede §4 (due code);
@@ -254,7 +264,9 @@ della card è contornata.
 Stesso metodo della misura precedente: `local.sh measure after`, percorso 0, cinque aperture.
 
 - `0b625ef`: **22** richieste Supabase sia al telefono sia al desktop.
-- Valori precedenti nel report: 22 a `9318c89`, 24 a `94ddcf6`.
+- Valori precedenti nel report: 22 a `9318c89`, 24 a `94ddcf6`. Quelle due corse non sono salvate in
+  `home-paths/`. I file `after-*.json` tracciati vengono da un'altra corsa, del 2 dicembre alle 21:02, con 21
+  richieste e senza commit registrato. La corsa di `0b625ef` è in `home-paths/0b625ef-*.json`.
 - Le corse non erano sullo stesso stato del DB, quindi il numero è coerente con la lettura condivisa ma da
   solo non la prova. Il confronto che la prova è quello qui sotto, nella stessa sessione sulle due build.
 
@@ -288,7 +300,8 @@ Stessa riproduzione sulle due build (`R1`, `R2`), stessi passi del test, nessuna
   bozza in sospeso blocca l'autosalvataggio (`decided` falso in `useWorkDraft`), e l'asserzione fallisce
   sempre.
 - **Attribuzione**: difetto del test, uguale nel baseline.
-- **Incertezza**: quale passo della suite abbia lasciato la bozza nella corsa rossa non è stato identificato.
+- **Incertezza**: che nella corsa rossa ci fosse una bozza rimasta è **dedotto** dal meccanismo, non osservato
+  (quella corsa non registrava lo stato delle bozze), e quale passo l'avrebbe lasciata non è identificato.
   Sono candidati gli altri test che usano lo stesso `count()` non atteso e quelli che creano bozze del piano.
 - **Non corretto qui**: la correzione è nel test, attendere in modo deterministico la decisione sulla bozza.
 
@@ -316,7 +329,6 @@ registra quando l'esito compare e quando sparisce.
 - H4h: la pulizia di `freshPlan` non aspetta il banner. Rosso deterministico quando resta una bozza.
 - Messaggio tecnico del database mostrato nella chiusura del banco quando la funzione fallisce.
 - Preferenza dei caratteri del browser ignorata: token in px.
-- Nomi dei fornitori troncati negli elenchi degli ordini e dei fornitori a 375.
 - `BottomSheet` (selettore di vista): stesso schema del `Modal` prima della correzione, senza trappola né
   ritorno del fuoco. Non misurato né corretto.
 - Lettore di schermo reale non provato: annunci e ruoli sono letti dal DOM, non ascoltati.
@@ -340,15 +352,16 @@ dialogo, ma non provava che il fuoco ci restasse.
 | `local.sh all` su `06a6e86`, 3ª corsa | **175 / 0 / 2** |
 | `bash scripts/e2e/local.sh all` su `60ec49a` | **175 / 0 / 2** |
 | `bash scripts/e2e/local.sh all` su `ca1e995` (correzioni della verifica finale) | **175 / 0 / 2** |
-| `bash scripts/e2e/local.sh all` su `0b625ef` (HEAD del codice) | **175 / 0 / 2** |
+| `bash scripts/e2e/local.sh all` su `0b625ef` | **175 / 0 / 2** |
+| `bash scripts/e2e/local.sh all` su `dfe9d32` (HEAD del codice) | **175 / 0 / 2** |
 
 Ogni riga è **una** corsa. H4h e T8 non sono «risolti» dalle corse verdi: sono spiegati nella verifica finale
 (H4h: rosso deterministico quando una bozza del piano resta sul server; T8: esito visibile meno di 70 ms),
 con la stessa riproduzione sul baseline.
-| `npx tsc --noEmit -p .` (su `ca1e995`/`0b625ef`) | pulito |
-| `npx vitest run` | 116 file, 1249 test passati |
-| `npm run lint` | 0 errori, 40 avvisi (gli stessi di prima) |
-| Build | `next build` della copia pulita in `local.sh app`/`all` (senza `.env*`), riuscita a `0b625ef` |
+| `npx tsc --noEmit -p .` (su `ca1e995`, `0b625ef`, `dfe9d32`) | pulito |
+| `npx vitest run` (ripetuto su `dfe9d32`) | 116 file, 1249 test passati |
+| `npm run lint` (ripetuto su `dfe9d32`) | 0 errori, 40 avvisi (gli stessi di prima) |
+| Build | `next build` della copia pulita in `local.sh app`/`all` (senza `.env*`), riuscita a `0b625ef` e a `dfe9d32` |
 
 `npm run build` **non** è stato eseguito nel repository: Next caricherebbe `.env.local`, che punta al cloud
 e non va usato. La build verificata è quella della copia pulita.
