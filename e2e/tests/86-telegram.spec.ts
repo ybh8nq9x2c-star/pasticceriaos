@@ -17,7 +17,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { SUPPLIER_STATE, TELEGRAM_OWNER } from '../helpers/accounts';
 import { login } from '../helpers/flows';
 import { note, snap } from '../helpers/audit';
-import { freshChatWindow, homeFixturesAvailable } from '../helpers/home-fixtures';
+import { freshChatWindow, homeFixturesAvailable, telegramCountFixture } from '../helpers/home-fixtures';
 
 const SECRET = process.env.E2E_TELEGRAM_WEBHOOK_SECRET?.trim() ?? '';
 const TOKEN = process.env.E2E_TELEGRAM_BOT_TOKEN?.trim() ?? '';
@@ -332,6 +332,9 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
   test('T8 · R1: conteggio proposto su Telegram, visto e confermato dal SITO; il pulsante in chat risulta consumato', async ({ page, request }) => {
     const TG_ORG = process.env.E2E_TELEGRAM_ORG_ID ?? '';
     if (homeFixturesAvailable && TG_ORG) freshChatWindow(TG_ORG);
+    // Fixture propria: Farina 00 alla scorta del seed (0 kg, senza lotti) e nessuna proposta aperta
+    // lasciata da giri precedenti. Senza, un secondo giro sullo stesso DB trovava già «Farina 00 30 kg».
+    if (homeFixturesAvailable && TG_ORG) telegramCountFixture(TG_ORG, TELEGRAM_OWNER!.email);
     const readings = mimo.calls;
     await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
     const farina30 = (p: Page) => p.getByTestId('inventory-row').filter({ hasText: /Farina 00\s*30\s*kg/ });
@@ -350,6 +353,9 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     for (const line of textOf(out).split('\n').filter((l) => /30\s?kg/.test(l)).slice(0, 1)) await expect(card).toContainText(line.replace(/^[•\s]+/, ''));
     await snap(page, 'T8-da-confermare-proposta-dalla-chat');
     await card.getByRole('button', { name: 'Registra 30 kg' }).click();
+    await expect(card.getByTestId('channel-proposal-outcome').first()).toContainText('conteggio salvato');
+    // Dopo la rilettura del server la proposta non è più aperta, ma l'esito resta sulla carta confermata qui.
+    await expect(page.getByTestId('channel-proposals')).toHaveAttribute('data-open', '0');
     await expect(card.getByTestId('channel-proposal-outcome').first()).toContainText('conteggio salvato');
     await snap(page, 'T8-confermata-dal-sito');
 
