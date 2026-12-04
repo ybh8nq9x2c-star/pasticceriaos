@@ -17,7 +17,7 @@ Specifica visiva: [`docs/design/DESIGN_SYSTEM.md`](../../docs/design/DESIGN_SYST
   misurava male i bersagli: è stato rifatto e non va citato.
 - La matrice prima → dopo qui sotto confronta `9318c89` con `8b4a25a` (175 coppie pagina × viewport × tema;
   `before/report.json`, `after/report.json`). Le correzioni successive sono misurate dalla **matrice completa
-  su `06a6e86`** (sezione dedicata, `full/report.json`), che non ha un «prima» corrispondente per 1024 touch.
+  su `60ec49a`** (sezione dedicata, `full/report.json`), che non ha un «prima» corrispondente per 1024 touch.
 - Schermate in `before/` e `after/`: 14 coppie, stessa pagina, viewport e tema. Le «dopo» sono di `8b4a25a`
   salvo `ricevimento--375-light` e `banco-chiusura--375-light`, di `06a6e86` (prese su un DB più avanti
   nello stato della suite: stesse entità del seed, orari diversi).
@@ -74,7 +74,7 @@ schermata (prova che il controllo sa fallire).
 L'ultimo bersaglio < 44 px («Da ricezione ordine del …», scheda ingrediente a 375) è corretto in
 `4d1baa8`; ricatturata la sola pagina: 0 bersagli < 44 px, 0 fuori bordo, 0 contrasti a 375/1440/1440d.
 
-## Matrice completa su `06a6e86` (solo «dopo»)
+## Matrice completa su `60ec49a` (solo «dopo»)
 
 `DESIGN_MATRIX=full bash scripts/e2e/local.sh design after`: 40 pagine e stati, ognuno a 375, 768, 1024 e 1440
 nei due temi, più 1024 con touch (tablet orizzontale) in chiaro. Oltre ai controlli della matrice sopra, conta
@@ -94,15 +94,20 @@ Corsa per corsa: su `858809d` 1024 touch dava **494 bersagli < 44 px**, tutti ne
 40 px, logo 22 px, «Operativo», «Nuovo ordine») → corretti in `b9026c0`. Su `b9026c0` il nuovo controllo
 dava testo fuori dal controllo in: etichetta «Conferma e aggiorna magazzino» a 375 (corretta in `9ed6dbe`),
 campi «Ricevuto»/«Scadenza» e nomi troncati nella coda del ricevimento a 1024 (corretti in `06a6e86`), più
-falsi positivi sul testo `.sr-only` (esclusi dal controllo). Su `06a6e86` tutto a zero.
+falsi positivi sul testo `.sr-only` (esclusi dal controllo). Su `06a6e86` tutto a zero. La revisione a occhio a 1024 ha poi trovato «Aggiungi riga manualmente» stretto e
+fuori dal riquadro nel ricevimento (colonna centrale ~280 px: la misura sui nodi di testo non lo coglie
+perché il campo è un `input`) → `60ec49a`: coda laterale solo da 1400 px. Ricatturata la matrice completa su
+`60ec49a`: 360 coppie, ancora tutto a zero.
 
 ## Revisione visiva (schermate guardate)
 
 Guardate a occhio, oltre ai controlli automatici: Oggi, Magazzino, documento, ricevimento, Analisi (D2);
 banco 1440, chiusura del banco 375, Da confermare 1440, ordini 768, ricetta 1440, ingrediente 375, nuovo
-ordine 375, fornitori 1440, prenotazioni 1440, produzione 375, ricevimento 375 (D3). Corretti dopo la
+ordine 375, fornitori 1440, prenotazioni 1440, produzione 375, ricevimento 375 (D3); dopo le correzioni:
+ricevimento 375, 1024 e 1440, chiusura del banco 375, documenti 1440, fornitori 1024 touch (sidebar a icone 44 px). Corretti dopo la
 revisione: etichetta del ricevimento tagliata, casella di riga 44 px e campi disallineati nella chiusura del
-banco, pillole attive piene e «Cerca» pieno accanto all'azione della pagina (ordini, documenti). Le altre
+banco, pillole attive piene e «Cerca» pieno accanto all'azione della pagina (ordini, documenti), ricevimento a 1024
+su tre colonne troppo strette, «Scheda →» spezzato nei fornitori. Le altre
 pagine della matrice (portale, fornitore, invito, registrazione, guida, attività, movimento, vendite,
 impostazioni) hanno solo i controlli automatici.
 
@@ -134,10 +139,10 @@ perché non porta testo.
 ## Gesti e tempi dei percorsi della home
 
 `local.sh measure after` eseguito **due volte con lo stesso percorso** (il modo `before` dello spec segue
-un percorso diverso, quindi non si usa per confrontare build): sulla copia a `9318c89` e su HEAD, stesso
+un percorso diverso, quindi non si usa per confrontare build): sulla copia a `9318c89` e su `94ddcf6`, stesso
 stato del DB, tre giri per percorso. File in `home-paths/`.
 
-| Percorso | Profilo | Tocchi 9318c89 → HEAD | Campi scritti | Tempo mediano (ms) |
+| Percorso | Profilo | Tocchi 9318c89 → 94ddcf6 | Campi scritti | Tempo mediano (ms) |
 |---|---|---|---|---|
 | 0 · apertura della home | telefono | — | — | contenuto 103 → 98 · richieste Supabase 22 → 24 |
 | 1 · piano dalla chat al sito | telefono | 0 → 0 | 0 → 0 | 7529 → 7976 |
@@ -150,10 +155,13 @@ stato del DB, tre giri per percorso. File in `home-paths/`.
 
 Le 2 richieste in più all'apertura di ogni pagina sono la lettura dello stato del canale nel layout
 (riga in sidebar e nel menu «Altro»): partono in parallelo con gli altri conteggi del chrome. Da `858809d`
-layout e home condividono la lettura (`cache` di React); le richieste non sono state rimisurate. Il percorso 1
+layout e home dovrebbero condividere la lettura (`cache` di React): atteso, non misurato. Il percorso 1
 aspetta il rilevamento automatico della home (`HomeLive`): la differenza di tempo è il passo del polling.
 
-## Controlli d'interazione (script Playwright sull'app locale, HEAD)
+## Controlli d'interazione (script Playwright sull'app locale, `94ddcf6`)
+
+Non rieseguiti dopo i commit di codice successivi (`858809d` … `60ec49a`): quelli cambiano classi di
+bersagli, filtri, ricevimento e chiusura banco, non il fuoco né i dialoghi.
 
 | Controllo | Esito |
 |---|---|
@@ -172,11 +180,12 @@ aspetta il rilevamento automatico della home (`HomeLive`): la differenza di temp
 | `bash scripts/e2e/local.sh all` su `cbc3052` (dopo il D2) | 175 / 0 / 2 |
 | `bash scripts/e2e/local.sh all` su `8b4a25a` | 175 / 0 / 2 |
 | `bash scripts/e2e/local.sh all` su `94ddcf6` | 175 / 0 / 2 |
-| `bash scripts/e2e/local.sh all` su `06a6e86` (HEAD del codice), 1ª corsa | 173 / **1** / 2, 1 non eseguito: T8 di `86-telegram` (esito della scheda dopo la conferma dal sito; la proposta risulta applicata). Intermittente già prima di questo branch; `ChannelProposals.tsx` non è stato toccato |
+| `bash scripts/e2e/local.sh all` su `06a6e86`, 1ª corsa | 173 / **1** / 2, 1 non eseguito: T8 di `86-telegram` (esito della scheda dopo la conferma dal sito; la proposta risulta applicata). Intermittente già prima di questo branch; `ChannelProposals.tsx` non è stato toccato |
 | `local.sh all 86-telegram` su `06a6e86` | 12 / 0 |
-| `local.sh all` su `06a6e86`, 2ª corsa | 157 / **1** / 2, 17 non eseguiti: H4h di `95-faseH-s3` (il primo autosalvataggio non parte entro 5 s, test a tempo). `NewPlanForm.tsx` ha solo cambi di classi |
+| `local.sh all` su `06a6e86`, 2ª corsa | 157 / **1** / 2, 17 non eseguiti: H4h di `95-faseH-s3` (il primo autosalvataggio non parte entro 5 s). `NewPlanForm.tsx` ha solo cambi di classi; causa non riprodotta né provata sul baseline |
 | `local.sh all 95-faseH-s3` su `06a6e86` | 11 / **1** / 3: H6 (vendita rapida) non trova la tessera; probabile dipendenza dallo stato lasciato dagli spec precedenti (passa nella suite completa), non verificata sul baseline |
 | `local.sh all` su `06a6e86`, 3ª corsa | **175 / 0 / 2** |
+| `bash scripts/e2e/local.sh all` su `60ec49a` (HEAD del codice) | **175 / 0 / 2** |
 | `npx tsc --noEmit -p .` | pulito |
 | `npx vitest run` | 116 file, 1249 test passati |
 | `npm run lint` | 0 errori, 40 avvisi (gli stessi di prima) |

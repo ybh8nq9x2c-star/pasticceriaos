@@ -1,6 +1,6 @@
 # Design Brief — BakeryOS Console
 
-Stato: bozza D0 (4 dicembre 2026), ramo `design/pillar-redesign` da `9318c89`. Specifica visiva corrente:
+Stato: D0–D4 completati (4 dicembre 2026), ramo `design/pillar-redesign` da `9318c89`. Specifica visiva corrente:
 [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md). Stato del lavoro: [`DESIGN_HANDOFF.md`](DESIGN_HANDOFF.md).
 
 ## Obiettivo
@@ -62,8 +62,8 @@ stati. «Da fare» ha un suo token (`todo`, antracite) e non prende più il colo
 semplici; i titoli di sezione sono in minuscolo normale (niente maiuscoletto); i numeri sono
 tabulari in Atkinson (via il monospazio), con l'unità accanto in `ink-muted`.
 
-**Un'azione piena per schermata.** «Nuovo ordine» in barra diventa secondario; nella home, se c'è
-il blocco «piano fermo», le azioni dei compiti sono contornate. Link in linea sottolineati sempre
+**Un'azione piena per modulo, una per coda.** «Nuovo ordine» in barra diventa secondario; nella home, se c'è
+il blocco «piano fermo», le azioni dei compiti sono contornate; nelle code è piena solo la prima voce. Link in linea sottolineati sempre
 (`.link`); link con icona (chevron) senza sottolineatura a riposo.
 
 **Leggibilità operativa.** Scala con `xs` 14 e `sm` 15; nelle pagine operative (`.f0b-page`,

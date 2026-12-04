@@ -144,9 +144,11 @@ Tre cose da sapere prima di toccarla:
 
 Non fa parte della suite. `e2e/design/capture.spec.ts` apre ~40 pagine e stati (dati, vuoto, sola lettura,
 fonte non disponibile simulata revocando una vista a `authenticated`, fornitore, portale, accesso) a
-375/768/1024/1440 px in chiaro e scuro; 375 e 768 con touch. Scrive le schermate e `report.json` in
+375/768/1024/1440 px in chiaro e scuro (matrice ridotta per pagina); 375 e 768 con touch. `DESIGN_MATRIX=full`
+porta ogni pagina a tutte e quattro le viewport nei due temi, più 1024 con touch (tablet orizzontale). Scrive le schermate e `report.json` in
 `~/.bakeryos-e2e/design/<before|after>/`. Per ogni schermata il report ha: contrasto < 4,5:1 (con una sonda
-`#B0B0B0` che **deve** risultare presa), testo < 14 px, bersagli < 44 px su touch, elementi oltre il bordo destro.
+`#B0B0B0` che **deve** risultare presa), testo < 14 px, bersagli < 44 px su touch, elementi oltre il bordo destro e testo che esce dal proprio controllo
+(pulsante, link, etichetta; misurato sui nodi di testo, escluso `.sr-only`).
 `DESIGN_ONLY=oggi,analytics` limita le pagine. Confronto: `node e2e/design/compare.mjs <before>/report.json
 <after>/report.json` (tabella Markdown).
 

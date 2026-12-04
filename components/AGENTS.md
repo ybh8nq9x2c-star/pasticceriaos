@@ -67,12 +67,16 @@ L'unica specifica visiva corrente è [`docs/design/DESIGN_SYSTEM.md`](../docs/de
   Numeri: `tnum` (Atkinson tabulare); `font-mono` è solo cifre tabulari, il monospazio vero resta a `code`/`kbd`.
 - **Link**: in linea `.link` (sottolineato sempre); con icona figlia (`›`, chevron Lucide) niente sottolineatura a
   riposo (`.link:has(> svg)`). Mai `.link` su voci di menu, schede, pulsanti.
-- **Pulsanti**: preferisci `ui/Button`. Al massimo **un pulsante pieno per schermata**; gli altri contornati.
+- **Pulsanti**: preferisci `ui/Button`. Al massimo **un pulsante pieno per modulo o riquadro**, uno per coda (la prima
+  voce); gli altri contornati (`docs/design/DESIGN_SYSTEM.md` §4).
   Raggio 10 (`rounded-lg`), riquadri 12 (`rounded-xl`). Bersagli ≥ 44 px su touch: `coarse:` per alzare,
-  `fine:` per stringere solo con il mouse. Etichette lunghe vanno a capo, mai fuori dal bordo.
-- **Scelte e filtri**: selezionato = `primary-light` + `ink` 700 (non pieno), `aria-pressed` se è un interruttore.
+  `fine:` per stringere solo con il mouse. Etichette lunghe vanno a capo, mai fuori dal bordo: su `Button` serve
+  `!whitespace-normal` (la base ha `whitespace-nowrap` e `cn` non fonde le classi in conflitto).
+- **Scelte e filtri**: selezionato = `primary-light` + `ink` 700 (non pieno), `aria-pressed` se è un pulsante,
+  `aria-current` se è un link nell'indirizzo. Caselle 20 px dentro una `<label>` da 44 px (`-m-3 p-3`).
 - **Schede** (`WarehouseTabs`, `SalesTabs`): sottolineate; sotto `sm` vanno a capo.
 - **Tabelle larghe**: dentro un contenitore `overflow-x-auto`, mai tagliate da `overflow-hidden`.
 - **Controllo**: `bash scripts/e2e/local.sh design after` (schermate 375/768/1024/1440 × chiaro/scuro con contrasto,
-  testo < 14 px, bersagli < 44 px e fuori bordo nel `report.json`); `node e2e/design/compare.mjs` per prima/dopo.
+  testo < 14 px, bersagli < 44 px, fuori bordo e testo fuori dal proprio controllo nel `report.json`;
+  `DESIGN_MATRIX=full` per ogni pagina a tutte le viewport più 1024 touch); `node e2e/design/compare.mjs` per prima/dopo.
 
