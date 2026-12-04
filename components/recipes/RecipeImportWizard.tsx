@@ -440,7 +440,7 @@ export function RecipeImportWizard({
   }
 
   return (
-    <div className="max-w-3xl mx-auto p-4 sm:p-6 lg:p-8 space-y-5">
+    <div className="max-w-3xl mx-auto p-4 sm:p-6 lg:p-8 space-y-5" data-draft-state={!draft.ready ? 'checking' : draft.pending ? 'pending' : 'none'}>
       <div>
         <Link href="/recipes" className="text-sm text-ink-muted hover:text-ink transition-colors">
           ← Ricette
@@ -466,6 +466,7 @@ export function RecipeImportWizard({
           onResume={resumeDraft}
           onDiscard={draft.discard}
           discardFailed={draft.discardFailed}
+          edited={draft.heldBack}
         />
       )}
 

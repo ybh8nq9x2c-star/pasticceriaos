@@ -40,6 +40,13 @@
 //   * la chiave di richiesta del form è SUA: quella della bozza proposta si adotta solo
 //     alla ripresa. Un piano creato da zero con la bozza ancora in attesa non riusa la
 //     chiave di quella bozza (altrimenti la ripresa successiva ricadeva sul primo piano).
+// Bozza già salvata e form modificato prima di scegliere (verifica finale del redesign, H4h):
+//   * finché la bozza proposta aspetta una scelta non si salva nulla (salvare sostituirebbe la bozza):
+//     `heldBack` dice che il form è stato modificato e non è salvato, il banner lo spiega;
+//   * dopo «Scarta» quello che è già scritto nel form si salva subito, senza aspettare un'altra modifica
+//     (prima restava non salvato e si perdeva uscendo);
+//   * `ready`: il hook ha controllato se c'è una bozza da proporre (dopo l'idratazione). Prima di allora
+//     il banner non c'è ancora anche se la bozza esiste.
 // =============================================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -65,6 +72,10 @@ export interface WorkDraftApi<T> extends DeviceDraftApi<T> {
   saving: boolean;
   /** P3 round 3: l'ultimo scarto della bozza proposta non è stato confermato dal server. */
   discardFailed: boolean;
+  /** Controllo della bozza da proporre fatto (dopo l'idratazione): prima, `pending` è null anche se c'è. */
+  ready: boolean;
+  /** Il form è stato modificato mentre una bozza aspetta la scelta: quelle modifiche non sono salvate. */
+  heldBack: boolean;
 }
 
 export const WORK_DRAFT_CLOSE_FAILED =
@@ -110,6 +121,10 @@ export function useWorkDraft<T>(opts: {
    */
   const consumed = useRef(false);
   const [discardFailed, setDiscardFailed] = useState(false);
+  const [heldBack, setHeldBack] = useState(false);
+  /** Ultimo stato del form passato a save(): dopo «Scarta» si salva questo, senza aspettare un'altra modifica. */
+  const latest = useRef<{ data: T; openRow: string | null } | null>(null);
+  const flushAfterDiscard = useRef(false);
 
   useEffect(() => {
     if (serverBlocked) {
@@ -188,6 +203,7 @@ export function useWorkDraft<T>(opts: {
     if (d?.requestKey) setRequestKey(d.requestKey);
     setPending(null);
     setDecided(true);
+    setHeldBack(false);
     if (d) {
       consumed.current = true;
       baseline.current = JSON.stringify(d.data);
@@ -231,14 +247,20 @@ export function useWorkDraft<T>(opts: {
     setPendingFrom(null);
     setDecided(true);
     setSavedAt(null);
+    // il form tenuto durante la scelta ora si salva (effetto qui sotto, con `decided` aggiornato)
+    flushAfterDiscard.current = true;
+    setHeldBack(false);
     return true;
   }, [kind, pendingFrom, removeLegacy, serverBlocked]);
 
   const save = useCallback(
     (data: T, openRow: string | null = null) => {
       if (serverBlocked) return;
-      const step = draftSaveDecision(baseline.current, JSON.stringify(data), { decided, saveInitial, savedAt });
+      latest.current = { data, openRow };
+      const json = JSON.stringify(data);
+      const step = draftSaveDecision(baseline.current, json, { decided, saveInitial, savedAt });
       baseline.current = step.baseline;
+      if (!decided) setHeldBack(json !== step.baseline);
       if (!step.save) return;
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
@@ -253,6 +275,13 @@ export function useWorkDraft<T>(opts: {
     },
     [decided, isMeaningful, kind, push, requestKey, saveInitial, savedAt, serverBlocked],
   );
+
+  useEffect(() => {
+    if (!decided || !flushAfterDiscard.current) return;
+    flushAfterDiscard.current = false;
+    const l = latest.current;
+    if (l) save(l.data, l.openRow);
+  }, [decided, save]);
 
   const clear = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -278,5 +307,6 @@ export function useWorkDraft<T>(opts: {
   }, [kind, removeLegacy, serverBlocked]);
 
   const pendingOrigin: DraftOrigin | null = pendingFrom === 'server' ? 'mine' : pendingFrom === 'device' ? 'legacy' : null;
-  return { pending, pendingFrom, pendingOrigin, savedAt, available: error === null, error, saving, discardFailed, requestKey, resume, discard, save, clear };
+  const ready = decided || pending !== null;
+  return { pending, pendingFrom, pendingOrigin, savedAt, available: error === null, error, saving, discardFailed, ready, heldBack, requestKey, resume, discard, save, clear };
 }

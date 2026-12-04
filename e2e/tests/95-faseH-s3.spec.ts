@@ -18,6 +18,7 @@ import { execFileSync } from 'node:child_process';
 import { BAKERY_STATE, S3_PROFILES } from '../helpers/accounts';
 import { gotoTimed, hasHorizontalOverflow, note, snap } from '../helpers/audit';
 import { openMarketplaceComposer } from '../helpers/flows';
+import { db, homeFixturesAvailable } from '../helpers/home-fixtures';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -532,9 +533,15 @@ test.describe('H · bozze P3', () => {
     await expect(page.getByTestId('draft-resume')).toHaveCount(0);
   });
 
-  /** Apre «Nuovo piano» senza bozza sul server (scarta quella eventuale). */
+  /**
+   * Apre «Nuovo piano» senza bozza sul server (scarta quella eventuale). Aspetta che la pagina abbia controllato
+   * se c'è una bozza (`data-draft-state` ≠ «checking», dopo l'idratazione): prima il banner non c'è ancora anche
+   * se la bozza esiste, e un campo compilato subito non arriva allo stato del form. Senza questa attesa H4h e H4l
+   * fallivano a intermittenza (residuo 1 della verifica del redesign, riproduzione in e2e/design/checks.spec.ts R1).
+   */
   async function freshPlan(page: Page) {
     await page.goto('/production/new');
+    await expect(page.locator('form[data-draft-state]')).not.toHaveAttribute('data-draft-state', 'checking');
     const server = page.getByTestId('draft-resume');
     if (await server.count()) {
       await server.getByRole('button', { name: 'Scarta' }).click();
@@ -733,6 +740,73 @@ test.describe('H · bozze P3', () => {
     await page.unroute('**/api/work-drafts');
     await page.goto('/production/new');
     await expect(page.getByTestId('draft-resume'), 'bozza di un lavoro già registrato').toHaveCount(0);
+  });
+
+  /** Note della bozza del piano di `user` sul server ('' se non c'è): lettura diretta del DB locale. */
+  const serverPlanNotes = (user: string) =>
+    db(`select coalesce((select payload->>'notes' from work_drafts where owner_id = '${user}' and kind = 'plan'), '')`);
+
+  test('H4n · bozza già salvata e form modificato prima di scegliere: lo si dice, la bozza resta; «Scarta» salva quello che è scritto', async ({ page }) => {
+    test.skip(!homeFixturesAvailable, 'serve il DB locale per leggere la bozza sul server');
+    const { user } = await draftOwner(page);
+    await freshPlan(page);
+    const notes = page.locator('#plan-new-notes');
+    const form = page.locator('form[data-draft-state]');
+    const banner = page.getByTestId('draft-resume');
+    await notes.fill('H4n bozza salvata');
+    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
+    await expect.poll(() => serverPlanNotes(user)).toBe('H4n bozza salvata');
+    // apertura con la bozza salvata: proposta, nessuna scelta ancora
+    await page.reload();
+    await expect(form).toHaveAttribute('data-draft-state', 'pending');
+    let posts = 0;
+    page.on('request', (r) => { if (r.url().includes('/api/work-drafts') && r.method() === 'POST') posts++; });
+    await notes.fill('H4n scritto senza scegliere');
+    await expect(banner.getByTestId('draft-edited-held')).toBeVisible();
+    // oltre il debounce dell'autosalvataggio (800 ms): con la scelta in sospeso non deve partire nulla
+    await page.waitForTimeout(2_000);
+    expect(posts, 'salvare ora sostituirebbe la bozza in attesa di scelta').toBe(0);
+    expect(serverPlanNotes(user)).toBe('H4n bozza salvata');
+    // «Scarta»: la bozza vecchia esce e quello che è scritto si salva subito, senza un'altra modifica
+    await banner.getByRole('button', { name: 'Scarta' }).click();
+    await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
+    await expect.poll(() => serverPlanNotes(user)).toBe('H4n scritto senza scegliere');
+    // uscita e rientro: si riprende quello che era scritto
+    await page.goto('/dashboard');
+    await page.goto('/production/new');
+    await expect(form).toHaveAttribute('data-draft-state', 'pending');
+    await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    await expect(notes).toHaveValue('H4n scritto senza scegliere');
+    await freshPlan(page);
+  });
+
+  test('H4o · bozza già salvata e form modificato: «Riparti dalla bozza» chiede conferma; ripresa e modifica si salvano', async ({ page }) => {
+    test.skip(!homeFixturesAvailable, 'serve il DB locale per leggere la bozza sul server');
+    const { user } = await draftOwner(page);
+    await freshPlan(page);
+    const notes = page.locator('#plan-new-notes');
+    const banner = page.getByTestId('draft-resume');
+    await notes.fill('H4o bozza salvata');
+    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
+    await page.reload();
+    await expect(page.locator('form[data-draft-state]')).toHaveAttribute('data-draft-state', 'pending');
+    await notes.fill('H4o scritto senza scegliere');
+    // riprendere sostituirebbe quello che è scritto: prima si chiede
+    await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    await expect(banner).toContainText('Sostituire quello che hai scritto con la bozza salvata?');
+    await expect(notes).toHaveValue('H4o scritto senza scegliere');
+    await banner.getByRole('button', { name: 'No, tengo quello che ho scritto' }).click();
+    await expect(notes).toHaveValue('H4o scritto senza scegliere');
+    expect(serverPlanNotes(user)).toBe('H4o bozza salvata');
+    await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    await banner.getByRole('button', { name: 'Sì, riprendi la bozza' }).click();
+    await expect(notes).toHaveValue('H4o bozza salvata');
+    await expect(banner).toHaveCount(0);
+    // ripresa, poi modifica: la modifica sostituisce la bozza ripresa (è la stessa)
+    await notes.fill('H4o bozza ripresa e modificata');
+    await expect.poll(() => serverPlanNotes(user), { timeout: 15_000 }).toBe('H4o bozza ripresa e modificata');
+    await freshPlan(page);
   });
 
   test('H4j · P3 r2: dopo l\'invio del carrello si chiude solo la copia usata (v2), non una v1 distinta', async ({ page }) => {

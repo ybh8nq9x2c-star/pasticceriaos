@@ -254,7 +254,9 @@ export function NewPlanForm({
   }
 
   return (
-    <form action={handleSubmit} className="space-y-6">
+    // data-draft-state: «checking» finché il hook non ha controllato se c'è una bozza da proporre (prima
+    // dell'idratazione il banner non c'è ancora anche se la bozza esiste); poi «pending» o «none».
+    <form action={handleSubmit} className="space-y-6" data-draft-state={!draft.ready ? 'checking' : draft.pending ? 'pending' : 'none'}>
       {/* Sorgenti server non disponibili: dirlo chiaramente, mai liste mute. */}
       {loadErrors.length > 0 && (
         <div role="alert" className="rounded-xl bg-warning-light border border-warning-soft p-3 text-sm text-warning-strong">
@@ -278,6 +280,7 @@ export function NewPlanForm({
           onResume={resumeDraft}
           onDiscard={draft.discard}
           discardFailed={draft.discardFailed}
+          edited={draft.heldBack}
         />
       )}
       {state.status === 'error' && (

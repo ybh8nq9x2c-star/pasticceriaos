@@ -20,7 +20,13 @@ export function DraftResumeBanner({
   discardFailed: discardFailedOutside = false,
   where = 'device',
   origin = 'mine',
+  edited = false,
 }: {
+  /**
+   * Il form è già stato modificato mentre questa bozza aspetta la scelta: le modifiche non sono salvate
+   * (salvarle sostituirebbe la bozza). Lo si dice, e riprendere chiede conferma perché le sostituisce.
+   */
+  edited?: boolean;
   /**
    * P3 (Chiusura P0): `legacy` = bozza salvata con la chiave V5, senza utente. Su un dispositivo
    * condiviso potrebbe essere di un'altra persona: lo si dice prima di riprenderla.
@@ -42,6 +48,7 @@ export function DraftResumeBanner({
   discardFailed?: boolean;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const [confirmingResume, setConfirmingResume] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [discardFailed, setDiscardFailed] = useState(false);
   async function confirmDiscard() {
@@ -78,12 +85,32 @@ export function DraftResumeBanner({
           ? 'Non è ancora registrata: la riprendi da qualsiasi dispositivo; i colleghi la vedono in «Da riprendere» ma non possono modificarla.'
           : 'Non è ancora registrata: la vede solo questo browser.'}
       </p>
+      {edited && (
+        <p className="pl-6 text-xs font-semibold text-warning-strong" data-testid="draft-edited-held">
+          Hai già scritto in questa pagina: finché non scegli, non viene salvato. «Riparti dalla bozza» lo sostituisce
+          con la bozza salvata; «Scarta» tiene quello che hai scritto e lo salva al posto della bozza.
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-3 pl-6">
-        {!confirming ? (
+        {confirmingResume ? (
+          <>
+            <span className="text-xs text-ink">Sostituire quello che hai scritto con la bozza salvata?</span>
+            <button
+              type="button"
+              onClick={() => { setConfirmingResume(false); onResume(); }}
+              className="min-h-[44px] rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover"
+            >
+              Sì, riprendi la bozza
+            </button>
+            <button type="button" onClick={() => setConfirmingResume(false)} className="min-h-[44px] px-2 text-sm text-ink-muted">
+              No, tengo quello che ho scritto
+            </button>
+          </>
+        ) : !confirming ? (
           <>
             <button
               type="button"
-              onClick={onResume}
+              onClick={() => (edited ? setConfirmingResume(true) : onResume())}
               className="min-h-[44px] rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover"
             >
               Riparti dalla bozza

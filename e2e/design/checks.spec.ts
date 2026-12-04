@@ -687,7 +687,11 @@ test('C9 · testo troncato con ellissi o tagliato, con i nomi del seed, a 375 e 
 // ── R1 · H4h: bozza del piano già sul server e primo autosalvataggio ─────────
 // Sequenza ESATTA di H4h (freshPlan: goto e subito count(), poi route, fill, poll 5 s), senza nulla in mezzo.
 // Bracci: A bozza sul server prima del goto · B nessuna bozza · C bozza scartata dall'interfaccia come fa
-// la pulizia di H4g, contesto chiuso subito dopo. Dopo il poll si guarda se il banner c'era (mancato da count()).
+// la pulizia di H4g, contesto chiuso subito dopo · D nessuna bozza, script della pagina rallentati di 1,5 s
+// (idratazione lenta, come sotto carico). Dopo il poll si guarda se il banner c'era (mancato da count()).
+// Sequenza «nuova» (bracci A2, D2): freshPlan aspetta `form[data-draft-state]` diverso da «checking»
+// (il hook ha controllato la bozza, quindi la pagina è idratata). Sulla build senza l'attributo si registra.
+// Giri ridotti con R1_GIRI (es. 4).
 test('R1 · H4h: la sequenza esatta del test, con e senza una bozza del piano sul server', async ({ browser }) => {
   test.setTimeout(1_200_000);
   const runs: Record<string, unknown>[] = [];
@@ -702,12 +706,15 @@ test('R1 · H4h: la sequenza esatta del test, con e senza una bozza del piano su
     }
   };
   const draftExists = () => Number(sql(`select count(*) from public.work_drafts where kind = 'plan' and owner_id = (select id from auth.users where email = ${lit((BAKERY as Cred).email)})`));
-  for (const [arm, n] of [['A', 12], ['B', 12], ['C', 6]] as const) {
+  const g = Number(process.env.R1_GIRI ?? 0);
+  const arms = [['A', 12, 'vecchia'], ['B', 12, 'vecchia'], ['C', 6, 'vecchia'], ['D', 6, 'vecchia'], ['A2', 6, 'nuova'], ['D2', 6, 'nuova']] as const;
+  for (const [arm, n0, seq] of arms) {
+    const n = g > 0 ? Math.min(g, n0) : n0;
     for (let i = 0; i < n; i++) {
       const prep = await open(browser, 'bakery', { width: 1280, height: 720 });
       await prep.page.goto('/production/new');
       await discardIfAny(prep.page);
-      if (arm !== 'B') {
+      if (arm === 'A' || arm === 'C' || arm === 'A2') {
         await prep.page.locator('#plan-new-notes').fill(`R1 bozza precedente ${arm}${i}`);
         await expect(prep.page.getByTestId('draft-saved-note')).toBeVisible({ timeout: 15_000 });
       }
@@ -722,8 +729,15 @@ test('R1 · H4h: la sequenza esatta del test, con e senza una bozza del piano su
       const bozzeSulServer = draftExists();
 
       const { ctx, page } = await open(browser, 'bakery', { width: 1280, height: 720 });
+      if (arm.startsWith('D')) await page.route('**/_next/static/chunks/**', async (route) => { await new Promise((r) => setTimeout(r, 1_500)); await route.continue(); });
       await page.goto('/production/new');
       const server = page.getByTestId('draft-resume');
+      let attributo: string | null = null;
+      if (seq === 'nuova') {
+        const form = page.locator('form[data-draft-state]');
+        try { await expect(form).not.toHaveAttribute('data-draft-state', 'checking', { timeout: 30_000 }); attributo = await form.getAttribute('data-draft-state'); }
+        catch { attributo = 'assente'; }
+      }
       const seen = await server.count();
       if (seen) {
         await server.getByRole('button', { name: 'Scarta' }).click();
@@ -736,8 +750,9 @@ test('R1 · H4h: la sequenza esatta del test, con e senza una bozza del piano su
       let pass = true;
       try { await expect.poll(() => posts, { timeout: 5_000 }).toBe(1); } catch { pass = false; }
       const bannerDopo = await server.count();
-      runs.push({ braccio: arm, bozzeSulServer, countDiFreshPlan: seen, bannerDopoIlPoll: bannerDopo, post: posts, primoPostEntro5s: pass });
+      runs.push({ braccio: arm, sequenza: seq, attributo, bozzeSulServer, countDiFreshPlan: seen, bannerDopoIlPoll: bannerDopo, post: posts, primoPostEntro5s: pass });
       await page.unroute('**/api/work-drafts');
+      if (arm.startsWith('D')) await page.unroute('**/_next/static/chunks/**');
       await discardIfAny(page);
       await ctx.close();
     }
@@ -746,7 +761,8 @@ test('R1 · H4h: la sequenza esatta del test, con e senza una bozza del piano su
     const r = runs.filter((x) => x.braccio === arm);
     return { giri: r.length, falliti: r.filter((x) => !x.primoPostEntro5s).length, bannerMancatoDaCount: r.filter((x) => x.countDiFreshPlan === 0 && (x.bannerDopoIlPoll as number) > 0).length, falliticonBannerMancato: r.filter((x) => !x.primoPostEntro5s && x.countDiFreshPlan === 0 && (x.bannerDopoIlPoll as number) > 0).length };
   };
-  record('R1 H4h', { A_bozzaSulServer: summary('A'), B_nessunaBozza: summary('B'), C_scartataComeH4g: summary('C'), giri: runs });
+  record('R1 H4h', { A_bozzaSulServer: summary('A'), B_nessunaBozza: summary('B'), C_scartataComeH4g: summary('C'), D_idratazioneLenta: summary('D'),
+    A2_bozzaSulServer_attesaNuova: summary('A2'), D2_idratazioneLenta_attesaNuova: summary('D2'), giri: runs });
 });
 
 // ── R2 · T8: l'esito della conferma dal sito resta leggibile? ────────────────
@@ -821,4 +837,98 @@ test('R3 · richieste verso Supabase all\'apertura di /dashboard e /inventory, c
   }
   await ctx.close();
   record('R3 richieste', out);
+});
+
+// ── C10 · bozza del piano già salvata (residuo 1, H4h) ────────────────────────
+// Stessa sequenza sulla build prima e dopo la correzione; registra, non asserisce. Per ogni caso:
+// richieste POST della bozza, cosa dice la pagina, cosa c'è nel campo e cosa c'è sul server.
+// Pasticceria della home (HOME_OWNER), separata da quella della suite; le bozze di prova hanno note «C10 …»
+// e il finally toglie solo quelle.
+test('C10 · bozza già salvata: apertura, modifica prima di scegliere, «Riparti», «Scarta», ripresa e modifica', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const cred = CREDS.home;
+  test.skip(!cred, 'utente della home non configurato');
+  const ownerId = sql(`select id from auth.users where email = ${lit(cred!.email)}`);
+  const dbNotes = () => sql(`select coalesce((select payload->>'notes' from work_drafts where owner_id = '${ownerId}' and kind = 'plan'), '(nessuna bozza)')`);
+  const out: Record<string, unknown> = {};
+  const { ctx, page } = await open(browser, 'home', { width: 1440, height: 900 });
+  let posts = 0;
+  page.on('request', (r) => { if (r.url().includes('/api/work-drafts') && r.method() === 'POST') posts++; });
+  const notes = page.locator('#plan-new-notes');
+  const banner = page.getByTestId('draft-resume');
+  // Dopo l'idratazione: con l'attributo nuovo si aspetta quello, sulla build di prima un tempo fisso.
+  const settle = async () => {
+    await page.waitForLoadState('networkidle');
+    if (await page.locator('form[data-draft-state]').count()) await expect(page.locator('form[data-draft-state]')).not.toHaveAttribute('data-draft-state', 'checking');
+    else await page.waitForTimeout(1_500);
+  };
+  const open_ = async () => { await page.goto('/production/new'); await settle(); };
+  const reload = async () => { await page.reload(); await settle(); };
+  const waitSave = () => page.waitForTimeout(2_500); // debounce 800 ms + rete
+  /** Bozza salvata dal flusso reale: nuovo piano, una nota, «Bozza salvata». */
+  async function seed(text: string) {
+    await open_();
+    if (await banner.count()) { await banner.getByRole('button', { name: 'Scarta' }).click(); await page.getByRole('button', { name: 'Sì, scarta' }).click(); await expect(banner).toHaveCount(0, { timeout: 15_000 }); }
+    await notes.fill(text);
+    await expect(page.getByTestId('draft-saved-note')).toContainText('Bozza salvata', { timeout: 15_000 });
+    await reload();
+  }
+  const view = async () => ({
+    banner: await banner.count() > 0,
+    avvisoNonSalvato: await page.getByTestId('draft-edited-held').count() > 0,
+    campo: await notes.inputValue(),
+    server: dbNotes(),
+  });
+  try {
+    // A · apertura con una bozza salvata, modifica senza scegliere, ricarica
+    await seed('C10 salvata A');
+    const aOpen = await view();
+    posts = 0;
+    await notes.fill('C10 scritta A');
+    await waitSave();
+    const aEdited = { ...(await view()), post: posts };
+    await shot(page, 'C10-A-modifica-senza-scelta');
+    await reload();
+    out['A apertura, modifica senza scegliere, ricarica'] = { apertura: aOpen, dopoLaModifica: aEdited, dopoRicarica: await view() };
+
+    // B · modifica, poi «Riparti dalla bozza»
+    posts = 0;
+    await notes.fill('C10 scritta B');
+    await waitSave();
+    await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    const askedB = await page.getByText('Sostituire quello che hai scritto con la bozza salvata?').count() > 0;
+    const fieldAfterClick = await notes.inputValue();
+    if (askedB) {
+      await shot(page, 'C10-B-conferma-ripresa');
+      await page.getByRole('button', { name: 'Sì, riprendi la bozza' }).click();
+    }
+    await waitSave();
+    out['B modifica, poi «Riparti dalla bozza»'] = { chiedeConferma: askedB, campoSubitoDopoIlClic: fieldAfterClick, dopo: { ...(await view()), post: posts } };
+
+    // C · modifica, poi «Scarta», poi si esce e si rientra
+    await seed('C10 salvata C');
+    posts = 0;
+    await notes.fill('C10 scritta C');
+    await waitSave();
+    await banner.getByRole('button', { name: 'Scarta' }).click();
+    await page.getByRole('button', { name: 'Sì, scarta' }).click();
+    await waitSave();
+    const cAfter = { ...(await view()), post: posts };
+    await page.goto('/dashboard');
+    await open_();
+    out['C modifica, poi «Scarta», uscita e rientro'] = { dopoLoScarto: cAfter, rientro: await view() };
+
+    // D · ripresa senza modifiche, poi modifica: si salva la modifica
+    await seed('C10 salvata D');
+    await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
+    const dResumed = await view();
+    posts = 0;
+    await notes.fill('C10 modificata D');
+    await waitSave();
+    out['D ripresa, poi modifica'] = { ripresa: dResumed, dopoLaModifica: { ...(await view()), post: posts } };
+  } finally {
+    sql(`delete from work_drafts where owner_id = '${ownerId}' and kind = 'plan' and payload->>'notes' like 'C10 %'`);
+    await ctx.close();
+  }
+  record('C10 bozza già salvata', out);
 });
