@@ -4,15 +4,18 @@ Branch `design/pillar-redesign`, base `9318c89`. Dati sintetici del seed e2e loc
 Specifica visiva: [`docs/design/DESIGN_SYSTEM.md`](../../docs/design/DESIGN_SYSTEM.md). Stato e limiti:
 [`docs/design/DESIGN_HANDOFF.md`](../../docs/design/DESIGN_HANDOFF.md).
 
-**Verdetto (codice `30714e8`, test `bb4bca0`, verificati insieme su `bb4bca0`).** Due cose separate:
+**Verdetto (codice `8ccdc97`, test `40573f0`).** Catena completa su `bb4bca0`. Su `40573f0`, che cambia solo
+l'avviso senza bozza e tre test, rifatti tsc, vitest, lint e suite completa. Due cose separate:
 - **Completamento tecnico**:
   - residui 2, 4 e 5 chiusi nel primo giro;
   - **residuo 1 chiuso per la bozza già presente**: prima della scelta non si scrive, e lettura, ripresa e
     scarto falliti tengono la bozza;
   - **residuo 1 non chiuso del tutto**: il testo scritto dopo la scelta e non ancora confermato dal server fa
-    chiedere conferma prima di uscire, ma questo è provato solo su Chromium desktop. Sui telefoni, dove
-    `beforeunload` può non comparire, resta possibile perdere gli ultimi secondi di testo durante il
-    salvataggio;
+    chiedere conferma prima di ricaricare o chiudere, ma questo è provato solo su Chromium desktop. Restano
+    due modi di perdere gli ultimi secondi di testo durante il salvataggio:
+    - sui telefoni, dove `beforeunload` può non comparire;
+    - **con un link interno** (barra, menu) cliccato entro gli 800 ms di attesa: la navigazione del sito non
+      passa da `beforeunload`, e il testo non arriva al server (sonda);
   - **residuo 3 chiuso su telefono** in Ordini, Analytics e Ricevimento, con la preferenza di testo di
     Chromium; il testo a 32 px su desktop resta aperto, fuori perimetro.
 - **Approvazione visiva del proprietario: non ancora data.** È il passo che manca prima della PR.
@@ -369,7 +372,8 @@ Commit su `dfe9d32`, uno o più per residuo. Primo giro (`f01ee5f`…`1b4921c`):
 in parte. Secondo giro, solo su 1 e 3: `d320d02` (residuo 1), `588ff14` e `3182f86` (residuo 3), più `25e135a`
 (solo `e2e/tests`: H4q e date dei piani). Terzo passo, dopo la revisione dell'advisor: `85eaa4c` (residuo 3,
 barra in basso tra 16 e 20 px), `30714e8` (residuo 1, testo non salvato e ricarica), `bb4bca0` (solo test e
-sonda).
+sonda); dopo l'ultima revisione dell'advisor `8ccdc97` (avviso senza bozza basato sul contenuto) e `40573f0`
+(H4p, H4r, H4s).
 - Riproduzioni «prima» del primo giro: build di `dfe9d32` (`~/.bakeryos-e2e/residui-prima*`).
 - Riproduzioni «prima» del secondo giro: build di `1b4921c` (copia a `bd84038`, codice identico), con i test
   nuovi lanciati contro di essa prima di ricostruire (`~/.bakeryos-e2e/r1-rosso-1b4921c*`,
@@ -380,7 +384,7 @@ sonda).
   `r3-barra-rosso-3182f86.log`); catena finale su `bb4bca0` (`~/.bakeryos-e2e/residui-dopo-bb4bca0*`,
   `residui-pulita-bb4bca0*`, riepilogo in `dopo-bb4bca0.log`).
 
-### 1 · Bozza già salvata (`f01ee5f`, `d320d02`, `30714e8`; test `25e135a`, `bb4bca0`) — chiuso per la bozza già presente; avviso sul testo non salvato provato solo su Chromium
+### 1 · Bozza già salvata (`f01ee5f`, `d320d02`, `30714e8`, `8ccdc97`; test `25e135a`, `bb4bca0`, `40573f0`) — chiuso per la bozza già presente; avviso sul testo non salvato provato solo su Chromium
 
 **Prima** (`1b4921c`): con una bozza già sul server il form restava modificabile. Quello che si scriveva
 prima di scegliere era avvisato ma non salvato (salvarlo avrebbe sostituito la bozza), e ricaricando si
@@ -440,9 +444,16 @@ scartata, testo nuovo scritto, autosalvataggio fermo nel browser, ricarica mentr
   - **H4r**, POST fermo nel browser: la ricarica chiesta dalla pagina fa comparire il dialogo `beforeunload`.
     Restando, il testo c'è ancora e, lasciato andare il POST, si salva. A salvataggio confermato si ricarica
     senza domanda, e la pagina propone la bozza nuova, bloccata.
-  - **H4s**, POST arrivato al server ma risposta in ritardo: ricaricando, la pagina riaperta propone la bozza
+  - **H4p** (da `40573f0`), dopo «Continua senza bozza»: una sola modifica, poi la ricarica chiesta dalla
+    pagina fa comparire il dialogo; restando, il campo ha ancora la modifica. Da `8ccdc97` il flag guarda il
+    contenuto (`isMeaningful`) e non il primo stato visto, che per l'import sarebbe già la prima revisione.
+  - **H4s**, POST arrivato al server ma risposta in ritardo: la pagina avvisa (dialogo asserito); uscendo lo
+    stesso, la pagina riaperta propone la bozza
     nuova, bloccata. Ripresa, il campo ha il testo nuovo, che è anche la bozza sul server. Era già così su `3182f86`
     (H4s verde lì): nessun doppio effetto.
+- **Navigazione interna** (sonda, non nella suite): testo scritto e link «Oggi» cliccato subito, prima degli
+  800 ms. Sul server nessuna bozza, e nessun avviso: **perdita silenziosa ancora possibile**. Correggerla
+  vorrebbe dire salvare allo smontaggio del form, cosa non fatta in questo giro. È un limite aperto.
 - **Area bloccata**: in H4k e H4n, con la bozza in attesa, nell'area del form ci sono zero `input`, `select`,
   `textarea`, `button`, `contenteditable` o elementi con ruolo interattivo attivi; la controprova a form
   sbloccato trova il campo delle note. Un grep su `NewPlanForm.tsx` e `RecipeImportWizard.tsx` non trova
@@ -467,7 +478,7 @@ build `3182f86` (nessun avviso); H4s verde anche lì. L'asserzione «zero contro
 e non è stata lanciata su `1b4921c`, dove i `toBeDisabled` degli stessi test fallivano già.
 
 **Test e2e cambiati** (righe con `expect` nel diff di `e2e/tests`, commenti esclusi, per commit: `d320d02` 25
-tolte e 47 aggiunte; `25e135a` 0 e 7; `bb4bca0` 0 e 24. Il report precedente dava «25 e 47» per tutto il
+tolte e 47 aggiunte; `25e135a` 0 e 7; `bb4bca0` 0 e 24; `40573f0` 0 e 4. Il report precedente dava «25 e 47» per tutto il
 secondo giro: quel conto era il solo `d320d02`):
 - H4n e H4o riscritti; H4p, H4q, H4r e H4s nuovi; in H4k e H4n l'asserzione sull'area bloccata.
 - H4k (import ricette): tolta l'attesa del messaggio «La bozza precedente sul server non si è potuta
@@ -774,7 +785,8 @@ commit non è stato cambiato (nessuna riscrittura della storia).
   - `uniqueDate` non sceglie più date già usate.
   - Nessun timeout o retry esistente cambiato. I timeout nel diff sono di asserzioni nuove e usano i 15 s e
     30 s già usati dal file.
-- **Terzo passo** (`bb4bca0`): 0 righe con `expect` tolte e 24 aggiunte.
+- **Terzo passo** (`bb4bca0`): 0 righe con `expect` tolte e 24 aggiunte; `40573f0` 0 tolte e 4 aggiunte (H4p
+  e H4s con il dialogo; in H4r la controprova «nessuna domanda» usa lo stesso modo di ricaricare).
   - H4r e H4s nuovi.
   - Area bloccata senza controlli attivi in H4k e H4n, con controprova.
   - Data che resta in `fillPlan` e in H4l.
@@ -793,6 +805,8 @@ commit non è stato cambiato (nessuna riscrittura della storia).
   preferenza di Chromium.
 - **H4l e H4p**: un rosso ciascuno, **causa non spiegata**. La data doppia è un'ipotesi e non copre il sintomo
   di H4l. Ripetuti 15 volte ciascuno: tutti verdi.
+- **Link interni entro 800 ms**: il testo appena scritto non arriva al server e non c'è avviso (sonda sul
+  residuo 1). Perdita silenziosa ancora possibile.
 - **Avviso sul testo non salvato** (`beforeunload`): provato solo su Chromium desktop, con la ricarica chiesta
   dalla pagina (`location.reload()`). Non provati: il pulsante di ricarica del browser, la chiusura della
   scheda e i browser dei telefoni, dove `beforeunload` può non comparire (Safari su iOS in particolare). Lì
@@ -800,8 +814,10 @@ commit non è stato cambiato (nessuna riscrittura della storia).
 - **C1 di `994-coda-per-cause-r5` dopo la mezzanotte**: rosso due volte il 5 dicembre dopo le 00:00 (cattura pulita
   e corsa su stack nuovo): in home compare un compito «scadenza» che il test vuole solo nella coda per cause. Lo
   stesso build `bb4bca0` era verde alle 23:40. Dipende quindi dall'ora o dalla data, non da questi commit (barra e
-  bozza del piano). Causa **non indagata**: home e scadenze sono fuori perimetro. Possibile difetto di fuso
-  orario o di confine del giorno, da verificare a parte.
+  bozza del piano). Anche T3 di `86-telegram` è rosso alle 00:16. Rifatti alle 01:02 su stack nuovo, i due spec
+  passano (18/0). I rossi cadono quindi nella finestra 00:00–01:00, quando la data locale (CET) e quella UTC non
+  coincidono. Causa **non indagata** (home, scadenze e canale fuori perimetro); da verificare a parte se il
+  difetto è nel prodotto o nei test.
 - **H4g con il filtro `-g`**: lanciando solo il gruppo H4 senza H4e, H4g fallisce. H4b lascia una bozza del
   piano sul server, e H4g la scarta e ricarica senza aspettare la conferma: è una corsa del test. Nella prova
   non è comparso nessun dialogo. Nella suite completa H4e la pulisce prima. Il test non è stato cambiato
@@ -856,13 +872,15 @@ commit non è stato cambiato (nessuna riscrittura della storia).
 | gruppo `H4[h-s]` con la correzione | 10 / 0 / 5 (saltati: mancano i dati su quello stack) |
 | `bash scripts/e2e/local.sh all` su `bb4bca0` (versione finale) | **181 / 0 / 2** (+H4r, H4s) |
 | `local.sh all` su `bb4bca0`, cattura pulita (corsa a cavallo della mezzanotte) | 175 / **1** / 2, 5 non eseguiti: C1 di `994-coda-per-cause-r5` (compito «scadenza» in home 1 invece di 0); rifatto su stack nuovo alle 00:1x: di nuovo rosso (`r994-dopo-mezzanotte.log`). Lo stesso build era verde nella prima suite delle 23:40 |
+| `bash scripts/e2e/local.sh all` su `40573f0` (versione finale, ore 00:16) | 168 / **2** / 2, 11 non eseguiti: T3 di `86-telegram` (attende «Ordine a Bianchi Latticini di oggi») e C1 di `994-coda-per-cause-r5`, entrambi dipendenti dalla data. H4p, H4r, H4s verdi |
+| `local.sh all 86-telegram 994-coda-per-cause-r5` su `40573f0` dopo l'una | **18 / 0** (ore 01:02, stack nuovo): i due rossi compaiono solo tra le 00:00 e le 01:00, quando la data locale (CET) e quella UTC non coincidono |
 
 Ogni riga è **una** corsa. H4h e T8 non sono «risolti» dalle corse verdi: sono spiegati nella verifica finale
 (H4h: rosso deterministico quando una bozza del piano resta sul server; T8: esito visibile meno di 70 ms),
 con la stessa riproduzione sul baseline.
-| `npx tsc --noEmit -p .` (su `ca1e995`, `0b625ef`, `dfe9d32`, `e61191e`, `fe68c0f`, `1b4921c`, `588ff14`, `3182f86`, `bb4bca0`) | pulito |
-| `npx vitest run` (su `588ff14`, `3182f86`, `bb4bca0`) | 116 file, 1253 test passati |
-| `npm run lint` (su `588ff14`, `3182f86`, `bb4bca0`) | 0 errori, 40 avvisi (gli stessi di `dfe9d32`) |
+| `npx tsc --noEmit -p .` (su `ca1e995`, `0b625ef`, `dfe9d32`, `e61191e`, `fe68c0f`, `1b4921c`, `588ff14`, `3182f86`, `bb4bca0`, `40573f0`) | pulito |
+| `npx vitest run` (su `588ff14`, `3182f86`, `bb4bca0`, `40573f0`) | 116 file, 1253 test passati |
+| `npm run lint` (su `588ff14`, `3182f86`, `bb4bca0`, `40573f0`) | 0 errori, 40 avvisi (gli stessi di `dfe9d32`) |
 | `bash scripts/db/local.sh all` (su `e61191e`, `fe68c0f`, `1b4921c`, `588ff14`, `3182f86`, `bb4bca0`) | exit 0: 46 suite SQL verdi, riconciliazione notturna eseguita |
 | `bash scripts/e2e/local.sh whatsapp` (su `e61191e`, `fe68c0f`, `1b4921c`, `588ff14`, `3182f86`, `bb4bca0`) | exit 0: 18 file, 411 test |
 | Controlli su `3182f86` e su `bb4bca0`: R1, C10, C7d, R2, C6, C2, C7c, C8, C9 | 9 passati; log dell'app: una riga `[closeCounter] errore di sistema` (42501, l'errore provocato da C7d), 0 email o token |

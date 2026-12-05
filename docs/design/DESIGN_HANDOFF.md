@@ -1,7 +1,7 @@
 # Design handoff — redesign della console
 
-**Branch** `design/pillar-redesign` da `9318c89` (= origin/main); **HEAD del codice `30714e8`**, test `bb4bca0`
-(verificati insieme su `bb4bca0`), poi documenti. Nessun push, merge o deploy. **Esecutore** Opus 5.5 (`claude-opus-5-5`); **advisor**: lo strumento `advisor` della
+**Branch** `design/pillar-redesign` da `9318c89` (= origin/main); **HEAD del codice `8ccdc97`**, test `40573f0`, poi
+documenti. Catena completa su `bb4bca0`; su `40573f0` rifatti tsc, vitest, lint e suite. Nessun push, merge o deploy. **Esecutore** Opus 5.5 (`claude-opus-5-5`); **advisor**: lo strumento `advisor` della
 sessione, che non dichiara il modello (non verificato che fosse Fable 5.2). Consumo di token per sessione non
 disponibile; nessun risparmio dichiarato.
 
@@ -30,7 +30,9 @@ disponibile; nessun risparmio dichiarato.
   - 3 barra in basso tra 16 e 20 px (`tabwrap:`, etichette di nuovo a 14 px a 16 px) `85eaa4c`;
   - 1 testo non ancora salvato: la pagina chiede prima di uscire (`beforeunload`) `30714e8`;
   - test e sonda `bb4bca0`: H4r, H4s, area bloccata senza controlli attivi, data del piano, emulazione touch
-    e profili della barra in `bigtext.cjs`.
+    e profili della barra in `bigtext.cjs`;
+  - 1 senza bozza, l'avviso guarda il contenuto `8ccdc97`; test H4p, H4r e H4s con il dialogo asserito
+    `40573f0`.
 
 ## Decisioni
 
@@ -45,7 +47,7 @@ disponibile; nessun risparmio dichiarato.
   ancora confermato dal server, `beforeunload` (registrato solo in quel momento).
 - Spec e2e cambiati solo per i residui. Primo giro: 0 `expect` rimossi e 19 aggiunti. Secondo giro: `d320d02`
   25 righe con `expect` tolte (asserivano il comportamento vecchio della bozza, ora irraggiungibile) e 47
-  aggiunte; `25e135a` 0 e 7. Terzo passo: `bb4bca0` 0 e 24. Nessun timeout o retry esistente toccato.
+  aggiunte; `25e135a` 0 e 7. Terzo passo: `bb4bca0` 0 e 24; `40573f0` 0 e 4. Nessun timeout o retry esistente toccato.
   Dettaglio nel report.
   Test unitari: `access.ts` (caso `telegram_link`) e `systemErrorKind`.
 - **Revocabile**: `telegram_link` in `modules/whatsapp/access.ts` («Collega la chat di prova»), coperto solo da
@@ -89,8 +91,10 @@ disponibile; nessun risparmio dichiarato.
 - **Suite**: su `ca1e995`, `0b625ef` e `dfe9d32` 175/0/2; su `e61191e`, `fe68c0f` e `1b4921c` 177/0/2; su
   `588ff14` 178/0/2; su `3182f86` due corse con un rosso ciascuna (H4p, poi H4q per un errore nel test appena
   scritto), spiegate nel report; su `25e135a` 179/0/2; **su `bb4bca0` (versione finale) 181/0/2 e, in cattura
-  pulita, 175/1/2 (C1 di `994-coda-per-cause-r5`, corsa a cavallo della mezzanotte: vedi il report)**. Una corsa per riga.
-- **Gate su `bb4bca0`** (versione finale):
+  pulita, 175/1/2 (C1 di `994-coda-per-cause-r5`, corsa a cavallo della mezzanotte: vedi il report)**; su
+  `40573f0` (alle 00:16) 168/2/2 con 11 non eseguiti, cioè T3 di `86-telegram` e C1 di `994`, entrambi
+  dipendenti dalla data, e H4p, H4r e H4s verdi. Dopo l'una, i due spec: 18/0 alle 01:02 su stack nuovo, quindi i rossi cadono solo nella finestra 00:00–01:00, in cui data locale e UTC non coincidono. Una corsa per riga.
+- **Gate su `bb4bca0`** (su `40573f0` rifatti tsc pulito, vitest 1253/1253, lint 0 errori e 40 avvisi):
   - tsc pulito;
   - vitest 1253/1253;
   - lint 0 errori e 40 avvisi;
@@ -121,13 +125,14 @@ disponibile; nessun risparmio dichiarato.
   - bozze del dispositivo (`useDeviceDraft`) non toccate;
   - H4l e H4p: un rosso ciascuno in passato, **causa non spiegata**: la data doppia è solo un'ipotesi e non
     copre il sintomo di H4l. Ripetuti 15 volte ciascuno: tutti verdi;
+  - link interno cliccato entro 800 ms dalla scrittura: testo perso senza avviso (sonda);
   - avviso sul testo non salvato (`beforeunload`) provato solo su Chromium desktop, con la ricarica chiesta
     dalla pagina. Non provati il pulsante del browser, la chiusura della scheda e i telefoni (Safari su iOS può
     non mostrarlo): lì restano a rischio gli ultimi secondi di testo;
   - barra del fornitore e pagine intere a 17–20 px non provate (solo la barra su `/orders`); a 16 px su 320 px
     la barra va su due righe (aspetto cambiato, dichiarato);
-  - C1 di `994-coda-per-cause-r5` rosso dopo la mezzanotte (due corse), verde alle 23:40 sullo stesso build:
-    dipende dall'ora o dalla data, causa non indagata (fuori perimetro);
+  - C1 di `994-coda-per-cause-r5` e T3 di `86-telegram` rossi tra le 00:00 e le 01:00, verdi alle 23:40 e alle
+    01:02: confine del giorno UTC/ora locale, causa non indagata (fuori perimetro);
   - H4g fallisce se si lancia il gruppo H4 senza H4e (corsa del test con la bozza lasciata da H4b), e H6 col file
     95 da solo: test non cambiati;
   - fixture di T8 senza gestione delle proposte `applying`;
@@ -152,8 +157,9 @@ disponibile; nessun risparmio dichiarato.
     scritto dopo la scelta, finché il server non lo conferma, non si perde più in silenzio: la pagina chiede
     prima di uscire (H4r). Questo vale anche dopo «Continua senza bozza». Un salvataggio arrivato al server
     con la risposta in ritardo ricompare come bozza (H4s). La chiave non crea doppioni (H4q). **Resta aperto**:
-    l'avviso è provato solo su Chromium desktop. Sui telefoni, dove `beforeunload` può non comparire, resta
-    possibile perdere gli ultimi secondi di testo durante il salvataggio.
+    l'avviso è provato solo su Chromium desktop. Restano possibili perdite degli ultimi secondi di testo durante
+    il salvataggio: sui telefoni, dove `beforeunload` può non comparire, e con un link interno cliccato entro
+    800 ms (sonda: nessun avviso, niente sul server).
   - **Residuo 3 chiuso su telefono**: a 24 e 32 px su 375 in Ordini, Analytics e Ricevimento nessun controllo
     tagliato, fuori schermo o coperto, comprese conferme, annullamenti e il messaggio d'errore. Le etichette
     della barra crescono e la barra non copre la pagina. Tra 16 e 20 px la barra va a capo invece di tagliare.
