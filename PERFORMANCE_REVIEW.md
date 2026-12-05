@@ -2,7 +2,7 @@
 
 **Data:** 2026-12-05 · **Branch:** `perf/fluidita` (worktree `pasticceriaos-web-perf`), da `ce72e58`
 (= `origin/main` = il commit in produzione su Railway, deployment `0fc44153`, regione `sfo`).
-**Stato:** non pushato, non mergiato, non deployato. Nessuna modifica a produzione (regioni, variabili,
+**Codice verificato:** `248293d` (gate e misure di §4 e §9 legati a questo commit; il commit successivo cambia solo questo file). **Stato:** non pushato, non mergiato, non deployato. Nessuna modifica a produzione (regioni, variabili,
 webhook, migration). Produzione consultata solo in lettura e solo come metriche e configurazione aggregate.
 
 ---
@@ -12,10 +12,10 @@ webhook, migration). Produzione consultata solo in lettura e solo come metriche 
 | | |
 |---|---|
 | **Cosa cambia** | meno giri di rete **in sequenza** prima di ogni pagina (B2), elenchi di documenti, ordini e scorte filtrati e paginati nel DB (B4), impronta della home completa e più leggera (B7), pulizia dei ricevimenti fuori dal percorso bloccante (B5) |
-| **Con latenza vicina a quella di oggi** (150 ms simulati per richiesta Supabase) | il branch è più veloce in **tutti i 16 passi** misurati: tra −10 % e −49 % sul contenuto utilizzabile o sulla conferma del server (tabella §4); impronta della home −28 % |
-| **Con latenza bassa** (30 ms, modello della situazione dopo B1) | più veloce in 10 passi, pari in 1, **più lento in 4 di 134–171 ms**: caricamenti di documento completi (§5, regressione nota e spiegata) |
-| **Correttezza** | casi prima rotti ora funzionano: oltre ~200 documenti `/documents` andava in errore (414); home e Analytics con molti ordini mostravano «Fonte non disponibile» (414); documenti, ordini, scorte, Analytics e «atteso» troncavano a 1000 righe senza dirlo |
-| **Da fare prima del rilascio** | applicare la migration 096 (§9); decidere lo scheletro di pagina (§5) prima o insieme a B1 |
+| **Con latenza vicina a quella di oggi** (150 ms simulati per richiesta Supabase) | percorsi 1–4 rimisurati su `248293d` (13 passi): **più veloce in tutti**, da −3 % (menu → Magazzino dal magazzino) a −42 % (Analytics); percorsi 5 e 5b (3 passi, misura precedente su `9f7f4ad`/`ac3369d`): più veloci, −14…−24 % (tabelle §4); impronta della home −28 % (misura precedente) |
+| **Con latenza bassa** (30 ms, modello della situazione dopo B1) | percorsi 1–4 su `248293d`: più veloce in 9 passi, **più lento in 4**: invio della ricerca del magazzino +147, `/documents` +134, filtro +160 ms (caricamenti di documento completi, §5, regressione nota e spiegata) e `/orders` +73 ms (base molto variabile, §4); apertura del ricevimento +149 ms nella misura precedente |
+| **Correttezza** | casi prima rotti ora funzionano: oltre ~200 documenti `/documents` andava in errore (414); home e Analytics con molti ordini mostravano «Fonte non disponibile» (414); documenti, ordini, scorte, Analytics, riepilogo della giornata e «atteso» troncavano a 1000 righe senza dirlo (1001 ordini da €10 → «1000 ordini, €10.000»); omonimi su pagine diverse del magazzino senza fornitore |
+| **Da fare prima del rilascio** | applicare le migration 096 e 097, entrambe additive (§9; l'app funziona anche senza); decidere lo scheletro di pagina (§5) prima o insieme a B1 |
 
 Nessuna affermazione qui è «molto più veloce» senza la tabella che la sostiene. Tutti i numeri vengono da
 uno stack locale con latenza simulata: sono **confronti** tra due build sugli stessi dati, non previsioni dei
@@ -34,9 +34,18 @@ tempi di produzione (§3, §11).
 - **Dati:** solo sintetici. Seed e2e + livello M di `e2e/perf/volume.sql` (201 ingredienti, 302 ordini × 5
   righe, 150 documenti, fornitori `@example.test`). Livello L (2 201 ingredienti, 3 302 ordini, 3 300
   documenti) per i limiti di scala.
-- **Build misurate:** *work* a 0, 30 e 150 ms per i percorsi 1, 2, 4, 5 e 6 è la build di `9f7f4ad`; il
-  percorso 3 è rimisurato sulla build con `ac3369d` (limite dei fornitori), 5b sulla stessa. I commit
-  successivi non toccano il codice misurato (solo banco, documentazione, una variabile inutilizzata).
+- **Build misurate (ogni numero è legato al commit della build che l'ha prodotto):**
+
+  | percorsi | build *work* | dove |
+  |---|---|---|
+  | 1–3 a 0, 30 e 150 ms | `9d0cf6d` (per questi percorsi stesso codice di `248293d`) | §4, tabelle principali |
+  | 4 a 0, 30 e 150 ms | **`248293d`** (HEAD del codice) | §4, tabelle principali |
+  | 5, 5b, 6 | `9f7f4ad` (5, 6) e la build con `ac3369d` (5b) — **misure precedenti, non rimisurate**: non valgono come misure di HEAD | §4, sottosezioni marcate |
+
+  `8027459` (ordini e magazzino nel DB) e i commit successivi **toccano** il codice dei percorsi 1–4
+  (home: ordini aperti; magazzino; `/orders`; Analytics): per questo i percorsi 1–4 sono stati rimisurati
+  con lo stesso metodo, gli stessi dati (seed e2e + livello M con 150 documenti, ricaricati) e le stesse latenze. Le
+  versioni precedenti delle tabelle (build `9f7f4ad`) restano nella storia del file (`345ed20`).
 - **Percorsi** (`e2e/perf/flows.spec.ts`, Playwright, 10 giri per passo salvo dove indicato):
   1. prima apertura e ritorno alla home; 2. home → magazzino → ricerca → scheda; 3. documenti filtrati e
   dettaglio ordine; 4. Analytics iniziale e cambio periodo (il «dettaglio» chiesto dal mandato **non è
@@ -96,26 +105,47 @@ Tabelle complete in §4 (colonne *base*). Osservazioni:
 
 ## 4. Prima e dopo
 
-Tempi in ms, mediana [min–max], n=10. *Utilizzabile* salvo dove indicato.
-Fonte: `~/.bakeryos-perf/flows/{base,work}*-d{0,30,150}.json`.
+Tempi in ms, mediana [min–max], n=10. *Utilizzabile* salvo dove indicato. *base* = `ce72e58`.
+**Percorsi 1–4 rimisurati il 2026-12-05** con lo stesso metodo e le stesse latenze, sul seed e2e + livello M
+(201 ingredienti, 302 ordini, 150 documenti) ricaricato da zero, senza pasticcerie dei collaudi nel DB:
+- percorsi 1–3: *work* = build di `9d0cf6d`, corse 17:18–17:30 CET. Per questi percorsi è lo stesso codice
+  di `248293d`, che cambia solo la lettura limitata degli ordini recenti, chiamata solo da Analytics;
+- percorso 4: *work* = build di **`248293d`**, corse 17:32–17:36 CET, su un secondo caricamento identico dei dati.
+
+Fonte: `~/.bakeryos-perf/flows/{base,work}-b4r-d{0,30,150}.json` (1–3) e `{base,work}-b4r4-d*.json` (4).
+
+**Prima corsa scartata** (non nelle tabelle): con 300 documenti nel livello M ricaricato la base non apre
+`/documents` (il 414 noto, oltre ~200 documenti), il percorso 3 della base falliva; riportati i documenti a
+150 come nelle misure precedenti. **Corse a 150 ms rifatte**: un'altra sessione ha caricato la macchina
+fra le 17:13 e le 17:17 durante le prime corse a 150 ms.
+
+**Analytics più lenta dopo `7b9ad6e`, corretta in `248293d`:** con la build di `9d0cf6d` il percorso 4 di
+*work* a 150 ms era 1 074 / 1 061 / 1 374 ms (menu / 7 giorni / 30 giorni), circa un giro di rete più della
+build `9f7f4ad` (931 / 912 / 1 225): i 5 ordini recenti leggevano gli esiti dell'invio in sequenza dopo la
+vista. Ora in parallelo: 928 / 907 / 1 228.
 
 ### 150 ms per richiesta (≈ oggi)
 
 | Percorso · passo | base | work | Δ |
 |---|---:|---:|---:|
-| 1 home · apertura diretta /dashboard | 1358 [1306–1668] | 1221 [1197–1251] | -137 (-10 %) |
-| 1 home · menu → Magazzino | 1591 [1556–1647] | 1241 [1216–1274] | -350 (-22 %) |
-| 1 home · menu → Oggi (ritorno) | 1363 [1340–1365] | 1198 [1180–1214] | -165 (-12 %) |
-| 2 stock · menu → Magazzino | 1572 [1222–1614] | 1241 [1212–1329] | -331 (-21 %) |
-| 2 stock · invio ricerca | 1493 [1483–1528] | 1194 [1177–1211] | -299 (-20 %) |
-| 2 stock · apri scheda | 1663 [1644–1696] | 1380 [1325–1407] | -283 (-17 %) |
-| 3 docs · apri /documents | 1519 [1459–1593] | 1175 [1169–1190] | -344 (-23 %) |
-| 3 docs · filtro tipo=fattura | 1537 [1486–1557] | 1218 [1192–1232] | -319 (-21 %) |
-| 3 docs · apri /orders | 1869 [1518–1906] | 1186 [1172–1249] | -683 (-37 %) |
-| 3 docs · apri dettaglio ordine | 1864 [1799–1890] | 1593 [1552–1617] | -271 (-15 %) |
-| 4 analytics · menu → Analisi | 1843 [1384–1867] | 931 [904–947] | -912 (-49 %) |
-| 4 analytics · periodo → 7 giorni | 1377 [1358–1393] | 912 [880–928] | -465 (-34 %) |
-| 4 analytics · periodo → 30 giorni | 1845 [1827–1860] | 1225 [1207–1229] | -620 (-34 %) |
+| 1 home · apertura diretta /dashboard | 1372 [1335–1681] | 1196 [1173–1218] | -176 (-13 %) |
+| 1 home · menu → Magazzino | 1649 [1567–1661] | 1223 [1192–1242] | -426 (-26 %) |
+| 1 home · menu → Oggi (ritorno) | 1361 [1343–1365] | 1047 [1042–1077] | -314 (-23 %) |
+| 2 stock · menu → Magazzino | 1243 [1217–1588] | 1208 [1161–1214] | -35 (-3 %) |
+| 2 stock · invio ricerca | 1515 [1495–1530] | 1180 [1160–1197] | -335 (-22 %) |
+| 2 stock · apri scheda | 1668 [1645–1694] | 1376 [1357–1415] | -292 (-18 %) |
+| 3 docs · apri /documents | 1538 [1526–1560] | 1186 [1145–1200] | -352 (-23 %) |
+| 3 docs · filtro tipo=fattura | 1561 [1539–1583] | 1213 [1195–1250] | -348 (-22 %) |
+| 3 docs · apri /orders | 1597 [1578–1887] | 1189 [897–1202] | -408 (-26 %) |
+| 3 docs · apri dettaglio ordine | 1876 [1843–1897] | 1388 [1351–1412] | -488 (-26 %) |
+| 4 analytics · menu → Analisi | 1601 [1555–1887] | 928 [913–944] | -673 (-42 %) |
+| 4 analytics · periodo → 7 giorni | 1394 [1378–1397] | 907 [892–920] | -487 (-35 %) |
+| 4 analytics · periodo → 30 giorni | 1860 [1841–1878] | 1228 [1213–1230] | -632 (-34 %) |
+
+*Percorsi 5 e 5b — **misure precedenti** (build `9f7f4ad`, 5b con `ac3369d`), non rimisurate e non attribuibili a HEAD:*
+
+| Percorso · passo | base | work | Δ |
+|---|---:|---:|---:|
 | 5 receipt · apri ricevimento | 1539 [1528–1556] | 1177 [1158–1211] | -362 (-24 %) |
 | 5 receipt · salva riga all’uscita dal campo (conferma server) | 3257 [3220–3283] | 2802 [2799–2840] | -455 (-14 %) |
 | 5b confirm · conferma (esito server) | 1842 [1828–1857] | 1531 [1489–1539] | -311 (-17 %) |
@@ -124,19 +154,24 @@ Fonte: `~/.bakeryos-perf/flows/{base,work}*-d{0,30,150}.json`.
 
 | Percorso · passo | base | work | Δ |
 |---|---:|---:|---:|
-| 1 home · apertura diretta /dashboard | 656 [336–676] | 546 [526–567] | -110 (-17 %) |
-| 1 home · menu → Magazzino | 411 [380–511] | 410 [406–479] | -1 (0 %) |
-| 1 home · menu → Oggi (ritorno) | 397 [369–477] | 363 [345–379] | -34 (-9 %) |
-| 2 stock · menu → Magazzino | 498 [377–513] | 399 [389–402] | -99 (-20 %) |
-| 2 stock · invio ricerca | 411 [387–427] | 545 [529–570] | +134 (33 %) |
-| 2 stock · apri scheda | 458 [409–465] | 358 [335–363] | -100 (-22 %) |
-| 3 docs · apri /documents | 411 [380–448] | 564 [545–577] | +153 (37 %) |
-| 3 docs · filtro tipo=fattura | 422 [404–459] | 593 [587–609] | +171 (41 %) |
-| 3 docs · apri /orders | 720 [443–776] | 557 [517–561] | -163 (-23 %) |
-| 3 docs · apri dettaglio ordine | 504 [481–527] | 432 [408–470] | -72 (-14 %) |
-| 4 analytics · menu → Analisi | 487 [403–569] | 368 [358–373] | -119 (-24 %) |
-| 4 analytics · periodo → 7 giorni | 407 [357–412] | 293 [258–309] | -114 (-28 %) |
-| 4 analytics · periodo → 30 giorni | 512 [447–529] | 361 [331–363] | -151 (-29 %) |
+| 1 home · apertura diretta /dashboard | 632 [323–663] | 562 [525–585] | -70 (-11 %) |
+| 1 home · menu → Magazzino | 480 [389–510] | 409 [407–413] | -71 (-15 %) |
+| 1 home · menu → Oggi (ritorno) | 380 [363–381] | 362 [360–377] | -18 (-5 %) |
+| 2 stock · menu → Magazzino | 476 [386–615] | 408 [393–410] | -68 (-14 %) |
+| 2 stock · invio ricerca | 395 [364–420] | 542 [525–561] | +147 (+37 %) |
+| 2 stock · apri scheda | 425 [407–444] | 360 [342–374] | -65 (-15 %) |
+| 3 docs · apri /documents | 412 [401–422] | 546 [519–558] | +134 (+33 %) |
+| 3 docs · filtro tipo=fattura | 426 [401–449] | 586 [565–597] | +160 (+38 %) |
+| 3 docs · apri /orders | 465 [435–746] | 538 [257–571] | +73 (+16 %) |
+| 3 docs · apri dettaglio ordine | 514 [497–520] | 356 [339–402] | -158 (-31 %) |
+| 4 analytics · menu → Analisi | 483 [417–508] | 375 [365–380] | -108 (-22 %) |
+| 4 analytics · periodo → 7 giorni | 397 [376–412] | 290 [260–294] | -107 (-27 %) |
+| 4 analytics · periodo → 30 giorni | 512 [479–529] | 346 [325–363] | -166 (-32 %) |
+
+*Percorsi 5 e 5b — **misure precedenti** (build `9f7f4ad`, 5b con `ac3369d`), non rimisurate e non attribuibili a HEAD:*
+
+| Percorso · passo | base | work | Δ |
+|---|---:|---:|---:|
 | 5 receipt · apri ricevimento | 398 [371–415] | 547 [519–556] | +149 (37 %) |
 | 5 receipt · salva riga all’uscita dal campo (conferma server) | 837 [795–862] | 734 [713–747] | -103 (-12 %) |
 
@@ -146,24 +181,31 @@ Fonte: `~/.bakeryos-perf/flows/{base,work}*-d{0,30,150}.json`.
 
 | Percorso · passo | base | work | Δ |
 |---|---:|---:|---:|
-| 1 home · apertura diretta /dashboard | 118 [101–407] | 393 [99–415] | +275 (233 %) |
-| 1 home · menu → Magazzino | 411 [396–416] | 403 [398–413] | -8 (-2 %) |
-| 1 home · menu → Oggi (ritorno) | 362 [358–421] | 362 [357–381] | 0 (0 %) |
-| 2 stock · menu → Magazzino | 400 [393–425] | 412 [393–430] | +12 (3 %) |
-| 2 stock · invio ricerca | 94 [77–102] | 387 [87–407] | +293 (312 %) |
-| 2 stock · apri scheda | 104 [94–121] | 91 [76–110] | -13 (-12 %) |
-| 3 docs · apri /documents | 102 [88–416] | 379 [370–412] | +277 (272 %) |
-| 3 docs · filtro tipo=fattura | 154 [110–452] | 410 [402–414] | +256 (166 %) |
-| 3 docs · apri /orders | 168 [154–470] | 436 [141–456] | +268 (160 %) |
-| 3 docs · apri dettaglio ordine | 139 [119–155] | 128 [114–155] | -11 (-8 %) |
-| 4 analytics · menu → Analisi | 369 [358–379] | 371 [364–388] | +2 (1 %) |
-| 4 analytics · periodo → 7 giorni | 111 [90–137] | 120 [104–124] | +9 (8 %) |
-| 4 analytics · periodo → 30 giorni | 112 [96–113] | 112 [94–113] | 0 (0 %) |
+| 1 home · apertura diretta /dashboard | 89 [83–140] | 387 [93–405] | +298 (+335 %) |
+| 1 home · menu → Magazzino | 401 [395–431] | 408 [395–413] | +7 (+2 %) |
+| 1 home · menu → Oggi (ritorno) | 360 [353–365] | 360 [352–376] | 0 (0 %) |
+| 2 stock · menu → Magazzino | 396 [392–415] | 396 [393–398] | 0 (0 %) |
+| 2 stock · invio ricerca | 90 [74–103] | 389 [71–390] | +299 (+332 %) |
+| 2 stock · apri scheda | 97 [93–109] | 90 [74–111] | -7 (-7 %) |
+| 3 docs · apri /documents | 113 [85–441] | 365 [358–405] | +252 (+223 %) |
+| 3 docs · filtro tipo=fattura | 414 [114–451] | 411 [410–412] | -3 (-1 %) |
+| 3 docs · apri /orders | 160 [149–453] | 90 [89–388] | -70 (-44 %) |
+| 3 docs · apri dettaglio ordine | 128 [123–148] | 101 [95–118] | -27 (-21 %) |
+| 4 analytics · menu → Analisi | 368 [364–381] | 379 [364–387] | +11 (+3 %) |
+| 4 analytics · periodo → 7 giorni | 136 [104–136] | 116 [73–120] | -20 (-15 %) |
+| 4 analytics · periodo → 30 giorni | 113 [96–131] | 112 [96–113] | -1 (-1 %) |
+
+*Percorsi 5 e 5b — **misure precedenti** (build `9f7f4ad`, 5b con `ac3369d`), non rimisurate e non attribuibili a HEAD:*
+
+| Percorso · passo | base | work | Δ |
+|---|---:|---:|---:|
 | 5 receipt · apri ricevimento | 89 [82–113] | 92 [75–376] | +3 (3 %) |
 | 5 receipt · salva riga all’uscita dal campo (conferma server) | 111 [96–121] | 103 [86–121] | -8 (-7 %) |
 | 5b confirm · conferma (esito server) | 90 [71–100] | 101 [72–122] | +11 (12 %) |
 
-A 0 ms le differenze sono sotto i 15 ms tranne i caricamenti di documento completo (+256…+293 ms): è la soglia di React di §5, che qui pesa da sola.
+A 30 ms `/orders` della base varia molto fra le misure (720 ms nella misura precedente, 465 ora; minimo 435): il +73 ms va letto con quella varianza.
+
+A 0 ms le differenze dei percorsi 1–4 stanno entro ±30 ms tranne i caricamenti di documento completo (apertura diretta della home, invio della ricerca del magazzino, `/documents`: +252…+299 ms): è la soglia di React di §5, che qui pesa da sola. `/orders` a 0 ms è più veloce (−70 ms: una pagina da 50 invece di tutti gli ordini).
 
 ### Altra superficie: canale → home già aperta (percorso 6)
 
@@ -240,6 +282,11 @@ Commit sul branch (dal più vecchio), ognuno con test e messaggio che spiega il 
 | `a929427` | **B5** pulizia dei ricevimenti fuori dal percorso bloccante + migration 096 |
 | `9f7f4ad`, `ac3369d` | **B4** elenco documenti: filtri, ricerca, pagina e conteggi nel DB; ricerca per fornitore limitata |
 | `8027459` | **B4** elenco ordini e magazzino: stato, ricerca, pagina e conteggi nel DB; letture complete a pagine (Analytics, «atteso») |
+| `7b9ad6e` | **B4 (residui)** riepiloghi di Analytics e della giornata nel DB sull'intero insieme (migration 097); ordini aperti ed esiti dell'invio a pagine; conteggio assente = errore |
+| `ac44250` | **B4 (residui)** `/inventory`: fornitore sempre visibile (omonimi su pagine diverse) |
+| `547c2e1` | **B4 (residui)** collaudi repository→DB oltre le 1000 righe, `scale-check.mjs` con asserzioni |
+| `9d0cf6d` | e2e `86-telegram`: la riga del magazzino ha il fornitore fra nome e quantità |
+| `248293d` | **B4 (residui)** Analytics: ordini recenti ed esiti dell'invio in parallelo (toglie il giro in più introdotto da `7b9ad6e`) |
 | `3df20e2`, `d574599` | banco: percorsi 5, 5b, 6 e strumenti di controllo |
 | `b8042d1` | pulizia (avviso di lint introdotto dal branch) |
 
@@ -316,16 +363,71 @@ fonte manca la pagina lo dice (la home a livello L ora mostra gli ordini invece 
   Limite noto: la selezione delle bozze per l'invio in blocco vale per la pagina mostrata.
 - `/inventory`: conteggio delle righe mostrate in HEAD, «da fare» e «da verificare» lette tutte (a pagine),
   le scorte registrate a pagine da 50 nel DB (`?vista=tutti&pagina=N`), stessi stati di
-  `stockRowState` espressi come filtri (`lib/inventory-row-filters.ts`, legati da un test). Il fornitore
-  accanto ai nomi ripetuti si decide sulle righe mostrate, non su tutto il magazzino.
-- `/analytics` e gli altri lettori completi (`listInventoryStockFull`, `listOrders`, `listOpenOrderLines`
-  per l'«atteso», `listInventoryLevels`): letti a pagine con ordinamento stabile fino all'ultima. A livello
-  L le righe d'ordine aperte sono 8 253: l'«atteso» del magazzino era troncato anche lui.
-- **Verificato a livello L** (3 305 ordini, 2 213 ingredienti, 313 fornitori; `e2e/perf/scale-check.mjs`
-  contro il controllo SQL): «Tutti (3305)», bozze 550, in arrivo 1 653, ricevuti 551, annullati 551; 67
-  pagine, `pagina=999` → 67 (3301–3305); «Fornitore 1» 1 170 (SQL 1 170, percorso `in`), «fornitore» 3 300
-  (percorso `not.in`); magazzino «2213 ingredienti · 0 da fare · 4 da verificare», «Mostra tutte le 2209
-  scorte» in 45 pagine (gruppi: 4 + 2 209 + 0 = 2 213, come in SQL); Analytics «2213 ingredienti».
+  `stockRowState` espressi come filtri (`lib/inventory-row-filters.ts`, legati da un test unitario e da un
+  collaudo repository→DB che fallisce se una stringa di filtro cambia). Il fornitore si mostra **sempre**
+  quando l'anagrafica lo ha (`ac44250`): prima si mostrava solo per i nomi ripetuti fra le righe caricate,
+  e due omonimi divisi dal confine di pagina restavano indistinguibili. Il nome è unico per pasticceria e
+  sensibile alle maiuscole (`ingredient_products_name_org_key`): gli omonimi possibili sono varianti come
+  «Burro» / «burro».
+- `/analytics` e riepilogo della giornata (`7b9ad6e`): fino a `345ed20` `listOpenOrders` leggeva
+  `v_open_orders` e gli esiti dell'invio **senza pagine**: con 1001 ordini da €10 il riepilogo diceva
+  **1000 ordini e €10.000** (SQL: 1001 e €10.010; riprodotto sul codice di `345ed20`, vedi «Prove»).
+  Ora i riepiloghi sono **aggregati nel DB** sull'intero insieme (migration 097, due funzioni perché scorte
+  e ordini restino fonti indipendenti), con importi noti, ordini senza importo e scorte senza prezzo
+  tenuti distinti; gli elenchi che devono restituire tutto restano completi, a pagine.
+- Gli altri lettori completi (`listInventoryStockFull`, `listOrders`, `listOpenOrderLines` per l'«atteso»,
+  `listInventoryLevels`, `listOpenOrders` senza limite): letti a pagine con ordinamento stabile (chiave
+  univoca in coda) fino all'ultima. A livello L le righe d'ordine aperte sono 8 253: l'«atteso» del
+  magazzino era troncato anche lui.
+
+*Che tipo di lettura fa ogni superficie (dopo `547c2e1`):*
+
+| superficie | numeri | elenco |
+|---|---|---|
+| Analytics, «Come va» e dettaglio | **aggregati nel DB** (097): ordini aperti (conteggio, importi noti, senza importo, per stato); scorte (righe, senza prezzo, valore noto e positivo, da riordinare, per stato, primi 5 per valore) | ordini recenti: **lettura limitata** (5) + esiti con `in.(…)` di ≤ 5 id |
+| Riepilogo della giornata (dettaglio, contatore del canale) | ordini: aggregato 097; avvisi: due **conteggi esatti** su `v_low_stock_alerts` (stessa fonte di prima) | — |
+| Home (`read-today-focus`), dettaglio della giornata | — | ordini aperti: **lettura completa a pagine** (contratto «tutti» invariato), esiti a pagine per stato |
+| `/inventory` | conteggi esatti in HEAD | eccezioni e disattivate: **complete a pagine**; registrate: **pagina da 50 nel DB** |
+| `/orders`, `/documents` | conteggi esatti in HEAD | **pagina da 50 nel DB**, stato e ricerca prima della pagina |
+| «Atteso» del magazzino, coda attività, canale | — | **letture complete a pagine** |
+
+Senza la 097 (app rilasciata prima della migration) gli stessi aggregati si calcolano dalle letture
+complete a pagine (PGRST202): verificato sullo stack locale togliendo la 097 e ricaricando lo schema
+(stessi 20 collaudi verdi), poi riapplicandola.
+
+*Prove (rosse sul codice precedente, verdi ora):*
+- **Riproduzione su `345ed20`** (copia di lavoro temporanea, poi rimossa; stack locale, pasticceria
+  sintetica): 1001 bozze da €10 → SQL `1001`, `10010.00`; `getDashboardSummary` → `openOrdersCount` **1000**,
+  `openOrdersTotalValue` **10000**; `getOpenOrders` → 1000 righe.
+- **`legacy.itest.ts`** (solo API già esistenti, file identico sui due codici): su `345ed20` **7 rossi** —
+  1001 ordini (1000 invece di 1001), ordine senza importo (1000 invece di 1002), esiti dell'invio oltre
+  1000 (1000 invece di 1005), seconda pagina di `v_open_orders` o degli esiti in errore → l'app restituiva
+  i primi 1000 invece di un errore, conteggio di `/inventory` assente → 0 invece di un errore (più un
+  collaudo che chiamava una funzione nuova, poi spostato in `scale.itest.ts`). Verdi su HEAD.
+- **Spec `96-f0b2-omonimi`** con la pagina di `345ed20` (stessa build, solo quella pagina sostituita, stesso
+  selettore per il fornitore): rossa, il «burro» in cima alla pagina 2 non mostra «Caseificio Secondo».
+  Verde con `ac44250`.
+- **Stringhe di filtro di `/inventory`**: tre alterazioni (`lt.0`→`lte.0` nelle eccezioni,
+  `min_threshold.lte.0`→`lt.0` nelle registrate, `neq.0`→`gt.0` nelle mostrate) fanno fallire 1–2
+  collaudi repository→DB ciascuna; il test unitario esistente (`inventory-row-state-filters.test.ts`, che
+  confronta `stockBucket` e `stockRowState` in TS) resta e non vedrebbe queste alterazioni da solo.
+- **Senza la 097**: 20 collaudi repository→DB verdi sul percorso di riserva (PGRST202).
+- **Verificato a livello L, su `248293d`** — confronti con SQL sullo stesso DB:
+  - `e2e/perf/scale-check.mjs` (ora **asserisce** ed esce con 1 a ogni differenza; seed e2e + livello L di
+    `volume.sql`: 2 013 ingredienti, 3 010 ordini, 304 fornitori): `/orders` «Tutti (3010)», bozze 502, in
+    arrivo 1 506, ricevuti 501, annullati 501, 61 pagine, `pagina=999` → 61 (3001–3010), in arrivo
+    `pagina=999` → 31 (1501–1506), ricerca senza risultati → elenco vuoto e avviso; `/inventory` «2013
+    ingredienti · 0 da fare · 4 da verificare», «Mostra tutte le 2009 scorte», 41 pagine, `pagina=999` →
+    9 righe; Analytics «Ordini in corso 2008 · €158.691,50 totali» e «2013 ingredienti». Tutto = SQL.
+  - Collaudi repository→DB (`e2e/perf/run.sh itest`, 21): pasticceria sintetica a livello L (3 305 ordini
+    aperti con importi e senza, 2 213 ingredienti con prezzi mancanti, zero e positivi, saldi negativi,
+    attivi e disattivati): conteggi, importi noti, senza importo, stati, scorte, valore noto e positivo,
+    da riordinare, avvisi = SQL e = letture complete; `/inventory` tutte le pagine, l'ultima e oltre la fine
+    = gruppi di `stockRowState` sulle righe complete; `/orders` stato + ricerca prima della pagina =
+    SQL. Più 999/1000/1001, esiti oltre 1000, omonimi, viewer, altra pasticceria, pasticceria vuota
+    (zeri veri), guasti di lettura e di conteggio (errore, mai zero).
+  - Versione precedente (su `8027459`, livello L con 3 305 ordini e 2 213 ingredienti, controlli stampati e
+    confrontati a mano): nella storia del file (`345ed20`).
 
 **B5 — manutenzione dei ricevimenti fuori dal percorso bloccante.** L'indice dei ricevimenti attendeva,
 prima delle sue letture, l'annullamento dei gusci vuoti uno alla volta (2 + N giri, senza ricontrollo al
@@ -363,9 +465,17 @@ quelli di questo branch:
   Nessuna acquisizione o recupero duplicato.
 - `security/audit-2026-11` e `design/pillar-redesign`: le punte dei branch sono antenate di `ce72e58`
   (nessuna differenza da incrociare); lavoro non committato nei loro checkout non controllato.
-- **Numerazione migration:** l'ultima negli altri checkout è `095`; la `096` di questo branch non
-  collide oggi. Se un'altra sessione aggiunge una 096 prima del merge, rinumerare questa (file, riga in
-  `CHAIN`, `!exclude` del `_down`).
+- **Numerazione migration:** l'ultima negli altri checkout (file tracciati e non) è `095`; la `096` e la
+  `097` di questo branch non collidono oggi (ricontrollato su `248293d`). Se un'altra sessione aggiunge
+  una 096 o 097 prima del merge, rinumerare queste (file, righe in `CHAIN`, `!exclude` dei `_down`,
+  riga in `supabase/AGENTS.md`, commento in testa a `lib/database.generated.ts`).
+- **File in comune con `feat/telegram-production` (`dec9159`) dopo i residui B4:** nessuno fra quelli cambiati da Telegram; questo branch però cambia anche `e2e/tests/86-telegram.spec.ts` (`9d0cf6d`), una spec del canale da tenere all'integrazione
+  (il branch Telegram cambia 11 file: `modules/whatsapp/{engine,render,repository,site}.ts`, AGENTS e due
+  collaudi del canale, ADR 017, `scripts/telegram/rollback-reinject.mjs`, `PRODUCTION_ROLLOUT.md`).
+  Dipendenza **indiretta** da ricontrollare all'integrazione: il contatore del canale
+  (`modules/whatsapp/handlers/counter.ts`) usa `getDashboardSummary`, che ora legge gli ordini dalla 097
+  (o dalle letture complete senza la 097) e gli avvisi con due conteggi esatti; il collaudo
+  `07-errori-e-conteggi.itest.ts`, cambiato dal branch Telegram, va rigirato sul codice integrato.
 - **Commit in produzione:** il deployment attivo è `ce72e58`; il commit `44a8f5b` mostrato nella sorgente
   del servizio Railway è un antenato di `ce72e58` (rilascio del 2026-12-02) e non cambia il piano.
 
@@ -396,6 +506,11 @@ Nessuno di questi passi è stato eseguito da questa sessione.
    PostgREST: l'RPC risponde 404, l'indice ripiega sulla PATCH condizionata e il guscio vecchio viene
    annullato; riapplicata la 096, la stessa prova passa dall'RPC (200). L'ordine app/migration non è
    quindi critico; applicarla prima del deploy evita il percorso di riserva.
+   **Migration 097** (`097_reporting_overview.sql`): additiva (due funzioni SQL nuove, STABLE, SECURITY
+   INVOKER, `authenticated` sì e `anon` no; nessuna tabella, nessun dato). Stesso discorso: senza la 097
+   l'app calcola gli stessi aggregati dalle letture complete a pagine (PGRST202, verificato sullo stack
+   locale con il file `_down` e lo schema ricaricato). Applicarla prima del deploy evita le letture complete
+   su Analytics e sul riepilogo. Ordine consigliato: 096 e 097 (qualsiasi ordine fra loro), poi l'app.
 3. **Deploy** dell'app (Railway da `main`). Nessuna variabile nuova, nessun webhook cambiato.
 4. **Controlli dopo il deploy (24 h):** `http-response-time` di `/dashboard` e `/api/home/pulse` contro la
    baseline di §3; tasso di 5xx; log `[middleware] current_account_type failed` (deve restare raro);
@@ -403,9 +518,28 @@ Nessuno di questi passi è stato eseguito da questa sessione.
    canale di prova.
 5. **B1** (§6) solo dopo, con le sue misure; poi la decisione sullo scheletro di pagina (§5).
 
-Gate eseguiti sul branch: `npx tsc --noEmit -p .` ok; `npx vitest run` 119 file, 1 278 test ok;
-`npm run lint` 0 errori, 40 avvisi (gli stessi di prima del branch; l'unico introdotto è corretto in `b8042d1`); `scripts/db/local.sh` (container
-e porta propri) 47 suite SQL ok, 096 compresa; e2e completa sullo stack dedicato (`e2e/perf/run.sh local all`, build del branch): **181 superati, 4 saltati, 0 falliti**. Le spec 97, 98 e 99 (dettagli, guasti di Analytics, ricetta) accettano solo il container `supabase_db_bakeryos-e2e`: le ho abilitate sul mio stack con una sostituzione temporanea del nome, annullata dopo la corsa. I 4 saltati dipendono dal seed o dalla configurazione: A8 (organizzazione già attivata), E35 (nessun piano aperto nel seed), TP1 e TP2 (solo con Telegram in configurazione di produzione). Integrazione WhatsApp (`local.sh whatsapp`): 20 file, 447 test superati.
+**Gate sul codice finale, `248293d`** (2026-12-05, Node 22.22, stack locale dedicato):
+- `npx tsc --noEmit -p .` ok; `npx vitest run` **122 file, 1 421 test** ok; `npm run lint` 0 errori,
+  40 avvisi (gli stessi di prima del branch; nessuno nei file toccati dai residui B4 salvo
+  `UpdateOrderInput`, preesistente in `modules/ordering/repository.ts`).
+- Build di produzione (`next build`, copia pulita) dentro `e2e/perf/run.sh local all`: ok.
+- e2e completa (`e2e/perf/run.sh local all`, stack da zero, build di `248293d`): **182 superati, 4
+  saltati, 0 falliti**. Le spec 97, 98 e 99 accettano solo il container `supabase_db_bakeryos-e2e`: le ho
+  abilitate sul mio stack con una sostituzione temporanea del nome, annullata dopo la corsa. Saltati:
+  A8 (organizzazione già attivata nel seed), E35 (nessun piano aperto nel seed), TP1 e TP2 (solo con
+  Telegram in configurazione di produzione). Una corsa precedente (su `547c2e1`) aveva T3 di
+  `86-telegram` rosso: causa il fornitore ora visibile fra nome e quantità, espressione corretta in
+  `9d0cf6d` senza allentare i controlli.
+- Collaudi repository→DB (`e2e/perf/run.sh itest`): **21/21**. `scale-check.mjs` a livello L: tutte le
+  asserzioni superate.
+- Integrazione WhatsApp/Telegram (`local.sh whatsapp`, 20 file, 447 test): 447/447 in 3 corse su 5;
+  nelle altre 2 fallisce `16-ddt-colonne-completezza` («quantità illeggibile su una riga di 15»):
+  **instabile e preesistente**, il collaudo ordina le 15 righe del DDT solo per `created_at`, uguale per
+  le righe inserite insieme, e legge `lines[5]`. Non tocca codice di questo branch; da correggere nel
+  collaudo (ordinamento per posizione o id), non fatto qui.
+- SQL: `scripts/db/local.sh` (container e porta propri) su `547c2e1`: catena coerente, **48 suite SQL**
+  verdi compresa la 097. Nessun file SQL né tipo generato cambia fra `547c2e1` e `248293d`.
+- I gate precedenti (1 278 test, 47 suite, 181 e2e) erano di `936d7ff` e non valgono per HEAD.
 
 ## 10. Rollback
 
@@ -414,6 +548,8 @@ e porta propri) 47 suite SQL ok, 096 compresa; e2e completa sullo stack dedicato
 - **Migration 096:** di solito non serve toglierla. Se necessario:
   `supabase/migrations_v2/096_archive_stale_draft_receipts_down.sql` (rimuove solo la funzione; nessun dato
   da recuperare: i gusci annullati sarebbero stati annullati anche dal codice precedente).
+- **Migration 097:** di solito non serve toglierla (la versione precedente dell'app non la chiama). Se
+  necessario: `097_reporting_overview_down.sql` (rimuove le due funzioni; l'app ricade sulle letture complete).
 - **B1:** reimpostare la regione `sfo`.
 - Nessun cambiamento di schema dei dati, nessuna variabile, nessun webhook: il rollback non richiede
   passi di dati.
@@ -433,4 +569,13 @@ e porta propri) 47 suite SQL ok, 096 compresa; e2e completa sullo stack dedicato
   per l'«atteso»: 9 pagine con 8 253 righe aperte) non misurato.
 - **Scheletro di pagina e soglia di React** (§5): regressione nota a latenza bassa, decisione rimandata
   al titolare.
+- **Percorsi 5, 5b e 6 non rimisurati dopo `8027459`**: i loro numeri sono della build `9f7f4ad` / `ac3369d`
+  e non valgono come misure di HEAD (§2).
+- **Costo degli aggregati 097 a livello L** non misurato con il banco; i collaudi a livello L verificano i
+  numeri (contro SQL), non i tempi.
+- **Piano generico di PostgREST su `v_inventory_stock_full`** (osservato sullo stack locale, preesistente,
+  non toccato): con molte pasticcerie piccole e una grande la stima per pasticceria scende e il piano
+  generico delle query preparate sceglie un ciclo annidato sui fornitori che valuta la policy RLS riga per
+  riga (109 ms contro 3 ms del piano specifico, 1 527 righe). In produzione le pasticcerie sono poche;
+  non misurato lì.
 - **ADR 010:** nessun confine Suspense toccato; esito della riproduzione `b1-repro` sulla build del branch (con la patch ADR 010): B1 20/20 navigazioni lista → ricetta completate, B2 spec 90 ×5 43/43, come nella tabella dell'ADR. È la variante **non strumentata** (con la correzione), che secondo il README può passare anche per tempi favorevoli: conferma l'assenza di regressioni evidenti, non sostituisce la variante `instrument`.
