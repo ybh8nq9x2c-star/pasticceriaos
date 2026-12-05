@@ -101,6 +101,10 @@ describe('casi limite delle scorte: prezzi mancanti e zero, saldi negativi, atti
     const rows = await as(owner, () => reporting.getInventoryStockFull());
     const alerts = sql(`select alert_level from v_low_stock_alerts where organization_id = '${b.orgId}'`).split('\n').filter(Boolean);
     expect(stockOverviewFromRows(rows, alerts)).toEqual(overview);
+    // Riepilogo della giornata: avvisi da due conteggi esatti su v_low_stock_alerts (non dalla 097).
+    const summary = await as(owner, () => reporting.getDashboardSummary());
+    expect({ low: summary.lowStockCount, out: summary.outOfStockCount }).toEqual({ low: 1, out: 3 });
+    expect({ low: summary.lowStockCount, out: summary.outOfStockCount }).toEqual({ low: alerts.filter((a) => a !== 'out_of_stock').length, out: alerts.filter((a) => a === 'out_of_stock').length });
   });
 
   it('/inventory: sotto zero (anche disattivato) da verificare, disattivato a zero nascosto, registrati attivi e disattivati', async () => {

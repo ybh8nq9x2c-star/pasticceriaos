@@ -2,7 +2,7 @@
 
 **Data:** 2026-12-05 · **Branch:** `perf/fluidita` (worktree `pasticceriaos-web-perf`), da `ce72e58`
 (= `origin/main` = il commit in produzione su Railway, deployment `0fc44153`, regione `sfo`).
-**Codice verificato:** `248293d` (gate e misure di §4 e §9 legati a questo commit; il commit successivo cambia solo questo file). **Stato:** non pushato, non mergiato, non deployato. Nessuna modifica a produzione (regioni, variabili,
+**Codice verificato:** `248293d` (gate di §9 e misure del percorso 4 legati a questo commit, percorsi 1–3 alla build di `9d0cf6d` con lo stesso codice per quei percorsi). Dopo `248293d` cambiano solo un collaudo repository→DB (avvisi del riepilogo diversi da zero, verde con e senza la 097) e questo file. **Stato:** non pushato, non mergiato, non deployato. Nessuna modifica a produzione (regioni, variabili,
 webhook, migration). Produzione consultata solo in lettura e solo come metriche e configurazione aggregate.
 
 ---
@@ -12,8 +12,8 @@ webhook, migration). Produzione consultata solo in lettura e solo come metriche 
 | | |
 |---|---|
 | **Cosa cambia** | meno giri di rete **in sequenza** prima di ogni pagina (B2), elenchi di documenti, ordini e scorte filtrati e paginati nel DB (B4), impronta della home completa e più leggera (B7), pulizia dei ricevimenti fuori dal percorso bloccante (B5) |
-| **Con latenza vicina a quella di oggi** (150 ms simulati per richiesta Supabase) | percorsi 1–4 rimisurati su `248293d` (13 passi): **più veloce in tutti**, da −3 % (menu → Magazzino dal magazzino) a −42 % (Analytics); percorsi 5 e 5b (3 passi, misura precedente su `9f7f4ad`/`ac3369d`): più veloci, −14…−24 % (tabelle §4); impronta della home −28 % (misura precedente) |
-| **Con latenza bassa** (30 ms, modello della situazione dopo B1) | percorsi 1–4 su `248293d`: più veloce in 9 passi, **più lento in 4**: invio della ricerca del magazzino +147, `/documents` +134, filtro +160 ms (caricamenti di documento completi, §5, regressione nota e spiegata) e `/orders` +73 ms (base molto variabile, §4); apertura del ricevimento +149 ms nella misura precedente |
+| **Con latenza vicina a quella di oggi** (150 ms simulati per richiesta Supabase) | percorsi 1–4 rimisurati (13 passi; 4 su `248293d`, 1–3 su `9d0cf6d`, stesso codice per quei percorsi): **più veloce in tutti**, da −3 % (menu → Magazzino dal magazzino) a −42 % (Analytics); percorsi 5 e 5b (3 passi, misura precedente su `9f7f4ad`/`ac3369d`): più veloci, −14…−24 % (tabelle §4); impronta della home −28 % (misura precedente) |
+| **Con latenza bassa** (30 ms, modello della situazione dopo B1) | percorsi 1–4 rimisurati (come sopra): più veloce in 9 passi, **più lento in 4**: invio della ricerca del magazzino +147, `/documents` +134, filtro +160 ms (caricamenti di documento completi, §5, regressione nota e spiegata) e `/orders` +73 ms (base molto variabile, §4); apertura del ricevimento +149 ms nella misura precedente |
 | **Correttezza** | casi prima rotti ora funzionano: oltre ~200 documenti `/documents` andava in errore (414); home e Analytics con molti ordini mostravano «Fonte non disponibile» (414); documenti, ordini, scorte, Analytics, riepilogo della giornata e «atteso» troncavano a 1000 righe senza dirlo (1001 ordini da €10 → «1000 ordini, €10.000»); omonimi su pagine diverse del magazzino senza fornitore |
 | **Da fare prima del rilascio** | applicare le migration 096 e 097, entrambe additive (§9; l'app funziona anche senza); decidere lo scheletro di pagina (§5) prima o insieme a B1 |
 
@@ -209,6 +209,8 @@ A 0 ms le differenze dei percorsi 1–4 stanno entro ±30 ms tranne i caricament
 
 ### Altra superficie: canale → home già aperta (percorso 6)
 
+*Misura precedente (build `9f7f4ad`), non rimisurata dopo `8027459`: non vale come misura di HEAD.*
+
 La home aperta chiede l'impronta della giornata ogni 8 s (`HomeLive`, invariato) e rilegge i componenti
 server solo se è cambiata. Il tempo da una scrittura alla home aggiornata è quindi
 **attesa del giro di polling (0–8 s, uniforme) + durata dell'impronta + rilettura della pagina**.
@@ -234,10 +236,13 @@ ogni home aperta; non ci sono misure che lo giustifichino (§8).
 ## 5. Regressione nota: lo scheletro di pagina e la soglia di 300 ms di React
 
 **Cosa:** con latenza bassa (0–30 ms) i caricamenti di **documento completo** sono più lenti nel branch:
-a 30 ms ricerca del magazzino +134 ms, `/documents` +154 ms, filtro per tipo +171 ms, apertura del
-ricevimento +149 ms. A 150 ms lo stesso effetto c'è ma è coperto dal guadagno (ogni passo resta più veloce).
+a 30 ms (rimisura su `9d0cf6d`, §4) ricerca del magazzino +147 ms, `/documents` +134 ms, filtro per tipo
++160 ms; apertura del ricevimento +149 ms (misura precedente su `9f7f4ad`). Anche `/orders` a 30 ms (+73 ms)
+va letto qui: i tempi di *work* sono bimodali (257–571 ms), cioè in alcuni giri il contenuto arriva prima
+della pittura dello scheletro e la soglia non scatta, negli altri sì; la base varia a sua volta (435–746).
+A 150 ms lo stesso effetto c'è ma è coperto dal guadagno (ogni passo resta più veloce).
 
-**Perché (misurato con `reveal.mjs`, 30 ms, tempi dall'inizio della navigazione, mediana di 6):**
+**Perché (misurato con `reveal.mjs` sulla build `9f7f4ad`, misura precedente; 30 ms, tempi dall'inizio della navigazione, mediana di 6):**
 
 | pagina | base: scheletro / contenuto arrivato / visibile | work: scheletro / arrivato / visibile |
 |---|---|---|
@@ -267,7 +272,7 @@ le pagine di dettaglio inesistenti rispondono 200 con «404» a schermo (fuori d
 confine Suspense di `(main)`, che è parte della diagnosi dell'ADR 010 (navigazioni che non si completano).
 Va deciso e verificato a parte (ADR, `scripts/e2e/b1-repro`, suite completa), non in coda a questa sessione. Sulla build del branch, senza toccare lo scheletro, la riproduzione dell'ADR 010 resta verde (B1 20/20, B2 43/43).
 **Va deciso prima o insieme a B1**: più la latenza scende, più la soglia di 300 ms pesa. Anche così, nel
-regime di oggi i quattro passi restano molto più veloci (per esempio `/documents` 1 519 → 1 177 ms a 150 ms).
+regime di oggi i passi restano molto più veloci (per esempio `/documents` 1 538 → 1 186 ms a 150 ms, §4).
 
 ## 6. Interventi (B1–B8)
 
@@ -320,11 +325,14 @@ una lettura (embed sulla FK, RLS invariata); nelle Server Action e nei route han
 deduplica, prima `getUser` veniva ripetuto in sequenza. `requireWorkspace`: sessione e tipo di account in
 parallelo, nessun dato mostrato prima di entrambi. Stato del canale: Telegram e WhatsApp insieme.
 **Nessuna cache globale, nessun header di fiducia**: tutto resta per richiesta; ogni esito negativo
-resta un rifiuto (9 test in `modules/identity/__tests__/session.test.ts`). Effetto: TTFB a 150 ms
-1,31–1,53 s → 0,83–0,86 s sulle sei pagine sondate (n=7). Il **numero** di richieste per percorso cambia poco (tabella sotto): cambia la **profondità** della catena.
+resta un rifiuto (9 test in `modules/identity/__tests__/session.test.ts`). Effetto (build `9f7f4ad`,
+misura precedente): TTFB a 150 ms 1,31–1,53 s → 0,83–0,86 s sulle sei pagine sondate (n=7). Il **numero** di richieste per percorso cambia poco (tabella sotto): cambia la **profondità** della catena.
 
 *Richieste Supabase e byte per giro di percorso, 30 ms (Auth / REST / RPC, media su 10 giri, prefetch dei
-link compresi; finestra dal primo passo del percorso al primo del successivo):*
+link compresi; finestra dal primo passo del percorso al primo del successivo). **Build `9f7f4ad`, misura
+precedente, non riconteggiata**: dopo `7b9ad6e` Analytics fa due RPC (097) e una lettura limitata a 5 ordini
+più i loro esiti al posto delle letture complete di scorte e ordini aperti; il registro del proxy delle
+rimisure non è stato conservato, quindi la colonna work non vale per HEAD:*
 
 | percorso | base | work |
 |---|---|---|
@@ -338,7 +346,7 @@ I byte sono dominati dalle risposte REST (catalogo, ordini con righe); nel perco
 documenti scarica solo la pagina mostrata.
 
 **B3 — rendering progressivo.** Nessun confine Suspense nuovo. Effetto collaterale di B2: lo scheletro
-esistente arriva prima (a 150 ms la ricerca del magazzino dà un riscontro visivo a 872 ms invece di 1 490),
+esistente arriva prima (build `9f7f4ad`: a 150 ms la ricerca del magazzino dà un riscontro visivo a 872 ms invece di 1 490),
 con il costo della soglia di 300 ms descritto in §5. Nessuno stato vuoto falso introdotto: dove una
 fonte manca la pagina lo dice (la home a livello L ora mostra gli ordini invece di «Fonte non disponibile»).
 
