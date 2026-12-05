@@ -1555,6 +1555,8 @@ Controlli di mutazione (2026-12-05, stack locale isolato): una garanzia tolta al
 | durata della presa (un secondo tentativo prende l'evento tenuto) | 1: «riconsegna durante la lettura» |
 | riscontro solo al primo tentativo | 4 |
 | tetto di un solo nuovo invio, nei suoi due livelli (presa del nuovo invio e lista del recupero) | 1: «nuovo invio che non parte nemmeno lui». Togliendo un livello solo il collaudo passa: l'altro basta |
+| testo e pulsanti: presa in carico nel ramo «fermo» (collaudi 19 e 11) | 1: «testo con proposta, processo interrotto prima di chiudere» (19). Prima di quel caso nessun collaudo se ne accorgeva |
+| testo e pulsanti: controllo della ripresa nel ramo «fermo» (collaudi 19 e 11) | 1: lo stesso caso |
 
 Prova sull'app vera (`local.sh app`: copia pulita, `next build`, `next start`; stack locale isolato, finti Telegram
 e OpenCode, 2026-12-05):
@@ -1563,7 +1565,12 @@ e OpenCode, 2026-12-05):
 - configurazione di produzione: all'avvio una riga `[telegram] recupero dei media acquisiti attivo`, nessuna nella
   build; e2e `89-telegram-produzione` 5/5; sonda con lettura AI tenuta 8 s: 200 in 111 ms, riscontro dopo 0,15 s,
   risposta dopo 8,3 s; la stessa foto riconsegnata durante la lettura → 200 in 42 ms, una sola lettura e un solo
-  download; riconsegnata dopo la conclusione → 200 in 29 ms, nessun messaggio in più.
+  download; riconsegnata dopo la conclusione → 200 in 29 ms, nessun messaggio in più;
+- riavvio, configurazione di produzione: foto con la lettura AI che non risponde (200 in 95 ms, riscontro), `kill -9`
+  del server a metà lettura (evento `received` con la presa), presa retrodatata di 6 minuti, `next start` di nuovo
+  e **nessun traffico**: il timer di avvio scrive `[telegram] recupero { resumed: 1, … }`, arriva una sola risposta,
+  nessun secondo riscontro; evento `done` e consegnato, una sola proposta (la domanda sulla foto, `question`), 0
+  movimenti.
 
 **Rilascio (solo con il GO del titolare: il push su `main` distribuisce).**
 1. Nessuna migration, nessuna variabile nuova, **nessun cambio del webhook** (stesso URL, segreto e `allowed_updates`).
@@ -1593,6 +1600,9 @@ select count(*) filter (where status = 'received')                as in_lavorazi
 from whatsapp_events
 where wamid like 'telegram:%' and link_id is not null and created_at > now() - interval '120 minutes';
 ```
+
+Query provata il 2026-12-05 in sola lettura sulla produzione (codice `da828e4`): `in_lavorazione` 0,
+`risposta_non_partita` 0, `media_acquisiti` 0; in tutto un solo evento Telegram di chat collegate (la foto delle 10:13).
 
 Alternativa con migration (decisione del titolare, non necessaria oggi): colonne dedicate per la presa e i tentativi
 al posto di `processed_at` e del jsonb, e un indice unico parziale sulle proposte aperte per (`link_id`,

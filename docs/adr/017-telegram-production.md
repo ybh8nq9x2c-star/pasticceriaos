@@ -121,10 +121,21 @@ il loro ramo «fermo» ora prende in carico l'evento e fa lo stesso controllo de
 
 **Limiti.**
 - Una lettura interrotta da un riavvio riparte dopo 60 s (mai presa) o allo scadere della presa (5 minuti).
-- Se un tentativo restasse vivo oltre la presa (oggi non succede: download 30 s, OpenCode 90 s) la lettura AI
-  potrebbe essere chiamata due volte; risponde uno solo.
+- Se un tentativo restasse vivo oltre la presa la lettura AI potrebbe essere chiamata due volte; risponde uno
+  solo. Con i timeout di oggi non succede: una sola lettura AI per messaggio, nessun nuovo tentativo, e prima della
+  chiusura al più riscontro 7 s + `getFile` 7 s + download 30 s + OpenCode 90 s più il database, contro 5 minuti
+  di presa. Fa eccezione un database che non risponde (il client non ha un timeout proprio).
 - Un solo nuovo invio automatico; se non parte nemmeno quello, la risposta resta salvata e la proposta resta
   confermabile dal sito («Da confermare»).
+- Un media chiuso come `failed` (errore tecnico) o dal recupero dopo 30 minuti riceve un avviso; **se quell'avviso
+  non parte, nessuno lo rimanda**: la persona ha visto «ti rispondo qui tra poco» e poi nulla. Prima la riconsegna
+  di Telegram su 503 copriva questo caso; ora il 200 è già partito. Il nuovo invio del recupero riguarda solo le
+  risposte `done`. Possibile seguito: estenderlo agli avvisi salvati.
+- Testo e pulsanti: la ripresa dopo due minuti prende in carico l'evento (due riconsegne insieme non rielaborano
+  due volte), ma il tentativo originale non è recintato: se fosse ancora vivo dopo due minuti potrebbe chiudere e
+  rispondere anche lui. Un testo non usa la lettura AI e si elabora in pochi secondi.
+- `instrumentation.ts` gira all'avvio per tutto il sito: un errore del recupero viene scritto nei log e non ferma
+  il server (il recupero resta attivo dopo ogni richiesta del webhook).
 - Passaggio dal codice di prima: le sue proposte non hanno `origin_event_id`; si distribuisce senza eventi in
   lavorazione (runbook §34.4).
 - Presa e dati di ripresa stanno in colonne esistenti (`processed_at`, jsonb): nessuna migration. Colonne

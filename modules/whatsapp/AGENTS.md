@@ -103,7 +103,7 @@
 | `render.ts` | Testi e pulsanti (`p:<proposta>:<revisione>:<verbo>`) |
 | `app/api/webhooks/whatsapp/route.ts` | Ingresso HTTP |
 | `telegram.ts`, `telegram-updates.ts`, `app/api/webhooks/telegram/route.ts` | Telegram: **produzione** (ADR 017) o **banco di prova** locale dello stesso motore (vedi sotto). `telegram-updates.ts` ha anche l'acquisizione dei media e il recupero (`sweepTelegram`) |
-| `telegram-recovery.ts`, `instrumentation.ts` (radice) | Recupero dei media acquisiti all'avvio del server e ogni minuto: solo runtime Node, solo con Telegram in produzione, mai durante `next build` |
+| `telegram-recovery.ts`, `instrumentation.ts` (radice) | Recupero dei media acquisiti all'avvio del server e ogni minuto: solo runtime Node, solo con Telegram in produzione, mai durante `next build`. In `instrumentation.ts` l'import resta dentro `if (process.env.NEXT_RUNTIME === 'nodejs') { … }`: con un ritorno anticipato finisce nel bundle edge e la build fallisce |
 
 ## Vendite: si leggono, non si dettano (ADR 015 · R2)
 
