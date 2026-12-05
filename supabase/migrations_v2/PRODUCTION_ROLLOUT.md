@@ -1893,3 +1893,65 @@ Limiti della prova:
 - Il redeploy di Railway (i due deploy convivono per qualche istante) non è riprodotto: in locale i processi si
   fermano con `kill -9` e si verifica che la porta sia libera.
 - Lo strumento ha girato solo contro il codice di prima in locale, mai contro la produzione.
+
+## 35. Rilascio integrato Telegram (ADR 017, `dec9159`) + prestazioni (`perf/fluidita`, migration 096 e 097)
+
+> **STATO: IN CORSO** (incarico del titolare del 2026-12-05: integrazione, migration additive, push e deploy).
+> Esito in §35.4.
+
+Contenuto: gli 8 commit Telegram sopra `ce72e58` (recinto del tentativo originale di testo e pulsanti, testi
+«nessuna operazione», piano di ritorno §34.6 e strumento) e il ramo prestazioni (B2–B8 di
+`PERFORMANCE_REVIEW.md`, migration 096 e 097). Nessuna variabile nuova, nessun cambio del webhook, nessuna
+modifica di regione o piano. Base: `origin/main` = `ce72e58`, distribuito come deploy `0fc44153`.
+
+### 35.1 Migration 096 e 097 — compatibilità, pre-check, backup
+
+- **096 `archive_stale_draft_receipts`**: una funzione nuova, SECURITY INVOKER, `authenticated` sì e `anon` no.
+  L'applicazione non scrive dati; la funzione scrive (annulla gusci di ricevimento) **solo quando l'app la chiama**.
+  **Mai chiamarla in produzione come prova.**
+- **097 `reporting_overview`**: due funzioni nuove, STABLE, SECURITY INVOKER, sola lettura; `authenticated` sì e
+  `anon` no. Nessuna tabella, nessun dato.
+- **Compatibilità con il codice live (`ce72e58`)**: quel codice non le chiama; nessun oggetto esistente cambia.
+  Il codice nuovo funziona anche senza (PGRST202/404 → percorso di riserva, verificato dalla sessione prestazioni),
+  quindi l'ordine non è critico: si applicano **prima** del push per evitare il percorso di riserva.
+- **Pre-check (sola lettura)**: nessuna delle tre funzioni presente; colonne `purchase_receipts`
+  (`last_line_id`, `source_document_id`, `status`, `created_at`, `updated_at`, `organization_id`) e
+  `purchase_receipt_lines.receipt_id`; viste `v_inventory_stock_full`, `v_open_orders`, `v_low_stock_alerts` con
+  le colonne usate; `current_organization_id()` presente.
+- **Backup**: come per la 095 (§33), migration di sole funzioni nuove, senza modifiche a tabelle o dati. Il
+  ritorno è `096_…_down.sql` / `097_…_down.sql` (tolgono solo le funzioni, nessun dato perso) e non richiede PITR.
+  Si annota comunque il timestamp UTC subito prima della prima `apply_migration`. Lo stato del PITR non è
+  leggibile dagli strumenti usati per il rilascio: se fosse richiesto un ripristino di dati, va confermato dal
+  titolare nella console Supabase.
+- **Post-check**: `prosecdef = false` per le tre funzioni; `has_function_privilege` vero per `authenticated` e
+  `service_role`, falso per `anon`; riga in `supabase_migrations` con il nome del file.
+
+### 35.2 Sequenza
+
+1. Gate sul risultato integrato (§35.4) e `git status` pulito.
+2. Prima del push, sola lettura: `git ls-remote origin refs/heads/main` = `ce72e58`; query di §34.4
+   (`in_lavorazione = 0`, `risposta_non_partita = 0`); proposte aperte senza `origin_event_id`; `getWebhookInfo`
+   pending 0.
+3. Timestamp UTC, poi `apply_migration` 096 e 097 (nome del file), post-check di §35.1.
+4. Push con refspec esplicito e solo in avanti: `git push origin <ramo d'integrazione>:refs/heads/main`.
+5. Deploy Railway fino a SUCCESS; commit del deploy = commit atteso.
+6. Verifiche live: riga `ADR 010 … presente` nel log di build, riga `[telegram] recupero dei media acquisiti
+   attivo` all'avvio, nessun errore nuovo nei log, `/login` 200, route protette con redirect, webhook Telegram con
+   segreto sbagliato 403 e senza corpo valido nessuna elaborazione, query di §34.4 di nuovo, `getWebhookInfo`
+   pending 0 senza errori recenti.
+
+### 35.3 Rollback
+
+- **App**: ridistribuire il deploy `0fc44153` (codice `ce72e58`). Diversamente da §34.6 (ritorno a `da828e4`, che
+  non ha il recupero), `ce72e58` ha già l'acquisizione e il recupero con lo stesso formato degli eventi:
+  `claimEvent` e `transcript.acquired` sono invariati fra i due codici (verificato sul diff, non con una prova
+  eseguita). Un testo che il codice nuovo ha inserito già preso in carico (`processed_at`) e non concluso è ripreso
+  da `ce72e58` alla riconsegna dopo due minuti, come ripresa (`retake`, con il controllo delle proposte del tentativo
+  interrotto). Un media acquisito e non concluso lo riprende il recupero di `ce72e58`. Basta quindi un redeploy;
+  la query di §34.4 si ripete dopo il ritorno. Se si dovesse tornare più indietro (a `da828e4`), vale §34.6.
+- **Migration**: di norma restano (il codice `ce72e58` le ignora). Solo se necessario: `097_…_down.sql`, poi
+  `096_…_down.sql`.
+
+### 35.4 Esito
+
+(da compilare a rilascio concluso)
