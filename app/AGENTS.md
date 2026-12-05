@@ -61,9 +61,11 @@ workspace bypassando i guard.
   non si mostra né si somma mai; la riga dice quale prezzo manca e porta a `/recipes/[id]/costo?da=oggi`. Subtotale
   «di N ricette su M»; totale del piano solo con tutte le righe valorizzate. Un andamento («aumentato di …») si
   mostra solo con storico confrontabile (`modules/reporting/cost-trend.ts`), con periodo e motivo.
-- **Canale**: `ChannelChip` mostra ciò che è vero in questo ambiente (`modules/whatsapp/access.ts`): banco di prova
-  Telegram collegato («Chat di prova: Telegram»), «Collega la chat di prova» (banco attivo, WhatsApp non configurato,
-  stato del collegamento **letto**), WhatsApp collegato, «Collega WhatsApp» (ogni membro, ADR 015), oppure nulla.
+- **Canale**: `ChannelChip` mostra ciò che è vero in questo ambiente (`modules/whatsapp/access.ts`): Telegram in
+  produzione collegato («Scrivi su Telegram», link `t.me` del bot) o da collegare («Collega Telegram», WhatsApp non
+  configurato, stato **letto**) — ADR 017; banco di prova Telegram collegato («Chat di prova: Telegram»), «Collega la
+  chat di prova» (banco attivo, WhatsApp non configurato, stato del collegamento **letto**), WhatsApp collegato,
+  «Collega WhatsApp» (ogni membro, ADR 015), oppure nulla.
   Stesse parole (`channelCopy`) nella home (`variant="chip"`), nel piede della sidebar e nel menu «Altro» del telefono
   (`variant="nav"`, letto dal layout `(main)` dentro l'`allSettled` del chrome; mai su fornitore e portale). Se la
   lettura fallisce non si mostra nulla. Non è mai un requisito della home.

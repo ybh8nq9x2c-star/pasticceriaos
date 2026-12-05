@@ -1425,3 +1425,63 @@ e `audit_logs` sono la traccia di chi ha fatto entrare chi.
   toccata.
 - *Non fatto:* nessuna variabile d'ambiente cambiata; canale WhatsApp e regime POS restano come prima. La
   prova dal sito («Persone e accessi» con l'account del titolare) resta da fare a mano dopo il deploy.
+
+## 34. Telegram in produzione — trasferimento del bot attuale sul dominio pubblico (ADR 017)
+
+> **Nessuna migration.** Bastano la 095 (già applicata) e l'app con `readTelegramChannel`. Il passaggio cambia
+> solo variabili di Railway e il webhook del bot. Nessun valore segreto va scritto qui, nei log o nei commit.
+
+**Prerequisiti.** App con ADR 017 distribuita e verde; il bot attuale (token in `.env.telegram` del banco,
+mai stampato); dominio pubblico `https://pasticceriaos-production-caa23b3d.up.railway.app` (Railway, servizio
+`pasticceriaos`, ambiente `production`). Variabili richieste dalla produzione — **solo i nomi**:
+
+| Variabile | Da dove | Note |
+|---|---|---|
+| `TELEGRAM_CHANNEL` | `production` | il flag esplicito; qualunque altro valore = configurazione incompleta |
+| `TELEGRAM_BOT_TOKEN` | `.env.telegram` del banco | copiato per sostituzione di shell, mai a video |
+| `TELEGRAM_WEBHOOK_SECRET` | generato (`openssl rand -hex 32`) | 32–256 caratteri `A-Za-z0-9_-`; lo stesso va in `setWebhook` |
+| `TELEGRAM_BOT_USERNAME` | `getMe` → `username` | nome pubblico, mostrato in Impostazioni con il link `t.me` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API | **la imposta il titolare** |
+| `SUPABASE_JWT_SECRET` | Supabase → Project Settings → JWT Keys → *Legacy JWT secret* | **la imposta il titolare**; HS256 |
+| `OPENCODE_BASE_URL`, `OPENCODE_API_KEY` (facoltative) | `.env.telegram` del banco | vocali e foto; senza, il canale va a testo e lo dice |
+
+Mai su Railway: `TELEGRAM_TEST_ENGINE`, `TELEGRAM_API_URL`, `TELEGRAM_PILOT_*` (con il flag di produzione
+presente il pilota comunque non parte). `NEXT_PUBLIC_APP_URL` non serve (i messaggi indicano il percorso a parole).
+
+**Sequenza (un solo ricevitore alla volta).**
+1. Push del codice con il flag **assente**: Impostazioni → Telegram dice «non ancora attivo»; la route risponde 503.
+2. Impostare in **una** chiamata le variabili della tabella (il titolare prima le due chiavi Supabase). Attendere
+   il deploy verde. Impostazioni → Telegram (da titolare) non deve mostrare «configurazione incompleta».
+3. Rollback pronto prima di toccare il bot: comando `deleteWebhook` e comando di riavvio del poller già scritti.
+4. Fermare **solo** il processo che riceve gli aggiornamenti sul computer del titolare (`poll.mjs run`, per PID).
+   Mai `bench.sh down` (azzera lo stack del banco), nessun comando che azzera database, volumi o credenziali.
+5. `getWebhookInfo` → annotare `pending_update_count`. **Non** cancellarli: con il webhook arrivano in produzione
+   e vengono da chat non collegate in produzione (0 collegamenti Telegram), quindi ricevono solo le istruzioni;
+   vecchi pulsanti di conferma del banco rispondono al tap e non scrivono nulla (provato in
+   `19-telegram-produzione.itest.ts`).
+6. `setWebhook` con `url=<dominio>/api/webhooks/telegram`, `secret_token`, `allowed_updates=["message",
+   "callback_query"]`, `max_connections` di default, **senza** `drop_pending_updates`.
+7. Verifiche: `getWebhookInfo` (url giusto, `has_custom_certificate=false`, nessun `last_error_message` dopo il
+   primo aggiornamento, `pending_update_count` che scende); `POST` senza segreto e con segreto sbagliato → 403;
+   log di Railway senza `configurazione incompleta`. Mai forgiare una richiesta con il segreto vero contro la
+   produzione.
+
+**Collaudo del titolare (dal sito pubblico, non dal banco).** Accedere con il proprio account → Impostazioni →
+Telegram → «Collega la mia chat Telegram» → aprire la chat privata con il bot indicato (link `t.me`) → scrivere
+`COLLEGA xxxx xxxx` entro 10 minuti → «Collegamento riuscito» → chiedere una lettura dei propri dati («quanto
+burro abbiamo?»). Le scritture reali restano soggette al riepilogo e al tap di conferma. I dipendenti fanno lo
+stesso con il proprio account.
+
+**Rollback.**
+- Fermare la produzione: `deleteWebhook` (senza `drop_pending_updates`) e/o togliere `TELEGRAM_CHANNEL` da Railway
+  (la route risponde 503 e non elabora; Impostazioni torna a «non attivo»).
+- Tornare al banco locale con lo stesso bot: solo dopo `deleteWebhook`, riavviare il poller come in
+  `scripts/telegram/bench.sh` (`poll.mjs` rifiuta di partire se trova un webhook). Mai due ricevitori insieme.
+- App: rollback del deploy su Railway al precedente (`4040dd9`), che risponde 503 a Telegram senza config.
+
+**Collaudi locali da qui in poi.** Il bot attuale è della produzione: il banco locale usa un **altro bot**
+(BotFather → `/newbot`, token in `.env.telegram`). La configurazione di produzione si prova in locale con
+`19-telegram-produzione.itest.ts` (route vera, finto Telegram) e con la spec `89-telegram-produzione.spec.ts`,
+che gira solo con l'app avviata in configurazione di produzione: nel file d'ambiente dello stack togliere
+`TELEGRAM_TEST_ENGINE`, aggiungere `TELEGRAM_CHANNEL=production` e `TELEGRAM_BOT_USERNAME=<nome>Bot`, portare
+`TELEGRAM_WEBHOOK_SECRET` ad almeno 32 caratteri, poi `local.sh app` e `local.sh test 89-telegram-produzione.spec.ts`.

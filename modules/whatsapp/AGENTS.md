@@ -86,7 +86,7 @@
 | `meta.ts` | Cloud API: challenge, firma sui byte, payload in ingresso, messaggi in uscita, download dei media. Puro tranne `createTransport` |
 | `mimo.ts` | Prompt (`MIMO_PROMPT`), richiesta, validazione dell'uscita, esiti distinti (leggibile, parziale, vuoto, troncato, tecnico) |
 | `session.ts` + `lib/supabase/channel-context.ts` | JWT del canale e client nel contesto asincrono (`runAsMember`: l'identità è quella del mittente) |
-| `link.ts`, `actions.ts`, `components/settings/ChannelLinkCard.tsx` | Collegamento del **proprio** numero (o della propria chat Telegram di prova) **dal sito**: `startLink(channel)`, `claimLink`, `revokeLink(channel)` sulle RPC `channel_link_*` |
+| `link.ts`, `actions.ts`, `components/settings/ChannelLinkCard.tsx` | Collegamento del **proprio** numero (o della propria chat Telegram) **dal sito**: `startLink(channel)`, `claimLink`, `revokeLink(channel)` sulle RPC `channel_link_*` |
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
 | `interpret.ts`, `frames.ts` | Dal testo all'intenzione (a regole); `Frame` = proposta ancora correggibile |
 | `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo; zona di un taglio (`assessSource`), copertura (`sourceCoverage`), riepilogo operativo (`documentSummary`), estratto dichiarato (`excerpt`). Le tabelle a colonne le legge `modules/goods-receipts/ddt-table.ts` |
@@ -100,7 +100,7 @@
 | `repository.ts` | Tabelle del canale (service role): collegamenti, eventi, proposte, misure |
 | `render.ts` | Testi e pulsanti (`p:<proposta>:<revisione>:<verbo>`) |
 | `app/api/webhooks/whatsapp/route.ts` | Ingresso HTTP |
-| `telegram.ts`, `telegram-bench.ts`, `app/api/webhooks/telegram/route.ts` | Telegram come **banco di prova** dello stesso motore (vedi sotto) |
+| `telegram.ts`, `telegram-updates.ts`, `app/api/webhooks/telegram/route.ts` | Telegram: **produzione** (ADR 017) o **banco di prova** locale dello stesso motore (vedi sotto) |
 
 ## Vendite: si leggono, non si dettano (ADR 015 · R2)
 
@@ -339,34 +339,47 @@ Un fornitore dell'anagrafica può essere «di carta» (email, portale, manuale) 
 
 Collaudi: `__tests__/shared-order.test.ts`, `__integration__/10-ordini-collegati.itest.ts`, e2e `86` T7.
 
-## Telegram: solo banco di prova
+## Telegram: produzione e banco di prova
 
-Telegram **non è un canale del prodotto**: al lancio i clienti usano WhatsApp. Serve a provare dal
-telefono, in privato, lo stesso motore, anche **con più persone e più pasticcerie**. Regole:
+Dal 2026-12-05 (ADR 017) il bot attuale serve la **produzione** sul dominio pubblico; il **banco di prova**
+locale resta per i collaudi, con un altro bot. Lo stato lo decide SOLO l'ambiente, con un solo lettore:
+`readTelegramChannel(env)` → `production | bench | incomplete | off`, usato da route, Impostazioni, home
+(`read-channel.ts`) e azioni del sito. Regole:
 
+- **Produzione** solo con `TELEGRAM_CHANNEL=production` e configurazione completa (token, segreto del webhook
+  di 32–256 caratteri, `TELEGRAM_BOT_USERNAME`, `SUPABASE_JWT_SECRET`, service role, URL e anon). Flag
+  presente ma qualcosa manca, valore diverso da `production` o banco acceso insieme → `incomplete`: la route
+  risponde 503 e non elabora, mai il banco e mai il pilota; Impostazioni lo dice (al titolare con i NOMI delle
+  variabili). Su Railway solo l'API ufficiale. Non allentare: un controllo tolto qui accende il canale vero.
+- **Banco** (`readTelegramBenchConfig`): `TELEGRAM_TEST_ENGINE=1`, Supabase su `127.0.0.1`/`localhost`,
+  nessuna variabile `RAILWAY_*`. Le variabili del banco non accendono mai la produzione.
+- La **route** verifica il segreto prima di leggere il corpo (403), poi elabora PRIMA di rispondere e mappa
+  l'esito di `handleInbound` (`InboundOutcome`): `handled` → 200; `busy` / `undelivered` / errore prima di
+  uno stato salvato → 503 e Telegram riconsegna (dedup persistente su `telegram:<chat>:<update_id>`). Niente
+  `after()` e niente deduplica in memoria per il canale: restano solo nel pilota M1T.
 - `telegram.ts` traduce soltanto il protocollo (aggiornamento Telegram → `Inbound`, `OutMessage` →
   messaggio Telegram). **Niente interpretazione, niente regole di dominio**: una correzione
   all'interprete vale per entrambi perché l'interprete è uno solo. Il collaudo `09-telegram`
   confronta le risposte dei due canali sulla stessa frase. Le sole parole diverse sono quelle del
-  collegamento (`CHANNEL_WORDS` in `render.ts`: «questa chat», «Impostazioni → Telegram di prova»).
+  collegamento (`CHANNEL_WORDS` in `render.ts`: «questa chat», «Impostazioni → Telegram», valide in
+  entrambi i modi: mai «sito di prova») e `/start` (`PRODUCTION_START` / `BENCH_START`).
 - Il JWT resta quello del canale (`bakeryos_channel = 'whatsapp'`): i divieti del database valgono
-  identici. I testi operativi dicono «Da WhatsApp…» anche su Telegram, di proposito: si prova ciò
-  che leggerà il cliente.
-- **Spento fuori da un ambiente locale** (`readTelegramBenchConfig`): serve `TELEGRAM_TEST_ENGINE=1`,
-  Supabase su `127.0.0.1`/`localhost`, nessuna variabile `RAILWAY_*`. Con il database di produzione
-  la configurazione è sempre `null`. Non allentare questo controllo.
-- **Nessuna chat e nessuna pasticceria nell'ambiente.** La configurazione del banco è solo
-  `{ token, apiUrl }`. Il mittente è l'**id della chat privata** che Telegram certifica
-  (`telegramPrivateSender`: `chat.type === 'private'`, `from.id === chat.id`, non un bot): mai lo
-  username, mai un numero scritto nel messaggio. Gruppi e canali: nessuna risposta, nessun dato.
+  identici. Alcuni testi operativi del motore dicono ancora «Da WhatsApp…» anche su Telegram (limite
+  dichiarato in ADR 017: cambiarli tocca WhatsApp e le note già salvate).
+- **Nessuna chat e nessuna pasticceria nell'ambiente.** Il mittente è l'**id della chat privata** che
+  Telegram certifica (`telegramPrivateSender`: `chat.type === 'private'`, `from.id === chat.id`, non un
+  bot): mai lo username, mai un numero scritto nel messaggio. Gruppi e canali: nessuna risposta, nessun dato.
 - **Ogni mittente è risolto dal PROPRIO collegamento** sul canale `telegram`: persona,
   pasticceria e ruolo vengono da lì. Chi non è collegato non entra nel motore operativo: riceve
   le istruzioni per collegarsi (una volta ogni dieci minuti) e l'unica cosa che passa è un codice
   generato dalla sua sessione del sito («COLLEGA 1234 5678»). **Non esiste una lista di chat
-  ammesse e nessun mittente nuovo viene assegnato al titolare del banco.**
+  ammesse e nessun mittente nuovo viene assegnato a qualcuno.** Collegamenti e codici del banco non
+  valgono in produzione.
 - WhatsApp e Telegram convivono: stessa persona, due collegamenti distinti (`channel`), proposte e
   conversazioni separate per collegamento.
-- Senza quella configurazione la route Telegram resta il pilota M1T di sola trascrizione (ADR 013).
+- Con Telegram `off` la route resta il pilota M1T di sola trascrizione (ADR 013), se configurato.
+- Collaudi della produzione: `__integration__/19-telegram-produzione.itest.ts` (route vera, finto Telegram
+  locale) ed e2e `89-telegram-produzione` (solo con l'app in configurazione di produzione, runbook §34).
 
 ```bash
 # .env.telegram (ignorato da git): TELEGRAM_BOT_TOKEN=…  [OPENCODE_BASE_URL=… OPENCODE_API_KEY=…]

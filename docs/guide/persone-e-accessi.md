@@ -60,6 +60,25 @@ Cose da sapere:
 Se il titolare ti toglie l'accesso o chiude il tuo collegamento, la chat te lo dice e non mostra
 più dati.
 
+## Telegram (sito pubblico)
+
+Dove Telegram è attivo (ADR 017), ognuno collega la **propria chat privata** con il bot di BakeryOs,
+con il proprio account, come per WhatsApp:
+
+1. Accedi al sito pubblico con il **tuo** account → Impostazioni → «Telegram». Controlla il nome del
+   bot indicato (link `t.me`): scrivi solo a quello.
+2. Premi **«Collega la mia chat Telegram»**: compare `COLLEGA xxxx xxxx`, valido 10 minuti e una
+   volta sola.
+3. Apri la chat **privata** con il bot (non un gruppo) e scrivi quel messaggio. Il bot risponde
+   «Collegamento riuscito».
+4. Chiedi una lettura («quanto burro abbiamo?»). Le modifiche partono solo dopo il riepilogo e il tuo
+   tap di conferma; chi è in sola lettura consulta e basta.
+5. Per smettere: Impostazioni → «Scollega la chat». Le proposte aperte in chat non valgono più.
+
+Se in Impostazioni compare «Telegram non è ancora pronto» il canale non è configurato sul server: il
+bot non elabora nulla finché il titolare non completa la configurazione (il titolare vede che cosa
+manca). Collegamenti fatti sul banco di prova locale non valgono qui: va ricollegata la chat.
+
 ## Prova manuale: due persone, due pasticcerie (Telegram, solo in locale)
 
 Telegram serve soltanto a provare lo stesso motore sul proprio computer, con dati finti. Non tocca
