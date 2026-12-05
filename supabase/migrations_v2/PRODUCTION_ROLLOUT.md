@@ -1577,7 +1577,11 @@ e OpenCode, 2026-12-05):
 2. Prima del push, nessun messaggio in lavorazione (query qui sotto, `in_lavorazione = 0`). Un evento elaborato dal
    codice di prima non ha `origin_event_id` sulle proposte: una sua ripresa con il codice nuovo non le
    riconoscerebbe. Se è diverso da 0, aspettare qualche minuto e ripetere.
-3. Push con refspec esplicito; attendere il deploy SUCCESS.
+3. Push con refspec esplicito e solo in avanti (mai `--force`; il ramo ha `origin/main` come upstream, quindi niente
+   `git push` senza argomenti): `git push origin feat/telegram-production:refs/heads/main`. Prima,
+   `git ls-remote origin refs/heads/main` deve dare ancora `da828e4`; se `main` è andato avanti (per esempio con il
+   redesign), Git rifiuta il push: integrare `main` nel ramo, ripetere i collaudi del canale (`local.sh whatsapp`) e
+   la build, poi ripetere da qui. Attendere il deploy SUCCESS.
 4. Verifiche:
    - nei log di avvio `[telegram] recupero dei media acquisiti attivo`, una volta per processo;
    - al primo media: nel log HTTP 200 in circa due secondi (prima 51,5 s); in chat «Ho ricevuto la foto e la sto
