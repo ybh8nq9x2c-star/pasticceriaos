@@ -1613,10 +1613,10 @@ e OpenCode, 2026-12-05):
      che continua ad avanzare o un `pending_update_count` che non torna a 0;
    - nei log nessun `[telegram] lettura dopo la risposta non conclusa` ripetuto e nessun `[telegram] recupero` con
      `failed` maggiore di 0.
-5. Rollback: su Railway, redeploy di `9df42b4e` (codice `da828e4`); il webhook resta com'è. Il codice di prima non
-   ha il recupero: un media acquisito e non concluso al momento del rollback resterebbe senza risposta (la persona
-   ha già visto il riscontro). Prima del rollback la stessa query; se `in_lavorazione` è maggiore di 0, chiedere a
-   chi l'ha mandato di rimandarlo.
+5. Rollback: **non un semplice redeploy**, ma la procedura di §34.6. Prima si svuota il lavoro acquisito con il
+   webhook tolto e il codice nuovo ancora acceso. Poi redeploy di `9df42b4e` (codice `da828e4`) e di nuovo il
+   webhook. Se lo svuotamento non riesce si usa lo strumento di ripiego `scripts/telegram/rollback-reinject.mjs`. Il
+   motivo: il codice di prima non ha il recupero, e Telegram non riconsegna un aggiornamento che ha già avuto 200.
 
 ```sql
 -- Messaggi Telegram di chat collegate negli ultimi 120 minuti: solo conteggi, nessun contenuto.
@@ -1688,3 +1688,163 @@ from whatsapp_proposals p left join whatsapp_links l on l.id = p.link_id
 where p.status in ('open', 'applying') and not coalesce(p.payload ? 'origin_event_id', false)
 group by 1, 2;
 ```
+
+### 34.6 Ritorno al codice di prima con media acquisiti e non conclusi (piano provato in locale il 2026-12-05; mai eseguito in produzione)
+
+**Perché un redeploy non basta.** Il codice nuovo risponde 200 a Telegram appena un vocale, una foto o un
+documento è salvato, e lo legge dopo. Telegram non riconsegna un aggiornamento che ha già avuto 200. Il codice di
+prima (`da828e4`, deploy `9df42b4e`) non ha il recupero: riprende un evento solo se Telegram gli riconsegna lo stesso
+`update_id`. Al ritorno, quindi, un media acquisito e non concluso resterebbe `received` per sempre, dopo che la
+persona ha già visto «ti rispondo qui tra poco». Vale lo stesso per una risposta salvata e non partita (`done`,
+`reply_sent` falso): il codice nuovo la rimanda una volta, il codice di prima no. Provato (fase 2 della prova qui
+sotto): il codice di prima resta acceso 130 s e poi riceve una richiesta estranea; le righe restano invariate, senza
+letture e senza download.
+
+Il piano conserva e completa quel lavoro senza contare su Telegram. Si fa con il GO del titolare, come il rilascio.
+Il ripiego (B) non scrive direttamente sul database, ma fa elaborare al codice di prima messaggi veri.
+
+**Spegnere il canale non salva quei media.** Lo spegnimento del canale (ADR 017, «Rollback», `tgrollback.sh`)
+toglie `TELEGRAM_CHANNEL`, e con quella variabile si ferma anche il recupero (`telegram-recovery.ts` parte solo con
+Telegram in produzione). I media acquisiti resterebbero senza risposta allo stesso modo. Per questo i punti A.1–A.3
+precedono anche lo spegnimento. In questa sezione `TELEGRAM_CHANNEL` resta com'è.
+
+**Query di svuotamento.** Conta i media acquisiti di chat collegate nelle ultime 24 ore, senza contenuti. Le
+colonne seguono le finestre del recupero (`listAcquiredWork`):
+
+```sql
+select count(*) filter (where status = 'received' and created_at > now() - interval '2 hours')          as in_lavorazione,
+       count(*) filter (where status = 'received' and created_at > now() - interval '2 hours'
+                          and processed_at > now() - interval '5 minutes')                            as di_cui_presi,
+       count(*) filter (where status = 'done' and not reply_sent and reply is not null
+                          and transcript->'acquired'->'resends' is null
+                          and created_at > now() - interval '2 hours')                                as da_rimandare,
+       count(*) filter (where status = 'done' and not reply_sent and reply is not null
+                          and transcript->'acquired'->'resends' is not null)                         as rimando_gia_usato,
+       count(*) filter (where created_at <= now() - interval '2 hours'
+                          and (status = 'received'
+                               or (status = 'done' and not reply_sent and reply is not null
+                                   and transcript->'acquired'->'resends' is null)))                  as fuori_finestra
+from whatsapp_events
+where wamid like 'telegram:%' and link_id is not null and transcript ? 'acquired'
+  and created_at > now() - interval '24 hours';
+```
+
+Finché il codice nuovo gira, `in_lavorazione` e `da_rimandare` cambiano da sole:
+- un evento con meno di 30 minuti dall'arrivo viene ripreso;
+- un evento fra 30 minuti e 2 ore viene chiuso con l'avviso;
+- una risposta non partita viene rimandata una volta dopo 90 s.
+
+`di_cui_presi` è la parte di `in_lavorazione` che un tentativo tiene in questo momento. `rimando_gia_usato` e
+`fuori_finestra` sono terminali anche con il codice nuovo. Lo strumento (B.3, sola lettura) le elenca, e chi ha
+mandato quei media va avvisato.
+
+**A. Svuotamento (strada normale): il codice nuovo finisce il suo lavoro, poi si torna indietro.**
+1. Prima di tutto: query di svuotamento e `tgswitch.py info`. Annotare `pending_update_count`.
+2. `tgswitch.py deletewebhook` (`drop_pending_updates: false`). Telegram smette di consegnare e trattiene ciò che
+   arriva, tap compresi. Secondo la sua documentazione lo trattiene fino a 24 ore; qui non è stato provato. Il
+   deploy nuovo resta acceso: il suo recupero gira ogni minuto anche senza traffico (`instrumentation.ts`). Finché il
+   webhook non torna, la chat non risponde.
+3. Ripetere la query ogni minuto finché `in_lavorazione = 0` e `da_rimandare = 0`. Tempi attesi:
+   - una lettura in corso finisce nel tempo che le serve, al più circa 2 minuti con i timeout di oggi;
+   - un evento tenuto da un processo che non c'è più torna libero quando scade la presa (5 minuti). Il recupero lo
+     riprende entro il minuto successivo;
+   - una risposta non partita viene rimandata dopo 90 s.
+
+   Il recupero prende al più cinque eventi per tipo a ogni passaggio e li elabora uno dopo l'altro: con molti media
+   fermi serve più tempo. Limite pratico: 10 minuti. Se a quel punto i conteggi non scendono più, si passa al
+   ripiego (B).
+4. Redeploy di `9df42b4e` (codice `da828e4`) su Railway. Attendere SUCCESS e che `0fc44153` risulti rimosso
+   (`list-deployments`). Nel frattempo non può nascere nessun media acquisito, perché il webhook è tolto.
+5. `tgswitch.py setwebhook` (stesso URL, segreto e `allowed_updates`; `drop_pending_updates: false`): Telegram
+   consegna al codice di prima ciò che ha trattenuto. Verifiche:
+   - `tgswitch.py info`: `pending_update_count` torna a 0 e nessun `last_error_date` continua ad avanzare;
+   - query di svuotamento invariata.
+
+   I pulsanti dei riepiloghi del codice nuovo restano validi: stesse tabelle e stesso formato
+   (`p:<proposta>:<revisione>:<verbo>`, invariato fra i due codici). Un tap trattenuto arriva tardi, e la risposta a
+   Telegram per quel pulsante può non riuscire. Dal codice, non provato con Telegram: il client restituisce null
+   senza errore e il tap si elabora lo stesso.
+
+**B. Ripiego: svuotamento impossibile o non concluso.** Si usa in tre casi:
+- il codice nuovo non parte o non elabora;
+- il ritorno è causato proprio dal lavoro dopo la risposta o dal recupero, e lasciarli girare peggiorerebbe le
+  cose;
+- il limite di A.3 è superato.
+
+Passi:
+1. `tgswitch.py deletewebhook`, se il webhook non è già tolto.
+2. Redeploy di `9df42b4e`. Attendere SUCCESS e `0fc44153` rimosso. È il prerequisito dello strumento: **nessun
+   processo del codice nuovo deve restare vivo**, altrimenti il suo recupero e il codice di prima elaborerebbero gli
+   stessi eventi.
+3. Elenco, senza invii:
+   ```bash
+   railway run node scripts/telegram/rollback-reinject.mjs
+   ```
+   Per ogni evento: inizio dell'id, tipo, età, stato, azione. Nessun contenuto.
+4. `tgswitch.py setwebhook`, poi attendere `pending_update_count = 0` (`tgswitch.py info`). Il motivo: un
+   aggiornamento trattenuto può essere la riconsegna di un evento dell'elenco (il codice nuovo interrotto fra il
+   salvataggio e il 200). Il codice di prima non prende in carico gli eventi, quindi due elaborazioni insieme
+   farebbero due proposte.
+5. Invio, con l'URL del campo `url` di `tgswitch.py info`:
+   ```bash
+   railway run node scripts/telegram/rollback-reinject.mjs --apply --url <url del webhook>
+   ```
+   Aggiungere `--resend` se l'elenco ha risposte da rimandare. Senza `--url` lo strumento usa `NEXT_PUBLIC_APP_URL`
+   + `/api/webhooks/telegram`; l'indirizzo deve essere https. Lo strumento ricostruisce dal database l'aggiornamento
+   di ogni evento, con lo stesso `update_id` e la stessa chat, e lo manda al webhook del codice di prima:
+   - un invio alla volta, rileggendo la riga prima di ciascuno;
+   - nessun nuovo tentativo; si ferma al primo errore o alla prima risposta diversa da 200.
+
+   Il codice di prima legge il media, o riusa la lettura già salvata, prepara risposta e proposta e risponde in chat.
+   Una risposta salvata viene rimandata identica. Un evento di ore prima riceve la risposta in ritardo: è una
+   proposta, non un'operazione, e `--hours` restringe la finestra (24 ore di default).
+6. Righe saltate dallo strumento:
+
+   | Azione nell'elenco | Che cosa fare |
+   |---|---|
+   | «ha già N proposta/e: gestire dal sito» | Il tentativo interrotto aveva già creato la proposta, che è in «Da confermare»; la persona non ha avuto il riepilogo in chat. La si conferma o la si annulla dal sito e si avvisa la persona. Rimandare l'evento al codice di prima creerebbe una seconda proposta |
+   | «ATTENDERE: meno di 2 minuti» | Rilanciare dopo: il codice di prima risponderebbe «occupato» |
+   | «nuovo invio automatico già usato» | La risposta è salvata ma non è partita due volte. Avvisare la persona; l'eventuale proposta si conferma dal sito |
+   | «non ricostruibile» o «tipo ricostruito ≠ …» | Nessun invio. Chiedere alla persona di rimandare il file |
+7. Verifica: un nuovo elenco (restano solo le righe saltate) e la query di svuotamento.
+
+**Conseguenze prima di un nuovo rilascio del codice nuovo**
+- **Proposte senza evento d'origine.** Ogni proposta del codice di prima nasce senza `origin_event_id`, quella del
+  ripiego come quelle dei messaggi nuovi: il conteggio di §34.5 sale (nella prova, da 0 a 2). Si gestiscono come in
+  §34.5, senza cancellazioni automatiche. Ripetere quel conteggio prima del nuovo rilascio, per sapere quante sono.
+- **Eventi ancora `received` con `transcript.acquired`** (righe saltate o fuori finestra). Il codice nuovo, al
+  rilascio:
+  - li riprende se hanno meno di 30 minuti dall'arrivo;
+  - li chiude con l'avviso fra 30 minuti e 2 ore;
+  - li ignora oltre le 2 ore.
+
+  Se riprende un evento saltato per la sua proposta, quella proposta, se è ancora aperta, smette di valere e ne
+  nasce una nuova (prova, fase 4: R5). Prima del nuovo rilascio vale comunque il punto 2 di §34.4:
+  `in_lavorazione = 0`.
+
+**Prova (2026-12-05).** Stack locale isolato `bakeryos-tgprod`, finti Telegram e OpenCode. Entrambi i codici
+(`965a70c` e `da828e4`) costruiti con `next build`, avviati con `next start` e in configurazione di produzione.
+La sonda (`probe-rollback.mjs`) e le sue uscite sono conservate fuori dal repository, con gli altri strumenti di
+verifica della sessione.
+
+| Fase | Che cosa | Esito |
+|---|---|---|
+| 1. codice nuovo | Quattro foto. R1, R2, R5: lettura AI ferma. R3: la risposta finale non parte | Quattro 200 in 9–77 ms. R1, R2 e R5 `received`, presi in carico; R3 `done` con `reply_sent` falso e una proposta con origine. `kill -9` del server: porta libera, nessun processo rimasto |
+| stati semi-sintetici | Scritti a mano per avere quei casi in un istante preciso. R2: lettura salvata, scritta come la scrive il codice nuovo. R5: proposta aperta con `origin_event_id` di R5, copia di quella di R3, come un tentativo morto dopo aver creato la proposta | — |
+| 2. codice di prima, nessuna riconsegna | 130 s acceso senza traffico, poi una richiesta estranea | La richiesta estranea ha 200 e la sua risposta. R1, R2, R3 e R5 invariati: 0 letture AI, 0 download |
+| 3. ripiego, strumento sul codice di prima | Elenco, poi `--apply --resend` | Elenco: R1 e R2 «rielaborare», R5 «SALTATO: ha già 1 proposta», R3 «rimandare la risposta salvata», più 8 righe «nuovo invio già usato» rimaste da collaudi precedenti. Invio: 3 richieste, tutte 200. R1: una lettura AI, un download, risposta, una proposta senza origine; il codice di prima riscrive la lettura e R1 perde `transcript.acquired`. R2: nessuna lettura AI (riusata quella salvata), risposta con 3 pulsanti, una proposta senza origine. R3: risposta salvata rimandata, nessuna proposta nuova. Elenco dopo: solo R5 e le 8 terminali. Proposte aperte senza origine: da 0 a 2 |
+| 4. svuotamento, codice nuovo con il «webhook tolto» | R6 (lettura AI di 8 s), R7 (la risposta finale non parte) e R5, ancora tenuto dal processo ucciso in fase 1. Da qui nessun aggiornamento arriva al server; uno resta trattenuto | R6 `done` e consegnato. R7 rimandato dal recupero 119 s dopo. R5 ripreso alla scadenza della presa: la sua proposta d'origine passa a `superseded`, se ne apre una nuova, la risposta parte. Svuotamento concluso in 183 s: `in_lavorazione` e `da_rimandare` a 0, 8 `rimando_gia_usato` (terminali). Poi `kill -9`, codice di prima, aggiornamento trattenuto: 200 e risposta |
+
+In una prima esecuzione la sonda lanciava lo strumento in modo bloccante, dallo stesso processo dei finti servizi.
+Il codice di prima ha avuto un timeout verso il finto Telegram, il suo webhook ha risposto 503 e lo strumento si è
+fermato come previsto. Era un difetto della sonda, corretto nella seconda esecuzione, quella riportata sopra.
+
+Limiti della prova:
+- È locale, con finti Telegram e OpenCode. La produzione non è stata toccata e il ritorno non è mai stato eseguito.
+- R2 e R5 sono semi-sintetici.
+- Il «webhook tolto» è simulato: la sonda non consegna, poi consegna al codice di prima l'aggiornamento trattenuto.
+  Che Telegram trattenga davvero gli aggiornamenti dopo `deleteWebhook` senza `drop_pending_updates`, e li
+  consegni al `setWebhook` successivo, viene dalla sua documentazione.
+- Il redeploy di Railway (i due deploy convivono per qualche istante) non è riprodotto: in locale i processi si
+  fermano con `kill -9` e si verifica che la porta sia libera.
+- Lo strumento ha girato solo contro il codice di prima in locale, mai contro la produzione.

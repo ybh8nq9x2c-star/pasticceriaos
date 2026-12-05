@@ -381,7 +381,11 @@ locale resta per i collaudi, con un altro bot. Lo stato lo decide SOLO l'ambient
     riconsegna (`adoptAcquired`, dopo due minuti di 503 dall'arrivo, conservando la lettura già salvata);
   - al più **un** nuovo invio automatico di una risposta non partita (`claimResend` e la lista del recupero):
     i messaggi possono ripetersi, le operazioni no (conferma atomica in `settle.ts`);
-  - `deliver` è condiviso con WhatsApp: non cambiarlo per Telegram.
+  - `deliver` è condiviso con WhatsApp: non cambiarlo per Telegram;
+  - **ritorno al codice di prima o spegnimento del canale: mai un semplice redeploy.** Il 200 è già partito,
+    Telegram non riconsegna, il codice di prima non ha il recupero e senza `TELEGRAM_CHANNEL` il recupero non gira.
+    Prima si svuota il lavoro con il webhook tolto, poi si torna indietro. Se lo svuotamento non riesce, il ripiego
+    è `scripts/telegram/rollback-reinject.mjs` (runbook §34.6).
 - `telegram.ts` traduce soltanto il protocollo (aggiornamento Telegram → `Inbound`, `OutMessage` →
   messaggio Telegram). **Niente interpretazione, niente regole di dominio**: una correzione
   all'interprete vale per entrambi perché l'interprete è uno solo. Il collaudo `09-telegram`

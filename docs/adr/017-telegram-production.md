@@ -186,3 +186,10 @@ distribuita** (dopo `ce72e58`): l'evento di testo o pulsante nasce già preso in
 `deleteWebhook` (senza `drop_pending_updates`) ferma la ricezione in produzione; togliere `TELEGRAM_CHANNEL` da
 Railway la spegne anche se il webhook restasse registrato (503). Il banco locale si riaccende con `poll.mjs` solo
 dopo `deleteWebhook`. Procedura completa: `supabase/migrations_v2/PRODUCTION_ROLLOUT.md` §34.
+
+Dopo l'addendum (acquisizione dei media) il 200 di un media non prova che il media sia stato letto. Telegram non
+riconsegna ciò che ha già avuto 200, e senza `TELEGRAM_CHANNEL` il recupero non gira. Sia il ritorno al codice di
+prima sia lo spegnimento del canale partono quindi da uno **svuotamento**: webhook tolto, codice nuovo ancora acceso
+finché i media acquisiti sono conclusi. Se lo svuotamento non riesce, dopo il ritorno il ripiego
+`scripts/telegram/rollback-reinject.mjs` rimanda quegli eventi al codice di prima, con lo stesso `update_id`.
+Procedura, query e prova locale nel runbook §34.6.
