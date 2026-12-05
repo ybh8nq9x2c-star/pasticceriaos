@@ -349,13 +349,14 @@ locale resta per i collaudi, con un altro bot. Lo stato lo decide SOLO l'ambient
 - **Produzione** solo con `TELEGRAM_CHANNEL=production` e configurazione completa (token, segreto del webhook
   di 32–256 caratteri, `TELEGRAM_BOT_USERNAME`, `SUPABASE_JWT_SECRET`, service role, URL e anon). Flag
   presente ma qualcosa manca, valore diverso da `production` o banco acceso insieme → `incomplete`: la route
-  risponde 503 e non elabora, mai il banco e mai il pilota; Impostazioni lo dice (al titolare con i NOMI delle
-  variabili). Su Railway solo l'API ufficiale. Non allentare: un controllo tolto qui accende il canale vero.
+  risponde 503 e non elabora, mai il banco e mai il pilota; Impostazioni lo dice senza dettagli (i NOMI delle
+  variabili solo nei log). Su Railway solo l'API ufficiale. Non allentare: un controllo tolto qui accende il canale vero.
 - **Banco** (`readTelegramBenchConfig`): `TELEGRAM_TEST_ENGINE=1`, Supabase su `127.0.0.1`/`localhost`,
   nessuna variabile `RAILWAY_*`. Le variabili del banco non accendono mai la produzione.
 - La **route** verifica il segreto prima di leggere il corpo (403), poi elabora PRIMA di rispondere e mappa
   l'esito di `handleInbound` (`InboundOutcome`): `handled` → 200; `busy` / `undelivered` / errore prima di
-  uno stato salvato → 503 e Telegram riconsegna (dedup persistente su `telegram:<chat>:<update_id>`). Niente
+  uno stato salvato → 503 e Telegram riconsegna (dedup persistente su `telegram:<chat>:<update_id>`); un errore
+  che dura dieci minuti sullo stesso aggiornamento e un corpo illeggibile → 200 con il motivo nei log. Niente
   `after()` e niente deduplica in memoria per il canale: restano solo nel pilota M1T.
 - `telegram.ts` traduce soltanto il protocollo (aggiornamento Telegram → `Inbound`, `OutMessage` →
   messaggio Telegram). **Niente interpretazione, niente regole di dominio**: una correzione

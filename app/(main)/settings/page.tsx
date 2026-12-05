@@ -64,10 +64,10 @@ export default async function SettingsPage() {
   const telegramChannel = readTelegramChannel(process.env);
   const telegramBench = telegramChannel.state === 'bench';
   const telegram: LinkStatus = telegramLive(telegramChannel) ? await getLinkStatus('telegram').catch(() => noLink) : noLink;
-  // Configurazione incompleta: lo si dice a tutti; i NOMI di ciò che manca (mai valori) solo al titolare.
+  // Configurazione incompleta: lo si dice senza dettagli. I nomi di ciò che manca sono nei log del server
+  // (route del webhook): il titolare di una pasticceria non gestisce il server e non deve vederli.
   const telegramProblem = telegramChannel.state === 'incomplete'
-    ? `Telegram non è ancora pronto: la configurazione del server è incompleta e i messaggi al bot non vengono elaborati.${
-      session.role === 'owner' ? ` Da completare: ${telegramChannel.missing.join(', ')}.` : ''}`
+    ? 'Telegram non è ancora pronto: la configurazione del server è incompleta e i messaggi al bot non vengono elaborati.'
     : null;
   // Persone e accessi: solo il titolare (lo ricontrolla il database). Un errore non blocca le Impostazioni.
   const team: TeamOverview | null = session.role === 'owner' ? await getTeamOverview().catch(() => null) : null;

@@ -76,8 +76,8 @@ con il proprio account, come per WhatsApp:
 5. Per smettere: Impostazioni → «Scollega la chat». Le proposte aperte in chat non valgono più.
 
 Se in Impostazioni compare «Telegram non è ancora pronto» il canale non è configurato sul server: il
-bot non elabora nulla finché il titolare non completa la configurazione (il titolare vede che cosa
-manca). Collegamenti fatti sul banco di prova locale non valgono qui: va ricollegata la chat.
+bot non elabora nulla finché chi gestisce il server non completa la configurazione. Collegamenti fatti
+sul banco di prova locale non valgono qui: va ricollegata la chat.
 
 ## Prova manuale: due persone, due pasticcerie (Telegram, solo in locale)
 

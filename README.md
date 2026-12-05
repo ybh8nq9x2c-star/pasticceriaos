@@ -124,6 +124,15 @@ Nel dashboard Railway → tuo servizio → **Variables**. Checklist completa:
 | `NEXT_PUBLIC_APP_URL` | ✅ in produzione | URL pubblico (es. `https://….up.railway.app`): usato per i link assoluti del portale e i redirect OAuth |
 | `SUPABASE_STORAGE_BUCKET` | ➖ | Default `commercial-documents` |
 | `CRON_SECRET` | ➖ | Solo se usi l'edge function `expiry-alerts` |
+| `TELEGRAM_CHANNEL` | ➖ per il bot Telegram | Esattamente `production`, impostata **per ultima**: accende il bot. Richiede anche le variabili qui sotto, `SUPABASE_SERVICE_ROLE_KEY` e `SUPABASE_JWT_SECRET` (*Legacy JWT secret* di Supabase). Senza una di queste: nessuna elaborazione (503) e Impostazioni → Telegram dice «non ancora pronto» |
+| `TELEGRAM_BOT_TOKEN` | ✅ con `TELEGRAM_CHANNEL` | Token di BotFather. Mai nei log |
+| `TELEGRAM_WEBHOOK_SECRET` | ✅ con `TELEGRAM_CHANNEL` | 32–256 caratteri `A-Za-z0-9_-`, generato una volta: lo stesso valore va in `setWebhook` |
+| `TELEGRAM_BOT_USERNAME` | ✅ con `TELEGRAM_CHANNEL` | Nome pubblico del bot (senza `@`), mostrato in Impostazioni e nel link `t.me` |
+| `OPENCODE_*` | ➖ | Interprete dei messaggi liberi, delle foto e dei vocali (come nel banco locale) |
+
+> Telegram: procedura di passaggio, collaudo e rollback in
+> [`supabase/migrations_v2/PRODUCTION_ROLLOUT.md`](supabase/migrations_v2/PRODUCTION_ROLLOUT.md) §34 e
+> [ADR 017](docs/adr/017-telegram-production.md). Mai `TELEGRAM_TEST_ENGINE` né `TELEGRAM_API_URL` su Railway.
 
 > Dopo aver aggiunto/cambiato variabili, Railway riavvia il servizio: verifica
 > dal pannello **Fornitori → scheda fornitore → Genera link portale** che il

@@ -9,7 +9,10 @@
 //     rispondere: 200 solo quando l'esito è salvato (o non c'era nulla da fare);
 //     se la stessa richiesta è ancora in lavorazione o la risposta non è partita,
 //     o se qualcosa si rompe prima di uno stato salvato, 503 e Telegram riconsegna
-//     (la deduplica persistente del motore rende innocua la riconsegna);
+//     (la deduplica persistente del motore rende innocua la riconsegna). Un errore che
+//     si ripete per dieci minuti sullo stesso aggiornamento smette di chiedere la
+//     riconsegna (non deve bloccare la coda del bot); un corpo illeggibile non si
+//     riconsegna mai (200, con il motivo nei log);
 //   • produzione richiesta ma configurazione incompleta → 503, nessuna elaborazione,
 //     mai il banco e mai il pilota;
 //   • altrimenti il pilota M1T di sola trascrizione (ADR 013), senza scritture.
@@ -27,6 +30,10 @@ export const maxDuration = 90;
 
 const reply = (status: number) => Response.json({ ok: status === 200 }, { status });
 
+// Primo errore per aggiornamento (solo in questo processo): oltre GIVE_UP_MS si risponde 200.
+const GIVE_UP_MS = 10 * 60_000;
+const firstFailure = new Map<number, number>();
+
 export async function POST(request: Request) {
   const receivedAt = new Date();
   const header = request.headers.get('x-telegram-bot-api-secret-token');
@@ -41,25 +48,44 @@ export async function POST(request: Request) {
   const pilot = channel.state === 'off' ? readPilotConfig(process.env) : null;
   if (!telegramLive(channel) && !pilot) return reply(503);
 
+  // Con il canale attivo un corpo che non si legge non migliora riconsegnandolo: 200 e il motivo nei log.
+  const unreadable = (status: 400 | 413) => {
+    if (!telegramLive(channel)) return reply(status);
+    console.warn('[telegram] aggiornamento illeggibile: scartato', { reason: status === 413 ? 'troppo_grande' : 'non_valido' });
+    return reply(200);
+  };
   let body: unknown;
   try {
     const raw = await readBoundedBody(request, 64 * 1024);
-    if (!raw) return reply(413);
+    if (!raw) return unreadable(413);
     body = JSON.parse(raw.toString('utf8'));
   } catch {
-    return reply(400);
+    return unreadable(400);
   }
   const parsed = telegramUpdateSchema.safeParse(body);
-  if (!parsed.success) return reply(400);
+  if (!parsed.success) return unreadable(400);
 
   if (telegramLive(channel)) {
     // Nessuna deduplica in memoria e nessun lavoro dopo la risposta: un riavvio o un errore non
     // devono far dichiarare acquisito un aggiornamento che poi si perde.
+    const id = parsed.data.update_id;
     try {
-      return reply((await handleTelegramUpdate(channel.config, parsed.data)) === 'done' ? 200 : 503);
+      const outcome = await handleTelegramUpdate(channel.config, parsed.data);
+      firstFailure.delete(id);
+      return reply(outcome === 'done' ? 200 : 503);
     } catch (error) {
+      const now = Date.now();
+      if (firstFailure.size > 1000) firstFailure.clear();
+      const since = firstFailure.get(id) ?? now;
+      firstFailure.set(id, since);
       // Mai il contenuto del messaggio nei log ordinari.
-      console.error('[telegram] aggiornamento non elaborato: chiedo la riconsegna', { error: error instanceof Error ? error.name : 'unknown' });
+      const name = error instanceof Error ? error.name : 'unknown';
+      if (now - since >= GIVE_UP_MS) {
+        firstFailure.delete(id);
+        console.error('[telegram] aggiornamento non elaborato da dieci minuti: smetto di chiederne la riconsegna', { error: name });
+        return reply(200);
+      }
+      console.error('[telegram] aggiornamento non elaborato: chiedo la riconsegna', { error: name });
       return reply(503);
     }
   }

@@ -1450,18 +1450,24 @@ presente il pilota comunque non parte). `NEXT_PUBLIC_APP_URL` non serve (i messa
 
 **Sequenza (un solo ricevitore alla volta).**
 1. Push del codice con il flag **assente**: Impostazioni → Telegram dice «non ancora attivo»; la route risponde 503.
-2. Impostare in **una** chiamata le variabili della tabella (il titolare prima le due chiavi Supabase). Attendere
-   il deploy verde. Impostazioni → Telegram (da titolare) non deve mostrare «configurazione incompleta».
-3. Rollback pronto prima di toccare il bot: comando `deleteWebhook` e comando di riavvio del poller già scritti.
-4. Fermare **solo** il processo che riceve gli aggiornamenti sul computer del titolare (`poll.mjs run`, per PID).
+2. Il titolare imposta le due chiavi Supabase. Effetti oltre Telegram della service role (assente fino a qui):
+   il webhook POS passa da 503 «not configured» a verifica per configurazione (0 configurazioni POS in
+   produzione al 2026-12-05 → 401, nessuna vendita registrata); il portale fornitori resta spento senza
+   `SUPPLIER_TOKEN_SECRET`. Controllare i soli **nomi** (`railway variables --json` → chiavi).
+3. Impostare `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` (generato UNA volta), `TELEGRAM_BOT_USERNAME`,
+   `OPENCODE_*` senza ridistribuire, e **per ultimo** `TELEGRAM_CHANNEL=production`: così nessuno vede mai
+   «configurazione incompleta». Attendere il deploy verde; Impostazioni → Telegram mostra il bot.
+4. Rollback pronto prima di toccare il bot: comando `deleteWebhook` e comando di riavvio del poller già scritti.
+5. Fermare **solo** il processo che riceve gli aggiornamenti sul computer del titolare (`poll.mjs run`, per PID).
    Mai `bench.sh down` (azzera lo stack del banco), nessun comando che azzera database, volumi o credenziali.
-5. `getWebhookInfo` → annotare `pending_update_count`. **Non** cancellarli: con il webhook arrivano in produzione
+6. `getWebhookInfo` → annotare `pending_update_count`. **Non** cancellarli: con il webhook arrivano in produzione
    e vengono da chat non collegate in produzione (0 collegamenti Telegram), quindi ricevono solo le istruzioni;
    vecchi pulsanti di conferma del banco rispondono al tap e non scrivono nulla (provato in
    `19-telegram-produzione.itest.ts`).
-6. `setWebhook` con `url=<dominio>/api/webhooks/telegram`, `secret_token`, `allowed_updates=["message",
-   "callback_query"]`, `max_connections` di default, **senza** `drop_pending_updates`.
-7. Verifiche: `getWebhookInfo` (url giusto, `has_custom_certificate=false`, nessun `last_error_message` dopo il
+7. `setWebhook` con `url=<dominio>/api/webhooks/telegram`, `secret_token` riletto da Railway dentro una pipe
+   (mai ricopiato a mano: i due valori non devono divergere), `allowed_updates=["message", "callback_query"]`,
+   `max_connections` di default, **senza** `drop_pending_updates`.
+8. Verifiche: `getWebhookInfo` (url giusto, `has_custom_certificate=false`, nessun `last_error_message` dopo il
    primo aggiornamento, `pending_update_count` che scende); `POST` senza segreto e con segreto sbagliato → 403;
    log di Railway senza `configurazione incompleta`. Mai forgiare una richiesta con il segreto vero contro la
    produzione.
@@ -1470,7 +1476,9 @@ presente il pilota comunque non parte). `NEXT_PUBLIC_APP_URL` non serve (i messa
 Telegram → «Collega la mia chat Telegram» → aprire la chat privata con il bot indicato (link `t.me`) → scrivere
 `COLLEGA xxxx xxxx` entro 10 minuti → «Collegamento riuscito» → chiedere una lettura dei propri dati («quanto
 burro abbiamo?»). Le scritture reali restano soggette al riepilogo e al tap di conferma. I dipendenti fanno lo
-stesso con il proprio account.
+stesso con il proprio account. Il collegamento passa dal service role e non prova il JWT del canale: lo prova
+la lettura. «Per un problema tecnico…» in chat con `[whatsapp] elaborazione fallita` nei log di Railway =
+`SUPABASE_JWT_SECRET` sbagliato o revocato (va il *Legacy JWT secret*, non revocato).
 
 **Rollback.**
 - Fermare la produzione: `deleteWebhook` (senza `drop_pending_updates`) e/o togliere `TELEGRAM_CHANNEL` da Railway

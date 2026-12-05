@@ -22,7 +22,8 @@ lo stesso bot sul dominio pubblico, per sé e per i dipendenti, ognuno con il pr
      collaudi.
    - `incomplete`: il flag c'è ma manca qualcosa, il valore non è esattamente `production` o il banco è acceso
      insieme. Nessun aggiornamento viene elaborato (503), mai il banco e mai il pilota; Impostazioni → Telegram lo
-     dice a tutti e al solo titolare elenca i **nomi** delle variabili da completare (mai i valori).
+     dice senza dettagli (i titolari delle pasticcerie non gestiscono il server); i **nomi** delle variabili da
+     completare (mai i valori) sono solo nei log del server.
    - `bench`: il banco di prova locale con le regole di sempre (`TELEGRAM_TEST_ENGINE=1`, Supabase locale, mai
      Railway). Le variabili del banco non accendono mai la produzione.
    - `off`: nessun canale; se configurato, il pilota M1T di sola trascrizione.
@@ -36,7 +37,9 @@ lo stesso bot sul dominio pubblico, per sé e per i dipendenti, ognuno con il pr
 4. **Acquisizione affidabile.** La route elabora l'aggiornamento PRIMA di rispondere e mappa l'esito del motore
    (`InboundOutcome`): `handled` → 200; `busy` (stesso aggiornamento in lavorazione da meno di due minuti) e
    `undelivered` (risposta salvata ma non partita, entro cinque minuti dall'arrivo) → 503, e Telegram
-   riconsegna; un errore prima di uno stato salvato → 503. Niente deduplica in memoria e niente lavoro dopo la
+   riconsegna; un errore prima di uno stato salvato → 503, ma non oltre dieci minuti dal primo errore sullo
+   stesso aggiornamento (poi 200 e log: un errore permanente non deve bloccare la coda del bot); un corpo
+   illeggibile con il segreto giusto → 200 e log (riconsegnarlo non serve). Niente deduplica in memoria e niente lavoro dopo la
    risposta (`after()`): un riavvio non fa dichiarare acquisito un aggiornamento che poi si perde. La deduplica
    resta quella persistente del motore (`whatsapp_events.wamid = telegram:<chat>:<update_id>`): una riconsegna
    rimanda la risposta salvata senza rielaborare; conferme con presa in carico atomica e ricevuta.
@@ -59,13 +62,21 @@ database (claim `bakeryos_channel` nel JWT); nessuna modifica al regime POS né 
   («a reasonable amount of attempts»); gli aggiornamenti restano al massimo 24 ore. Un aggiornamento fermo
   «in lavorazione» viene ripreso solo se Telegram lo riconsegna dopo i due minuti: se Telegram smette prima,
   resta fermo. Una risposta non consegnata smette di essere richiesta dopo cinque minuti (un errore permanente
-  non deve bloccare la coda del bot); resta salvata nell'evento.
+  non deve bloccare la coda del bot); resta salvata nell'evento. Un errore che dura più di dieci minuti sullo
+  stesso aggiornamento (per esempio il database irraggiungibile) lo fa scartare: il contatore è in memoria,
+  quindi un riavvio lo azzera. Dopo il passaggio si guardano `pending_update_count` e `last_error_date`.
 - **Parole di WhatsApp nel motore condiviso.** Alcuni testi del registro e dei gestori dicono ancora «da WhatsApp»
   (es. «Da WhatsApp non si possono aggiungere nuovi fornitori», note «Acquisito da WhatsApp», «Presa da WhatsApp»,
   «Non sono riuscito a scaricare la foto da WhatsApp»). Sono testi del motore e note già salvate nei record:
   cambiarli tocca WhatsApp e lo storico, fuori da questo intervento.
 - **JWT del canale.** Il motore firma un JWT HS256 con `SUPABASE_JWT_SECRET` (il «legacy JWT secret» del progetto).
-  Se il progetto Supabase lo revoca, il canale non può leggere né scrivere: la prima lettura del titolare lo prova.
+  Il progetto pubblica anche una chiave ES256 (JWKS), ma la chiave anon in uso è ancora un JWT legacy e funziona:
+  il segreto legacy non risulta revocato. Se venisse revocato il canale non potrebbe leggere né scrivere. Il
+  collegamento passa dal service role e non lo prova: lo prova solo la prima lettura («Per un problema tecnico…»
+  in chat e `[whatsapp] elaborazione fallita` nei log = segreto sbagliato o revocato).
+- **Service role su Railway.** Finora assente: impostarla accende anche il webhook POS (da 503 «not configured» a
+  verifica della firma per configurazione; con 0 configurazioni POS in produzione risponde 401, nessuna vendita
+  registrata) e la parte del portale fornitori che la usa (che resta spenta senza `SUPPLIER_TOKEN_SECRET`).
 - **Un solo processo.** Il limite «istruzioni una volta ogni dieci minuti» e il primo filtro sui tentativi di
   codice sono in memoria (il limite vero dei tentativi è nel database, `whatsapp_link_attempts`). Con più repliche
   le istruzioni potrebbero ripetersi; nessuna regola di sicurezza dipende da questi contatori.

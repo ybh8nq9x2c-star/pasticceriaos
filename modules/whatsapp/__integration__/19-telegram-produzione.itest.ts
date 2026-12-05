@@ -178,9 +178,16 @@ describe('segreto e configurazione prima di ogni lettura', () => {
     expect(replies).toHaveLength(1);
   });
 
-  it('corpo non valido o troppo grande: rifiutato senza elaborare', async () => {
-    expect((await post({ update_id: 'x' })).status).toBe(400);
-    expect((await post({ update_id: 1, message: { chat: { id: 1, type: 'private' }, text: 'x'.repeat(70_000) } })).status).toBe(413);
+  it('corpo non valido o troppo grande: scartato senza elaborare e senza chiederne la riconsegna', async () => {
+    const chat = chatId();
+    for (const update of [{ update_id: 'x' }, { update_id: 1, message: { chat: { id: chat, type: 'private' }, text: 'x'.repeat(70_000) } }]) {
+      const { status, replies } = await post(update);
+      expect(status).toBe(200);
+      expect(replies).toHaveLength(0);
+    }
+    expect(await eventsOf(a, chat)).toHaveLength(0);
+    // Senza il segreto giusto resta 403, prima di leggere il corpo.
+    expect((await post({ update_id: 'x' }, 'sbagliato')).status).toBe(403);
   });
 });
 
@@ -331,6 +338,21 @@ describe('quando chiedere a Telegram di riconsegnare', () => {
     const retry = await post(ask);
     expect(retry.status).toBe(200);
     expect(textOf(retry.replies)).toMatch(/10\s?l\b/);
+  });
+
+  it('lo stesso errore per dieci minuti sullo stesso aggiornamento: smette di chiederne la riconsegna', async () => {
+    const ask = textUpdate(ownerChat, 'quanta farina abbiamo?');
+    vi.spyOn(repo, 'findActiveLink').mockRejectedValue(new Error('sempre'));
+    expect((await post(ask)).status).toBe(503);
+    const start = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(start + 5 * 60_000);
+    expect((await post(ask)).status).toBe(503);
+    vi.spyOn(Date, 'now').mockReturnValue(start + 11 * 60_000);
+    const given = await post(ask);
+    expect(given.status).toBe(200);
+    expect(given.replies).toHaveLength(0);
+    const { data } = await a.db.from('whatsapp_events').select('id').eq('wamid', `telegram:${ownerChat}:${ask.update_id}`);
+    expect(data).toEqual([]);
   });
 });
 
