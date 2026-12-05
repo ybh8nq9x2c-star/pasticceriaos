@@ -38,7 +38,7 @@ export async function GET() {
 async function explicitlyRejected(): Promise<boolean> {
   try {
     const supabase = await createClient();
-    const { data, error } = await supabase.auth.getUser();
+    const { error } = await supabase.auth.getUser();
     if (error) return error.status === 401 || error.status === 403;
     return true; // Auth risponde: utente assente, oppure presente e senza appartenenza (revoca)
   } catch {
