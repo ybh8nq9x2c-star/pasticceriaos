@@ -16,7 +16,7 @@ import {
 import type { TeamOverview } from '@/modules/identity/team';
 
 const ROLE_LABELS: Record<string, string> = { owner: 'Titolare', baker: 'Responsabile laboratorio', viewer: 'Operatore (sola lettura)' };
-const CHANNEL_LABELS: Record<string, string> = { whatsapp: 'WhatsApp', telegram: 'Telegram di prova' };
+const CHANNEL_LABELS: Record<string, string> = { whatsapp: 'WhatsApp', telegram: 'Telegram' };
 const fieldClass = 'min-h-[44px] rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus';
 const buttonClass = 'inline-flex min-h-[44px] items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-60';
 const quiet = `${buttonClass} border border-border bg-surface-2 text-ink hover:bg-surface-offset`;

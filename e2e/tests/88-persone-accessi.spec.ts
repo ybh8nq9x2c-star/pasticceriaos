@@ -37,7 +37,8 @@ test.describe.configure({ mode: 'serial' });
 
 test.describe('Persone e accessi — invito, collegamento, uso, revoca', () => {
   test.skip(
-    !TEAM_OWNER || !TEAM_NEW || !TELEGRAM_OWNER || !telegramSimAvailable || container !== 'supabase_db_bakeryos-e2e',
+    // Qualunque stack locale di local.sh (anche uno isolato con E2E_PROJECT_ID), mai un database remoto.
+    !TEAM_OWNER || !TEAM_NEW || !TELEGRAM_OWNER || !telegramSimAvailable || !container?.startsWith('supabase_db_bakeryos'),
     'persone e accessi: solo sullo stack locale (scripts/e2e/local.sh), con seed e Telegram simulato',
   );
 
@@ -171,7 +172,9 @@ test.describe('Persone e accessi — invito, collegamento, uso, revoca', () => {
     await page.goto('/settings');
     const row = memberRow(page);
     await expect(row.getByTestId('team-member-role')).toContainText('Responsabile laboratorio');
-    await expect(row.getByTestId('team-member-link')).toContainText('Telegram di prova');
+    // Il canale si riconosce dall'attributo (la stessa etichetta «Telegram» vale in produzione e sul banco).
+    await expect(row.getByTestId('team-member-link')).toHaveAttribute('data-channel', 'telegram');
+    await expect(row.getByTestId('team-member-link').locator('span').first()).toHaveText('Telegram');
     await expect(row.getByTestId('team-member-link')).toContainText(String(MEMBER_CHAT).slice(-4));
     // Mai l'identità intera del canale.
     await expect(page.getByTestId('team-card')).not.toContainText(String(MEMBER_CHAT));

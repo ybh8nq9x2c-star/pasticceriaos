@@ -4,8 +4,8 @@
 // <ChannelLinkCard> — collegamento del PROPRIO canale (/settings).
 // Ogni persona, con la sua sessione BakeryOs, genera un codice a 8 cifre e lo
 // scrive nella propria chat. Dal canale non ci si collega né scollega, e nessuno
-// collega il canale di un altro. WhatsApp è il prodotto; Telegram compare solo
-// dove il banco di prova locale è acceso.
+// collega il canale di un altro. Telegram ha due voci: produzione (bot pubblico,
+// ADR 017) e banco di prova locale; dove non è attivo lo dice.
 // =============================================================================
 
 import { useActionState } from 'react';
@@ -30,6 +30,14 @@ const COPY = {
     where: (target: string | null) => `Scrivi questo messaggio${target ? ` al numero ${target}` : ' al numero WhatsApp di BakeryOs'}, dal telefono che vuoi collegare:`,
   },
   telegram: {
+    intro: 'Dalla tua chat privata su Telegram puoi chiedere i dati della pasticceria e, se il tuo ruolo lo prevede, registrare le operazioni di ogni giorno: ogni modifica parte solo dopo il tuo tap di conferma. Ognuno collega la propria chat con il proprio account; impostazioni, persone e nuovi fornitori si gestiscono soltanto dal sito.',
+    off: 'Telegram non è ancora attivo in questo ambiente.',
+    linked: 'Chat',
+    unlink: 'Scollega la chat',
+    link: 'Collega la mia chat Telegram',
+    where: (bot: string | null) => `Apri su Telegram la chat privata con ${bot ? `@${bot}` : 'il bot di BakeryOs'} (non un gruppo) e scrivi questo messaggio:`,
+  },
+  telegramBench: {
     intro: 'Telegram serve solo a provare in locale lo stesso motore di WhatsApp. Ogni persona collega la propria chat privata con il bot di prova: ruolo e pasticceria restano quelli del suo account.',
     off: 'Telegram di prova non è attivo in questo ambiente.',
     linked: 'Chat',
@@ -39,12 +47,19 @@ const COPY = {
   },
 } as const;
 
-export function ChannelLinkCard({ channel = 'whatsapp', initial, configured, businessNumber = null }: {
+export function ChannelLinkCard({ channel = 'whatsapp', initial, configured, businessNumber = null, bench = false, botUsername = null, problem = null }: {
   channel?: LinkChannel; initial: LinkStatus; configured: boolean; businessNumber?: string | null;
+  /** Telegram: banco di prova locale invece della produzione. */
+  bench?: boolean;
+  /** Telegram in produzione: nome pubblico del bot (senza @). */
+  botUsername?: string | null;
+  /** Perché il canale non è attivo, se c'è da dire di più di «non attivo» (es. configurazione incompleta). */
+  problem?: string | null;
 }) {
   const [started, startAction, starting] = useActionState<LinkActionState, FormData>(startChannelLinkAction, IDLE_STATE);
   const [revoked, revokeAction, revoking] = useActionState<LinkActionState, FormData>(revokeChannelLinkAction, IDLE_STATE);
-  const copy = COPY[channel];
+  const copy = channel === 'telegram' && bench ? COPY.telegramBench : COPY[channel];
+  const bot = channel === 'telegram' && !bench ? botUsername : null;
 
   const justRevoked = revoked.status === 'success';
   const active = initial.status === 'active' && !justRevoked;
@@ -54,7 +69,15 @@ export function ChannelLinkCard({ channel = 'whatsapp', initial, configured, bus
     <div className="px-6 py-5 space-y-4" data-testid={`${channel}-link-card`}>
       <p className="text-sm text-ink-muted">{copy.intro}</p>
 
-      {!configured && <p className="text-sm text-ink-muted" data-testid={`${channel}-not-configured`}>{copy.off}</p>}
+      {!configured && <p className="text-sm text-ink-muted" data-testid={`${channel}-not-configured`}>{problem ?? copy.off}</p>}
+
+      {configured && bot && (
+        <p className="text-sm text-ink">
+          Il bot di BakeryOs è{' '}
+          <a href={`https://t.me/${bot}`} target="_blank" rel="noopener noreferrer" className="link font-semibold text-primary" data-testid="telegram-bot-link">@{bot}</a>
+          : controlla il nome prima di scrivere.
+        </p>
+      )}
 
       {active && (
         <div className="space-y-3">
@@ -76,7 +99,7 @@ export function ChannelLinkCard({ channel = 'whatsapp', initial, configured, bus
         <div className="space-y-3">
           {code ? (
             <div className="rounded-xl border border-border bg-bg p-4 space-y-2" data-testid={`${channel}-link-code`}>
-              <p className="text-sm text-ink">{copy.where(businessNumber)}</p>
+              <p className="text-sm text-ink">{copy.where(channel === 'telegram' ? bot : businessNumber)}</p>
               <p className="font-mono text-lg font-bold text-ink tracking-wider" data-testid={`${channel}-link-code-value`}>
                 COLLEGA {code.slice(0, 4)} {code.slice(4)}
               </p>

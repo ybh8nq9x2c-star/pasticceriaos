@@ -114,16 +114,31 @@ async function recipientGate(link: repo.LinkRow, message: Pick<Inbound, 'userId'
 }
 const gateNotice = (gate: Exclude<Gate, 'ok'>, channel: ChannelName): OutMessage => text(gate === 'not_member' ? notMemberNotice(channel) : linkClosedNotice(channel));
 
-export async function handleInbound(message: Inbound, deps: EngineDeps): Promise<void> {
+/**
+ * Esito di un messaggio, per un trasporto che sa chiedere una riconsegna (Telegram: risposta non 2xx).
+ *   • handled — fatto, o non c'era nulla da fare: una riconsegna non servirebbe;
+ *   • busy — lo stesso messaggio è ancora in lavorazione: una riconsegna fra poco trova la risposta, o lo
+ *     riprende se il primo tentativo si è perso (dopo due minuti);
+ *   • undelivered — la risposta è salvata ma non è partita: una riconsegna la rimanda identica, senza
+ *     rielaborare. Solo per pochi minuti dall'arrivo: un errore di consegna permanente non deve far
+ *     ripetere lo stesso aggiornamento per ore.
+ * WhatsApp lo ignora (Meta riconsegna da sé); il motore non cambia comportamento in base all'esito.
+ */
+export type InboundOutcome = 'handled' | 'busy' | 'undelivered';
+const REDELIVERY_WINDOW_MS = 5 * 60_000;
+const afterDelivery = (delivered: boolean, event: Pick<repo.EventRow, 'created_at'>, deps: EngineDeps): InboundOutcome =>
+  delivered || deps.now().getTime() - new Date(event.created_at).getTime() >= REDELIVERY_WINDOW_MS ? 'handled' : 'undelivered';
+
+export async function handleInbound(message: Inbound, deps: EngineDeps): Promise<InboundOutcome> {
   const recipient = { phone: message.phone, userId: message.userId };
   const channel: ChannelName = deps.channel ?? 'whatsapp';
-  if (!message.phone && !message.userId) return; // mittente non identificabile: nessuna risposta
-  if (message.rawType.startsWith('system')) return; // cambi di numero/identità: nessuna azione automatica
+  if (!message.phone && !message.userId) return 'handled'; // mittente non identificabile: nessuna risposta
+  if (message.rawType.startsWith('system')) return 'handled'; // cambi di numero/identità: nessuna azione automatica
 
   const link = await repo.findActiveLink({ channel, waUserId: message.userId, waPhone: message.phone });
   if (!link) {
     if (deps.acceptLinkCodes !== false) await handleUnlinked(message, deps);
-    return;
+    return 'handled';
   }
 
   // 1) deduplica PRIMA di ogni inferenza
@@ -133,37 +148,35 @@ export async function handleInbound(message: Inbound, deps: EngineDeps): Promise
   });
   if (duplicate) {
     // L'evento appartiene al collegamento che lo ha ricevuto: una nuova identità o una nuova persona non lo eredita.
-    if (event.link_id !== link.id) return;
+    if (event.link_id !== link.id) return 'handled';
     if (event.status === 'done') {
       // Riconsegna: se la risposta non era partita la rimando identica, senza rielaborare — ma solo a chi può ancora riceverla.
       if (!event.reply_sent && Array.isArray(event.reply)) {
         const gate = await recipientGate(link, message);
         if (gate !== 'ok') {
           // Il contenuto memorizzato viene SOSTITUITO dall'avviso: nessuna riconsegna futura potrà rimandarlo.
-          await withhold(deps, recipient, event, link, gate);
-          return;
+          return afterDelivery(await withhold(deps, recipient, event, link, gate), event, deps);
         }
         const sent = await deliver(deps.transport, recipient, event.reply as OutMessage[]);
         if (sent) await repo.patchEvent(event.id, { reply_sent: true });
+        return afterDelivery(sent, event, deps);
       }
-      return;
+      return 'handled';
     }
     // Ancora in lavorazione da meno di due minuti: non parte una seconda elaborazione.
-    if (deps.now().getTime() - new Date(event.created_at).getTime() < 120_000) return;
+    if (deps.now().getTime() - new Date(event.created_at).getTime() < 120_000) return 'busy';
   }
 
   // 2) ruolo e collegamento ricontrollati sullo stato corrente
   const member = await repo.getMemberRole(link.user_id, link.organization_id);
   // ADR 015: ogni persona agisce con il PROPRIO ruolo, riletto a ogni messaggio (declassamento e uscita valgono subito).
   if (!member || !isChannelRole(member.role)) {
-    await withhold(deps, recipient, event, link, 'not_member');
-    return;
+    return afterDelivery(await withhold(deps, recipient, event, link, 'not_member'), event, deps);
   }
   await repo.touchLink(link.id, { waUserId: message.userId, waPhone: message.phone });
   const now = deps.now();
   if (await repo.countRecentEvents(link.id, new Date(now.getTime() - 60_000).toISOString()) > (deps.ratePerMinute ?? RATE_PER_MINUTE)) {
-    await finish(deps, recipient, event, [text('Troppi messaggi in un minuto: aspetta un momento e riprova.')]);
-    return;
+    return afterDelivery(await finish(deps, recipient, event, [text('Troppi messaggi in un minuto: aspetta un momento e riprova.')]), event, deps);
   }
 
   let out: OutMessage[];
@@ -180,11 +193,12 @@ export async function handleInbound(message: Inbound, deps: EngineDeps): Promise
     // Nessun contenuto del messaggio nei log ordinari.
     console.error('[whatsapp] elaborazione fallita', { event: event.id, kind: message.kind, error: error instanceof Error ? error.name : 'unknown' });
     await repo.patchEvent(event.id, { status: 'failed' });
-    await deliver(deps.transport, recipient, [text('Per un problema tecnico non sono riuscito a elaborare il messaggio. Non ho fatto nulla: riprova tra poco.')]);
-    return;
+    const told = await deliver(deps.transport, recipient, [text('Per un problema tecnico non sono riuscito a elaborare il messaggio. Non ho fatto nulla: riprova tra poco.')]);
+    // Avviso partito: la persona sa che deve riprovare. Avviso perso: una riconsegna riprende il messaggio dopo due minuti.
+    return told ? 'handled' : afterDelivery(false, event, deps);
   }
   // L'elaborazione può essere durata a lungo (lettura di una foto): chi riceve si ricontrolla ora.
-  await finish(deps, recipient, event, out.length > 0 ? out : [text(HELP)], { link, message });
+  return afterDelivery(await finish(deps, recipient, event, out.length > 0 ? out : [text(HELP)], { link, message }), event, deps);
 }
 
 async function deliver(transport: Transport, to: { phone: string | null; userId: string | null }, messages: OutMessage[]): Promise<boolean> {
@@ -201,25 +215,29 @@ async function deliver(transport: Transport, to: { phone: string | null; userId:
 async function finish(
   deps: EngineDeps, to: { phone: string | null; userId: string | null }, event: repo.EventRow, messages: OutMessage[],
   guard?: { link: repo.LinkRow; message: Pick<Inbound, 'userId' | 'phone'> },
-): Promise<void> {
+): Promise<boolean> {
   if (guard) {
     const gate = await recipientGate(guard.link, guard.message);
-    if (gate !== 'ok') { await withhold(deps, to, event, guard.link, gate); return; }
+    if (gate !== 'ok') return withhold(deps, to, event, guard.link, gate);
   }
-  // La risposta si salva PRIMA dell'invio: se WhatsApp la perde, la riconsegna la ritrova.
+  // La risposta si salva PRIMA dell'invio: se il canale la perde, la riconsegna la ritrova.
   await repo.patchEvent(event.id, { status: 'done', reply: messages, reply_sent: false });
-  if (await deliver(deps.transport, to, messages)) await repo.patchEvent(event.id, { reply_sent: true });
+  const sent = await deliver(deps.transport, to, messages);
+  if (sent) await repo.patchEvent(event.id, { reply_sent: true });
+  return sent;
 }
 
 /** Destinatario non più autorizzato: niente dati, solo l'avviso; le proposte ancora aperte smettono di valere. */
 async function withhold(
   deps: EngineDeps, to: { phone: string | null; userId: string | null }, event: repo.EventRow, link: repo.LinkRow, gate: Exclude<Gate, 'ok'>,
-): Promise<void> {
+): Promise<boolean> {
   const notice = [gateNotice(gate, deps.channel ?? 'whatsapp')];
   await repo.revokeOpenProposals(link.id);
   await repo.patchEvent(event.id, { status: 'done', reply: notice, reply_sent: false });
   console.info('[whatsapp] risposta trattenuta', { reason: gate });
-  if (await deliver(deps.transport, to, notice)) await repo.patchEvent(event.id, { reply_sent: true });
+  const sent = await deliver(deps.transport, to, notice);
+  if (sent) await repo.patchEvent(event.id, { reply_sent: true });
+  return sent;
 }
 
 /**

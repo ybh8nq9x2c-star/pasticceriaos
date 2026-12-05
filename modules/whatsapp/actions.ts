@@ -2,7 +2,7 @@
 
 // =============================================================================
 // modules/whatsapp/actions.ts — azioni del SITO per il collegamento del PROPRIO
-// canale (WhatsApp; Telegram solo dove il banco di prova locale è acceso).
+// canale (WhatsApp; Telegram dove è attivo: produzione o banco di prova locale).
 // Sottili: chi collega è l'utente della sessione, e le regole («un collegamento
 // per persona e canale», «mai dalla chat») stanno nelle RPC channel_link_*.
 // =============================================================================
@@ -11,18 +11,17 @@ import { z } from 'zod';
 import { BusinessRuleError, getErrorMessage } from '@/lib/errors';
 import type { ActionState } from '@/lib/utils';
 import { revokeLink, startLink, type LinkChannel } from './link';
-import { isChannelSessionConfigured } from './session';
-import { readTelegramBenchConfig } from './telegram';
+import { readTelegramChannel, telegramLive } from './telegram';
 
 export type LinkActionState = ActionState & { code?: string; expiresAt?: string };
 
 const channelSchema = z.enum(['whatsapp', 'telegram']);
 
-/** Il canale viene dal modulo ma vale solo se è uno dei due previsti e, per Telegram, se il banco è acceso QUI. */
+/** Il canale viene dal modulo ma vale solo se è uno dei due previsti e, per Telegram, se è attivo QUI. */
 function channelOf(form: FormData): LinkChannel {
   const channel = channelSchema.parse(form.get('channel') ?? 'whatsapp');
-  if (channel === 'telegram' && !(isChannelSessionConfigured() && readTelegramBenchConfig(process.env) !== null)) {
-    throw new BusinessRuleError('Telegram di prova non è attivo in questo ambiente.');
+  if (channel === 'telegram' && !telegramLive(readTelegramChannel(process.env))) {
+    throw new BusinessRuleError('Telegram non è attivo in questo ambiente.');
   }
   return channel;
 }

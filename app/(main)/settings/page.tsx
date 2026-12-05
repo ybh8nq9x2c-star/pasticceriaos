@@ -14,7 +14,7 @@ import { getTeamOverview, type TeamOverview } from '@/modules/identity/team';
 import { getLinkStatus, type LinkStatus } from '@/modules/whatsapp/link';
 import { metaConfigFromEnv } from '@/modules/whatsapp/meta';
 import { isChannelSessionConfigured } from '@/modules/whatsapp/session';
-import { readTelegramBenchConfig } from '@/modules/whatsapp/telegram';
+import { readTelegramChannel, telegramLive } from '@/modules/whatsapp/telegram';
 
 export const metadata: Metadata = { title: 'Impostazioni' };
 
@@ -60,9 +60,15 @@ export default async function SettingsPage() {
   const noLink: LinkStatus = { status: 'none', displayHint: null, verifiedAt: null, codeExpiresAt: null, lastSeenAt: null };
   const whatsapp: LinkStatus = await getLinkStatus('whatsapp').catch(() => noLink);
   const whatsappConfigured = metaConfigFromEnv() !== null && isChannelSessionConfigured();
-  // Telegram: solo dove il banco di prova locale è acceso (mai in produzione: vedi modules/whatsapp/telegram.ts).
-  const telegramBench = isChannelSessionConfigured() && readTelegramBenchConfig(process.env) !== null;
-  const telegram: LinkStatus | null = telegramBench ? await getLinkStatus('telegram').catch(() => noLink) : null;
+  // Telegram: produzione (bot pubblico) o banco di prova locale, deciso solo dall'ambiente (modules/whatsapp/telegram.ts).
+  const telegramChannel = readTelegramChannel(process.env);
+  const telegramBench = telegramChannel.state === 'bench';
+  const telegram: LinkStatus = telegramLive(telegramChannel) ? await getLinkStatus('telegram').catch(() => noLink) : noLink;
+  // Configurazione incompleta: lo si dice a tutti; i NOMI di ciò che manca (mai valori) solo al titolare.
+  const telegramProblem = telegramChannel.state === 'incomplete'
+    ? `Telegram non è ancora pronto: la configurazione del server è incompleta e i messaggi al bot non vengono elaborati.${
+      session.role === 'owner' ? ` Da completare: ${telegramChannel.missing.join(', ')}.` : ''}`
+    : null;
   // Persone e accessi: solo il titolare (lo ricontrolla il database). Un errore non blocca le Impostazioni.
   const team: TeamOverview | null = session.role === 'owner' ? await getTeamOverview().catch(() => null) : null;
 
@@ -115,15 +121,20 @@ export default async function SettingsPage() {
         />
       </div>
 
-      {/* Telegram: banco di prova locale dello stesso motore */}
-      {telegram && (
-        <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
-          <div className="px-6 py-4 border-b border-divider bg-bg">
-            <h2 className="text-base font-bold text-ink">Telegram di prova (solo in locale)</h2>
-          </div>
-          <ChannelLinkCard channel="telegram" initial={telegram} configured />
+      {/* Telegram: ognuno collega la PROPRIA chat privata da qui (produzione o banco di prova locale) */}
+      <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
+        <div className="px-6 py-4 border-b border-divider bg-bg">
+          <h2 className="text-base font-bold text-ink">{telegramBench ? 'Telegram di prova (solo in locale)' : 'Telegram'}</h2>
         </div>
-      )}
+        <ChannelLinkCard
+          channel="telegram"
+          initial={telegram}
+          configured={telegramLive(telegramChannel)}
+          bench={telegramBench}
+          botUsername={telegramChannel.state === 'production' ? telegramChannel.config.botUsername : null}
+          problem={telegramProblem}
+        />
+      </div>
 
       {/* Soglie stock */}
       <SectionCard title="Soglie magazzino">

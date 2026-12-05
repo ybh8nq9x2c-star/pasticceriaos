@@ -17,7 +17,7 @@ import { revokeLink, startLink } from '../link';
 import { CHANNEL_WORDS, notMemberNotice, revokedByOwnerNotice } from '../render';
 import { confirmFromSite, listMyProposals } from '../site';
 import { readTelegramBenchConfig } from '../telegram';
-import { BENCH_UNLINKED } from '../telegram-bench';
+import { BENCH_UNLINKED } from '../telegram-updates';
 import { TelegramTestChat, tgText, tgVerb } from './telegram-chat';
 import { addMember, body, Chat, count, createPerson, createWorld, linkChat, png, stockOf, verbId, type Member, type World } from './world';
 

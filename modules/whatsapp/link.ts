@@ -7,7 +7,7 @@
 // del codice; l'identità del canale viene legata a chi ha generato il codice
 // quando il webhook autenticato lo riceve (channel_link_claim, solo service
 // role, consumo atomico). Un collegamento aperto per persona e per canale (095):
-// WhatsApp è il prodotto, Telegram il banco di prova locale.
+// WhatsApp e Telegram (produzione, ADR 017, o banco di prova locale).
 // Avvio e revoca sono vietati dal canale stesso (P0261): dalla chat non ci si
 // collega né scollega, e nessuno collega il canale di un'altra persona.
 // =============================================================================

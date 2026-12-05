@@ -16,7 +16,7 @@ import type { OutMessage } from '../meta';
 import { COLUMNS_ISSUES, COLUMNS_ROWS, ddtColumns, type ColumnsDdt } from '../__tests__/ddt-columns.fixture';
 import { confirmFromSite, listMyProposals } from '../site';
 import type { TelegramBenchConfig } from '../telegram';
-import { handleTelegramBenchUpdate } from '../telegram-bench';
+import { handleTelegramUpdate } from '../telegram-updates';
 import { addMember, body, buttonsOf, count, createWorld, linkTelegramChat, png, stockOf, titleId, verbId, type Member, type MimoScript, type World } from './world';
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -958,7 +958,7 @@ describe('Telegram e WhatsApp simulato: stesso motore, stesse risposte, stessi e
   };
   const deliver = async (update: Record<string, unknown>) => {
     const from = sent.length;
-    await handleTelegramBenchUpdate(config, telegramUpdateSchema.parse(update), { client, mimo: twin.chat.deps().mimo, ratePerMinute: 100_000 });
+    await handleTelegramUpdate(config, telegramUpdateSchema.parse(update), { client, mimo: twin.chat.deps().mimo, ratePerMinute: 100_000 });
     return sent.slice(from);
   };
   const tgPhoto = (script: MimoScript, caption: string | null = null) => {

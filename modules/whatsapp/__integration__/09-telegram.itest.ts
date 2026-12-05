@@ -12,7 +12,7 @@ import * as ordering from '@/modules/ordering/service';
 import { startLink } from '../link';
 import { confirmFromSite, listMyProposals } from '../site';
 import type { TelegramBenchConfig } from '../telegram';
-import { BENCH_START, BENCH_UNLINKED, handleTelegramBenchUpdate } from '../telegram-bench';
+import { BENCH_START, BENCH_UNLINKED, handleTelegramUpdate } from '../telegram-updates';
 import { body, buttonsOf, count, createWorld, linkTelegramChat, png, stockOf, verbId, type MimoScript, type World } from './world';
 
 const CHAT = 700_000_000 + Math.floor(Math.random() * 90_000_000);
@@ -41,7 +41,7 @@ class TelegramChat {
   async deliver(update: Record<string, unknown>): Promise<Sent[]> {
     const from = this.sent.length;
     const parsed = telegramUpdateSchema.parse(update);
-    await handleTelegramBenchUpdate(this.config, parsed, { client: this.client, mimo: this.world.chat.deps().mimo, ratePerMinute: 100_000 });
+    await handleTelegramUpdate(this.config, parsed, { client: this.client, mimo: this.world.chat.deps().mimo, ratePerMinute: 100_000 });
     return this.sent.slice(from);
   }
   message(part: Record<string, unknown>, chatId = this.config.chatId, type = 'private') {

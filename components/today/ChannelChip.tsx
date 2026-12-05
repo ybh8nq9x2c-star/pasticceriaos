@@ -1,8 +1,8 @@
 // =============================================================================
 // <ChannelChip> — accesso al canale, riconoscibile e discreto.
 // Mostra solo ciò che è vero in questo ambiente (modules/whatsapp/access.ts):
-// il banco di prova Telegram (chat collegata o da collegare), WhatsApp collegato,
-// oppure l'invito a collegare il proprio numero (ogni membro, ADR 015). Se non
+// Telegram (produzione o banco di prova: chat collegata o da collegare), WhatsApp
+// collegato, oppure l'invito a collegare il proprio numero (ogni membro, ADR 015). Se non
 // c'è nulla da dire non occupa spazio: la console si consulta comunque.
 //
 // Due forme, stesse parole (redesign §8): `chip` sulla home, `nav` nel piede della
@@ -25,6 +25,10 @@ export function channelCopy(access: ChannelAccess): Copy | null {
       return { text: 'Chat di prova: Telegram', href: null, channel: 'telegram-test', action: false };
     case 'telegram_link':
       return { text: 'Collega la chat di prova', href: '/settings', channel: 'telegram-link', action: true };
+    case 'telegram_active':
+      return { text: 'Scrivi su Telegram', href: access.href, external: true, channel: 'telegram', action: true };
+    case 'telegram_connect':
+      return { text: 'Collega Telegram', href: '/settings', channel: 'telegram-connect', action: true };
     case 'whatsapp_link':
       return { text: 'Collega WhatsApp', href: '/settings', channel: 'whatsapp-link', action: true };
     case 'whatsapp_active':

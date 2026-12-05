@@ -10,7 +10,7 @@ import * as goodsReceipts from '@/modules/goods-receipts/service';
 import * as ordering from '@/modules/ordering/service';
 import { COLUMNS_ISSUES, COLUMNS_ROWS, COLUMNS_ROWS_EXPLICIT, PROVIDER_ISSUES, ddtColumns, misread, type FixtureIssue } from '../__tests__/ddt-columns.fixture';
 import type { TelegramBenchConfig } from '../telegram';
-import { handleTelegramBenchUpdate } from '../telegram-bench';
+import { handleTelegramUpdate } from '../telegram-updates';
 import { body, buttonsOf, count, createWorld, linkTelegramChat, png, titleId, verbId, type MimoScript, type World } from './world';
 
 let w: World;
@@ -521,7 +521,7 @@ describe('Telegram e WhatsApp simulato: stessa proposta e stessi controlli per l
   };
   const deliver = async (update: Record<string, unknown>) => {
     const from = sent.length;
-    await handleTelegramBenchUpdate(config, telegramUpdateSchema.parse(update), { client, mimo: twin.chat.deps().mimo, ratePerMinute: 100_000 });
+    await handleTelegramUpdate(config, telegramUpdateSchema.parse(update), { client, mimo: twin.chat.deps().mimo, ratePerMinute: 100_000 });
     return sent.slice(from);
   };
   const tgPhoto = (script: MimoScript, caption: string | null = null) => {

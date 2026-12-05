@@ -31,6 +31,23 @@ describe('accesso al canale sulla home', () => {
     expect(channelAccess({ ...bench, telegramLinkStatus: 'none', whatsappConfigured: true, linkStatus: 'none', role: 'viewer' })).toEqual({ kind: 'whatsapp_link' });
   });
 
+  it('Telegram in produzione: chi ha collegato la PROPRIA chat scrive al bot; gli altri vedono come collegarla', () => {
+    const live = { ...base, telegramBot: 'BakeryOsProvaBot' };
+    for (const role of ['owner', 'baker', 'viewer']) {
+      expect(channelAccess({ ...live, role, telegramLinkStatus: 'active' })).toEqual({ kind: 'telegram_active', href: 'https://t.me/BakeryOsProvaBot' });
+    }
+    for (const status of ['none', 'pending', 'expired'] as const) {
+      expect(channelAccess({ ...live, telegramLinkStatus: status })).toEqual({ kind: 'telegram_connect' });
+    }
+    // Stato non letto o persona senza ruolo: non si afferma nulla.
+    expect(channelAccess({ ...live, telegramLinkStatus: null })).toEqual({ kind: 'none' });
+    expect(channelAccess({ ...live, telegramLinkStatus: 'none', role: '' })).toEqual({ kind: 'none' });
+    // Bot non attivo (configurazione assente o incompleta): un collegamento rimasto nel database non annuncia nulla.
+    expect(channelAccess({ ...base, telegramBot: null, telegramLinkStatus: 'active' })).toEqual({ kind: 'none' });
+    // Dove WhatsApp è configurato, chi non ha collegato Telegram vede lo stato WhatsApp.
+    expect(channelAccess({ ...live, telegramLinkStatus: 'none', whatsappConfigured: true, linkStatus: 'none' })).toEqual({ kind: 'whatsapp_link' });
+  });
+
   it('WhatsApp collegato: link al numero business, se pubblicato', () => {
     const active = { ...base, whatsappConfigured: true, linkStatus: 'active' as const };
     expect(channelAccess({ ...active, displayNumber: '+39 011 555 0100' })).toEqual({ kind: 'whatsapp_active', href: 'https://wa.me/390115550100' });

@@ -67,13 +67,14 @@ export const UNLINKED = 'Questo numero non è collegato a BakeryOs. Ognuno colle
 
 /**
  * Parole del canale nei messaggi sul collegamento. È presentazione: il motore, le regole e i
- * controlli sono gli stessi per WhatsApp (il prodotto) e per Telegram (il banco di prova locale).
+ * controlli sono gli stessi per WhatsApp e per Telegram. Le parole di Telegram valgono sia in
+ * produzione sia sul banco di prova locale: indicano il sito su cui la persona ha il suo account.
  */
 export const CHANNEL_WORDS = {
   whatsapp: { sender: 'Questo numero', settings: 'Impostazioni → WhatsApp', unlinked: UNLINKED },
   telegram: {
-    sender: 'Questa chat', settings: 'Impostazioni → Telegram di prova',
-    unlinked: 'Questa chat non è collegata a BakeryOs. Per collegarla accedi al sito di prova con il TUO account, apri Impostazioni → Telegram di prova, genera il codice e scrivilo qui.',
+    sender: 'Questa chat', settings: 'Impostazioni → Telegram',
+    unlinked: 'Questa chat non è collegata a BakeryOs. Per collegarla accedi al sito di BakeryOs con il TUO account, apri Impostazioni → Telegram, genera il codice e scrivilo qui.',
   },
 } as const;
 export type ChannelName = keyof typeof CHANNEL_WORDS;

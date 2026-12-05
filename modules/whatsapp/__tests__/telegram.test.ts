@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { telegramUpdateSchema } from '@/modules/agent-capture/telegram';
 import { proposalMessage } from '../render';
-import { createTelegramTransport, readTelegramBenchConfig, telegramButtons, telegramHtml, telegramPrivateSender, telegramToInbound } from '../telegram';
+import { createTelegramTransport, readTelegramBenchConfig, readTelegramChannel, telegramButtons, telegramHtml, telegramPrivateSender, telegramToInbound } from '../telegram';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const env = (extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv => ({
@@ -50,6 +50,66 @@ describe('banco di prova Telegram: acceso solo in un ambiente locale', () => {
   it('un indirizzo alternativo dell\'API vale solo se è su questa macchina', () => {
     expect(readTelegramBenchConfig(env({ TELEGRAM_API_URL: 'http://127.0.0.1:4793/' }))?.apiUrl).toBe('http://127.0.0.1:4793');
     expect(readTelegramBenchConfig(env({ TELEGRAM_API_URL: 'https://proxy.example.test' }))).toBeNull();
+  });
+});
+
+// Valori sintetici: nessun token, segreto o chiave reale.
+const SECRET = 'sintetico_segreto_webhook_0123456789abcdef';
+const prod = (extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv => ({
+  NODE_ENV: 'production', RAILWAY_ENVIRONMENT_NAME: 'production', TELEGRAM_CHANNEL: 'production',
+  TELEGRAM_BOT_TOKEN: '123456:sintetico_token-di-prova', TELEGRAM_WEBHOOK_SECRET: SECRET, TELEGRAM_BOT_USERNAME: 'BakeryOsProvaBot',
+  NEXT_PUBLIC_SUPABASE_URL: 'https://abcdefghijkl.supabase.co', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'sintetico-anon',
+  SUPABASE_SERVICE_ROLE_KEY: 'sintetico-service', SUPABASE_JWT_SECRET: 'sintetico-jwt', ...extra,
+}) as NodeJS.ProcessEnv;
+const missingOf = (e: NodeJS.ProcessEnv) => {
+  const channel = readTelegramChannel(e);
+  return channel.state === 'incomplete' ? channel.missing : [];
+};
+
+describe('Telegram in produzione: acceso solo da un flag esplicito e con la configurazione completa', () => {
+  it('con il flag e tutto ciò che serve è in produzione, sull\'API ufficiale, con il nome del bot', () => {
+    expect(readTelegramChannel(prod())).toEqual({
+      state: 'production',
+      config: { mode: 'production', token: '123456:sintetico_token-di-prova', apiUrl: 'https://api.telegram.org', botUsername: 'BakeryOsProvaBot' },
+    });
+    expect(readTelegramChannel(prod({ TELEGRAM_BOT_USERNAME: '@BakeryOsProvaBot' })).state).toBe('production');
+  });
+
+  it('le variabili del banco non accendono mai la produzione, nemmeno con tutto il resto presente', () => {
+    expect(readTelegramChannel(prod({ TELEGRAM_CHANNEL: undefined })).state).toBe('off');
+    expect(readTelegramChannel(prod({ TELEGRAM_CHANNEL: undefined, TELEGRAM_TEST_ENGINE: '1' })).state).toBe('off');
+    // Il banco resta il banco: stack locale, niente Railway, e anche lì mai «production».
+    expect(readTelegramChannel(env({ SUPABASE_JWT_SECRET: 'x', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'y' }))).toEqual({
+      state: 'bench', config: { mode: 'bench', token: '123456:sintetico_token-di-prova', apiUrl: 'https://api.telegram.org', botUsername: null },
+    });
+    expect(readTelegramChannel(env()).state).toBe('off'); // banco senza chiavi del canale: spento come prima
+  });
+
+  it('flag presente ma configurazione incompleta: incompleta, con i SOLI nomi di ciò che manca, mai banco o pilota', () => {
+    expect(missingOf(prod({ TELEGRAM_BOT_TOKEN: undefined }))).toEqual(['TELEGRAM_BOT_TOKEN']);
+    expect(missingOf(prod({ TELEGRAM_BOT_TOKEN: 'senza-forma' }))).toEqual(['TELEGRAM_BOT_TOKEN']);
+    expect(missingOf(prod({ TELEGRAM_WEBHOOK_SECRET: undefined }))).toEqual(['TELEGRAM_WEBHOOK_SECRET']);
+    expect(missingOf(prod({ TELEGRAM_WEBHOOK_SECRET: 'corto' }))).toEqual(['TELEGRAM_WEBHOOK_SECRET']);
+    expect(missingOf(prod({ TELEGRAM_WEBHOOK_SECRET: `${SECRET}!` }))).toEqual(['TELEGRAM_WEBHOOK_SECRET']);
+    expect(missingOf(prod({ TELEGRAM_BOT_USERNAME: undefined }))).toEqual(['TELEGRAM_BOT_USERNAME']);
+    expect(missingOf(prod({ TELEGRAM_BOT_USERNAME: 'BakeryOs' }))).toEqual(['TELEGRAM_BOT_USERNAME']);
+    expect(missingOf(prod({ SUPABASE_SERVICE_ROLE_KEY: undefined, SUPABASE_JWT_SECRET: ' ' }))).toEqual(['SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_JWT_SECRET']);
+    expect(missingOf(prod({ TELEGRAM_CHANNEL: 'prod' }))).toEqual(['TELEGRAM_CHANNEL=production']);
+    expect(missingOf(prod({ TELEGRAM_TEST_ENGINE: '1' }))).toEqual(['TELEGRAM_TEST_ENGINE (da togliere)']);
+    // Con pilota M1T configurato: la produzione incompleta non ricade sul pilota (la route risponde 503).
+    expect(readTelegramChannel(prod({ TELEGRAM_BOT_USERNAME: undefined, TELEGRAM_PILOT_ORG_ID: ORG, TELEGRAM_PILOT_CHAT_IDS: '4242' })).state).toBe('incomplete');
+    for (const value of Object.values(readTelegramChannel(prod({ TELEGRAM_BOT_USERNAME: undefined })))) {
+      expect(JSON.stringify(value)).not.toContain(SECRET);
+    }
+  });
+
+  it('su Railway solo l\'API ufficiale; fuori da Railway un finto Telegram LOCALE per i collaudi', () => {
+    expect(missingOf(prod({ TELEGRAM_API_URL: 'http://127.0.0.1:4793' }))).toEqual(['TELEGRAM_API_URL (da togliere)']);
+    expect(missingOf(prod({ TELEGRAM_API_URL: 'https://proxy.example.test' }))).toEqual(['TELEGRAM_API_URL (da togliere)']);
+    const local = prod({ RAILWAY_ENVIRONMENT_NAME: undefined, TELEGRAM_API_URL: 'http://127.0.0.1:4793/' });
+    const channel = readTelegramChannel(local);
+    expect(channel.state === 'production' && channel.config.apiUrl).toBe('http://127.0.0.1:4793');
+    expect(missingOf(prod({ RAILWAY_ENVIRONMENT_NAME: undefined, TELEGRAM_API_URL: 'https://proxy.example.test' }))).toEqual(['TELEGRAM_API_URL (da togliere)']);
   });
 });
 

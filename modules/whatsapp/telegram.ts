@@ -1,36 +1,58 @@
 // =============================================================================
-// modules/whatsapp/telegram.ts — Telegram come BANCO DI PROVA del canale.
+// modules/whatsapp/telegram.ts — Telegram come canale dello stesso motore.
 //
-// Telegram non è un canale del prodotto: al lancio i clienti useranno WhatsApp.
-// Qui serve solo a provare dal telefono lo stesso motore (`engine.ts`): stesso
+// Telegram entra nello stesso motore di WhatsApp (`engine.ts`): stesso
 // interprete, stesso MiMo, stesso registro, stesse proposte e conferme, stessi
 // divieti. Questo file traduce soltanto il protocollo:
 //   aggiornamento Telegram → `Inbound`   ·   `OutMessage` → messaggio Telegram.
 // Nessuna regola di dominio e nessuna interpretazione qui: una correzione fatta
 // all'interprete vale per entrambi perché l'interprete è uno solo.
 //
-// È SPENTO per costruzione fuori da un ambiente di prova locale:
-//   • serve TELEGRAM_TEST_ENGINE=1 (assente = spento);
-//   • Supabase deve essere su questa macchina (127.0.0.1 / localhost): con il
-//     database di produzione, che è nel cloud, la configurazione è sempre null;
-//   • su Railway (RAILWAY_* presenti) è spento comunque.
-// Dalla 095 il banco non è più legato a UNA chat e a UNA pasticceria dichiarate
-// nell'ambiente: ogni mittente è risolto dal PROPRIO collegamento verificato
-// (codice generato dalla sua sessione del sito e scritto nella sua chat privata),
-// quindi si provano più persone e più pasticcerie. Un mittente sconosciuto non
-// legge e non scrive nulla: riceve solo le istruzioni per collegarsi.
+// Due modi, ESCLUSIVI e decisi solo dall'ambiente (`readTelegramChannel`):
+//   • PRODUZIONE (ADR 017): TELEGRAM_CHANNEL=production più una configurazione
+//     completa (token, segreto del webhook, nome del bot, chiavi del canale).
+//     Una configurazione incompleta non elabora nulla e lo dice nelle Impostazioni;
+//     non ricade mai sul banco né sul pilota M1T.
+//   • BANCO DI PROVA locale: TELEGRAM_TEST_ENGINE=1, Supabase su questa macchina,
+//     mai su Railway. Le variabili del banco non accendono mai la produzione.
+// In entrambi ogni mittente è risolto dal PROPRIO collegamento verificato (codice
+// generato dalla sua sessione del sito e scritto nella sua chat privata): più
+// persone e più pasticcerie convivono. Un mittente sconosciuto non legge e non
+// scrive nulla: riceve solo le istruzioni per collegarsi.
 // =============================================================================
 import type { TelegramButton, TelegramClient, TelegramUpdate } from '@/modules/agent-capture/telegram';
 import { splitForDelivery, type Inbound, type OutMessage, type Transport } from './meta';
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const OFFICIAL_API = 'https://api.telegram.org';
+const BOT_TOKEN = /^\d+:[A-Za-z0-9_-]+$/u;
+// setWebhook accetta 1–256 caratteri A-Z a-z 0-9 _ -: in produzione se ne pretendono almeno 32.
+const WEBHOOK_SECRET = /^[A-Za-z0-9_-]{32,256}$/u;
+// Nome pubblico del bot (BotFather): 5–32 caratteri, finisce con «bot».
+const BOT_USERNAME = /^[A-Za-z][A-Za-z0-9_]{1,28}bot$/iu;
+
+export type TelegramMode = 'production' | 'bench';
 
 export interface TelegramBenchConfig {
   token: string;
   /** API di Telegram: quella ufficiale, oppure un finto server LOCALE nei collaudi. */
   apiUrl: string;
+  /** Default 'bench'. Decide solo le parole di presentazione (/start), mai le regole. */
+  mode?: TelegramMode;
+  /** Nome pubblico del bot (senza @): noto solo in produzione. */
+  botUsername?: string | null;
 }
+
+/** Lo stato di Telegram in questo ambiente: un solo lettore per route, Impostazioni, home e azioni. */
+export type TelegramChannel =
+  | { state: 'production'; config: TelegramBenchConfig & { mode: 'production'; botUsername: string } }
+  | { state: 'bench'; config: TelegramBenchConfig & { mode: 'bench' } }
+  /** Produzione richiesta ma non utilizzabile: nessun aggiornamento viene elaborato. Solo NOMI di variabili. */
+  | { state: 'incomplete'; missing: string[] }
+  | { state: 'off' };
+
+const onRailway = (env: NodeJS.ProcessEnv) => Object.keys(env).some((name) => name.startsWith('RAILWAY_') && env[name]);
+const filled = (env: NodeJS.ProcessEnv, name: string) => Boolean(env[name]?.trim());
 
 function isLocalUrl(value: string | undefined): boolean {
   if (!value) return false;
@@ -47,14 +69,57 @@ export function readTelegramBenchConfig(env: NodeJS.ProcessEnv): TelegramBenchCo
   if (env.TELEGRAM_TEST_ENGINE?.trim() !== '1') return null;
   // Mai sul database di produzione: il banco di prova vive solo su uno stack locale.
   if (!isLocalUrl(env.NEXT_PUBLIC_SUPABASE_URL)) return null;
-  if (Object.keys(env).some((name) => name.startsWith('RAILWAY_') && env[name])) return null;
+  if (onRailway(env)) return null;
   const token = env.TELEGRAM_BOT_TOKEN?.trim();
-  if (!token || !/^\d+:[A-Za-z0-9_-]+$/u.test(token)) return null;
+  if (!token || !BOT_TOKEN.test(token)) return null;
   const api = env.TELEGRAM_API_URL?.trim();
   // Un indirizzo alternativo vale solo se è su questa macchina (finto Telegram dei collaudi).
   if (api && !isLocalUrl(api)) return null;
   return { token, apiUrl: (api ?? OFFICIAL_API).replace(/\/+$/u, '') };
 }
+
+/**
+ * Lo stato di Telegram, deciso SOLO dall'ambiente e a prova di errore:
+ *   • TELEGRAM_CHANNEL presente → si chiede la produzione. Vale solo se è esattamente
+ *     «production», il banco è spento e c'è tutto ciò che serve; altrimenti `incomplete`
+ *     (mai il banco, mai il pilota M1T). Su Railway l'API è soltanto quella ufficiale;
+ *     altrove un finto Telegram LOCALE è ammesso per i collaudi.
+ *   • altrimenti TELEGRAM_TEST_ENGINE=1 → il banco di prova locale (regole di sempre);
+ *   • altrimenti spento.
+ */
+export function readTelegramChannel(env: NodeJS.ProcessEnv): TelegramChannel {
+  const requested = env.TELEGRAM_CHANNEL?.trim();
+  const benchFlag = env.TELEGRAM_TEST_ENGINE?.trim() === '1';
+  if (requested) {
+    const missing: string[] = [];
+    if (requested !== 'production') missing.push('TELEGRAM_CHANNEL=production');
+    if (benchFlag) missing.push('TELEGRAM_TEST_ENGINE (da togliere)');
+    const token = env.TELEGRAM_BOT_TOKEN?.trim() ?? '';
+    if (!BOT_TOKEN.test(token)) missing.push('TELEGRAM_BOT_TOKEN');
+    if (!WEBHOOK_SECRET.test(env.TELEGRAM_WEBHOOK_SECRET?.trim() ?? '')) missing.push('TELEGRAM_WEBHOOK_SECRET');
+    const bot = (env.TELEGRAM_BOT_USERNAME?.trim() ?? '').replace(/^@/u, '');
+    if (!BOT_USERNAME.test(bot)) missing.push('TELEGRAM_BOT_USERNAME');
+    // Il motore legge e scrive come la persona collegata (JWT del canale) e risolve i collegamenti col service role.
+    for (const name of ['NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_JWT_SECRET']) {
+      if (!filled(env, name)) missing.push(name);
+    }
+    const api = env.TELEGRAM_API_URL?.trim();
+    if (api && (onRailway(env) || !isLocalUrl(api))) missing.push('TELEGRAM_API_URL (da togliere)');
+    if (missing.length > 0) return { state: 'incomplete', missing };
+    return {
+      state: 'production',
+      config: { mode: 'production', token, apiUrl: (api ?? OFFICIAL_API).replace(/\/+$/u, ''), botUsername: bot },
+    };
+  }
+  if (!benchFlag) return { state: 'off' };
+  const bench = readTelegramBenchConfig(env);
+  const session = ['SUPABASE_JWT_SECRET', 'NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_ANON_KEY'].every((name) => filled(env, name));
+  return bench && session ? { state: 'bench', config: { ...bench, mode: 'bench', botUsername: null } } : { state: 'off' };
+}
+
+/** Telegram elabora messaggi in questo ambiente (produzione o banco). */
+export const telegramLive = (channel: TelegramChannel): channel is Extract<TelegramChannel, { state: 'production' | 'bench' }> =>
+  channel.state === 'production' || channel.state === 'bench';
 
 /**
  * Identità del mittente nel collegamento del canale (colonna `wa_user_id`): l'identificativo numerico

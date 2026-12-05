@@ -135,7 +135,9 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     expect(stranger[0].chat_id).toBe(CHAT + 1);
     // 095: non c'è più una sola chat ammessa. Chi non ha collegato la propria chat riceve solo come collegarsi.
     expect(textOf(stranger)).toContain('Questa chat non è collegata a BakeryOs');
-    expect(textOf(stranger)).toContain('Impostazioni → Telegram di prova');
+    expect(textOf(stranger)).toContain('apri Impostazioni → Telegram, genera il codice');
+    // Le parole valgono anche in produzione: mai «sito di prova» in un messaggio del canale.
+    expect(textOf(stranger)).not.toContain('di prova');
     expect(textOf(stranger)).not.toMatch(/\d\s*kg/);
     expect(await say(request, 'quanto burro mi resta?', -1001234, 'supergroup')).toHaveLength(0);
   });

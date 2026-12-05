@@ -1,11 +1,11 @@
 // =============================================================================
 // Una chat Telegram finta per i collaudi d'integrazione: consegna aggiornamenti
-// al banco di prova (`handleTelegramBenchUpdate`) con un client Telegram finto e
+// al banco di prova (`handleTelegramUpdate`) con un client Telegram finto e
 // raccoglie le risposte. Nessuna configurazione di chat o pasticceria: come nel
 // banco vero, chi scrive è riconosciuto dal PROPRIO collegamento.
 // =============================================================================
 import { telegramUpdateSchema, type TelegramButton, type TelegramClient } from '@/modules/agent-capture/telegram';
-import { handleTelegramBenchUpdate } from '../telegram-bench';
+import { handleTelegramUpdate } from '../telegram-updates';
 import type { Chat } from './world';
 
 export interface TelegramSent { chatId: number; text: string; buttons: TelegramButton[] }
@@ -30,7 +30,7 @@ export class TelegramTestChat {
 
   async deliver(update: Record<string, unknown>): Promise<TelegramSent[]> {
     const from = this.sent.length;
-    await handleTelegramBenchUpdate(CONFIG, telegramUpdateSchema.parse(update), { client: this.client, mimo: this.engine.deps().mimo, ratePerMinute: 100_000 });
+    await handleTelegramUpdate(CONFIG, telegramUpdateSchema.parse(update), { client: this.client, mimo: this.engine.deps().mimo, ratePerMinute: 100_000 });
     return this.sent.slice(from);
   }
   message(part: Record<string, unknown>, chat: { id: number; type: string } = { id: this.chatId, type: 'private' }) {
