@@ -10,19 +10,30 @@
 #   e2e/perf/run.sh proxy [delay-ms]           # avvia il proxy di misura su :57399
 #   e2e/perf/run.sh app base|work              # build+start: base :3301 (ce72e58), work :3302
 #   e2e/perf/run.sh itest [args vitest]        # collaudi repository→DB (vitest.perf-db.config.ts)
+#   e2e/perf/run.sh nav base|work <etichetta> <ritardo-ms> <rtt-client-ms> desktop|mobile   # nav.spec.ts
+#
+# PERF_STACK=nav sposta TUTTO su un secondo stack dedicato (sessione «navigazione rapida»):
+# project_id bakeryos-nav, porte 583xx, proxy :58399, app :3401/:3402, ~/.bakeryos-nav,
+# .env.nav*.local. Senza PERF_STACK i valori restano quelli dello stack perf.
 # =============================================================================
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 for d in /opt/homebrew/opt/node@22/bin /usr/local/opt/node@22/bin; do [[ -x "$d/node" ]] && PATH="$d:$PATH" && break; done
 export PATH
-export E2E_PROJECT_ID=bakeryos-perf E2E_API_PORT=57321 E2E_DB_PORT=57322 E2E_SHADOW_PORT=57320 E2E_SMTP_PORT=57324
-SEED_ENV="$ROOT/.env.perf.local"
-PERF_HOME="${BAKERYOS_PERF_HOME:-$HOME/.bakeryos-perf}"
-PROXY_PORT=57399
+case "${PERF_STACK:-perf}" in
+  perf) P=57; A=33; NAME=perf ;;
+  nav)  P=58; A=34; NAME=nav ;;
+  *) echo "PERF_STACK sconosciuto: ${PERF_STACK}" >&2; exit 2 ;;
+esac
+export E2E_PROJECT_ID=bakeryos-$NAME E2E_API_PORT=${P}321 E2E_DB_PORT=${P}322 E2E_SHADOW_PORT=${P}320 E2E_SMTP_PORT=${P}324
+SEED_ENV="$ROOT/.env.$NAME.local"
+PERF_HOME="${BAKERYOS_PERF_HOME:-$HOME/.bakeryos-$NAME}"
+PROXY_PORT=${P}399
+BASE_PORT=${A}01 WORK_PORT=${A}02 SEED_PORT=${A}09
 
 derive() {
   local kind="$1" port="$2"
-  local out="$ROOT/.env.perf.$kind.local"
+  local out="$ROOT/.env.$NAME.$kind.local"
   umask 077
   sed -e "s#^NEXT_PUBLIC_SUPABASE_URL=.*#NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:$PROXY_PORT#" \
       -e "s#^NEXT_PUBLIC_APP_URL=.*#NEXT_PUBLIC_APP_URL=http://localhost:$port#" \
@@ -31,25 +42,36 @@ derive() {
 }
 
 case "${1:-}" in
-  local) shift; BAKERYOS_E2E_HOME="$PERF_HOME" E2E_PORT=3309 E2E_ENV_FILE="$SEED_ENV" exec bash "$ROOT/scripts/e2e/local.sh" "$@" ;;
-  derive) derive base 3301; derive work 3302 ;;
-  proxy) mkdir -p "$PERF_HOME"; exec node "$ROOT/e2e/perf/proxy.mjs" --listen $PROXY_PORT --target http://127.0.0.1:57321 --log "$PERF_HOME/requests.jsonl" --delay-ms "${2:-0}" ;;
+  local) shift; BAKERYOS_E2E_HOME="$PERF_HOME" E2E_PORT=$SEED_PORT E2E_ENV_FILE="$SEED_ENV" exec bash "$ROOT/scripts/e2e/local.sh" "$@" ;;
+  derive) derive base $BASE_PORT; derive work $WORK_PORT ;;
+  proxy) mkdir -p "$PERF_HOME"; exec node "$ROOT/e2e/perf/proxy.mjs" --listen $PROXY_PORT --target http://127.0.0.1:$E2E_API_PORT --log "$PERF_HOME/requests.jsonl" --delay-ms "${2:-0}" ;;
   app)
-    kind="${2:?base|work}"; port=3302; [[ "$kind" == base ]] && port=3301
-    BAKERYOS_E2E_HOME="$PERF_HOME/$kind" E2E_PORT=$port E2E_ENV_FILE="$ROOT/.env.perf.$kind.local" exec bash "$ROOT/scripts/e2e/local.sh" app ;;
+    kind="${2:?base|work}"; port=$WORK_PORT; [[ "$kind" == base ]] && port=$BASE_PORT
+    BAKERYOS_E2E_HOME="$PERF_HOME/$kind" E2E_PORT=$port E2E_ENV_FILE="$ROOT/.env.$NAME.$kind.local" exec bash "$ROOT/scripts/e2e/local.sh" app ;;
   test)
-    kind="${2:?base|work}"; shift 2; port=3302; [[ "$kind" == base ]] && port=3301
-    BAKERYOS_E2E_HOME="$PERF_HOME/$kind" E2E_PORT=$port E2E_ENV_FILE="$ROOT/.env.perf.$kind.local" exec bash "$ROOT/scripts/e2e/local.sh" test "$@" ;;
+    kind="${2:?base|work}"; shift 2; port=$WORK_PORT; [[ "$kind" == base ]] && port=$BASE_PORT
+    BAKERYOS_E2E_HOME="$PERF_HOME/$kind" E2E_PORT=$port E2E_ENV_FILE="$ROOT/.env.$NAME.$kind.local" exec bash "$ROOT/scripts/e2e/local.sh" test "$@" ;;
   flows)
     # e2e/perf/run.sh flows base|work <etichetta> <delay-ms> [args playwright]
     kind="${2:?base|work}" label="${3:?etichetta}" delay="${4:-0}"; shift 4 || shift $#
-    port=3302; [[ "$kind" == base ]] && port=3301
-    set -a; source "$ROOT/.env.perf.$kind.local"; set +a
+    port=$WORK_PORT; [[ "$kind" == base ]] && port=$BASE_PORT
+    set -a; source "$ROOT/.env.$NAME.$kind.local"; set +a
     mkdir -p "$PERF_HOME/flows"
     cd "$ROOT/e2e" && exec env -i PATH="$PATH" HOME="$HOME" NODE_PATH=./node_modules \
       BAKERYOS_E2E_BASE_URL="http://localhost:$port" E2E_BAKERY_EMAIL="$E2E_BAKERY_EMAIL" E2E_BAKERY_PASSWORD="$E2E_BAKERY_PASSWORD" \
       PERF_LABEL="$label" PERF_DELAY_MS="$delay" PERF_RUNS="${PERF_RUNS:-10}" PERF_OUT="$PERF_HOME/flows" PERF_SEARCH="${PERF_SEARCH:-}" PERF_RECEIPT="${PERF_RECEIPT:-}" PERF_ORG="${PERF_ORG:-}" \
       npx playwright test --config=./perf/playwright.config.ts "$@" ;;
+  nav)
+    # e2e/perf/run.sh nav base|work <etichetta> <ritardo-server-ms> <rtt-client-ms> desktop|mobile [args playwright]
+    kind="${2:?base|work}" label="${3:?etichetta}" delay="${4:-0}" rtt="${5:-0}" device="${6:-desktop}"; shift 6 || shift $#
+    port=$WORK_PORT; [[ "$kind" == base ]] && port=$BASE_PORT
+    set -a; source "$ROOT/.env.$NAME.$kind.local"; set +a
+    mkdir -p "$PERF_HOME/nav"
+    cd "$ROOT/e2e" && exec env -i PATH="$PATH" HOME="$HOME" NODE_PATH=./node_modules \
+      BAKERYOS_E2E_BASE_URL="http://localhost:$port" E2E_BAKERY_EMAIL="$E2E_BAKERY_EMAIL" E2E_BAKERY_PASSWORD="$E2E_BAKERY_PASSWORD" \
+      PERF_LABEL="$label" PERF_DELAY_MS="$delay" PERF_CLIENT_RTT_MS="$rtt" PERF_DEVICE="$device" PERF_PROXY="http://127.0.0.1:$PROXY_PORT" \
+      PERF_RUNS="${PERF_RUNS:-12}" PERF_ONLY="${PERF_ONLY:-}" PERF_PAUSE_MS="${PERF_PAUSE_MS:-1000}" PERF_OUT="$PERF_HOME/nav" PERF_SEARCH="${PERF_SEARCH:-}" \
+      npx playwright test --config=./perf/nav.config.ts --project="$device" "$@" ;;
   itest)
     # Solo le variabili dello stack perf (mai .env.local) e il container del suo DB.
     shift
