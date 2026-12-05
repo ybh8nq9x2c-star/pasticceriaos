@@ -11,10 +11,10 @@ webhook, migration). Produzione consultata solo in lettura e solo come metriche 
 
 | | |
 |---|---|
-| **Cosa cambia** | meno giri di rete **in sequenza** prima di ogni pagina (B2), elenco documenti filtrato e paginato nel DB (B4), impronta della home completa e più leggera (B7), pulizia dei ricevimenti fuori dal percorso bloccante (B5) |
+| **Cosa cambia** | meno giri di rete **in sequenza** prima di ogni pagina (B2), elenchi di documenti, ordini e scorte filtrati e paginati nel DB (B4), impronta della home completa e più leggera (B7), pulizia dei ricevimenti fuori dal percorso bloccante (B5) |
 | **Con latenza vicina a quella di oggi** (150 ms simulati per richiesta Supabase) | il branch è più veloce in **tutti i 16 passi** misurati: tra −10 % e −49 % sul contenuto utilizzabile o sulla conferma del server (tabella §4); impronta della home −28 % |
 | **Con latenza bassa** (30 ms, modello della situazione dopo B1) | più veloce in 10 passi, pari in 1, **più lento in 4 di 134–171 ms**: caricamenti di documento completi (§5, regressione nota e spiegata) |
-| **Correttezza** | casi prima rotti ora funzionano: oltre ~200 documenti `/documents` andava in errore (414); home e Analytics con molti ordini mostravano «Fonte non disponibile» (414); l'elenco documenti troncava a 1000 righe senza dirlo |
+| **Correttezza** | casi prima rotti ora funzionano: oltre ~200 documenti `/documents` andava in errore (414); home e Analytics con molti ordini mostravano «Fonte non disponibile» (414); documenti, ordini, scorte, Analytics e «atteso» troncavano a 1000 righe senza dirlo |
 | **Da fare prima del rilascio** | applicare la migration 096 (§9); decidere lo scheletro di pagina (§5) prima o insieme a B1 |
 
 Nessuna affermazione qui è «molto più veloce» senza la tabella che la sostiene. Tutti i numeri vengono da
@@ -239,6 +239,7 @@ Commit sul branch (dal più vecchio), ognuno con test e messaggio che spiega il 
 | `c2435df` | **B7** impronta della home completa e leggera, rifiuto e guasto distinti |
 | `a929427` | **B5** pulizia dei ricevimenti fuori dal percorso bloccante + migration 096 |
 | `9f7f4ad`, `ac3369d` | **B4** elenco documenti: filtri, ricerca, pagina e conteggi nel DB; ricerca per fornitore limitata |
+| `8027459` | **B4** elenco ordini e magazzino: stato, ricerca, pagina e conteggi nel DB; letture complete a pagine (Analytics, «atteso») |
 | `3df20e2`, `d574599` | banco: percorsi 5, 5b, 6 e strumenti di controllo |
 | `b8042d1` | pulizia (avviso di lint introdotto dal branch) |
 
@@ -306,10 +307,25 @@ fonte manca la pagina lo dice (la home a livello L ora mostra gli ordini invece 
 - `listDocuments` (coda attività, canale) e righe/anomalie: lette a pagine fino all'ultima, `in.(…)` a
   blocchi di 100. `listDocumentsOfOrder` filtra nel DB.
 - Home e Analytics: ordini aperti senza `in.(…)` nell'URL (prima 414 a livello L).
-- **Ancora aperto (misurato a livello L, uguale nella base):** elenco ordini «Tutti (1000)», magazzino
-  «1000 ingredienti» / «Mostra tutte le 1000 scorte», Analytics «1000 ingredienti». Stessa causa
-  (lettura completa troncata dal `max_rows`), stessa cura dei documenti; non fatto qui perché i volumi
-  reali sono due ordini di grandezza sotto la soglia (§11).
+- `/orders`: stato, ricerca per fornitore (senza accenti, stessa risoluzione in id `in`/`not.in` ≤ 150 dei
+  documenti, `lib/supabase/paging.ts`) e pagina da 50 nel DB. Senza filtro di stato prima gli ordini da
+  gestire, poi lo storico: la pagina scorre i due gruppi (data, creazione, id decrescenti), una sola fase
+  quando la pagina sta nel primo gruppo. Conteggi dei filtri in HEAD `count=exact`; pagina oltre la fine →
+  ultima; con una pagina di solo storico niente «Nessun ordine da gestire» falso, lo storico si apre e dice
+  «n di N». Ricerca troppo generica in entrambi i sensi → avviso `orders-search-broad`, nessun elenco.
+  Limite noto: la selezione delle bozze per l'invio in blocco vale per la pagina mostrata.
+- `/inventory`: conteggio delle righe mostrate in HEAD, «da fare» e «da verificare» lette tutte (a pagine),
+  le scorte registrate a pagine da 50 nel DB (`?vista=tutti&pagina=N`), stessi stati di
+  `stockRowState` espressi come filtri (`lib/inventory-row-filters.ts`, legati da un test). Il fornitore
+  accanto ai nomi ripetuti si decide sulle righe mostrate, non su tutto il magazzino.
+- `/analytics` e gli altri lettori completi (`listInventoryStockFull`, `listOrders`, `listOpenOrderLines`
+  per l'«atteso», `listInventoryLevels`): letti a pagine con ordinamento stabile fino all'ultima. A livello
+  L le righe d'ordine aperte sono 8 253: l'«atteso» del magazzino era troncato anche lui.
+- **Verificato a livello L** (3 305 ordini, 2 213 ingredienti, 313 fornitori; `e2e/perf/scale-check.mjs`
+  contro il controllo SQL): «Tutti (3305)», bozze 550, in arrivo 1 653, ricevuti 551, annullati 551; 67
+  pagine, `pagina=999` → 67 (3301–3305); «Fornitore 1» 1 170 (SQL 1 170, percorso `in`), «fornitore» 3 300
+  (percorso `not.in`); magazzino «2213 ingredienti · 0 da fare · 4 da verificare», «Mostra tutte le 2209
+  scorte» in 45 pagine (gruppi: 4 + 2 209 + 0 = 2 213, come in SQL); Analytics «2213 ingredienti».
 
 **B5 — manutenzione dei ricevimenti fuori dal percorso bloccante.** L'indice dei ricevimenti attendeva,
 prima delle sue letture, l'annullamento dei gusci vuoti uno alla volta (2 + N giri, senza ricontrollo al
@@ -360,7 +376,7 @@ quelli di questo branch:
 | La lentezza di produzione viene dal volume dei dati | **scartata**: volumi reali piccoli; a 0 ms le pagine stanno sotto i 170 ms; il tempo segue la profondità della catena × latenza |
 | Il collo di bottiglia è il browser | **probabilmente no**: nessun long task rilevato (con il limite dell'osservatore, §2); a 0 ms ogni passo resta sotto i ~400 ms |
 | Le chiamate Auth duplicate costano | **in parte**: nelle pagine Next le deduplica (2 per pagina); costano in middleware, Server Action e route handler, dove erano in sequenza → B2 |
-| Le pagine oltre una certa scala si rompono | **verificata**: 414 oltre ~215 id in `in.(…)` (gateway locale; limite del gateway di produzione non verificato) e troncamento a 1000 righe → B4 (documenti, home, Analytics); ordini e magazzino aperti |
+| Le pagine oltre una certa scala si rompono | **verificata**: 414 oltre ~215 id in `in.(…)` (gateway locale; limite del gateway di produzione non verificato) e troncamento a 1000 righe → B4 (documenti, home, Analytics, ordini, magazzino) |
 | Separare le invalidazioni (`revalidatePath`) del ricevimento accorcia il salvataggio | **non sostenuta**: il tempo del salvataggio è l'azione (~10 giri in sequenza) più il re-render della pagina corrente; gli altri `revalidatePath` segnano solo la cache. Non modificato. La leva vera è restituire la riga salvata senza rileggere la pagina: cambiamento più ampio, non fatto |
 | Accorciare il giro di polling della home | **non sostenuta**: il tempo canale → home è dominato dall'attesa del giro; accorciarlo moltiplica il carico su Auth per ogni home aperta. Invariato (8 s) |
 | La home si rilegge senza cambiamenti | **scartata**: 40 s di home aperta → solo impronte |
@@ -413,8 +429,8 @@ e porta propri) 47 suite SQL ok, 096 compresa; e2e completa sullo stack dedicato
 - **Limite dell'URL del gateway di produzione** non verificato (quello locale: ~8 KB).
 - **Costo di `listDocuments` a livello L** (coda attività, canale: lettura completa a pagine e blocchi)
   non misurato.
-- **Ordini e magazzino oltre 1000 righe** restano troncati (anche nella base); i volumi reali sono ~13 ordini
-  e ~113 ingredienti.
+- **Costo delle letture complete a livello L** (`listOrders` per documenti e canale, `listOpenOrderLines`
+  per l'«atteso»: 9 pagine con 8 253 righe aperte) non misurato.
 - **Scheletro di pagina e soglia di React** (§5): regressione nota a latenza bassa, decisione rimandata
   al titolare.
 - **ADR 010:** nessun confine Suspense toccato; esito della riproduzione `b1-repro` sulla build del branch (con la patch ADR 010): B1 20/20 navigazioni lista → ricetta completate, B2 spec 90 ×5 43/43, come nella tabella dell'ADR. È la variante **non strumentata** (con la correzione), che secondo il README può passare anche per tempi favorevoli: conferma l'assenza di regressioni evidenti, non sostituisce la variante `instrument`.
