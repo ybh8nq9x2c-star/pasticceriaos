@@ -28,6 +28,7 @@ import {
   isActivePath, activeNavItem, type NavItem, type NavSection,
 } from './navConfig';
 import { cn } from '@/lib/utils';
+import { LinkPending } from '@/components/ui/LinkPending';
 import { useDialogFocus } from '@/components/ui/useDialogFocus';
 
 interface MobileChromeProps {
@@ -291,6 +292,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                 {active && (
                   <span aria-hidden="true" className="absolute top-0 h-0.5 w-8 rounded-full bg-accent" />
                 )}
+                {!active && <LinkPending />}
               </Link>
             );
           })}

@@ -24,6 +24,7 @@ import {
   type NavSection,
 } from './navConfig';
 import { cn } from '@/lib/utils';
+import { LinkPending } from '@/components/ui/LinkPending';
 
 interface AppSidebarProps {
   variant?: 'customer' | 'supplier';
@@ -113,7 +114,7 @@ function SidebarSections({ sections, pathname, lowStockCount }: {
                 title={item.label}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex items-center gap-2.5 h-10 coarse:h-11 px-3 rounded-lg text-sm transition-colors',
+                  'relative flex items-center gap-2.5 h-10 coarse:h-11 px-3 rounded-lg text-sm transition-colors',
                   'justify-center xl:justify-start',
                   active
                     ? 'bg-primary-light text-ink font-bold'
@@ -129,6 +130,7 @@ function SidebarSections({ sections, pathname, lowStockCount }: {
                     />
                   )}
                 </span>
+                {!active && <LinkPending />}
                 <span className="hidden xl:inline truncate">{item.label}</span>
                 {showBadge && (
                   <span

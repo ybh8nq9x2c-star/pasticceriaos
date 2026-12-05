@@ -1,10 +1,11 @@
 'use client';
 // =============================================================================
-// components/ui/LinkPending.tsx — riscontro immediato sui collegamenti DENTRO una pagina.
-// Il menu e le schede del magazzino mostrano già subito lo scheletro di `(main)/loading.tsx`
-// (misurato: +100 ms). I collegamenti verso una sotto-pagina dello stesso layout (chiusura del
-// banco, un piano, la sezione del magazzino) invece lasciano la pagina vecchia ferma finché il
-// server non risponde: nessun segno che il tocco sia arrivato. Questo componente, messo dentro
+// components/ui/LinkPending.tsx — riscontro immediato sui collegamenti (menu, schede, sotto-pagine).
+// Con il prefetch già arrivato il menu mostra subito lo scheletro di `(main)/loading.tsx` (misurato:
+// +100 ms); senza (pagina appena aperta, gruppo «Operativo» appena aperto: 213 ms misurati) e per i
+// collegamenti verso una sotto-pagina dello stesso layout (chiusura del banco, un piano, la sezione
+// o le schede del magazzino) la pagina vecchia resta ferma finché il server non risponde.
+// Questo componente, messo dentro
 // il <Link> (che deve essere `relative`), mostra una barretta finché la navigazione è in corso.
 // Legge soltanto lo stato che <Link> tiene già (useOptimistic interno di next/link): nessun nuovo
 // confine Suspense, nessuna richiesta, nessun dato. Decorativo (aria-hidden).

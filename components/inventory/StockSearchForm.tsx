@@ -8,6 +8,7 @@
 import Link from 'next/link';
 import { Search, CalendarDays } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { FormPending } from '@/components/ui/FormPending';
 
 export function StockSearchForm({
   defaultValue,
@@ -47,9 +48,10 @@ export function StockSearchForm({
         </div>
         <button
           type="submit"
-          className="inline-flex items-center justify-center h-11 shrink-0 rounded-lg border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
+          className="relative inline-flex items-center justify-center h-11 shrink-0 rounded-lg border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
         >
           Cerca
+          <FormPending />
         </button>
       </form>
       {showPickupsLink && (

@@ -11,6 +11,7 @@ import { cookies } from 'next/headers';
 import { cn } from '@/lib/utils';
 import { WAREHOUSE_VIEWS, filterCookieName, rememberedQuery, viewHref, type WarehouseViewKey } from '@/lib/warehouse-views';
 import { RememberFilters } from './RememberFilters';
+import { LinkPending } from '@/components/ui/LinkPending';
 
 export async function WarehouseTabs({
   active,
@@ -46,6 +47,7 @@ export async function WarehouseTabs({
               )}
             >
               {v.label}
+              {!isActive && <LinkPending />}
               {count > 0 && (
                 <span className="tnum rounded-full bg-warning-light px-1.5 text-xs font-semibold text-warning-strong" data-testid={`warehouse-tab-${v.key}-count`}>
                   {count}<span className="sr-only"> da guardare</span>
