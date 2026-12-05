@@ -75,21 +75,21 @@ export async function signOut(): Promise<void> {
 export async function requireSession(): Promise<UserSession> {
   const supabase = await createClient();
 
+  // Verifica dell'utente col server Auth (mai la sola lettura del cookie): una volta per chiamata.
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) throw new AuthError();
 
-  const member = await repo.getMemberForCurrentUser();
-  if (!member) throw new AuthError('Nessuna organizzazione associata. Completa l\'onboarding.');
-
-  const org = await repo.getOrganizationById(member.organizationId);
-  if (!org) throw new AuthError('Organizzazione non trovata');
+  // Appartenenza e organizzazione in una sola richiesta (prima erano due in sequenza).
+  const found = await repo.getMemberWithOrganization(user.id);
+  if (!found) throw new AuthError('Nessuna organizzazione associata. Completa l\'onboarding.');
+  if (found.organizationName === null) throw new AuthError('Organizzazione non trovata');
 
   return {
     userId:           user.id,
     email:            user.email ?? '',
-    organizationId:   member.organizationId,
-    organizationName: org.name,
-    role:             member.role,
+    organizationId:   found.member.organizationId,
+    organizationName: found.organizationName,
+    role:             found.member.role,
   };
 }
 
@@ -97,6 +97,8 @@ export async function requireSession(): Promise<UserSession> {
  * Restituisce solo l'organization_id dell'utente corrente.
  * Versione leggera da usare nei service degli altri moduli.
  * Lancia AuthError se non autenticato o senza organizzazione.
+ * `getUser()` una sola volta: prima l'appartenenza lo ripeteva in sequenza (nelle Server
+ * Action e nei route handler, dove Next non deduplica le fetch, erano due chiamate Auth).
  */
 export async function requireOrgId(): Promise<string> {
   const supabase = await createClient();
@@ -104,10 +106,12 @@ export async function requireOrgId(): Promise<string> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new AuthError();
 
-  const member = await repo.getMemberForCurrentUser();
-  if (!member) throw new AuthError('Completa l\'onboarding prima di continuare.');
+  // Stessa query di requireSession: nei Server Components Next deduplica le GET identiche
+  // della stessa richiesta, quindi layout e pagina condividono un'unica lettura.
+  const found = await repo.getMemberWithOrganization(user.id);
+  if (!found) throw new AuthError('Completa l\'onboarding prima di continuare.');
 
-  return member.organizationId;
+  return found.member.organizationId;
 }
 
 // ---------------------------------------------------------------------------

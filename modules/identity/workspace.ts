@@ -40,8 +40,12 @@ async function requireWorkspace(expected: AccountType): Promise<WorkspaceSession
   // requireSession() throws AuthError if unauthenticated or without an org.
   // We translate that into a /login redirect here so callers never need a
   // try/catch (which would otherwise swallow the NEXT_REDIRECT below).
-  const session = await requireSession().catch((): never => redirect('/login'));
-  const accountType = await getAccountType();
+  // Le due letture partono insieme (dipendono solo dal cookie della richiesta): prima erano in
+  // sequenza. Nessun dato è mostrato finché ENTRAMBE non hanno risposto; la decisione è invariata.
+  const [session, accountType] = await Promise.all([
+    requireSession().catch((): never => redirect('/login')),
+    getAccountType(),
+  ]);
 
   if (accountType !== expected) {
     // Redirect to the user's OWN workspace (or unauthorized if undetermined).

@@ -124,16 +124,10 @@ export async function getMemberForCurrentUser(): Promise<OrgMember | null> {
   } = await supabase.auth.getUser();
 
   if (!user) return null;
+  return getMemberByUserId(user.id);
+}
 
-  const { data, error } = await supabase
-    .from('org_members')
-    .select('*')
-    .eq('user_id', user.id)
-    .maybeSingle();
-
-  if (error) throw mapSupabaseError(error);
-  if (!data) return null;
-
+function toMember(data: { id: string; organization_id: string; user_id: string; role: OrgMember['role']; created_at: string }): OrgMember {
   return {
     id: data.id,
     organizationId: data.organization_id,
@@ -141,6 +135,44 @@ export async function getMemberForCurrentUser(): Promise<OrgMember | null> {
     role: data.role,
     createdAt: data.created_at,
   };
+}
+
+/**
+ * Appartenenza dell'utente GIÀ verificato dal chiamante con `auth.getUser()` (stessa richiesta,
+ * stesso client). Non sostituisce la verifica: evita solo di ripeterla. RLS invariata.
+ */
+export async function getMemberByUserId(userId: string): Promise<OrgMember | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('org_members')
+    .select('*')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (error) throw mapSupabaseError(error);
+  return data ? toMember(data) : null;
+}
+
+/**
+ * Appartenenza + nome dell'organizzazione in UNA richiesta (embed sulla FK
+ * org_members_organization_id_fkey). L'organizzazione passa dalla sua RLS come
+ * nella lettura separata: se la policy non la mostra, `organizationName` è null.
+ */
+export async function getMemberWithOrganization(
+  userId: string,
+): Promise<{ member: OrgMember; organizationName: string | null } | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('org_members')
+    .select('id, organization_id, user_id, role, created_at, organizations(name)')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (error) throw mapSupabaseError(error);
+  if (!data) return null;
+  const org = data.organizations as { name: string } | { name: string }[] | null;
+  const name = Array.isArray(org) ? (org[0]?.name ?? null) : (org?.name ?? null);
+  return { member: toMember(data), organizationName: name };
 }
 
 export async function listOrgMembers(orgId: string): Promise<OrgMember[]> {
