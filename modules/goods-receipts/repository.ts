@@ -83,6 +83,41 @@ export async function patchReceipt(
   if (error) throw mapSupabaseError(error);
 }
 
+/**
+ * 096: archiviazione dei gusci in una scrittura condizionata nel DB (righe ricontrollate al
+ * momento della modifica). `null` = funzione non ancora presente (deploy prima della migration):
+ * il chiamante usa il percorso precedente.
+ */
+export async function rpcArchiveStaleDraftReceipts(maxAgeDays: number): Promise<number | null> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('archive_stale_draft_receipts', { p_max_age_days: maxAgeDays });
+  if (error?.code === 'PGRST202') return null;
+  if (error) throw mapSupabaseError(error);
+  return data ?? 0;
+}
+
+/**
+ * Archivia (status 'cancelled') le bozze indicate SOLO se al momento della scrittura sono ancora
+ * gusci: bozza, senza documento d'origine, nessuna riga registrata dalle RPC (last_line_id),
+ * più vecchie del limite. Una sola richiesta per tutte; restituisce gli id davvero archiviati.
+ */
+export async function archiveDraftShells(orgId: string, ids: string[], createdBefore: string): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const supabase = await createClient<Database>();
+  const { data, error } = await supabase
+    .from('purchase_receipts')
+    .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+    .eq('organization_id', orgId)
+    .in('id', ids)
+    .eq('status', 'draft')
+    .is('source_document_id', null)
+    .is('last_line_id', null)
+    .lt('created_at', createdBefore)
+    .select('id');
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []).map((r) => r.id);
+}
+
 export async function insertLines(rows: LineInsert[]): Promise<void> {
   if (rows.length === 0) return;
   const supabase = await createClient<Database>();

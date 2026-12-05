@@ -5,6 +5,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
+import { readAllPages } from '@/lib/supabase/paging';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import type { InventoryLevel, InventoryMovement, LowStockAlert, IngredientBatch, ExpiringBatch } from './types';
 import type { CreateMovementInput, UpdateThresholdInput } from './schemas';
@@ -17,14 +18,17 @@ import { romeDayStartIso, nextIsoDay } from './answer';
 
 export async function listInventoryLevels(orgId: string): Promise<InventoryLevel[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  // A pagine con ordinamento stabile (nome, poi id): oltre 1000 righe il max_rows troncava in silenzio.
+  const { data, error } = await readAllPages((from, to) => supabase
     .from('inventory_levels')
     .select('*, ingredient_products(name, unit)')
     .eq('organization_id', orgId)
-    .order('ingredient_products(name)');
+    .order('ingredient_products(name)')
+    .order('id')
+    .range(from, to));
 
   if (error) throw mapSupabaseError(error);
-  return (data ?? []).map(toLevel);
+  return data.map(toLevel);
 }
 
 export async function getLevelByIngredient(

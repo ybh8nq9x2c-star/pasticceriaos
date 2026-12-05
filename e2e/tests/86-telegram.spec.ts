@@ -110,7 +110,9 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
 
   const burroRow = (page: Page) => page.getByTestId('inventory-row').filter({ hasText: 'Burro' });
   /** La riga del magazzino: nome, quantità e unità, senza altre cifre in mezzo («Burro 8 kg», non 18 né 80). */
-  const STOCK = (kg: number) => new RegExp(`Burro\\s*${kg}\\s*kg`);
+  // Nome, poi il fornitore se l'anagrafica lo ha (sempre visibile da ac44250: testo senza cifre), poi
+  // ESATTAMENTE la quantità: «Burro · Bianchi Latticini · 8 kg» sì, «… 18 kg» no.
+  const STOCK = (kg: number) => new RegExp(`Burro(?:[^\\d]*?)\\s*${kg}\\s*kg`);
   // L'ordine si apre dalla lista finché è da gestire; una volta ricevuto finisce nello
   // storico (chiuso): da lì in poi si torna al suo indirizzo.
   let orderUrl = '';
@@ -339,7 +341,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     if (homeFixturesAvailable && TG_ORG) telegramCountFixture(TG_ORG, TELEGRAM_OWNER!.email);
     const readings = mimo.calls;
     await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
-    const farina30 = (p: Page) => p.getByTestId('inventory-row').filter({ hasText: /Farina 00\s*30\s*kg/ });
+    const farina30 = (p: Page) => p.getByTestId('inventory-row').filter({ hasText: /Farina 00(?:[^\d]*?)\s*30\s*kg/ });
     await page.goto('/inventory?vista=tutti');
     await expect(page.getByTestId('inventory-row').first()).toBeVisible();
     await expect(farina30(page)).toHaveCount(0);

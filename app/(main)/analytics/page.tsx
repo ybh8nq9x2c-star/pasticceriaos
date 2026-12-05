@@ -5,7 +5,6 @@ import { DetailDisclosure } from '@/components/ui/DetailDisclosure';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { formatQuantity } from '@/components/ui/QuantityFact';
 import { SourceStamp } from '@/components/ui/SourceStamp';
-import { stockRowState } from '@/lib/inventory-row-state';
 import { formatUnitPrice } from '@/lib/price-format';
 import { sectionSource, settleSources, type SourceRead } from '@/lib/source-status';
 import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
@@ -15,9 +14,10 @@ import { getPosHealth } from '@/modules/pos/service';
 import { EXCLUDED_COSTS_NOTE, MARGIN_LABEL, costSummaryLabel } from '@/modules/reporting/cost-status';
 import {
   getIngredientPurchaseStats,
-  getInventoryStockFull,
   getMonthlySpend,
-  getOpenOrders,
+  getRecentOpenOrders,
+  getOrdersOverview,
+  getStockOverview,
   getRecipeCosts,
 } from '@/modules/reporting/service';
 import type { OpenOrder } from '@/modules/reporting/types';
@@ -92,6 +92,8 @@ export default async function AnalyticsPage(props: {
   const receiptsPage = Math.min(Math.max(Number.parseInt(params.pagina ?? '1', 10) || 1, 1), 1000);
   const before = previousPeriod(period.from, period.to);
 
+  const stockOverview = getStockOverview().then((o) => ({ ...o.stock, topValue: o.topValue }));
+  const ordersOverview = Promise.all([getOrdersOverview(), getRecentOpenOrders(5)]).then(([o, recent]) => ({ ...o.orders, recent }));
   const { values, reads } = await settleSources({
     salesDays: getSalesDaily(period.from, period.to),
     salesBefore: getSalesDaily(before.from, before.to),
@@ -99,8 +101,10 @@ export default async function AnalyticsPage(props: {
     salesRegime: getSalesRegime(),
     posHealth: getPosHealth('mipos'),
     daySales: openDay ? listSalesForDay(openDay, RECEIPTS_PER_PAGE, (receiptsPage - 1) * RECEIPTS_PER_PAGE) : Promise.resolve(null),
-    stock: getInventoryStockFull(),
-    orders: getOpenOrders(),
+    // Scorte e ordini: aggregati sull'intero insieme nel DB (097: due funzioni, fonti indipendenti)
+    // e, per gli ordini, i 5 più recenti. Prima: righe scaricate e contate qui, troncate a 1000 da PostgREST.
+    stock: stockOverview,
+    orders: ordersOverview,
     monthlySpend: getMonthlySpend(6),
     ingredientStats: getIngredientPurchaseStats(10),
     recipes: getRecipeCosts(),
@@ -123,20 +127,19 @@ export default async function AnalyticsPage(props: {
   const salesComparison = salesSummary && values.salesBefore ? comparePeriods(salesSummary, summarizePeriod(values.salesBefore)) : null;
   const openDayRow = openDay ? salesDays?.find((d) => d.day === openDay) ?? null : null;
   const recipes = values.recipes?.filter((recipe) => recipe.isActive);
-  const unpricedStock = stock?.filter((item) => item.stockValue === null).length ?? 0;
-  const stockValue = stock && (stock.length === 0 || unpricedStock < stock.length)
-    ? stock.reduce((sum, item) => sum + (item.stockValue ?? 0), 0) : null;
-  const toOrder = stock?.filter((item) => stockRowState(item).state === 'to_do').length ?? 0;
-  const totalOrders = orders?.reduce((sum, order) => sum + (order.totalAmount ?? 0), 0);
-  const ordersWithoutTotal = orders?.filter((order) => order.totalAmount === null).length ?? 0;
+  // Stesse regole di prima, sugli aggregati: valore nullo se nessuna riga ha prezzo; importi noti
+  // distinti da quelli mancanti; «da riordinare» = stato «da fare» di stockRowState.
+  const unpricedStock = stock?.unpriced ?? 0;
+  const stockValue = stock && (stock.total === 0 || unpricedStock < stock.total) ? stock.valueKnown : null;
+  const toOrder = stock?.toOrder ?? 0;
+  const totalOrders = orders?.totalKnown;
+  const ordersWithoutTotal = orders?.withoutTotal ?? 0;
   const latestMonth = monthlySpend?.at(-1);
   const maxSpend = Math.max(0, ...(monthlySpend ?? []).map((month) => month.totalSpend));
   const hasReceived = monthlySpend?.some((month) => month.ordersReceived > 0);
-  const positiveStock = stock?.flatMap((item) => item.stockValue !== null && item.stockValue > 0
-    ? [{ item, value: item.stockValue }] : []);
-  const positiveStockValue = positiveStock?.reduce((sum, row) => sum + row.value, 0) ?? 0;
-  const topValue = positiveStock?.sort((a, b) => b.value - a.value).slice(0, 5);
-  const allEmpty = stock?.length === 0 && orders?.length === 0 && hasReceived === false
+  const positiveStockValue = stock?.valuePositive ?? 0;
+  const topValue = stock?.topValue.map((item) => ({ item, value: item.stockValue }));
+  const allEmpty = stock?.total === 0 && orders?.count === 0 && hasReceived === false
     && ingredientStats?.length === 0 && recipes?.length === 0;
 
   return (
@@ -165,9 +168,9 @@ export default async function AnalyticsPage(props: {
           <OverviewNumber label="Valore magazzino" value={stockValue === null ? null : formatCurrency(stockValue)} unit="€"
             note={!stock ? 'Dato non disponibile' : stockValue === null ? 'Nessun prezzo per valorizzare le scorte'
               : unpricedStock > 0 ? `Valore parziale · ${unpricedStock} senza prezzo` : 'Ai prezzi correnti'} />
-          <OverviewNumber label="Ordini in corso" value={orders ? formatQuantity(orders.length) : null}
+          <OverviewNumber label="Ordini in corso" value={orders ? formatQuantity(orders.count) : null}
             note={totalOrders === undefined ? 'Dato non disponibile'
-              : orders?.length && ordersWithoutTotal === orders.length ? 'Importi non disponibili'
+              : orders?.count && ordersWithoutTotal === orders.count ? 'Importi non disponibili'
               : `€${formatCurrency(totalOrders)} ${ordersWithoutTotal > 0 ? 'di importi noti' : 'totali'}`} />
           <OverviewNumber label="Spesa dell’ultimo mese" value={latestMonth && latestMonth.ordersReceived > 0 ? formatCurrency(latestMonth.totalSpend) : null}
             unit="€" note={!monthlySpend ? 'Dato non disponibile' : latestMonth && latestMonth.ordersReceived > 0
@@ -175,7 +178,7 @@ export default async function AnalyticsPage(props: {
         </dl>
         {stock && (
           <p className="text-sm text-ink-muted">
-            {formatQuantity(stock.length)} ingredienti
+            {formatQuantity(stock.total)} ingredienti
             {toOrder > 0 && (<> · {formatQuantity(toOrder)} scorte da riordinare{' · '}<Link href="/inventory" className={linkClass}>Vai al magazzino</Link></>)}
           </p>
         )}
@@ -216,10 +219,10 @@ export default async function AnalyticsPage(props: {
           <div data-testid="analytics-stock-distribution" className="space-y-2 rounded-xl border border-border bg-surface-2 p-4">
             <h3 className="text-base font-semibold text-ink">Distribuzione scorte</h3>
             {!stock ? <p className="text-sm text-warning-strong">Non posso dire come sono distribuite le scorte.</p>
-              : stock.length === 0 ? <p className="text-sm text-ink-muted">Nessun ingrediente tracciato.</p>
+              : stock.total === 0 ? <p className="text-sm text-ink-muted">Nessun ingrediente tracciato.</p>
               : <>
                 <Distribution items={Object.entries(stockLabels).map(([status, label]) => ({
-                  label, count: stock.filter((item) => item.stockStatus === status).length,
+                  label, count: stock.byStatus[status as keyof typeof stock.byStatus],
                 }))} />
                 <Link href="/inventory" className={linkClass}>Vai al magazzino</Link>
               </>}
@@ -227,10 +230,10 @@ export default async function AnalyticsPage(props: {
           <div data-testid="analytics-order-distribution" className="space-y-2 rounded-xl border border-border bg-surface-2 p-4">
             <h3 className="text-base font-semibold text-ink">Distribuzione ordini aperti</h3>
             {!orders ? <p className="text-sm text-warning-strong">Non posso dire come sono distribuiti gli ordini.</p>
-              : orders.length === 0 ? <p className="text-sm text-ink-muted">Nessun ordine aperto.</p>
+              : orders.count === 0 ? <p className="text-sm text-ink-muted">Nessun ordine aperto.</p>
               : <>
                 <Distribution items={Object.entries(orderLabels).map(([status, label]) => ({
-                  label, count: orders.filter((order) => order.status === status).length,
+                  label, count: orders.byStatus[status as keyof typeof orders.byStatus] ?? 0,
                 })).filter(({ label, count }) => label !== orderLabels.partial || count > 0)} />
                 <Link href="/orders" className={linkClass}>Vedi gli ordini aperti</Link>
               </>}
@@ -351,11 +354,11 @@ export default async function AnalyticsPage(props: {
         <DetailDisclosure label="Ordini aperti recenti" testId="analytics-orders-detail">
           <AnalyticsSource section="ordini-recenti" reads={[reads.orders]} />
           {!orders ? <p className="text-sm text-warning-strong">Non posso elencare gli ordini aperti.</p>
-            : orders.length === 0 ? <p className="text-sm text-ink-muted">Nessun ordine aperto.</p>
+            : orders.count === 0 ? <p className="text-sm text-ink-muted">Nessun ordine aperto.</p>
             : (
               <>
                 <ul className="divide-y divide-divider">
-                  {orders.slice(0, 5).map((order) => (
+                  {orders.recent.map((order) => (
                     <li key={order.orderId}>
                       <Link href={`/orders/${order.orderId}`}
                         className={`${rowClass} md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)]`}>

@@ -19,8 +19,9 @@ import { normalizeName } from './matching';
 import { compareDocument, type VerificationLimit } from './compare';
 import { createDocumentSchema, supplierUploadSchema, resolveAnomalySchema } from './schemas';
 import { DOCUMENT_TYPE_LABELS, type CommercialDocument, type DocumentListItem } from './types';
-import type { DocumentType, UnitOfMeasure } from '@/lib/database.types';
+import type { DocumentStatus, DocumentType, UnitOfMeasure } from '@/lib/database.types';
 import { sha256OfFile } from '@/lib/file-hash';
+import { normalizeSearch, supplierSearchFilter } from '@/lib/supabase/paging';
 import { unitConversionFactor } from '@/lib/units';
 
 
@@ -38,6 +39,48 @@ async function requireWriterOrg(action: string): Promise<string> {
 export async function listDocuments(): Promise<DocumentListItem[]> {
   const orgId = await requireOrgId();
   return repo.listDocuments(orgId);
+}
+
+const PAGE_SIZE = 50;
+const normalize = normalizeSearch;
+/** Ricerca per fornitore come filtro (in / not.in sotto il limite dell'URL): lib/supabase/paging.ts. */
+export { supplierSearchFilter };
+
+/**
+ * Pagina dell'elenco documenti (/documents). Stessa ricerca di prima — numero, nome del fornitore
+ * o tipo, senza accenti né maiuscole — ma eseguita nel DB: i nomi dei fornitori e le etichette dei
+ * tipi si risolvono qui in id e codici. Totali e conteggi sono dell'intero archivio.
+ */
+const documentPageSchema = z.object({
+  status: z.enum(['received', 'matched', 'anomaly', 'archived']).nullable(),
+  type: z.enum(['order_confirmation', 'delivery_note', 'invoice', 'credit_note']).nullable(),
+  q: z.string().transform((v) => v.trim().slice(0, 80)),
+  page: z.coerce.number().int().min(1).max(10_000).catch(1),
+});
+
+export async function listDocumentsPage(raw: {
+  status: DocumentStatus | null;
+  type: DocumentType | null;
+  q: string;
+  page: number | string;
+}): Promise<repo.DocumentPage & { pageSize: number; supplierSearchTooBroad: boolean }> {
+  const orgId = await requireOrgId();
+  const input = documentPageSchema.parse(raw);
+  const { q, page } = input;
+  const needle = normalize(q);
+  const suppliers = q ? await repo.listSupplierNames(orgId) : [];
+  const supplierFilter = q ? supplierSearchFilter(suppliers, needle) : null;
+  const supplierSearchTooBroad = q !== '' && supplierFilter === null;
+  const result = await repo.listDocumentsPage(orgId, {
+    status: input.status,
+    type: input.type,
+    numberLike: q ? q : null,
+    suppliers: supplierFilter,
+    types: q ? (Object.keys(DOCUMENT_TYPE_LABELS) as DocumentType[]).filter((t) => normalize(DOCUMENT_TYPE_LABELS[t]).includes(needle)) : [],
+    page,
+    pageSize: PAGE_SIZE,
+  });
+  return { ...result, pageSize: PAGE_SIZE, supplierSearchTooBroad };
 }
 
 export async function getDocument(id: string): Promise<CommercialDocument> {

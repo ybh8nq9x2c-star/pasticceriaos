@@ -3,6 +3,7 @@
 // Business logic per purchase orders.
 // =============================================================================
 
+import { z } from 'zod';
 import { requireOrgId } from '@/modules/identity/service';
 import { createClient } from '@/lib/supabase/server';
 import { BusinessRuleError, mapSupabaseError, NotFoundError } from '@/lib/errors';
@@ -11,6 +12,8 @@ import { generateSupplierToken, isPortalConfigured } from '@/lib/supplier-token'
 import { getLowStockAlerts } from '@/modules/inventory/service';
 import { listIngredients } from '@/modules/catalog/service';
 import * as repo from './repository';
+import { CLOSED_ORDER_STATUSES, OPEN_ORDER_STATUSES, ORDER_LIST_STATES, type OrderListStateKey } from './list-views';
+import { normalizeSearch, supplierSearchFilter } from '@/lib/supabase/paging';
 import * as reportingRepo from '@/modules/reporting/repository';
 import { createOrderSchema, updateOrderSchema, changeStatusSchema } from './schemas';
 import type {
@@ -61,6 +64,43 @@ async function assertOrderInOrg(order: PurchaseOrder): Promise<void> {
 export async function listOrders(): Promise<PurchaseOrderListItem[]> {
   const orgId = await requireOrgId();
   return repo.listOrders(orgId);
+}
+
+const ORDER_PAGE_SIZE = 50;
+const orderPageSchema = z.object({
+  state: z.enum(ORDER_LIST_STATES.map((s) => s.key) as [OrderListStateKey, ...OrderListStateKey[]]).nullable().catch(null),
+  q: z.string().transform((v) => v.trim().slice(0, 80)),
+  page: z.coerce.number().int().min(1).max(10_000).catch(1),
+});
+
+/**
+ * Pagina dell'elenco ordini (/orders): stato, ricerca per fornitore (senza accenti né maiuscole,
+ * nomi risolti qui in id) e pagina nel DB. Senza filtro di stato prima gli ordini da gestire, poi
+ * lo storico. Conteggi dei filtri sull'intero archivio.
+ */
+export async function listOrdersPage(raw: { state: string | null; q: string; page: number | string }): Promise<
+  repo.OrderPage & { pageSize: number; supplierSearchTooBroad: boolean; segments: 'open-closed' | 'state' }
+> {
+  const orgId = await requireOrgId();
+  const { state, q, page } = orderPageSchema.parse(raw);
+  const view = ORDER_LIST_STATES.find((s) => s.key === state) ?? null;
+  const suppliers = q ? supplierSearchFilter(await repo.listSupplierNames(orgId), normalizeSearch(q)) : null;
+  const supplierSearchTooBroad = q !== '' && suppliers === null;
+  const countGroups = Object.fromEntries(ORDER_LIST_STATES.map((s) => [s.key, s.statuses]));
+  if (supplierSearchTooBroad) {
+    // La ricerca non si può esprimere sotto il limite dell'URL: nessun elenco (né falso vuoto, né
+    // tutto l'archivio spacciato per risultato); la pagina chiede di affinare. Conteggi sì.
+    const empty = await repo.listOrdersPage(orgId, { segments: [], suppliers: null, countGroups, page: 1, pageSize: ORDER_PAGE_SIZE });
+    return { ...empty, pageSize: ORDER_PAGE_SIZE, supplierSearchTooBroad, segments: view ? 'state' : 'open-closed' };
+  }
+  const result = await repo.listOrdersPage(orgId, {
+    segments: view ? [view.statuses] : [OPEN_ORDER_STATUSES, CLOSED_ORDER_STATUSES],
+    suppliers,
+    countGroups,
+    page,
+    pageSize: ORDER_PAGE_SIZE,
+  });
+  return { ...result, pageSize: ORDER_PAGE_SIZE, supplierSearchTooBroad, segments: view ? 'state' : 'open-closed' };
 }
 
 export async function getOrder(id: string): Promise<PurchaseOrder> {

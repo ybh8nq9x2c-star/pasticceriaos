@@ -8,8 +8,8 @@
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { listDocuments } from '@/modules/documents/service';
-import { DOCUMENT_TYPE_LABELS, type DocumentListItem } from '@/modules/documents/types';
+import { listDocumentsPage } from '@/modules/documents/service';
+import { DOCUMENT_TYPE_LABELS } from '@/modules/documents/types';
 import { documentCause } from '@/modules/documents/cause';
 import { DocumentFactTag } from '@/components/documents/DocumentFactTag';
 import { WarehouseTabs } from '@/components/warehouse/WarehouseTabs';
@@ -27,37 +27,34 @@ function fmtDate(iso: string) {
 
 const STATUSES: readonly DocumentStatus[] = ['received', 'anomaly', 'matched', 'archived'];
 const TYPES: readonly DocumentType[] = ['delivery_note', 'invoice', 'order_confirmation', 'credit_note'];
-const norm = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
-
-function matchesSearch(d: DocumentListItem, q: string): boolean {
-  const needle = norm(q);
-  return norm(d.documentNumber ?? '').includes(needle) || norm(d.supplierName ?? '').includes(needle) || norm(DOCUMENT_TYPE_LABELS[d.documentType]).includes(needle);
-}
-
 export default async function DocumentsPage(
   props: {
-    searchParams: Promise<{ stato?: string; tipo?: string; q?: string }>;
+    searchParams: Promise<{ stato?: string; tipo?: string; q?: string; pagina?: string }>;
   }
 ) {
   const searchParams = await props.searchParams;
-  const docs = await listDocuments();
   const filter = STATUSES.find((s) => s === searchParams.stato);
   const type = TYPES.find((t) => t === searchParams.tipo);
   const q = (searchParams.q ?? '').trim().slice(0, 80);
-  const byStatus = filter ? docs.filter((d) => d.documentStatus === filter) : docs.filter((d) => d.documentStatus !== 'archived');
-  const filtered = byStatus.filter((d) => (!type || d.documentType === type) && (!q || matchesSearch(d, q)));
+  // Filtri, ricerca, pagina e conteggi nel DB (prima: tutto l'archivio letto e filtrato qui,
+  // con il troncamento silenzioso a 1000 righe e il 414 oltre ~200 documenti).
+  const { items: filtered, total, counts: allCounts, page, pageSize, supplierSearchTooBroad } = await listDocumentsPage({
+    status: filter ?? null, type: type ?? null, q, page: searchParams.pagina ?? 1,
+  });
+  const pages = Math.max(1, Math.ceil(total / pageSize));
 
   const counts = {
-    da_verificare: docs.filter((d) => d.documentStatus === 'received').length,
-    anomalie: docs.filter((d) => d.documentStatus === 'anomaly').length,
+    da_verificare: allCounts.received,
+    anomalie: allCounts.anomaly,
   };
-  const hrefWith = (next: { stato?: string | null; tipo?: string | null }) => {
+  const hrefWith = (next: { stato?: string | null; tipo?: string | null; pagina?: number }) => {
     const p = new URLSearchParams();
     const stato = next.stato === undefined ? filter : next.stato;
     const tipo = next.tipo === undefined ? type : next.tipo;
     if (stato) p.set('stato', stato);
     if (tipo) p.set('tipo', tipo);
     if (q) p.set('q', q);
+    if (next.pagina && next.pagina > 1) p.set('pagina', String(next.pagina));
     const s = p.toString();
     return s ? `/documents?${s}` : '/documents';
   };
@@ -109,9 +106,15 @@ export default async function DocumentsPage(
         )}
       </form>
 
+      {supplierSearchTooBroad && (
+        <p role="status" className="text-sm text-ink-muted" data-testid="documents-search-broad">
+          Troppi fornitori corrispondono a «{q}»: la ricerca cerca solo numero e tipo. Aggiungi lettere al nome del fornitore.
+        </p>
+      )}
+
       <nav aria-label="Filtra per stato" className="flex flex-wrap gap-2" data-testid="documents-status-filter">
         {[
-          { key: null, label: `Attivi (${docs.filter((d) => d.documentStatus !== 'archived').length})` },
+          { key: null, label: `Attivi (${allCounts.active})` },
           // V1: stesse etichette di scorte e ricevimento (lib/fact-state.ts).
           { key: 'received', label: `${FACT_LABELS.to_verify} · da confrontare (${counts.da_verificare})` },
           { key: 'anomaly', label: `${FACT_LABELS.to_verify} · differenze (${counts.anomalie})` },
@@ -131,14 +134,14 @@ export default async function DocumentsPage(
 
       {filtered.length === 0 ? (
         <div className="bg-surface-2 rounded-xl border border-border p-10 text-center" data-testid="documents-empty">
-          <p className="text-lg font-bold text-ink">{docs.length === 0 ? 'Nessun documento' : 'Nessun documento con questi filtri'}</p>
+          <p className="text-lg font-bold text-ink">{allCounts.all === 0 ? 'Nessun documento' : 'Nessun documento con questi filtri'}</p>
           <p className="text-sm text-ink-muted mt-1 max-w-md mx-auto">
-            {docs.length === 0
+            {allCounts.all === 0
               ? 'Registra DDT e fatture dei fornitori: il sistema li confronta con gli ordini e con ciò che è stato ricevuto, e segnala le differenze di quantità e prezzo.'
               : 'Cambia la ricerca o lo stato per vedere gli altri documenti.'}
           </p>
-          <Link href={docs.length === 0 ? '/documents/new' : '/documents'} className="inline-flex min-h-[44px] items-center mt-2 text-sm font-semibold text-primary link">
-            {docs.length === 0 ? 'Registra il primo documento →' : 'Mostra tutti i documenti attivi →'}
+          <Link href={allCounts.all === 0 ? '/documents/new' : '/documents'} className="inline-flex min-h-[44px] items-center mt-2 text-sm font-semibold text-primary link">
+            {allCounts.all === 0 ? 'Registra il primo documento →' : 'Mostra tutti i documenti attivi →'}
           </Link>
         </div>
       ) : (
@@ -221,6 +224,20 @@ export default async function DocumentsPage(
             </tbody>
           </table>
         </div>
+        <nav aria-label="Pagine dei documenti" className="flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="documents-pages">
+          <p className="text-ink-muted">
+            {total === filtered.length
+              ? `${total} document${total === 1 ? 'o' : 'i'}`
+              : `Documenti ${(page - 1) * pageSize + 1}–${(page - 1) * pageSize + filtered.length} di ${total}`}
+          </p>
+          {pages > 1 && (
+            <div className="flex items-center gap-2">
+              {page > 1 && <Link href={hrefWith({ pagina: page - 1 })} rel="prev" className="inline-flex min-h-[44px] items-center rounded-lg border border-border px-3 font-semibold text-ink hover:bg-surface-offset">← Precedenti</Link>}
+              <span className="text-ink-muted">Pagina {page} di {pages}</span>
+              {page < pages && <Link href={hrefWith({ pagina: page + 1 })} rel="next" className="inline-flex min-h-[44px] items-center rounded-lg border border-border px-3 font-semibold text-ink hover:bg-surface-offset">Successivi →</Link>}
+            </div>
+          )}
+        </nav>
         </>
       )}
     </div>

@@ -78,14 +78,10 @@ export async function middleware(request: NextRequest) {
   }
 
   // ── Authenticated: organization + account type ──────────────────────────────
-  const { data: member } = await supabase
-    .from('org_members')
-    .select('organization_id')
-    .eq('user_id', user.id)
-    .limit(1)
-    .maybeSingle();
-  const hasOrg = !!member?.organization_id;
-
+  // Le due letture partono INSIEME (prima erano in sequenza: un giro di rete in più su ogni
+  // richiesta, prefetch e /api/home/pulse compresi). current_account_type non dipende dal
+  // risultato di org_members: senza organizzazione restituisce null e qui viene ignorato.
+  //
   // account_type via SECURITY DEFINER RPC (typed: current_account_type è in
   // database.types). MAI staccare .rpc dall'istanza: il metodo usa `this.rest`
   // e una chiamata unbound crasha a runtime con
@@ -94,19 +90,32 @@ export async function middleware(request: NextRequest) {
   // saltato (fail-open SOLO sul gating) — i layout guard
   // (requireCustomerSession / requireSupplierSession) + RLS restano i layer
   // autoritativi. Auth e onboarding (sotto) restano fail-closed.
+  const memberRead = supabase
+    .from('org_members')
+    .select('organization_id')
+    .eq('user_id', user.id)
+    .limit(1)
+    .maybeSingle();
+  const accountTypeRead = (async () => {
+    try {
+      return await supabase.rpc('current_account_type');
+    } catch (error) {
+      return { data: null, error };
+    }
+  })();
+  const [{ data: member }, accountTypeResult] = await Promise.all([memberRead, accountTypeRead]);
+  const hasOrg = !!member?.organization_id;
+
   let accountType: 'customer' | 'supplier' | null = null;
   let accountTypeKnown = false;
   if (hasOrg) {
-    try {
-      const { data, error } = await supabase.rpc('current_account_type');
-      if (!error) {
-        accountType = (data as 'customer' | 'supplier' | null) ?? null;
-        accountTypeKnown = true;
-      } else {
-        console.error('[middleware] current_account_type failed', error.code, error.message);
-      }
-    } catch (error) {
-      console.error('[middleware] current_account_type failed', error);
+    const { data, error } = accountTypeResult;
+    if (!error) {
+      accountType = (data as 'customer' | 'supplier' | null) ?? null;
+      accountTypeKnown = true;
+    } else {
+      const e = error as { code?: string; message?: string };
+      console.error('[middleware] current_account_type failed', e.code, e.message ?? error);
     }
   }
   const home = accountType === 'supplier' ? SUPPLIER_PREFIX : '/dashboard';

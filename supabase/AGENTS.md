@@ -59,6 +59,8 @@ con check `current_organization_id()` esplicito. Inventario delle RPC che muovon
 | `rotate_pos_webhook_secret` | 062 | Ruota il segreto HMAC per-config della cassa |
 | `create_organization` | 011 | Onboarding org + membership |
 | `current_account_type` | 012 | account_type org (usato da middleware + workspace guard) |
+| `archive_stale_draft_receipts` | **096** | Gusci di ricevimento (bozza vuota, senza documento, oltre 7 giorni) annullati in UNA scrittura che ricontrolla righe e `last_line_id` al momento della modifica. SECURITY INVOKER (RLS e guardia dei ruoli invariate). L'indice ricevimenti la chiama in best-effort; senza la 096 l'app usa il percorso precedente |
+| `reporting_stock_overview`, `reporting_orders_overview` | **097** | Riepiloghi di Analytics e del dettaglio della giornata sull'INTERO insieme (oltre il `max_rows` 1000 di PostgREST): scorte (righe, senza prezzo, valore noto e positivo, «da riordinare» con la regola di `stockRowState`, stati, primi 5 per valore, avvisi) e ordini aperti (conteggio, importi noti, senza importo, stati). Due funzioni e non una: le fonti restano indipendenti. SQL, STABLE, SECURITY INVOKER (viste `security_invoker`, RLS di chi chiama; un id altrui dà insiemi vuoti); `authenticated` sì, `anon` no. Senza la 097 (PGRST202) l'app ricade sulle letture complete a pagine |
 
 ⚠️ I primi quattro scrivono tutti su `inventory_movements`: vedi il rischio doppio
 conteggio in [`../modules/inventory/AGENTS.md`](../modules/inventory/AGENTS.md).

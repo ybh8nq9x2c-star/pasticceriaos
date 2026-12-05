@@ -16,9 +16,14 @@ export const readChannel = cache(async function readChannel(_organizationId: str
   const telegramBench = telegram.state === 'bench';
   const telegramBot = telegram.state === 'production' ? telegram.config.botUsername : null;
   const whatsappConfigured = metaConfigFromEnv() !== null && isChannelSessionConfigured();
-  const telegramLinkStatus = telegramLive(telegram) ? await getLinkStatus('telegram').then((s) => s.status).catch(() => null) : null;
+  // Le due letture partono insieme (prima WhatsApp aspettava Telegram: un giro di rete in più sul
+  // layout di ogni pagina). Quella di WhatsApp si usa solo se serve, come prima.
+  const [telegramLinkStatus, whatsappStatus] = await Promise.all([
+    telegramLive(telegram) ? getLinkStatus('telegram').then((s) => s.status).catch(() => null) : null,
+    whatsappConfigured ? getLinkStatus('whatsapp').then((s) => s.status).catch(() => null) : null,
+  ]);
   const needsStatus = whatsappConfigured && telegramLinkStatus !== 'active';
-  const linkStatus = needsStatus ? await getLinkStatus('whatsapp').then((s) => s.status).catch(() => null) : null;
+  const linkStatus = needsStatus ? whatsappStatus : null;
   return channelAccess({
     role, telegramBench, telegramBot, telegramLinkStatus, whatsappConfigured, linkStatus,
     displayNumber: process.env.WHATSAPP_DISPLAY_NUMBER?.trim() || null,

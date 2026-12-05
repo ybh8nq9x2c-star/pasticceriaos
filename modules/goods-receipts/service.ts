@@ -1073,20 +1073,28 @@ export async function receiveOrderInFull(orderId: string): Promise<ReceiptStatus
 /**
  * P1-B — pulizia liste: i draft VUOTI (zero righe) più vecchi di 7 giorni
  * vengono archiviati (status 'cancelled': nessun ledger toccato, sono gusci).
- * Best-effort e idempotente: la chiama l'indice ricevimenti al caricamento.
+ * Best-effort e idempotente: l'indice ricevimenti la avvia INSIEME alle sue letture (non prima).
+ * Recuperabile: ciò che non riesce ora si riprova alla prossima apertura dell'elenco.
+ * Dalla 096 è una sola scrittura nel DB che ricontrolla al momento della modifica che ogni bozza
+ * sia ancora un guscio (righe comprese). Senza la 096 (deploy dell'app prima della migration):
+ * percorso precedente, ma in una scrittura per blocco invece che una bozza alla volta.
  */
 export async function archiveStaleDraftReceipts(maxAgeDays = 7): Promise<number> {
   const orgId = await requireOrgId();
+  const archivedInDb = await repo.rpcArchiveStaleDraftReceipts(maxAgeDays);
+  if (archivedInDb !== null) return archivedInDb;
+
   const drafts = await repo.listReceipts(orgId, { status: ['draft'] });
-  const cutoff = Date.now() - maxAgeDays * 24 * 3600_000;
+  const cutoff = new Date(Date.now() - maxAgeDays * 24 * 3600_000);
   // V2: una bozza con il DDT acquisito (foto/PDF) non è un guscio, anche senza righe.
   const stale = drafts.filter(
-    (r) => r.linesCount === 0 && !r.sourceDocumentId && new Date(r.createdAt).getTime() < cutoff,
+    (r) => r.linesCount === 0 && !r.sourceDocumentId && new Date(r.createdAt).getTime() < cutoff.getTime(),
   );
-  for (const r of stale) {
-    await repo.patchReceipt(r.id, { status: 'cancelled' });
-  }
-  return stale.length;
+  // A blocchi di 100 id: un elenco `in.(…)` troppo lungo supera il limite dell'URL (414).
+  const ids = stale.map((r) => r.id);
+  const chunks = Array.from({ length: Math.ceil(ids.length / 100) }, (_, k) => ids.slice(k * 100, k * 100 + 100));
+  const archived = await Promise.all(chunks.map((chunk) => repo.archiveDraftShells(orgId, chunk, cutoff.toISOString())));
+  return archived.flat().length;
 }
 
 export async function cancelReceipt(id: string): Promise<void> {
