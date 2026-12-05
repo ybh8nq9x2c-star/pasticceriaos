@@ -6,7 +6,7 @@ const b = await chromium.launch(); const ctx = await b.newContext(); const page 
 await page.goto(`${base}/login`); await page.getByLabel('Email').fill(email); await page.getByLabel('Password').fill(password);
 await page.getByRole('button', { name: 'Accedi' }).click(); await page.waitForURL((u) => !u.pathname.startsWith('/login'));
 await ctx.addInitScript((sel) => {
-  const t0 = 0; const w = window; // tempi dall’inizio della navigazione (performance.timeOrigin), confrontabili tra build w.__r = {};
+  const t0 = 0; const w = window; w.__r = {};
   const tick = () => {
     const el = document.querySelector(sel);
     if (el && w.__r.arrived === undefined) w.__r.arrived = Math.round(performance.now() - t0);
