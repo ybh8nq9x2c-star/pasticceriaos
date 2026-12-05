@@ -119,7 +119,8 @@ il loro ramo «fermo» ora prende in carico l'evento e fa lo stesso controllo de
 **Garanzie, distinte.**
 - *Nessuna doppia operazione contabile.* Ogni scrittura parte da un tap su una proposta; la conferma è atomica su
   stato e revisione della proposta (`settle.ts`); la ripresa non lascia due proposte confermabili per lo stesso
-  messaggio; un tentativo superato non chiude e non risponde.
+  messaggio; un tentativo superato non chiude e non risponde. Eccezioni dichiarate nei limiti qui sotto: un testo
+  il cui tentativo originale fosse ancora vivo dopo due minuti, e la transizione dal codice di prima.
 - *I messaggi invece possono ripetersi.* Con esito di consegna incerto (Telegram ha consegnato ma la risposta
   HTTP si è persa) il recupero rimanda il riepilogo una volta: i due riepiloghi portano lo stesso pulsante
   (`p:<id>:<revisione>:confirm`) e il secondo tap risponde «Già fatto, non lo ripeto».
@@ -146,7 +147,9 @@ il loro ramo «fermo» ora prende in carico l'evento e fa lo stesso controllo de
   chiusura; lo stesso rischio del ramo «fermo» di quel codice). Si distribuisce senza eventi in lavorazione e si
   ricontrolla dopo il deploy, perché il momento esposto è l'arresto del processo di prima, una build dopo il push
   (runbook §34.4). Se Telegram non riconsegna un media rimasto a metà, quel media resta senza risposta: lo dice la
-  query del runbook, e si chiede di rimandarlo.
+  query del runbook, e si chiede di rimandarlo. Il recupero copre un evento adottato solo entro le sue finestre,
+  contate dall'arrivo originale (ripresa fino a 30 minuti, chiusura con l'avviso fino a 2 ore): adottato con una
+  riconsegna più tardiva, se il lavoro dopo la risposta si interrompe nessuno lo riprende.
 - Presa e dati di ripresa stanno in colonne esistenti (`processed_at`, jsonb): nessuna migration. Colonne
   dedicate e un indice unico sulle proposte aperte per evento sono un'alternativa (decisione del titolare).
 - Collaudo: `__integration__/20-telegram-acquisizione.itest.ts`; controlli di mutazione nel runbook §34.4.

@@ -1547,7 +1547,8 @@ interrompe lo riprende il recupero dal database. Testo e pulsanti restano sincro
 Passaggio dal codice di prima (ADR 017, addendum, punto 5): un media che `da828e4` stava leggendo quando il suo
 processo viene fermato resta `received`, con `processed_at` nullo e senza `transcript.acquired`. Telegram non ha
 avuto il 200 e lo riconsegna al codice nuovo, che risponde 503 per due minuti dall'arrivo (come faceva il codice di
-prima), poi lo adotta prima del 200 e lo legge una volta; da lì lo copre il recupero. Collaudo: i due casi
+prima), poi lo adotta prima del 200 e lo legge una volta; da lì lo copre il recupero, entro le sue finestre contate
+dall'arrivo originale (ripresa fino a 30 minuti, chiusura con l'avviso fino a 2 ore). Collaudo: i due casi
 «rilascio: media lasciato a metà dal codice di prima» (con e senza la lettura già salvata).
 
 Controlli di mutazione (2026-12-05, stack locale isolato): una garanzia tolta alla volta, il collaudo deve fallire.
@@ -1603,7 +1604,11 @@ e OpenCode, 2026-12-05):
    - al primo media: nel log HTTP 200 in circa due secondi (prima 51,5 s); in chat «Ho ricevuto la foto e la sto
      leggendo…», poi il riepilogo;
    - query qui sotto: l'evento è `done` e `risposta_non_partita = 0`;
-   - `getWebhookInfo` (`tgswitch.py info`): pending 0, nessun `last_error_date`;
+   - `getWebhookInfo` (`tgswitch.py info`): pending 0 e nessun `last_error_date` dopo il deploy. Se
+     `media_del_codice_di_prima` era maggiore di 0 sono attesi, per qualche minuto, un `last_error_date` recente (la
+     richiesta interrotta dall'arresto e i 503 dei due minuti) e `pending_update_count` maggiore di 0; in quei minuti
+     Telegram può trattenere anche gli aggiornamenti successivi, di qualsiasi chat. L'allarme è un `last_error_date`
+     che continua ad avanzare o un `pending_update_count` che non torna a 0;
    - nei log nessun `[telegram] lettura dopo la risposta non conclusa` ripetuto e nessun `[telegram] recupero` con
      `failed` maggiore di 0.
 5. Rollback: su Railway, redeploy di `9df42b4e` (codice `da828e4`); il webhook resta com'è. Il codice di prima non
