@@ -356,8 +356,17 @@ export async function acquireInbound(message: Inbound, deps: EngineDeps): Promis
   if (!duplicate) return { outcome: 'handled', eventId: event.id };
   if (event.link_id !== link.id) return none();
   if (event.status === 'done') return none(await resendStored(link, message, event, deps));
+  if (event.status !== 'received') return none();
+  if (!isAcquired(event)) {
+    // Registrato dal codice di prima del rilascio e rimasto a metà: quel processo potrebbe ancora leggerlo. Come faceva
+    // quel codice, per due minuti si chiede a Telegram di riconsegnare; poi lo si adotta, così il 200 non lascia un
+    // lavoro senza recupero. Adozione non riuscita (cambiato nel frattempo): la prossima riconsegna rivede lo stato.
+    if (deps.now().getTime() - new Date(event.created_at).getTime() < STALE_MS) return none('busy');
+    const adopted = await repo.adoptAcquired(event, { caption: message.media?.caption ?? null, filename: message.media?.filename ?? null });
+    if (!adopted) return none('busy');
+  }
   // Ancora da concludere: lo elabora chi ottiene la presa in carico (questo lavoro, quello di prima o il recupero).
-  return event.status === 'received' ? { outcome: 'handled', eventId: event.id } : none();
+  return { outcome: 'handled', eventId: event.id };
 }
 
 /**

@@ -15,7 +15,8 @@
 //     nessun terzo invio e la proposta resta confermabile dal sito;
 //   • tentativo interrotto con la proposta già confermata dal sito, o ancora aperta: nessuna seconda confermabile;
 //   • revoca prima della lettura (nessun download, nessuna AI) e durante (solo l'avviso); persona rimossa;
-//   • titolare, collaboratore, sola lettura, altra pasticceria, chat revocata, vecchi pulsanti.
+//   • titolare, collaboratore, sola lettura, altra pasticceria, chat revocata, vecchi pulsanti;
+//   • rilascio: un media lasciato a metà dal codice di prima, riconsegnato, si adotta e rientra nel recupero.
 import { randomBytes, randomInt } from 'node:crypto';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -27,7 +28,8 @@ import { revokeLink, startLink } from '../link';
 import { acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, linkClosedNotice, notMemberNotice } from '../render';
 import * as repo from '../repository';
 import { confirmFromSite, listMyProposals } from '../site';
-import { readTelegramChannel } from '../telegram';
+import type { TelegramUpdate } from '@/modules/agent-capture/telegram';
+import { readTelegramChannel, telegramSender, telegramToInbound } from '../telegram';
 import { drainTelegramBackground, sweepTelegram } from '../telegram-updates';
 import { addMember, aiCalls, count, createWorld, png, stockOf, type World } from './world';
 
@@ -619,5 +621,86 @@ describe('revoche e ruoli, con i media acquisiti', () => {
     expect(mimoCalls).toBe(calls);
     expect(downloads).toBe(got);
     expect(await eventOf(a, chat, photo)).toBeNull();
+  });
+});
+
+describe('rilascio: media lasciato a metà dal codice di prima', () => {
+  /**
+   * L'evento come lo lascia il codice di prima interrotto (`da828e4`): ricevuto, mai chiuso né preso in carico
+   * (`processed_at` si scriveva solo alla chiusura), senza `transcript.acquired`; con `reading`, interrotto dopo la lettura.
+   */
+  async function oldCodeEvent(chat: number, update: unknown, agoMs: number, reading?: string): Promise<repo.EventRow> {
+    const inbound = telegramToInbound(update as TelegramUpdate);
+    const link = await repo.findActiveLink({ channel: 'telegram', waUserId: telegramSender(chat), waPhone: null });
+    if (!inbound || !link) throw new Error('foto o collegamento mancanti');
+    const { event } = await repo.insertEvent({
+      wamid: inbound.wamid, linkId: link.id, organizationId: link.organization_id, kind: inbound.kind,
+      mediaId: inbound.media?.id ?? null, mediaMime: inbound.media?.mime ?? null,
+    });
+    const patch: Record<string, unknown> = { created_at: new Date(Date.now() - agoMs).toISOString() };
+    if (reading) Object.assign(patch, { transcript: { text: reading, issues: [], status: 'leggibile', source: 'mimo' }, transcript_status: 'leggibile' });
+    const { data, error } = await a.db.from('whatsapp_events').update(patch).eq('id', event.id).select('*').single();
+    if (error) throw new Error(error.message);
+    return data as repo.EventRow;
+  }
+
+  it('riconsegnato dopo il rilascio: per due minuti 503 e nessuna lettura; poi adottato prima del 200, e se il lavoro dopo la risposta muore lo riprende il recupero', async () => {
+    const { chat } = await bakerChat();
+    const from = sent.length;
+    const calls = mimoCalls;
+    const photo = photoUpdate(chat, 'ho contato 4 kg di zucchero');
+    const old = await oldCodeEvent(chat, photo, 30_000);
+    // Meno di due minuti: il processo di prima potrebbe ancora leggerla. Come faceva quel codice, si chiede di riconsegnare.
+    expect((await send(chat, photo)).status).toBe(503);
+    expect(since(chat, from)).toHaveLength(0);
+    expect(mimoCalls).toBe(calls);
+    expect(await eventOf(a, chat, photo)).toMatchObject({ status: 'received', processed_at: null, transcript: null });
+    // Oltre i due minuti: adottata prima del 200; il lavoro dopo la risposta «muore» con il processo.
+    const { error } = await a.db.from('whatsapp_events').update({ created_at: new Date(Date.now() - 150_000).toISOString() }).eq('id', old.id);
+    if (error) throw new Error(error.message);
+    vi.spyOn(engine, 'processAcquired').mockResolvedValue('handled');
+    const accepted = await send(chat, photo);
+    expect(accepted.status).toBe(200);
+    expect(accepted.replies).toHaveLength(0);
+    const adopted = await eventOf(a, chat, photo);
+    expect(adopted).toMatchObject({ status: 'received', processed_at: null });
+    expect((adopted!.transcript as { acquired?: unknown }).acquired).toEqual({ caption: null, filename: null });
+    vi.restoreAllMocks();
+    // Il 200 non ha lasciato un lavoro senza recupero: l'evento adottato è nella lista del recupero.
+    expect((await sweepAt(0)).resumed).toBe(1);
+    await drainTelegramBackground();
+    const replies = since(chat, from);
+    expect(replies[0].text).toBe(acquiredNotice('image'));
+    expect(textOf(replies.slice(1))).toMatch(/[Zz]ucchero/u);
+    expect(mimoCalls).toBe(calls + 1);
+    expect(await eventOf(a, chat, photo)).toMatchObject({ status: 'done', reply_sent: true });
+    expect(await proposalsOf(a, old.id)).toHaveLength(1);
+    const moved = await movements(a);
+    await send(chat, tapUpdate(chat, verb(replies, 'confirm')));
+    expect(await movements(a)).toBe(moved + 1);
+    expect(await stockOf(a, a.ingredients.zucchero)).toBe(4);
+    // Riconsegnata ancora: nessuna seconda lettura, nessuna risposta.
+    expect((await send(chat, photo)).replies).toHaveLength(0);
+    expect(mimoCalls).toBe(calls + 1);
+  });
+
+  it('lettura già salvata dal codice di prima: adottato senza perderla, nessuna seconda lettura; un riepilogo, un movimento', async () => {
+    const { chat } = await bakerChat();
+    const calls = mimoCalls;
+    const photo = photoUpdate(chat, null);
+    await oldCodeEvent(chat, photo, 150_000, 'ho contato 3 kg di burro');
+    const out = await send(chat, photo);
+    expect(out.status).toBe(200);
+    expect(mimoCalls).toBe(calls);
+    const event = await eventOf(a, chat, photo);
+    expect(event).toMatchObject({ status: 'done', reply_sent: true });
+    expect(event!.transcript).toMatchObject({ text: 'ho contato 3 kg di burro', acquired: { caption: null, filename: null } });
+    expect(out.replies[0].text).toBe(acquiredNotice('image'));
+    expect(confirmsOf(out.replies)).toHaveLength(1);
+    expect(textOf(out.replies.slice(1))).toMatch(/[Bb]urro/u);
+    const moved = await movements(a);
+    await send(chat, tapUpdate(chat, verb(out.replies, 'confirm')));
+    expect(await movements(a)).toBe(moved + 1);
+    expect(await stockOf(a, a.ingredients.burro)).toBe(3);
   });
 });

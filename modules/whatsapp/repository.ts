@@ -207,6 +207,23 @@ export async function claimEvent(
 }
 
 /**
+ * Media registrato dal codice di PRIMA dell'acquisizione (ADR 017, addendum) e rimasto a metà: `received`, mai preso
+ * in carico, senza `transcript.acquired`. Alla sua riconsegna lo si adotta con ciò che serve a rielaborarlo, così da
+ * lì in poi lo copre anche il recupero. La lettura che quel codice avesse già salvato resta. Riesce per uno solo, e
+ * solo se nel frattempo la lettura non è cambiata (stesso `transcript_status` letto).
+ */
+export async function adoptAcquired(event: EventRow, acquired: Acquisition): Promise<boolean> {
+  const transcript = (event.transcript ?? null) as Record<string, unknown> | null;
+  if (event.status !== 'received' || event.processed_at || transcript?.acquired) return false;
+  let query = db().from('whatsapp_events').update({ transcript: { ...(transcript ?? {}), acquired } })
+    .eq('id', event.id).eq('status', 'received').is('processed_at', null).is('transcript->acquired', null);
+  query = event.transcript_status === null ? query.is('transcript_status', null) : query.eq('transcript_status', event.transcript_status);
+  const { data, error } = await query.select('id').maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return Boolean(data);
+}
+
+/**
  * Chiude un evento preso in carico, solo se la presa è ancora quella di chi lo chiude: un tentativo superato da una
  * ripresa (presa scaduta) non lo chiude e non risponde.
  */

@@ -107,6 +107,11 @@ rielaborava senza presa in carico e poteva creare un secondo riepilogo confermab
 4. *Ripresa di un tentativo interrotto*: le proposte portano l'evento che le ha generate
    (`payload.origin_event_id`). Se una è già confermata o in conferma, non si rilegge e la chat dice che
    l'operazione è partita; se è aperta, smette di valere (chat e sito) e la ripresa ne crea una nuova.
+5. *Passaggio dal codice di prima*: un media che quel codice ha lasciato a metà (`received`, `processed_at` nullo,
+   senza `transcript.acquired`), alla riconsegna di Telegram riceve 503 per due minuti dall'arrivo, come faceva quel
+   codice (il suo processo potrebbe ancora leggerlo); poi viene **adottato** prima del 200 (`adoptAcquired`: si
+   scrive `transcript.acquired` e si conserva la lettura già salvata) e da lì lo copre il recupero. Senza
+   l'adozione il 200 avrebbe lasciato un lavoro che il recupero non vede.
 
 Testo e pulsanti restano sincroni (elaborazione breve; la riconsegna di Telegram su 503 resta il loro recupero);
 il loro ramo «fermo» ora prende in carico l'evento e fa lo stesso controllo della ripresa.
@@ -136,8 +141,12 @@ il loro ramo «fermo» ora prende in carico l'evento e fa lo stesso controllo de
   rispondere anche lui. Un testo non usa la lettura AI e si elabora in pochi secondi.
 - `instrumentation.ts` gira all'avvio per tutto il sito: un errore del recupero viene scritto nei log e non ferma
   il server (il recupero resta attivo dopo ogni richiesta del webhook).
-- Passaggio dal codice di prima: le sue proposte non hanno `origin_event_id`; si distribuisce senza eventi in
-  lavorazione (runbook §34.4).
+- Passaggio dal codice di prima: le sue proposte non hanno `origin_event_id`, quindi la ripresa di un suo tentativo
+  interrotto **dopo** aver creato una proposta non la riconosce (finestra di pochi millisecondi fra la proposta e la
+  chiusura; lo stesso rischio del ramo «fermo» di quel codice). Si distribuisce senza eventi in lavorazione e si
+  ricontrolla dopo il deploy, perché il momento esposto è l'arresto del processo di prima, una build dopo il push
+  (runbook §34.4). Se Telegram non riconsegna un media rimasto a metà, quel media resta senza risposta: lo dice la
+  query del runbook, e si chiede di rimandarlo.
 - Presa e dati di ripresa stanno in colonne esistenti (`processed_at`, jsonb): nessuna migration. Colonne
   dedicate e un indice unico sulle proposte aperte per evento sono un'alternativa (decisione del titolare).
 - Collaudo: `__integration__/20-telegram-acquisizione.itest.ts`; controlli di mutazione nel runbook §34.4.

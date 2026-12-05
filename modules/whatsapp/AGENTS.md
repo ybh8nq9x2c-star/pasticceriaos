@@ -371,7 +371,9 @@ locale resta per i collaudi, con un altro bot. Lo stato lo decide SOLO l'ambient
   - ogni proposta nasce con `payload.origin_event_id` (l'`insertProposal` del turno): chi aggiunge un percorso che
     crea proposte usa quello, altrimenti la ripresa (`settleRetake`) non le vede;
   - il lavoro dopo la risposta **non è la garanzia**: lo è il recupero (`sweepTelegram`), che legge solo il
-    database, dopo ogni richiesta e da `instrumentation.ts`;
+    database, dopo ogni richiesta e da `instrumentation.ts`. Un 200 per un media vale solo per un evento che il
+    recupero vede (`transcript.acquired`): quello lasciato a metà dal codice di prima del rilascio si **adotta** alla
+    riconsegna (`adoptAcquired`, dopo due minuti di 503 dall'arrivo, conservando la lettura già salvata);
   - al più **un** nuovo invio automatico di una risposta non partita (`claimResend` e la lista del recupero):
     i messaggi possono ripetersi, le operazioni no (conferma atomica in `settle.ts`);
   - `deliver` è condiviso con WhatsApp: non cambiarlo per Telegram.
@@ -398,7 +400,7 @@ locale resta per i collaudi, con un altro bot. Lo stato lo decide SOLO l'ambient
 - Con Telegram `off` la route resta il pilota M1T di sola trascrizione (ADR 013), se configurato.
 - Collaudi della produzione: `__integration__/19-telegram-produzione.itest.ts` (route vera, finto Telegram
   locale), `__integration__/20-telegram-acquisizione.itest.ts` (media acquisiti: risposta prima della lettura,
-  riconsegne, riavvii, invio parziale ed esito incerto, revoche e ruoli) ed e2e `89-telegram-produzione` (solo
+  riconsegne, riavvii, invio parziale ed esito incerto, revoche e ruoli, passaggio dal codice di prima) ed e2e `89-telegram-produzione` (solo
   con l'app in configurazione di produzione, runbook §34).
 
 ```bash

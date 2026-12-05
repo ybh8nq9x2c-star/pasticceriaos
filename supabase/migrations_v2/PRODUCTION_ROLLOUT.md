@@ -1542,7 +1542,13 @@ Disegno e limiti nell'addendum dell'ADR 017. In breve: vocali, foto e documenti 
 (evento con id del file, didascalia, nome) e il webhook risponde 200 subito; la lettura parte dopo la risposta con
 presa in carico atomica, cancello del destinatario prima del download, riscontro in chat; ciò che un riavvio
 interrompe lo riprende il recupero dal database. Testo e pulsanti restano sincroni. Collaudo:
-`__integration__/20-telegram-acquisizione.itest.ts` (17 casi; risposta HTTP in 7 ms con la lettura ferma).
+`__integration__/20-telegram-acquisizione.itest.ts` (19 casi; risposta HTTP in 7 ms con la lettura ferma).
+
+Passaggio dal codice di prima (ADR 017, addendum, punto 5): un media che `da828e4` stava leggendo quando il suo
+processo viene fermato resta `received`, con `processed_at` nullo e senza `transcript.acquired`. Telegram non ha
+avuto il 200 e lo riconsegna al codice nuovo, che risponde 503 per due minuti dall'arrivo (come faceva il codice di
+prima), poi lo adotta prima del 200 e lo legge una volta; da lì lo copre il recupero. Collaudo: i due casi
+«rilascio: media lasciato a metà dal codice di prima» (con e senza la lettura già salvata).
 
 Controlli di mutazione (2026-12-05, stack locale isolato): una garanzia tolta alla volta, il collaudo deve fallire.
 
@@ -1557,6 +1563,9 @@ Controlli di mutazione (2026-12-05, stack locale isolato): una garanzia tolta al
 | tetto di un solo nuovo invio, nei suoi due livelli (presa del nuovo invio e lista del recupero) | 1: «nuovo invio che non parte nemmeno lui». Togliendo un livello solo il collaudo passa: l'altro basta |
 | testo e pulsanti: presa in carico nel ramo «fermo» (collaudi 19 e 11) | 1: «testo con proposta, processo interrotto prima di chiudere» (19). Prima di quel caso nessun collaudo se ne accorgeva |
 | testo e pulsanti: controllo della ripresa nel ramo «fermo» (collaudi 19 e 11) | 1: lo stesso caso |
+| rilascio: adozione dell'evento lasciato a metà dal codice di prima (accettato senza `transcript.acquired`) | 2: i due casi «rilascio» (il recupero non lo vede) |
+| rilascio: due minuti di 503 prima dell'adozione (ripreso subito, anche se il processo di prima potrebbe leggerlo) | 1: «riconsegnato dopo il rilascio» |
+| rilascio: l'adozione conserva la lettura già salvata | 1: «lettura già salvata dal codice di prima» (seconda lettura AI) |
 
 Prova sull'app vera (`local.sh app`: copia pulita, `next build`, `next start`; stack locale isolato, finti Telegram
 e OpenCode, 2026-12-05):
@@ -1574,15 +1583,22 @@ e OpenCode, 2026-12-05):
 
 **Rilascio (solo con il GO del titolare: il push su `main` distribuisce).**
 1. Nessuna migration, nessuna variabile nuova, **nessun cambio del webhook** (stesso URL, segreto e `allowed_updates`).
-2. Prima del push, nessun messaggio in lavorazione (query qui sotto, `in_lavorazione = 0`). Un evento elaborato dal
-   codice di prima non ha `origin_event_id` sulle proposte: una sua ripresa con il codice nuovo non le
-   riconoscerebbe. Se è diverso da 0, aspettare qualche minuto e ripetere.
+2. Prima del push, nessun messaggio in lavorazione (query qui sotto, `in_lavorazione = 0`); se è diverso da 0,
+   aspettare qualche minuto e ripetere. Il momento esposto però non è il push: è l'arresto del processo di prima,
+   una build più tardi; per questo la query si ripete dopo il deploy (punto 4). Un evento elaborato dal codice di
+   prima non ha `origin_event_id` sulle proposte: una sua ripresa con il codice nuovo non le riconoscerebbe.
 3. Push con refspec esplicito e solo in avanti (mai `--force`; il ramo ha `origin/main` come upstream, quindi niente
    `git push` senza argomenti): `git push origin feat/telegram-production:refs/heads/main`. Prima,
    `git ls-remote origin refs/heads/main` deve dare ancora `da828e4`; se `main` è andato avanti (per esempio con il
    redesign), Git rifiuta il push: integrare `main` nel ramo, ripetere i collaudi del canale (`local.sh whatsapp`) e
    la build, poi ripetere da qui. Attendere il deploy SUCCESS.
 4. Verifiche:
+   - subito dopo il SUCCESS la query qui sotto. `media_del_codice_di_prima` conta i media che il processo di prima
+     stava leggendo quando è stato fermato: alla riconsegna successiva ai due minuti dall'arrivo il codice nuovo li
+     adotta (la colonna scende, `media_acquisiti` sale) e li legge una volta. I tempi delle riconsegne li decide
+     Telegram (`tgswitch.py info`: `pending_update_count`). Se dopo quindici minuti la colonna non è 0 e
+     `pending_update_count` è 0, quel media non verrà riconsegnato: chiedere a chi l'ha mandato di rimandarlo
+     (nessuna scrittura è partita senza un tap);
    - nei log di avvio `[telegram] recupero dei media acquisiti attivo`, una volta per processo;
    - al primo media: nel log HTTP 200 in circa due secondi (prima 51,5 s); in chat «Ho ricevuto la foto e la sto
      leggendo…», poi il riepilogo;
@@ -1600,13 +1616,16 @@ e OpenCode, 2026-12-05):
 -- (Gli eventi dei codici di collegamento hanno link_id nullo e restano «received» per disegno.)
 select count(*) filter (where status = 'received')                as in_lavorazione,
        count(*) filter (where status = 'done' and not reply_sent) as risposta_non_partita,
-       count(*) filter (where transcript ? 'acquired')            as media_acquisiti
+       count(*) filter (where transcript ? 'acquired')            as media_acquisiti,
+       count(*) filter (where status = 'received' and kind in ('audio', 'image', 'document')
+                          and not coalesce(transcript ? 'acquired', false)) as media_del_codice_di_prima
 from whatsapp_events
 where wamid like 'telegram:%' and link_id is not null and created_at > now() - interval '120 minutes';
 ```
 
-Query provata il 2026-12-05 in sola lettura sulla produzione (codice `da828e4`): `in_lavorazione` 0,
-`risposta_non_partita` 0, `media_acquisiti` 0; in tutto un solo evento Telegram di chat collegate (la foto delle 10:13).
+Query provata il 2026-12-05 in sola lettura sulla produzione (codice `da828e4`; con la colonna
+`media_del_codice_di_prima` alle 11:49 UTC): tutte le colonne a 0, sia negli ultimi 120 minuti sia senza limite di
+tempo; in tutto un solo evento Telegram di chat collegate (la foto delle 10:13, chiusa).
 
 Alternativa con migration (decisione del titolare, non necessaria oggi): colonne dedicate per la presa e i tentativi
 al posto di `processed_at` e del jsonb, e un indice unico parziale sulle proposte aperte per (`link_id`,
