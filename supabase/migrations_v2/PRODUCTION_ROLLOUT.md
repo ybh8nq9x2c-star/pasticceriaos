@@ -1481,6 +1481,10 @@ la lettura. «Per un problema tecnico…» in chat con `[whatsapp] elaborazione 
 `SUPABASE_JWT_SECRET` sbagliato o revocato (va il *Legacy JWT secret*, non revocato).
 
 **Rollback.**
+- **Dal rilascio dell'acquisizione (§34.4, deploy `0fc44153`), prima di ogni passo qui sotto c'è lo svuotamento
+  di §34.6 (A.1–A.3).** Il codice nuovo ha già risposto 200 ai media acquisiti. Togliere `TELEGRAM_CHANNEL` (che
+  ferma il recupero), riavviare il poller (che consumerebbe gli aggiornamenti trattenuti) o fare un rollback del
+  deploy prima della fine dello svuotamento lascia quei media senza risposta.
 - Fermare la produzione: `deleteWebhook` (senza `drop_pending_updates`) e/o togliere `TELEGRAM_CHANNEL` da Railway
   (la route risponde 503 e non elabora; Impostazioni torna a «non attivo»).
 - Tornare al banco locale con lo stesso bot: solo dopo `deleteWebhook`, riavviare il poller come in
@@ -1723,7 +1727,8 @@ select count(*) filter (where status = 'received' and created_at > now() - inter
        count(*) filter (where created_at <= now() - interval '2 hours'
                           and (status = 'received'
                                or (status = 'done' and not reply_sent and reply is not null
-                                   and transcript->'acquired'->'resends' is null)))                  as fuori_finestra
+                                   and transcript->'acquired'->'resends' is null)))                  as fuori_finestra,
+       count(*) filter (where status = 'failed' and not reply_sent and reply is not null)            as avviso_non_partito
 from whatsapp_events
 where wamid like 'telegram:%' and link_id is not null and transcript ? 'acquired'
   and created_at > now() - interval '24 hours';
@@ -1734,12 +1739,20 @@ Finché il codice nuovo gira, `in_lavorazione` e `da_rimandare` cambiano da sole
 - un evento fra 30 minuti e 2 ore viene chiuso con l'avviso;
 - una risposta non partita viene rimandata una volta dopo 90 s.
 
-`di_cui_presi` è la parte di `in_lavorazione` che un tentativo tiene in questo momento. `rimando_gia_usato` e
-`fuori_finestra` sono terminali anche con il codice nuovo. Lo strumento (B.3, sola lettura) le elenca, e chi ha
-mandato quei media va avvisato.
+`di_cui_presi` è la parte di `in_lavorazione` che un tentativo tiene in questo momento. Tre colonne sono terminali
+anche con il codice nuovo:
+- `rimando_gia_usato`;
+- `fuori_finestra`;
+- `avviso_non_partito`: un media chiuso con un avviso che non è partito (ADR 017, limiti). Nessuno dei due codici lo
+  rimanda.
+
+Lo strumento (B.3, sola lettura) le elenca, e chi ha mandato quei media va avvisato. In un ritorno causato da un
+guasto `avviso_non_partito` può essere la colonna più grande: va letta, non solo `in_lavorazione`.
 
 **A. Svuotamento (strada normale): il codice nuovo finisce il suo lavoro, poi si torna indietro.**
-1. Prima di tutto: query di svuotamento e `tgswitch.py info`. Annotare `pending_update_count`.
+1. Prima di tutto: query di svuotamento e `tgswitch.py info`. Annotare `pending_update_count`. Nessun poller del
+   banco deve girare con il bot di produzione (`poll.mjs`, PID in `~/.bakeryos-telegram/poller.pid` sul computer
+   del titolare; `tgrollback.sh` ne avvia uno). Con il webhook tolto consumerebbe gli aggiornamenti trattenuti.
 2. `tgswitch.py deletewebhook` (`drop_pending_updates: false`). Telegram smette di consegnare e trattiene ciò che
    arriva, tap compresi. Secondo la sua documentazione lo trattiene fino a 24 ore; qui non è stato provato. Il
    deploy nuovo resta acceso: il suo recupero gira ogni minuto anche senza traffico (`instrumentation.ts`). Finché il
@@ -1761,9 +1774,10 @@ mandato quei media va avvisato.
    - query di svuotamento invariata.
 
    I pulsanti dei riepiloghi del codice nuovo restano validi: stesse tabelle e stesso formato
-   (`p:<proposta>:<revisione>:<verbo>`, invariato fra i due codici). Un tap trattenuto arriva tardi, e la risposta a
-   Telegram per quel pulsante può non riuscire. Dal codice, non provato con Telegram: il client restituisce null
-   senza errore e il tap si elabora lo stesso.
+   (`p:<proposta>:<revisione>:<verbo>`, invariato fra i due codici). Provato in locale (fase 3c qui sotto): con il
+   codice di prima, un tap su una proposta del codice nuovo dà 1 movimento e il secondo 0. Un tap trattenuto arriva
+   tardi, e la risposta a Telegram per quel pulsante può non riuscire. Dal codice, non provato con Telegram: il
+   client restituisce null senza errore e il tap si elabora lo stesso.
 
 **B. Ripiego: svuotamento impossibile o non concluso.** Si usa in tre casi:
 - il codice nuovo non parte o non elabora;
@@ -1772,7 +1786,8 @@ mandato quei media va avvisato.
 - il limite di A.3 è superato.
 
 Passi:
-1. `tgswitch.py deletewebhook`, se il webhook non è già tolto.
+1. `tgswitch.py deletewebhook`, se il webhook non è già tolto. Nessun poller del banco con il bot di produzione
+   (A.1).
 2. Redeploy di `9df42b4e`. Attendere SUCCESS e `0fc44153` rimosso. È il prerequisito dello strumento: **nessun
    processo del codice nuovo deve restare vivo**, altrimenti il suo recupero e il codice di prima elaborerebbero gli
    stessi eventi.
@@ -1793,25 +1808,36 @@ Passi:
    + `/api/webhooks/telegram`; l'indirizzo deve essere https. Lo strumento ricostruisce dal database l'aggiornamento
    di ogni evento, con lo stesso `update_id` e la stessa chat, e lo manda al webhook del codice di prima:
    - un invio alla volta, rileggendo la riga prima di ciascuno;
-   - nessun nuovo tentativo; si ferma al primo errore o alla prima risposta diversa da 200.
+   - nessun nuovo tentativo; si ferma al primo errore o alla prima risposta diversa da 200;
+   - un 200 vale solo se la riga è cambiata: non più `received`, oppure, per una risposta rimandata, `reply_sent`.
+     Il codice di prima risponde 200 anche quando non elabora, e un indirizzo sbagliato può rispondere 200 a tutto:
+     con la riga invariata lo strumento si ferma.
 
    Il codice di prima legge il media, o riusa la lettura già salvata, prepara risposta e proposta e risponde in chat.
    Una risposta salvata viene rimandata identica. Un evento di ore prima riceve la risposta in ritardo: è una
    proposta, non un'operazione, e `--hours` restringe la finestra (24 ore di default).
-6. Righe saltate dallo strumento:
+6. Righe saltate e arresti dello strumento. Per le proposte nate dall'evento (`payload.origin_event_id`) lo
+   strumento segue la regola della ripresa del codice nuovo (`settleRetake`): con sole proposte chiuse (ritirate,
+   annullate, scadute, fallite) l'evento si rielabora.
 
    | Azione nell'elenco | Che cosa fare |
    |---|---|
-   | «ha già N proposta/e: gestire dal sito» | Il tentativo interrotto aveva già creato la proposta, che è in «Da confermare»; la persona non ha avuto il riepilogo in chat. La si conferma o la si annulla dal sito e si avvisa la persona. Rimandare l'evento al codice di prima creerebbe una seconda proposta |
+   | «collegamento non più attivo» | Il codice di prima non lo elaborerebbe, perché la persona non è più collegata con quel collegamento. Nessun invio. Se la persona si è ricollegata, chiederle di rimandare il file |
+   | «operazione già partita» | Una proposta dell'evento è in conferma o confermata. Nessun invio: rielaborarlo farebbe una seconda proposta della stessa operazione. Avvisare la persona; l'esito è sul sito |
+   | «ha già N proposta/e aperta/e: gestire dal sito» | Il tentativo interrotto aveva già creato la proposta, che è in «Da confermare»; la persona non ha avuto il riepilogo in chat. La si conferma o la si annulla dal sito e si avvisa la persona. Rimandare l'evento al codice di prima creerebbe una seconda proposta |
    | «ATTENDERE: meno di 2 minuti» | Rilanciare dopo: il codice di prima risponderebbe «occupato» |
    | «nuovo invio automatico già usato» | La risposta è salvata ma non è partita due volte. Avvisare la persona; l'eventuale proposta si conferma dal sito |
+   | «avviso di chiusura non partito» | Nessun invio possibile: il codice di prima non rimanda gli avvisi. Avvisare la persona |
    | «non ricostruibile» o «tipo ricostruito ≠ …» | Nessun invio. Chiedere alla persona di rimandare il file |
+   | arresto: «HTTP 200 ma la riga non è cambiata» | Controllare l'indirizzo (`--url`) e la riga indicata (collegamento, appartenenza) prima di rilanciare: al rilancio quella riga si rimanda per prima. Se il codice di prima continua a non elaborarla, la si esclude con `--skip <inizio dell'id>` (più id separati da virgole) e si avvisa la persona |
 7. Verifica: un nuovo elenco (restano solo le righe saltate) e la query di svuotamento.
 
 **Conseguenze prima di un nuovo rilascio del codice nuovo**
 - **Proposte senza evento d'origine.** Ogni proposta del codice di prima nasce senza `origin_event_id`, quella del
-  ripiego come quelle dei messaggi nuovi: il conteggio di §34.5 sale (nella prova, da 0 a 2). Si gestiscono come in
-  §34.5, senza cancellazioni automatiche. Ripetere quel conteggio prima del nuovo rilascio, per sapere quante sono.
+  ripiego come quelle dei messaggi nuovi: il conteggio di §34.5 sale (nella prova, una per ogni evento rielaborato:
+  2 nella prima esecuzione, 5 nella seconda). Si gestiscono come in §34.5, senza cancellazioni automatiche. Ripetere
+  quel conteggio prima del nuovo rilascio, per sapere quante sono. Quelle nate da un vocale non hanno nemmeno
+  `source_event_id`: un vocale passa dal percorso del testo, in entrambi i codici.
 - **Eventi ancora `received` con `transcript.acquired`** (righe saltate o fuori finestra). Il codice nuovo, al
   rilascio:
   - li riprende se hanno meno di 30 minuti dall'arrivo;
@@ -1824,24 +1850,39 @@ Passi:
 
 **Prova (2026-12-05).** Stack locale isolato `bakeryos-tgprod`, finti Telegram e OpenCode. Entrambi i codici
 (`965a70c` e `da828e4`) costruiti con `next build`, avviati con `next start` e in configurazione di produzione.
-La sonda (`probe-rollback.mjs`) e le sue uscite sono conservate fuori dal repository, con gli altri strumenti di
-verifica della sessione.
+Le sonde (`probe-rollback.mjs` per la prima esecuzione, `probe-rollback2.mjs` per la seconda) e le loro uscite
+sono conservate fuori dal repository, con gli altri strumenti di verifica della sessione.
+
+Due esecuzioni complete. Qui sotto la seconda, più ampia, fatta dopo una revisione e con lo strumento corretto.
+Rispetto alla prima aggiunge:
+- un vocale e un PDF;
+- un evento la cui sola proposta d'origine è già ritirata;
+- un collegamento chiuso;
+- un indirizzo sbagliato;
+- un tap.
+
+Sui casi in comune la prima ha dato gli stessi esiti (3 invii, tutti 200; svuotamento in 183 s).
 
 | Fase | Che cosa | Esito |
 |---|---|---|
-| 1. codice nuovo | Quattro foto. R1, R2, R5: lettura AI ferma. R3: la risposta finale non parte | Quattro 200 in 9–77 ms. R1, R2 e R5 `received`, presi in carico; R3 `done` con `reply_sent` falso e una proposta con origine. `kill -9` del server: porta libera, nessun processo rimasto |
-| stati semi-sintetici | Scritti a mano per avere quei casi in un istante preciso. R2: lettura salvata, scritta come la scrive il codice nuovo. R5: proposta aperta con `origin_event_id` di R5, copia di quella di R3, come un tentativo morto dopo aver creato la proposta | — |
-| 2. codice di prima, nessuna riconsegna | 130 s acceso senza traffico, poi una richiesta estranea | La richiesta estranea ha 200 e la sua risposta. R1, R2, R3 e R5 invariati: 0 letture AI, 0 download |
-| 3. ripiego, strumento sul codice di prima | Elenco, poi `--apply --resend` | Elenco: R1 e R2 «rielaborare», R5 «SALTATO: ha già 1 proposta», R3 «rimandare la risposta salvata», più 8 righe «nuovo invio già usato» rimaste da collaudi precedenti. Invio: 3 richieste, tutte 200. R1: una lettura AI, un download, risposta, una proposta senza origine; il codice di prima riscrive la lettura e R1 perde `transcript.acquired`. R2: nessuna lettura AI (riusata quella salvata), risposta con 3 pulsanti, una proposta senza origine. R3: risposta salvata rimandata, nessuna proposta nuova. Elenco dopo: solo R5 e le 8 terminali. Proposte aperte senza origine: da 0 a 2 |
-| 4. svuotamento, codice nuovo con il «webhook tolto» | R6 (lettura AI di 8 s), R7 (la risposta finale non parte) e R5, ancora tenuto dal processo ucciso in fase 1. Da qui nessun aggiornamento arriva al server; uno resta trattenuto | R6 `done` e consegnato. R7 rimandato dal recupero 119 s dopo. R5 ripreso alla scadenza della presa: la sua proposta d'origine passa a `superseded`, se ne apre una nuova, la risposta parte. Svuotamento concluso in 183 s: `in_lavorazione` e `da_rimandare` a 0, 8 `rimando_gia_usato` (terminali). Poi `kill -9`, codice di prima, aggiornamento trattenuto: 200 e risposta |
+| 1. codice nuovo | Sette media. R1, R2, R5, R10 (foto) e R8 (vocale): lettura AI ferma. R9 (PDF): download fermo. R3 (foto): la risposta finale non parte | Sette 200 in 12–101 ms. Tutti `received` e presi in carico, tranne R3: `done` con `reply_sent` falso e una proposta con origine. `kill -9` del server durante letture e download: porta libera, nessun processo rimasto |
+| stati semi-sintetici | Scritti a mano per avere quei casi in un istante preciso. R2: lettura salvata, scritta come la scrive il codice nuovo. R5: proposta aperta con `origin_event_id` di R5 (copia di quella di R3), come un tentativo morto dopo aver creato la proposta. R10: la stessa copia, ma già `superseded`. R11: copia di R1 su un collegamento revocato | — |
+| 2. codice di prima, nessuna riconsegna | 130 s acceso senza traffico, poi una richiesta estranea | La richiesta estranea ha 200 e la sua risposta. Tutte le righe invariate: 0 letture AI, 0 download |
+| 3a. strumento verso un indirizzo sbagliato | Un finto webhook che risponde 200 a tutto senza elaborare | Un solo invio (R1), poi l'arresto: «HTTP 200 ma la riga non è cambiata». R1 resta `received` |
+| 3b. ripiego, strumento sul codice di prima | Elenco, poi `--apply --resend` | Elenco: R1, R2, R8, R9 e R10 «rielaborare»; R3 «rimandare la risposta salvata»; R5 «ha già 1 proposta aperta»; R11 «collegamento non più attivo»; più 11 righe «nuovo invio già usato» rimaste da collaudi precedenti. Invio: 6 richieste, tutte 200; ogni riga `done` e consegnata. 3 letture AI (R1, il vocale R8, R10) e 4 download (R1, R8, R10 e il PDF R9, letto dal parser). R2 riusa la lettura salvata: nessuna lettura AI, nessun download. R3: risposta salvata rimandata identica, nessuna proposta nuova. R10: la proposta ritirata resta tale e ne nasce una nuova. Il codice di prima riscrive la lettura, quindi R1, R8, R9 e R10 perdono `transcript.acquired`. Elenco dopo: solo R5, R11 e le 11 terminali. Proposte aperte senza origine: da 2 (rimaste dalla prima esecuzione) a 7, una per R1, R2, R8, R9 e R10; quella del vocale R8 non ha nemmeno `source_event_id`. Le 2 della prima esecuzione scadono (30 minuti) durante la fase 4: alla fine sono 5 |
+| 3c. tap con il codice di prima | Il pulsante «Conferma» di R3, dal riepilogo rimandato: una proposta creata dal codice nuovo, con `origin_event_id` | 200, 1 movimento, proposta `applied`, risposta «Zucchero: conteggio salvato…». Secondo tap: 0 movimenti |
+| 4. svuotamento, codice nuovo con il «webhook tolto» | R6 (lettura AI di 8 s), R7 (la risposta finale non parte) e R5, ancora tenuto dal processo ucciso in fase 1. Da qui nessun aggiornamento arriva al server; uno resta trattenuto | R6 e R7: 200 in 31 e 9 ms. R6 `done` e consegnato 8 s dopo. R7 rimandato dal recupero 119 s dopo il primo invio fallito. R5 ripreso dal recupero alla scadenza della presa (5 minuti): la sua proposta d'origine passa a `superseded`, se ne apre una nuova con origine, la risposta parte. 3 letture AI (R6, R7, R5). Svuotamento concluso in 183 s: `in_lavorazione`, `da_rimandare` e `avviso_non_partito` a 0; 10 `rimando_gia_usato`, tutti rimasti da collaudi precedenti (terminali). Poi `kill -9`, codice di prima, aggiornamento trattenuto (un testo): 200 in 106 ms e risposta |
 
-In una prima esecuzione la sonda lanciava lo strumento in modo bloccante, dallo stesso processo dei finti servizi.
-Il codice di prima ha avuto un timeout verso il finto Telegram, il suo webhook ha risposto 503 e lo strumento si è
-fermato come previsto. Era un difetto della sonda, corretto nella seconda esecuzione, quella riportata sopra.
+Prima di queste due c'è stata un'esecuzione in cui la sonda lanciava lo strumento in modo bloccante, dallo stesso
+processo dei finti servizi. Il codice di prima ha avuto un timeout verso il finto Telegram, il suo webhook ha
+risposto 503 e lo strumento si è fermato come previsto. Era un difetto della sonda, corretto nelle esecuzioni
+successive.
 
 Limiti della prova:
 - È locale, con finti Telegram e OpenCode. La produzione non è stata toccata e il ritorno non è mai stato eseguito.
-- R2 e R5 sono semi-sintetici.
+- R2, R5, R10 e R11 sono semi-sintetici. Il PDF è un DDT sintetico con testo, letto dal parser senza AI.
+- Conferma dal sito di una proposta del codice nuovo con il codice di prima: non provata. È provato il tap in
+  chat; dal codice, sito e chat usano la stessa conferma (`settle.ts`).
 - Il «webhook tolto» è simulato: la sonda non consegna, poi consegna al codice di prima l'aggiornamento trattenuto.
   Che Telegram trattenga davvero gli aggiornamenti dopo `deleteWebhook` senza `drop_pending_updates`, e li
   consegni al `setWebhook` successivo, viene dalla sua documentazione.

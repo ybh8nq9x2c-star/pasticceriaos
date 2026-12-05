@@ -18,16 +18,25 @@
 //   railway run node scripts/telegram/rollback-reinject.mjs                 # solo elenco, nessun invio
 //   railway run node scripts/telegram/rollback-reinject.mjs --apply         # rielabora i media fermi
 //   railway run node scripts/telegram/rollback-reinject.mjs --apply --resend   # anche le risposte non partite
+//   … --url https://<dominio>/api/webhooks/telegram   (altrimenti NEXT_PUBLIC_APP_URL; https obbligatorio)
+//   … --skip <inizio dell'id>[,…]   (righe da non mandare)   … --hours <1-72>   (finestra, 24 di default)
 //
 // Regole:
 //   - un invio alla volta, nessun nuovo tentativo automatico: il codice di prima non prende in carico l'evento e
 //     legge prima di rispondere, quindi un secondo invio durante la lettura farebbe una seconda elaborazione.
 //     Prima di ogni invio la riga si rilegge; a un errore o a una risposta diversa da 200 lo script si ferma;
+//   - un 200 vale solo se la riga è cambiata (non più `received`; per una risposta rimandata, `reply_sent`): il
+//     codice di prima risponde 200 anche quando non elabora, e un indirizzo sbagliato può rispondere 200 a tutto.
+//     Riga invariata → lo script si ferma;
+//   - collegamento dell'evento non più attivo: si salta (il codice di prima non lo elaborerebbe);
 //   - eventi con meno di 2 minuti: si salta (il codice di prima risponde «occupato»), si rilancia dopo;
-//   - eventi che hanno già una proposta (`payload.origin_event_id`): si saltano. Il codice di prima ne creerebbe
-//     una seconda; quella esistente si conferma o si annulla dal sito («Da confermare»);
+//   - proposte nate dall'evento (`payload.origin_event_id`), come nella ripresa del codice nuovo (`settleRetake`):
+//     una in conferma o confermata → si salta, l'operazione è già partita; una aperta → si salta, si conferma o si
+//     annulla dal sito («Da confermare»), perché il codice di prima ne creerebbe una seconda; solo proposte chiuse
+//     (ritirate, annullate, scadute…) → si rielabora;
 //   - risposte salvate e non partite (`--resend`): solo se il nuovo invio automatico non è già stato usato
-//     (`acquired.resends`); le altre si elencano e basta.
+//     (`acquired.resends`); le altre si elencano e basta;
+//   - avvisi di chiusura non partiti (`failed`): si elencano e basta, il codice di prima non li rimanda.
 // Stampa solo l'inizio dell'id dell'evento, il tipo, l'età e gli stati: mai didascalie, letture, id di chat o
 // di file, mai chiavi. Legge con la service role; le scritture le fa soltanto il codice di prima.
 // =============================================================================
@@ -38,6 +47,9 @@ const flag = (name) => { const at = args.indexOf(`--${name}`); return at >= 0 ? 
 const apply = has('apply');
 const resend = has('resend');
 const hours = Number(flag('hours') ?? 24);
+// --skip <inizio dell'id>[,…]: righe da non mandare (per esempio una che il codice di prima continua a non elaborare).
+const skip = (flag('skip') ?? '').split(',').map((s) => s.trim().toLowerCase()).filter((s) => /^[0-9a-f]{8,36}$/u.test(s));
+const skipped = (row) => skip.some((s) => String(row.id).startsWith(s));
 const STALE_MS = 120_000; // il codice di prima rielabora un evento `received` solo dopo due minuti dall'arrivo
 const POST_TIMEOUT_MS = 180_000; // oltre il timeout della lettura AI
 
@@ -61,7 +73,7 @@ async function rest(path) {
   return res.json();
 }
 
-const COLUMNS = 'id,wamid,kind,media_id,media_mime,status,created_at,processed_at,reply_sent,acquired:transcript->acquired,reading:transcript->>status';
+const COLUMNS = 'id,wamid,link_id,kind,media_id,media_mime,status,created_at,processed_at,reply_sent,acquired:transcript->acquired,reading:transcript->>status';
 const since = new Date(Date.now() - hours * 3_600_000).toISOString();
 const scope = `wamid=like.telegram:*&link_id=not.is.null&transcript->acquired=not.is.null&created_at=gt.${encodeURIComponent(since)}&order=created_at.asc`;
 
@@ -100,19 +112,29 @@ const short = (id) => String(id).slice(0, 8);
 
 const received = await rest(`whatsapp_events?select=${COLUMNS}&status=eq.received&${scope}`);
 const unsent = resend || !apply ? await rest(`whatsapp_events?select=${COLUMNS}&status=eq.done&reply_sent=is.false&reply=not.is.null&${scope}`) : [];
+const notices = await rest(`whatsapp_events?select=${COLUMNS}&status=eq.failed&reply_sent=is.false&reply=not.is.null&${scope}`);
 const ids = [...received, ...unsent].map((r) => r.id);
 const proposals = ids.length > 0 ? await rest(`whatsapp_proposals?select=id,status,origin:payload->>origin_event_id&payload->>origin_event_id=in.(${ids.join(',')})`) : [];
 const proposalsOf = (id) => proposals.filter((p) => p.origin === id);
+const linkIds = [...new Set([...received, ...unsent].map((r) => r.link_id))];
+const links = linkIds.length > 0 ? await rest(`whatsapp_links?select=id,status&id=in.(${linkIds.join(',')})`) : [];
+const active = new Set(links.filter((l) => l.status === 'active').map((l) => l.id));
+const listOf = (ps) => ps.map((p) => `${short(p.id)} ${p.status}`).join(', ');
 
 const plan = [];
 for (const row of received) {
   const update = updateFromRow(row);
   const own = proposalsOf(row.id);
-  const state = `received, ${row.processed_at ? 'presa in carico' : 'mai presa'}, ${row.reading ? `lettura salvata (${row.reading})` : 'senza lettura'}`;
+  const started = own.filter((p) => p.status === 'applying' || p.status === 'applied');
+  const open = own.filter((p) => p.status === 'open');
+  const state = `received, ${row.processed_at ? 'presa in carico' : 'mai presa'}, ${row.reading ? `lettura salvata (${row.reading})` : 'senza lettura'}${own.length > 0 ? `, proposte d'origine: ${listOf(own)}` : ''}`;
   let action = 'rielaborare';
-  if (!update) action = 'SALTATO: aggiornamento non ricostruibile';
+  if (skipped(row)) action = 'SALTATO: escluso con --skip';
+  else if (!active.has(row.link_id)) action = 'SALTATO: collegamento non più attivo (il codice di prima non lo elaborerebbe)';
+  else if (!update) action = 'SALTATO: aggiornamento non ricostruibile';
   else if (kindOf(update) !== row.kind) action = `SALTATO: tipo ricostruito ${kindOf(update)} ≠ ${row.kind}`;
-  else if (own.length > 0) action = `SALTATO: ha già ${own.length} proposta/e (${own.map((p) => `${short(p.id)} ${p.status}`).join(', ')}): gestire dal sito`;
+  else if (started.length > 0) action = `SALTATO: operazione già partita (${listOf(started)}): nessun invio, avvisare la persona`;
+  else if (open.length > 0) action = `SALTATO: ha già ${open.length} proposta/e aperta/e (${listOf(open)}): gestire dal sito`;
   else if (Date.now() - new Date(row.created_at).getTime() < STALE_MS) action = 'ATTENDERE: meno di 2 minuti, rilanciare';
   plan.push({ row, update, state, action });
 }
@@ -120,9 +142,14 @@ for (const row of unsent) {
   const spent = Number(row.acquired?.resends ?? 0) >= 1;
   const update = updateFromRow(row);
   const action = !resend ? 'risposta non partita (serve --resend)'
-    : spent ? 'SALTATO: nuovo invio automatico già usato; avvisare la persona o rimandare a mano'
-      : !update ? 'SALTATO: aggiornamento non ricostruibile' : 'rimandare la risposta salvata';
+    : skipped(row) ? 'SALTATO: escluso con --skip'
+    : !active.has(row.link_id) ? 'SALTATO: collegamento non più attivo (il codice di prima non la rimanderebbe)'
+      : spent ? 'SALTATO: nuovo invio automatico già usato; avvisare la persona o rimandare a mano'
+        : !update ? 'SALTATO: aggiornamento non ricostruibile' : 'rimandare la risposta salvata';
   plan.push({ row, update, state: `done, risposta non partita${spent ? ', nuovo invio già usato' : ''}`, action });
+}
+for (const row of notices) {
+  plan.push({ row, update: null, state: 'failed, avviso di chiusura non partito', action: 'nessun invio possibile: avvisare la persona' });
 }
 
 console.log(`${apply ? 'INVIO' : 'ELENCO (nessun invio)'} — finestra ${hours} h, ${plan.length} eventi`);
@@ -153,6 +180,11 @@ for (const p of plan) {
   const [after] = await rest(`whatsapp_events?select=status,reply_sent&id=eq.${p.row.id}`);
   console.log(`${short(p.row.id)} HTTP ${status} → ${after?.status}, reply_sent=${after?.reply_sent}`);
   if (status !== 200) { console.error('Risposta diversa da 200: mi fermo. Ricontrolla la riga prima di rilanciare.'); process.exit(1); }
+  const changed = p.row.status === 'received' ? after?.status !== 'received' : after?.reply_sent === true;
+  if (!changed) {
+    console.error(`${short(p.row.id)} HTTP 200 ma la riga non è cambiata: il codice di prima non l'ha elaborata, oppure l'indirizzo non è il suo webhook. Mi fermo: controlla prima di rilanciare.`);
+    process.exit(1);
+  }
   done += 1;
 }
 console.log(`fatto: ${done} invii`);
