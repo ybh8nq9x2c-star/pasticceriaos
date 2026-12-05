@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 095_team_access_channel_links.sql
+// Ultima migration della catena al momento della generazione: 096_archive_stale_draft_receipts.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -2140,6 +2140,9 @@ isOneToOne: false
                            },
 "apply_receipt_scan":
 { Args: { "p_plan": Json,"p_receipt_id": string,"p_scan_key": string }; Returns: Json
+                           },
+"archive_stale_draft_receipts":
+{ Args: { "p_max_age_days"?: number }; Returns: number
                            },
 "assert_org_is_supplier":
 { Args: { "p_org_id": string }; Returns: undefined

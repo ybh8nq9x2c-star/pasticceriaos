@@ -101,3 +101,5 @@
 093_reduction_quick_produce_counts_plan.sql
 094_ddt_catalog_receiving.sql
 095_team_access_channel_links.sql
+096_archive_stale_draft_receipts.sql
+!exclude 096_archive_stale_draft_receipts_down.sql   # rollback 096: mai in avanti (l'app ricade sul percorso precedente)

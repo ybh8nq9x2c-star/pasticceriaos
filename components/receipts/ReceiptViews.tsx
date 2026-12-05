@@ -60,12 +60,11 @@ export async function ReceiptsIndexView({
   const tab = TABS.find((t) => t.key === searchParams.tab) ?? TABS[0];
 
   // P1-B: pulizia best-effort dei draft vuoti >7gg (gusci senza righe, zero
-  // ledger). Un errore qui non deve mai impedire di vedere la lista.
-  try {
-    await service.archiveStaleDraftReceipts();
-  } catch {
-    /* best-effort */
-  }
+  // ledger). Parte INSIEME alle letture, non prima: la lista non la aspetta più
+  // in sequenza. Un errore qui non deve mai impedire di vedere la lista.
+  // Un guscio archiviato in questo stesso giro può comparire ancora una volta: è una bozza
+  // vuota senza effetti e sparisce alla lettura successiva.
+  const cleanup = service.archiveStaleDraftReceipts().catch(() => 0);
 
   const [session, receipts, suppliers] = await Promise.all([
     requireSession(),
@@ -76,6 +75,7 @@ export async function ReceiptsIndexView({
     }),
     service.listSupplierOptions(),
   ]);
+  await cleanup;
   const base = basePath(mode);
 
   return (
