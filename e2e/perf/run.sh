@@ -9,6 +9,7 @@
 #   e2e/perf/run.sh derive                     # env delle due app via proxy (dopo ogni seed)
 #   e2e/perf/run.sh proxy [delay-ms]           # avvia il proxy di misura su :57399
 #   e2e/perf/run.sh app base|work              # build+start: base :3301 (ce72e58), work :3302
+#   e2e/perf/run.sh itest [args vitest]        # collaudi repository→DB (vitest.perf-db.config.ts)
 # =============================================================================
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -49,5 +50,15 @@ case "${1:-}" in
       BAKERYOS_E2E_BASE_URL="http://localhost:$port" E2E_BAKERY_EMAIL="$E2E_BAKERY_EMAIL" E2E_BAKERY_PASSWORD="$E2E_BAKERY_PASSWORD" \
       PERF_LABEL="$label" PERF_DELAY_MS="$delay" PERF_RUNS="${PERF_RUNS:-10}" PERF_OUT="$PERF_HOME/flows" PERF_SEARCH="${PERF_SEARCH:-}" PERF_RECEIPT="${PERF_RECEIPT:-}" PERF_ORG="${PERF_ORG:-}" \
       npx playwright test --config=./perf/playwright.config.ts "$@" ;;
-  *) sed -n 2,14p "$0"; exit 2 ;;
+  itest)
+    # Solo le variabili dello stack perf (mai .env.local) e il container del suo DB.
+    shift
+    vars=(PATH="$PATH" HOME="$HOME" NODE_ENV=test BAKERYOS_PERF_DB_CONTAINER=supabase_db_$E2E_PROJECT_ID)
+    while IFS= read -r line; do
+      [[ "$line" =~ ^[A-Z_][A-Z0-9_]*= ]] || continue
+      case "$line" in E2E_*|BAKERYOS_E2E_*) continue ;; esac
+      vars+=("${line//\"/}")
+    done <"$SEED_ENV"
+    cd "$ROOT" && exec env -i "${vars[@]}" node node_modules/vitest/vitest.mjs run --config vitest.perf-db.config.ts "$@" ;;
+  *) sed -n 2,15p "$0"; exit 2 ;;
 esac
