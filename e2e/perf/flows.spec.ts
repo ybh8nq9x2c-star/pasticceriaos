@@ -14,6 +14,7 @@
 // =============================================================================
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { test, type Locator, type Page } from '@playwright/test';
 
 const RUNS = Number(process.env.PERF_RUNS ?? 10);
@@ -24,6 +25,9 @@ const PROXY = 'http://127.0.0.1:57399';
 const EMAIL = process.env.E2E_BAKERY_EMAIL ?? '';
 const PASSWORD = process.env.E2E_BAKERY_PASSWORD ?? '';
 const SEARCH = process.env.PERF_SEARCH || 'Ingrediente 0001';
+const RECEIPT = process.env.PERF_RECEIPT ?? '';
+const ORG = process.env.PERF_ORG ?? '';
+const DB_CONTAINER = process.env.PERF_DB_CONTAINER ?? 'supabase_db_bakeryos-perf';
 
 interface Step { label: string; visualMs: number; usableMs: number; longTaskMs: number }
 const results: Record<string, Step[][]> = {};
@@ -164,6 +168,53 @@ test('4 · analytics iniziale e cambio periodo', async ({ page }) => {
   }
 });
 
+test('5 · ricevimento: apertura, modifica riga, salvataggio', async ({ page }) => {
+  test.skip(!RECEIPT, 'PERF_RECEIPT non impostato');
+  await login(page);
+  for (let i = 0; i < RUNS; i++) {
+    const steps: Step[] = [];
+    await page.goto('/receipts');
+    await step(page, 'receipt', i, steps, 'apri ricevimento', () => page.goto(`/receipts/${RECEIPT}`, { waitUntil: 'commit' }), { css: 'section[aria-label="Righe del ricevimento"] input[inputmode="decimal"]' });
+    const qty = page.locator('section[aria-label="Righe del ricevimento"] input[inputmode="decimal"]').first();
+    // Un valore sempre diverso da quello salvato: la riga deve risultare modificata.
+    const current = Number((await qty.inputValue()).replace(',', '.')) || 0;
+    await qty.fill(String((Math.round(current) % 20) + 1));
+    // Conferma del server: «Salvato nella bozza» compare solo con l'esito della Server Action.
+    await step(page, 'receipt', i, steps, 'salva riga all’uscita dal campo (conferma server)', () => qty.press('Tab'), { css: 'p', text: 'Salvato nella bozza' });
+    record('5-receipt', steps);
+  }
+});
+
+/**
+ * Scrittura «dal canale» simulata sullo stack perf: crea o elimina il piano di oggi della
+ * pasticceria sintetica direttamente nel DB locale (come farebbe l'agente), e restituisce lo
+ * stato che la home deve mostrare dopo. Mai su altri stack: il container è quello perf.
+ */
+function channelWrite(): 'draft' | 'empty' {
+  const sql = `with d as (delete from production_plans where organization_id = '${ORG}' and plan_date = (now() at time zone 'Europe/Rome')::date returning 1)
+    insert into production_plans (organization_id, plan_date) select '${ORG}', (now() at time zone 'Europe/Rome')::date where not exists (select 1 from d) returning 'draft'`;
+  const out = execFileSync('docker', ['exec', DB_CONTAINER, 'psql', '-U', 'postgres', '-At', '-c', sql], { encoding: 'utf8' });
+  return out.includes('draft') ? 'draft' : 'empty';
+}
+
+test('6 · canale → home già aperta', async ({ page }) => {
+  test.skip(!ORG, 'PERF_ORG non impostato');
+  await login(page);
+  await page.goto('/dashboard');
+  await page.locator('[data-testid="home-plan"]').waitFor();
+  for (let i = 0; i < RUNS; i++) {
+    // Scarto casuale rispetto al giro di polling (8 s): la scrittura cade in un punto qualsiasi del ciclo.
+    await page.waitForTimeout(500 + Math.floor(Math.random() * 8000));
+    await mark(`channel/scrittura → home aggiornata#${i}`);
+    const expected = channelWrite();
+    const t0 = Date.now();
+    await page.waitForFunction((state) => document.querySelector(`[data-testid="home-plan"][data-state="${state}"]`) !== null, expected, { polling: 'raf', timeout: 60_000 });
+    const ms = Date.now() - t0;
+    await mark('idle');
+    record('6-channel', [{ label: 'scrittura → home aggiornata', visualMs: ms, usableMs: ms, longTaskMs: 0 }]);
+  }
+});
+
 test.afterAll(async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const stat = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return { med: s[Math.floor(s.length / 2)], min: s[0], max: s[s.length - 1], n: s.length }; };
@@ -172,6 +223,7 @@ test.afterAll(async () => {
     visual: stat(runs.map((r) => r[k]?.visualMs ?? NaN).filter(Number.isFinite)),
     usable: stat(runs.map((r) => r[k]?.usableMs ?? NaN).filter(Number.isFinite)),
     longTaskMs: stat(runs.map((r) => r[k]?.longTaskMs ?? NaN).filter(Number.isFinite)),
+    samples: runs.map((r) => r[k]?.usableMs ?? null),
   }))]));
   fs.writeFileSync(path.join(OUT, `${LABEL}.json`), JSON.stringify({ label: LABEL, delayMs: DELAY, runs: RUNS, summary }, null, 1));
 });

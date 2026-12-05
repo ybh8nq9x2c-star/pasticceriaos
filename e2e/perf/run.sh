@@ -47,7 +47,7 @@ case "${1:-}" in
     mkdir -p "$PERF_HOME/flows"
     cd "$ROOT/e2e" && exec env -i PATH="$PATH" HOME="$HOME" NODE_PATH=./node_modules \
       BAKERYOS_E2E_BASE_URL="http://localhost:$port" E2E_BAKERY_EMAIL="$E2E_BAKERY_EMAIL" E2E_BAKERY_PASSWORD="$E2E_BAKERY_PASSWORD" \
-      PERF_LABEL="$label" PERF_DELAY_MS="$delay" PERF_RUNS="${PERF_RUNS:-10}" PERF_OUT="$PERF_HOME/flows" PERF_SEARCH="${PERF_SEARCH:-}" \
+      PERF_LABEL="$label" PERF_DELAY_MS="$delay" PERF_RUNS="${PERF_RUNS:-10}" PERF_OUT="$PERF_HOME/flows" PERF_SEARCH="${PERF_SEARCH:-}" PERF_RECEIPT="${PERF_RECEIPT:-}" PERF_ORG="${PERF_ORG:-}" \
       npx playwright test --config=./perf/playwright.config.ts "$@" ;;
   *) sed -n 2,14p "$0"; exit 2 ;;
 esac
