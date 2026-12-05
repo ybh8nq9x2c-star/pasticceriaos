@@ -7,6 +7,7 @@
 // =============================================================================
 
 import Link from 'next/link';
+import { LinkPending } from '@/components/ui/LinkPending';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import type { SectionSource } from '@/lib/source-status';
 import { romeTime } from '@/lib/source-status';
@@ -28,12 +29,13 @@ export function InventorySectionToggle({ current }: { current: InventorySection 
           href={t.href}
           aria-current={t.key === current ? 'page' : undefined}
           className={cn(
-            'flex min-h-[44px] items-center justify-center rounded-lg px-5 text-sm transition-colors',
+            'relative flex min-h-[44px] items-center justify-center rounded-lg px-5 text-sm transition-colors',
             // Segmentato: la scelta attiva è un riquadro chiaro sul binario neutro, testo 700.
             t.key === current ? 'bg-surface-2 font-bold text-ink shadow-sm' : 'font-semibold text-ink-muted hover:text-ink',
           )}
         >
           {t.label}
+          <LinkPending />
         </Link>
       ))}
     </nav>

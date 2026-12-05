@@ -8,6 +8,7 @@
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { LinkPending } from '@/components/ui/LinkPending';
 import { ChevronRight } from 'lucide-react';
 import { getProducedProposal, listPlans } from '@/modules/production/service';
 import { listRecipes, getRecipe } from '@/modules/catalog/service';
@@ -138,8 +139,9 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
             <Link
               key={plan.id}
               href={`/production/${plan.id}`}
-              className="flex items-center gap-3 bg-surface-2 rounded-xl border border-border p-4 sm:p-5 hover:border-[color:var(--color-primary-soft)] transition-colors group"
+              className="relative flex items-center gap-3 bg-surface-2 rounded-xl border border-border p-4 sm:p-5 hover:border-[color:var(--color-primary-soft)] transition-colors group"
             >
+              <LinkPending />
               <div className="flex-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <p className="whitespace-nowrap font-semibold text-ink">

@@ -13,6 +13,9 @@ for (const device of ['desktop', 'mobile']) {
   const cases = [
     ['menu-banco', '/dashboard', device === 'mobile' ? 'nav[aria-label="Navigazione rapida"] a[href="/banco"]' : 'aside nav a[href="/banco"]'],
     ['scheda-ordini', '/inventory', '[data-testid="warehouse-tab-ordini"]'],
+    ['chiusura', '/banco', '[data-testid="banco-close-card"] a[href="/banco/chiusura"]'],
+    ['piano', '/production', 'main a[href^="/production/"]:not([href="/production/new"]):not([href="/production/template"]):not([href*="registra"])'],
+    ['sezione-banco', '/inventory', '[data-testid="inventory-section-toggle"] a[href*="sezione=banco"]'],
   ];
   for (const [name, from, sel] of cases) {
     await page.goto(`${base}${from}`); await page.waitForLoadState('networkidle'); await page.waitForTimeout(1500);

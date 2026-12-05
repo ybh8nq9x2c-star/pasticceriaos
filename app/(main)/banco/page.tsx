@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { LinkPending } from '@/components/ui/LinkPending';
 import { requireSession } from '@/modules/identity/service';
 import { getTodayFinishedGoodsTheoreticalSummary } from '@/modules/reporting/service';
 import { listCustomerOrders } from '@/modules/customers/service';
@@ -111,8 +112,9 @@ export default async function BancoPage() {
           </>
         )}
         <SourceStamp source={counterSource} section="chiusura" retryHref={!canWrite ? '/banco' : undefined} />
-        <Link href="/banco/chiusura" className="inline-flex min-h-[44px] items-center rounded-lg bg-primary px-4 py-2 font-semibold text-primary-fg hover:bg-primary-hover">
+        <Link href="/banco/chiusura" className="relative inline-flex min-h-[44px] items-center rounded-lg bg-primary px-4 py-2 font-semibold text-primary-fg hover:bg-primary-hover">
           {canWrite ? 'Chiudi il banco' : 'Apri il conteggio'}
+          <LinkPending />
         </Link>
       </section>
     </div>
