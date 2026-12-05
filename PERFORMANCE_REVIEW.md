@@ -15,11 +15,11 @@ webhook, migration). Produzione consultata solo in lettura e solo come metriche 
 | **Con latenza vicina a quella di oggi** (150 ms simulati per richiesta Supabase) | il branch è più veloce in **tutti i 16 passi** misurati: tra −10 % e −49 % sul contenuto utilizzabile o sulla conferma del server (tabella §4); impronta della home −28 % |
 | **Con latenza bassa** (30 ms, modello della situazione dopo B1) | più veloce in 10 passi, pari in 1, **più lento in 4 di 134–171 ms**: caricamenti di documento completi (§5, regressione nota e spiegata) |
 | **Correttezza** | casi prima rotti ora funzionano: oltre ~200 documenti `/documents` andava in errore (414); home e Analytics con molti ordini mostravano «Fonte non disponibile» (414); l'elenco documenti troncava a 1000 righe senza dirlo |
-| **Da fare prima del rilascio** | applicare la migration 096 (§8); decidere lo scheletro di pagina (§5) prima o insieme a B1 |
+| **Da fare prima del rilascio** | applicare la migration 096 (§9); decidere lo scheletro di pagina (§5) prima o insieme a B1 |
 
 Nessuna affermazione qui è «molto più veloce» senza la tabella che la sostiene. Tutti i numeri vengono da
 uno stack locale con latenza simulata: sono **confronti** tra due build sugli stessi dati, non previsioni dei
-tempi di produzione (§3, §10).
+tempi di produzione (§3, §11).
 
 ## 2. Metodo
 
@@ -34,15 +34,21 @@ tempi di produzione (§3, §10).
 - **Dati:** solo sintetici. Seed e2e + livello M di `e2e/perf/volume.sql` (201 ingredienti, 302 ordini × 5
   righe, 150 documenti, fornitori `@example.test`). Livello L (2 201 ingredienti, 3 302 ordini, 3 300
   documenti) per i limiti di scala.
+- **Build misurate:** *work* a 0, 30 e 150 ms per i percorsi 1, 2, 4, 5 e 6 è la build di `9f7f4ad`; il
+  percorso 3 è rimisurato sulla build con `ac3369d` (limite dei fornitori), 5b sulla stessa. I commit
+  successivi non toccano il codice misurato (solo banco, documentazione, una variabile inutilizzata).
 - **Percorsi** (`e2e/perf/flows.spec.ts`, Playwright, 10 giri per passo salvo dove indicato):
   1. prima apertura e ritorno alla home; 2. home → magazzino → ricerca → scheda; 3. documenti filtrati e
-  dettaglio ordine; 4. Analytics iniziale e cambio periodo; 5. ricevimento: apertura, modifica riga e
+  dettaglio ordine; 4. Analytics iniziale e cambio periodo (il «dettaglio» chiesto dal mandato **non è
+  misurato**); 5. ricevimento: apertura, modifica riga e
   salvataggio, 5b conferma; 6. canale → home già aperta.
 - **Cosa si misura per passo:** *visivo* = primo cambiamento a schermo (URL o DOM); *utilizzabile* =
   l'elemento che serve al passo dopo è visibile e abilitato (polling a fotogramma nella pagina, non le
   attese a gradini di Playwright); *conferma server* = il messaggio che compare solo con l'esito della
   Server Action; *altra superficie* = la home aperta mostra una scrittura fatta altrove. Long task del
-  browser (> 50 ms) per passo: **0 in tutti i passi, prima e dopo** (il collo di bottiglia non è il client).
+  browser (> 50 ms) per passo: nessuno rilevato, prima e dopo. Limite: l'osservatore vive nel documento e
+  non sopravvive ai caricamenti completi, quindi copre solo i passi nello stesso documento; non ho
+  verificato con un task artificiale che scatti. Indizio, non prova, che il client non sia il collo di bottiglia.
 - **Statistica:** mediana [min–max] su 10–12 campioni. **Nessun percentile**: i campioni non bastano.
 - **Strumenti di supporto:** `probe.mjs` (TTFB e richieste per pagina), `pulse.mjs` (durata di una route),
   `reveal.mjs` (quando il contenuto arriva nel documento e quando diventa visibile), `status.mjs` (stato
@@ -181,7 +187,7 @@ Le componenti confrontabili:
 Home lasciata aperta 40 s senza scritture (work, 0 ms): 5 impronte (12 richieste ciascuna: 2 Auth,
 2 `org_members`, 1 `current_account_type`, 7 letture leggere), **nessuna rilettura della pagina**. Il
 giro di polling resta 8 s: accorciarlo avvicinerebbe l'aggiornamento ma moltiplica il carico su Auth per
-ogni home aperta; non ci sono misure che lo giustifichino (§7).
+ogni home aperta; non ci sono misure che lo giustifichino (§8).
 
 ## 5. Regressione nota: lo scheletro di pagina e la soglia di 300 ms di React
 
@@ -256,8 +262,8 @@ volume, dominio `*.up.railway.app` porta 8080 (configurazione letta in sola lett
 - *Rollback:* stessa impostazione, di nuovo `sfo`.
 - *Interazione con questo branch:* con latenza bassa la soglia dello scheletro (§5) pesa di più. Ordine
   consigliato: rilasciare il branch, poi B1, poi decidere lo scheletro di pagina con le misure reali.
-- *Da verificare:* il commit configurato nella sorgente del servizio (`44a8f5b`) non coincide con quello
-  del deployment attivo (`ce72e58`): non cambia il piano, ma va capito prima di toccare le impostazioni.
+- *Commit della sorgente:* `44a8f5b`, mostrato nella configurazione del servizio, è un antenato del
+  commit in produzione `ce72e58` (§7): nessuna incoerenza che cambi il piano.
 
 **B2 — identità condivisa per richiesta.** Middleware: `org_members` e `current_account_type` in
 parallelo dopo `getUser` (prima in sequenza, su ogni richiesta compresi prefetch e impronta).
@@ -267,8 +273,21 @@ deduplica, prima `getUser` veniva ripetuto in sequenza. `requireWorkspace`: sess
 parallelo, nessun dato mostrato prima di entrambi. Stato del canale: Telegram e WhatsApp insieme.
 **Nessuna cache globale, nessun header di fiducia**: tutto resta per richiesta; ogni esito negativo
 resta un rifiuto (9 test in `modules/identity/__tests__/session.test.ts`). Effetto: TTFB a 150 ms
-1,31–1,53 s → 0,83–0,86 s sulle sei pagine sondate (n=7). Il **numero** di richieste per percorso è quasi
-invariato (±10 %, la maggior parte sono prefetch dei link): cambia la **profondità** della catena.
+1,31–1,53 s → 0,83–0,86 s sulle sei pagine sondate (n=7). Il **numero** di richieste per percorso cambia poco (tabella sotto): cambia la **profondità** della catena.
+
+*Richieste Supabase e byte per giro di percorso, 30 ms (Auth / REST / RPC, media su 10 giri, prefetch dei
+link compresi; finestra dal primo passo del percorso al primo del successivo):*
+
+| percorso | base | work |
+|---|---|---|
+| 1 home | 43 / 83 / 46 · 621 KB | 43 / 88 / 47 · 639 KB |
+| 2 magazzino | 52 / 95 / 54 · 513 KB | 50 / 95 / 52 · 520 KB |
+| 3 documenti e ordine | 85 / 133 / 93 · 704 KB | 95 / 147 / 103 · 607 KB (+12 % richieste: i conteggi HEAD; −14 % byte) |
+| 4 Analytics | 24 / 89 / 31 · 733 KB | 24 / 88 / 32 · 740 KB |
+| 5 ricevimento (apri + salva) | 44 / 86 / 48 · 188 KB | 37 / 70 / 42 · 119 KB (−16 % richieste, −37 % byte) |
+
+I byte sono dominati dalle risposte REST (catalogo, ordini con righe); nel percorso 3 di work l'elenco
+documenti scarica solo la pagina mostrata.
 
 **B3 — rendering progressivo.** Nessun confine Suspense nuovo. Effetto collaterale di B2: lo scheletro
 esistente arriva prima (a 150 ms la ricerca del magazzino dà un riscontro visivo a 872 ms invece di 1 490),
@@ -290,7 +309,7 @@ fonte manca la pagina lo dice (la home a livello L ora mostra gli ordini invece 
 - **Ancora aperto (misurato a livello L, uguale nella base):** elenco ordini «Tutti (1000)», magazzino
   «1000 ingredienti» / «Mostra tutte le 1000 scorte», Analytics «1000 ingredienti». Stessa causa
   (lettura completa troncata dal `max_rows`), stessa cura dei documenti; non fatto qui perché i volumi
-  reali sono due ordini di grandezza sotto la soglia (§10).
+  reali sono due ordini di grandezza sotto la soglia (§11).
 
 **B5 — manutenzione dei ricevimenti fuori dal percorso bloccante.** L'indice dei ricevimenti attendeva,
 prima delle sue letture, l'annullamento dei gusci vuoti uno alla volta (2 + N giri, senza ricontrollo al
@@ -298,7 +317,7 @@ momento della scrittura). Ora: migration 096 `archive_stale_draft_receipts` (una
 bozza, nessun documento, nessuna riga, `last_line_id` nullo, più vecchia del limite; SECURITY INVOKER,
 RLS e guardia dei ruoli invariate; test SQL con 8 casi), avviata insieme alle letture e best-effort.
 Senza la 096 (app rilasciata prima della migration) torna al percorso precedente, a blocchi di 100 con
-scrittura condizionata. Le invalidazioni non sono state separate: vedi §7.
+scrittura condizionata. Le invalidazioni non sono state separate: vedi §8.
 
 **B6 — navigazione e form di ricerca.** Non modificati. Il riscontro visivo dei form GET migliora come
 effetto di B2/B3 (sopra). Un indicatore di navigazione esplicito fa parte della decisione di §5.
@@ -318,12 +337,28 @@ catalogo ingredienti nella select «Aggiungi riga manualmente» (56 KB di rispos
 con il catalogo). Con i volumi reali non è il collo di bottiglia misurato; resta un candidato quando il
 catalogo crescerà.
 
-## 7. Ipotesi verificate e scartate
+## 7. Dipendenze dalle altre sessioni
+
+Controllo in sola lettura (2026-12-05) dei file cambiati da `ce72e58` negli altri branch, incrociati con
+quelli di questo branch:
+- `feat/telegram-production` (da `ce72e58`, non pushato): 11 file, **nessuno in comune** (nessun
+  middleware, identità, home, impronta, documenti, ricevimenti); nessuna migration nuova. Il canale scrive
+  come prima; la home se ne accorge con l'impronta (che include piano, bozze e registri toccati dal canale).
+  Nessuna acquisizione o recupero duplicato.
+- `security/audit-2026-11` e `design/pillar-redesign`: le punte dei branch sono antenate di `ce72e58`
+  (nessuna differenza da incrociare); lavoro non committato nei loro checkout non controllato.
+- **Numerazione migration:** l'ultima negli altri checkout è `095`; la `096` di questo branch non
+  collide oggi. Se un'altra sessione aggiunge una 096 prima del merge, rinumerare questa (file, riga in
+  `CHAIN`, `!exclude` del `_down`).
+- **Commit in produzione:** il deployment attivo è `ce72e58`; il commit `44a8f5b` mostrato nella sorgente
+  del servizio Railway è un antenato di `ce72e58` (rilascio del 2026-12-02) e non cambia il piano.
+
+## 8. Ipotesi verificate e scartate
 
 | ipotesi | esito |
 |---|---|
 | La lentezza di produzione viene dal volume dei dati | **scartata**: volumi reali piccoli; a 0 ms le pagine stanno sotto i 170 ms; il tempo segue la profondità della catena × latenza |
-| Il collo di bottiglia è il browser | **scartata**: 0 ms di long task in tutti i passi, prima e dopo |
+| Il collo di bottiglia è il browser | **probabilmente no**: nessun long task rilevato (con il limite dell'osservatore, §2); a 0 ms ogni passo resta sotto i ~400 ms |
 | Le chiamate Auth duplicate costano | **in parte**: nelle pagine Next le deduplica (2 per pagina); costano in middleware, Server Action e route handler, dove erano in sequenza → B2 |
 | Le pagine oltre una certa scala si rompono | **verificata**: 414 oltre ~215 id in `in.(…)` (gateway locale; limite del gateway di produzione non verificato) e troncamento a 1000 righe → B4 (documenti, home, Analytics); ordini e magazzino aperti |
 | Separare le invalidazioni (`revalidatePath`) del ricevimento accorcia il salvataggio | **non sostenuta**: il tempo del salvataggio è l'azione (~10 giri in sequenza) più il re-render della pagina corrente; gli altri `revalidatePath` segnano solo la cache. Non modificato. La leva vera è restituire la riga salvata senza rileggere la pagina: cambiamento più ampio, non fatto |
@@ -333,7 +368,7 @@ catalogo crescerà.
 | Un costo fisso di connessione per richiesta in produzione | **non verificata** |
 | Lettura speculativa dell'appartenenza nel middleware, contatori del layout in streaming | **non fatte**: possibili seguiti, guadagno da misurare |
 
-## 8. Rilascio
+## 9. Rilascio
 
 Nessuno di questi passi è stato eseguito da questa sessione.
 
@@ -341,8 +376,10 @@ Nessuno di questi passi è stato eseguito da questa sessione.
    di nuovo i gate). Non tocca Telegram, WhatsApp o il redesign; conserva la patch ADR 010.
 2. **Migration 096 in produzione** (`supabase/migrations_v2/096_archive_stale_draft_receipts.sql`), con il
    flusso migration abituale. È additiva (una funzione nuova). L'app funziona anche **prima** della
-   migration (PGRST202 → percorso precedente a blocchi), quindi l'ordine app/migration non è critico;
-   applicarla prima del deploy evita il percorso di riserva.
+   migration: verificato sullo stack locale togliendo la 096 (file `_down`) e ricaricando lo schema di
+   PostgREST: l'RPC risponde 404, l'indice ripiega sulla PATCH condizionata e il guscio vecchio viene
+   annullato; riapplicata la 096, la stessa prova passa dall'RPC (200). L'ordine app/migration non è
+   quindi critico; applicarla prima del deploy evita il percorso di riserva.
 3. **Deploy** dell'app (Railway da `main`). Nessuna variabile nuova, nessun webhook cambiato.
 4. **Controlli dopo il deploy (24 h):** `http-response-time` di `/dashboard` e `/api/home/pulse` contro la
    baseline di §3; tasso di 5xx; log `[middleware] current_account_type failed` (deve restare raro);
@@ -351,10 +388,10 @@ Nessuno di questi passi è stato eseguito da questa sessione.
 5. **B1** (§6) solo dopo, con le sue misure; poi la decisione sullo scheletro di pagina (§5).
 
 Gate eseguiti sul branch: `npx tsc --noEmit -p .` ok; `npx vitest run` 119 file, 1 278 test ok;
-`npm run lint` 0 errori (41 avvisi, tutti già presenti prima del branch); `scripts/db/local.sh` (container
-e porta propri) 47 suite SQL ok, 096 compresa; e2e completa sullo stack dedicato (`e2e/perf/run.sh local all`, build del branch): 172 superati, 13 saltati, 0 falliti.
+`npm run lint` 0 errori, 40 avvisi (gli stessi di prima del branch; l'unico introdotto è corretto in `b8042d1`); `scripts/db/local.sh` (container
+e porta propri) 47 suite SQL ok, 096 compresa; e2e completa sullo stack dedicato (`e2e/perf/run.sh local all`, build del branch): **181 superati, 4 saltati, 0 falliti**. Le spec 97, 98 e 99 (dettagli, guasti di Analytics, ricetta) accettano solo il container `supabase_db_bakeryos-e2e`: le ho abilitate sul mio stack con una sostituzione temporanea del nome, annullata dopo la corsa. I 4 saltati dipendono dal seed o dalla configurazione: A8 (organizzazione già attivata), E35 (nessun piano aperto nel seed), TP1 e TP2 (solo con Telegram in configurazione di produzione). Integrazione WhatsApp (`local.sh whatsapp`): 20 file, 447 test superati.
 
-## 9. Rollback
+## 10. Rollback
 
 - **App:** ridistribuire `ce72e58` (o fare il revert dei commit del branch). Compatibile con la 096 già
   applicata: la versione precedente non chiama la funzione.
@@ -365,7 +402,7 @@ e porta propri) 47 suite SQL ok, 096 compresa; e2e completa sullo stack dedicato
 - Nessun cambiamento di schema dei dati, nessuna variabile, nessun webhook: il rollback non richiede
   passi di dati.
 
-## 10. Limiti di questa revisione
+## 11. Limiti di questa revisione
 
 - **Locale, non produzione.** Latenza simulata con un ritardo fisso per richiesta; la produzione ha
   varianza, connessioni e CPU diverse. I numeri sono confronti tra build, non tempi attesi.
@@ -374,8 +411,10 @@ e porta propri) 47 suite SQL ok, 096 compresa; e2e completa sullo stack dedicato
 - **Percorso 6** misura soprattutto la fase del polling; il confronto vero è sulle sue componenti.
 - **Una sola macchina, Chromium desktop**; nessuna misura su mobile o rete lenta del client.
 - **Limite dell'URL del gateway di produzione** non verificato (quello locale: ~8 KB).
+- **Costo di `listDocuments` a livello L** (coda attività, canale: lettura completa a pagine e blocchi)
+  non misurato.
 - **Ordini e magazzino oltre 1000 righe** restano troncati (anche nella base); i volumi reali sono ~13 ordini
   e ~113 ingredienti.
 - **Scheletro di pagina e soglia di React** (§5): regressione nota a latenza bassa, decisione rimandata
   al titolare.
-- **ADR 010:** nessun confine Suspense toccato; esito della riproduzione `b1-repro` sulla build del branch (con la patch ADR 010): B1 20/20 navigazioni lista → ricetta completate, B2 spec 90 ×5 43/43, come nella tabella dell'ADR.
+- **ADR 010:** nessun confine Suspense toccato; esito della riproduzione `b1-repro` sulla build del branch (con la patch ADR 010): B1 20/20 navigazioni lista → ricetta completate, B2 spec 90 ×5 43/43, come nella tabella dell'ADR. È la variante **non strumentata** (con la correzione), che secondo il README può passare anche per tempi favorevoli: conferma l'assenza di regressioni evidenti, non sostituisce la variante `instrument`.
