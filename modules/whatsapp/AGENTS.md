@@ -76,7 +76,9 @@
    svuotata. Alla rimozione di un membro il database fa la sua parte da solo (trigger della 095):
    chiude i collegamenti, revoca le proposte aperte, chiude come «esito non verificato» le
    conferme rimaste a metà, cancella le risposte non consegnate. Chi aggiunge un percorso che
-   invia qualcosa al mittente deve passare dal cancello. Limite dichiarato: ciò che è già stato
+   invia qualcosa al mittente deve passare dal cancello. Per un media acquisito su Telegram il
+   cancello vale anche **prima** di scaricarlo o leggerlo (`processAcquired`), per l'avviso di un
+   errore e quando il recupero chiude un media non concluso. Limite dichiarato: ciò che è già stato
    consegnato non si ritira.
 
 ## File
@@ -100,7 +102,8 @@
 | `repository.ts` | Tabelle del canale (service role): collegamenti, eventi, proposte, misure |
 | `render.ts` | Testi e pulsanti (`p:<proposta>:<revisione>:<verbo>`) |
 | `app/api/webhooks/whatsapp/route.ts` | Ingresso HTTP |
-| `telegram.ts`, `telegram-updates.ts`, `app/api/webhooks/telegram/route.ts` | Telegram: **produzione** (ADR 017) o **banco di prova** locale dello stesso motore (vedi sotto) |
+| `telegram.ts`, `telegram-updates.ts`, `app/api/webhooks/telegram/route.ts` | Telegram: **produzione** (ADR 017) o **banco di prova** locale dello stesso motore (vedi sotto). `telegram-updates.ts` ha anche l'acquisizione dei media e il recupero (`sweepTelegram`) |
+| `telegram-recovery.ts`, `instrumentation.ts` (radice) | Recupero dei media acquisiti all'avvio del server e ogni minuto: solo runtime Node, solo con Telegram in produzione, mai durante `next build` |
 
 ## Vendite: si leggono, non si dettano (ADR 015 · R2)
 
@@ -353,11 +356,25 @@ locale resta per i collaudi, con un altro bot. Lo stato lo decide SOLO l'ambient
   variabili solo nei log). Su Railway solo l'API ufficiale. Non allentare: un controllo tolto qui accende il canale vero.
 - **Banco** (`readTelegramBenchConfig`): `TELEGRAM_TEST_ENGINE=1`, Supabase su `127.0.0.1`/`localhost`,
   nessuna variabile `RAILWAY_*`. Le variabili del banco non accendono mai la produzione.
-- La **route** verifica il segreto prima di leggere il corpo (403), poi elabora PRIMA di rispondere e mappa
-  l'esito di `handleInbound` (`InboundOutcome`): `handled` → 200; `busy` / `undelivered` / errore prima di
-  uno stato salvato → 503 e Telegram riconsegna (dedup persistente su `telegram:<chat>:<update_id>`); un errore
-  che dura dieci minuti sullo stesso aggiornamento e un corpo illeggibile → 200 con il motivo nei log. Niente
-  `after()` e niente deduplica in memoria per il canale: restano solo nel pilota M1T.
+- La **route** verifica il segreto prima di leggere il corpo (403). **Testo e pulsanti** si elaborano PRIMA di
+  rispondere e l'esito di `handleInbound` (`InboundOutcome`) decide: `handled` → 200; `busy` / `undelivered` /
+  errore prima di uno stato salvato → 503 e Telegram riconsegna (dedup persistente su
+  `telegram:<chat>:<update_id>`); un errore che dura dieci minuti sullo stesso aggiornamento e un corpo
+  illeggibile → 200 con il motivo nei log. Niente deduplica in memoria.
+- **Vocali, foto e documenti** di una chat collegata (ADR 017, addendum): la route li **acquisisce**
+  (`acquireInbound`: evento salvato con id del file, didascalia e nome in `transcript.acquired`) e il 200 dipende
+  solo da questo; la lettura parte dopo la risposta (`after()` → `processAcquired`). Regole da non rompere:
+  - nessun download e nessuna lettura prima della **presa in carico** (`claimEvent` su `processed_at`) e del
+    cancello del destinatario;
+  - ogni chiusura di un evento preso in carico passa da `closeEvent` con il **recinto** (`completeClaimed`):
+    chi ha perso la presa non risponde e ritira le proposte che ha creato;
+  - ogni proposta nasce con `payload.origin_event_id` (l'`insertProposal` del turno): chi aggiunge un percorso che
+    crea proposte usa quello, altrimenti la ripresa (`settleRetake`) non le vede;
+  - il lavoro dopo la risposta **non è la garanzia**: lo è il recupero (`sweepTelegram`), che legge solo il
+    database, dopo ogni richiesta e da `instrumentation.ts`;
+  - al più **un** nuovo invio automatico di una risposta non partita (`claimResend` e la lista del recupero):
+    i messaggi possono ripetersi, le operazioni no (conferma atomica in `settle.ts`);
+  - `deliver` è condiviso con WhatsApp: non cambiarlo per Telegram.
 - `telegram.ts` traduce soltanto il protocollo (aggiornamento Telegram → `Inbound`, `OutMessage` →
   messaggio Telegram). **Niente interpretazione, niente regole di dominio**: una correzione
   all'interprete vale per entrambi perché l'interprete è uno solo. Il collaudo `09-telegram`
@@ -380,7 +397,9 @@ locale resta per i collaudi, con un altro bot. Lo stato lo decide SOLO l'ambient
   conversazioni separate per collegamento.
 - Con Telegram `off` la route resta il pilota M1T di sola trascrizione (ADR 013), se configurato.
 - Collaudi della produzione: `__integration__/19-telegram-produzione.itest.ts` (route vera, finto Telegram
-  locale) ed e2e `89-telegram-produzione` (solo con l'app in configurazione di produzione, runbook §34).
+  locale), `__integration__/20-telegram-acquisizione.itest.ts` (media acquisiti: risposta prima della lettura,
+  riconsegne, riavvii, invio parziale ed esito incerto, revoche e ruoli) ed e2e `89-telegram-produzione` (solo
+  con l'app in configurazione di produzione, runbook §34).
 
 ```bash
 # .env.telegram (ignorato da git): TELEGRAM_BOT_TOKEN=…  [OPENCODE_BASE_URL=… OPENCODE_API_KEY=…]

@@ -34,15 +34,17 @@ lo stesso bot sul dominio pubblico, per sé e per i dipendenti, ognuno con il pr
    Persona, pasticceria e ruolo vengono dal collegamento; nessuna whitelist di chat o di numeri, nessuna
    pasticceria predefinita. Un mittente sconosciuto riceve solo come collegarsi. **Collegamenti, codici e dati
    del banco locale non si trasferiscono**: in produzione ognuno ricollega la propria chat dal sito pubblico.
-4. **Acquisizione affidabile.** La route elabora l'aggiornamento PRIMA di rispondere e mappa l'esito del motore
-   (`InboundOutcome`): `handled` → 200; `busy` (stesso aggiornamento in lavorazione da meno di due minuti) e
-   `undelivered` (risposta salvata ma non partita, entro cinque minuti dall'arrivo) → 503, e Telegram
+4. **Acquisizione affidabile.** Testo e pulsanti: la route elabora l'aggiornamento PRIMA di rispondere e mappa
+   l'esito del motore (`InboundOutcome`): `handled` → 200; `busy` (stesso aggiornamento in lavorazione da meno di
+   due minuti) e `undelivered` (risposta salvata ma non partita, entro cinque minuti dall'arrivo) → 503, e Telegram
    riconsegna; un errore prima di uno stato salvato → 503, ma non oltre dieci minuti dal primo errore sullo
    stesso aggiornamento (poi 200 e log: un errore permanente non deve bloccare la coda del bot); un corpo
-   illeggibile con il segreto giusto → 200 e log (riconsegnarlo non serve). Niente deduplica in memoria e niente lavoro dopo la
-   risposta (`after()`): un riavvio non fa dichiarare acquisito un aggiornamento che poi si perde. La deduplica
-   resta quella persistente del motore (`whatsapp_events.wamid = telegram:<chat>:<update_id>`): una riconsegna
-   rimanda la risposta salvata senza rielaborare; conferme con presa in carico atomica e ricevuta.
+   illeggibile con il segreto giusto → 200 e log (riconsegnarlo non serve). Niente deduplica in memoria: un 200
+   dice che l'aggiornamento è elaborato o registrato nel database, mai che è solo nella memoria del processo. La
+   deduplica resta quella persistente del motore (`whatsapp_events.wamid = telegram:<chat>:<update_id>`): una
+   riconsegna rimanda la risposta salvata senza rielaborare; conferme con presa in carico atomica e ricevuta.
+   **Vocali, foto e documenti** (dal 2026-12-05 pomeriggio, non ancora distribuito): 200 appena l'evento è
+   registrato, lettura dopo la risposta, recupero dal database (addendum in fondo).
 5. **Testi.** Le parole di Telegram nei messaggi sul collegamento sono neutre («Impostazioni → Telegram», mai
    «sito di prova») e valgono in entrambi i modi; `/start` ha un testo di produzione e uno del banco. Il pannello
    Impostazioni → Telegram è sempre presente (bot e link `t.me`, codice, revoca; oppure «non attivo» /
@@ -59,9 +61,9 @@ database (claim `bakeryos_channel` nel JWT); nessuna modifica al regime POS né 
 - **Un solo ricevitore per bot.** Webhook e `getUpdates` si escludono: dopo il passaggio il banco locale non può
   usare questo bot (`poll.mjs` si ferma se trova un webhook). I collaudi locali futuri usano **un altro bot**.
 - **Riconsegne di Telegram.** Numero di tentativi, intervalli e timeout del webhook non sono documentati
-  («a reasonable amount of attempts»); gli aggiornamenti restano al massimo 24 ore. Un aggiornamento fermo
+  («a reasonable amount of attempts»); gli aggiornamenti restano al massimo 24 ore. Un testo o un tap fermo
   «in lavorazione» viene ripreso solo se Telegram lo riconsegna dopo i due minuti: se Telegram smette prima,
-  resta fermo. Una risposta non consegnata smette di essere richiesta dopo cinque minuti (un errore permanente
+  resta fermo (i media acquisiti li riprende il recupero: addendum). Una risposta non consegnata smette di essere richiesta dopo cinque minuti (un errore permanente
   non deve bloccare la coda del bot); resta salvata nell'evento. Un errore che dura più di dieci minuti sullo
   stesso aggiornamento (per esempio il database irraggiungibile) lo fa scartare: il contatore è in memoria,
   quindi un riavvio lo azzera. Dopo il passaggio si guardano `pending_update_count` e `last_error_date`.
@@ -80,6 +82,54 @@ database (claim `bakeryos_channel` nel JWT); nessuna modifica al regime POS né 
 - **Un solo processo.** Il limite «istruzioni una volta ogni dieci minuti» e il primo filtro sui tentativi di
   codice sono in memoria (il limite vero dei tentativi è nel database, `whatsapp_link_attempts`). Con più repliche
   le istruzioni potrebbero ripetersi; nessuna regola di sicurezza dipende da questi contatori.
+
+## Addendum — acquisizione persistente dei media (2026-12-05, pomeriggio; non ancora distribuita)
+
+**Fatto osservato.** La prima foto in produzione ha avuto il 200 dopo 51,5 s, di cui 40,5 s di lettura AI
+(runbook §34.2): il webhook attendeva l'intera lettura. Con download e OpenCode ai loro timeout (7 + 30 + 90 s)
+l'elaborazione supera i due minuti della finestra «in lavorazione»; una riconsegna di Telegram arrivata dopo
+rielaborava senza presa in carico e poteva creare un secondo riepilogo confermabile (§34.3).
+
+**Decisione.** Per vocali, foto e documenti di una chat collegata:
+1. *Acquisizione prima della risposta* (`acquireInbound`): l'evento si salva con la deduplica di sempre e con ciò
+   che serve a rielaborarlo senza l'aggiornamento originale (id e tipo del file, didascalia, nome:
+   `transcript.acquired`). Il 200 dipende solo da questo salvataggio.
+2. *Elaborazione dopo la risposta* (`after()` → `processAcquired`): presa in carico atomica su `processed_at`
+   (5 minuti), destinatario ricontrollato prima di scaricare o leggere, riscontro in chat al primo tentativo
+   («Ho ricevuto la foto e la sto leggendo… Leggerla non registra nulla: ogni modifica parte solo dal tuo tap di
+   conferma»), poi lo stesso percorso del motore. L'evento si chiude solo se la presa è ancora di quel tentativo
+   (`processed_at` invariato): un tentativo superato non risponde e ritira le proposte che ha creato.
+3. *Recupero dal database*, mai dalla memoria (`sweepTelegram`): dopo ogni richiesta (al più ogni 30 s per
+   processo) e, con Telegram in produzione, all'avvio del server e poi ogni minuto (`instrumentation.ts` →
+   `telegram-recovery.ts`). Riprende ciò che nessuno tiene (mai preso da 60 s, o presa scaduta, entro 30 minuti);
+   chiude con un avviso ciò che non si è concluso in 30 minuti; rimanda **una volta** una risposta salvata e non
+   partita (dopo 90 s).
+4. *Ripresa di un tentativo interrotto*: le proposte portano l'evento che le ha generate
+   (`payload.origin_event_id`). Se una è già confermata o in conferma, non si rilegge e la chat dice che
+   l'operazione è partita; se è aperta, smette di valere (chat e sito) e la ripresa ne crea una nuova.
+
+Testo e pulsanti restano sincroni (elaborazione breve; la riconsegna di Telegram su 503 resta il loro recupero);
+il loro ramo «fermo» ora prende in carico l'evento e fa lo stesso controllo della ripresa.
+
+**Garanzie, distinte.**
+- *Nessuna doppia operazione contabile.* Ogni scrittura parte da un tap su una proposta; la conferma è atomica su
+  stato e revisione della proposta (`settle.ts`); la ripresa non lascia due proposte confermabili per lo stesso
+  messaggio; un tentativo superato non chiude e non risponde.
+- *I messaggi invece possono ripetersi.* Con esito di consegna incerto (Telegram ha consegnato ma la risposta
+  HTTP si è persa) il recupero rimanda il riepilogo una volta: i due riepiloghi portano lo stesso pulsante
+  (`p:<id>:<revisione>:confirm`) e il secondo tap risponde «Già fatto, non lo ripeto».
+
+**Limiti.**
+- Una lettura interrotta da un riavvio riparte dopo 60 s (mai presa) o allo scadere della presa (5 minuti).
+- Se un tentativo restasse vivo oltre la presa (oggi non succede: download 30 s, OpenCode 90 s) la lettura AI
+  potrebbe essere chiamata due volte; risponde uno solo.
+- Un solo nuovo invio automatico; se non parte nemmeno quello, la risposta resta salvata e la proposta resta
+  confermabile dal sito («Da confermare»).
+- Passaggio dal codice di prima: le sue proposte non hanno `origin_event_id`; si distribuisce senza eventi in
+  lavorazione (runbook §34.4).
+- Presa e dati di ripresa stanno in colonne esistenti (`processed_at`, jsonb): nessuna migration. Colonne
+  dedicate e un indice unico sulle proposte aperte per evento sono un'alternativa (decisione del titolare).
+- Collaudo: `__integration__/20-telegram-acquisizione.itest.ts`; controlli di mutazione nel runbook §34.4.
 
 ## Rollback
 

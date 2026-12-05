@@ -1493,3 +1493,107 @@ la lettura. «Per un problema tecnico…» in chat con `[whatsapp] elaborazione 
 che gira solo con l'app avviata in configurazione di produzione: nel file d'ambiente dello stack togliere
 `TELEGRAM_TEST_ENGINE`, aggiungere `TELEGRAM_CHANNEL=production` e `TELEGRAM_BOT_USERNAME=<nome>Bot`, portare
 `TELEGRAM_WEBHOOK_SECRET` ad almeno 32 caratteri, poi `local.sh app` e `local.sh test 89-telegram-produzione.spec.ts`.
+
+### 34.1 Esito del passaggio (2026-12-05, eseguito)
+
+| Passo | Esito |
+|---|---|
+| Codice su `main` | `a08f97f` (documenti), `70f6d33` (codice), `da828e4` (correzioni), sopra il redesign `4040dd9`, non toccato |
+| Deploy | `9df42b4e` SUCCESS (codice `da828e4`). Deploy precedente per il rollback: `f28d8b61` (`4040dd9`) |
+| Variabili (solo nomi) | `TELEGRAM_CHANNEL=production`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME`, `OPENCODE_API_KEY`, `OPENCODE_BASE_URL`, `OPENCODE_TIMEOUT_MS` (90000), `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET` |
+| Chiave service role | formato nuovo `sb_secret_…` (non è un JWT): accettata dal client admin, verificata in sola lettura. Il resto del runbook, `.env.example` e il README dicono «service_role» senza citare il formato: va bene lo stesso |
+| Segreto JWT | legacy HS256: verifica la firma della chiave anon; un JWT firmato con esso è accettato, uno con firma sbagliata no |
+| Webhook | URL del dominio pubblico, segreto riletto da Railway, `allowed_updates` message + callback_query, `max_connections` 40, registrato senza drop (in attesa: 0), nessun errore |
+| Richieste non autenticate | senza segreto e con segreto sbagliato → 403 |
+| Banco | fermato solo il poller (`poll.mjs run`, per PID). Nessun `bench.sh down` |
+| Collegamento reale | 10:10 UTC: codice generato dal sito pubblico (POST `/settings` alle 10:10:23), consegnato da Telegram con 200 in 3 s (10:10:38); collegamento `active`, ruolo `owner`, etichetta mascherata. L'evento del codice resta `received`: `handleUnlinked` non lo chiude |
+| Primo messaggio | 10:13 UTC, una foto: 200 dopo 51,5 s; evento `done`, lettura `parziale`, 5 messaggi consegnati (`reply_sent`); nessun errore nei log, `last_error` nullo; 0 proposte e 0 movimenti: nessuna scrittura senza conferma. Il JWT del canale è provato: `loadCatalog` gira dentro `runAsMember` |
+
+### 34.2 Tempi della prima foto (solo metadati)
+
+Fonti: log HTTP di Railway (fine e durata della richiesta), `whatsapp_events` (`created_at`, `processed_at`, stato),
+`whatsapp_ai_calls` (`created_at`, `latency_ms`, modalità, modello, token, esito). Nessun file aperto, nessun contenuto letto.
+
+| Istante (UTC) | Fatto | Fonte |
+|---|---|---|
+| ≈ 10:12:59,17 | arrivo della richiesta | **dedotto**: fine 10:13:50,688 − durata 51 516 ms |
+| 10:13:00,764 | evento salvato (acquisizione persistente e deduplica), +1,6 s | `whatsapp_events.created_at` |
+| ≈ 10:13:05,75 | inizio della lettura AI, +6,6 s (in mezzo: collegamento, ruolo, catalogo, recupero, download) | **dedotto**: riga AI 10:13:46,274 − 40 528 ms |
+| 10:13:46,274 | fine della lettura: immagine, mimo-v2.6-flash, 1422 / 1834 token, esito `parziale` | `whatsapp_ai_calls` |
+| 10:13:48,810 | evento `done` con la risposta salvata (2,5 s dopo la lettura) | `whatsapp_events.processed_at` |
+| 10:13:50,688 | fine della risposta HTTP, dopo 5 invii (≈ 1,9 s) | log HTTP di Railway |
+
+La lettura AI è il 79% dei 51,5 s. L'ora del messaggio su Telegram non si salva: il tempo fra l'invio dal telefono e
+l'arrivo della richiesta non si misura.
+
+### 34.3 Esposizione del codice in produzione (`da828e4`)
+
+Il webhook risponde solo dopo l'intera lettura. Nel caso peggiore (richieste a Telegram 7 s, download 30 s,
+OpenCode 90 s) l'elaborazione supera i due minuti della finestra «in lavorazione». Il timeout del webhook di
+Telegram non è documentato: se scade, Telegram riconsegna; la riconsegna riceve 503 per due minuti, poi il ramo
+«fermo» rielabora **senza presa in carico** mentre il primo tentativo può essere ancora vivo, e `whatsapp_proposals`
+non ha un vincolo di unicità. Due riepiloghi confermabili per lo stesso messaggio sono quindi possibili: due scritture
+richiederebbero due tap su due riepiloghi diversi, e alcune regole di dominio (stesso DDT, residuo dell'ordine) ne
+fermano una parte, non tutte. Ricavato dal codice, non riprodotto contro la produzione.
+
+### 34.4 Acquisizione persistente dei media — rilascio (ramo `feat/telegram-production`, NON distribuito)
+
+Disegno e limiti nell'addendum dell'ADR 017. In breve: vocali, foto e documenti di una chat collegata si salvano
+(evento con id del file, didascalia, nome) e il webhook risponde 200 subito; la lettura parte dopo la risposta con
+presa in carico atomica, cancello del destinatario prima del download, riscontro in chat; ciò che un riavvio
+interrompe lo riprende il recupero dal database. Testo e pulsanti restano sincroni. Collaudo:
+`__integration__/20-telegram-acquisizione.itest.ts` (17 casi; risposta HTTP in 7 ms con la lettura ferma).
+
+Controlli di mutazione (2026-12-05, stack locale isolato): una garanzia tolta alla volta, il collaudo deve fallire.
+
+| Garanzia tolta | Casi che falliscono |
+|---|---|
+| 200 prima della lettura (webhook che attende la lettura) | 6, fra cui «foto con lettura lenta» (la risposta non arriva) |
+| recinto: chi ha perso la presa chiude e risponde lo stesso | 5, fra cui «presa scaduta: un solo tentativo risponde» |
+| controllo della ripresa (proposte del tentativo interrotto) | 2: «proposta confermata dal sito», «proposta ancora aperta» |
+| cancello del destinatario prima del download | 1: «revoca prima della lettura» (download e lettura AI partono) |
+| durata della presa (un secondo tentativo prende l'evento tenuto) | 1: «riconsegna durante la lettura» |
+| riscontro solo al primo tentativo | 4 |
+| tetto di un solo nuovo invio, nei suoi due livelli (presa del nuovo invio e lista del recupero) | 1: «nuovo invio che non parte nemmeno lui». Togliendo un livello solo il collaudo passa: l'altro basta |
+
+Prova sull'app vera (`local.sh app`: copia pulita, `next build`, `next start`; stack locale isolato, finti Telegram
+e OpenCode, 2026-12-05):
+- configurazione del banco, stack da zero: e2e `86-telegram`, `87-home-mattina`, `88-persone-accessi` 25/25; foto e
+  vocali (T5, H2, H3) passano dall'acquisizione e da `after()` dentro una richiesta vera;
+- configurazione di produzione: all'avvio una riga `[telegram] recupero dei media acquisiti attivo`, nessuna nella
+  build; e2e `89-telegram-produzione` 5/5; sonda con lettura AI tenuta 8 s: 200 in 111 ms, riscontro dopo 0,15 s,
+  risposta dopo 8,3 s; la stessa foto riconsegnata durante la lettura → 200 in 42 ms, una sola lettura e un solo
+  download; riconsegnata dopo la conclusione → 200 in 29 ms, nessun messaggio in più.
+
+**Rilascio (solo con il GO del titolare: il push su `main` distribuisce).**
+1. Nessuna migration, nessuna variabile nuova, **nessun cambio del webhook** (stesso URL, segreto e `allowed_updates`).
+2. Prima del push, nessun messaggio in lavorazione (query qui sotto, `in_lavorazione = 0`). Un evento elaborato dal
+   codice di prima non ha `origin_event_id` sulle proposte: una sua ripresa con il codice nuovo non le
+   riconoscerebbe. Se è diverso da 0, aspettare qualche minuto e ripetere.
+3. Push con refspec esplicito; attendere il deploy SUCCESS.
+4. Verifiche:
+   - nei log di avvio `[telegram] recupero dei media acquisiti attivo`, una volta per processo;
+   - al primo media: nel log HTTP 200 in circa due secondi (prima 51,5 s); in chat «Ho ricevuto la foto e la sto
+     leggendo…», poi il riepilogo;
+   - query qui sotto: l'evento è `done` e `risposta_non_partita = 0`;
+   - `getWebhookInfo` (`tgswitch.py info`): pending 0, nessun `last_error_date`;
+   - nei log nessun `[telegram] lettura dopo la risposta non conclusa` ripetuto e nessun `[telegram] recupero` con
+     `failed` maggiore di 0.
+5. Rollback: su Railway, redeploy di `9df42b4e` (codice `da828e4`); il webhook resta com'è. Il codice di prima non
+   ha il recupero: un media acquisito e non concluso al momento del rollback resterebbe senza risposta (la persona
+   ha già visto il riscontro). Prima del rollback la stessa query; se `in_lavorazione` è maggiore di 0, chiedere a
+   chi l'ha mandato di rimandarlo.
+
+```sql
+-- Messaggi Telegram di chat collegate negli ultimi 120 minuti: solo conteggi, nessun contenuto.
+-- (Gli eventi dei codici di collegamento hanno link_id nullo e restano «received» per disegno.)
+select count(*) filter (where status = 'received')                as in_lavorazione,
+       count(*) filter (where status = 'done' and not reply_sent) as risposta_non_partita,
+       count(*) filter (where transcript ? 'acquired')            as media_acquisiti
+from whatsapp_events
+where wamid like 'telegram:%' and link_id is not null and created_at > now() - interval '120 minutes';
+```
+
+Alternativa con migration (decisione del titolare, non necessaria oggi): colonne dedicate per la presa e i tentativi
+al posto di `processed_at` e del jsonb, e un indice unico parziale sulle proposte aperte per (`link_id`,
+`payload->>'origin_event_id'`), così che le stesse garanzie le faccia rispettare anche il database.
