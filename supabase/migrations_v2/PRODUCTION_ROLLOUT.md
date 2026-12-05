@@ -1645,5 +1645,22 @@ al posto di `processed_at` e del jsonb, e un indice unico parziale sulle propost
 | 12:06:41 → 12:08:17 | deploy `0fc44153` da BUILDING a SUCCESS; `9df42b4e` (codice `da828e4`) in rimozione: resta il punto di rollback (§34.4, punto 5) |
 | subito dopo | query: tutte le colonne a 0, quindi nessun media in lettura al momento del passaggio; `getWebhookInfo`: pending 0, nessun `last_error_date`, stesso URL e stessi `allowed_updates`; log di avvio: una riga `[telegram] recupero dei media acquisiti attivo`, `Ready in 1097ms`, nessun errore; `GET /login` 200 |
 
-Nessuna migration, nessuna variabile cambiata, webhook non toccato. Resta da osservare il primo media vero in
-produzione: 200 in circa due secondi nel log HTTP, riscontro in chat, poi il riepilogo (§34.4, punto 4).
+Nessuna migration, nessuna variabile cambiata, webhook non toccato.
+
+Primo media vero dopo il rilascio (una foto del titolare; solo metadati, nessun contenuto aperto):
+
+| Istante (UTC) | Evento | Fonte |
+|---|---|---|
+| ≈12:10:35,15 | inizio della richiesta | dedotto: fine − 960 ms |
+| 12:10:35,985 | evento acquisito (+0,84 s), con `transcript.acquired` | `whatsapp_events.created_at` |
+| 12:10:36,105 | **200 in 960 ms** (alle 10:13, con il codice di prima, 51.516 ms) | log HTTP di Railway |
+| ≈12:10:42,11 | inizio della lettura AI | dedotto: fine − 52.900 ms |
+| 12:11:35,011 | fine della lettura: `mimo-v2.6-flash`, 1422/2323 token, `parziale` | `whatsapp_ai_calls` |
+| 12:11:36,311 | proposta: scelta `documents.archive_source`, aperta, con `origin_event_id` | `whatsapp_proposals` |
+| 12:11:36,815 | evento `done`, risposta consegnata (`reply_sent`) | `processed_at` |
+
+Con il codice di prima questo 200 sarebbe arrivato dopo circa 62 s (lettura di 52,9 s). Il riscontro in chat non
+lascia traccia nel database: lo vede chi manda la foto. Dopo: `getWebhookInfo` alle 12:12:27 con pending 0 e
+nessun errore; query: 0 in lavorazione, 0 risposte non partite, 1 media acquisito, 0 del codice di prima; nei log
+nessun errore e nessun intervento del recupero (non è servito). La proposta resta in attesa del tap: nulla è
+registrato.
