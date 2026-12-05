@@ -52,7 +52,8 @@ lo stesso bot sul dominio pubblico, per sé e per i dipendenti, ognuno con il pr
 
 ## Invarianti confermati (nessun cambiamento)
 
-Nessuna scrittura contabile dalla sola foto; riepilogo e tap di conferma per ogni modifica; idempotenza nel
+Nessuna operazione del gestionale (scrittura contabile, movimento di magazzino, prezzo) dalla sola foto: foto, lettura
+e proposta si salvano, ma ogni modifica parte da riepilogo e tap di conferma; idempotenza nel
 database; ledger append-only; nessun «registrato / non registrato» senza prova; regole del canale applicate dal
 database (claim `bakeryos_channel` nel JWT); nessuna modifica al regime POS né alle regole di WhatsApp.
 
@@ -96,8 +97,10 @@ rielaborava senza presa in carico e poteva creare un secondo riepilogo confermab
    `transcript.acquired`). Il 200 dipende solo da questo salvataggio.
 2. *Elaborazione dopo la risposta* (`after()` → `processAcquired`): presa in carico atomica su `processed_at`
    (5 minuti), destinatario ricontrollato prima di scaricare o leggere, riscontro in chat al primo tentativo
-   («Ho ricevuto la foto e la sto leggendo… Leggerla non registra nulla: ogni modifica parte solo dal tuo tap di
-   conferma»), poi lo stesso percorso del motore. L'evento si chiude solo se la presa è ancora di quel tentativo
+   («Ho ricevuto la foto e la sto leggendo… Leggerla non esegue nessuna operazione: magazzino, documenti e prezzi
+   cambiano solo dopo il tuo tap di conferma»; non «non registra nulla», perché acquisizione, lettura e proposta si
+   salvano già. Il testo distribuito con `ce72e58` dice ancora «Leggerla non registra nulla: ogni modifica parte solo
+   dal tuo tap di conferma»: la correzione è locale, non distribuita), poi lo stesso percorso del motore. L'evento si chiude solo se la presa è ancora di quel tentativo
    (`processed_at` invariato): un tentativo superato non risponde e ritira le proposte che ha creato.
 3. *Recupero dal database*, mai dalla memoria (`sweepTelegram`): dopo ogni richiesta (al più ogni 30 s per
    processo) e, con Telegram in produzione, all'avvio del server e poi ogni minuto (`instrumentation.ts` →
@@ -117,7 +120,9 @@ Testo e pulsanti restano sincroni (elaborazione breve; la riconsegna di Telegram
 il loro ramo «fermo» ora prende in carico l'evento e fa lo stesso controllo della ripresa.
 
 **Garanzie, distinte.**
-- *Nessuna doppia operazione contabile.* Ogni scrittura parte da un tap su una proposta; la conferma è atomica su
+- *Nessuna doppia operazione contabile.* Ogni operazione del gestionale (movimento di magazzino, archiviazione,
+  prezzo…) parte da un tap su una proposta; acquisizione, lettura e proposta si salvano prima, ma non sono
+  operazioni. La conferma è atomica su
   stato e revisione della proposta (`settle.ts`); la ripresa non lascia due proposte confermabili per lo stesso
   messaggio; un tentativo superato non chiude e non risponde. Eccezioni dichiarate nei limiti qui sotto: un testo
   il cui tentativo originale fosse ancora vivo dopo due minuti, e la transizione dal codice di prima.

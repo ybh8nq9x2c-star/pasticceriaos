@@ -1507,7 +1507,7 @@ che gira solo con l'app avviata in configurazione di produzione: nel file d'ambi
 | Richieste non autenticate | senza segreto e con segreto sbagliato → 403 |
 | Banco | fermato solo il poller (`poll.mjs run`, per PID). Nessun `bench.sh down` |
 | Collegamento reale | 10:10 UTC: codice generato dal sito pubblico (POST `/settings` alle 10:10:23), consegnato da Telegram con 200 in 3 s (10:10:38); collegamento `active`, ruolo `owner`, etichetta mascherata. L'evento del codice resta `received`: `handleUnlinked` non lo chiude |
-| Primo messaggio | 10:13 UTC, una foto: 200 dopo 51,5 s; evento `done`, lettura `parziale`, 5 messaggi consegnati (`reply_sent`); nessun errore nei log, `last_error` nullo; 0 proposte e 0 movimenti: nessuna scrittura senza conferma. Il JWT del canale è provato: `loadCatalog` gira dentro `runAsMember` |
+| Primo messaggio | 10:13 UTC, una foto: 200 dopo 51,5 s; evento `done`, lettura `parziale`, 5 messaggi consegnati (`reply_sent`); nessun errore nei log, `last_error` nullo; 0 proposte e 0 movimenti: nessuna operazione senza conferma (evento e lettura restano salvati). Il JWT del canale è provato: `loadCatalog` gira dentro `runAsMember` |
 
 ### 34.2 Tempi della prima foto (solo metadati)
 
@@ -1532,7 +1532,7 @@ Il webhook risponde solo dopo l'intera lettura. Nel caso peggiore (richieste a T
 OpenCode 90 s) l'elaborazione supera i due minuti della finestra «in lavorazione». Il timeout del webhook di
 Telegram non è documentato: se scade, Telegram riconsegna; la riconsegna riceve 503 per due minuti, poi il ramo
 «fermo» rielabora **senza presa in carico** mentre il primo tentativo può essere ancora vivo, e `whatsapp_proposals`
-non ha un vincolo di unicità. Due riepiloghi confermabili per lo stesso messaggio sono quindi possibili: due scritture
+non ha un vincolo di unicità. Due riepiloghi confermabili per lo stesso messaggio sono quindi possibili: due operazioni
 richiederebbero due tap su due riepiloghi diversi, e alcune regole di dominio (stesso DDT, residuo dell'ordine) ne
 fermano una parte, non tutte. Ricavato dal codice, non riprodotto contro la produzione.
 
@@ -1599,7 +1599,7 @@ e OpenCode, 2026-12-05):
      adotta (la colonna scende, `media_acquisiti` sale) e li legge una volta. I tempi delle riconsegne li decide
      Telegram (`tgswitch.py info`: `pending_update_count`). Se dopo quindici minuti la colonna non è 0 e
      `pending_update_count` è 0, quel media non verrà riconsegnato: chiedere a chi l'ha mandato di rimandarlo
-     (nessuna scrittura è partita senza un tap);
+     (l'evento e l'eventuale lettura restano salvati; nessuna operazione del gestionale è partita senza un tap);
    - nei log di avvio `[telegram] recupero dei media acquisiti attivo`, una volta per processo;
    - al primo media: nel log HTTP 200 in circa due secondi (prima 51,5 s); in chat «Ho ricevuto la foto e la sto
      leggendo…», poi il riepilogo;

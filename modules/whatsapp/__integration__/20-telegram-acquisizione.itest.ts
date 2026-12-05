@@ -249,7 +249,9 @@ describe('acquisizione: il webhook risponde prima della lettura', () => {
     await until(() => mimoCalls === before.calls + 1, 'lettura avviata');
     // Mentre legge: solo il riscontro, nessuna proposta.
     expect(since(ownerChat, from).map((s) => s.text)).toEqual([acquiredNotice('image')]);
-    expect(acquiredNotice('image')).toMatch(/non registra nulla.*tap di conferma/u);
+    // Non «non registra nulla»: acquisizione, lettura e proposta sono già salvate; nessuna OPERAZIONE parte senza tap.
+    expect(acquiredNotice('image')).toMatch(/non esegue nessuna operazione: magazzino, documenti e prezzi.*tap di conferma/u);
+    expect(acquiredNotice('image')).not.toMatch(/registra nulla/u);
     expect(await count(a, 'whatsapp_proposals')).toBe(before.proposals);
     reading.resolve();
     await drainTelegramBackground();

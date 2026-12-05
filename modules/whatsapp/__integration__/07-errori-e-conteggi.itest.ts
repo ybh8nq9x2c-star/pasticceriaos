@@ -265,7 +265,7 @@ describe('errori del gestionale: mai un dato inventato', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.spyOn(catalog, 'listIngredients').mockRejectedValue(new Error('ECONNREFUSED'));
     const out = await w.chat.say('Domani 40 brioche');
-    expect(body(out)).toMatch(/Non ho fatto nulla/);
+    expect(body(out)).toMatch(/Non ho eseguito nessuna operazione/);
     expect(await proposals()).toBe(before);
     const { data } = await w.db.from('whatsapp_events').select('status').eq('organization_id', w.orgId).order('created_at', { ascending: false }).limit(1).single();
     expect(data!.status).toBe('failed');

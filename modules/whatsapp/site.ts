@@ -146,5 +146,5 @@ export async function confirmFromSite(id: string, revision: number): Promise<Sit
 export async function cancelFromSite(id: string, revision: number): Promise<SiteOutcome> {
   const { proposal } = await own(id);
   const cancelled = proposal.status === 'open' ? await repo.transitionProposal(id, { status: 'open', revision }, { status: 'cancelled' }) : null;
-  return { outcome: 'closed', message: cancelled ? 'Annullata: non è stato registrato nulla.' : closedMessage(await repo.getProposal(id)) };
+  return { outcome: 'closed', message: cancelled ? 'Annullata: nessuna operazione eseguita.' : closedMessage(await repo.getProposal(id)) };
 }

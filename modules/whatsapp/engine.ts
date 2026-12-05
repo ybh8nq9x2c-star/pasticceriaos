@@ -227,13 +227,14 @@ async function processEvent(message: Inbound, link: repo.LinkRow, event: repo.Ev
   } catch (error) {
     // Nessun contenuto del messaggio nei log ordinari.
     console.error('[whatsapp] elaborazione fallita', { event: event.id, kind: message.kind, error: error instanceof Error ? error.name : 'unknown' });
-    // «Non ho fatto nulla» deve restare vero: le proposte nate prima dell'errore non restano confermabili (chat o sito).
+    // «Non ho eseguito nessuna operazione» deve restare vero: le proposte nate prima dell'errore non restano
+    // confermabili (chat o sito). L'evento resta salvato (`failed`): non si dice «non ho registrato nulla».
     await repo.supersedeProposals(created).catch(() => undefined);
     // Anche l'avviso dell'errore passa dal cancello: chi è stato revocato o rimosso durante la lettura riceve solo il suo.
     const gate = await recipientGate(link, message).catch((): Gate => 'ok');
     if (gate !== 'ok') return afterDelivery(await withhold(deps, recipient, event, link, gate, fence), event, deps);
     if (!(await closeEvent(event, { status: 'failed' }, fence))) return 'handled';
-    const told = await deliver(deps.transport, recipient, [text('Per un problema tecnico non sono riuscito a elaborare il messaggio. Non ho fatto nulla: riprova tra poco.')]);
+    const told = await deliver(deps.transport, recipient, [text('Per un problema tecnico non sono riuscito a elaborare il messaggio. Non ho eseguito nessuna operazione: riprova tra poco.')]);
     // Avviso partito: la persona sa che deve riprovare. Avviso perso: una riconsegna riprende il messaggio dopo due minuti.
     return told ? 'handled' : afterDelivery(false, event, deps);
   }
@@ -388,7 +389,7 @@ export async function processAcquired(message: Inbound, eventId: string, deps: E
   // Prima di scaricare o leggere: chi ha mandato il file può ancora ricevere dati della pasticceria?
   const gate = await recipientGate(link, message);
   if (gate !== 'ok') return afterDelivery(await withhold(deps, recipient, event, link, gate, fence), event, deps);
-  // Riscontro, una volta sola. La lettura non registra nulla: ciò che ne nasce passa dal riepilogo e dal tap.
+  // Riscontro, una volta sola. La lettura non esegue operazioni: ciò che ne nasce passa dal riepilogo e dal tap.
   if (!retake) await deps.transport.send(recipient, text(acquiredNotice(event.kind)));
   return retake ? reprocess(message, link, event, deps, fence) : processEvent(message, link, event, deps, fence);
 }
@@ -1262,7 +1263,7 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
   const cutWhere = source.cuts.filter((c) => c.zone === 'table' || c.zone === 'unknown').map((c) => c.where).filter(Boolean).slice(0, 2).join('; ').slice(0, 200);
   if (cut && !acceptCut) {
     // Un taglio che può nascondere dati: lo decide il titolare, vedendo ciò che è stato riconosciuto.
-    // Nessuna scrittura parte da qui.
+    // Da qui si salva solo la domanda: nessuna operazione del gestionale (magazzino, documenti, prezzi) parte.
     const options: StoredOption[] = [{ label: 'Usa ciò che leggo', value: 'use' }, { label: 'Rimando la foto', value: 'resend' }];
     const summary = 'La foto potrebbe essere tagliata: tocca «Usa ciò che leggo» oppure «Rimando la foto».';
     const proposal = await insertProposal(turn, {

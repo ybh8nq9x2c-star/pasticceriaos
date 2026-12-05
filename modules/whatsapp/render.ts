@@ -99,17 +99,18 @@ const MEDIA_WORDS = {
 const mediaWords = (kind: string) => MEDIA_WORDS[kind === 'audio' || kind === 'document' || kind === 'image' ? kind : 'message'];
 
 /**
- * Riscontro subito dopo l'acquisizione. Dice che il file è arrivato e che leggerlo NON registra nulla: ciò che ne
- * nasce passa, come sempre, dal riepilogo e dal tap di conferma.
+ * Riscontro subito dopo l'acquisizione. Dice che il file è arrivato e che leggerlo NON esegue operazioni del
+ * gestionale. Non dice «non registra nulla»: acquisizione, lettura e proposta si salvano già; magazzino, documenti e
+ * prezzi cambiano solo con il tap di conferma sul riepilogo.
  */
 export const acquiredNotice = (kind: string): string => {
   const w = mediaWords(kind);
-  return `Ho ricevuto ${w.got} e ${w.reading}: ti rispondo qui tra poco. ${w.verb} non registra nulla: ogni modifica parte solo dal tuo tap di conferma sul riepilogo.`;
+  return `Ho ricevuto ${w.got} e ${w.reading}: ti rispondo qui tra poco. ${w.verb} non esegue nessuna operazione: magazzino, documenti e prezzi cambiano solo dopo il tuo tap di conferma sul riepilogo.`;
 };
 /** Il recupero ha rinunciato (nessun tentativo è arrivato in fondo): nessuna proposta di quel file resta confermabile. */
 export const acquiredGiveUpNotice = (kind: string): string => {
   const w = mediaWords(kind);
-  return `Non sono riuscito a completare la lettura ${w.of} che mi hai mandato e non ho registrato nulla: ${w.resend}.`;
+  return `Non sono riuscito a completare la lettura ${w.of} che mi hai mandato e non ho eseguito nessuna operazione: ${w.resend}.`;
 };
 /** Un tentativo precedente aveva già prodotto un'operazione confermata (dal sito): rielaborare la duplicherebbe. */
 export const acquiredConfirmedNotice = (kind: string): string => {

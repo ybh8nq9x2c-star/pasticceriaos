@@ -208,7 +208,8 @@ describe('aggiornamenti rimasti in coda dal banco locale: in produzione non tocc
     const oldCode = await post(textUpdate(stranger, 'COLLEGA 1234 5678'));
     expect(oldCode.status).toBe(200);
     expect(textOf(oldCode.replies)).toMatch(/Codice non valido/);
-    // Una conferma premuta su una vecchia proposta locale (id inesistente qui): risposta al tap, nessuna scrittura.
+    // Una conferma premuta su una vecchia proposta locale (id inesistente qui): risposta al tap, nessun movimento,
+    // nessuna proposta, nessun collegamento.
     const tap = tapUpdate(stranger, `p:${randomUUID()}:1:confirm`);
     const tapped = await post(tap);
     expect(tapped.status).toBe(200);
@@ -286,8 +287,8 @@ describe('lettura, scrittura con conferma e riconsegne senza doppi effetti', () 
     const documentsBefore = await count(a, 'commercial_documents');
     const out = await post(message(ownerChat, { document: { file_id: fileId, file_name: 'ddt.pdf', mime_type: 'application/pdf', file_size: 900 }, caption: 'archivia' }));
     expect(out.status).toBe(200);
-    // Acquisito: prima il riscontro (leggere non registra nulla), poi il riepilogo letto dopo la risposta HTTP.
-    expect(out.replies[0].text).toMatch(/^Ho ricevuto il documento e lo sto leggendo[\s\S]*non registra nulla/u);
+    // Acquisito: prima il riscontro (leggere non esegue operazioni), poi il riepilogo letto dopo la risposta HTTP.
+    expect(out.replies[0].text).toMatch(/^Ho ricevuto il documento e lo sto leggendo[\s\S]*non esegue nessuna operazione/u);
     expect(textOf(out.replies)).toMatch(/DDT-2026-0919/);
     expect(out.replies.flatMap((r) => r.buttons)[0]?.text).toBe('Archivia DDT');
     expect(await count(a, 'commercial_documents')).toBe(documentsBefore);
