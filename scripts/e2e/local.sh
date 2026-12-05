@@ -367,13 +367,15 @@ cmd_design() {
 # sono finti e in-process. Solo le variabili di .env.e2e.local arrivano ai test.
 cmd_whatsapp() {
   load_env
-  local vars=(PATH="$PATH" HOME="$HOME" NODE_ENV=test)
+  # Il container del database di QUESTO stack: le prove che preparano dati con `docker exec` (es. 15-giornata,
+  # retrodatazione dei prezzi) non devono finire sullo stack predefinito quando ne gira uno isolato.
+  local vars=(PATH="$PATH" HOME="$HOME" NODE_ENV=test BAKERYOS_E2E_DB_CONTAINER="$DB_CONTAINER")
   while IFS= read -r line; do
     [[ "$line" =~ ^[A-Z_][A-Z0-9_]*= ]] || continue
     case "$line" in E2E_*|BAKERYOS_E2E_*) continue ;; esac
     vars+=("${line//\"/}")
   done <"$ENV_FILE"
-  log "vitest (canale WhatsApp) contro $NEXT_PUBLIC_SUPABASE_URL"
+  log "vitest (canale WhatsApp) contro $NEXT_PUBLIC_SUPABASE_URL (database: $DB_CONTAINER)"
   (cd "$ROOT" && env -i "${vars[@]}" node node_modules/vitest/vitest.mjs run --config vitest.whatsapp.config.ts "$@")
 }
 
