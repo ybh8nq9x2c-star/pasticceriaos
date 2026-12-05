@@ -358,6 +358,52 @@ describe('quando chiedere a Telegram di riconsegnare', () => {
     const { data } = await a.db.from('whatsapp_events').select('id').eq('wamid', `telegram:${ownerChat}:${ask.update_id}`);
     expect(data).toEqual([]);
   });
+
+  it('testo con proposta, processo interrotto prima di chiudere: dopo due minuti una sola ripresa; la proposta di prima non vale più', async () => {
+    const member = await addMember(a, 'baker', { link: false });
+    const chat = chatId();
+    await linkFromSite(member.site, chat);
+    const say = textUpdate(chat, 'ho contato 6 litri di latte');
+    // Il processo si ferma dopo aver preparato la proposta e prima di chiudere l'evento: nessuna risposta, 503.
+    const realPatch = repo.patchEvent;
+    let stopped = false;
+    vi.spyOn(repo, 'patchEvent').mockImplementation(async (id, patch) => {
+      if (!stopped && patch.status === 'done') { stopped = true; throw new Error('processo interrotto'); }
+      return realPatch(id, patch);
+    });
+    const lost = await post(say);
+    expect(lost.status).toBe(503);
+    expect(lost.replies.filter((r) => r.chatId === chat)).toHaveLength(0);
+    const wamid = `telegram:${chat}:${say.update_id}`;
+    const { data: row } = await a.db.from('whatsapp_events').select('id, status').eq('wamid', wamid).single();
+    const event = row as { id: string; status: string };
+    expect(event.status).toBe('received');
+    const proposalsOf = async () => {
+      const { data, error } = await a.db.from('whatsapp_proposals').select('id, status, revision').eq('payload->>origin_event_id', event.id).order('created_at');
+      if (error) throw new Error(error.message);
+      return data as { id: string; status: string; revision: number }[];
+    };
+    const [interrupted] = await proposalsOf();
+    expect(interrupted.status).toBe('open');
+    // Entro due minuti la riconsegna trova l'evento in lavorazione.
+    expect((await post(say)).status).toBe(503);
+    await a.db.from('whatsapp_events').update({ created_at: new Date(Date.now() - 180_000).toISOString() }).eq('wamid', wamid);
+    // Due riconsegne insieme: la presa in carico ne fa rielaborare una sola.
+    const from = sent.length;
+    const [r1, r2] = await Promise.all([post(say), post(say)]);
+    expect([r1.status, r2.status].sort()).toEqual([200, 503]);
+    const proposals = await proposalsOf();
+    expect(proposals.map((p) => p.status)).toEqual(['superseded', 'open']);
+    const confirms = sent.slice(from).filter((r) => r.chatId === chat).flatMap((r) => r.buttons).filter((b) => b.callback_data.endsWith(':confirm'));
+    expect(confirms.map((b) => b.callback_data)).toEqual([`p:${proposals[1].id}:${proposals[1].revision}:confirm`]);
+    // Il pulsante della proposta interrotta (mai mostrato, ma costruibile) non scrive; quello nuovo sì, una volta.
+    const moved = await movements(a);
+    expect((await post(tapUpdate(chat, `p:${interrupted.id}:${interrupted.revision}:confirm`))).status).toBe(200);
+    expect(await movements(a)).toBe(moved);
+    await post(tapUpdate(chat, confirms[0].callback_data));
+    expect(await movements(a)).toBe(moved + 1);
+    expect(await stockOf(a, a.ingredients.latte)).toBe(6);
+  });
 });
 
 describe('ruoli, revoche e pasticcerie separate, dalla route', () => {
