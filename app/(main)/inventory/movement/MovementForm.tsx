@@ -35,7 +35,7 @@ const MOVEMENT_TYPES = [
   { value: 'initial_stock',     label: 'Stock iniziale' },
 ] as const;
 
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary bg-surface-2';
+const fieldClass = 'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 
 export function MovementForm({ ingredients, lots = [], coverage = [], initialType, initialIngredientId }: {
@@ -93,7 +93,7 @@ export function MovementForm({ ingredients, lots = [], coverage = [], initialTyp
       )}
       {isExit && <input type="hidden" name="requestKey" value={requestKey} />}
 
-      <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
+      <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
         <div>
           <label htmlFor="movement-movementType" className={labelClass}>
             Tipo movimento <span className="text-danger">*</span>
@@ -228,13 +228,13 @@ export function MovementForm({ ingredients, lots = [], coverage = [], initialTyp
       <div className="flex gap-3">
         <Link
           href="/inventory"
-          className="flex-1 py-3 text-center rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 text-center rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
         >
           Annulla
         </Link>
         <SubmitButton
           pendingLabel="Registrazione…"
-          className="flex-1 py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
         >
           {movType === 'return_to_supplier' ? 'Registra reso' : movType === 'waste' ? 'Registra scarto' : 'Registra movimento'}
         </SubmitButton>

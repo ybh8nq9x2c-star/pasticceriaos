@@ -21,7 +21,7 @@ interface ItemRow {
 }
 
 let keyCounter = 0;
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary';
+const fieldClass = 'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 
 const EMPTY_ITEM = (): ItemRow => ({
@@ -82,7 +82,7 @@ export function NewCustomerOrderForm({ recipes }: { recipes: { id: string; name:
           </div>
         )}
 
-        <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
+        <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
           <h2 className="text-base font-bold text-ink">Cliente e ritiro</h2>
           <div>
             <label htmlFor="customer-order-customerName" className={labelClass}>Nome cliente <span className="text-danger">*</span></label>
@@ -119,7 +119,7 @@ export function NewCustomerOrderForm({ recipes }: { recipes: { id: string; name:
         </div>
 
         {/* Articoli */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-6">
+        <div className="bg-surface-2 rounded-xl border border-border p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-bold text-ink">
               Articoli <span className="text-danger">*</span>
@@ -127,7 +127,7 @@ export function NewCustomerOrderForm({ recipes }: { recipes: { id: string; name:
             <button
               type="button"
               onClick={() => setItems((p) => [...p, EMPTY_ITEM()])}
-              className="text-xs font-semibold text-primary hover:underline"
+              className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link"
             >
               + Aggiungi articolo
             </button>
@@ -141,7 +141,7 @@ export function NewCustomerOrderForm({ recipes }: { recipes: { id: string; name:
                   <select
                     value={item.recipeId}
                     onChange={(e) => updateItem(item.key, 'recipeId', e.target.value)}
-                    className="flex-1 rounded-lg border border-border px-2 py-2 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                    className="min-h-[44px] flex-1 rounded-lg border border-border px-2 py-2 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   >
                     <option value="">Fuori ricettario (torta custom)…</option>
                     {recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
@@ -150,13 +150,13 @@ export function NewCustomerOrderForm({ recipes }: { recipes: { id: string; name:
                     type="number" min="1" step="1"
                     value={item.quantity}
                     onChange={(e) => updateItem(item.key, 'quantity', e.target.value)}
-                    className="w-16 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                    className="min-h-[44px] w-16 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   />
                   <input
                     type="number" step="0.01" min="0" placeholder="€/pz"
                     value={item.unitPrice}
                     onChange={(e) => updateItem(item.key, 'unitPrice', e.target.value)}
-                    className="w-20 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                    className="min-h-[44px] w-20 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   />
                   {items.length > 1 && (
                     <button
@@ -173,14 +173,14 @@ export function NewCustomerOrderForm({ recipes }: { recipes: { id: string; name:
                   placeholder="Descrizione (obbligatoria) — es. Torta mimosa 8 porzioni"
                   value={item.description}
                   onChange={(e) => updateItem(item.key, 'description', e.target.value)}
-                  className="w-full rounded-lg border border-border px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                  className="min-h-[44px] w-full rounded-lg border border-border px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 />
                 <input
                   type="text"
                   placeholder="Personalizzazioni (opz.) — es. senza lattosio"
                   value={item.notes}
                   onChange={(e) => updateItem(item.key, 'notes', e.target.value)}
-                  className="w-full rounded-lg border border-border px-2 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                  className="min-h-[44px] w-full rounded-lg border border-border px-2 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 />
               </div>
             ))}
@@ -197,12 +197,12 @@ export function NewCustomerOrderForm({ recipes }: { recipes: { id: string; name:
         </div>
 
         <div className="flex gap-3">
-          <Link href="/customers" className="flex-1 py-3 text-center rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset">
+          <Link href="/customers" className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 text-center rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset">
             Annulla
           </Link>
           <SubmitButton
             pendingLabel="Salvataggio…"
-            className="flex-1 py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
           >
             Registra ordine
           </SubmitButton>

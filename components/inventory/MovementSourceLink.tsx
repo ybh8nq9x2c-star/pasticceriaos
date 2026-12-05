@@ -24,14 +24,14 @@ export function MovementSourceLink({
     <span className={cn('inline-flex flex-col gap-0.5 text-xs', className)} data-testid="movement-source">
       <span className="inline-flex flex-wrap items-center gap-x-2">
         {source.href ? (
-          <Link href={source.href} className="font-semibold text-primary hover:underline" data-testid="movement-source-link">
+          <Link href={source.href} className="inline-flex min-h-[44px] items-center font-semibold text-primary link fine:min-h-0" data-testid="movement-source-link">
             {source.label} →
           </Link>
         ) : (
           <span className={cn('font-semibold', source.unresolved ? 'text-warning-strong' : 'text-ink')}>{source.label}</span>
         )}
         {source.document?.href && (
-          <Link href={source.document.href} className="text-primary hover:underline" data-testid="movement-source-document">
+          <Link href={source.document.href} className="text-primary link" data-testid="movement-source-document">
             {source.document.label} →
           </Link>
         )}

@@ -1,6 +1,8 @@
 // =============================================================================
 // <Button> e <ButtonLink> — CTA. Niente gradient, niente scale on hover,
 // niente ombre colorate. Loading = spinner inline + disabled.
+// Redesign D1: primary = antracite (azione), mai il colore del marchio né di uno stato.
+// Una sola primary per zona; le altre azioni sono secondary o ghost.
 // =============================================================================
 
 import Link from 'next/link';
@@ -13,25 +15,30 @@ const VARIANTS: Record<ButtonVariant, string> = {
   primary:
     'bg-primary text-primary-fg hover:bg-primary-hover border border-transparent',
   secondary:
-    'bg-transparent text-ink border border-border hover:bg-surface-offset',
+    'bg-surface-2 text-ink border border-border hover:bg-surface-offset hover:border-[color:var(--color-primary-soft)]',
   ghost:
     'bg-transparent text-ink-muted border border-transparent hover:bg-surface-offset hover:text-ink',
   danger:
-    'bg-danger text-danger-fg hover:opacity-90 border border-transparent',
+    'bg-danger text-danger-fg hover:bg-danger-hover border border-transparent',
 };
 
 // UX-11: su touch (coarse) minimo 44px per tutte le taglie, 48px per lg
 // (azioni ripetute in laboratorio). Desktop invariato.
 const SIZES: Record<ButtonSize, string> = {
   sm: 'h-8 coarse:h-11 px-3 text-sm gap-1.5',
-  md: 'h-10 coarse:h-11 px-4 text-base gap-2',
-  lg: 'h-11 coarse:h-12 px-5 text-md gap-2',
+  md: 'h-10 coarse:h-11 px-4 text-sm gap-2',
+  lg: 'h-11 coarse:h-12 px-5 text-base gap-2',
 };
 
+// Residuo 3: col testo del browser molto grande (`bigtext:`) l'etichetta va a capo dentro il pulsante, che cresce
+// in altezza (almeno 44 px) e non supera la larghezza del contenitore, invece di uscire dallo schermo o tagliarsi.
 const BASE =
-  'inline-flex items-center justify-center rounded-md font-medium select-none ' +
+  'inline-flex items-center justify-center rounded-lg font-semibold select-none ' +
   'transition-colors duration-150 ease-smooth ' +
-  'disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap';
+  'disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap ' +
+  'bigtext:whitespace-normal bigtext:h-auto bigtext:min-h-[44px] bigtext:py-2 bigtext:text-center bigtext:max-w-full ' +
+  // l'icona va su una riga sua se accanto non c'è posto per la parola più lunga; spezzare la parola è l'ultima risorsa
+  'bigtext:flex-wrap bigtext:[overflow-wrap:anywhere]';
 
 export function Spinner({ className }: { className?: string }) {
   return (

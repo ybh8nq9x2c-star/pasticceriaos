@@ -35,17 +35,17 @@ export function InvoicePricesPanel({ documentId, proposal }: { documentId: strin
 
   if (proposal.rows.length === 0) {
     return (
-      <div className="bg-surface-2 rounded-2xl border border-border p-5" data-testid="invoice-prices">
-        <h2 className="font-semibold text-[15px] text-ink">Prezzi della fattura</h2>
+      <div className="bg-surface-2 rounded-xl border border-border p-5" data-testid="invoice-prices">
+        <h2 className="font-semibold text-sm text-ink">Prezzi della fattura</h2>
         <p className="mt-1 text-sm text-ink-muted">Nessuna riga con prezzo collegata a un ingrediente: non c&apos;è niente da applicare.</p>
       </div>
     );
   }
 
   return (
-    <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden" data-testid="invoice-prices" data-to-apply={proposal.toApply}>
+    <div className="bg-surface-2 rounded-xl border border-border overflow-hidden" data-testid="invoice-prices" data-to-apply={proposal.toApply}>
       <div className="px-6 py-4 border-b border-divider">
-        <h2 className="font-semibold text-[15px] text-ink">Prezzi della fattura</h2>
+        <h2 className="font-semibold text-sm text-ink">Prezzi della fattura</h2>
         <p className="mt-1 text-xs text-ink-muted">
           La fattura è verificata. I prezzi degli ingredienti <strong>non cambiano da soli</strong>: controlla il prima/dopo e
           applicali. Ogni ingrediente dirà «da fattura» con il link a questo documento, e il prezzo di prima resta nello storico.
@@ -56,10 +56,10 @@ export function InvoicePricesPanel({ documentId, proposal }: { documentId: strin
           <table className="w-full text-sm">
             <thead className="bg-bg border-b border-border">
               <tr>
-                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ingrediente</th>
-                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">In fattura</th>
-                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Prima</th>
-                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Dopo</th>
+                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Ingrediente</th>
+                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">In fattura</th>
+                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Prima</th>
+                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Dopo</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-divider">
@@ -95,7 +95,7 @@ export function InvoicePricesPanel({ documentId, proposal }: { documentId: strin
           {proposal.toApply > 0 ? (
             <SubmitButton
               pendingLabel="Applico…"
-              className="w-full sm:w-auto px-5 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full sm:w-auto px-5 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
             >
               {applyPricesLabel(proposal.toApply)}
             </SubmitButton>
@@ -120,7 +120,7 @@ export function InvoicePricesPanel({ documentId, proposal }: { documentId: strin
           </p>
           <SubmitButton
             pendingLabel="Applico…"
-            className="min-h-[44px] px-4 border border-border text-ink rounded-xl text-sm font-semibold hover:bg-surface-offset transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 border border-border text-ink rounded-lg text-sm font-semibold hover:bg-surface-offset transition-colors"
           >
             {proposal.late === 1 ? 'Applica comunque il prezzo più vecchio' : `Applica comunque i ${proposal.late} prezzi più vecchi`}
           </SubmitButton>

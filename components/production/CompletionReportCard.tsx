@@ -56,7 +56,7 @@ export function CompletionReportCard({
       <PassageReceipt model={passage} />
 
       {report.skipped.length > 0 && (
-        <div id="righe-saltate" className="scroll-mt-24 rounded-2xl border border-warning-soft bg-warning-light p-4" role="alert">
+        <div id="righe-saltate" className="scroll-mt-24 rounded-xl border border-warning-soft bg-warning-light p-4" role="alert">
           <p className="text-sm font-semibold text-warning-strong">
             Scarico ingredienti incompleto: {report.skipped.length}{' '}
             {report.skipped.length === 1 ? 'riga saltata' : 'righe saltate'}
@@ -70,7 +70,7 @@ export function CompletionReportCard({
                 {s.recipeId && (
                   <>
                     {' '}
-                    <Link href={`/recipes/${s.recipeId}/edit`} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
+                    <Link href={`/recipes/${s.recipeId}/edit`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
                       Correggi ricetta →
                     </Link>
                   </>

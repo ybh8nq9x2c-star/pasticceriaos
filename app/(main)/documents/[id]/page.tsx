@@ -84,7 +84,7 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
 
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-6">
+    <div className="f0b-page p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
       <div>
         <Link href="/documents" className="text-sm text-ink-muted hover:text-ink transition-colors">
           ← Documenti
@@ -108,14 +108,14 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
         <div className="lg:col-span-2 space-y-6">
           {/* File allegato (signed URL, 1h) */}
           {fileUrl && (
-            <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+            <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
               <div className="px-6 py-3 border-b border-divider flex items-center justify-between">
-                <h2 className="font-semibold text-[15px] text-ink">File allegato</h2>
+                <h2 className="font-semibold text-sm text-ink">File allegato</h2>
                 <a
                   href={fileUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-xs font-semibold text-primary hover:underline"
+                  className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link"
                 >
                   Apri in nuova scheda ↗
                 </a>
@@ -131,9 +131,9 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
 
           {/* 091 — Ordinato · ricevuto · documentato: tre dati, tre fonti */}
           {cmp && (cmp.figures.length > 0 || cmp.notes.length > 0 || cmp.limit) && (
-            <section className="bg-surface-2 rounded-2xl border border-border overflow-hidden" data-testid="doc-comparison" data-limit={cmp.limit ?? ''}>
+            <section className="bg-surface-2 rounded-xl border border-border overflow-hidden" data-testid="doc-comparison" data-limit={cmp.limit ?? ''}>
               <div className="px-6 py-4 border-b border-divider">
-                <h2 className="font-semibold text-[15px] text-ink">Ordinato, ricevuto, documentato</h2>
+                <h2 className="font-semibold text-sm text-ink">Ordinato, ricevuto, documentato</h2>
                 <p className="mt-1 text-xs text-ink-muted">
                   L&apos;ordinato viene dall&apos;ordine, il ricevuto dai carichi registrati a magazzino, il documentato da questo documento
                   e dagli altri dello stesso ordine. Quantità nell&apos;unità dell&apos;ordine.
@@ -157,10 +157,10 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
                   <table className="w-full text-sm" data-testid="doc-comparison-table">
                     <thead className="bg-bg border-b border-border">
                       <tr>
-                        <th scope="col" className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Prodotto</th>
-                        <th scope="col" className="text-right px-4 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ordinato</th>
-                        <th scope="col" className="text-right px-4 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ricevuto</th>
-                        <th scope="col" className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Documentato</th>
+                        <th scope="col" className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Prodotto</th>
+                        <th scope="col" className="text-right px-4 py-3 font-semibold text-ink-muted text-xs">Ordinato</th>
+                        <th scope="col" className="text-right px-4 py-3 font-semibold text-ink-muted text-xs">Ricevuto</th>
+                        <th scope="col" className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Documentato</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-divider">
@@ -190,19 +190,19 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
           )}
 
           {/* Righe con varianze */}
-          <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+          <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
             <div className="px-6 py-4 border-b border-divider">
-              <h2 className="font-semibold text-[15px] text-ink">Righe documento</h2>
+              <h2 className="font-semibold text-sm text-ink">Righe documento</h2>
             </div>
             <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-bg border-b border-border">
                 <tr>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Descrizione</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Qtà</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">€/u</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Δ Qtà</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Δ Prezzo</th>
+                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Descrizione</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Qtà</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">€/u</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Δ Qtà</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Δ Prezzo</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider">
@@ -249,8 +249,8 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
 
           {/* ADR 007 — Prezzi della fattura verificata: proposti, l'utente applica */}
           {priceProposal === null && (
-            <div className="bg-surface-2 rounded-2xl border border-border p-5" data-testid="invoice-prices">
-              <h2 className="font-semibold text-[15px] text-ink">Prezzi della fattura</h2>
+            <div className="bg-surface-2 rounded-xl border border-border p-5" data-testid="invoice-prices">
+              <h2 className="font-semibold text-sm text-ink">Prezzi della fattura</h2>
               <p className="mt-1 text-sm text-warning-strong">Proposta non disponibile · i prezzi degli ingredienti non si leggono in questo momento</p>
             </div>
           )}
@@ -258,9 +258,9 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
 
           {/* Anomalie */}
           {doc.anomalies.length > 0 && (
-            <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+            <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
               <div className="px-6 py-4 border-b border-divider flex items-center justify-between">
-                <h2 className="font-semibold text-[15px] text-ink">Anomalie</h2>
+                <h2 className="font-semibold text-sm text-ink">Anomalie</h2>
                 {openAnomalies.length > 0 && (
                   <span className="text-xs font-semibold text-danger">{openAnomalies.length} aperte</span>
                 )}
@@ -288,8 +288,8 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
 
         {/* Colonna azioni */}
         <div className="space-y-4">
-          <div className="bg-surface-2 rounded-2xl border border-border p-5">
-            <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-3">Dettagli</h2>
+          <div className="bg-surface-2 rounded-xl border border-border p-5">
+            <h2 className="text-xs font-semibold text-ink-muted mb-3">Dettagli</h2>
             <dl className="space-y-2.5 text-sm">
               <div className="flex justify-between"><dt className="text-ink-muted">Righe</dt><dd className="font-mono">{doc.lines.length}</dd></div>
               {doc.dueDate && (
@@ -298,14 +298,14 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
               {doc.purchaseOrderId && (
                 <div className="flex justify-between items-center">
                   <dt className="text-ink-muted">Ordine</dt>
-                  <dd><Link href={`/orders/${doc.purchaseOrderId}`} className="text-xs font-semibold text-primary hover:underline">Apri ordine →</Link></dd>
+                  <dd><Link href={`/orders/${doc.purchaseOrderId}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Apri ordine →</Link></dd>
                 </div>
               )}
               {(links?.receipts ?? []).map((r) => (
                 <div key={r.id} className="flex justify-between items-center" data-testid="doc-link-receipt">
                   <dt className="text-ink-muted">Ricevimento</dt>
                   <dd>
-                    <Link href={`/receipts/${r.id}`} className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary hover:underline">
+                    <Link href={`/receipts/${r.id}`} className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary link">
                       {RECEIPT_STATUS_LABELS[r.status as ReceiptStatus] ?? r.status} →
                     </Link>
                   </dd>
@@ -314,7 +314,7 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
               {doc.twinDocumentId && (
                 <div className="flex justify-between items-center" data-testid="doc-link-twin">
                   <dt className="text-ink-muted">{doc.twinRelation === 'correction' ? 'Corregge' : 'Stesso numero di'}</dt>
-                  <dd><Link href={`/documents/${doc.twinDocumentId}`} className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary hover:underline">Apri l&apos;altro documento →</Link></dd>
+                  <dd><Link href={`/documents/${doc.twinDocumentId}`} className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary link">Apri l&apos;altro documento →</Link></dd>
                 </div>
               )}
               {doc.readingCoverage === 'partial' && (
@@ -336,7 +336,7 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
             <form action={handleArchive}>
               <button
                 type="submit"
-                className="w-full py-3 border border-border text-ink-muted rounded-xl text-sm font-semibold hover:bg-surface-offset transition-colors"
+                className="w-full min-h-[44px] py-3 border border-border bg-surface-2 text-ink rounded-lg text-sm font-semibold hover:border-[color:var(--color-primary-soft)] hover:bg-surface-offset transition-colors"
               >
                 Archivia documento
               </button>

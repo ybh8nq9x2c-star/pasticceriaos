@@ -60,7 +60,7 @@ export function ContextSwitcher({ current }: { current: WorkContext }) {
               data-testid={`context-option-${ctx}`}
               aria-pressed={ctx === current}
               className={cn(
-                'flex w-full min-h-[56px] items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-colors disabled:opacity-60',
+                'flex w-full min-h-[56px] items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors disabled:opacity-60',
                 ctx === current ? 'border-primary-soft bg-primary-light' : 'border-border bg-surface-2 hover:bg-surface-offset',
               )}
             >

@@ -59,7 +59,7 @@ export function QuantityStepper({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-label={label ?? 'Quantità'}
-        className="w-12 text-center font-mono text-base bg-transparent border-x border-border focus:outline-none focus:ring-1 focus:ring-primary-ring [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+        className="w-12 text-center font-mono text-base bg-transparent border-x border-border focus:outline-none focus:ring-1 focus:ring-focus-ring [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
       />
       <button
         type="button"

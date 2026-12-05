@@ -62,13 +62,13 @@ export function CatalogManager({ items }: { items: CatalogItem[] }) {
 
   return (
     <div className="space-y-6">
-      <form action={addAction} className="bg-surface-2 rounded-2xl border border-border p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3 items-end">
+      <form action={addAction} className="bg-surface-2 rounded-xl border border-border p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3 items-end">
         <div className="sm:col-span-2"><label htmlFor="catalog-name" className="block text-xs text-ink-muted mb-1">Nome *</label><input id="catalog-name" name="name" required className={`${field} w-full`} /></div>
         <div><label htmlFor="catalog-sku" className="block text-xs text-ink-muted mb-1">SKU</label><input id="catalog-sku" name="sku" maxLength={50} placeholder="FAR-00-25" className={`${field} w-full`} /></div>
         <div><label htmlFor="catalog-unit" className="block text-xs text-ink-muted mb-1">Unità *</label>
           <select id="catalog-unit" name="unit" required className={`${field} w-full`}>{UNITS.map((u) => <option key={u} value={u}>{u}</option>)}</select></div>
         <div><label htmlFor="catalog-unitPrice" className="block text-xs text-ink-muted mb-1">Prezzo per unità (€)</label><input id="catalog-unitPrice" name="unitPrice" inputMode="decimal" placeholder="1,20" className={`${field} w-full`} /></div>
-        <button type="submit" className="px-4 py-2.5 rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover min-h-[44px]">Aggiungi</button>
+        <button type="submit" className="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover min-h-[44px]">Aggiungi</button>
         {addState.status === 'error' && <p className="col-span-full text-sm text-danger">{addState.error}</p>}
       </form>
 
@@ -78,10 +78,10 @@ export function CatalogManager({ items }: { items: CatalogItem[] }) {
       {/* Mobile: card stack */}
       <ul className="md:hidden space-y-3">
         {sorted.length === 0 && (
-          <li className="bg-surface-2 rounded-2xl border border-border p-6 text-center text-ink-muted">Nessun prodotto. Aggiungi il primo.</li>
+          <li className="bg-surface-2 rounded-xl border border-border p-6 text-center text-ink-muted">Nessun prodotto. Aggiungi il primo.</li>
         )}
         {sorted.map((i) => (
-          <li key={i.id} className={`bg-surface-2 rounded-2xl border border-border p-4 flex items-center justify-between gap-3 ${i.isActive ? '' : 'opacity-80'}`}>
+          <li key={i.id} className={`bg-surface-2 rounded-xl border border-border p-4 flex items-center justify-between gap-3 ${i.isActive ? '' : 'opacity-80'}`}>
             <div className="min-w-0">
               <p className="font-medium truncate">{i.name}{i.sku ? <span className="text-ink-muted"> · {i.sku}</span> : null}</p>
               <p className="text-xs text-ink-muted mt-0.5">{priceLabel(i)}</p>
@@ -93,9 +93,9 @@ export function CatalogManager({ items }: { items: CatalogItem[] }) {
       </ul>
 
       {/* Tablet/desktop: table */}
-      <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
+      <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-hidden">
         <table className="w-full text-sm">
-          <thead className="bg-bg text-ink-muted text-xs uppercase">
+          <thead className="bg-bg text-ink-muted text-xs">
             <tr>
               <th className="text-left px-4 py-3">Prodotto</th>
               <th className="text-left px-4 py-3">Unità</th>

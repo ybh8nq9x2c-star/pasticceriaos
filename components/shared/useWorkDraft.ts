@@ -40,6 +40,18 @@
 //   * la chiave di richiesta del form è SUA: quella della bozza proposta si adotta solo
 //     alla ripresa. Un piano creato da zero con la bozza ancora in attesa non riusa la
 //     chiave di quella bozza (altrimenti la ripresa successiva ricadeva sul primo piano).
+// Bozza già salvata (residuo 1 del redesign):
+//   * `locked`: il form non si modifica finché la bozza proposta non è risolta. Prima si poteva scrivere
+//     con la scelta in sospeso, ma salvare avrebbe sostituito la bozza, quindi quel testo si perdeva alla
+//     ricarica. Ora prima si sceglie («Riparti dalla bozza» o «Scarta», confermati), poi si scrive;
+//   * vale anche prima dell'idratazione (`ready` falso: il controllo non è ancora fatto) e se lo scarto non
+//     è confermato dal server (la bozza resta, il banner lo dice, si riprova);
+//   * lettura della bozza fallita: il form resta bloccato finché non si riprova o si sceglie esplicitamente
+//     «Continua senza bozza» (`continueWithoutDraft`), sapendo che quello che si scrive non è salvato;
+//   * dopo «Scarta» lo stato del form (quello iniziale: non si poteva modificare) si salva come prima;
+//   * testo non ancora confermato dal server (attesa di 800 ms, POST in volo, salvataggio non riuscito, oppure
+//     scritto dopo «Continua senza bozza»): la pagina chiede conferma prima di uscire (`beforeunload`). Prima,
+//     ricaricando in quel momento, la pagina si riapriva vuota senza avviso e il testo era perso in silenzio.
 // =============================================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -65,6 +77,14 @@ export interface WorkDraftApi<T> extends DeviceDraftApi<T> {
   saving: boolean;
   /** P3 round 3: l'ultimo scarto della bozza proposta non è stato confermato dal server. */
   discardFailed: boolean;
+  /** Controllo della bozza da proporre fatto (dopo l'idratazione): prima, `pending` è null anche se c'è. */
+  ready: boolean;
+  /** Il form non va reso modificabile: bozza da risolvere, controllo non ancora fatto o lettura fallita. */
+  locked: boolean;
+  /** Lettura della bozza fallita e nessuna scelta fatta: si propone di riprovare o continuare senza. */
+  unavailablePending: boolean;
+  /** Dopo una lettura fallita: si lavora senza bozza, sapendo che non si salva. */
+  continueWithoutDraft: () => void;
 }
 
 export const WORK_DRAFT_CLOSE_FAILED =
@@ -110,6 +130,14 @@ export function useWorkDraft<T>(opts: {
    */
   const consumed = useRef(false);
   const [discardFailed, setDiscardFailed] = useState(false);
+  const [withoutDraft, setWithoutDraft] = useState(false);
+  /** Ultimo stato del form passato a save(): dopo «Scarta» si salva questo, senza aspettare un'altra modifica. */
+  const latest = useRef<{ data: T; openRow: string | null } | null>(null);
+  const flushAfterDiscard = useRef(false);
+  /** Residuo 1: c'è testo che il server non ha ancora confermato (vedi `beforeunload` sotto). */
+  const [unsaved, setUnsaved] = useState(false);
+  /** Primo stato visto con la bozza non leggibile: dopo «Continua senza bozza», diverso da questo = testo non salvato. */
+  const blockedBaseline = useRef<string | null>(null);
 
   useEffect(() => {
     if (serverBlocked) {
@@ -169,6 +197,7 @@ export function useWorkDraft<T>(opts: {
       if (res.status === 'saved') {
         setSavedAt(res.savedAt);
         setError(null);
+        if (!timer.current) setUnsaved(false); // nessuna modifica in attesa dopo questa
         return true;
       }
       if (res.status === 'stale' || res.status === 'discarded') {
@@ -215,6 +244,7 @@ export function useWorkDraft<T>(opts: {
     if (pendingFrom === 'server') {
       if (serverBlocked) return false;
       if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
       seq.current++;
       // P3 round 2: si nasconde solo dopo la conferma del server; la v1 del dispositivo
       // (non proposta: il server ha la precedenza) non si tocca.
@@ -231,21 +261,36 @@ export function useWorkDraft<T>(opts: {
     setPendingFrom(null);
     setDecided(true);
     setSavedAt(null);
+    // il form tenuto durante la scelta ora si salva (effetto qui sotto, con `decided` aggiornato)
+    flushAfterDiscard.current = true;
     return true;
   }, [kind, pendingFrom, removeLegacy, serverBlocked]);
 
   const save = useCallback(
     (data: T, openRow: string | null = null) => {
-      if (serverBlocked) return;
-      const step = draftSaveDecision(baseline.current, JSON.stringify(data), { decided, saveInitial, savedAt });
+      if (serverBlocked) {
+        // non si salva (sostituirebbe la bozza non letta): si tiene solo conto se c'è lavoro da perdere.
+        // Con `isMeaningful` (piano, import) conta il contenuto, non il primo stato visto: l'import chiama
+        // save() solo dalla revisione, e quella prima revisione è già lavoro.
+        const j = JSON.stringify(data);
+        if (blockedBaseline.current === null) blockedBaseline.current = j;
+        setUnsaved(isMeaningful ? isMeaningful(data) : j !== blockedBaseline.current);
+        return;
+      }
+      latest.current = { data, openRow };
+      const json = JSON.stringify(data);
+      const step = draftSaveDecision(baseline.current, json, { decided, saveInitial, savedAt });
       baseline.current = step.baseline;
       if (!step.save) return;
       if (timer.current) clearTimeout(timer.current);
+      setUnsaved(true);
       timer.current = setTimeout(() => {
+        timer.current = null;
         if (isMeaningful && !isMeaningful(data)) {
           seq.current++;
           void discardWorkDraftRemote(kind, writerId.current, ++order.current);
           setSavedAt(null);
+          setUnsaved(false); // niente di significativo da perdere
           return;
         }
         void push(data, openRow, requestKey);
@@ -254,8 +299,18 @@ export function useWorkDraft<T>(opts: {
     [decided, isMeaningful, kind, push, requestKey, saveInitial, savedAt, serverBlocked],
   );
 
+  useEffect(() => {
+    if (!decided || !flushAfterDiscard.current) return;
+    flushAfterDiscard.current = false;
+    const l = latest.current;
+    if (l) save(l.data, l.openRow);
+  }, [decided, save]);
+
   const clear = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    setUnsaved(false); // registrato: niente più da perdere
+    blockedBaseline.current = null;
     seq.current++;
     const legacyInUse = usingLegacy.current;
     usingLegacy.current = false;
@@ -277,6 +332,25 @@ export function useWorkDraft<T>(opts: {
     setRequestKey(newRequestKey());
   }, [kind, removeLegacy, serverBlocked]);
 
+  // Residuo 1: uscire o ricaricare con testo non confermato fa chiedere conferma al browser (non più in silenzio).
+  // Registrato solo finché serve: a form salvato, registrato o smontato non c'è nessuna domanda.
+  useEffect(() => {
+    if (!unsaved) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [unsaved]);
+
   const pendingOrigin: DraftOrigin | null = pendingFrom === 'server' ? 'mine' : pendingFrom === 'device' ? 'legacy' : null;
-  return { pending, pendingFrom, pendingOrigin, savedAt, available: error === null, error, saving, discardFailed, requestKey, resume, discard, save, clear };
+  const ready = decided || pending !== null;
+  const unavailablePending = serverBlocked && !withoutDraft;
+  const locked = !ready || pending !== null || unavailablePending;
+  const continueWithoutDraft = useCallback(() => setWithoutDraft(true), []);
+  return {
+    pending, pendingFrom, pendingOrigin, savedAt, available: error === null, error, saving, discardFailed, ready,
+    locked, unavailablePending, continueWithoutDraft, requestKey, resume, discard, save, clear,
+  };
 }

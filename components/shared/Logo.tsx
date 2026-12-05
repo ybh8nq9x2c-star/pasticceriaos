@@ -51,7 +51,8 @@ export function Logo({
 }) {
   return (
     <span className={cn('inline-flex items-center gap-2 text-ink', className)}>
-      <LogoMark size={size} />
+      {/* Il segno è l'unico elemento nel colore del marchio (accent); la scritta resta antracite. */}
+      <LogoMark size={size} className="text-accent" />
       {withWordmark && (
         <span className="font-semibold tracking-tight leading-none" style={{ fontSize: Math.max(14, size * 0.66) }}>
           BakeryOs

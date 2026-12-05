@@ -32,6 +32,10 @@ import { ISSUE_COPY, partitionForReview } from '@/modules/goods-receipts/review'
 import { IDLE_STATE, cn, type ActionState } from '@/lib/utils';
 import { useReceiptDraft } from './ReceiptDraftContext';
 
+// Su telefono l'etichetta lunga va a capo invece di uscire dal bordo (redesign D2).
+// `!` perché Button ha `whitespace-nowrap` nella base e `cn` non fonde le classi (nowrap vince in CSS).
+const WRAP = 'h-auto coarse:h-auto min-h-[44px] min-w-0 !whitespace-normal py-2 text-center leading-tight';
+
 export function CompleteReceiptBar({
   receipt,
   mode,
@@ -145,15 +149,15 @@ export function CompleteReceiptBar({
       <div
         id="conferma"
         className={cn(
-          // UX-11: SOPRA la tab bar mobile (56px + safe area), come StickyActionBar:
+          // UX-11: SOPRA la tab bar mobile (--tabbar-h, 56 px a 16 px, + safe area), come StickyActionBar:
           // con bottom-0 la CTA finiva sotto la barra fissa (z-40).
-          'sticky bottom-[calc(56px+env(safe-area-inset-bottom))] lg:static lg:bottom-auto z-30 -mx-4 px-4 sm:mx-0 sm:px-0 py-3',
+          'sticky bottom-[calc(var(--tabbar-h,56px)+env(safe-area-inset-bottom))] lg:static lg:bottom-auto z-30 -mx-4 px-4 sm:mx-0 sm:px-0 py-3',
           'bg-glass backdrop-blur lg:bg-transparent lg:backdrop-blur-0 border-t border-divider lg:border-0',
         )}
       >
         {state.status === 'error' && (
           <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 rounded-md bg-danger-light px-3 py-2 text-sm text-danger">
-            <span className="flex-1 min-w-[12rem]">{state.error}</span>
+            <span className="flex-1 min-w-[min(12rem,100%)]">{state.error}</span>
             {errorLine && (
               <button
                 type="button"
@@ -198,7 +202,7 @@ export function CompleteReceiptBar({
                   <button
                     type="button"
                     onClick={() => goToLine(firstBlocking.id)}
-                    className="min-h-[36px] rounded-md border border-danger-soft bg-surface-2 px-2.5 font-semibold"
+                    className="min-h-[36px] coarse:min-h-[44px] rounded-md border border-danger-soft bg-surface-2 px-2.5 font-semibold"
                   >
                     Vai alla riga
                   </button>
@@ -209,19 +213,20 @@ export function CompleteReceiptBar({
         )}
 
         {/* Azioni opposte (Annulla / Conferma) distanziate: niente tap sbagliato. */}
-        <div className="flex items-center gap-4">
+        {/* basis-40: se accanto ad «Annulla» non c'è posto per 10rem (testo grande), la conferma va a capo intera. */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {canCancel && (
             <Button variant="ghost" className="text-danger" onClick={() => setCancelOpen(true)}>
               <XCircle size={16} aria-hidden="true" /> Annulla
             </Button>
           )}
           {!hasWork && canFillAll ? (
-            <Button fullWidth variant="secondary" loading={pending} onClick={fillAll}>
+            <Button variant="secondary" loading={pending} onClick={fillAll} className={cn(WRAP, 'grow basis-40')}>
               <ListChecks size={16} aria-hidden="true" />
               Segna tutto arrivato
             </Button>
           ) : (
-            <Button fullWidth loading={pending} disabled={!canComplete} onClick={complete}>
+            <Button loading={pending} disabled={!canComplete} onClick={complete} className={cn(WRAP, 'grow basis-40')}>
               <CheckCircle2 size={16} aria-hidden="true" />
               {phase === 'saving' ? 'Salvo le righe…' : 'Conferma e aggiorna magazzino'}
             </Button>
@@ -233,7 +238,7 @@ export function CompleteReceiptBar({
           </p>
         )}
         {hasWork && canFillAll && (
-          <button type="button" onClick={fillAll} className="mt-1.5 text-xs font-semibold text-primary hover:underline">
+          <button type="button" onClick={fillAll} className="mt-1.5 text-xs font-semibold text-primary link">
             Segna in bozza anche le altre righe come attese →
           </button>
         )}

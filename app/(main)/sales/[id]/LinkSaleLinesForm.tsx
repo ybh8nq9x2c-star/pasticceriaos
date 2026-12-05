@@ -26,7 +26,7 @@ export function LinkSaleLinesForm({
   const guess = (name: string) => recipes.find((r) => r.name.toLowerCase() === name.trim().toLowerCase())?.id ?? '';
 
   return (
-    <form action={action} id="collega" className="scroll-mt-24 rounded-2xl border border-warning-soft bg-surface-2 p-4 space-y-3" data-testid="sale-link-form">
+    <form action={action} id="collega" className="scroll-mt-24 rounded-xl border border-warning-soft bg-surface-2 p-4 space-y-3" data-testid="sale-link-form">
       <div>
         <h2 className="text-base font-bold text-ink">Collega e aggiorna il banco</h2>
         <p className="text-xs text-ink-muted">
@@ -57,7 +57,7 @@ export function LinkSaleLinesForm({
       <div className="flex flex-wrap items-center gap-3">
         <SubmitButton
           pendingLabel="Collego…"
-          className="h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover"
+          className="inline-flex items-center justify-center h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover"
         >
           Collega e aggiorna
         </SubmitButton>

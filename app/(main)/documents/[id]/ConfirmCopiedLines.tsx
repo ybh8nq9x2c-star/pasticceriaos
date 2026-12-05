@@ -22,7 +22,7 @@ export function ConfirmCopiedLines({ documentId, canWrite }: { documentId: strin
       {state.status === 'success' && <p className="mb-2 text-xs text-success-strong" role="status">{state.message}</p>}
       <SubmitButton
         pendingLabel="Confermo…"
-        className="min-h-[44px] px-4 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+        className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
       >
         Ho controllato le righe sul documento
       </SubmitButton>

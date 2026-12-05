@@ -5,12 +5,15 @@
 // ambiente e per QUESTA persona: la chat di prova Telegram quando l'ha collegata
 // lei, WhatsApp quando è configurato. Se niente è configurato, o lo stato del
 // collegamento non si legge, non mostra nulla: la home resta consultabile.
+// Sul solo banco Telegram, a chi non ha collegato la propria chat dice come farlo (telegram_link).
 // =============================================================================
 
 export type ChannelAccess =
   | { kind: 'none' }
   /** Banco di prova (solo stack locale): stesso motore, canale di test. */
   | { kind: 'telegram_test' }
+  /** Banco di prova acceso, WhatsApp non configurato, chat di QUESTA persona non collegata (stato letto). */
+  | { kind: 'telegram_link' }
   /** Numero collegato: si scrive al numero business. `href` null se il numero non è pubblicato. */
   | { kind: 'whatsapp_active'; href: string | null }
   /** Configurato ma non collegato: ognuno collega il proprio numero, dal sito (ADR 015). */
@@ -32,6 +35,11 @@ export function channelAccess(input: ChannelAccessInput): ChannelAccess {
   // Dalla 095 il banco di prova non ha più un mittente predisposto: la chat di prova si annuncia solo
   // a chi l'ha collegata con il proprio account. Agli altri vale ciò che è vero per WhatsApp.
   if (input.telegramBench && input.telegramLinkStatus === 'active') return { kind: 'telegram_test' };
+  // Redesign §8 (revocabile, vedi docs/design/DESIGN_HANDOFF.md): dove il solo canale dell'ambiente è il
+  // banco di prova, chi non ha collegato la propria chat lo vede detto, con il passo per collegarla.
+  // Solo con uno stato LETTO: se la lettura fallisce (null) non si dice nulla, come prima.
+  if (!input.whatsappConfigured && input.telegramBench && input.telegramLinkStatus !== null
+    && ['owner', 'baker', 'viewer'].includes(input.role)) return { kind: 'telegram_link' };
   if (!input.whatsappConfigured || input.linkStatus === null) return { kind: 'none' };
   if (input.linkStatus === 'active') {
     const digits = (input.displayNumber ?? '').replace(/\D/gu, '');

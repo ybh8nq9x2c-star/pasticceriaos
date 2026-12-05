@@ -41,7 +41,7 @@ export default async function PortalOrdersPage(props: { params: Promise<{ token:
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-ink">Ciao, {ctx.supplierName}</h1>
+        <h1 className="text-2xl font-bold text-ink [overflow-wrap:anywhere]">Ciao, {ctx.supplierName}</h1>
         <p className="text-sm text-ink-muted mt-0.5">
           {pending.length > 0
             ? `${pending.length} ${pending.length === 1 ? 'ordine attende' : 'ordini attendono'} la tua conferma`
@@ -50,20 +50,20 @@ export default async function PortalOrdersPage(props: { params: Promise<{ token:
       </div>
 
       {orders.length === 0 ? (
-        <div className="bg-surface-2 rounded-2xl border border-border p-8 text-center text-sm text-ink-muted">
+        <div className="bg-surface-2 rounded-xl border border-border p-8 text-center text-sm text-ink-muted">
           Nessun ordine da {ctx.organizationName} al momento.
         </div>
       ) : (
         <>
           {pending.length > 0 && (
             <section className="space-y-3">
-              <h2 className="text-xs font-semibold text-primary-hover uppercase tracking-wide">Da confermare</h2>
+              <h2 className="text-xs font-semibold text-primary-hover">Da confermare</h2>
               {pending.map((o) => <OrderCard key={o.id} token={params.token} order={o} />)}
             </section>
           )}
           {others.length > 0 && (
             <section className="space-y-3">
-              <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide">In corso e storico</h2>
+              <h2 className="text-xs font-semibold text-ink-muted">In corso e storico</h2>
               {others.map((o) => <OrderCard key={o.id} token={params.token} order={o} />)}
             </section>
           )}
@@ -84,7 +84,7 @@ function OrderCard({
   return (
     <Link
       href={`/portal/${token}/orders/${order.id}`}
-      className="block bg-surface-2 rounded-2xl border border-border p-4 active:bg-surface-offset transition-colors"
+      className="block bg-surface-2 rounded-xl border border-border p-4 active:bg-surface-offset transition-colors"
     >
       <div className="flex items-start justify-between gap-3">
         <div>

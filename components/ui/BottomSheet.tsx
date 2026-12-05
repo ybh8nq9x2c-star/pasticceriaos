@@ -55,14 +55,14 @@ export function BottomSheet({
         <div className="sticky top-0 bg-surface-2 z-10 px-5 pt-3 pb-2 border-b border-divider">
           <div className="mx-auto h-1 w-9 rounded-full bg-ink-faint/40 mb-2.5" aria-hidden="true" />
           <div className="flex items-center justify-between">
-            <p className="text-md font-semibold text-ink">{title}</p>
+            <p className="text-lg font-bold text-ink">{title}</p>
             <button
               type="button"
               onClick={onClose}
               aria-label="Chiudi"
-              className="-m-1.5 p-1.5 rounded-md text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors"
+              className="-my-2 -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors"
             >
-              <X size={16} aria-hidden="true" />
+              <X size={18} aria-hidden="true" />
             </button>
           </div>
         </div>

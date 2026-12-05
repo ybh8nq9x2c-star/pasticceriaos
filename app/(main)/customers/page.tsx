@@ -41,7 +41,7 @@ function AdvanceButton({ orderId, status, posRegime }: { orderId: string; status
       <form action={handleDeliver}>
         <button
           type="submit"
-          className="px-3 py-1.5 bg-primary text-primary-fg rounded-lg text-xs font-semibold hover:bg-primary-hover whitespace-nowrap"
+          className="inline-flex min-h-[36px] coarse:min-h-[44px] items-center px-3 border border-border bg-surface-2 text-ink rounded-lg text-sm font-semibold hover:border-[color:var(--color-primary-soft)] hover:bg-surface-offset whitespace-nowrap"
         >
           {posRegime ? '→ Consegnato' : '→ Consegnato · registra vendita'}
         </button>
@@ -59,7 +59,7 @@ function AdvanceButton({ orderId, status, posRegime }: { orderId: string; status
       <input type="hidden" name="status" value={next} />
       <button
         type="submit"
-        className="px-3 py-1.5 bg-primary text-primary-fg rounded-lg text-xs font-semibold hover:bg-primary-hover whitespace-nowrap"
+        className="inline-flex min-h-[36px] coarse:min-h-[44px] items-center px-3 border border-border bg-surface-2 text-ink rounded-lg text-sm font-semibold hover:border-[color:var(--color-primary-soft)] hover:bg-surface-offset whitespace-nowrap"
       >
         → {CUSTOMER_ORDER_STATUS_LABELS[next]}
       </button>
@@ -102,7 +102,7 @@ export default async function CustomerOrdersPage(
         action={
           <Link
             href="/customers/new"
-            className="px-4 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
           >
             + Nuovo ordine cliente
           </Link>
@@ -119,20 +119,20 @@ export default async function CustomerOrdersPage(
       <div className="flex gap-2">
         <Link
           href="/customers"
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${!showClosed ? 'bg-primary text-primary-fg border-primary' : 'bg-surface-2 text-ink-muted border-border'}`}
+          className={`inline-flex min-h-[36px] coarse:min-h-[44px] items-center px-3 rounded-full text-sm font-semibold border ${!showClosed ? 'bg-primary-light text-ink font-bold border-[color:var(--color-primary-soft)]' : 'bg-surface-2 text-ink-muted border-border'}`}
         >
           In corso
         </Link>
         <Link
           href="/customers?storico=1"
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${showClosed ? 'bg-primary text-primary-fg border-primary' : 'bg-surface-2 text-ink-muted border-border'}`}
+          className={`inline-flex min-h-[36px] coarse:min-h-[44px] items-center px-3 rounded-full text-sm font-semibold border ${showClosed ? 'bg-primary-light text-ink font-bold border-[color:var(--color-primary-soft)]' : 'bg-surface-2 text-ink-muted border-border'}`}
         >
           Storico
         </Link>
       </div>
 
       {visible.length === 0 ? (
-        <div className="bg-surface-2 rounded-2xl border border-border p-10 text-center">
+        <div className="bg-surface-2 rounded-xl border border-border p-10 text-center">
           <p className="text-4xl mb-3">🎂</p>
           <p className="text-lg font-bold text-ink">
             {showClosed ? 'Nessun ordine nello storico' : 'Nessun ordine cliente in corso'}
@@ -142,7 +142,7 @@ export default async function CustomerOrdersPage(
             produzione del giorno giusto.
           </p>
           {!showClosed && (
-            <Link href="/customers/new" className="inline-block mt-4 text-sm font-semibold text-primary hover:underline">
+            <Link href="/customers/new" className="inline-block mt-4 text-sm font-semibold text-primary link">
               Registra il primo ordine →
             </Link>
           )}
@@ -150,17 +150,17 @@ export default async function CustomerOrdersPage(
       ) : (
         [...byDate.entries()].map(([date, dateOrders]) => (
           <div key={date}>
-            <h2 className={`font-semibold text-sm uppercase tracking-wide mb-3 capitalize ${date === today ? 'text-primary' : 'text-ink-muted'}`}>
+            <h2 className={`font-bold text-sm mb-3 first-letter:uppercase ${date === today ? 'text-ink' : 'text-ink-muted'}`}>
               {date === today ? '★ Oggi — ' : ''}{fmtDate(date)}
               <span className="ml-2 font-normal normal-case">
                 ({dateOrders.reduce((s, o) => s + o.piecesCount, 0)} pezzi)
               </span>
             </h2>
-            <div className="bg-surface-2 rounded-2xl border border-border divide-y divide-divider overflow-hidden">
+            <div className="bg-surface-2 rounded-xl border border-border divide-y divide-divider overflow-hidden">
               {dateOrders.map((o) => (
                 <div key={o.id} className="flex items-center gap-4 px-6 py-3.5">
                   <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-ink truncate">{o.customerName}</p>
+                    <p className="font-semibold text-ink [overflow-wrap:anywhere]">{o.customerName}</p>
                     <p className="text-xs text-ink-muted mt-0.5">
                       {o.piecesCount} {o.piecesCount === 1 ? 'pezzo' : 'pezzi'} · {o.itemsCount} {o.itemsCount === 1 ? 'articolo' : 'articoli'}
                       {o.pickupTime && ` · ritiro ${o.pickupTime.slice(0, 5)}`}

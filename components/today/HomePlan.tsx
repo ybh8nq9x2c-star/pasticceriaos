@@ -108,7 +108,7 @@ export function HomePlan({ plan, read, canWrite, today, className }: {
 
       <div className="flex flex-wrap items-center justify-between gap-x-4">
         {/* Link esteso: tutta la scheda apre il piano, con un solo punto di tabulazione. */}
-        <Link href={`/production/${plan.id}`} data-testid="home-plan-open" className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-primary after:absolute after:inset-0 after:rounded-xl hover:underline">
+        <Link href={`/production/${plan.id}`} data-testid="home-plan-open" className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-primary after:absolute after:inset-0 after:rounded-xl link">
           Apri il piano <ChevronRight size={18} aria-hidden="true" />
         </Link>
         <SourceStamp source={source} section="piano" />

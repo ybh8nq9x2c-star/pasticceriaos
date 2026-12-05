@@ -23,7 +23,7 @@ export function ReceiveIntoInventory({
 
   if (linkedPurchaseOrderId) {
     return (
-      <div className="bg-success-light rounded-2xl border border-success-soft p-4 sm:p-5">
+      <div className="bg-success-light rounded-xl border border-success-soft p-4 sm:p-5">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-full bg-success-light flex items-center justify-center shrink-0">
             <span className="text-success-strong font-bold">✓</span>
@@ -46,7 +46,7 @@ export function ReceiveIntoInventory({
   }
 
   return (
-    <div className="bg-surface-2 rounded-2xl border border-border p-4 sm:p-5">
+    <div className="bg-surface-2 rounded-xl border border-border p-4 sm:p-5">
       <h2 className="font-semibold mb-1">Ricezione merce</h2>
       <p className="text-xs text-ink-muted mb-3">
         L'ordine è stato consegnato. Registra il carico: crea i movimenti di
@@ -61,9 +61,9 @@ export function ReceiveIntoInventory({
         <input type="hidden" name="orderId" value={orderId} />
         <SubmitButton
           pendingLabel="Registrazione…"
-          className="w-full py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
         >
-          📦 Registra carico a magazzino
+          Registra carico a magazzino
         </SubmitButton>
       </form>
     </div>

@@ -95,7 +95,7 @@ export function OrderReceiveSheet({
         <form action={openReceiptForOrderAction.bind(null, order.id)}>
           <button
             type="submit"
-            className="flex w-full items-center justify-center min-h-[44px] text-sm font-semibold text-primary hover:underline"
+            className="flex w-full items-center justify-center min-h-[44px] text-sm font-semibold text-primary link"
           >
             Quantità diverse? Ricevi riga per riga →
           </button>

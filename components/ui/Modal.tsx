@@ -1,6 +1,7 @@
 // =============================================================================
 // <Modal> — dialog centrato (≥640px) / full bottom sheet (mobile).
-// Esc per chiudere, click sull'overlay, scroll-lock, ruolo dialog.
+// Esc per chiudere, click sull'overlay, scroll-lock, ruolo dialog; Tab resta dentro e alla chiusura
+// il fuoco torna al comando che l'ha aperto (useDialogFocus).
 // =============================================================================
 
 'use client';
@@ -8,6 +9,7 @@
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useDialogFocus } from './useDialogFocus';
 
 export function Modal({
   open,
@@ -25,6 +27,9 @@ export function Modal({
   size?: 'sm' | 'md' | 'lg';
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // Prima dell'effetto che mette il fuoco nel pannello: deve ricordare chi aveva il fuoco all'apertura.
+  useDialogFocus(dialogRef, open);
 
   useEffect(() => {
     if (!open) return;
@@ -48,6 +53,7 @@ export function Modal({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center"
       role="dialog"
       aria-modal="true"
@@ -66,20 +72,20 @@ export function Modal({
           // mobile: bottom sheet full-width
           'rounded-t-xl max-h-[88dvh] motion-safe:[animation:bk-sheet-in_200ms_cubic-bezier(0.16,1,0.3,1)_both]',
           // desktop: dialog centrato
-          'sm:rounded-lg sm:max-h-[80vh] sm:motion-safe:[animation:bk-modal-in_160ms_cubic-bezier(0.16,1,0.3,1)_both]',
+          'sm:rounded-xl sm:max-h-[80vh] sm:motion-safe:[animation:bk-modal-in_160ms_cubic-bezier(0.16,1,0.3,1)_both]',
           widths[size],
           'flex flex-col',
         )}
       >
         <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-divider shrink-0">
-          <h2 className="text-md font-semibold text-ink">{title}</h2>
+          <h2 className="min-w-0 text-lg font-bold text-ink [overflow-wrap:anywhere]">{title}</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Chiudi finestra"
-            className="-m-1.5 p-1.5 rounded-md text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors"
+            className="-my-2 -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors"
           >
-            <X size={16} aria-hidden="true" />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
         <div className="px-5 py-4 overflow-y-auto">{children}</div>

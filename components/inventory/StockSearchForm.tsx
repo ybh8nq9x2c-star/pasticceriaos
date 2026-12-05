@@ -42,12 +42,12 @@ export function StockSearchForm({
             maxLength={60}
             required
             placeholder="Quanto ho? Burro, Sacher, lotto…"
-            className="h-11 w-full rounded-xl border border-border bg-surface-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+            className="h-11 w-full rounded-xl border border-border bg-surface-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-muted focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus/30"
           />
         </div>
         <button
           type="submit"
-          className="h-11 shrink-0 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors"
+          className="inline-flex items-center justify-center h-11 shrink-0 rounded-lg border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
         >
           Cerca
         </button>
@@ -55,7 +55,7 @@ export function StockSearchForm({
       {showPickupsLink && (
         <Link
           href="/inventory/ritiri"
-          className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
+          className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
         >
           <CalendarDays className="size-4" aria-hidden="true" /> Ritiri per giorno
         </Link>

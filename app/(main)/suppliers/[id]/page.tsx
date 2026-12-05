@@ -37,14 +37,14 @@ export default async function SupplierDetailPage(props: { params: Promise<{ id: 
           ← Fornitori
         </Link>
         <div className="flex items-center justify-between gap-3 mt-3">
-          <h1 className="text-3xl font-bold text-ink">{supplier.name}</h1>
+          <h1 className="min-w-0 text-3xl font-bold text-ink [overflow-wrap:anywhere]">{supplier.name}</h1>
           {supplier.isActive && <Badge variant="success">Attivo</Badge>}
         </div>
       </div>
 
       {/* Hero canale: stato connessione onesto + azione coerente. */}
       <div
-        className={`mb-6 rounded-2xl border p-5 ${
+        className={`mb-6 rounded-xl border p-5 ${
           isConnected ? 'border-primary-soft bg-primary-light/60' : 'border-border bg-surface-2'
         }`}
       >
@@ -60,7 +60,7 @@ export default async function SupplierDetailPage(props: { params: Promise<{ id: 
           {isConnected && (
             <Link
               href={`/marketplace/orders/new?connection=${supplier.connectionId}`}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors"
+              className="min-h-[44px] inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors"
             >
               Ordina internamente <ArrowRight size={16} aria-hidden="true" />
             </Link>
@@ -73,10 +73,10 @@ export default async function SupplierDetailPage(props: { params: Promise<{ id: 
         <PortalLinkPanel supplierId={supplier.id} />
         <Link
           href={`/suppliers/${supplier.id}/price-list`}
-          className="bg-surface-2 rounded-2xl border border-border p-5 hover:border-primary-soft transition-colors flex flex-col justify-between"
+          className="bg-surface-2 rounded-xl border border-border p-5 hover:border-primary-soft transition-colors flex flex-col justify-between"
         >
           <div>
-            <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-2">
+            <h2 className="text-xs font-semibold text-ink-muted mb-2">
               Listino prezzi
             </h2>
             <p className="text-xs text-ink-muted">

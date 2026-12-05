@@ -50,7 +50,7 @@ function SubmitButton({ disabled }: { disabled: boolean }) {
       type="submit"
       disabled={disabled || pending}
       data-testid="produced-submit"
-      className="w-full py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 inline-flex items-center justify-center gap-2 transition-colors"
+      className="min-h-[44px] w-full py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 inline-flex items-center justify-center gap-2 transition-colors"
     >
       <ArrowDownToLine size={16} aria-hidden="true" />
       {pending ? 'Registrazione…' : 'Registra produzione e aggiorna magazzino'}
@@ -81,7 +81,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
 
   return (
     <section id="registra" aria-labelledby="produced-title" data-testid="produced-section"
-      className="scroll-mt-20 space-y-4 rounded-2xl border border-primary-soft bg-surface-2 p-5">
+      className="scroll-mt-20 space-y-4 rounded-xl border border-primary-soft bg-surface-2 p-5">
       <div>
         <h2 id="produced-title" className="text-lg font-semibold text-ink">Hai già sfornato? Registra la produzione</h2>
         <p className="mt-1 text-sm text-ink-muted">
@@ -97,7 +97,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
           onChange={(e) => {
             if (e.target.value) router.push(producedHref(e.target.value), { scroll: false });
           }}
-          className="w-full rounded-xl border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+          className="min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
         >
           <option value="">— Scegli una ricetta —</option>
           {recipes.map((r) => (
@@ -124,7 +124,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
                 inputMode="numeric"
                 value={batches}
                 onChange={(e) => setBatches(e.target.value)}
-                className="h-12 w-32 rounded-xl border border-border px-3 text-sm text-center font-mono bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                className="h-12 w-32 rounded-xl border border-border px-3 text-sm text-center font-mono bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
               />
               <p className="mt-1 text-xs text-ink-muted">
                 1 infornata = {selected.outputPerBatch} pezzi · previsti <strong data-testid="produced-expected">{expected}</strong>
@@ -141,7 +141,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
                 onChange={(e) => setObtained(e.target.value)}
                 aria-invalid={obtainedInvalid || undefined}
                 data-testid="produced-obtained"
-                className="h-12 w-32 rounded-xl border border-border px-3 text-sm text-center font-mono bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                className="h-12 w-32 rounded-xl border border-border px-3 text-sm text-center font-mono bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
               />
               <p className="mt-1 text-xs text-ink-muted">Vuoto = {expected} pezzi a banco.</p>
             </div>
@@ -159,7 +159,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
 
           {/* Anteprima sola lettura di ciò che verrà scalato */}
           <div className="rounded-xl border border-divider overflow-hidden">
-            <div className="px-3 py-2 bg-bg border-b border-divider text-xs font-semibold uppercase tracking-wide text-ink-muted">
+            <div className="px-3 py-2 bg-bg border-b border-divider text-xs font-semibold text-ink-muted">
               Scende dal magazzino (calcolo da ricetta × infornate)
             </div>
             {selected.ingredients.length === 0 ? (

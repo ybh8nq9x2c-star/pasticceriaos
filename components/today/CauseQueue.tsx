@@ -12,6 +12,9 @@ import { SourceStamp } from '@/components/ui/SourceStamp';
 import { queueTotals, type CauseGroup } from '@/modules/activity/decision-queue';
 import type { SectionSource } from '@/lib/source-status';
 
+const fixPrimary = 'inline-flex min-h-[44px] items-center rounded-lg bg-primary px-4 py-2 font-semibold text-primary-fg hover:bg-primary-hover';
+const fixSecondary = 'inline-flex min-h-[44px] items-center rounded-lg border border-border bg-surface-2 px-4 py-2 font-semibold text-ink hover:border-[color:var(--color-primary-soft)] hover:bg-surface-offset';
+
 export function CauseQueue({ groups, source, canWrite }: { groups: CauseGroup[]; source: SectionSource; canWrite: boolean }) {
   const totals = queueTotals(groups);
   return (
@@ -25,14 +28,15 @@ export function CauseQueue({ groups, source, canWrite }: { groups: CauseGroup[];
       )}
       {groups.length > 0 && (
         <ol className="divide-y divide-divider">
-          {groups.map((g) => (
+          {groups.map((g, index) => (
             <li key={g.id} data-testid="cause-group" data-kind={g.kind} data-count={g.count} className="space-y-2 py-4 first:pt-0 last:pb-0">
               <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                 <div className="min-w-0 grow basis-56">
                   <p className="break-words font-semibold">{g.title}</p>
                   <p className="f0b-label text-ink-muted">{g.why}</p>
                 </div>
-                <Link href={g.fix.href} data-testid="cause-fix" className="inline-flex min-h-[44px] items-center rounded-lg bg-primary px-4 py-2 font-semibold text-primary-fg hover:bg-primary-hover">
+                {/* Al massimo un pieno per schermata: la prima causa; le altre contornate (DESIGN_SYSTEM §4). */}
+                <Link href={g.fix.href} data-testid="cause-fix" className={index === 0 ? fixPrimary : fixSecondary}>
                   {canWrite ? g.fix.label : 'Apri'}
                 </Link>
               </div>
@@ -45,7 +49,7 @@ export function CauseQueue({ groups, source, canWrite }: { groups: CauseGroup[];
                 {g.items.map((item, i) => (
                   <li key={i} className="break-words tabular-nums">
                     {item.href
-                      ? <Link href={item.href} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline sm:min-h-0">{item.label}</Link>
+                      ? <Link href={item.href} className="inline-flex min-h-[44px] items-center font-semibold text-primary link fine:sm:min-h-0">{item.label}</Link>
                       : item.label}
                   </li>
                 ))}

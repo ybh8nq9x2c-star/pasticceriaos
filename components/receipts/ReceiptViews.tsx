@@ -108,7 +108,7 @@ export async function ReceiptsIndexView({
               href={`${base}?tab=${t.key}${searchParams.supplier ? `&supplier=${searchParams.supplier}` : ''}`}
               aria-current={t.key === tab.key ? 'page' : undefined}
               className={cn(
-                'whitespace-nowrap rounded-full px-3 min-h-[36px] inline-flex items-center text-sm border transition-colors',
+                'whitespace-nowrap rounded-full px-3 min-h-[36px] coarse:min-h-[44px] inline-flex items-center text-sm border transition-colors',
                 t.key === tab.key
                   ? 'bg-primary-light text-primary border-primary-soft font-medium'
                   : 'border-border text-ink-muted hover:bg-surface-offset',
@@ -118,14 +118,14 @@ export async function ReceiptsIndexView({
             </Link>
           ))}
         </nav>
-        <form method="get" className="flex items-center gap-2 ml-auto">
+        <form method="get" className="flex min-w-0 max-w-full items-center gap-2 ml-auto">
           <input type="hidden" name="tab" value={tab.key} />
           <label htmlFor="receipt-supplier" className="sr-only">Filtra per fornitore</label>
           <select
             id="receipt-supplier"
             name="supplier"
             defaultValue={searchParams.supplier ?? ''}
-            className="rounded-md border border-border bg-surface-2 px-2.5 min-h-[36px] text-sm text-ink"
+            className="min-w-0 max-w-full rounded-md border border-border bg-surface-2 px-2.5 min-h-[36px] coarse:min-h-[44px] text-sm text-ink"
           >
             <option value="">Tutti i fornitori</option>
             {suppliers.map((s) => (
@@ -134,7 +134,7 @@ export async function ReceiptsIndexView({
           </select>
           <button
             type="submit"
-            className="rounded-md border border-border px-3 min-h-[36px] text-sm text-ink-muted hover:bg-surface-offset"
+            className="rounded-md border border-border px-3 min-h-[36px] coarse:min-h-[44px] text-sm text-ink-muted hover:bg-surface-offset"
           >
             Filtra
           </button>
@@ -164,10 +164,11 @@ export async function ReceiptsIndexView({
                 className="flex items-center gap-3 rounded-lg border border-border bg-surface-2 px-4 py-3 shadow-sm hover:border-primary-soft hover:shadow-md transition-all"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-ink truncate">
+                  {/* A capo, non troncati: con il testo a 14 px la riga dei dettagli non sta in 375 px. */}
+                  <p className="text-sm font-medium text-ink [overflow-wrap:anywhere]">
                     {r.supplierName ?? 'Fornitore non specificato'}
                   </p>
-                  <p className="text-xs text-ink-muted truncate">
+                  <p className="text-xs text-ink-muted [overflow-wrap:anywhere]">
                     {[
                       r.ddtNumber ? `DDT ${r.ddtNumber}` : null,
                       r.ddtDate ? formatDateShort(r.ddtDate) : formatDateShort(r.createdAt),
@@ -224,7 +225,7 @@ export async function ReceiptNewView({
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto">
       <div className="mb-4">
-        <Link href={base} className="text-sm text-ink-muted hover:text-ink transition-colors">
+        <Link href={base} className="inline-flex items-center text-sm text-ink-muted transition-colors hover:text-ink coarse:min-h-[44px]">
           ← Ricevimenti
         </Link>
       </div>
@@ -345,11 +346,12 @@ export async function ReceiptDetailView({
   });
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto lg:max-w-[1440px] lg:grid lg:grid-cols-[240px_minmax(0,1fr)_320px] lg:items-start lg:gap-6">
-      {/* V7 — coda ricevimenti (desktop): gli altri aperti, il corrente evidenziato. */}
-      <aside aria-label="Coda ricevimenti" className="hidden lg:block space-y-2" data-testid="receipt-queue">
+    <div className="f0b-page p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto lg:max-w-[1440px] lg:grid lg:grid-cols-[minmax(0,1fr)_300px] min-[1400px]:grid-cols-[240px_minmax(0,1fr)_320px] lg:items-start lg:gap-6">
+      {/* V7 — coda ricevimenti (desktop largo): gli altri aperti, il corrente evidenziato. Sotto 1400 px
+          la colonna centrale resterebbe ~280 px accanto a sidebar, coda e documento: la coda si nasconde. */}
+      <aside aria-label="Coda ricevimenti" className="hidden min-[1400px]:block space-y-2" data-testid="receipt-queue">
         <Link href={mode === 'bakery' ? '/dashboard' : base} className="text-sm text-ink-muted hover:text-ink">← {mode === 'bakery' ? 'Oggi' : 'Ricevimenti'}</Link>
-        <p className="pt-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Ricevimenti aperti</p>
+        <p className="pt-2 text-xs font-semibold text-ink-muted">Ricevimenti aperti</p>
         <ul className="space-y-1.5">
           {queue.map((q) => (
             <li key={q.id}>
@@ -361,8 +363,8 @@ export async function ReceiptDetailView({
                   q.id === receipt.id ? 'border-primary-soft bg-primary-light' : 'border-border bg-surface-2 hover:bg-surface-offset',
                 )}
               >
-                <span className="block truncate font-semibold text-ink">{q.title.replace(/^Ricevimento · /, '')}</span>
-                <span className="block truncate text-xs text-ink-muted">{q.ownerLabel} · salvato {q.savedLabel}</span>
+                <span className="block font-semibold text-ink [overflow-wrap:anywhere]">{q.title.replace(/^Ricevimento · /, '')}</span>
+                <span className="block text-xs text-ink-muted [overflow-wrap:anywhere]">{q.ownerLabel} · salvato {q.savedLabel}</span>
               </Link>
             </li>
           ))}
@@ -373,7 +375,7 @@ export async function ReceiptDetailView({
 
       <div className="space-y-4 min-w-0">
       <div>
-        <Link href={base} className="text-sm text-ink-muted hover:text-ink transition-colors">
+        <Link href={base} className="inline-flex items-center text-sm text-ink-muted transition-colors hover:text-ink coarse:min-h-[44px]">
           ← Ricevimenti
         </Link>
       </div>
@@ -389,9 +391,11 @@ export async function ReceiptDetailView({
           .filter(Boolean)
           .join(' · ') || undefined}
         actions={
-          <Badge variant={RECEIPT_STATUS_BADGE[receipt.status]}>
-            {RECEIPT_STATUS_LABELS[receipt.status]}
-          </Badge>
+          <span className="self-start">
+            <Badge variant={RECEIPT_STATUS_BADGE[receipt.status]}>
+              {RECEIPT_STATUS_LABELS[receipt.status]}
+            </Badge>
+          </span>
         }
       />
 
@@ -461,7 +465,7 @@ export async function ReceiptDetailView({
         {receipt.purchaseOrderId && mode === 'bakery' && (
           <Link
             href={`/orders/${receipt.purchaseOrderId}`}
-            className="inline-flex items-center min-h-[36px] px-3 rounded-md border border-border text-ink-muted hover:bg-surface-offset"
+            className="inline-flex items-center min-h-[36px] coarse:min-h-[44px] px-3 rounded-md border border-border text-ink-muted hover:bg-surface-offset"
           >
             Ordine collegato →
           </Link>
@@ -469,7 +473,7 @@ export async function ReceiptDetailView({
         {editable && (
           <a
             href="#scanner"
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-md bg-primary-light text-primary text-sm"
+            className="inline-flex items-center gap-1.5 min-h-[36px] coarse:min-h-[44px] px-3 rounded-md bg-primary-light text-primary text-sm"
           >
             <ScanLine size={14} aria-hidden="true" /> Scansiona lotto qui sotto
           </a>
@@ -503,7 +507,7 @@ export async function ReceiptDetailView({
             <span className="font-medium">DDT archiviato</span>
             <span className="text-xs text-ink-muted">{savedLabel(doc.createdAt, nowDate)}</span>
             {mode === 'bakery' && (
-              <Link href={`/documents/${doc.id}`} className="text-sm font-semibold text-primary hover:underline">
+              <Link href={`/documents/${doc.id}`} className="text-sm font-semibold text-primary link">
                 Apri documento →
               </Link>
             )}

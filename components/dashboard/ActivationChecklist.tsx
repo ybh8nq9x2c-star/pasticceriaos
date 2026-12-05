@@ -44,7 +44,7 @@ function writeTrack(orgId: string, track: ActivationTrack | null) {
 }
 
 const choiceClass =
-  'inline-flex items-center min-h-[44px] px-3 rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset';
+  'inline-flex items-center min-h-[44px] px-3 rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset';
 
 export function ActivationChecklist({
   orgId,
@@ -80,7 +80,7 @@ export function ActivationChecklist({
 
   return (
     <details
-      className="group rounded-2xl border border-border bg-surface-2 overflow-hidden"
+      className="group rounded-xl border border-border bg-surface-2 overflow-hidden"
       data-testid="activation-checklist"
       data-track={track}
       open={view.pct < 100}
@@ -134,7 +134,7 @@ function TrackChooser({
 }) {
   return (
     <section
-      className="rounded-2xl border border-border bg-surface-2 overflow-hidden"
+      className="rounded-xl border border-border bg-surface-2 overflow-hidden"
       data-testid="activation-checklist"
       data-track=""
       aria-labelledby="activation-chooser-title"

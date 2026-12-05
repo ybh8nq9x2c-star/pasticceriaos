@@ -48,7 +48,7 @@ const newLine = (): LineRow => ({
 
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 const fieldClass =
-  'w-full rounded-xl border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary';
+  'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus';
 
 // Default leggibile per l'ID scontrino (l'idempotenza è su org+source+id).
 const defaultSaleId = () => {
@@ -229,7 +229,7 @@ export function RecordSaleForm({
           </div>
         )}
 
-        <div className="bg-surface-2 rounded-2xl border border-border p-4 sm:p-6 space-y-5">
+        <div className="bg-surface-2 rounded-xl border border-border p-4 sm:p-6 space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="sale-externalSaleId" className={labelClass}>ID scontrino <span className="text-danger">*</span></label>
@@ -247,13 +247,13 @@ export function RecordSaleForm({
         </div>
 
         {/* Righe vendita */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-6">
+        <div className="bg-surface-2 rounded-xl border border-border p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-bold text-ink">Prodotti venduti <span className="text-danger">*</span></h2>
             <button
               type="button"
               onClick={() => setLines((p) => [...p, newLine()])}
-              className="min-h-[44px] px-3 -my-2 -mr-3 text-xs font-semibold text-primary hover:underline"
+              className="inline-flex min-h-[44px] items-center px-3 -my-2 -mr-3 text-sm font-semibold text-primary link"
             >
               + Aggiungi riga
             </button>
@@ -271,7 +271,7 @@ export function RecordSaleForm({
                     placeholder="Nome/codice prodotto — es. Cannoncino"
                     value={line.externalProductRef}
                     onChange={(e) => update(line.key, 'externalProductRef', e.target.value)}
-                    className="flex-1 min-w-0 h-11 rounded-lg border border-border px-3 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                    className="flex-1 min-w-0 h-11 rounded-lg border border-border px-3 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   />
                   {lines.length > 1 && (
                     <button
@@ -291,20 +291,20 @@ export function RecordSaleForm({
                     aria-label="Quantità"
                     value={line.quantity}
                     onChange={(e) => update(line.key, 'quantity', e.target.value)}
-                    className="w-24 h-11 rounded-lg border border-border px-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                    className="w-24 h-11 rounded-lg border border-border px-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   />
                   <input
                     type="number" step="0.01" min="0" inputMode="decimal" placeholder="€ unitario"
                     aria-label="Prezzo unitario"
                     value={line.unitPrice}
                     onChange={(e) => update(line.key, 'unitPrice', e.target.value)}
-                    className="flex-1 min-w-0 h-11 rounded-lg border border-border px-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                    className="flex-1 min-w-0 h-11 rounded-lg border border-border px-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   />
                 </div>
                 <select
                   value={line.recipeId}
                   onChange={(e) => update(line.key, 'recipeId', e.target.value)}
-                  className="w-full h-11 rounded-lg border border-border px-2 text-sm bg-surface-2 text-ink-muted focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                  className="w-full h-11 rounded-lg border border-border px-2 text-sm bg-surface-2 text-ink-muted focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 >
                   <option value="">Ricetta: auto (per nome/collegamento)…</option>
                   {recipes.map((r) => (
@@ -330,12 +330,12 @@ export function RecordSaleForm({
         {/* CTA sempre visibile su mobile (sopra la tab bar), statica su desktop */}
         <StickyActionBar>
           <div className="flex gap-3">
-            <Link href="/analytics#vendite" className="flex-1 h-12 flex items-center justify-center rounded-xl border border-border text-sm font-semibold text-ink bg-surface-2 hover:bg-surface-offset">
+            <Link href="/analytics#vendite" className="flex-1 h-12 flex items-center justify-center rounded-lg border border-border text-sm font-semibold text-ink bg-surface-2 hover:bg-surface-offset">
               Annulla
             </Link>
             <SubmitButton
               pendingLabel="Registrazione…"
-              className="flex-[2] h-12 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+              className="inline-flex items-center justify-center flex-[2] h-12 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
             >
               Registra vendita
             </SubmitButton>

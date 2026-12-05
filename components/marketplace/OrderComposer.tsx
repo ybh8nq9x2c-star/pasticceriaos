@@ -120,9 +120,9 @@ export function OrderComposer({
       </ul>
 
       {/* Tablet/desktop: table */}
-      <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
+      <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-hidden">
         <table className="w-full text-sm">
-          <thead className="bg-bg text-ink-muted text-xs uppercase">
+          <thead className="bg-bg text-ink-muted text-xs">
             <tr><th className="text-left px-4 py-3">Prodotto</th><th className="text-right px-4 py-3">€/u</th><th className="text-right px-4 py-3 w-32">Quantità</th></tr>
           </thead>
           <tbody>
@@ -152,10 +152,10 @@ export function OrderComposer({
       {/* Action bar: sticky just above the mobile tab bar, static on desktop */}
       <div
         className="sticky lg:static z-30 -mx-4 sm:-mx-6 lg:mx-0 px-4 sm:px-6 lg:px-0 py-3 bg-glass backdrop-blur border-t border-border lg:border-0 lg:bg-transparent flex items-center justify-between gap-3"
-        style={{ bottom: 'calc(56px + env(safe-area-inset-bottom))' }}
+        style={{ bottom: 'calc(var(--tabbar-h, 56px) + env(safe-area-inset-bottom))' }}
       >
         <span className="text-sm shrink-0">Totale: <strong className="font-mono">{total.toFixed(2)} €</strong></span>
-        <button type="submit" className="flex-1 sm:flex-none px-5 py-3 rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover min-h-[48px]">
+        <button type="submit" className="inline-flex items-center justify-center flex-1 sm:flex-none px-5 py-3 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover min-h-[48px]">
           Invia ordine
         </button>
       </div>

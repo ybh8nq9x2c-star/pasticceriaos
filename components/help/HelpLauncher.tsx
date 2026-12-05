@@ -42,7 +42,7 @@ export function HelpLauncher({ className }: { className?: string }) {
         aria-haspopup="dialog"
         className={
           className ??
-          'inline-flex items-center justify-center w-10 h-10 rounded-md text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors'
+          'inline-flex items-center justify-center w-10 h-10 coarse:w-11 coarse:h-11 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors'
         }
       >
         <HelpCircle size={20} aria-hidden="true" />
@@ -60,7 +60,7 @@ export function HelpLauncher({ className }: { className?: string }) {
           <div
             className="absolute inset-x-0 bottom-0 sm:inset-0 sm:m-auto sm:h-fit sm:max-w-lg
                        flex flex-col max-h-[88dvh] sm:max-h-[85vh]
-                       rounded-t-2xl sm:rounded-2xl bg-surface border-t sm:border border-border shadow-lg pb-safe"
+                       rounded-t-2xl sm:rounded-xl bg-surface border-t sm:border border-border shadow-lg pb-safe"
             style={{ animation: 'bk-sheet-in 220ms cubic-bezier(0.16,1,0.3,1) both' }}
           >
             <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-2 border-b border-divider shrink-0">
@@ -94,7 +94,7 @@ export function HelpLauncher({ className }: { className?: string }) {
             <div className="px-4 py-3 border-t border-divider shrink-0">
               <Link
                 href={article ? `/help/${slugForArticle(article.id)}` : '/help'}
-                className="flex items-center justify-center gap-2 min-h-[44px] rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
+                className="flex items-center justify-center gap-2 min-h-[44px] rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
               >
                 <BookOpen size={16} aria-hidden="true" />
                 {article ? 'Apri la guida completa' : 'Vai alla guida'}

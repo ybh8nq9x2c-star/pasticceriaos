@@ -11,6 +11,9 @@ import { SourceStamp } from '@/components/ui/SourceStamp';
 /** Sulla home: poche attività, le più urgenti. Il resto è a un tocco, nella coda. */
 const HOME_TASKS = 3;
 
+const taskPrimary = 'inline-flex min-h-[44px] items-center rounded-lg bg-primary px-4 py-2 font-semibold text-primary-fg hover:bg-primary-hover';
+const taskSecondary = 'inline-flex min-h-[44px] items-center rounded-lg border border-border bg-surface-2 px-4 py-2 font-semibold text-ink hover:border-[color:var(--color-primary-soft)] hover:bg-surface-offset';
+
 export function TodayFocusBlock({ focus, orgId, userId, queue = false, className, coveredByQueue = [] }: {
   focus: TodayFocus;
   orgId: string;
@@ -46,16 +49,18 @@ export function TodayFocusBlock({ focus, orgId, userId, queue = false, className
       <h2 id="focus-title" className="text-xl font-bold">{queue ? 'Cose da fare oggi' : 'Cosa devo fare adesso?'}</h2>
       {tasks.length > 0 && (
         <ol className="divide-y divide-divider">
-          {tasks.map((task) => (
+          {tasks.map((task, index) => (
             <li key={task.kind} data-testid="home-task" data-kind={task.kind} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
               <div className="min-w-0 grow basis-56">
-                <p className={task.verify ? 'f0b-label font-bold text-warning-strong' : 'f0b-label font-bold text-primary'}>
+                <p className={task.verify ? 'f0b-label font-bold text-warning-strong' : 'f0b-label font-bold text-todo'}>
                   {task.verify ? FACT_LABELS.to_verify : 'Da fare'}
                 </p>
                 <p className="hidden break-words font-semibold sm:block">{task.text}</p>
                 {task.why && <p className="f0b-label hidden text-ink-muted sm:block">{task.why}</p>}
               </div>
-              <Link href={task.href} className="inline-flex min-h-[44px] items-center rounded-lg bg-primary px-4 py-2 font-semibold text-primary-fg hover:bg-primary-hover">{task.label}</Link>
+              {/* Redesign D2: al massimo un pulsante pieno per schermata. Nella home i compiti sono contornati
+                  (il pieno è del blocco «piano fermo» o di «Prepara il piano»); nella coda è pieno il primo. */}
+              <Link href={task.href} className={queue && index === 0 ? taskPrimary : taskSecondary}>{task.label}</Link>
               {/* Sul telefono l'azione (che nomina già la cosa) viene prima dei dettagli: resta nel primo schermo. */}
               <div className="basis-full sm:hidden">
                 <p className="break-words font-semibold">{task.text}</p>
@@ -77,7 +82,7 @@ export function TodayFocusBlock({ focus, orgId, userId, queue = false, className
         <p className="text-ink-muted">Nient’altro in coda: prima va risolto ciò che ferma il piano.</p>
       )}
       {!queue && more > 0 && (
-        <Link href={TODAY_QUEUE} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
+        <Link href={TODAY_QUEUE} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
           {more === 1 ? 'e 1 altra cosa' : `e ${more} altre cose`}
         </Link>
       )}

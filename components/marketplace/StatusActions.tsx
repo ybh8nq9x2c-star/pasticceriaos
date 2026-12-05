@@ -40,7 +40,7 @@ export function StatusActions({
             className={
               to === 'cancelled'
                 ? 'w-full sm:w-auto px-4 py-3 min-h-[48px] rounded-xl border border-danger-soft text-danger text-sm font-semibold hover:bg-danger-light'
-                : 'w-full sm:w-auto px-4 py-3 min-h-[48px] rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover'
+                : 'inline-flex items-center justify-center w-full sm:w-auto px-4 py-3 min-h-[48px] rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover'
             }
           >
             {ORDER_ACTION_LABELS[to]}

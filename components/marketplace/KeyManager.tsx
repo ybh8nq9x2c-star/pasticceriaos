@@ -19,12 +19,12 @@ export function KeyManager({ keys }: { keys: ConnectionKeyView[] }) {
 
   return (
     <div className="space-y-6">
-      <form action={genAction} className="bg-surface-2 rounded-2xl border border-border p-5 space-y-3">
+      <form action={genAction} className="bg-surface-2 rounded-xl border border-border p-5 space-y-3">
         <h2 className="font-semibold">Genera una nuova chiave</h2>
         <div className="flex flex-col sm:flex-row gap-2">
           <input name="label" placeholder="Etichetta (es. Bar Centrale)"
             className="flex-1 rounded-xl border border-border px-3 py-2.5 text-base sm:text-sm min-h-[44px]" />
-          <button type="submit" className="px-4 py-2.5 rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover min-h-[44px]">
+          <button type="submit" className="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover min-h-[44px]">
             Genera
           </button>
         </div>
@@ -39,9 +39,9 @@ export function KeyManager({ keys }: { keys: ConnectionKeyView[] }) {
 
       {/* Mobile: card stack */}
       <ul className="md:hidden space-y-3">
-        {keys.length === 0 && <li className="bg-surface-2 rounded-2xl border border-border p-6 text-center text-ink-muted">Nessuna chiave generata.</li>}
+        {keys.length === 0 && <li className="bg-surface-2 rounded-xl border border-border p-6 text-center text-ink-muted">Nessuna chiave generata.</li>}
         {keys.map((k) => (
-          <li key={k.id} className="bg-surface-2 rounded-2xl border border-border p-4 flex items-center justify-between gap-3">
+          <li key={k.id} className="bg-surface-2 rounded-xl border border-border p-4 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="font-mono font-semibold truncate">{k.keyPrefix}…</p>
               <p className="text-xs text-ink-muted truncate">{k.label ?? '—'}</p>
@@ -53,7 +53,7 @@ export function KeyManager({ keys }: { keys: ConnectionKeyView[] }) {
               {k.isActive && (
                 <form action={revAction} className="mt-2">
                   <input type="hidden" name="keyId" value={k.id} />
-                  <button type="submit" className="text-danger text-xs font-semibold hover:underline min-h-[36px]">Revoca</button>
+                  <button type="submit" className="text-danger text-xs font-semibold hover:underline min-h-[36px] coarse:min-h-[44px]">Revoca</button>
                 </form>
               )}
             </div>
@@ -62,9 +62,9 @@ export function KeyManager({ keys }: { keys: ConnectionKeyView[] }) {
       </ul>
 
       {/* Tablet/desktop: table */}
-      <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
+      <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-hidden">
         <table className="w-full text-sm">
-          <thead className="bg-bg text-ink-muted text-xs uppercase">
+          <thead className="bg-bg text-ink-muted text-xs">
             <tr><th className="text-left px-4 py-3">Prefisso</th><th className="text-left px-4 py-3">Etichetta</th><th className="text-left px-4 py-3">Stato</th><th className="px-4 py-3"></th></tr>
           </thead>
           <tbody>
@@ -73,7 +73,7 @@ export function KeyManager({ keys }: { keys: ConnectionKeyView[] }) {
               <tr key={k.id} className="border-t border-divider">
                 <td className="px-4 py-3 font-mono">{k.keyPrefix}…</td>
                 <td className="px-4 py-3">{k.label ?? '—'}</td>
-                <td className="px-4 py-3">{k.isActive ? <span className="text-green-700">Attiva</span> : <span className="text-ink-muted">Revocata</span>}</td>
+                <td className="px-4 py-3">{k.isActive ? <span className="text-success-strong">Attiva</span> : <span className="text-ink-muted">Revocata</span>}</td>
                 <td className="px-4 py-3 text-right">
                   {k.isActive && (
                     <form action={revAction}>

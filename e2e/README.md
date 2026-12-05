@@ -139,3 +139,32 @@ Tre cose da sapere prima di toccarla:
   `measure before`, poi di nuovo `local.sh app` per tornare all'app corrente.
 - Ogni passaggio fra aree diverse di `(main)` mostra lo scheletro di `app/(main)/loading.tsx` e React lo
   tiene almeno ~300 ms anche se la risposta arriva in 100: è il pavimento di quelle navigazioni, prima e dopo.
+
+## 7. Schermate del redesign (`scripts/e2e/local.sh design before|after`)
+
+Non fa parte della suite. `e2e/design/capture.spec.ts` apre ~40 pagine e stati (dati, vuoto, sola lettura,
+fonte non disponibile simulata revocando una vista a `authenticated`, fornitore, portale, accesso) a
+375/768/1024/1440 px in chiaro e scuro (matrice ridotta per pagina); 375 e 768 con touch. `DESIGN_MATRIX=full`
+porta ogni pagina a tutte e quattro le viewport nei due temi, più 1024 con touch (tablet orizzontale). Scrive le schermate e `report.json` in
+`~/.bakeryos-e2e/design/<before|after>/`. Per ogni schermata il report ha: contrasto < 4,5:1 (con una sonda
+`#B0B0B0` che **deve** risultare presa), testo < 14 px, bersagli < 44 px su touch, elementi oltre il bordo destro e testo che esce dal proprio controllo
+(pulsante, link, etichetta; misurato sui nodi di testo, escluso `.sr-only`).
+`DESIGN_ONLY=oggi,analytics` limita le pagine. Confronto: `node e2e/design/compare.mjs <before>/report.json
+<after>/report.json` (tabella Markdown).
+
+- I controlli girano **prima** della schermata e la schermata **non** usa `fullPage`: in Chromium `fullPage`
+  azzera l'emulazione touch (`pointer: coarse` → `fine`) e le misure dei bersagli mentirebbero. Si allunga
+  il viewport all'altezza della pagina; per questo la sidebar sticky (`h-screen`) può sembrare più corta
+  della pagina nelle schermate desktop: è un effetto della cattura.
+- Il «prima» si ricattura come per le misure (§6): `E2E_APP_PREBUILD` con uno script che riporta la copia
+  al commit di base, sullo stesso stato del DB del «dopo».
+- **Verifiche mirate** (`e2e/design/checks.spec.ts`, solo con `DESIGN_CHECKS=1`, così `design after` da solo
+  resta la matrice): `DESIGN_CHECKS=1 bash scripts/e2e/local.sh design after checks.spec.ts -g "C2|R1"`.
+  Tastiera, menu e dialoghi, movimento ridotto, ricevimento e chiusura banco, area delle caselle, stati
+  (caricamento, parziale, testo lungo, errore e recupero, invito, portale), pulsanti pieni, riproduzioni di
+  H4h e T8, richieste della home. Modificano il DB locale (revoke/grant, nomi, chiusura del banco, un account
+  d'invito) e ripristinano nel `finally`; i risultati in `<modo>/checks/checks.json`.
+- **Zoom reale del browser** (`e2e/design/zoom.cjs`, fuori dal runner, che inietta `deviceScaleFactor`):
+  `cd e2e && NODE_PATH=$PWD/node_modules node design/zoom.cjs <storageState.json> <uscita>`. Zoom 200 % e
+  caratteri 32 px da preferenze del profilo Chromium, con un profilo di controllo senza preferenze: senza il
+  controllo, `innerWidth` 720 e DPR 2 non provano che lo zoom sia stato applicato.

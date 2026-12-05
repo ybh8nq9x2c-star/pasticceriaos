@@ -75,10 +75,10 @@ export function QuickSale({ products, canWrite, compact = false }: { products: Q
       {products.length === 0 && compact ? (
         <p className="text-ink-muted">Nessun prodotto a banco registrato oggi.</p>
       ) : products.length === 0 ? (
-        <p className="rounded-2xl border border-border bg-surface-2 p-4 text-sm text-ink-muted">
+        <p className="rounded-xl border border-border bg-surface-2 p-4 text-sm text-ink-muted">
           Nessun prodotto a banco registrato oggi. Registra la produzione (piano o{' '}
-          <Link href={producedHref()} className="font-semibold text-primary hover:underline">produzione fatta</Link>) o usa la{' '}
-          <Link href="/sales/new" className="font-semibold text-primary hover:underline">vendita manuale</Link>.
+          <Link href={producedHref()} className="font-semibold text-primary link">produzione fatta</Link>) o usa la{' '}
+          <Link href="/sales/new" className="font-semibold text-primary link">vendita manuale</Link>.
         </p>
       ) : (
       <>
@@ -146,7 +146,7 @@ export function QuickSale({ products, canWrite, compact = false }: { products: Q
         })}
       </ul>
 
-      <div className="flex flex-col gap-2 rounded-2xl border border-border bg-surface-2 p-3 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface-2 p-3 sm:flex-row sm:items-center">
         <p className="flex-1 text-sm text-ink" aria-live="polite">
           {pieces > 0
             ? <>{lines.length} prodott{lines.length === 1 ? 'o' : 'i'} · <span className={compact ? 'font-mono text-3xl tnum' : undefined}>{pieces}</span> pz da registrare come venduti</>

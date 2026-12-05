@@ -40,7 +40,7 @@ export default async function BancoPage() {
 
   return (
     <div className="f0b-page mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
-      <header className="cream-heading rounded-xl p-5">
+      <header>
         <h1 className="text-3xl font-bold">Banco</h1>
       </header>
 
@@ -50,7 +50,7 @@ export default async function BancoPage() {
         <SourceStamp source={counterSource} section="vendita-rapida" retryHref={canWrite ? undefined : '/banco'} />
         {reads.banco.ok && <QuickSale products={products} canWrite={canWrite} compact />}
         {canWrite && (
-          <Link href="/sales/new" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
+          <Link href="/sales/new" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
             Vendita manuale
           </Link>
         )}
@@ -73,7 +73,7 @@ export default async function BancoPage() {
         )}
         <p className="text-sm text-ink-muted">Ogni vendita nasce dallo scontrino battuto in cassa: qui non se ne inserisce una seconda.</p>
         <SourceStamp source={sectionSource([reads.regime, reads.cassa])} section="vendite-cassa" retryHref="/banco" />
-        <Link href={`/analytics?periodo=7g&giorno=${romeToday()}#giorno`} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
+        <Link href={`/analytics?periodo=7g&giorno=${romeToday()}#giorno`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
           Apri gli scontrini di oggi
         </Link>
       </section>
@@ -96,7 +96,7 @@ export default async function BancoPage() {
         )}
         <SourceStamp source={sectionSource([reads.ritiri])} retryHref="/banco" section="ritiri" />
         {reads.ritiri.ok && (
-          <Link href={pickups.length ? '/customers' : '/inventory/ritiri'} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
+          <Link href={pickups.length ? '/customers' : '/inventory/ritiri'} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
             {pickups.length ? 'Apri i ritiri' : 'Vedi altri giorni'}
           </Link>
         )}

@@ -27,6 +27,8 @@ export function SupplierChannelBadge({
     <span
       className={cn(
         'inline-flex items-center gap-1.5 rounded-full font-semibold whitespace-nowrap',
+        // residuo 3: col testo molto grande va a capo invece di uscire dalla scheda
+        'bigtext:whitespace-normal bigtext:max-w-full bigtext:[overflow-wrap:anywhere]',
         size === 'sm' ? 'px-2.5 py-0.5 text-xs' : 'px-3 py-1 text-sm',
         isBakeryos ? 'bg-primary-light text-primary' : 'bg-neutral-light text-ink-muted',
         className,

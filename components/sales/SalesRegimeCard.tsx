@@ -20,7 +20,7 @@ export function SalesRegimeCard({ regime, since, posVerified, isOwner }: { regim
 
   return (
     <section id="regime" aria-labelledby="sales-regime-title" data-testid="sales-regime-card" data-regime={regime}
-      className="scroll-mt-20 space-y-3 rounded-2xl border border-border bg-surface-2 p-4 sm:p-5">
+      className="scroll-mt-20 space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
       <h2 id="sales-regime-title" className="text-base font-bold text-ink">Regime delle vendite</h2>
       <p className="text-sm text-ink" data-testid="sales-regime-current">
         {regime === 'pos'
@@ -40,7 +40,7 @@ export function SalesRegimeCard({ regime, since, posVerified, isOwner }: { regim
         </p>
       ) : !asking ? (
         <button type="button" onClick={() => setAsking(true)} data-testid="sales-regime-change"
-          className="min-h-[44px] rounded-xl border border-border px-4 text-sm font-semibold text-ink hover:bg-surface-offset">
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg border border-border px-4 text-sm font-semibold text-ink hover:bg-surface-offset">
           {target === 'pos' ? 'Passa al regime POS' : 'Torna al regime manuale'}
         </button>
       ) : (
@@ -53,11 +53,11 @@ export function SalesRegimeCard({ regime, since, posVerified, isOwner }: { regim
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="submit" disabled={pending} data-testid="sales-regime-confirm"
-              className="min-h-[44px] rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60">
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60">
               {pending ? 'Un momento…' : target === 'pos' ? 'Conferma: solo scontrini della cassa' : 'Conferma: vendite a mano'}
             </button>
             <button type="button" onClick={() => setAsking(false)} disabled={pending}
-              className="min-h-[44px] rounded-xl border border-border px-4 text-sm font-semibold text-ink hover:bg-surface-offset">
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg border border-border px-4 text-sm font-semibold text-ink hover:bg-surface-offset">
               Annulla
             </button>
           </div>

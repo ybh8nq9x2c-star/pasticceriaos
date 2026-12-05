@@ -30,7 +30,7 @@ export function PreflightExceptions({ result }: { result: PreflightResult }) {
               <li key={`u${i}`}>
                 <strong>{e.recipeName} · {e.ingredientName}</strong> {formatQuantity(e.quantity)} {e.recipeUnit}: unità non
                 convertibile (magazzino in {e.stockUnit}). <strong>Non verrà scaricata</strong>.{' '}
-                <Link href={`/recipes/${e.recipeId}/edit`} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
+                <Link href={`/recipes/${e.recipeId}/edit`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
                   Correggi ricetta →
                 </Link>
               </li>
@@ -41,7 +41,7 @@ export function PreflightExceptions({ result }: { result: PreflightResult }) {
               <li key={`r${i}`}>
                 <strong>{e.recipeName}</strong>: un ingrediente ({formatQuantity(e.quantity)} {e.recipeUnit}) non è leggibile in
                 questa organizzazione e non verrà scaricato.{' '}
-                <Link href={`/recipes/${e.recipeId}/edit`} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
+                <Link href={`/recipes/${e.recipeId}/edit`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
                   Correggi ricetta →
                 </Link>
               </li>
@@ -77,7 +77,7 @@ export function PreflightSummary({ result }: { result: PreflightResult }) {
       <PreflightExceptions result={result} />
 
       <section aria-label="Consumi previsti">
-        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-ink-muted">
           <PackageMinus size={14} aria-hidden="true" /> Scala dal magazzino · {result.consumption.length} ingredient{result.consumption.length === 1 ? 'e' : 'i'}
         </p>
         {result.consumption.length === 0 ? (
@@ -87,7 +87,7 @@ export function PreflightSummary({ result }: { result: PreflightResult }) {
             {result.consumption.map((c) => (
               <li key={c.ingredientProductId} className="px-3 py-2">
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="min-w-0 truncate font-medium text-ink">{c.ingredientName}</span>
+                  <span className="min-w-0 font-medium text-ink [overflow-wrap:anywhere]">{c.ingredientName}</span>
                   <span className="shrink-0 font-mono tabular-nums text-ink">
                     −{formatQuantity(c.quantity)} {c.unit}
                   </span>
@@ -114,7 +114,7 @@ export function PreflightSummary({ result }: { result: PreflightResult }) {
       </section>
 
       <section aria-label="Prodotti a banco">
-        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-ink-muted">
           <PackagePlus size={14} aria-hidden="true" /> Mette a banco · {formatQuantity(result.totals.pieces)} pz
         </p>
         <ul className="mt-1 text-xs text-ink space-y-0.5">

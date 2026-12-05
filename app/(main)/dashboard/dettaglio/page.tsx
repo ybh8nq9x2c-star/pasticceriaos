@@ -81,10 +81,10 @@ function KpiCard({ label, value, sub, href, accentClass }: {
   label: string; value: string | number; sub?: string; href?: string; accentClass?: string;
 }) {
   const inner = (
-    <div className="relative rounded-2xl border border-border bg-surface-2 px-5 py-4 overflow-hidden transition-all hover:shadow-[0_4px_24px_rgba(26,43,74,0.10)] hover:-translate-y-px">
+    <div className="relative rounded-xl border border-border bg-surface-2 px-5 py-4 overflow-hidden transition-all hover:border-[color:var(--color-primary-soft)]">
       {accentClass && <span className={`absolute top-0 left-0 h-full w-1 rounded-l-2xl ${accentClass}`} />}
-      <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">{label}</p>
-      <p className="text-[28px] font-bold text-ink mt-1 leading-none tnum">{value}</p>
+      <p className="text-xs font-semibold text-ink-muted">{label}</p>
+      <p className="text-3xl font-bold text-ink mt-1 leading-none tnum">{value}</p>
       {sub && <p className="text-xs text-ink-muted mt-1.5">{sub}</p>}
     </div>
   );
@@ -116,7 +116,7 @@ const AGENDA_TONE: Record<AgendaTone, string> = {
 
 function SectionTitle({ children, id }: { children: React.ReactNode; id?: string }) {
   return (
-    <h2 id={id} className="font-semibold text-sm text-ink-muted uppercase tracking-wide mb-3">
+    <h2 id={id} className="font-semibold text-sm text-ink-muted mb-3">
       {children}
     </h2>
   );
@@ -497,7 +497,7 @@ export default async function TodayPage() {
     <div>
       <details className="group lg:hidden">
         <summary className="flex items-center justify-between min-h-[44px] cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
-          <span className="font-semibold text-sm text-ink-muted uppercase tracking-wide">KPI operativi</span>
+          <span className="font-semibold text-sm text-ink-muted">KPI operativi</span>
           <ChevronDown size={16} aria-hidden="true" className="text-ink-faint transition-transform group-open:rotate-180" />
         </summary>
         <div className="mt-2 space-y-2">{kpiGrid}</div>
@@ -513,8 +513,8 @@ export default async function TodayPage() {
   // P8 round 2: la prossima cosa nasce anche dal piano di oggi (riepilogo): la sua fonte è nell'indicatore.
   const nextSource = src(...NEXT_THING_SOURCES);
   const nextCard = next ? (
-    <section aria-label="Adesso" data-testid="next-thing" data-kind={next.kind} className="rounded-2xl border border-border bg-surface-2 p-4 space-y-2.5">
-      <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{DAY_MOMENT_LABEL[moment]} · prossima cosa</p>
+    <section aria-label="Adesso" data-testid="next-thing" data-kind={next.kind} className="rounded-xl border border-border bg-surface-2 p-4 space-y-2.5">
+      <p className="text-xs font-semibold text-ink-muted">{DAY_MOMENT_LABEL[moment]} · prossima cosa</p>
       <p className="text-md font-semibold text-ink">{next.title}</p>
       <p className="text-sm text-ink-muted">{next.detail}</p>
       <Link href={next.href} className="flex min-h-[48px] items-center justify-center rounded-xl bg-primary px-4 text-md font-semibold text-primary-fg hover:bg-primary-hover">
@@ -523,8 +523,8 @@ export default async function TodayPage() {
       <SourceStamp source={nextSource} retryHref="/dashboard/dettaglio" section="prossima-cosa" />
     </section>
   ) : nextSource.state !== 'ok' ? (
-    <section aria-label="Adesso" data-testid="next-thing" data-kind="unknown" className="rounded-2xl border border-warning-soft bg-warning-light/40 p-4 space-y-1.5">
-      <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{DAY_MOMENT_LABEL[moment]} · prossima cosa</p>
+    <section aria-label="Adesso" data-testid="next-thing" data-kind="unknown" className="rounded-xl border border-warning-soft bg-warning-light/40 p-4 space-y-1.5">
+      <p className="text-xs font-semibold text-ink-muted">{DAY_MOMENT_LABEL[moment]} · prossima cosa</p>
       <p className="text-sm text-ink">Non so dirti la prossima cosa: una fonte non ha risposto.</p>
       <SourceStamp source={nextSource} retryHref="/dashboard/dettaglio" section="prossima-cosa" />
     </section>
@@ -534,14 +534,14 @@ export default async function TodayPage() {
     <section aria-labelledby="attenzione">
       <SectionTitle id="attenzione">Richiede attenzione</SectionTitle>
       {attention.length === 0 && attentionSource.state === 'ok' ? (
-        <div className="bg-surface-2 rounded-2xl border border-border px-6 py-5 flex items-center gap-3">
+        <div className="bg-surface-2 rounded-xl border border-border px-6 py-5 flex items-center gap-3">
           <div className="w-8 h-8 rounded-full bg-success-light flex items-center justify-center">
             <span className="text-success-strong font-bold">✓</span>
           </div>
           <p className="text-sm text-ink-muted">Tutto sotto controllo: nessuna anomalia, scadenza o ordine fermo.</p>
         </div>
       ) : attention.length > 0 ? (
-        <div className="bg-surface-2 rounded-2xl border border-border divide-y divide-divider overflow-hidden">
+        <div className="bg-surface-2 rounded-xl border border-border divide-y divide-divider overflow-hidden">
           {attention.map((item, i) => (
             <Link key={i} href={item.href} className="flex items-center gap-4 px-5 py-3.5 hover:bg-surface-offset transition-colors group">
               <item.icon size={20} aria-hidden="true" className={`shrink-0 ${item.severity === 'red' ? 'text-danger' : 'text-warning-strong'}`} />
@@ -561,7 +561,7 @@ export default async function TodayPage() {
   const activityBlock = (
     <section aria-labelledby="attivita">
       <SectionTitle id="attivita">Attività</SectionTitle>
-      <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden text-sm divide-y divide-divider">
+      <div className="bg-surface-2 rounded-xl border border-border overflow-hidden text-sm divide-y divide-divider">
         {activity.slice(0, 4).map((a) => (
           <div key={a.id} className="px-4 py-3">
             <p className="font-semibold text-ink">{a.title}</p>
@@ -570,7 +570,7 @@ export default async function TodayPage() {
               {a.href && (
                 <>
                   {' · '}
-                  <Link href={a.href} className="font-semibold text-primary hover:underline">Apri</Link>
+                  <Link href={a.href} className="font-semibold text-primary link">Apri</Link>
                 </>
               )}
             </p>
@@ -586,7 +586,7 @@ export default async function TodayPage() {
         )}
         <SourceStamp source={src('activity', 'nightly')} retryHref="/dashboard/dettaglio" section="attivita" className="px-4 py-2" />
       </div>
-      <Link href="/activity" className="mt-2 inline-block text-xs font-semibold text-primary hover:underline">Tutta l&apos;attività →</Link>
+      <Link href="/activity" className="mt-2 inline-block text-xs font-semibold text-primary link">Tutta l&apos;attività →</Link>
     </section>
   );
 
@@ -594,9 +594,9 @@ export default async function TodayPage() {
     <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
       <Link
         href={summary.todayPlan ? `/production/${summary.todayPlan.id}` : '/production/new'}
-        className="block bg-surface-2 rounded-2xl border border-border p-5 hover:shadow-[0_4px_24px_rgba(26,43,74,0.10)] transition-all"
+        className="block bg-surface-2 rounded-xl border border-border p-5 hover:border-[color:var(--color-primary-soft)] transition-all"
       >
-        <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Piano produzione di oggi</p>
+        <p className="text-xs font-semibold text-ink-muted">Piano produzione di oggi</p>
         {!reads.summary.ok ? (
           <p className="text-sm font-semibold text-warning-strong mt-1.5">Dato non disponibile</p>
         ) : summary.todayPlan ? (
@@ -615,8 +615,8 @@ export default async function TodayPage() {
           </>
         )}
       </Link>
-      <div className="bg-surface-2 rounded-2xl border border-border p-5">
-        <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Stock per il piano</p>
+      <div className="bg-surface-2 rounded-xl border border-border p-5">
+        <p className="text-xs font-semibold text-ink-muted">Stock per il piano</p>
         {!summary.todayPlan ? (
           <p className="text-2xl font-bold text-ink-muted mt-1.5">—</p>
         ) : summary.todayPlan.status === 'completed' ? (
@@ -629,7 +629,7 @@ export default async function TodayPage() {
             <p className="text-xs text-ink-muted mt-1">
               {todayUnitToFix} {todayUnitToFix === 1 ? 'ingrediente ha' : 'ingredienti hanno'} un&apos;unità da correggere: fuori dal calcolo
             </p>
-            <Link href={`/production/${summary.todayPlan.id}`} className="inline-block mt-2 text-xs font-semibold text-primary hover:underline">
+            <Link href={`/production/${summary.todayPlan.id}`} className="inline-block mt-2 text-xs font-semibold text-primary link">
               Apri il piano →
             </Link>
           </>
@@ -642,7 +642,7 @@ export default async function TodayPage() {
           <>
             <p className="text-2xl font-bold text-danger mt-1.5">Mancano {todayShortages.length}</p>
             <p className="text-xs text-ink-muted mt-1 truncate">{todayShortages.map((s) => s.ingredientName).join(', ')}</p>
-            <Link href={`/production/${summary.todayPlan.id}`} className="inline-block mt-2 text-xs font-semibold text-primary hover:underline">
+            <Link href={`/production/${summary.todayPlan.id}`} className="inline-block mt-2 text-xs font-semibold text-primary link">
               Ordina i mancanti →
             </Link>
           </>
@@ -650,9 +650,9 @@ export default async function TodayPage() {
       </div>
       <Link
         href="/customers"
-        className="block bg-surface-2 rounded-2xl border border-border p-5 hover:shadow-[0_4px_24px_rgba(26,43,74,0.10)] transition-all"
+        className="block bg-surface-2 rounded-xl border border-border p-5 hover:border-[color:var(--color-primary-soft)] transition-all"
       >
-        <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Ritiri clienti oggi</p>
+        <p className="text-xs font-semibold text-ink-muted">Ritiri clienti oggi</p>
         {!reads.customerOrders.ok ? (
           <p className="text-sm font-semibold text-warning-strong mt-1.5">Dato non disponibile</p>
         ) : ordersToday.length === 0 ? (
@@ -675,7 +675,7 @@ export default async function TodayPage() {
 
   const agendaSource = src('openOrders', 'customerOrders', 'summary', 'finishedGoods');
   const agendaBlock = (
-    <section aria-labelledby="agenda" data-testid="today-agenda" className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+    <section aria-labelledby="agenda" data-testid="today-agenda" className="bg-surface-2 rounded-xl border border-border overflow-hidden">
       <h2 id="agenda" className="px-5 py-3.5 text-md font-bold text-ink border-b border-divider">Agenda</h2>
       {agenda.length === 0 && agendaSource.state === 'ok' ? (
         <p className="px-5 py-5 text-sm text-ink-muted">Niente in agenda per oggi: nessuna consegna attesa, ritiro o invio da completare.</p>
@@ -704,7 +704,7 @@ export default async function TodayPage() {
                 </td>
                 <td className={cn('py-3 pr-3 font-semibold hidden md:table-cell', AGENDA_TONE[r.tone])}>{r.state}</td>
                 <td className="px-5 py-3 text-right whitespace-nowrap">
-                  <Link href={r.href} className="font-semibold text-primary hover:underline">{r.action} →</Link>
+                  <Link href={r.href} className="font-semibold text-primary link">{r.action} →</Link>
                 </td>
               </tr>
             ))}
@@ -720,13 +720,13 @@ export default async function TodayPage() {
       <SectionTitle id="completato">Appena completato</SectionTitle>
       <ul className="space-y-2">
         {completedToday.map((p) => (
-          <li key={p.id} className="flex items-center gap-3 rounded-2xl border border-border bg-surface-2 px-4 py-3">
+          <li key={p.id} className="flex items-center gap-3 rounded-xl border border-border bg-surface-2 px-4 py-3">
             <CheckCircle2 size={18} aria-hidden="true" className="shrink-0 text-success-strong" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-ink">Produzione di oggi confermata</p>
               <p className="text-xs text-ink-muted">Ingredienti scalati e pezzi a banco: il resoconto è nel piano</p>
             </div>
-            <Link href={`/production/${p.id}`} className="text-xs font-semibold text-primary hover:underline">Resoconto →</Link>
+            <Link href={`/production/${p.id}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Resoconto →</Link>
           </li>
         ))}
       </ul>
@@ -735,16 +735,16 @@ export default async function TodayPage() {
   ) : null;
 
   const finishedBlock = (
-    <section id="rimanenze" aria-labelledby="rimanenze-h" className="bg-surface-2 rounded-2xl border border-border overflow-hidden scroll-mt-4">
+    <section id="rimanenze" aria-labelledby="rimanenze-h" className="bg-surface-2 rounded-xl border border-border overflow-hidden scroll-mt-4">
       <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
         <div className="min-w-0">
-          <h2 id="rimanenze-h" className="font-semibold text-[15px] text-ink">Rimanenze teoriche di oggi</h2>
+          <h2 id="rimanenze-h" className="font-semibold text-sm text-ink">Rimanenze teoriche di oggi</h2>
           <p className="text-xs text-ink-muted mt-0.5">Dai movimenti registrati: riporto di ieri + prodotto − venduto − buttato.</p>
         </div>
         {leftovers.length > 0 ? (
-          <Link href="/banco/chiusura" className="text-xs font-semibold text-primary hover:underline shrink-0 ml-3">Chiudi il banco →</Link>
+          <Link href="/banco/chiusura" className="text-xs font-semibold text-primary link shrink-0 ml-3">Chiudi il banco →</Link>
         ) : (
-          <Link href={summary.todayPlan ? `/production/${summary.todayPlan.id}` : '/production'} className="text-xs font-semibold text-primary hover:underline shrink-0 ml-3">
+          <Link href={summary.todayPlan ? `/production/${summary.todayPlan.id}` : '/production'} className="text-xs font-semibold text-primary link shrink-0 ml-3">
             Apri dettaglio →
           </Link>
         )}
@@ -772,9 +772,9 @@ export default async function TodayPage() {
               {g.remainingTheoretical < 0 && (
                 <p className="basis-full text-xs text-ink-muted">
                   Venduto più di quanto risulta prodotto: o manca una{' '}
-                  <Link href={producedHref()} className="text-primary font-semibold hover:underline">produzione da registrare</Link>{' '}
+                  <Link href={producedHref()} className="text-primary font-semibold link">produzione da registrare</Link>{' '}
                   o un prodotto della cassa è{' '}
-                  <Link href="/sales/pos#mappatura" className="text-primary font-semibold hover:underline">collegato alla ricetta sbagliata</Link>.
+                  <Link href="/sales/pos#mappatura" className="text-primary font-semibold link">collegato alla ricetta sbagliata</Link>.
                 </p>
               )}
             </div>
@@ -788,8 +788,8 @@ export default async function TodayPage() {
   const quickSaleBlock = (
     <section aria-labelledby="vendita-rapida" className="space-y-2">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 id="vendita-rapida" className="font-semibold text-sm text-ink-muted uppercase tracking-wide">Vendita rapida</h2>
-        <Link href="/banco" className="text-xs font-semibold text-primary hover:underline">Banco →</Link>
+        <h2 id="vendita-rapida" className="font-semibold text-sm text-ink-muted">Vendita rapida</h2>
+        <Link href="/banco" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Banco →</Link>
       </div>
       {reads.finishedGoods.ok && (
         <QuickSale
@@ -802,17 +802,17 @@ export default async function TodayPage() {
   );
 
   const ordersBlock = (
-    <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+    <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
       <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
-        <h2 className="font-semibold text-[15px] text-ink">Ordini fornitore</h2>
-        <Link href="/orders" className="text-xs font-semibold text-primary hover:underline">Tutti →</Link>
+        <h2 className="font-semibold text-sm text-ink">Ordini fornitore</h2>
+        <Link href="/orders" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Tutti →</Link>
       </div>
       {!reads.openOrders.ok ? null : draftOrders.length === 0 && undeliveredOrders.length === 0 && awaitingOrders.length === 0 && partialOrders.length === 0 ? (
         <p className="px-5 py-8 text-sm text-ink-muted text-center">Nessun ordine aperto. Le bozze si generano dal piano produzione.</p>
       ) : (
         <div>
           <div className="px-5 pt-3 pb-1 flex items-center justify-between">
-            <span className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Bozze da inviare</span>
+            <span className="text-xs font-semibold text-ink-muted">Bozze da inviare</span>
             <span className="text-xs font-mono text-ink-muted">{draftOrders.length}</span>
           </div>
           {draftOrders.length === 0 ? (
@@ -834,7 +834,7 @@ export default async function TodayPage() {
           {undeliveredOrders.length > 0 && (
             <>
               <div className="px-5 pt-3 pb-1 flex items-center justify-between border-t border-divider">
-                <span className="text-xs font-semibold text-warning-strong uppercase tracking-wide">Invio da completare</span>
+                <span className="text-xs font-semibold text-warning-strong">Invio da completare</span>
                 <span className="text-xs font-mono text-ink-muted">{undeliveredOrders.length}</span>
               </div>
               <div className="divide-y divide-divider">
@@ -856,7 +856,7 @@ export default async function TodayPage() {
             </>
           )}
           <div className="px-5 pt-3 pb-1 flex items-center justify-between border-t border-divider">
-            <span className="text-xs font-semibold text-ink-muted uppercase tracking-wide">In attesa di consegna</span>
+            <span className="text-xs font-semibold text-ink-muted">In attesa di consegna</span>
             <span className="text-xs font-mono text-ink-muted">{awaitingOrders.length}</span>
           </div>
           {awaitingOrders.length === 0 ? (
@@ -878,7 +878,7 @@ export default async function TodayPage() {
           {partialOrders.length > 0 && (
             <>
               <div className="px-5 pt-3 pb-1 flex items-center justify-between border-t border-divider">
-                <span className="text-xs font-semibold text-warning-strong uppercase tracking-wide">Parzialmente ricevuti</span>
+                <span className="text-xs font-semibold text-warning-strong">Parzialmente ricevuti</span>
                 <span className="text-xs font-mono text-ink-muted">{partialOrders.length}</span>
               </div>
               <div className="divide-y divide-divider">
@@ -888,7 +888,7 @@ export default async function TodayPage() {
                       <p className="text-sm font-semibold text-ink truncate">{o.supplierName}</p>
                       <p className="text-xs text-ink-muted font-mono mt-0.5">{o.orderDate} · {o.lineItemsCount} righe</p>
                     </div>
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-warning-light text-warning-strong shrink-0">Parziale</span>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-warning-light text-warning-strong shrink-0">Parziale</span>
                     <span className="text-xs font-semibold text-primary group-hover:underline shrink-0">Ricevi il resto →</span>
                   </Link>
                 ))}
@@ -902,10 +902,10 @@ export default async function TodayPage() {
   );
 
   const stockBlock = (
-    <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+    <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
       <div className="flex items-center justify-between px-5 py-4 border-b border-divider">
-        <h2 className="font-semibold text-[15px] text-ink">Scorte critiche</h2>
-        <Link href="/inventory" className="text-xs font-semibold text-primary hover:underline">Magazzino →</Link>
+        <h2 className="font-semibold text-sm text-ink">Scorte critiche</h2>
+        <Link href="/inventory" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Magazzino →</Link>
       </div>
       {!reads.stockAlerts.ok ? null : stockAlerts.length === 0 ? (
         <p className="px-5 py-8 text-sm text-ink-muted text-center">Tutte le scorte sono sopra soglia. ✓</p>
@@ -919,7 +919,7 @@ export default async function TodayPage() {
                 <span className={`w-2 h-2 rounded-full shrink-0 ${a.alertLevel === 'out_of_stock' ? 'bg-danger' : a.alertLevel === 'critical' ? 'bg-warning' : 'bg-primary'}`} />
                 <span className="flex-1 text-sm text-ink truncate">{a.ingredientName}</span>
                 <span className="text-xs font-mono text-ink-muted">{a.currentQuantity}/{a.minThreshold} {a.unit}</span>
-                <Link href={orderHref} className="shrink-0 text-xs font-semibold text-primary hover:underline whitespace-nowrap">Ordina subito →</Link>
+                <Link href={orderHref} className="shrink-0 text-xs font-semibold text-primary link whitespace-nowrap">Ordina subito →</Link>
               </div>
             );
           })}
@@ -939,11 +939,11 @@ export default async function TodayPage() {
       <SectionTitle id="suggerite">Azioni suggerite</SectionTitle>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {suggested.slice(0, 4).map((a, i) => (
-          <div key={i} className="bg-surface-2 rounded-2xl border border-border p-5 text-ink flex items-start gap-3 shadow-sm">
+          <div key={i} className="bg-surface-2 rounded-xl border border-border p-5 text-ink flex items-start gap-3 shadow-sm">
             <a.icon size={20} aria-hidden="true" className="shrink-0 mt-0.5 text-primary" />
             <div className="flex-1 min-w-0">
               <p className="text-sm leading-snug">{a.text}</p>
-              <Link href={a.href} className="inline-block mt-2 text-xs font-semibold text-primary hover:underline">{a.cta} →</Link>
+              <Link href={a.href} className="inline-block mt-2 text-xs font-semibold text-primary link">{a.cta} →</Link>
             </div>
           </div>
         ))}
@@ -954,10 +954,10 @@ export default async function TodayPage() {
 
   const topSpendBlock = topSpend.length > 0 ? (() => {
     const card = (
-      <div className="bg-surface-2 rounded-2xl border border-border px-6 py-5">
+      <div className="bg-surface-2 rounded-xl border border-border px-6 py-5">
         <div className="flex items-center justify-between">
-          <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Top ingredienti per spesa</p>
-          <Link href="/analytics" className="text-xs font-semibold text-primary hover:underline">Analisi →</Link>
+          <p className="text-xs font-semibold text-ink-muted">Top ingredienti per spesa</p>
+          <Link href="/analytics" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Analisi →</Link>
         </div>
         <div className="mt-3 space-y-2">
           {topSpend.map((item, idx) => {
@@ -981,7 +981,7 @@ export default async function TodayPage() {
       <div>
         <details className="group lg:hidden">
           <summary className="flex items-center justify-between min-h-[44px] cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
-            <span className="font-semibold text-sm text-ink-muted uppercase tracking-wide">Top ingredienti per spesa</span>
+            <span className="font-semibold text-sm text-ink-muted">Top ingredienti per spesa</span>
             <ChevronDown size={16} aria-hidden="true" className="text-ink-faint transition-transform group-open:rotate-180" />
           </summary>
           <div className="mt-2">{card}</div>
@@ -1107,7 +1107,7 @@ export default async function TodayPage() {
         <ActivationChecklist orgId={session.organizationId} tracks={activationView} source={src('activation', 'posHealth', 'posConfig')} />
       ) : !reads.activation.ok ? (
         // P8: la checklist non sparisce in silenzio se la sua fonte non risponde.
-        <section aria-label="Primi passi" data-testid="activation-unavailable" className="rounded-2xl border border-warning-soft bg-warning-light/40 px-5 py-3">
+        <section aria-label="Primi passi" data-testid="activation-unavailable" className="rounded-xl border border-warning-soft bg-warning-light/40 px-5 py-3">
           <h2 className="text-sm font-bold text-ink">Primi passi</h2>
           <SourceStamp source={src('activation', 'posHealth', 'posConfig')} retryHref="/dashboard/dettaglio" section="attivazione" />
         </section>

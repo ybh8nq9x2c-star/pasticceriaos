@@ -59,7 +59,7 @@ export function OrdersMobileList({
     <div className="space-y-4">
       {/* ── Da gestire (default: solo ciò che richiede azione) ─────────────── */}
       {open.length === 0 ? (
-        <p className="rounded-2xl border border-border bg-surface-2 px-5 py-6 text-sm text-ink-muted text-center">
+        <p className="rounded-xl border border-border bg-surface-2 px-5 py-6 text-sm text-ink-muted text-center">
           Nessun ordine da gestire. ✓
         </p>
       ) : (
@@ -69,7 +69,7 @@ export function OrdersMobileList({
             <button
               type="button"
               onClick={() => sel.toggleMany(draftIds)}
-              className="text-xs font-semibold text-primary hover:underline"
+              className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link"
             >
               {sel.allSelected(draftIds) ? 'Deseleziona bozze' : `Seleziona le ${draftIds.length} bozze`}
             </button>
@@ -84,13 +84,13 @@ export function OrdersMobileList({
             return (
               <div
                 key={o.id}
-                className={`rounded-2xl border overflow-hidden ${checked ? 'border-primary bg-primary-light/30' : 'border-border bg-surface-2'}`}
+                className={`rounded-xl border overflow-hidden ${checked ? 'border-primary bg-primary-light/30' : 'border-border bg-surface-2'}`}
               >
                 <div className="flex items-stretch">
                   {/* Checkbox selezione: SOLO bozze (le uniche inviabili). Fuori dal
                       Link per non collidere col tap sulla testata. */}
                   {isDraft && (
-                    <label className="flex shrink-0 items-center pl-4 pr-1 active:bg-surface-offset">
+                    <label className="flex shrink-0 items-center pl-4 pr-3 active:bg-surface-offset">
                       <input
                         type="checkbox"
                         checked={checked}
@@ -103,9 +103,9 @@ export function OrdersMobileList({
                   <div className="min-w-0 flex-1">
                     {/* Testata cliccabile → dettaglio (zona ampia, nessun bottone annidato) */}
                     <Link href={`/orders/${o.id}`} className="block px-4 pt-3.5 pb-2 active:bg-surface-offset transition-colors">
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="text-md font-semibold text-ink truncate">{o.supplierName}</p>
-                        <StatusBadge label={badge.label} variant={badge.variant} />
+                      <div className="flex items-center justify-between gap-3 bigtext:flex-wrap">
+                        <p className="min-w-0 text-md font-semibold text-ink [overflow-wrap:anywhere]">{o.supplierName}</p>
+                        <StatusBadge label={badge.label} variant={badge.variant} className="shrink-0" />
                       </div>
                       <p className="text-sm text-ink-muted mt-1">
                         {fmtDate(o.orderDate)} · {o.lineItemsCount} prodott{o.lineItemsCount === 1 ? 'o' : 'i'}
@@ -120,10 +120,11 @@ export function OrdersMobileList({
                         <SupplierChannelBadge channel={orderChannel(o.marketplaceOrderId)} />
                       </div>
                     </Link>
-                    {/* UNA primary action per card */}
+                    {/* UNA azione per card, a contorno: in un elenco di card ripetute il pieno resta all'azione
+                        della pagina («Nuovo ordine»), altrimenti sei blocchi pieni uguali non dicono più cosa conta. */}
                     <div className="px-4 pb-3.5 pt-1">
                       {receivable ? (
-                        <Button fullWidth size="lg" onClick={() => setReceiveOrder(o)}>
+                        <Button fullWidth size="lg" variant="secondary" onClick={() => setReceiveOrder(o)}>
                           {o.status === 'partial' ? 'Ricevi il resto' : 'Ricevuto'}
                         </Button>
                       ) : (
@@ -145,9 +146,9 @@ export function OrdersMobileList({
 
       {/* ── Storico (secondario, collassato di default) ───────────────────── */}
       {closed.length > 0 && (
-        <details className="group rounded-2xl border border-border bg-surface-2 overflow-hidden">
+        <details className="group rounded-xl border border-border bg-surface-2 overflow-hidden">
           <summary className="flex items-center justify-between min-h-[48px] px-4 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
-            <span className="text-sm font-semibold text-ink-muted uppercase tracking-wide">
+            <span className="text-sm font-semibold text-ink-muted">
               Storico ({closed.length})
             </span>
             <ChevronDown size={16} aria-hidden="true" className="text-ink-faint transition-transform group-open:rotate-180" />
@@ -159,9 +160,10 @@ export function OrdersMobileList({
                 <Link
                   key={o.id}
                   href={`/orders/${o.id}`}
-                  className="flex items-center gap-3 px-4 min-h-[52px] active:bg-surface-offset transition-colors"
+                  className="flex items-center gap-3 px-4 min-h-[52px] active:bg-surface-offset transition-colors bigtext:flex-wrap bigtext:gap-y-1 bigtext:py-2"
                 >
-                  <span className="flex-1 min-w-0 text-sm text-ink truncate">{o.supplierName}</span>
+                  {/* col testo molto grande data e stato vanno sotto: accanto schiacciavano il nome a poche lettere per riga */}
+                  <span className="flex-1 min-w-0 text-sm text-ink [overflow-wrap:anywhere] bigtext:basis-full">{o.supplierName}</span>
                   <span className="text-xs font-mono text-ink-muted shrink-0">{fmtDate(o.orderDate)}</span>
                   <StatusBadge label={badge.label} variant={badge.variant} />
                 </Link>

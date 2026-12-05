@@ -22,7 +22,7 @@ function SubmitButton() {
       type="submit"
       disabled={pending}
       aria-busy={pending || undefined}
-      className="w-full py-3 bg-primary hover:bg-primary-hover text-primary-fg rounded-xl font-semibold text-sm transition-all disabled:opacity-60"
+      className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 bg-primary hover:bg-primary-hover text-primary-fg rounded-lg font-semibold text-sm transition-all disabled:opacity-60"
     >
       {pending ? 'Accesso in corso…' : 'Accedi'}
     </button>
@@ -35,11 +35,11 @@ export function LoginForm({ next }: { next: string }) {
   return (
     <div className="space-y-8">
       <div>
-        <Logo size={30} />
+        <div className="mb-4 lg:hidden"><Logo size={30} /></div>
         <h1 className="text-xl font-bold text-ink">Accedi al tuo workspace</h1>
         <p className="mt-1 text-sm text-ink-muted">
           Non hai un account?{' '}
-          <Link href={isInvitePath(next) ? `/signup?next=${encodeURIComponent(next)}` : '/signup'} className="text-primary font-semibold hover:underline">
+          <Link href={isInvitePath(next) ? `/signup?next=${encodeURIComponent(next)}` : '/signup'} className="text-primary font-semibold link">
             Registrati
           </Link>
         </p>
@@ -69,7 +69,7 @@ export function LoginForm({ next }: { next: string }) {
             required
             autoComplete="email"
             placeholder="marco@pasticceria.it"
-            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary"
+            className="min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
           />
         </div>
 
@@ -82,7 +82,7 @@ export function LoginForm({ next }: { next: string }) {
             required
             autoComplete="current-password"
             placeholder="La tua password"
-            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary"
+            className="min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
           />
         </div>
 

@@ -20,7 +20,7 @@ export function RefreshStatusButton() {
       data-testid="pos-refresh-status"
       onClick={() => startTransition(() => router.refresh())}
       disabled={pending}
-      className="inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors disabled:opacity-60 whitespace-nowrap"
+      className="inline-flex items-center gap-1.5 px-3 min-h-[40px] coarse:min-h-[44px] rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors disabled:opacity-60 whitespace-nowrap"
     >
       <RefreshCw size={14} aria-hidden="true" className={pending ? 'animate-spin' : ''} />
       {pending ? 'Controllo…' : 'Ricontrolla stato'}

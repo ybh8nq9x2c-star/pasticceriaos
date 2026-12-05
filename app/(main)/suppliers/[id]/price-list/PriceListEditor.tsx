@@ -89,13 +89,13 @@ export function PriceListEditor({
       )}
 
       {/* Aggiungi prodotto */}
-      <div className="bg-surface-2 rounded-2xl border border-border p-5">
+      <div className="bg-surface-2 rounded-xl border border-border p-5">
         <h2 className="text-sm font-semibold text-ink mb-3">Aggiungi prodotto al listino</h2>
         <div className="flex flex-col sm:flex-row gap-2">
           <select
             value={newIngredientId}
             onChange={(e) => setNewIngredientId(e.target.value)}
-            className="flex-1 rounded-xl border border-border px-3 py-2.5 bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+            className="min-h-[44px] flex-1 rounded-lg border border-border px-3 py-2.5 bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
           >
             <option value="">Seleziona ingrediente…</option>
             {unpricedIngredients.map((i) => (
@@ -112,7 +112,7 @@ export function PriceListEditor({
             placeholder={selectedNew ? `€/${UNIT_SHORT[selectedNew.unit]}` : '€/unità'}
             value={newPrice}
             onChange={(e) => setNewPrice(e.target.value)}
-            className="w-full sm:w-32 rounded-xl border border-border px-3 py-2.5 text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+            className="min-h-[44px] w-full sm:w-32 rounded-lg border border-border px-3 py-2.5 text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
           />
           <button
             disabled={!newIngredientId || !newPrice || isPending}
@@ -123,7 +123,7 @@ export function PriceListEditor({
                 setNewPrice('');
               }
             }}
-            className="min-h-[44px] px-5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover disabled:opacity-50"
           >
             Aggiungi
           </button>
@@ -137,7 +137,7 @@ export function PriceListEditor({
 
       {/* Listino */}
       {entries.length === 0 ? (
-        <div className="bg-surface-2 rounded-2xl border border-border p-10 text-center">
+        <div className="bg-surface-2 rounded-xl border border-border p-10 text-center">
           <p className="text-4xl mb-3">💶</p>
           <p className="text-lg font-bold text-ink">Listino vuoto</p>
           <p className="text-sm text-ink-muted mt-1 max-w-md mx-auto">
@@ -172,14 +172,14 @@ export function PriceListEditor({
           </div>
 
           {/* Desktop: tabella */}
-          <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
+          <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-hidden">
             <table className="w-full text-sm">
               <thead className="bg-bg border-b border-border">
                 <tr>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Prodotto</th>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">SKU</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Prezzo</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Dal</th>
+                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Prodotto</th>
+                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">SKU</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Prezzo</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Dal</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider">
@@ -212,7 +212,7 @@ export function PriceListEditor({
       <button
         onClick={handleImport}
         disabled={isPending}
-        className="w-full min-h-[48px] border border-border text-ink rounded-xl text-sm font-semibold hover:bg-surface-offset disabled:opacity-60 transition-colors"
+        className="inline-flex items-center justify-center w-full min-h-[48px] border border-border text-ink rounded-lg text-sm font-semibold hover:bg-surface-offset disabled:opacity-60 transition-colors"
       >
         {isPending ? 'Operazione in corso…' : '⬇️ Importa prezzi dall\'ultimo ordine ricevuto'}
       </button>
@@ -258,7 +258,7 @@ function PriceCell({
           if (e.key === 'Enter') { e.preventDefault(); onSubmit(); }
           if (e.key === 'Escape') onCancel();
         }}
-        className="w-24 rounded-lg border border-primary-soft px-2 py-2 text-right font-mono focus:outline-none"
+        className="min-h-[44px] w-24 rounded-lg border border-primary-soft px-2 py-2 text-right font-mono focus:outline-none"
       />
       <button onClick={onSubmit} disabled={pending} className="text-success-strong font-bold px-2 min-h-[44px]">✓</button>
       <button onClick={onCancel} disabled={pending} className="text-ink-muted px-1 min-h-[44px]">×</button>

@@ -41,27 +41,27 @@ export function SuppliersDirectory({ suppliers }: { suppliers: DirectorySupplier
 
   const chip = (active: boolean) =>
     cn(
-      'px-3 py-1.5 rounded-full text-sm font-medium transition-colors whitespace-nowrap',
-      active ? 'bg-primary text-primary-fg' : 'bg-surface-2 text-ink-muted border border-border hover:text-ink',
+      'inline-flex min-h-[36px] coarse:min-h-[44px] items-center px-3 rounded-full text-sm font-semibold transition-colors whitespace-nowrap',
+      active ? 'bg-primary-light text-ink font-bold border border-[color:var(--color-primary-soft)]' : 'bg-surface-2 text-ink-muted border border-border hover:text-ink',
     );
 
   return (
     <div className="space-y-4">
       {/* Filtri rapidi per canale */}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={chip(filter === 'all')} onClick={() => setFilter('all')}>
+        <button type="button" aria-pressed={filter === 'all'} className={chip(filter === 'all')} onClick={() => setFilter('all')}>
           Tutti ({counts.all})
         </button>
-        <button type="button" className={chip(filter === 'bakeryos')} onClick={() => setFilter('bakeryos')}>
+        <button type="button" aria-pressed={filter === 'bakeryos'} className={chip(filter === 'bakeryos')} onClick={() => setFilter('bakeryos')}>
           Connessi BakeryOS ({counts.bakeryos})
         </button>
-        <button type="button" className={chip(filter === 'email')} onClick={() => setFilter('email')}>
+        <button type="button" aria-pressed={filter === 'email'} className={chip(filter === 'email')} onClick={() => setFilter('email')}>
           Non connessi ({counts.email})
         </button>
       </div>
 
       {visible.length === 0 ? (
-        <div className="rounded-2xl border border-border bg-surface-2 p-8 text-center text-sm text-ink-muted">
+        <div className="rounded-xl border border-border bg-surface-2 p-8 text-center text-sm text-ink-muted">
           {filter === 'bakeryos'
             ? 'Nessun fornitore collegato a BakeryOS. Collegane uno con la sua chiave qui sopra.'
             : filter === 'email'
@@ -76,17 +76,17 @@ export function SuppliersDirectory({ suppliers }: { suppliers: DirectorySupplier
               <li key={s.id}>
                 <Link
                   href={`/suppliers/${s.id}`}
-                  className="block rounded-2xl border border-border bg-surface-2 p-4 active:bg-surface-offset transition-colors"
+                  className="block rounded-xl border border-border bg-surface-2 p-4 active:bg-surface-offset transition-colors"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-semibold text-ink truncate">{s.name}</p>
+                      <p className="font-semibold text-ink [overflow-wrap:anywhere]">{s.name}</p>
                       <p className="text-xs text-ink-muted mt-0.5">{CHANNEL_COPY[s.channel].sub}</p>
                     </div>
-                    <SupplierChannelBadge channel={s.channel} />
+                    <SupplierChannelBadge channel={s.channel} className="shrink-0" />
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-3">
-                    <p className="text-sm text-ink-muted truncate">{s.email}</p>
+                    <p className="min-w-0 text-sm text-ink-muted [overflow-wrap:anywhere]">{s.email}</p>
                     {s.hasPriceList && (
                       <span className="shrink-0 text-xs font-medium text-ink-muted">Listino attivo</span>
                     )}
@@ -98,13 +98,13 @@ export function SuppliersDirectory({ suppliers }: { suppliers: DirectorySupplier
           </ul>
 
           {/* Desktop: tabella */}
-          <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-x-auto">
+          <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-bg border-b border-border">
                 <tr>
-                  <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Nome</th>
-                  <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Contatti</th>
-                  <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Canale</th>
+                  <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Nome</th>
+                  <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Contatti</th>
+                  <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Canale</th>
                   <th className="px-6 py-3.5" />
                 </tr>
               </thead>
@@ -129,7 +129,7 @@ export function SuppliersDirectory({ suppliers }: { suppliers: DirectorySupplier
                       </div>
                     </td>
                     <td className="px-6 py-4 text-right">
-                      <Link href={`/suppliers/${s.id}`} className="text-primary text-xs font-semibold hover:underline">
+                      <Link href={`/suppliers/${s.id}`} className="link inline-flex items-center whitespace-nowrap text-xs font-semibold text-primary coarse:min-h-[44px]">
                         Scheda →
                       </Link>
                     </td>

@@ -27,14 +27,14 @@ const ROLE_NOTES: Record<string, string> = {
   baker: 'Potrai consultare i dati della pasticceria e registrare le operazioni di ogni giorno, dal sito e dal tuo canale.',
   viewer: 'Potrai consultare i dati della pasticceria. Non potrai registrare né modificare nulla.',
 };
-const buttonClass = 'inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors';
+const buttonClass = 'inline-flex min-h-[44px] items-center justify-center rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors';
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-bg flex items-center justify-center p-4">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center"><Logo size={30} className="justify-center" /></div>
-        <div className="bg-surface-2 rounded-2xl border border-border p-8 space-y-4" data-testid="invite-page">{children}</div>
+        <div className="bg-surface-2 rounded-xl border border-border p-8 space-y-4" data-testid="invite-page">{children}</div>
       </div>
     </div>
   );
@@ -64,7 +64,7 @@ export default async function InvitePage(props: { params: Promise<{ token: strin
           La password la scegli tu: chi ti ha invitato non la conosce e non può entrare al tuo posto.
         </p>
         <div className="flex flex-col gap-2">
-          <Link href={`/login?next=${next}`} className={`${buttonClass} bg-primary text-white hover:opacity-90`} data-testid="invite-login">
+          <Link href={`/login?next=${next}`} className={`${buttonClass} bg-primary text-primary-fg hover:opacity-90`} data-testid="invite-login">
             Ho già un account: accedo
           </Link>
           <Link href={`/signup?next=${next}`} className={`${buttonClass} border border-border text-ink hover:bg-bg`} data-testid="invite-signup">
@@ -91,7 +91,7 @@ export default async function InvitePage(props: { params: Promise<{ token: strin
     const role = preview.role ?? 'viewer';
     return (
       <Shell>
-        <h1 className="text-lg font-bold text-ink">Entra in {preview.organizationName}</h1>
+        <h1 className="text-lg font-bold text-ink [overflow-wrap:anywhere]">Entra in {preview.organizationName}</h1>
         <p className="text-sm text-ink" data-testid="invite-status">
           Sei stato invitato come <strong>{ROLE_LABELS[role] ?? role}</strong>, con l&apos;account <strong>{user.email}</strong>.
         </p>
@@ -109,10 +109,10 @@ export default async function InvitePage(props: { params: Promise<{ token: strin
       <p className="text-sm text-ink-muted" data-testid="invite-status" data-status={preview.status}>{INVITE_MESSAGES[preview.status]}</p>
       <p className="text-xs text-ink-muted">Sei entrato come {user.email}.</p>
       <div className="flex flex-col gap-2">
-        {done && <Link href="/dashboard" className={`${buttonClass} bg-primary text-white hover:opacity-90`}>Vai alla pasticceria</Link>}
+        {done && <Link href="/dashboard" className={`${buttonClass} bg-primary text-primary-fg hover:opacity-90`}>Vai alla pasticceria</Link>}
         {preview.status === 'wrong_account' && (
           <form action={signOutAction}>
-            <button type="submit" className={`${buttonClass} w-full bg-primary text-white hover:opacity-90`} data-testid="invite-signout">Esci e accedi con un altro account</button>
+            <button type="submit" className={`${buttonClass} w-full bg-primary text-primary-fg hover:opacity-90`} data-testid="invite-signout">Esci e accedi con un altro account</button>
           </form>
         )}
         {!done && (

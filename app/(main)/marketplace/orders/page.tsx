@@ -13,7 +13,7 @@ function formatDateTime(iso: string | null) {
 // registrata a magazzino. Sparisce da solo dopo la registrazione.
 function ToRegisterChip() {
   return (
-    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-warning-light text-warning-strong whitespace-nowrap">
+    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-warning-light text-warning-strong whitespace-nowrap">
       da registrare
     </span>
   );
@@ -32,11 +32,11 @@ export default async function CustomerOrdersPage() {
           <h1 className="text-2xl sm:text-3xl font-bold mb-1">Ordini ai fornitori</h1>
           <p className="text-sm text-ink-muted">{orders.length} ordini</p>
         </div>
-        <Link href="/marketplace/orders/new" className="shrink-0 px-3 sm:px-4 py-2 rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover">+ <span className="hidden sm:inline">Nuovo </span>Ordine</Link>
+        <Link href="/marketplace/orders/new" className="inline-flex items-center justify-center gap-2 min-h-[44px] shrink-0 px-3 sm:px-4 py-2 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover">+ <span className="hidden sm:inline">Nuovo </span>Ordine</Link>
       </div>
 
       {orders.length === 0 ? (
-        <div className="bg-surface-2 rounded-2xl border border-border p-8 sm:p-10 text-center text-ink-muted">
+        <div className="bg-surface-2 rounded-xl border border-border p-8 sm:p-10 text-center text-ink-muted">
           Nessun ordine. Collega un fornitore in <Link href="/suppliers" className="text-primary underline">Fornitori</Link>.
         </div>
       ) : (
@@ -45,7 +45,7 @@ export default async function CustomerOrdersPage() {
           <ul className="md:hidden space-y-3">
             {orders.map((o) => (
               <li key={o.id}>
-                <Link href={`/marketplace/orders/${o.id}`} className="block bg-surface-2 rounded-2xl border border-border p-4 active:bg-surface-offset">
+                <Link href={`/marketplace/orders/${o.id}`} className="block bg-surface-2 rounded-xl border border-border p-4 active:bg-surface-offset">
                   <div className="flex items-start justify-between gap-3">
                     <span className="font-semibold leading-tight">{o.counterpartyName}</span>
                     <span className="flex items-center gap-1.5 shrink-0">
@@ -63,9 +63,9 @@ export default async function CustomerOrdersPage() {
           </ul>
 
           {/* Tablet/desktop: table */}
-          <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-hidden">
+          <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-hidden">
             <table className="w-full text-sm">
-              <thead className="bg-bg text-ink-muted text-xs uppercase">
+              <thead className="bg-bg text-ink-muted text-xs">
                 <tr><th className="text-left px-4 py-3">Fornitore</th><th className="text-left px-4 py-3">Inviato</th><th className="text-left px-4 py-3">Stato</th><th className="text-right px-4 py-3">Righe</th><th className="text-right px-4 py-3">Totale</th><th className="px-4 py-3"></th></tr>
               </thead>
               <tbody>
@@ -81,7 +81,7 @@ export default async function CustomerOrdersPage() {
                     </td>
                     <td className="px-4 py-3 text-right">{o.lineCount}</td>
                     <td className="px-4 py-3 text-right">{formatCurrency(o.total)} €</td>
-                    <td className="px-4 py-3 text-right"><Link href={`/marketplace/orders/${o.id}`} className="text-primary font-semibold hover:underline">Apri →</Link></td>
+                    <td className="px-4 py-3 text-right"><Link href={`/marketplace/orders/${o.id}`} className="text-primary font-semibold link">Apri →</Link></td>
                   </tr>
                 ))}
               </tbody>

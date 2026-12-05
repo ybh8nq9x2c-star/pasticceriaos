@@ -175,3 +175,27 @@ export function todayPlanRows(orgId: string): { recipe: string; batches: number 
 export function countTodayPlans(orgId: string): number {
   return Number(one(`select count(*) from production_plans where organization_id = '${orgId}' and plan_date = ${ROME_TODAY}`));
 }
+
+/**
+ * T8 di 86-telegram parte sempre dallo stesso stato, anche ripetuto sullo stesso DB (residuo 5 della verifica
+ * del redesign): «ho contato 30 kg di farina 00» deve essere una DIFFERENZA, e la scheda della proposta l'unica
+ * aperta. Prima del test la scorta di «Farina 00» della pasticceria Telegram torna a quella del seed (0 kg, nessun
+ * lotto) con una rettifica nel registro dei movimenti (mai su `inventory_levels`), e le proposte rimaste aperte da
+ * giri precedenti scadono come farebbero da sole (`expires_at` nel passato). Niente si cancella.
+ */
+export function telegramCountFixture(orgId: string, ownerEmail: string): { farinaId: string; before: number } {
+  const ownerId = userId(ownerEmail);
+  if (!ownerId || !/^[0-9a-f-]{36}$/.test(orgId)) throw new Error('fixture T8: pasticceria Telegram assente (manca il seed locale)');
+  const farinaId = one(`select id from ingredient_products where organization_id = '${orgId}' and lower(name) = 'farina 00' limit 1`);
+  if (!farinaId) throw new Error('fixture T8: «Farina 00» assente nella pasticceria Telegram');
+  if (one(`select count(*) from ingredient_batches where ingredient_product_id = '${farinaId}'`) !== '0') {
+    throw new Error('fixture T8: «Farina 00» ha lotti, una rettifica diretta li disallineerebbe');
+  }
+  const before = Number(one(`select coalesce((select current_quantity from inventory_levels where ingredient_product_id = '${farinaId}'), 0)`));
+  if (before !== 0) {
+    db(`insert into inventory_movements (organization_id, ingredient_product_id, movement_type, quantity_delta, unit, notes, performed_by)
+        values ('${orgId}', '${farinaId}', 'manual_adjustment', ${-before}, 'kg', 'fixture T8: scorta riportata a quella del seed', '${ownerId}')`);
+  }
+  db(`update whatsapp_proposals set expires_at = now() - interval '1 second' where organization_id = '${orgId}' and status = 'open'`);
+  return { farinaId, before };
+}

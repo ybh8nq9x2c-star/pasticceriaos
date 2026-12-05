@@ -17,7 +17,7 @@ import { useEffect, useRef, useState, useTransition, useActionState } from 'reac
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Cake } from 'lucide-react';
-import { IDLE_STATE, UNIT_LABELS } from '@/lib/utils';
+import { IDLE_STATE, UNIT_LABELS, cn } from '@/lib/utils';
 import {
   createPlanAction,
   ordersForPlanDateAction,
@@ -26,7 +26,7 @@ import {
   type PlanDateOrder,
 } from '@/modules/production/actions';
 import { PassageReceipt } from '@/components/shared/PassageReceipt';
-import { DraftResumeBanner, DraftSavedNote } from '@/components/shared/DraftResume';
+import { DraftResumeBanner, DraftSavedNote, DraftUnavailableGate } from '@/components/shared/DraftResume';
 import { useWorkDraft, type ServerDraftSnapshot } from '@/components/shared/useWorkDraft';
 import { legacyDraftStorageKey, isMeaningfulPlan, isPlanDraft, type PlanDraftData } from '@/lib/device-draft';
 import { applyBookingsToPlan, bookingToPlanPassage, type PassageReceiptModel } from '@/lib/passage-receipt';
@@ -254,7 +254,13 @@ export function NewPlanForm({
   }
 
   return (
-    <form action={handleSubmit} className="space-y-6">
+    // data-draft-state: «checking» finché il hook non ha controllato se c'è una bozza da proporre (prima
+    // dell'idratazione il banner non c'è ancora anche se la bozza esiste); poi «pending», «unavailable» o «none».
+    <form
+      action={handleSubmit}
+      className="space-y-6"
+      data-draft-state={!draft.ready ? 'checking' : draft.pending ? 'pending' : draft.unavailablePending ? 'unavailable' : 'none'}
+    >
       {/* Sorgenti server non disponibili: dirlo chiaramente, mai liste mute. */}
       {loadErrors.length > 0 && (
         <div role="alert" className="rounded-xl bg-warning-light border border-warning-soft p-3 text-sm text-warning-strong">
@@ -278,8 +284,16 @@ export function NewPlanForm({
           onResume={resumeDraft}
           onDiscard={draft.discard}
           discardFailed={draft.discardFailed}
+          locksForm
         />
       )}
+      {draft.unavailablePending && <DraftUnavailableGate onContinue={draft.continueWithoutDraft} />}
+      {/* Residuo 1: niente da scrivere finché la bozza salvata non è risolta (anche prima dell'idratazione). */}
+      <fieldset
+        disabled={draft.locked}
+        data-testid="draft-locked-area"
+        className={cn('m-0 min-w-0 space-y-6 border-0 p-0', (draft.pending || draft.unavailablePending) && 'opacity-60')}
+      >
       {state.status === 'error' && (
         <div role="alert" className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
           {state.error}{' '}
@@ -293,7 +307,7 @@ export function NewPlanForm({
       )}
 
       {/* Dati piano */}
-      <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
+      <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
         <h2 className="text-base font-bold text-ink">Dettagli piano</h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -308,7 +322,7 @@ export function NewPlanForm({
               required
               value={planDate}
               onChange={(e) => onDateChange(e.target.value)}
-              className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary"
+              className="min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
             />
           </div>
         </div>
@@ -324,14 +338,14 @@ export function NewPlanForm({
             maxLength={2000}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary resize-none"
+            className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus resize-none"
           />
         </div>
       </div>
 
       {/* Ordini clienti per la data scelta */}
       {ordersError ? (
-        <div role="alert" className="rounded-2xl border border-warning-soft bg-warning-light/50 p-4 text-sm text-warning-strong">
+        <div role="alert" className="rounded-xl border border-warning-soft bg-warning-light/50 p-4 text-sm text-warning-strong">
           Non riesco a leggere gli ordini clienti per questa data ({ordersError}).{' '}
           <button type="button" onClick={() => loadOrdersFor(planDate)} className="font-semibold underline">
             Riprova
@@ -340,7 +354,7 @@ export function NewPlanForm({
       ) : ordersPending ? (
         <p className="text-xs text-ink-muted px-1">Controllo gli ordini clienti per questa data…</p>
       ) : customerOrders.length > 0 ? (
-        <div className="rounded-2xl border border-primary-soft bg-primary-light p-5">
+        <div className="rounded-xl border border-primary-soft bg-primary-light p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary-hover">
@@ -380,8 +394,8 @@ export function NewPlanForm({
 
       {/* Template ricorrenti: riparti da un piano sensato, non da zero */}
       {suggestions.length > 0 && (
-        <div className="rounded-2xl border border-border bg-surface-2 p-4">
-          <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide mb-2">Riparti da un piano</p>
+        <div className="rounded-xl border border-border bg-surface-2 p-4">
+          <p className="text-xs font-semibold text-ink-muted mb-2">Riparti da un piano</p>
           <div className="flex flex-wrap gap-2">
             {suggestions.map((s) => (
               <button
@@ -425,7 +439,7 @@ export function NewPlanForm({
       )}
 
       {/* Ricette nel piano */}
-      <div id="piano-ricette" className="bg-surface-2 rounded-2xl border border-border p-6 scroll-mt-24">
+      <div id="piano-ricette" className="bg-surface-2 rounded-xl border border-border p-6 scroll-mt-24">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-base font-bold text-ink">
             Ricette <span className="text-danger">*</span>
@@ -441,7 +455,7 @@ export function NewPlanForm({
           <button
             type="button"
             onClick={addRow}
-            className="min-h-[44px] px-2 text-xs font-semibold text-primary hover:underline"
+            className="min-h-[44px] px-2 text-xs font-semibold text-primary link"
           >
             + Aggiungi ricetta
           </button>
@@ -467,7 +481,7 @@ export function NewPlanForm({
                   aria-label={`Ricetta riga ${idx + 1}`}
                   value={row.recipeId}
                   onChange={(e) => updateRow(row.key, 'recipeId', e.target.value)}
-                  className="min-w-full sm:min-w-0 sm:flex-1 rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring bg-surface-2"
+                  className="min-h-[44px] min-w-full sm:min-w-0 sm:flex-1 rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring bg-surface-2"
                 >
                   <option value="">Seleziona ricetta…</option>
                   {recipes.map((r) => (
@@ -513,13 +527,13 @@ export function NewPlanForm({
 
       {/* Fabbisogno LIVE — si aggiorna da solo; se il calcolo fallisce, LO DICE. */}
       {reqError && (
-        <div role="alert" className="rounded-2xl border border-warning-soft bg-warning-light/50 p-4 text-sm text-warning-strong">
+        <div role="alert" className="rounded-xl border border-warning-soft bg-warning-light/50 p-4 text-sm text-warning-strong">
           Fabbisogno non aggiornato ({reqError}). I numeri sotto potrebbero essere vecchi — riprova
           modificando una quantità.
         </div>
       )}
       {(requirements.length > 0 || reqLoading) && (
-        <div id="fabbisogno" className="bg-surface-2 rounded-2xl border border-border p-6 scroll-mt-24">
+        <div id="fabbisogno" className="bg-surface-2 rounded-xl border border-border p-6 scroll-mt-24">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-base font-bold text-ink">Fabbisogno ingredienti</h2>
             <span className="text-xs text-ink-muted">{reqLoading ? 'Aggiorno…' : 'Aggiornato'}</span>
@@ -539,7 +553,7 @@ export function NewPlanForm({
                 <div key={req.ingredientProductId} className="border-b border-divider pb-2 last:border-0 last:pb-0">
                   <div className="flex items-center gap-2">
                     <span className={`w-2 h-2 rounded-full shrink-0 ${cfg.dot}`} />
-                    <span className="flex-1 min-w-0 text-sm font-medium text-ink truncate">{req.ingredientName}</span>
+                    <span className="flex-1 min-w-0 text-sm font-medium text-ink [overflow-wrap:anywhere]">{req.ingredientName}</span>
                     {req.status === 'unit_incompatible' ? (
                       <span className="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-danger-light text-danger">
                         unità da correggere
@@ -605,18 +619,19 @@ export function NewPlanForm({
         <div className="flex gap-3">
           <Link
             href="/production"
-            className="flex-1 py-3 text-center rounded-xl border border-border text-sm font-semibold text-ink bg-surface-2 hover:bg-surface-offset"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 text-center rounded-lg border border-border text-sm font-semibold text-ink bg-surface-2 hover:bg-surface-offset"
           >
             Annulla
           </Link>
           <SubmitButton
             pendingLabel="Creazione…"
-            className="flex-1 py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
           >
             Crea piano
           </SubmitButton>
         </div>
       </StickyActionBar>
+      </fieldset>
     </form>
   );
 }

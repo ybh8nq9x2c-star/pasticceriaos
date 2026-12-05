@@ -56,7 +56,7 @@ export default async function SupplierAnalyticsPage() {
       </div>
 
       {!hasData ? (
-        <div className="bg-surface-2 rounded-2xl border border-border p-10 text-center">
+        <div className="bg-surface-2 rounded-xl border border-border p-10 text-center">
           <p className="text-4xl mb-3">📊</p>
           <p className="text-lg font-bold text-ink">Nessun dato disponibile</p>
           <p className="text-sm text-ink-muted mt-1 max-w-md mx-auto">
@@ -74,8 +74,8 @@ export default async function SupplierAnalyticsPage() {
               { label: 'Valore medio', value: summary.avgOrderValue !== null ? `€${formatCurrency(summary.avgOrderValue)}` : '—' },
               { label: 'Clienti attivi', value: String(summary.activeCustomers) },
             ].map((k) => (
-              <div key={k.label} className="bg-surface-2 rounded-2xl border border-border px-5 py-4">
-                <p className="text-xs font-semibold text-ink-muted uppercase tracking-wide">{k.label}</p>
+              <div key={k.label} className="bg-surface-2 rounded-xl border border-border px-5 py-4">
+                <p className="text-xs font-semibold text-ink-muted">{k.label}</p>
                 <p className="text-2xl font-bold text-ink mt-1.5 leading-none">{k.value}</p>
               </div>
             ))}
@@ -83,7 +83,7 @@ export default async function SupplierAnalyticsPage() {
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {/* Andamento domanda mensile */}
-            <div className="bg-surface-2 rounded-2xl border border-border p-6">
+            <div className="bg-surface-2 rounded-xl border border-border p-6">
               <h2 className="text-base font-bold text-ink mb-1">Andamento domanda</h2>
               <p className="text-xs text-ink-muted mb-4">Valore ordini sottomessi per mese (ultimi 6 mesi)</p>
 
@@ -113,7 +113,7 @@ export default async function SupplierAnalyticsPage() {
             </div>
 
             {/* Distribuzione stati */}
-            <div className="bg-surface-2 rounded-2xl border border-border p-6">
+            <div className="bg-surface-2 rounded-xl border border-border p-6">
               <h2 className="text-base font-bold text-ink mb-1">Stato evasione</h2>
               <p className="text-xs text-ink-muted mb-4">Distribuzione degli ordini ricevuti per stato</p>
 
@@ -152,12 +152,12 @@ export default async function SupplierAnalyticsPage() {
 
           {/* Trend per cliente */}
           <div>
-            <h2 className="font-semibold text-sm text-ink-muted uppercase tracking-wide mb-3">
+            <h2 className="font-semibold text-sm text-ink-muted mb-3">
               Clienti — valore e frequenza
             </h2>
-            <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+            <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
               <table className="w-full text-sm">
-                <thead className="bg-bg text-ink-muted text-xs uppercase">
+                <thead className="bg-bg text-ink-muted text-xs">
                   <tr>
                     <th className="text-left px-5 py-3">Cliente</th>
                     <th className="text-right px-5 py-3">Ordini</th>
@@ -184,12 +184,12 @@ export default async function SupplierAnalyticsPage() {
           {/* Vendite per prodotto */}
           {products.length > 0 && (
             <div>
-              <h2 className="font-semibold text-sm text-ink-muted uppercase tracking-wide mb-3">
+              <h2 className="font-semibold text-sm text-ink-muted mb-3">
                 Prodotti — quantità e ricavo
               </h2>
-              <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+              <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
                 <table className="w-full text-sm">
-                  <thead className="bg-bg text-ink-muted text-xs uppercase">
+                  <thead className="bg-bg text-ink-muted text-xs">
                     <tr>
                       <th className="text-left px-5 py-3">Prodotto</th>
                       <th className="text-right px-5 py-3">Qtà venduta</th>

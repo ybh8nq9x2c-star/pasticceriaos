@@ -87,7 +87,8 @@ export function CounterCloseForm({
     status: CounterOutcomeStatus; message: string | null;
     counted: number | null; wasted: number | null; kept: number | null; difference: number | null;
   }>>({});
-  const [error, setError] = useState<string | null>(null);
+  // `unchanged`: si sa che il banco non è cambiato (si dice); false = esito non noto.
+  const [error, setError] = useState<{ text: string; unchanged: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
 
   const draft = useDeviceDraft<CounterCloseDraftData>({
@@ -138,15 +139,23 @@ export function CounterCloseForm({
     const built = counterCloseLines(ids, rows, stale);
     if (!built.ok) {
       const names = built.needReview.map((id) => products.find((p) => p.recipeId === id)?.name ?? id).join(', ');
-      setError(`Ricontrolla prima ${names}: il banco è cambiato dal conteggio salvato.`);
+      setError({ text: `Ricontrolla prima ${names}: il banco è cambiato dal conteggio salvato.`, unchanged: true });
       return;
     }
     const fd = new FormData();
     fd.set('lines', JSON.stringify(built.lines));
     startTransition(async () => {
-      const res: CloseCounterState = await closeCounterAction(fd);
+      let res: CloseCounterState;
+      try {
+        res = await closeCounterAction(fd);
+      } catch {
+        // Nessuna risposta (rete giù, server irraggiungibile): il modulo resta con i conteggi, non la pagina
+        // d'errore generica. Non si sa se la chiusura è arrivata: si dice così, e come verificarlo.
+        setError({ text: 'Nessuna risposta dal server: la chiusura potrebbe non essere stata registrata. I conteggi restano qui; controlla il Banco prima di riprovare.', unchanged: false });
+        return;
+      }
       if (res.status === 'error') {
-        setError(res.error);
+        setError({ text: res.error, unchanged: res.unchanged });
         return;
       }
       if (res.status === 'done') {
@@ -167,9 +176,9 @@ export function CounterCloseForm({
 
   if (products.length === 0) {
     return (
-      <p className="rounded-2xl border border-border bg-surface-2 p-4 text-sm text-ink-muted" data-testid="counter-close-empty">
+      <p className="rounded-xl border border-border bg-surface-2 p-4 text-sm text-ink-muted" data-testid="counter-close-empty">
         Nessun prodotto registrato a banco oggi: non c&apos;è niente da chiudere. Se hai prodotto qualcosa, registra prima la{' '}
-        <Link href={producedHref()} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">produzione</Link>.
+        <Link href={producedHref()} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">produzione</Link>.
       </p>
     );
   }
@@ -187,7 +196,7 @@ export function CounterCloseForm({
         />
       )}
 
-      <label className="flex min-h-[48px] items-center gap-3 rounded-2xl border border-border bg-surface-2 px-4 text-sm font-medium text-ink">
+      <label className="flex min-h-[48px] items-center gap-3 rounded-xl border border-border bg-surface-2 px-4 text-sm font-medium text-ink">
         <input
           type="checkbox"
           className="h-5 w-5 accent-[var(--color-primary)]"
@@ -198,7 +207,7 @@ export function CounterCloseForm({
         Seleziona tutti i {products.length} prodotti a banco
       </label>
 
-      <ul className="divide-y divide-divider overflow-hidden rounded-2xl border border-border bg-surface-2">
+      <ul className="divide-y divide-divider overflow-hidden rounded-xl border border-border bg-surface-2">
         {products.map((p) => {
           const row = rows[p.recipeId];
           const out = outcomes[p.recipeId];
@@ -212,14 +221,17 @@ export function CounterCloseForm({
           const locked = done && out && out.status !== 'failed';
           return (
             <li key={p.recipeId} className="flex flex-wrap items-center gap-3 px-4 py-3" data-testid="counter-row" data-recipe={p.recipeId}>
-              <input
-                type="checkbox"
-                aria-label={`Includi ${p.name}`}
-                className="h-11 w-11 shrink-0 accent-[var(--color-primary)]"
-                checked={row.include}
-                disabled={!!locked}
-                onChange={(e) => setRow(p.recipeId, { include: e.target.checked })}
-              />
+              {/* Casella 20 px come «Seleziona tutti»; la label porta il bersaglio a 44 px. */}
+              <label className="-m-3 inline-flex shrink-0 cursor-pointer p-3">
+                <input
+                  type="checkbox"
+                  aria-label={`Includi ${p.name}`}
+                  className="h-5 w-5 accent-[var(--color-primary)]"
+                  checked={row.include}
+                  disabled={!!locked}
+                  onChange={(e) => setRow(p.recipeId, { include: e.target.checked })}
+                />
+              </label>
               <div className="min-w-0 grow basis-32">
                 <p className="break-words font-semibold text-ink">{p.name}</p>
                 <p className="text-xs text-ink-muted">
@@ -272,7 +284,7 @@ export function CounterCloseForm({
                 )}
               </div>
               <label className="flex items-center gap-2 text-xs text-ink-muted">
-                Contati
+                <span className="w-20 shrink-0">Contati</span>
                 <input
                   value={row.qty}
                   inputMode="numeric"
@@ -290,7 +302,7 @@ export function CounterCloseForm({
                 />
               </label>
               <label className="flex items-center gap-2 text-xs text-ink-muted">
-                Conservo
+                <span className="w-20 shrink-0">Conservo</span>
                 <input
                   value={row.keep ?? '0'}
                   inputMode="numeric"
@@ -300,7 +312,7 @@ export function CounterCloseForm({
                   data-testid="counter-row-keep"
                   onChange={(e) => setRow(p.recipeId, { keep: e.target.value })}
                   className={cn(
-                    'h-12 w-20 rounded-xl border bg-surface-2 px-3 text-right font-mono text-xl text-ink tnum',
+                    'h-12 w-28 rounded-xl border bg-surface-2 px-3 text-right font-mono text-xl text-ink tnum',
                     keepInvalid ? 'border-warning' : 'border-border',
                   )}
                 />
@@ -320,7 +332,7 @@ export function CounterCloseForm({
         })}
       </ul>
 
-      <div className="sticky bottom-20 z-10 space-y-2 rounded-2xl border border-border bg-surface-2 p-3 lg:bottom-4">
+      <div className="sticky bottom-20 z-10 space-y-2 rounded-xl border border-border bg-surface-2 p-3 lg:bottom-4">
         <p className="text-sm text-ink" aria-live="polite" data-testid="counter-close-summary">
           {summary.selected} prodott{summary.selected === 1 ? 'o' : 'i'} selezionat{summary.selected === 1 ? 'o' : 'i'} ·{' '}
           <span className="font-mono text-3xl tnum">{summary.pieces}</span> pezz{summary.pieces === 1 ? 'o' : 'i'} da scaricare come invenduto
@@ -329,7 +341,7 @@ export function CounterCloseForm({
         </p>
         {error && (
           <p role="alert" className="text-sm text-warning-strong">
-            {error} Il banco non è cambiato.
+            {error.text}{error.unchanged ? ' Il banco non è cambiato.' : ''}
           </p>
         )}
         {failedIds.length > 0 ? (

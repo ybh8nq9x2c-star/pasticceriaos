@@ -10,6 +10,7 @@
 import { useState } from 'react';
 import { History } from 'lucide-react';
 import { whenLabel } from '@/lib/passage-receipt';
+import { WORK_DRAFT_UNAVAILABLE } from './useWorkDraft';
 
 export function DraftResumeBanner({
   savedAt,
@@ -20,7 +21,13 @@ export function DraftResumeBanner({
   discardFailed: discardFailedOutside = false,
   where = 'device',
   origin = 'mine',
+  locksForm = false,
 }: {
+  /**
+   * Residuo 1: il form sotto resta bloccato finché questa scelta non è fatta (e confermata dal server, per lo
+   * scarto). Lo si dice, così non si cerca di scrivere in un campo che non risponde.
+   */
+  locksForm?: boolean;
   /**
    * P3 (Chiusura P0): `legacy` = bozza salvata con la chiave V5, senza utente. Su un dispositivo
    * condiviso potrebbe essere di un'altra persona: lo si dice prima di riprenderla.
@@ -78,12 +85,18 @@ export function DraftResumeBanner({
           ? 'Non è ancora registrata: la riprendi da qualsiasi dispositivo; i colleghi la vedono in «Da riprendere» ma non possono modificarla.'
           : 'Non è ancora registrata: la vede solo questo browser.'}
       </p>
+      {locksForm && (
+        <p className="pl-6 text-xs font-semibold text-ink" data-testid="draft-choice-first">
+          Prima di scrivere, scegli: «Riparti dalla bozza» continua il lavoro salvato; «Scarta» la elimina e parti
+          da capo. Finché non scegli, la pagina sotto non si modifica, così non scrivi niente che andrebbe perso.
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-3 pl-6">
         {!confirming ? (
           <>
             <button
               type="button"
-              onClick={onResume}
+              onClick={() => onResume()}
               className="min-h-[44px] rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover"
             >
               Riparti dalla bozza
@@ -144,6 +157,15 @@ export function DraftSavedNote({
       </p>
     );
   }
+  if (where === 'server' && !available && error === WORK_DRAFT_UNAVAILABLE) {
+    // Residuo 1: dopo «Continua senza bozza» si scrive senza salvataggio; lo si dice finché la pagina resta aperta.
+    return (
+      <p className="text-sm text-warning-strong" role="status" data-testid="draft-saved-note" data-state="error">
+        Bozza non salvata: quella sul server non si è potuta leggere e, per non sovrascriverla, quello che scrivi qui
+        non viene salvato. Registra prima di chiudere o ricaricare la pagina.
+      </p>
+    );
+  }
   if (where === 'server' && !available) {
     return (
       <p className="text-xs text-warning-strong" role="status" data-testid="draft-saved-note" data-state="error">
@@ -163,5 +185,34 @@ export function DraftSavedNote({
     <p className="text-xs text-ink-muted" role="status" data-testid="draft-saved-note">
       {where === 'server' ? 'Bozza salvata' : 'Bozza salvata su questo dispositivo'} · {whenLabel(savedAt, new Date())}
     </p>
+  );
+}
+
+/**
+ * Residuo 1: la bozza salvata non si è potuta leggere. Il form resta bloccato finché non si sceglie: riprovare
+ * (si ricarica la pagina e la lettura si ripete) o continuare senza bozza, sapendo che quello che si scrive
+ * non viene salvato come bozza (salvarlo potrebbe sostituire quella che non si è letta).
+ */
+export function DraftUnavailableGate({ onContinue }: { onContinue: () => void }) {
+  return (
+    <div role="alert" data-testid="draft-unavailable" className="space-y-2 rounded-xl border border-warning-soft bg-warning-light px-4 py-3 text-sm text-ink">
+      <p className="font-semibold text-warning-strong">La bozza salvata non si è potuta leggere.</p>
+      <p className="text-xs">
+        Se ne avevi una, è ancora sul server e non viene toccata. Riprova tra poco per ritrovarla. Se continui senza,
+        quello che scrivi in questa pagina non viene salvato come bozza: registra prima di uscire.
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="min-h-[44px] rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover"
+        >
+          Riprova a leggere la bozza
+        </button>
+        <button type="button" onClick={onContinue} className="min-h-[44px] px-2 text-sm font-semibold text-ink-muted hover:text-ink">
+          Continua senza bozza
+        </button>
+      </div>
+    </div>
   );
 }

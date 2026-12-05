@@ -14,16 +14,16 @@ export function ActivityLink({ unread, className }: { unread: number; className?
       aria-label={unread > 0 ? `Attività: ${unread} da leggere` : 'Attività'}
       title="Attività"
       className={cn(
-        'relative inline-flex items-center justify-center w-9 h-9 coarse:w-11 coarse:h-11 rounded-md text-ink-muted',
+        'relative inline-flex items-center justify-center w-10 h-10 coarse:w-11 coarse:h-11 rounded-lg text-ink-muted',
         'hover:text-ink hover:bg-surface-offset transition-colors',
         className,
       )}
     >
-      <Activity size={16} aria-hidden="true" />
+      <Activity size={18} aria-hidden="true" />
       {unread > 0 && (
         <span
           aria-hidden="true"
-          className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-primary text-primary-fg text-xs font-semibold leading-4 text-center"
+          className="absolute -top-0.5 -right-0.5 min-w-5 h-5 px-1 rounded-full bg-primary text-primary-fg text-xs font-bold leading-5 text-center"
         >
           {unread > 99 ? '99+' : unread}
         </span>

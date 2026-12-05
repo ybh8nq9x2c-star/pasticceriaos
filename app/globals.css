@@ -5,135 +5,156 @@
 /* =============================================================================
    BakeryOs — Design tokens
    Unica fonte di verità per colori, ombre, raggi e transizioni.
+   Specifica: docs/design/DESIGN_SYSTEM.md. Tre famiglie che non si mescolano:
+   neutri (superfici, testo, azioni), marchio (accent, solo segni non
+   informativi), stati (sempre con testo).
    Light di default, dark via [data-theme="dark"] sull'elemento <html>.
    ========================================================================== */
 
 :root {
-  /* Superfici */
-  --color-bg:              #F7F5F0;   /* warm off-white, carta forno */
-  --color-surface:         #FAFAF7;
+  /* Residuo 3: altezza della barra in basso (senza safe area). 56 px a 16 px; MobileChrome la aggiorna quando
+     col testo grande del browser le voci vanno su più righe. Usata dalle barre appiccicate e dal margine in fondo. */
+  --tabbar-h: 56px;
+  /* Superfici — neutre (D1 redesign: sostituiscono la carta forno calda) */
+  --color-bg:              #F5F5F3;
+  --color-surface:         #FFFFFF;
   --color-surface-2:       #FFFFFF;
-  --color-surface-offset:  #F0EDE6;
-  --color-border:          rgba(40, 30, 10, 0.10);
-  --color-divider:         rgba(40, 30, 10, 0.06);
+  --color-surface-offset:  #EFEFEC;
+  --color-border:          #E3E3DF;
+  --color-divider:         #ECECE8;
 
   /* Testo */
-  --color-text:            #1F2937;
-  --color-text-muted:      #595345;
-  /* faint (≈2:1) SOLO per elementi decorativi (icone aria-hidden, separatori,
+  --color-text:            #1D2024;
+  --color-text-muted:      #5B6068;
+  /* faint SOLO per elementi decorativi (icone aria-hidden, separatori,
      chevron): mai per testo informativo, che usa muted (≥4,5:1, UX-24). */
-  --color-text-faint:      #B5AFA4;
-  --color-text-inverse:    #FAFAF7;
+  --color-text-faint:      #A1A5AB;
+  --color-text-inverse:    #FFFFFF;
 
-  /* Da fare · marrone caldo. La tinta chiara è anche l’intestazione. */
-  --color-primary:         #92400E;
-  --color-primary-hover:   #78350F;
-  --color-primary-light:   #FEF3C7;
+  /* Azione, link e selezione: antracite. NON è il colore del marchio. */
+  --color-primary:         #1D2024;
+  --color-primary-hover:   #3A3E44;
+  --color-primary-light:   #ECECE9;
   --color-primary-fg:      #FFFFFF;
 
+  /* Marchio (caramello): solo segni non informativi — logo, segno della voce attiva. */
+  --color-accent:          #A0521C;
+
+  /* Focus: dedicato, mai uno stato. */
+  --color-focus:           #2563EB;
+  --color-focus-ring:      rgba(37, 99, 235, 0.30);
+
   /* Stato danger */
-  --color-danger:          #DC2626;
-  --color-danger-light:    #FFF9F8;
+  --color-danger:          #B42318;
+  --color-danger-light:    #FEF1F0;
   --color-danger-fg:       #FFFFFF;
 
-  /* Stato warning */
+  /* Stato warning (Da verificare) */
   --color-warning:         #B45309;
-  --color-warning-light:   #FFF7ED;
+  --color-warning-light:   #FFF6E5;
   --color-warning-fg:      #FFFFFF;
 
-  /* Stato success */
-  --color-success:         #3D6B35;
-  --color-success-light:   #EFF6EB;
+  /* Stato success (Registrato) */
+  --color-success:         #2F7D3B;
+  --color-success-light:   #EDF6EC;
   --color-success-fg:      #FFFFFF;
 
-  /* Stato info */
-  --color-info:            #92400E;
-  --color-info-light:      #FEF3C7;
+  /* Stato info (Atteso): blu, separato dal primary */
+  --color-info:            #2563EB;
+  --color-info-light:      #EEF3FF;
   --color-info-fg:         #FFFFFF;
 
-  /* Derivati: testo accessibile su tinte chiare, hover, bordi soft, ring */
-  --color-success-strong:  #3D6B35;
-  --color-warning-strong:  #9A470C;
-  --color-info-strong:     #78350F;
-  --color-danger-hover:    #B91C1C;
-  --color-primary-ring:    rgba(146, 64, 14, 0.30);
-  --color-primary-soft:    rgba(146, 64, 14, 0.35);
-  --color-danger-soft:     rgba(192, 57, 43, 0.35);
-  --color-success-soft:    rgba(61, 107, 53, 0.35);
-  --color-warning-soft:    rgba(180, 83, 9, 0.35);
-  --color-neutral-light:   rgba(40, 30, 10, 0.07);
-  --color-bg-glass:        rgba(247, 245, 240, 0.95);
+  /* Stato todo (Da fare): antracite, distinto per testo e pallino */
+  --color-todo:            #1D2024;
 
-  /* Ombre */
-  --shadow-sm: 0 1px 2px rgba(26, 23, 16, 0.06);
-  --shadow-md: 0 4px 12px rgba(26, 23, 16, 0.08);
-  --shadow-lg: 0 12px 32px rgba(26, 23, 16, 0.12);
+  /* Derivati: testo accessibile su tinte chiare, hover, bordi soft, ring */
+  --color-success-strong:  #2E6B2F;
+  --color-warning-strong:  #8A4B08;
+  --color-info-strong:     #1E40AF;
+  --color-danger-hover:    #912018;
+  --color-primary-ring:    rgba(29, 32, 36, 0.22);
+  --color-primary-soft:    rgba(29, 32, 36, 0.28);
+  --color-danger-soft:     rgba(180, 35, 24, 0.35);
+  --color-success-soft:    rgba(47, 125, 59, 0.35);
+  --color-warning-soft:    rgba(180, 83, 9, 0.35);
+  --color-neutral-light:   rgba(29, 32, 36, 0.06);
+  --color-bg-glass:        rgba(245, 245, 243, 0.94);
+
+  /* Ombre: i riquadri si reggono sul bordo */
+  --shadow-sm: 0 1px 1px rgba(16, 18, 20, 0.03);
+  --shadow-md: 0 4px 14px rgba(16, 18, 20, 0.07);
+  --shadow-lg: 0 16px 40px rgba(16, 18, 20, 0.14);
 
   /* Raggi */
   --radius-sm: 6px;
   --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 14px;
   --radius-full: 9999px;
 
   /* Transizioni */
   --transition: 160ms cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* Stack monospaziato delle quantità. Il sans arriva da next/font su <html>. */
+  /* Stack monospaziato SOLO per code/kbd. I numeri usano Atkinson con cifre tabulari. */
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
 [data-theme="dark"] {
-  --color-bg:              #131210;
-  --color-surface:         #1A1916;
-  --color-surface-2:       #201F1C;
-  --color-surface-offset:  #171614;
-  --color-border:          rgba(255, 255, 255, 0.08);
-  --color-divider:         rgba(255, 255, 255, 0.04);
+  --color-bg:              #111214;
+  --color-surface:         #17181B;
+  --color-surface-2:       #1C1D20;
+  --color-surface-offset:  #24262A;
+  --color-border:          #2E3035;
+  --color-divider:         #26282C;
 
-  --color-text:            #E8E3DA;
-  /* Contrasto informativo anche sulle tinte calde del tema scuro. */
-  --color-text-muted:      #B4ADA1;
-  --color-text-faint:      #4A4640;
-  --color-text-inverse:    #131210;
+  --color-text:            #ECEDEE;
+  --color-text-muted:      #A6ABB3;
+  --color-text-faint:      #4A4E55;
+  --color-text-inverse:    #111214;
 
-  --color-primary:         #F5B77F;
-  --color-primary-hover:   #FFD3A8;
-  --color-primary-light:   #382618;
-  --color-primary-fg:      #131210;
+  --color-primary:         #ECEDEE;
+  --color-primary-hover:   #FFFFFF;
+  --color-primary-light:   #2A2C31;
+  --color-primary-fg:      #111214;
 
-  /* UX-24: danger su surface-2 era 4,31:1 → ora ≥4,9:1 (anche su danger-light). */
-  --color-danger:          #FF8176;
-  --color-danger-light:    #2D1512;
-  --color-danger-fg:       #131210;
+  --color-accent:          #E0A46E;
+  --color-focus:           #79A8FF;
+  --color-focus-ring:      rgba(121, 168, 255, 0.40);
 
-  --color-warning:         #F5B55E;
-  --color-warning-light:   #372510;
+  --color-danger:          #FF8A80;
+  --color-danger-light:    #331816;
+  --color-danger-fg:       #111214;
 
-  --color-success:         #9BCD89;
-  --color-success-light:   #233620;
+  --color-warning:         #F2B65C;
+  --color-warning-light:   #2E2512;
+  --color-warning-fg:      #111214;
 
-  --color-info:            #F5B77F;
-  --color-info-light:      #382618;
-  --color-warning-fg:      #131210;
-  --color-success-fg:      #131210;
-  --color-info-fg:         #131210;
+  --color-success:         #7DCB8A;
+  --color-success-light:   #18291B;
+  --color-success-fg:      #111214;
 
-  --color-success-strong:  #B1DEA3;
-  --color-warning-strong:  #FFCA83;
-  --color-info-strong:     #FFD3A8;
-  --color-danger-hover:    #FF6B5B;
-  --color-primary-ring:    rgba(245, 183, 127, 0.35);
-  --color-primary-soft:    rgba(245, 183, 127, 0.40);
-  --color-danger-soft:     rgba(231, 76, 60, 0.45);
-  --color-success-soft:    rgba(46, 204, 113, 0.40);
-  --color-warning-soft:    rgba(243, 156, 18, 0.40);
+  --color-info:            #8AB4FF;
+  --color-info-light:      #17233D;
+  --color-info-fg:         #111214;
+
+  --color-todo:            #ECEDEE;
+
+  --color-success-strong:  #9AD9A5;
+  --color-warning-strong:  #F7C77E;
+  --color-info-strong:     #A9C7FF;
+  --color-danger-hover:    #FFB4AB;
+  --color-primary-ring:    rgba(236, 237, 238, 0.30);
+  --color-primary-soft:    rgba(236, 237, 238, 0.30);
+  --color-danger-soft:     rgba(255, 138, 128, 0.45);
+  --color-success-soft:    rgba(125, 203, 138, 0.40);
+  --color-warning-soft:    rgba(242, 182, 92, 0.40);
   --color-neutral-light:   rgba(255, 255, 255, 0.07);
-  --color-bg-glass:        rgba(19, 18, 16, 0.92);
+  --color-bg-glass:        rgba(17, 18, 20, 0.92);
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 1px 1px rgba(0, 0, 0, 0.2);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.5);
 }
 
 /* ── Base ──────────────────────────────────────────────────────────────────── */
@@ -147,19 +168,46 @@ html[data-theme="dark"] {
 
 body {
   font-family: var(--font-sans, system-ui), system-ui, -apple-system, sans-serif;
-  font-size: 17px;
+  font-size: 1.0625rem; /* 17 px con il testo del browser a 16 px: segue la preferenza */
   line-height: 1.5;
   background: var(--color-bg);
   color: var(--color-text);
   transition: background-color var(--transition), color var(--transition);
 }
 
-.font-mono,
+/* `font-mono` nelle pagine marca i NUMERI: Atkinson con cifre tabulari (stessa larghezza
+   per ogni cifra, a 400 e 700). Il monospazio resta solo a codice e tasti. */
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
 code,
 kbd {
   font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
   font-variant-numeric: tabular-nums;
 }
+
+/* Link in linea (.link): testo primary, grassetto, sottolineatura sempre visibile.
+   Mai su voci di navigazione, schede o pulsanti (che hanno forma propria). */
+.link {
+  color: var(--color-primary);
+  font-weight: 700;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+.link:hover {
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 2px;
+}
+/* Link d'azione con icona (Apri il piano ›, Dettaglio ›, righe con chevron): l'icona è
+   già l'affordance, quindi niente sottolineatura a riposo; torna in hover. */
+.link:has(> svg) { text-decoration-line: none; }
+.link:has(> svg):hover { text-decoration-line: underline; }
+
+/* Segnaposto dei campi: ink-muted (≥ 5,4:1 su ogni superficie, nei due temi). Il colore di
+   default del browser scende sotto 4,5:1 sui riquadri scuri. */
+::placeholder { color: var(--color-text-muted); opacity: 1; }
 
 /* Numeri tabellari nelle celle numeriche */
 .tnum { font-variant-numeric: tabular-nums; }
@@ -174,7 +222,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 summary:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
@@ -184,26 +232,22 @@ summary:focus-visible {
   input:not([type='checkbox']):not([type='radio']),
   select,
   textarea {
-    font-size: 16px;
+    font-size: max(16px, 1rem);
   }
 }
 
-/* Corpi leggibili sulle pagine operative F0b, senza ingrandire il chrome. */
-.f0b-page :is(.text-xs, .f0b-label) { font-size: 15px; line-height: 1.4; }
-.f0b-page :is(.text-sm, .text-base, .text-md) { font-size: 17px; line-height: 1.45; }
+/* Corpi leggibili sulle pagine operative (classe storica .f0b-page: Oggi, Magazzino,
+   Analytics, Banco, dettaglio documento e ricevimento…), senza ingrandire il chrome. */
+.f0b-page :is(.text-xs, .f0b-label) { font-size: 0.9375rem; line-height: 1.4; }
+.f0b-page :is(.text-sm, .text-base, .text-md) { font-size: 1.0625rem; line-height: 1.45; }
 .f0b-page input[type='search'].text-sm,
-.f0b-page .order-batch-form input.text-sm { font-size: 17px; }
+.f0b-page .order-batch-form input.text-sm { font-size: 1.0625rem; }
 .f0b-page :is(a[href], button:not(:disabled), summary, label:has(input[type="checkbox"]:not(:disabled))) {
   cursor: pointer;
 }
 
 .f0b-page [data-testid="source-stamp"] a { display: inline-flex; min-height: 44px; align-items: center; }
 .f0b-page .bg-primary-light .text-danger { color: var(--color-danger-hover); }
-
-.cream-heading {
-  background: var(--color-primary-light);
-  color: var(--color-primary-hover);
-}
 
 /* ── Safe area (notch iOS) ────────────────────────────────────────────────── */
 

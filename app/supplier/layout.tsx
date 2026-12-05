@@ -27,7 +27,7 @@ export default async function SupplierLayout({ children }: { children: React.Rea
           orgName={session.organizationName}
           userEmail={session.email}
         />
-        <div className="flex-1 pb-24 lg:pb-0">{children}</div>
+        <div className="flex-1 pb-[calc(var(--tabbar-h,56px)+2.5rem)] lg:pb-0">{children}</div>
       </main>
     </div>
   );

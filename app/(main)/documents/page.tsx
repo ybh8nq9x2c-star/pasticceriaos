@@ -62,7 +62,7 @@ export default async function DocumentsPage(
     return s ? `/documents?${s}` : '/documents';
   };
   const chip = (active: boolean) => `px-3 min-h-[44px] inline-flex items-center rounded-full text-xs font-semibold border transition-colors ${
-    active ? 'bg-primary text-primary-fg border-primary' : 'bg-surface-2 text-ink-muted border-border hover:border-primary-soft'}`;
+    active ? 'bg-primary-light text-ink font-bold border-[color:var(--color-primary-soft)]' : 'bg-surface-2 text-ink-muted border-border hover:text-ink'}`;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
@@ -72,7 +72,7 @@ export default async function DocumentsPage(
         action={
           <Link
             href="/documents/new"
-            className="px-4 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
           >
             + Registra documento
           </Link>
@@ -101,9 +101,9 @@ export default async function DocumentsPage(
             {TYPES.map((t) => <option key={t} value={t}>{DOCUMENT_TYPE_LABELS[t]}</option>)}
           </select>
         </label>
-        <button type="submit" className="h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">Cerca</button>
+        <button type="submit" className="inline-flex items-center justify-center h-11 rounded-lg border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset">Cerca</button>
         {(q || type) && (
-          <Link href={filter ? `/documents?stato=${filter}` : '/documents'} className="h-11 inline-flex items-center rounded-xl border border-border px-3 text-sm font-semibold text-ink hover:bg-surface-offset">
+          <Link href={filter ? `/documents?stato=${filter}` : '/documents'} className="h-11 inline-flex items-center rounded-lg border border-border px-3 text-sm font-semibold text-ink hover:bg-surface-offset">
             Azzera
           </Link>
         )}
@@ -130,14 +130,14 @@ export default async function DocumentsPage(
       </nav>
 
       {filtered.length === 0 ? (
-        <div className="bg-surface-2 rounded-2xl border border-border p-10 text-center" data-testid="documents-empty">
+        <div className="bg-surface-2 rounded-xl border border-border p-10 text-center" data-testid="documents-empty">
           <p className="text-lg font-bold text-ink">{docs.length === 0 ? 'Nessun documento' : 'Nessun documento con questi filtri'}</p>
           <p className="text-sm text-ink-muted mt-1 max-w-md mx-auto">
             {docs.length === 0
               ? 'Registra DDT e fatture dei fornitori: il sistema li confronta con gli ordini e con ciò che è stato ricevuto, e segnala le differenze di quantità e prezzo.'
               : 'Cambia la ricerca o lo stato per vedere gli altri documenti.'}
           </p>
-          <Link href={docs.length === 0 ? '/documents/new' : '/documents'} className="inline-flex min-h-[44px] items-center mt-2 text-sm font-semibold text-primary hover:underline">
+          <Link href={docs.length === 0 ? '/documents/new' : '/documents'} className="inline-flex min-h-[44px] items-center mt-2 text-sm font-semibold text-primary link">
             {docs.length === 0 ? 'Registra il primo documento →' : 'Mostra tutti i documenti attivi →'}
           </Link>
         </div>
@@ -175,15 +175,15 @@ export default async function DocumentsPage(
         </div>
 
         {/* Desktop: tabella */}
-        <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-x-auto">
+        <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-bg border-b border-border">
               <tr>
-                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Documento</th>
-                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Fornitore</th>
-                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Data</th>
-                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Stato e causa</th>
-                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Totale</th>
+                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Documento</th>
+                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Fornitore</th>
+                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Data</th>
+                <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Stato e causa</th>
+                <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Totale</th>
                 <th className="px-6 py-3"><span className="sr-only">Collegamenti</span></th>
               </tr>
             </thead>
@@ -207,11 +207,11 @@ export default async function DocumentsPage(
                     </td>
                     <td className="px-6 py-3.5 text-right whitespace-nowrap">
                       {d.purchaseOrderId && (
-                        <Link href={`/orders/${d.purchaseOrderId}`} className="mr-3 text-xs font-semibold text-primary hover:underline" data-testid="document-order-link">
+                        <Link href={`/orders/${d.purchaseOrderId}`} className="mr-3 text-xs font-semibold text-primary link" data-testid="document-order-link">
                           Ordine
                         </Link>
                       )}
-                      <Link href={`/documents/${d.id}`} className="text-xs font-semibold text-primary hover:underline">
+                      <Link href={`/documents/${d.id}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
                         Apri →
                       </Link>
                     </td>

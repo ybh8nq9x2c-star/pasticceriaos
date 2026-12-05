@@ -11,7 +11,7 @@ import { IDLE_STATE } from '@/lib/utils';
 import { createSupplierAction } from '@/modules/catalog/actions';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary bg-surface-2';
+const fieldClass = 'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 const optClass   = 'text-ink-muted font-normal text-xs';
 
@@ -27,7 +27,7 @@ export default function NewSupplierPage() {
         <h1 className="text-3xl font-bold text-ink mt-3">Nuovo fornitore</h1>
       </div>
 
-      <div className="bg-surface-2 rounded-2xl border border-border p-6">
+      <div className="bg-surface-2 rounded-xl border border-border p-6">
         <form action={formAction} className="space-y-5">
           {state.status === 'error' && (
             <div className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
@@ -100,13 +100,13 @@ export default function NewSupplierPage() {
           <div className="flex gap-3 pt-1">
             <Link
               href="/suppliers"
-              className="flex-1 py-3 text-center rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 text-center rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
             >
               Annulla
             </Link>
             <SubmitButton
               pendingLabel="Salvataggio…"
-              className="flex-1 py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
             >
               Salva fornitore
             </SubmitButton>

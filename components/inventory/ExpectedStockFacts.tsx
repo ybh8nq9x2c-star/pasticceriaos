@@ -31,7 +31,7 @@ export function ExpectedStockFacts({
     <div className={`flex flex-col gap-1 ${align === 'end' ? 'items-end' : 'items-start'}`}>
       {exp && <QuantityFact quantity={expected.quantity} unit={unit} fact={exp} size="sm" align={align} />}
       {check && (
-        <Link href="/orders" className="hover:underline">
+        <Link href="/orders" className="inline-flex min-h-[44px] items-center hover:underline">
           <FactTag fact={check} />
         </Link>
       )}

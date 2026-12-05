@@ -40,7 +40,7 @@ export default async function BatchesPage() {
       />
 
       {batches.length === 0 ? (
-        <div className="bg-surface-2 rounded-2xl border border-border p-10 text-center">
+        <div className="bg-surface-2 rounded-xl border border-border p-10 text-center">
           <div className="w-10 h-10 rounded-full bg-success-light flex items-center justify-center mx-auto mb-3">
             <span className="text-success-strong text-lg font-bold">✓</span>
           </div>
@@ -48,14 +48,14 @@ export default async function BatchesPage() {
           <p className="text-sm text-ink-muted mt-1 max-w-md mx-auto">
             I lotti si registrano alla ricezione di un ordine, dalla pagina dell'ordine ricevuto.
           </p>
-          <Link href="/orders" className="inline-block mt-3 text-sm font-semibold text-primary hover:underline">
+          <Link href="/orders" className="inline-block mt-3 text-sm font-semibold text-primary link">
             Vai agli ordini →
           </Link>
         </div>
       ) : (
         <>
           {expired.length > 0 && (
-            <section id="scaduti" className="rounded-2xl border border-danger-soft bg-surface-2 overflow-hidden">
+            <section id="scaduti" className="rounded-xl border border-danger-soft bg-surface-2 overflow-hidden">
               <div className="px-4 py-3 bg-danger-light border-b border-danger-soft">
                 <p className="text-sm font-semibold text-danger">
                   Scaduto · verifica — {expired.length} {expired.length === 1 ? 'lotto' : 'lotti'} ancora in magazzino
@@ -88,7 +88,7 @@ export default async function BatchesPage() {
           )}
 
           {urgent.length > 0 && (
-            <div className="rounded-2xl border border-danger-soft bg-danger-light p-4">
+            <div className="rounded-xl border border-danger-soft bg-danger-light p-4">
               <p className="text-sm font-semibold text-danger">
                 ⚠️ {urgent.length} {urgent.length === 1 ? 'lotto scade' : 'lotti scadono'} entro 3 giorni
               </p>
@@ -96,15 +96,15 @@ export default async function BatchesPage() {
           )}
 
           {upcoming.length > 0 && (
-          <div className="bg-surface-2 rounded-2xl border border-border overflow-x-auto">
+          <div className="bg-surface-2 rounded-xl border border-border overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-bg border-b border-border">
                 <tr>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ingrediente</th>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Lotto</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Residuo</th>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Scadenza</th>
-                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs uppercase tracking-wide">Usalo in</th>
+                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Ingrediente</th>
+                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Lotto</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Residuo</th>
+                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Scadenza</th>
+                  <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Usalo in</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider">

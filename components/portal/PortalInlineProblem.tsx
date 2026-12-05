@@ -3,7 +3,7 @@ import Link from 'next/link';
 
 export function PortalInlineProblem({ retryHref, notFound, backHref }: { retryHref: string; notFound?: boolean; backHref?: string }) {
   return (
-    <div className="bg-surface-2 rounded-2xl border border-border p-5 space-y-3" data-testid="portal-inline-problem" data-problem={notFound ? 'not_found' : 'unavailable'} role="alert">
+    <div className="bg-surface-2 rounded-xl border border-border p-5 space-y-3" data-testid="portal-inline-problem" data-problem={notFound ? 'not_found' : 'unavailable'} role="alert">
       <p className="font-semibold text-ink">{notFound ? 'Ordine non disponibile' : 'Non riesco a leggere gli ordini adesso'}</p>
       <p className="text-sm text-ink-muted">
         {notFound

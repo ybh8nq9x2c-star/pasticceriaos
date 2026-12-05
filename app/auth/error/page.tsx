@@ -21,7 +21,7 @@ export default async function AuthErrorPage(props: { searchParams: Promise<{ rea
           <Logo size={30} className="justify-center" />
         </div>
 
-        <div className="bg-surface-2 rounded-2xl border border-border p-8">
+        <div className="bg-surface-2 rounded-xl border border-border p-8">
           <div className="mx-auto mb-4 w-12 h-12 rounded-full bg-warning-light flex items-center justify-center text-2xl">
             ⚠️
           </div>
@@ -34,13 +34,13 @@ export default async function AuthErrorPage(props: { searchParams: Promise<{ rea
           <div className="mt-6 flex flex-col gap-2">
             <Link
               href="/login"
-              className="w-full py-3 bg-primary hover:bg-primary-hover text-primary-fg rounded-xl font-semibold text-sm transition-colors"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 bg-primary hover:bg-primary-hover text-primary-fg rounded-lg font-semibold text-sm transition-colors"
             >
               Vai al login
             </Link>
             <Link
               href="/signup"
-              className="w-full py-3 border border-border text-ink rounded-xl font-semibold text-sm hover:bg-surface-offset transition-colors"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 border border-border text-ink rounded-lg font-semibold text-sm hover:bg-surface-offset transition-colors"
             >
               Registrati di nuovo
             </Link>

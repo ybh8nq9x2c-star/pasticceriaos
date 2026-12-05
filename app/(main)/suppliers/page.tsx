@@ -49,7 +49,7 @@ export default async function SuppliersPage() {
         action={
           <Link
             href="/suppliers/new"
-            className="px-4 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
           >
             + Nuovo fornitore
           </Link>
@@ -76,7 +76,7 @@ export default async function SuppliersPage() {
       </div>
 
       {/* Collegamento via chiave (ex-marketplace, assorbito qui) */}
-      <div className="bg-surface-2 rounded-2xl border border-border p-6">
+      <div className="bg-surface-2 rounded-xl border border-border p-6">
         <h2 className="text-base font-bold text-ink mb-1">
           Collega un fornitore con il workspace
         </h2>

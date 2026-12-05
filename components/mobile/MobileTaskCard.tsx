@@ -33,7 +33,7 @@ export function MobileTaskCard({
   return (
     <Link
       href={href}
-      className="flex items-center gap-3 min-h-[64px] px-4 py-3 rounded-2xl border border-border bg-surface-2 active:bg-surface-offset transition-colors"
+      className="flex items-center gap-3 min-h-[64px] px-4 py-3 rounded-xl border border-border bg-surface-2 active:bg-surface-offset transition-colors"
     >
       <span
         aria-hidden="true"

@@ -36,7 +36,7 @@ const euro = (value: number) => `€${formatCurrency(value)}`;
 const qty = (value: number) => value.toLocaleString('it-IT', { maximumFractionDigits: 3 });
 const batches = (count: number) => `${qty(count)} ${count === 1 ? 'infornata' : 'infornate'}`;
 const day = (iso: string) => new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', timeZone: 'Europe/Rome' }).format(new Date(iso));
-const action = 'inline-flex min-h-[44px] items-center gap-1 font-semibold text-primary hover:underline';
+const action = 'inline-flex min-h-[44px] items-center gap-1 font-semibold text-primary link';
 
 /** Andamento del costo per porzione: solo se lo storico prezzi lo regge, con periodo e motivo. */
 async function Trend({ history, lines, basePortions, since }: {
@@ -73,7 +73,7 @@ async function Trend({ history, lines, basePortions, since }: {
       <ul className="f0b-label text-ink-muted">
         {trend.changes.map((c) => (
           <li key={c.ingredientProductId}>
-            <Link href={`/ingredients/${c.ingredientProductId}`} className="font-semibold text-primary hover:underline">{c.ingredientName}</Link>
+            <Link href={`/ingredients/${c.ingredientProductId}`} className="font-semibold text-primary link">{c.ingredientName}</Link>
             {' '}da <span className="tnum">€{formatCurrency(c.from)}</span> a <span className="tnum">€{formatCurrency(c.to)}</span> al {UNIT_SHORT[c.unit as keyof typeof UNIT_SHORT] ?? c.unit}, prezzo registrato il {day(c.changedAt)}.
           </li>
         ))}

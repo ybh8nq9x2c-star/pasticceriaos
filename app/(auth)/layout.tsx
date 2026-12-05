@@ -1,6 +1,7 @@
 // =============================================================================
 // app/(auth)/layout.tsx
-// Shell delle pagine di autenticazione: pannello brand a sinistra (desktop),
+// Shell delle pagine di autenticazione: pannello brand a sinistra (desktop, neutro
+// dal redesign: superficie + bordo, marchio solo nel logo),
 // form a destra. Icone Lucide, brand BakeryOs via <Logo> (currentColor).
 // =============================================================================
 
@@ -18,10 +19,10 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
   return (
     <div className="min-h-screen bg-bg flex">
       {/* Pannello brand — metà sinistra su desktop */}
-      <div className="hidden lg:flex flex-col justify-between w-1/2 bg-primary p-14 text-primary-fg">
+      <div className="hidden lg:flex flex-col justify-between w-1/2 bg-surface border-r border-border p-14 text-ink">
         <div>
-          <Logo size={28} className="text-primary-fg" />
-          <p className="mt-5 text-primary-fg/70 text-sm leading-relaxed max-w-xs">
+          <Logo size={28} />
+          <p className="mt-5 text-ink-muted text-base leading-relaxed max-w-xs">
             Il sistema operativo per la gestione completa di pasticcerie
             artigianali e dei loro fornitori.
           </p>
@@ -29,14 +30,14 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
 
         <ul className="space-y-5">
           {FEATURES.map(({ icon: Icon, label }) => (
-            <li key={label} className="flex items-center gap-3 text-sm text-primary-fg/85">
-              <Icon size={18} aria-hidden="true" className="shrink-0" />
+            <li key={label} className="flex items-center gap-3 text-base text-ink">
+              <Icon size={18} aria-hidden="true" className="shrink-0 text-ink-muted" />
               <span>{label}</span>
             </li>
           ))}
         </ul>
 
-        <p className="text-primary-fg/40 text-xs">© {new Date().getFullYear()} BakeryOs</p>
+        <p className="text-ink-muted text-xs">© {new Date().getFullYear()} BakeryOs</p>
       </div>
 
       {/* Pannello form — metà destra (piena su mobile) */}

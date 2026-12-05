@@ -48,7 +48,7 @@ export function DataTable<Row>({
                   key={col.key}
                   scope="col"
                   className={cn(
-                    'px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-ink-muted text-left whitespace-nowrap',
+                    'px-4 py-2.5 text-xs font-medium text-ink-muted text-left whitespace-nowrap',
                     col.numeric && 'text-right',
                     col.className,
                   )}

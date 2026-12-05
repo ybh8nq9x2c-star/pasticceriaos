@@ -24,7 +24,7 @@ export function DraftOrdersButton({ planId }: { planId: string }) {
     return (
       <div>
         <p role="status" className="text-xs font-semibold text-success-strong">{state.message}</p>
-        <Link href="/orders" className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary hover:underline">
+        <Link href="/orders" className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary link">
           Rivedi le bozze →
         </Link>
       </div>
@@ -40,7 +40,7 @@ export function DraftOrdersButton({ planId }: { planId: string }) {
           {/fornitore/i.test(state.error) && (
             <Link
               href="/ingredients"
-              className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary hover:underline"
+              className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary link"
             >
               Assegna fornitori →
             </Link>
@@ -50,7 +50,7 @@ export function DraftOrdersButton({ planId }: { planId: string }) {
       <form action={formAction}>
         <SubmitButton
           pendingLabel="Generazione…"
-          className="min-h-[44px] rounded-xl border border-border px-3 py-2 text-sm font-semibold text-primary hover:bg-surface-offset"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg border border-border px-3 py-2 text-sm font-semibold text-primary hover:bg-surface-offset"
         >
           <ShoppingCart size={14} aria-hidden="true" /> Genera bozze per fornitore
         </SubmitButton>

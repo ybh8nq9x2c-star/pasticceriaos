@@ -76,18 +76,18 @@ export default async function StockSearchPage(props: { searchParams: Promise<{ q
       )}
 
       {result && total === 0 && !result.partial && (
-        <div className="rounded-2xl border border-border bg-surface-2 p-5 text-sm text-ink-muted" data-testid="stock-search-empty">
+        <div className="rounded-xl border border-border bg-surface-2 p-5 text-sm text-ink-muted" data-testid="stock-search-empty">
           Nessun prodotto, ricetta o lotto contiene «{result.q}». Controlla il nome o{' '}
-          <Link href="/ingredients/new" className="font-semibold text-primary hover:underline">aggiungi l&apos;ingrediente</Link>.
+          <Link href="/ingredients/new" className="font-semibold text-primary link">aggiungi l&apos;ingrediente</Link>.
         </div>
       )}
 
       {result && result.rows.length > 0 && (
         <section aria-labelledby="res-prodotti">
-          <h2 id="res-prodotti" className="mb-2 text-sm font-semibold uppercase tracking-wide text-ink-muted">
+          <h2 id="res-prodotti" className="mb-2 text-sm font-semibold text-ink-muted">
             {result.rows.length} prodott{result.rows.length === 1 ? 'o' : 'i'} per «{result.q}»
           </h2>
-          <ul className="divide-y divide-divider overflow-hidden rounded-2xl border border-border bg-surface-2" data-testid="stock-search-results">
+          <ul className="divide-y divide-divider overflow-hidden rounded-xl border border-border bg-surface-2" data-testid="stock-search-results">
             {result.rows.map((r) => (
               <li key={`${r.kind}-${r.id}`}>
                 <Link
@@ -112,10 +112,10 @@ export default async function StockSearchPage(props: { searchParams: Promise<{ q
 
       {result && result.lots.length > 0 && (
         <section aria-labelledby="res-lotti">
-          <h2 id="res-lotti" className="mb-2 text-sm font-semibold uppercase tracking-wide text-ink-muted">
+          <h2 id="res-lotti" className="mb-2 text-sm font-semibold text-ink-muted">
             Lotti per «{result.q}»
           </h2>
-          <ul className="divide-y divide-divider overflow-hidden rounded-2xl border border-border bg-surface-2">
+          <ul className="divide-y divide-divider overflow-hidden rounded-xl border border-border bg-surface-2">
             {result.lots.map((l) => {
               const expired = l.expiryDate < today;
               return (

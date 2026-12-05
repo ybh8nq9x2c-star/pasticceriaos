@@ -17,9 +17,9 @@ import type { TeamOverview } from '@/modules/identity/team';
 
 const ROLE_LABELS: Record<string, string> = { owner: 'Titolare', baker: 'Responsabile laboratorio', viewer: 'Operatore (sola lettura)' };
 const CHANNEL_LABELS: Record<string, string> = { whatsapp: 'WhatsApp', telegram: 'Telegram di prova' };
-const fieldClass = 'rounded-xl border border-border bg-surface-2 px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary';
-const buttonClass = 'inline-flex items-center justify-center rounded-xl px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-60';
-const quiet = `${buttonClass} border border-border text-ink hover:bg-bg`;
+const fieldClass = 'min-h-[44px] rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus';
+const buttonClass = 'inline-flex min-h-[44px] items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-60';
+const quiet = `${buttonClass} border border-border bg-surface-2 text-ink hover:bg-surface-offset`;
 
 const formatDay = (iso: string) => new Date(iso).toLocaleDateString('it-IT', { day: '2-digit', month: 'long', year: 'numeric' });
 const formatMoment = (iso: string) => new Date(iso).toLocaleString('it-IT', { day: '2-digit', month: 'long', hour: '2-digit', minute: '2-digit' });
@@ -98,7 +98,7 @@ export function TeamAccessCard({ overview }: { overview: TeamOverview }) {
                     {confirmRemove === member.userId ? (
                       <form action={removeAction} className="flex items-center gap-2">
                         <input type="hidden" name="userId" value={member.userId} />
-                        <button type="submit" disabled={removing} className={`${buttonClass} bg-danger text-white hover:opacity-90`} data-testid="team-remove-confirm">
+                        <button type="submit" disabled={removing} className={`${buttonClass} bg-danger text-danger-fg hover:opacity-90`} data-testid="team-remove-confirm">
                           {removing ? 'Rimuovo…' : 'Conferma rimozione'}
                         </button>
                         <button type="button" className={quiet} onClick={() => setConfirmRemove(null)}>Annulla</button>
@@ -186,7 +186,7 @@ export function TeamAccessCard({ overview }: { overview: TeamOverview }) {
               <option value="viewer">Operatore (sola lettura)</option>
             </select>
           </div>
-          <button type="submit" disabled={inviting} className={`${buttonClass} bg-primary text-white hover:opacity-90`}>
+          <button type="submit" disabled={inviting} className={`${buttonClass} bg-primary text-primary-fg hover:opacity-90`}>
             {inviting ? 'Creo…' : 'Crea invito'}
           </button>
         </form>

@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: 'Impostazioni fornitore' };
 
 function SectionCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+    <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
       <div className="px-6 py-4 border-b border-divider bg-bg">
         <h2 className="text-base font-bold text-ink">{title}</h2>
       </div>
@@ -43,7 +43,7 @@ function Row({
       <div className="flex items-center gap-3">
         <span className="text-sm font-medium text-ink">{value}</span>
         {href && (
-          <Link href={href} className="text-xs font-semibold text-primary hover:underline shrink-0">
+          <Link href={href} className="text-xs font-semibold text-primary link shrink-0">
             {hrefLabel ?? 'Gestisci →'}
           </Link>
         )}
@@ -107,7 +107,7 @@ export default async function SupplierSettingsPage() {
       </SectionCard>
 
       {activeCatalog.length === 0 && (
-        <div className="rounded-2xl border border-primary-soft bg-primary-light p-5 text-sm text-primary-hover">
+        <div className="rounded-xl border border-primary-soft bg-primary-light p-5 text-sm text-primary-hover">
           Il catalogo è vuoto: i clienti collegati non possono ancora ordinare.{' '}
           <Link href="/supplier/catalog" className="underline font-semibold">
             Aggiungi i tuoi prodotti

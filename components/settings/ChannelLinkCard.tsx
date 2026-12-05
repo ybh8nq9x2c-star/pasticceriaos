@@ -14,7 +14,7 @@ import { revokeChannelLinkAction, startChannelLinkAction, type LinkActionState }
 import type { LinkChannel, LinkStatus } from '@/modules/whatsapp/link';
 
 const buttonClass =
-  'inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors disabled:opacity-60';
+  'inline-flex min-h-[44px] items-center justify-center rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors disabled:opacity-60';
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleString('it-IT', { day: '2-digit', month: 'long', hour: '2-digit', minute: '2-digit' });
@@ -92,7 +92,7 @@ export function ChannelLinkCard({ channel = 'whatsapp', initial, configured, bus
           )}
           <form action={startAction}>
             <input type="hidden" name="channel" value={channel} />
-            <button type="submit" disabled={starting} className={`${buttonClass} bg-primary text-white hover:opacity-90`}>
+            <button type="submit" disabled={starting} className={`${buttonClass} bg-primary text-primary-fg hover:opacity-90`}>
               {starting ? 'Genero…' : code || initial.status === 'pending' ? 'Genera un nuovo codice' : copy.link}
             </button>
           </form>

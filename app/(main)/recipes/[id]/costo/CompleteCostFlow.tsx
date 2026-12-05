@@ -173,9 +173,9 @@ function PricesStep({
 
   if (state.kind === 'empty') {
     return (
-      <div className="rounded-2xl border border-border bg-surface-2 p-5 text-sm text-ink-muted" data-testid="cost-empty">
+      <div className="rounded-xl border border-border bg-surface-2 p-5 text-sm text-ink-muted" data-testid="cost-empty">
         {costStateLabel(state)}.{' '}
-        <Link href={`/recipes/${recipeId}/edit`} className="font-semibold text-primary hover:underline">
+        <Link href={`/recipes/${recipeId}/edit`} className="font-semibold text-primary link">
           Aggiungi gli ingredienti →
         </Link>
       </div>
@@ -197,7 +197,7 @@ function PricesStep({
   }
 
   return (
-    <form onSubmit={submit} className="rounded-2xl border border-border bg-surface-2 p-5 space-y-4" data-testid="cost-prices-step">
+    <form onSubmit={submit} className="rounded-xl border border-border bg-surface-2 p-5 space-y-4" data-testid="cost-prices-step">
       <div>
         <p className="text-sm font-bold text-ink" data-testid="cost-incomplete-label">{costStateLabel(state)}</p>
         {missing.length > 0 && (
@@ -261,7 +261,7 @@ function PricesStep({
             <button
               type="button"
               onClick={() => setChangeYield(true)}
-              className="min-h-[44px] px-2 text-xs font-semibold text-primary hover:underline"
+              className="min-h-[44px] px-2 text-xs font-semibold text-primary link"
             >
               Cambia
             </button>
@@ -295,7 +295,7 @@ function SellStep({
   return (
     <form
       onSubmit={(e) => { e.preventDefault(); if (value.trim()) onSave(value.trim()); }}
-      className="rounded-2xl border border-border bg-surface-2 p-5 space-y-4"
+      className="rounded-xl border border-border bg-surface-2 p-5 space-y-4"
       data-testid="cost-sell-step"
     >
       <p className="text-sm text-ink">
@@ -342,11 +342,11 @@ function ResultStep({
 }) {
   return (
     <div className="space-y-4" data-testid="cost-result">
-      <div className="rounded-2xl border border-border bg-surface-2 p-5">
+      <div className="rounded-xl border border-border bg-surface-2 p-5">
         <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-success-strong">
           <CheckCircle2 size={14} aria-hidden="true" /> Costo calcolato
         </p>
-        <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Costo per pezzo</p>
+        <p className="mt-2 text-xs font-semibold text-ink-muted">Costo per pezzo</p>
         <p className="text-3xl font-bold text-ink tnum" data-testid="cost-per-portion">
           €{formatCurrency(state.costPerPortion)}
           <span className="text-sm font-normal text-ink-muted"> a porzione · resa {basePortions}</span>
@@ -357,7 +357,7 @@ function ResultStep({
         </p>
 
         <div className="mt-4 border-t border-divider pt-3" data-testid="cost-margin">
-          <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{MARGIN_LABEL_TITLE}</p>
+          <p className="text-xs font-semibold text-ink-muted">{MARGIN_LABEL_TITLE}</p>
           {state.marginPct !== null && state.sellPricePerPortion !== null ? (
             <>
               <p className={`text-2xl font-bold tnum ${
@@ -368,14 +368,14 @@ function ResultStep({
                   {' '}· €{formatCurrency(state.marginPerPortion ?? 0)} a pezzo su €{formatCurrency(state.sellPricePerPortion)}
                 </span>
               </p>
-              <button type="button" onClick={onEditSell} className="min-h-[44px] text-xs font-semibold text-primary hover:underline">
+              <button type="button" onClick={onEditSell} className="min-h-[44px] text-xs font-semibold text-primary link">
                 Cambia prezzo di vendita
               </button>
             </>
           ) : (
             <p className="text-sm text-ink-muted">
               Serve il prezzo di vendita.{' '}
-              <button type="button" onClick={onEditSell} className="min-h-[44px] font-semibold text-primary hover:underline">
+              <button type="button" onClick={onEditSell} className="min-h-[44px] font-semibold text-primary link">
                 Imposta il prezzo di vendita
               </button>
             </p>
@@ -386,7 +386,7 @@ function ResultStep({
         </div>
       </div>
 
-      <details className="rounded-2xl border border-border bg-surface-2 p-5" data-testid="cost-sources">
+      <details className="rounded-xl border border-border bg-surface-2 p-5" data-testid="cost-sources">
         <summary className="cursor-pointer text-sm font-semibold text-ink min-h-[44px] flex items-center">
           Da dove vengono i prezzi ({lines.length} ingredienti)
         </summary>
@@ -394,7 +394,7 @@ function ResultStep({
           {lines.map((l) => (
             <li key={l.key} className="py-2.5 flex items-start justify-between gap-3 text-sm">
               <span className="min-w-0">
-                <Link href={`/ingredients/${l.ingredientProductId}#prezzo`} className="font-medium text-ink hover:text-primary hover:underline">
+                <Link href={`/ingredients/${l.ingredientProductId}#prezzo`} className="font-medium text-ink hover:text-primary link">
                   {l.name}
                 </Link>
                 <span className="block text-xs text-ink-muted font-mono">
@@ -418,14 +418,14 @@ function ResultStep({
       <div className="flex flex-col gap-2 sm:flex-row">
         <Link
           href={`/recipes/${recipeId}`}
-          className="flex-1 inline-flex items-center justify-center min-h-[44px] rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover"
+          className="flex-1 inline-flex items-center justify-center min-h-[44px] rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover"
           data-testid="cost-open-recipe"
         >
           Vai alla ricetta
         </Link>
         <Link
           href="/dashboard"
-          className="flex-1 inline-flex items-center justify-center min-h-[44px] rounded-xl border border-border text-ink text-sm font-semibold hover:bg-surface-offset"
+          className="flex-1 inline-flex items-center justify-center min-h-[44px] rounded-lg border border-border text-ink text-sm font-semibold hover:bg-surface-offset"
         >
           Torna a Oggi
         </Link>

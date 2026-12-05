@@ -88,7 +88,7 @@ export default async function ProductionDetailPage({
 
   return (
     <div className={`f0b-page mx-auto max-w-4xl space-y-6 p-4 sm:p-6 lg:p-8 ${canComplete ? 'max-lg:pb-24' : ''}`}>
-      <header className="cream-heading space-y-2 rounded-2xl p-4 sm:p-5">
+      <header className="space-y-2">
         <Link href="/production" className="inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold hover:underline">
           <ArrowLeft size={16} aria-hidden="true" /> Produzione
         </Link>
@@ -154,7 +154,7 @@ export default async function ProductionDetailPage({
               <StickyActionBar fixedOnMobile className="lg:w-fit">
                 <CompleteProductionButton planId={plan.id} recipeCount={plan.items.length} totalPortions={totalPortions}
                   ingredientCount={requirements?.length ?? null} shortageCount={shortage.length} preflight={preflight}
-                  className="min-h-[44px] w-full rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover" />
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover" />
               </StickyActionBar>
               <form action={handleCancel}>
                 <SubmitButton pendingLabel="Annullamento…"
@@ -180,7 +180,7 @@ export default async function ProductionDetailPage({
         <p className="text-xs text-ink-muted">Ricette e porzioni dal piano</p>
         <SourceStamp section="piano" source={sectionSource([{ label: 'piano', ok: true, at: planReadAt }])} />
         {plan.items.length === 0 ? <p className="text-sm text-ink-muted">Nessuna ricetta in questo piano.</p> : (
-          <ul className="divide-y divide-divider rounded-2xl border border-border bg-surface-2">
+          <ul className="divide-y divide-divider rounded-xl border border-border bg-surface-2">
             {plan.items.map((item) => (
               <li key={item.id} className="grid gap-2 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
                 <div className="flex min-w-0 items-start gap-2">
@@ -233,7 +233,7 @@ export default async function ProductionDetailPage({
                           </p>
                           {row.excludedRecipeIds.map((recipeId) => (
                             <Link key={recipeId} href={`/recipes/${recipeId}/edit`}
-                              className="mr-3 inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">
+                              className="mr-3 inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
                               {row.excludedRecipeIds.length === 1
                                 ? 'Correggi la ricetta →'
                                 : `Correggi «${recipeNames.get(recipeId) ?? 'ricetta'}» →`}
@@ -243,7 +243,7 @@ export default async function ProductionDetailPage({
                       )}
                       {state !== 'unit_excluded' && (
                         <p>
-                          <strong className={missing ? 'text-primary' : 'text-success-strong'}>{missing ? 'Da fare' : FACT_LABELS.recorded}</strong>
+                          <strong className={missing ? 'text-todo' : 'text-success-strong'}>{missing ? 'Da fare' : FACT_LABELS.recorded}</strong>
                           {missing
                             ? ` · manca ${formatQuantity(row.estimatedShortage)} ${unit}`
                             : excluded ? ' · copre le righe calcolate' : ' · copre il fabbisogno'}
@@ -259,7 +259,7 @@ export default async function ProductionDetailPage({
           {shortage.length > 0 && (
             <div className="space-y-2">
               {!canComplete && <DraftOrdersButton planId={plan.id} />}
-              <Link href={`/orders/new?plan=${plan.id}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">
+              <Link href={`/orders/new?plan=${plan.id}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
                 Componi l’ordine a mano
               </Link>
             </div>

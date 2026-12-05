@@ -12,13 +12,13 @@ import { IDLE_STATE } from '@/lib/utils';
 import { supplierUploadDocumentAction } from '@/modules/documents/actions';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary';
+const fieldClass = 'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus';
 
 export function SupplierDocumentUpload({ orderId }: { orderId: string }) {
   const [state, formAction] = useActionState(supplierUploadDocumentAction, IDLE_STATE);
 
   return (
-    <div className="bg-surface-2 rounded-2xl border border-border p-4 sm:p-5">
+    <div className="bg-surface-2 rounded-xl border border-border p-4 sm:p-5">
       <h2 className="font-semibold mb-1">Aggiungi riferimenti del DDT o della fattura</h2>
       <p className="text-xs text-ink-muted mb-3">
         Numero, data e totale del documento per questo ordine (nessun file da allegare): il
@@ -46,7 +46,7 @@ export function SupplierDocumentUpload({ orderId }: { orderId: string }) {
         <input name="notes" type="text" maxLength={500} placeholder="Note (opz.)" className={fieldClass} />
         <SubmitButton
           pendingLabel="Invio…"
-          className="w-full py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
         >
           Aggiungi riferimenti
         </SubmitButton>

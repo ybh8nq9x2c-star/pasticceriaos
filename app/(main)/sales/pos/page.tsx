@@ -43,7 +43,7 @@ function StepCard({
   n: number; title: string; done: boolean; children: React.ReactNode; id?: string;
 }) {
   return (
-    <section id={id} className="rounded-2xl border border-border bg-surface-2 p-4 sm:p-5 scroll-mt-4">
+    <section id={id} className="rounded-xl border border-border bg-surface-2 p-4 sm:p-5 scroll-mt-4">
       <div className="flex items-center gap-3 mb-3">
         <span
           aria-hidden="true"
@@ -100,7 +100,7 @@ export default async function PosWizardPage(props: { searchParams: Promise<{ hig
             <RefreshStatusButton />
             <Link
               href="/sales/inbox"
-              className="px-4 py-2.5 border border-border rounded-xl text-sm font-semibold text-ink hover:bg-surface-offset transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 border border-border rounded-lg text-sm font-semibold text-ink hover:bg-surface-offset transition-colors whitespace-nowrap"
             >
               Scontrini della cassa →
             </Link>
@@ -279,7 +279,7 @@ export default async function PosWizardPage(props: { searchParams: Promise<{ hig
       <div className="mt-6">
         {regime
           ? <SalesRegimeCard regime={regime.regime} since={regime.since} posVerified={regime.posVerified} isOwner={session.role === 'owner'} />
-          : <p className="rounded-2xl border border-border bg-surface-2 p-4 text-sm text-warning-strong">Non riesco a leggere il regime delle vendite. Riprova tra poco.</p>}
+          : <p className="rounded-xl border border-border bg-surface-2 p-4 text-sm text-warning-strong">Non riesco a leggere il regime delle vendite. Riprova tra poco.</p>}
       </div>
     </div>
   );

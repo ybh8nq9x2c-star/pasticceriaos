@@ -54,11 +54,11 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto">
       <div className="mb-6">
-        <Link href="/ingredients" className="text-sm text-ink-muted hover:text-ink transition-colors">
+        <Link href="/ingredients" className="inline-flex min-h-[44px] items-center text-sm text-ink-muted hover:text-ink transition-colors">
           ← Ingredienti
         </Link>
-        <div className="flex items-center justify-between mt-3">
-          <h1 className="text-3xl font-bold text-ink">{ingredient.name}</h1>
+        <div className="flex items-center justify-between gap-3 mt-3">
+          <h1 className="min-w-0 text-3xl font-bold text-ink [overflow-wrap:anywhere]">{ingredient.name}</h1>
           <Badge variant={ingredient.isActive ? 'success' : 'neutral'}>
             {ingredient.isActive ? 'Attivo' : 'Inattivo'}
           </Badge>
@@ -75,8 +75,8 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
       />
 
       {/* V4 → ADR 007 — Provenienza: prezzo → ultimo evento del registro → fattura/ordine; storico dagli eventi. */}
-      <section id="prezzo" className="mt-6 rounded-2xl border border-border bg-surface-2 p-5" data-testid="ingredient-price-origin">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-muted">Prezzo e origine</h2>
+      <section id="prezzo" className="mt-6 rounded-xl border border-border bg-surface-2 p-5" data-testid="ingredient-price-origin">
+        <h2 className="text-sm font-semibold text-ink-muted">Prezzo e origine</h2>
         <p className="mt-2 text-sm text-ink">
           {ingredient.unitPrice !== null
             ? <>{formatUnitPrice(ingredient.unitPrice, ingredient.unit)} · prezzo corrente in anagrafica</>
@@ -91,7 +91,7 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
           I costi delle ricette usano il prezzo corrente. Ogni cambio di prezzo resta registrato qui sotto con la sua origine.
         </p>
 
-        <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-ink-muted">Storico prezzi</h3>
+        <h3 className="mt-4 text-xs font-semibold text-ink-muted">Storico prezzi</h3>
         {history === null ? (
           <p className="mt-1 text-sm text-warning-strong" data-testid="price-history-unavailable">Storico non disponibile · il registro prezzi non si legge in questo momento</p>
         ) : history.length === 0 ? (
@@ -122,10 +122,10 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
         )}
       </section>
 
-      <section className="mt-4 rounded-2xl border border-border bg-surface-2 p-5" data-testid="ingredient-recent-movements">
+      <section className="mt-4 rounded-xl border border-border bg-surface-2 p-5" data-testid="ingredient-recent-movements">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-muted">Ultimi movimenti</h2>
-          <Link href={`/inventory/movements?ingredient=${params.id}`} className="text-xs font-semibold text-primary hover:underline">
+          <h2 className="text-sm font-semibold text-ink-muted">Ultimi movimenti</h2>
+          <Link href={`/inventory/movements?ingredient=${params.id}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
             Tutti i movimenti →
           </Link>
         </div>

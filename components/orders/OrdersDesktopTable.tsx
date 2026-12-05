@@ -52,22 +52,24 @@ function OrdersTable({
           {withSelection && (
             <th className="w-10 px-4 py-3.5">
               {draftIds.length > 0 && (
-                <input
-                  type="checkbox"
-                  checked={sel.allSelected(draftIds)}
-                  onChange={() => sel.toggleMany(draftIds)}
-                  aria-label="Seleziona tutte le bozze"
-                  className="h-4 w-4 rounded border-border accent-primary"
-                />
+                <label className="-m-3 inline-flex cursor-pointer p-3">
+                  <input
+                    type="checkbox"
+                    checked={sel.allSelected(draftIds)}
+                    onChange={() => sel.toggleMany(draftIds)}
+                    aria-label="Seleziona tutte le bozze"
+                    className="h-5 w-5 rounded border-border accent-primary"
+                  />
+                </label>
               )}
             </th>
           )}
-          <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Fornitore</th>
-          <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Data ordine</th>
-          <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Consegna prevista</th>
-          <th className="text-center px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Stato</th>
-          <th className="text-right px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Righe</th>
-          <th className="text-right px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Totale</th>
+          <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Fornitore</th>
+          <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Data ordine</th>
+          <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Consegna prevista</th>
+          <th className="text-center px-6 py-3.5 font-semibold text-ink-muted text-xs">Stato</th>
+          <th className="text-right px-6 py-3.5 font-semibold text-ink-muted text-xs">Righe</th>
+          <th className="text-right px-6 py-3.5 font-semibold text-ink-muted text-xs">Totale</th>
         </tr>
       </thead>
       <tbody className="divide-y divide-divider">
@@ -82,18 +84,20 @@ function OrdersTable({
               {withSelection && (
                 <td className="px-4 py-4">
                   {isSendableDraft && (
-                    <input
-                      type="checkbox"
-                      checked={sel.has(order.id)}
-                      onChange={() => sel.toggle(order.id)}
-                      aria-label={`Seleziona bozza ${order.supplierName}`}
-                      className="h-4 w-4 rounded border-border accent-primary"
-                    />
+                    <label className="-m-3 inline-flex cursor-pointer p-3">
+                      <input
+                        type="checkbox"
+                        checked={sel.has(order.id)}
+                        onChange={() => sel.toggle(order.id)}
+                        aria-label={`Seleziona bozza ${order.supplierName}`}
+                        className="h-5 w-5 rounded border-border accent-primary"
+                      />
+                    </label>
                   )}
                 </td>
               )}
               <td className="px-6 py-4">
-                <Link href={`/orders/${order.id}`} className="font-semibold text-ink hover:text-primary">
+                <Link href={`/orders/${order.id}`} className="inline-flex items-center font-semibold text-ink hover:text-primary coarse:min-h-[44px]">
                   {order.supplierName}
                 </Link>
                 <div className="mt-1">
@@ -145,25 +149,25 @@ export function OrdersDesktopTable({
     <div className="hidden md:block space-y-4">
       {/* ── Da gestire: le uniche righe che richiedono un'azione ─────────────── */}
       {open.length === 0 ? (
-        <p className="rounded-2xl border border-border bg-surface-2 px-6 py-8 text-sm text-ink-muted text-center">
+        <p className="rounded-xl border border-border bg-surface-2 px-6 py-8 text-sm text-ink-muted text-center">
           Nessun ordine da gestire. ✓
         </p>
       ) : (
-        <div className="bg-surface-2 rounded-2xl border border-border overflow-hidden">
+        <div className="bg-surface-2 rounded-xl border border-border overflow-x-auto">
           <OrdersTable orders={open} sel={sel} sendableDraft={sendableDraft} draftIds={draftIds} withSelection />
         </div>
       )}
 
       {/* ── Storico: collassato, stessa convenzione del mobile ───────────────── */}
       {closed.length > 0 && (
-        <details className="group rounded-2xl border border-border bg-surface-2 overflow-hidden">
+        <details className="group rounded-xl border border-border bg-surface-2 overflow-hidden">
           <summary className="flex items-center justify-between min-h-[48px] px-6 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
-            <span className="text-sm font-semibold text-ink-muted uppercase tracking-wide">
+            <span className="text-sm font-semibold text-ink-muted">
               Storico ({closed.length})
             </span>
             <ChevronDown size={16} aria-hidden="true" className="text-ink-faint transition-transform group-open:rotate-180" />
           </summary>
-          <div className="border-t border-divider">
+          <div className="border-t border-divider overflow-x-auto">
             <OrdersTable orders={closed} sel={sel} sendableDraft={sendableDraft} draftIds={[]} withSelection={false} />
           </div>
         </details>

@@ -127,8 +127,9 @@ export function StockAdjustPanel({
         setMode(m);
         reset();
       }}
-      className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-colors ${
-        mode === m ? 'bg-primary text-primary-fg' : 'text-ink-muted hover:text-ink'
+      aria-pressed={mode === m}
+      className={`flex-1 min-h-[40px] coarse:min-h-[44px] text-sm rounded-lg transition-colors ${
+        mode === m ? 'bg-surface-2 font-bold text-ink shadow-sm' : 'font-semibold text-ink-muted hover:text-ink'
       }`}
     >
       {label}
@@ -136,7 +137,7 @@ export function StockAdjustPanel({
   );
 
   return (
-    <div className="mt-8 rounded-2xl border border-border bg-surface-2 p-6">
+    <div className="mt-8 rounded-xl border border-border bg-surface-2 p-6">
       <h3 className="text-base font-bold text-ink mb-1 flex items-center gap-2">
         <Boxes size={18} aria-hidden="true" /> Rettifica stock
       </h3>
@@ -178,20 +179,20 @@ export function StockAdjustPanel({
           {canAdjust ? (
             <div>
               {/* Toggle modalità */}
-              <div className="flex gap-1 p-1 rounded-xl bg-bg border border-divider mb-3">
+              <div className="flex gap-1 p-1 rounded-xl bg-surface-offset mb-3">
                 {tab('delta', 'Aggiungi / Togli')}
                 {tab('absolute', 'Conteggio')}
               </div>
 
               {mode === 'delta' ? (
                 <div className="space-y-2">
-                  <div className="flex items-stretch gap-2">
-                    <div className="flex rounded-xl border border-border overflow-hidden shrink-0">
+                  <div className="flex flex-wrap items-stretch gap-2">
+                    <div className="flex min-h-[44px] rounded-lg border border-border overflow-hidden shrink-0">
                       <button
                         type="button"
                         aria-label="Togli"
                         onClick={() => setSign(-1)}
-                        className={`px-3 ${sign === -1 ? 'bg-danger text-white' : 'bg-surface-2 text-ink-muted hover:text-ink'}`}
+                        className={`min-w-[44px] min-h-[44px] px-3 ${sign === -1 ? 'bg-danger text-danger-fg' : 'bg-surface-2 text-ink-muted hover:text-ink'}`}
                       >
                         <Minus size={16} />
                       </button>
@@ -199,7 +200,7 @@ export function StockAdjustPanel({
                         type="button"
                         aria-label="Aggiungi"
                         onClick={() => setSign(1)}
-                        className={`px-3 ${sign === 1 ? 'bg-success text-white' : 'bg-surface-2 text-ink-muted hover:text-ink'}`}
+                        className={`min-w-[44px] min-h-[44px] px-3 ${sign === 1 ? 'bg-success text-success-fg' : 'bg-surface-2 text-ink-muted hover:text-ink'}`}
                       >
                         <Plus size={16} />
                       </button>
@@ -210,14 +211,14 @@ export function StockAdjustPanel({
                       inputMode="decimal"
                       placeholder="0"
                       aria-label="Quantità da aggiungere o togliere"
-                      className="w-28 rounded-xl border border-border px-3 py-2.5 text-sm font-mono text-center bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                      className="w-28 min-h-[44px] rounded-lg border border-border px-3 py-2.5 text-sm font-mono text-center bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                     />
                     <span className="flex items-center px-1 text-sm text-ink-muted shrink-0">{UNIT_LABELS[unit]}</span>
                     <button
                       type="button"
                       disabled={!willChange || pending}
                       onClick={() => setConfirmOpen(true)}
-                      className="flex-1 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors"
+                      className="inline-flex items-center justify-center gap-2 min-h-[44px] min-w-[8rem] flex-1 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors"
                     >
                       {pending ? 'Registro…' : 'Registra'}
                     </button>
@@ -230,8 +231,9 @@ export function StockAdjustPanel({
                         key={r}
                         type="button"
                         onClick={() => setReason(r)}
-                        className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-colors ${
-                          reason === r ? 'bg-primary text-primary-fg' : 'bg-bg border border-border text-ink-muted hover:text-ink'
+                        aria-pressed={reason === r}
+                        className={`inline-flex min-h-[36px] coarse:min-h-[44px] items-center px-3 rounded-full text-sm font-semibold border transition-colors ${
+                          reason === r ? 'bg-primary-light text-ink font-bold border-[color:var(--color-primary-soft)]' : 'bg-surface-2 border-border text-ink-muted hover:text-ink'
                         }`}
                       >
                         {r}
@@ -242,7 +244,7 @@ export function StockAdjustPanel({
                       onChange={(e) => setNote(e.target.value)}
                       placeholder="nota (opz.)"
                       aria-label="Nota rettifica"
-                      className="flex-1 min-w-[6rem] rounded-full border border-border bg-surface-2 px-3 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                      className="flex-1 min-w-[6rem] min-h-[36px] coarse:min-h-[44px] rounded-full border border-border bg-surface-2 px-3 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
                     />
                   </div>
                 </div>
@@ -254,14 +256,14 @@ export function StockAdjustPanel({
                     inputMode="decimal"
                     placeholder={current !== null ? fmt(current) : '0'}
                     aria-label="Conteggio reale"
-                    className="w-36 rounded-xl border border-border px-3 py-2.5 text-sm font-mono text-center bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                    className="min-h-[44px] w-36 rounded-lg border border-border px-3 py-2.5 text-sm font-mono text-center bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   />
                   <span className="flex items-center px-2 text-sm text-ink-muted shrink-0">{UNIT_LABELS[unit]}</span>
                   <button
                     type="button"
                     disabled={!willChange || pending}
                     onClick={() => setConfirmOpen(true)}
-                    className="flex-1 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors"
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors"
                   >
                     {pending ? 'Allineo…' : 'Allinea'}
                   </button>

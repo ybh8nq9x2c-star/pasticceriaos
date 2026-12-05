@@ -16,7 +16,7 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import { LEGAL_FORMS, LEGAL_FORM_LABELS, guessLegalForm } from '@/modules/identity/vat';
 import { Logo } from '@/components/shared/Logo';
 
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary bg-surface-2';
+const fieldClass = 'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 
 const COPY = {
@@ -76,19 +76,19 @@ export function OnboardingForm({ pendingInvitePath }: { pendingInvitePath: strin
         </div>
 
         {pendingInvitePath && (
-          <div className="mb-5 rounded-2xl border border-primary bg-surface-2 p-5 space-y-2" data-testid="onboarding-invite">
+          <div className="mb-5 rounded-xl border border-primary bg-surface-2 p-5 space-y-2" data-testid="onboarding-invite">
             <p className="text-sm font-semibold text-ink">Hai un invito da accettare</p>
             <p className="text-sm text-ink-muted">
               Se sei qui perché una pasticceria ti ha invitato, <strong>non crearne una nuova</strong>: un account appartiene a una sola
               organizzazione.
             </p>
-            <Link href={pendingInvitePath} className="inline-block text-sm font-semibold text-primary hover:underline">
+            <Link href={pendingInvitePath} className="inline-block text-sm font-semibold text-primary link">
               Apri l&apos;invito →
             </Link>
           </div>
         )}
 
-        <div className="bg-surface-2 rounded-2xl border border-border p-8">
+        <div className="bg-surface-2 rounded-xl border border-border p-8">
           <form action={formAction} className="space-y-5">
             {state.status === 'error' && (
               <div className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
@@ -175,7 +175,7 @@ export function OnboardingForm({ pendingInvitePath }: { pendingInvitePath: strin
                 className="flex w-full items-center justify-between px-3 py-2.5 text-sm font-medium text-ink"
                 aria-expanded={showFiscal}
               >
-                <span>🧾 Dati fiscali <span className="text-ink-muted font-normal">(opzionale)</span></span>
+                <span>Dati fiscali <span className="text-ink-muted font-normal">(opzionale)</span></span>
                 <span className="text-ink-muted">{showFiscal ? '−' : '+'}</span>
               </button>
 
@@ -229,7 +229,7 @@ export function OnboardingForm({ pendingInvitePath }: { pendingInvitePath: strin
                         <button
                           type="button"
                           onClick={() => setOrgName(legalName.trim())}
-                          className="text-xs font-semibold text-primary hover:underline mb-1.5"
+                          className="text-xs font-semibold text-primary link mb-1.5"
                         >
                           ↑ Usa come nome attività
                         </button>
@@ -277,7 +277,7 @@ export function OnboardingForm({ pendingInvitePath }: { pendingInvitePath: strin
 
             <SubmitButton
               pendingLabel="Creazione in corso…"
-              className="w-full py-3 bg-primary hover:bg-primary-hover text-primary-fg rounded-xl font-semibold text-sm transition-colors mt-2"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 bg-primary hover:bg-primary-hover text-primary-fg rounded-lg font-semibold text-sm transition-colors mt-2"
             >
               {copy.cta}
             </SubmitButton>

@@ -21,15 +21,16 @@ export function InventorySectionToggle({ current }: { current: InventorySection 
     { key: 'banco', label: 'Banco', href: '/inventory?sezione=banco' },
   ];
   return (
-    <nav aria-label="Cosa cerchi" className="grid grid-cols-2 gap-2 rounded-2xl border border-border bg-surface-2 p-1 sm:inline-grid sm:w-auto" data-testid="inventory-section-toggle">
+    <nav aria-label="Cosa cerchi" className="grid grid-cols-2 gap-1 rounded-xl bg-surface-offset p-1 sm:inline-grid sm:w-auto" data-testid="inventory-section-toggle">
       {tabs.map((t) => (
         <Link
           key={t.key}
           href={t.href}
           aria-current={t.key === current ? 'page' : undefined}
           className={cn(
-            'flex min-h-[44px] items-center justify-center rounded-xl px-5 text-sm font-semibold transition-colors',
-            t.key === current ? 'bg-primary-light text-primary' : 'text-ink-muted hover:bg-surface-offset',
+            'flex min-h-[44px] items-center justify-center rounded-lg px-5 text-sm transition-colors',
+            // Segmentato: la scelta attiva è un riquadro chiaro sul binario neutro, testo 700.
+            t.key === current ? 'bg-surface-2 font-bold text-ink shadow-sm' : 'font-semibold text-ink-muted hover:text-ink',
           )}
         >
           {t.label}
@@ -63,7 +64,7 @@ export function TodayCounts({
 }) {
   const unit = (u: string) => (u === 'pz' ? 'pz' : (UNIT_SHORT as Record<string, string>)[u] ?? u);
   return (
-    <div data-testid="today-counts" className="rounded-2xl border border-border bg-surface-2">
+    <div data-testid="today-counts" className="rounded-xl border border-border bg-surface-2">
       <details>
         <summary className="min-h-[44px] rounded-xl px-4 py-2.5 text-sm font-semibold text-primary hover:bg-surface-offset">
           Contati oggi · {rows === null ? 'non disponibile' : `${rows.length} ${rows.length === 1 ? 'rettifica' : 'rettifiche'}`}

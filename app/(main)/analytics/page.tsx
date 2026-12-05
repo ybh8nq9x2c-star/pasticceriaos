@@ -27,8 +27,10 @@ import { resolveDay, resolvePeriod, romeToday } from '@/modules/sales/period';
 
 export const metadata: Metadata = { title: 'Analisi' };
 
-const linkClass = 'inline-flex min-h-[44px] max-w-full items-center break-words text-sm font-semibold text-primary hover:underline';
-const rowClass = 'grid min-h-[44px] min-w-0 gap-1.5 break-words rounded-md py-3 hover:bg-surface-offset md:gap-x-4';
+const linkClass = 'inline-flex min-h-[44px] max-w-full items-center break-words text-sm font-semibold text-primary link';
+// grid-cols-[minmax(0,1fr)]: sotto md una colonna larga quanto la riga (la traccia implicita `auto` si allarga sulla
+// parola più lunga e col testo grande esce dal riquadro); le parole senza spazi vanno a capo invece di uscire.
+const rowClass = 'grid min-h-[44px] min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 break-words [overflow-wrap:anywhere] rounded-md py-3 hover:bg-surface-offset md:gap-x-4';
 const stockLabels = { out_of_stock: 'Esauriti', critical: 'Critici', low: 'Bassi', ok: 'In norma' };
 const orderLabels: Record<string, string> = { draft: 'Bozza', sent: 'Inviato', confirmed: 'Confermato', partial: 'Parziale' };
 
@@ -139,7 +141,7 @@ export default async function AnalyticsPage(props: {
 
   return (
     <div className="f0b-page mx-auto max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8">
-      <PageHeader title="Analisi" className="cream-heading mb-0 rounded-2xl border-0 p-4 sm:p-5 [&_h1]:text-inherit" />
+      <PageHeader title="Analisi" className="mb-0" />
 
       {salesDays && salesSummary ? (
         <>
@@ -159,7 +161,7 @@ export default async function AnalyticsPage(props: {
 
       <section data-testid="analytics-block-come-va" aria-labelledby="analytics-summary" className="space-y-3">
         <h2 id="analytics-summary" className="text-xl font-semibold text-ink">Come va</h2>
-        <dl className="grid grid-cols-1 gap-4 rounded-2xl border border-border bg-surface-2 p-4 sm:grid-cols-3">
+        <dl className="grid grid-cols-1 gap-4 rounded-xl border border-border bg-surface-2 p-4 sm:grid-cols-3">
           <OverviewNumber label="Valore magazzino" value={stockValue === null ? null : formatCurrency(stockValue)} unit="€"
             note={!stock ? 'Dato non disponibile' : stockValue === null ? 'Nessun prezzo per valorizzare le scorte'
               : unpricedStock > 0 ? `Valore parziale · ${unpricedStock} senza prezzo` : 'Ai prezzi correnti'} />
@@ -184,7 +186,7 @@ export default async function AnalyticsPage(props: {
       <section data-testid="analytics-block-tendenze" aria-labelledby="analytics-trends" className="space-y-4">
         <h2 id="analytics-trends" className="text-xl font-semibold text-ink">Tendenze</h2>
         <AnalyticsSource section="tendenze" reads={[reads.monthlySpend, reads.stock, reads.orders]} />
-        <div className="space-y-3 rounded-2xl border border-border bg-surface-2 p-4 sm:p-5">
+        <div className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
           <h3 className="text-base font-semibold text-ink">Spesa mensile</h3>
           <p className="text-xs text-ink-muted">Valore degli ordini ricevuti ai prezzi d’ordine, ultimi sei mesi.</p>
           {!monthlySpend ? <p className="text-sm text-warning-strong">Non posso dire quanto spendi.</p> : !hasReceived ? (
@@ -211,7 +213,7 @@ export default async function AnalyticsPage(props: {
         </div>
 
         <div className="grid gap-4 lg:grid-cols-2">
-          <div data-testid="analytics-stock-distribution" className="space-y-2 rounded-2xl border border-border bg-surface-2 p-4">
+          <div data-testid="analytics-stock-distribution" className="space-y-2 rounded-xl border border-border bg-surface-2 p-4">
             <h3 className="text-base font-semibold text-ink">Distribuzione scorte</h3>
             {!stock ? <p className="text-sm text-warning-strong">Non posso dire come sono distribuite le scorte.</p>
               : stock.length === 0 ? <p className="text-sm text-ink-muted">Nessun ingrediente tracciato.</p>
@@ -222,7 +224,7 @@ export default async function AnalyticsPage(props: {
                 <Link href="/inventory" className={linkClass}>Vai al magazzino</Link>
               </>}
           </div>
-          <div data-testid="analytics-order-distribution" className="space-y-2 rounded-2xl border border-border bg-surface-2 p-4">
+          <div data-testid="analytics-order-distribution" className="space-y-2 rounded-xl border border-border bg-surface-2 p-4">
             <h3 className="text-base font-semibold text-ink">Distribuzione ordini aperti</h3>
             {!orders ? <p className="text-sm text-warning-strong">Non posso dire come sono distribuiti gli ordini.</p>
               : orders.length === 0 ? <p className="text-sm text-ink-muted">Nessun ordine aperto.</p>

@@ -28,7 +28,7 @@ import { PERIOD_CHOICES, periodQuery, type AnalyticsPeriod } from '@/modules/sal
 
 export const RECEIPTS_PER_PAGE = 50;
 
-const linkClass = 'inline-flex min-h-[44px] max-w-full items-center break-words text-sm font-semibold text-primary hover:underline';
+const linkClass = 'inline-flex min-h-[44px] max-w-full items-center break-words text-sm font-semibold text-primary link';
 const euro = (n: number) => `€${formatCurrency(n)}`;
 const receiptsLabel = (n: number) => `${formatQuantity(n)} ${n === 1 ? 'scontrino' : 'scontrini'}`;
 const at = (day: string) => new Date(`${day}T12:00:00Z`);
@@ -101,13 +101,13 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
       <SalesTabs active="overview" />
 
       {/* Periodo: scorciatoie + date scelte a mano. Tutto nell'indirizzo, quindi condivisibile. */}
-      <div className="space-y-2 rounded-2xl border border-border bg-surface-2 p-4">
+      <div className="space-y-2 rounded-xl border border-border bg-surface-2 p-4">
         <nav aria-label="Periodo delle vendite" className="flex flex-wrap gap-2">
           {PERIOD_CHOICES.map((c) => (
             <Link key={c.key} href={`/analytics${c.key === '30g' ? '' : `?periodo=${c.key}`}#vendite`} data-testid={`sales-period-${c.key}`}
               aria-current={period.key === c.key ? 'true' : undefined}
               className={`inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full border px-4 text-sm ${period.key === c.key
-                ? 'border-primary-soft bg-primary-light font-semibold text-primary' : 'border-border text-ink-muted hover:bg-surface-offset'}`}>
+                ? 'border-primary-soft bg-primary-light font-bold text-ink' : 'border-border font-semibold text-ink-muted hover:bg-surface-offset hover:text-ink'}`}>
               {c.label}
             </Link>
           ))}
@@ -121,7 +121,7 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
             <input type="date" name="al" defaultValue={period.to} max={today} required
               className="mt-1 block min-h-[44px] rounded-lg border border-border bg-bg px-3 text-sm text-ink" />
           </label>
-          <button type="submit" className="min-h-[44px] rounded-xl border border-border px-4 text-sm font-semibold text-ink hover:bg-surface-offset">
+          <button type="submit" className="min-h-[44px] rounded-lg border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:border-[color:var(--color-primary-soft)]">
             Mostra
           </button>
         </form>
@@ -131,7 +131,7 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
       </div>
 
       {/* Totali del periodo, sempre insieme alle loro avvertenze. */}
-      <dl className="grid grid-cols-1 gap-4 rounded-2xl border border-border bg-surface-2 p-4 sm:grid-cols-3">
+      <dl className="grid grid-cols-1 gap-4 rounded-xl border border-border bg-surface-2 p-4 sm:grid-cols-3">
         <Metric testId="sales-total-amount" label="Valore degli scontrini, al netto degli annulli"
           value={allUnknown ? '—' : euro(summary.netAmount)}
           note={allUnknown ? 'Nessun giorno del periodo ha dati: il valore non è noto'
@@ -164,33 +164,33 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
       )}
 
       {/* Grafico: una barra per giorno. Ogni barra apre il giorno. */}
-      <div className="space-y-3 rounded-2xl border border-border bg-surface-2 p-4 sm:p-5">
+      <div className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4">
           <h3 id="sales-chart-title" className="text-base font-semibold text-ink">Valore degli scontrini per giorno</h3>
           <p className="text-xs text-ink-muted">Al netto degli annulli · scala da €0 a {euro(max)}</p>
         </div>
         {/* direction rtl sul contenitore: su telefono lo scorrimento parte dai giorni più recenti. */}
         <div className="overflow-x-auto [direction:rtl]" tabIndex={0} role="group" aria-labelledby="sales-chart-title">
-          <ol data-testid="sales-chart" className={`flex h-56 items-stretch gap-1 [direction:ltr] ${dense ? 'min-w-max md:min-w-0' : ''}`}>
+          <ol data-testid="sales-chart" className={`flex h-56 items-stretch gap-1 [direction:ltr] ${dense ? 'min-w-max md:fine:min-w-0' : ''}`}>
             {days.map((d) => {
               const style = COVERAGE_MARK[d.coverage];
               const unknown = isUnknown(d);
               const height = unknown || max <= 0 ? 0 : Math.max(d.netAmount > 0 ? 2 : 0, Math.round((100 * d.netAmount) / max));
               const selected = detail?.day.day === d.day;
               return (
-                <li key={d.day} className={`flex min-w-[44px] flex-1 ${dense ? 'md:min-w-0' : ''}`}>
+                <li key={d.day} className={`flex min-w-[44px] flex-1 ${dense ? 'md:fine:min-w-0' : ''}`}>
                   <Link href={`/analytics${periodQuery(period, { giorno: d.day })}#giorno`} scroll={false}
                     data-testid="sales-bar" data-day={d.day} data-coverage={d.coverage} data-amount={unknown ? '' : d.netAmount.toFixed(2)}
                     aria-current={selected ? 'true' : undefined}
                     aria-label={`${longDay(d.day)}: ${dayValueText(d)}. ${COVERAGE_LABEL[d.coverage]}.`}
                     title={`${shortDay(d.day)} · ${dayValueText(d)} · ${COVERAGE_LABEL[d.coverage]}`}
-                    className={`group flex w-full flex-col rounded-md px-0.5 pb-1 hover:bg-surface-offset focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${selected ? 'bg-surface-offset' : ''}`}>
+                    className={`group flex w-full flex-col rounded-md px-0.5 pb-1 hover:bg-surface-offset focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${selected ? 'bg-surface-offset' : ''}`}>
                     <span aria-hidden="true" className="relative flex-1">
                       {unknown
                         ? <span className="absolute inset-x-0 bottom-0 top-1 rounded-t border border-dashed border-border" />
                         : <span className={`absolute inset-x-0 bottom-0 rounded-t ${style.bar}`} style={{ height: `${height}%` }} />}
                     </span>
-                    <span aria-hidden="true" className="mt-1 block text-center font-mono text-[11px] leading-tight text-ink-muted tnum">
+                    <span aria-hidden="true" className="mt-1 block text-center font-mono text-micro leading-tight text-ink-muted tnum">
                       <span className={`block font-semibold ${d.coverage === 'incomplete' || d.coverage === 'no_data' ? 'text-warning-strong' : 'text-ink-muted'}`}>{style.mark}</span>
                       {d.day.slice(8)}
                       <span className="block">{weekdayInitial(d.day)}</span>
@@ -237,7 +237,7 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
                     <tr key={d.day} data-testid="sales-day-row" data-day={d.day} data-coverage={d.coverage}>
                       <th scope="row" className="px-3 text-left font-normal">
                         <Link href={`/analytics${periodQuery(period, { giorno: d.day })}#giorno`} scroll={false}
-                          className="inline-flex min-h-[44px] items-center font-semibold capitalize text-primary hover:underline">
+                          className="inline-flex min-h-[44px] items-center font-semibold capitalize text-primary link">
                           {shortDay(d.day)}
                         </Link>
                       </th>
@@ -258,7 +258,7 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
       {detail && <DayDetail period={period} detail={detail} />}
 
       {/* Prodotti più venduti: quantità, non importi (il prezzo di cassa non è per porzione). */}
-      <div className="space-y-2 rounded-2xl border border-border bg-surface-2 p-4 sm:p-5" data-testid="sales-top-products">
+      <div className="space-y-2 rounded-xl border border-border bg-surface-2 p-4 sm:p-5" data-testid="sales-top-products">
         <h3 className="text-base font-semibold text-ink">Prodotti più venduti</h3>
         <p className="text-xs text-ink-muted">Per quantità (pezzi o porzioni) nel periodo, annulli esclusi.</p>
         {top === null ? <p className="text-sm text-warning-strong">Non posso dire quali prodotti si vendono di più.</p>
@@ -266,15 +266,16 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
             : (
               <ol className="divide-y divide-divider">
                 {top.map((p, i) => (
-                  <li key={`${p.recipeId ?? 'x'}-${p.productName}`} className="grid min-h-[44px] grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 py-2" data-testid="sales-top-row">
+                  <li key={`${p.recipeId ?? 'x'}-${p.productName}`} className="grid min-h-[44px] grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 py-2 bigtext:grid-cols-[2rem_minmax(0,1fr)]" data-testid="sales-top-row">
                     <span className="font-mono text-xs text-ink-muted tnum">{i + 1}</span>
                     <span className="min-w-0 break-words text-sm">
                       {p.recipeId
-                        ? <Link href={`/recipes/${p.recipeId}`} className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">{p.productName}</Link>
+                        ? <Link href={`/recipes/${p.recipeId}`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">{p.productName}</Link>
                         : <span className="font-semibold text-ink">{p.productName}</span>}
                       {!p.linked && <span className="block text-xs text-warning-strong">Non collegato a una ricetta: il banco non è stato scalato</span>}
                     </span>
-                    <span className="text-right text-xs text-ink-muted">
+                    {/* col testo molto grande la quantità va sotto il nome, che altrimenti finisce schiacciato sotto di lei */}
+                    <span className="text-right text-xs text-ink-muted bigtext:col-start-2 bigtext:text-left">
                       <strong className="block font-mono text-sm text-ink tnum">{formatQuantity(p.quantity)} pz</strong>
                       in {receiptsLabel(p.receipts)}
                     </span>
@@ -303,7 +304,7 @@ function DayDetail({ period, detail }: { period: AnalyticsPeriod; detail: NonNul
   const pages = Math.max(1, Math.ceil(d.receipts / RECEIPTS_PER_PAGE));
   return (
     <section id="giorno" data-testid="sales-day-detail" data-day={d.day} aria-labelledby="sales-day-title"
-      className="scroll-mt-20 space-y-3 rounded-2xl border border-primary-soft bg-surface-2 p-4 sm:p-5">
+      className="scroll-mt-20 space-y-3 rounded-xl border border-primary-soft bg-surface-2 p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 id="sales-day-title" className="text-base font-semibold capitalize text-ink">{longDay(d.day)}</h3>
         <Link href={`/analytics${periodQuery(period)}#vendite`} scroll={false} className={linkClass}>Chiudi il giorno</Link>

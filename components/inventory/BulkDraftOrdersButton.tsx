@@ -24,7 +24,7 @@ export function BulkDraftOrdersButton() {
     return (
       <div className="text-center">
         <p className="text-sm font-semibold text-success-strong">{state.message}</p>
-        <Link href="/orders" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">
+        <Link href="/orders" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
           Rivedi e invia le bozze →
         </Link>
       </div>
@@ -37,7 +37,7 @@ export function BulkDraftOrdersButton() {
         <p className="mb-1.5 text-xs text-warning-strong">
           {state.error}{' '}
           {/fornitore/i.test(state.error) && (
-            <Link href="/ingredients" className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline">
+            <Link href="/ingredients" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
               Assegna fornitori →
             </Link>
           )}
@@ -46,7 +46,7 @@ export function BulkDraftOrdersButton() {
       <form action={formAction}>
         <SubmitButton
           pendingLabel="Creo le bozze…"
-          className="flex items-center justify-center gap-2 h-12 w-full rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover transition-colors"
+          className="flex items-center justify-center gap-2 h-12 w-full rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover transition-colors"
         >
           Prepara le bozze per fornitore
         </SubmitButton>

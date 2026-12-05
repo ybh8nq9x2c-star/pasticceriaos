@@ -27,8 +27,8 @@ export function PlanMovementsCard({
   finished: PlanFinishedMovement[] | null;
 }) {
   return (
-    <div id="movimenti-piano" className="scroll-mt-24 rounded-2xl border border-border bg-surface p-4" data-testid="plan-movements">
-      <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Movimenti registrati da questo piano</p>
+    <div id="movimenti-piano" className="scroll-mt-24 rounded-xl border border-border bg-surface p-4" data-testid="plan-movements">
+      <p className="text-xs font-semibold text-ink-muted">Movimenti registrati da questo piano</p>
 
       <p className="mt-3 text-xs font-semibold text-ink">Materie prime scaricate</p>
       {ingredients === null ? (
@@ -41,7 +41,7 @@ export function PlanMovementsCard({
             <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-x-3">
               <Link
                 href={`/inventory/movements?ingredient=${m.ingredientProductId}`}
-                className="inline-flex min-h-[44px] min-w-0 items-center break-words font-medium text-primary hover:underline"
+                className="inline-flex min-h-[44px] min-w-0 items-center break-words font-medium text-primary link"
               >
                 {m.ingredientName} →
               </Link>
@@ -64,7 +64,7 @@ export function PlanMovementsCard({
           {finished.map((m) => (
             <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-x-3">
               <span className="min-w-0">
-                <Link href={`/inventory/scheda/finito/${m.recipeId}`} className="inline-flex min-h-[44px] items-center break-words font-medium text-primary hover:underline">
+                <Link href={`/inventory/scheda/finito/${m.recipeId}`} className="inline-flex min-h-[44px] items-center break-words font-medium text-primary link">
                   {m.recipeName} →
                 </Link>
                 {m.notes && <span className="block text-warning-strong">{m.notes}</span>}

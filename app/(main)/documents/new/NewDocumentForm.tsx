@@ -25,7 +25,7 @@ export interface DocLinePrefill {
 interface LineRow extends DocLinePrefill { key: number; copied: boolean }
 
 let keyCounter = 0;
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary bg-surface-2';
+const fieldClass = 'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 
 const EMPTY_LINE = (): LineRow => ({
@@ -101,10 +101,10 @@ export function NewDocumentForm({
         )}
         {twinId && (
           // 091: stessa identità di un documento già in archivio. Serve una scelta esplicita, mai un doppione silenzioso.
-          <fieldset className="rounded-2xl border border-border bg-surface-2 p-4 space-y-2" data-testid="document-twin-choice">
+          <fieldset className="rounded-xl border border-border bg-surface-2 p-4 space-y-2" data-testid="document-twin-choice">
             <legend className="px-1 text-sm font-semibold text-ink">Che cos&apos;è questo documento?</legend>
             <p className="text-xs text-ink-muted">
-              <Link href={`/documents/${twinId}`} target="_blank" className="font-semibold text-primary hover:underline">Apri quello già in archivio ↗</Link>
+              <Link href={`/documents/${twinId}`} target="_blank" className="font-semibold text-primary link">Apri quello già in archivio ↗</Link>
               {' '}per controllare. Se è lo stesso documento, non serve registrarlo di nuovo.
             </p>
             <label className="flex min-h-[44px] items-center gap-3 text-sm text-ink">
@@ -119,7 +119,7 @@ export function NewDocumentForm({
           </fieldset>
         )}
 
-        <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
+        <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label htmlFor="document-documentType" className={labelClass}>Tipo documento <span className="text-danger">*</span></label>
@@ -188,7 +188,7 @@ export function NewDocumentForm({
         </div>
 
         {/* Righe */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-6">
+        <div className="bg-surface-2 rounded-xl border border-border p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-bold text-ink">
               Righe documento <span className="text-danger">*</span>
@@ -196,7 +196,7 @@ export function NewDocumentForm({
             <button
               type="button"
               onClick={() => setRows((p) => [...p, EMPTY_LINE()])}
-              className="text-xs font-semibold text-primary hover:underline"
+              className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link"
             >
               + Aggiungi riga
             </button>
@@ -226,18 +226,18 @@ export function NewDocumentForm({
                   placeholder="Descrizione"
                   value={row.description}
                   onChange={(e) => updateRow(row.key, 'description', e.target.value)}
-                  className="col-span-5 rounded-xl border border-border px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                  className="min-h-[44px] col-span-5 rounded-lg border border-border px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 />
                 <input
                   type="number" step="0.001" min="0" placeholder="Qtà"
                   value={row.quantity}
                   onChange={(e) => updateRow(row.key, 'quantity', e.target.value)}
-                  className="col-span-2 rounded-xl border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                  className="min-h-[44px] col-span-2 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 />
                 <select
                   value={row.unit}
                   onChange={(e) => updateRow(row.key, 'unit', e.target.value)}
-                  className="col-span-2 rounded-xl border border-border px-2 py-2 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                  className="min-h-[44px] col-span-2 rounded-lg border border-border px-2 py-2 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 >
                   {['g','kg','ml','l','pz','bustina','foglio'].map((u) => <option key={u} value={u}>{u}</option>)}
                 </select>
@@ -245,7 +245,7 @@ export function NewDocumentForm({
                   type="number" step="any" min="0" placeholder="€/u"
                   value={row.unitPrice}
                   onChange={(e) => updateRow(row.key, 'unitPrice', e.target.value)}
-                  className="col-span-1 rounded-xl border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                  className="min-h-[44px] col-span-1 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 />
                 {rows.length > 1 && (
                   <button
@@ -262,12 +262,12 @@ export function NewDocumentForm({
         </div>
 
         <div className="flex gap-3">
-          <Link href="/documents" className="flex-1 py-3 text-center rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset">
+          <Link href="/documents" className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 text-center rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset">
             Annulla
           </Link>
           <SubmitButton
             pendingLabel="Registrazione…"
-            className="flex-1 py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
           >
             Registra e verifica
           </SubmitButton>

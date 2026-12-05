@@ -27,13 +27,13 @@ export function PageHeader({
 }) {
   const right = actions ?? action;
   return (
-    <header className={cn('border-b border-divider pb-4 mb-6', className)}>
+    <header className={cn('pb-2 mb-6', className)}>
       {backHref && (
         <Link
           href={backHref}
-          className="inline-flex items-center gap-1 text-sm text-ink-muted hover:text-ink transition-colors mb-2"
+          className="inline-flex min-h-[44px] items-center gap-1.5 text-sm text-ink-muted hover:text-ink transition-colors mb-1"
         >
-          <ArrowLeft size={14} aria-hidden="true" />
+          <ArrowLeft size={16} aria-hidden="true" />
           {backLabel ?? 'Indietro'}
         </Link>
       )}
@@ -41,8 +41,8 @@ export function PageHeader({
           Da sm in su: riga classica titolo a sinistra, azioni a destra. */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold text-ink leading-tight truncate">{title}</h1>
-          {subtitle && <p className="text-sm text-ink-muted mt-1">{subtitle}</p>}
+          <h1 className="text-2xl font-bold text-ink leading-tight break-words lg:text-3xl">{title}</h1>
+          {subtitle && <p className="text-sm text-ink-muted mt-1 break-words">{subtitle}</p>}
         </div>
         {right && (
           <div className="flex flex-col items-stretch gap-2 sm:shrink-0 sm:flex-row sm:items-center [&_a]:text-center">

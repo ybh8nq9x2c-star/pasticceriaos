@@ -8,7 +8,7 @@
 // =============================================================================
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
-import { DraftResumeBanner, DraftSavedNote } from '@/components/shared/DraftResume';
+import { DraftResumeBanner, DraftSavedNote, DraftUnavailableGate } from '@/components/shared/DraftResume';
 import { useWorkDraft, type ServerDraftSnapshot } from '@/components/shared/useWorkDraft';
 import { legacyDraftStorageKey, isImportDraft } from '@/lib/device-draft';
 import Link from 'next/link';
@@ -440,7 +440,7 @@ export function RecipeImportWizard({
   }
 
   return (
-    <div className="max-w-3xl mx-auto p-4 sm:p-6 lg:p-8 space-y-5">
+    <div className="max-w-3xl mx-auto p-4 sm:p-6 lg:p-8 space-y-5" data-draft-state={!draft.ready ? 'checking' : draft.pending ? 'pending' : draft.unavailablePending ? 'unavailable' : 'none'}>
       <div>
         <Link href="/recipes" className="text-sm text-ink-muted hover:text-ink transition-colors">
           ← Ricette
@@ -466,8 +466,17 @@ export function RecipeImportWizard({
           onResume={resumeDraft}
           onDiscard={draft.discard}
           discardFailed={draft.discardFailed}
+          locksForm
         />
       )}
+      {draft.unavailablePending && <DraftUnavailableGate onContinue={draft.continueWithoutDraft} />}
+
+      {/* Residuo 1: si incolla o si carica solo dopo aver risolto la bozza salvata (una nuova analisi la sostituirebbe). */}
+      <fieldset
+        disabled={draft.locked}
+        data-testid="draft-locked-area"
+        className={cn('m-0 min-w-0 space-y-5 border-0 p-0', (draft.pending || draft.unavailablePending) && 'opacity-60')}
+      >
 
       {stepIdx <= 1 && !mapping && (
         <InputStep
@@ -601,7 +610,7 @@ export function RecipeImportWizard({
           )}
 
           <div
-            className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] lg:bottom-0 z-30 -mx-4 px-4 py-3 bg-glass backdrop-blur border-t border-divider sm:mx-0 sm:px-0 sm:bg-transparent sm:backdrop-blur-0 sm:border-0"
+            className="sticky bottom-[calc(var(--tabbar-h,56px)+env(safe-area-inset-bottom))] lg:bottom-0 z-30 -mx-4 px-4 py-3 bg-glass backdrop-blur border-t border-divider sm:mx-0 sm:px-0 sm:bg-transparent sm:backdrop-blur-0 sm:border-0"
           >
             {readyRecipes.length === 0 && selected.length > 0 && (
               <p className="mb-1.5 text-xs text-ink-muted">
@@ -622,6 +631,8 @@ export function RecipeImportWizard({
           </div>
         </div>
       )}
+
+      </fieldset>
 
       {stepIdx === 3 && summary && <DoneStep summary={summary} />}
     </div>
@@ -645,7 +656,7 @@ function Stepper({ activeIndex }: { activeIndex: number }) {
                 state === 'current'
                   ? 'bg-primary text-primary-fg'
                   : state === 'done'
-                    ? 'bg-success text-white'
+                    ? 'bg-success text-success-fg'
                     : 'bg-surface-offset text-ink-muted',
               )}
             >
@@ -765,7 +776,7 @@ function MappingStep({
       )}
 
       <div
-        className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] lg:bottom-0 z-30 -mx-4 px-4 py-3 bg-glass backdrop-blur border-t border-divider sm:mx-0 sm:px-0 sm:bg-transparent sm:backdrop-blur-0 sm:border-0"
+        className="sticky bottom-[calc(var(--tabbar-h,56px)+env(safe-area-inset-bottom))] lg:bottom-0 z-30 -mx-4 px-4 py-3 bg-glass backdrop-blur border-t border-divider sm:mx-0 sm:px-0 sm:bg-transparent sm:backdrop-blur-0 sm:border-0"
       >
         {!canContinue && (
           <p className="mb-1.5 text-xs text-ink-muted">
@@ -945,14 +956,17 @@ function RecipeCard({
           : 'shadow-sm',
       )}
     >
-      <header className="flex items-center gap-2 px-3 py-2.5 border-b border-divider">
-        <input
-          type="checkbox"
-          checked={recipe.selected}
-          onChange={(e) => onPatch({ selected: e.target.checked })}
-          aria-label={`Importa ${recipe.name}`}
-          className="h-4 w-4 accent-[var(--color-primary)]"
-        />
+      <header className="flex items-center gap-3 px-3 py-2.5 border-b border-divider">
+        {/* Casella 20 px; la label porta il bersaglio a 44 px (come nella chiusura del banco). */}
+        <label className="-m-3 inline-flex shrink-0 cursor-pointer p-3">
+          <input
+            type="checkbox"
+            checked={recipe.selected}
+            onChange={(e) => onPatch({ selected: e.target.checked })}
+            aria-label={`Importa ${recipe.name}`}
+            className="h-5 w-5 accent-[var(--color-primary)]"
+          />
+        </label>
         <button
           type="button"
           onClick={() => onPatch({ expanded: !recipe.expanded })}
@@ -1000,7 +1014,7 @@ function RecipeCard({
           </div>
 
           <div className="space-y-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">Ingredienti</p>
+            <p className="text-xs font-medium text-ink-muted">Ingredienti</p>
             {recipe.ingredients.map((ing) => (
               <IngredientRow
                 key={ing.key}
@@ -1010,7 +1024,7 @@ function RecipeCard({
                 onRemove={() => onRemoveIngredient(ing.key)}
               />
             ))}
-            <button type="button" onClick={onAddIngredient} className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1">
+            <button type="button" onClick={onAddIngredient} className="text-xs font-semibold text-primary link inline-flex items-center gap-1">
               <Plus size={14} /> Aggiungi ingrediente
             </button>
           </div>
@@ -1047,7 +1061,7 @@ function IngredientRow({
           aria-label="Unità"
           value={ing.unit}
           onChange={(e) => onPatch({ unit: e.target.value as UnitOfMeasure | '' })}
-          className={`w-24 rounded-md border bg-surface-2 px-2 min-h-[40px] text-sm text-ink ${
+          className={`w-24 rounded-md border bg-surface-2 px-2 min-h-[40px] coarse:min-h-[44px] text-sm text-ink ${
             ing.unit ? 'border-border' : 'border-warning ring-1 ring-warning' // non scelta → da confermare
           }`}
         >
@@ -1071,7 +1085,7 @@ function IngredientRow({
               onPatch({ create: false, productId: v, name: c?.name ?? ing.name, unit: c?.unit ?? ing.unit });
             }
           }}
-          className="flex-1 min-w-0 rounded-md border border-border bg-surface-2 px-2 min-h-[40px] text-sm text-ink"
+          className="flex-1 min-w-0 rounded-md border border-border bg-surface-2 px-2 min-h-[40px] coarse:min-h-[44px] text-sm text-ink"
         >
           <option value={CREATE}>➕ Crea nuovo: «{ing.name || '—'}»</option>
           {catalog.map((c) => (
@@ -1159,7 +1173,7 @@ function ImportedCostList({ created, compact = false }: { created: ImportedRecip
       {created.length > shown.length && (
         <li className="px-3 py-2 text-xs text-ink-muted">
           +{created.length - shown.length} altre ·{' '}
-          <Link href="/recipes" className="font-semibold text-primary hover:underline">tutte le ricette →</Link>
+          <Link href="/recipes" className="font-semibold text-primary link">tutte le ricette →</Link>
         </li>
       )}
     </ul>
@@ -1198,10 +1212,10 @@ function DoneStep({ summary }: { summary: ImportSummary }) {
         </div>
       )}
       <div className="flex gap-2 justify-center">
-        <Link href="/recipes" className="px-4 py-2.5 rounded-xl bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover">
+        <Link href="/recipes" className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover">
           Vai alle ricette
         </Link>
-        <Link href="/recipes/import" className="px-4 py-2.5 rounded-xl border border-border text-ink text-sm font-semibold hover:bg-surface-offset">
+        <Link href="/recipes/import" className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg border border-border text-ink text-sm font-semibold hover:bg-surface-offset">
           Importa altre
         </Link>
       </div>

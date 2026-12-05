@@ -71,7 +71,7 @@ export default async function RecipeDetailPage({ params }: { params: Promise<{ i
 
   return (
     <div className="f0b-page mx-auto max-w-4xl space-y-6 p-4 sm:p-6 lg:p-8">
-      <header className="cream-heading space-y-2 rounded-2xl p-4 sm:p-5">
+      <header className="space-y-2">
         <Link href="/recipes" className={`${linkClass} gap-2 text-sm`}>
           <ArrowLeft size={16} aria-hidden="true" /> Ricette
         </Link>
@@ -85,7 +85,7 @@ export default async function RecipeDetailPage({ params }: { params: Promise<{ i
       <section data-testid="recipe-block-costo" aria-labelledby="recipe-cost" className="space-y-3">
         <h2 id="recipe-cost" className="text-xl font-semibold text-ink">Il costo</h2>
         <div data-testid="recipe-cost-card" data-cost-state={costState?.kind ?? 'unavailable'}
-          className="space-y-4 rounded-2xl border border-border bg-surface-2 p-4 sm:p-5">
+          className="space-y-4 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
           {!costState ? <p className="text-sm font-semibold text-warning-strong">Non posso dire quanto costa.</p>
             : costState.kind === 'complete' ? (
               <>
@@ -165,7 +165,7 @@ export default async function RecipeDetailPage({ params }: { params: Promise<{ i
         {!breakdown ? <p className="text-sm text-warning-strong">La composizione dei costi non è disponibile.</p>
           : breakdown.length === 0 ? <p className="text-sm text-ink-muted">Nessun ingrediente aggiunto.</p>
           : (
-            <ul className="divide-y divide-divider rounded-2xl border border-border bg-surface-2">
+            <ul className="divide-y divide-divider rounded-xl border border-border bg-surface-2">
               {breakdown.map((line) => {
                 const origin = origins?.get(line.ingredientProductId);
                 return (

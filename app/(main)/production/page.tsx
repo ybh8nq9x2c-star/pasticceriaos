@@ -8,6 +8,7 @@
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { ChevronRight } from 'lucide-react';
 import { getProducedProposal, listPlans } from '@/modules/production/service';
 import { listRecipes, getRecipe } from '@/modules/catalog/service';
 import { QuickProduceForm, type SelectedRecipe } from '@/components/production/QuickProduceForm';
@@ -81,19 +82,19 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
               href={producedHref()}
               scroll={false}
               data-testid="produced-open"
-              className="px-4 py-2.5 bg-surface-2 text-ink border border-border rounded-xl text-sm font-semibold hover:bg-surface-offset transition-colors text-center whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-surface-2 text-ink border border-border rounded-lg text-sm font-semibold hover:bg-surface-offset transition-colors text-center whitespace-nowrap"
             >
               Registra produzione fatta
             </Link>
             <Link
               href="/production/template"
-              className="px-4 py-2.5 bg-surface-2 text-ink border border-border rounded-xl text-sm font-semibold hover:bg-surface-offset transition-colors text-center whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-surface-2 text-ink border border-border rounded-lg text-sm font-semibold hover:bg-surface-offset transition-colors text-center whitespace-nowrap"
             >
               Settimana tipo
             </Link>
             <Link
               href="/production/new"
-              className="px-4 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors text-center whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors text-center whitespace-nowrap"
             >
               + Nuovo piano
             </Link>
@@ -112,7 +113,7 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
 
       {/* Promemoria SOFT: piani passati non chiusi (stato derivato, niente auto-completamento). */}
       {pendingCount > 0 && (
-        <div className="mb-4 rounded-2xl border border-warning-soft bg-warning-light/50 px-5 py-3 flex items-start gap-3">
+        <div className="mb-4 rounded-xl border border-warning-soft bg-warning-light/50 px-5 py-3 flex items-start gap-3">
           <Clock className="size-5 text-warning-strong shrink-0 mt-0.5" aria-hidden="true" />
           <p className="text-sm text-ink">
             <strong>{pendingCount} pian{pendingCount === 1 ? 'o' : 'i'} da confermare:</strong> produzione di giorni
@@ -137,12 +138,12 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
             <Link
               key={plan.id}
               href={`/production/${plan.id}`}
-              className="flex items-center gap-4 bg-surface-2 rounded-2xl border border-border p-5 hover:border-primary-soft hover:shadow-[0_4px_24px_rgba(26,43,74,0.08)] transition-all group"
+              className="flex items-center gap-3 bg-surface-2 rounded-xl border border-border p-4 sm:p-5 hover:border-[color:var(--color-primary-soft)] transition-colors group"
             >
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-3">
-                  <p className="font-semibold text-ink group-hover:text-primary">
-                    📅 {formatDate(plan.planDate)}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <p className="whitespace-nowrap font-semibold text-ink">
+                    {formatDate(plan.planDate)}
                   </p>
                   {/* Derivato: passato + aperto → "Da confermare" (ambra), niente cambio stato DB. */}
                   <StatusBadge
@@ -151,18 +152,18 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
                   />
                 </div>
                 {plan.notes && (
-                  <p className="text-xs text-ink-muted mt-1 truncate">{plan.notes}</p>
+                  <p className="text-xs text-ink-muted mt-1 [overflow-wrap:anywhere]">{plan.notes}</p>
                 )}
               </div>
               <div className="text-right text-sm shrink-0">
-                <p className="font-medium text-ink font-mono">{plan.itemsCount} ricette</p>
+                <p className="whitespace-nowrap text-ink tnum">{plan.itemsCount} ricette</p>
                 {plan.completedAt && (
-                  <p className="text-xs text-success-strong mt-0.5">
+                  <p className="whitespace-nowrap text-xs text-success-strong mt-0.5">
                     ✓ {formatDate(plan.completedAt.slice(0, 10))}
                   </p>
                 )}
               </div>
-              <span className="text-ink-muted group-hover:text-primary text-lg">›</span>
+              <ChevronRight size={18} aria-hidden="true" className="shrink-0 text-ink-muted group-hover:text-ink" />
             </Link>
             );
           })}

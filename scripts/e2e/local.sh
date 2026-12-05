@@ -10,6 +10,7 @@
 #   scripts/e2e/local.sh app     # copia pulita dell'app, next build + next start :3000
 #   scripts/e2e/local.sh test [args playwright]   # suite (o un file) contro l'app locale
 #   scripts/e2e/local.sh measure before|after     # tempi e passaggi dei tre percorsi della home (non è la suite)
+#   scripts/e2e/local.sh design before|after      # schermate e controlli del redesign (non è la suite)
 #   scripts/e2e/local.sh whatsapp [args vitest]   # canale WhatsApp: motore reale sullo stack (serve stack+seed)
 #   scripts/e2e/local.sh status  # cosa gira
 #   scripts/e2e/local.sh down    # ferma app e stack (volumi eliminati)
@@ -330,6 +331,7 @@ cmd_test() {
     E2E_TEAM_EMAIL="${E2E_TEAM_EMAIL:-}" E2E_TEAM_PASSWORD="${E2E_TEAM_PASSWORD:-}" \
     E2E_TEAM_NEW_EMAIL="${E2E_TEAM_NEW_EMAIL:-}" E2E_TEAM_NEW_PASSWORD="${E2E_TEAM_NEW_PASSWORD:-}" \
     E2E_TELEGRAM_ORG_ID="${TELEGRAM_TEST_ORG_ID:-}" HOME_PATHS_MODE="${HOME_PATHS_MODE:-}" HOME_PATHS_OUT="${HOME_PATHS_OUT:-}" \
+    DESIGN_SHOTS_MODE="${DESIGN_SHOTS_MODE:-}" DESIGN_SHOTS_OUT="${DESIGN_SHOTS_OUT:-}" DESIGN_ONLY="${DESIGN_ONLY:-}" DESIGN_MATRIX="${DESIGN_MATRIX:-}" DESIGN_CHECKS="${DESIGN_CHECKS:-}" \
     E2E_TELEGRAM_WEBHOOK_SECRET="$TELEGRAM_WEBHOOK_SECRET" E2E_TELEGRAM_BOT_TOKEN="$TELEGRAM_BOT_TOKEN" \
     E2E_PORTAL_SIGNING_SECRET="$SUPPLIER_TOKEN_SECRET" \
     E2E_LOCAL_DB_CONTAINER="$DB_CONTAINER" \
@@ -347,6 +349,16 @@ cmd_measure() {
   mkdir -p "$ROOT/reports/home-paths"
   HOME_PATHS_MODE="$mode" HOME_PATHS_OUT="$ROOT/reports/home-paths" \
     E2E_PW_CONFIG=./measure/playwright.config.ts cmd_test "$@"
+}
+
+# ── 4c. schermate del redesign (prima/dopo, stessi dati) ─────────────────────
+# Le schermate intere e il rapporto dei controlli vanno FUORI dal repo
+# ($BAKERYOS_E2E_HOME/design/<modo>/): in reports/design si copia solo una selezione.
+cmd_design() {
+  local mode="${1:-after}"; shift || true
+  [[ "$mode" == "before" || "$mode" == "after" ]] || die "uso: $0 design before|after"
+  DESIGN_SHOTS_MODE="$mode" DESIGN_SHOTS_OUT="${DESIGN_SHOTS_OUT:-$WORK/design}" \
+    E2E_PW_CONFIG=./design/playwright.config.ts cmd_test "$@"
 }
 
 # ── 5. canale WhatsApp: collaudi d'integrazione (vitest) ─────────────────────
@@ -386,9 +398,10 @@ case "${1:-all}" in
   app)    cmd_app ;;
   test)   shift; cmd_test "$@" ;;
   measure) shift; cmd_measure "$@" ;;
+  design) shift; cmd_design "$@" ;;
   whatsapp) shift; cmd_whatsapp "$@" ;;
   status) cmd_status ;;
   down)   cmd_down ;;
   all)    shift || true; cmd_stack; cmd_seed; cmd_app; cmd_test "$@" ;;
-  *) echo "uso: $0 all|stack|seed|app|test|measure|whatsapp|status|down" >&2; exit 2 ;;
+  *) echo "uso: $0 all|stack|seed|app|test|measure|design|whatsapp|status|down" >&2; exit 2 ;;
 esac

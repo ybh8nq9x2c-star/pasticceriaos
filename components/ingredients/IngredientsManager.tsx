@@ -35,13 +35,15 @@ const IngredientRow = memo(function IngredientRow({
   return (
     <tr className={cn('transition-colors', checked ? 'bg-primary-light/40' : 'hover:bg-surface-offset')}>
       <td className="px-4 py-4">
-        <input
-          type="checkbox"
-          checked={checked}
-          onChange={() => onToggle(ing.id)}
-          aria-label={`Seleziona ${ing.name}`}
-          className="h-4 w-4 rounded border-border accent-primary"
-        />
+        <label className="-m-3 inline-flex cursor-pointer p-3">
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={() => onToggle(ing.id)}
+            aria-label={`Seleziona ${ing.name}`}
+            className="h-5 w-5 rounded border-border accent-primary"
+          />
+        </label>
       </td>
       <td className="px-4 py-4 font-medium text-ink">{ing.name}</td>
       <td className="px-4 py-4 text-ink-muted font-mono text-xs">{ing.sku ?? '—'}</td>
@@ -57,7 +59,8 @@ const IngredientRow = memo(function IngredientRow({
         )}
       </td>
       <td className="px-4 py-4 text-right">
-        <Link href={`/ingredients/${ing.id}`} className="text-primary text-xs font-semibold hover:underline">
+        {/* Link da solo nella cella, non dentro una frase: bersaglio di 44 px come un pulsante. */}
+        <Link href={`/ingredients/${ing.id}`} className="link inline-flex items-center text-xs font-semibold text-primary coarse:min-h-[44px]">
           Modifica
         </Link>
       </td>
@@ -135,8 +138,8 @@ export function IngredientsManager({
 
   const chip = (active: boolean) =>
     cn(
-      'px-3 py-1.5 rounded-full text-sm font-medium transition-colors',
-      active ? 'bg-primary text-primary-fg' : 'bg-surface-2 text-ink-muted border border-border hover:text-ink',
+      'inline-flex min-h-[36px] coarse:min-h-[44px] items-center px-3 rounded-full text-sm font-semibold transition-colors',
+      active ? 'bg-primary-light text-ink font-bold border border-[color:var(--color-primary-soft)]' : 'bg-surface-2 text-ink-muted border border-border hover:text-ink',
     );
 
   return (
@@ -170,37 +173,39 @@ export function IngredientsManager({
 
       {/* Filtri */}
       <div className="flex items-center gap-2">
-        <button type="button" className={chip(filter === 'all')} onClick={() => setFilter('all')}>
+        <button type="button" aria-pressed={filter === 'all'} className={chip(filter === 'all')} onClick={() => setFilter('all')}>
           Tutti ({ingredients.length})
         </button>
-        <button type="button" className={chip(filter === 'no-supplier')} onClick={() => setFilter('no-supplier')}>
+        <button type="button" aria-pressed={filter === 'no-supplier'} className={chip(filter === 'no-supplier')} onClick={() => setFilter('no-supplier')}>
           Senza fornitore ({noSupplierCount})
         </button>
       </div>
 
       {visible.length === 0 ? (
-        <div className="rounded-2xl border border-border bg-surface-2 p-8 text-center text-sm text-ink-muted">
+        <div className="rounded-xl border border-border bg-surface-2 p-8 text-center text-sm text-ink-muted">
           {filter === 'no-supplier' ? 'Tutti gli ingredienti hanno un fornitore. 🎉' : 'Nessun ingrediente.'}
         </div>
       ) : (
-        <div className="bg-surface-2 rounded-2xl border border-border overflow-x-auto">
+        <div className="bg-surface-2 rounded-xl border border-border overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-bg border-b border-border">
               <tr>
                 <th className="px-4 py-3.5 w-10">
-                  <input
-                    type="checkbox"
-                    checked={allVisibleSelected}
-                    onChange={() => sel.toggleMany(visibleIds)}
-                    aria-label="Seleziona tutti i visibili"
-                    className="h-4 w-4 rounded border-border accent-primary"
-                  />
+                  <label className="-m-3 inline-flex cursor-pointer p-3">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={() => sel.toggleMany(visibleIds)}
+                      aria-label="Seleziona tutti i visibili"
+                      className="h-5 w-5 rounded border-border accent-primary"
+                    />
+                  </label>
                 </th>
-                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Nome</th>
-                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">SKU</th>
-                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Unità</th>
-                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Prezzo/unità</th>
-                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Fornitore</th>
+                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs">Nome</th>
+                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs">SKU</th>
+                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs">Unità</th>
+                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs">Prezzo/unità</th>
+                <th className="text-left px-4 py-3.5 font-semibold text-ink-muted text-xs">Fornitore</th>
                 <th className="px-4 py-3.5" />
               </tr>
             </thead>
@@ -221,7 +226,7 @@ export function IngredientsManager({
           value={supplierId}
           onChange={(e) => setSupplierId(e.target.value)}
           aria-label="Fornitore da assegnare"
-          className="flex-1 rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring"
+          className="min-h-[44px] flex-1 rounded-lg border border-border bg-surface-2 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
         >
           <option value="">
             {suppliers.length === 0 ? '— Nessun fornitore: creane uno prima —' : `— ${verb} a… —`}
@@ -234,7 +239,7 @@ export function IngredientsManager({
           type="button"
           disabled={!supplierId || pending}
           onClick={assign}
-          className="shrink-0 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60 transition-colors"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] shrink-0 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60 transition-colors"
         >
           {pending ? '…' : `${verb} (${sel.count})`}
         </button>

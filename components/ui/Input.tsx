@@ -9,12 +9,13 @@ import { forwardRef, useId } from 'react';
 import { cn } from '@/lib/utils';
 
 const FIELD =
-  'w-full rounded-md border border-border bg-surface-2 text-ink px-3 ' +
+  'w-full rounded-lg border border-border bg-surface-2 text-ink px-3 ' +
   'placeholder:text-ink-muted transition-colors duration-150 ease-smooth ' +
-  'focus:outline-none focus:border-primary focus:ring-1 focus:ring-[color:var(--color-primary)]/30 ' +
+  // Focus: anello dedicato (token focus), non il colore dell'azione.
+  'focus:outline-none focus:border-focus focus:ring-2 focus:ring-focus-ring ' +
   'disabled:opacity-50 disabled:cursor-not-allowed';
 
-const FIELD_ERROR = 'border-danger focus:border-danger focus:ring-[color:var(--color-danger)]/30';
+const FIELD_ERROR = 'border-danger focus:border-danger focus:ring-danger';
 
 function FieldWrap({
   id,

@@ -132,7 +132,7 @@ export function ReceiptLinesPanel({
         <>
           {review.exceptions.length > 0 && (
             <div>
-              <p className="px-4 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-warning-strong">
+              <p className="px-4 pt-3 pb-1 text-xs font-semibold text-warning-strong">
                 {FACT_LABELS.to_verify} · {review.exceptions.length}
               </p>
               <ul className="divide-y divide-divider">
@@ -444,8 +444,9 @@ function LineRow({
             </div>
           )}
 
-          {/* qty / lotto / scadenza */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
+          {/* qty / lotto / scadenza. Colonne dalla larghezza della riga, non dello schermo: a 16 px sono le stesse
+              di prima (4 da 768 in su, 2 a 375); con il testo grande del browser scendono invece di tagliare le etichette. */}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2 items-end">
             <Input
               label={`Ricevuto (${line.unit})`}
               inputMode="decimal"
@@ -461,16 +462,17 @@ function LineRow({
               onChange={(e) => setExpiry(e.target.value)}
               onBlur={onFieldBlur}
             />
-            <div className="flex gap-2">
+            {/* flex-1 invece di w-full: con il testo grande del browser il segnale va a capo invece di uscire dallo schermo. */}
+            <div className="flex flex-wrap gap-2">
               {canFillWhole && !dirty ? (
-                <Button size="sm" fullWidth loading={pending} onClick={fillWhole}>
+                <Button size="sm" className="flex-1" loading={pending} onClick={fillWhole}>
                   Tutta la riga
                 </Button>
               ) : (
                 <Button
                   size="sm"
                   variant="secondary"
-                  fullWidth
+                  className="flex-1"
                   disabled={!dirty}
                   loading={saveState === 'saving'}
                   onClick={() => void save()}
@@ -535,7 +537,7 @@ function LineRow({
             ))}
           </dl>
           {line.gs1Raw && (
-            <p className="mt-2 text-[11px] text-ink-muted break-all">
+            <p className="mt-2 text-xs text-ink-muted break-all">
               raw: <span className="font-mono">{line.gs1Raw}</span>
             </p>
           )}
@@ -729,7 +731,7 @@ function AddLineForm({
 
   return (
     <div className="border-t border-divider px-4 py-3 space-y-2">
-      <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
+      <p className="text-xs font-medium text-ink-muted">
         Aggiungi riga manualmente
       </p>
       <div className="grid grid-cols-1 sm:grid-cols-[1fr,1fr,auto] gap-2 items-end">

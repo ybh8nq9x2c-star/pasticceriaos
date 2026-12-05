@@ -57,7 +57,7 @@ export function PassageReceipt({ model, className }: { model: PassageReceiptMode
             <NextLink
               href={model.next.href}
               data-testid="passage-next"
-              className="inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold text-primary hover:underline"
+              className="inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold text-primary link"
             >
               {model.next.label} <ArrowRight size={14} aria-hidden="true" className="shrink-0" />
             </NextLink>

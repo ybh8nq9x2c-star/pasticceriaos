@@ -134,6 +134,39 @@ export function getErrorMessage(error: unknown): string {
   return 'Si è verificato un errore inatteso';
 }
 
+/** Codici che `mapSupabaseError` traduce già in un messaggio per l'utente. */
+const USER_MAPPED_PG_CODES = new Set(['23505', '23503', '23514', 'PGRST116']);
+
+/**
+ * Errore di sistema o errore con un messaggio già scritto per l'utente?
+ * - `null`: errore applicativo (Zod, regole, permessi del ruolo) o un RAISE delle nostre funzioni SQL
+ *   (SQLSTATE `P0…`, testo italiano): il messaggio si mostra così com'è.
+ * - `'rejected'`: il database ha risposto con un errore di sistema (permessi sulla funzione, tempo
+ *   scaduto, codice PostgREST…): la transazione non è stata eseguita, il testo è tecnico e inglese.
+ * - `'unknown'`: nessun esito dal database (rete, eccezione non applicativa): non si sa se è arrivato.
+ */
+export function systemErrorKind(error: unknown): 'rejected' | 'unknown' | null {
+  if (error instanceof ZodError) return null;
+  if (error instanceof DatabaseError) {
+    const code = error.pgCode ?? '';
+    if (code.startsWith('P0') || USER_MAPPED_PG_CODES.has(code)) return null;
+    return code ? 'rejected' : 'unknown';
+  }
+  if (error instanceof AppError) return null;
+  return 'unknown';
+}
+
+/**
+ * Diagnosi di un errore di sistema nel log del server: dove, codice e messaggio (troncato).
+ * Niente input dell'utente, niente stack, niente intestazioni: il messaggio di Postgres/PostgREST
+ * nomina funzioni e codici, non dati personali.
+ */
+export function logSystemError(where: string, error: unknown): void {
+  const code = error instanceof DatabaseError ? error.pgCode ?? null : null;
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(`[${where}] errore di sistema`, { code, message: message.slice(0, 300) });
+}
+
 /**
  * Mappa i codici di errore PostgreSQL (via Supabase) a messaggi utente.
  * Aggiungere qui nuovi codici man mano che emergono in produzione.

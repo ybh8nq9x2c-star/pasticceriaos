@@ -16,7 +16,7 @@ import { supplierLabel } from '@/lib/entity-label';
 
 export interface SupplierOption { id: string; name: string; email?: string | null }
 
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary bg-surface-2';
+const fieldClass = 'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 const optClass   = 'text-ink-muted font-normal text-xs';
 
@@ -49,7 +49,7 @@ export function NewIngredientForm({
   const exactDuplicate = suggestions.find((s) => s.matchedBy === 'name');
 
   return (
-    <div className="bg-surface-2 rounded-2xl border border-border p-6">
+    <div className="bg-surface-2 rounded-xl border border-border p-6">
       <form action={formAction} className="space-y-5">
         {state.status === 'error' && (
           <div className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
@@ -94,7 +94,7 @@ export function NewIngredientForm({
                     </span>
                     <Link
                       href={`/ingredients/${s.product.id}`}
-                      className="shrink-0 text-xs font-semibold text-primary hover:underline"
+                      className="shrink-0 text-xs font-semibold text-primary link"
                     >
                       Usa questo →
                     </Link>
@@ -195,13 +195,13 @@ export function NewIngredientForm({
         <div className="flex gap-3 pt-1">
           <Link
             href="/ingredients"
-            className="flex-1 py-3 text-center rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 text-center rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
           >
             Annulla
           </Link>
           <SubmitButton
             pendingLabel="Salvataggio…"
-            className="flex-1 py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
           >
             Salva ingrediente
           </SubmitButton>

@@ -16,7 +16,7 @@ export function MobileSectionHeader({
 }) {
   return (
     <div className={cn('flex items-center justify-between mb-3', className)}>
-      <h2 className="font-semibold text-sm text-ink-muted uppercase tracking-wide">{children}</h2>
+      <h2 className="font-semibold text-sm text-ink-muted">{children}</h2>
       {right}
     </div>
   );

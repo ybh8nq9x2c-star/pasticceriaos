@@ -30,7 +30,7 @@ export interface IngredientOption {
 let keyCounter = 0;
 
 // Stile condiviso per campi
-const fieldClass = 'w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary bg-surface-2';
+const fieldClass = 'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 
 export function NewRecipeForm({ ingredientOptions }: { ingredientOptions: IngredientOption[] }) {
@@ -76,7 +76,7 @@ export function NewRecipeForm({ ingredientOptions }: { ingredientOptions: Ingred
         )}
 
         {/* Dati ricetta */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
+        <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
           <h2 className="text-base font-bold text-ink">Dettagli ricetta</h2>
 
           <div className="grid grid-cols-6 gap-4">
@@ -168,7 +168,7 @@ export function NewRecipeForm({ ingredientOptions }: { ingredientOptions: Ingred
         </div>
 
         {/* Ingredienti */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-6">
+        <div className="bg-surface-2 rounded-xl border border-border p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-bold text-ink">
               Ingredienti <span className="text-danger">*</span>
@@ -176,7 +176,7 @@ export function NewRecipeForm({ ingredientOptions }: { ingredientOptions: Ingred
             <button
               type="button"
               onClick={addRow}
-              className="text-xs font-semibold text-primary hover:underline"
+              className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link"
             >
               + Aggiungi riga
             </button>
@@ -190,7 +190,7 @@ export function NewRecipeForm({ ingredientOptions }: { ingredientOptions: Ingred
                 <select
                   value={row.ingredientProductId}
                   onChange={(e) => updateRow(row.key, 'ingredientProductId', e.target.value)}
-                  className="flex-1 rounded-xl border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring bg-surface-2"
+                  className="min-h-[44px] flex-1 rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring bg-surface-2"
                 >
                   <option value="">Seleziona ingrediente…</option>
                   {ingredientOptions.map((o) => (
@@ -204,13 +204,13 @@ export function NewRecipeForm({ ingredientOptions }: { ingredientOptions: Ingred
                   placeholder="Qtà"
                   value={row.quantity}
                   onChange={(e) => updateRow(row.key, 'quantity', e.target.value)}
-                  className="w-20 rounded-xl border border-border px-3 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                  className="min-h-[44px] w-20 rounded-lg border border-border px-3 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 />
 
                 <select
                   value={row.unit}
                   onChange={(e) => updateRow(row.key, 'unit', e.target.value)}
-                  className="w-24 rounded-xl border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring bg-surface-2"
+                  className="min-h-[44px] w-24 rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring bg-surface-2"
                 >
                   {UNITS.map((u) => (
                     <option key={u} value={u}>{u}</option>
@@ -244,13 +244,13 @@ export function NewRecipeForm({ ingredientOptions }: { ingredientOptions: Ingred
         <div className="flex gap-3">
           <Link
             href="/recipes"
-            className="flex-1 py-3 text-center rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 text-center rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
           >
             Annulla
           </Link>
           <SubmitButton
             pendingLabel="Salvataggio…"
-            className="flex-1 py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
           >
             Salva ricetta
           </SubmitButton>

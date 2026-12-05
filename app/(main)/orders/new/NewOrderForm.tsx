@@ -179,7 +179,7 @@ export function NewOrderForm({
       </div>
 
       {prefillNote && (
-        <div className="mb-6 rounded-2xl bg-primary-light border border-primary-soft p-4">
+        <div className="mb-6 rounded-xl bg-primary-light border border-primary-soft p-4">
           <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary-hover">
             <ClipboardList size={15} aria-hidden="true" className="shrink-0" /> Bozza generata dal fabbisogno
           </p>
@@ -198,13 +198,13 @@ export function NewOrderForm({
             i campi restano nel DOM e vengono inviati col submit finale. --- */}
         <div className={reviewing ? 'hidden' : 'space-y-6'}>
         {/* Testata ordine */}
-        <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-5">
+        <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-ink">Dettagli ordine</h2>
             <button
               type="button"
               onClick={() => setShowDetails((v) => !v)}
-              className="text-xs font-semibold text-primary hover:underline"
+              className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link"
             >
               {showDetails ? 'Nascondi dettagli' : 'Mostra dettagli'}
             </button>
@@ -220,7 +220,7 @@ export function NewOrderForm({
               required
               value={supplierId}
               onChange={(e) => setSupplierId(e.target.value)}
-              className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring bg-surface-2"
+              className="min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring bg-surface-2"
             >
               <option value="">Seleziona fornitore…</option>
               {suppliers.map((s) => (
@@ -268,7 +268,7 @@ export function NewOrderForm({
                   type="date"
                   required
                   defaultValue={today()}
-                  className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary"
+                  className="min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
                 />
               </div>
               <div>
@@ -279,7 +279,7 @@ export function NewOrderForm({
                   id="order-new-expectedDate"
                   name="expectedDate"
                   type="date"
-                  className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary"
+                  className="min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus"
                 />
               </div>
             </div>
@@ -294,7 +294,7 @@ export function NewOrderForm({
                 rows={2}
                 maxLength={2000}
                 defaultValue={prefillNote ? `Riordino da fabbisogno piano produzione.` : undefined}
-                className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring focus:border-primary resize-none"
+                className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus resize-none"
               />
             </div>
           </div>
@@ -303,7 +303,7 @@ export function NewOrderForm({
         {/* Righe ordine — solo per fornitori NON collegati (ordine standard con
             ingredienti locali). Per i collegati si compone dal catalogo (sotto). */}
         {!connectedSupplier && (
-        <div className="bg-surface-2 rounded-2xl border border-border p-6">
+        <div className="bg-surface-2 rounded-xl border border-border p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-bold text-ink">
               Prodotti <span className="text-danger">*</span>
@@ -311,7 +311,7 @@ export function NewOrderForm({
             <button
               type="button"
               onClick={addRow}
-              className="text-xs font-semibold text-primary hover:underline"
+              className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link"
             >
               + Aggiungi riga
             </button>
@@ -327,7 +327,7 @@ export function NewOrderForm({
                   aria-label={`Ingrediente riga ${idx + 1}`}
                   value={row.ingredientProductId}
                   onChange={(e) => updateRow(row.key, 'ingredientProductId', e.target.value)}
-                  className={`${showDetails ? 'col-span-5' : 'col-span-7'} rounded-xl border border-border px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring bg-surface-2`}
+                  className={`${showDetails ? 'col-span-5' : 'col-span-7'} min-h-[44px] rounded-lg border border-border px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring bg-surface-2`}
                 >
                   <option value="">Ingrediente…</option>
                   {ingredients.map((i) => (
@@ -344,7 +344,7 @@ export function NewOrderForm({
                   aria-label={`Quantità riga ${idx + 1}`}
                   value={row.quantity}
                   onChange={(e) => updateRow(row.key, 'quantity', e.target.value)}
-                  className={`${showDetails ? 'col-span-2' : 'col-span-3'} rounded-xl border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring`}
+                  className={`${showDetails ? 'col-span-2' : 'col-span-3'} min-h-[44px] rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring`}
                 />
 
                 {/* Unità + Prezzo: auto-compilati dall'ingrediente, visibili solo nei dettagli */}
@@ -353,7 +353,7 @@ export function NewOrderForm({
                     <select
                       value={row.unitSnapshot}
                       onChange={(e) => updateRow(row.key, 'unitSnapshot', e.target.value)}
-                      className="col-span-2 rounded-xl border border-border px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring bg-surface-2"
+                      className="min-h-[44px] col-span-2 rounded-lg border border-border px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring bg-surface-2"
                     >
                       {['g','kg','ml','l','pz','bustina','foglio'].map((u) => (
                         <option key={u} value={u}>{u}</option>
@@ -366,7 +366,7 @@ export function NewOrderForm({
                       placeholder="€/u"
                       value={row.unitPriceSnapshot}
                       onChange={(e) => updateRow(row.key, 'unitPriceSnapshot', e.target.value)}
-                      className="col-span-1 rounded-xl border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                      className="min-h-[44px] col-span-1 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                     />
                   </>
                 )}
@@ -401,14 +401,14 @@ export function NewOrderForm({
             dal fornitore, non dagli ingredienti locali. CTA che porta al composer
             marketplace (già preselezionato sulla connessione). */}
         {connectedSupplier && (
-          <div className="rounded-2xl border border-primary-soft bg-primary-light/60 p-6">
+          <div className="rounded-xl border border-primary-soft bg-primary-light/60 p-6">
             <p className="text-sm text-ink">
               Ordine interno condiviso con <strong>{connectedSupplier.name}</strong>: componi le righe
               scegliendo dal suo catalogo. Il fornitore lo vedrà subito nella sua coda ordini.
             </p>
             <Link
               href={`/marketplace/orders/new?connection=${connectedSupplier.connectionId}`}
-              className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors sm:w-auto"
+              className="min-h-[44px] mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors sm:w-auto"
             >
               Crea ordine condiviso <ArrowRight size={16} aria-hidden="true" />
             </Link>
@@ -420,7 +420,7 @@ export function NewOrderForm({
         {/* --- FASE REVIEW: riepilogo prima della scrittura. Nessuna bozza è
             ancora stata salvata. --- */}
         {reviewing && (
-          <div className="bg-surface-2 rounded-2xl border border-border p-6 space-y-4">
+          <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-4">
             <div>
               <h2 className="text-base font-bold text-ink">Rivedi prima di creare la bozza</h2>
               <p className="text-xs text-ink-muted mt-1">
@@ -491,13 +491,13 @@ export function NewOrderForm({
             <button
               type="button"
               onClick={() => setReviewing(false)}
-              className="flex-1 py-3 text-center rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 text-center rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset"
             >
               ← Torna a modificare
             </button>
             <SubmitButton
               pendingLabel="Creazione…"
-              className="flex-1 py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
             >
               Crea bozza
             </SubmitButton>
@@ -506,14 +506,14 @@ export function NewOrderForm({
           <div className="flex gap-3">
             <Link
               href="/orders"
-              className="flex-1 py-3 text-center rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 text-center rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset"
             >
               Annulla
             </Link>
             <button
               type="button"
               onClick={goToReview}
-              className="flex-1 py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
             >
               Rivedi ordine
             </button>

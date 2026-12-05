@@ -56,7 +56,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
         action={
           <Link
             href="/sales/pos"
-            className="px-4 py-2.5 border border-border rounded-xl text-sm font-semibold text-ink hover:bg-surface-offset transition-colors whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 border border-border rounded-lg text-sm font-semibold text-ink hover:bg-surface-offset transition-colors whitespace-nowrap"
           >
             Collega prodotti →
           </Link>
@@ -65,7 +65,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
 
       {/* Riconciliazione ultimi 7 giorni: onesta, senza correzioni automatiche. */}
       {mismatchDays > 0 && (
-        <div className="rounded-2xl border border-warning-soft bg-warning-light/50 px-5 py-3 text-sm text-ink">
+        <div className="rounded-xl border border-warning-soft bg-warning-light/50 px-5 py-3 text-sm text-ink">
           <strong>{mismatchDays} giorn{mismatchDays === 1 ? 'o' : 'i'}</strong> negli ultimi 7 con differenze tra cassa e
           BakeryOS (scontrini non importati, prodotti non collegati o importi che non tornano). Controlla gli scontrini qui sotto.
         </div>
@@ -77,7 +77,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
           <Link
             key={t.key}
             href={t.key === 'all' ? '/sales/inbox' : `/sales/inbox?tab=${t.key}`}
-            className={`shrink-0 flex items-center min-h-[40px] px-4 rounded-xl border text-sm font-semibold transition-colors ${
+            className={`shrink-0 flex items-center min-h-[40px] coarse:min-h-[44px] px-4 rounded-xl border text-sm font-semibold transition-colors ${
               tab === t.key
                 ? 'border-primary-soft bg-primary-light text-primary'
                 : 'border-border bg-surface-2 text-ink-muted hover:bg-surface-offset'
@@ -99,7 +99,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
           }
         />
       ) : (
-        <div className="bg-surface-2 rounded-2xl border border-border divide-y divide-divider overflow-hidden">
+        <div className="bg-surface-2 rounded-xl border border-border divide-y divide-divider overflow-hidden">
           {events.map((e) => {
             const badge = STATUS_BADGE[e.status] ?? { label: e.status, variant: 'neutral' as BadgeVariant };
             const replayable = e.status === 'failed' || (e.status === 'processed' && e.unlinked.length > 0);
@@ -119,7 +119,7 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
                   {e.externalStoreId && ` · negozio ${e.externalStoreId}`}
                   {` · ${e.linesCount} rig${e.linesCount === 1 ? 'a' : 'he'}`}
                   {e.saleId && (
-                    <> · <Link href={`/sales/${e.saleId}`} className="text-primary hover:underline">vendita →</Link></>
+                    <> · <Link href={`/sales/${e.saleId}`} className="text-primary link">vendita →</Link></>
                   )}
                 </p>
                 {e.errorText && (
@@ -130,14 +130,14 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
                   {e.unlinked.length > 0 && (
                     <Link
                       href={`/sales/pos?highlight=${encodeURIComponent(e.unlinked[0])}`}
-                      className="text-xs font-semibold text-primary hover:underline"
+                      className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link"
                     >
                       Collega prodotti →
                     </Link>
                   )}
                   <details className="text-xs text-ink-muted">
                     <summary className="cursor-pointer select-none font-semibold hover:text-ink">Dati ricevuti dalla cassa</summary>
-                    <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-bg border border-divider p-2 font-mono text-[11px] leading-snug">
+                    <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-bg border border-divider p-2 font-mono text-xs leading-snug">
                       {JSON.stringify(e.rawPayload, null, 2)}
                     </pre>
                   </details>

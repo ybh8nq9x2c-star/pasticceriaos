@@ -20,7 +20,7 @@ export function PosStatusCard({ health }: { health: PosHealth }) {
   return (
     <section
       aria-label="Stato POS"
-      className="rounded-2xl border border-border bg-surface-2 p-4 sm:p-5"
+      className="rounded-xl border border-border bg-surface-2 p-4 sm:p-5"
     >
       <div className="flex items-center gap-2.5">
         <span className="w-9 h-9 rounded-full bg-primary-light flex items-center justify-center shrink-0">
@@ -63,12 +63,12 @@ export function PosStatusCard({ health }: { health: PosHealth }) {
         <Link
           href={cta.href}
           data-testid="pos-status-cta"
-          className="inline-flex items-center justify-center min-h-[44px] rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors"
         >
           {cta.label}
         </Link>
         {health.cta.state !== 'live' && health.cta.state !== 'setup' && (
-          <Link href="/sales/inbox" className="inline-flex min-h-[44px] items-center px-1 text-xs font-semibold text-primary hover:underline">
+          <Link href="/sales/inbox" className="inline-flex min-h-[44px] items-center px-1 text-xs font-semibold text-primary link">
             Inbox eventi →
           </Link>
         )}

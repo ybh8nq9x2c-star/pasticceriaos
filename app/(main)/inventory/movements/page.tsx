@@ -77,11 +77,11 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
             {ingredientId && (
               <>
                 {' · '}
-                <Link href={`/inventory/scheda/materia/${ingredientId}`} className="font-semibold text-primary hover:underline">
+                <Link href={`/inventory/scheda/materia/${ingredientId}`} className="font-semibold text-primary link">
                   quanto ne ho
                 </Link>
                 {' · '}
-                <Link href="/inventory/movements" className="font-semibold text-primary hover:underline">
+                <Link href="/inventory/movements" className="font-semibold text-primary link">
                   tutti i prodotti
                 </Link>
               </>
@@ -91,14 +91,14 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
         <div className="flex flex-col sm:flex-row gap-2 shrink-0">
           <a
             href={exportHref(filter)}
-            className="px-4 py-2.5 bg-surface-2 text-ink border border-border rounded-xl text-sm font-semibold hover:bg-surface-offset transition-colors text-center"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-surface-2 text-ink border border-border rounded-lg text-sm font-semibold hover:bg-surface-offset transition-colors text-center"
             data-testid="movements-export"
           >
             Scarica CSV
           </a>
           <Link
             href="/inventory/movement"
-            className="px-4 py-2.5 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover transition-colors text-center"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors text-center"
           >
             + Registra movimento
           </Link>
@@ -126,13 +126,13 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
           <input type="date" name="al" defaultValue={filter.al ?? ''} className="mt-1 block h-11 w-full rounded-xl border border-border bg-surface-2 px-3 text-sm text-ink" />
         </label>
         <div className="col-span-2 sm:col-span-1 flex gap-2">
-          <button type="submit" className="h-11 flex-1 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">
+          <button type="submit" className="inline-flex items-center justify-center h-11 flex-1 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">
             Filtra
           </button>
           {filtered && (
             <Link
               href={ingredientId ? `/inventory/movements?ingredient=${ingredientId}` : '/inventory/movements'}
-              className="h-11 inline-flex items-center rounded-xl border border-border px-3 text-sm font-semibold text-ink hover:bg-surface-offset"
+              className="h-11 inline-flex items-center rounded-lg border border-border px-3 text-sm font-semibold text-ink hover:bg-surface-offset"
             >
               Azzera
             </Link>
@@ -154,7 +154,7 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
       )}
 
       {movements.length === 0 ? (
-        <div className="text-center py-20 bg-surface-2 rounded-2xl border border-border">
+        <div className="text-center py-20 bg-surface-2 rounded-xl border border-border">
           <ClipboardList size={40} className="mx-auto mb-3 text-ink-faint" aria-hidden="true" />
           <p className="text-lg font-bold text-ink">Nessun movimento</p>
           <p className="text-sm text-ink-muted mt-1">I movimenti vengono registrati automaticamente dagli ordini e dalla produzione.</p>
@@ -163,14 +163,14 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
         <>
         {/* Mobile (P0-4): card-stack — il ledger leggibile da telefono.
             Gerarchia: Δ quantità (il fatto) → ingrediente → tipo → data → nota. */}
-        <div className="md:hidden bg-surface-2 rounded-2xl border border-border divide-y divide-divider overflow-hidden">
+        <div className="md:hidden bg-surface-2 rounded-xl border border-border divide-y divide-divider overflow-hidden">
           {movements.map((mv) => (
             <div key={mv.id} className="p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-ink truncate">{mv.ingredientName}</p>
                   <p className="mt-1">
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${MOVEMENT_BADGE[mv.movementType] ?? 'bg-neutral-light text-ink'}`}>
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${MOVEMENT_BADGE[mv.movementType] ?? 'bg-neutral-light text-ink'}`}>
                       {movementTypeLabel(mv.movementType)}
                     </span>
                   </p>
@@ -180,7 +180,7 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
                     {mv.quantityDelta >= 0 ? '+' : ''}{mv.quantityDelta}
                     <span className="text-xs font-normal text-ink-muted ml-1">{UNIT_LABELS[mv.unit]}</span>
                   </p>
-                  <p className="text-[11px] font-mono text-ink-muted mt-0.5">{formatDate(mv.createdAt)}</p>
+                  <p className="text-xs font-mono text-ink-muted mt-0.5">{formatDate(mv.createdAt)}</p>
                 </div>
               </div>
               <MovementSourceLink source={mv.source} className="mt-1.5" />
@@ -189,15 +189,15 @@ export default async function MovementsPage(props: { searchParams: Promise<Recor
         </div>
 
         {/* Desktop: tabella completa; V4 «Fonte e note» al posto delle note troncate. */}
-        <div className="hidden md:block bg-surface-2 rounded-2xl border border-border overflow-x-auto">
+        <div className="hidden md:block bg-surface-2 rounded-xl border border-border overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-bg border-b border-border">
               <tr>
-                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Data</th>
-                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Tipo</th>
-                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Ingrediente</th>
-                <th className="text-right px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Δ Quantità</th>
-                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs uppercase tracking-wide">Fonte e note</th>
+                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Data</th>
+                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Tipo</th>
+                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Ingrediente</th>
+                <th className="text-right px-6 py-3.5 font-semibold text-ink-muted text-xs">Δ Quantità</th>
+                <th className="text-left px-6 py-3.5 font-semibold text-ink-muted text-xs">Fonte e note</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-divider">

@@ -110,10 +110,10 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
 
       <div className="space-y-3">
         {days.map((d) => (
-          <section key={d.weekday} className="bg-surface-2 rounded-2xl border border-border p-4">
+          <section key={d.weekday} className="bg-surface-2 rounded-xl border border-border p-4">
             <div className="flex items-center justify-between mb-2">
               <h2 className="text-sm font-bold text-ink">{DAY_LABELS[d.weekday]}</h2>
-              <button type="button" onClick={() => addRow(d.weekday)} className="text-xs font-semibold text-primary hover:underline">
+              <button type="button" onClick={() => addRow(d.weekday)} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
                 + Ricetta
               </button>
             </div>
@@ -127,7 +127,7 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
                       value={r.recipeId}
                       onChange={(e) => updateRow(d.weekday, r.key, 'recipeId', e.target.value)}
                       aria-label="Ricetta"
-                      className="flex-1 rounded-lg border border-border bg-surface-2 px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                      className="min-h-[44px] flex-1 rounded-lg border border-border bg-surface-2 px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
                     >
                       <option value="">Seleziona ricetta…</option>
                       {recipes.map((rec) => (
@@ -140,7 +140,7 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
                       value={r.batchCount}
                       onChange={(e) => updateRow(d.weekday, r.key, 'batchCount', e.target.value)}
                       aria-label="Infornate"
-                      className="w-16 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-primary-ring"
+                      className="min-h-[44px] w-16 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                     />
                     <button
                       type="button"
@@ -162,7 +162,7 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
         <form action={withItems(saveAction)} className="sm:flex-1">
           <SubmitButton
             pendingLabel="Salvataggio…"
-            className="w-full py-3 rounded-xl border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
           >
             Salva settimana tipo
           </SubmitButton>
@@ -171,7 +171,7 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
           <SubmitButton
             disabled={total === 0}
             pendingLabel="Applico…"
-            className="w-full py-3 bg-primary text-primary-fg rounded-xl text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 transition-colors"
           >
             Applica alla settimana
           </SubmitButton>
