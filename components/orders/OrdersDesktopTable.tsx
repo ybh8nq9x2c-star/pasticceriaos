@@ -129,10 +129,18 @@ function OrdersTable({
 export function OrdersDesktopTable({
   orders,
   connectedSupplierIds = [],
+  openTotal,
+  closedTotal,
 }: {
   orders: PurchaseOrderListItem[];
   /** Fornitori collegati a BakeryOS: le loro bozze si CONVERTONO, non si inviano via email. */
   connectedSupplierIds?: string[];
+  /**
+   * Totali dell'elenco filtrato (non della pagina): con la paginazione una pagina può contenere
+   * solo storico mentre gli ordini da gestire stanno nelle pagine prima. Assenti = la pagina è tutto.
+   */
+  openTotal?: number;
+  closedTotal?: number;
 }) {
   const sel = useRowSelection();
   const connected = new Set(connectedSupplierIds);
@@ -141,6 +149,10 @@ export function OrdersDesktopTable({
 
   const open = orders.filter((o) => OPEN_STATUSES.includes(o.status));
   const closed = orders.filter((o) => !OPEN_STATUSES.includes(o.status));
+  const openAll = openTotal ?? open.length;
+  const closedAll = closedTotal ?? closed.length;
+  // Pagina di solo storico (ordini da gestire nelle pagine prima, o filtro su ricevuti/annullati): lo storico si mostra aperto.
+  const historyOnlyPage = open.length === 0 && openAll > 0;
 
   const draftIds = open.filter(sendableDraft).map((o) => o.id);
   const selectedDrafts = open.filter((o) => sendableDraft(o) && sel.has(o.id));
@@ -148,7 +160,7 @@ export function OrdersDesktopTable({
   return (
     <div className="hidden md:block space-y-4">
       {/* ── Da gestire: le uniche righe che richiedono un'azione ─────────────── */}
-      {open.length === 0 ? (
+      {historyOnlyPage ? null : open.length === 0 ? (
         <p className="rounded-xl border border-border bg-surface-2 px-6 py-8 text-sm text-ink-muted text-center">
           Nessun ordine da gestire. ✓
         </p>
@@ -160,10 +172,10 @@ export function OrdersDesktopTable({
 
       {/* ── Storico: collassato, stessa convenzione del mobile ───────────────── */}
       {closed.length > 0 && (
-        <details className="group rounded-xl border border-border bg-surface-2 overflow-hidden">
+        <details open={open.length === 0} className="group rounded-xl border border-border bg-surface-2 overflow-hidden">
           <summary className="flex items-center justify-between min-h-[48px] px-6 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
             <span className="text-sm font-semibold text-ink-muted">
-              Storico ({closed.length})
+              Storico ({closed.length === closedAll ? closedAll : `${closed.length} di ${closedAll}`})
             </span>
             <ChevronDown size={16} aria-hidden="true" className="text-ink-faint transition-transform group-open:rotate-180" />
           </summary>

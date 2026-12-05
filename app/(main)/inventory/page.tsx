@@ -15,7 +15,7 @@ import { WarehouseTabs } from '@/components/warehouse/WarehouseTabs';
 import { filtersQuery } from '@/lib/warehouse-views';
 import { listTodayCounts } from '@/modules/inventory/service';
 import { listOpenOrderLines } from '@/modules/ordering/service';
-import { getInventoryStockFull, getTodayFinishedGoodsTheoreticalSummary } from '@/modules/reporting/service';
+import { getInventoryStockOverview, getTodayFinishedGoodsTheoreticalSummary } from '@/modules/reporting/service';
 
 export const metadata: Metadata = { title: 'Magazzino' };
 
@@ -121,23 +121,30 @@ function ExpectedQuantity({ expected, unit }: { expected: ExpectedStock | null; 
 }
 
 const rowList = 'divide-y divide-divider rounded-xl border border-border bg-surface-2';
+const pageLink = 'inline-flex min-h-[44px] items-center rounded-lg border border-border px-3 font-semibold text-ink hover:bg-surface-offset';
 const disclosureSummary = 'inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg border border-border bg-surface-2 px-4 py-2.5 text-sm font-semibold text-primary hover:bg-surface-offset';
 
-async function MaterieInventory({ showAll }: { showAll: boolean }) {
+async function MaterieInventory({ showAll, page: requestedPage }: { showAll: boolean; page: string | undefined }) {
   const { values, reads } = await settleSources(
-    { stock: getInventoryStockFull(), orders: listOpenOrderLines(), counts: listTodayCounts('materia') },
+    { stock: getInventoryStockOverview(requestedPage ?? 1), orders: listOpenOrderLines(), counts: listTodayCounts('materia') },
     { stock: 'scorte', orders: 'ordini d’acquisto', counts: 'rettifiche di oggi' },
   );
-  const stock = values.stock?.filter((item) => item.isActive || item.currentQuantity !== 0);
-  const rows = sortStockRows(stock ?? []);
-  const exceptions = rows.filter(({ status }) => status.state !== 'recorded');
+  // Conteggi, eccezioni e pagina delle registrate nel DB (prima: tutte le scorte lette qui, con il
+  // troncamento silenzioso a 1000 righe del max_rows di PostgREST).
+  const overview = values.stock;
+  const stock = overview ? [...overview.exceptions, ...overview.recorded, ...overview.inactive] : undefined;
+  const exceptions = sortStockRows(overview?.exceptions ?? []);
   const toDo = exceptions.filter(({ status }) => status.state === 'to_do').length;
-  const recorded = rows.filter(({ stock, status }) => stock.isActive && status.state === 'recorded');
-  const inactive = rows.filter(({ stock, status }) => !stock.isActive && status.state === 'recorded');
-  const summary = stock
-    ? `${rows.length} ingredienti · ${toDo} da fare · ${exceptions.length - toDo} ${FACT_LABELS.to_verify.toLocaleLowerCase('it')}`
+  const recorded = sortStockRows(overview?.recorded ?? []);
+  const inactive = sortStockRows(overview?.inactive ?? []);
+  const rows = [...exceptions, ...recorded, ...inactive];
+  const summary = overview
+    ? `${overview.shownTotal} ingredienti · ${toDo} da fare · ${exceptions.length - toDo} ${FACT_LABELS.to_verify.toLocaleLowerCase('it')}`
     : null;
-  const retryHref = showAll ? '/inventory?vista=tutti' : '/inventory';
+  const recordedPage = overview?.recordedPage ?? 1;
+  const recordedPages = overview ? Math.max(1, Math.ceil(overview.recordedTotal / overview.pageSize)) : 1;
+  const allHref = (n: number) => `/inventory?vista=tutti${n > 1 ? `&pagina=${n}` : ''}`;
+  const retryHref = showAll ? allHref(recordedPage) : '/inventory';
 
   const linesByIngredient = new Map<string, OpenOrderLine[]>();
   for (const line of values.orders ?? []) {
@@ -186,10 +193,22 @@ async function MaterieInventory({ showAll }: { showAll: boolean }) {
           ) : (
             <p className="text-sm text-ink-muted">Nessuna scorta da fare o da verificare</p>
           )}
-          {recorded.length > 0 && (
+          {overview && overview.recordedTotal > 0 && (
             <details open={showAll} data-testid="inventory-all-stock" className="space-y-2">
-              <summary className={disclosureSummary}>Mostra tutte le {recorded.length} scorte</summary>
+              <summary className={disclosureSummary}>Mostra tutte le {overview.recordedTotal} scorte</summary>
               <ul className={rowList}>{recorded.map(renderRow)}</ul>
+              {recordedPages > 1 && (
+                <nav aria-label="Pagine delle scorte" className="flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="inventory-stock-pages">
+                  <p className="text-ink-muted">
+                    Scorte {(recordedPage - 1) * overview.pageSize + 1}–{(recordedPage - 1) * overview.pageSize + recorded.length} di {overview.recordedTotal}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    {recordedPage > 1 && <Link href={allHref(recordedPage - 1)} rel="prev" className={pageLink}>← Precedenti</Link>}
+                    <span className="text-ink-muted">Pagina {recordedPage} di {recordedPages}</span>
+                    {recordedPage < recordedPages && <Link href={allHref(recordedPage + 1)} rel="next" className={pageLink}>Successive →</Link>}
+                  </div>
+                </nav>
+              )}
             </details>
           )}
         </>
@@ -244,8 +263,8 @@ async function BancoInventory() {
 export default async function InventoryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ vista?: string; sezione?: string }>;
+  searchParams: Promise<{ vista?: string; sezione?: string; pagina?: string }>;
 }) {
-  const { vista, sezione } = await searchParams;
-  return sezione === 'banco' ? <BancoInventory /> : <MaterieInventory showAll={vista === 'tutti'} />;
+  const { vista, sezione, pagina } = await searchParams;
+  return sezione === 'banco' ? <BancoInventory /> : <MaterieInventory showAll={vista === 'tutti'} page={vista === 'tutti' ? pagina : undefined} />;
 }

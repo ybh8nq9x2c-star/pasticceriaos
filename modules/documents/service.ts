@@ -21,6 +21,7 @@ import { createDocumentSchema, supplierUploadSchema, resolveAnomalySchema } from
 import { DOCUMENT_TYPE_LABELS, type CommercialDocument, type DocumentListItem } from './types';
 import type { DocumentStatus, DocumentType, UnitOfMeasure } from '@/lib/database.types';
 import { sha256OfFile } from '@/lib/file-hash';
+import { normalizeSearch, supplierSearchFilter } from '@/lib/supabase/paging';
 import { unitConversionFactor } from '@/lib/units';
 
 
@@ -41,23 +42,9 @@ export async function listDocuments(): Promise<DocumentListItem[]> {
 }
 
 const PAGE_SIZE = 50;
-/** Id in un filtro `in.(…)`: sotto il limite dell'URL del gateway (414 oltre ~215 uuid). */
-const SUPPLIER_LIST_MAX = 150;
-const normalize = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
-
-/**
- * Fornitori della ricerca come filtro: l'elenco più corto tra corrispondenti (in) e non
- * corrispondenti (not.in). Se entrambi superano il limite dell'URL la parte «fornitore» è troppo
- * generica: null, e la pagina lo dice invece di troncare in silenzio o rispondere 414.
- */
-export function supplierSearchFilter(suppliers: { id: string; name: string }[], needle: string, max = SUPPLIER_LIST_MAX): { ids: string[]; negate: boolean } | null {
-  const matching: string[] = [];
-  const others: string[] = [];
-  for (const s of suppliers) (normalize(s.name).includes(needle) ? matching : others).push(s.id);
-  if (matching.length <= max) return { ids: matching, negate: false };
-  if (others.length <= max) return { ids: others, negate: true };
-  return null;
-}
+const normalize = normalizeSearch;
+/** Ricerca per fornitore come filtro (in / not.in sotto il limite dell'URL): lib/supabase/paging.ts. */
+export { supplierSearchFilter };
 
 /**
  * Pagina dell'elenco documenti (/documents). Stessa ricerca di prima — numero, nome del fornitore

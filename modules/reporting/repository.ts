@@ -7,6 +7,8 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError } from '@/lib/errors';
+import { readAllPages } from '@/lib/supabase/paging';
+import { STOCK_EXCEPTION_FILTER, STOCK_RECORDED_FILTER, STOCK_SHOWN_FILTER } from '@/lib/inventory-row-filters';
 import { toFinishedGoodTheoretical, type FinishedGoodViewRow } from './finished-goods';
 import type {
   IngredientRequirement,
@@ -169,34 +171,99 @@ export async function listCounterCloseSnapshot(
 // Stock completo
 // ---------------------------------------------------------------------------
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function toStockFull(r: any): InventoryStockFull {
+  const unitPrice = numOrNull(r.unit_price);
+  const currentQuantity = num(r.current_quantity);
+  return {
+    ingredientProductId: r.ingredient_product_id,
+    ingredientName:      r.ingredient_name,
+    supplierName:        r.supplier_name ?? null,
+    unit:                r.unit,
+    unitPrice,
+    currentQuantity,
+    minThreshold:        num(r.min_threshold),
+    stockStatus:         r.stock_status,
+    stockValue:          unitPrice !== null ? currentQuantity * unitPrice : null,
+    isActive:            r.is_active ?? true,
+  };
+}
+
+const STOCK_COLUMNS = 'ingredient_product_id, ingredient_name, supplier_name, unit, unit_price, current_quantity, min_threshold, stock_status, is_active';
+
+/**
+ * TUTTE le scorte (Analytics: valore, distribuzione, da ordinare). Lette a pagine con ordinamento
+ * stabile (nome, poi id: i nomi possono ripetersi) fino all'ultima: nessun troncamento al max_rows.
+ */
 export async function listInventoryStockFull(
   orgId: string,
 ): Promise<InventoryStockFull[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const r = await readAllPages((from, to) => supabase
     .from('v_inventory_stock_full')
-    .select('*')
+    .select(STOCK_COLUMNS)
     .eq('organization_id', orgId)
-    .order('ingredient_name');
+    .order('ingredient_name')
+    .order('ingredient_product_id')
+    .range(from, to));
+  if (r.error) throw mapSupabaseError(r.error);
+  return r.data.map(toStockFull);
+}
 
-  if (error) throw mapSupabaseError(error);
+export interface InventoryStockOverview {
+  /** Righe mostrate (attive, o disattivate con giacenza): il totale del riepilogo. */
+  shownTotal: number;
+  /** Da verificare e da fare: tutte (sono poche e vanno viste), lette a pagine. */
+  exceptions: InventoryStockFull[];
+  /** Registrate attive: solo la pagina chiesta, con il loro totale. */
+  recorded: InventoryStockFull[];
+  recordedTotal: number;
+  /** Pagina delle registrate mostrata (l'ultima, se quella chiesta era oltre la fine). */
+  recordedPage: number;
+  /** Disattivate con giacenza, registrate: tutte, lette a pagine. */
+  inactive: InventoryStockFull[];
+}
 
-  return (data ?? []).map((r) => {
-    const unitPrice = numOrNull(r.unit_price);
-    const currentQuantity = num(r.current_quantity);
-    return {
-      ingredientProductId: r.ingredient_product_id,
-      ingredientName:      r.ingredient_name,
-      supplierName:        r.supplier_name ?? null,
-      unit:                r.unit,
-      unitPrice,
-      currentQuantity,
-      minThreshold:        num(r.min_threshold),
-      stockStatus:         r.stock_status,
-      stockValue:          unitPrice !== null ? currentQuantity * unitPrice : null,
-      isActive:            r.is_active ?? true,
-    };
-  });
+/**
+ * Scorte per /inventory: conteggi, eccezioni e una pagina delle registrate nel DB, con gli stessi
+ * stati di lib/inventory-row-state.ts (filtri legati a stockRowState da un test). Conteggi in
+ * HEAD count=exact; pagina oltre la fine → ultima pagina, mai un falso vuoto.
+ */
+export async function getInventoryStockOverview(
+  orgId: string,
+  { page, pageSize }: { page: number; pageSize: number },
+): Promise<InventoryStockOverview> {
+  const supabase = await createClient();
+  const view = (columns: string, opts?: { count: 'exact'; head?: boolean }) =>
+    supabase.from('v_inventory_stock_full').select(columns, opts).eq('organization_id', orgId);
+  const sorted = <Q extends { order: (c: string) => Q }>(q: Q) => q.order('ingredient_name').order('ingredient_product_id');
+  const recordedActive = () => view(STOCK_COLUMNS, { count: 'exact' })
+    .eq('is_active', true).gte('current_quantity', 0).or(STOCK_RECORDED_FILTER);
+  const rangeOf = (n: number) => [(n - 1) * pageSize, n * pageSize - 1] as const;
+
+  const [shown, exceptions, inactive, first] = await Promise.all([
+    view('ingredient_product_id', { count: 'exact', head: true }).or(STOCK_SHOWN_FILTER),
+    readAllPages((from, to) => sorted(view(STOCK_COLUMNS).or(STOCK_EXCEPTION_FILTER)).range(from, to)),
+    readAllPages((from, to) => sorted(view(STOCK_COLUMNS).eq('is_active', false).gt('current_quantity', 0).or(STOCK_RECORDED_FILTER)).range(from, to)),
+    sorted(recordedActive()).range(...rangeOf(page)),
+  ]);
+  for (const r of [shown, exceptions, inactive]) if (r.error) throw mapSupabaseError(r.error);
+  let rows = first;
+  let recordedPage = page;
+  if (page > 1 && (first.error?.code === 'PGRST103' || (!first.error && (first.data ?? []).length === 0))) {
+    const total = first.count ?? (await recordedActive().range(0, 0)).count ?? 0;
+    recordedPage = Math.max(1, Math.ceil(total / pageSize));
+    rows = await sorted(recordedActive()).range(...rangeOf(recordedPage));
+  }
+  if (rows.error) throw mapSupabaseError(rows.error);
+  return {
+    shownTotal: shown.count ?? 0,
+    exceptions: exceptions.data.map(toStockFull),
+    recorded: (rows.data ?? []).map(toStockFull),
+    recordedTotal: rows.count ?? 0,
+    recordedPage,
+    inactive: inactive.data.map(toStockFull),
+  };
 }
 
 // ---------------------------------------------------------------------------

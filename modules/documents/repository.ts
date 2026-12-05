@@ -5,6 +5,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
+import { READ_PAGE, chunked, readAllPages } from '@/lib/supabase/paging';
 import type { DocumentType, DocumentStatus, AnomalyType, UnitOfMeasure, DocumentLineSource, ReadingCoverage, Json } from '@/lib/database.types';
 import type { CommercialDocument, DocumentComparison, DocumentListItem } from './types';
 
@@ -243,22 +244,7 @@ type DocumentListRow = {
   document_date: string; total_amount: number | string | null; purchase_order_id: string | null;
   supplier_id: string | null; comparison: unknown; reading_coverage: string | null;
 };
-/** Elenchi `in.(…)` a blocchi: oltre ~200 id l'URL supera il limite del gateway (414). */
-const IN_CHUNK = 100;
-const chunked = <T,>(xs: T[]): T[][] => Array.from({ length: Math.ceil(xs.length / IN_CHUNK) }, (_, k) => xs.slice(k * IN_CHUNK, (k + 1) * IN_CHUNK));
-/** Righe per pagina di lettura: sotto il max_rows di PostgREST (1000), che altrimenti tronca in silenzio. */
-const READ_PAGE = 1000;
-
-/** Legge tutte le pagine di una query (ordine stabile a carico del chiamante): un errore vale per tutta la lettura. */
-async function readAllPages<T>(pageOf: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string; code?: string } | null }>): Promise<{ data: T[]; error: { message: string; code?: string } | null }> {
-  const data: T[] = [];
-  for (let from = 0; ; from += READ_PAGE) {
-    const r = await pageOf(from, from + READ_PAGE - 1);
-    if (r.error) return { data, error: r.error };
-    data.push(...(r.data ?? []));
-    if ((r.data ?? []).length < READ_PAGE) return { data, error: null };
-  }
-}
+/** Elenchi `in.(…)` a blocchi e letture a pagine sotto il max_rows: lib/supabase/paging.ts. */
 
 /** Documenti collegati a un ordine (per la scheda dell'ordine): filtro nel DB, non dopo la lettura. */
 export async function listDocumentsOfOrder(orgId: string, orderId: string): Promise<DocumentListItem[]> {

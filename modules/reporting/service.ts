@@ -54,6 +54,15 @@ export async function getInventoryStockFull(): Promise<InventoryStockFull[]> {
   return repo.listInventoryStockFull(orgId);
 }
 
+/** Scorte di /inventory: conteggi, eccezioni e pagina `page` delle registrate (50), nel DB. */
+export async function getInventoryStockOverview(page: number | string): Promise<repo.InventoryStockOverview & { pageSize: number }> {
+  const orgId = await requireOrgId();
+  const n = Number(page);
+  const pageSize = 50;
+  const safe = Number.isInteger(n) && n >= 1 && n <= 10_000 ? n : 1;
+  return { ...(await repo.getInventoryStockOverview(orgId, { page: safe, pageSize })), pageSize };
+}
+
 export async function getOpenOrders(): Promise<OpenOrder[]> {
   const orgId = await requireOrgId();
   return repo.listOpenOrders(orgId);

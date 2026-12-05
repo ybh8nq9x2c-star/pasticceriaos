@@ -14,46 +14,155 @@ import type {
 } from './types';
 import type { CreateOrderInput, UpdateOrderInput, LineItemInput } from './schemas';
 import type { OpenOrderLine } from '@/lib/fact-state';
+import { readAllPages } from '@/lib/supabase/paging';
 
 // ---------------------------------------------------------------------------
 // Purchase Orders
 // ---------------------------------------------------------------------------
 
+const LIST_SELECT = '*, suppliers(name), order_line_items(id, quantity_ordered, unit_price_snapshot)';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function toListItem(r: any): PurchaseOrderListItem {
+  const items = r.order_line_items ?? [];
+  const total = items.every(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (i: any) => i.unit_price_snapshot !== null,
+  )
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ? items.reduce((sum: number, i: any) => sum + i.quantity_ordered * i.unit_price_snapshot, 0)
+    : null;
+
+  return {
+    id:             r.id,
+    supplierId:     r.supplier_id,
+    supplierName:   r.suppliers?.name ?? '',
+    status:         r.status,
+    orderDate:      r.order_date,
+    expectedDate:   r.expected_date,
+    lineItemsCount: items.length,
+    totalAmount:    total,
+    sentAt:         r.sent_at,
+    dispatchOutcome: r.dispatch_outcome,
+    marketplaceOrderId: r.marketplace_order_id ?? null,
+    createdAt:      r.created_at,
+  };
+}
+
+/**
+ * TUTTI gli ordini della pasticceria (documenti, canale): letti a pagine con ordinamento stabile
+ * fino all'ultima, nessun troncamento silenzioso al max_rows. Per l'elenco a schermo usare
+ * listOrdersPage (stato, ricerca e pagina nel DB). Le righe incorporate non contano nel max_rows.
+ */
 export async function listOrders(orgId: string): Promise<PurchaseOrderListItem[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const r = await readAllPages((from, to) => supabase
     .from('purchase_orders')
-    .select('*, suppliers(name), order_line_items(id, quantity_ordered, unit_price_snapshot)')
+    .select(LIST_SELECT)
     .eq('organization_id', orgId)
-    .order('order_date', { ascending: false });
+    .order('order_date', { ascending: false })
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .range(from, to));
+  if (r.error) throw mapSupabaseError(r.error);
+  return r.data.map(toListItem);
+}
 
-  if (error) throw mapSupabaseError(error);
+export interface OrderPageFilter {
+  /**
+   * Gruppi di stati mostrati uno dopo l'altro (es. prima gli aperti, poi lo storico): la pagina
+   * scorre la loro concatenazione. Dentro un gruppo: data ordine, creazione e id decrescenti.
+   */
+  segments: readonly (readonly OrderStatus[])[];
+  /**
+   * Fornitori della ricerca, risolti dal chiamante: `ids` (in) oppure, se più corto, i NON
+   * corrispondenti (`negate`: not.in). null = nessuna ricerca per fornitore.
+   */
+  suppliers: { ids: string[]; negate: boolean } | null;
+  /** Viste per stato da contare sull'intero archivio (senza ricerca), per i filtri. */
+  countGroups: Record<string, readonly OrderStatus[]>;
+  page: number;
+  pageSize: number;
+}
 
-  return (data ?? []).map((r) => {
-    const items = r.order_line_items ?? [];
-    const total = items.every(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (i: any) => i.unit_price_snapshot !== null,
-    )
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ? items.reduce((sum: number, i: any) => sum + i.quantity_ordered * i.unit_price_snapshot, 0)
-      : null;
+export interface OrderPage {
+  items: PurchaseOrderListItem[];
+  /** Ordini che rispettano stato e ricerca (non della pagina). */
+  total: number;
+  /** Totali per gruppo di `segments`, nello stesso ordine. */
+  segmentTotals: number[];
+  /** Pagina mostrata (l'ultima, se quella chiesta era oltre la fine). */
+  page: number;
+  /** Intero archivio della pasticceria: `all` e una voce per ciascun `countGroups`. */
+  counts: { all: number } & Record<string, number>;
+}
 
-    return {
-      id:             r.id,
-      supplierId:     r.supplier_id,
-      supplierName:   r.suppliers?.name ?? '',
-      status:         r.status,
-      orderDate:      r.order_date,
-      expectedDate:   r.expected_date,
-      lineItemsCount: items.length,
-      totalAmount:    total,
-      sentAt:         r.sent_at,
-      dispatchOutcome: r.dispatch_outcome,
-      marketplaceOrderId: r.marketplace_order_id ?? null,
-      createdAt:      r.created_at,
-    };
-  });
+/** Parte [from, to] (indici globali) che cade nel gruppo che inizia a `start` con `count` righe. */
+export function segmentRange(from: number, to: number, start: number, count: number): [number, number] | null {
+  const lo = Math.max(from - start, 0);
+  const hi = Math.min(to - start, count - 1);
+  return lo <= hi ? [lo, hi] : null;
+}
+
+/**
+ * Una pagina dell'elenco ordini: stato, ricerca per fornitore, ordinamento stabile e pagina nel DB;
+ * conteggi in HEAD count=exact (nessuna riga scaricata per contare). Prima fase in parallelo:
+ * conteggi + righe del primo gruppo; la seconda solo se la pagina entra nel gruppo successivo o
+ * era oltre la fine (si mostra l'ultima pagina, mai un falso vuoto).
+ */
+export async function listOrdersPage(orgId: string, f: OrderPageFilter): Promise<OrderPage> {
+  const supabase = await createClient();
+  const head = () => supabase.from('purchase_orders').select('id', { count: 'exact', head: true }).eq('organization_id', orgId);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const searched = <Q extends { in: any; not: any; eq: any }>(q: Q): Q => {
+    if (!f.suppliers) return q;
+    const { ids, negate } = f.suppliers;
+    if (ids.length === 0) return negate ? q : q.eq('id', '00000000-0000-0000-0000-000000000000');
+    return negate ? q.not('supplier_id', 'in', `(${ids.join(',')})`) : q.in('supplier_id', ids);
+  };
+  const segmentCount = (statuses: readonly OrderStatus[]) => searched(head().in('status', [...statuses]));
+  const rows = (statuses: readonly OrderStatus[], lo: number, hi: number) => searched(
+    supabase.from('purchase_orders').select(LIST_SELECT).eq('organization_id', orgId).in('status', [...statuses]),
+  ).order('order_date', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false }).range(lo, hi);
+
+  const groupKeys = Object.keys(f.countGroups);
+  const rangeOf = (n: number) => [(n - 1) * f.pageSize, n * f.pageSize - 1] as const;
+  const [from0, to0] = rangeOf(f.page);
+  const [firstRows, all, segmentRes, groupRes] = await Promise.all([
+    f.segments.length ? rows(f.segments[0], from0, to0) : Promise.resolve({ data: [], error: null }),
+    head(),
+    Promise.all(f.segments.map(segmentCount)),
+    Promise.all(groupKeys.map((k) => head().in('status', [...f.countGroups[k]]))),
+  ]);
+  for (const r of [all, ...segmentRes, ...groupRes]) if (r.error) throw mapSupabaseError(r.error);
+  const segmentTotals = segmentRes.map((r) => r.count ?? 0);
+  const total = segmentTotals.reduce((a, b) => a + b, 0);
+  const page = Math.min(f.page, Math.max(1, Math.ceil(total / f.pageSize)));
+  const [from, to] = rangeOf(page);
+
+  const parts = await Promise.all(f.segments.map(async (statuses, k) => {
+    const start = segmentTotals.slice(0, k).reduce((a, b) => a + b, 0);
+    const range = segmentRange(from, to, start, segmentTotals[k]);
+    if (!range) return [];
+    // Primo gruppo già letto con lo stesso intervallo: si riusa (PGRST103 = oltre la fine, si rilegge).
+    const reuse = k === 0 && page === f.page && !firstRows.error;
+    const r = reuse ? firstRows : await rows(statuses, range[0], range[1]);
+    if (r.error) throw mapSupabaseError(r.error);
+    return r.data ?? [];
+  }));
+
+  const counts: { all: number } & Record<string, number> = { all: all.count ?? 0 };
+  groupKeys.forEach((k, i) => { counts[k] = groupRes[i].count ?? 0; });
+  return { items: parts.flat().map(toListItem), total, segmentTotals, page, counts };
+}
+
+/** Fornitori della pasticceria (anche disattivati: restano negli ordini), a pagine: la ricerca per nome si risolve in id. */
+export async function listSupplierNames(orgId: string): Promise<{ id: string; name: string }[]> {
+  const supabase = await createClient();
+  const r = await readAllPages<{ id: string; name: string }>((from, to) =>
+    supabase.from('suppliers').select('id, name').eq('organization_id', orgId).order('id').range(from, to));
+  if (r.error) throw mapSupabaseError(r.error);
+  return r.data;
 }
 
 export async function getOrderById(id: string): Promise<PurchaseOrder> {
@@ -186,15 +295,18 @@ export async function listOpenOrderLines(
   ingredientProductId?: string,
 ): Promise<Array<OpenOrderLine & { ingredientProductId: string }>> {
   const supabase = await createClient();
-  let q = supabase
-    .from('order_line_items')
-    .select(
-      'ingredient_product_id, quantity_ordered, quantity_received, unit, purchase_order_id, purchase_orders!inner(organization_id, status, dispatch_outcome)',
-    )
-    .eq('purchase_orders.organization_id', orgId)
-    .in('purchase_orders.status', ['sent', 'confirmed', 'partial']);
-  if (ingredientProductId) q = q.eq('ingredient_product_id', ingredientProductId);
-  const { data, error } = await q;
+  // A pagine con ordine stabile: oltre 1000 righe aperte il max_rows troncava in silenzio l'«atteso».
+  const { data, error } = await readAllPages((from, to) => {
+    let q = supabase
+      .from('order_line_items')
+      .select(
+        'id, ingredient_product_id, quantity_ordered, quantity_received, unit, purchase_order_id, purchase_orders!inner(organization_id, status, dispatch_outcome)',
+      )
+      .eq('purchase_orders.organization_id', orgId)
+      .in('purchase_orders.status', ['sent', 'confirmed', 'partial']);
+    if (ingredientProductId) q = q.eq('ingredient_product_id', ingredientProductId);
+    return q.order('id').range(from, to);
+  });
 
   if (error) throw mapSupabaseError(error);
 
