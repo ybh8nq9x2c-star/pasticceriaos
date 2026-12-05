@@ -51,6 +51,10 @@ describe('riepilogo degli ordini e ordini recenti oltre 1000 (RPC della 097)', (
     expect(recent[0]).toMatchObject({ status: 'sent', dispatchOutcome: 'failed' });
     const dates = recent.map((o) => o.orderDate);
     expect(dates).toEqual([...dates].sort().reverse());
+    // Esiti letti in parallelo; se quella lettura fallisce si rileggono per id: mai un esito perso.
+    const parallelFails = await signIn(b.owner, failingFetch((u) => u.pathname === '/rest/v1/purchase_orders' && (u.searchParams.get('select') ?? '').includes('suppliers!inner')));
+    const again = await as(parallelFails, () => reporting.getRecentOpenOrders(5));
+    expect(again.map((o) => [o.orderId, o.dispatchOutcome])).toEqual(recent.map((o) => [o.orderId, o.dispatchOutcome]));
   });
 });
 
@@ -97,6 +101,10 @@ describe('casi limite delle scorte: prezzi mancanti e zero, saldi negativi, atti
     const rows = await as(owner, () => reporting.getInventoryStockFull());
     const alerts = sql(`select alert_level from v_low_stock_alerts where organization_id = '${b.orgId}'`).split('\n').filter(Boolean);
     expect(stockOverviewFromRows(rows, alerts)).toEqual(overview);
+    // Riepilogo della giornata: avvisi da due conteggi esatti su v_low_stock_alerts (non dalla 097).
+    const summary = await as(owner, () => reporting.getDashboardSummary());
+    expect({ low: summary.lowStockCount, out: summary.outOfStockCount }).toEqual({ low: 1, out: 3 });
+    expect({ low: summary.lowStockCount, out: summary.outOfStockCount }).toEqual({ low: alerts.filter((a) => a !== 'out_of_stock').length, out: alerts.filter((a) => a === 'out_of_stock').length });
   });
 
   it('/inventory: sotto zero (anche disattivato) da verificare, disattivato a zero nascosto, registrati attivi e disattivati', async () => {
