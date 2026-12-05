@@ -5,6 +5,7 @@
 // =============================================================================
 
 import { createClient } from '@/lib/supabase/server';
+import type { Database } from '@/lib/database.types';
 import { createMarketplaceClient } from '@/modules/marketplace/db';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import type { Organization, OrgMember, CreateOrganizationResult, FiscalProfile } from './types';
@@ -160,8 +161,11 @@ export async function getMemberByUserId(userId: string): Promise<OrgMember | nul
  */
 export async function getMemberWithOrganization(
   userId: string,
+  // Facoltativo: il client che ha appena verificato l'utente (identità speculativa, stesso token).
+  // La richiesta resta identica byte per byte, quindi la deduplicazione di Next non cambia.
+  client?: Awaited<ReturnType<typeof createClient<Database>>>,
 ): Promise<{ member: OrgMember; organizationName: string | null } | null> {
-  const supabase = await createClient();
+  const supabase = client ?? (await createClient());
   const { data, error } = await supabase
     .from('org_members')
     .select('id, organization_id, user_id, role, created_at, organizations(name)')

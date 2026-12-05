@@ -5,14 +5,22 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import type { Database } from '@/lib/database.types';
+import { verifyUserWithSpeculation, type VerifiedIdentity } from './speculative-identity';
 
 type CookieToSet = { name: string; value: string; options?: Record<string, unknown> };
+
+export type MiddlewareSupabase = ReturnType<typeof createServerClient<Database>>;
 
 /**
  * Supabase session refresh for middleware.
  * Must be called on every request to keep the session token fresh.
+ * `speculate` (facoltativo): letture pure che dipendono solo dall'id utente, eseguite insieme alla
+ * verifica Auth (lib/supabase/speculative-identity.ts); il risultato torna solo se la verifica riesce.
  */
-export async function updateSession(request: NextRequest) {
+export async function updateSession<T = never>(
+  request: NextRequest,
+  speculate?: (supabase: MiddlewareSupabase, userId: string) => Promise<T>,
+) {
   let supabaseResponse = NextResponse.next({ request });
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -45,8 +53,15 @@ export async function updateSession(request: NextRequest) {
     }
   );
 
-  // Refresh session — do NOT remove this.
-  const { data: { user } } = await supabase.auth.getUser();
+  // Refresh session — do NOT remove this. (Refresh in getSession, poi verifica col server Auth.)
+  let user: VerifiedIdentity<T>['user'];
+  let speculative: VerifiedIdentity<T>['speculative'] = null;
+  if (speculate) {
+    ({ user, speculative } = await verifyUserWithSpeculation(supabase, (id) => speculate(supabase, id)));
+  } else {
+    ({ data: { user } } = await supabase.auth.getUser());
+  }
 
-  return { supabaseResponse, user, supabase };
+  // `supabaseResponse` va letto DOPO le chiamate: il refresh lo ricrea in setAll.
+  return { supabaseResponse, user, supabase, speculative };
 }

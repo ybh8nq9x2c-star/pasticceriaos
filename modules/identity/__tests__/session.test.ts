@@ -3,8 +3,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const getUser = vi.fn();
+const getSession = vi.fn();
 const rpc = vi.fn();
-vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser } }) }));
+vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser, getSession } }) }));
 vi.mock('@/modules/marketplace/db', () => ({ createMarketplaceClient: async () => ({ rpc }) }));
 const getMemberWithOrganization = vi.fn();
 vi.mock('../repository', () => ({ getMemberWithOrganization: (...a: unknown[]) => getMemberWithOrganization(...a) }));
@@ -23,14 +24,18 @@ beforeEach(() => {
   getUser.mockResolvedValue({ data: { user: USER }, error: null });
   getMemberWithOrganization.mockResolvedValue({ member: MEMBER, organizationName: 'Pasticceria Esempio' });
   rpc.mockResolvedValue({ data: 'customer', error: null });
+  getSession.mockResolvedValue({ data: { session: null }, error: null });
 });
+
+const b64url = (o: unknown) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const token = (sub: string) => `${b64url({ alg: 'HS256' })}.${b64url({ sub, exp: Math.floor(Date.now() / 1000) + 3600 })}.firma`;
 
 describe('requireSession', () => {
   it('verifica l’utente col server Auth una sola volta e legge appartenenza e organizzazione insieme', async () => {
     const s = await requireSession();
     expect(s).toEqual({ userId: 'u-1', email: 'titolare@example.test', organizationId: 'o-1', organizationName: 'Pasticceria Esempio', role: 'owner' });
     expect(getUser).toHaveBeenCalledTimes(1);
-    expect(getMemberWithOrganization).toHaveBeenCalledWith('u-1');
+    expect(getMemberWithOrganization).toHaveBeenCalledWith('u-1', expect.anything());
   });
 
   it('senza utente verificato rifiuta senza leggere l’appartenenza', async () => {
@@ -76,5 +81,36 @@ describe('guard del workspace con letture in parallelo', () => {
   it('sessione non valida: login, anche se il tipo arriva', async () => {
     getUser.mockResolvedValue({ data: { user: null }, error: null });
     await expect(requireCustomerSession()).rejects.toThrow('REDIRECT /login');
+  });
+});
+
+describe('identità speculativa nella pagina (verifica e appartenenza insieme)', () => {
+  it('token valido: una verifica col token, una lettura dell’appartenenza sullo stesso client', async () => {
+    getSession.mockResolvedValue({ data: { session: { access_token: token('u-1') } }, error: null });
+    await expect(requireSession()).resolves.toMatchObject({ userId: 'u-1', organizationId: 'o-1' });
+    expect(getUser).toHaveBeenCalledTimes(1);
+    expect(getUser).toHaveBeenCalledWith(token('u-1'));
+    expect(getMemberWithOrganization).toHaveBeenCalledTimes(1);
+    expect(getMemberWithOrganization.mock.calls[0][1]).toHaveProperty('auth');
+  });
+
+  it('sessione revocata con token non scaduto: rifiuto, l’appartenenza letta non conta', async () => {
+    getSession.mockResolvedValue({ data: { session: { access_token: token('u-1') } }, error: null });
+    getUser.mockResolvedValue({ data: { user: null }, error: { name: 'AuthSessionMissingError' } });
+    await expect(requireSession()).rejects.toBeInstanceOf(AuthError);
+    await expect(requireOrgId()).rejects.toBeInstanceOf(AuthError);
+    await expect(requireCustomerSession()).rejects.toThrow('REDIRECT /login');
+  });
+
+  it('errore della lettura anticipata: stesso esito di prima (l’errore risale)', async () => {
+    getSession.mockResolvedValue({ data: { session: { access_token: token('u-1') } }, error: null });
+    getMemberWithOrganization.mockRejectedValueOnce(new Error('rete'));
+    await expect(requireSession()).rejects.toThrow('rete');
+  });
+
+  it('token di un altro id: la lettura anticipata è scartata e si rilegge per l’utente verificato', async () => {
+    getSession.mockResolvedValue({ data: { session: { access_token: token('u-altro') } }, error: null });
+    await expect(requireSession()).resolves.toMatchObject({ userId: 'u-1' });
+    expect(getMemberWithOrganization).toHaveBeenLastCalledWith('u-1', expect.anything());
   });
 });

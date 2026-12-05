@@ -6,6 +6,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { AuthError } from '@/lib/errors';
+import { verifyUserWithSpeculation } from '@/lib/supabase/speculative-identity';
 import * as repo from './repository';
 import { fiscalProfileSchema, onboardingSchema, signInSchema, signUpSchema } from './schemas';
 import type { UserSession, CreateOrganizationResult, FiscalProfile } from './types';
@@ -69,18 +70,30 @@ export async function signOut(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 /**
+ * Utente verificato col server Auth (mai la sola lettura del cookie, una verifica per chiamata) e la sua
+ * appartenenza+organizzazione. Le due richieste partono insieme quando il token della sessione lo consente;
+ * l'appartenenza letta in anticipo vale solo se la verifica conferma lo stesso id
+ * (lib/supabase/speculative-identity.ts), altrimenti si rilegge in sequenza come prima.
+ */
+async function verifiedMembership() {
+  const supabase = await createClient();
+  const { user, error, speculative } = await verifyUserWithSpeculation(supabase, (id) =>
+    repo.getMemberWithOrganization(id, supabase),
+  );
+  if (error || !user) throw new AuthError();
+  if (speculative) {
+    if (!speculative.ok) throw speculative.error;
+    return { user, found: speculative.value };
+  }
+  return { user, found: await repo.getMemberWithOrganization(user.id, supabase) };
+}
+
+/**
  * Restituisce la sessione utente arricchita con organizzazione e ruolo.
  * Lancia AuthError se l'utente non è autenticato o non ha un'organizzazione.
  */
 export async function requireSession(): Promise<UserSession> {
-  const supabase = await createClient();
-
-  // Verifica dell'utente col server Auth (mai la sola lettura del cookie): una volta per chiamata.
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) throw new AuthError();
-
-  // Appartenenza e organizzazione in una sola richiesta (prima erano due in sequenza).
-  const found = await repo.getMemberWithOrganization(user.id);
+  const { user, found } = await verifiedMembership();
   if (!found) throw new AuthError('Nessuna organizzazione associata. Completa l\'onboarding.');
   if (found.organizationName === null) throw new AuthError('Organizzazione non trovata');
 
@@ -101,14 +114,9 @@ export async function requireSession(): Promise<UserSession> {
  * Action e nei route handler, dove Next non deduplica le fetch, erano due chiamate Auth).
  */
 export async function requireOrgId(): Promise<string> {
-  const supabase = await createClient();
-
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new AuthError();
-
   // Stessa query di requireSession: nei Server Components Next deduplica le GET identiche
   // della stessa richiesta, quindi layout e pagina condividono un'unica lettura.
-  const found = await repo.getMemberWithOrganization(user.id);
+  const { found } = await verifiedMembership();
   if (!found) throw new AuthError('Completa l\'onboarding prima di continuare.');
 
   return found.member.organizationId;

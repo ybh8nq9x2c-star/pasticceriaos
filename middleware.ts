@@ -16,7 +16,7 @@
 // =============================================================================
 
 import { NextResponse, type NextRequest } from 'next/server';
-import { updateSession } from '@/lib/supabase/middleware';
+import { updateSession, type MiddlewareSupabase } from '@/lib/supabase/middleware';
 import { gateWorkspace } from '@/lib/workspace-gate';
 import { isServerToServerRoute } from '@/lib/server-routes';
 import { INVITE_COOKIE, INVITE_COOKIE_MAX_AGE_S, INVITE_PREFIX, inviteTokenFromPath } from '@/lib/invite-link';
@@ -24,6 +24,41 @@ import { INVITE_COOKIE, INVITE_COOKIE_MAX_AGE_S, INVITE_PREFIX, inviteTokenFromP
 const PUBLIC_ROUTES = ['/login', '/signup', '/auth/callback', '/auth/confirm', '/auth/error'];
 const SEMI_AUTH_ROUTES = ['/onboarding'];
 const SUPPLIER_PREFIX = '/supplier';
+
+function isAssetPath(pathname: string): boolean {
+  return (
+    pathname.startsWith('/_next') ||
+    pathname.startsWith('/favicon') ||
+    /\.(?:svg|png|jpg|jpeg|gif|webp|ico)$/.test(pathname)
+  );
+}
+
+// Organizzazione e tipo di account: due letture pure, in parallelo fra loro (prima erano in sequenza:
+// un giro di rete in più su ogni richiesta, prefetch e /api/home/pulse compresi). current_account_type
+// non dipende dal risultato di org_members: senza organizzazione restituisce null e qui viene ignorato.
+//
+// account_type via SECURITY DEFINER RPC (typed: current_account_type è in
+// database.types). MAI staccare .rpc dall'istanza: il metodo usa `this.rest`
+// e una chiamata unbound crasha a runtime con
+// "Cannot read properties of undefined (reading 'rest')" (500 in prod).
+// Nessun log qui: l'errore dell'RPC si registra solo quando il risultato viene usato (sotto).
+async function readOrgAndAccountType(supabase: MiddlewareSupabase, userId: string) {
+  const memberRead = supabase
+    .from('org_members')
+    .select('organization_id')
+    .eq('user_id', userId)
+    .limit(1)
+    .maybeSingle();
+  const accountTypeRead = (async () => {
+    try {
+      return await supabase.rpc('current_account_type');
+    } catch (error) {
+      return { data: null, error };
+    }
+  })();
+  const [{ data: member }, accountTypeResult] = await Promise.all([memberRead, accountTypeRead]);
+  return { member, accountTypeResult };
+}
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -42,13 +77,14 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const { supabaseResponse, user, supabase } = await updateSession(request);
+  // Asset e link d'invito non leggono organizzazione e tipo: per loro nessuna lettura speculativa.
+  const skipsOrgReads = isAssetPath(pathname) || pathname.startsWith(INVITE_PREFIX);
+  const { supabaseResponse, user, supabase, speculative } = await updateSession(
+    request,
+    skipsOrgReads ? undefined : readOrgAndAccountType,
+  );
 
-  if (
-    pathname.startsWith('/_next') ||
-    pathname.startsWith('/favicon') ||
-    /\.(?:svg|png|jpg|jpeg|gif|webp|ico)$/.test(pathname)
-  ) {
+  if (isAssetPath(pathname)) {
     return supabaseResponse;
   }
 
@@ -78,32 +114,16 @@ export async function middleware(request: NextRequest) {
   }
 
   // ── Authenticated: organization + account type ──────────────────────────────
-  // Le due letture partono INSIEME (prima erano in sequenza: un giro di rete in più su ogni
-  // richiesta, prefetch e /api/home/pulse compresi). current_account_type non dipende dal
-  // risultato di org_members: senza organizzazione restituisce null e qui viene ignorato.
-  //
-  // account_type via SECURITY DEFINER RPC (typed: current_account_type è in
-  // database.types). MAI staccare .rpc dall'istanza: il metodo usa `this.rest`
-  // e una chiamata unbound crasha a runtime con
-  // "Cannot read properties of undefined (reading 'rest')" (500 in prod).
   // Se l'RPC fallisce: accountTypeKnown resta false e il workspace gating viene
   // saltato (fail-open SOLO sul gating) — i layout guard
   // (requireCustomerSession / requireSupplierSession) + RLS restano i layer
   // autoritativi. Auth e onboarding (sotto) restano fail-closed.
-  const memberRead = supabase
-    .from('org_members')
-    .select('organization_id')
-    .eq('user_id', user.id)
-    .limit(1)
-    .maybeSingle();
-  const accountTypeRead = (async () => {
-    try {
-      return await supabase.rpc('current_account_type');
-    } catch (error) {
-      return { data: null, error };
-    }
-  })();
-  const [{ data: member }, accountTypeResult] = await Promise.all([memberRead, accountTypeRead]);
+  // Lette INSIEME alla verifica Auth quando il token lo consente (identità speculativa: il risultato
+  // vale solo se la verifica conferma lo stesso id, vedi lib/supabase/speculative-identity.ts);
+  // altrimenti, o se la lettura speculativa è fallita, di nuovo qui come prima.
+  const reads = speculative?.ok ? speculative.value : await readOrgAndAccountType(supabase, user.id);
+  const member = reads.member;
+  const accountTypeResult = reads.accountTypeResult;
   const hasOrg = !!member?.organization_id;
 
   let accountType: 'customer' | 'supplier' | null = null;
