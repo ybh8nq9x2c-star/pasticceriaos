@@ -237,48 +237,185 @@ export async function markCopiedLinesChecked(documentId: string): Promise<number
   return (data ?? []).length;
 }
 
-/** Documenti collegati a un ordine (per la scheda dell'ordine). */
-export async function listDocumentsOfOrder(orgId: string, orderId: string): Promise<DocumentListItem[]> {
-  return (await listDocuments(orgId)).filter((d) => d.purchaseOrderId === orderId);
+const LIST_COLUMNS = 'id, document_type, document_status, document_number, document_date, total_amount, purchase_order_id, supplier_id, comparison, reading_coverage';
+type DocumentListRow = {
+  id: string; document_type: DocumentType; document_status: DocumentStatus; document_number: string | null;
+  document_date: string; total_amount: number | string | null; purchase_order_id: string | null;
+  supplier_id: string | null; comparison: unknown; reading_coverage: string | null;
+};
+/** Elenchi `in.(…)` a blocchi: oltre ~200 id l'URL supera il limite del gateway (414). */
+const IN_CHUNK = 100;
+const chunked = <T,>(xs: T[]): T[][] => Array.from({ length: Math.ceil(xs.length / IN_CHUNK) }, (_, k) => xs.slice(k * IN_CHUNK, (k + 1) * IN_CHUNK));
+/** Righe per pagina di lettura: sotto il max_rows di PostgREST (1000), che altrimenti tronca in silenzio. */
+const READ_PAGE = 1000;
+
+/** Legge tutte le pagine di una query (ordine stabile a carico del chiamante): un errore vale per tutta la lettura. */
+async function readAllPages<T>(pageOf: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string; code?: string } | null }>): Promise<{ data: T[]; error: { message: string; code?: string } | null }> {
+  const data: T[] = [];
+  for (let from = 0; ; from += READ_PAGE) {
+    const r = await pageOf(from, from + READ_PAGE - 1);
+    if (r.error) return { data, error: r.error };
+    data.push(...(r.data ?? []));
+    if ((r.data ?? []).length < READ_PAGE) return { data, error: null };
+  }
 }
 
+/** Documenti collegati a un ordine (per la scheda dell'ordine): filtro nel DB, non dopo la lettura. */
+export async function listDocumentsOfOrder(orgId: string, orderId: string): Promise<DocumentListItem[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('commercial_documents')
+    .select(LIST_COLUMNS)
+    .eq('organization_id', orgId)
+    .eq('purchase_order_id', orderId)
+    .order('document_date', { ascending: false })
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false });
+  if (error) throw mapSupabaseError(error);
+  return enrichDocuments(orgId, (data ?? []) as DocumentListRow[]);
+}
+
+/**
+ * TUTTI i documenti della pasticceria (coda attività, giornata in dettaglio, canale). Letti a
+ * pagine con ordinamento stabile fino all'ultima: nessun troncamento silenzioso al max_rows.
+ * Per l'elenco a schermo usare listDocumentsPage (filtri e pagina nel DB).
+ */
 export async function listDocuments(orgId: string): Promise<DocumentListItem[]> {
   const supabase = await createClient();
+  const docs: DocumentListRow[] = [];
+  for (let from = 0; ; from += READ_PAGE) {
+    const { data, error } = await supabase
+      .from('commercial_documents')
+      .select(LIST_COLUMNS)
+      .eq('organization_id', orgId)
+      .order('document_date', { ascending: false })
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, from + READ_PAGE - 1);
+    if (error) throw mapSupabaseError(error);
+    docs.push(...((data ?? []) as DocumentListRow[]));
+    if ((data ?? []).length < READ_PAGE) break;
+  }
+  return enrichDocuments(orgId, docs);
+}
 
-  // Query base sui documenti; fornitori, conteggio righe e anomalie aperte
-  // arrivano da query separate indicizzate (le relazioni non sono dichiarate
-  // nei tipi: nessun embed forzato con cast).
-  const { data: docs, error } = await supabase
-    .from('commercial_documents')
-    .select('id, document_type, document_status, document_number, document_date, total_amount, purchase_order_id, supplier_id, comparison, reading_coverage')
-    .eq('organization_id', orgId)
-    .order('document_date', { ascending: false })
-    .order('created_at', { ascending: false });
+export interface DocumentPageFilter {
+  /** null = attivi (tutti tranne gli archiviati). */
+  status: DocumentStatus | null;
+  type: DocumentType | null;
+  /** Numero del documento (contiene). */
+  numberLike: string | null;
+  /** Fornitori e tipi che corrispondono alla ricerca, risolti dal chiamante. */
+  supplierIds: string[];
+  types: DocumentType[];
+  page: number;
+  pageSize: number;
+}
+
+export interface DocumentPage {
+  items: DocumentListItem[];
+  /** Totale dei documenti che rispettano i filtri (non della pagina). */
+  total: number;
+  /** Pagina mostrata (l'ultima, se quella chiesta era oltre la fine). */
+  page: number;
+  /** Conteggi dell'intero archivio della pasticceria, per i filtri di stato. */
+  counts: { all: number; active: number; received: number; anomaly: number };
+}
+
+/**
+ * Valore tra virgolette nel filtro `or=(…)` di PostgREST: virgole, parentesi e due punti non ne
+ * cambiano la forma; si proteggono solo `"` e `\`. `*`, `%` e `_` restano caratteri jolly di
+ * ilike: la ricerca può trovare qualcosa in più, mai meno (nessun falso vuoto per «FT_0031»).
+ */
+const quoted = (q: string) => `"${q.replace(/["\\]/g, (c) => `\\${c}`)}"`;
+
+/**
+ * Una pagina dell'elenco documenti: filtri, ordinamento stabile e conteggi nel DB. Le righe e le
+ * anomalie si leggono solo per i documenti della pagina. I conteggi sono `count=exact` in HEAD:
+ * nessuna riga scaricata per contare.
+ */
+export async function listDocumentsPage(orgId: string, f: DocumentPageFilter): Promise<DocumentPage> {
+  const supabase = await createClient();
+  const head = () => supabase.from('commercial_documents').select('id', { count: 'exact', head: true }).eq('organization_id', orgId);
+
+  const filtered = () => {
+    let list = supabase.from('commercial_documents').select(LIST_COLUMNS, { count: 'exact' }).eq('organization_id', orgId);
+    list = f.status ? list.eq('document_status', f.status) : list.neq('document_status', 'archived');
+    if (f.type) list = list.eq('document_type', f.type);
+    if (f.numberLike !== null) {
+      const needle = f.numberLike.trim();
+      const alternatives = [
+        needle ? `document_number.ilike.${quoted(`*${needle}*`)}` : null,
+        f.supplierIds.length ? `supplier_id.in.(${f.supplierIds.join(',')})` : null,
+        f.types.length ? `document_type.in.(${f.types.join(',')})` : null,
+      ].filter((x): x is string => x !== null);
+      // Nessuna alternativa possibile: la ricerca non trova nulla (mai «tutto»).
+      if (alternatives.length === 0) list = list.eq('id', '00000000-0000-0000-0000-000000000000');
+      else list = list.or(alternatives.join(','));
+    }
+    return list.order('document_date', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false });
+  };
+  const rangeOf = (n: number) => [(n - 1) * f.pageSize, n * f.pageSize - 1] as const;
+  const [first, all, active, received, anomaly] = await Promise.all([
+    filtered().range(...rangeOf(f.page)),
+    head(),
+    head().neq('document_status', 'archived'),
+    head().eq('document_status', 'received'),
+    head().eq('document_status', 'anomaly'),
+  ]);
+  for (const r of [all, active, received, anomaly]) if (r.error) throw mapSupabaseError(r.error);
+  let page = first;
+  let pageNumber = f.page;
+  // Pagina oltre la fine (indirizzo vecchio, documenti archiviati nel frattempo): PostgREST
+  // risponde 416 (PGRST103) o una pagina vuota. Si mostra l'ultima pagina, mai un falso vuoto.
+  if (f.page > 1 && (first.error?.code === 'PGRST103' || (!first.error && (first.data ?? []).length === 0))) {
+    const total = first.count ?? (await filtered().range(0, 0)).count ?? 0;
+    pageNumber = Math.max(1, Math.ceil(total / f.pageSize));
+    page = await filtered().range(...rangeOf(pageNumber));
+  }
+  if (page.error) throw mapSupabaseError(page.error);
+  return {
+    items: await enrichDocuments(orgId, (page.data ?? []) as DocumentListRow[]),
+    total: page.count ?? 0,
+    page: pageNumber,
+    counts: { all: all.count ?? 0, active: active.count ?? 0, received: received.count ?? 0, anomaly: anomaly.count ?? 0 },
+  };
+}
+
+/** Fornitori della pasticceria (id e nome): la ricerca per nome si risolve in id. */
+export async function listSupplierNames(orgId: string): Promise<{ id: string; name: string }[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from('suppliers').select('id, name').eq('organization_id', orgId);
   if (error) throw mapSupabaseError(error);
-  if (!docs || docs.length === 0) return [];
+  return data ?? [];
+}
 
+async function enrichDocuments(orgId: string, docs: DocumentListRow[]): Promise<DocumentListItem[]> {
+  if (docs.length === 0) return [];
+  const supabase = await createClient();
+
+  // Fornitori, conteggio righe e anomalie aperte da query separate indicizzate (le relazioni non
+  // sono dichiarate nei tipi: nessun embed forzato con cast), a blocchi di id.
   const docIds = docs.map((d) => d.id);
   const supplierIds = [...new Set(docs.map((d) => d.supplier_id).filter((id): id is string => id !== null))];
 
   const [suppliersRes, linesRes, anomaliesRes] = await Promise.all([
-    supplierIds.length > 0
-      ? supabase.from('suppliers').select('id, name').in('id', supplierIds)
-      : Promise.resolve({ data: [], error: null }),
-    supabase.from('document_line_items').select('id, document_id').in('document_id', docIds),
-    supabase.from('document_anomalies').select('id, document_id, resolved, anomaly_type').in('document_id', docIds),
+    Promise.all(chunked(supplierIds).map((ids) => supabase.from('suppliers').select('id, name').eq('organization_id', orgId).in('id', ids))),
+    // Righe e anomalie: un blocco di 100 documenti può superare il max_rows (1000); si legge a
+    // pagine con ordine stabile fino all'ultima, come l'elenco completo.
+    Promise.all(chunked(docIds).map((ids) => readAllPages((from, to) => supabase.from('document_line_items').select('id, document_id').in('document_id', ids).order('id').range(from, to)))),
+    Promise.all(chunked(docIds).map((ids) => readAllPages((from, to) => supabase.from('document_anomalies').select('id, document_id, resolved, anomaly_type').in('document_id', ids).order('id').range(from, to)))),
   ]);
-  if (suppliersRes.error) throw mapSupabaseError(suppliersRes.error);
-  if (linesRes.error) throw mapSupabaseError(linesRes.error);
-  if (anomaliesRes.error) throw mapSupabaseError(anomaliesRes.error);
+  for (const r of [...suppliersRes, ...linesRes, ...anomaliesRes]) if (r.error) throw mapSupabaseError(r.error);
 
-  const supplierName = new Map((suppliersRes.data ?? []).map((s) => [s.id, s.name]));
+  const supplierName = new Map(suppliersRes.flatMap((r) => r.data ?? []).map((s) => [s.id, s.name]));
   const linesCount = new Map<string, number>();
-  for (const l of linesRes.data ?? []) {
+  for (const l of linesRes.flatMap((r) => r.data ?? [])) {
     linesCount.set(l.document_id, (linesCount.get(l.document_id) ?? 0) + 1);
   }
   const openAnomalies = new Map<string, number>();
   const openByType = new Map<string, Partial<Record<AnomalyType, number>>>();
-  for (const a of anomaliesRes.data ?? []) {
+  for (const a of anomaliesRes.flatMap((r) => r.data ?? [])) {
     if (a.resolved) continue;
     openAnomalies.set(a.document_id, (openAnomalies.get(a.document_id) ?? 0) + 1);
     const types = openByType.get(a.document_id) ?? {};
