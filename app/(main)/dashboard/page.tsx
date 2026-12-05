@@ -42,11 +42,11 @@ function workDay(today: string): string {
 }
 
 export default async function TodayPage() {
-  const [home, pulse] = await Promise.all([
-    readTodayFocus({ channel: true }),
-    // Impronta dei dati mostrati: la home aperta la confronta per rileggersi da sola.
-    getHomePulse(romeToday(new Date())).catch(() => null),
-  ]);
+  // Impronta PRIMA delle letture: ciò che cambia dopo l'impronta è già nei dati o la home lo vedrà
+  // al giro successivo. In parallelo un cambiamento arrivato tra le letture e l'impronta finiva
+  // nell'impronta ma non sullo schermo, e la home non si rileggeva più.
+  const pulse = await getHomePulse(romeToday(new Date())).catch(() => null);
+  const home = await readTodayFocus({ channel: true });
   const { focus, today, canWrite, plan, planRead, counter, counterRead, channel } = home;
   const blocker = focus.blocker;
 

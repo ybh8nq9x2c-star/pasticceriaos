@@ -450,27 +450,45 @@ export async function listRecipeCostBreakdowns(
 }
 
 /**
- * Impronta di ciò che la home mostra (piano di oggi, ricevimenti e ordini aperti,
- * ultimo prezzo registrato): poche colonne, nessun dato di dominio verso il
- * browser. La home aperta la confronta con la propria per sapere se rileggere.
+ * Impronta di ciò che la home mostra o usa per decidere (lib/today-focus): poche colonne o una
+ * sola riga per fonte, nessun dato di dominio verso il browser. La home aperta la confronta con
+ * la propria per sapere se rileggere. Fonti (tutte della pasticceria della sessione, RLS):
+ *   - piano di oggi con le sue righe (anche il «registrato» della produzione);
+ *   - ricevimenti aperti (stato e ultima modifica);
+ *   - ordini fornitore aperti (tabella, non la vista con gli aggregati: stesso insieme di stati);
+ *   - ultimo prezzo registrato (069);
+ *   - registro di magazzino (quanti movimenti e l'ultimo): ricevimenti, produzione, scarti, rettifiche,
+ *     vendite POS che scaricano ingredienti; dà anche il consumo dei lotti;
+ *   - registro dei prodotti finiti (quanti e l'ultimo): banco (prodotti, venduti, scarti registrati);
+ *   - bozze di lavoro: ultima modifica E quante sono (una bozza eliminata o scaduta cambia il conto).
+ * I registri sono append-only: il loro conto cresce a ogni nuovo fatto e non torna indietro.
  */
 export async function getTodayPulseRows(orgId: string, today: string): Promise<unknown[]> {
   const supabase = await createClient();
-  const [plan, receipts, orders, price] = await Promise.all([
+  const reads = await Promise.all([
     supabase.from('production_plans')
       .select('id, status, updated_at, production_plan_items(recipe_id, batch_count, posted_batch_count)')
       .eq('organization_id', orgId).eq('plan_date', today).neq('status', 'cancelled'),
     supabase.from('purchase_receipts')
       .select('id, status, updated_at')
       .eq('organization_id', orgId).in('status', ['draft', 'expected', 'partial']).order('id'),
-    supabase.from('v_open_orders')
-      .select('order_id, status, expected_date, sent_at')
-      .eq('organization_id', orgId).order('order_id'),
+    supabase.from('purchase_orders')
+      .select('id, status, expected_date, sent_at, updated_at')
+      .eq('organization_id', orgId).in('status', ['draft', 'sent', 'confirmed', 'partial']).order('id'),
     supabase.from('ingredient_price_events')
       .select('seq').eq('organization_id', orgId).order('seq', { ascending: false }).limit(1),
+    // Registri append-only: conta E ultima riga. L'orario da solo non basta (now() è l'inizio della
+    // transazione: un movimento confermato più tardi può avere un orario più vecchio dell'ultimo
+    // visto); il conto cambia a ogni inserimento.
+    supabase.from('inventory_movements')
+      .select('id, created_at', { count: 'exact' }).eq('organization_id', orgId).order('created_at', { ascending: false }).order('id').limit(1),
+    supabase.from('finished_goods_movements')
+      .select('id, created_at', { count: 'exact' }).eq('organization_id', orgId).order('created_at', { ascending: false }).order('id').limit(1),
+    supabase.from('work_drafts')
+      .select('id, updated_at', { count: 'exact' }).eq('organization_id', orgId).order('updated_at', { ascending: false }).limit(1),
   ]);
-  for (const r of [plan, receipts, orders, price]) if (r.error) throw mapSupabaseError(r.error);
-  return [plan.data, receipts.data, orders.data, price.data];
+  for (const r of reads) if (r.error) throw mapSupabaseError(r.error);
+  return reads.map((r) => ('count' in r && r.count !== null ? [r.data, r.count] : r.data));
 }
 
 // ---------------------------------------------------------------------------
