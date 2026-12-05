@@ -84,7 +84,8 @@ function StockRow({
       className="grid min-w-0 gap-2 p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,10rem)] md:items-start md:gap-4">
       <div className="min-w-0 break-words">
         <p className="font-semibold text-ink">{name}</p>
-        {supplier && <p className="text-xs text-ink-muted">{supplier}</p>}
+        {/* Sempre, se c'è: gli omonimi possono stare su pagine diverse (B4); mai inventato. */}
+        {supplier && <p data-testid="inventory-row-supplier" className="text-xs text-ink-muted">{supplier}</p>}
         {inactive && <span className="inline-block rounded-md border border-border px-2 text-xs text-ink-muted">Disattivato</span>}
       </div>
       <div className="min-w-0">
@@ -137,7 +138,6 @@ async function MaterieInventory({ showAll, page: requestedPage }: { showAll: boo
   const toDo = exceptions.filter(({ status }) => status.state === 'to_do').length;
   const recorded = sortStockRows(overview?.recorded ?? []);
   const inactive = sortStockRows(overview?.inactive ?? []);
-  const rows = [...exceptions, ...recorded, ...inactive];
   const summary = overview
     ? `${overview.shownTotal} ingredienti · ${toDo} da fare · ${exceptions.length - toDo} ${FACT_LABELS.to_verify.toLocaleLowerCase('it')}`
     : null;
@@ -152,13 +152,8 @@ async function MaterieInventory({ showAll, page: requestedPage }: { showAll: boo
     lines.push(line);
     linesByIngredient.set(line.ingredientProductId, lines);
   }
-  const nameCounts = new Map<string, number>();
-  for (const { stock } of rows) {
-    const key = stock.ingredientName.toLocaleLowerCase('it');
-    nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
-  }
 
-  const renderRow = ({ stock, status }: (typeof rows)[number]) => {
+  const renderRow = ({ stock, status }: ReturnType<typeof sortStockRows>[number]) => {
     const id = stock.ingredientProductId;
     const unit = UNIT_SHORT[stock.unit];
     const expected = values.orders === undefined ? null : expectedStock(linesByIngredient.get(id) ?? [], stock.unit);
@@ -172,7 +167,7 @@ async function MaterieInventory({ showAll, page: requestedPage }: { showAll: boo
     }
     return (
       <StockRow key={id} name={stock.ingredientName}
-        supplier={(nameCounts.get(stock.ingredientName.toLocaleLowerCase('it')) ?? 0) > 1 ? stock.supplierName : null}
+        supplier={stock.supplierName}
         inactive={!stock.isActive} quantity={stock.currentQuantity} unit={unit}
         expected={<ExpectedQuantity expected={expected} unit={unit} />}
         state={status.state} label={status.label} reason={status.reason} action={action} />
