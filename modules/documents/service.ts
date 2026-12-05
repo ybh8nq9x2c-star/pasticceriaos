@@ -41,7 +41,23 @@ export async function listDocuments(): Promise<DocumentListItem[]> {
 }
 
 const PAGE_SIZE = 50;
+/** Id in un filtro `in.(…)`: sotto il limite dell'URL del gateway (414 oltre ~215 uuid). */
+const SUPPLIER_LIST_MAX = 150;
 const normalize = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+
+/**
+ * Fornitori della ricerca come filtro: l'elenco più corto tra corrispondenti (in) e non
+ * corrispondenti (not.in). Se entrambi superano il limite dell'URL la parte «fornitore» è troppo
+ * generica: null, e la pagina lo dice invece di troncare in silenzio o rispondere 414.
+ */
+export function supplierSearchFilter(suppliers: { id: string; name: string }[], needle: string, max = SUPPLIER_LIST_MAX): { ids: string[]; negate: boolean } | null {
+  const matching: string[] = [];
+  const others: string[] = [];
+  for (const s of suppliers) (normalize(s.name).includes(needle) ? matching : others).push(s.id);
+  if (matching.length <= max) return { ids: matching, negate: false };
+  if (others.length <= max) return { ids: others, negate: true };
+  return null;
+}
 
 /**
  * Pagina dell'elenco documenti (/documents). Stessa ricerca di prima — numero, nome del fornitore
@@ -60,22 +76,24 @@ export async function listDocumentsPage(raw: {
   type: DocumentType | null;
   q: string;
   page: number | string;
-}): Promise<repo.DocumentPage & { pageSize: number }> {
+}): Promise<repo.DocumentPage & { pageSize: number; supplierSearchTooBroad: boolean }> {
   const orgId = await requireOrgId();
   const input = documentPageSchema.parse(raw);
   const { q, page } = input;
   const needle = normalize(q);
   const suppliers = q ? await repo.listSupplierNames(orgId) : [];
+  const supplierFilter = q ? supplierSearchFilter(suppliers, needle) : null;
+  const supplierSearchTooBroad = q !== '' && supplierFilter === null;
   const result = await repo.listDocumentsPage(orgId, {
     status: input.status,
     type: input.type,
     numberLike: q ? q : null,
-    supplierIds: suppliers.filter((s) => normalize(s.name).includes(needle)).map((s) => s.id),
+    suppliers: supplierFilter,
     types: q ? (Object.keys(DOCUMENT_TYPE_LABELS) as DocumentType[]).filter((t) => normalize(DOCUMENT_TYPE_LABELS[t]).includes(needle)) : [],
     page,
     pageSize: PAGE_SIZE,
   });
-  return { ...result, pageSize: PAGE_SIZE };
+  return { ...result, pageSize: PAGE_SIZE, supplierSearchTooBroad };
 }
 
 export async function getDocument(id: string): Promise<CommercialDocument> {

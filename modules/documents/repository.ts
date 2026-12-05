@@ -305,8 +305,12 @@ export interface DocumentPageFilter {
   type: DocumentType | null;
   /** Numero del documento (contiene). */
   numberLike: string | null;
-  /** Fornitori e tipi che corrispondono alla ricerca, risolti dal chiamante. */
-  supplierIds: string[];
+  /**
+   * Fornitori che corrispondono alla ricerca, risolti dal chiamante: `ids` (in) oppure, se più
+   * corto, l'elenco dei NON corrispondenti (`negate`: not.in). Così l'URL resta sotto il limite.
+   */
+  suppliers: { ids: string[]; negate: boolean } | null;
+  /** Tipi che corrispondono alla ricerca. */
   types: DocumentType[];
   page: number;
   pageSize: number;
@@ -346,7 +350,9 @@ export async function listDocumentsPage(orgId: string, f: DocumentPageFilter): P
       const needle = f.numberLike.trim();
       const alternatives = [
         needle ? `document_number.ilike.${quoted(`*${needle}*`)}` : null,
-        f.supplierIds.length ? `supplier_id.in.(${f.supplierIds.join(',')})` : null,
+        f.suppliers && (f.suppliers.negate || f.suppliers.ids.length)
+          ? (f.suppliers.ids.length ? `supplier_id.${f.suppliers.negate ? 'not.in' : 'in'}.(${f.suppliers.ids.join(',')})` : 'supplier_id.not.is.null')
+          : null,
         f.types.length ? `document_type.in.(${f.types.join(',')})` : null,
       ].filter((x): x is string => x !== null);
       // Nessuna alternativa possibile: la ricerca non trova nulla (mai «tutto»).
@@ -382,12 +388,13 @@ export async function listDocumentsPage(orgId: string, f: DocumentPageFilter): P
   };
 }
 
-/** Fornitori della pasticceria (id e nome): la ricerca per nome si risolve in id. */
+/** Fornitori della pasticceria (id e nome), a pagine: la ricerca per nome si risolve in id. */
 export async function listSupplierNames(orgId: string): Promise<{ id: string; name: string }[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase.from('suppliers').select('id, name').eq('organization_id', orgId);
-  if (error) throw mapSupabaseError(error);
-  return data ?? [];
+  const r = await readAllPages<{ id: string; name: string }>((from, to) =>
+    supabase.from('suppliers').select('id, name').eq('organization_id', orgId).order('id').range(from, to));
+  if (r.error) throw mapSupabaseError(r.error);
+  return r.data;
 }
 
 async function enrichDocuments(orgId: string, docs: DocumentListRow[]): Promise<DocumentListItem[]> {

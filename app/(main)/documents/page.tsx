@@ -38,7 +38,7 @@ export default async function DocumentsPage(
   const q = (searchParams.q ?? '').trim().slice(0, 80);
   // Filtri, ricerca, pagina e conteggi nel DB (prima: tutto l'archivio letto e filtrato qui,
   // con il troncamento silenzioso a 1000 righe e il 414 oltre ~200 documenti).
-  const { items: filtered, total, counts: allCounts, page, pageSize } = await listDocumentsPage({
+  const { items: filtered, total, counts: allCounts, page, pageSize, supplierSearchTooBroad } = await listDocumentsPage({
     status: filter ?? null, type: type ?? null, q, page: searchParams.pagina ?? 1,
   });
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -105,6 +105,12 @@ export default async function DocumentsPage(
           </Link>
         )}
       </form>
+
+      {supplierSearchTooBroad && (
+        <p role="status" className="text-sm text-ink-muted" data-testid="documents-search-broad">
+          Troppi fornitori corrispondono a «{q}»: la ricerca cerca solo numero e tipo. Aggiungi lettere al nome del fornitore.
+        </p>
+      )}
 
       <nav aria-label="Filtra per stato" className="flex flex-wrap gap-2" data-testid="documents-status-filter">
         {[
