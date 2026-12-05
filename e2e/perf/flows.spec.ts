@@ -186,6 +186,33 @@ test('5 · ricevimento: apertura, modifica riga, salvataggio', async ({ page }) 
 });
 
 /**
+ * Bozza nuova per ogni giro della conferma (la conferma la chiude): una riga abbinata a un
+ * ingrediente, quantità ricevuta valorizzata, nessun ordine. Stack perf, dati sintetici.
+ */
+function freshDraftReceipt(): string {
+  const sql = `with src as (select r.supplier_id, r.created_by, l.product_id, l.raw_product_name, l.unit from purchase_receipts r join purchase_receipt_lines l on l.receipt_id = r.id where r.id = '${RECEIPT}' limit 1),
+    rec as (insert into purchase_receipts (organization_id, mode, status, supplier_id, created_by) select '${ORG}', 'bakery', 'draft', supplier_id, created_by from src returning id),
+    lin as (insert into purchase_receipt_lines (receipt_id, product_id, raw_product_name, qty_received, unit, line_status) select rec.id, src.product_id, src.raw_product_name, 3, src.unit, 'matched' from rec, src returning receipt_id)
+    select receipt_id from lin`;
+  return execFileSync('docker', ['exec', DB_CONTAINER, 'psql', '-U', 'postgres', '-At', '-c', sql], { encoding: 'utf8' }).trim().split('\n')[0];
+}
+
+test('5b · ricevimento: conferma e aggiorna magazzino', async ({ page }) => {
+  test.skip(!RECEIPT || !ORG, 'PERF_RECEIPT o PERF_ORG non impostati');
+  await login(page);
+  for (let i = 0; i < RUNS; i++) {
+    const steps: Step[] = [];
+    const id = freshDraftReceipt();
+    await page.goto(`/receipts/${id}`);
+    const confirm = page.getByRole('button', { name: 'Conferma e aggiorna magazzino' });
+    await confirm.waitFor();
+    // Esito del server (messaggio della Server Action), poi la pagina riletta mostra il ricevimento chiuso.
+    await step(page, 'confirm', i, steps, 'conferma (esito server)', () => confirm.click(), { css: 'p.bg-success-light[role="status"]' });
+    record('5b-confirm', steps);
+  }
+});
+
+/**
  * Scrittura «dal canale» simulata sullo stack perf: crea o elimina il piano di oggi della
  * pasticceria sintetica direttamente nel DB locale (come farebbe l'agente), e restituisce lo
  * stato che la home deve mostrare dopo. Mai su altri stack: il container è quello perf.
