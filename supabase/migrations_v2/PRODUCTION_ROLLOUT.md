@@ -1952,6 +1952,36 @@ modifica di regione o piano. Base: `origin/main` = `ce72e58`, distribuito come d
 - **Migration**: di norma restano (il codice `ce72e58` le ignora). Solo se necessario: `097_…_down.sql`, poi
   `096_…_down.sql`.
 
-### 35.4 Esito
+### 35.4 Gate sul risultato integrato ed esito
 
-(da compilare a rilascio concluso)
+Ramo d'integrazione `release/telegram-perf` da `origin/main` = `ce72e58`: fast-forward di `feat/telegram-production`
+(`dec9159`), poi merge di `perf/fluidita` in due passi (`9d0cf6d` → `96598c3`, `2a310a8` → `25a10d0`), nessun
+conflitto (nessun file in comune fra i due rami). Gate sul codice di `25a10d0` (dopo, solo questo runbook), Node
+22, stack locale dedicato `bakeryos-release` (porte 58321/58322, app :3400), dati sintetici:
+
+| Gate | Comando | Esito |
+|---|---|---|
+| typecheck | `npx tsc --noEmit -p .` | pulito |
+| unit | `npx vitest run` | 122 file, 1421/1421 |
+| lint | `npm run lint` | 0 errori, 40 avvisi (gli stessi di `ce72e58`) |
+| build di produzione | `local.sh app` (copia pulita, `next build`) | riuscita; `✓ ADR 010: correzione del ping React presente in 10 file` |
+| catena SQL | `scripts/db/local.sh all` (container e porta propri) su `96598c3`; nessun SQL cambiato fino a `25a10d0` | 48 suite verdi, riconciliazione ok |
+| e2e completa | `local.sh all` | 182 superati, 4 saltati, 0 falliti. Saltati: A8 e E35 (seed), TP1 e TP2 (solo in configurazione di produzione, vedi sotto). Le spec 97, 98 e 99 abilitate con una sostituzione temporanea del nome del container nelle tre spec, annullata dopo la corsa |
+| e2e 85 da stack nuovo | `local.sh all tests/85-whatsapp.spec.ts` | 11/11 |
+| integrazione del canale | `local.sh whatsapp` | 20 file, 451/451 (compreso `07-errori-e-conteggi`) |
+| e2e 86 da stack nuovo | `local.sh all tests/86-telegram.spec.ts` | 12/12 |
+| e2e 89, configurazione di produzione di Telegram | env con `TELEGRAM_CHANNEL=production`, nome del bot, segreto di 48 caratteri, senza `TELEGRAM_TEST_ENGINE`; `local.sh app` + `test` | 5/5; all'avvio `[telegram] recupero dei media acquisiti attivo` |
+| B4, collaudi repository→DB | `vitest.perf-db.config.ts` contro lo stack dedicato | 21/21 (oltre 1000 ordini con esiti, livello L) |
+| B4, scale-check contro SQL | seed e2e + `volume.sql` livello L (2 018 ingredienti, 3 010 ordini, 304 fornitori); `e2e/perf/scale-check.mjs` | tutte le asserzioni superate: `/orders` 3010 (61 pagine), in arrivo 1506, `/inventory` 2013 · 2009 scorte (41 pagine), Analytics «2008 · €157.085,00» = SQL |
+| upgrade 095 → 096/097 su DB popolato | sullo stesso stack: `097_down`, `096_down`, poi 096 e 097 in avanti | righe invariate (ordini, ricevimenti, movimenti); `prosecdef` falso; execute `authenticated` e `service_role` sì, `anon` no; scale-check di nuovo verde |
+
+Non eseguito: misure di prestazioni sul risultato integrato (sono della sessione prestazioni, su `248293d`); la
+flakiness nota di `16-ddt-colonne-completezza` (segnalata dalla sessione prestazioni) non si è presentata in
+questa corsa.
+
+Pre-check di produzione (sola lettura, 2026-12-05 ≈17:12 UTC): `main` remoto `ce72e58`; deploy attivo `0fc44153`;
+migration fino alla 095; nessuna delle tre funzioni presente; colonne e viste richieste presenti; query di §34.4
+tutta a 0, 0 proposte aperte; `getWebhookInfo`: pending 0, nessun errore, stesso URL e `allowed_updates`.
+
+Esito del rilascio: registrato nella nota locale di consegna (un commit di sola documentazione dopo il push
+farebbe un altro deploy).
