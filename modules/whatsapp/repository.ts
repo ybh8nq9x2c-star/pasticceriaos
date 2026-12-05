@@ -47,7 +47,19 @@ export interface EventRow {
   reply: unknown[] | null;
   reply_sent: boolean;
   created_at: string;
+  /**
+   * Fine elaborazione (`done` / `failed`). Per un evento ACQUISITO e ancora `received` (Telegram, media: vedi
+   * `claimEvent`) è l'istante della presa in carico: chi lo elabora lo tiene per `leaseMs`, poi può riprenderlo
+   * un altro. Nessuna colonna nuova: un evento `received` non ha altrimenti un `processed_at`.
+   */
+  processed_at?: string | null;
 }
+
+/**
+ * Ciò che serve a rielaborare un media acquisito senza Telegram, in `transcript.acquired` (resta anche dopo la
+ * lettura). `resends` conta i nuovi invii automatici di una risposta non partita: il recupero ne fa al più uno.
+ */
+export interface Acquisition { caption: string | null; filename: string | null; resends?: number }
 
 export type ProposalStatus = 'open' | 'applying' | 'applied' | 'failed' | 'cancelled' | 'expired' | 'superseded' | 'revoked';
 export interface ProposalRow {
@@ -144,10 +156,13 @@ export async function getMembershipRole(userId: string, organizationId: string):
 // ── Eventi (deduplica prima di qualsiasi inferenza) ──────────────────────────
 export async function insertEvent(row: {
   wamid: string; linkId: string | null; organizationId: string | null; kind: string; mediaId?: string | null; mediaMime?: string | null;
+  /** Solo per un media acquisito (Telegram): didascalia e nome del file, per rielaborarlo dopo un riavvio. */
+  acquired?: Acquisition;
 }): Promise<{ event: EventRow; duplicate: boolean }> {
   const { data, error } = await db().from('whatsapp_events').insert({
     wamid: row.wamid, link_id: row.linkId, organization_id: row.organizationId, kind: row.kind,
     media_id: row.mediaId ?? null, media_mime: row.mediaMime ?? null,
+    ...(row.acquired ? { transcript: { acquired: row.acquired } } : {}),
   }).select('*').single();
   if (!error) return { event: data as EventRow, duplicate: false };
   if (error.code !== '23505') throw mapSupabaseError(error);
@@ -169,6 +184,88 @@ export async function patchEvent(id: string, patch: Partial<{
   if (patch.status && patch.status !== 'received') update.processed_at = new Date().toISOString();
   const { error } = await db().from('whatsapp_events').update(update).eq('id', id);
   if (error) throw mapSupabaseError(error);
+}
+
+/**
+ * Presa in carico ATOMICA di un evento acquisito ancora da elaborare: riesce solo se nessuno lo tiene (mai preso, o
+ * presa più vecchia di `leaseMs`). Due processi in gara: l'UPDATE condizionato sullo stesso `processed_at` letto
+ * passa per uno solo. `retake` = c'era già stata una presa (un tentativo precedente si è interrotto).
+ */
+export async function claimEvent(
+  id: string, leaseMs: number, now: Date, from: readonly EventRow['status'][] = ['received'],
+): Promise<{ event: EventRow; retake: boolean } | null> {
+  const current = await getEvent(id);
+  if (!current || !from.includes(current.status)) return null;
+  const held = current.processed_at ?? null;
+  if (held && new Date(held).getTime() > now.getTime() - leaseMs) return null;
+  // Un evento `failed` ripreso torna `received`: è di nuovo in lavorazione, con la presa di chi lo riprende.
+  let query = db().from('whatsapp_events').update({ status: 'received', processed_at: now.toISOString() }).eq('id', id).eq('status', current.status);
+  query = held ? query.eq('processed_at', held) : query.is('processed_at', null);
+  const { data, error } = await query.select('*').maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return data ? { event: data as EventRow, retake: held !== null } : null;
+}
+
+/**
+ * Chiude un evento preso in carico, solo se la presa è ancora quella di chi lo chiude: un tentativo superato da una
+ * ripresa (presa scaduta) non lo chiude e non risponde.
+ */
+export async function completeClaimed(id: string, claimedAt: string, patch: { status: 'done' | 'failed'; reply?: unknown; reply_sent?: boolean }): Promise<boolean> {
+  const { data, error } = await db().from('whatsapp_events').update({ ...patch, processed_at: new Date().toISOString() })
+    .eq('id', id).eq('status', 'received').eq('processed_at', claimedAt).select('id').maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return Boolean(data);
+}
+
+/**
+ * Nuovo invio automatico di una risposta salvata ma non partita, al più UNO per evento acquisito: lo prende uno solo
+ * (stesso `processed_at` letto) e lo conta in `transcript.acquired.resends`.
+ */
+export async function claimResend(event: EventRow, now: Date): Promise<EventRow | null> {
+  const transcript = (event.transcript ?? null) as { acquired?: Acquisition } | null;
+  const acquired = transcript?.acquired;
+  if (event.status !== 'done' || event.reply_sent || !event.processed_at || !acquired || (acquired.resends ?? 0) >= 1) return null;
+  const { data, error } = await db().from('whatsapp_events')
+    .update({ processed_at: now.toISOString(), transcript: { ...transcript, acquired: { ...acquired, resends: (acquired.resends ?? 0) + 1 } } })
+    .eq('id', event.id).eq('status', 'done').eq('reply_sent', false).eq('processed_at', event.processed_at).select('*').maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return (data as EventRow | null) ?? null;
+}
+
+/** Media acquisito che nessuno ha concluso in tempo: chiuso come `failed` con l'avviso, da uno solo. */
+export async function failAcquired(event: EventRow, reply: unknown[]): Promise<EventRow | null> {
+  let query = db().from('whatsapp_events').update({ status: 'failed', reply, reply_sent: false, processed_at: new Date().toISOString() })
+    .eq('id', event.id).eq('status', 'received');
+  query = event.processed_at ? query.eq('processed_at', event.processed_at) : query.is('processed_at', null);
+  const { data, error } = await query.select('*').maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return (data as EventRow | null) ?? null;
+}
+
+/**
+ * Media acquisiti (Telegram) che chiedono un passaggio del recupero, solo eventi recenti:
+ *   • resume — mai presi da oltre `graceMs`, oppure presi da oltre `leaseMs` (il tentativo si è interrotto);
+ *   • expired — ancora da concludere dopo `giveUpMs` dall'arrivo;
+ *   • resend — risposta salvata ma non partita, ferma da oltre `settleMs`, mai rimandata dal recupero.
+ */
+export async function listAcquiredWork(args: { now: Date; graceMs: number; leaseMs: number; giveUpMs: number; settleMs: number; windowMs: number }): Promise<{
+  resume: EventRow[]; expired: EventRow[]; resend: EventRow[];
+}> {
+  const iso = (ms: number) => new Date(args.now.getTime() - ms).toISOString();
+  const acquired = () => db().from('whatsapp_events').select('*').like('wamid', 'telegram:%').not('link_id', 'is', null)
+    .not('transcript->acquired', 'is', null).gt('created_at', iso(args.windowMs));
+  const [resume, expired, resend] = await Promise.all([
+    acquired().eq('status', 'received').gt('created_at', iso(args.giveUpMs))
+      .or(`and(processed_at.is.null,created_at.lt."${iso(args.graceMs)}"),processed_at.lt."${iso(args.leaseMs)}"`)
+      .order('created_at', { ascending: true }).limit(5),
+    acquired().eq('status', 'received').lte('created_at', iso(args.giveUpMs))
+      .or(`processed_at.is.null,processed_at.lt."${iso(args.leaseMs)}"`)
+      .order('created_at', { ascending: true }).limit(5),
+    acquired().eq('status', 'done').eq('reply_sent', false).not('reply', 'is', null).lt('processed_at', iso(args.settleMs))
+      .is('transcript->acquired->resends', null).order('created_at', { ascending: true }).limit(5),
+  ]);
+  for (const r of [resume, expired, resend]) if (r.error) throw mapSupabaseError(r.error);
+  return { resume: (resume.data ?? []) as EventRow[], expired: (expired.data ?? []) as EventRow[], resend: (resend.data ?? []) as EventRow[] };
 }
 
 /** Foto o PDF dello stesso collegamento arrivato da poco e ancora in lettura. */
@@ -230,10 +327,14 @@ export async function insertProposal(row: {
   organizationId: string; linkId: string; userId: string; kind: ProposalRow['kind']; actionId: string;
   payload: unknown; summary: string; pending?: unknown; fingerprint?: string | null; sourceEventId?: string | null;
   revision?: number; expiresAt: string; requestKey?: string;
+  /** Evento del turno che ha creato la proposta (in `payload.origin_event_id`): una rielaborazione dello stesso evento la ritrova. */
+  originEventId?: string;
 }): Promise<ProposalRow> {
+  const payload = row.originEventId && row.payload && typeof row.payload === 'object'
+    ? { ...(row.payload as Record<string, unknown>), origin_event_id: row.originEventId } : row.payload;
   const { data, error } = await db().from('whatsapp_proposals').insert({
     organization_id: row.organizationId, link_id: row.linkId, user_id: row.userId, kind: row.kind, action_id: row.actionId,
-    payload: row.payload, summary: row.summary, pending: row.pending ?? null, fingerprint: row.fingerprint ?? null,
+    payload, summary: row.summary, pending: row.pending ?? null, fingerprint: row.fingerprint ?? null,
     source_event_id: row.sourceEventId ?? null, revision: row.revision ?? 1, expires_at: row.expiresAt,
     ...(row.requestKey ? { request_key: row.requestKey } : {}),
   }).select('*').single();
@@ -288,6 +389,29 @@ export async function transitionProposal(
   const { data, error } = await query.select('*').maybeSingle();
   if (error) throw mapSupabaseError(error);
   return (data as ProposalRow | null) ?? null;
+}
+
+/** Proposte nate da un turno di questo evento (vedi `originEventId`): servono a non duplicarle se l'evento si rielabora. */
+export async function listEventProposals(linkId: string, eventId: string): Promise<ProposalRow[]> {
+  const { data, error } = await db().from('whatsapp_proposals').select('*')
+    .eq('link_id', linkId).eq('payload->>origin_event_id', eventId).order('created_at', { ascending: true }).limit(20);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []) as ProposalRow[];
+}
+
+/** Proposte ancora aperte di un tentativo che si ritira (presa superata): smettono di valere, in chat e sul sito. */
+export async function supersedeProposals(ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const { error } = await db().from('whatsapp_proposals').update({ status: 'superseded', updated_at: new Date().toISOString() })
+    .in('id', [...ids]).eq('status', 'open');
+  if (error) throw mapSupabaseError(error);
+}
+
+/** Le proposte ancora aperte di un tentativo interrotto smettono di valere (chat e sito) prima di rielaborare l'evento. */
+export async function supersedeEventProposals(linkId: string, eventId: string): Promise<void> {
+  const { error } = await db().from('whatsapp_proposals').update({ status: 'superseded', updated_at: new Date().toISOString() })
+    .eq('link_id', linkId).eq('status', 'open').eq('payload->>origin_event_id', eventId);
+  if (error) throw mapSupabaseError(error);
 }
 
 /** Chi non è più autorizzato non lascia proposte confermabili: i pulsanti già mostrati smettono di valere. */

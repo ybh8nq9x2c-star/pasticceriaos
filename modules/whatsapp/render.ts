@@ -87,3 +87,32 @@ export const linkClosedNotice = (channel: ChannelName) =>
   `Il collegamento di ${channel === 'telegram' ? 'questa chat' : 'questo numero'} è stato chiuso: la risposta che stavo preparando non viene inviata. Per ricollegarl${channel === 'telegram' ? 'a' : 'o'} usa il sito, in ${CHANNEL_WORDS[channel].settings}.`;
 export const revokedByOwnerNotice = (channel: ChannelName) =>
   `Il titolare ha chiuso il collegamento di ${channel === 'telegram' ? 'questa chat' : 'questo numero'}. Puoi ricollegarl${channel === 'telegram' ? 'a' : 'o'} dal sito con il tuo account, in ${CHANNEL_WORDS[channel].settings}.`;
+
+// ── Media acquisiti (Telegram): la lettura parte dopo la risposta al webhook ──
+const MEDIA_WORDS = {
+  image: { from: 'Dalla foto', of: 'della foto', got: 'la foto', reading: 'la sto leggendo', verb: 'Leggerla', again: 'non la rileggo', resend: 'rimandamela' },
+  document: { from: 'Dal documento', of: 'del documento', got: 'il documento', reading: 'lo sto leggendo', verb: 'Leggerlo', again: 'non lo rileggo', resend: 'rimandamelo' },
+  audio: { from: 'Dal vocale', of: 'del vocale', got: 'il vocale', reading: 'lo sto ascoltando', verb: 'Ascoltarlo', again: 'non lo riascolto', resend: 'rimandamelo' },
+  // Testo o pulsante ripreso dopo un'interruzione (stesso controllo dei media, vedi `reprocess` in engine.ts).
+  message: { from: 'Dal messaggio', of: 'del messaggio', got: 'il messaggio', reading: 'lo sto elaborando', verb: 'Elaborarlo', again: 'non lo rielaboro', resend: 'rimandamelo' },
+} as const;
+const mediaWords = (kind: string) => MEDIA_WORDS[kind === 'audio' || kind === 'document' || kind === 'image' ? kind : 'message'];
+
+/**
+ * Riscontro subito dopo l'acquisizione. Dice che il file è arrivato e che leggerlo NON registra nulla: ciò che ne
+ * nasce passa, come sempre, dal riepilogo e dal tap di conferma.
+ */
+export const acquiredNotice = (kind: string): string => {
+  const w = mediaWords(kind);
+  return `Ho ricevuto ${w.got} e ${w.reading}: ti rispondo qui tra poco. ${w.verb} non registra nulla: ogni modifica parte solo dal tuo tap di conferma sul riepilogo.`;
+};
+/** Il recupero ha rinunciato (nessun tentativo è arrivato in fondo): nessuna proposta di quel file resta confermabile. */
+export const acquiredGiveUpNotice = (kind: string): string => {
+  const w = mediaWords(kind);
+  return `Non sono riuscito a completare la lettura ${w.of} che mi hai mandato e non ho registrato nulla: ${w.resend}.`;
+};
+/** Un tentativo precedente aveva già prodotto un'operazione confermata (dal sito): rielaborare la duplicherebbe. */
+export const acquiredConfirmedNotice = (kind: string): string => {
+  const w = mediaWords(kind);
+  return `${w.from} che mi hai mandato è già partita un'operazione confermata: ${w.again}, così non si registra due volte. L'esito lo trovi nel sito.`;
+};

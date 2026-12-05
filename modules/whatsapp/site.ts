@@ -94,7 +94,8 @@ async function own(id: string): Promise<{ proposal: repo.ProposalRow; role: stri
 async function sourceOf(proposal: repo.ProposalRow, eventId: string | null): Promise<SourceMedia | null> {
   if (!eventId) return null;
   const event = await repo.getEvent(eventId);
-  if (!event || event.link_id !== proposal.link_id || !event.media_id || !event.transcript) return null;
+  // Un media acquisito ma non ancora letto (Telegram: `transcript.acquired` senza testo) non è una sorgente.
+  if (!event || event.link_id !== proposal.link_id || !event.media_id || typeof event.transcript?.text !== 'string') return null;
   const transcript = event.transcript as unknown as { text: string; issues?: SourceMedia['issues'] };
   return {
     eventId: event.id, text: transcript.text, issues: transcript.issues ?? [], sha256: event.media_sha256 ?? null,

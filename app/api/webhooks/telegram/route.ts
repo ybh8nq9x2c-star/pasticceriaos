@@ -5,14 +5,17 @@
 // quello giusto 403, senza leggere il corpo. Poi il modo, deciso solo
 // dall'ambiente (`readTelegramChannel`, modules/whatsapp/telegram.ts):
 //   • produzione o banco di prova locale → lo stesso motore di WhatsApp, ogni
-//     mittente con il PROPRIO collegamento. L'aggiornamento si elabora PRIMA di
+//     mittente con il PROPRIO collegamento. Testo e pulsanti si elaborano PRIMA di
 //     rispondere: 200 solo quando l'esito è salvato (o non c'era nulla da fare);
 //     se la stessa richiesta è ancora in lavorazione o la risposta non è partita,
 //     o se qualcosa si rompe prima di uno stato salvato, 503 e Telegram riconsegna
-//     (la deduplica persistente del motore rende innocua la riconsegna). Un errore che
-//     si ripete per dieci minuti sullo stesso aggiornamento smette di chiedere la
-//     riconsegna (non deve bloccare la coda del bot); un corpo illeggibile non si
-//     riconsegna mai (200, con il motivo nei log);
+//     (la deduplica persistente del motore rende innocua la riconsegna). Foto, PDF e
+//     vocali di una chat collegata: 200 appena l'evento è REGISTRATO nel database;
+//     la lettura parte dopo la risposta, con la presa in carico nel database, e ciò
+//     che un riavvio interrompe lo riprende il recupero (telegram-updates.ts). Un
+//     errore che si ripete per dieci minuti sullo stesso aggiornamento smette di
+//     chiedere la riconsegna (non deve bloccare la coda del bot); un corpo illeggibile
+//     non si riconsegna mai (200, con il motivo nei log);
 //   • produzione richiesta ma configurazione incompleta → 503, nessuna elaborazione,
 //     mai il banco e mai il pilota;
 //   • altrimenti il pilota M1T di sola trascrizione (ADR 013), senza scritture.
@@ -22,7 +25,7 @@ import { after } from 'next/server';
 import { admitPilotUpdate, processPilotUpdate } from '@/modules/agent-capture/pilot';
 import { readBoundedBody, readPilotConfig, telegramUpdateSchema, validWebhookSecret } from '@/modules/agent-capture/telegram';
 import { readTelegramChannel, telegramLive } from '@/modules/whatsapp/telegram';
-import { handleTelegramUpdate } from '@/modules/whatsapp/telegram-updates';
+import { acceptTelegramUpdate, runTelegramJob, sweepTelegramSoon, trackTelegramBackground } from '@/modules/whatsapp/telegram-updates';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -33,6 +36,19 @@ const reply = (status: number) => Response.json({ ok: status === 200 }, { status
 // Primo errore per aggiornamento (solo in questo processo): oltre GIVE_UP_MS si risponde 200.
 const GIVE_UP_MS = 10 * 60_000;
 const firstFailure = new Map<number, number>();
+
+/**
+ * Lavoro dopo la risposta. Non è la garanzia: ciò che conta è già nel database (evento acquisito) e il recupero lo
+ * riprende se il processo si ferma. Fuori da una richiesta (collaudi che chiamano POST) `after` non esiste: stesso
+ * lavoro, staccato e tracciato.
+ */
+function afterResponse(task: () => Promise<void>): void {
+  try {
+    after(task);
+  } catch {
+    trackTelegramBackground(task());
+  }
+}
 
 export async function POST(request: Request) {
   const receivedAt = new Date();
@@ -66,13 +82,17 @@ export async function POST(request: Request) {
   if (!parsed.success) return unreadable(400);
 
   if (telegramLive(channel)) {
-    // Nessuna deduplica in memoria e nessun lavoro dopo la risposta: un riavvio o un errore non
-    // devono far dichiarare acquisito un aggiornamento che poi si perde.
+    // Nessuna deduplica in memoria: un 200 dice che l'aggiornamento è elaborato o REGISTRATO nel database,
+    // mai che è solo nella memoria di questo processo.
     const id = parsed.data.update_id;
+    const config = channel.config;
     try {
-      const outcome = await handleTelegramUpdate(channel.config, parsed.data);
+      const accepted = await acceptTelegramUpdate(config, parsed.data);
       firstFailure.delete(id);
-      return reply(outcome === 'done' ? 200 : 503);
+      const job = accepted.job;
+      if (job) afterResponse(() => runTelegramJob(config, job));
+      afterResponse(() => sweepTelegramSoon(config));
+      return reply(accepted.outcome === 'done' ? 200 : 503);
     } catch (error) {
       const now = Date.now();
       if (firstFailure.size > 1000) firstFailure.clear();

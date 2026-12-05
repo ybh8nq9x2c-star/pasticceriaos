@@ -36,7 +36,7 @@ import type { Inbound, OutMessage, Transport } from './meta';
 import { transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes, type TranscriptIssue } from './reading';
 import { FORBIDDEN_REPLY, previewWrite, runRead, userMessage, type Prepared } from './registry';
-import { CHANNEL_WORDS, HELP, IGNORED_REASON, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, summaryText, text, type ChannelName } from './render';
+import { CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, summaryText, text, type ChannelName } from './render';
 import * as repo from './repository';
 import { amendReceiving } from './receiving-amend';
 import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchReceiving, receivingRows } from './handlers/receiving';
@@ -71,7 +71,18 @@ const MAX_PDF_BYTES = 10 * 1024 * 1024;
 const RATE_PER_MINUTE = 20;
 const isChannelRole = (role: string): role is ChannelRole => role === 'owner' || role === 'baker' || role === 'viewer';
 
-interface StoredTranscript { text: string; issues: TranscriptIssue[]; status: string; source: 'typed' | 'mimo' | 'pdf' | 'reused' }
+interface StoredTranscript { text: string; issues: TranscriptIssue[]; status: string; source: 'typed' | 'mimo' | 'pdf' | 'reused'; acquired?: repo.Acquisition }
+
+/**
+ * Trascrizione da salvare per QUESTO evento: conserva la sua acquisizione (didascalia, nome del file) e non eredita
+ * mai quella di un altro evento (riuso della stessa foto). Senza, un riavvio dopo la lettura perderebbe la didascalia.
+ */
+function forEvent(event: repo.EventRow, transcript: StoredTranscript): StoredTranscript {
+  const rest: StoredTranscript = { ...transcript };
+  delete rest.acquired;
+  const own = (event.transcript as { acquired?: repo.Acquisition } | null)?.acquired;
+  return own ? { ...rest, acquired: own } : rest;
+}
 interface StoredOption { label: string; value?: string; frame?: Frame; draft?: Draft }
 interface StoredPending { field: string; frame?: Frame; index?: number; options?: StoredOption[]; draft?: Draft; caption?: string }
 
@@ -87,6 +98,8 @@ interface Turn {
   now: Date;
   catalog: Catalog;
   out: OutMessage[];
+  /** Proposte nate in questo turno: se il tentativo perde la presa in carico, si ritirano con lui. */
+  created: string[];
 }
 
 const FRAME_ACTION: Record<Frame['kind'], string> = {
@@ -94,6 +107,18 @@ const FRAME_ACTION: Record<Frame['kind'], string> = {
   arrival: 'receipts.record', count: 'inventory.count', waste: 'inventory.waste', counter_waste: 'counter.waste',
   counter_close: 'counter.close', sale: 'sales.record', booking: 'bookings.create', booking_ref: 'bookings.set_status', recipe: 'recipes.import',
   direct: 'direct',
+};
+
+/** Ogni proposta nuova porta l'evento del turno che l'ha creata: se quell'evento si rielabora, si ritrova (e non si duplica). */
+const insertProposal = async (turn: Turn, row: Omit<Parameters<typeof repo.insertProposal>[0], 'originEventId'>) => {
+  const proposal = await repo.insertProposal({ ...row, originEventId: turn.event.id });
+  turn.created.push(proposal.id);
+  return proposal;
+};
+/** Una revisione resta della stessa origine. */
+const keepOrigin = (replace: repo.ProposalRow, payload: StoredPayload): StoredPayload => {
+  const origin = (replace.payload as { origin_event_id?: unknown }).origin_event_id;
+  return typeof origin === 'string' ? ({ ...payload, origin_event_id: origin } as StoredPayload) : payload;
 };
 
 const CONFIRM_WORDS = /^(?:ok|okay|okey|si|va bene|vabbene|confermo|conferma|confermato|procedi|vai|fatto|d accordo|certo|perfetto)$/u;
@@ -129,8 +154,11 @@ const REDELIVERY_WINDOW_MS = 5 * 60_000;
 const afterDelivery = (delivered: boolean, event: Pick<repo.EventRow, 'created_at'>, deps: EngineDeps): InboundOutcome =>
   delivered || deps.now().getTime() - new Date(event.created_at).getTime() >= REDELIVERY_WINDOW_MS ? 'handled' : 'undelivered';
 
+/** Un evento non concluso si riprende solo dopo questo tempo, e uno solo alla volta (presa in carico). */
+const STALE_MS = 120_000;
+const isAcquired = (event: Pick<repo.EventRow, 'transcript'>): boolean => Boolean((event.transcript as { acquired?: unknown } | null)?.acquired);
+
 export async function handleInbound(message: Inbound, deps: EngineDeps): Promise<InboundOutcome> {
-  const recipient = { phone: message.phone, userId: message.userId };
   const channel: ChannelName = deps.channel ?? 'whatsapp';
   if (!message.phone && !message.userId) return 'handled'; // mittente non identificabile: nessuna risposta
   if (message.rawType.startsWith('system')) return 'handled'; // cambi di numero/identità: nessuna azione automatica
@@ -146,43 +174,50 @@ export async function handleInbound(message: Inbound, deps: EngineDeps): Promise
     wamid: message.wamid, linkId: link.id, organizationId: link.organization_id, kind: message.kind,
     mediaId: message.media?.id ?? null, mediaMime: message.media?.mime ?? null,
   });
-  if (duplicate) {
-    // L'evento appartiene al collegamento che lo ha ricevuto: una nuova identità o una nuova persona non lo eredita.
-    if (event.link_id !== link.id) return 'handled';
-    if (event.status === 'done') {
-      // Riconsegna: se la risposta non era partita la rimando identica, senza rielaborare — ma solo a chi può ancora riceverla.
-      if (!event.reply_sent && Array.isArray(event.reply)) {
-        const gate = await recipientGate(link, message);
-        if (gate !== 'ok') {
-          // Il contenuto memorizzato viene SOSTITUITO dall'avviso: nessuna riconsegna futura potrà rimandarlo.
-          return afterDelivery(await withhold(deps, recipient, event, link, gate), event, deps);
-        }
-        const sent = await deliver(deps.transport, recipient, event.reply as OutMessage[]);
-        if (sent) await repo.patchEvent(event.id, { reply_sent: true });
-        return afterDelivery(sent, event, deps);
-      }
-      return 'handled';
-    }
-    // Ancora in lavorazione da meno di due minuti: non parte una seconda elaborazione.
-    if (deps.now().getTime() - new Date(event.created_at).getTime() < 120_000) return 'busy';
-  }
+  if (!duplicate) return processEvent(message, link, event, deps);
+  // L'evento appartiene al collegamento che lo ha ricevuto: una nuova identità o una nuova persona non lo eredita.
+  if (event.link_id !== link.id) return 'handled';
+  // Riconsegna: se la risposta non era partita la rimando identica, senza rielaborare.
+  if (event.status === 'done') return resendStored(link, message, event, deps);
+  // Media acquisito (Telegram): lo elabora chi ne ha la presa in carico, o il recupero; mai una riconsegna.
+  if (isAcquired(event)) return 'handled';
+  // Ancora in lavorazione da meno di due minuti: non parte una seconda elaborazione.
+  if (deps.now().getTime() - new Date(event.created_at).getTime() < STALE_MS) return 'busy';
+  // Tentativo fermo (processo interrotto, errore con l'avviso perso): lo riprende UNA riconsegna, con la presa in carico.
+  const claim = await repo.claimEvent(event.id, STALE_MS, deps.now(), ['received', 'failed']);
+  if (!claim) return 'busy';
+  return reprocess(message, link, claim.event, deps);
+}
 
+/**
+ * Presa in carico di un evento (vedi `processAcquired`): chi la perde (presa scaduta e ripresa da un altro tentativo)
+ * non chiude l'evento, non risponde e ritira le proposte che ha creato.
+ */
+interface Fence { claimedAt: string; created: string[] }
+
+/**
+ * Elaborazione di un evento del collegamento: ruolo riletto, limite di messaggi, lettura, proposta, risposta.
+ * Con `fence` l'evento si chiude solo se la presa in carico è ancora di questo tentativo.
+ */
+async function processEvent(message: Inbound, link: repo.LinkRow, event: repo.EventRow, deps: EngineDeps, fence?: Fence): Promise<InboundOutcome> {
+  const recipient = { phone: message.phone, userId: message.userId };
+  const created = fence?.created ?? [];
   // 2) ruolo e collegamento ricontrollati sullo stato corrente
   const member = await repo.getMemberRole(link.user_id, link.organization_id);
   // ADR 015: ogni persona agisce con il PROPRIO ruolo, riletto a ogni messaggio (declassamento e uscita valgono subito).
   if (!member || !isChannelRole(member.role)) {
-    return afterDelivery(await withhold(deps, recipient, event, link, 'not_member'), event, deps);
+    return afterDelivery(await withhold(deps, recipient, event, link, 'not_member', fence), event, deps);
   }
   await repo.touchLink(link.id, { waUserId: message.userId, waPhone: message.phone });
   const now = deps.now();
   if (await repo.countRecentEvents(link.id, new Date(now.getTime() - 60_000).toISOString()) > (deps.ratePerMinute ?? RATE_PER_MINUTE)) {
-    return afterDelivery(await finish(deps, recipient, event, [text('Troppi messaggi in un minuto: aspetta un momento e riprova.')]), event, deps);
+    return afterDelivery(await finish(deps, recipient, event, [text('Troppi messaggi in un minuto: aspetta un momento e riprova.')], undefined, fence), event, deps);
   }
 
   let out: OutMessage[];
   try {
     out = await runAsMember({ userId: link.user_id, email: member.email }, async () => {
-      const turn: Turn = { deps, link, role: member.role, event, today: romeDay(now), now, catalog: await loadCatalog(), out: [] };
+      const turn: Turn = { deps, link, role: member.role, event, today: romeDay(now), now, catalog: await loadCatalog(), out: [], created };
       await repo.expireProposals(link.id);
       // Una risposta persa non resta in sospeso: l'esito si verifica prima di leggere il messaggio nuovo.
       await recoverInterrupted(turn);
@@ -192,19 +227,68 @@ export async function handleInbound(message: Inbound, deps: EngineDeps): Promise
   } catch (error) {
     // Nessun contenuto del messaggio nei log ordinari.
     console.error('[whatsapp] elaborazione fallita', { event: event.id, kind: message.kind, error: error instanceof Error ? error.name : 'unknown' });
-    await repo.patchEvent(event.id, { status: 'failed' });
+    // «Non ho fatto nulla» deve restare vero: le proposte nate prima dell'errore non restano confermabili (chat o sito).
+    await repo.supersedeProposals(created).catch(() => undefined);
+    // Anche l'avviso dell'errore passa dal cancello: chi è stato revocato o rimosso durante la lettura riceve solo il suo.
+    const gate = await recipientGate(link, message).catch((): Gate => 'ok');
+    if (gate !== 'ok') return afterDelivery(await withhold(deps, recipient, event, link, gate, fence), event, deps);
+    if (!(await closeEvent(event, { status: 'failed' }, fence))) return 'handled';
     const told = await deliver(deps.transport, recipient, [text('Per un problema tecnico non sono riuscito a elaborare il messaggio. Non ho fatto nulla: riprova tra poco.')]);
     // Avviso partito: la persona sa che deve riprovare. Avviso perso: una riconsegna riprende il messaggio dopo due minuti.
     return told ? 'handled' : afterDelivery(false, event, deps);
   }
   // L'elaborazione può essere durata a lungo (lettura di una foto): chi riceve si ricontrolla ora.
-  return afterDelivery(await finish(deps, recipient, event, out.length > 0 ? out : [text(HELP)], { link, message }), event, deps);
+  return afterDelivery(await finish(deps, recipient, event, out.length > 0 ? out : [text(HELP)], { link, message }, fence), event, deps);
+}
+
+/**
+ * Rielaborazione di un evento già tentato. Se una proposta nata da quel tentativo è stata confermata (dal sito: la
+ * risposta in chat non era partita) non si rielabora, perché ne nascerebbe una seconda confermabile per lo stesso fatto.
+ * Altrimenti le sue proposte ancora aperte smettono di valere, in chat e sul sito, e la rielaborazione ne crea di nuove.
+ */
+async function reprocess(message: Inbound, link: repo.LinkRow, event: repo.EventRow, deps: EngineDeps, fence?: Fence): Promise<InboundOutcome> {
+  if (await settleRetake(link, event) === 'confirmed') {
+    const recipient = { phone: message.phone, userId: message.userId };
+    return afterDelivery(await finish(deps, recipient, event, [text(acquiredConfirmedNotice(event.kind))], { link, message }, fence), event, deps);
+  }
+  return processEvent(message, link, event, deps, fence);
+}
+
+async function settleRetake(link: repo.LinkRow, event: repo.EventRow): Promise<'clean' | 'confirmed'> {
+  const earlier = await repo.listEventProposals(link.id, event.id);
+  if (earlier.some((p) => p.status === 'applying' || p.status === 'applied')) return 'confirmed';
+  if (earlier.some((p) => p.status === 'open')) await repo.supersedeEventProposals(link.id, event.id);
+  return 'clean';
+}
+
+/** Riconsegna di una risposta salvata e non partita: identica, senza rielaborare, solo a chi può ancora riceverla. */
+async function resendStored(link: repo.LinkRow, message: Pick<Inbound, 'userId' | 'phone'>, event: repo.EventRow, deps: EngineDeps): Promise<InboundOutcome> {
+  if (event.reply_sent || !Array.isArray(event.reply)) return 'handled';
+  const recipient = { phone: message.phone, userId: message.userId };
+  const gate = await recipientGate(link, message);
+  // Il contenuto memorizzato viene SOSTITUITO dall'avviso: nessuna riconsegna futura potrà rimandarlo.
+  if (gate !== 'ok') return afterDelivery(await withhold(deps, recipient, event, link, gate), event, deps);
+  const sent = await deliver(deps.transport, recipient, event.reply as OutMessage[]);
+  if (sent) await repo.patchEvent(event.id, { reply_sent: true });
+  return afterDelivery(sent, event, deps);
 }
 
 async function deliver(transport: Transport, to: { phone: string | null; userId: string | null }, messages: OutMessage[]): Promise<boolean> {
   let ok = true;
   for (const message of messages) ok = (await transport.send(to, message)) && ok;
   return ok;
+}
+
+/** Chiude l'evento. Con una presa in carico, solo se è ancora di questo tentativo; altrimenti si ritira. */
+async function closeEvent(event: repo.EventRow, patch: { status: 'done' | 'failed'; reply?: OutMessage[]; reply_sent?: boolean }, fence?: Fence): Promise<boolean> {
+  if (!fence) {
+    await repo.patchEvent(event.id, patch);
+    return true;
+  }
+  if (await repo.completeClaimed(event.id, fence.claimedAt, patch)) return true;
+  console.warn('[whatsapp] presa in carico superata: il tentativo non risponde', { event: event.id });
+  await repo.supersedeProposals(fence.created);
+  return false;
 }
 
 /**
@@ -214,14 +298,14 @@ async function deliver(transport: Transport, to: { phone: string | null; userId:
  */
 async function finish(
   deps: EngineDeps, to: { phone: string | null; userId: string | null }, event: repo.EventRow, messages: OutMessage[],
-  guard?: { link: repo.LinkRow; message: Pick<Inbound, 'userId' | 'phone'> },
+  guard?: { link: repo.LinkRow; message: Pick<Inbound, 'userId' | 'phone'> }, fence?: Fence,
 ): Promise<boolean> {
   if (guard) {
     const gate = await recipientGate(guard.link, guard.message);
-    if (gate !== 'ok') return withhold(deps, to, event, guard.link, gate);
+    if (gate !== 'ok') return withhold(deps, to, event, guard.link, gate, fence);
   }
   // La risposta si salva PRIMA dell'invio: se il canale la perde, la riconsegna la ritrova.
-  await repo.patchEvent(event.id, { status: 'done', reply: messages, reply_sent: false });
+  if (!(await closeEvent(event, { status: 'done', reply: messages, reply_sent: false }, fence))) return true;
   const sent = await deliver(deps.transport, to, messages);
   if (sent) await repo.patchEvent(event.id, { reply_sent: true });
   return sent;
@@ -229,15 +313,104 @@ async function finish(
 
 /** Destinatario non più autorizzato: niente dati, solo l'avviso; le proposte ancora aperte smettono di valere. */
 async function withhold(
-  deps: EngineDeps, to: { phone: string | null; userId: string | null }, event: repo.EventRow, link: repo.LinkRow, gate: Exclude<Gate, 'ok'>,
+  deps: EngineDeps, to: { phone: string | null; userId: string | null }, event: repo.EventRow, link: repo.LinkRow, gate: Exclude<Gate, 'ok'>, fence?: Fence,
 ): Promise<boolean> {
   const notice = [gateNotice(gate, deps.channel ?? 'whatsapp')];
   await repo.revokeOpenProposals(link.id);
-  await repo.patchEvent(event.id, { status: 'done', reply: notice, reply_sent: false });
+  if (!(await closeEvent(event, { status: 'done', reply: notice, reply_sent: false }, fence))) return true;
   console.info('[whatsapp] risposta trattenuta', { reason: gate });
   const sent = await deliver(deps.transport, to, notice);
   if (sent) await repo.patchEvent(event.id, { reply_sent: true });
   return sent;
+}
+
+// ── Media acquisiti (Telegram): risposta al webhook subito, lettura dopo ────────
+//   1. ACQUISIZIONE (`acquireInbound`, prima della risposta HTTP): l'evento si registra con ciò che serve a
+//      rielaborarlo (id del file, tipo, didascalia, nome). Nessuna lettura, nessuna chiamata AI.
+//   2. ELABORAZIONE (`processAcquired`, dopo la risposta): presa in carico atomica, destinatario ricontrollato
+//      PRIMA di scaricare o leggere, riscontro in chat, poi lo stesso percorso di ogni messaggio.
+//   3. RECUPERO (`telegram-updates.sweepTelegram`): ciò che un riavvio ha interrotto si riprende dal database.
+/** Chi elabora un media acquisito lo tiene per questo tempo; poi il recupero può riprenderlo. */
+export const ACQUIRED_LEASE_MS = 5 * 60_000;
+
+export interface Acquired {
+  outcome: InboundOutcome;
+  /** Evento da elaborare dopo la risposta HTTP (nuovo, o ancora da concludere). */
+  eventId: string | null;
+}
+
+export async function acquireInbound(message: Inbound, deps: EngineDeps): Promise<Acquired> {
+  const none = (outcome: InboundOutcome = 'handled'): Acquired => ({ outcome, eventId: null });
+  const channel: ChannelName = deps.channel ?? 'whatsapp';
+  if (!message.phone && !message.userId) return none();
+  const link = await repo.findActiveLink({ channel, waUserId: message.userId, waPhone: message.phone });
+  if (!link) {
+    if (deps.acceptLinkCodes !== false) await handleUnlinked(message, deps);
+    return none();
+  }
+  const { event, duplicate } = await repo.insertEvent({
+    wamid: message.wamid, linkId: link.id, organizationId: link.organization_id, kind: message.kind,
+    mediaId: message.media?.id ?? null, mediaMime: message.media?.mime ?? null,
+    acquired: { caption: message.media?.caption ?? null, filename: message.media?.filename ?? null },
+  });
+  if (!duplicate) return { outcome: 'handled', eventId: event.id };
+  if (event.link_id !== link.id) return none();
+  if (event.status === 'done') return none(await resendStored(link, message, event, deps));
+  // Ancora da concludere: lo elabora chi ottiene la presa in carico (questo lavoro, quello di prima o il recupero).
+  return event.status === 'received' ? { outcome: 'handled', eventId: event.id } : none();
+}
+
+/**
+ * Elaborazione di un media acquisito. La presa in carico atomica è l'unica porta: due richieste, un riavvio e il
+ * recupero non lo elaborano mai insieme. `retake` = un tentativo precedente si è interrotto: niente secondo
+ * riscontro, e le sue proposte si sistemano prima di rileggere (`reprocess`).
+ */
+export async function processAcquired(message: Inbound, eventId: string, deps: EngineDeps, leaseMs: number = ACQUIRED_LEASE_MS): Promise<InboundOutcome> {
+  const claim = await repo.claimEvent(eventId, leaseMs, deps.now());
+  if (!claim) return 'handled'; // già concluso, oppure lo tiene un altro tentativo
+  const { event, retake } = claim;
+  const fence: Fence = { claimedAt: event.processed_at as string, created: [] };
+  const recipient = { phone: message.phone, userId: message.userId };
+  const link = event.link_id ? await repo.getLink(event.link_id) : null;
+  if (!link) {
+    await closeEvent(event, { status: 'failed' }, fence);
+    return 'handled';
+  }
+  // Prima di scaricare o leggere: chi ha mandato il file può ancora ricevere dati della pasticceria?
+  const gate = await recipientGate(link, message);
+  if (gate !== 'ok') return afterDelivery(await withhold(deps, recipient, event, link, gate, fence), event, deps);
+  // Riscontro, una volta sola. La lettura non registra nulla: ciò che ne nasce passa dal riepilogo e dal tap.
+  if (!retake) await deps.transport.send(recipient, text(acquiredNotice(event.kind)));
+  return retake ? reprocess(message, link, event, deps, fence) : processEvent(message, link, event, deps, fence);
+}
+
+/** Recupero: risposta salvata ma non partita (invio parziale o esito incerto). Un solo nuovo invio, identico. */
+export async function resendAcquired(message: Inbound, event: repo.EventRow, deps: EngineDeps): Promise<boolean> {
+  const claimed = await repo.claimResend(event, deps.now());
+  if (!claimed?.link_id) return false;
+  const link = await repo.getLink(claimed.link_id);
+  if (!link) return false;
+  console.info('[whatsapp] risposta non partita: nuovo invio dal recupero', { event: event.id });
+  await resendStored(link, message, claimed, deps);
+  return true;
+}
+
+/** Recupero: media che nessun tentativo ha concluso in tempo. Si chiude con un avviso, senza dati e senza proposte aperte. */
+export async function expireAcquired(message: Inbound, event: repo.EventRow, deps: EngineDeps): Promise<boolean> {
+  const recipient = { phone: message.phone, userId: message.userId };
+  const link = event.link_id ? await repo.getLink(event.link_id) : null;
+  const gate: Gate = link ? await recipientGate(link, message) : 'unlinked';
+  let notice: OutMessage;
+  if (gate !== 'ok') {
+    if (link) await repo.revokeOpenProposals(link.id);
+    notice = gateNotice(gate, deps.channel ?? 'whatsapp');
+  } else {
+    notice = text(await settleRetake(link!, event) === 'confirmed' ? acquiredConfirmedNotice(event.kind) : acquiredGiveUpNotice(event.kind));
+  }
+  if (!(await repo.failAcquired(event, [notice]))) return false; // ripreso o chiuso da un altro nel frattempo
+  console.info('[whatsapp] media acquisito non concluso: chiuso dal recupero', { event: event.id });
+  if (await deliver(deps.transport, recipient, [notice])) await repo.patchEvent(event.id, { reply_sent: true });
+  return true;
 }
 
 /**
@@ -367,7 +540,7 @@ async function readMedia(turn: Turn, message: Inbound, mode: 'audio' | 'immagine
   // Stesso file già letto per questo collegamento: si riusa la lettura, zero chiamate.
   const known = await repo.findTranscriptBySha(turn.link.id, sha);
   if (known?.transcript) {
-    const reused = { ...(known.transcript as unknown as StoredTranscript), source: 'reused' as const };
+    const reused = forEvent(turn.event, { ...(known.transcript as unknown as StoredTranscript), source: 'reused' as const });
     await repo.patchEvent(turn.event.id, { transcript: reused, transcript_status: known.transcript_status ?? 'leggibile', media_sha256: sha });
     // Anche in memoria: l'azione chiesta nella didascalia parte in questo stesso turno e deve trovare la sorgente.
     turn.event.transcript = reused as unknown as Record<string, unknown>;
@@ -385,7 +558,7 @@ async function readMedia(turn: Turn, message: Inbound, mode: 'audio' | 'immagine
     turn.out.push(text(mimoFailure(result, what)));
     return null;
   }
-  const stored: StoredTranscript = { text: result.transcript.text, issues: result.transcript.issues, status: result.transcript.status, source: 'mimo' };
+  const stored = forEvent(turn.event, { text: result.transcript.text, issues: result.transcript.issues, status: result.transcript.status, source: 'mimo' });
   await repo.patchEvent(turn.event.id, { transcript: stored, transcript_status: result.outcome, media_sha256: sha });
   turn.event.transcript = stored as unknown as Record<string, unknown>;
   turn.event.media_sha256 = sha;
@@ -412,7 +585,7 @@ async function readPdf(turn: Turn, message: Inbound): Promise<StoredTranscript |
     turn.out.push(text('Questo PDF non ha testo estraibile (è una scansione): mandami una foto delle pagine.'));
     return null;
   }
-  const stored: StoredTranscript = { text: body, issues: [], status: 'leggibile', source: 'pdf' };
+  const stored = forEvent(turn.event, { text: body, issues: [], status: 'leggibile', source: 'pdf' });
   const pdfSha = createHash('sha256').update(file.bytes).digest('hex');
   await repo.patchEvent(turn.event.id, { transcript: stored, transcript_status: 'leggibile', media_sha256: pdfSha });
   turn.event.transcript = stored as unknown as Record<string, unknown>;
@@ -424,7 +597,7 @@ async function readPdf(turn: Turn, message: Inbound): Promise<StoredTranscript |
 async function sourceOf(turn: Turn, eventId: string | null): Promise<SourceMedia | null> {
   if (!eventId) return null;
   const event = eventId === turn.event.id ? turn.event : await repo.getEvent(eventId);
-  if (!event || event.link_id !== turn.link.id || !event.media_id || !event.transcript) return null;
+  if (!event || event.link_id !== turn.link.id || !event.media_id || typeof event.transcript?.text !== 'string') return null;
   const transcript = event.transcript as unknown as StoredTranscript;
   return {
     eventId: event.id, text: transcript.text, issues: transcript.issues ?? [], sha256: event.media_sha256 ?? null,
@@ -652,7 +825,7 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
       return;
     case 'choice': {
       const options: StoredOption[] = outcome.options.map((o) => ({ label: o.label, frame: o.frame }));
-      const proposal = await repo.insertProposal({
+      const proposal = await insertProposal(turn, {
         organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'choice',
         actionId: FRAME_ACTION[outcome.options[0].frame.kind], payload: { draft: null, frame: null, notes: outcome.notes } satisfies StoredPayload,
         summary: outcome.question, pending: { field: 'choice', options } satisfies StoredPending, sourceEventId, expiresAt: expiry(turn),
@@ -670,7 +843,7 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
 
 async function askFrame(turn: Turn, built: Extract<Built, { type: 'ask' }>, sourceEventId: string | null): Promise<void> {
   const pending: StoredPending = { field: built.pending.field, frame: built.pending.frame, index: built.pending.index, options: built.pending.options };
-  const proposal = await repo.insertProposal({
+  const proposal = await insertProposal(turn, {
     organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'question',
     actionId: FRAME_ACTION[built.pending.frame.kind], payload: { draft: null, frame: built.pending.frame, notes: built.notes } satisfies StoredPayload,
     summary: built.question, pending, sourceEventId, expiresAt: expiry(turn),
@@ -713,7 +886,7 @@ async function showPrepared(
     case 'choose': {
       await retire();
       const options: StoredOption[] = result.options.map((o) => ({ label: o.label, draft: { actionId: o.actionId ?? draft.actionId, payload: o.payload } }));
-      const proposal = await repo.insertProposal({
+      const proposal = await insertProposal(turn, {
         ...base, kind: 'choice', actionId: draft.actionId, payload: { draft, frame, notes } satisfies StoredPayload,
         summary: result.question, pending: { field: 'choice', options } satisfies StoredPending,
       });
@@ -723,7 +896,7 @@ async function showPrepared(
     case 'ask': {
       await retire();
       const options: StoredOption[] | undefined = result.options?.map((o) => ({ label: o.label, value: o.value }));
-      const proposal = await repo.insertProposal({
+      const proposal = await insertProposal(turn, {
         ...base, kind: 'question', actionId: draft.actionId, payload: { draft, frame, notes } satisfies StoredPayload,
         summary: result.question, pending: { field: `payload.${result.field}`, index: result.index, options, draft } satisfies StoredPending,
       });
@@ -737,9 +910,9 @@ async function showPrepared(
       const summary = summaryText(result.title, result.lines);
       const proposal = replace
         ? await repo.transitionProposal(replace.id, { status: replace.status, revision: replace.revision }, {
-            status: 'open', revision: replace.revision + 1, payload: stored, summary, pending: null, fingerprint: prepared.fingerprint, expires_at: expiry(turn),
+            status: 'open', revision: replace.revision + 1, payload: keepOrigin(replace, stored), summary, pending: null, fingerprint: prepared.fingerprint, expires_at: expiry(turn),
           })
-        : await repo.insertProposal({ ...base, kind: 'write', actionId: draft.actionId, payload: stored, summary, fingerprint: prepared.fingerprint, requestKey });
+        : await insertProposal(turn, { ...base, kind: 'write', actionId: draft.actionId, payload: stored, summary, fingerprint: prepared.fingerprint, requestKey });
       if (!proposal) { turn.out.push(text('Questa proposta è cambiata nel frattempo: riscrivimi la richiesta.')); return; }
       if (preface) turn.out.push(text(preface));
       turn.out.push(proposalMessage({
@@ -1083,7 +1256,7 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
     // Nessuna scrittura parte da qui.
     const options: StoredOption[] = [{ label: 'Usa ciò che leggo', value: 'use' }, { label: 'Rimando la foto', value: 'resend' }];
     const summary = 'La foto potrebbe essere tagliata: tocca «Usa ciò che leggo» oppure «Rimando la foto».';
-    const proposal = await repo.insertProposal({
+    const proposal = await insertProposal(turn, {
       organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'question', actionId: 'media.context',
       payload: { draft: null, frame: null, notes: [] } satisfies StoredPayload, summary,
       pending: { field: 'cut', options, ...(said ? { caption: said.slice(0, 500) } : {}) } satisfies StoredPending, sourceEventId: eventId, expiresAt: expiry(turn),
@@ -1156,7 +1329,7 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
       }
       const options: StoredOption[] = [{ label: 'Apri ricevimento', draft: receipt }];
       const question = [...summary, 'Posso aprire il ricevimento con questa foto allegata (cosa è arrivato me lo dici tu). Per archiviarlo con le righe usa il sito, in Magazzino › Documenti.'].join('\n');
-      const proposal = await repo.insertProposal({
+      const proposal = await insertProposal(turn, {
         organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'choice', actionId: 'receipts.open_from_document',
         payload: { draft: null, frame: null, notes } satisfies StoredPayload, summary: question,
         pending: { field: 'choice', options } satisfies StoredPending, sourceEventId: eventId, expiresAt: expiry(turn),
@@ -1172,7 +1345,7 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
     const question = [...summary, isDdt
       ? 'Cosa vuoi fare? Puoi anche scrivermi «apri ricevimento» o «aggiungi i prodotti».'
       : 'Cosa vuoi fare?'].join('\n');
-    const proposal = await repo.insertProposal({
+    const proposal = await insertProposal(turn, {
       organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'choice', actionId: 'documents.archive_source',
       payload: { draft: null, frame: null, notes } satisfies StoredPayload, summary: question,
       pending: { field: 'choice', options } satisfies StoredPending, sourceEventId: eventId, expiresAt: expiry(turn),
@@ -1204,7 +1377,7 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
         { label: `${bareNumber} dal messaggio`, value: sheet.replace(onSheet[0], bareNumber) },
       ];
       const question = `Sul foglio leggo «${sheet.slice(0, 120)}», nel messaggio hai scritto ${bareNumber}. Quale quantità uso?`;
-      const proposal = await repo.insertProposal({
+      const proposal = await insertProposal(turn, {
         organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'question', actionId: 'production.plan_set',
         payload: { draft: null, frame: null, notes } satisfies StoredPayload, summary: question,
         pending: { field: 'conflict', options } satisfies StoredPending, sourceEventId: eventId, expiresAt: expiry(turn),
@@ -1225,7 +1398,7 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
       ? `Con «${said.slice(0, 80)}» non riconosco ancora un'operazione su questo foglio. ${hint}`
       : `Non riconosco un'operazione da fare. ${hint}`;
     // La risposta successiva vale come didascalia di QUESTA foto: non serve rimandarla.
-    await repo.insertProposal({
+    await insertProposal(turn, {
       organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'question', actionId: 'media.context',
       payload: { draft: null, frame: null, notes: [] } satisfies StoredPayload, summary: hint,
       pending: { field: 'sheet' } satisfies StoredPending, sourceEventId: eventId, expiresAt: expiry(turn),

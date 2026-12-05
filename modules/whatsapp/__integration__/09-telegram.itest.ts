@@ -10,6 +10,7 @@ import * as goodsReceipts from '@/modules/goods-receipts/service';
 import * as inventory from '@/modules/inventory/service';
 import * as ordering from '@/modules/ordering/service';
 import { startLink } from '../link';
+import { acquiredNotice } from '../render';
 import { confirmFromSite, listMyProposals } from '../site';
 import type { TelegramBenchConfig } from '../telegram';
 import { BENCH_START, BENCH_UNLINKED, handleTelegramUpdate } from '../telegram-updates';
@@ -205,7 +206,9 @@ describe('la stessa frase dettata e fotografata', () => {
     await tg.tap(verb(typed, 'cancel'));
     const spoken = await tg.voice({ text: PHRASE });
     expect(w.chat.mimoCalls).toBe(calls + 1);
-    expect(spoken[0].text).toBe(`Ho sentito: «${PHRASE}»`);
+    // Il riscontro dell'acquisizione (ADR 017) arriva prima della lettura; poi la risposta vera.
+    expect(spoken[0].text).toBe(acquiredNotice('audio'));
+    expect(spoken[1].text).toBe(`Ho sentito: «${PHRASE}»`);
     expect(spoken[spoken.length - 1].text).toBe(typed[typed.length - 1].text);
     expect(lastButtons(spoken).map((b) => b.text)).toEqual(lastButtons(typed).map((b) => b.text));
     await tg.tap(verb(spoken, 'confirm'));

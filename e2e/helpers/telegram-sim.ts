@@ -164,11 +164,15 @@ export class TelegramSim {
     });
   }
 
-  /** Vocali e foto si elaborano dopo la risposta al webhook: si attende il primo messaggio del bot e che la coda si fermi. */
+  /**
+   * Vocali e foto si elaborano dopo la risposta al webhook (ADR 017): prima arriva il riscontro («Ho ricevuto…»),
+   * poi la risposta vera. Si attende la prima risposta che non sia il riscontro e che la coda si fermi.
+   */
   private async slow(request: APIRequestContext, update: Record<string, unknown>): Promise<Sent[]> {
     const from = this.sent.length;
     expect((await this.post(request, update)).status()).toBe(200);
-    await expect.poll(() => this.sent.length, { timeout: 30_000 }).toBeGreaterThan(from);
+    const isAck = (m: Sent) => /^Ho ricevuto (?:la foto|il vocale|il documento) e /u.test(m.text);
+    await expect.poll(() => this.sent.slice(from).filter((m) => !isAck(m)).length, { timeout: 30_000 }).toBeGreaterThan(0);
     let seen = -1;
     await expect.poll(() => { const stable = this.sent.length === seen; seen = this.sent.length; return stable; }, { timeout: 15_000, intervals: [700] }).toBe(true);
     return this.sent.slice(from);

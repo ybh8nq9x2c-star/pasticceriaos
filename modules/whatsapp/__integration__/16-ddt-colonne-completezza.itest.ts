@@ -9,6 +9,7 @@ import { setItemLink } from '@/modules/goods-receipts/document-receiving';
 import * as goodsReceipts from '@/modules/goods-receipts/service';
 import * as ordering from '@/modules/ordering/service';
 import { COLUMNS_ISSUES, COLUMNS_ROWS, COLUMNS_ROWS_EXPLICIT, PROVIDER_ISSUES, ddtColumns, misread, type FixtureIssue } from '../__tests__/ddt-columns.fixture';
+import { acquiredNotice } from '../render';
 import type { TelegramBenchConfig } from '../telegram';
 import { handleTelegramUpdate } from '../telegram-updates';
 import { body, buttonsOf, count, createWorld, linkTelegramChat, png, titleId, verbId, type MimoScript, type World } from './world';
@@ -534,8 +535,11 @@ describe('Telegram e WhatsApp simulato: stessa proposta e stessi controlli per l
   const unmarked = (t: string) => t.split('\n').map((l) => l.replace(/^\*(.+)\*$/u, '$1').replace(/^_(.+)_$/u, '$1')).join('\n');
   // Un riepilogo oltre i 1000 caratteri viene consegnato come testo + «titolo / Confermi?» con i pulsanti: il banco
   // Telegram lo fa qui, WhatsApp nel trasporto reale (che il collaudo sostituisce). Si confronta il contenuto.
+  // Telegram acquisisce la foto e manda subito il riscontro (ADR 017), che WhatsApp simulato non ha: è il primo
+  // messaggio di ogni foto, si verifica qui ed è tolto dal confronto, che riguarda la risposta del motore.
+  const answer = (tg: Sent[]) => (tg[0]?.text === acquiredNotice('image') ? tg.slice(1) : tg);
   const same = (tg: Sent[], wa: { body: string }[]) =>
-    expect(tg.filter((m, i) => !(i > 0 && m.buttons.length > 0 && /\nConfermi\?$/u.test(m.text))).map((m) => m.text)).toEqual(wa.map((m) => unmarked(m.body)));
+    expect(answer(tg).filter((m, i) => !(i > 0 && m.buttons.length > 0 && /\nConfermi\?$/u.test(m.text))).map((m) => m.text)).toEqual(wa.map((m) => unmarked(m.body)));
   const titles = (messages: Sent[]) => messages.flatMap((m) => m.buttons.map((b) => b.text));
 
   beforeAll(async () => {

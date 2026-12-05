@@ -19,7 +19,7 @@ import * as pdfText from '@/modules/goods-receipts/pdf-text';
 import { revokeLink, startLink } from '../link';
 import { notMemberNotice } from '../render';
 import * as repo from '../repository';
-import { PRODUCTION_START } from '../telegram-updates';
+import { PRODUCTION_START, drainTelegramBackground } from '../telegram-updates';
 import { addMember, count, createWorld, pdf, stockOf, type Member, type World } from './world';
 
 // ── Finto Telegram locale ─────────────────────────────────────────────────────
@@ -82,11 +82,13 @@ const tapUpdate = (chat: number, data: string) => ({
   update_id: ++updateId, callback_query: { id: `cb-${updateId}`, from: { id: chat }, message: { chat: { id: chat, type: 'private' } }, data },
 });
 
+/** POST vero; poi aspetta il lavoro partito dopo la risposta (lettura dei media, recupero) e raccoglie le risposte. */
 async function post(update: unknown, secret: string | null = SECRET): Promise<{ status: number; replies: Sent[] }> {
   const from = sent.length;
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (secret !== null) headers['x-telegram-bot-api-secret-token'] = secret;
   const response = await POST(new Request('http://localhost/api/webhooks/telegram', { method: 'POST', headers, body: JSON.stringify(update) }));
+  await drainTelegramBackground();
   return { status: response.status, replies: sent.slice(from) };
 }
 const textOf = (replies: Sent[]) => replies.map((r) => r.text).join('\n---\n');
@@ -284,6 +286,8 @@ describe('lettura, scrittura con conferma e riconsegne senza doppi effetti', () 
     const documentsBefore = await count(a, 'commercial_documents');
     const out = await post(message(ownerChat, { document: { file_id: fileId, file_name: 'ddt.pdf', mime_type: 'application/pdf', file_size: 900 }, caption: 'archivia' }));
     expect(out.status).toBe(200);
+    // Acquisito: prima il riscontro (leggere non registra nulla), poi il riepilogo letto dopo la risposta HTTP.
+    expect(out.replies[0].text).toMatch(/^Ho ricevuto il documento e lo sto leggendo[\s\S]*non registra nulla/u);
     expect(textOf(out.replies)).toMatch(/DDT-2026-0919/);
     expect(out.replies.flatMap((r) => r.buttons)[0]?.text).toBe('Archivia DDT');
     expect(await count(a, 'commercial_documents')).toBe(documentsBefore);
