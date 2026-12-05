@@ -205,27 +205,28 @@ export async function listInventoryStockFull(
 
 export async function listOpenOrders(orgId: string): Promise<OpenOrder[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('v_open_orders')
-    .select('*')
-    .eq('organization_id', orgId)
-    .order('order_date', { ascending: false });
-
-  if (error) throw mapSupabaseError(error);
-
   // UX-08: la vista non espone l'esito dell'invio; lo leggiamo da purchase_orders
   // (RLS org) per non contare tra "in attesa di consegna" un ordine mai recapitato.
-  const sentIds = (data ?? []).filter((r) => r.status === 'sent').map((r) => r.order_id as string);
-  const outcomes = new Map<string, string | null>();
-  if (sentIds.length > 0) {
-    const { data: po, error: poErr } = await supabase
+  // Le due letture partono insieme e la seconda filtra per stato, non per un elenco di id:
+  // prima aspettava la vista (un giro di rete in più) e con ~200 ordini inviati l'URL
+  // `id=in.(…)` superava il limite del gateway (414) e la fonte «ordini» risultava assente.
+  const [view, sent] = await Promise.all([
+    supabase
+      .from('v_open_orders')
+      .select('*')
+      .eq('organization_id', orgId)
+      .order('order_date', { ascending: false }),
+    supabase
       .from('purchase_orders')
       .select('id, dispatch_outcome')
       .eq('organization_id', orgId)
-      .in('id', sentIds);
-    if (poErr) throw mapSupabaseError(poErr);
-    for (const row of po ?? []) outcomes.set(row.id, row.dispatch_outcome ?? null);
-  }
+      .eq('status', 'sent'),
+  ]);
+  if (view.error) throw mapSupabaseError(view.error);
+  if (sent.error) throw mapSupabaseError(sent.error);
+  const data = view.data;
+  const outcomes = new Map<string, string | null>();
+  for (const row of sent.data ?? []) outcomes.set(row.id, row.dispatch_outcome ?? null);
 
   return (data ?? []).map((r) => ({
     orderId:        r.order_id,
