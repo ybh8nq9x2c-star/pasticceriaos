@@ -31,9 +31,10 @@
 // Uscita: $PERF_OUT/<etichetta>.jsonl (un campione per riga, scritto subito) e <etichetta>.meta.jsonl
 // (condizioni, note sul dataset, fallimenti); sintesi con nav-report.mjs.
 // =============================================================================
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { test, type Browser, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
 
 const LABEL = process.env.PERF_LABEL ?? 'nav';
 const OUT = process.env.PERF_OUT ?? path.resolve(__dirname, '..', 'artifacts', 'perf');
@@ -393,6 +394,36 @@ test('F · clic rapidi fra destinazioni diverse', async ({ browser }) => {
       failures.push(`F-rapidi#${i}: dopo i clic rapidi la pagina è finita su ${where}`);
       throw new Error(`clic rapidi: finito su ${where}`);
     }
+  }
+  await c.ctx.close();
+});
+
+// G — navigazione dopo una modifica (solo dopo le serie: scrive). Rettifica per conteggio di un ingrediente
+// sintetico del volume M, poi clic dal menu verso Magazzino: tempo fino a «utilizzabile» e controllo che il
+// saldo nuovo si veda (nessun dato vecchio dopo la scrittura). Solo stack locale nav (PERF_DB_CONTAINER).
+test('G · navigazione dopo una modifica', async ({ browser }) => {
+  test.skip(!want('G') || ONLY.length === 0, 'solo su richiesta esplicita (PERF_ONLY=G): scrive nel dataset');
+  const container = process.env.PERF_DB_CONTAINER ?? '';
+  test.skip(!container.startsWith('supabase_db_bakeryos-nav'), 'solo sullo stack locale nav');
+  const name = 'PERF M Ingrediente 00007';
+  const id = execFileSync('docker', ['exec', container, 'psql', '-U', 'postgres', '-At', '-c',
+    `select id from ingredient_products where name = '${name}' limit 1`], { encoding: 'utf8' }).trim();
+  expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  const c = await open(browser);
+  for (let i = 0; i < RUNS; i++) {
+    const n = 300 + i + (DEVICE === 'mobile' ? 100 : 0);
+    await c.page.goto(`/ingredients/${id}#rettifica`);
+    await c.page.locator('#rettifica').getByRole('button', { name: 'Conteggio', exact: true }).click();
+    await c.page.getByLabel('Conteggio reale').fill(String(n));
+    await c.page.locator('#rettifica').getByRole('button', { name: 'Allinea', exact: true }).click();
+    await c.page.getByRole('button', { name: 'Allinea stock' }).click();
+    await expect(c.page.getByRole('status').filter({ hasText: /aggiornat|allineat|registrat/i }).first()).toBeVisible({ timeout: 30_000 });
+    const link = await menuLink(c.page, 'magazzino');
+    await step(c, 'G-dopo-modifica', 'rettifica→magazzino (menu)', i, () => link.click(), TARGETS.magazzino);
+    // Il saldo appena scritto deve comparire (ricerca, non cronometrata).
+    await c.page.locator('#stock-search-q').fill(name);
+    await c.page.locator('#stock-search-q').press('Enter');
+    await expect(c.page.locator('main')).toContainText(String(n), { timeout: 30_000 });
   }
   await c.ctx.close();
 });
