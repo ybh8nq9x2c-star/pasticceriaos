@@ -137,10 +137,16 @@ async function open(browser: Browser): Promise<{ ctx: BrowserContext; page: Page
         for (const m of list) {
           // Solo ciò che si vede: un nodo aggiunto visibile, un testo visibile, un attributo di un elemento visibile.
           const seen = m.type === 'childList'
-            ? Array.from(m.addedNodes).some(visible) || (m.removedNodes.length > 0 && visible(m.target))
+            // Rimozioni: solo dentro un contenitore visibile della pagina. Quelle direttamente sotto body/html
+            // (portali, nodi tecnici) non sono un riscontro: contate così davano un falso ~18 ms su ogni clic.
+            ? Array.from(m.addedNodes).some(visible) ||
+              (m.removedNodes.length > 0 && m.target !== document.body && m.target !== document.documentElement && visible(m.target))
             : visible(m.target);
           if (!seen) continue;
           w.__mutAt = Date.now();
+          // Diagnostica (PERF_DEBUG_MUT): quale cambiamento ha contato come riscontro.
+          const el = (m.target.nodeType === 1 ? m.target : m.target.parentElement) as Element | null;
+          (w as unknown as { __mutWhat?: string }).__mutWhat = `${m.type}${m.attributeName ? ':' + m.attributeName : ''} su ${el?.tagName.toLowerCase()}${el?.id ? '#' + el.id : ''}.${String(el?.getAttribute('class') ?? '').slice(0, 60)} +${Array.from(m.addedNodes).map((n) => (n as Element).tagName ?? '#text').join(',')}`;
           return;
         }
       }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-current', 'aria-busy', 'data-pending', 'class', 'hidden', 'open'] });
@@ -233,8 +239,9 @@ async function step(c: Ctx, journey: string, stepName: string, run: number, act:
     const info = await page.evaluate(() => {
       const w = window as unknown as { __mutAt?: number };
       const fcp = performance.getEntriesByName('first-contentful-paint')[0];
-      return { origin: performance.timeOrigin, mutAt: w.__mutAt ?? null, fcpAt: fcp ? performance.timeOrigin + fcp.startTime : null };
+      return { origin: performance.timeOrigin, mutAt: w.__mutAt ?? null, fcpAt: fcp ? performance.timeOrigin + fcp.startTime : null, what: (w as { __mutWhat?: string }).__mutWhat ?? null };
     });
+    if (process.env.PERF_DEBUG_MUT) console.log(`[riscontro] ${journey}/${stepName}#${run}: ${info.what}`);
     const full = Math.abs(info.origin - docBefore) > 1;
     // Il gesto registrato nella pagina di partenza vale se la pagina è la stessa; per un documento nuovo
     // (goto, form GET, indietro su un documento) l'istante è quello preso in Node prima del gesto.
@@ -260,7 +267,8 @@ async function step(c: Ctx, journey: string, stepName: string, run: number, act:
 async function menuLink(page: Page, dest: Dest) {
   if (DEVICE === 'mobile') return page.locator(`nav[aria-label="Navigazione rapida"] a[href="${HREF[dest]}"]`);
   const side = page.locator('aside[aria-label="Navigazione principale"]');
-  const link = side.locator(`a[href="${HREF[dest]}"]`);
+  // Solo le voci dei menu (il logo in alto porta anch'esso a /dashboard); «Operativo» sta nel menu di servizio.
+  const link = side.locator(`nav a[href="${HREF[dest]}"]`);
   if (!(await link.isVisible())) {
     await side.locator('summary[aria-label="Operativo"]').click();
     // Una persona apre il gruppo e poi va sulla voce: il collegamento diventa visibile (e prefetchabile) prima del clic.
@@ -367,18 +375,21 @@ test('F · clic rapidi fra destinazioni diverse', async ({ browser }) => {
   const c = await open(browser);
   for (let i = 0; i < RUNS; i++) {
     await settleOn(c, 'oggi');
-    const p = await menuLink(c.page, 'produzione');
-    const b = await menuLink(c.page, 'banco');
-    const m = await menuLink(c.page, 'magazzino');
-    await step(c, 'F-rapidi', 'produzione+banco→magazzino (dal primo clic)', i, async () => {
-      await p.click(); await c.page.waitForTimeout(80);
+    // Mobile: le quattro voci sono sempre visibili. Desktop: «Operativo» si richiude quando la pagina attiva
+    // esce dal gruppo, quindi l'ultima voce è una sempre visibile (Banco), come farebbe una persona.
+    const [first, second, last]: Dest[] = DEVICE === 'mobile' ? ['produzione', 'banco', 'magazzino'] : ['produzione', 'magazzino', 'banco'];
+    const a = await menuLink(c.page, first);
+    const b = await menuLink(c.page, second);
+    const z = await menuLink(c.page, last);
+    await step(c, 'F-rapidi', `${first}+${second}→${last} (dal primo clic)`, i, async () => {
+      await a.click(); await c.page.waitForTimeout(80);
       await b.click(); await c.page.waitForTimeout(80);
-      await m.click();
-    }, TARGETS.magazzino);
+      await z.click();
+    }, TARGETS[last]);
     // Nessuna navigazione tardiva verso una destinazione abbandonata.
     await c.page.waitForTimeout(1500);
     const where = new URL(c.page.url()).pathname;
-    if (where !== '/inventory') {
+    if (where !== HREF[last]) {
       failures.push(`F-rapidi#${i}: dopo i clic rapidi la pagina è finita su ${where}`);
       throw new Error(`clic rapidi: finito su ${where}`);
     }
