@@ -37,6 +37,15 @@ export async function readAllPages<T>(
   }
 }
 
+/**
+ * Conteggio `count=exact` di una risposta già controllata per l'errore. Un conteggio assente non
+ * vale zero: è una fonte non disponibile (l'interfaccia non deve dire «nessuno»).
+ */
+export function exactCount(r: { count: number | null }, what = 'conteggio'): number {
+  if (typeof r.count !== 'number') throw new Error(`${what}: conteggio non disponibile`);
+  return r.count;
+}
+
 /** Confronto di ricerca senza accenti né maiuscole. */
 export const normalizeSearch = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 

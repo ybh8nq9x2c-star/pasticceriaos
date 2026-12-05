@@ -14,7 +14,7 @@ import type {
 } from './types';
 import type { CreateOrderInput, UpdateOrderInput, LineItemInput } from './schemas';
 import type { OpenOrderLine } from '@/lib/fact-state';
-import { readAllPages } from '@/lib/supabase/paging';
+import { exactCount, readAllPages } from '@/lib/supabase/paging';
 
 // ---------------------------------------------------------------------------
 // Purchase Orders
@@ -135,7 +135,7 @@ export async function listOrdersPage(orgId: string, f: OrderPageFilter): Promise
     Promise.all(groupKeys.map((k) => head().in('status', [...f.countGroups[k]]))),
   ]);
   for (const r of [all, ...segmentRes, ...groupRes]) if (r.error) throw mapSupabaseError(r.error);
-  const segmentTotals = segmentRes.map((r) => r.count ?? 0);
+  const segmentTotals = segmentRes.map((r) => exactCount(r, 'ordini'));
   const total = segmentTotals.reduce((a, b) => a + b, 0);
   const page = Math.min(f.page, Math.max(1, Math.ceil(total / f.pageSize)));
   const [from, to] = rangeOf(page);
@@ -151,8 +151,8 @@ export async function listOrdersPage(orgId: string, f: OrderPageFilter): Promise
     return r.data ?? [];
   }));
 
-  const counts: { all: number } & Record<string, number> = { all: all.count ?? 0 };
-  groupKeys.forEach((k, i) => { counts[k] = groupRes[i].count ?? 0; });
+  const counts: { all: number } & Record<string, number> = { all: exactCount(all, 'ordini') };
+  groupKeys.forEach((k, i) => { counts[k] = exactCount(groupRes[i], 'ordini'); });
   return { items: parts.flat().map(toListItem), total, segmentTotals, page, counts };
 }
 

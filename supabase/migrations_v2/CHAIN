@@ -103,3 +103,5 @@
 095_team_access_channel_links.sql
 096_archive_stale_draft_receipts.sql
 !exclude 096_archive_stale_draft_receipts_down.sql   # rollback 096: mai in avanti (l'app ricade sul percorso precedente)
+097_reporting_overview.sql
+!exclude 097_reporting_overview_down.sql   # rollback 097: mai in avanti (l'app ricade sulle letture complete a pagine)

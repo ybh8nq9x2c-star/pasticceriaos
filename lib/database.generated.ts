@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 096_archive_stale_draft_receipts.sql
+// Ultima migration della catena al momento della generazione: 097_reporting_overview.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -2314,6 +2314,12 @@ isOneToOne: false
                            },
 "relink_sale_lines":
 { Args: { "p_lines": Json,"p_sale_id": string }; Returns: number
+                           },
+"reporting_orders_overview":
+{ Args: { "p_organization_id": string }; Returns: Json
+                           },
+"reporting_stock_overview":
+{ Args: { "p_organization_id": string }; Returns: Json
                            },
 "request_channel":
 { Args: Record<PropertyKey, never>; Returns: string

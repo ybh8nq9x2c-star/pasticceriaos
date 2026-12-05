@@ -6,10 +6,15 @@
 // =============================================================================
 
 import { createClient } from '@/lib/supabase/server';
+import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 import { mapSupabaseError } from '@/lib/errors';
-import { readAllPages } from '@/lib/supabase/paging';
+import { exactCount, readAllPages } from '@/lib/supabase/paging';
 import { STOCK_EXCEPTION_FILTER, STOCK_RECORDED_FILTER, STOCK_SHOWN_FILTER } from '@/lib/inventory-row-filters';
 import { toFinishedGoodTheoretical, type FinishedGoodViewRow } from './finished-goods';
+import {
+  ordersOverviewFromRows, parseOrdersOverview, parseStockOverview, stockOverviewFromRows,
+  type OrdersOverview, type StockOverview,
+} from './overview';
 import type {
   IngredientRequirement,
   InventoryStockFull,
@@ -251,16 +256,20 @@ export async function getInventoryStockOverview(
   let rows = first;
   let recordedPage = page;
   if (page > 1 && (first.error?.code === 'PGRST103' || (!first.error && (first.data ?? []).length === 0))) {
-    const total = first.count ?? (await recordedActive().range(0, 0)).count ?? 0;
+    const total = typeof first.count === 'number' ? first.count : await (async () => {
+      const r = await recordedActive().range(0, 0);
+      if (r.error) throw mapSupabaseError(r.error);
+      return exactCount(r, 'scorte registrate');
+    })();
     recordedPage = Math.max(1, Math.ceil(total / pageSize));
     rows = await sorted(recordedActive()).range(...rangeOf(recordedPage));
   }
   if (rows.error) throw mapSupabaseError(rows.error);
   return {
-    shownTotal: shown.count ?? 0,
+    shownTotal: exactCount(shown, 'scorte mostrate'),
     exceptions: exceptions.data.map(toStockFull),
     recorded: (rows.data ?? []).map(toStockFull),
-    recordedTotal: rows.count ?? 0,
+    recordedTotal: exactCount(rows, 'scorte registrate'),
     recordedPage,
     inactive: inactive.data.map(toStockFull),
   };
@@ -270,42 +279,107 @@ export async function getInventoryStockOverview(
 // Open Orders
 // ---------------------------------------------------------------------------
 
-export async function listOpenOrders(orgId: string): Promise<OpenOrder[]> {
+/**
+ * Ordini aperti (v_open_orders) con l'esito dell'invio. Senza `limit`: TUTTI, letti a pagine con
+ * ordinamento stabile (data desc, poi id) fino all'ultima — home e dettaglio della giornata li
+ * usano come insieme completo. Con `limit`: solo i più recenti (Analytics, «ordini aperti recenti»).
+ */
+export async function listOpenOrders(orgId: string, opts: { limit?: number } = {}): Promise<OpenOrder[]> {
   const supabase = await createClient();
-  // UX-08: la vista non espone l'esito dell'invio; lo leggiamo da purchase_orders
-  // (RLS org) per non contare tra "in attesa di consegna" un ordine mai recapitato.
-  // Le due letture partono insieme e la seconda filtra per stato, non per un elenco di id:
-  // prima aspettava la vista (un giro di rete in più) e con ~200 ordini inviati l'URL
-  // `id=in.(…)` superava il limite del gateway (414) e la fonte «ordini» risultava assente.
-  const [view, sent] = await Promise.all([
-    supabase
-      .from('v_open_orders')
-      .select('*')
-      .eq('organization_id', orgId)
-      .order('order_date', { ascending: false }),
-    supabase
-      .from('purchase_orders')
-      .select('id, dispatch_outcome')
-      .eq('organization_id', orgId)
-      .eq('status', 'sent'),
-  ]);
-  if (view.error) throw mapSupabaseError(view.error);
-  if (sent.error) throw mapSupabaseError(sent.error);
-  const data = view.data;
+  const viewPage = (from: number, to: number) => supabase
+    .from('v_open_orders')
+    .select('*')
+    .eq('organization_id', orgId)
+    .order('order_date', { ascending: false })
+    .order('order_id', { ascending: false })
+    .range(from, to);
+  // UX-08: la vista non espone l'esito dell'invio; lo leggiamo da purchase_orders (RLS org) per non
+  // contare tra "in attesa di consegna" un ordine mai recapitato. Le letture complete partono
+  // insieme e filtrano per stato, non per un elenco di id (con ~200 ordini inviati l'URL
+  // `id=in.(…)` superava il limite del gateway: 414). Entrambe a pagine: oltre 1000 righe
+  // PostgREST tronca in silenzio.
+  let rows: Record<string, unknown>[];
   const outcomes = new Map<string, string | null>();
-  for (const row of sent.data ?? []) outcomes.set(row.id, row.dispatch_outcome ?? null);
+  if (opts.limit !== undefined) {
+    const view = await viewPage(0, Math.max(0, opts.limit - 1));
+    if (view.error) throw mapSupabaseError(view.error);
+    rows = (view.data ?? []) as Record<string, unknown>[];
+    const sentIds = rows.filter((r) => r.status === 'sent').map((r) => r.order_id as string);
+    if (sentIds.length > 0) {
+      // Pochi id (al massimo `limit`): elenco corto, sotto il limite dell'URL.
+      const sent = await supabase.from('purchase_orders').select('id, dispatch_outcome').eq('organization_id', orgId).in('id', sentIds);
+      if (sent.error) throw mapSupabaseError(sent.error);
+      for (const row of sent.data ?? []) outcomes.set(row.id, row.dispatch_outcome ?? null);
+    }
+  } else {
+    const [view, sent] = await Promise.all([
+      readAllPages<Record<string, unknown>>((from, to) => viewPage(from, to)),
+      readAllPages<{ id: string; dispatch_outcome: string | null }>((from, to) => supabase
+        .from('purchase_orders')
+        .select('id, dispatch_outcome')
+        .eq('organization_id', orgId)
+        .eq('status', 'sent')
+        .order('id')
+        .range(from, to)),
+    ]);
+    if (view.error) throw mapSupabaseError(view.error);
+    if (sent.error) throw mapSupabaseError(sent.error);
+    rows = view.data;
+    for (const row of sent.data) outcomes.set(row.id, row.dispatch_outcome ?? null);
+  }
 
-  return (data ?? []).map((r) => ({
-    orderId:        r.order_id,
-    supplierName:   r.supplier_name,
-    status:         r.status,
-    orderDate:      r.order_date,
-    expectedDate:   r.expected_date ?? null,
-    sentAt:         r.sent_at ?? null,
+  return rows.map((r) => ({
+    orderId:        r.order_id as string,
+    supplierName:   r.supplier_name as string,
+    status:         r.status as string,
+    orderDate:      r.order_date as string,
+    expectedDate:   (r.expected_date as string | null) ?? null,
+    sentAt:         (r.sent_at as string | null) ?? null,
     lineItemsCount: num(r.line_items_count),
     totalAmount:    numOrNull(r.total_amount),
     dispatchOutcome: outcomes.get(r.order_id as string) ?? null,
   }));
+}
+
+/** Livelli di avviso di v_low_stock_alerts, tutti (percorso di riserva del riepilogo). */
+async function listLowStockAlertLevels(orgId: string): Promise<string[]> {
+  const supabase = await createClient();
+  const r = await readAllPages<{ alert_level: string | null }>((from, to) => supabase
+    .from('v_low_stock_alerts')
+    .select('alert_level, ingredient_product_id')
+    .eq('organization_id', orgId)
+    .order('ingredient_product_id')
+    .range(from, to));
+  if (r.error) throw mapSupabaseError(r.error);
+  return r.data.map((a) => a.alert_level ?? '');
+}
+
+/** Funzione della 097 assente (app rilasciata prima della migration): si ricade sulle letture complete. */
+const missingFunction = (e: { code?: string }) => e.code === 'PGRST202';
+
+/**
+ * Riepilogo delle scorte sull'intero insieme: totali, valore, stati, primi per valore, avvisi
+ * (Analytics, dettaglio della giornata, contatore del canale). Aggregati nel DB con
+ * reporting_stock_overview (097, SECURITY INVOKER: RLS di chi chiama). Senza la 097 (PGRST202)
+ * stessi aggregati dalle letture complete a pagine. Un errore di lettura è un errore: la fonte
+ * risulta non disponibile, mai zero.
+ */
+export async function getStockOverview(orgId: string): Promise<StockOverview> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('reporting_stock_overview', { p_organization_id: orgId });
+  if (!error) return parseStockOverview(data);
+  if (!missingFunction(error)) throw mapSupabaseError(error);
+  const [stock, alerts] = await Promise.all([listInventoryStockFull(orgId), listLowStockAlertLevels(orgId)]);
+  return stockOverviewFromRows(stock, alerts);
+}
+
+/** Riepilogo degli ordini aperti sull'intero insieme (reporting_orders_overview, 097), come sopra. */
+export async function getOrdersOverview(orgId: string): Promise<OrdersOverview> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('reporting_orders_overview', { p_organization_id: orgId });
+  if (!error) return parseOrdersOverview(data);
+  if (!missingFunction(error)) throw mapSupabaseError(error);
+  return ordersOverviewFromRows(await listOpenOrders(orgId));
 }
 
 // ---------------------------------------------------------------------------
@@ -319,17 +393,16 @@ export async function getDashboardSummary(
   const supabase = await createClient();
   const monthStart = today.slice(0, 8) + '01';
 
-  const [stockResult, openOrdersResult, plansResult, todayPlanResult, monthSpendResult] =
+  // Avvisi e ordini aperti: aggregati sull'intero insieme (prima: righe scaricate e contate qui,
+  // troncate a 1000 da PostgREST).
+  // Avvisi: due conteggi esatti su v_low_stock_alerts (tutti, esauriti); stessa fonte di prima, così
+  // il riepilogo non dipende anche da v_inventory_stock_full.
+  const alertsHead = () => supabase.from('v_low_stock_alerts').select('ingredient_product_id', { count: 'exact', head: true }).eq('organization_id', orgId);
+  const [alertsAll, alertsOut, ordersOverview, plansResult, todayPlanResult, monthSpendResult] =
     await Promise.all([
-      supabase
-        .from('v_low_stock_alerts')
-        .select('alert_level')
-        .eq('organization_id', orgId),
-
-      supabase
-        .from('v_open_orders')
-        .select('total_amount')
-        .eq('organization_id', orgId),
+      alertsHead(),
+      alertsHead().eq('alert_level', 'out_of_stock'),
+      getOrdersOverview(orgId),
 
       supabase
         .from('production_plans')
@@ -353,18 +426,14 @@ export async function getDashboardSummary(
         .maybeSingle(),
     ]);
 
-  if (stockResult.error)      throw mapSupabaseError(stockResult.error);
-  if (openOrdersResult.error) throw mapSupabaseError(openOrdersResult.error);
+  if (alertsAll.error)        throw mapSupabaseError(alertsAll.error);
+  if (alertsOut.error)        throw mapSupabaseError(alertsOut.error);
   if (plansResult.error)      throw mapSupabaseError(plansResult.error);
   if (todayPlanResult.error)  throw mapSupabaseError(todayPlanResult.error);
   if (monthSpendResult.error) throw mapSupabaseError(monthSpendResult.error);
 
-  const alerts = stockResult.data ?? [];
-  const openOrders = openOrdersResult.data ?? [];
-
-  const totalValue = openOrders.every((o) => o.total_amount !== null)
-    ? openOrders.reduce((sum, o) => sum + num(o.total_amount), 0)
-    : null;
+  // Totale solo se tutti gli importi sono noti (stessa regola di prima).
+  const totalValue = ordersOverview.orders.withoutTotal === 0 ? ordersOverview.orders.totalKnown : null;
 
   // Embed tipizzato: production_plan_items dichiara le FK verso plans e recipes
   // nei tipi, quindi nessun cast è necessario.
@@ -372,9 +441,9 @@ export async function getDashboardSummary(
   const todayItems = todayPlanData?.production_plan_items ?? [];
 
   return {
-    lowStockCount:        alerts.filter((a) => a.alert_level !== 'out_of_stock').length,
-    outOfStockCount:      alerts.filter((a) => a.alert_level === 'out_of_stock').length,
-    openOrdersCount:      openOrders.length,
+    lowStockCount:        exactCount(alertsAll, 'avvisi') - exactCount(alertsOut, 'avvisi'),
+    outOfStockCount:      exactCount(alertsOut, 'avvisi'),
+    openOrdersCount:      ordersOverview.orders.count,
     openOrdersTotalValue: totalValue,
     activePlansCount:     plansResult.count ?? 0,
     todayPlan: todayPlanData

@@ -9,6 +9,7 @@ import { requireOrgId } from '@/modules/identity/service';
 import { requireSupplierSession } from '@/modules/identity/workspace';
 import { todayISODate } from '@/lib/utils';
 import * as repo from './repository';
+import type { OrdersOverview, StockOverview } from './overview';
 import type {
   IngredientRequirement,
   InventoryStockFull,
@@ -63,9 +64,28 @@ export async function getInventoryStockOverview(page: number | string): Promise<
   return { ...(await repo.getInventoryStockOverview(orgId, { page: safe, pageSize })), pageSize };
 }
 
+/** TUTTI gli ordini aperti (letti a pagine). */
 export async function getOpenOrders(): Promise<OpenOrder[]> {
   const orgId = await requireOrgId();
   return repo.listOpenOrders(orgId);
+}
+
+/** Gli ordini aperti più recenti (data desc), al massimo `limit`. */
+export async function getRecentOpenOrders(limit: number): Promise<OpenOrder[]> {
+  const orgId = await requireOrgId();
+  return repo.listOpenOrders(orgId, { limit: Math.min(Math.max(1, Math.trunc(limit)), 50) });
+}
+
+/** Riepilogo delle scorte (totali, valore, stati, primi per valore, avvisi) sull'intero insieme, nel DB. */
+export async function getStockOverview(): Promise<StockOverview> {
+  const orgId = await requireOrgId();
+  return repo.getStockOverview(orgId);
+}
+
+/** Riepilogo degli ordini aperti (conteggi e importi) sull'intero insieme, nel DB. */
+export async function getOrdersOverview(): Promise<OrdersOverview> {
+  const orgId = await requireOrgId();
+  return repo.getOrdersOverview(orgId);
 }
 
 export async function getDashboardSummary(): Promise<DashboardSummary> {
