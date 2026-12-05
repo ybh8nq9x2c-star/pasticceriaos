@@ -1536,7 +1536,7 @@ non ha un vincolo di unicità. Due riepiloghi confermabili per lo stesso messagg
 richiederebbero due tap su due riepiloghi diversi, e alcune regole di dominio (stesso DDT, residuo dell'ordine) ne
 fermano una parte, non tutte. Ricavato dal codice, non riprodotto contro la produzione.
 
-### 34.4 Acquisizione persistente dei media — rilascio (ramo `feat/telegram-production`, NON distribuito)
+### 34.4 Acquisizione persistente dei media — rilascio (distribuito il 2026-12-05, deploy `0fc44153`: esito in §34.5)
 
 Disegno e limiti nell'addendum dell'ADR 017. In breve: vocali, foto e documenti di una chat collegata si salvano
 (evento con id del file, didascalia, nome) e il webhook risponde 200 subito; la lettura parte dopo la risposta con
@@ -1635,3 +1635,15 @@ tempo; in tutto un solo evento Telegram di chat collegate (la foto delle 10:13, 
 Alternativa con migration (decisione del titolare, non necessaria oggi): colonne dedicate per la presa e i tentativi
 al posto di `processed_at` e del jsonb, e un indice unico parziale sulle proposte aperte per (`link_id`,
 `payload->>'origin_event_id'`), così che le stesse garanzie le faccia rispettare anche il database.
+
+### 34.5 Rilascio dell'acquisizione (2026-12-05, eseguito su richiesta del titolare)
+
+| Momento (UTC) | Esito |
+|---|---|
+| prima del push | `main` remoto `da828e4`; query: 0 in lavorazione, 0 risposte non partite, 0 media acquisiti, 0 media del codice di prima (un evento in tutto); `getWebhookInfo`: pending 0, nessun `last_error_date`, `max_connections` 40 |
+| 12:06:40 | `git push origin feat/telegram-production:refs/heads/main`: `da828e4..ce72e58`, in avanti |
+| 12:06:41 → 12:08:17 | deploy `0fc44153` da BUILDING a SUCCESS; `9df42b4e` (codice `da828e4`) in rimozione: resta il punto di rollback (§34.4, punto 5) |
+| subito dopo | query: tutte le colonne a 0, quindi nessun media in lettura al momento del passaggio; `getWebhookInfo`: pending 0, nessun `last_error_date`, stesso URL e stessi `allowed_updates`; log di avvio: una riga `[telegram] recupero dei media acquisiti attivo`, `Ready in 1097ms`, nessun errore; `GET /login` 200 |
+
+Nessuna migration, nessuna variabile cambiata, webhook non toccato. Resta da osservare il primo media vero in
+produzione: 200 in circa due secondi nel log HTTP, riscontro in chat, poi il riepilogo (§34.4, punto 4).

@@ -83,7 +83,7 @@ database (claim `bakeryos_channel` nel JWT); nessuna modifica al regime POS né 
   codice sono in memoria (il limite vero dei tentativi è nel database, `whatsapp_link_attempts`). Con più repliche
   le istruzioni potrebbero ripetersi; nessuna regola di sicurezza dipende da questi contatori.
 
-## Addendum — acquisizione persistente dei media (2026-12-05, pomeriggio; non ancora distribuita)
+## Addendum — acquisizione persistente dei media (2026-12-05; distribuita alle 12:08 UTC, deploy `0fc44153`, runbook §34.5)
 
 **Fatto osservato.** La prima foto in produzione ha avuto il 200 dopo 51,5 s, di cui 40,5 s di lettura AI
 (runbook §34.2): il webhook attendeva l'intera lettura. Con download e OpenCode ai loro timeout (7 + 30 + 90 s)
