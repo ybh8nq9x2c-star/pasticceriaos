@@ -301,13 +301,28 @@ export async function listOpenOrders(orgId: string, opts: { limit?: number } = {
   let rows: Record<string, unknown>[];
   const outcomes = new Map<string, string | null>();
   if (opts.limit !== undefined) {
-    const view = await viewPage(0, Math.max(0, opts.limit - 1));
+    // Elenco corto (Analytics): la pagina della vista e gli esiti degli STESSI ordini insieme, non in
+    // sequenza (un giro di rete in meno). purchase_orders con gli stessi stati, lo stesso join interno
+    // sui fornitori e lo stesso ordinamento della vista dà gli stessi id; se non combaciano (scrittura
+    // nel mezzo) gli esiti si rileggono per id, al massimo `limit`.
+    const n = Math.max(0, opts.limit - 1);
+    const [view, same] = await Promise.all([
+      viewPage(0, n),
+      supabase.from('purchase_orders')
+        .select('id, dispatch_outcome, suppliers!inner(id)')
+        .eq('organization_id', orgId)
+        .in('status', ['draft', 'sent', 'confirmed', 'partial'])
+        .order('order_date', { ascending: false })
+        .order('id', { ascending: false })
+        .range(0, n),
+    ]);
     if (view.error) throw mapSupabaseError(view.error);
     rows = (view.data ?? []) as Record<string, unknown>[];
-    const sentIds = rows.filter((r) => r.status === 'sent').map((r) => r.order_id as string);
-    if (sentIds.length > 0) {
+    if (!same.error) for (const row of same.data ?? []) outcomes.set(row.id, row.dispatch_outcome ?? null);
+    const missing = rows.filter((r) => r.status === 'sent' && !outcomes.has(r.order_id as string)).map((r) => r.order_id as string);
+    if (missing.length > 0) {
       // Pochi id (al massimo `limit`): elenco corto, sotto il limite dell'URL.
-      const sent = await supabase.from('purchase_orders').select('id, dispatch_outcome').eq('organization_id', orgId).in('id', sentIds);
+      const sent = await supabase.from('purchase_orders').select('id, dispatch_outcome').eq('organization_id', orgId).in('id', missing);
       if (sent.error) throw mapSupabaseError(sent.error);
       for (const row of sent.data ?? []) outcomes.set(row.id, row.dispatch_outcome ?? null);
     }

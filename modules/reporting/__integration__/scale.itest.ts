@@ -51,6 +51,10 @@ describe('riepilogo degli ordini e ordini recenti oltre 1000 (RPC della 097)', (
     expect(recent[0]).toMatchObject({ status: 'sent', dispatchOutcome: 'failed' });
     const dates = recent.map((o) => o.orderDate);
     expect(dates).toEqual([...dates].sort().reverse());
+    // Esiti letti in parallelo; se quella lettura fallisce si rileggono per id: mai un esito perso.
+    const parallelFails = await signIn(b.owner, failingFetch((u) => u.pathname === '/rest/v1/purchase_orders' && (u.searchParams.get('select') ?? '').includes('suppliers!inner')));
+    const again = await as(parallelFails, () => reporting.getRecentOpenOrders(5));
+    expect(again.map((o) => [o.orderId, o.dispatchOutcome])).toEqual(recent.map((o) => [o.orderId, o.dispatchOutcome]));
   });
 });
 
