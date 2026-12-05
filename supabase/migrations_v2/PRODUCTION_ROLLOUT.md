@@ -1647,20 +1647,42 @@ al posto di `processed_at` e del jsonb, e un indice unico parziale sulle propost
 
 Nessuna migration, nessuna variabile cambiata, webhook non toccato.
 
-Primo media vero dopo il rilascio (una foto del titolare; solo metadati, nessun contenuto aperto):
+Primo media vero dopo il rilascio: una foto del titolare alle 12:10 UTC, servita dal deploy `0fc44153`, costruito
+dal commit `ce72e58` (il codice è quello di `965a70c`; i commit successivi sono solo documenti). Solo metadati,
+nessun contenuto aperto. Tre misure distinte:
 
-| Istante (UTC) | Evento | Fonte |
-|---|---|---|
-| ≈12:10:35,15 | inizio della richiesta | dedotto: fine − 960 ms |
-| 12:10:35,985 | evento acquisito (+0,84 s), con `transcript.acquired` | `whatsapp_events.created_at` |
-| 12:10:36,105 | **200 in 960 ms** (alle 10:13, con il codice di prima, 51.516 ms) | log HTTP di Railway |
-| ≈12:10:42,11 | inizio della lettura AI | dedotto: fine − 52.900 ms |
-| 12:11:35,011 | fine della lettura: `mimo-v2.6-flash`, 1422/2323 token, `parziale` | `whatsapp_ai_calls` |
-| 12:11:36,311 | proposta: scelta `documents.archive_source`, aperta, con `origin_event_id` | `whatsapp_proposals` |
-| 12:11:36,815 | evento `done`, risposta consegnata (`reply_sent`) | `processed_at` |
+1. **Acquisizione e risposta HTTP**: 200 in **960 ms** (`totalDuration` del log HTTP di Railway, che registra la
+   fine della richiesta alle 12:10:36,105); evento salvato alle 12:10:35,985 con `transcript.acquired`. L'inizio
+   della richiesta (≈12:10:35,15) è dedotto: fine − 960 ms.
+2. **Lettura AI**: 52.900 ms (`whatsapp_ai_calls.latency_ms`: `mimo-v2.6-flash`, immagine, 1422/2323 token, esito
+   `parziale`), conclusa alle 12:11:35,011; inizio dedotto ≈12:10:42,11. I ≈6 s fra la risposta HTTP e l'inizio
+   della lettura (presa in carico, riscontro, `getFile`, download) non sono misurati passo per passo.
+3. **Risposta finale all'utente**: proposta creata alle 12:11:36,311 (scelta `documents.archive_source`, aperta,
+   con `origin_event_id`); evento `done` alle 12:11:36,815 con `reply_sent = true`, cioè Telegram ha accettato
+   l'invio (non che il messaggio sia stato letto): ≈61,7 s dall'inizio della richiesta.
 
-Con il codice di prima questo 200 sarebbe arrivato dopo circa 62 s (lettura di 52,9 s). Il riscontro in chat non
-lascia traccia nel database: lo vede chi manda la foto. Dopo: `getWebhookInfo` alle 12:12:27 con pending 0 e
-nessun errore; query: 0 in lavorazione, 0 risposte non partite, 1 media acquisito, 0 del codice di prima; nei log
-nessun errore e nessun intervento del recupero (non è servito). La proposta resta in attesa del tap: nulla è
-registrato.
+Il **riscontro** («Ho ricevuto la foto e la sto leggendo…») non lascia traccia né nel database né nei log, e il log
+HTTP registra solo la richiesta in ingresso: queste fonti non ne provano l'invio (lo vede solo chi guarda la chat).
+Non è un confronto controllato con la foto delle 10:13 (altra foto, altra lettura: 40,5 s contro 52,9 s). Ciò che
+si può dire è strutturale: prima il 200 includeva la lettura (51,5 s, di cui 40,5 s di AI), ora no.
+
+Dopo: `getWebhookInfo` alle 12:12:27 con pending 0 e nessun errore; query: 0 in lavorazione, 0 risposte non partite,
+1 media acquisito, 0 del codice di prima; nei log nessun errore e nessun intervento del recupero (non è servito).
+Acquisizione, lettura e proposta sono salvate nel database; nessuna operazione del gestionale (movimento di
+magazzino, archiviazione, prezzo) è partita: la proposta attende il tap.
+
+**Proposte senza evento d'origine** (create dal codice di prima, ADR 017, limite della transizione). Controllo alle
+12:24:50 UTC, in sola lettura, su tutta `whatsapp_proposals` (entrambi i canali, tutti gli stati): **0**. In tutto
+una sola proposta, quella delle 12:11, con l'evento d'origine. Se in un altro ambiente ce ne fossero: nessuna
+cancellazione automatica. Restano confermabili o annullabili dalla chat e dal sito e scadono a `expires_at`; il solo
+punto scoperto è la ripresa del loro evento, possibile solo finché l'evento è `received` (colonna `in_lavorazione`
+della query di controllo). In quel caso la ripresa non le ritirerebbe: la persona la annulla dal sito, oppure la si
+lascia scadere.
+
+```sql
+-- Proposte aperte o in conferma senza evento d'origine, per canale: solo conteggi.
+select coalesce(l.channel, '(senza collegamento)') as canale, p.status, count(*) as proposte
+from whatsapp_proposals p left join whatsapp_links l on l.id = p.link_id
+where p.status in ('open', 'applying') and not coalesce(p.payload ? 'origin_event_id', false)
+group by 1, 2;
+```
