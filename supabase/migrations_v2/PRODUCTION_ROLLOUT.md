@@ -1562,8 +1562,10 @@ Controlli di mutazione (2026-12-05, stack locale isolato): una garanzia tolta al
 | durata della presa (un secondo tentativo prende l'evento tenuto) | 1: «riconsegna durante la lettura» |
 | riscontro solo al primo tentativo | 4 |
 | tetto di un solo nuovo invio, nei suoi due livelli (presa del nuovo invio e lista del recupero) | 1: «nuovo invio che non parte nemmeno lui». Togliendo un livello solo il collaudo passa: l'altro basta |
-| testo e pulsanti: presa in carico nel ramo «fermo» (collaudi 19 e 11) | 1: «testo con proposta, processo interrotto prima di chiudere» (19). Prima di quel caso nessun collaudo se ne accorgeva |
-| testo e pulsanti: controllo della ripresa nel ramo «fermo» (collaudi 19 e 11) | 1: lo stesso caso |
+| testo e pulsanti: presa in carico nel ramo «fermo» (collaudi 19 e 11) | 1: «testo con proposta, processo interrotto prima di chiudere» (19). Prima di quel caso nessun collaudo se ne accorgeva. Ripetuto dopo la correzione locale qui sotto: 2, lo stesso caso e «anche la ripresa è recintata» |
+| testo e pulsanti: controllo della ripresa nel ramo «fermo» (collaudi 19 e 11) | 1: lo stesso caso. Ripetuto dopo la correzione locale: 2, gli stessi due casi della riga sopra |
+| testo e pulsanti: recinto del tentativo originale (evento preso in carico all'inserimento; correzione locale, non distribuita) | 4 in 19. Due cadono per ciò che controllano: i casi «il primo tentativo è VIVO», fermo prima e dopo la proposta. Gli altri due, «processo interrotto prima di chiudere» e «anche la ripresa è recintata», cadono perché simulano il tentativo morto proprio su `completeClaimed`, che la mutazione salta |
+| testo e pulsanti: recinto della ripresa nel ramo «fermo» (correzione locale, non distribuita) | 1: «anche la ripresa è recintata» (19). Prima di quel caso nessun collaudo se ne accorgeva (il controllo, rifatto prima di scriverlo, passava 41 su 41) |
 | rilascio: adozione dell'evento lasciato a metà dal codice di prima (accettato senza `transcript.acquired`) | 2: i due casi «rilascio» (il recupero non lo vede) |
 | rilascio: due minuti di 503 prima dell'adozione (ripreso subito, anche se il processo di prima potrebbe leggerlo) | 1: «riconsegnato dopo il rilascio» |
 | rilascio: l'adozione conserva la lettura già salvata | 1: «lettura già salvata dal codice di prima» (seconda lettura AI) |

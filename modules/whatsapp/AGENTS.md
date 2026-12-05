@@ -361,6 +361,11 @@ locale resta per i collaudi, con un altro bot. Lo stato lo decide SOLO l'ambient
   errore prima di uno stato salvato → 503 e Telegram riconsegna (dedup persistente su
   `telegram:<chat>:<update_id>`); un errore che dura dieci minuti sullo stesso aggiornamento e un corpo
   illeggibile → 200 con il motivo nei log. Niente deduplica in memoria.
+- **Testo e pulsanti hanno anche loro presa in carico e recinto** (correzione locale dopo `ce72e58`, non
+  distribuita). L'evento nasce preso in carico dal tentativo che lo inserisce (`insertEvent({ claimedAt })` →
+  `processed_at`) e la sua chiusura passa dal recinto. Dopo due minuti una riconsegna lo riprende con `claimEvent`
+  (ramo «fermo»), anch'essa recintata. Chi perde la presa non risponde e ritira le proposte che ha creato. Vale per
+  WhatsApp e Telegram, perché `handleInbound` è uno solo. Collaudo: 19, «il primo tentativo è VIVO».
 - **Vocali, foto e documenti** di una chat collegata (ADR 017, addendum): la route li **acquisisce**
   (`acquireInbound`: evento salvato con id del file, didascalia e nome in `transcript.acquired`) e il 200 dipende
   solo da questo; la lettura parte dopo la risposta (`after()` → `processAcquired`). Regole da non rompere:

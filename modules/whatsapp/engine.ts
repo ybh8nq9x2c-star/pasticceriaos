@@ -169,12 +169,14 @@ export async function handleInbound(message: Inbound, deps: EngineDeps): Promise
     return 'handled';
   }
 
-  // 1) deduplica PRIMA di ogni inferenza
+  // 1) deduplica PRIMA di ogni inferenza. L'evento nasce già preso in carico da questo tentativo (`processed_at`):
+  //    se resta VIVO oltre i due minuti e una riconsegna lo riprende, il recinto (`closeEvent`) fa sì che chi ha
+  //    perso la presa non risponda e ritiri le proposte che ha creato. Un timeout non prova che il primo sia fermo.
   const { event, duplicate } = await repo.insertEvent({
     wamid: message.wamid, linkId: link.id, organizationId: link.organization_id, kind: message.kind,
-    mediaId: message.media?.id ?? null, mediaMime: message.media?.mime ?? null,
+    mediaId: message.media?.id ?? null, mediaMime: message.media?.mime ?? null, claimedAt: deps.now().toISOString(),
   });
-  if (!duplicate) return processEvent(message, link, event, deps);
+  if (!duplicate) return processEvent(message, link, event, deps, { claimedAt: event.processed_at as string, created: [] });
   // L'evento appartiene al collegamento che lo ha ricevuto: una nuova identità o una nuova persona non lo eredita.
   if (event.link_id !== link.id) return 'handled';
   // Riconsegna: se la risposta non era partita la rimando identica, senza rielaborare.
@@ -183,15 +185,16 @@ export async function handleInbound(message: Inbound, deps: EngineDeps): Promise
   if (isAcquired(event)) return 'handled';
   // Ancora in lavorazione da meno di due minuti: non parte una seconda elaborazione.
   if (deps.now().getTime() - new Date(event.created_at).getTime() < STALE_MS) return 'busy';
-  // Tentativo fermo (processo interrotto, errore con l'avviso perso): lo riprende UNA riconsegna, con la presa in carico.
+  // Tentativo fermo da oltre due minuti (processo interrotto, errore con l'avviso perso, oppure ancora vivo ma lento):
+  // lo riprende UNA riconsegna, con la presa in carico. Se il primo era vivo e finisce dopo, perde lui (recinto).
   const claim = await repo.claimEvent(event.id, STALE_MS, deps.now(), ['received', 'failed']);
   if (!claim) return 'busy';
-  return reprocess(message, link, claim.event, deps);
+  return reprocess(message, link, claim.event, deps, { claimedAt: claim.event.processed_at as string, created: [] });
 }
 
 /**
- * Presa in carico di un evento (vedi `processAcquired`): chi la perde (presa scaduta e ripresa da un altro tentativo)
- * non chiude l'evento, non risponde e ritira le proposte che ha creato.
+ * Presa in carico di un evento (testo e pulsanti dall'inserimento, media acquisiti da `processAcquired`): chi la perde
+ * (presa scaduta e ripresa da un altro tentativo) non chiude l'evento, non risponde e ritira le proposte che ha creato.
  */
 interface Fence { claimedAt: string; created: string[] }
 

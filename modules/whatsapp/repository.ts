@@ -158,11 +158,14 @@ export async function insertEvent(row: {
   wamid: string; linkId: string | null; organizationId: string | null; kind: string; mediaId?: string | null; mediaMime?: string | null;
   /** Solo per un media acquisito (Telegram): didascalia e nome del file, per rielaborarlo dopo un riavvio. */
   acquired?: Acquisition;
+  /** Evento elaborato subito da chi lo inserisce: nasce già preso in carico (`processed_at`), vedi `handleInbound`. */
+  claimedAt?: string;
 }): Promise<{ event: EventRow; duplicate: boolean }> {
   const { data, error } = await db().from('whatsapp_events').insert({
     wamid: row.wamid, link_id: row.linkId, organization_id: row.organizationId, kind: row.kind,
     media_id: row.mediaId ?? null, media_mime: row.mediaMime ?? null,
     ...(row.acquired ? { transcript: { acquired: row.acquired } } : {}),
+    ...(row.claimedAt ? { processed_at: row.claimedAt } : {}),
   }).select('*').single();
   if (!error) return { event: data as EventRow, duplicate: false };
   if (error.code !== '23505') throw mapSupabaseError(error);

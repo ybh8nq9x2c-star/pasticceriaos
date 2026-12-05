@@ -117,15 +117,19 @@ rielaborava senza presa in carico e poteva creare un secondo riepilogo confermab
    l'adozione il 200 avrebbe lasciato un lavoro che il recupero non vede.
 
 Testo e pulsanti restano sincroni (elaborazione breve; la riconsegna di Telegram su 503 resta il loro recupero);
-il loro ramo «fermo» ora prende in carico l'evento e fa lo stesso controllo della ripresa.
+il loro ramo «fermo» ora prende in carico l'evento e fa lo stesso controllo della ripresa. **Correzione locale, non
+distribuita** (dopo `ce72e58`): l'evento di testo o pulsante nasce già preso in carico dal primo tentativo
+(`processed_at` all'inserimento) e anche quel tentativo chiude con il recinto. Vale per WhatsApp e Telegram, perché
+`handleInbound` è lo stesso: è l'unico cambiamento al percorso di WhatsApp in questo addendum.
 
 **Garanzie, distinte.**
 - *Nessuna doppia operazione contabile.* Ogni operazione del gestionale (movimento di magazzino, archiviazione,
   prezzo…) parte da un tap su una proposta; acquisizione, lettura e proposta si salvano prima, ma non sono
   operazioni. La conferma è atomica su
   stato e revisione della proposta (`settle.ts`); la ripresa non lascia due proposte confermabili per lo stesso
-  messaggio; un tentativo superato non chiude e non risponde. Eccezioni dichiarate nei limiti qui sotto: un testo
-  il cui tentativo originale fosse ancora vivo dopo due minuti, e la transizione dal codice di prima.
+  messaggio; un tentativo superato non chiude e non risponde. Eccezioni dichiarate nei limiti qui sotto: nel codice
+  distribuito, un testo il cui tentativo originale fosse ancora vivo dopo due minuti (corretto in locale); la
+  transizione dal codice di prima.
 - *I messaggi invece possono ripetersi.* Con esito di consegna incerto (Telegram ha consegnato ma la risposta
   HTTP si è persa) il recupero rimanda il riepilogo una volta: i due riepiloghi portano lo stesso pulsante
   (`p:<id>:<revisione>:confirm`) e il secondo tap risponde «Già fatto, non lo ripeto».
@@ -142,9 +146,27 @@ il loro ramo «fermo» ora prende in carico l'evento e fa lo stesso controllo de
   non parte, nessuno lo rimanda**: la persona ha visto «ti rispondo qui tra poco» e poi nulla. Prima la riconsegna
   di Telegram su 503 copriva questo caso; ora il 200 è già partito. Il nuovo invio del recupero riguarda solo le
   risposte `done`. Possibile seguito: estenderlo agli avvisi salvati.
-- Testo e pulsanti: la ripresa dopo due minuti prende in carico l'evento (due riconsegne insieme non rielaborano
-  due volte), ma il tentativo originale non è recintato: se fosse ancora vivo dopo due minuti potrebbe chiudere e
-  rispondere anche lui. Un testo non usa la lettura AI e si elabora in pochi secondi.
+- Testo e pulsanti, **codice distribuito** (`ce72e58`): la ripresa dopo due minuti prende in carico l'evento (due
+  riconsegne insieme non rielaborano due volte), ma il tentativo originale non è recintato. Provato con
+  sincronizzazione controllata (collaudo 19, «il primo tentativo è VIVO»: il primo si ferma su un cancello, la
+  riconsegna arriva «tre minuti dopo» con l'orologio del solo secondo tentativo e finisce, poi il primo riparte e
+  finisce davvero; un conteggio):
+  - primo fermo **prima** di creare la sua proposta: **due proposte aperte** per lo stesso messaggio, due risposte
+    in chat con un pulsante «Conferma» ciascuna; il pulsante della riconsegna dà 1 movimento, quello del primo 0,
+    i secondi tap 0 (dal codice: l'impronta di un conteggio comprende la giacenza, che il primo tap ha cambiato);
+  - primo fermo **dopo** averla creata: la riconsegna la ritira (`superseded`) e ne crea una nuova; il primo però
+    risponde lo stesso, con il pulsante della proposta ritirata, che non scrive (0 movimenti); quello nuovo 1.
+  Provato solo con un conteggio: per un'azione la cui impronta non coprisse l'effetto, il secondo pulsante del primo
+  caso non è provato.
+  **Corretto in locale, non distribuito**: con la presa dall'inserimento gli stessi due collaudi danno una proposta
+  confermabile, una sola risposta (il primo non risponde e ritira la proposta che ha creato), il pulsante della
+  riconsegna 1 movimento e quello costruito della proposta ritirata 0; un controllo con il primo lento e nessuna
+  riconsegna finisce e il suo pulsante scrive una volta. Anche la ripresa del ramo «fermo» chiude con il recinto:
+  se resta viva oltre due minuti e la riprende una seconda riconsegna, la prima ripresa non risponde e ritira la
+  proposta che ha creato (collaudo «anche la ripresa è recintata»: una proposta aperta, il suo pulsante 1 movimento,
+  gli altri 0). Limite che resta: la proposta del perdente esiste come
+  aperta fra la sua creazione e il suo ritiro (visibile per quell'intervallo in «Da confermare»); correzioni,
+  annulli e risposte a domande fatti dal perdente non si ritirano.
 - `instrumentation.ts` gira all'avvio per tutto il sito: un errore del recupero viene scritto nei log e non ferma
   il server (il recupero resta attivo dopo ogni richiesta del webhook).
 - Passaggio dal codice di prima: le sue proposte non hanno `origin_event_id`, quindi la ripresa di un suo tentativo

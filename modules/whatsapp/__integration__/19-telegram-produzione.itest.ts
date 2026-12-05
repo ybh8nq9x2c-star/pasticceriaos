@@ -19,7 +19,9 @@ import * as pdfText from '@/modules/goods-receipts/pdf-text';
 import { revokeLink, startLink } from '../link';
 import { notMemberNotice } from '../render';
 import * as repo from '../repository';
-import { PRODUCTION_START, drainTelegramBackground } from '../telegram-updates';
+import type { TelegramUpdate } from '@/modules/agent-capture/telegram';
+import { readTelegramChannel } from '../telegram';
+import { PRODUCTION_START, acceptTelegramUpdate, drainTelegramBackground } from '../telegram-updates';
 import { addMember, count, createWorld, pdf, stockOf, type Member, type World } from './world';
 
 // ── Finto Telegram locale ─────────────────────────────────────────────────────
@@ -366,12 +368,8 @@ describe('quando chiedere a Telegram di riconsegnare', () => {
     await linkFromSite(member.site, chat);
     const say = textUpdate(chat, 'ho contato 6 litri di latte');
     // Il processo si ferma dopo aver preparato la proposta e prima di chiudere l'evento: nessuna risposta, 503.
-    const realPatch = repo.patchEvent;
-    let stopped = false;
-    vi.spyOn(repo, 'patchEvent').mockImplementation(async (id, patch) => {
-      if (!stopped && patch.status === 'done') { stopped = true; throw new Error('processo interrotto'); }
-      return realPatch(id, patch);
-    });
+    // (La chiusura passa dal recinto, `completeClaimed`: l'evento nasce preso in carico da questo tentativo.)
+    vi.spyOn(repo, 'completeClaimed').mockRejectedValueOnce(new Error('processo interrotto'));
     const lost = await post(say);
     expect(lost.status).toBe(503);
     expect(lost.replies.filter((r) => r.chatId === chat)).toHaveLength(0);
@@ -388,7 +386,10 @@ describe('quando chiedere a Telegram di riconsegnare', () => {
     expect(interrupted.status).toBe('open');
     // Entro due minuti la riconsegna trova l'evento in lavorazione.
     expect((await post(say)).status).toBe(503);
-    await a.db.from('whatsapp_events').update({ created_at: new Date(Date.now() - 180_000).toISOString() }).eq('wamid', wamid);
+    // Tre minuti dopo. Il tentativo di prima è FERMO (il processo è morto), quindi anche la sua presa ha tre minuti:
+    // si retrodatano arrivo e presa. Il caso del primo tentativo ancora vivo è più sotto, con l'orologio del secondo.
+    const ago = new Date(Date.now() - 180_000).toISOString();
+    await a.db.from('whatsapp_events').update({ created_at: ago, processed_at: ago }).eq('wamid', wamid);
     // Due riconsegne insieme: la presa in carico ne fa rielaborare una sola.
     const from = sent.length;
     const [r1, r2] = await Promise.all([post(say), post(say)]);
@@ -460,5 +461,173 @@ describe('ruoli, revoche e pasticcerie separate, dalla route', () => {
     expect(textOf((await post(textUpdate(chat, 'quanta farina abbiamo?'))).replies)).not.toMatch(/\d\s*kg/);
     expect(await movements(a)).toBe(moved);
     expect(await stockOf(a, a.ingredients.farina)).toBe(50);
+  });
+});
+
+describe('testo ancora in lavorazione dopo due minuti: il primo tentativo è VIVO', () => {
+  // Sincronizzazione controllata, nessun timeout: il primo tentativo si ferma su un cancello dentro `insertProposal`
+  // (prima o dopo aver creato la sua proposta); la riconsegna di Telegram arriva «tre minuti dopo» (avanti è solo
+  // l'orologio del secondo tentativo, `deps.now`: nessuna presa retrodatata a mano) e finisce; poi il primo tentativo
+  // riparte e finisce DAVVERO. Si guarda ciò che la persona ha ricevuto: pulsanti, proposte confermabili, movimenti.
+  let c: World;
+  beforeAll(async () => { c = await createWorld('tgprod-race', { link: false }); });
+
+  const config = () => {
+    const channel = readTelegramChannel(process.env);
+    if (channel.state !== 'production') throw new Error(`canale: ${channel.state}`);
+    return channel.config;
+  };
+  const deferred = () => { let resolve!: () => void; const promise = new Promise<void>((r) => { resolve = r; }); return { promise, resolve }; };
+  const confirmsIn = (replies: Sent[]) => replies.flatMap((r) => r.buttons).map((b) => b.callback_data).filter((d) => d.endsWith(':confirm'));
+  /** Un tap vero dalla route; restituisce i movimenti di magazzino che ha prodotto. */
+  const tap = async (chat: number, data: string) => {
+    const before = await movements(c);
+    expect((await post(tapUpdate(chat, data))).status).toBe(200);
+    return (await movements(c)) - before;
+  };
+
+  async function race(stage: 'before' | 'after' | 'alone', said: string) {
+    const member = await addMember(c, 'baker', { link: false });
+    const chat = chatId();
+    await linkFromSite(member.site, chat);
+    const say = textUpdate(chat, said);
+    const reached = deferred();
+    const release = deferred();
+    const realInsert = repo.insertProposal;
+    let gated = false;
+    vi.spyOn(repo, 'insertProposal').mockImplementation(async (...args: Parameters<typeof repo.insertProposal>) => {
+      if (gated) return realInsert(...args);
+      gated = true; // solo la PRIMA proposta, quella del primo tentativo
+      if (stage !== 'after') { reached.resolve(); await release.promise; return realInsert(...args); }
+      const created = await realInsert(...args);
+      reached.resolve();
+      await release.promise;
+      return created;
+    });
+    const from = sent.length;
+    const slow = post(say); // primo tentativo: resta vivo sul cancello
+    await reached.promise;
+    let second: string | null = null;
+    let secondReplies: Sent[] = [];
+    if (stage !== 'alone') {
+      const later = new Date(Date.now() + 180_000);
+      second = (await acceptTelegramUpdate(config(), say as unknown as TelegramUpdate, { now: () => later })).outcome;
+      secondReplies = sent.slice(from).filter((r) => r.chatId === chat);
+    }
+    release.resolve();
+    const first = await slow;
+    const firstReplies = sent.slice(from).filter((r) => r.chatId === chat).slice(secondReplies.length);
+    const { data: row } = await c.db.from('whatsapp_events').select('id, status, reply_sent').eq('wamid', `telegram:${chat}:${say.update_id}`).single();
+    const event = row as { id: string; status: string; reply_sent: boolean };
+    const { data: rows } = await c.db.from('whatsapp_proposals').select('id, status, revision').eq('payload->>origin_event_id', event.id).order('created_at');
+    const proposals = rows as { id: string; status: string; revision: number }[];
+    return { chat, event, first: first.status, second, proposals, secondButtons: confirmsIn(secondReplies), firstButtons: confirmsIn(firstReplies), firstReplies: firstReplies.length };
+  }
+
+  /** Tutti i pulsanti «Conferma» consegnati, poi quello costruito di ogni proposta non consegnata: movimenti per tap. */
+  async function tapAll(r: Awaited<ReturnType<typeof race>>) {
+    const delivered = [...r.secondButtons, ...r.firstButtons];
+    const built = r.proposals.map((p) => `p:${p.id}:${p.revision}:confirm`).filter((d) => !delivered.includes(d));
+    const taps: { pulsante: string; movimenti: number }[] = [];
+    for (const d of [...delivered, ...built, ...delivered]) {
+      const kind = r.secondButtons.includes(d) ? 'riconsegna' : r.firstButtons.includes(d) ? 'primo' : 'costruito';
+      taps.push({ pulsante: kind, movimenti: await tap(r.chat, d) });
+    }
+    return taps;
+  }
+
+  it('fermo PRIMA di creare la proposta, riparte dopo la riconsegna: una proposta confermabile, una risposta, un movimento', async () => {
+    const r = await race('before', 'ho contato 9 kg di zucchero');
+    const taps = await tapAll(r);
+    const observed = { secondo: r.second, primo_http: r.first, risposte_del_primo: r.firstReplies, proposte: r.proposals.map((p) => p.status), pulsanti: { riconsegna: r.secondButtons.length, primo: r.firstButtons.length }, taps, zucchero: await stockOf(c, c.ingredients.zucchero) };
+    console.info('[collaudo] vivo, fermo prima della proposta', JSON.stringify(observed));
+    expect(r.second).toBe('done');
+    expect(r.first).toBe(200);
+    expect(r.firstReplies).toBe(0); // ha perso la presa in carico: non risponde
+    expect(r.proposals.map((p) => p.status).sort()).toEqual(['open', 'superseded']);
+    const open = r.proposals.find((p) => p.status === 'open')!;
+    expect(r.secondButtons).toEqual([`p:${open.id}:${open.revision}:confirm`]);
+    // Pulsante della riconsegna: un movimento; pulsante costruito della proposta ritirata: nulla; di nuovo: già fatto.
+    expect(taps).toEqual([{ pulsante: 'riconsegna', movimenti: 1 }, { pulsante: 'costruito', movimenti: 0 }, { pulsante: 'riconsegna', movimenti: 0 }]);
+    expect(await stockOf(c, c.ingredients.zucchero)).toBe(9);
+    expect(r.event).toMatchObject({ status: 'done', reply_sent: true });
+  });
+
+  it('fermo DOPO aver creato la proposta: la riconsegna la ritira, il primo non risponde e il suo pulsante non scrive', async () => {
+    const r = await race('after', 'ho contato 14 kg di burro');
+    const taps = await tapAll(r);
+    const observed = { secondo: r.second, primo_http: r.first, risposte_del_primo: r.firstReplies, proposte: r.proposals.map((p) => p.status), pulsanti: { riconsegna: r.secondButtons.length, primo: r.firstButtons.length }, taps, burro: await stockOf(c, c.ingredients.burro) };
+    console.info('[collaudo] vivo, fermo dopo la proposta', JSON.stringify(observed));
+    expect(r.second).toBe('done');
+    expect(r.first).toBe(200);
+    expect(r.firstReplies).toBe(0);
+    expect(r.proposals.map((p) => p.status)).toEqual(['superseded', 'open']);
+    expect(r.secondButtons).toEqual([`p:${r.proposals[1].id}:${r.proposals[1].revision}:confirm`]);
+    expect(taps).toEqual([{ pulsante: 'riconsegna', movimenti: 1 }, { pulsante: 'costruito', movimenti: 0 }, { pulsante: 'riconsegna', movimenti: 0 }]);
+    expect(await stockOf(c, c.ingredients.burro)).toBe(14);
+    expect(r.event).toMatchObject({ status: 'done', reply_sent: true });
+  });
+
+  it('controllo: primo tentativo lento e nessuna riconsegna: finisce, risponde, il suo pulsante scrive una volta', async () => {
+    const r = await race('alone', 'ho contato 44 kg di farina');
+    const taps = await tapAll(r);
+    expect(r.second).toBeNull();
+    expect(r.first).toBe(200);
+    expect(r.proposals.map((p) => p.status)).toEqual(['open']);
+    expect(r.firstButtons).toEqual([`p:${r.proposals[0].id}:${r.proposals[0].revision}:confirm`]);
+    expect(taps).toEqual([{ pulsante: 'primo', movimenti: 1 }, { pulsante: 'primo', movimenti: 0 }]);
+    expect(await stockOf(c, c.ingredients.farina)).toBe(44);
+  });
+
+  it('anche la ripresa è recintata: viva da oltre due minuti, la riprende una seconda riconsegna; la prima ripresa non risponde e la sua proposta non vale', async () => {
+    const member = await addMember(c, 'baker', { link: false });
+    const chat = chatId();
+    await linkFromSite(member.site, chat);
+    const say = textUpdate(chat, 'ho contato 8 litri di latte');
+    const wamid = `telegram:${chat}:${say.update_id}`;
+    // Tentativo originale MORTO dopo aver preparato la sua proposta (come «processo interrotto» qui sopra): arrivo e
+    // presa retrodatati di tre minuti, perché quel processo non c'è più.
+    vi.spyOn(repo, 'completeClaimed').mockRejectedValueOnce(new Error('processo interrotto'));
+    expect((await post(say)).status).toBe(503);
+    const ago = new Date(Date.now() - 180_000).toISOString();
+    await c.db.from('whatsapp_events').update({ created_at: ago, processed_at: ago }).eq('wamid', wamid);
+    // Prima ripresa (una riconsegna): prende l'evento, ritira la proposta morta e si ferma prima di creare la sua.
+    const reached = deferred();
+    const release = deferred();
+    const realInsert = repo.insertProposal;
+    let gated = false;
+    vi.spyOn(repo, 'insertProposal').mockImplementation(async (...args: Parameters<typeof repo.insertProposal>) => {
+      if (!gated) { gated = true; reached.resolve(); await release.promise; }
+      return realInsert(...args);
+    });
+    const from = sent.length;
+    const slow = post(say);
+    await reached.promise;
+    // Seconda ripresa «tre minuti dopo» (solo il suo orologio va avanti): per lei la presa della prima è scaduta.
+    const later = new Date(Date.now() + 180_000);
+    const second = (await acceptTelegramUpdate(config(), say as unknown as TelegramUpdate, { now: () => later })).outcome;
+    const secondReplies = sent.slice(from).filter((r) => r.chatId === chat);
+    release.resolve();
+    const first = await slow;
+    const firstReplies = sent.slice(from).filter((r) => r.chatId === chat).slice(secondReplies.length);
+    const { data: row } = await c.db.from('whatsapp_events').select('id, status, reply_sent').eq('wamid', wamid).single();
+    const event = row as { id: string; status: string; reply_sent: boolean };
+    const { data: rows } = await c.db.from('whatsapp_proposals').select('id, status, revision').eq('payload->>origin_event_id', event.id).order('created_at');
+    const proposals = rows as { id: string; status: string; revision: number }[];
+    const winner = confirmsIn(secondReplies);
+    const built = proposals.map((p) => `p:${p.id}:${p.revision}:confirm`).filter((d) => !winner.includes(d));
+    const taps: number[] = [];
+    for (const d of [...winner, ...built, ...winner]) taps.push(await tap(chat, d));
+    const observed = { seconda_ripresa: second, prima_ripresa_http: first.status, risposte_della_prima: firstReplies.length, proposte: proposals.map((p) => p.status), taps, latte: await stockOf(c, c.ingredients.latte) };
+    console.info('[collaudo] ripresa viva, ripresa a sua volta', JSON.stringify(observed));
+    expect(second).toBe('done');
+    expect(first.status).toBe(200);
+    expect(firstReplies).toHaveLength(0); // ha perso la presa: non risponde
+    // Ordine di creazione: morta (ritirata dalla prima ripresa), della seconda ripresa (aperta), della prima (ritirata).
+    expect(proposals.map((p) => p.status)).toEqual(['superseded', 'open', 'superseded']);
+    expect(winner).toEqual([`p:${proposals[1].id}:${proposals[1].revision}:confirm`]);
+    expect(taps).toEqual([1, 0, 0, 0]);
+    expect(await stockOf(c, c.ingredients.latte)).toBe(8);
+    expect(event).toMatchObject({ status: 'done', reply_sent: true });
   });
 });
