@@ -4,6 +4,8 @@
 // V5: in testa la RICEVUTA DI PASSAGGIO (chi ha confermato, cosa è stato
 // scalato e messo a banco, residuo, prossima azione) e righe saltate.
 // Il dettaglio dei lotti usa lo stesso resoconto nel pannello chiuso della pagina.
+// Quantità degli ingredienti per intero (formatQuantityFull), come le riporta la
+// RPC: 0,0004 kg senza lotto non si leggono «0 kg».
 // =============================================================================
 
 import Link from 'next/link';
@@ -11,8 +13,8 @@ import type { PlanCompletionReport } from '@/modules/production/types';
 import { planOutcomePassage } from '@/lib/passage-receipt';
 import { PassageReceipt } from '@/components/shared/PassageReceipt';
 import { DetailDisclosure } from '@/components/ui/DetailDisclosure';
-import { formatQuantity } from '@/components/ui/QuantityFact';
 import { SourceStamp } from '@/components/ui/SourceStamp';
+import { formatQuantityFull } from '@/lib/units';
 import { sectionSource } from '@/lib/source-status';
 
 const dateIt = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString('it-IT');
@@ -65,7 +67,7 @@ export function CompletionReportCard({
             {report.skipped.map((s, i) => (
               <li key={i}>
                 <span className="font-medium">{s.recipeName}</span> · {s.ingredientName}{' '}
-                {formatQuantity(s.quantity)} {s.recipeUnit} — {REASON_LABEL[s.reason]}
+                {formatQuantityFull(s.quantity)} {s.recipeUnit} — {REASON_LABEL[s.reason]}
                 {s.reason === 'unit_incompatible' ? ` (magazzino in ${s.stockUnit})` : ''}
                 {s.recipeId && (
                   <>
@@ -106,20 +108,20 @@ export function CompletionReportLots({ report, readAt }: { report: PlanCompletio
           <li key={i}>
             <span className="font-medium">{c.ingredientName}</span>:{' '}
             {c.lots
-              .map((l) => `${l.lotNumber ?? 'senza n.'} (scad. ${dateIt(l.expiryDate)}) ${formatQuantity(l.quantity)} ${l.unit}`)
+              .map((l) => `${l.lotNumber ?? 'senza n.'} (scad. ${dateIt(l.expiryDate)}) ${formatQuantityFull(l.quantity)} ${l.unit}`)
               .join(' · ')}
           </li>
         ))}
         {untracked.map((c, i) => (
           <li key={`u${i}`} className="text-ink-muted">
-            {c.ingredientName}: {formatQuantity(c.untrackedQuantity)} {c.unit} da stock senza lotto
+            {c.ingredientName}: {formatQuantityFull(c.untrackedQuantity)} {c.unit} da stock senza lotto
           </li>
         ))}
         {expired.map((c, i) => (
           <li key={`e${i}`} className="text-warning-strong" data-testid="report-expired-lot">
             {c.ingredientName}: lotto scaduto non usato ·{' '}
             {c.expiredLotsSkipped
-              .map((l) => `${l.lotNumber ?? 'senza n.'} (scad. ${dateIt(l.expiryDate)}, residuo ${formatQuantity(l.quantityRemaining)} ${l.unit})`)
+              .map((l) => `${l.lotNumber ?? 'senza n.'} (scad. ${dateIt(l.expiryDate)}, residuo ${formatQuantityFull(l.quantityRemaining)} ${l.unit})`)
               .join(' · ')}
           </li>
         ))}

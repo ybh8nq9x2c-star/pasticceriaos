@@ -323,7 +323,8 @@ per la crostata?», «che cosa mi manca per 3 infornate di brioche?», «che cos
   la risposta su N dosi: non possono contraddirsi. Il testo usa `formatQuantityFull` (`lib/units.ts`): fino a 7
   decimali (4 di `NUMERIC(10,4)` + 3 della conversione g → kg), senza zeri finali e senza «-0» — «servono
   0,0028 kg, in magazzino 0,002 kg → mancano 0,0008 kg». Lo stesso formato è sul sito (nuovo piano, dettaglio
-  del piano, riquadro «da fare» della dashboard, anteprima di «Conferma produzione»). Anche l'anteprima
+  del piano, riquadro «da fare» della dashboard, anteprima di «Conferma produzione», ricevuta e movimenti del
+  piano completato). Anche l'anteprima
   (`modules/production/preflight.ts`) calcola consumi, saldo dopo, lotti e quota senza lotto a precisione piena,
   come la RPC `post_production_items`, che somma in numeric e arrotonda solo salvando il movimento
   (`NUMERIC(10,4)`). `formatQty` (3 decimali) resta per il resto del canale.
