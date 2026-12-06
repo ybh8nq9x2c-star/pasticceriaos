@@ -202,7 +202,9 @@ menu generico: nessuna azione incrociava ricette e magazzino, e ogni messaggio e
 
 1. Una lettura in più nel registro, `production.coverage` (tre ruoli), che confronta dentro BakeryOS le dosi
    delle ricette attive con i saldi registrati. Il calcolo è un modulo puro di `modules/production` che riusa il
-   fabbisogno esistente; il canale formatta soltanto. Resta vero che il registro è l'unica porta: lo schema è
+   fabbisogno esistente a precisione piena (nessun arrotondamento prima del confronto né nelle dosi intere); il
+   canale formatta soltanto, con i decimali che servono perché una mancanza positiva si legga (0,4 g su una
+   scorta in kg: «mancano 0,0004 kg», non «0 kg»). Resta vero che il registro è l'unica porta: lo schema è
    chiuso (al più 5 ricette, dosi 1–999), l'organizzazione è quella della sessione, un id di un'altra pasticceria
    non trova nulla.
 2. Il calcolo usa **solo i saldi** (`inventory_levels`) e lo dichiara in ogni risposta: non toglie i lotti

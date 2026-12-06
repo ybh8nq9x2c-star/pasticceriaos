@@ -19,7 +19,13 @@ export const COVERAGE_BASIS =
 const MAX_COVERED = 30;
 const MAX_OTHERS = 10;
 
-const qty = (n: number, unit: string) => `${formatQty(n)} ${unit}`;
+// Le quantità si arrotondano SOLO qui, nel testo: il calcolo (modules/production/coverage.ts) resta a precisione
+// piena. Dosi e saldi hanno al più 4 decimali (NUMERIC(10,4)) e la conversione g → kg ne aggiunge 3: con 7 decimali
+// ogni quantità che viene da ricette e magazzino si legge per intero, una mancanza positiva non diventa mai
+// «0 kg» e fabbisogno, saldo e mancanza tornano (0,0028 − 0,002 = 0,0008). Sparisce solo il rumore dei float
+// (0,15000000000000002 → 0,15); gli zeri finali non si scrivono e nessun valore si legge «-0».
+const QTY = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 7, signDisplay: 'negative' });
+const qty = (n: number, unit: string) => `${QTY.format(n)} ${unit}`;
 const doses = (n: number) => `${formatQty(n)} ${n === 1 ? 'dose' : 'dosi'}`;
 const capped = (names: string[], max: number): string =>
   names.length <= max ? names.join(', ') : `${names.slice(0, max).join(', ')} e altre ${names.length - max}`;

@@ -38,44 +38,67 @@ export interface RecipeBomForReq {
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
+/** Fabbisogno di un ingrediente a precisione piena: la somma prima di qualunque arrotondamento. */
+export interface RequirementSum {
+  ingredientProductId: string;
+  ingredientName: string;
+  /** Unità di magazzino dell'ingrediente: `required` è in questa unità. */
+  unit: UnitOfMeasure;
+  /** Σ quantity × batchCount × factor sulle righe convertibili, NON arrotondata (0,4 g → 0,0004 kg). */
+  required: number;
+  /** Righe ricetta escluse dal totale perché l'unità non si converte (quantità non arrotondata). */
+  excluded: LiveRequirement['excluded'];
+}
+
 /**
- * Fabbisogno aggregato per ingrediente. required = Σ quantity × batchCount ×
- * factor(unità ricetta → magazzino), solo sulle righe convertibili. status: ok
- * (coperto) / warn (manca, stock > 0) / danger (manca, stock ≤ 0) /
- * unit_incompatible (righe escluse, da correggere in ricetta). Ordinato con le
- * eccezioni di unità in testa, poi per shortage decrescente.
+ * Somma per ingrediente, a precisione piena: quantity × batchCount × factor(unità
+ * ricetta → magazzino), solo sulle righe convertibili; righe dello stesso
+ * ingrediente sommate. Chi confronta con lo stock (la copertura delle ricette)
+ * usa questa: arrotondare prima del confronto fa sparire le dosi piccole su una
+ * scorta in kg. `aggregateLiveRequirements` la arrotonda per il piano.
+ */
+export function sumRequirements(recipes: RecipeBomForReq[], batchByRecipe: Map<string, number>): RequirementSum[] {
+  const agg = new Map<string, RequirementSum>();
+  for (const rec of recipes) {
+    const batches = batchByRecipe.get(rec.id) ?? 0;
+    if (batches <= 0) continue;
+    for (const ri of rec.ingredients) {
+      if (!ri.product) continue;
+      const cur: RequirementSum =
+        agg.get(ri.product.id) ??
+        { ingredientProductId: ri.product.id, ingredientName: ri.product.name, unit: ri.product.unit, required: 0, excluded: [] };
+      agg.set(ri.product.id, cur);
+      const factor = unitConversionFactor(ri.unit, ri.product.unit);
+      if (factor === null) {
+        cur.excluded.push({ recipeId: rec.id, quantity: Number(ri.quantity) * batches, recipeUnit: ri.unit });
+        continue;
+      }
+      cur.required += Number(ri.quantity) * batches * factor;
+    }
+  }
+  return [...agg.values()];
+}
+
+/**
+ * Fabbisogno aggregato per ingrediente del piano: `sumRequirements` arrotondata
+ * a 3 decimali. status: ok (coperto) / warn (manca, stock > 0) / danger (manca,
+ * stock ≤ 0) / unit_incompatible (righe escluse, da correggere in ricetta).
+ * Ordinato con le eccezioni di unità in testa, poi per shortage decrescente.
  */
 export function aggregateLiveRequirements(
   recipes: RecipeBomForReq[],
   batchByRecipe: Map<string, number>,
   stockById: Map<string, number>,
 ): LiveRequirement[] {
-  const agg = new Map<string, { name: string; unit: UnitOfMeasure; required: number; excluded: LiveRequirement['excluded'] }>();
-  for (const rec of recipes) {
-    const batches = batchByRecipe.get(rec.id) ?? 0;
-    if (batches <= 0) continue;
-    for (const ri of rec.ingredients) {
-      if (!ri.product) continue;
-      const cur =
-        agg.get(ri.product.id) ??
-        { name: ri.product.name, unit: ri.product.unit, required: 0, excluded: [] as LiveRequirement['excluded'] };
-      agg.set(ri.product.id, cur);
-      const factor = unitConversionFactor(ri.unit, ri.product.unit);
-      if (factor === null) {
-        cur.excluded.push({ recipeId: rec.id, quantity: round3(Number(ri.quantity) * batches), recipeUnit: ri.unit });
-        continue;
-      }
-      cur.required += Number(ri.quantity) * batches * factor;
-    }
-  }
-  return [...agg.entries()]
-    .map(([id, v]) => {
+  return sumRequirements(recipes, batchByRecipe)
+    .map((v) => {
       const totalRequired = round3(v.required);
-      const currentStock = stockById.get(id) ?? 0;
+      const currentStock = stockById.get(v.ingredientProductId) ?? 0;
       const shortage = round3(Math.max(totalRequired - currentStock, 0));
       const status: LiveRequirement['status'] =
         v.excluded.length > 0 ? 'unit_incompatible' : shortage <= 0 ? 'ok' : currentStock <= 0 ? 'danger' : 'warn';
-      return { ingredientProductId: id, ingredientName: v.name, unit: v.unit, totalRequired, currentStock, shortage, status, excluded: v.excluded };
+      const excluded = v.excluded.map((e) => ({ ...e, quantity: round3(e.quantity) }));
+      return { ingredientProductId: v.ingredientProductId, ingredientName: v.ingredientName, unit: v.unit, totalRequired, currentStock, shortage, status, excluded };
     })
     .sort(
       (a, b) =>

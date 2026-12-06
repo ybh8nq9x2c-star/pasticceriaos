@@ -3,10 +3,12 @@
 // Calcolo PURO: «con le giacenze registrate, questa ricetta si può fare?».
 // Nessun DB: riceve la distinta delle ricette e i saldi di magazzino.
 //
-// Il fabbisogno è quello di `aggregateLiveRequirements` (stessa somma delle
-// righe dello stesso ingrediente, stessa conversione di unità): qui si aggiunge
-// SOLO ciò che un confronto onesto con lo stock richiede, e che il fabbisogno
-// di un piano non distingue:
+// Il fabbisogno è quello di `sumRequirements` (stessa somma delle righe dello
+// stesso ingrediente, stessa conversione di unità del piano), a PRECISIONE PIENA:
+// fabbisogno, saldo e mancanza non si arrotondano qui, perché su una scorta in kg
+// 0,4 g sono 0,0004 kg e a 3 decimali diventerebbero 0. Si arrotonda solo il
+// testo di chi risponde. Qui si aggiunge SOLO ciò che un confronto onesto con lo
+// stock richiede, e che il fabbisogno di un piano non distingue:
 //   * saldo mai registrato (nessun movimento) ≠ saldo zero: «non lo so», non «manca»;
 //   * saldo NEGATIVO = non disponibile (0), e lo si dice;
 //   * unità non convertibile: nessun totale parziale spacciato per totale;
@@ -18,10 +20,10 @@
 // =============================================================================
 
 import type { UnitOfMeasure } from '@/lib/database.types';
-import { aggregateLiveRequirements, type RecipeBomForReq } from './requirements';
+import { sumRequirements, type RecipeBomForReq } from './requirements';
 
+/** Tolleranza dei float (0,0014 × 3 = 0,0042000000000000005): molto sotto il decimillesimo che il database conserva. */
 const EPS = 1e-9;
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 export interface CoverageRecipe {
   id: string;
@@ -39,7 +41,7 @@ export type CoverageLineStatus =
 export interface CoverageLine {
   ingredientProductId: string;
   ingredientName: string;
-  /** Unità di magazzino: `required`, `stock` e `missing` sono in questa unità. */
+  /** Unità di magazzino: `required`, `stock` e `missing` sono in questa unità, a precisione piena (chi li mostra arrotonda). */
   unit: UnitOfMeasure;
   status: CoverageLineStatus;
   /** Fabbisogno per le dosi richieste; null se l'unità non si converte. */
@@ -92,30 +94,30 @@ export function recipeCoverage(recipe: CoverageRecipe, batches: number, stockByI
   if (reason || !Number.isFinite(batches) || !(batches > 0)) {
     return { ...base, status: 'incomplete', incompleteReason: reason ?? 'invalid_quantity', lines: [], maxBatches: null };
   }
-  const known = stockById as Map<string, number>;
-  const bom = [{ id: recipe.id, ingredients: recipe.ingredients }];
-  const perBatch = new Map(aggregateLiveRequirements(bom, new Map([[recipe.id, 1]]), known).map((r) => [r.ingredientProductId, r.totalRequired]));
+  // Il fabbisogno di UNA dose, a precisione piena; quello di N dosi è N volte questo.
+  const perBatch = sumRequirements([{ id: recipe.id, ingredients: recipe.ingredients }], new Map([[recipe.id, 1]]));
 
   let maxBatches: number | null = Number.POSITIVE_INFINITY;
-  const lines: CoverageLine[] = aggregateLiveRequirements(bom, new Map([[recipe.id, batches]]), known).map((r): CoverageLine => {
+  const lines: CoverageLine[] = perBatch.map((r): CoverageLine => {
     const head = { ingredientProductId: r.ingredientProductId, ingredientName: r.ingredientName, unit: r.unit };
-    const stock = stockById.has(r.ingredientProductId) ? round3(stockById.get(r.ingredientProductId)!) : null;
-    if (r.status === 'unit_incompatible') {
+    const stock = stockById.has(r.ingredientProductId) ? stockById.get(r.ingredientProductId)! : null;
+    if (r.excluded.length > 0) {
       maxBatches = null;
-      return { ...head, status: 'unit_incompatible', required: null, stock, missing: null, recipeUnit: r.excluded[0]?.recipeUnit ?? null };
+      return { ...head, status: 'unit_incompatible', required: null, stock, missing: null, recipeUnit: r.excluded[0].recipeUnit };
     }
+    const required = r.required * batches;
     if (stock === null) {
       maxBatches = null;
-      return { ...head, status: 'unknown_balance', required: r.totalRequired, stock: null, missing: null, recipeUnit: null };
+      return { ...head, status: 'unknown_balance', required, stock: null, missing: null, recipeUnit: null };
     }
     const available = Math.max(stock, 0);
-    const one = perBatch.get(r.ingredientProductId) ?? 0;
-    if (maxBatches !== null && one > 0) maxBatches = Math.min(maxBatches, Math.floor((available + EPS) / one));
-    if (stock < 0) return { ...head, status: 'negative', required: r.totalRequired, stock, missing: r.totalRequired, recipeUnit: null };
-    if (r.totalRequired > available + EPS) {
-      return { ...head, status: 'short', required: r.totalRequired, stock, missing: round3(r.totalRequired - available), recipeUnit: null };
-    }
-    return { ...head, status: 'covered', required: r.totalRequired, stock, missing: 0, recipeUnit: null };
+    // Dosi intere che questo saldo regge. Lo STESSO numero decide «basta / non basta» per le dosi chieste:
+    // «fino a N dosi» e la domanda su N + 1 dosi non possono contraddirsi.
+    const fits = Math.floor((available + EPS) / r.required);
+    if (maxBatches !== null) maxBatches = Math.min(maxBatches, fits);
+    if (stock < 0) return { ...head, status: 'negative', required, stock, missing: required, recipeUnit: null };
+    if (fits < batches) return { ...head, status: 'short', required, stock, missing: required - available, recipeUnit: null };
+    return { ...head, status: 'covered', required, stock, missing: 0, recipeUnit: null };
   }).sort((a, b) => RANK[a.status] - RANK[b.status] || (b.missing ?? 0) - (a.missing ?? 0) || a.ingredientName.localeCompare(b.ingredientName));
 
   const status: RecipeCoverageStatus =

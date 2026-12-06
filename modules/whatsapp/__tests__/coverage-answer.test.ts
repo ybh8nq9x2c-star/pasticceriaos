@@ -120,3 +120,52 @@ describe('risposta: una ricetta', () => {
     expect(coverage.roles).toEqual(['owner', 'baker', 'viewer']);
   });
 });
+
+// Scorte in kg e dosi in grammi: il calcolo resta a precisione piena e si arrotonda solo il testo, con i decimali
+// che servono perché una mancanza positiva non si legga «0 kg» e fabbisogno, saldo e mancanza tornino.
+describe('risposta: scorte in kg e dosi in grammi', () => {
+  const vaniglia = { id: id(50), name: 'Vaniglia Bourbon', unit: 'kg' as const };
+  const glassa: CoverageRecipe = { id: id(3), name: 'Glassa', ingredients: [{ quantity: 0.4, unit: 'g', product: vaniglia }] };
+  const frollini: CoverageRecipe = { id: id(4), name: 'Frollini', ingredients: [{ quantity: 1.4, unit: 'g', product: vaniglia }] };
+
+  it('0,4 g per dose e saldo zero: scoperta, e la mancanza si legge', async () => {
+    serve([glassa], { [vaniglia.id]: 0 });
+    const one = await answer({ items: [{ recipeId: glassa.id, batches: 1 }] });
+    expect(one).toMatch(/^Glassa, 1 dose: no, secondo le giacenze registrate gli ingredienti non bastano\.$/m);
+    expect(one).toContain('• Vaniglia Bourbon: servono 0,0004 kg, in magazzino 0 kg → mancano 0,0004 kg');
+    const all = await answer({});
+    expect(all).toMatch(/per l'unica ricetta attiva non risultano gli ingredienti di una dose intera\./);
+    expect(all).toMatch(/Non bastano per: Glassa \(manca Vaniglia Bourbon\)\./);
+    // Senza saldo registrato il fabbisogno si legge lo stesso.
+    serve([glassa], {});
+    expect(await answer({ items: [{ recipeId: glassa.id, batches: 1 }] })).toContain('• Vaniglia Bourbon: servono 0,0004 kg, ma non c\'è un saldo registrato');
+  });
+
+  it('2 g a magazzino e 1,4 g per dose: una dose sì, il massimo è una; due dosi no, con i numeri che tornano', async () => {
+    serve([frollini], { [vaniglia.id]: 0.002 });
+    const all = await answer({});
+    expect(all).toMatch(/^• Frollini$/m);
+    expect(all).not.toMatch(/fino a/);
+    const one = await answer({ items: [{ recipeId: frollini.id, batches: 1 }], ingredientProductIds: [vaniglia.id] });
+    expect(one).toMatch(/^Frollini, 1 dose: sì, secondo le giacenze registrate gli ingredienti bastano\.$/m);
+    expect(one).toContain('Vaniglia Bourbon: servono 0,0014 kg, in magazzino 0,002 kg: basta.');
+    const two = await answer({ items: [{ recipeId: frollini.id, batches: 2 }] });
+    expect(two).toMatch(/^Frollini, 2 dosi: no, secondo le giacenze registrate gli ingredienti non bastano\. Bastano per 1 dose\.$/m);
+    expect(two).toContain('• Vaniglia Bourbon: servono 0,0028 kg, in magazzino 0,002 kg → mancano 0,0008 kg');
+  });
+
+  it('due ricette sugli stessi 2 g: coperte una per una, insieme no', async () => {
+    serve([frollini, { ...frollini, id: id(5), name: 'Biscotti' }], { [vaniglia.id]: 0.002 });
+    expect(await answer({})).toMatch(/Tutte insieme non ci stanno: Vaniglia Bourbon non basta per farle tutte\./);
+  });
+
+  it('saldo negativo piccolo: si legge negativo, mai «-0 kg»; i numeri di sempre non cambiano', async () => {
+    serve([frollini], { [vaniglia.id]: -0.0004 });
+    const out = await answer({ items: [{ recipeId: frollini.id, batches: 1 }] });
+    expect(out).toContain('• Vaniglia Bourbon: servono 0,0014 kg; il saldo è negativo (-0,0004 kg, da verificare) e lo conto come zero → mancano 0,0014 kg');
+    expect(out).not.toMatch(/-0 kg/);
+    // 0,75 − 0,6 in virgola mobile è 0,15000000000000002: nel testo resta 0,15.
+    serve([brioche], { farina: 10, burro: 0.6 });
+    expect(await answer({ items: [{ recipeId: brioche.id, batches: 3 }] })).toContain('• Burro: servono 1,5 kg, in magazzino 0,6 kg → mancano 0,9 kg');
+  });
+});

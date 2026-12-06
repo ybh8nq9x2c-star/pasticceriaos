@@ -12,6 +12,7 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/webhooks/telegram/route';
+import * as catalog from '@/modules/catalog/service';
 import * as inventory from '@/modules/inventory/service';
 import * as production from '@/modules/production/service';
 import * as team from '@/modules/identity/team';
@@ -524,5 +525,59 @@ describe('9 · dal webhook Telegram alla risposta (route vera, Telegram finto lo
     const { status, text } = await post(textUpdate(chat, QUESTION));
     expect(status).toBe(200);
     expect(text).toBe(notMemberNotice('telegram'));
+  });
+});
+
+describe('10 · scorte in kg e dosi in grammi: nessun arrotondamento prima del confronto', () => {
+  // Vaniglia a ZERO registrato e 0,4 g per dose di glassa; cannella a 2 g e 1,4 g per dose di frollini. I saldi
+  // sono contati in GRAMMI con il servizio vero, come dal sito: il database li tiene in kg (0 e 0,002).
+  // Arrotondare a 3 decimali prima del confronto faceva 0,0004 kg = 0 (glassa «coperta» con il saldo a zero)
+  // e 0,0014 kg = 0,001 (frollini «fino a 2 dosi», ma due dosi «non bastano»).
+  let k: World;
+  let cannella: string;
+
+  beforeAll(async () => {
+    k = await createWorld('cov-k', { stock: false });
+    const ids = await k.site(async () => ({
+      vaniglia: (await catalog.createIngredient({ name: 'Vaniglia Bourbon', unit: 'kg', supplierId: null, unitPrice: '300' })).id,
+      cannella: (await catalog.createIngredient({ name: 'Cannella', unit: 'kg', supplierId: null, unitPrice: '40' })).id,
+    }));
+    cannella = ids.cannella;
+    await k.site(async () => {
+      await catalog.createRecipe({ name: 'Glassa', basePortions: 10, ingredients: [{ ingredientProductId: ids.vaniglia, quantity: '0.4', unit: 'g', sortOrder: 0 }] });
+      await catalog.createRecipe({ name: 'Frollini', basePortions: 30, ingredients: [{ ingredientProductId: ids.cannella, quantity: '1.4', unit: 'g', sortOrder: 0 }] });
+    });
+    // Zero REGISTRATO: su un ingrediente mai contato un conteggio a 0 è respinto («già allineato»).
+    await counted(k, ids.vaniglia, '1', 'g');
+    await counted(k, ids.vaniglia, '0', 'g');
+    await counted(k, ids.cannella, '2', 'g');
+    expect(await stockOf(k, ids.vaniglia)).toBe(0);
+    expect(await stockOf(k, ids.cannella)).toBe(0.002);
+  }, 120_000);
+
+  it('0,4 g per dose e saldo zero: la glassa è scoperta e la mancanza si legge', async () => {
+    const before = [await proposals(k), await movements(k)];
+    const out = body(await k.chat.say('mi bastano gli ingredienti per la glassa?'));
+    expect(out).toMatch(/^Glassa, 1 dose: no, secondo le giacenze registrate gli ingredienti non bastano\.$/m);
+    expect(out).toContain('• Vaniglia Bourbon: servono 0,0004 kg, in magazzino 0 kg → mancano 0,0004 kg');
+    expect([await proposals(k), await movements(k)]).toEqual(before);
+  });
+
+  it('2 g a magazzino e 1,4 g per dose: i frollini si fanno una volta sola, e due dosi non bastano', async () => {
+    const before = [await proposals(k), await movements(k)];
+    const list = body(await k.chat.say(QUESTION));
+    expect(list).toMatch(/^• Frollini$/m);
+    expect(list).not.toMatch(/Frollini \(fino a/);
+    expect(list).toMatch(/Non bastano per: Glassa \(manca Vaniglia Bourbon\)\./);
+    const one = body(await k.chat.say('mi bastano gli ingredienti per i frollini?'));
+    expect(one).toMatch(/^Frollini, 1 dose: sì, secondo le giacenze registrate gli ingredienti bastano\.$/m);
+    expect(one).not.toMatch(/Bastano fino a/);
+    // La domanda successiva sulle due dosi, e la stessa scritta per intero: lo stesso esito.
+    for (const question of ['e per 2 dosi?', 'posso fare 2 dosi di frollini?']) {
+      const two = body(await k.chat.say(question));
+      expect(two, question).toMatch(/^Frollini, 2 dosi: no, secondo le giacenze registrate gli ingredienti non bastano\. Bastano per 1 dose\.$/m);
+      expect(two, question).toContain('• Cannella: servono 0,0028 kg, in magazzino 0,002 kg → mancano 0,0008 kg');
+    }
+    expect([await proposals(k), await movements(k), await stockOf(k, cannella)]).toEqual([...before, 0.002]);
   });
 });

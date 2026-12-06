@@ -42,7 +42,9 @@ describe('recipeCoverage', () => {
   it('le dosi richieste moltiplicano il fabbisogno', () => {
     const c = recipeCoverage(crostata, 3, stock({ farina: 2, burro: 0.6, uova: 12 }));
     expect(c.status).toBe('short');
-    expect(line(c, 'burro')).toMatchObject({ required: 0.75, missing: 0.15 });
+    // Precisione piena: 0,75 − 0,6 in virgola mobile è 0,15000000000000002; si arrotonda solo nel testo.
+    expect(line(c, 'burro').required).toBeCloseTo(0.75, 12);
+    expect(line(c, 'burro').missing).toBeCloseTo(0.15, 12);
     expect(line(c, 'farina')).toMatchObject({ status: 'covered', required: 1.5 });
     expect(c.maxBatches).toBe(2);
   });
@@ -88,7 +90,9 @@ describe('recipeCoverage', () => {
     // 0,5 kg coprono ciascuna riga da sola (0,3) ma non la somma (0,6).
     const c = recipeCoverage(twice, 1, stock({ burro: 0.5 }));
     expect(c.lines).toHaveLength(1);
-    expect(c.lines[0]).toMatchObject({ status: 'short', required: 0.6, missing: 0.1 });
+    expect(c.lines[0]).toMatchObject({ status: 'short' });
+    expect(c.lines[0].required).toBeCloseTo(0.6, 12);
+    expect(c.lines[0].missing).toBeCloseTo(0.1, 12);
     expect(c.status).toBe('short');
   });
 
@@ -129,5 +133,58 @@ describe('sharedStock', () => {
     expect(sharedStock([recipeCoverage(brioche, 1, s), recipeCoverage(biscotti, 1, s)])).toEqual([]);
     // La crostata non è coperta (farina sconosciuta): il suo burro non conta fra le scorte contese.
     expect(sharedStock([recipeCoverage(crostata, 1, s), recipeCoverage(brioche, 1, s)])).toEqual([]);
+  });
+});
+
+// Scorte in kg e dosi in grammi: 0,4 g sono 0,0004 kg. Arrotondare a 3 decimali PRIMA del confronto li faceva
+// diventare 0 (una dose «coperta» con il saldo a zero) e 1,4 g diventavano 0,001 kg (due dosi «possibili» con 2 g).
+describe('scorte in kg, dosi in grammi: il confronto è a precisione piena', () => {
+  const vaniglia = { id: 'vaniglia', name: 'Vaniglia Bourbon', unit: 'kg' as const };
+  const perDose = (grams: number, name = 'Frollini'): CoverageRecipe => ({ id: name.toLowerCase(), name, ingredients: [{ quantity: grams, unit: 'g', product: vaniglia }] });
+
+  it('0,4 g per dose e saldo zero registrato: scoperta, mancano 0,0004 kg e non 0', () => {
+    const c = recipeCoverage(perDose(0.4, 'Glassa'), 1, stock({ vaniglia: 0 }));
+    expect(c).toMatchObject({ status: 'short', maxBatches: 0 });
+    const l = line(c, 'vaniglia');
+    expect(l).toMatchObject({ status: 'short', stock: 0 });
+    expect(l.required).toBeCloseTo(0.0004, 12);
+    expect(l.missing).toBeCloseTo(0.0004, 12);
+  });
+
+  it('2 g a magazzino e 1,4 g per dose: il massimo è una dose, e due dosi non bastano', () => {
+    const s = stock({ vaniglia: 0.002 });
+    const one = recipeCoverage(perDose(1.4), 1, s);
+    expect(one).toMatchObject({ status: 'covered', maxBatches: 1 });
+    const two = recipeCoverage(perDose(1.4), 2, s);
+    expect(two).toMatchObject({ status: 'short', maxBatches: 1 });
+    expect(line(two, 'vaniglia').required).toBeCloseTo(0.0028, 12);
+    expect(line(two, 'vaniglia').missing).toBeCloseTo(0.0008, 12);
+  });
+
+  it('esito coerente: N dosi sono coperte se e solo se N non supera il massimo, anche sul confine esatto', () => {
+    // Dosi e saldi con i decimali che il database conserva (NUMERIC(10,4)); [grammi per dose, saldo in kg].
+    const cases: [number, number][] = [[1.4, 0.002], [1.4, 0.0028], [1.4, 0.0042], [0.4, 0], [0.4, 0.0012], [0.1, 0.0003], [2.5, 0.0074], [333.3333, 1]];
+    for (const [grams, kg] of cases) {
+      const s = stock({ vaniglia: kg });
+      const max = recipeCoverage(perDose(grams), 1, s).maxBatches!;
+      for (let n = 1; n <= max + 2; n++) {
+        expect(recipeCoverage(perDose(grams), n, s).status, `${grams} g × ${n} con ${kg} kg (massimo ${max})`).toBe(n <= max ? 'covered' : 'short');
+      }
+    }
+    // 4,2 g sono esattamente tre dosi da 1,4 g.
+    expect(recipeCoverage(perDose(1.4), 3, stock({ vaniglia: 0.0042 }))).toMatchObject({ status: 'covered', maxBatches: 3 });
+  });
+
+  it('saldo negativo piccolo: resta negativo, non diventa «-0» né zero disponibile per sbaglio', () => {
+    const c = recipeCoverage(perDose(1.4), 1, stock({ vaniglia: -0.0004 }));
+    expect(line(c, 'vaniglia')).toMatchObject({ status: 'negative', stock: -0.0004 });
+    expect(c).toMatchObject({ status: 'short', maxBatches: 0 });
+  });
+
+  it('due ricette coperte una per una sugli stessi 2 g: insieme non ci stanno', () => {
+    const s = stock({ vaniglia: 0.002 });
+    expect(sharedStock([recipeCoverage(perDose(1.4), 1, s), recipeCoverage(perDose(1.4, 'Biscotti'), 1, s)])).toEqual([
+      { ingredientProductId: 'vaniglia', ingredientName: 'Vaniglia Bourbon', recipeNames: ['Frollini', 'Biscotti'], exceeds: true },
+    ]);
   });
 });
