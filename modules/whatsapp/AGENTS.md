@@ -322,12 +322,14 @@ per la crostata?», «che cosa mi manca per 3 infornate di brioche?», «che cos
   Il fabbisogno di N dosi è N volte quello di una, e lo stesso numero di dosi intere decide «fino a N dosi» e
   la risposta su N dosi: non possono contraddirsi. Il testo usa `formatQuantityFull` (`lib/units.ts`): fino a 7
   decimali (4 di `NUMERIC(10,4)` + 3 della conversione g → kg), senza zeri finali e senza «-0» — «servono
-  0,0028 kg, in magazzino 0,002 kg → mancano 0,0008 kg». Lo stesso formato è sul sito (nuovo piano, dettaglio
-  del piano, riquadro «da fare» della dashboard, anteprima di «Conferma produzione», ricevuta e movimenti del
-  piano completato). Anche l'anteprima
+  0,0028 kg, in magazzino 0,002 kg → mancano 0,0008 kg». Lo stesso formato vale per ogni misura del sito
+  (piano, «Conferma produzione» e ricevuta del piano, ma anche ricette, magazzino, movimenti, lotti, ordini,
+  ricevimenti; regola nell'AGENTS.md radice). Anche l'anteprima
   (`modules/production/preflight.ts`) calcola consumi, saldo dopo, lotti e quota senza lotto a precisione piena,
   come la RPC `post_production_items`, che somma in numeric e arrotonda solo salvando il movimento
-  (`NUMERIC(10,4)`). `formatQty` (3 decimali) resta per il resto del canale.
+  (`NUMERIC(10,4)`). `formatQty` (3 decimali) resta per il resto del canale, compresi saldo e «in arrivo» della
+  risposta sulle scorte: l'atteso degli ordini arriva a 4 decimali (`expectedStock`) e il gestore lo riporta
+  al millesimo, così la risposta non cambia.
 - **Cinque esiti distinti, mai fusi**: *manca* (saldo ≥ 0 insufficiente, con la quantità), *saldo negativo* (vale
   zero e lo si dice), *saldo mai registrato* (nessuna riga in `inventory_levels` = nessun movimento: «non lo so»,
   non «manca»), *unità non convertibile* (nessun totale parziale), *ricetta incompleta* (senza righe, riga

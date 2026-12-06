@@ -159,3 +159,25 @@ describe('receiptLineFacts', () => {
     expect(receiptLineFacts({ ...base, qtyReceived: 0 }).difference).toBeNull();
   });
 });
+
+describe('misure per intero: ordini e ricevimenti hanno 4 decimali', () => {
+  it('expectedStock: un residuo di 0,0004 kg resta atteso, non «0»', () => {
+    const e = expectedStock([line({ quantityOrdered: 0.0012, quantityReceived: 0.0008 })], 'kg');
+    expect(e.quantity).toBe(0.0004);
+    expect(expectedStockFact(e)?.detail).toBe('da 1 ordine aperto');
+  });
+
+  it('expectedStock: il rumore dei float sparisce (0,1 + 0,2 → 0,3)', () => {
+    expect(expectedStock([line({ quantityOrdered: 0.1 }), line({ orderId: 'o2', quantityOrdered: 0.2 })], 'kg').quantity).toBe(0.3);
+  });
+
+  it('receiptLineFacts: 0,0004 kg meno dell\'atteso è una differenza, come per la revisione del ricevimento', () => {
+    const f = receiptLineFacts({ qtyExpected: 1.0004, qtyReceived: 1, qtyPosted: 0, lineStatus: 'matched' });
+    expect(f.difference).toBe(-0.0004);
+    expect(f.received?.detail).toBe("−0,0004 rispetto all'atteso");
+  });
+
+  it('receiptLineFacts: quanto è ricevuto e non ancora a magazzino, per intero', () => {
+    expect(receiptLineFacts({ qtyExpected: 0.0006, qtyReceived: 0.0006, qtyPosted: 0.0002, lineStatus: 'matched' }).pendingPost).toBe(0.0004);
+  });
+});

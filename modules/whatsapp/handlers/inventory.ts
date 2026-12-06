@@ -27,8 +27,12 @@ export const stock: ReadAction<{ ingredientProductIds: string[] }> = {
         continue;
       }
       const parts = [`${answer.name}: ${qty(answer.answer.quantity, answer.unit)} in magazzino`];
-      if (answer.incoming && answer.incoming.quantity > 0) {
-        parts.push(`in arrivo ${qty(answer.incoming.quantity, answer.unit)} da ${answer.incoming.orderCount} ordin${answer.incoming.orderCount === 1 ? 'e' : 'i'}`);
+      // La chat scrive le quantità al millesimo (formatQty). L'atteso arriva per intero (4 decimali, come
+      // gli ordini): si arrotonda allo stesso passo, così un residuo sotto il millesimo resta fuori e non
+      // diventa «in arrivo 0 kg». È la risposta di prima, invariata.
+      const incoming = answer.incoming ? Math.round(answer.incoming.quantity * 1000) / 1000 : 0;
+      if (answer.incoming && incoming > 0) {
+        parts.push(`in arrivo ${qty(incoming, answer.unit)} da ${answer.incoming.orderCount} ordin${answer.incoming.orderCount === 1 ? 'e' : 'i'}`);
       }
       const expiring = answer.batches?.valid[0];
       if (expiring) parts.push(`primo lotto in scadenza il ${formatDate(expiring.expiryDate)}`);
