@@ -4,11 +4,12 @@
 // e controlla che URL e pagina mostrata coincidano SENZA un secondo tocco.
 // Scenari 1–4: la risposta trattenuta è superata (con il reducer originale la pagina lasciata torna a schermo).
 // Scenari 5–6: lo stato cambia ma la pagina della risposta è ancora quella giusta (la correzione non deve perderla).
+// Scenario 7: redirect al login. Scenario 8: una Server Action completa mentre la risposta è trattenuta.
 // =============================================================================
 import { expect, test, type Page } from '@playwright/test';
 import {
-  HOLD_MS, SETTLE_MS, countNavigationFetches, expectHeldRace, go, holdNavigationFetch, shown, trackPrefetches,
-  waitPrefetched, type Nav,
+  ACTION_HOLD_MS, HOLD_MS, SETTLE_MS, countNavigationFetches, expectHeldRace, go, holdNavigationFetch, shown,
+  trackPrefetches, waitPrefetched, type Nav,
 } from './stale-patch';
 
 const tabs = (page: Page) => page.getByTestId('warehouse-tabs');
@@ -174,5 +175,64 @@ export function defineStalePatchTests(nav: Nav) {
     await go(nav, page, '/inventory');
     await expect(page).toHaveURL(/\/login/);
     await expect(page.getByLabel('Email')).toBeVisible();
+  });
+
+  test('ADR 018 · Server Action mentre la risposta di Magazzino è trattenuta: l’esito resta a schermo', async ({ page }) => {
+    await page.goto('/ingredients');
+    const hrefs = await page
+      .locator('a[href^="/ingredients/"]')
+      .evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''));
+    const ingredient = hrefs.find((h) => /^\/ingredients\/[0-9a-f-]{36}$/.test(h));
+    test.skip(!ingredient, 'nessun ingrediente della pasticceria');
+
+    const prefetched = trackPrefetches(page);
+    await page.goto('/dashboard');
+    await nav.reveal(page, '/inventory');
+    await waitPrefetched(prefetched, ['/inventory']);
+    // Il server prepara SUBITO la pagina Magazzino (dati di prima dell'azione); la risposta arriva dopo.
+    const hold = await holdNavigationFetch(page, '/inventory', ACTION_HOLD_MS, 1, { renderNow: true });
+
+    await go(nav, page, '/inventory');
+    await expect(page).toHaveURL(/\/inventory$/);
+    await expectHeldRace(hold);
+    // Navigazione nel client verso l'ingrediente (come un collegamento), poi rettifica per conteggio: Server
+    // Action che rinnova /inventory (revalidatePath), dopo la quale Next riparte da una cache del router vuota.
+    await page.evaluate(
+      (h) => (window as unknown as { next: { router: { push: (h: string) => void } } }).next.router.push(h),
+      ingredient!,
+    );
+    await expect(page).toHaveURL(new RegExp(`${ingredient}$`));
+    const rettifica = page.locator('#rettifica');
+    await expect(rettifica).toBeVisible();
+    const name = (await shown(page)).h1;
+    expect(name).not.toBe('');
+    const counted = String(500 + (Date.now() % 400));
+    await rettifica.getByRole('button', { name: 'Conteggio', exact: true }).click();
+    await page.getByLabel('Conteggio reale').fill(counted);
+    await rettifica.getByRole('button', { name: 'Allinea', exact: true }).click();
+    await page.getByRole('button', { name: 'Allinea stock' }).click();
+    const outcome = page.getByRole('status').filter({ hasText: /aggiornat|allineat|registrat/i }).first();
+    await expect(outcome).toBeVisible({ timeout: 30_000 });
+    expect(hold.released(), 'esito della Server Action arrivato con la risposta di Magazzino ancora trattenuta').toBe(false);
+
+    await hold.finished();
+    await page.waitForTimeout(SETTLE_MS);
+    // Firma del fermo con il reducer originale: URL dell'ingrediente, Magazzino a schermo, esito sparito.
+    expect(await shown(page)).toEqual({ path: ingredient, h1: name });
+    await expect(outcome).toBeVisible();
+
+    // Indietro su Magazzino: pagina coerente con l'URL. Il riepilogo «Contati oggi» dice quale versione si vede
+    // (la risposta tardiva era stata preparata prima dell'azione): lo si registra accanto a quello dopo il
+    // ricaricamento, per il residuo dichiarato nell'ADR 018.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/inventory$/);
+    await expect(tabs(page)).toBeVisible();
+    expect((await shown(page)).h1).toBe('Magazzino');
+    const counts = page.getByTestId('today-counts').locator('summary');
+    const fromHistory = ((await counts.textContent()) ?? '').replace(/\s+/g, ' ').trim();
+    await page.reload();
+    await expect(tabs(page)).toBeVisible();
+    const fresh = ((await counts.textContent()) ?? '').replace(/\s+/g, ' ').trim();
+    console.log(`[ADR 018 · residuo] Magazzino con «indietro»: «${fromHistory}»; dopo il ricaricamento: «${fresh}»`);
   });
 }

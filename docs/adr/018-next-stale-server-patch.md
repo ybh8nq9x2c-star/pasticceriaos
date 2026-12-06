@@ -107,10 +107,13 @@ completata e verificata). B resta da proporre con l'aggiornamento di piattaforma
     4. annidato: dal dettaglio del piano a Magazzino e indietro mentre Magazzino è in arrivo;
     5. indietro e avanti a risposta trattenuta (controllo);
     6. `router.refresh()` a risposta trattenuta (controllo);
-    7. redirect al login a sessione scaduta (controllo).
+    7. redirect al login a sessione scaduta (controllo);
+    8. Server Action durante la corsa. La risposta di Magazzino resta trattenuta 10 s, già preparata dal server.
+       Intanto si va sul dettaglio di un ingrediente e si registra una rettifica per conteggio, che rinnova
+       `/inventory`. All'arrivo della risposta l'esito deve restare a schermo.
 
-    Negli scenari 1–4 la spec verifica prima che l'URL sia cambiato con la risposta ancora trattenuta, cioè che la
-    corsa ci sia davvero.
+    Negli scenari 1–4 e 8 la spec verifica prima che la corsa ci sia davvero: l'URL è cambiato con la risposta
+    ancora trattenuta, e nello scenario 8 anche l'esito dell'azione è arrivato prima della risposta.
 - **Cache webpack.** `next.config.mjs` aggiunge a `config.cache.version` anche l'impronta dei due reducer. È la
   stessa precauzione dell'ADR 010: Next dichiara `node_modules` come percorso gestito, che webpack valuta per versione
   del pacchetto e non per contenuto.
@@ -121,11 +124,15 @@ completata e verificata). B resta da proporre con l'aggiornamento di piattaforma
   `scripts/e2e/b1-repro/prebuild.sh` con `F0_REPRO=unfixed`.
 - **Residuo dichiarato.** Un redirect superato (risposta con `canonicalUrl`) segue ancora il percorso originale. In
   pratica è il middleware che manda al login a sessione scaduta, dove l'utente arriverebbe comunque.
-- **Residuo dalla lettura del codice, non riprodotto.** Dopo una Server Action che rinnova i dati, Next svuota la
-  cache del router (`server-action-reducer`). Se in quel momento la risposta di una pagina lasciata è ancora in
-  arrivo, al suo arrivo rientra in cache con i dati di prima dell'azione. Tornando su quella pagina con «indietro» si
-  può vedere quella versione, finché la pagina non viene richiesta di nuovo (ricarica o nuova navigazione). Senza la
-  correzione la stessa risposta sostituiva la pagina aperta.
+- **Residuo osservato: dati di prima di una Server Action nel ritorno con «indietro».** Dopo una Server Action che
+  rinnova i dati, Next riparte da una cache del router vuota (`server-action-reducer`). Se in quel momento la
+  risposta di una pagina lasciata è ancora in arrivo, al suo arrivo entra in quella cache con i dati di prima
+  dell'azione.
+  - Effetto: tornando su quella pagina con «indietro» si vede la versione di prima, finché la pagina non viene
+    richiesta di nuovo (ricarica o nuova navigazione).
+  - Osservato nello scenario 8: «Contati oggi · 2 rettifiche» con «indietro», 3 dopo il ricaricamento.
+  - Il caso richiede la stessa corsa del fermo. L'esito dell'azione resta corretto sulla pagina aperta.
+  - Senza la correzione, la stessa risposta sostituisce la pagina aperta e l'esito sparisce (scenario 8 rosso).
 - **Rimozione.** Quando Next viene aggiornato, la guardia di versione fa fallire l'install. Con Next 16 si tolgono lo
   script, i suoi agganci e il test, perché quel codice non esiste più. Con un'altra 15.x si rivedono i pattern.
 
@@ -148,13 +155,16 @@ Codice integrato sul ramo di rilascio, build di produzione, stack dedicato `bake
 
 | spec `60-`/`997-f0-risposta-superata` | reducer originale | con la correzione |
 |---|---|---|
-| 4 scenari di risposta superata, iPhone 14 WebKit | **4/4 fermi**: URL nuovo, pagina vecchia | 4/4 coerenti |
-| 4 scenari di risposta superata, desktop Chromium | **4/4 fermi** | 4/4 coerenti |
+| 5 scenari di risposta superata (1–4 e 8, Server Action), iPhone 14 WebKit | **5/5 fermi**: URL nuovo, pagina vecchia | 5/5 coerenti |
+| 5 scenari di risposta superata (1–4 e 8), desktop Chromium | **5/5 fermi** | 5/5 coerenti |
 | 3 scenari di controllo (indietro/avanti e `router.refresh()` a risposta trattenuta, redirect al login) | passano | passano |
 | spec F0 (`60-faseF-mobile`) a +150 ms, iPhone 14 WebKit, ordine naturale (nessuna risposta trattenuta) | **7/30 fermi**; ripetuta dopo la build corretta: **5/15** | 0/30 |
 
-Firme dei fermi con il reducer originale: Magazzino → «Produzione» con URL `/inventory`; indietro su Oggi →
-«Produzione» con URL `/dashboard`; indietro sul dettaglio del piano → Magazzino con l'URL del piano.
+Firme dei fermi con il reducer originale:
+- Magazzino → «Produzione» con URL `/inventory`;
+- indietro su Oggi → «Produzione» con URL `/dashboard`;
+- indietro sul dettaglio del piano → Magazzino con l'URL del piano;
+- dopo la Server Action → «Magazzino» con l'URL dell'ingrediente, esito dell'azione sparito.
 
 Build come Railway: `git archive` del commit, `npm ci`, `npm run build`, poi la stessa copia ricompilata. Si conta il
 numero di chunk del client che contengono la guardia (`.previousTree!==`).

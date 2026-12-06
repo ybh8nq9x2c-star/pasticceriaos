@@ -77,8 +77,12 @@ export type Hold = {
 /**
  * Trattiene per `ms` le prime `times` richieste di navigazione RSC (non prefetch) verso `pathname`.
  * `finished()` si risolve quando la risposta trattenuta è arrivata per intero.
+ * Con `renderNow` la richiesta parte subito e il server risponde con i dati di quel momento; è la risposta a
+ * restare ferma per `ms` prima di arrivare al browser. Serve quando nel frattempo i dati cambiano (Server Action).
  */
-export async function holdNavigationFetch(page: Page, pathname: string, ms: number, times = 1): Promise<Hold> {
+export async function holdNavigationFetch(
+  page: Page, pathname: string, ms: number, times = 1, opts: { renderNow?: boolean } = {},
+): Promise<Hold> {
   let remaining = times;
   let released = false;
   let resolveRequest!: (r: Request) => void;
@@ -90,9 +94,11 @@ export async function holdNavigationFetch(page: Page, pathname: string, ms: numb
       if ((await kind(req)) !== 'navigation' || remaining <= 0) return route.fallback();
       remaining -= 1;
       resolveRequest(req);
+      const early = opts.renderNow ? await route.fetch() : null;
       await new Promise((r) => setTimeout(r, ms));
       released = true;
-      await route.continue();
+      if (early) await route.fulfill({ response: early });
+      else await route.continue();
     },
   );
   return {
@@ -142,3 +148,5 @@ export async function shown(page: Page) {
 /** Dopo l'arrivo della risposta trattenuta, il tempo perché il router la applichi (o la metta in cache). */
 export const SETTLE_MS = 1_000;
 export const HOLD_MS = 2_500;
+/** Trattenuta lunga: copre una navigazione e una Server Action completa prima dell'arrivo. */
+export const ACTION_HOLD_MS = 10_000;

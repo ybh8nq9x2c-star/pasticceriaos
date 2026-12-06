@@ -2051,7 +2051,8 @@ Ramo d'integrazione `release/nav-f0` da `origin/main` = `92047a5`, storia linear
 - `f140399` (ADR 018);
 - `cfe09bc` (profilo `rel` del banco di misura).
 
-Gate sul codice di `cfe09bc`; dopo cambiano solo documenti (questo runbook, `NAVIGAZIONE_RAPIDA.md`, ADR 018).
+Gate sul codice dell'app di `cfe09bc`. Dopo cambiano solo i documenti (questo runbook, `NAVIGAZIONE_RAPIDA.md`,
+ADR 018) e l'helper e2e delle spec ADR 018, per lo scenario 8; quelle due spec sono state rilanciate per intero.
 Condizioni: Node 22.22.0, stack locale dedicato `bakeryos-rel` (porte 563xx, app :3601/:3602), dati sintetici.
 
 | Gate | Comando | Esito |
@@ -2061,14 +2062,14 @@ Condizioni: Node 22.22.0, stack locale dedicato `bakeryos-rel` (porte 563xx, app
 | lint | `npm run lint` | 0 errori, 40 avvisi, nessuno nei file del ramo |
 | build come Railway | `git archive cfe09bc`, `npm ci`, `npm run build` (copia pulita, cache vuota) | riuscita. In `postinstall`: `✓ ADR 010: … applicata a 10 file` e `✓ ADR 018: … applicata a 2 file`. In `prebuild`: `presente in 10 file` e `presente in 2 file`. Un chunk del client contiene la guardia (`.previousTree!==`) |
 | cache webpack (ADR 018) | sulla stessa copia, a cache calda: (1) `--revert` e `next build`; (2) correzione riapplicata e `npm run build`; (3) controllo negativo con `next.config.mjs` senza l'impronta dei reducer | con l'impronta, la cache segue il reducer: 0 chunk con la guardia dopo il ripristino, 1 dopo la riapplicazione. Il controllo negativo non ha mostrato il difetto: senza impronta webpack ha ricompilato il reducer comunque (0). L'impronta resta come garanzia in più (ADR 018, Misure) |
-| e2e completa | `local.sh all` (stack da zero) | 198 superati, 4 saltati, 0 falliti (7,7 min). Saltati: A8 ed E35 (seed), TP1 e TP2 (solo in configurazione di produzione, vedi 89). Le spec 97, 98 e 99 abilitate con una sostituzione temporanea del nome del container nelle tre spec, annullata dopo la corsa. Verdi anche i 14 scenari ADR 018 (7 desktop, 7 telefono) e 86 · T9 |
+| e2e completa | `local.sh all` (stack da zero) | 198 superati, 4 saltati, 0 falliti (7,7 min). Saltati: A8 ed E35 (seed), TP1 e TP2 (solo in configurazione di produzione, vedi 89). Le spec 97, 98 e 99 abilitate con una sostituzione temporanea del nome del container nelle tre spec, annullata dopo la corsa. Verdi anche i 14 scenari ADR 018 di allora (7 desktop, 7 telefono) e 86 · T9. Lo scenario 8 è stato aggiunto dopo: le due spec intere sono state rilanciate rosse e verdi (righe ADR 018) |
 | e2e 85 da stack nuovo | `local.sh all tests/85-whatsapp.spec.ts` | 11/11 |
 | integrazione del canale | `local.sh whatsapp` | 20 file, 451/451 |
 | e2e 86 da stack nuovo | `local.sh all tests/86-telegram.spec.ts` | 12/12 |
 | e2e 89, configurazione di produzione di Telegram | env con `TELEGRAM_CHANNEL=production`, nome del bot, segreto di 48 caratteri, senza `TELEGRAM_TEST_ENGINE`; `local.sh app` + `test` | 5/5 (compresi TP1 e TP2); all'avvio `[telegram] recupero dei media acquisiti attivo`; file d'ambiente ripristinato dopo la corsa |
 | ADR 010, B1/B2 | banco `scripts/e2e/b1-repro/` sullo stack della suite: build con `B1_REPRO=instrument` (con la correzione) e con `instrument+unfixed` (senza). B1 = `repeat-nav.mjs 20` (copia temporanea con la porta dello stack); B2 = `local.sh test tests/90-sales-area.spec.ts --repeat-each=5` | con la correzione: B1 20/20, B2 43/43. Senza: B1 3/20 (17 navigazioni ferme), B2 38/43 (prenotazione 0/5). La protezione ADR 010 resta attiva e il banco la distingue |
-| ADR 018, rosso | build con `F0_REPRO=unfixed` (`E2E_APP_PREBUILD=scripts/e2e/b1-repro/prebuild.sh PERF_STACK=rel bash e2e/perf/run.sh app base`), poi `PERF_STACK=rel bash e2e/perf/run.sh test base tests/60-f0-risposta-superata.spec.ts tests/997-f0-risposta-superata.spec.ts` | 8 falliti, 9 superati. I 4 scenari di risposta superata falliscono su telefono e su desktop, tutti con la firma del fermo (URL nuovo, pagina vecchia); setup e controlli passano |
-| ADR 018, verde | stessa spec contro la build del ramo (`run.sh test work …`) | 17/17 |
+| ADR 018, rosso (spec con lo scenario 8 della Server Action, rilanciata dopo la modifica) | stack nuovo, `run.sh derive`; build con `F0_REPRO=unfixed` (`E2E_APP_PREBUILD=scripts/e2e/b1-repro/prebuild.sh PERF_STACK=rel bash e2e/perf/run.sh app base`); fixture sintetica di un piano per lo scenario 4; poi `PERF_STACK=rel bash e2e/perf/run.sh test base tests/60-f0-risposta-superata.spec.ts tests/997-f0-risposta-superata.spec.ts` | 10 falliti, 9 superati. I 5 scenari di risposta superata (1–4 e 8) falliscono su telefono e su desktop, tutti con la firma del fermo (URL nuovo, pagina vecchia). Nello scenario 8 l'esito della Server Action sparisce. Setup e controlli passano. Nessuno scenario saltato |
+| ADR 018, verde | stesse spec contro la build del ramo (`run.sh app work`, `run.sh test work …`) | 19/19. Scenario 8: l'esito resta a schermo. Al ritorno con «indietro» su Magazzino si vedono i dati di prima dell'azione fino al ricaricamento («Contati oggi · 2» poi 3): residuo dichiarato nell'ADR 018 |
 | fermo naturale: F0 di `60-faseF-mobile` a +150 ms, iPhone 14 WebKit, nessuna risposta trattenuta | `PERF_STACK=rel bash e2e/perf/stall.sh base red-30 30`, poi `… work green-30 30`, poi `… base red-15-dopo 15` | senza correzione 7/30 fermi; con la correzione 0/30; di nuovo senza correzione 5/15 (le condizioni riproducevano ancora il fermo) |
 | prova visiva (emulazione) | Produzione trattenuta 2,5 s, poi tocco su Magazzino; WebKit iPhone 14 e Chromium desktop | senza correzione: URL `/inventory` e pagina «Produzione»; con la correzione: «Magazzino» con le schede |
 | indicatori di attesa (emulazione) | `e2e/perf/peek-nav.mjs` sulla build del ramo a +150 ms, Chromium desktop e mobile | a +100 ms dal clic: menu e schede hanno già l'URL nuovo e lo scheletro; i collegamenti interni mostrano l'indicatore sul collegamento (`data-nav-pending`). A +800 ms la pagina nuova è a schermo in tutti i casi |
@@ -2101,7 +2102,8 @@ Note alla tabella:
   viewport mobile;
 - prova autenticata in produzione: i passaggi sono nella nota di consegna.
 
-**Pre-check di produzione** (sola lettura, 2026-12-06 ≈18:35 UTC):
+**Pre-check di produzione** (sola lettura, 2026-12-06 ≈18:35 UTC, ripetuto ≈18:50 UTC subito prima del commit
+finale con gli stessi valori):
 - `main` remoto `92047a5`; nessun altro ramo con lavoro nuovo sulla navigazione (`nav/rapida` fermo a `8041391`).
 - Deploy attivo `6a1946a4` (SUCCESS, `sfo`, 1 replica), nessun deploy in corso, nessuna modifica in sospeso nella
   configurazione del servizio.
