@@ -137,6 +137,9 @@ npm run lint          # eslint . (flat config eslint.config.mjs): 0 errori richi
 Navigazioni che «non partono» o esiti di azione che non arrivano in UI su build di produzione, con il server che
 risponde bene: prima di cercare nel codice leggi [`docs/adr/010-react-render-phase-ping.md`](docs/adr/010-react-render-phase-ping.md)
 (ping di React perso durante il render, Next 15.5) e usa la riproduzione in `scripts/e2e/b1-repro/`.
+URL nuovo ma pagina vecchia dopo due tocchi rapidi (per esempio Produzione → Magazzino su telefono): leggi
+[`docs/adr/018-next-stale-server-patch.md`](docs/adr/018-next-stale-server-patch.md) (risposta superata del router di
+Next 15.5 applicata sopra la navigazione successiva; spec `60-`/`997-f0-risposta-superata`).
 
 Se la modifica tocca SQL/RPC: l'unico modo di applicarla è una nuova migration in
 `supabase/migrations_v2/` (vedi [`supabase/AGENTS.md`](supabase/AGENTS.md)). Niente edit retroattivi.
@@ -150,7 +153,8 @@ Se la modifica tocca SQL/RPC: l'unico modo di applicarla è una nuova migration 
 | `modules/identity/team.ts` + RPC `team_*` (095) | Persone e accessi: `org_members` e `org_invites` si scrivono **solo** da queste RPC (solo titolare, propria pasticceria, mai dal canale). Nel codice applicativo niente `insert/update/delete` diretti (il service role resta a seed e collaudi). Un account = una pasticceria (`P0329`). [ADR 016](docs/adr/016-team-access-individual-links.md) |
 | `lib/database.types.ts` | Tipi generati dal DB: rigenera, non editare a mano |
 | `lib/supabase/{server,middleware,admin}.ts` | Client SSR/admin. `admin` = service role, solo server |
-| `next.config.mjs` | externals pdf-parse, header no-store sul portale |
+| `next.config.mjs` | externals pdf-parse, header no-store sul portale, impronta della cache webpack sulle patch ADR 010/018 |
+| `scripts/patches/*` | Correzioni al codice di Next/React incluso ([ADR 010](docs/adr/010-react-render-phase-ping.md), [ADR 018](docs/adr/018-next-stale-server-patch.md)): `postinstall` le applica, `prebuild` le verifica, guardia sulla versione esatta di Next. A ogni aggiornamento di Next vanno riviste o tolte |
 | `package.json` `engines` + `.nvmrc` + `package-lock.json` | Pin Node 22 + integrità deploy |
 | `supabase/migrations_v2/*` | Schema + RPC + RLS. Append-only, mai riscrivere |
 

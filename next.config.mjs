@@ -22,6 +22,23 @@ function compiledReactDomFingerprint() {
   return hash.digest('hex').slice(0, 16);
 }
 
+/**
+ * ADR 018: impronta dei due reducer del server patch di Next (dove postinstall applica la correzione del
+ * patch superato). Stesso motivo dell'ADR 010: senza, una cache webpack costruita prima della patch
+ * servirebbe il reducer originale nel bundle del browser.
+ */
+function patchedRouterFingerprint() {
+  const hash = createHash('sha256');
+  const reducers = join(ROOT, 'node_modules/next/dist');
+  for (const rel of [
+    'esm/client/components/router-reducer/reducers/server-patch-reducer.js',
+    'client/components/router-reducer/reducers/server-patch-reducer.js',
+  ]) {
+    hash.update(rel).update(readFileSync(join(reducers, rel)));
+  }
+  return hash.digest('hex').slice(0, 16);
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Root di tracing esplicita: senza, Next 15 risale al primo package-lock.json
@@ -60,9 +77,11 @@ const nextConfig = {
   },
 
   webpack(config) {
-    // ADR 010: la cache si invalida quando cambia il react-dom incluso in Next (patch del ping).
+    // ADR 010 / ADR 018: la cache si invalida quando cambia il react-dom incluso in Next (patch del ping)
+    // o il reducer del server patch (patch superato).
     if (config.cache && typeof config.cache === 'object') {
-      config.cache.version = `${config.cache.version ?? ''}|react-dom:${compiledReactDomFingerprint()}`;
+      config.cache.version =
+        `${config.cache.version ?? ''}|react-dom:${compiledReactDomFingerprint()}|next-router:${patchedRouterFingerprint()}`;
     }
     return config;
   },
