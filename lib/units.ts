@@ -34,7 +34,9 @@ const FULL_QUANTITY = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 7 
  * Una quantità di ricetta o di magazzino, per intero, in italiano: fino a 7 decimali, senza zeri finali.
  * Per i confronti con il magazzino (fabbisogno, copertura): 0,4 g in kg si leggono «0,0004», una mancanza
  * positiva non diventa mai «0» e fabbisogno, saldo e mancanza tornano. Sparisce solo il rumore dei float
- * (0,15000000000000002 → «0,15»). Mai «-0». Altrove resta `formatQuantity` (3 decimali).
+ * (0,15000000000000002 → «0,15»). Mai «-0». Vale per ogni misura del sito (ricette, saldi, movimenti, lotti,
+ * ordini, ricevimenti); pezzi, porzioni, conteggi e percentuali restano su `formatQuantity` (3 decimali).
+ * Gli ordini proposti restano al millesimo: vedi `orderQuantityFor`.
  */
 export function formatQuantityFull(n: number): string {
   const text = FULL_QUANTITY.format(n);

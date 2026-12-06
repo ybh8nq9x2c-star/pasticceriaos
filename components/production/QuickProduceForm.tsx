@@ -22,6 +22,7 @@ import { newRequestKey } from '@/lib/device-draft';
 import { producedHref } from '@/lib/production-links';
 import { IDLE_STATE, UNIT_SHORT } from '@/lib/utils';
 import type { UnitOfMeasure } from '@/lib/database.types';
+import { formatQuantityFull } from '@/lib/units';
 
 interface RecipeOpt {
   id: string;
@@ -37,10 +38,6 @@ export interface SelectedRecipe {
   /** Impronta di dosi e resa vista adesso (092). */
   fingerprint: string | null;
   ingredients: { name: string; quantity: number; unit: UnitOfMeasure }[];
-}
-
-function fmtQty(n: number): string {
-  return (Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000)).replace('.', ',');
 }
 
 function SubmitButton({ disabled }: { disabled: boolean }) {
@@ -169,7 +166,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
                 {selected.ingredients.map((i, idx) => (
                   <li key={idx} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                     <span className="text-ink truncate">{i.name}</span>
-                    <span className="font-mono text-ink shrink-0">{fmtQty(i.quantity * n)} {UNIT_SHORT[i.unit]}</span>
+                    <span className="font-mono text-ink shrink-0">{formatQuantityFull(i.quantity * n)} {UNIT_SHORT[i.unit]}</span>
                   </li>
                 ))}
               </ul>

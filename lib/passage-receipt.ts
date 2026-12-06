@@ -12,6 +12,7 @@
 // =============================================================================
 
 import type { UnitOfMeasure } from './database.types';
+import { formatQuantityFull } from './units';
 
 export type PassageKind = 'receipt' | 'booking_to_plan' | 'booking_delivery' | 'plan_outcome' | 'sale' | 'booking_created';
 export type PassageTone = 'success' | 'warning' | 'info';
@@ -41,6 +42,7 @@ export interface PassageReceiptModel {
 }
 
 const TZ = 'Europe/Rome';
+// Pezzi e quantità vendute; le misure del ricevimento vanno per intero (formatQuantityFull).
 const fmtQ = (n: number) => n.toLocaleString('it-IT', { maximumFractionDigits: 3 });
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -122,14 +124,14 @@ export function receiptPassage(input: ReceiptPassageInput, now: Date): PassageRe
 
   const enteredValue = posted
     .slice(0, 3)
-    .map((l) => `${l.name} ${fmtQ(l.qtyPosted)} ${l.unit}`)
+    .map((l) => `${l.name} ${formatQuantityFull(l.qtyPosted)} ${l.unit}`)
     .join(' · ') + (posted.length > 3 ? ` · +${posted.length - 3}` : '');
 
   const residualParts: string[] = [];
   if (openCount > 0) {
     const sample = [
-      ...openFromOrder.slice(0, 2).map((r) => (r.stillToReceive === null ? `${r.name} (unità da verificare)` : `${r.name} ${fmtQ(r.stillToReceive)} ${r.unit}`)),
-      ...openFree.slice(0, 2).map((l) => `${l.name} ${fmtQ((l.qtyExpected ?? 0) - l.qtyPosted)} ${l.unit}`),
+      ...openFromOrder.slice(0, 2).map((r) => (r.stillToReceive === null ? `${r.name} (unità da verificare)` : `${r.name} ${formatQuantityFull(r.stillToReceive)} ${r.unit}`)),
+      ...openFree.slice(0, 2).map((l) => `${l.name} ${formatQuantityFull((l.qtyExpected ?? 0) - l.qtyPosted)} ${l.unit}`),
     ].slice(0, 2);
     residualParts.push(`${plural(openCount, 'riga resta', 'righe restano')} da ricevere: ${sample.join(', ')}${openCount > 2 ? '…' : ''}`);
   }

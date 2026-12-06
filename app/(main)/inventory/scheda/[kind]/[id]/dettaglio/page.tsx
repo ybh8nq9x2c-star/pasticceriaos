@@ -23,6 +23,7 @@ import { getFinishedAnswer, getIngredientAnswer } from '@/modules/inventory/serv
 import { lastMovementSource, movementTypeLabel, romeToday } from '@/modules/inventory/answer';
 import { expectedStockFact, unconfirmedExpectedFact } from '@/lib/fact-state';
 import { FactTag, QuantityFact, formatQuantity } from '@/components/ui/QuantityFact';
+import { formatQuantityFull } from '@/lib/units';
 import { StockAnswerValue } from '@/components/inventory/StockAnswerLine';
 import { StockSearchForm } from '@/components/inventory/StockSearchForm';
 import { MovementSourceLink } from '@/components/inventory/MovementSourceLink';
@@ -141,7 +142,7 @@ function IngredientCard({ a, now, highlightLot }: { a: IngredientAnswer; now: Da
             {dateTimeIt(a.lastMovement.createdAt)} ·{' '}
             <span className={cn('font-mono tnum', a.lastMovement.quantityDelta < 0 ? 'text-danger' : 'text-success-strong')}>
               {a.lastMovement.quantityDelta > 0 ? '+' : ''}
-              {formatQuantity(a.lastMovement.quantityDelta)} {a.lastMovement.unit ? UNIT_SHORT[a.lastMovement.unit as keyof typeof UNIT_SHORT] ?? a.lastMovement.unit : unit}
+              {formatQuantityFull(a.lastMovement.quantityDelta)} {a.lastMovement.unit ? UNIT_SHORT[a.lastMovement.unit as keyof typeof UNIT_SHORT] ?? a.lastMovement.unit : unit}
             </span>
           </p>
           <MovementSourceLink source={a.lastMovement.source} className="mt-1" />

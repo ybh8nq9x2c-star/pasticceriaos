@@ -13,7 +13,7 @@ import { getLevelForIngredient, listMovementsWithSources } from '@/modules/inven
 import { movementTypeLabel } from '@/modules/inventory/answer';
 import { MovementSourceLink } from '@/components/inventory/MovementSourceLink';
 import { PriceOriginLine } from '@/components/catalog/PriceOriginLine';
-import { formatQuantity } from '@/components/ui/QuantityFact';
+import { formatQuantityFull } from '@/lib/units';
 import { UNIT_SHORT, cn } from '@/lib/utils';
 import { listOpenOrderLines } from '@/modules/ordering/service';
 import { expectedStock } from '@/lib/fact-state';
@@ -147,7 +147,7 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
                   <MovementSourceLink source={m.source} />
                 </div>
                 <span className={cn('shrink-0 font-mono tnum text-sm font-semibold', m.quantityDelta < 0 ? 'text-danger' : 'text-success-strong')}>
-                  {m.quantityDelta > 0 ? '+' : ''}{formatQuantity(Number(m.quantityDelta))} {UNIT_SHORT[m.unit]}
+                  {m.quantityDelta > 0 ? '+' : ''}{formatQuantityFull(Number(m.quantityDelta))} {UNIT_SHORT[m.unit]}
                 </span>
               </li>
             ))}

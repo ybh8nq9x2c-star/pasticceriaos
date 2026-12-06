@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import type { SectionSource } from '@/lib/source-status';
 import { romeTime } from '@/lib/source-status';
-import { formatQuantity } from '@/components/ui/QuantityFact';
+import { formatQuantityFull } from '@/lib/units';
 import { UNIT_SHORT, cn } from '@/lib/utils';
 
 export type InventorySection = 'materie' | 'banco';
@@ -91,7 +91,7 @@ export function TodayCounts({
                   </span>
                 </Link>
                 <span className={cn('font-mono font-semibold tnum whitespace-nowrap', r.delta < 0 ? 'text-warning-strong' : 'text-ink')}>
-                  {r.delta > 0 ? '+' : r.delta < 0 ? '−' : ''}{formatQuantity(Math.abs(r.delta))} {unit(r.unit)}
+                  {r.delta > 0 ? '+' : r.delta < 0 ? '−' : ''}{formatQuantityFull(Math.abs(r.delta))} {unit(r.unit)}
                 </span>
               </li>
             ))}

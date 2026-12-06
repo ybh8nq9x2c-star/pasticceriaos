@@ -46,7 +46,8 @@ import {
 import { RECEIPT_LINE_BADGE } from '@/lib/status';
 import { IDLE_STATE, UNIT_LABELS, UNIT_SHORT, cn, type ActionState } from '@/lib/utils';
 import { receiptLineFacts } from '@/lib/fact-state';
-import { QuantityFact, formatQuantity } from '@/components/ui/QuantityFact';
+import { QuantityFact } from '@/components/ui/QuantityFact';
+import { formatQuantityFull } from '@/lib/units';
 import { useReceiptDraft } from './ReceiptDraftContext';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { FACT_LABELS } from '@/lib/fact-state';
@@ -392,16 +393,16 @@ function LineRow({
       {/* V2 (UX-04): residuo della riga d'ordine, su tutti i suoi lotti. */}
       {residual && (
         <p className="text-xs text-ink-muted">
-          Ordinato <span className="font-mono tnum text-ink">{formatQuantity(residual.ordered)} {UNIT_SHORT[residual.unit]}</span>
-          {' · '}già arrivato <span className="font-mono tnum text-ink">{formatQuantity(residual.alreadyArrived)}</span>
+          Ordinato <span className="font-mono tnum text-ink">{formatQuantityFull(residual.ordered)} {UNIT_SHORT[residual.unit]}</span>
+          {' · '}già arrivato <span className="font-mono tnum text-ink">{formatQuantityFull(residual.alreadyArrived)}</span>
           {residual.inDraft > 0 && (
             <>
-              {' · '}in bozza <span className="font-mono tnum text-ink">{formatQuantity(residual.inDraft)}</span>
+              {' · '}in bozza <span className="font-mono tnum text-ink">{formatQuantityFull(residual.inDraft)}</span>
             </>
           )}
           {' · '}ancora da ricevere{' '}
           <span className={cn('font-mono tnum', residual.stillToReceive > 0 ? 'text-warning-strong font-semibold' : 'text-success-strong')}>
-            {formatQuantity(residual.stillToReceive)} {UNIT_SHORT[residual.unit]}
+            {formatQuantityFull(residual.stillToReceive)} {UNIT_SHORT[residual.unit]}
           </span>
         </p>
       )}
