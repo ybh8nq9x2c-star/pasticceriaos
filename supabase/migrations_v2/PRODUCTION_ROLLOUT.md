@@ -1896,8 +1896,9 @@ Limiti della prova:
 
 ## 35. Rilascio integrato Telegram (ADR 017, `dec9159`) + prestazioni (`perf/fluidita`, migration 096 e 097)
 
-> **STATO: IN CORSO** (incarico del titolare del 2026-12-05: integrazione, migration additive, push e deploy).
-> Esito in §35.4.
+> **STATO: RILASCIATO il 2026-12-05, ≈17:15 UTC.** GitHub `main` e live = `92047a5`, deploy Railway `6a1946a4`;
+> migration 096 e 097 applicate in produzione prima del push. L'esito era rimasto nella nota locale di consegna per
+> non fare un deploy di sola documentazione; è registrato qui con il rilascio successivo (§36). Gate in §35.4.
 
 Contenuto: gli 8 commit Telegram sopra `ce72e58` (recinto del tentativo originale di testo e pulsanti, testi
 «nessuna operazione», piano di ritorno §34.6 e strumento) e il ramo prestazioni (B2–B8 di
@@ -1985,3 +1986,128 @@ tutta a 0, 0 proposte aperte; `getWebhookInfo`: pending 0, nessun errore, stesso
 
 Esito del rilascio: registrato nella nota locale di consegna (un commit di sola documentazione dopo il push
 farebbe un altro deploy).
+
+## 36. Rilascio della navigazione rapida (`nav/rapida`) + correzione del fermo Produzione → Magazzino (ADR 018)
+
+> **STATO: PUBBLICATO su `main` il 2026-12-06** con il push di questo commit (deploy Railway automatico). Mandato
+> del titolare dello stesso giorno: verifica finale e rilascio degli ultimi commit completati della navigazione e
+> della correzione del blocco mobile, fino alla verifica live. Gate in §36.4. L'esito del deploy e delle verifiche
+> live è nella nota locale di consegna (§36.5, commit di sola documentazione non spinto).
+
+Contenuto, sopra `origin/main` = `92047a5` (deploy `6a1946a4`):
+
+- **`nav/rapida`** (`27ffbb9` → `8041391`, 9 commit): identità speculativa (verifica Auth e letture dell'identità in
+  parallelo, `lib/supabase/speculative-identity.ts`), riscontro immediato su collegamenti, menu, schede del magazzino
+  e ricerca (`LinkPending`, `FormPending`), banco di misura `e2e/perf/`, spec 996, attesa corretta in 86 · T9, rapporto
+  `NAVIGAZIONE_RAPIDA.md`.
+- **ADR 018**: patch del reducer di Next (`scripts/patches/next-stale-server-patch.mjs`, `postinstall` + `prebuild
+  --check`), impronta della cache webpack in `next.config.mjs`, test unitario, spec `60-`/`997-f0-risposta-superata`,
+  `F0_REPRO=unfixed` nel banco `scripts/e2e/b1-repro/`, profilo `rel` del banco di misura.
+- **Niente altro:** nessuna migration, nessuna variabile nuova, nessun cambio di webhook, bot, provider AI, regione
+  (resta `sfo`), piano o repliche.
+
+**Esclusi:** `feat/agente-operativo` (lavoro WhatsApp di un'altra sessione); la riproduzione minima e le copie
+strumentate di Next della diagnosi (`~/.bakeryos-f0repro`, `~/.bakeryos-f0accept`, fuori dal repo); script di prova
+temporanei; i rami locali non citati sopra.
+
+### 36.1 Dipendenze
+
+- **Database:** nessuna. Nessun file `.sql` cambia (sotto `supabase/` cambia solo questo runbook). Le letture
+  speculative usano tabelle e RPC già presenti (`org_members`, `current_account_type`) con lo stesso client e lo
+  stesso token: RLS invariata.
+- **Canali:** il diff non tocca `modules/whatsapp`, `app/api/webhooks`, `lib/server-routes.ts` né il `matcher` del
+  middleware (i webhook restano fuori dal middleware).
+- **Piattaforma:** stessa Next `15.5.29` (lockfile invariato). Le due patch del framework (ADR 010 e 018) si
+  applicano in `postinstall` e si verificano in `prebuild`: il log di build su Railway deve mostrarle entrambe.
+
+### 36.2 Sequenza
+
+1. Gate sul risultato integrato (§36.4) e `git status` pulito.
+2. Prima del push, sola lettura: `git ls-remote origin refs/heads/main` = `92047a5`; query di §34.4
+   (`in_lavorazione = 0`, `risposta_non_partita = 0`); `getWebhookInfo` pending 0.
+3. Push solo in avanti, con refspec esplicito: `git push origin release/nav-f0:refs/heads/main`.
+4. Deploy Railway fino a SUCCESS; commit del deploy = commit atteso; nel log di build
+   `✓ ADR 010: … presente in 10 file` e `✓ ADR 018: … presente in 2 file`.
+5. Verifiche live in sola lettura:
+   - il bundle servito contiene la guardia (`.previousTree!==` in un chunk del client);
+   - `/login` 200, route protette con redirect;
+   - webhook Telegram con segreto sbagliato 403;
+   - all'avvio `[telegram] recupero dei media acquisiti attivo`, nessun errore nuovo nei log;
+   - query di §34.4 di nuovo e `getWebhookInfo` pending 0.
+
+### 36.3 Rollback
+
+- **App:** ridistribuire il deploy `6a1946a4` (codice `92047a5`). Questo rilascio non tocca il canale Telegram né
+  il formato di `whatsapp_events`: un evento acquisito e confermato con 200 resta nel DB e lo completa il recupero
+  di `92047a5` (media) o la riconsegna dopo due minuti (testo), come in §35.3. La query di §34.4 si ripete dopo il
+  ritorno.
+- **Database:** niente da togliere.
+- **Effetto del ritorno:** tornano i tempi di navigazione di `92047a5` e il fermo F0 (preesistente).
+
+### 36.4 Gate sul risultato integrato ed esito
+
+Ramo d'integrazione `release/nav-f0` da `origin/main` = `92047a5`, storia lineare senza merge né conflitti:
+- i 9 commit di `nav/rapida` (nati da `92047a5`);
+- `f140399` (ADR 018);
+- `cfe09bc` (profilo `rel` del banco di misura).
+
+Gate sul codice di `cfe09bc`; dopo cambiano solo documenti (questo runbook, `NAVIGAZIONE_RAPIDA.md`, ADR 018).
+Condizioni: Node 22.22.0, stack locale dedicato `bakeryos-rel` (porte 563xx, app :3601/:3602), dati sintetici.
+
+| Gate | Comando | Esito |
+|---|---|---|
+| typecheck | `npx tsc --noEmit -p . --incremental false` | pulito |
+| unit | `npx vitest run` | 124 file, 1442/1442 |
+| lint | `npm run lint` | 0 errori, 40 avvisi, nessuno nei file del ramo |
+| build come Railway | `git archive cfe09bc`, `npm ci`, `npm run build` (copia pulita, cache vuota) | riuscita. In `postinstall`: `✓ ADR 010: … applicata a 10 file` e `✓ ADR 018: … applicata a 2 file`. In `prebuild`: `presente in 10 file` e `presente in 2 file`. Un chunk del client contiene la guardia (`.previousTree!==`) |
+| cache webpack (ADR 018) | sulla stessa copia, a cache calda: (1) `--revert` e `next build`; (2) correzione riapplicata e `npm run build`; (3) controllo negativo con `next.config.mjs` senza l'impronta dei reducer | con l'impronta, la cache segue il reducer: 0 chunk con la guardia dopo il ripristino, 1 dopo la riapplicazione. Il controllo negativo non ha mostrato il difetto: senza impronta webpack ha ricompilato il reducer comunque (0). L'impronta resta come garanzia in più (ADR 018, Misure) |
+| e2e completa | `local.sh all` (stack da zero) | 198 superati, 4 saltati, 0 falliti (7,7 min). Saltati: A8 ed E35 (seed), TP1 e TP2 (solo in configurazione di produzione, vedi 89). Le spec 97, 98 e 99 abilitate con una sostituzione temporanea del nome del container nelle tre spec, annullata dopo la corsa. Verdi anche i 14 scenari ADR 018 (7 desktop, 7 telefono) e 86 · T9 |
+| e2e 85 da stack nuovo | `local.sh all tests/85-whatsapp.spec.ts` | 11/11 |
+| integrazione del canale | `local.sh whatsapp` | 20 file, 451/451 |
+| e2e 86 da stack nuovo | `local.sh all tests/86-telegram.spec.ts` | 12/12 |
+| e2e 89, configurazione di produzione di Telegram | env con `TELEGRAM_CHANNEL=production`, nome del bot, segreto di 48 caratteri, senza `TELEGRAM_TEST_ENGINE`; `local.sh app` + `test` | 5/5 (compresi TP1 e TP2); all'avvio `[telegram] recupero dei media acquisiti attivo`; file d'ambiente ripristinato dopo la corsa |
+| ADR 010, B1/B2 | banco `scripts/e2e/b1-repro/` sullo stack della suite: build con `B1_REPRO=instrument` (con la correzione) e con `instrument+unfixed` (senza). B1 = `repeat-nav.mjs 20` (copia temporanea con la porta dello stack); B2 = `local.sh test tests/90-sales-area.spec.ts --repeat-each=5` | con la correzione: B1 20/20, B2 43/43. Senza: B1 3/20 (17 navigazioni ferme), B2 38/43 (prenotazione 0/5). La protezione ADR 010 resta attiva e il banco la distingue |
+| ADR 018, rosso | build con `F0_REPRO=unfixed` (`E2E_APP_PREBUILD=scripts/e2e/b1-repro/prebuild.sh PERF_STACK=rel bash e2e/perf/run.sh app base`), poi `PERF_STACK=rel bash e2e/perf/run.sh test base tests/60-f0-risposta-superata.spec.ts tests/997-f0-risposta-superata.spec.ts` | 8 falliti, 9 superati. I 4 scenari di risposta superata falliscono su telefono e su desktop, tutti con la firma del fermo (URL nuovo, pagina vecchia); setup e controlli passano |
+| ADR 018, verde | stessa spec contro la build del ramo (`run.sh test work …`) | 17/17 |
+| fermo naturale: F0 di `60-faseF-mobile` a +150 ms, iPhone 14 WebKit, nessuna risposta trattenuta | `PERF_STACK=rel bash e2e/perf/stall.sh base red-30 30`, poi `… work green-30 30`, poi `… base red-15-dopo 15` | senza correzione 7/30 fermi; con la correzione 0/30; di nuovo senza correzione 5/15 (le condizioni riproducevano ancora il fermo) |
+| prova visiva (emulazione) | Produzione trattenuta 2,5 s, poi tocco su Magazzino; WebKit iPhone 14 e Chromium desktop | senza correzione: URL `/inventory` e pagina «Produzione»; con la correzione: «Magazzino» con le schede |
+| indicatori di attesa (emulazione) | `e2e/perf/peek-nav.mjs` sulla build del ramo a +150 ms, Chromium desktop e mobile | a +100 ms dal clic: menu e schede hanno già l'URL nuovo e lo scheletro; i collegamenti interni mostrano l'indicatore sul collegamento (`data-nav-pending`). A +800 ms la pagina nuova è a schermo in tutti i casi |
+| login e sessione | nella suite completa: setup, 88 (persone e accessi), 996 (sessione revocata con token valido, token scaduto); unit `speculative-identity` e `session` | tutti verdi. La 996 prova due casi: sessione revocata con token ancora valido (login al clic sul menu e al caricamento diretto) e token scaduto (un solo rinnovo, cookie riscritto). Gli unit provano che con id verificato diverso dal `sub` del token la lettura speculativa si scarta |
+
+**Tempi dal clic alla pagina utilizzabile.** Mediane in ms, `e2e/perf/nav.spec.ts` percorsi B (menu) e F (clic
+rapidi). Condizioni:
+- server +150 ms per lettura Supabase, RTT client 200 ms;
+- ordine ABBA (base, ramo, ramo, base), 5 giri per metà;
+- base = `92047a5` sullo stesso stack.
+
+| | `92047a5` | ramo | differenza (p50) |
+|---|---:|---:|---:|
+| desktop, menu (n=40): p50 · p95 · max | 862 · 1062 · 1084 | 529 · 732 · 746 | −333 |
+| desktop, clic rapidi (n=10): p50 · max | 1098 · 1298 | 764 · 963 | −334 |
+| mobile emulato (CPU ×4, 9/1,5 Mbit/s), menu: p50 · p95 · max | 817 · 1029 · 1031 | 514 · 717 · 729 | −303 |
+| mobile emulato, clic rapidi: p50 · max | 1048 · 1263 | 732 · 948 | −316 |
+
+Note alla tabella:
+- Le letture Supabase per navigazione sono le stesse nei due bracci (13,8 nel percorso B). Il guadagno viene dalla
+  verifica Auth in parallelo alle letture dell'identità.
+- Le due metà di ogni braccio differiscono al massimo di 15 ms nel percorso B e di 34 ms nel percorso F (5 campioni
+  per metà): nessuna deriva rilevante.
+- È una misura locale con latenza simulata, non di produzione.
+- Scheletro e indicatori non sono contati come miglioramento: il tempo misurato è quello della pagina
+  utilizzabile.
+
+**Non eseguito:**
+- prova su telefono reale: solo emulazione, cioè il WebKit di Playwright con il profilo iPhone 14 e Chromium con
+  viewport mobile;
+- prova autenticata in produzione: i passaggi sono nella nota di consegna.
+
+**Pre-check di produzione** (sola lettura, 2026-12-06 ≈18:35 UTC):
+- `main` remoto `92047a5`; nessun altro ramo con lavoro nuovo sulla navigazione (`nav/rapida` fermo a `8041391`).
+- Deploy attivo `6a1946a4` (SUCCESS, `sfo`, 1 replica), nessun deploy in corso, nessuna modifica in sospeso nella
+  configurazione del servizio.
+- Migration fino alla 097 sia nel repo sia in produzione; questo rilascio non ne aggiunge.
+- Query di §34.4 tutta a 0.
+- `getWebhookInfo`: pending 0, nessun errore, stesso URL e stessi `allowed_updates`.
+
+**Esito del rilascio:** registrato nella nota locale di consegna. Un commit di sola documentazione dopo il push
+farebbe un altro deploy.

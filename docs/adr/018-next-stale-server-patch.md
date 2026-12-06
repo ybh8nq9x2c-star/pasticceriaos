@@ -52,7 +52,7 @@ patch è superato. I dati vanno **solo in cache** (`applyFlightData` in una cach
   richiesta risolta e senza dati, e il ritorno su Produzione resterebbe sospeso per sempre. Con la cache piena il
   ritorno funziona (indietro/avanti nella spec).
 - **Un falso positivo non perde nulla.** Se lo stato è cambiato ma il segmento è ancora nell'albero
-  (indietro/avanti, `router.refresh()`), il segmento si rende dalla cache appena riempita. Lo provano gli scenari 4 e 5
+  (indietro/avanti, `router.refresh()`), il segmento si rende dalla cache appena riempita. Lo provano gli scenari 5 e 6
   della spec.
 - **Variante scartata.** Confrontare solo il segmento in cima al patch lasciava scoperto il caso annidato
   (dettaglio del piano ↔ lista: 10/10 fermi forzati nella riproduzione).
@@ -99,19 +99,33 @@ completata e verificata). B resta da proporre con l'aggiornamento di piattaforma
     - un redirect superato porta comunque al login.
   - Le spec e2e `60-f0-risposta-superata` (iPhone 14, WebKit) e `997-f0-risposta-superata` (Chromium desktop)
     trattengono con `page.route` la risposta di una navigazione. Controllano URL e pagina **senza un secondo tocco**.
-    Scenari:
-    1. corsa Produzione → Magazzino, poi indietro e avanti;
+    Scenari (stesso ordine della spec):
+    1. corsa Produzione → Magazzino, poi indietro e avanti (al ritorno Produzione esce dalla cache riempita, senza
+       una nuova richiesta);
     2. tre navigazioni con risposte fuori ordine;
-    3. annidato: dettaglio del piano ↔ lista;
-    4. indietro e avanti a risposta trattenuta;
-    5. `router.refresh()` a risposta trattenuta;
-    6. redirect al login a sessione scaduta.
-- **Cache webpack.** `next.config.mjs` aggiunge a `config.cache.version` anche l'impronta dei due reducer. È lo
-  stesso problema dell'ADR 010: la cache valuta `node_modules` per versione del pacchetto, non per contenuto.
+    3. indietro su Oggi mentre Produzione è in arrivo;
+    4. annidato: dal dettaglio del piano a Magazzino e indietro mentre Magazzino è in arrivo;
+    5. indietro e avanti a risposta trattenuta (controllo);
+    6. `router.refresh()` a risposta trattenuta (controllo);
+    7. redirect al login a sessione scaduta (controllo).
+
+    Negli scenari 1–4 la spec verifica prima che l'URL sia cambiato con la risposta ancora trattenuta, cioè che la
+    corsa ci sia davvero.
+- **Cache webpack.** `next.config.mjs` aggiunge a `config.cache.version` anche l'impronta dei due reducer. È la
+  stessa precauzione dell'ADR 010: Next dichiara `node_modules` come percorso gestito, che webpack valuta per versione
+  del pacchetto e non per contenuto.
+  - Collaudo di rilascio su copia pulita: con l'impronta, la cache calda segue il reducer in entrambe le direzioni.
+  - Il controllo negativo senza impronta non ha mostrato il difetto: webpack ha ricompilato il reducer anche così.
+  - L'impronta è dunque una garanzia in più, non una difesa dimostrata necessaria. Dettagli in Misure.
 - **Riproduzione.** `--revert <copia>` ripristina il reducer originale solo su una copia e rifiuta il repo. Lo usa
   `scripts/e2e/b1-repro/prebuild.sh` con `F0_REPRO=unfixed`.
 - **Residuo dichiarato.** Un redirect superato (risposta con `canonicalUrl`) segue ancora il percorso originale. In
   pratica è il middleware che manda al login a sessione scaduta, dove l'utente arriverebbe comunque.
+- **Residuo dalla lettura del codice, non riprodotto.** Dopo una Server Action che rinnova i dati, Next svuota la
+  cache del router (`server-action-reducer`). Se in quel momento la risposta di una pagina lasciata è ancora in
+  arrivo, al suo arrivo rientra in cache con i dati di prima dell'azione. Tornando su quella pagina con «indietro» si
+  può vedere quella versione, finché la pagina non viene richiesta di nuovo (ricarica o nuova navigazione). Senza la
+  correzione la stessa risposta sostituiva la pagina aperta.
 - **Rimozione.** Quando Next viene aggiornato, la guardia di versione fa fallire l'install. Con Next 16 si tolgono lo
   script, i suoi agganci e il test, perché quel codice non esiste più. Con un'altra 15.x si rivedono i pattern.
 
@@ -137,6 +151,20 @@ Codice integrato sul ramo di rilascio, build di produzione, stack dedicato `bake
 | 4 scenari di risposta superata, iPhone 14 WebKit | **4/4 fermi**: URL nuovo, pagina vecchia | 4/4 coerenti |
 | 4 scenari di risposta superata, desktop Chromium | **4/4 fermi** | 4/4 coerenti |
 | 3 scenari di controllo (indietro/avanti e `router.refresh()` a risposta trattenuta, redirect al login) | passano | passano |
+| spec F0 (`60-faseF-mobile`) a +150 ms, iPhone 14 WebKit, ordine naturale (nessuna risposta trattenuta) | **7/30 fermi**; ripetuta dopo la build corretta: **5/15** | 0/30 |
 
 Firme dei fermi con il reducer originale: Magazzino → «Produzione» con URL `/inventory`; indietro su Oggi →
 «Produzione» con URL `/dashboard`; indietro sul dettaglio del piano → Magazzino con l'URL del piano.
+
+Build come Railway: `git archive` del commit, `npm ci`, `npm run build`, poi la stessa copia ricompilata. Si conta il
+numero di chunk del client che contengono la guardia (`.previousTree!==`).
+
+| build | cache | reducer | `next.config.mjs` | chunk con la guardia |
+|---|---|---|---|---:|
+| 1 | vuota | corretto (`postinstall`) | con impronta | 1 |
+| 2 | calda (1) | originale (`--revert`) | con impronta | 0 |
+| 3 | calda (2) | corretto | con impronta | 1 |
+| 4 | calda (3) | corretto | senza impronta | 1 |
+| 5 | calda (4), compilazione parziale (7,3 s contro ~10,5 s) | originale | senza impronta | 0 |
+
+La build 5 avrebbe mostrato il difetto con 1: webpack ha invece ricompilato il reducer anche senza impronta.

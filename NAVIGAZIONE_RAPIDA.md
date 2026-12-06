@@ -1,13 +1,20 @@
 # Navigazione rapida — Oggi, Produzione, Banco, Magazzino
 
-**Ramo:** `nav/rapida` (da `92047a5`, = produzione al 2026-12-05) · **Stato:** commit locali, nulla spinto né
-rilasciato · **Data:** 2026-12-05 → 06
+**Ramo:** `nav/rapida` (da `92047a5`, = produzione al 2026-12-05) · **Stato:** rilasciato il 2026-12-06 insieme alla
+correzione del fermo §5 ([ADR 018](docs/adr/018-next-stale-server-patch.md)); collaudi di rilascio ed esito in
+`supabase/migrations_v2/PRODUCTION_ROLLOUT.md` §36. Il testo che segue è il rapporto della sessione (2026-12-05 → 06):
+dove dice «nulla rilasciato» o «causa non identificata» vale l'aggiornamento in testa al §5.
 
 ## Sintesi
 
 - **Navigazione dal menu fra le quattro pagine, a latenza di produzione simulata: utilizzabile p95 da ~1,2 s a
   ~0,85 s** (desktop 1198 → 866 ms, mobile 1166 → 834 ms); schede del magazzino 1079 → 753 ms; chiusura del
   banco 850 → 531 ms p50. A 0 ms nessun peggioramento.
+- **Rimisura di rilascio** (2026-12-06, runbook §36.4). Stesso banco, `92047a5` contro il ramo integrato con
+  l'ADR 018, ordine ABBA.
+  - Menu, p50: 862 → 529 ms su desktop, 817 → 514 ms su mobile emulato. p95: 1062 → 732 e 1029 → 717.
+  - Clic rapidi, p50: 1098 → 764 ms su desktop, 1048 → 732 su mobile emulato.
+  - I valori assoluti differiscono da quelli sopra (altro stack, altra ora), ma la differenza è simile.
 - **Come:** identità speculativa (verifica Auth e letture dell'identità in parallelo, decisione invariata):
   −2 giri app → Supabase per ogni navigazione e −1 per ogni prefetch. Nessuna cache, nessun cambio a permessi,
   dati o SQL; deduplicazione delle letture intatta.
@@ -21,7 +28,7 @@ rilasciato · **Data:** 2026-12-05 → 06
 - **Difetto già in produzione, non introdotto né risolto qui:** tocco rapido Produzione → Magazzino su
   telefono che resta sulla pagina vecchia per almeno 10–15 s (base 7/30, finale 8/30 a latenza simulata, WebKit). **Non è
   un blocco del rilascio.** La correzione ADR 010 attuale non copre questo percorso (stessa frequenza con e
-  senza); causa esatta non identificata (§5).
+  senza); causa esatta non identificata (§5). **Poi trovata e corretta: ADR 018, rilasciata con questo ramo.**
 - **Collaudi:** tutti verdi sulla build finale (suite 184/0, 85, 86, 89, canale, ADR 010; §6). Una prova (86 ·
   T9) corretta per una lettura prematura, dichiarata.
 - **Regione:** spostamento in EU West preparato fino al GO (§7), beneficio non dichiarato finché non misurato.
@@ -171,6 +178,16 @@ Note alla tabella:
   per un difetto che c'è già in produzione e che questo ramo non cambia (§5).
 
 ## 5. Difetto già in produzione: tocco rapido Produzione → Magazzino che resta fermo
+
+> **Aggiornamento del 2026-12-06: causa trovata e corretta, [ADR 018](docs/adr/018-next-stale-server-patch.md).** È un
+> difetto del router di Next 15.5.29: la risposta «lazy» della pagina lasciata, se arriva dopo quella della navigazione
+> successiva, viene applicata sopra (l'albero torna a Produzione, l'URL resta `/inventory`). Il fermo è permanente
+> finché non si tocca di nuovo o si ricarica. WebKit lo rende frequente perché consegna tardi la prima riga della
+> risposta compressa; con l'ordine forzato succede anche in Chromium. Non c'entra l'ADR 010. Correzione: la risposta
+> superata va solo in cache (`scripts/patches/next-stale-server-patch.mjs`). Prove controllate in
+> `e2e/tests/60-f0-risposta-superata.spec.ts` (telefono) e `997-f0-risposta-superata.spec.ts` (desktop). I paragrafi
+> sotto sono le osservazioni di questa sessione prima della diagnosi: le frasi «non verificato», «causa non
+> identificata» e «resta in produzione» sono superate.
 
 **Cosa succede.** Telefono, menu di servizio → Produzione, poi subito (prima che Produzione abbia finito di
 arrivare) Magazzino dalla barra in basso: l'URL diventa `/inventory` ma a schermo resta la pagina Produzione
