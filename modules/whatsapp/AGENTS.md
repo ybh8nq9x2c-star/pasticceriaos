@@ -329,7 +329,9 @@ per la crostata?», «che cosa mi manca per 3 infornate di brioche?», «che cos
   come la RPC `post_production_items`, che somma in numeric e arrotonda solo salvando il movimento
   (`NUMERIC(10,4)`). `formatQty` (3 decimali) resta per il resto del canale, compresi saldo e «in arrivo» della
   risposta sulle scorte: l'atteso degli ordini arriva a 4 decimali (`expectedStock`) e il gestore lo riporta
-  al millesimo, così la risposta non cambia.
+  al millesimo, così la risposta non cambia. Il conteggio (`inventory.count`) manda invece come saldo visto il
+  saldo per intero (`stockAnswer`, 7 decimali): `record_inventory_count` lo confronta senza tolleranza, e un
+  saldo al millesimo darebbe un falso «saldo cambiato» (P0271).
 - **Cinque esiti distinti, mai fusi**: *manca* (saldo ≥ 0 insufficiente, con la quantità), *saldo negativo* (vale
   zero e lo si dice), *saldo mai registrato* (nessuna riga in `inventory_levels` = nessun movimento: «non lo so»,
   non «manca»), *unità non convertibile* (nessun totale parziale), *ricetta incompleta* (senza righe, riga

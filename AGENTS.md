@@ -87,7 +87,11 @@ formattano con `lib/price-format.ts` (`formatUnitPrice`), mai con `formatCurrenc
 `formatQuantityFull` (`lib/units.ts`, fino a 7 decimali; `<QuantityFact>` lo usa già), mai a 3 decimali:
 0,0004 kg non è «0». `formatQuantity` (3 decimali) resta per pezzi, porzioni, conteggi e percentuali; gli
 ordini proposti restano al millesimo (`orderQuantityFor`). I calcoli lato client che preparano una scrittura
-arrotondano come il database, a 4 decimali (`lib/stock-adjust.ts` per «Rettifica stock»).
+arrotondano come il database, a 4 decimali (`lib/stock-adjust.ts` per «Rettifica stock»). Nemmeno i modelli
+che preparano la pagina arrotondano al millesimo (scheda delle scorte in `modules/inventory/answer.ts`,
+`orderLineResidual` del ricevimento, residuo del portale in `modules/portal/residual.ts`): il formato pieno su
+un valore già arrotondato non serve. Una riga d'ordine è chiusa quando ne manca al massimo 0,0001, come nella
+chiusura dell'ordine del database (`c_eps`, 074).
 
 ⚠️ **Upload (pre-V7)**: ogni file verso lo storage passa da `prepareUpload` (`lib/upload-validation.ts`):
 magic byte + **rimozione dei metadati** dalle foto (EXIF/GPS, XMP, IPTC, testo; `lib/image-metadata.ts`).
