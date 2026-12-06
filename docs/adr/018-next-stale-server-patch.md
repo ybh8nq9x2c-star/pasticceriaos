@@ -133,6 +133,25 @@ completata e verificata). B resta da proporre con l'aggiornamento di piattaforma
   - Osservato nello scenario 8: «Contati oggi · 2 rettifiche» con «indietro», 3 dopo il ricaricamento.
   - Il caso richiede la stessa corsa del fermo. L'esito dell'azione resta corretto sulla pagina aperta.
   - Senza la correzione, la stessa risposta sostituisce la pagina aperta e l'esito sparisce (scenario 8 rosso).
+- **Residuo osservato: cambio di utente sullo stesso dispositivo.** Uscita e accesso sono Server Action con
+  `redirect()` sotto un solo layout radice, quindi navigazioni senza ricaricamento: la pagina e le sue richieste
+  in volo sopravvivono al cambio di utente. Il server resta autorevole (Auth, RLS): la risposta è stata resa
+  legittimamente per A. Quello che resta esposto è la copia nel browser.
+  - Prova (spec temporanea, non nel repo; stack `bakeryos-rel`, Chromium desktop, stesse build degli scenari).
+    A («Pasticceria E2E Locale») è su Oggi e tocca Magazzino. La risposta, resa subito dal server per A, resta
+    trattenuta 40 s. Intanto A esce dal menu ed entra B dal modulo di login, poi arriva la risposta.
+  - Senza la correzione (il codice live fino a questo rilascio): B entra in un'altra pasticceria («Pasticceria
+    Home E2E»). All'arrivo il Magazzino di A finisce sulla pagina aperta di B (URL `/`, «Contati oggi · 4
+    rettifiche» di A; quello di B ne conta 0) e ricompare con «indietro».
+  - Con la correzione: la pagina di B resta la sua. Il Magazzino di A si rivede con «indietro» (secondo passo,
+    su `/inventory`) finché la pagina non viene richiesta di nuovo.
+  - B fornitore (altro spazio di lavoro): nessuna traccia di A con nessuno dei due reducer. Il reducer
+    originale scarta la risposta perché l'albero non combacia; la correzione la mette in un punto della cache che
+    nessuna pagina del fornitore usa.
+  - La correzione riduce quindi un'esposizione che c'era già, ma non la toglie. Il caso richiede una risposta in
+    volo per tutta la durata di uscita, digitazione delle credenziali e accesso.
+  - Rimedio, fuori da questo rilascio: uscita con ricaricamento completo della pagina, che scarta pagina, cache
+    del router e richieste in volo.
 - **Rimozione.** Quando Next viene aggiornato, la guardia di versione fa fallire l'install. Con Next 16 si tolgono lo
   script, i suoi agganci e il test, perché quel codice non esiste più. Con un'altra 15.x si rivedono i pattern.
 

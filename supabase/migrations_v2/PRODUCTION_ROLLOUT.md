@@ -2052,7 +2052,8 @@ Ramo d'integrazione `release/nav-f0` da `origin/main` = `92047a5`, storia linear
 - `cfe09bc` (profilo `rel` del banco di misura).
 
 Gate sul codice dell'app di `cfe09bc`. Dopo cambiano solo i documenti (questo runbook, `NAVIGAZIONE_RAPIDA.md`,
-ADR 018) e l'helper e2e delle spec ADR 018, per lo scenario 8; quelle due spec sono state rilanciate per intero.
+ADR 018) e l'helper e2e delle spec ADR 018, per lo scenario 8: quelle due spec sono state rilanciate rosse e verdi,
+poi la suite e2e completa sul codice di `d8b46c7` (riga «e2e completa»).
 Condizioni: Node 22.22.0, stack locale dedicato `bakeryos-rel` (porte 563xx, app :3601/:3602), dati sintetici.
 
 | Gate | Comando | Esito |
@@ -2062,7 +2063,7 @@ Condizioni: Node 22.22.0, stack locale dedicato `bakeryos-rel` (porte 563xx, app
 | lint | `npm run lint` | 0 errori, 40 avvisi, nessuno nei file del ramo |
 | build come Railway | `git archive cfe09bc`, `npm ci`, `npm run build` (copia pulita, cache vuota) | riuscita. In `postinstall`: `✓ ADR 010: … applicata a 10 file` e `✓ ADR 018: … applicata a 2 file`. In `prebuild`: `presente in 10 file` e `presente in 2 file`. Un chunk del client contiene la guardia (`.previousTree!==`) |
 | cache webpack (ADR 018) | sulla stessa copia, a cache calda: (1) `--revert` e `next build`; (2) correzione riapplicata e `npm run build`; (3) controllo negativo con `next.config.mjs` senza l'impronta dei reducer | con l'impronta, la cache segue il reducer: 0 chunk con la guardia dopo il ripristino, 1 dopo la riapplicazione. Il controllo negativo non ha mostrato il difetto: senza impronta webpack ha ricompilato il reducer comunque (0). L'impronta resta come garanzia in più (ADR 018, Misure) |
-| e2e completa | `local.sh all` (stack da zero) | 198 superati, 4 saltati, 0 falliti (7,7 min). Saltati: A8 ed E35 (seed), TP1 e TP2 (solo in configurazione di produzione, vedi 89). Le spec 97, 98 e 99 abilitate con una sostituzione temporanea del nome del container nelle tre spec, annullata dopo la corsa. Verdi anche i 14 scenari ADR 018 di allora (7 desktop, 7 telefono) e 86 · T9. Lo scenario 8 è stato aggiunto dopo: le due spec intere sono state rilanciate rosse e verdi (righe ADR 018) |
+| e2e completa | `PERF_STACK=rel bash e2e/perf/run.sh local all` (stack da zero) sul codice di `d8b46c7`, con lo scenario 8 | 200 superati, 4 saltati, 0 falliti (8,3 min). Saltati: A8 ed E35 (seed), TP1 e TP2 (solo in configurazione di produzione, vedi 89). Le spec 97, 98 e 99 abilitate con una sostituzione temporanea del nome del container nelle tre spec, annullata dopo la corsa. Verdi i 16 scenari ADR 018 (8 desktop, 8 telefono, compreso lo scenario 8 a metà suite) e 86 · T9. Corsa precedente su `cfe09bc`, senza lo scenario 8: 198 superati, 4 saltati, 0 falliti |
 | e2e 85 da stack nuovo | `local.sh all tests/85-whatsapp.spec.ts` | 11/11 |
 | integrazione del canale | `local.sh whatsapp` | 20 file, 451/451 |
 | e2e 86 da stack nuovo | `local.sh all tests/86-telegram.spec.ts` | 12/12 |
@@ -2074,6 +2075,7 @@ Condizioni: Node 22.22.0, stack locale dedicato `bakeryos-rel` (porte 563xx, app
 | prova visiva (emulazione) | Produzione trattenuta 2,5 s, poi tocco su Magazzino; WebKit iPhone 14 e Chromium desktop | senza correzione: URL `/inventory` e pagina «Produzione»; con la correzione: «Magazzino» con le schede |
 | indicatori di attesa (emulazione) | `e2e/perf/peek-nav.mjs` sulla build del ramo a +150 ms, Chromium desktop e mobile | a +100 ms dal clic: menu e schede hanno già l'URL nuovo e lo scheletro; i collegamenti interni mostrano l'indicatore sul collegamento (`data-nav-pending`). A +800 ms la pagina nuova è a schermo in tutti i casi |
 | login e sessione | nella suite completa: setup, 88 (persone e accessi), 996 (sessione revocata con token valido, token scaduto); unit `speculative-identity` e `session` | tutti verdi. La 996 prova due casi: sessione revocata con token ancora valido (login al clic sul menu e al caricamento diretto) e token scaduto (un solo rinnovo, cookie riscritto). Gli unit provano che con id verificato diverso dal `sub` del token la lettura speculativa si scarta |
+| cambio di utente con una risposta in volo (caratterizzazione) | spec temporanea, non nel repo, Chromium desktop, contro le due build (`run.sh test base` e `run.sh test work`). A è su Oggi e tocca Magazzino; la risposta, resa subito per A, resta trattenuta 40 s; intanto A esce ed entra B | senza correzione, con B in un'altra pasticceria: il Magazzino di A finisce sulla pagina aperta di B e ricompare con «indietro». Con la correzione la pagina di B resta la sua, ma il Magazzino di A si rivede con «indietro». Con B fornitore nessuna traccia di A con nessuna delle due build. Residuo preesistente, ridotto e non tolto: ADR 018 |
 
 **Tempi dal clic alla pagina utilizzabile.** Mediane in ms, `e2e/perf/nav.spec.ts` percorsi B (menu) e F (clic
 rapidi). Condizioni:
@@ -2102,14 +2104,26 @@ Note alla tabella:
   viewport mobile;
 - prova autenticata in produzione: i passaggi sono nella nota di consegna.
 
-**Pre-check di produzione** (sola lettura, 2026-12-06 ≈18:35 UTC, ripetuto ≈18:50 UTC subito prima del commit
-finale con gli stessi valori):
+**Limiti noti** (ADR 018, residui):
+- Dopo la corsa del fermo, con «indietro» si può rivedere una pagina superata, finché non la si ricarica: dati di
+  prima di una Server Action oppure, se nel frattempo sullo stesso dispositivo un utente è uscito ed è entrato un
+  altro, la pagina resa per il primo.
+- Preesistente: senza la correzione la stessa risposta finisce direttamente sulla pagina aperta.
+- Lato server l'isolamento non cambia (Auth autorevole, RLS, letture speculative scartate); il residuo è la copia
+  nel browser.
+- Rimedio proposto fuori da questo rilascio: uscita con ricaricamento completo della pagina.
+
+**Pre-check di produzione** (sola lettura, 2026-12-06 ≈18:35 UTC; ripetuto ≈18:50 e ≈19:22 UTC, l'ultimo subito
+prima del push, con gli stessi valori):
 - `main` remoto `92047a5`; nessun altro ramo con lavoro nuovo sulla navigazione (`nav/rapida` fermo a `8041391`).
 - Deploy attivo `6a1946a4` (SUCCESS, `sfo`, 1 replica), nessun deploy in corso, nessuna modifica in sospeso nella
   configurazione del servizio.
 - Migration fino alla 097 sia nel repo sia in produzione; questo rilascio non ne aggiunge.
 - Query di §34.4 tutta a 0.
 - `getWebhookInfo`: pending 0, nessun errore, stesso URL e stessi `allowed_updates`.
+- Verifiche live del punto 5 su `92047a5` come base (≈19:00 UTC): `/login` 200; `/dashboard`, `/production`,
+  `/banco`, `/inventory` e `/settings` 307 verso `/login`; webhook con segreto sbagliato 403; 0 chunk su 7 della
+  pagina di login con la guardia. Il controllo della guardia distingue quindi le due build.
 
 **Esito del rilascio:** registrato nella nota locale di consegna. Un commit di sola documentazione dopo il push
 farebbe un altro deploy.
