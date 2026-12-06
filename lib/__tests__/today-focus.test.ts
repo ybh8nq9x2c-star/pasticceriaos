@@ -103,3 +103,12 @@ describe('R5 · una causa, una volta: i lotti già scaduti stanno nella coda per
     expect(todayFocus({ ...base, lots: [{ ...lot, daysToExpiry: -1 }, { ...lot, batchId: 'altro', daysToExpiry: 2 }] }).urgent?.covers).toBeUndefined();
   });
 });
+
+describe('Come va: fabbisogno del piano di oggi con scorte in kg', () => {
+  it('una mancanza di 0,4 g si legge per intero, non «servono 0 kg, in magazzino 0 kg»', () => {
+    const planRead = { ...reads, plan: read, requirements: read };
+    const need = { ingredientName: 'Vaniglia Bourbon', unit: 'kg', totalRequired: 0.0004, currentStock: 0, estimatedShortage: 0.0004 };
+    const focus = todayFocus({ ...base, reads: planRead, plan: { id: 'pl', status: 'draft' }, requirements: [need] });
+    expect(focus.blocker?.text).toBe('Vaniglia Bourbon non basta per il piano di oggi: servono 0,0004 kg, in magazzino 0 kg.');
+  });
+});

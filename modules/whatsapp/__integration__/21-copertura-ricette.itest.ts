@@ -535,6 +535,8 @@ describe('10 · scorte in kg e dosi in grammi: nessun arrotondamento prima del c
   // e 0,0014 kg = 0,001 (frollini «fino a 2 dosi», ma due dosi «non bastano»).
   let k: World;
   let cannella: string;
+  let glassa: string;
+  let frollini: string;
 
   beforeAll(async () => {
     k = await createWorld('cov-k', { stock: false });
@@ -544,8 +546,8 @@ describe('10 · scorte in kg e dosi in grammi: nessun arrotondamento prima del c
     }));
     cannella = ids.cannella;
     await k.site(async () => {
-      await catalog.createRecipe({ name: 'Glassa', basePortions: 10, ingredients: [{ ingredientProductId: ids.vaniglia, quantity: '0.4', unit: 'g', sortOrder: 0 }] });
-      await catalog.createRecipe({ name: 'Frollini', basePortions: 30, ingredients: [{ ingredientProductId: ids.cannella, quantity: '1.4', unit: 'g', sortOrder: 0 }] });
+      glassa = (await catalog.createRecipe({ name: 'Glassa', basePortions: 10, ingredients: [{ ingredientProductId: ids.vaniglia, quantity: '0.4', unit: 'g', sortOrder: 0 }] })).id;
+      frollini = (await catalog.createRecipe({ name: 'Frollini', basePortions: 30, ingredients: [{ ingredientProductId: ids.cannella, quantity: '1.4', unit: 'g', sortOrder: 0 }] })).id;
     });
     // Zero REGISTRATO: su un ingrediente mai contato un conteggio a 0 è respinto («già allineato»).
     await counted(k, ids.vaniglia, '1', 'g');
@@ -579,5 +581,19 @@ describe('10 · scorte in kg e dosi in grammi: nessun arrotondamento prima del c
       expect(two, question).toContain('• Cannella: servono 0,0028 kg, in magazzino 0,002 kg → mancano 0,0008 kg');
     }
     expect([await proposals(k), await movements(k), await stockOf(k, cannella)]).toEqual([...before, 0.002]);
+  });
+
+  it('il fabbisogno del piano di domani, con le stesse scorte: le mancanze si leggono, niente «copre tutto»', async () => {
+    // Prima l'arrotondamento a 3 decimali dava 0 kg di vaniglia e 0,003 kg di cannella contro 0,002: una sola
+    // mancanza, «mancano 0,001 kg», e la vaniglia «coperta» a saldo zero.
+    const tomorrow = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date(Date.now() + 24 * 3600 * 1000));
+    await k.site(() => production.createPlan({ planDate: tomorrow, notes: '', items: [{ recipeId: glassa, batchCount: 1, sortOrder: 0 }, { recipeId: frollini, batchCount: 2, sortOrder: 1 }] }));
+    const before = [await proposals(k), await movements(k)];
+    const out = body(await k.chat.say('Che cosa manca per il piano di domani?'));
+    expect(out).toContain('• Vaniglia Bourbon: servono 0,0004 kg, in magazzino 0 kg → mancano 0,0004 kg');
+    expect(out).toContain('• Cannella: servono 0,0028 kg, in magazzino 0,002 kg → mancano 0,0008 kg');
+    expect(out).toMatch(/Mancano 2 ingredienti\./);
+    expect(out).not.toMatch(/Il magazzino copre tutto/);
+    expect([await proposals(k), await movements(k)]).toEqual(before);
   });
 });

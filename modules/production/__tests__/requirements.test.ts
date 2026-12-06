@@ -103,3 +103,36 @@ describe('aggregateLiveRequirements — V5, niente fattore 1 silenzioso', () => 
     expect(out[1].excluded).toEqual([]);
   });
 });
+
+// Scorte in kg e dosi in grammi: 0,4 g sono 0,0004 kg. Arrotondare a 3 decimali PRIMA del confronto li faceva
+// diventare 0: un piano «coperto» a saldo zero, e una mancanza di 0,8 g letta come 1 g o come niente.
+describe('aggregateLiveRequirements — scorte in kg, dosi in grammi: confronto a precisione piena', () => {
+  const vaniglia = { id: 'vaniglia', name: 'Vaniglia Bourbon', unit: 'kg' as const };
+  const glassa: RecipeBomForReq = { id: 'glassa', ingredients: [{ quantity: 0.4, unit: 'g', product: vaniglia }] };
+  const frollini: RecipeBomForReq = { id: 'frollini', ingredients: [{ quantity: 1.4, unit: 'g', product: vaniglia }] };
+
+  it('una dose da 0,4 g con saldo zero: manca, 0,0004 kg e non 0', () => {
+    const [r] = aggregateLiveRequirements([glassa], new Map([['glassa', 1]]), new Map([['vaniglia', 0]]));
+    expect(r.status).toBe('danger');
+    expect(r.totalRequired).toBeCloseTo(0.0004, 12);
+    expect(r.shortage).toBeCloseTo(0.0004, 12);
+  });
+
+  it('2 g a magazzino: due dosi da 1,4 g mancano di 0,0008 kg, una dose basta', () => {
+    const [two] = aggregateLiveRequirements([frollini], new Map([['frollini', 2]]), new Map([['vaniglia', 0.002]]));
+    expect(two.status).toBe('warn');
+    expect(two.totalRequired).toBeCloseTo(0.0028, 12);
+    expect(two.shortage).toBeCloseTo(0.0008, 12);
+    const [one] = aggregateLiveRequirements([frollini], new Map([['frollini', 1]]), new Map([['vaniglia', 0.002]]));
+    expect(one).toMatchObject({ status: 'ok', shortage: 0 });
+    expect(one.totalRequired).toBeCloseTo(0.0014, 12);
+  });
+
+  it('il rumore dei float non è una mancanza: 0,1 kg + 0,2 kg contro 0,3 kg in magazzino', () => {
+    const a: RecipeBomForReq = { id: 'a', ingredients: [{ quantity: 0.1, unit: 'kg', product: vaniglia }] };
+    const b: RecipeBomForReq = { id: 'b', ingredients: [{ quantity: 0.2, unit: 'kg', product: vaniglia }] };
+    const [r] = aggregateLiveRequirements([a, b], new Map([['a', 1], ['b', 1]]), new Map([['vaniglia', 0.3]]));
+    expect(r.totalRequired).not.toBe(0.3); // 0,30000000000000004: il calcolo non arrotonda
+    expect(r).toMatchObject({ status: 'ok', shortage: 0 });
+  });
+});

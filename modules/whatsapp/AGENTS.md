@@ -312,15 +312,18 @@ per la crostata?», «che cosa mi manca per 3 infornate di brioche?», «che cos
 **lettura** per i tre ruoli: non apre proposte, non muove nulla. Regole da non rompere:
 
 - **Il confronto avviene dentro BakeryOS.** `production.getRecipeCoverage` → `modules/production/coverage.ts`
-  (puro), che riusa `sumRequirements` di `production/requirements.ts` (la somma di `aggregateLiveRequirements`:
-  righe dello stesso ingrediente sommate, stessa conversione di unità) e aggiunge solo gli stati che un
-  fabbisogno di piano non distingue. Nessun modello, nessun provider esterno: l'interprete resta a regole.
-- **Precisione piena, arrotondamento solo nel testo.** Fabbisogno, saldo e mancanza non si arrotondano nel
-  calcolo: su una scorta in kg 0,4 g sono 0,0004 kg, che a 3 decimali diventavano 0 (dose «coperta» a saldo
-  zero). Il fabbisogno di N dosi è N volte quello di una, e lo stesso numero di dosi intere decide «fino a N
-  dosi» e la risposta su N dosi: non possono contraddirsi. Il testo (`handlers/coverage.ts`) mostra fino a 7
-  decimali (4 di `NUMERIC(10,4)` + 3 della conversione g → kg), senza zeri finali e senza «-0»: «servono
-  0,0028 kg, in magazzino 0,002 kg → mancano 0,0008 kg». `formatQty` (3 decimali) resta per il resto del canale.
+  (puro), che riusa `sumRequirements` di `production/requirements.ts` (la stessa somma del fabbisogno del piano,
+  `aggregateLiveRequirements`: righe dello stesso ingrediente sommate, stessa conversione di unità) e aggiunge
+  solo gli stati che un fabbisogno di piano non distingue. Nessun modello, nessun provider esterno: l'interprete
+  resta a regole.
+- **Precisione piena, arrotondamento solo nel testo** (copertura e fabbisogno del piano). Fabbisogno, saldo e
+  mancanza non si arrotondano nel calcolo: su una scorta in kg 0,4 g sono 0,0004 kg, che a 3 decimali
+  diventavano 0 (dose o piano «coperti» a saldo zero). Il rumore dei float non è una mancanza (`QUANTITY_EPS`).
+  Il fabbisogno di N dosi è N volte quello di una, e lo stesso numero di dosi intere decide «fino a N dosi» e
+  la risposta su N dosi: non possono contraddirsi. Il testo usa `formatQuantityFull` (`lib/units.ts`): fino a 7
+  decimali (4 di `NUMERIC(10,4)` + 3 della conversione g → kg), senza zeri finali e senza «-0» — «servono
+  0,0028 kg, in magazzino 0,002 kg → mancano 0,0008 kg». Lo stesso formato è sul sito (nuovo piano, dettaglio
+  del piano, riquadro «da fare» della dashboard). `formatQty` (3 decimali) resta per il resto del canale.
 - **Cinque esiti distinti, mai fusi**: *manca* (saldo ≥ 0 insufficiente, con la quantità), *saldo negativo* (vale
   zero e lo si dice), *saldo mai registrato* (nessuna riga in `inventory_levels` = nessun movimento: «non lo so»,
   non «manca»), *unità non convertibile* (nessun totale parziale), *ricetta incompleta* (senza righe, riga
@@ -573,10 +576,6 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
   (dichiarato in risposta) e la storia di un cliente («quante volte è venuto il cliente Rossi?» riceve ancora il
   riepilogo delle vendite). «chi ha cancellato la vendita?» riceve il rifiuto sullo storico. Una frase sola con
   una parte vietata e una lecita, senza punteggiatura né «e dimmi…», è rifiutata per intero.
-- **Fabbisogno del piano a 3 decimali**: `computePlanRequirements` (pagina del piano sul sito e
-  `production.requirements`, «che cosa manca per il piano di domani?») confronta ancora il fabbisogno arrotondato
-  a 3 decimali con il saldo: un piano che chiede 0,4 g di un ingrediente in kg risulta coperto anche a saldo zero.
-  La copertura delle ricette non ha questo limite.
 - **Nessun prodotto saltato in silenzio** (`interpret.ts`, `strangers`): un prodotto nominato e assente dal catalogo viene
   dichiarato accanto alla proposta; un nome a catalogo usato solo come caratteristica («cioccolato AL latte») non
   sostituisce il prodotto detto. Più prodotti con «sono arrivati» = un arrivo per ciascuno. Chi aggiunge un ramo

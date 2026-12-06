@@ -25,3 +25,28 @@ export function unitConversionFactor(from: UnitOfMeasure, to: UnitOfMeasure): nu
 export function isUnitConvertible(from: UnitOfMeasure, to: UnitOfMeasure): boolean {
   return unitConversionFactor(from, to) !== null;
 }
+
+// Quantità per intero: ricette e saldi hanno 4 decimali (NUMERIC(10,4)) e la conversione g → kg o ml → l ne
+// aggiunge 3. Con 7 decimali ogni valore che arriva dal database si legge com'è.
+const FULL_QUANTITY = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 7 });
+
+/**
+ * Una quantità di ricetta o di magazzino, per intero, in italiano: fino a 7 decimali, senza zeri finali.
+ * Per i confronti con il magazzino (fabbisogno, copertura): 0,4 g in kg si leggono «0,0004», una mancanza
+ * positiva non diventa mai «0» e fabbisogno, saldo e mancanza tornano. Sparisce solo il rumore dei float
+ * (0,15000000000000002 → «0,15»). Mai «-0». Altrove resta `formatQuantity` (3 decimali).
+ */
+export function formatQuantityFull(n: number): string {
+  const text = FULL_QUANTITY.format(n);
+  return text === '-0' ? '0' : text;
+}
+
+/**
+ * Quanto proporre in un ordine per coprire una mancanza: per eccesso al millesimo, il passo che la pagina
+ * ordini accetta (0,0004 kg → 0,001; mai 0 per una mancanza positiva). Il rumore dei float non aggiunge un
+ * millesimo (0,15000000000000002 → 0,15).
+ */
+export function orderQuantityFor(shortage: number): number {
+  if (!(shortage > 0)) return 0;
+  return Math.max(Math.ceil(shortage * 1000 - 1e-6), 1) / 1000;
+}

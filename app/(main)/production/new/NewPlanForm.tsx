@@ -17,6 +17,7 @@ import { useEffect, useRef, useState, useTransition, useActionState } from 'reac
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Cake } from 'lucide-react';
+import { formatQuantityFull, orderQuantityFor } from '@/lib/units';
 import { IDLE_STATE, UNIT_LABELS, cn } from '@/lib/utils';
 import {
   createPlanAction,
@@ -560,7 +561,7 @@ export function NewPlanForm({
                       </span>
                     ) : req.shortage > 0 ? (
                       <span className={`shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-danger-light ${cfg.txt}`}>
-                        manca {req.shortage} {UNIT_LABELS[req.unit]}
+                        manca {formatQuantityFull(req.shortage)} {UNIT_LABELS[req.unit]}
                       </span>
                     ) : (
                       <span className="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-success-light text-success-strong">
@@ -570,7 +571,7 @@ export function NewPlanForm({
                   </div>
                   {req.excluded.length > 0 && (
                     <p className="mt-1 pl-4 text-xs text-danger" data-testid="requirement-unit-exception">
-                      {req.excluded.map((x) => `${x.quantity} ${x.recipeUnit} in «${recipeName(x.recipeId) || 'ricetta'}»`).join(', ')}: unità non
+                      {req.excluded.map((x) => `${formatQuantityFull(x.quantity)} ${x.recipeUnit} in «${recipeName(x.recipeId) || 'ricetta'}»`).join(', ')}: unità non
                       convertibile in {req.unit}, <strong>esclusa dal calcolo</strong> e non verrà scaricata alla conferma.{' '}
                       <Link href={`/recipes/${req.excluded[0].recipeId}/edit`} className="font-semibold underline">
                         Correggi ricetta →
@@ -578,12 +579,14 @@ export function NewPlanForm({
                     </p>
                   )}
                   <div className="mt-1 flex items-center justify-between gap-3 pl-4">
+                    {/* Numeri per intero (fino a 7 decimali): 0,4 g su una scorta in kg sono «0,0004 kg», mai «0». */}
                     <span className="text-xs font-mono text-ink-muted">
-                      serve {req.totalRequired} {UNIT_LABELS[req.unit]} · in casa {req.currentStock} {UNIT_LABELS[req.unit]}
+                      serve {formatQuantityFull(req.totalRequired)} {UNIT_LABELS[req.unit]} · in casa {formatQuantityFull(req.currentStock)} {UNIT_LABELS[req.unit]}
                     </span>
                     {req.shortage > 0 && (
                       <Link
-                        href={`/orders/new?ingredient=${req.ingredientProductId}&qty=${req.shortage}`}
+                        // La pagina ordini accetta il millesimo: per eccesso, così una mancanza di 0,0004 kg non diventa un ordine da 0.
+                        href={`/orders/new?ingredient=${req.ingredientProductId}&qty=${orderQuantityFor(req.shortage)}`}
                         className={`shrink-0 text-xs font-semibold ${cfg.txt} hover:underline whitespace-nowrap`}
                       >
                         Ordina →

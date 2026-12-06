@@ -5,6 +5,7 @@
 // BakeryOs (modules/production/coverage.ts via production.getRecipeCoverage),
 // con la sessione di chi scrive: un id di un'altra pasticceria non trova nulla.
 import { z } from 'zod';
+import { formatQuantityFull } from '@/lib/units';
 import * as production from '@/modules/production/service';
 import type { CoverageLine, RecipeCoverage } from '@/modules/production/coverage';
 import { formatQty } from '../language';
@@ -20,12 +21,9 @@ const MAX_COVERED = 30;
 const MAX_OTHERS = 10;
 
 // Le quantità si arrotondano SOLO qui, nel testo: il calcolo (modules/production/coverage.ts) resta a precisione
-// piena. Dosi e saldi hanno al più 4 decimali (NUMERIC(10,4)) e la conversione g → kg ne aggiunge 3: con 7 decimali
-// ogni quantità che viene da ricette e magazzino si legge per intero, una mancanza positiva non diventa mai
-// «0 kg» e fabbisogno, saldo e mancanza tornano (0,0028 − 0,002 = 0,0008). Sparisce solo il rumore dei float
-// (0,15000000000000002 → 0,15); gli zeri finali non si scrivono e nessun valore si legge «-0».
-const QTY = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 7, signDisplay: 'negative' });
-const qty = (n: number, unit: string) => `${QTY.format(n)} ${unit}`;
+// piena. `formatQuantityFull` le scrive per intero (fino a 7 decimali): una mancanza positiva non diventa mai
+// «0 kg» e fabbisogno, saldo e mancanza tornano (0,0028 − 0,002 = 0,0008).
+const qty = (n: number, unit: string) => `${formatQuantityFull(n)} ${unit}`;
 const doses = (n: number) => `${formatQty(n)} ${n === 1 ? 'dose' : 'dosi'}`;
 const capped = (names: string[], max: number): string =>
   names.length <= max ? names.join(', ') : `${names.slice(0, max).join(', ')} e altre ${names.length - max}`;

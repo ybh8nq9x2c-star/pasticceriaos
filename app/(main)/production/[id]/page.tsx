@@ -13,6 +13,7 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import { DatabaseError, NotFoundError } from '@/lib/errors';
 import { FACT_LABELS } from '@/lib/fact-state';
 import { sectionSource, settleSources } from '@/lib/source-status';
+import { formatQuantityFull } from '@/lib/units';
 import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
 import { getPassageActor, getPlanMovements } from '@/modules/inventory/service';
 import { cancelPlanAction } from '@/modules/production/actions';
@@ -220,9 +221,10 @@ export default async function ProductionDetailPage({
                     <div>
                       <p className="font-semibold text-ink">{row.ingredientName}</p>
                       <p className="text-xs text-ink-muted">
+                        {/* Per intero (fino a 7 decimali): una mancanza di 0,0004 kg non si legge «manca 0 kg». */}
                         {state === 'unit_excluded'
-                          ? `In casa ${formatQuantity(row.currentStock)} ${unit}`
-                          : `Serve ${formatQuantity(row.totalRequired)} ${unit} · In casa ${formatQuantity(row.currentStock)} ${unit}`}
+                          ? `In casa ${formatQuantityFull(row.currentStock)} ${unit}`
+                          : `Serve ${formatQuantityFull(row.totalRequired)} ${unit} · In casa ${formatQuantityFull(row.currentStock)} ${unit}`}
                       </p>
                     </div>
                     <div className="space-y-1 text-xs text-ink-muted">
@@ -245,7 +247,7 @@ export default async function ProductionDetailPage({
                         <p>
                           <strong className={missing ? 'text-todo' : 'text-success-strong'}>{missing ? 'Da fare' : FACT_LABELS.recorded}</strong>
                           {missing
-                            ? ` · manca ${formatQuantity(row.estimatedShortage)} ${unit}`
+                            ? ` · manca ${formatQuantityFull(row.estimatedShortage)} ${unit}`
                             : excluded ? ' · copre le righe calcolate' : ' · copre il fabbisogno'}
                         </p>
                       )}

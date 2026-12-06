@@ -4,11 +4,12 @@
 // Nessun DB: riceve la distinta delle ricette e i saldi di magazzino.
 //
 // Il fabbisogno è quello di `sumRequirements` (stessa somma delle righe dello
-// stesso ingrediente, stessa conversione di unità del piano), a PRECISIONE PIENA:
-// fabbisogno, saldo e mancanza non si arrotondano qui, perché su una scorta in kg
-// 0,4 g sono 0,0004 kg e a 3 decimali diventerebbero 0. Si arrotonda solo il
-// testo di chi risponde. Qui si aggiunge SOLO ciò che un confronto onesto con lo
-// stock richiede, e che il fabbisogno di un piano non distingue:
+// stesso ingrediente, stessa conversione di unità del piano), a PRECISIONE PIENA
+// come nel fabbisogno del piano: fabbisogno, saldo e mancanza non si arrotondano,
+// perché su una scorta in kg 0,4 g sono 0,0004 kg e a 3 decimali diventerebbero
+// 0. Si arrotonda solo il testo di chi risponde. Qui si aggiunge SOLO ciò che un
+// confronto onesto con lo stock richiede, e che il fabbisogno di un piano non
+// distingue:
 //   * saldo mai registrato (nessun movimento) ≠ saldo zero: «non lo so», non «manca»;
 //   * saldo NEGATIVO = non disponibile (0), e lo si dice;
 //   * unità non convertibile: nessun totale parziale spacciato per totale;
@@ -20,10 +21,7 @@
 // =============================================================================
 
 import type { UnitOfMeasure } from '@/lib/database.types';
-import { sumRequirements, type RecipeBomForReq } from './requirements';
-
-/** Tolleranza dei float (0,0014 × 3 = 0,0042000000000000005): molto sotto il decimillesimo che il database conserva. */
-const EPS = 1e-9;
+import { QUANTITY_EPS as EPS, sumRequirements, type RecipeBomForReq } from './requirements';
 
 export interface CoverageRecipe {
   id: string;
