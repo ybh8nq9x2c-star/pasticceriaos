@@ -195,3 +195,29 @@ describe('fonte dell\'ultimo movimento', () => {
     expect(romeToday(new Date('2026-11-26T23:30:00Z'))).toBe('2026-11-27');
   });
 });
+
+describe('misure per intero (scheda «Quanto ho adesso?»)', () => {
+  it('un saldo di −0,0004 kg resta −0,0004, non «0» accanto a «sotto zero»', () => {
+    const a = stockAnswer({ readFailed: false, currentQuantity: -0.0004, hasMovements: true });
+    expect(a.state).toBe('recorded');
+    expect(a.quantity).toBe(-0.0004);
+  });
+
+  it('1,0004 kg restano 1,0004: è il saldo visto che il conteggio in chat manda al server', () => {
+    expect(stockAnswer({ readFailed: false, currentQuantity: 1.0004, hasMovements: true }).quantity).toBe(1.0004);
+  });
+
+  it('previsto in uso: 0,4 g di un piano su una scorta in kg sono 0,0004 kg, non 0', () => {
+    const r = plannedUse([plan({ batchCount: 1, quantityPerBatch: 0.4, unit: 'g' })], 'kg', '2026-11-26');
+    expect(r.quantity).toBe(0.0004);
+    expect(r.planCount).toBe(1);
+  });
+
+  it('previsto in uso: il rumore dei float sparisce (0,1 + 0,2 kg → 0,3)', () => {
+    const r = plannedUse([
+      plan({ batchCount: 1, quantityPerBatch: 0.1, unit: 'kg' }),
+      plan({ planId: 'p2', batchCount: 1, quantityPerBatch: 0.2, unit: 'kg' }),
+    ], 'kg', '2026-11-26');
+    expect(r.quantity).toBe(0.3);
+  });
+});

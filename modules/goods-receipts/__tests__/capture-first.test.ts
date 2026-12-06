@@ -258,3 +258,24 @@ describe('mergeDdtIntoSession (PDF su sessione d\'ordine: niente righe parallele
     expect(plan.extras).toEqual(['burro']);
   });
 });
+
+describe('orderLineResidual · per intero', () => {
+  it('0,0004 kg ancora da ricevere restano 0,0004, non «0»', () => {
+    expect(orderLineResidual({ ordered: 1.0004, received: 1, unit: 'kg' }, []))
+      .toEqual({ ordered: 1.0004, alreadyArrived: 1, inDraft: 0, stillToReceive: 0.0004, unit: 'kg' });
+  });
+
+  it('la bozza in grammi resta intera in kg: 999,6 g → 0,9996 kg, ne manca 0,0004', () => {
+    expect(orderLineResidual({ ordered: 1, received: 0, unit: 'kg' }, [{ qtyReceived: 999.6, qtyPosted: 0, unit: 'g' }]))
+      .toMatchObject({ inDraft: 0.9996, stillToReceive: 0.0004 });
+  });
+
+  it('ne manca 0,0001: la riga è chiusa, come per il database (c_eps della chiusura dell\'ordine)', () => {
+    expect(orderLineResidual({ ordered: 1, received: 0.9999, unit: 'kg' }, [])).toMatchObject({ alreadyArrived: 0.9999, stillToReceive: 0 });
+  });
+
+  it('il rumore dei float non lascia aperta una riga completa (1,1 − 0,3 − 0,8)', () => {
+    expect(orderLineResidual({ ordered: 1.1, received: 0.3, unit: 'kg' }, [{ qtyReceived: 0.8, qtyPosted: 0, unit: 'kg' }]))
+      .toMatchObject({ stillToReceive: 0 });
+  });
+});
