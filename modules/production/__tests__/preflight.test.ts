@@ -143,3 +143,73 @@ describe('romeToday', () => {
     expect(romeToday(new Date('2026-07-01T21:59:00Z'))).toBe('2026-07-01');
   });
 });
+
+// Scorte in kg, dosi in grammi: l'anteprima di «Conferma produzione» non arrotonda.
+// La RPC scarica il consumo esatto (0,4 g → 0,0004 kg) e riporta quantità e quota
+// senza lotto senza arrotondare: l'anteprima deve dire la stessa cosa.
+describe('computePlanPreflight · scorte in kg, dosi in grammi: precisione piena', () => {
+  const vaniglia = { id: 'vaniglia', name: 'Vaniglia Bourbon', unit: 'kg' as const };
+  const cannella = { id: 'cannella', name: 'Cannella', unit: 'kg' as const };
+  const bom = new Map<string, PreflightBomLine[]>([
+    ['glassa', [{ quantity: 0.4, unit: 'g', product: vaniglia }]],
+    ['frollini', [{ quantity: 1.4, unit: 'g', product: cannella }]],
+  ]);
+  const item = (recipeId: string, batchCount: number) => ({ recipeId, recipeName: recipeId === 'glassa' ? 'Glassa' : 'Frollini', batchCount, postedBatchCount: 0, outputPerBatch: 10 });
+
+  it('0,4 g a saldo zero: il consumo compare e la mancanza anche', () => {
+    const r = computePlanPreflight(input({ items: [item('glassa', 1)], bomByRecipe: bom, stockById: new Map([['vaniglia', 0]]) }));
+    const v = r.consumption.find((c) => c.ingredientProductId === 'vaniglia');
+    expect(v).toBeDefined();
+    expect(v!.quantity).toBeCloseTo(0.0004, 12);
+    expect(v!.stockAfter).toBeCloseTo(-0.0004, 12);
+    const short = r.exceptions.find((e) => e.kind === 'insufficient_stock');
+    expect(short).toMatchObject({ kind: 'insufficient_stock', ingredientName: 'Vaniglia Bourbon', stock: 0, unit: 'kg' });
+    expect(short && short.kind === 'insufficient_stock' ? short.shortage : NaN).toBeCloseTo(0.0004, 12);
+    expect(r.totals.ingredients).toBe(1);
+    expect(preflightNeedsChoice(r)).toBe(true);
+  });
+
+  it('2 g a magazzino e 1,4 g per dose: con 2 dosi mancano 0,0008 kg, con 1 restano 0,0006 kg', () => {
+    const two = computePlanPreflight(input({ items: [item('frollini', 2)], bomByRecipe: bom, stockById: new Map([['cannella', 0.002]]) }));
+    const c2 = two.consumption.find((c) => c.ingredientProductId === 'cannella')!;
+    expect(c2.quantity).toBeCloseTo(0.0028, 12);
+    expect(c2.stockAfter).toBeCloseTo(-0.0008, 12);
+    const short = two.exceptions.find((e) => e.kind === 'insufficient_stock');
+    expect(short && short.kind === 'insufficient_stock' ? short.shortage : NaN).toBeCloseTo(0.0008, 12);
+
+    const one = computePlanPreflight(input({ items: [item('frollini', 1)], bomByRecipe: bom, stockById: new Map([['cannella', 0.002]]) }));
+    const c1 = one.consumption.find((c) => c.ingredientProductId === 'cannella')!;
+    expect(c1.quantity).toBeCloseTo(0.0014, 12);
+    expect(c1.stockAfter).toBeCloseTo(0.0006, 12);
+    expect(one.exceptions.filter((e) => e.kind === 'insufficient_stock')).toEqual([]);
+  });
+
+  it('lotti: si scala il lotto e il resto resta senza lotto, senza arrotondare', () => {
+    const r = computePlanPreflight(input({
+      items: [item('frollini', 2)], bomByRecipe: bom, stockById: new Map([['cannella', 0.002]]),
+      lotsByProduct: new Map([['cannella', [lot('c1', '2026-12-10', 0.002, 'kg')]]]),
+    }));
+    const c = r.consumption.find((x) => x.ingredientProductId === 'cannella')!;
+    expect(c.lots.map((l) => [l.lotNumber, l.quantity, l.unit])).toEqual([['C1', 0.002, 'kg']]);
+    expect(c.untrackedQuantity).toBeCloseTo(0.0008, 12);
+  });
+
+  it('il rumore dei float non è una mancanza né una quota senza lotto', () => {
+    const zuccheroKg = { id: 'zkg', name: 'Zucchero', unit: 'kg' as const };
+    const r = computePlanPreflight(input({
+      items: [item('glassa', 1), item('frollini', 1)],
+      // 100 g + 200 g in kg = 0.30000000000000004 contro 0,3 kg a magazzino
+      bomByRecipe: new Map<string, PreflightBomLine[]>([
+        ['glassa', [{ quantity: 100, unit: 'g', product: zuccheroKg }]],
+        ['frollini', [{ quantity: 200, unit: 'g', product: zuccheroKg }]],
+      ]),
+      stockById: new Map([['zkg', 0.3]]),
+      lotsByProduct: new Map([['zkg', [lot('z1', '2026-12-10', 0.3, 'kg')]]]),
+    }));
+    const z = r.consumption.find((x) => x.ingredientProductId === 'zkg')!;
+    expect(z.quantity).toBeCloseTo(0.3, 12);
+    expect(z.stockAfter).toBe(0);
+    expect(z.untrackedQuantity).toBe(0);
+    expect(r.exceptions.filter((e) => e.kind === 'insufficient_stock')).toEqual([]);
+  });
+});

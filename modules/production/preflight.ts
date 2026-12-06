@@ -10,11 +10,16 @@
 //   * lotti FEFO: scadenza più vicina, poi ricevuto prima, poi id; i lotti
 //     SCADUTI (giorno Europe/Rome) non si usano e vengono dichiarati (066);
 //   * finiti = infornate × (resa vendibile ?? porzioni base).
+// Tutto a PRECISIONE PIENA, come la RPC (che somma e confronta in numeric e
+// riporta quantità e quota senza lotto senza arrotondare): 0,4 g di un
+// ingrediente in kg sono un consumo di 0,0004 kg, mai 0. Il rumore dei float si
+// assorbe con QUANTITY_EPS; si arrotonda solo il testo (formatQuantityFull).
 // Nessun DB: i dati arrivano da letture (service.getPlanPreflight).
 // =============================================================================
 
 import { unitConversionFactor } from '@/lib/units';
 import type { UnitOfMeasure } from '@/lib/database.types';
+import { QUANTITY_EPS as EPS } from './requirements';
 
 export interface PreflightItem {
   recipeId: string;
@@ -103,8 +108,6 @@ export interface PreflightResult {
   totals: { pieces: number; ingredients: number; lotsUsed: number; expiredLotsSkipped: number };
 }
 
-const r3 = (n: number) => Math.round(n * 1000) / 1000;
-
 /** Ordine FEFO della RPC: scadenza, poi ricevuto prima, poi id. */
 function fefoOrder(a: PreflightLot, b: PreflightLot): number {
   return a.expiryDate.localeCompare(b.expiryDate) || a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id);
@@ -128,7 +131,7 @@ export function computePlanPreflight(input: PreflightInput): PreflightResult {
       const qty = line.quantity * batches;
       if (!line.product) {
         incompleteRecipes.add(item.recipeId);
-        exceptions.push({ kind: 'ingredient_unreadable', recipeId: item.recipeId, recipeName: item.recipeName, quantity: r3(qty), recipeUnit: line.unit });
+        exceptions.push({ kind: 'ingredient_unreadable', recipeId: item.recipeId, recipeName: item.recipeName, quantity: qty, recipeUnit: line.unit });
         continue;
       }
       const factor = unitConversionFactor(line.unit, line.product.unit);
@@ -139,7 +142,7 @@ export function computePlanPreflight(input: PreflightInput): PreflightResult {
           recipeId: item.recipeId,
           recipeName: item.recipeName,
           ingredientName: line.product.name,
-          quantity: r3(qty),
+          quantity: qty,
           recipeUnit: line.unit,
           stockUnit: line.product.unit,
         });
@@ -153,7 +156,8 @@ export function computePlanPreflight(input: PreflightInput): PreflightResult {
 
   const consumption: PreflightConsumption[] = [];
   for (const [id, v] of [...agg.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name))) {
-    const quantity = r3(v.qty);
+    // Come `having sum(...) > 0` della RPC: nessun arrotondamento prima (0,0004 kg resta un consumo).
+    const quantity = v.qty;
     if (quantity <= 0) continue;
     const lots = [...(input.lotsByProduct.get(id) ?? [])].filter((l) => l.quantityRemaining > 0).sort(fefoOrder);
     const expiredLotsSkipped = lots
@@ -162,17 +166,19 @@ export function computePlanPreflight(input: PreflightInput): PreflightResult {
     let need = quantity;
     const used: PreflightLotUse[] = [];
     for (const lot of lots) {
-      if (need <= 0) break;
+      if (need <= EPS) break;
       if (lot.expiryDate < input.today) continue;
       const f = unitConversionFactor(v.unit, lot.unit);
       if (f === null) continue;
       const take = Math.min(lot.quantityRemaining, need * f);
       if (take <= 0) continue;
-      used.push({ lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: r3(take), unit: lot.unit });
+      used.push({ lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: take, unit: lot.unit });
       need -= take / f;
     }
     const stock = input.stockById.has(id) ? input.stockById.get(id)! : null;
-    const stockAfter = r3((stock ?? 0) - quantity);
+    // Saldo dopo lo scarico, esatto; un residuo da rumore dei float (0,3 − 0,30000000000000004) è zero.
+    const after = (stock ?? 0) - quantity;
+    const stockAfter = Math.abs(after) <= EPS ? 0 : after;
     consumption.push({
       ingredientProductId: id,
       ingredientName: v.name,
@@ -181,7 +187,7 @@ export function computePlanPreflight(input: PreflightInput): PreflightResult {
       stock,
       stockAfter,
       lots: used,
-      untrackedQuantity: r3(Math.max(need, 0)),
+      untrackedQuantity: need > EPS ? need : 0,
       expiredLotsSkipped,
     });
     if (stockAfter < 0) {
@@ -191,7 +197,7 @@ export function computePlanPreflight(input: PreflightInput): PreflightResult {
         ingredientName: v.name,
         required: quantity,
         stock,
-        shortage: r3(-stockAfter),
+        shortage: -stockAfter,
         unit: v.unit,
       });
     }

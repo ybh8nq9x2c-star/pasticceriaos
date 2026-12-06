@@ -537,6 +537,7 @@ describe('10 · scorte in kg e dosi in grammi: nessun arrotondamento prima del c
   let cannella: string;
   let glassa: string;
   let frollini: string;
+  let planId: string;
 
   beforeAll(async () => {
     k = await createWorld('cov-k', { stock: false });
@@ -587,13 +588,28 @@ describe('10 · scorte in kg e dosi in grammi: nessun arrotondamento prima del c
     // Prima l'arrotondamento a 3 decimali dava 0 kg di vaniglia e 0,003 kg di cannella contro 0,002: una sola
     // mancanza, «mancano 0,001 kg», e la vaniglia «coperta» a saldo zero.
     const tomorrow = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date(Date.now() + 24 * 3600 * 1000));
-    await k.site(() => production.createPlan({ planDate: tomorrow, notes: '', items: [{ recipeId: glassa, batchCount: 1, sortOrder: 0 }, { recipeId: frollini, batchCount: 2, sortOrder: 1 }] }));
+    planId = (await k.site(() => production.createPlan({ planDate: tomorrow, notes: '', items: [{ recipeId: glassa, batchCount: 1, sortOrder: 0 }, { recipeId: frollini, batchCount: 2, sortOrder: 1 }] }))).id;
     const before = [await proposals(k), await movements(k)];
     const out = body(await k.chat.say('Che cosa manca per il piano di domani?'));
     expect(out).toContain('• Vaniglia Bourbon: servono 0,0004 kg, in magazzino 0 kg → mancano 0,0004 kg');
     expect(out).toContain('• Cannella: servono 0,0028 kg, in magazzino 0,002 kg → mancano 0,0008 kg');
     expect(out).toMatch(/Mancano 2 ingredienti\./);
     expect(out).not.toMatch(/Il magazzino copre tutto/);
+    expect([await proposals(k), await movements(k)]).toEqual(before);
+  });
+
+  it('l\'anteprima di «Conferma produzione» dello stesso piano (sito): consumi sotto il grammo e le stesse mancanze', async () => {
+    // Prima l'anteprima arrotondava a 3 decimali: la vaniglia (0,0004 kg) spariva dai consumi e dalle mancanze,
+    // la cannella risultava −0,003 kg con saldo dopo −0,001 kg, mentre la RPC scarica 0,0004 e 0,0028 kg.
+    const before = [await proposals(k), await movements(k)];
+    const pre = await k.site(() => production.getPlanPreflight(planId));
+    const byName = new Map(pre.consumption.map((c) => [c.ingredientName, c]));
+    expect(byName.get('Vaniglia Bourbon')?.quantity).toBeCloseTo(0.0004, 9);
+    expect(byName.get('Vaniglia Bourbon')?.stockAfter).toBeCloseTo(-0.0004, 9);
+    expect(byName.get('Cannella')?.quantity).toBeCloseTo(0.0028, 9);
+    expect(byName.get('Cannella')?.stockAfter).toBeCloseTo(-0.0008, 9);
+    const shortages = pre.exceptions.flatMap((e) => (e.kind === 'insufficient_stock' ? [[e.ingredientName, Number(e.shortage.toFixed(7))]] : []));
+    expect(shortages.sort()).toEqual([['Cannella', 0.0008], ['Vaniglia Bourbon', 0.0004]]);
     expect([await proposals(k), await movements(k)]).toEqual(before);
   });
 });
