@@ -124,7 +124,7 @@ interface Batches {
 }
 
 /** Infornate intere per la quantità detta. null = serve una domanda. */
-function toBatches(item: RecipeItem, recipe: RecipeRef): Batches | { ask: 'unit' | 'batches' | 'amount' } {
+export function toBatches(item: RecipeItem, recipe: RecipeRef): Batches | { ask: 'unit' | 'batches' | 'amount' } {
   if (item.amount === null || !(item.amount > 0)) return { ask: 'amount' };
   if (item.unit === 'hole') return { ask: 'unit' };
   if (item.unit === 'container') return { ask: 'batches' };

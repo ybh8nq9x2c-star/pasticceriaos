@@ -76,3 +76,10 @@ describe('stato operativo delle scorte', () => {
     expect(input[0].ingredientName).toBe('Disattivato');
   });
 });
+
+describe('stato operativo delle scorte · soglia per intero', () => {
+  it('una soglia di 0,0004 kg si legge intera, non «soglia 0 kg»', () => {
+    expect(stockRowState(stock('Vaniglia', { currentQuantity: 0, minThreshold: 0.0004, stockStatus: 'out_of_stock' })).reason)
+      .toBe('esaurito (soglia 0,0004 kg)');
+  });
+});

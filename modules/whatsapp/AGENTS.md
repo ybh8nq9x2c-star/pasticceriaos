@@ -92,7 +92,10 @@
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
 | `interpret.ts`, `frames.ts` | Dal testo all'intenzione (a regole); `Frame` = proposta ancora correggibile |
 | `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo; zona di un taglio (`assessSource`), copertura (`sourceCoverage`), riepilogo operativo (`documentSummary`), estratto dichiarato (`excerpt`). Le tabelle a colonne le legge `modules/goods-receipts/ddt-table.ts` |
-| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 45 azioni; un file per dominio |
+| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 50 azioni; un file per dominio |
+| `handlers/coverage.ts` | **Copertura delle ricette secondo le giacenze** (`production.coverage`, sola lettura) — vedi sotto |
+| `handlers/lookup.ts` | **Consultazioni trasversali**: scheda ed elenco ricette, fornitore e prezzo di un ingrediente, movimenti del periodo, margine e classifica dei costi (sola lettura) — vedi sotto |
+| `guide.ts` | **Che cosa non si fa dalla chat**: rifiuti per chiunque, funzioni solo del sito (dove), dati che BakeryOS non registra, cortesia. Tabella pura letta dall'interprete |
 | `handlers/receiving.ts`, `handlers/link-choice.ts`, `receiving-amend.ts` | **DDT → catalogo → ricevimento** (094): «merce arrivata» e «aggiungi i prodotti» da un documento letto, domanda raggruppata sui collegamenti incerti, rettifiche scritte a una riga (vedi sotto) |
 | `shared-order.ts`, `handlers/shared-orders.ts` | Ordine a un fornitore **collegato a BakeryOs** dal suo catalogo condiviso (vedi sotto) |
 | `engine.ts` | Un messaggio in ingresso: identità e ruolo, deduplica, recupero delle conferme rimaste a metà, lettura, proposta, ricevuta; `recipientGate` prima di ogni consegna |
@@ -302,6 +305,114 @@ Il collaudo `15-giornata-completa-r5` svolge in chat **ogni** attività del camp
 `reports/reduction-system/day-simulation.json` (risultato **simulato**, non misura sul campo). Chi aggiunge
 un'attività al campione deve aggiungere il suo flusso lì: il collaudo confronta i due elenchi.
 
+## Copertura delle ricette e domande consecutive (6 dicembre 2026)
+
+`production.coverage` risponde a «con gli ingredienti che ho che ricette posso fare?», «mi bastano gli ingredienti
+per la crostata?», «che cosa mi manca per 3 infornate di brioche?», «che cosa posso produrre oggi?». È una
+**lettura** per i tre ruoli: non apre proposte, non muove nulla. Regole da non rompere:
+
+- **Il confronto avviene dentro BakeryOS.** `production.getRecipeCoverage` → `modules/production/coverage.ts`
+  (puro), che riusa `sumRequirements` di `production/requirements.ts` (la stessa somma del fabbisogno del piano,
+  `aggregateLiveRequirements`: righe dello stesso ingrediente sommate, stessa conversione di unità) e aggiunge
+  solo gli stati che un fabbisogno di piano non distingue. Nessun modello, nessun provider esterno: l'interprete
+  resta a regole.
+- **Precisione piena, arrotondamento solo nel testo** (copertura e fabbisogno del piano). Fabbisogno, saldo e
+  mancanza non si arrotondano nel calcolo: su una scorta in kg 0,4 g sono 0,0004 kg, che a 3 decimali
+  diventavano 0 (dose o piano «coperti» a saldo zero). Il rumore dei float non è una mancanza (`QUANTITY_EPS`).
+  Il fabbisogno di N dosi è N volte quello di una, e lo stesso numero di dosi intere decide «fino a N dosi» e
+  la risposta su N dosi: non possono contraddirsi. Il testo usa `formatQuantityFull` (`lib/units.ts`): fino a 7
+  decimali (4 di `NUMERIC(10,4)` + 3 della conversione g → kg), senza zeri finali e senza «-0» — «servono
+  0,0028 kg, in magazzino 0,002 kg → mancano 0,0008 kg». Lo stesso formato vale per ogni misura del sito
+  (piano, «Conferma produzione» e ricevuta del piano, ma anche ricette, magazzino, movimenti, lotti, ordini,
+  ricevimenti; regola nell'AGENTS.md radice). Anche l'anteprima
+  (`modules/production/preflight.ts`) calcola consumi, saldo dopo, lotti e quota senza lotto a precisione piena,
+  come la RPC `post_production_items`, che somma in numeric e arrotonda solo salvando il movimento
+  (`NUMERIC(10,4)`). `formatQty` (3 decimali) resta per il resto del canale, compresi saldo e «in arrivo» della
+  risposta sulle scorte. Saldo (`stockAnswer`, 7 decimali) e atteso degli ordini (`expectedStock`, 4) arrivano
+  per intero: il gestore del magazzino (`handlers/inventory.ts`) li riporta al millesimo (`seen`) e decide sullo
+  stesso numero che mostra, soglia «più del saldo» dello scarto compresa. Sul saldo esatto lo scarto potrebbe
+  rispondere «risultano 0,002 kg, meno dei 0,002 kg», e un atteso sotto il millesimo diventerebbe «in arrivo
+  0 kg». Per intero va solo il saldo visto del conteggio (`inventory.count`): `record_inventory_count` lo
+  confronta senza tolleranza, e un saldo al millesimo darebbe un falso «saldo cambiato» (P0271).
+- **Cinque esiti distinti, mai fusi**: *manca* (saldo ≥ 0 insufficiente, con la quantità), *saldo negativo* (vale
+  zero e lo si dice), *saldo mai registrato* (nessuna riga in `inventory_levels` = nessun movimento: «non lo so»,
+  non «manca»), *unità non convertibile* (nessun totale parziale), *ricetta incompleta* (senza righe, riga
+  illeggibile, dose non positiva: non è «coperta» per assenza di fabbisogno). Un **guasto di lettura** è un
+  errore propagato: il motore risponde con il messaggio tecnico, mai con un elenco vuoto.
+- **Che cosa NON considera, detto in ogni risposta** (`COVERAGE_BASIS`): usa il solo saldo registrato, non
+  toglie i lotti scaduti né gli impegni dei piani aperti. Se un giorno il calcolo cambia, cambia quella frase.
+- **Una ricetta per volta.** Ogni ricetta è confrontata da sola con l'intero saldo; quando due ricette coperte
+  usano lo stesso ingrediente la risposta lo dichiara (`sharedStock`), e dice se insieme ci stanno.
+- **Letture paginate, niente `.in()` lungo** (`production/repository.getCoverageData`): una lettura troncata
+  farebbe dire «saldo sconosciuto» a torto.
+- **Dosi**: «dose/dosi» = infornata. I pezzi diventano infornate intere con `toBatches` (lo stesso del piano);
+  senza i pezzi per infornata a catalogo si chiede, in chiaro.
+- **Ambiguità senza pulsanti.** Un nome ambiguo («i cornetti») o una ricetta non detta producono una domanda in
+  testo (`askFor` → esito `unknown` con `topic`), non `doubt()`: quella inserirebbe una proposta.
+- `asksCoverage` esenta queste domande dai filtri «ipotesi» e «negazione» («che ricette **potrei** fare?»,
+  «**non** so se mi bastano…»); il passato resta un racconto. «cosa posso fare?» da solo resta l'aiuto.
+  «domani possiamo fare 40 brioche» (senza domanda, con data e quantità) resta un piano da confermare.
+
+**Il filo delle domande consecutive** («E per la crostata?», «e per 3 infornate?», «e domani?», «perché il costo
+di questa ricetta è salito?»). Dopo una consultazione il motore scrive sull'evento stesso
+(`whatsapp_events.transcript.topic`) **solo** l'id dell'azione, i suoi parametri (id, date, numeri) e la persona:
+nessun nome, nessuna quantità di magazzino, nessun testo. `previousTopic` lo rilegge per il messaggio
+**immediatamente** successivo della stessa chat e lo scarta se: è passato più di `TOPIC_TTL_MS` (10 minuti),
+collegamento, organizzazione o persona non coincidono, l'azione non è una lettura del registro ammessa al ruolo
+di adesso. L'interprete (`followUp`) lo usa solo per una frase **ellittica** (nomi a catalogo, quantità, date e
+parole di raccordo) che comincia con «e/invece/per…» — o che risponde a una domanda appena fatta (`asked`) — e
+ogni id ripreso deve stare nel catalogo di adesso. Il risultato è sempre una nuova **lettura** che passa da
+`runRead` (schema, ruolo, RLS): il filo non conferma, non riapre e non crea scritture. Senza filo la domanda
+ellittica riceve «scrivimela per intero», non una proposta. Le proposte aperte che aspettano un dato hanno la
+precedenza (`answer` viene prima dell'interprete). Nessuna migrazione: `transcript` è la colonna jsonb che c'era.
+
+## Consultazioni trasversali, rimandi al sito e rifiuti (6 dicembre 2026)
+
+L'inventario `reports/agent-chat/inventory.json` mette a confronto la chat con le funzioni che ogni ruolo usa
+sul sito: per ogni domanda dice dove arriva (`chat`, `partial`, `site_only`, `not_recorded`, `refused`,
+`explained`, `courtesy`, `help`, `not_covered`), che cosa fa l'interprete (firme di
+`__tests__/outcome-signature.ts`) e che cosa faceva al commit 70408e6 (`before`, misura di partenza: non si
+aggiorna). `__tests__/chat-inventory.test.ts` lo tiene vero; il collaudo 22 fa passare ogni consultazione dal
+motore con dati locali (titolare e viewer) e dalla route Telegram. **Il campione delle 44 attività
+(`reports/reduction-system/activity-sample.json`) non si tocca.**
+
+- **Quattro letture** in `handlers/lookup.ts`, per i tre ruoli, sui servizi che alimentano le pagine del sito:
+  `recipes.view` (`getRecipe` / `listRecipes(true)`), `catalog.ingredient_info` (`getIngredient` +
+  `getPriceOrigins`), `inventory.movements` (`listMovements`, al più 500 per lettura: oltre, la risposta dice
+  che i totali sono parziali; periodo non detto = ultimi 7 giorni, dichiarato), `costs.recipe_margin`
+  (`getRecipeCost` / `getRecipeCosts`). Un id che la sessione non legge (altra pasticceria) dà «non trovo»,
+  mai un guasto; un guasto vero resta un guasto (messaggio tecnico).
+- **Le regole dell'interprete** che le raggiungono stanno in `consult()` e girano **dopo** la guida e **prima**
+  delle regole su ordini, arrivi e banco: non devono mai produrre una proposta. Una registrazione con quantità
+  («ho buttato 2 kg di burro») resta una registrazione; «ho usato 2 kg di burro» riceve la spiegazione (il
+  consumo lo scala la produzione), non la scelta conteggio/arrivo. Il banco è quello di **oggi**: una domanda su
+  un altro periodo non riceve il banco di oggi.
+- **`guide.ts`**: `REFUSALS` (storico, esportazione in blocco, accesso libero) valgono per chiunque e passano da
+  `forbidden()`; le risposte sono in `FORBIDDEN_REPLY`. `GUIDE` ha voci `early` (prima delle regole: modifiche
+  di anagrafica, esportazioni, storno, dati non registrati) e `late` (solo se nessuna regola ha riconosciuto la
+  frase: settimana tipo, elenchi delle anagrafiche, valore del magazzino). `unless` e `notWithQuantity`
+  impediscono a una voce di rubare un'operazione («applica i prezzi della **fattura**», «prenota… **ha già
+  pagato**»). Una **domanda** sul passato che ha una voce di guida riceve la guida, non «è un racconto».
+  Ogni voce ha esempi: `guide.test.ts` li fa passare dall'interprete vero, insieme a frasi che nessuna voce deve
+  rubare.
+- **Dipendenze**: dopo un rifiuto di `REFUSALS`, una frase che lo riprende («registrala di nuovo», «poi
+  mandala») diventa `ignored: dependent`; una richiesta indipendente resta una proposta da confermare.
+- **Filo**: oltre a copertura, giacenza e costi, la domanda successiva vale per `recipes.view`,
+  `costs.recipe_margin`, `catalog.ingredient_info` e `inventory.movements` (stesso periodo e tipo, altro
+  ingrediente). «e chi me lo fornisce?» senza un ingrediente da riprendere chiede quale, in testo.
+- **Domande su «chi»**: «chi ha ordinato / prenotato / ritirato la torta?» sono prenotazioni (`bookings.query`),
+  mai un ordine al fornitore o una prenotazione nuova; «chi ha scaricato il burro?» riceve la guida `site.who`
+  (BakeryOS registra l'autore, ma il sito lo mostra solo come «da te» o «da un altro utente»). In `interpret()`
+  `WHO_DID` fa da rete: una domanda «chi ha + participio» che una regola trasformerebbe in proposta diventa lo
+  stato degli ordini (se parla di un ordine) o la guida `site.who`. Il banco dei giorni passati
+  (`site.counter_history`) non ha un riepilogo per periodo: la risposta indica la scheda del prodotto finito in
+  Magazzino (ultimi movimenti) e la «Rimanenza teorica» del piano completato.
+- **Cortesia**: «grazie», «buongiorno» ricevono una risposta breve; accanto a una richiesta si tace.
+
+Per aggiungere una domanda all'inventario: un caso con `said`, i ruoli del sito, lo stato, le firme attese e
+`before` (l'esito al commit di partenza, se misurabile; altrimenti `help` solo se verificato). Un caso
+`not_covered` ha sempre la sua `note`.
+
 ## Dal canale al sito
 
 Il canale non ha una vista propria dei dati: ciò che conferma finisce nei servizi di dominio, e il sito lo
@@ -434,7 +545,10 @@ Il banco usa un **secondo stack locale** (`bakeryos-telegram`, porte 55320-55324
    l'elenco in `registry.test.ts`. Dichiara `idempotent: true` **solo** se il servizio riceve
    `ctx.requestKey`, restituisce lo stesso esito a parità di contenuto e rifiuta la stessa
    chiave con contenuto diverso: è ciò che autorizza il recupero a ripetere la chiamata.
-4. Intenzione in `interpret.ts`, con un test in `__tests__/interpret.test.ts`.
+4. Intenzione in `interpret.ts`, con un test in `__tests__/interpret.test.ts`. Una **consultazione** non usa
+   `doubt()` né un quadro: se manca un dato si chiede in testo (`askFor`). Aggiungi il caso all'inventario
+   `reports/agent-chat/inventory.json`; se la funzione resta solo del sito o il dato non esiste, una voce in
+   `guide.ts` con i suoi esempi.
 5. Un collaudo d'integrazione: messaggio → proposta → conferma → effetto letto dal servizio
    che alimenta la pagina del sito, più un caso ambiguo e un tentativo doppio.
 6. Riga nella mappa dell'ADR 014.
@@ -445,6 +559,7 @@ Il banco usa un **secondo stack locale** (`bakeryos-telegram`, porte 55320-55324
 npm run test                                   # unità: interprete, lettura, Meta, MiMo, registro
 bash scripts/e2e/local.sh stack                # stack Supabase locale (mai il cloud)
 bash scripts/e2e/local.sh whatsapp [filtro]    # integrazione: motore e servizi veri, trasporto e MiMo finti
+bash scripts/e2e/local.sh whatsapp 22-consultazioni   # inventario chat ↔ sito dal motore e dalla route Telegram
 bash scripts/e2e/local.sh app && bash scripts/e2e/local.sh test 85-whatsapp   # route + sito, Graph e OpenCode simulati
 bash scripts/e2e/local.sh test 86-telegram      # route Telegram + sito, API di Telegram e OpenCode simulate
 bash scripts/e2e/local.sh test 88-persone-accessi   # invito → accettazione → collegamento → uso → declassamento → revoca → rimozione
@@ -467,6 +582,10 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
   di adesso, e non può verificare se la prima scrittura era arrivata; una lettura già memorizzata resta
   consegnabile a chi è stato declassato a sola lettura (tutte le letture sono dei tre ruoli).
 - L'interprete è a regole: ciò che non riconosce resta senza effetto e lo dice.
+- **Inventario chat ↔ sito**: restano fuori dalla chat la spesa di un solo fornitore o di un ingrediente
+  (dichiarato in risposta) e la storia di un cliente («quante volte è venuto il cliente Rossi?» riceve ancora il
+  riepilogo delle vendite). «chi ha cancellato la vendita?» riceve il rifiuto sullo storico. Una frase sola con
+  una parte vietata e una lecita, senza punteggiatura né «e dimmi…», è rifiutata per intero.
 - **Nessun prodotto saltato in silenzio** (`interpret.ts`, `strangers`): un prodotto nominato e assente dal catalogo viene
   dichiarato accanto alla proposta; un nome a catalogo usato solo come caratteristica («cioccolato AL latte») non
   sostituisce il prodotto detto. Più prodotti con «sono arrivati» = un arrivo per ciascuno. Chi aggiunge un ramo

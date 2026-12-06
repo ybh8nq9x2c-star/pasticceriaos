@@ -26,6 +26,7 @@ import { costTrend, type TrendEvent } from '@/modules/reporting/cost-trend';
 import { PLANNED_COST_LABEL, PLANNED_COST_SCOPE, planCost, rowReason, subtotalLabel, type PlanCostRow } from '@/modules/reporting/plan-cost';
 import { getRecipeCostBreakdowns } from '@/modules/reporting/service';
 import type { RecipeCostLine } from '@/modules/reporting/types';
+import { formatQuantityFull } from '@/lib/units';
 
 export const metadata: Metadata = { title: 'Costo ingredienti previsto' };
 export const dynamic = 'force-dynamic';
@@ -118,7 +119,7 @@ function RecipeCostCard({ row, lines, canWrite, children }: { row: PlanCostRow; 
                 <th scope="row" className="py-2 pr-3 font-normal">
                   <span className="block break-words font-semibold">{line.ingredientName}</span>
                   <span className="f0b-label tnum block text-ink-muted">
-                    {qty(line.quantity)} {UNIT_SHORT[line.unit]}
+                    {formatQuantityFull(line.quantity)} {UNIT_SHORT[line.unit]}
                     {line.unitPrice !== null ? ` × ${formatUnitPrice(line.unitPrice, line.priceUnit, { derived: false })}` : ''}
                   </span>
                   {line.unitPrice === null && <span className="f0b-label block font-semibold text-warning-strong">Prezzo mancante</span>}

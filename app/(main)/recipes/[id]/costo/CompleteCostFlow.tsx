@@ -25,6 +25,7 @@ import {
 import type { PriceOrigin } from '@/modules/catalog/price-origin';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { IDLE_STATE, UNIT_SHORT, formatCurrency } from '@/lib/utils';
+import { formatQuantityFull } from '@/lib/units';
 
 export interface CostFlowLine {
   key: string;
@@ -40,7 +41,6 @@ export interface CostFlowLine {
 
 type Step = 'prices' | 'sell' | 'result';
 
-const qty = (n: number) => (n % 1 === 0 ? String(n) : n.toLocaleString('it-IT', { maximumFractionDigits: 3 }));
 
 export function CompleteCostFlow({
   recipeId,
@@ -398,7 +398,7 @@ function ResultStep({
                   {l.name}
                 </Link>
                 <span className="block text-xs text-ink-muted font-mono">
-                  {qty(l.quantity)} {UNIT_SHORT[l.unit]}
+                  {formatQuantityFull(l.quantity)} {UNIT_SHORT[l.unit]}
                   {l.unitPrice !== null && ` × ${formatUnitPrice(l.unitPrice, l.priceUnit)}`}
                 </span>
                 {l.origin ? (

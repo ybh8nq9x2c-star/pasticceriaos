@@ -9,7 +9,77 @@ import { toCompletionReport } from './completion-report';
 import type { ProductionPlan, ProductionPlanListItem, ProductionPlanItem, PlanStatus, WeekTemplateItem } from './types';
 import type { CreatePlanInput, UpdatePlanInput, PlanItemInput, SaveWeekTemplateInput } from './schemas';
 import type { PreflightBomLine, PreflightItem, PreflightLot } from './preflight';
+import type { CoverageRecipe } from './coverage';
 import type { UnitOfMeasure } from '@/lib/database.types';
+
+// ---------------------------------------------------------------------------
+// Copertura delle ricette secondo le giacenze (modules/production/coverage.ts)
+// ---------------------------------------------------------------------------
+
+const COVERAGE_PAGE = 500;
+
+/**
+ * Letture per la copertura: ricette ATTIVE dell'organizzazione con la loro
+ * distinta e TUTTI i saldi registrati. Solo SELECT con client di sessione (RLS)
+ * + filtro org esplicito. Paginato: né il tetto di righe di PostgREST né un
+ * `.in()` con centinaia di id possono troncare la risposta in silenzio — una
+ * lettura parziale farebbe dire «saldo sconosciuto» o «ricetta non trovata» a
+ * torto. Un errore di lettura è un errore: mai un elenco vuoto al suo posto.
+ * `recipeIds` null = tutte le ricette attive.
+ */
+export async function getCoverageData(orgId: string, recipeIds: readonly string[] | null): Promise<{
+  recipes: CoverageRecipe[];
+  /** SOLO gli ingredienti con un saldo registrato: assente = nessun movimento. */
+  stockById: Map<string, number>;
+}> {
+  const supabase = await createClient();
+
+  type RecipeRow = {
+    id: string;
+    name: string;
+    recipe_ingredients: { quantity: number; unit: UnitOfMeasure; ingredient_products: { id: string; name: string; unit: UnitOfMeasure } | null }[] | null;
+  };
+  const recipes: CoverageRecipe[] = [];
+  for (let from = 0; ; from += COVERAGE_PAGE) {
+    let query = supabase
+      .from('recipes')
+      .select('id, name, recipe_ingredients(quantity, unit, ingredient_products(id, name, unit))')
+      .eq('organization_id', orgId)
+      .eq('is_active', true);
+    if (recipeIds) query = query.in('id', [...recipeIds]);
+    const { data, error } = await query.order('name').order('id').range(from, from + COVERAGE_PAGE - 1);
+    if (error) throw mapSupabaseError(error);
+    const page = (data ?? []) as unknown as RecipeRow[];
+    for (const r of page) {
+      recipes.push({
+        id: r.id,
+        name: r.name,
+        ingredients: (r.recipe_ingredients ?? []).map((ri) => ({ quantity: Number(ri.quantity), unit: ri.unit, product: ri.ingredient_products })),
+      });
+    }
+    if (page.length < COVERAGE_PAGE) break;
+  }
+
+  const stockById = new Map<string, number>();
+  if (recipes.length === 0) return { recipes, stockById };
+  for (let from = 0; ; from += COVERAGE_PAGE) {
+    const { data, error } = await supabase
+      .from('inventory_levels')
+      .select('ingredient_product_id, current_quantity')
+      .eq('organization_id', orgId)
+      .order('ingredient_product_id')
+      .range(from, from + COVERAGE_PAGE - 1);
+    if (error) throw mapSupabaseError(error);
+    const page = data ?? [];
+    for (const l of page) {
+      // Una riga senza numero non è un saldo: resta «sconosciuto», non diventa zero.
+      if (l.current_quantity === null || !Number.isFinite(Number(l.current_quantity))) continue;
+      stockById.set(l.ingredient_product_id as string, Number(l.current_quantity));
+    }
+    if (page.length < COVERAGE_PAGE) break;
+  }
+  return { recipes, stockById };
+}
 
 // ---------------------------------------------------------------------------
 // Production Plans

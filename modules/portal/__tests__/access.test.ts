@@ -40,3 +40,11 @@ describe('UX-25 · residuo leggibile', () => {
     expect(portalLineResidual({ quantity: 0.3, received: 0.1 }).remaining).toBe(0.2);
   });
 });
+
+describe('UX-25 · residuo per intero', () => {
+  it('ordinati 1,0004 kg, registrati 1 ⇒ restano 0,0004 (al millesimo la riga risultava chiusa)', () => {
+    expect(portalLineResidual({ quantity: 1.0004, received: 1 })).toEqual({ ordered: 1.0004, received: 1, remaining: 0.0004 });
+    // Ne manca 0,0001: chiusa, come per il database (c_eps della chiusura dell'ordine).
+    expect(portalLineResidual({ quantity: 1, received: 0.9999 }).remaining).toBe(0);
+  });
+});

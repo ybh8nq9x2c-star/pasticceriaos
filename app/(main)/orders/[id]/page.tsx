@@ -4,7 +4,7 @@ import { ArrowLeft, Check } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { SupplierChannelBadge } from '@/components/suppliers/SupplierChannelBadge';
 import { DetailDisclosure } from '@/components/ui/DetailDisclosure';
-import { formatQuantity } from '@/components/ui/QuantityFact';
+import { formatQuantityFull } from '@/lib/units';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { StickyActionBar } from '@/components/ui/StickyActionBar';
@@ -99,7 +99,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const orderDocuments = values.documents ?? [];
   const lotRemainder = hasGoods && batches ? orderBatchRemainder(order.lineItems, batches, status) : null;
   const { openLines, amounts } = orderRemainder(isPartial ? order.lineItems : []);
-  const residual = [...amounts].map(([unit, quantity]) => `${formatQuantity(quantity)} ${UNIT_SHORT[unit]}`).join(' e ');
+  const residual = [...amounts].map(([unit, quantity]) => `${formatQuantityFull(quantity)} ${UNIT_SHORT[unit]}`).join(' e ');
   const channelUnavailable = checksChannel && !reads.supplier.ok;
   const convertHref = supplier?.channel === 'bakeryos' && supplier.connectionId
     ? `/marketplace/orders/new?connection=${supplier.connectionId}&fromDraft=${order.id}`
@@ -238,7 +238,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                 <li key={line.id} className="grid min-w-0 gap-1.5 break-words p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-baseline md:gap-4">
                   <p className="font-semibold text-ink">{line.ingredientName}</p>
                   <p className="text-sm text-ink-muted">
-                    {formatQuantity(line.quantity)} {UNIT_SHORT[line.unitSnapshot]}
+                    {formatQuantityFull(line.quantity)} {UNIT_SHORT[line.unitSnapshot]}
                     {line.unitPriceSnapshot !== null && ` × ${formatUnitPrice(line.unitPriceSnapshot, line.unitSnapshot, { derived: false })}`}
                   </p>
                   <p className="font-mono text-sm font-semibold text-ink tnum">{money(line.lineTotal)}</p>
@@ -325,11 +325,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                     <div>
                       <p className="font-semibold text-ink">{line.ingredientName}</p>
                       <p className="text-xs text-ink-muted">
-                        Ordinato {formatQuantity(line.quantity)} · Ricevuto {formatQuantity(line.quantityReceived)} {UNIT_SHORT[line.unitSnapshot]}
+                        Ordinato {formatQuantityFull(line.quantity)} · Ricevuto {formatQuantityFull(line.quantityReceived)} {UNIT_SHORT[line.unitSnapshot]}
                       </p>
                     </div>
                     <p className="text-xs text-ink-muted">
-                      <strong className="text-todo">Da fare</strong> · Manca {formatQuantity(missing)} {UNIT_SHORT[line.unitSnapshot]}
+                      <strong className="text-todo">Da fare</strong> · Manca {formatQuantityFull(missing)} {UNIT_SHORT[line.unitSnapshot]}
                     </p>
                   </li>
                 ))}
@@ -356,7 +356,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                         <p className="font-semibold text-ink">{batch.ingredientName}</p>
                         <p className="text-xs text-ink-muted">
                           <strong className="text-success-strong">{FACT_LABELS.recorded}</strong>
-                          {' · '}{batch.lotNumber ?? 'senza numero di lotto'} · {formatQuantity(batch.quantityRemaining)}/{formatQuantity(batch.quantityReceived)}
+                          {' · '}{batch.lotNumber ?? 'senza numero di lotto'} · {formatQuantityFull(batch.quantityRemaining)}/{formatQuantityFull(batch.quantityReceived)}
                           {' '}{UNIT_SHORT[batch.unit]} · Scade il {dateLabel(batch.expiryDate)}
                         </p>
                       </li>
@@ -367,7 +367,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                   <div key={line.id} className="space-y-2 border-t border-divider pt-3">
                     <p className="break-words font-semibold text-ink">{line.ingredientName}</p>
                     <p className="text-xs text-ink-muted">
-                      <strong className="text-todo">Da fare</strong> · Registra {formatQuantity(missing)} {UNIT_SHORT[line.unitSnapshot]} ricevuti
+                      <strong className="text-todo">Da fare</strong> · Registra {formatQuantityFull(missing)} {UNIT_SHORT[line.unitSnapshot]} ricevuti
                     </p>
                     <RegisterBatchForm orderId={order.id} ingredientProductId={line.ingredientProductId}
                       defaultQuantity={missing} unit={line.unitSnapshot} />

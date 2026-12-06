@@ -4,6 +4,7 @@ import { RECEIPTS_PER_PAGE, SalesSection } from '@/components/analytics/SalesSec
 import { DetailDisclosure } from '@/components/ui/DetailDisclosure';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { formatQuantity } from '@/components/ui/QuantityFact';
+import { formatQuantityFull } from '@/lib/units';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import { formatUnitPrice } from '@/lib/price-format';
 import { sectionSource, settleSources, type SourceRead } from '@/lib/source-status';
@@ -304,7 +305,7 @@ export default async function AnalyticsPage(props: {
                         <span className="text-xs text-ink-muted">
                           <strong className="block font-mono text-sm text-ink tnum">€{formatCurrency(item.totalSpend)}</strong>
                           {item.totalQuantity === null ? 'Quantità non confrontabile'
-                            : `Acquistati ${formatQuantity(item.totalQuantity)} ${UNIT_SHORT[item.unit]}`}
+                            : `Acquistati ${formatQuantityFull(item.totalQuantity)} ${UNIT_SHORT[item.unit]}`}
                         </span>
                         <span className="text-xs text-ink-muted">
                           {item.lastPrice === null ? 'Ultimo prezzo non disponibile' : `Ultimo prezzo ${formatUnitPrice(item.lastPrice, item.unit)}`}
@@ -338,7 +339,7 @@ export default async function AnalyticsPage(props: {
                           <strong className="block text-primary">{item.ingredientName}</strong>
                           {item.supplierName && <span className="text-xs text-ink-muted">{item.supplierName}</span>}
                         </span>
-                        <span className="text-xs text-ink-muted">Scorta {formatQuantity(item.currentQuantity)} {UNIT_SHORT[item.unit]}</span>
+                        <span className="text-xs text-ink-muted">Scorta {formatQuantityFull(item.currentQuantity)} {UNIT_SHORT[item.unit]}</span>
                         <span className="text-xs text-ink-muted">
                           <strong className="block font-mono text-sm text-ink tnum">€{formatCurrency(value)}</strong>
                           {Math.round(100 * value / positiveStockValue)}% del valore delle scorte positive

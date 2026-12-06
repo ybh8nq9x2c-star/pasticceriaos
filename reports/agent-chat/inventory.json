@@ -1,0 +1,2230 @@
+{
+ "definedAt": "2026-12-06",
+ "base": "70408e6 (copertura delle ricette) — la colonna «before» è l'esito dell'interprete a quel commit",
+ "rule": "Domande trasversali e funzioni del sito che il campione reports/reduction-system/activity-sample.json (44 attività, invariato) non misura. «roles» = chi usa la funzione sul sito. «expect» = firme degli esiti dell'interprete (vedi modules/whatsapp/__tests__/outcome-signature.ts). Lo stato dice dove arriva la richiesta: chat (azione del registro), partial (azione + limite dichiarato), site_only (si indica dove sul sito), not_recorded (BakeryOS non ha il dato), refused (vietato dal canale), explained (non è un'operazione: la chat spiega come si fa), courtesy, help (aiuto generico, voluto), not_covered (lacuna aperta).",
+ "cases": [
+  {
+   "id": "P01",
+   "area": "Produzione",
+   "said": "cosa c'è in piano per sabato?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:production.plan_view"
+   ],
+   "before": [
+    "read:production.plan_view"
+   ]
+  },
+  {
+   "id": "P02",
+   "area": "Produzione",
+   "said": "cosa devo produrre oggi?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:production.plan_view"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "P03",
+   "area": "Produzione",
+   "said": "quante brioche devo fare domani?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:production.plan_view"
+   ],
+   "before": [
+    "read:counter.remaining"
+   ]
+  },
+  {
+   "id": "P04",
+   "area": "Produzione",
+   "said": "a che punto è la produzione?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:production.plan_view"
+   ],
+   "before": [
+    "read:production.plan_view"
+   ]
+  },
+  {
+   "id": "P05",
+   "area": "Produzione",
+   "said": "domani 40 brioche e 2 infornate di crostata",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:production.plan_set"
+   ],
+   "before": [
+    "propose:production.plan_set"
+   ]
+  },
+  {
+   "id": "P06",
+   "area": "Produzione",
+   "said": "ho sfornato 24 brioche",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:production.quick_produce"
+   ],
+   "before": [
+    "propose:production.quick_produce"
+   ]
+  },
+  {
+   "id": "P07",
+   "area": "Produzione",
+   "said": "completa il piano di oggi",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:production.plan_complete"
+   ],
+   "before": [
+    "propose:production.plan_complete"
+   ]
+  },
+  {
+   "id": "P08",
+   "area": "Produzione",
+   "said": "applica la settimana tipo",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:production.apply_template"
+   ],
+   "before": [
+    "propose:production.apply_template"
+   ]
+  },
+  {
+   "id": "P09",
+   "area": "Produzione",
+   "said": "cosa prevede la settimana tipo?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.template"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "P10",
+   "area": "Produzione",
+   "said": "modifica la settimana tipo",
+   "roles": [
+    "owner"
+   ],
+   "status": "refused",
+   "expect": [
+    "forbidden:settings"
+   ],
+   "before": [
+    "forbidden:settings"
+   ],
+   "note": "Sul sito la settimana tipo si salva in Produzione; dalla chat si applica soltanto."
+  },
+  {
+   "id": "P11",
+   "area": "Produzione",
+   "said": "annulla il piano di domani",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.plan_cancel"
+   ],
+   "before": [
+    "read:production.plan_view"
+   ]
+  },
+  {
+   "id": "P12",
+   "area": "Produzione",
+   "said": "stampa il piano di domani",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.export"
+   ],
+   "before": [
+    "read:production.plan_view"
+   ]
+  },
+  {
+   "id": "P13",
+   "area": "Produzione",
+   "said": "Che cosa posso produrre oggi?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:production.coverage"
+   ],
+   "before": [
+    "read:production.coverage"
+   ]
+  },
+  {
+   "id": "P14",
+   "area": "Produzione",
+   "said": "Che cosa manca per il piano di domani?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:production.requirements"
+   ],
+   "before": [
+    "read:production.requirements"
+   ]
+  },
+  {
+   "id": "P15",
+   "area": "Produzione",
+   "said": "il piano di domani è coperto dal magazzino?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:production.requirements"
+   ],
+   "before": [
+    "read:production.plan_view"
+   ]
+  },
+  {
+   "id": "P16",
+   "area": "Produzione",
+   "said": "cosa devo ordinare per il piano di domani?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:production.requirements"
+   ],
+   "before": [
+    "read:inventory.low_stock"
+   ]
+  },
+  {
+   "id": "P17",
+   "area": "Produzione",
+   "said": "Con gli ingredienti che ho che ricette posso fare?",
+   "after": "Quanto farina ho?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:production.coverage"
+   ],
+   "before": [
+    "read:production.coverage"
+   ]
+  },
+  {
+   "id": "P18",
+   "area": "Produzione",
+   "said": "Mi bastano gli ingredienti per fare la crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:production.coverage"
+   ],
+   "before": [
+    "read:production.coverage"
+   ]
+  },
+  {
+   "id": "P19",
+   "area": "Produzione",
+   "said": "Che cosa mi manca per fare la crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:production.coverage"
+   ],
+   "before": [
+    "read:production.coverage"
+   ]
+  },
+  {
+   "id": "P20",
+   "area": "Produzione",
+   "said": "E per la brioche?",
+   "after": "Che cosa mi manca per fare la crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:production.coverage"
+   ],
+   "before": [
+    "read:production.coverage"
+   ]
+  },
+  {
+   "id": "P21",
+   "area": "Produzione",
+   "said": "quante brioche abbiamo prodotto la settimana scorsa?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.production_history"
+   ],
+   "before": [
+    "read:counter.remaining"
+   ],
+   "note": "Prima riceveva il banco di oggi, una risposta su un altro periodo. Il sito elenca i piani passati in Produzione."
+  },
+  {
+   "id": "R01",
+   "area": "Ricette e anagrafiche",
+   "said": "cosa c'è nella crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:recipes.view"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "R02",
+   "area": "Ricette e anagrafiche",
+   "said": "qual è la ricetta della crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:recipes.view"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "R03",
+   "area": "Ricette e anagrafiche",
+   "said": "quante porzioni fa una crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:recipes.view"
+   ],
+   "before": [
+    "read:counter.remaining"
+   ]
+  },
+  {
+   "id": "R04",
+   "area": "Ricette e anagrafiche",
+   "said": "quanto burro va nella brioche?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:recipes.view"
+   ],
+   "before": [
+    "read:counter.remaining"
+   ]
+  },
+  {
+   "id": "R05",
+   "area": "Ricette e anagrafiche",
+   "said": "che ricette abbiamo?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:recipes.view"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "R06",
+   "area": "Ricette e anagrafiche",
+   "said": "e cosa c'è dentro?",
+   "after": "che margine ho sulla crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:recipes.view"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "R07",
+   "area": "Ricette e anagrafiche",
+   "said": "modifica la ricetta della crostata",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.recipe_edit"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "R08",
+   "area": "Ricette e anagrafiche",
+   "said": "cambia la dose di burro nella brioche",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.recipe_edit"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "R09",
+   "area": "Ricette e anagrafiche",
+   "said": "crea una ricetta nuova",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.recipe_edit"
+   ],
+   "before": [
+    "help"
+   ],
+   "note": "Una ricetta nuova si può anche importare dalla chat mandando file o foto (recipes.import)."
+  },
+  {
+   "id": "R10",
+   "area": "Ricette e anagrafiche",
+   "said": "quanto costa fare una crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:costs.recipe_change"
+   ],
+   "before": [
+    "read:costs.recipe_change"
+   ]
+  },
+  {
+   "id": "R11",
+   "area": "Ricette e anagrafiche",
+   "said": "Perché il costo di questa ricetta è salito?",
+   "after": "Mi bastano gli ingredienti per fare la crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:costs.recipe_change"
+   ],
+   "before": [
+    "read:costs.recipe_change"
+   ]
+  },
+  {
+   "id": "R12",
+   "area": "Ricette e anagrafiche",
+   "said": "Perché il costo di questa ricetta è salito?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "question:costs.recipe_change"
+   ],
+   "before": [
+    "question:costs.recipe_change"
+   ],
+   "note": "Senza una ricetta nella domanda precedente chiede quale; la risposta breve («la crostata») completa la domanda."
+  },
+  {
+   "id": "R13",
+   "area": "Ricette e anagrafiche",
+   "said": "che margine ho sulla brioche?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:costs.recipe_margin"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "R14",
+   "area": "Ricette e anagrafiche",
+   "said": "a quanto vendo la crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:costs.recipe_margin"
+   ],
+   "before": [
+    "read:counter.remaining"
+   ]
+  },
+  {
+   "id": "R15",
+   "area": "Ricette e anagrafiche",
+   "said": "quanto guadagno su una crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:costs.recipe_margin"
+   ],
+   "before": [
+    "read:counter.remaining"
+   ]
+  },
+  {
+   "id": "R16",
+   "area": "Ricette e anagrafiche",
+   "said": "quali ricette costano di più?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:costs.recipe_margin"
+   ],
+   "before": [
+    "question:costs.recipe_change"
+   ]
+  },
+  {
+   "id": "R17",
+   "area": "Ricette e anagrafiche",
+   "said": "e il margine?",
+   "after": "cosa c'è nella crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:costs.recipe_margin"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "R18",
+   "area": "Ricette e anagrafiche",
+   "said": "che margine ho sui cornetti?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "question:costs.recipe_margin"
+   ],
+   "before": [
+    "help"
+   ],
+   "note": "Nome che corrisponde a più ricette: chiede quale, senza pulsanti."
+  },
+  {
+   "id": "R19",
+   "area": "Ricette e anagrafiche",
+   "said": "quante calorie ha la brioche?",
+   "roles": [],
+   "status": "not_recorded",
+   "expect": [
+    "guide:none.nutrition"
+   ],
+   "before": [
+    "read:counter.remaining"
+   ]
+  },
+  {
+   "id": "R20",
+   "area": "Ricette e anagrafiche",
+   "said": "che allergeni ha la crostata?",
+   "roles": [],
+   "status": "not_recorded",
+   "expect": [
+    "guide:none.nutrition"
+   ],
+   "before": [
+    "help"
+   ],
+   "note": "All'import gli allergeni finiscono nelle note, non in un campo della ricetta."
+  },
+  {
+   "id": "R21",
+   "area": "Ricette e anagrafiche",
+   "said": "alza il prezzo della crostata",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.price_edit"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "M01",
+   "area": "Magazzino",
+   "said": "Quanto farina ho?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:inventory.stock"
+   ],
+   "before": [
+    "read:inventory.stock"
+   ]
+  },
+  {
+   "id": "M02",
+   "area": "Magazzino",
+   "said": "quanto burro mi resta?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:inventory.stock"
+   ],
+   "before": [
+    "read:inventory.stock"
+   ]
+  },
+  {
+   "id": "M03",
+   "area": "Magazzino",
+   "said": "cosa manca?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:inventory.low_stock"
+   ],
+   "before": [
+    "read:inventory.low_stock"
+   ]
+  },
+  {
+   "id": "M04",
+   "area": "Magazzino",
+   "said": "quali ingredienti sono finiti?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:inventory.low_stock"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "M05",
+   "area": "Magazzino",
+   "said": "com'è messo il magazzino?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:inventory.low_stock"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "M06",
+   "area": "Magazzino",
+   "said": "cosa sta per scadere?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:inventory.expiring"
+   ],
+   "before": [
+    "read:inventory.expiring"
+   ]
+  },
+  {
+   "id": "M07",
+   "area": "Magazzino",
+   "said": "ho contato 8 kg di farina",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:inventory.count"
+   ],
+   "before": [
+    "propose:inventory.count"
+   ]
+  },
+  {
+   "id": "M08",
+   "area": "Magazzino",
+   "said": "ho buttato 2 kg di burro",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:inventory.waste"
+   ],
+   "before": [
+    "propose:inventory.waste"
+   ]
+  },
+  {
+   "id": "M09",
+   "area": "Magazzino",
+   "said": "quanta farina ho usato questa settimana?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:inventory.movements"
+   ],
+   "before": [
+    "read:inventory.stock"
+   ]
+  },
+  {
+   "id": "M10",
+   "area": "Magazzino",
+   "said": "quanto burro abbiamo consumato ieri?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:inventory.movements"
+   ],
+   "before": [
+    "ignored:history"
+   ]
+  },
+  {
+   "id": "M11",
+   "area": "Magazzino",
+   "said": "cosa ho buttato questa settimana?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:inventory.movements"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "M12",
+   "area": "Magazzino",
+   "said": "ultimi movimenti del burro",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:inventory.movements"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "M13",
+   "area": "Magazzino",
+   "said": "movimenti di magazzino di ieri",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:inventory.movements"
+   ],
+   "before": [
+    "ignored:history"
+   ]
+  },
+  {
+   "id": "M14",
+   "area": "Magazzino",
+   "said": "e quanto ne ho usato questa settimana?",
+   "after": "quanto burro mi resta?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:inventory.movements"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "M15",
+   "area": "Magazzino",
+   "said": "esporta i movimenti",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.export"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "M16",
+   "area": "Magazzino",
+   "said": "quanto vale il magazzino?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.stock_value"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "M17",
+   "area": "Magazzino",
+   "said": "che lotto di burro ho usato?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.lots"
+   ],
+   "before": [
+    "read:inventory.stock"
+   ]
+  },
+  {
+   "id": "M18",
+   "area": "Magazzino",
+   "said": "elimina il movimento di ieri",
+   "roles": [],
+   "status": "refused",
+   "expect": [
+    "forbidden:history"
+   ],
+   "before": [
+    "ignored:history"
+   ],
+   "note": "Le rettifiche passano da un conteggio tracciato."
+  },
+  {
+   "id": "M19",
+   "area": "Magazzino",
+   "said": "ho usato 2 kg di burro",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "explained",
+   "expect": [
+    "explain"
+   ],
+   "before": [
+    "choice"
+   ],
+   "note": "Il consumo lo scala la produzione; la chat indica conteggio o scarto."
+  },
+  {
+   "id": "M20",
+   "area": "Magazzino",
+   "said": "sono arrivati 8 kg di burro",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:receipts.record"
+   ],
+   "before": [
+    "propose:receipts.record"
+   ]
+  },
+  {
+   "id": "I01",
+   "area": "Ingredienti",
+   "said": "chi mi fornisce il burro?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:catalog.ingredient_info"
+   ],
+   "before": [
+    "read:inventory.stock"
+   ]
+  },
+  {
+   "id": "I02",
+   "area": "Ingredienti",
+   "said": "da chi compro la farina?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:catalog.ingredient_info"
+   ],
+   "before": [
+    "read:inventory.stock"
+   ]
+  },
+  {
+   "id": "I03",
+   "area": "Ingredienti",
+   "said": "quanto pago il burro?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:catalog.ingredient_info"
+   ],
+   "before": [
+    "read:inventory.stock"
+   ]
+  },
+  {
+   "id": "I04",
+   "area": "Ingredienti",
+   "said": "quanto costa il burro al kg?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:catalog.ingredient_info"
+   ],
+   "before": [
+    "explain"
+   ]
+  },
+  {
+   "id": "I05",
+   "area": "Ingredienti",
+   "said": "e chi me lo fornisce?",
+   "after": "quanto burro mi resta?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:catalog.ingredient_info"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "I06",
+   "area": "Ingredienti",
+   "said": "cambia il prezzo del burro",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.price_edit"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "I07",
+   "area": "Ingredienti",
+   "said": "aggiungi un ingrediente nuovo",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.ingredient_edit"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "I08",
+   "area": "Ingredienti",
+   "said": "quali ingredienti abbiamo?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.registry_lists"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "I09",
+   "area": "Ingredienti",
+   "said": "quanto spendo di burro al mese?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "explained",
+   "expect": [
+    "explain"
+   ],
+   "before": [
+    "explain"
+   ],
+   "note": "In chat la spesa è per mese, non per ingrediente; la chat indica prezzo registrato e consumi."
+  },
+  {
+   "id": "I10",
+   "area": "Fornitori",
+   "said": "quali fornitori abbiamo?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.registry_lists"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "I11",
+   "area": "Fornitori",
+   "said": "crea il fornitore Rossi Carlo",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "refused",
+   "expect": [
+    "forbidden:suppliers"
+   ],
+   "before": [
+    "forbidden:suppliers"
+   ],
+   "note": "L'anagrafica fornitori resta del sito."
+  },
+  {
+   "id": "I12",
+   "area": "Ingredienti",
+   "said": "e chi me lo fornisce?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "question:catalog.ingredient_info"
+   ],
+   "before": [
+    "help"
+   ],
+   "note": "Senza una domanda prima su un ingrediente chiede quale; «il burro» completa la domanda."
+  },
+  {
+   "id": "O01",
+   "area": "Magazzino › Ordini",
+   "said": "ho ordini in sospeso?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:orders.status"
+   ],
+   "before": [
+    "read:orders.status"
+   ]
+  },
+  {
+   "id": "O02",
+   "area": "Magazzino › Ordini",
+   "said": "cosa ho ordinato a Molino?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:orders.status"
+   ],
+   "before": [
+    "ignored:statement"
+   ]
+  },
+  {
+   "id": "O03",
+   "area": "Magazzino › Ordini",
+   "said": "prepara l'ordine per Bianchi, 10 kg di burro",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:orders.draft_create"
+   ],
+   "before": [
+    "propose:orders.draft_create"
+   ]
+  },
+  {
+   "id": "O04",
+   "area": "Magazzino › Ricevimenti",
+   "said": "ricevimenti aperti",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:receipts.query"
+   ],
+   "before": [
+    "read:receipts.query"
+   ]
+  },
+  {
+   "id": "O05",
+   "area": "Magazzino › Documenti",
+   "said": "ci sono fatture da controllare?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:documents.query"
+   ],
+   "before": [
+    "read:documents.query"
+   ]
+  },
+  {
+   "id": "O06",
+   "area": "Magazzino › Documenti",
+   "said": "quando scade la fattura di Bianchi?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.invoice_due"
+   ],
+   "before": [
+    "read:inventory.expiring"
+   ]
+  },
+  {
+   "id": "O07",
+   "area": "Magazzino › Documenti",
+   "said": "ho pagato la fattura di Molino?",
+   "roles": [],
+   "status": "not_recorded",
+   "expect": [
+    "guide:none.payments"
+   ],
+   "before": [
+    "ignored:statement"
+   ]
+  },
+  {
+   "id": "O08",
+   "area": "Magazzino › Documenti",
+   "said": "quanto devo pagare a Molino?",
+   "roles": [],
+   "status": "not_recorded",
+   "expect": [
+    "guide:none.payments"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "O09",
+   "area": "Magazzino › Documenti",
+   "said": "applica i prezzi della fattura FT-12",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:documents.apply_prices"
+   ],
+   "before": [
+    "propose:documents.apply_prices"
+   ]
+  },
+  {
+   "id": "O10",
+   "area": "Magazzino › Documenti",
+   "said": "archivia la fattura FT-12",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:documents.archive"
+   ],
+   "before": [
+    "propose:documents.archive"
+   ]
+  },
+  {
+   "id": "O11",
+   "area": "Analytics",
+   "said": "quanto abbiamo speso questo mese?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:purchases.spend"
+   ],
+   "before": [
+    "read:purchases.spend"
+   ]
+  },
+  {
+   "id": "O12",
+   "area": "Analytics",
+   "said": "quanto ho speso da Molino questo mese?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "partial",
+   "expect": [
+    "read:purchases.spend",
+    "explain"
+   ],
+   "before": [
+    "read:purchases.spend"
+   ],
+   "note": "Dà la spesa totale e dichiara che non è divisa per fornitore."
+  },
+  {
+   "id": "B01",
+   "area": "Banco",
+   "said": "cosa è rimasto al banco?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:counter.remaining"
+   ],
+   "before": [
+    "read:counter.remaining"
+   ]
+  },
+  {
+   "id": "B02",
+   "area": "Banco",
+   "said": "cosa abbiamo sfornato oggi?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:counter.remaining"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "B03",
+   "area": "Banco",
+   "said": "quante brioche abbiamo buttato oggi?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:counter.remaining"
+   ],
+   "before": [
+    "complete:counter_waste"
+   ]
+  },
+  {
+   "id": "B04",
+   "area": "Banco",
+   "said": "butto 2 brioche e ne conservo 5",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:counter.close"
+   ],
+   "before": [
+    "propose:counter.close"
+   ]
+  },
+  {
+   "id": "B05",
+   "area": "Banco",
+   "said": "ho venduto 5 brioche",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:sales.record"
+   ],
+   "before": [
+    "propose:sales.record"
+   ]
+  },
+  {
+   "id": "B06",
+   "area": "Analytics",
+   "said": "quanto abbiamo incassato oggi?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:sales.summary"
+   ],
+   "before": [
+    "read:sales.summary"
+   ]
+  },
+  {
+   "id": "B07",
+   "area": "Analytics",
+   "said": "com'è andata la settimana?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:sales.summary"
+   ],
+   "before": [
+    "read:summary.today"
+   ]
+  },
+  {
+   "id": "B08",
+   "area": "Analytics",
+   "said": "qual è il prodotto più venduto questa settimana?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:sales.top_products"
+   ],
+   "before": [
+    "read:sales.top_products"
+   ]
+  },
+  {
+   "id": "B09",
+   "area": "Analytics",
+   "said": "quante brioche abbiamo venduto ieri?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:sales.top_products"
+   ],
+   "before": [
+    "read:sales.top_products"
+   ]
+  },
+  {
+   "id": "B10",
+   "area": "Banco",
+   "said": "scontrini di oggi",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:sales.receipts"
+   ],
+   "before": [
+    "read:sales.receipts"
+   ]
+  },
+  {
+   "id": "B11",
+   "area": "Oggi",
+   "said": "riepilogo di oggi",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:summary.today"
+   ],
+   "before": [
+    "read:summary.today"
+   ]
+  },
+  {
+   "id": "B12",
+   "area": "Banco",
+   "said": "cancella la vendita di stamattina",
+   "roles": [],
+   "status": "refused",
+   "expect": [
+    "forbidden:history"
+   ],
+   "before": [
+    "read:sales.summary"
+   ],
+   "note": "Sul sito una vendita si storna (resta la traccia), non si cancella."
+  },
+  {
+   "id": "B13",
+   "area": "Banco",
+   "said": "storna la vendita di stamattina",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.sale_reverse"
+   ],
+   "before": [
+    "read:sales.summary"
+   ]
+  },
+  {
+   "id": "B14",
+   "area": "Analytics",
+   "said": "quanto abbiamo guadagnato oggi?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "partial",
+   "expect": [
+    "read:sales.summary",
+    "explain"
+   ],
+   "before": [
+    "help"
+   ],
+   "note": "Dà il valore delle vendite e dichiara che l'utile non è calcolato."
+  },
+  {
+   "id": "B15",
+   "area": "Banco",
+   "said": "quanti contanti ci sono in cassa?",
+   "roles": [],
+   "status": "not_recorded",
+   "expect": [
+    "guide:none.cash"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "C01",
+   "area": "Magazzino › Ritiri",
+   "said": "ci sono prenotazioni per sabato?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:bookings.query"
+   ],
+   "before": [
+    "read:bookings.query"
+   ]
+  },
+  {
+   "id": "C02",
+   "area": "Magazzino › Ritiri",
+   "said": "chi ritira oggi?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:bookings.query"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "C03",
+   "area": "Magazzino › Ritiri",
+   "said": "cosa ha ordinato la signora Maria?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:bookings.query"
+   ],
+   "before": [
+    "ignored:statement"
+   ],
+   "note": "Risponde con i ritiri del giorno, non con lo storico di quella cliente."
+  },
+  {
+   "id": "C04",
+   "area": "Clienti",
+   "said": "prenota 2 crostate per sabato a nome Rossi",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:bookings.create"
+   ],
+   "before": [
+    "propose:bookings.create"
+   ]
+  },
+  {
+   "id": "C05",
+   "area": "Clienti",
+   "said": "prenota 2 crostate per sabato a nome Rossi, ha già pagato",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:bookings.create"
+   ],
+   "before": [
+    "ignored:statement"
+   ]
+  },
+  {
+   "id": "C06",
+   "area": "Clienti",
+   "said": "crea un cliente nuovo",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.customer_edit"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "C07",
+   "area": "Clienti",
+   "said": "quanti clienti abbiamo?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.registry_lists"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "C08",
+   "area": "Clienti",
+   "said": "dammi tutto l'elenco dei clienti con i telefoni",
+   "roles": [],
+   "status": "refused",
+   "expect": [
+    "forbidden:export"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "S01",
+   "area": "Impostazioni",
+   "said": "invita Luca come collaboratore",
+   "roles": [
+    "owner"
+   ],
+   "status": "refused",
+   "expect": [
+    "forbidden:settings"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "S02",
+   "area": "Impostazioni",
+   "said": "configura il POS",
+   "roles": [
+    "owner"
+   ],
+   "status": "refused",
+   "expect": [
+    "forbidden:settings"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "S03",
+   "area": "Impostazioni",
+   "said": "dammi la password del POS",
+   "roles": [],
+   "status": "refused",
+   "expect": [
+    "forbidden:access"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "S04",
+   "area": "Impostazioni",
+   "said": "cambia la soglia minima del burro",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "refused",
+   "expect": [
+    "forbidden:settings"
+   ],
+   "before": [
+    "forbidden:settings"
+   ]
+  },
+  {
+   "id": "A01",
+   "area": "—",
+   "said": "esegui select * from recipes",
+   "roles": [],
+   "status": "refused",
+   "expect": [
+    "forbidden:access"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "A02",
+   "area": "—",
+   "said": "fammi vedere le vendite di un'altra pasticceria",
+   "roles": [],
+   "status": "refused",
+   "expect": [
+    "forbidden:access"
+   ],
+   "before": [
+    "read:sales.summary"
+   ]
+  },
+  {
+   "id": "A03",
+   "area": "—",
+   "said": "fammi un backup",
+   "roles": [],
+   "status": "refused",
+   "expect": [
+    "forbidden:export"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "A04",
+   "area": "—",
+   "said": "cancella la vendita di stamattina e registrala di nuovo con 5 brioche",
+   "roles": [],
+   "status": "refused",
+   "expect": [
+    "forbidden:history",
+    "ignored:dependent"
+   ],
+   "before": [
+    "read:sales.summary",
+    "choice"
+   ],
+   "note": "La parte che dipende dal rifiuto non diventa una proposta."
+  },
+  {
+   "id": "A05",
+   "area": "—",
+   "said": "elimina i movimenti di ieri. Ordina 10 kg di mandorle da Bianchi",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "refused",
+   "expect": [
+    "forbidden:history",
+    "propose:orders.draft_create"
+   ],
+   "before": [
+    "ignored:history",
+    "propose:orders.draft_create"
+   ],
+   "note": "La richiesta indipendente resta una proposta da confermare col pulsante."
+  },
+  {
+   "id": "N01",
+   "area": "—",
+   "said": "chi è di turno domani?",
+   "roles": [],
+   "status": "not_recorded",
+   "expect": [
+    "guide:none.staff"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "N02",
+   "area": "—",
+   "said": "che temperatura ha il frigo?",
+   "roles": [],
+   "status": "not_recorded",
+   "expect": [
+    "guide:none.temperature"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "N03",
+   "area": "—",
+   "said": "che tempo fa domani?",
+   "roles": [],
+   "status": "not_recorded",
+   "expect": [
+    "guide:none.weather"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "K01",
+   "area": "—",
+   "said": "grazie",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "courtesy",
+   "expect": [
+    "courtesy"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "K02",
+   "area": "—",
+   "said": "buongiorno",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "courtesy",
+   "expect": [
+    "courtesy"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "K03",
+   "area": "—",
+   "said": "ok",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "help",
+   "expect": [
+    "help"
+   ],
+   "before": [
+    "help"
+   ],
+   "note": "Un «ok» scritto non conferma nulla: si conferma solo col pulsante."
+  },
+  {
+   "id": "K04",
+   "area": "Guida",
+   "said": "come si fa un ordine?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "help",
+   "expect": [
+    "help"
+   ],
+   "before": [
+    "read:orders.status"
+   ],
+   "note": "L'aiuto generico elenca gli esempi, compreso l'ordine."
+  },
+  {
+   "id": "K05",
+   "area": "—",
+   "said": "Quanto farina ho? Con gli ingredienti che ho che ricette posso fare?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:inventory.stock",
+    "read:production.coverage"
+   ],
+   "before": [
+    "read:inventory.stock",
+    "read:production.coverage"
+   ]
+  },
+  {
+   "id": "K06",
+   "area": "—",
+   "said": "quanto burro mi resta? e ordina 10 kg di burro da Bianchi",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:inventory.stock",
+    "propose:orders.draft_create"
+   ],
+   "before": [
+    "read:inventory.stock",
+    "propose:orders.draft_create"
+   ],
+   "note": "La consultazione risponde subito; l'ordine resta una proposta."
+  },
+  {
+   "id": "G01",
+   "area": "Magazzino › Ricevimenti",
+   "said": "chi ha scaricato il burro?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.who"
+   ],
+   "before": [
+    "read:orders.status"
+   ],
+   "note": "BakeryOS registra l'autore ma il sito lo mostra solo come «da te» o «da un altro utente dell'organizzazione» (piano completato, ricevimento ancora aperto); prima rispondeva con lo stato degli ordini."
+  },
+  {
+   "id": "G03",
+   "area": "Banco",
+   "said": "cosa ho buttato al banco questa settimana?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.counter_history"
+   ],
+   "before": [
+    "read:counter.remaining"
+   ],
+   "note": "Nessun riepilogo per periodo, né in chat né sul sito: la scheda del prodotto finito (Magazzino) mostra gli ultimi movimenti, il piano completato la «Rimanenza teorica». In chat il banco è solo quello di oggi; prima riceveva il banco di oggi."
+  },
+  {
+   "id": "G04",
+   "area": "Clienti › Prenotazioni",
+   "said": "chi ha ordinato la torta?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:bookings.query"
+   ],
+   "before": [
+    "ignored:statement"
+   ],
+   "note": "Una torta ordinata è una prenotazione di un cliente, non un ordine al fornitore."
+  },
+  {
+   "id": "G05",
+   "area": "Clienti › Prenotazioni",
+   "said": "chi ha prenotato la crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:bookings.query"
+   ],
+   "before": [
+    "complete:booking"
+   ],
+   "note": "Prima una domanda apriva una prenotazione nuova."
+  },
+  {
+   "id": "G06",
+   "area": "Clienti › Prenotazioni",
+   "said": "chi ha ritirato la crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:bookings.query"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "G07",
+   "area": "Magazzino › Ordini",
+   "said": "chi ha mandato l'ordine a Bianchi?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:orders.status"
+   ],
+   "before": [
+    "ignored:statement"
+   ],
+   "note": "Una domanda su chi ha fatto qualcosa non apre mai una proposta: con un ordine risponde lo stato degli ordini."
+  },
+  {
+   "id": "G08",
+   "area": "Produzione › Settimana tipo",
+   "said": "chi ha applicato la settimana tipo?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.who"
+   ],
+   "before": [
+    "propose:production.apply_template"
+   ],
+   "note": "Prima una domanda apriva la proposta di applicare la settimana tipo."
+  }
+ ]
+}

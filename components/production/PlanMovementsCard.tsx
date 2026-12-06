@@ -5,12 +5,15 @@
 // tutti con reference_type = production_plan e reference_id = questo piano.
 // Ogni riga apre i movimenti dell'ingrediente o la scheda del prodotto finito,
 // dove lo stesso movimento riporta a questo piano. Server Component.
+// Le materie prime si scrivono per intero (formatQuantityFull, fino a 7 decimali):
+// un movimento di −0,0004 kg non si legge «-0 kg».
 // =============================================================================
 
 import Link from 'next/link';
 import type { InventoryMovement } from '@/modules/inventory/types';
 import type { PlanFinishedMovement } from '@/modules/inventory/repository';
 import { formatQuantity } from '@/components/ui/QuantityFact';
+import { formatQuantityFull } from '@/lib/units';
 import { UNIT_SHORT } from '@/lib/utils';
 
 function time(iso: string) {
@@ -46,7 +49,7 @@ export function PlanMovementsCard({
                 {m.ingredientName} →
               </Link>
               <span className="min-w-0 break-words font-mono tnum text-danger-hover">
-                {formatQuantity(Number(m.quantityDelta))} {UNIT_SHORT[m.unit]}
+                {formatQuantityFull(Number(m.quantityDelta))} {UNIT_SHORT[m.unit]}
                 <span className="ml-2 text-ink-muted">{time(m.createdAt)}</span>
               </span>
             </li>

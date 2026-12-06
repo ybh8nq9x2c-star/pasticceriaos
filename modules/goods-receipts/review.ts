@@ -17,6 +17,8 @@ import type { UnitOfMeasure } from '@/lib/database.types';
 import { convertQty, unitConversionFactor } from './units';
 
 const EPS = 1e-6;
+/** Quanto può mancare a una riga d'ordine perché il database la chiuda (c_eps, 074). */
+const ORDER_LINE_EPS = 0.0001;
 
 export type LineIssue =
   | 'unmatched'
@@ -191,12 +193,17 @@ export function orderLineResidual(
     if (converted === null) return null;
     inDraft += converted;
   }
-  const round = (n: number) => Math.round(n * 1000) / 1000;
+  // Per intero, alla scala del database: ordinato e arrivato hanno 4 decimali e convertQty porta la bozza a 4.
+  // Al millesimo 0,0004 kg ancora da ricevere diventavano 0. La riga è chiusa quando ne manca al massimo 0,0001,
+  // come per il database (c_eps della chiusura dell'ordine, 074): il residuo non contraddice «ordine ricevuto»,
+  // e il rumore dei float (1,1 − 0,3 − 0,8) non lascia aperta una riga completa.
+  const round = (n: number) => Math.round(n * 10000) / 10000;
+  const left = round(Math.max(0, order.ordered - order.received - inDraft));
   return {
     ordered: round(order.ordered),
     alreadyArrived: round(order.received),
     inDraft: round(inDraft),
-    stillToReceive: round(Math.max(0, order.ordered - order.received - inDraft)),
+    stillToReceive: left <= ORDER_LINE_EPS ? 0 : left,
     unit: order.unit,
   };
 }

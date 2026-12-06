@@ -138,3 +138,16 @@ describe('decisionQueue', () => {
     expect(new Set(groups.map((g) => g.id)).size).toBe(groups.length);
   });
 });
+
+describe('lotti · misure per intero', () => {
+  it('0,0004 kg in lotti scaduti si leggono interi, anche nella frase per la chat', () => {
+    const [g] = decisionQueue({ coverage: [{ ingredientProductId: 'i9', ingredientName: 'Vaniglia', unit: 'kg', expiredQuantity: 0.0004, lotsExcessQuantity: 0 }] });
+    expect(g.items[0].label).toBe('Vaniglia: 0,0004 kg in lotti scaduti');
+    expect(g.channel).toEqual({ where: 'chat', say: 'Butto 0,0004 kg di vaniglia, scaduto' });
+  });
+
+  it('0,0004 kg nei lotti oltre il registro, interi', () => {
+    const [g] = decisionQueue({ coverage: [{ ingredientProductId: 'i9', ingredientName: 'Vaniglia', unit: 'kg', expiredQuantity: 0, lotsExcessQuantity: 0.0004 }] });
+    expect(g.items[0].label).toBe('Vaniglia: 0,0004 kg nei lotti oltre il registro');
+  });
+});

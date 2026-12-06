@@ -1,6 +1,7 @@
 // =============================================================================
 // <QuantityFact> — gruppo visivo stabile «quantità + unità + stato» (V1, PB-09).
 //
+// - numero per intero (formatQuantityFull): una misura di 0,0004 kg non si legge «0»;
 // - numero monospaziato con cifre tabellari, allineato a destra per default:
 //   in una colonna le cifre si leggono in verticale;
 // - unità breve (kg, pz…) sempre attaccata al numero, mai a capo da sola;
@@ -12,6 +13,7 @@
 import type { ReactNode } from 'react';
 import type { FactLabel, FactState } from '@/lib/fact-state';
 import { cn } from '@/lib/utils';
+import { formatQuantityFull } from '@/lib/units';
 
 // Varianti "-strong": testo informativo ≥4,5:1 sulle superfici dei due temi (UX-24).
 const FACT_TEXT: Record<FactState, string> = {
@@ -26,7 +28,11 @@ const FACT_DOT: Record<FactState, string> = {
   to_verify: 'bg-warning',
 };
 
-/** Quantità leggibile in italiano, fino a 3 decimali, senza zeri inutili. */
+/**
+ * Numero leggibile in italiano, fino a 3 decimali, senza zeri inutili: pezzi, porzioni, conteggi,
+ * percentuali. Le misure (materie prime, movimenti, lotti, ricevimenti) vanno per intero con
+ * `formatQuantityFull` di lib/units, come fa <QuantityFact>.
+ */
 export function formatQuantity(n: number): string {
   return n.toLocaleString('it-IT', { maximumFractionDigits: 3 });
 }
@@ -96,7 +102,7 @@ export function QuantityFact({
             danger ? (size === 'display' ? 'text-warning-strong' : 'text-danger') : 'text-ink',
           )}
         >
-          {formatQuantity(quantity)}
+          {formatQuantityFull(quantity)}
         </span>
         <span className="ml-1 text-xs text-ink-muted">{unit}</span>
       </span>

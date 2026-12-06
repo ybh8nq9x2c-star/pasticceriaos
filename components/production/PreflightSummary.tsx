@@ -2,13 +2,16 @@
 // <PreflightSummary> — V5: cosa farà «Conferma produzione», PRIMA del tap
 // (principio 8: le eccezioni emergono prima dell'effetto). Dati da
 // modules/production/preflight.ts (stesse regole della RPC 066). Nessun hook:
-// si usa dentro il dialog client e nelle pagine server.
+// si usa dentro il dialog client e nelle pagine server. Le quantità degli
+// ingredienti si scrivono per intero (formatQuantityFull, fino a 7 decimali):
+// 0,4 g di un ingrediente in kg si leggono «0,0004 kg», mai «0 kg».
 // =============================================================================
 
 import Link from 'next/link';
 import { AlertTriangle, PackageMinus, PackagePlus } from 'lucide-react';
 import { formatQuantity } from '@/components/ui/QuantityFact';
 import { FACT_LABELS } from '@/lib/fact-state';
+import { formatQuantityFull } from '@/lib/units';
 import type { PreflightResult } from '@/modules/production/preflight';
 
 const dateIt = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
@@ -28,7 +31,7 @@ export function PreflightExceptions({ result }: { result: PreflightResult }) {
           if (e.kind === 'unit_incompatible') {
             return (
               <li key={`u${i}`}>
-                <strong>{e.recipeName} · {e.ingredientName}</strong> {formatQuantity(e.quantity)} {e.recipeUnit}: unità non
+                <strong>{e.recipeName} · {e.ingredientName}</strong> {formatQuantityFull(e.quantity)} {e.recipeUnit}: unità non
                 convertibile (magazzino in {e.stockUnit}). <strong>Non verrà scaricata</strong>.{' '}
                 <Link href={`/recipes/${e.recipeId}/edit`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
                   Correggi ricetta →
@@ -39,7 +42,7 @@ export function PreflightExceptions({ result }: { result: PreflightResult }) {
           if (e.kind === 'ingredient_unreadable') {
             return (
               <li key={`r${i}`}>
-                <strong>{e.recipeName}</strong>: un ingrediente ({formatQuantity(e.quantity)} {e.recipeUnit}) non è leggibile in
+                <strong>{e.recipeName}</strong>: un ingrediente ({formatQuantityFull(e.quantity)} {e.recipeUnit}) non è leggibile in
                 questa organizzazione e non verrà scaricato.{' '}
                 <Link href={`/recipes/${e.recipeId}/edit`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
                   Correggi ricetta →
@@ -50,9 +53,9 @@ export function PreflightExceptions({ result }: { result: PreflightResult }) {
           if (e.kind === 'insufficient_stock') {
             return (
               <li key={`s${i}`}>
-                <strong>{e.ingredientName}</strong>: servono {formatQuantity(e.required)} {e.unit},{' '}
-                {e.stock === null ? 'nessun saldo registrato' : `registrati ${formatQuantity(e.stock)} ${e.unit}`} → il saldo
-                andrà a −{formatQuantity(e.shortage)} {e.unit}. Se è arrivata merce non registrata, registra prima il ricevimento.
+                <strong>{e.ingredientName}</strong>: servono {formatQuantityFull(e.required)} {e.unit},{' '}
+                {e.stock === null ? 'nessun saldo registrato' : `registrati ${formatQuantityFull(e.stock)} ${e.unit}`} → il saldo
+                andrà a −{formatQuantityFull(e.shortage)} {e.unit}. Se è arrivata merce non registrata, registra prima il ricevimento.
               </li>
             );
           }
@@ -62,7 +65,7 @@ export function PreflightExceptions({ result }: { result: PreflightResult }) {
           c.expiredLotsSkipped.map((l, j) => (
             <li key={`${c.ingredientProductId}-${j}`} data-testid="preflight-expired-lot">
               <strong>{c.ingredientName}</strong>: lotto scaduto non usato · {l.lotNumber ?? 'senza n.'} (scad. {dateIt(l.expiryDate)},
-              residuo {formatQuantity(l.quantityRemaining)} {l.unit}). Se è da buttare, registra lo scarto.
+              residuo {formatQuantityFull(l.quantityRemaining)} {l.unit}). Se è da buttare, registra lo scarto.
             </li>
           )),
         )}
@@ -89,22 +92,22 @@ export function PreflightSummary({ result }: { result: PreflightResult }) {
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="min-w-0 font-medium text-ink [overflow-wrap:anywhere]">{c.ingredientName}</span>
                   <span className="shrink-0 font-mono tabular-nums text-ink">
-                    −{formatQuantity(c.quantity)} {c.unit}
+                    −{formatQuantityFull(c.quantity)} {c.unit}
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-ink-muted">
-                  {c.stock === null ? 'Nessun saldo registrato' : `${FACT_LABELS.recorded} ${formatQuantity(c.stock)} ${c.unit}`} → dopo{' '}
+                  {c.stock === null ? 'Nessun saldo registrato' : `${FACT_LABELS.recorded} ${formatQuantityFull(c.stock)} ${c.unit}`} → dopo{' '}
                   <span className={c.stockAfter < 0 ? 'font-semibold text-danger-hover' : ''}>
-                    {formatQuantity(c.stockAfter)} {c.unit}
+                    {formatQuantityFull(c.stockAfter)} {c.unit}
                   </span>
                 </p>
                 {(c.lots.length > 0 || c.untrackedQuantity > 0) && (
                   <p className="mt-0.5 text-xs text-ink-muted" data-testid="preflight-lots">
                     {c.lots.length > 0 && (
-                      <>Lotti: {c.lots.map((l) => `${l.lotNumber ?? 'senza n.'} (scad. ${dateIt(l.expiryDate)}) ${formatQuantity(l.quantity)} ${l.unit}`).join(' · ')}</>
+                      <>Lotti: {c.lots.map((l) => `${l.lotNumber ?? 'senza n.'} (scad. ${dateIt(l.expiryDate)}) ${formatQuantityFull(l.quantity)} ${l.unit}`).join(' · ')}</>
                     )}
                     {c.lots.length > 0 && c.untrackedQuantity > 0 && ' · '}
-                    {c.untrackedQuantity > 0 && <>{formatQuantity(c.untrackedQuantity)} {c.unit} senza lotto</>}
+                    {c.untrackedQuantity > 0 && <>{formatQuantityFull(c.untrackedQuantity)} {c.unit} senza lotto</>}
                   </p>
                 )}
               </li>

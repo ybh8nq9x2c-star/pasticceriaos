@@ -6,6 +6,7 @@ import { notFound } from 'next/navigation';
 import { PriceOriginLine } from '@/components/catalog/PriceOriginLine';
 import { DetailDisclosure } from '@/components/ui/DetailDisclosure';
 import { formatQuantity } from '@/components/ui/QuantityFact';
+import { formatQuantityFull } from '@/lib/units';
 import { DatabaseError, NotFoundError } from '@/lib/errors';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -193,7 +194,7 @@ export default async function RecipeDetailPage({ params }: { params: Promise<{ i
                       )}
                     </div>
                     <p className="break-words text-xs text-ink-muted">
-                      Quantità <strong className="font-mono font-semibold text-ink tnum">{formatQuantity(line.quantity)}&nbsp;{UNIT_SHORT[line.unit]}</strong>
+                      Quantità <strong className="font-mono font-semibold text-ink tnum">{formatQuantityFull(line.quantity)}&nbsp;{UNIT_SHORT[line.unit]}</strong>
                     </p>
                     <p className="break-words text-xs text-ink-muted">
                       Costo <strong className="font-mono font-semibold text-ink tnum">{line.lineCost !== null ? `€${formatCurrency(line.lineCost)}` : '—'}</strong>

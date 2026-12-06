@@ -26,7 +26,13 @@ import { savedLabel } from '@/lib/resume-queue';
 import { FACT_LABELS } from '@/lib/fact-state';
 
 const EPS = 1e-9;
+// Pezzi dei prodotti finiti (numeric(12,3)): al millesimo.
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
+// Misure per intero: il saldo ha 4 decimali (NUMERIC(10,4)), il previsto in uso fino a 7 (4 della ricetta + 3
+// della conversione g → kg). A 7 decimali sparisce solo il rumore dei float. Al millesimo un saldo di
+// −0,0004 kg diventava «0» accanto a «sotto zero», e il conteggio in chat mandava come saldo visto il valore
+// arrotondato: con 1,0004 kg in magazzino il server rispondeva «il saldo è cambiato» (P0271).
+const round7 = (n: number) => Math.round(n * 1e7) / 1e7;
 const TZ = 'Europe/Rome';
 
 // ── 1. Tre stati onesti ─────────────────────────────────────────────────────
@@ -107,7 +113,7 @@ export function stockAnswer(i: StockAnswerInput): StockAnswer {
   const fact = recordedStockFact(i.currentQuantity);
   return {
     state: 'recorded', label: fact.label, detail: fact.detail,
-    quantity: round3(i.currentQuantity), fact,
+    quantity: round7(i.currentQuantity), fact,
   };
 }
 
@@ -235,7 +241,7 @@ export function plannedUse(lines: ReadonlyArray<PlannedUseLine>, stockUnit: Unit
     plans.add(l.planId);
     if (firstDate === null || l.planDate < firstDate) firstDate = l.planDate;
   }
-  return { quantity: round3(quantity), planCount: plans.size, firstDate, otherUnitLines };
+  return { quantity: round7(quantity), planCount: plans.size, firstDate, otherUnitLines };
 }
 
 // ── Prodotti finiti: prenotato e produzione pianificata, mai nel saldo ──────

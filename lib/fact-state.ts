@@ -22,6 +22,7 @@
 
 import type { BadgeVariant } from '@/components/ui/Badge';
 import type { DocumentStatus, UnitOfMeasure } from '@/lib/database.types';
+import { formatQuantityFull } from '@/lib/units';
 
 export type FactState = 'recorded' | 'expected' | 'to_verify';
 
@@ -84,6 +85,9 @@ export interface ExpectedStock {
 
 const OPEN_STATUSES = new Set(['sent', 'confirmed', 'partial']);
 const EPS = 1e-9;
+// Righe d'ordine e di ricevimento hanno 4 decimali: arrotondare lì toglie il rumore dei float
+// senza perdere un decimillesimo (prima si arrotondava al millesimo e 0,0004 kg diventava 0).
+const round4 = (n: number) => Math.round(n * 10000) / 10000;
 
 /** Invio non attestato che chiede un controllo (stessa regola di DISPATCH_COPY). */
 function dispatchUnconfirmed(status: string, outcome: string | null): boolean {
@@ -119,7 +123,7 @@ export function expectedStock(lines: OpenOrderLine[], stockUnit: UnitOfMeasure):
   }
 
   return {
-    quantity: Math.round(quantity * 1000) / 1000,
+    quantity: round4(quantity),
     orderCount: orders.size,
     unconfirmedOrderIds: [...unconfirmed],
     otherUnitLines,
@@ -198,8 +202,6 @@ export interface ReceiptLineFacts {
   pendingPost: number;
 }
 
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
-
 /**
  * Lettura di una riga di ricevimento con le etichette uniformi. La quantità
  * ricevuta è salvata nella bozza; diventa «Registrato» solo dopo la conferma
@@ -207,14 +209,14 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000;
  */
 export function receiptLineFacts(l: ReceiptLineFactsInput): ReceiptLineFacts {
   const difference =
-    l.qtyExpected !== null && l.qtyReceived > 0 ? round3(l.qtyReceived - l.qtyExpected) : null;
+    l.qtyExpected !== null && l.qtyReceived > 0 ? round4(l.qtyReceived - l.qtyExpected) : null;
   let received: FactLabel | null = null;
   if (l.lineStatus === 'discrepancy') {
     received = fact('to_verify', 'differenza segnalata');
   } else if (difference !== null && Math.abs(difference) > EPS) {
     received = fact(
       'to_verify',
-      `${difference > 0 ? '+' : '−'}${Math.abs(difference).toLocaleString('it-IT', { maximumFractionDigits: 3 })} rispetto all'atteso`,
+      `${difference > 0 ? '+' : '−'}${formatQuantityFull(Math.abs(difference))} rispetto all'atteso`,
     );
   }
   return {
@@ -222,6 +224,6 @@ export function receiptLineFacts(l: ReceiptLineFactsInput): ReceiptLineFacts {
     received,
     posted: l.qtyPosted > 0 ? fact('recorded', 'a magazzino') : null,
     difference,
-    pendingPost: round3(Math.max(0, l.qtyReceived - l.qtyPosted)),
+    pendingPost: round4(Math.max(0, l.qtyReceived - l.qtyPosted)),
   };
 }

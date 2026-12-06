@@ -3,6 +3,7 @@
 // Servizi: modules/production/service.ts. Mai `saveWeekTemplate` (impostazione).
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
+import { formatQuantityFull } from '@/lib/units';
 import * as production from '@/modules/production/service';
 import type { ProductionPlan } from '@/modules/production/types';
 import { formatDate, formatQty } from '../language';
@@ -52,7 +53,8 @@ export const requirements: ReadAction<{ date: string }> = {
     const odd = rows.filter((r) => r.status === 'unit_incompatible');
     return [
       `Fabbisogno del piano di ${formatDate(date, ctx.today)}:`,
-      ...rows.map((r) => `• ${r.ingredientName}: servono ${formatQty(r.totalRequired)} ${r.unit}, in magazzino ${formatQty(r.currentStock)} ${r.unit}${r.shortage > 0 ? ` → mancano ${formatQty(r.shortage)} ${r.unit}` : ''}`),
+      // Per intero (fino a 7 decimali): 0,4 g su una scorta in kg si leggono «0,0004 kg», mai «0 kg».
+      ...rows.map((r) => `• ${r.ingredientName}: servono ${formatQuantityFull(r.totalRequired)} ${r.unit}, in magazzino ${formatQuantityFull(r.currentStock)} ${r.unit}${r.shortage > 0 ? ` → mancano ${formatQuantityFull(r.shortage)} ${r.unit}` : ''}`),
       short.length === 0 ? 'Il magazzino copre tutto.' : `Mancano ${short.length} ingredient${short.length === 1 ? 'e' : 'i'}.`,
       ...(odd.length > 0 ? [`Attenzione: ${odd.map((r) => r.ingredientName).join(', ')} ha righe con unità non convertibili, escluse dal totale.`] : []),
     ];

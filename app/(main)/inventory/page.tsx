@@ -5,7 +5,8 @@ import { BulkDraftOrdersButton } from '@/components/inventory/BulkDraftOrdersBut
 import { InventorySectionToggle, TodayCounts, type InventorySection } from '@/components/inventory/InventorySections';
 import { StockSearchForm } from '@/components/inventory/StockSearchForm';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { QuantityFact, formatQuantity } from '@/components/ui/QuantityFact';
+import { QuantityFact } from '@/components/ui/QuantityFact';
+import { formatQuantityFull } from '@/lib/units';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import { FACT_LABELS, expectedStock, expectedStockFact, unconfirmedExpectedFact, type ExpectedStock, type OpenOrderLine } from '@/lib/fact-state';
 import { sortStockRows, type StockRowState } from '@/lib/inventory-row-state';
@@ -112,7 +113,7 @@ function ExpectedQuantity({ expected, unit }: { expected: ExpectedStock | null; 
     <>
       {incoming && (
         <p className="text-xs text-ink-muted">
-          {incoming.label} <span className="font-mono tnum">{formatQuantity(expected.quantity)} {unit}</span>
+          {incoming.label} <span className="font-mono tnum">{formatQuantityFull(expected.quantity)} {unit}</span>
           {' · da '}{expected.orderCount} {expected.orderCount === 1 ? 'ordine' : 'ordini'}
         </p>
       )}

@@ -82,6 +82,17 @@ direttamente (guard P0214): si registra un prezzo con `record_ingredient_price` 
 Scala `numeric(18,8)` dalla 070: €0,45/kg su un prodotto in g = 0,00045 €/g. I prezzi unitari in UI si
 formattano con `lib/price-format.ts` (`formatUnitPrice`), mai con `formatCurrency` (2 decimali).
 
+⚠️ **Misure per intero**: ricette, saldi, movimenti, lotti, ordini e ricevimenti hanno 4 decimali
+(`NUMERIC(10,4)`, `numeric(12,4)`), e la conversione g → kg ne aggiunge 3. In UI si scrivono con
+`formatQuantityFull` (`lib/units.ts`, fino a 7 decimali; `<QuantityFact>` lo usa già), mai a 3 decimali:
+0,0004 kg non è «0». `formatQuantity` (3 decimali) resta per pezzi, porzioni, conteggi e percentuali; gli
+ordini proposti restano al millesimo (`orderQuantityFor`). I calcoli lato client che preparano una scrittura
+arrotondano come il database, a 4 decimali (`lib/stock-adjust.ts` per «Rettifica stock»). Nemmeno i modelli
+che preparano la pagina arrotondano al millesimo (scheda delle scorte in `modules/inventory/answer.ts`,
+`orderLineResidual` del ricevimento, residuo del portale in `modules/portal/residual.ts`): il formato pieno su
+un valore già arrotondato non serve. Una riga d'ordine è chiusa quando ne manca al massimo 0,0001, come nella
+chiusura dell'ordine del database (`c_eps`, 074).
+
 ⚠️ **Upload (pre-V7)**: ogni file verso lo storage passa da `prepareUpload` (`lib/upload-validation.ts`):
 magic byte + **rimozione dei metadati** dalle foto (EXIF/GPS, XMP, IPTC, testo; `lib/image-metadata.ts`).
 Si archivia `prepared.body`, mai il `File` del client. Chiamanti: `lib/storage.ts`, `modules/portal/service.ts`.

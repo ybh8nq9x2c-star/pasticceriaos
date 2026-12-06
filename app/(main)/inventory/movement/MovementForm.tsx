@@ -18,13 +18,15 @@ import { recordMovementAction, recordStockExitAction } from '@/modules/inventory
 import { newRequestKey } from '@/lib/device-draft';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { HelpInlineHint } from '@/components/help/HelpInlineHint';
+import { formatQuantityFull } from '@/lib/units';
 
 export interface IngredientOption { id: string; name: string; unit: string }
 export interface LotOption { id: string; ingredientId: string; lotNumber: string | null; expiryDate: string; remaining: number; unit: string; expired: boolean }
 export interface CoverageOption { ingredientId: string; unit: string; ledger: number; inLots: number; unattributed: number; lotsExcess: number; expired: number }
 
 const EXIT_TYPES = ['waste', 'return_to_supplier'];
-const n = (v: number) => v.toLocaleString('it-IT', { maximumFractionDigits: 3 });
+// Lotti e copertura per intero: un residuo di 0,0004 kg non si legge «0».
+const n = (v: number) => formatQuantityFull(v);
 const day = (iso: string) => iso.split('-').reverse().join('/');
 
 const MOVEMENT_TYPES = [

@@ -183,3 +183,27 @@ describe('consegna, prenotazione creata, piano, vendita', () => {
     expect(ok.residual).toBeNull();
   });
 });
+
+describe('receiptPassage · misure per intero', () => {
+  it('entrato e residuo si leggono interi: 0,0004 kg non diventa «0»', () => {
+    const input: ReceiptPassageInput = {
+      receiptId: 'r9',
+      status: 'partial',
+      completedAt: null,
+      purchaseOrderId: 'po9',
+      lines: [
+        { name: 'Vaniglia', qtyExpected: 0.0012, qtyReceived: 0.0008, qtyPosted: 0.0008, unit: 'kg', orderLineItemId: 'ol9' },
+        { name: 'Cannella', qtyExpected: 0.0006, qtyReceived: 0.0002, qtyPosted: 0.0002, unit: 'kg', orderLineItemId: null },
+      ],
+      orderResiduals: [{ name: 'Vaniglia', stillToReceive: 0.0004, unit: 'kg' }],
+      actor: 'da te',
+      postedAt: '2026-11-26T06:43:00Z',
+      ordersHref: (id) => `/orders/${id}`,
+      receiptHref: '/receipts/r9',
+    };
+    const m = receiptPassage(input, NOW)!;
+    expect(m.facts[0].value).toBe('2 righe · Vaniglia 0,0008 kg · Cannella 0,0002 kg');
+    // 0,0006 − 0,0002 in virgola mobile fa 0,00039999999999999996: si legge 0,0004.
+    expect(m.residual).toContain('da ricevere: Vaniglia 0,0004 kg, Cannella 0,0004 kg');
+  });
+});

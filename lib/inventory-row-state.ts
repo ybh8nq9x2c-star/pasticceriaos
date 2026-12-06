@@ -1,4 +1,4 @@
-import { formatQuantity } from '@/components/ui/QuantityFact';
+import { formatQuantityFull } from '@/lib/units';
 import { FACT_LABELS } from '@/lib/fact-state';
 import { UNIT_SHORT } from '@/lib/utils';
 import type { InventoryStockFull, StockStatus } from '@/modules/reporting/types';
@@ -19,7 +19,7 @@ export function stockRowState({ currentQuantity, minThreshold, stockStatus, unit
     return { state: 'to_verify', label: FACT_LABELS.to_verify, reason: 'sotto zero', action: 'verify' };
   }
   if (minThreshold > 0 && stockStatus !== 'ok') {
-    const threshold = `${formatQuantity(minThreshold)} ${UNIT_SHORT[unit]}`;
+    const threshold = `${formatQuantityFull(minThreshold)} ${UNIT_SHORT[unit]}`;
     const reason = currentQuantity === 0 ? `esaurito (soglia ${threshold})` : `sotto soglia ${threshold}`;
     return { state: 'to_do', label: 'Da fare', reason, action: 'order' };
   }

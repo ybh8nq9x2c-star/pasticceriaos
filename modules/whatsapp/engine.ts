@@ -22,7 +22,7 @@
 // =============================================================================
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
 import { AppError, BusinessRuleError } from '@/lib/errors';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { extractPdfText } from '@/modules/goods-receipts/pdf-text';
@@ -30,12 +30,12 @@ import { opusSeconds } from './audio';
 import type { ActionContext, ChannelRole, SourceMedia } from './contract';
 import { loadCatalog } from './catalog';
 import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
-import { amendFrame, answerPending, interpret, type Outcome } from './interpret';
+import { amendFrame, answerPending, interpret, type Outcome, type PreviousTopic } from './interpret';
 import { buildVocabulary, findDates, findQuantities, fold, romeDay, tokenize } from './language';
 import type { Inbound, OutMessage, Transport } from './meta';
 import { transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes, type TranscriptIssue } from './reading';
-import { FORBIDDEN_REPLY, previewWrite, runRead, userMessage, type Prepared } from './registry';
+import { ACTIONS, FORBIDDEN_REPLY, previewWrite, runRead, userMessage, type Prepared } from './registry';
 import { CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, summaryText, text, type ChannelName } from './render';
 import * as repo from './repository';
 import { amendReceiving } from './receiving-amend';
@@ -681,7 +681,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
 
   if (looksLikeRecipe(body) && body.split('\n').length >= 3) { await onRecipes(turn, body, null); return; }
 
-  const outcomes = interpret(body, { today: turn.today, catalog: turn.catalog });
+  const outcomes = interpret(body, { today: turn.today, catalog: turn.catalog, previous: await previousTopic(turn) });
   if (waiting && outcomes.every(blank)) {
     turn.out.push(text(`Non ho capito la risposta. ${waiting.summary}`));
     return;
@@ -700,6 +700,61 @@ async function onText(turn: Turn, body: string): Promise<void> {
     }
   }
   await presentAll(turn, outcomes, null);
+}
+
+// ── Il filo delle domande consecutive («e per la crostata?») ─────────────────
+// Dopo una CONSULTAZIONE il turno ricorda quale lettura ha fatto: solo l'id dell'azione e i suoi parametri
+// (id, date, numeri — nessun nome, nessuna quantità di magazzino, nessun testo del messaggio), sull'evento
+// stesso. Vale per il messaggio IMMEDIATAMENTE successivo della stessa chat, per pochi minuti, e solo se
+// collegamento, organizzazione e persona sono gli stessi. Non riapre mai una scrittura: il registro la
+// riesegue come lettura, con il ruolo e il catalogo di ADESSO.
+const TOPIC_TTL_MS = 10 * 60_000;
+const MAX_TOPIC_BYTES = 2000;
+const topicSchema = z.object({
+  actionId: z.string().min(1).max(80),
+  payload: z.record(z.unknown()),
+  asked: z.boolean().optional(),
+  userId: z.string().uuid(),
+}).strict();
+
+async function previousTopic(turn: Turn): Promise<PreviousTopic | null> {
+  try {
+    const last = await repo.previousEvent(turn.event, turn.link.id);
+    if (!last || last.status !== 'done' || last.link_id !== turn.link.id || last.organization_id !== turn.link.organization_id) return null;
+    if (new Date(last.created_at).getTime() < turn.now.getTime() - TOPIC_TTL_MS) return null;
+    const parsed = topicSchema.safeParse((last.transcript as { topic?: unknown } | null)?.topic);
+    if (!parsed.success || parsed.data.userId !== turn.link.user_id) return null;
+    const action = ACTIONS.get(parsed.data.actionId);
+    if (!action || action.kind !== 'read' || !action.roles.includes(turn.role as ChannelRole)) return null;
+    return { actionId: parsed.data.actionId, payload: parsed.data.payload, ...(parsed.data.asked ? { asked: true } : {}) };
+  } catch (error) {
+    // Senza filo la domanda ellittica viene chiesta per intero: non è un motivo per fermare il turno.
+    logTechnical('filo', 'previousTopic', error);
+    return null;
+  }
+}
+
+/** L'ultima consultazione del turno (o la domanda rimasta aperta su una consultazione), se c'è. */
+function topicOf(outcomes: Outcome[]): { actionId: string; payload: Record<string, unknown>; asked?: true } | null {
+  const reads = outcomes.filter((o): o is Extract<Outcome, { type: 'read' }> => o.type === 'read');
+  const asked = outcomes.filter((o): o is Extract<Outcome, { type: 'unknown' }> & { topic: Draft } => o.type === 'unknown' && !!o.topic);
+  if (asked.length > 0) return { ...asked[asked.length - 1].topic, asked: true };
+  return reads.length > 0 ? { ...reads[reads.length - 1].draft } : null;
+}
+
+async function rememberTopic(turn: Turn, outcomes: Outcome[]): Promise<void> {
+  const topic = topicOf(outcomes);
+  const action = topic ? ACTIONS.get(topic.actionId) : undefined;
+  if (!topic || action?.kind !== 'read') return;
+  const stored = { ...topic, userId: turn.link.user_id };
+  if (JSON.stringify(stored).length > MAX_TOPIC_BYTES) return;
+  try {
+    const transcript = { ...(turn.event.transcript ?? {}), topic: stored };
+    await repo.patchEvent(turn.event.id, { transcript });
+    turn.event.transcript = transcript;
+  } catch (error) {
+    logTechnical('filo', 'rememberTopic', error);
+  }
 }
 
 const LATE_CAPTION_MS = 3 * 60_000;
@@ -817,6 +872,7 @@ async function presentAll(turn: Turn, outcomes: Outcome[], sourceEventId: string
     if (plain.length > 0) turn.out.push(text(acted || skipped.length > 0 || explained.length > 0 ? `Non ho capito: ${plain.map((u) => `«${u}»`).join(', ')}.` : HELP));
   }
   if (skipped.length > 0) turn.out.push(text('Non ho registrato:', ...skipped.map((s) => `• ${s}`)));
+  await rememberTopic(turn, outcomes);
 }
 
 async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' | 'unknown' }>, sourceEventId: string | null): Promise<void> {

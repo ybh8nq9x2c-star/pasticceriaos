@@ -31,6 +31,8 @@ import * as bookings from './handlers/bookings';
 import * as recipes from './handlers/recipes';
 import * as salesReads from './handlers/sales';
 import * as insights from './handlers/insights';
+import { coverage } from './handlers/coverage';
+import { ingredientInfo, movements, recipeMargin, recipeView } from './handlers/lookup';
 
 const LIST: Action[] = [
   production.planView, production.requirements, production.planSet, production.quickProduce, production.planComplete, production.applyTemplate,
@@ -46,6 +48,11 @@ const LIST: Action[] = [
   salesReads.summary, salesReads.topProducts, salesReads.dayReceipts,
   // R5: solo letture (costo di una ricetta, spesa del periodo, coda per cause).
   insights.recipeCostChange, insights.purchaseSpend, insights.decisionCauses,
+  // Lettura trasversale ricette × magazzino: quali ricette coprono le giacenze registrate, che cosa manca.
+  coverage,
+  // Consultazioni trasversali emerse dall'inventario chat ↔ sito: scheda ed elenco ricette, fornitore e
+  // prezzo di un ingrediente, movimenti del periodo, margine e classifica dei costi. Solo letture.
+  recipeView, ingredientInfo, movements, recipeMargin,
 ];
 
 export const ACTIONS: ReadonlyMap<string, Action> = new Map(LIST.map((a) => [a.id, a]));
@@ -53,6 +60,9 @@ export const ACTIONS: ReadonlyMap<string, Action> = new Map(LIST.map((a) => [a.i
 export const FORBIDDEN_REPLY = {
   suppliers: 'Da WhatsApp non si possono aggiungere nuovi fornitori, neppure indirettamente. L\'anagrafica fornitori si gestisce dal sito.',
   settings: 'Da WhatsApp non si possono modificare le impostazioni. Si cambiano dal sito, nella sezione Impostazioni.',
+  history: 'Da qui non si cancella e non si riscrive ciò che è già registrato: vendite, movimenti di magazzino, documenti e storico restano come sono. Un errore si corregge con un\'operazione tracciata: un conteggio per le giacenze («ho contato 8 kg di burro»), lo storno di una vendita dal sito.',
+  export: 'Da qui non mando elenchi completi di dati personali (telefoni, email, indirizzi) né copie dell\'archivio, a nessuno. Le esportazioni previste si fanno dal sito, con il proprio account.',
+  access: 'Da qui rispondo solo con le operazioni previste e solo sui dati della pasticceria collegata a questa chat: niente interrogazioni libere al database, credenziali o dati di altre attività.',
 } as const;
 
 export class ActionRefused extends BusinessRuleError {

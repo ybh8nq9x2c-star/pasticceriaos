@@ -21,6 +21,7 @@ import type { ExpiringBatch } from '@/modules/inventory/types';
 import type { OpenOrder } from '@/modules/reporting/types';
 import { listIt } from './italian';
 import { sectionSource, type SectionSource, type SourceRead } from './source-status';
+import { formatQuantityFull } from './units';
 
 type FocusArea = 'orders' | 'lots' | 'counter' | 'receipts' | 'drafts';
 type OptionalArea = 'plan' | 'requirements';
@@ -81,8 +82,6 @@ interface FocusInput {
 
 export const TODAY_QUEUE = '/activity?coda=oggi#coda';
 
-const qty = (n: number) => n.toLocaleString('it-IT', { maximumFractionDigits: 3 });
-
 export function todayFocus(input: FocusInput) {
   const { reads, today, canWrite } = input;
   const source = sectionSource(Object.values(reads).filter((r): r is SourceRead => Boolean(r)));
@@ -101,7 +100,7 @@ export function todayFocus(input: FocusInput) {
     blocker = {
       kind: 'shortage', urgency: 5, verify: false,
       text: short.length === 1
-        ? `${first.ingredientName} non basta per il piano di oggi: servono ${qty(first.totalRequired)} ${first.unit}, in magazzino ${qty(first.currentStock)} ${first.unit}.`
+        ? `${first.ingredientName} non basta per il piano di oggi: servono ${formatQuantityFull(first.totalRequired)} ${first.unit}, in magazzino ${formatQuantityFull(first.currentStock)} ${first.unit}.`
         : `Per il piano di oggi non bastano ${short.length} ingredienti: ${listIt(short.slice(0, 3).map((r) => r.ingredientName))}${short.length > 3 ? '…' : ''}.`,
       why: 'Finché mancano, quelle infornate non si possono fare.',
       label: canWrite ? 'Ordina i mancanti' : 'Apri il piano',

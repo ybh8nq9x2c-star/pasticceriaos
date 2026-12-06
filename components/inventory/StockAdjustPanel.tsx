@@ -18,11 +18,14 @@ import { adjustStockAction, recordMovementAction } from '@/modules/inventory/act
 import { IDLE_STATE, UNIT_LABELS, UNIT_SHORT } from '@/lib/utils';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { recordedStockFact, type ExpectedStock } from '@/lib/fact-state';
+import { stockAdjustPreview } from '@/lib/stock-adjust';
 import { QuantityFact } from '@/components/ui/QuantityFact';
 import { ExpectedStockFacts } from '@/components/inventory/ExpectedStockFacts';
 
+// Valori nell'unità di magazzino, a 4 decimali come il database: 0,0004 kg non si legge «0».
+// Senza separatore delle migliaia, perché lo stesso testo fa da suggerimento nel campo del conteggio.
 function fmt(n: number): string {
-  return (Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000)).replace('.', ',');
+  return String(Math.round(n * 10000) / 10000).replace('.', ',');
 }
 
 type Mode = 'delta' | 'absolute';
@@ -67,18 +70,7 @@ export function StockAdjustPanel({
   // Il saldo riletto dal server (dopo un rifiuto o un aggiornamento) sostituisce quello in pagina.
   useEffect(() => { setCurrent(initialQuantity); }, [initialQuantity]);
 
-  const num = parseFloat(value.replace(',', '.'));
-  const hasNum = value.trim() !== '' && !Number.isNaN(num);
-  // delta: il valore è una magnitudine ≥ 0; absolute: un conteggio ≥ 0.
-  const valid = mode === 'delta' ? hasNum && num > 0 : hasNum && num >= 0;
-  const delta =
-    mode === 'delta'
-      ? sign * Math.round(num * 1000) / 1000
-      : valid && current !== null
-        ? Math.round((num - current) * 1000) / 1000
-        : 0;
-  const newStock = current !== null ? Math.round((current + delta) * 1000) / 1000 : null;
-  const willChange = valid && current !== null && delta !== 0;
+  const { valid, delta, newStock, willChange } = stockAdjustPreview({ mode, value, sign, current });
 
   function reset() {
     setValue('');
