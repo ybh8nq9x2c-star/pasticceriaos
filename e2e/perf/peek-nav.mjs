@@ -1,8 +1,10 @@
 // peek-nav.mjs — cosa vede la persona subito dopo un clic: screenshot a +100/+400/+800 ms e stato della pagina.
 //   node perf/peek-nav.mjs <base-url> <out-dir> [ritardo-server-ms]   (credenziali da E2E_BAKERY_EMAIL/PASSWORD)
+//   PERF_PROXY: proxy di misura dello stack (default: quello dello stack nav)
 import { chromium } from '@playwright/test';
 const [base, out, delay = '150'] = process.argv.slice(2);
-await fetch(`http://127.0.0.1:58399/__perf/delay?ms=${delay}`, { method: 'POST' });
+const proxy = process.env.PERF_PROXY ?? 'http://127.0.0.1:58399';
+await fetch(`${proxy}/__perf/delay?ms=${delay}`, { method: 'POST' });
 const browser = await chromium.launch();
 for (const device of ['desktop', 'mobile']) {
   const ctx = await browser.newContext(device === 'mobile' ? { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 } });

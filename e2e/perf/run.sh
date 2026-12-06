@@ -14,7 +14,10 @@
 #
 # PERF_STACK=nav sposta TUTTO su un secondo stack dedicato (sessione «navigazione rapida»):
 # project_id bakeryos-nav, porte 583xx, proxy :58399, app :3401/:3402, ~/.bakeryos-nav,
-# .env.nav*.local. Senza PERF_STACK i valori restano quelli dello stack perf.
+# .env.nav*.local. PERF_STACK=rel è lo stack dei collaudi di rilascio (porte 563xx, proxy :56399,
+# app :3601/:3602, ~/.bakeryos-rel). Senza PERF_STACK i valori restano quelli dello stack perf.
+#   e2e/perf/run.sh delay <ms>                 # ritardo del proxy di misura di questo stack
+#   e2e/perf/run.sh home                       # cartella di lavoro di questo stack (log, misure)
 # =============================================================================
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -23,6 +26,7 @@ export PATH
 case "${PERF_STACK:-perf}" in
   perf) P=57; A=33; NAME=perf ;;
   nav)  P=58; A=34; NAME=nav ;;
+  rel)  P=56; A=36; NAME=rel ;;
   *) echo "PERF_STACK sconosciuto: ${PERF_STACK}" >&2; exit 2 ;;
 esac
 export E2E_PROJECT_ID=bakeryos-$NAME E2E_API_PORT=${P}321 E2E_DB_PORT=${P}322 E2E_SHADOW_PORT=${P}320 E2E_SMTP_PORT=${P}324
@@ -44,6 +48,8 @@ derive() {
 case "${1:-}" in
   local) shift; BAKERYOS_E2E_HOME="$PERF_HOME" E2E_PORT=$SEED_PORT E2E_ENV_FILE="$SEED_ENV" exec bash "$ROOT/scripts/e2e/local.sh" "$@" ;;
   derive) derive base $BASE_PORT; derive work $WORK_PORT ;;
+  delay) curl -sf -X POST "http://127.0.0.1:$PROXY_PORT/__perf/delay?ms=${2:?ms}" >/dev/null ;;
+  home) echo "$PERF_HOME" ;;
   proxy) mkdir -p "$PERF_HOME"; exec node "$ROOT/e2e/perf/proxy.mjs" --listen $PROXY_PORT --target http://127.0.0.1:$E2E_API_PORT --log "$PERF_HOME/requests.jsonl" --delay-ms "${2:-0}" ;;
   app)
     kind="${2:?base|work}"; port=$WORK_PORT; [[ "$kind" == base ]] && port=$BASE_PORT
