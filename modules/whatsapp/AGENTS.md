@@ -328,10 +328,12 @@ per la crostata?», «che cosa mi manca per 3 infornate di brioche?», «che cos
   (`modules/production/preflight.ts`) calcola consumi, saldo dopo, lotti e quota senza lotto a precisione piena,
   come la RPC `post_production_items`, che somma in numeric e arrotonda solo salvando il movimento
   (`NUMERIC(10,4)`). `formatQty` (3 decimali) resta per il resto del canale, compresi saldo e «in arrivo» della
-  risposta sulle scorte: l'atteso degli ordini arriva a 4 decimali (`expectedStock`) e il gestore lo riporta
-  al millesimo, così la risposta non cambia. Il conteggio (`inventory.count`) manda invece come saldo visto il
-  saldo per intero (`stockAnswer`, 7 decimali): `record_inventory_count` lo confronta senza tolleranza, e un
-  saldo al millesimo darebbe un falso «saldo cambiato» (P0271).
+  risposta sulle scorte. Saldo (`stockAnswer`, 7 decimali) e atteso degli ordini (`expectedStock`, 4) arrivano
+  per intero: il gestore del magazzino (`handlers/inventory.ts`) li riporta al millesimo (`seen`) e decide sullo
+  stesso numero che mostra, soglia «più del saldo» dello scarto compresa. Sul saldo esatto lo scarto potrebbe
+  rispondere «risultano 0,002 kg, meno dei 0,002 kg», e un atteso sotto il millesimo diventerebbe «in arrivo
+  0 kg». Per intero va solo il saldo visto del conteggio (`inventory.count`): `record_inventory_count` lo
+  confronta senza tolleranza, e un saldo al millesimo darebbe un falso «saldo cambiato» (P0271).
 - **Cinque esiti distinti, mai fusi**: *manca* (saldo ≥ 0 insufficiente, con la quantità), *saldo negativo* (vale
   zero e lo si dice), *saldo mai registrato* (nessuna riga in `inventory_levels` = nessun movimento: «non lo so»,
   non «manca»), *unità non convertibile* (nessun totale parziale), *ricetta incompleta* (senza righe, riga
