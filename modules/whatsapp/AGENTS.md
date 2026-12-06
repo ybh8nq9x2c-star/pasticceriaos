@@ -385,8 +385,9 @@ motore con dati locali (titolare e viewer) e dalla route Telegram. **Il campione
   mai un ordine al fornitore o una prenotazione nuova; «chi ha scaricato il burro?» riceve la guida `site.who`
   (BakeryOS registra l'autore, ma il sito lo mostra solo come «da te» o «da un altro utente»). In `interpret()`
   `WHO_DID` fa da rete: una domanda «chi ha + participio» che una regola trasformerebbe in proposta diventa lo
-  stato degli ordini (se parla di un ordine) o la guida `site.who`. Il banco dei giorni passati è
-  `site.counter_history`: sta nel piano completato di quel giorno.
+  stato degli ordini (se parla di un ordine) o la guida `site.who`. Il banco dei giorni passati
+  (`site.counter_history`) non ha un riepilogo per periodo: la risposta indica la scheda del prodotto finito in
+  Magazzino (ultimi movimenti) e la «Rimanenza teorica» del piano completato.
 - **Cortesia**: «grazie», «buongiorno» ricevono una risposta breve; accanto a una richiesta si tace.
 
 Per aggiungere una domanda all'inventario: un caso con `said`, i ruoli del sito, lo stato, le firme attese e

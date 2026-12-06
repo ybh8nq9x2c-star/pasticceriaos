@@ -2117,7 +2117,7 @@
    "before": [
     "read:orders.status"
    ],
-   "note": "BakeryOS registra l'autore ma il sito lo mostra solo come «da te» o «da un altro utente» (ricevimenti, piani completati); prima rispondeva con lo stato degli ordini."
+   "note": "BakeryOS registra l'autore ma il sito lo mostra solo come «da te» o «da un altro utente dell'organizzazione» (piano completato, ricevimento ancora aperto); prima rispondeva con lo stato degli ordini."
   },
   {
    "id": "G03",
@@ -2135,7 +2135,7 @@
    "before": [
     "read:counter.remaining"
    ],
-   "note": "Il banco dei giorni passati è nel piano completato di quel giorno (rimanenze del giorno); in chat il banco è solo quello di oggi. Prima riceveva il banco di oggi."
+   "note": "Nessun riepilogo per periodo, né in chat né sul sito: la scheda del prodotto finito (Magazzino) mostra gli ultimi movimenti, il piano completato la «Rimanenza teorica». In chat il banco è solo quello di oggi; prima riceveva il banco di oggi."
   },
   {
    "id": "G04",

@@ -129,18 +129,20 @@ export const GUIDE: GuideEntry[] = [
     examples: ['quante brioche abbiamo prodotto la settimana scorsa?', 'cosa abbiamo sfornato ieri?'],
   },
   {
-    // Il banco dei giorni passati (prodotto, venduto, scartato, rimasto) sta nel piano completato di quel giorno.
-    // In chat il banco è solo quello di oggi; le vendite di un periodo restano a sales.summary (niente «vendut»).
+    // Il banco dei giorni passati non ha un riepilogo per periodo, né qui né sul sito: la scheda di un prodotto
+    // finito (Magazzino) mostra gli ultimi movimenti, il piano completato la «Rimanenza teorica». In chat il banco
+    // è solo quello di oggi; le vendite di un periodo restano a sales.summary (niente «vendut»).
     id: 'site.counter_history', kind: 'site', when: 'early',
-    test: /^(?=.*\b(?:quant[oaie]|cosa|quali|che)\b)(?=.*\b(?:banco|vetrina)\b)(?=.*\b(?:buttat|scartat|avanzat|rimast|invendut)\w*)(?=.*\b(?:ieri|settiman\w*|mes[ei]|giorni|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|scors\w*|passat\w*|anno)\b)/u,
-    reply: 'Il banco dei giorni passati (prodotto, venduto, scartato e rimasto) si consulta dal sito, in Produzione: apri il piano completato di quel giorno, alla voce «rimanenze del giorno». Da qui ti do il banco di oggi («cosa è rimasto al banco?») e gli scarti degli ingredienti registrati in magazzino («cosa ho buttato questa settimana?»).',
+    test: /^(?=.*\b(?:quant[oaie]|cosa|quali)\b)(?=.*\b(?:banco|vetrina)\b)(?=.*\b(?:buttat|scartat|avanzat|rimast|invendut)\w*)(?=.*\b(?:ieri|settiman\w*|mes[ei]|giorni|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|scors\w*|passat\w*|anno)\b)/u,
+    reply: 'Il banco dei giorni passati non ha un riepilogo per periodo. Sul sito, in Magazzino, la scheda di ogni prodotto finito mostra gli ultimi movimenti, scarti compresi; in Produzione il piano completato di un giorno mostra la «Rimanenza teorica» (prodotti, venduti, rimasti). Da qui ti do il banco di oggi («cosa è rimasto al banco?») e gli scarti degli ingredienti registrati in magazzino («cosa ho buttato questa settimana?»).',
     examples: ['cosa ho buttato al banco questa settimana?', 'quante brioche sono rimaste al banco ieri?'],
   },
   {
-    // BakeryOS registra l'autore, ma lo mostra solo come «da te» / «da un altro utente» nei passaggi del sito.
+    // BakeryOS registra l'autore, ma il sito lo mostra solo come «da te» / «da un altro utente dell'organizzazione»:
+    // nel piano completato e nei ricevimenti ancora aperti.
     id: 'site.who', kind: 'site', when: 'early',
     test: /^chi (?:l |lo |la |li |le |ne )?(?:ha|hanno|aveva|avevano) (?:registrat|scaricat|caricat|contat|segnat|inserit|confermat|annullat|modificat|buttat|ricevut|chius|apert)\w*/u,
-    reply: 'Da qui non ti dico chi ha registrato un\'operazione. Sul sito, nei ricevimenti e nei piani di produzione completati, vedi se l\'hai registrata tu o un altro utente della pasticceria; il nome non compare. Da qui ti dico che cosa è stato registrato: «a che punto sono gli ordini?», «cosa ho buttato questa settimana?».',
+    reply: 'Da qui non ti dico chi ha registrato un\'operazione. Sul sito il nome non compare: un piano di produzione completato dice se l\'hai chiuso tu o un altro utente della pasticceria, e un ricevimento ancora aperto dice allo stesso modo chi l\'ha aperto. Da qui ti dico che cosa è stato registrato: «a che punto sono gli ordini?», «cosa ho buttato questa settimana?».',
     examples: ['chi ha scaricato il burro?', 'chi ha registrato il conteggio della farina?'],
   },
   {

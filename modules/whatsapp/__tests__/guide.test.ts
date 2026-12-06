@@ -82,6 +82,15 @@ describe('nessuna voce ruba una richiesta che il registro serve già', () => {
   });
 });
 
+describe('il banco dei giorni passati non ruba una registrazione', () => {
+  it.each([
+    'ho buttato 2 crostate che erano avanzate al banco ieri',
+    'butto 3 brioche che sono rimaste al banco da ieri',
+  ])('«%s»', (text) => {
+    expect(sigs(text)).not.toContain('guide:site.counter_history');
+  });
+});
+
 describe('una domanda su chi ha fatto qualcosa non apre mai una proposta', () => {
   it.each([
     ['chi ha mandato l\'ordine a Bianchi?', ['read:orders.status']],
