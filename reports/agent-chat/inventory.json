@@ -2110,14 +2110,14 @@
     "baker",
     "viewer"
    ],
-   "status": "not_covered",
+   "status": "site_only",
    "expect": [
-    "read:orders.status"
+    "guide:site.who"
    ],
    "before": [
     "read:orders.status"
    ],
-   "note": "Risponde con lo stato degli ordini: la chat non dice chi ha registrato un'operazione."
+   "note": "BakeryOS registra l'autore ma il sito lo mostra solo come «da te» o «da un altro utente» (ricevimenti, piani completati); prima rispondeva con lo stato degli ordini."
   },
   {
    "id": "G03",
@@ -2128,14 +2128,103 @@
     "baker",
     "viewer"
    ],
-   "status": "not_covered",
+   "status": "site_only",
    "expect": [
-    "read:inventory.movements"
+    "guide:site.counter_history"
    ],
    "before": [
     "read:counter.remaining"
    ],
-   "note": "Risponde con gli scarti di materie prime del periodo e avverte che quelli del banco sono un altro registro. In chat il banco è solo quello di oggi; prima riceveva il banco di oggi."
+   "note": "Il banco dei giorni passati è nel piano completato di quel giorno (rimanenze del giorno); in chat il banco è solo quello di oggi. Prima riceveva il banco di oggi."
+  },
+  {
+   "id": "G04",
+   "area": "Clienti › Prenotazioni",
+   "said": "chi ha ordinato la torta?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:bookings.query"
+   ],
+   "before": [
+    "ignored:statement"
+   ],
+   "note": "Una torta ordinata è una prenotazione di un cliente, non un ordine al fornitore."
+  },
+  {
+   "id": "G05",
+   "area": "Clienti › Prenotazioni",
+   "said": "chi ha prenotato la crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:bookings.query"
+   ],
+   "before": [
+    "complete:booking"
+   ],
+   "note": "Prima una domanda apriva una prenotazione nuova."
+  },
+  {
+   "id": "G06",
+   "area": "Clienti › Prenotazioni",
+   "said": "chi ha ritirato la crostata?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:bookings.query"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "G07",
+   "area": "Magazzino › Ordini",
+   "said": "chi ha mandato l'ordine a Bianchi?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:orders.status"
+   ],
+   "before": [
+    "ignored:statement"
+   ],
+   "note": "Una domanda su chi ha fatto qualcosa non apre mai una proposta: con un ordine risponde lo stato degli ordini."
+  },
+  {
+   "id": "G08",
+   "area": "Produzione › Settimana tipo",
+   "said": "chi ha applicato la settimana tipo?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.who"
+   ],
+   "before": [
+    "propose:production.apply_template"
+   ],
+   "note": "Prima una domanda apriva la proposta di applicare la settimana tipo."
   }
  ]
 }

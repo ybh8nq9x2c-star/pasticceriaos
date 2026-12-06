@@ -225,8 +225,8 @@ fatta di soli ingredienti a magazzino. Il filo non sopravvive a un messaggio in 
 ## Rimandi al sito, dati non registrati e rifiuti (aggiunta del 2026-12-06, seconda parte)
 
 **Contesto.** Confrontando la chat con le funzioni che ogni ruolo usa sul sito (inventario
-`reports/agent-chat/inventory.json`, 129 casi oltre al campione delle 44 attività) 82 casi avevano un esito
-diverso da quello atteso: 45 cadevano nell'aiuto generico e 37 ricevevano una risposta sbagliata, per esempio il
+`reports/agent-chat/inventory.json`, 134 casi oltre al campione delle 44 attività) 88 casi avevano un esito
+diverso da quello atteso: 46 cadevano nell'aiuto generico e 42 ricevevano una risposta sbagliata, per esempio il
 banco di oggi per «a quanto vendo la crostata?», le giacenze per «chi mi fornisce il burro?», uno scarto da
 confermare per «quante brioche abbiamo buttato oggi?», il riepilogo delle vendite per «cancella la vendita di
 stamattina».
@@ -239,15 +239,20 @@ stamattina».
 2. Ciò che la chat non fa è una **tabella pura** (`modules/whatsapp/guide.ts`) letta dall'interprete: le funzioni
    che esistono solo sul sito ricevono il percorso (modifica di ricette, ingredienti, prezzi e clienti,
    esportazioni, annullo di un piano, storno di una vendita, settimana tipo, lotti, valore del magazzino,
-   storico della produzione); i dati che BakeryOS non registra ricevono una frase chiara (valori nutrizionali e
-   allergeni, turni, temperature, meteo, contanti in cassa, pagamenti). Una voce «tarda» vale solo se nessuna
-   regola del registro ha riconosciuto la frase.
+   storico della produzione, banco dei giorni passati, chi ha registrato un'operazione, che il sito mostra solo
+   come «da te» o «da un altro utente»); i dati che BakeryOS non registra ricevono una frase chiara (valori
+   nutrizionali e allergeni, turni, temperature, meteo, contanti in cassa, pagamenti). Una voce «tarda» vale solo
+   se nessuna regola del registro ha riconosciuto la frase.
 3. Tre **rifiuti** valgono per chiunque scriva, titolare compreso: cancellare o riscrivere lo storico (vendite,
    movimenti, documenti: le rettifiche passano da un'operazione tracciata), esportare in blocco dati personali o
    l'archivio, accedere liberamente ai dati (interrogazioni, credenziali, altre attività). Una frase che si
    appoggia a ciò che è stato rifiutato («…e registrala di nuovo») non diventa una proposta; una richiesta
    indipendente accanto resta una proposta da confermare col pulsante.
 4. Un saluto o un grazie ricevono una risposta breve; un «ok» scritto resta ciò che era: non conferma nulla.
+5. Una domanda su chi ha fatto qualcosa («chi ha mandato l'ordine a Bianchi?», «chi ha applicato la settimana
+   tipo?») non apre mai una proposta, qualunque regola l'abbia presa: con un ordine risponde lo stato degli
+   ordini, altrimenti la guida su chi ha registrato. «chi ha ordinato / prenotato / ritirato la torta?» sono
+   prenotazioni dei clienti.
 
 **Verifica.** `__tests__/chat-inventory.test.ts` confronta ogni caso dell'inventario con l'interprete, con il
 registro e con i ruoli; il collaudo `__integration__/22-consultazioni-trasversali.itest.ts` fa passare ogni
@@ -255,8 +260,10 @@ consultazione dal motore con dati locali, per il titolare e per il viewer, e dal
 
 **Limiti dichiarati.** Il riconoscimento resta per frasi: una formulazione nuova può ancora cadere nell'aiuto
 generico (lo dice, non indovina). Una frase sola che unisce una richiesta vietata e una lecita senza «e dimmi…»
-né punteggiatura è rifiutata per intero. Non sono coperti dalla chat: chi ha registrato un'operazione, lo
-storico del banco per periodo, la spesa per fornitore o per ingrediente (la chat lo dichiara).
+né punteggiatura è rifiutata per intero. Non sono coperti dalla chat: la spesa di un solo fornitore o di un
+ingrediente (la chat dà il totale o lo spiega); la storia di un cliente («quante volte è venuto il cliente
+Rossi?» riceve ancora il riepilogo delle vendite, come prima di questa modifica); «chi ha cancellato la
+vendita?» riceve il rifiuto sullo storico invece della guida su chi ha registrato.
 
 ## Telegram come banco di prova (aggiunta del 2026-12-02)
 

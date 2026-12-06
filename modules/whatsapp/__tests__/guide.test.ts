@@ -71,8 +71,36 @@ describe('nessuna voce ruba una richiesta che il registro serve già', () => {
     ['applica la settimana tipo', ['propose:production.apply_template']],
     ['se sabato piove forse facciamo 20 brioche', ['ignored:hypothesis']],
     ['quanto abbiamo incassato oggi?', ['read:sales.summary']],
+    ['cosa è rimasto al banco?', ['read:counter.remaining']],
+    ['quante brioche abbiamo buttato oggi?', ['read:counter.remaining']],
+    ['cosa abbiamo venduto ieri?', ['read:sales.summary']],
+    ['cosa ho buttato questa settimana?', ['read:inventory.movements']],
+    ['chi mi fornisce il burro?', ['read:catalog.ingredient_info']],
+    ['chi l\'ha registrato il conteggio della farina?', ['guide:site.who']],
   ])('«%s»', (text, expected) => {
     expect(sigs(text)).toEqual(expected);
+  });
+});
+
+describe('una domanda su chi ha fatto qualcosa non apre mai una proposta', () => {
+  it.each([
+    ['chi ha mandato l\'ordine a Bianchi?', ['read:orders.status']],
+    ['chi ha inviato l\'ordine?', ['read:orders.status']],
+    ['chi ha applicato la settimana tipo?', ['guide:site.who']],
+    ['chi ha confermato il piano?', ['guide:site.who']],
+    ['chi ha messo 20 brioche nel piano?', ['guide:site.who']],
+    ['chi ha ordinato la torta?', ['read:bookings.query']],
+    ['chi ha prenotato la crostata?', ['read:bookings.query']],
+    ['chi mi ha mandato la fattura?', ['read:documents.query']],
+    ['chi ha mandato la fattura?', ['read:documents.query']],
+  ])('«%s»', (text, expected) => {
+    expect(sigs(text)).toEqual(expected);
+  });
+
+  it('i comandi restano proposte; una domanda accanto non li blocca', () => {
+    expect(sigs('invia l\'ordine a Bianchi')).toEqual(['propose:orders.send']);
+    expect(sigs('applica la settimana tipo')).toEqual(['propose:production.apply_template']);
+    expect(sigs('chi ha tempo? domani 40 brioche')).toEqual(['help', 'propose:production.plan_set']);
   });
 });
 

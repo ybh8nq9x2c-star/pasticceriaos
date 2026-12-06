@@ -21,7 +21,7 @@ import {
 import { findMentions, type Ambiguity, type Mention, type Ref } from './resolve';
 import { salesPeriod } from './sales-period';
 import { addDays } from '@/modules/sales/coverage';
-import { courtesyFor, guideFor, refusalFor, type RefusalRule } from './guide';
+import { courtesyFor, guideFor, guideReply, refusalFor, type RefusalRule } from './guide';
 import {
   buildFrame, toBatches, type Built, type Catalog, type Draft, type Frame, type IngredientItem, type IngredientRef,
   type Option, type Pending, type RecipeItem, type RecipeRef, type SaidUnit, type SupplierRef,
@@ -1062,6 +1062,11 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     const who = bookingWho(clause);
     if (who) return build({ kind: 'booking_ref', customer: who, status: bookingStatus });
   }
+  // «chi ha ordinato la torta?», «chi ha prenotato la crostata?»: una domanda sulle prenotazioni dei clienti,
+  // non un ordine al fornitore né una prenotazione nuova da proporre.
+  if (/^chi (?:\w+ )?(?:ha|hanno|aveva|avevano) (?:ordinat|prenotat|ritirat)\w*/u.test(t) && clause.ingredients.length === 0 && !supplier) {
+    return read('bookings.query', { date: future?.iso ?? ctx.today });
+  }
   if (/\b(?:prenot\w*|ritir(?:[oia]|ano|are)|ordine cliente|a nome)\b/u.test(t) || (clause.recipes.length > 0 && /\b(?:signor|signora|sig|cliente)\b/u.test(t))) {
     if (clause.recipes.length === 0) return read('bookings.query', { date: future?.iso ?? ctx.today });
     return build({ kind: 'booking', customer: customerName(clause), date: future?.iso ?? null, time: timeOf(clause), items: recipeItems });
@@ -1223,6 +1228,9 @@ function merge(outcomes: Outcome[], ctx: InterpretContext): Outcome[] {
   return out;
 }
 
+/** «chi ha mandato l'ordine?», «chi ha applicato la settimana tipo?»: una domanda su chi ha fatto qualcosa. */
+const WHO_DID = /^chi (?:\w+ )?(?:ha|hanno|aveva|avevano) (?:gia )?\w+(?:at|ut|it|ert|us|tt|ss|st)[oaie]\b/u;
+
 /** Una frase che riprende ciò che la precedente chiedeva («registrala di nuovo», «al suo posto», «poi mandali a…»). */
 const LEANS_BACK = /\b(?:(?:registr|reinserisc|inserisc|sostitu|corregg|riscriv|mand|invi|spedisc|inoltr|caric|segn|scriv|aggiung|rimett|mett|rifa|ricre|cre)(?:a|i|e|al|il|el|l)?(?:l[oaie]|gli|ne|mel[oaie]|cel[oaie]|glie?l[oaie])|di nuovo|da capo|al suo posto|al posto suo|al loro posto|corrett[oaie]|giust[oaie]|poi|quindi|cosi)\b/u;
 
@@ -1255,6 +1263,14 @@ export function interpret(text: string, ctx: InterpretContext): Outcome[] {
         : o;
     });
   }
+  // Una domanda su chi ha fatto qualcosa non apre mai una proposta, qualunque regola l'abbia presa: con un
+  // ordine risponde lo stato degli ordini, altrimenti la guida su chi ha registrato (site.who).
+  outcomes = outcomes.map((o, i) => {
+    const clause = byClause[i].clause;
+    if (!(o.type === 'write' || o.type === 'ask' || o.type === 'choice') || !WHO_DID.test(clause.text)) return o;
+    if (/\b(?:ordin|riordin)\w*\b/u.test(clause.text)) return read('orders.status', { supplierId: clause.suppliers[0]?.ref.id ?? null });
+    return explain(guideReply('site.who') ?? '');
+  });
   // Un grazie accanto a una richiesta: si risponde alla richiesta.
   if (outcomes.length > 1) outcomes = outcomes.filter((o) => !(o.type === 'unknown' && o.courtesy));
   return merge(outcomes, ctx);

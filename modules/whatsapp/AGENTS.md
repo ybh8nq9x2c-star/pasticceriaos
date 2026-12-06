@@ -381,6 +381,12 @@ motore con dati locali (titolare e viewer) e dalla route Telegram. **Il campione
 - **Filo**: oltre a copertura, giacenza e costi, la domanda successiva vale per `recipes.view`,
   `costs.recipe_margin`, `catalog.ingredient_info` e `inventory.movements` (stesso periodo e tipo, altro
   ingrediente). «e chi me lo fornisce?» senza un ingrediente da riprendere chiede quale, in testo.
+- **Domande su «chi»**: «chi ha ordinato / prenotato / ritirato la torta?» sono prenotazioni (`bookings.query`),
+  mai un ordine al fornitore o una prenotazione nuova; «chi ha scaricato il burro?» riceve la guida `site.who`
+  (BakeryOS registra l'autore, ma il sito lo mostra solo come «da te» o «da un altro utente»). In `interpret()`
+  `WHO_DID` fa da rete: una domanda «chi ha + participio» che una regola trasformerebbe in proposta diventa lo
+  stato degli ordini (se parla di un ordine) o la guida `site.who`. Il banco dei giorni passati è
+  `site.counter_history`: sta nel piano completato di quel giorno.
 - **Cortesia**: «grazie», «buongiorno» ricevono una risposta breve; accanto a una richiesta si tace.
 
 Per aggiungere una domanda all'inventario: un caso con `said`, i ruoli del sito, lo stato, le firme attese e
@@ -556,9 +562,10 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
   di adesso, e non può verificare se la prima scrittura era arrivata; una lettura già memorizzata resta
   consegnabile a chi è stato declassato a sola lettura (tutte le letture sono dei tre ruoli).
 - L'interprete è a regole: ciò che non riconosce resta senza effetto e lo dice.
-- **Inventario chat ↔ sito**: restano fuori dalla chat chi ha registrato un'operazione, lo storico del banco per
-  periodo, la spesa per fornitore o per ingrediente (dichiarato in risposta). Una frase sola con una parte
-  vietata e una lecita, senza punteggiatura né «e dimmi…», è rifiutata per intero.
+- **Inventario chat ↔ sito**: restano fuori dalla chat la spesa di un solo fornitore o di un ingrediente
+  (dichiarato in risposta) e la storia di un cliente («quante volte è venuto il cliente Rossi?» riceve ancora il
+  riepilogo delle vendite). «chi ha cancellato la vendita?» riceve il rifiuto sullo storico. Una frase sola con
+  una parte vietata e una lecita, senza punteggiatura né «e dimmi…», è rifiutata per intero.
 - **Nessun prodotto saltato in silenzio** (`interpret.ts`, `strangers`): un prodotto nominato e assente dal catalogo viene
   dichiarato accanto alla proposta; un nome a catalogo usato solo come caratteristica («cioccolato AL latte») non
   sostituisce il prodotto detto. Più prodotti con «sono arrivati» = un arrivo per ciascuno. Chi aggiunge un ramo

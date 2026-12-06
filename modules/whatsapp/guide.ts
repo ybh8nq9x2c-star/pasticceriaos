@@ -129,6 +129,21 @@ export const GUIDE: GuideEntry[] = [
     examples: ['quante brioche abbiamo prodotto la settimana scorsa?', 'cosa abbiamo sfornato ieri?'],
   },
   {
+    // Il banco dei giorni passati (prodotto, venduto, scartato, rimasto) sta nel piano completato di quel giorno.
+    // In chat il banco è solo quello di oggi; le vendite di un periodo restano a sales.summary (niente «vendut»).
+    id: 'site.counter_history', kind: 'site', when: 'early',
+    test: /^(?=.*\b(?:quant[oaie]|cosa|quali|che)\b)(?=.*\b(?:banco|vetrina)\b)(?=.*\b(?:buttat|scartat|avanzat|rimast|invendut)\w*)(?=.*\b(?:ieri|settiman\w*|mes[ei]|giorni|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|scors\w*|passat\w*|anno)\b)/u,
+    reply: 'Il banco dei giorni passati (prodotto, venduto, scartato e rimasto) si consulta dal sito, in Produzione: apri il piano completato di quel giorno, alla voce «rimanenze del giorno». Da qui ti do il banco di oggi («cosa è rimasto al banco?») e gli scarti degli ingredienti registrati in magazzino («cosa ho buttato questa settimana?»).',
+    examples: ['cosa ho buttato al banco questa settimana?', 'quante brioche sono rimaste al banco ieri?'],
+  },
+  {
+    // BakeryOS registra l'autore, ma lo mostra solo come «da te» / «da un altro utente» nei passaggi del sito.
+    id: 'site.who', kind: 'site', when: 'early',
+    test: /^chi (?:l |lo |la |li |le |ne )?(?:ha|hanno|aveva|avevano) (?:registrat|scaricat|caricat|contat|segnat|inserit|confermat|annullat|modificat|buttat|ricevut|chius|apert)\w*/u,
+    reply: 'Da qui non ti dico chi ha registrato un\'operazione. Sul sito, nei ricevimenti e nei piani di produzione completati, vedi se l\'hai registrata tu o un altro utente della pasticceria; il nome non compare. Da qui ti dico che cosa è stato registrato: «a che punto sono gli ordini?», «cosa ho buttato questa settimana?».',
+    examples: ['chi ha scaricato il burro?', 'chi ha registrato il conteggio della farina?'],
+  },
+  {
     id: 'site.template', kind: 'site', when: 'late',
     test: /\b(?:settimana tipo|modello ricorrente)\b/u,
     reply: 'La settimana tipo si vede e si modifica dal sito: Produzione → Settimana tipo. Da qui posso applicarla così com\'è («applica la settimana tipo»).',
@@ -193,6 +208,9 @@ export const GUIDE: GuideEntry[] = [
     examples: ['quanto devo pagare a Molino?', 'ho pagato la fattura di Molino?', 'ci sono bonifici da fare?'],
   },
 ];
+
+/** La risposta di una voce, per chi la usa fuori dal riconoscimento (l'interprete, sulle domande «chi ha…»). */
+export const guideReply = (id: string): string | null => GUIDE.find((g) => g.id === id)?.reply ?? null;
 
 export function guideFor(text: string, when: 'early' | 'late', hasQuantity = false): GuideEntry | null {
   return GUIDE.find((g) => g.when === when && g.test.test(text) && !(g.unless && g.unless.test(text)) && !(g.notWithQuantity && hasQuantity)) ?? null;
