@@ -446,6 +446,9 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     // Sul sito: il prodotto nuovo con 40 kg; «Farina 00» non ha ricevuto nulla da questo documento.
     await page.reload();
     await expect(croissant(page)).toContainText(/40\s*kg/);
+    // toContainText vale anche per il segmento ancora nascosto (<div hidden> in streaming dietro lo
+    // scheletro di (main)/loading.tsx): innerText si legge solo a contenuto mostrato.
+    await expect(farina00(page).first()).toBeVisible();
     expect((await farina00(page).first().innerText()).replace(/\s+/g, ' ')).toBe(farinaBefore);
     await snap(page, 'T9-magazzino-prodotto-nuovo-40kg');
 
