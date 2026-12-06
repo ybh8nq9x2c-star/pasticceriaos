@@ -20,6 +20,8 @@ import {
 } from './language';
 import { findMentions, type Ambiguity, type Mention, type Ref } from './resolve';
 import { salesPeriod } from './sales-period';
+import { addDays } from '@/modules/sales/coverage';
+import { courtesyFor, guideFor, refusalFor, type RefusalRule } from './guide';
 import {
   buildFrame, toBatches, type Built, type Catalog, type Draft, type Frame, type IngredientItem, type IngredientRef,
   type Option, type Pending, type RecipeItem, type RecipeRef, type SaidUnit, type SupplierRef,
@@ -29,13 +31,14 @@ export type Outcome =
   | { type: 'read'; draft: Draft }
   | Built
   | { type: 'choice'; question: string; options: { label: string; frame: Frame }[]; notes: string[] }
-  | { type: 'forbidden'; rule: 'suppliers' | 'settings'; said: string }
+  | { type: 'forbidden'; rule: 'suppliers' | 'settings' | RefusalRule; said: string }
   | { type: 'ignored'; reason: 'hypothesis' | 'history' | 'reminder' | 'negated' | 'statement' | 'dependent'; said: string }
   /**
    * `explained`: `said` è già una frase completa per il titolare (cosa non torna e perché), non un frammento da citare.
    * `topic`: la consultazione a cui manca un dato («quale ricetta?»): la risposta breve che segue la completa.
+   * `courtesy`: risposta a un saluto o a un grazie: si tace se nello stesso messaggio c'è altro da dire.
    */
-  | { type: 'unknown'; said: string; explained?: true; topic?: Draft };
+  | { type: 'unknown'; said: string; explained?: true; topic?: Draft; courtesy?: true };
 
 /**
  * L'ultima CONSULTAZIONE della stessa chat, se recente (la carica e la convalida il motore: stessa persona,
@@ -359,7 +362,7 @@ function producedItems(clause: Clause, rec: { pairs: Paired<RecipeRef>[]; loose:
 }
 
 // ── Rifiuti: impostazioni e fornitori ────────────────────────────────────────
-const CHANGE = String.raw`(?:crea\w*|aggiung\w*|inserisc\w*|registr\w*|nuov[oaie]|mett\w*|modific\w*|cambi\w*|aggiorn\w*|elimin\w*|cancell\w*|disattiv\w*|attiv\w*|rinomin\w*|impost\w*|alz\w*|abbass\w*|port\w*|togli\w*|rimuov\w*|invit\w*|collega\w*|scollega\w*|gener\w*|ruot\w*|resett\w*|salv\w*|dai|dare)`;
+const CHANGE = String.raw`(?:crea\w*|aggiung\w*|inserisc\w*|registr\w*|nuov[oaie]|mett\w*|modific\w*|cambi\w*|aggiorn\w*|elimin\w*|cancell\w*|disattiv\w*|attiv\w*|rinomin\w*|impost\w*|alz\w*|abbass\w*|port\w*|togli\w*|rimuov\w*|invit\w*|collega\w*|scollega\w*|gener\w*|ruot\w*|resett\w*|salv\w*|configur\w*|dai|dare)`;
 const SUPPLIER_WRITE = new RegExp(String.raw`\b${CHANGE}\b.*\bfornitor[ei]\b|\bfornitor[ei]\b.*\b${CHANGE}\b`, 'u');
 const SETTINGS_TOPIC = String.raw`(?:impostazion\w*|soglia|soglie|scorta minima|scorte minime|minimo|ruol[oi]|permess[oi]|utent[ei]|collaborator\w*|password|credenzial\w*|pos|cassa fiscale|registratore|notifich\w*|integrazion\w*|webhook|partita iva|ragione sociale|profilo fiscale|chiav[ei]|listino|listini|whatsapp|settimana tipo|modello ricorrente|nome della pasticceria|dati dell organizzazione)`;
 const SETTINGS_WRITE = new RegExp(String.raw`\b${CHANGE}\b.*\b${SETTINGS_TOPIC}\b|\b${SETTINGS_TOPIC}\b.*\b${CHANGE}\b`, 'u');
@@ -372,6 +375,9 @@ function forbidden(clause: Clause): Outcome | null {
     if (/\bsettimana tipo\b/u.test(t) && /\bapplic\w*\b/u.test(t) && !/\b(?:modific|cambi|salv|aggiorn|aggiung|togli)\w*\b/u.test(t)) return null;
     return { type: 'forbidden', rule: 'settings', said: clause.said };
   }
+  // Storico, esportazioni in blocco di dati personali, accesso libero ai dati: rifiutati per chiunque (guide.ts).
+  const refused = refusalFor(t);
+  if (refused) return { type: 'forbidden', rule: refused, said: clause.said };
   return null;
 }
 
@@ -431,12 +437,52 @@ function asksCoverage(clause: Clause): 'all' | 'recipes' | 'which' | 'plan' | nu
   return null;
 }
 
+// ── Consultazioni trasversali (handlers/lookup.ts) ───────────────────────────
+// Ricette, fornitore e prezzo di un ingrediente, movimenti del periodo, margini. Tutte letture.
+const USED = /\b(?:usat[oaie]|consumat[oaie]|utilizzat[oaie]|impiegat[oaie]|consum[oi])\b/u;
+const WASTED = /\b(?:buttat[oaie]|scartat[oaie]|sprecat[oaie]|scart[oi]|sprec[oh]i?)\b/u;
+const MOVES = /\b(?:moviment[oi]|storico)\b/u;
+const WHAT = /\b(?:quant[oaie]|cosa|che cosa|quali|qual e|elenco|lista|ultim[ie]|totale)\b/u;
+const SHOW = /\b(?:mostra\w*|fammi vedere|dimmi|vedere|dammi)\b/u;
+const WENT = /\bcom e andat\w*\b/u;
+/** «com'è andata la settimana?»: le vendite del periodo. La produzione e gli ordini non hanno un riepilogo per periodo. */
+const asksWent = (clause: Clause) => WENT.test(clause.text) && !/\b(?:produzione|piano|consegn\w*|ordin\w*)\b/u.test(clause.text);
+/** Una domanda sui movimenti registrati. Con una quantità accanto a un verbo al presente è una registrazione, non una domanda. */
+function asksMovements(clause: Clause): 'usage' | 'waste' | 'all' | null {
+  const t = clause.text;
+  if (clause.recipes.length + clause.recipeDoubts.length > 0) return null;
+  if (/\b(?:esport\w*|csv|excel|stampa\w*|elimin\w*|cancell\w*|lott[oi])\b/u.test(t)) return null;
+  const asking = clause.question || WHAT.test(t);
+  if (asking && USED.test(t)) return 'usage';
+  if (asking && WASTED.test(t)) return 'waste';
+  if (MOVES.test(t) && (asking || SHOW.test(t) || MOVES_ASKED.test(t)) && (clause.ingredients.length > 0 || /\b(?:magazzino|moviment[oi])\b/u.test(t))) return 'all';
+  return null;
+}
+
+const RECIPE_CARD = /\b(?:cosa c e (?:dentro|in|nel|nello|nella|nei|nelle|negli|nell)|cosa ci va|cosa contien\w*|(?:che|quali) ingredienti (?:ha|hanno|ci sono|ci vanno|usa|usiamo|contien\w*)|ingredienti (?:di|del|dello|della|dei|degli|delle|dell|per)|ricetta (?:di|del|dello|della|dei|degli|delle|dell|per)|com e fatt[oaie]|come sono fatt[ie]|composizione|dosi (?:di|del|dello|della|dei|degli|delle|dell|per)|quante porzioni|quanti pezzi (?:fa|escono|vengono|da)|scheda (?:di|del|dello|della|dei|degli|delle|dell))\b/u;
+const RECIPE_LIST = /\b(?:che|quali|quante|elenco|lista|tutte le) (?:delle |le )?ricette\b/u;
+const MARGIN = /\b(?:margin\w*|guadagn\w*|ricaric\w*|quanto (?:mi |ci )?rend\w*|a quanto (?:la |lo |le |li |il |i |l )?vend\w*|prezzo di vendita|prezzi di vendita|piu redditizi\w*|rend\w+ di piu)\b/u;
+const COST_RANK = /\b(?:ricett\w*|prodott\w*|dolci)\b.*\b(?:cost\w+ di piu|piu car[ei]|piu costos[ei])\b|\b(?:piu car[ei]|piu costos[ei]|cost\w+ di piu)\b.*\b(?:ricett\w*|prodott\w*|dolci)\b/u;
+const SUPPLIED_BY = /\b(?:fornitor[ei]|fornisc\w*|da chi|chi (?:me |ce |mi |ci )?(?:lo |la |li |le |l )?(?:porta|vende|fornisce|consegna)|dove (?:lo |la |li |le )?(?:compr\w*|prend\w*|acquist\w*))\b/u;
+const PRICE_OF = /\b(?:prezzo|prezzi|quanto (?:lo |la |li |le )?(?:pago|paghiamo|pagavo)|quanto cost\w+|quanto vien\w+|quanto vengon\w+|a quanto)\b/u;
+const NOT_INFO = /\b(?:ordin\w*|riordin\w*|prepar\w*|arrivat\w*|consegnat\w*|ricevut\w*|scaricat\w*|contat\w*|butt\w*|scart\w*)\b/u;
+/** Un prezzo da applicare o cambiare è un'altra richiesta (fattura in archivio, oppure il sito). */
+const PRICE_CHANGE = /\b(?:fattur\w*|document\w*|ddt|boll[ae]|applic\w*|aggiorn\w*|cambi\w*|modific\w*|impost\w*|mett\w*|alz\w*|abbass\w*)\b/u;
+/** «chi me lo fornisce?», «la compro da…»: il pronome riprende l'ingrediente della domanda prima. */
+const CLITIC = /\b(?:me|ce|mi|ci|te|ve) (?:lo|la|li|le)\b|\b(?:lo|la|li|le|l) (?:fornisce|forniscono|porta|portano|vende|vendono|consegna|consegnano|compro|compriamo|prendo|prendiamo|pago|paghiamo|paghi)\b/u;
+const MOVES_ASKED = /^(?:i |gli )?(?:ultim[ie] )?(?:moviment[oi]|storico)\b/u;
+const MUST_MAKE = /\b(?:devo|dobbiamo|c e da|ci sono da|bisogna|tocca|resta da|restano da) (?:ancora )?(?:produrre|fare|preparare|sfornare|infornare)\b/u;
+const RAN_OUT = /\b(?:finit[oaie]|esaurit[oaie]|terminat[oaie]|finend\w*|in esaurimento|a zero)\b/u;
+const STORE_STATE = /\b(?:com e mess[oa]|come sta|come siamo messi (?:con|a)|situazione (?:del|di|delle)) (?:il |con il |a |le )?(?:magazzino|scorte)\b/u;
+
 // ── Frasi che non sono operazioni ────────────────────────────────────────────
 function notAnOperation(clause: Clause): Outcome | null {
   const t = clause.text;
   // «che ricette potrei fare?», «non so se mi bastano gli ingredienti per la crostata»: sono domande sul
   // magazzino di adesso, non ipotesi né negazioni di un comando. Il passato resta un racconto.
   if (asksCoverage(clause) && !clause.dates.some((d) => d.past)) return null;
+  // «quanta farina ho usato ieri?», «com'è andata la settimana scorsa?»: il passato qui è il periodo della domanda.
+  if (asksMovements(clause) || asksWent(clause)) return null;
   if (/^se\b/u.test(t) || /\b(?:forse|magari|potremmo|potrei|pensavo|penserei|chissa|eventualmente|nel caso|dovessimo|sto pensando|stavo pensando)\b/u.test(t)) {
     return { type: 'ignored', reason: 'hypothesis', said: clause.said };
   }
@@ -444,10 +490,16 @@ function notAnOperation(clause: Clause): Outcome | null {
     return { type: 'ignored', reason: 'reminder', said: clause.said };
   }
   // Il passato è un racconto, tranne quando si chiede delle vendite: «quanto abbiamo venduto ieri?» è una lettura.
-  if (clause.dates.some((d) => d.past) && !asksSales(clause) && !asksInsight(clause)) return { type: 'ignored', reason: 'history', said: clause.said };
+  if (clause.dates.some((d) => d.past) && !asksSales(clause) && !asksInsight(clause)) {
+    // «chi era di turno ieri?», «cosa abbiamo sfornato ieri?»: una DOMANDA sul passato riceve la guida (dove sul sito, o che il dato non c'è).
+    if (clause.question && guideFor(t, 'early')) return null;
+    return { type: 'ignored', reason: 'history', said: clause.said };
+  }
   if (/\bnon\b/u.test(t) && !clause.question) return { type: 'ignored', reason: 'negated', said: clause.said };
   // «ho già ordinato», «ho inviato l'ordine»: è un racconto, non un comando.
-  if (/\b(?:ho|abbiamo|avevo|avevamo|ha|hanno)\s+(?:gia\s+)?(?:ordinato|inviato|mandato|spedito|archiviato|pagato)\b/u.test(t)) {
+  // «cosa ho ordinato a Molino?» è una domanda, non un racconto.
+  // «prenota 2 crostate a nome Rossi, ha già pagato»: il pagamento è un dettaglio della prenotazione, che resta da fare.
+  if (!clause.question && !/\b(?:prenot\w*|a nome)\b/u.test(t) && /\b(?:ho|abbiamo|avevo|avevamo|ha|hanno)\s+(?:gia\s+)?(?:ordinato|inviato|mandato|spedito|archiviato|pagato)\b/u.test(t)) {
     return { type: 'ignored', reason: 'statement', said: clause.said };
   }
   return null;
@@ -537,12 +589,12 @@ const COVERAGE = 'production.coverage';
 const askFor = (said: string, topic: Draft): Outcome => ({ type: 'unknown', explained: true, said, topic });
 
 /** «quale ricetta intendi?» per una consultazione: testo, non pulsanti — una lettura non apre proposte. */
-function whichRecipe(doubts: Ambiguity<RecipeRef>[]): Outcome {
+function whichRecipe(doubts: Ambiguity<RecipeRef>[], actionId: string = COVERAGE): Outcome {
   const [first] = doubts;
   const names = first.candidates.slice(0, 4).map((c) => `«${c.name}»`);
   return askFor(
     `«${first.said}»: quale ricetta intendi? Trovo ${names.join(', ')}${first.candidates.length > 4 ? ' e altre' : ''}. Riscrivimi il nome completo.`,
-    { actionId: COVERAGE, payload: {} },
+    { actionId, payload: {} },
   );
 }
 
@@ -590,6 +642,8 @@ function noReference(clause: Clause): Outcome {
 const FOLLOW_LEAD = /^(?:e|ed|invece|allora|anche|per|mentre)\b/u;
 const FOLLOW_GLUE = /^(?:e|ed|invece|allora|anche|mentre|per|di|del|dello|della|dei|degli|delle|d|il|lo|la|i|gli|le|l|un|una|uno|con|ne|fare|farne|quella|quello|quelle|quelli)$/u;
 const DATE_FOLLOW = new Set(['production.plan_view', 'production.requirements', 'bookings.query']);
+const RECIPE_FOLLOW = new Set(['costs.recipe_change', 'costs.recipe_margin', 'recipes.view']);
+const INGREDIENT_FOLLOW = new Set(['inventory.stock', 'catalog.ingredient_info', 'inventory.movements']);
 
 /** Solo nomi a catalogo, quantità, date e parole di raccordo: una domanda che da sola non dice che cosa vuole. */
 function elliptical(clause: Clause): boolean {
@@ -606,10 +660,26 @@ function previousRecipe(ctx: InterpretContext): RecipeRef | null {
   if (!prev) return null;
   const payload = prev.payload as { items?: { recipeId?: unknown }[]; recipeId?: unknown; recipeIds?: unknown[] };
   const ids = prev.actionId === COVERAGE ? (payload.items ?? []).map((i) => i.recipeId)
-    : prev.actionId === 'costs.recipe_change' ? [payload.recipeId]
+    : RECIPE_FOLLOW.has(prev.actionId) ? [payload.recipeId]
       : prev.actionId === 'sales.top_products' ? (payload.recipeIds ?? []) : [];
   if (ids.length !== 1) return null;
   return ctx.catalog.recipes.find((r) => r.id === ids[0]) ?? null;
+}
+
+/** Gli ingredienti dell'ultima consultazione che sono ancora nel catalogo di adesso («e chi me lo fornisce?»). */
+function previousIngredients(ctx: InterpretContext): string[] {
+  const prev = ctx.previous;
+  if (!prev || !INGREDIENT_FOLLOW.has(prev.actionId)) return [];
+  const ids = (prev.payload as { ingredientProductIds?: unknown }).ingredientProductIds;
+  if (!Array.isArray(ids)) return [];
+  return ids.filter((id): id is string => typeof id === 'string' && ctx.catalog.ingredients.some((i) => i.id === id)).slice(0, 5);
+}
+
+/** Periodo detto nella frase; se non è detto, gli ultimi 7 giorni (e l'etichetta lo dichiara). */
+function movementsPeriod(t: string, today: string): { from: string; to: string; label: string } {
+  const said = salesPeriod(t, today);
+  if (said.label !== 'oggi' || /\b(?:oggi|stamattina|stamani|stasera|stanotte)\b/u.test(t)) return said;
+  return { from: addDays(today, -6), to: today, label: 'ultimi 7 giorni' };
 }
 
 /** Completa una domanda ellittica con l'ultima consultazione. null = non è una domanda di questo tipo. */
@@ -631,14 +701,128 @@ function followUp(clause: Clause, ctx: InterpretContext, rec: { pairs: Paired<Re
     }
     return null;
   }
-  if (prev.actionId === 'inventory.stock' && clause.ingredients.length > 0 && recipes === 0 && clause.quantities.length === 0) {
-    return [read('inventory.stock', { ingredientProductIds: [...new Set(clause.ingredients.map((m) => m.ref.id))].slice(0, 8) })];
+  if (INGREDIENT_FOLLOW.has(prev.actionId) && clause.ingredients.length > 0 && recipes === 0 && clause.quantities.length === 0) {
+    const ids = [...new Set(clause.ingredients.map((m) => m.ref.id))];
+    if (prev.actionId === 'inventory.stock') return [read('inventory.stock', { ingredientProductIds: ids.slice(0, 8) })];
+    if (prev.actionId === 'catalog.ingredient_info') return [read('catalog.ingredient_info', { ingredientProductIds: ids.slice(0, 5) })];
+    // Stesso periodo e stesso tipo di movimento di prima, per un altro ingrediente. Il registro li ricontrolla.
+    const { from, to, label, kind } = prev.payload as Record<string, unknown>;
+    return [read('inventory.movements', { from, to, label, kind, ingredientProductIds: ids.slice(0, 5) })];
   }
-  if (prev.actionId === 'costs.recipe_change' && clause.recipes.length === 1 && ingredients === 0 && clause.quantities.length === 0) {
-    return [read('costs.recipe_change', { recipeId: clause.recipes[0].ref.id })];
+  if (RECIPE_FOLLOW.has(prev.actionId) && clause.recipes.length === 1 && ingredients === 0 && clause.quantities.length === 0) {
+    return [read(prev.actionId, { recipeId: clause.recipes[0].ref.id })];
+  }
+  if (RECIPE_FOLLOW.has(prev.actionId) && clause.recipes.length === 0 && clause.recipeDoubts.length > 0 && ingredients === 0) {
+    return [whichRecipe(clause.recipeDoubts, prev.actionId)];
   }
   if (DATE_FOLLOW.has(prev.actionId) && future && recipes + ingredients + clause.quantities.length === 0) {
     return [read(prev.actionId, { date: future.iso })];
+  }
+  return null;
+}
+
+/**
+ * Consultazioni trasversali e richieste che il registro serviva già ma che l'interprete non raggiungeva.
+ * Solo letture o spiegazioni: da qui non nasce mai una proposta. null = la frase non è una di queste.
+ */
+function consult(clause: Clause, ctx: InterpretContext, future: DateMention | null, supplier: SupplierRef | null): Outcome | Outcome[] | null {
+  const t = clause.text;
+  const recipes = clause.recipes.length;
+  const doubts = clause.recipeDoubts.length;
+  const ingredients = clause.ingredients.length + clause.ingredientDoubts.length;
+  const lead = FOLLOW_LEAD.test(t);
+  const date = future?.iso ?? ctx.today;
+  const named = [...new Set(clause.ingredients.map((m) => m.ref.id))].slice(0, 5);
+
+  // «quanta farina ho usato questa settimana?», «cosa ho buttato?», «ultimi movimenti del burro»
+  const moves = asksMovements(clause);
+  if (moves) {
+    const ids = named.length > 0 ? named : (lead || /\bne\b/u.test(t)) ? previousIngredients(ctx) : [];
+    return read('inventory.movements', { ...movementsPeriod(t, ctx.today), kind: moves, ...(ids.length > 0 ? { ingredientProductIds: ids } : {}) });
+  }
+
+  // «che margine ho sulla brioche?», «a quanto vendo la crostata?», «quali ricette costano di più?»
+  if ((MARGIN.test(t) || COST_RANK.test(t)) && ingredients === 0) {
+    if (recipes > 0) return read('costs.recipe_margin', { recipeId: clause.recipes[0].ref.id });
+    // «quanto abbiamo guadagnato oggi?»: l'utile non è registrato; c'è il valore delle vendite, e lo si dice.
+    if (doubts === 0 && /\bguadagn\w*\b/u.test(t) && !/\b(?:ricett\w*|prodott\w*|dolci|porzion\w*|pezz[oi])\b/u.test(t)) {
+      return [
+        read('sales.summary', { ...salesPeriod(t, ctx.today) }),
+        explain('Questo è il valore delle vendite registrate, non il guadagno: BakeryOS non calcola l\'utile complessivo (non conosce lavoro, affitto, energia). Il margine sugli ingredienti di una ricetta lo vedi con «che margine ho sulla crostata?».'),
+      ];
+    }
+    if (doubts > 0) return whichRecipe(clause.recipeDoubts, 'costs.recipe_margin');
+    const before = lead || /\bquest[aoe]\b/u.test(t) ? previousRecipe(ctx) : null;
+    return read('costs.recipe_margin', before ? { recipeId: before.id } : {});
+  }
+  // «e quanto costa?» subito dopo una consultazione su UNA ricetta
+  if (COST_WORDS.test(t) && recipes + doubts + ingredients === 0 && lead) {
+    const before = previousRecipe(ctx);
+    if (before) return read('costs.recipe_change', { recipeId: before.id });
+  }
+
+  // «cosa c'è nella crostata?», «quante porzioni fa una crostata?», «quanto burro va nella crostata?»
+  const inside = /\b(?:c e|ci va|ci vanno|va|vanno|contiene|ci vuole|ci vogliono) (?:dentro |in |nel |nello |nella |nei |nelle |negli |nell )/u.test(t);
+  const card = RECIPE_CARD.test(t) || (clause.ingredients.length > 0 && recipes === 1 && inside);
+  if (card && !SALES_WORDS.test(t) && !NOT_INFO.test(t) && !/\b(?:piano|banco|rimast\w*|sfornat\w*|prenot\w*|magazzino)\b/u.test(t)) {
+    if (recipes > 0) return read('recipes.view', { recipeId: clause.recipes[0].ref.id });
+    if (doubts > 0) return whichRecipe(clause.recipeDoubts, 'recipes.view');
+    const before = ingredients === 0 && (lead || /\b(?:dentro|quest[aoe])\b/u.test(t)) ? previousRecipe(ctx) : null;
+    if (before) return read('recipes.view', { recipeId: before.id });
+  }
+  // «che ricette abbiamo?», «elenco delle ricette»
+  if (RECIPE_LIST.test(t) && recipes + doubts + ingredients === 0 && !COST_WORDS.test(t) && !SALES_WORDS.test(t) && !NOT_INFO.test(t) && !/\b(?:piano|banco)\b/u.test(t)) {
+    return read('recipes.view', {});
+  }
+
+  // «chi mi fornisce il burro?», «quanto pago la farina?», «e chi me la porta?»
+  if (recipes + doubts === 0 && !NOT_INFO.test(t) && !(PRICE_OF.test(t) && PRICE_CHANGE.test(t)) && (SUPPLIED_BY.test(t) || PRICE_OF.test(t)) &&
+      (clause.question || /\b(?:chi|dove|qual e|quale|quanto|dimmi|prezzo)\b/u.test(t))) {
+    const ids = named.length > 0 ? named
+      : clause.ingredientDoubts.length > 0 ? clause.ingredientDoubts[0].candidates.slice(0, 5).map((c) => c.id)
+        : (lead || CLITIC.test(t)) && clause.suppliers.length === 0 ? previousIngredients(ctx) : [];
+    if (ids.length > 0) return read('catalog.ingredient_info', { ingredientProductIds: ids });
+    // «e chi me lo fornisce?» senza una domanda prima su un ingrediente: si chiede quale, in testo.
+    if (clause.suppliers.length === 0 && ingredients === 0 && (lead || CLITIC.test(t))) {
+      return askFor('Di quale ingrediente? Scrivimi ad esempio «chi mi fornisce il burro?» o «quanto pago la farina?».', { actionId: 'catalog.ingredient_info', payload: {} });
+    }
+  }
+  // «ho usato 2 kg di burro»: il consumo non si dichiara a parte, né è un conteggio o un arrivo.
+  if (USED.test(t) && !clause.question && clause.ingredients.length > 0 && clause.quantities.length > 0 && recipes + doubts === 0) {
+    return explain('Il consumo di un ingrediente non si registra a parte: lo scala la produzione («ho sfornato 24 brioche»). Se la giacenza non torna, registra quanto ne hai adesso con un conteggio («ho contato 8 kg di burro»); se l\'hai buttato, «ho buttato 2 kg di burro».');
+  }
+  // «quanto spendo di burro al mese?»: la spesa è per mese, non per ingrediente.
+  if (SPEND_WORDS.test(t) && clause.ingredients.length > 0 && recipes === 0 && (clause.question || /\bquant[oaie]\b/u.test(t))) {
+    return explain('Non ho la spesa divisa per ingrediente: in chat c\'è la spesa per acquisti mese per mese («quanto abbiamo speso questo mese?»). Di un ingrediente posso dirti il prezzo registrato («quanto pago il burro?») e i consumi («quanto burro ho usato questo mese?»).');
+  }
+  // «quanto ho speso da Molino?»: si risponde col totale, dicendo che non è diviso per fornitore.
+  if (supplier && SPEND_WORDS.test(t) && recipes + ingredients === 0 && (clause.question || /\bquant[oaie]\b/u.test(t))) {
+    const months = /\banno\b/u.test(t) ? 12 : /\btrimestre\b/u.test(t) ? 3 : /\b(?:mese scorso|scorso mese)\b/u.test(t) ? 2 : /\bquesto mese\b|\bdel mese\b/u.test(t) ? 1 : 3;
+    return [read('purchases.spend', { months }), explain(`Il totale riguarda tutti i fornitori: in chat non ho la spesa del solo ${supplier.name}. La trovi sul sito, in Analytics.`)];
+  }
+
+  // «cosa devo produrre oggi?», «quante brioche devo fare domani?»: è il piano del giorno.
+  if (MUST_MAKE.test(t) && clause.quantities.length === 0 && (clause.question || /\b(?:cosa|quant[oaie]|quali)\b/u.test(t))) return read('production.plan_view', { date });
+  // «il piano di domani è coperto dal magazzino?», «cosa devo ordinare per il piano di domani?»: è il fabbisogno.
+  if (/\bpiano\b/u.test(t) && recipes + doubts === 0 && clause.quantities.length === 0 &&
+      /\b(?:copert\w*|copr\w*|ordinare|comprare|riordinare|manc\w+|bast\w+|ce la facci\w*|serv\w+|occorr\w+)\b/u.test(t)) {
+    return read('production.requirements', { date });
+  }
+  // «quali ingredienti sono finiti?», «com'è messo il magazzino?»: le scorte sotto soglia.
+  if (ingredients === 0 && recipes + doubts === 0 && clause.quantities.length === 0 &&
+      ((RAN_OUT.test(t) && /\b(?:ingredient\w*|scort\w*|materie prime|cosa|magazzino)\b/u.test(t) && !/\b(?:piano|produzione|ordin\w*|banco|fare|turno)\b/u.test(t)) || STORE_STATE.test(t))) {
+    return read('inventory.low_stock');
+  }
+  // «cosa abbiamo sfornato oggi?», «quante brioche abbiamo buttato oggi?»: prodotto, venduto e scartato di oggi.
+  if (clause.quantities.length === 0 && (clause.question || /\b(?:cosa|quant[oaie]|quali)\b/u.test(t)) && !clause.dates.some((d) => d.past) && !(future && future.iso !== ctx.today) &&
+      salesPeriod(t, ctx.today).label === 'oggi') {
+    if (/\b(?:sfornat\w*|(?:abbiamo|ho|hanno) (?:gia )?(?:prodotto|fatto|cotto))\b/u.test(t) && /\b(?:cosa|quant[oaie]|quali)\b/u.test(t) && !CAN_MAKE.test(t) && !SALES_WORDS.test(t)) return read('counter.remaining');
+    if (recipes > 0 && WASTED.test(t)) return read('counter.remaining');
+  }
+  // «com'è andata la settimana?»: le vendite del periodo detto (oggi resta il riepilogo del giorno).
+  if (asksWent(clause)) {
+    const period = salesPeriod(t, ctx.today);
+    if (period.label !== 'oggi') return read('sales.summary', { ...period });
   }
   return null;
 }
@@ -693,6 +877,10 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     }
   };
 
+  // Un saluto o un grazie: una risposta di cortesia, non l'aiuto generico.
+  const polite = courtesyFor(t);
+  if (polite) return { type: 'unknown', explained: true, courtesy: true, said: polite };
+
   // ── Domanda ellittica dopo una consultazione: «e per la crostata?», «e per 3 infornate?» ──
   const followed = followUp(clause, ctx, rec);
   if (followed) return followed;
@@ -709,6 +897,16 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     return askFor('Per quale ricetta? Scrivimi ad esempio «mi bastano gli ingredienti per la crostata?», oppure «che ricette posso fare?» per vederle tutte.', { actionId: COVERAGE, payload: {} });
   }
 
+  // ── Solo dal sito / dato non registrato (guide.ts): si dice dove, o che il dato non c'è ──
+  const pointer = guideFor(t, 'early', clause.quantities.length > 0 && clause.recipes.length + clause.ingredients.length > 0);
+  if (pointer) return explain(pointer.reply);
+  // «come si fa un ordine?»: chiede come si usa il canale, non lo stato degli ordini.
+  if (/^come (?:si fa|si fanno|faccio|facciamo|funziona|si usa|si registra)\b/u.test(t)) return { type: 'unknown', said: clause.said };
+
+  // ── Consultazioni trasversali: ricette, fornitore e prezzo, movimenti, margini ──
+  const looked = consult(clause, ctx, future, supplier);
+  if (looked) return looked;
+
   // ── R5: letture su coda, costi e spesa (mai una scrittura) ────────────────
   // «cosa c'è da decidere?», «cosa devo sistemare?», «eccezioni aperte»
   if (/\b(?:da (?:decidere|sistemare|risolvere|confermare)|(?:devo|dobbiamo) (?:decidere|sistemare|risolvere)|in sospeso|eccezion\w*)\b/u.test(t) &&
@@ -718,7 +916,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   }
   // «Cosa manca?», «cosa devo ordinare?»: le scorte sotto soglia. Va letta PRIMA delle regole sugli ordini:
   // «ordinare» senza un prodotto né una quantità non è un ordine, è la domanda su che cosa serve.
-  if (clause.ingredients.length === 0 && clause.quantities.length === 0 && /\b(?:cosa (?:devo|dobbiamo|c e da) (?:ri)?ordinare|da riordinare)\b/u.test(t)) return read('inventory.low_stock');
+  if (clause.ingredients.length === 0 && clause.quantities.length === 0 && /\b(?:cosa (?:devo|dobbiamo|c e da) (?:ri)?ordinare|da riordinare)\b/u.test(t) && !/\bpiano\b/u.test(t)) return read('inventory.low_stock');
   // «perché il costo della brioche è cambiato?», «quanto costa una porzione di crostata?»
   if (COST_WORDS.test(t) && clause.ingredients.length === 0 && (clause.question || ASKING.test(t))) {
     if (clause.recipes.length > 0) return read('costs.recipe_change', { recipeId: clause.recipes[0].ref.id });
@@ -864,7 +1062,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     const who = bookingWho(clause);
     if (who) return build({ kind: 'booking_ref', customer: who, status: bookingStatus });
   }
-  if (/\b(?:prenot\w*|ritir[oi]|ordine cliente|a nome)\b/u.test(t) || (clause.recipes.length > 0 && /\b(?:signor|signora|sig|cliente)\b/u.test(t))) {
+  if (/\b(?:prenot\w*|ritir(?:[oia]|ano|are)|ordine cliente|a nome)\b/u.test(t) || (clause.recipes.length > 0 && /\b(?:signor|signora|sig|cliente)\b/u.test(t))) {
     if (clause.recipes.length === 0) return read('bookings.query', { date: future?.iso ?? ctx.today });
     return build({ kind: 'booking', customer: customerName(clause), date: future?.iso ?? null, time: timeOf(clause), items: recipeItems });
   }
@@ -888,6 +1086,11 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   if (!clause.question && /\bbozz[ae]\b/u.test(t) && !/\bordin\w*\b|\briordin\w*\b/u.test(t)) {
     if (/\b(?:invia\w*|manda\w*|spedisci\w*|inoltra\w*)\b/u.test(t)) return build({ kind: 'order_ref', op: 'send', supplierId: supplier?.id ?? null, orderId: null });
     if (/\bannulla\b/u.test(t)) return build({ kind: 'order_ref', op: 'cancel', supplierId: supplier?.id ?? null, orderId: null });
+  }
+
+  // «cosa ha ordinato la signora Maria?»: un cliente non è un fornitore, sono le prenotazioni.
+  if (/\bordin\w*\b/u.test(t) && /\b(?:signor\w*|sig|client[ei])\b/u.test(t) && clause.ingredients.length === 0 && !supplier) {
+    return read('bookings.query', { date: future?.iso ?? ctx.today });
   }
 
   // Ordini d'acquisto
@@ -953,7 +1156,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
 
   // Altre consultazioni
   if (/\b(?:cosa manca|sotto scorta|scorte basse|da riordinare|cosa devo ordinare|sotto soglia)\b/u.test(t)) return read('inventory.low_stock');
-  if (/\b(?:scad\w*|in scadenza)\b/u.test(t)) return read('inventory.expiring');
+  if (/\b(?:scad\w*|in scadenza)\b/u.test(t) && !/\b(?:document\w*|fattur\w*|ddt|boll[ae])\b/u.test(t)) return read('inventory.expiring');
   if (/\b(?:document\w*|fattur\w*|ddt|boll[ae]|anomali\w*)\b/u.test(t)) {
     // «fatture da verificare» / «DDT da controllare»: solo quel tipo; altrimenti tutti.
     const invoices = /\bfattur\w*\b/u.test(t);
@@ -963,7 +1166,8 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   if (/\bricevimenti\b/u.test(t)) return read('receipts.query');
   if (/\b(?:rimanenz\w*|al banco|invenduto)\b/u.test(t)) return read('counter.remaining');
   if (/\b(?:riepilogo|come va|com e andata|situazione|come siamo messi)\b/u.test(t)) return read('summary.today');
-  if (clause.recipes.length > 0 && /\b(?:quant[oaie])\b/u.test(t)) return read('counter.remaining');
+  // Il banco è quello di OGGI: una domanda su un altro periodo non riceve il banco di oggi.
+  if (clause.recipes.length > 0 && /\b(?:quant[oaie])\b/u.test(t) && salesPeriod(t, ctx.today).label === 'oggi') return read('counter.remaining');
 
   // Solo un ingrediente con una quantità: conteggio o arrivo? Si chiede fra quei due.
   if (clause.ingredients.length === 1 && ing.pairs[0].quantity && clause.recipes.length === 0) {
@@ -986,6 +1190,10 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
 
   // «E per la crostata» senza una consultazione recente a cui agganciarla: si chiede, non si indovina.
   if (FOLLOW_LEAD.test(t) && elliptical(clause)) return noReference(clause);
+
+  // Nessuna operazione del registro: se è una funzione che sta solo sul sito, si dice dove.
+  const elsewhere = guideFor(t, 'late');
+  if (elsewhere) return explain(elsewhere.reply);
 
   return { type: 'unknown', said: clause.said };
 }
@@ -1015,6 +1223,9 @@ function merge(outcomes: Outcome[], ctx: InterpretContext): Outcome[] {
   return out;
 }
 
+/** Una frase che riprende ciò che la precedente chiedeva («registrala di nuovo», «al suo posto», «poi mandali a…»). */
+const LEANS_BACK = /\b(?:(?:registr|reinserisc|inserisc|sostitu|corregg|riscriv|mand|invi|spedisc|inoltr|caric|segn|scriv|aggiung|rimett|mett|rifa|ricre|cre)(?:a|i|e|al|il|el|l)?(?:l[oaie]|gli|ne|mel[oaie]|cel[oaie]|glie?l[oaie])|di nuovo|da capo|al suo posto|al posto suo|al loro posto|corrett[oaie]|giust[oaie]|poi|quindi|cosi)\b/u;
+
 export function interpret(text: string, ctx: InterpretContext): Outcome[] {
   const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
   const tokens = tokenize(text, buildVocabulary(names));
@@ -1033,6 +1244,19 @@ export function interpret(text: string, ctx: InterpretContext): Outcome[] {
         : o;
     });
   }
+  // «cancella la vendita di stamattina e registrala di nuovo con 5 brioche»: la seconda parte si appoggia
+  // a ciò che è stato rifiutato. Non diventa una proposta; una richiesta indipendente resta com'è.
+  const refusedAt = outcomes.findIndex((o) => o.type === 'forbidden' && o.rule !== 'suppliers' && o.rule !== 'settings');
+  if (refusedAt >= 0) {
+    outcomes = outcomes.map((o, i) => {
+      const proposes = o.type === 'write' || o.type === 'ask' || o.type === 'choice';
+      return i > refusedAt && proposes && LEANS_BACK.test(byClause[i].clause.text)
+        ? { type: 'ignored', reason: 'dependent', said: byClause[i].clause.said } as Outcome
+        : o;
+    });
+  }
+  // Un grazie accanto a una richiesta: si risponde alla richiesta.
+  if (outcomes.length > 1) outcomes = outcomes.filter((o) => !(o.type === 'unknown' && o.courtesy));
   return merge(outcomes, ctx);
 }
 

@@ -115,7 +115,7 @@ export function findMentions<T extends Ref>(tokens: readonly Token[], refs: read
         if (after.norm.startsWith('integral')) qualifier = after.raw;
         // «burro al Caseificio Alpi»: ciò che segue è un fornitore (o una data) già riconosciuto, non una caratteristica.
         // «crostata con quello che ho»: un pronome non è una caratteristica del prodotto.
-        else if (next?.kind === 'word' && !STOPWORDS.has(next.norm) && !skip.has(chosen.hit.end + 1) && !/^(?:quell[oaie]|quel|cio|quest[oaie]|quanto|tutt[oaie])$/u.test(next.norm)) {
+        else if (next?.kind === 'word' && !STOPWORDS.has(next.norm) && !skip.has(chosen.hit.end + 1) && !/^(?:quell[oaie]|quel|cio|quest[oaie]|quanto|tutt[oaie])$/u.test(next.norm) && !NOT_A_FLAVOUR.test(next.norm)) {
           // «senza zucchero», «alla crema»: una caratteristica che il nome a catalogo non ha.
           const longer = parts.some((p) => p.ref !== chosen!.ref && p.parts.length > chosen!.parts.length &&
             matchAt(tokens, i, p.parts, skip)?.matched === p.parts.length);
@@ -141,6 +141,9 @@ export function findMentions<T extends Ref>(tokens: readonly Token[], refs: read
   }
   return { mentions, ambiguous };
 }
+
+/** «burro al kg», «farina al mese», «brioche al banco»: un'unità, un periodo o un luogo non sono una caratteristica del prodotto. */
+const NOT_A_FLAVOUR = /^(?:kg|chilo|chili|kilo|g|grammo|grammi|etto|etti|litro|litri|l|pezzo|pezzi|porzione|dose|infornata|mese|giorno|settimana|anno|momento|banco|forno|magazzino|piano|sito|massimo|minimo|volta|dettaglio|fornitore|cliente)$/u;
 
 /**
  * Nome scritto per intero (es. intestazione di un documento) → UN record o nessuno.

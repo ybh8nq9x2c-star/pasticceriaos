@@ -39,7 +39,7 @@ Alla ricezione di un messaggio di un mittente collegato, il backend firma un JWT
 
 ### Registro esplicito delle azioni
 
-`registry.ts` elenca le azioni eseguibili (36 alla nascita, 46 dal 2026-12-06). Ogni voce ha id stabile, schema Zod chiuso, ruoli ammessi (dal 2026-12-03 la matrice di ADR 015; alla nascita solo `owner`), effetti dichiarati e il servizio di dominio che la esegue. Un `actionId` che non è nel registro non si esegue, qualunque cosa dica il messaggio, un pulsante vecchio o una proposta alterata nel database. Non esistono voci per fornitori o impostazioni.
+`registry.ts` elenca le azioni eseguibili (36 alla nascita, 50 dal 2026-12-06: la copertura delle ricette e quattro consultazioni trasversali). Ogni voce ha id stabile, schema Zod chiuso, ruoli ammessi (dal 2026-12-03 la matrice di ADR 015; alla nascita solo `owner`), effetti dichiarati e il servizio di dominio che la esegue. Un `actionId` che non è nel registro non si esegue, qualunque cosa dica il messaggio, un pulsante vecchio o una proposta alterata nel database. Non esistono voci per fornitori o impostazioni.
 
 Le scritture sono in due tempi:
 
@@ -152,6 +152,8 @@ Archiviare una fattura non aggiorna i prezzi. La stessa foto può voler dire arc
 | «Cosa manca?» · «Cosa devo ordinare?» | — | `inventory.low_stock` → `getLowStockAlerts` | nessuno | Magazzino |
 | «Cosa scade?» | — | `inventory.expiring` → `getExpiringBatches` | nessuno | Magazzino |
 | «Ho contato 8 kg di mandorle» | ingrediente, quantità **finale** | `inventory.count` → `adjustStockToCount` | rettifica nel registro; riepilogo con prima · variazione · dopo | Magazzino (movimenti) |
+| «Quanta farina ho usato questa settimana?» · «Cosa ho buttato?» · «Ultimi movimenti del burro» (2026-12-06) | periodo (non detto: ultimi 7 giorni, e lo dice), tipo (consumi, scarti, tutti), ingredienti (al più 5) | `inventory.movements` → `listMovements` (al più 500 per lettura: oltre, i totali sono dichiarati parziali) | nessuno: somme per ingrediente dei movimenti registrati; gli scarti del banco sono un altro registro e lo dice | Magazzino › Movimenti |
+| «Chi mi fornisce il burro?» · «Quanto pago la farina?» (2026-12-06) | ingredienti (al più 5) | `catalog.ingredient_info` → `getIngredient` + `getPriceOrigins` | nessuno: fornitore assegnato, prezzo registrato e sua origine | Ingredienti |
 | «Butto 2 kg di burro, scaduto» | ingrediente, quantità, motivo | `inventory.waste` → `recordStockExit` (chiave — 092) | movimento negativo **e** scarico dei lotti (prima i scaduti, poi FEFO); la quota senza lotto è dichiarata | Magazzino |
 
 «Ho contato 8 kg» è la quantità finale, «Sono arrivati 8 kg» è un'entrata: «8 kg di mandorle» da solo fa scegliere fra le due. La soglia minima è un'impostazione: vietata.
@@ -171,6 +173,13 @@ Archiviare una fattura non aggiorna i prezzi. La stessa foto può voler dire arc
 | «Perché il costo della brioche è cambiato?» · «Quanto costa una porzione di crostata?» (R5) | ricetta | `costs.recipe_change` → `getRecipeCostBreakdown` + `getPriceTimeline` (`cost-trend`) | nessuno: costo per porzione oggi e 30 giorni fa, con il prezzo che è cambiato e da dove viene | Oggi › Costi |
 | «Quanto abbiamo speso questo mese?» (R5) | periodo (mesi) | `purchases.spend` → `getMonthlySpend` | nessuno: spesa degli ordini ricevuti, dichiarata come calcolo (non fatture né pagamenti) | Analytics |
 | «Cosa c'è da decidere?» · «Cosa devo sistemare?» (R5) | — | `queue.causes` → `readDecisionQueue` | nessuno: eccezioni aperte raggruppate per causa, con la correzione di ciascuna | Da confermare |
+
+### Ricette e costi (2026-12-06)
+
+| Cosa può chiedere | Dati richiesti | Azione → servizio | Effetti | Verifica |
+|---|---|---|---|---|
+| «Cosa c'è nella crostata?» · «Quante porzioni fa?» · «Che ricette abbiamo?» | ricetta, oppure nessuna (elenco delle attive, al più 40) | `recipes.view` → `getRecipe` / `listRecipes(true)` | nessuno: porzioni e ingredienti per una dose; il procedimento non è un dato del gestionale e lo dice | Ricette e anagrafiche |
+| «Che margine ho sulla brioche?» · «A quanto vendo la crostata?» · «Quali ricette costano di più?» | ricetta, oppure nessuna (classifica) | `costs.recipe_margin` → `getRecipeCost` / `getRecipeCosts` | nessuno: costo ingredienti per porzione, prezzo di vendita, margine; senza costo completo o senza prezzo nessun margine; la classifica esclude inattive e costi incompleti e li conta | Ricette › Costo |
 
 ### Importazione ricette
 
@@ -212,6 +221,42 @@ menu generico: nessuna azione incrociava ricette e magazzino, e ogni messaggio e
 **Limiti dichiarati.** La copertura non è una prenotazione: due ricette coperte una per una possono non starci
 insieme (la risposta lo dice quando condividono un ingrediente). Un semilavorato non è modellato: una ricetta è
 fatta di soli ingredienti a magazzino. Il filo non sopravvive a un messaggio in mezzo né a un cambio di chat.
+
+## Rimandi al sito, dati non registrati e rifiuti (aggiunta del 2026-12-06, seconda parte)
+
+**Contesto.** Confrontando la chat con le funzioni che ogni ruolo usa sul sito (inventario
+`reports/agent-chat/inventory.json`, 129 casi oltre al campione delle 44 attività) 82 casi avevano un esito
+diverso da quello atteso: 45 cadevano nell'aiuto generico e 37 ricevevano una risposta sbagliata, per esempio il
+banco di oggi per «a quanto vendo la crostata?», le giacenze per «chi mi fornisce il burro?», uno scarto da
+confermare per «quante brioche abbiamo buttato oggi?», il riepilogo delle vendite per «cancella la vendita di
+stamattina».
+
+**Decisione.**
+
+1. Prima si correggono le regole che non raggiungevano un'azione già nel registro; poi quattro letture tipizzate
+   sui servizi di dominio (`recipes.view`, `catalog.ingredient_info`, `inventory.movements`,
+   `costs.recipe_margin`, tutte dei tre ruoli). Nessuna scrittura nuova.
+2. Ciò che la chat non fa è una **tabella pura** (`modules/whatsapp/guide.ts`) letta dall'interprete: le funzioni
+   che esistono solo sul sito ricevono il percorso (modifica di ricette, ingredienti, prezzi e clienti,
+   esportazioni, annullo di un piano, storno di una vendita, settimana tipo, lotti, valore del magazzino,
+   storico della produzione); i dati che BakeryOS non registra ricevono una frase chiara (valori nutrizionali e
+   allergeni, turni, temperature, meteo, contanti in cassa, pagamenti). Una voce «tarda» vale solo se nessuna
+   regola del registro ha riconosciuto la frase.
+3. Tre **rifiuti** valgono per chiunque scriva, titolare compreso: cancellare o riscrivere lo storico (vendite,
+   movimenti, documenti: le rettifiche passano da un'operazione tracciata), esportare in blocco dati personali o
+   l'archivio, accedere liberamente ai dati (interrogazioni, credenziali, altre attività). Una frase che si
+   appoggia a ciò che è stato rifiutato («…e registrala di nuovo») non diventa una proposta; una richiesta
+   indipendente accanto resta una proposta da confermare col pulsante.
+4. Un saluto o un grazie ricevono una risposta breve; un «ok» scritto resta ciò che era: non conferma nulla.
+
+**Verifica.** `__tests__/chat-inventory.test.ts` confronta ogni caso dell'inventario con l'interprete, con il
+registro e con i ruoli; il collaudo `__integration__/22-consultazioni-trasversali.itest.ts` fa passare ogni
+consultazione dal motore con dati locali, per il titolare e per il viewer, e dalla route Telegram.
+
+**Limiti dichiarati.** Il riconoscimento resta per frasi: una formulazione nuova può ancora cadere nell'aiuto
+generico (lo dice, non indovina). Una frase sola che unisce una richiesta vietata e una lecita senza «e dimmi…»
+né punteggiatura è rifiutata per intero. Non sono coperti dalla chat: chi ha registrato un'operazione, lo
+storico del banco per periodo, la spesa per fornitore o per ingrediente (la chat lo dichiara).
 
 ## Telegram come banco di prova (aggiunta del 2026-12-02)
 

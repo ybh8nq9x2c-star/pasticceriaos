@@ -87,7 +87,7 @@ export function isArticleNumber(norm: string): boolean {
 
 // ── Vocabolario del laboratorio (per la sola correzione dei refusi) ──────────
 const LEXICON = [
-  'ordina', 'ordine', 'ordini', 'ordinare', 'riordina', 'prepara', 'preparami', 'invia', 'inviare', 'manda',
+  'ordina', 'ordine', 'ordini', 'ordinare', 'riordina', 'prepara', 'preparami', 'invita', 'invitare', 'invito', 'invia', 'inviare', 'manda',
   'spedisci', 'archivia', 'archiviare', 'conserva', 'confronta', 'controlla', 'verifica', 'contato', 'contati',
   'conteggio', 'arrivato', 'arrivata', 'arrivati', 'arrivate', 'aspettavo', 'consegnato', 'ricevuto', 'ricevuti',
   'ricevimento', 'infornata', 'infornate', 'sfornato', 'sfornati', 'sfornate', 'prodotto', 'prodotti', 'facciamo',

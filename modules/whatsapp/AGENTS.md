@@ -92,8 +92,10 @@
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
 | `interpret.ts`, `frames.ts` | Dal testo all'intenzione (a regole); `Frame` = proposta ancora correggibile |
 | `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo; zona di un taglio (`assessSource`), copertura (`sourceCoverage`), riepilogo operativo (`documentSummary`), estratto dichiarato (`excerpt`). Le tabelle a colonne le legge `modules/goods-receipts/ddt-table.ts` |
-| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 46 azioni; un file per dominio |
+| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 50 azioni; un file per dominio |
 | `handlers/coverage.ts` | **Copertura delle ricette secondo le giacenze** (`production.coverage`, sola lettura) — vedi sotto |
+| `handlers/lookup.ts` | **Consultazioni trasversali**: scheda ed elenco ricette, fornitore e prezzo di un ingrediente, movimenti del periodo, margine e classifica dei costi (sola lettura) — vedi sotto |
+| `guide.ts` | **Che cosa non si fa dalla chat**: rifiuti per chiunque, funzioni solo del sito (dove), dati che BakeryOS non registra, cortesia. Tabella pura letta dall'interprete |
 | `handlers/receiving.ts`, `handlers/link-choice.ts`, `receiving-amend.ts` | **DDT → catalogo → ricevimento** (094): «merce arrivata» e «aggiungi i prodotti» da un documento letto, domanda raggruppata sui collegamenti incerti, rettifiche scritte a una riga (vedi sotto) |
 | `shared-order.ts`, `handlers/shared-orders.ts` | Ordine a un fornitore **collegato a BakeryOs** dal suo catalogo condiviso (vedi sotto) |
 | `engine.ts` | Un messaggio in ingresso: identità e ruolo, deduplica, recupero delle conferme rimaste a metà, lettura, proposta, ricevuta; `recipientGate` prima di ogni consegna |
@@ -345,6 +347,46 @@ ogni id ripreso deve stare nel catalogo di adesso. Il risultato è sempre una nu
 ellittica riceve «scrivimela per intero», non una proposta. Le proposte aperte che aspettano un dato hanno la
 precedenza (`answer` viene prima dell'interprete). Nessuna migrazione: `transcript` è la colonna jsonb che c'era.
 
+## Consultazioni trasversali, rimandi al sito e rifiuti (6 dicembre 2026)
+
+L'inventario `reports/agent-chat/inventory.json` mette a confronto la chat con le funzioni che ogni ruolo usa
+sul sito: per ogni domanda dice dove arriva (`chat`, `partial`, `site_only`, `not_recorded`, `refused`,
+`explained`, `courtesy`, `help`, `not_covered`), che cosa fa l'interprete (firme di
+`__tests__/outcome-signature.ts`) e che cosa faceva al commit 70408e6 (`before`, misura di partenza: non si
+aggiorna). `__tests__/chat-inventory.test.ts` lo tiene vero; il collaudo 22 fa passare ogni consultazione dal
+motore con dati locali (titolare e viewer) e dalla route Telegram. **Il campione delle 44 attività
+(`reports/reduction-system/activity-sample.json`) non si tocca.**
+
+- **Quattro letture** in `handlers/lookup.ts`, per i tre ruoli, sui servizi che alimentano le pagine del sito:
+  `recipes.view` (`getRecipe` / `listRecipes(true)`), `catalog.ingredient_info` (`getIngredient` +
+  `getPriceOrigins`), `inventory.movements` (`listMovements`, al più 500 per lettura: oltre, la risposta dice
+  che i totali sono parziali; periodo non detto = ultimi 7 giorni, dichiarato), `costs.recipe_margin`
+  (`getRecipeCost` / `getRecipeCosts`). Un id che la sessione non legge (altra pasticceria) dà «non trovo»,
+  mai un guasto; un guasto vero resta un guasto (messaggio tecnico).
+- **Le regole dell'interprete** che le raggiungono stanno in `consult()` e girano **dopo** la guida e **prima**
+  delle regole su ordini, arrivi e banco: non devono mai produrre una proposta. Una registrazione con quantità
+  («ho buttato 2 kg di burro») resta una registrazione; «ho usato 2 kg di burro» riceve la spiegazione (il
+  consumo lo scala la produzione), non la scelta conteggio/arrivo. Il banco è quello di **oggi**: una domanda su
+  un altro periodo non riceve il banco di oggi.
+- **`guide.ts`**: `REFUSALS` (storico, esportazione in blocco, accesso libero) valgono per chiunque e passano da
+  `forbidden()`; le risposte sono in `FORBIDDEN_REPLY`. `GUIDE` ha voci `early` (prima delle regole: modifiche
+  di anagrafica, esportazioni, storno, dati non registrati) e `late` (solo se nessuna regola ha riconosciuto la
+  frase: settimana tipo, elenchi delle anagrafiche, valore del magazzino). `unless` e `notWithQuantity`
+  impediscono a una voce di rubare un'operazione («applica i prezzi della **fattura**», «prenota… **ha già
+  pagato**»). Una **domanda** sul passato che ha una voce di guida riceve la guida, non «è un racconto».
+  Ogni voce ha esempi: `guide.test.ts` li fa passare dall'interprete vero, insieme a frasi che nessuna voce deve
+  rubare.
+- **Dipendenze**: dopo un rifiuto di `REFUSALS`, una frase che lo riprende («registrala di nuovo», «poi
+  mandala») diventa `ignored: dependent`; una richiesta indipendente resta una proposta da confermare.
+- **Filo**: oltre a copertura, giacenza e costi, la domanda successiva vale per `recipes.view`,
+  `costs.recipe_margin`, `catalog.ingredient_info` e `inventory.movements` (stesso periodo e tipo, altro
+  ingrediente). «e chi me lo fornisce?» senza un ingrediente da riprendere chiede quale, in testo.
+- **Cortesia**: «grazie», «buongiorno» ricevono una risposta breve; accanto a una richiesta si tace.
+
+Per aggiungere una domanda all'inventario: un caso con `said`, i ruoli del sito, lo stato, le firme attese e
+`before` (l'esito al commit di partenza, se misurabile; altrimenti `help` solo se verificato). Un caso
+`not_covered` ha sempre la sua `note`.
+
 ## Dal canale al sito
 
 Il canale non ha una vista propria dei dati: ciò che conferma finisce nei servizi di dominio, e il sito lo
@@ -478,7 +520,9 @@ Il banco usa un **secondo stack locale** (`bakeryos-telegram`, porte 55320-55324
    `ctx.requestKey`, restituisce lo stesso esito a parità di contenuto e rifiuta la stessa
    chiave con contenuto diverso: è ciò che autorizza il recupero a ripetere la chiamata.
 4. Intenzione in `interpret.ts`, con un test in `__tests__/interpret.test.ts`. Una **consultazione** non usa
-   `doubt()` né un quadro: se manca un dato si chiede in testo (`askFor`).
+   `doubt()` né un quadro: se manca un dato si chiede in testo (`askFor`). Aggiungi il caso all'inventario
+   `reports/agent-chat/inventory.json`; se la funzione resta solo del sito o il dato non esiste, una voce in
+   `guide.ts` con i suoi esempi.
 5. Un collaudo d'integrazione: messaggio → proposta → conferma → effetto letto dal servizio
    che alimenta la pagina del sito, più un caso ambiguo e un tentativo doppio.
 6. Riga nella mappa dell'ADR 014.
@@ -489,6 +533,7 @@ Il banco usa un **secondo stack locale** (`bakeryos-telegram`, porte 55320-55324
 npm run test                                   # unità: interprete, lettura, Meta, MiMo, registro
 bash scripts/e2e/local.sh stack                # stack Supabase locale (mai il cloud)
 bash scripts/e2e/local.sh whatsapp [filtro]    # integrazione: motore e servizi veri, trasporto e MiMo finti
+bash scripts/e2e/local.sh whatsapp 22-consultazioni   # inventario chat ↔ sito dal motore e dalla route Telegram
 bash scripts/e2e/local.sh app && bash scripts/e2e/local.sh test 85-whatsapp   # route + sito, Graph e OpenCode simulati
 bash scripts/e2e/local.sh test 86-telegram      # route Telegram + sito, API di Telegram e OpenCode simulate
 bash scripts/e2e/local.sh test 88-persone-accessi   # invito → accettazione → collegamento → uso → declassamento → revoca → rimozione
@@ -511,6 +556,9 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
   di adesso, e non può verificare se la prima scrittura era arrivata; una lettura già memorizzata resta
   consegnabile a chi è stato declassato a sola lettura (tutte le letture sono dei tre ruoli).
 - L'interprete è a regole: ciò che non riconosce resta senza effetto e lo dice.
+- **Inventario chat ↔ sito**: restano fuori dalla chat chi ha registrato un'operazione, lo storico del banco per
+  periodo, la spesa per fornitore o per ingrediente (dichiarato in risposta). Una frase sola con una parte
+  vietata e una lecita, senza punteggiatura né «e dimmi…», è rifiutata per intero.
 - **Nessun prodotto saltato in silenzio** (`interpret.ts`, `strangers`): un prodotto nominato e assente dal catalogo viene
   dichiarato accanto alla proposta; un nome a catalogo usato solo come caratteristica («cioccolato AL latte») non
   sostituisce il prodotto detto. Più prodotti con «sono arrivati» = un arrivo per ciascuno. Chi aggiunge un ramo
