@@ -8,6 +8,7 @@
 import { revalidatePath } from 'next/cache';
 import { getErrorMessage, logSystemError, systemErrorKind } from '@/lib/errors';
 import { formField, type ActionState } from '@/lib/utils';
+import { formatQuantityFull } from '@/lib/units';
 import * as service from './service';
 
 // NB: tutti i campi testuali passano da formField (null-safe): un campo
@@ -56,7 +57,8 @@ export async function recordStockExitAction(
     revalidatePath('/inventory');
     revalidatePath('/inventory/movements');
     revalidatePath('/inventory/batches');
-    const n = (v: number) => v.toLocaleString('it-IT', { maximumFractionDigits: 3 });
+    // Per intero: uno scarto di 0,0004 kg e il saldo che lascia non si leggono «0».
+    const n = (v: number) => formatQuantityFull(v);
     const lots = exit.lots.map((l) => `lotto ${l.lotNumber ?? 'senza numero'} (scad. ${l.expiryDate.split('-').reverse().join('/')}) ${n(l.quantity)} ${l.unit}`);
     return {
       status: 'success',

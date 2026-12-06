@@ -15,6 +15,7 @@
 // =============================================================================
 
 import { producedHref } from '@/lib/production-links';
+import { formatQuantityFull } from '@/lib/units';
 import { documentCause, type DocumentCauseInput } from '@/modules/documents/cause';
 
 export type CauseKind = 'pos_failed' | 'pos_unmapped' | 'counter_negative' | 'document' | 'lots_expired' | 'lots_excess';
@@ -60,6 +61,8 @@ export const MAX_ITEMS = 5;
 const ORDER: CauseKind[] = ['pos_failed', 'pos_unmapped', 'counter_negative', 'document', 'lots_expired', 'lots_excess'];
 const DOC_LABEL: Record<string, string> = { invoice: 'Fattura', delivery_note: 'DDT', order_confirmation: 'Conferma ordine', credit_note: 'Nota di credito' };
 
+// Pezzi del banco; le misure dei lotti vanno per intero (formatQuantityFull), anche nella frase per la chat,
+// che legge i decimali come sono.
 const qty = (n: number) => n.toLocaleString('it-IT', { maximumFractionDigits: 3 });
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const slug = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
@@ -151,8 +154,8 @@ export function decisionQueue(input: QueueInput): CauseGroup[] {
       title: `${plural(expired.length, 'ingrediente con merce in lotti scaduti', 'ingredienti con merce in lotti scaduti')}`,
       why: 'La produzione non usa i lotti scaduti: finché restano, il magazzino conta merce che non userai.',
       fix: { label: expired.length === 1 ? `Registra lo scarto di ${expired[0].ingredientName}` : 'Registra lo scarto', href: movementHref(expired.length === 1 ? expired[0].ingredientProductId : undefined), resolvesAll: false },
-      channel: { where: 'chat', say: `Butto ${qty(expired[0].expiredQuantity)} ${expired[0].unit} di ${expired[0].ingredientName.toLowerCase()}, scaduto` },
-      ...capped(expired, (c) => ({ label: `${c.ingredientName}: ${qty(c.expiredQuantity)} ${c.unit} in lotti scaduti`, href: movementHref(c.ingredientProductId) })),
+      channel: { where: 'chat', say: `Butto ${formatQuantityFull(expired[0].expiredQuantity)} ${expired[0].unit} di ${expired[0].ingredientName.toLowerCase()}, scaduto` },
+      ...capped(expired, (c) => ({ label: `${c.ingredientName}: ${formatQuantityFull(c.expiredQuantity)} ${c.unit} in lotti scaduti`, href: movementHref(c.ingredientProductId) })),
     });
   }
 
@@ -165,7 +168,7 @@ export function decisionQueue(input: QueueInput): CauseGroup[] {
       why: 'Registro e lotti non raccontano la stessa quantità: la differenza non viene aggiustata da sola, va contata.',
       fix: { label: excess.length === 1 ? `Apri la scheda di ${excess[0].ingredientName}` : 'Apri la prima scheda', href: `/inventory/scheda/materia/${excess[0].ingredientProductId}`, resolvesAll: false },
       channel: { where: 'chat', say: `Ho contato 8 ${excess[0].unit} di ${excess[0].ingredientName.toLowerCase()}` },
-      ...capped(excess, (c) => ({ label: `${c.ingredientName}: ${qty(c.lotsExcessQuantity)} ${c.unit} nei lotti oltre il registro`, href: `/inventory/scheda/materia/${c.ingredientProductId}` })),
+      ...capped(excess, (c) => ({ label: `${c.ingredientName}: ${formatQuantityFull(c.lotsExcessQuantity)} ${c.unit} nei lotti oltre il registro`, href: `/inventory/scheda/materia/${c.ingredientProductId}` })),
     });
   }
 
