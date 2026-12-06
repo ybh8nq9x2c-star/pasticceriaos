@@ -10,6 +10,11 @@ import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '..
 const uuid = z.string().uuid();
 const unit = z.enum(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);
 const qty = (n: number, u: string) => `${formatQty(n)} ${u}`;
+// Il saldo arriva per intero (`stockAnswer`, 7 decimali; l'atteso degli ordini a 4). La chat scrive al millesimo
+// (formatQty) e decide sullo stesso numero che mostra, come prima: altrimenti lo scarto potrebbe rispondere
+// «risultano 0,002 kg, meno dei 0,002 kg» e un atteso sotto il millesimo diventerebbe «in arrivo 0 kg».
+// Per intero va solo il saldo visto del conteggio, che `record_inventory_count` confronta senza tolleranza.
+const seen = (n: number) => Math.round(n * 1000) / 1000;
 
 export const stock: ReadAction<{ ingredientProductIds: string[] }> = {
   id: 'inventory.stock', kind: 'read', domain: 'magazzino', roles: READERS,
@@ -26,11 +31,8 @@ export const stock: ReadAction<{ ingredientProductIds: string[] }> = {
         lines.push(`${answer.name}: giacenza non disponibile (${answer.answer.detail}).`);
         continue;
       }
-      const parts = [`${answer.name}: ${qty(answer.answer.quantity, answer.unit)} in magazzino`];
-      // La chat scrive le quantità al millesimo (formatQty). L'atteso arriva per intero (4 decimali, come
-      // gli ordini): si arrotonda allo stesso passo, così un residuo sotto il millesimo resta fuori e non
-      // diventa «in arrivo 0 kg». È la risposta di prima, invariata.
-      const incoming = answer.incoming ? Math.round(answer.incoming.quantity * 1000) / 1000 : 0;
+      const parts = [`${answer.name}: ${qty(seen(answer.answer.quantity), answer.unit)} in magazzino`];
+      const incoming = answer.incoming ? seen(answer.incoming.quantity) : 0;
       if (answer.incoming && incoming > 0) {
         parts.push(`in arrivo ${qty(incoming, answer.unit)} da ${answer.incoming.orderCount} ordin${answer.incoming.orderCount === 1 ? 'e' : 'i'}`);
       }
@@ -86,7 +88,8 @@ export const count: WriteAction<{ ingredientProductId: string; name: string; cou
     const answer = await inventory.getIngredientAnswer(payload.ingredientProductId);
     if (!answer) return blocked('Non trovo questo ingrediente nel tuo magazzino.');
     if (answer.answer.state === 'unavailable') return blocked(`Non riesco a leggere la giacenza di ${answer.name} (${answer.answer.detail}): senza il saldo corrente non registro un conteggio.`);
-    const previous = answer.answer.quantity ?? 0;
+    const exact = answer.answer.quantity ?? 0;
+    const previous = seen(exact);
     const delta = Math.round((payload.countedQuantity - previous) * 1000) / 1000;
     if (delta === 0) return { kind: 'done', message: `${answer.name}: il magazzino segna già ${qty(previous, answer.unit)}. Nessuna rettifica da registrare.` };
     return {
@@ -97,9 +100,9 @@ export const count: WriteAction<{ ingredientProductId: string; name: string; cou
         `Dopo: ${qty(payload.countedQuantity, answer.unit)}`,
         'È un conteggio: il magazzino viene portato a questo valore.',
       ],
-      resolved: { ...payload, unit: answer.unit, previous, delta },
+      resolved: { ...payload, unit: answer.unit, previous: exact, delta },
       // Se il saldo cambia prima della conferma, la differenza mostrata non vale più.
-      state: { previous },
+      state: { previous: exact },
     };
   },
   async apply(resolved, ctx) {
@@ -136,7 +139,7 @@ export const waste: WriteAction<{ ingredientProductId: string; name: string; qua
     const answer = await inventory.getIngredientAnswer(payload.ingredientProductId);
     if (!answer) return blocked('Non trovo questo ingrediente nel tuo magazzino.');
     if (answer.answer.quantity === null) return blocked(`${answer.name}: giacenza non disponibile (${answer.answer.detail}). Non registro uno scarto senza un saldo di partenza.`);
-    const previous = answer.answer.quantity;
+    const previous = seen(answer.answer.quantity);
     if (payload.quantity > previous + 0.0005) {
       return blocked(`${answer.name}: in magazzino risultano ${qty(previous, answer.unit)}, meno dei ${qty(payload.quantity, answer.unit)} da scartare. Se il magazzino è sbagliato, dimmi prima quanto ne hai contato.`);
     }
