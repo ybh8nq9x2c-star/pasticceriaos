@@ -19,7 +19,7 @@ rilasciato · **Data:** 2026-12-05 → 06
 - **Resta sopra 1 s** la prima apertura (caricamento completo; Oggi ~1,07–1,14 s p50, sequenza impronta →
   letture lasciata intatta di proposito).
 - **Difetto già in produzione, non introdotto né risolto qui:** tocco rapido Produzione → Magazzino su
-  telefono che resta fermo sulla pagina vecchia (base 7/30, finale 8/30 a latenza simulata, WebKit). **Non è
+  telefono che resta sulla pagina vecchia per almeno 10–15 s (base 7/30, finale 8/30 a latenza simulata, WebKit). **Non è
   un blocco del rilascio.** La correzione ADR 010 attuale non copre questo percorso (stessa frequenza con e
   senza); causa esatta non identificata (§5).
 - **Collaudi:** tutti verdi sulla build finale (suite 184/0, 85, 86, 89, canale, ADR 010; §6). Una prova (86 ·
@@ -173,12 +173,14 @@ Note alla tabella:
 ## 5. Difetto già in produzione: tocco rapido Produzione → Magazzino che resta fermo
 
 **Cosa succede.** Telefono, menu di servizio → Produzione, poi subito (prima che Produzione abbia finito di
-arrivare) Magazzino dalla barra in basso: l'URL diventa `/inventory`, la barra segna Magazzino, ma resta a
-schermo la pagina Produzione, per sempre (nessun errore, nessuno scheletro; serve un altro tocco o un
-ricaricamento). È il percorso della spec `60-faseF-mobile` · F0, che a 0 ms passa sempre (12/12, 17/17) e con
-la latenza di produzione fallisce a caso.
+arrivare) Magazzino dalla barra in basso: l'URL diventa `/inventory` ma a schermo resta la pagina Produzione
+(titolo «Produzione», schede del Magazzino assenti) dopo 10–15 s di attesa, senza errori. Non verificato:
+quanto dura oltre i 15 s e se un altro tocco o un ricaricamento la sbloccano. È il percorso della spec
+`60-faseF-mobile` · F0, che a 0 ms è passata in tutte le corse fatte (12/12 ripetute, più una per ogni corsa
+della suite) e con la latenza di produzione fallisce a caso.
 
-**Confronto fra le due build** (stesso stack, stesso stato: suite completa + volume M; mobile = emulazione
+**Confronto fra le due build** (stesso stack e stesso stato per entrambe: quello lasciato dalla suite poi
+scartata in §6 perché interrotta, più la ripetizione del progetto mobile e il volume M; F0 non scrive dati; mobile = emulazione
 iPhone 14 su **WebKit**, il progetto `audit-mobile`; +150 ms per ogni lettura app → Supabase, come in
 produzione ~145 ms; una sola copia dell'app per volta; 30 ripetizioni ciascuna, nessun nuovo tentativo):
 
@@ -206,18 +208,23 @@ uno stato lasciato a metà da una suite interrotta, non confrontabile); il campi
   su 8 non c'è nessun ping durante il render; ping durante il render con `exitStatus 3` compaiono anche in corse
   riuscite. Il meccanismo del «ping perso» dell'ADR 010 non spiega questo fermo; la causa esatta (nel router di
   Next o nel client Flight) **non è identificata**.
-- **Cosa distingue i fermi** (dati della console, entrambe le build strumentate): il tocco su Magazzino arriva
-  mentre la risposta di Produzione sta ancora arrivando (fine flusso a ~490 ms dal tocco; la risposta di
-  `/inventory` arriva a ~200 ms). In **tutti i 14 fermi** i primi pezzi della risposta di Produzione vengono
-  elaborati **dopo** (~485 ms) che la navigazione verso Magazzino ha già cominciato a renderizzare; nelle 21
-  corse in cui Produzione viene elaborata in tempo (~160 ms) nessun fermo. Condizione necessaria ma non
-  sufficiente: 5 corse con lo stesso ordine sono riuscite.
-- **Perché non dipende da questo ramo:** l'identità speculativa accorcia il server, ma in questo percorso le
-  due risposte si sovrappongono in entrambe le build (Produzione impiega ~0,5 s a finire anche dopo); le
-  barrette di attesa non toccano il router.
+- **Cosa si osserva nei fermi** (console delle due build strumentate, 40 corse). In tutte il tocco su
+  Magazzino arriva mentre la risposta di Produzione sta ancora arrivando (fine flusso a ~490 ms dal tocco; la
+  risposta di `/inventory` a ~200 ms): è una condizione di partenza, non distingue. Ciò che distingue: in
+  **14 fermi su 14** nessuna sospensione sul pezzo `4` prima di ~190 ms, poi `resolved 4 listeners false` dopo
+  ~400 ms; lo stesso schema compare in 5 delle 26 corse riuscite, mai nelle altre 21. *Interpretazione* (la
+  strumentazione non dice a quale risposta appartiene un pezzo): i primi pezzi della risposta di Produzione
+  vengono elaborati dopo che la navigazione verso Magazzino ha cominciato a renderizzare. Condizione
+  necessaria, non sufficiente.
+- **Perché non dipende da questo ramo:** la prova è il confronto 30 + 30 (stessa frequenza). La base non è
+  stata strumentata; le barrette di attesa non toccano il router.
 - **Da fare a parte** (non in questo incarico): riproduzione minima fuori dall'app (due navigazioni sovrapposte
   con la prima in streaming, WebKit) e confronto con una versione più recente di Next, in una proposta separata
-  di aggiornamento. Fino ad allora: il difetto resta in produzione; chi lo incontra lo sblocca con un altro tocco.
+  di aggiornamento; verificare anche durata e sblocco (altro tocco, ricaricamento). Fino ad allora il difetto
+  resta in produzione.
+- **Rifare le misure:** `e2e/perf/stall.sh base|work <etichetta> 30` (spec 60 F0, +150 ms, classifica i fermi
+  alla riga 94) e, con la build strumentata, `node e2e/perf/stall-diag.mjs http://localhost:3402 20 <out.jsonl>`
+  con il proxy a 150 ms. Log grezzi di questa sessione in `~/.bakeryos-nav/stall/`.
 
 ## 6. Collaudi
 
@@ -243,8 +250,8 @@ stack → seed → derive → build e avvio dell'app (i segreti sintetici cambia
 - **Una modifica a un collaudo** (`6c876c4`, spec 86 · T9): dopo il ricaricamento la prova leggeva `innerText`
   della riga «Farina 00» quando il segmento era ancora nel `<div hidden>` dello streaming (verificato nella
   traccia: righe dentro `<div hidden id="S:0">` accanto allo scheletro); ora attende che la riga sia mostrata,
-  come già faceva la prima lettura. La base passava senza modifica: con lo shell più rapido la finestra capita
-  più spesso. L'utente non vede il segmento nascosto (vede lo scheletro, poi il contenuto). Dopo la modifica:
+  come già faceva la prima lettura. La base passava senza modifica (una corsa); causa probabile, non misurata:
+  con lo shell più rapido la finestra capita più spesso (un solo fallimento osservato sulla finale). L'utente non vede il segmento nascosto (vede lo scheletro, poi il contenuto). Dopo la modifica:
   passata nella suite completa e nella 86 da stack nuovo.
 - Giri non validi scartati, per trasparenza: una suite con l'app avviata prima del reset (segreti vecchi: 5
   fallimenti 403/«link non valido»); una suite interrotta per 12,6 ore dal Mac in stop (WebKit non partito, 13
