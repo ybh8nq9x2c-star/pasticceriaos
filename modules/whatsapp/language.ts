@@ -58,7 +58,7 @@ unit(['ml', 'millilitro', 'millilitri'], { kind: 'stock', unit: 'ml', label: 'ml
 unit(['pz', 'pezzo', 'pezzi'], { kind: 'stock', unit: 'pz', label: 'pezzi' });
 unit(['bustina', 'bustine', 'bust'], { kind: 'stock', unit: 'bustina', label: 'bustine' });
 unit(['foglio', 'fogli'], { kind: 'stock', unit: 'foglio', label: 'fogli' });
-unit(['infornata', 'infornate', 'inf'], { kind: 'batch', label: 'infornate' });
+unit(['infornata', 'infornate', 'inf', 'dose', 'dosi'], { kind: 'batch', label: 'infornate' });
 unit(['porzione', 'porzioni'], { kind: 'portion', label: 'porzioni' });
 // Contenitori: nessun fattore di conversione nel gestionale, quindi non si convertono.
 unit(['teglia', 'teglie', 'cartone', 'cartoni', 'confezione', 'confezioni', 'sacco', 'sacchi',
@@ -108,6 +108,10 @@ const LEXICON = [
   'acquisti', 'decidere', 'sistemare', 'risolvere', 'sospeso', 'eccezioni', 'confermare', 'perche', 'mese', 'mesi',
   // «cosa manca?» diventava «cosa manda?» (una lettera da «manda») e non si capiva più.
   'manca', 'mancano',
+  // Copertura delle ricette: «mi bastano gli ingredienti?», «cosa posso produrre?». «posso» era a una
+  // lettera da «posto», «basta» da un nome a catalogo come «Pasta frolla».
+  'basta', 'bastano', 'bastare', 'abbastanza', 'sufficienti', 'sufficiente', 'posso', 'possiamo', 'potrei', 'potremmo',
+  'riesco', 'riusciamo', 'produrre', 'preparare', 'sfornare', 'infornare', 'serve', 'servono', 'copre', 'coprono', 'dose', 'dosi',
   // Verbi e temi delle richieste che il canale RIFIUTA: devono restare riconoscibili,
   // mai «corretti» verso un'operazione ammessa («imposta» non diventa «importa»).
   'imposta', 'impostare', 'cambia', 'cambiare', 'modifica', 'modificare', 'crea', 'creare', 'elimina', 'cancella',

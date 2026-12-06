@@ -92,7 +92,8 @@
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
 | `interpret.ts`, `frames.ts` | Dal testo all'intenzione (a regole); `Frame` = proposta ancora correggibile |
 | `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo; zona di un taglio (`assessSource`), copertura (`sourceCoverage`), riepilogo operativo (`documentSummary`), estratto dichiarato (`excerpt`). Le tabelle a colonne le legge `modules/goods-receipts/ddt-table.ts` |
-| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 45 azioni; un file per dominio |
+| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 46 azioni; un file per dominio |
+| `handlers/coverage.ts` | **Copertura delle ricette secondo le giacenze** (`production.coverage`, sola lettura) — vedi sotto |
 | `handlers/receiving.ts`, `handlers/link-choice.ts`, `receiving-amend.ts` | **DDT → catalogo → ricevimento** (094): «merce arrivata» e «aggiungi i prodotti» da un documento letto, domanda raggruppata sui collegamenti incerti, rettifiche scritte a una riga (vedi sotto) |
 | `shared-order.ts`, `handlers/shared-orders.ts` | Ordine a un fornitore **collegato a BakeryOs** dal suo catalogo condiviso (vedi sotto) |
 | `engine.ts` | Un messaggio in ingresso: identità e ruolo, deduplica, recupero delle conferme rimaste a metà, lettura, proposta, ricevuta; `recipientGate` prima di ogni consegna |
@@ -302,6 +303,48 @@ Il collaudo `15-giornata-completa-r5` svolge in chat **ogni** attività del camp
 `reports/reduction-system/day-simulation.json` (risultato **simulato**, non misura sul campo). Chi aggiunge
 un'attività al campione deve aggiungere il suo flusso lì: il collaudo confronta i due elenchi.
 
+## Copertura delle ricette e domande consecutive (6 dicembre 2026)
+
+`production.coverage` risponde a «con gli ingredienti che ho che ricette posso fare?», «mi bastano gli ingredienti
+per la crostata?», «che cosa mi manca per 3 infornate di brioche?», «che cosa posso produrre oggi?». È una
+**lettura** per i tre ruoli: non apre proposte, non muove nulla. Regole da non rompere:
+
+- **Il confronto avviene dentro BakeryOS.** `production.getRecipeCoverage` → `modules/production/coverage.ts`
+  (puro), che riusa `aggregateLiveRequirements` (stessa somma delle righe dello stesso ingrediente, stessa
+  conversione di unità) e aggiunge solo gli stati che un fabbisogno di piano non distingue. Nessun modello,
+  nessun provider esterno: l'interprete resta a regole.
+- **Cinque esiti distinti, mai fusi**: *manca* (saldo ≥ 0 insufficiente, con la quantità), *saldo negativo* (vale
+  zero e lo si dice), *saldo mai registrato* (nessuna riga in `inventory_levels` = nessun movimento: «non lo so»,
+  non «manca»), *unità non convertibile* (nessun totale parziale), *ricetta incompleta* (senza righe, riga
+  illeggibile, dose non positiva: non è «coperta» per assenza di fabbisogno). Un **guasto di lettura** è un
+  errore propagato: il motore risponde con il messaggio tecnico, mai con un elenco vuoto.
+- **Che cosa NON considera, detto in ogni risposta** (`COVERAGE_BASIS`): usa il solo saldo registrato, non
+  toglie i lotti scaduti né gli impegni dei piani aperti. Se un giorno il calcolo cambia, cambia quella frase.
+- **Una ricetta per volta.** Ogni ricetta è confrontata da sola con l'intero saldo; quando due ricette coperte
+  usano lo stesso ingrediente la risposta lo dichiara (`sharedStock`), e dice se insieme ci stanno.
+- **Letture paginate, niente `.in()` lungo** (`production/repository.getCoverageData`): una lettura troncata
+  farebbe dire «saldo sconosciuto» a torto.
+- **Dosi**: «dose/dosi» = infornata. I pezzi diventano infornate intere con `toBatches` (lo stesso del piano);
+  senza i pezzi per infornata a catalogo si chiede, in chiaro.
+- **Ambiguità senza pulsanti.** Un nome ambiguo («i cornetti») o una ricetta non detta producono una domanda in
+  testo (`askFor` → esito `unknown` con `topic`), non `doubt()`: quella inserirebbe una proposta.
+- `asksCoverage` esenta queste domande dai filtri «ipotesi» e «negazione» («che ricette **potrei** fare?»,
+  «**non** so se mi bastano…»); il passato resta un racconto. «cosa posso fare?» da solo resta l'aiuto.
+  «domani possiamo fare 40 brioche» (senza domanda, con data e quantità) resta un piano da confermare.
+
+**Il filo delle domande consecutive** («E per la crostata?», «e per 3 infornate?», «e domani?», «perché il costo
+di questa ricetta è salito?»). Dopo una consultazione il motore scrive sull'evento stesso
+(`whatsapp_events.transcript.topic`) **solo** l'id dell'azione, i suoi parametri (id, date, numeri) e la persona:
+nessun nome, nessuna quantità di magazzino, nessun testo. `previousTopic` lo rilegge per il messaggio
+**immediatamente** successivo della stessa chat e lo scarta se: è passato più di `TOPIC_TTL_MS` (10 minuti),
+collegamento, organizzazione o persona non coincidono, l'azione non è una lettura del registro ammessa al ruolo
+di adesso. L'interprete (`followUp`) lo usa solo per una frase **ellittica** (nomi a catalogo, quantità, date e
+parole di raccordo) che comincia con «e/invece/per…» — o che risponde a una domanda appena fatta (`asked`) — e
+ogni id ripreso deve stare nel catalogo di adesso. Il risultato è sempre una nuova **lettura** che passa da
+`runRead` (schema, ruolo, RLS): il filo non conferma, non riapre e non crea scritture. Senza filo la domanda
+ellittica riceve «scrivimela per intero», non una proposta. Le proposte aperte che aspettano un dato hanno la
+precedenza (`answer` viene prima dell'interprete). Nessuna migrazione: `transcript` è la colonna jsonb che c'era.
+
 ## Dal canale al sito
 
 Il canale non ha una vista propria dei dati: ciò che conferma finisce nei servizi di dominio, e il sito lo
@@ -434,7 +477,8 @@ Il banco usa un **secondo stack locale** (`bakeryos-telegram`, porte 55320-55324
    l'elenco in `registry.test.ts`. Dichiara `idempotent: true` **solo** se il servizio riceve
    `ctx.requestKey`, restituisce lo stesso esito a parità di contenuto e rifiuta la stessa
    chiave con contenuto diverso: è ciò che autorizza il recupero a ripetere la chiamata.
-4. Intenzione in `interpret.ts`, con un test in `__tests__/interpret.test.ts`.
+4. Intenzione in `interpret.ts`, con un test in `__tests__/interpret.test.ts`. Una **consultazione** non usa
+   `doubt()` né un quadro: se manca un dato si chiede in testo (`askFor`).
 5. Un collaudo d'integrazione: messaggio → proposta → conferma → effetto letto dal servizio
    che alimenta la pagina del sito, più un caso ambiguo e un tentativo doppio.
 6. Riga nella mappa dell'ADR 014.

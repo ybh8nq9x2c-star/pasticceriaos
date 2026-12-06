@@ -39,7 +39,7 @@ Alla ricezione di un messaggio di un mittente collegato, il backend firma un JWT
 
 ### Registro esplicito delle azioni
 
-`registry.ts` elenca le 36 azioni eseguibili. Ogni voce ha id stabile, schema Zod chiuso, ruoli ammessi (dal 2026-12-03 la matrice di ADR 015; alla nascita solo `owner`), effetti dichiarati e il servizio di dominio che la esegue. Un `actionId` che non è nel registro non si esegue, qualunque cosa dica il messaggio, un pulsante vecchio o una proposta alterata nel database. Non esistono voci per fornitori o impostazioni.
+`registry.ts` elenca le azioni eseguibili (36 alla nascita, 46 dal 2026-12-06). Ogni voce ha id stabile, schema Zod chiuso, ruoli ammessi (dal 2026-12-03 la matrice di ADR 015; alla nascita solo `owner`), effetti dichiarati e il servizio di dominio che la esegue. Un `actionId` che non è nel registro non si esegue, qualunque cosa dica il messaggio, un pulsante vecchio o una proposta alterata nel database. Non esistono voci per fornitori o impostazioni.
 
 Le scritture sono in due tempi:
 
@@ -95,6 +95,7 @@ Errore tecnico del fornitore, risposta troncata dal limite di output e «nessun 
 |---|---|---|---|---|
 | «Cosa facciamo domani?» | giorno (default oggi) | `production.plan_view` → `production.listPlans + getPlan` | nessuno | Produzione |
 | «Fabbisogno di domani» | giorno | `production.requirements` → `computePlanRequirements` | nessuno | dettaglio del piano |
+| «Con gli ingredienti che ho che ricette posso fare?» · «Mi bastano gli ingredienti per la crostata?» · «Che cosa mi manca per 3 infornate di brioche?» (2026-12-06) | nessuno, oppure ricetta e dosi (una, se non dette) | `production.coverage` → `getRecipeCoverage` (`production/coverage.ts`) | nessuno: confronto fra dosi e saldi registrati, una ricetta per volta; distingue manca / saldo negativo / saldo mai registrato / unità non convertibile / ricetta incompleta; dichiara che non toglie lotti scaduti né impegni dei piani aperti | Ricette, Magazzino |
 | «Domani 40 brioche e 2 infornate di cornetti» | ricette a catalogo, quantità, giorno | `production.plan_set` → `createPlan` (requestKey) / `updatePlan` | piano in bozza creato o righe aggiornate; nessun movimento | Produzione |
 | «Ho appena sfornato 24 cornetti» · «Ho sfornato 92 brioche rispetto alle 100 previste» | ricetta, pezzi ottenuti (e previsti, se diversi) | `production.quick_produce` → `quickProduce` (chiave, ottenuto, impronta della ricetta — 092) | scarico ingredienti per le infornate intere (FEFO), a banco i pezzi **ottenuti**; una volta sola anche al reinvio; le infornate contano prima fra quelle previste dal piano di oggi e non ancora registrate, solo l'eccedenza è «in più» (093) | Produzione, Magazzino, Banco |
 | «Completa il piano di oggi» | giorno | `production.plan_complete` → `completePlan` (chiave — 092) | scarico delle sole infornate non ancora registrate; il reinvio restituisce l'esito di allora | Produzione |
@@ -182,6 +183,35 @@ Una dose illeggibile resta aperta finché il titolare non la scrive; la resa man
 ### Fuori dal canale, per decisione
 
 Fornitori (creare, modificare, disattivare, collegare al marketplace), ruoli e utenti, dati dell'organizzazione, POS e mappature, listini, soglie minime, modifica della settimana tipo, notifiche, collegamento WhatsApp. Un messaggio che contiene una parte ammessa e una vietata esegue solo la prima e dichiara quella esclusa; «Crea il fornitore Rossi e ordinagli 20 kg» non diventa un ordine a un altro Rossi.
+
+## Consultazioni trasversali e domande consecutive (aggiunta del 2026-12-06)
+
+**Contesto.** Dopo «Quanto farina ho?» la domanda «Con gli ingredienti che ho che ricette posso fare?» riceveva il
+menu generico: nessuna azione incrociava ricette e magazzino, e ogni messaggio era letto da solo.
+
+**Decisione.**
+
+1. Una lettura in più nel registro, `production.coverage` (tre ruoli), che confronta dentro BakeryOS le dosi
+   delle ricette attive con i saldi registrati. Il calcolo è un modulo puro di `modules/production` che riusa il
+   fabbisogno esistente; il canale formatta soltanto. Resta vero che il registro è l'unica porta: lo schema è
+   chiuso (al più 5 ricette, dosi 1–999), l'organizzazione è quella della sessione, un id di un'altra pasticceria
+   non trova nulla.
+2. Il calcolo usa **solo i saldi** (`inventory_levels`) e lo dichiara in ogni risposta: non toglie i lotti
+   scaduti né gli ingredienti che i piani aperti consumeranno. La produzione scarica dal saldo e usa i lotti
+   per la tracciabilità (quelli scaduti vengono saltati e dichiarati, 066): il saldo può quindi contenere merce
+   di lotti scaduti. Perciò si parla di «copertura secondo le giacenze registrate», non di disponibilità.
+3. Un **filo** breve fra una consultazione e la domanda che la segue. Si conserva sull'evento l'id dell'azione
+   con i suoi parametri (id, date, numeri) e la persona; vale per il messaggio immediatamente successivo della
+   stessa chat, per 10 minuti, se collegamento, organizzazione e persona coincidono; serve solo a completare una
+   frase ellittica e produce sempre una nuova lettura che passa dal registro. Non è memoria di conversazione e
+   non tocca le scritture: quelle restano anteprima + pulsante.
+4. L'interprete resta **a regole**. Un modello per le formulazioni libere non è attivato: se verrà proposto,
+   potrà solo suggerire un intento e i suoi parametri al server (che valida con lo stesso registro), e l'invio
+   del testo dei messaggi a un provider esterno richiede prima una decisione esplicita.
+
+**Limiti dichiarati.** La copertura non è una prenotazione: due ricette coperte una per una possono non starci
+insieme (la risposta lo dice quando condividono un ingrediente). Un semilavorato non è modellato: una ricetta è
+fatta di soli ingredienti a magazzino. Il filo non sopravvive a un messaggio in mezzo né a un cambio di chat.
 
 ## Telegram come banco di prova (aggiunta del 2026-12-02)
 

@@ -57,6 +57,7 @@ export const HELP = [
   '• «domani 40 brioche e 2 infornate di crostata»',
   '• «ho sfornato 24 cornetti»',
   '• «quanto burro mi resta?»',
+  '• «che ricette posso fare con quello che ho?» · «che cosa mi manca per la crostata?»',
   '• «prepara l\'ordine per Bianchi, 10 kg di burro»',
   '• «sono arrivati 8 kg di burro»',
   '• «ho contato 8 kg di mandorle»',

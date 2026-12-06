@@ -13,12 +13,13 @@ import * as repo from './repository';
 import { aggregateLiveRequirements, type RecipeBomForReq, type LiveRequirement } from './requirements';
 import { computeApplyCandidates } from './template';
 import { computePlanPreflight, romeToday, type PreflightResult } from './preflight';
+import { recipeCoverage, sharedStock, type RecipeCoverage, type SharedStock } from './coverage';
 import { quickProduceSummary } from './completion-report';
-import { completePlanOptionsSchema, createPlanSchema, quickProduceSchema, updatePlanSchema, saveWeekTemplateSchema } from './schemas';
+import { completePlanOptionsSchema, createPlanSchema, quickProduceSchema, recipeCoverageSchema, updatePlanSchema, saveWeekTemplateSchema } from './schemas';
 import type { PlanCompletionReport, ProductionPlan, ProductionPlanListItem, WeekTemplateDay, ApplyTemplateResult } from './types';
 import type { CreatePlanInput, QuickProduceInput, UpdatePlanInput } from './schemas';
 
-export type { LiveRequirement };
+export type { LiveRequirement, RecipeCoverage, SharedStock };
 
 // ---------------------------------------------------------------------------
 // Queries
@@ -237,6 +238,44 @@ export async function computePlanRequirements(
   const stockById = new Map((levels ?? []).map((l) => [l.ingredient_product_id as string, Number(l.current_quantity)]));
 
   return aggregateLiveRequirements(recipes, batchByRecipe, stockById);
+}
+
+export interface RecipeCoverageReport {
+  /** Una voce per ricetta valutata, in ordine di nome (o nell'ordine chiesto). */
+  recipes: RecipeCoverage[];
+  /** Ricette chieste per id che non sono fra le attive leggibili con questa sessione. */
+  notFound: string[];
+  /** Scorte contese fra le ricette coperte: ciascuna è valutata da sola. */
+  shared: SharedStock[];
+}
+
+/**
+ * «Con le giacenze registrate, quali ricette posso fare?» / «mi bastano gli
+ * ingredienti per N dosi di X?». Sola lettura, con la sessione di chi chiede
+ * (RLS + organizzazione della sessione: un id di un'altra pasticceria non
+ * trova nulla). Senza `items`: tutte le ricette attive, una dose ciascuna.
+ * Il confronto usa il SOLO saldo registrato (`inventory_levels`): non toglie i
+ * lotti scaduti né gli ingredienti che i piani aperti consumeranno. Un errore
+ * di lettura è propagato: mai un elenco vuoto o un «non lo so» al suo posto.
+ */
+export async function getRecipeCoverage(raw: unknown = {}): Promise<RecipeCoverageReport> {
+  const orgId = await requireOrgId();
+  const { items } = recipeCoverageSchema.parse(raw);
+
+  // La stessa ricetta chiesta due volte: le dosi si sommano.
+  const wanted = new Map<string, number>();
+  for (const it of items ?? []) wanted.set(it.recipeId, (wanted.get(it.recipeId) ?? 0) + it.batches);
+
+  const { recipes, stockById } = await repo.getCoverageData(orgId, items ? [...wanted.keys()] : null);
+  const byId = new Map(recipes.map((r) => [r.id, r]));
+  const evaluated = items
+    ? [...wanted.entries()].flatMap(([id, batches]) => (byId.has(id) ? [recipeCoverage(byId.get(id)!, batches, stockById)] : []))
+    : recipes.map((r) => recipeCoverage(r, 1, stockById));
+  return {
+    recipes: evaluated,
+    notFound: items ? [...wanted.keys()].filter((id) => !byId.has(id)) : [],
+    shared: sharedStock(evaluated),
+  };
 }
 
 /**

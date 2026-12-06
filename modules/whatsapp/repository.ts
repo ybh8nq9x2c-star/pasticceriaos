@@ -180,6 +180,18 @@ export async function getEvent(id: string): Promise<EventRow | null> {
   return (data as EventRow | null) ?? null;
 }
 
+/**
+ * L'evento che precede `event` nella STESSA chat (stesso collegamento), qualunque esso sia. Serve al filo delle
+ * domande consecutive: se il messaggio di prima non era una consultazione, non c'è nessun filo da riprendere.
+ */
+export async function previousEvent(event: Pick<EventRow, 'id' | 'created_at'>, linkId: string): Promise<EventRow | null> {
+  const { data, error } = await db().from('whatsapp_events').select('*')
+    .eq('link_id', linkId).neq('id', event.id).lte('created_at', event.created_at)
+    .order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return (data as EventRow | null) ?? null;
+}
+
 export async function patchEvent(id: string, patch: Partial<{
   status: EventRow['status']; transcript: unknown; transcript_status: string; reply: unknown; reply_sent: boolean; media_sha256: string;
 }>): Promise<void> {

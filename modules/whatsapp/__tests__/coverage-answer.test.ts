@@ -1,0 +1,122 @@
+// La risposta di `production.coverage`: che cosa dice e che cosa NON dice. Il calcolo è quello vero
+// (modules/production/coverage.ts); finto è solo il servizio che legge ricette e saldi.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { recipeCoverage, sharedStock, type CoverageRecipe } from '@/modules/production/coverage';
+
+vi.mock('server-only', () => ({}));
+const getRecipeCoverage = vi.fn();
+vi.mock('@/modules/production/service', () => ({ getRecipeCoverage: (...args: unknown[]) => getRecipeCoverage(...args) }));
+
+import { COVERAGE_BASIS, coverage } from '../handlers/coverage';
+import type { ActionContext } from '../contract';
+import { CATALOG, TODAY } from './fixtures';
+
+const ctx: ActionContext = { today: TODAY, now: new Date(`${TODAY}T08:00:00Z`), userId: 'u', organizationId: 'o', catalog: CATALOG, source: null, requestKey: '00000000-0000-4000-8000-000000000000' };
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const farina = { id: 'farina', name: 'Farina 00', unit: 'kg' as const };
+const burro = { id: 'burro', name: 'Burro', unit: 'kg' as const };
+const uova = { id: 'uova', name: 'Uova', unit: 'pz' as const };
+const brioche: CoverageRecipe = { id: id(1), name: 'Brioche', ingredients: [{ quantity: 1, unit: 'kg', product: farina }, { quantity: 500, unit: 'g', product: burro }] };
+const crostata: CoverageRecipe = { id: id(2), name: 'Crostata', ingredients: [{ quantity: 400, unit: 'g', product: farina }, { quantity: 250, unit: 'g', product: burro }, { quantity: 3, unit: 'pz', product: uova }] };
+
+function serve(recipes: CoverageRecipe[], stock: Record<string, number>) {
+  const stockById = new Map(Object.entries(stock));
+  getRecipeCoverage.mockImplementation(async (raw: { items?: { recipeId: string; batches: number }[] } = {}) => {
+    const evaluated = raw.items
+      ? raw.items.flatMap((i) => { const r = recipes.find((x) => x.id === i.recipeId); return r ? [recipeCoverage(r, i.batches, stockById)] : []; })
+      : recipes.map((r) => recipeCoverage(r, 1, stockById));
+    return { recipes: evaluated, notFound: (raw.items ?? []).filter((i) => !recipes.some((r) => r.id === i.recipeId)).map((i) => i.recipeId), shared: sharedStock(evaluated) };
+  });
+}
+const answer = async (payload: Parameters<typeof coverage.answer>[0]) => (await coverage.answer(coverage.schema.parse(payload) as never, ctx)).join('\n');
+
+beforeEach(() => { getRecipeCoverage.mockReset(); });
+
+describe('risposta: elenco delle ricette', () => {
+  it('due ricette coperte una per una che insieme NON ci stanno: lo dice', async () => {
+    serve([brioche, crostata], { farina: 10, burro: 0.6, uova: 12 });
+    const out = await answer({});
+    expect(out).toMatch(/almeno una dose intera di 2 ricette su 2 attive:/);
+    expect(out).toMatch(/Le valuto una per volta: Brioche, Crostata usano le stesse scorte \(Burro, Farina 00\)\. Tutte insieme non ci stanno: Burro non basta per farle tutte\./);
+    expect(out).toContain(COVERAGE_BASIS);
+  });
+
+  it('scorte in comune che bastano per tutte: lo dice senza allarmare', async () => {
+    serve([brioche, crostata], { farina: 10, burro: 5, uova: 12 });
+    expect(await answer({})).toMatch(/Per una dose di ciascuna le scorte in comune bastano\./);
+  });
+
+  it('nessuna ricetta attiva: lo dichiara, senza numeri inventati', async () => {
+    serve([], {});
+    const out = await answer({});
+    expect(out).toMatch(/Non ci sono ricette attive/);
+    expect(out).not.toContain(COVERAGE_BASIS);
+  });
+
+  it('una sola ricetta attiva e scoperta', async () => {
+    serve([crostata], { farina: 10, burro: 5 });
+    const out = await answer({});
+    expect(out).toMatch(/per l'unica ricetta attiva non risultano gli ingredienti di una dose intera\./);
+    expect(out).toMatch(/Non riesco a valutare: Crostata \(saldo mai registrato: Uova\)\./);
+    expect(out).toMatch(/«che cosa mi manca per crostata\?»/);
+  });
+
+  it('l\'elenco è limitato: una pasticceria con molte ricette non supera un messaggio', async () => {
+    const many: CoverageRecipe[] = Array.from({ length: 80 }, (_, i) => ({ id: id(100 + i), name: `Ricetta ${String(i).padStart(2, '0')}`, ingredients: [{ quantity: 1, unit: 'kg' as const, product: { id: `solo-${i}`, name: `Ingrediente ${i}`, unit: 'kg' as const } }] }));
+    serve(many, Object.fromEntries(many.slice(0, 45).map((_, i) => [`solo-${i}`, 5])));
+    const out = await answer({});
+    expect(out).toMatch(/45 ricette su 80 attive/);
+    expect(out).toMatch(/…e altre 15/);
+    expect(out).toMatch(/Non riesco a valutare: .* e altre 25\./);
+    expect(out.length).toBeLessThan(3500);
+  });
+});
+
+describe('risposta: una ricetta', () => {
+  it('l\'ingrediente chiesto che NON basta sta fra le mancanze, non fra «basta»', async () => {
+    serve([brioche], { farina: 10, burro: 0.2 });
+    const out = await answer({ items: [{ recipeId: brioche.id, batches: 1 }], ingredientProductIds: [id(9)] });
+    expect(out).toMatch(/Brioche, 1 dose: no/);
+    expect(out).toMatch(/• Burro: servono 0,5 kg, in magazzino 0,2 kg → mancano 0,3 kg/);
+    expect(out).not.toMatch(/: basta\./);
+  });
+
+  it('più ricette nello stesso messaggio: una sezione ciascuna, la nota sulle scorte in comune, la base una volta sola', async () => {
+    serve([brioche, crostata], { farina: 10, burro: 0.6, uova: 12 });
+    const out = await answer({ items: [{ recipeId: brioche.id, batches: 1 }, { recipeId: crostata.id, batches: 1 }] });
+    expect(out).toMatch(/Brioche, 1 dose: sì/);
+    expect(out).toMatch(/Crostata, 1 dose: sì/);
+    expect(out).toMatch(/Tutte insieme non ci stanno: Burro non basta/);
+    expect(out.split(COVERAGE_BASIS)).toHaveLength(2);
+  });
+
+  it('ricetta non trovata fra le attive: nessun dato, nessuna nota di calcolo', async () => {
+    serve([brioche], { farina: 10, burro: 5 });
+    const out = await answer({ items: [{ recipeId: id(77), batches: 1 }] });
+    expect(out).toBe('Non trovo questa ricetta fra quelle attive della tua pasticceria.');
+  });
+
+  it('il servizio riceve solo ricetta e dosi: i campi di sola presentazione non entrano nel calcolo', async () => {
+    serve([brioche], { farina: 100, burro: 50 });
+    const out = await answer({ items: [{ recipeId: brioche.id, batches: 3, pieces: 50, piecesPerBatch: 20 }] });
+    expect(getRecipeCoverage).toHaveBeenCalledWith({ items: [{ recipeId: brioche.id, batches: 3 }] });
+    expect(out).toMatch(/Brioche, 50 pezzi = 3 dosi da 20: sì/);
+  });
+
+  it('un errore del servizio esce com\'è: è il motore a dichiararlo, la risposta non lo trasforma in un elenco vuoto', async () => {
+    getRecipeCoverage.mockRejectedValue(new Error('socket hang up'));
+    await expect(answer({})).rejects.toThrow('socket hang up');
+    await expect(answer({ items: [{ recipeId: brioche.id, batches: 1 }] })).rejects.toThrow('socket hang up');
+  });
+
+  it('lo schema è chiuso e limitato', () => {
+    expect(coverage.schema.safeParse({ items: [] }).success).toBe(false);
+    expect(coverage.schema.safeParse({ items: Array.from({ length: 6 }, (_, i) => ({ recipeId: id(i), batches: 1 })) }).success).toBe(false);
+    expect(coverage.schema.safeParse({ items: [{ recipeId: id(1), batches: 1000 }] }).success).toBe(false);
+    expect(coverage.schema.safeParse({ items: [{ recipeId: 'crostata', batches: 1 }] }).success).toBe(false);
+    expect(coverage.schema.safeParse({ items: [{ recipeId: id(1), batches: 1, organizationId: id(2) }] }).success).toBe(false);
+    expect(coverage.schema.safeParse({ table: 'inventory_levels' }).success).toBe(false);
+    expect(coverage.kind).toBe('read');
+    expect(coverage.roles).toEqual(['owner', 'baker', 'viewer']);
+  });
+});

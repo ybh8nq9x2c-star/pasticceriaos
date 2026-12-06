@@ -21,7 +21,7 @@ import {
 import { findMentions, type Ambiguity, type Mention, type Ref } from './resolve';
 import { salesPeriod } from './sales-period';
 import {
-  buildFrame, type Built, type Catalog, type Draft, type Frame, type IngredientItem, type IngredientRef,
+  buildFrame, toBatches, type Built, type Catalog, type Draft, type Frame, type IngredientItem, type IngredientRef,
   type Option, type Pending, type RecipeItem, type RecipeRef, type SaidUnit, type SupplierRef,
 } from './frames';
 
@@ -31,12 +31,26 @@ export type Outcome =
   | { type: 'choice'; question: string; options: { label: string; frame: Frame }[]; notes: string[] }
   | { type: 'forbidden'; rule: 'suppliers' | 'settings'; said: string }
   | { type: 'ignored'; reason: 'hypothesis' | 'history' | 'reminder' | 'negated' | 'statement' | 'dependent'; said: string }
-  /** `explained`: `said` è già una frase completa per il titolare (cosa non torna e perché), non un frammento da citare. */
-  | { type: 'unknown'; said: string; explained?: true };
+  /**
+   * `explained`: `said` è già una frase completa per il titolare (cosa non torna e perché), non un frammento da citare.
+   * `topic`: la consultazione a cui manca un dato («quale ricetta?»): la risposta breve che segue la completa.
+   */
+  | { type: 'unknown'; said: string; explained?: true; topic?: Draft };
+
+/**
+ * L'ultima CONSULTAZIONE della stessa chat, se recente (la carica e la convalida il motore: stessa persona,
+ * stesso collegamento, stessa organizzazione, pochi minuti). Serve solo a completare una domanda ellittica
+ * («e per la crostata?»): non porta mai a una scrittura, e ogni id ripreso deve stare nel catalogo di ORA.
+ */
+export interface PreviousTopic extends Draft {
+  /** Il turno precedente ha chiesto un dato mancante («quale ricetta?»): vale anche una risposta senza «e…». */
+  asked?: boolean;
+}
 
 export interface InterpretContext {
   today: string;
   catalog: Catalog;
+  previous?: PreviousTopic | null;
 }
 
 interface Clause {
@@ -380,9 +394,49 @@ function asksInsight(clause: Clause): boolean {
   return (SPEND_WORDS.test(t) && clause.recipes.length === 0 && !/\blista\b/u.test(t)) || (COST_WORDS.test(t) && (clause.question || ASKING.test(t)));
 }
 
+// ── Copertura: quali ricette coprono le giacenze, che cosa manca per farne una ──
+// Sono CONSULTAZIONI (azione `production.coverage`): mai un quadro, mai una proposta.
+const MAKE = String.raw`(?:fare|produrre|preparare|sfornare|infornare|cucinare|realizzare)`;
+const CAN = String.raw`(?:posso|possiamo|potrei|potremmo|riesco a|riusciamo a|si puo|si possono|si riesce a|ce la faccio a|ce la facciamo a)`;
+const CAN_MAKE = new RegExp(String.raw`\b${CAN} (?:(?:ancora|gia|oggi|adesso|ora|subito|domani) )?${MAKE}\b`, 'u');
+/** «fare» da solo è troppo generico («cosa posso fare?» chiede che cosa sa fare il canale). */
+const PRODUCE_VERB = /\b(?:produrre|sfornare|infornare|cucinare)\b/u;
+const ENOUGH = /\b(?:bast\w+|abbastanza|sufficient\w*|a sufficienza|ce la faccio|ce la facciamo)\b/u;
+const ON_HAND = /\b(?:ingredient\w*|scort\w*|giacenz\w*|magazzino|dispensa|materie prime|(?:quello|quel|cio) che (?:ho|abbiamo|c e|mi resta|mi rimane|ci resta|ci rimane|resta|rimane))\b/u;
+const MISSING_FOR = /\b(?:cosa|cos|che|quali ingredienti|quanto) (?:e che )?(?:mi |ci )?(?:manca|mancano|serve|servono|occorre|occorrono) (?:ancora )?per\b/u;
+const NEEDS = /\b(?:serv\w+|occorr\w+|ci vuole|ci vogliono|manc\w+)\b/u;
+const NOT_COVERAGE = /\b(?:ordin\w*|riordin\w*|prenot\w*|vendut\w*|vendit\w*|cost[oi]|costa\w*|lista|document\w*|fattur\w*|ddt|banco|sfornat\w*)\b/u;
+
+/** 'all' = tutte le ricette attive; 'recipes' = le ricette nominate; 'which' = manca la ricetta; 'plan' = è il fabbisogno di un piano. */
+function asksCoverage(clause: Clause): 'all' | 'recipes' | 'which' | 'plan' | null {
+  const t = clause.text;
+  if (NOT_COVERAGE.test(t)) return null;
+  const named = clause.recipes.length + clause.recipeDoubts.length > 0;
+  const planned = /\b(?:piano|fabbisogno)\b/u.test(t);
+  if (named) {
+    if (planned) return null;
+    // «bastano le brioche per domani?» parla dei pezzi al banco, non degli ingredienti: serve un riferimento alle scorte.
+    if (ENOUGH.test(t) && (ON_HAND.test(t) || clause.ingredients.length > 0 || CAN_MAKE.test(t))) return 'recipes';
+    if (MISSING_FOR.test(t)) return 'recipes';
+    if (clause.ingredients.length > 0 && NEEDS.test(t) && (clause.question || /\bquant[oaie]\b/u.test(t))) return 'recipes';
+    // «posso fare 3 infornate di brioche?» chiede; «domani possiamo fare 40 brioche» (senza domanda) pianifica.
+    if (CAN_MAKE.test(t) && (clause.question || !(clause.dates.some((d) => !d.past) && clause.quantities.length > 0))) return 'recipes';
+    return null;
+  }
+  if (clause.ingredients.length > 0 || clause.ingredientDoubts.length > 0) return null;
+  if (CAN_MAKE.test(t) && (/\b(?:ricett\w*|dolci|prodotti)\b/u.test(t) || ON_HAND.test(t) || PRODUCE_VERB.test(t))) return 'all';
+  if (/\bricett\w*\b/u.test(t) && ON_HAND.test(t) && (clause.question || ENOUGH.test(t) || /\b(?:fattibil\w*|possibil\w*|copert\w*|disponibil\w*|pronte)\b/u.test(t))) return 'all';
+  // «mi bastano gli ingredienti?» senza dire per che cosa: per un piano o un giorno è il fabbisogno, altrimenti si chiede la ricetta.
+  if (ENOUGH.test(t) && ON_HAND.test(t)) return planned || clause.dates.some((d) => !d.past) ? 'plan' : 'which';
+  return null;
+}
+
 // ── Frasi che non sono operazioni ────────────────────────────────────────────
 function notAnOperation(clause: Clause): Outcome | null {
   const t = clause.text;
+  // «che ricette potrei fare?», «non so se mi bastano gli ingredienti per la crostata»: sono domande sul
+  // magazzino di adesso, non ipotesi né negazioni di un comando. Il passato resta un racconto.
+  if (asksCoverage(clause) && !clause.dates.some((d) => d.past)) return null;
   if (/^se\b/u.test(t) || /\b(?:forse|magari|potremmo|potrei|pensavo|penserei|chissa|eventualmente|nel caso|dovessimo|sto pensando|stavo pensando)\b/u.test(t)) {
     return { type: 'ignored', reason: 'hypothesis', said: clause.said };
   }
@@ -478,6 +532,116 @@ function bookingWho(clause: Clause): string | null {
 
 const read = (actionId: string, payload: Record<string, unknown> = {}): Outcome => ({ type: 'read', draft: { actionId, payload } });
 const explain = (said: string): Outcome => ({ type: 'unknown', explained: true, said });
+const COVERAGE = 'production.coverage';
+/** Una domanda in chiaro, senza proposta: la risposta breve che segue completa `topic`. */
+const askFor = (said: string, topic: Draft): Outcome => ({ type: 'unknown', explained: true, said, topic });
+
+/** «quale ricetta intendi?» per una consultazione: testo, non pulsanti — una lettura non apre proposte. */
+function whichRecipe(doubts: Ambiguity<RecipeRef>[]): Outcome {
+  const [first] = doubts;
+  const names = first.candidates.slice(0, 4).map((c) => `«${c.name}»`);
+  return askFor(
+    `«${first.said}»: quale ricetta intendi? Trovo ${names.join(', ')}${first.candidates.length > 4 ? ' e altre' : ''}. Riscrivimi il nome completo.`,
+    { actionId: COVERAGE, payload: {} },
+  );
+}
+
+/** La lettura di copertura per le ricette nominate, con le dosi dette (una, se non dette). */
+function coverageRead(clause: Clause, rec: { pairs: Paired<RecipeRef>[]; loose: Quantity[] }): Outcome[] {
+  const out: Outcome[] = [];
+  const items: { recipeId: string; batches: number; pieces?: number; piecesPerBatch?: number }[] = [];
+  const pairs = rec.pairs.filter((p, i, all) => all.findIndex((x) => x.mention.ref.id === p.mention.ref.id) === i);
+  // «mi bastano gli ingredienti per la crostata per 3 infornate?»: la quantità sciolta vale per l'unica ricetta nominata.
+  if (pairs.length === 1 && !pairs[0].quantity && rec.loose.length === 1) pairs[0] = { ...pairs[0], quantity: rec.loose[0] };
+  for (const p of pairs.slice(0, 5)) {
+    const ref = p.mention.ref;
+    const item = recipeItem(p);
+    if (item.amount === null) { items.push({ recipeId: ref.id, batches: 1 }); continue; }
+    const batches = toBatches(item, ref);
+    if ('ask' in batches || batches.batchCount > 999) {
+      out.push(askFor(
+        `Per ${ref.name} dimmi quante infornate (dosi) vuoi valutare, ad esempio «mi bastano gli ingredienti per 2 infornate di ${ref.name.toLowerCase()}?».`,
+        { actionId: COVERAGE, payload: { items: [{ recipeId: ref.id, batches: 1 }] } },
+      ));
+      continue;
+    }
+    items.push({
+      recipeId: ref.id, batches: batches.batchCount,
+      ...(batches.requestedPieces !== null && batches.piecesPerBatch !== null ? { pieces: batches.requestedPieces, piecesPerBatch: batches.piecesPerBatch } : {}),
+    });
+  }
+  if (items.length > 0) {
+    const focus = [...new Set(clause.ingredients.map((m) => m.ref.id))].slice(0, 5);
+    out.unshift(read(COVERAGE, { items, ...(focus.length > 0 ? { ingredientProductIds: focus } : {}) }));
+  }
+  if (pairs.length > 5) out.push(explain('Valuto al massimo 5 ricette per volta: le altre chiedimele in un altro messaggio.'));
+  if (clause.recipeDoubts.length > 0) out.push(whichRecipe(clause.recipeDoubts));
+  return out;
+}
+
+// ── Domande consecutive: «e per la crostata?», «e per 3 infornate?», «e domani?» ──
+/** Una domanda ellittica senza nulla a cui agganciarla: si chiede di scriverla per intero, non si indovina. */
+function noReference(clause: Clause): Outcome {
+  const name = (clause.recipes[0]?.ref.name ?? clause.recipeDoubts[0]?.said ?? null)?.toLowerCase() ?? null;
+  const day = clause.dates.find((d) => !d.past)?.label ?? null;
+  const example = name ? `mi bastano gli ingredienti per ${name}?` : day ? `cosa facciamo ${day}?` : 'mi bastano gli ingredienti per la crostata?';
+  return explain(`«${clause.said}»: non ho una domanda recente a cui collegarla (tengo il filo solo per pochi minuti e solo per le consultazioni). Scrivimela per intero, ad esempio «${example}».`);
+}
+const FOLLOW_LEAD = /^(?:e|ed|invece|allora|anche|per|mentre)\b/u;
+const FOLLOW_GLUE = /^(?:e|ed|invece|allora|anche|mentre|per|di|del|dello|della|dei|degli|delle|d|il|lo|la|i|gli|le|l|un|una|uno|con|ne|fare|farne|quella|quello|quelle|quelli)$/u;
+const DATE_FOLLOW = new Set(['production.plan_view', 'production.requirements', 'bookings.query']);
+
+/** Solo nomi a catalogo, quantità, date e parole di raccordo: una domanda che da sola non dice che cosa vuole. */
+function elliptical(clause: Clause): boolean {
+  if (clause.strangers.length > 0 || clause.suppliers.length + clause.supplierDoubts.length > 0 || clause.hasHole) return false;
+  const named = [...clause.recipes, ...clause.recipeDoubts, ...clause.ingredients, ...clause.ingredientDoubts, ...clause.quantities, ...clause.dates];
+  if (named.length === 0) return false;
+  const covered = spans(named);
+  return clause.tokens.every((x, i) => covered.has(i) || x.kind === 'punct' || (x.kind === 'word' && FOLLOW_GLUE.test(x.norm)));
+}
+
+/** L'UNICA ricetta dell'ultima consultazione, se è ancora nel catalogo di adesso. */
+function previousRecipe(ctx: InterpretContext): RecipeRef | null {
+  const prev = ctx.previous;
+  if (!prev) return null;
+  const payload = prev.payload as { items?: { recipeId?: unknown }[]; recipeId?: unknown; recipeIds?: unknown[] };
+  const ids = prev.actionId === COVERAGE ? (payload.items ?? []).map((i) => i.recipeId)
+    : prev.actionId === 'costs.recipe_change' ? [payload.recipeId]
+      : prev.actionId === 'sales.top_products' ? (payload.recipeIds ?? []) : [];
+  if (ids.length !== 1) return null;
+  return ctx.catalog.recipes.find((r) => r.id === ids[0]) ?? null;
+}
+
+/** Completa una domanda ellittica con l'ultima consultazione. null = non è una domanda di questo tipo. */
+function followUp(clause: Clause, ctx: InterpretContext, rec: { pairs: Paired<RecipeRef>[]; loose: Quantity[] }): Outcome[] | null {
+  if (!elliptical(clause)) return null;
+  const lead = FOLLOW_LEAD.test(clause.text);
+  const prev = ctx.previous ?? null;
+  if (!prev || !(lead || prev.asked)) return null;
+  const future = clause.dates.find((d) => !d.past) ?? null;
+  const recipes = clause.recipes.length + clause.recipeDoubts.length;
+  const ingredients = clause.ingredients.length + clause.ingredientDoubts.length;
+
+  if (prev.actionId === COVERAGE) {
+    if (recipes > 0 && clause.ingredientDoubts.length === 0) return coverageRead(clause, rec);
+    // «e per 3 infornate?»: stessa ricetta di prima, se era una sola ed è ancora a catalogo.
+    const ref = previousRecipe(ctx);
+    if (ref && recipes === 0 && ingredients === 0 && clause.quantities.length === 1) {
+      return coverageRead(clause, { pairs: [{ mention: { ref, start: 0, end: 0, full: true, fuzzy: false, qualifier: null }, quantity: clause.quantities[0] }], loose: [] });
+    }
+    return null;
+  }
+  if (prev.actionId === 'inventory.stock' && clause.ingredients.length > 0 && recipes === 0 && clause.quantities.length === 0) {
+    return [read('inventory.stock', { ingredientProductIds: [...new Set(clause.ingredients.map((m) => m.ref.id))].slice(0, 8) })];
+  }
+  if (prev.actionId === 'costs.recipe_change' && clause.recipes.length === 1 && ingredients === 0 && clause.quantities.length === 0) {
+    return [read('costs.recipe_change', { recipeId: clause.recipes[0].ref.id })];
+  }
+  if (DATE_FOLLOW.has(prev.actionId) && future && recipes + ingredients + clause.quantities.length === 0) {
+    return [read(prev.actionId, { date: future.iso })];
+  }
+  return null;
+}
 
 /** Un prodotto nominato e assente dal gestionale si dichiara: né saltato in silenzio, né sostituito con uno dal nome simile. */
 function strangerOutcome(clause: Clause, alongside: boolean): Outcome | null {
@@ -529,6 +693,22 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     }
   };
 
+  // ── Domanda ellittica dopo una consultazione: «e per la crostata?», «e per 3 infornate?» ──
+  const followed = followUp(clause, ctx, rec);
+  if (followed) return followed;
+
+  // «E per 3 infornate di brioche?» senza una consultazione recente: è una domanda, non un piano da proporre.
+  if (clause.question && FOLLOW_LEAD.test(t) && elliptical(clause) && !(clause.recipes.length === 0 && clause.ingredients.length > 0)) return noReference(clause);
+
+  // ── Copertura delle ricette secondo le giacenze (sola lettura) ────────────
+  const covering = asksCoverage(clause);
+  if (covering === 'all') return read(COVERAGE, {});
+  if (covering === 'recipes') return coverageRead(clause, rec);
+  if (covering === 'plan') return read('production.requirements', { date: future?.iso ?? ctx.today });
+  if (covering === 'which') {
+    return askFor('Per quale ricetta? Scrivimi ad esempio «mi bastano gli ingredienti per la crostata?», oppure «che ricette posso fare?» per vederle tutte.', { actionId: COVERAGE, payload: {} });
+  }
+
   // ── R5: letture su coda, costi e spesa (mai una scrittura) ────────────────
   // «cosa c'è da decidere?», «cosa devo sistemare?», «eccezioni aperte»
   if (/\b(?:da (?:decidere|sistemare|risolvere|confermare)|(?:devo|dobbiamo) (?:decidere|sistemare|risolvere)|in sospeso|eccezion\w*)\b/u.test(t) &&
@@ -542,7 +722,12 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   // «perché il costo della brioche è cambiato?», «quanto costa una porzione di crostata?»
   if (COST_WORDS.test(t) && clause.ingredients.length === 0 && (clause.question || ASKING.test(t))) {
     if (clause.recipes.length > 0) return read('costs.recipe_change', { recipeId: clause.recipes[0].ref.id });
-    if (/\b(?:ricett\w*|porzion\w*|prodott\w*)\b/u.test(t)) return explain('Di quale ricetta vuoi sapere il costo? Scrivi ad esempio «perché è cambiato il costo della brioche».');
+    if (/\b(?:ricett\w*|porzion\w*|prodott\w*)\b/u.test(t)) {
+      // «perché il costo di questa ricetta è salito?» subito dopo una consultazione su UNA ricetta: è quella.
+      const before = /\bquest[aoe]\b/u.test(t) ? previousRecipe(ctx) : null;
+      if (before) return read('costs.recipe_change', { recipeId: before.id });
+      return askFor('Di quale ricetta vuoi sapere il costo? Scrivi ad esempio «perché è cambiato il costo della brioche».', { actionId: 'costs.recipe_change', payload: {} });
+    }
   }
   // «quanto abbiamo speso questo mese?», «spesa degli ultimi 3 mesi»
   if (SPEND_WORDS.test(t) && clause.recipes.length === 0 && clause.ingredients.length === 0 && !/\blista\b/u.test(t) &&
@@ -798,6 +983,9 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     };
   }
   if (clause.ingredients.length > 0 && clause.question) return read('inventory.stock', { ingredientProductIds: clause.ingredients.map((m) => m.ref.id) });
+
+  // «E per la crostata» senza una consultazione recente a cui agganciarla: si chiede, non si indovina.
+  if (FOLLOW_LEAD.test(t) && elliptical(clause)) return noReference(clause);
 
   return { type: 'unknown', said: clause.said };
 }

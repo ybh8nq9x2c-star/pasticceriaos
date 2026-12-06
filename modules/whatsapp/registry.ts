@@ -31,6 +31,7 @@ import * as bookings from './handlers/bookings';
 import * as recipes from './handlers/recipes';
 import * as salesReads from './handlers/sales';
 import * as insights from './handlers/insights';
+import { coverage } from './handlers/coverage';
 
 const LIST: Action[] = [
   production.planView, production.requirements, production.planSet, production.quickProduce, production.planComplete, production.applyTemplate,
@@ -46,6 +47,8 @@ const LIST: Action[] = [
   salesReads.summary, salesReads.topProducts, salesReads.dayReceipts,
   // R5: solo letture (costo di una ricetta, spesa del periodo, coda per cause).
   insights.recipeCostChange, insights.purchaseSpend, insights.decisionCauses,
+  // Lettura trasversale ricette × magazzino: quali ricette coprono le giacenze registrate, che cosa manca.
+  coverage,
 ];
 
 export const ACTIONS: ReadonlyMap<string, Action> = new Map(LIST.map((a) => [a.id, a]));

@@ -109,3 +109,13 @@ export type AddPlanItemInput     = z.infer<typeof addPlanItemSchema>;
 export type PlanItemInput        = z.infer<typeof planItemSchema>;
 export type QuickProduceInput    = z.infer<typeof quickProduceSchema>;
 export type SaveWeekTemplateInput = z.infer<typeof saveWeekTemplateSchema>;
+
+// Copertura delle ricette secondo le giacenze (sola lettura). Senza `items`:
+// tutte le ricette attive, una dose ciascuna.
+export const recipeCoverageSchema = z.object({
+  items: z.array(z.object({
+    recipeId: z.string().uuid(),
+    batches: z.number().int().min(1).max(999),
+  }).strict()).min(1).max(20).optional(),
+}).strict();
+export type RecipeCoverageInput = z.infer<typeof recipeCoverageSchema>;
