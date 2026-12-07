@@ -332,6 +332,14 @@ export function onDate(iso: string, today?: string): string {
   return /^(?:oggi|domani),/u.test(label) ? label : `il ${label}`;
 }
 
+/**
+ * Una quantità che torna indietro come risposta (il valore di un pulsante): per intero e SENZA separatore delle
+ * migliaia, che la lettura delle quantità prende per decimali («12.000 kg» → 12 kg).
+ */
+export function answerQty(value: number): string {
+  return new Intl.NumberFormat('it-IT', { maximumFractionDigits: 7, useGrouping: false }).format(value);
+}
+
 export function formatQty(value: number): string {
   return new Intl.NumberFormat('it-IT', { maximumFractionDigits: 3 }).format(value);
 }

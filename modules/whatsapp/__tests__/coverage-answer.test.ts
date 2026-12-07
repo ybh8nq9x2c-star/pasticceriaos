@@ -53,12 +53,52 @@ describe('risposta: elenco delle ricette', () => {
     expect(out).not.toContain(COVERAGE_BASIS);
   });
 
-  it('una sola ricetta attiva e scoperta', async () => {
+  it('una sola ricetta attiva, senza il saldo di un ingrediente: «non posso dirlo», non «non bastano»', async () => {
     serve([crostata], { farina: 10, burro: 5 });
     const out = await answer({});
-    expect(out).toMatch(/per l'unica ricetta attiva non risultano gli ingredienti di una dose intera\./);
-    expect(out).toMatch(/Non riesco a valutare: Crostata \(saldo mai registrato: Uova\)\./);
+    expect(out.split('\n')[0]).toBe('Non posso dirti se puoi fare l\'unica ricetta attiva: mancano dei dati per valutarla.');
+    expect(out).not.toMatch(/non risultano gli ingredienti|non bastano/i);
+    expect(out).toMatch(/Non riesco a valutare: Crostata \(manca il saldo di Uova\)\./);
     expect(out).toMatch(/«che cosa mi manca per crostata\?»/);
+  });
+
+  // Nessuna ricetta coperta: la prima frase separa gli stati già calcolati, `short` (un ingrediente non basta di
+  // sicuro) da `undetermined`/`incomplete` (manca un dato). Le spiegazioni che seguono restano le stesse.
+  describe('nessuna ricetta coperta: la prima frase dice se mancano ingredienti o dati', () => {
+    const senzaRighe: CoverageRecipe = { id: id(6), name: 'Sfoglia', ingredients: [] };
+
+    it('tutte valutabili e scoperte: «per nessuna … ci sono gli ingredienti»', async () => {
+      serve([brioche, crostata], { farina: 0.1, burro: 0.1, uova: 12 });
+      const out = await answer({});
+      expect(out.split('\n')[0]).toBe('Secondo le giacenze registrate, per nessuna delle 2 ricette attive ci sono gli ingredienti di una dose intera.');
+      expect(out).toMatch(/Non bastano per: Brioche \(mancano Farina 00, Burro\), Crostata \(mancano Farina 00, Burro\)\./);
+      expect(out).not.toMatch(/Non riesco a valutare|non posso dirlo|mancano dei dati/);
+      expect(out).toContain(COVERAGE_BASIS);
+    });
+
+    it('alcune scoperte e altre incerte: le due cose già nella prima frase', async () => {
+      serve([brioche, crostata], { farina: 10, burro: 0.3 });
+      const out = await answer({});
+      expect(out.split('\n')[0]).toBe('Secondo le giacenze registrate gli ingredienti non bastano per una dose intera di 1 ricetta su 2 attive; per l\'altra non posso dirlo, mancano dei dati.');
+      expect(out).toMatch(/Non bastano per: Brioche \(manca Burro\)\./);
+      expect(out).toMatch(/Non riesco a valutare: Crostata \(manca il saldo di Uova\)\./);
+      expect(out).toMatch(/«che cosa mi manca per brioche\?»/);
+      // Con più ricette incerte (anche una senza ingredienti registrati) il conto resta quello degli stati.
+      serve([brioche, crostata, senzaRighe], { farina: 10, burro: 0.3 });
+      const three = await answer({});
+      expect(three.split('\n')[0]).toBe('Secondo le giacenze registrate gli ingredienti non bastano per una dose intera di 1 ricetta su 3 attive; per le altre 2 non posso dirlo, mancano dei dati.');
+      expect(three).toMatch(/Non riesco a valutare: Crostata \(manca il saldo di Uova\), Sfoglia \(la ricetta non ha ingredienti registrati\)\./);
+    });
+
+    it('tutte incerte: nessun «non bastano», si dice che mancano i dati', async () => {
+      serve([brioche, crostata], {});
+      const out = await answer({});
+      expect(out.split('\n')[0]).toBe('Non posso dirti quali ricette puoi fare: per tutte e 2 le ricette attive mancano dei dati per valutarle.');
+      expect(out).not.toMatch(/Non bastano per|per nessuna delle/);
+      expect(out).toMatch(/Non riesco a valutare: Brioche \(mancano i saldi di Burro, Farina 00\), Crostata \(mancano i saldi di Burro, Farina 00, Uova\)\./);
+      expect(out).toContain(COVERAGE_BASIS);
+      expect(out).toMatch(/«che cosa mi manca per brioche\?»/);
+    });
   });
 
   it('l\'elenco è limitato: una pasticceria con molte ricette non supera un messaggio', async () => {

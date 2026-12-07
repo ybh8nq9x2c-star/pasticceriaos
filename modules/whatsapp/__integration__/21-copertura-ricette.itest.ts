@@ -241,14 +241,59 @@ describe('3 · ruoli: il viewer legge, non scrive', () => {
   });
 });
 
+// Nessuna ricetta coperta: la prima frase usa gli stati già calcolati (`short` contro `undetermined`/`incomplete`).
+// Il caso misto è la pasticceria B qui sotto; questi sono gli altri due, ognuno con la sua pasticceria.
+describe('4a · nessuna ricetta coperta: ingredienti che non bastano o dati che mancano', () => {
+  let d: World;   // tutte valutabili e scoperte: farina, burro e zucchero contati, troppo pochi
+  let e: World;   // tutte incerte: nessun saldo mai registrato
+
+  beforeAll(async () => {
+    d = await createWorld('cov-d', { stock: false });
+    e = await createWorld('cov-e', { stock: false });
+    await counted(d, d.ingredients.farina, '0.1');
+    await counted(d, d.ingredients.burro, '0.1');
+    await counted(d, d.ingredients.zucchero, '0.1');
+  }, 120_000);
+
+  it('tutte le ricette valutabili e scoperte: «per nessuna … ci sono gli ingredienti»', async () => {
+    const before = { proposals: await proposals(d), movements: await movements(d) };
+    const out = body(await d.chat.say(QUESTION));
+    show('Motore · pasticceria D · tutte valutabili e scoperte', out);
+    NOT_HELP(out);
+    expect(out.split('\n')[0]).toBe('Secondo le giacenze registrate, per nessuna delle 3 ricette attive ci sono gli ingredienti di una dose intera.');
+    expect(out).toMatch(/Non bastano per: Brioche \(mancano .*\), Cornetti vuoti \(mancano .*\), Crostata \(mancano .*\)\./);
+    expect(out).not.toMatch(/Non riesco a valutare|non posso dirlo|mancano dei dati/);
+    expect(out).toContain(COVERAGE_BASIS);
+    expect(await proposals(d)).toBe(before.proposals);
+    expect(await movements(d)).toBe(before.movements);
+  });
+
+  it('tutte incerte: nessun «non bastano», mancano i saldi', async () => {
+    const before = { proposals: await proposals(e), movements: await movements(e) };
+    const out = body(await e.chat.say(QUESTION));
+    show('Motore · pasticceria E · tutte incerte', out);
+    NOT_HELP(out);
+    expect(out.split('\n')[0]).toBe('Non posso dirti quali ricette puoi fare: per tutte e 3 le ricette attive mancano dei dati per valutarle.');
+    expect(out).not.toMatch(/Non bastano per|per nessuna delle/);
+    expect(out).toMatch(/Non riesco a valutare: Brioche \(mancano i saldi di .*\), Cornetti vuoti \(mancano i saldi di .*\), Crostata \(mancano i saldi di .*Zucchero.*\)\./);
+    // La spiegazione resta: scorte condivise, lotti, impegni dei piani.
+    expect(out).toContain(COVERAGE_BASIS);
+    expect(await proposals(e)).toBe(before.proposals);
+    expect(await movements(e)).toBe(before.movements);
+  });
+});
+
 describe('4 · due pasticcerie con gli stessi nomi e scorte diverse', () => {
   it('ognuna vede le proprie scorte', async () => {
     const mine = body(await b.chat.say(QUESTION));
+    show('Motore · pasticceria B · alcune ricette scoperte, una incerta', mine);
     NOT_HELP(mine);
-    expect(mine).toMatch(/per nessuna delle 3 ricette attive ci sono gli ingredienti di una dose intera/);
+    // Due ricette scoperte di sicuro, la crostata incerta: lo dice già la prima frase.
+    expect(mine.split('\n')[0]).toBe('Secondo le giacenze registrate gli ingredienti non bastano per una dose intera di 2 ricette su 3 attive; per l\'altra non posso dirlo, mancano dei dati.');
     expect(mine).toMatch(/Non bastano per: Brioche \(mancano .*\), Cornetti vuoti \(mancano? .*\)\./);
-    // Lo zucchero di B non ha mai avuto un movimento: non è «manca», è «non lo so».
-    expect(mine).toMatch(/Non riesco a valutare: Crostata \(saldo mai registrato: Zucchero\)\./);
+    // Lo zucchero di B non ha mai avuto un movimento: non è «manca lo zucchero», è «manca il saldo dello zucchero».
+    expect(mine).toMatch(/Non riesco a valutare: Crostata \(manca il saldo di Zucchero\)\./);
+    expect(mine).not.toMatch(/per nessuna delle 3 ricette/);
     expect(mine).not.toMatch(/50\s?kg|12\s?kg|20\s?kg/);
     const detail = body(await b.chat.say('Che cosa mi manca per fare la crostata?'));
     expect(detail).toMatch(/Crostata, 1 dose: non posso dirlo con certezza/);
@@ -492,7 +537,7 @@ describe('9 · dal webhook Telegram alla risposta (route vera, Telegram finto lo
     const seen = await post(textUpdate(viewerChat, 'Mi bastano gli ingredienti per fare la crostata?'));
     expect(seen.text).toMatch(/Crostata, 1 dose: sì/);
     const other = await post(textUpdate(otherChat, QUESTION));
-    expect(other.text).toMatch(/per nessuna delle 3 ricette attive/);
+    expect(other.text).toMatch(/non bastano per una dose intera di 2 ricette su 3 attive; per l'altra non posso dirlo/);
     expect(other.text).not.toMatch(/fino a 24 dosi/);
     await post(textUpdate(ownerChat, QUESTION));
     const crossed = await post(textUpdate(otherChat, 'e per 3 infornate?'));
@@ -524,9 +569,9 @@ describe('9 · dal webhook Telegram alla risposta (route vera, Telegram finto lo
     show('Telegram · pasticceria B · seconda risposta (nessuna ricetta fattibile)', recipes.text);
     expect(recipes.status).toBe(200);
     NOT_HELP(recipes.text);
-    expect(recipes.text).toMatch(/Secondo le giacenze registrate, per nessuna delle 3 ricette attive ci sono gli ingredienti di una dose intera/);
+    expect(recipes.text.split('\n')[0]).toBe('Secondo le giacenze registrate gli ingredienti non bastano per una dose intera di 2 ricette su 3 attive; per l\'altra non posso dirlo, mancano dei dati.');
     expect(recipes.text).toMatch(/Non bastano per: Brioche \(mancano .*\), Cornetti vuoti \(mancano? .*\)\./);
-    expect(recipes.text).toMatch(/Non riesco a valutare: Crostata \(saldo mai registrato: Zucchero\)\./);
+    expect(recipes.text).toMatch(/Non riesco a valutare: Crostata \(manca il saldo di Zucchero\)\./);
     expect(recipes.text).not.toMatch(/fino a \d+ dosi|50\s?kg/);
     expect(recipes.text).toContain(COVERAGE_BASIS);
     expect(recipes.replies.every((r) => r.buttons.length === 0 && r.chatId === otherChat)).toBe(true);

@@ -349,7 +349,11 @@ describe('dal collaudo sul telefono (2026-12-02): la lettura vera e «Archivia»
     expect(w.chat.mimoCalls).toBe(calls + 1);
     const drafts = await openDrafts();
     expect(drafts.filter((d) => d.ingredientProductId === w.ingredients.farina).map((d) => d.receivedQty)).toEqual([2]);
-    expect(drafts.filter((d) => d.ingredientProductId === w.ingredients.burro).map((d) => d.receivedQty)).toEqual([3]);
+    // Il burro va oltre il residuo dell'ordine aperto (2 kg attesi, 3 sul foglio): nessuna bozza destinata al rifiuto
+    // (P0046), residuo ed eccedenza e la domanda della quantità sullo stesso ordine.
+    expect(drafts.filter((d) => d.ingredientProductId === w.ingredients.burro)).toEqual([]);
+    expect(text(arrived)).toMatch(/Burro · Ricevuti 3 kg, 1 kg oltre il residuo dell'ordine\./);
+    expect(text(arrived)).toMatch(/Quanto registro su quest'ordine\? Al massimo 2 kg\./);
     expect(drafts.filter((d) => d.ingredientProductId === w.ingredients.latte)).toEqual([]);
     expect(text(arrived)).toMatch(/Non trovo «cioccolato al latte 3 kg» tra i prodotti del gestionale: non l'ho incluso\. «Latte intero» è un altro prodotto/);
     expect(text(arrived)).not.toMatch(/Quanto Latte intero|Arrivo di Latte/);

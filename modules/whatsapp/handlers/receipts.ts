@@ -10,12 +10,14 @@ import * as documents from '@/modules/documents/service';
 import * as receipts from '@/modules/goods-receipts/service';
 import * as receiving from '@/modules/goods-receipts/document-receiving';
 import type { DeliveryNoteCommand } from '@/modules/goods-receipts/document-receiving';
-import { partitionPractice } from '@/modules/goods-receipts/review';
+import { formatQuantityFull } from '@/lib/units';
+import { UNIT_SHORT } from '@/lib/utils';
+import { orderLineResidual, overResidualText, partitionPractice } from '@/modules/goods-receipts/review';
 import type { ReceiptDetail } from '@/modules/goods-receipts/types';
 import { convertQty } from '@/modules/goods-receipts/units';
 import * as inventory from '@/modules/inventory/service';
 import * as ordering from '@/modules/ordering/service';
-import { formatDate, formatQty, ofDate } from '../language';
+import { answerQty, formatDate, formatQty, ofDate } from '../language';
 import { sourceCoverage } from '../reading';
 import { siteLink } from '../site-link';
 import { chooseOrder } from './choose-order';
@@ -123,15 +125,41 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
       return blocked(`Sull'ordine a ${line.supplierName} c'è un ricevimento aperto dal sito con quantità non ancora confermate (${pendingSite.map((l) => l.productName ?? l.rawProductName).slice(0, 3).join(', ')}). Completalo o svuotalo dal sito: non voglio caricare quantità che non mi hai detto tu.`);
     }
     const residualBefore = line.ordered - line.received;
-    const residualAfter = Math.round((residualBefore - delivered) * 10000) / 10000;
+    const saidOther = payload.saidExpected !== null && Math.abs(payload.saidExpected - residualBefore) > 0.00005
+      ? [`Nota: mi hai detto che ne aspettavi ${formatQty(payload.saidExpected)}, nel gestionale il residuo è ${qty(residualBefore, line.unit)}.`] : [];
+    // Il residuo EFFETTIVO dell'ordine (ordinato − già arrivato in tutte le sessioni), con la regola del riepilogo del
+    // sito e la tolleranza del database (`orderLineResidual`, 0,0001 come c_eps della 074). Oltre il residuo la
+    // conferma sarebbe rifiutata (P0046) e non entrerebbe nulla: non si prepara, si chiede la quantità giusta.
+    const facts = orderLineResidual(line, [{ qtyReceived: delivered, qtyPosted: 0, unit: line.unit }]);
+    if (facts && facts.overResidual > 0) {
+      // Per intero e con le sigle del riepilogo del sito, come la riga «Ricevuti …, … oltre il residuo dell'ordine».
+      const full = (n: number) => `${formatQuantityFull(n)} ${UNIT_SHORT[line.unit]}`;
+      const left = Math.max(0, facts.ordered - facts.alreadyArrived);
+      const most = full(left);
+      return {
+        kind: 'ask', field: 'arrival_amount',
+        question: [
+          `Ordine a ${line.supplierName} ${ofDate(line.orderDate, ctx.today)}`,
+          `Ordinati: ${full(facts.ordered)} · già arrivati: ${full(facts.alreadyArrived)} · restano attesi: ${most}`,
+          `${name(line.ingredientProductId)} · ${overResidualText({ received: facts.inDraft, over: facts.overResidual, unit: facts.unit })}.`,
+          'Così la conferma verrebbe rifiutata e non entrerebbe nulla: non la preparo.',
+          'Correggi la quantità, oppure registra la merce in più in un ricevimento senza ordine.',
+          ...saidOther,
+          `Quanto registro su quest'ordine? Al massimo ${most}.`,
+        ].join('\n'),
+        // Il pulsante risponde alla domanda con il residuo, nell'unità della riga d'ordine: il valore si rilegge come
+        // la risposta scritta («8 kg»), senza separatore delle migliaia (`answerQty`).
+        ...(most.length <= 20 ? { options: [{ label: most, value: `${answerQty(left)} ${line.unit}` }] } : {}),
+      };
+    }
     const lines = [
       `Ordine a ${line.supplierName} ${ofDate(line.orderDate, ctx.today)}`,
       `Ordinati: ${qty(line.ordered, line.unit)} · già arrivati: ${qty(line.received, line.unit)}`,
       `Arrivati adesso: ${qty(delivered, line.unit)}`,
-      residualAfter > 0
-        ? `Restano attesi: ${qty(residualAfter, line.unit)}${payload.restNote ? ` (${payload.restNote})` : ''} — non li carico finché non arrivano.`
-        : residualAfter < 0 ? `Attenzione: sono ${qty(-residualAfter, line.unit)} in più dell'ordinato.` : 'Con questo arrivo la riga è completa.',
-      ...(payload.saidExpected !== null && Math.abs(payload.saidExpected - residualBefore) > 0.00005 ? [`Nota: mi hai detto che ne aspettavi ${formatQty(payload.saidExpected)}, nel gestionale il residuo è ${qty(residualBefore, line.unit)}.`] : []),
+      facts && facts.stillToReceive > 0
+        ? `Restano attesi: ${qty(facts.stillToReceive, line.unit)}${payload.restNote ? ` (${payload.restNote})` : ''} — non li carico finché non arrivano.`
+        : 'Con questo arrivo la riga è completa.',
+      ...saidOther,
       ...(payload.lotNumber ? [`Lotto: ${payload.lotNumber}`] : []),
       ...(payload.expiryDate ? [`Scadenza: ${formatDate(payload.expiryDate)}`] : []),
     ];
@@ -155,6 +183,13 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
     if (!line) throw new BusinessRuleError('Il ricevimento dell\'ordine non ha più una riga per questo prodotto: controllalo dal sito.');
     const inLineUnit = convertQty(resolved.delivered, resolved.lineUnit, line.unit);
     if (inLineUnit === null) throw new BusinessRuleError('Unità della riga non convertibile.');
+    // Controllo del server: il residuo può essere cambiato dopo il riepilogo (un collega ha ricevuto dal sito). Oltre
+    // il residuo il database rifiuterebbe comunque il carico (P0046): ci si ferma prima di scrivere la riga.
+    const ordered = line.orderLineItemId ? detail.orderLines[line.orderLineItemId] : undefined;
+    const now = ordered ? orderLineResidual(ordered, [{ qtyReceived: line.qtyPosted + inLineUnit, qtyPosted: line.qtyPosted, unit: line.unit }]) : null;
+    if (now && now.overResidual > 0) {
+      throw new BusinessRuleError(`Nel frattempo il residuo dell'ordine è cambiato: ${resolved.ingredientName} · ${overResidualText({ received: now.inDraft, over: now.overResidual, unit: now.unit })}. Non ho caricato nulla: riscrivimi l'arrivo con la quantità giusta.`);
+    }
     await receipts.updateLine({
       lineId: line.id, qtyReceived: line.qtyPosted + inLineUnit,
       ...(resolved.lotNumber ? { lotNumber: resolved.lotNumber } : {}), ...(resolved.expiryDate ? { expiryDate: resolved.expiryDate } : {}),

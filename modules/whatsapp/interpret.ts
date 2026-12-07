@@ -1403,6 +1403,9 @@ export function interpret(text: string, ctx: InterpretContext): Outcome[] {
  * Ritorna null se la risposta non riempie quel campo: il chiamante la tratta
  * come un messaggio nuovo.
  */
+/** Le scritture che registrano merce arrivata: una risposta che ne prepara una resta una risposta sull'arrivo. */
+const ARRIVAL_ACTIONS: ReadonlySet<string> = new Set(['receipts.record', 'receipts.record_without_order']);
+
 export function answerPending(pending: Pending, reply: string, ctx: InterpretContext): Outcome | null {
   const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
   const tokens = tokenize(reply, buildVocabulary(names));
@@ -1482,6 +1485,25 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
     }
     case 'arrival_amount': {
       if (frame.kind !== 'arrival' || !first || (first.unit && first.unit.kind !== 'stock')) return null;
+      // Non è la quantità chiesta: un ALTRO prodotto («da ordinare: 2 kg di farina» sotto la domanda sul burro) o
+      // una richiesta per conto suo (ordine, conteggio, scarto, consultazione). Si serve da sola, la domanda resta.
+      if (frame.ingredientId && findMentions(tokens, ctx.catalog.ingredients).mentions.some((m) => m.ref.id !== frame.ingredientId)) return null;
+      // «2 kg senza ordine»: la merce in più fuori dall'ordine (ricevimento senza ordine, come dal sito), mai
+      // sull'ordine. Da sola la frase si leggerebbe come una richiesta sugli ordini («ordine»): si decide qui.
+      if (/\bsenza (?:l )?ordin[ei]\b/u.test(text)) {
+        if (quantities.length !== 1) {
+          // Due quantità nella stessa risposta: non si indovina quale va dove, si richiede una alla volta.
+          return {
+            type: 'ask', notes: [], pending: { field: 'arrival_amount', frame: pending.frame, options: pending.options },
+            question: 'Una quantità alla volta: quanto registro su quest\'ordine (ad esempio «8 kg»)? La merce in più scrivimela a parte, ad esempio «2 kg senza ordine».',
+          };
+        }
+        frame.received = { amount: first.amount, unit: first.unit?.unit ?? null };
+        frame.withoutOrder = true;
+        frame.orderId = null;
+        return rebuild(frame);
+      }
+      if (interpret(reply, ctx).some((o) => o.type === 'read' || o.type === 'forbidden' || (o.type === 'write' && !ARRIVAL_ACTIONS.has(o.draft.actionId)))) return null;
       frame.received = { amount: first.amount, unit: first.unit?.unit ?? null };
       return rebuild(frame);
     }

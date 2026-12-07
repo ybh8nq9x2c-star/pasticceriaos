@@ -1052,6 +1052,24 @@ async function showPrepared(
     }
     case 'ask': {
       await retire();
+      // Arrivo oltre il residuo dell'ordine (`receipts.record`): nessuna proposta di conferma, la stessa domanda del
+      // quadro («Quanto è arrivato?»). La risposta («8 kg») passa da `answerPending` e rifà il quadro, come quando
+      // la quantità mancava; ordine, fornitore e prodotto già scelti restano quelli.
+      if (result.field === 'arrival_amount' && frame?.kind === 'arrival') {
+        const said = draft.payload as { orderId?: string | null; supplierId?: string | null; ingredientProductId?: string | null };
+        const pinned: Frame = {
+          ...frame, orderId: said.orderId ?? frame.orderId, supplierId: said.supplierId ?? frame.supplierId,
+          ingredientId: said.ingredientProductId ?? frame.ingredientId,
+        };
+        if (preface) turn.out.push(text(preface));
+        await askFrame(turn, { type: 'ask', question: result.question, pending: { field: 'arrival_amount', frame: pinned, options: result.options }, notes }, sourceEventId);
+        return;
+      }
+      if (result.field === 'arrival_amount') {
+        // Senza il quadro dell'arrivo non c'è una domanda da riaprire: si dice e basta, senza proposta.
+        turn.out.push(text(...(preface ? [preface] : []), result.question, 'Riscrivimi l\'arrivo con la quantità giusta.', ...notes.map((n) => `_${n}_`)));
+        return;
+      }
       const options: StoredOption[] | undefined = result.options?.map((o) => ({ label: o.label, value: o.value }));
       const proposal = await insertProposal(turn, {
         ...base, kind: 'question', actionId: draft.actionId, payload: { draft, frame, notes } satisfies StoredPayload,

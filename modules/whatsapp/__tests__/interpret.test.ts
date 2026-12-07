@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { amendFrame, answerPending, interpret, type Outcome } from '../interpret';
+import { answerQty } from '../language';
 import { CTX } from './fixtures';
 
 const run = (text: string) => interpret(text, CTX);
@@ -597,5 +598,66 @@ describe('R5 · letture su costi, spesa e coda per cause', () => {
     expect(readOf('Quanti kg di burro mi restano?').actionId).toBe('inventory.stock');
     expect(readOf('quanto abbiamo venduto ieri?').actionId).toBe('sales.summary');
     expect(readOf('riepilogo').actionId).toBe('summary.today');
+  });
+});
+
+// La domanda dell'arrivo («Quanto è arrivato?», e «Quanto registro su quest'ordine? Al massimo 8 kg.» quando l'arrivo
+// supera il residuo dell'ordine): la risposta completa SOLO quella quantità, sullo stesso ordine; un'altra richiesta
+// non la completa. Il pulsante della risposta pronta è `${formatQuantityFull(residuo)} ${unità}` (handlers/receipts.ts).
+describe('risposta alla domanda dell\'arrivo (arrival_amount)', () => {
+  const extra = {
+    ...CTX,
+    catalog: {
+      ...CTX.catalog,
+      ingredients: [
+        ...CTX.catalog.ingredients,
+        { id: 'i-lievito', name: 'Lievito secco', unit: 'bustina' as const, supplierId: null, unitPrice: 0.3 },
+        { id: 'i-gelatina', name: 'Gelatina', unit: 'foglio' as const, supplierId: null, unitPrice: 0.1 },
+      ],
+    },
+  };
+  const asked = (ingredientId: string | null) => ({
+    field: 'arrival_amount',
+    frame: {
+      kind: 'arrival' as const, ingredientId, supplierId: 's-bianchi', orderId: 'o-ordine', received: null, expected: null,
+      lotNumber: null, expiryDate: null, restNote: null,
+    },
+  });
+  const payloadOf = (o: Outcome | null) => (o?.type === 'write' ? { actionId: o.draft.actionId, ...(o.draft.payload as Record<string, unknown>) } : o);
+
+  it('la quantità sola completa l\'arrivo sullo stesso ordine', () => {
+    expect(payloadOf(answerPending(asked('i-burro'), '8 kg', CTX))).toMatchObject({ actionId: 'receipts.record', orderId: 'o-ordine', ingredientProductId: 'i-burro', receivedQty: 8, unit: 'kg' });
+    expect(payloadOf(answerPending(asked('i-burro'), 'ne sono arrivati 8 kg di burro', CTX))).toMatchObject({ actionId: 'receipts.record', orderId: 'o-ordine', receivedQty: 8 });
+  });
+
+  it('il pulsante con il residuo si rilegge uguale: decimali, migliaia, pezzi, bustine, fogli, litri', () => {
+    // Il valore del pulsante è `${answerQty(residuo)} ${unità della riga}`: «12.000» si leggerebbe 12.
+    expect(answerQty(12000)).toBe('12000');
+    expect(answerQty(7.5)).toBe('7,5');
+    expect(answerQty(20 - 12.3)).toBe('7,7');
+    const cases: [string, number, string][] = [
+      ['i-burro', 7.5, 'kg'], ['i-farina', 0.0004, 'kg'], ['i-farina', 12000, 'kg'], ['i-farina', 1234.5678, 'kg'],
+      ['i-uova', 30, 'pz'], ['i-lievito', 4, 'bustina'], ['i-gelatina', 6, 'foglio'], ['i-latte', 2.25, 'l'],
+    ];
+    for (const [ingredientId, amount, unit] of cases) {
+      const value = `${answerQty(amount)} ${unit}`;
+      expect(payloadOf(answerPending(asked(ingredientId), value, extra)), value).toMatchObject({ actionId: 'receipts.record', ingredientProductId: ingredientId, receivedQty: amount, unit });
+    }
+  });
+
+  it('un altro prodotto o un\'altra richiesta non sono la risposta: la domanda resta, il messaggio si serve da solo', () => {
+    expect(answerPending(asked('i-burro'), 'da ordinare: 2 kg di farina e 3 kg di cioccolato al latte', CTX)).toBeNull();
+    expect(answerPending(asked('i-burro'), '2 kg di farina', CTX)).toBeNull();
+    expect(answerPending(asked('i-burro'), 'ho contato 3 kg di burro', CTX)).toBeNull();
+    expect(answerPending(asked('i-burro'), 'ordina 5 kg di burro da Bianchi', CTX)).toBeNull();
+  });
+
+  it('«senza ordine»: la merce in più va in un ricevimento senza ordine, mai sull\'ordine', () => {
+    expect(payloadOf(answerPending(asked('i-farina'), '2 kg senza ordine', CTX))).toMatchObject({ actionId: 'receipts.record_without_order', orderId: null, ingredientProductId: 'i-farina', receivedQty: 2 });
+    expect(payloadOf(answerPending(asked('i-farina'), 'registra 2 kg di farina senza ordine', CTX))).toMatchObject({ actionId: 'receipts.record_without_order', orderId: null, receivedQty: 2 });
+    // Due quantità e «senza ordine»: non si indovina quale va dove, si richiede una alla volta (stessa domanda aperta).
+    const both = answerPending(asked('i-farina'), '8 kg sull\'ordine e 2 senza ordine', CTX);
+    expect(both).toMatchObject({ type: 'ask', pending: { field: 'arrival_amount', frame: { orderId: 'o-ordine', ingredientId: 'i-farina' } } });
+    expect(both?.type === 'ask' && both.question).toMatch(/Una quantità alla volta/);
   });
 });

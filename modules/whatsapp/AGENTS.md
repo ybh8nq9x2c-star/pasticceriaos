@@ -298,6 +298,42 @@ ricevimento, 0 movimenti fino alla conferma dall'app, 14 dopo, anche ripetuta; o
 invisibile a un'altra pasticceria; riepilogo superato; riga incerta uguale all'ordine; dubbio non collocato;
 interruzione della pratica e del percorso senza ordine, riprese una volta sola).
 
+## Arrivo su un ordine oltre il residuo (`receipts.record`, 7 dicembre 2026, sera)
+
+«Sono arrivati 10 kg di farina» su un ordine di 20 kg con 12 già ricevuti: alla conferma il database rifiuterebbe
+il carico intero (P0046, `complete_purchase_receipt`). Il riepilogo usa il residuo **effettivo** della riga d'ordine
+con la regola e la tolleranza del sito (`goods-receipts/review.orderLineResidual`, 0,0001 come `c_eps`) e la frase
+del riquadro del sito (`overResidualText`): «Ordinati: 20 kg · già arrivati: 12 kg · restano attesi: 8 kg»,
+«Farina 00 · Ricevuti 10 kg, 2 kg oltre il residuo dell'ordine.», «Correggi la quantità, oppure registra la merce
+in più in un ricevimento senza ordine.».
+
+- **Nessuna proposta destinata al rifiuto.** L'anteprima risponde `ask` sul campo `arrival_amount`: il motore
+  riapre la domanda del quadro dell'arrivo («Quanto registro su quest'ordine? Al massimo 8 kg.», con il residuo
+  come pulsante di risposta) su una riga `question`, con ordine, fornitore e prodotto già scelti fissati nel
+  quadro. Nessuna riga `write`: niente «Registra», niente coda del sito, magazzino e ricevimento fermi.
+- **La correzione è il percorso di sempre**: la risposta («8 kg», scritta o toccata) passa da `answerPending` e
+  rifà il quadro → il riepilogo normale «Registra 8 kg» → una conferma, un movimento (doppio tocco compreso). Il
+  valore del pulsante è `answerQty` (`language.ts`): per intero e senza separatore delle migliaia, che la lettura
+  delle quantità prenderebbe per decimali («12.000 kg» → 12).
+- **Solo la quantità chiesta risponde** (vale per ogni domanda dell'arrivo, anche «Quanto è arrivato?»): un altro
+  prodotto («da ordinare: 2 kg di farina» sotto la domanda sul burro) o una richiesta per conto suo (ordine,
+  conteggio, scarto, consultazione) si servono da soli e la domanda resta aperta. «2 kg senza ordine» va nel
+  ricevimento senza ordine (`receipts.record_without_order`), mai sull'ordine: da sola la frase si leggerebbe come
+  una richiesta sugli ordini. Con due quantità e «senza ordine» si richiede una quantità alla volta.
+- **Il controllo del server resta su due livelli.** Alla conferma il riesame (`settleProposal`) trova il residuo
+  cambiato (un collega ha ricevuto dal sito): «Dopo il mio riepilogo qualcosa è cambiato…» e la domanda con il
+  nuovo residuo, niente applicato. Dentro `apply`, prima di scrivere la riga del ricevimento, lo stesso controllo
+  sul ricevimento riletto («Nel frattempo il residuo dell'ordine è cambiato: … Non ho caricato nulla»). Il
+  rifiuto del database (P0046) resta l'ultima difesa.
+- La merce in più non entra sull'ordine: a riga completa «sono arrivati 2 kg di farina» non trova un ordine
+  aperto e offre «Carica senza ordine» (`receipts.record_without_order`), come dal sito.
+
+Collaudi: `__integration__/30-arrivo-oltre-residuo-chat.itest.ts` (20 kg, 12 dal sito: 10 kg → residuo ed
+eccedenza, zero proposte e zero effetti; «8 kg» → un movimento; residuo cambiato fra riepilogo e conferma, dal
+motore e dal registro; «2 kg senza ordine»; «Carica senza ordine» a riga completa; due ordini aperti e un messaggio
+su altro), `__tests__/interpret.test.ts` («risposta alla domanda dell'arrivo»: pulsante con decimali, migliaia,
+pz, bustine, fogli, litri). Stessa situazione dal DDT: `29-ricevimento-oltre-residuo`.
+
 ## Produzione, banco e lotti: un fatto, una volta (ADR 015 · R4)
 
 `handlers/production.ts`, `handlers/counter.ts`, `handlers/inventory.ts`. Regole da non rompere:
@@ -384,6 +420,14 @@ per la crostata?», «che cosa mi manca per 3 infornate di brioche?», «che cos
   non «manca»), *unità non convertibile* (nessun totale parziale), *ricetta incompleta* (senza righe, riga
   illeggibile, dose non positiva: non è «coperta» per assenza di fabbisogno). Un **guasto di lettura** è un
   errore propagato: il motore risponde con il messaggio tecnico, mai con un elenco vuoto.
+- **La prima frase separa già i due «no»** (7 dicembre 2026, sera). Senza ricette coperte `noneCovered` sceglie
+  la frase dagli stati già calcolati, senza ricalcolare nulla: tutte `short` → «per nessuna delle 3 ricette attive
+  ci sono gli ingredienti di una dose intera»; alcune `short` e altre `undetermined`/`incomplete` → «gli
+  ingredienti non bastano per una dose intera di 2 ricette su 3 attive; per l'altra non posso dirlo, mancano dei
+  dati»; nessuna `short` → «Non posso dirti quali ricette puoi fare: per tutte e 3 le ricette attive mancano dei
+  dati per valutarle». Nell'elenco il saldo mai registrato si legge come un dato che manca («Crostata (manca il
+  saldo di Zucchero)»), non come un ingrediente che manca. Collaudi: `__tests__/coverage-answer.test.ts`,
+  sezioni 4 e 4a di `21-copertura-ricette`.
 - **Che cosa NON considera, detto in ogni risposta** (`COVERAGE_BASIS`): usa il solo saldo registrato, non
   toglie i lotti scaduti né gli impegni dei piani aperti. Se un giorno il calcolo cambia, cambia quella frase.
 - **Una ricetta per volta.** Ogni ricetta è confrontata da sola con l'intero saldo; quando due ricette coperte

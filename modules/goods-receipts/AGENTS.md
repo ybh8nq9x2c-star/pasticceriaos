@@ -224,11 +224,14 @@ muove solo da «Conferma e aggiorna magazzino».
   dice prima del tocco («Mandorle pelate · Ricevuti 2,5 kg, 0,5 kg oltre il residuo dell'ordine»), con il residuo
   dell'ordine (ordinato − già arrivato in tutte le sessioni) e la quantità di QUESTA consegna (bozza non ancora a
   magazzino, tutti i lotti), mai l'atteso salvato sulla riga; il pulsante resta, decide la persona. Il riquadro
-  legge le righe salvate e solo quelle collegate a una riga d'ordine. «È arrivato tutto l'ordine» (chat) e «Ricevuto»
+  legge le righe salvate e solo quelle collegate a una riga d'ordine. In chat la stessa regola e la stessa frase
+  valgono per «sono arrivati 10 kg» su un ordine che ne aspetta 8 (`receipts.record`): nessuna conferma da
+  rifiutare, la domanda della quantità con il residuo. «È arrivato tutto l'ordine» (chat) e «Ricevuto»
   dalla lista ordini restano dichiarazioni della persona: caricano il residuo dell'ordine anche su una pratica
   aperta.
 - Collaudi: `__tests__/practice.test.ts`, `modules/whatsapp/__integration__/26-ddt-per-differenze.itest.ts`,
   misura `e2e/measure/turno-paths.spec.ts` (P4c). Riepilogo oltre il residuo: `__tests__/over-residual.test.ts`,
   `modules/whatsapp/__integration__/29-ricevimento-oltre-residuo.itest.ts` (parziale vero, rifiuto senza effetti,
-  8 su 8), `e2e/tests/998-ricevimento-residuo.spec.ts` (la frase sulla pagina).
+  8 su 8), `e2e/tests/998-ricevimento-residuo.spec.ts` (la frase sulla pagina),
+  `modules/whatsapp/__integration__/30-arrivo-oltre-residuo-chat.itest.ts` (la stessa frase in chat).
 

@@ -50,8 +50,11 @@ export interface ChooseOption {
   actionId?: string;
 }
 
-/** Campo del payload ancora aperto: la risposta completa SOLO quello. */
-export type OpenField = 'supplier' | 'date' | 'number' | 'lot' | 'line_quantity';
+/**
+ * Campo del payload ancora aperto: la risposta completa SOLO quello. `arrival_amount` è la quantità arrivata su un
+ * ordine (`receipts.record`): la chiede il quadro dell'arrivo («Quanto è arrivato?»), e la risposta rifà il quadro.
+ */
+export type OpenField = 'supplier' | 'date' | 'number' | 'lot' | 'line_quantity' | 'arrival_amount';
 
 /**
  * Simulazione del piano di un giorno (`production.plan_check`): il riepilogo è la risposta stessa, con pulsanti

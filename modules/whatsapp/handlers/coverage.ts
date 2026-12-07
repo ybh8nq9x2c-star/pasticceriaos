@@ -55,12 +55,32 @@ function brief(c: RecipeCoverage): string {
     const names = c.lines.filter((l) => l.status === 'short' || l.status === 'negative').map((l) => l.ingredientName);
     return `${c.recipeName} (${names.length === 1 ? 'manca' : 'mancano'} ${capped(names, 3)})`;
   }
+  // Un dato che manca, non un ingrediente che manca: il saldo mai registrato (nessun movimento) non è uno zero.
   const unknown = c.lines.filter((l) => l.status === 'unknown_balance').map((l) => l.ingredientName);
   const odd = c.lines.filter((l) => l.status === 'unit_incompatible').map((l) => l.ingredientName);
   return `${c.recipeName} (${[
-    unknown.length > 0 ? `saldo mai registrato: ${capped(unknown, 3)}` : '',
+    unknown.length === 1 ? `manca il saldo di ${unknown[0]}` : unknown.length > 1 ? `mancano i saldi di ${capped(unknown, 3)}` : '',
     odd.length > 0 ? `unità non convertibile: ${capped(odd, 3)}` : '',
   ].filter(Boolean).join('; ')})`;
+}
+
+/**
+ * La prima frase quando nessuna ricetta è coperta: dagli stati già calcolati (`short` = un ingrediente manca di
+ * sicuro; `undetermined` e `incomplete` = mancano dei dati) separa subito «non bastano» da «non posso dirlo».
+ */
+function noneCovered(all: number, short: number, open: number): string {
+  if (open === 0) {
+    return all === 1
+      ? 'Secondo le giacenze registrate, per l\'unica ricetta attiva non risultano gli ingredienti di una dose intera.'
+      : `Secondo le giacenze registrate, per nessuna delle ${all} ricette attive ci sono gli ingredienti di una dose intera.`;
+  }
+  if (short === 0) {
+    return all === 1
+      ? 'Non posso dirti se puoi fare l\'unica ricetta attiva: mancano dei dati per valutarla.'
+      : `Non posso dirti quali ricette puoi fare: per tutte e ${all} le ricette attive mancano dei dati per valutarle.`;
+  }
+  return `Secondo le giacenze registrate gli ingredienti non bastano per una dose intera di ${short} ${short === 1 ? 'ricetta' : 'ricette'} su ${all} attive; `
+    + (open === 1 ? 'per l\'altra non posso dirlo, mancano dei dati.' : `per le altre ${open} non posso dirlo, mancano dei dati.`);
 }
 
 function sharedNote(shared: Awaited<ReturnType<typeof production.getRecipeCoverage>>['shared']): string[] {
@@ -145,9 +165,7 @@ export const coverage: ReadAction<CoveragePayload> = {
     const open = all.filter((c) => c.status === 'undetermined' || c.status === 'incomplete');
     const out: string[] = [];
     if (covered.length === 0) {
-      out.push(all.length === 1
-        ? 'Secondo le giacenze registrate, per l\'unica ricetta attiva non risultano gli ingredienti di una dose intera.'
-        : `Secondo le giacenze registrate, per nessuna delle ${all.length} ricette attive ci sono gli ingredienti di una dose intera.`);
+      out.push(noneCovered(all.length, short.length, open.length));
     } else {
       out.push(`Secondo le giacenze registrate hai gli ingredienti per almeno una dose intera di ${covered.length} ${covered.length === 1 ? 'ricetta' : 'ricette'} su ${all.length} attiv${all.length === 1 ? 'a' : 'e'}:`);
       out.push(...covered.slice(0, MAX_COVERED).map((c) => `• ${c.recipeName}${c.maxBatches !== null && c.maxBatches > 1 ? ` (fino a ${doses(c.maxBatches)})` : ''}`));
