@@ -303,8 +303,8 @@ interruzione della pratica e del percorso senza ordine, riprese una volta sola).
 `handlers/production.ts`, `handlers/counter.ts`, `handlers/inventory.ts`. Regole da non rompere:
 
 - **Ottenuto, non previsto.** `production.quick_produce` porta al servizio i pezzi **detti** (`obtainedPieces`)
-  quando differiscono da infornate × resa; il riepilogo dice «ottenuti 92 su 100 previsti: a banco carico 92» e
-  dichiara che gli ingredienti si scalano per le infornate intere (è un calcolo). La proposta porta l'impronta
+  quando differiscono da dosi × resa; il riepilogo dice «ottenuti 92 su 100 previsti: a banco carico 92» e
+  dichiara che gli ingredienti si scalano per le dosi intere (è un calcolo). La proposta porta l'impronta
   della ricetta (`state.recipes`): se cambia, la conferma non applica la versione vecchia (`P0274` nel database).
 - **Chiavi derivate.** Più ricette in un messaggio = una proposta, una conferma, una chiave per ricetta
   (`derivedKey(ctx.requestKey, …)`): il recupero ripete solo ciò che manca.
@@ -329,12 +329,12 @@ interruzione della pratica e del percorso senza ordine, riprese una volta sola).
   `asksSales`. «è» verbo non divide la frase. «costo», «spesa», «manca» e simili stanno nel `LEXICON`: fuori,
   il correttore li avvicinava ad altre parole («cosa manca?» diventava «cosa manda?»).
 - **«Ho sfornato» e il piano (093).** L'anteprima di `production.quick_produce` legge il piano di oggi e dichiara
-  come conterà l'infornata («la conto fra quelle, non in più» / «in più rispetto al piano»); il piano entra
+  come conterà la dose («la conto fra quelle, non in più» / «in più rispetto al piano»); il piano entra
   nell'impronta della proposta (`state.plan`). La regola vera è nel database (`quick_produce`, `plan_line`).
 - **«Ne sono uscite 54 invece di 60» (punto 4D).** Senza prodotto, con pezzi detti (`interpret.outputWithoutProduct`:
   l'ottenuto e, se segnato da «invece di / anziché / su / rispetto a / previsti», il previsto) la frase va a
   `production.output_actual`, che riconosce prodotto e dosi dal piano di OGGI: le dosi non ancora registrate che
-  danno i pezzi previsti (tutte quelle che restano, o un'infornata di una parte: 60 con 20 a dose = 3 dosi). Una:
+  danno i pezzi previsti (tutte quelle che restano, o una parte: 60 con 20 a dose = 3 dosi). Una:
   il riepilogo di `quick_produce` (stessa azione di dominio, ingredienti per dosi intere, a banco l'ottenuto) più i
   ritiri di oggi con i pezzi usciti (`pickupCoverage` con le dosi registrate) e, se ne mancano, «i N pezzi che
   mancano li assegni tu, nessun cliente viene tolto da solo». Più d'una (fino a 3): si chiede quale; di più o
@@ -390,8 +390,10 @@ per la crostata?», «che cosa mi manca per 3 infornate di brioche?», «che cos
   usano lo stesso ingrediente la risposta lo dichiara (`sharedStock`), e dice se insieme ci stanno.
 - **Letture paginate, niente `.in()` lungo** (`production/repository.getCoverageData`): una lettura troncata
   farebbe dire «saldo sconosciuto» a torto.
-- **Dosi**: «dose/dosi» = infornata. I pezzi diventano infornate intere con `toBatches` (lo stesso del piano);
-  senza i pezzi per infornata a catalogo si chiede, in chiaro.
+- **Dosi**: «dose/dosi» è la dose di ricetta (`batch_count`). I pezzi diventano dosi intere con `toBatches` (lo
+  stesso del piano); senza i pezzi per dose a catalogo si chiede, in chiaro. Chi scrive o dice «infornate» viene
+  letto come dosi, ma nei testi «infornata» è solo il carico del forno (099): lo controlla
+  `lib/__tests__/lexicon-dose.test.ts`, che ammette la parola solo nel forno e nel parser.
 - **Ambiguità senza pulsanti.** Un nome ambiguo («i cornetti») o una ricetta non detta producono una domanda in
   testo (`askFor` → esito `unknown` con `topic`), non `doubt()`: quella inserirebbe una proposta.
 - `asksCoverage` esenta queste domande dai filtri «ipotesi» e «negazione» («che ricette **potrei** fare?»,

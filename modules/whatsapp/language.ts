@@ -58,7 +58,7 @@ unit(['ml', 'millilitro', 'millilitri'], { kind: 'stock', unit: 'ml', label: 'ml
 unit(['pz', 'pezzo', 'pezzi'], { kind: 'stock', unit: 'pz', label: 'pezzi' });
 unit(['bustina', 'bustine', 'bust'], { kind: 'stock', unit: 'bustina', label: 'bustine' });
 unit(['foglio', 'fogli'], { kind: 'stock', unit: 'foglio', label: 'fogli' });
-unit(['infornata', 'infornate', 'inf', 'dose', 'dosi'], { kind: 'batch', label: 'infornate' });
+unit(['infornata', 'infornate', 'inf', 'dose', 'dosi'], { kind: 'batch', label: 'dosi' });
 unit(['porzione', 'porzioni'], { kind: 'portion', label: 'porzioni' });
 // Contenitori: nessun fattore di conversione nel gestionale, quindi non si convertono.
 unit(['teglia', 'teglie', 'cartone', 'cartoni', 'confezione', 'confezioni', 'sacco', 'sacchi',

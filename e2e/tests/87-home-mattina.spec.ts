@@ -189,10 +189,10 @@ test.describe('Home del mattino · costi, fonti, accesso', () => {
     const costs = page.getByTestId('home-costs');
     await expect(costs).toHaveAttribute('data-state', 'partial');
     await expect(costs).toContainText('Costo ingredienti previsto');
-    // Tre infornate da 12 € l'una: 36 €; 12 porzioni per infornata: 1 € a porzione.
+    // Tre dosi da 12 € l'una: 36 €; 12 porzioni per dose: 1 € a porzione.
     await expect(costRow(page, 'Crostata di frutta')).toContainText('€1,00 a porzione');
     await expect(costRow(page, 'Crostata di frutta').getByTestId('home-cost-value')).toContainText('€36,00');
-    await expect(costRow(page, 'Crostata di frutta')).toContainText('per 3 infornate');
+    await expect(costRow(page, 'Crostata di frutta')).toContainText('per 3 dosi');
     // Il croissant non ha un importo: dice quale prezzo manca.
     await expect(costRow(page, 'Croissant')).toContainText('Manca il prezzo del burro');
     await expect(costRow(page, 'Croissant')).not.toContainText('€');

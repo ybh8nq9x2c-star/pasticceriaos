@@ -32,8 +32,10 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
 - Lessico (punto 1): «dose» è la dose di ricetta (`batch_count`) in app e chat; «infornata» resta al carico del
   forno (punto 5), come nel testo dell'incarico. Chi scrive può ancora dire «infornate»: il parser le legge come
   dosi. Restano con «infornata» i testi del servizio di produzione (riepilogo della sfornata, costi, aiuto) e il
-  modulo «Produzione fatta»: da allineare nel punto 4D. Non è stato fatto: «Produzione fatta», conferma del piano,
-  costi e modello settimanale dicono ancora «infornata» per la dose (limite nel rapporto).
+  modulo «Produzione fatta»: da allineare nel punto 4D. Non era stato fatto; allineato dopo il rapporto, su
+  richiesta: «Dosi fatte», «1 dose = 20 pezzi», conferma del piano, costi, modello settimanale, aiuto, riepiloghi e
+  aiuto della chat dicono «dose»; «infornata» resta nel forno e come parola letta dal parser
+  (`lib/__tests__/lexicon-dose.test.ts`). Restano i messaggi d'errore delle funzioni SQL (serve una migrazione).
 
 - Punto 5: schema nuovo solo dove i dati non esistevano (099: forno, profilo per ricetta, occupazioni), provato solo
   sullo stack locale (§38). Una consultazione può chiedere un dato (`ReadAnswer.ask`): ciò che si dice in chat vale
@@ -271,6 +273,10 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
   telefono e da desktop (8 + 8) in entrambe; misure «dopo» rieseguite tutte sull'app ricostruita:
   21 compiti, 19 giusti e 2 «decisione umana» (`after-telefono.json`, schermate `after-*.png`).
 - Rapporto unico: `RAPPORTO.md`; conversazioni Telegram: `TRASCRIZIONE-telegram.md` (generata dai json).
+- Lessico allineato dopo il rapporto (2026-12-07): unitaria 142 file / 1991, typecheck pulito, lint 0 errori,
+  build riuscita, canale 28 file / 559, e2e completa 203 superati / 14 saltati / 0 falliti (H4e saltato: si è
+  saltato in 2 corse su 3 sullo stesso albero, la sua precondizione conta senza aspettare), F0 verde; misure «dopo»
+  rieseguite: 21 compiti, 19 giusti e 2 «decisione umana»; schermate e trascrizione aggiornate.
 
 ## Prossimo passo
 - Decisione dell'utente sul rilascio: 098 e 099 in produzione prima del codice (§37 e §38), poi il merge su main.

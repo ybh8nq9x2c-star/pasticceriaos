@@ -63,8 +63,8 @@ export const quickProduceSchema = z.object({
   recipeId: z.string().uuid('Ricetta non valida'),
   batchCount: z.coerce
     .number()
-    .int('Il numero di infornate deve essere intero')
-    .positive('Indica almeno 1 infornata'),
+    .int('Il numero di dosi deve essere intero')
+    .positive('Indica almeno 1 dose'),
   /**
    * 092: pezzi OTTENUTI davvero. Vuoto = la resa della ricetta. Non cambia il consumo
    * degli ingredienti, che resta infornate × ricetta (calcolo dichiarato nell'esito).

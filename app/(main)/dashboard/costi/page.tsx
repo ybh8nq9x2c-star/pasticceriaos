@@ -35,7 +35,7 @@ const TREND_DAYS = 30;
 const card = 'rounded-xl border border-border bg-surface-2 p-4 sm:p-5';
 const euro = (value: number) => `€${formatCurrency(value)}`;
 const qty = (value: number) => value.toLocaleString('it-IT', { maximumFractionDigits: 3 });
-const batches = (count: number) => `${qty(count)} ${count === 1 ? 'infornata' : 'infornate'}`;
+const batches = (count: number) => `${qty(count)} ${count === 1 ? 'dose' : 'dosi'}`;
 const day = (iso: string) => new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', timeZone: 'Europe/Rome' }).format(new Date(iso));
 const action = 'inline-flex min-h-[44px] items-center gap-1 font-semibold text-primary link';
 
@@ -109,7 +109,7 @@ function RecipeCostCard({ row, lines, canWrite, children }: { row: PlanCostRow; 
           <thead>
             <tr className="f0b-label text-ink-muted">
               <th scope="col" className="py-2 pr-3 font-medium">Ingrediente</th>
-              <th scope="col" className="whitespace-nowrap py-2 pl-3 text-right font-medium">1 infornata</th>
+              <th scope="col" className="whitespace-nowrap py-2 pl-3 text-right font-medium">1 dose</th>
               <th scope="col" className="whitespace-nowrap py-2 pl-3 text-right font-medium">{batches(row.batchCount)}</th>
             </tr>
           </thead>
@@ -149,7 +149,7 @@ function RecipeCostCard({ row, lines, canWrite, children }: { row: PlanCostRow; 
       {row.state === 'complete' && (
         <p className="tnum">
           <span className="font-semibold">{euro(row.costPerPortion)} a porzione</span>
-          <span className="f0b-label text-ink-muted"> · {euro(row.batchCost)} ÷ {qty(row.basePortions)} porzioni per infornata</span>
+          <span className="f0b-label text-ink-muted"> · {euro(row.batchCost)} ÷ {qty(row.basePortions)} porzioni per dose</span>
         </p>
       )}
       {children}

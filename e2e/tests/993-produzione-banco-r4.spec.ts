@@ -10,8 +10,8 @@
 //
 //   Farina R4   50 kg nel registro, nessun lotto
 //   Burro R4    10 kg nel registro: lotto BUR-A 4 kg (scade fra 5 gg), BUR-B 3 kg (fra 20 gg), 3 kg senza lotto
-//   Brioche R4  1 infornata = 20 pezzi · 1 kg farina + 0,5 kg burro
-//   Crostata R4 1 infornata = 8 pezzi  · 0,4 kg farina
+//   Brioche R4  1 dose = 20 pezzi · 1 kg farina + 0,5 kg burro
+//   Crostata R4 1 dose = 8 pezzi  · 0,4 kg farina
 //   Bigné R4    mai prodotti, saldo a banco −3 (uscite senza produzione registrata)
 // =============================================================================
 import { randomUUID } from 'node:crypto';
@@ -104,18 +104,18 @@ test('Q1 · «Scarica per ricetta» non è più un ingresso: il vecchio indirizz
   await page.context().close();
 });
 
-test('Q2 · produzione fatta: 5 infornate, ottenuti 92 su 100 → a banco 92, ingredienti per 5 infornate intere', async ({ browser }) => {
+test('Q2 · produzione fatta: 5 dosi, ottenuti 92 su 100 → a banco 92, ingredienti per 5 dosi intere', async ({ browser }) => {
   const page = await ownerPage(browser);
   await page.goto(`/production?registra=1&recipe=${brioche}`);
   const section = page.getByTestId('produced-section');
-  await section.getByLabel('Infornate fatte').fill('5');
+  await section.getByLabel('Dosi fatte').fill('5');
   await expect(section.getByTestId('produced-expected')).toHaveText('100');
   await expect(section.getByTestId('produced-yield-note')).toHaveCount(0);
   await section.getByTestId('produced-obtained').fill('92');
   // La resa diversa è dichiarata, e il consumo resta un calcolo di ricetta: nessuna riduzione proporzionale.
   await expect(section.getByTestId('produced-yield-note')).toContainText('A banco vanno 92 pezzi invece di 100');
   await expect(section.getByTestId('produced-yield-note')).toContainText('non li riduco in proporzione');
-  await expect(section.getByText('Scende dal magazzino (calcolo da ricetta × infornate)')).toBeVisible();
+  await expect(section.getByText('Scende dal magazzino (calcolo da ricetta × dosi)')).toBeVisible();
   await expect(section.getByRole('listitem').filter({ hasText: 'Farina R4' })).toContainText('5 kg');
   await expect(section.getByRole('listitem').filter({ hasText: 'Burro R4' })).toContainText('2,5 kg');
   await snap(page, 'Q2-produzione-fatta-resa');

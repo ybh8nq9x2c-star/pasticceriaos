@@ -88,7 +88,7 @@ export const IGNORED_REASON: Record<string, string> = {
 
 export const HELP = [
   'Non ho capito cosa fare. Da qui puoi, ad esempio:',
-  '• «domani 40 brioche e 2 infornate di crostata»',
+  '• «domani 40 brioche e 2 dosi di crostata»',
   '• «ho sfornato 24 cornetti»',
   '• «quanto burro mi resta?»',
   '• «che ricette posso fare con quello che ho?» · «che cosa mi manca per la crostata?»',

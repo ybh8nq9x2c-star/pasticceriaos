@@ -79,7 +79,7 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
     lede: '"Completa produzione" è il momento contabile: scala gli ingredienti e carica i prodotti finiti. Finché non confermi, il magazzino non sa niente.',
     blocks: [
       { kind: 'what', lines: [
-        'Crei il piano del giorno (quali ricette, quante infornate). Il fabbisogno si calcola da solo.',
+        'Crei il piano del giorno (quali ricette, quante dosi). Il fabbisogno si calcola da solo.',
         'A produzione finita premi "Conferma produzione eseguita".',
       ] },
       { kind: 'system', lines: [
@@ -95,11 +95,11 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
         'Confermare al buio numeri diversi da quelli prodotti davvero.',
       ] },
       { kind: 'ifthen', pairs: [
-        { label: 'Le infornate reali sono diverse dal piano → correggi le quantità nel piano, poi conferma' },
+        { label: 'Le dosi reali sono diverse dal piano → correggi le quantità nel piano, poi conferma' },
         { label: 'Hai già sfornato, anche fuori piano → "Registra produzione fatta" dentro Produzione: scrivi i pezzi OTTENUTI, anche se diversi dal previsto' },
-        { label: 'La ricetta sfornata è nel piano di oggi → l\'infornata conta fra quelle previste, non in più: a fine giornata "Completa" scarica solo quelle che mancano. L\'esito te lo dice ("ne resta 1 da fare")' },
+        { label: 'La ricetta sfornata è nel piano di oggi → la dose conta fra quelle previste, non in più: a fine giornata "Completa" scarica solo quelle che mancano. L\'esito te lo dice ("ne resta 1 da fare")' },
         { label: 'Ne hai fatte più del piano → le prime contano nel piano, le altre risultano "in più": non devi cambiare il piano' },
-        { label: 'Ne sono usciti meno del previsto (92 invece di 100) → a banco entrano i 92; gli ingredienti scendono per le infornate intere, come da ricetta' },
+        { label: 'Ne sono usciti meno del previsto (92 invece di 100) → a banco entrano i 92; gli ingredienti scendono per le dosi intere, come da ricetta' },
         { label: 'Hai premuto due volte o la pagina si è bloccata → riprova: la stessa produzione non viene registrata due volte' },
         { label: 'Un ingrediente ha unità strana e viene saltato → controlla di non aver saltato un ricevimento' },
       ] },

@@ -111,9 +111,9 @@ describe('092: ottenuto effettivo, previsto e reinvio', () => {
     expect(yieldDifferences(odd)).toEqual([]);
   });
 
-  it('il riepilogo dice ottenuti su previsti e che gli ingredienti seguono le infornate intere', () => {
+  it('il riepilogo dice ottenuti su previsti e che gli ingredienti seguono le dosi intere', () => {
     expect(quickProduceSummary(toCompletionReport(raw))).toBe(
-      'Scarico registrato: 1 ingrediente scalato · 116 pz a banco · ottenuti 92 su 100 previsti (ingredienti scalati per le infornate intere, come da ricetta).',
+      'Scarico registrato: 1 ingrediente scalato · 116 pz a banco · ottenuti 92 su 100 previsti (ingredienti scalati per le dosi intere, come da ricetta).',
     );
   });
 
@@ -138,8 +138,8 @@ describe('093: la produzione detta conta fra le infornate del piano', () => {
     expect(planLineText({ plannedBefore: 2, postedBefore: 1, fromPlan: 1, extra: 0, remaining: 0 })).toBe('contata fra le 2 del piano: il piano per questa ricetta è fatto');
   });
   it('più di quelle previste: dichiara la parte del piano e quella in più', () => {
-    expect(planLineText({ plannedBefore: 2, postedBefore: 0, fromPlan: 2, extra: 1, remaining: 0 })).toBe('2 infornate del piano e 1 in più: il piano per questa ricetta è fatto');
-    expect(planLineText({ plannedBefore: 2, postedBefore: 2, fromPlan: 0, extra: 1, remaining: 0 })).toBe('in più rispetto al piano (le 2 infornate previste erano già registrate)');
+    expect(planLineText({ plannedBefore: 2, postedBefore: 0, fromPlan: 2, extra: 1, remaining: 0 })).toBe('2 dosi del piano e 1 in più: il piano per questa ricetta è fatto');
+    expect(planLineText({ plannedBefore: 2, postedBefore: 2, fromPlan: 0, extra: 1, remaining: 0 })).toBe('in più rispetto al piano (le 2 dosi previste erano già registrate)');
   });
   it('ricetta fuori piano o esito precedente alla 093: niente da dichiarare', () => {
     expect(planLineText({ plannedBefore: 0, postedBefore: 0, fromPlan: 0, extra: 2, remaining: 0 })).toBeNull();

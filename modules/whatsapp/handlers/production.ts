@@ -171,7 +171,7 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
 interface ProducedLine { key: string; recipeId: string; recipeName: string; batchCount: number; actualOutput: number | null; expected: number | null; fingerprint: string | null }
 export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { items: ProducedLine[] }> = {
   id: 'production.quick_produce', kind: 'write', domain: 'produzione', roles: WRITERS,
-  effects: 'Registra infornate GIÀ prodotte sul piano di oggi: scarica gli ingredienti (FEFO) per le infornate intere e carica a banco i pezzi previsti dalla ricetta oppure quelli ottenuti dichiarati. Ripetibile senza doppio consumo; se la ricetta cambia dopo il riepilogo non si applica.',
+  effects: 'Registra dosi GIÀ prodotte sul piano di oggi: scarica gli ingredienti (FEFO) per le dosi intere e carica a banco i pezzi previsti dalla ricetta oppure quelli ottenuti dichiarati. Ripetibile senza doppio consumo; se la ricetta cambia dopo il riepilogo non si applica.',
   service: 'production.quickProduce (requestKey, actualOutput, expectedFingerprint)',
   idempotent: true,
   schema: z.object({ items: z.array(planItem).min(1).max(20) }).strict(),
@@ -356,7 +356,7 @@ export const outputActual: WriteAction<OutputPayload, { items: ProducedLine[] }>
 
 export const planComplete: WriteAction<{ planDate: string }, { planId: string; planDate: string }> = {
   id: 'production.plan_complete', kind: 'write', domain: 'produzione', roles: WRITERS,
-  effects: 'Completa il piano del giorno: scarica gli ingredienti delle infornate non ancora registrate e carica i prodotti finiti. Un reinvio restituisce l\'esito già registrato, senza secondo scarico.',
+  effects: 'Completa il piano del giorno: scarica gli ingredienti delle dosi non ancora registrate e carica i prodotti finiti. Un reinvio restituisce l\'esito già registrato, senza secondo scarico.',
   service: 'production.completePlan (requestKey)',
   idempotent: true,
   schema: z.object({ planDate: isoDate }).strict(),

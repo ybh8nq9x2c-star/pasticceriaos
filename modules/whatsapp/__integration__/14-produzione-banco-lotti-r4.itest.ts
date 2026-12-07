@@ -51,7 +51,7 @@ describe('collaudo 11 · produzione: reinvio, ricetta cambiata, piano dopo la ra
     const done = await w.chat.tap(verbId(out, 'confirm'));
     expect(body(done)).toMatch(/Produzione registrata/);
     expect(body(done)).toMatch(/92 pz a banco/);
-    expect(body(done)).toMatch(/ottenuti 92 su 100 previsti \(ingredienti scalati per le infornate intere, come da ricetta\)/);
+    expect(body(done)).toMatch(/ottenuti 92 su 100 previsti \(ingredienti scalati per le dosi intere, come da ricetta\)/);
     // 5 infornate × (1 kg farina, 0,5 kg burro): né 4,6 kg né 2,3 kg.
     expect(await stockOf(w, w.ingredients.farina)).toBeCloseTo(farina - 5, 5);
     expect(await stockOf(w, w.ingredients.burro)).toBeCloseTo(burro - 2.5, 5);

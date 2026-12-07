@@ -131,7 +131,7 @@ export function PreflightSummary({ result }: { result: PreflightResult }) {
         {result.alreadyPosted.length > 0 && (
           <p className="mt-1 text-xs text-ink-muted">
             Già registrate da produzione rapida (non si riscaricano):{' '}
-            {result.alreadyPosted.map((a) => `${a.recipeName} ${a.batches} infornat${a.batches === 1 ? 'a' : 'e'}`).join(', ')}.
+            {result.alreadyPosted.map((a) => `${a.recipeName} ${a.batches} ${a.batches === 1 ? 'dose' : 'dosi'}`).join(', ')}.
           </p>
         )}
       </section>

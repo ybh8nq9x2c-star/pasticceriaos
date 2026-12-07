@@ -35,6 +35,10 @@ interrotto.
   la prima alternativa calcolabile, «il giorno prima del ritiro» quando serve. Ingredienti e orario su righe
   distinte. Un tempo mancante si chiede: vale solo per la simulazione e si salva per i lavori futuri solo con «Salva
   per il futuro» e conferma. La simulazione non prenota il forno e non promette la consegna.
+- **Lessico unico.** «Dose» è la dose di ricetta in app e chat (Produzione fatta «Dosi fatte», conferma del piano,
+  costi, modello settimanale, aiuto, riepiloghi della chat); «infornata» è solo il carico del forno del punto 5. Chi
+  scrive «infornate» viene ancora capito. Una prova (`lib/__tests__/lexicon-dose.test.ts`) impedisce che la parola
+  torni nei testi fuori dal forno.
 
 ## Misure prima e dopo (stessi dati sintetici)
 Tempi di macchina: corse automatiche sullo stack locale (Playwright con il telefono 390×664, bot Telegram finto).
@@ -44,27 +48,27 @@ nell'app di partenza o sono casi aggiunti (rifiuti, decisioni).
 
 | Compito | Esito | Tempo al record verificato (ms) | Tocchi | Campi digitati | Riscritti | Chiarimenti | Cambi di canale | Conti a mente | Errori di quantità | AI |
 |---|---|---|---|---|---|---|---|---|---|---|
-| P1a-ricetta-incompleta | errore → giusto | 203 → 767 | 0 → 2 | 5 | 0 | 0 | 0 | 0 | 1 → 0 | 0 |
+| P1a-ricetta-incompleta | errore → giusto | 203 → 740 | 0 → 2 | 5 | 0 | 0 | 0 | 0 | 1 → 0 | 0 |
 | P1b-dieci-piu-dieci | errore → giusto | 52 → 183 | 0 → 1 | 5 | 0 | 0 | 0 | 0 | 1 → 0 | 0 |
-| P1c-unita | non completato → giusto | 974 → 308 | 0 → 3 | 0 → 5 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P1d-altri-piani | errore → giusto | 47 → 48 | 0 | 5 | 0 | 0 | 0 | 0 | 1 → 0 | 0 |
-| P2a-ritiri-chat | giusto → giusto | 270 → 260 | 2 → 3 | 6 → 2 | 3 → 0 | 2 → 0 | 0 | 2 → 0 | 0 | 0 |
-| P2b-ritiri-app | giusto → giusto | 1.114 → 1.614 | 9 → 6 | 0 | 0 | 0 | 0 | 2 → 0 | 0 | 0 |
-| P2c-ritiri-accettazione | giusto | 277 | 2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P3-app-telegram | giusto → giusto | 571 → 1.353 | 2 → 3 | 10 → 6 | 5 → 0 | 0 | 1 | 0 | 0 | 0 |
-| P3b-link-dopo-login | giusto | 1.208 | 2 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P3c-agente-pagine | giusto | 2.421 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P4a-usa-2-crostate | giusto → giusto | 223 → 276 | 3 → 2 | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P4b-salva-in-bozza | giusto | 268 | 2 | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P4c-ddt-differenze | non completato → giusto | 1.902 → 3.968 | 4 → 10 | 1 → 3 | 0 | 1 → 0 | 0 → 1 | 0 | 0 | 1 |
-| P4c-ddt-oltre-ordine | decisione umana | 2.292 | 8 | 3 | 0 | 0 | 1 | 0 | 0 | 1 |
-| P4d-sfornata | non completato → giusto | 135 → 199 | 0 → 1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P4d-sfornata-ritiri | giusto | 162 | 1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P5-forno | non completato → giusto | 33 → 152 | 0 | 3 | 0 | 0 | 0 | 1 → 0 | 0 | 0 |
-| P5-forno-dato-mancante | giusto | 283 | 2 | 4 | 0 | 1 | 0 | 0 | 0 | 0 |
-| P5-forno-giorno-prima | giusto | 112 | 0 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P5-forno-orario-superato | decisione umana | 131 | 0 | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
-| TURNO-intero | giusto | 1.760 | 15 | 6 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P1c-unita | non completato → giusto | 974 → 1.132 | 0 → 3 | 0 → 5 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P1d-altri-piani | errore → giusto | 47 → 46 | 0 | 5 | 0 | 0 | 0 | 0 | 1 → 0 | 0 |
+| P2a-ritiri-chat | giusto → giusto | 270 → 268 | 2 → 3 | 6 → 2 | 3 → 0 | 2 → 0 | 0 | 2 → 0 | 0 | 0 |
+| P2b-ritiri-app | giusto → giusto | 1.114 → 1.601 | 9 → 6 | 0 | 0 | 0 | 0 | 2 → 0 | 0 | 0 |
+| P2c-ritiri-accettazione | giusto | 297 | 2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P3-app-telegram | giusto → giusto | 571 → 1.369 | 2 → 3 | 10 → 6 | 5 → 0 | 0 | 1 | 0 | 0 | 0 |
+| P3b-link-dopo-login | giusto | 1.267 | 2 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P3c-agente-pagine | giusto | 2.745 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P4a-usa-2-crostate | giusto → giusto | 223 → 249 | 3 → 2 | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P4b-salva-in-bozza | giusto | 254 | 2 | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P4c-ddt-differenze | non completato → giusto | 1.902 → 4.284 | 4 → 10 | 1 → 3 | 0 | 1 → 0 | 0 → 1 | 0 | 0 | 1 |
+| P4c-ddt-oltre-ordine | decisione umana | 2.168 | 8 | 3 | 0 | 0 | 1 | 0 | 0 | 1 |
+| P4d-sfornata | non completato → giusto | 135 → 206 | 0 → 1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P4d-sfornata-ritiri | giusto | 182 | 1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P5-forno | non completato → giusto | 33 → 160 | 0 | 3 | 0 | 0 | 0 | 1 → 0 | 0 | 0 |
+| P5-forno-dato-mancante | giusto | 252 | 2 | 4 | 0 | 1 | 0 | 0 | 0 | 0 |
+| P5-forno-giorno-prima | giusto | 110 | 0 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P5-forno-orario-superato | decisione umana | 134 | 0 | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| TURNO-intero | giusto | 1.382 | 15 | 6 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 Note alla tabella: una cella «a → b» è prima → dopo, un solo numero vale per entrambi o solo per il «dopo». Per
 «errore» e «non completato» il tempo arriva all'ultima risposta, non a un record verificato: per questo alcuni
@@ -89,21 +93,24 @@ conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («N
   di 2; il json non è stato ritoccato.
 
 ## Prove (solo stack locale)
-- Unitaria 141 file / 1989 test; typecheck pulito; lint 0 errori (41 avvisi, tutti preesistenti); `next build` riuscita.
+- Unitaria 142 file / 1991 test (con la prova del lessico); typecheck pulito; lint 0 errori (41 avvisi, tutti
+  preesistenti); `next build` riuscita.
 - Catena SQL da zero: 50 suite verdi, fra cui `oven_schedule.test.sql` e `app_drafts_without_link.test.sql`; le
   migrazioni 098 e 099 provate anche con il loro `_down` e di nuovo su.
 - Canale (motore reale, servizi e RLS veri, Telegram finto): 28 file / 559 test; le prove 23–28 coprono i cinque
   punti e il turno intero con ruoli veri (banco = viewer, titolare, laboratorio = baker). 0 chiamate AI nei percorsi
   di testo.
-- e2e completa (`local.sh all`: stack azzerato, app costruita dall'albero finale), due corse: 203 superati e 14
-  saltati, poi 204 e 13; 0 falliti in entrambe. I superati comprendono 13 test delle copie temporanee di 97–99, che
-  sullo stack parallelo si saltano da soli (9 saltati) e sono state eseguite, verdi, poi tolte: chi rilancia
-  `local.sh all` su uno stack parallelo ottiene 190–191 superati. Saltati come prima A8, E35, TP1 e TP2. H4e
-  (chiusura del banco) si è saltato nella prima corsa ed è passato nella seconda, sullo stesso albero: la sua
-  precondizione (banco non vuoto dopo una produzione rapida) non si era verificata, e il ramo non tocca né la
-  chiusura del banco né la produzione rapida. Regressione F0 (ADR 018): 8 prove da telefono e 8 da desktop verdi
-  in entrambe le corse; H6 di `87-home-mattina` verde.
-- Misure: 21 compiti «dopo» superati sull'app ricostruita (50 s di corsa), 11 «prima» sull'app di `7e26e27`.
+- e2e completa (`local.sh all`: stack azzerato, app costruita dal worktree), tre corse: 203 superati e 14 saltati,
+  204 e 13, poi 203 e 14 dopo l'allineamento del lessico; 0 falliti in tutte. I superati comprendono 13 test delle
+  copie temporanee di 97–99, che sullo stack parallelo si saltano da soli (9 saltati) e sono state eseguite, verdi,
+  poi tolte: chi rilancia `local.sh all` su uno stack parallelo ottiene 190–191 superati. Saltati come prima A8,
+  E35, TP1 e TP2. H4e (chiusura del banco) si è saltato nella prima e nella terza corsa ed è passato nella seconda:
+  la sua precondizione (banco non vuoto dopo una produzione rapida) conta elementi della pagina senza aspettarli, e
+  il ramo non tocca né la chiusura del banco né la produzione rapida né la pagina Produzione. Il 6 dicembre, prima
+  del ramo, era passato in 7 corse su 7: da tenere d'occhio. Regressione F0 (ADR 018): 8 prove da telefono e 8 da
+  desktop verdi in tutte le corse; H6 di `87-home-mattina` verde.
+- Misure: 21 compiti «dopo» superati sull'app ricostruita dopo l'allineamento del lessico (53 s di corsa), 11
+  «prima» sull'app di `7e26e27`.
 
 ## Consegne
 - Commit, uno per intervento: `116bb10` misure «prima» · `064aac2` punto 1 · `38a398b` punto 2 · `a5f1102` punto 3
@@ -139,10 +146,9 @@ conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («N
 - La prova del turno nell'app usa un solo account sintetico (seed); i ruoli veri sono nella prova 28. L'orologio
   dello stack è quello vero: il laboratorio registra la sfornata oggi sul piano di domani, il giorno del turno
   (nel laboratorio vero avverrebbe la mattina stessa).
-- Lessico non ancora allineato: chat, simulazione e piani dicono «dose» per la dose di ricetta, ma «Produzione
-  fatta» («Infornate fatte», «1 infornata = 20 pezzi»), la conferma del piano, i costi e il modello settimanale
-  usano ancora «infornata» per la dose, mentre il punto 5 usa «infornata» per il carico del forno. Nel turno i due
-  numeri coincidono (dosi da 20 e infornate da 20), altrove no: da allineare.
+- Lessico: restano con «infornate» per la dose i messaggi d'errore scritti nelle funzioni SQL (migrazioni 063, 074,
+  080, 085, 092 e 093: per esempio «Alcune infornate sono già state registrate a magazzino»). Compaiono solo quando
+  una scrittura è rifiutata; cambiarli chiede una migrazione nuova.
 - Decisioni reversibili prese per stare nei limiti esistenti: su Banco «Prossimi ritiri» prende il posto del
   collegamento diretto ai ritiri (che resta nel pannello: tetto di 6 gesti della pagina); con un adattamento
   proposto «Modifica quantità» passa al secondo livello per lasciare «Usa 2 crostate» fra i tre pulsanti.

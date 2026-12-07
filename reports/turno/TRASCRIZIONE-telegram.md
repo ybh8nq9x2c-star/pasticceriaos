@@ -484,7 +484,7 @@ Nessun ritiro di brioche prenotato per oggi: i 54 pezzi vanno tutti a banco.
    [Registra 3 dosi] [Annulla]
 > [Registra 3 dosi]
 < Produzione registrata:
-• Brioche · 3 dosi — Scarico registrato: 3 ingredienti scalati · 54 pz a banco · ottenuti 54 su 60 previsti (ingredienti scalati per le infornate intere, come da ricetta) · contate fra le 3 del piano: il piano per questa ricetta è fatto.
+• Brioche · 3 dosi — Scarico registrato: 3 ingredienti scalati · 54 pz a banco · ottenuti 54 su 60 previsti (ingredienti scalati per le dosi intere, come da ricetta) · contate fra le 3 del piano: il piano per questa ricetta è fatto.
 Piano di oggi, Oggi e Banco leggono questa registrazione: nessuna prenotazione è cambiata.
 Apri il piano di oggi: http://localhost:3400/production/<id>
 Apri il banco: http://localhost:3400/banco
@@ -503,7 +503,7 @@ Le prenotazioni restano come sono: i 18 pezzi che mancano li assegni tu, nessun 
    [Registra 3 dosi] [Annulla]
 > [Registra 3 dosi]
 < Produzione registrata:
-• Brioche · 3 dosi — Scarico registrato: 3 ingredienti scalati · 54 pz a banco · ottenuti 54 su 60 previsti (ingredienti scalati per le infornate intere, come da ricetta) · contate fra le 3 del piano: il piano per questa ricetta è fatto.
+• Brioche · 3 dosi — Scarico registrato: 3 ingredienti scalati · 54 pz a banco · ottenuti 54 su 60 previsti (ingredienti scalati per le dosi intere, come da ricetta) · contate fra le 3 del piano: il piano per questa ricetta è fatto.
 Piano di oggi, Oggi e Banco leggono questa registrazione: nessuna prenotazione è cambiata.
 Apri il piano di oggi: http://localhost:3400/production/<id>
 Apri il banco: http://localhost:3400/banco
@@ -565,13 +565,13 @@ Semilavorati: il gestionale non registra se sono già pronti, conto la preparazi
 ### P5-forno-orario-superato — decisione umana
 
 ```text
-> Riesco a consegnare 30 brioche per le 18:45?
-< Brioche per le 18:45 di oggi, lunedì 7 dicembre: 30 pezzi, come mi hai scritto.
+> Riesco a consegnare 30 brioche per le 19:20?
+< Brioche per le 19:20 di oggi, lunedì 7 dicembre: 30 pezzi, come mi hai scritto.
 Ingredienti: per 30 brioche gli ingredienti bastano; di burro restano 800 g.
-Orario: no. Per le 18:45 la preparazione doveva iniziare entro le 15:42 di oggi, lunedì 7 dicembre.
-Prima alternativa calcolabile: iniziando adesso, l'ultima infornata esce alle 19:47 di oggi, lunedì 7 dicembre.
-• 2 infornate da 20 pezzi, l'ultima da 10; il forno ne cuoce 2 insieme: 1 giro di forno da 18 min, 18:27–18:45.
-• A ritroso: cottura dalle 18:27, riposo o lievitazione 2 h dalle 16:27, preparazione 45 min dalle 15:42.
+Orario: no. Per le 19:20 la preparazione doveva iniziare entro le 16:17 di oggi, lunedì 7 dicembre.
+Prima alternativa calcolabile: iniziando adesso, l'ultima infornata esce alle 20:22 di oggi, lunedì 7 dicembre.
+• 2 infornate da 20 pezzi, l'ultima da 10; il forno ne cuoce 2 insieme: 1 giro di forno da 18 min, 19:02–19:20.
+• A ritroso: cottura dalle 19:02, riposo o lievitazione 2 h dalle 17:02, preparazione 45 min dalle 16:17.
 Semilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera.
 È una simulazione: non prenoto il forno e non prometto la consegna al cliente.
 ```

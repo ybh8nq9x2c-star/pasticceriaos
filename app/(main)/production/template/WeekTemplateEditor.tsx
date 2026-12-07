@@ -139,7 +139,7 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
                       min={1}
                       value={r.batchCount}
                       onChange={(e) => updateRow(d.weekday, r.key, 'batchCount', e.target.value)}
-                      aria-label="Infornate"
+                      aria-label="Dosi"
                       className="min-h-[44px] w-16 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                     />
                     <button

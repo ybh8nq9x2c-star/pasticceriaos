@@ -495,7 +495,7 @@ describe('D · cambio turno e rete intermittente: si riprende senza ricopiare', 
     // Un'infornata in più, a piano completato: si aggiunge e lo dice.
     const extra = await evening.chat.say('Ho sfornato 20 brioche');
     expect(body(extra)).toMatch(/previste dal piano di oggi sono già registrate: questa è in più/);
-    expect(body(await evening.chat.tap(verbId(extra, 'confirm')))).toMatch(/in più rispetto al piano \(le 2 infornate previste erano già registrate\)/);
+    expect(body(await evening.chat.tap(verbId(extra, 'confirm')))).toMatch(/in più rispetto al piano \(le 2 dosi previste erano già registrate\)/);
   });
 
   it('ritiro in un gesto: «ha ritirato» su una prenotazione confermata segna anche i passi in mezzo; la conferma non si salta', async () => {

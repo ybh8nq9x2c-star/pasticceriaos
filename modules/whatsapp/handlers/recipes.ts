@@ -33,7 +33,7 @@ export const importRecipe: WriteAction<Payload, Payload> = {
     return {
       kind: 'ready', title: `Nuova ricetta «${payload.name}»`, confirmLabel: 'Importa ricetta',
       lines: [
-        `Resa: ${formatQty(payload.basePortions)} porzioni per infornata`,
+        `Resa: ${formatQty(payload.basePortions)} porzioni per dose`,
         ...payload.ingredients.map((i) => `• ${formatQty(i.quantity)} ${i.unit} ${i.productId ? ctx.catalog.ingredients.find((c) => c.id === i.productId)!.name : `${i.name} (nuovo ingrediente)`}`),
         ...(fresh.length > 0 ? [`${fresh.length} ingredient${fresh.length === 1 ? 'e non è' : 'i non sono'} a catalogo: ${fresh.length === 1 ? 'verrà creato' : 'verranno creati'} senza fornitore e senza prezzo.`] : []),
       ],

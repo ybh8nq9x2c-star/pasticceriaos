@@ -111,7 +111,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
 
           <div className="flex flex-wrap gap-4">
             <div>
-              <label htmlFor="quick-produce-batchCount" className="block text-sm font-medium text-ink mb-1.5">Infornate fatte</label>
+              <label htmlFor="quick-produce-batchCount" className="block text-sm font-medium text-ink mb-1.5">Dosi fatte</label>
               <input
                 id="quick-produce-batchCount"
                 name="batchCount"
@@ -124,7 +124,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
                 className="h-12 w-32 rounded-xl border border-border px-3 text-sm text-center font-mono bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
               />
               <p className="mt-1 text-xs text-ink-muted">
-                1 infornata = {selected.outputPerBatch} pezzi · previsti <strong data-testid="produced-expected">{expected}</strong>
+                1 dose = {selected.outputPerBatch} pezzi · previsti <strong data-testid="produced-expected">{expected}</strong>
               </p>
             </div>
             <div>
@@ -146,8 +146,8 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
 
           {differs && (
             <p className="rounded-lg bg-warning-light px-3 py-2 text-sm text-warning-strong" role="status" data-testid="produced-yield-note">
-              A banco vanno <strong>{obtainedTrim}</strong> pezzi invece di {expected}. Gli ingredienti scendono per {n} infornat{n === 1 ? 'a intera' : 'e intere'},
-              come da ricetta: non li riduco in proporzione. Se hai usato meno impasto, correggi le infornate.
+              A banco vanno <strong>{obtainedTrim}</strong> pezzi invece di {expected}. Gli ingredienti scendono per {n} {n === 1 ? 'dose intera' : 'dosi intere'},
+              come da ricetta: non li riduco in proporzione. Se hai usato meno impasto, correggi le dosi.
             </p>
           )}
           {obtainedInvalid && (
@@ -157,7 +157,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
           {/* Anteprima sola lettura di ciò che verrà scalato */}
           <div className="rounded-xl border border-divider overflow-hidden">
             <div className="px-3 py-2 bg-bg border-b border-divider text-xs font-semibold text-ink-muted">
-              Scende dal magazzino (calcolo da ricetta × infornate)
+              Scende dal magazzino (calcolo da ricetta × dosi)
             </div>
             {selected.ingredients.length === 0 ? (
               <p className="px-3 py-3 text-sm text-ink-muted">Questa ricetta non ha ingredienti: nulla da scalare.</p>

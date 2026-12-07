@@ -102,7 +102,7 @@ export function todayFocus(input: FocusInput) {
       text: short.length === 1
         ? `${first.ingredientName} non basta per il piano di oggi: servono ${formatQuantityFull(first.totalRequired)} ${first.unit}, in magazzino ${formatQuantityFull(first.currentStock)} ${first.unit}.`
         : `Per il piano di oggi non bastano ${short.length} ingredienti: ${listIt(short.slice(0, 3).map((r) => r.ingredientName))}${short.length > 3 ? '…' : ''}.`,
-      why: 'Finché mancano, quelle infornate non si possono fare.',
+      why: 'Finché mancano, quelle dosi non si possono fare.',
       label: canWrite ? 'Ordina i mancanti' : 'Apri il piano',
       href: `/production/${planOpen.id}`,
     };

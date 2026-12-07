@@ -24,7 +24,7 @@ import { getRecipeCostBreakdowns } from '@/modules/reporting/service';
 const card = 'rounded-xl border border-border bg-surface-2 p-4 sm:p-5';
 const heading = <h2 id="costs-title" className="text-xl font-bold">Quanto mi costa quello che preparo?</h2>;
 const euro = (value: number) => `€${formatCurrency(value)}`;
-const batches = (count: number) => `${count.toLocaleString('it-IT')} ${count === 1 ? 'infornata' : 'infornate'}`;
+const batches = (count: number) => `${count.toLocaleString('it-IT')} ${count === 1 ? 'dose' : 'dosi'}`;
 
 export const COSTS_DETAIL = '/dashboard/costi';
 

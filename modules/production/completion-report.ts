@@ -81,7 +81,7 @@ export function quickProduceSummary(report: PlanCompletionReport | null): string
     `${pieces} pz a banco`,
   ];
   for (const d of yieldDifferences(report)) {
-    parts.push(`ottenuti ${d.obtained} su ${d.expected} previsti (ingredienti scalati per le infornate intere, come da ricetta)`);
+    parts.push(`ottenuti ${d.obtained} su ${d.expected} previsti (ingredienti scalati per le dosi intere, come da ricetta)`);
   }
   const counted = planLineText(report.planLine ?? null);
   if (counted) parts.push(counted);
@@ -91,7 +91,7 @@ export function quickProduceSummary(report: PlanCompletionReport | null): string
   return parts.join(' · ') + '.';
 }
 
-const infornate = (n: number) => `${n} ${n === 1 ? 'infornata' : 'infornate'}`;
+const dosi = (n: number) => `${n} ${n === 1 ? 'dose' : 'dosi'}`;
 
 /**
  * 093: una frase su come la produzione detta è stata contata rispetto al piano del giorno.
@@ -99,9 +99,9 @@ const infornate = (n: number) => `${n} ${n === 1 ? 'infornata' : 'infornate'}`;
  */
 export function planLineText(line: PlanCompletionReport['planLine']): string | null {
   if (!line || line.plannedBefore <= 0) return null;
-  if (line.fromPlan === 0) return `in più rispetto al piano (${line.plannedBefore === 1 ? 'l\'infornata prevista era già registrata' : `le ${line.plannedBefore} infornate previste erano già registrate`})`;
+  if (line.fromPlan === 0) return `in più rispetto al piano (${line.plannedBefore === 1 ? 'la dose prevista era già registrata' : `le ${line.plannedBefore} dosi previste erano già registrate`})`;
   const left = line.remaining > 0 ? `ne ${line.remaining === 1 ? 'resta' : 'restano'} ${line.remaining} da fare` : 'il piano per questa ricetta è fatto';
   return line.extra > 0
-    ? `${infornate(line.fromPlan)} del piano e ${line.extra} in più: ${left}`
+    ? `${dosi(line.fromPlan)} del piano e ${line.extra} in più: ${left}`
     : `contat${line.fromPlan === 1 ? 'a' : 'e'} fra le ${line.plannedBefore} del piano: ${left}`;
 }

@@ -142,7 +142,7 @@ export function CompleteProductionButton({
               <div className="space-y-2 pb-1">
                 <p className="text-xs text-ink-muted">
                   Scrivi i pezzi usciti davvero: a banco vanno quelli. Gli ingredienti restano quelli della ricetta per le
-                  infornate fatte: non li riduco in proporzione.
+                  dosi fatte: non li riduco in proporzione.
                 </p>
                 {rows.map((r) => (
                   <label key={r.recipeId} className="flex items-center justify-between gap-3 text-sm text-ink">
@@ -162,7 +162,7 @@ export function CompleteProductionButton({
             </details>
           )}
           <p className="text-xs text-ink-muted">
-            Se le infornate reali sono diverse dal piano, prima correggi le quantità nel piano, poi conferma. Finché non
+            Se le dosi reali sono diverse dal piano, prima correggi le quantità nel piano, poi conferma. Finché non
             confermi, il magazzino non sa cosa hai usato né cosa hai prodotto.
           </p>
           {error && (
