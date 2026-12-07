@@ -14,9 +14,9 @@ interrotto.
 
 ## Candidato per `main` (7 dicembre, sera)
 `proto/cosa-produrre-domani`: il codice è in `ce39488` (le due correzioni dell'agente, sopra `e8acebb` e il
-rapporto `aa27384`); sopra c'è un solo commit che tocca soltanto `reports/` (questo aggiornamento). Rispetto a
-`origin/main` = `7e26e27` (riletto con `git fetch`) il ramo è 0 commit indietro e 19 avanti, quindi il passaggio su
-`main` è un avanzamento veloce. Il push su `main` fa partire Railway: non è stato fatto.
+rapporto `aa27384`); sopra ci sono due commit che toccano soltanto `reports/` (il secondo è questo aggiornamento).
+Rispetto a `origin/main` = `7e26e27` (riletto con `git fetch`) il ramo è 0 commit indietro e 20 avanti, quindi il
+passaggio su `main` è un avanzamento veloce. Il push su `main` fa partire Railway: non è stato fatto.
 
 **Agente, arrivo oltre il residuo (`receipts.record`, `ce39488`).** Prova in chat dal motore vero con il trasporto
 finto dei collaudi WhatsApp (servizi, RPC e RLS veri, stack locale, dati sintetici): ordine di 20 kg di farina, 12
@@ -51,11 +51,21 @@ Residuo cambiato fra il riepilogo e la conferma (un collega riceve 2 kg dal sito
 Lo stesso controllo è dentro `apply`, prima di scrivere la riga del ricevimento (chiamata diretta del registro,
 senza riesame): «Nel frattempo il residuo dell'ordine è cambiato: Farina 00 · Ricevuti 8 kg, 2 kg oltre il residuo
 dell'ordine. Non ho caricato nulla: riscrivimi l'arrivo con la quantità giusta.», nessuna riga scritta e nessun
-movimento. Il rifiuto del database (P0046) resta l'ultima difesa. Provati anche: «2 kg senza ordine» sotto la domanda
-→ ricevimento senza ordine, l'ordine resta a 12; a riga completa «sono arrivati 2 kg di farina» → «Carica senza
-ordine»; con due ordini aperti la domanda resta sull'ordine scelto e un messaggio su altro («da ordinare: 5 kg di
-burro») non la completa. In prova è emerso che il residuo scritto con il separatore delle migliaia («12.000 kg»)
-si rileggeva 12: il valore del pulsante è senza separatore (`answerQty`).
+movimento. Il rifiuto del database (P0046) resta l'ultima difesa. Provati anche: a riga completa «sono arrivati 2 kg
+di farina» → «Carica senza ordine»; con due ordini aperti la domanda resta sull'ordine scelto.
+
+Oltre le due correzioni, `ce39488` cambia tre cose collegate, da tenere o togliere:
+- la risposta alla domanda sulla quantità dell'arrivo (campo `arrival_amount`) non prende più un messaggio che nomina
+  un altro ingrediente, o che è una lettura, un'azione vietata o un'altra scrittura (ad esempio «da ordinare: 5 kg di
+  burro»): quel messaggio viene letto da capo. La guardia vale anche per le domande che c'erano già («Quanto è
+  arrivato?», «Non converto … sono arrivati?», l'unità di misura). È nata da tre errori della suite 09: la nuova
+  domanda si prendeva i messaggi successivi;
+- «2 kg senza ordine» scritto sotto la domanda registra la merce in più in un ricevimento senza ordine (l'ordine
+  resta a 12); se il messaggio ha più di una quantità la domanda viene ripetuta. È un ingresso nuovo verso
+  `receipts.record_without_order`, in più rispetto al percorso che c'era già;
+- il valore del pulsante usa `answerQty`, senza separatore delle migliaia, perché «12.000 kg» si rileggeva 12. Il
+  testo della domanda invece scrive la quantità per intero con il separatore da 10.000 in su («Al massimo
+  12.000 kg»), e quella cifra copiata a mano si rilegge ancora 12.
 
 **Agente, copertura delle ricette (`production.coverage`, `ce39488`).** Senza ricette coperte la prima frase viene
 dagli stati già calcolati. Risposte osservate dal motore con il trasporto finto dei collaudi WhatsApp; quella della
@@ -324,9 +334,11 @@ conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («N
 - Riepilogo del ricevimento: legge le righe salvate (la conferma salva prima le modifiche in sospeso e il database
   resta l'ultima guardia) e solo le righe collegate a una riga d'ordine (una riga non collegata dello stesso
   prodotto la abbina il database). In chat l'arrivo oltre il residuo (`receipts.record`) non prepara più la
-  conferma (da `ce39488`). «Senza ordine» però si capisce solo come risposta alla domanda sulla quantità: scritta
-  da sola, «registra 2 kg di farina senza ordine» l'interprete la legge come un ordine da preparare (riepilogo
-  «Ordine a Molino Verdi», da confermare); da sistemare a parte.
+  conferma (da `ce39488`). «Senza ordine» però si capisce solo come risposta alla domanda sulla quantità: scritta da
+  sola, a domanda già chiusa, «registra 2 kg di farina senza ordine» l'interprete la legge come una bozza d'ordine
+  (`orders.draft_create` per Molino Verdi, osservato sull'interprete nel test di unità, non come risposta in chat;
+  una scrittura passa comunque dal riepilogo e dal pulsante). Il messaggio in chat riprende la frase del sito sul
+  ricevimento senza ordine: tenerla o sostituirla con il percorso della chat è una decisione aperta.
 - Forma da ritoccare: per un giorno oltre domani la risposta dice «per le 7:30 del mercoledì 9 dicembre» (meglio
   «di mercoledì 9 dicembre»). Le voci C09 e C10 dell'inventario delle azioni (punto 2) sono entrate nel commit
   del punto 3 (`a5f1102`).

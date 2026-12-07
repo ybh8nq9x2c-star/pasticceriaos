@@ -289,12 +289,14 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
   oltre il residuo effettivo: residuo ed eccedenza con la frase del sito, nessuna proposta confermabile, la domanda
   della quantità con il residuo come risposta pronta; controllo del server al riesame e dentro `apply`.
   `production.coverage`: prima frase dagli stati già calcolati (tutte scoperte / alcune incerte / tutte incerte),
-  «manca il saldo di Zucchero». Più un commit di soli `reports/`; 19 avanti e 0 indietro rispetto a `origin/main` =
+  «manca il saldo di Zucchero». Più due commit di soli `reports/`; 20 avanti e 0 indietro rispetto a `origin/main` =
   `7e26e27`. Verifiche su `ce39488`: unitaria 143 file / 2010, typecheck pulito, lint 0 errori, build riuscita,
   canale 30 file / 569 test (in più la 30, cinque test; nella 21 la sezione 4a; nella 09 il burro oltre il residuo),
   e2e completa 205 superati / 13 saltati / 0 falliti, con la 998 e le copie temporanee di 97–99 (verdi, poi tolte);
   saltati A8, E35, TP1 e TP2 come prima; H4e passato; F0 (ADR 018) 8 prove da telefono e 8 da desktop verdi; H6
-  verde; `supabase/` invariata da `e8acebb`. Risposte osservate: `RAPPORTO.md`, sezione «Candidato per `main`».
+  verde; `supabase/` invariata da `e8acebb`. Risposte osservate e tre aggiunte oltre le due correzioni (guardia sulle
+  risposte alla domanda dell'arrivo, anche per le domande già esistenti; «2 kg senza ordine» come risposta; pulsante
+  con `answerQty`): `RAPPORTO.md`, sezione «Candidato per `main`».
 
 ## Prossimo passo
 - Decisione dell'utente sul rilascio: 098 e 099 in produzione prima del codice (§37 e §38), poi il merge su main.
