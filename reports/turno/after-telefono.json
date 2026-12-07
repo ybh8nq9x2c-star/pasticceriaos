@@ -263,5 +263,115 @@
     "notes": [
       "Oggi, ritiri di domani: Ritiri di domani, martedì 8 dicembre: non tutti coperti dal piano. Brioche: 82 prenotate, 60 nel piano (3 dosi da 20). Restano da pianificare 22 brioche. • 07:30 Bar Centrale (prova) 30 · coperto • 08:00 Hotel Roma (prova) 24 · coperto • 08:30 Sig.ra Bianchi (prova) 12 · ne mancano 6 • 09:00 Sig. Ve"
     ]
+  },
+  {
+    "task": "P4a-usa-2-crostate",
+    "mode": "after",
+    "project": "telefono",
+    "taps": 2,
+    "typed": 5,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 443,
+    "outcome": "giusto",
+    "verified": "piano di domani: Brioche 3, Crostata 2; ricalcolo senza salvare: sì",
+    "transcript": [
+      "> Per domani riesco a fare 60 brioche e 3 crostate?",
+      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nHo già tolto dal saldo di farina 00 i 10 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nHo già tolto dal saldo di zucchero i 8 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Usa 2 crostate] [Vedi il calcolo] [Apri nell'app]",
+      "> [Usa 2 crostate]",
+      "< Per 60 brioche e 2 crostate gli ingredienti bastano, ma di burro non resta nulla: servono 1,4 kg e ne hai 1,4 kg\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nHo già tolto dal saldo di farina 00 i 10 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nHo già tolto dal saldo di zucchero i 8 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
+      "> [Salva piano]",
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 2 dosi → 2 crostate (16 porzioni)\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/bbc6c55e-530a-49b6-9853-3a8017123c6d"
+    ],
+    "shots": [],
+    "notes": [
+      "Pulsanti: Usa 2 crostate · Vedi il calcolo · Apri nell'app",
+      "Dopo «Usa 2 crostate»: Per 60 brioche e 2 crostate gli ingredienti bastano, ma di burro non resta nulla: servono 1,4 kg e ne hai 1,4 kg · pulsanti Salva piano · Modifica quantità · Apri nell'app; ancora nessun piano: sì"
+    ]
+  },
+  {
+    "task": "P4b-salva-in-bozza",
+    "mode": "after",
+    "project": "telefono",
+    "taps": 2,
+    "typed": 5,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 304,
+    "outcome": "giusto",
+    "verified": "etichetta «Salva in bozza»; effetto detto: sì; ordini 0; piano di domani: Brioche 3, Crostata 3",
+    "transcript": [
+      "> Per domani riesco a fare 60 brioche e 3 crostate?",
+      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nHo già tolto dal saldo di farina 00 i 10 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nHo già tolto dal saldo di zucchero i 8 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Usa 2 crostate] [Vedi il calcolo] [Apri nell'app]",
+      "> [Vedi il calcolo]",
+      "< Calcolo per domani, martedì 8 dicembre:\n• Brioche: 60 brioche = 3 dosi da 20\n• Crostata: 3 crostate = 3 dosi da 1 (24 porzioni)\nBurro: 3 dosi × 300 g + 3 dosi × 250 g = 1,65 kg; in magazzino 1,4 kg → mancano 250 g\nFarina 00: 3 dosi × 500 g + 3 dosi × 400 g = 2,7 kg; in magazzino 50 kg, meno 10 kg per il piano di oggi, lunedì 7 dicembre: basta\nZucchero: 3 dosi × 80 g + 3 dosi × 200 g = 840 g; in magazzino 20 kg, meno 8 kg per il piano di oggi, lunedì 7 dicembre: basta\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto i saldi registrati: i lotti scaduti sono indicati a parte.\nHo già tolto dal saldo di farina 00 i 10 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nHo già tolto dal saldo di zucchero i 8 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nConto gli ingredienti: forno, personale e orari non li verifico.\nRestano da coprire 250 g di burro.\n   [Salva in bozza] [Modifica quantità] [Apri nell'app]",
+      "> [Salva in bozza]",
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 3 dosi → 3 crostate (24 porzioni)\nRestano da coprire 250 g di burro: il magazzino non si muove e nessun ordine è stato preparato. Se vuoi, dal piano prepari un ordine in bozza; inviarlo è un passo a parte.\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/574574e7-63ba-4cb5-a09c-91e7ee9e4605"
+    ],
+    "shots": [],
+    "notes": [
+      "Accanto al salvataggio: «Restano da coprire 250 g di burro.» · pulsante «Salva in bozza»",
+      "Ricevuta: Piano di domani, martedì 8 dicembre salvato in bozza: · • Brioche · 3 dosi → 60 brioche · • Crostata · 3 dosi → 3 crostate (24 porzioni) · Restano da coprire 250 g di burro: il magazzino non si muove e nessun ordine è stato preparato. Se vuoi, dal piano prepari un ordine in bozza; inviarlo è un passo a parte. · Ritiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi. · Le prenotazioni restano come sono: pronte e ritirate si segnano al banco."
+    ]
+  },
+  {
+    "task": "P4d-sfornata",
+    "mode": "after",
+    "project": "telefono",
+    "taps": 1,
+    "typed": 2,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 232,
+    "outcome": "giusto",
+    "verified": "banco +54; infornate postate 3 su 3; previsti e ottenuti prima del tocco: sì",
+    "transcript": [
+      "> Ne sono uscite 54 invece di 60",
+      "< Sfornata di oggi: Brioche, 3 dosi del piano\n• Brioche · 3 dosi · ottenuti 54 su 60 previsti: a banco carico 54\nGli ingredienti li scalo per le dosi intere, come da ricetta (è un calcolo): la resa diversa non cambia il consumo. Se hai fatto meno dosi, correggi il numero.\nIl piano di oggi prevede 3 dosi di Brioche: queste le conto fra quelle, non in più. Il piano per questa ricetta sarà fatto.\nNessun ritiro di brioche prenotato per oggi: i 54 pezzi vanno tutti a banco.\n   [Registra 3 dosi] [Annulla]",
+      "> [Registra 3 dosi]",
+      "< Produzione registrata:\n• Brioche · 3 dosi — Scarico registrato: 3 ingredienti scalati · 54 pz a banco · ottenuti 54 su 60 previsti (ingredienti scalati per le infornate intere, come da ricetta) · contate fra le 3 del piano: il piano per questa ricetta è fatto.\nPiano di oggi, Oggi e Banco leggono questa registrazione: nessuna prenotazione è cambiata.\nApri il piano di oggi: http://localhost:3400/production/6cc228d7-bb38-4727-bdfe-f268ab1d5dd0\nApri il banco: http://localhost:3400/banco"
+    ],
+    "shots": [],
+    "notes": [
+      "Riepilogo: Sfornata di oggi: Brioche, 3 dosi del piano · • Brioche · 3 dosi · ottenuti 54 su 60 previsti: a banco carico 54 · Gli ingredienti li scalo per le dosi intere, come da ricetta (è un calcolo): la resa diversa non cambia il consumo. Se hai fatto meno dosi, correggi il numero. · Il piano di oggi prevede 3 dosi di Brioche: queste le conto fra quelle, non in più. Il piano per questa ricetta sarà fatto. · Nessun ritiro di brioche prenotato per oggi: i 54 pezzi vanno tutti a banco."
+    ]
+  },
+  {
+    "task": "P4d-sfornata-ritiri",
+    "mode": "after",
+    "project": "telefono",
+    "taps": 1,
+    "typed": 2,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 180,
+    "outcome": "giusto",
+    "verified": "ritiri nel riepilogo: sì; prenotazioni invariate: sì",
+    "transcript": [
+      "> Ne sono uscite 54 invece di 60",
+      "< Sfornata di oggi: Brioche, 3 dosi del piano\n• Brioche · 3 dosi · ottenuti 54 su 60 previsti: a banco carico 54\nGli ingredienti li scalo per le dosi intere, come da ricetta (è un calcolo): la resa diversa non cambia il consumo. Se hai fatto meno dosi, correggi il numero.\nIl piano di oggi prevede 3 dosi di Brioche: queste le conto fra quelle, non in più. Il piano per questa ricetta sarà fatto.\nRitiri di oggi, lunedì 7 dicembre: 72 brioche prenotate; con 54 ne mancano 18 dai ritiri delle 08:30 in poi.\nLe prenotazioni restano come sono: i 18 pezzi che mancano li assegni tu, nessun cliente viene tolto da solo.\n   [Registra 3 dosi] [Annulla]",
+      "> [Registra 3 dosi]",
+      "< Produzione registrata:\n• Brioche · 3 dosi — Scarico registrato: 3 ingredienti scalati · 54 pz a banco · ottenuti 54 su 60 previsti (ingredienti scalati per le infornate intere, come da ricetta) · contate fra le 3 del piano: il piano per questa ricetta è fatto.\nPiano di oggi, Oggi e Banco leggono questa registrazione: nessuna prenotazione è cambiata.\nApri il piano di oggi: http://localhost:3400/production/f7352eb2-8b02-42ae-9ef4-560967bc50b3\nApri il banco: http://localhost:3400/banco"
+    ],
+    "shots": [],
+    "notes": [
+      "Riepilogo: Sfornata di oggi: Brioche, 3 dosi del piano · • Brioche · 3 dosi · ottenuti 54 su 60 previsti: a banco carico 54 · Gli ingredienti li scalo per le dosi intere, come da ricetta (è un calcolo): la resa diversa non cambia il consumo. Se hai fatto meno dosi, correggi il numero. · Il piano di oggi prevede 3 dosi di Brioche: queste le conto fra quelle, non in più. Il piano per questa ricetta sarà fatto. · Ritiri di oggi, lunedì 7 dicembre: 72 brioche prenotate; con 54 ne mancano 18 dai ritiri delle 08:30 in poi. · Le prenotazioni restano come sono: i 18 pezzi che mancano li assegni tu, nessun client"
+    ]
   }
 ]

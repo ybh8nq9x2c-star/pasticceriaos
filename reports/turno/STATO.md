@@ -134,6 +134,33 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
     (link della chat → login → stessa bozza, 2 tocchi), P3c giusto (Oggi e piano su telefono, desktop con il
     record visibile, 4 tocchi). Schermate `after-P3*.png`.
 
+- Punto 4 A, B, D — meno lavoro durante il turno:
+  - 4A: quando il calcolo propone «Con 60 brioche puoi fare 2 crostate» il primo pulsante è «Usa 2 crostate»
+    anche in Telegram (20 caratteri al massimo, tre pulsanti come WhatsApp; «Modifica quantità» passa al secondo
+    livello quando c'è un adattamento). Il tocco ricalcola e propone il salvataggio, che resta un tocco a parte;
+    un pulsante di un riepilogo superato risponde «riepilogo superato» e non salva;
+  - 4B: «Salva così» → «Salva in bozza»; con una mancanza la frase sta accanto al pulsante («Restano da coprire
+    250 g di burro.»); la ricevuta porta al piano e dice l'effetto («il magazzino non si muove e nessun ordine è
+    stato preparato»); l'ordine resta un passo facoltativo con le sue decisioni;
+  - 4D: «Ne sono uscite 54 invece di 60» (anche «anziché», «su 60 previste», «ne sono uscite 54») diventa
+    `production.output_actual`: prodotto e dosi dal piano di oggi; con più candidati chiede quale (al massimo 3,
+    con le dosi ancora da registrare); prima del tocco previsti, ottenuti e i ritiri di oggi che cambiano («72
+    brioche prenotate; con 54 ne mancano 18 dai ritiri delle 08:30 in poi»); la conferma passa da
+    `quickProduce` (stesso servizio del sito): banco, Produzione e Oggi leggono la stessa registrazione,
+    nessuna prenotazione cambia, i pezzi mancanti «li assegni tu»; doppio tocco «Già fatto», una seconda
+    sfornata delle stesse dosi è rifiutata («già tutte registrate»); il viewer non riceve la conferma;
+  - prove: `25-turno-meno-lavoro.itest.ts` 10 (Telegram vero del canale, doppio tocco, riepilogo superato,
+    viewer, ritiri invariati, farina scalata una volta), `interpret.test.ts` (4D e caso R4 aggiornato), registro
+    55 azioni; suite del canale 25 file / 537; unitaria 1951; typecheck pulito, lint 0 errori; e2e completa
+    203 superati, 0 falliti, 14 saltati — con le copie temporanee di 97–99 eseguite e verdi sullo stack
+    parallelo (poi tolte); A8, E35, TP1, TP2, H4e saltati come prima; ADR 018 F0 verde;
+  - misure «dopo» (`after-telefono.json`): P4a giusto (2 tocchi contro 3, ricalcolo senza salvare), P4b giusto
+    («Salva in bozza», «Restano da coprire 250 g di burro.», 0 ordini), P4d giusto (1 tocco, banco +54, 3 dosi su
+    3, previsti e ottenuti prima del tocco), P4d-ritiri giusto (ritiri nel riepilogo, prenotazioni invariate);
+    0 chiamate AI. Percorsi «domani» rieseguiti in modalità dopo: tutti con il piano giusto, un tocco in meno in
+    T1, T4, T5 e V9 (`reports/domani/after-telefono.json`, schermate aggiornate).
+
 ## Prossimo passo
-- Punto 4 (A–D): «Usa 2 crostate» con un tocco anche in chat, «Salva in bozza» con ciò che resta da coprire,
-  DDT da Telegram riaperto nell'app dalla stessa pratica, «Ne sono uscite 54 invece di 60».
+- Punto 4C: DDT da Telegram riaperto nell'app dalla stessa pratica (prima differenza aperta; ordinato, sul DDT
+  e arrivato; le altre righe con un tocco «come sul DDT»; un solo ricevimento e movimenti tracciati anche dopo
+  un ritentativo). Poi punto 5 (forno per le 7:30), prova del turno intero, rapporto.

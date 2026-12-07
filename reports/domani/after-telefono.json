@@ -3,13 +3,13 @@
     "task": "T1-chat",
     "mode": "after",
     "project": "telefono",
-    "taps": 3,
+    "taps": 2,
     "typed": 5,
     "retyped": 0,
     "switches": 0,
     "mental": [],
     "aiCalls": 0,
-    "ms": 384,
+    "ms": 203,
     "planOk": true,
     "plans": [
       "Brioche 3",
@@ -17,13 +17,11 @@
     ],
     "transcript": [
       "> Per domani riesco a fare 60 brioche e 3 crostate?",
-      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Modifica quantità] [Vedi il calcolo] [Apri nell'app]",
-      "> [Modifica quantità]",
-      "< Che quantità cambio? Scrivimi solo quella nuova, ad esempio «2 crostate»: giorno e altre righe restano come sono. Tenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\n   [2 crostate]",
-      "> [2 crostate]",
+      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Usa 2 crostate] [Vedi il calcolo] [Apri nell'app]",
+      "> [Usa 2 crostate]",
       "< Per 60 brioche e 2 crostate gli ingredienti bastano, ma di burro non resta nulla: servono 1,4 kg e ne hai 1,4 kg\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
       "> [Salva piano]",
-      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi\n• Crostata · 2 dosi\nApri il piano di domani: http://localhost:3400/production/bde0508e-a15c-479b-8d70-af35b4c6d4ee"
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 2 dosi → 2 crostate (16 porzioni)\nApri il piano di domani: http://localhost:3400/production/b5676a70-2784-4bdd-946c-b302e9bff4a9"
     ],
     "shots": [],
     "notes": []
@@ -38,7 +36,7 @@
     "switches": 0,
     "mental": [],
     "aiCalls": 0,
-    "ms": 2458,
+    "ms": 2507,
     "planOk": true,
     "plans": [
       "Brioche 3",
@@ -65,7 +63,7 @@
     "switches": 0,
     "mental": [],
     "aiCalls": 0,
-    "ms": 1553,
+    "ms": 1595,
     "planOk": true,
     "plans": [
       "Brioche 3",
@@ -73,9 +71,9 @@
     ],
     "transcript": [
       "> Per domani riesco a fare 60 brioche e 3 crostate?",
-      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Modifica quantità] [Vedi il calcolo] [Apri nell'app]",
+      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Usa 2 crostate] [Vedi il calcolo] [Apri nell'app]",
       "> [Apri nell'app]",
-      "< Apri la simulazione nell'app, con le stesse quantità: http://localhost:3400/production/simula?proposta=47587b2e-513d-444c-bad2-8cd287f69841\nSe cambi una quantità lì, i pulsanti di questa chat non valgono più: conta l'ultima versione."
+      "< Apri la simulazione nell'app, con le stesse quantità: http://localhost:3400/production/simula?proposta=e5c7bd0b-a66c-4333-8c8c-06c83c8c0e3d\nSe cambi una quantità lì, i pulsanti di questa chat non valgono più: conta l'ultima versione."
     ],
     "shots": [
       "after-T3-chat-app-app-dalla-chat.png",
@@ -90,13 +88,13 @@
     "task": "T4-resa",
     "mode": "after",
     "project": "telefono",
-    "taps": 3,
+    "taps": 2,
     "typed": 6,
     "retyped": 0,
     "switches": 0,
     "mental": [],
     "aiCalls": 0,
-    "ms": 254,
+    "ms": 249,
     "planOk": true,
     "plans": [
       "Brioche 3",
@@ -106,13 +104,11 @@
       "> Per domani riesco a fare 60 brioche e 3 crostate?",
       "< Quante brioche ottieni da una dose?",
       "> 20",
-      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nResa di Brioche solo per questa simulazione: 20 per dose. La ricetta non cambia.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Modifica quantità] [Vedi il calcolo] [Apri nell'app]",
-      "> [Modifica quantità]",
-      "< Che quantità cambio? Scrivimi solo quella nuova, ad esempio «2 crostate»: giorno e altre righe restano come sono. Tenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\n   [2 crostate]",
-      "> [2 crostate]",
+      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nResa di Brioche solo per questa simulazione: 20 per dose. La ricetta non cambia.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Usa 2 crostate] [Vedi il calcolo] [Apri nell'app]",
+      "> [Usa 2 crostate]",
       "< Per 60 brioche e 2 crostate gli ingredienti bastano, ma di burro non resta nulla: servono 1,4 kg e ne hai 1,4 kg\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nResa di Brioche solo per questa simulazione: 20 per dose. La ricetta non cambia.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
       "> [Salva piano]",
-      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi\n• Crostata · 2 dosi\nApri il piano di domani: http://localhost:3400/production/0c1a8bea-277c-4927-a62c-62674cc024fe"
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi (60 porzioni)\n• Crostata · 2 dosi → 2 crostate (16 porzioni)\nApri il piano di domani: http://localhost:3400/production/9b1c24d9-eaad-45bb-870c-62bde6499384"
     ],
     "shots": [],
     "notes": [
@@ -123,13 +119,13 @@
     "task": "T5-piano-esistente",
     "mode": "after",
     "project": "telefono",
-    "taps": 4,
+    "taps": 3,
     "typed": 5,
     "retyped": 0,
     "switches": 0,
     "mental": [],
     "aiCalls": 0,
-    "ms": 218,
+    "ms": 198,
     "planOk": true,
     "plans": [
       "Brioche 3",
@@ -139,13 +135,11 @@
       "> Per domani riesco a fare 60 brioche e 3 crostate?",
       "< Per domani, martedì 8 dicembre c'è già una bozza: Brioche 1 dose. Le quantità che mi hai detto sostituiscono quelle del piano o si aggiungono?\n   [Sostituiscono] [Si aggiungono]",
       "> [Sostituiscono]",
-      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Modifica quantità] [Vedi il calcolo] [Apri nell'app]",
-      "> [Modifica quantità]",
-      "< Che quantità cambio? Scrivimi solo quella nuova, ad esempio «2 crostate»: giorno e altre righe restano come sono. Tenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\n   [2 crostate]",
-      "> [2 crostate]",
+      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Usa 2 crostate] [Vedi il calcolo] [Apri nell'app]",
+      "> [Usa 2 crostate]",
       "< Per 60 brioche e 2 crostate gli ingredienti bastano, ma di burro non resta nulla: servono 1,4 kg e ne hai 1,4 kg\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
       "> [Salva piano]",
-      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi\n• Crostata · 2 dosi\nApri il piano di domani: http://localhost:3400/production/657f7627-5fbf-4818-a7c5-12542aad9c5d"
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 2 dosi → 2 crostate (16 porzioni)\nApri il piano di domani: http://localhost:3400/production/c6f63f0e-4ee2-4987-837d-1dd7eea277cc"
     ],
     "shots": [],
     "notes": []
@@ -160,7 +154,7 @@
     "switches": 0,
     "mental": [],
     "aiCalls": 0,
-    "ms": 1873,
+    "ms": 962,
     "planOk": true,
     "plans": [
       "Brioche 3",
@@ -168,16 +162,16 @@
     ],
     "transcript": [
       "> Per domani riesco a fare 60 brioche e 3 crostate?",
-      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Modifica quantità] [Vedi il calcolo] [Apri nell'app]",
+      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Usa 2 crostate] [Vedi il calcolo] [Apri nell'app]",
       "> [Vedi il calcolo]",
-      "< Calcolo per domani, martedì 8 dicembre:\n• Brioche: 60 pezzi = 3 dosi da 20\n• Crostata: 3 pezzi = 3 dosi da 1\nBurro: 3 dosi × 300 g + 3 dosi × 250 g = 1,65 kg; in magazzino 1,4 kg → mancano 250 g\nFarina 00: 3 dosi × 500 g + 3 dosi × 400 g = 2,7 kg; in magazzino 50 kg: basta\nZucchero: 3 dosi × 80 g + 3 dosi × 200 g = 840 g; in magazzino 20 kg: basta\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva così] [Modifica quantità] [Apri nell'app]",
+      "< Calcolo per domani, martedì 8 dicembre:\n• Brioche: 60 brioche = 3 dosi da 20\n• Crostata: 3 crostate = 3 dosi da 1 (24 porzioni)\nBurro: 3 dosi × 300 g + 3 dosi × 250 g = 1,65 kg; in magazzino 1,4 kg → mancano 250 g\nFarina 00: 3 dosi × 500 g + 3 dosi × 400 g = 2,7 kg; in magazzino 50 kg: basta\nZucchero: 3 dosi × 80 g + 3 dosi × 200 g = 840 g; in magazzino 20 kg: basta\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto i saldi registrati: i lotti scaduti sono indicati a parte.\nConto gli ingredienti: forno, personale e orari non li verifico.\nRestano da coprire 250 g di burro.\n   [Salva in bozza] [Modifica quantità] [Apri nell'app]",
       "> [Apri nell'app]",
-      "< Apri la simulazione nell'app, con le stesse quantità: http://localhost:3400/production/simula?proposta=da4fbd51-70b0-4b4a-ab07-d311d6bf79df\nSe cambi una quantità lì, i pulsanti di questa chat non valgono più: conta l'ultima versione.",
-      "> [Salva così]",
+      "< Apri la simulazione nell'app, con le stesse quantità: http://localhost:3400/production/simula?proposta=183ba93b-ecf0-46c7-96b2-69277b85f2b1\nSe cambi una quantità lì, i pulsanti di questa chat non valgono più: conta l'ultima versione.",
+      "> [Salva in bozza]",
       "< Questa simulazione è stata cambiata nell'app: il pulsante di prima non vale più. Ecco la versione di adesso:",
       "< Per 60 brioche e 2 crostate gli ingredienti bastano, ma di burro non resta nulla: servono 1,4 kg e ne hai 1,4 kg\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
       "> [Salva piano]",
-      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi\n• Crostata · 2 dosi\nApri il piano di domani: http://localhost:3400/production/276cead5-14a5-4f12-8acc-f66641b44902"
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 2 dosi → 2 crostate (16 porzioni)\nApri il piano di domani: http://localhost:3400/production/b0bb3142-d256-4bc2-840e-0b41fb6a99ee"
     ],
     "shots": [],
     "notes": []
@@ -192,7 +186,7 @@
     "switches": 0,
     "mental": [],
     "aiCalls": 0,
-    "ms": 156,
+    "ms": 151,
     "planOk": true,
     "plans": [
       "Brioche 3",
@@ -202,7 +196,7 @@
       "> Per domani riesco a fare 60 brioche e 2 crostate?",
       "< Per 60 brioche e 2 crostate gli ingredienti bastano, ma di burro non resta nulla: servono 1,4 kg e ne hai 1,4 kg\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
       "> [Salva piano]",
-      "< Già fatto, non lo ripeto. La ricevuta era:\nPiano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi\n• Crostata · 2 dosi\nApri il piano di domani: http://localhost:3400/production/801760f2-73d7-495e-ab40-45bda83574e0"
+      "< Già fatto, non lo ripeto. La ricevuta era:\nPiano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 2 dosi → 2 crostate (16 porzioni)\nApri il piano di domani: http://localhost:3400/production/48a9413c-8962-4cc6-a9f9-4a0e62b49ed2"
     ],
     "shots": [],
     "notes": []
@@ -217,7 +211,7 @@
     "switches": 0,
     "mental": [],
     "aiCalls": 0,
-    "ms": 1006,
+    "ms": 989,
     "planOk": true,
     "plans": [
       "Brioche 3",
@@ -240,7 +234,7 @@
     "switches": 0,
     "mental": [],
     "aiCalls": 0,
-    "ms": 1401,
+    "ms": 1432,
     "planOk": true,
     "plans": [],
     "transcript": [
@@ -262,7 +256,7 @@
     "switches": 0,
     "mental": [],
     "aiCalls": 0,
-    "ms": 605,
+    "ms": 495,
     "planOk": true,
     "plans": [
       "Brioche 3",
@@ -284,7 +278,7 @@
     "switches": 0,
     "mental": [],
     "aiCalls": 0,
-    "ms": 393,
+    "ms": 1319,
     "planOk": true,
     "plans": [
       "Brioche 3",
@@ -306,7 +300,7 @@
     "switches": 0,
     "mental": [],
     "aiCalls": 0,
-    "ms": 1163,
+    "ms": 757,
     "planOk": true,
     "plans": [
       "Brioche 3",
@@ -322,13 +316,13 @@
     "task": "V9-pagina-superata",
     "mode": "after",
     "project": "telefono",
-    "taps": 6,
+    "taps": 5,
     "typed": 5,
     "retyped": 0,
     "switches": 0,
     "mental": [],
     "aiCalls": 0,
-    "ms": 815,
+    "ms": 889,
     "planOk": true,
     "plans": [
       "Brioche 3",
@@ -336,15 +330,13 @@
     ],
     "transcript": [
       "> Per domani riesco a fare 60 brioche e 3 crostate?",
-      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Modifica quantità] [Vedi il calcolo] [Apri nell'app]",
+      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Usa 2 crostate] [Vedi il calcolo] [Apri nell'app]",
       "> [Apri nell'app]",
-      "< Apri la simulazione nell'app, con le stesse quantità: http://localhost:3400/production/simula?proposta=7d7091be-5213-44ee-ab12-028fc7d376f5\nSe cambi una quantità lì, i pulsanti di questa chat non valgono più: conta l'ultima versione.",
-      "> [Modifica quantità]",
-      "< Che quantità cambio? Scrivimi solo quella nuova, ad esempio «2 crostate»: giorno e altre righe restano come sono. Tenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\n   [2 crostate]",
-      "> [2 crostate]",
+      "< Apri la simulazione nell'app, con le stesse quantità: http://localhost:3400/production/simula?proposta=e1bbd46a-74fa-4b4a-93d9-1107d5dd6bc3\nSe cambi una quantità lì, i pulsanti di questa chat non valgono più: conta l'ultima versione.",
+      "> [Usa 2 crostate]",
       "< Per 60 brioche e 2 crostate gli ingredienti bastano, ma di burro non resta nulla: servono 1,4 kg e ne hai 1,4 kg\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
       "> [Salva piano]",
-      "< Già fatto, non lo ripeto. La ricevuta era:\nPiano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi\n• Crostata · 2 dosi\nApri il piano di domani: http://localhost:3400/production/00c27c90-8a2f-46ff-8955-805b6d4a8d57"
+      "< Già fatto, non lo ripeto. La ricevuta era:\nPiano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 2 dosi → 2 crostate (16 porzioni)\nApri il piano di domani: http://localhost:3400/production/82a1ec50-d2a5-4b9a-bb08-301c0e1a1591"
     ],
     "shots": [],
     "notes": []
@@ -359,7 +351,7 @@
     "switches": 0,
     "mental": [],
     "aiCalls": 0,
-    "ms": 810,
+    "ms": 1087,
     "planOk": true,
     "plans": [],
     "transcript": [
