@@ -36,37 +36,35 @@ interrotto.
   distinte. Un tempo mancante si chiede: vale solo per la simulazione e si salva per i lavori futuri solo con «Salva
   per il futuro» e conferma. La simulazione non prenota il forno e non promette la consegna.
 
-Lessico comune a app e chat: «dose» è la dose di ricetta, «infornata» il carico del forno del punto 5.
-
 ## Misure prima e dopo (stessi dati sintetici)
 Tempi di macchina: corse automatiche sullo stack locale (Playwright con il telefono 390×664, bot Telegram finto).
 **Nessuna osservazione sul campo**: i tempi delle persone vanno raccolti a parte. «AI» conta le chiamate al
 modello: in P4c l'unica è la lettura della foto, che l'app poi riusa. I compiti senza «prima» non erano possibili
 nell'app di partenza o sono casi aggiunti (rifiuti, decisioni).
 
-| Compito | Esito | Tempo al record verificato (s) | Tocchi | Campi digitati | Riscritti | Chiarimenti | Cambi di canale | Conti a mente | Errori di quantità | AI |
+| Compito | Esito | Tempo al record verificato (ms) | Tocchi | Campi digitati | Riscritti | Chiarimenti | Cambi di canale | Conti a mente | Errori di quantità | AI |
 |---|---|---|---|---|---|---|---|---|---|---|
-| P1a-ricetta-incompleta | errore → giusto | 0,2 → 0,8 | 0 → 2 | 5 | 0 | 0 | 0 | 0 | 1 → 0 | 0 |
-| P1b-dieci-piu-dieci | errore → giusto | 0,1 → 0,2 | 0 → 1 | 5 | 0 | 0 | 0 | 0 | 1 → 0 | 0 |
-| P1c-unita | non completato → giusto | 1,0 → 0,3 | 0 → 3 | 0 → 5 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P1d-altri-piani | errore → giusto | 0,0 | 0 | 5 | 0 | 0 | 0 | 0 | 1 → 0 | 0 |
-| P2a-ritiri-chat | giusto → giusto | 0,3 | 2 → 3 | 6 → 2 | 3 → 0 | 2 → 0 | 0 | 2 → 0 | 0 | 0 |
-| P2b-ritiri-app | giusto → giusto | 1,1 → 1,6 | 9 → 6 | 0 | 0 | 0 | 0 | 2 → 0 | 0 | 0 |
-| P2c-ritiri-accettazione | giusto | 0,3 | 2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P3-app-telegram | giusto → giusto | 0,6 → 1,4 | 2 → 3 | 10 → 6 | 5 → 0 | 0 | 1 | 0 | 0 | 0 |
-| P3b-link-dopo-login | giusto | 1,2 | 2 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P3c-agente-pagine | giusto | 2,4 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P4a-usa-2-crostate | giusto → giusto | 0,2 → 0,3 | 3 → 2 | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P4b-salva-in-bozza | giusto | 0,3 | 2 | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P4c-ddt-differenze | non completato → giusto | 1,9 → 4,0 | 4 → 10 | 1 → 3 | 0 | 1 → 0 | 0 → 1 | 0 | 0 | 1 |
-| P4c-ddt-oltre-ordine | decisione umana | 2,3 | 8 | 3 | 0 | 0 | 1 | 0 | 0 | 1 |
-| P4d-sfornata | non completato → giusto | 0,1 → 0,2 | 0 → 1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P4d-sfornata-ritiri | giusto | 0,2 | 1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P5-forno | non completato → giusto | 0,0 → 0,2 | 0 | 3 | 0 | 0 | 0 | 1 → 0 | 0 | 0 |
-| P5-forno-dato-mancante | giusto | 0,3 | 2 | 4 | 0 | 1 | 0 | 0 | 0 | 0 |
-| P5-forno-giorno-prima | giusto | 0,1 | 0 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
-| P5-forno-orario-superato | decisione umana | 0,1 | 0 | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
-| TURNO-intero | giusto | 1,8 | 15 | 6 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P1a-ricetta-incompleta | errore → giusto | 203 → 767 | 0 → 2 | 5 | 0 | 0 | 0 | 0 | 1 → 0 | 0 |
+| P1b-dieci-piu-dieci | errore → giusto | 52 → 183 | 0 → 1 | 5 | 0 | 0 | 0 | 0 | 1 → 0 | 0 |
+| P1c-unita | non completato → giusto | 974 → 308 | 0 → 3 | 0 → 5 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P1d-altri-piani | errore → giusto | 47 → 48 | 0 | 5 | 0 | 0 | 0 | 0 | 1 → 0 | 0 |
+| P2a-ritiri-chat | giusto → giusto | 270 → 260 | 2 → 3 | 6 → 2 | 3 → 0 | 2 → 0 | 0 | 2 → 0 | 0 | 0 |
+| P2b-ritiri-app | giusto → giusto | 1.114 → 1.614 | 9 → 6 | 0 | 0 | 0 | 0 | 2 → 0 | 0 | 0 |
+| P2c-ritiri-accettazione | giusto | 277 | 2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P3-app-telegram | giusto → giusto | 571 → 1.353 | 2 → 3 | 10 → 6 | 5 → 0 | 0 | 1 | 0 | 0 | 0 |
+| P3b-link-dopo-login | giusto | 1.208 | 2 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P3c-agente-pagine | giusto | 2.421 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P4a-usa-2-crostate | giusto → giusto | 223 → 276 | 3 → 2 | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P4b-salva-in-bozza | giusto | 268 | 2 | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P4c-ddt-differenze | non completato → giusto | 1.902 → 3.968 | 4 → 10 | 1 → 3 | 0 | 1 → 0 | 0 → 1 | 0 | 0 | 1 |
+| P4c-ddt-oltre-ordine | decisione umana | 2.292 | 8 | 3 | 0 | 0 | 1 | 0 | 0 | 1 |
+| P4d-sfornata | non completato → giusto | 135 → 199 | 0 → 1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P4d-sfornata-ritiri | giusto | 162 | 1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P5-forno | non completato → giusto | 33 → 152 | 0 | 3 | 0 | 0 | 0 | 1 → 0 | 0 | 0 |
+| P5-forno-dato-mancante | giusto | 283 | 2 | 4 | 0 | 1 | 0 | 0 | 0 | 0 |
+| P5-forno-giorno-prima | giusto | 112 | 0 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| P5-forno-orario-superato | decisione umana | 131 | 0 | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| TURNO-intero | giusto | 1.760 | 15 | 6 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 Note alla tabella: una cella «a → b» è prima → dopo, un solo numero vale per entrambi o solo per il «dopo». Per
 «errore» e «non completato» il tempo arriva all'ultima risposta, non a un record verificato: per questo alcuni
@@ -74,7 +72,8 @@ Note alla tabella: una cella «a → b» è prima → dopo, un solo numero vale 
 completare, salvare, rivedere e confermare il ricevimento). I cambi di canale contati sono quelli del percorso
 voluto (P3 dall'app a Telegram, P4c da Telegram all'app); nessuno è imposto da un vicolo cieco. P5-forno-giorno-prima
 mostra le due coperture distinte: «Orario: sì» mentre gli ingredienti non bastano (il piano del giorno prima
-impegna 900 g di burro).
+impegna 900 g di burro). TURNO-intero non ha un «prima»: con `7e26e27` il turno si fermava già ai ritiri (elenco e
+conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («Non ho capito cosa fare», P5).
 
 ## Casi che falliscono o lasciano la decisione alla persona
 - **P4c-ddt-oltre-ordine** — 2,5 kg di mandorle sul DDT con 2 kg ordinati: il carico è rifiutato alla conferma
@@ -96,10 +95,14 @@ impegna 900 g di burro).
 - Canale (motore reale, servizi e RLS veri, Telegram finto): 28 file / 559 test; le prove 23–28 coprono i cinque
   punti e il turno intero con ruoli veri (banco = viewer, titolare, laboratorio = baker). 0 chiamate AI nei percorsi
   di testo.
-- e2e completa (`local.sh all`: stack azzerato, app costruita dall'albero finale): 203 superati, 0 falliti, 14
-  saltati. I 9 saltati di 97–99 (si saltano da soli sullo stack parallelo) sono stati eseguiti da copie temporanee,
-  13 test verdi, poi tolte; gli altri sono A8, E35, TP1, TP2 e H4e, saltati come prima. Regressione F0 (ADR 018):
-  8 prove da telefono e 8 da desktop verdi; H6 di `87-home-mattina` verde.
+- e2e completa (`local.sh all`: stack azzerato, app costruita dall'albero finale), due corse: 203 superati e 14
+  saltati, poi 204 e 13; 0 falliti in entrambe. I superati comprendono 13 test delle copie temporanee di 97–99, che
+  sullo stack parallelo si saltano da soli (9 saltati) e sono state eseguite, verdi, poi tolte: chi rilancia
+  `local.sh all` su uno stack parallelo ottiene 190–191 superati. Saltati come prima A8, E35, TP1 e TP2. H4e
+  (chiusura del banco) si è saltato nella prima corsa ed è passato nella seconda, sullo stesso albero: la sua
+  precondizione (banco non vuoto dopo una produzione rapida) non si era verificata, e il ramo non tocca né la
+  chiusura del banco né la produzione rapida. Regressione F0 (ADR 018): 8 prove da telefono e 8 da desktop verdi
+  in entrambe le corse; H6 di `87-home-mattina` verde.
 - Misure: 21 compiti «dopo» superati sull'app ricostruita (50 s di corsa), 11 «prima» sull'app di `7e26e27`.
 
 ## Consegne
@@ -110,8 +113,9 @@ impegna 900 g di burro).
   banco dopo; ricetta incompleta; copertura della mattina e dose in più; bozza ripresa in chat e dopo il login;
   agente nelle pagine; DDT: prima differenza, foto, prima della conferma, rifiuto); «prima» in `before-*.png`. Il
   punto 5 vive in chat: il suo stato decisivo è nella trascrizione.
-- Conversazioni Telegram riproducibili: `reports/turno/TRASCRIZIONE-telegram.md` (dai json delle misure) e
-  `bash scripts/e2e/local.sh whatsapp 23-copertura 24-bozza 25-turno 26-ddt 27-forno 28-turno-intero`.
+- Conversazioni Telegram riproducibili: `reports/turno/TRASCRIZIONE-telegram.md` (estratta dai json delle misure,
+  con le istruzioni per rigenerarli) e `bash scripts/e2e/local.sh whatsapp 23-copertura 24-bozza 25-turno 26-ddt
+  27-forno 28-turno-intero` (6 file, 59 test, rieseguito sull'albero finale).
 - Misure: `reports/turno/before-telefono.json`, `after-telefono.json`; decisioni e dettaglio: `STATO.md`.
 
 ## Da sapere prima del rilascio
@@ -129,6 +133,19 @@ impegna 900 g di burro).
   provare che un semilavorato sia pronto. La preparazione si conta intera e la risposta lo dice.
 - La simulazione dice ancora «Conto gli ingredienti: forno, personale e orari non li verifico.»: vero per la
   simulazione, ma ora il forno si può chiedere; da collegare con un rimando.
-- 4C: la prima differenza segue l'ordine alfabetico del ricevimento; servono ordine e data; i percorsi «tutto
-  arrivato» a un tocco caricano ancora il residuo dell'ordine anche su una pratica.
-- La prova del turno nell'app usa un solo account sintetico (seed); i ruoli veri sono nella prova 28.
+- 4C: la prima differenza segue l'ordine alfabetico del ricevimento; servono ordine e data; un dubbio di lettura non
+  attribuibile a una riga toglie il tocco «come sul DDT»; i percorsi «tutto arrivato» a un tocco caricano ancora il
+  residuo dell'ordine anche su una pratica.
+- La prova del turno nell'app usa un solo account sintetico (seed); i ruoli veri sono nella prova 28. L'orologio
+  dello stack è quello vero: il laboratorio registra la sfornata oggi sul piano di domani, il giorno del turno
+  (nel laboratorio vero avverrebbe la mattina stessa).
+- Lessico non ancora allineato: chat, simulazione e piani dicono «dose» per la dose di ricetta, ma «Produzione
+  fatta» («Infornate fatte», «1 infornata = 20 pezzi»), la conferma del piano, i costi e il modello settimanale
+  usano ancora «infornata» per la dose, mentre il punto 5 usa «infornata» per il carico del forno. Nel turno i due
+  numeri coincidono (dosi da 20 e infornate da 20), altrove no: da allineare.
+- Decisioni reversibili prese per stare nei limiti esistenti: su Banco «Prossimi ritiri» prende il posto del
+  collegamento diretto ai ritiri (che resta nel pannello: tetto di 6 gesti della pagina); con un adattamento
+  proposto «Modifica quantità» passa al secondo livello per lasciare «Usa 2 crostate» fra i tre pulsanti.
+- Forma da ritoccare: per un giorno oltre domani la risposta dice «per le 7:30 del mercoledì 9 dicembre» (meglio
+  «di mercoledì 9 dicembre»). Le voci C09 e C10 dell'inventario delle azioni (punto 2) sono entrate nel commit
+  del punto 3 (`a5f1102`).

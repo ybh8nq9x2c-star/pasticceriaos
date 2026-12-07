@@ -1,7 +1,9 @@
 # Conversazioni Telegram riprodotte (stack locale, bot finto)
 
 Estratte da `before-telefono.json` e `after-telefono.json` (`e2e/measure/turno-paths.spec.ts`, progetto «telefono»): `>` è ciò che scrive o tocca la persona, `<` la risposta del bot; i pulsanti sono fra parentesi quadre. Dati sintetici @example.test, nessun messaggio reale. I collegamenti puntano all'app locale (:3400) e gli identificativi cambiano a ogni corsa.
-Le stesse conversazioni, con ruoli diversi e controlli sul database, si rieseguono con `bash scripts/e2e/local.sh whatsapp 23-copertura 24-bozza 25-turno 26-ddt 27-forno 28-turno-intero` (stack locale).
+Conversazioni equivalenti, con ruoli veri e controlli sul database, si rieseguono con `bash scripts/e2e/local.sh whatsapp 23-copertura 24-bozza 25-turno 26-ddt 27-forno 28-turno-intero` (stack locale).
+
+Per rigenerare i json e questa trascrizione serve uno stack locale isolato: su questa macchina lo stack predefinito è stato rimosso, quindi vanno esportate le variabili `BAKERYOS_E2E_HOME`, `E2E_PROJECT_ID`, `E2E_API_PORT`, `E2E_PORT` ed `E2E_ENV_FILE` (nomi, i valori sono della macchina). Poi `bash scripts/e2e/local.sh all` (stack, seed, app dal worktree) e `bash scripts/e2e/local.sh measure after turno-paths.spec.ts --project=telefono`, che riscrive `after-telefono.json` e le schermate `after-*.png`; il «prima» si misura con `measure before` sull'app di `7e26e27`. Ogni conversazione qui sotto è l'elenco `transcript` di un compito, con gli identificativi sostituiti da `<id>`.
 
 ## Prima (7e26e27)
 

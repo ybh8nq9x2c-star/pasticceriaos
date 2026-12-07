@@ -32,7 +32,8 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
 - Lessico (punto 1): «dose» è la dose di ricetta (`batch_count`) in app e chat; «infornata» resta al carico del
   forno (punto 5), come nel testo dell'incarico. Chi scrive può ancora dire «infornate»: il parser le legge come
   dosi. Restano con «infornata» i testi del servizio di produzione (riepilogo della sfornata, costi, aiuto) e il
-  modulo «Produzione fatta»: da allineare nel punto 4D.
+  modulo «Produzione fatta»: da allineare nel punto 4D. Non è stato fatto: «Produzione fatta», conferma del piano,
+  costi e modello settimanale dicono ancora «infornata» per la dose (limite nel rapporto).
 
 - Punto 5: schema nuovo solo dove i dati non esistevano (099: forno, profilo per ricetta, occupazioni), provato solo
   sullo stack locale (§38). Una consultazione può chiedere un dato (`ReadAnswer.ask`): ciò che si dice in chat vale
@@ -263,9 +264,11 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
     pagina del piano; la fixture `domaniWorld` ora azzera tutti i piani da domani in poi, non solo le bozze.
 
 - Verifica integrata sull'albero finale (2026-12-07): unitaria 141 file / 1989, typecheck pulito, lint 0 errori (41
-  avvisi preesistenti), `next build` riuscita; catena SQL da zero 50 suite; canale 28 file / 559; e2e completa
-  (`local.sh all`) 203 superati, 0 falliti, 14 saltati, con le copie temporanee di 97–99 eseguite e verdi (13 test,
-  poi tolte) e ADR 018 F0 verde da telefono e da desktop (8 + 8); misure «dopo» rieseguite tutte sull'app ricostruita:
+  avvisi preesistenti), `next build` riuscita; catena SQL da zero 50 suite; canale 28 file / 559 (e i 6 file 23–28
+  con il comando del rapporto: 59); e2e completa (`local.sh all`), due corse: 203 superati / 14 saltati e 204 / 13,
+  0 falliti, con le copie temporanee di 97–99 eseguite e verdi (13 test, poi tolte); H4e saltato nella prima e
+  passato nella seconda sullo stesso albero (precondizione del banco, non toccato dal ramo); ADR 018 F0 verde da
+  telefono e da desktop (8 + 8) in entrambe; misure «dopo» rieseguite tutte sull'app ricostruita:
   21 compiti, 19 giusti e 2 «decisione umana» (`after-telefono.json`, schermate `after-*.png`).
 - Rapporto unico: `RAPPORTO.md`; conversazioni Telegram: `TRASCRIZIONE-telegram.md` (generata dai json).
 
