@@ -62,7 +62,7 @@ Annullamento consentito solo se nessuna riga ha `qty_posted > 0` (altrimenti ser
 | `pdf-text.ts` | `extractPdfText(file: File)` via `pdf-parse`. **`server-only`**. ⚠️ vedi sotto. |
 | `actions.ts` | `'use server'`, thin; `revalidateReceipt` rinfresca anche `/inventory*`. |
 | `scan-target.ts` | V2: dove va una scansione (stessa riga / riga attesa prende il lotto / nuovo lotto sulla stessa riga d'ordine) + ridistribuzione dell'atteso tra lotti (solo lettura per riga: lo stato lo calcola la RPC per riga d'ordine, [ADR 006](../../docs/adr/006-receipt-lot-lines-per-order-line.md)). Puro, testato. |
-| `review.ts` | V2: eccezioni prima del carico (`partitionForReview`), residuo per riga d'ordine, «Tutta la riga». 4C: pratica di un DDT letto (`practiceCheck`, `partitionPractice`: differenze / come sul DDT / altre). Puro, testato; stessa semantica per chat, UI e service. |
+| `review.ts` | V2: eccezioni prima del carico (`partitionForReview`), residuo per riga d'ordine, «Tutta la riga». 4C: pratica di un DDT letto (`practiceCheck`, `partitionPractice`: differenze / come sul DDT / altre). Riepilogo prima della conferma: `overResidualLines` / `overResidualText` (bozza oltre il residuo **effettivo** dell'ordine, stessa regola e tolleranza del rifiuto P0046). Puro, testato; stessa semantica per chat, UI e service. |
 | `ddt-merge.ts` | V2: PDF caricato su una sessione d'ordine → righe attese, senza righe parallele. Puro, testato. |
 | `item-links.ts` | 094: a quale ingrediente corrisponde una riga del documento. Un collegamento è una **scelta**: verificato per fornitore → codice articolo → nome identico e unico; ciò che somiglia è solo un candidato. Puro, testato. |
 | `document-receiving.ts` | 094: stato da leggere prima del riepilogo (`loadReceivingState`), comando validato (`deliveryNoteCommandSchema`), `receiveDeliveryNote` → RPC `receive_delivery_note`, esito **riletto**; `attachDocumentToReceipt`, `setItemLink`. |
@@ -220,9 +220,15 @@ muove solo da «Conferma e aggiorna magazzino».
 - **Limiti**: senza ordine o senza data letta resta il percorso di prima. Un dubbio di associazione della
   lettura si colloca solo dalla prima cella stampata («riga 11»), da una citazione o dal nome intero; se non si
   colloca, ogni riga resta da guardare (nessun tocco unico). La merce oltre l'ordine (2,5 kg su 2) non entra
-  sull'ordine (P0046): si registra dal sito senza ordine. «È arrivato tutto l'ordine» (chat) e «Ricevuto»
+  sull'ordine (P0046): si registra dal sito senza ordine. Il riquadro sopra «Conferma e aggiorna magazzino» lo
+  dice prima del tocco («Mandorle pelate · Ricevuti 2,5 kg, 0,5 kg oltre il residuo dell'ordine»), con il residuo
+  dell'ordine (ordinato − già arrivato in tutte le sessioni) e la quantità di QUESTA consegna (bozza non ancora a
+  magazzino, tutti i lotti), mai l'atteso salvato sulla riga; il pulsante resta, decide la persona. Il riquadro
+  legge le righe salvate e solo quelle collegate a una riga d'ordine. «È arrivato tutto l'ordine» (chat) e «Ricevuto»
   dalla lista ordini restano dichiarazioni della persona: caricano il residuo dell'ordine anche su una pratica
   aperta.
 - Collaudi: `__tests__/practice.test.ts`, `modules/whatsapp/__integration__/26-ddt-per-differenze.itest.ts`,
-  misura `e2e/measure/turno-paths.spec.ts` (P4c).
+  misura `e2e/measure/turno-paths.spec.ts` (P4c). Riepilogo oltre il residuo: `__tests__/over-residual.test.ts`,
+  `modules/whatsapp/__integration__/29-ricevimento-oltre-residuo.itest.ts` (parziale vero, rifiuto senza effetti,
+  8 su 8), `e2e/tests/998-ricevimento-residuo.spec.ts` (la frase sulla pagina).
 

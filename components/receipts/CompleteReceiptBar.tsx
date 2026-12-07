@@ -11,6 +11,10 @@
 //   • «Segna tutto arrivato» riempie solo la bozza: non contabilizza.
 //   • 4C — su un ricevimento nato da un DDT letto il suo posto lo prende «Le altre righe arrivate
 //     come sul DDT» (review.partitionPractice, ricalcolata dal servizio): le differenze no.
+//   • Il riepilogo legge il residuo EFFETTIVO dell'ordine (review.overResidualLines: ordinato − già
+//     arrivato in tutte le sessioni), non l'atteso della riga: dopo un ricevimento parziale la bozza
+//     oltre il residuo si legge prima del tap («Ricevuti 10 kg, 2 kg oltre il residuo dell'ordine»),
+//     perché alla conferma il database rifiuta il carico intero (P0046). Il pulsante resta: decide la persona.
 // Sticky in basso su mobile per chiudere il giro col telefono in mano.
 // =============================================================================
 
@@ -31,7 +35,13 @@ import {
   type ReceiptMode,
 } from '@/modules/goods-receipts/types';
 import type { CatalogProductRef } from '@/modules/goods-receipts/matching';
-import { ISSUE_COPY, partitionForReview, partitionPractice } from '@/modules/goods-receipts/review';
+import {
+  ISSUE_COPY,
+  overResidualLines,
+  overResidualText,
+  partitionForReview,
+  partitionPractice,
+} from '@/modules/goods-receipts/review';
 import { IDLE_STATE, cn, type ActionState } from '@/lib/utils';
 import { useReceiptDraft } from './ReceiptDraftContext';
 
@@ -66,6 +76,8 @@ export function CompleteReceiptBar({
   );
   const stillOpen = receipt.lines.filter((l) => l.qtyExpected !== null && l.qtyReceived < l.qtyExpected);
   const preview = useMemo(() => computeReceiptStatus(receipt.lines), [receipt.lines]);
+  // Righe d'ordine oltre il residuo dell'ordine (stessa regola del rifiuto P0046): sulle righe salvate.
+  const overOrder = useMemo(() => overResidualLines(receipt.lines, receipt.orderLines), [receipt.lines, receipt.orderLines]);
   const hasWork = toPost.length > 0 || draft.dirtyCount > 0;
   const canComplete = editable && hasWork && blocking.length === 0;
   const canCancel = editable && receipt.lines.every((l) => l.qtyPosted === 0);
@@ -206,9 +218,15 @@ export function CompleteReceiptBar({
               <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
               <span>
                 Il magazzino <strong>non è ancora aggiornato</strong>.{' '}
-                {toPost.length > 0 && (
+                {toPost.length > 0 && overOrder.length === 0 && (
                   <>
                     Alla conferma entrano {toPost.length} rig{toPost.length === 1 ? 'a' : 'he'} · {outcomeText}.
+                  </>
+                )}
+                {toPost.length > 0 && overOrder.length > 0 && (
+                  <>
+                    Così la conferma viene rifiutata e non entra nulla:{' '}
+                    {overOrder.length === 1 ? 'una riga va' : `${overOrder.length} righe vanno`} oltre il residuo dell&apos;ordine.
                   </>
                 )}
                 {draft.dirtyCount > 0 && (
@@ -216,6 +234,30 @@ export function CompleteReceiptBar({
                 )}
               </span>
             </p>
+            {overOrder.length > 0 && (
+              <div className="mt-1 text-danger" data-testid="receipt-over-residual">
+                <ul className="space-y-1">
+                  {overOrder.slice(0, 3).map((o) => (
+                    <li key={o.orderLineItemId} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span>
+                        <strong>{o.name}</strong> · {overResidualText(o)}.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => goToLine(o.lineId)}
+                        className="min-h-[36px] coarse:min-h-[44px] rounded-md border border-danger-soft bg-surface-2 px-2.5 font-semibold"
+                      >
+                        Vai alla riga
+                      </button>
+                    </li>
+                  ))}
+                  {overOrder.length > 3 && <li>e altre {overOrder.length - 3}.</li>}
+                </ul>
+                <p className="mt-1 text-warning-strong">
+                  Correggi la quantità, oppure registra la merce in più in un ricevimento senza ordine.
+                </p>
+              </div>
+            )}
             {blocking.length > 0 && (
               <p className="mt-1 flex flex-wrap items-center gap-2 text-danger">
                 <span>

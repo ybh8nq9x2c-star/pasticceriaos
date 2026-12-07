@@ -201,7 +201,7 @@ describe('orderLineResidual («ordinato / già arrivato / ancora da ricevere»)'
         { qtyReceived: 3, qtyPosted: 0, unit: 'kg' },
         { qtyReceived: 1000, qtyPosted: 0, unit: 'g' },
       ]),
-    ).toEqual({ ordered: 10, alreadyArrived: 2, inDraft: 4, stillToReceive: 4, unit: 'kg' });
+    ).toEqual({ ordered: 10, alreadyArrived: 2, inDraft: 4, stillToReceive: 4, overResidual: 0, unit: 'kg' });
   });
 
   it('non conta due volte quanto è già a magazzino', () => {
@@ -262,7 +262,7 @@ describe('mergeDdtIntoSession (PDF su sessione d\'ordine: niente righe parallele
 describe('orderLineResidual · per intero', () => {
   it('0,0004 kg ancora da ricevere restano 0,0004, non «0»', () => {
     expect(orderLineResidual({ ordered: 1.0004, received: 1, unit: 'kg' }, []))
-      .toEqual({ ordered: 1.0004, alreadyArrived: 1, inDraft: 0, stillToReceive: 0.0004, unit: 'kg' });
+      .toEqual({ ordered: 1.0004, alreadyArrived: 1, inDraft: 0, stillToReceive: 0.0004, overResidual: 0, unit: 'kg' });
   });
 
   it('la bozza in grammi resta intera in kg: 999,6 g → 0,9996 kg, ne manca 0,0004', () => {

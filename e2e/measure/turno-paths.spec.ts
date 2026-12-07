@@ -767,6 +767,12 @@ test.describe('dopo · punto 4', () => {
     }
     await p.tap(page.getByTestId('receipt-fill-as-document'));
     await expect(page.getByRole('status').first()).toContainText('12 righe in bozza come sul DDT');
+    // Il riepilogo prima del tap legge il residuo dell'ordine: la riga oltre si legge qui, non solo nel rifiuto.
+    const box = page.locator('#conferma');
+    await expect(box.getByTestId('receipt-over-residual')).toContainText('Mandorle pelate · Ricevuti 2,5 kg, 0,5 kg oltre il residuo dell\'ordine');
+    await expect(box).not.toContainText('tutto come atteso');
+    await p.shot(page, 'riepilogo');
+    p.notes.push(`Riepilogo prima del tap: ${(await box.innerText()).replace(/\s+/g, ' ').slice(0, 300)}`);
     await p.tap(page.getByRole('button', { name: 'Conferma e aggiorna magazzino' }));
     const refusal = page.getByRole('alert').filter({ hasText: /Mandorle pelate/u });
     await expect(refusal).toBeVisible();

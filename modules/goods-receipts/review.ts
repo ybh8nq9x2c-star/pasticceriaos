@@ -14,6 +14,8 @@
 // =============================================================================
 
 import type { UnitOfMeasure } from '@/lib/database.types';
+import { formatQuantityFull } from '@/lib/units';
+import { UNIT_SHORT } from '@/lib/utils';
 import { convertQty, unitConversionFactor } from './units';
 
 const EPS = 1e-6;
@@ -173,6 +175,11 @@ export interface LineResidual {
   alreadyArrived: number;
   inDraft: number;
   stillToReceive: number;
+  /**
+   * Quanto della bozza va oltre ciò che l'ordine aspetta ancora (0 se nulla): alla conferma il database
+   * rifiuta il carico intero (P0046, `complete_purchase_receipt`).
+   */
+  overResidual: number;
   unit: UnitOfMeasure;
 }
 
@@ -198,14 +205,75 @@ export function orderLineResidual(
   // come per il database (c_eps della chiusura dell'ordine, 074): il residuo non contraddice «ordine ricevuto»,
   // e il rumore dei float (1,1 − 0,3 − 0,8) non lascia aperta una riga completa.
   const round = (n: number) => Math.round(n * 10000) / 10000;
-  const left = round(Math.max(0, order.ordered - order.received - inDraft));
+  // Ciò che l'ordine aspetta ancora prima di questa bozza: ordinato − già arrivato (tutte le sessioni).
+  const residual = Math.max(0, order.ordered - order.received);
+  const left = round(Math.max(0, residual - inDraft));
+  // Oltre il residuo con la stessa tolleranza del database (c_eps, 074): 0,0001 in più non è un rifiuto.
+  const beyond = round(Math.max(0, inDraft - residual));
   return {
     ordered: round(order.ordered),
     alreadyArrived: round(order.received),
     inDraft: round(inDraft),
     stillToReceive: left <= ORDER_LINE_EPS ? 0 : left,
+    overResidual: beyond <= ORDER_LINE_EPS ? 0 : beyond,
     unit: order.unit,
   };
+}
+
+/** Una riga d'ordine che, con la bozza di questo ricevimento, va oltre il residuo dell'ordine. */
+export interface OverResidual {
+  orderLineItemId: string;
+  /** Prima riga del ricevimento collegata a quella riga d'ordine (per «Vai alla riga»). */
+  lineId: string;
+  name: string;
+  /** In bozza su quella riga d'ordine, tutti i lotti, nell'unità della riga d'ordine. */
+  received: number;
+  /** Quanto eccede ciò che l'ordine aspettava ancora. */
+  over: number;
+  unit: UnitOfMeasure;
+}
+
+/**
+ * Prima della conferma: le righe d'ordine la cui bozza supera il residuo EFFETTIVO dell'ordine
+ * (`orderLineResidual`: ordinato − già arrivato in tutte le sessioni), non l'atteso salvato sulla riga,
+ * che dopo un ricevimento parziale può essere quello di allora. È la regola con cui
+ * `complete_purchase_receipt` rifiuta il carico (P0046). Le righe non collegate a una riga d'ordine
+ * restano fuori (il database le abbina per prodotto, qui il prodotto della riga d'ordine non c'è).
+ */
+export function overResidualLines(
+  lines: ReadonlyArray<Pick<ReviewLineInput, 'id' | 'orderLineItemId' | 'qtyReceived' | 'qtyPosted' | 'unit'> & {
+    productName?: string | null;
+    rawProductName: string;
+  }>,
+  orderLines: Readonly<Record<string, OrderLineFacts>>,
+): OverResidual[] {
+  const groups = new Map<string, typeof lines[number][]>();
+  for (const l of lines) {
+    if (!l.orderLineItemId || !orderLines[l.orderLineItemId]) continue;
+    const group = groups.get(l.orderLineItemId) ?? [];
+    group.push(l);
+    groups.set(l.orderLineItemId, group);
+  }
+  const out: OverResidual[] = [];
+  for (const [orderLineItemId, group] of groups) {
+    const residual = orderLineResidual(orderLines[orderLineItemId], group);
+    if (!residual || residual.overResidual <= 0) continue;
+    out.push({
+      orderLineItemId,
+      lineId: group[0].id,
+      name: group[0].productName ?? group[0].rawProductName,
+      received: residual.inDraft,
+      over: residual.overResidual,
+      unit: residual.unit,
+    });
+  }
+  return out;
+}
+
+/** «Ricevuti 10 kg, 2 kg oltre il residuo dell'ordine» — la quantità di questa consegna, non il totale della riga. */
+export function overResidualText(o: Pick<OverResidual, 'received' | 'over' | 'unit'>): string {
+  const u = UNIT_SHORT[o.unit];
+  return `Ricevuti ${formatQuantityFull(o.received)} ${u}, ${formatQuantityFull(o.over)} ${u} oltre il residuo dell'ordine`;
 }
 
 /**
