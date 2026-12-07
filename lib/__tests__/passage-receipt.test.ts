@@ -128,6 +128,15 @@ describe('prenotazione → piano', () => {
     expect(m.confirmedBy).toContain('non è ancora salvato');
   });
 
+  it('pezzi per dose dalla resa in pezzi: 3 crostate prenotate (una torta da 8 porzioni per dose) sono 3 dosi, non 1', () => {
+    const cakes = [{ id: 'b9', customerName: 'Verdi', items: [{ recipeId: 'crostata', recipeName: 'Crostata', description: 'Crostata', quantity: 3 }] }];
+    const out = applyBookingsToPlan(cakes, [{ id: 'crostata', name: 'Crostata', basePortions: 8, piecesPerBatch: 1 }], [], nextKey);
+    expect(out.lines[0]).toMatchObject({ pieces: 3, batches: 3, outcome: 'inserted' });
+    expect(out.rows[0].batchCount).toBe('3');
+    // Stesso lessico del piano: dosi, non infornate.
+    expect(bookingToPlanPassage(out, 1, NOW).facts[0].value).toBe('1 prenotazione · Crostata 3 pz → 3 dosi');
+  });
+
   it('riga vuota iniziale sostituita dalle prenotazioni', () => {
     const out = applyBookingsToPlan([bookings[1]], recipes, [{ key: 9, recipeId: '', batchCount: '1', notes: '' }], nextKey);
     expect(out.rows.every((r) => r.recipeId !== '')).toBe(true);

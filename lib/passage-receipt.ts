@@ -197,6 +197,8 @@ export interface RecipeLite {
   id: string;
   name: string;
   basePortions: number;
+  /** Pezzi per dose dalla resa in pezzi della ricetta (una crostata da 8 porzioni è UNA crostata); assente = porzioni. */
+  piecesPerBatch?: number | null;
 }
 
 export interface BookingPlanOutcome {
@@ -208,9 +210,10 @@ export interface BookingPlanOutcome {
 }
 
 /**
- * «Aggiungi al piano» dalle prenotazioni: per ogni ricetta calcola le infornate
+ * «Aggiungi al piano» dalle prenotazioni: per ogni ricetta calcola le dosi
  * che coprono i pezzi prenotati e dice se la riga è stata INSERITA, ALZATA o
  * era GIÀ COPERTA. Le personalizzate (senza ricetta) restano a mano, dichiarate.
+ * Pezzi per dose: la resa in pezzi della ricetta se dichiarata, altrimenti le porzioni (come la conferma del piano).
  */
 export function applyBookingsToPlan(
   bookings: BookingForPlan[],
@@ -230,7 +233,8 @@ export function applyBookingsToPlan(
   const lines: BookingPlanOutcome['lines'] = [];
   for (const [recipeId, pz] of pieces) {
     const recipe = recipes.find((r) => r.id === recipeId);
-    const batches = recipe && recipe.basePortions > 0 ? Math.max(1, Math.ceil(pz / recipe.basePortions)) : 1;
+    const perBatch = recipe ? (recipe.piecesPerBatch && recipe.piecesPerBatch > 0 ? recipe.piecesPerBatch : recipe.basePortions) : 0;
+    const batches = perBatch > 0 ? Math.max(1, Math.ceil(pz / perBatch)) : 1;
     const existing = next.find((r) => r.recipeId === recipeId);
     let outcome: 'inserted' | 'raised' | 'covered';
     if (!existing) {
@@ -254,7 +258,7 @@ export function bookingToPlanPassage(outcome: BookingPlanOutcome, bookingCount: 
   const raised = outcome.lines.filter((l) => l.outcome === 'raised');
   const covered = outcome.lines.filter((l) => l.outcome === 'covered');
   const describe = (ls: typeof outcome.lines) =>
-    ls.map((l) => `${l.recipeName} ${l.pieces} pz → ${plural(l.batches, 'infornata', 'infornate')}`).join(' · ');
+    ls.map((l) => `${l.recipeName} ${l.pieces} pz → ${plural(l.batches, 'dose', 'dosi')}`).join(' · ');
   const facts: PassageFact[] = [
     { label: 'Proposto', value: `${plural(bookingCount, 'prenotazione', 'prenotazioni')} · ${describe(outcome.lines) || 'nessuna riga con ricetta'}` },
   ];
@@ -274,7 +278,7 @@ export function bookingToPlanPassage(outcome: BookingPlanOutcome, bookingCount: 
             .map((m) => `${m.quantity}× ${m.description} (${m.customerName})`)
             .join(', ')}`
         : null,
-    next: { label: 'Controlla le infornate e crea il piano', href: '#piano-ricette' },
+    next: { label: 'Controlla le dosi e crea il piano', href: '#piano-ricette' },
     secondary: [],
   };
 }

@@ -557,6 +557,24 @@ function timeOf(clause: Clause): string | null {
   return hour < 24 && minute < 60 ? `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` : null;
 }
 
+/**
+ * Fin dove guardare i ritiri: «entro le 9», «fino alle 9:30» (compreso), «prima delle 9» (escluso); «mattina» =
+ * fino a mezzogiorno compreso (la risposta lo dice); niente = tutto il giorno.
+ */
+function untilOf(clause: Clause): string | null {
+  const raw = clause.tokens.map((x) => x.raw.toLowerCase()).join(' ').replace(/ ([:.]) /gu, '$1');
+  const m = /\b(entro|fino a|fino alle|prima delle|prima di)\s+(?:le\s+|alle\s+)?(\d{1,2})(?:[:.](\d{2}))?\b/u.exec(raw);
+  if (m) {
+    const hour = Number(m[2]);
+    const minute = Number(m[3] ?? 0);
+    if (hour < 24 && minute < 60) {
+      const at = hour * 60 + minute - (m[1].startsWith('prima') ? 1 : 0);
+      return `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
+    }
+  }
+  return /\bmattin\w*\b/u.test(clause.text) ? '12:00' : null;
+}
+
 /** A nome di chi è la prenotazione: «a nome…», «la prenotazione di…», oppure i nomi propri della frase. */
 function bookingWho(clause: Clause): string | null {
   const named = customerName(clause);
@@ -896,6 +914,13 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
 
   // «E per 3 infornate di brioche?» senza una consultazione recente: è una domanda, non un piano da proporre.
   if (clause.question && FOLLOW_LEAD.test(t) && elliptical(clause) && !(clause.recipes.length === 0 && clause.ingredients.length > 0)) return noReference(clause);
+
+  // ── «Ho coperto tutti i ritiri di domani mattina?»: i ritiri contro il piano, per fascia (sola lettura) ──
+  if (/\b(?:ritir[io]|ritiri|prenotazion\w*)\b/u.test(t) && /\b(?:copert\w*|copr\w*|bast\w*|abbastanza|sufficient\w*)\b/u.test(t)
+      && !clause.quantities.some((q) => q.unit !== null)) {
+    const recipeIds = [...new Set(clause.recipes.map((r) => r.ref.id))];
+    return read('bookings.coverage', { date: future?.iso ?? ctx.today, until: untilOf(clause), ...(recipeIds.length > 0 ? { recipeIds } : {}) });
+  }
 
   // ── Copertura delle ricette secondo le giacenze (sola lettura) ────────────
   const covering = asksCoverage(clause);

@@ -205,7 +205,9 @@ export function splitForDelivery(message: OutMessage): OutMessage[] {
   }
   if (message.body.length <= INTERACTIVE_LIMIT) return [message];
   const [title] = message.body.split('\n');
-  return [...splitForDelivery({ type: 'text', body: message.body }), { type: 'buttons', body: `${title.slice(0, 200)}\nConfermi?`, buttons: message.buttons }];
+  // «Confermi?» solo se fra i pulsanti c'è una conferma: un'offerta («Simula 1 dose in più») si sceglie, non si conferma.
+  const asks = message.buttons.some((b) => /:confirm$/u.test(b.id)) ? 'Confermi?' : 'Scegli qui sotto.';
+  return [...splitForDelivery({ type: 'text', body: message.body }), { type: 'buttons', body: `${title.slice(0, 200)}\n${asks}`, buttons: message.buttons }];
 }
 
 /** Legge un corpo fino a `limit` byte; null = troppo grande o assente. */

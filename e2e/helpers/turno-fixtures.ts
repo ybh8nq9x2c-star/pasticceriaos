@@ -31,6 +31,9 @@ export const MORNING: Pickup[] = [
   { customer: 'Sig. Neri (prova)', time: '08:00', brioche: 20, status: 'cancelled' },
 ];
 
+/** L'accettazione del punto 2: 72 brioche entro le 9 e nient'altro nel giorno (l'annullata resta, non conta). */
+export const BY_NINE: Pickup[] = MORNING.filter((p) => p.customer !== 'Caffè Sole (prova)');
+
 export interface TurnoWorld extends DomaniWorld { pickups: string[]; todayPlanId: string | null }
 
 /**
@@ -98,6 +101,12 @@ export function turnoWorld(options: {
     pickups.push(id);
   }
   return { ...w, pickups, todayPlanId };
+}
+
+/** Stato di ogni prenotazione della fixture, per cliente: un piano salvato non deve cambiarlo. */
+export function bookingStatuses(w: TurnoWorld): Record<string, string> {
+  const rows = db(`select customer_name, status from customer_orders where organization_id = '${w.orgId}' and notes = 'fixture turno' order by customer_name`);
+  return Object.fromEntries((rows ? rows.split('\n') : []).map((r) => r.split('|')));
 }
 
 /** Pezzi a banco (registro dei finiti) di una ricetta. */

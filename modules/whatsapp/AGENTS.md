@@ -92,7 +92,7 @@
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
 | `interpret.ts`, `frames.ts` | Dal testo all'intenzione (a regole); `Frame` = proposta ancora correggibile |
 | `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo; zona di un taglio (`assessSource`), copertura (`sourceCoverage`), riepilogo operativo (`documentSummary`), estratto dichiarato (`excerpt`). Le tabelle a colonne le legge `modules/goods-receipts/ddt-table.ts` |
-| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 52 azioni; un file per dominio |
+| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 54 azioni; un file per dominio |
 | `handlers/coverage.ts` | **Copertura delle ricette secondo le giacenze** (`production.coverage`, sola lettura) — vedi sotto |
 | `handlers/simulation.ts`, `site-simulation.ts` | **Simulazione del piano di un giorno** (`production.plan_check`, `production.simulate`): «Per domani riesco a fare…?», condivisa con la pagina `/production/simula` — vedi sotto |
 | `handlers/lookup.ts` | **Consultazioni trasversali**: scheda ed elenco ricette, fornitore e prezzo di un ingrediente, movimenti del periodo, margine e classifica dei costi (sola lettura) — vedi sotto |
@@ -390,6 +390,30 @@ giorno resta `production.coverage`, «domani facciamo …» resta `production.pl
   «Questa simulazione è stata cambiata nell'app…» con la versione di adesso. Una simulazione nata nell'app non ha
   riga (`link_id` obbligatorio): stato nell'indirizzo, chiave di richiesta, impronta dei dati visti.
 - **Sola lettura**: il viewer riceve `production.simulate` (stessa risposta, nessun salvataggio).
+
+## Ritiri di domani coperti dal piano (7 dicembre 2026, `proto/cosa-produrre-domani`)
+
+«Ho coperto tutti i ritiri di domani mattina?» → `bookings.coverage` (consultazione, servizio
+`production.getPickupCoverage`). La ripartizione è UNA, pura, in `modules/production/pickup-coverage.ts` e la usano
+chat, pagina Ritiri per giorno e simulazione del piano. Regole:
+
+- **Pezzi disponibili** = sfornati dichiarati per il piano (`finished_goods_movements` `production_output` del piano)
+  + dosi non ancora sfornate × pezzi per dose (`piecesPerBatchOf`). Vanno prima ai ritiri già fatti, poi alle fasce in
+  ordine di orario: nessun cliente scelto a mano, nessun pezzo destinato contato libero per il banco. Mai da
+  `finished_goods_levels`.
+- **Stati distinti**: pianificate · prodotte · destinate ai ritiri (da confermare) · pronte · ritirate. Il piano salvato
+  non tocca le prenotazioni; annullate dette e non contate; ritiri parziali non registrabili, detto nella risposta.
+- **Fascia**: «mattina» = fino alle 12 (`MORNING_UNTIL`, detto nella risposta); «entro le 9», «fino alle 9:30», «prima
+  delle 10» (esclusivo) la restringono (`untilOf` in `interpret.ts`).
+- **Consultazione con offerte** (`ReadAnswer` in `contract.ts`): la risposta resta una lettura; i pulsanti portano ad
+  ALTRE azioni del registro, ognuna con anteprima e conferma sue («Simula 1 dose in più» → `production.plan_check` con il
+  piano intero in dosi assolute e `existing: 'replace'`). Il motore non mostra pulsanti verso scritture non ammesse al
+  ruolo; la simulazione scelta dal viewer diventa `production.simulate`.
+- **Voce scritta a mano senza ricetta**: contata a parte («Non contata: … non è collegata a una ricetta»), il resto
+  calcolato; l'unica domanda è «È Brioche» → `bookings.assign_recipe` («Collega», owner e baker; ripetibile:
+  `setItemRecipe` 'set' | 'same' | 'other'). La ricevuta porta `next` (`Receipt.next`, solo consultazioni): subito dopo
+  arrivano i ritiri ricalcolati con i loro pulsanti, senza riscrivere la domanda; il «Già fatto» non lo ripete.
+- **Pulsanti a 20 caratteri**: «Simula 1 dose in più», «Simula 2 dosi in più», oltre 9 «Simula +N dosi».
 
 ## Consultazioni trasversali, rimandi al sito e rifiuti (6 dicembre 2026)
 

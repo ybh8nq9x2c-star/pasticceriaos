@@ -16,6 +16,7 @@ import {
   amountText, answerOf, calcText, doseOutputText, fitText, incomingText, limitsText, pieceName, resolveLines, simulate,
   type ExistingMode, type SimRequest, type SimResult, type SimWorld,
 } from '@/modules/production/simulation';
+import { simulationPickupLines, simulationPickups, type PickupCoverage } from '@/modules/production/pickup-coverage';
 import { formatDate, formatQty } from '../language';
 import { siteLink } from '../site-link';
 import { READERS, WRITERS, blocked, type ActionContext, type PreviewResult, type ReadAction, type SimulationView, type WriteAction } from '../contract';
@@ -44,6 +45,8 @@ interface CheckResolved {
   items: { recipeId: string; batchCount: number; sortOrder: number; notes?: string | null }[];
   /** Ciò che manca ancora al momento del salvataggio: la ricevuta lo ricorda col passo facoltativo dell'ordine. */
   short: string[];
+  /** I ritiri del giorno con le dosi salvate, come nell'anteprima (assente nelle proposte di prima). */
+  pickups?: string[];
 }
 
 const PLAN_STATE: Record<string, string> = { draft: 'in bozza', in_progress: 'in lavorazione', completed: 'completato', cancelled: 'annullato' };
@@ -93,7 +96,7 @@ async function prepare(payload: CheckPayload, ctx: Pick<ActionContext, 'today'>,
  * di prima sullo stesso ingrediente, piani dopo che resterebbero scoperti, lotti scaduti, la parte nota quando una
  * ricetta non ha ingredienti) e il collegamento alla ricetta da completare; poi suggerimento, arrivi e limiti.
  */
-export function answerLines(result: SimResult, today: string): { title: string; lines: string[]; calc: string[] } {
+export function answerLines(result: SimResult, today: string, pickups: PickupCoverage | null = null): { title: string; lines: string[]; calc: string[] } {
   const dayLabel = (iso: string) => formatDate(iso, today);
   const answer = answerOf(result, dayLabel);
   const complete = answer.complete.map((r) => {
@@ -102,7 +105,8 @@ export function answerLines(result: SimResult, today: string): { title: string; 
   });
   return {
     title: answer.headline,
-    lines: [...answer.first, ...complete, fitText(result, dayLabel), ...incomingText(result, dayLabel), ...limitsText(result, dayLabel)]
+    // Subito dopo la decisione sugli ingredienti: i ritiri del giorno con queste dosi (coperti, mancanti, pezzi per il banco).
+    lines: [...answer.first, ...complete, ...(pickups ? simulationPickupLines(pickups, dayLabel) : []), fitText(result, dayLabel), ...incomingText(result, dayLabel), ...limitsText(result, dayLabel)]
       .filter((l): l is string => !!l),
     calc: calcText(result, dayLabel),
   };
@@ -143,7 +147,8 @@ export const planCheck: WriteAction<CheckPayload, CheckResolved> = {
       };
     }
     const { result, world, fingerprint } = prepared;
-    const { title, lines } = answerLines(result, ctx.today);
+    const pickups = simulationPickups(world, result);
+    const { title, lines } = answerLines(result, ctx.today, pickups);
     const plan = world.plan && world.plan.items.length > 0 ? world.plan : null;
     return {
       kind: 'ready', title, lines,
@@ -152,6 +157,7 @@ export const planCheck: WriteAction<CheckPayload, CheckResolved> = {
         mode: plan ? 'update' : 'create', planId: plan?.id ?? null, planDate: payload.planDate,
         items: result.lines.map((l, i) => ({ recipeId: l.recipeId, batchCount: l.batches, sortOrder: i, notes: plan?.items.find((x) => x.recipeId === l.recipeId)?.notes ?? null })),
         short: result.needs.filter((n) => n.status === 'short').map((n) => `${amountText(n.shortage, n.unit)} di ${n.name.toLowerCase()}`),
+        ...(pickups ? { pickups: simulationPickupLines(pickups, (iso) => formatDate(iso, ctx.today)) } : {}),
       },
       // L'impronta dei dati letti: se cambia (saldo, ricette, bozza del giorno, arrivi) la conferma non applica.
       state: { world: fingerprint },
@@ -176,6 +182,10 @@ export const planCheck: WriteAction<CheckPayload, CheckResolved> = {
         ...(resolved.short.length > 0
           ? [`Manca ancora ${resolved.short.join(' e ')}. Facoltativo: dal piano puoi preparare un ordine in bozza (non parte nulla da solo).`]
           : []),
+        // Il piano salvato non rende pronte le prenotazioni: lo stato si segna al banco.
+        ...(resolved.pickups && resolved.pickups.length > 0
+          ? [...resolved.pickups, 'Le prenotazioni restano come sono: pronte e ritirate si segnano al banco.']
+          : []),
         link ? `${label}: ${link}` : `${label}: lo trovi in Oggi e in Produzione.`,
       ],
     };
@@ -192,7 +202,7 @@ export const simulateRead: ReadAction<CheckPayload> = {
     const prepared = await prepare(payload, ctx, 'add');
     if (prepared.kind === 'blocked') return [prepared.message];
     if (prepared.kind === 'mode') return [prepared.question];
-    const { title, lines } = answerLines(prepared.result, ctx.today);
+    const { title, lines } = answerLines(prepared.result, ctx.today, simulationPickups(prepared.world, prepared.result));
     const merged = prepared.world.plan && prepared.world.plan.items.length > 0 && !payload.existing
       ? ['Per quel giorno c\'è già una bozza: ho sommato le quantità che mi hai detto alle sue.'] : [];
     return [`${title}.`, ...merged, ...lines, 'Il tuo profilo è in sola lettura: posso simulare, il piano lo salva il titolare o chi produce.'];

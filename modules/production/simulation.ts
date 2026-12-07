@@ -36,6 +36,7 @@
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { formatQuantityFull, unitConversionFactor } from '@/lib/units';
 import { QUANTITY_EPS as EPS, sumRequirements, type RecipeBomForReq } from './requirements';
+import type { CoverageOrder } from './pickup-coverage';
 
 export interface SimRecipe extends RecipeBomForReq {
   name: string;
@@ -91,8 +92,21 @@ export interface SimWorld {
   committed: Record<string, { before: SimCommitted; after: SimCommitted }>;
   /** Quantità del saldo in lotti con scadenza PRIMA del giorno simulato, per ingrediente (unità di magazzino). */
   expired?: Record<string, number>;
+  /**
+   * Ritiri prenotati per il giorno simulato sulle sue ricette (e voci senza ricetta), con i pezzi già caricati a
+   * banco dal piano e le dosi già postate: l'anteprima dice se le dosi li coprono (pickup-coverage.ts).
+   */
+  pickups?: SimPickups;
   /** Piano già presente per il giorno simulato. */
   plan: SimPlan | null;
+}
+
+export interface SimPickups {
+  orders: CoverageOrder[];
+  /** Pezzi caricati a banco dal piano del giorno, per ricetta. */
+  produced: Record<string, number>;
+  /** Dosi già postate del piano del giorno, per ricetta. */
+  posted: Record<string, number>;
 }
 
 export interface SimCommitted { quantity: number; dates: string[] }

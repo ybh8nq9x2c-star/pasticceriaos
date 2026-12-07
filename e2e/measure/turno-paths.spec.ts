@@ -21,7 +21,7 @@ import { login } from '../helpers/flows';
 import { domaniAvailable, tomorrowPlans } from '../helpers/domani-fixtures';
 import { db } from '../helpers/home-fixtures';
 import { buttonsOf, confirmOf, TelegramSim, telegramSimAvailable, textOf, type Sent } from '../helpers/telegram-sim';
-import { briocheOutputsToday, counterPieces, ddtCase, ddtFacts, todayBriochePosted, turnoWorld, type TurnoWorld } from '../helpers/turno-fixtures';
+import { BY_NINE, bookingStatuses, briocheOutputsToday, counterPieces, ddtCase, ddtFacts, todayBriochePosted, turnoWorld, type TurnoWorld } from '../helpers/turno-fixtures';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 test.skip(!domaniAvailable || !telegramSimAvailable, 'misure solo sullo stack locale (scripts/e2e/local.sh measure)');
@@ -38,7 +38,9 @@ interface Record_ {
   transcript: string[]; shots: string[]; notes: string[];
 }
 const records: Record_[] = [];
-const clean = (m: Sent) => m.text.replace(/<\/?[bi]>/g, '') + (m.reply_markup ? `\n   ${m.reply_markup.inline_keyboard.flat().map((b) => `[${b.text}]`).join(' ')}` : '');
+// Il testo va a Telegram in HTML: nella trascrizione si legge come in chat («&» e non «&amp;»).
+const entities = (t: string) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+const clean = (m: Sent) => entities(m.text.replace(/<\/?[bi]>/g, '')) + (m.reply_markup ? `\n   ${m.reply_markup.inline_keyboard.flat().map((b) => `[${b.text}]`).join(' ')}` : '');
 
 class Path {
   taps = 0; typed = 0; retyped = 0; clarifications = 0; switches = 0;
@@ -418,5 +420,86 @@ test.describe('dopo', () => {
     if (!ok) p.quantityErrors.push(`prima riga: ${first}`);
     p.finish(ok ? 'giusto' : 'errore', `prima riga: ${first}`);
     void w;
+  });
+  test('P2a «Ho coperto tutti i ritiri di domani mattina?» in chat: fasce, 22 da pianificare, due dosi in più', async ({ request }, info) => {
+    const w = turnoWorld();
+    const statuses = bookingStatuses(w);
+    const p = new Path('P2a-ritiri-chat', sim, info.project.name);
+    const first = await p.say(request, 'Ho coperto tutti i ritiri di domani mattina?', { typed: 2, retyped: 0 });
+    const said = textOf(first);
+    // Stessi dati di «prima»: entro le 12 ci sono anche le 10 delle 11:00 (Caffè Sole): 82, non 72.
+    const counted = /fino alle 12: non tutti coperti dal piano/u.test(said) && /Restano da pianificare 22 brioche/u.test(said)
+      && /08:30 Sig\.ra Bianchi \(prova\) 12 · ne mancano 6/u.test(said) && /11:00 Caffè Sole \(prova\) 10 · ne mancano 10/u.test(said);
+    if (/Restano da pianificare 12 brioche/u.test(said)) p.quantityErrors.push('dimentica il ritiro delle 11:00');
+    const offer = button(first, 'Simula 2 dosi in più');
+    expect(offer, said).toBeTruthy();
+    const preview = await p.press(request, offer);
+    const shown = textOf(preview);
+    // Cento brioche: coperti tutti gli 82, 18 per il banco; di burro ne mancano 100 g (la consegna di domani non si conta).
+    const pickupsOk = /82 brioche prenotate, coperte; con 100 ne restano 18 che puoi destinare al banco/u.test(shown);
+    const shortOk = /mancano 100 g di burro/u.test(shown);
+    // La mancanza di burro è una decisione del titolare: il conto, poi «Salva così».
+    const calc = await p.press(request, button(preview, 'Vedi il calcolo'));
+    await p.press(request, confirmOf(calc));
+    const saved = planIs(w, { Brioche: 5 });
+    const unchanged = JSON.stringify(bookingStatuses(w)) === JSON.stringify(statuses);
+    if (!unchanged) p.quantityErrors.push('il salvataggio del piano ha cambiato lo stato delle prenotazioni');
+    p.notes.push('La mancanza di 100 g di burro (con la dose che copre le 11:00) resta una decisione del titolare: «Vedi il calcolo» → «Salva così».');
+    p.finish(p.quantityErrors.length ? 'errore' : counted && pickupsOk && shortOk && saved ? 'giusto' : 'non completato',
+      `fasce: ${counted ? 'sì' : 'no'}; anteprima ritiri: ${pickupsOk ? 'sì' : 'no'}; burro: ${shortOk ? 'sì' : 'no'}; piano: ${plansText(w)}; prenotazioni invariate: ${unchanged ? 'sì' : 'no'}`);
+  });
+
+  test('P2c accettazione: 72 entro le 9, «Simula 1 dose in più», 8 per il banco, salvato solo alla conferma', async ({ request }, info) => {
+    const w = turnoWorld({ pickups: BY_NINE });
+    const statuses = bookingStatuses(w);
+    const p = new Path('P2c-ritiri-accettazione', sim, info.project.name);
+    const first = await p.say(request, 'Ho coperto tutti i ritiri di domani mattina?', { typed: 2, retyped: 0 });
+    const said = textOf(first);
+    const twelve = /Restano da pianificare 12 brioche/u.test(said);
+    const offer = button(first, 'Simula 1 dose in più');
+    expect(offer, said).toBeTruthy();
+    const preview = await p.press(request, offer);
+    const shown = textOf(preview);
+    const need = /Per 80 brioche gli ingredienti bastano; di burro restano 200 g/u.test(shown);
+    const eight = /72 brioche prenotate, coperte; con 80 ne restano 8 che puoi destinare al banco/u.test(shown);
+    const before = planIs(w, { Brioche: 3 });
+    const receipt = await p.press(request, confirmOf(preview));
+    const saved = planIs(w, { Brioche: 4 });
+    const unchanged = JSON.stringify(bookingStatuses(w)) === JSON.stringify(statuses);
+    if (!before) p.quantityErrors.push('il piano è cambiato prima della conferma');
+    if (!unchanged) p.quantityErrors.push('il salvataggio del piano ha cambiato lo stato delle prenotazioni');
+    p.finish(p.quantityErrors.length ? 'errore' : twelve && need && eight && saved ? 'giusto' : 'non completato',
+      `12 da pianificare: ${twelve ? 'sì' : 'no'}; fabbisogno: ${need ? 'sì' : 'no'}; 8 al banco: ${eight ? 'sì' : 'no'}; ricevuta: ${textOf(receipt).replace(/\n/g, ' · ').slice(0, 220)}; piano: ${plansText(w)}; prenotazioni invariate: ${unchanged ? 'sì' : 'no'}`);
+  });
+
+  test('P2b ritiri di domani nell\'app: copertura per fascia, poi le dosi in più', async ({ page }, info) => {
+    const w = turnoWorld();
+    await ownerPage(page);
+    const p = new Path('P2b-ritiri-app', sim, info.project.name);
+    // Stesso percorso di «prima» fino ai ritiri di domani (Magazzino › Ritiri per giorno › Domani), poi «Mattina».
+    await page.goto(`/inventory/ritiri?data=${w.tomorrow}`);
+    p.taps += 3;
+    await p.tap(page.getByRole('link', { name: 'Mattina, fino alle 12' }));
+    await page.waitForURL(/fino=12:00/u);
+    const headline = page.getByTestId('pickups-coverage-headline');
+    await expect(headline).toBeVisible();
+    await expect(headline).toContainText('non tutti coperti dal piano');
+    const section = page.getByTestId('pickups-coverage');
+    await expect(section).toContainText('Restano da pianificare 22 brioche');
+    await section.scrollIntoViewIfNeeded();
+    await p.shot(page, 'copertura-mattina');
+    const text = (await section.innerText()).replace(/\s+/g, ' ');
+    const slots = /08:30 Sig\.ra Bianchi \(prova\) 12 ne mancano 6/u.test(text) && /11:00 Caffè Sole \(prova\) 10 ne mancano 10/u.test(text);
+    await p.tap(page.getByTestId('pickups-simulate'));
+    await page.waitForURL(/\/production\/simula\?/u, { timeout: 45_000 });
+    const line = page.getByTestId('sim-pickups');
+    await expect(line).toBeVisible();
+    await expect(line).toContainText('con 100 ne restano 18 che puoi destinare al banco');
+    await p.shot(page, 'simulazione-dosi-in-piu');
+    await p.tap(page.getByTestId('sim-save'));
+    await expect(page.getByTestId('sim-receipt')).toContainText(/salvato in bozza/u);
+    const saved = planIs(w, { Brioche: 5 });
+    p.notes.push(`Copertura: ${text.slice(0, 300)}`);
+    p.finish(saved && slots ? 'giusto' : 'non completato', `fasce: ${slots ? 'sì' : 'no'}; piano di domani: ${plansText(w)}`);
   });
 });

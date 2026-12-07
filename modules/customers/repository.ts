@@ -149,6 +149,41 @@ export async function patchStatus(id: string, status: CustomerOrderStatus): Prom
   if (error) throw mapSupabaseError(error);
 }
 
+/**
+ * Collega UNA voce scritta a mano a una ricetta della stessa organizzazione. Solo una voce ancora senza ricetta:
+ * quantità, descrizione, cliente e orario non cambiano. La ricetta si verifica qui (la policy della voce
+ * controlla l'ordine, non la ricetta); la voce è dell'organizzazione per la RLS e per il filtro esplicito.
+ * Restituisce false se la voce non c'è più o è già collegata.
+ */
+/**
+ * Collega UNA voce senza ricetta alla ricetta indicata (stessa organizzazione per entrambe).
+ * 'set' = collegata ora; 'same' = lo era già a questa ricetta (un secondo tentativo non cambia nulla);
+ * 'other' = è collegata a un'altra ricetta e resta com'è.
+ */
+export async function setItemRecipe(orgId: string, itemId: string, recipeId: string): Promise<'set' | 'same' | 'other'> {
+  const supabase = await createClient();
+  const { data: recipe, error: recipeErr } = await supabase
+    .from('recipes').select('id').eq('id', recipeId).eq('organization_id', orgId).maybeSingle();
+  if (recipeErr) throw mapSupabaseError(recipeErr);
+  if (!recipe) throw new NotFoundError('Ricetta');
+  const current = async (): Promise<string | null> => {
+    const { data: item, error } = await supabase
+      .from('customer_order_items').select('id, recipe_id, customer_orders!inner(organization_id)')
+      .eq('id', itemId).eq('customer_orders.organization_id', orgId).maybeSingle();
+    if (error) throw mapSupabaseError(error);
+    if (!item) throw new NotFoundError('Voce della prenotazione');
+    return item.recipe_id;
+  };
+  const before = await current();
+  if (before !== null) return before === recipeId ? 'same' : 'other';
+  const { data, error } = await supabase
+    .from('customer_order_items').update({ recipe_id: recipeId }).eq('id', itemId).is('recipe_id', null).select('id');
+  if (error) throw mapSupabaseError(error);
+  if ((data ?? []).length === 1) return 'set';
+  // Nessuna riga cambiata: qualcun altro l'ha collegata nel frattempo.
+  return (await current()) === recipeId ? 'same' : 'other';
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function toOrder(row: any): CustomerOrder {
   return {

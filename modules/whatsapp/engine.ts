@@ -35,7 +35,7 @@ import { buildVocabulary, findDates, findQuantities, fold, romeDay, tokenize } f
 import type { Inbound, OutMessage, Transport } from './meta';
 import { transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes, type TranscriptIssue } from './reading';
-import { ACTIONS, FORBIDDEN_REPLY, previewWrite, runRead, userMessage, type Prepared } from './registry';
+import { ACTIONS, FORBIDDEN_REPLY, previewWrite, readAnswer, userMessage, type Prepared } from './registry';
 import { CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName } from './render';
 import * as repo from './repository';
 import { amendReceiving } from './receiving-amend';
@@ -843,7 +843,10 @@ async function takeChoice(turn: Turn, proposal: repo.ProposalRow, option: Stored
   const taken = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
   if (!taken) { turn.out.push(statusReply(turn, await repo.getProposal(proposal.id))); return; }
   if (option.frame) await presentBuilt(turn, buildFrame(option.frame, turn.catalog, stored.notes ?? []), proposal.source_event_id);
-  else if (option.draft) await propose(turn, option.draft, stored.frame, stored.notes ?? [], proposal.source_event_id, null);
+  // Una simulazione scelta da chi è in sola lettura: la stessa risposta, senza il pulsante che salva.
+  else if (option.draft?.actionId === PLAN_CHECK && turn.role === 'viewer') {
+    await present(turn, { type: 'read', draft: { actionId: SIMULATE, payload: option.draft.payload } }, proposal.source_event_id);
+  } else if (option.draft) await propose(turn, option.draft, stored.frame, stored.notes ?? [], proposal.source_event_id, null);
 }
 
 /**
@@ -884,8 +887,21 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
       return;
     case 'read':
       try {
-        const lines = await runRead(outcome.draft.actionId, outcome.draft.payload, turn.role, await contextFor(turn, randomUUID(), sourceEventId));
-        turn.out.push(text(...lines));
+        const answer = await readAnswer(outcome.draft.actionId, outcome.draft.payload, turn.role, await contextFor(turn, randomUUID(), sourceEventId));
+        // Niente pulsanti verso scritture che il ruolo non può fare («È Brioche» a chi è in sola lettura); la
+        // simulazione del piano resta: per chi è in sola lettura diventa la consultazione senza salvataggio.
+        const offers = answer.offers.filter((o) => o.actionId === PLAN_CHECK || (ACTIONS.get(o.actionId)?.roles ?? []).some((r) => r === turn.role));
+        if (offers.length === 0) { turn.out.push(text(...answer.lines)); return; }
+        // Una consultazione che propone il passo successivo («Simula 1 dose in più»): la risposta resta quella,
+        // i pulsanti portano ad altre azioni, ognuna con anteprima e conferma sue.
+        const options: StoredOption[] = offers.map((o) => ({ label: o.label, draft: { actionId: o.actionId, payload: o.payload } }));
+        const question = answer.lines.join('\n');
+        const proposal = await insertProposal(turn, {
+          organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'choice',
+          actionId: outcome.draft.actionId, payload: { draft: outcome.draft, frame: null, notes: [] } satisfies StoredPayload,
+          summary: question, pending: { field: 'choice', options } satisfies StoredPending, sourceEventId, expiresAt: expiry(turn),
+        });
+        turn.out.push(optionsMessage(proposal.id, proposal.revision, 'choice', question, options.map((o) => o.label)));
       } catch (error) {
         // Un errore di lettura non è un valore: si dichiara, non si risponde zero.
         logTechnical('lettura', outcome.draft.actionId, error);
@@ -1309,7 +1325,13 @@ async function confirm(turn: Turn, proposal: repo.ProposalRow): Promise<void> {
   const settled = await settleProposal(proposal, turn.role, (requestKey, sourceEventId) => contextFor(turn, requestKey, sourceEventId));
   switch (settled.outcome) {
     case 'taken': turn.out.push(statusReply(turn, settled.current)); return;
-    case 'applied': turn.out.push(text(...settled.receipt.lines)); return;
+    case 'applied':
+      turn.out.push(text(...settled.receipt.lines));
+      // Il seguito dichiarato dall'azione (solo consultazioni): la risposta aggiornata, con i suoi pulsanti.
+      if (settled.receipt.next && ACTIONS.get(settled.receipt.next.actionId)?.kind === 'read') {
+        await present(turn, { type: 'read', draft: settled.receipt.next }, proposal.source_event_id);
+      }
+      return;
     case 'changed': {
       // Qualcosa è cambiato dopo il riepilogo: il vecchio non si applica.
       const { claimed, stored, prepared } = settled;

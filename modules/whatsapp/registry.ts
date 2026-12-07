@@ -17,7 +17,7 @@
 import { createHash } from 'node:crypto';
 import { ZodError } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
-import type { Action, ActionContext, PreviewResult, ReadAction, Receipt, WriteAction } from './contract';
+import type { Action, ActionContext, PreviewResult, ReadAction, ReadAnswer, Receipt, WriteAction } from './contract';
 import { reasonOf } from './errors';
 import * as production from './handlers/production';
 import * as orders from './handlers/orders';
@@ -45,6 +45,9 @@ const LIST: Action[] = [
   inventory.stock, inventory.lowStock, inventory.expiring, inventory.count, inventory.waste,
   counter.remaining, counter.wasteFinished, counter.close, counter.sale, counter.today,
   bookings.query, bookings.create, bookings.setStatus,
+  // «Ho coperto tutti i ritiri di domani mattina?»: ritiri per fascia contro il piano (sola lettura, con l'offerta
+  // della simulazione); una voce di prenotazione senza ricetta si collega solo con la sua conferma.
+  bookings.coverageRead, bookings.assignRecipe,
   recipes.importRecipe,
   salesReads.summary, salesReads.topProducts, salesReads.dayReceipts,
   // R5: solo letture (costo di una ricetta, spesa del periodo, coda per cause).
@@ -115,10 +118,18 @@ export function userMessage(error: unknown): string {
 }
 
 export async function runRead(actionId: string, payload: unknown, role: string, ctx: ActionContext): Promise<string[]> {
+  return (await readAnswer(actionId, payload, role, ctx)).lines;
+}
+
+/** La consultazione con i passi successivi che propone (pulsanti verso altre azioni del registro). */
+export async function readAnswer(actionId: string, payload: unknown, role: string, ctx: ActionContext): Promise<ReadAnswer> {
   const action = getAction(actionId);
   if (action.kind !== 'read') throw new ActionRefused('Questa operazione richiede una conferma.', 'unknown_action');
   assertRole(action, role);
-  return (action as ReadAction<unknown>).answer(parse(action, payload), ctx);
+  const out = await (action as ReadAction<unknown>).answer(parse(action, payload), ctx);
+  if (Array.isArray(out)) return { lines: out, offers: [] };
+  // Un'offerta porta solo a un'azione del registro: un id sconosciuto non diventa un pulsante.
+  return { lines: out.lines, offers: out.offers.filter((o) => ACTIONS.has(o.actionId)) };
 }
 
 export interface Prepared {

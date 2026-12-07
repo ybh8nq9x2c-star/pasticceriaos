@@ -10,7 +10,7 @@ const ctx: ActionContext = { today: TODAY, now: new Date(`${TODAY}T08:00:00Z`), 
 
 describe('registro delle azioni WhatsApp', () => {
   it('ogni voce ha id stabile, schema, ruoli, effetti dichiarati e servizio di dominio', () => {
-    expect(ACTIONS.size).toBe(52);
+    expect(ACTIONS.size).toBe(54);
     for (const [id, action] of ACTIONS) {
       expect(action.id).toBe(id);
       expect(id).toMatch(/^[a-z]+(\.[a-z_]+)+$/);
@@ -27,7 +27,7 @@ describe('registro delle azioni WhatsApp', () => {
 
   it('gli id sono quelli dichiarati (un id rinominato romperebbe i pulsanti già inviati)', () => {
     expect([...ACTIONS.keys()].sort()).toEqual([
-      'bookings.create', 'bookings.query', 'bookings.set_status',
+      'bookings.assign_recipe', 'bookings.coverage', 'bookings.create', 'bookings.query', 'bookings.set_status',
       'catalog.add_from_document', 'catalog.ingredient_info',
       'costs.recipe_change', 'costs.recipe_margin',
       'counter.close', 'counter.remaining', 'counter.waste',

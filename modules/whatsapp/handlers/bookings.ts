@@ -1,11 +1,17 @@
-// Prenotazioni dei clienti: consultare i ritiri, crearne una, far avanzare lo stato.
+// Prenotazioni dei clienti: consultare i ritiri (anche contro il piano, per fascia), crearne una, far avanzare lo
+// stato, collegare a una ricetta una voce scritta a mano.
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import * as customers from '@/modules/customers/service';
+import * as production from '@/modules/production/service';
+import { coverageAnswer, type PickupCoverage } from '@/modules/production/pickup-coverage';
 import { pathToStatus } from '@/modules/customers/status-path';
 import { CUSTOMER_ORDER_STATUS_LABELS, CUSTOMER_ORDER_TRANSITIONS } from '@/modules/customers/types';
 import { fold, formatDate, formatQty } from '../language';
-import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
+import { siteLink } from '../site-link';
+import { WRITERS, READERS, blocked, type ActionContext, type ReadAction, type ReadAnswer, type WriteAction } from '../contract';
+import type { Catalog } from '../frames';
+import { PLAN_CHECK, type CheckPayload } from './simulation';
 
 const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -118,5 +124,92 @@ export const setStatus: WriteAction<StatusPayload, { orderId: string; customerNa
     const order = await customers.getCustomerOrder(orderId);
     if (order.status !== status) throw new BusinessRuleError('Lo stato della prenotazione non risulta cambiato: controllala dal sito.');
     return { lines: [`Prenotazione di ${customerName} ${STATUS_VERB[status].done}.`] };
+  },
+};
+
+// ── «Ho coperto tutti i ritiri di domani mattina?» ───────────────────────────────────────────────────────────
+const until = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable();
+type CoveragePayload = { date: string; until: string | null; recipeIds?: string[] };
+
+/** Ricette del catalogo il cui nome sta nella descrizione scritta a mano («brioche vuote» → Brioche): al più due. */
+function candidates(description: string, catalog: Catalog) {
+  const said = fold(description);
+  return catalog.recipes.filter((r) => said.includes(fold(r.name)) || fold(r.name).includes(said)).slice(0, 2);
+}
+
+function ritiriLink(c: PickupCoverage): string | null {
+  return siteLink(`/inventory/ritiri?data=${c.date}${c.until ? `&fino=${c.until}` : ''}`);
+}
+
+export const coverageRead: ReadAction<CoveragePayload> = {
+  id: 'bookings.coverage', kind: 'read', domain: 'prenotazioni', roles: READERS,
+  effects: 'Nessuno: confronta i ritiri prenotati di un giorno, fascia per fascia, con il piano, le dosi già sfornate e lo stato segnato al banco; propone di simulare le dosi che mancano (la simulazione ha la sua conferma).',
+  service: 'production.getPickupCoverage',
+  schema: z.object({ date: isoDate, until, recipeIds: z.array(uuid).min(1).max(10).optional() }).strict(),
+  async answer({ date, until: last, recipeIds }, ctx: ActionContext): Promise<ReadAnswer> {
+    const coverage = await production.getPickupCoverage({ date, until: last, ...(recipeIds ? { recipeIds } : {}) });
+    const answer = coverageAnswer(coverage, (iso) => formatDate(iso, ctx.today));
+    const link = ritiriLink(coverage);
+    const lines = [`${answer.headline}.`, ...answer.lines, ...(link && coverage.verdict !== 'none' ? [`Gli stessi ritiri nell'app: ${link}`] : [])];
+    const offers: ReadAnswer['offers'] = [];
+    // Prima l'associazione che manca (solo quella): le altre righe restano calcolate.
+    const first = coverage.unlinked[0];
+    if (first?.itemId) {
+      for (const r of candidates(first.description, ctx.catalog)) {
+        offers.push({ label: `È ${r.name}`.slice(0, 20), actionId: 'bookings.assign_recipe', payload: { orderId: first.orderId, itemId: first.itemId, recipeId: r.id, until: last } });
+      }
+    }
+    if (answer.offer) {
+      const payload: CheckPayload = {
+        planDate: answer.offer.planDate, existing: answer.offer.existing,
+        // In pezzi: l'anteprima dice «Per 80 brioche…», cioè ciò che esce dalle dosi del piano intero.
+        items: answer.offer.items.map((i) => ({ recipeId: i.recipeId, recipeName: i.recipeName, batchCount: i.batchCount, requestedPieces: i.batchCount * i.piecesPerBatch, piecesPerBatch: i.piecesPerBatch, line: i.line })),
+      };
+      offers.push({ label: answer.offer.label, actionId: PLAN_CHECK, payload });
+    }
+    return { lines, offers: offers.slice(0, 3) };
+  },
+};
+
+type AssignPayload = { orderId: string; itemId: string; recipeId: string; until: string | null };
+type AssignResolved = AssignPayload & { recipeName: string; description: string; customerName: string };
+
+export const assignRecipe: WriteAction<AssignPayload, AssignResolved> = {
+  id: 'bookings.assign_recipe', kind: 'write', domain: 'prenotazioni', roles: WRITERS,
+  // Ripetere il collegamento alla stessa ricetta non cambia nulla (servizio: 'same'): si riprende da solo.
+  idempotent: true,
+  effects: 'Collega a una ricetta della pasticceria UNA voce di prenotazione scritta a mano e ancora senza ricetta: da lì conta nei ritiri e nel piano. Quantità, cliente, orario e stato non cambiano.',
+  service: 'customers.assignItemRecipe',
+  schema: z.object({ orderId: uuid, itemId: uuid, recipeId: uuid, until }).strict(),
+  async preview(payload, ctx) {
+    const order = await customers.getCustomerOrder(payload.orderId);
+    const item = order.items.find((i) => i.id === payload.itemId);
+    if (!item) return blocked('Questa voce non c\'è più nella prenotazione: riscrivimi la domanda sui ritiri.');
+    const recipe = ctx.catalog.recipes.find((r) => r.id === payload.recipeId);
+    if (!recipe) return blocked('La ricetta non è fra quelle della tua pasticceria.');
+    if (item.recipeId === payload.recipeId) return { kind: 'done', message: `«${item.description}» è già collegata a ${recipe.name}.` };
+    if (item.recipeId) return blocked(`«${item.description}» è già collegata a ${item.recipeName ?? 'un\'altra ricetta'}: per cambiarla apri la prenotazione dal sito.`);
+    return {
+      kind: 'ready', title: `Prenotazione di ${order.customerName}`, confirmLabel: 'Collega',
+      lines: [
+        `Collego «${item.description}» (${formatQty(item.quantity)}, ritiro ${formatDate(order.pickupDate, ctx.today)}${order.pickupTime ? ` alle ${order.pickupTime.slice(0, 5)}` : ''}) alla ricetta ${recipe.name}.`,
+        'Quantità, cliente, orario e stato restano come sono; da lì la voce conta nei ritiri e nel piano.',
+      ],
+      resolved: { ...payload, recipeName: recipe.name, description: item.description, customerName: order.customerName },
+      state: { recipeId: item.recipeId, quantity: item.quantity, status: order.status, pickupDate: order.pickupDate },
+    };
+  },
+  async apply(resolved) {
+    await customers.assignItemRecipe(resolved.itemId, resolved.recipeId);
+    const order = await customers.getCustomerOrder(resolved.orderId);
+    if (order.items.find((i) => i.id === resolved.itemId)?.recipeId !== resolved.recipeId) {
+      throw new BusinessRuleError('La voce non risulta collegata: controlla la prenotazione dal sito.');
+    }
+    // Il resto del lavoro non si rifà: i ritiri ricalcolati con la voce collegata arrivano subito dopo,
+    // con i loro pulsanti («Simula 1 dose in più»), senza riscrivere la domanda.
+    return {
+      lines: [`Collegata: «${resolved.description}» di ${resolved.customerName} ora conta come ${resolved.recipeName}. Quantità, cliente, orario e stato restano come sono.`],
+      next: { actionId: 'bookings.coverage', payload: { date: order.pickupDate, until: resolved.until } },
+    };
   },
 };

@@ -75,6 +75,12 @@ export type PreviewResult<R> =
 export interface Receipt {
   /** Esito verificato, già in forma di messaggio. */
   lines: string[];
+  /**
+   * Facoltativo: una CONSULTAZIONE del registro da mostrare subito dopo la ricevuta, con i suoi pulsanti
+   * (dopo «Collega» i ritiri ricalcolati con «Simula 1 dose in più»): il resto del lavoro non si riscrive.
+   * Solo letture; non si ripete quando la ricevuta si rimostra («Già fatto»).
+   */
+  next?: { actionId: string; payload: Record<string, unknown> };
 }
 
 export type ChannelRole = 'owner' | 'baker' | 'viewer';
@@ -100,9 +106,19 @@ interface ActionBase<P> {
   schema: z.ZodType<P>;
 }
 
+/**
+ * Una consultazione che propone il passo successivo («Simula 1 dose in più»): la risposta resta una lettura,
+ * i pulsanti portano ad ALTRE azioni del registro (`actionId` obbligatorio), ognuna con la sua anteprima e la
+ * sua conferma. Nessuna scrittura parte dalla consultazione stessa.
+ */
+export interface ReadAnswer {
+  lines: string[];
+  offers: (ChooseOption & { actionId: string })[];
+}
+
 export interface ReadAction<P> extends ActionBase<P> {
   kind: 'read';
-  answer(payload: P, ctx: ActionContext): Promise<string[]>;
+  answer(payload: P, ctx: ActionContext): Promise<string[] | ReadAnswer>;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

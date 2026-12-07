@@ -1,14 +1,21 @@
 // =============================================================================
-// app/(main)/inventory/ritiri/page.tsx — «Quante torte per sabato?» (V3, PB-06).
+// app/(main)/inventory/ritiri/page.tsx — «Quante torte per sabato?» (V3, PB-06) e «Ho coperto i ritiri?».
 // Data ESPLICITA (selettore giorno + scorciatoie con la data scritta), quantità
 // per prodotto e stato delle prenotazioni cliente di quel giorno. Fonte:
 // `customer_orders` + `customer_order_items` (RLS per org). Niente LLM.
+// Copertura dal piano: la stessa ripartizione della chat (production.getPickupCoverage, pickup-coverage.ts),
+// per fascia, con pianificato / prodotto / destinato / pronto / ritirato distinti; `?fino=HH:MM` limita alle
+// fasce fino a quell'ora (la mattina = fino alle 12). «Simula N dosi in più» apre la simulazione del piano.
 // =============================================================================
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ZodError } from 'zod';
 import { getPickupSummary } from '@/modules/customers/service';
+import { getPickupCoverage } from '@/modules/production/service';
+import { MORNING_UNTIL, coverageAnswer, hourLabel, type CoverageSlot, type PickupCoverage } from '@/modules/production/pickup-coverage';
+import { formatDate } from '@/modules/whatsapp/language';
+import { ButtonLink } from '@/components/ui/Button';
 import { PICKUP_STATUS_ORDER, addDays, longDateLabel, nextWeekday } from '@/modules/customers/pickup-summary';
 import { CUSTOMER_ORDER_STATUS_LABELS } from '@/modules/customers/types';
 import { romeToday } from '@/modules/inventory/answer';
@@ -31,20 +38,44 @@ const STATUS_TONE: Partial<Record<CustomerOrderStatus, string>> = {
   delivered: 'text-ink-muted',
 };
 
-export default async function PickupsPage(props: { searchParams: Promise<{ data?: string }> }) {
-  const { data } = await props.searchParams;
+const UNTIL = /^([01]\d|2[0-3]):[0-5]\d$/u;
+
+function slotTone(s: CoverageSlot): string {
+  if (s.missing === null) return 'text-ink-muted';
+  return s.missing > 0 ? 'text-warning-strong' : 'text-success-strong';
+}
+
+function slotOutcome(s: CoverageSlot): string {
+  if (s.missing === null) return 'non so';
+  if (s.customers.every((c) => c.status === 'delivered')) return 'ritirato';
+  return s.missing > 0 ? `ne mancano ${formatQuantity(s.missing)}${s.customers.length > 1 ? ` su ${formatQuantity(s.booked)}` : ''}` : 'coperto';
+}
+
+export default async function PickupsPage(props: { searchParams: Promise<{ data?: string; fino?: string }> }) {
+  const { data, fino } = await props.searchParams;
+  const until = fino && UNTIL.test(fino) ? fino : null;
   const today = romeToday(new Date());
   const saturday = nextWeekday(today, 6);
   const date = data ?? saturday;
 
   let invalid = false;
   let res: Awaited<ReturnType<typeof getPickupSummary>> | null = null;
+  let coverage: PickupCoverage | null = null;
+  let coverageUnreadable = false;
   try {
     res = await getPickupSummary(date);
   } catch (e) {
     if (e instanceof ZodError) invalid = true;
     else throw e;
   }
+  if (res) {
+    // Una lettura non riuscita del piano non è «tutto coperto»: lo si dice.
+    coverage = await getPickupCoverage({ date, until }).catch(() => { coverageUnreadable = true; return null; });
+  }
+  const answer = coverage ? coverageAnswer(coverage, (iso) => formatDate(iso, today)) : null;
+  const simulateHref = answer?.offer
+    ? `/production/simula?data=${answer.offer.planDate}&r=${answer.offer.items.map((i) => `${i.recipeId}.${i.batchCount * i.piecesPerBatch}p`).join(',')}${answer.offer.existing ? `&m=${answer.offer.existing}` : ''}`
+    : null;
 
   const shortcuts = [
     { label: 'Oggi', date: today },
@@ -116,6 +147,61 @@ export default async function PickupsPage(props: { searchParams: Promise<{ data?
               <p className="mt-1 text-xs text-ink-muted">
                 {res.summary.cancelledOrders} annullat{res.summary.cancelledOrders === 1 ? 'a' : 'e'}, non contat{res.summary.cancelledOrders === 1 ? 'a' : 'e'}.
               </p>
+            )}
+          </section>
+
+          <section aria-labelledby="copertura" className="space-y-3 rounded-xl border border-border bg-surface-2 p-5" data-testid="pickups-coverage">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="copertura" className="text-base font-semibold text-ink">Copertura dal piano</h2>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Fasce di ritiro">
+                {[{ label: `Mattina, fino alle ${hourLabel(MORNING_UNTIL)}`, value: MORNING_UNTIL }, { label: 'Tutto il giorno', value: null }].map((o) => (
+                  <Link
+                    key={o.label}
+                    href={`/inventory/ritiri?data=${date}${o.value ? `&fino=${o.value}` : ''}`}
+                    aria-current={o.value === until ? 'true' : undefined}
+                    className={cn(
+                      'inline-flex h-11 items-center rounded-xl border px-3 text-sm font-semibold',
+                      o.value === until ? 'border-primary-soft bg-primary-light text-primary' : 'border-border bg-surface-2 text-ink',
+                    )}
+                  >
+                    {o.label}
+                  </Link>
+                ))}
+              </div>
+            </div>
+            {coverageUnreadable && <p role="status" className="text-sm text-warning-strong">Non riesco a leggere il piano del giorno: non so dire se i ritiri sono coperti.</p>}
+            {coverage && answer && (
+              <>
+                <p className="text-lg font-bold text-ink" data-testid="pickups-coverage-headline">{answer.headline}.</p>
+                {coverage.products.filter((p) => p.slots.some((x) => x.inWindow)).map((p) => (
+                  <div key={p.recipeId} className="space-y-2" data-testid={`pickups-coverage-${p.recipeId}`}>
+                    <p className="text-sm text-ink" data-testid="pickups-coverage-product">
+                      {answer.lines.find((l) => l.startsWith(`${p.recipeName}:`))}
+                    </p>
+                    <ul className="divide-y divide-divider overflow-hidden rounded-xl border border-border">
+                      {p.slots.filter((x) => x.inWindow).map((x) => (
+                        <li key={x.time ?? 'senza'} className="flex items-start justify-between gap-3 px-3 py-2">
+                          <span className="shrink-0 font-mono text-sm tnum">{x.time ?? 'Senza orario'}</span>
+                          <span className="min-w-0 flex-1 text-sm text-ink">
+                            {x.customers.map((c) => `${c.name} ${formatQuantity(c.quantity)}${c.status === 'pending' ? ' (da confermare)' : c.status === 'ready' ? ' (pronta)' : c.status === 'delivered' ? ' (ritirata)' : ''}`).join(' · ')}
+                          </span>
+                          <span className={cn('shrink-0 text-sm font-semibold', slotTone(x))}>{slotOutcome(x)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-xs text-ink-muted" data-testid="pickups-coverage-states">
+                      {answer.lines.find((l) => /^Pianificat[ei] /u.test(l) && l.includes(`ai ritiri ${formatQuantity(p.destined)}`))}
+                    </p>
+                  </div>
+                ))}
+                {answer.lines.filter((l) => /^(?:Dopo le|Senza orario|Non contat)/u.test(l)).map((l) => (
+                  <p key={l} className="text-sm text-ink-muted">{l}</p>
+                ))}
+                {simulateHref && answer.offer && (
+                  <ButtonLink href={simulateHref} data-testid="pickups-simulate">{answer.offer.label}</ButtonLink>
+                )}
+                <p className="text-xs text-ink-muted">Un piano salvato non rende pronte le prenotazioni: pronte e ritirate si segnano al banco. I ritiri parziali non si registrano.</p>
+              </>
             )}
           </section>
 

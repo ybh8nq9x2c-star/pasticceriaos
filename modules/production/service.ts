@@ -16,11 +16,13 @@ import { unitConversionFactor } from '@/lib/units';
 import * as repo from './repository';
 import { aggregateLiveRequirements, QUANTITY_EPS, sumRequirements, type RecipeBomForReq, type LiveRequirement } from './requirements';
 import type { SimIncoming, SimWorld } from './simulation';
+import { getPickupSummary } from '@/modules/customers/service';
+import { pickupCoverage, type CoverageOrder, type PickupCoverage } from './pickup-coverage';
 import { computeApplyCandidates } from './template';
 import { computePlanPreflight, romeToday, type PreflightResult } from './preflight';
 import { recipeCoverage, sharedStock, type RecipeCoverage, type SharedStock } from './coverage';
 import { quickProduceSummary } from './completion-report';
-import { completePlanOptionsSchema, createPlanSchema, quickProduceSchema, recipeCoverageSchema, simulationWorldSchema, updatePlanSchema, saveWeekTemplateSchema } from './schemas';
+import { completePlanOptionsSchema, createPlanSchema, pickupCoverageSchema, quickProduceSchema, recipeCoverageSchema, simulationWorldSchema, updatePlanSchema, saveWeekTemplateSchema } from './schemas';
 import type { PlanCompletionReport, ProductionPlan, ProductionPlanListItem, WeekTemplateDay, ApplyTemplateResult } from './types';
 import type { CreatePlanInput, QuickProduceInput, UpdatePlanInput } from './schemas';
 
@@ -305,9 +307,18 @@ export async function loadSimulationWorld(raw: unknown): Promise<{ world: SimWor
   const units = new Map<string, UnitOfMeasure>();
   for (const r of dayRecipes) for (const i of r.ingredients) if (i.product) units.set(i.product.id, i.product.unit);
 
-  const [stock, openLines, lots] = await Promise.all([
+  const [stock, openLines, lots, bookings, produced] = await Promise.all([
     repo.getRegisteredStock(orgId, [...units.keys()]), listOpenOrderLines(), repo.getExpiredLots(orgId, [...units.keys()], planDate),
+    getPickupSummary(planDate), plan ? repo.getPlanOutputs(orgId, plan.id) : Promise.resolve({} as Record<string, number>),
   ]);
+  // Ritiri del giorno sulle ricette simulate (e le voci senza ricetta): l'anteprima dice se le dosi li coprono e
+  // quanti pezzi restano per il banco. Entrano nell'impronta: un ritiro annullato dopo l'anteprima la rende vecchia.
+  const pickupOrders: CoverageOrder[] = bookings.orders
+    .filter((o) => o.items.some((i) => !i.recipeId || dayIds.has(i.recipeId)))
+    .map((o) => ({
+      id: o.id, customerName: o.customerName, pickupTime: o.pickupTime, status: o.status,
+      items: o.items.filter((i) => !i.recipeId || dayIds.has(i.recipeId)).map((i) => ({ id: i.id, recipeId: i.recipeId, description: i.description, quantity: Number(i.quantity) })),
+    }));
   const incoming: SimIncoming[] = [];
   const unconfirmedIncoming: SimWorld['unconfirmedIncoming'] = [];
   for (const line of openLines) {
@@ -349,11 +360,31 @@ export async function loadSimulationWorld(raw: unknown): Promise<{ world: SimWor
     unconfirmedIncoming,
     committed,
     ...(Object.keys(expired).length > 0 ? { expired } : {}),
+    ...(pickupOrders.length > 0
+      ? { pickups: { orders: pickupOrders, produced, posted: Object.fromEntries((plan?.items ?? []).map((i) => [i.recipeId, i.postedBatchCount])) } }
+      : {}),
     plan: plan
       ? { id: plan.id, status: plan.status, updatedAt: plan.updatedAt, items: plan.items.map((i) => ({ recipeId: i.recipeId, batchCount: i.batchCount, notes: i.notes })) }
       : null,
   };
   return { world, fingerprint: createHash('sha256').update(JSON.stringify(world)).digest('hex') };
+}
+
+/**
+ * «Ho coperto tutti i ritiri di domani mattina?»: prenotazioni del giorno (tutti gli stati), piano del giorno e
+ * pezzi già caricati a banco dal piano, ripartiti per fascia da UNA funzione pura (pickup-coverage.ts), la stessa
+ * dell'anteprima della simulazione. Solo letture con la sessione (RLS per organizzazione).
+ */
+export async function getPickupCoverage(raw: unknown): Promise<PickupCoverage> {
+  const orgId = await requireOrgId();
+  const { date, until, recipeIds } = pickupCoverageSchema.parse(raw);
+  const [{ orders }, plan] = await Promise.all([getPickupSummary(date), repo.getPlanByDate(orgId, date)]);
+  const ids = [...new Set(orders.flatMap((o) => o.items.map((i) => i.recipeId)).filter((id): id is string => !!id))];
+  const [recipes, produced] = await Promise.all([repo.getRecipeYields(orgId, ids), plan ? repo.getPlanOutputs(orgId, plan.id) : Promise.resolve({} as Record<string, number>)]);
+  return pickupCoverage({
+    date, until, orders, recipes, produced, recipeIds: recipeIds ?? null,
+    plan: plan ? { id: plan.id, status: plan.status, items: plan.items.map((i) => ({ recipeId: i.recipeId, batches: i.batchCount, postedBatches: i.postedBatchCount })) } : null,
+  });
 }
 
 /** Il piano già creato con questa chiave di richiesta, se c'è: un secondo salvataggio la riconosce. */

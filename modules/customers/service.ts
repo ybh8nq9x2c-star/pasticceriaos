@@ -82,6 +82,20 @@ export async function createCustomerOrder(raw: unknown): Promise<{ id: string; r
   return repo.insertOrder(orgId, user.id, input);
 }
 
+/**
+ * «È Brioche»: una voce di prenotazione scritta a mano diventa la ricetta indicata, e da lì conta nei ritiri e
+ * nel piano. Solo chi può scrivere; solo una voce ancora senza ricetta; ricetta della stessa organizzazione.
+ */
+export async function assignItemRecipe(rawItemId: unknown, rawRecipeId: unknown): Promise<void> {
+  const session = await requireSession();
+  if (session.role === 'viewer') throw new AuthError('Il tuo ruolo è in sola lettura: la prenotazione non cambia.');
+  const itemId = z.string().uuid().parse(rawItemId);
+  const recipeId = z.string().uuid().parse(rawRecipeId);
+  // Ripetere con gli stessi valori non cambia nulla e non è un errore ('same'): il canale può riprendere.
+  const outcome = await repo.setItemRecipe(session.organizationId, itemId, recipeId);
+  if (outcome === 'other') throw new BusinessRuleError('Questa voce è già collegata a un\'altra ricetta: per cambiarla apri la prenotazione dal sito.');
+}
+
 export async function changeCustomerOrderStatus(id: string, raw: unknown): Promise<void> {
   await requireOrgId();
   const { status } = changeCustomerOrderStatusSchema.parse(raw);

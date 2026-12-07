@@ -530,6 +530,33 @@ export async function getSimulationRecipes(orgId: string, recipeIds: readonly st
   }));
 }
 
+/** Nome e pezzi per dose (resa in pezzi) delle ricette prenotate: per la copertura dei ritiri. */
+export async function getRecipeYields(orgId: string, recipeIds: readonly string[]): Promise<{ id: string; name: string; piecesPerBatch: number | null }[]> {
+  if (recipeIds.length === 0) return [];
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('recipes').select('id, name, yield_quantity, yield_unit').eq('organization_id', orgId).in('id', [...recipeIds]);
+  if (error) throw mapSupabaseError(error);
+  return ((data ?? []) as unknown as { id: string; name: string; yield_quantity: number | null; yield_unit: string | null }[])
+    .map((r) => ({ id: r.id, name: r.name, piecesPerBatch: piecesPerBatchOf(r.yield_quantity, r.yield_unit) }));
+}
+
+/**
+ * Pezzi caricati a banco DAL piano, per ricetta: i movimenti `production_output` che la conferma o la produzione
+ * rapida scrivono con riferimento al piano (l'ottenuto dichiarato, altrimenti dosi × resa). È il «prodotto».
+ */
+export async function getPlanOutputs(orgId: string, planId: string): Promise<Record<string, number>> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('finished_goods_movements').select('recipe_id, quantity_delta')
+    .eq('organization_id', orgId).eq('movement_type', 'production_output')
+    .eq('reference_type', 'production_plan').eq('reference_id', planId).limit(1000);
+  if (error) throw mapSupabaseError(error);
+  const out: Record<string, number> = {};
+  for (const r of (data ?? []) as { recipe_id: string; quantity_delta: number }[]) out[r.recipe_id] = (out[r.recipe_id] ?? 0) + Number(r.quantity_delta);
+  return out;
+}
+
 /** Saldi REGISTRATI degli ingredienti chiesti: assente = nessun movimento (sconosciuto, non zero). */
 export async function getRegisteredStock(orgId: string, ingredientIds: readonly string[]): Promise<Record<string, number>> {
   const out: Record<string, number> = {};

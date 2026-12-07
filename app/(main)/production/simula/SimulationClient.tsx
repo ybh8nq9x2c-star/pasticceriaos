@@ -22,6 +22,7 @@ import {
   REGISTERED_NOTE, amountText, answerOf, committedBeforeText, doseOutputText, fitText, incomingText, limitsText, pieceName, resolveLines,
   simulate, yieldQuestion, type ExistingMode, type SimLine, type SimRequest, type SimWorld,
 } from '@/modules/production/simulation';
+import { simulationPickupLines, simulationPickups } from '@/modules/production/pickup-coverage';
 import type { CheckPayload } from '@/modules/whatsapp/handlers/simulation';
 import type { LinkedSimulation } from '@/modules/whatsapp/site-simulation';
 import { reviseSimulationAction, saveSimulationAction } from '@/modules/whatsapp/site-simulation-actions';
@@ -134,6 +135,9 @@ export function SimulationClient(props: Props) {
   const planLabel = /^domani,/u.test(day) ? 'Apri il piano di domani' : /^oggi,/u.test(day) ? 'Apri il piano di oggi' : 'Apri il piano';
   const shortNeed = result?.needs.find((n) => n.status === 'short') ?? null;
   const answer = result ? answerOf(result, dayLabel) : null;
+  // I ritiri di quel giorno con queste dosi: la stessa riga dell'anteprima in chat.
+  const pickups = result ? simulationPickups(world, result) : null;
+  const pickupLines = pickups ? simulationPickupLines(pickups, dayLabel) : [];
 
   async function revise(next: SimLineState[], mode: ExistingMode | null): Promise<void> {
     if (!linked || revision.current === null) return;
@@ -304,6 +308,7 @@ export function SimulationClient(props: Props) {
                 <p className="text-lg font-semibold leading-snug text-ink">{answer.headline}.</p>
                 {/* Ciò che cambia la decisione, con le quantità: piani di prima, piani dopo scoperti, lotti scaduti, parte nota. */}
                 {answer.first.map((t) => <p key={t} className="text-sm text-ink" data-testid="sim-first">{t}</p>)}
+                {pickupLines.map((t) => <p key={t} className="text-sm text-ink" data-testid="sim-pickups">{t}</p>)}
                 {answer.complete.length > 0 && (
                   <div className="flex flex-wrap gap-2">
                     {answer.complete.map((r) => (
