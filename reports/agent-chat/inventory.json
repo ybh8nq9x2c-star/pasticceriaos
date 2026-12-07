@@ -392,6 +392,24 @@
    "note": "Aggiunto il 2026-12-07 (turno, punto 4D): come P22, con «pezzi» e «previsti»."
   },
   {
+   "id": "P24",
+   "area": "Produzione",
+   "said": "Riesco a consegnare le brioche di domani per le 7:30?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:production.oven_check"
+   ],
+   "before": [
+    "help"
+   ],
+   "note": "Aggiunto il 2026-12-07 (turno, punto 5): prima «Non ho capito». Ora il forno a ritroso dal ritiro (infornate, orario limite, occupazioni, prima alternativa) con gli ingredienti su una riga a parte; un tempo mancante si chiede e vale solo per la simulazione. Non prenota il forno."
+  },
+  {
    "id": "R01",
    "area": "Ricette e anagrafiche",
    "said": "cosa c'è nella crostata?",

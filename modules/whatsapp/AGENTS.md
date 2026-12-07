@@ -514,6 +514,37 @@ chat, pagina Ritiri per giorno e simulazione del piano. Regole:
   arrivano i ritiri ricalcolati con i loro pulsanti, senza riscrivere la domanda; il «Già fatto» non lo ripete.
 - **Pulsanti a 20 caratteri**: «Simula 1 dose in più», «Simula 2 dosi in più», oltre 9 «Simula +N dosi».
 
+## Forno per le 7:30 (7 dicembre 2026, migration 099, `proto/cosa-produrre-domani`)
+
+«Riesco a consegnare le brioche di domani per le 7:30?» → `production.oven_check` (consultazione, `handlers/oven.ts`).
+Una ricetta e un forno alla volta; il calcolo è puro in `modules/production/oven-schedule.ts` (istanti e `now`
+iniettato; Europe/Rome solo per leggere e scrivere gli orari, ora legale compresa).
+
+- **Riconoscimento** (`ovenAsk` in `interpret.ts`): «riesco / faccio in tempo / saranno pronte» + consegnare, pronte,
+  sfornare, infornare, cuocere, fare, produrre, preparare + un orario («per le / entro le / alle 7:30», «7.30»). Senza
+  orario resta la copertura degli ingredienti («Per domani riesco a fare 60 brioche?» → `plan_check`); con prenot-,
+  ordin-, fornitore, DDT, fattura, documento o ricevimento non è il forno. Più ricette → si chiede una alla volta.
+- **Dati espliciti del laboratorio** (099, scritti solo da `save_oven_profile`): `recipe_oven_profiles` (pezzi per
+  infornata, minuti di preparazione, riposo o lievitazione, cottura; NULL = non dichiarato, 0 = nessuno),
+  `production_resources` (il forno e le infornate che cuoce insieme), `resource_occupations` (occupazioni già
+  pianificate, in istanti). Pezzi: detti (in pezzi o in dosi), altrimenti il piano del giorno, e la risposta dice la
+  fonte. Giorno: detto, altrimenti oggi se l'ora non è passata, altrimenti domani.
+- **Conto a ritroso dal ritiro**: infornate = ⌈pezzi / pezzi per infornata⌉, giri = ⌈infornate / capacità⌉, piazzati
+  dall'ultimo all'indietro saltando le occupazioni; preparazione e riposo una volta per tutte le infornate. Orario
+  limite = inizio della preparazione; se è già passato, «no» con la prima alternativa calcolabile (iniziando adesso,
+  in avanti con le stesse occupazioni). Il giorno prima del ritiro è detto.
+- **Risposta**: ingredienti (la simulazione del giorno di `plan_check`, su una riga a sé) e orario su righe distinte,
+  poi infornate e giri, il conto a ritroso, le occupazioni sovrapposte con l'anticipo, il limite dei semilavorati e
+  «È una simulazione: non prenoto il forno e non prometto la consegna al cliente.» Nessuna scrittura.
+- **Un dato mancante si chiede da una consultazione** (`ReadAnswer.ask` → `askFrame` → domanda `oven_value` →
+  `answerPending` → la stessa consultazione con `given`) e «vale solo per questa simulazione». Durate in parole
+  (`minutesOf`: «90», «1h30», «un'ora e mezza», «mezz'ora», «2 ore», «0 / nessuna»). Con un dato detto arriva il
+  pulsante «Salva per il futuro» → `production.oven_profile_save`: anteprima con «finora: …», conferma, profilo
+  ricontrollato (riepilogo superato se cambia), owner e baker, idempotente. Il viewer non vede il pulsante.
+- Prove: `27-forno-per-le-730.itest.ts` (Telegram), `__tests__/oven-interpret.test.ts`,
+  `production/__tests__/oven-schedule.test.ts` (quattro fusi), `supabase/tests/oven_schedule.test.sql`; misure P5 in
+  `e2e/measure/turno-paths.spec.ts`.
+
 ## Consultazioni trasversali, rimandi al sito e rifiuti (6 dicembre 2026)
 
 L'inventario `reports/agent-chat/inventory.json` mette a confronto la chat con le funzioni che ogni ruolo usa
@@ -755,4 +786,9 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
   sito, sulla riga); nel confronto con l'ordine non si cerca un ingrediente per nome né si creano prodotti;
   l'eccedenza oltre il residuo di un ordine si registra dal sito; il file originale si allega solo dalla chat
   (una conferma dal sito dichiara l'allegato non collegato); un DDT senza numero si riconosce solo dallo stesso file.
+- **Forno (099)**: nessuna interfaccia per i dati del laboratorio né per le occupazioni (il profilo si salva dalla
+  chat, le occupazioni esistono solo se inserite da SQL); un forno e una ricetta alla volta; preparazione e riposo
+  contati una volta per tutte le infornate (nessuno sfalsamento per giro); personale e altre risorse non verificati.
+  Semilavorati: il gestionale non ha sottoricette né uno stato di fase (impasto fatto, in lievitazione), quindi non
+  può provare che un semilavorato sia pronto: la preparazione si conta intera e la risposta lo dice.
 - Nessuna prova contro Meta e OpenCode reali: vedi «Cosa manca per andare in produzione» nell'ADR.

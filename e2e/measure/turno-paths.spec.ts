@@ -21,7 +21,7 @@ import { login } from '../helpers/flows';
 import { domaniAvailable, tomorrowPlans } from '../helpers/domani-fixtures';
 import { db } from '../helpers/home-fixtures';
 import { buttonsOf, confirmOf, TelegramSim, telegramSimAvailable, textOf, type Sent } from '../helpers/telegram-sim';
-import { BY_NINE, bookingStatuses, briocheOutputsToday, counterPieces, ddtCase, ddtFacts, todayBriochePosted, turnoWorld, type TurnoWorld } from '../helpers/turno-fixtures';
+import { BY_NINE, OVEN_LAB, bookingStatuses, briocheOutputsToday, counterPieces, ddtCase, ddtFacts, ovenFacts, todayBriochePosted, turnoWorld, type TurnoWorld } from '../helpers/turno-fixtures';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 test.skip(!domaniAvailable || !telegramSimAvailable, 'misure solo sullo stack locale (scripts/e2e/local.sh measure)');
@@ -110,6 +110,13 @@ const planIs = (w: TurnoWorld, expected: Record<string, number>) => {
     && Object.entries(expected).every(([recipe, batches]) => plans.some((p) => p.recipe === recipe && p.batches === batches));
 };
 const button = (messages: Sent[], label: string | RegExp) => buttonsOf(messages).find((b) => (typeof label === 'string' ? b.text === label : label.test(b.text)));
+/** «7:30», ora di Roma (come le risposte del forno). */
+const romeClockOf = (d: Date) => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(d).map((x) => [x.type, x.value]));
+  return `${Number(parts.hour)}:${parts.minute}`;
+};
+const clockMinutes = (clock: string) => { const [h, m] = clock.split(':').map(Number); return h * 60 + m; };
 
 // ── PRIMA: il prodotto di 7e26e27 ─────────────────────────────────────────────
 
@@ -808,5 +815,83 @@ test.describe('dopo · punto 4', () => {
     if (!unchanged) p.quantityErrors.push('la sfornata ha cambiato lo stato delle prenotazioni');
     p.finish(p.quantityErrors.length ? 'errore' : pickups && todayBriochePosted(w)?.posted === 3 ? 'giusto' : 'non completato',
       `ritiri nel riepilogo: ${pickups ? 'sì' : 'no'}; prenotazioni invariate: ${unchanged ? 'sì' : 'no'}`);
+  });
+});
+
+// ── DOPO, punto 5: il forno per le 7:30 ─────────────────────────────────────────────────────────────
+// Stessa domanda del «prima»; la simulazione non prenota il forno e non promette nulla al cliente.
+
+test.describe('dopo · punto 5', () => {
+  test.skip(MODE !== 'after', 'solo misura «dopo»');
+
+  test('P5 «Riesco a consegnare per le 7:30?»: infornate, avvio, forno già occupato, ingredienti a parte', async ({ request }, info) => {
+    const w = turnoWorld({ oven: OVEN_LAB });
+    const statuses = bookingStatuses(w);
+    const oven = ovenFacts(w);
+    const p = new Path('P5-forno', sim, info.project.name);
+    const reply = await p.say(request, 'Riesco a consegnare le brioche di domani per le 7:30?', { typed: 3, retyped: 0 });
+    const said = textOf(reply);
+    p.notes.push(`Risposta: ${said.replace(/\n/g, ' · ').slice(0, 1200)}`);
+    const source = /^Brioche per le 7:30 di domani, [^:]+: 60 pezzi, dal piano di domani, [^(]+\(3 dosi\)\./u.test(said);
+    const ingredients = /\nIngredienti: per 60 brioche gli ingredienti bastano/u.test(said);
+    const time = /\nOrario: sì, se inizi la preparazione entro le 3:09 di domani/u.test(said);
+    const loads = /• 3 infornate da 20 pezzi; il forno ne cuoce 2 insieme: 2 giri di forno da 18 min, 5:54–6:12 e 6:12–6:30\./u.test(said);
+    const overlap = /• Forno già occupato dalle 6:30 alle 7:15 \(Pane \(prova\)\)\./u.test(said) && /l'avvio anticipa di 1 h\./u.test(said);
+    const limits = /Semilavorati: il gestionale non registra se sono già pronti/u.test(said) && /non prenoto il forno e non prometto la consegna al cliente/u.test(said);
+    const after = ovenFacts(w);
+    const unchanged = JSON.stringify(bookingStatuses(w)) === JSON.stringify(statuses) && after.occupations === oven.occupations && after.ovens === oven.ovens && planIs(w, { Brioche: 3 });
+    if (!loads) p.quantityErrors.push('infornate o giri di forno diversi da 3 infornate in 2 giri (5:54–6:30)');
+    p.finish(source && ingredients && time && loads && overlap && limits && unchanged ? 'giusto' : (p.quantityErrors.length ? 'errore' : 'non completato'),
+      `avvio entro le 3:09 di domani (4:09 senza l'occupazione delle 6:30–7:15); 3 infornate in 2 giri; ingredienti e orario su righe distinte: ${ingredients && time ? 'sì' : 'no'}; occupazioni ${oven.occupations} → ${after.occupations}; prenotazioni e piano invariati: ${unchanged ? 'sì' : 'no'}`);
+  });
+
+  test('P5-dato-mancante: il riposo non è dichiarato → una domanda, il conto solo per la simulazione, salvarlo è un gesto a parte', async ({ request }, info) => {
+    const w = turnoWorld({ oven: { ...OVEN_LAB, brioche: { ...OVEN_LAB.brioche, rest: null }, occupations: [] } });
+    const p = new Path('P5-forno-dato-mancante', sim, info.project.name);
+    let reply = await p.say(request, 'Riesco a consegnare le brioche di domani per le 7:30?', { typed: 3, retyped: 0 });
+    const question = textOf(reply);
+    p.notes.push(`Domanda: ${question.replace(/\n/g, ' · ').slice(0, 400)}`);
+    const asked = /Per rispondere mi manca un dato: riposo o lievitazione\./u.test(question) && /Vale solo per questa simulazione/u.test(question);
+    if (asked) p.clarifications++;
+    reply = await p.say(request, '2 ore', { typed: 1, retyped: 0 });
+    const said = textOf(reply);
+    p.notes.push(`Risposta: ${said.replace(/\n/g, ' · ').slice(0, 900)}`);
+    const time = /\nOrario: sì, se inizi la preparazione entro le 4:09 di domani/u.test(said);
+    const onlyNow = /• Detto ora, solo per questa simulazione: riposo o lievitazione 2 h\./u.test(said);
+    const notSaved = ovenFacts(w).briocheRest === null;
+    reply = await p.press(request, button(reply, 'Salva per il futuro'));
+    const preview = textOf(reply);
+    p.notes.push(`Anteprima: ${preview.replace(/\n/g, ' · ').slice(0, 400)}`);
+    const previewOk = /Salvo per Brioche, per i prossimi lavori/u.test(preview) && /riposo o lievitazione 2 h \(finora: non dichiarato\)/u.test(preview);
+    const stillNotSaved = ovenFacts(w).briocheRest === null;
+    reply = await p.press(request, confirmOf(reply));
+    const receipt = textOf(reply);
+    p.notes.push(`Ricevuta: ${receipt.replace(/\n/g, ' · ').slice(0, 300)}`);
+    const rest = ovenFacts(w).briocheRest;
+    const saved = rest === 120 && /Salvato per Brioche: riposo o lievitazione 2 h\./u.test(receipt);
+    if (rest !== null && rest !== 120) p.quantityErrors.push(`riposo salvato ${rest} min invece di 120`);
+    p.finish(asked && time && onlyNow && notSaved && previewOk && stillNotSaved && saved ? 'giusto' : (p.quantityErrors.length ? 'errore' : 'non completato'),
+      `domanda sul riposo: ${asked ? 'sì' : 'no'}; avvio entro le 4:09 col dato detto ora: ${time ? 'sì' : 'no'}; profilo invariato prima della conferma: ${notSaved && stillNotSaved ? 'sì' : 'no'}; dopo la conferma riposo ${rest ?? 'non dichiarato'} min`);
+  });
+
+  test('P5-orario-superato: troppo tardi per l\'orario chiesto → «no», quando doveva iniziare e la prima alternativa; decide la persona', async ({ request }, info) => {
+    const w = turnoWorld({ oven: { ...OVEN_LAB, occupations: [] } });
+    const statuses = bookingStatuses(w);
+    // Un ritiro fra due ore (minuti tondi): preparazione 45 min + riposo 2 h + cottura 18 min non ci stanno.
+    const target = new Date(Math.ceil(Date.now() / 300_000) * 300_000 + 120 * 60_000);
+    const clock = romeClockOf(target);
+    const p = new Path('P5-forno-orario-superato', sim, info.project.name);
+    const reply = await p.say(request, `Riesco a consegnare 30 brioche per le ${clock}?`, { typed: 3, retyped: 0 });
+    const said = textOf(reply);
+    p.notes.push(`Risposta: ${said.replace(/\n/g, ' · ').slice(0, 900)}`);
+    const no = said.includes(`Orario: no. Per le ${clock} la preparazione doveva iniziare entro le ${romeClockOf(new Date(target.getTime() - 183 * 60_000))}`);
+    const ready = /Prima alternativa calcolabile: iniziando adesso, l'ultima infornata esce alle (\d{1,2}:\d{2})/u.exec(said)?.[1] ?? null;
+    // Adesso + 3 h 03 (una sola infornata di 20 + una di 10, insieme): fra 58 e 64 minuti dopo l'orario chiesto.
+    const late = ready === null ? null : (clockMinutes(ready) - clockMinutes(clock) + 1440) % 1440;
+    const alternative = late !== null && late >= 55 && late <= 66;
+    const unchanged = JSON.stringify(bookingStatuses(w)) === JSON.stringify(statuses) && ovenFacts(w).occupations === 0;
+    p.notes.push('Decisione della persona: avvisare il cliente o spostare il ritiro. La simulazione non promette nulla, non prenota il forno e non tocca le prenotazioni.');
+    p.finish(no && alternative && unchanged ? 'decisione umana' : 'non completato',
+      `per le ${clock}: «no» con l'avvio mancato: ${no ? 'sì' : 'no'}; alternativa alle ${ready ?? '—'} (${late ?? '?'} min dopo); prenotazioni invariate e nessuna occupazione creata: ${unchanged ? 'sì' : 'no'}`);
   });
 });

@@ -107,3 +107,5 @@
 !exclude 097_reporting_overview_down.sql   # rollback 097: mai in avanti (l'app ricade sulle letture complete a pagine)
 098_app_drafts_without_link.sql
 !exclude 098_app_drafts_without_link_down.sql   # rollback 098: mai in avanti (elimina le bozze nate nell'app; togliere prima il codice che le crea)
+099_oven_schedule.sql
+!exclude 099_oven_schedule_down.sql   # rollback 099: mai in avanti (elimina forno, profili e occupazioni; togliere prima il codice che li legge)

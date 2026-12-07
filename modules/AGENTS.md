@@ -56,7 +56,7 @@ types.ts     Tipi di dominio (camelCase) per la UI. Mappati dal repo (snake_case
 | `marketplace` | Connessioni cross-org, catalogo, ordini marketplace | RPC `receive_marketplace_order`, `keys.ts` |
 | `portal` | Portale fornitore esterno token-based | Nessuna sessione Supabase |
 | `documents` | Documenti commerciali (DDT/fatture) + matching | `matching.ts` semantica condivisa |
-| `production` | Piani di produzione | RPC `complete_production_plan` (scarica stock) |
+| `production` | Piani di produzione; simulazione del giorno; copertura dei ritiri; forno a ritroso dal ritiro (`oven-schedule.ts`, puro) | RPC `complete_production_plan` (scarica stock), `save_oven_profile` (099: dati del forno per ricetta) |
 | `customers` | Ordini cliente lato bakery | |
 | `reporting` | Food cost, analytics | Solo read; usa viste DB |
 

@@ -11,6 +11,7 @@ import type { CreatePlanInput, UpdatePlanInput, PlanItemInput, SaveWeekTemplateI
 import type { PreflightBomLine, PreflightItem, PreflightLot } from './preflight';
 import type { CoverageRecipe } from './coverage';
 import type { UnitOfMeasure } from '@/lib/database.types';
+import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 import { piecesPerBatchOf } from './simulation';
 
 // ---------------------------------------------------------------------------
@@ -631,4 +632,60 @@ export async function getPlanIdByRequestKey(orgId: string, requestKey: string): 
     .limit(1);
   if (error) throw mapSupabaseError(error);
   return data && data[0] ? { id: data[0].id as string, planDate: data[0].plan_date as string } : null;
+}
+
+// ── Forno per le 7:30 (punto 5, migration 099): dati espliciti del laboratorio, in sola lettura ──
+export interface OvenProfileRow {
+  resourceId: string | null;
+  piecesPerLoad: number | null;
+  prepMinutes: number | null;
+  restMinutes: number | null;
+  bakeMinutes: number | null;
+}
+export interface OvenRow { id: string; name: string; capacityLoads: number | null }
+export interface OccupationRow { id: string; start: string; end: string; label: string }
+
+export async function getOvenProfile(orgId: string, recipeId: string): Promise<OvenProfileRow | null> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase
+    .from('recipe_oven_profiles')
+    .select('resource_id, pieces_per_load, prep_minutes, rest_minutes, bake_minutes')
+    .eq('organization_id', orgId)
+    .eq('recipe_id', recipeId)
+    .maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return data ? {
+    resourceId: data.resource_id, piecesPerLoad: data.pieces_per_load, prepMinutes: data.prep_minutes,
+    restMinutes: data.rest_minutes, bakeMinutes: data.bake_minutes,
+  } : null;
+}
+
+/** I forni dell'organizzazione, dal primo registrato (la stessa regola di `save_oven_profile`). */
+export async function listOvens(orgId: string): Promise<OvenRow[]> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase
+    .from('production_resources')
+    .select('id, name, capacity_loads, created_at')
+    .eq('organization_id', orgId)
+    .eq('kind', 'oven')
+    .order('created_at', { ascending: true })
+    .order('id', { ascending: true });
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []).map((r) => ({ id: r.id, name: r.name, capacityLoads: r.capacity_loads }));
+}
+
+/** Occupazioni del forno che toccano [from, until). */
+export async function listOccupations(orgId: string, resourceId: string, from: string, until: string): Promise<OccupationRow[]> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase
+    .from('resource_occupations')
+    .select('id, starts_at, ends_at, label')
+    .eq('organization_id', orgId)
+    .eq('resource_id', resourceId)
+    .lt('starts_at', until)
+    .gt('ends_at', from)
+    .order('starts_at', { ascending: true })
+    .limit(200);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []).map((r) => ({ id: r.id, start: r.starts_at, end: r.ends_at, label: r.label }));
 }

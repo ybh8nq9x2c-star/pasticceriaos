@@ -132,3 +132,25 @@ export const simulationWorldSchema = z.object({
   planDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   recipeIds: z.array(z.string().uuid()).min(1).max(20),
 }).strict();
+
+// ── Forno per le 7:30 (punto 5, migration 099) ───────────────────────────────
+export const ovenWorldSchema = z.object({
+  recipeId: z.string().uuid(),
+  /** Occupazioni del forno da leggere: [from, until), istanti. */
+  from: z.string().datetime({ offset: true }),
+  until: z.string().datetime({ offset: true }),
+}).strict();
+
+/** Dati del forno di una ricetta da salvare per i lavori futuri: solo quelli presenti cambiano. */
+export const ovenValuesSchema = z.object({
+  piecesPerLoad: z.number().int().min(1).max(100_000),
+  prepMinutes: z.number().int().min(0).max(2880),
+  restMinutes: z.number().int().min(0).max(4320),
+  bakeMinutes: z.number().int().min(1).max(1440),
+  capacityLoads: z.number().int().min(1).max(50),
+}).partial().strict();
+export const saveOvenProfileSchema = z.object({
+  recipeId: z.string().uuid(),
+  values: ovenValuesSchema.refine((v) => Object.keys(v).length > 0, 'Nessun dato del forno da salvare.'),
+}).strict();
+export type OvenValues = z.infer<typeof ovenValuesSchema>;

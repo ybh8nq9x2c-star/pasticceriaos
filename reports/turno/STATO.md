@@ -34,6 +34,11 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
   dosi. Restano con «infornata» i testi del servizio di produzione (riepilogo della sfornata, costi, aiuto) e il
   modulo «Produzione fatta»: da allineare nel punto 4D.
 
+- Punto 5: schema nuovo solo dove i dati non esistevano (099: forno, profilo per ricetta, occupazioni), provato solo
+  sullo stack locale (§38). Una consultazione può chiedere un dato (`ReadAnswer.ask`): ciò che si dice in chat vale
+  solo per quella simulazione; salvarlo è un'altra azione, con anteprima e conferma. Nessuna interfaccia nuova per i
+  dati del laboratorio e per le occupazioni (dichiarato come limite).
+
 ## Misure «prima» (sintesi, dettaglio nel json)
 - P1a ricetta senza ingredienti → «gli ingredienti bastano» (errore).
 - P1b 10 + 10 brioche → «per 20 brioche… restano 800 g» (2 dosi invece di 1: errore).
@@ -191,8 +196,42 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
     1 ricevimento, 0 movimenti). Schermate `after-P4c-*.png` (prima differenza, foto del DDT, prima della
     conferma, ricevuta del passaggio, rifiuto).
 
+- Punto 5 — «Riesco a consegnare per le 7:30?» (una famiglia alla volta, il forno come risorsa condivisa):
+  - dati espliciti del laboratorio nella migrazione 099 (solo stack locale; §38 di `PRODUCTION_ROLLOUT.md`): il forno
+    con le infornate che cuoce insieme; per ricetta pezzi per infornata e minuti di preparazione, riposo o
+    lievitazione e cottura (NULL = non dichiarato, 0 = nessuno); le occupazioni già pianificate, in istanti.
+    Scritture solo da `save_oven_profile` (owner e baker); le occupazioni non hanno ancora una via dall'app;
+  - calcolo puro a ritroso dal ritiro (`modules/production/oven-schedule.ts`, `now` iniettato, Europe/Rome solo per
+    leggere e scrivere gli orari, ora legale compresa): infornate, giri di forno che saltano le occupazioni, orario
+    limite di avvio, sovrapposizioni con l'anticipo, «no» con la prima alternativa calcolabile (iniziando adesso);
+  - in chat (`production.oven_check`): ingredienti e orario su due righe distinte; la fonte dei pezzi detta (piano
+    del giorno o domanda); «il giorno prima del ritiro» quando serve; «È una simulazione: non prenoto il forno e non
+    prometto la consegna al cliente.»; nessuna scrittura su occupazioni, piani e prenotazioni;
+  - tempo mancante: una domanda («Vale solo per questa simulazione»), la risposta in parole («2 ore», «90», «un'ora e
+    mezza»), il conto con «Detto ora, solo per questa simulazione», il pulsante «Salva per il futuro» con anteprima
+    («finora: non dichiarato») e conferma; il viewer non lo vede; la volta dopo il dato non si chiede più;
+  - semilavorati — cosa possiede il gestionale: ricette di soli ingredienti a magazzino (`recipe_ingredients` →
+    `ingredient_products`), giacenze e lotti degli ingredienti (`inventory_levels`, `ingredient_batches`), il banco
+    dei prodotti finiti per ricetta (`finished_goods_levels`) e le dosi sfornate del piano (`posted_batch_count`).
+    Non ha sottoricette, né uno stato di fase (impasto fatto, in lievitazione), né orari di preparazione: non può
+    provare che un semilavorato sia pronto. La preparazione si conta intera e la risposta lo dice; un semilavorato
+    registrato come ingrediente conta solo nella riga degli ingredienti;
+  - prove: `oven-schedule.test.ts` 16 (fattibile, conflitto, più infornate, giorno prima, orario superato, dato
+    mancante, ora legale di marzo e di ottobre; verde in quattro fusi orari), `oven-interpret.test.ts` 10, catena SQL
+    da zero con 50 suite (`oven_schedule.test.sql`: scritture dirette rifiutate, viewer, salvataggio parziale,
+    capacità, RLS fra pasticcerie, limiti, idempotenza; `_down` e di nuovo su), `27-forno-per-le-730.itest.ts` 6
+    (Telegram: fattibile dal piano, conflitto con il pane, 130 pezzi, durata mancante chiesta e poi salvata, giorno
+    prima, orario superato con alternativa, viewer senza «Salva»; occupazioni, piani e prenotazioni invariati; 0
+    chiamate AI); registro 57 azioni, inventario P24;
+  - misure «dopo»: P5-forno giusto (3 campi digitati, 0 tocchi, 0 chiarimenti, 0 chiamate AI; avvio entro le 3:09
+    di domani, 3 infornate in 2 giri 5:54–6:30, il pane delle 6:30–7:15 detto con l'anticipo di 1 h, ingredienti a
+    parte) contro «prima» («Non ho capito cosa fare», conto a mente); P5-forno-dato-mancante giusto (1 chiarimento,
+    2 tocchi, profilo salvato solo alla conferma); P5-forno-orario-superato «decisione umana» («no», l'avvio mancato
+    e l'alternativa; nessuna promessa, nessuna occupazione). Il percorso è solo in chat: nessuna schermata dell'app,
+    lo stato decisivo è nella trascrizione;
+  - limiti: niente interfaccia per i dati del laboratorio e per le occupazioni; una ricetta e un forno alla volta;
+    preparazione e riposo una volta per tutte le infornate (nessuno sfalsamento per giro); personale non verificato.
+
 ## Prossimo passo
-- Punto 5 (forno per le 7:30): migrazione 099 solo sullo stack locale (forno, profilo per ricetta, occupazioni),
-  calcolo puro a ritroso con `now` iniettato e fuso Europe/Rome, risposta in chat con ingredienti e orario su
-  due righe, domanda per il tempo mancante (solo per la simulazione, salvataggio a parte). Poi prova del turno
-  intero e rapporto.
+- Prova del turno intero (banco, titolare, laboratorio, banco) sugli stessi dati; poi la verifica integrata
+  (catena, suite, build, e2e completa con F0) e il rapporto unico.

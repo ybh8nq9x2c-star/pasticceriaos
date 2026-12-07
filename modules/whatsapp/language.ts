@@ -112,6 +112,8 @@ const LEXICON = [
   // lettera da «posto», «basta» da un nome a catalogo come «Pasta frolla».
   'basta', 'bastano', 'bastare', 'abbastanza', 'sufficienti', 'sufficiente', 'posso', 'possiamo', 'potrei', 'potremmo',
   'riesco', 'riusciamo', 'produrre', 'preparare', 'sfornare', 'infornare', 'serve', 'servono', 'copre', 'coprono', 'dose', 'dosi',
+  // Punto 5, forno per le 7:30: la domanda e le risposte sui tempi restano se stesse.
+  'consegnare', 'consegna', 'consegne', 'forno', 'lievitazione', 'cottura', 'preparazione', 'minuti',
   // Verbi e temi delle richieste che il canale RIFIUTA: devono restare riconoscibili,
   // mai «corretti» verso un'operazione ammessa («imposta» non diventa «importa»).
   'imposta', 'impostare', 'cambia', 'cambiare', 'modifica', 'modificare', 'crea', 'creare', 'elimina', 'cancella',
@@ -392,4 +394,32 @@ export function findQuantities(tokens: readonly Token[], skip: ReadonlySet<numbe
     i = end - 1;
   }
   return out;
+}
+
+// ── Durate dette in chat (punto 5, forno) ────────────────────────────────────
+const DURATION_WORDS: Record<string, number> = {
+  un: 1, uno: 1, una: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, sette: 7, otto: 8, nove: 9, dieci: 10,
+  undici: 11, dodici: 12, quindici: 15, venti: 20, trenta: 30, quaranta: 40, quarantacinque: 45, cinquanta: 50, novanta: 90,
+};
+
+/**
+ * Una durata in minuti: «90», «90 minuti», «90'», «1h30», «1 ora e mezza», «un'ora e un quarto», «2 ore»,
+ * «mezz'ora», «0», «nessuna», «niente». null se la risposta non è una durata (resta un messaggio nuovo).
+ */
+export function minutesOf(reply: string): number | null {
+  let t = reply.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/gu, '').replace(/[’'`]/gu, ' ')
+    .replace(/,/gu, '.').replace(/[!?]+/gu, ' ').replace(/\.$/u, '').replace(/\s+/gu, ' ').trim();
+  t = t.replace(/^(?:sono|servono|ci vogliono|ci vuole|circa|direi|piu o meno|tipo)\s+/u, '')
+    .replace(/\s+(?:circa|piu o meno)$/u, '').replace(/\s+di (?:riposo|lievitazione|preparazione|cottura|forno)$/u, '').trim();
+  if (/^(?:0|zero|nessun[oa]?|niente|non c e|non ce|no)(?: (?:minuti|min|riposo|lievitazione))?$/u.test(t)) return 0;
+  if (/^(?:una )?mezz ?ora$/u.test(t)) return 30;
+  t = t.replace(/\b[a-z]+\b/gu, (w) => (w in DURATION_WORDS ? String(DURATION_WORDS[w]) : w));
+  const part = (s: string | undefined) => (s === 'mezza' || s === 'mezzo' ? 30 : s === '1 quarto' ? 15 : s === '3 quarti' ? 45 : 0);
+  const hours = /^(\d+(?:\.\d+)?) ?(?:h|ora|ore)(?: ?e? ?(\d{1,2}) ?(?:minuti|minuto|min|m)?| e (mezza|mezzo|1 quarto|3 quarti))?$/u.exec(t);
+  if (hours) {
+    const minutes = Math.round(Number(hours[1]) * 60 + (hours[2] ? Number(hours[2]) : part(hours[3])));
+    return Number.isFinite(minutes) ? minutes : null;
+  }
+  const plain = /^(\d+) ?(?:minuti|minuto|min|m|')?$/u.exec(t);
+  return plain ? Number(plain[1]) : null;
 }

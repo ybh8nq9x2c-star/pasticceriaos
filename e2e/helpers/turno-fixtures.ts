@@ -9,6 +9,9 @@
 //   = 72 brioche entro le 9; poi 11:00 Caffè Sole 10 (dopo le 9) e un'annullata (08:00 Sig. Neri 20).
 // Piano di domani: Brioche 3 dosi = 60 pezzi. Conti attesi: 12 pezzi da pianificare, una dose in più = 80,
 // 8 pezzi oltre i ritiri, che il titolare può destinare al banco.
+// Forno (OVEN_LAB, migration 099): 2 infornate insieme; Brioche 20 pezzi per infornata, preparazione 45 min,
+// riposo 2 h, cottura 18 min; domani già occupato dalle 6:30 alle 7:15 (pane). Per le 7:30: 3 infornate in 2 giri
+// (5:54–6:30), avvio entro le 3:09 (4:09 senza l'occupazione).
 // =============================================================================
 import { randomUUID } from 'node:crypto';
 import { db } from './home-fixtures';
@@ -36,6 +39,46 @@ export const BY_NINE: Pickup[] = MORNING.filter((p) => p.customer !== 'Caffè So
 
 export interface TurnoWorld extends DomaniWorld { pickups: string[]; todayPlanId: string | null }
 
+/** Il forno del laboratorio e i tempi delle brioche (NULL = non dichiarato); occupazioni di domani, ora di Roma. */
+export interface OvenLab {
+  capacity: number;
+  brioche: { piecesPerLoad: number; prep: number; rest: number | null; bake: number };
+  occupations: { from: string; to: string; label: string }[];
+}
+export const OVEN_LAB: OvenLab = {
+  capacity: 2,
+  brioche: { piecesPerLoad: 20, prep: 45, rest: 120, bake: 18 },
+  occupations: [{ from: '06:30', to: '07:15', label: 'Pane (prova)' }],
+};
+
+/** Forno, profili e occupazioni dell'organizzazione: via tutti, poi quelli del caso (nessuno se `oven` manca). */
+function resetOven(w: DomaniWorld, oven: OvenLab | null): void {
+  db(`do $$ begin
+        if to_regclass('public.production_resources') is not null then
+          delete from public.resource_occupations where organization_id = '${w.orgId}';
+          delete from public.recipe_oven_profiles where organization_id = '${w.orgId}';
+          delete from public.production_resources where organization_id = '${w.orgId}';
+        end if;
+      end $$`);
+  if (!oven) return;
+  const ovenId = randomUUID();
+  const b = oven.brioche;
+  const occupations = oven.occupations.map((o) => `('${w.orgId}', '${ovenId}', (${ROME_TOMORROW} + time ${q(o.from)}) at time zone 'Europe/Rome',
+      (${ROME_TOMORROW} + time ${q(o.to)}) at time zone 'Europe/Rome', ${q(o.label)})`);
+  db(`insert into production_resources (id, organization_id, kind, name, capacity_loads) values ('${ovenId}', '${w.orgId}', 'oven', 'Forno', ${oven.capacity});
+      insert into recipe_oven_profiles (recipe_id, organization_id, resource_id, pieces_per_load, prep_minutes, rest_minutes, bake_minutes)
+        values ('${w.recipes.brioche}', '${w.orgId}', '${ovenId}', ${b.piecesPerLoad}, ${b.prep}, ${b.rest ?? 'null'}, ${b.bake})
+      ${occupations.length ? `; insert into resource_occupations (organization_id, resource_id, starts_at, ends_at, label) values ${occupations.join(', ')}` : ''}`);
+}
+
+/** Occupazioni del forno e riposo dichiarato delle brioche: una simulazione non deve cambiarli. */
+export function ovenFacts(w: TurnoWorld): { occupations: number; ovens: number; briocheRest: number | null } {
+  const [occupations, ovens, rest] = one(`select (select count(*) from resource_occupations where organization_id = '${w.orgId}'),
+      (select count(*) from production_resources where organization_id = '${w.orgId}'),
+      coalesce((select rest_minutes::text from recipe_oven_profiles where recipe_id = '${w.recipes.brioche}'), 'null')`).split('|');
+  return { occupations: Number(occupations), ovens: Number(ovens), briocheRest: rest === 'null' ? null : Number(rest) };
+}
+
 /**
  * Pratica del DDT dei giri precedenti tolta per intero: ricevimenti, lotti e documento (con righe e anomalie)
  * legati all'ordine della fixture o con lo stesso numero di DDT, poi l'ordine. Il caso riparte da zero.
@@ -56,6 +99,7 @@ function clearDdtCase(orgId: string): void {
  * - `todayPlan`: piano di OGGI in corso (per la sfornata), con le dosi indicate.
  * - `crostataIncomplete`: la Crostata resta senza ingredienti registrati.
  * - `pickups`: prenotazioni di domani (di norma MORNING); `date: 'today'` le mette su oggi.
+ * - `oven`: il forno del punto 5 (OVEN_LAB o una sua variante); di norma nessun forno.
  */
 export function turnoWorld(options: {
   plan?: { brioche?: number; crostata?: number } | null;
@@ -63,9 +107,12 @@ export function turnoWorld(options: {
   crostataIncomplete?: boolean;
   pickups?: Pickup[];
   pickupsDay?: 'today' | 'tomorrow';
+  /** Il forno del punto 5; di norma nessuno (tabelle della 099 vuote per l'organizzazione). */
+  oven?: OvenLab | null;
 } = {}): TurnoWorld {
   const plan = options.plan === undefined ? { brioche: 3 } : options.plan;
   const w = domaniWorld(plan ? { existingPlan: plan } : {});
+  resetOven(w, options.oven ?? null);
   // L'ordine del DDT di un giro precedente non resta «in arrivo» negli altri compiti.
   clearDdtCase(w.orgId);
   if (options.crostataIncomplete) db(`delete from recipe_ingredients where recipe_id = '${w.recipes.crostata}'`);

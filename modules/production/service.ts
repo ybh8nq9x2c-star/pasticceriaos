@@ -12,6 +12,7 @@ import { createClient } from '@/lib/supabase/server';
 import { AuthError, BusinessRuleError, mapSupabaseError } from '@/lib/errors';
 import { todayISODate } from '@/lib/utils';
 import type { UnitOfMeasure } from '@/lib/database.types';
+import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 import { unitConversionFactor } from '@/lib/units';
 import * as repo from './repository';
 import { aggregateLiveRequirements, QUANTITY_EPS, sumRequirements, type RecipeBomForReq, type LiveRequirement } from './requirements';
@@ -22,7 +23,8 @@ import { computeApplyCandidates } from './template';
 import { computePlanPreflight, romeToday, type PreflightResult } from './preflight';
 import { recipeCoverage, sharedStock, type RecipeCoverage, type SharedStock } from './coverage';
 import { quickProduceSummary } from './completion-report';
-import { completePlanOptionsSchema, createPlanSchema, pickupCoverageSchema, quickProduceSchema, recipeCoverageSchema, simulationWorldSchema, updatePlanSchema, saveWeekTemplateSchema } from './schemas';
+import { completePlanOptionsSchema, createPlanSchema, ovenWorldSchema, pickupCoverageSchema, quickProduceSchema, recipeCoverageSchema, saveOvenProfileSchema, simulationWorldSchema, updatePlanSchema, saveWeekTemplateSchema } from './schemas';
+import type { OvenOccupation, OvenProcess, OvenResource } from './oven-schedule';
 import type { PlanCompletionReport, ProductionPlan, ProductionPlanListItem, WeekTemplateDay, ApplyTemplateResult } from './types';
 import type { CreatePlanInput, QuickProduceInput, UpdatePlanInput } from './schemas';
 
@@ -547,4 +549,60 @@ export async function cancelPlan(id: string): Promise<void> {
   }
 
   await repo.patchPlan(id, { status: 'cancelled' });
+}
+
+// ── Forno per le 7:30 (punto 5, migration 099) ───────────────────────────────
+
+export interface OvenWorld {
+  process: OvenProcess;
+  /** Il forno della ricetta o il primo dell'organizzazione; null = nessun forno registrato. */
+  oven: (OvenResource & { id: string }) | null;
+  occupations: OvenOccupation[];
+  /** Impronta dei dati letti: il salvataggio per i lavori futuri non applica se nel frattempo cambiano. */
+  fingerprint: string;
+}
+
+/**
+ * Dati espliciti del laboratorio per il calcolo a ritroso (modules/production/oven-schedule.ts), letti con la
+ * sessione di chi chiede (RLS). Sola lettura: nessuna occupazione nasce da qui, il forno non si prenota.
+ */
+export async function loadOvenWorld(raw: unknown): Promise<OvenWorld> {
+  const orgId = await requireOrgId();
+  const { recipeId, from, until } = ovenWorldSchema.parse(raw);
+  const [profile, ovens] = await Promise.all([repo.getOvenProfile(orgId, recipeId), repo.listOvens(orgId)]);
+  const oven = ovens.find((o) => o.id === profile?.resourceId) ?? ovens[0] ?? null;
+  const occupations = oven ? await repo.listOccupations(orgId, oven.id, from, until) : [];
+  const process: OvenProcess = {
+    piecesPerLoad: profile?.piecesPerLoad ?? null, prepMinutes: profile?.prepMinutes ?? null,
+    restMinutes: profile?.restMinutes ?? null, bakeMinutes: profile?.bakeMinutes ?? null,
+  };
+  const fingerprint = createHash('sha256')
+    .update(JSON.stringify({ process, oven: oven ? { id: oven.id, capacity: oven.capacityLoads } : null }))
+    .digest('hex').slice(0, 16);
+  return {
+    process,
+    oven: oven ? { id: oven.id, name: oven.name, capacityLoads: oven.capacityLoads } : null,
+    occupations: occupations.map((o) => ({ start: new Date(o.start), end: new Date(o.end), label: o.label })),
+    fingerprint,
+  };
+}
+
+/** Salva i dati del forno di una ricetta per i lavori futuri: titolare e chi produce (la RPC lo ricontrolla). */
+export async function saveOvenProfile(raw: unknown): Promise<OvenProcess & { capacityLoads: number | null }> {
+  await requireOrgId();
+  const { recipeId, values } = saveOvenProfileSchema.parse(raw);
+  const supabase = await createClient<GeneratedDatabase>();
+  const payload: Record<string, number> = {};
+  if (values.piecesPerLoad !== undefined) payload.pieces_per_load = values.piecesPerLoad;
+  if (values.prepMinutes !== undefined) payload.prep_minutes = values.prepMinutes;
+  if (values.restMinutes !== undefined) payload.rest_minutes = values.restMinutes;
+  if (values.bakeMinutes !== undefined) payload.bake_minutes = values.bakeMinutes;
+  if (values.capacityLoads !== undefined) payload.capacity_loads = values.capacityLoads;
+  const { data, error } = await supabase.rpc('save_oven_profile', { p_recipe_id: recipeId, p_values: payload });
+  if (error) throw mapSupabaseError(error);
+  const saved = data as Record<string, number | null>;
+  return {
+    piecesPerLoad: saved.pieces_per_load ?? null, prepMinutes: saved.prep_minutes ?? null,
+    restMinutes: saved.rest_minutes ?? null, bakeMinutes: saved.bake_minutes ?? null, capacityLoads: saved.capacity_loads ?? null,
+  };
 }

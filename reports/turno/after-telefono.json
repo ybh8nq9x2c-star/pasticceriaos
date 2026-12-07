@@ -443,5 +443,87 @@
     "notes": [
       "Riepilogo: Sfornata di oggi: Brioche, 3 dosi del piano · • Brioche · 3 dosi · ottenuti 54 su 60 previsti: a banco carico 54 · Gli ingredienti li scalo per le dosi intere, come da ricetta (è un calcolo): la resa diversa non cambia il consumo. Se hai fatto meno dosi, correggi il numero. · Il piano di oggi prevede 3 dosi di Brioche: queste le conto fra quelle, non in più. Il piano per questa ricetta sarà fatto. · Ritiri di oggi, lunedì 7 dicembre: 72 brioche prenotate; con 54 ne mancano 18 dai ritiri delle 08:30 in poi. · Le prenotazioni restano come sono: i 18 pezzi che mancano li assegni tu, nessun client"
     ]
+  },
+  {
+    "task": "P5-forno",
+    "mode": "after",
+    "project": "telefono",
+    "taps": 0,
+    "typed": 3,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 289,
+    "outcome": "giusto",
+    "verified": "avvio entro le 3:09 di domani (4:09 senza l'occupazione delle 6:30–7:15); 3 infornate in 2 giri; ingredienti e orario su righe distinte: sì; occupazioni 1 → 1; prenotazioni e piano invariati: sì",
+    "transcript": [
+      "> Riesco a consegnare le brioche di domani per le 7:30?",
+      "< Brioche per le 7:30 di domani, martedì 8 dicembre: 60 pezzi, dal piano di domani, martedì 8 dicembre (3 dosi).\nIngredienti: per 60 brioche gli ingredienti bastano; di burro restano 500 g.\nOrario: sì, se inizi la preparazione entro le 3:09 di domani, martedì 8 dicembre.\n• 3 infornate da 20 pezzi; il forno ne cuoce 2 insieme: 2 giri di forno da 18 min, 5:54–6:12 e 6:12–6:30.\n• A ritroso: cottura dalle 5:54, riposo o lievitazione 2 h dalle 3:54, preparazione 45 min dalle 3:09.\n• Forno già occupato dalle 6:30 alle 7:15 (Pane (prova)).\n• Le infornate finiscono alle 6:30, prima dell'occupazione: l'avvio anticipa di 1 h.\nSemilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera.\nÈ una simulazione: non prenoto il forno e non prometto la consegna al cliente."
+    ],
+    "shots": [],
+    "notes": [
+      "Risposta: Brioche per le 7:30 di domani, martedì 8 dicembre: 60 pezzi, dal piano di domani, martedì 8 dicembre (3 dosi). · Ingredienti: per 60 brioche gli ingredienti bastano; di burro restano 500 g. · Orario: sì, se inizi la preparazione entro le 3:09 di domani, martedì 8 dicembre. · • 3 infornate da 20 pezzi; il forno ne cuoce 2 insieme: 2 giri di forno da 18 min, 5:54–6:12 e 6:12–6:30. · • A ritroso: cottura dalle 5:54, riposo o lievitazione 2 h dalle 3:54, preparazione 45 min dalle 3:09. · • Forno già occupato dalle 6:30 alle 7:15 (Pane (prova)). · • Le infornate finiscono alle 6:30, prima dell'occupazione: l'avvio anticipa di 1 h. · Semilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera. · È una simulazione: non prenoto il forno e non prometto la consegna al cliente."
+    ]
+  },
+  {
+    "task": "P5-forno-dato-mancante",
+    "mode": "after",
+    "project": "telefono",
+    "taps": 2,
+    "typed": 4,
+    "retyped": 0,
+    "clarifications": 1,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 298,
+    "outcome": "giusto",
+    "verified": "domanda sul riposo: sì; avvio entro le 4:09 col dato detto ora: sì; profilo invariato prima della conferma: sì; dopo la conferma riposo 120 min",
+    "transcript": [
+      "> Riesco a consegnare le brioche di domani per le 7:30?",
+      "< Per rispondere mi manca un dato: riposo o lievitazione. Quanto dura il riposo o la lievitazione di brioche prima di infornare? Scrivimi i minuti (0 se non c'è). Vale solo per questa simulazione: dopo ti chiedo se salvarlo per i prossimi lavori.",
+      "> 2 ore",
+      "< Brioche per le 7:30 di domani, martedì 8 dicembre: 60 pezzi, dal piano di domani, martedì 8 dicembre (3 dosi).\nIngredienti: per 60 brioche gli ingredienti bastano; di burro restano 500 g.\nOrario: sì, se inizi la preparazione entro le 4:09 di domani, martedì 8 dicembre.\n• 3 infornate da 20 pezzi; il forno ne cuoce 2 insieme: 2 giri di forno da 18 min, 6:54–7:12 e 7:12–7:30.\n• A ritroso: cottura dalle 6:54, riposo o lievitazione 2 h dalle 4:54, preparazione 45 min dalle 4:09.\n• Detto ora, solo per questa simulazione: riposo o lievitazione 2 h.\nSemilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera.\nÈ una simulazione: non prenoto il forno e non prometto la consegna al cliente.\n   [Salva per il futuro]",
+      "> [Salva per il futuro]",
+      "< Salvo per Brioche, per i prossimi lavori\n• riposo o lievitazione 2 h (finora: non dichiarato)\nVale per le prossime domande sul forno. Non prenoto il forno e non cambio piani né prenotazioni.\n   [Salva] [Correggi] [Annulla]",
+      "> [Salva]",
+      "< Salvato per Brioche: riposo o lievitazione 2 h.\nDalla prossima domanda sul forno lo uso senza chiedertelo."
+    ],
+    "shots": [],
+    "notes": [
+      "Domanda: Per rispondere mi manca un dato: riposo o lievitazione. Quanto dura il riposo o la lievitazione di brioche prima di infornare? Scrivimi i minuti (0 se non c'è). Vale solo per questa simulazione: dopo ti chiedo se salvarlo per i prossimi lavori.",
+      "Risposta: Brioche per le 7:30 di domani, martedì 8 dicembre: 60 pezzi, dal piano di domani, martedì 8 dicembre (3 dosi). · Ingredienti: per 60 brioche gli ingredienti bastano; di burro restano 500 g. · Orario: sì, se inizi la preparazione entro le 4:09 di domani, martedì 8 dicembre. · • 3 infornate da 20 pezzi; il forno ne cuoce 2 insieme: 2 giri di forno da 18 min, 6:54–7:12 e 7:12–7:30. · • A ritroso: cottura dalle 6:54, riposo o lievitazione 2 h dalle 4:54, preparazione 45 min dalle 4:09. · • Detto ora, solo per questa simulazione: riposo o lievitazione 2 h. · Semilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera. · È una simulazione: non prenoto il forno e non prometto la consegna al cliente.",
+      "Anteprima: Salvo per Brioche, per i prossimi lavori · • riposo o lievitazione 2 h (finora: non dichiarato) · Vale per le prossime domande sul forno. Non prenoto il forno e non cambio piani né prenotazioni.",
+      "Ricevuta: Salvato per Brioche: riposo o lievitazione 2 h. · Dalla prossima domanda sul forno lo uso senza chiedertelo."
+    ]
+  },
+  {
+    "task": "P5-forno-orario-superato",
+    "mode": "after",
+    "project": "telefono",
+    "taps": 0,
+    "typed": 3,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 124,
+    "outcome": "decisione umana",
+    "verified": "per le 18:15: «no» con l'avvio mancato: sì; alternativa alle 19:13 (58 min dopo); prenotazioni invariate e nessuna occupazione creata: sì",
+    "transcript": [
+      "> Riesco a consegnare 30 brioche per le 18:15?",
+      "< Brioche per le 18:15 di oggi, lunedì 7 dicembre: 30 pezzi, come mi hai scritto.\nIngredienti: per 2 dosi di Crostata di frutta e 30 brioche gli ingredienti bastano; di burro restano 800 g.\nOrario: no. Per le 18:15 la preparazione doveva iniziare entro le 15:12 di oggi, lunedì 7 dicembre.\nPrima alternativa calcolabile: iniziando adesso, l'ultima infornata esce alle 19:13 di oggi, lunedì 7 dicembre.\n• 2 infornate da 20 pezzi, l'ultima da 10; il forno ne cuoce 2 insieme: 1 giro di forno da 18 min, 17:57–18:15.\n• A ritroso: cottura dalle 17:57, riposo o lievitazione 2 h dalle 15:57, preparazione 45 min dalle 15:12.\nSemilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera.\nÈ una simulazione: non prenoto il forno e non prometto la consegna al cliente."
+    ],
+    "shots": [],
+    "notes": [
+      "Risposta: Brioche per le 18:15 di oggi, lunedì 7 dicembre: 30 pezzi, come mi hai scritto. · Ingredienti: per 2 dosi di Crostata di frutta e 30 brioche gli ingredienti bastano; di burro restano 800 g. · Orario: no. Per le 18:15 la preparazione doveva iniziare entro le 15:12 di oggi, lunedì 7 dicembre. · Prima alternativa calcolabile: iniziando adesso, l'ultima infornata esce alle 19:13 di oggi, lunedì 7 dicembre. · • 2 infornate da 20 pezzi, l'ultima da 10; il forno ne cuoce 2 insieme: 1 giro di forno da 18 min, 17:57–18:15. · • A ritroso: cottura dalle 17:57, riposo o lievitazione 2 h dalle 15:57, preparazione 45 min dalle 15:12. · Semilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera. · È una simulazione: non prenoto il forno e non prometto la consegna al cliente.",
+      "Decisione della persona: avvisare il cliente o spostare il ritiro. La simulazione non promette nulla, non prenota il forno e non tocca le prenotazioni."
+    ]
   }
 ]

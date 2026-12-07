@@ -108,7 +108,7 @@ const FRAME_ACTION: Record<Frame['kind'], string> = {
   plan: 'production.plan_set', produced: 'production.quick_produce', order: 'orders.draft_create', order_ref: 'orders.send',
   arrival: 'receipts.record', count: 'inventory.count', waste: 'inventory.waste', counter_waste: 'counter.waste',
   counter_close: 'counter.close', sale: 'sales.record', booking: 'bookings.create', booking_ref: 'bookings.set_status', recipe: 'recipes.import',
-  check: 'production.plan_check', direct: 'direct',
+  check: 'production.plan_check', direct: 'direct', oven: 'production.oven_check',
 };
 
 /** Ogni proposta nuova porta l'evento del turno che l'ha creata: se quell'evento si rielabora, si ritrova (e non si duplica). */
@@ -892,6 +892,11 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
     case 'read':
       try {
         const answer = await readAnswer(outcome.draft.actionId, outcome.draft.payload, turn.role, await contextFor(turn, randomUUID(), sourceEventId));
+        // Alla consultazione manca un dato della persona: la domanda resta aperta, la risposta breve la rifà.
+        if (answer.ask) {
+          await askFrame(turn, { type: 'ask', question: answer.lines.join('\n'), pending: { field: answer.ask.field, frame: answer.ask.frame }, notes: [] }, sourceEventId);
+          return;
+        }
         // Niente pulsanti verso scritture che il ruolo non può fare («È Brioche» a chi è in sola lettura); la
         // simulazione del piano resta: per chi è in sola lettura diventa la consultazione senza salvataggio.
         const offers = answer.offers.filter((o) => o.actionId === PLAN_CHECK || (ACTIONS.get(o.actionId)?.roles ?? []).some((r) => r === turn.role));

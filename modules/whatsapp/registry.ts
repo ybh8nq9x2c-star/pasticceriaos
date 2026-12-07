@@ -33,6 +33,7 @@ import * as salesReads from './handlers/sales';
 import * as insights from './handlers/insights';
 import { coverage } from './handlers/coverage';
 import { planCheck, simulateRead } from './handlers/simulation';
+import { ovenCheckRead, ovenSave } from './handlers/oven';
 import { ingredientInfo, movements, recipeMargin, recipeView } from './handlers/lookup';
 
 const LIST: Action[] = [
@@ -59,6 +60,9 @@ const LIST: Action[] = [
   // «Per domani riesco a fare…?»: simulazione del piano di un giorno; alla conferma salva il piano in bozza
   // (nessun movimento, nessun ordine). Chi è in sola lettura riceve la stessa simulazione senza salvataggio.
   planCheck, simulateRead,
+  // «Riesco a consegnare le brioche per le 7:30?»: forno e tempi a ritroso dal ritiro (sola lettura; il forno non
+  // si prenota). Un dato mancante si chiede e vale per quella simulazione; salvarlo è un gesto a parte.
+  ovenCheckRead, ovenSave,
   // Consultazioni trasversali emerse dall'inventario chat ↔ sito: scheda ed elenco ricette, fornitore e
   // prezzo di un ingrediente, movimenti del periodo, margine e classifica dei costi. Solo letture.
   recipeView, ingredientInfo, movements, recipeMargin,
@@ -131,7 +135,7 @@ export async function readAnswer(actionId: string, payload: unknown, role: strin
   const out = await (action as ReadAction<unknown>).answer(parse(action, payload), ctx);
   if (Array.isArray(out)) return { lines: out, offers: [] };
   // Un'offerta porta solo a un'azione del registro: un id sconosciuto non diventa un pulsante.
-  return { lines: out.lines, offers: out.offers.filter((o) => ACTIONS.has(o.actionId)) };
+  return { lines: out.lines, offers: out.offers.filter((o) => ACTIONS.has(o.actionId)), ...(out.ask ? { ask: out.ask } : {}) };
 }
 
 export interface Prepared {

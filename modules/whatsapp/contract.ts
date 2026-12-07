@@ -16,6 +16,7 @@
 //   apply(resolved)  → chiama il servizio di dominio e VERIFICA l'esito prima di
 //     dichiararlo.
 // =============================================================================
+import type { Frame } from './frames';
 import type { z } from 'zod';
 import type { Catalog } from './frames';
 
@@ -117,6 +118,12 @@ interface ActionBase<P> {
 export interface ReadAnswer {
   lines: string[];
   offers: (ChooseOption & { actionId: string })[];
+  /**
+   * Facoltativo: alla consultazione manca un dato che solo la persona conosce («quanto dura la lievitazione?»).
+   * Le righe sono la domanda; la risposta breve completa `frame` (interpret.answerPending) e rifà la STESSA
+   * consultazione. Il dato detto vale solo per quella: salvarlo è un'altra azione, con la sua conferma.
+   */
+  ask?: { field: string; frame: Frame };
 }
 
 export interface ReadAction<P> extends ActionBase<P> {

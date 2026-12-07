@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 098_app_drafts_without_link.sql
+// Ultima migration della catena al momento della generazione: 099_oven_schedule.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -1041,6 +1041,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"production_resources": {
+                  Row: {
+                    "capacity_loads": number | null,"created_at": string,"id": string,"kind": string,"name": string,"organization_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "capacity_loads"?: number | null,"created_at"?: string,"id"?: string,"kind"?: string,"name": string,"organization_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "capacity_loads"?: number | null,"created_at"?: string,"id"?: string,"kind"?: string,"name"?: string,"organization_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "production_resources_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"production_template_items": {
                   Row: {
                     "batch_count": number,"created_at": string,"id": string,"organization_id": string,"recipe_id": string,"sort_order": number,"weekday": number
@@ -1299,6 +1319,44 @@ isOneToOne: false
       referencedColumns: ["recipe_id"]
     }
                   ]
+                },"recipe_oven_profiles": {
+                  Row: {
+                    "bake_minutes": number | null,"organization_id": string,"pieces_per_load": number | null,"prep_minutes": number | null,"recipe_id": string,"resource_id": string | null,"rest_minutes": number | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bake_minutes"?: number | null,"organization_id": string,"pieces_per_load"?: number | null,"prep_minutes"?: number | null,"recipe_id": string,"resource_id"?: string | null,"rest_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "bake_minutes"?: number | null,"organization_id"?: string,"pieces_per_load"?: number | null,"prep_minutes"?: number | null,"recipe_id"?: string,"resource_id"?: string | null,"rest_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recipe_oven_profiles_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recipe_oven_profiles_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: true
+      referencedRelation: "recipes"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recipe_oven_profiles_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: true
+      referencedRelation: "v_recipe_costs"
+      referencedColumns: ["recipe_id"]
+    },{
+      foreignKeyName: "recipe_oven_profiles_resource_id_fkey"
+      columns: ["resource_id"]
+isOneToOne: false
+      referencedRelation: "production_resources"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"recipes": {
                   Row: {
                     "base_portions": number,"category": string | null,"created_at": string,"emoji": string | null,"id": string,"is_active": boolean,"name": string,"notes": string | null,"organization_id": string,"sell_price_per_portion": number | null,"updated_at": string,"yield_quantity": number | null,"yield_unit": Database["public"]['Enums']["unit_of_measure"]
@@ -1332,6 +1390,32 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"resource_occupations": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"ends_at": string,"id": string,"label": string,"organization_id": string,"resource_id": string,"starts_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"ends_at": string,"id"?: string,"label": string,"organization_id": string,"resource_id": string,"starts_at": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"ends_at"?: string,"id"?: string,"label"?: string,"organization_id"?: string,"resource_id"?: string,"starts_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "resource_occupations_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "resource_occupations_resource_id_fkey"
+      columns: ["resource_id"]
+isOneToOne: false
+      referencedRelation: "production_resources"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"sale_lines": {
                   Row: {
@@ -2378,6 +2462,9 @@ isOneToOne: false
 { Args: { "p_from": string,"p_limit"?: number,"p_to": string }; Returns: {
               "linked": boolean,"product_name": string,"quantity": number,"receipts": number,"recipe_id": string
             }[]
+                           },
+"save_oven_profile":
+{ Args: { "p_recipe_id": string,"p_values": Json }; Returns: Json
                            },
 "save_production_plan":
 { Args: { "p_items": Json,"p_notes": string,"p_plan_date": string,"p_plan_id": string }; Returns: string

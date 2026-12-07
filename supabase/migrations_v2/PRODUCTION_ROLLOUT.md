@@ -2145,3 +2145,21 @@ farebbe un altro deploy.
 - **Rollback**: prima il codice di prima (redeploy), poi `098_app_drafts_without_link_down.sql`, che **elimina** le
   bozze nate nell'app (righe con `link_id` null) e rimette NOT NULL. Mai in avanti (`!exclude` nella `CHAIN`).
 
+## 38. Migration 099 — forno per le 7:30 (`proto/cosa-produrre-domani`, NON applicata in produzione)
+
+> Verificata solo sullo stack locale isolato (catena da zero + 50 suite SQL, poi `_down` e di nuovo su, due volte,
+> il 2026-12-07). Nessuna applicazione in produzione: va fatta **prima** del codice che la legge, con GO esplicito.
+
+- **Cosa cambia**: tre tabelle nuove (`production_resources`, `recipe_oven_profiles`, `resource_occupations`) con
+  RLS di sola lettura per l'organizzazione e insert/update/delete revocati ad `anon` e `authenticated`; una funzione
+  `save_oven_profile(uuid, jsonb)` SECURITY DEFINER (owner e baker, viewer `P0050`). Nessuna tabella esistente cambia.
+- **Compatibilità**: il codice di prima non legge le tabelle nuove. Dopo la 099 non c'è alcun dato del forno: la
+  prima domanda sul forno chiede le infornate insieme e i tempi, uno alla volta, e il salvataggio è un gesto a parte.
+- **Pre-check (sola lettura)**: `select to_regclass('public.production_resources'), to_regclass('public.recipe_oven_profiles'), to_regclass('public.resource_occupations')`
+  = tre null; `select count(*) from pg_proc where proname = 'save_oven_profile'` = 0.
+- **Ordine**: 098 (§37) → 099 → deploy del codice. Il codice nuovo senza la 099 fallisce sulla consultazione del
+  forno (tabella assente: risposta d'errore, nessuna scrittura) e sul salvataggio (funzione assente).
+- **Rollback**: prima il codice di prima (redeploy), poi `099_oven_schedule_down.sql`, che **elimina** forni, profili
+  e occupazioni. Mai in avanti (`!exclude` nella `CHAIN`).
+- **Dopo**: le occupazioni non hanno ancora un'interfaccia; finché non c'è, il conto vede solo quelle inserite a mano.
+

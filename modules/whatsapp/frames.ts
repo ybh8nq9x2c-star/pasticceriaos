@@ -15,6 +15,7 @@
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { convertQty } from '@/modules/goods-receipts/units';
 import { yieldQuestion } from '@/modules/production/simulation';
+import { ovenQuestionText, type OvenField } from '@/modules/production/oven-schedule';
 import { formatQty } from './language';
 import type { Ref } from './resolve';
 
@@ -93,7 +94,14 @@ export type Frame =
    * con un gesto distinto. `yields` = rese dette in chat SOLO per la simulazione (la ricetta non cambia);
    * `existing` = se le quantità si sommano o sostituiscono quelle di una bozza già presente.
    */
-  | { kind: 'check'; date: string; items: RecipeItem[]; yields?: Record<string, number>; existing?: 'add' | 'replace' | null };
+  | { kind: 'check'; date: string; items: RecipeItem[]; yields?: Record<string, number>; existing?: 'add' | 'replace' | null }
+  /**
+   * «Riesco a consegnare le brioche per le 7:30?» (punto 5): la consultazione del forno in attesa di un dato.
+   * `given` = dati detti in chat SOLO per questa simulazione (il profilo della ricetta non cambia); `asking` =
+   * il dato che la domanda aperta aspetta. Non è mai una proposta di scrittura.
+   */
+  | { kind: 'oven'; recipeId: string; date: string; time: string; pieces: number | null; batches: number | null;
+      given: Partial<Record<OvenField, number>>; asking: OvenField };
 
 export interface RecipeDraft {
   name: string;
@@ -429,6 +437,9 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
       return { type: 'ask', notes, question: 'Riscrivimi la richiesta per intero.', pending: { field: 'date', frame } };
     case 'booking_ref':
       return { type: 'write', frame, notes, draft: { actionId: 'bookings.set_status', payload: { customerName: frame.customer, status: frame.status } } };
+    case 'oven':
+      // La consultazione del forno non diventa mai una scrittura: ricostruita, ripropone la sua domanda aperta.
+      return { type: 'ask', notes, question: ovenQuestionText(frame.asking, catalog.recipes.find((r) => r.id === frame.recipeId)?.name ?? 'questa ricetta'), pending: { field: 'oven_value', frame } };
     case 'recipe': {
       const [first] = frame.recipes;
       for (const [index, line] of first.ingredients.entries()) {

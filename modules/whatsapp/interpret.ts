@@ -15,9 +15,10 @@
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
 import {
-  buildVocabulary, findDates, findQuantities, formatQty, STOPWORDS, tokenize, words,
+  buildVocabulary, findDates, findQuantities, formatQty, minutesOf, STOPWORDS, tokenize, words,
   type DateMention, type Quantity, type Token,
 } from './language';
+import { OVEN_DURATIONS } from '@/modules/production/oven-schedule';
 import { findMentions, type Ambiguity, type Mention, type Ref } from './resolve';
 import { salesPeriod } from './sales-period';
 import { addDays } from '@/modules/sales/coverage';
@@ -592,6 +593,61 @@ function untilOf(clause: Clause): string | null {
   return /\bmattin\w*\b/u.test(clause.text) ? '12:00' : null;
 }
 
+// ── «Riesco a consegnare le brioche per le 7:30?»: il forno a ritroso dal ritiro (punto 5, sola lettura) ──
+// Un'ora precisa («per le», «entro le», «alle») più una domanda di tempo («riesco a», «faccio in tempo», «sono
+// pronte») su consegnare, essere pronte, sfornare o fare: è la domanda sul FORNO. La risposta dice comunque gli
+// ingredienti, su una riga a parte. Senza ora resta la simulazione («Per domani riesco a fare 60 brioche?»).
+const ON_TIME = new RegExp(String.raw`\b(?:${CAN}|faccio in tempo|facciamo in tempo|arrivo in tempo|arriviamo in tempo|(?:sono|saranno|siamo|saremo) pront\w*)\b`, 'u');
+const OVEN_VERB = /\b(?:consegn\w*|pront[aeio]|sforn\w*|inforn\w*|cuoc\w*|fare|produrre|preparare)\b/u;
+const NOT_OVEN = /\b(?:prenot\w*|ordin\w*|fornitor\w*|ddt|fattur\w*|document\w*|ricevim\w*)\b/u;
+
+/** «per le 7:30», «entro le 7», «alle 7.30»: l'ora e i token che la compongono (non sono quantità). */
+function deadlineOf(clause: Clause): { time: string; tokens: Set<number> } | null {
+  const t = clause.tokens;
+  for (let i = 0; i < t.length; i++) {
+    const lead = t[i].norm;
+    const next = t[i + 1]?.norm;
+    const at = (lead === 'per' || lead === 'entro') && (next === 'le' || next === 'alle') ? i + 2 : lead === 'alle' || lead === 'ore' ? i + 1 : -1;
+    if (at < 0 || t[at]?.kind !== 'num' || t[at].value === undefined) continue;
+    // «7.30» e «7,30» arrivano come un solo numero: l'ora si legge dal testo, non dal valore decimale.
+    const joined = /^(\d{1,2})[.,](\d{2})$/u.exec(t[at].raw);
+    let hour = joined ? Number(joined[1]) : t[at].value!;
+    let minute = joined ? Number(joined[2]) : 0;
+    const used = new Set([at]);
+    if (!joined && (t[at + 1]?.raw === ':' || t[at + 1]?.raw === '.') && t[at + 2]?.kind === 'num' && /^\d{2}$/u.test(t[at + 2].raw)) {
+      minute = t[at + 2].value!;
+      used.add(at + 1).add(at + 2);
+    }
+    if (!joined && !/^\d{1,2}$/u.test(t[at].raw)) { hour = NaN; minute = 0; }
+    if (!Number.isInteger(hour) || hour > 23 || minute > 59) continue;
+    return { time: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`, tokens: used };
+  }
+  return null;
+}
+
+function ovenAsk(clause: Clause, future: DateMention | null): Outcome | null {
+  const t = clause.text;
+  if (!ON_TIME.test(t) || !OVEN_VERB.test(t) || NOT_OVEN.test(t)) return null;
+  const deadline = deadlineOf(clause);
+  if (!deadline) return null;
+  const ids = [...new Set(clause.recipes.map((r) => r.ref.id))];
+  if (ids.length > 1) return explain(`Il forno lo calcolo per una ricetta alla volta: chiedimi ad esempio «Riesco a consegnare le ${clause.recipes[0].ref.name.toLowerCase()} per le ${deadline.time.replace(/^0(?=\d)/u, '')}?».`);
+  if (ids.length === 0 && clause.recipeDoubts.length > 0) {
+    return explain(`Quale ricetta? ${clause.recipeDoubts[0].candidates.slice(0, 3).map((c) => `«${c.name}»`).join(', ')}: riscrivimi la domanda con il nome giusto.`);
+  }
+  // I numeri dell'ora non sono pezzi: la quantità è il primo numero fuori dall'ora, in pezzi o in dosi.
+  const counted = clause.quantities.filter((q) => ![...deadline.tokens].some((i) => i >= q.start && i < q.end));
+  const said = counted.find((q) => !q.unit || (q.unit.kind === 'stock' && q.unit.unit === 'pz') || q.unit.kind === 'batch') ?? null;
+  const integer = said && Number.isInteger(said.amount) && said.amount > 0 ? said : null;
+  return read('production.oven_check', {
+    recipeId: ids[0] ?? null,
+    date: future?.iso ?? null,
+    time: deadline.time,
+    pieces: integer && integer.unit?.kind !== 'batch' ? integer.amount : null,
+    batches: integer && integer.unit?.kind === 'batch' ? integer.amount : null,
+  });
+}
+
 /** A nome di chi è la prenotazione: «a nome…», «la prenotazione di…», oppure i nomi propri della frase. */
 function bookingWho(clause: Clause): string | null {
   const named = customerName(clause);
@@ -931,6 +987,10 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
 
   // «E per 3 infornate di brioche?» senza una consultazione recente: è una domanda, non un piano da proporre.
   if (clause.question && FOLLOW_LEAD.test(t) && elliptical(clause) && !(clause.recipes.length === 0 && clause.ingredients.length > 0)) return noReference(clause);
+
+  // ── «Riesco a consegnare le brioche per le 7:30?»: forno e tempi a ritroso dal ritiro (sola lettura) ──
+  const oven = ovenAsk(clause, future);
+  if (oven) return oven;
 
   // ── «Ho coperto tutti i ritiri di domani mattina?»: i ritiri contro il piano, per fascia (sola lettura) ──
   if (/\b(?:ritir[io]|ritiri|prenotazion\w*)\b/u.test(t) && /\b(?:copert\w*|copr\w*|bast\w*|abbastanza|sufficient\w*)\b/u.test(t)
@@ -1377,6 +1437,25 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
       if (first.unit && !(first.unit.kind === 'stock' && first.unit.unit === 'pz')) return null;
       frame.yields = { ...(frame.yields ?? {}), [item.recipeId]: first.amount };
       return rebuild(frame);
+    }
+    case 'oven_value': {
+      // «Quanto dura la lievitazione?» → «90 minuti», «un'ora e mezza», «0»: vale SOLO per questa simulazione
+      // (il profilo della ricetta non cambia); poi la stessa consultazione, con il dato detto.
+      if (frame.kind !== 'oven') return null;
+      const field = frame.asking;
+      const value = OVEN_DURATIONS.includes(field) ? minutesOf(reply)
+        : first && Number.isInteger(first.amount) && first.amount > 0 && quantities.length === 1 ? first.amount : null;
+      const limits: Record<typeof field, [number, number]> = {
+        capacityLoads: [1, 50], piecesPerLoad: [1, 100_000], prepMinutes: [0, 2880], restMinutes: [0, 4320], bakeMinutes: [1, 1440],
+      };
+      if (value === null || value < limits[field][0] || value > limits[field][1]) return null;
+      return {
+        type: 'read',
+        draft: {
+          actionId: 'production.oven_check',
+          payload: { recipeId: frame.recipeId, date: frame.date, time: frame.time, pieces: frame.pieces, batches: frame.batches, given: { ...frame.given, [field]: value } },
+        },
+      };
     }
     case 'recipe_batches': {
       const item = recipeItems(frame)?.[pending.index ?? 0];
