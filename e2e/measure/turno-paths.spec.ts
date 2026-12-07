@@ -502,4 +502,111 @@ test.describe('dopo', () => {
     p.notes.push(`Copertura: ${text.slice(0, 300)}`);
     p.finish(saved && slots ? 'giusto' : 'non completato', `fasce: ${slots ? 'sì' : 'no'}; piano di domani: ${plansText(w)}`);
   });
+
+  test('P3 simulazione iniziata nell\'app, poi Telegram: «riprendi», niente da riscrivere', async ({ page, request }, info) => {
+    const w = turnoWorld({ plan: null });
+    await ownerPage(page);
+    const p = new Path('P3-app-telegram', sim, info.project.name);
+    await page.goto(`/production/simula?q=${encodeURIComponent(QUESTION)}`);
+    p.typed += 5;
+    await expect(page.getByTestId('sim-answer')).toBeVisible();
+    await p.tap(page.getByTestId('sim-use-fit'));
+    // La prima correzione fa nascere la bozza sul server: l'indirizzo la identifica (098).
+    await expect(page).toHaveURL(/\/production\/simula\?proposta=[0-9a-f-]{36}$/u, { timeout: 20_000 });
+    await expect(page.getByTestId('sim-draft')).toContainText('«riprendi»');
+    await p.tap(page.getByTestId('sim-to-chat'));
+    await expect(page.getByTestId('sim-handoff')).toBeVisible();
+    await p.shot(page, 'app-continua-in-chat');
+    // Il passaggio di canale è la scelta del compito, come in «prima»: qui senza riscrivere nulla.
+    p.switches++;
+    const reply = await p.say(request, 'riprendi', { typed: 1, retyped: 0 });
+    const said = textOf(reply);
+    const resumed = /Riprendo la simulazione per domani/u.test(said) && /2 crostate/u.test(said) && /60 brioche/u.test(said);
+    const save = confirmOf(reply);
+    if (save) await p.press(request, save);
+    // Verifica (non conta come passo del compito): la pagina rimasta aperta non salva una seconda volta.
+    await page.getByTestId('sim-save').click();
+    await expect(page.getByTestId('sim-receipt').or(page.getByTestId('sim-notice'))).toBeVisible();
+    const ok = planIs(w, { Brioche: 3, Crostata: 2 });
+    p.notes.push(`Pagina dopo la conferma in chat: ${(await page.getByTestId('sim-receipt').or(page.getByTestId('sim-notice')).first().innerText()).replace(/\s+/g, ' ').slice(0, 200)}`);
+    p.finish(ok && resumed ? 'giusto' : 'non completato', `ripresa in chat con le quantità dell'app: ${resumed ? 'sì' : 'no'}; piano di domani: ${plansText(w)}`);
+  });
+
+  test('P3b dal link della chat al record esatto, dopo il login', async ({ browser, request }, info) => {
+    turnoWorld({ plan: null });
+    const p = new Path('P3b-link-dopo-login', sim, info.project.name);
+    const asked = await p.say(request, QUESTION, { typed: 5, retyped: 0 });
+    const link = await openFromChat(request, p, asked);
+    const target = new URL(link);
+    expect(target.pathname + target.search).toMatch(/^\/production\/simula\?proposta=[0-9a-f-]{36}$/u);
+    // Un telefono senza sessione: il login e poi la stessa simulazione, non la home.
+    const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] }, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    try {
+      const page = await ctx.newPage();
+      await page.goto(target.pathname + target.search);
+      await page.waitForURL(/\/login\?/u);
+      await p.fill(page.getByLabel('Email'), TELEGRAM_OWNER!.email);
+      await p.fill(page.getByLabel('Password'), TELEGRAM_OWNER!.password);
+      await p.tap(page.getByRole('button', { name: 'Accedi' }));
+      await page.waitForURL((u) => u.pathname === target.pathname && u.search === target.search, { timeout: 45_000 });
+      await expect(page.getByTestId('sim-answer')).toBeVisible();
+      await expect(page.getByTestId('sim-page')).toContainText('stessa versione della chat');
+      await p.shot(page, 'record-dopo-login');
+      p.finish('giusto', `dopo il login: ${new URL(page.url()).pathname}${new URL(page.url()).search}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('P3c l\'agente nelle pagine: Oggi e piano, su telefono e su desktop', async ({ page, browser }, info) => {
+    const w = turnoWorld();
+    await ownerPage(page);
+    const p = new Path('P3c-agente-pagine', sim, info.project.name);
+    // Oggi › Domani › «Chiedi all'agente» › «Verifica i ritiri di domani».
+    await page.goto('/dashboard');
+    const card = page.getByTestId('home-tomorrow');
+    await card.scrollIntoViewIfNeeded();
+    await p.tap(card.getByTestId('agent-entry'));
+    const panel = page.getByTestId('agent-panel');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByTestId('agent-subject')).toContainText(/^Domani, .+ · Ritiri e piano di domani$/u);
+    await p.tap(panel.getByRole('button', { name: 'Verifica i ritiri di domani' }));
+    await expect(panel.getByTestId('agent-answer')).toContainText('Restano da pianificare');
+    await p.shot(page, 'telefono-oggi-ritiri');
+    const oggi = (await panel.getByTestId('agent-answer').innerText()).replace(/\s+/g, ' ');
+    await page.keyboard.press('Escape');
+    // Piano di domani (telefono): stessa domanda «Verifica cosa manca», giorno e oggetto in testa; la barra delle azioni resta.
+    const planId = tomorrowPlans(w.orgId)[0]?.planId;
+    expect(planId).toBeTruthy();
+    await page.goto(`/production/${planId}`);
+    await p.tap(page.getByTestId('agent-entry'));
+    await expect(panel.getByTestId('agent-subject')).toContainText('Piano di produzione');
+    await p.tap(panel.getByRole('button', { name: 'Verifica cosa manca' }));
+    await expect(panel.getByTestId('agent-answer')).toContainText(/brioche/iu);
+    await p.shot(page, 'telefono-piano-manca');
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    // Desktop: pannello laterale non modale; il titolo del piano e le sue righe restano visibili accanto.
+    const desk = await browser.newContext({ storageState: { cookies: [], origins: [] }, viewport: { width: 1280, height: 860 } });
+    try {
+      const d = await desk.newPage();
+      await login(d, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
+      await d.goto(`/production/${planId}`);
+      await d.getByTestId('agent-entry').click();
+      const side = d.getByTestId('agent-panel');
+      await expect(side).toBeVisible();
+      await d.getByRole('button', { name: 'Verifica cosa manca' }).click();
+      await expect(side.getByTestId('agent-answer')).toContainText(/brioche/iu);
+      const h1 = (await d.getByRole('heading', { level: 1 }).boundingBox())!;
+      const box = (await side.boundingBox())!;
+      const visible = h1.x + h1.width <= box.x || h1.y + h1.height <= box.y;
+      expect(visible, 'il titolo del piano resta visibile accanto al pannello').toBe(true);
+      await d.screenshot({ path: path.join(OUT, `${MODE}-P3c-agente-pagine-desktop-piano.png`) });
+      p.shots.push(`${MODE}-P3c-agente-pagine-desktop-piano.png`);
+      p.notes.push(`Oggi, ritiri di domani: ${oggi.slice(0, 300)}`);
+      p.finish(visible ? 'giusto' : 'non completato', `risposta in Oggi e nel piano; desktop con il record visibile: ${visible ? 'sì' : 'no'}`);
+    } finally {
+      await desk.close();
+    }
+  });
 });

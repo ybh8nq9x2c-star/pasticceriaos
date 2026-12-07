@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeft, BookOpen } from 'lucide-react';
 import { notFound } from 'next/navigation';
+import { AgentEntry, type AgentQuestion } from '@/components/agent/AgentEntry';
 import { CompletionReportCard, CompletionReportLots } from '@/components/production/CompletionReportCard';
 import { PlanMovementsCard } from '@/components/production/PlanMovementsCard';
 import { DetailDisclosure } from '@/components/ui/DetailDisclosure';
@@ -22,6 +23,7 @@ import { doseOutputText, pieceName } from '@/modules/production/simulation';
 import { isPendingConfirmation } from '@/modules/production/status';
 import type { PlanStatus } from '@/modules/production/types';
 import { excludedLabel, requirementRowState, sortRequirements } from '@/modules/reporting/requirement-state';
+import { formatDate, romeDay } from '@/modules/whatsapp/language';
 import { getFinishedGoodsTheoretical, getIngredientRequirements } from '@/modules/reporting/service';
 import { CompleteProductionButton } from './CompleteProductionButton';
 import { DraftOrdersButton } from './DraftOrdersButton';
@@ -83,6 +85,12 @@ export default async function ProductionDetailPage({
     { ...reads.movements, label: 'movimenti dei prodotti finiti', ok: movements.finished !== null },
   ] : [reads.movements]);
 
+  // L'agente nella pagina: la verifica della bozza qui accanto; la sfornata si registra dal suo flusso (L'atto).
+  const agentQuestions: AgentQuestion[] = [
+    ...(plan.status === 'draft' ? [{ label: 'Verifica cosa manca', ask: { question: 'piano.manca' as const, planId: plan.id } }] : []),
+    ...(canComplete ? [{ label: 'Registra la sfornata', href: '#plan-atto' }] : []),
+  ];
+
   async function handleCancel(_formData: FormData): Promise<void> {
     'use server';
     await cancelPlanAction(id);
@@ -99,14 +107,19 @@ export default async function ProductionDetailPage({
           <StatusBadge label={pending ? 'Da confermare' : STATUS[plan.status].label}
             variant={pending ? 'amber' : STATUS[plan.status].variant} />
         </div>
-        <p className="text-sm">{plan.items.length} ricette · {formatQuantity(totalPortions)} porzioni</p>
-        {plan.status === 'draft' && (
-          // Stessa simulazione della chat, con giorno e righe di questo piano già scelti.
-          <Link href={`/production/simula?piano=${plan.id}`} data-testid="plan-check-link"
-            className="inline-flex min-h-[44px] items-center rounded-lg border border-border px-3 text-sm font-semibold text-primary hover:bg-surface-offset">
-            Verifica cosa manca
-          </Link>
-        )}
+        <p className="text-sm">{plan.items.length} {plan.items.length === 1 ? 'ricetta' : 'ricette'} · {formatQuantity(totalPortions)} porzioni</p>
+        <div className="flex flex-wrap gap-2">
+          {plan.status === 'draft' && (
+            // Stessa simulazione della chat, con giorno e righe di questo piano già scelti.
+            <Link href={`/production/simula?piano=${plan.id}`} data-testid="plan-check-link"
+              className="inline-flex min-h-[44px] items-center rounded-lg border border-border px-3 text-sm font-semibold text-primary hover:bg-surface-offset">
+              Verifica cosa manca
+            </Link>
+          )}
+          {agentQuestions.length > 0 && (
+            <AgentEntry day={formatDate(plan.planDate, romeDay(new Date()))} subject={`Piano di produzione · ${plan.items.length} ${plan.items.length === 1 ? 'ricetta' : 'ricette'}`} questions={agentQuestions} />
+          )}
+        </div>
       </header>
 
       {(flags.creato === '1' || flags.gia === '1') && (

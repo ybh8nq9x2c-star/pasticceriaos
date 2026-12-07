@@ -387,9 +387,56 @@ giorno resta `production.coverage`, «domani facciamo …» resta `production.pl
   «Vedi il calcolo», «Apri nell'app»; se basta il primo salva. «Vedi il calcolo» offre anche «Salva così».
 - **Stessa riga per chat e app**: «Apri nell'app» porta a `/production/simula?proposta=<id>`; ogni correzione nella
   pagina è una revisione nuova della stessa proposta (`origin: 'site'`) e un pulsante vecchio della chat risponde
-  «Questa simulazione è stata cambiata nell'app…» con la versione di adesso. Una simulazione nata nell'app non ha
-  riga (`link_id` obbligatorio): stato nell'indirizzo, chiave di richiesta, impronta dei dati visti.
+  «Questa simulazione è stata cambiata nell'app…» con la versione di adesso. Una simulazione nata nell'app diventa una
+  riga della stessa tabella senza chat (098, sezione sotto).
 - **Sola lettura**: il viewer riceve `production.simulate` (stessa risposta, nessun salvataggio).
+
+## Bozza nei due sensi: app → chat con «riprendi» (7 dicembre 2026, migration 098)
+
+Una sola bozza per la simulazione del piano, che sia nata in chat o nell'app: la riga di `whatsapp_proposals`
+(proprietario, organizzazione, revisione, scadenza, esito, impronta). Scelta motivata: `work_drafts` (ADR 011) non ha
+revisione né esito e serve ai moduli del piano e dell'import; la proposta del canale li ha già, con la presa in carico
+condivisa (`settle.ts`). La 098 rende `link_id` facoltativo **solo** per `kind = 'write'` (vincolo
+`whatsapp_proposals_app_draft_write`); la revoca (`whatsapp_close_links`) tocca solo le righe di quella chat.
+
+- **Nascita mai a una lettura**: `site-simulation.startAppSimulation` la chiama la pagina alla prima correzione (chi
+  scrive), al salvataggio o a «Continua in chat». Chiave di richiesta della pagina = `request_key` della riga (doppio
+  tocco → stessa riga); impronta dei dati visti (`seen`) confrontata con `state.world`, altrimenti «è cambiato
+  qualcosa» e nessuna riga. Una bozza aperta per persona, azione e giorno (`findOpenAppDraft`): un secondo dispositivo
+  la riprende con una revisione nuova, il primo riceve `changed`. Tetto 5 (`APP_DRAFT_CAP`): le più vecchie
+  `superseded`. Scadenza 12 ore (`APP_DRAFT_TTL_MS`); in chat torna quella della chat (30 minuti).
+- **Indirizzo**: dopo la nascita la pagina diventa `/production/simula?proposta=<id>` (`history.replaceState`, nessuna
+  navigazione); `ownSimulation` la fa leggere solo a chi l'ha aperta, nella sua organizzazione (altrimenti 404).
+- **Una sola conferma**: `saveAppSimulation` = nascita (o riuso) della riga + `confirmFromSite` → `settleProposal`, come
+  il pulsante in chat. Un rifiuto (ruolo cambiato) è l'esito della riga (`failed`), nulla è scritto.
+- **«riprendi»** (`engine.resumeDraft`, `RESUME_WORDS`; «riprendi sabato», «riprendi 10/12» filtrano il giorno):
+  elenca le bozze della stessa persona e organizzazione senza chat o già in questa chat (`listResumableDrafts`), rilegge
+  con il ruolo di adesso (`previewWrite`: chi consulta riceve il rifiuto e la bozza resta com'è), la lega alla chat con
+  un aggiornamento condizionato (`link_id is null`, revisione) e la mostra con `showPrepared` su una revisione nuova.
+  Scaduta: lo dice (`findLatestAppDraft`). Più bozze: riprende la più recente e nomina le altre.
+- **Ritrovarla**: in Oggi (`TomorrowCard`, «Simulazione lasciata aperta… Riprendi», `myOpenSimulation`) e in «Da
+  confermare» (`SiteProposal.where = 'app'`, «Bozza aperta nell'app»). «Continua in chat» compare solo a chi ha
+  collegato la propria chat (`readChannel`); senza Telegram la pagina funziona uguale.
+- **Collaudo**: `__integration__/24-bozza-app-telegram.itest.ts` (interruzione, due dispositivi, revisione superata,
+  doppio tocco, scadenza, cambio di ruolo, collegamento revocato, viewer, collega, senza Telegram, altra pasticceria,
+  tetto) e `supabase/tests/app_drafts_without_link.test.sql`.
+
+## Agente nelle pagine (ingresso contestuale, 7 dicembre 2026)
+
+`components/agent/AgentEntry.tsx` + `site-agent.ts`: «Chiedi all'agente» accanto al titolo del record. Domande
+PREDEFINITE (nessun testo libero, zero AI), giorno e oggetto sempre scritti in testa; telefono = `BottomSheet`, da
+768 px = pannello laterale non modale sopra barra delle azioni e navigazione (il record resta visibile).
+
+| Pagina | Domanda | Risposta |
+|---|---|---|
+| Oggi (scheda Domani) | Verifica i ritiri di domani · Verifica cosa manca nel piano | `bookings.coverage` · `production.simulate` |
+| Produzione › piano | Verifica cosa manca (bozza) · Registra la sfornata | `production.simulate` · flusso esistente (`#plan-atto`) |
+| Ricevimento con ordine | Confronta con l'ordine | ordinato / arrivato / residuo per riga (`orderLineResidual`) |
+| Banco | Prossimi ritiri | `bookings.coverage` di oggi (fasce, pronte, ritirate) |
+
+Le consultazioni girano con `readAnswer` e la sessione del sito (ruolo e RLS correnti); gli indirizzi pubblici della
+chat si tolgono, le offerte diventano collegamenti dell'app («Simula 1 dose in più» → `/production/simula?data=…&r=…`).
+Nessuna scrittura dal pannello.
 
 ## Ritiri di domani coperti dal piano (7 dicembre 2026, `proto/cosa-produrre-domani`)
 
@@ -593,7 +640,10 @@ Il banco usa un **secondo stack locale** (`bakeryos-telegram`, porte 55320-55324
    rilegge lo stato, `apply` che verifica l'esito) e in `LIST` di `registry.ts`; aggiorna
    l'elenco in `registry.test.ts`. Dichiara `idempotent: true` **solo** se il servizio riceve
    `ctx.requestKey`, restituisce lo stesso esito a parità di contenuto e rifiuta la stessa
-   chiave con contenuto diverso: è ciò che autorizza il recupero a ripetere la chiamata.
+   chiave con contenuto diverso: è ciò che autorizza il recupero a ripetere la chiamata. Fa
+   eccezione l'operazione idempotente **per natura**, provata da un collaudo: ripetuta con gli
+   stessi valori della proposta lascia lo stesso stato senza un secondo effetto, e con valori
+   diversi rifiuta (`bookings.assign_recipe`: collega solo una voce ancora senza ricetta).
 4. Intenzione in `interpret.ts`, con un test in `__tests__/interpret.test.ts`. Una **consultazione** non usa
    `doubt()` né un quadro: se manca un dato si chiede in testo (`askFor`). Aggiungi il caso all'inventario
    `reports/agent-chat/inventory.json`; se la funzione resta solo del sito o il dato non esiste, una voce in

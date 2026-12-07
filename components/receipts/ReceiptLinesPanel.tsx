@@ -110,7 +110,7 @@ export function ReceiptLinesPanel({
   );
 
   return (
-    <section aria-label="Righe del ricevimento" className="bg-surface-2 rounded-lg border border-border shadow-sm">
+    <section id="receipt-lines" aria-label="Righe del ricevimento" className="scroll-mt-20 bg-surface-2 rounded-lg border border-border shadow-sm">
       <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-divider">
         <h2 className="text-md font-semibold text-ink">Righe</h2>
         <span className="text-xs text-ink-muted">

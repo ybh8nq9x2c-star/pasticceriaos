@@ -90,15 +90,17 @@ export default async function TodayPage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-5">
         <HomePlan plan={plan} read={planRead} canWrite={canWrite} today={today} className="lg:col-start-1 lg:row-start-1" />
 
-        {/* «Cosa riesco a produrre?» e il piano di domani: la simulazione salvata si ritrova qui. */}
-        <Suspense fallback={null}>
-          <TomorrowCard today={today} className="lg:col-start-1 lg:row-start-3" />
-        </Suspense>
-
         <TodayFocusBlock focus={focus} orgId={home.orgId} userId={home.userId} className="lg:col-start-2 lg:row-span-2 lg:row-start-1" />
 
         <Suspense fallback={<HomeCostsFallback className="lg:col-start-1 lg:row-start-2" />}>
           <HomeCosts plan={planRead.ok ? plan : undefined} canWrite={canWrite} className="lg:col-start-1 lg:row-start-2" />
+        </Suspense>
+
+        {/* «Cosa riesco a produrre?», il piano di domani e i suoi ritiri. Nel flusso DOPO attività e costi: su
+            telefono il primo schermo resta data, piano di oggi e prossima azione (H6); su lg la griglia la mette
+            sotto i costi, come prima. */}
+        <Suspense fallback={null}>
+          <TomorrowCard today={today} className="lg:col-start-1 lg:row-start-3" />
         </Suspense>
 
         <section aria-labelledby="counter-title" data-testid="today-performance" className="space-y-2 rounded-xl border border-border bg-surface-2 p-4 sm:p-5 lg:col-span-2">

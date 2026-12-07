@@ -1822,6 +1822,42 @@
    ]
   },
   {
+   "id": "C09",
+   "area": "Magazzino › Ritiri",
+   "said": "ho coperto tutti i ritiri di domani mattina?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:bookings.coverage"
+   ],
+   "before": [
+    "read:bookings.query"
+   ],
+   "note": "Aggiunto il 2026-12-07 (turno, punto 2): «before» è l'esito a 7e26e27, dalle misure reports/turno/before-telefono.json (elenco dei ritiri, conti a mente)."
+  },
+  {
+   "id": "C10",
+   "area": "Magazzino › Ritiri",
+   "said": "i ritiri di domani entro le 9 sono coperti?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:bookings.coverage"
+   ],
+   "before": [
+    "read:bookings.query"
+   ],
+   "note": "Aggiunto il 2026-12-07 (turno, punto 2): la fascia «entro le 9» limita la copertura; «before» come C09."
+  },
+  {
    "id": "S01",
    "area": "Impostazioni",
    "said": "invita Luca come collaboratore",

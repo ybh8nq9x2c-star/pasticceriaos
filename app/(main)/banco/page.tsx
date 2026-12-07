@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { AgentEntry } from '@/components/agent/AgentEntry';
 import { LinkPending } from '@/components/ui/LinkPending';
+import { formatDate } from '@/modules/whatsapp/language';
 import { requireSession } from '@/modules/identity/service';
 import { getTodayFinishedGoodsTheoreticalSummary } from '@/modules/reporting/service';
 import { listCustomerOrders } from '@/modules/customers/service';
@@ -41,9 +43,7 @@ export default async function BancoPage() {
 
   return (
     <div className="f0b-page mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
-      <header>
-        <h1 className="text-3xl font-bold">Banco</h1>
-      </header>
+      <h1 className="text-3xl font-bold">Banco</h1>
 
       {manualSales ? (
       <section aria-labelledby="vendita" className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
@@ -96,10 +96,12 @@ export default async function BancoPage() {
           </ul>
         )}
         <SourceStamp source={sectionSource([reads.ritiri])} retryHref="/banco" section="ritiri" />
+        {/* «Prossimi ritiri»: la stessa risposta della chat (coperti, mancanti, pronti) subito all'apertura. Il Banco
+            ha un tetto di sei gesti (F0b): l'ingresso prende il posto del collegamento, che resta nel pannello. */}
         {reads.ritiri.ok && (
-          <Link href={pickups.length ? '/customers' : '/inventory/ritiri'} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
-            {pickups.length ? 'Apri i ritiri' : 'Vedi altri giorni'}
-          </Link>
+          <AgentEntry label="Prossimi ritiri" autoAsk day={formatDate(romeToday(), romeToday())} subject="Banco · ritiri dei clienti"
+            questions={[{ label: 'Prossimi ritiri', ask: { question: 'ritiri.oggi' } }]}
+            links={[pickups.length ? { label: 'Apri i ritiri', href: '/customers' } : { label: 'Vedi altri giorni', href: '/inventory/ritiri' }]} />
         )}
       </section>
 

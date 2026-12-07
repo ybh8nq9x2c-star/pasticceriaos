@@ -11,10 +11,15 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
   uscita in `reports/turno/before-telefono.json` e `before-*.png`.
 - Migrazioni solo in `supabase/migrations_v2/` + `CHAIN`, provate solo sullo stack locale; mai sul progetto
   Supabase di produzione.
-- Punto 3: la bozza condivisa riusa `whatsapp_proposals` (ha già proprietario, organizzazione, revisione,
-  scadenza ed esito); manca solo `link_id` facoltativo per le bozze nate nell'app (da decidere con l'audit di
-  ogni query su `link_id`). Ripresa in chat con una frase («riprendi»), non con un deep link (nessun nome del bot
-  nel codice).
+- Punto 3: la bozza condivisa riusa `whatsapp_proposals` (proprietario, organizzazione, revisione, scadenza ed
+  esito ci sono già). Dopo l'audit di ogni query su `link_id`, l'unico cambio di schema è `link_id` facoltativo
+  (migrazione 098, solo stack locale; passi di rilascio in `PRODUCTION_ROLLOUT.md` §37: 098 PRIMA del codice). La
+  bozza dell'app vale 12 ore (quella della chat 30 minuti), una aperta per persona, azione e giorno, al massimo 5
+  (la sesta sostituisce la più vecchia). Ripresa in chat con una frase («riprendi», «riprendi giovedì»), non con
+  un deep link (nessun nome del bot nel codice). Un salvataggio rifiutato per ruolo segna la riga «failed», come
+  già fa la conferma dal sito: la pagina offre una copia con le stesse quantità.
+- Ingressi dell'agente nelle pagine: domande predefinite, risposta dallo stesso motore della chat (`readAnswer`)
+  con la sessione del sito, nessuna scrittura dal pannello; le offerte diventano collegamenti dell'app.
 - Punto 2: nessuno schema nuovo. UNA ripartizione derivata (`modules/production/pickup-coverage.ts`) letta da
   chat, app e simulazione: i pezzi disponibili (sfornati dichiarati + dosi non ancora sfornate) vanno prima ai
   ritiri già fatti, poi alle fasce in ordine di orario; nessun cliente viene scelto a mano. «Mattina» = fino alle
@@ -94,7 +99,41 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
     12 → «Simula 1 dose in più» → 80, 8 al banco, piano 3 → 4 solo alla conferma, prenotazioni invariate), P2b
     giusto nell'app (Mattina → fasce → Simula → Salva: 6 tocchi, nessun conto a mente); 0 chiamate AI.
 
+- Punto 3 — agente nelle pagine e bozza nei due sensi:
+  - bozza persistente: `/production/simula?proposta=<id>` identifica la bozza; il server rilegge proprietario e
+    organizzazione a ogni lettura e scrittura (bozza di un collega o di un'altra pasticceria = non trovata). Nasce
+    solo da un'azione del server, mai da una lettura; il doppio tocco ritrova la stessa riga (chiave di richiesta);
+  - app → chat: «Continua in chat» nell'intestazione della simulazione; in chat «riprendi» lega la bozza alla chat
+    con un aggiornamento condizionato e la rifà con saldo, piano e arrivi di adesso. Pagina e pulsanti della chat
+    condividono la revisione: chi cambia per primo rende superati gli altri, la pagina lo dice e si aggiorna;
+  - chat → app: «Apri nell'app» porta alla stessa bozza anche dopo il login (indirizzo conservato, provato);
+  - senza Telegram: la bozza vive nell'app e si salva dall'app; Oggi mostra «Simulazione lasciata aperta» con
+    «Riprendi»; scaduta, «riprendi» lo dice e la pagina riparte da una copia con le stesse quantità;
+  - ruoli: il viewer consulta e simula senza creare righe; il collega vede il piano salvato, non la bozza
+    personale; link della chat revocato → la proposta della chat è revocata, la bozza dell'app resta salvabile
+    dall'app; ruolo cambiato → «riprendi» rifiutato senza toccare la bozza, salvataggio rifiutato («failed»);
+  - «Chiedi all'agente» (`components/agent/AgentEntry.tsx`): su telefono pannello dal basso, raggiungibile con il
+    pollice; da 768 px pannello laterale non modale sotto la barra, il record resta visibile; in testa sempre
+    giorno e oggetto. Oggi: «Verifica i ritiri di domani», «Verifica cosa manca nel piano»; piano: «Verifica cosa
+    manca», «Registra la sfornata» (porta a «L'atto»); Banco: «Prossimi ritiri»; ricevimento con ordine:
+    «Confronta con l'ordine» (ordinati, arrivati, in questa bozza, residuo per riga). Le azioni rapide restano
+    dov'erano. «Registra la sfornata» e «Confronta con l'ordine» per ora portano al punto giusto o riassumono:
+    la sostanza arriva con 4D e 4C;
+  - H6 di `87-home-mattina` è rotto in produzione da `7e26e27`: sul telefono la card di domani spingeva le attività
+    fuori dal primo schermo. Qui la card segue i costi nel DOM; la griglia da desktop non cambia;
+  - Banco ha un tetto di 6 gesti (F0b; H6 di `95-faseH-s3` durante la vendita rapida): con l'ingresso
+    nell'intestazione erano 7. «Prossimi ritiri» prende quindi il posto del collegamento della sezione ritiri, che
+    resta dentro il pannello («Apri i ritiri» / «Vedi altri giorni»); con una sola domanda il tocco risponde subito;
+  - prove: catena SQL da zero (49 suite, `app_drafts_without_link.test.sql`, down e up); integrazione
+    `24-bozza-app-telegram.itest.ts` 17 (interruzione, due dispositivi, revisione superata, doppio tocco, link
+    revocato, cambio di ruolo, viewer, collega, senza Telegram, altra pasticceria, scadenza, tetto, agente =
+    stesse righe della chat); suite del canale 24 file / 527; unitaria 1947; typecheck pulito, lint 0 errori;
+    e2e completa (`local.sh all`) 191 superati, 0 falliti, 13 saltati (97–99 si saltano da soli sullo stack
+    parallelo; A8, E35, TP1, TP2 come prima); ADR 018 F0 da telefono e da desktop verdi;
+  - misure «dopo»: P3 giusto (3 tocchi, 0 campi riscritti contro 5, 1 cambio di canale voluto, 0 AI), P3b giusto
+    (link della chat → login → stessa bozza, 2 tocchi), P3c giusto (Oggi e piano su telefono, desktop con il
+    record visibile, 4 tocchi). Schermate `after-P3*.png`.
+
 ## Prossimo passo
-- Punto 3 (agente nelle pagine, bozza nei due sensi): `link_id` facoltativo su `whatsapp_proposals` per le bozze
-  nate nell'app (migrazione locale + audit delle query su `link_id`), ingressi contestuali in Oggi, Produzione,
-  Magazzino e Banco, ripresa in chat con «riprendi».
+- Punto 4 (A–D): «Usa 2 crostate» con un tocco anche in chat, «Salva in bozza» con ciò che resta da coprire,
+  DDT da Telegram riaperto nell'app dalla stessa pratica, «Ne sono uscite 54 invece di 60».

@@ -2127,3 +2127,21 @@ prima del push, con gli stessi valori):
 
 **Esito del rilascio:** registrato nella nota locale di consegna. Un commit di sola documentazione dopo il push
 farebbe un altro deploy.
+
+## 37. Migration 098 — bozze della simulazione nate nell'app (`proto/cosa-produrre-domani`, NON applicata in produzione)
+
+> Verificata solo sullo stack locale isolato (catena da zero + 49 suite SQL, poi `_down` e di nuovo su, il
+> 2026-12-07). Nessuna applicazione in produzione: va fatta **prima** del codice che la usa, con GO esplicito.
+
+- **Cosa cambia**: `whatsapp_proposals.link_id` diventa facoltativo solo per `kind = 'write'` (vincolo
+  `whatsapp_proposals_app_draft_write`), indice parziale `whatsapp_proposals_app_drafts` sulle righe senza chat.
+  Nessuna funzione nuova, nessun permesso nuovo: la tabella resta del solo service role.
+- **Compatibilità**: il codice di prima scrive sempre `link_id`; le righe esistenti non cambiano. La revoca
+  (`whatsapp_close_links`, 095) filtra per collegamento e non tocca le bozze senza chat.
+- **Pre-check (sola lettura)**: `select count(*) from whatsapp_proposals where link_id is null` = 0;
+  `select is_nullable from information_schema.columns where table_name = 'whatsapp_proposals' and column_name = 'link_id'` = `NO`.
+- **Ordine**: migration 098 → deploy del codice. Il codice nuovo senza la 098 fallisce alla nascita della bozza
+  (violazione di NOT NULL) e la pagina resta sulla copia locale: niente perdita di dati, ma niente bozza.
+- **Rollback**: prima il codice di prima (redeploy), poi `098_app_drafts_without_link_down.sql`, che **elimina** le
+  bozze nate nell'app (righe con `link_id` null) e rimette NOT NULL. Mai in avanti (`!exclude` nella `CHAIN`).
+

@@ -31,7 +31,7 @@ import type { ActionContext, ChannelRole, SourceMedia } from './contract';
 import { loadCatalog } from './catalog';
 import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
 import { amendFrame, answerPending, interpret, type Outcome, type PreviousTopic } from './interpret';
-import { buildVocabulary, findDates, findQuantities, fold, romeDay, tokenize } from './language';
+import { buildVocabulary, findDates, findQuantities, fold, formatDate, romeDay, tokenize } from './language';
 import type { Inbound, OutMessage, Transport } from './meta';
 import { transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes, type TranscriptIssue } from './reading';
@@ -125,6 +125,8 @@ const keepOrigin = (replace: repo.ProposalRow, payload: StoredPayload): StoredPa
 
 const CONFIRM_WORDS = /^(?:ok|okay|okey|si|va bene|vabbene|confermo|conferma|confermato|procedi|vai|fatto|d accordo|certo|perfetto)$/u;
 const CANCEL_WORDS = /^(?:annulla|no|lascia stare|lascia perdere|niente|stop|ferma|non farlo)$/u;
+/** «riprendi», «riprendi sabato», «riprendi la simulazione di domani»: la bozza aperta nell'app continua qui. */
+const RESUME_WORDS = /^riprendi(?:la)?(?: \S+){0,6}$/u;
 
 // ── Ingresso ─────────────────────────────────────────────────────────────────
 const claimAttempts = new Map<string, { count: number; resetAt: number }>();
@@ -659,6 +661,8 @@ async function onText(turn: Turn, body: string): Promise<void> {
     return;
   }
 
+  if (RESUME_WORDS.test(bare)) { await resumeDraft(turn, body); return; }
+
   // Rettifica a un riepilogo di merce arrivata («del burro ne sono arrivati 8 kg», «riga 3: 8 kg»,
   // «la riga 2 è Farina 00»): cambia SOLO quella riga della stessa bozza; la conferma resta il pulsante.
   if (await amendOpenReceiving(turn, open, body)) return;
@@ -943,6 +947,62 @@ async function askFrame(turn: Turn, built: Extract<Built, { type: 'ask' }>, sour
   turn.out.push(pending.options && pending.options.length > 0
     ? optionsMessage(proposal.id, proposal.revision, 'answer', built.question, pending.options.map((o) => o.label), built.notes)
     : text(built.question, ...built.notes.map((n) => `_${n}_`)));
+}
+
+// ── «Riprendi» ───────────────────────────────────────────────────────────────
+const planDateOf = (p: repo.ProposalRow): string =>
+  String(((p.payload as unknown as StoredPayload).draft?.payload as { planDate?: unknown } | undefined)?.planDate ?? '');
+
+/**
+ * «Riprendi»: la simulazione che la persona ha aperto nell'app (riga senza chat, 098) o lasciato a metà qui
+ * continua in questa chat. Riprendere vuol dire RILEGGERE lo stato (saldo, piano, arrivi, ruolo di adesso) e
+ * salire di revisione: la pagina rimasta aperta con la versione vecchia non salva più e mostra quella nuova.
+ * Solo le bozze della stessa persona e organizzazione: quelle di un collega qui non esistono.
+ */
+async function resumeDraft(turn: Turn, body: string): Promise<void> {
+  const drafts = (await repo.listResumableDrafts(turn.link.user_id, turn.link.organization_id, turn.link.id))
+    .filter((p) => p.action_id === PLAN_CHECK);
+  const [asked] = findDates(tokenize(body), turn.today).filter((d) => !d.past);
+  const pool = asked ? drafts.filter((p) => planDateOf(p) === asked.iso) : drafts;
+  const day = (iso: string) => formatDate(iso, turn.today);
+  if (pool.length === 0) {
+    // Scaduta (per quel giorno, se è detto): lo si dice, invece di «non c'è nulla».
+    const latest = await repo.findLatestAppDraft(turn.link.user_id, turn.link.organization_id, PLAN_CHECK, asked?.iso);
+    if (latest && (latest.status === 'expired' || new Date(latest.expires_at).getTime() <= turn.now.getTime())) {
+      turn.out.push(text(`La simulazione che avevi aperto nell'app per ${day(planDateOf(latest))} è scaduta (le bozze dell'app valgono 12 ore). Riscrivi la richiesta, ad esempio «Per domani riesco a fare 60 brioche?»: la rifaccio con i dati di adesso.`));
+      return;
+    }
+    if (asked && drafts.length > 0) {
+      const days = [...new Set(drafts.map(planDateOf))].map(day).join(', ');
+      turn.out.push(text(`Per ${day(asked.iso)} non ho simulazioni da riprendere. Ne hai per ${days}: scrivi «riprendi» seguito dal giorno.`));
+      return;
+    }
+    turn.out.push(text('Non hai simulazioni da riprendere. Scrivi cosa vuoi produrre, ad esempio «Per domani riesco a fare 60 brioche?».'));
+    return;
+  }
+  const target = pool[0];
+  const stored = target.payload as unknown as StoredPayload;
+  const draft = stored.draft!;
+  let prepared: Prepared;
+  try {
+    // Con il ruolo di adesso: chi nel frattempo è passato a consultare riceve il rifiuto, la bozza resta com'è.
+    prepared = await previewWrite(draft.actionId, draft.payload, turn.role, await contextFor(turn, target.request_key, null));
+  } catch (error) {
+    logTechnical('riprendi', draft.actionId, error);
+    turn.out.push(text(refusal(error)));
+    return;
+  }
+  // Legata a questa chat solo se è ancora senza chat: due «riprendi» contemporanei non la prendono due volte.
+  const bound = target.link_id === null
+    ? await repo.transitionProposal(target.id, { status: 'open', revision: target.revision, unlinked: true, notExpired: true }, { link_id: turn.link.id, revision: target.revision + 1 })
+    : target;
+  if (!bound) { turn.out.push(text('Questa simulazione è cambiata proprio adesso: scrivi di nuovo «riprendi».')); return; }
+  const others = drafts.filter((p) => p.id !== target.id);
+  const preface = [
+    `Riprendo la simulazione per ${day(planDateOf(target))}, ${target.link_id === null ? 'aperta nell\'app' : 'lasciata qui'}: l'ho rifatta con saldo, piano e arrivi di adesso.`,
+    ...(others.length > 0 ? [`Ne hai anche per ${[...new Set(others.map(planDateOf))].map(day).join(', ')}: scrivi «riprendi» seguito dal giorno.`] : []),
+  ].join('\n');
+  await showPrepared(turn, draft, stored.frame ?? null, stored.notes ?? [], null, bound, target.request_key, prepared, preface);
 }
 
 /** Riepilogo di una scrittura: nasce dai valori `resolved` che andranno al servizio. */

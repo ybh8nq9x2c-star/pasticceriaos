@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 097_reporting_overview.sql
+// Ultima migration della catena al momento della generazione: 098_app_drafts_without_link.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -1661,14 +1661,14 @@ isOneToOne: false
                   ]
                 },"whatsapp_proposals": {
                   Row: {
-                    "action_id": string,"applied_at": string | null,"created_at": string,"error": string | null,"expires_at": string,"fingerprint": string | null,"id": string,"kind": string,"link_id": string,"organization_id": string,"payload": NonNullable<Json>,"pending": Json | null,"receipt": Json | null,"request_key": string,"revision": number,"source_event_id": string | null,"status": string,"summary": string,"updated_at": string,"user_id": string
+                    "action_id": string,"applied_at": string | null,"created_at": string,"error": string | null,"expires_at": string,"fingerprint": string | null,"id": string,"kind": string,"link_id": string | null,"organization_id": string,"payload": NonNullable<Json>,"pending": Json | null,"receipt": Json | null,"request_key": string,"revision": number,"source_event_id": string | null,"status": string,"summary": string,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "action_id": string,"applied_at"?: string | null,"created_at"?: string,"error"?: string | null,"expires_at": string,"fingerprint"?: string | null,"id"?: string,"kind": string,"link_id": string,"organization_id": string,"payload"?: NonNullable<Json>,"pending"?: Json | null,"receipt"?: Json | null,"request_key"?: string,"revision"?: number,"source_event_id"?: string | null,"status"?: string,"summary": string,"updated_at"?: string,"user_id": string
+                    "action_id": string,"applied_at"?: string | null,"created_at"?: string,"error"?: string | null,"expires_at": string,"fingerprint"?: string | null,"id"?: string,"kind": string,"link_id"?: string | null,"organization_id": string,"payload"?: NonNullable<Json>,"pending"?: Json | null,"receipt"?: Json | null,"request_key"?: string,"revision"?: number,"source_event_id"?: string | null,"status"?: string,"summary": string,"updated_at"?: string,"user_id": string
                   }
                   Update: {
-                    "action_id"?: string,"applied_at"?: string | null,"created_at"?: string,"error"?: string | null,"expires_at"?: string,"fingerprint"?: string | null,"id"?: string,"kind"?: string,"link_id"?: string,"organization_id"?: string,"payload"?: NonNullable<Json>,"pending"?: Json | null,"receipt"?: Json | null,"request_key"?: string,"revision"?: number,"source_event_id"?: string | null,"status"?: string,"summary"?: string,"updated_at"?: string,"user_id"?: string
+                    "action_id"?: string,"applied_at"?: string | null,"created_at"?: string,"error"?: string | null,"expires_at"?: string,"fingerprint"?: string | null,"id"?: string,"kind"?: string,"link_id"?: string | null,"organization_id"?: string,"payload"?: NonNullable<Json>,"pending"?: Json | null,"receipt"?: Json | null,"request_key"?: string,"revision"?: number,"source_event_id"?: string | null,"status"?: string,"summary"?: string,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {

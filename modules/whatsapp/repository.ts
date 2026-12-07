@@ -65,7 +65,8 @@ export type ProposalStatus = 'open' | 'applying' | 'applied' | 'failed' | 'cance
 export interface ProposalRow {
   id: string;
   organization_id: string;
-  link_id: string;
+  /** Chat in cui vive la proposta; null = bozza nata nell'app (098), che «riprendi» lega alla chat di chi l'ha aperta. */
+  link_id: string | null;
   user_id: string;
   kind: 'write' | 'choice' | 'question';
   action_id: string;
@@ -356,7 +357,7 @@ export async function insertAiCall(row: {
 
 // ── Proposte ─────────────────────────────────────────────────────────────────
 export async function insertProposal(row: {
-  organizationId: string; linkId: string; userId: string; kind: ProposalRow['kind']; actionId: string;
+  organizationId: string; linkId: string | null; userId: string; kind: ProposalRow['kind']; actionId: string;
   payload: unknown; summary: string; pending?: unknown; fingerprint?: string | null; sourceEventId?: string | null;
   revision?: number; expiresAt: string; requestKey?: string;
   /** Evento del turno che ha creato la proposta (in `payload.origin_event_id`): una rielaborazione dello stesso evento la ritrova. */
@@ -398,6 +399,58 @@ export async function listMemberProposals(userId: string, organizationId: string
   return (data ?? []) as ProposalRow[];
 }
 
+/**
+ * Bozze che «riprendi» può portare in questa chat: scritture aperte e non scadute della STESSA persona e
+ * organizzazione, ancora senza chat (nate nell'app, 098) o già in questa chat. Quelle di un collega non ci sono.
+ */
+export async function listResumableDrafts(userId: string, organizationId: string, linkId: string): Promise<ProposalRow[]> {
+  const { data, error } = await db().from('whatsapp_proposals').select('*')
+    .eq('user_id', userId).eq('organization_id', organizationId).eq('kind', 'write').eq('status', 'open').is('pending', null)
+    .gt('expires_at', new Date().toISOString()).or(`link_id.is.null,link_id.eq.${linkId}`)
+    .order('updated_at', { ascending: false }).limit(10);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []) as ProposalRow[];
+}
+
+/** La proposta di una persona con quella chiave di richiesta: la pagina dell'app ne usa una per tutta la visita. */
+export async function findMemberProposalByRequestKey(userId: string, organizationId: string, requestKey: string): Promise<ProposalRow | null> {
+  const { data, error } = await db().from('whatsapp_proposals').select('*')
+    .eq('user_id', userId).eq('organization_id', organizationId).eq('request_key', requestKey)
+    .order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return (data as ProposalRow | null) ?? null;
+}
+
+/** L'ultima bozza nata nell'app, anche scaduta: «riprendi» dice che è scaduta invece di «non c'è nulla». */
+export async function findLatestAppDraft(userId: string, organizationId: string, actionId: string, day?: string): Promise<ProposalRow | null> {
+  let query = db().from('whatsapp_proposals').select('*')
+    .eq('user_id', userId).eq('organization_id', organizationId).eq('kind', 'write').eq('action_id', actionId)
+    .is('link_id', null).in('status', ['open', 'expired']);
+  if (day) query = query.eq('payload->draft->payload->>planDate', day);
+  const { data, error } = await query.order('updated_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return (data as ProposalRow | null) ?? null;
+}
+
+/** La bozza aperta nell'app per la stessa azione e lo stesso giorno: si riusa (revisione nuova), non se ne apre un'altra. */
+export async function findOpenAppDraft(userId: string, organizationId: string, actionId: string, day: string): Promise<ProposalRow | null> {
+  const { data, error } = await db().from('whatsapp_proposals').select('*')
+    .eq('user_id', userId).eq('organization_id', organizationId).eq('kind', 'write').eq('status', 'open').eq('action_id', actionId)
+    .is('link_id', null).gt('expires_at', new Date().toISOString()).eq('payload->draft->payload->>planDate', day)
+    .order('updated_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return (data as ProposalRow | null) ?? null;
+}
+
+/** Bozze aperte nell'app da una persona (tetto, come `work_drafts`): le più vecchie oltre il tetto smettono di valere. */
+export async function listOpenAppDrafts(userId: string, organizationId: string): Promise<ProposalRow[]> {
+  const { data, error } = await db().from('whatsapp_proposals').select('*')
+    .eq('user_id', userId).eq('organization_id', organizationId).eq('status', 'open').is('link_id', null)
+    .order('updated_at', { ascending: false }).limit(50);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []) as ProposalRow[];
+}
+
 export async function listOpenProposals(linkId: string): Promise<ProposalRow[]> {
   const { data, error } = await db().from('whatsapp_proposals').select('*')
     .eq('link_id', linkId).eq('status', 'open').gt('expires_at', new Date().toISOString())
@@ -412,12 +465,13 @@ export async function listOpenProposals(linkId: string): Promise<ProposalRow[]> 
  */
 export async function transitionProposal(
   id: string,
-  from: { status: ProposalStatus; revision: number; notExpired?: boolean },
-  to: Partial<{ status: ProposalStatus; revision: number; payload: unknown; summary: string; pending: unknown; fingerprint: string | null; receipt: unknown; error: string | null; applied_at: string; expires_at: string }>,
+  from: { status: ProposalStatus; revision: number; notExpired?: boolean; /** solo se è ancora una bozza senza chat (098) */ unlinked?: boolean },
+  to: Partial<{ status: ProposalStatus; revision: number; payload: unknown; summary: string; pending: unknown; fingerprint: string | null; receipt: unknown; error: string | null; applied_at: string; expires_at: string; link_id: string }>,
 ): Promise<ProposalRow | null> {
   let query = db().from('whatsapp_proposals').update({ ...to, updated_at: new Date().toISOString() })
     .eq('id', id).eq('status', from.status).eq('revision', from.revision);
   if (from.notExpired) query = query.gt('expires_at', new Date().toISOString());
+  if (from.unlinked) query = query.is('link_id', null);
   const { data, error } = await query.select('*').maybeSingle();
   if (error) throw mapSupabaseError(error);
   return (data as ProposalRow | null) ?? null;

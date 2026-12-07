@@ -1,15 +1,20 @@
 // =============================================================================
 // modules/whatsapp/site-simulation.ts — «Cosa riesco a produrre?» dal sito.
 //
-// Stessa azione della chat (`production.plan_check`, handlers/simulation.ts), due ingressi:
+// Stessa azione della chat (`production.plan_check`, handlers/simulation.ts), una sola bozza per due ingressi:
 //   • simulazione nata in chat: la pagina apre la STESSA riga di `whatsapp_proposals` (solo chi l'ha aperta,
 //     nella sua organizzazione). Ogni correzione fatta nella pagina diventa una revisione nuova di quella riga:
-//     i pulsanti rimasti in chat appartengono a una versione vecchia e non confermano più nulla. Il salvataggio
-//     passa dalla presa in carico condivisa (`confirmFromSite`): chi arriva secondo trova l'esito già scritto.
-//   • simulazione nata nell'app (Oggi, dettaglio del piano): `whatsapp_proposals.link_id` è obbligatorio, quindi
-//     niente riga condivisa. Lo stato vive nell'indirizzo della pagina; il salvataggio porta una chiave di
-//     richiesta (un doppio tocco crea un piano solo) e l'impronta dei dati visti (se nel frattempo è cambiato
-//     qualcosa, non scrive e ricarica). Contratto minimo per riprendere fra canali: rapporto del prototipo.
+//     i pulsanti rimasti in chat appartengono a una versione vecchia e non confermano più nulla.
+//   • simulazione nata nell'app (Oggi, dettaglio del piano, domanda scritta): alla prima correzione, al
+//     salvataggio o a «Continua in chat» diventa una riga della stessa tabella SENZA chat (`link_id` null, 098),
+//     mai a una semplice lettura. Proprietario, organizzazione, revisione, scadenza (12 ore) ed esito sono quelli
+//     della riga; l'indirizzo della pagina diventa `?proposta=<id>` e il server rilegge chi può vederla (solo chi
+//     l'ha aperta). Una sola bozza aperta per persona, azione e giorno: la si riusa con una revisione nuova; oltre
+//     cinque le più vecchie smettono di valere. In chat «riprendi» la lega alla chat di chi l'ha aperta
+//     (engine.ts): la pagina rimasta aperta con la revisione vecchia non salva più e mostra quella di adesso.
+//     Chi non ha collegato Telegram lavora nell'app allo stesso modo: la bozza resta sul server.
+// Il salvataggio passa sempre dalla presa in carico condivisa (`confirmFromSite`): chi arriva secondo trova
+// l'esito già scritto. Chi consulta (ruolo viewer) simula nella pagina senza che nasca alcuna riga.
 // =============================================================================
 import 'server-only';
 import { ZodError } from 'zod';
@@ -21,13 +26,18 @@ import type { ActionContext } from './contract';
 import type { Frame, RecipeItem } from './frames';
 import { checkSchema, PLAN_CHECK, type CheckPayload } from './handlers/simulation';
 import { romeDay } from './language';
-import { ActionRefused, applyWrite, previewWrite } from './registry';
+import { ActionRefused, previewWrite } from './registry';
 import { summaryText } from './render';
 import * as repo from './repository';
 import type { StoredPayload } from './settle';
 import { confirmFromSite } from './site';
 
 const PROPOSAL_TTL_MS = 30 * 60 * 1000;
+/** Una bozza nata nell'app dura un turno: chi viene interrotto la ritrova (nell'app o in chat) fino a 12 ore dopo. */
+export const APP_DRAFT_TTL_MS = 12 * 60 * 60 * 1000;
+/** Bozze aperte nell'app per persona, come `work_drafts` (ADR 011): oltre, le più vecchie smettono di valere. */
+const APP_DRAFT_CAP = 5;
+const ttlOf = (p: { link_id: string | null }) => (p.link_id ? PROPOSAL_TTL_MS : APP_DRAFT_TTL_MS);
 
 export interface LinkedSimulation {
   proposalId: string;
@@ -39,6 +49,8 @@ export interface LinkedSimulation {
   receipt: string[] | null;
   /** Perché la simulazione della chat non vale più: la pagina riparte da una copia con gli stessi dati. */
   note: string | null;
+  /** `chat`: la riga vive in una chat (nata lì o ripresa con «riprendi»); `app`: bozza dell'app, senza chat. */
+  where: 'chat' | 'app';
 }
 
 const CLOSED_NOTE: Partial<Record<repo.ProposalStatus, string>> = {
@@ -63,15 +75,28 @@ async function ownSimulation(id: string): Promise<{ proposal: repo.ProposalRow; 
 }
 
 function linked(proposal: repo.ProposalRow, payload: CheckPayload): LinkedSimulation {
+  const where = proposal.link_id ? 'chat' as const : 'app' as const;
+  const base = { proposalId: proposal.id, payload, where };
   const live = proposal.status === 'open' && proposal.kind === 'write' && new Date(proposal.expires_at).getTime() > Date.now();
-  if (live) return { proposalId: proposal.id, revision: proposal.revision, status: 'live', payload, receipt: null, note: null };
-  if (proposal.status === 'applying') return { proposalId: proposal.id, revision: null, status: 'applying', payload, receipt: null, note: 'Il salvataggio è in corso: tra un momento vedi il piano.' };
-  if (proposal.status === 'applied') return { proposalId: proposal.id, revision: null, status: 'applied', payload, receipt: proposal.receipt?.lines ?? [], note: null };
+  if (live) return { ...base, revision: proposal.revision, status: 'live', receipt: null, note: null };
+  if (proposal.status === 'applying') return { ...base, revision: null, status: 'applying', receipt: null, note: 'Il salvataggio è in corso: tra un momento vedi il piano.' };
+  if (proposal.status === 'applied') return { ...base, revision: null, status: 'applied', receipt: proposal.receipt?.lines ?? [], note: null };
+  if (where === 'app') {
+    const note = APP_CLOSED_NOTE[proposal.status === 'open' ? 'expired' : proposal.status] ?? 'Questa bozza non vale più: questa è una copia con le stesse quantità.';
+    return { ...base, revision: null, status: 'closed', receipt: null, note };
+  }
   const note = proposal.status === 'open'
     ? (proposal.kind === 'write' ? CLOSED_NOTE.expired! : 'In chat aspetto ancora una scelta: qui puoi deciderla tu, sulla copia.')
     : CLOSED_NOTE[proposal.status] ?? 'La simulazione della chat non vale più: questa è una copia con le stesse quantità.';
-  return { proposalId: proposal.id, revision: null, status: 'closed', payload, receipt: null, note };
+  return { ...base, revision: null, status: 'closed', receipt: null, note };
 }
+
+const APP_CLOSED_NOTE: Partial<Record<repo.ProposalStatus, string>> = {
+  superseded: 'Questa bozza è stata sostituita da una più recente: questa è una copia con le stesse quantità.',
+  expired: 'La bozza è scaduta (vale 12 ore): questa è una copia con le stesse quantità.',
+  cancelled: 'La bozza era stata annullata: questa è una copia con le stesse quantità.',
+  failed: 'Il salvataggio non era riuscito: questa è una copia con le stesse quantità.',
+};
 
 /** La simulazione aperta in chat, così com'è adesso. */
 export async function getLinkedSimulation(id: string): Promise<LinkedSimulation> {
@@ -133,7 +158,7 @@ export async function reviseLinkedSimulation(id: string, revision: number, raw: 
   };
   const next = await repo.transitionProposal(id, { status: 'open', revision }, {
     status: 'open', revision: revision + 1, payload: stored, summary: summaryText(result.title, result.lines),
-    pending: null, fingerprint: prepared.fingerprint, expires_at: new Date(Date.now() + PROPOSAL_TTL_MS).toISOString(),
+    pending: null, fingerprint: prepared.fingerprint, expires_at: new Date(Date.now() + ttlOf(proposal)).toISOString(),
   });
   if (!next) return { outcome: 'changed', simulation: await getLinkedSimulation(id) };
   return { outcome: 'revised', revision: next.revision };
@@ -161,27 +186,87 @@ export async function saveLinkedSimulation(id: string, revision: number): Promis
   return { outcome: 'closed', message: outcome.message };
 }
 
+export type StartOutcome =
+  | { outcome: 'started'; simulation: LinkedSimulation }
+  /** I dati letti sono cambiati dopo il conto della pagina: nessuna bozza, la pagina ricarica. */
+  | { outcome: 'changed'; message: string }
+  | { outcome: 'closed'; message: string };
+
 /**
- * Salva una simulazione nata nell'app. `requestKey` resta lo stesso per tutta la pagina: il secondo tocco
- * ritrova il piano già creato. `seen` è l'impronta dei dati con cui la pagina ha fatto il conto.
+ * La simulazione nata nell'app diventa una bozza sul server (098). La chiamano un'azione della pagina (prima
+ * correzione, salvataggio, «Continua in chat»), mai una lettura. `requestKey` resta lo stesso per tutta la pagina:
+ * un secondo tocco ritrova la stessa bozza; `seen` è l'impronta dei dati con cui la pagina ha fatto il conto.
+ * Chi consulta soltanto riceve il rifiuto del registro (la simulazione è un'azione di chi scrive): nessuna riga.
  */
-export async function saveAppSimulation(raw: unknown, requestKey: string, seen: string): Promise<SaveOutcome> {
+export async function startAppSimulation(raw: unknown, requestKey: string, seen: string): Promise<StartOutcome> {
   let payload: CheckPayload;
   try { payload = checkSchema.parse(raw); } catch (error) { return { outcome: 'closed', message: reason(error) }; }
+  const session = await requireSession();
+  const again = await repo.findMemberProposalByRequestKey(session.userId, session.organizationId, requestKey);
+  // Stessa pagina (doppio tocco, richiesta ripetuta): la bozza c'è già, con la sua revisione. Le correzioni
+  // successive passano da `reviseLinkedSimulation`, che controlla la revisione: qui non si sovrascrive nulla.
+  if (again) {
+    if (again.action_id !== PLAN_CHECK) return { outcome: 'closed', message: 'Questa pagina è scaduta: ricaricala.' };
+    return { outcome: 'started', simulation: linked(again, (again.payload as unknown as StoredPayload).draft!.payload as CheckPayload) };
+  }
+  const { role, ctx } = await contextFor(requestKey);
+  let prepared;
+  try { prepared = await previewWrite(PLAN_CHECK, payload, role, ctx); } catch (error) { return { outcome: 'closed', message: reason(error) }; }
+  const result = prepared.result;
+  if (result.kind === 'choose') return { outcome: 'changed', message: 'Per quel giorno adesso c\'è una bozza: scegli se le quantità la sostituiscono o si aggiungono.' };
+  if (result.kind !== 'ready') return { outcome: 'closed', message: result.kind === 'blocked' || result.kind === 'done' ? result.message : 'Serve una scelta prima di continuare.' };
+  if ((result.state as { world?: string }).world !== seen) {
+    return { outcome: 'changed', message: 'Mentre guardavi è cambiato qualcosa nel gestionale (saldo, ricette o piano): non ho salvato. Ricarico la simulazione aggiornata.' };
+  }
+  const stored: StoredPayload = {
+    draft: { actionId: PLAN_CHECK, payload }, frame: frameOf(payload), notes: [],
+    title: result.title, lines: result.lines, confirmLabel: result.confirmLabel, ...(result.sim ? { sim: result.sim } : {}), origin: 'site',
+  };
+  const fields = {
+    payload: stored, summary: summaryText(result.title, result.lines), fingerprint: prepared.fingerprint,
+    expires_at: new Date(Date.now() + APP_DRAFT_TTL_MS).toISOString(),
+  };
+  // Una bozza aperta per persona, azione e giorno: la si riusa con una revisione nuova.
+  const open = await repo.findOpenAppDraft(session.userId, session.organizationId, PLAN_CHECK, payload.planDate);
+  if (open) {
+    const next = await repo.transitionProposal(open.id, { status: 'open', revision: open.revision, unlinked: true }, { ...fields, status: 'open', revision: open.revision + 1, pending: null });
+    if (next) return { outcome: 'started', simulation: linked(next, payload) };
+  }
+  // Tetto: oltre cinque bozze aperte nell'app, le più vecchie smettono di valere (sostituite).
+  const mine = await repo.listOpenAppDrafts(session.userId, session.organizationId);
+  for (const old of mine.slice(APP_DRAFT_CAP - 1)) {
+    await repo.transitionProposal(old.id, { status: 'open', revision: old.revision, unlinked: true }, { status: 'superseded' });
+  }
+  const row = await repo.insertProposal({
+    organizationId: session.organizationId, linkId: null, userId: session.userId, kind: 'write', actionId: PLAN_CHECK,
+    payload: stored, summary: fields.summary, fingerprint: fields.fingerprint, expiresAt: fields.expires_at, requestKey,
+  });
+  return { outcome: 'started', simulation: linked(row, payload) };
+}
+
+/**
+ * Salva una simulazione nata nell'app: diventa la sua bozza sul server (stessa riga se c'è già) e si conferma con
+ * la stessa presa in carico della chat. Il secondo tocco ritrova il piano già creato (stessa chiave).
+ */
+export async function saveAppSimulation(raw: unknown, requestKey: string, seen: string): Promise<SaveOutcome> {
   const replay = await production.findPlanByRequestKey(requestKey);
   if (replay) return { outcome: 'applied', lines: ['Già salvato: il piano c\'è, una volta sola.'], planId: replay.id };
-  const { role, ctx } = await contextFor(requestKey);
-  try {
-    const prepared = await previewWrite(PLAN_CHECK, payload, role, ctx);
-    const result = prepared.result;
-    if (result.kind === 'choose') return { outcome: 'changed', message: 'Per quel giorno adesso c\'è una bozza: scegli se le quantità la sostituiscono o si aggiungono.' };
-    if (result.kind !== 'ready') return { outcome: 'closed', message: result.kind === 'blocked' || result.kind === 'done' ? result.message : 'Serve una scelta prima di salvare.' };
-    if ((result.state as { world?: string }).world !== seen) {
-      return { outcome: 'changed', message: 'Mentre guardavi è cambiato qualcosa nel gestionale (saldo, ricette o piano): non ho salvato. Ricarico la simulazione aggiornata.' };
-    }
-    const receipt = await applyWrite(PLAN_CHECK, result.resolved, role, ctx);
-    return { outcome: 'applied', lines: receipt.lines, planId: await planIdFor(payload.planDate) };
-  } catch (error) {
-    return { outcome: 'closed', message: reason(error) };
-  }
+  const started = await startAppSimulation(raw, requestKey, seen);
+  if (started.outcome !== 'started') return started;
+  const sim = started.simulation;
+  if (sim.status === 'applied') return { outcome: 'applied', lines: sim.receipt ?? [], planId: await planIdFor(sim.payload.planDate) };
+  if (sim.status !== 'live' || sim.revision === null) return { outcome: 'closed', message: sim.note ?? 'Questa simulazione non si può più salvare.' };
+  return saveLinkedSimulation(sim.proposalId, sim.revision);
+}
+
+/** La bozza aperta dalla persona per quel giorno (Oggi la ripropone dopo un'interruzione). */
+export async function myOpenSimulation(day: string): Promise<{ proposalId: string; title: string; where: 'chat' | 'app' } | null> {
+  const session = await requireSession();
+  if (session.role === 'viewer') return null;
+  const rows = await repo.listMemberProposals(session.userId, session.organizationId);
+  const row = rows.find((p) => p.action_id === PLAN_CHECK && p.status === 'open'
+    && ((p.payload as unknown as StoredPayload).draft?.payload as { planDate?: string } | undefined)?.planDate === day);
+  if (!row) return null;
+  const stored = row.payload as unknown as StoredPayload;
+  return { proposalId: row.id, title: stored.title ?? row.summary.split('\n')[0], where: row.link_id ? 'chat' : 'app' };
 }

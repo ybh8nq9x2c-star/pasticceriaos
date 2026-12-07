@@ -183,5 +183,85 @@
     ],
     "shots": [],
     "notes": []
+  },
+  {
+    "task": "P3-app-telegram",
+    "mode": "after",
+    "project": "telefono",
+    "taps": 3,
+    "typed": 6,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 1,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 1910,
+    "outcome": "giusto",
+    "verified": "ripresa in chat con le quantità dell'app: sì; piano di domani: Brioche 3, Crostata 2",
+    "transcript": [
+      "> riprendi",
+      "< Riprendo la simulazione per domani, martedì 8 dicembre, aperta nell'app: l'ho rifatta con saldo, piano e arrivi di adesso.",
+      "< Per 60 brioche e 2 crostate gli ingredienti bastano, ma di burro non resta nulla: servono 1,4 kg e ne hai 1,4 kg\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nHo già tolto dal saldo di farina 00 i 10 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nHo già tolto dal saldo di zucchero i 8 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
+      "> [Salva piano]",
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 2 dosi → 2 crostate (16 porzioni)\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/c0695780-d187-4151-9eff-3973be81e914"
+    ],
+    "shots": [
+      "after-P3-app-telegram-app-continua-in-chat.png"
+    ],
+    "notes": [
+      "Pagina dopo la conferma in chat: Piano di domani, martedì 8 dicembre salvato in bozza: • Brioche · 3 dosi → 60 brioche • Crostata · 2 dosi → 2 crostate (16 porzioni) Ritiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 "
+    ]
+  },
+  {
+    "task": "P3b-link-dopo-login",
+    "mode": "after",
+    "project": "telefono",
+    "taps": 2,
+    "typed": 7,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 1367,
+    "outcome": "giusto",
+    "verified": "dopo il login: /production/simula?proposta=5af96fed-5b79-4ebb-a853-4e2b8ca79a9a",
+    "transcript": [
+      "> Per domani riesco a fare 60 brioche e 3 crostate?",
+      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nHo già tolto dal saldo di farina 00 i 10 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nHo già tolto dal saldo di zucchero i 8 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Modifica quantità] [Vedi il calcolo] [Apri nell'app]",
+      "> [Apri nell'app]",
+      "< Apri la simulazione nell'app, con le stesse quantità: http://localhost:3400/production/simula?proposta=5af96fed-5b79-4ebb-a853-4e2b8ca79a9a\nSe cambi una quantità lì, i pulsanti di questa chat non valgono più: conta l'ultima versione."
+    ],
+    "shots": [
+      "after-P3b-link-dopo-login-record-dopo-login.png"
+    ],
+    "notes": []
+  },
+  {
+    "task": "P3c-agente-pagine",
+    "mode": "after",
+    "project": "telefono",
+    "taps": 4,
+    "typed": 0,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 2747,
+    "outcome": "giusto",
+    "verified": "risposta in Oggi e nel piano; desktop con il record visibile: sì",
+    "transcript": [],
+    "shots": [
+      "after-P3c-agente-pagine-telefono-oggi-ritiri.png",
+      "after-P3c-agente-pagine-telefono-piano-manca.png",
+      "after-P3c-agente-pagine-desktop-piano.png"
+    ],
+    "notes": [
+      "Oggi, ritiri di domani: Ritiri di domani, martedì 8 dicembre: non tutti coperti dal piano. Brioche: 82 prenotate, 60 nel piano (3 dosi da 20). Restano da pianificare 22 brioche. • 07:30 Bar Centrale (prova) 30 · coperto • 08:00 Hotel Roma (prova) 24 · coperto • 08:30 Sig.ra Bianchi (prova) 12 · ne mancano 6 • 09:00 Sig. Ve"
+    ]
   }
 ]

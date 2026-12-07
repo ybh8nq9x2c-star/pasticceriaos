@@ -34,7 +34,7 @@ function ProposalCard({ initial, onClosed }: { initial: SiteProposal; onClosed: 
 
   return (
     <li data-testid="channel-proposal" data-action={proposal.actionId} className="space-y-2 py-4 first:pt-0 last:pb-0">
-      <p className="f0b-label font-bold text-primary">{proposal.status === 'applying' ? 'Conferma senza esito' : 'Proposta dalla chat'}</p>
+      <p className="f0b-label font-bold text-primary">{proposal.status === 'applying' ? 'Conferma senza esito' : proposal.where === 'app' ? 'Bozza aperta nell’app' : 'Proposta dalla chat'}</p>
       <p className="break-words font-semibold">{proposal.title}</p>
       <ul className="space-y-1 text-ink-muted">
         {proposal.lines.map((line, i) => <li key={i} className="break-words tabular-nums">{line}</li>)}

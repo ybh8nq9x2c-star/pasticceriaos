@@ -25,7 +25,7 @@ import {
 import { simulationPickupLines, simulationPickups } from '@/modules/production/pickup-coverage';
 import type { CheckPayload } from '@/modules/whatsapp/handlers/simulation';
 import type { LinkedSimulation } from '@/modules/whatsapp/site-simulation';
-import { reviseSimulationAction, saveSimulationAction } from '@/modules/whatsapp/site-simulation-actions';
+import { reviseSimulationAction, saveSimulationAction, startSimulationAction } from '@/modules/whatsapp/site-simulation-actions';
 
 export interface SimLineState {
   recipeId: string;
@@ -41,16 +41,18 @@ interface Props {
   fingerprint: string;
   initial: { planDate: string; lines: SimLineState[]; existing: ExistingMode | null };
   linked: LinkedSimulation | null;
-  source: 'chat' | 'piano' | 'oggi' | 'pagina';
+  source: 'chat' | 'bozza' | 'piano' | 'oggi' | 'pagina';
   back: { href: string; label: string };
   assumedTomorrow: boolean;
   canSave: boolean;
+  /** Chat di QUESTA persona collegata: la bozza si riprende lì con «riprendi». `href` = la chat, se pubblica. */
+  chat: { active: boolean; href: string | null };
   labels: Record<string, string>;
   past: boolean;
 }
 
 const SOURCE: Record<Props['source'], string> = {
-  chat: 'dalla chat', piano: 'dal piano', oggi: 'dalla domanda in Oggi', pagina: 'simulazione',
+  chat: 'dalla chat', bozza: 'bozza dell’app', piano: 'dal piano', oggi: 'dalla domanda in Oggi', pagina: 'simulazione',
 };
 const doses = (n: number) => `${formatQuantityFull(n)} ${n === 1 ? 'dose' : 'dosi'}`;
 const requestsOf = (lines: SimLineState[]): SimRequest[] =>
@@ -97,23 +99,35 @@ function urlOf(planDate: string, lines: SimLineState[], existing: ExistingMode |
 }
 
 export function SimulationClient(props: Props) {
-  const { world, fingerprint, initial, linked, source, back, assumedTomorrow, canSave, labels, past } = props;
+  const { world, fingerprint, initial, linked, source, back, assumedTomorrow, canSave, chat, labels, past } = props;
   const router = useRouter();
   const [lines, setLines] = useState<SimLineState[]>(initial.lines);
   const [existing, setExisting] = useState<ExistingMode | null>(initial.existing);
   const [live, setLive] = useState(linked?.status === 'live');
+  const [where, setWhere] = useState<'chat' | 'app' | null>(linked?.status === 'live' ? linked.where : null);
   const [notice, setNotice] = useState<string | null>(linked?.note ?? null);
   const [saving, setSaving] = useState(false);
+  const [handoff, setHandoff] = useState(false);
   const [receipt, setReceipt] = useState<{ lines: string[]; planId: string | null; short: boolean } | null>(
     linked?.status === 'applied' ? { lines: linked.receipt ?? [], planId: null, short: false } : null,
   );
   const [yieldDraft, setYieldDraft] = useState('');
+  // La bozza sul server (riga di whatsapp_proposals, 098) su cui lavora la pagina: id, revisione, se è viva.
+  const draftId = useRef<string | null>(linked?.status === 'live' ? linked.proposalId : null);
+  const liveRef = useRef(linked?.status === 'live');
   const revision = useRef<number | null>(linked?.revision ?? null);
+  const startStopped = useRef(false);
   const pendingRevise = useRef<Promise<void> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const queued = useRef<(() => Promise<void>) | null>(null);
   const requestKey = useRef<string>('');
   if (!requestKey.current) requestKey.current = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}`;
+
+  const goLive = (id: string, rev: number, at: 'chat' | 'app') => {
+    draftId.current = id; revision.current = rev; liveRef.current = true;
+    setLive(true); setWhere(at);
+  };
+  const goLocal = () => { liveRef.current = false; setLive(false); };
 
   // Dati riletti dal server (dopo un «è cambiato qualcosa»): si adotta la versione di adesso, se non è già salvata.
   const serverKey = `${linked?.proposalId ?? ''}:${linked?.revision ?? ''}:${linked?.status ?? ''}:${JSON.stringify(initial)}`;
@@ -123,8 +137,9 @@ export function SimulationClient(props: Props) {
     firstKey.current = serverKey;
     setLines(initial.lines);
     setExisting(initial.existing);
-    revision.current = linked?.revision ?? null;
-    setLive(linked?.status === 'live');
+    if (linked?.status === 'live' && linked.revision !== null) goLive(linked.proposalId, linked.revision, linked.where);
+    else { revision.current = null; goLocal(); }
+    if (linked?.note) setNotice(linked.note);
     if (linked?.status === 'applied') setReceipt({ lines: linked.receipt ?? [], planId: null, short: false });
   }, [serverKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -140,30 +155,55 @@ export function SimulationClient(props: Props) {
   const pickupLines = pickups ? simulationPickupLines(pickups, dayLabel) : [];
 
   async function revise(next: SimLineState[], mode: ExistingMode | null): Promise<void> {
-    if (!linked || revision.current === null) return;
-    const res = await reviseSimulationAction({ id: linked.proposalId, revision: revision.current, payload: payloadOf(world, initial.planDate, next, mode) });
+    if (!draftId.current || revision.current === null) return;
+    const res = await reviseSimulationAction({ id: draftId.current, revision: revision.current, payload: payloadOf(world, initial.planDate, next, mode) });
     if (res.outcome === 'revised') { revision.current = res.revision; return; }
     if (res.outcome === 'changed') {
-      setNotice('La simulazione è cambiata in chat: ti mostro la versione di adesso.');
+      setNotice('La simulazione è cambiata altrove (in chat o su un altro dispositivo): ti mostro la versione di adesso.');
       router.refresh();
       return;
     }
-    // Non più modificabile insieme alla chat: si continua sulla copia, che si salva da sola.
-    setLive(false);
+    // Non più modificabile insieme alla bozza: si continua sulla copia, che si salva da sola.
+    goLocal();
+    draftId.current = null;
     setNotice(res.message);
+  }
+
+  /** Prima correzione di chi può salvare: la simulazione diventa una bozza sul server, ritrovabile (098). */
+  async function start(next: SimLineState[], mode: ExistingMode | null): Promise<void> {
+    const res = await startSimulationAction({ payload: payloadOf(world, initial.planDate, next, mode), requestKey: requestKey.current, seen: fingerprint });
+    if (res.outcome === 'started') {
+      const sim = res.simulation;
+      if (sim.status === 'live' && sim.revision !== null) {
+        goLive(sim.proposalId, sim.revision, sim.where);
+        // L'indirizzo identifica la bozza: il server rilegge chi può vederla e modificarla.
+        if (typeof window !== 'undefined') window.history.replaceState(null, '', `/production/simula?proposta=${sim.proposalId}`);
+      } else {
+        startStopped.current = true;
+      }
+      return;
+    }
+    if (res.outcome === 'changed') { setNotice(res.message); router.refresh(); return; }
+    // Bozza non creata (ruolo, giorno chiuso, guasto): la pagina resta utilizzabile, il salvataggio riprova.
+    startStopped.current = true;
+  }
+
+  async function sync(next: SimLineState[], mode: ExistingMode | null): Promise<void> {
+    if (liveRef.current && draftId.current) return revise(next, mode);
+    if (!canSave || past || startStopped.current) return;
+    return start(next, mode);
   }
 
   function commit(next: SimLineState[], mode: ExistingMode | null) {
     setLines(next);
     setExisting(mode);
-    if (live && linked) {
-      // Ogni correzione diventa la revisione nuova della simulazione della chat (i suoi pulsanti scadono).
-      if (timer.current) clearTimeout(timer.current);
-      queued.current = () => revise(next, mode);
-      timer.current = setTimeout(() => { flush(); }, 350);
-    } else if (typeof window !== 'undefined') {
-      window.history.replaceState(null, '', urlOf(initial.planDate, next, mode));
-    }
+    setHandoff(false);
+    if (!liveRef.current && typeof window !== 'undefined') window.history.replaceState(null, '', urlOf(initial.planDate, next, mode));
+    if (!liveRef.current && (!canSave || past)) return;
+    // Ogni correzione diventa la revisione nuova della bozza (in chat i pulsanti della versione vecchia scadono).
+    if (timer.current) clearTimeout(timer.current);
+    queued.current = () => sync(next, mode);
+    timer.current = setTimeout(() => { flush(); }, 350);
   }
 
   function flush(): Promise<void> | null {
@@ -193,20 +233,31 @@ export function SimulationClient(props: Props) {
     commit(lines.map((l) => (l.recipeId === recipeId ? { ...l, yieldOverride: n } : l)), existing);
   }
 
+  /** «Continua in chat»: la bozza c'è (la crea se serve); in chat «riprendi» la porta lì, riletta. */
+  async function toChat() {
+    if (!result || past || receipt) return;
+    setNotice(null);
+    await flush();
+    if (!(liveRef.current && draftId.current)) { startStopped.current = false; await start(lines, existing); }
+    if (liveRef.current && draftId.current) setHandoff(true);
+    else setNotice((n) => n ?? 'Non sono riuscito a salvare la bozza sul server: riprova tra poco. La simulazione resta qui.');
+  }
+
   async function save() {
     if (saving || receipt || !result || !canSave) return;
     setSaving(true);
     setNotice(null);
     try {
+      await flush();
       let res;
-      if (live && linked && revision.current !== null) {
-        await flush();
-        res = await saveSimulationAction({ id: linked.proposalId, revision: revision.current! });
+      if (liveRef.current && draftId.current && revision.current !== null) {
+        res = await saveSimulationAction({ id: draftId.current, revision: revision.current });
       } else {
         res = await saveSimulationAction({ payload: payloadOf(world, initial.planDate, lines, existing), requestKey: requestKey.current, seen: fingerprint });
       }
       if (res.outcome === 'applied') {
         setReceipt({ lines: res.lines, planId: res.planId, short: result.verdict === 'short' });
+        setHandoff(false);
       } else if (res.outcome === 'changed') {
         setNotice(res.message);
         router.refresh();
@@ -228,13 +279,29 @@ export function SimulationClient(props: Props) {
         </Link>
         <h1 className="text-2xl font-bold text-ink">Cosa riesco a produrre</h1>
         <p className="text-sm text-ink-muted">
-          <span>{day.charAt(0).toUpperCase() + day.slice(1)}</span> · {SOURCE[source]}{live ? ' · stessa versione della chat' : ''}
+          <span>{day.charAt(0).toUpperCase() + day.slice(1)}</span> · {SOURCE[source]}{live ? (where === 'chat' ? ' · stessa versione della chat' : ' · bozza salvata') : ''}
         </p>
         {assumedTomorrow && <p className="text-xs text-ink-muted">Nella domanda non c&apos;era il giorno: considero domani.</p>}
+        {/* Solo a chi ha collegato la propria chat; la barra in basso resta quella di sempre (stato + salva). */}
+        {canSave && chat.active && !past && !receipt && (where !== 'chat' || !live) && (
+          <Button variant="secondary" size="sm" onClick={toChat} disabled={!result || saving} data-testid="sim-to-chat">Continua in chat</Button>
+        )}
       </header>
 
-      <div aria-live="polite">
+      <div aria-live="polite" className="space-y-2">
         {notice && <p role="status" className="rounded-lg bg-warning-light px-3 py-2 text-sm text-warning-strong" data-testid="sim-notice">{notice}</p>}
+        {live && where === 'app' && !receipt && !handoff && (
+          <p className="text-xs text-ink-muted" data-testid="sim-draft">
+            Bozza salvata sul server: la ritrovi in Oggi per 12 ore{chat.active ? ', o in chat scrivendo «riprendi»' : ''}.
+          </p>
+        )}
+        {handoff && !receipt && (
+          <div className="space-y-2 rounded-lg border border-border bg-surface-2 px-3 py-3 text-sm text-ink" data-testid="sim-handoff">
+            <p className="font-semibold">In chat scrivi «riprendi»: trovi questa simulazione con saldo e piano riletti.</p>
+            <p className="text-ink-muted">Da lì in poi conta l&apos;ultima versione: se la cambi in chat, questa pagina te lo dice e si aggiorna.</p>
+            {chat.href && <a href={chat.href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Apri la chat</a>}
+          </div>
+        )}
       </div>
 
       {past && !receipt && <p className="rounded-lg bg-surface-offset px-3 py-2 text-sm text-ink">È un giorno passato: la simulazione non salva un piano per ieri.</p>}

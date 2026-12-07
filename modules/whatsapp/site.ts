@@ -22,6 +22,8 @@ import * as repo from './repository';
 import { isInterrupted, recoverProposal, settleProposal, type ContextFor, type StoredPayload } from './settle';
 
 const PROPOSAL_TTL_MS = 30 * 60 * 1000;
+/** Bozza nata nell'app (098): vale un turno, come in site-simulation.ts. */
+const APP_DRAFT_TTL_MS = 12 * 60 * 60 * 1000;
 
 export interface SiteProposal {
   id: string;
@@ -35,6 +37,8 @@ export interface SiteProposal {
   status: 'open' | 'applying';
   createdAt: string;
   expiresAt: string;
+  /** `app`: bozza nata nell'app (098), non ancora in una chat. */
+  where: 'chat' | 'app';
 }
 
 export type SiteOutcome =
@@ -50,7 +54,7 @@ const view = (p: repo.ProposalRow): SiteProposal => {
     id: p.id, revision: p.revision, actionId: p.action_id,
     title: stored.title ?? p.summary.split('\n')[0], lines: stored.lines ?? p.summary.split('\n').slice(1), notes: stored.notes ?? [],
     confirmLabel: stored.confirmLabel ?? 'Conferma', status: p.status === 'applying' ? 'applying' : 'open',
-    createdAt: p.created_at, expiresAt: p.expires_at,
+    createdAt: p.created_at, expiresAt: p.expires_at, where: p.link_id ? 'chat' : 'app',
   };
 };
 
@@ -133,7 +137,7 @@ export async function confirmFromSite(id: string, revision: number): Promise<Sit
         };
         const reopened = await repo.transitionProposal(claimed.id, from, {
           status: 'open', revision: claimed.revision + 1, payload: next, summary: summaryText(prepared.result.title, prepared.result.lines),
-          pending: null, fingerprint: prepared.fingerprint, expires_at: new Date(Date.now() + PROPOSAL_TTL_MS).toISOString(),
+          pending: null, fingerprint: prepared.fingerprint, expires_at: new Date(Date.now() + (claimed.link_id ? PROPOSAL_TTL_MS : APP_DRAFT_TTL_MS)).toISOString(),
         });
         if (reopened) return { outcome: 'changed', proposal: view(reopened) };
         return { outcome: 'closed', message: closedMessage(await repo.getProposal(id)) };

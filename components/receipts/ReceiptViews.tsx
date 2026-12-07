@@ -5,6 +5,7 @@
 
 import Link from 'next/link';
 import { PackagePlus, ScanLine, Inbox, FileCheck2, FileWarning, FileQuestion } from 'lucide-react';
+import { AgentEntry } from '@/components/agent/AgentEntry';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { ButtonLink } from '@/components/ui/Button';
@@ -391,10 +392,17 @@ export async function ReceiptDetailView({
           .filter(Boolean)
           .join(' · ') || undefined}
         actions={
-          <span className="self-start">
+          <span className="flex flex-wrap items-center gap-2 self-start">
             <Badge variant={RECEIPT_STATUS_BADGE[receipt.status]}>
               {RECEIPT_STATUS_LABELS[receipt.status]}
             </Badge>
+            {mode === 'bakery' && receipt.purchaseOrderId && (
+              <AgentEntry
+                day={receipt.ddtDate ? `DDT del ${formatDateShort(receipt.ddtDate)}` : `aperto il ${formatDateShort(receipt.createdAt.slice(0, 10))}`}
+                subject={`Ricevimento di ${receipt.supplier?.name ?? 'fornitore'}`}
+                questions={[{ label: 'Confronta con l’ordine', ask: { question: 'ricevimento.ordine', receiptId: receipt.id } }]}
+              />
+            )}
           </span>
         }
       />

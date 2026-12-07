@@ -125,9 +125,10 @@ export interface ReadAction<P> extends ActionBase<P> {
 export interface WriteAction<P, R = any> extends ActionBase<P> {
   kind: 'write';
   /**
-   * true solo se il servizio di dominio riconosce `ctx.requestKey`: ripetere `apply` con gli stessi
-   * valori restituisce lo stesso esito senza un secondo effetto. Solo queste azioni vengono riprese
-   * da sole dopo un'interruzione fra scrittura e ricevuta; le altre dichiarano l'esito incerto.
+   * true solo se il servizio di dominio riconosce `ctx.requestKey` (o se l'operazione è idempotente per
+   * natura, provata da un collaudo): ripetere `apply` con gli stessi valori restituisce lo stesso esito
+   * senza un secondo effetto. Solo queste azioni vengono riprese da sole dopo un'interruzione fra
+   * scrittura e ricevuta; le altre dichiarano l'esito incerto.
    */
   idempotent?: boolean;
   preview(payload: P, ctx: ActionContext): Promise<PreviewResult<R>>;

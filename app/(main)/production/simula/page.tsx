@@ -23,6 +23,7 @@ import type { CheckPayload } from '@/modules/whatsapp/handlers/simulation';
 import { interpret, type Outcome } from '@/modules/whatsapp/interpret';
 import { formatDate, romeDay } from '@/modules/whatsapp/language';
 import { getLinkedSimulation, type LinkedSimulation } from '@/modules/whatsapp/site-simulation';
+import { readChannel } from '../../dashboard/read-channel';
 import { SimulationClient, type SimLineState } from './SimulationClient';
 
 export const metadata: Metadata = { title: 'Cosa riesco a produrre' };
@@ -94,7 +95,7 @@ export default async function SimulaPage(props: { searchParams: Promise<Search> 
 
   let start: Start | null = null;
   let linked: LinkedSimulation | null = null;
-  let source: 'chat' | 'piano' | 'oggi' | 'pagina' = 'pagina';
+  let source: 'chat' | 'bozza' | 'piano' | 'oggi' | 'pagina' = 'pagina';
   let back = { href: '/production', label: 'Produzione' };
   let assumed = false;
   let unreadable: string | null = null;
@@ -107,7 +108,7 @@ export default async function SimulaPage(props: { searchParams: Promise<Search> 
       throw error;
     }
     start = fromPayload(linked.payload);
-    source = 'chat';
+    source = linked.where === 'chat' ? 'chat' : 'bozza';
   } else if (sp.piano && UUID.test(sp.piano)) {
     const plan = await getPlan(sp.piano).catch((error) => { if (error instanceof NotFoundError) notFound(); throw error; });
     const yields = new Map(catalog.recipes.map((r) => [r.id, r.piecesPerBatch]));
@@ -154,7 +155,13 @@ export default async function SimulaPage(props: { searchParams: Promise<Search> 
     );
   }
 
-  const { world, fingerprint } = await loadSimulationWorld({ planDate: start.planDate, recipeIds: [...new Set(start.lines.map((l) => l.recipeId))] });
+  const [{ world, fingerprint }, channel] = await Promise.all([
+    loadSimulationWorld({ planDate: start.planDate, recipeIds: [...new Set(start.lines.map((l) => l.recipeId))] }),
+    // Solo per proporre «Continua in chat» a chi ha collegato la propria chat: senza, la pagina funziona uguale.
+    readChannel(session.organizationId, session.role).catch(() => ({ kind: 'none' as const })),
+  ]);
+  const chatActive = channel.kind === 'telegram_active' || channel.kind === 'telegram_test' || channel.kind === 'whatsapp_active';
+  const chatHref = channel.kind === 'telegram_active' ? channel.href : channel.kind === 'whatsapp_active' ? channel.href : null;
   const dates = new Set([world.date, ...world.incoming.map((i) => i.expectedDate).filter((d): d is string => !!d), ...Object.values(world.committed).flatMap((c) => [...c.before.dates, ...c.after.dates])]);
   const labels = Object.fromEntries([...dates].map((d) => [d, formatDate(d, today)]));
 
@@ -168,6 +175,7 @@ export default async function SimulaPage(props: { searchParams: Promise<Search> 
       back={back}
       assumedTomorrow={assumed}
       canSave={session.role !== 'viewer'}
+      chat={{ active: chatActive, href: chatHref }}
       labels={labels}
       past={start.planDate < today}
     />
