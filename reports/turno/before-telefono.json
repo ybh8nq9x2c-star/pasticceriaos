@@ -1,0 +1,310 @@
+[
+  {
+    "task": "P1a-ricetta-incompleta",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 0,
+    "typed": 5,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [
+      "dice «bastano» con la Crostata senza ingredienti"
+    ],
+    "aiCalls": 0,
+    "ms": 203,
+    "outcome": "errore",
+    "verified": "prima riga: Per 60 brioche e 3 crostate gli ingredienti bastano; di burro restano 500 g; piano: nessun piano",
+    "transcript": [
+      "> Per domani riesco a fare 60 brioche e 3 crostate?",
+      "< Per 60 brioche e 3 crostate gli ingredienti bastano; di burro restano 500 g\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]"
+    ],
+    "shots": [],
+    "notes": [
+      "non nomina la ricetta incompleta"
+    ]
+  },
+  {
+    "task": "P1b-dieci-piu-dieci",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 0,
+    "typed": 5,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [
+      "arrotonda ogni riga a una dose: 2 dosi e 600 g di burro per 20 brioche invece di 1 dose e 300 g"
+    ],
+    "aiCalls": 0,
+    "ms": 52,
+    "outcome": "errore",
+    "verified": "risposta: Per 20 brioche gli ingredienti bastano; di burro restano 800 g · In arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi. · Conto gli ingredienti: forno, personale e orari non li verifico.",
+    "transcript": [
+      "> Per domani riesco a fare 10 brioche per il bar e 10 brioche per l'hotel?",
+      "< Per 20 brioche gli ingredienti bastano; di burro restano 800 g\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]"
+    ],
+    "shots": [],
+    "notes": []
+  },
+  {
+    "task": "P1c-unita",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 0,
+    "typed": 0,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 974,
+    "outcome": "non completato",
+    "verified": "dettaglio del piano 5d298149-7a15-4709-9d62-8d0d312c7110",
+    "transcript": [],
+    "shots": [
+      "before-P1c-unita-dettaglio-piano.png"
+    ],
+    "notes": [
+      "Il dettaglio non dice quante crostate escono: solo dosi e porzioni.",
+      "Dettaglio: Crostata 8 porzioni per infornata 3× 24porzioni Dettaglio"
+    ]
+  },
+  {
+    "task": "P1d-altri-piani",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 0,
+    "typed": 5,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [
+      "la prima risposta non dice che il piano di oggi usa 600 g dello stesso burro"
+    ],
+    "aiCalls": 0,
+    "ms": 47,
+    "outcome": "errore",
+    "verified": "prime righe: Per 60 brioche e 3 crostate mancano 250 g di burro Tenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.",
+    "transcript": [
+      "> Per domani riesco a fare 60 brioche e 3 crostate?",
+      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nAltri piani aperti (oggi, lunedì 7 dicembre) useranno 600 g di burro: non li ho tolti dal saldo; se li togli, ne mancano 850 g.\nAltri piani aperti (oggi, lunedì 7 dicembre) useranno 1 kg di farina 00: non li ho tolti dal saldo.\nAltri piani aperti (oggi, lunedì 7 dicembre) useranno 160 g di zucchero: non li ho tolti dal saldo.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Modifica quantità] [Vedi il calcolo] [Apri nell'app]"
+    ],
+    "shots": [],
+    "notes": []
+  },
+  {
+    "task": "P2a-ritiri-chat",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 2,
+    "typed": 6,
+    "retyped": 3,
+    "clarifications": 2,
+    "switches": 0,
+    "mental": [
+      "somma dei ritiri entro le 9: 30 + 24 + 12 + 6 = 72",
+      "72 prenotate − 60 nel piano = 12 da pianificare → una dose in più (20) → 80, 8 oltre i ritiri"
+    ],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 270,
+    "outcome": "giusto",
+    "verified": "piano di domani: Brioche 4",
+    "transcript": [
+      "> Ho coperto tutti i ritiri di domani mattina?",
+      "< Ritiri di domani, martedì 8 dicembre (5):\n• Bar Centrale (prova) alle 07:30: 30 Brioche · confermato\n• Hotel Roma (prova) alle 08:00: 24 Brioche · confermato\n• Sig.ra Bianchi (prova) alle 08:30: 12 Brioche · confermato\n• Sig. Verdi (prova) alle 09:00: 6 Brioche · da confermare\n• Caffè Sole (prova) alle 11:00: 10 Brioche · confermato",
+      "> Che ritiri ho domani?",
+      "< Ritiri di domani, martedì 8 dicembre (5):\n• Bar Centrale (prova) alle 07:30: 30 Brioche · confermato\n• Hotel Roma (prova) alle 08:00: 24 Brioche · confermato\n• Sig.ra Bianchi (prova) alle 08:30: 12 Brioche · confermato\n• Sig. Verdi (prova) alle 09:00: 6 Brioche · da confermare\n• Caffè Sole (prova) alle 11:00: 10 Brioche · confermato",
+      "> Per domani riesco a fare 80 brioche?",
+      "< Per domani, martedì 8 dicembre c'è già una bozza: Brioche 3 dosi. Le quantità che mi hai detto sostituiscono quelle del piano o si aggiungono?\n   [Sostituiscono] [Si aggiungono]",
+      "> [Sostituiscono]",
+      "< Per 80 brioche gli ingredienti bastano; di burro restano 200 g\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
+      "> [Salva piano]",
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 4 dosi\nApri il piano di domani: http://localhost:3400/production/c91ad933-19ea-4f8d-8b15-22850438d0ed"
+    ],
+    "shots": [],
+    "notes": [
+      "Prima risposta: Ritiri di domani, martedì 8 dicembre (5): · • Bar Centrale (prova) alle 07:30: 30 Brioche · confermato · • Hotel Roma (prova) alle 08:00: 24 Brioche · confermato · • Sig.ra Bianchi (prova) alle 08:30: 12 Brioche · confermato · • Sig. Verdi (prova) alle 09:00: 6 Brioche · da confermare · • Caffè Sole",
+      "Elenco: Ritiri di domani, martedì 8 dicembre (5): · • Bar Centrale (prova) alle 07:30: 30 Brioche · confermato · • Hotel Roma (prova) alle 08:00: 24 Brioche · confermato · • Sig.ra Bianchi (prova) alle 08:30: 12 Brioche · confermato · • Sig. Verdi (prova) alle 09:00: 6 Brioche · da confermare · • Caffè Sole"
+    ]
+  },
+  {
+    "task": "P2b-ritiri-app",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 9,
+    "typed": 0,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [
+      "quanti ritiri sono entro le 9 (la pagina somma tutto il giorno, 82, senza fasce orarie)",
+      "72 entro le 9 − 60 nel piano = 12 → una dose in più → 80, 8 oltre i ritiri"
+    ],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 1114,
+    "outcome": "giusto",
+    "verified": "piano di domani: Brioche 4",
+    "transcript": [],
+    "shots": [
+      "before-P2b-ritiri-app-ritiri-domani.png",
+      "before-P2b-ritiri-app-ricevuta.png"
+    ],
+    "notes": [
+      "Banco mostra solo i ritiri di oggi: per domani si passa da Magazzino › Ritiri per giorno.",
+      "Ritiri: Ritiri di martedì 8 dicembre 82 pezzi da consegnare 5 prenotazioni: 1 da confermare · 4 confermato 1 annullata, non contata. Per prodotto Brioche 6 da confermare · 76 confermato 82 pz da consegnare Prenotazioni Bar Centrale (prova)07:30 30× Brioche Confermato Hotel Roma (prova)08:00 24× Brioche Confermato Si"
+    ]
+  },
+  {
+    "task": "P3-app-telegram",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 2,
+    "typed": 10,
+    "retyped": 5,
+    "clarifications": 0,
+    "switches": 1,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 571,
+    "outcome": "giusto",
+    "verified": "piano di domani: Brioche 3, Crostata 2",
+    "transcript": [
+      "> Per domani riesco a fare 60 brioche e 2 crostate?",
+      "< Per 60 brioche e 2 crostate gli ingredienti bastano, ma di burro non resta nulla: servono 1,4 kg e ne hai 1,4 kg\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
+      "> [Salva piano]",
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi\n• Crostata · 2 dosi\nApri il piano di domani: http://localhost:3400/production/ab5bc116-525d-4392-b239-74bf12642c3f"
+    ],
+    "shots": [
+      "before-P3-app-telegram-app-2-crostate.png"
+    ],
+    "notes": [
+      "La simulazione dell'app non si riprende in chat: si riscrive la domanda con le quantità già corrette."
+    ]
+  },
+  {
+    "task": "P4a-usa-2-crostate",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 3,
+    "typed": 5,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 223,
+    "outcome": "giusto",
+    "verified": "piano di domani: Brioche 3, Crostata 2",
+    "transcript": [
+      "> Per domani riesco a fare 60 brioche e 3 crostate?",
+      "< Per 60 brioche e 3 crostate mancano 250 g di burro\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Modifica quantità] [Vedi il calcolo] [Apri nell'app]",
+      "> [Modifica quantità]",
+      "< Che quantità cambio? Scrivimi solo quella nuova, ad esempio «2 crostate»: giorno e altre righe restano come sono. Tenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\n   [2 crostate]",
+      "> [2 crostate]",
+      "< Per 60 brioche e 2 crostate gli ingredienti bastano, ma di burro non resta nulla: servono 1,4 kg e ne hai 1,4 kg\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
+      "> [Salva piano]",
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi\n• Crostata · 2 dosi\nApri il piano di domani: http://localhost:3400/production/5743ba61-9947-4814-979f-3881050073dc"
+    ],
+    "shots": [],
+    "notes": [
+      "Pulsanti: Modifica quantità · Vedi il calcolo · Apri nell'app"
+    ]
+  },
+  {
+    "task": "P4c-ddt-differenze",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 4,
+    "typed": 1,
+    "retyped": 0,
+    "clarifications": 1,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 1,
+    "ms": 1902,
+    "outcome": "non completato",
+    "verified": "ricevimenti dell'ordine: 0, movimenti 0",
+    "transcript": [
+      "> [foto del DDT]",
+      "< Ho ricevuto la foto e la sto leggendo: ti rispondo qui tra poco. Leggerla non esegue nessuna operazione: magazzino, documenti e prezzi cambiano solo dopo il tuo tap di conferma sul riepilogo.",
+      "< Ho riconosciuto il DDT n. DDT-2026-1407 di Ingrosso Turno E2E, del 07/12/2026. Ci sono 14 righe da verificare.\nDa completare: in 1 riga la quantità non si legge. Te lo chiedo prima di salvare.\nCosa vuoi fare? Puoi anche scrivermi «apri ricevimento» o «aggiungi i prodotti».\nIn un punto non è chiaro a quale riga appartiene una quantità (riga 11, descrizione): controlla il riepilogo.\n   [Merce arrivata] [Archivia DDT] [Confronta ordine]",
+      "> [Confronta ordine]",
+      "< Riga 6 «Panna fresca»: la quantità non si legge, l'unità sì (kg). Scrivimi solo il numero, ad esempio «5». Le altre 13 righe le tengo come sono.",
+      "> 4 kg",
+      "< Confrontare DDT n. DDT-2026-1407 · Ingrosso Turno E2E\nData documento: oggi, lunedì 7 dicembre · 14 righe\n• Burro: 5 kg\n• Farina 00: 25 kg\n• Zucchero: 10 kg\n• Uova: 6 kg\n• Latte intero: 12 l\n• Panna fresca: 4 kg\n• Lievito di birra: 1 kg\n• Sale fino: 2 kg\n…e altre 6 righe\nConfronto con l'ordine del domenica 6 dicembre: ti dico ordinato, ricevuto e documentato.\nNessun movimento di magazzino: salvo solo il documento.\nIn un punto non è chiaro a quale riga appartiene una quantità (riga 11, descrizione): controlla il riepilogo.\n   [Confronta DDT] [Correggi] [Annulla]",
+      "> [Confronta DDT]",
+      "< DDT n. DDT-2026-1407 di Ingrosso Turno E2E salvato: 14 righe, file allegato.\nDDT n. DDT-2026-1407: 1 differenza da guardare.\n• Differenza quantità: Mandorle pelate: consegnato in totale più dell'ordinato.\n· Burro: sui DDT 5 kg, a magazzino risultano ricevuti 0 kg. Registra l'arrivo e il confronto si aggiorna.\n· Farina 00: sui DDT 25 kg, a magazzino risultano ricevuti 0 kg. Registra l'arrivo e il confronto si aggiorna.\n· Zucchero: sui DDT 10 kg, a magazzino risultano ricevuti 0 kg. Registra l'arrivo e il confronto si aggiorna.\n· Uova: sui DDT 6 kg, a magazzino risultano ricevuti 0 kg. Registra l'arrivo e il confronto si aggiorna.\nNessun movimento di magazzino."
+    ],
+    "shots": [
+      "before-P4c-ddt-differenze-ricevimenti.png"
+    ],
+    "notes": [
+      "Prima risposta: Ho ricevuto la foto e la sto leggendo: ti rispondo qui tra poco. Leggerla non esegue nessuna operazione: magazzino, documenti e prezzi cambiano solo dopo il tuo tap di conferma sul riepilogo. · Ho riconosciuto il DDT n. DDT-2026-1407 di Ingrosso Turno E2E, del 07/12/2026. Ci sono 14 righe da verificare. · Da completare: in 1 riga la quantità non si legge. Te lo chiedo prima di salvare. · Cosa vuoi",
+      "Confronto: Riga 6 «Panna fresca»: la quantità non si legge, l'unità sì (kg). Scrivimi solo il numero, ad esempio «5». Le altre 13 righe le tengo come sono.",
+      "Dopo la riga 6: Confrontare DDT n. DDT-2026-1407 · Ingrosso Turno E2E · Data documento: oggi, lunedì 7 dicembre · 14 righe · • Burro: 5 kg · • Farina 00: 25 kg · • Zucchero: 10 kg · • Uova: 6 kg · • Latte intero: 12 l · • Panna fresca: 4 kg · • Lievito di birra: 1 kg · • Sale fino: 2 kg · …e altre 6 righe · Confronto con l'ordine del domenica 6 dicembre: ti dico ordinato, ricevuto e documentato. · Nessun movimento di magazzino: salvo solo il documento. · In un punto non è chiaro a quale riga appartiene una quantità (riga 11, descrizione): controlla il riepilogo.",
+      "Ultima risposta: DDT n. DDT-2026-1407 di Ingrosso Turno E2E salvato: 14 righe, file allegato. · DDT n. DDT-2026-1407: 1 differenza da guardare. · • Differenza quantità: Mandorle pelate: consegnato in totale più dell'ordinato. · · Burro: sui DDT 5 kg, a magazzino risultano ricevuti 0 kg. Registra l'arrivo e il confro",
+      "Nessuna pratica del DDT fra i ricevimenti: nell'app si ricomincia dall'ordine.",
+      "Ricevimenti 0, movimenti 0, ricevuto 0"
+    ]
+  },
+  {
+    "task": "P4d-sfornata",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 0,
+    "typed": 2,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 135,
+    "outcome": "non completato",
+    "verified": "banco +0; infornate postate 0 su 3",
+    "transcript": [
+      "> Ne sono uscite 54 invece di 60",
+      "< Di quale prodotto? Riscrivimelo con il nome, ad esempio «ho sfornato 92 brioche su 100 previste»."
+    ],
+    "shots": [],
+    "notes": [
+      "Risposta: Di quale prodotto? Riscrivimelo con il nome, ad esempio «ho sfornato 92 brioche su 100 previste»."
+    ]
+  },
+  {
+    "task": "P5-forno",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 0,
+    "typed": 3,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [
+      "a ritroso dalle 7:30: cottura, lievitazione, preparazione e infornate, a mente o su carta"
+    ],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 33,
+    "outcome": "non completato",
+    "verified": "nessun orario calcolato",
+    "transcript": [
+      "> Riesco a consegnare le brioche di domani per le 7:30?",
+      "< Non ho capito cosa fare. Da qui puoi, ad esempio:\n• «domani 40 brioche e 2 infornate di crostata»\n• «ho sfornato 24 cornetti»\n• «quanto burro mi resta?»\n• «che ricette posso fare con quello che ho?» · «che cosa mi manca per la crostata?»\n• «prepara l'ordine per Bianchi, 10 kg di burro»\n• «sono arrivati 8 kg di burro»\n• «ho contato 8 kg di mandorle»\n• una foto del DDT, un vocale, una ricetta da importare"
+    ],
+    "shots": [],
+    "notes": [
+      "Risposta: Non ho capito cosa fare. Da qui puoi, ad esempio: · • «domani 40 brioche e 2 infornate di crostata» · • «ho sfornato 24 cornetti» · • «quanto burro mi resta?» · • «che ricette posso fare con quello che ho?» · «che cosa mi manca per la crostata?» · • «prepara l'ordine per Bianchi, 10 kg di burro» · •"
+    ]
+  }
+]

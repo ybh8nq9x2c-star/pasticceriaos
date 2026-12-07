@@ -1,0 +1,322 @@
+// =============================================================================
+// e2e/measure/turno-paths.spec.ts — il turno del forno e del laboratorio: gli stessi compiti prima e dopo.
+//
+// Dati (e2e/helpers/turno-fixtures.ts): 72 brioche prenotate entro le 9 di domani fra quattro clienti, piano di
+// domani a 60 (3 dosi da 20), burro a 1,4 kg, un DDT di 14 righe (due dubbie), un piano di oggi in corso.
+// Compiti (uno per intervento):
+//   P1a ricetta incompleta · P1b due righe da 10 pezzi · P1c pezzi, porzioni e dosi · P1d altri piani aperti
+//   P2a ritiri di domani in chat · P2b ritiri di domani nell'app · P3 app → Telegram
+//   P4a «Usa 2 crostate» · P4c DDT per differenze · P4d sfornata effettiva · P5 forno per le 7:30
+// Per ogni compito: tempo macchina fino al record verificato, tocchi, campi digitati e RIdigitati, chiarimenti,
+// cambi di canale obbligati, conti lasciati alla persona, errori di quantità, chiamate AI (contate dal finto
+// OpenCode) ed esito (giusto, errore, non completato, decisione umana).
+// Si lancia con `scripts/e2e/local.sh measure before|after turno-paths.spec.ts --project=telefono`.
+// Tempi del collaudo automatico in locale, non di persone: le osservazioni sul campo stanno a parte.
+// =============================================================================
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { TELEGRAM_OWNER } from '../helpers/accounts';
+import { login } from '../helpers/flows';
+import { domaniAvailable, tomorrowPlans } from '../helpers/domani-fixtures';
+import { db } from '../helpers/home-fixtures';
+import { buttonsOf, confirmOf, TelegramSim, telegramSimAvailable, textOf, type Sent } from '../helpers/telegram-sim';
+import { briocheOutputsToday, counterPieces, ddtCase, ddtFacts, todayBriochePosted, turnoWorld, type TurnoWorld } from '../helpers/turno-fixtures';
+
+test.use({ storageState: { cookies: [], origins: [] } });
+test.skip(!domaniAvailable || !telegramSimAvailable, 'misure solo sullo stack locale (scripts/e2e/local.sh measure)');
+test.describe.configure({ mode: 'serial' });
+
+const MODE = process.env.HOME_PATHS_MODE === 'before' ? 'before' : 'after';
+const OUT = path.resolve(process.env.HOME_PATHS_OUT ?? path.resolve(__dirname, '..', 'artifacts', 'home-paths'), '..', 'turno');
+const QUESTION = 'Per domani riesco a fare 60 brioche e 3 crostate?';
+
+type Outcome = 'giusto' | 'errore' | 'non completato' | 'decisione umana';
+interface Record_ {
+  task: string; mode: string; project: string; taps: number; typed: number; retyped: number; clarifications: number; switches: number;
+  mental: string[]; quantityErrors: string[]; aiCalls: number; ms: number; outcome: Outcome; verified: string;
+  transcript: string[]; shots: string[]; notes: string[];
+}
+const records: Record_[] = [];
+const clean = (m: Sent) => m.text.replace(/<\/?[bi]>/g, '') + (m.reply_markup ? `\n   ${m.reply_markup.inline_keyboard.flat().map((b) => `[${b.text}]`).join(' ')}` : '');
+
+class Path {
+  taps = 0; typed = 0; retyped = 0; clarifications = 0; switches = 0;
+  readonly mental: string[] = []; readonly quantityErrors: string[] = []; readonly transcript: string[] = []; readonly shots: string[] = []; readonly notes: string[] = [];
+  private readonly t0 = Date.now(); private readonly ai0: number;
+  constructor(readonly task: string, readonly sim: TelegramSim, readonly project: string) { this.ai0 = sim.mimoCalls; }
+  async say(request: APIRequestContext, text: string, fields: { typed: number; retyped: number }): Promise<Sent[]> {
+    this.typed += fields.typed; this.retyped += fields.retyped;
+    this.transcript.push(`> ${text}`);
+    const reply = await this.sim.say(request, text);
+    this.transcript.push(...reply.map((m) => `< ${clean(m)}`));
+    return reply;
+  }
+  async press(request: APIRequestContext, button: { text: string; callback_data: string } | undefined): Promise<Sent[]> {
+    expect(button, 'pulsante atteso nella risposta').toBeTruthy();
+    this.taps++;
+    this.transcript.push(`> [${button!.text}]`);
+    const reply = await this.sim.tap(request, button!.callback_data);
+    this.transcript.push(...reply.map((m) => `< ${clean(m)}`));
+    return reply;
+  }
+  async photo(request: APIRequestContext, reading: Parameters<TelegramSim['photo']>[1], caption?: string): Promise<Sent[]> {
+    this.transcript.push(`> [foto del DDT]${caption ? ` «${caption}»` : ''}`);
+    const reply = await this.sim.photo(request, reading, caption);
+    this.transcript.push(...reply.map((m) => `< ${clean(m)}`));
+    return reply;
+  }
+  async tap(locator: Locator, times = 1): Promise<void> { for (let i = 0; i < times; i++) { this.taps++; await locator.click(); } }
+  async fill(locator: Locator, value: string, retyped = false): Promise<void> { this.typed++; if (retyped) this.retyped++; await locator.fill(value); }
+  async write(locator: Locator, value: string, fields: { typed: number; retyped: number }): Promise<void> {
+    this.typed += fields.typed; this.retyped += fields.retyped; await locator.fill(value);
+  }
+  async shot(page: Page, name: string): Promise<void> {
+    const file = `${MODE}-${this.task}-${name}.png`;
+    await page.screenshot({ path: path.join(OUT, file) });
+    this.shots.push(file);
+  }
+  finish(outcome: Outcome, verified: string): Record_ {
+    const record: Record_ = {
+      task: this.task, mode: MODE, project: this.project, taps: this.taps, typed: this.typed, retyped: this.retyped,
+      clarifications: this.clarifications, switches: this.switches, mental: this.mental, quantityErrors: this.quantityErrors,
+      aiCalls: this.sim.mimoCalls - this.ai0, ms: Date.now() - this.t0, outcome, verified,
+      transcript: this.transcript, shots: this.shots, notes: this.notes,
+    };
+    records.push(record);
+    return record;
+  }
+}
+
+const sim = new TelegramSim();
+test.beforeAll(async () => { fs.mkdirSync(OUT, { recursive: true }); await sim.start(); });
+test.afterAll(async () => {
+  await sim.stop();
+  if (records.length === 0) return;
+  // Un giro parziale (-g) aggiorna i suoi compiti e lascia gli altri.
+  const file = path.join(OUT, `${MODE}-${records[0].project}.json`);
+  const previous: Record_[] = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
+  const merged = [...previous.filter((r) => !records.some((x) => x.task === r.task)), ...records].sort((a, b) => a.task.localeCompare(b.task));
+  fs.writeFileSync(file, JSON.stringify(merged, null, 2));
+});
+
+async function ownerPage(page: Page): Promise<void> { await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password); }
+const plansText = (w: TurnoWorld) => tomorrowPlans(w.orgId).map((p) => `${p.recipe} ${p.batches}`).join(', ') || 'nessun piano';
+const planIs = (w: TurnoWorld, expected: Record<string, number>) => {
+  const plans = tomorrowPlans(w.orgId);
+  return new Set(plans.map((p) => p.planId)).size === 1 && plans.length === Object.keys(expected).length
+    && Object.entries(expected).every(([recipe, batches]) => plans.some((p) => p.recipe === recipe && p.batches === batches));
+};
+const button = (messages: Sent[], label: string | RegExp) => buttonsOf(messages).find((b) => (typeof label === 'string' ? b.text === label : label.test(b.text)));
+
+// ── PRIMA: il prodotto di 7e26e27 ─────────────────────────────────────────────
+
+test.describe('prima', () => {
+  test.skip(MODE !== 'before', 'solo misura «prima»');
+
+  test('P1a ricetta senza ingredienti: la risposta', async ({ request }, info) => {
+    const w = turnoWorld({ plan: null, crostataIncomplete: true });
+    const p = new Path('P1a-ricetta-incompleta', sim, info.project.name);
+    const reply = await p.say(request, QUESTION, { typed: 5, retyped: 0 });
+    const said = textOf(reply);
+    // La crostata non ha ingredienti: dire «bastano» per tutte e tre è un errore di copertura.
+    if (/bastano/u.test(said.split('\n')[0] ?? '')) p.quantityErrors.push('dice «bastano» con la Crostata senza ingredienti');
+    if (!/Crostata/u.test(said) || !/ingredient/u.test(said)) p.notes.push('non nomina la ricetta incompleta');
+    p.finish(p.quantityErrors.length ? 'errore' : 'giusto', `prima riga: ${said.split('\n')[0]}; piano: ${plansText(w)}`);
+  });
+
+  test('P1b due righe da 10 pezzi della stessa ricetta', async ({ request }, info) => {
+    const w = turnoWorld({ plan: null });
+    const p = new Path('P1b-dieci-piu-dieci', sim, info.project.name);
+    const reply = await p.say(request, 'Per domani riesco a fare 10 brioche per il bar e 10 brioche per l\'hotel?', { typed: 5, retyped: 0 });
+    const calc = button(reply, 'Vedi il calcolo');
+    const shown = calc ? textOf(await p.press(request, calc)) : textOf(reply);
+    // 20 pezzi = una dose = 300 g di burro: con 1,4 kg ne restano 1,1 kg. Due dosi lasciano 800 g.
+    if (/800 g|600 g|2 dosi/u.test(shown)) p.quantityErrors.push('arrotonda ogni riga a una dose: 2 dosi e 600 g di burro per 20 brioche invece di 1 dose e 300 g');
+    p.finish(p.quantityErrors.length ? 'errore' : (/1,1 kg|1 dose/u.test(shown) ? 'giusto' : 'non completato'), `risposta: ${shown.replace(/\n/g, ' · ').slice(0, 300)}`);
+    void w;
+  });
+
+  test('P1c pezzi, porzioni e dosi nel dettaglio del piano', async ({ page }, info) => {
+    const w = turnoWorld({ plan: { brioche: 3, crostata: 3 } });
+    await ownerPage(page);
+    const p = new Path('P1c-unita', sim, info.project.name);
+    const planId = tomorrowPlans(w.orgId)[0].planId;
+    await page.goto(`/production/${planId}`);
+    const main = page.locator('main');
+    await expect(main).toContainText('Crostata');
+    await expect(main).toBeVisible();
+    await p.shot(page, 'dettaglio-piano');
+    const text = (await main.innerText()).replace(/\s+/g, ' ');
+    // Tre crostate (una torta per dose, 8 porzioni): «24 pz» confonde porzioni e pezzi; il dettaglio deve dire le 3 torte.
+    if (/24 pz/u.test(text)) p.quantityErrors.push('Crostata: «24 pz» (porzioni contate come pezzi) invece di 3 torte da 8 porzioni');
+    const cakes = /3 crostate/u.test(text);
+    if (!cakes) p.notes.push('Il dettaglio non dice quante crostate escono: solo dosi e porzioni.');
+    p.notes.push(`Dettaglio: ${text.match(/Crostata.{0,80}/u)?.[0] ?? ''}`);
+    p.finish(p.quantityErrors.length ? 'errore' : cakes ? 'giusto' : 'non completato', `dettaglio del piano ${planId}`);
+  });
+
+  test('P1d un piano di oggi impegna lo stesso burro', async ({ request }, info) => {
+    const w = turnoWorld({ plan: null, todayPlan: { brioche: 2 } });
+    const p = new Path('P1d-altri-piani', sim, info.project.name);
+    const reply = await p.say(request, QUESTION, { typed: 5, retyped: 0 });
+    const first = textOf(reply).split('\n').slice(0, 2).join(' ');
+    // Oggi 2 dosi non ancora sfornate usano 600 g: domani ne mancano 850 g, non 250 g.
+    if (!/oggi|altri piani/iu.test(first)) p.quantityErrors.push('la prima risposta non dice che il piano di oggi usa 600 g dello stesso burro');
+    p.finish(p.quantityErrors.length ? 'errore' : 'giusto', `prime righe: ${first}`);
+    void w;
+  });
+
+  test('P2a «Ho coperto tutti i ritiri di domani mattina?» in chat, poi la dose in più', async ({ request }, info) => {
+    const w = turnoWorld();
+    const p = new Path('P2a-ritiri-chat', sim, info.project.name);
+    const first = await p.say(request, 'Ho coperto tutti i ritiri di domani mattina?', { typed: 2, retyped: 0 });
+    const said = textOf(first);
+    p.notes.push(`Prima risposta: ${said.replace(/\n/g, ' · ').slice(0, 300)}`);
+    if (!/da pianificare/u.test(said)) {
+      // La chat non confronta ritiri e piano: la persona somma le prenotazioni e le confronta col piano.
+      p.mental.push('somma dei ritiri entro le 9: 30 + 24 + 12 + 6 = 72');
+      p.mental.push('72 prenotate − 60 nel piano = 12 da pianificare → una dose in più (20) → 80, 8 oltre i ritiri');
+      if (!/72/u.test(said)) {
+        const list = await p.say(request, 'Che ritiri ho domani?', { typed: 1, retyped: 1 });
+        p.clarifications++;
+        p.notes.push(`Elenco: ${textOf(list).replace(/\n/g, ' · ').slice(0, 300)}`);
+      }
+      let reply = await p.say(request, 'Per domani riesco a fare 80 brioche?', { typed: 3, retyped: 2 });
+      const replace = button(reply, 'Sostituiscono');
+      if (replace) { p.clarifications++; reply = await p.press(request, replace); }
+      const save = confirmOf(reply);
+      if (save) await p.press(request, save);
+    }
+    const ok = planIs(w, { Brioche: 4 });
+    p.finish(ok ? 'giusto' : 'non completato', `piano di domani: ${plansText(w)}`);
+  });
+
+  test('P2b ritiri di domani nell\'app, poi la dose in più', async ({ page }, info) => {
+    const w = turnoWorld();
+    await ownerPage(page);
+    const p = new Path('P2b-ritiri-app', sim, info.project.name);
+    await page.goto('/banco');
+    p.taps++;
+    await expect(page.getByRole('heading', { name: 'Ritiri di oggi' })).toBeVisible();
+    p.notes.push('Banco mostra solo i ritiri di oggi: per domani si passa da Magazzino › Ritiri per giorno.');
+    // Magazzino › Ritiri per giorno › «Domani» (tre tocchi).
+    await page.goto(`/inventory/ritiri?data=${w.tomorrow}`);
+    p.taps += 3;
+    const answer = page.getByTestId('pickups-answer');
+    await expect(answer).toContainText('pezzi da consegnare');
+    await expect(page.locator('main')).toContainText('Brioche');
+    await expect(answer).toBeVisible();
+    await p.shot(page, 'ritiri-domani');
+    p.notes.push(`Ritiri: ${(await page.locator('main').innerText()).replace(/\s+/g, ' ').match(/Ritiri di.{0,300}/u)?.[0] ?? ''}`);
+    p.mental.push('quanti ritiri sono entro le 9 (la pagina somma tutto il giorno, 82, senza fasce orarie)');
+    p.mental.push('72 entro le 9 − 60 nel piano = 12 → una dose in più → 80, 8 oltre i ritiri');
+    const planId = tomorrowPlans(w.orgId)[0].planId;
+    await page.goto(`/production/${planId}`);
+    p.taps += 2;
+    await p.tap(page.getByTestId('plan-check-link'));
+    await page.waitForURL(/\/production\/simula\?piano=/u, { timeout: 45_000 });
+    await expect(page.getByTestId('sim-answer')).toBeVisible();
+    await p.tap(page.getByRole('button', { name: 'Aumenta dosi di Brioche' }));
+    await p.tap(page.getByTestId('sim-save'));
+    await expect(page.getByTestId('sim-receipt')).toContainText(/salvato in bozza/u);
+    await p.shot(page, 'ricevuta');
+    const ok = planIs(w, { Brioche: 4 });
+    p.finish(ok ? 'giusto' : 'non completato', `piano di domani: ${plansText(w)}`);
+  });
+
+  test('P3 simulazione iniziata nell\'app, poi Telegram', async ({ page, request }, info) => {
+    const w = turnoWorld({ plan: null });
+    await ownerPage(page);
+    const p = new Path('P3-app-telegram', sim, info.project.name);
+    await page.goto(`/production/simula?q=${encodeURIComponent(QUESTION)}`);
+    p.typed += 5;
+    await expect(page.getByTestId('sim-answer')).toBeVisible();
+    await p.tap(page.getByTestId('sim-use-fit'));
+    await p.shot(page, 'app-2-crostate');
+    // Nessuna strada dall'app alla chat: in Telegram la simulazione si riscrive da capo.
+    p.switches++;
+    p.notes.push('La simulazione dell\'app non si riprende in chat: si riscrive la domanda con le quantità già corrette.');
+    const reply = await p.say(request, 'Per domani riesco a fare 60 brioche e 2 crostate?', { typed: 5, retyped: 5 });
+    const save = confirmOf(reply);
+    if (save) await p.press(request, save);
+    const ok = planIs(w, { Brioche: 3, Crostata: 2 });
+    p.finish(ok ? 'giusto' : 'non completato', `piano di domani: ${plansText(w)}`);
+  });
+
+  test('P4a «2 crostate» in Telegram', async ({ request }, info) => {
+    const w = turnoWorld({ plan: null });
+    const p = new Path('P4a-usa-2-crostate', sim, info.project.name);
+    let reply = await p.say(request, QUESTION, { typed: 5, retyped: 0 });
+    p.notes.push(`Pulsanti: ${buttonsOf(reply).map((b) => b.text).join(' · ')}`);
+    reply = await p.press(request, button(reply, 'Modifica quantità'));
+    reply = await p.press(request, button(reply, '2 crostate'));
+    await p.press(request, confirmOf(reply));
+    const ok = planIs(w, { Brioche: 3, Crostata: 2 });
+    p.finish(ok ? 'giusto' : 'non completato', `piano di domani: ${plansText(w)}`);
+  });
+
+  test('P4c foto di un DDT di 14 righe in Telegram, poi l\'app', async ({ page, request }, info) => {
+    const w = turnoWorld({ plan: null });
+    const c = ddtCase(w);
+    const p = new Path('P4c-ddt-differenze', sim, info.project.name);
+    let reply = await p.photo(request, c.reading);
+    p.notes.push(`Prima risposta: ${textOf(reply).replace(/\n/g, ' · ').slice(0, 400)}`);
+    // Le differenze si cercano in chat: «Confronta ordine» chiede la riga illeggibile, poi si conferma l'arrivo.
+    const compare = button(reply, 'Confronta ordine');
+    if (compare) {
+      reply = await p.press(request, compare);
+      p.notes.push(`Confronto: ${textOf(reply).replace(/\n/g, ' · ').slice(0, 400)}`);
+    }
+    if (/non si legge/iu.test(textOf(reply))) {
+      p.clarifications++;
+      reply = await p.say(request, '4 kg', { typed: 1, retyped: 0 });
+      p.notes.push(`Dopo la riga 6: ${textOf(reply).replace(/\n/g, ' · ').slice(0, 600)}`);
+    }
+    const arrived = button(reply, 'Merce arrivata');
+    if (arrived) {
+      reply = await p.press(request, arrived);
+      p.notes.push(`Merce arrivata: ${textOf(reply).replace(/\n/g, ' · ').slice(0, 400)}`);
+    }
+    for (let i = 0; i < 2 && confirmOf(reply); i++) reply = await p.press(request, confirmOf(reply));
+    p.notes.push(`Ultima risposta: ${textOf(reply).replace(/\n/g, ' · ').slice(0, 300)}`);
+    // Nell'app: la stessa pratica con la lettura già fatta?
+    await ownerPage(page);
+    await page.goto('/receipts');
+    p.taps += 2;
+    await expect(page.locator('main')).toBeVisible();
+    await p.shot(page, 'ricevimenti');
+    const listed = (await page.locator('main').innerText()).replace(/\s+/g, ' ');
+    p.notes.push(/DDT-2026-1407/u.test(listed) ? 'La pratica del DDT compare fra i ricevimenti.' : 'Nessuna pratica del DDT fra i ricevimenti: nell\'app si ricomincia dall\'ordine.');
+    const facts = ddtFacts(w, c.orderId);
+    p.notes.push(`Ricevimenti ${facts.receipts}, movimenti ${facts.movements}, ricevuto ${facts.received}`);
+    p.finish(facts.receipts === 1 ? 'giusto' : 'non completato', `ricevimenti dell'ordine: ${facts.receipts}, movimenti ${facts.movements}`);
+  });
+
+  test('P4d «Ne sono uscite 54 invece di 60»', async ({ request }, info) => {
+    const w = turnoWorld({ plan: null, todayPlan: { brioche: 3 } });
+    const before = counterPieces(w, w.recipes.brioche);
+    const p = new Path('P4d-sfornata', sim, info.project.name);
+    let reply = await p.say(request, 'Ne sono uscite 54 invece di 60', { typed: 2, retyped: 0 });
+    p.notes.push(`Risposta: ${textOf(reply).replace(/\n/g, ' · ').slice(0, 300)}`);
+    const save = confirmOf(reply);
+    if (save) reply = await p.press(request, save);
+    const posted = todayBriochePosted(w);
+    const delta = counterPieces(w, w.recipes.brioche) - before;
+    const outputs = briocheOutputsToday(w);
+    if (delta !== 0 && delta !== 54) p.quantityErrors.push(`a banco +${delta} invece di +54`);
+    if (outputs.length > 1) p.quantityErrors.push(`${outputs.length} carichi della stessa sfornata`);
+    p.finish(delta === 54 && posted?.posted === 3 ? 'giusto' : (p.quantityErrors.length ? 'errore' : 'non completato'),
+      `banco +${delta}; infornate postate ${posted?.posted ?? '?'} su ${posted?.batches ?? '?'}`);
+  });
+
+  test('P5 «Riesco a consegnare per le 7:30?»', async ({ request }, info) => {
+    turnoWorld();
+    const p = new Path('P5-forno', sim, info.project.name);
+    const reply = await p.say(request, 'Riesco a consegnare le brioche di domani per le 7:30?', { typed: 3, retyped: 0 });
+    const said = textOf(reply);
+    p.notes.push(`Risposta: ${said.replace(/\n/g, ' · ').slice(0, 300)}`);
+    p.mental.push('a ritroso dalle 7:30: cottura, lievitazione, preparazione e infornate, a mente o su carta');
+    p.finish(/7:30|07:30/u.test(said) && /inforn/u.test(said) ? 'giusto' : 'non completato', 'nessun orario calcolato');
+  });
+});
