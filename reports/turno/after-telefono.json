@@ -11,14 +11,14 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 744,
+    "ms": 767,
     "outcome": "giusto",
-    "verified": "prima riga: Per 60 brioche e 3 crostate non posso dire se gli ingredienti bastano: la ricetta Crostata non ha ingredienti registrati; parte nota: sì; ricetta aperta: /recipes/9f853380-83ad-498f-80b6-dce086f89a55/edit",
+    "verified": "prima riga: Per 60 brioche e 3 crostate non posso dire se gli ingredienti bastano: la ricetta Crostata non ha ingredienti registrati; parte nota: sì; ricetta aperta: /recipes/13f49f6b-61de-4662-926c-f1b250df6995/edit",
     "transcript": [
       "> Per domani riesco a fare 60 brioche e 3 crostate?",
-      "< Per 60 brioche e 3 crostate non posso dire se gli ingredienti bastano: la ricetta Crostata non ha ingredienti registrati\nPer la parte nota, 60 brioche, gli ingredienti bastano; di burro restano 500 g.\nCompleta la ricetta Crostata: http://localhost:3400/recipes/9f853380-83ad-498f-80b6-dce086f89a55/edit\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nHo già tolto dal saldo di farina 00 i 10 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nHo già tolto dal saldo di zucchero i 8 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
+      "< Per 60 brioche e 3 crostate non posso dire se gli ingredienti bastano: la ricetta Crostata non ha ingredienti registrati\nPer la parte nota, 60 brioche, gli ingredienti bastano; di burro restano 500 g.\nCompleta la ricetta Crostata: http://localhost:3400/recipes/13f49f6b-61de-4662-926c-f1b250df6995/edit\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nHo già tolto dal saldo di farina 00 i 10 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nHo già tolto dal saldo di zucchero i 8 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
       "> [Apri nell'app]",
-      "< Apri la simulazione nell'app, con le stesse quantità: http://localhost:3400/production/simula?proposta=c3fd864f-3dfe-4290-b639-5d74363198c6\nSe cambi una quantità lì, i pulsanti di questa chat non valgono più: conta l'ultima versione."
+      "< Apri la simulazione nell'app, con le stesse quantità: http://localhost:3400/production/simula?proposta=17f48798-1ff3-4ba2-8d1a-9ab9602f52c1\nSe cambi una quantità lì, i pulsanti di questa chat non valgono più: conta l'ultima versione."
     ],
     "shots": [
       "after-P1a-ricetta-incompleta-simulazione-ricetta-incompleta.png",
@@ -40,14 +40,14 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 179,
+    "ms": 183,
     "outcome": "giusto",
     "verified": "risposta: Per 20 brioche gli ingredienti bastano; di burro restano 1,1 kg; ricevuta: Piano di domani, martedì 8 dicembre salvato in bozza: · • Brioche · 1 dose → 20 brioche · Ritiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 20 ne mancano 62 dai ritiri delle 07:30 in poi; piano: Brioche 1",
     "transcript": [
       "> Per domani riesco a fare 10 brioche per il bar e 10 brioche per l'hotel?",
       "< Per 20 brioche gli ingredienti bastano; di burro restano 1,1 kg\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 20 ne mancano 62 dai ritiri delle 07:30 in poi.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nHo già tolto dal saldo di farina 00 i 10 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nHo già tolto dal saldo di zucchero i 8 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
       "> [Salva piano]",
-      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 1 dose → 20 brioche\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 20 ne mancano 62 dai ritiri delle 07:30 in poi.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/37a5cec3-f052-46e6-b5e4-1640e9a22dfe"
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 1 dose → 20 brioche\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 20 ne mancano 62 dai ritiri delle 07:30 in poi.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/1110e84b-c8d4-4a66-af37-d047ec7e03fb"
     ],
     "shots": [],
     "notes": []
@@ -64,7 +64,7 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 631,
+    "ms": 308,
     "outcome": "giusto",
     "verified": "calcolo sì · ricevuta sì · dettaglio sì; piano: Brioche 3, Crostata 3",
     "transcript": [
@@ -73,7 +73,7 @@
       "> [Vedi il calcolo]",
       "< Calcolo per domani, martedì 8 dicembre:\n• Brioche: 60 brioche = 3 dosi da 20\n• Crostata: 3 crostate = 3 dosi da 1 (24 porzioni)\nBurro: 3 dosi × 300 g + 3 dosi × 250 g = 1,65 kg; in magazzino 1,4 kg → mancano 250 g\nFarina 00: 3 dosi × 500 g + 3 dosi × 400 g = 2,7 kg; in magazzino 50 kg, meno 10 kg per il piano di oggi, lunedì 7 dicembre: basta\nZucchero: 3 dosi × 80 g + 3 dosi × 200 g = 840 g; in magazzino 20 kg, meno 8 kg per il piano di oggi, lunedì 7 dicembre: basta\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto i saldi registrati: i lotti scaduti sono indicati a parte.\nHo già tolto dal saldo di farina 00 i 10 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nHo già tolto dal saldo di zucchero i 8 kg che userà prima il piano di oggi, lunedì 7 dicembre.\nConto gli ingredienti: forno, personale e orari non li verifico.\nRestano da coprire 250 g di burro.\n   [Salva in bozza] [Modifica quantità] [Apri nell'app]",
       "> [Salva in bozza]",
-      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 3 dosi → 3 crostate (24 porzioni)\nRestano da coprire 250 g di burro: il magazzino non si muove e nessun ordine è stato preparato. Se vuoi, dal piano prepari un ordine in bozza; inviarlo è un passo a parte.\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/aeb2029e-c9af-478f-9e51-4c852ac77d9e"
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 3 dosi → 3 crostate (24 porzioni)\nRestano da coprire 250 g di burro: il magazzino non si muove e nessun ordine è stato preparato. Se vuoi, dal piano prepari un ordine in bozza; inviarlo è un passo a parte.\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/424a1443-e115-4efb-bb85-87f7c7e4ba32"
     ],
     "shots": [
       "after-P1c-unita-dettaglio-piano.png"
@@ -94,7 +94,7 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 45,
+    "ms": 48,
     "outcome": "giusto",
     "verified": "prima riga: Per 60 brioche e 3 crostate mancano 850 g di burro, contando i 600 g che userà prima il piano di oggi, lunedì 7 dicembre (senza quel piano ne mancherebbero 250 g)",
     "transcript": [
@@ -116,7 +116,7 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 251,
+    "ms": 260,
     "outcome": "giusto",
     "verified": "fasce: sì; anteprima ritiri: sì; burro: sì; piano: Brioche 5; prenotazioni invariate: sì",
     "transcript": [
@@ -127,7 +127,7 @@
       "> [Vedi il calcolo]",
       "< Calcolo per domani, martedì 8 dicembre:\n• Brioche: 100 brioche = 5 dosi da 20 (nel piano: 3 dosi)\nBurro: 5 dosi × 300 g = 1,5 kg; in magazzino 1,4 kg → mancano 100 g\nFarina 00: 5 dosi × 500 g = 2,5 kg; in magazzino 50 kg: basta\nZucchero: 5 dosi × 80 g = 400 g; in magazzino 20 kg: basta\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto i saldi registrati: i lotti scaduti sono indicati a parte.\nConto gli ingredienti: forno, personale e orari non li verifico.\nRestano da coprire 100 g di burro.\n   [Salva in bozza] [Modifica quantità] [Apri nell'app]",
       "> [Salva in bozza]",
-      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 5 dosi → 100 brioche\nRestano da coprire 100 g di burro: il magazzino non si muove e nessun ordine è stato preparato. Se vuoi, dal piano prepari un ordine in bozza; inviarlo è un passo a parte.\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate, coperte; con 100 ne restano 18 che puoi destinare al banco.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/80792bdf-c10b-4793-8588-92cad573c952"
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 5 dosi → 100 brioche\nRestano da coprire 100 g di burro: il magazzino non si muove e nessun ordine è stato preparato. Se vuoi, dal piano prepari un ordine in bozza; inviarlo è un passo a parte.\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate, coperte; con 100 ne restano 18 che puoi destinare al banco.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/59c0de8c-f300-48d3-82c1-6d480c154ba1"
     ],
     "shots": [],
     "notes": [
@@ -146,7 +146,7 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 1594,
+    "ms": 1614,
     "outcome": "giusto",
     "verified": "fasce: sì; piano di domani: Brioche 5",
     "transcript": [],
@@ -170,7 +170,7 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 260,
+    "ms": 277,
     "outcome": "giusto",
     "verified": "12 da pianificare: sì; fabbisogno: sì; 8 al banco: sì; ricevuta: Piano di domani, martedì 8 dicembre salvato in bozza: · • Brioche · 4 dosi → 80 brioche · Ritiri di domani, martedì 8 dicembre: 72 brioche prenotate, coperte; con 80 ne restano 8 che puoi destinare al banco. · Le prenota; piano: Brioche 4; prenotazioni invariate: sì",
     "transcript": [
@@ -179,7 +179,7 @@
       "> [Simula 1 dose in più]",
       "< Per 80 brioche gli ingredienti bastano; di burro restano 200 g\nRitiri di domani, martedì 8 dicembre: 72 brioche prenotate, coperte; con 80 ne restano 8 che puoi destinare al banco.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
       "> [Salva piano]",
-      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 4 dosi → 80 brioche\nRitiri di domani, martedì 8 dicembre: 72 brioche prenotate, coperte; con 80 ne restano 8 che puoi destinare al banco.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/f9068d38-f74c-4aa7-91ba-e12692078908"
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 4 dosi → 80 brioche\nRitiri di domani, martedì 8 dicembre: 72 brioche prenotate, coperte; con 80 ne restano 8 che puoi destinare al banco.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/ea7b0f39-9d1a-44f2-a9f2-153d62fb9fea"
     ],
     "shots": [],
     "notes": []
@@ -196,7 +196,7 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 1426,
+    "ms": 1353,
     "outcome": "giusto",
     "verified": "ripresa in chat con le quantità dell'app: sì; piano di domani: Brioche 3, Crostata 2",
     "transcript": [
@@ -204,7 +204,7 @@
       "< Riprendo la simulazione per domani, martedì 8 dicembre, aperta nell'app: l'ho rifatta con saldo, piano e arrivi di adesso.",
       "< Per 60 brioche e 2 crostate gli ingredienti bastano, ma di burro non resta nulla: servono 1,4 kg e ne hai 1,4 kg\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
       "> [Salva piano]",
-      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 2 dosi → 2 crostate (16 porzioni)\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/b7bc70ea-fd4f-438e-8da2-5746b909034b"
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 2 dosi → 2 crostate (16 porzioni)\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/97f17b1f-fd6f-4038-bf72-cc4698630301"
     ],
     "shots": [
       "after-P3-app-telegram-app-continua-in-chat.png"
@@ -225,14 +225,14 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 1229,
+    "ms": 1208,
     "outcome": "giusto",
-    "verified": "dopo il login: /production/simula?proposta=ad52fa20-bea3-406e-a2e0-6d0563e17873",
+    "verified": "dopo il login: /production/simula?proposta=48fc2ad7-b954-4749-b4f3-acbb0322fb87",
     "transcript": [
       "> Per domani riesco a fare 60 brioche e 3 crostate?",
       "< Per 60 brioche e 3 crostate mancano 250 g di burro\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nTenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Usa 2 crostate] [Vedi il calcolo] [Apri nell'app]",
       "> [Apri nell'app]",
-      "< Apri la simulazione nell'app, con le stesse quantità: http://localhost:3400/production/simula?proposta=ad52fa20-bea3-406e-a2e0-6d0563e17873\nSe cambi una quantità lì, i pulsanti di questa chat non valgono più: conta l'ultima versione."
+      "< Apri la simulazione nell'app, con le stesse quantità: http://localhost:3400/production/simula?proposta=48fc2ad7-b954-4749-b4f3-acbb0322fb87\nSe cambi una quantità lì, i pulsanti di questa chat non valgono più: conta l'ultima versione."
     ],
     "shots": [
       "after-P3b-link-dopo-login-record-dopo-login.png"
@@ -251,7 +251,7 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 2769,
+    "ms": 2421,
     "outcome": "giusto",
     "verified": "risposta in Oggi e nel piano; desktop con il record visibile: sì",
     "transcript": [],
@@ -276,7 +276,7 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 221,
+    "ms": 276,
     "outcome": "giusto",
     "verified": "piano di domani: Brioche 3, Crostata 2; ricalcolo senza salvare: sì",
     "transcript": [
@@ -285,7 +285,7 @@
       "> [Usa 2 crostate]",
       "< Per 60 brioche e 2 crostate gli ingredienti bastano, ma di burro non resta nulla: servono 1,4 kg e ne hai 1,4 kg\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
       "> [Salva piano]",
-      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 2 dosi → 2 crostate (16 porzioni)\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/e0f526ca-88bb-4da9-bb8e-0a600f4806ca"
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 2 dosi → 2 crostate (16 porzioni)\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/82cd5a0a-539f-4b0d-9131-fc87a75dc7d2"
     ],
     "shots": [],
     "notes": [
@@ -305,7 +305,7 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 248,
+    "ms": 268,
     "outcome": "giusto",
     "verified": "etichetta «Salva in bozza»; effetto detto: sì; ordini 0; piano di domani: Brioche 3, Crostata 3",
     "transcript": [
@@ -314,7 +314,7 @@
       "> [Vedi il calcolo]",
       "< Calcolo per domani, martedì 8 dicembre:\n• Brioche: 60 brioche = 3 dosi da 20\n• Crostata: 3 crostate = 3 dosi da 1 (24 porzioni)\nBurro: 3 dosi × 300 g + 3 dosi × 250 g = 1,65 kg; in magazzino 1,4 kg → mancano 250 g\nFarina 00: 3 dosi × 500 g + 3 dosi × 400 g = 2,7 kg; in magazzino 50 kg: basta\nZucchero: 3 dosi × 80 g + 3 dosi × 200 g = 840 g; in magazzino 20 kg: basta\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto i saldi registrati: i lotti scaduti sono indicati a parte.\nConto gli ingredienti: forno, personale e orari non li verifico.\nRestano da coprire 250 g di burro.\n   [Salva in bozza] [Modifica quantità] [Apri nell'app]",
       "> [Salva in bozza]",
-      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 3 dosi → 3 crostate (24 porzioni)\nRestano da coprire 250 g di burro: il magazzino non si muove e nessun ordine è stato preparato. Se vuoi, dal piano prepari un ordine in bozza; inviarlo è un passo a parte.\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/50b5e528-1091-4d60-a6e4-b8ceb874815f"
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 3 dosi → 60 brioche\n• Crostata · 3 dosi → 3 crostate (24 porzioni)\nRestano da coprire 250 g di burro: il magazzino non si muove e nessun ordine è stato preparato. Se vuoi, dal piano prepari un ordine in bozza; inviarlo è un passo a parte.\nRitiri di domani, martedì 8 dicembre: 82 brioche prenotate; con 60 ne mancano 22 dai ritiri delle 08:30 in poi.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/9d8d106f-4cac-474b-a59a-34f913cc7c4e"
     ],
     "shots": [],
     "notes": [
@@ -334,7 +334,7 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 1,
-    "ms": 4081,
+    "ms": 3968,
     "outcome": "giusto",
     "verified": "ricevimenti dell'ordine: 1, movimenti 14 (0 prima della conferma: sì); riepilogo 12 + 2: sì",
     "transcript": [
@@ -344,7 +344,7 @@
       "> apri ricevimento",
       "< Aprire il ricevimento da DDT n. DDT-2026-1407 · Ingrosso Turno E2E\nOrdine del domenica 6 dicembre · DDT di 14 righe: 12 come l'ordine, 2 da guardare.\n• Mandorle pelate: la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità; sul DDT 2,5 kg, ordinati 2 kg\n• Panna fresca: la quantità sul DDT non si legge: scrivi quella arrivata\nAllego la foto del DDT; per ogni riga resta ciò che riporta il documento.\nNessun carico a magazzino: la foto del DDT non è merce arrivata. Le differenze le controlli nell'app, con la foto; ciò che è arrivato lo confermi tu.\nIn un punto non è chiaro a quale riga appartiene una quantità (riga 11, descrizione): controlla il riepilogo.\n   [Apri ricevimento] [Correggi] [Annulla]",
       "> [Apri ricevimento]",
-      "< Ricevimento aperto per Ingrosso Turno E2E: 14 righe, foto del DDT allegata.\nNessun movimento di magazzino: la foto del DDT non è merce arrivata.\nDa guardare (2): Mandorle pelate — la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità; sul DDT 2,5 kg, ordinati 2 kg · Panna fresca — la quantità sul DDT non si legge: scrivi quella arrivata.\nCome sul DDT (12): nell'app le confermi con un tocco, dopo averle controllate.\nApri la prima differenza: http://localhost:3400/receipts/54103047-ef1b-438a-b837-4368be4fc94a?differenze=1"
+      "< Ricevimento aperto per Ingrosso Turno E2E: 14 righe, foto del DDT allegata.\nNessun movimento di magazzino: la foto del DDT non è merce arrivata.\nDa guardare (2): Mandorle pelate — la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità; sul DDT 2,5 kg, ordinati 2 kg · Panna fresca — la quantità sul DDT non si legge: scrivi quella arrivata.\nCome sul DDT (12): nell'app le confermi con un tocco, dopo averle controllate.\nApri la prima differenza: http://localhost:3400/receipts/b027e56d-e200-4cc7-87e5-9f5324e69ba6?differenze=1"
     ],
     "shots": [
       "after-P4c-ddt-differenze-prima-differenza.png",
@@ -355,7 +355,7 @@
     "notes": [
       "Prima risposta: Ho ricevuto la foto e la sto leggendo: ti rispondo qui tra poco. Leggerla non esegue nessuna operazione: magazzino, documenti e prezzi cambiano solo dopo il tuo tap di conferma sul riepilogo. · Ho riconosciuto il DDT n. DDT-2026-1407 di Ingrosso Turno E2E, del 07/12/2026. Ci sono 14 righe da verificare. · Da completare: in 1 riga la quantità non si legge. Te lo chiedo prima di salvare. · Cosa vuoi",
       "Riepilogo: Aprire il ricevimento da DDT n. DDT-2026-1407 · Ingrosso Turno E2E · Ordine del domenica 6 dicembre · DDT di 14 righe: 12 come l'ordine, 2 da guardare. · • Mandorle pelate: la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità; sul DDT 2,5 kg, ordinati 2 kg · • Panna fresca: la quantità sul DDT non si legge: scrivi quella arrivata · Allego la foto del DDT; per ogni riga resta ciò che riporta il documento. · Nessun carico a magazzino: la foto del DDT non è merce arrivata. Le differenze le controlli nell'app, con la foto; ciò che è arrivato lo confermi tu. · In un punto non è chiaro a quale riga appartiene una quantità (riga 11, descrizione): controlla il riepilogo.",
-      "Ricevuta: Ricevimento aperto per Ingrosso Turno E2E: 14 righe, foto del DDT allegata. · Nessun movimento di magazzino: la foto del DDT non è merce arrivata. · Da guardare (2): Mandorle pelate — la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità; sul DDT 2,5 kg, ordinati 2 kg · Panna fresca — la quantità sul DDT non si legge: scrivi quella arrivata. · Come sul DDT (12): nell'app le confermi con un tocco, dopo averle controllate. · Apri la prima differenza: http://localhost:3400/receipts/54103047-ef1b-438a-b837-4368be4fc94a?differenze=1",
+      "Ricevuta: Ricevimento aperto per Ingrosso Turno E2E: 14 righe, foto del DDT allegata. · Nessun movimento di magazzino: la foto del DDT non è merce arrivata. · Da guardare (2): Mandorle pelate — la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità; sul DDT 2,5 kg, ordinati 2 kg · Panna fresca — la quantità sul DDT non si legge: scrivi quella arrivata. · Come sul DDT (12): nell'app le confermi con un tocco, dopo averle controllate. · Apri la prima differenza: http://localhost:3400/receipts/b027e56d-e200-4cc7-87e5-9f5324e69ba6?differenze=1",
       "Prima differenza nell'app: Mandorle pelate — Sul DDT: 2,5 kg Riconosciuto Riga aperta. la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità Ordinato 2 kg · sul DDT 2,5 kg · arrivato: da verificare Differenza. sul DDT 2,5 kg, ordinati 2 kg. Scrivi quanto è arrivato davvero (0 se non è arrivato). Atteso 2",
       "Ricevimenti 1, movimenti 14, ricevuto 77.1",
       "I 0,5 kg di mandorle che il DDT riporta oltre l'ordine non entrano sull'ordine (P0046): se arrivati davvero, si registrano dal sito senza ordine."
@@ -373,7 +373,7 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 1,
-    "ms": 2262,
+    "ms": 2292,
     "outcome": "decisione umana",
     "verified": "carico rifiutato (oltre l'ordine), ricevimenti 1, movimenti 0",
     "transcript": [
@@ -381,7 +381,7 @@
       "< Ho ricevuto la foto e la sto leggendo: ti rispondo qui tra poco. Leggerla non esegue nessuna operazione: magazzino, documenti e prezzi cambiano solo dopo il tuo tap di conferma sul riepilogo.",
       "< Aprire il ricevimento da DDT n. DDT-2026-1407 · Ingrosso Turno E2E\nOrdine del domenica 6 dicembre · DDT di 14 righe: 12 come l'ordine, 2 da guardare.\n• Mandorle pelate: la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità; sul DDT 2,5 kg, ordinati 2 kg\n• Panna fresca: la quantità sul DDT non si legge: scrivi quella arrivata\nAllego la foto del DDT; per ogni riga resta ciò che riporta il documento.\nNessun carico a magazzino: la foto del DDT non è merce arrivata. Le differenze le controlli nell'app, con la foto; ciò che è arrivato lo confermi tu.\nIn un punto non è chiaro a quale riga appartiene una quantità (riga 11, descrizione): controlla il riepilogo.\n   [Apri ricevimento] [Correggi] [Annulla]",
       "> [Apri ricevimento]",
-      "< Ricevimento aperto per Ingrosso Turno E2E: 14 righe, foto del DDT allegata.\nNessun movimento di magazzino: la foto del DDT non è merce arrivata.\nDa guardare (2): Mandorle pelate — la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità; sul DDT 2,5 kg, ordinati 2 kg · Panna fresca — la quantità sul DDT non si legge: scrivi quella arrivata.\nCome sul DDT (12): nell'app le confermi con un tocco, dopo averle controllate.\nApri la prima differenza: http://localhost:3400/receipts/166a6796-9d8a-42a8-8d4e-9c1d8427e820?differenze=1"
+      "< Ricevimento aperto per Ingrosso Turno E2E: 14 righe, foto del DDT allegata.\nNessun movimento di magazzino: la foto del DDT non è merce arrivata.\nDa guardare (2): Mandorle pelate — la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità; sul DDT 2,5 kg, ordinati 2 kg · Panna fresca — la quantità sul DDT non si legge: scrivi quella arrivata.\nCome sul DDT (12): nell'app le confermi con un tocco, dopo averle controllate.\nApri la prima differenza: http://localhost:3400/receipts/f9a8854c-1719-44de-9aa0-36c62c83c4d5?differenze=1"
     ],
     "shots": [
       "after-P4c-ddt-oltre-ordine-rifiuto.png"
@@ -404,14 +404,14 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 198,
+    "ms": 199,
     "outcome": "giusto",
     "verified": "banco +54; infornate postate 3 su 3; previsti e ottenuti prima del tocco: sì",
     "transcript": [
       "> Ne sono uscite 54 invece di 60",
       "< Sfornata di oggi: Brioche, 3 dosi del piano\n• Brioche · 3 dosi · ottenuti 54 su 60 previsti: a banco carico 54\nGli ingredienti li scalo per le dosi intere, come da ricetta (è un calcolo): la resa diversa non cambia il consumo. Se hai fatto meno dosi, correggi il numero.\nIl piano di oggi prevede 3 dosi di Brioche: queste le conto fra quelle, non in più. Il piano per questa ricetta sarà fatto.\nNessun ritiro di brioche prenotato per oggi: i 54 pezzi vanno tutti a banco.\n   [Registra 3 dosi] [Annulla]",
       "> [Registra 3 dosi]",
-      "< Produzione registrata:\n• Brioche · 3 dosi — Scarico registrato: 3 ingredienti scalati · 54 pz a banco · ottenuti 54 su 60 previsti (ingredienti scalati per le infornate intere, come da ricetta) · contate fra le 3 del piano: il piano per questa ricetta è fatto.\nPiano di oggi, Oggi e Banco leggono questa registrazione: nessuna prenotazione è cambiata.\nApri il piano di oggi: http://localhost:3400/production/d1c13c86-512f-4678-8c82-1c6540de9fc6\nApri il banco: http://localhost:3400/banco"
+      "< Produzione registrata:\n• Brioche · 3 dosi — Scarico registrato: 3 ingredienti scalati · 54 pz a banco · ottenuti 54 su 60 previsti (ingredienti scalati per le infornate intere, come da ricetta) · contate fra le 3 del piano: il piano per questa ricetta è fatto.\nPiano di oggi, Oggi e Banco leggono questa registrazione: nessuna prenotazione è cambiata.\nApri il piano di oggi: http://localhost:3400/production/52f9a04e-8c6a-48ff-983c-67cf9aa4f504\nApri il banco: http://localhost:3400/banco"
     ],
     "shots": [],
     "notes": [
@@ -430,14 +430,14 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 159,
+    "ms": 162,
     "outcome": "giusto",
     "verified": "ritiri nel riepilogo: sì; prenotazioni invariate: sì",
     "transcript": [
       "> Ne sono uscite 54 invece di 60",
       "< Sfornata di oggi: Brioche, 3 dosi del piano\n• Brioche · 3 dosi · ottenuti 54 su 60 previsti: a banco carico 54\nGli ingredienti li scalo per le dosi intere, come da ricetta (è un calcolo): la resa diversa non cambia il consumo. Se hai fatto meno dosi, correggi il numero.\nIl piano di oggi prevede 3 dosi di Brioche: queste le conto fra quelle, non in più. Il piano per questa ricetta sarà fatto.\nRitiri di oggi, lunedì 7 dicembre: 72 brioche prenotate; con 54 ne mancano 18 dai ritiri delle 08:30 in poi.\nLe prenotazioni restano come sono: i 18 pezzi che mancano li assegni tu, nessun cliente viene tolto da solo.\n   [Registra 3 dosi] [Annulla]",
       "> [Registra 3 dosi]",
-      "< Produzione registrata:\n• Brioche · 3 dosi — Scarico registrato: 3 ingredienti scalati · 54 pz a banco · ottenuti 54 su 60 previsti (ingredienti scalati per le infornate intere, come da ricetta) · contate fra le 3 del piano: il piano per questa ricetta è fatto.\nPiano di oggi, Oggi e Banco leggono questa registrazione: nessuna prenotazione è cambiata.\nApri il piano di oggi: http://localhost:3400/production/b8c16612-0a89-4e9c-9ec0-e5642ccbde14\nApri il banco: http://localhost:3400/banco"
+      "< Produzione registrata:\n• Brioche · 3 dosi — Scarico registrato: 3 ingredienti scalati · 54 pz a banco · ottenuti 54 su 60 previsti (ingredienti scalati per le infornate intere, come da ricetta) · contate fra le 3 del piano: il piano per questa ricetta è fatto.\nPiano di oggi, Oggi e Banco leggono questa registrazione: nessuna prenotazione è cambiata.\nApri il piano di oggi: http://localhost:3400/production/4054c639-87b6-4cc1-a407-b1d6c71bc98d\nApri il banco: http://localhost:3400/banco"
     ],
     "shots": [],
     "notes": [
@@ -456,7 +456,7 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 146,
+    "ms": 152,
     "outcome": "giusto",
     "verified": "avvio entro le 3:09 di domani (4:09 senza l'occupazione delle 6:30–7:15); 3 infornate in 2 giri; ingredienti e orario su righe distinte: sì; occupazioni 1 → 1; prenotazioni e piano invariati: sì",
     "transcript": [
@@ -480,7 +480,7 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 242,
+    "ms": 283,
     "outcome": "giusto",
     "verified": "domanda sul riposo: sì; avvio entro le 4:09 col dato detto ora: sì; profilo invariato prima della conferma: sì; dopo la conferma riposo 120 min",
     "transcript": [
@@ -502,6 +502,30 @@
     ]
   },
   {
+    "task": "P5-forno-giorno-prima",
+    "mode": "after",
+    "project": "telefono",
+    "taps": 0,
+    "typed": 4,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 0,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 0,
+    "ms": 112,
+    "outcome": "giusto",
+    "verified": "avvio entro le 20:09 di domani, il giorno prima del ritiro: sì; conto a ritroso con il riposo della notte: sì; nessuna scrittura: sì",
+    "transcript": [
+      "> Riesco a consegnare 60 brioche dopodomani per le 7:30?",
+      "< Brioche per le 7:30 del mercoledì 9 dicembre: 60 pezzi, come mi hai scritto.\nIngredienti: per 60 brioche mancano 400 g di burro, contando i 900 g che userà prima il piano di domani, martedì 8 dicembre (senza quel piano basterebbe).\nOrario: sì, se inizi la preparazione entro le 20:09 di domani, martedì 8 dicembre: il giorno prima del ritiro.\n• 3 infornate da 20 pezzi; il forno ne cuoce 2 insieme: 2 giri di forno da 18 min, 6:54–7:12 e 7:12–7:30.\n• A ritroso: cottura dalle 6:54, riposo o lievitazione 10 h dalle 20:54 di domani, martedì 8 dicembre, preparazione 45 min dalle 20:09 di domani, martedì 8 dicembre.\nSemilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera.\nÈ una simulazione: non prenoto il forno e non prometto la consegna al cliente."
+    ],
+    "shots": [],
+    "notes": [
+      "Risposta: Brioche per le 7:30 del mercoledì 9 dicembre: 60 pezzi, come mi hai scritto. · Ingredienti: per 60 brioche mancano 400 g di burro, contando i 900 g che userà prima il piano di domani, martedì 8 dicembre (senza quel piano basterebbe). · Orario: sì, se inizi la preparazione entro le 20:09 di domani, martedì 8 dicembre: il giorno prima del ritiro. · • 3 infornate da 20 pezzi; il forno ne cuoce 2 insieme: 2 giri di forno da 18 min, 6:54–7:12 e 7:12–7:30. · • A ritroso: cottura dalle 6:54, riposo o lievitazione 10 h dalle 20:54 di domani, martedì 8 dicembre, preparazione 45 min dalle 20:09 di domani, martedì 8 dicembre. · Semilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera. · È una simulazione: non prenoto il forno e non prometto la consegna al cliente."
+    ]
+  },
+  {
     "task": "P5-forno-orario-superato",
     "mode": "after",
     "project": "telefono",
@@ -513,16 +537,16 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 110,
+    "ms": 131,
     "outcome": "decisione umana",
-    "verified": "per le 18:20: «no» con l'avvio mancato: sì; alternativa alle 19:21 (61 min dopo); prenotazioni invariate e nessuna occupazione creata: sì",
+    "verified": "per le 18:45: «no» con l'avvio mancato: sì; alternativa alle 19:47 (62 min dopo); prenotazioni invariate e nessuna occupazione creata: sì",
     "transcript": [
-      "> Riesco a consegnare 30 brioche per le 18:20?",
-      "< Brioche per le 18:20 di oggi, lunedì 7 dicembre: 30 pezzi, come mi hai scritto.\nIngredienti: per 30 brioche gli ingredienti bastano; di burro restano 800 g.\nOrario: no. Per le 18:20 la preparazione doveva iniziare entro le 15:17 di oggi, lunedì 7 dicembre.\nPrima alternativa calcolabile: iniziando adesso, l'ultima infornata esce alle 19:21 di oggi, lunedì 7 dicembre.\n• 2 infornate da 20 pezzi, l'ultima da 10; il forno ne cuoce 2 insieme: 1 giro di forno da 18 min, 18:02–18:20.\n• A ritroso: cottura dalle 18:02, riposo o lievitazione 2 h dalle 16:02, preparazione 45 min dalle 15:17.\nSemilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera.\nÈ una simulazione: non prenoto il forno e non prometto la consegna al cliente."
+      "> Riesco a consegnare 30 brioche per le 18:45?",
+      "< Brioche per le 18:45 di oggi, lunedì 7 dicembre: 30 pezzi, come mi hai scritto.\nIngredienti: per 30 brioche gli ingredienti bastano; di burro restano 800 g.\nOrario: no. Per le 18:45 la preparazione doveva iniziare entro le 15:42 di oggi, lunedì 7 dicembre.\nPrima alternativa calcolabile: iniziando adesso, l'ultima infornata esce alle 19:47 di oggi, lunedì 7 dicembre.\n• 2 infornate da 20 pezzi, l'ultima da 10; il forno ne cuoce 2 insieme: 1 giro di forno da 18 min, 18:27–18:45.\n• A ritroso: cottura dalle 18:27, riposo o lievitazione 2 h dalle 16:27, preparazione 45 min dalle 15:42.\nSemilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera.\nÈ una simulazione: non prenoto il forno e non prometto la consegna al cliente."
     ],
     "shots": [],
     "notes": [
-      "Risposta: Brioche per le 18:20 di oggi, lunedì 7 dicembre: 30 pezzi, come mi hai scritto. · Ingredienti: per 30 brioche gli ingredienti bastano; di burro restano 800 g. · Orario: no. Per le 18:20 la preparazione doveva iniziare entro le 15:17 di oggi, lunedì 7 dicembre. · Prima alternativa calcolabile: iniziando adesso, l'ultima infornata esce alle 19:21 di oggi, lunedì 7 dicembre. · • 2 infornate da 20 pezzi, l'ultima da 10; il forno ne cuoce 2 insieme: 1 giro di forno da 18 min, 18:02–18:20. · • A ritroso: cottura dalle 18:02, riposo o lievitazione 2 h dalle 16:02, preparazione 45 min dalle 15:17. · Semilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera. · È una simulazione: non prenoto il forno e non prometto la consegna al cliente.",
+      "Risposta: Brioche per le 18:45 di oggi, lunedì 7 dicembre: 30 pezzi, come mi hai scritto. · Ingredienti: per 30 brioche gli ingredienti bastano; di burro restano 800 g. · Orario: no. Per le 18:45 la preparazione doveva iniziare entro le 15:42 di oggi, lunedì 7 dicembre. · Prima alternativa calcolabile: iniziando adesso, l'ultima infornata esce alle 19:47 di oggi, lunedì 7 dicembre. · • 2 infornate da 20 pezzi, l'ultima da 10; il forno ne cuoce 2 insieme: 1 giro di forno da 18 min, 18:27–18:45. · • A ritroso: cottura dalle 18:27, riposo o lievitazione 2 h dalle 16:27, preparazione 45 min dalle 15:42. · Semilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera. · È una simulazione: non prenoto il forno e non prometto la consegna al cliente.",
       "Decisione della persona: avvisare il cliente o spostare il ritiro. La simulazione non promette nulla, non prenota il forno e non tocca le prenotazioni."
     ]
   },
@@ -538,7 +562,7 @@
     "mental": [],
     "quantityErrors": [],
     "aiCalls": 0,
-    "ms": 1870,
+    "ms": 1760,
     "outcome": "giusto",
     "verified": "banco 72 entro le 9 e 12 da pianificare: sì; dose in più con ingredienti: sì; piano a 4 dosi: sì; forno sul piano salvato (80, 4 dosi, avvio 3:09): sì; sfornata 70 → banco +70; banco: Verdi 6, ne mancano 2: sì; prenotazioni invariate: sì; riscritti 0, conti a mente 0, chiarimenti 0",
     "transcript": [
@@ -547,7 +571,7 @@
       "> [Simula 1 dose in più]",
       "< Per 80 brioche gli ingredienti bastano; di burro restano 200 g\nRitiri di domani, martedì 8 dicembre: 72 brioche prenotate, coperte; con 80 ne restano 8 che puoi destinare al banco.\nIn arrivo: 2 kg di burro, consegna attesa domani, martedì 8 dicembre da Fornitore domani E2E (ordine inviato, non ancora ricevuto): non lo conto finché non lo ricevi.\nConto gli ingredienti: forno, personale e orari non li verifico.\n   [Salva piano] [Modifica quantità] [Apri nell'app]",
       "> [Salva piano]",
-      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 4 dosi → 80 brioche\nRitiri di domani, martedì 8 dicembre: 72 brioche prenotate, coperte; con 80 ne restano 8 che puoi destinare al banco.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/0b7cf80d-ea29-4ab9-842d-7a8645ef1ab1",
+      "< Piano di domani, martedì 8 dicembre salvato in bozza:\n• Brioche · 4 dosi → 80 brioche\nRitiri di domani, martedì 8 dicembre: 72 brioche prenotate, coperte; con 80 ne restano 8 che puoi destinare al banco.\nLe prenotazioni restano come sono: pronte e ritirate si segnano al banco.\nApri il piano di domani: http://localhost:3400/production/4593ba1a-1225-49d7-9331-f7737b37b435",
       "> Riesco a consegnare le brioche di domani per le 7:30?",
       "< Brioche per le 7:30 di domani, martedì 8 dicembre: 80 pezzi, dal piano di domani, martedì 8 dicembre (4 dosi).\nIngredienti: per 80 brioche gli ingredienti bastano; di burro restano 200 g.\nOrario: sì, se inizi la preparazione entro le 3:09 di domani, martedì 8 dicembre.\n• 4 infornate da 20 pezzi; il forno ne cuoce 2 insieme: 2 giri di forno da 18 min, 5:54–6:12 e 6:12–6:30.\n• A ritroso: cottura dalle 5:54, riposo o lievitazione 2 h dalle 3:54, preparazione 45 min dalle 3:09.\n• Forno già occupato dalle 6:30 alle 7:15 (Pane (prova)).\n• Le infornate finiscono alle 6:30, prima dell'occupazione: l'avvio anticipa di 1 h.\nSemilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera.\nÈ una simulazione: non prenoto il forno e non prometto la consegna al cliente."
     ],

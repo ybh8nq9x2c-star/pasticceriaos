@@ -230,9 +230,11 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
   - misure «dopo»: P5-forno giusto (3 campi digitati, 0 tocchi, 0 chiarimenti, 0 chiamate AI; avvio entro le 3:09
     di domani, 3 infornate in 2 giri 5:54–6:30, il pane delle 6:30–7:15 detto con l'anticipo di 1 h, ingredienti a
     parte) contro «prima» («Non ho capito cosa fare», conto a mente); P5-forno-dato-mancante giusto (1 chiarimento,
-    2 tocchi, profilo salvato solo alla conferma); P5-forno-orario-superato «decisione umana» («no», l'avvio mancato
-    e l'alternativa; nessuna promessa, nessuna occupazione). Il percorso è solo in chat: nessuna schermata dell'app,
-    lo stato decisivo è nella trascrizione;
+    2 tocchi, profilo salvato solo alla conferma); P5-forno-giorno-prima giusto (10 h di riposo: «entro le 20:09 di
+    domani … il giorno prima del ritiro»; orario sì mentre il burro non basta, impegnato dal piano del giorno
+    prima); P5-forno-orario-superato «decisione umana» («no», l'avvio mancato e l'alternativa; nessuna promessa,
+    nessuna occupazione). Il percorso è solo in chat: nessuna schermata dell'app, lo stato decisivo è nella
+    trascrizione (`TRASCRIZIONE-telegram.md`);
   - limiti: niente interfaccia per i dati del laboratorio e per le occupazioni; una ricetta e un forno alla volta;
     preparazione e riposo una volta per tutte le infornate (nessuno sfalsamento per giro); personale non verificato.
 
@@ -260,5 +262,13 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
     l'orologio dello stack è quello vero, quindi la sfornata si registra sul piano del giorno del turno (domani) dalla
     pagina del piano; la fixture `domaniWorld` ora azzera tutti i piani da domani in poi, non solo le bozze.
 
+- Verifica integrata sull'albero finale (2026-12-07): unitaria 141 file / 1989, typecheck pulito, lint 0 errori (41
+  avvisi preesistenti), `next build` riuscita; catena SQL da zero 50 suite; canale 28 file / 559; e2e completa
+  (`local.sh all`) 203 superati, 0 falliti, 14 saltati, con le copie temporanee di 97–99 eseguite e verdi (13 test,
+  poi tolte) e ADR 018 F0 verde da telefono e da desktop (8 + 8); misure «dopo» rieseguite tutte sull'app ricostruita:
+  21 compiti, 19 giusti e 2 «decisione umana» (`after-telefono.json`, schermate `after-*.png`).
+- Rapporto unico: `RAPPORTO.md`; conversazioni Telegram: `TRASCRIZIONE-telegram.md` (generata dai json).
+
 ## Prossimo passo
-- Verifica integrata (catena SQL, suite del canale, unitaria, build, lint, e2e completa con F0) e rapporto unico.
+- Decisione dell'utente sul rilascio: 098 e 099 in produzione prima del codice (§37 e §38), poi il merge su main.
+  Niente push finché non lo chiede.
