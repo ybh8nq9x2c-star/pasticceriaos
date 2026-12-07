@@ -32,12 +32,12 @@ describe('produzione', () => {
     expect(w.draft.payload).toMatchObject({ planDate: '2026-12-02', items: [{ recipeId: 'r-brioche', batchCount: 2, requestedPieces: 40, piecesPerBatch: 20 }] });
   });
 
-  it('conversione dimostrabile: 30 pezzi con 12 pezzi per infornata', () => {
+  it('conversione dimostrabile: 30 pezzi con 12 pezzi per dose', () => {
     const [w] = writes(run('domani facciamo 30 cornetti vuoti'));
     expect(w.draft.payload).toMatchObject({ planDate: '2026-12-03' });
     const [item] = (w.draft.payload as { items: { line: string; batchCount: number }[] }).items;
     expect(item.batchCount).toBe(3);
-    expect(item.line).toBe('Cornetti vuoti · 30 pezzi richiesti · 3 infornate da 12 · 36 pezzi previsti');
+    expect(item.line).toBe('Cornetti vuoti · 30 pezzi richiesti · 3 dosi da 12 · 36 pezzi previsti');
   });
 
   it('refusi: «2 infornte di corneti vuoti» → 2 infornate di Cornetti vuoti', () => {
@@ -84,13 +84,16 @@ describe('produzione', () => {
     expect(w.notes.join(' ')).toContain('uso 40');
   });
 
-  it('unità non sentita: «due [inaudibile] di brioche» chiede pezzi o infornate', () => {
+  it('unità non sentita: «due [inaudibile] di brioche» chiede pezzi o dosi (anche la risposta «infornate» vale)', () => {
     const [o] = run('domani due [inaudibile] di brioche');
     expect(o.type).toBe('ask');
     if (o.type !== 'ask') return;
-    expect(o.question).toBe('Intendevi 2 pezzi o 2 infornate di Brioche?');
+    expect(o.question).toBe('Intendevi 2 pezzi o 2 dosi di Brioche?');
     const answered = answerPending(o.pending, 'infornate', CTX);
     expect(answered).toMatchObject({ type: 'write', draft: { payload: { items: [{ recipeId: 'r-brioche', batchCount: 2 }] } } });
+    const [again] = run('domani due [inaudibile] di brioche');
+    if (again.type !== 'ask') return;
+    expect(answerPending(again.pending, 'dosi', CTX)).toMatchObject({ type: 'write', draft: { payload: { items: [{ recipeId: 'r-brioche', batchCount: 2 }] } } });
   });
 
   it('nome non univoco: chiede quale prodotto, non sceglie il più simile', () => {

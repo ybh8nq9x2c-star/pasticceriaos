@@ -320,3 +320,103 @@ test.describe('prima', () => {
     p.finish(/7:30|07:30/u.test(said) && /inforn/u.test(said) ? 'giusto' : 'non completato', 'nessun orario calcolato');
   });
 });
+
+// ── DOPO: il prodotto di questo incarico, sugli stessi dati sintetici ──────────────────────────────
+
+const LINK = /https?:\/\/[^\s<"]+/u;
+const linkIn = (messages: Sent[], pathPart: string) => textOf(messages).match(new RegExp(`https?://[^\\s<"]+${pathPart.replace(/[/?]/g, '\\$&')}[^\\s<"]*`, 'u'))?.[0] ?? null;
+async function openFromChat(request: APIRequestContext, p: Path, messages: Sent[]): Promise<string> {
+  const open = button(messages, 'Apri nell\'app');
+  const reply = await p.press(request, open);
+  const link = LINK.exec(textOf(reply))?.[0];
+  expect(link, textOf(reply)).toBeTruthy();
+  return link!;
+}
+
+test.describe('dopo', () => {
+  test.skip(MODE !== 'after', 'solo misura «dopo»');
+
+  test('P1a ricetta senza ingredienti: copertura indeterminata, parte nota, ricetta da completare', async ({ request, page }, info) => {
+    const w = turnoWorld({ plan: null, crostataIncomplete: true });
+    await ownerPage(page);
+    const p = new Path('P1a-ricetta-incompleta', sim, info.project.name);
+    const reply = await p.say(request, QUESTION, { typed: 5, retyped: 0 });
+    const said = textOf(reply);
+    const first = said.split('\n')[0] ?? '';
+    if (/bastano/u.test(first) && !/non posso dire/u.test(first)) p.quantityErrors.push('dice «bastano» con la Crostata senza ingredienti');
+    const named = /non posso dire se gli ingredienti bastano: la ricetta Crostata non ha ingredienti registrati/u.test(first);
+    const known = /Per la parte nota, 60 brioche, gli ingredienti bastano; di burro restano 500 g/u.test(said);
+    // Nell'app la stessa risposta e il collegamento diretto alla ricetta da completare.
+    await page.goto(await openFromChat(request, p, reply));
+    const complete = page.getByTestId('sim-complete-recipe');
+    await expect(complete).toBeVisible();
+    await expect(complete).toContainText('Completa la ricetta Crostata');
+    await expect(page.getByTestId('sim-answer')).toContainText('non posso dire se gli ingredienti bastano');
+    await p.shot(page, 'simulazione-ricetta-incompleta');
+    await p.tap(complete);
+    await expect(page).toHaveURL(new RegExp(`/recipes/${w.recipes.crostata}/edit`));
+    await expect(page.locator('main').getByRole('heading').first()).toBeVisible();
+    await p.shot(page, 'ricetta-da-completare');
+    p.notes.push('Aprire l\'app qui è una scelta: serve a completare la ricetta, la risposta in chat è già completa.');
+    p.finish(p.quantityErrors.length ? 'errore' : named && known ? 'giusto' : 'non completato',
+      `prima riga: ${first}; parte nota: ${known ? 'sì' : 'no'}; ricetta aperta: /recipes/${w.recipes.crostata}/edit`);
+  });
+
+  test('P1b due righe da 10 pezzi della stessa ricetta: una dose, restano 1,1 kg, salvata una dose', async ({ request }, info) => {
+    const w = turnoWorld({ plan: null });
+    const p = new Path('P1b-dieci-piu-dieci', sim, info.project.name);
+    const reply = await p.say(request, 'Per domani riesco a fare 10 brioche per il bar e 10 brioche per l\'hotel?', { typed: 5, retyped: 0 });
+    const said = textOf(reply);
+    if (/800 g|600 g|2 dosi/u.test(said)) p.quantityErrors.push('arrotonda ogni riga a una dose');
+    const receipt = await p.press(request, confirmOf(reply));
+    const got = textOf(receipt);
+    const saved = planIs(w, { Brioche: 1 });
+    if (!saved) p.quantityErrors.push(`piano salvato: ${plansText(w)} invece di Brioche 1`);
+    p.finish(p.quantityErrors.length ? 'errore' : /restano 1,1 kg/u.test(said) && /1 dose → 20 brioche/u.test(got) ? 'giusto' : 'non completato',
+      `risposta: ${said.split('\n')[0]}; ricevuta: ${got.replace(/\n/g, ' · ').slice(0, 200)}; piano: ${plansText(w)}`);
+  });
+
+  test('P1c pezzi, porzioni e dosi: calcolo, ricevuta e dettaglio del piano', async ({ request, page }, info) => {
+    const w = turnoWorld({ plan: null });
+    await ownerPage(page);
+    const p = new Path('P1c-unita', sim, info.project.name);
+    const reply = await p.say(request, QUESTION, { typed: 5, retyped: 0 });
+    const calc = await p.press(request, button(reply, 'Vedi il calcolo'));
+    const calcText = textOf(calc);
+    const receipt = await p.press(request, confirmOf(calc));
+    const got = textOf(receipt);
+    if (/24 pz/u.test(calcText + got)) p.quantityErrors.push('porzioni contate come pezzi');
+    const inCalc = /Crostata: 3 crostate = 3 dosi da 1 \(24 porzioni\)/u.test(calcText);
+    const inReceipt = /Crostata · 3 dosi → 3 crostate \(24 porzioni\)/u.test(got);
+    // Dal collegamento della ricevuta al dettaglio del piano: le 3 torte, le 24 porzioni, le 3 dosi.
+    const link = linkIn(receipt, '/production/');
+    expect(link, got).toBeTruthy();
+    p.taps++;
+    await page.goto(link!);
+    const main = page.locator('main');
+    const block = main.getByTestId('plan-block-ricette');
+    const cakes = block.getByText('3 dosi → 3 crostate (24 porzioni)');
+    await expect(cakes).toBeVisible();
+    // La riga della crostata (le torte, non le porzioni) al centro della schermata.
+    await cakes.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await p.shot(page, 'dettaglio-piano');
+    const text = (await main.innerText()).replace(/\s+/g, ' ');
+    if (/24 pz/u.test(text)) p.quantityErrors.push('dettaglio: «24 pz»');
+    const inDetail = /3 dosi → 3 crostate \(24 porzioni\)/u.test(text) && /3 crostate/u.test(text);
+    p.notes.push(`Dettaglio: ${text.match(/Crostata.{0,80}/u)?.[0] ?? ''}`);
+    p.finish(p.quantityErrors.length ? 'errore' : inCalc && inReceipt && inDetail ? 'giusto' : 'non completato',
+      `calcolo ${inCalc ? 'sì' : 'no'} · ricevuta ${inReceipt ? 'sì' : 'no'} · dettaglio ${inDetail ? 'sì' : 'no'}; piano: ${plansText(w)}`);
+  });
+
+  test('P1d un piano di oggi impegna lo stesso burro: detto nella prima riga, con le quantità', async ({ request }, info) => {
+    const w = turnoWorld({ plan: null, todayPlan: { brioche: 2 } });
+    const p = new Path('P1d-altri-piani', sim, info.project.name);
+    const reply = await p.say(request, QUESTION, { typed: 5, retyped: 0 });
+    const first = textOf(reply).split('\n')[0] ?? '';
+    // Oggi 2 dosi non ancora sfornate usano 600 g: domani ne mancano 850 g, non 250 g.
+    const ok = /mancano 850 g di burro, contando i 600 g che userà prima il piano di oggi/u.test(first) && /senza quel piano ne mancherebbero 250 g/u.test(first);
+    if (!ok) p.quantityErrors.push(`prima riga: ${first}`);
+    p.finish(ok ? 'giusto' : 'errore', `prima riga: ${first}`);
+    void w;
+  });
+});

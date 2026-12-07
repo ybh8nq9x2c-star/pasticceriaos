@@ -37,7 +37,7 @@ export default async function NewProductionPage(props: { searchParams: Promise<{
   let recipes: RecipeOption[] = [];
   if (recipesRes.status === 'fulfilled') {
     recipes = recipesRes.value.map((r) => ({
-      id: r.id, name: r.name, emoji: r.emoji, basePortions: r.basePortions,
+      id: r.id, name: r.name, emoji: r.emoji, basePortions: r.basePortions, piecesPerBatch: r.piecesPerBatch,
     }));
   } else {
     loadErrors.push('Le ricette non si sono caricate.');

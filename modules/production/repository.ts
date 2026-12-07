@@ -11,6 +11,7 @@ import type { CreatePlanInput, UpdatePlanInput, PlanItemInput, SaveWeekTemplateI
 import type { PreflightBomLine, PreflightItem, PreflightLot } from './preflight';
 import type { CoverageRecipe } from './coverage';
 import type { UnitOfMeasure } from '@/lib/database.types';
+import { piecesPerBatchOf } from './simulation';
 
 // ---------------------------------------------------------------------------
 // Copertura delle ricette secondo le giacenze (modules/production/coverage.ts)
@@ -119,7 +120,7 @@ export async function getPlanById(id: string): Promise<ProductionPlan> {
         posted_batch_count,
         notes,
         sort_order,
-        recipes ( name, emoji, base_portions )
+        recipes ( name, emoji, base_portions, yield_quantity, yield_unit )
       )
     `)
     .eq('id', id)
@@ -149,7 +150,7 @@ export async function getPlanByDate(orgId: string, planDate: string): Promise<Pr
         posted_batch_count,
         notes,
         sort_order,
-        recipes ( name, emoji, base_portions )
+        recipes ( name, emoji, base_portions, yield_quantity, yield_unit )
       )
     `)
     .eq('organization_id', orgId)
@@ -418,6 +419,7 @@ function toPlan(row: any): ProductionPlan {
         batchCount:   item.batch_count,
         postedBatchCount: Number(item.posted_batch_count ?? 0),
         basePortions: item.recipes?.base_portions ?? 0,
+        piecesPerBatch: piecesPerBatchOf(item.recipes?.yield_quantity, item.recipes?.yield_unit),
         totalPortions: item.batch_count * (item.recipes?.base_portions ?? 0),
         notes:        item.notes,
         sortOrder:    item.sort_order,
@@ -499,6 +501,8 @@ export interface SimulationRecipeRow {
   name: string;
   /** Pezzi per dose: solo se la resa è dichiarata in pezzi (come il catalogo del canale). */
   piecesPerBatch: number | null;
+  /** Porzioni per dose (`base_portions`): mai pezzi. */
+  portionsPerBatch: number | null;
   ingredients: { quantity: number; unit: UnitOfMeasure; product: { id: string; name: string; unit: UnitOfMeasure } | null }[];
 }
 
@@ -508,19 +512,20 @@ export async function getSimulationRecipes(orgId: string, recipeIds: readonly st
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('recipes')
-    .select('id, name, yield_quantity, yield_unit, recipe_ingredients(quantity, unit, ingredient_products(id, name, unit))')
+    .select('id, name, base_portions, yield_quantity, yield_unit, recipe_ingredients(quantity, unit, ingredient_products(id, name, unit))')
     .eq('organization_id', orgId)
     .in('id', [...recipeIds])
     .order('name');
   if (error) throw mapSupabaseError(error);
   type Row = {
-    id: string; name: string; yield_quantity: number | null; yield_unit: string | null;
+    id: string; name: string; base_portions: number | null; yield_quantity: number | null; yield_unit: string | null;
     recipe_ingredients: { quantity: number; unit: UnitOfMeasure; ingredient_products: { id: string; name: string; unit: UnitOfMeasure } | null }[] | null;
   };
   return ((data ?? []) as unknown as Row[]).map((r) => ({
     id: r.id,
     name: r.name,
-    piecesPerBatch: r.yield_unit === 'pz' && r.yield_quantity !== null && Number(r.yield_quantity) > 0 ? Number(r.yield_quantity) : null,
+    piecesPerBatch: piecesPerBatchOf(r.yield_quantity, r.yield_unit),
+    portionsPerBatch: Number(r.base_portions) > 0 ? Number(r.base_portions) : null,
     ingredients: (r.recipe_ingredients ?? []).map((ri) => ({ quantity: Number(ri.quantity), unit: ri.unit, product: ri.ingredient_products })),
   }));
 }
@@ -541,6 +546,26 @@ export async function getRegisteredStock(orgId: string, ingredientIds: readonly 
     out[l.ingredient_product_id as string] = Number(l.current_quantity);
   }
   return out;
+}
+
+/**
+ * Lotti attivi con residuo che scadono PRIMA del giorno simulato, per ingrediente e unità del lotto: la parte
+ * del saldo registrato che quel giorno non si può usare (la conferma della produzione salta i lotti scaduti, 066).
+ */
+export async function getExpiredLots(orgId: string, ingredientIds: readonly string[], beforeDate: string): Promise<{ ingredientId: string; quantity: number; unit: UnitOfMeasure }[]> {
+  if (ingredientIds.length === 0) return [];
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('ingredient_batches')
+    .select('ingredient_product_id, quantity_remaining, unit')
+    .eq('organization_id', orgId)
+    .eq('is_active', true)
+    .gt('quantity_remaining', 0)
+    .lt('expiry_date', beforeDate)
+    .in('ingredient_product_id', [...ingredientIds])
+    .limit(2000);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []).map((b) => ({ ingredientId: b.ingredient_product_id as string, quantity: Number(b.quantity_remaining), unit: b.unit as UnitOfMeasure }));
 }
 
 /** Piani aperti (bozza o in corso) da `fromDate` in poi, escluso il giorno simulato: le dosi non ancora postate. */

@@ -19,8 +19,8 @@ import { StickyActionBar } from '@/components/ui/StickyActionBar';
 import { cn } from '@/lib/utils';
 import { formatQuantityFull } from '@/lib/units';
 import {
-  amountText, fitText, headlineText, incomingText, limitsText, pieceName, resolveLines, simulate, yieldQuestion,
-  type ExistingMode, type SimLine, type SimRequest, type SimWorld,
+  REGISTERED_NOTE, amountText, answerOf, committedBeforeText, doseOutputText, fitText, incomingText, limitsText, pieceName, resolveLines,
+  simulate, yieldQuestion, type ExistingMode, type SimLine, type SimRequest, type SimWorld,
 } from '@/modules/production/simulation';
 import type { CheckPayload } from '@/modules/whatsapp/handlers/simulation';
 import type { LinkedSimulation } from '@/modules/whatsapp/site-simulation';
@@ -133,6 +133,7 @@ export function SimulationClient(props: Props) {
   const day = dayLabel(initial.planDate);
   const planLabel = /^domani,/u.test(day) ? 'Apri il piano di domani' : /^oggi,/u.test(day) ? 'Apri il piano di oggi' : 'Apri il piano';
   const shortNeed = result?.needs.find((n) => n.status === 'short') ?? null;
+  const answer = result ? answerOf(result, dayLabel) : null;
 
   async function revise(next: SimLineState[], mode: ExistingMode | null): Promise<void> {
     if (!linked || revision.current === null) return;
@@ -297,13 +298,24 @@ export function SimulationClient(props: Props) {
             </p>
           )}
 
-          {result && (
+          {result && answer && (
             <>
               <section className={cn('space-y-2 rounded-xl border p-4', tone)} data-testid="sim-answer" aria-live="polite">
-                <p className="text-lg font-semibold leading-snug text-ink">{headlineText(result)}.</p>
+                <p className="text-lg font-semibold leading-snug text-ink">{answer.headline}.</p>
+                {/* Ciò che cambia la decisione, con le quantità: piani di prima, piani dopo scoperti, lotti scaduti, parte nota. */}
+                {answer.first.map((t) => <p key={t} className="text-sm text-ink" data-testid="sim-first">{t}</p>)}
+                {answer.complete.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {answer.complete.map((r) => (
+                      <ButtonLink key={r.recipeId} href={`/recipes/${r.recipeId}/edit`} size="sm" variant="secondary" data-testid="sim-complete-recipe">
+                        Completa la ricetta {r.recipeName}
+                      </ButtonLink>
+                    ))}
+                  </div>
+                )}
                 {result.fit && (
                   <div className="space-y-2">
-                    <p className="text-sm text-ink">{fitText(result)}</p>
+                    <p className="text-sm text-ink">{fitText(result, dayLabel)}</p>
                     {result.fit.maxBatches > 0 && (
                       <Button size="sm" variant="secondary" data-testid="sim-use-fit" onClick={() => setBatches(result.fit!.recipeId, result.fit!.maxBatches)}>
                         Usa {result.fit.maxPieces !== null ? `${formatQuantityFull(result.fit.maxPieces)} ${pieceName(result.fit.recipeName, result.fit.maxPieces)}` : doses(result.fit.maxBatches)}
@@ -322,9 +334,10 @@ export function SimulationClient(props: Props) {
                         <div className="min-w-0">
                           <p className="font-semibold text-ink">{l.recipeName}</p>
                           <p className="text-sm text-ink-muted" data-testid={`sim-line-${l.recipeId}`}>
-                            {l.madePieces !== null
-                              ? `${formatQuantityFull(l.madePieces)} ${pieceName(l.recipeName, l.madePieces)} · ${doses(l.batches)} da ${formatQuantityFull(l.piecesPerBatch!)}`
-                              : doses(l.batches)}
+                            {/* Dosi e ciò che ne esce: pezzi e porzioni distinti («3 dosi → 3 crostate (24 porzioni)»). */}
+                            {doseOutputText(l)}
+                            {l.piecesPerBatch !== null ? ` · ${formatQuantityFull(l.piecesPerBatch)} per dose` : ''}
+                            {result.incomplete.some((r) => r.recipeId === l.recipeId) ? ' · senza ingredienti registrati' : ''}
                             {l.yieldSource === 'simulation' ? ' · resa di simulazione' : ''}
                             {l.untouched ? ' · già nel piano' : l.before !== null ? ` · nel piano: ${doses(l.before)}` : ''}
                           </p>
@@ -354,6 +367,7 @@ export function SimulationClient(props: Props) {
                           {n.parts.map((p) => `${p.recipeName} ${doses(p.batches)} × ${amountText(p.perBatch, n.unit)}`).join(' + ')}
                           {' = '}{amountText(n.required, n.unit)}
                           {n.stock !== null ? ` · in magazzino ${amountText(n.stock, n.unit)}` : ''}
+                          {committedBeforeText(n, dayLabel) ? ` · ${committedBeforeText(n, dayLabel)}` : ''}
                         </p>
                       </li>
                     ))}
@@ -366,6 +380,7 @@ export function SimulationClient(props: Props) {
                   )}
                   <div className="space-y-1 border-t border-divider pt-3" data-testid="sim-limits">
                     <h3 className="text-sm font-semibold text-ink">Che cosa il calcolo non dice</h3>
+                    <p className="text-sm text-ink-muted">{REGISTERED_NOTE}</p>
                     {limitsText(result, dayLabel).map((t) => <p key={t} className="text-sm text-ink-muted">{t}</p>)}
                   </div>
                 </CardBody>
@@ -378,7 +393,8 @@ export function SimulationClient(props: Props) {
               <p className="min-w-0 text-sm text-ink" data-testid="sim-status">
                 {!result ? 'Completa la simulazione'
                   : shortNeed ? `${shortNeed.name}: mancano ${amountText(shortNeed.shortage, shortNeed.unit)}`
-                    : result.verdict === 'covered' ? 'Gli ingredienti bastano' : 'Manca un saldo registrato per decidere'}
+                    : result.incomplete.length > 0 ? `Ricetta da completare: ${result.incomplete.map((r) => r.recipeName).join(', ')}`
+                      : result.verdict === 'covered' ? 'Gli ingredienti bastano' : 'Manca un saldo registrato per decidere'}
               </p>
               {canSave ? (
                 <Button onClick={save} loading={saving} disabled={!result || past} data-testid="sim-save">

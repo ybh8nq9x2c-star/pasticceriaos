@@ -17,6 +17,10 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
   nel codice).
 - Punto 2: niente schema nuovo se basta una ripartizione derivata (prodotto, destinato, libero) letta da UNA
   funzione; mai scegliere il cliente a cui mancano i pezzi: «N da assegnare» alla prima fascia non coperta.
+- Lessico (punto 1): «dose» è la dose di ricetta (`batch_count`) in app e chat; «infornata» resta al carico del
+  forno (punto 5), come nel testo dell'incarico. Chi scrive può ancora dire «infornate»: il parser le legge come
+  dosi. Restano con «infornata» i testi del servizio di produzione (riepilogo della sfornata, costi, aiuto) e il
+  modulo «Produzione fatta»: da allineare nel punto 4D.
 
 ## Misure «prima» (sintesi, dettaglio nel json)
 - P1a ricetta senza ingredienti → «gli ingredienti bastano» (errore).
@@ -32,9 +36,30 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
 - P5 «per le 7:30» → «Non ho capito cosa fare».
 
 ## Fatto e verificato
-- (in corso) punto 1.
+- Punto 1 — risposta «gli ingredienti bastano» affidabile (stesso calcolo in chat, app e piano salvato):
+  - pezzi sommati per ricetta PRIMA di arrotondare alle dosi (10 + 10 brioche = 1 dose, 300 g, restano 1,1 kg);
+    dosi esplicite conservate («una dose e 10 pezzi» = 2 dosi), anche sommate a un piano esistente; la stessa
+    regola (`wholeBatches`) vale per il piano creato da chat (`production.plan_set`), che sommava le dosi già
+    arrotondate di ogni riga;
+  - ricetta senza ingredienti: copertura indeterminata, parte nota calcolata, ricetta nominata e collegamento
+    diretto `/recipes/<id>/edit` (app) o «Completa la ricetta … » (chat); con una mancanza certa le dice entrambe;
+  - altri piani aperti divisi fra PRIMA e DOPO il giorno simulato: quelli di prima tolgono dal saldo e, se
+    cambiano la risposta, lo dice la prima riga con le quantità («mancano 850 g di burro, contando i 600 g che
+    userà prima il piano di oggi … (senza quel piano ne mancherebbero 250 g)»); quelli di dopo rimasti scoperti
+    sono detti subito sotto; il piano del giorno simulato non entra mai (uno per giorno, UNIQUE);
+  - lotti con scadenza prima del giorno simulato: quantità detta accanto al saldo (nella prima risposta se crea
+    una mancanza); il limite «Conto i saldi registrati» è nel calcolo; merce in arrivo sempre a parte;
+  - pezzi, porzioni e dosi distinti con UNA frase (`doseOutputText`): «3 dosi → 3 crostate (24 porzioni)» in
+    simulazione, calcolo, ricevuta della chat, dettaglio del piano (numero grande = 3 crostate), Oggi e nuovo
+    piano (prima «24 pz (8/inf.)»).
+  - Prove: `simulation.test.ts` 31 (13 nuove, rosse prima del codice), `plan-check.test.ts` +4 (chat: 10 + 10,
+    `plan_set`, ricetta incompleta, piano di oggi), suite unitaria 1905/1905.
+
+  - Misure «dopo» (stessi dati, app ricostruita, `after-telefono.json`): P1a giusto (2 tocchi: risposta,
+    «Completa la ricetta Crostata» → modifica ricetta), P1b giusto (1 tocco, piano Brioche 1, ricevuta «1 dose →
+    20 brioche»), P1c giusto (calcolo, ricevuta e dettaglio con «3 dosi → 3 crostate (24 porzioni)»), P1d giusto
+    (prima riga con 850 g e 600 g); 0 chiamate AI, 0 campi riscritti. Schermate `after-P1a-*.png`, `after-P1c-*.png`.
 
 ## Prossimo passo
-- Punto 1: regressioni rosse in `modules/production/__tests__/simulation.test.ts`, poi il nucleo
-  (`simulation.ts`): pezzi sommati prima delle dosi, ricette incomplete, altri piani prima/dopo il giorno,
-  unità (pezzi, porzioni, dosi) in simulazione, dettaglio, riepilogo e ricevuta.
+- Punto 2 (ritiri di domattina): collegamenti esistenti fra prenotazioni, piano, produzione e banco; regressioni
+  rosse per fasce, «12 pezzi restano da pianificare», «Simula una dose in più», 8 pezzi al banco.

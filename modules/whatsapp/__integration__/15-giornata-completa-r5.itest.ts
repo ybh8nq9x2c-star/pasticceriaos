@@ -479,7 +479,7 @@ describe('D · cambio turno e rete intermittente: si riprende senza ricopiare', 
     await morning.chat.tap(verbId(await morning.chat.say('Oggi facciamo 2 infornate di brioche'), 'confirm'));
     // Difetto chiuso dalla 093: «ho sfornato» si sommava al piano (2 → 3) e il completamento scaricava 3 infornate per 2 fatte.
     const produced = await morning.chat.say('Ho sfornato 20 brioche');
-    expect(body(produced)).toMatch(/Il piano di oggi prevede 2 infornate di Brioche: questa la conto fra quelle, non in più\. Ne resterà 1 da fare\./);
+    expect(body(produced)).toMatch(/Il piano di oggi prevede 2 dosi di Brioche: questa la conto fra quelle, non in più\. Ne resterà 1 da fare\./);
     expect(body(await morning.chat.tap(verbId(produced, 'confirm')))).toMatch(/contata fra le 2 del piano: ne resta 1 da fare/);
     const plan = await w.site(() => production.getPlanForDate(today()));
     expect(plan?.items.find((i) => i.recipeId === w.recipes.brioche)).toMatchObject({ batchCount: 2, postedBatchCount: 1 });

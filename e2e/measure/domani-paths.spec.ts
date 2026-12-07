@@ -104,10 +104,10 @@ async function ownerPage(page: Page): Promise<void> {
 
 /** Porta lo stepper delle infornate al valore voluto partendo da quello che mostra (un tocco per unità). */
 async function setBatches(p: Path, page: Page, recipe: string, target: number): Promise<void> {
-  const input = page.getByLabel(`infornate di ${recipe}`, { exact: true });
+  const input = page.getByLabel(`dosi di ${recipe}`, { exact: true });
   let current = parseInt(await input.inputValue(), 10) || 0;
-  while (current < target) { await p.tap(page.getByRole('button', { name: `Aumenta infornate di ${recipe}` })); current++; }
-  while (current > target) { await p.tap(page.getByRole('button', { name: `Diminuisci infornate di ${recipe}` })); current--; }
+  while (current < target) { await p.tap(page.getByRole('button', { name: `Aumenta dosi di ${recipe}` })); current++; }
+  while (current > target) { await p.tap(page.getByRole('button', { name: `Diminuisci dosi di ${recipe}` })); current--; }
   await expect(input).toHaveValue(String(target));
 }
 

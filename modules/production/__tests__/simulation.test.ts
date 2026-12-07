@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  amountText, calcText, fitText, headlineText, incomingText, limitsText, pieceName, resolveLines, simulate, yieldQuestion,
+  amountText, answerOf, calcText, doseOutputText, fitText, headlineText, incomingText, limitsText, pieceName, resolveLines, simulate, yieldQuestion,
   type SimLine, type SimRecipe, type SimRequest, type SimWorld,
 } from '../simulation';
 
@@ -9,7 +9,7 @@ const farina = { id: 'farina', name: 'Farina 00', unit: 'kg' as const };
 const zucchero = { id: 'zucchero', name: 'Zucchero', unit: 'kg' as const };
 
 const brioche = (piecesPerBatch: number | null = 20): SimRecipe => ({
-  id: 'brioche', name: 'Brioche', piecesPerBatch,
+  id: 'brioche', name: 'Brioche', piecesPerBatch, portionsPerBatch: 20,
   ingredients: [
     { quantity: 300, unit: 'g', product: burro },
     { quantity: 0.5, unit: 'kg', product: farina },
@@ -17,14 +17,14 @@ const brioche = (piecesPerBatch: number | null = 20): SimRecipe => ({
   ],
 });
 const crostata: SimRecipe = {
-  id: 'crostata', name: 'Crostata', piecesPerBatch: 1,
+  id: 'crostata', name: 'Crostata', piecesPerBatch: 1, portionsPerBatch: 8,
   ingredients: [
     { quantity: 250, unit: 'g', product: burro },
     { quantity: 0.4, unit: 'kg', product: farina },
     { quantity: 0.2, unit: 'kg', product: zucchero },
   ],
 };
-const torta: SimRecipe = { id: 'torta', name: 'Torta della nonna', piecesPerBatch: null, ingredients: [{ quantity: 100, unit: 'g', product: burro }] };
+const torta: SimRecipe = { id: 'torta', name: 'Torta della nonna', piecesPerBatch: null, portionsPerBatch: 10, ingredients: [{ quantity: 100, unit: 'g', product: burro }] };
 
 const TOMORROW = '2026-12-08';
 const day = (iso: string) => (iso === TOMORROW ? 'domani, martedì 8 dicembre' : iso === '2026-12-07' ? 'oggi, lunedì 7 dicembre' : iso);
@@ -92,8 +92,8 @@ describe('simulazione del caso «60 brioche e 3 crostate»', () => {
     const w = world();
     const calc = calcText(simulate(w, linesOf(w, ask(3))), day);
     expect(calc[0]).toBe('Calcolo per domani, martedì 8 dicembre:');
-    expect(calc).toContain('• Brioche: 60 pezzi = 3 dosi da 20');
-    expect(calc).toContain('• Crostata: 3 pezzi = 3 dosi da 1');
+    expect(calc).toContain('• Brioche: 60 brioche = 3 dosi da 20');
+    expect(calc).toContain('• Crostata: 3 crostate = 3 dosi da 1 (24 porzioni)');
     expect(calc).toContain('Burro: 3 dosi × 300 g + 3 dosi × 250 g = 1,65 kg; in magazzino 1,4 kg → mancano 250 g');
     expect(calc).toContain('Farina 00: 3 dosi × 500 g + 3 dosi × 400 g = 2,7 kg; in magazzino 50 kg: basta');
     expect(calc.at(-1)).toBe('Conto gli ingredienti: forno, personale e orari non li verifico.');
@@ -103,7 +103,7 @@ describe('simulazione del caso «60 brioche e 3 crostate»', () => {
     const w = world();
     const result = simulate(w, linesOf(w, [{ recipeId: 'brioche', pieces: 50, batches: null }]));
     expect(result.lines[0]).toMatchObject({ batches: 3, pieces: 50, madePieces: 60 });
-    expect(calcText(result, day)).toContain('• Brioche: 50 pezzi = 3 dosi da 20 → ne escono 60');
+    expect(calcText(result, day)).toContain('• Brioche: 50 brioche = 3 dosi da 20 → ne escono 60');
   });
 
   it('la stessa ricetta detta due volte si somma', () => {
@@ -182,11 +182,12 @@ describe('limiti al punto di decisione', () => {
     expect(limitsText(result, day)[0]).toBe('Non so quanto zucchero hai: il saldo non è mai stato registrato.');
   });
 
-  it('gli altri piani aperti sono detti, con quanto mancherebbe togliendoli', () => {
-    const w = world({ committed: { burro: { quantity: 0.3, dates: ['2026-12-07'] } } });
+  it('un piano di oggi non ancora sfornato usa prima lo stesso burro: la prima risposta lo dice con le quantità', () => {
+    const w = world({ committed: { burro: { before: { quantity: 0.3, dates: ['2026-12-07'] }, after: { quantity: 0, dates: [] } } } });
     const result = simulate(w, linesOf(w, ask(2)));
-    expect(result.verdict).toBe('covered');
-    expect(limitsText(result, day)).toContain('Altri piani aperti (oggi, lunedì 7 dicembre) useranno 300 g di burro: non li ho tolti dal saldo; se li togli, ne mancano 300 g.');
+    // Senza il piano di oggi 60 brioche e 2 crostate stanno esattamente in 1,4 kg; con i suoi 300 g ne mancano 300.
+    expect(result.verdict).toBe('short');
+    expect(headlineText(result, day)).toBe('Per 60 brioche e 2 crostate mancano 300 g di burro, contando i 300 g che userà prima il piano di oggi, lunedì 7 dicembre (senza quel piano basterebbe)');
   });
 
   it('nessuna crostata ci sta: lo dice senza inventare numeri', () => {
@@ -215,5 +216,105 @@ describe('parole', () => {
     expect(pieceName('Focaccia', 2)).toBe('focacce');
     expect(pieceName('Torta della nonna', 2)).toBe('torte della nonna');
     expect(pieceName('Pesca', 2)).toBe('pesche');
+  });
+});
+
+// ── Punto 1 del turno: una risposta «gli ingredienti bastano» affidabile ─────────────────────────────
+
+const crostataVuota: SimRecipe = { ...crostata, ingredients: [] };
+
+describe('ricetta senza ingredienti registrati', () => {
+  it('calcola la parte nota, nomina la ricetta incompleta e dice che la copertura è indeterminata', () => {
+    const w = world({ recipes: [brioche(), crostataVuota, torta] });
+    const result = simulate(w, linesOf(w, ask(3)));
+    expect(result.verdict).toBe('unknown');
+    expect(result.incomplete).toEqual([{ recipeId: 'crostata', recipeName: 'Crostata' }]);
+    const answer = answerOf(result, day);
+    expect(answer.headline).toBe('Per 60 brioche e 3 crostate non posso dire se gli ingredienti bastano: la ricetta Crostata non ha ingredienti registrati');
+    expect(answer.first).toContain('Per la parte nota, 60 brioche, gli ingredienti bastano; di burro restano 500 g.');
+    expect(answer.complete).toEqual([{ recipeId: 'crostata', recipeName: 'Crostata' }]);
+  });
+
+  it('con una mancanza certa mostra entrambe', () => {
+    const w = world({ recipes: [brioche(), crostataVuota, torta], stock: { burro: 0.8, farina: 50, zucchero: 20 } });
+    const result = simulate(w, linesOf(w, ask(3)));
+    expect(result.verdict).toBe('short');
+    expect(headlineText(result, day)).toBe('Per 60 brioche e 3 crostate mancano 100 g di burro, e forse altro: la ricetta Crostata non ha ingredienti registrati');
+  });
+});
+
+describe('pezzi sommati prima di arrotondare alle dosi', () => {
+  it('due righe da 10 pezzi della stessa ricetta fanno una dose: con 1,4 kg restano 1,1 kg', () => {
+    const w = world();
+    const result = simulate(w, linesOf(w, [{ recipeId: 'brioche', pieces: 10, batches: null }, { recipeId: 'brioche', pieces: 10, batches: null }]));
+    expect(result.lines).toHaveLength(1);
+    expect(result.lines[0]).toMatchObject({ batches: 1, pieces: 20, madePieces: 20 });
+    expect(result.needs.find((n) => n.ingredientId === 'burro')!.required).toBeCloseTo(0.3, 9);
+    expect(headlineText(result, day)).toBe('Per 20 brioche gli ingredienti bastano; di burro restano 1,1 kg');
+  });
+
+  it('una dose e 10 pezzi: la dose chiesta resta, i pezzi si aggiungono (30 pezzi, 2 dosi)', () => {
+    const w = world();
+    const [line] = linesOf(w, [{ recipeId: 'brioche', pieces: null, batches: 1 }, { recipeId: 'brioche', pieces: 10, batches: null }]);
+    expect(line).toMatchObject({ batches: 2, pieces: 30, madePieces: 40 });
+  });
+
+  it('le dosi chieste esplicitamente non si riducono mai', () => {
+    const w = world();
+    const [line] = linesOf(w, [{ recipeId: 'brioche', pieces: null, batches: 2 }, { recipeId: 'brioche', pieces: 10, batches: null }]);
+    expect(line).toMatchObject({ batches: 3, pieces: 50, madePieces: 60 });
+  });
+
+  it('aggiunti a un piano esistente: le dosi del piano restano, i pezzi nuovi diventano dosi intere', () => {
+    const w = world({ plan: { id: 'p1', status: 'draft', updatedAt: 'x', items: [{ recipeId: 'brioche', batchCount: 1 }] } });
+    const ten = [{ recipeId: 'brioche', pieces: 10, batches: null }, { recipeId: 'brioche', pieces: 5, batches: null }];
+    expect(linesOf(w, ten, 'add')[0]).toMatchObject({ batches: 2, before: 1 });
+    expect(linesOf(w, ten, 'replace')[0]).toMatchObject({ batches: 1, before: 1, pieces: 15 });
+  });
+});
+
+describe('pezzi, porzioni e dosi', () => {
+  it('una crostata da 8 porzioni con resa di una torta si legge come una torta', () => {
+    const w = world();
+    const [b, c] = linesOf(w, [{ recipeId: 'brioche', pieces: null, batches: 3 }, { recipeId: 'crostata', pieces: null, batches: 3 }]);
+    expect(doseOutputText(c)).toBe('3 dosi → 3 crostate (24 porzioni)');
+    expect(doseOutputText(b)).toBe('3 dosi → 60 brioche');
+    const [t] = linesOf(w, [{ recipeId: 'torta', pieces: null, batches: 3 }]);
+    expect(doseOutputText(t)).toBe('3 dosi (30 porzioni)');
+  });
+
+  it('il calcolo dice pezzi e porzioni della crostata, non porzioni come pezzi', () => {
+    const w = world();
+    const result = simulate(w, linesOf(w, ask(3)));
+    expect(calcText(result, day)).toContain('• Crostata: 3 crostate = 3 dosi da 1 (24 porzioni)');
+  });
+});
+
+describe('altri piani aperti e lotti', () => {
+  it('piano di oggi sullo stesso burro: nella prima risposta, con le quantità, senza contare due volte il giorno simulato', () => {
+    const w = world({ committed: { burro: { before: { quantity: 0.6, dates: ['2026-12-07'] }, after: { quantity: 0, dates: [] } } } });
+    const result = simulate(w, linesOf(w, ask(3)));
+    const b = result.needs.find((n) => n.ingredientId === 'burro')!;
+    expect(b.shortage).toBeCloseTo(0.85, 9);
+    expect(b.shortageWithoutOthers).toBeCloseTo(0.25, 9);
+    expect(headlineText(result, day)).toBe('Per 60 brioche e 3 crostate mancano 850 g di burro, contando i 600 g che userà prima il piano di oggi, lunedì 7 dicembre (senza quel piano ne mancherebbero 250 g)');
+    // Il suggerimento parte da ciò che resta davvero: 800 g non bastano nemmeno alle 60 brioche.
+    expect(result.fit).toMatchObject({ recipeId: 'crostata', maxBatches: 0 });
+  });
+
+  it('un piano dopo il giorno simulato resterebbe scoperto: detto subito dopo la risposta', () => {
+    const w = world({ committed: { burro: { before: { quantity: 0, dates: [] }, after: { quantity: 0.5, dates: ['2026-12-10'] } } } });
+    const result = simulate(w, linesOf(w, ask(2)));
+    expect(result.verdict).toBe('covered');
+    expect(answerOf(result, (iso) => (iso === '2026-12-10' ? 'giovedì 10 dicembre' : day(iso))).first)
+      .toContain('Dopo, il piano di giovedì 10 dicembre resterebbe senza 500 g di burro.');
+  });
+
+  it('lotti scaduti entro il giorno simulato: il limite è detto con la quantità', () => {
+    const w = world({ expired: { burro: 0.2 } });
+    const result = simulate(w, linesOf(w, ask(2)));
+    const answer = answerOf(result, day);
+    expect(answer.first).toContain('Il saldo di burro comprende 200 g in lotti con scadenza prima di domani, martedì 8 dicembre: senza quelli ne mancano 200 g.');
+    expect(calcText(result, day).join('\n')).toContain('Conto i saldi registrati: i lotti scaduti sono indicati a parte.');
   });
 });

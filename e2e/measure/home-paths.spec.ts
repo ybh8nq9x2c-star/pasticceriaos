@@ -202,7 +202,7 @@ test('percorso 1 · comunico il piano in chat e lo ritrovo sul sito', async ({ p
         const row = page.getByTestId('home-plan-row').filter({ hasText: 'Crostata di frutta' });
         await row.first().waitFor({ state: 'visible', timeout: 45_000 });
         run.totalMs = Date.now() - confirmedAt;
-        await expect(row).toContainText('3 infornate');
+        await expect(row).toContainText('3 dosi');
         run.taps = [];
         run.notes.push('home già aperta: nessun tocco, nessuna ricarica');
         (results['1 · piano dalla chat al sito'] ??= []).push(run);

@@ -155,7 +155,7 @@ export default async function SimulaPage(props: { searchParams: Promise<Search> 
   }
 
   const { world, fingerprint } = await loadSimulationWorld({ planDate: start.planDate, recipeIds: [...new Set(start.lines.map((l) => l.recipeId))] });
-  const dates = new Set([world.date, ...world.incoming.map((i) => i.expectedDate).filter((d): d is string => !!d), ...Object.values(world.committed).flatMap((c) => c.dates)]);
+  const dates = new Set([world.date, ...world.incoming.map((i) => i.expectedDate).filter((d): d is string => !!d), ...Object.values(world.committed).flatMap((c) => [...c.before.dates, ...c.after.dates])]);
   const labels = Object.fromEntries([...dates].map((d) => [d, formatDate(d, today)]));
 
   return (

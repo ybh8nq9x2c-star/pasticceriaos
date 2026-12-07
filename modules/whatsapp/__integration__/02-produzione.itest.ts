@@ -28,7 +28,7 @@ describe('lo stesso comando scritto bene, con refusi, dettato e fotografato', ()
 
   it('scritto bene: 0 letture MiMo', async () => {
     const out = await w.chat.say('domani 40 brioche e 2 infornate di cornetti vuoti');
-    expect(body(out)).toMatch(/40 pezzi richiesti · 2 infornate da 20 · 40 pezzi previsti/);
+    expect(body(out)).toMatch(/40 pezzi richiesti · 2 dosi da 20 · 40 pezzi previsti/);
     expect(await lastDraft(w)).toEqual(expected());
     expect(w.chat.mimoCalls).toBe(0);
     await w.chat.tap(verbId(out, 'cancel'));
@@ -112,7 +112,7 @@ describe('richieste ambigue e letture incomplete', () => {
   it('vocale «due [inaudibile] di brioche»: chiede pezzi o infornate; la risposta scritta costa 0 letture', async () => {
     const calls = w.chat.mimoCalls;
     const out = await w.chat.voice({ text: 'dopodomani due [inaudibile] di brioche', issues: [{ where: 'dopo «due»', kind: 'inaudibile' }] });
-    expect(body(out)).toMatch(/Intendevi 2 pezzi o 2 infornate/i);
+    expect(body(out)).toMatch(/Intendevi 2 pezzi o 2 dosi/i);
     expect(w.chat.mimoCalls).toBe(calls + 1);
     const answered = await w.chat.say('infornate');
     expect(await lastDraft(w)).toMatchObject({ actionId: 'production.plan_set', items: [[w.recipes.brioche, 2]] });
@@ -120,15 +120,15 @@ describe('richieste ambigue e letture incomplete', () => {
     await w.chat.tap(verbId(answered, 'cancel'));
   });
 
-  it('conversione solo dimostrabile: 30 cornetti → 3 infornate da 12 = 36 pezzi', async () => {
+  it('conversione solo dimostrabile: 30 cornetti → 3 dosi da 12 = 36 pezzi', async () => {
     const out = await w.chat.say('dopodomani 30 cornetti vuoti');
-    expect(body(out)).toMatch(/30 pezzi richiesti · 3 infornate da 12 · 36 pezzi previsti/);
+    expect(body(out)).toMatch(/30 pezzi richiesti · 3 dosi da 12 · 36 pezzi previsti/);
     await w.chat.tap(verbId(out, 'cancel'));
   });
 
-  it('senza pezzi per infornata dichiarati non converte: chiede le infornate', async () => {
+  it('senza pezzi per dose dichiarati non converte: chiede le dosi (si può rispondere «infornate»)', async () => {
     const out = await w.chat.say('dopodomani 20 crostate');
-    expect(body(out)).toMatch(/infornate/i);
+    expect(body(out)).toMatch(/dosi/i);
     expect(out.some((m) => m.type === 'buttons' && m.buttons.some((b) => b.id.endsWith(':confirm')))).toBe(false);
     const answered = await w.chat.say('3 infornate');
     expect(await lastDraft(w)).toMatchObject({ actionId: 'production.plan_set', items: [[w.recipes.crostata, 3]] });

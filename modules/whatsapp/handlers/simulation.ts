@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import * as production from '@/modules/production/service';
 import {
-  amountText, calcText, fitText, headlineText, incomingText, limitsText, pieceName, resolveLines, simulate,
+  amountText, answerOf, calcText, doseOutputText, fitText, incomingText, limitsText, pieceName, resolveLines, simulate,
   type ExistingMode, type SimRequest, type SimResult, type SimWorld,
 } from '@/modules/production/simulation';
 import { formatDate, formatQty } from '../language';
@@ -88,12 +88,22 @@ async function prepare(payload: CheckPayload, ctx: Pick<ActionContext, 'today'>,
   }
 }
 
-/** Le frasi della risposta, uguali in chat e nell'app. */
+/**
+ * Le frasi della risposta, uguali in chat e nell'app: la frase che decide, subito sotto ciò che la cambia (piani
+ * di prima sullo stesso ingrediente, piani dopo che resterebbero scoperti, lotti scaduti, la parte nota quando una
+ * ricetta non ha ingredienti) e il collegamento alla ricetta da completare; poi suggerimento, arrivi e limiti.
+ */
 export function answerLines(result: SimResult, today: string): { title: string; lines: string[]; calc: string[] } {
   const dayLabel = (iso: string) => formatDate(iso, today);
+  const answer = answerOf(result, dayLabel);
+  const complete = answer.complete.map((r) => {
+    const link = siteLink(`/recipes/${r.recipeId}/edit`);
+    return link ? `Completa la ricetta ${r.recipeName}: ${link}` : `Completa la ricetta ${r.recipeName} dal sito, in Ricette.`;
+  });
   return {
-    title: headlineText(result),
-    lines: [fitText(result), ...incomingText(result, dayLabel), ...limitsText(result, dayLabel)].filter((l): l is string => !!l),
+    title: answer.headline,
+    lines: [...answer.first, ...complete, fitText(result, dayLabel), ...incomingText(result, dayLabel), ...limitsText(result, dayLabel)]
+      .filter((l): l is string => !!l),
     calc: calcText(result, dayLabel),
   };
 }
@@ -103,13 +113,13 @@ function view(result: SimResult, today: string): SimulationView {
   const options: { label: string; value: string }[] = [];
   if (fit && fit.maxBatches > 0) {
     const said = fit.maxPieces !== null ? `${formatQty(fit.maxPieces)} ${pieceName(fit.recipeName, fit.maxPieces)}` : `${doses(fit.maxBatches)} di ${fit.recipeName.toLowerCase()}`;
-    if (said.length <= 20) options.push({ label: said, value: fit.maxPieces !== null ? said : `${fit.maxBatches} infornate di ${fit.recipeName.toLowerCase()}` });
+    if (said.length <= 20) options.push({ label: said, value: fit.maxPieces !== null ? said : `${fit.maxBatches} dosi di ${fit.recipeName.toLowerCase()}` });
   }
   const example = options[0]?.value ?? (result.lines[0] ? `${result.lines[0].pieces ?? result.lines[0].batches} ${pieceName(result.lines[0].recipeName, 2)}` : '2 crostate');
   return {
     verdict: result.verdict,
     calc: answerLines(result, today).calc,
-    fixPrompt: `Che quantità cambio? Scrivimi solo quella nuova, ad esempio «${example}»: giorno e altre righe restano come sono.${fit && fit.maxBatches > 0 ? ` ${fitText(result)}` : ''}`,
+    fixPrompt: `Che quantità cambio? Scrivimi solo quella nuova, ad esempio «${example}»: giorno e altre righe restano come sono.${fit && fit.maxBatches > 0 ? ` ${fitText(result, (iso) => formatDate(iso, today))}` : ''}`,
     fixOptions: options,
   };
 }
@@ -161,7 +171,8 @@ export const planCheck: WriteAction<CheckPayload, CheckResolved> = {
     return {
       lines: [
         `Piano di ${day} salvato in bozza:`,
-        ...plan.items.map((i) => `• ${i.recipeName} · ${doses(i.batchCount)}`),
+        // Dosi e ciò che ne esce, con pezzi e porzioni distinti: «• Crostata · 3 dosi → 3 crostate (24 porzioni)».
+        ...plan.items.map((i) => `• ${i.recipeName} · ${doseOutputText({ recipeName: i.recipeName, batches: i.batchCount, piecesPerBatch: i.piecesPerBatch ?? null, portionsPerBatch: i.basePortions ?? null })}`),
         ...(resolved.short.length > 0
           ? [`Manca ancora ${resolved.short.join(' e ')}. Facoltativo: dal piano puoi preparare un ordine in bozza (non parte nulla da solo).`]
           : []),

@@ -78,10 +78,10 @@ describe('mi bastano gli ingredienti / che cosa mi manca per una ricetta', () =>
     expect(run('quanto burro serve per le brioche?')).toEqual([coverage({ items: [{ recipeId: 'r-brioche', batches: 1 }], ingredientProductIds: ['i-burro'] })]);
   });
 
-  it('pezzi di una ricetta che non ha i pezzi per infornata: chiede le infornate, in chiaro', () => {
+  it('pezzi di una ricetta che non ha i pezzi per dose: chiede le dosi, in chiaro', () => {
     const [o] = run('posso fare 12 crostate?');
     expect(o).toMatchObject({ type: 'unknown', explained: true, topic: { actionId: COVERAGE } });
-    expect((o as { said: string }).said).toMatch(/quante infornate/);
+    expect((o as { said: string }).said).toMatch(/quante dosi/);
   });
 
   it('nome ambiguo: chiede quale ricetta in chiaro, senza pulsanti (nessuna proposta)', () => {

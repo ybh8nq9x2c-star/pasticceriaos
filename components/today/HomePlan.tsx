@@ -1,8 +1,8 @@
 // =============================================================================
 // <HomePlan> — «Cosa prepariamo oggi?»: il piano del giorno, in primo piano.
 //
-// Ogni riga distingue il PREVISTO (infornate e porzioni del piano) da ciò che
-// risulta REGISTRATO a magazzino («2 di 3 registrate»: infornate contabilizzate, 063). Tutta la
+// Ogni riga distingue il PREVISTO (dosi del piano e ciò che ne esce: pezzi e porzioni distinti) da ciò che
+// risulta REGISTRATO a magazzino («2 di 3 registrate»: dosi contabilizzate, 063). Tutta la
 // scheda si apre con un tocco: un solo link, esteso sull'intera superficie.
 // Tre stati onesti: piano letto · «Nessun piano per oggi» · «Piano non
 // disponibile» (lettura fallita: non si confonde con l'assenza del piano).
@@ -15,6 +15,7 @@ import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import { sectionSource, type SourceRead } from '@/lib/source-status';
 import type { PlanStatus, ProductionPlan } from '@/modules/production/types';
+import { doseOutputText } from '@/modules/production/simulation';
 
 const STATUS: Record<PlanStatus, { label: string; variant: BadgeVariant }> = {
   draft: { label: 'Bozza', variant: 'neutral' },
@@ -27,8 +28,6 @@ const STATUS: Record<PlanStatus, { label: string; variant: BadgeVariant }> = {
 const MAX_ROWS = 6;
 
 const n = (value: number) => value.toLocaleString('it-IT', { maximumFractionDigits: 2 });
-const batches = (count: number) => `${n(count)} ${count === 1 ? 'infornata' : 'infornate'}`;
-const portions = (count: number) => `${n(count)} ${count === 1 ? 'porzione' : 'porzioni'}`;
 
 const card = 'rounded-xl border border-border bg-surface-2 p-4 sm:p-5';
 const primary = 'inline-flex min-h-[44px] items-center rounded-lg bg-primary px-4 py-2 font-semibold text-primary-fg hover:bg-primary-hover';
@@ -89,7 +88,7 @@ export function HomePlan({ plan, read, canWrite, today, className }: {
                 <li key={item.id} data-testid="home-plan-row" className="flex items-center justify-between gap-3 py-2.5">
                   <div className="min-w-0">
                     <p className="break-words font-semibold">{item.recipeEmoji ? `${item.recipeEmoji} ` : ''}{item.recipeName}</p>
-                    <p className="f0b-label tnum text-ink-muted">{batches(item.batchCount)} · {portions(item.totalPortions)}</p>
+                    <p className="f0b-label tnum text-ink-muted">{doseOutputText({ recipeName: item.recipeName, batches: item.batchCount, piecesPerBatch: item.piecesPerBatch, portionsPerBatch: item.basePortions })}</p>
                   </div>
                   <p className={`shrink-0 text-right ${done ? 'text-success-strong' : 'text-ink'}`}>
                     <span className="tnum inline-flex items-center gap-1 whitespace-nowrap font-semibold">

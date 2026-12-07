@@ -19,9 +19,9 @@ import { formatQty } from './language';
 import type { Ref } from './resolve';
 
 export interface RecipeRef extends Ref {
-  /** Porzioni per infornata (recipes.base_portions). */
+  /** Porzioni per dose (recipes.base_portions). */
   basePortions: number;
-  /** Pezzi per infornata: solo se la resa è dichiarata in pezzi (yield_unit = 'pz'). */
+  /** Pezzi per dose: solo se la resa è dichiarata in pezzi (yield_unit = 'pz'). */
   piecesPerBatch: number | null;
 }
 export interface IngredientRef extends Ref {
@@ -130,57 +130,60 @@ interface Batches {
   piecesPerBatch: number | null;
 }
 
-/** Infornate intere per la quantità detta. null = serve una domanda. */
+/**
+ * Dosi intere per la quantità detta. null = serve una domanda. «Dose» è la dose di ricetta (`batch_count`):
+ * chi scrive può dire «infornate» o «dosi», le risposte dicono «dosi» (l'infornata è il carico del forno).
+ */
 export function toBatches(item: RecipeItem, recipe: RecipeRef): Batches | { ask: 'unit' | 'batches' | 'amount' } {
   if (item.amount === null || !(item.amount > 0)) return { ask: 'amount' };
   if (item.unit === 'hole') return { ask: 'unit' };
   if (item.unit === 'container') return { ask: 'batches' };
   if (item.unit === 'batches') {
     if (!Number.isInteger(item.amount)) return { ask: 'batches' };
-    return { batchCount: item.amount, line: `${recipe.name} · ${formatQty(item.amount)} ${item.amount === 1 ? 'infornata' : 'infornate'}`, requestedPieces: null, piecesPerBatch: recipe.piecesPerBatch };
+    return { batchCount: item.amount, line: `${recipe.name} · ${formatQty(item.amount)} ${item.amount === 1 ? 'dose' : 'dosi'}`, requestedPieces: null, piecesPerBatch: recipe.piecesPerBatch };
   }
   if (item.unit === 'portions') {
     const batches = Math.ceil(item.amount / recipe.basePortions);
     const made = batches * recipe.basePortions;
     return {
       batchCount: batches, requestedPieces: null, piecesPerBatch: null,
-      line: `${recipe.name} · ${formatQty(item.amount)} porzioni richieste · ${batches} ${batches === 1 ? 'infornata' : 'infornate'} da ${formatQty(recipe.basePortions)} · ${formatQty(made)} porzioni previste`,
+      line: `${recipe.name} · ${formatQty(item.amount)} porzioni richieste · ${batches} ${batches === 1 ? 'dose' : 'dosi'} da ${formatQty(recipe.basePortions)} porzioni · ${formatQty(made)} porzioni previste`,
     };
   }
-  // Pezzi (detti o sottintesi: «40 brioche»): servono i pezzi per infornata a catalogo.
+  // Pezzi (detti o sottintesi: «40 brioche»): servono i pezzi per dose a catalogo.
   if (recipe.piecesPerBatch === null) return { ask: 'batches' };
   if (!Number.isInteger(item.amount)) return { ask: 'amount' };
   const batches = Math.ceil(item.amount / recipe.piecesPerBatch);
   const made = batches * recipe.piecesPerBatch;
   return {
     batchCount: batches, requestedPieces: item.amount, piecesPerBatch: recipe.piecesPerBatch,
-    line: `${recipe.name} · ${formatQty(item.amount)} pezzi richiesti · ${batches} ${batches === 1 ? 'infornata' : 'infornate'} da ${formatQty(recipe.piecesPerBatch)} · ${formatQty(made)} pezzi previsti`,
+    line: `${recipe.name} · ${formatQty(item.amount)} pezzi richiesti · ${batches} ${batches === 1 ? 'dose' : 'dosi'} da ${formatQty(recipe.piecesPerBatch)} · ${formatQty(made)} pezzi previsti`,
   };
 }
 
 function askRecipeItem(frame: Frame, index: number, item: RecipeItem, recipe: RecipeRef, why: 'unit' | 'batches' | 'amount', notes: string[]): Built {
   if (why === 'unit') {
-    const options: Option[] = [{ label: `${formatQty(item.amount!)} infornate`, value: 'infornate' }];
-    // «pezzi» ha senso solo se il gestionale sa quanti pezzi fa un'infornata.
+    const options: Option[] = [{ label: `${formatQty(item.amount!)} dosi`, value: 'dosi' }];
+    // «pezzi» ha senso solo se il gestionale sa quanti pezzi fa una dose.
     if (recipe.piecesPerBatch !== null) options.unshift({ label: `${formatQty(item.amount!)} pezzi`, value: 'pezzi' });
     const amountWord = formatQty(item.amount!);
     return {
       type: 'ask', notes,
       question: options.length === 2
-        ? `Intendevi ${amountWord} pezzi o ${amountWord} infornate di ${recipe.name}?`
-        : `Non ho sentito l'unità: ${amountWord} infornate di ${recipe.name}?`,
+        ? `Intendevi ${amountWord} pezzi o ${amountWord} dosi di ${recipe.name}?`
+        : `Non ho sentito l'unità: ${amountWord} dosi di ${recipe.name}?`,
       pending: { field: 'recipe_unit', frame, index, options },
     };
   }
   if (why === 'amount') {
-    return { type: 'ask', notes, question: `Quante infornate di ${recipe.name}?`, pending: { field: 'recipe_batches', frame, index } };
+    return { type: 'ask', notes, question: `Quante dosi di ${recipe.name}?`, pending: { field: 'recipe_batches', frame, index } };
   }
   const said = item.unit === 'container' ? `${formatQty(item.amount!)} ${item.containerLabel ?? 'contenitori'}` : `${formatQty(item.amount!)} pezzi`;
   return {
     type: 'ask', notes,
     question: item.unit === 'container'
-      ? `Per ${recipe.name} non so quante infornate sono ${said}: scrivimi il numero di infornate (1 infornata = ${formatQty(recipe.basePortions)} porzioni).`
-      : `Per ${recipe.name} il gestionale non ha i pezzi per infornata (1 infornata = ${formatQty(recipe.basePortions)} porzioni), quindi non converto ${said}. Quante infornate?`,
+      ? `Per ${recipe.name} non so quante dosi sono ${said}: scrivimi il numero di dosi (1 dose = ${formatQty(recipe.basePortions)} porzioni).`
+      : `Per ${recipe.name} il gestionale non ha i pezzi per dose (1 dose = ${formatQty(recipe.basePortions)} porzioni), quindi non converto ${said}. Quante dosi?`,
     pending: { field: 'recipe_batches', frame, index },
   };
 }

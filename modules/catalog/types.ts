@@ -64,6 +64,8 @@ export interface RecipeListItem {
   category: string | null;
   emoji: string | null;
   basePortions: number;
+  /** Pezzi per dose, solo se la resa è dichiarata in pezzi (le porzioni non sono pezzi). */
+  piecesPerBatch: number | null;
   isActive: boolean;
   ingredientsCount: number;
   createdAt: string;

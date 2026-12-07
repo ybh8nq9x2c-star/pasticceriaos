@@ -86,8 +86,8 @@ test.describe('Home del mattino · chat → sito (banco di prova Telegram)', () 
     expect(textOf(await sim.deliver(request, tapped))).toContain('Piano creato');
 
     // La home era aperta: il piano arriva da solo, senza ricaricare e senza reinserire nulla.
-    await expect(planRow(page, 'Crostata di frutta')).toContainText('3 infornate · 36 porzioni', { timeout: 45_000 });
-    await expect(planRow(page, 'Croissant')).toContainText('2 infornate');
+    await expect(planRow(page, 'Crostata di frutta')).toContainText('3 dosi (36 porzioni)', { timeout: 45_000 });
+    await expect(planRow(page, 'Croissant')).toContainText('2 dosi');
     await expect(planRow(page, 'Crostata di frutta')).toContainText('0 di 3');
     await expect(page.getByTestId('home-plan')).toHaveAttribute('data-state', 'draft');
     expect(await page.evaluate(() => (window as unknown as { __aperta?: number }).__aperta)).toBe(1);
@@ -100,7 +100,7 @@ test.describe('Home del mattino · chat → sito (banco di prova Telegram)', () 
     expect(todayPlanRows(TG_ORG)).toEqual([{ recipe: 'Crostata di frutta', batches: 3 }, { recipe: 'Croissant', batches: 2 }]);
     await page.waitForTimeout(10_000);
     await expect(page.getByTestId('home-plan-row')).toHaveCount(2);
-    await expect(planRow(page, 'Crostata di frutta')).toContainText('3 infornate');
+    await expect(planRow(page, 'Crostata di frutta')).toContainText('3 dosi');
 
     // Un tocco apre il piano.
     await page.getByTestId('home-plan-open').click();
@@ -134,7 +134,7 @@ test.describe('Home del mattino · chat → sito (banco di prova Telegram)', () 
     await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
     await page.goto('/dashboard');
     await expect(page.getByTestId('home-plan-row')).toHaveCount(1);
-    await expect(planRow(page, 'Crostata di frutta')).toContainText('2 infornate · 24 porzioni');
+    await expect(planRow(page, 'Crostata di frutta')).toContainText('2 dosi (24 porzioni)');
     await expect(page.getByTestId('home-plan')).not.toContainText('Croissant');
     await snap(page, 'H2-solo-oggi');
   });
@@ -268,7 +268,7 @@ test.describe('Home del mattino · costi, fonti, accesso', () => {
     db('revoke select on public.v_recipe_cost_breakdown from authenticated');
     try {
       await page.goto('/dashboard');
-      await expect(planRow(page, 'Crostata di frutta')).toContainText('3 infornate');
+      await expect(planRow(page, 'Crostata di frutta')).toContainText('3 dosi');
       await expect(receiptTask.getByRole('link')).toHaveText('Completa il ricevimento di Molino Rossi');
       const costs = page.getByTestId('home-costs');
       await expect(costs).toHaveAttribute('data-state', 'unavailable');
@@ -405,7 +405,7 @@ test.describe('Home del mattino · costi, fonti, accesso', () => {
     try {
       const page = viewer.page;
       await page.goto('/dashboard');
-      await expect(planRow(page, 'Crostata di frutta')).toContainText('3 infornate');
+      await expect(planRow(page, 'Crostata di frutta')).toContainText('3 dosi');
       await expect(page.getByTestId('home-task').filter({ hasText: 'Molino Rossi' }).getByRole('link')).toHaveText('Vedi il ricevimento di Molino Rossi');
       await expect(costRow(page, 'Croissant')).toContainText('Manca il prezzo del burro');
       await expect(page.getByTestId('home-cost-missing')).toHaveText(/Vedi il dettaglio/);

@@ -18,6 +18,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Cake } from 'lucide-react';
 import { formatQuantityFull, orderQuantityFor } from '@/lib/units';
+import { outputText } from '@/modules/production/simulation';
 import { IDLE_STATE, UNIT_LABELS, cn } from '@/lib/utils';
 import {
   createPlanAction,
@@ -36,7 +37,7 @@ import { QuantityStepper } from '@/components/ui/QuantityStepper';
 import { StickyActionBar } from '@/components/ui/StickyActionBar';
 import type { UnitOfMeasure } from '@/lib/database.types';
 
-export interface RecipeOption { id: string; name: string; emoji: string | null; basePortions: number }
+export interface RecipeOption { id: string; name: string; emoji: string | null; basePortions: number; piecesPerBatch?: number | null }
 export interface PlanSuggestionOption {
   kind: 'last' | 'sameWeekday';
   planDate: string;
@@ -466,7 +467,10 @@ export function NewPlanForm({
           {rows.map((row, idx) => {
             const recipe = recipes.find((r) => r.id === row.recipeId);
             const selected = row.recipeId !== '' && (parseInt(row.batchCount) || 0) > 0;
-            const totalPortions = recipe ? recipe.basePortions * (parseInt(row.batchCount) || 0) : null;
+            // Ciò che esce dalle dosi, con pezzi e porzioni distinti («3 crostate (24 porzioni)»): mai porzioni come pezzi.
+            const output = recipe && (parseInt(row.batchCount) || 0) > 0
+              ? outputText({ recipeName: recipe.name, batches: parseInt(row.batchCount) || 0, piecesPerBatch: recipe.piecesPerBatch ?? null, portionsPerBatch: recipe.basePortions })
+              : null;
             return (
               <div
                 key={row.key}
@@ -496,10 +500,10 @@ export function NewPlanForm({
                   value={row.batchCount}
                   onChange={(v) => updateRow(row.key, 'batchCount', v)}
                   min={1}
-                  label={recipe ? `infornate di ${recipe.name}` : 'infornate'}
+                  label={recipe ? `dosi di ${recipe.name}` : 'dosi'}
                 />
-                <span className="text-xs text-ink-muted font-mono min-w-[64px]">
-                  {recipe ? `${totalPortions} pz (${recipe.basePortions}/inf.)` : ''}
+                <span className="text-xs text-ink-muted min-w-[64px]" data-testid={`plan-row-output-${idx}`}>
+                  {!recipe ? '' : !output ? 'dosi' : recipe.piecesPerBatch ? `dosi → ${output}` : `dosi (${output})`}
                 </span>
 
                 {rows.length > 1 && (

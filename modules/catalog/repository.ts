@@ -190,7 +190,7 @@ export async function listRecipes(orgId: string, activeOnly = true): Promise<Rec
   const supabase = await createClient();
   let query = supabase
     .from('recipes')
-    .select('id, name, category, emoji, base_portions, is_active, created_at, recipe_ingredients(id)')
+    .select('id, name, category, emoji, base_portions, yield_quantity, yield_unit, is_active, created_at, recipe_ingredients(id)')
     .eq('organization_id', orgId)
     .order('name');
 
@@ -205,6 +205,8 @@ export async function listRecipes(orgId: string, activeOnly = true): Promise<Rec
     category:         r.category,
     emoji:            r.emoji,
     basePortions:     r.base_portions,
+    // Pezzi per dose SOLO se la resa è dichiarata in pezzi: le porzioni non sono pezzi.
+    piecesPerBatch:   r.yield_unit === 'pz' && r.yield_quantity !== null && Number(r.yield_quantity) > 0 ? Number(r.yield_quantity) : null,
     isActive:         r.is_active,
     ingredientsCount: Array.isArray(r.recipe_ingredients) ? r.recipe_ingredients.length : 0,
     createdAt:        r.created_at,

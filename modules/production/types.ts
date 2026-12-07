@@ -15,6 +15,8 @@ export interface ProductionPlanItem {
   /** Infornate già registrate a magazzino (produzione rapida o conferma del piano, 063). */
   postedBatchCount: number;
   basePortions: number; // da recipes
+  /** Pezzi per dose, solo se la resa della ricetta è in pezzi: una crostata da 8 porzioni è UNA crostata. */
+  piecesPerBatch: number | null;
   totalPortions: number; // computed: batchCount * basePortions
   notes: string | null;
   sortOrder: number;

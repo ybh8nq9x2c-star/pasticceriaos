@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 const { production } = vi.hoisted(() => ({
-  production: { loadSimulationWorld: vi.fn(), createPlan: vi.fn(), updatePlan: vi.fn() },
+  production: { loadSimulationWorld: vi.fn(), createPlan: vi.fn(), updatePlan: vi.fn(), getPlanForDate: vi.fn() },
 }));
 vi.mock('@/modules/production/service', () => production);
 
@@ -14,6 +14,7 @@ import { BusinessRuleError } from '@/lib/errors';
 import type { SimRecipe, SimWorld } from '@/modules/production/simulation';
 import { amendFrame, answerPending, interpret, type Outcome } from '../interpret';
 import { PLAN_CHECK, checkSchema, planCheck, simulateRead, type CheckPayload } from '../handlers/simulation';
+import { planSet } from '../handlers/production';
 import { calcMessage, optionsMessage, parseButtonId, simulationMessage } from '../render';
 import { outboundBody, splitForDelivery, type OutMessage } from '../meta';
 import { telegramButtons } from '../telegram';
@@ -123,11 +124,11 @@ describe('dalla frase alla simulazione', () => {
 // ---------------------------------------------------------------------------------------------------------------
 
 const brioche: SimRecipe = {
-  id: B, name: 'Brioche', piecesPerBatch: 20,
+  id: B, name: 'Brioche', piecesPerBatch: 20, portionsPerBatch: 20,
   ingredients: [{ quantity: 300, unit: 'g', product: { id: BURRO, name: 'Burro', unit: 'kg' } }, { quantity: 0.5, unit: 'kg', product: { id: FARINA, name: 'Farina 00', unit: 'kg' } }],
 };
 const crostata: SimRecipe = {
-  id: C, name: 'Crostata', piecesPerBatch: 1,
+  id: C, name: 'Crostata', piecesPerBatch: 1, portionsPerBatch: 8,
   ingredients: [{ quantity: 250, unit: 'g', product: { id: BURRO, name: 'Burro', unit: 'kg' } }, { quantity: 0.4, unit: 'kg', product: { id: FARINA, name: 'Farina 00', unit: 'kg' } }],
 };
 const world = (over: Partial<SimWorld> = {}): SimWorld => ({
@@ -216,13 +217,17 @@ describe('production.plan_check — anteprima e salvataggio (servizio finto)', (
   it('salva in bozza con la chiave della proposta, rilegge l\'esito e manda al piano di domani', async () => {
     production.createPlan.mockResolvedValue({
       id: 'piano-2', planDate: TOMORROW,
-      items: [{ recipeId: B, recipeName: 'Brioche', batchCount: 3 }, { recipeId: C, recipeName: 'Crostata', batchCount: 2 }],
+      items: [
+        { recipeId: B, recipeName: 'Brioche', batchCount: 3, piecesPerBatch: 20, basePortions: 20 },
+        { recipeId: C, recipeName: 'Crostata', batchCount: 2, piecesPerBatch: 1, basePortions: 8 },
+      ],
     });
     const resolved = { mode: 'create' as const, planId: null, planDate: TOMORROW, items: [{ recipeId: B, batchCount: 3, sortOrder: 0 }, { recipeId: C, batchCount: 2, sortOrder: 1 }], short: [] };
     const receipt = await planCheck.apply(resolved, ctx);
     expect(production.createPlan).toHaveBeenCalledWith({ planDate: TOMORROW, notes: '', items: resolved.items, requestKey: ctx.requestKey });
     expect(receipt.lines[0]).toMatch(/^Piano di domani, .* salvato in bozza:$/u);
-    expect(receipt.lines.slice(1, 3)).toEqual(['• Brioche · 3 dosi', '• Crostata · 2 dosi']);
+    // Dosi e ciò che ne esce: una crostata da 8 porzioni resta una crostata.
+    expect(receipt.lines.slice(1, 3)).toEqual(['• Brioche · 3 dosi → 60 brioche', '• Crostata · 2 dosi → 2 crostate (16 porzioni)']);
     expect(receipt.lines.at(-1)).toMatch(/^Apri il piano di domani: /u);
     expect(receipt.lines.join('\n')).not.toMatch(/Manca ancora/u);
   });
@@ -298,5 +303,48 @@ describe('pulsanti nei limiti di Telegram e WhatsApp', () => {
     // Anche il conto per intero sta in un messaggio con i pulsanti.
     const calc = calcMessage(ID, 1, out.sim!.calc, out.confirmLabel);
     expect(splitForDelivery(calc)).toEqual([calc]);
+  });
+});
+
+// ── Punto 1 del turno: la stessa regola di dosi, pezzi e porzioni in chat ────────────────────────────
+
+describe('pezzi sommati prima delle dosi, ricetta incompleta, piani di prima (chat)', () => {
+  it('«10 brioche per il bar e 10 per l\'hotel»: una dose, 300 g di burro, restano 1,1 kg; si salva una dose', async () => {
+    const w = onlyWrite(run('Per domani riesco a fare 10 brioche per il bar e 10 brioche per l\'hotel?'));
+    expect(w.draft.actionId).toBe(PLAN_CHECK);
+    loaded(world());
+    const out = await planCheck.preview(w.draft.payload as CheckPayload, ctx);
+    if (out.kind !== 'ready') throw new Error(`attesa una proposta, non «${out.kind}»`);
+    expect(out.title).toBe('Per 20 brioche gli ingredienti bastano; di burro restano 1,1 kg');
+    expect(out.resolved.items.map((i) => [i.recipeId, i.batchCount])).toEqual([[B, 1]]);
+    expect(out.sim?.calc).toContain('• Brioche: 20 brioche = 1 dose da 20');
+  });
+
+  it('creare il piano da chat con 10 + 10 brioche: una riga sola da una dose, non due', async () => {
+    production.getPlanForDate.mockResolvedValue(null);
+    const w = onlyWrite(run('domani 10 brioche per il bar e 10 brioche per l\'hotel'));
+    expect(w.draft.actionId).toBe('production.plan_set');
+    const out = await planSet.preview(w.draft.payload as Parameters<typeof planSet.preview>[0], ctx);
+    if (out.kind !== 'ready') throw new Error(`attesa una proposta, non «${out.kind}»`);
+    expect(out.resolved.items.map((i) => [i.recipeId, i.batchCount])).toEqual([[B, 1]]);
+    expect(out.lines[0]).toBe('• Brioche · 20 pezzi richiesti in tutto · 1 dose da 20 · 20 pezzi previsti');
+  });
+
+  it('ricetta senza ingredienti: copertura indeterminata, parte nota calcolata, ricetta da completare nominata', async () => {
+    loaded(world({ recipes: [brioche, { ...crostata, ingredients: [] }] }));
+    const out = await planCheck.preview(payload(3), ctx);
+    if (out.kind !== 'ready') throw new Error(`attesa una proposta, non «${out.kind}»`);
+    expect(out.title).toBe('Per 60 brioche e 3 crostate non posso dire se gli ingredienti bastano: la ricetta Crostata non ha ingredienti registrati');
+    expect(out.lines[0]).toBe('Per la parte nota, 60 brioche, gli ingredienti bastano; di burro restano 500 g.');
+    expect(out.lines[1]).toBe('Completa la ricetta Crostata dal sito, in Ricette.');
+    expect(out.sim?.verdict).toBe('unknown');
+  });
+
+  it('il piano di oggi usa prima lo stesso burro: la prima risposta lo dice con le quantità', async () => {
+    loaded(world({ committed: { [BURRO]: { before: { quantity: 0.6, dates: [TODAY] }, after: { quantity: 0, dates: [] } } } }));
+    const out = await planCheck.preview(payload(3), ctx);
+    if (out.kind !== 'ready') throw new Error(`attesa una proposta, non «${out.kind}»`);
+    expect(out.title).toMatch(/^Per 60 brioche e 3 crostate mancano 850 g di burro, contando i 600 g che userà prima il piano di oggi, .* \(senza quel piano ne mancherebbero 250 g\)$/u);
+    expect(out.resolved.short).toEqual(['850 g di burro']);
   });
 });

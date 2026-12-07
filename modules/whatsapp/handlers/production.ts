@@ -5,7 +5,8 @@ import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import { formatQuantityFull } from '@/lib/units';
 import * as production from '@/modules/production/service';
-import type { ProductionPlan } from '@/modules/production/types';
+import type { ProductionPlan, ProductionPlanItem } from '@/modules/production/types';
+import { doseOutputText, wholeBatches } from '@/modules/production/simulation';
 import { formatDate, formatQty } from '../language';
 import { reasonOf } from '../errors';
 import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
@@ -22,7 +23,11 @@ function planForDate(date: string): Promise<ProductionPlan | null> {
   return production.getPlanForDate(date);
 }
 
-const batches = (n: number) => `${formatQty(n)} ${n === 1 ? 'infornata' : 'infornate'}`;
+// «Dose» = dose di ricetta (batch_count); l'infornata è il carico del forno. Chi scrive può dire l'una o l'altra.
+const batches = (n: number) => `${formatQty(n)} ${n === 1 ? 'dose' : 'dosi'}`;
+/** «3 dosi → 3 crostate (24 porzioni)»: pezzi e porzioni distinti, stessa frase dell'app. */
+const output = (i: Pick<ProductionPlanItem, 'recipeName' | 'batchCount'> & Partial<Pick<ProductionPlanItem, 'piecesPerBatch' | 'basePortions'>>) =>
+  doseOutputText({ recipeName: i.recipeName, batches: i.batchCount, piecesPerBatch: i.piecesPerBatch ?? null, portionsPerBatch: i.basePortions ?? null });
 
 export const planView: ReadAction<{ date: string }> = {
   id: 'production.plan_view', kind: 'read', domain: 'produzione', roles: READERS,
@@ -34,7 +39,7 @@ export const planView: ReadAction<{ date: string }> = {
     if (!plan) return [`Per ${formatDate(date, ctx.today)} non c'è ancora un piano di produzione.`];
     return [
       `Piano di ${formatDate(date, ctx.today)} (${PLAN_STATE[plan.status] ?? plan.status}):`,
-      ...plan.items.map((i) => `• ${i.recipeName} · ${batches(i.batchCount)} · ${formatQty(i.totalPortions)} porzioni`),
+      ...plan.items.map((i) => `• ${i.recipeName} · ${output(i)}`),
     ];
   },
 };
@@ -84,13 +89,22 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
   schema: z.object({ planDate: isoDate, items: z.array(planItem).min(1).max(40) }).strict(),
   async preview({ planDate, items }, ctx) {
     if (planDate < ctx.today) return blocked('Non pianifico una data passata. Se è già prodotto, scrivimi «ho sfornato …».');
-    // Stessa ricetta nominata due volte: le infornate si sommano in una riga.
-    const wanted = new Map<string, { name: string; batchCount: number; line: string }>();
+    // Stessa ricetta nominata due volte: una riga sola, con i PEZZI sommati prima di arrotondare alle dosi
+    // (10 + 10 brioche da 20 per dose = 1 dose, non 2) e le dosi dette esplicitamente che restano.
+    const acc = new Map<string, { name: string; explicit: number; pieces: number; perBatch: number | null; lines: string[] }>();
     for (const item of items) {
-      const prev = wanted.get(item.recipeId);
-      wanted.set(item.recipeId, prev
-        ? { name: item.recipeName, batchCount: prev.batchCount + item.batchCount, line: `${item.recipeName} · ${batches(prev.batchCount + item.batchCount)}` }
-        : { name: item.recipeName, batchCount: item.batchCount, line: item.line });
+      const a = acc.get(item.recipeId) ?? { name: item.recipeName, explicit: 0, pieces: 0, perBatch: item.piecesPerBatch, lines: [] };
+      if (item.requestedPieces !== null && item.piecesPerBatch) a.pieces += item.requestedPieces;
+      else a.explicit += item.batchCount;
+      a.lines.push(item.line);
+      acc.set(item.recipeId, a);
+    }
+    const wanted = new Map<string, { name: string; batchCount: number; line: string }>();
+    for (const [recipeId, a] of acc) {
+      const batchCount = wholeBatches(a.explicit, a.pieces, a.perBatch);
+      const made = a.perBatch ? ` · ${formatQty(batchCount * a.perBatch)} pezzi previsti` : '';
+      const asked = a.pieces > 0 ? ` · ${formatQty(a.pieces + (a.perBatch ? a.explicit * a.perBatch : 0))} pezzi richiesti in tutto` : '';
+      wanted.set(recipeId, { name: a.name, batchCount, line: a.lines.length === 1 ? a.lines[0] : `${a.name}${asked} · ${batches(batchCount)}${a.perBatch ? ` da ${formatQty(a.perBatch)}` : ''}${made}` });
     }
     const existing = await planForDate(planDate);
     const day = formatDate(planDate, ctx.today);
@@ -140,7 +154,7 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
     return {
       lines: [
         `${resolved.mode === 'create' ? 'Piano creato' : 'Piano aggiornato'} per ${formatDate(plan.planDate, ctx.today)} (bozza):`,
-        ...plan.items.map((i) => `• ${i.recipeName} · ${batches(i.batchCount)}`),
+        ...plan.items.map((i) => `• ${i.recipeName} · ${output(i)}`),
       ],
     };
   },
@@ -179,7 +193,7 @@ export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { 
         } else if (left > 0) {
           counting.push(`Il piano di oggi prevede ancora ${batches(left)} di ${item.recipeName}: ${item.batchCount - left} ${item.batchCount - left === 1 ? 'è' : 'sono'} in più rispetto al piano.`);
         } else {
-          counting.push(`Le infornate di ${item.recipeName} previste dal piano di oggi sono già registrate: ${item.batchCount === 1 ? 'questa è' : 'queste sono'} in più.`);
+          counting.push(`Le dosi di ${item.recipeName} previste dal piano di oggi sono già registrate: ${item.batchCount === 1 ? 'questa è' : 'queste sono'} in più.`);
         }
       }
       const proposal = await production.getProducedProposal(item.recipeId);
@@ -201,7 +215,7 @@ export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { 
       lines: [
         ...shown,
         declared
-          ? 'Gli ingredienti li scalo per le infornate intere, come da ricetta (è un calcolo): la resa diversa non cambia il consumo. Se hai fatto meno infornate, correggi il numero.'
+          ? 'Gli ingredienti li scalo per le dosi intere, come da ricetta (è un calcolo): la resa diversa non cambia il consumo. Se hai fatto meno dosi, correggi il numero.'
           : 'Alla conferma scarico gli ingredienti dal magazzino e carico i pezzi a banco.',
         ...counting,
       ],
@@ -245,7 +259,7 @@ export const planComplete: WriteAction<{ planDate: string }, { planId: string; p
     if (planDate > ctx.today) return blocked(`Il piano di ${day} è nel futuro: lo completo il giorno in cui si produce.`);
     return {
       kind: 'ready', title: `Completare il piano di ${day}`, confirmLabel: 'Completa piano',
-      lines: [...plan.items.map((i) => `• ${i.recipeName} · ${batches(i.batchCount)}`), 'Alla conferma scarico gli ingredienti delle infornate non ancora registrate e carico i prodotti finiti.'],
+      lines: [...plan.items.map((i) => `• ${i.recipeName} · ${output(i)}`), 'Alla conferma scarico gli ingredienti delle dosi non ancora registrate e carico i prodotti finiti.'],
       resolved: { planId: plan.id, planDate },
       state: { status: plan.status, updatedAt: plan.updatedAt, items: plan.items.map((i) => [i.recipeId, i.batchCount]) },
     };

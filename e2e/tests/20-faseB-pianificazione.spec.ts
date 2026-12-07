@@ -32,7 +32,7 @@ test('B7 · crea piano produzione per domani', async ({ page }) => {
     const options = await select.locator('option').allTextContents();
     const match = options.find((o) => o.includes(recipe));
     await select.selectOption({ label: match! });
-    await page.getByRole('spinbutton', { name: `infornate di ${recipe}` }).fill(String(batches));
+    await page.getByRole('spinbutton', { name: `dosi di ${recipe}` }).fill(String(batches));
   }
   await page.getByRole('button', { name: 'Crea piano' }).click();
   // V5: dopo il salvataggio si apre il piano creato (?creato=1), la bozza del

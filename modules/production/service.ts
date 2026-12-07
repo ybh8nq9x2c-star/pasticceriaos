@@ -12,6 +12,7 @@ import { createClient } from '@/lib/supabase/server';
 import { AuthError, BusinessRuleError, mapSupabaseError } from '@/lib/errors';
 import { todayISODate } from '@/lib/utils';
 import type { UnitOfMeasure } from '@/lib/database.types';
+import { unitConversionFactor } from '@/lib/units';
 import * as repo from './repository';
 import { aggregateLiveRequirements, QUANTITY_EPS, sumRequirements, type RecipeBomForReq, type LiveRequirement } from './requirements';
 import type { SimIncoming, SimWorld } from './simulation';
@@ -287,7 +288,9 @@ export async function getRecipeCoverage(raw: unknown = {}): Promise<RecipeCovera
  * legge, in una volta e con la sessione di chi chiede (RLS): le ricette chieste e quelle della bozza del
  * giorno con distinta e resa, i saldi REGISTRATI dei loro ingredienti, la merce attesa dagli ordini aperti
  * (stesse regole dell'«atteso» del magazzino, `expectedStock`: un invio non attestato non è in arrivo), il
- * consumo degli altri piani aperti da oggi in poi (solo le dosi non ancora postate) e la bozza del giorno.
+ * consumo degli altri piani aperti da oggi in poi (solo le dosi non ancora postate), diviso fra i giorni PRIMA
+ * di quello simulato (usano il saldo per primi) e quelli DOPO, i lotti che scadono prima del giorno simulato e la
+ * bozza del giorno. Il piano del giorno simulato (uno solo per giorno, UNIQUE) non entra mai negli «altri».
  * L'impronta cambia se cambia uno di questi dati: chi salva rilegge e confronta prima di scrivere.
  */
 export async function loadSimulationWorld(raw: unknown): Promise<{ world: SimWorld; fingerprint: string }> {
@@ -302,7 +305,9 @@ export async function loadSimulationWorld(raw: unknown): Promise<{ world: SimWor
   const units = new Map<string, UnitOfMeasure>();
   for (const r of dayRecipes) for (const i of r.ingredients) if (i.product) units.set(i.product.id, i.product.unit);
 
-  const [stock, openLines] = await Promise.all([repo.getRegisteredStock(orgId, [...units.keys()]), listOpenOrderLines()]);
+  const [stock, openLines, lots] = await Promise.all([
+    repo.getRegisteredStock(orgId, [...units.keys()]), listOpenOrderLines(), repo.getExpiredLots(orgId, [...units.keys()], planDate),
+  ]);
   const incoming: SimIncoming[] = [];
   const unconfirmedIncoming: SimWorld['unconfirmedIncoming'] = [];
   for (const line of openLines) {
@@ -319,21 +324,31 @@ export async function loadSimulationWorld(raw: unknown): Promise<{ world: SimWor
   const committed: SimWorld['committed'] = {};
   for (const other of others) {
     const batches = new Map(other.items.map((i) => [i.recipeId, i.remainingBatches]));
+    const side = other.planDate < planDate ? 'before' : 'after';
     for (const sum of sumRequirements(recipes.filter((r) => batches.has(r.id)), batches)) {
       if (!units.has(sum.ingredientProductId) || sum.required <= QUANTITY_EPS) continue;
-      const c = (committed[sum.ingredientProductId] ??= { quantity: 0, dates: [] });
+      const c = (committed[sum.ingredientProductId] ??= { before: { quantity: 0, dates: [] }, after: { quantity: 0, dates: [] } })[side];
       c.quantity += sum.required;
       if (!c.dates.includes(other.planDate)) c.dates.push(other.planDate);
     }
   }
 
+  // Lotti che il giorno simulato saranno scaduti, nell'unità di magazzino (un'unità non convertibile resta fuori).
+  const expired: Record<string, number> = {};
+  for (const lot of lots) {
+    const factor = unitConversionFactor(lot.unit, units.get(lot.ingredientId)!);
+    if (factor === null || !(lot.quantity > 0)) continue;
+    expired[lot.ingredientId] = (expired[lot.ingredientId] ?? 0) + lot.quantity * factor;
+  }
+
   const world: SimWorld = {
     date: planDate,
-    recipes: dayRecipes.map((r) => ({ id: r.id, name: r.name, piecesPerBatch: r.piecesPerBatch, ingredients: r.ingredients })),
+    recipes: dayRecipes.map((r) => ({ id: r.id, name: r.name, piecesPerBatch: r.piecesPerBatch, portionsPerBatch: r.portionsPerBatch, ingredients: r.ingredients })),
     stock,
     incoming,
     unconfirmedIncoming,
     committed,
+    ...(Object.keys(expired).length > 0 ? { expired } : {}),
     plan: plan
       ? { id: plan.id, status: plan.status, updatedAt: plan.updatedAt, items: plan.items.map((i) => ({ recipeId: i.recipeId, batchCount: i.batchCount, notes: i.notes })) }
       : null,

@@ -34,6 +34,20 @@ export const MORNING: Pickup[] = [
 export interface TurnoWorld extends DomaniWorld { pickups: string[]; todayPlanId: string | null }
 
 /**
+ * Pratica del DDT dei giri precedenti tolta per intero: ricevimenti, lotti e documento (con righe e anomalie)
+ * legati all'ordine della fixture o con lo stesso numero di DDT, poi l'ordine. Il caso riparte da zero.
+ */
+function clearDdtCase(orgId: string): void {
+  const orders = `select id from purchase_orders where organization_id = '${orgId}' and notes = 'fixture turno ddt'`;
+  const docs = `select id from commercial_documents where organization_id = '${orgId}' and (purchase_order_id in (${orders}) or document_number = '${DDT_NUMBER}')`;
+  db(`delete from purchase_receipts where organization_id = '${orgId}' and (purchase_order_id in (${orders}) or source_document_id in (${docs}));
+      update ingredient_batches set purchase_order_id = null where organization_id = '${orgId}' and purchase_order_id in (${orders});
+      update commercial_documents set twin_document_id = null where organization_id = '${orgId}' and twin_document_id in (${docs});
+      delete from commercial_documents where id in (${docs});
+      delete from purchase_orders where organization_id = '${orgId}' and notes = 'fixture turno ddt'`);
+}
+
+/**
  * Il mondo del turno, riportato allo stato iniziale.
  * - `plan`: bozza di DOMANI (di norma Brioche 3 dosi); `null` = nessun piano.
  * - `todayPlan`: piano di OGGI in corso (per la sfornata), con le dosi indicate.
@@ -50,8 +64,7 @@ export function turnoWorld(options: {
   const plan = options.plan === undefined ? { brioche: 3 } : options.plan;
   const w = domaniWorld(plan ? { existingPlan: plan } : {});
   // L'ordine del DDT di un giro precedente non resta «in arrivo» negli altri compiti.
-  db(`delete from purchase_receipts where organization_id = '${w.orgId}' and purchase_order_id in (select id from purchase_orders where organization_id = '${w.orgId}' and notes = 'fixture turno ddt');
-      delete from purchase_orders where organization_id = '${w.orgId}' and notes = 'fixture turno ddt'`);
+  clearDdtCase(w.orgId);
   if (options.crostataIncomplete) db(`delete from recipe_ingredients where recipe_id = '${w.recipes.crostata}'`);
 
   // Piani di oggi della fixture: via, poi l'eventuale piano in corso (la sfornata parte da lì).
@@ -143,8 +156,7 @@ export function ddtCase(w: TurnoWorld): DdtCase {
     units[name] = one(`select unit from ingredient_products where id = '${id}'`) || 'kg';
   }
   // Pratiche precedenti della fixture: ordini, ricevimenti e documenti del DDT tolti (il caso riparte da zero).
-  db(`delete from purchase_receipts where organization_id = '${w.orgId}' and purchase_order_id in (select id from purchase_orders where organization_id = '${w.orgId}' and notes = 'fixture turno ddt');
-      delete from purchase_orders where organization_id = '${w.orgId}' and notes = 'fixture turno ddt'`);
+  clearDdtCase(w.orgId);
   const orderId = randomUUID();
   db(`insert into purchase_orders (id, organization_id, supplier_id, status, order_date, expected_date, notes, sent_at, dispatch_outcome, created_by)
       values ('${orderId}', '${w.orgId}', '${supplierId}', 'sent', ${ROME_TODAY} - 1, ${ROME_TODAY}, 'fixture turno ddt', now() - interval '1 day', 'delivered', '${w.ownerId}');

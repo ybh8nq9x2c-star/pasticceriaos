@@ -621,7 +621,7 @@ function coverageRead(clause: Clause, rec: { pairs: Paired<RecipeRef>[]; loose: 
     const batches = toBatches(item, ref);
     if ('ask' in batches || batches.batchCount > 999) {
       out.push(askFor(
-        `Per ${ref.name} dimmi quante infornate (dosi) vuoi valutare, ad esempio «mi bastano gli ingredienti per 2 infornate di ${ref.name.toLowerCase()}?».`,
+        `Per ${ref.name} dimmi quante dosi vuoi valutare, ad esempio «mi bastano gli ingredienti per 2 dosi di ${ref.name.toLowerCase()}?».`,
         { actionId: COVERAGE, payload: { items: [{ recipeId: ref.id, batches: 1 }] } },
       ));
       continue;
@@ -1319,7 +1319,7 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
       const item = recipeItems(frame)?.[pending.index ?? 0];
       if (!item) return null;
       if (/\bpezz[oi]\b|\bpz\b/u.test(text)) item.unit = 'pieces';
-      else if (/\binfornat[ae]\b/u.test(text)) item.unit = 'batches';
+      else if (/\b(?:infornat[ae]|dos[ei])\b/u.test(text)) item.unit = 'batches';
       else if (/\bporzion[ei]\b/u.test(text)) item.unit = 'portions';
       else return null;
       return rebuild(frame);

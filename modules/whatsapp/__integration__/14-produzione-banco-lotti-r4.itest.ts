@@ -44,9 +44,9 @@ describe('collaudo 11 · produzione: reinvio, ricetta cambiata, piano dopo la ra
     const farina = (await stockOf(w, w.ingredients.farina))!;
     const burro = (await stockOf(w, w.ingredients.burro))!;
     const out = await w.chat.say('Ho sfornato 92 brioche rispetto alle 100 previste');
-    expect(body(out)).toMatch(/Brioche · 5 infornate · ottenuti 92 su 100 previsti: a banco carico 92/);
+    expect(body(out)).toMatch(/Brioche · 5 dosi · ottenuti 92 su 100 previsti: a banco carico 92/);
     // Il consumo è dichiarato come calcolo di ricetta, non come misura.
-    expect(body(out)).toMatch(/Gli ingredienti li scalo per le infornate intere, come da ricetta \(è un calcolo\): la resa diversa non cambia il consumo/);
+    expect(body(out)).toMatch(/Gli ingredienti li scalo per le dosi intere, come da ricetta \(è un calcolo\): la resa diversa non cambia il consumo/);
     expect(await stockOf(w, w.ingredients.farina)).toBe(farina);
     const done = await w.chat.tap(verbId(out, 'confirm'));
     expect(body(done)).toMatch(/Produzione registrata/);
@@ -75,7 +75,7 @@ describe('collaudo 11 · produzione: reinvio, ricetta cambiata, piano dopo la ra
     const farina = (await stockOf(w, w.ingredients.farina))!;
     const usages = await usage(w, w.ingredients.farina);
     const out = await w.chat.say('Ho appena sfornato 24 cornetti vuoti');
-    expect(body(out)).toMatch(/Cornetti vuoti · 2 infornate · 24 a banco/);
+    expect(body(out)).toMatch(/Cornetti vuoti · 2 dosi · 24 a banco/);
     const confirm = verbId(out, 'confirm');
     await w.chat.tap(confirm);
     expect(body(await w.chat.tap(confirm))).toMatch(/Già fatto/);
@@ -104,7 +104,7 @@ describe('collaudo 11 · produzione: reinvio, ricetta cambiata, piano dopo la ra
     const zucchero = (await stockOf(w, w.ingredients.zucchero))!;
     const farina = (await stockOf(w, w.ingredients.farina))!;
     const out = await w.chat.say('Ho sfornato 2 infornate di crostata');
-    expect(body(out)).toMatch(/Crostata · 2 infornate/);
+    expect(body(out)).toMatch(/Crostata · 2 dosi/);
     // Dal sito cambia la dose di zucchero (0,2 → 0,5 kg) mentre la proposta è aperta.
     const stale = await w.site(() => production.getRecipeFingerprint(w.recipes.crostata));
     await w.site(() => catalog.updateRecipe(w.recipes.crostata, {

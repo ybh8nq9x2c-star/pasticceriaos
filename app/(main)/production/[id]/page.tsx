@@ -18,6 +18,7 @@ import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
 import { getPassageActor, getPlanMovements } from '@/modules/inventory/service';
 import { cancelPlanAction } from '@/modules/production/actions';
 import { getPlan, getPlanPreflight } from '@/modules/production/service';
+import { doseOutputText, pieceName } from '@/modules/production/simulation';
 import { isPendingConfirmation } from '@/modules/production/status';
 import type { PlanStatus } from '@/modules/production/types';
 import { excludedLabel, requirementRowState, sortRequirements } from '@/modules/reporting/requirement-state';
@@ -185,7 +186,7 @@ export default async function ProductionDetailPage({
 
       <section aria-labelledby="plan-content" data-testid="plan-block-ricette" className="space-y-3">
         <h2 id="plan-content" className="text-xl font-semibold text-ink">Cosa produco</h2>
-        <p className="text-xs text-ink-muted">Ricette e porzioni dal piano</p>
+        <p className="text-xs text-ink-muted">Dosi del piano e ciò che ne esce: pezzi e porzioni restano distinti</p>
         <SourceStamp section="piano" source={sectionSource([{ label: 'piano', ok: true, at: planReadAt }])} />
         {plan.items.length === 0 ? <p className="text-sm text-ink-muted">Nessuna ricetta in questo piano.</p> : (
           <ul className="divide-y divide-divider rounded-xl border border-border bg-surface-2">
@@ -195,13 +196,17 @@ export default async function ProductionDetailPage({
                   <BookOpen size={18} aria-hidden="true" className="mt-1 shrink-0 text-primary" />
                   <div className="min-w-0 break-words">
                     <p className="font-semibold text-ink">{item.recipeName}</p>
-                    <p className="text-xs text-ink-muted">{formatQuantity(item.basePortions)} porzioni per infornata</p>
+                    <p className="text-xs text-ink-muted" data-testid="plan-item-output">
+                      {doseOutputText({ recipeName: item.recipeName, batches: item.batchCount, piecesPerBatch: item.piecesPerBatch, portionsPerBatch: item.basePortions })}
+                    </p>
                     {item.notes && <p className="text-xs text-ink-muted">{item.notes}</p>}
                   </div>
                 </div>
                 <div className="flex flex-wrap items-baseline gap-x-4">
-                  <span className="break-all font-mono text-3xl font-semibold text-primary tnum">{formatQuantity(item.batchCount)}×</span>
-                  <QuantityFact quantity={item.totalPortions} unit="porzioni" size="display" align="start" />
+                  {/* Il numero grande è ciò che esce: i pezzi se la resa li dà (3 crostate), altrimenti le dosi. */}
+                  {item.piecesPerBatch !== null
+                    ? <QuantityFact quantity={item.batchCount * item.piecesPerBatch} unit={pieceName(item.recipeName, item.batchCount * item.piecesPerBatch)} size="display" align="start" />
+                    : <QuantityFact quantity={item.batchCount} unit={item.batchCount === 1 ? 'dose' : 'dosi'} size="display" align="start" />}
                 </div>
               </li>
             ))}
