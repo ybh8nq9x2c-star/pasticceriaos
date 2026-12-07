@@ -12,6 +12,7 @@
 // =============================================================================
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import Link from 'next/link';
 import { AlertTriangle, CheckCheck, Layers, PackagePlus, Save } from 'lucide-react';
 import { documentLineFacts } from '@/modules/goods-receipts/document-line';
 import { gs1DetailRows } from '@/modules/goods-receipts/gs1';
@@ -36,13 +37,17 @@ import {
 import type { CatalogProductRef } from '@/modules/goods-receipts/matching';
 import {
   ISSUE_COPY,
+  documentedQuantity,
   newLotLineIds,
   orderLineResidual,
   partitionForReview,
+  partitionPractice,
   wholeLineQuantity,
   type LineIssue,
   type LineResidual,
+  type PracticeCheck,
 } from '@/modules/goods-receipts/review';
+import { convertQty } from '@/modules/goods-receipts/units';
 import { RECEIPT_LINE_BADGE } from '@/lib/status';
 import { IDLE_STATE, UNIT_LABELS, UNIT_SHORT, cn, type ActionState } from '@/lib/utils';
 import { receiptLineFacts } from '@/lib/fact-state';
@@ -61,6 +66,7 @@ export function ReceiptLinesPanel({
   catalog,
   editable,
   orderLines = {},
+  originalHref = null,
 }: {
   receiptId: string;
   mode: ReceiptMode;
@@ -68,23 +74,40 @@ export function ReceiptLinesPanel({
   catalog: CatalogProductRef[];
   editable: boolean;
   orderLines?: ReceiptDetail['orderLines'];
+  /** 4C — la foto del DDT archiviata (pagina del documento, link firmato lato server): accanto alle differenze. */
+  originalHref?: string | null;
 }) {
+  const productUnits = useMemo(() => new Map(catalog.map((p) => [p.id, p.unit] as const)), [catalog]);
+  // 4C — pratica di un DDT letto: prima le differenze, poi le righe «come sul DDT»; il resto (righe non
+  // da DDT o già toccate) con la revisione di sempre. Stessa definizione della chat e del servizio.
+  const { practice, review } = useMemo(() => {
+    const practice = partitionPractice(lines, orderLines, productUnits);
+    return { practice, review: partitionForReview(practice ? practice.others : lines, productUnits) };
+  }, [lines, orderLines, productUnits]);
+  const newLots = useMemo(() => newLotLineIds(lines), [lines]);
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const firstDifference = useRef(practice?.differences[0]?.line.id ?? null);
+
   // V7 — «Riprendi dalla riga» (ADR 011 D4: l'ultima riga è sul server, scritta
   // da touchReceipt a ogni salvataggio): arrivando con #receipt-line-<id> la riga può
   // stare nel gruppo «Pronte» chiuso; lo si apre e la si porta in vista.
+  // 4C — `?differenze` (il collegamento della chat, che sopravvive al login): la PRIMA differenza,
+  // calcolata adesso dalla pagina, non una riga decisa quando è partito il messaggio.
   useEffect(() => {
-    const id = typeof window !== 'undefined' ? window.location.hash.slice(1) : '';
-    if (!id.startsWith('receipt-line-')) return;
+    if (typeof window === 'undefined') return;
+    const hash = window.location.hash.slice(1);
+    let id = hash.startsWith('receipt-line-') ? hash : '';
+    if (!id && new URLSearchParams(window.location.search).has('differenze') && firstDifference.current) {
+      id = `receipt-line-${firstDifference.current}`;
+      setHighlight(firstDifference.current);
+    }
+    if (!id) return;
     const el = document.getElementById(id);
     const det = el?.closest('details');
     if (det && !det.open) det.open = true;
     el?.scrollIntoView({ block: 'center' });
     el?.focus({ preventScroll: true });
   }, []);
-
-  const productUnits = useMemo(() => new Map(catalog.map((p) => [p.id, p.unit] as const)), [catalog]);
-  const review = useMemo(() => partitionForReview(lines, productUnits), [lines, productUnits]);
-  const newLots = useMemo(() => newLotLineIds(lines), [lines]);
 
   // Residuo per riga d'ordine: somma la bozza di tutte le righe di lotto.
   const residuals = useMemo(() => {
@@ -95,13 +118,16 @@ export function ReceiptLinesPanel({
     return out;
   }, [orderLines, lines]);
 
-  const renderRow = (line: ReceiptLineView, issues: LineIssue[]) => (
+  const renderRow = (line: ReceiptLineView, issues: LineIssue[], check: PracticeCheck | null = null) => (
     <LineRow
       key={line.id}
       line={line}
       issues={issues}
       isNewLot={newLots.has(line.id)}
       residual={line.orderLineItemId && !newLots.has(line.id) ? residuals.get(line.orderLineItemId) ?? null : null}
+      orderLine={line.orderLineItemId ? orderLines[line.orderLineItemId] ?? null : null}
+      check={check}
+      highlight={highlight === line.id && check?.kind === 'difference'}
       receiptId={receiptId}
       mode={mode}
       catalog={catalog}
@@ -115,9 +141,13 @@ export function ReceiptLinesPanel({
         <h2 className="text-md font-semibold text-ink">Righe</h2>
         <span className="text-xs text-ink-muted">
           {lines.length} rig{lines.length === 1 ? 'a' : 'he'}
-          {editable && lines.length > 0 && (
-            <> · {review.exceptions.length} {FACT_LABELS.to_verify.toLowerCase()} · {review.clean.length} pronte</>
+          {editable && lines.length > 0 && practice && (
+            <> · {practice.differences.length} {practice.differences.length === 1 ? 'differenza' : 'differenze'} · {practice.asDocument.length} come sul DDT</>
           )}
+          {editable && lines.length > 0 && (!practice || review.exceptions.length > 0) && (
+            <> · {review.exceptions.length} {FACT_LABELS.to_verify.toLowerCase()}</>
+          )}
+          {editable && lines.length > 0 && <> · {review.clean.length} pronte</>}
         </span>
       </header>
 
@@ -131,6 +161,31 @@ export function ReceiptLinesPanel({
         <ul className="divide-y divide-divider">{lines.map((l) => renderRow(l, []))}</ul>
       ) : (
         <>
+          {practice && practice.differences.length > 0 && (
+            <div data-testid="receipt-practice-differences">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pt-3 pb-1">
+                <p className="text-xs font-semibold text-warning-strong">Differenze dal DDT · {practice.differences.length}</p>
+                {originalHref && (
+                  <Link href={originalHref} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link" data-testid="receipt-practice-original">
+                    Foto del DDT →
+                  </Link>
+                )}
+              </div>
+              <ul className="divide-y divide-divider">
+                {practice.differences.map((d) => renderRow(d.line, [], d.check))}
+              </ul>
+            </div>
+          )}
+          {practice && practice.asDocument.length > 0 && (
+            <details open={practice.differences.length === 0} className="group border-t border-divider" data-testid="receipt-practice-as-document">
+              <summary className="flex min-h-[44px] cursor-pointer select-none items-center gap-2 px-4 py-2 text-sm font-medium text-ink">
+                <CheckCheck size={16} aria-hidden="true" className="text-info-strong" />
+                Come sul DDT · {practice.asDocument.length} rig{practice.asDocument.length === 1 ? 'a' : 'he'}: il documento riporta ciò che l&apos;ordine aspetta
+                <span className="ml-auto text-xs text-ink-muted group-open:hidden">Controlla</span>
+              </summary>
+              <ul className="divide-y divide-divider">{practice.asDocument.map((a) => renderRow(a.line, [], a.check))}</ul>
+            </details>
+          )}
           {review.exceptions.length > 0 && (
             <div>
               <p className="px-4 pt-3 pb-1 text-xs font-semibold text-warning-strong">
@@ -168,6 +223,9 @@ function LineRow({
   issues,
   isNewLot,
   residual,
+  orderLine = null,
+  check = null,
+  highlight = false,
   receiptId,
   mode,
   catalog,
@@ -177,6 +235,12 @@ function LineRow({
   issues: LineIssue[];
   isNewLot: boolean;
   residual: LineResidual | null;
+  /** 4C — la riga d'ordine che questa riga evade: «ordinato» viene da qui, non dall'atteso. */
+  orderLine?: { ordered: number; received: number; unit: UnitOfMeasure } | null;
+  /** 4C — esito della pratica del DDT (differenza o «come sul DDT»); null fuori dalla pratica. */
+  check?: PracticeCheck | null;
+  /** 4C — la prima differenza aperta dal collegamento della chat. */
+  highlight?: boolean;
   receiptId: string;
   mode: ReceiptMode;
   catalog: CatalogProductRef[];
@@ -281,6 +345,9 @@ function LineRow({
   const showProductPicker = editable && (!line.productId || changeProductOpen) && line.qtyPosted === 0;
   // 094: ciò che la riga dice del documento da cui viene (stessi fatti del riepilogo in chat).
   const doc = documentLineFacts(line);
+  // 4C: ordinato · sul DDT · arrivato, sulla stessa riga (righe nate da un DDT letto).
+  const compare = line.documentKey ? compareText(line, orderLine) : null;
+  const whys = check?.kind === 'difference' ? check.why.filter((w) => w !== (line.openReason ?? '').trim()) : [];
 
   return (
     <li
@@ -289,7 +356,9 @@ function LineRow({
       className={cn(
         'px-4 py-3 space-y-2 scroll-mt-24 focus:outline-none target:ring-2 target:ring-inset target:ring-danger focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-danger',
         line.lineStatus === 'discrepancy' && 'bg-danger-light/50',
+        highlight && 'ring-2 ring-inset ring-warning-strong bg-warning-light/40',
       )}
+      data-practice={check?.kind}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -326,6 +395,19 @@ function LineRow({
             <span className="text-ink-muted">
               {doc.open ?? 'Questa riga del documento non ha ancora un ingrediente: finché non la colleghi non entra a magazzino.'}
             </span>
+          </span>
+        </p>
+      )}
+
+      {compare && (
+        <p className="text-xs text-ink" data-testid="receipt-line-compare">{compare}</p>
+      )}
+      {editable && whys.length > 0 && (
+        <p className="flex items-start gap-1.5 text-xs" data-testid="receipt-line-difference">
+          <AlertTriangle size={14} aria-hidden="true" className="shrink-0 mt-px text-warning-strong" />
+          <span>
+            <strong className="text-warning-strong">Differenza.</strong>{' '}
+            <span className="text-ink-muted">{whys.join('; ')}. Scrivi quanto è arrivato davvero (0 se non è arrivato).</span>
           </span>
         </p>
       )}
@@ -391,7 +473,7 @@ function LineRow({
       </div>
 
       {/* V2 (UX-04): residuo della riga d'ordine, su tutti i suoi lotti. */}
-      {residual && (
+      {residual && !compare && (
         <p className="text-xs text-ink-muted">
           Ordinato <span className="font-mono tnum text-ink">{formatQuantityFull(residual.ordered)} {UNIT_SHORT[residual.unit]}</span>
           {' · '}già arrivato <span className="font-mono tnum text-ink">{formatQuantityFull(residual.alreadyArrived)}</span>
@@ -775,4 +857,20 @@ function AddLineForm({
       )}
     </div>
   );
+}
+
+// 4C — «Ordinato 2 kg · sul DDT 2,5 kg · arrivato: da verificare», nell'unità della riga.
+function compareText(line: ReceiptLineView, orderLine: { ordered: number; received: number; unit: UnitOfMeasure } | null): string {
+  const unit = UNIT_SHORT[line.unit];
+  const q = (n: number) => `${formatQuantityFull(n)} ${unit}`;
+  const ordered = orderLine ? convertQty(orderLine.ordered, orderLine.unit, line.unit) : null;
+  const documented = documentedQuantity(line);
+  const onDdt = line.qtyDocumented === null
+    ? 'sul DDT non si legge'
+    : documented !== null ? `sul DDT ${q(documented)}` : `sul DDT ${formatQuantityFull(line.qtyDocumented)} ${line.documentUnit ?? ''}`.trim();
+  const draft = Math.max(0, line.qtyReceived - line.qtyPosted);
+  const arrived = line.qtyPosted > 0
+    ? `arrivato ${q(line.qtyPosted)} a magazzino${draft > 0 ? ` + ${q(draft)} in bozza` : ''}`
+    : line.receivedBasis !== null || line.qtyReceived > 0 ? `arrivato ${q(line.qtyReceived)} in bozza` : 'arrivato: da verificare';
+  return [orderLine ? (ordered !== null ? `Ordinato ${q(ordered)}` : `Ordinato ${formatQuantityFull(orderLine.ordered)} ${UNIT_SHORT[orderLine.unit]}`) : 'Fuori ordine', onDdt, arrived].join(' · ');
 }

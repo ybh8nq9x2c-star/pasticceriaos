@@ -194,6 +194,27 @@ export async function fillAllExpectedAction(
   }
 }
 
+/** 4C — «Le altre righe arrivate come sul DDT»: riempie la bozza dal documento, NON contabilizza. */
+export async function fillAsDocumentedAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const mode = (formField(formData, 'mode') === 'supplier' ? 'supplier' : 'bakery') as ReceiptMode;
+  const receiptId = formField(formData, 'receiptId') ?? '';
+  try {
+    const n = await service.fillAsDocumented(receiptId);
+    revalidateReceipt(mode, receiptId);
+    return {
+      status: 'success',
+      message: n === 0
+        ? 'Nessuna riga da segnare come sul DDT: restano le differenze da controllare.'
+        : `${n} rig${n === 1 ? 'a' : 'he'} in bozza come sul DDT. Il magazzino cambia solo con «Conferma e aggiorna magazzino».`,
+    };
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+}
+
 export async function registerScanAction(
   _prev: ActionState,
   formData: FormData,

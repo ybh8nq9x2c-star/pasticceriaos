@@ -9,6 +9,8 @@
 //     riepilogo dell'effetto: cosa entra, cosa resta da ricevere, cosa blocca.
 //     Niente dialog in più: il riepilogo è sempre visibile prima del tap.
 //   • «Segna tutto arrivato» riempie solo la bozza: non contabilizza.
+//   • 4C — su un ricevimento nato da un DDT letto il suo posto lo prende «Le altre righe arrivate
+//     come sul DDT» (review.partitionPractice, ricalcolata dal servizio): le differenze no.
 // Sticky in basso su mobile per chiudere il giro col telefono in mano.
 // =============================================================================
 
@@ -21,6 +23,7 @@ import {
   cancelReceiptAction,
   completeReceiptAction,
   fillAllExpectedAction,
+  fillAsDocumentedAction,
 } from '@/modules/goods-receipts/actions';
 import {
   computeReceiptStatus,
@@ -28,7 +31,7 @@ import {
   type ReceiptMode,
 } from '@/modules/goods-receipts/types';
 import type { CatalogProductRef } from '@/modules/goods-receipts/matching';
-import { ISSUE_COPY, partitionForReview } from '@/modules/goods-receipts/review';
+import { ISSUE_COPY, partitionForReview, partitionPractice } from '@/modules/goods-receipts/review';
 import { IDLE_STATE, cn, type ActionState } from '@/lib/utils';
 import { useReceiptDraft } from './ReceiptDraftContext';
 
@@ -70,7 +73,15 @@ export function CompleteReceiptBar({
   const fillable = receipt.lines.filter(
     (l) => l.productId && l.qtyExpected !== null && l.qtyReceived < (l.qtyExpected ?? 0),
   );
-  const canFillAll = editable && fillable.length > 0;
+  // 4C — pratica di un DDT letto: niente «Segna tutto arrivato» (l'atteso è l'ordine, non il documento).
+  const practice = useMemo(
+    () => partitionPractice(receipt.lines, receipt.orderLines, productUnits),
+    [receipt.lines, receipt.orderLines, productUnits],
+  );
+  const canFillAll = editable && !practice && fillable.length > 0;
+  const asDocument = practice?.asDocument.length ?? 0;
+  const canFillDoc = editable && asDocument > 0;
+  const fillDocLabel = `${practice && practice.differences.length > 0 ? (asDocument === 1 ? 'L\'altra riga arrivata' : `Le altre ${asDocument} righe arrivate`) : (asDocument === 1 ? 'La riga arrivata' : `Le ${asDocument} righe arrivate`)} come sul DDT`;
 
   // U1.4: P0212 indica la riga da correggere (fieldErrors.line = nome dal DDT).
   const errorLineName = state.status === 'error' ? state.fieldErrors?.line?.[0] : undefined;
@@ -122,6 +133,19 @@ export function CompleteReceiptBar({
   function fillAll() {
     startTransition(async () => {
       const res = await fillAllExpectedAction(IDLE_STATE, form());
+      setState(res);
+      if (res.status === 'success') router.refresh();
+    });
+  }
+
+  function fillDoc() {
+    startTransition(async () => {
+      // Prima le righe con modifiche in sospeso: il servizio ricalcola i gruppi sulla versione salvata.
+      if (draft.dirtyCount > 0 && !(await draft.flushAll())) {
+        setState({ status: 'error', error: 'Una riga non è stata salvata: correggila (vedi l’avviso sulla riga) e riprova.' });
+        return;
+      }
+      const res = await fillAsDocumentedAction(IDLE_STATE, form());
       setState(res);
       if (res.status === 'success') router.refresh();
     });
@@ -220,7 +244,13 @@ export function CompleteReceiptBar({
               <XCircle size={16} aria-hidden="true" /> Annulla
             </Button>
           )}
-          {!hasWork && canFillAll ? (
+          {canFillDoc && (
+            <Button variant="secondary" loading={pending} onClick={fillDoc} className={cn(WRAP, 'grow basis-40')} data-testid="receipt-fill-as-document">
+              <ListChecks size={16} aria-hidden="true" />
+              {fillDocLabel}
+            </Button>
+          )}
+          {!hasWork && canFillDoc ? null : !hasWork && canFillAll ? (
             <Button variant="secondary" loading={pending} onClick={fillAll} className={cn(WRAP, 'grow basis-40')}>
               <ListChecks size={16} aria-hidden="true" />
               Segna tutto arrivato
@@ -232,6 +262,12 @@ export function CompleteReceiptBar({
             </Button>
           )}
         </div>
+        {canFillDoc && (
+          <p className="mt-1.5 text-xs text-ink-muted">
+            Solo le righe in cui il DDT riporta ciò che l&apos;ordine aspetta: vanno in bozza «come da DDT», le controlli e poi confermi.
+            {practice && practice.differences.length > 0 && ' Le differenze restano da scrivere una per una.'}
+          </p>
+        )}
         {!hasWork && canFillAll && (
           <p className="mt-1.5 text-xs text-ink-muted">
             Tutto arrivato? Mette in bozza le quantità attese: le controlli e poi confermi. Quantità diverse? Usa «Tutta la riga» o scrivi il contato.
@@ -242,7 +278,7 @@ export function CompleteReceiptBar({
             Segna in bozza anche le altre righe come attese →
           </button>
         )}
-        {!hasWork && !canFillAll && (
+        {!hasWork && !canFillAll && !canFillDoc && (
           <p className="mt-1.5 text-xs text-ink-muted">
             {unmatched.length > 0
               ? `${unmatched.length} rig${unmatched.length === 1 ? 'a' : 'he'} da associare a un prodotto prima di completare.`

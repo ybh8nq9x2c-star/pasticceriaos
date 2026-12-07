@@ -160,7 +160,39 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
     0 chiamate AI. Percorsi «domani» rieseguiti in modalità dopo: tutti con il piano giusto, un tocco in meno in
     T1, T4, T5 e V9 (`reports/domani/after-telefono.json`, schermate aggiornate).
 
+- Punto 4C — ricevimento per differenze da una foto di DDT arrivata in Telegram:
+  - la foto in chat (ordine, righe lette e data) apre nell'app la STESSA pratica: un ricevimento dell'ordine con
+    la foto allegata, ogni riga con ciò che riporta il DDT e nessuna quantità arrivata; la lettura già eseguita
+    si riusa (nessuna nuova chiamata), il link della chat porta a `/receipts/<id>?differenze=1`;
+  - la pagina apre la prima differenza (evidenziata, a fuoco e in vista: il campo scanner non ruba più il fuoco)
+    con «Ordinato 2 kg · sul DDT 2,5 kg · arrivato: da verificare»; le differenze si scrivono una per una, le
+    altre 12 righe vanno in bozza con un tocco «Le altre 12 righe arrivate come sul DDT» (solo dove il DDT riporta
+    ciò che l'ordine aspetta) e si controllano prima di confermare; sulla pratica non c'è «Segna tutto arrivato»;
+  - la foto da sola non attesta la consegna: prima della conferma 0 movimenti; «Foto del DDT →» apre l'originale
+    del documento archiviato (URL firmato lato server, cartella dell'organizzazione; un'altra pasticceria no);
+  - un solo ricevimento: doppio tocco «Già fatto»; foto rimandata → «c'è già un ricevimento aperto»; dopo la
+    conferma → «già registrato a magazzino»; un'interruzione fra scrittura e ricevuta si riprende da sola
+    (azione idempotente: stessa chiave, foto non riallegata): 1 ricevimento, 1 documento, 0 movimenti; alla
+    conferma 14 movimenti, una seconda conferma è rifiutata;
+  - limiti: la prima differenza è la prima nell'ordine del ricevimento (alfabetico), non in quello del DDT;
+    servono ordine e data; un dubbio di lettura non attribuibile a una riga toglie il tocco «come sul DDT»;
+    0,5 kg oltre l'ordine sono rifiutati alla conferma (P0046: decide la persona, correggere o ricevere senza
+    ordine) mentre il riquadro sopra il pulsante dice ancora «tutto come atteso» (preesistente: non conosce il
+    residuo); i percorsi a un tocco «tutto arrivato» (chat `receipts.receive_all`, `receiveOrderInFull`)
+    caricano ancora il residuo dell'ordine anche su una pratica;
+  - prove: `26-ddt-per-differenze.itest.ts` 14 (14 righe di cui 2 dubbie, originale protetto, doppio tocco, foto
+    rimandata, modifica dall'app fra riepilogo e tocco, due interruzioni riprese), `practice.test.ts` 6,
+    `reading.test.ts`; canale 26 file / 549 prima dei due casi di interruzione; whatsapp 642 unitari; typecheck
+    pulito; e2e completa (`local.sh all`) 191 superati, 0 falliti, 13 saltati (97–99 sullo stack parallelo, 89,
+    A8, E35); T9 di 86 e ADR 018 F0 verdi;
+  - misure «dopo»: P4c giusto (10 tocchi, 3 digitati, 0 campi riscritti, 0 chiarimenti, 1 cambio di
+    canale voluto, 1 lettura già acquisita, 4,0 s; 0 movimenti prima della conferma, 14 dopo) contro «prima»
+    (nessuna pratica nell'app); P4c-oltre-ordine «decisione umana» (2,5 kg di mandorle: carico rifiutato,
+    1 ricevimento, 0 movimenti). Schermate `after-P4c-*.png` (prima differenza, foto del DDT, prima della
+    conferma, ricevuta del passaggio, rifiuto).
+
 ## Prossimo passo
-- Punto 4C: DDT da Telegram riaperto nell'app dalla stessa pratica (prima differenza aperta; ordinato, sul DDT
-  e arrivato; le altre righe con un tocco «come sul DDT»; un solo ricevimento e movimenti tracciati anche dopo
-  un ritentativo). Poi punto 5 (forno per le 7:30), prova del turno intero, rapporto.
+- Punto 5 (forno per le 7:30): migrazione 099 solo sullo stack locale (forno, profilo per ricetta, occupazioni),
+  calcolo puro a ritroso con `now` iniettato e fuso Europe/Rome, risposta in chat con ingredienti e orario su
+  due righe, domanda per il tempo mancante (solo per la simulazione, salvataggio a parte). Poi prova del turno
+  intero e rapporto.

@@ -62,7 +62,7 @@ Annullamento consentito solo se nessuna riga ha `qty_posted > 0` (altrimenti ser
 | `pdf-text.ts` | `extractPdfText(file: File)` via `pdf-parse`. **`server-only`**. ⚠️ vedi sotto. |
 | `actions.ts` | `'use server'`, thin; `revalidateReceipt` rinfresca anche `/inventory*`. |
 | `scan-target.ts` | V2: dove va una scansione (stessa riga / riga attesa prende il lotto / nuovo lotto sulla stessa riga d'ordine) + ridistribuzione dell'atteso tra lotti (solo lettura per riga: lo stato lo calcola la RPC per riga d'ordine, [ADR 006](../../docs/adr/006-receipt-lot-lines-per-order-line.md)). Puro, testato. |
-| `review.ts` | V2: eccezioni prima del carico (`partitionForReview`), residuo per riga d'ordine, «Tutta la riga». Puro, testato; stessa semantica per UI e service. |
+| `review.ts` | V2: eccezioni prima del carico (`partitionForReview`), residuo per riga d'ordine, «Tutta la riga». 4C: pratica di un DDT letto (`practiceCheck`, `partitionPractice`: differenze / come sul DDT / altre). Puro, testato; stessa semantica per chat, UI e service. |
 | `ddt-merge.ts` | V2: PDF caricato su una sessione d'ordine → righe attese, senza righe parallele. Puro, testato. |
 | `item-links.ts` | 094: a quale ingrediente corrisponde una riga del documento. Un collegamento è una **scelta**: verificato per fornitore → codice articolo → nome identico e unico; ciò che somiglia è solo un candidato. Puro, testato. |
 | `document-receiving.ts` | 094: stato da leggere prima del riepilogo (`loadReceivingState`), comando validato (`deliveryNoteCommandSchema`), `receiveDeliveryNote` → RPC `receive_delivery_note`, esito **riletto**; `attachDocumentToReceipt`, `setItemLink`. |
@@ -186,3 +186,43 @@ solo da `complete_purchase_receipt`, chiamata dentro la RPC.
 - Collaudi: `supabase/tests/ddt_catalog_receiving.test.sql`,
   `modules/whatsapp/__integration__/17-ddt-catalogo-ricevimento.itest.ts`, e2e `86-telegram` T9
   (chat → conferma → pagina del ricevimento).
+
+## Ricevimento per differenze da un DDT letto (4C)
+
+Una foto di DDT (Telegram o WhatsApp) con un ordine che lo aspetta e «apri ricevimento» apre la **pratica**
+sul ricevimento dell'ordine; la si riesamina nell'app dalla stessa pagina, con la lettura già fatta. Non è un
+nuovo write-path: le righe le scrive `receive_delivery_note` (094) con **tutte le quantità null**, lo stock si
+muove solo da «Conferma e aggiorna magazzino».
+
+- **Chi la apre**: `receipts.open_from_document` in chat (`modules/whatsapp/handlers/receipts.ts`,
+  `planPractice` in `handlers/receiving.ts`) quando ci sono ordine, righe lette e data; altrimenti il percorso
+  di prima (ricevimento dell'ordine + foto, nessuna riga del DDT). Ogni riga porta ciò che riporta il DDT
+  (`qty_documented`, `document_unit`, `document_key`), il prodotto (scelta verificata, nome identico o quello
+  già sulla riga: un ritentativo non sovrascrive un collegamento rifatto nell'app) e, se serve, `open_reason`.
+  La foto si allega a parte (fuori dalla transazione, come il resto della 094).
+- **Una definizione sola dei gruppi**: `review.partitionPractice(lines, orderLines, productUnits)` → `null` se
+  nessuna riga ha `document_key`; altrimenti `differences` (riga aperta, quantità illeggibile o in un'unità che
+  non si converte, fuori ordine, diversa dal residuo, riga incerta della lettura), `asDocument` (il DDT riporta
+  esattamente ciò che l'ordine aspetta ancora) e `others` (righe già toccate: in bozza, «stated», caricate).
+  La usano il riepilogo in chat, `ReceiptLinesPanel`, `CompleteReceiptBar` e il service.
+- **Pagina** (`/receipts/<id>?differenze=1`, il link della chat): gruppo «Differenze dal DDT» in cima, la prima
+  differenza aperta, evidenziata e a fuoco; per ogni riga «Ordinato · sul DDT · arrivato»
+  (`receipt-line-compare`) e il motivo (`receipt-line-difference`). «Come sul DDT · n righe» a parte.
+  La prima differenza è la prima **nell'ordine del ricevimento** (quello dell'ordine, per nome
+  d'ingrediente: le righe del DDT adottano le righe d'ordine e ne tengono il posto), non la prima stampata.
+- **«Le altre N righe arrivate come sul DDT»** (`fillAsDocumented`): ricalcola i gruppi sul server e mette in
+  bozza (`received_basis = 'as_document'`) solo `asDocument`. Le differenze si scrivono una per una
+  (`updateLine` / «Tutta la riga» → `stated`, motivo tolto). Sulle pratiche `fillAllExpected` («Segna tutto
+  arrivato») è **rifiutato** e la barra non lo mostra: l'atteso è l'ordine, non il documento.
+- **La foto non attesta la consegna**: aprire la pratica non scrive nessuna quantità arrivata. Doppio tocco,
+  foto rimandata (stessi byte: nessuna nuova lettura) o una modifica nell'app fra riepilogo e tocco non aprono
+  un secondo ricevimento e non scrivono righe; «merce arrivata» in chat non carica bozze scritte nell'app.
+- **Limiti**: senza ordine o senza data letta resta il percorso di prima. Un dubbio di associazione della
+  lettura si colloca solo dalla prima cella stampata («riga 11»), da una citazione o dal nome intero; se non si
+  colloca, ogni riga resta da guardare (nessun tocco unico). La merce oltre l'ordine (2,5 kg su 2) non entra
+  sull'ordine (P0046): si registra dal sito senza ordine. «È arrivato tutto l'ordine» (chat) e «Ricevuto»
+  dalla lista ordini restano dichiarazioni della persona: caricano il residuo dell'ordine anche su una pratica
+  aperta.
+- Collaudi: `__tests__/practice.test.ts`, `modules/whatsapp/__integration__/26-ddt-per-differenze.itest.ts`,
+  misura `e2e/measure/turno-paths.spec.ts` (P4c).
+

@@ -653,6 +653,127 @@ test.describe('dopo · punto 4', () => {
       `etichetta «${label}»; effetto detto: ${effect ? 'sì' : 'no'}; ordini ${orders() - ordersBefore}; piano di domani: ${plansText(w)}`);
   });
 
+  test('P4c foto di un DDT di 14 righe in Telegram, poi l\'app: la stessa pratica, la prima differenza aperta', async ({ page, request }, info) => {
+    const w = turnoWorld({ plan: null });
+    const c = ddtCase(w);
+    await ownerPage(page);
+    const p = new Path('P4c-ddt-differenze', sim, info.project.name);
+    let reply = await p.photo(request, c.reading);
+    p.notes.push(`Prima risposta: ${textOf(reply).replace(/\n/g, ' · ').slice(0, 400)}`);
+    // «Apri ricevimento» si scrive (i tre pulsanti del menu sono Merce arrivata, Archivia DDT, Confronta ordine).
+    reply = await p.say(request, 'apri ricevimento', { typed: 1, retyped: 0 });
+    const summary = textOf(reply);
+    p.notes.push(`Riepilogo: ${summary.replace(/\n/g, ' · ').slice(0, 700)}`);
+    const counted = /DDT di 14 righe: 12 come l'ordine, 2 da guardare\./u.test(summary);
+    reply = await p.press(request, confirmOf(reply));
+    const opened = textOf(reply);
+    p.notes.push(`Ricevuta: ${opened.replace(/\n/g, ' · ').slice(0, 700)}`);
+    const link = opened.match(/https?:\/\/\S+\/receipts\/[0-9a-f-]{36}\?differenze=1/u)?.[0];
+    expect(link, opened).toBeTruthy();
+    const opening = ddtFacts(w, c.orderId);
+    const noStock = opening.receipts === 1 && opening.movements === 0 && opening.received === 0;
+    // Nell'app, dal link della chat: la stessa pratica, con la lettura già fatta; la prima differenza aperta.
+    p.switches++;
+    p.taps++;
+    const target = new URL(link!);
+    await page.goto(target.pathname + target.search);
+    const differences = page.getByTestId('receipt-practice-differences');
+    const rows = differences.locator('li[data-practice="difference"]');
+    await expect(rows).toHaveCount(2);
+    const first = rows.first();
+    await expect(first).toHaveClass(/ring-warning-strong/u);
+    await expect(first).toBeInViewport();
+    await expect(first.getByTestId('receipt-line-compare')).toHaveText('Ordinato 2 kg · sul DDT 2,5 kg · arrivato: da verificare');
+    await expect(rows.nth(1).getByTestId('receipt-line-compare')).toHaveText('Ordinato 4 kg · sul DDT non si legge · arrivato: da verificare');
+    await expect(page.getByTestId('receipt-practice-as-document')).toContainText('Come sul DDT · 12 righe');
+    await expect(page.getByTestId('receipt-fill-as-document')).toHaveText('Le altre 12 righe arrivate come sul DDT');
+    await p.shot(page, 'prima-differenza');
+    p.notes.push(`Prima differenza nell'app: ${(await first.innerText()).replace(/\s+/g, ' ').slice(0, 300)}`);
+    // La foto originale per controllare la riga incerta: dalla pratica, con il link firmato della pagina del documento.
+    const original = differences.getByTestId('receipt-practice-original');
+    await expect(original).toHaveAttribute('href', /^\/documents\/[0-9a-f-]{36}$/u);
+    await p.tap(original);
+    await expect(page.getByRole('img', { name: 'Documento allegato' })).toBeVisible();
+    await p.shot(page, 'foto-ddt');
+    p.taps++;
+    await page.goBack();
+    await expect(rows).toHaveCount(2);
+    // Le differenze una per una: le mandorle sono 2 kg (la riga 11 del DDT era incerta), la panna 4 kg.
+    for (const [name, quantity] of [['Mandorle pelate', '2'], ['Panna fresca', '4']] as const) {
+      const row = rows.filter({ hasText: name });
+      const field = row.getByLabel(/^Ricevuto/u);
+      await p.tap(field);
+      await p.fill(field, quantity);
+      await p.tap(row.getByRole('button', { name: 'Salva' }));
+      await expect(rows.filter({ hasText: name })).toHaveCount(0);
+    }
+    const fill = page.getByTestId('receipt-fill-as-document');
+    await expect(fill).toHaveText('Le 12 righe arrivate come sul DDT');
+    await p.tap(fill);
+    await expect(page.getByRole('status').first()).toContainText('12 righe in bozza come sul DDT');
+    const confirm = page.getByRole('button', { name: 'Conferma e aggiorna magazzino' });
+    await expect(confirm).toBeEnabled();
+    await p.shot(page, 'prima-della-conferma');
+    await p.tap(confirm);
+    // Dopo la conferma la pagina si ridisegna con la ricevuta del passaggio (il messaggio di esito può non
+    // vedersi più): è lo stato stabile da fotografare, con ciò che è entrato a magazzino.
+    const passage = page.getByTestId('passage-receipt');
+    await expect(passage).toContainText('Ricevimento registrato');
+    await expect(passage).toContainText('14 righe');
+    await page.waitForLoadState('networkidle');
+    await passage.scrollIntoViewIfNeeded();
+    await expect(passage).toBeInViewport();
+    await p.shot(page, 'confermato');
+    const facts = ddtFacts(w, c.orderId);
+    p.notes.push(`Ricevimenti ${facts.receipts}, movimenti ${facts.movements}, ricevuto ${facts.received}`);
+    p.notes.push('I 0,5 kg di mandorle che il DDT riporta oltre l\'ordine non entrano sull\'ordine (P0046): se arrivati davvero, si registrano dal sito senza ordine.');
+    if (Math.abs(facts.received - 77.1) > 1e-6) p.quantityErrors.push(`ricevuto sull'ordine ${facts.received} invece di 77,1`);
+    const ok = counted && noStock && facts.receipts === 1 && facts.movements === 14 && p.quantityErrors.length === 0;
+    p.finish(ok ? 'giusto' : (p.quantityErrors.length ? 'errore' : 'non completato'),
+      `ricevimenti dell'ordine: ${facts.receipts}, movimenti ${facts.movements} (0 prima della conferma: ${noStock ? 'sì' : 'no'}); riepilogo 12 + 2: ${counted ? 'sì' : 'no'}`);
+  });
+
+  test('P4c-oltre l\'ordine: 2,5 kg di mandorle come sul DDT, il carico è rifiutato e decide la persona', async ({ page, request }, info) => {
+    const w = turnoWorld({ plan: null });
+    const c = ddtCase(w);
+    await ownerPage(page);
+    const p = new Path('P4c-ddt-oltre-ordine', sim, info.project.name);
+    // Variante con la didascalia: «apri il ricevimento» scritto sotto la foto.
+    p.typed++;
+    let reply = await p.photo(request, c.reading, 'apri il ricevimento');
+    reply = await p.press(request, confirmOf(reply));
+    const link = textOf(reply).match(/https?:\/\/\S+\/receipts\/[0-9a-f-]{36}\?differenze=1/u)?.[0];
+    expect(link, textOf(reply)).toBeTruthy();
+    p.switches++;
+    p.taps++;
+    const target = new URL(link!);
+    await page.goto(target.pathname + target.search);
+    const rows = page.getByTestId('receipt-practice-differences').locator('li[data-practice="difference"]');
+    await expect(rows).toHaveCount(2);
+    for (const [name, quantity] of [['Mandorle pelate', '2,5'], ['Panna fresca', '4']] as const) {
+      const row = rows.filter({ hasText: name });
+      const field = row.getByLabel(/^Ricevuto/u);
+      await p.tap(field);
+      await p.fill(field, quantity);
+      await p.tap(row.getByRole('button', { name: 'Salva' }));
+      await expect(rows.filter({ hasText: name })).toHaveCount(0);
+    }
+    await p.tap(page.getByTestId('receipt-fill-as-document'));
+    await expect(page.getByRole('status').first()).toContainText('12 righe in bozza come sul DDT');
+    await p.tap(page.getByRole('button', { name: 'Conferma e aggiorna magazzino' }));
+    const refusal = page.getByRole('alert').filter({ hasText: /Mandorle pelate/u });
+    await expect(refusal).toBeVisible();
+    await p.shot(page, 'rifiuto');
+    const said = (await refusal.innerText()).replace(/\s+/g, ' ');
+    p.notes.push(`Rifiuto: ${said.slice(0, 300)}`);
+    const facts = ddtFacts(w, c.orderId);
+    p.notes.push(`Ricevimenti ${facts.receipts}, movimenti ${facts.movements}, ricevuto ${facts.received}`);
+    p.notes.push('Decisione della persona: scrivere 2 kg sull\'ordine e registrare i 0,5 kg in più senza ordine, oppure chiamare il fornitore.');
+    if (facts.movements !== 0) p.quantityErrors.push(`${facts.movements} movimenti dopo un rifiuto`);
+    p.finish(facts.receipts === 1 && facts.movements === 0 ? 'decisione umana' : 'errore',
+      `carico rifiutato (oltre l'ordine), ricevimenti ${facts.receipts}, movimenti ${facts.movements}`);
+  });
+
   test('P4d «Ne sono uscite 54 invece di 60»: le brioche del piano di oggi, previsti e ottenuti prima del tocco', async ({ request }, info) => {
     const w = turnoWorld({ plan: null, todayPlan: { brioche: 3 } });
     const before = counterPieces(w, w.recipes.brioche);

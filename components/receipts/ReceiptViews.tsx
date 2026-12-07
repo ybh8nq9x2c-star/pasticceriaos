@@ -498,6 +498,7 @@ export async function ReceiptDetailView({
           catalog={catalog}
           editable={editable}
           orderLines={receipt.orderLines}
+          originalHref={mode === 'bakery' && doc && archived ? `/documents/${doc.id}` : null}
         />
 
         <CompleteReceiptBar receipt={receipt} mode={mode} catalog={catalog} />

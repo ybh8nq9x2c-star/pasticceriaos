@@ -216,3 +216,112 @@ export function wholeLineQuantity(line: Pick<ReviewLineInput, 'qtyExpected' | 'q
   if (line.qtyExpected === null) return null;
   return Math.max(line.qtyExpected, line.qtyPosted);
 }
+
+// =============================================================================
+// 4C — Pratica di un DDT letto (ricevimento per differenze). UNA definizione,
+// usata da chat (conteggio e collegamento), pagina (gruppi e prima differenza)
+// e servizio («Le altre righe arrivate come sul DDT», ricalcolato sul server):
+//   • differenza: la riga del DDT non è sicura (motivo aperto), non ha un
+//     ingrediente, la quantità non si legge o non si converte, non è nell'ordine,
+//     oppure ciò che riporta il DDT non è ciò che l'ordine aspetta ancora;
+//   • come sul DDT: il DDT riporta esattamente ciò che l'ordine aspetta ancora;
+//   • le altre (non da DDT, o già toccate da chi riceve): revisione normale.
+// Ciò che il documento riporta non è merce arrivata: nessuna riga diventa
+// «arrivata» da sola, lo dichiara chi riceve (anche con un tocco per tutte).
+// =============================================================================
+
+export interface PracticeLineInput extends ReviewLineInput {
+  qtyDocumented: number | null;
+  /** Unità com'è scritta sul DDT (null = quella della riga). */
+  documentUnit: string | null;
+  documentKey: string | null;
+  openReason: string | null;
+  receivedBasis: 'as_document' | 'stated' | null;
+}
+
+const STOCK_UNITS: ReadonlySet<string> = new Set(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);
+const amount = (n: number) => new Intl.NumberFormat('it-IT', { maximumFractionDigits: 4 }).format(n);
+
+/** Ciò che riporta il DDT, nell'unità della riga; null se non c'è o se l'unità del DDT non si converte. */
+export function documentedQuantity(line: Pick<PracticeLineInput, 'qtyDocumented' | 'documentUnit' | 'unit'>): number | null {
+  if (line.qtyDocumented === null) return null;
+  const from = (line.documentUnit ?? line.unit).trim().toLowerCase();
+  if (!STOCK_UNITS.has(from)) return null;
+  return convertQty(line.qtyDocumented, from as UnitOfMeasure, line.unit);
+}
+
+export type PracticeCheck =
+  | { kind: 'difference'; why: string[]; documented: number | null; ordered: number | null; left: number | null; unit: UnitOfMeasure }
+  | { kind: 'as_document'; quantity: number; ordered: number; left: number; unit: UnitOfMeasure };
+
+/**
+ * Una riga della pratica: differenza o «come sul DDT». null = la riga non viene da un DDT,
+ * oppure chi riceve l'ha già toccata (quantità scritta, «come sul DDT», carico): revisione normale.
+ * `siblings`: le altre righe della stessa riga d'ordine (lotti), per il residuo.
+ */
+export function practiceCheck(
+  line: PracticeLineInput,
+  order: OrderLineFacts | null,
+  productUnit: UnitOfMeasure | null,
+  siblings: ReadonlyArray<Pick<ReviewLineInput, 'qtyReceived' | 'qtyPosted' | 'unit'>> = [],
+): PracticeCheck | null {
+  if (!line.documentKey) return null;
+  if (line.receivedBasis !== null || line.qtyReceived > EPS || line.qtyPosted > EPS) return null;
+  const why: string[] = [];
+  const reason = line.openReason?.trim() || null;
+  if (reason) why.push(reason);
+  if (!line.productId) {
+    if (!reason) why.push('da collegare a un ingrediente del catalogo');
+  } else if (productUnit && unitConversionFactor(line.unit, productUnit) === null) {
+    why.push(`la riga è in ${line.unit}, l'ingrediente in ${productUnit}: nessuna conversione`);
+  }
+  const documented = documentedQuantity(line);
+  const residual = order ? orderLineResidual(order, siblings) : null;
+  const left = residual ? convertQty(residual.stillToReceive, residual.unit, line.unit) : null;
+  const ordered = order ? convertQty(order.ordered, order.unit, line.unit) : null;
+  if (line.qtyDocumented === null) {
+    if (!reason) why.push('sul DDT la quantità non si legge');
+  } else if (documented === null) {
+    why.push(`sul DDT ${amount(line.qtyDocumented)}${line.documentUnit ? ` ${line.documentUnit}` : ''}: unità che non si converte in ${line.unit}`);
+  } else if (!order) {
+    why.push(`sul DDT ${amount(documented)} ${line.unit}, ma non è nell'ordine`);
+  } else if (left === null || ordered === null) {
+    why.push(`l'ordine è in ${order.unit}: nessuna conversione in ${line.unit}`);
+  } else if (Math.abs(documented - left) > EPS) {
+    why.push(`sul DDT ${amount(documented)} ${line.unit}, ${order.received > EPS ? 'ancora da ricevere' : 'ordinati'} ${amount(left)} ${line.unit}`);
+  }
+  if (why.length > 0 || documented === null || left === null || ordered === null) {
+    return { kind: 'difference', why, documented, ordered, left, unit: line.unit };
+  }
+  return { kind: 'as_document', quantity: documented, ordered, left, unit: line.unit };
+}
+
+export interface PracticePartition<T> {
+  differences: { line: T; check: Extract<PracticeCheck, { kind: 'difference' }> }[];
+  asDocument: { line: T; check: Extract<PracticeCheck, { kind: 'as_document' }> }[];
+  /** Righe fuori dalla pratica (non da DDT, o già toccate): vale `partitionForReview`. */
+  others: T[];
+}
+
+/** Il ricevimento porta righe di un DDT letto? (null da `partitionPractice` altrimenti). */
+export function isDocumentPractice(lines: ReadonlyArray<Pick<PracticeLineInput, 'documentKey'>>): boolean {
+  return lines.some((l) => !!l.documentKey);
+}
+
+export function partitionPractice<T extends PracticeLineInput>(
+  lines: ReadonlyArray<T>,
+  orderLines: Readonly<Record<string, OrderLineFacts>>,
+  productUnits: ReadonlyMap<string, UnitOfMeasure>,
+): PracticePartition<T> | null {
+  if (!isDocumentPractice(lines)) return null;
+  const out: PracticePartition<T> = { differences: [], asDocument: [], others: [] };
+  for (const line of lines) {
+    const order = line.orderLineItemId ? orderLines[line.orderLineItemId] ?? null : null;
+    const siblings = order ? lines.filter((x) => x.orderLineItemId === line.orderLineItemId && x.id !== line.id) : [];
+    const check = practiceCheck(line, order, line.productId ? productUnits.get(line.productId) ?? null : null, siblings);
+    if (!check) out.others.push(line);
+    else if (check.kind === 'difference') out.differences.push({ line, check });
+    else out.asDocument.push({ line, check });
+  }
+  return out;
+}

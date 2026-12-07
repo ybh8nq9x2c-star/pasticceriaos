@@ -15,6 +15,7 @@ import type { DeliveryNoteLine, DeliveryNoteOutcome } from '@/modules/goods-rece
 import { documentKeys, itemKey, newProductName, proposeLink, type LinkCandidate, type LinkProposal } from '@/modules/goods-receipts/item-links';
 import * as receipts from '@/modules/goods-receipts/service';
 import type { ReceiptDetail, ReceiptLineView } from '@/modules/goods-receipts/types';
+import { practiceCheck, type PracticeCheck } from '@/modules/goods-receipts/review';
 import { convertQty } from '@/modules/goods-receipts/units';
 import * as ordering from '@/modules/ordering/service';
 import type { PurchaseOrder } from '@/modules/ordering/types';
@@ -321,8 +322,10 @@ async function build(mode: 'receive' | 'catalog', payload: ReceivingPayload, ctx
   const docKeys = keys.map((k) => `${prefix}${k}`.slice(0, 240));
   if (receipt) {
     // Quantità scritte dal sito e non ancora confermate: non le carico io insieme a questo DDT.
+    // Una quantità DETTA nell'app (basis «stated») è del sito anche sulle righe di questo DDT (4C: la pratica
+    // si completa dall'app). Le altre righe di questo DDT si ricontrollano sotto, riga per riga.
     const mine = new Set(docKeys);
-    const pendingSite = receipt.lines.filter((l) => l.qtyReceived > l.qtyPosted + EPS && !(l.documentKey && mine.has(l.documentKey)));
+    const pendingSite = receipt.lines.filter((l) => l.qtyReceived > l.qtyPosted + EPS && !(l.documentKey && mine.has(l.documentKey) && l.receivedBasis !== 'stated'));
     if (pendingSite.length > 0) {
       return blocked(`Per ${order ? `l'ordine a ${supplier.name}` : `questo ${name}`} c'è un ricevimento aperto dal sito con quantità non ancora confermate (${pendingSite.map((l) => l.productName ?? l.rawProductName).slice(0, 3).join(', ')}). Completalo o svuotalo dal sito: non voglio caricare quantità che non mi hai detto tu.`);
     }
@@ -444,6 +447,16 @@ async function build(mode: 'receive' | 'catalog', payload: ReceivingPayload, ctx
     });
   }
 
+  // 4C — la RPC carica TUTTE le quantità in bozza del ricevimento: entra solo ciò che questo riepilogo mostra.
+  // Una bozza segnata nell'app («come sul DDT») che questa conferma non riscrive blocca, e lo si dice.
+  if (receipt) {
+    const covered = new Set(rows.filter((r) => r.include && r.lineId && r.total !== null).map((r) => r.lineId!));
+    const unseen = receipt.lines.filter((l) => l.qtyReceived > l.qtyPosted + EPS && !covered.has(l.id));
+    if (unseen.length > 0) {
+      const link = siteLink(`/receipts/${receipt.id}`);
+      return blocked(`Per ${order ? `l'ordine a ${supplier.name}` : `questo ${name}`} il ricevimento ha quantità in bozza segnate nell'app che questo riepilogo non mostra (${unseen.map((l) => l.productName ?? l.rawProductName).slice(0, 3).join(', ')}): non le carico io. Completalo dall'app${link ? `: ${link}` : ''}, oppure dimmi la quantità arrivata di quelle righe.`);
+    }
+  }
   const included = rows.filter((r) => r.include);
   const loading = rows.filter((r) => r.delta > EPS);
   const creating = included.filter((r) => r.link === 'new');
@@ -549,6 +562,129 @@ async function build(mode: 'receive' | 'catalog', payload: ReceivingPayload, ctx
       order: order ? [order.id, order.status, order.lineItems.map((li) => [li.id, li.quantityReceived])] : null,
     },
   };
+}
+
+// ── 4C · Pratica del DDT: la lettura sul ricevimento dell'ordine, nessuna quantità arrivata ──
+export const practiceLineSchema = lineSchema.extend({ uncertain: z.literal(true).optional() }).strict();
+export type PracticeLine = z.infer<typeof practiceLineSchema>;
+
+export interface PracticePlan {
+  command: receiving.DeliveryNoteCommand;
+  /** Ciò che la pagina mostrerà riga per riga (stessa definizione: review.practiceCheck). */
+  rows: { description: string; product: string | null; check: PracticeCheck | null }[];
+  /** Il ricevimento visto (null = lo apre la conferma): le sue righe vanno nello stato del riepilogo. */
+  receipt: ReceiptDetail | null;
+}
+
+/** Perché la riga del DDT non è sicura, detto a chi la verifica nell'app. null = letta senza dubbi. */
+function practiceDoubt(l: PracticeLine, unit: UnitOfMeasure, unplaced: readonly string[]): string | null {
+  const seen = l.read.quantity !== null ? `${formatQty(l.read.quantity)} ${l.unitSaid ?? l.read.unit ?? unit}` : null;
+  if (l.unitSaid && l.unit === null) return `unità «${l.unitSaid}» che non converto: scrivi la quantità arrivata in ${unit}`;
+  if (l.quantity === null || l.unit === null) return 'la quantità sul DDT non si legge: scrivi quella arrivata';
+  if (l.doubt === 'arithmetic') return `quantità da verificare: i numeri della riga non tornano (sul DDT ${seen})`;
+  if (l.doubt === 'cut') return `quantità da verificare: la foto potrebbe tagliare la riga (sul DDT ${seen})`;
+  if (l.doubt) return `quantità da verificare: la riga del DDT non si legge per intero (sul DDT ${seen})`;
+  if (l.uncertain) return `la lettura non è sicura che ${seen} sia di questa riga: verifica la quantità`;
+  if (unplaced.length > 0) return `la lettura segnala una quantità di riga incerta (${unplaced[0].slice(0, 60)}): verifica la quantità`;
+  return null;
+}
+
+/**
+ * Le righe del DDT letto, sul ricevimento dell'ordine: ciò che il documento riporta (quantità e unità
+ * com'erano scritte), i dubbi della lettura come motivo aperto, il collegamento all'ingrediente solo se
+ * certo. Nessuna quantità arrivata (la foto non è un carico), nessun prodotto creato, nessun collegamento
+ * salvato (`linkKey` null). Le righe già sul ricevimento si riprendono con la loro chiave (ritentativo).
+ * `elsewhere`: questo DDT è già su un ricevimento di un altro ordine.
+ */
+export async function planPractice(input: {
+  supplierId: string; number: string | null; date: string; lines: readonly PracticeLine[]; unplaced: readonly string[];
+  order: PurchaseOrder; receipt: ReceiptDetail | null; incomplete: boolean;
+}): Promise<PracticePlan | { elsewhere: ReceiptDetail }> {
+  const { supplierId, order, lines } = input;
+  const state = await receiving.loadReceivingState({ supplierId, number: input.number, date: input.date });
+  let receipt = input.receipt;
+  if (state.receipt && state.receipt.id !== receipt?.id) {
+    if (state.receipt.purchaseOrderId !== order.id) return { elsewhere: state.receipt };
+    receipt = state.receipt;
+  }
+  const prefix = docKeyPrefix(input.number, input.date);
+  const keys = documentKeys(lines).map((k) => `${prefix}${k}`.slice(0, 240));
+  const claimedOrderLines = new Set<string>();
+  const claimedReceiptLines = new Set<string>();
+  const command: receiving.DeliveryNoteLine[] = [];
+  const rows: PracticePlan['rows'] = [];
+  for (const [i, l] of lines.entries()) {
+    const existing = receipt?.lines.find((x) => x.documentKey === keys[i]) ?? null;
+    // Una riga già sul ricevimento tiene l'ingrediente che ha (scelto anche dall'app): non lo si ripropone.
+    const kept = existing?.productId ? state.products.find((p) => p.id === existing.productId) ?? null : null;
+    const proposal: LinkProposal = kept
+      ? { kind: 'existing', product: { id: kept.id, name: kept.name, unit: kept.unit }, via: 'verified' }
+      : proposeLink({ code: l.code, description: l.description, unit: l.unit }, supplierId, state.products, state.links);
+    let product: LinkCandidate | null = proposal.kind === 'existing' ? proposal.product : null;
+    let unit: UnitOfMeasure = l.unit ?? product?.unit ?? 'pz';
+    let reason: string | null = product ? null
+      : proposal.kind === 'ambiguous' ? `da collegare: ${proposal.reason}` : 'da collegare: nessun ingrediente del catalogo con questo nome';
+    if (product && convertQty(1, unit, product.unit) === null) {
+      reason = `il documento è in ${unit}, «${product.name}» è gestito in ${product.unit}: nessuna conversione nota`;
+      product = null;
+    }
+    // La riga è già sul ricevimento (ritentativo): la si riprende. Altrimenti evade la riga d'ordine del suo ingrediente.
+    let lineId: string | null = null;
+    let orderLineId: string | null = null;
+    let seenPosted = 0;
+    let orderLine: PurchaseOrder['lineItems'][number] | null = null;
+    if (existing) {
+      lineId = existing.id;
+      seenPosted = existing.qtyPosted;
+      if (existing.orderLineItemId || existing.qtyPosted > EPS) unit = existing.unit;
+      orderLine = existing.orderLineItemId ? order.lineItems.find((li) => li.id === existing.orderLineItemId) ?? null : null;
+      claimedReceiptLines.add(existing.id);
+      if (orderLine) claimedOrderLines.add(orderLine.id);
+    } else if (product) {
+      const candidates = order.lineItems.filter((li) => li.ingredientProductId === product!.id && !claimedOrderLines.has(li.id));
+      if (candidates.length === 1 && convertQty(1, unit, candidates[0].unitSnapshot) !== null) {
+        // L'unità della riga è quella dell'ordine (la RPC converte): ordinato e DDT sulla stessa riga.
+        orderLine = candidates[0];
+        claimedOrderLines.add(orderLine.id);
+        const sessionLine = receipt?.lines.find((x) => x.orderLineItemId === orderLine!.id && !x.documentKey && !claimedReceiptLines.has(x.id)) ?? null;
+        if (sessionLine) { lineId = sessionLine.id; seenPosted = sessionLine.qtyPosted; claimedReceiptLines.add(sessionLine.id); }
+        else if (!receipt) orderLineId = orderLine.id;
+      }
+    }
+    const lineUnit: UnitOfMeasure = existing ? existing.unit : orderLine ? orderLine.unitSnapshot : unit;
+    reason = reason ?? practiceDoubt(l, lineUnit, input.unplaced);
+    const docQuantity = l.unitSaid ? l.read.quantity : l.quantity ?? l.read.quantity;
+    const docUnit = (l.unitSaid ?? l.unit ?? l.read.unit ?? null)?.slice(0, 20) ?? null;
+    command.push({
+      key: keys[i], description: l.description, code: l.code, link: product ? 'existing' : 'open',
+      productId: product?.id ?? null, newName: null, newUnit: null, linkKey: null,
+      lineId, orderLineId, seenPosted, quantity: null, unit, expected: null,
+      docQuantity, docUnit, basis: 'as_document', openReason: reason ? reason.slice(0, 200) : null,
+    });
+    const check = practiceCheck(
+      {
+        id: lineId ?? `riga-${i}`, productId: product?.id ?? null, orderLineItemId: orderLine?.id ?? null, unit: lineUnit,
+        qtyExpected: null, qtyReceived: existing?.qtyReceived ?? 0, qtyPosted: existing?.qtyPosted ?? 0,
+        lotNumber: null, expiryDate: null, discrepancyReason: null, lineStatus: 'pending',
+        qtyDocumented: docQuantity, documentUnit: docUnit, documentKey: keys[i], openReason: reason, receivedBasis: existing?.receivedBasis ?? null,
+      },
+      orderLine ? { ordered: orderLine.quantity, received: orderLine.quantityReceived, unit: orderLine.unitSnapshot } : null,
+      product?.unit ?? null,
+    );
+    rows.push({ description: l.description, product: product?.name ?? null, check });
+  }
+  return {
+    command: {
+      mode: 'receive', supplierId, number: input.number, date: input.date, orderId: order.id,
+      receiptId: receipt?.id ?? null, incomplete: input.incomplete, lines: command,
+    },
+    rows, receipt,
+  };
+}
+
+/** Le righe del ricevimento come le ha viste il riepilogo: un cambio dall'app lo rende superato. */
+export function receiptFacts(receipt: ReceiptDetail | null) {
+  return receipt ? [receipt.id, receipt.status, receipt.lines.map((x) => [x.id, x.qtyPosted, x.qtyReceived, x.productId, x.documentKey, x.receivedBasis])] : null;
 }
 
 // ── Allegato: fuori dalla transazione del carico ─────────────────────────────

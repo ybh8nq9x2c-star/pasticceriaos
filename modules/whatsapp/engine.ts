@@ -1507,6 +1507,16 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
       supplierId: reading.supplierId, supplierSaid: reading.supplierSaid, orderId: null, number: reading.number, date: reading.date,
       ...(reading.numberOpen ? { numberOpen: true } : {}),
       lots: reading.lines.map((l) => ({ ingredientProductId: l.ingredientProductId, name: l.description.slice(0, 300), lotNumber: l.lotNumber, unreadable: l.lotUnreadable })),
+      // 4C — la lettura già fatta, riga per riga: la pratica del ricevimento la riusa (nessuna nuova lettura).
+      ...(reading.lines.length > 0 ? {
+        lines: reading.lines.map((l) => ({
+          code: l.code ? l.code.slice(0, 100) : null, description: l.description.slice(0, 300), quantity: l.quantity, unit: l.unit,
+          ...(l.unitSaid ? { unitSaid: l.unitSaid.slice(0, 20) } : {}), ...(l.doubt ? { doubt: l.doubt } : {}), ...(l.check ? { check: l.check } : {}),
+          ...(l.uncertain ? { uncertain: true } : {}),
+          read: { quantity: l.quantity, unit: l.unit },
+        })),
+      } : {}),
+      ...(reading.uncertainUnplaced?.length ? { unplaced: reading.uncertainUnplaced.slice(0, 5) } : {}),
     });
     // Merce arrivata / solo catalogo (094): le righe portano il codice articolo e la lettura originale.
     const arrivalPayload = () => ({

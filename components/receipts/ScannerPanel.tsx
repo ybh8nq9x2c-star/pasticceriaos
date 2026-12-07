@@ -477,7 +477,12 @@ function ManualScanField({
   const burstRef = useRef<number>(0);
 
   useEffect(() => {
-    if (autoFocus) inputRef.current?.focus();
+    if (!autoFocus) return;
+    // Chi arriva per una riga (link «?differenze» della chat, «Riprendi dalla riga») ha già il fuoco su
+    // quella riga: il campo scanner non lo ruba e non riporta la pagina in alto (4C).
+    const active = typeof document === 'undefined' ? null : document.activeElement;
+    if (active instanceof HTMLElement && active.closest('#receipt-lines')) return;
+    inputRef.current?.focus();
   }, [autoFocus]);
 
   useEffect(() => () => window.clearTimeout(burstRef.current), []);

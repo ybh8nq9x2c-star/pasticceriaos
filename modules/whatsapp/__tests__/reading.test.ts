@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isCut, looksLikeDocument, looksLikeRecipe, normalizeTranscript, readDocument, readRecipes } from '../reading';
+import { isCut, looksLikeDocument, looksLikeRecipe, normalizeTranscript, readDocument, readRecipes, uncertainRows } from '../reading';
 import { CATALOG } from './fixtures';
 
 const ddt = (rows: string[], header = 'BIANCHI LATTICINI - Ingrosso alimentare') => [
@@ -105,6 +105,35 @@ describe('riconoscere che cos\'è', () => {
     expect(looksLikeDocument('Brioche 40\nCornetti 24')).toBe(false);
     expect(looksLikeRecipe('Frolla\nIngredienti:\n500 g farina')).toBe(true);
     expect(looksLikeRecipe('Brioche 40\nCornetti 24')).toBe(false);
+  });
+});
+
+describe('4C · quantità di riga incerta («associazione_incerta»)', () => {
+  const rows = ['1     Burro                        5 kg', '2     Farina 00                    25 kg', '3     Mandorle pelate              2,5 kg'];
+
+  it('«riga 3» = la riga che stampa 3 nella prima cella: segnata incerta, quantità e dubbio della lettura invariati', () => {
+    const r = readDocument(ddt(rows), [{ where: 'riga 3, descrizione', kind: 'associazione_incerta' }], CATALOG);
+    expect(r.lines.map((l) => [l.description, l.quantity, l.doubt, l.uncertain ?? false])).toEqual([
+      ['Burro', 5, null, false], ['Farina 00', 25, null, false], ['Mandorle pelate', 2.5, null, true],
+    ]);
+    expect(r.uncertainUnplaced).toBeUndefined();
+  });
+
+  it('il codice articolo nella prima cella vale come «riga 5501»; il nome per intero colloca l\'avviso senza numero', () => {
+    const table = [{ description: 'Burro panetto', text: '5501 | BURRO PANETTO | 5 | KG' }, { description: 'Semola', text: '2SEMOLA02008 | SEMOLA | 10 | KG' }];
+    expect([...uncertainRows([{ where: 'riga 5501, quantità e scadenza', kind: 'associazione_incerta' }], table).rows]).toEqual([0]);
+    expect([...uncertainRows([{ where: 'riga 2SEMOLA02008, scadenza', kind: 'associazione_incerta' }], table).rows]).toEqual([1]);
+    expect([...uncertainRows([{ where: 'quantità di Burro panetto', kind: 'associazione_incerta' }], table).rows]).toEqual([0]);
+  });
+
+  it('un riferimento che non individua UNA riga non ne sceglie nessuna: resta un avviso del documento', () => {
+    const r = readDocument(ddt(rows), [{ where: 'riga 9, quantità', kind: 'associazione_incerta' }, { where: 'fra le prime righe', kind: 'associazione_incerta' }], CATALOG);
+    expect(r.lines.some((l) => l.uncertain)).toBe(false);
+    expect(r.uncertainUnplaced).toEqual(['riga 9, quantità', 'fra le prime righe']);
+    // Due righe con lo stesso nome: nessuna delle due.
+    const twins = uncertainRows([{ where: 'quantità del burro', kind: 'associazione_incerta' }], [{ description: 'Burro', text: '1 Burro 5 kg' }, { description: 'Burro', text: '2 Burro 3 kg' }]);
+    expect(twins.rows.size).toBe(0);
+    expect(twins.unplaced).toEqual(['quantità del burro']);
   });
 });
 

@@ -49,7 +49,7 @@ import { convertQty, unitConversionFactor } from './units';
 import { planScan, rebalanceGroupExpected } from './scan-target';
 import { mergeDdtIntoSession } from './ddt-merge';
 import { sha256OfFile } from '@/lib/file-hash';
-import { wholeLineQuantity } from './review';
+import { isDocumentPractice, partitionPractice, wholeLineQuantity } from './review';
 import { codeKey, nameKey } from './item-links';
 import type { ReceiptDetail, ReceiptListItem, ReceiptMode } from './types';
 
@@ -744,7 +744,14 @@ export async function fillWholeLine(raw: unknown): Promise<void> {
   if (qty === null) {
     throw new BusinessRuleError('Questa riga non ha una quantità attesa: scrivi la quantità ricevuta.');
   }
-  await repo.patchLine(line.id, { qty_received: qty });
+  await repo.patchLine(line.id, {
+    qty_received: qty,
+    // 094/4C: come updateLine, su una riga di un DDT la quantità «tutta la riga» è DETTA da chi riceve
+    // (il documento resta in qty_documented) e, con un prodotto, la riga non è più aperta.
+    ...((line as { document_key?: string | null }).document_key
+      ? { received_basis: 'stated' as const, ...(line.product_id ? { open_reason: null } : {}) }
+      : {}),
+  });
   await touchReceipt(receipt.id, input.lineId);
 }
 
@@ -760,6 +767,11 @@ export async function fillAllExpected(id: string): Promise<number> {
   assertOpen(receipt.status);
 
   const detail = await repo.getReceiptDetail(id);
+  // 4C: su un ricevimento nato da un DDT letto l'atteso è l'ordine, non il documento: le righe si
+  // segnano «come sul DDT» (fillAsDocumented), le differenze una per una.
+  if (isDocumentPractice(detail.lines)) {
+    throw new BusinessRuleError('Questo ricevimento viene da un DDT letto: usa «Le altre righe arrivate come sul DDT» e controlla le differenze una per una.');
+  }
   const toFill = detail.lines.filter(
     (l) => l.productId && l.qtyExpected !== null && l.qtyReceived < (l.qtyExpected ?? 0),
   );
@@ -768,6 +780,29 @@ export async function fillAllExpected(id: string): Promise<number> {
   }
   await touchReceipt(id);
   return toFill.length;
+}
+
+/**
+ * 4C — «Le altre righe arrivate come sul DDT»: chi riceve dichiara arrivate, come riporta il documento,
+ * le righe in cui il DDT dice esattamente ciò che l'ordine aspetta ancora (review.partitionPractice,
+ * ricalcolata qui sul server: il client non sceglie né righe né quantità). Le differenze restano da
+ * verificare una per una. Solo bozza (`received_basis` = come da DDT): il magazzino si muove con
+ * «Conferma e aggiorna magazzino».
+ */
+export async function fillAsDocumented(id: string): Promise<number> {
+  const orgId = await requireOrgId();
+  const receipt = await repo.getReceiptRow(id);
+  if (receipt.organization_id !== orgId) throw new NotFoundError('Ricevimento');
+  assertOpen(receipt.status);
+
+  const [detail, catalog] = await Promise.all([repo.getReceiptDetail(id), repo.listCatalogRefs(orgId)]);
+  const practice = partitionPractice(detail.lines, detail.orderLines, new Map(catalog.map((p) => [p.id, p.unit] as const)));
+  if (!practice) throw new BusinessRuleError('Questo ricevimento non viene da un DDT letto: non ci sono righe «come sul DDT».');
+  for (const { line, check } of practice.asDocument) {
+    await repo.patchLine(line.id, { qty_received: check.quantity, received_basis: 'as_document' });
+  }
+  await touchReceipt(id);
+  return practice.asDocument.length;
 }
 
 export async function addManualLine(raw: unknown): Promise<string> {

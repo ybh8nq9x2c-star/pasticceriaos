@@ -8,12 +8,19 @@ import { BusinessRuleError } from '@/lib/errors';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import * as documents from '@/modules/documents/service';
 import * as receipts from '@/modules/goods-receipts/service';
+import * as receiving from '@/modules/goods-receipts/document-receiving';
+import type { DeliveryNoteCommand } from '@/modules/goods-receipts/document-receiving';
+import { partitionPractice } from '@/modules/goods-receipts/review';
+import type { ReceiptDetail } from '@/modules/goods-receipts/types';
 import { convertQty } from '@/modules/goods-receipts/units';
 import * as inventory from '@/modules/inventory/service';
 import * as ordering from '@/modules/ordering/service';
 import { formatDate, formatQty, ofDate } from '../language';
+import { sourceCoverage } from '../reading';
+import { siteLink } from '../site-link';
 import { chooseOrder } from './choose-order';
-import { WRITERS, READERS, blocked, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
+import { planPractice, practiceLineSchema, receiptFacts } from './receiving';
+import { WRITERS, READERS, blocked, type ActionContext, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
 
 const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -296,14 +303,43 @@ const fromDocSchema = z.object({
   number: z.string().max(100).nullable().optional(), date: isoDate.nullable().optional(),
   // Il numero c'è sul foglio ma la foto lo taglia: si chiede, perché è l'identità del documento.
   numberOpen: z.boolean().optional(),
+  // 4C — la lettura già fatta, riga per riga, e gli avvisi di riga incerta che non si collocano.
+  lines: z.array(practiceLineSchema).max(120).optional(),
+  unplaced: z.array(z.string().max(120)).max(5).optional(),
 }).strict();
 type FromDocPayload = z.infer<typeof fromDocSchema>;
-interface FromDocResolved { supplierId: string; supplierName: string; orderId: string | null; number: string | null; date: string | null; lots: { ingredientProductId: string; lotNumber: string }[] }
+interface FromDocResolved {
+  supplierId: string; supplierName: string; orderId: string | null; number: string | null; date: string | null; lots: { ingredientProductId: string; lotNumber: string }[];
+  /** 4C — la pratica del DDT sul ricevimento dell'ordine (righe del documento, nessuna quantità arrivata). */
+  practice?: DeliveryNoteCommand;
+}
+const EPS = 0.00005;
+/** Una quantità in bozza non ancora a magazzino: chi l'ha scritta la conferma dall'app. */
+const hasDraft = (receipt: ReceiptDetail | null) => !!receipt?.lines.some((l) => l.qtyReceived > l.qtyPosted + EPS);
+/** Indirizzo della pratica nell'app: si apre sulla prima differenza, calcolata dalla pagina. */
+const practiceLink = (receiptId: string) => siteLink(`/receipts/${receiptId}?differenze=1`);
+
+/** Allega la foto al ricevimento: il documento già in archivio (stesso file o stessa identità), altrimenti il file. Non lancia. */
+async function attachPhoto(receiptId: string, resolved: FromDocResolved, ctx: ActionContext): Promise<boolean> {
+  try {
+    const before = await receipts.getReceipt(receiptId);
+    if (before.sourceDocument) return !!before.sourceDocument.storagePath;
+    const twins = await documents.findDocumentTwins({ sha: ctx.source!.sha256, supplierId: resolved.supplierId, documentType: 'delivery_note', number: resolved.number, date: resolved.date });
+    const twin = twins.find((t) => t.relation === 'same_file') ?? twins.find((t) => t.relation === 'same_identity') ?? null;
+    if (twin) return (await receiving.attachDocumentToReceipt(receiptId, twin.id)) && !!twin.storagePath;
+    await receipts.attachReceiptDocument({ receiptId }, await ctx.source!.file());
+    return !!(await receipts.getReceipt(receiptId)).sourceDocument?.storagePath;
+  } catch {
+    return false;
+  }
+}
 
 export const openFromDocument: WriteAction<FromDocPayload, FromDocResolved> = {
-  id: 'receipts.open_from_document', kind: 'write', domain: 'ricevimenti', roles: WRITERS,
-  effects: 'Apre il ricevimento dell\'ordine, allega la foto del DDT e annota i lotti letti. Un DDT già acquisito (stesso file, o stesso fornitore, numero e data) riporta al ricevimento di allora senza aprirne un secondo. Nessun movimento di magazzino: la foto non è un carico.',
-  service: 'goodsReceipts.acquireDocument(photo) + updateLine(lotto)',
+  // Ripresa dopo un'interruzione: la pratica passa dalla RPC con la chiave della proposta (stesso esito), la foto
+  // già allegata non si riallega; senza righe lette lo stesso file è riconosciuto come DDT già acquisito.
+  id: 'receipts.open_from_document', kind: 'write', domain: 'ricevimenti', roles: WRITERS, idempotent: true,
+  effects: 'Apre il ricevimento dell\'ordine, allega la foto del DDT e annota i lotti letti. Con ordine, righe lette e data apre la pratica per differenze: ogni riga porta ciò che riporta il DDT, nessuna quantità arrivata. Un DDT già acquisito (stesso file, o stesso fornitore, numero e data) riporta al ricevimento di allora senza aprirne un secondo. Nessun movimento di magazzino: la foto non è un carico.',
+  service: 'goodsReceipts.acquireDocument(photo) | receiveDeliveryNote(pratica, quantità null) + updateLine(lotto)',
   schema: fromDocSchema,
   async preview(payload, ctx) {
     if (!ctx.source) return blocked('Per aprire un ricevimento dal DDT mi serve la foto del documento.');
@@ -335,9 +371,10 @@ export const openFromDocument: WriteAction<FromDocPayload, FromDocResolved> = {
       return { ...found.choose, options: found.choose.options.map((o) => ({ label: o.label, payload: { ...payload, orderId: o.payload.orderId } })) };
     }
     const order = 'order' in found ? found.order! : null;
-    if (order) {
-      const existing = await openReceiptFor(order.id);
-      if (existing?.sourceDocument) return { kind: 'done', message: `Per l'ordine a ${supplier.name} c'è già un ricevimento aperto con il DDT allegato. Dimmi cosa è arrivato.` };
+    const existing = order ? await openReceiptFor(order.id) : null;
+    if (existing?.sourceDocument) {
+      const link = practiceLink(existing.id);
+      return { kind: 'done', message: `Per l'ordine a ${supplier.name} c'è già un ricevimento aperto con il DDT allegato. Dimmi cosa è arrivato${link ? `, oppure riprendilo nell'app: ${link}` : '.'}` };
     }
     // DDT già acquisito (stesso file, o stesso fornitore, numero e data) con un ricevimento valido:
     // lo si dice subito, senza proporre un'apertura che non avverrebbe.
@@ -358,6 +395,45 @@ export const openFromDocument: WriteAction<FromDocPayload, FromDocResolved> = {
       };
     }
     const lots = payload.lots.filter((l): l is typeof l & { ingredientProductId: string; lotNumber: string } => !!l.ingredientProductId && !!l.lotNumber);
+    // 4C — con le righe lette e un ordine che le aspetta: la pratica per differenze, sul ricevimento dell'ordine.
+    if (order && payload.lines?.length && payload.date) {
+      if (hasDraft(existing)) {
+        const link = practiceLink(existing!.id);
+        return { kind: 'done', message: `Per l'ordine a ${supplier.name} c'è già un ricevimento aperto con quantità in bozza non ancora confermate: non ci scrivo sopra le righe del DDT. Completalo dall'app${link ? `: ${link}` : ' (Magazzino › Ricevimenti)'}.` };
+      }
+      const plan = await planPractice({
+        supplierId: supplier.id, number: payload.number ?? null, date: payload.date, lines: payload.lines, unplaced: payload.unplaced ?? [],
+        order, receipt: existing, incomplete: sourceCoverage(ctx.source.text, ctx.source.issues) === 'partial',
+      });
+      if ('elsewhere' in plan) {
+        const link = practiceLink(plan.elsewhere.id);
+        return { kind: 'done', message: `Questo DDT${payload.number ? ` n. ${payload.number}` : ''} è già su un altro ricevimento di ${supplier.name}: non ne apro un secondo.${link ? ` Lo trovi qui: ${link}` : ''}` };
+      }
+      if (hasDraft(plan.receipt)) {
+        const link = practiceLink(plan.receipt!.id);
+        return { kind: 'done', message: `Il ricevimento di questo DDT ha quantità in bozza non ancora confermate: non ci riscrivo sopra. Completalo dall'app${link ? `: ${link}` : ''}.` };
+      }
+      // Nell'ordine in cui le mostrerà il ricevimento (righe d'ordine per nome d'ingrediente, come
+      // open_receipt_for_order): la prima del riepilogo è la prima che l'app apre.
+      const differences = plan.rows.filter((r) => r.check?.kind === 'difference')
+        .sort((a, b) => (a.product ?? a.description).localeCompare(b.product ?? b.description, 'it'));
+      const same = plan.rows.filter((r) => r.check?.kind === 'as_document').length;
+      return {
+        kind: 'ready', title: `Aprire il ricevimento da DDT${payload.number ? ` n. ${payload.number}` : ''} · ${supplier.name}`, confirmLabel: 'Apri ricevimento',
+        lines: [
+          `Ordine ${ofDate(order.orderDate, ctx.today)} · DDT di ${plan.rows.length} rig${plan.rows.length === 1 ? 'a' : 'he'}: ${same} come l'ordine, ${differences.length} da guardare.`,
+          ...differences.slice(0, 6).map((r) => `• ${r.product ?? r.description}: ${r.check!.kind === 'difference' ? r.check!.why.join('; ') : ''}`),
+          ...(differences.length > 6 ? [`…e altre ${differences.length - 6}`] : []),
+          `Allego la foto del DDT${lots.length > 0 ? ` e annoto ${lots.length} lott${lots.length === 1 ? 'o' : 'i'} sulle righe` : ''}; per ogni riga resta ciò che riporta il documento.`,
+          'Nessun carico a magazzino: la foto del DDT non è merce arrivata. Le differenze le controlli nell\'app, con la foto; ciò che è arrivato lo confermi tu.',
+        ],
+        resolved: {
+          supplierId: supplier.id, supplierName: supplier.name, orderId: order.id, number: payload.number ?? null, date: payload.date,
+          lots: lots.map((l) => ({ ingredientProductId: l.ingredientProductId, lotNumber: l.lotNumber })), practice: plan.command,
+        },
+        state: { order: order.id, status: order.status, lines: order.lineItems.map((li) => [li.id, li.quantityReceived]), receipt: receiptFacts(plan.receipt) },
+      };
+    }
     return {
       kind: 'ready', title: `Aprire il ricevimento da DDT${payload.number ? ` n. ${payload.number}` : ''} · ${supplier.name}`, confirmLabel: 'Apri ricevimento',
       lines: [
@@ -370,6 +446,7 @@ export const openFromDocument: WriteAction<FromDocPayload, FromDocResolved> = {
     };
   },
   async apply(resolved, ctx) {
+    if (resolved.practice) return applyPractice(resolved, resolved.practice, ctx);
     const file = await ctx.source!.file();
     const result = await receipts.acquireDocument({
       mode: 'bakery', kind: 'photo', supplierId: resolved.supplierId, purchaseOrderId: resolved.orderId ?? '',
@@ -404,3 +481,45 @@ export const openFromDocument: WriteAction<FromDocPayload, FromDocResolved> = {
     };
   },
 };
+
+/**
+ * 4C — Apre la pratica: le righe del DDT sul ricevimento dell'ordine (RPC receive_delivery_note, tutte le
+ * quantità null: nulla si carica), poi la foto allegata e i lotti annotati. La RPC carica ogni bozza del
+ * ricevimento: se nel frattempo dall'app ne è stata scritta una, non si scrive nulla.
+ */
+async function applyPractice(resolved: FromDocResolved, command: DeliveryNoteCommand, ctx: ActionContext) {
+  const current = command.receiptId ? await receipts.getReceipt(command.receiptId) : resolved.orderId ? await openReceiptFor(resolved.orderId) : null;
+  if (hasDraft(current)) {
+    const link = practiceLink(current!.id);
+    return { lines: [`Nel frattempo sul ricevimento di ${resolved.supplierName} sono state segnate quantità in bozza: non ho scritto nulla. Completalo dall'app${link ? `: ${link}` : ''}.`, 'Nessun movimento di magazzino.'] };
+  }
+  const { outcome, receipt } = await receiving.receiveDeliveryNote(command, ctx.requestKey);
+  if (!receipt || outcome.posted.length > 0) throw new BusinessRuleError('La pratica del DDT non risulta aperta come previsto: controlla il ricevimento dall\'app prima di riprovare.');
+  const archived = await attachPhoto(receipt.id, resolved, ctx);
+  let noted = 0;
+  const lined = await receipts.getReceipt(receipt.id);
+  for (const lot of resolved.lots) {
+    const line = lined.lines.find((l) => l.productId === lot.ingredientProductId && !l.lotNumber);
+    if (!line) continue;
+    await receipts.updateLine({ lineId: line.id, lotNumber: lot.lotNumber });
+    noted++;
+  }
+  const detail = await receipts.getReceipt(receipt.id);
+  const units = new Map((await receipts.listCatalogForPicker()).map((p) => [p.id, p.unit] as const));
+  const practice = partitionPractice(detail.lines, detail.orderLines, units);
+  const differences = practice?.differences ?? [];
+  const same = practice?.asDocument.length ?? 0;
+  const name = (l: { productName: string | null; rawProductName: string }) => l.productName ?? l.rawProductName;
+  const link = practiceLink(receipt.id);
+  return {
+    lines: [
+      `Ricevimento aperto per ${resolved.supplierName}: ${detail.lines.length} righe, ${archived ? 'foto del DDT allegata' : 'ATTENZIONE: la foto non è stata archiviata, riallegala dall\'app'}${noted > 0 ? `, ${noted} lott${noted === 1 ? 'o annotato' : 'i annotati'}` : ''}.`,
+      'Nessun movimento di magazzino: la foto del DDT non è merce arrivata.',
+      ...(differences.length > 0
+        ? [`Da guardare (${differences.length}): ${differences.slice(0, 4).map((d) => `${name(d.line)} — ${d.check.why.join('; ')}`).join(' · ')}${differences.length > 4 ? ` · e altre ${differences.length - 4}` : ''}.`]
+        : ['Nessuna differenza fra DDT e ordine.']),
+      ...(same > 0 ? [`Come sul DDT (${same}): nell'app le confermi con un tocco, dopo averle controllate.`] : []),
+      link ? `${differences.length > 0 ? 'Apri la prima differenza' : 'Apri la pratica'}: ${link}` : 'La trovi nell\'app in Magazzino › Ricevimenti.',
+    ],
+  };
+}

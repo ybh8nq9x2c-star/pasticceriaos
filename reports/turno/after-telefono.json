@@ -323,6 +323,76 @@
     ]
   },
   {
+    "task": "P4c-ddt-differenze",
+    "mode": "after",
+    "project": "telefono",
+    "taps": 10,
+    "typed": 3,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 1,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 1,
+    "ms": 4044,
+    "outcome": "giusto",
+    "verified": "ricevimenti dell'ordine: 1, movimenti 14 (0 prima della conferma: sì); riepilogo 12 + 2: sì",
+    "transcript": [
+      "> [foto del DDT]",
+      "< Ho ricevuto la foto e la sto leggendo: ti rispondo qui tra poco. Leggerla non esegue nessuna operazione: magazzino, documenti e prezzi cambiano solo dopo il tuo tap di conferma sul riepilogo.",
+      "< Ho riconosciuto il DDT n. DDT-2026-1407 di Ingrosso Turno E2E, del 07/12/2026. Ci sono 14 righe da verificare.\nDa completare: in 1 riga la quantità non si legge. Te lo chiedo prima di salvare.\nCosa vuoi fare? Puoi anche scrivermi «apri ricevimento» o «aggiungi i prodotti».\nIn un punto non è chiaro a quale riga appartiene una quantità (riga 11, descrizione): controlla il riepilogo.\n   [Merce arrivata] [Archivia DDT] [Confronta ordine]",
+      "> apri ricevimento",
+      "< Aprire il ricevimento da DDT n. DDT-2026-1407 · Ingrosso Turno E2E\nOrdine del domenica 6 dicembre · DDT di 14 righe: 12 come l'ordine, 2 da guardare.\n• Mandorle pelate: la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità; sul DDT 2,5 kg, ordinati 2 kg\n• Panna fresca: la quantità sul DDT non si legge: scrivi quella arrivata\nAllego la foto del DDT; per ogni riga resta ciò che riporta il documento.\nNessun carico a magazzino: la foto del DDT non è merce arrivata. Le differenze le controlli nell'app, con la foto; ciò che è arrivato lo confermi tu.\nIn un punto non è chiaro a quale riga appartiene una quantità (riga 11, descrizione): controlla il riepilogo.\n   [Apri ricevimento] [Correggi] [Annulla]",
+      "> [Apri ricevimento]",
+      "< Ricevimento aperto per Ingrosso Turno E2E: 14 righe, foto del DDT allegata.\nNessun movimento di magazzino: la foto del DDT non è merce arrivata.\nDa guardare (2): Mandorle pelate — la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità; sul DDT 2,5 kg, ordinati 2 kg · Panna fresca — la quantità sul DDT non si legge: scrivi quella arrivata.\nCome sul DDT (12): nell'app le confermi con un tocco, dopo averle controllate.\nApri la prima differenza: http://localhost:3400/receipts/cbf0b109-0b57-4546-a04b-04a50c81b20c?differenze=1"
+    ],
+    "shots": [
+      "after-P4c-ddt-differenze-prima-differenza.png",
+      "after-P4c-ddt-differenze-foto-ddt.png",
+      "after-P4c-ddt-differenze-prima-della-conferma.png",
+      "after-P4c-ddt-differenze-confermato.png"
+    ],
+    "notes": [
+      "Prima risposta: Ho ricevuto la foto e la sto leggendo: ti rispondo qui tra poco. Leggerla non esegue nessuna operazione: magazzino, documenti e prezzi cambiano solo dopo il tuo tap di conferma sul riepilogo. · Ho riconosciuto il DDT n. DDT-2026-1407 di Ingrosso Turno E2E, del 07/12/2026. Ci sono 14 righe da verificare. · Da completare: in 1 riga la quantità non si legge. Te lo chiedo prima di salvare. · Cosa vuoi",
+      "Riepilogo: Aprire il ricevimento da DDT n. DDT-2026-1407 · Ingrosso Turno E2E · Ordine del domenica 6 dicembre · DDT di 14 righe: 12 come l'ordine, 2 da guardare. · • Mandorle pelate: la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità; sul DDT 2,5 kg, ordinati 2 kg · • Panna fresca: la quantità sul DDT non si legge: scrivi quella arrivata · Allego la foto del DDT; per ogni riga resta ciò che riporta il documento. · Nessun carico a magazzino: la foto del DDT non è merce arrivata. Le differenze le controlli nell'app, con la foto; ciò che è arrivato lo confermi tu. · In un punto non è chiaro a quale riga appartiene una quantità (riga 11, descrizione): controlla il riepilogo.",
+      "Ricevuta: Ricevimento aperto per Ingrosso Turno E2E: 14 righe, foto del DDT allegata. · Nessun movimento di magazzino: la foto del DDT non è merce arrivata. · Da guardare (2): Mandorle pelate — la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità; sul DDT 2,5 kg, ordinati 2 kg · Panna fresca — la quantità sul DDT non si legge: scrivi quella arrivata. · Come sul DDT (12): nell'app le confermi con un tocco, dopo averle controllate. · Apri la prima differenza: http://localhost:3400/receipts/cbf0b109-0b57-4546-a04b-04a50c81b20c?differenze=1",
+      "Prima differenza nell'app: Mandorle pelate — Sul DDT: 2,5 kg Riconosciuto Riga aperta. la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità Ordinato 2 kg · sul DDT 2,5 kg · arrivato: da verificare Differenza. sul DDT 2,5 kg, ordinati 2 kg. Scrivi quanto è arrivato davvero (0 se non è arrivato). Atteso 2",
+      "Ricevimenti 1, movimenti 14, ricevuto 77.1",
+      "I 0,5 kg di mandorle che il DDT riporta oltre l'ordine non entrano sull'ordine (P0046): se arrivati davvero, si registrano dal sito senza ordine."
+    ]
+  },
+  {
+    "task": "P4c-ddt-oltre-ordine",
+    "mode": "after",
+    "project": "telefono",
+    "taps": 8,
+    "typed": 3,
+    "retyped": 0,
+    "clarifications": 0,
+    "switches": 1,
+    "mental": [],
+    "quantityErrors": [],
+    "aiCalls": 1,
+    "ms": 2192,
+    "outcome": "decisione umana",
+    "verified": "carico rifiutato (oltre l'ordine), ricevimenti 1, movimenti 0",
+    "transcript": [
+      "> [foto del DDT] «apri il ricevimento»",
+      "< Ho ricevuto la foto e la sto leggendo: ti rispondo qui tra poco. Leggerla non esegue nessuna operazione: magazzino, documenti e prezzi cambiano solo dopo il tuo tap di conferma sul riepilogo.",
+      "< Aprire il ricevimento da DDT n. DDT-2026-1407 · Ingrosso Turno E2E\nOrdine del domenica 6 dicembre · DDT di 14 righe: 12 come l'ordine, 2 da guardare.\n• Mandorle pelate: la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità; sul DDT 2,5 kg, ordinati 2 kg\n• Panna fresca: la quantità sul DDT non si legge: scrivi quella arrivata\nAllego la foto del DDT; per ogni riga resta ciò che riporta il documento.\nNessun carico a magazzino: la foto del DDT non è merce arrivata. Le differenze le controlli nell'app, con la foto; ciò che è arrivato lo confermi tu.\nIn un punto non è chiaro a quale riga appartiene una quantità (riga 11, descrizione): controlla il riepilogo.\n   [Apri ricevimento] [Correggi] [Annulla]",
+      "> [Apri ricevimento]",
+      "< Ricevimento aperto per Ingrosso Turno E2E: 14 righe, foto del DDT allegata.\nNessun movimento di magazzino: la foto del DDT non è merce arrivata.\nDa guardare (2): Mandorle pelate — la lettura non è sicura che 2,5 kg sia di questa riga: verifica la quantità; sul DDT 2,5 kg, ordinati 2 kg · Panna fresca — la quantità sul DDT non si legge: scrivi quella arrivata.\nCome sul DDT (12): nell'app le confermi con un tocco, dopo averle controllate.\nApri la prima differenza: http://localhost:3400/receipts/5adfdf14-6c49-4c39-9de4-5621584b1587?differenze=1"
+    ],
+    "shots": [
+      "after-P4c-ddt-oltre-ordine-rifiuto.png"
+    ],
+    "notes": [
+      "Rifiuto: Eccedenza sulla riga \"Mandorle pelate\": ricevuti 0.5000 kg oltre il residuo dell'ordine. Correggi la quantità (o registra la merce extra in un ricevimento senza ordine) — ADR 002.",
+      "Ricevimenti 1, movimenti 0, ricevuto 0",
+      "Decisione della persona: scrivere 2 kg sull'ordine e registrare i 0,5 kg in più senza ordine, oppure chiamare il fornitore."
+    ]
+  },
+  {
     "task": "P4d-sfornata",
     "mode": "after",
     "project": "telefono",

@@ -84,6 +84,12 @@ export interface DocumentLine {
   ingredientProductId: string | null;
   /** Annotazione a penna sulla riga: fonte distinta, non sostituisce il dato stampato. */
   handwritten: string | null;
+  /**
+   * 4C — la lettura segnala che non è chiaro a quale riga appartiene una quantità («associazione_incerta»)
+   * e l'avviso individua QUESTA riga senza ambiguità. Non cambia quantità né `doubt` (che decidono cosa si
+   * chiede in «Merce arrivata»): serve alla pratica del ricevimento, dove la riga resta da verificare.
+   */
+  uncertain?: true;
 }
 
 /** Un importo com'è stampato («1.234,56», «545,90», «545.90») → numero; null se non è un importo. */
@@ -135,6 +141,8 @@ export interface DocumentReading {
    */
   rows: 'columns' | 'text' | 'unparsed' | 'absent';
   source: SourceAssessment;
+  /** 4C — avvisi «associazione_incerta» che non si collocano su UNA riga: nessuna riga è sicura «come sul DDT». */
+  uncertainUnplaced?: string[];
   /** Un taglio che può nascondere righe o dati: potrebbero mancare. */
   cut: boolean;
   coverage: 'complete' | 'partial';
@@ -368,7 +376,7 @@ function looseDate(header: readonly string[]): { iso: string; line: number } | n
 }
 
 /** Righe da testo libero (nessuna tabella con intestazioni): la coppia numero–unità di ddt-parser. */
-function textLines(rawLines: readonly string[]): Omit<DocumentLine, 'ingredientProductId'>[] {
+function textLines(rawLines: readonly string[], sources?: number[]): Omit<DocumentLine, 'ingredientProductId'>[] {
   // Il parser lavora su una copia senza segnaposto; le righe che li contenevano
   // vengono ripassate qui sotto per lasciare aperto il campo giusto.
   const parsed = parseDdtText(rawLines.filter((l) => !HAS_HOLE.test(l)).join('\n'));
@@ -402,7 +410,42 @@ function textLines(rawLines: readonly string[]): Omit<DocumentLine, 'ingredientP
     lines.push({ code: null, description, quantity: null, unit: holeUnit ? HOLE_UNIT[holeUnit[1].toLowerCase()] : null, unitSaid: null, doubt: 'unreadable', check: null, printed: null, lotNumber: lot ? lot[1] : null, lotUnreadable: lotHole, handwritten: null, order: index });
   });
   lines.sort((a, b) => a.order - b.order);
+  sources?.push(...lines.map((l) => l.order));
   return lines.map(({ order: _order, ...line }) => line);
+}
+
+/**
+ * 4C — «associazione_incerta»: su quale riga cade l'avviso. Vale solo un riferimento che individua UNA riga:
+ *   • «riga X»: X è la prima cella stampata della riga (il numero di riga o il codice articolo, come lo
+ *     cita il trascrittore: «riga 11», «riga 5501», «riga 2SEMOLA02008»), mai una posizione contata da noi;
+ *   • altrimenti un testo fra virgolette, o il nome per intero di una sola riga.
+ * Ciò che non si colloca resta un avviso del documento (`unplaced`): nessuna riga si sceglie a caso.
+ */
+export function uncertainRows(
+  issues: readonly TranscriptIssue[],
+  rows: readonly { description: string; text: string }[],
+): { rows: Set<number>; unplaced: string[] } {
+  const found = new Set<number>();
+  const unplaced: string[] = [];
+  const firstCell = (text: string) => fold(text.trim().replace(/^\|\s*/u, '').split(/\s*\|\s*|\s+/u)[0] ?? '');
+  for (const issue of issues) {
+    if (issue.kind !== 'associazione_incerta') continue;
+    const where = issue.where.trim();
+    let hits: number[] = [];
+    const ref = /\briga\s+([\p{L}\p{N}][\p{L}\p{N}./-]*)/iu.exec(where);
+    if (ref) hits = rows.flatMap((r, i) => (firstCell(r.text) === fold(ref[1]) ? [i] : []));
+    if (hits.length === 0) {
+      const quoted = [...where.matchAll(QUOTED)].map((m) => fold(m[1])).filter((q) => q.length >= 4);
+      const said = fold(where);
+      hits = rows.flatMap((r, i) => {
+        const name = fold(r.description);
+        return (quoted.some((q) => fold(r.text).includes(q)) || (name.length >= 4 && said.includes(name))) ? [i] : [];
+      });
+    }
+    if (hits.length === 1) found.add(hits[0]);
+    else unplaced.push(where.slice(0, 120));
+  }
+  return { rows: found, unplaced };
 }
 
 /** La trascrizione ha righe che sembrano articoli (celle con lettere e cifre) anche se non le abbiamo ricostruite? */
@@ -440,6 +483,7 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
   if (source.numberCut) number = null;
   if (source.dateCut) date = null;
 
+  const sources: number[] = [];
   const found: Omit<DocumentLine, 'ingredientProductId'>[] = table
     ? table.lines.map((l) => ({
         code: l.code,
@@ -448,7 +492,7 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
         unit: l.unit, unitSaid: l.unitSaid, doubt: l.doubt, check: l.doubt === 'arithmetic' ? l.arithmetic : null, printed: l.printed,
         lotNumber: l.lotNumber, lotUnreadable: l.lotUnreadable, handwritten: l.handwritten,
       }))
-    : textLines(rawLines);
+    : textLines(rawLines, sources);
   // Un taglio segnalato su una riga letta: se i suoi numeri tornano fra loro la riga è intera;
   // altrimenti la quantità letta va confermata da chi ha il foglio.
   if (table) {
@@ -460,6 +504,11 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
       }
     }
   }
+  // 4C — la riga a cui si riferisce un avviso «associazione_incerta», dal testo trascritto di ciascuna riga.
+  const unsure = uncertainRows(issues, found.map((l, i) => ({
+    description: l.description,
+    text: (table ? structure.lines[table.lines[i].sourceLine] : rawLines[sources[i]]) ?? '',
+  })));
   const rows: DocumentReading['rows'] = found.length > 0 ? (table ? 'columns' : 'text')
     : (table ? false : hasItemLikeRows(structure.lines)) ? 'unparsed' : 'absent';
 
@@ -475,8 +524,12 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
     number, numberOpen: source.numberCut,
     date, transportDate: fields.transportDate,
     total: source.cuts.some((c) => c.zone === 'total') ? null : fields.total,
-    lines: found.map((line) => ({ ...line, ingredientProductId: sameIngredient(line.description, catalog.ingredients) })),
+    lines: found.map((line, i) => ({
+      ...line, ingredientProductId: sameIngredient(line.description, catalog.ingredients),
+      ...(unsure.rows.has(i) ? { uncertain: true as const } : {}),
+    })),
     rows, source,
+    ...(unsure.unplaced.length > 0 ? { uncertainUnplaced: unsure.unplaced } : {}),
     cut: source.blocking,
     coverage: source.blocking ? 'partial' : 'complete',
   };

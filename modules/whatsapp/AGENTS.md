@@ -263,6 +263,41 @@ Collaudo: `__integration__/17-ddt-catalogo-ricevimento.itest.ts` (catalogo vuoto
 collegamento per codice, 40 kg, unità non convertibile, parziale e residuo, reinvio, doppio tap, risposta
 persa, riavvio, chat + sito, due operatori, chiamate dirette, ordine, fattura successiva, Telegram = WhatsApp).
 
+## Ricevimento per differenze: la pratica del DDT nell'app (4C, 7 dicembre 2026)
+
+`receipts.open_from_document` («apri ricevimento» sotto la foto, o scritto dopo il menu del DDT) con un
+ordine che aspetta il fornitore, righe lette e data apre la **pratica** sul ricevimento dell'ordine:
+`planPractice` (`handlers/receiving.ts`) costruisce il comando per `receive_delivery_note` con **tutte le
+quantità null**, ogni riga con ciò che riporta il DDT e il prodotto (verificato, nome identico, o quello già
+sulla riga). Il riepilogo dice «DDT di 14 righe: 12 come l'ordine, 2 da guardare» e le differenze con il
+perché; la ricevuta dà il link `/receipts/<id>?differenze=1`, che nell'app apre la prima differenza.
+Gruppi e motivi vengono da `goods-receipts/review.partitionPractice`: chat, pagina e service usano la stessa
+definizione. Leggi [`../goods-receipts/AGENTS.md`](../goods-receipts/AGENTS.md) («Ricevimento per differenze»).
+
+- **La lettura si riusa**: il payload porta le righe lette (`lines`, con `uncertain` se un dubbio
+  `associazione_incerta` indica QUELLA riga, `reading.uncertainRows`) e i dubbi non collocati (`unplaced`).
+  Nessuna seconda lettura alla conferma né quando la stessa foto torna (stessi byte).
+- **Nessuna quantità arrivata dalla foto**: la pratica non scrive `qty_received`, 0 movimenti. Le righe «come
+  sul DDT» si dichiarano arrivate dall'app con un tocco; le differenze una per una.
+- **Stato visto ricontrollato**: il riepilogo porta i fatti del ricevimento (`receiptFacts`): una quantità in
+  bozza scritta nell'app fra riepilogo e tocco → nessuna scrittura («Nel frattempo…» o «qualcosa è
+  cambiato»). Un ricevimento con bozze → non ci si scrive sopra, si rimanda all'app.
+- **Merce arrivata dopo l'app**: `receipts.receive_document` non carica bozze dell'app che il suo riepilogo non
+  mostra (quantità dette nell'app su righe del DDT comprese): blocca e rimanda all'app.
+- **Ripetizioni**: doppio tocco → «Già fatto»; stessa foto con la pratica aperta → «c'è già un ricevimento
+  aperto con il DDT allegato» + link; dopo il carico → «già registrato a magazzino».
+- **Interruzioni**: l'azione è `idempotent: true`. Fra scrittura e ricevuta il messaggio dopo la riprende da
+  sola: la pratica ripassa dalla RPC con la chiave della proposta (stesso esito), la foto già allegata non si
+  riallega, nel percorso senza righe lo stesso file è riconosciuto come DDT già acquisito. Un solo ricevimento.
+- **Originale**: nella pagina «Foto del DDT →» accanto alle differenze apre `/documents/<id>` (URL firmato lato
+  server, cartella dell'organizzazione).
+- Senza ordine o senza data letta resta il percorso di prima (ricevimento + foto, quantità dette in chat).
+
+Collaudo: `__integration__/26-ddt-per-differenze.itest.ts` (DDT di 14 righe in Telegram, due dubbie; un
+ricevimento, 0 movimenti fino alla conferma dall'app, 14 dopo, anche ripetuta; originale con link firmato,
+invisibile a un'altra pasticceria; riepilogo superato; riga incerta uguale all'ordine; dubbio non collocato;
+interruzione della pratica e del percorso senza ordine, riprese una volta sola).
+
 ## Produzione, banco e lotti: un fatto, una volta (ADR 015 · R4)
 
 `handlers/production.ts`, `handlers/counter.ts`, `handlers/inventory.ts`. Regole da non rompere:
