@@ -232,6 +232,26 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
   - limiti: niente interfaccia per i dati del laboratorio e per le occupazioni; una ricetta e un forno alla volta;
     preparazione e riposo una volta per tutte le infornate (nessuno sfalsamento per giro); personale non verificato.
 
+- Prova del turno intero (`e2e/measure/turno-paths.spec.ts`, «dopo · turno intero», compito `TURNO-intero`), sugli
+  stessi dati sintetici (72 brioche entro le 9 fra quattro clienti, piano di domani a 60, burro a 1,4 kg, forno a 2
+  infornate con il pane dalle 6:30 alle 7:15):
+  - banco (app, telefono): Ritiri di domani, mattina → «72 prenotate, 60 nel piano (3 dosi da 20). Restano da
+    pianificare 12 brioche.», per fascia Bianchi e Verdi scoperti;
+  - titolare (Telegram): «Ho coperto tutti i ritiri di domani mattina?» → «Simula 1 dose in più» → «Per 80 brioche gli
+    ingredienti bastano; di burro restano 200 g», 8 per il banco → «Salva piano» (4 dosi) → «Riesco a consegnare le
+    brioche di domani per le 7:30?» → «80 pezzi, dal piano di domani (4 dosi)», ingredienti e orario su righe
+    distinte, avvio entro le 3:09, 4 infornate in 2 giri 5:54–6:30, il pane detto;
+  - laboratorio (app, pagina del piano): «Conferma produzione eseguita», «Hai ottenuto un numero di pezzi diverso?»
+    70 su 80 → piano completato, 4 dosi su 4, banco +70;
+  - banco (app): gli stessi ritiri → «80 nel piano (4 dosi da 20), 70 già sfornate. Ne mancano 2.»: Bianchi coperta,
+    Verdi (da confermare) «ne mancano 2»; prenotazioni invariate, nessuna occupazione del forno creata;
+  - esito giusto: 15 tocchi, 6 campi digitati, 0 riscritti, 0 conti a mente, 0 chiarimenti (nessuna domanda su quale
+    versione del piano vale: la risposta del forno la nomina), 0 chiamate AI, 1,9 s di macchina; schermate
+    `after-TURNO-intero-*.png` (banco prima, sfornata, banco dopo);
+  - limiti della prova: il seed ha un solo account sintetico per la pasticceria Telegram, quindi banco, titolare e
+    laboratorio usano lo stesso titolare su tre superfici (i ruoli sono provati nei collaudi d'integrazione);
+    l'orologio dello stack è quello vero, quindi la sfornata si registra sul piano del giorno del turno (domani) dalla
+    pagina del piano; la fixture `domaniWorld` ora azzera tutti i piani da domani in poi, non solo le bozze.
+
 ## Prossimo passo
-- Prova del turno intero (banco, titolare, laboratorio, banco) sugli stessi dati; poi la verifica integrata
-  (catena, suite, build, e2e completa con F0) e il rapporto unico.
+- Verifica integrata (catena SQL, suite del canale, unitaria, build, lint, e2e completa con F0) e rapporto unico.

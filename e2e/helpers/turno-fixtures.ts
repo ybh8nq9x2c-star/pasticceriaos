@@ -170,6 +170,16 @@ export function todayBriochePosted(w: TurnoWorld): { batches: number; posted: nu
   return { batches, posted };
 }
 
+/** Un piano qualsiasi: stato, dosi e dosi registrate della Brioche, pezzi messi a banco da quel piano. */
+export function planFacts(w: TurnoWorld, planId: string): { status: string; batches: number; posted: number; output: number } {
+  const [status, batches, posted, output] = one(`select p.status, coalesce(i.batch_count, 0), coalesce(i.posted_batch_count, 0),
+      coalesce((select sum(quantity_delta) from finished_goods_movements m where m.organization_id = p.organization_id
+                and m.reference_id = p.id and m.movement_type = 'production_output' and m.recipe_id = '${w.recipes.brioche}'), 0)
+    from production_plans p left join production_plan_items i on i.production_plan_id = p.id and i.recipe_id = '${w.recipes.brioche}'
+    where p.id = '${planId}'`).split('|');
+  return { status, batches: Number(batches), posted: Number(posted), output: Number(output) };
+}
+
 /** Movimenti dei finiti registrati per la Brioche oggi (doppi scarichi o doppi carichi si vedono qui). */
 export function briocheOutputsToday(w: TurnoWorld): number[] {
   const rows = db(`select quantity_delta from finished_goods_movements where organization_id = '${w.orgId}' and recipe_id = '${w.recipes.brioche}'

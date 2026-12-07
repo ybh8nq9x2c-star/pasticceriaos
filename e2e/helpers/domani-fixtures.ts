@@ -83,8 +83,9 @@ export function domaniWorld(options: { briocheYield?: boolean; existingPlan?: { 
   setStock(orgId, ownerId, farina, 50);
   setStock(orgId, ownerId, zucchero, 20);
 
-  // Piani di domani in bozza: via (il caso parte da zero), poi l'eventuale bozza preesistente.
-  db(`delete from production_plans where organization_id = '${orgId}' and plan_date >= ${ROME_TOMORROW} and status = 'draft'`);
+  // Piani da domani in poi: via tutti (il caso parte da zero; la prova del turno intero ne completa uno), poi
+  // l'eventuale bozza preesistente.
+  db(`delete from production_plans where organization_id = '${orgId}' and plan_date >= ${ROME_TOMORROW}`);
   const tomorrow = one(`select ${ROME_TOMORROW}::text`);
   if (options.existingPlan) {
     const planId = randomUUID();

@@ -21,7 +21,7 @@ import { login } from '../helpers/flows';
 import { domaniAvailable, tomorrowPlans } from '../helpers/domani-fixtures';
 import { db } from '../helpers/home-fixtures';
 import { buttonsOf, confirmOf, TelegramSim, telegramSimAvailable, textOf, type Sent } from '../helpers/telegram-sim';
-import { BY_NINE, OVEN_LAB, bookingStatuses, briocheOutputsToday, counterPieces, ddtCase, ddtFacts, ovenFacts, todayBriochePosted, turnoWorld, type TurnoWorld } from '../helpers/turno-fixtures';
+import { BY_NINE, OVEN_LAB, bookingStatuses, briocheOutputsToday, counterPieces, ddtCase, ddtFacts, ovenFacts, planFacts, todayBriochePosted, turnoWorld, type TurnoWorld } from '../helpers/turno-fixtures';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 test.skip(!domaniAvailable || !telegramSimAvailable, 'misure solo sullo stack locale (scripts/e2e/local.sh measure)');
@@ -893,5 +893,91 @@ test.describe('dopo · punto 5', () => {
     p.notes.push('Decisione della persona: avvisare il cliente o spostare il ritiro. La simulazione non promette nulla, non prenota il forno e non tocca le prenotazioni.');
     p.finish(no && alternative && unchanged ? 'decisione umana' : 'non completato',
       `per le ${clock}: «no» con l'avvio mancato: ${no ? 'sì' : 'no'}; alternativa alle ${ready ?? '—'} (${late ?? '?'} min dopo); prenotazioni invariate e nessuna occupazione creata: ${unchanged ? 'sì' : 'no'}`);
+  });
+});
+
+// ── DOPO, turno intero: banco, titolare, laboratorio e di nuovo banco, sugli stessi dati ──────────────────────
+// Tre persone, ognuna sul suo canale: il banco nell'app, il titolare in Telegram, il laboratorio nell'app. Il seed
+// ha un solo account sintetico per la pasticceria di prova Telegram, quindi le tre superfici usano lo stesso
+// titolare (i divieti per ruolo sono provati nei collaudi d'integrazione). L'orologio dello stack è quello vero:
+// il laboratorio registra la sfornata sul piano del giorno del turno (domani), dalla pagina del piano.
+
+test.describe('dopo · turno intero', () => {
+  test.skip(MODE !== 'after', 'solo misura «dopo»');
+
+  test('TURNO 72 entro le 9 → dose in più, ingredienti e forno → sfornata reale → il banco vede cosa consegnare', async ({ page, request }, info) => {
+    const w = turnoWorld({ pickups: BY_NINE, oven: OVEN_LAB });
+    const statuses = bookingStatuses(w);
+    const counter0 = counterPieces(w, w.recipes.brioche);
+    await ownerPage(page);
+    const p = new Path('TURNO-intero', sim, info.project.name);
+
+    // 1. Banco (app): i ritiri di domani mattina. Stesso percorso di P2b (Magazzino › Ritiri per giorno › Domani).
+    await page.goto(`/inventory/ritiri?data=${w.tomorrow}`);
+    p.taps += 3;
+    await p.tap(page.getByRole('link', { name: 'Mattina, fino alle 12' }));
+    await page.waitForURL(/fino=12:00/u);
+    const section = page.getByTestId('pickups-coverage');
+    await expect(section).toContainText('Restano da pianificare 12 brioche');
+    await section.scrollIntoViewIfNeeded();
+    await p.shot(page, 'banco-ritiri-prima');
+    const counterBefore = (await section.innerText()).replace(/\s+/g, ' ');
+    p.notes.push(`Banco, prima: ${counterBefore.slice(0, 500)}`);
+    const sees72 = /72/u.test(counterBefore) && /Restano da pianificare 12 brioche/u.test(counterBefore);
+
+    // 2. Titolare (Telegram): i 60 del piano, la dose in più con gli ingredienti, il salvataggio, poi il forno sul piano salvato.
+    let reply = await p.say(request, 'Ho coperto tutti i ritiri di domani mattina?', { typed: 2, retyped: 0 });
+    const planned = /Restano da pianificare 12 brioche/u.test(textOf(reply));
+    reply = await p.press(request, button(reply, 'Simula 1 dose in più'));
+    const simText = textOf(reply);
+    const ingredients = /Per 80 brioche gli ingredienti bastano; di burro restano 200 g/u.test(simText)
+      && /72 brioche prenotate, coperte; con 80 ne restano 8 che puoi destinare al banco/u.test(simText);
+    reply = await p.press(request, confirmOf(reply));
+    const savedFour = planIs(w, { Brioche: 4 });
+    reply = await p.say(request, 'Riesco a consegnare le brioche di domani per le 7:30?', { typed: 3, retyped: 0 });
+    const ovenText = textOf(reply);
+    p.notes.push(`Forno: ${ovenText.replace(/\n/g, ' · ').slice(0, 900)}`);
+    const sameVersion = /: 80 pezzi, dal piano di domani, [^(]+\(4 dosi\)\./u.test(ovenText);
+    const ovenOk = /\nIngredienti: per 80 brioche gli ingredienti bastano; di burro restano 200 g/u.test(ovenText)
+      && /\nOrario: sì, se inizi la preparazione entro le 3:09 di domani/u.test(ovenText)
+      && /• 4 infornate da 20 pezzi; il forno ne cuoce 2 insieme: 2 giri di forno da 18 min, 5:54–6:12 e 6:12–6:30\./u.test(ovenText);
+
+    // 3. Laboratorio (app): la sfornata reale sul piano salvato, 70 invece di 80 (Produzione › piano di domani).
+    const planId = tomorrowPlans(w.orgId)[0]?.planId;
+    expect(planId).toBeTruthy();
+    await page.goto(`/production/${planId}`);
+    p.taps += 2;
+    await p.tap(page.getByTestId('complete-production'));
+    const dialog = page.getByRole('dialog');
+    await p.tap(dialog.getByText('Hai ottenuto un numero di pezzi diverso?'));
+    const obtained = dialog.getByTestId('complete-production-obtained');
+    await expect(obtained).toHaveAttribute('placeholder', '80');
+    await p.fill(obtained, '70');
+    await p.shot(page, 'laboratorio-sfornata');
+    await p.tap(dialog.getByRole('button', { name: /^(Sì, ho prodotto questo|Conferma anche sotto zero|Conferma con \d+ rig)/u }));
+    await expect.poll(() => planFacts(w, planId!).status, { timeout: 20_000 }).toBe('completed');
+    const lab = planFacts(w, planId!);
+    const counterDelta = counterPieces(w, w.recipes.brioche) - counter0;
+    p.notes.push(`Laboratorio: piano ${lab.status}, dosi ${lab.posted} su ${lab.batches}, a banco +${counterDelta} (movimenti del piano: ${lab.output})`);
+    if (counterDelta !== 70) p.quantityErrors.push(`a banco +${counterDelta} invece di +70`);
+
+    // 4. Banco (app): gli stessi ritiri, ricalcolati sulla sfornata registrata. Nessun numero riscritto.
+    await page.goto(`/inventory/ritiri?data=${w.tomorrow}&fino=12:00`);
+    p.taps += 4;
+    await expect(section).toContainText('ne mancano 2');
+    await section.scrollIntoViewIfNeeded();
+    await p.shot(page, 'banco-ritiri-dopo');
+    const counterAfter = (await section.innerText()).replace(/\s+/g, ' ');
+    p.notes.push(`Banco, dopo: ${counterAfter.slice(0, 600)}`);
+    const delivers = /Brioche: 72 prenotate, 80 nel piano \(4 dosi da 20\), 70 già sfornate\. Ne mancano 2\./u.test(counterAfter)
+      && /08:30 Sig\.ra Bianchi \(prova\) 12 coperto/u.test(counterAfter) && /09:00 Sig\. Verdi \(prova\) 6 \(da confermare\) ne mancano 2/u.test(counterAfter);
+    const unchanged = JSON.stringify(bookingStatuses(w)) === JSON.stringify(statuses);
+    if (!unchanged) p.quantityErrors.push('il turno ha cambiato lo stato delle prenotazioni');
+    if (ovenFacts(w).occupations !== OVEN_LAB.occupations.length) p.quantityErrors.push('la simulazione del forno ha creato occupazioni');
+    // Nessuno ricopia gli ordini, rifà somme o chiede quale versione del piano vale: verificato dai contatori.
+    const none = p.retyped === 0 && p.mental.length === 0 && p.clarifications === 0;
+    const ok = sees72 && planned && ingredients && savedFour && sameVersion && ovenOk && lab.status === 'completed' && counterDelta === 70 && delivers && unchanged && none;
+    p.finish(p.quantityErrors.length ? 'errore' : ok ? 'giusto' : 'non completato',
+      `banco 72 entro le 9 e 12 da pianificare: ${sees72 && planned ? 'sì' : 'no'}; dose in più con ingredienti: ${ingredients ? 'sì' : 'no'}; piano a 4 dosi: ${savedFour ? 'sì' : 'no'}; forno sul piano salvato (80, 4 dosi, avvio 3:09): ${sameVersion && ovenOk ? 'sì' : 'no'}; sfornata 70 → banco +${counterDelta}; banco: Verdi 6, ne mancano 2: ${delivers ? 'sì' : 'no'}; prenotazioni invariate: ${unchanged ? 'sì' : 'no'}; riscritti ${p.retyped}, conti a mente ${p.mental.length}, chiarimenti ${p.clarifications}`);
   });
 });
