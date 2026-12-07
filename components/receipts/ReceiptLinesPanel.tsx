@@ -871,6 +871,6 @@ function compareText(line: ReceiptLineView, orderLine: { ordered: number; receiv
   const draft = Math.max(0, line.qtyReceived - line.qtyPosted);
   const arrived = line.qtyPosted > 0
     ? `arrivato ${q(line.qtyPosted)} a magazzino${draft > 0 ? ` + ${q(draft)} in bozza` : ''}`
-    : line.receivedBasis !== null || line.qtyReceived > 0 ? `arrivato ${q(line.qtyReceived)} in bozza` : 'arrivato: da verificare';
+    : line.receivedBasis !== null || line.qtyReceived > 0 ? `arrivato ${q(line.qtyReceived)} in bozza` : `arrivato: ${FACT_LABELS.to_verify.toLowerCase()}`;
   return [orderLine ? (ordered !== null ? `Ordinato ${q(ordered)}` : `Ordinato ${formatQuantityFull(orderLine.ordered)} ${UNIT_SHORT[orderLine.unit]}`) : 'Fuori ordine', onDdt, arrived].join(' · ');
 }
