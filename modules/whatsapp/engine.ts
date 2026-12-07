@@ -1071,7 +1071,7 @@ async function showPrepared(
       if (!proposal) { turn.out.push(text('Questa proposta è cambiata nel frattempo: riscrivimi la richiesta.')); return; }
       if (preface) turn.out.push(text(preface));
       turn.out.push(result.sim
-        ? simulationMessage({ proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes, confirmLabel: result.confirmLabel, verdict: result.sim.verdict })
+        ? simulationMessage({ proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes, confirmLabel: result.confirmLabel, verdict: result.sim.verdict, fit: result.sim.fitLabel })
         : proposalMessage({
           proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes,
           confirmLabel: result.confirmLabel, canFix: frame?.kind !== 'direct',
@@ -1162,6 +1162,14 @@ function answerPayload(pending: StoredPending, reply: string, turn: Turn): Recor
 }
 
 /** true = la risposta ha completato (o aggiornato) la proposta che aspettava un dato. */
+/** Il quadro da correggere. Simulazione: la scelta «sostituiscono / si aggiungono» presa prima resta valida. */
+function amendBase(stored: StoredPayload): Frame | null {
+  if (!stored.frame) return null;
+  return stored.frame.kind === 'check' && stored.draft
+    ? { ...stored.frame, existing: (stored.draft.payload as { existing?: 'add' | 'replace' | null }).existing ?? stored.frame.existing ?? null }
+    : stored.frame;
+}
+
 async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Promise<boolean> {
   const pending = proposal.pending as StoredPending | null;
   const stored = proposal.payload as unknown as StoredPayload;
@@ -1206,11 +1214,7 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
 
   if (pending.field === 'amend') {
     if (stored.frame) {
-      // Simulazione: la scelta «sostituiscono / si aggiungono» presa prima resta valida dopo la correzione.
-      const base: Frame = stored.frame.kind === 'check' && stored.draft
-        ? { ...stored.frame, existing: (stored.draft.payload as { existing?: 'add' | 'replace' | null }).existing ?? stored.frame.existing ?? null }
-        : stored.frame;
-      const amended = amendFrame(base, reply, ictx);
+      const amended = amendFrame(amendBase(stored)!, reply, ictx);
       if (!amended || (amended.type !== 'write' && amended.type !== 'ask')) return false;
       if (amended.type === 'write') await propose(turn, amended.draft, amended.frame, amended.notes, proposal.source_event_id, proposal);
       else {
@@ -1308,7 +1312,7 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
       turn.out.push(text('Questa simulazione è stata cambiata nell\'app: il pulsante di prima non vale più. Ecco la versione di adesso:'));
       turn.out.push(simulationMessage({
         proposalId: current.id, revision: current.revision, title: now.title ?? current.summary, lines: now.lines ?? [], notes: now.notes ?? [],
-        confirmLabel: now.confirmLabel ?? 'Salva piano', verdict: now.sim.verdict,
+        confirmLabel: now.confirmLabel ?? 'Salva piano', verdict: now.sim.verdict, fit: now.sim.fitLabel,
       }));
       return;
     }
@@ -1359,6 +1363,17 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
       const amending = proposal.kind === 'write' && pending?.field === 'amend';
       const option = proposal.kind === 'question' || amending ? pending?.options?.[parsed.index ?? -1] : undefined;
       if (!option || !(await answer(turn, proposal, option.value ?? option.label))) turn.out.push(text('Questo pulsante non è valido.'));
+      return;
+    }
+    case 'fit': {
+      // «Usa 2 crostate»: la stessa correzione di «Modifica quantità» → «2 crostate», con un tocco. Ricalcola con i
+      // dati di adesso e mostra la nuova versione (revisione nuova); il salvataggio resta il suo tocco.
+      const option = stored.sim?.fixOptions?.[0];
+      const base = amendBase(stored);
+      if (proposal.kind !== 'write' || pending || !stored.sim?.fitLabel || !option || !base) { turn.out.push(text('Questo pulsante non è valido.')); return; }
+      const amended = amendFrame(base, option.value ?? option.label, { today: turn.today, catalog: turn.catalog });
+      if (!amended || amended.type !== 'write') { turn.out.push(text('Questo pulsante non è valido.')); return; }
+      await propose(turn, amended.draft, amended.frame, amended.notes, proposal.source_event_id, proposal);
       return;
     }
     case 'calc':

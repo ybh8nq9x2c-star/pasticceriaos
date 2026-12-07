@@ -63,6 +63,9 @@ export interface SimulationView {
   /** «Modifica quantità»: la domanda e le risposte pronte (≤ 20 caratteri, una per riga suggerita). */
   fixPrompt: string;
   fixOptions: { label: string; value: string }[];
+  /** «Usa 2 crostate»: applica subito il suggerimento (la prima risposta pronta) e ricalcola; il salvataggio resta
+   *  un tocco a parte. Assente se non c'è un suggerimento o se il testo supera i 20 caratteri di WhatsApp. */
+  fitLabel?: string | null;
 }
 
 export type PreviewResult<R> =

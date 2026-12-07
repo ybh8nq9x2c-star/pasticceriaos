@@ -607,6 +607,15 @@ export function limitsText(result: SimResult, dayLabel: (iso: string) => string)
   return out;
 }
 
+/** «Restano da coprire 250 g di burro»: la stessa frase accanto al salvataggio, in chat e nell'app. */
+export function shortText(result: Pick<SimResult, 'needs'>): string | null {
+  const short = result.needs.filter((n) => n.status === 'short').map((n) => `${amountText(n.shortage, n.unit)} di ${n.name.toLowerCase()}`);
+  return short.length > 0 ? `Restano da coprire ${short.join(' e ')}` : null;
+}
+
+/** Etichetta del salvataggio: con qualcosa ancora da coprire il piano si salva comunque, in bozza, e lo si dice. */
+export const saveLabel = (verdict: SimResult['verdict']): string => (verdict === 'short' ? 'Salva in bozza' : 'Salva piano');
+
 /** «Vedi il calcolo»: dosi, fabbisogno congiunto per ingrediente, saldo, poi arrivi e limiti. */
 export function calcText(result: SimResult, dayLabel: (iso: string) => string): string[] {
   const lines = result.lines.filter((l) => l.batches > 0).map((l) => {

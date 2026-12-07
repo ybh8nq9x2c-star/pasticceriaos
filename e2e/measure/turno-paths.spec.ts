@@ -438,13 +438,14 @@ test.describe('dopo', () => {
     // Cento brioche: coperti tutti gli 82, 18 per il banco; di burro ne mancano 100 g (la consegna di domani non si conta).
     const pickupsOk = /82 brioche prenotate, coperte; con 100 ne restano 18 che puoi destinare al banco/u.test(shown);
     const shortOk = /mancano 100 g di burro/u.test(shown);
-    // La mancanza di burro è una decisione del titolare: il conto, poi «Salva così».
+    // La mancanza di burro è una decisione del titolare: il conto, poi il salvataggio («Salva in bozza» dal punto 4B).
     const calc = await p.press(request, button(preview, 'Vedi il calcolo'));
+    const saveText = confirmOf(calc)?.text ?? '?';
     await p.press(request, confirmOf(calc));
     const saved = planIs(w, { Brioche: 5 });
     const unchanged = JSON.stringify(bookingStatuses(w)) === JSON.stringify(statuses);
     if (!unchanged) p.quantityErrors.push('il salvataggio del piano ha cambiato lo stato delle prenotazioni');
-    p.notes.push('La mancanza di 100 g di burro (con la dose che copre le 11:00) resta una decisione del titolare: «Vedi il calcolo» → «Salva così».');
+    p.notes.push(`La mancanza di 100 g di burro (con la dose che copre le 11:00) resta una decisione del titolare: «Vedi il calcolo» → «${saveText}».`);
     p.finish(p.quantityErrors.length ? 'errore' : counted && pickupsOk && shortOk && saved ? 'giusto' : 'non completato',
       `fasce: ${counted ? 'sì' : 'no'}; anteprima ritiri: ${pickupsOk ? 'sì' : 'no'}; burro: ${shortOk ? 'sì' : 'no'}; piano: ${plansText(w)}; prenotazioni invariate: ${unchanged ? 'sì' : 'no'}`);
   });
@@ -608,5 +609,83 @@ test.describe('dopo', () => {
     } finally {
       await desk.close();
     }
+  });
+});
+
+// ── DOPO, punto 4: meno lavoro durante il turno ────────────────────────────────────────────────────
+
+test.describe('dopo · punto 4', () => {
+  test.skip(MODE !== 'after', 'solo misura «dopo»');
+
+  test('P4a «Usa 2 crostate» in Telegram: un tocco ricalcola, il salvataggio resta a parte', async ({ request }, info) => {
+    const w = turnoWorld({ plan: null });
+    const p = new Path('P4a-usa-2-crostate', sim, info.project.name);
+    let reply = await p.say(request, QUESTION, { typed: 5, retyped: 0 });
+    p.notes.push(`Pulsanti: ${buttonsOf(reply).map((b) => b.text).join(' · ')}`);
+    const fit = button(reply, 'Usa 2 crostate');
+    expect(fit, textOf(reply)).toBeTruthy();
+    reply = await p.press(request, fit);
+    // Ricalcolato e non salvato: il piano nasce solo dal tocco di salvataggio.
+    const recalculated = /Per 60 brioche e 2 crostate gli ingredienti bastano/u.test(textOf(reply)) && tomorrowPlans(w.orgId).length === 0;
+    p.notes.push(`Dopo «Usa 2 crostate»: ${textOf(reply).split('\n')[0]} · pulsanti ${buttonsOf(reply).map((b) => b.text).join(' · ')}; ancora nessun piano: ${recalculated ? 'sì' : 'no'}`);
+    await p.press(request, confirmOf(reply));
+    const ok = planIs(w, { Brioche: 3, Crostata: 2 });
+    p.finish(ok && recalculated ? 'giusto' : 'non completato', `piano di domani: ${plansText(w)}; ricalcolo senza salvare: ${recalculated ? 'sì' : 'no'}`);
+  });
+
+  test('P4b «Salva in bozza» con ciò che resta da coprire: ricevuta con l\'effetto, l\'ordine a parte', async ({ request }, info) => {
+    const w = turnoWorld({ plan: null });
+    const orders = () => Number(db(`select count(*) from purchase_orders where organization_id = '${w.orgId}'`));
+    const ordersBefore = orders();
+    const p = new Path('P4b-salva-in-bozza', sim, info.project.name);
+    let reply = await p.say(request, QUESTION, { typed: 5, retyped: 0 });
+    reply = await p.press(request, button(reply, 'Vedi il calcolo'));
+    const toCover = textOf(reply).split('\n').find((l) => /^Restano da coprire/u.test(l)) ?? '';
+    const label = confirmOf(reply)?.text ?? '';
+    p.notes.push(`Accanto al salvataggio: «${toCover}» · pulsante «${label}»`);
+    reply = await p.press(request, confirmOf(reply));
+    const receipt = textOf(reply);
+    p.notes.push(`Ricevuta: ${receipt.replace(/\n/g, ' · ').slice(0, 500)}`);
+    const effect = /Restano da coprire 250 g di burro: il magazzino non si muove e nessun ordine è stato preparato/u.test(receipt)
+      && /inviarlo è un passo a parte/u.test(receipt) && /Apri il piano di domani: http/u.test(receipt);
+    const ok = planIs(w, { Brioche: 3, Crostata: 3 }) && orders() === ordersBefore;
+    p.finish(ok && effect && label === 'Salva in bozza' && toCover === 'Restano da coprire 250 g di burro.' ? 'giusto' : 'non completato',
+      `etichetta «${label}»; effetto detto: ${effect ? 'sì' : 'no'}; ordini ${orders() - ordersBefore}; piano di domani: ${plansText(w)}`);
+  });
+
+  test('P4d «Ne sono uscite 54 invece di 60»: le brioche del piano di oggi, previsti e ottenuti prima del tocco', async ({ request }, info) => {
+    const w = turnoWorld({ plan: null, todayPlan: { brioche: 3 } });
+    const before = counterPieces(w, w.recipes.brioche);
+    const p = new Path('P4d-sfornata', sim, info.project.name);
+    let reply = await p.say(request, 'Ne sono uscite 54 invece di 60', { typed: 2, retyped: 0 });
+    const said = textOf(reply);
+    p.notes.push(`Riepilogo: ${said.replace(/\n/g, ' · ').slice(0, 500)}`);
+    const shown = /Sfornata di oggi: Brioche, 3 dosi del piano/u.test(said) && /ottenuti 54 su 60 previsti: a banco carico 54/u.test(said);
+    const save = confirmOf(reply);
+    if (save) reply = await p.press(request, save);
+    const posted = todayBriochePosted(w);
+    const delta = counterPieces(w, w.recipes.brioche) - before;
+    const outputs = briocheOutputsToday(w);
+    if (delta !== 0 && delta !== 54) p.quantityErrors.push(`a banco +${delta} invece di +54`);
+    if (outputs.length > 1) p.quantityErrors.push(`${outputs.length} carichi della stessa sfornata`);
+    p.finish(delta === 54 && posted?.posted === 3 && shown ? 'giusto' : (p.quantityErrors.length ? 'errore' : 'non completato'),
+      `banco +${delta}; infornate postate ${posted?.posted ?? '?'} su ${posted?.batches ?? '?'}; previsti e ottenuti prima del tocco: ${shown ? 'sì' : 'no'}`);
+  });
+
+  test('P4d-ritiri con le prenotazioni di oggi: i ritiri che cambiano prima del tocco, nessuna prenotazione toccata', async ({ request }, info) => {
+    const w = turnoWorld({ plan: null, todayPlan: { brioche: 3 }, pickups: BY_NINE, pickupsDay: 'today' });
+    const statuses = bookingStatuses(w);
+    const p = new Path('P4d-sfornata-ritiri', sim, info.project.name);
+    let reply = await p.say(request, 'Ne sono uscite 54 invece di 60', { typed: 2, retyped: 0 });
+    const said = textOf(reply);
+    p.notes.push(`Riepilogo: ${said.replace(/\n/g, ' · ').slice(0, 600)}`);
+    const pickups = /Ritiri di oggi, [^:]+: 72 brioche prenotate; con 54 ne mancano 18 dai ritiri delle 08:30 in poi\./u.test(said)
+      && /i 18 pezzi che mancano li assegni tu, nessun cliente viene tolto da solo/u.test(said);
+    const save = confirmOf(reply);
+    if (save) reply = await p.press(request, save);
+    const unchanged = JSON.stringify(bookingStatuses(w)) === JSON.stringify(statuses);
+    if (!unchanged) p.quantityErrors.push('la sfornata ha cambiato lo stato delle prenotazioni');
+    p.finish(p.quantityErrors.length ? 'errore' : pickups && todayBriochePosted(w)?.posted === 3 ? 'giusto' : 'non completato',
+      `ritiri nel riepilogo: ${pickups ? 'sì' : 'no'}; prenotazioni invariate: ${unchanged ? 'sì' : 'no'}`);
   });
 });

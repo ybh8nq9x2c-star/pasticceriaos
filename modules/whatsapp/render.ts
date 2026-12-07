@@ -8,7 +8,7 @@ import type { OutMessage } from './meta';
 export const buttonId = (proposalId: string, revision: number, verb: string) => `p:${proposalId}:${revision}:${verb}`;
 
 export function parseButtonId(id: string): { proposalId: string; revision: number; verb: string; index: number | null } | null {
-  const m = /^p:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{1,6}):(confirm|fix|cancel|choice|answer|calc|open)(?::(\d{1,2}))?$/u.exec(id);
+  const m = /^p:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{1,6}):(confirm|fix|cancel|choice|answer|calc|open|fit)(?::(\d{1,2}))?$/u.exec(id);
   if (!m) return null;
   return { proposalId: m[1], revision: Number(m[2]), verb: m[3], index: m[4] === undefined ? null : Number(m[4]) };
 }
@@ -36,16 +36,21 @@ export function proposalMessage(args: {
 /**
  * Simulazione del piano di un giorno: la risposta stessa è il riepilogo. Se manca qualcosa i pulsanti aiutano a
  * capire e correggere («Modifica quantità», «Vedi il calcolo», «Apri nell'app»); se basta, il primo salva.
+ * Con un suggerimento che ci sta («Usa 2 crostate») il primo pulsante lo applica subito: ricalcola, non salva.
+ * «Modifica quantità» resta in «Vedi il calcolo» e nella risposta ricalcolata.
  * Tre pulsanti al massimo, 20 caratteri ciascuno: gli stessi limiti di WhatsApp.
  */
 export function simulationMessage(args: {
   proposalId: string; revision: number; title: string; lines: readonly string[]; notes?: readonly string[];
-  confirmLabel: string; verdict: 'covered' | 'short' | 'unknown';
+  confirmLabel: string; verdict: 'covered' | 'short' | 'unknown'; fit?: string | null;
 }): OutMessage {
   const id = (verb: string) => buttonId(args.proposalId, args.revision, verb);
-  const buttons = args.verdict === 'short'
-    ? [{ id: id('fix'), title: 'Modifica quantità' }, { id: id('calc'), title: 'Vedi il calcolo' }, { id: id('open'), title: 'Apri nell\'app' }]
-    : [{ id: id('confirm'), title: args.confirmLabel }, { id: id('fix'), title: 'Modifica quantità' }, { id: id('open'), title: 'Apri nell\'app' }];
+  const fit = args.verdict === 'short' && args.fit && args.fit.length <= 20 ? args.fit : null;
+  const buttons = fit
+    ? [{ id: id('fit'), title: fit }, { id: id('calc'), title: 'Vedi il calcolo' }, { id: id('open'), title: 'Apri nell\'app' }]
+    : args.verdict === 'short'
+      ? [{ id: id('fix'), title: 'Modifica quantità' }, { id: id('calc'), title: 'Vedi il calcolo' }, { id: id('open'), title: 'Apri nell\'app' }]
+      : [{ id: id('confirm'), title: args.confirmLabel }, { id: id('fix'), title: 'Modifica quantità' }, { id: id('open'), title: 'Apri nell\'app' }];
   return { type: 'buttons', body: summaryText(args.title, args.lines, args.notes ?? []), buttons };
 }
 

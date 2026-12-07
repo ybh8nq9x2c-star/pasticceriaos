@@ -232,8 +232,18 @@ const COVERED = 'Per 60 brioche e 2 crostate gli ingredienti bastano';
 const button = (messages: Sent[], label: string) => buttonsOf(messages).find((b) => b.text === label);
 const labels = (messages: Sent[]) => buttonsOf(messages).map((b) => b.text);
 
-/** «Modifica quantità» → «2 crostate»: la chat corregge una riga sola, giorno e brioche restano. */
+/**
+ * «2 crostate» in chat: dal punto 4A del turno il suggerimento è il primo pulsante («Usa 2 crostate»), un tocco che
+ * corregge la riga delle crostate e ricalcola; giorno e brioche restano. «Modifica quantità» → «2 crostate» resta
+ * nel conto («Vedi il calcolo»).
+ */
 async function twoCrostateInChat(p: Path, request: APIRequestContext, from: Sent[]): Promise<Sent[]> {
+  const fit = button(from, 'Usa 2 crostate');
+  if (fit) {
+    const fixed = await p.press(request, fit);
+    expect(textOf(fixed)).toContain(COVERED);
+    return fixed;
+  }
   const fix = await p.press(request, button(from, 'Modifica quantità'));
   expect(textOf(fix)).toMatch(/Che quantità cambio\?/u);
   const fixed = await p.press(request, button(fix, '2 crostate'));
@@ -268,7 +278,7 @@ test.describe('dopo', () => {
     expect(answer).toContain(HEADLINE);
     expect(answer).toContain(FIT);
     expect(answer).toMatch(/In arrivo: 2 kg di burro, consegna attesa domani.*non lo conto finché non lo ricevi/u);
-    expect(labels(first)).toEqual(['Modifica quantità', 'Vedi il calcolo', 'Apri nell\'app']);
+    expect(labels(first)).toEqual(['Usa 2 crostate', 'Vedi il calcolo', 'Apri nell\'app']);
     const fixed = await twoCrostateInChat(p, request, first);
     expect(labels(fixed)).toEqual(['Salva piano', 'Modifica quantità', 'Apri nell\'app']);
     const saved = await p.press(request, confirmOf(fixed));
@@ -373,21 +383,21 @@ test.describe('dopo', () => {
 
   // ── verifiche del comportamento (non entrano nel confronto prima/dopo) ──
 
-  test('V1 «Vedi il calcolo», poi correzione nell\'app: il «Salva così» vecchio della chat non salva', async ({ page, request }, info) => {
+  test('V1 «Vedi il calcolo», poi correzione nell\'app: il «Salva in bozza» vecchio della chat non salva', async ({ page, request }, info) => {
     const w = domaniWorld();
     await ownerPage(page);
     const p = new Path('V1-pulsante-vecchio', sim, info.project.name);
     const first = await p.say(request, QUESTION, { typed: 5, retyped: 0 });
     const calc = await p.press(request, button(first, 'Vedi il calcolo'));
     expect(textOf(calc)).toContain('Burro: 3 dosi × 300 g + 3 dosi × 250 g = 1,65 kg; in magazzino 1,4 kg → mancano 250 g');
-    expect(labels(calc)).toEqual(['Salva così', 'Modifica quantità', 'Apri nell\'app']);
+    expect(labels(calc)).toEqual(['Salva in bozza', 'Modifica quantità', 'Apri nell\'app']);
     const proposalId = /proposta=([0-9a-f-]{36})/u.exec(await linkOf(request, calc, p))![1];
     const before = Number(db1(`select revision from whatsapp_proposals where id = '${proposalId}'`));
     await page.goto(`/production/simula?proposta=${proposalId}`);
     await page.getByRole('button', { name: 'Diminuisci dosi di Crostata' }).click();
     await expect(page.getByTestId('sim-answer')).toContainText(COVERED);
     await expect.poll(() => Number(db1(`select revision from whatsapp_proposals where id = '${proposalId}'`)), { timeout: 15_000 }).toBeGreaterThan(before);
-    const stale = await p.press(request, button(calc, 'Salva così'));
+    const stale = await p.press(request, button(calc, 'Salva in bozza'));
     expect(textOf(stale)).toContain('Questa simulazione è stata cambiata nell\'app: il pulsante di prima non vale più.');
     expect(textOf(stale)).toContain(COVERED);
     expect(tomorrowPlans(w.orgId), 'il pulsante vecchio non deve salvare 3 crostate').toEqual([]);
@@ -418,10 +428,10 @@ test.describe('dopo', () => {
     await ownerPage(page);
     const p = new Path('V3-residuo', sim, info.project.name);
     await page.goto(`/production/simula?q=${encodeURIComponent(QUESTION)}`);
-    await expect(page.getByTestId('sim-save')).toHaveText('Salva così');
+    await expect(page.getByTestId('sim-save')).toHaveText('Salva in bozza');
     await p.tap(page.getByTestId('sim-save'));
     const receipt = page.getByTestId('sim-receipt');
-    await expect(receipt).toContainText('Manca ancora 250 g di burro');
+    await expect(receipt).toContainText('Restano da coprire 250 g di burro: il magazzino non si muove e nessun ordine è stato preparato');
     await expect(page.getByTestId('sim-draft-order')).toBeVisible();
     await p.shot(page, 'ricevuta-con-mancanza');
     await p.tap(page.getByTestId('sim-draft-order'));
@@ -528,7 +538,7 @@ test.describe('dopo', () => {
     const first = await p.say(request, QUESTION, { typed: 5, retyped: 0 });
     await page.goto(await linkOf(request, first, p));
     await expect(page.getByTestId('sim-answer')).toContainText(HEADLINE);
-    await expect(page.getByTestId('sim-save')).toHaveText('Salva così');
+    await expect(page.getByTestId('sim-save')).toHaveText('Salva in bozza');
     const fixed = await twoCrostateInChat(p, request, first);
     // La pagina è ancora sulla revisione di prima (3 crostate): il suo salvataggio non deve scrivere.
     await p.tap(page.getByTestId('sim-save'));

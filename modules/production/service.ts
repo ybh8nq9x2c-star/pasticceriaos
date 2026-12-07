@@ -17,7 +17,7 @@ import * as repo from './repository';
 import { aggregateLiveRequirements, QUANTITY_EPS, sumRequirements, type RecipeBomForReq, type LiveRequirement } from './requirements';
 import type { SimIncoming, SimWorld } from './simulation';
 import { getPickupSummary } from '@/modules/customers/service';
-import { pickupCoverage, type CoverageOrder, type PickupCoverage } from './pickup-coverage';
+import { pickupCoverage, type CoverageInput, type CoverageOrder, type PickupCoverage } from './pickup-coverage';
 import { computeApplyCandidates } from './template';
 import { computePlanPreflight, romeToday, type PreflightResult } from './preflight';
 import { recipeCoverage, sharedStock, type RecipeCoverage, type SharedStock } from './coverage';
@@ -376,15 +376,23 @@ export async function loadSimulationWorld(raw: unknown): Promise<{ world: SimWor
  * dell'anteprima della simulazione. Solo letture con la sessione (RLS per organizzazione).
  */
 export async function getPickupCoverage(raw: unknown): Promise<PickupCoverage> {
+  return pickupCoverage(await getPickupCoverageInput(raw));
+}
+
+/**
+ * Ciò che la ripartizione legge (prenotazioni, piano, pezzi caricati dal piano), senza calcolarla: serve a chi deve
+ * dire PRIMA di una conferma che cosa cambierebbe (la sfornata effettiva: «ne sono uscite 54 invece di 60»).
+ */
+export async function getPickupCoverageInput(raw: unknown): Promise<CoverageInput> {
   const orgId = await requireOrgId();
   const { date, until, recipeIds } = pickupCoverageSchema.parse(raw);
   const [{ orders }, plan] = await Promise.all([getPickupSummary(date), repo.getPlanByDate(orgId, date)]);
   const ids = [...new Set(orders.flatMap((o) => o.items.map((i) => i.recipeId)).filter((id): id is string => !!id))];
   const [recipes, produced] = await Promise.all([repo.getRecipeYields(orgId, ids), plan ? repo.getPlanOutputs(orgId, plan.id) : Promise.resolve({} as Record<string, number>)]);
-  return pickupCoverage({
+  return {
     date, until, orders, recipes, produced, recipeIds: recipeIds ?? null,
     plan: plan ? { id: plan.id, status: plan.status, items: plan.items.map((i) => ({ recipeId: i.recipeId, batches: i.batchCount, postedBatches: i.postedBatchCount })) } : null,
-  });
+  };
 }
 
 /** Il piano già creato con questa chiave di richiesta, se c'è: un secondo salvataggio la riconosce. */

@@ -37,6 +37,8 @@ import { ingredientInfo, movements, recipeMargin, recipeView } from './handlers/
 
 const LIST: Action[] = [
   production.planView, production.requirements, production.planSet, production.quickProduce, production.planComplete, production.applyTemplate,
+  // «Ne sono uscite 54 invece di 60»: la sfornata del piano di oggi riconosciuta dai pezzi previsti (stesso servizio).
+  production.outputActual,
   orders.status, orders.draftCreate, orders.send, orders.cancel, placeShared,
   receipts.query, receipts.record, receipts.recordWithoutOrder, receipts.receiveAll, receipts.open, receipts.openFromDocument,
   // 094: DDT → catalogo → ricevimento. Prodotti nuovi solo per un fornitore GIÀ in anagrafica.

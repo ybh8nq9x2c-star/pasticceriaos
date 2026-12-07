@@ -358,6 +358,40 @@
    "note": "Prima riceveva il banco di oggi, una risposta su un altro periodo. Il sito elenca i piani passati in Produzione."
   },
   {
+   "id": "P22",
+   "area": "Produzione",
+   "said": "ne sono uscite 54 invece di 60",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:production.output_actual"
+   ],
+   "before": [
+    "explain"
+   ],
+   "note": "Aggiunto il 2026-12-07 (turno, punto 4D): prodotto e dosi dal piano di oggi; più candidati → si chiede quale. «before» a 7e26e27: «Di quale prodotto?»."
+  },
+  {
+   "id": "P23",
+   "area": "Produzione",
+   "said": "ho sfornato 92 pezzi rispetto ai 100 previsti",
+   "roles": [
+    "owner",
+    "baker"
+   ],
+   "status": "chat",
+   "expect": [
+    "propose:production.output_actual"
+   ],
+   "before": [
+    "explain"
+   ],
+   "note": "Aggiunto il 2026-12-07 (turno, punto 4D): come P22, con «pezzi» e «previsti»."
+  },
+  {
    "id": "R01",
    "area": "Ricette e anagrafiche",
    "said": "cosa c'è nella crostata?",

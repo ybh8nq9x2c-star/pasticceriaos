@@ -6,9 +6,11 @@ import { BusinessRuleError } from '@/lib/errors';
 import { formatQuantityFull } from '@/lib/units';
 import * as production from '@/modules/production/service';
 import type { ProductionPlan, ProductionPlanItem } from '@/modules/production/types';
-import { doseOutputText, wholeBatches } from '@/modules/production/simulation';
+import { doseOutputText, pieceName, wholeBatches } from '@/modules/production/simulation';
+import { pickupCoverage, simulationPickupLines } from '@/modules/production/pickup-coverage';
 import { formatDate, formatQty } from '../language';
 import { reasonOf } from '../errors';
+import { siteLink } from '../site-link';
 import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
 import { derivedKey } from './counter';
 
@@ -242,6 +244,113 @@ export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { 
       }
     }
     return { lines: ['Produzione registrata:', ...lines] };
+  },
+};
+
+// ── «Ne sono uscite 54 invece di 60»: la sfornata del piano di oggi, detta senza il prodotto ─────────────
+// Prodotto e dosi si riconoscono dal piano di OGGI: le dosi di una ricetta non ancora registrate che danno proprio i
+// pezzi previsti detti («invece di 60»). Una sola: il riepilogo è quello di «ho sfornato …» (stessa azione di dominio
+// production.quickProduce, stessa chiave, ingredienti per dosi intere, a banco l'ottenuto) con previsti, ottenuti e i
+// ritiri di oggi che cambiano. Più d'una: si chiede quale. Nessuna: si dice che cosa resta da registrare. Per i pezzi
+// che mancano ai ritiri nessun cliente viene scelto: si dice quanti sono, da assegnare. Le dosi già registrate non
+// si registrano di nuovo (niente doppio scarico).
+const outputSchema = z.object({
+  obtained: z.number().int().min(0).max(100_000),
+  expected: z.number().int().positive().max(100_000).nullable(),
+  recipeId: uuid.nullable().optional(),
+}).strict();
+type OutputPayload = z.infer<typeof outputSchema>;
+export const OUTPUT_ACTUAL = 'production.output_actual';
+
+/** I ritiri di oggi della ricetta con i pezzi davvero usciti: ciò che cambierebbe alla conferma. */
+async function pickupsAfterOutput(today: string, recipeId: string, recipeName: string, doses: number, obtained: number): Promise<string[]> {
+  const input = await production.getPickupCoverageInput({ date: today, until: null, recipeIds: [recipeId] });
+  // Lo stesso conteggio dei ritiri, con le dosi registrate e i pezzi usciti al posto della resa di ricetta.
+  const before = pickupCoverage(input).products.find((p) => p.recipeId === recipeId);
+  const after = pickupCoverage({
+    ...input,
+    produced: { ...input.produced, [recipeId]: (before?.produced ?? 0) + obtained },
+    plan: input.plan ? { ...input.plan, items: input.plan.items.map((i) => (i.recipeId === recipeId ? { ...i, postedBatches: Math.min(i.batches, i.postedBatches + doses) } : i)) } : null,
+  });
+  const product = after.products.find((p) => p.recipeId === recipeId);
+  if (!product || product.window.booked === 0) return [`Nessun ritiro di ${pieceName(recipeName, 2)} prenotato per oggi: i ${formatQty(obtained)} pezzi vanno tutti a banco.`];
+  const lines = simulationPickupLines(after, (iso) => formatDate(iso, today));
+  if ((product.missing ?? 0) > 0) {
+    lines.push(`Le prenotazioni restano come sono: i ${formatQty(product.missing!)} pezzi che mancano li assegni tu, nessun cliente viene tolto da solo.`);
+  }
+  return lines;
+}
+
+export const outputActual: WriteAction<OutputPayload, { items: ProducedLine[] }> = {
+  id: OUTPUT_ACTUAL, kind: 'write', domain: 'produzione', roles: WRITERS,
+  effects: 'Registra la sfornata di una ricetta del piano di oggi con i pezzi davvero ottenuti, riconoscendola dai pezzi previsti: ingredienti scaricati per le dosi intere, a banco i pezzi ottenuti, dosi contate nel piano. Mostra prima i ritiri di oggi che cambiano; nessuna prenotazione viene toccata. Ripetibile senza doppio scarico.',
+  service: 'production.getPlanForDate + getPickupCoverageInput; production.quickProduce (requestKey, actualOutput)',
+  idempotent: true,
+  schema: outputSchema,
+  async preview({ obtained, expected, recipeId }, ctx) {
+    const plan = await production.getPlanForDate(ctx.today);
+    const said = `Ne sono uscite ${formatQty(obtained)}${expected !== null ? ` invece di ${formatQty(expected)}` : ''}`;
+    if (!plan || (plan.status !== 'draft' && plan.status !== 'in_progress')) {
+      return blocked(`${said}: oggi non c'è un piano in corso a cui legarle. Dimmi il prodotto, ad esempio «ho sfornato ${formatQty(obtained)} brioche».`);
+    }
+    const open = plan.items
+      .map((i) => ({ item: i, left: Math.max(0, i.batchCount - i.postedBatchCount), per: i.piecesPerBatch ?? null }))
+      .filter((x) => x.left > 0);
+    const leftText = (x: (typeof open)[number]) =>
+      `${x.item.recipeName} ${batches(x.left)}${x.per !== null ? ` (${formatQty(x.left * x.per)} ${pieceName(x.item.recipeName, x.left * x.per)})` : ''}`;
+    // Le dosi che danno i pezzi previsti detti: tutte quelle che restano, oppure un'infornata di una parte di esse
+    // (60 previsti con 20 a dose = 3 dosi). Senza previsto: tutte le dosi che restano.
+    const doses = (x: (typeof open)[number]): number | null => {
+      if (expected === null) return x.left;
+      if (x.per === null || x.per <= 0 || expected % x.per !== 0) return null;
+      const n = expected / x.per;
+      return n >= 1 && n <= x.left ? n : null;
+    };
+    const pool = open
+      .filter((x) => !recipeId || x.item.recipeId === recipeId)
+      .map((x) => ({ ...x, doses: doses(x) }))
+      .filter((x): x is (typeof open)[number] & { doses: number } => x.doses !== null);
+    if (pool.length === 0) {
+      if (open.length === 0) return blocked(`${said}: le dosi del piano di oggi risultano già tutte registrate, quindi non le registro una seconda volta. Se a banco i pezzi sono diversi, correggili dal conteggio del banco.`);
+      return blocked(`${said}: nel piano di oggi non trovo dosi da registrare che diano ${expected !== null ? `${formatQty(expected)} pezzi` : 'quei pezzi'}. Restano da registrare: ${open.map(leftText).join(', ')}. Dimmi il prodotto, ad esempio «ho sfornato ${formatQty(obtained)} ${pieceName(open[0].item.recipeName, obtained)}».`);
+    }
+    if (pool.length > 3) {
+      return blocked(`${said}: nel piano di oggi più prodotti danno ${expected !== null ? `${formatQty(expected)} pezzi` : 'quei pezzi'} (${pool.map((x) => x.item.recipeName).join(', ')}). Dimmi quale, ad esempio «ho sfornato ${formatQty(obtained)} ${pieceName(pool[0].item.recipeName, obtained)}».`);
+    }
+    if (pool.length > 1) {
+      return {
+        kind: 'choose',
+        question: `${said}: di quale prodotto del piano di oggi? ${pool.map((x) => `${x.item.recipeName}, ${batches(x.doses)}${x.per !== null ? ` da ${formatQty(x.per)}` : ''}`).join(' · ')}.`,
+        options: pool.map((x) => ({ label: x.item.recipeName.slice(0, 20), payload: { obtained, expected, recipeId: x.item.recipeId } })),
+      };
+    }
+    const target = pool[0];
+    const base = await quickProduce.preview({
+      items: [{
+        recipeId: target.item.recipeId, recipeName: target.item.recipeName, batchCount: target.doses,
+        line: `${target.item.recipeName} · ${formatQty(obtained)} pezzi`, requestedPieces: null, piecesPerBatch: target.per, obtainedPieces: obtained,
+      }],
+    }, ctx);
+    if (base.kind !== 'ready') return base;
+    return {
+      ...base,
+      title: `Sfornata di oggi: ${target.item.recipeName}, ${batches(target.doses)} del piano`,
+      lines: [...base.lines, ...(await pickupsAfterOutput(ctx.today, target.item.recipeId, target.item.recipeName, target.doses, obtained))],
+    };
+  },
+  async apply(resolved, ctx) {
+    const done = await quickProduce.apply(resolved, ctx);
+    const banco = siteLink('/banco');
+    const plan = await production.getPlanForDate(ctx.today);
+    const planLink = plan ? siteLink(`/production/${plan.id}`) : null;
+    return {
+      lines: [
+        ...done.lines,
+        'Piano di oggi, Oggi e Banco leggono questa registrazione: nessuna prenotazione è cambiata.',
+        ...(planLink ? [`Apri il piano di oggi: ${planLink}`] : []),
+        ...(banco ? [`Apri il banco: ${banco}`] : []),
+      ],
+    };
   },
 };
 

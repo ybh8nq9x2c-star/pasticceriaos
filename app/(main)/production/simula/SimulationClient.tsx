@@ -19,7 +19,7 @@ import { StickyActionBar } from '@/components/ui/StickyActionBar';
 import { cn } from '@/lib/utils';
 import { formatQuantityFull } from '@/lib/units';
 import {
-  REGISTERED_NOTE, amountText, answerOf, committedBeforeText, doseOutputText, fitText, incomingText, limitsText, pieceName, resolveLines,
+  REGISTERED_NOTE, amountText, answerOf, committedBeforeText, doseOutputText, fitText, incomingText, limitsText, pieceName, resolveLines, saveLabel, shortText,
   simulate, yieldQuestion, type ExistingMode, type SimLine, type SimRequest, type SimWorld,
 } from '@/modules/production/simulation';
 import { simulationPickupLines, simulationPickups } from '@/modules/production/pickup-coverage';
@@ -464,13 +464,13 @@ export function SimulationClient(props: Props) {
             <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
               <p className="min-w-0 text-sm text-ink" data-testid="sim-status">
                 {!result ? 'Completa la simulazione'
-                  : shortNeed ? `${shortNeed.name}: mancano ${amountText(shortNeed.shortage, shortNeed.unit)}`
+                  : shortNeed ? shortText(result)
                     : result.incomplete.length > 0 ? `Ricetta da completare: ${result.incomplete.map((r) => r.recipeName).join(', ')}`
                       : result.verdict === 'covered' ? 'Gli ingredienti bastano' : 'Manca un saldo registrato per decidere'}
               </p>
               {canSave ? (
                 <Button onClick={save} loading={saving} disabled={!result || past} data-testid="sim-save">
-                  {result?.verdict === 'short' ? 'Salva così' : 'Salva piano'}
+                  {result ? saveLabel(result.verdict) : 'Salva piano'}
                 </Button>
               ) : (
                 <span className="text-right text-xs text-ink-muted" data-testid="sim-readonly">Sola lettura: il piano lo salva il titolare o chi produce.</span>

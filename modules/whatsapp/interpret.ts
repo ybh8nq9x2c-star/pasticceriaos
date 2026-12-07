@@ -339,6 +339,26 @@ function wasteKeepSplit(clause: Clause): { waste: number; keep: number; counted:
  * «ho sfornato 92 brioche rispetto alle 100 previste»: 100 è il previsto (le infornate), 92 l'ottenuto.
  * Anche «5 infornate di brioche, uscite 92». Senza una seconda quantità riconoscibile le righe restano come sono.
  */
+const PLANNED = /^(?:previst\w*|attes[ei]|pianificat\w*|programmat\w*)$/u;
+/** La quantità è il PREVISTO: «invece di 60», «rispetto ai 100», «su 60», «60 previste». */
+function markedExpected(clause: Clause, q: Quantity): boolean {
+  return clause.tokens.slice(Math.max(0, q.start - 3), q.start).some((x) => /^(?:rispetto|invece|anziche|su|contro)$/u.test(x.norm) || PLANNED.test(x.norm)) ||
+    clause.tokens.slice(q.end, q.end + 2).some((x) => PLANNED.test(x.norm));
+}
+
+/**
+ * «Ne sono uscite 54 invece di 60», senza il prodotto: l'ottenuto e, se segnato, il previsto (stessi segni di
+ * `producedItems`). Il prodotto lo riconosce l'azione dal piano di oggi. null = pezzi non riconoscibili.
+ */
+function outputWithoutProduct(clause: Clause): { obtained: number; expected: number | null } | null {
+  const qs = clause.quantities;
+  if (qs.length === 0 || qs.length > 2 || !qs.every((q) => pieceLike(q) && !q.unitHole && Number.isInteger(q.amount))) return null;
+  if (qs.length === 1) return markedExpected(clause, qs[0]) ? null : { obtained: qs[0].amount, expected: null };
+  const expected = markedExpected(clause, qs[1]) ? qs[1] : markedExpected(clause, qs[0]) ? qs[0] : null;
+  if (!expected || expected.amount <= 0) return null;
+  return { obtained: (expected === qs[0] ? qs[1] : qs[0]).amount, expected: expected.amount };
+}
+
 function producedItems(clause: Clause, rec: { pairs: Paired<RecipeRef>[]; loose: Quantity[] }, items: RecipeItem[]): RecipeItem[] {
   const own = rec.pairs[0]?.quantity ?? null;
   if (items.length !== 1 || rec.loose.length !== 1 || !own) return items;
@@ -351,10 +371,7 @@ function producedItems(clause: Clause, rec: { pairs: Paired<RecipeRef>[]; loose:
     return [{ ...items[0], amount: batch.amount, unit: 'batches', obtained: out.amount }];
   }
   if (!pieceLike(own) || !pieceLike(other)) return items;
-  const planned = /^(?:previst\w*|attes[ei]|pianificat\w*|programmat\w*)$/u;
-  const marked = (q: Quantity) =>
-    clause.tokens.slice(Math.max(0, q.start - 3), q.start).some((x) => /^(?:rispetto|invece|anziche|su|contro)$/u.test(x.norm) || planned.test(x.norm)) ||
-    clause.tokens.slice(q.end, q.end + 2).some((x) => planned.test(x.norm));
+  const marked = (q: Quantity) => markedExpected(clause, q);
   const expected = marked(other) ? other : marked(own) ? own : null;
   if (!expected) return items;
   const obtained = expected === own ? other : own;
@@ -1183,9 +1200,12 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
       ],
     };
   }
-  // «Ho sfornato 92 pezzi rispetto ai 100 previsti», senza dire di che cosa: manca solo il prodotto.
+  // «Ne sono uscite 54 invece di 60», «ho sfornato 92 pezzi rispetto ai 100 previsti», senza dire di che cosa: il
+  // prodotto e le dosi li riconosce production.output_actual dal piano di oggi (e chiede se sono più d'uno).
   if (producedVerb && clause.recipes.length === 0 && clause.recipeDoubts.length === 0 && clause.ingredients.length === 0 &&
       clause.strangers.length === 0 && clause.quantities.length > 0) {
+    const said = outputWithoutProduct(clause);
+    if (said && !future) return { type: 'write', frame: { kind: 'direct' }, notes, draft: { actionId: 'production.output_actual', payload: { ...said } } };
     return explain('Di quale prodotto? Riscrivimelo con il nome, ad esempio «ho sfornato 92 brioche su 100 previste».');
   }
   if (clause.recipeDoubts.length > 0 && clause.quantities.length > 0) {

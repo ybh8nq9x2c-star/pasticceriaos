@@ -296,6 +296,15 @@ persa, riavvio, chat + sito, due operatori, chiamate dirette, ordine, fattura su
 - **«Ho sfornato» e il piano (093).** L'anteprima di `production.quick_produce` legge il piano di oggi e dichiara
   come conterà l'infornata («la conto fra quelle, non in più» / «in più rispetto al piano»); il piano entra
   nell'impronta della proposta (`state.plan`). La regola vera è nel database (`quick_produce`, `plan_line`).
+- **«Ne sono uscite 54 invece di 60» (punto 4D).** Senza prodotto, con pezzi detti (`interpret.outputWithoutProduct`:
+  l'ottenuto e, se segnato da «invece di / anziché / su / rispetto a / previsti», il previsto) la frase va a
+  `production.output_actual`, che riconosce prodotto e dosi dal piano di OGGI: le dosi non ancora registrate che
+  danno i pezzi previsti (tutte quelle che restano, o un'infornata di una parte: 60 con 20 a dose = 3 dosi). Una:
+  il riepilogo di `quick_produce` (stessa azione di dominio, ingredienti per dosi intere, a banco l'ottenuto) più i
+  ritiri di oggi con i pezzi usciti (`pickupCoverage` con le dosi registrate) e, se ne mancano, «i N pezzi che
+  mancano li assegni tu, nessun cliente viene tolto da solo». Più d'una (fino a 3): si chiede quale; di più o
+  nessuna: lo si dice con ciò che resta da registrare. Le dosi già registrate non si propongono di nuovo; la
+  conferma ripetuta dice «Già fatto». Prove: `25-turno-meno-lavoro.itest.ts`.
 - **Ritiro in un gesto.** `bookings.set_status` segue `customers/status-path.ts`: da «Confermato» in poi i
   passi in mezzo si fanno uno dopo l'altro con il servizio del sito e sono scritti nel riepilogo; da «Da
   confermare» non si salta la conferma. Non aggiungere scorciatoie fuori da `CUSTOMER_ORDER_TRANSITIONS`.
@@ -383,8 +392,16 @@ giorno resta `production.coverage`, «domani facciamo …» resta `production.pl
   risposta vale per la simulazione (`yieldOverride`), la ricetta non cambia; giorno e altre righe restano.
 - **Bozza già presente**: anteprima `choose` «Sostituiscono / Si aggiungono»; le righe salvate sono assolute e
   l'impronta (`state.world`) contiene la bozza com'era: una seconda conferma non somma due volte.
-- **Pulsanti** (`render.simulationMessage`, tre al massimo, 20 caratteri): se manca qualcosa «Modifica quantità»,
-  «Vedi il calcolo», «Apri nell'app»; se basta il primo salva. «Vedi il calcolo» offre anche «Salva così».
+- **Pulsanti** (`render.simulationMessage`, tre al massimo, 20 caratteri): se manca qualcosa e c'è un suggerimento
+  che sta in 20 caratteri, il primo è il suggerimento («Usa 2 crostate», verbo `fit`), poi «Vedi il calcolo», «Apri
+  nell'app»; senza suggerimento «Modifica quantità» al suo posto; se basta, il primo salva («Salva piano»).
+- **Un tocco applica il suggerimento (punto 4A).** `fit` fa la stessa correzione di «Modifica quantità» → «2 crostate»
+  (`amendFrame` sulla prima risposta pronta, `fixOptions[0]`) con i dati di adesso: proposta nuova, la vecchia è
+  superata; nulla si salva. Il salvataggio resta il suo tocco.
+- **«Salva in bozza» (punto 4B).** Con qualcosa da coprire il salvataggio si chiama «Salva in bozza» (`saveLabel`, chat
+  e app), il conto finisce con «Restano da coprire 250 g di burro.» (`shortText`) e la ricevuta dice l'effetto: piano
+  in bozza, magazzino fermo, nessun ordine preparato; preparare un ordine in bozza dal piano e inviarlo sono passi a
+  parte. «Vedi il calcolo» offre «Salva in bozza», «Modifica quantità», «Apri nell'app».
 - **Stessa riga per chat e app**: «Apri nell'app» porta a `/production/simula?proposta=<id>`; ogni correzione nella
   pagina è una revisione nuova della stessa proposta (`origin: 'site'`) e un pulsante vecchio della chat risponde
   «Questa simulazione è stata cambiata nell'app…» con la versione di adesso. Una simulazione nata nell'app diventa una

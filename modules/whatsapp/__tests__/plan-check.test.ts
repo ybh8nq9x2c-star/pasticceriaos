@@ -166,15 +166,17 @@ describe('production.plan_check — anteprima e salvataggio (servizio finto)', (
     expect(out.lines[0]).toBe('Tenendo 60 brioche, con il saldo attuale di burro ci stanno 2 crostate.');
     expect(out.lines.join('\n')).toMatch(/In arrivo: 2 kg di burro, consegna attesa domani.*non lo conto finché non lo ricevi\./u);
     expect(out.lines.at(-1)).toBe('Conto gli ingredienti: forno, personale e orari non li verifico.');
-    expect(out.confirmLabel).toBe('Salva così');
+    expect(out.confirmLabel).toBe('Salva in bozza');
     expect(out.resolved).toEqual({
       mode: 'create', planId: null, planDate: TOMORROW,
       items: [{ recipeId: B, batchCount: 3, sortOrder: 0, notes: null }, { recipeId: C, batchCount: 3, sortOrder: 1, notes: null }],
       short: ['250 g di burro'],
     });
     expect(out.state).toEqual({ world: 'impronta-1' });
-    expect(out.sim).toMatchObject({ verdict: 'short', fixOptions: [{ label: '2 crostate', value: '2 crostate' }] });
+    expect(out.sim).toMatchObject({ verdict: 'short', fixOptions: [{ label: '2 crostate', value: '2 crostate' }], fitLabel: 'Usa 2 crostate' });
     expect(out.sim?.calc.join('\n')).toContain('Burro: 3 dosi × 300 g + 3 dosi × 250 g = 1,65 kg; in magazzino 1,4 kg → mancano 250 g');
+    // Punto 4B: il conto finisce con ciò che resta da coprire, accanto a «Salva in bozza».
+    expect(out.sim?.calc.at(-1)).toBe('Restano da coprire 250 g di burro.');
     // Rilegge con la sessione di chi chiede: giorno e ricette della domanda, niente altro.
     expect(production.loadSimulationWorld).toHaveBeenCalledWith({ planDate: TOMORROW, recipeIds: [B, C] });
   });
@@ -229,7 +231,7 @@ describe('production.plan_check — anteprima e salvataggio (servizio finto)', (
     // Dosi e ciò che ne esce: una crostata da 8 porzioni resta una crostata.
     expect(receipt.lines.slice(1, 3)).toEqual(['• Brioche · 3 dosi → 60 brioche', '• Crostata · 2 dosi → 2 crostate (16 porzioni)']);
     expect(receipt.lines.at(-1)).toMatch(/^Apri il piano di domani: /u);
-    expect(receipt.lines.join('\n')).not.toMatch(/Manca ancora/u);
+    expect(receipt.lines.join('\n')).not.toMatch(/Restano da coprire/u);
   });
 
   it('salvato con 3 crostate: la ricevuta ricorda ciò che manca e l\'ordine in bozza come passo facoltativo', async () => {
@@ -238,7 +240,7 @@ describe('production.plan_check — anteprima e salvataggio (servizio finto)', (
       items: [{ recipeId: B, recipeName: 'Brioche', batchCount: 3 }, { recipeId: C, recipeName: 'Crostata', batchCount: 3 }],
     });
     const receipt = await planCheck.apply({ mode: 'create', planId: null, planDate: TOMORROW, items: [{ recipeId: B, batchCount: 3, sortOrder: 0 }, { recipeId: C, batchCount: 3, sortOrder: 1 }], short: ['250 g di burro'] }, ctx);
-    expect(receipt.lines).toContain('Manca ancora 250 g di burro. Facoltativo: dal piano puoi preparare un ordine in bozza (non parte nulla da solo).');
+    expect(receipt.lines).toContain('Restano da coprire 250 g di burro: il magazzino non si muove e nessun ordine è stato preparato. Se vuoi, dal piano prepari un ordine in bozza; inviarlo è un passo a parte.');
   });
 
   it('se il piano riletto non corrisponde, non dichiara il salvataggio', async () => {
@@ -266,9 +268,10 @@ describe('pulsanti nei limiti di Telegram e WhatsApp', () => {
 
   it('al massimo 3 pulsanti, titoli fino a 20 caratteri, id leggibili e sotto i 64 byte di Telegram', () => {
     const messages = [
-      simulationMessage({ proposalId: ID, revision: 999_999, title: 't', lines: [], confirmLabel: 'Salva così', verdict: 'short' }),
+      simulationMessage({ proposalId: ID, revision: 999_999, title: 't', lines: [], confirmLabel: 'Salva in bozza', verdict: 'short' }),
+      simulationMessage({ proposalId: ID, revision: 999_999, title: 't', lines: [], confirmLabel: 'Salva in bozza', verdict: 'short', fit: 'Usa 2 crostate' }),
       simulationMessage({ proposalId: ID, revision: 999_999, title: 't', lines: [], confirmLabel: 'Salva piano', verdict: 'covered' }),
-      calcMessage(ID, 999_999, ['conto'], 'Salva così'),
+      calcMessage(ID, 999_999, ['conto'], 'Salva in bozza'),
       optionsMessage(ID, 999_999, 'answer', 'Che quantità cambio?', ['2 crostate']),
       optionsMessage(ID, 999_999, 'choice', 'Sostituiscono o si aggiungono?', ['Sostituiscono', 'Si aggiungono']),
     ];
@@ -288,18 +291,29 @@ describe('pulsanti nei limiti di Telegram e WhatsApp', () => {
       // Telegram: una riga per pulsante, callback_data = id, testo intero.
       expect(telegramButtons(m as Extract<OutMessage, { type: 'buttons' }>)).toEqual(buttons.map((b) => [{ text: b.title, callback_data: b.id }]));
     }
-    expect([...verbs].sort()).toEqual(['answer', 'calc', 'choice', 'confirm', 'fix', 'open']);
+    expect([...verbs].sort()).toEqual(['answer', 'calc', 'choice', 'confirm', 'fit', 'fix', 'open']);
+  });
+
+  it('punto 4A: «Usa 2 crostate» al posto di «Modifica quantità» solo se manca qualcosa e il testo sta nei 20 caratteri', () => {
+    const titles = (m: OutMessage) => buttonsOf(m).map((b) => b.title);
+    const base = { proposalId: ID, revision: 4, title: 't', lines: [], confirmLabel: 'Salva in bozza' };
+    expect(titles(simulationMessage({ ...base, verdict: 'short', fit: 'Usa 2 crostate' }))).toEqual(['Usa 2 crostate', 'Vedi il calcolo', 'Apri nell\'app']);
+    expect(parseButtonId(buttonsOf(simulationMessage({ ...base, verdict: 'short', fit: 'Usa 2 crostate' }))[0].id)).toEqual({ proposalId: ID, revision: 4, verb: 'fit', index: null });
+    // Oltre i 20 caratteri di WhatsApp niente pulsante tagliato: resta «Modifica quantità».
+    expect(titles(simulationMessage({ ...base, verdict: 'short', fit: 'Usa 12 torte della nonna' }))).toEqual(['Modifica quantità', 'Vedi il calcolo', 'Apri nell\'app']);
+    // Se basta, il primo pulsante salva: il suggerimento non serve.
+    expect(titles(simulationMessage({ ...base, confirmLabel: 'Salva piano', verdict: 'covered', fit: 'Usa 2 crostate' }))).toEqual(['Salva piano', 'Modifica quantità', 'Apri nell\'app']);
   });
 
   it('WhatsApp: la risposta vera parte in un solo messaggio interattivo, con i tre pulsanti interi', async () => {
     loaded(world());
     const out = await planCheck.preview(payload(3), ctx);
     if (out.kind !== 'ready') throw new Error(`attesa una proposta, non «${out.kind}»`);
-    const message = simulationMessage({ proposalId: ID, revision: 1, title: out.title, lines: out.lines, confirmLabel: out.confirmLabel, verdict: out.sim!.verdict });
+    const message = simulationMessage({ proposalId: ID, revision: 1, title: out.title, lines: out.lines, confirmLabel: out.confirmLabel, verdict: out.sim!.verdict, fit: out.sim!.fitLabel });
     expect(splitForDelivery(message)).toEqual([message]);
     const body = outboundBody({ phone: '+390000000000', userId: null }, message) as { interactive: { body: { text: string }; action: { buttons: { reply: { id: string; title: string } }[] } } };
     expect(body.interactive.body.text).toBe(message.type === 'buttons' ? message.body : '');
-    expect(body.interactive.action.buttons.map((b) => b.reply.title)).toEqual(['Modifica quantità', 'Vedi il calcolo', 'Apri nell\'app']);
+    expect(body.interactive.action.buttons.map((b) => b.reply.title)).toEqual(['Usa 2 crostate', 'Vedi il calcolo', 'Apri nell\'app']);
     // Anche il conto per intero sta in un messaggio con i pulsanti.
     const calc = calcMessage(ID, 1, out.sim!.calc, out.confirmLabel);
     expect(splitForDelivery(calc)).toEqual([calc]);

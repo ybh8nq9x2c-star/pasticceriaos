@@ -65,12 +65,30 @@ describe('produzione', () => {
     const [plain] = writes(run('ho sfornato 92 brioche'));
     expect(plain.draft.payload).toMatchObject({ items: [{ recipeId: 'r-brioche', batchCount: 5, requestedPieces: 92, piecesPerBatch: 20 }] });
     expect((plain.draft.payload as { items: Record<string, unknown>[] }).items[0]).not.toHaveProperty('obtainedPieces');
-    // Senza prodotto: si chiede il nome, non si indovina.
-    const [lost] = run('Ho sfornato 92 pezzi rispetto ai 100 previsti');
-    expect(lost).toMatchObject({ type: 'unknown', explained: true });
+    // Senza prodotto (punto 4D): il prodotto lo riconosce production.output_actual dal piano di oggi, e chiede se
+    // sono più d'uno; qui non si indovina nulla.
+    const [lost] = writes(run('Ho sfornato 92 pezzi rispetto ai 100 previsti'));
+    expect(lost.draft).toEqual({ actionId: 'production.output_actual', payload: { obtained: 92, expected: 100 } });
     // Il piano non porta mai pezzi ottenuti.
     const [plan] = writes(run('domani facciamo 92 brioche'));
     expect((plan.draft.payload as { items: Record<string, unknown>[] }).items[0]).not.toHaveProperty('obtainedPieces');
+  });
+
+  it('punto 4D · «Ne sono uscite 54 invece di 60»: ottenuto e previsto, il prodotto lo cerca l\'azione', () => {
+    for (const [said, payload] of [
+      ['Ne sono uscite 54 invece di 60', { obtained: 54, expected: 60 }],
+      ['ne sono uscite 54 anziché 60', { obtained: 54, expected: 60 }],
+      ['sono uscite 54 su 60 previste', { obtained: 54, expected: 60 }],
+      ['ne sono uscite 54', { obtained: 54, expected: null }],
+    ] as const) {
+      const [w] = writes(run(said));
+      expect(w?.draft, said).toEqual({ actionId: 'production.output_actual', payload });
+    }
+    // Solo il previsto, quantità non in pezzi, due quantità senza segno del previsto: si chiede il prodotto.
+    for (const said of ['ne sono uscite 60 previste', 'ho sfornato 3 kg', 'ne sono uscite 54 e 60']) {
+      const [o] = run(said);
+      expect(o, said).toMatchObject({ type: 'unknown', explained: true });
+    }
   });
 
   it('«Ho appena sfornato 24 cornetti vuoti» è produzione effettiva', () => {

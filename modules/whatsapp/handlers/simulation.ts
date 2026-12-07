@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import * as production from '@/modules/production/service';
 import {
-  amountText, answerOf, calcText, doseOutputText, fitText, incomingText, limitsText, pieceName, resolveLines, simulate,
+  amountText, answerOf, calcText, doseOutputText, fitText, incomingText, limitsText, pieceName, resolveLines, saveLabel, shortText, simulate,
   type ExistingMode, type SimRequest, type SimResult, type SimWorld,
 } from '@/modules/production/simulation';
 import { simulationPickupLines, simulationPickups, type PickupCoverage } from '@/modules/production/pickup-coverage';
@@ -120,13 +120,18 @@ function view(result: SimResult, today: string): SimulationView {
     if (said.length <= 20) options.push({ label: said, value: fit.maxPieces !== null ? said : `${fit.maxBatches} dosi di ${fit.recipeName.toLowerCase()}` });
   }
   const example = options[0]?.value ?? (result.lines[0] ? `${result.lines[0].pieces ?? result.lines[0].batches} ${pieceName(result.lines[0].recipeName, 2)}` : '2 crostate');
+  const fitLabel = options[0] && `Usa ${options[0].label}`.length <= 20 ? `Usa ${options[0].label}` : null;
+  const toCover = shortText(result);
   return {
     verdict: result.verdict,
-    calc: answerLines(result, today).calc,
+    // Il conto finisce con ciò che resta da coprire: è la riga accanto a «Salva in bozza».
+    calc: [...answerLines(result, today).calc, ...(toCover ? [`${toCover}.`] : [])],
     fixPrompt: `Che quantità cambio? Scrivimi solo quella nuova, ad esempio «${example}»: giorno e altre righe restano come sono.${fit && fit.maxBatches > 0 ? ` ${fitText(result, (iso) => formatDate(iso, today))}` : ''}`,
     fixOptions: options,
+    fitLabel,
   };
 }
+
 
 export const planCheck: WriteAction<CheckPayload, CheckResolved> = {
   id: PLAN_CHECK, kind: 'write', domain: 'produzione', roles: WRITERS,
@@ -152,7 +157,7 @@ export const planCheck: WriteAction<CheckPayload, CheckResolved> = {
     const plan = world.plan && world.plan.items.length > 0 ? world.plan : null;
     return {
       kind: 'ready', title, lines,
-      confirmLabel: result.verdict === 'short' ? 'Salva così' : 'Salva piano',
+      confirmLabel: saveLabel(result.verdict),
       resolved: {
         mode: plan ? 'update' : 'create', planId: plan?.id ?? null, planDate: payload.planDate,
         items: result.lines.map((l, i) => ({ recipeId: l.recipeId, batchCount: l.batches, sortOrder: i, notes: plan?.items.find((x) => x.recipeId === l.recipeId)?.notes ?? null })),
@@ -179,8 +184,9 @@ export const planCheck: WriteAction<CheckPayload, CheckResolved> = {
         `Piano di ${day} salvato in bozza:`,
         // Dosi e ciò che ne esce, con pezzi e porzioni distinti: «• Crostata · 3 dosi → 3 crostate (24 porzioni)».
         ...plan.items.map((i) => `• ${i.recipeName} · ${doseOutputText({ recipeName: i.recipeName, batches: i.batchCount, piecesPerBatch: i.piecesPerBatch ?? null, portionsPerBatch: i.basePortions ?? null })}`),
+        // L'effetto, detto: il piano è in bozza, magazzino e ordini non cambiano; l'ordine è un passo a parte.
         ...(resolved.short.length > 0
-          ? [`Manca ancora ${resolved.short.join(' e ')}. Facoltativo: dal piano puoi preparare un ordine in bozza (non parte nulla da solo).`]
+          ? [`Restano da coprire ${resolved.short.join(' e ')}: il magazzino non si muove e nessun ordine è stato preparato. Se vuoi, dal piano prepari un ordine in bozza; inviarlo è un passo a parte.`]
           : []),
         // Il piano salvato non rende pronte le prenotazioni: lo stato si segna al banco.
         ...(resolved.pickups && resolved.pickups.length > 0
