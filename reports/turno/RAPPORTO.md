@@ -12,6 +12,85 @@ interrotto.
 **Per il rilascio** servono, in quest'ordine, le migrazioni 098 e 099 e poi il codice
 (`supabase/migrations_v2/PRODUCTION_ROLLOUT.md` §37 e §38, ciascuna con il suo `_down`).
 
+## Candidato per `main` (7 dicembre, sera)
+`proto/cosa-produrre-domani`: il codice è in `e8acebb`; sopra c'è un solo commit che tocca soltanto `reports/`
+(questo aggiornamento). Rispetto a `origin/main` = `7e26e27` (riletto con `git fetch`) il ramo è 0 commit indietro e
+17 avanti, quindi il passaggio su `main` è un avanzamento veloce. Il push su `main` fa partire Railway: non è
+stato fatto.
+
+**Telegram, prova 21 sul candidato.** La sequenza «Quanto farina ho?» → «Con gli ingredienti che ho che ricette
+posso fare?» passa dalla route vera del webhook (`app/api/webhooks/telegram/route.ts`, Telegram finto locale,
+dati sintetici). Seconda risposta osservata, scritta dalla prova nel suo registro:
+
+> Secondo le giacenze registrate hai gli ingredienti per almeno una dose intera di 3 ricette su 3 attive:
+> • Brioche (fino a 24 dosi)
+> • Cornetti vuoti (fino a 40 dosi)
+> • Crostata (fino a 100 dosi)
+> Le valuto una per volta: Brioche, Cornetti vuoti, Crostata usano le stesse scorte (Farina 00, Burro). Per una
+> dose di ciascuna le scorte in comune bastano.
+> Guardo solo i saldi registrati in magazzino: non tolgo i lotti scaduti né gli ingredienti già impegnati dai
+> piani di produzione aperti.
+
+Nessuna ricetta fattibile (pasticceria B: 0,5 kg di farina, burro scarso, zucchero mai registrato), stessa
+sequenza:
+
+> Secondo le giacenze registrate, per nessuna delle 3 ricette attive ci sono gli ingredienti di una dose intera.
+> Non bastano per: Brioche (mancano Farina 00, Burro), Cornetti vuoti (mancano Burro, Farina 00).
+> Non riesco a valutare: Crostata (saldo mai registrato: Zucchero).
+> Guardo solo i saldi registrati in magazzino: non tolgo i lotti scaduti né gli ingredienti già impegnati dai
+> piani di produzione aperti.
+> Per il dettaglio di una ricetta scrivimi, ad esempio, «che cosa mi manca per brioche?».
+
+In entrambi i casi nessun pulsante, nessuna proposta, nessun movimento; mai il menu «Non ho capito cosa fare».
+
+**Quale revisione serve il webhook.** Metadati di Railway in sola lettura (servizi, deploy, domini; nessuna
+variabile, nessun token): un solo servizio di produzione (`pasticceriaos`, ambiente `production`, un dominio
+`*.up.railway.app`). Lo serve `7e26e27` (deploy `8332b62f`) dalle 10:53 UTC del 7 dicembre, e la copertura delle
+ricette (`70408e6`) c'è. Le finestre precedenti: `5086711` (deploy `11aba9b8`) dalle 20:12 UTC del 6 dicembre, con la
+copertura; `c1b5823` (19:25–20:12 UTC del 6) e `92047a5` (dal 5 alle 19:25 UTC del 6), senza: lì la domanda riceveva
+il menu generico (così il messaggio di `70408e6`). Dove punti il webhook del bot provato (`getWebhookInfo` chiede il
+token) e quando è stata vista la vecchia risposta non si leggono da questi dati: **la causa della vecchia risposta
+resta aperta.** Ipotesi, non verificate: la domanda è stata fatta prima delle 20:12 UTC del 6 dicembre; oppure il bot
+provato non è servito dal servizio di produzione (un altro bot, o il banco di prova locale `TELEGRAM_TEST_ENGINE` su
+un albero più vecchio).
+
+**DDT, riepilogo prima della conferma.** Il riquadro sopra «Conferma e aggiorna magazzino» ora legge il residuo
+effettivo dell'ordine (ordinato − già arrivato in tutte le sessioni, `review.orderLineResidual`) e la quantità di
+questa consegna (bozza non ancora a magazzino, tutti i lotti), mai l'atteso salvato sulla riga.
+- 10 kg consegnati con 8 ancora da ricevere, dopo un parziale vero di 12 su 20 sullo stesso ricevimento: «Così la
+  conferma viene rifiutata e non entra nulla: una riga va oltre il residuo dell'ordine.» e «Farina 00 · Ricevuti
+  10 kg, 2 kg oltre il residuo dell'ordine.», con «Vai alla riga» e cosa fare; non più «tutto come atteso». Lo
+  stesso su un ricevimento nuovo aperto dopo un parziale chiuso (atteso 8 dalla riga d'ordine).
+- 8 kg su 8: nessuna frase oltre il residuo, «Alla conferma entrano 1 riga · tutto come atteso»; la conferma chiude
+  la riga d'ordine (20 su 20, ordine ricevuto) con un movimento in più.
+- Conferma rifiutata (P0046): movimenti di magazzino, ricevuto sull'ordine, caricato sulla riga, giacenza e stati
+  identici a quelli dopo il parziale. Il pulsante resta attivo: decide la persona.
+- Prove: `modules/goods-receipts/__tests__/over-residual.test.ts` (12), `29-ricevimento-oltre-residuo.itest.ts`
+  (servizi, RPC e RLS veri), `e2e/tests/998-ricevimento-residuo.spec.ts` (la frase sulla pagina prima del tocco,
+  il rifiuto senza effetti, poi 8 su 8) e la misura P4c-ddt-oltre-ordine («Mandorle pelate · Ricevuti 2,5 kg,
+  0,5 kg oltre il residuo dell'ordine.», schermata `after-P4c-ddt-oltre-ordine-riepilogo.png`).
+
+**Ordine di rilascio:** migrazione 098 (§37), migrazione 099 (§38), poi il codice con il push su `main`.
+Nessuna delle due è in produzione: l'elenco delle migrazioni del progetto Supabase di produzione, letto in sola
+lettura, finisce a `097`.
+
+**Da segnalare a parte.**
+- H4e (`95-faseH-s3`, chiusura del banco): nella corsa completa sul candidato è passato (2,4 s). Nelle tre corse
+  precedenti dello stesso ramo si era saltato due volte, senza mai fallire: la precondizione (`ensureBancoStock`,
+  banco non vuoto dopo una produzione rapida) conta gli elementi della pagina senza aspettarli e, se la pagina non è
+  pronta, salta il test. Il ramo non tocca la chiusura del banco, la produzione rapida né la pagina Produzione; il 6
+  dicembre, prima del ramo, era passato 7 volte su 7. Da rendere deterministico a parte (aspettare la pagina prima di
+  contare).
+- Testi SQL residui, visibili solo quando una scrittura è rifiutata e modificabili solo con una migrazione nuova:
+  «infornate» per la dose nelle funzioni delle migrazioni 063 e 074 («Le infornate devono essere almeno 1.»,
+  «Alcune infornate sono già state registrate a magazzino (produzione rapida): non puoi scendere sotto quella
+  quantità.»), 080 («Questa riga ha già infornate registrate a magazzino: la ricetta non si cambia più.» e «…: non
+  si elimina.»), 085 («Questo piano ha infornate già registrate a magazzino: non si elimina. Annullalo, i movimenti
+  restano.»), 092 («Per % non ci sono infornate da registrare adesso: …») e 093 (P0042); e il rifiuto P0046 della
+  074, che dopo il riquadro corretto resta l'ultimo testo della persona: «Eccedenza sulla riga "Mandorle pelate":
+  ricevuti 0.5000 kg oltre il residuo dell'ordine. Correggi la quantità (o registra la merce extra in un
+  ricevimento senza ordine) — ADR 002.» (punto decimale, quattro decimali, rimando interno all'ADR).
+
 ## Cosa cambia nel lavoro
 - **1 · «Gli ingredienti bastano» affidabile.** Pezzi sommati prima di arrotondare alle dosi (10 + 10 brioche =
   1 dose); una ricetta senza ingredienti è detta, con il collegamento per completarla; i piani di oggi tolgono dal
@@ -61,7 +140,7 @@ nell'app di partenza o sono casi aggiunti (rifiuti, decisioni).
 | P4a-usa-2-crostate | giusto → giusto | 223 → 249 | 3 → 2 | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
 | P4b-salva-in-bozza | giusto | 254 | 2 | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
 | P4c-ddt-differenze | non completato → giusto | 1.902 → 4.284 | 4 → 10 | 1 → 3 | 0 | 1 → 0 | 0 → 1 | 0 | 0 | 1 |
-| P4c-ddt-oltre-ordine | decisione umana | 2.168 | 8 | 3 | 0 | 0 | 1 | 0 | 0 | 1 |
+| P4c-ddt-oltre-ordine | decisione umana | 2.666 | 8 | 3 | 0 | 0 | 1 | 0 | 0 | 1 |
 | P4d-sfornata | non completato → giusto | 135 → 206 | 0 → 1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
 | P4d-sfornata-ritiri | giusto | 182 | 1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
 | P5-forno | non completato → giusto | 33 → 160 | 0 | 3 | 0 | 0 | 0 | 1 → 0 | 0 | 0 |
@@ -81,8 +160,9 @@ conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («N
 
 ## Casi che falliscono o lasciano la decisione alla persona
 - **P4c-ddt-oltre-ordine** — 2,5 kg di mandorle sul DDT con 2 kg ordinati: il carico è rifiutato alla conferma
-  (P0046), 1 ricevimento, 0 movimenti; la persona decide se correggere o ricevere senza ordine. Il riquadro sopra il
-  pulsante dice ancora «tutto come atteso» (preesistente: non conosce il residuo).
+  (P0046), 1 ricevimento, 0 movimenti; la persona decide se correggere o ricevere senza ordine. Dal candidato il
+  riquadro sopra il pulsante lo dice prima del tocco: «Mandorle pelate · Ricevuti 2,5 kg, 0,5 kg oltre il residuo
+  dell'ordine.» (schermata `after-P4c-ddt-oltre-ordine-riepilogo.png`), non più «tutto come atteso».
 - **P5-forno-orario-superato** — «no», l'avvio mancato e la prima alternativa iniziando adesso; nessuna promessa e
   nessuna occupazione scritta.
 - **P2a** dopo — con 2 dosi in più mancano 100 g di burro: «Salva in bozza» o no lo decide il titolare.
@@ -93,13 +173,14 @@ conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («N
   di 2; il json non è stato ritoccato.
 
 ## Prove (solo stack locale)
-- Unitaria 142 file / 1991 test (con la prova del lessico); typecheck pulito; lint 0 errori (41 avvisi, tutti
-  preesistenti); `next build` riuscita.
+- Unitaria 143 file / 2003 test sul candidato (in più `over-residual.test.ts`, 12 test); typecheck pulito; lint 0
+  errori (41 avvisi, tutti preesistenti); `next build` riuscita.
 - Catena SQL da zero: 50 suite verdi, fra cui `oven_schedule.test.sql` e `app_drafts_without_link.test.sql`; le
   migrazioni 098 e 099 provate anche con il loro `_down` e di nuovo su.
-- Canale (motore reale, servizi e RLS veri, Telegram finto): 28 file / 559 test; le prove 23–28 coprono i cinque
-  punti e il turno intero con ruoli veri (banco = viewer, titolare, laboratorio = baker). 0 chiamate AI nei percorsi
-  di testo.
+- Canale (motore reale, servizi e RLS veri, Telegram finto): 29 file / 562 test sul candidato (prima 28 / 559; in più
+  la 29 sul ricevimento oltre il residuo e, nella 21, il caso senza ricette fattibili); le prove 23–28 coprono i
+  cinque punti e il turno intero con ruoli veri (banco = viewer, titolare, laboratorio = baker). 0 chiamate AI nei
+  percorsi di testo.
 - e2e completa (`local.sh all`: stack azzerato, app costruita dal worktree), tre corse: 203 superati e 14 saltati,
   204 e 13, poi 203 e 14 dopo l'allineamento del lessico; 0 falliti in tutte. I superati comprendono 13 test delle
   copie temporanee di 97–99, che sullo stack parallelo si saltano da soli (9 saltati) e sono state eseguite, verdi,
@@ -110,12 +191,18 @@ conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («N
   del ramo, era passato in 7 corse su 7: da tenere d'occhio. Regressione F0 (ADR 018): 8 prove da telefono e 8 da
   desktop verdi in tutte le corse; H6 di `87-home-mattina` verde.
 - Misure: 21 compiti «dopo» superati sull'app ricostruita dopo l'allineamento del lessico (53 s di corsa), 11
-  «prima» sull'app di `7e26e27`.
+  «prima» sull'app di `7e26e27`; P4c-ddt-oltre-ordine rimisurato sull'app del candidato: registra il riquadro prima
+  del tocco, e i suoi 2.666 ms (prima 2.168) comprendono la lettura del riquadro e una schermata in più.
+- Candidato `e8acebb`: e2e completa (`local.sh all`) 205 superati / 13 saltati / 0 falliti, con la nuova 998 e le
+  copie temporanee di 97–99 (verdi, poi tolte); saltati A8, E35, TP1 e TP2 come prima; H4e passato (vedi «Da
+  segnalare a parte»); F0 (ADR 018) 8 prove da telefono e 8 da desktop verdi. Catena SQL da zero: 50 suite.
 
 ## Consegne
 - Commit, uno per intervento: `116bb10` misure «prima» · `064aac2` punto 1 · `38a398b` punto 2 · `a5f1102` punto 3
   (098) · `082a332`, `40588ce` punto 4 A B D · `7287fd3`, `8df3366` punto 4C · `9617a6e`, `68f5788` punto 5 (099)
-  · `b55611f` turno intero · l'ultimo con le misure finali e questo rapporto.
+  · `b55611f` turno intero · `ce5f640`, `da16bec` misure finali e rapporto · `e9c30a8` lessico «dose» · `067c5a2`
+  prova 21 su Telegram con la risposta osservata e il caso senza ricette fattibili · `e8acebb` riepilogo DDT sul
+  residuo effettivo dell'ordine · l'ultimo, solo `reports/`, con questo aggiornamento.
 - Schermate da telefono degli stati decisivi: `reports/turno/after-*.png` (turno intero: banco prima, sfornata,
   banco dopo; ricetta incompleta; copertura della mattina e dose in più; bozza ripresa in chat e dopo il login;
   agente nelle pagine; DDT: prima differenza, foto, prima della conferma, rifiuto); «prima» in `before-*.png`. Il
@@ -126,7 +213,8 @@ conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («N
 - Misure: `reports/turno/before-telefono.json`, `after-telefono.json`; decisioni e dettaglio: `STATO.md`.
 
 ## Da sapere prima del rilascio
-- 098 e 099 prima del codice; nessuna delle due è applicata in produzione.
+- 098 e 099 prima del codice; nessuna delle due è applicata in produzione (elenco delle migrazioni del progetto di
+  produzione letto in sola lettura il 7 dicembre: finisce a `097`).
 - `7e26e27`, oggi in produzione, ha rotto H6 di `87-home-mattina`: sul telefono la card di domani spinge le attività
   fuori dal primo schermo. È corretto qui.
 - I dati del forno si dichiarano solo dalla chat («Salva per il futuro»); le occupazioni non hanno ancora una via
@@ -152,6 +240,11 @@ conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («N
 - Decisioni reversibili prese per stare nei limiti esistenti: su Banco «Prossimi ritiri» prende il posto del
   collegamento diretto ai ritiri (che resta nel pannello: tetto di 6 gesti della pagina); con un adattamento
   proposto «Modifica quantità» passa al secondo livello per lasciare «Usa 2 crostate» fra i tre pulsanti.
+- Riepilogo del ricevimento: legge le righe salvate (la conferma salva prima le modifiche in sospeso e il database
+  resta l'ultima guardia) e solo le righe collegate a una riga d'ordine (una riga non collegata dello stesso
+  prodotto la abbina il database). In chat «arrivati 10 kg di farina» (`receipts.record`) parte già da ordinato −
+  già arrivato, ma dice «Attenzione: sono 2 kg in più dell'ordinato.» e lascia confermare: il rifiuto arriva alla
+  conferma.
 - Forma da ritoccare: per un giorno oltre domani la risposta dice «per le 7:30 del mercoledì 9 dicembre» (meglio
   «di mercoledì 9 dicembre»). Le voci C09 e C10 dell'inventario delle azioni (punto 2) sono entrate nel commit
   del punto 3 (`a5f1102`).

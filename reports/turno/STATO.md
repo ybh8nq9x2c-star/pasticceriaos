@@ -185,9 +185,9 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
   - limiti: la prima differenza è la prima nell'ordine del ricevimento (alfabetico), non in quello del DDT;
     servono ordine e data; un dubbio di lettura non attribuibile a una riga toglie il tocco «come sul DDT»;
     0,5 kg oltre l'ordine sono rifiutati alla conferma (P0046: decide la persona, correggere o ricevere senza
-    ordine) mentre il riquadro sopra il pulsante dice ancora «tutto come atteso» (preesistente: non conosce il
-    residuo); i percorsi a un tocco «tutto arrivato» (chat `receipts.receive_all`, `receiveOrderInFull`)
-    caricano ancora il residuo dell'ordine anche su una pratica;
+    ordine); dal candidato `e8acebb` il riquadro sopra il pulsante lo dice prima del tocco, con il residuo
+    effettivo dell'ordine (prima diceva «tutto come atteso»); i percorsi a un tocco «tutto arrivato» (chat
+    `receipts.receive_all`, `receiveOrderInFull`) caricano ancora il residuo dell'ordine anche su una pratica;
   - prove: `26-ddt-per-differenze.itest.ts` 14 (14 righe di cui 2 dubbie, originale protetto, doppio tocco, foto
     rimandata, modifica dall'app fra riepilogo e tocco, due interruzioni riprese), `practice.test.ts` 6,
     `reading.test.ts`; canale 26 file / 549 prima dei due casi di interruzione; whatsapp 642 unitari; typecheck
@@ -277,6 +277,14 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
   build riuscita, canale 28 file / 559, e2e completa 203 superati / 14 saltati / 0 falliti (H4e saltato: si è
   saltato in 2 corse su 3 sullo stesso albero, la sua precondizione conta senza aspettare), F0 verde; misure «dopo»
   rieseguite: 21 compiti, 19 giusti e 2 «decisione umana»; schermate e trascrizione aggiornate.
+
+- Candidato per `main` (2026-12-07 sera): codice `e8acebb` (riepilogo DDT sul residuo effettivo dell'ordine; prova 21
+  con la seconda risposta di Telegram osservata e il caso senza ricette fattibili) più un commit di soli `reports/`;
+  17 avanti e 0 indietro rispetto a `origin/main` = `7e26e27`. Verifiche su `e8acebb`: unitaria 143 file / 2003,
+  typecheck pulito, lint 0 errori (41 avvisi preesistenti), build riuscita, catena SQL da zero 50 suite, canale 29
+  file / 562, e2e completa 205 superati / 13 saltati / 0 falliti (H4e passato), F0 verde; la misura
+  P4c-ddt-oltre-ordine registra il riquadro prima del tocco. Revisione del webhook e causa aperta della vecchia
+  risposta: `RAPPORTO.md`, sezione «Candidato per `main`».
 
 ## Prossimo passo
 - Decisione dell'utente sul rilascio: 098 e 099 in produzione prima del codice (§37 e §38), poi il merge su main.
