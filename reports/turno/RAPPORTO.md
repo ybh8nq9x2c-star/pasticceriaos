@@ -13,10 +13,84 @@ interrotto.
 (`supabase/migrations_v2/PRODUCTION_ROLLOUT.md` §37 e §38, ciascuna con il suo `_down`).
 
 ## Candidato per `main` (7 dicembre, sera)
-`proto/cosa-produrre-domani`: il codice è in `e8acebb`; sopra c'è un solo commit che tocca soltanto `reports/`
-(questo aggiornamento). Rispetto a `origin/main` = `7e26e27` (riletto con `git fetch`) il ramo è 0 commit indietro e
-17 avanti, quindi il passaggio su `main` è un avanzamento veloce. Il push su `main` fa partire Railway: non è
-stato fatto.
+`proto/cosa-produrre-domani`: il codice è in `ce39488` (le due correzioni dell'agente, sopra `e8acebb` e il
+rapporto `aa27384`); sopra c'è un solo commit che tocca soltanto `reports/` (questo aggiornamento). Rispetto a
+`origin/main` = `7e26e27` (riletto con `git fetch`) il ramo è 0 commit indietro e 19 avanti, quindi il passaggio su
+`main` è un avanzamento veloce. Il push su `main` fa partire Railway: non è stato fatto.
+
+**Agente, arrivo oltre il residuo (`receipts.record`, `ce39488`).** Prova in chat dal motore vero con il trasporto
+finto dei collaudi WhatsApp (servizi, RPC e RLS veri, stack locale, dati sintetici): ordine di 20 kg di farina, 12
+già ricevuti dal sito con un parziale vero. «sono arrivati 10 kg di farina», risposta osservata:
+
+> Ordine a Molino Verdi di oggi, lunedì 7 dicembre
+> Ordinati: 20 kg · già arrivati: 12 kg · restano attesi: 8 kg
+> Farina 00 · Ricevuti 10 kg, 2 kg oltre il residuo dell'ordine.
+> Così la conferma verrebbe rifiutata e non entrerebbe nulla: non la preparo.
+> Correggi la quantità, oppure registra la merce in più in un ricevimento senza ordine.
+> Quanto registro su quest'ordine? Al massimo 8 kg.
+
+Un solo pulsante, «8 kg» (la risposta pronta alla domanda), nessun «Registra»: zero proposte confermabili, in chat e
+nella coda del sito; movimenti, ricevuto sull'ordine (12), giacenza, ricevimenti e loro righe identici. «8 kg» (la
+domanda di sempre del quadro dell'arrivo, sullo stesso ordine) → «Arrivati adesso: 8 kg», «Con questo arrivo la riga
+è completa.», pulsante «Registra 8 kg»; due tocchi insieme → un solo movimento (+8 kg), riga 20 su 20, ordine
+ricevuto. Le quantità del messaggio oltre il residuo sono per intero, con la frase e la tolleranza (0,0001) del
+riquadro del sito; il resto della chat resta al millesimo.
+
+Residuo cambiato fra il riepilogo e la conferma (un collega riceve 2 kg dal sito, attesi 6): il tocco su «Registra
+8 kg» non applica nulla e risponde con due messaggi:
+
+> Dopo il mio riepilogo qualcosa è cambiato nel gestionale: non ho applicato la versione vecchia.
+
+> Ordine a Molino Verdi di oggi, lunedì 7 dicembre
+> Ordinati: 20 kg · già arrivati: 14 kg · restano attesi: 6 kg
+> Farina 00 · Ricevuti 8 kg, 2 kg oltre il residuo dell'ordine.
+> Così la conferma verrebbe rifiutata e non entrerebbe nulla: non la preparo.
+> Correggi la quantità, oppure registra la merce in più in un ricevimento senza ordine.
+> Quanto registro su quest'ordine? Al massimo 6 kg.
+
+Lo stesso controllo è dentro `apply`, prima di scrivere la riga del ricevimento (chiamata diretta del registro,
+senza riesame): «Nel frattempo il residuo dell'ordine è cambiato: Farina 00 · Ricevuti 8 kg, 2 kg oltre il residuo
+dell'ordine. Non ho caricato nulla: riscrivimi l'arrivo con la quantità giusta.», nessuna riga scritta e nessun
+movimento. Il rifiuto del database (P0046) resta l'ultima difesa. Provati anche: «2 kg senza ordine» sotto la domanda
+→ ricevimento senza ordine, l'ordine resta a 12; a riga completa «sono arrivati 2 kg di farina» → «Carica senza
+ordine»; con due ordini aperti la domanda resta sull'ordine scelto e un messaggio su altro («da ordinare: 5 kg di
+burro») non la completa. In prova è emerso che il residuo scritto con il separatore delle migliaia («12.000 kg»)
+si rileggeva 12: il valore del pulsante è senza separatore (`answerQty`).
+
+**Agente, copertura delle ricette (`production.coverage`, `ce39488`).** Senza ricette coperte la prima frase viene
+dagli stati già calcolati. Risposte osservate dal motore con il trasporto finto dei collaudi WhatsApp; quella della
+pasticceria B è identica anche dalla route vera del webhook Telegram con il Telegram finto locale (prova 21).
+
+Tutte le ricette valutabili e scoperte (pasticceria D: farina, burro e zucchero contati a 0,1 kg):
+
+> Secondo le giacenze registrate, per nessuna delle 3 ricette attive ci sono gli ingredienti di una dose intera.
+> Non bastano per: Brioche (mancano Farina 00, Burro), Cornetti vuoti (mancano Farina 00, Burro), Crostata (mancano
+> Farina 00, Zucchero).
+> Guardo solo i saldi registrati in magazzino: non tolgo i lotti scaduti né gli ingredienti già impegnati dai
+> piani di produzione aperti.
+> Per il dettaglio di una ricetta scrivimi, ad esempio, «che cosa mi manca per brioche?».
+
+Alcune scoperte e una incerta (pasticceria B: 0,5 kg di farina, burro scarso, zucchero mai registrato):
+
+> Secondo le giacenze registrate gli ingredienti non bastano per una dose intera di 2 ricette su 3 attive; per
+> l'altra non posso dirlo, mancano dei dati.
+> Non bastano per: Brioche (mancano Farina 00, Burro), Cornetti vuoti (mancano Burro, Farina 00).
+> Non riesco a valutare: Crostata (manca il saldo di Zucchero).
+> Guardo solo i saldi registrati in magazzino: non tolgo i lotti scaduti né gli ingredienti già impegnati dai
+> piani di produzione aperti.
+> Per il dettaglio di una ricetta scrivimi, ad esempio, «che cosa mi manca per brioche?».
+
+Tutte incerte (pasticceria E: nessun saldo mai registrato):
+
+> Non posso dirti quali ricette puoi fare: per tutte e 3 le ricette attive mancano dei dati per valutarle.
+> Non riesco a valutare: Brioche (mancano i saldi di Burro, Farina 00), Cornetti vuoti (mancano i saldi di Burro,
+> Farina 00), Crostata (mancano i saldi di Farina 00, Zucchero).
+> Guardo solo i saldi registrati in magazzino: non tolgo i lotti scaduti né gli ingredienti già impegnati dai
+> piani di produzione aperti.
+> Per il dettaglio di una ricetta scrivimi, ad esempio, «che cosa mi manca per brioche?».
+
+La spiegazione non cambia: con ricette coperte che usano le stesse scorte la risposta dice se insieme ci stanno, e
+ogni risposta dichiara che non toglie i lotti scaduti né gli impegni dei piani aperti (`COVERAGE_BASIS`).
 
 **Telegram, prova 21 sul candidato.** La sequenza «Quanto farina ho?» → «Con gli ingredienti che ho che ricette
 posso fare?» passa dalla route vera del webhook (`app/api/webhooks/telegram/route.ts`, Telegram finto locale,
@@ -31,15 +105,10 @@ dati sintetici). Seconda risposta osservata, scritta dalla prova nel suo registr
 > Guardo solo i saldi registrati in magazzino: non tolgo i lotti scaduti né gli ingredienti già impegnati dai
 > piani di produzione aperti.
 
-Nessuna ricetta fattibile (pasticceria B: 0,5 kg di farina, burro scarso, zucchero mai registrato), stessa
-sequenza:
-
-> Secondo le giacenze registrate, per nessuna delle 3 ricette attive ci sono gli ingredienti di una dose intera.
-> Non bastano per: Brioche (mancano Farina 00, Burro), Cornetti vuoti (mancano Burro, Farina 00).
-> Non riesco a valutare: Crostata (saldo mai registrato: Zucchero).
-> Guardo solo i saldi registrati in magazzino: non tolgo i lotti scaduti né gli ingredienti già impegnati dai
-> piani di produzione aperti.
-> Per il dettaglio di una ricetta scrivimi, ad esempio, «che cosa mi manca per brioche?».
+Nessuna ricetta fattibile (pasticceria B), stessa sequenza: osservata su `e8acebb`, la prima frase diceva «per
+nessuna delle 3 ricette attive ci sono gli ingredienti di una dose intera» anche con la crostata incerta, e
+l'elenco «Crostata (saldo mai registrato: Zucchero)». Su `ce39488` la stessa sequenza dalla route vera dà la
+risposta della pasticceria B riportata sopra.
 
 In entrambi i casi nessun pulsante, nessuna proposta, nessun movimento; mai il menu «Non ho capito cosa fare».
 
@@ -75,12 +144,13 @@ Nessuna delle due è in produzione: l'elenco delle migrazioni del progetto Supab
 lettura, finisce a `097`.
 
 **Da segnalare a parte.**
-- H4e (`95-faseH-s3`, chiusura del banco): nella corsa completa sul candidato è passato (2,4 s). Nelle tre corse
-  precedenti dello stesso ramo si era saltato due volte, senza mai fallire: la precondizione (`ensureBancoStock`,
-  banco non vuoto dopo una produzione rapida) conta gli elementi della pagina senza aspettarli e, se la pagina non è
-  pronta, salta il test. Il ramo non tocca la chiusura del banco, la produzione rapida né la pagina Produzione; il 6
-  dicembre, prima del ramo, era passato 7 volte su 7. Da rendere deterministico a parte (aspettare la pagina prima di
-  contare).
+- H4e (`95-faseH-s3`, chiusura del banco): nella corsa completa sul candidato `e8acebb` è passato (2,4 s). Nelle tre
+  corse precedenti dello stesso ramo si era saltato due volte, senza mai fallire. La precondizione
+  (`ensureBancoStock`) salta il test se la select delle ricette ha meno di 2 opzioni (anche a pagina non ancora
+  pronta) o se dopo la produzione rapida il banco risulta ancora vuoto; quale dei due sia accaduto non è stato
+  riprodotto. Il ramo non tocca la chiusura del banco, la produzione rapida né la pagina Produzione; il 6 dicembre,
+  prima del ramo, era passato 7 volte su 7. Sul candidato `ce39488` è passato di nuovo (1,6 s). Da rendere
+  deterministico a parte.
 - Testi SQL residui, visibili solo quando una scrittura è rifiutata e modificabili solo con una migrazione nuova:
   «infornate» per la dose nelle funzioni delle migrazioni 063 e 074 («Le infornate devono essere almeno 1.»,
   «Alcune infornate sono già state registrate a magazzino (produzione rapida): non puoi scendere sotto quella
@@ -186,8 +256,9 @@ conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («N
   copie temporanee di 97–99, che sullo stack parallelo si saltano da soli (9 saltati) e sono state eseguite, verdi,
   poi tolte: chi rilancia `local.sh all` su uno stack parallelo ottiene 190–191 superati. Saltati come prima A8,
   E35, TP1 e TP2. H4e (chiusura del banco) si è saltato nella prima e nella terza corsa ed è passato nella seconda:
-  la sua precondizione (banco non vuoto dopo una produzione rapida) conta elementi della pagina senza aspettarli, e
-  il ramo non tocca né la chiusura del banco né la produzione rapida né la pagina Produzione. Il 6 dicembre, prima
+  la sua precondizione salta se la select delle ricette ha meno di 2 opzioni o se il banco resta vuoto, e
+  il ramo non tocca né la chiusura del banco né la produzione rapida né la pagina Produzione (quale delle due
+  condizioni l'abbia fatto saltare non è stato riprodotto: vedi «Da segnalare a parte»). Il 6 dicembre, prima
   del ramo, era passato in 7 corse su 7: da tenere d'occhio. Regressione F0 (ADR 018): 8 prove da telefono e 8 da
   desktop verdi in tutte le corse; H6 di `87-home-mattina` verde.
 - Misure: 21 compiti «dopo» superati sull'app ricostruita dopo l'allineamento del lessico (53 s di corsa), 11
@@ -196,13 +267,23 @@ conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («N
 - Candidato `e8acebb`: e2e completa (`local.sh all`) 205 superati / 13 saltati / 0 falliti, con la nuova 998 e le
   copie temporanee di 97–99 (verdi, poi tolte); saltati A8, E35, TP1 e TP2 come prima; H4e passato (vedi «Da
   segnalare a parte»); F0 (ADR 018) 8 prove da telefono e 8 da desktop verdi. Catena SQL da zero: 50 suite.
+- Candidato `ce39488` (le due correzioni dell'agente): unitaria 143 file / 2010 test (in più i tre casi della
+  copertura e la risposta alla domanda dell'arrivo, con il pulsante in kg con decimali e migliaia, pz, bustine,
+  fogli, litri); typecheck pulito; lint 0 errori (41 avvisi preesistenti, nessuno nei file toccati); `next build`
+  riuscita; canale 30 file / 569 test (in più la 30, cinque test; nella 21 la sezione 4a; nella 09 il burro oltre il
+  residuo); e2e completa (`local.sh all`) 205 superati / 13 saltati / 0 falliti, con la 998 e le copie temporanee di
+  97–99 (verdi, poi tolte); saltati A8, E35, TP1 e TP2 come prima; H4e passato; F0 (ADR 018) 8 prove da telefono e 8
+  da desktop verdi; H6 verde. `supabase/` identica a `e8acebb` (`git diff e8acebb..ce39488 -- supabase/` vuoto): la
+  catena SQL da zero (50 suite) vale invariata.
 
 ## Consegne
 - Commit, uno per intervento: `116bb10` misure «prima» · `064aac2` punto 1 · `38a398b` punto 2 · `a5f1102` punto 3
   (098) · `082a332`, `40588ce` punto 4 A B D · `7287fd3`, `8df3366` punto 4C · `9617a6e`, `68f5788` punto 5 (099)
   · `b55611f` turno intero · `ce5f640`, `da16bec` misure finali e rapporto · `e9c30a8` lessico «dose» · `067c5a2`
   prova 21 su Telegram con la risposta osservata e il caso senza ricette fattibili · `e8acebb` riepilogo DDT sul
-  residuo effettivo dell'ordine · l'ultimo, solo `reports/`, con questo aggiornamento.
+  residuo effettivo dell'ordine · `aa27384` rapporto del candidato · `ce39488` le due correzioni dell'agente
+  (arrivo oltre il residuo, copertura con i dati mancanti nella prima frase) · l'ultimo, solo `reports/`, con
+  questo aggiornamento.
 - Schermate da telefono degli stati decisivi: `reports/turno/after-*.png` (turno intero: banco prima, sfornata,
   banco dopo; ricetta incompleta; copertura della mattina e dose in più; bozza ripresa in chat e dopo il login;
   agente nelle pagine; DDT: prima differenza, foto, prima della conferma, rifiuto); «prima» in `before-*.png`. Il
@@ -242,9 +323,10 @@ conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («N
   proposto «Modifica quantità» passa al secondo livello per lasciare «Usa 2 crostate» fra i tre pulsanti.
 - Riepilogo del ricevimento: legge le righe salvate (la conferma salva prima le modifiche in sospeso e il database
   resta l'ultima guardia) e solo le righe collegate a una riga d'ordine (una riga non collegata dello stesso
-  prodotto la abbina il database). In chat «arrivati 10 kg di farina» (`receipts.record`) parte già da ordinato −
-  già arrivato, ma dice «Attenzione: sono 2 kg in più dell'ordinato.» e lascia confermare: il rifiuto arriva alla
-  conferma.
+  prodotto la abbina il database). In chat l'arrivo oltre il residuo (`receipts.record`) non prepara più la
+  conferma (da `ce39488`). «Senza ordine» però si capisce solo come risposta alla domanda sulla quantità: scritta
+  da sola, «registra 2 kg di farina senza ordine» l'interprete la legge come un ordine da preparare (riepilogo
+  «Ordine a Molino Verdi», da confermare); da sistemare a parte.
 - Forma da ritoccare: per un giorno oltre domani la risposta dice «per le 7:30 del mercoledì 9 dicembre» (meglio
   «di mercoledì 9 dicembre»). Le voci C09 e C10 dell'inventario delle azioni (punto 2) sono entrate nel commit
   del punto 3 (`a5f1102`).

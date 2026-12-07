@@ -275,7 +275,7 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
 - Rapporto unico: `RAPPORTO.md`; conversazioni Telegram: `TRASCRIZIONE-telegram.md` (generata dai json).
 - Lessico allineato dopo il rapporto (2026-12-07): unitaria 142 file / 1991, typecheck pulito, lint 0 errori,
   build riuscita, canale 28 file / 559, e2e completa 203 superati / 14 saltati / 0 falliti (H4e saltato: si è
-  saltato in 2 corse su 3 sullo stesso albero, la sua precondizione conta senza aspettare), F0 verde; misure «dopo»
+  saltato in 2 corse su 3 sullo stesso albero, causa non riprodotta), F0 verde; misure «dopo»
   rieseguite: 21 compiti, 19 giusti e 2 «decisione umana»; schermate e trascrizione aggiornate.
 
 - Candidato per `main` (2026-12-07 sera): codice `e8acebb` (riepilogo DDT sul residuo effettivo dell'ordine; prova 21
@@ -285,6 +285,16 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
   file / 562, e2e completa 205 superati / 13 saltati / 0 falliti (H4e passato), F0 verde; la misura
   P4c-ddt-oltre-ordine registra il riquadro prima del tocco. Revisione del webhook e causa aperta della vecchia
   risposta: `RAPPORTO.md`, sezione «Candidato per `main`».
+- Candidato per `main` aggiornato (2026-12-07 sera): codice `ce39488`, due correzioni dell'agente. `receipts.record`
+  oltre il residuo effettivo: residuo ed eccedenza con la frase del sito, nessuna proposta confermabile, la domanda
+  della quantità con il residuo come risposta pronta; controllo del server al riesame e dentro `apply`.
+  `production.coverage`: prima frase dagli stati già calcolati (tutte scoperte / alcune incerte / tutte incerte),
+  «manca il saldo di Zucchero». Più un commit di soli `reports/`; 19 avanti e 0 indietro rispetto a `origin/main` =
+  `7e26e27`. Verifiche su `ce39488`: unitaria 143 file / 2010, typecheck pulito, lint 0 errori, build riuscita,
+  canale 30 file / 569 test (in più la 30, cinque test; nella 21 la sezione 4a; nella 09 il burro oltre il residuo),
+  e2e completa 205 superati / 13 saltati / 0 falliti, con la 998 e le copie temporanee di 97–99 (verdi, poi tolte);
+  saltati A8, E35, TP1 e TP2 come prima; H4e passato; F0 (ADR 018) 8 prove da telefono e 8 da desktop verdi; H6
+  verde; `supabase/` invariata da `e8acebb`. Risposte osservate: `RAPPORTO.md`, sezione «Candidato per `main`».
 
 ## Prossimo passo
 - Decisione dell'utente sul rilascio: 098 e 099 in produzione prima del codice (§37 e §38), poi il merge su main.
