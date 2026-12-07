@@ -26,6 +26,8 @@ import { addMember, body, count, createWorld, stockOf, verbId, type Member, type
 
 const QUESTION = 'Con gli ingredienti che ho che ricette posso fare?';
 const NOT_HELP = (text: string) => { expect(text).not.toContain('Non ho capito cosa fare'); expect(text).not.toBe(HELP); };
+/** Il testo intero di una risposta nel registro della prova: è la risposta OSSERVATA, non ricostruita dalle attese. */
+const show = (label: string, text: string) => { console.info(`\n── ${label} ──\n${text}\n── fine ──`); };
 const proposals = (world: World) => count(world, 'whatsapp_proposals');
 const movements = (world: World) => count(world, 'inventory_movements');
 const eventOf = async (world: World, wamid: string) => {
@@ -470,6 +472,7 @@ describe('9 · dal webhook Telegram alla risposta (route vera, Telegram finto lo
     expect(flour.status).toBe(200);
     expect(flour.text).toMatch(/Farina 00: 50\s?kg/);
     const recipes = await post(textUpdate(ownerChat, QUESTION));
+    show('Telegram · pasticceria A · seconda risposta', recipes.text);
     expect(recipes.status).toBe(200);
     NOT_HELP(recipes.text);
     expect(recipes.text).toMatch(/almeno una dose intera di 3 ricette su 3 attive:/);
@@ -510,6 +513,26 @@ describe('9 · dal webhook Telegram alla risposta (route vera, Telegram finto lo
     const { status, text } = await post(textUpdate(stranger, QUESTION));
     expect(status).toBe(200);
     expect(text).not.toMatch(/Brioche|Crostata|kg|ricette su/);
+  });
+
+  it('nessuna ricetta fattibile: «Quanto farina ho?» poi la domanda, dalla pasticceria B (0,5 kg di farina, burro scarso, zucchero mai registrato)', async () => {
+    const before = { proposals: await proposals(b), movements: await movements(b) };
+    const flour = await post(textUpdate(otherChat, 'Quanto farina ho?'));
+    expect(flour.status).toBe(200);
+    expect(flour.text).toMatch(/Farina 00: 0,5\s?kg/);
+    const recipes = await post(textUpdate(otherChat, QUESTION));
+    show('Telegram · pasticceria B · seconda risposta (nessuna ricetta fattibile)', recipes.text);
+    expect(recipes.status).toBe(200);
+    NOT_HELP(recipes.text);
+    expect(recipes.text).toMatch(/Secondo le giacenze registrate, per nessuna delle 3 ricette attive ci sono gli ingredienti di una dose intera/);
+    expect(recipes.text).toMatch(/Non bastano per: Brioche \(mancano .*\), Cornetti vuoti \(mancano? .*\)\./);
+    expect(recipes.text).toMatch(/Non riesco a valutare: Crostata \(saldo mai registrato: Zucchero\)\./);
+    expect(recipes.text).not.toMatch(/fino a \d+ dosi|50\s?kg/);
+    expect(recipes.text).toContain(COVERAGE_BASIS);
+    expect(recipes.replies.every((r) => r.buttons.length === 0 && r.chatId === otherChat)).toBe(true);
+    // È una consultazione anche quando non c'è nulla da fare: nessuna proposta, nessun movimento.
+    expect(await proposals(b)).toBe(before.proposals);
+    expect(await movements(b)).toBe(before.movements);
   });
 
   it('accesso tolto fra la lettura e la consegna: su Telegram parte solo l\'avviso', async () => {
