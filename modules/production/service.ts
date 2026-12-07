@@ -3,19 +3,23 @@
 // Business logic per production plans.
 // =============================================================================
 
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { requireOrgId, requireSession } from '@/modules/identity/service';
+import { expectedStock } from '@/lib/fact-state';
+import { listOpenOrderLines } from '@/modules/ordering/service';
 import { createClient } from '@/lib/supabase/server';
 import { AuthError, BusinessRuleError, mapSupabaseError } from '@/lib/errors';
 import { todayISODate } from '@/lib/utils';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import * as repo from './repository';
-import { aggregateLiveRequirements, type RecipeBomForReq, type LiveRequirement } from './requirements';
+import { aggregateLiveRequirements, QUANTITY_EPS, sumRequirements, type RecipeBomForReq, type LiveRequirement } from './requirements';
+import type { SimIncoming, SimWorld } from './simulation';
 import { computeApplyCandidates } from './template';
 import { computePlanPreflight, romeToday, type PreflightResult } from './preflight';
 import { recipeCoverage, sharedStock, type RecipeCoverage, type SharedStock } from './coverage';
 import { quickProduceSummary } from './completion-report';
-import { completePlanOptionsSchema, createPlanSchema, quickProduceSchema, recipeCoverageSchema, updatePlanSchema, saveWeekTemplateSchema } from './schemas';
+import { completePlanOptionsSchema, createPlanSchema, quickProduceSchema, recipeCoverageSchema, simulationWorldSchema, updatePlanSchema, saveWeekTemplateSchema } from './schemas';
 import type { PlanCompletionReport, ProductionPlan, ProductionPlanListItem, WeekTemplateDay, ApplyTemplateResult } from './types';
 import type { CreatePlanInput, QuickProduceInput, UpdatePlanInput } from './schemas';
 
@@ -276,6 +280,72 @@ export async function getRecipeCoverage(raw: unknown = {}): Promise<RecipeCovera
     notFound: items ? [...wanted.keys()].filter((id) => !byId.has(id)) : [],
     shared: sharedStock(evaluated),
   };
+}
+
+/**
+ * «Cosa riesco a produrre il giorno X?» — tutto ciò che la simulazione (modules/production/simulation.ts)
+ * legge, in una volta e con la sessione di chi chiede (RLS): le ricette chieste e quelle della bozza del
+ * giorno con distinta e resa, i saldi REGISTRATI dei loro ingredienti, la merce attesa dagli ordini aperti
+ * (stesse regole dell'«atteso» del magazzino, `expectedStock`: un invio non attestato non è in arrivo), il
+ * consumo degli altri piani aperti da oggi in poi (solo le dosi non ancora postate) e la bozza del giorno.
+ * L'impronta cambia se cambia uno di questi dati: chi salva rilegge e confronta prima di scrivere.
+ */
+export async function loadSimulationWorld(raw: unknown): Promise<{ world: SimWorld; fingerprint: string }> {
+  const orgId = await requireOrgId();
+  const { planDate, recipeIds } = simulationWorldSchema.parse(raw);
+  const today = romeToday();
+  const [plan, others] = await Promise.all([repo.getPlanByDate(orgId, planDate), repo.listOpenPlansFrom(orgId, today, planDate)]);
+  const dayIds = new Set([...recipeIds, ...(plan?.items ?? []).map((i) => i.recipeId)]);
+  const allIds = new Set([...dayIds, ...others.flatMap((p) => p.items.map((i) => i.recipeId))]);
+  const recipes = await repo.getSimulationRecipes(orgId, [...allIds]);
+  const dayRecipes = recipes.filter((r) => dayIds.has(r.id));
+  const units = new Map<string, UnitOfMeasure>();
+  for (const r of dayRecipes) for (const i of r.ingredients) if (i.product) units.set(i.product.id, i.product.unit);
+
+  const [stock, openLines] = await Promise.all([repo.getRegisteredStock(orgId, [...units.keys()]), listOpenOrderLines()]);
+  const incoming: SimIncoming[] = [];
+  const unconfirmedIncoming: SimWorld['unconfirmedIncoming'] = [];
+  for (const line of openLines) {
+    const unit = units.get(line.ingredientProductId);
+    if (!unit) continue;
+    // Una riga alla volta con le regole dell'«atteso»: residuo, invio attestato, stessa unità del magazzino.
+    const expected = expectedStock([line], unit);
+    if (expected.unconfirmedOrderIds.length > 0) unconfirmedIncoming.push({ ingredientId: line.ingredientProductId, orderId: line.orderId });
+    if (expected.quantity > QUANTITY_EPS) {
+      incoming.push({ ingredientId: line.ingredientProductId, orderId: line.orderId, quantity: expected.quantity, expectedDate: line.expectedDate, supplierName: line.supplierName });
+    }
+  }
+
+  const committed: SimWorld['committed'] = {};
+  for (const other of others) {
+    const batches = new Map(other.items.map((i) => [i.recipeId, i.remainingBatches]));
+    for (const sum of sumRequirements(recipes.filter((r) => batches.has(r.id)), batches)) {
+      if (!units.has(sum.ingredientProductId) || sum.required <= QUANTITY_EPS) continue;
+      const c = (committed[sum.ingredientProductId] ??= { quantity: 0, dates: [] });
+      c.quantity += sum.required;
+      if (!c.dates.includes(other.planDate)) c.dates.push(other.planDate);
+    }
+  }
+
+  const world: SimWorld = {
+    date: planDate,
+    recipes: dayRecipes.map((r) => ({ id: r.id, name: r.name, piecesPerBatch: r.piecesPerBatch, ingredients: r.ingredients })),
+    stock,
+    incoming,
+    unconfirmedIncoming,
+    committed,
+    plan: plan
+      ? { id: plan.id, status: plan.status, updatedAt: plan.updatedAt, items: plan.items.map((i) => ({ recipeId: i.recipeId, batchCount: i.batchCount, notes: i.notes })) }
+      : null,
+  };
+  return { world, fingerprint: createHash('sha256').update(JSON.stringify(world)).digest('hex') };
+}
+
+/** Il piano già creato con questa chiave di richiesta, se c'è: un secondo salvataggio la riconosce. */
+export async function findPlanByRequestKey(requestKey: string): Promise<{ id: string; planDate: string } | null> {
+  const orgId = await requireOrgId();
+  if (!z.string().uuid().safeParse(requestKey).success) return null;
+  return repo.getPlanIdByRequestKey(orgId, requestKey);
 }
 
 /**

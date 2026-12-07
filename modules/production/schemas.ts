@@ -119,3 +119,9 @@ export const recipeCoverageSchema = z.object({
   }).strict()).min(1).max(20).optional(),
 }).strict();
 export type RecipeCoverageInput = z.infer<typeof recipeCoverageSchema>;
+
+/** Simulazione del piano di un giorno: il giorno e le ricette chieste (le righe della bozza si aggiungono da sole). */
+export const simulationWorldSchema = z.object({
+  planDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  recipeIds: z.array(z.string().uuid()).min(1).max(20),
+}).strict();

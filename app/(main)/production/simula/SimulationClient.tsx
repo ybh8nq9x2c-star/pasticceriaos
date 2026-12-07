@@ -1,0 +1,396 @@
+'use client';
+
+// =============================================================================
+// «Cosa riesco a produrre?» — la pagina sul telefono.
+// In alto la frase che decide (quanto manca, o che basta), sotto le quantità con lo stepper: ogni tocco
+// ricalcola qui, con la stessa funzione della chat, senza cambiare pagina né perdere il punto. Il calcolo,
+// la merce in arrivo (mai sommata) e i limiti stanno subito sotto. Il salvataggio è un gesto a parte, in fondo:
+// rilegge i dati sul server e scrive una volta sola.
+// =============================================================================
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft } from 'lucide-react';
+import Link from 'next/link';
+import { Button, ButtonLink } from '@/components/ui/Button';
+import { Card, CardBody } from '@/components/ui/Card';
+import { QuantityStepper } from '@/components/ui/QuantityStepper';
+import { StickyActionBar } from '@/components/ui/StickyActionBar';
+import { cn } from '@/lib/utils';
+import { formatQuantityFull } from '@/lib/units';
+import {
+  amountText, fitText, headlineText, incomingText, limitsText, pieceName, resolveLines, simulate, yieldQuestion,
+  type ExistingMode, type SimLine, type SimRequest, type SimWorld,
+} from '@/modules/production/simulation';
+import type { CheckPayload } from '@/modules/whatsapp/handlers/simulation';
+import type { LinkedSimulation } from '@/modules/whatsapp/site-simulation';
+import { reviseSimulationAction, saveSimulationAction } from '@/modules/whatsapp/site-simulation-actions';
+
+export interface SimLineState {
+  recipeId: string;
+  recipeName: string;
+  /** Pezzi chiesti (con resa nota o di simulazione); null = la riga è in dosi. */
+  pieces: number | null;
+  batches: number | null;
+  yieldOverride: number | null;
+}
+
+interface Props {
+  world: SimWorld;
+  fingerprint: string;
+  initial: { planDate: string; lines: SimLineState[]; existing: ExistingMode | null };
+  linked: LinkedSimulation | null;
+  source: 'chat' | 'piano' | 'oggi' | 'pagina';
+  back: { href: string; label: string };
+  assumedTomorrow: boolean;
+  canSave: boolean;
+  labels: Record<string, string>;
+  past: boolean;
+}
+
+const SOURCE: Record<Props['source'], string> = {
+  chat: 'dalla chat', piano: 'dal piano', oggi: 'dalla domanda in Oggi', pagina: 'simulazione',
+};
+const doses = (n: number) => `${formatQuantityFull(n)} ${n === 1 ? 'dose' : 'dosi'}`;
+const requestsOf = (lines: SimLineState[]): SimRequest[] =>
+  lines.map((l) => ({ recipeId: l.recipeId, pieces: l.pieces, batches: l.batches, yieldOverride: l.yieldOverride }));
+
+function perBatchOf(world: SimWorld, l: SimLineState): number | null {
+  return l.yieldOverride ?? world.recipes.find((r) => r.id === l.recipeId)?.piecesPerBatch ?? null;
+}
+
+/** Le righe come la chat le manda al servizio: dosi intere calcolate, pezzi e rese dette. */
+function payloadOf(world: SimWorld, planDate: string, lines: SimLineState[], existing: ExistingMode | null): CheckPayload {
+  return {
+    planDate,
+    existing,
+    items: lines.map((l) => {
+      const perBatch = perBatchOf(world, l);
+      const batchCount = l.pieces !== null && perBatch ? Math.max(1, Math.ceil(l.pieces / perBatch - 1e-9)) : Math.max(1, l.batches ?? 1);
+      return {
+        recipeId: l.recipeId, recipeName: l.recipeName, batchCount,
+        line: l.pieces !== null ? `${l.recipeName} · ${l.pieces} pezzi` : `${l.recipeName} · ${doses(batchCount)}`,
+        requestedPieces: l.pieces, piecesPerBatch: perBatch, yieldOverride: l.yieldOverride,
+      };
+    }),
+  };
+}
+
+/** Le righe finali (già sommate o sostituite) diventano la richiesta: da qui in poi le dosi sono assolute. */
+function materialize(lines: readonly SimLine[]): SimLineState[] {
+  return lines.map((l) => ({
+    recipeId: l.recipeId, recipeName: l.recipeName,
+    pieces: l.piecesPerBatch !== null ? l.batches * l.piecesPerBatch : null,
+    batches: l.piecesPerBatch !== null ? null : l.batches,
+    yieldOverride: l.yieldSource === 'simulation' ? l.piecesPerBatch : null,
+  }));
+}
+
+function urlOf(planDate: string, lines: SimLineState[], existing: ExistingMode | null): string {
+  const r = lines.map((l) => (l.pieces !== null ? `${l.recipeId}.${l.pieces}p` : `${l.recipeId}.${l.batches ?? 1}b`)).join(',');
+  const y = lines.filter((l) => l.yieldOverride).map((l) => `${l.recipeId}.${l.yieldOverride}`).join(',');
+  const params = new URLSearchParams({ data: planDate, r });
+  if (y) params.set('y', y);
+  if (existing) params.set('m', existing);
+  return `/production/simula?${params.toString()}`;
+}
+
+export function SimulationClient(props: Props) {
+  const { world, fingerprint, initial, linked, source, back, assumedTomorrow, canSave, labels, past } = props;
+  const router = useRouter();
+  const [lines, setLines] = useState<SimLineState[]>(initial.lines);
+  const [existing, setExisting] = useState<ExistingMode | null>(initial.existing);
+  const [live, setLive] = useState(linked?.status === 'live');
+  const [notice, setNotice] = useState<string | null>(linked?.note ?? null);
+  const [saving, setSaving] = useState(false);
+  const [receipt, setReceipt] = useState<{ lines: string[]; planId: string | null; short: boolean } | null>(
+    linked?.status === 'applied' ? { lines: linked.receipt ?? [], planId: null, short: false } : null,
+  );
+  const [yieldDraft, setYieldDraft] = useState('');
+  const revision = useRef<number | null>(linked?.revision ?? null);
+  const pendingRevise = useRef<Promise<void> | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const queued = useRef<(() => Promise<void>) | null>(null);
+  const requestKey = useRef<string>('');
+  if (!requestKey.current) requestKey.current = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}`;
+
+  // Dati riletti dal server (dopo un «è cambiato qualcosa»): si adotta la versione di adesso, se non è già salvata.
+  const serverKey = `${linked?.proposalId ?? ''}:${linked?.revision ?? ''}:${linked?.status ?? ''}:${JSON.stringify(initial)}`;
+  const firstKey = useRef(serverKey);
+  useEffect(() => {
+    if (serverKey === firstKey.current || receipt) return;
+    firstKey.current = serverKey;
+    setLines(initial.lines);
+    setExisting(initial.existing);
+    revision.current = linked?.revision ?? null;
+    setLive(linked?.status === 'live');
+    if (linked?.status === 'applied') setReceipt({ lines: linked.receipt ?? [], planId: null, short: false });
+  }, [serverKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const resolution = useMemo(() => resolveLines(world, requestsOf(lines), existing), [world, lines, existing]);
+  const result = useMemo(() => (resolution.kind === 'lines' ? simulate(world, resolution.lines) : null), [world, resolution]);
+  const dayLabel = (iso: string) => labels[iso] ?? iso;
+  const day = dayLabel(initial.planDate);
+  const planLabel = /^domani,/u.test(day) ? 'Apri il piano di domani' : /^oggi,/u.test(day) ? 'Apri il piano di oggi' : 'Apri il piano';
+  const shortNeed = result?.needs.find((n) => n.status === 'short') ?? null;
+
+  async function revise(next: SimLineState[], mode: ExistingMode | null): Promise<void> {
+    if (!linked || revision.current === null) return;
+    const res = await reviseSimulationAction({ id: linked.proposalId, revision: revision.current, payload: payloadOf(world, initial.planDate, next, mode) });
+    if (res.outcome === 'revised') { revision.current = res.revision; return; }
+    if (res.outcome === 'changed') {
+      setNotice('La simulazione è cambiata in chat: ti mostro la versione di adesso.');
+      router.refresh();
+      return;
+    }
+    // Non più modificabile insieme alla chat: si continua sulla copia, che si salva da sola.
+    setLive(false);
+    setNotice(res.message);
+  }
+
+  function commit(next: SimLineState[], mode: ExistingMode | null) {
+    setLines(next);
+    setExisting(mode);
+    if (live && linked) {
+      // Ogni correzione diventa la revisione nuova della simulazione della chat (i suoi pulsanti scadono).
+      if (timer.current) clearTimeout(timer.current);
+      queued.current = () => revise(next, mode);
+      timer.current = setTimeout(() => { flush(); }, 350);
+    } else if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', urlOf(initial.planDate, next, mode));
+    }
+  }
+
+  function flush(): Promise<void> | null {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    const job = queued.current;
+    queued.current = null;
+    if (job) pendingRevise.current = (pendingRevise.current ?? Promise.resolve()).then(job);
+    return pendingRevise.current;
+  }
+
+  function setBatches(recipeId: string, n: number) {
+    if (!result) return;
+    const hasPlan = !!world.plan && world.plan.items.length > 0;
+    const next = materialize(result.lines).map((l) => {
+      if (l.recipeId !== recipeId) return l;
+      const perBatch = perBatchOf(world, l);
+      return perBatch !== null ? { ...l, pieces: n * perBatch, batches: null } : { ...l, batches: n, pieces: null };
+    });
+    commit(next, hasPlan ? 'replace' : existing);
+  }
+
+  function answerYield(recipeId: string) {
+    const n = parseInt(yieldDraft, 10);
+    if (!Number.isInteger(n) || n <= 0 || n > 100_000) { setNotice('Scrivi un numero intero di pezzi, ad esempio 20.'); return; }
+    setNotice(null);
+    setYieldDraft('');
+    commit(lines.map((l) => (l.recipeId === recipeId ? { ...l, yieldOverride: n } : l)), existing);
+  }
+
+  async function save() {
+    if (saving || receipt || !result || !canSave) return;
+    setSaving(true);
+    setNotice(null);
+    try {
+      let res;
+      if (live && linked && revision.current !== null) {
+        await flush();
+        res = await saveSimulationAction({ id: linked.proposalId, revision: revision.current! });
+      } else {
+        res = await saveSimulationAction({ payload: payloadOf(world, initial.planDate, lines, existing), requestKey: requestKey.current, seen: fingerprint });
+      }
+      if (res.outcome === 'applied') {
+        setReceipt({ lines: res.lines, planId: res.planId, short: result.verdict === 'short' });
+      } else if (res.outcome === 'changed') {
+        setNotice(res.message);
+        router.refresh();
+      } else {
+        setNotice(res.message);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const tone = result?.verdict === 'short' ? 'border-warning bg-warning-light' : result?.verdict === 'covered' ? 'border-success-soft bg-success-light' : 'border-border bg-surface-2';
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-4 p-4 pb-40 sm:p-6 lg:pb-8" data-testid="sim-page">
+      <header className="space-y-1">
+        <Link href={back.href} className="inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold hover:underline">
+          <ArrowLeft size={16} aria-hidden="true" /> {back.label}
+        </Link>
+        <h1 className="text-2xl font-bold text-ink">Cosa riesco a produrre</h1>
+        <p className="text-sm text-ink-muted">
+          <span>{day.charAt(0).toUpperCase() + day.slice(1)}</span> · {SOURCE[source]}{live ? ' · stessa versione della chat' : ''}
+        </p>
+        {assumedTomorrow && <p className="text-xs text-ink-muted">Nella domanda non c&apos;era il giorno: considero domani.</p>}
+      </header>
+
+      <div aria-live="polite">
+        {notice && <p role="status" className="rounded-lg bg-warning-light px-3 py-2 text-sm text-warning-strong" data-testid="sim-notice">{notice}</p>}
+      </div>
+
+      {past && !receipt && <p className="rounded-lg bg-surface-offset px-3 py-2 text-sm text-ink">È un giorno passato: la simulazione non salva un piano per ieri.</p>}
+
+      {receipt ? (
+        <Card className="border-success-soft" data-testid="sim-receipt">
+          <CardBody className="space-y-3">
+            <p className="text-lg font-semibold text-success-strong">
+              {receipt.lines[0] ?? 'Piano salvato in bozza.'}
+            </p>
+            <ul className="space-y-1 text-sm text-ink">
+              {receipt.lines.slice(1).filter((l) => !/^Apri il piano/u.test(l)).map((l) => <li key={l}>{l}</li>)}
+            </ul>
+            <p className="text-xs text-ink-muted">Il magazzino non si muove finché non completi la produzione. Nessun ordine è stato preparato o inviato.</p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              {receipt.planId
+                ? <ButtonLink href={`/production/${receipt.planId}`} variant="primary" data-testid="sim-open-plan">{planLabel}</ButtonLink>
+                : <ButtonLink href="/production" variant="primary" data-testid="sim-open-plan">{planLabel}</ButtonLink>}
+              {receipt.short && receipt.planId && (
+                <ButtonLink href={`/production/${receipt.planId}#plan-atto`} variant="secondary" data-testid="sim-draft-order">
+                  Prepara ordine in bozza (facoltativo)
+                </ButtonLink>
+              )}
+              <ButtonLink href="/dashboard" variant="ghost">Torna a Oggi</ButtonLink>
+            </div>
+          </CardBody>
+        </Card>
+      ) : (
+        <>
+          {resolution.kind === 'missing_yield' && (
+            <Card data-testid="sim-yield">
+              <CardBody className="space-y-3">
+                <label htmlFor="sim-yield-input" className="block text-lg font-semibold text-ink">{yieldQuestion(resolution.recipeName)}</label>
+                <div className="flex gap-2">
+                  <input id="sim-yield-input" inputMode="numeric" type="number" min={1} value={yieldDraft}
+                    onChange={(e) => setYieldDraft(e.target.value)} placeholder="es. 20"
+                    className="min-h-[44px] w-28 rounded-xl border border-border bg-surface-2 px-3 font-mono text-base" />
+                  <Button onClick={() => answerYield(resolution.recipeId)}>Usa questa resa</Button>
+                </div>
+                <p className="text-xs text-ink-muted">Vale solo per questa simulazione: la ricetta non cambia. Giorno e altre righe restano come sono.</p>
+              </CardBody>
+            </Card>
+          )}
+
+          {resolution.kind === 'needs_mode' && (
+            <Card data-testid="sim-mode">
+              <CardBody className="space-y-3">
+                <p className="text-base font-semibold text-ink">
+                  Per {day} c&apos;è già una bozza: {resolution.plan.items.map((i) => `${world.recipes.find((r) => r.id === i.recipeId)?.name ?? 'Ricetta'} ${doses(i.batchCount)}`).join(', ')}.
+                  {' '}Le quantità che hai chiesto sostituiscono quelle del piano o si aggiungono?
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button onClick={() => commit(lines, 'replace')}>Sostituiscono</Button>
+                  <Button variant="secondary" onClick={() => commit(lines, 'add')}>Si aggiungono</Button>
+                </div>
+              </CardBody>
+            </Card>
+          )}
+
+          {(resolution.kind === 'plan_locked' || resolution.kind === 'unknown_recipe') && (
+            <p className="rounded-lg bg-surface-offset px-3 py-2 text-sm text-ink" role="status">
+              {resolution.kind === 'plan_locked'
+                ? `Il piano di ${day} non è più una bozza: la simulazione non lo riscrive.`
+                : 'Una ricetta della simulazione non è più disponibile: riparti dalla domanda.'}
+            </p>
+          )}
+
+          {result && (
+            <>
+              <section className={cn('space-y-2 rounded-xl border p-4', tone)} data-testid="sim-answer" aria-live="polite">
+                <p className="text-lg font-semibold leading-snug text-ink">{headlineText(result)}.</p>
+                {result.fit && (
+                  <div className="space-y-2">
+                    <p className="text-sm text-ink">{fitText(result)}</p>
+                    {result.fit.maxBatches > 0 && (
+                      <Button size="sm" variant="secondary" data-testid="sim-use-fit" onClick={() => setBatches(result.fit!.recipeId, result.fit!.maxBatches)}>
+                        Usa {result.fit.maxPieces !== null ? `${formatQuantityFull(result.fit.maxPieces)} ${pieceName(result.fit.recipeName, result.fit.maxPieces)}` : doses(result.fit.maxBatches)}
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              <Card data-testid="sim-lines">
+                <CardBody className="space-y-4">
+                  <h2 className="text-base font-semibold text-ink">Quantità</h2>
+                  <ul className="space-y-4">
+                    {result.lines.map((l) => (
+                      <li key={l.recipeId} className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-ink">{l.recipeName}</p>
+                          <p className="text-sm text-ink-muted" data-testid={`sim-line-${l.recipeId}`}>
+                            {l.madePieces !== null
+                              ? `${formatQuantityFull(l.madePieces)} ${pieceName(l.recipeName, l.madePieces)} · ${doses(l.batches)} da ${formatQuantityFull(l.piecesPerBatch!)}`
+                              : doses(l.batches)}
+                            {l.yieldSource === 'simulation' ? ' · resa di simulazione' : ''}
+                            {l.untouched ? ' · già nel piano' : l.before !== null ? ` · nel piano: ${doses(l.before)}` : ''}
+                          </p>
+                        </div>
+                        <QuantityStepper value={String(l.batches)} min={1} label={`dosi di ${l.recipeName}`}
+                          onChange={(v) => { const n = parseInt(v, 10); if (Number.isInteger(n) && n >= 1 && n <= 999) setBatches(l.recipeId, n); }} />
+                      </li>
+                    ))}
+                  </ul>
+                </CardBody>
+              </Card>
+
+              <Card data-testid="sim-calc">
+                <CardBody className="space-y-3">
+                  <h2 className="text-base font-semibold text-ink">Il calcolo</h2>
+                  <ul className="space-y-3">
+                    {result.needs.map((n) => (
+                      <li key={n.ingredientId} className="space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-ink">{n.name}</span>
+                          <span className={cn('rounded-full px-2 py-0.5 text-xs font-semibold',
+                            n.status === 'short' ? 'bg-danger-light text-danger-hover' : n.status === 'ok' ? 'bg-success-light text-success-strong' : 'bg-warning-light text-warning-strong')}>
+                            {n.status === 'short' ? `manca ${amountText(n.shortage, n.unit)}` : n.status === 'ok' ? 'basta' : n.status === 'unknown' ? 'saldo sconosciuto' : 'unità da correggere'}
+                          </span>
+                        </div>
+                        <p className="text-sm text-ink-muted">
+                          {n.parts.map((p) => `${p.recipeName} ${doses(p.batches)} × ${amountText(p.perBatch, n.unit)}`).join(' + ')}
+                          {' = '}{amountText(n.required, n.unit)}
+                          {n.stock !== null ? ` · in magazzino ${amountText(n.stock, n.unit)}` : ''}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                  {incomingText({ ...result, verdict: 'covered' }, dayLabel).length > 0 && (
+                    <div className="space-y-1 border-t border-divider pt-3" data-testid="sim-incoming">
+                      <h3 className="text-sm font-semibold text-ink">In arrivo, non conteggiato</h3>
+                      {incomingText({ ...result, verdict: 'covered' }, dayLabel).map((t) => <p key={t} className="text-sm text-ink-muted">{t}</p>)}
+                    </div>
+                  )}
+                  <div className="space-y-1 border-t border-divider pt-3" data-testid="sim-limits">
+                    <h3 className="text-sm font-semibold text-ink">Che cosa il calcolo non dice</h3>
+                    {limitsText(result, dayLabel).map((t) => <p key={t} className="text-sm text-ink-muted">{t}</p>)}
+                  </div>
+                </CardBody>
+              </Card>
+            </>
+          )}
+
+          <StickyActionBar fixedOnMobile className="lg:static">
+            <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
+              <p className="min-w-0 text-sm text-ink" data-testid="sim-status">
+                {!result ? 'Completa la simulazione'
+                  : shortNeed ? `${shortNeed.name}: mancano ${amountText(shortNeed.shortage, shortNeed.unit)}`
+                    : result.verdict === 'covered' ? 'Gli ingredienti bastano' : 'Manca un saldo registrato per decidere'}
+              </p>
+              {canSave ? (
+                <Button onClick={save} loading={saving} disabled={!result || past} data-testid="sim-save">
+                  {result?.verdict === 'short' ? 'Salva così' : 'Salva piano'}
+                </Button>
+              ) : (
+                <span className="text-right text-xs text-ink-muted" data-testid="sim-readonly">Sola lettura: il piano lo salva il titolare o chi produce.</span>
+              )}
+            </div>
+          </StickyActionBar>
+        </>
+      )}
+    </div>
+  );
+}

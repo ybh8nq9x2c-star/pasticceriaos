@@ -1,0 +1,189 @@
+// «Per domani riesco a fare 60 brioche e 3 crostate?» — simulazione del piano di un giorno.
+//
+// UNA sola azione per chat e app (`production.plan_check`): l'anteprima legge i dati con la sessione di chi
+// chiede (production.loadSimulationWorld) e calcola dentro BakeryOs (modules/production/simulation.ts), senza
+// modelli; la conferma salva il piano in bozza (production.createPlan con la chiave della proposta, o
+// updatePlan sulla bozza del giorno). Simulare, salvare il piano, preparare un ordine in bozza e inviarlo
+// restano decisioni distinte: questa azione arriva al piano salvato e indica l'ordine come passo facoltativo.
+//
+// Le righe salvate sono ASSOLUTE (già sommate o sostituite in anteprima) e l'impronta contiene la bozza del
+// giorno com'era: una seconda conferma non somma due volte, trova lo stato cambiato.
+// Chi ha un profilo in sola lettura riceve la stessa simulazione da `production.simulate`, senza salvataggio.
+import { z } from 'zod';
+import { BusinessRuleError } from '@/lib/errors';
+import * as production from '@/modules/production/service';
+import {
+  amountText, calcText, fitText, headlineText, incomingText, limitsText, pieceName, resolveLines, simulate,
+  type ExistingMode, type SimRequest, type SimResult, type SimWorld,
+} from '@/modules/production/simulation';
+import { formatDate, formatQty } from '../language';
+import { siteLink } from '../site-link';
+import { READERS, WRITERS, blocked, type ActionContext, type PreviewResult, type ReadAction, type SimulationView, type WriteAction } from '../contract';
+
+export const PLAN_CHECK = 'production.plan_check';
+export const SIMULATE = 'production.simulate';
+
+const uuid = z.string().uuid();
+const checkItem = z.object({
+  recipeId: uuid, recipeName: z.string().max(200), batchCount: z.number().int().positive().max(999), line: z.string().max(500),
+  requestedPieces: z.number().int().positive().max(1_000_000).nullable(), piecesPerBatch: z.number().positive().max(1_000_000).nullable(),
+  // Resa detta per la sola simulazione: la ricetta non cambia.
+  yieldOverride: z.number().int().positive().max(100_000).nullable().optional(),
+}).strict();
+export const checkSchema = z.object({
+  planDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  items: z.array(checkItem).min(1).max(5),
+  existing: z.enum(['add', 'replace']).nullable().optional(),
+}).strict();
+export type CheckPayload = z.infer<typeof checkSchema>;
+
+interface CheckResolved {
+  mode: 'create' | 'update';
+  planId: string | null;
+  planDate: string;
+  items: { recipeId: string; batchCount: number; sortOrder: number; notes?: string | null }[];
+  /** Ciò che manca ancora al momento del salvataggio: la ricevuta lo ricorda col passo facoltativo dell'ordine. */
+  short: string[];
+}
+
+const PLAN_STATE: Record<string, string> = { draft: 'in bozza', in_progress: 'in lavorazione', completed: 'completato', cancelled: 'annullato' };
+const doses = (n: number) => `${formatQty(n)} ${n === 1 ? 'dose' : 'dosi'}`;
+
+export function requestsOf(payload: CheckPayload): SimRequest[] {
+  return payload.items.map((i) => ({
+    recipeId: i.recipeId,
+    pieces: i.requestedPieces,
+    batches: i.requestedPieces === null ? i.batchCount : null,
+    yieldOverride: i.yieldOverride ?? null,
+  }));
+}
+
+type Prepared =
+  | { kind: 'blocked'; message: string }
+  | { kind: 'mode'; question: string; planLines: string }
+  | { kind: 'result'; world: SimWorld; fingerprint: string; result: SimResult; existing: ExistingMode | null };
+
+/** Lettura + calcolo, condivisi dall'azione che salva e da quella in sola lettura. */
+async function prepare(payload: CheckPayload, ctx: Pick<ActionContext, 'today'>, defaultMode: ExistingMode | null): Promise<Prepared> {
+  const day = formatDate(payload.planDate, ctx.today);
+  if (payload.planDate < ctx.today) return { kind: 'blocked', message: 'Non simulo un giorno passato: per quello che hai già prodotto scrivimi «ho sfornato …».' };
+  const { world, fingerprint } = await production.loadSimulationWorld({ planDate: payload.planDate, recipeIds: payload.items.map((i) => i.recipeId) });
+  const existing = payload.existing ?? defaultMode;
+  const resolution = resolveLines(world, requestsOf(payload), existing);
+  const name = (id: string) => world.recipes.find((r) => r.id === id)?.name ?? 'Ricetta';
+  switch (resolution.kind) {
+    case 'unknown_recipe': return { kind: 'blocked', message: 'Una delle ricette non è fra quelle della tua pasticceria: riscrivimi la domanda.' };
+    case 'missing_yield': return { kind: 'blocked', message: `Non so quante ${pieceName(resolution.recipeName, 2)} escono da una dose: riscrivimi la domanda con la resa o in dosi.` };
+    case 'plan_locked':
+      return { kind: 'blocked', message: `Il piano di ${day} è ${PLAN_STATE[resolution.plan.status] ?? resolution.plan.status}: la simulazione non lo riscrive.` };
+    case 'needs_mode': {
+      const planLines = resolution.plan.items.map((i) => `${name(i.recipeId)} ${doses(i.batchCount)}`).join(', ');
+      return {
+        kind: 'mode', planLines,
+        question: `Per ${day} c'è già una bozza: ${planLines}. Le quantità che mi hai detto sostituiscono quelle del piano o si aggiungono?`,
+      };
+    }
+    case 'lines':
+      return { kind: 'result', world, fingerprint, result: simulate(world, resolution.lines), existing };
+  }
+}
+
+/** Le frasi della risposta, uguali in chat e nell'app. */
+export function answerLines(result: SimResult, today: string): { title: string; lines: string[]; calc: string[] } {
+  const dayLabel = (iso: string) => formatDate(iso, today);
+  return {
+    title: headlineText(result),
+    lines: [fitText(result), ...incomingText(result, dayLabel), ...limitsText(result, dayLabel)].filter((l): l is string => !!l),
+    calc: calcText(result, dayLabel),
+  };
+}
+
+function view(result: SimResult, today: string): SimulationView {
+  const fit = result.fit;
+  const options: { label: string; value: string }[] = [];
+  if (fit && fit.maxBatches > 0) {
+    const said = fit.maxPieces !== null ? `${formatQty(fit.maxPieces)} ${pieceName(fit.recipeName, fit.maxPieces)}` : `${doses(fit.maxBatches)} di ${fit.recipeName.toLowerCase()}`;
+    if (said.length <= 20) options.push({ label: said, value: fit.maxPieces !== null ? said : `${fit.maxBatches} infornate di ${fit.recipeName.toLowerCase()}` });
+  }
+  const example = options[0]?.value ?? (result.lines[0] ? `${result.lines[0].pieces ?? result.lines[0].batches} ${pieceName(result.lines[0].recipeName, 2)}` : '2 crostate');
+  return {
+    verdict: result.verdict,
+    calc: answerLines(result, today).calc,
+    fixPrompt: `Che quantità cambio? Scrivimi solo quella nuova, ad esempio «${example}»: giorno e altre righe restano come sono.${fit && fit.maxBatches > 0 ? ` ${fitText(result)}` : ''}`,
+    fixOptions: options,
+  };
+}
+
+export const planCheck: WriteAction<CheckPayload, CheckResolved> = {
+  id: PLAN_CHECK, kind: 'write', domain: 'produzione', roles: WRITERS,
+  idempotent: true,
+  effects: 'Simula il piano di un giorno (fabbisogno congiunto delle ricette, saldi registrati, merce in arrivo, limiti). Alla conferma salva il piano in bozza: nessun movimento di magazzino, nessun ordine.',
+  service: 'production.loadSimulationWorld + simulate; production.createPlan (requestKey) / production.updatePlan',
+  schema: checkSchema,
+  async preview(payload, ctx): Promise<PreviewResult<CheckResolved>> {
+    const prepared = await prepare(payload, ctx, null);
+    if (prepared.kind === 'blocked') return blocked(prepared.message);
+    if (prepared.kind === 'mode') {
+      return {
+        kind: 'choose', question: prepared.question,
+        options: [
+          { label: 'Sostituiscono', payload: { ...payload, existing: 'replace' } },
+          { label: 'Si aggiungono', payload: { ...payload, existing: 'add' } },
+        ],
+      };
+    }
+    const { result, world, fingerprint } = prepared;
+    const { title, lines } = answerLines(result, ctx.today);
+    const plan = world.plan && world.plan.items.length > 0 ? world.plan : null;
+    return {
+      kind: 'ready', title, lines,
+      confirmLabel: result.verdict === 'short' ? 'Salva così' : 'Salva piano',
+      resolved: {
+        mode: plan ? 'update' : 'create', planId: plan?.id ?? null, planDate: payload.planDate,
+        items: result.lines.map((l, i) => ({ recipeId: l.recipeId, batchCount: l.batches, sortOrder: i, notes: plan?.items.find((x) => x.recipeId === l.recipeId)?.notes ?? null })),
+        short: result.needs.filter((n) => n.status === 'short').map((n) => `${amountText(n.shortage, n.unit)} di ${n.name.toLowerCase()}`),
+      },
+      // L'impronta dei dati letti: se cambia (saldo, ricette, bozza del giorno, arrivi) la conferma non applica.
+      state: { world: fingerprint },
+      sim: view(result, ctx.today),
+    };
+  },
+  async apply(resolved, ctx) {
+    const plan = resolved.mode === 'create'
+      ? await production.createPlan({ planDate: resolved.planDate, notes: '', items: resolved.items, requestKey: ctx.requestKey })
+      : await production.updatePlan(resolved.planId!, { items: resolved.items });
+    // Esito verificato sul piano riletto dal gestionale.
+    const missing = resolved.items.filter((w) => !plan.items.some((i) => i.recipeId === w.recipeId && i.batchCount === w.batchCount));
+    if (missing.length > 0) throw new BusinessRuleError('Il piano salvato non corrisponde alla simulazione: controllalo dal sito.');
+    const day = formatDate(plan.planDate, ctx.today);
+    const link = siteLink(`/production/${plan.id}`);
+    const label = /^domani,/u.test(day) ? 'Apri il piano di domani' : /^oggi,/u.test(day) ? 'Apri il piano di oggi' : 'Apri il piano';
+    return {
+      lines: [
+        `Piano di ${day} salvato in bozza:`,
+        ...plan.items.map((i) => `• ${i.recipeName} · ${doses(i.batchCount)}`),
+        ...(resolved.short.length > 0
+          ? [`Manca ancora ${resolved.short.join(' e ')}. Facoltativo: dal piano puoi preparare un ordine in bozza (non parte nulla da solo).`]
+          : []),
+        link ? `${label}: ${link}` : `${label}: lo trovi in Oggi e in Produzione.`,
+      ],
+    };
+  },
+};
+
+export const simulateRead: ReadAction<CheckPayload> = {
+  id: SIMULATE, kind: 'read', domain: 'produzione', roles: READERS,
+  effects: 'Nessuno: simula il piano di un giorno (fabbisogno congiunto, saldi registrati, merce in arrivo, limiti) senza salvarlo.',
+  service: 'production.loadSimulationWorld + simulate',
+  schema: checkSchema,
+  async answer(payload, ctx) {
+    // Sola lettura: con una bozza già presente le quantità si sommano, e lo si dice.
+    const prepared = await prepare(payload, ctx, 'add');
+    if (prepared.kind === 'blocked') return [prepared.message];
+    if (prepared.kind === 'mode') return [prepared.question];
+    const { title, lines } = answerLines(prepared.result, ctx.today);
+    const merged = prepared.world.plan && prepared.world.plan.items.length > 0 && !payload.existing
+      ? ['Per quel giorno c\'è già una bozza: ho sommato le quantità che mi hai detto alle sue.'] : [];
+    return [`${title}.`, ...merged, ...lines, 'Il tuo profilo è in sola lettura: posso simulare, il piano lo salva il titolare o chi produce.'];
+  },
+};

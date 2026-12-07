@@ -28,6 +28,7 @@ import { HomeCosts, HomeCostsFallback } from '@/components/today/HomeCosts';
 import { HomeLive } from '@/components/today/HomeLive';
 import { HomePlan } from '@/components/today/HomePlan';
 import { TodayFocusBlock } from '@/components/today/TodayFocusBlock';
+import { TomorrowCard } from '@/components/today/TomorrowCard';
 import { readTodayFocus } from './read-today-focus';
 
 export const metadata: Metadata = { title: 'Oggi' };
@@ -88,6 +89,11 @@ export default async function TodayPage() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-5">
         <HomePlan plan={plan} read={planRead} canWrite={canWrite} today={today} className="lg:col-start-1 lg:row-start-1" />
+
+        {/* «Cosa riesco a produrre?» e il piano di domani: la simulazione salvata si ritrova qui. */}
+        <Suspense fallback={null}>
+          <TomorrowCard today={today} className="lg:col-start-1 lg:row-start-3" />
+        </Suspense>
 
         <TodayFocusBlock focus={focus} orgId={home.orgId} userId={home.userId} className="lg:col-start-2 lg:row-span-2 lg:row-start-1" />
 

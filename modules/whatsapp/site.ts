@@ -127,7 +127,10 @@ export async function confirmFromSite(id: string, revision: number): Promise<Sit
       const from = { status: 'applying' as const, revision: claimed.revision };
       if (prepared.result.kind === 'ready') {
         // Stessa riga, revisione nuova: il pulsante del vecchio riepilogo (in chat e qui) non vale più.
-        const next: StoredPayload = { draft: stored.draft, frame: stored.frame, notes: stored.notes ?? [], title: prepared.result.title, lines: prepared.result.lines, confirmLabel: prepared.result.confirmLabel };
+        const next: StoredPayload = {
+          draft: stored.draft, frame: stored.frame, notes: stored.notes ?? [], title: prepared.result.title, lines: prepared.result.lines, confirmLabel: prepared.result.confirmLabel,
+          ...(prepared.result.sim ? { sim: prepared.result.sim, origin: 'site' as const } : {}),
+        };
         const reopened = await repo.transitionProposal(claimed.id, from, {
           status: 'open', revision: claimed.revision + 1, payload: next, summary: summaryText(prepared.result.title, prepared.result.lines),
           pending: null, fingerprint: prepared.fingerprint, expires_at: new Date(Date.now() + PROPOSAL_TTL_MS).toISOString(),

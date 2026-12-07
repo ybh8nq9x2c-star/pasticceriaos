@@ -32,6 +32,7 @@ import * as recipes from './handlers/recipes';
 import * as salesReads from './handlers/sales';
 import * as insights from './handlers/insights';
 import { coverage } from './handlers/coverage';
+import { planCheck, simulateRead } from './handlers/simulation';
 import { ingredientInfo, movements, recipeMargin, recipeView } from './handlers/lookup';
 
 const LIST: Action[] = [
@@ -50,6 +51,9 @@ const LIST: Action[] = [
   insights.recipeCostChange, insights.purchaseSpend, insights.decisionCauses,
   // Lettura trasversale ricette × magazzino: quali ricette coprono le giacenze registrate, che cosa manca.
   coverage,
+  // «Per domani riesco a fare…?»: simulazione del piano di un giorno; alla conferma salva il piano in bozza
+  // (nessun movimento, nessun ordine). Chi è in sola lettura riceve la stessa simulazione senza salvataggio.
+  planCheck, simulateRead,
   // Consultazioni trasversali emerse dall'inventario chat ↔ sito: scheda ed elenco ricette, fornitore e
   // prezzo di un ingrediente, movimenti del periodo, margine e classifica dei costi. Solo letture.
   recipeView, ingredientInfo, movements, recipeMargin,

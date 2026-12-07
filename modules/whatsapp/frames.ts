@@ -14,6 +14,7 @@
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { convertQty } from '@/modules/goods-receipts/units';
+import { yieldQuestion } from '@/modules/production/simulation';
 import { formatQty } from './language';
 import type { Ref } from './resolve';
 
@@ -86,7 +87,13 @@ export type Frame =
   | { kind: 'booking_ref'; customer: string; status: 'delivered' | 'cancelled' | 'ready' | 'confirmed' }
   /** Azione diretta senza campi da correggere (applica settimana tipo, completa piano, documento in archivio). */
   | { kind: 'direct' }
-  | { kind: 'recipe'; recipes: RecipeDraft[] };
+  | { kind: 'recipe'; recipes: RecipeDraft[] }
+  /**
+   * «Per domani riesco a fare 60 brioche e 3 crostate?»: simulazione del piano di quel giorno, da salvare solo
+   * con un gesto distinto. `yields` = rese dette in chat SOLO per la simulazione (la ricetta non cambia);
+   * `existing` = se le quantità si sommano o sostituiscono quelle di una bozza già presente.
+   */
+  | { kind: 'check'; date: string; items: RecipeItem[]; yields?: Record<string, number>; existing?: 'add' | 'replace' | null };
 
 export interface RecipeDraft {
   name: string;
@@ -395,6 +402,25 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
           },
         },
       };
+    }
+    case 'check': {
+      const items = [];
+      for (const [index, item] of frame.items.entries()) {
+        const ref = recipe(item.recipeId);
+        const override = frame.yields?.[ref.id] ?? null;
+        const effective: RecipeRef = override ? { ...ref, piecesPerBatch: override } : ref;
+        // Pezzi senza resa: si chiede la resa di UNA dose (vale solo per la simulazione), non le infornate.
+        if ((item.unit === 'pieces' || item.unit === null) && item.amount !== null && item.amount > 0 && effective.piecesPerBatch === null) {
+          return { type: 'ask', notes, question: yieldQuestion(ref.name), pending: { field: 'recipe_yield', frame, index } };
+        }
+        const batches = toBatches(item, effective);
+        if ('ask' in batches) return askRecipeItem(frame, index, item, effective, batches.ask, notes);
+        items.push({
+          recipeId: ref.id, recipeName: ref.name, batchCount: batches.batchCount, line: batches.line,
+          requestedPieces: batches.requestedPieces, piecesPerBatch: batches.piecesPerBatch, yieldOverride: override,
+        });
+      }
+      return { type: 'write', frame, notes, draft: { actionId: 'production.plan_check', payload: { planDate: frame.date, items, existing: frame.existing ?? null } } };
     }
     case 'direct':
       return { type: 'ask', notes, question: 'Riscrivimi la richiesta per intero.', pending: { field: 'date', frame } };

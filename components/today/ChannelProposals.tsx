@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 // Le proposte aperte in chat, nello stesso stato, confermabili dal sito.
 // Chi conferma per primo (qui o in chat) chiude la proposta: l'altro pulsante
 // trova l'esito già scritto. Vedi modules/whatsapp/site.ts.
@@ -49,6 +51,13 @@ function ProposalCard({ initial, onClosed }: { initial: SiteProposal; onClosed: 
             className="inline-flex min-h-[44px] items-center rounded-lg bg-primary px-4 py-2 font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60">
             {proposal.status === 'applying' ? 'Verifica l’esito' : proposal.confirmLabel}
           </button>
+          {proposal.actionId === 'production.plan_check' && proposal.status === 'open' && (
+            // Simulazione del piano: si apre la pagina con le stesse quantità (e lì si corregge).
+            <Link href={`/production/simula?proposta=${proposal.id}`}
+              className="inline-flex min-h-[44px] items-center rounded-lg border border-border px-4 py-2 font-semibold text-primary hover:bg-surface-offset">
+              Apri la simulazione
+            </Link>
+          )}
           {proposal.status === 'open' && (
             <button type="button" disabled={pending} onClick={() => act(cancelProposalAction)}
               className="inline-flex min-h-[44px] items-center rounded-lg border border-border px-4 py-2 font-semibold hover:bg-surface-offset disabled:opacity-60">

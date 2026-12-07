@@ -293,14 +293,14 @@ export async function insertOrderLineItems(
 export async function listOpenOrderLines(
   orgId: string,
   ingredientProductId?: string,
-): Promise<Array<OpenOrderLine & { ingredientProductId: string }>> {
+): Promise<Array<OpenOrderLine & { ingredientProductId: string; expectedDate: string | null; supplierName: string | null }>> {
   const supabase = await createClient();
   // A pagine con ordine stabile: oltre 1000 righe aperte il max_rows troncava in silenzio l'«atteso».
   const { data, error } = await readAllPages((from, to) => {
     let q = supabase
       .from('order_line_items')
       .select(
-        'id, ingredient_product_id, quantity_ordered, quantity_received, unit, purchase_order_id, purchase_orders!inner(organization_id, status, dispatch_outcome)',
+        'id, ingredient_product_id, quantity_ordered, quantity_received, unit, purchase_order_id, purchase_orders!inner(organization_id, status, dispatch_outcome, expected_date, suppliers(name))',
       )
       .eq('purchase_orders.organization_id', orgId)
       .in('purchase_orders.status', ['sent', 'confirmed', 'partial']);
@@ -321,6 +321,9 @@ export async function listOpenOrderLines(
       quantityOrdered:  Number(r.quantity_ordered),
       quantityReceived: r.quantity_received === null ? null : Number(r.quantity_received),
       unit:             r.unit,
+      // Consegna attesa e fornitore: solo per dirli (simulazione del piano), mai per sommare al saldo.
+      expectedDate:     po?.expected_date ?? null,
+      supplierName:     (Array.isArray(po?.suppliers) ? po?.suppliers[0]?.name : po?.suppliers?.name) ?? null,
     };
   });
 }

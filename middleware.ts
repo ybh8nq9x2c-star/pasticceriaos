@@ -109,7 +109,9 @@ export async function middleware(request: NextRequest) {
   if (!user) {
     if (isPublicRoute || isSemiAuthRoute) return supabaseResponse;
     const loginUrl = new URL('/login', request.url);
-    loginUrl.searchParams.set('next', pathname);
+    // Anche la query: un collegamento come /production/simula?proposta=… (dalla chat) riapre lo stesso
+    // lavoro dopo il login. La destinazione resta filtrata da safeNextPath (solo percorsi interni).
+    loginUrl.searchParams.set('next', `${pathname}${request.nextUrl.search}`);
     return NextResponse.redirect(loginUrl);
   }
 

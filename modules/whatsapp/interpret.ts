@@ -598,6 +598,15 @@ function whichRecipe(doubts: Ambiguity<RecipeRef>[], actionId: string = COVERAGE
   );
 }
 
+/** Simulazione del piano di un giorno: ogni ricetta nominata con la sua quantità, niente dubbi da sciogliere prima. */
+function checkFrame(clause: Clause, rec: { pairs: Paired<RecipeRef>[]; loose: Quantity[] }, date: string, ctx: InterpretContext): Outcome[] | null {
+  if (clause.recipeDoubts.length > 0 || clause.ingredients.length > 0 || clause.ingredientDoubts.length > 0) return null;
+  const pairs = [...rec.pairs];
+  if (pairs.length === 1 && !pairs[0].quantity && rec.loose.length === 1) pairs[0] = { ...pairs[0], quantity: rec.loose[0] };
+  if (pairs.length === 0 || pairs.length > 5 || pairs.some((p) => !p.quantity)) return null;
+  return [buildFrame({ kind: 'check', date, items: pairs.map(recipeItem) }, ctx.catalog, [])];
+}
+
 /** La lettura di copertura per le ricette nominate, con le dosi dette (una, se non dette). */
 function coverageRead(clause: Clause, rec: { pairs: Paired<RecipeRef>[]; loose: Quantity[] }): Outcome[] {
   const out: Outcome[] = [];
@@ -891,6 +900,13 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   // ── Copertura delle ricette secondo le giacenze (sola lettura) ────────────
   const covering = asksCoverage(clause);
   if (covering === 'all') return read(COVERAGE, {});
+  // «Per domani riesco a fare 60 brioche e 3 crostate?»: con un giorno e una quantità per ogni ricetta è la
+  // SIMULAZIONE del piano di quel giorno (fabbisogno congiunto, arrivi, limiti), salvabile con un gesto a parte.
+  // Senza giorno resta la copertura ricetta per ricetta.
+  if (covering === 'recipes' && future) {
+    const checked = checkFrame(clause, rec, future.iso, ctx);
+    if (checked) return checked;
+  }
   if (covering === 'recipes') return coverageRead(clause, rec);
   if (covering === 'plan') return read('production.requirements', { date: future?.iso ?? ctx.today });
   if (covering === 'which') {
@@ -1292,7 +1308,7 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
   const frame = structuredClone(pending.frame) as Frame;
   const rebuild = (f: Frame): Outcome => buildFrame(f, ctx.catalog, []);
   const recipeItems = (f: Frame): RecipeItem[] | null =>
-    f.kind === 'plan' || f.kind === 'produced' || f.kind === 'booking' ? f.items
+    f.kind === 'plan' || f.kind === 'produced' || f.kind === 'booking' || f.kind === 'check' ? f.items
       : f.kind === 'sale' || f.kind === 'counter_close' ? f.lines
         : f.kind === 'counter_waste' ? [f.item] : null;
   const ingredientItems = (f: Frame): IngredientItem[] | null =>
@@ -1306,6 +1322,15 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
       else if (/\binfornat[ae]\b/u.test(text)) item.unit = 'batches';
       else if (/\bporzion[ei]\b/u.test(text)) item.unit = 'portions';
       else return null;
+      return rebuild(frame);
+    }
+    case 'recipe_yield': {
+      // «Quante brioche ottieni da una dose?» → «20»: vale SOLO per la simulazione, la ricetta non cambia.
+      if (frame.kind !== 'check') return null;
+      const item = frame.items[pending.index ?? 0];
+      if (!item || !first || !Number.isInteger(first.amount) || first.amount <= 0 || first.amount > 100_000) return null;
+      if (first.unit && !(first.unit.kind === 'stock' && first.unit.unit === 'pz')) return null;
+      frame.yields = { ...(frame.yields ?? {}), [item.recipeId]: first.amount };
       return rebuild(frame);
     }
     case 'recipe_batches': {
@@ -1421,7 +1446,7 @@ export function amendFrame(original: Frame, reply: string, ctx: InterpretContext
   };
 
   if (day) {
-    if (frame.kind === 'plan') { frame.date = day.iso; changed = true; }
+    if (frame.kind === 'plan' || frame.kind === 'check') { frame.date = day.iso; changed = true; }
     else if (frame.kind === 'booking') { frame.date = day.iso; changed = true; }
     else if (frame.kind === 'order') { frame.expectedDate = day.iso; changed = true; }
   }
@@ -1429,7 +1454,7 @@ export function amendFrame(original: Frame, reply: string, ctx: InterpretContext
     frame.supplierId = clause.suppliers[0].ref.id;
     changed = true;
   }
-  const recipeList = frame.kind === 'plan' || frame.kind === 'produced' || frame.kind === 'booking' ? frame.items
+  const recipeList = frame.kind === 'plan' || frame.kind === 'produced' || frame.kind === 'booking' || frame.kind === 'check' ? frame.items
     : frame.kind === 'sale' || frame.kind === 'counter_close' ? frame.lines
       : frame.kind === 'counter_waste' ? [frame.item] : null;
   const ingredientList = frame.kind === 'order' ? frame.lines : frame.kind === 'count' || frame.kind === 'waste' ? [frame.item] : null;

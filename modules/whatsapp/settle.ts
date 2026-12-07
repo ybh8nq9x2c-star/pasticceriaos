@@ -19,7 +19,7 @@
 import 'server-only';
 import { ZodError } from 'zod';
 import { AppError } from '@/lib/errors';
-import type { ActionContext, Receipt } from './contract';
+import type { ActionContext, Receipt, SimulationView } from './contract';
 import { isTechnical, logTechnical } from './errors';
 import type { Draft, Frame } from './frames';
 import { ACTIONS, ActionRefused, FORBIDDEN_REPLY, applyWrite, channelRule, previewWrite, userMessage, type Prepared } from './registry';
@@ -27,6 +27,10 @@ import * as repo from './repository';
 
 export interface StoredPayload {
   draft: Draft | null; frame: Frame | null; notes: string[]; title?: string; lines?: string[]; confirmLabel?: string;
+  /** Simulazione del piano (production.plan_check): pulsanti, calcolo e domanda di «Modifica quantità». */
+  sim?: SimulationView;
+  /** Chi ha prodotto l'ultima revisione: 'site' = cambiata nell'app, i pulsanti in chat sono di una versione vecchia. */
+  origin?: 'chat' | 'site';
   /** Valori `resolved` consegnati al servizio alla conferma: servono al recupero dopo un'interruzione. */
   applying?: unknown;
   /** L'applicazione è terminata senza un esito leggibile: il recupero può partire subito. */

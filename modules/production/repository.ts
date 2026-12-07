@@ -489,3 +489,94 @@ export async function existingPlanDates(orgId: string, dates: string[]): Promise
   if (error) throw mapSupabaseError(error);
   return new Set((data ?? []).map((p) => p.plan_date as string));
 }
+
+// ---------------------------------------------------------------------------
+// Simulazione «cosa riesco a produrre» (sola lettura, RLS)
+// ---------------------------------------------------------------------------
+
+export interface SimulationRecipeRow {
+  id: string;
+  name: string;
+  /** Pezzi per dose: solo se la resa è dichiarata in pezzi (come il catalogo del canale). */
+  piecesPerBatch: number | null;
+  ingredients: { quantity: number; unit: UnitOfMeasure; product: { id: string; name: string; unit: UnitOfMeasure } | null }[];
+}
+
+/** Ricette per id con distinta e resa. Anche non attive: una riga di piano può puntare a una ricetta archiviata. */
+export async function getSimulationRecipes(orgId: string, recipeIds: readonly string[]): Promise<SimulationRecipeRow[]> {
+  if (recipeIds.length === 0) return [];
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('recipes')
+    .select('id, name, yield_quantity, yield_unit, recipe_ingredients(quantity, unit, ingredient_products(id, name, unit))')
+    .eq('organization_id', orgId)
+    .in('id', [...recipeIds])
+    .order('name');
+  if (error) throw mapSupabaseError(error);
+  type Row = {
+    id: string; name: string; yield_quantity: number | null; yield_unit: string | null;
+    recipe_ingredients: { quantity: number; unit: UnitOfMeasure; ingredient_products: { id: string; name: string; unit: UnitOfMeasure } | null }[] | null;
+  };
+  return ((data ?? []) as unknown as Row[]).map((r) => ({
+    id: r.id,
+    name: r.name,
+    piecesPerBatch: r.yield_unit === 'pz' && r.yield_quantity !== null && Number(r.yield_quantity) > 0 ? Number(r.yield_quantity) : null,
+    ingredients: (r.recipe_ingredients ?? []).map((ri) => ({ quantity: Number(ri.quantity), unit: ri.unit, product: ri.ingredient_products })),
+  }));
+}
+
+/** Saldi REGISTRATI degli ingredienti chiesti: assente = nessun movimento (sconosciuto, non zero). */
+export async function getRegisteredStock(orgId: string, ingredientIds: readonly string[]): Promise<Record<string, number>> {
+  const out: Record<string, number> = {};
+  if (ingredientIds.length === 0) return out;
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('inventory_levels')
+    .select('ingredient_product_id, current_quantity')
+    .eq('organization_id', orgId)
+    .in('ingredient_product_id', [...ingredientIds]);
+  if (error) throw mapSupabaseError(error);
+  for (const l of data ?? []) {
+    if (l.current_quantity === null || !Number.isFinite(Number(l.current_quantity))) continue;
+    out[l.ingredient_product_id as string] = Number(l.current_quantity);
+  }
+  return out;
+}
+
+/** Piani aperti (bozza o in corso) da `fromDate` in poi, escluso il giorno simulato: le dosi non ancora postate. */
+export async function listOpenPlansFrom(orgId: string, fromDate: string, excludeDate: string): Promise<{
+  planDate: string;
+  items: { recipeId: string; remainingBatches: number }[];
+}[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('production_plans')
+    .select('plan_date, production_plan_items(recipe_id, batch_count, posted_batch_count)')
+    .eq('organization_id', orgId)
+    .in('status', ['draft', 'in_progress'])
+    .gte('plan_date', fromDate)
+    .neq('plan_date', excludeDate)
+    .order('plan_date');
+  if (error) throw mapSupabaseError(error);
+  type Row = { plan_date: string; production_plan_items: { recipe_id: string; batch_count: number; posted_batch_count: number | null }[] | null };
+  return ((data ?? []) as unknown as Row[]).map((p) => ({
+    planDate: p.plan_date,
+    items: (p.production_plan_items ?? [])
+      .map((i) => ({ recipeId: i.recipe_id, remainingBatches: Math.max(Number(i.batch_count) - Number(i.posted_batch_count ?? 0), 0) }))
+      .filter((i) => i.remainingBatches > 0),
+  }));
+}
+
+/** Il piano creato con una chiave di richiesta (doppio tocco, risposta persa): esiste già? */
+export async function getPlanIdByRequestKey(orgId: string, requestKey: string): Promise<{ id: string; planDate: string } | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('production_plans')
+    .select('id, plan_date')
+    .eq('organization_id', orgId)
+    .eq('request_key', requestKey)
+    .neq('status', 'cancelled')
+    .limit(1);
+  if (error) throw mapSupabaseError(error);
+  return data && data[0] ? { id: data[0].id as string, planDate: data[0].plan_date as string } : null;
+}

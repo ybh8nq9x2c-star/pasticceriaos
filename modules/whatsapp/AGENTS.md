@@ -92,8 +92,9 @@
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
 | `interpret.ts`, `frames.ts` | Dal testo all'intenzione (a regole); `Frame` = proposta ancora correggibile |
 | `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo; zona di un taglio (`assessSource`), copertura (`sourceCoverage`), riepilogo operativo (`documentSummary`), estratto dichiarato (`excerpt`). Le tabelle a colonne le legge `modules/goods-receipts/ddt-table.ts` |
-| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 50 azioni; un file per dominio |
+| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 52 azioni; un file per dominio |
 | `handlers/coverage.ts` | **Copertura delle ricette secondo le giacenze** (`production.coverage`, sola lettura) — vedi sotto |
+| `handlers/simulation.ts`, `site-simulation.ts` | **Simulazione del piano di un giorno** (`production.plan_check`, `production.simulate`): «Per domani riesco a fare…?», condivisa con la pagina `/production/simula` — vedi sotto |
 | `handlers/lookup.ts` | **Consultazioni trasversali**: scheda ed elenco ricette, fornitore e prezzo di un ingrediente, movimenti del periodo, margine e classifica dei costi (sola lettura) — vedi sotto |
 | `guide.ts` | **Che cosa non si fa dalla chat**: rifiuti per chiunque, funzioni solo del sito (dove), dati che BakeryOS non registra, cortesia. Tabella pura letta dall'interprete |
 | `handlers/receiving.ts`, `handlers/link-choice.ts`, `receiving-amend.ts` | **DDT → catalogo → ricevimento** (094): «merce arrivata» e «aggiungi i prodotti» da un documento letto, domanda raggruppata sui collegamenti incerti, rettifiche scritte a una riga (vedi sotto) |
@@ -365,6 +366,30 @@ ogni id ripreso deve stare nel catalogo di adesso. Il risultato è sempre una nu
 `runRead` (schema, ruolo, RLS): il filo non conferma, non riapre e non crea scritture. Senza filo la domanda
 ellittica riceve «scrivimela per intero», non una proposta. Le proposte aperte che aspettano un dato hanno la
 precedenza (`answer` viene prima dell'interprete). Nessuna migrazione: `transcript` è la colonna jsonb che c'era.
+
+## Simulazione del piano di un giorno (7 dicembre 2026, prototipo `proto/cosa-produrre-domani`)
+
+«Per domani riesco a fare 60 brioche e 3 crostate?» → `production.plan_check` (scrittura: alla conferma salva il
+piano in bozza). Con un giorno futuro e 1–5 ricette con quantità l'interprete sceglie questa strada; senza
+giorno resta `production.coverage`, «domani facciamo …» resta `production.plan_set`. Regole:
+
+- **Calcolo dentro BakeryOS, zero AI.** `production.loadSimulationWorld` legge con la sessione di chi chiede
+  (piano del giorno, altri piani aperti, ricette, saldi registrati, ordini aperti); `modules/production/simulation.ts`
+  (puro, usato anche dalla pagina) somma il fabbisogno congiunto con `sumRequirements`, calcola quante dosi di una
+  riga stanno nel saldo tenendo ferme le altre (`QUANTITY_EPS`) e scrive le frasi per chat e app.
+- **Ciò che non prova resta detto**: merce in arrivo mostrata a parte e mai sommata al saldo, saldi mai registrati
+  «sconosciuti» (non zero), consumo degli altri piani, rese di sola simulazione, forno e personale.
+- **Resa mancante**: si chiede solo «Quante brioche ottieni da una dose?» (`pending.field = 'recipe_yield'`); la
+  risposta vale per la simulazione (`yieldOverride`), la ricetta non cambia; giorno e altre righe restano.
+- **Bozza già presente**: anteprima `choose` «Sostituiscono / Si aggiungono»; le righe salvate sono assolute e
+  l'impronta (`state.world`) contiene la bozza com'era: una seconda conferma non somma due volte.
+- **Pulsanti** (`render.simulationMessage`, tre al massimo, 20 caratteri): se manca qualcosa «Modifica quantità»,
+  «Vedi il calcolo», «Apri nell'app»; se basta il primo salva. «Vedi il calcolo» offre anche «Salva così».
+- **Stessa riga per chat e app**: «Apri nell'app» porta a `/production/simula?proposta=<id>`; ogni correzione nella
+  pagina è una revisione nuova della stessa proposta (`origin: 'site'`) e un pulsante vecchio della chat risponde
+  «Questa simulazione è stata cambiata nell'app…» con la versione di adesso. Una simulazione nata nell'app non ha
+  riga (`link_id` obbligatorio): stato nell'indirizzo, chiave di richiesta, impronta dei dati visti.
+- **Sola lettura**: il viewer riceve `production.simulate` (stessa risposta, nessun salvataggio).
 
 ## Consultazioni trasversali, rimandi al sito e rifiuti (6 dicembre 2026)
 

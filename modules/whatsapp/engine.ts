@@ -36,10 +36,12 @@ import type { Inbound, OutMessage, Transport } from './meta';
 import { transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes, type TranscriptIssue } from './reading';
 import { ACTIONS, FORBIDDEN_REPLY, previewWrite, runRead, userMessage, type Prepared } from './registry';
-import { CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, summaryText, text, type ChannelName } from './render';
+import { CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName } from './render';
 import * as repo from './repository';
 import { amendReceiving } from './receiving-amend';
 import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchReceiving, receivingRows } from './handlers/receiving';
+import { PLAN_CHECK, SIMULATE } from './handlers/simulation';
+import { siteLink } from './site-link';
 import { findMentions } from './resolve';
 import { runAsMember } from './session';
 import { isInterrupted, recoverProposal, refusal, settleProposal, type StoredPayload } from './settle';
@@ -106,7 +108,7 @@ const FRAME_ACTION: Record<Frame['kind'], string> = {
   plan: 'production.plan_set', produced: 'production.quick_produce', order: 'orders.draft_create', order_ref: 'orders.send',
   arrival: 'receipts.record', count: 'inventory.count', waste: 'inventory.waste', counter_waste: 'counter.waste',
   counter_close: 'counter.close', sale: 'sales.record', booking: 'bookings.create', booking_ref: 'bookings.set_status', recipe: 'recipes.import',
-  direct: 'direct',
+  check: 'production.plan_check', direct: 'direct',
 };
 
 /** Ogni proposta nuova porta l'evento del turno che l'ha creata: se quell'evento si rielabora, si ritrova (e non si duplica). */
@@ -906,6 +908,11 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
       await askFrame(turn, outcome, sourceEventId);
       return;
     case 'write':
+      // Simulazione chiesta da chi è in sola lettura: la stessa risposta, senza il pulsante che salva.
+      if (outcome.draft.actionId === PLAN_CHECK && turn.role === 'viewer') {
+        await present(turn, { type: 'read', draft: { actionId: SIMULATE, payload: outcome.draft.payload } }, sourceEventId);
+        return;
+      }
       await propose(turn, outcome.draft, outcome.frame, outcome.notes, sourceEventId, null);
   }
 }
@@ -975,7 +982,10 @@ async function showPrepared(
       return;
     }
     case 'ready': {
-      const stored: StoredPayload = { draft, frame, notes, title: result.title, lines: result.lines, confirmLabel: result.confirmLabel };
+      const stored: StoredPayload = {
+        draft, frame, notes, title: result.title, lines: result.lines, confirmLabel: result.confirmLabel,
+        ...(result.sim ? { sim: result.sim, origin: 'chat' as const } : {}),
+      };
       const summary = summaryText(result.title, result.lines);
       const proposal = replace
         ? await repo.transitionProposal(replace.id, { status: replace.status, revision: replace.revision }, {
@@ -984,10 +994,12 @@ async function showPrepared(
         : await insertProposal(turn, { ...base, kind: 'write', actionId: draft.actionId, payload: stored, summary, fingerprint: prepared.fingerprint, requestKey });
       if (!proposal) { turn.out.push(text('Questa proposta è cambiata nel frattempo: riscrivimi la richiesta.')); return; }
       if (preface) turn.out.push(text(preface));
-      turn.out.push(proposalMessage({
-        proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes,
-        confirmLabel: result.confirmLabel, canFix: frame?.kind !== 'direct',
-      }));
+      turn.out.push(result.sim
+        ? simulationMessage({ proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes, confirmLabel: result.confirmLabel, verdict: result.sim.verdict })
+        : proposalMessage({
+          proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes,
+          confirmLabel: result.confirmLabel, canFix: frame?.kind !== 'direct',
+        }));
     }
   }
 }
@@ -1118,7 +1130,11 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
 
   if (pending.field === 'amend') {
     if (stored.frame) {
-      const amended = amendFrame(stored.frame, reply, ictx);
+      // Simulazione: la scelta «sostituiscono / si aggiungono» presa prima resta valida dopo la correzione.
+      const base: Frame = stored.frame.kind === 'check' && stored.draft
+        ? { ...stored.frame, existing: (stored.draft.payload as { existing?: 'add' | 'replace' | null }).existing ?? stored.frame.existing ?? null }
+        : stored.frame;
+      const amended = amendFrame(base, reply, ictx);
       if (!amended || (amended.type !== 'write' && amended.type !== 'ask')) return false;
       if (amended.type === 'write') await propose(turn, amended.draft, amended.frame, amended.notes, proposal.source_event_id, proposal);
       else {
@@ -1210,6 +1226,16 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
   if (proposal.status !== 'open' || proposal.revision !== parsed.revision) {
     // Il recupero di inizio turno può averla già chiusa: si risponde con lo stato di ADESSO.
     const current = proposal.status === 'applying' ? (await repo.getProposal(proposal.id)) ?? proposal : proposal;
+    const now = current.payload as unknown as StoredPayload;
+    if (current.status === 'open' && !current.pending && now.sim && now.origin === 'site') {
+      // Cambiata nell'app: il pulsante vecchio non conferma nulla; si mostra la versione di adesso.
+      turn.out.push(text('Questa simulazione è stata cambiata nell\'app: il pulsante di prima non vale più. Ecco la versione di adesso:'));
+      turn.out.push(simulationMessage({
+        proposalId: current.id, revision: current.revision, title: now.title ?? current.summary, lines: now.lines ?? [], notes: now.notes ?? [],
+        confirmLabel: now.confirmLabel ?? 'Salva piano', verdict: now.sim.verdict,
+      }));
+      return;
+    }
     turn.out.push(statusReply(turn, current.status === 'open' ? { ...current, status: 'superseded' } : current));
     return;
   }
@@ -1229,8 +1255,17 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
     case 'fix': {
       if (proposal.kind !== 'write' || stored.frame?.kind === 'direct') { turn.out.push(text('Questo pulsante non è valido.')); return; }
       // Nuova revisione: i pulsanti del riepilogo precedente smettono di valere.
-      const bumped = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { revision: proposal.revision + 1, pending: { field: 'amend' } satisfies StoredPending });
+      const options: StoredOption[] = (stored.sim?.fixOptions ?? []).map((o) => ({ label: o.label, value: o.value }));
+      const bumped = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, {
+        revision: proposal.revision + 1, pending: { field: 'amend', ...(options.length > 0 ? { options } : {}) } satisfies StoredPending,
+      });
       if (!bumped) { turn.out.push(statusReply(turn, await repo.getProposal(proposal.id))); return; }
+      if (stored.sim) {
+        turn.out.push(options.length > 0
+          ? optionsMessage(proposal.id, bumped.revision, 'answer', stored.sim.fixPrompt, options.map((o) => o.label))
+          : text(stored.sim.fixPrompt));
+        return;
+      }
       turn.out.push(text(stored.frame
         ? 'Dimmi solo cosa cambiare, ad esempio «le brioche sono 60» oppure «venerdì». Il resto lo tengo com\'è.'
         : isReceivingAction(stored.draft?.actionId)
@@ -1245,8 +1280,23 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
       return;
     }
     case 'answer': {
-      const option = proposal.kind === 'question' ? pending?.options?.[parsed.index ?? -1] : undefined;
+      const amending = proposal.kind === 'write' && pending?.field === 'amend';
+      const option = proposal.kind === 'question' || amending ? pending?.options?.[parsed.index ?? -1] : undefined;
       if (!option || !(await answer(turn, proposal, option.value ?? option.label))) turn.out.push(text('Questo pulsante non è valido.'));
+      return;
+    }
+    case 'calc':
+      if (proposal.kind !== 'write' || pending || !stored.sim) { turn.out.push(text('Questo pulsante non è valido.')); return; }
+      // Il conto è già nella proposta: nessuna seconda lettura, nessuna nuova revisione.
+      turn.out.push(calcMessage(proposal.id, proposal.revision, stored.sim.calc, stored.confirmLabel ?? 'Salva piano'));
+      return;
+    case 'open': {
+      if (proposal.kind !== 'write' || !stored.sim) { turn.out.push(text('Questo pulsante non è valido.')); return; }
+      const link = siteLink(`/production/simula?proposta=${proposal.id}`);
+      turn.out.push(text(
+        link ? `Apri la simulazione nell'app, con le stesse quantità: ${link}` : 'Apri l\'app: Produzione › Verifica cosa manca, con le stesse quantità.',
+        'Se cambi una quantità lì, i pulsanti di questa chat non valgono più: conta l\'ultima versione.',
+      ));
       return;
     }
     case 'confirm':

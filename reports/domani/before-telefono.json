@@ -1,0 +1,156 @@
+[
+  {
+    "task": "T1-chat",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 1,
+    "typed": 10,
+    "retyped": 4,
+    "switches": 0,
+    "mental": [
+      "la risposta non dice quanto burro manca per farle insieme: 1,65 − 1,4 = 0,25 kg",
+      "la risposta non dice quante crostate stanno tenendo 60 brioche: (1,4 − 0,9) / 0,25 = 2"
+    ],
+    "aiCalls": 0,
+    "ms": 356,
+    "planOk": true,
+    "plans": [
+      "Brioche 3",
+      "Crostata 2"
+    ],
+    "transcript": [
+      "> Per domani riesco a fare 60 brioche e 3 crostate?",
+      "< Brioche, 60 pezzi = 3 dosi da 20: sì, secondo le giacenze registrate gli ingredienti bastano. Bastano fino a 4 dosi.\nCrostata, 3 pezzi = 3 dosi da 1: sì, secondo le giacenze registrate gli ingredienti bastano. Bastano fino a 5 dosi.\nLe valuto una per volta: Brioche, Crostata usano le stesse scorte (Burro, Farina 00, Zucchero). Tutte insieme non ci stanno: Burro non basta per farle tutte.\nGuardo solo i saldi registrati in magazzino: non tolgo i lotti scaduti né gli ingredienti già impegnati dai piani di produzione aperti.",
+      "> Pianifica per domani 60 brioche e 2 crostate",
+      "< Piano di domani, martedì 8 dicembre\n• Brioche · 60 pezzi richiesti · 3 infornate da 20 · 60 pezzi previsti\n• Crostata · 2 pezzi richiesti · 2 infornate da 1 · 2 pezzi previsti\nNasce in bozza: il magazzino non si muove finché non completi la produzione.\n   [Crea piano] [Correggi] [Annulla]",
+      "> [Crea piano]",
+      "< Piano creato per domani, martedì 8 dicembre (bozza):\n• Brioche · 3 infornate\n• Crostata · 2 infornate"
+    ],
+    "shots": [],
+    "notes": []
+  },
+  {
+    "task": "T2-app",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 13,
+    "typed": 1,
+    "retyped": 0,
+    "switches": 0,
+    "mental": [
+      "60 brioche → 3 infornate (60 / 20)",
+      "quante crostate stanno con 1,4 kg di burro tenendo 60 brioche: si prova 2 e si rilegge il fabbisogno"
+    ],
+    "aiCalls": 0,
+    "ms": 3408,
+    "planOk": true,
+    "plans": [
+      "Brioche 3",
+      "Crostata 2"
+    ],
+    "transcript": [],
+    "shots": [
+      "before-T2-app-oggi-prima.png",
+      "before-T2-app-fabbisogno-3-crostate.png",
+      "before-T2-app-fabbisogno-2-crostate.png",
+      "before-T2-app-piano-salvato.png",
+      "before-T2-app-oggi-dopo.png"
+    ],
+    "notes": [
+      "Fabbisogno con 3 crostate: Fabbisogno ingredienti Aggiornato Burro manca 0,25 chilogrammi (kg) serve 1,65 chilogrammi (kg) · in casa 1,4 chilogrammi (kg) Ordina → Farina 00 OK serve 2,7 chilogrammi (kg) · in casa 50 chilogrammi (kg) Zucchero OK serve 0,84 chilogrammi (kg) · in casa 20 chilogrammi (kg) Gli ingredienti in rosso/giallo non bastano per questo piano: ordina prima di produrre. Aprendo «Ordina →» la bozza del pian",
+      "Oggi non mostra il piano di domani: per ritrovarlo si passa da Produzione."
+    ]
+  },
+  {
+    "task": "T3-chat-app",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 13,
+    "typed": 6,
+    "retyped": 3,
+    "switches": 1,
+    "mental": [
+      "60 brioche → 3 infornate (60 / 20)",
+      "quante crostate stanno con 1,4 kg di burro tenendo 60 brioche: si prova 2 e si rilegge il fabbisogno"
+    ],
+    "aiCalls": 0,
+    "ms": 3410,
+    "planOk": true,
+    "plans": [
+      "Brioche 3",
+      "Crostata 2"
+    ],
+    "transcript": [
+      "> Per domani riesco a fare 60 brioche e 3 crostate?",
+      "< Brioche, 60 pezzi = 3 dosi da 20: sì, secondo le giacenze registrate gli ingredienti bastano. Bastano fino a 4 dosi.\nCrostata, 3 pezzi = 3 dosi da 1: sì, secondo le giacenze registrate gli ingredienti bastano. Bastano fino a 5 dosi.\nLe valuto una per volta: Brioche, Crostata usano le stesse scorte (Burro, Farina 00, Zucchero). Tutte insieme non ci stanno: Burro non basta per farle tutte.\nGuardo solo i saldi registrati in magazzino: non tolgo i lotti scaduti né gli ingredienti già impegnati dai piani di produzione aperti."
+    ],
+    "shots": [
+      "before-T3-chat-app-fabbisogno-3-crostate.png",
+      "before-T3-chat-app-fabbisogno-2-crostate.png",
+      "before-T3-chat-app-piano-salvato.png",
+      "before-T3-chat-app-oggi-dopo.png"
+    ],
+    "notes": [
+      "La risposta in chat non ha un collegamento all'app: data, ricette e quantità si riscrivono nel modulo.",
+      "Fabbisogno con 3 crostate: Fabbisogno ingredienti Aggiornato Burro manca 0,25 chilogrammi (kg) serve 1,65 chilogrammi (kg) · in casa 1,4 chilogrammi (kg) Ordina → Farina 00 OK serve 2,7 chilogrammi (kg) · in casa 50 chilogrammi (kg) Zucchero OK serve 0,84 chilogrammi (kg) · in casa 20 chilogrammi (kg) Gli ingredienti in rosso/giallo non bastano per questo piano: ordina prima di produrre. Aprendo «Ordina →» la bozza del pian",
+      "Oggi non mostra il piano di domani: per ritrovarlo si passa da Produzione."
+    ]
+  },
+  {
+    "task": "T4-resa",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 0,
+    "typed": 6,
+    "retyped": 0,
+    "switches": 0,
+    "mental": [
+      "60 brioche → 3 infornate (la resa la sa la persona, non il gestionale)"
+    ],
+    "aiCalls": 0,
+    "ms": 144,
+    "planOk": false,
+    "plans": [],
+    "transcript": [
+      "> Per domani riesco a fare 60 brioche e 3 crostate?",
+      "< Crostata, 3 pezzi = 3 dosi da 1: sì, secondo le giacenze registrate gli ingredienti bastano. Bastano fino a 5 dosi.\nGuardo solo i saldi registrati in magazzino: non tolgo i lotti scaduti né gli ingredienti già impegnati dai piani di produzione aperti.",
+      "< Per Brioche dimmi quante infornate (dosi) vuoi valutare, ad esempio «mi bastano gli ingredienti per 2 infornate di brioche?».",
+      "> 3",
+      "< Per Brioche dimmi quante infornate (dosi) vuoi valutare, ad esempio «mi bastano gli ingredienti per 2 infornate di brioche?»."
+    ],
+    "shots": [],
+    "notes": [
+      "Prima risposta: Crostata, 3 pezzi = 3 dosi da 1: sì, secondo le giacenze registrate gli ingredienti bastano. Bastano fino a 5 dosi.\nGuardo solo i saldi registrati in magazzino: non tolgo i lotti scaduti né gli ingredienti già impegnati dai piani di produzione aperti. / Per Brioche dimmi quante infornate (dosi) vuoi valutare, ad esempio «mi bastano gli ingredienti per 2 infornate di brioche?».",
+      "Dopo «3»: Per Brioche dimmi quante infornate (dosi) vuoi valutare, ad esempio «mi bastano gli ingredienti per 2 infornate di brioche?».",
+      "La seconda risposta non riprende le crostate né la data: il lavoro va richiesto di nuovo.",
+      "Resa della ricetta Brioche dopo il dialogo: null"
+    ]
+  },
+  {
+    "task": "T5-piano-esistente",
+    "mode": "before",
+    "project": "telefono",
+    "taps": 0,
+    "typed": 10,
+    "retyped": 4,
+    "switches": 0,
+    "mental": [],
+    "aiCalls": 0,
+    "ms": 113,
+    "planOk": false,
+    "plans": [
+      "Brioche 1"
+    ],
+    "transcript": [
+      "> Per domani riesco a fare 60 brioche e 3 crostate?",
+      "< Brioche, 60 pezzi = 3 dosi da 20: sì, secondo le giacenze registrate gli ingredienti bastano. Bastano fino a 4 dosi.\nCrostata, 3 pezzi = 3 dosi da 1: sì, secondo le giacenze registrate gli ingredienti bastano. Bastano fino a 5 dosi.\nLe valuto una per volta: Brioche, Crostata usano le stesse scorte (Burro, Farina 00, Zucchero). Tutte insieme non ci stanno: Burro non basta per farle tutte.\nGuardo solo i saldi registrati in magazzino: non tolgo i lotti scaduti né gli ingredienti già impegnati dai piani di produzione aperti.",
+      "> Pianifica per domani 60 brioche e 2 crostate",
+      "< Piano di domani, martedì 8 dicembre: c'è già una bozza\n• Brioche · 60 pezzi richiesti · 3 infornate da 20 · 60 pezzi previsti (prima 1 infornata)\n• Crostata · 2 pezzi richiesti · 2 infornate da 1 · 2 pezzi previsti (nuova riga)\n   [Aggiorna piano] [Correggi] [Annulla]"
+    ],
+    "shots": [],
+    "notes": [
+      "La risposta non tiene conto della bozza di domani (1 dose di brioche già prevista) né chiede se aggiungere o sostituire.",
+      "Riepilogo: <b>Piano di domani, martedì 8 dicembre: c'è già una bozza</b>\n• Brioche · 60 pezzi richiesti · 3 infornate da 20 · 60 pezzi previsti (prima 1 infornata)\n• Crostata · 2 pezzi richiesti · 2 infornate da 1 · 2 pezzi previsti (nuova riga)"
+    ]
+  }
+]

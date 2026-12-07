@@ -52,8 +52,21 @@ export interface ChooseOption {
 /** Campo del payload ancora aperto: la risposta completa SOLO quello. */
 export type OpenField = 'supplier' | 'date' | 'number' | 'lot' | 'line_quantity';
 
+/**
+ * Simulazione del piano di un giorno (`production.plan_check`): il riepilogo è la risposta stessa, con pulsanti
+ * suoi («Modifica quantità», «Vedi il calcolo», «Apri nell'app»; «Salva piano» quando basta).
+ */
+export interface SimulationView {
+  verdict: 'covered' | 'short' | 'unknown';
+  /** Testo di «Vedi il calcolo», già pronto: nessuna seconda lettura per mostrarlo. */
+  calc: string[];
+  /** «Modifica quantità»: la domanda e le risposte pronte (≤ 20 caratteri, una per riga suggerita). */
+  fixPrompt: string;
+  fixOptions: { label: string; value: string }[];
+}
+
 export type PreviewResult<R> =
-  | { kind: 'ready'; title: string; lines: string[]; confirmLabel: string; resolved: R; state: unknown }
+  | { kind: 'ready'; title: string; lines: string[]; confirmLabel: string; resolved: R; state: unknown; sim?: SimulationView }
   | { kind: 'blocked'; message: string }
   | { kind: 'choose'; question: string; options: ChooseOption[] }
   | { kind: 'ask'; question: string; field: OpenField; index?: number; options?: { label: string; value: string }[] }

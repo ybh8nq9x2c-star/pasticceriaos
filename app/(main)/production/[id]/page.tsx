@@ -99,6 +99,13 @@ export default async function ProductionDetailPage({
             variant={pending ? 'amber' : STATUS[plan.status].variant} />
         </div>
         <p className="text-sm">{plan.items.length} ricette · {formatQuantity(totalPortions)} porzioni</p>
+        {plan.status === 'draft' && (
+          // Stessa simulazione della chat, con giorno e righe di questo piano già scelti.
+          <Link href={`/production/simula?piano=${plan.id}`} data-testid="plan-check-link"
+            className="inline-flex min-h-[44px] items-center rounded-lg border border-border px-3 text-sm font-semibold text-primary hover:bg-surface-offset">
+            Verifica cosa manca
+          </Link>
+        )}
       </header>
 
       {(flags.creato === '1' || flags.gia === '1') && (
