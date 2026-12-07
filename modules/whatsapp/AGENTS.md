@@ -532,7 +532,8 @@ iniettato; Europe/Rome solo per leggere e scrivere gli orari, ora legale compres
 - **Conto a ritroso dal ritiro**: infornate = ⌈pezzi / pezzi per infornata⌉, giri = ⌈infornate / capacità⌉, piazzati
   dall'ultimo all'indietro saltando le occupazioni; preparazione e riposo una volta per tutte le infornate. Orario
   limite = inizio della preparazione; se è già passato, «no» con la prima alternativa calcolabile (iniziando adesso,
-  in avanti con le stesse occupazioni). Il giorno prima del ritiro è detto.
+  in avanti con le stesse occupazioni, anche quelle dopo l'ora chiesta: si leggono la settimana prima e quella dopo).
+  Un avvio in un giorno precedente è detto («il giorno prima del ritiro», «2 giorni prima del ritiro»).
 - **Risposta**: ingredienti (la simulazione del giorno di `plan_check`, su una riga a sé) e orario su righe distinte,
   poi infornate e giri, il conto a ritroso, le occupazioni sovrapposte con l'anticipo, il limite dei semilavorati e
   «È una simulazione: non prenoto il forno e non prometto la consegna al cliente.» Nessuna scrittura.
@@ -541,7 +542,8 @@ iniettato; Europe/Rome solo per leggere e scrivere gli orari, ora legale compres
   (`minutesOf`: «90», «1h30», «un'ora e mezza», «mezz'ora», «2 ore», «0 / nessuna»). Con un dato detto arriva il
   pulsante «Salva per il futuro» → `production.oven_profile_save`: anteprima con «finora: …», conferma, profilo
   ricontrollato (riepilogo superato se cambia), owner e baker, idempotente. Il viewer non vede il pulsante.
-- Prove: `27-forno-per-le-730.itest.ts` (Telegram), `__tests__/oven-interpret.test.ts`,
+- Prove: `27-forno-per-le-730.itest.ts` (Telegram, anche l'avvio da zero: nessun forno, cinque domande, un
+  salvataggio), `28-turno-intero.itest.ts` (banco viewer, titolare, laboratorio baker), `__tests__/oven-interpret.test.ts`,
   `production/__tests__/oven-schedule.test.ts` (quattro fusi), `supabase/tests/oven_schedule.test.sql`; misure P5 in
   `e2e/measure/turno-paths.spec.ts`.
 

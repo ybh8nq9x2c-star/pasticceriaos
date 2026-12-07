@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  missingOvenFields, minutesText, ovenQuestionText, romeClock, romeDay, romeInstant, scheduleOven,
+  missingOvenFields, minutesText, ovenAnswerLines, ovenQuestionText, romeClock, romeDay, romeInstant, scheduleOven,
   type OvenOccupation, type OvenProcess, type OvenQuestion, type OvenSchedule,
 } from '../oven-schedule';
 
@@ -85,6 +85,17 @@ describe('scheduleOven — a ritroso dal ritiro', () => {
     expect(clock(late.readyIfStartingNow!)).toBe('2026-12-08 8:20');
   });
 
+  it('la prima alternativa salta anche le occupazioni che iniziano dopo l\'ora del ritiro', () => {
+    // Alle 5:00 l'avvio delle 4:09 è passato; partendo adesso i giri sarebbero 7:45–8:21, ma il pane occupa il
+    // forno dalle 7:45 alle 9:00: i giri vanno 9:00–9:36. A ritroso l'occupazione dopo le 7:30 non conta.
+    const r = schedule({ now: rome('2026-12-08', '05:00'), occupations: [occ('07:45', '09:00', 'Pane')] });
+    expect(r.feasible).toBe(false);
+    expect(clock(r.startBy)).toBe('2026-12-08 4:09');
+    expect(r.overlaps).toEqual([]);
+    expect(clock(r.readyIfStartingNow!)).toBe('2026-12-08 9:36');
+    expect(clock(schedule({ now: rome('2026-12-08', '05:00') }).readyIfStartingNow!)).toBe('2026-12-08 8:21');
+  });
+
   it('riposo dichiarato zero non è un dato mancante', () => {
     const r = schedule({ process: { ...BRIOCHE, restMinutes: 0 } });
     expect(r.restStart.getTime()).toBe(r.firstBake.getTime());
@@ -139,5 +150,24 @@ describe('fuso Europe/Rome, ora legale compresa', () => {
 
   it('durate leggibili', () => {
     expect([minutesText(45), minutesText(120), minutesText(150)]).toEqual(['45 min', '2 h', '2 h 30']);
+  });
+});
+
+describe('la risposta: giorni prima del ritiro', () => {
+  const lines = (process: OvenProcess, target: Date, pieces: number) => {
+    const r = scheduleOven({ target, pieces, process, oven: OVEN, occupations: [], now: rome('2026-12-06', '12:00') });
+    if (r.kind !== 'schedule') throw new Error('dati mancanti');
+    return ovenAnswerLines({
+      recipeName: 'Cornetti', pieces, source: { kind: 'asked' }, target, schedule: r,
+      process: { prepMinutes: process.prepMinutes!, restMinutes: process.restMinutes!, bakeMinutes: process.bakeMinutes! },
+      ingredients: 'bastano.', given: {}, ofDay: (iso) => `del ${iso}`,
+    }).join('\n');
+  };
+  it('lo stesso giorno non dice nulla, il giorno prima lo dice, due giorni prima dice due', () => {
+    expect(lines(BRIOCHE, rome('2026-12-08', '07:30'), 60)).toContain('entro le 4:09 del 2026-12-08.');
+    const overnight: OvenProcess = { piecesPerLoad: 20, prepMinutes: 60, restMinutes: 600, bakeMinutes: 20 };
+    expect(lines(overnight, rome('2026-12-08', '07:30'), 40)).toContain('entro le 20:10 del 2026-12-07: il giorno prima del ritiro.');
+    const long: OvenProcess = { piecesPerLoad: 20, prepMinutes: 60, restMinutes: 2880, bakeMinutes: 20 };
+    expect(lines(long, rome('2026-12-09', '07:30'), 20)).toContain('entro le 6:10 del 2026-12-07: 2 giorni prima del ritiro.');
   });
 });

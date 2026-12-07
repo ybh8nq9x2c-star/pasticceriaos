@@ -45,7 +45,10 @@ export type OvenCheckPayload = z.infer<typeof ovenCheckSchema>;
 
 const DAY_MS = 86_400_000;
 const nextDay = (iso: string) => new Date(Date.parse(`${iso}T12:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
-/** Occupazioni lette: la settimana prima del ritiro (riposi lunghi compresi). */
+/**
+ * Occupazioni lette: la settimana prima del ritiro (riposi lunghi compresi) e quella dopo, perché la prima
+ * alternativa («iniziando adesso») si piazza in avanti e può andare oltre l'ora chiesta.
+ */
 const WINDOW_MS = 7 * DAY_MS;
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
@@ -102,7 +105,7 @@ export const ovenCheckRead: ReadAction<OvenCheckPayload> = {
     // I dati del laboratorio, con sopra quelli detti ora (solo per questa simulazione).
     const given: OvenGiven = payload.given ?? {};
     const world = await production.loadOvenWorld({
-      recipeId, from: new Date(target.getTime() - WINDOW_MS).toISOString(), until: target.toISOString(),
+      recipeId, from: new Date(target.getTime() - WINDOW_MS).toISOString(), until: new Date(target.getTime() + WINDOW_MS).toISOString(),
     });
     const process: OvenProcess = {
       piecesPerLoad: given.piecesPerLoad ?? world.process.piecesPerLoad,

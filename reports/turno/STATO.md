@@ -216,13 +216,17 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
     Non ha sottoricette, né uno stato di fase (impasto fatto, in lievitazione), né orari di preparazione: non può
     provare che un semilavorato sia pronto. La preparazione si conta intera e la risposta lo dice; un semilavorato
     registrato come ingrediente conta solo nella riga degli ingredienti;
-  - prove: `oven-schedule.test.ts` 16 (fattibile, conflitto, più infornate, giorno prima, orario superato, dato
-    mancante, ora legale di marzo e di ottobre; verde in quattro fusi orari), `oven-interpret.test.ts` 10, catena SQL
-    da zero con 50 suite (`oven_schedule.test.sql`: scritture dirette rifiutate, viewer, salvataggio parziale,
-    capacità, RLS fra pasticcerie, limiti, idempotenza; `_down` e di nuovo su), `27-forno-per-le-730.itest.ts` 6
-    (Telegram: fattibile dal piano, conflitto con il pane, 130 pezzi, durata mancante chiesta e poi salvata, giorno
-    prima, orario superato con alternativa, viewer senza «Salva»; occupazioni, piani e prenotazioni invariati; 0
-    chiamate AI); registro 57 azioni, inventario P24;
+  - prove: `oven-schedule.test.ts` 18 (fattibile, conflitto, più infornate, giorno prima e due giorni prima, orario
+    superato, alternativa che salta un'occupazione dopo l'ora chiesta, dato mancante, ora legale di marzo e di
+    ottobre; verde in quattro fusi orari), `oven-interpret.test.ts` 10, catena SQL da zero con 50 suite
+    (`oven_schedule.test.sql`: scritture dirette rifiutate, viewer, salvataggio parziale, capacità, RLS fra
+    pasticcerie, limiti, idempotenza; `_down` e di nuovo su), `27-forno-per-le-730.itest.ts` 7 (Telegram: fattibile
+    dal piano, conflitto con il pane, 130 pezzi, durata mancante chiesta e poi salvata, giorno prima, orario superato
+    con alternativa dopo un'occupazione successiva, viewer senza «Salva», avvio da zero con cinque domande e un solo
+    salvataggio che crea forno e profilo; occupazioni, piani e prenotazioni invariati; 0 chiamate AI); registro 57
+    azioni, inventario P24;
+  - correzioni dopo la revisione: le occupazioni si leggono anche nella settimana DOPO l'ora chiesta (prima
+    l'alternativa «iniziando adesso» non le vedeva); un avvio due o più giorni prima dice «N giorni prima del ritiro»;
   - misure «dopo»: P5-forno giusto (3 campi digitati, 0 tocchi, 0 chiarimenti, 0 chiamate AI; avvio entro le 3:09
     di domani, 3 infornate in 2 giri 5:54–6:30, il pane delle 6:30–7:15 detto con l'anticipo di 1 h, ingredienti a
     parte) contro «prima» («Non ho capito cosa fare», conto a mente); P5-forno-dato-mancante giusto (1 chiarimento,
@@ -248,8 +252,11 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
   - esito giusto: 15 tocchi, 6 campi digitati, 0 riscritti, 0 conti a mente, 0 chiarimenti (nessuna domanda su quale
     versione del piano vale: la risposta del forno la nomina), 0 chiamate AI, 1,9 s di macchina; schermate
     `after-TURNO-intero-*.png` (banco prima, sfornata, banco dopo);
-  - limiti della prova: il seed ha un solo account sintetico per la pasticceria Telegram, quindi banco, titolare e
-    laboratorio usano lo stesso titolare su tre superfici (i ruoli sono provati nei collaudi d'integrazione);
+  - ruoli veri in `28-turno-intero.itest.ts`: banco = viewer in Telegram (vede, non salva), titolare in Telegram,
+    laboratorio = baker dal sito (`completePlan` con 70 ottenuti), di nuovo il banco: «70 già sfornate. Ne mancano 2.»,
+    nessuna domanda su prodotto, quantità o versione del piano, prenotazioni invariate, 0 chiamate AI;
+  - limiti della prova nell'app: il seed ha un solo account sintetico per la pasticceria Telegram, quindi lì banco,
+    titolare e laboratorio usano lo stesso titolare su tre superfici (i ruoli veri sono nella prova 28);
     l'orologio dello stack è quello vero, quindi la sfornata si registra sul piano del giorno del turno (domani) dalla
     pagina del piano; la fixture `domaniWorld` ora azzera tutti i piani da domani in poi, non solo le bozze.
 

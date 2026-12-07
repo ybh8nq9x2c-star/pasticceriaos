@@ -874,6 +874,21 @@ test.describe('dopo · punto 5', () => {
       `domanda sul riposo: ${asked ? 'sì' : 'no'}; avvio entro le 4:09 col dato detto ora: ${time ? 'sì' : 'no'}; profilo invariato prima della conferma: ${notSaved && stillNotSaved ? 'sì' : 'no'}; dopo la conferma riposo ${rest ?? 'non dichiarato'} min`);
   });
 
+  test('P5-giorno-prima: con 10 h di riposo la preparazione inizia la sera prima del ritiro', async ({ request }, info) => {
+    const w = turnoWorld({ oven: { ...OVEN_LAB, brioche: { ...OVEN_LAB.brioche, rest: 600 }, occupations: [] } });
+    const statuses = bookingStatuses(w);
+    const p = new Path('P5-forno-giorno-prima', sim, info.project.name);
+    // Dopodomani alle 7:30: l'avvio cade domani sera, sempre nel futuro a qualunque ora giri la misura.
+    const reply = await p.say(request, 'Riesco a consegnare 60 brioche dopodomani per le 7:30?', { typed: 4, retyped: 0 });
+    const said = textOf(reply);
+    p.notes.push(`Risposta: ${said.replace(/\n/g, ' · ').slice(0, 900)}`);
+    const evening = /\nOrario: sì, se inizi la preparazione entro le 20:09 di domani, [^:]+: il giorno prima del ritiro\./u.test(said);
+    const back = /• A ritroso: cottura dalle 6:54, riposo o lievitazione 10 h dalle 20:54 di domani, [^,]+, preparazione 45 min dalle 20:09 di domani/u.test(said);
+    const unchanged = JSON.stringify(bookingStatuses(w)) === JSON.stringify(statuses) && ovenFacts(w).occupations === 0;
+    p.finish(evening && back && unchanged ? 'giusto' : 'non completato',
+      `avvio entro le 20:09 di domani, il giorno prima del ritiro: ${evening ? 'sì' : 'no'}; conto a ritroso con il riposo della notte: ${back ? 'sì' : 'no'}; nessuna scrittura: ${unchanged ? 'sì' : 'no'}`);
+  });
+
   test('P5-orario-superato: troppo tardi per l\'orario chiesto → «no», quando doveva iniziare e la prima alternativa; decide la persona', async ({ request }, info) => {
     const w = turnoWorld({ oven: { ...OVEN_LAB, occupations: [] } });
     const statuses = bookingStatuses(w);

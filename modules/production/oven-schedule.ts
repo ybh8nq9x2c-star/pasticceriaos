@@ -283,7 +283,9 @@ export function ovenAnswerLines(x: OvenAnswerInput): string[] {
   const lines = [`${name} per le ${romeClock(x.target)} ${x.ofDay(targetDay)}: ${source}.`, `Ingredienti: ${x.ingredients}`];
 
   const startDay = romeDay(s.startBy);
-  const before = startDay < targetDay ? ': il giorno prima del ritiro' : '';
+  // Giorni di calendario fra l'avvio e il ritiro: il riposo arriva a 3 giorni e la preparazione a 2.
+  const daysBefore = Math.round((Date.parse(`${targetDay}T12:00:00Z`) - Date.parse(`${startDay}T12:00:00Z`)) / DAY);
+  const before = daysBefore === 1 ? ': il giorno prima del ritiro' : daysBefore > 1 ? `: ${daysBefore} giorni prima del ritiro` : '';
   if (s.feasible) {
     lines.push(`Orario: sì, se inizi la preparazione entro le ${romeClock(s.startBy)} ${x.ofDay(startDay)}${before}.`);
   } else {

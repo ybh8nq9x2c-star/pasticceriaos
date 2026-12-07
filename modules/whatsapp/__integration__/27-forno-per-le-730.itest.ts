@@ -183,15 +183,20 @@ describe('5 · «Riesco a consegnare per le 7:30?» — forno e tempi a ritroso 
 
   it('orario non più raggiungibile: «no», quando doveva iniziare e la prima alternativa calcolabile', async () => {
     await setProfile(w.recipes.crostata, { pieces_per_load: 20, prep_minutes: 60, rest_minutes: 120, bake_minutes: 18 });
-    // Il ritiro fra circa 4 ore (minuti tondi), il forno occupato da 50 a 10 minuti prima.
+    // Il ritiro fra circa 4 ore (minuti tondi), il forno occupato da 50 a 10 minuti prima e, dopo l'ora del
+    // ritiro, da 5 a 30 minuti dopo: la prima alternativa deve saltare anche questa.
     const target = new Date(Math.ceil(Date.now() / (5 * MIN)) * 5 * MIN + 240 * MIN);
     await occupy(new Date(target.getTime() - 50 * MIN), new Date(target.getTime() - 10 * MIN), 'Torte');
+    await occupy(new Date(target.getTime() + 5 * MIN), new Date(target.getTime() + 30 * MIN), 'Pane del pomeriggio');
     const before = await untouched();
     const out = await tg.say(`Riesco a consegnare 20 crostate per le ${romeClock(target)}?`);
     const text = tgText(out);
     expect(text).toContain(`Orario: no. Per le ${romeClock(target)} la preparazione doveva iniziare entro le ${romeClock(new Date(target.getTime() - 248 * MIN))}`);
-    expect(text).toContain(`Prima alternativa calcolabile: iniziando adesso, l'ultima infornata esce alle ${romeClock(new Date(target.getTime() + 8 * MIN))}`);
+    // Partendo adesso: dopo le Torte (fine 10 minuti prima) il giro di 18 minuti urterebbe il pane delle +5, quindi
+    // va dopo il pane: pronto 48 minuti dopo l'ora chiesta.
+    expect(text).toContain(`Prima alternativa calcolabile: iniziando adesso, l'ultima infornata esce alle ${romeClock(new Date(target.getTime() + 48 * MIN))}`);
     expect(text).toContain(`• Forno già occupato dalle ${romeClock(new Date(target.getTime() - 50 * MIN))} alle ${romeClock(new Date(target.getTime() - 10 * MIN))} (Torte).`);
+    expect(text).not.toContain('(Pane del pomeriggio)');
     // Ingredienti e orario restano distinti: senza resa in pezzi la copertura non si calcola, l'orario sì.
     expect(text).toMatch(/\nIngredienti: [^\n]+\n/u);
     expect(text).toContain('È una simulazione: non prenoto il forno e non prometto la consegna al cliente.');
@@ -203,5 +208,70 @@ describe('5 · «Riesco a consegnare per le 7:30?» — forno e tempi a ritroso 
     const { data, error } = await w.db.from('customer_orders').select('customer_name, status').eq('organization_id', w.orgId);
     if (error) throw new Error(error.message);
     expect(data).toEqual([{ customer_name: 'Bar Centrale', status: 'pending' }]);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('5 · avvio da zero: nessun forno e nessun tempo dichiarato, si chiede tutto e si salva con un gesto', () => {
+  let z: World;
+  let zt: TelegramTestChat;
+  beforeAll(async () => {
+    z = await createWorld('forno-zero', { link: false });
+    const chatId = 8_000_000 + Math.floor(Math.random() * 1_000_000);
+    await linkTelegramChat(z, chatId);
+    zt = new TelegramTestChat(chatId, z.chat);
+  });
+  const ovens = async () => {
+    const { data, error } = await z.db.from('production_resources').select('name, capacity_loads').eq('organization_id', z.orgId);
+    if (error) throw new Error(error.message);
+    return data;
+  };
+  const profile = async () => {
+    const { data, error } = await z.db.from('recipe_oven_profiles').select('pieces_per_load, prep_minutes, rest_minutes, bake_minutes').eq('recipe_id', z.recipes.brioche).maybeSingle();
+    if (error) throw new Error(error.message);
+    return data;
+  };
+
+  it('cinque domande, una alla volta; il conto con tutto «detto ora»; il salvataggio crea forno e profilo; poi silenzio', async () => {
+    const ASK = 'Riesco a consegnare 40 brioche domani per le 7:30?';
+    const steps: [string, string][] = [
+      ['Quante infornate cuoce insieme il forno?', '2'],
+      ['Quanti pezzi di brioche entrano in un\'infornata?', '20'],
+      ['Quanto dura la preparazione (impasto e formatura) di brioche?', '45 minuti'],
+      ['Quanto dura il riposo o la lievitazione di brioche prima di infornare?', '2 ore'],
+      ['Quanti minuti di cottura per un\'infornata di brioche?', '18'],
+    ];
+    let out = await zt.say(ASK);
+    for (const [question, answer] of steps) {
+      expect(tgText(out)).toContain(question);
+      expect(tgText(out)).toContain('Vale solo per questa simulazione');
+      out = await zt.say(answer);
+    }
+    const text = tgText(out);
+    // 40 brioche = 2 infornate insieme, un giro 7:12–7:30; riposo dalle 5:12, preparazione dalle 4:27.
+    expect(text).toContain('Orario: sì, se inizi la preparazione entro le 4:27 di domani');
+    expect(text).toContain('• 2 infornate da 20 pezzi; il forno ne cuoce 2 insieme: 1 giro di forno da 18 min, 7:12–7:30.');
+    expect(text).toContain('• Detto ora, solo per questa simulazione: il forno cuoce 2 infornate insieme, 20 pezzi per infornata, preparazione 45 min, riposo o lievitazione 2 h, cottura 18 min.');
+    expect(await ovens()).toEqual([]);
+    expect(await profile()).toBeNull();
+
+    const preview = await tapLabel(zt, out, 'Salva per il futuro');
+    const previewText = tgText(preview);
+    expect(previewText).toContain('• il forno cuoce 2 infornate insieme (finora: non dichiarato)');
+    expect(previewText).toContain('• 20 pezzi per infornata (finora: non dichiarato)');
+    expect(previewText).toContain('• cottura 18 min (finora: non dichiarato)');
+    expect(await ovens()).toEqual([]);
+    const saved = await zt.tap(tgVerb(preview, 'confirm'));
+    expect(tgText(saved)).toContain('Salvato per Brioche: il forno cuoce 2 infornate insieme, 20 pezzi per infornata, preparazione 45 min, riposo o lievitazione 2 h, cottura 18 min.');
+    expect(await ovens()).toEqual([{ name: 'Forno', capacity_loads: 2 }]);
+    expect(await profile()).toEqual({ pieces_per_load: 20, prep_minutes: 45, rest_minutes: 120, bake_minutes: 18 });
+
+    const again = await zt.say(ASK);
+    const againText = tgText(again);
+    expect(againText).not.toContain('mi manca un dato');
+    expect(againText).toContain('Orario: sì, se inizi la preparazione entro le 4:27 di domani');
+    expect(againText).not.toContain('Detto ora');
+    expect(labels(again)).not.toContain('Salva per il futuro');
+    expect(await aiCalls(z)).toBe(0);
   });
 });

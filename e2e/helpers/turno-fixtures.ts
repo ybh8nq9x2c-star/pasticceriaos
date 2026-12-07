@@ -180,10 +180,14 @@ export function planFacts(w: TurnoWorld, planId: string): { status: string; batc
   return { status, batches: Number(batches), posted: Number(posted), output: Number(output) };
 }
 
-/** Movimenti dei finiti registrati per la Brioche oggi (doppi scarichi o doppi carichi si vedono qui). */
+/**
+ * Movimenti dei finiti registrati per la Brioche sul piano di oggi della fixture (doppi carichi si vedono qui).
+ * Solo quel piano: la prova del turno intero completa oggi il piano di DOMANI e il suo carico non conta.
+ */
 export function briocheOutputsToday(w: TurnoWorld): number[] {
+  if (!w.todayPlanId) return [];
   const rows = db(`select quantity_delta from finished_goods_movements where organization_id = '${w.orgId}' and recipe_id = '${w.recipes.brioche}'
-                   and movement_type = 'production_output' and (created_at at time zone 'Europe/Rome')::date = ${ROME_TODAY} order by created_at`);
+                   and movement_type = 'production_output' and reference_type = 'production_plan' and reference_id = '${w.todayPlanId}' order by created_at`);
   return rows ? rows.split('\n').map(Number) : [];
 }
 
