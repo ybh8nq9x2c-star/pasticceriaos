@@ -290,12 +290,12 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
   senza ordine). `receipts.record` oltre il residuo effettivo: residuo ed eccedenza con la frase del sito, nessuna
   proposta confermabile, la domanda della quantità con il residuo come risposta pronta; controllo del server al
   riesame e dentro `apply`. `production.coverage`: prima frase dagli stati già calcolati (tutte scoperte / alcune
-  incerte / tutte incerte), «manca il saldo di Zucchero». Più tre commit di soli `reports/`; 22 avanti e 0 indietro
-  rispetto a `origin/main` = `7e26e27`. Verifiche su `ce39488`: unitaria 143 file / 2010, typecheck pulito, lint 0
-  errori, build riuscita, canale 30 file / 569 test (in più la 30, cinque test; nella 21 la sezione 4a; nella 09 il
-  burro oltre il residuo), e2e completa 205 superati / 13 saltati / 0 falliti, con la 998 e le copie temporanee di
-  97–99 (verdi, poi tolte); saltati A8, E35, TP1 e TP2 come prima; H4e passato; F0 (ADR 018) 8 prove da telefono e 8
-  da desktop verdi; H6 verde; `supabase/` invariata da `e8acebb`. Su `1d887ac`: unitaria 143 file / 2011, canale 30
+  incerte / tutte incerte), «manca il saldo di Zucchero». Più quattro commit di soli `reports/`; 23 avanti e 0
+  indietro rispetto a `origin/main` = `7e26e27`. Verifiche su `ce39488`: unitaria 143 file / 2010, typecheck pulito,
+  lint 0 errori, build riuscita, canale 30 file / 569 test (in più la 30, cinque test; nella 21 la sezione 4a; nella
+  09 il burro oltre il residuo), e2e completa 205 superati / 13 saltati / 0 falliti, con la 998 e le copie temporanee
+  di 97–99 (verdi, poi tolte); saltati A8, E35, TP1 e TP2 come prima; H4e passato; F0 (ADR 018) 8 prove da telefono e
+  8 da desktop verdi; H6 verde; `supabase/` invariata da `e8acebb`. Su `1d887ac`: unitaria 143 file / 2011, canale 30
   file / 570, typecheck, lint e build; e2e completa non rilanciata (l'ultima è su `ce39488`). Risposte osservate e
   tre aggiunte oltre le due correzioni (guardia sulle risposte alla domanda dell'arrivo, anche per le domande già
   esistenti; «2 kg senza ordine» come risposta; pulsante con `answerQty`): `RAPPORTO.md`, sezione «Candidato per

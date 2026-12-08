@@ -15,9 +15,9 @@ interrotto.
 ## Candidato per `main` (7 dicembre, sera)
 `proto/cosa-produrre-domani`: il codice è in `ce39488` (le due correzioni dell'agente, sopra `e8acebb` e il rapporto
 `aa27384`) e in `1d887ac` (8 dicembre: la risposta composta alla domanda dell'arrivo, sopra due commit di soli
-`reports/`); sopra c'è un commit che tocca soltanto `reports/` (questo aggiornamento). Rispetto a `origin/main` =
-`7e26e27` (riletto con `git fetch`) il ramo è 0 commit indietro e 22 avanti, quindi il passaggio su `main` è un
-avanzamento veloce. Il push su `main` fa partire Railway: non è stato fatto.
+`reports/`); sopra ci sono due commit che toccano soltanto `reports/` (il secondo è questo aggiornamento). Rispetto a
+`origin/main` = `7e26e27` (riletto con `git fetch`) il ramo è 0 commit indietro e 23 avanti, quindi il passaggio su
+`main` è un avanzamento veloce. Il push su `main` fa partire Railway: non è stato fatto.
 
 **Agente, arrivo oltre il residuo (`receipts.record`, `ce39488`).** Prova in chat dal motore vero con il trasporto
 finto dei collaudi WhatsApp (servizi, RPC e RLS veri, stack locale, dati sintetici): ordine di 20 kg di farina, 12
@@ -295,9 +295,10 @@ conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («N
 - Correzione `1d887ac` (risposta composta): unitaria 143 file / 2011 test (in più cinque frasi composte e due che
   restano senza ordine); typecheck pulito; lint 0 errori (41 avvisi preesistenti); `next build` riuscita; canale 30
   file / 570 test su stack riazzerato (nella 30 il caso composto: sei test); prima, sullo stack usato anche
-  dall'altra sessione, la 13 e la 16 (DDT) erano fallite per l'ordine delle righe con lo stesso `created_at` (errori
-  diversi a ogni giro; nessun «senza ordine» nei due file). e2e completa non rilanciata: la modifica tocca solo la
-  risposta alla domanda dell'arrivo nell'interprete; l'ultima e2e completa è su `ce39488`. `supabase/` invariata.
+  dall'altra sessione, erano fallite la 16 (DDT: ordine delle righe con lo stesso `created_at`, errori diversi a ogni
+  giro) e la 13 (DDT: fra le scelte d'ordine mancava «Burro 2 kg e altre 1»; causa non accertata, verde da sola);
+  nessuna delle due contiene «senza ordine». e2e completa non rilanciata: la modifica tocca solo la risposta alla
+  domanda dell'arrivo nell'interprete; l'ultima e2e completa è su `ce39488`. `supabase/` invariata.
 
 ## Consegne
 - Commit, uno per intervento: `116bb10` misure «prima» · `064aac2` punto 1 · `38a398b` punto 2 · `a5f1102` punto 3
@@ -353,7 +354,11 @@ conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («N
   una scrittura passa comunque dal riepilogo e dal pulsante). Il messaggio in chat riprende la frase del sito sul
   ricevimento senza ordine: l'utente ha deciso di tenerla (7 dicembre, sera). La correzione dell'interprete per
   «senza ordine» a domanda chiusa è sul ramo `fix/arrivo-senza-ordine` (`31c4a97`, sopra `5dc7a50`, non unito): tocca
-  la stessa funzione di `1d887ac` e va riportata sopra il candidato prima di unirla.
+  la stessa funzione di `1d887ac` e va riportata sopra il candidato prima di unirla. Sotto la domanda dell'arrivo «8
+  kg», «8 kg sull'ordine» e «8 kg nell'ordine» rispondono; «8 kg su quest'ordine», «8 kg per l'ordine» e «sull'ordine
+  8 kg» no: l'interprete li legge come una consultazione degli ordini (`orders.status`), che si serve da sola, e la
+  domanda resta aperta (la guardia di `ce39488`; osservato sull'interprete). La domanda ripetuta «Una quantità alla
+  volta…» porta sempre l'esempio «8 kg», qualunque sia il residuo.
 - Forma da ritoccare: per un giorno oltre domani la risposta dice «per le 7:30 del mercoledì 9 dicembre» (meglio
   «di mercoledì 9 dicembre»). Le voci C09 e C10 dell'inventario delle azioni (punto 2) sono entrate nel commit
   del punto 3 (`a5f1102`).
