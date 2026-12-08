@@ -9,8 +9,11 @@
 //    applica la versione vecchia e mostra il nuovo residuo; il controllo dentro `apply` (chiamata diretta del registro,
 //    senza riesame) rifiuta prima di scrivere la riga; in entrambi i casi non entra nulla;
 //  · la merce in più: «2 kg senza ordine» sotto la domanda va in un ricevimento senza ordine (l'ordine non cambia);
-//    a riga completa «sono arrivati 2 kg» offre «Carica senza ordine»; «8 kg sull'ordine e il resto senza ordine»
-//    non diventa 8 kg senza ordine: si richiede una quantità alla volta e la domanda resta sull'ordine;
+//    a riga completa «sono arrivati 2 kg» offre «Carica senza ordine»;
+//  · la prova del turno sul burro (10 kg ordinati, 6 già ricevuti, ne arrivano 7): «4 kg sull'ordine e il resto senza
+//    ordine» non diventa nulla, si richiede una quantità alla volta con il residuo vero nell'esempio («4 kg», «3 kg senza
+//    ordine»); alla domanda «Quanto registro su quest'ordine?» valgono «4 kg», «4 kg su quest'ordine», «4 kg per
+//    l'ordine», «sull'ordine 4 kg»: ciascuna mostra il riepilogo (prodotto, quantità, ordine) e da sola non muove nulla;
 //  · due ordini aperti: l'ordine scelto resta quello anche dopo la domanda; un messaggio su altro (un ordine di burro)
 //    non è la risposta e si serve da solo.
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -29,11 +32,11 @@ const show = (label: string, text: string) => { console.info(`\n── ${label} 
 let w: World;
 beforeAll(async () => { w = await createWorld('arrivo-oltre'); }, 120_000);
 
-async function sentOrder(quantity: number): Promise<{ orderId: string; orderLineId: string }> {
+async function sentOrder(quantity: number, product: 'farina' | 'burro' = 'farina'): Promise<{ orderId: string; orderLineId: string }> {
   const orderId = await w.site(async () => {
     const order = await ordering.createOrder({
-      supplierId: w.suppliers.molino, orderDate: today(),
-      lineItems: [{ ingredientProductId: w.ingredients.farina, quantity: String(quantity), unitSnapshot: 'kg', unitPriceSnapshot: '0.9' }],
+      supplierId: product === 'farina' ? w.suppliers.molino : w.suppliers.bianchi, orderDate: today(),
+      lineItems: [{ ingredientProductId: w.ingredients[product], quantity: String(quantity), unitSnapshot: 'kg', unitPriceSnapshot: product === 'farina' ? '0.9' : '8.5' }],
     });
     await ordering.changeOrderStatus(order.id, { status: 'sent' });
     return order.id;
@@ -54,7 +57,7 @@ async function receivedFromSite(orderId: string, total: number): Promise<string>
 }
 
 /** Ciò che un arrivo non confermato non deve toccare: movimenti, ordine, giacenza, ricevimenti e loro righe. */
-async function facts(orderId: string, orderLineId: string) {
+async function facts(orderId: string, orderLineId: string, ingredientId: string = w.ingredients.farina) {
   const line = await w.db.from('order_line_items').select('quantity_received').eq('id', orderLineId).single();
   if (line.error) throw new Error(line.error.message);
   const order = await w.db.from('purchase_orders').select('status').eq('id', orderId).single();
@@ -69,7 +72,7 @@ async function facts(orderId: string, orderLineId: string) {
     movements: await count(w, 'inventory_movements'),
     orderReceived: Number((line.data as { quantity_received: number | null }).quantity_received ?? 0),
     orderStatus: (order.data as { status: string }).status,
-    stock: await stockOf(w, w.ingredients.farina),
+    stock: await stockOf(w, ingredientId),
     receipts: ids.length,
     lineReceived: rows.reduce((sum, r) => sum + Number(r.qty_received), 0),
     linePosted: rows.reduce((sum, r) => sum + Number(r.qty_posted), 0),
@@ -227,26 +230,68 @@ describe('chat · arrivo su un ordine oltre il residuo effettivo', () => {
     expect(await facts(orderId, orderLineId)).toMatchObject({ movements: before.movements + 2, orderReceived: 20, orderStatus: 'received', stock: (before.stock ?? 0) + 10 });
   });
 
-  it('«8 kg sull\'ordine e il resto senza ordine»: una quantità alla volta, nulla cambia; poi «8 kg» sull\'ordine', async () => {
-    const { orderId, orderLineId } = await sentOrder(20);
-    expect(await receivedFromSite(orderId, 12)).toBe('partial');
-    const over = await w.chat.say('sono arrivati 10 kg di farina');
+  it('burro, 10 ordinati e 6 ricevuti, ne arrivano 7: «4 kg sull\'ordine e il resto senza ordine» → una quantità alla volta, con il residuo vero; nulla cambia', async () => {
+    const { orderId, orderLineId } = await sentOrder(10, 'burro');
+    expect(await receivedFromSite(orderId, 6)).toBe('partial');
+    const butter = (id = orderId, line = orderLineId) => facts(id, line, w.ingredients.burro);
+    const over = await w.chat.say('sono arrivati 7 kg di burro');
+    show('Chat · burro: 10 kg ordinati, 6 già ricevuti, arrivati 7 kg', body(over));
+    expect(body(over)).toContain('Quanto registro su quest\'ordine? Al massimo 4 kg.');
     expect(hasConfirm(over)).toBe(false);
-    const before = await facts(orderId, orderLineId);
+    const before = await butter();
+    expect(before).toMatchObject({ orderReceived: 6, linePosted: 6 });
     const writesBefore = await openWrites();
 
-    const split = await w.chat.say('8 kg sull\'ordine e il resto senza ordine');
-    show('Chat · risposta «8 kg sull\'ordine e il resto senza ordine»', body(split));
-    expect(body(split)).toMatch(/Una quantità alla volta: quanto registro su quest'ordine/);
+    const split = await w.chat.say('4 kg sull\'ordine e il resto senza ordine');
+    show('Chat · risposta «4 kg sull\'ordine e il resto senza ordine»', body(split));
+    // L'esempio è il residuo effettivo (4 kg) e la merce in più che ne segue (7 − 4 = 3 kg), non un numero fisso.
+    expect(body(split)).toBe('Una quantità alla volta: quanto registro su quest\'ordine (ad esempio «4 kg»)? La merce in più scrivimela a parte, ad esempio «3 kg senza ordine».');
+    expect(body(split)).not.toMatch(/8 kg|2 kg/);
     expect(hasConfirm(split)).toBe(false);
+    expect(buttonsOf(split).buttons.map((b) => b.title)).toEqual(['4 kg']);
     expect(await openWrites()).toBe(writesBefore);
-    expect(await facts(orderId, orderLineId)).toEqual(before);
+    expect(await butter()).toEqual(before);
 
-    // La domanda resta sull'ordine: «8 kg» → il riepilogo di sempre, un movimento, riga completa.
-    const right = await w.chat.say('8 kg');
-    expect(buttonsOf(right).buttons[0].title).toBe('Registra 8 kg');
+    // I due esempi, seguiti: «4 kg» sull'ordine (riepilogo, poi la conferma) e «3 kg senza ordine» fuori dall'ordine.
+    const right = await w.chat.say('4 kg');
+    expect(body(right)).toContain('Arrivo di Burro');
+    expect(buttonsOf(right).buttons[0].title).toBe('Registra 4 kg');
     await w.chat.tap(verbId(right, 'confirm'));
-    expect(await facts(orderId, orderLineId)).toMatchObject({ movements: before.movements + 1, orderReceived: 20, orderStatus: 'received', stock: (before.stock ?? 0) + 8 });
+    expect(await butter()).toMatchObject({ movements: before.movements + 1, orderReceived: 10, orderStatus: 'received', stock: (before.stock ?? 0) + 4 });
+    const loose = await w.chat.say('sono arrivati 3 kg di burro senza ordine');
+    expect(body(loose)).toContain('Arrivo senza ordine · Burro');
+    expect(buttonsOf(loose).buttons[0].title).toBe('Carica 3 kg');
+    await w.chat.tap(verbId(loose, 'confirm'));
+    expect(await butter()).toMatchObject({ movements: before.movements + 2, orderReceived: 10, stock: (before.stock ?? 0) + 7 });
+  });
+
+  it('«Quanto registro su quest\'ordine?»: «4 kg», «4 kg su quest\'ordine», «4 kg per l\'ordine», «sull\'ordine 4 kg» → il riepilogo con prodotto, quantità e ordine; il testo da solo non muove nulla', async () => {
+    const { orderId, orderLineId } = await sentOrder(10, 'burro');
+    expect(await receivedFromSite(orderId, 6)).toBe('partial');
+    const butter = () => facts(orderId, orderLineId, w.ingredients.burro);
+    const before = await butter();
+    let last: Awaited<ReturnType<World['chat']['say']>> = [];
+    for (const [i, reply] of ['4 kg', '4 kg su quest\'ordine', '4 kg per l\'ordine', 'sull\'ordine 4 kg'].entries()) {
+      const over = await w.chat.say('sono arrivati 7 kg di burro');
+      expect(body(over), reply).toContain('Quanto registro su quest\'ordine? Al massimo 4 kg.');
+      const summary = await w.chat.say(reply);
+      show(`Chat · alla domanda dell'ordine, «${reply}»`, body(summary));
+      expect(body(summary), reply).toContain('Arrivo di Burro');
+      expect(body(summary), reply).toMatch(/Ordine a Bianchi Latticini/);
+      expect(body(summary), reply).toContain('Ordinati: 10 kg · già arrivati: 6 kg');
+      expect(body(summary), reply).toContain('Arrivati adesso: 4 kg');
+      expect(body(summary), reply).toContain('Con questo arrivo la riga è completa.');
+      expect(buttonsOf(summary).buttons.map((b) => b.title), reply).toEqual(['Registra 4 kg', 'Correggi', 'Annulla']);
+      // Il solo testo: giacenza, ordine, ricevimenti e movimenti come prima.
+      expect(await butter(), reply).toEqual(before);
+      expect(await openWrites(), reply).toBe(1);
+      if (i < 3) await w.chat.tap(verbId(summary, 'cancel'));
+      last = summary;
+    }
+    // L'ultimo riepilogo, confermato: un movimento da 4 kg, l'ordine chiuso a 10 su 10.
+    await w.chat.tap(verbId(last, 'confirm'));
+    expect(await butter()).toMatchObject({ movements: before.movements + 1, orderReceived: 10, orderStatus: 'received', stock: (before.stock ?? 0) + 4 });
+    expect(await openWrites()).toBe(0);
   });
 
   it('due ordini aperti: l\'ordine scelto resta quello dopo la domanda; un messaggio su altro non è la risposta', async () => {

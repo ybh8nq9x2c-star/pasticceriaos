@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amendFrame, answerPending, interpret, type Outcome } from '../interpret';
+import { amendFrame, answerPending, interpret, leavesOrderQuestion, type Outcome } from '../interpret';
 import { answerQty } from '../language';
 import { CTX } from './fixtures';
 
@@ -685,7 +685,7 @@ describe('risposta alla domanda dell\'arrivo (arrival_amount)', () => {
     ]) {
       const o = answerPending(asked('i-burro'), said, CTX);
       expect(o, said).toMatchObject({
-        type: 'ask', question: 'Quanto è arrivato? Scrivi la quantità ricevuta.',
+        type: 'ask', question: 'Quanti kg di Burro registro senza ordine?',
         pending: { field: 'arrival_amount', frame: { ingredientId: 'i-burro', orderId: null, received: null, withoutOrder: true } },
       });
       if (o?.type !== 'ask') return;
@@ -721,6 +721,126 @@ describe('risposta alla domanda dell\'arrivo (arrival_amount)', () => {
       },
     };
     expect(answerPending(asked('i-burro'), 'registra il cioccolato senza ordine', chocolates)).toBeNull();
+  });
+
+  // La prova di accettazione del turno: ordine di 10 kg di burro, 6 già ricevuti, ne arrivano 7. La domanda dell'ordine
+  // ha il residuo come risposta pronta (il pulsante «4 kg», valore «4 kg») e il quadro conserva i 7 kg detti.
+  const overResidual = (received: { amount: number; unit: 'kg' | 'g' }, options = [{ label: '4 kg', value: '4 kg' }]) => ({
+    field: 'arrival_amount', options,
+    frame: {
+      kind: 'arrival' as const, ingredientId: 'i-burro', supplierId: null, orderId: null, received, expected: null,
+      lotNumber: null, expiryDate: null, restNote: null,
+    },
+  });
+
+  it('«Quanto registro su quest\'ordine?»: «4 kg», «4 kg su quest\'ordine», «4 kg per l\'ordine», «sull\'ordine 4 kg» vanno sull\'ordine', () => {
+    for (const reply of ['4 kg', '4 kg su quest\'ordine', '4 kg per l\'ordine', 'sull\'ordine 4 kg', '4 kg sull\'ordine', '4 kg nell\'ordine']) {
+      expect(payloadOf(answerPending(overResidual({ amount: 7, unit: 'kg' }), reply, CTX)), reply).toMatchObject({
+        actionId: 'receipts.record', orderId: null, ingredientProductId: 'i-burro', receivedQty: 4, unit: 'kg',
+      });
+      expect(payloadOf(answerPending(asked('i-burro'), reply, CTX)), reply).toMatchObject({ actionId: 'receipts.record', orderId: 'o-ordine', receivedQty: 4 });
+    }
+    // Le parole dell'ordine non aprono la porta a un'altra richiesta: ordinare o chiedere lo stato restano fuori.
+    for (const reply of ['ordina 4 kg di burro da Bianchi', 'da ordinare: 4 kg di burro', 'com\'è l\'ordine di Bianchi?', 'sull\'ordine di domani mettimi 4 kg di farina']) {
+      expect(answerPending(overResidual({ amount: 7, unit: 'kg' }), reply, CTX), reply).toBeNull();
+    }
+  });
+
+  it('«una quantità alla volta»: l\'esempio usa il residuo effettivo dell\'ordine e la merce in più, mai un numero fisso', () => {
+    const split = (pending: ReturnType<typeof overResidual>, reply = '4 kg sull\'ordine e il resto senza ordine') => {
+      const out = answerPending(pending, reply, CTX);
+      if (out?.type !== 'ask') throw new Error(`attesa la domanda: ${out?.type}`);
+      // Nessuna proposta, la stessa domanda (stesso quadro, stesso pulsante con il residuo).
+      expect(out.pending).toEqual({ field: 'arrival_amount', frame: pending.frame, options: pending.options });
+      return out.question;
+    };
+    expect(split(overResidual({ amount: 7, unit: 'kg' }))).toBe(
+      'Una quantità alla volta: quanto registro su quest\'ordine (ad esempio «4 kg»)? La merce in più scrivimela a parte, ad esempio «3 kg senza ordine».',
+    );
+    for (const reply of ['4 kg su quest\'ordine, il resto senza ordine', '4 kg e il rimanente senza ordine', 'sull\'ordine 4 kg e 3 kg senza ordine']) {
+      expect(split(overResidual({ amount: 7, unit: 'kg' }), reply), reply).toContain('(ad esempio «4 kg»)');
+    }
+    // Arrivati detti in grammi: la merce in più nella stessa unità del residuo.
+    expect(split(overResidual({ amount: 7000, unit: 'g' }))).toContain('ad esempio «3 kg senza ordine»');
+    // Decimali: il valore del pulsante, che si rilegge uguale.
+    expect(split(overResidual({ amount: 10, unit: 'kg' }, [{ label: '7,5 kg', value: '7,5 kg' }]))).toBe(
+      'Una quantità alla volta: quanto registro su quest\'ordine (ad esempio «7,5 kg»)? La merce in più scrivimela a parte, ad esempio «2,5 kg senza ordine».',
+    );
+    // Residuo sconosciuto (nessun pulsante): nessun numero.
+    expect(split(overResidual({ amount: 7, unit: 'kg' }, []))).toBe(
+      'Una quantità alla volta: quanto registro sull\'ordine? La merce in più scrivimela a parte, aggiungendo «senza ordine».',
+    );
+  });
+
+  it('un prodotto sconosciuto non diventa il prodotto della domanda; la domanda sull\'ordine si chiude, quella senza ordine resta', () => {
+    const order = overResidual({ amount: 7, unit: 'kg' });
+    for (const reply of ['3 kg di pistacchio', '3 kg di pistacchio senza ordine', 'pistacchio 3 kg', 'registra 3 kg di pistacchio']) {
+      expect(answerPending(order, reply, CTX), reply).toBeNull();
+      expect(leavesOrderQuestion(order, reply, CTX), reply).toBe(true);
+    }
+    // Merce senza ordine che non è la risposta (un altro prodotto, un nome sconosciuto senza quantità): la domanda si chiude.
+    for (const reply of ['registra il pistacchio senza ordine', '2 kg di farina senza ordine', 'registra la farina senza ordine']) {
+      expect(answerPending(order, reply, CTX), reply).toBeNull();
+      expect(leavesOrderQuestion(order, reply, CTX), reply).toBe(true);
+    }
+    // Un messaggio su altro la lascia aperta (si serve da solo), e le parole di contorno non sono un prodotto.
+    for (const reply of ['da ordinare: 5 kg di burro', 'com\'è l\'ordine di Bianchi?', 'quanto burro ho?']) {
+      expect(leavesOrderQuestion(order, reply, CTX), reply).toBe(false);
+    }
+    for (const reply of ['carica 4 kg', 'allora 4 kg', '4 kg giusti', 'perfetto, 4 kg']) {
+      expect(leavesOrderQuestion(order, reply, CTX), reply).toBe(false);
+      expect(payloadOf(answerPending(order, reply, CTX)), reply).toMatchObject({ actionId: 'receipts.record', ingredientProductId: 'i-burro', receivedQty: 4 });
+    }
+    // La domanda senza ordine non si chiude: il prodotto giusto, detto dopo, la completa.
+    const loose = { field: 'arrival_amount', frame: { ...order.frame, received: null, withoutOrder: true } };
+    expect(answerPending(loose, '3 kg di pistacchio', CTX)).toBeNull();
+    expect(leavesOrderQuestion(loose, '3 kg di pistacchio', CTX)).toBe(false);
+  });
+
+  it('domanda senza ordine col prodotto certo: «Quanti kg di Burro registro senza ordine?»; «sull\'ordine» non si carica senza ordine', () => {
+    const [asked2] = interpret('il burro è arrivato senza ordine', CTX);
+    expect(asked2).toMatchObject({ type: 'ask', question: 'Quanti kg di Burro registro senza ordine?' });
+    if (asked2.type !== 'ask') return;
+    expect(payloadOf(answerPending(asked2.pending, '3 kg', CTX))).toMatchObject({ actionId: 'receipts.record_without_order', ingredientProductId: 'i-burro', receivedQty: 3 });
+    // «4 kg sull'ordine» qui è l'arrivo sull'ordine, con il suo riepilogo: mai senza ordine.
+    for (const reply of ['4 kg sull\'ordine', '4 kg per l\'ordine', 'sull\'ordine 4 kg']) {
+      expect(payloadOf(answerPending(asked2.pending, reply, CTX)), reply).toMatchObject({ actionId: 'receipts.record', orderId: null, ingredientProductId: 'i-burro', receivedQty: 4 });
+    }
+    const both = answerPending(asked2.pending, '4 kg per l\'ordine e il resto senza ordine', CTX);
+    expect(both).toMatchObject({ type: 'ask', pending: { frame: { withoutOrder: true, ingredientId: 'i-burro' } } });
+    expect(both?.type === 'ask' && both.question).toBe(
+      'Una quantità alla volta: quanti kg di Burro registro senza ordine? La merce dell\'ordine scrivimela a parte, aggiungendo «sull\'ordine».',
+    );
+  });
+
+  it('prodotto mancante o ambiguo: si chiede quale prodotto è arrivato, e la risposta resta senza ordine', () => {
+    const [site] = interpret('registra la merce in più in un ricevimento senza ordine', CTX);
+    if (site.type !== 'ask') throw new Error(`attesa la domanda del prodotto: ${site.type}`);
+    expect(site.question).toBe('Quale prodotto è arrivato senza ordine? Scrivimi il nome com\'è nel catalogo e la quantità.');
+    expect(answerPending(site.pending, 'burro', CTX)).toMatchObject({ type: 'ask', question: 'Quanti kg di Burro registro senza ordine?' });
+    expect(payloadOf(answerPending(site.pending, '3 kg di burro', CTX))).toMatchObject({ actionId: 'receipts.record_without_order', ingredientProductId: 'i-burro', receivedQty: 3 });
+    // Un prodotto sconosciuto o due prodotti non sono la risposta: la domanda resta, nessun prodotto indovinato.
+    for (const reply of ['3 kg di pistacchio', '2 kg di farina e 3 kg di burro', 'pistacchio']) expect(answerPending(site.pending, reply, CTX), reply).toBeNull();
+    // Ambiguo: si sceglie fra quelli esistenti.
+    const flours = {
+      ...CTX,
+      catalog: { ...CTX.catalog, ingredients: [...CTX.catalog.ingredients, { id: 'i-manitoba', name: 'Farina manitoba', unit: 'kg' as const, supplierId: null, unitPrice: 1.4 }] },
+    };
+    const [which] = interpret('registra la farina in più senza ordine', flours);
+    expect(which.type === 'choice' || which.type === 'ask').toBe(true);
+    expect(JSON.stringify(which)).not.toMatch(/receipts\.record"/u);
+  });
+
+  it('la trappola del prodotto sconosciuto: «registra il pistacchio senza ordine», «3 kg», «3 kg di burro» non finiscono sull\'ordine', () => {
+    const order = overResidual({ amount: 7, unit: 'kg' });
+    expect(answerPending(order, 'registra il pistacchio senza ordine', CTX)).toBeNull();
+    expect(leavesOrderQuestion(order, 'registra il pistacchio senza ordine', CTX)).toBe(true);
+    const [productQ] = interpret('registra il pistacchio senza ordine', CTX);
+    if (productQ.type !== 'ask') throw new Error(`attesa la domanda del prodotto: ${productQ.type}`);
+    const three = answerPending(productQ.pending, '3 kg', CTX);
+    expect(three).toMatchObject({ type: 'ask', question: 'Quale prodotto è arrivato senza ordine (3 kg)? Scrivimi il nome com\'è nel catalogo.' });
+    if (three?.type !== 'ask') return;
+    expect(payloadOf(answerPending(three.pending, '3 kg di burro', CTX))).toMatchObject({ actionId: 'receipts.record_without_order', orderId: null, ingredientProductId: 'i-burro', receivedQty: 3 });
   });
 });
 
@@ -809,8 +929,15 @@ describe('merce arrivata senza ordine, a domanda chiusa', () => {
     ]);
   });
 
-  it('senza prodotto: è comunque un arrivo senza ordine (il prodotto lo chiede l\'azione), mai l\'ordine intero', () => {
-    expect(writes(run('2 kg senza ordine'))[0]?.draft).toEqual(loose(null, 2, 'kg'));
+  it('senza prodotto: è comunque un arrivo senza ordine e si chiede quale prodotto, mai l\'ordine intero', () => {
+    const [bare] = run('2 kg senza ordine');
+    expect(bare).toMatchObject({
+      type: 'ask', question: 'Quale prodotto è arrivato senza ordine (2 kg)? Scrivimi il nome com\'è nel catalogo.',
+      pending: { field: 'arrival_amount', frame: { kind: 'arrival', ingredientId: null, orderId: null, withoutOrder: true, received: { amount: 2, unit: 'kg' } } },
+    });
+    if (bare.type !== 'ask') return;
+    // Il nome da solo completa la domanda: la quantità detta prima resta, sempre senza ordine.
+    expect((answerPending(bare.pending, 'burro', CTX) as Extract<Outcome, { type: 'write' }> | null)?.draft).toEqual(loose('i-burro', 2, 'kg'));
     // «tutto» parla di un ordine: senza ordine non si registra il residuo di un ordine.
     const [all] = run('è arrivato tutto senza ordine');
     expect(all).toMatchObject({ type: 'ask', pending: { field: 'arrival_amount', frame: { kind: 'arrival', orderId: null, withoutOrder: true } } });
@@ -842,9 +969,15 @@ describe('merce arrivata senza ordine, a domanda chiusa', () => {
       if (o.type !== 'ask') return;
       const answered = answerPending(o.pending, '2 kg di farina', CTX);
       expect(answered?.type === 'write' && answered.draft, said).toEqual(loose('i-farina', 2, 'kg'));
-      // Solo la quantità: il prodotto lo chiede l'azione («Dimmi quale prodotto…»), mai un ordine.
+      expect(o.question, said).toBe('Quale prodotto è arrivato senza ordine? Scrivimi il nome com\'è nel catalogo e la quantità.');
+      // Solo la quantità: si richiede il prodotto (domanda aperta, sempre senza ordine), mai un ordine.
       const bare = answerPending(o.pending, '2 kg', CTX);
-      expect(bare?.type === 'write' && bare.draft, said).toEqual(loose(null, 2, 'kg'));
+      expect(bare, said).toMatchObject({
+        type: 'ask', question: 'Quale prodotto è arrivato senza ordine (2 kg)? Scrivimi il nome com\'è nel catalogo.',
+        pending: { field: 'arrival_amount', frame: { ingredientId: null, orderId: null, withoutOrder: true, received: { amount: 2, unit: 'kg' } } },
+      });
+      if (bare?.type !== 'ask') return;
+      expect((answerPending(bare.pending, 'farina', CTX) as Extract<Outcome, { type: 'write' }> | null)?.draft, said).toEqual(loose('i-farina', 2, 'kg'));
       // Una richiesta per conto suo non è la risposta.
       expect(answerPending(o.pending, 'da ordinare: 2 kg di farina', CTX), said).toBeNull();
     }

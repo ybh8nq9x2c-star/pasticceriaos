@@ -15,9 +15,10 @@
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
 import {
-  buildVocabulary, findDates, findQuantities, formatQty, minutesOf, STOPWORDS, tokenize, words,
+  answerQty, buildVocabulary, findDates, findQuantities, formatQty, minutesOf, STOPWORDS, tokenize, words,
   type DateMention, type Quantity, type Token,
 } from './language';
+import { convertQty } from '@/modules/goods-receipts/units';
 import { OVEN_DURATIONS } from '@/modules/production/oven-schedule';
 import { findMentions, type Ambiguity, type Mention, type Ref } from './resolve';
 import { salesPeriod } from './sales-period';
@@ -1477,6 +1478,70 @@ export function interpret(text: string, ctx: InterpretContext): Outcome[] {
  * Ritorna null se la risposta non riempie quel campo: il chiamante la tratta
  * come un messaggio nuovo.
  */
+/**
+ * «sull'ordine», «su quest'ordine», «per l'ordine», «nell'ordine», «dell'ordine»: dove va la quantità detta in risposta
+ * alla domanda dell'arrivo. Sul testo ripiegato (apostrofi già spazi). «ordina», «da ordinare», «l'ordine di Bianchi»
+ * senza preposizione non lo sono.
+ */
+const ON_ORDER = /\b(?:su|sul|sull|sullo|sulla|per|nel|nell|nello|all|allo|dell|dello)\s+(?:(?:l|lo|il)\s+)?(?:(?:quest|questo|quell|quello)\s+)?ordine\b/u;
+
+/**
+ * «Una quantità alla volta»: la risposta diceva sia l'ordine sia la merce in più. L'esempio usa il residuo effettivo
+ * dell'ordine (il valore del pulsante della domanda, che si rilegge uguale) e la merce in più che ne segue (arrivato −
+ * residuo, nella stessa unità); se non si conoscono, nessun numero inventato.
+ */
+function oneQuantityAtATime(pending: Pending, ctx: InterpretContext): string {
+  const frame = pending.frame;
+  if (frame.kind !== 'arrival') return 'Una quantità alla volta: quanto è arrivato?';
+  if (frame.withoutOrder) {
+    const ref = frame.ingredientId ? ctx.catalog.ingredients.find((i) => i.id === frame.ingredientId) : undefined;
+    return `Una quantità alla volta: ${ref ? `quanti ${ref.unit} di ${ref.name} registro senza ordine?` : 'quanto registro senza ordine?'} La merce dell'ordine scrivimela a parte, aggiungendo «sull'ordine».`;
+  }
+  const residual = pending.options?.[0]?.value ?? null;
+  const [amountText, unit] = residual ? residual.split(' ') : [];
+  const left = amountText ? Number(amountText.replace(',', '.')) : NaN;
+  const product = frame.ingredientId ? ctx.catalog.ingredients.find((i) => i.id === frame.ingredientId) : undefined;
+  const received = frame.received && !frame.received.containerLabel && !frame.received.unitHole && unit && Number.isFinite(left)
+    ? convertQty(frame.received.amount, (frame.received.unit ?? product?.unit ?? unit) as UnitOfMeasure, unit as UnitOfMeasure)
+    : null;
+  const extra = received !== null ? Math.round((received - left) * 10000) / 10000 : 0;
+  return [
+    residual ? `Una quantità alla volta: quanto registro su quest'ordine (ad esempio «${residual}»)?` : 'Una quantità alla volta: quanto registro sull\'ordine?',
+    extra > 0 ? `La merce in più scrivimela a parte, ad esempio «${answerQty(extra)} ${unit} senza ordine».` : 'La merce in più scrivimela a parte, aggiungendo «senza ordine».',
+  ].join(' ');
+}
+
+/**
+ * Parole che in una risposta stanno accanto alla quantità senza essere un prodotto: preposizioni articolate e
+ * dimostrativi troncati («4 kg sull'ordine», «su quest'ordine»), il verbo del carico («carica 2 kg») e le parole di
+ * contorno («allora 4 kg», «4 kg giusti», «perfetto, 4 kg»). Il resto delle parole sconosciute resta un prodotto
+ * sconosciuto: meglio richiedere che attribuire la merce al prodotto della domanda.
+ */
+const BESIDE_QUANTITY = new RegExp(String.raw`^(?:sul|sull|sullo|sulla|sui|sugli|sulle|dal|dall|dallo|dalla|dai|dagli|dalle|nel|nell|nello|nella|nei|negli|nelle|` +
+  String.raw`col|coi|tra|fra|quest|quell|caric\w*|ricaric\w*|giust[oaie]|tond[oaie]|perfett[oaie]|allora|tipo|diciamo|facciamo|mettiamo|fai|direi|scrivi|segno|bene|okay)$`, 'u');
+
+/**
+ * La risposta nomina un prodotto che il catalogo non conosce («3 kg di pistacchio», «pistacchio 3 kg»): la stessa
+ * lettura di `analyse`, senza le parole che stanno accanto alla quantità (`BESIDE_QUANTITY`).
+ */
+function namesUnknownProduct(tokens: Token[], ctx: InterpretContext): boolean {
+  return analyse(tokens.filter((x) => !(x.kind === 'word' && BESIDE_QUANTITY.test(x.norm))), ctx).strangers.length > 0;
+}
+
+/**
+ * La domanda dell'arrivo su un ORDINE che un messaggio, senza esserne la risposta, supera: merce senza ordine
+ * («registra il pistacchio senza ordine», «2 kg di farina senza ordine») o un prodotto che il catalogo non conosce
+ * («3 kg di pistacchio»). Il motore la chiude: né una risposta successiva («3 kg», «3 kg di burro») né il suo pulsante
+ * caricano più merce su quell'ordine. Un messaggio su altro («da ordinare: 5 kg di burro») la lascia aperta, e la
+ * domanda senza ordine resta aperta per il prodotto giusto.
+ */
+export function leavesOrderQuestion(pending: Pending, reply: string, ctx: InterpretContext): boolean {
+  if (pending.field !== 'arrival_amount' || pending.frame.kind !== 'arrival' || pending.frame.withoutOrder) return false;
+  const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
+  const tokens = tokenize(reply, buildVocabulary(names));
+  return offOrder(words(tokens)) || namesUnknownProduct(tokens, ctx);
+}
+
 /** Le scritture che registrano merce arrivata: una risposta che ne prepara una resta una risposta sull'arrivo. */
 const ARRIVAL_ACTIONS: ReadonlySet<string> = new Set(['receipts.record', 'receipts.record_without_order']);
 
@@ -1559,6 +1624,10 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
     }
     case 'arrival_amount': {
       if (frame.kind !== 'arrival') return null;
+      // Un prodotto che il catalogo non conosce («3 kg di pistacchio», anche con «senza ordine») non è la risposta e non
+      // diventa il prodotto della domanda: si serve da solo («Non trovo…»). La domanda sull'ordine la chiude il motore
+      // (`leavesOrderQuestion`); quella senza ordine resta aperta per il prodotto giusto.
+      if (namesUnknownProduct(tokens, ctx)) return null;
       // La riga del sito seguita SOTTO la domanda, senza quantità («registra la merce in più in un ricevimento senza
       // ordine»). Decide la lettura a domanda chiusa: se è la domanda dell'arrivo senza ordine, per lo stesso prodotto
       // o per la merce senza nome, e per lo stesso fornitore o nessuno, si tiene il prodotto della domanda, si esce
@@ -1575,6 +1644,14 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
           return rebuild({ ...frame, orderId: null, received: null, withoutOrder: true });
         }
       }
+      // La domanda senza ordine che chiede il prodotto («Quale prodotto è arrivato senza ordine?»): il nome da solo
+      // («burro») la completa, se è uno e senza dubbi; poi la quantità, se manca, con la domanda esplicita.
+      if (!first && !frame.ingredientId && frame.withoutOrder) {
+        const named = findMentions(tokens, ctx.catalog.ingredients);
+        if (named.mentions.length !== 1 || named.ambiguous.length > 0) return null;
+        frame.ingredientId = named.mentions[0].ref.id;
+        return rebuild(frame);
+      }
       if (!first || (first.unit && first.unit.kind !== 'stock')) return null;
       // Non è la quantità chiesta: un ALTRO prodotto («da ordinare: 2 kg di farina» sotto la domanda sul burro) o
       // una richiesta per conto suo (ordine, conteggio, scarto, consultazione). Si serve da sola, la domanda resta.
@@ -1585,6 +1662,9 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
       if (!frame.ingredientId) {
         const named = findMentions(tokens, ctx.catalog.ingredients);
         if (named.mentions.length === 1 && named.ambiguous.length === 0) frame.ingredientId = named.mentions[0].ref.id;
+        // Due prodotti (o un nome che ne vale più d'uno) sotto la domanda senza ordine che chiede il prodotto: non si
+        // sceglie, la frase si serve da sola e la domanda resta.
+        else if (frame.withoutOrder && named.mentions.length + named.ambiguous.length > 0) return null;
       }
       // «2 kg senza ordine»: la merce in più fuori dall'ordine (ricevimento senza ordine, come dal sito), mai
       // sull'ordine aperto della domanda. Si decide qui perché la domanda ha già il prodotto e l'ordine.
@@ -1597,7 +1677,7 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
         if (quantities.length !== 1 || split) {
           return {
             type: 'ask', notes: [], pending: { field: 'arrival_amount', frame: pending.frame, options: pending.options },
-            question: 'Una quantità alla volta: quanto registro su quest\'ordine (ad esempio «8 kg»)? La merce in più scrivimela a parte, ad esempio «2 kg senza ordine».',
+            question: oneQuantityAtATime(pending, ctx),
           };
         }
         frame.received = { amount: first.amount, unit: first.unit?.unit ?? null };
@@ -1605,7 +1685,19 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
         frame.orderId = null;
         return rebuild(frame);
       }
-      if (interpret(reply, ctx).some((o) => o.type === 'read' || o.type === 'forbidden' || (o.type === 'write' && !ARRIVAL_ACTIONS.has(o.draft.actionId)))) return null;
+      // «4 kg su quest'ordine», «4 kg per l'ordine», «sull'ordine 4 kg»: la quantità SULL'ORDINE. Da sole queste parole
+      // sono una domanda sugli ordini (lo stato): qui sono il posto della quantità, e la richiesta per conto suo si
+      // cerca nel resto della frase («ordina…», «da ordinare: …» restano fuori).
+      const onOrder = ON_ORDER.test(text);
+      if (onOrder && frame.withoutOrder) {
+        // Sotto la domanda senza ordine, «sull'ordine» non si carica senza ordine: è l'arrivo sull'ordine, con il suo
+        // riepilogo e la sua conferma. Senza prodotto, o con più quantità, non si indovina: la frase si serve da sola.
+        if (!frame.ingredientId || quantities.length !== 1) return null;
+        delete frame.withoutOrder;
+        frame.orderId = null;
+      }
+      const rest = onOrder ? text.replace(new RegExp(ON_ORDER.source, 'gu'), ' ') : reply;
+      if (interpret(rest, ctx).some((o) => o.type === 'read' || o.type === 'forbidden' || (o.type === 'write' && !ARRIVAL_ACTIONS.has(o.draft.actionId)))) return null;
       frame.received = { amount: first.amount, unit: first.unit?.unit ?? null };
       return rebuild(frame);
     }

@@ -289,7 +289,25 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
       return { type: 'write', frame, notes, draft: { actionId, payload: { supplierId: frame.supplierId, orderId: frame.orderId } } };
     }
     case 'arrival': {
+      // Merce senza ordine e senza prodotto («registra la merce in più in un ricevimento senza ordine» a domanda chiusa,
+      // «3 kg senza ordine»): si chiede quale prodotto è arrivato, con una domanda che resta aperta e ricorda che è fuori
+      // dall'ordine. Prima la scrittura partiva senza prodotto («Dimmi quale prodotto…», nessuna domanda): la risposta
+      // successiva poteva finire sotto un'altra domanda ancora aperta, quella sull'ordine.
+      if (frame.withoutOrder && !frame.ingredientId) {
+        const said = frame.received
+          ? ` (${formatQty(frame.received.amount)}${frame.received.containerLabel ? ` ${frame.received.containerLabel}` : frame.received.unit ? ` ${frame.received.unit}` : ''})`
+          : '';
+        return {
+          type: 'ask', notes, pending: { field: 'arrival_amount', frame },
+          question: `Quale prodotto è arrivato senza ordine${said}? Scrivimi il nome com'è nel catalogo${frame.received ? '' : ' e la quantità'}.`,
+        };
+      }
       if (!frame.received) {
+        // Senza ordine con il prodotto certo: la domanda dice cosa si registra e dove.
+        if (frame.withoutOrder && frame.ingredientId) {
+          const ref = ingredient(frame.ingredientId);
+          return { type: 'ask', notes, question: `Quanti ${ref.unit} di ${ref.name} registro senza ordine?`, pending: { field: 'arrival_amount', frame } };
+        }
         return { type: 'ask', notes, question: 'Quanto è arrivato? Scrivi la quantità ricevuta.', pending: { field: 'arrival_amount', frame } };
       }
       const known = frame.ingredientId ? ingredient(frame.ingredientId) : null;

@@ -30,7 +30,7 @@ import { opusSeconds } from './audio';
 import type { ActionContext, ChannelRole, SourceMedia } from './contract';
 import { loadCatalog } from './catalog';
 import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
-import { amendFrame, answerPending, interpret, type Outcome, type PreviousTopic } from './interpret';
+import { amendFrame, answerPending, interpret, leavesOrderQuestion, type Outcome, type PreviousTopic } from './interpret';
 import { buildVocabulary, findDates, findQuantities, fold, formatDate, romeDay, tokenize } from './language';
 import type { Inbound, OutMessage, Transport } from './meta';
 import { transcribe, type MimoDeps, type MimoResult } from './mimo';
@@ -668,8 +668,11 @@ async function onText(turn: Turn, body: string): Promise<void> {
   if (await amendOpenReceiving(turn, open, body)) return;
 
   // Risposta breve: vale solo per la proposta che aspetta un dato.
-  const waiting = open.find((p) => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
+  let waiting = open.find((p) => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
   if (waiting && await answer(turn, waiting, body)) return;
+  // La domanda dell'arrivo su un ordine superata da merce senza ordine o da un prodotto sconosciuto: si chiude, così
+  // né la risposta successiva («3 kg», «3 kg di burro») né il suo pulsante caricano merce su quell'ordine.
+  if (waiting && await leaveOrderQuestion(turn, waiting, body)) waiting = undefined;
 
   // L'etichetta di un'opzione scritta per intero («Merce arrivata», «Apri ricevimento») è quella scelta.
   const asked = open.find((p) => p.kind === 'choice');
@@ -1191,6 +1194,16 @@ function amendBase(stored: StoredPayload): Frame | null {
   return stored.frame.kind === 'check' && stored.draft
     ? { ...stored.frame, existing: (stored.draft.payload as { existing?: 'add' | 'replace' | null }).existing ?? stored.frame.existing ?? null }
     : stored.frame;
+}
+
+/** true = la domanda dell'arrivo su un ordine non vale più (`leavesOrderQuestion`) ed è stata chiusa. */
+async function leaveOrderQuestion(turn: Turn, proposal: repo.ProposalRow, body: string): Promise<boolean> {
+  const pending = proposal.pending as StoredPending | null;
+  if (proposal.kind !== 'question' || !pending?.frame) return false;
+  const asked: Pending = { field: pending.field, frame: pending.frame, index: pending.index, options: pending.options as Pending['options'] };
+  if (!leavesOrderQuestion(asked, body, { today: turn.today, catalog: turn.catalog })) return false;
+  await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+  return true;
 }
 
 async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Promise<boolean> {
