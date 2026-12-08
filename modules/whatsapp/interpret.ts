@@ -1491,8 +1491,12 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
       // «2 kg senza ordine»: la merce in più fuori dall'ordine (ricevimento senza ordine, come dal sito), mai
       // sull'ordine. Da sola la frase si leggerebbe come una richiesta sugli ordini («ordine»): si decide qui.
       if (/\bsenza (?:l )?ordin[ei]\b/u.test(text)) {
-        if (quantities.length !== 1) {
-          // Due quantità nella stessa risposta: non si indovina quale va dove, si richiede una alla volta.
+        // Due quantità nella stessa risposta, oppure una parte sull'ordine e il resto fuori («4 kg sull'ordine e il
+        // resto senza ordine», «4 kg, il resto senza ordine»): la quantità detta non è la merce in più. Non si
+        // indovina quale va dove, si richiede una alla volta.
+        const split = /\bordin[ei]\b/u.test(text.replace(/\bsenza (?:l )?ordin[ei]\b/gu, ' '))
+          || /\b(?:rest[oi]|restant[ei]|rimanen(?:t[ei]|z[ae]))\b/u.test(text); // «rimanente» arriva corretto in «rimanenze»
+        if (quantities.length !== 1 || split) {
           return {
             type: 'ask', notes: [], pending: { field: 'arrival_amount', frame: pending.frame, options: pending.options },
             question: 'Una quantità alla volta: quanto registro su quest\'ordine (ad esempio «8 kg»)? La merce in più scrivimela a parte, ad esempio «2 kg senza ordine».',

@@ -660,4 +660,21 @@ describe('risposta alla domanda dell\'arrivo (arrival_amount)', () => {
     expect(both).toMatchObject({ type: 'ask', pending: { field: 'arrival_amount', frame: { orderId: 'o-ordine', ingredientId: 'i-farina' } } });
     expect(both?.type === 'ask' && both.question).toMatch(/Una quantità alla volta/);
   });
+
+  it('una parte sull\'ordine e «il resto senza ordine»: la quantità detta non è la merce in più, si richiede una alla volta', () => {
+    for (const reply of [
+      '4 kg sull\'ordine e il resto senza ordine',
+      '4 kg su quest\'ordine, il resto senza ordine',
+      '4 kg per l\'ordine e i restanti senza ordine',
+      '4 kg, il resto senza ordine',
+      '4 kg e il rimanente senza ordine',
+    ]) {
+      const out = answerPending(asked('i-farina'), reply, CTX);
+      expect(out, reply).toMatchObject({ type: 'ask', pending: { field: 'arrival_amount', frame: { orderId: 'o-ordine', ingredientId: 'i-farina' } } });
+      expect(out?.type === 'ask' && out.question, reply).toMatch(/Una quantità alla volta/);
+    }
+    // La merce in più detta da sola resta un ricevimento senza ordine.
+    expect(payloadOf(answerPending(asked('i-farina'), '2 kg in più senza ordine', CTX))).toMatchObject({ actionId: 'receipts.record_without_order', orderId: null, receivedQty: 2 });
+    expect(payloadOf(answerPending(asked('i-farina'), 'carica 2 kg senza l\'ordine', CTX))).toMatchObject({ actionId: 'receipts.record_without_order', orderId: null, receivedQty: 2 });
+  });
 });

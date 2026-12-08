@@ -319,7 +319,11 @@ in più in un ricevimento senza ordine.».
   prodotto («da ordinare: 2 kg di farina» sotto la domanda sul burro) o una richiesta per conto suo (ordine,
   conteggio, scarto, consultazione) si servono da soli e la domanda resta aperta. «2 kg senza ordine» va nel
   ricevimento senza ordine (`receipts.record_without_order`), mai sull'ordine: da sola la frase si leggerebbe come
-  una richiesta sugli ordini. Con due quantità e «senza ordine» si richiede una quantità alla volta.
+  una richiesta sugli ordini. Con due quantità e «senza ordine», oppure con una parte sull'ordine e il resto fuori
+  («8 kg sull'ordine e il resto senza ordine», «8 kg, il resto senza ordine»: «ordine» fuori da «senza ordine»,
+  oppure resto, restanti, rimanente), si richiede una quantità alla volta e la domanda resta sull'ordine: la
+  quantità detta non diventa merce senza ordine. Il suggerimento della domanda («2 kg senza ordine») vale finché
+  la domanda è aperta: a domanda chiusa la frase si legge ancora come una consultazione degli ordini.
 - **Il controllo del server resta su due livelli.** Alla conferma il riesame (`settleProposal`) trova il residuo
   cambiato (un collega ha ricevuto dal sito): «Dopo il mio riepilogo qualcosa è cambiato…» e la domanda con il
   nuovo residuo, niente applicato. Dentro `apply`, prima di scrivere la riga del ricevimento, lo stesso controllo
@@ -328,11 +332,11 @@ in più in un ricevimento senza ordine.».
 - La merce in più non entra sull'ordine: a riga completa «sono arrivati 2 kg di farina» non trova un ordine
   aperto e offre «Carica senza ordine» (`receipts.record_without_order`), come dal sito.
 
-Collaudi: `__integration__/30-arrivo-oltre-residuo-chat.itest.ts` (20 kg, 12 dal sito: 10 kg → residuo ed
-eccedenza, zero proposte e zero effetti; «8 kg» → un movimento; residuo cambiato fra riepilogo e conferma, dal
-motore e dal registro; «2 kg senza ordine»; «Carica senza ordine» a riga completa; due ordini aperti e un messaggio
-su altro), `__tests__/interpret.test.ts` («risposta alla domanda dell'arrivo»: pulsante con decimali, migliaia,
-pz, bustine, fogli, litri). Stessa situazione dal DDT: `29-ricevimento-oltre-residuo`.
+Collaudi: `__integration__/30-arrivo-oltre-residuo-chat.itest.ts` (20 kg, 12 dal sito: 10 kg → residuo ed eccedenza,
+zero proposte e zero effetti; «8 kg» → un movimento; residuo cambiato fra riepilogo e conferma, dal motore e dal
+registro; «2 kg senza ordine»; «8 kg sull'ordine e il resto senza ordine»; «Carica senza ordine» a riga completa; due
+ordini aperti e un messaggio su altro), `__tests__/interpret.test.ts` («risposta alla domanda dell'arrivo»: pulsante
+con decimali, migliaia, pz, bustine, fogli, litri). Stessa situazione dal DDT: `29-ricevimento-oltre-residuo`.
 
 ## Produzione, banco e lotti: un fatto, una volta (ADR 015 · R4)
 

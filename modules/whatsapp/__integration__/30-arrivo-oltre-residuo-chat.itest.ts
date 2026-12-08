@@ -9,7 +9,8 @@
 //    applica la versione vecchia e mostra il nuovo residuo; il controllo dentro `apply` (chiamata diretta del registro,
 //    senza riesame) rifiuta prima di scrivere la riga; in entrambi i casi non entra nulla;
 //  · la merce in più: «2 kg senza ordine» sotto la domanda va in un ricevimento senza ordine (l'ordine non cambia);
-//    a riga completa «sono arrivati 2 kg» offre «Carica senza ordine»;
+//    a riga completa «sono arrivati 2 kg» offre «Carica senza ordine»; «8 kg sull'ordine e il resto senza ordine»
+//    non diventa 8 kg senza ordine: si richiede una quantità alla volta e la domanda resta sull'ordine;
 //  · due ordini aperti: l'ordine scelto resta quello anche dopo la domanda; un messaggio su altro (un ordine di burro)
 //    non è la risposta e si serve da solo.
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -224,6 +225,28 @@ describe('chat · arrivo su un ordine oltre il residuo effettivo', () => {
     expect(buttonsOf(rest).buttons[0].title).toBe('Registra 8 kg');
     await w.chat.tap(verbId(rest, 'confirm'));
     expect(await facts(orderId, orderLineId)).toMatchObject({ movements: before.movements + 2, orderReceived: 20, orderStatus: 'received', stock: (before.stock ?? 0) + 10 });
+  });
+
+  it('«8 kg sull\'ordine e il resto senza ordine»: una quantità alla volta, nulla cambia; poi «8 kg» sull\'ordine', async () => {
+    const { orderId, orderLineId } = await sentOrder(20);
+    expect(await receivedFromSite(orderId, 12)).toBe('partial');
+    const over = await w.chat.say('sono arrivati 10 kg di farina');
+    expect(hasConfirm(over)).toBe(false);
+    const before = await facts(orderId, orderLineId);
+    const writesBefore = await openWrites();
+
+    const split = await w.chat.say('8 kg sull\'ordine e il resto senza ordine');
+    show('Chat · risposta «8 kg sull\'ordine e il resto senza ordine»', body(split));
+    expect(body(split)).toMatch(/Una quantità alla volta: quanto registro su quest'ordine/);
+    expect(hasConfirm(split)).toBe(false);
+    expect(await openWrites()).toBe(writesBefore);
+    expect(await facts(orderId, orderLineId)).toEqual(before);
+
+    // La domanda resta sull'ordine: «8 kg» → il riepilogo di sempre, un movimento, riga completa.
+    const right = await w.chat.say('8 kg');
+    expect(buttonsOf(right).buttons[0].title).toBe('Registra 8 kg');
+    await w.chat.tap(verbId(right, 'confirm'));
+    expect(await facts(orderId, orderLineId)).toMatchObject({ movements: before.movements + 1, orderReceived: 20, orderStatus: 'received', stock: (before.stock ?? 0) + 8 });
   });
 
   it('due ordini aperti: l\'ordine scelto resta quello dopo la domanda; un messaggio su altro non è la risposta', async () => {
