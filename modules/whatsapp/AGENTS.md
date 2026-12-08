@@ -318,12 +318,11 @@ in più in un ricevimento senza ordine.».
 - **Solo la quantità chiesta risponde** (vale per ogni domanda dell'arrivo, anche «Quanto è arrivato?»): un altro
   prodotto («da ordinare: 2 kg di farina» sotto la domanda sul burro) o una richiesta per conto suo (ordine,
   conteggio, scarto, consultazione) si servono da soli e la domanda resta aperta. «2 kg senza ordine» va nel
-  ricevimento senza ordine (`receipts.record_without_order`), mai sull'ordine: da sola la frase si leggerebbe come
-  una richiesta sugli ordini. Con due quantità e «senza ordine», oppure con una parte sull'ordine e il resto fuori
-  («8 kg sull'ordine e il resto senza ordine», «8 kg, il resto senza ordine»: «ordine» fuori da «senza ordine»,
-  oppure resto, restanti, rimanente), si richiede una quantità alla volta e la domanda resta sull'ordine: la
-  quantità detta non diventa merce senza ordine. Il suggerimento della domanda («2 kg senza ordine») vale finché
-  la domanda è aperta: a domanda chiusa la frase si legge ancora come una consultazione degli ordini.
+  ricevimento senza ordine (`receipts.record_without_order`), mai sull'ordine della domanda, come la stessa frase a
+  domanda chiusa (sezione sotto). Con due quantità e «senza ordine», oppure con una parte sull'ordine e il resto
+  fuori («8 kg sull'ordine e il resto senza ordine», «8 kg, il resto senza ordine»: «ordine» fuori da «senza
+  ordine», oppure resto, restanti, rimanente), si richiede una quantità alla volta e la domanda resta sull'ordine:
+  la quantità detta non diventa merce senza ordine.
 - **Il controllo del server resta su due livelli.** Alla conferma il riesame (`settleProposal`) trova il residuo
   cambiato (un collega ha ricevuto dal sito): «Dopo il mio riepilogo qualcosa è cambiato…» e la domanda con il
   nuovo residuo, niente applicato. Dentro `apply`, prima di scrivere la riga del ricevimento, lo stesso controllo
@@ -337,6 +336,58 @@ zero proposte e zero effetti; «8 kg» → un movimento; residuo cambiato fra ri
 registro; «2 kg senza ordine»; «8 kg sull'ordine e il resto senza ordine»; «Carica senza ordine» a riga completa; due
 ordini aperti e un messaggio su altro), `__tests__/interpret.test.ts` («risposta alla domanda dell'arrivo»: pulsante
 con decimali, migliaia, pz, bustine, fogli, litri). Stessa situazione dal DDT: `29-ricevimento-oltre-residuo`.
+
+## Merce arrivata «senza ordine», a domanda chiusa (7 dicembre 2026, notte)
+
+«registra 2 kg di farina senza ordine», «sono arrivati 2 kg di farina senza ordine», «2 kg di farina senza ordine»,
+«burro senza ordine» → `receipts.record_without_order`, con il riepilogo e il pulsante di sempre («Arrivo senza ordine ·
+Farina 00», «Carica 2 kg»). Prima la regola degli ordini prendeva «ordine» (bozza d'ordine), quella degli arrivi
+ignorava «senza ordine» (carico sull'ordine aperto) e «burro senza ordine» diventava la domanda sulla caratteristica del
+prodotto. Regole (`WITHOUT_ORDER` e `offOrder` in `interpret.ts`, `NOT_A_FLAVOUR` in `resolve.ts`):
+
+- **Vale da sola.** «senza ordine» («senza l'ordine», «senza ordini») e nessun'altra parola sugli ordini: il quadro
+  dell'arrivo prende `withoutOrder` e `orderId: null`. Con il verbo dell'arrivo decide la regola degli arrivi; senza
+  («registra», «carica», nessun verbo) una regola subito prima degli ordini d'acquisto, dopo scarti, vendite,
+  prenotazioni e documenti, che restano loro («butto 2 kg di farina senza ordine» è uno scarto). Serve un ingrediente,
+  una quantità o una parola d'entrata («registra», «carica», «merce»): «senza ordine» da solo, o con una ricetta, resta
+  lo stato degli ordini.
+- **Le altre letture di «ordine» non cambiano**: «ordina…», «da ordinare: …», «prepara / invia / annulla l'ordine…»,
+  «com'è l'ordine di Molino?» e le domande («è arrivata la farina senza ordine?») restano agli ordini. Un ordine
+  chiesto o mosso resta agli ordini anche con «senza ordine» nella frase.
+- **Non si indovina**, come nella risposta alla domanda dell'arrivo: «sull'ordine» e «senza ordine» nello stesso arrivo,
+  oppure più prodotti con un solo «senza ordine» («2 kg di farina e 3 kg di burro senza ordine»: tutti e due, o solo il
+  burro?) → «Una cosa alla volta: …», nessuna proposta. Scritti a parte («2 kg di farina senza ordine. 3 kg di burro
+  senza ordine») ognuno ha il suo ricevimento senza ordine.
+- **Senza quantità** («il burro è arrivato senza ordine») la domanda di sempre, «Quanto è arrivato?»: il quadro conserva
+  `withoutOrder` e la risposta va nel ricevimento senza ordine. Senza prodotto («2 kg senza ordine», nessuna domanda
+  aperta) risponde l'azione: «Dimmi quale prodotto del tuo catalogo è arrivato.». Un nome che vale più ingredienti si
+  sceglie (`doubt`), sempre senza ordine. «è arrivato tutto senza ordine» non è il residuo di un ordine: si chiede quanto.
+- **«burro senza ordine» non è un burro diverso**: «ordine» e «ordini» stanno in `NOT_A_FLAVOUR` come «kg» e «banco».
+  «burro senza glutine» resta la domanda sulla caratteristica.
+- **La riga del sito ricopiata in chat** («Correggi la quantità, oppure registra la merce in più in un ricevimento senza
+  ordine.», nell'arrivo oltre il residuo; l'utente ha scelto di tenerla) è un arrivo senza ordine, mai una bozza
+  d'ordine. Senza quantità e senza prodotto basta una parola d'entrata (`ENTRY_WORDS`: «registra», «carica», «merce»):
+  «Quanto è arrivato?». Con prodotto e quantità («registra 2 kg di farina in un ricevimento senza ordine») il
+  riepilogo subito. **Sotto la domanda ancora aperta** la stessa riga, senza quantità, tiene il prodotto della domanda,
+  esce dall'ordine e richiede la quantità (`answerPending`, `arrival_amount`): «3 kg» → «Arrivo senza ordine · Burro».
+  Decide la lettura a domanda chiusa (la domanda dell'arrivo senza ordine, stesso fornitore o nessuno) e serve lo
+  stesso prodotto o la merce senza nome (`GOODS_WITHOUT_NAME`: «la merce», «il resto», «in più», «registrala»): un altro
+  prodotto, un nome ambiguo o sconosciuto, una ricetta, un altro fornitore si servono da soli, il prodotto della
+  domanda non si indovina. La domanda sull'ordine è superata (il suo pulsante non vale più): la parte dell'ordine si
+  scrive a parte («sono arrivati 4 kg di burro»). Senza questo, la domanda sull'ordine restava aperta dietro quella
+  nuova e, dopo «Dimmi quale prodotto…», prendeva «3 kg di burro» come carico sull'ordine.
+- **Un arrivo ancora senza prodotto prende il prodotto della risposta** («è arrivata la merce» o la riga del sito →
+  «2 kg di farina»), se è uno solo e senza dubbi, con o senza ordine. Prima si perdeva: a domanda chiusa «2 kg di
+  farina» finiva in «Dimmi quale prodotto…», e un arrivo sull'ordine poteva cadere sull'unica riga aperta di un altro
+  prodotto. «2 kg» da solo resta senza prodotto (lo chiede l'azione).
+
+Collaudi: `__tests__/interpret.test.ts` («merce arrivata senza ordine, a domanda chiusa», compresi gli esempi della
+risposta «Una cosa alla volta» e la riga del sito ricopiati; la riga sotto la domanda nel blocco della risposta
+all'arrivo), `__integration__/31-arrivo-senza-ordine-chat.itest.ts` (ordini inviati di farina e burro: le due frasi del
+caso, doppio tap, un movimento e un ricevimento senza ordine, ordine fermo; burro con e senza quantità; le altre letture
+di «ordine», «2 kg senza ordine» senza prodotto e il caso misto, senza proposte; burro oltre il residuo con la riga del
+sito seguita sotto la domanda e a domanda chiusa: due ricevimenti senza ordine, l'ordine riceve solo i suoi 4 kg,
+nessuna bozza d'ordine).
 
 ## Produzione, banco e lotti: un fatto, una volta (ADR 015 · R4)
 
@@ -822,8 +873,13 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
   una parte vietata e una lecita, senza punteggiatura né «e dimmi…», è rifiutata per intero.
 - **Nessun prodotto saltato in silenzio** (`interpret.ts`, `strangers`): un prodotto nominato e assente dal catalogo viene
   dichiarato accanto alla proposta; un nome a catalogo usato solo come caratteristica («cioccolato AL latte») non
-  sostituisce il prodotto detto. Più prodotti con «sono arrivati» = un arrivo per ciascuno. Chi aggiunge un ramo
+  sostituisce il prodotto detto. Più prodotti con «sono arrivati» = un arrivo per ciascuno (con un solo «senza ordine»
+  si chiede una cosa alla volta). Chi aggiunge un ramo
   all'interprete deve usare `clause.quantities` (già ripulite delle quantità dei prodotti estranei), non ricalcolarle.
+- **Sotto la domanda dell'arrivo, una quantità sola con «senza ordine» va tutta senza ordine** (`answerPending`,
+  `arrival_amount`, com'era prima del 7 dicembre 2026): «4 kg e il resto senza ordine», «4 kg sull'ordine e il resto
+  senza ordine» propongono un ricevimento senza ordine di 4 kg, anche se i 4 kg erano per l'ordine. Il riepilogo lo
+  mostra prima della conferma. Due quantità («8 kg sull'ordine e 2 senza ordine») ricevono «Una quantità alla volta».
 - **Foto segnalata come tagliata** (`engine.ts`, domanda `cut`): vale solo quando il taglio cade sulla tabella o
   non si riesce a collocarlo (vedi «Lettura di un documento»). Non si rifiuta e non si procede da soli: sceglie il
   titolare fra «Usa ciò che leggo» e «Rimando la foto»; la scrittura che ne nasce passa comunque dal riepilogo.

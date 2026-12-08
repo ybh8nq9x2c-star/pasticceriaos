@@ -677,4 +677,232 @@ describe('risposta alla domanda dell\'arrivo (arrival_amount)', () => {
     expect(payloadOf(answerPending(asked('i-farina'), '2 kg in più senza ordine', CTX))).toMatchObject({ actionId: 'receipts.record_without_order', orderId: null, receivedQty: 2 });
     expect(payloadOf(answerPending(asked('i-farina'), 'carica 2 kg senza l\'ordine', CTX))).toMatchObject({ actionId: 'receipts.record_without_order', orderId: null, receivedQty: 2 });
   });
+
+  it('la riga del sito seguita sotto la domanda, senza quantità: lo stesso prodotto, fuori dall\'ordine', () => {
+    for (const said of [
+      'registra la merce in più in un ricevimento senza ordine', 'registrala in un ricevimento senza ordine', 'caricalo senza ordine',
+      'registra il resto senza ordine', 'registra quello in più senza ordine',
+    ]) {
+      const o = answerPending(asked('i-burro'), said, CTX);
+      expect(o, said).toMatchObject({
+        type: 'ask', question: 'Quanto è arrivato? Scrivi la quantità ricevuta.',
+        pending: { field: 'arrival_amount', frame: { ingredientId: 'i-burro', orderId: null, received: null, withoutOrder: true } },
+      });
+      if (o?.type !== 'ask') return;
+      expect(payloadOf(answerPending(o.pending, '3 kg', CTX)), said).toMatchObject({
+        actionId: 'receipts.record_without_order', orderId: null, ingredientProductId: 'i-burro', receivedQty: 3, unit: 'kg',
+      });
+    }
+    // Lo stesso prodotto o lo stesso fornitore della domanda, detti, non cambiano nulla.
+    for (const said of ['registra il burro senza ordine', 'registra la merce di Bianchi senza ordine']) {
+      expect(answerPending(asked('i-burro'), said, CTX), said).toMatchObject({
+        type: 'ask', pending: { field: 'arrival_amount', frame: { ingredientId: 'i-burro', supplierId: 's-bianchi', orderId: null, withoutOrder: true } },
+      });
+    }
+    // Decide la lettura a domanda chiusa: un altro prodotto, un nome sconosciuto (qui non c'è cioccolato a catalogo),
+    // una ricetta, un altro fornitore, una domanda, «senza ordine» da solo non sono questa risposta (il messaggio si
+    // serve da solo). Mai il burro indovinato.
+    for (const said of [
+      'registra la farina senza ordine', 'registra il cioccolato senza ordine', 'registra le brioche senza ordine',
+      'registra la merce di Molino senza ordine', 'registra la merce in più in un ricevimento senza ordine?', 'senza ordine',
+    ]) {
+      expect(answerPending(asked('i-burro'), said, CTX), said).toBeNull();
+    }
+    // «cioccolato» ambiguo (due cioccolati a catalogo): si sceglie a parte, il burro non si indovina.
+    const chocolates = {
+      ...CTX,
+      catalog: {
+        ...CTX.catalog,
+        ingredients: [
+          ...CTX.catalog.ingredients,
+          { id: 'i-ciocc-f', name: 'Cioccolato fondente', unit: 'kg' as const, supplierId: null, unitPrice: 9 },
+          { id: 'i-ciocc-b', name: 'Cioccolato bianco', unit: 'kg' as const, supplierId: null, unitPrice: 10 },
+        ],
+      },
+    };
+    expect(answerPending(asked('i-burro'), 'registra il cioccolato senza ordine', chocolates)).toBeNull();
+  });
+});
+
+// «senza ordine» a domanda chiusa: è una frase d'arrivo, quindi un ricevimento senza ordine (`receipts.record_without_order`,
+// con il riepilogo e il pulsante di sempre). Mai una bozza d'ordine, mai un carico sull'ordine aperto, mai «burro senza
+// ordine» come caratteristica del prodotto. Le altre letture di «ordine» restano quelle.
+describe('merce arrivata senza ordine, a domanda chiusa', () => {
+  const loose = (ingredientProductId: string | null, receivedQty: number, unit: string | null, more: Record<string, unknown> = {}) => ({
+    actionId: 'receipts.record_without_order',
+    payload: { orderId: null, supplierId: null, ingredientProductId, receivedQty, unit, saidExpected: null, lotNumber: null, expiryDate: null, restNote: null, ...more },
+  });
+
+  it('«registra 2 kg di farina senza ordine» e «sono arrivati 2 kg di farina senza ordine»: ricevimento senza ordine', () => {
+    for (const said of ['registra 2 kg di farina senza ordine', 'sono arrivati 2 kg di farina senza ordine']) {
+      const out = run(said);
+      expect(kinds(out), said).toEqual(['write']);
+      expect(writes(out)[0].draft, said).toEqual(loose('i-farina', 2, 'kg'));
+    }
+  });
+
+  it('le altre forme della stessa frase', () => {
+    for (const said of [
+      'carica 2 kg di farina senza ordine', '2 kg di farina senza ordine', 'ricevuti 2 kg di farina senza ordine',
+      'registra senza ordine 2 kg di farina', 'sono arrivati 2 kg di farina senza l\'ordine', 'sono arrivati 2 kg di farina, senza ordine',
+      'Farina 2 kg senza ordini',
+    ]) {
+      const out = run(said);
+      expect(kinds(out), said).toEqual(['write']);
+      expect(writes(out)[0].draft, said).toEqual(loose('i-farina', 2, 'kg'));
+    }
+  });
+
+  it('prodotto dal nome di una parola: «senza ordine» non è una sua caratteristica', () => {
+    expect(writes(run('sono arrivati 3 kg di burro senza ordine'))[0]?.draft).toEqual(loose('i-burro', 3, 'kg'));
+    expect(writes(run('registra 30 uova senza ordine'))[0]?.draft).toEqual(loose('i-uova', 30, 'pz'));
+    // Una caratteristica vera resta una domanda: «burro senza glutine» non diventa «Burro».
+    expect(run('ordina 3 kg di burro senza glutine')[0]).toMatchObject({ type: 'unknown', explained: true });
+    expect(run('ordina 3 kg di burro senza glutine')[0]).toMatchObject({ said: expect.stringMatching(/«burro senza glutine»/) });
+  });
+
+  it('senza quantità si chiede quanto è arrivato, e la risposta resta senza ordine', () => {
+    for (const said of ['il burro è arrivato senza ordine', 'burro senza ordine']) {
+      const [o] = run(said);
+      expect(o, said).toMatchObject({ type: 'ask', pending: { field: 'arrival_amount', frame: { kind: 'arrival', ingredientId: 'i-burro', orderId: null, withoutOrder: true } } });
+      if (o.type !== 'ask') return;
+      const answered = answerPending(o.pending, '3 kg', CTX);
+      expect(answered?.type === 'write' && answered.draft, said).toEqual(loose('i-burro', 3, 'kg'));
+    }
+  });
+
+  it('fornitore e lotto detti restano nel carico', () => {
+    expect(writes(run('registra 2 kg di farina senza ordine da Molino Verdi'))[0]?.draft).toEqual(loose('i-farina', 2, 'kg', { supplierId: 's-molino' }));
+    expect(writes(run('sono arrivati 2 kg di farina senza ordine lotto L-12'))[0]?.draft).toEqual(loose('i-farina', 2, 'kg', { lotNumber: 'L-12' }));
+  });
+
+  it('più prodotti e un solo «senza ordine»: tutti, o solo l\'ultimo? Non si indovina, una cosa alla volta', () => {
+    for (const said of ['sono arrivati 2 kg di farina e 3 kg di burro senza ordine', '2 kg di farina e 3 kg di burro senza ordine']) {
+      const out = run(said);
+      expect(kinds(out), said).toEqual(['unknown']);
+      expect(out[0], said).toMatchObject({ explained: true, said: expect.stringMatching(/^Una cosa alla volta/) });
+    }
+    // Scritti a parte, ciascuno va nel suo ricevimento senza ordine.
+    const apart = run('2 kg di farina senza ordine. 3 kg di burro senza ordine');
+    expect(writes(apart).map((o) => o.draft)).toEqual([loose('i-farina', 2, 'kg'), loose('i-burro', 3, 'kg')]);
+  });
+
+  it('nome ambiguo: si sceglie fra gli ingredienti esistenti, e la scelta resta senza ordine', () => {
+    const two = {
+      ...CTX,
+      catalog: {
+        ...CTX.catalog,
+        ingredients: [
+          ...CTX.catalog.ingredients,
+          { id: 'i-ciocc-f', name: 'Cioccolato fondente', unit: 'kg' as const, supplierId: null, unitPrice: 9 },
+          { id: 'i-ciocc-b', name: 'Cioccolato bianco', unit: 'kg' as const, supplierId: null, unitPrice: 10 },
+        ],
+      },
+    };
+    const [o] = interpret('registra 2 kg di cioccolato senza ordine', two);
+    expect(o.type).toBe('choice');
+    if (o.type !== 'choice') return;
+    expect(o.options.map((x) => x.label)).toEqual(['Cioccolato fondente', 'Cioccolato bianco']);
+    expect(o.options.map((x) => x.frame)).toEqual([
+      expect.objectContaining({ kind: 'arrival', ingredientId: 'i-ciocc-f', orderId: null, withoutOrder: true, received: { amount: 2, unit: 'kg' } }),
+      expect.objectContaining({ kind: 'arrival', ingredientId: 'i-ciocc-b', orderId: null, withoutOrder: true, received: { amount: 2, unit: 'kg' } }),
+    ]);
+  });
+
+  it('senza prodotto: è comunque un arrivo senza ordine (il prodotto lo chiede l\'azione), mai l\'ordine intero', () => {
+    expect(writes(run('2 kg senza ordine'))[0]?.draft).toEqual(loose(null, 2, 'kg'));
+    // «tutto» parla di un ordine: senza ordine non si registra il residuo di un ordine.
+    const [all] = run('è arrivato tutto senza ordine');
+    expect(all).toMatchObject({ type: 'ask', pending: { field: 'arrival_amount', frame: { kind: 'arrival', orderId: null, withoutOrder: true } } });
+  });
+
+  it('«sull\'ordine» e «senza ordine» nello stesso arrivo: non si indovina quale va dove, una cosa alla volta', () => {
+    for (const said of [
+      'sono arrivati 8 kg di farina sull\'ordine e 2 kg senza ordine', 'sono arrivati 8 kg sull\'ordine e 2 senza ordine',
+      'registra 2 kg di farina senza ordine e 3 kg di burro sull\'ordine',
+    ]) {
+      const out = run(said);
+      expect(kinds(out), said).toEqual(['unknown']);
+      expect(out[0], said).toMatchObject({ explained: true, said: expect.stringMatching(/^Una cosa alla volta/) });
+    }
+  });
+
+  it('la riga del sito ricopiata a domanda chiusa: «registra la merce in più in un ricevimento senza ordine»', () => {
+    // Con prodotto e quantità: il ricevimento senza ordine.
+    for (const said of [
+      'registra 2 kg di farina in un ricevimento senza ordine', 'registra la merce in più in un ricevimento senza ordine: 2 kg di farina',
+      'carica 2 kg di farina in un ricevimento senza ordine', 'ricevimento senza ordine: 2 kg di farina',
+    ]) {
+      expect(writes(run(said))[0]?.draft, said).toEqual(loose('i-farina', 2, 'kg'));
+    }
+    // Da sola: la domanda di sempre; la risposta con il prodotto va nel ricevimento senza ordine.
+    for (const said of ['registra la merce in più in un ricevimento senza ordine', 'registrala in un ricevimento senza ordine', 'carica la merce senza ordine']) {
+      const [o] = run(said);
+      expect(o, said).toMatchObject({ type: 'ask', pending: { field: 'arrival_amount', frame: { kind: 'arrival', ingredientId: null, orderId: null, withoutOrder: true } } });
+      if (o.type !== 'ask') return;
+      const answered = answerPending(o.pending, '2 kg di farina', CTX);
+      expect(answered?.type === 'write' && answered.draft, said).toEqual(loose('i-farina', 2, 'kg'));
+      // Solo la quantità: il prodotto lo chiede l'azione («Dimmi quale prodotto…»), mai un ordine.
+      const bare = answerPending(o.pending, '2 kg', CTX);
+      expect(bare?.type === 'write' && bare.draft, said).toEqual(loose(null, 2, 'kg'));
+      // Una richiesta per conto suo non è la risposta.
+      expect(answerPending(o.pending, 'da ordinare: 2 kg di farina', CTX), said).toBeNull();
+    }
+    // «senza ordine» da solo, o in una domanda, resta lo stato degli ordini.
+    for (const said of ['senza ordine', 'registra la merce in più in un ricevimento senza ordine?']) {
+      expect(run(said), said).toEqual([{ type: 'read', draft: { actionId: 'orders.status', payload: { supplierId: null } } }]);
+    }
+  });
+
+  it('un arrivo ancora senza prodotto prende il prodotto detto nella risposta (uno solo)', () => {
+    const [o] = run('è arrivata la merce');
+    expect(o).toMatchObject({ type: 'ask', pending: { field: 'arrival_amount', frame: { kind: 'arrival', ingredientId: null } } });
+    if (o.type !== 'ask') return;
+    expect(answerPending(o.pending, '2 kg di farina', CTX)).toMatchObject({
+      type: 'write', draft: { actionId: 'receipts.record', payload: { ingredientProductId: 'i-farina', receivedQty: 2, unit: 'kg' } },
+    });
+    const [boxes] = run('sono arrivati 3 cartoni');
+    if (boxes.type !== 'ask') throw new Error(`attesa la domanda sui cartoni: ${boxes.type}`);
+    expect(answerPending(boxes.pending, '20 kg di farina', CTX)).toMatchObject({
+      type: 'write', draft: { actionId: 'receipts.record', payload: { ingredientProductId: 'i-farina', receivedQty: 20, unit: 'kg' } },
+    });
+  });
+
+  it('gli esempi della risposta «Una cosa alla volta», ricopiati, fanno ciò che promettono', () => {
+    for (const said of ['sono arrivati 8 kg di farina sull\'ordine e 2 kg senza ordine', 'sono arrivati 5 uova sull\'ordine e 2 senza ordine']) {
+      const [o] = run(said);
+      if (o.type !== 'unknown') throw new Error(`atteso «Una cosa alla volta»: ${o.type}`);
+      const examples = [...o.said.matchAll(/«([^»]+)»/gu)].map((m) => m[1]);
+      expect(examples, said).toHaveLength(2);
+      const [onOrder, loose] = examples;
+      expect(writes(run(onOrder))[0]?.draft.actionId, onOrder).toBe('receipts.record');
+      expect(writes(run(loose))[0]?.draft.actionId, loose).toBe('receipts.record_without_order');
+    }
+    expect(writes(run('2 kg di farina 00 senza ordine'))[0]?.draft).toEqual(loose('i-farina', 2, 'kg'));
+    expect(writes(run('sono arrivati 8 kg di farina 00'))[0]?.draft).toMatchObject({ actionId: 'receipts.record', payload: { ingredientProductId: 'i-farina', receivedQty: 8 } });
+  });
+
+  it('le altre letture di «ordine» non cambiano', () => {
+    const actionOf = (said: string) => {
+      const [o] = run(said);
+      return o.type === 'write' || o.type === 'read' ? o.draft.actionId : o.type;
+    };
+    expect(actionOf('ordina 2 kg di farina')).toBe('orders.draft_create');
+    expect(actionOf('da ordinare: 2 kg di farina')).toBe('orders.draft_create');
+    expect(actionOf('Prepara l\'ordine per Bianchi, 10 kg di burro')).toBe('orders.draft_create');
+    // Un ordine chiesto o mosso resta agli ordini anche con «senza ordine» nella frase.
+    expect(actionOf('ordina 2 kg di farina senza ordine')).toBe('orders.draft_create');
+    expect(actionOf('Prepara l\'ordine per Bianchi, 10 kg di burro senza ordine')).toBe('orders.draft_create');
+    expect(actionOf('invia l\'ordine a Bianchi')).toBe('orders.send');
+    expect(actionOf('annulla l\'ordine di Molino')).toBe('orders.cancel');
+    expect(run('com\'è l\'ordine di Molino?')[0]).toEqual({ type: 'read', draft: { actionId: 'orders.status', payload: { supplierId: 's-molino' } } });
+    expect(actionOf('a che punto sono gli ordini?')).toBe('orders.status');
+    expect(actionOf('cosa devo ordinare?')).toBe('inventory.low_stock');
+    // Una domanda con «senza ordine» resta una domanda, non una registrazione.
+    expect(run('è arrivata la farina senza ordine?')).toEqual([{ type: 'read', draft: { actionId: 'orders.status', payload: { supplierId: null } } }]);
+    // L'arrivo senza «senza ordine» resta sull'ordine; il prodotto con la sola quantità resta la scelta conteggio/arrivo.
+    expect(actionOf('Sono arrivati 8 kg di mandorle')).toBe('receipts.record');
+    expect(actionOf('sono arrivati 2 kg di farina')).toBe('receipts.record');
+    expect(actionOf('registra 2 kg di farina')).toBe('choice');
+  });
 });

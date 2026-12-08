@@ -957,6 +957,37 @@ function interpretClause(clause: Clause, ctx: InterpretContext): Outcome[] {
   return [...main.filter((o) => o.type !== 'unknown' || o.explained), lost];
 }
 
+/**
+ * «senza ordine», «senza l'ordine», «senza ordini»: merce arrivata fuori da qualsiasi ordine (il ricevimento senza
+ * ordine del sito, `receipts.record_without_order`). Vale sia a domanda chiusa sia come risposta alla domanda dell'arrivo.
+ */
+const WITHOUT_ORDER = /\bsenza (?:l )?ordin[ei]\b/u;
+
+/**
+ * La frase dice «senza ordine» e nessun'altra parola sugli ordini. «ordina 2 kg di farina senza ordine» o
+ * «sull'ordine … e … senza ordine» non sono un arrivo senza ordine: restano a chi le legge oggi, o si chiede.
+ */
+function offOrder(t: string): boolean {
+  return WITHOUT_ORDER.test(t) && otherOrderWords(t).length === 0;
+}
+
+/**
+ * Le parole di un'entrata di merce senza il verbo dell'arrivo: «registra…», «carica…», «la merce…». Con «senza
+ * ordine» e senza quantità («registra la merce in più in un ricevimento senza ordine», la riga del sito) sono un arrivo.
+ */
+const ENTRY_WORDS = /\b(?:registr\w*|caric\w*|merce)\b/u;
+
+/**
+ * La merce detta senza nome: «la merce», «il resto», «quello in più», «l'eccedenza», «registrala», «caricalo». Sotto la
+ * domanda dell'arrivo è il prodotto della domanda; un nome che il catalogo non conosce («il cioccolato») non lo è.
+ */
+const GOODS_WITHOUT_NAME = /\b(?:merce|resto|eccedenza)\b|\bin pi(?:u\b|ù)|\b(?:registr|caric)\w*(?:l[aoie]|ne)\b/u;
+
+/** Le parole sugli ordini fuori da «senza ordine». */
+function otherOrderWords(t: string): string[] {
+  return t.replace(new RegExp(WITHOUT_ORDER.source, 'gu'), ' ').match(/\b(?:ordin|riordin)\w*\b/gu) ?? [];
+}
+
 function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   const t = clause.text;
 
@@ -1069,16 +1100,21 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     return build({ kind: 'count', item: ingredientItems[0] });
   }
 
-  // Arrivi: «ne aspettavo 10, ne sono arrivati 8, gli altri venerdì»
-  if (/\b(?:arrivat[oaie]|consegnat[oaie]|ricevut[oaie]|scaricat[oaie])\b/u.test(t)) {
-    if (/\btutt[oaie]\b/u.test(t) && clause.quantities.length === 0) {
-      return build({ kind: 'order_ref', op: 'receive_all', supplierId: supplier?.id ?? null, orderId: null });
-    }
-    if (clause.question && clause.quantities.length === 0) return read('orders.status', { supplierId: supplier?.id ?? null });
+  // Arrivi: «ne aspettavo 10, ne sono arrivati 8, gli altri venerdì». Con «senza ordine» (e nessun'altra parola
+  // sugli ordini) la merce è fuori da qualsiasi ordine: ricevimento senza ordine, mai un carico sull'ordine aperto.
+  const off = offOrder(t);
+  // Non si indovina quale merce va sull'ordine e quale no (come nella risposta alla domanda dell'arrivo): una cosa alla volta.
+  const oneAtATime = (): Outcome => {
+    const named = clause.ingredients[0]?.ref;
+    const unit = named?.unit ?? 'kg';
+    const of = named ? ` di ${named.name.toLowerCase()}` : '';
+    return explain(`Una cosa alla volta: scrivimi a parte quello che è arrivato sull'ordine (ad esempio «sono arrivati 8 ${unit}${of}») e ogni prodotto arrivato senza ordine (ad esempio «2 ${unit}${of} senza ordine»).`);
+  };
+  const arrivals = (): Outcome | Outcome[] => {
     const lot = clause.tokens.findIndex((x) => /^lott[oi]$/u.test(x.norm));
     const lotToken = lot >= 0 ? clause.tokens.slice(lot + 1).find((x) => x.kind === 'code' || x.kind === 'num') : undefined;
     const rest = /\b(?:gli altri|il resto|i restanti|le altre|la differenza)\b/u.test(t) ? (future ? `il resto ${future.label}` : 'il resto più avanti') : null;
-    const arrival = (ingredientId: string | null, receivedQ: Quantity | null, expected: number | null, lotNumber: string | null): Outcome => build({
+    const arrivalFrame = (ingredientId: string | null, receivedQ: Quantity | null, expected: number | null, lotNumber: string | null): Frame => ({
       kind: 'arrival', ingredientId,
       supplierId: supplier?.id ?? null, orderId: null,
       received: receivedQ ? {
@@ -1087,11 +1123,16 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
         ...(receivedQ.unitHole ? { unitHole: true } : {}),
       } : null,
       expected, lotNumber, expiryDate: null, restNote: rest,
+      ...(off ? { withoutOrder: true } : {}),
     });
+    const arrival = (ingredientId: string | null, receivedQ: Quantity | null, expected: number | null, lotNumber: string | null): Outcome =>
+      build(arrivalFrame(ingredientId, receivedQ, expected, lotNumber));
 
     // Più prodotti nello stesso messaggio: un arrivo per ciascuno, ognuno con la SUA quantità.
     // Nessuno viene saltato: chi non ha una quantità accanto viene nominato e richiesto.
     if (clause.ingredients.length > 1) {
+      // «2 kg di farina e 3 kg di burro senza ordine»: tutti e due, o solo il burro? Non si indovina.
+      if (off) return oneAtATime();
       const counted = ing.pairs.filter((p) => p.quantity);
       const open = ing.pairs.filter((p) => !p.quantity).map((p) => p.mention.ref);
       // Il lotto vale per il prodotto nominato per ultimo prima di «lotto».
@@ -1112,7 +1153,22 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     // La quantità scritta accanto al prodotto è la sua; altrimenti la prima che non è «quella attesa».
     const own = ing.pairs[0]?.quantity ?? null;
     const receivedQ = (own && own !== expectedQ ? own : null) ?? all.find((q) => q !== expectedQ) ?? null;
+    // Senza ordine, un nome che vale più ingredienti: si sceglie fra quelli esistenti (come per gli ordini), mai il «più simile».
+    if (off && clause.ingredients.length === 0) {
+      const picked = doubt(clause.ingredientDoubts, 'ingredient', (ref) => arrivalFrame(ref.id, receivedQ, expectedQ ? expectedQ.amount : null, lotToken ? lotToken.raw : null));
+      if (picked) return picked;
+    }
     return arrival(clause.ingredients[0]?.ref.id ?? null, receivedQ, expectedQ ? expectedQ.amount : null, lotToken ? lotToken.raw : null);
+  };
+  if (/\b(?:arrivat[oaie]|consegnat[oaie]|ricevut[oaie]|scaricat[oaie])\b/u.test(t)) {
+    // «sono arrivati 8 kg sull'ordine e 2 senza ordine»: quale quantità va dove?
+    if (!off && WITHOUT_ORDER.test(t) && !clause.question) return oneAtATime();
+    // «è arrivato tutto»: il residuo dell'ordine. «Tutto senza ordine» non è il residuo di nessun ordine.
+    if (!off && /\btutt[oaie]\b/u.test(t) && clause.quantities.length === 0) {
+      return build({ kind: 'order_ref', op: 'receive_all', supplierId: supplier?.id ?? null, orderId: null });
+    }
+    if (clause.question && clause.quantities.length === 0) return read('orders.status', { supplierId: supplier?.id ?? null });
+    return arrivals();
   }
 
   // Banco (R4): contati, scartati e conservati sono tre fatti distinti.
@@ -1214,6 +1270,24 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   // «cosa ha ordinato la signora Maria?»: un cliente non è un fornitore, sono le prenotazioni.
   if (/\bordin\w*\b/u.test(t) && /\b(?:signor\w*|sig|client[ei])\b/u.test(t) && clause.ingredients.length === 0 && !supplier) {
     return read('bookings.query', { date: future?.iso ?? ctx.today });
+  }
+
+  // «registra 2 kg di farina senza ordine», «burro senza ordine»: merce arrivata fuori da un ordine anche senza il
+  // verbo dell'arrivo. Non è una richiesta sugli ordini; qui arriva solo ciò che nessuna regola sopra ha già letto
+  // (scarto, vendita, prenotazione, documento…). Anche la frase del sito ricopiata da sola («registra la merce in più
+  // in un ricevimento senza ordine»): prodotto e quantità li chiede il quadro dell'arrivo.
+  if (off && !clause.question && (clause.ingredients.length + clause.ingredientDoubts.length > 0
+      || (clause.recipes.length + clause.recipeDoubts.length === 0
+        && (clause.quantities.length > 0 || ENTRY_WORDS.test(t))))) {
+    return arrivals();
+  }
+  // «registra 2 kg di farina senza ordine e 3 kg di burro sull'ordine»: un ordine NOMINATO accanto a «senza ordine»,
+  // quale merce va dove? Un ordine chiesto o mosso («ordina…», «da ordinare: …», «prepara / invia / annulla l'ordine…»)
+  // resta agli ordini qui sotto.
+  if (WITHOUT_ORDER.test(t) && !off && !clause.question && clause.ingredients.length + clause.ingredientDoubts.length + clause.quantities.length > 0
+      && otherOrderWords(t).every((w) => /^ordin[ei]$/u.test(w))
+      && !/\b(?:prepar\w*|invia\w*|manda\w*|spedisci\w*|inoltra\w*|annulla\w*|apri\w*|bozz[ae])\b/u.test(t)) {
+    return oneAtATime();
   }
 
   // Ordini d'acquisto
@@ -1484,17 +1558,41 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
       return rebuild(frame);
     }
     case 'arrival_amount': {
-      if (frame.kind !== 'arrival' || !first || (first.unit && first.unit.kind !== 'stock')) return null;
+      if (frame.kind !== 'arrival') return null;
+      // La riga del sito seguita SOTTO la domanda, senza quantità («registra la merce in più in un ricevimento senza
+      // ordine»). Decide la lettura a domanda chiusa: se è la domanda dell'arrivo senza ordine, per lo stesso prodotto
+      // o per la merce senza nome, e per lo stesso fornitore o nessuno, si tiene il prodotto della domanda, si esce
+      // dall'ordine e si richiede la quantità; la domanda sull'ordine è superata. Altrimenti il prodotto si perdeva:
+      // a «3 kg» seguiva «Dimmi quale prodotto…», e la domanda sull'ordine, rimasta aperta, prendeva «3 kg di burro».
+      // Un altro prodotto, un nome ambiguo o sconosciuto, una ricetta, un altro fornitore, una domanda: la frase si
+      // serve da sola.
+      if (!first && frame.ingredientId) {
+        const alone = interpret(reply, ctx);
+        const said = alone.length === 1 && alone[0].type === 'ask' && alone[0].pending.field === 'arrival_amount' ? alone[0].pending.frame : null;
+        if (said?.kind === 'arrival' && said.withoutOrder
+            && (said.ingredientId === frame.ingredientId || (said.ingredientId === null && GOODS_WITHOUT_NAME.test(text)))
+            && (said.supplierId ?? frame.supplierId) === frame.supplierId) {
+          return rebuild({ ...frame, orderId: null, received: null, withoutOrder: true });
+        }
+      }
+      if (!first || (first.unit && first.unit.kind !== 'stock')) return null;
       // Non è la quantità chiesta: un ALTRO prodotto («da ordinare: 2 kg di farina» sotto la domanda sul burro) o
       // una richiesta per conto suo (ordine, conteggio, scarto, consultazione). Si serve da sola, la domanda resta.
       if (frame.ingredientId && findMentions(tokens, ctx.catalog.ingredients).mentions.some((m) => m.ref.id !== frame.ingredientId)) return null;
+      // Un arrivo ancora senza prodotto («è arrivata la merce», «registra la merce in più in un ricevimento senza
+      // ordine»): il prodotto detto nella risposta («2 kg di farina») è il suo, se è uno solo e senza dubbi. Prima
+      // si perdeva, e l'arrivo poteva finire sull'unica riga d'ordine aperta, di un altro prodotto.
+      if (!frame.ingredientId) {
+        const named = findMentions(tokens, ctx.catalog.ingredients);
+        if (named.mentions.length === 1 && named.ambiguous.length === 0) frame.ingredientId = named.mentions[0].ref.id;
+      }
       // «2 kg senza ordine»: la merce in più fuori dall'ordine (ricevimento senza ordine, come dal sito), mai
-      // sull'ordine. Da sola la frase si leggerebbe come una richiesta sugli ordini («ordine»): si decide qui.
-      if (/\bsenza (?:l )?ordin[ei]\b/u.test(text)) {
+      // sull'ordine aperto della domanda. Si decide qui perché la domanda ha già il prodotto e l'ordine.
+      if (WITHOUT_ORDER.test(text)) {
         // Due quantità nella stessa risposta, oppure una parte sull'ordine e il resto fuori («4 kg sull'ordine e il
         // resto senza ordine», «4 kg, il resto senza ordine»): la quantità detta non è la merce in più. Non si
         // indovina quale va dove, si richiede una alla volta.
-        const split = /\bordin[ei]\b/u.test(text.replace(/\bsenza (?:l )?ordin[ei]\b/gu, ' '))
+        const split = otherOrderWords(text).length > 0
           || /\b(?:rest[oi]|restant[ei]|rimanen(?:t[ei]|z[ae]))\b/u.test(text); // «rimanente» arriva corretto in «rimanenze»
         if (quantities.length !== 1 || split) {
           return {

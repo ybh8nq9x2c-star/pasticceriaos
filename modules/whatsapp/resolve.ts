@@ -142,8 +142,11 @@ export function findMentions<T extends Ref>(tokens: readonly Token[], refs: read
   return { mentions, ambiguous };
 }
 
-/** «burro al kg», «farina al mese», «brioche al banco»: un'unità, un periodo o un luogo non sono una caratteristica del prodotto. */
-const NOT_A_FLAVOUR = /^(?:kg|chilo|chili|kilo|g|grammo|grammi|etto|etti|litro|litri|l|pezzo|pezzi|porzione|dose|infornata|mese|giorno|settimana|anno|momento|banco|forno|magazzino|piano|sito|massimo|minimo|volta|dettaglio|fornitore|cliente)$/u;
+/**
+ * «burro al kg», «farina al mese», «brioche al banco»: un'unità, un periodo o un luogo non sono una caratteristica del prodotto.
+ * Nemmeno «burro senza ordine»: è merce arrivata fuori da un ordine, non un burro diverso.
+ */
+const NOT_A_FLAVOUR = /^(?:kg|chilo|chili|kilo|g|grammo|grammi|etto|etti|litro|litri|l|pezzo|pezzi|porzione|dose|infornata|mese|giorno|settimana|anno|momento|banco|forno|magazzino|piano|sito|massimo|minimo|volta|dettaglio|fornitore|cliente|ordine|ordini)$/u;
 
 /**
  * Nome scritto per intero (es. intestazione di un documento) → UN record o nessuno.

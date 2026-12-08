@@ -124,7 +124,7 @@ Ordinato, scritto sul DDT e fisicamente arrivato sono tre dati diversi.
 |---|---|---|---|---|
 | «Cosa deve arrivare?» | — | `receipts.query` → `listReceivableOrders + listReceipts` | nessuno | Ricevimenti |
 | «Ne aspettavo 10, ne sono arrivati 8» | riga d'ordine, quantità arrivata, lotto (se letto) | `receipts.record` → `createReceipt → updateLine → completeReceipt` | carico degli 8; il residuo resta atteso; oltre il residuo effettivo nessuna conferma (sarebbe rifiutata, P0046): residuo, eccedenza e la domanda della quantità (2026-12-07) | Ricevimenti, Magazzino |
-| «Sono arrivati 8 kg di mandorle» (senza ordine) | ingrediente a catalogo, quantità | `receipts.record_without_order` → `createReceipt → addManualLine → completeReceipt` | ricevimento libero e carico; nessun fornitore nuovo | Ricevimenti, Magazzino |
+| «Sono arrivati 8 kg di mandorle» (senza ordine), «registra 2 kg di farina senza ordine» | ingrediente a catalogo, quantità | `receipts.record_without_order` → `createReceipt → addManualLine → completeReceipt` | ricevimento libero e carico; nessun fornitore nuovo | Ricevimenti, Magazzino |
 | «È arrivato tutto l'ordine di Bianchi» | ordine | `receipts.receive_all` → `receiveOrderInFull` | carico del residuo, una volta sola | Ricevimenti, Magazzino |
 | «Apri il ricevimento dell'ordine di Bianchi» | ordine | `receipts.open` → `createReceipt(ordine)` | ricevimento aperto; nessun movimento | Ricevimenti |
 | Foto DDT → «Apri ricevimento» | foto, fornitore esistente, ordine | `receipts.open_from_document` → `acquireDocument + updateLine(lotto)` | ricevimento con foto e lotti annotati; **la foto non è un carico** | Ricevimenti |
