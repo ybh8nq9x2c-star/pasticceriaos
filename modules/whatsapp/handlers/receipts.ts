@@ -150,6 +150,8 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
         // Il pulsante risponde alla domanda con il residuo, nell'unità della riga d'ordine: il valore si rilegge come
         // la risposta scritta («8 kg»), senza separatore delle migliaia (`answerQty`).
         ...(most.length <= 20 ? { options: [{ label: most, value: `${answerQty(left)} ${line.unit}` }] } : {}),
+        // «Quanto registro su quest'ordine?»: la risposta va su questa riga, anche se nel frattempo se ne apre un'altra.
+        pin: { orderId: line.orderId, supplierId: line.supplierId, ingredientProductId: line.ingredientProductId },
       };
     }
     const lines = [

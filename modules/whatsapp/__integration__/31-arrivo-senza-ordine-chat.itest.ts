@@ -9,15 +9,20 @@
 //    arrivato?» e la risposta resta senza ordine;
 //  · le altre letture di «ordine» non cambiano: «sono arrivati 2 kg di farina» propone il carico sull'ordine, «da
 //    ordinare: 2 kg di farina» la bozza d'ordine, «com'è l'ordine di Molino?» lo stato; «2 kg senza ordine» senza
-//    prodotto chiede il prodotto; «sull'ordine» e «senza ordine» nello stesso arrivo: una cosa alla volta. Nessuna proposta;
+//    prodotto chiede il prodotto, e una richiesta per conto suo («quanto burro ho?») non ne è la risposta; «sull'ordine» e
+//    «senza ordine» nello stesso arrivo: una cosa alla volta. Nessuna proposta;
 //  · la riga del sito «oppure registra la merce in più in un ricevimento senza ordine» (arrivo di burro oltre il
 //    residuo) seguita alla lettera: sotto la domanda aperta tiene il burro e chiede «Quanti kg di Burro registro senza
 //    ordine?»; a domanda chiusa chiede quale prodotto è arrivato. I pulsanti delle domande superate e le risposte dopo un
-//    prodotto sconosciuto («registra il pistacchio senza ordine», «3 kg», «3 kg di burro») non caricano mai sull'ordine;
-//  · la prova di accettazione del turno, un solo dialogo: ordine di 10 kg di burro, 6 già ricevuti, ne arrivano 7. Una
-//    quantità alla volta, «sull'ordine 4 kg» con il suo riepilogo, la frase del sito a domanda chiusa, i vecchi pulsanti,
-//    un prodotto sconosciuto, «3 kg di burro»; le due conferme (anche doppie, anche ripetute): ordine chiuso a 10 su 10,
-//    giacenza +7, due movimenti nuovi da 4 e 3 kg, solo quello da 4 kg collegato all'ordine.
+//    prodotto sconosciuto («registra il pistacchio senza ordine», «3 kg», «3 kg di burro») non caricano mai sull'ordine,
+//    anche con due domande sull'ordine aperte (farina e burro oltre il residuo);
+//  · la prova di accettazione del turno, un solo dialogo nell'ordine del turno: ordine di 10 kg di burro, 6 già
+//    ricevuti, ne arrivano 7. Una quantità alla volta, «sull'ordine 4 kg» con il suo riepilogo, la frase del sito a
+//    domanda chiusa, i vecchi pulsanti, un prodotto sconosciuto, «3 kg di burro» con il suo riepilogo; poi le due
+//    conferme (doppie e ripetute). Il riepilogo senza ordine, preparato prima del carico sull'ordine, non si applica
+//    vecchio: si mostra aggiornato e si conferma quello. Ordine chiuso a 10 su 10, giacenza +7, due movimenti nuovi da 4
+//    e 3 kg, solo quello da 4 kg collegato all'ordine;
+//  · la stessa prova nell'ordine naturale (ogni riepilogo confermato appena mostrato), su un nuovo ordine di burro.
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as goodsReceipts from '@/modules/goods-receipts/service';
 import * as ordering from '@/modules/ordering/service';
@@ -199,6 +204,13 @@ describe('chat · merce arrivata senza ordine, a domanda chiusa', () => {
     expect(body(noProduct)).toBe('Quale prodotto è arrivato senza ordine (2 kg)? Scrivimi il nome com\'è nel catalogo.');
     expect(hasConfirm(noProduct)).toBe(false);
     expect(await openWrites()).toBe(0);
+    // Una richiesta per conto suo non è la risposta: si serve da sola, la domanda del prodotto resta aperta.
+    const aside = await w.chat.say('quanto burro ho?');
+    show('Chat · sotto la domanda del prodotto: «quanto burro ho?»', body(aside));
+    expect(body(aside)).toMatch(/Burro/);
+    expect(body(aside)).not.toMatch(/Arrivo senza ordine|Carica|Quale prodotto/);
+    expect(hasConfirm(aside)).toBe(false);
+    expect(await openWrites()).toBe(0);
     // Il nome completa la domanda, sempre senza ordine (qui annullato: nulla entra).
     const named = await w.chat.say('farina');
     show('Chat · risposta «farina»', body(named));
@@ -269,35 +281,41 @@ describe('chat · merce arrivata senza ordine, a domanda chiusa', () => {
     expect(await openWrites('receipts.record')).toBe(0);
     await w.chat.tap(verbId(threeButter, 'cancel'));
 
-    // Un prodotto sconosciuto con la quantità: si dice che manca, e la domanda sull'ordine si chiude.
+    // Un prodotto sconosciuto con la quantità, con DUE domande sull'ordine aperte (farina, 20 kg ordinati e nessuno
+    // arrivato, ne arrivano 25; poi il burro): si dice che manca, e si chiudono entrambe. Né «3 kg» né i loro pulsanti
+    // caricano merce su un ordine.
+    const flourBefore = await facts('farina');
+    const flour = await w.chat.say('sono arrivati 25 kg di farina');
+    show('Chat · farina: 20 kg ordinati, arrivati 25 kg', body(flour));
+    expect(body(flour)).toContain('Quanto registro su quest\'ordine? Al massimo 20 kg.');
+    const flourButton = titleId(flour, '20 kg');
     const third = await w.chat.say('sono arrivati 7 kg di burro');
+    expect(body(third)).toContain('Quanto registro su quest\'ordine? Al massimo 4 kg.');
     const thirdButton = titleId(third, '4 kg');
     const pistachio = await w.chat.say('3 kg di pistacchio');
-    show('Chat · sotto la domanda dell\'ordine: «3 kg di pistacchio»', body(pistachio));
+    show('Chat · sotto due domande sull\'ordine: «3 kg di pistacchio»', body(pistachio));
     expect(body(pistachio)).toMatch(/^Non trovo «3 kg di pistacchio» tra i prodotti del gestionale\./);
     const after = await w.chat.say('3 kg');
     show('Chat · risposta «3 kg» (dopo «3 kg di pistacchio»)', body(after));
-    expect(body(after)).not.toMatch(/Arrivo di Burro|Registra 3 kg|Arrivo senza ordine/);
+    expect(body(after)).not.toMatch(/Arrivo di Burro|Arrivo di Farina|Registra 3 kg|Arrivo senza ordine/);
     expect(hasConfirm(after)).toBe(false);
     expect(body(await w.chat.tap(thirdButton))).toBe(stale);
+    expect(body(await w.chat.tap(flourButton))).toBe(stale);
 
-    // In tutto il percorso: nessun movimento, l'ordine resta a 6, nessuna proposta aperta.
+    // In tutto il percorso: nessun movimento, l'ordine resta a 6, la farina com'era, nessuna proposta aperta.
     expect(await openWrites()).toBe(0);
     expect(await facts('burro')).toEqual(before);
+    expect(await facts('farina')).toEqual(flourBefore);
   });
 
-  it('prova di accettazione: burro, 10 kg ordinati, 6 ricevuti, ne arrivano 7 → 4 kg sull\'ordine e 3 kg senza ordine, due movimenti', async () => {
+  it('prova di accettazione, nell\'ordine del turno: due riepiloghi, poi le due conferme → 4 kg sull\'ordine e 3 kg senza ordine, due movimenti', async () => {
     // L'ordine del test precedente: 6 kg ricevuti, nessun movimento in più. La prova parte da qui.
     const start = await facts('burro');
     expect(start).toMatchObject({ orderReceived: 6, orderStatus: 'partial', orderReceipts: 1 });
-    const { data: earlier, error: earlierError } = await w.db.from('inventory_movements').select('id')
-      .eq('organization_id', w.orgId).eq('ingredient_product_id', w.ingredients.burro);
-    if (earlierError) throw new Error(earlierError.message);
-    const known = new Set((earlier as { id: string }[]).map((m) => m.id));
-    const stale = 'Questo pulsante appartiene a un riepilogo superato: usa quelli dell\'ultimo messaggio.';
-    const unchanged = async (step: string) => {
+    const known = await butterMovementIds();
+    const unchanged = async (step: string, writes = 0) => {
       expect(await facts('burro'), step).toEqual(start);
-      expect(await openWrites(), step).toBe(0);
+      expect(await openWrites(), step).toBe(writes);
     };
 
     const over = await w.chat.say('sono arrivati 7 kg di burro');
@@ -323,27 +341,11 @@ describe('chat · merce arrivata senza ordine, a domanda chiusa', () => {
     expect(body(onOrder)).toContain('Ordinati: 10 kg · già arrivati: 6 kg');
     expect(body(onOrder)).toContain('Arrivati adesso: 4 kg');
     expect(buttonsOf(onOrder).buttons.map((b) => b.title)).toEqual(['Registra 4 kg', 'Correggi', 'Annulla']);
-    expect(await facts('burro')).toEqual(start);
     expect(await openWrites('receipts.record')).toBe(1);
+    await unchanged('riepilogo sull\'ordine', 1);
     const confirmOrder = verbId(onOrder, 'confirm');
-    const confirmTwice = async (id: string, label: string) => {
-      const from = w.chat.outbox.length;
-      await Promise.all([w.chat.tap(id), w.chat.tap(id)]);
-      const replies = w.chat.outbox.slice(from).map((m) => m.body);
-      show(`Prova · conferma «${label}» (doppio tocco)`, replies.join('\n---\n'));
-      expect(replies.filter((t) => /Sto già eseguendo|Già fatto/.test(t)), label).toHaveLength(1);
-      return replies.join('\n');
-    };
-    // 4a. La prima conferma, con un doppio tocco: un solo esito. (Si conferma prima di preparare il riepilogo senza
-    // ordine: quello mostra la giacenza prima e dopo, e un carico confermato nel frattempo lo renderebbe superato.)
-    const orderDone = await confirmTwice(confirmOrder, 'Registra 4 kg');
-    expect(orderDone).toMatch(/Burro: 4 kg caricati a magazzino\./);
-    expect(orderDone).toMatch(/Ordine a Bianchi Latticini: arrivati 10 kg di 10 kg · riga completa\./);
-    const ordered = await facts('burro');
-    // Il carico va sul ricevimento dell'ordine già aperto dal sito (nessun ricevimento nuovo dell'ordine).
-    expect(ordered).toEqual({ ...start, movements: start.movements + 1, orderReceived: 10, orderStatus: 'received', stock: (start.stock ?? 0) + 4 });
 
-    // 3. La riga del sito a domanda chiusa: il prodotto manca, si chiede quale.
+    // 3. La riga del sito a domanda chiusa: il prodotto manca, si chiede quale. Il riepilogo sull'ordine resta com'è.
     const closed = await w.chat.say('registra la merce in più in un ricevimento senza ordine');
     show('Prova · a domanda chiusa: «registra la merce in più in un ricevimento senza ordine»', body(closed));
     expect(body(closed)).toBe('Quale prodotto è arrivato senza ordine? Scrivimi il nome com\'è nel catalogo e la quantità.');
@@ -352,10 +354,9 @@ describe('chat · merce arrivata senza ordine, a domanda chiusa', () => {
     for (const [name, id] of [['A', buttonA], ['B', buttonB]] as const) {
       const tapped = await w.chat.tap(id);
       show(`Prova · vecchio pulsante «4 kg» (${name})`, body(tapped));
-      expect(body(tapped)).toBe(stale);
+      expect(body(tapped)).toBe(STALE);
     }
-    expect(await facts('burro')).toEqual(ordered);
-    expect(await openWrites()).toBe(0);
+    await unchanged('vecchi pulsanti', 1);
     // Un prodotto sconosciuto non è la risposta: si dice, e la domanda resta per il prodotto giusto.
     const pistachio = await w.chat.say('3 kg di pistacchio');
     show('Prova · «3 kg di pistacchio»', body(pistachio));
@@ -366,49 +367,60 @@ describe('chat · merce arrivata senza ordine, a domanda chiusa', () => {
     expect(body(loose)).toContain('Arrivati: 3 kg · fornitore Bianchi Latticini');
     expect(body(loose)).not.toMatch(/Arrivo di Burro|Ordine a Bianchi|Registra 3 kg/);
     expect(buttonsOf(loose).buttons.map((b) => b.title)).toEqual(['Carica 3 kg', 'Correggi', 'Annulla']);
-    expect(body(loose)).toContain(`Magazzino: prima ${ordered.stock} kg, dopo ${(ordered.stock ?? 0) + 3} kg`);
-    // Il solo testo non muove nulla dopo la prima conferma.
-    expect(await facts('burro')).toEqual(ordered);
+    expect(body(loose)).toContain(`Magazzino: prima ${start.stock} kg, dopo ${(start.stock ?? 0) + 3} kg`);
+    // Due riepiloghi aperti, nessun movimento: il solo testo non muove nulla.
     expect(await openWrites('receipts.record_without_order')).toBe(1);
+    await unchanged('due riepiloghi', 2);
     const confirmLoose = verbId(loose, 'confirm');
 
-    // 4b. La seconda conferma, con un doppio tocco: un solo esito.
-    const loaded = await confirmTwice(confirmLoose, 'Carica 3 kg');
+    // 4a. La prima conferma, con un doppio tocco: un solo esito, un movimento.
+    const orderDone = await confirmTwice(confirmOrder, 'Registra 4 kg');
+    expect(orderDone).toMatch(/Burro: 4 kg caricati a magazzino\./);
+    expect(orderDone).toMatch(/Ordine a Bianchi Latticini: arrivati 10 kg di 10 kg · riga completa\./);
+    const ordered = await facts('burro');
+    // Il carico va sul ricevimento dell'ordine già aperto dal sito (nessun ricevimento nuovo dell'ordine).
+    expect(ordered).toEqual({ ...start, movements: start.movements + 1, orderReceived: 10, orderStatus: 'received', stock: (start.stock ?? 0) + 4 });
+
+    // 4b. Il riepilogo senza ordine diceva la giacenza di prima del carico: con un doppio tocco non si applica la versione
+    // vecchia, si mostra quella aggiornata con un pulsante nuovo. Nessun movimento in questo passaggio.
+    const from = w.chat.outbox.length;
+    await Promise.all([w.chat.tap(confirmLoose), w.chat.tap(confirmLoose)]);
+    const refreshed = w.chat.outbox.slice(from);
+    show('Prova · conferma «Carica 3 kg» del riepilogo preparato prima del carico (doppio tocco)', body(refreshed));
+    expect(refreshed.filter((m) => /Sto già eseguendo|riepilogo superato|Già fatto/.test(m.body))).toHaveLength(1);
+    expect(body(refreshed)).toContain('Dopo il mio riepilogo qualcosa è cambiato nel gestionale: non ho applicato la versione vecchia. Questa è quella aggiornata:');
+    expect(body(refreshed)).toContain('Arrivo senza ordine · Burro');
+    expect(body(refreshed)).toContain(`Magazzino: prima ${ordered.stock} kg, dopo ${(ordered.stock ?? 0) + 3} kg`);
+    expect(buttonsOf(refreshed).buttons.map((b) => b.title)).toEqual(['Carica 3 kg', 'Correggi', 'Annulla']);
+    const confirmFresh = verbId(refreshed, 'confirm');
+    expect(confirmFresh).not.toBe(confirmLoose);
+    expect(await facts('burro')).toEqual(ordered);
+    expect(await openWrites()).toBe(1);
+
+    // 4c. La seconda conferma, sul riepilogo aggiornato, con un doppio tocco: un solo esito, un movimento.
+    const loaded = await confirmTwice(confirmFresh, 'Carica 3 kg (aggiornato)');
     expect(loaded).toMatch(/Burro: 3 kg caricati a magazzino \(senza ordine\)\./);
     const end = await facts('burro');
     expect(end).toEqual({
       ...start, movements: start.movements + 2, stock: (start.stock ?? 0) + 7, orderReceived: 10, orderStatus: 'received',
       looseReceipts: start.looseReceipts + 1,
     });
-    // Le conferme ripetute più tardi: «Già fatto», nessun movimento in più.
-    for (const [id, label] of [[confirmOrder, 'Registra 4 kg'], [confirmLoose, 'Carica 3 kg']] as const) {
+    // Le conferme ripetute più tardi: nessun movimento in più.
+    for (const [id, label, reply] of [
+      [confirmOrder, 'Registra 4 kg', /^Già fatto, non lo ripeto\./],
+      // Il riepilogo aggiornato è la stessa proposta: il suo vecchio pulsante risponde con la stessa ricevuta.
+      [confirmLoose, 'Carica 3 kg (riepilogo vecchio)', /^Già fatto, non lo ripeto\./],
+      [confirmFresh, 'Carica 3 kg (aggiornato)', /^Già fatto, non lo ripeto\./],
+    ] as const) {
       const repeated = await w.chat.tap(id);
       show(`Prova · conferma «${label}» ripetuta`, body(repeated));
-      expect(body(repeated), label).toMatch(/^Già fatto, non lo ripeto\./);
+      expect(body(repeated), label).toMatch(reply);
     }
     expect(await facts('burro')).toEqual(end);
     expect(await openWrites()).toBe(0);
 
     // I dati: due movimenti nuovi sul burro, 4 kg e 3 kg; solo quello da 4 kg è del ricevimento dell'ordine.
-    const { data: moved, error } = await w.db.from('inventory_movements').select('id, quantity_delta, movement_type, reference_type, reference_id, qty_before, qty_after')
-      .eq('organization_id', w.orgId).eq('ingredient_product_id', w.ingredients.burro).order('created_at', { ascending: true });
-    if (error) throw new Error(error.message);
-    const fresh = (moved as { id: string; quantity_delta: number; movement_type: string; reference_type: string; reference_id: string; qty_before: number; qty_after: number }[])
-      .filter((m) => !known.has(m.id));
-    const ids = fresh.map((m) => m.reference_id);
-    const { data: receiptRows, error: receiptError } = await w.db.from('purchase_receipts').select('id, purchase_order_id, status').in('id', ids);
-    if (receiptError) throw new Error(receiptError.message);
-    const { data: lineRows, error: lineError } = await w.db.from('purchase_receipt_lines').select('receipt_id, order_line_item_id').in('receipt_id', ids)
-      .eq('product_id', w.ingredients.burro);
-    if (lineError) throw new Error(lineError.message);
-    const receiptOf = (id: string) => (receiptRows as { id: string; purchase_order_id: string | null; status: string }[]).find((r) => r.id === id);
-    const lineOf = (id: string) => (lineRows as { receipt_id: string; order_line_item_id: string | null }[]).find((l) => l.receipt_id === id);
-    const rows = fresh.map((m) => ({
-      quantity: Number(m.quantity_delta), type: m.movement_type, reference: m.reference_type,
-      before: Number(m.qty_before), after: Number(m.qty_after),
-      order: receiptOf(m.reference_id)?.purchase_order_id ?? null, orderLine: lineOf(m.reference_id)?.order_line_item_id ?? null,
-      receipt: receiptOf(m.reference_id)?.status ?? null,
-    }));
+    const rows = await butterMovementsSince(known);
     show('Prova · movimenti nuovi sul burro', JSON.stringify(rows, null, 2));
     const base = start.stock ?? 0;
     expect(rows).toEqual([
@@ -418,4 +430,89 @@ describe('chat · merce arrivata senza ordine, a domanda chiusa', () => {
     // Nessuna bozza d'ordine è nata in tutto il percorso.
     expect(end.purchaseOrders).toBe(start.purchaseOrders);
   });
+
+  it('la stessa prova nell\'ordine naturale, su un nuovo ordine di burro: ogni riepilogo confermato appena mostrato', async () => {
+    orders.burro = await sentOrder('burro', 10);
+    expect(await receivedFromSite(orders.burro.orderId, 6)).toBe('partial');
+    const start = await facts('burro');
+    expect(start).toMatchObject({ orderReceived: 6, orderStatus: 'partial', orderReceipts: 1 });
+    const known = await butterMovementIds();
+
+    const over = await w.chat.say('sono arrivati 7 kg di burro');
+    show('Naturale · «sono arrivati 7 kg di burro»', body(over));
+    expect(body(over)).toContain('Quanto registro su quest\'ordine? Al massimo 4 kg.');
+    const split = await w.chat.say('4 kg sull\'ordine e il resto senza ordine');
+    expect(body(split)).toBe('Una quantità alla volta: quanto registro su quest\'ordine (ad esempio «4 kg»)? La merce in più scrivimela a parte, ad esempio «3 kg senza ordine».');
+    const onOrder = await w.chat.say('4 kg per l\'ordine');
+    show('Naturale · «4 kg per l\'ordine»', body(onOrder));
+    expect(body(onOrder)).toContain('Arrivati adesso: 4 kg');
+    expect(buttonsOf(onOrder).buttons.map((b) => b.title)).toEqual(['Registra 4 kg', 'Correggi', 'Annulla']);
+    expect(await facts('burro')).toEqual(start);
+    const orderDone = await confirmTwice(verbId(onOrder, 'confirm'), 'Registra 4 kg (naturale)');
+    expect(orderDone).toMatch(/Ordine a Bianchi Latticini: arrivati 10 kg di 10 kg · riga completa\./);
+    const ordered = await facts('burro');
+    expect(ordered).toEqual({ ...start, movements: start.movements + 1, orderReceived: 10, orderStatus: 'received', stock: (start.stock ?? 0) + 4 });
+
+    const closed = await w.chat.say('registra la merce in più in un ricevimento senza ordine');
+    expect(body(closed)).toBe('Quale prodotto è arrivato senza ordine? Scrivimi il nome com\'è nel catalogo e la quantità.');
+    const loose = await w.chat.say('3 kg di burro');
+    show('Naturale · «3 kg di burro»', body(loose));
+    expect(body(loose)).toContain(`Magazzino: prima ${ordered.stock} kg, dopo ${(ordered.stock ?? 0) + 3} kg`);
+    expect(await facts('burro')).toEqual(ordered);
+    const loaded = await confirmTwice(verbId(loose, 'confirm'), 'Carica 3 kg (naturale)');
+    expect(loaded).toMatch(/Burro: 3 kg caricati a magazzino \(senza ordine\)\./);
+    const end = await facts('burro');
+    expect(end).toEqual({
+      ...start, movements: start.movements + 2, stock: (start.stock ?? 0) + 7, orderReceived: 10, orderStatus: 'received',
+      looseReceipts: start.looseReceipts + 1,
+    });
+    expect(await openWrites()).toBe(0);
+    const base = start.stock ?? 0;
+    expect(await butterMovementsSince(known)).toEqual([
+      { quantity: 4, type: 'purchase_receipt', reference: 'purchase_receipt', before: base, after: base + 4, order: orders.burro.orderId, orderLine: orders.burro.orderLineId, receipt: 'completed' },
+      { quantity: 3, type: 'purchase_receipt', reference: 'purchase_receipt', before: base + 4, after: base + 7, order: null, orderLine: null, receipt: 'completed' },
+    ]);
+  });
 });
+
+const STALE = 'Questo pulsante appartiene a un riepilogo superato: usa quelli dell\'ultimo messaggio.';
+
+/** Due tocchi insieme sullo stesso pulsante di conferma: un solo esito, l'altro «Sto già eseguendo» (o «Già fatto»). */
+async function confirmTwice(id: string, label: string): Promise<string> {
+  const from = w.chat.outbox.length;
+  await Promise.all([w.chat.tap(id), w.chat.tap(id)]);
+  const replies = w.chat.outbox.slice(from).map((m) => m.body);
+  show(`Prova · conferma «${label}» (doppio tocco)`, replies.join('\n---\n'));
+  expect(replies.filter((t) => /Sto già eseguendo|Già fatto/.test(t)), label).toHaveLength(1);
+  return replies.join('\n');
+}
+
+/** I movimenti del burro già presenti: la prova guarda solo quelli nuovi. */
+async function butterMovementIds(): Promise<Set<string>> {
+  const { data, error } = await w.db.from('inventory_movements').select('id').eq('organization_id', w.orgId).eq('ingredient_product_id', w.ingredients.burro);
+  if (error) throw new Error(error.message);
+  return new Set((data as { id: string }[]).map((m) => m.id));
+}
+
+/** I movimenti nuovi del burro, con il ricevimento e la riga d'ordine a cui sono collegati (se ce l'hanno). */
+async function butterMovementsSince(known: Set<string>) {
+  const { data: moved, error } = await w.db.from('inventory_movements').select('id, quantity_delta, movement_type, reference_type, reference_id, qty_before, qty_after')
+    .eq('organization_id', w.orgId).eq('ingredient_product_id', w.ingredients.burro).order('created_at', { ascending: true });
+  if (error) throw new Error(error.message);
+  const fresh = (moved as { id: string; quantity_delta: number; movement_type: string; reference_type: string; reference_id: string; qty_before: number; qty_after: number }[])
+    .filter((m) => !known.has(m.id));
+  const ids = fresh.map((m) => m.reference_id);
+  const { data: receiptRows, error: receiptError } = await w.db.from('purchase_receipts').select('id, purchase_order_id, status').in('id', ids);
+  if (receiptError) throw new Error(receiptError.message);
+  const { data: lineRows, error: lineError } = await w.db.from('purchase_receipt_lines').select('receipt_id, order_line_item_id').in('receipt_id', ids)
+    .eq('product_id', w.ingredients.burro);
+  if (lineError) throw new Error(lineError.message);
+  const receiptOf = (id: string) => (receiptRows as { id: string; purchase_order_id: string | null; status: string }[]).find((r) => r.id === id);
+  const lineOf = (id: string) => (lineRows as { receipt_id: string; order_line_item_id: string | null }[]).find((l) => l.receipt_id === id);
+  return fresh.map((m) => ({
+    quantity: Number(m.quantity_delta), type: m.movement_type, reference: m.reference_type,
+    before: Number(m.qty_before), after: Number(m.qty_after),
+    order: receiptOf(m.reference_id)?.purchase_order_id ?? null, orderLine: lineOf(m.reference_id)?.order_line_item_id ?? null,
+    receipt: receiptOf(m.reference_id)?.status ?? null,
+  }));
+}

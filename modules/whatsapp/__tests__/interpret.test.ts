@@ -787,9 +787,17 @@ describe('risposta alla domanda dell\'arrivo (arrival_amount)', () => {
     for (const reply of ['da ordinare: 5 kg di burro', 'com\'è l\'ordine di Bianchi?', 'quanto burro ho?']) {
       expect(leavesOrderQuestion(order, reply, CTX), reply).toBe(false);
     }
-    for (const reply of ['carica 4 kg', 'allora 4 kg', '4 kg giusti', 'perfetto, 4 kg']) {
+    for (const reply of [
+      'carica 4 kg', 'allora 4 kg', '4 kg giusti', 'perfetto, 4 kg', '4 kg vanno sull\'ordine', '4 kg confermo', '4 kg sicuri',
+      'almeno 4 kg', '4 kg tutti sull\'ordine',
+    ]) {
       expect(leavesOrderQuestion(order, reply, CTX), reply).toBe(false);
       expect(payloadOf(answerPending(order, reply, CTX)), reply).toMatchObject({ actionId: 'receipts.record', ingredientProductId: 'i-burro', receivedQty: 4 });
+    }
+    // «senza ordine» in uno scarto o in una domanda non è merce senza ordine: la domanda sull'ordine resta.
+    for (const reply of ['butto 2 kg di farina senza ordine', 'il burro è arrivato senza ordine?', 'quanto burro ho senza ordine?']) {
+      expect(answerPending(order, reply, CTX), reply).toBeNull();
+      expect(leavesOrderQuestion(order, reply, CTX), reply).toBe(false);
     }
     // La domanda senza ordine non si chiude: il prodotto giusto, detto dopo, la completa.
     const loose = { field: 'arrival_amount', frame: { ...order.frame, received: null, withoutOrder: true } };
@@ -821,14 +829,71 @@ describe('risposta alla domanda dell\'arrivo (arrival_amount)', () => {
     expect(payloadOf(answerPending(site.pending, '3 kg di burro', CTX))).toMatchObject({ actionId: 'receipts.record_without_order', ingredientProductId: 'i-burro', receivedQty: 3 });
     // Un prodotto sconosciuto o due prodotti non sono la risposta: la domanda resta, nessun prodotto indovinato.
     for (const reply of ['3 kg di pistacchio', '2 kg di farina e 3 kg di burro', 'pistacchio']) expect(answerPending(site.pending, reply, CTX), reply).toBeNull();
-    // Ambiguo: si sceglie fra quelli esistenti.
+    // Ambiguo: si sceglie fra quelli esistenti, sempre senza ordine (a domanda chiusa e sotto la domanda del prodotto).
     const flours = {
       ...CTX,
       catalog: { ...CTX.catalog, ingredients: [...CTX.catalog.ingredients, { id: 'i-manitoba', name: 'Farina manitoba', unit: 'kg' as const, supplierId: null, unitPrice: 1.4 }] },
     };
-    const [which] = interpret('registra la farina in più senza ordine', flours);
-    expect(which.type === 'choice' || which.type === 'ask').toBe(true);
-    expect(JSON.stringify(which)).not.toMatch(/receipts\.record"/u);
+    const loose = (ingredientId: string, received: { amount: number; unit: string } | null) => ({ ...site.pending.frame, ingredientId, received });
+    expect(interpret('registra la farina in più senza ordine', flours)).toEqual([{
+      type: 'choice', notes: [], question: '«farina»: quale ingrediente intendi?',
+      options: [{ label: 'Farina 00', frame: loose('i-farina', null) }, { label: 'Farina manitoba', frame: loose('i-manitoba', null) }],
+    }]);
+    const chocolates = {
+      ...CTX,
+      catalog: {
+        ...CTX.catalog,
+        ingredients: [
+          ...CTX.catalog.ingredients,
+          { id: 'i-ciocc-f', name: 'Cioccolato fondente', unit: 'kg' as const, supplierId: null, unitPrice: 9 },
+          { id: 'i-ciocc-b', name: 'Cioccolato bianco', unit: 'kg' as const, supplierId: null, unitPrice: 10 },
+        ],
+      },
+    };
+    const three = answerPending(site.pending, '3 kg', chocolates);
+    if (three?.type !== 'ask') throw new Error(`attesa la domanda del prodotto (3 kg): ${three?.type}`);
+    const kg3 = { amount: 3, unit: 'kg' };
+    for (const [pending, reply, received] of [
+      [site.pending, 'cioccolato', null], [site.pending, '3 kg di cioccolato', kg3], [three.pending, 'cioccolato', kg3], [three.pending, '3 kg di cioccolato', kg3],
+    ] as const) {
+      expect(answerPending(pending, reply, chocolates), reply).toEqual({
+        type: 'choice', notes: [], question: '«cioccolato»: quale ingrediente intendi?',
+        options: [{ label: 'Cioccolato fondente', frame: loose('i-ciocc-f', received) }, { label: 'Cioccolato bianco', frame: loose('i-ciocc-b', received) }],
+      });
+    }
+  });
+
+  it('sotto la domanda del prodotto una richiesta per conto suo non è la risposta: nessun carico, la domanda resta', () => {
+    const [site] = interpret('registra la merce in più in un ricevimento senza ordine', CTX);
+    if (site.type !== 'ask') throw new Error(`attesa la domanda del prodotto: ${site.type}`);
+    const three = answerPending(site.pending, '3 kg', CTX);
+    if (three?.type !== 'ask') throw new Error(`attesa la domanda del prodotto (3 kg): ${three?.type}`);
+    for (const pending of [site.pending, three.pending]) {
+      for (const reply of ['quanto burro ho?', 'da ordinare: farina', 'ordina il burro da Bianchi', 'butta il burro', 'butto 2 kg di burro']) {
+        expect(answerPending(pending, reply, CTX), reply).toBeNull();
+      }
+    }
+    // Il nome da solo resta la risposta; il fornitore detto vale, mai quello predefinito del prodotto.
+    expect(answerPending(site.pending, 'burro', CTX)).toMatchObject({ type: 'ask', question: 'Quanti kg di Burro registro senza ordine?' });
+    expect(payloadOf(answerPending(three.pending, 'burro', CTX))).toMatchObject({
+      actionId: 'receipts.record_without_order', orderId: null, supplierId: null, ingredientProductId: 'i-burro', receivedQty: 3,
+    });
+    expect(payloadOf(answerPending(three.pending, 'burro da Molino', CTX))).toMatchObject({
+      actionId: 'receipts.record_without_order', orderId: null, supplierId: 's-molino', ingredientProductId: 'i-burro', receivedQty: 3,
+    });
+  });
+
+  it('la domanda sull\'ordine a un fornitore: un altro fornitore detto non è la risposta', () => {
+    // Il quadro fissato dalla domanda oltre il residuo: ordine, fornitore e prodotto della riga.
+    const pinned = { ...overResidual({ amount: 7, unit: 'kg' }), frame: { ...overResidual({ amount: 7, unit: 'kg' }).frame, orderId: 'o-1', supplierId: 's-bianchi' } };
+    for (const reply of ['4 kg sull\'ordine di Molino', '4 kg da Molino', 'sull\'ordine di Molino Verdi 4 kg']) {
+      expect(answerPending(pinned, reply, CTX), reply).toBeNull();
+    }
+    for (const reply of ['4 kg', '4 kg sull\'ordine di Bianchi', '4 kg da Bianchi']) {
+      expect(payloadOf(answerPending(pinned, reply, CTX)), reply).toMatchObject({
+        actionId: 'receipts.record', orderId: 'o-1', supplierId: 's-bianchi', ingredientProductId: 'i-burro', receivedQty: 4, unit: 'kg',
+      });
+    }
   });
 
   it('la trappola del prodotto sconosciuto: «registra il pistacchio senza ordine», «3 kg», «3 kg di burro» non finiscono sull\'ordine', () => {

@@ -309,8 +309,9 @@ in più in un ricevimento senza ordine.».
 
 - **Nessuna proposta destinata al rifiuto.** L'anteprima risponde `ask` sul campo `arrival_amount`: il motore
   riapre la domanda del quadro dell'arrivo («Quanto registro su quest'ordine? Al massimo 8 kg.», con il residuo
-  come pulsante di risposta) su una riga `question`, con ordine, fornitore e prodotto già scelti fissati nel
-  quadro. Nessuna riga `write`: niente «Registra», niente coda del sito, magazzino e ricevimento fermi.
+  come pulsante di risposta) su una riga `question`, con ordine, fornitore e prodotto fissati nel quadro: li dà la
+  riga d'ordine (`pin` del risultato `ask`, anche con un solo ordine aperto). Nessuna riga `write`: niente
+  «Registra», niente coda del sito, magazzino e ricevimento fermi.
 - **La correzione è il percorso di sempre**: la risposta («8 kg», scritta o toccata) passa da `answerPending` e
   rifà il quadro → il riepilogo normale «Registra 8 kg» → una conferma, un movimento (doppio tocco compreso). Il
   valore del pulsante è `answerQty` (`language.ts`): per intero e senza separatore delle migliaia, che la lettura
@@ -333,14 +334,23 @@ in più in un ricevimento senza ordine.».
   ordine: diventa l'arrivo sull'ordine, con il suo riepilogo e la sua conferma (senza prodotto o con più quantità la
   frase si serve da sola).
 - **Un prodotto sconosciuto non è la risposta** (`namesUnknownProduct`, la stessa lettura di `analyse` senza le parole
-  che stanno accanto alla quantità: «sull'», «carica», «giusti», «allora»…): «3 kg di pistacchio» sotto la domanda
-  del burro non diventa burro, si serve da solo («Non trovo «3 kg di pistacchio» tra i prodotti del gestionale…»).
+  che stanno accanto alla quantità, `BESIDE_QUANTITY`: «sull'», «carica», «giusti», «allora», «vanno», «confermo»,
+  «sicuri», «almeno», «tutti»…): «3 kg di pistacchio» sotto la domanda del burro non diventa burro, si serve da solo
+  («Non trovo «3 kg di pistacchio» tra i prodotti del gestionale…»). Una parola di contorno che manca dall'elenco
+  si legge come prodotto sconosciuto: la domanda si chiude e la quantità va riscritta, mai attribuita.
+- **Un altro fornitore non è la risposta**: sotto la domanda sull'ordine a Bianchi «4 kg sull'ordine di Molino» o
+  «4 kg da Molino» si servono da soli, la quantità non va sull'ordine della domanda; anche due fornitori o un nome che
+  ne vale più d'uno. Se la domanda non ha un fornitore, quello detto vale («burro da Molino» sotto la domanda del
+  prodotto senza ordine), mai il fornitore predefinito del prodotto al suo posto.
 - **La domanda sull'ordine si chiude quando un messaggio la supera** (`leavesOrderQuestion` in `interpret.ts`,
-  `leaveOrderQuestion` nel motore): merce senza ordine che non ne è la risposta («registra il pistacchio senza
-  ordine», «2 kg di farina senza ordine») o un prodotto sconosciuto. Né la risposta successiva («3 kg», «3 kg di
-  burro») né il suo pulsante caricano più su quell'ordine («Questo pulsante appartiene a un riepilogo superato…»).
-  Un messaggio su altro («da ordinare: 5 kg di burro») la lascia aperta; la domanda **senza** ordine resta aperta
-  anche davanti a un prodotto sconosciuto, così il prodotto giusto detto dopo la completa senza ordine.
+  `leaveOrderQuestions` nel motore). Decide la lettura del messaggio da solo: un arrivo senza ordine (riepilogo,
+  domanda o scelta: «registra il pistacchio senza ordine», «2 kg di farina senza ordine») oppure un prodotto
+  sconosciuto detto come merce, fuori da una richiesta sugli ordini. Si chiudono **tutte** le domande sull'ordine
+  ancora aperte, non solo l'ultima (burro e farina oltre il residuo: dopo «3 kg di pistacchio» né «3 kg» né i due
+  pulsanti caricano su un ordine, «Questo pulsante appartiene a un riepilogo superato…»). Uno scarto («butto 2 kg di
+  farina senza ordine»), una domanda («il burro è arrivato senza ordine?») o un messaggio su altro («da ordinare: 5
+  kg di burro», «da ordinare: 3 kg di pistacchio») la lasciano aperta; la domanda **senza** ordine resta aperta anche
+  davanti a un prodotto sconosciuto, così il prodotto giusto detto dopo la completa senza ordine.
 - **Il controllo del server resta su due livelli.** Alla conferma il riesame (`settleProposal`) trova il residuo
   cambiato (un collega ha ricevuto dal sito): «Dopo il mio riepilogo qualcosa è cambiato…» e la domanda con il
   nuovo residuo, niente applicato. Dentro `apply`, prima di scrivere la riga del ricevimento, lo stesso controllo
@@ -356,8 +366,9 @@ resto senza ordine» con il residuo vero nell'esempio, poi «4 kg» e «3 kg sen
 «4 kg», «4 kg su quest'ordine», «4 kg per l'ordine», «sull'ordine 4 kg», ciascuna col riepilogo e senza effetti; due
 ordini aperti e un messaggio su altro), `__tests__/interpret.test.ts` («risposta alla domanda dell'arrivo»: pulsante
 con decimali, migliaia, pz, bustine, fogli, litri; esempi della quantità alla volta in kg, g, decimali e senza
-residuo; prodotto sconosciuto; chiusura della domanda; la trappola del pistacchio). Stessa situazione dal DDT:
-`29-ricevimento-oltre-residuo`.
+residuo; prodotto sconosciuto e parole di contorno; chiusura della domanda decisa dall'esito; un altro fornitore; la
+trappola del pistacchio), `__integration__/31-arrivo-senza-ordine-chat.itest.ts` (due domande sull'ordine aperte,
+chiuse insieme). Stessa situazione dal DDT: `29-ricevimento-oltre-residuo`.
 
 ## Merce arrivata «senza ordine», a domanda chiusa (7 dicembre 2026, notte)
 
@@ -385,10 +396,14 @@ prodotto. Regole (`WITHOUT_ORDER` e `offOrder` in `interpret.ts`, `NOT_A_FLAVOUR
   risposta va nel ricevimento senza ordine. **Senza prodotto** («2 kg senza ordine», «registra la merce in più in un
   ricevimento senza ordine») si chiede il prodotto con una domanda aperta, sempre senza ordine: «Quale prodotto è
   arrivato senza ordine (2 kg)? Scrivimi il nome com'è nel catalogo.»; il nome da solo («burro») o con la quantità la
-  completa, due prodotti o un nome sconosciuto non sono la risposta. Prima la scrittura partiva senza prodotto e
-  l'azione rispondeva «Dimmi quale prodotto del tuo catalogo è arrivato.» senza domanda aperta: la risposta successiva
-  poteva finire sotto la domanda sull'ordine. Un nome che vale più ingredienti si sceglie (`doubt`), sempre senza
-  ordine. «è arrivato tutto senza ordine» non è il residuo di un ordine: si chiede quanto.
+  completa, due prodotti o un nome sconosciuto non sono la risposta. Una richiesta per conto suo («quanto burro ho?»,
+  «da ordinare: farina», «ordina il burro da Bianchi», «butta il burro») non è la risposta: si serve da sola e la
+  domanda resta (il messaggio letto da solo deve essere nessuna operazione o l'arrivo stesso, `stillArrival`; una
+  frase che la lettura spiega a parte, come «è il burro», va riscritta col solo nome). Prima la scrittura partiva
+  senza prodotto e l'azione rispondeva «Dimmi quale prodotto del tuo catalogo è arrivato.» senza domanda aperta: la
+  risposta successiva poteva finire sotto la domanda sull'ordine. Un nome che vale più ingredienti si sceglie
+  (`doubt`) fra quelli esistenti, a domanda chiusa e sotto la domanda del prodotto, sempre senza ordine e con la
+  quantità detta o già detta. «è arrivato tutto senza ordine» non è il residuo di un ordine: si chiede quanto.
 - **«burro senza ordine» non è un burro diverso**: «ordine» e «ordini» stanno in `NOT_A_FLAVOUR` come «kg» e «banco».
   «burro senza glutine» resta la domanda sulla caratteristica.
 - **La riga del sito ricopiata in chat** («Correggi la quantità, oppure registra la merce in più in un ricevimento senza
@@ -416,14 +431,17 @@ Collaudi: `__tests__/interpret.test.ts` («merce arrivata senza ordine, a domand
 risposta «Una cosa alla volta» e la riga del sito ricopiati; la riga sotto la domanda nel blocco della risposta
 all'arrivo), `__integration__/31-arrivo-senza-ordine-chat.itest.ts` (ordini inviati di farina e burro: le due frasi del
 caso, doppio tap, un movimento e un ricevimento senza ordine, ordine fermo; burro con e senza quantità; le altre letture
-di «ordine», «2 kg senza ordine» senza prodotto (la domanda del prodotto) e il caso misto, senza proposte; burro oltre il
-residuo con la riga del sito sotto la domanda, i pulsanti superati, la trappola del pistacchio e «3 kg di pistacchio»,
-niente sull'ordine; la prova di accettazione del turno in un solo dialogo: burro 10 ordinati, 6 ricevuti, 7 arrivati →
-una quantità alla volta, «sull'ordine 4 kg», la riga del sito a domanda chiusa, vecchi pulsanti, prodotto sconosciuto,
-«3 kg di burro», due conferme con doppio tocco e ripetute: ordine 10 su 10, giacenza +7, due movimenti nuovi da 4 kg
-(ricevimento dell'ordine, riga d'ordine) e 3 kg (ricevimento senza ordine), nessuna bozza d'ordine). Se si lasciano
-aperti entrambi i riepiloghi e si conferma prima l'ordine, quello senza ordine (giacenza prima/dopo) risulta superato
-alla conferma: «Dopo il mio riepilogo qualcosa è cambiato…» e la versione aggiornata da confermare.
+di «ordine», «2 kg senza ordine» senza prodotto (la domanda del prodotto, «quanto burro ho?» che non ne è la risposta)
+e il caso misto, senza proposte; burro oltre il residuo con la riga del sito sotto la domanda, i pulsanti superati, la
+trappola del pistacchio e «3 kg di pistacchio» con due domande sull'ordine aperte, niente sull'ordine; la prova di
+accettazione del turno in un solo dialogo, nell'ordine del turno: burro 10 ordinati, 6 ricevuti, 7 arrivati → una
+quantità alla volta, «sull'ordine 4 kg» con il riepilogo, la riga del sito a domanda chiusa, vecchi pulsanti, prodotto
+sconosciuto, «3 kg di burro» con il riepilogo; poi le due conferme con doppio tocco e ripetute: ordine 10 su 10,
+giacenza +7, due movimenti nuovi da 4 kg (ricevimento dell'ordine, riga d'ordine) e 3 kg (ricevimento senza ordine),
+nessuna bozza d'ordine; la stessa prova nell'ordine naturale su un nuovo ordine). Con entrambi i riepiloghi aperti e
+l'ordine confermato per primo, quello senza ordine (giacenza prima/dopo) è superato: la sua conferma risponde «Dopo il
+mio riepilogo qualcosa è cambiato…» con la versione aggiornata e un pulsante nuovo, e serve un tocco in più. È la
+stessa proposta: il vecchio pulsante, dopo, risponde «Già fatto» con la stessa ricevuta.
 
 ## Produzione, banco e lotti: un fatto, una volta (ADR 015 · R4)
 

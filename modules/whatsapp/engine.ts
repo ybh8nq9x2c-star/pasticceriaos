@@ -670,9 +670,10 @@ async function onText(turn: Turn, body: string): Promise<void> {
   // Risposta breve: vale solo per la proposta che aspetta un dato.
   let waiting = open.find((p) => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
   if (waiting && await answer(turn, waiting, body)) return;
-  // La domanda dell'arrivo su un ordine superata da merce senza ordine o da un prodotto sconosciuto: si chiude, così
-  // né la risposta successiva («3 kg», «3 kg di burro») né il suo pulsante caricano merce su quell'ordine.
-  if (waiting && await leaveOrderQuestion(turn, waiting, body)) waiting = undefined;
+  // Le domande dell'arrivo su un ordine superate da merce senza ordine o da un prodotto sconosciuto: si chiudono tutte,
+  // così né la risposta successiva («3 kg», «3 kg di burro») né i loro pulsanti caricano merce su un ordine.
+  const left = await leaveOrderQuestions(turn, open, body);
+  if (waiting && left.has(waiting.id)) waiting = undefined;
 
   // L'etichetta di un'opzione scritta per intero («Merce arrivata», «Apri ricevimento») è quella scelta.
   const asked = open.find((p) => p.kind === 'choice');
@@ -1061,8 +1062,8 @@ async function showPrepared(
       if (result.field === 'arrival_amount' && frame?.kind === 'arrival') {
         const said = draft.payload as { orderId?: string | null; supplierId?: string | null; ingredientProductId?: string | null };
         const pinned: Frame = {
-          ...frame, orderId: said.orderId ?? frame.orderId, supplierId: said.supplierId ?? frame.supplierId,
-          ingredientId: said.ingredientProductId ?? frame.ingredientId,
+          ...frame, orderId: result.pin?.orderId ?? said.orderId ?? frame.orderId, supplierId: result.pin?.supplierId ?? said.supplierId ?? frame.supplierId,
+          ingredientId: result.pin?.ingredientProductId ?? said.ingredientProductId ?? frame.ingredientId,
         };
         if (preface) turn.out.push(text(preface));
         await askFrame(turn, { type: 'ask', question: result.question, pending: { field: 'arrival_amount', frame: pinned, options: result.options }, notes }, sourceEventId);
@@ -1196,14 +1197,23 @@ function amendBase(stored: StoredPayload): Frame | null {
     : stored.frame;
 }
 
-/** true = la domanda dell'arrivo su un ordine non vale più (`leavesOrderQuestion`) ed è stata chiusa. */
-async function leaveOrderQuestion(turn: Turn, proposal: repo.ProposalRow, body: string): Promise<boolean> {
-  const pending = proposal.pending as StoredPending | null;
-  if (proposal.kind !== 'question' || !pending?.frame) return false;
-  const asked: Pending = { field: pending.field, frame: pending.frame, index: pending.index, options: pending.options as Pending['options'] };
-  if (!leavesOrderQuestion(asked, body, { today: turn.today, catalog: turn.catalog })) return false;
-  await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
-  return true;
+/**
+ * Le domande dell'arrivo su un ordine ancora aperte che il messaggio supera (`leavesOrderQuestion`): si chiudono tutte,
+ * anche quelle dietro la più recente (burro e poi farina oltre il residuo: il «4 kg» del burro non resta valido).
+ * Ritorna gli id chiusi.
+ */
+async function leaveOrderQuestions(turn: Turn, open: repo.ProposalRow[], body: string): Promise<Set<string>> {
+  const asked = open.flatMap((proposal) => {
+    const pending = proposal.pending as StoredPending | null;
+    if (proposal.kind !== 'question' || pending?.field !== 'arrival_amount' || pending.frame?.kind !== 'arrival' || pending.frame.withoutOrder) return [];
+    return [{ proposal, pending: { field: pending.field, frame: pending.frame, index: pending.index, options: pending.options as Pending['options'] } satisfies Pending }];
+  });
+  const closed = new Set<string>();
+  if (asked.length === 0 || !leavesOrderQuestion(asked[0].pending, body, { today: turn.today, catalog: turn.catalog })) return closed;
+  for (const { proposal } of asked) {
+    if (await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' })) closed.add(proposal.id);
+  }
+  return closed;
 }
 
 async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Promise<boolean> {

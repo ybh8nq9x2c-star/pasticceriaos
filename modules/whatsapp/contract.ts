@@ -76,7 +76,11 @@ export type PreviewResult<R> =
   | { kind: 'ready'; title: string; lines: string[]; confirmLabel: string; resolved: R; state: unknown; sim?: SimulationView }
   | { kind: 'blocked'; message: string }
   | { kind: 'choose'; question: string; options: ChooseOption[] }
-  | { kind: 'ask'; question: string; field: OpenField; index?: number; options?: { label: string; value: string }[] }
+  | {
+      kind: 'ask'; question: string; field: OpenField; index?: number; options?: { label: string; value: string }[];
+      /** La domanda riguarda QUESTO ordine (arrivo oltre il residuo): ordine, fornitore e prodotto si fissano nel quadro. */
+      pin?: { orderId: string; supplierId: string; ingredientProductId: string };
+    }
   | { kind: 'done'; message: string };
 
 export interface Receipt {
