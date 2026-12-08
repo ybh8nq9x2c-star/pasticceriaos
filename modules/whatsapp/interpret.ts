@@ -40,7 +40,11 @@ export type Outcome =
    * `topic`: la consultazione a cui manca un dato («quale ricetta?»): la risposta breve che segue la completa.
    * `courtesy`: risposta a un saluto o a un grazie: si tace se nello stesso messaggio c'è altro da dire.
    */
-  | { type: 'unknown'; said: string; explained?: true; topic?: Draft; courtesy?: true };
+  | {
+      type: 'unknown'; said: string; explained?: true; topic?: Draft; courtesy?: true;
+      /** «Non trovo «…» tra i prodotti del gestionale»: un prodotto nominato che il catalogo non conosce. */
+      unknownProduct?: true;
+    };
 
 /**
  * L'ultima CONSULTAZIONE della stessa chat, se recente (la carica e la convalida il motore: stessa persona,
@@ -933,11 +937,39 @@ function strangerOutcome(clause: Clause, alongside: boolean): Outcome | null {
   if (clause.strangers.length === 0) return null;
   const many = clause.strangers.length > 1;
   const near = [...new Set(clause.strangers.map((s) => s.near).filter((n): n is string => !!n))];
-  return explain([
+  return named([
     `Non trovo ${clause.strangers.map((s) => `«${s.said}»`).join(', ')} tra i prodotti del gestionale${alongside ? `: non ${many ? 'li ho inclusi' : 'l\'ho incluso'}` : ''}.`,
     ...(near.length > 0 ? [`${near.map((n) => `«${n}»`).join(', ')} ${near.length === 1 ? 'è un altro prodotto' : 'sono altri prodotti'} e non ${near.length === 1 ? 'lo' : 'li'} uso al suo posto.`] : []),
     'Se ha un altro nome riscrivimelo; se è nuovo va prima creato dal sito.',
   ].join(' '));
+}
+const named = (said: string): Outcome => ({ type: 'unknown', explained: true, unknownProduct: true, said });
+
+/**
+ * Le parole di un arrivo che stanno al posto del prodotto senza essere nel catalogo («è arrivato il pistacchio»,
+ * «sono arrivati i pistacchi»), unite se vicine («la crema pasticcera»). Non lo sono le parole della consegna («il
+ * corriere», «il camion», «i pacchi») né quelle già riconosciute: fornitori, date, quantità, ricette, ingredienti.
+ */
+const DELIVERY_WORDS = /^(?:finalmente|corriere|camion|furgon[ei]|autista|trasportator[ei]|pacc(?:o|hi)|scatol[ae]|carton[ei]|cass[ae]|bancal[ei]|pedan[ae]|spedizion[ei]|carico|spesa|fornitur[ae]|stamani|tutt[oaie]|qualcosa|niente|nulla|bene|ciao|buongiorno|salve)$/u;
+function unnamedStrangers(clause: Clause): Stranger[] {
+  const covered = new Set([
+    ...spans(clause.dates), ...spans(clause.suppliers), ...spans(clause.supplierDoubts), ...spans(clause.recipes), ...spans(clause.recipeDoubts),
+    ...spans(clause.ingredients), ...spans(clause.ingredientDoubts), ...spans(clause.quantities),
+  ]);
+  const free = (i: number): boolean => {
+    const x = clause.tokens[i];
+    return !!x && x.kind === 'word' && x.norm.length >= 3 && !covered.has(i) && !STOPWORDS.has(x.norm) && !NOT_A_PRODUCT.test(x.norm)
+      && !VERB_START.test(x.norm) && !DELIVERY_WORDS.test(x.norm);
+  };
+  const found: Stranger[] = [];
+  for (let i = 0; i < clause.tokens.length; i++) {
+    if (!free(i)) continue;
+    let end = i + 1;
+    while (free(end)) end++;
+    found.push({ start: i, end, near: null, said: clause.tokens.slice(i, end).map((t) => t.raw).join(' ').toLowerCase() });
+    i = end;
+  }
+  return found;
 }
 
 // ── Una frase → i suoi esiti ─────────────────────────────────────────────────
@@ -1154,6 +1186,13 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     // La quantità scritta accanto al prodotto è la sua; altrimenti la prima che non è «quella attesa».
     const own = ing.pairs[0]?.quantity ?? null;
     const receivedQ = (own && own !== expectedQ ? own : null) ?? all.find((q) => q !== expectedQ) ?? null;
+    // Un arrivo sull'ordine che nomina un prodotto assente dal gestionale, senza quantità accanto («è arrivato il
+    // pistacchio»): si dichiara, come «3 kg di pistacchio». Prima il nome si perdeva: «Quanto è arrivato?», e la
+    // risposta («3 kg») finiva sull'unica riga d'ordine aperta, di un altro prodotto.
+    if (!off && clause.ingredients.length + clause.ingredientDoubts.length + clause.recipes.length + clause.recipeDoubts.length === 0) {
+      const unknown = unnamedStrangers(clause);
+      if (unknown.length > 0) return strangerOutcome({ ...clause, strangers: unknown }, false)!;
+    }
     // Senza ordine, un nome che vale più ingredienti: si sceglie fra quelli esistenti (come per gli ordini), mai il «più simile».
     if (off && clause.ingredients.length === 0) {
       const picked = doubt(clause.ingredientDoubts, 'ingredient', (ref) => arrivalFrame(ref.id, receivedQ, expectedQ ? expectedQ.amount : null, lotToken ? lotToken.raw : null));
@@ -1532,22 +1571,26 @@ function namesUnknownProduct(tokens: Token[], ctx: InterpretContext): boolean {
 
 /**
  * La domanda dell'arrivo su un ORDINE che un messaggio, senza esserne la risposta, supera: merce senza ordine
- * («registra il pistacchio senza ordine», «2 kg di farina senza ordine») o un prodotto che il catalogo non conosce
- * («3 kg di pistacchio»). Il motore la chiude: né una risposta successiva («3 kg», «3 kg di burro») né il suo pulsante
- * caricano più merce su quell'ordine. Un messaggio su altro («da ordinare: 5 kg di burro») la lascia aperta, e la
- * domanda senza ordine resta aperta per il prodotto giusto.
+ * («registra il pistacchio senza ordine», «2 kg di farina senza ordine»), un prodotto che il catalogo non conosce
+ * («3 kg di pistacchio», «da ordinare: 3 kg di pistacchio», «è arrivato il pistacchio»: «Non trovo…») o un messaggio
+ * che non capisco («pistacchio», «registra il pistacchio»). Il motore le chiude tutte: né una risposta successiva
+ * («3 kg», «3 kg di burro») né i loro pulsanti caricano più merce su un ordine. Un messaggio su altro, capito («quanto
+ * burro ho?», «da ordinare: 5 kg di burro», «butto 2 kg di farina senza ordine»), la lascia aperta, e la domanda senza
+ * ordine resta aperta per il prodotto giusto.
  */
 export function leavesOrderQuestion(pending: Pending, reply: string, ctx: InterpretContext): boolean {
   if (pending.field !== 'arrival_amount' || pending.frame.kind !== 'arrival' || pending.frame.withoutOrder) return false;
+  // La risposta a questa domanda («carica 4 kg», «4 kg sull'ordine e il resto senza ordine») non la supera.
+  if (answerPending(pending, reply, ctx) !== null) return false;
   const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
   const tokens = tokenize(reply, buildVocabulary(names));
-  // Un prodotto sconosciuto detto come merce, non dentro una richiesta sugli ordini («da ordinare: 3 kg di pistacchio»).
-  const orderTalk = /\b(?:ordin|riordin)\w*\b/u.test(words(tokens).replace(new RegExp(WITHOUT_ORDER.source, 'gu'), ' ').replace(new RegExp(ON_ORDER.source, 'gu'), ' '));
-  if (!orderTalk && namesUnknownProduct(tokens, ctx)) return true;
-  // Merce senza ordine secondo la lettura del messaggio da solo: un arrivo senza ordine (riepilogo, domanda o scelta).
-  // Uno scarto («butto 2 kg di farina senza ordine») o una domanda («… senza ordine?») non la chiudono.
+  if (namesUnknownProduct(tokens, ctx)) return true;
+  // La lettura del messaggio da solo: «Non trovo…», un messaggio non capito (l'aiuto), oppure un arrivo senza ordine
+  // (riepilogo, domanda o scelta). Uno scarto («butto 2 kg di farina senza ordine») o una domanda («… senza ordine?»)
+  // non la chiudono.
   return interpret(reply, ctx).some((o) =>
-    (o.type === 'write' && o.draft.actionId === 'receipts.record_without_order')
+    (o.type === 'unknown' && (!!o.unknownProduct || !o.explained))
+    || (o.type === 'write' && o.draft.actionId === 'receipts.record_without_order')
     || (o.type === 'ask' && o.pending.frame.kind === 'arrival' && !!o.pending.frame.withoutOrder)
     || (o.type === 'choice' && o.options.some((x) => x.frame.kind === 'arrival' && !!x.frame.withoutOrder)));
 }

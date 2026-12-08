@@ -15,15 +15,20 @@
 //    residuo) seguita alla lettera: sotto la domanda aperta tiene il burro e chiede «Quanti kg di Burro registro senza
 //    ordine?»; a domanda chiusa chiede quale prodotto è arrivato. I pulsanti delle domande superate e le risposte dopo un
 //    prodotto sconosciuto («registra il pistacchio senza ordine», «3 kg», «3 kg di burro») non caricano mai sull'ordine,
-//    anche con due domande sull'ordine aperte (farina e burro oltre il residuo);
+//    anche con due domande sull'ordine aperte (farina e burro oltre il residuo). Lo stesso dopo qualunque frase con un
+//    prodotto sconosciuto («da ordinare: 3 kg di pistacchio», «è arrivato il pistacchio») o non capita («pistacchio»),
+//    e un altro fornitore («4 kg da Molino») non è la risposta alla domanda sull'ordine a Bianchi;
 //  · la prova di accettazione del turno, un solo dialogo nell'ordine del turno: ordine di 10 kg di burro, 6 già
 //    ricevuti, ne arrivano 7. Una quantità alla volta, «sull'ordine 4 kg» con il suo riepilogo, la frase del sito a
 //    domanda chiusa, i vecchi pulsanti, un prodotto sconosciuto, «3 kg di burro» con il suo riepilogo; poi le due
 //    conferme (doppie e ripetute). Il riepilogo senza ordine, preparato prima del carico sull'ordine, non si applica
 //    vecchio: si mostra aggiornato e si conferma quello. Ordine chiuso a 10 su 10, giacenza +7, due movimenti nuovi da 4
 //    e 3 kg, solo quello da 4 kg collegato all'ordine;
-//  · la stessa prova nell'ordine naturale (ogni riepilogo confermato appena mostrato), su un nuovo ordine di burro.
+//  · la stessa prova nell'ordine naturale (ogni riepilogo confermato appena mostrato), su un nuovo ordine di burro;
+//  · un nome che vale più ingredienti (due cioccolati): si sceglie fra quelli esistenti, sempre senza ordine, a domanda
+//    chiusa e sotto la domanda del prodotto, con la quantità detta prima o insieme al nome.
 import { beforeAll, describe, expect, it } from 'vitest';
+import * as catalog from '@/modules/catalog/service';
 import * as goodsReceipts from '@/modules/goods-receipts/service';
 import * as ordering from '@/modules/ordering/service';
 import { body, buttonsOf, count, createWorld, stockOf, titleId, verbId, type World } from './world';
@@ -91,6 +96,8 @@ const openWrites = (actionId?: string) => count(w, 'whatsapp_proposals', (q) => 
   const open = q.eq('kind', 'write').eq('status', 'open');
   return actionId ? open.eq('action_id', actionId) : open;
 });
+/** Domande ancora aperte (una risposta breve le completerebbe). */
+const openQuestions = () => count(w, 'whatsapp_proposals', (q) => q.eq('kind', 'question').eq('status', 'open'));
 const hasConfirm = (messages: Awaited<ReturnType<World['chat']['say']>>) =>
   messages.some((m) => m.type === 'buttons' && m.buttons.some((b) => b.id.endsWith(':confirm')));
 /** L'ordine come l'ha lasciato il sito: inviato, niente arrivato, nessun ricevimento. */
@@ -308,6 +315,39 @@ describe('chat · merce arrivata senza ordine, a domanda chiusa', () => {
     expect(await facts('farina')).toEqual(flourBefore);
   });
 
+  it('dopo un prodotto sconosciuto in qualunque frase, o un messaggio non capito, nulla va sull\'ordine; un altro fornitore non è la risposta', async () => {
+    const before = await facts('burro');
+    expect(before.orderReceived).toBe(6);
+    for (const said of ['da ordinare: 3 kg di pistacchio', 'è arrivato il pistacchio', 'pistacchio']) {
+      const asked = await w.chat.say('sono arrivati 7 kg di burro');
+      expect(body(asked)).toContain('Quanto registro su quest\'ordine? Al massimo 4 kg.');
+      const button = titleId(asked, '4 kg');
+      const reply = await w.chat.say(said);
+      show(`Chat · sotto la domanda dell'ordine: «${said}»`, body(reply));
+      if (said !== 'pistacchio') expect(body(reply), said).toMatch(/^Non trovo «(?:3 kg di )?pistacchio» tra i prodotti del gestionale\./);
+      expect(await openQuestions(), said).toBe(0);
+      const after = await w.chat.say('3 kg');
+      show(`Chat · risposta «3 kg» (dopo «${said}»)`, body(after));
+      expect(body(after), said).not.toMatch(/Arrivo di Burro|Registra 3 kg|Ordine a Bianchi/);
+      expect(hasConfirm(after), said).toBe(false);
+      expect(body(await w.chat.tap(button)), said).toBe(STALE);
+      expect(await facts('burro'), said).toEqual(before);
+    }
+
+    // La domanda è sull'ordine a Bianchi: «4 kg da Molino» non è la risposta, nulla si prepara su quell'ordine.
+    const asked = await w.chat.say('sono arrivati 7 kg di burro');
+    const other = await w.chat.say('4 kg da Molino');
+    show('Chat · sotto la domanda dell\'ordine a Bianchi: «4 kg da Molino»', body(other));
+    expect(body(other)).not.toMatch(/Registra 4 kg|Arrivo di Burro|Ordine a Bianchi/);
+    expect(hasConfirm(other)).toBe(false);
+    expect(await openWrites()).toBe(0);
+    expect(await facts('burro')).toEqual(before);
+    // Messaggio non capito: la domanda è chiusa, il suo pulsante non vale più.
+    expect(await openQuestions()).toBe(0);
+    expect(body(await w.chat.tap(titleId(asked, '4 kg')))).toBe(STALE);
+    expect(await facts('burro')).toEqual(before);
+  });
+
   it('prova di accettazione, nell\'ordine del turno: due riepiloghi, poi le due conferme → 4 kg sull\'ordine e 3 kg senza ordine, due movimenti', async () => {
     // L'ordine del test precedente: 6 kg ricevuti, nessun movimento in più. La prova parte da qui.
     const start = await facts('burro');
@@ -472,6 +512,61 @@ describe('chat · merce arrivata senza ordine, a domanda chiusa', () => {
       { quantity: 4, type: 'purchase_receipt', reference: 'purchase_receipt', before: base, after: base + 4, order: orders.burro.orderId, orderLine: orders.burro.orderLineId, receipt: 'completed' },
       { quantity: 3, type: 'purchase_receipt', reference: 'purchase_receipt', before: base + 4, after: base + 7, order: null, orderLine: null, receipt: 'completed' },
     ]);
+  });
+
+  it('un nome che vale più ingredienti: si sceglie fra quelli esistenti, sempre senza ordine', async () => {
+    const add = (name: string) => w.site(async () => (await catalog.createIngredient({ name, unit: 'kg', supplierId: null, unitPrice: '9' })).id);
+    const chocolate = { dark: await add('Cioccolato fondente'), white: await add('Cioccolato bianco') };
+    const movements = await count(w, 'inventory_movements');
+    const loose = await count(w, 'purchase_receipts', (q) => q.is('purchase_order_id', null));
+    // Le opzioni nell'ordine del catalogo: qui si confrontano come insieme.
+    const choices = (messages: Awaited<ReturnType<World['chat']['say']>>) => buttonsOf(messages).buttons.map((b) => b.title);
+    const both = ['Cioccolato bianco', 'Cioccolato fondente'];
+
+    // A domanda chiusa, con la quantità.
+    const closed = await w.chat.say('registra 3 kg di cioccolato senza ordine');
+    show('Ambiguo · «registra 3 kg di cioccolato senza ordine»', body(closed));
+    expect(body(closed)).toContain('«cioccolato»: quale ingrediente intendi?');
+    expect([...choices(closed)].sort()).toEqual(both);
+    const dark = await w.chat.tap(titleId(closed, 'Cioccolato fondente'));
+    show('Ambiguo · scelto «Cioccolato fondente»', body(dark));
+    expect(body(dark)).toContain('Arrivo senza ordine · Cioccolato fondente');
+    expect(body(dark)).toContain('Arrivati: 3 kg');
+    expect(choices(dark)[0]).toBe('Carica 3 kg');
+    await w.chat.tap(verbId(dark, 'cancel'));
+
+    // Sotto la domanda del prodotto: il nome da solo, poi la quantità chiesta in chiaro.
+    expect(body(await w.chat.say('registra la merce in più in un ricevimento senza ordine'))).toBe('Quale prodotto è arrivato senza ordine? Scrivimi il nome com\'è nel catalogo e la quantità.');
+    const which = await w.chat.say('cioccolato');
+    show('Ambiguo · sotto la domanda del prodotto: «cioccolato»', body(which));
+    expect(body(which)).toContain('«cioccolato»: quale ingrediente intendi?');
+    expect([...choices(which)].sort()).toEqual(both);
+    const white = await w.chat.tap(titleId(which, 'Cioccolato bianco'));
+    show('Ambiguo · scelto «Cioccolato bianco»', body(white));
+    expect(body(white)).toBe('Quanti kg di Cioccolato bianco registro senza ordine?');
+    const three = await w.chat.say('3 kg');
+    show('Ambiguo · risposta «3 kg»', body(three));
+    expect(body(three)).toContain('Arrivo senza ordine · Cioccolato bianco');
+    expect(choices(three)[0]).toBe('Carica 3 kg');
+    await w.chat.tap(verbId(three, 'cancel'));
+
+    // Sotto la domanda del prodotto con la quantità già detta («2 kg senza ordine»), poi il nome ambiguo.
+    expect(body(await w.chat.say('2 kg senza ordine'))).toBe('Quale prodotto è arrivato senza ordine (2 kg)? Scrivimi il nome com\'è nel catalogo.');
+    const later = await w.chat.say('cioccolato');
+    expect([...choices(later)].sort()).toEqual(both);
+    const picked = await w.chat.tap(titleId(later, 'Cioccolato fondente'));
+    show('Ambiguo · «2 kg senza ordine», «cioccolato», scelto «Cioccolato fondente»', body(picked));
+    expect(body(picked)).toContain('Arrivo senza ordine · Cioccolato fondente');
+    expect(body(picked)).toContain('Arrivati: 2 kg');
+    await w.chat.tap(verbId(picked, 'cancel'));
+
+    // Nessun movimento, nessun ricevimento, nessuna proposta aperta; nessun ordine toccato (i cioccolati non ne hanno).
+    expect(await count(w, 'inventory_movements')).toBe(movements);
+    expect(await count(w, 'purchase_receipts', (q) => q.is('purchase_order_id', null))).toBe(loose);
+    expect(await openWrites()).toBe(0);
+    expect(await openQuestions()).toBe(0);
+    expect(await stockOf(w, chocolate.dark)).toBeFalsy();
+    expect(await stockOf(w, chocolate.white)).toBeFalsy();
   });
 });
 

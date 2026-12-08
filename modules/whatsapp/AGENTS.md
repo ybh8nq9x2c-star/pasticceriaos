@@ -343,13 +343,18 @@ in più in un ricevimento senza ordine.».
   ne vale più d'uno. Se la domanda non ha un fornitore, quello detto vale («burro da Molino» sotto la domanda del
   prodotto senza ordine), mai il fornitore predefinito del prodotto al suo posto.
 - **La domanda sull'ordine si chiude quando un messaggio la supera** (`leavesOrderQuestion` in `interpret.ts`,
-  `leaveOrderQuestions` nel motore). Decide la lettura del messaggio da solo: un arrivo senza ordine (riepilogo,
-  domanda o scelta: «registra il pistacchio senza ordine», «2 kg di farina senza ordine») oppure un prodotto
-  sconosciuto detto come merce, fuori da una richiesta sugli ordini. Si chiudono **tutte** le domande sull'ordine
+  `leaveOrderQuestions` nel motore). La risposta alla domanda non la supera mai. Decide la lettura del messaggio da
+  solo: un arrivo senza ordine (riepilogo, domanda o scelta: «registra il pistacchio senza ordine», «2 kg di farina
+  senza ordine»), un prodotto che il catalogo non conosce in qualunque frase, anche una richiesta sugli ordini (la
+  risposta è «Non trovo «…» tra i prodotti del gestionale…»: «3 kg di pistacchio», «da ordinare: 3 kg di
+  pistacchio», «è arrivato il pistacchio»; l'esito porta `unknownProduct`), oppure un messaggio che non capisco
+  (l'aiuto: «pistacchio», «registra il pistacchio», «4 kg da Molino»). Si chiudono **tutte** le domande sull'ordine
   ancora aperte, non solo l'ultima (burro e farina oltre il residuo: dopo «3 kg di pistacchio» né «3 kg» né i due
-  pulsanti caricano su un ordine, «Questo pulsante appartiene a un riepilogo superato…»). Uno scarto («butto 2 kg di
-  farina senza ordine»), una domanda («il burro è arrivato senza ordine?») o un messaggio su altro («da ordinare: 5
-  kg di burro», «da ordinare: 3 kg di pistacchio») la lasciano aperta; la domanda **senza** ordine resta aperta anche
+  pulsanti caricano su un ordine, «Questo pulsante appartiene a un riepilogo superato…»). Un messaggio capito su
+  altro, con prodotti noti, la lascia aperta: una consultazione («quanto burro ho?»), un ordine («da ordinare: 5 kg di
+  burro»), uno scarto («butto 2 kg di farina senza ordine»), una domanda («il burro è arrivato senza ordine?»), una
+  cortesia («grazie»). Limite: un prodotto sconosciuto senza quantità dentro una consultazione che nomina anche un
+  prodotto noto («quanto pistacchio e burro ho?») non la chiude. La domanda **senza** ordine resta aperta anche
   davanti a un prodotto sconosciuto, così il prodotto giusto detto dopo la completa senza ordine.
 - **Il controllo del server resta su due livelli.** Alla conferma il riesame (`settleProposal`) trova il residuo
   cambiato (un collega ha ricevuto dal sito): «Dopo il mio riepilogo qualcosa è cambiato…» e la domanda con il
@@ -421,6 +426,13 @@ prodotto. Regole (`WITHOUT_ORDER` e `offOrder` in `interpret.ts`, `NOT_A_FLAVOUR
   nuova e, dopo «Dimmi quale prodotto…», prendeva «3 kg di burro» come carico sull'ordine. Lo stesso con un prodotto
   sconosciuto («registra il pistacchio senza ordine» → «3 kg» → «3 kg di burro»): la domanda sull'ordine si chiude
   (sezione sopra) e la risposta resta senza ordine.
+- **Un arrivo che nomina un prodotto assente dal catalogo lo dichiara, anche senza quantità** (`unnamedStrangers`):
+  «è arrivato il pistacchio», «sono arrivati i pistacchi», «è arrivata la crema pasticcera» → «Non trovo
+  «pistacchio» tra i prodotti del gestionale…», come «3 kg di pistacchio». Prima il nome si perdeva: «Quanto è
+  arrivato?», e la quantità detta dopo finiva sull'unica riga d'ordine aperta, di un altro prodotto. Le parole della
+  consegna (`DELIVERY_WORDS`: corriere, camion, pacchi, finalmente…) e quelle che non sono mai un prodotto
+  (`NOT_A_PRODUCT`: merce, consegna, fornitore, ordine…) restano fuori: «è arrivata la merce», «è arrivato il
+  corriere» chiedono ancora la quantità. Vale per l'arrivo sull'ordine; senza ordine il prodotto si chiede.
 - **Un arrivo ancora senza prodotto prende il prodotto della risposta** («è arrivata la merce» o la riga del sito →
   «2 kg di farina»), se è uno solo e senza dubbi, con o senza ordine. Prima si perdeva: a domanda chiusa «2 kg di
   farina» finiva in «Dimmi quale prodotto…», e un arrivo sull'ordine poteva cadere sull'unica riga aperta di un altro
@@ -433,7 +445,10 @@ all'arrivo), `__integration__/31-arrivo-senza-ordine-chat.itest.ts` (ordini invi
 caso, doppio tap, un movimento e un ricevimento senza ordine, ordine fermo; burro con e senza quantità; le altre letture
 di «ordine», «2 kg senza ordine» senza prodotto (la domanda del prodotto, «quanto burro ho?» che non ne è la risposta)
 e il caso misto, senza proposte; burro oltre il residuo con la riga del sito sotto la domanda, i pulsanti superati, la
-trappola del pistacchio e «3 kg di pistacchio» con due domande sull'ordine aperte, niente sull'ordine; la prova di
+trappola del pistacchio e «3 kg di pistacchio» con due domande sull'ordine aperte, niente sull'ordine; «da ordinare: 3
+kg di pistacchio», «è arrivato il pistacchio», «pistacchio» e «4 kg da Molino» sotto la domanda sull'ordine a Bianchi,
+poi «3 kg» e il vecchio pulsante: niente sull'ordine; un nome che vale più ingredienti (due cioccolati) a domanda chiusa
+e sotto la domanda del prodotto, con la quantità prima o insieme al nome; la prova di
 accettazione del turno in un solo dialogo, nell'ordine del turno: burro 10 ordinati, 6 ricevuti, 7 arrivati → una
 quantità alla volta, «sull'ordine 4 kg» con il riepilogo, la riga del sito a domanda chiusa, vecchi pulsanti, prodotto
 sconosciuto, «3 kg di burro» con il riepilogo; poi le due conferme con doppio tocco e ripetute: ordine 10 su 10,

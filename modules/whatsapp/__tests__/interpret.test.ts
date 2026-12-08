@@ -783,8 +783,17 @@ describe('risposta alla domanda dell\'arrivo (arrival_amount)', () => {
       expect(answerPending(order, reply, CTX), reply).toBeNull();
       expect(leavesOrderQuestion(order, reply, CTX), reply).toBe(true);
     }
-    // Un messaggio su altro la lascia aperta (si serve da solo), e le parole di contorno non sono un prodotto.
-    for (const reply of ['da ordinare: 5 kg di burro', 'com\'è l\'ordine di Bianchi?', 'quanto burro ho?']) {
+    // Qualunque frase con un prodotto che il catalogo non conosce («Non trovo…»), anche una richiesta sugli ordini, e un
+    // messaggio non capito: la domanda sull'ordine si chiude, il «3 kg» che segue non va sull'ordine.
+    for (const reply of [
+      'da ordinare: 3 kg di pistacchio', 'ordina 3 kg di pistacchio', 'è arrivato il pistacchio', 'sono arrivati i pistacchi',
+      'pistacchio', 'registra il pistacchio', 'carica il pistacchio', 'quanto pistacchio ho?',
+    ]) {
+      expect(answerPending(order, reply, CTX), reply).toBeNull();
+      expect(leavesOrderQuestion(order, reply, CTX), reply).toBe(true);
+    }
+    // Un messaggio su altro, capito, la lascia aperta (si serve da solo), e le parole di contorno non sono un prodotto.
+    for (const reply of ['da ordinare: 5 kg di burro', 'com\'è l\'ordine di Bianchi?', 'quanto burro ho?', 'grazie', 'è il burro']) {
       expect(leavesOrderQuestion(order, reply, CTX), reply).toBe(false);
     }
     for (const reply of [
@@ -894,6 +903,21 @@ describe('risposta alla domanda dell\'arrivo (arrival_amount)', () => {
         actionId: 'receipts.record', orderId: 'o-1', supplierId: 's-bianchi', ingredientProductId: 'i-burro', receivedQty: 4, unit: 'kg',
       });
     }
+  });
+
+  it('un arrivo che nomina un prodotto assente dal catalogo lo dichiara, anche senza quantità; la consegna senza nome no', () => {
+    const notFound = (name: string) => `Non trovo «${name}» tra i prodotti del gestionale. Se ha un altro nome riscrivimelo; se è nuovo va prima creato dal sito.`;
+    for (const [said, name] of [
+      ['è arrivato il pistacchio', 'pistacchio'], ['sono arrivati i pistacchi', 'pistacchi'], ['è arrivata la crema pasticcera', 'crema pasticcera'],
+      ['è arrivato il pistacchio da Bianchi', 'pistacchio'],
+    ] as const) {
+      expect(run(said), said).toEqual([{ type: 'unknown', explained: true, unknownProduct: true, said: notFound(name) }]);
+    }
+    // La merce senza nome, la consegna, un prodotto del catalogo: come prima.
+    for (const said of ['è arrivata la merce', 'è arrivato il corriere', 'sono arrivati i pacchi', 'è arrivato finalmente']) {
+      expect(run(said)[0], said).toMatchObject({ type: 'ask', question: 'Quanto è arrivato? Scrivi la quantità ricevuta.' });
+    }
+    expect(run('è arrivato il burro')[0]).toMatchObject({ type: 'ask', pending: { frame: { ingredientId: 'i-burro' } } });
   });
 
   it('la trappola del prodotto sconosciuto: «registra il pistacchio senza ordine», «3 kg», «3 kg di burro» non finiscono sull\'ordine', () => {
