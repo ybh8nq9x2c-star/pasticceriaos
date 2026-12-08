@@ -12,7 +12,188 @@ interrotto.
 **Per il rilascio** servono, in quest'ordine, le migrazioni 098 e 099 e poi il codice
 (`supabase/migrations_v2/PRODUCTION_ROLLOUT.md` §37 e §38, ciascuna con il suo `_down`).
 
-## Candidato per `main` (7 dicembre, sera)
+## Candidato unico per `main` (8 dicembre)
+`proto/cosa-produrre-domani`: il codice verificato è `cd2a626`; sopra c'è soltanto il commit di questo aggiornamento
+(solo `reports/turno/`), che è lo SHA candidato. Parte da `eb68c38` e unisce `31c4a97` del ramo
+`fix/arrivo-senza-ordine` (base comune `5dc7a50`) nel merge `452f5d6`. I conflitti in `modules/whatsapp/interpret.ts`,
+nei test e nell'`AGENTS.md` del modulo sono risolti tenendo le garanzie di entrambi i rami: da `31c4a97` «senza ordine»
+a domanda chiusa (ricevimento senza ordine, mai bozza d'ordine né carico sull'ordine aperto) e la riga del sito seguita
+sotto la domanda; da `ce39488` e `1d887ac` la guardia sulle risposte alla domanda dell'arrivo e la quantità alla volta.
+Sopra il merge, tre commit per la prova di accettazione:
+- `41ecd32`: una quantità alla volta con il residuo vero nell'esempio, le quattro risposte sull'ordine, la domanda
+  esplicita senza ordine, la domanda del prodotto, la trappola del prodotto sconosciuto;
+- `342701f`: le richieste per conto loro sotto la domanda del prodotto, il nome ambiguo, ordine e fornitore fissati
+  nella domanda, le domande sull'ordine chiuse insieme;
+- `cd2a626`: un prodotto sconosciuto in qualunque frase chiude la domanda sull'ordine, e «è arrivato il pistacchio» si
+  dichiara.
+
+Rispetto a `origin/main` = `7e26e27` (riletto con `git fetch`) il ramo è 0 commit indietro e 29 avanti: il
+passaggio su `main` è un avanzamento veloce. Nessun push, deploy o migrazione in produzione. Per il rilascio resta la
+sequenza: migrazione 098 (§37) → migrazione 099 (§38) → push su `main`.
+
+### Prova di accettazione: burro, 10 kg ordinati, 6 ricevuti, ne arrivano 7
+La prova usa il motore vero con il trasporto finto dei collaudi: servizi, RPC, RLS e trigger veri, sullo stack locale
+isolato `bakeryos-domani`, con dati sintetici `@example.test`. È il test «prova di accettazione, nell'ordine del turno»
+di `31-arrivo-senza-ordine-chat.itest.ts`; i 6 kg sono ricevuti dal sito con un parziale vero. Il dialogo osservato,
+nell'ordine dei punti:
+
+**Prova · «sono arrivati 7 kg di burro»**
+
+> Ordine a Bianchi Latticini di oggi, martedì 8 dicembre
+> Ordinati: 10 kg · già arrivati: 6 kg · restano attesi: 4 kg
+> Burro · Ricevuti 7 kg, 3 kg oltre il residuo dell'ordine.
+> Così la conferma verrebbe rifiutata e non entrerebbe nulla: non la preparo.
+> Correggi la quantità, oppure registra la merce in più in un ricevimento senza ordine.
+> Quanto registro su quest'ordine? Al massimo 4 kg.
+
+**Prova · «4 kg sull'ordine e il resto senza ordine»**
+
+> Una quantità alla volta: quanto registro su quest'ordine (ad esempio «4 kg»)? La merce in più scrivimela a parte, ad esempio «3 kg senza ordine».
+
+**Prova · «sull'ordine 4 kg»**
+
+> *Arrivo di Burro*
+> Ordine a Bianchi Latticini di oggi, martedì 8 dicembre
+> Ordinati: 10 kg · già arrivati: 6 kg
+> Arrivati adesso: 4 kg
+> Con questo arrivo la riga è completa.
+
+**Prova · a domanda chiusa: «registra la merce in più in un ricevimento senza ordine»**
+
+> Quale prodotto è arrivato senza ordine? Scrivimi il nome com'è nel catalogo e la quantità.
+
+**Prova · vecchio pulsante «4 kg» (A)**
+
+> Questo pulsante appartiene a un riepilogo superato: usa quelli dell'ultimo messaggio.
+
+**Prova · vecchio pulsante «4 kg» (B)**
+
+> Questo pulsante appartiene a un riepilogo superato: usa quelli dell'ultimo messaggio.
+
+**Prova · «3 kg di pistacchio»**
+
+> Non trovo «3 kg di pistacchio» tra i prodotti del gestionale. Se ha un altro nome riscrivimelo; se è nuovo va prima creato dal sito.
+
+**Prova · «3 kg di burro»**
+
+> *Arrivo senza ordine · Burro*
+> Arrivati: 3 kg · fornitore Bianchi Latticini
+> Magazzino: prima 22 kg, dopo 25 kg
+> È un'entrata di merce, non un conteggio.
+
+**Prova · conferma «Registra 4 kg» (doppio tocco)**
+
+> Sto già eseguendo questa operazione: tra un momento ti mando l'esito.
+
+> Burro: 4 kg caricati a magazzino.
+> Ordine a Bianchi Latticini: arrivati 10 kg di 10 kg · riga completa.
+> Adesso in magazzino: 26 kg.
+
+**Prova · conferma «Carica 3 kg» del riepilogo preparato prima del carico (doppio tocco)**
+
+> Sto già eseguendo questa operazione: tra un momento ti mando l'esito.
+
+> Dopo il mio riepilogo qualcosa è cambiato nel gestionale: non ho applicato la versione vecchia. Questa è quella aggiornata:
+
+> *Arrivo senza ordine · Burro*
+> Arrivati: 3 kg · fornitore Bianchi Latticini
+> Magazzino: prima 26 kg, dopo 29 kg
+> È un'entrata di merce, non un conteggio.
+
+**Prova · conferma «Carica 3 kg (aggiornato)» (doppio tocco)**
+
+> Sto già eseguendo questa operazione: tra un momento ti mando l'esito.
+
+> Burro: 3 kg caricati a magazzino (senza ordine).
+> Adesso in magazzino: 29 kg.
+
+**Prova · conferma «Registra 4 kg» ripetuta**
+
+> Già fatto, non lo ripeto. La ricevuta era:
+> Burro: 4 kg caricati a magazzino.
+> Ordine a Bianchi Latticini: arrivati 10 kg di 10 kg · riga completa.
+> Adesso in magazzino: 26 kg.
+
+**Prova · conferma «Carica 3 kg (riepilogo vecchio)» ripetuta**
+
+> Già fatto, non lo ripeto. La ricevuta era:
+> Burro: 3 kg caricati a magazzino (senza ordine).
+> Adesso in magazzino: 29 kg.
+
+**Prova · conferma «Carica 3 kg (aggiornato)» ripetuta**
+
+> Già fatto, non lo ripeto. La ricevuta era:
+> Burro: 3 kg caricati a magazzino (senza ordine).
+> Adesso in magazzino: 29 kg.
+
+Fino alle conferme restano uguali giacenza, ricevuto sull'ordine (6 kg), stato dell'ordine, movimenti e ricevimenti.
+Il collaudo lo controlla dopo la domanda, dopo ciascuna delle due risposte, dopo i vecchi pulsanti e dopo il riepilogo
+senza ordine. Le proposte confermabili sono 0 fino al riepilogo sull'ordine, poi 1, poi 2.
+
+Nell'ordine del turno il riepilogo senza ordine è preparato prima del carico sull'ordine (giacenza prima 22 kg, dopo
+25 kg). Alla sua conferma la versione vecchia non si applica: compare quella aggiornata (prima 26 kg, dopo 29 kg) con un
+pulsante nuovo, quindi serve **un tocco in più**. È la stessa proposta, e dopo il vecchio pulsante risponde «Già fatto»
+con la stessa ricevuta. Ripetute più tardi, le tre conferme rispondono «Già fatto, non lo ripeto. La ricevuta era: …» e
+non fanno movimenti.
+
+Movimenti nuovi sul burro (`inventory_movements`, con il ricevimento e la riga d'ordine collegati):
+
+| Quantità | Giacenza prima → dopo | Tipo | Ricevimento | Ordine e riga d'ordine |
+|---|---|---|---|---|
+| 4 kg | 22 → 26 kg | `purchase_receipt` | completato: è il ricevimento dell'ordine nato dal parziale sul sito | ordine a Bianchi Latticini, riga del burro |
+| 3 kg | 26 → 29 kg | `purchase_receipt` | completato, senza ordine | nessuno |
+
+Dati finali rispetto all'inizio della prova:
+- ordine ricevuto, riga a 10 kg su 10;
+- giacenza +7 kg (22 → 29);
+- due movimenti nuovi, da 4 e da 3 kg, e solo il primo è collegato all'ordine;
+- il carico sull'ordine usa il ricevimento già aperto dal sito, quindi nessun ricevimento nuovo dell'ordine;
+- un ricevimento senza ordine in più;
+- nessuna bozza d'ordine.
+
+Le altre parti del punto 3 e le varianti, nella 31 e nella 30:
+- **A domanda aperta** la riga del sito tiene il burro e chiede «Quanti kg di Burro registro senza ordine?», con il nome
+  scritto come nel catalogo. Il vecchio pulsante «4 kg» risponde «Questo pulsante appartiene a un riepilogo superato:
+  usa quelli dell'ultimo messaggio.».
+- **Prodotto mancante:** «Quale prodotto è arrivato senza ordine? Scrivimi il nome com'è nel catalogo e la quantità.».
+  Con la quantità già detta: «Quale prodotto è arrivato senza ordine (2 kg)? Scrivimi il nome com'è nel catalogo.». Una
+  richiesta per conto suo, come «quanto burro ho?», non è la risposta: si serve da sola e la domanda resta.
+- **Prodotto ambiguo** (due cioccolati a catalogo): ««cioccolato»: quale ingrediente intendi?» con le due scelte. Vale a
+  domanda chiusa e sotto la domanda del prodotto, sempre senza ordine e con la quantità detta.
+- **Prodotto sconosciuto:** dopo uno di questi messaggi, né «3 kg» né il vecchio pulsante caricano sull'ordine:
+  - «registra il pistacchio senza ordine»;
+  - «3 kg di pistacchio»;
+  - «da ordinare: 3 kg di pistacchio»;
+  - «è arrivato il pistacchio», che ora risponde «Non trovo «pistacchio» tra i prodotti del gestionale…»;
+  - un messaggio non capito.
+
+  Con due domande sull'ordine aperte (farina e burro) si chiudono entrambe. «4 kg da Molino» sotto la domanda
+  sull'ordine a Bianchi non prepara nulla.
+- **Le quattro risposte del punto 2** (nella 30), ciascuna sullo stesso arrivo di 7 kg, mostrano «Arrivo di Burro»,
+  «Ordine a Bianchi Latticini…», «Ordinati: 10 kg · già arrivati: 6 kg», «Arrivati adesso: 4 kg» e «Registra 4 kg». Il
+  solo testo non muove la giacenza.
+- **La stessa prova nell'ordine naturale**, su un nuovo ordine e con ogni riepilogo confermato appena mostrato: nessun
+  tocco in più e gli stessi due movimenti (4 kg sull'ordine, 3 kg senza ordine).
+
+### Verifiche su `cd2a626`
+Tutte sullo stack isolato `bakeryos-domani`, con l'app ricostruita dal candidato:
+- typecheck pulito;
+- unitaria 143 file / 2034 test;
+- lint 0 errori (41 avvisi, tutti preesistenti e nessuno nei file toccati);
+- build dell'app riuscita, dentro `local.sh all`;
+- canale su stack riazzerato: 31 file / 580 test, con i collaudi 30 (7) e 31 (9) e i DDT 13 e 16 verdi al primo giro;
+- e2e completa con `local.sh all` (stack da zero, seed, build dal worktree, Playwright) e le copie temporanee di 97–99,
+  poi tolte: 205 superati, 13 saltati, 0 falliti in 8,5 minuti. Sono verdi H4e di `95-faseH-s3`, H6 di
+  `87-home-mattina`, F0 di ADR 018 (8 prove da desktop e 8 da telefono) e `998-ricevimento-residuo`. Le 13 saltate
+  sono le stesse della corsa su `ce39488`.
+
+Nessun fallimento DDT da conservare: la 13 e la 16 sono passate al primo giro, sullo stack riazzerato poco prima. Il
+worktree è rimasto fermo durante le verifiche: HEAD `cd2a626` all'inizio e alla fine, nessuna copia temporanea rimasta,
+stato pulito tranne `supabase/.temp/`.
+
+## Candidato precedente (7 dicembre, sera)
+Superato dal candidato unico qui sopra; resta per la storia delle correzioni.
+
 `proto/cosa-produrre-domani`: il codice è in `ce39488` (le due correzioni dell'agente, sopra `e8acebb` e il rapporto
 `aa27384`) e in `1d887ac` (8 dicembre: la risposta composta alla domanda dell'arrivo, sopra due commit di soli
 `reports/`); sopra ci sono due commit che toccano soltanto `reports/` (il secondo è questo aggiornamento). Rispetto a
@@ -68,8 +249,8 @@ Oltre le due correzioni, `ce39488` cambia tre cose collegate, da tenere o toglie
   resta a 12); se il messaggio ha più di una quantità la domanda viene ripetuta. È un ingresso nuovo verso
   `receipts.record_without_order`, in più rispetto al percorso che c'era già. Fino a `1d887ac` una risposta con una
   parte sull'ordine e il resto fuori («8 kg sull'ordine e il resto senza ordine») diventava 8 kg senza ordine; ora si
-  richiede una quantità alla volta. Il suggerimento «2 kg senza ordine» della domanda vale solo a domanda aperta: a
-  domanda chiusa la frase è letta come una consultazione degli ordini (`orders.status`, osservato sull'interprete);
+  richiede una quantità alla volta. Dal candidato unico, a domanda chiusa «2 kg senza ordine» chiede quale prodotto è
+  arrivato senza ordine (sezione sopra);
 - il valore del pulsante usa `answerQty`, senza separatore delle migliaia, perché «12.000 kg» si rileggeva 12. Il
   testo della domanda invece scrive la quantità per intero con il separatore da 10.000 in su («Al massimo
   12.000 kg»), e quella cifra copiata a mano si rilegge ancora 12.
@@ -307,7 +488,9 @@ conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («N
   21 su Telegram con la risposta osservata e il caso senza ricette fattibili · `e8acebb` riepilogo DDT sul residuo
   effettivo dell'ordine · `aa27384` rapporto del candidato · `ce39488` le due correzioni dell'agente (arrivo oltre il
   residuo, copertura con i dati mancanti nella prima frase) · `16267a5`, `5dc7a50` rapporto del candidato · `1d887ac`
-  risposta composta alla domanda dell'arrivo · l'ultimo, solo `reports/`, con questo aggiornamento.
+  risposta composta alla domanda dell'arrivo · `531b8c9`, `eb68c38` rapporto · `452f5d6` unione di
+  `fix/arrivo-senza-ordine` (`31c4a97`) · `41ecd32`, `342701f`, `cd2a626` prova di accettazione dell'arrivo oltre il
+  residuo · l'ultimo, solo `reports/`, con questo aggiornamento.
 - Schermate da telefono degli stati decisivi: `reports/turno/after-*.png` (turno intero: banco prima, sfornata,
   banco dopo; ricetta incompleta; copertura della mattina e dose in più; bozza ripresa in chat e dopo il login;
   agente nelle pagine; DDT: prima differenza, foto, prima della conferma, rifiuto); «prima» in `before-*.png`. Il
@@ -348,17 +531,23 @@ conti a mente, P2a), alla sfornata («Di quale prodotto?», P4d) e al forno («N
 - Riepilogo del ricevimento: legge le righe salvate (la conferma salva prima le modifiche in sospeso e il database
   resta l'ultima guardia) e solo le righe collegate a una riga d'ordine (una riga non collegata dello stesso prodotto
   la abbina il database). In chat l'arrivo oltre il residuo (`receipts.record`) non prepara più la conferma (da
-  `ce39488`). «Senza ordine» però si capisce solo come risposta alla domanda sulla quantità: scritta da sola, a
-  domanda già chiusa, «registra 2 kg di farina senza ordine» l'interprete la legge come una bozza d'ordine
-  (`orders.draft_create` per Molino Verdi, osservato sull'interprete nel test di unità, non come risposta in chat;
-  una scrittura passa comunque dal riepilogo e dal pulsante). Il messaggio in chat riprende la frase del sito sul
-  ricevimento senza ordine: l'utente ha deciso di tenerla (7 dicembre, sera). La correzione dell'interprete per
-  «senza ordine» a domanda chiusa è sul ramo `fix/arrivo-senza-ordine` (`31c4a97`, sopra `5dc7a50`, non unito): tocca
-  la stessa funzione di `1d887ac` e va riportata sopra il candidato prima di unirla. Sotto la domanda dell'arrivo «8
-  kg», «8 kg sull'ordine» e «8 kg nell'ordine» rispondono; «8 kg su quest'ordine», «8 kg per l'ordine» e «sull'ordine
-  8 kg» no: l'interprete li legge come una consultazione degli ordini (`orders.status`), che si serve da sola, e la
-  domanda resta aperta (la guardia di `ce39488`; osservato sull'interprete). La domanda ripetuta «Una quantità alla
-  volta…» porta sempre l'esempio «8 kg», qualunque sia il residuo.
+  `ce39488`). La frase del sito sul ricevimento senza ordine resta nel messaggio: l'ha deciso l'utente (7 dicembre,
+  sera).
+- Chat, arrivo e «senza ordine» nel candidato unico. Limiti noti:
+  - nell'ordine del turno la conferma del riepilogo senza ordine chiede un tocco in più, sulla versione aggiornata;
+  - sotto la domanda sull'ordine, un messaggio non capito la chiude, e la quantità va riscritta insieme all'arrivo;
+    fa lo stesso una parola di contorno accanto alla quantità che non è nell'elenco (`BESIDE_QUANTITY`);
+  - una parola della consegna fuori dall'elenco (`DELIVERY_WORDS`) si legge come prodotto sconosciuto: «è arrivato
+    il fattorino» risponde «Non trovo «fattorino»…»;
+  - sotto la domanda del prodotto, «è il burro» non è la risposta (basta il nome) e riceve il messaggio sul filo della
+    conversazione;
+  - un nome ambiguo con una confezione, come «2 cartoni di cioccolato», non si sceglie: il messaggio si serve da solo;
+  - un prodotto sconosciuto senza quantità dentro una consultazione che nomina anche un prodotto noto («quanto
+    pistacchio e burro ho?») non chiude la domanda sull'ordine;
+  - senza il pulsante del residuo l'esempio della quantità alla volta non ha numeri;
+  - la domanda scrive il nome com'è nel catalogo: «Quanti kg di Burro…»;
+  - il testo della domanda scrive «12.000 kg» da 10.000 in su, e quella cifra copiata a mano si rilegge 12 (il pulsante
+    no).
 - Forma da ritoccare: per un giorno oltre domani la risposta dice «per le 7:30 del mercoledì 9 dicembre» (meglio
   «di mercoledì 9 dicembre»). Le voci C09 e C10 dell'inventario delle azioni (punto 2) sono entrate nel commit
   del punto 3 (`a5f1102`).

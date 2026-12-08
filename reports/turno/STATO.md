@@ -301,6 +301,21 @@ Il branch segue `origin/main`: **mai un push senza argomenti**.
   esistenti; «2 kg senza ordine» come risposta; pulsante con `answerQty`): `RAPPORTO.md`, sezione «Candidato per
   `main`».
 
+- Candidato unico per `main` (2026-12-08). Il codice è `cd2a626`, sopra `eb68c38`, con `31c4a97`
+  (`fix/arrivo-senza-ordine`) unito nel merge `452f5d6` e la prova di accettazione dell'arrivo oltre il residuo in
+  `41ecd32`, `342701f` e `cd2a626`. Lo SHA candidato è il commit di soli `reports/` sopra, 29 avanti e 0
+  indietro rispetto a `origin/main` = `7e26e27`. Prova sul burro (10 kg ordinati, 6 ricevuti, ne arrivano 7):
+  - una quantità alla volta con il residuo vero;
+  - le quattro risposte sull'ordine;
+  - la frase del sito a domanda aperta e chiusa;
+  - prodotto mancante, ambiguo e sconosciuto;
+  - due conferme doppie e ripetute: ordine 10 su 10, giacenza +7 e due movimenti, 4 kg sull'ordine e 3 kg senza.
+
+  Verifiche su `cd2a626`: typecheck pulito; unitaria 143 file / 2034 test; lint 0 errori; build riuscita; canale
+  31 file / 580 test (DDT 13 e 16 verdi al primo giro); e2e completa 205 superati, 13 saltati, 0 falliti (H4e, H6,
+  F0 e 998 verdi). Dialogo, movimenti e limiti: `RAPPORTO.md`, sezione «Candidato unico per `main`».
+
 ## Prossimo passo
-- Decisione dell'utente sul rilascio: 098 e 099 in produzione prima del codice (§37 e §38), poi il merge su main.
+- Decisione dell'utente sul rilascio: migrazione 098 (§37) → migrazione 099 (§38) → push su `main` (avanzamento
+  veloce allo SHA candidato).
   Niente push finché non lo chiede.
