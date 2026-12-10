@@ -65,11 +65,16 @@ export interface PracticeState {
 }
 
 /** La pratica di QUESTO documento non ha più nulla da fare (in una sessione condivisa il ricevimento può restare aperto per un altro DDT). */
+/** 100 — Caricato di una riga del DDT con le sue parti (lotti, fuori ordine): col residuo a zero la riga resta a 0. */
+export const loadedOf = (l: Pick<PracticeLineState, 'qtyPosted' | 'parts'>) => l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0);
+/** Ricevuto di una riga del DDT con le sue parti. */
+export const receivedOf = (l: Pick<PracticeLineState, 'qtyReceived' | 'parts'>) => l.qtyReceived + l.parts.reduce((t, x) => t + x.quantity, 0);
+
 export function practiceClosed(p: PracticeState): boolean {
   if (p.status === 'completed') return true;
   if (!p.shared) return false;
   const read = p.lines.filter((l) => l.read);
-  return read.length > 0 && read.every((l) => l.qtyPosted > 0 && !l.openReason && l.qtyReceived <= l.qtyPosted + 1e-9);
+  return read.length > 0 && read.every((l) => loadedOf(l) > 0 && !l.openReason && receivedOf(l) <= loadedOf(l) + 1e-9);
 }
 
 const n = (v: unknown): number => (v === null || v === undefined ? 0 : Number(v));

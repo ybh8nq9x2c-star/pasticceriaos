@@ -79,10 +79,10 @@ export function CompleteReceiptBar({
   // Righe d'ordine oltre il residuo dell'ordine (stessa regola del rifiuto P0046): sulle righe salvate.
   const overOrder = useMemo(() => overResidualLines(receipt.lines, receipt.orderLines), [receipt.lines, receipt.orderLines]);
   // I DDT (numero nella chiave della riga, «5912·code:…») da cui vengono le righe oltre il residuo.
-  const fromDdt = useMemo(() => [...new Set(overOrder.flatMap((o) => {
-    const key = receipt.lines.find((l) => l.id === o.lineId)?.documentKey ?? null;
-    return key && key.includes('·') ? [key.split('·')[0]] : [];
-  }))], [overOrder, receipt.lines]);
+  // Le righe in bozza della riga d'ordine (non la prima: può essere quella di un altro DDT, già caricata).
+  const fromDdt = useMemo(() => [...new Set(overOrder.flatMap((o) => receipt.lines
+    .filter((l) => l.orderLineItemId === o.orderLineItemId && l.qtyReceived > l.qtyPosted && (l.documentKey ?? '').includes('·'))
+    .map((l) => l.documentKey!.split('·')[0])))], [overOrder, receipt.lines]);
   const hasWork = toPost.length > 0 || draft.dirtyCount > 0;
   const canComplete = editable && hasWork && blocking.length === 0;
   const canCancel = editable && receipt.lines.every((l) => l.qtyPosted === 0);
@@ -265,8 +265,8 @@ export function CompleteReceiptBar({
                   // 100: la riga viene da una pratica del DDT: la sua conferma divide da sola la parte in più (fuori
                   // ordine, lotto per lotto), senza ricopiare nulla. Oggi quella conferma è in chat.
                   <p className="mt-1 text-ink-muted" data-testid="receipt-over-residual-practice">
-                    {fromDdt.map((n) => `DDT ${n}`).join(', ')}: in chat, «Registra carico · DDT {fromDdt[0]}» carica il residuo dell&apos;ordine
-                    e mette il resto fuori ordine, con i suoi lotti e le scadenze.
+                    Dal DDT {fromDdt.join(', ')}: in chat scrivi «riprendi DDT {fromDdt[0]}» e conferma «Registra carico»: carica il
+                    residuo dell&apos;ordine e mette il resto fuori ordine, con i suoi lotti e le scadenze.
                   </p>
                 )}
               </div>

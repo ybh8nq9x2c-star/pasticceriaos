@@ -62,7 +62,7 @@ export async function PracticePanel({ receiptId, documentId, canWrite }: { recei
                 Sul DDT: {s.quantity !== null ? `${n(s.quantity)} ${s.unitSaid ?? s.unit ?? ''}` : 'quantità non leggibile'}
                 {' · '}Ricevute: {received > 0 ? `${n(received)} ${l.unit}` : 'da indicare'}
                 {l.packSize && s.unitSaid ? ` · 1 ${s.unitSaid} = ${n(l.packSize)} ${l.unit}${l.packBasis === 'remembered' ? ' (formato ricordato)' : ''}` : ''}
-                {l.qtyPosted > 0 ? ` · caricate ${n(l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0))} ${l.unit}` : ''}
+                {l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0) > 0 ? ` · caricate ${n(l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0))} ${l.unit}` : ''}
               </p>
               {/* Bozza salvata (chat o app) e non ancora caricata: la conferma di QUESTO DDT la caricherà. */}
               {received - (l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0)) > 0.0001 && (

@@ -19,7 +19,7 @@ import {
   attentionLine, dmy, isoOf, joinItaliano, lineExceptions, priceFacts, priceText, goodsCheck, shortName, splitLotsOnOrder, type SheetLine,
 } from '@/modules/goods-receipts/ddt-practice';
 import { documentKeys, itemKey, newProductName, proposeLink, type LinkCandidate, type VerifiedLink } from '@/modules/goods-receipts/item-links';
-import { documentBySha, loadPractice, practiceByIdentity, practiceClosed, practiceOfDocument, sheetOf, type Basis, type PracticeLineState, type PracticeState } from '@/modules/goods-receipts/practice-state';
+import { documentBySha, loadedOf, loadPractice, practiceByIdentity, practiceClosed, practiceOfDocument, sheetOf, type Basis, type PracticeLineState, type PracticeState } from '@/modules/goods-receipts/practice-state';
 import * as receipts from '@/modules/goods-receipts/service';
 import { convertQty } from '@/modules/goods-receipts/units';
 import * as ordering from '@/modules/ordering/service';
@@ -104,7 +104,7 @@ async function alreadyReceived(receiptId: string, name: string, how: string, doc
     kind: 'done',
     message: [
       `${name}${p.supplierName ? ` di ${p.supplierName}` : ''} è già stato ricevuto (${how}): non carico nulla una seconda volta.`,
-      ...p.lines.filter((l) => l.qtyPosted > EPS).slice(0, 15).map((l) => `• ${l.productName ?? l.description}: ${qty(l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0), l.unit)}`),
+      ...p.lines.filter((l) => loadedOf(l) > EPS).slice(0, 15).map((l) => `• ${l.productName ?? l.description}: ${qty(l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0), l.unit)}`),
       'Residuo da ricevere: nessuno.', ...(link ? [link] : []),
     ].join('\n'),
   };
@@ -335,7 +335,8 @@ const nameOf = (l: PracticeLineState) => l.productName ?? shortName(l.descriptio
 const headOf = (l: PracticeLineState) => `r.${l.position ?? '?'} ${nameOf(l)}`;
 const leftOpen = (l: PracticeLineState) => (l.openReason ?? '').startsWith(LEFT_OPEN);
 /** Le righe del foglio ancora da lavorare (nulla caricato, non lasciate aperte). */
-const workable = (p: PracticeState) => p.lines.filter((l) => l.read && l.qtyPosted <= EPS && !leftOpen(l));
+// Una riga già caricata, anche solo nelle sue parti (residuo a zero: la riga resta a 0, le parti fuori ordine caricate), non si ripropone.
+const workable = (p: PracticeState) => p.lines.filter((l) => l.read && loadedOf(l) <= EPS && !leftOpen(l));
 
 interface Question { kind: PracticeAnswer['kind'] | 'remember' | 'supplier_missing' | 'residual'; line: PracticeLineState | null; similar?: PracticeLineState[] }
 
@@ -372,7 +373,7 @@ function nextQuestion(p: PracticeState, links: readonly VerifiedLink[], products
   }
   // Ripresa di una pratica già caricata: restano solo righe lasciate aperte → si richiedono (solo quelle).
   if (work.length === 0 && reask) {
-    for (const l of p.lines.filter((x) => x.read && leftOpen(x) && x.qtyPosted <= EPS)) {
+    for (const l of p.lines.filter((x) => x.read && leftOpen(x) && loadedOf(x) <= EPS)) {
       const q = ask(l) ?? { kind: 'quantity' as const, line: l };
       return q;
     }
@@ -581,7 +582,7 @@ async function draftLinks(p: PracticeState, choice: 'same' | 'new'): Promise<Pre
 async function draftAnswer(p: PracticeState, answer: Exclude<PracticeAnswer, { kind: 'supplier' | 'prices' | 'links' }>): Promise<PreviewResult<PracticeResolved>> {
   const l = p.lines.find((x) => x.position === answer.position);
   if (!l || !l.read) return blocked('Questa riga non è più nella pratica: riprendila dall\'inizio.');
-  if (l.qtyPosted > EPS && answer.kind !== 'quantity' && answer.kind !== 'open') return blocked(`${headOf(l)} è già caricata: si corregge dall'app, con una rettifica.`);
+  if (loadedOf(l) > EPS && answer.kind !== 'quantity' && answer.kind !== 'open') return blocked(`${headOf(l)} è già caricata: si corregge dall'app, con una rettifica.`);
   const s = sheetOf(l)!;
   const state = await receiving.loadReceivingState({ supplierId: p.supplierId!, number: null, date: null });
   const taken = new Set(state.takenNames);
@@ -864,7 +865,7 @@ async function previewPractice(payload: PracticePayload, ctx: ActionContext): Pr
 
   // Prezzi da completare dopo un carico (passo accessorio fallito): si rifà solo quello, anche da solo alla ripresa.
   const missing = missingPrices(p);
-  if (answer?.kind === 'prices' || (!answer && missing.length > 0 && p.lines.some((l) => l.qtyPosted > EPS))) {
+  if (answer?.kind === 'prices' || (!answer && missing.length > 0 && p.lines.some((l) => loadedOf(l) > EPS))) {
     if (!p.documentId) return blocked('Questa pratica non ha un documento archiviato.');
     const prices = missing;
     if (prices.length === 0) return { kind: 'done', message: `I prezzi del ${name} sono già completi sul documento.` };
@@ -876,7 +877,7 @@ async function previewPractice(payload: PracticePayload, ctx: ActionContext): Pr
     };
   }
   if (p.status === 'completed') {
-    const posted = p.lines.filter((l) => l.qtyPosted > EPS);
+    const posted = p.lines.filter((l) => loadedOf(l) > EPS);
     return {
       kind: 'done',
       message: [`La pratica del ${name}${p.supplierName ? ` di ${p.supplierName}` : ''} è chiusa: merce già registrata, non carico nulla una seconda volta.`,

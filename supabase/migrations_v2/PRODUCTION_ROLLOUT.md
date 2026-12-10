@@ -2279,4 +2279,4 @@ union all select 'info:somma giacenze', (select coalesce(sum(current_quantity),0
   di prima e non esiste un `_down` (toglierla perderebbe lotti, parti fuori ordine e collegamenti alle righe dei DDT già
   registrati). Righe con `part_of` o `off_order` già caricate restano movimenti normali del registro.
 - **Dopo**: dall'app la conferma di tutto il ricevimento non divide la parte oltre il residuo (rifiuto P0046, nessun
-  carico, come prima); la barra di conferma indica il DDT e la conferma «Registra carico · DDT N» in chat, che divide.
+  carico, come prima); la barra di conferma indica il DDT da cui viene la riga e in chat «riprendi DDT N» → «Registra carico», che divide.

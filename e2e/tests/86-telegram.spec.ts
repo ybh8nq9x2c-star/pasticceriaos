@@ -684,6 +684,16 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     expect(preview).toContain(`• Farina 00 · 4 kg (DDT ${n1})`);
     expect(preview).not.toMatch(/non si legge|si divide dall'app/);
 
+    // 2b) Prima del tocco, nel sito: la conferma di tutto il ricevimento andrebbe oltre il residuo; la barra lo dice e
+    // rimanda al DDT giusto (il n2, non il n1 che ha la prima riga dello zucchero).
+    await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
+    await page.goto(`/receipts/${receiptId}`);
+    await expect(page.getByTestId('receipt-over-residual')).toBeVisible();
+    await expect(page.getByTestId('receipt-over-residual-practice')).toContainText(`Dal DDT ${n2}: in chat scrivi «riprendi DDT ${n2}»`);
+    await expect(page.getByTestId('receipt-over-residual-practice')).not.toContainText(n1);
+    await page.getByTestId('receipt-over-residual').scrollIntoViewIfNeeded();
+    await snap(page, 'T11-prima-della-conferma');
+
     // 3) Un tocco: magazzino +5, ordine +2, LZA 1 e LZB 4 con le scadenze, farina ancora in bozza.
     const confirm = confirmOf(step)!.callback_data;
     const done = textOf(await tap(request, confirm));
@@ -711,7 +721,6 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     expect(db(`select quantity_delta::numeric(12,1) from inventory_movements where reference_type = 'purchase_receipt' and reference_id = '${receiptId}' order by created_at, quantity_delta`)).toBe(moves);
 
     // 5) Nel sito: la pratica del n2 con entrambi i lotti e la parte fuori ordine; le righe del ricevimento lo ripetono.
-    await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
     await page.goto(`/receipts/${receiptId}`);
     const panels = page.getByTestId('receipt-practice');
     await expect(panels.first()).toBeVisible();

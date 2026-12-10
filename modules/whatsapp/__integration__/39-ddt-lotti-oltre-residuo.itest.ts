@@ -6,7 +6,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as ordering from '@/modules/ordering/service';
 import * as goodsReceipts from '@/modules/goods-receipts/service';
-import { loadPractice } from '@/modules/goods-receipts/practice-state';
+import { loadPractice, practiceClosed as practiceClosedOf } from '@/modules/goods-receipts/practice-state';
 import { ddtColumns } from '../__tests__/ddt-columns.fixture';
 import { TelegramTestChat, tgText, tgVerb, type TelegramSent } from './telegram-chat';
 import { addMember, body, createWorld, linkTelegramChat, png, stockOf, verbId, type Member, type MimoScript, type World } from './world';
@@ -218,5 +218,68 @@ describe('più lotti sulla stessa riga del DDT, oltre il residuo dell\'ordine', 
     expect(lines.filter((l) => l.id === parent.id || l.part_of === parent.id).map((l) => l.qty_posted)).toEqual([1, 1, 3]);
     expect(lines.find((l) => l.product_id === w.ingredients.farina && !l.part_of)).toMatchObject({ qty_received: 4, qty_posted: 0 });
     console.info(`\n── RICEVUTE OSSERVATE (5912) ──\n${receipts.join('\n\n')}\n── MOVIMENTI ──\n${after.map((m) => `${m.product} ${m.delta} · ${m.notes ?? ''}`).join('\n')}\n── fine ──`);
+  });
+});
+
+describe('residuo già a zero e due lotti: tutto fuori ordine, la riga non si ripropone', () => {
+  let orderId: string;
+  let session: string;
+  let sugar0: number;
+  let summary: TelegramSent[];
+  beforeAll(async () => {
+    w = await createWorld('lot39z', { link: false });
+    const chat = 39_000_000 + Math.floor(Math.random() * 900_000);
+    await linkTelegramChat(w, chat);
+    tg = new TelegramTestChat(chat, w.chat);
+    orderId = await w.site(async () => {
+      const order = await ordering.createOrder({
+        supplierId: w.suppliers.molino, orderDate: today(),
+        lineItems: [{ ingredientProductId: w.ingredients.farina, quantity: '10', unitSnapshot: 'kg', unitPriceSnapshot: '0.9' }, { ingredientProductId: w.ingredients.zucchero, quantity: '2', unitSnapshot: 'kg', unitPriceSnapshot: '1.2' }],
+      });
+      await ordering.changeOrderStatus(order.id, { status: 'sent' });
+      return order.id;
+    });
+    sugar0 = (await stockOf(w, w.ingredients.zucchero)) ?? 0;
+  });
+
+  it('5921: lo zucchero chiude il residuo (2 kg), la farina resta aperta', async () => {
+    const asked = await photo('5921', ['FAR1 | FARINA 00 | 4 | CFZ | 4,0 | LF1 | 31/03/2027', 'ZUC1 | ZUCCHERO | 1 | KG | 2,0 | LZ0 | 30/06/2027'], 5_921_501);
+    const sum = await drive(asked, /Registra carico/u);
+    show('5921 carico', await tg.tap(tgVerb(sum, 'confirm')));
+    expect(await orderReceived(orderId, w.ingredients.zucchero)).toBe(2);
+    const { data } = await w.db.from('purchase_receipts').select('id').eq('organization_id', w.orgId).eq('purchase_order_id', orderId).neq('status', 'cancelled');
+    session = data![0].id;
+  });
+
+  it('5922 con LZA 1 + LZB 4: anteprima tutta fuori ordine con i lotti, carico 1 + 4, ordine fermo', async () => {
+    let out = await drive(await photo('5922', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0 | LZA + LZB | 31/03/2027 + 30/09/2027'], 5_922_501), /in 2 lotti/u);
+    out = await drive(await tg.tap(tgVerb(await tg.say('1 + 4'), 'confirm')), /Registra carico/u);
+    summary = out;
+    const shown = show('5922 riepilogo', out);
+    expect(shown).toMatch(/• r\.1 Zucchero · 5 kg sul DDT \(ordinati 2 kg\) \(5 kg fuori ordine: il residuo dell'ordine è già ricevuto\)/u);
+    expect(shown).toMatch(/\n {3}5 kg fuori ordine, dalla riga del DDT: 1 kg lotto LZA[^\n]*\+ 4 kg lotto LZB/u);
+    expect(shown).not.toMatch(/sull'ordine \d/u);
+    expect(shown).toMatch(/carico a magazzino 2 righe\./u);
+    const done = show('5922 carico', await tg.tap(tgVerb(out, 'confirm')));
+    expect(done).toMatch(/Caricato \(2 righe\):\n• Zucchero: 1 kg · lotto LZA[^\n]*fuori ordine[^\n]*\n• Zucchero: 4 kg · lotto LZB[^\n]*fuori ordine/u);
+    expect(await stockOf(w, w.ingredients.zucchero)).toBe(sugar0 + 7);
+    expect(await orderReceived(orderId, w.ingredients.zucchero)).toBe(2);
+    const lines = (await linesOf(session)).filter((l) => l.document_key?.startsWith('5922'));
+    expect(lines.map((l) => [l.document_key, l.qty_received, l.qty_posted, l.lot_number, l.off_order])).toEqual([
+      ['5922·code:zuc1', 0, 0, 'LZA', false],
+      ['5922·code:zuc1#fuori-ordine', 1, 1, 'LZA', true],
+      ['5922·code:zuc1#lotto-2#fuori-ordine', 4, 4, 'LZB', true],
+    ]);
+  });
+
+  it('ripresa e doppio tocco: la riga (a 0, parti caricate) non si ripropone, nessun movimento', async () => {
+    const moves = await movesOf(session);
+    expect(show('5922 doppio tocco', await tg.tap(tgVerb(summary, 'confirm')))).toMatch(/^Già fatto, non lo ripeto\./u);
+    const again = show('riprendi 5922', await tg.say('riprendi DDT 5922'));
+    expect(again).not.toMatch(/Registra carico|Zucchero ·/u);
+    expect(await movesOf(session)).toEqual(moves);
+    const doc5922 = await docId('5922');
+    const practice = await w.site(() => loadPractice(session, doc5922));
+    expect(practiceClosedOf(practice)).toBe(true);
   });
 });
