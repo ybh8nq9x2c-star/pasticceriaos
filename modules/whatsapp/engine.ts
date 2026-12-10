@@ -1182,6 +1182,10 @@ async function showPrepared(
         : await insertProposal(turn, { ...base, kind: 'write', actionId: draft.actionId, payload: stored, summary, fingerprint: prepared.fingerprint, requestKey });
       if (!proposal) { turn.out.push(text('Questa proposta è cambiata nel frattempo: riscrivimi la richiesta.')); return; }
       if (preface) turn.out.push(text(preface));
+      // Pratica del DDT (100): il tocco su «Merce arrivata» È la conferma dell'apertura (archivia la foto e apre la
+      // pratica, nessun carico). Stesso percorso idempotente di una conferma; subito dopo la prima domanda o
+      // «Registra carico»: un DDT pulito costa due tocchi, come prima.
+      if (draft.actionId === PRACTICE_OPEN && !replace) { await confirm(turn, proposal); return; }
       turn.out.push(result.sim
         ? simulationMessage({ proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes, confirmLabel: result.confirmLabel, verdict: result.sim.verdict, fit: result.sim.fitLabel })
         : proposalMessage({

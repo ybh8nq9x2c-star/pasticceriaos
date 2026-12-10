@@ -66,9 +66,8 @@ describe('pratica DDT da una foto: la demo del magazziniere', () => {
     expect(menu).toContain('Da verificare: nuovo fornitore, confezione di Uova fresche cat. a (1 CFZ), 2 lotti di Burro panetto e scadenza di Panna fresca 35%.');
     expect(w.chat.mimoCalls).toBe(reads + 1);
     out = await tg.tap(button(out, 'Merce arrivata'));
-    show('«Merce arrivata»', out);
-    out = await tg.tap(tgVerb(out, 'confirm'));
-    const opened = show('«Apri pratica»', out);
+    // Nessun tocco «Apri pratica»: «Merce arrivata» apre la pratica (nessun carico) e fa la prima domanda.
+    const opened = show('«Merce arrivata»', out);
     expect(opened).toMatch(/Pratica aperta: DDT 3304 del 05\/12\/2026 · 15 righe/u);
     expect(opened).toContain('Nessun carico a magazzino per ora.');
     expect(opened).toMatch(/Sul DDT leggo il fornitore «DOLCE FORNITURE SINTETICHE S\.R\.L\.» \(P\. IVA 09876543210 · ordini@dolce-forniture\.example\.test · tel\. 0000\.11\.22\.33\)/u);
@@ -207,7 +206,6 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
     const rows = ['UOV180 | UOVA FRESCHE CAT. A | 1 | CFZ | 1.0 | LU0499 | 27/12/2026 | 45.00000 | 10% | 40.50', 'BUR10 | BURRO PANETTO | 2 | KG | 2.0 | A2611 | 12/01/2027 | 9.00000 | | 18.00'];
     let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDdt({ number: '3305', date: '08/12/2026', rows, footer: false }));
     o = await tg.tap(button(o, 'Merce arrivata'));
-    o = await tg.tap(tgVerb(o, 'confirm'));
     expect(show('3305 aperta', o)).toMatch(/L'ultima volta per questo articolo era 180 uova per CFZ\. Vale ancora\?/u);
     o = await say('formato cambiato', '150');
     o = await tg.tap(button(o, 'Sì, ricordalo'));
@@ -257,7 +255,6 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
     let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDdt({ supplier: 'MOLINO VERDI S.R.L.', number: 'MV-77', date: '09/12/2026', rows, footer: false }));
     o = await tg.tap(button(o, 'Merce arrivata'));
     expect(show('molino: apertura', o)).toMatch(/ordine del 09\/12\/2026/u);
-    o = await tg.tap(tgVerb(o, 'confirm'));
     const t = show('molino: riepilogo', o);
     expect(t).toContain('4 kg sull\'ordine + 3 kg fuori ordine');
     o = await tg.tap(tgVerb(o, 'confirm'));
@@ -272,7 +269,6 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
     const rows = ['FRA01 | FRAGOLE | 2 | KG | 2.0 | LFR9 | 12/12/2026 | 6.00000 | | 12.00', 'SAL01 | SALE FINO | 1 | KG | 1.0 | LS9 | 31/12/2029 | 0.60000 | | 0.60'];
     let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDdt({ number: '3306', date: '09/12/2026', rows, footer: false }));
     o = await tg.tap(button(o, 'Merce arrivata'));
-    o = await tg.tap(tgVerb(o, 'confirm'));
     const ownerSummary = o;
     show('3306 riepilogo del titolare', o);
     const { data: r } = await w.db.from('purchase_receipts').select('id').eq('organization_id', w.orgId).eq('ddt_number', '3306').single();
@@ -300,7 +296,6 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
     const rows = ['MIE01 | MIELE MILLEFIORI | 1 | KG | 1.0 | LM9 | 31/12/2027 | 8.00000 | | 8.00'];
     let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDdt({ number: '3307', date: '09/12/2026', rows, footer: false }));
     o = await tg.tap(button(o, 'Merce arrivata'));
-    o = await tg.tap(tgVerb(o, 'confirm'));
     const ownerConfirm = tgVerb(o, 'confirm');
     const bakerSummary = await baker.chat.say('riprendi DDT 3307');
     const moves = await count(w, 'inventory_movements');
@@ -319,7 +314,6 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
     const media = other.chat.photoMessage({ text: practiceDdt(), issues: [] }, null, photoBytes).media!;
     let o = await tg2.deliver(tg2.message({ photo: [{ file_id: media.id, width: 1280, height: 960, file_size: photoBytes.length }] }));
     o = await tg2.tap(button(o, 'Merce arrivata'));
-    o = await tg2.tap(tgVerb(o, 'confirm'));
     expect(tgText(o)).toMatch(/Pratica aperta: DDT 3304/u);
     expect(await count(other, 'purchase_receipts')).toBe(1);
     expect(await count(w, 'purchase_receipts', (q) => q.eq('ddt_number', '3304'))).toBe(1);
