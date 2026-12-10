@@ -87,7 +87,8 @@ create or replace function pg_temp.parts(p_doc text) returns text language sql a
   select string_agg(coalesce(nullif(substring(l.document_key from '#.*$'), ''), 'riga') || '=' || l.qty_received::numeric(12,1) || ' ' || coalesce(l.lot_number, '-')
                     || ' ' || coalesce(l.expiry_date::text, '-') || ' ' || case when l.off_order then 'fuori' when l.order_line_item_id is null then 'senza' else 'ordine' end
                     || ' ' || l.qty_posted::numeric(12,1), ', '
-                    order by l.part_of is not null, coalesce(substring(l.document_key from '#lotto-(\d+)')::int, 1), l.document_key like '%#fuori-ordine')
+                    -- la chiave fa da spareggio fra due righe principali dello stesso DDT (stesso sort_order)
+                    order by l.part_of is not null, coalesce(substring(l.document_key from '#lotto-(\d+)')::int, 1), l.document_key like '%#fuori-ordine', l.document_key)
     from purchase_receipt_lines l where l.document_key like p_doc || '·%';
 $$;
 create or replace function pg_temp.batches(p_doc text) returns text language sql as $$
@@ -197,7 +198,7 @@ begin
   r := public.receive_delivery_note(pg_temp.cmd('5905', 'a4', jsonb_build_array(jsonb_build_object('key', '5905·code:zuc', 'description', 'ZUCCHERO',
     'link', 'existing', 'product_id', '59000000-2222-4000-8000-0000000000c1', 'unit', 'kg', 'seen_posted', 8, 'quantity', 12, 'extra', 2,
     'line_id', v_line, 'position', 1, 'seen_order_received', 8)), jsonb_build_object('receipt_id', v_session)), null);
-  if pg_temp.parts('5905') <> 'riga=10.0 LZC - ordine 10.0, riga=0.0 - - senza 0.0, #fuori-ordine=2.0 LZC - fuori 2.0' then raise exception '[5] parti: %', pg_temp.parts('5905'); end if;
+  if pg_temp.parts('5905') <> 'riga=0.0 - - senza 0.0, riga=10.0 LZC - ordine 10.0, #fuori-ordine=2.0 LZC - fuori 2.0' then raise exception '[5] parti: %', pg_temp.parts('5905'); end if;
   if pg_temp.moves('5905') <> '2.0, 2.0, 8.0' then raise exception '[5] movimenti: %', pg_temp.moves('5905'); end if;
   if (select quantity_received from order_line_items where id = '59000000-eeee-4000-8000-0000000000c4') <> 10 then raise exception '[5] ordine non 10'; end if;
   insert into t values ('line5', v_line::text), ('session5', v_session::text);
