@@ -394,7 +394,7 @@ export default async function AnswerPage(props: {
           ← {q ? `Risultati per «${q}»` : 'Magazzino'}
         </Link>
       </div>
-      <StockSearchForm defaultValue={q} showPickupsLink={false} />
+      <StockSearchForm key={q ?? ''} defaultValue={q} showPickupsLink={false} />
       {answer.kind === 'materia' ? (
         <IngredientCard a={answer} now={now} highlightLot={lotto} />
       ) : (

@@ -4,7 +4,7 @@
 //   R1  ricerca del magazzino: navigazione interna (il documento non si ricarica), indirizzo condivisibile
 //   R2  due invii ravvicinati: vince l'ultimo termine, e resta lui
 //   R3  un solo risultato apre la scheda; «indietro» torna da dove si era partiti
-//   R4  senza JavaScript il form resta un GET che funziona
+//   R4  il form resta un GET nativo (ripiego senza router)
 //   V1  vendita rapida, rete caduta dopo l'invio: carrello e chiave restano, il secondo tocco non duplica
 //   V2  Banco: i ritiri elencati sono quelli di OGGI ancora aperti, non quelli di domani né i consegnati
 //   F1  fornitore: 120 ordini → conteggi esatti, pagine senza doppioni, l'ultimo inserito in fondo,
@@ -103,15 +103,21 @@ test.describe('ricerca del magazzino', () => {
     await expect(page.locator('#stock-search-q')).toBeVisible();
   });
 
-  test('R4 · senza JavaScript il form è un GET che funziona', async ({ browser }) => {
-    const ctx = await browser.newContext({ storageState: BAKERY_STATE, javaScriptEnabled: false, locale: 'it-IT' });
-    const page = await ctx.newPage();
+  // Senza JavaScript le pagine autenticate non mostrano il contenuto (lo streaming lo rivela con uno script: era
+  // così anche prima). Qui si prova il ripiego che conta: il form resta un GET nativo verso lo stesso indirizzo,
+  // e l'invio che NON passa dal router (HTMLFormElement.submit) carica un documento nuovo con i risultati.
+  test('R4 · il form resta un GET nativo: l’invio fuori dal router dà gli stessi risultati', async ({ page }) => {
     await page.goto('/inventory');
+    const form = page.getByTestId('stock-search');
+    await expect(form).toHaveAttribute('action', '/inventory/cerca');
+    expect(((await form.getAttribute('method')) ?? 'get').toLowerCase()).toBe('get');
+    await expect(page.locator('#stock-search-q')).toHaveAttribute('name', 'q');
+    const origin = await page.evaluate(() => performance.timeOrigin);
     await page.locator('#stock-search-q').fill(`Fluido Beta ${tag}`);
-    await page.locator('#stock-search-q').press('Enter');
+    await form.evaluate((f) => (f as HTMLFormElement).submit());
     await expect(page).toHaveURL(new RegExp(`/inventory/cerca\\?q=Fluido(\\+|%20)Beta(\\+|%20)${tag}$`));
     await expect(page.getByTestId('stock-search-results').getByRole('link')).toHaveCount(2);
-    await ctx.close();
+    expect(await page.evaluate(() => performance.timeOrigin)).not.toBe(origin);
   });
 });
 

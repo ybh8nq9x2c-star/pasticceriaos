@@ -61,7 +61,9 @@ export default async function StockSearchPage(props: { searchParams: Promise<{ q
         backLabel="Magazzino"
       />
 
-      <StockSearchForm defaultValue={q} autoFocus={!q} />
+      {/* `key`: con la navigazione interna la pagina resta montata; il campo deve ripartire dal termine
+          dell'indirizzo (nuova ricerca, indietro, avanti), non da quello della ricerca precedente. */}
+      <StockSearchForm key={q ?? ''} defaultValue={q} autoFocus={!q} />
 
       {invalid && (
         <p role="alert" className="text-sm text-warning-strong">
