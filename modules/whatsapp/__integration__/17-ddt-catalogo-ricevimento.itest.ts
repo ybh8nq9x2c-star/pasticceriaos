@@ -84,6 +84,19 @@ const lastProposal = async (world: World, userId: string) => {
   return data as { id: string; revision: number; status: string; request_key: string; action_id: string };
 };
 const ARRIVED = 'è arrivato tutto come da ddt';
+// 100 — ogni DDT con righe passa dalla PRATICA (addendum all'ADR 015): «Merce arrivata» la apre (nessun carico),
+// ogni risposta si salva con «Salva», e la sola conferma che muove il magazzino è «Registra carico».
+// Le asserzioni sugli EFFETTI (prodotti, righe, giacenze, movimenti, stato del ricevimento) sono quelle della 094.
+const DUMP = true;
+const dump = (label: string, out: OutMessage[]) => { if (DUMP) console.info(`\n── ${label} ──\n${body(out)}\n[${hasButtons(out) ? titles(out).join(' | ') : ''}]`); return out; };
+const hasButtons = (messages: OutMessage[]) => messages.some((m) => m.type === 'buttons');
+/** Tocca «Salva» (e «Collega») finché arriva una domanda o il riepilogo «Registra carico». */
+const settle = async (world: World, out: OutMessage[]): Promise<OutMessage[]> => {
+  for (let i = 0; i < 30 && hasButtons(out) && (titles(out).includes('Salva') || titles(out).includes('Collega')); i++) {
+    out = dump('salvo', await world.chat.tap(verbId(out, 'confirm')));
+  }
+  return out;
+};
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe('catalogo vuoto: una pasticceria parte dal suo primo DDT (1, 15)', () => {
@@ -100,41 +113,31 @@ describe('catalogo vuoto: una pasticceria parte dal suo primo DDT (1, 15)', () =
     // La foto non carica nulla.
     expect(await movements(e)).toBe(0);
 
-    const asked = await e.chat.tap(titleId(menu, 'Merce arrivata'));
-    expect(body(asked)).toMatch(/Riga 8 «PASTA VANIGLIA BARATTOLO 250GR»: sul documento leggo 1 CFZ, un'unità che non converto da solo\./);
-    expect(body(asked)).toMatch(/Le altre 14 righe le tengo come sono\. Oppure tocca «Lascia aperta»\./);
-    expect(titles(asked)).toEqual(['Lascia aperta']);
+    const asked = dump('Merce arrivata', await e.chat.tap(titleId(menu, 'Merce arrivata')));
+    // La pratica è aperta (documento e righe salvati), ma il magazzino non cambia: una sola domanda, sulla confezione.
+    expect(body(asked)).toMatch(/Pratica aperta: DDT 5101 del 28\/11\/2026 · 15 righe · Molino Verdi\./);
+    expect(body(asked)).toMatch(/r\.8 Pasta vaniglia barattolo 250gr: sul DDT 1 CFZ/);
+    expect(titles(asked)).toContain('Lascia aperta');
     expect(hasConfirm(asked)).toBe(false);
+    expect(await movements(e)).toBe(0);
 
-    const summary = await e.chat.say('0,25 kg');
+    const summary = await settle(e, dump('0,25 kg', await e.chat.say('0,25 kg')));
+    dump('riepilogo', summary);
     const shown = body(summary);
-    expect(shown).toMatch(/Merce arrivata · DDT n\. 5101 · Molino Verdi/);
-    expect(shown).toMatch(/15 righe · senza ordine/);
-    expect(shown).toMatch(/Prodotti nuovi \(15\), fornitore Molino Verdi:/);
-    expect(shown).toMatch(/1\. FARINA 00 SACCO 10KG \[ABC123\] → nuovo prodotto «Farina 00 sacco 10kg» in kg · 40 kg/);
-    expect(shown).toMatch(/3\. LATTE INTERO UHT 1LX6 \[1002003\] → nuovo prodotto «Latte intero uht 1lx6» in l · 12 l/);
-    expect(shown).toMatch(/8\. PASTA VANIGLIA BARATTOLO 250GR \[VAN0250\] → nuovo prodotto «Pasta vaniglia barattolo 250gr» in kg · 0,25 kg \(sul DDT 1 CFZ: quantità detta da te\)/);
-    expect(shown).toMatch(/Alla conferma creo 15 prodotti, collego le righe indicate, registro la merce ricevuta \(15 righe\)\. Il ricevimento si chiude\./);
-    expect(shown).toMatch(/Con il tap dichiari che questa merce è arrivata fisicamente/);
+    expect(shown).toMatch(/Registra carico · DDT 5101 · Molino Verdi/);
+    expect(shown).toMatch(/Pronte da caricare \(15\):/);
+    expect(shown).toMatch(/r\.1 nuovo «Farina 00 sacco 10kg» · 40 kg/);
+    expect(shown).toMatch(/r\.8 [^\n]*Pasta vaniglia barattolo 250gr[^\n]* · 0,25 kg/);
     expect(shown).not.toMatch(/Restano aperte|Lettura parziale|IBAN|Tel\./);
-    expect(titles(summary)).toContain('Registra arrivo');
-    // Una sola lettura, e fino al tap nulla è scritto: prodotti e collegamenti restano nella bozza.
+    expect(titles(summary)).toContain('Registra carico');
+    // Una sola lettura; fino a «Registra carico» nessun movimento di magazzino.
     expect(e.chat.mimoCalls).toBe(1);
-    expect(await productsOf(e)).toHaveLength(0);
-    expect(await links(e)).toBe(0);
-    expect(await allReceipts(e)).toBe(0);
+    expect(await movements(e)).toBe(0);
 
-    const done = await e.chat.tap(verbId(summary, 'confirm'));
+    const done = dump('Registra carico', await e.chat.tap(verbId(summary, 'confirm')));
     const receiptText = body(done);
-    expect(receiptText).toMatch(/DDT n\. 5101 di Molino Verdi: merce registrata a magazzino\./);
-    expect(receiptText).toMatch(/Prodotti creati \(15\): Farina 00 sacco 10kg \(kg\)/);
-    expect(receiptText).toMatch(/Righe collegate: 15\./);
-    expect(receiptText).toMatch(/Quantità ricevute \(15\):/);
-    expect(receiptText).toMatch(/• Farina 00 sacco 10kg: 40 kg \(come da DDT\)/);
-    expect(receiptText).toMatch(/• Pasta vaniglia barattolo 250gr: 0,25 kg \(quantità detta da te\)/);
+    expect(receiptText).toMatch(/DDT 5101 di Molino Verdi: merce registrata a magazzino\./);
     expect(receiptText).toMatch(/Righe ancora aperte: nessuna\./);
-    expect(receiptText).toMatch(/Ricevimento: completo · 15 righe\./);
-    expect(receiptText).toMatch(/Allegato: la foto del DDT è in archivio e collegata al ricevimento\./);
 
     const products = await productsOf(e);
     expect(products).toHaveLength(15);
@@ -166,10 +169,10 @@ describe('catalogo vuoto: una pasticceria parte dal suo primo DDT (1, 15)', () =
   });
 
   it('la conferma è il pulsante: «ok» scritto non registra nulla; il pulsante toccato due volte non ripete', async () => {
-    const summary = await e.chat.photo(note('5102', ['SEM9 | SEMI DI PAPAVERO BUSTA | 1 | KG | 2,0']), ARRIVED);
-    expect(body(summary)).toMatch(/Prodotti nuovi \(1\)/);
+    const summary = dump('5102', await e.chat.photo(note('5102', ['SEM9 | SEMI DI PAPAVERO BUSTA | 1 | KG | 2,0']), ARRIVED));
+    expect(body(summary)).toMatch(/r\.1 nuovo «Semi di papavero busta» · 2 kg/);
     const before = await movements(e);
-    expect(body(await e.chat.say('ok'))).toMatch(/tocca il pulsante «Registra arrivo»/);
+    expect(body(dump('ok', await e.chat.say('ok')))).toMatch(/tocca il pulsante «Registra carico»/);
     expect(await movements(e)).toBe(before);
     const id = verbId(summary, 'confirm');
     await e.chat.tap(id);
@@ -184,8 +187,8 @@ describe('quantità attendibili prima del carico (4)', () => {
   beforeAll(async () => { e = await createWorld('rcv4', { emptyCatalog: true }); });
 
   it('FARINA PER CROISSANT 10KG · colli 4 · U.M. KG · quantità 40,0 → 40 kg: non 4, non 400, non 10', async () => {
-    const summary = await e.chat.photo(note('5110', ['FC10 | FARINA PER CROISSANT 10KG | 4 | KG | 40,0']), 'merce arrivata');
-    expect(body(summary)).toMatch(/1\. FARINA PER CROISSANT 10KG \[FC10\] → nuovo prodotto «Farina per croissant 10kg» in kg · 40 kg/);
+    const summary = dump('5110', await e.chat.photo(note('5110', ['FC10 | FARINA PER CROISSANT 10KG | 4 | KG | 40,0']), 'merce arrivata'));
+    expect(body(summary)).toMatch(/r\.1 nuovo «Farina per croissant 10kg» · 40 kg/);
     expect(body(summary)).not.toMatch(/· 4 kg|· 400 kg|· 10 kg|· 160 kg/);
     await e.chat.tap(verbId(summary, 'confirm'));
     expect(await stockNamed(e, 'Farina per croissant 10kg')).toBe(40);
@@ -202,38 +205,37 @@ describe('riga con unità non riconosciuta: resta irrisolta, niente falsa comple
   beforeAll(async () => { e = await createWorld('rcv5', { emptyCatalog: true }); });
 
   it('«Lascia aperta»: 14 righe caricate, la riga CFZ resta visibile con il motivo, il ricevimento NON è completo', async () => {
-    const asked = await e.chat.photo({ text: ddtColumns({ number: '5120' }), issues: COLUMNS_ISSUES }, ARRIVED, bytes);
-    expect(body(asked)).toMatch(/Riga 8 «PASTA VANIGLIA BARATTOLO 250GR»: sul documento leggo 1 CFZ/);
-    const summary = await e.chat.tap(titleId(asked, 'Lascia aperta'));
-    const shown = body(summary);
-    expect(shown).toMatch(/Prodotti nuovi \(14\), fornitore Molino Verdi:/);
-    expect(shown).toMatch(/Restano aperte, non le carico \(1\):\n8\. PASTA VANIGLIA BARATTOLO 250GR \[VAN0250\] → da collegare — unità «CFZ» non convertibile: serve la quantità in kg, g, l, ml o pz \(sul documento: 1 CFZ\)/);
-    expect(shown).toMatch(/Alla conferma creo 14 prodotti, collego le righe indicate, registro la merce ricevuta \(14 righe\)\. Il ricevimento resta aperto per ciò che manca\./);
-    const done = await e.chat.tap(verbId(summary, 'confirm'));
-    expect(body(done)).toMatch(/Righe ancora aperte \(1\):\n• PASTA VANIGLIA BARATTOLO 250GR — unità «CFZ» non convertibile/);
-    expect(body(done)).toMatch(/Ricevimento: parziale: resta aperto per ciò che manca · 15 righe\./);
-    expect(body(done)).not.toMatch(/Ricevimento: completo/);
+    const asked = dump('5120', await e.chat.photo({ text: ddtColumns({ number: '5120' }), issues: COLUMNS_ISSUES }, ARRIVED, bytes));
+    expect(body(asked)).toMatch(/r\.8 Pasta vaniglia barattolo 250gr: sul DDT 1 CFZ/);
+    const summary = await settle(e, dump('Lascia aperta', await e.chat.tap(titleId(asked, 'Lascia aperta'))));
+    const shown = body(dump('5120 riepilogo', summary));
+    expect(shown).toMatch(/Pronte da caricare \(14\):/);
+    expect(shown).toMatch(/Restano aperte, non le carico \(1\):\n• r\.8 [^\n]*Pasta vaniglia barattolo 250gr — Lasciata aperta: confezione da convertire/);
+    expect(shown).toMatch(/carico a magazzino 14 righe\. La pratica resta aperta per ciò che manca\./);
+    const done = dump('5120 carico', await e.chat.tap(verbId(summary, 'confirm')));
+    expect(body(done)).toMatch(/Righe ancora aperte \(1\):/);
+    expect(body(done)).not.toMatch(/Pratica chiusa/);
     const [receipt] = await receiptsOf(e, '5120');
     expect(receipt.status).toBe('partial');
     const lines = await linesOf(e, receipt.id);
     expect(lines).toHaveLength(15);
     // La riga non è sparita: è lì, senza prodotto, senza carico, con ciò che riporta il documento.
     expect(lineOf(lines, 'PASTA VANIGLIA BARATTOLO 250GR')).toMatchObject({ product_id: null, qty_posted: 0, qty_received: 0, qty_documented: 1, document_unit: 'CFZ' });
-    expect(lineOf(lines, 'PASTA VANIGLIA BARATTOLO 250GR').open_reason).toMatch(/unità «CFZ» non convertibile/);
+    expect(lineOf(lines, 'PASTA VANIGLIA BARATTOLO 250GR').open_reason).toMatch(/Lasciata aperta: confezione da convertire/);
     expect(await productsOf(e)).toHaveLength(14);
     expect(await movements(e)).toBe(14);
   });
 
   it('lo stesso DDT ripreso da una frase, senza rimandare la foto: solo la riga rimasta, le altre non si ricaricano', async () => {
     const calls = e.chat.mimoCalls;
-    const asked = await e.chat.say(ARRIVED);
+    const asked = dump('5120 ripresa', await e.chat.say(ARRIVED));
     expect(e.chat.mimoCalls).toBe(calls);
-    expect(body(asked)).toMatch(/Riga 8 «PASTA VANIGLIA BARATTOLO 250GR»: sul documento leggo 1 CFZ/);
-    const summary = await e.chat.say('0,25 kg');
-    const shown = body(summary);
-    expect(shown).toMatch(/Già registrate con questo DDT, non le ricarico \(14\)/);
-    expect(shown).toMatch(/Prodotti nuovi \(1\), fornitore Molino Verdi:\n8\. PASTA VANIGLIA BARATTOLO 250GR \[VAN0250\] → nuovo prodotto «Pasta vaniglia barattolo 250gr» in kg · 0,25 kg/);
-    expect(shown).toMatch(/registro la merce ricevuta \(1 riga\)\. Il ricevimento si chiude\./);
+    expect(body(asked)).toMatch(/Questa foto è già la pratica del DDT 5120/);
+    expect(body(asked)).toMatch(/r\.8 Pasta vaniglia barattolo 250gr: sul DDT 1 CFZ/);
+    const summary = await settle(e, dump('0,25 kg', await e.chat.say('0,25 kg')));
+    const shown = body(dump('5120 riepilogo 2', summary));
+    expect(shown).toMatch(/Pronte da caricare \(1\):\n• r\.8 [^\n]*Pasta vaniglia barattolo 250gr[^\n]* · 0,25 kg/);
+    expect(shown).toMatch(/carico a magazzino una riga\. La pratica si chiude\./);
     await e.chat.tap(verbId(summary, 'confirm'));
     const found = await receiptsOf(e, '5120');
     expect(found).toHaveLength(1);
@@ -250,7 +252,7 @@ describe('riga con unità non riconosciuta: resta irrisolta, niente falsa comple
     const again = await e.chat.photo(null, ARRIVED, bytes);
     // Stesso file: nessuna seconda lettura.
     expect(e.chat.mimoCalls).toBe(calls);
-    expect(body(again)).toMatch(/DDT n\. 5120 di Molino Verdi è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
+    expect(body(dump('stessa foto', again))).toMatch(/DDT 5120 di Molino Verdi è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
     expect(body(again)).toMatch(/Residuo da ricevere: nessuno\./);
     expect(hasConfirm(again)).toBe(false);
     // Un'altra foto dello stesso documento (file diverso, stessa identità): si legge, ma l'esito è lo stesso.
@@ -274,11 +276,11 @@ describe('tabella realmente incompleta: una lettura parziale non diventa «tutto
     expect(body(asked)).toMatch(/La foto sembra tagliata/);
     expect(titles(asked)).toEqual(['Usa ciò che leggo', 'Rimando la foto']);
     expect(hasConfirm(asked)).toBe(false);
-    const summary = await e.chat.tap(titleId(asked, 'Usa ciò che leggo'));
+    const summary = await settle(e, dump('Usa ciò che leggo', await e.chat.tap(titleId(asked, 'Usa ciò che leggo'))));
     expect(body(summary)).toMatch(/Lettura parziale \(foto tagliata\): potrebbero mancare righe\. Il ricevimento NON risulterà completo\./);
-    expect(body(summary)).toMatch(/registro la merce ricevuta \(3 righe\)\. Il ricevimento resta aperto per ciò che manca\./);
-    const done = await e.chat.tap(verbId(summary, 'confirm'));
-    expect(body(done)).toMatch(/Ricevimento: parziale/);
+    expect(body(summary)).toMatch(/carico a magazzino 3 righe\. La pratica resta aperta per ciò che manca\./);
+    const done = dump('5130 carico', await e.chat.tap(verbId(summary, 'confirm')));
+    expect(body(done)).not.toMatch(/Pratica chiusa/);
     const [receipt] = await receiptsOf(e, '5130');
     expect(receipt.status).toBe('partial');
     expect(await movements(e)).toBe(3);
@@ -1008,15 +1010,20 @@ describe('Telegram e WhatsApp simulato: stesso motore, stesse risposte, stessi e
     same(tgAsked, waAsked);
     expect(tgTitles(tgAsked)).toEqual(['Lascia aperta']);
 
-    const waSummary = await wa.chat.say('0,25 kg');
-    const tgSummary = await tgSay('0,25 kg');
+    const waSave = await wa.chat.say('0,25 kg');
+    const tgSave = await tgSay('0,25 kg');
+    same(tgSave, waSave);
+    expect(tgTitles(tgSave)).toEqual(titles(waSave));
+    // «Salva» nella pratica, poi il riepilogo: stessi testi e pulsanti sui due canali.
+    const waSummary = await wa.chat.tap(verbId(waSave, 'confirm'));
+    const tgSummary = await tgTap(tgSave, 'Salva');
     same(tgSummary, waSummary);
     expect(tgTitles(tgSummary)).toEqual(titles(waSummary));
 
     const waDone = await wa.chat.tap(verbId(waSummary, 'confirm'));
-    const tgDone = await tgTap(tgSummary, 'Registra arrivo');
+    const tgDone = await tgTap(tgSummary, 'Registra carico');
     same(tgDone, waDone);
-    expect(tgDone.map((m) => m.text).join('\n')).toMatch(/Prodotti creati \(15\)/);
+    expect(tgDone.map((m) => m.text).join('\n')).toMatch(/merce registrata a magazzino/);
 
     const names = (list: Product[]) => list.map((p) => `${p.name}|${p.sku}|${p.unit}`).sort();
     expect(names(await productsOf(twin))).toEqual(names(await productsOf(wa)));
@@ -1037,8 +1044,9 @@ describe('Telegram e WhatsApp simulato: stesso motore, stesse risposte, stessi e
     const waFixed = await wa.chat.say('riga 1: 3 kg');
     const tgFixed = await tgSay('riga 1: 3 kg');
     same(tgFixed, waFixed);
+    expect(body(waFixed)).toMatch(/Corretto: riga 1\. Il resto è com'era\./);
     await wa.chat.tap(verbId(waFixed, 'confirm'));
-    await tgTap(tgFixed, 'Registra arrivo');
+    await tgTap(tgFixed, 'Registra carico');
     expect(await stockNamed(twin, 'Farina 00 sacco 10kg')).toBe(43);
     expect(await stockNamed(wa, 'Farina 00 sacco 10kg')).toBe(43);
     expect((await receiptsOf(twin, '5902'))[0].status).toBe('partial');

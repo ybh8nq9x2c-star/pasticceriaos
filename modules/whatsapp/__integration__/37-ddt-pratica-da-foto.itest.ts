@@ -63,7 +63,8 @@ describe('pratica DDT da una foto: la demo del magazziniere', () => {
     const reads = w.chat.mimoCalls;
     out = await sendPhoto(photoBytes);
     const menu = show('foto del DDT', out);
-    expect(menu).toContain('Da verificare: nuovo fornitore, confezione di Uova fresche cat. a (1 CFZ), 2 lotti di Burro panetto e scadenza di Panna fresca 35%.');
+    expect(menu).toContain('Da verificare: nuovo fornitore, 2 lotti di Burro panetto e scadenza di Panna fresca 35%.');
+    expect(menu).toMatch(/Da completare: 1 riga con un'unità che non converto da solo \(CFZ\)/u);
     expect(w.chat.mimoCalls).toBe(reads + 1);
     out = await tg.tap(button(out, 'Merce arrivata'));
     // Nessun tocco «Apri pratica»: «Merce arrivata» apre la pratica (nessun carico) e fa la prima domanda.

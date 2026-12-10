@@ -83,7 +83,9 @@ export type PreviewResult<R> =
       /** La domanda riguarda QUESTO ordine (arrivo oltre il residuo): ordine, fornitore e prodotto si fissano nel quadro. */
       pin?: { orderId: string; supplierId: string; ingredientProductId: string };
     }
-  | { kind: 'done'; message: string };
+  | { kind: 'done'; message: string }
+  /** Il lavoro è già un'altra operazione (pratica del DDT già aperta, 100): si dice perché e si passa alla sua anteprima. */
+  | { kind: 'continue'; preface: string; next: { actionId: string; payload: Record<string, unknown> } };
 
 export interface Receipt {
   /** Esito verificato, già in forma di messaggio. */

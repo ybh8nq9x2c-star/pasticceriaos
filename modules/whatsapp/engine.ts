@@ -41,9 +41,9 @@ import * as repo from './repository';
 import { amendReceiving } from './receiving-amend';
 import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchReceiving, receivingRows } from './handlers/receiving';
 import { PLAN_CHECK, SIMULATE } from './handlers/simulation';
-import { PRACTICE, PRACTICE_OPEN, RESUME, practiceAnswer, practiceOpenPayload, wantsPractice } from './handlers/practice';
+import { PRACTICE, PRACTICE_OPEN, RESUME, practiceAnswer, practiceOpenPayload, type PracticeOverride } from './handlers/practice';
 import { attentionLine, joinItaliano } from '@/modules/goods-receipts/ddt-practice';
-import { findPracticeByNumber } from '@/modules/goods-receipts/practice-state';
+import { findPracticeByNumber, loadPractice } from '@/modules/goods-receipts/practice-state';
 import { siteLink } from './site-link';
 import { findMentions } from './resolve';
 import { runAsMember } from './session';
@@ -845,6 +845,7 @@ const draftOf = (proposal: repo.ProposalRow): Draft | null =>
 
 /** true = il messaggio era una rettifica alla bozza di merce arrivata aperta, ed è stata applicata (o chiarita). */
 async function amendOpenReceiving(turn: Turn, open: repo.ProposalRow[], body: string): Promise<boolean> {
+  if (await amendOpenPractice(turn, open, body)) return true;
   const proposal = open.find((p) => isReceivingAction(draftOf(p)?.actionId));
   const draft = proposal ? draftOf(proposal) : null;
   if (!proposal || !draft) return false;
@@ -871,6 +872,48 @@ async function amendOpenReceiving(turn: Turn, open: repo.ProposalRow[], body: st
     await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
     await propose(turn, { actionId: draft.actionId, payload: patched }, null, notes, proposal.source_event_id, null);
   }
+  return true;
+}
+
+/**
+ * Pratica del DDT (100): la rettifica scritta al riepilogo «Registra carico» aperto («riga 3: 2 kg», «il lievito
+ * non è arrivato», «la riga 2 è Farina 00») diventa una correzione della PROPOSTA (`overrides`), come nella 094:
+ * nessuna scrittura finché non si tocca «Registra carico»; i pulsanti del riepilogo di prima smettono di valere.
+ */
+async function amendOpenPractice(turn: Turn, open: repo.ProposalRow[], body: string): Promise<boolean> {
+  const proposal = open.find((p) => p.kind === 'write' && draftOf(p)?.actionId === PRACTICE
+    && !(draftOf(p)!.payload as { answer?: unknown }).answer && (p.payload as unknown as StoredPayload).confirmLabel === 'Registra carico');
+  if (!proposal) return false;
+  const draft = draftOf(proposal)!;
+  const payload = draft.payload as { receiptId: string; overrides?: PracticeOverride[] };
+  const practice = await loadPractice(payload.receiptId).catch(() => null);
+  if (!practice) return false;
+  const read = practice.lines.filter((l) => l.read && l.position !== null).sort((a, b) => a.position! - b.position!);
+  const rows = read.map((l) => ({ description: l.read!.description, product: l.productName }));
+  const amend = amendReceiving(body, rows, turn.catalog.ingredients);
+  if (!amend) return false;
+  if (amend.kind === 'ambiguous') {
+    turn.out.push(text(
+      'Più righe del DDT corrispondono a quello che hai scritto:',
+      ...amend.rows.slice(0, 6).map((i) => `${read[i].position}. ${rows[i].description}`),
+      `Dimmi quale con il numero della riga, ad esempio «riga ${read[amend.rows[0]].position}: 8 kg». Non ho cambiato nulla.`,
+    ));
+    return true;
+  }
+  const overrides = [...(payload.overrides ?? [])];
+  for (const patch of amend.patches) {
+    const line = read[patch.index];
+    if (!line) return false;
+    const prior = overrides.findIndex((o) => o.position === line.position);
+    const next: PracticeOverride = { ...(prior >= 0 ? overrides[prior] : { position: line.position! }) };
+    if (patch.received) next.received = patch.received;
+    if (patch.link) next.link = patch.link;
+    if (prior >= 0) overrides[prior] = next; else overrides.push(next);
+  }
+  const stored = proposal.payload as unknown as StoredPayload;
+  const changed = amend.patches.map((p) => `riga ${read[p.index].position}`).join(', ');
+  const notes = [...(stored.notes ?? []).filter((n) => !n.startsWith('Corretto:')), `Corretto: ${changed}. Il resto è com'era.`];
+  await propose(turn, { actionId: PRACTICE, payload: { receiptId: payload.receiptId, overrides } }, null, notes, proposal.source_event_id, proposal);
   return true;
 }
 
@@ -1124,6 +1167,11 @@ async function showPrepared(
     if (replace) await repo.transitionProposal(replace.id, { status: replace.status, revision: replace.revision }, { status: 'superseded' });
   };
   switch (result.kind) {
+    case 'continue':
+      await retire();
+      turn.out.push(text(...(preface ? [preface] : []), result.preface));
+      await propose(turn, result.next, null, notes, sourceEventId, null);
+      return;
     case 'blocked':
     case 'done':
       await retire();
@@ -1675,10 +1723,10 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
         read: { quantity: l.quantity, unit: l.unit },
       })),
     });
-    // 100 — prezzi, lotti, scadenze, confezioni o fornitore da aggiungere: la merce arrivata passa dalla pratica,
-    // che li tiene. Gli altri DDT restano sul percorso di sempre (094).
+    // 100 — ogni DDT con righe lette: la merce arrivata passa dalla pratica, che tiene lotti, scadenze, confezioni e
+    // prezzi del documento fino al carico (addendum all'ADR 015). Un DDT pulito costa gli stessi due tocchi di prima.
     const opening = practiceOpenPayload({ ...reading, lines: reading.lines.map((l) => ({ ...l, doubt: l.doubt ?? null })) });
-    const viaPractice = reading.documentType === 'delivery_note' && reading.lines.length > 0 && wantsPractice(opening);
+    const viaPractice = reading.documentType === 'delivery_note' && reading.lines.length > 0;
     const arrival: Draft = viaPractice ? { actionId: PRACTICE_OPEN, payload: opening } : { actionId: RECEIVE_ACTION, payload: arrivalPayload() };
     const toCatalog: Draft = { actionId: CATALOG_ACTION, payload: arrivalPayload() };
     const isDdt = reading.documentType === 'delivery_note';
@@ -1700,7 +1748,8 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
     const summary = documentSummary(reading, docSupplier);
     if (viaPractice) {
       // Subito dopo la lettura: che cosa richiede attenzione, in una riga.
-      const attention = attentionLine({ number: reading.number, lines: opening.lines, supplierKnown: !!reading.supplierId });
+      // Confezioni e quantità le dice già il «Da completare» della lettura: qui solo ciò che aggiunge la pratica.
+      const attention = attentionLine({ number: reading.number, lines: opening.lines, supplierKnown: !!reading.supplierId, skip: ['pack', 'quantity'] });
       // Solo se c'è qualcosa da dire: il riepilogo del documento dice già numero e righe.
       if (attention.items.length > 0) summary.push(`Da verificare: ${joinItaliano(attention.items)}.`);
     }

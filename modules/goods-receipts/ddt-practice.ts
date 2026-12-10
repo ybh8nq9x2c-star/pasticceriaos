@@ -88,11 +88,11 @@ const KIND_WORDS: Record<ExceptionKind, (name: string, line: SheetLine) => strin
  * Il messaggio subito dopo la lettura: «DDT 3304 · 15 righe lette. Da verificare: nuovo fornitore,
  * confezione di Uova fresche (1 CFZ) e scadenza di Panna fresca». Il dettaglio resta nella pratica.
  */
-export function attentionLine(input: { number: string | null; lines: readonly SheetLine[]; supplierKnown: boolean }): { head: string; items: string[] } {
+export function attentionLine(input: { number: string | null; lines: readonly SheetLine[]; supplierKnown: boolean; skip?: readonly ExceptionKind[] }): { head: string; items: string[] } {
   const items: string[] = [];
   if (!input.supplierKnown) items.push('nuovo fornitore');
   for (const line of input.lines) {
-    for (const e of lineExceptions(line)) items.push(KIND_WORDS[e.kind](shortName(line.description), line));
+    for (const e of lineExceptions(line)) if (!input.skip?.includes(e.kind)) items.push(KIND_WORDS[e.kind](shortName(line.description), line));
   }
   const head = `DDT${input.number ? ` ${input.number}` : ''} · ${input.lines.length} ${input.lines.length === 1 ? 'riga letta' : 'righe lette'}.`;
   return { head, items };

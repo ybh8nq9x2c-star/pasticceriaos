@@ -96,8 +96,17 @@ export function practiceOpenPayload(reading: {
 }
 
 /** Il DDT porta dati che solo la pratica tiene (prezzi, lotti, scadenze, confezioni, fornitore da aggiungere). */
-export function wantsPractice(p: PracticeOpenPayload): boolean {
-  return p.supplierId === null || p.lines.some((l) => l.listed !== null || (l.lots?.length ?? 0) > 1 || l.expiry !== null || l.expiryUnreadable || l.lot !== null || (l.unit === null && l.unitSaid !== null));
+/** La pratica è chiusa: l'esito, senza pulsanti di conferma (mai un secondo carico). */
+async function alreadyReceived(receiptId: string, name: string, how: string): Promise<PreviewResult<OpenResolved>> {
+  const p = await loadPractice(receiptId);
+  const link = siteLink(`/receipts/${p.id}`);
+  return {
+    kind: 'done',
+    message: [
+      `${name}${p.supplierName ? ` di ${p.supplierName}` : ''} è già stato ricevuto (${how}): non carico nulla una seconda volta.`,
+      'Residuo da ricevere: nessuno.', ...(link ? [link] : []),
+    ].join('\n'),
+  };
 }
 
 const docKeyPrefix = (number: string | null, date: string | null) => `${fold(number ?? '').replace(/\s+/gu, '') || date || 'ddt'}·`;
@@ -144,12 +153,11 @@ async function previewOpen(payload: PracticeOpenPayload, ctx: ActionContext): Pr
   const sameFile = ctx.source.sha256 ? await documentBySha(ctx.source.sha256) : null;
   const existing = sameFile ? await practiceOfDocument(sameFile) : null;
   if (existing) {
+    if (existing.status === 'completed') return alreadyReceived(existing.id, name, 'con questa stessa foto');
     return {
-      kind: 'choose',
-      question: existing.status === 'completed'
-        ? `Questo ${name} è già stato ricevuto con questa stessa foto: non apro una seconda pratica e non carico nulla due volte.`
-        : `Questa foto è già la pratica del ${name}: la riprendo da dov'era rimasta, con le correzioni già fatte (anche dall'app).`,
-      options: [{ label: existing.status === 'completed' ? 'Vedi la pratica' : 'Riprendi pratica', actionId: PRACTICE, payload: { receiptId: existing.id } }],
+      kind: 'continue',
+      preface: `Questa foto è già la pratica del ${name}: la riprendo da dov'era rimasta, con le correzioni già fatte (anche dall'app).`,
+      next: { actionId: PRACTICE, payload: { receiptId: existing.id } },
     };
   }
   // ── Stesso DDT (fornitore, numero, data) da un'altra foto: si riprende, chiedendo se le righe non coincidono ──
@@ -162,6 +170,14 @@ async function previewOpen(payload: PracticeOpenPayload, ctx: ActionContext): Pr
       const mine = payload.lines.map((l) => keyOf(l.description));
       const same = mine.filter((d, i) => theirs[i] === d).length;
       const all = same === mine.length && theirs.length === mine.length;
+      if (all && current.status === 'completed') return alreadyReceived(current.id, name, 'da un\'altra foto con le stesse righe');
+      if (all) {
+        return {
+          kind: 'continue',
+          preface: `Il ${name} di ${supplier.name} del ${dmy(payload.date)} ha già una pratica (da un'altra foto, con le stesse righe): la riprendo, non ne apro una seconda.`,
+          next: { actionId: PRACTICE, payload: { receiptId: current.id } },
+        };
+      }
       return {
         kind: 'choose',
         question: all
@@ -270,12 +286,26 @@ const answerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('prices') }).strict(),
 ]);
 export type PracticeAnswer = z.infer<typeof answerSchema>;
-const practiceSchema = z.object({ receiptId: uuid, answer: answerSchema.nullable().optional() }).strict();
+/**
+ * Rettifiche scritte al riepilogo finale («riga 3: 2 kg», «il lievito non è arrivato», «la riga 2 è Farina 00»):
+ * cambiano la PROPOSTA, non il gestionale. Le scrive solo «Registra carico», come nella 094.
+ */
+const overrideSchema = z.object({
+  position: z.number().int().min(1),
+  received: z.object({ quantity: z.number().min(0).max(1_000_000), unit: unit.nullable() }).strict().optional(),
+  link: z.union([z.object({ kind: z.literal('existing'), productId: uuid }).strict(), z.object({ kind: z.literal('new') }).strict()]).optional(),
+}).strict();
+export type PracticeOverride = z.infer<typeof overrideSchema>;
+const practiceSchema = z.object({
+  receiptId: uuid, answer: answerSchema.nullable().optional(), overrides: z.array(overrideSchema).max(60).optional(),
+  /** false subito dopo «Lascia aperta»: la riga lasciata non si richiede nello stesso giro (solo a una ripresa). */
+  reask: z.boolean().optional(),
+}).strict();
 export type PracticePayload = z.infer<typeof practiceSchema>;
 
 type PracticeResolved =
   | { kind: 'supplier'; receiptId: string; supplierId: string; supplierName: string }
-  | { kind: 'draft'; receiptId: string; command: receiving.DeliveryNoteCommand; said: string }
+  | { kind: 'draft'; receiptId: string; command: receiving.DeliveryNoteCommand; said: string; leftOpen?: boolean }
   | { kind: 'post'; receiptId: string; command: receiving.DeliveryNoteCommand; supplierName: string; number: string | null; documentId: string | null; prices: PriceWrite[]; priceLines: string[]; amountsLine: string | null }
   | { kind: 'prices'; receiptId: string; documentId: string; prices: PriceWrite[]; priceLines: string[] };
 
@@ -301,7 +331,7 @@ function similarLines(p: PracticeState, links: readonly VerifiedLink[], products
 }
 
 /** La prossima cosa da chiedere, nell'ordine: fornitore, collegamento, confezione, quantità, lotti, scadenza, residuo. */
-function nextQuestion(p: PracticeState, links: readonly VerifiedLink[], products: Parameters<typeof proposeLink>[2], answer: PracticeAnswer | null): Question | null {
+function nextQuestion(p: PracticeState, links: readonly VerifiedLink[], products: Parameters<typeof proposeLink>[2], answer: PracticeAnswer | null, reask = true): Question | null {
   if (!p.supplierId) return { kind: 'supplier_missing', line: null };
   if (answer?.kind === 'pack' && answer.remember === null) return { kind: 'remember', line: p.lines.find((l) => l.position === answer.position) ?? null };
   const similar = similarLines(p, links, products);
@@ -309,12 +339,25 @@ function nextQuestion(p: PracticeState, links: readonly VerifiedLink[], products
     if (answer?.kind === 'links' && answer.choice === 'each') return { kind: 'link', line: similar[0].line };
     return { kind: 'links', line: null, similar: similar.map((x) => x.line) };
   }
-  for (const l of workable(p)) {
+  const ask = (l: PracticeLineState): Question | null => {
     const s = sheetOf(l)!;
-    if (s.unit === null && s.unitSaid && s.quantity !== null && l.packSize === null) return { kind: 'pack', line: l };
+    if (s.unit === null && s.unitSaid && s.quantity !== null && l.packSize === null && l.qtyReceived <= EPS) return { kind: 'pack', line: l };
     if (s.quantity === null && l.qtyReceived <= EPS) return { kind: 'quantity', line: l };
     if (s.lots && s.lots.length > 1 && l.parts.filter((x) => !x.offOrder).length === 0) return { kind: 'lots', line: l };
     if (s.expiryUnreadable && !l.expiry) return { kind: 'expiry', line: l };
+    return null;
+  };
+  const work = workable(p);
+  for (const l of work) {
+    const q = ask(l);
+    if (q) return q;
+  }
+  // Ripresa di una pratica già caricata: restano solo righe lasciate aperte → si richiedono (solo quelle).
+  if (work.length === 0 && reask) {
+    for (const l of p.lines.filter((x) => x.read && leftOpen(x) && x.qtyPosted <= EPS)) {
+      const q = ask(l) ?? { kind: 'quantity' as const, line: l };
+      return q;
+    }
   }
   // Pratica già caricata in parte: il residuo si propone, non si carica da solo.
   for (const l of p.lines) {
@@ -389,7 +432,7 @@ function askFor(q: Question, p: PracticeState, links: readonly VerifiedLink[], p
       }
       return {
         kind: 'ask', field: 'practice_pack', index: l.position!,
-        question: `${headOf(l)}: sul DDT ${said}. «${s!.unitSaid}» non è un'unità di magazzino: quante ${piece} ci sono in ${said}? Scrivimi il numero (es. «180»).`,
+        question: `${headOf(l)}: sul DDT ${said}. «${s!.unitSaid}» non è un'unità di magazzino: ${piece === 'uova' ? 'quante uova' : 'quanti pezzi'} ci sono in ${said}? Scrivimi il numero (es. «180»), oppure quanto è arrivato con la sua unità (es. «0,25 kg»).`,
         options: [{ label: 'Lascia aperta', value: 'lascia aperta' }],
       };
     }
@@ -523,12 +566,14 @@ async function draftAnswer(p: PracticeState, answer: Exclude<PracticeAnswer, { k
     }
     case 'quantity': {
       const u = answer.unit ?? l.unit;
-      const inLine = convertQty(answer.quantity, u, l.unit);
+      // Confezione senza prodotto né conversione («1 CFZ», detto «0,25 kg»): la riga prende l'unità detta.
+      const lu: UnitOfMeasure = !l.productId && s.unit === null && answer.unit !== null && l.qtyPosted <= EPS ? answer.unit : l.unit;
+      const inLine = convertQty(answer.quantity, u, lu);
       const target = l.qtyPosted > EPS ? round4(l.qtyPosted + (inLine ?? 0)) : inLine;
-      if (target === null) return blocked(`${headOf(l)} si registra in ${l.unit}: scrivimi la quantità in ${l.unit}.`);
-      const product = productFor(l, p, state, taken, l.unit);
-      const doc = s.quantity !== null && s.unit ? convertQty(s.quantity, s.unit, l.unit) : null;
-      line = { ...base, ...product, quantity: target, basis: 'stated', openReason: doc !== null && target < doc - EPS ? `arrivati ${qty(target, l.unit)} su ${qty(doc, l.unit)} del DDT` : null };
+      if (target === null) return blocked(`${headOf(l)} si registra in ${lu}: scrivimi la quantità in ${lu}.`);
+      const product = productFor(l, p, state, taken, lu);
+      const doc = s.quantity !== null && s.unit ? convertQty(s.quantity, s.unit, lu) : null;
+      line = { ...base, ...product, unit: lu, quantity: target, basis: 'stated', openReason: doc !== null && target < doc - EPS ? `arrivati ${qty(target, lu)} su ${qty(doc, lu)} del DDT` : null };
       said = `arrivati ${qty(answer.quantity, u)}${doc !== null ? ` (sul DDT ${qty(doc, l.unit)})` : ''}`;
       break;
     }
@@ -555,7 +600,7 @@ async function draftAnswer(p: PracticeState, answer: Exclude<PracticeAnswer, { k
       'Salvo nella pratica (la vedi anche nell\'app): nessun carico a magazzino adesso.',
     ],
     resolved: {
-      kind: 'draft', receiptId: p.id, said,
+      kind: 'draft', receiptId: p.id, said, ...(answer.kind === 'open' ? { leftOpen: true } : {}),
       command: { mode: 'receive', supplierId: p.supplierId, number: p.number, date: p.date, orderId: p.orderId, receiptId: p.id, incomplete: false, draft: true, documentId: p.documentId, lines: [line] },
     },
     state: { line: l.state, status: p.status, supplier: p.supplierId },
@@ -563,7 +608,7 @@ async function draftAnswer(p: PracticeState, answer: Exclude<PracticeAnswer, { k
 }
 
 /** Il riepilogo finale: righe pronte, aperte, conversioni, lotti, prezzi con la loro provenienza. */
-async function finalSummary(p: PracticeState): Promise<PreviewResult<PracticeResolved>> {
+async function finalSummary(p: PracticeState, overrides: readonly PracticeOverride[] = []): Promise<PreviewResult<PracticeResolved>> {
   const state = await receiving.loadReceivingState({ supplierId: p.supplierId!, number: null, date: null });
   const taken = new Set(state.takenNames);
   const order = p.orderId ? await ordering.getOrder(p.orderId) : null;
@@ -581,15 +626,32 @@ async function finalSummary(p: PracticeState): Promise<PreviewResult<PracticeRes
     // Ricevuto: detto (chat o app) oppure, senza eccezioni, come sul DDT.
     let total: number | null = l.qtyReceived > EPS ? l.qtyReceived + l.parts.reduce((a, x) => a + x.quantity, 0) : docInLine;
     let reason: string | null = null;
-    if (total === null) reason = s.unitSaid ? `confezione «${s.unitSaid}» da convertire` : 'quantità da indicare';
+    let stockUnit: UnitOfMeasure = l.unit;
+    const ov = overrides.find((o) => o.position === l.position);
+    let stated = false;
+    if (ov?.received) {
+      // Una confezione senza prodotto né conversione («1 CFZ» → «0,25 kg»): la riga si registra nell'unità detta.
+      const free = !l.productId && s.unit === null && ov.received.unit !== null && !ov.link;
+      if (free) stockUnit = ov.received.unit!;
+      const said = convertQty(ov.received.quantity, ov.received.unit ?? stockUnit, stockUnit);
+      if (said === null) reason = `si registra in ${stockUnit}: la quantità detta non si converte`;
+      total = said === null || said <= EPS ? null : said;
+      if (said !== null && said <= EPS) reason = 'non arrivata (detto da te): resta nel documento';
+      stated = true;
+    }
+    if (total === null && !reason) reason = s.unitSaid ? `confezione «${s.unitSaid}» da convertire` : 'quantità da indicare';
     if (s.expiryUnreadable && !l.expiry) { reason = 'scadenza illeggibile: da indicare'; total = null; }
-    const stockUnit: UnitOfMeasure = l.unit;
-    const product = total !== null ? productFor(l, p, state, taken, stockUnit) : { link: 'open' as const, productId: l.productId, newName: null, newUnit: null, linkKey: null };
+    const chosen = ov?.link?.kind === 'existing' ? ov.link.productId : null;
+    const product = total === null
+      ? { link: 'open' as const, productId: l.productId, newName: null, newUnit: null, linkKey: null }
+      : chosen ? { link: 'existing' as const, productId: chosen, newName: null, newUnit: null, linkKey: itemKey({ code: l.code, description: l.description }) }
+      : ov?.link?.kind === 'new' ? productFor({ ...l, productId: null }, p, { ...state, links: [], products: [] }, taken, stockUnit)
+      : productFor(l, p, state, taken, stockUnit);
     if (product.link === 'existing' && product.productId) {
       const pu = state.products.find((x) => x.id === product.productId)?.unit ?? null;
       if (pu && convertQty(1, stockUnit, pu) === null) { reason = `il DDT è in ${stockUnit}, l'ingrediente in ${pu}: nessuna conversione nota`; total = null; }
     }
-    const basis: 'as_document' | 'stated' = docInLine !== null && total !== null && Math.abs(total - docInLine) <= EPS && l.receivedBasis !== 'stated' && !l.packSize ? 'as_document' : (l.receivedBasis ?? 'as_document');
+    const basis: 'as_document' | 'stated' = stated ? 'stated' : docInLine !== null && total !== null && Math.abs(total - docInLine) <= EPS && l.receivedBasis !== 'stated' && !l.packSize ? 'as_document' : (l.receivedBasis ?? 'as_document');
     if (total !== null && docInLine !== null && total < docInLine - EPS) reason = `arrivati ${qty(total, stockUnit)} su ${qty(docInLine, stockUnit)} del DDT`;
     // Ordine: oltre il residuo, la parte in più entra separata (fuori ordine).
     let extra: number | null = null;
@@ -603,7 +665,8 @@ async function finalSummary(p: PracticeState): Promise<PreviewResult<PracticeRes
         ...l.parts.filter((x) => !x.offOrder).map((x) => ({ lot: x.lot, expiry: x.expiry, quantity: x.quantity, lotBasis: x.lotBasis ?? 'confirmed', expiryBasis: x.expiryBasis ?? 'confirmed' }))]
       : undefined;
     lines.push({
-      ...baseLine(l), ...product, orderLineId: null, quantity: total === null ? null : round4(total), basis, openReason: reason,
+      // Senza ordine l'atteso è ciò che riporta il DDT (come nella 094); con l'ordine lo decide la riga d'ordine.
+      ...baseLine(l), ...product, unit: stockUnit, orderLineId: null, expected: order ? null : docInLine, quantity: total === null ? null : round4(total), basis, openReason: reason,
       ...(lotsCmd ? { lots: lotsCmd.map((x) => ({ ...x, lot: x.lot, expiry: x.expiry })) } : {}),
       ...(extra !== null ? { extra } : {}),
       ...(l.packSize ? { pack: { size: l.packSize, basis: l.packBasis ?? 'stated', remember: false } } : {}),
@@ -718,7 +781,7 @@ async function previewPractice(payload: PracticePayload, ctx: ActionContext): Pr
   }
 
   const state = p.supplierId ? await receiving.loadReceivingState({ supplierId: p.supplierId, number: null, date: null }) : null;
-  const q = nextQuestion(p, state?.links ?? [], state?.products ?? [], answer);
+  const q = nextQuestion(p, state?.links ?? [], state?.products ?? [], answer, payload.reask !== false);
   if (q?.kind === 'supplier_missing') return supplierQuestion(p, ctx);
   if (q?.kind === 'remember') return askFor(q, p, state!.links, state!.products, answer);
   if (answer?.kind === 'links' && answer.choice !== 'each') return draftLinks(p, answer.choice);
@@ -727,7 +790,7 @@ async function previewPractice(payload: PracticePayload, ctx: ActionContext): Pr
     return draftAnswer(p, answer);
   }
   if (q) return askFor(q, p, state!.links, state!.products, null);
-  return finalSummary(p);
+  return finalSummary(p, payload.overrides ?? []);
 }
 
 const BASIS: Record<string, string> = { as_document: 'come da DDT', stated: 'detta da te' };
@@ -742,7 +805,7 @@ async function applyPractice(resolved: PracticeResolved, ctx: ActionContext) {
     }
     case 'draft': {
       await receiving.receiveDeliveryNote(resolved.command, ctx.requestKey);
-      return { lines: [`Salvato nella pratica: ${resolved.said}.`], next };
+      return { lines: [`Salvato nella pratica: ${resolved.said}.`], next: resolved.leftOpen ? { ...next, payload: { ...next.payload, reask: false } } : next };
     }
     case 'prices': {
       const done = await writePrices(resolved.documentId, resolved.prices);
@@ -830,6 +893,9 @@ export function practiceAnswer(field: string, position: number | undefined, repl
       if (leave) return { ...base, answer: { kind: 'open', position, why: 'confezione da convertire' } };
       const remembered = /^confezione:(\d+(?:\.\d+)?):ricordata$/u.exec(said);
       if (remembered) return { ...base, answer: { kind: 'pack', position, size: Number(remembered[1]), remember: false } };
+      // «0,25 kg»: non il formato ma la quantità arrivata, nella sua unità (la riga si registra in kg).
+      const weighed = /^(\d+(?:[.,]\d+)?)\s*(kg|g|l|ml)$/iu.exec(said);
+      if (weighed) return { ...base, answer: { kind: 'quantity', position, quantity: Number(weighed[1].replace(',', '.')), unit: weighed[2].toLowerCase() } };
       const n = number(said.replace(/\s*(?:uova|pezzi|pz|uovo)$/iu, ''));
       return n && n > 0 ? { ...base, answer: { kind: 'pack', position, size: n, remember: null } } : null;
     }
