@@ -38,3 +38,20 @@ export const linkSaleLinesSchema = z.object({
     .min(1, 'Scegli almeno una ricetta da collegare')
     .max(200),
 });
+
+/**
+ * Vendita rapida del Banco: pezzi interi per ricetta. `confirmed` è l'impronta della situazione vista
+ * nell'avviso («Vendi comunque»): vale solo se sul server è ancora quella.
+ */
+export const counterSaleSchema = z.object({
+  externalSaleId: z.string().trim().min(1, 'ID scontrino obbligatorio').max(120),
+  confirmed: z.string().max(4000).optional(),
+  lines: z
+    .array(z.object({
+      recipeId: z.string().uuid(),
+      name: z.string().trim().min(1).max(200),
+      quantity: z.coerce.number().int().positive().max(100000),
+    }))
+    .min(1, 'Almeno una riga')
+    .max(100),
+});

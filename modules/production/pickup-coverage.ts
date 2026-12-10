@@ -100,7 +100,7 @@ const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 interface Allocation { covered: number[]; missing: number[]; free: number }
 
 /** Prima i ritirati (hanno già preso i loro pezzi), poi le fasce in ordine: chi viene prima è servito prima. */
-function allocate(available: number, slots: readonly { open: number; delivered: number }[]): Allocation {
+export function allocate(available: number, slots: readonly { open: number; delivered: number }[]): Allocation {
   let remaining = Math.max(0, available - sum(slots.map((s) => s.delivered)));
   const covered: number[] = [];
   const missing: number[] = [];
@@ -113,15 +113,24 @@ function allocate(available: number, slots: readonly { open: number; delivered: 
   return { covered, missing, free: remaining };
 }
 
-export function pickupCoverage(input: CoverageInput): PickupCoverage {
-  const until = hhmm(input.until);
-  const only = input.recipeIds ? new Set(input.recipeIds) : null;
-  const recipes = new Map(input.recipes.map((r) => [r.id, r]));
+export interface PickupGroups {
+  /** Per ricetta, le fasce ('HH:MM', '~' = senza orario) con i clienti non annullati. */
+  slotsBy: Map<string, Map<string, SlotCustomer[]>>;
+  unlinked: PickupCoverage['unlinked'];
+  cancelled: PickupCoverage['cancelled'];
+}
+
+/**
+ * Il raggruppamento dei ritiri, uno solo per la copertura dal piano e per i pezzi liberi al banco
+ * (modules/sales/counter-availability.ts): annullate fuori, voci senza ricetta elencate e mai contate, lo stesso
+ * cliente nella stessa fascia sommato.
+ */
+export function groupPickups(orders: readonly CoverageOrder[], only: ReadonlySet<string> | null = null): PickupGroups {
   const slotsBy = new Map<string, Map<string, SlotCustomer[]>>();
   const unlinked: PickupCoverage['unlinked'] = [];
   const cancelled: PickupCoverage['cancelled'] = [];
 
-  for (const o of input.orders) {
+  for (const o of orders) {
     const time = hhmm(o.pickupTime);
     const items = o.items.filter((i) => Number(i.quantity) > 0 && (!only || !i.recipeId || only.has(i.recipeId)));
     if (o.status === 'cancelled') {
@@ -144,6 +153,25 @@ export function pickupCoverage(input: CoverageInput): PickupCoverage {
       slotsBy.set(it.recipeId, byTime);
     }
   }
+  return { slotsBy, unlinked, cancelled };
+}
+
+/** Le fasce di una ricetta in ordine di orario (senza orario per ultime), con prenotato, ritirato e ancora aperto. */
+export function orderedSlots(byTime: ReadonlyMap<string, SlotCustomer[]>) {
+  return [...byTime.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, customers]) => {
+      const time = key === '~' ? null : key;
+      const delivered = sum(customers.filter((c) => c.status === 'delivered').map((c) => c.quantity));
+      const booked = sum(customers.map((c) => c.quantity));
+      return { time, customers, booked, delivered, open: booked - delivered };
+    });
+}
+
+export function pickupCoverage(input: CoverageInput): PickupCoverage {
+  const until = hhmm(input.until);
+  const recipes = new Map(input.recipes.map((r) => [r.id, r]));
+  const { slotsBy, unlinked, cancelled } = groupPickups(input.orders, input.recipeIds ? new Set(input.recipeIds) : null);
 
   const inWindow = (time: string | null) => until === null || (time !== null && time <= until);
   const products: ProductCoverage[] = [];
@@ -157,14 +185,7 @@ export function pickupCoverage(input: CoverageInput): PickupCoverage {
     const planned = perBatch !== null ? planBatches * perBatch : null;
     const available = perBatch !== null ? produced + (planBatches - posted) * perBatch : null;
 
-    const raw = [...byTime.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, customers]) => {
-        const time = key === '~' ? null : key;
-        const delivered = sum(customers.filter((c) => c.status === 'delivered').map((c) => c.quantity));
-        const booked = sum(customers.map((c) => c.quantity));
-        return { time, customers, booked, delivered, open: booked - delivered };
-      });
+    const raw = orderedSlots(byTime);
     const now = available !== null ? allocate(available, raw) : null;
     const slots: CoverageSlot[] = raw.map((s, i) => ({
       time: s.time, customers: s.customers, booked: s.booked,

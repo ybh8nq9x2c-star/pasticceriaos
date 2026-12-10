@@ -71,6 +71,15 @@ workspace bypassando i guard.
   lettura fallisce non si mostra nulla. Non è mai un requisito della home.
 - Banco: «Venduti», «Scarti registrati» e «Rimanenza teorica» sono tre fatti diversi e si chiamano così.
 - `/banco` (vendita a tap, ritiri di oggi, rimanenze) e `/banco/chiusura` (chiusura multi-prodotto, 072).
+- **Pezzi liberi al Banco (O-01):** la tessera della vendita rapida dice «A banco · Per i ritiri · Liberi ora».
+  Liberi ora = rimanenza del registro − ritiri di oggi ancora aperti (regole e frasi in
+  `modules/sales/counter-availability.ts`, puro e testato). «Pronto» e «Consegnato» non muovono il banco: scende solo
+  con la vendita, quindi i consegnati non si sottraggono (sarebbe un doppio conteggio) e, se oggi i consegnati
+  superano i venduti, la tessera lo dice. Le dosi da sfornare non contano: quello è `free` di `pickup-coverage.ts`,
+  che serve a pianificare. La vendita passa da `recordCounterSaleAction` → `sales/counter-service.ts`: il server
+  rilegge banco e ritiri, oltre i liberi risponde con l'avviso («Annulla» / «Vendi comunque», che vale solo per i
+  numeri visti e finisce nella nota della vendita); una chiave già registrata è un ritentativo, senza avviso.
+  Regime POS: stessi numeri in sola lettura (`banco-pos-free`), nessuna vendita. E2e: `995-banco-pezzi-liberi`.
 
 ## Anti-pattern
 

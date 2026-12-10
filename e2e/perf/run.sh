@@ -16,6 +16,7 @@
 # project_id bakeryos-nav, porte 583xx, proxy :58399, app :3401/:3402, ~/.bakeryos-nav,
 # .env.nav*.local. PERF_STACK=rel è lo stack dei collaudi di rilascio (porte 563xx, proxy :56399,
 # app :3601/:3602, ~/.bakeryos-rel). Senza PERF_STACK i valori restano quelli dello stack perf.
+# PERF_STACK=banco è lo stack dei pezzi liberi al Banco (porte 513xx, app :3701/:3702/:3709, ~/.bakeryos-banco).
 #   e2e/perf/run.sh delay <ms>                 # ritardo del proxy di misura di questo stack
 #   e2e/perf/run.sh home                       # cartella di lavoro di questo stack (log, misure)
 # =============================================================================
@@ -27,6 +28,7 @@ case "${PERF_STACK:-perf}" in
   perf) P=57; A=33; NAME=perf ;;
   nav)  P=58; A=34; NAME=nav ;;
   rel)  P=56; A=36; NAME=rel ;;
+  banco) P=51; A=37; NAME=banco ;;
   *) echo "PERF_STACK sconosciuto: ${PERF_STACK}" >&2; exit 2 ;;
 esac
 export E2E_PROJECT_ID=bakeryos-$NAME E2E_API_PORT=${P}321 E2E_DB_PORT=${P}322 E2E_SHADOW_PORT=${P}320 E2E_SMTP_PORT=${P}324

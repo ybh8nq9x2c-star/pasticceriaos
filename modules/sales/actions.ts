@@ -13,6 +13,8 @@ import { formField, type ActionState } from '@/lib/utils';
 export type RecordSaleState = ActionState | { status: 'success'; message?: string; saleId: string; replayed?: boolean };
 import * as analytics from './analytics';
 import * as service from './service';
+import * as counter from './counter-service';
+import { saleWarning, type SaleWarning } from './counter-availability';
 
 function revalidateSales() {
   revalidatePath('/analytics');
@@ -52,6 +54,40 @@ export async function recordSaleAction(_prev: RecordSaleState, formData: FormDat
         ? `Vendita registrata. ${summary.linesDeducted}/${summary.linesTotal} righe dedotte — ${summary.linesNeedingAttention} da collegare.`
         : `Vendita registrata: magazzino aggiornato (${summary.movementsCreated} movimenti).`;
     return { status: 'success', message: msg, saleId: summary.saleId };
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+}
+
+/** Esito della vendita rapida: registrata, oppure «serve conferma» con l'avviso calcolato sul server. */
+export type CounterSaleState = RecordSaleState | { status: 'confirm'; warning: SaleWarning; fingerprint: string; changed: boolean };
+
+/**
+ * Vendita rapida del Banco: prima di scrivere il server rilegge banco e ritiri di oggi. Se il carrello supera i
+ * pezzi liberi (o una fonte non si legge) non scrive e chiede conferma; con `confirmed` = impronta dell'avviso
+ * visto («Vendi comunque») registra la vendita come sempre. Stessa chiave = stessa vendita, mai due.
+ */
+export async function recordCounterSaleAction(_prev: CounterSaleState, formData: FormData): Promise<CounterSaleState> {
+  let lines: unknown;
+  try {
+    lines = JSON.parse(formField(formData, 'lines') || '[]');
+  } catch {
+    return { status: 'error', error: 'Righe vendita non valide.' };
+  }
+  try {
+    const result = await counter.recordCounterSale({
+      externalSaleId: formField(formData, 'externalSaleId'),
+      confirmed: formField(formData, 'confirmed') || undefined,
+      lines,
+    });
+    if (result.kind === 'confirm') {
+      return { status: 'confirm', warning: saleWarning(result.check), fingerprint: result.check.fingerprint, changed: result.changed };
+    }
+    revalidateSales();
+    const message = result.replayed
+      ? 'Vendita registrata: era già stata registrata, non è stata duplicata.'
+      : `Vendita registrata: banco aggiornato (${result.summary?.movementsCreated ?? 0} movimenti).${result.overridden ? ' Venduta oltre i pezzi liberi: lo dice la nota della vendita.' : ''}`;
+    return { status: 'success', message, saleId: result.saleId, replayed: result.replayed };
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }
