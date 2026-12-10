@@ -7,7 +7,8 @@
 // gesto (anteprima, conferma); preparazione che deve iniziare il giorno prima del ritiro; orario non più
 // raggiungibile con la prima alternativa calcolabile; chi consulta soltanto non vede «Salva per il futuro».
 // La simulazione non scrive nulla: occupazioni del forno, piani e prenotazioni restano quelli che erano.
-// I bersagli sono relativi all'ora vera (il canale non accetta un orologio finto) e i conti in Europe/Rome.
+// I bersagli sono relativi all'ora vera e i conti in Europe/Rome; i casi «non più raggiungibile» fissano l'orologio
+// del canale su due ore del giorno vero: stesso giorno e oltre la mezzanotte.
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as customers from '@/modules/customers/service';
 import * as production from '@/modules/production/service';
@@ -181,26 +182,58 @@ describe('5 · «Riesco a consegnare per le 7:30?» — forno e tempi a ritroso 
     expect(await untouched()).toEqual(before);
   });
 
-  it('orario non più raggiungibile: «no», quando doveva iniziare e la prima alternativa calcolabile', async () => {
-    await setProfile(w.recipes.crostata, { pieces_per_load: 20, prep_minutes: 60, rest_minutes: 120, bake_minutes: 18 });
-    // Il ritiro fra circa 4 ore (minuti tondi), il forno occupato da 50 a 10 minuti prima e, dopo l'ora del
-    // ritiro, da 5 a 30 minuti dopo: la prima alternativa deve saltare anche questa.
-    const target = new Date(Math.ceil(Date.now() / (5 * MIN)) * 5 * MIN + 240 * MIN);
-    await occupy(new Date(target.getTime() - 50 * MIN), new Date(target.getTime() - 10 * MIN), 'Torte');
-    await occupy(new Date(target.getTime() + 5 * MIN), new Date(target.getTime() + 30 * MIN), 'Pane del pomeriggio');
-    const before = await untouched();
-    const out = await tg.say(`Riesco a consegnare 20 crostate per le ${romeClock(target)}?`);
-    const text = tgText(out);
-    expect(text).toContain(`Orario: no. Per le ${romeClock(target)} la preparazione doveva iniziare entro le ${romeClock(new Date(target.getTime() - 248 * MIN))}`);
-    // Partendo adesso: dopo le Torte (fine 10 minuti prima) il giro di 18 minuti urterebbe il pane delle +5, quindi
-    // va dopo il pane: pronto 48 minuti dopo l'ora chiesta.
-    expect(text).toContain(`Prima alternativa calcolabile: iniziando adesso, l'ultima infornata esce alle ${romeClock(new Date(target.getTime() + 48 * MIN))}`);
-    expect(text).toContain(`• Forno già occupato dalle ${romeClock(new Date(target.getTime() - 50 * MIN))} alle ${romeClock(new Date(target.getTime() - 10 * MIN))} (Torte).`);
-    expect(text).not.toContain('(Pane del pomeriggio)');
-    // Ingredienti e orario restano distinti: senza resa in pezzi la copertura non si calcola, l'orario sì.
-    expect(text).toMatch(/\nIngredienti: [^\n]+\n/u);
-    expect(text).toContain('È una simulazione: non prenoto il forno e non prometto la consegna al cliente.');
-    expect(await untouched()).toEqual(before);
+  // Orologio della prova fissato in Europe/Rome, sul giorno vero del seed: è l'orologio del canale (`deps.now`, che
+  // diventa `ctx.now` e `ctx.today`), non quello del processo, così token e database restano sull'ora vera.
+  // Ritiro fra 4 ore nello stesso giorno (15:00 → 19:00) e oltre la mezzanotte (21:40 → 1:40 di domani): in entrambi
+  // i casi si verificano gli orari calcolati e il giorno detto al pasticcere.
+  async function unreachable(now: Date) {
+    const offset = now.getTime() - Date.now();
+    w.chat.clock = () => new Date(Date.now() + offset);
+    try {
+      await setProfile(w.recipes.crostata, { pieces_per_load: 20, prep_minutes: 60, rest_minutes: 120, bake_minutes: 18 });
+      // Il forno occupato da 50 a 10 minuti prima del ritiro e, dopo, da 5 a 30 minuti dopo: la prima alternativa
+      // deve saltare anche questa.
+      const target = new Date(now.getTime() + 240 * MIN);
+      await occupy(new Date(target.getTime() - 50 * MIN), new Date(target.getTime() - 10 * MIN), 'Torte');
+      await occupy(new Date(target.getTime() + 5 * MIN), new Date(target.getTime() + 30 * MIN), 'Pane del pomeriggio');
+      const before = await untouched();
+      const text = tgText(await tg.say(`Riesco a consegnare 20 crostate per le ${romeClock(target)}?`));
+      // Partendo adesso: dopo le Torte il giro di 18 minuti urterebbe il pane delle +5, quindi va dopo il pane:
+      // pronto 48 minuti dopo l'ora chiesta.
+      expect(text).toContain(`Prima alternativa calcolabile: iniziando adesso, l'ultima infornata esce alle ${romeClock(new Date(target.getTime() + 48 * MIN))}`);
+      expect(text).not.toContain('(Pane del pomeriggio)');
+      expect(text).toMatch(/\nIngredienti: [^\n]+\n/u);
+      expect(text).toContain('È una simulazione: non prenoto il forno e non prometto la consegna al cliente.');
+      expect(await untouched()).toEqual(before);
+      return { text, target, startBy: new Date(target.getTime() - 248 * MIN) };
+    } finally {
+      w.chat.clock = null;
+    }
+  }
+
+  it('orario non più raggiungibile, ritiro fra 4 ore nello stesso giorno: «no», l\'avvio di oggi e la prima alternativa di oggi', async () => {
+    const { text, target, startBy } = await unreachable(romeInstant(romeDay(new Date()), '15:00'));
+    expect(romeClock(target)).toBe('19:00');
+    expect(text).toMatch(/^Crostata per le 19:00 di oggi, /u);
+    expect(text).toMatch(new RegExp(`Orario: no\\. Per le 19:00 la preparazione doveva iniziare entro le ${romeClock(startBy)} di oggi, [^:\\n]+\\.\\n`, 'u'));
+    expect(romeClock(startBy)).toBe('14:52');
+    expect(text).not.toContain('il giorno prima del ritiro');
+    expect(text).toMatch(/l'ultima infornata esce alle 19:48 di oggi, /u);
+    expect(text).toContain('• Forno già occupato dalle 18:10 alle 18:50 (Torte).');
+  });
+
+  it('orario non più raggiungibile, ritiro fra 4 ore oltre la mezzanotte: il ritiro è domani, l\'avvio era oggi, il giorno prima', async () => {
+    const { text, target, startBy } = await unreachable(romeInstant(romeDay(new Date()), '21:40'));
+    expect(romeClock(target)).toBe('1:40');
+    expect(romeDay(target)).toBe(day(1));
+    expect(text).toMatch(/^Crostata per le 1:40 di domani, /u);
+    expect(romeClock(startBy)).toBe('21:32');
+    expect(text).toMatch(/Orario: no\. Per le 1:40 la preparazione doveva iniziare entro le 21:32 di oggi, [^:\n]+: il giorno prima del ritiro\./u);
+    expect(text).toMatch(/l'ultima infornata esce alle 2:28 di domani, /u);
+    // Occupazione e ritiro nello stesso giorno (domani): l'ora senza giorno, come per ogni orario del giorno del ritiro.
+    expect(text).toContain('• Forno già occupato dalle 0:50 alle 1:30 (Torte).');
+    // A ritroso si attraversa la mezzanotte: la cottura è del giorno del ritiro, riposo e preparazione di oggi.
+    expect(text).toMatch(/• A ritroso: cottura dalle 0:32, riposo o lievitazione 2 h dalle 22:32 di oggi, [^,]+, preparazione 1 h dalle 21:32 di oggi, /u);
   });
 
   it('nessuna chiamata AI e nessuna prenotazione toccata in tutto il percorso', async () => {

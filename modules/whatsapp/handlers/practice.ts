@@ -876,7 +876,8 @@ async function previewPractice(payload: PracticePayload, ctx: ActionContext): Pr
       state: { prices: prices.map((x) => x.position) },
     };
   }
-  if (p.status === 'completed') {
+  // Chiusa anche quando il ricevimento resta aperto per un altro DDT della sessione (la farina in bozza): questo DDT è registrato.
+  if (practiceClosed(p)) {
     const posted = p.lines.filter((l) => loadedOf(l) > EPS);
     return {
       kind: 'done',

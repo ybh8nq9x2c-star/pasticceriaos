@@ -269,7 +269,11 @@ muove solo da «Conferma e aggiorna magazzino».
   (raggruppate per lotto e scadenza) e rifà il piano sul residuo di adesso; `lots: []` toglie le parti non caricate. I
   lotti di una riga già caricata in parte non cambiano (P0290); la parte fuori ordine sì. Le righe senza documento le
   carica solo `complete_purchase_receipt` (sito), che oltre il residuo rifiuta (P0046) e non divide: la barra di
-  conferma indica la conferma del DDT in chat. Collaudi: 17 (5801 + 5802), 38 (bozza dell'altro DDT, concorrenza,
+  conferma rimanda a «Registra questo DDT» nel pannello della pratica (`PracticeRegister`, `whatsapp/site-practice.ts`):
+  la stessa azione `receipts.practice` della chat, con l'impronta dell'anteprima mostrata ricontrollata al tocco
+  (cambiata → nessuna scrittura, ripartizione nuova); se la stessa persona ha lo stesso riepilogo aperto in chat si
+  conferma quella riga (il vecchio pulsante trova «Già fatto»), altrimenti una bozza dell'app (098). Collaudi: 17 (5801 + 5802), 38 (bozza dell'altro DDT, concorrenza,
   ripresa), 39 (più lotti oltre il residuo, dalla foto in Telegram), SQL `ddt_two_documents_one_order.test.sql` e
-  `ddt_lots_over_residual.test.sql`, e2e 86 T10 (due pannelli, due foto) e T11 (lotti LZA/LZB nel sito).
+  `ddt_lots_over_residual.test.sql`, integrazione 40 (dal sito, residuo cambiato, sito + chat insieme), e2e 86 T10 (due pannelli, due foto) e T11 (tablet:
+  foto in Telegram, «Registra questo DDT» nell'app, lotti LZA/LZB nel sito).
 - Punto aperto (ADR 007): la promozione DDT → catalogo resta della fattura verificata (`documents.apply_prices`).

@@ -528,10 +528,14 @@ ordine. Più lotti oltre il residuo (residuo 2, DDT 1 kg LZA + 4 kg LZB): il res
 non scelta da chi opera. L'anteprima mostra i 5 kg letti, i 2 sull'ordine e i 3 fuori ordine con lotto e scadenza; la
 ricevuta segna ogni parte «sull'ordine» o «fuori ordine» e chiude con una riga per la riga del DDT divisa. Sul sito la
 riga derivata dice «3 kg fuori ordine, dalla riga del DDT r.1» («sul DDT non si legge» resta per una quantità
-illeggibile). La conferma dell'intero ricevimento dal sito non divide (P0046 come prima) e rimanda alla conferma del DDT. Le righe senza documento (aggiunte dal sito o precompilate
+illeggibile). Dal sito la stessa conferma per documento è «Registra questo DDT» nel pannello della pratica: stessa anteprima, stessi
+controlli e stesso comando della chat (`modules/whatsapp/site-practice.ts`); se l'anteprima è cambiata dopo che la pagina
+l'ha mostrata (residuo dell'ordine, altra conferma) non registra e mostra la ripartizione nuova. La conferma dell'intero
+ricevimento dal sito resta un'altra azione: non divide (P0046 come prima) e rimanda al pannello. Le righe senza documento (aggiunte dal sito o precompilate
 dall'ordine) le carica solo la conferma dell'intero ricevimento dal sito. Collaudi: integrazione 38 (anche due tocchi in
 parallelo e tocco + conferma intera dal sito in parallelo) e 39 (più lotti oltre il residuo), SQL
-`ddt_two_documents_one_order` e `ddt_lots_over_residual`, e2e 86 T10 e T11. La promozione dei prezzi DDT → catalogo resta un punto aperto dell'ADR 007 (fattura verificata,
+`ddt_two_documents_one_order` e `ddt_lots_over_residual`, integrazione 40 (dal sito: anteprima, residuo cambiato, vecchio pulsante, conferme simultanee sito + chat), e2e 86 T10 e T11
+(tablet: foto in Telegram, registrazione nell'app). La promozione dei prezzi DDT → catalogo resta un punto aperto dell'ADR 007 (fattura verificata,
 `documents.apply_prices`). La migrazione 100 è solo locale: nessuna prova con Telegram, Meta o MiMo reali.
 
 ## Misura del 90%

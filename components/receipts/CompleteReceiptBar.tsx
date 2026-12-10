@@ -262,11 +262,11 @@ export function CompleteReceiptBar({
                   Correggi la quantità, oppure registra la merce in più in un ricevimento senza ordine.
                 </p>
                 {fromDdt.length > 0 && (
-                  // 100: la riga viene da una pratica del DDT: la sua conferma divide da sola la parte in più (fuori
-                  // ordine, lotto per lotto), senza ricopiare nulla. Oggi quella conferma è in chat.
+                  // 100: la riga viene da una pratica del DDT: «Registra questo DDT» nel suo pannello divide da sola la parte
+                  // in più (fuori ordine, lotto per lotto), senza foto nuova né lotti da ricopiare. Anche in chat.
                   <p className="mt-1 text-ink-muted" data-testid="receipt-over-residual-practice">
-                    Dal DDT {fromDdt.join(', ')}: in chat scrivi «riprendi DDT {fromDdt[0]}» e conferma «Registra carico»: carica il
-                    residuo dell&apos;ordine e mette il resto fuori ordine, con i suoi lotti e le scadenze.
+                    Dal DDT {fromDdt.join(', ')}: usa «Registra questo DDT» nel pannello della pratica (o in chat «riprendi DDT {fromDdt[0]}»):
+                    carica il residuo dell&apos;ordine e mette il resto fuori ordine, con i suoi lotti e le scadenze.
                   </p>
                 )}
               </div>

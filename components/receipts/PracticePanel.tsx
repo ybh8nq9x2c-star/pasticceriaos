@@ -9,6 +9,8 @@ import { formatDateShort } from '@/lib/utils';
 import { PRICE_STATUS_TEXT, priceFacts, priceText } from '@/modules/goods-receipts/ddt-practice';
 import { loadPractice, sheetOf, type Basis } from '@/modules/goods-receipts/practice-state';
 import * as service from '@/modules/goods-receipts/service';
+import { practicePreview } from '@/modules/whatsapp/site-practice';
+import { PracticeRegister } from './PracticeRegister';
 import { PracticeSupplierLink } from './PracticeSupplierLink';
 
 const BASIS: Record<Basis, string> = { read: 'letto dal DDT', confirmed: 'confermato', corrected: 'corretto' };
@@ -22,6 +24,9 @@ export async function PracticePanel({ receiptId, documentId, canWrite }: { recei
   const read = practice.document.supplierRead;
   const suppliers = !practice.supplierId && open && canWrite ? await service.listSupplierOptions() : [];
   const a = practice.document.amounts;
+  // «Registra questo DDT»: solo chi scrive, a pratica aperta e con un fornitore; l'anteprima è quella della chat.
+  const register = open && canWrite && practice.supplierId ? await practicePreview(practice.id, practice.documentId ?? null) : null;
+  const ddtLabel = `DDT${practice.number ? ` ${practice.number}` : ''}${practice.date ? ` del ${formatDateShort(practice.date)}` : ''}`;
   return (
     <section id={documentId ? `pratica-${documentId}` : 'pratica'} data-testid="receipt-practice" className="rounded-xl border border-border bg-surface-2 p-4 space-y-3">
       <h2 className="text-base font-semibold text-ink">
@@ -98,6 +103,12 @@ export async function PracticePanel({ receiptId, documentId, canWrite }: { recei
         <p className="text-sm text-ink-muted" data-testid="practice-amounts">
           Merce {eur(a.goods)} · trasporto {eur(a.transport)} · IVA {eur(a.vat)}{a.other !== null ? ` · altro ${eur(a.other)}` : ''} · totale {eur(a.total)}
         </p>
+      )}
+      {register?.outcome === 'ready' && (
+        <PracticeRegister receiptId={practice.id} documentId={practice.documentId ?? null} label={`Registra questo DDT · ${ddtLabel}`} initial={register.preview} />
+      )}
+      {register?.outcome === 'not_ready' && (
+        <p className="text-sm text-ink-muted" data-testid="practice-register-not-ready">{register.message}</p>
       )}
     </section>
   );

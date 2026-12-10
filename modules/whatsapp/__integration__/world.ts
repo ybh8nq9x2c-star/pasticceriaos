@@ -101,13 +101,15 @@ export class Chat {
   ratePerMinute = 100_000;
   /** Soglia oltre la quale una conferma ferma si considera interrotta (default del motore: 45 s). */
   interruptedAfterMs: number | undefined = undefined;
+  /** Orologio del canale per la prova (`deps.now`): null = l'ora vera. Solo il motore lo vede, non il database né i token. */
+  clock: (() => Date) | null = null;
   private seq = 0;
 
   constructor(readonly sender: { phone: string | null; userId: string | null }, readonly phoneNumberId = '100000000000001') {}
 
   deps(): EngineDeps {
     return {
-      now: () => new Date(),
+      now: () => this.clock?.() ?? new Date(),
       ratePerMinute: this.ratePerMinute,
       interruptedAfterMs: this.interruptedAfterMs,
       ...(this.claude ? { claude: this.claude } : {}),

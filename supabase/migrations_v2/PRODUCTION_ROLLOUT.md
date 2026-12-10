@@ -2278,5 +2278,7 @@ union all select 'info:somma giacenze', (select coalesce(sum(current_quantity),0
 - **Rollback**: il codice di prima (redeploy del deploy live precedente). La 100 **resta**: è compatibile con il codice
   di prima e non esiste un `_down` (toglierla perderebbe lotti, parti fuori ordine e collegamenti alle righe dei DDT già
   registrati). Righe con `part_of` o `off_order` già caricate restano movimenti normali del registro.
-- **Dopo**: dall'app la conferma di tutto il ricevimento non divide la parte oltre il residuo (rifiuto P0046, nessun
-  carico, come prima); la barra di conferma indica il DDT da cui viene la riga e in chat «riprendi DDT N» → «Registra carico», che divide.
+- **Dopo**: dall'app il DDT si registra con «Registra questo DDT» nel pannello della pratica (stessa anteprima e stesso
+  comando della chat, divide la parte oltre il residuo con i suoi lotti); in chat resta «riprendi DDT N» → «Registra
+  carico». La conferma di tutto il ricevimento resta distinta e oltre il residuo rifiuta come prima (P0046, nessun
+  carico); la barra rimanda al pannello del DDT giusto. Nessuna migrazione in più: il pulsante usa le funzioni della 100.

@@ -612,7 +612,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     expect(second.equals(photos[n2])).toBe(true);
   });
 
-  test('T11 · più lotti sulla stessa riga del DDT oltre il residuo: dalla foto al sito, LZA e LZB ritrovati, la ricevuta dice dove sono i 5 kg', async ({ page, request }) => {
+  test('T11 · più lotti sulla stessa riga del DDT oltre il residuo: una foto in Telegram, poi il tablet registra il DDT; LZA e LZB ritrovati, la ricevuta dice dove sono i 5 kg', async ({ page, request }) => {
     test.setTimeout(180_000);
     const TG_ORG = process.env.E2E_TELEGRAM_ORG_ID ?? '';
     test.skip(!homeFixturesAvailable || !TG_ORG, 'serve il database dello stack locale per l\'ordine di prova');
@@ -684,23 +684,40 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     expect(preview).toContain(`• Farina 00 · 4 kg (DDT ${n1})`);
     expect(preview).not.toMatch(/non si legge|si divide dall'app/);
 
-    // 2b) Prima del tocco, nel sito: la conferma di tutto il ricevimento andrebbe oltre il residuo; la barra lo dice e
-    // rimanda al DDT giusto (il n2, non il n1 che ha la prima riga dello zucchero).
+    // 2b) Da qui il turno passa al tablet: tutto nell'app. Prima del tocco il pannello della pratica del n2 mostra la
+    // stessa anteprima della chat: 5 kg ricevuti, 2 sull'ordine e 3 fuori ordine, i due lotti e le scadenze. La barra
+    // della conferma intera rimanda a questo pannello (il n2, non il n1 che ha la prima riga dello zucchero).
+    const aiBefore = mimo.calls;
+    await page.setViewportSize({ width: 768, height: 1024 });
     await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
     await page.goto(`/receipts/${receiptId}`);
-    await expect(page.getByTestId('receipt-over-residual')).toBeVisible();
-    await expect(page.getByTestId('receipt-over-residual-practice')).toContainText(`Dal DDT ${n2}: in chat scrivi «riprendi DDT ${n2}»`);
+    await expect(page.getByTestId('receipt-over-residual-practice')).toContainText(`Dal DDT ${n2}: usa «Registra questo DDT» nel pannello della pratica`);
     await expect(page.getByTestId('receipt-over-residual-practice')).not.toContainText(n1);
-    await page.getByTestId('receipt-over-residual').scrollIntoViewIfNeeded();
-    await snap(page, 'T11-prima-della-conferma');
+    const p2 = page.getByTestId('receipt-practice').filter({ hasText: `Pratica del DDT ${n2}` });
+    await expect(p2).toHaveCount(1);
+    // Il n1 ha solo la farina in bozza (la sua riga non è di questo DDT): il suo pannello non registra lo zucchero.
+    const register = p2.getByTestId('practice-register');
+    const sitePreview = register.getByTestId('practice-register-preview');
+    await expect(sitePreview).toContainText('Zucchero · 5 kg sul DDT (ordinati 10 kg) (2 kg sull\'ordine + 3 kg fuori ordine)');
+    await expect(sitePreview).toContainText(/sull'ordine 2 kg: 1 kg lotto LZA[^\n]*scad\. 31\/03\/2027[^\n]*\+ 1 kg lotto LZB[^\n]*scad\. 30\/09\/2027/);
+    await expect(sitePreview).toContainText(/3 kg fuori ordine, dalla riga del DDT: 3 kg lotto LZB[^\n]*scad\. 30\/09\/2027/);
+    await expect(sitePreview).toContainText(`Farina 00 · 4 kg (DDT ${n1})`);
+    const registerButton = register.getByTestId('practice-register-button');
+    await expect(registerButton).toHaveText(`Registra questo DDT · DDT ${n2} del 28 nov`);
+    await register.scrollIntoViewIfNeeded();
+    await snap(page, 'T11-tablet-prima-del-tocco');
 
-    // 3) Un tocco: magazzino +5, ordine +2, LZA 1 e LZB 4 con le scadenze, farina ancora in bozza.
-    const confirm = confirmOf(step)!.callback_data;
-    const done = textOf(await tap(request, confirm));
-    note(`T11: ricevuta ${n2} =\n${done}`);
+    // 3) Il tocco sul tablet: magazzino +5, ordine +2, LZA 1 e LZB 4 con le scadenze, farina ancora in bozza.
+    await registerButton.click();
+    const siteReceipt = p2.getByTestId('practice-register-receipt').or(page.getByTestId('practice-register-receipt'));
+    await expect(siteReceipt.first()).toBeVisible({ timeout: 30_000 });
+    const done = (await siteReceipt.first().locator('p').allInnerTexts()).map((x) => x.trim()).join('\n');
+    note(`T11: ricevuta ${n2} dal tablet =\n${done}`);
     expect(done).toMatch(/Caricato \(3 righe\):\n• Zucchero: 1 kg · lotto LZA · scad\. 31\/03\/2027 · sull'ordine[^\n]*\n• Zucchero: 1 kg · lotto LZB · scad\. 30\/09\/2027 · sull'ordine[^\n]*\n• Zucchero: 3 kg · lotto LZB · scad\. 30\/09\/2027 · fuori ordine/);
     expect(done).toContain('Dalla stessa riga del DDT, Zucchero 5 kg: 2 kg sull\'ordine (1 kg lotto LZA + 1 kg lotto LZB) + 3 kg fuori ordine (3 kg lotto LZB).');
     expect(done).not.toContain('Farina');
+    await siteReceipt.first().scrollIntoViewIfNeeded();
+    await snap(page, 'T11-tablet-ricevuta');
     expect(stock(sugarId)).toBe(sugar0 + 13);
     expect(stock(flourId)).toBe(flour0);
     expect(sugarOrder()).toBe(10);
@@ -712,20 +729,31 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     expect(one(`select qty_received::numeric(12,1) || '/' || qty_posted::numeric(12,1) from purchase_receipt_lines where receipt_id = '${receiptId}' and document_key = '${n1}·code:far1'`)).toBe('4.0/0.0');
     const moves = db(`select quantity_delta::numeric(12,1) from inventory_movements where reference_type = 'purchase_receipt' and reference_id = '${receiptId}' order by created_at, quantity_delta`);
     note(`T11: movimenti = ${moves.split('\n').join(', ')}`);
+    expect(moves.split('\n')).toEqual(['8.0', '1.0', '1.0', '3.0']);
 
-    // 4) Riaperta e ripetuta: nessun conteggio cambia.
-    expect(textOf(await tap(request, confirm))).toMatch(/^Già fatto, non lo ripeto\./);
+    // 4) Il vecchio pulsante in chat restituisce l'esito già registrato; «riprendi» non ripropone nulla; nessun
+    // conteggio cambia. Il passaggio all'app non ha fatto una seconda lettura AI e la foto resta consultabile.
+    const confirm = confirmOf(step)!.callback_data;
+    const old = textOf(await tap(request, confirm));
+    note(`T11: vecchio pulsante in chat =\n${old}`);
+    expect(old).toMatch(/^Già fatto, non lo ripeto\./);
+    expect(old).toContain('Dalla stessa riga del DDT, Zucchero 5 kg');
     expect(textOf(await say(request, `riprendi DDT ${n2}`))).not.toMatch(/Registra carico/);
     expect(stock(sugarId)).toBe(sugar0 + 13);
     expect(sugarOrder()).toBe(10);
     expect(db(`select quantity_delta::numeric(12,1) from inventory_movements where reference_type = 'purchase_receipt' and reference_id = '${receiptId}' order by created_at, quantity_delta`)).toBe(moves);
+    expect(mimo.calls).toBe(aiBefore);
+    const doc2 = one(`select id from commercial_documents where organization_id = '${TG_ORG}' and document_number = '${n2}' limit 1`);
+    const photoPage = await page.goto(`/documents/${doc2}`);
+    expect(photoPage?.status()).toBe(200);
+    const img = page.getByAltText('Documento allegato');
+    await expect(img).toBeVisible();
+    expect(await img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
 
     // 5) Nel sito: la pratica del n2 con entrambi i lotti e la parte fuori ordine; le righe del ricevimento lo ripetono.
     await page.goto(`/receipts/${receiptId}`);
-    const panels = page.getByTestId('receipt-practice');
-    await expect(panels.first()).toBeVisible();
-    const p2 = panels.filter({ hasText: `Pratica del DDT ${n2}` });
     await expect(p2).toHaveCount(1);
+    await expect(p2.getByTestId('practice-register')).toHaveCount(0);
     const sugarLine = p2.getByTestId('practice-line').filter({ hasText: 'Zucchero' });
     await expect(sugarLine).toContainText('Ricevute: 5 kg');
     await expect(sugarLine).toContainText('caricate 5 kg');

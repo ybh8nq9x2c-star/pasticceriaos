@@ -108,6 +108,7 @@
 | `settle.ts` | **Conferma** e **recupero** di una proposta: unica implementazione per chat e sito |
 | `errors.ts` | Cosa di un errore si può dire in chat: `isTechnical` (guasto del database, distinto sul **codice** dalla regola del gestionale), `reasonOf`, `logTechnical` (nei log il codice, mai il testo) |
 | `site.ts`, `site-actions.ts`, `components/today/ChannelProposals.tsx` | Le proposte aperte in chat viste, confermate o annullate **dal sito** (`/activity?coda=oggi`) |
+| `site-practice.ts`, `components/receipts/PracticeRegister.tsx` | **«Registra questo DDT»** nel pannello della pratica (100): anteprima di `receipts.practice` calcolata dal server, impronta ricontrollata al tocco (cambiata → nessuna scrittura, ripartizione nuova), conferma con `confirmFromSite` sulla riga della chat con la stessa impronta o su una bozza dell'app; una conferma dello stesso DDT già in corso non ne avvia una seconda. Collaudo: integrazione 40 |
 | `repository.ts` | Tabelle del canale (service role): collegamenti, eventi, proposte, misure |
 | `render.ts` | Testi e pulsanti (`p:<proposta>:<revisione>:<verbo>`) |
 | `app/api/webhooks/whatsapp/route.ts` | Ingresso HTTP |
