@@ -640,6 +640,7 @@ async function finalSummary(p: PracticeState): Promise<PreviewResult<PracticeRes
     return blocked(['Di questa pratica non c\'è nessuna riga che posso caricare adesso:', ...open.slice(0, 10), 'Completa le righe dall\'app o dimmi le quantità arrivate.'].join('\n'));
   }
   const withoutPrice = prices.length === 0;
+  const partial = p.document?.coverage === 'partial';
   return {
     kind: 'ready',
     title: `Registra carico · DDT${p.number ? ` ${p.number}` : ''} · ${p.supplierName}`,
@@ -649,16 +650,17 @@ async function finalSummary(p: PracticeState): Promise<PreviewResult<PracticeRes
       `Pronte da caricare (${ready.length}):`, ...ready,
       ...(conversions.length > 0 ? ['Conversioni:', ...conversions] : []),
       ...(open.length > 0 ? [`Restano aperte, non le carico (${open.length}):`, ...open] : []),
+      ...(partial ? ['Lettura parziale (foto tagliata): potrebbero mancare righe. Il ricevimento NON risulterà completo.'] : []),
       withoutPrice
         ? 'Prezzi: il DDT non li riporta — la merce entra con prezzo sconosciuto.'
         : `Prezzi: restano salvati sul DDT${p.number ? ` ${p.number}` : ''} come prezzi solo documentali (il catalogo non cambia: lo aggiorna una fattura verificata).`,
       ...priceLines,
       ...(amountsLine ? [amountsLine] : []),
-      `Alla conferma ${creating > 0 ? `creo ${creating === 1 ? 'un prodotto' : `${creating} prodotti`} (senza prezzo), ` : ''}collego le righe al fornitore e carico a magazzino ${loading.length === 1 ? 'una riga' : `${loading.length} righe`}. ${open.length > 0 ? 'La pratica resta aperta per ciò che manca.' : 'La pratica si chiude.'}`,
+      `Alla conferma ${creating > 0 ? `creo ${creating === 1 ? 'un prodotto' : `${creating} prodotti`} (senza prezzo), ` : ''}collego le righe al fornitore e carico a magazzino ${loading.length === 1 ? 'una riga' : `${loading.length} righe`}. ${open.length > 0 || partial ? 'La pratica resta aperta per ciò che manca.' : 'La pratica si chiude.'}`,
     ],
     resolved: {
       kind: 'post', receiptId: p.id, supplierName: p.supplierName!, number: p.number, documentId: p.documentId, prices, priceLines, amountsLine,
-      command: { mode: 'receive', supplierId: p.supplierId, number: p.number, date: p.date, orderId: p.orderId, receiptId: p.id, incomplete: false, documentId: p.documentId, lines },
+      command: { mode: 'receive', supplierId: p.supplierId, number: p.number, date: p.date, orderId: p.orderId, receiptId: p.id, incomplete: partial, documentId: p.documentId, lines },
     },
     state: { lines: p.lines.map((l) => [l.id, l.state]), status: p.status, supplier: p.supplierId, order: order ? order.lineItems.map((li) => [li.id, li.quantityReceived]) : null },
   };

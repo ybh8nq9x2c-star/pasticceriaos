@@ -114,6 +114,8 @@ export async function setNormalizedPrice(documentId: string, position: number, n
 export interface PracticeDocumentView {
   id: string; supplierId: string | null; number: string | null; date: string; deliveryDate: string | null;
   storagePath: string | null;
+  /** Lettura parziale (foto tagliata): il ricevimento non risulta mai completo. */
+  coverage: 'complete' | 'partial';
   amounts: { goods: number | null; vat: number | null; transport: number | null; other: number | null; total: number | null };
   supplierRead: { name: string | null; vat: string | null; email: string | null; phone: string | null } | null;
   lines: (PracticeDocumentLine & { id: string; receiptLineId: string | null })[];
@@ -123,7 +125,7 @@ export async function getPracticeDocument(documentId: string): Promise<PracticeD
   const orgId = await requireOrgId();
   const supabase = await createClient<GeneratedDatabase>();
   const { data: d, error } = await supabase.from('commercial_documents')
-    .select('id, organization_id, supplier_id, document_number, document_date, delivery_date, storage_path, goods_amount, tax_amount, transport_amount, other_amount, total_amount, supplier_read')
+    .select('id, organization_id, supplier_id, document_number, document_date, delivery_date, storage_path, goods_amount, tax_amount, transport_amount, other_amount, total_amount, supplier_read, reading_coverage')
     .eq('id', documentId).single();
   if (error) throw mapSupabaseError(error);
   if (d.organization_id !== orgId) throw new BusinessRuleError('Documento non trovato.');
@@ -133,7 +135,7 @@ export async function getPracticeDocument(documentId: string): Promise<PracticeD
   if (linesErr) throw mapSupabaseError(linesErr);
   const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
   return {
-    id: d.id, supplierId: d.supplier_id, number: d.document_number, date: d.document_date, deliveryDate: d.delivery_date, storagePath: d.storage_path,
+    id: d.id, supplierId: d.supplier_id, number: d.document_number, date: d.document_date, deliveryDate: d.delivery_date, storagePath: d.storage_path, coverage: d.reading_coverage === 'partial' ? 'partial' : 'complete',
     amounts: { goods: n(d.goods_amount), vat: n(d.tax_amount), transport: n(d.transport_amount), other: n(d.other_amount), total: n(d.total_amount) },
     supplierRead: (d.supplier_read as PracticeDocumentView['supplierRead']) ?? null,
     lines: (rows ?? []).map((r) => ({
