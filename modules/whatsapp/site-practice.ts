@@ -117,7 +117,14 @@ export async function registerPracticeFromSite(receiptId: string, documentId: st
   };
   // Una conferma dello stesso DDT già in corso (in chat o da un'altra pagina): se ne attende l'esito, non se ne parte una seconda.
   const running = mine.find((p) => p.status === 'applying' && ofThis(p));
-  if (running) return { outcome: 'closed', message: 'La registrazione di questo DDT è già in corso (dalla chat o da un\'altra pagina): ricarica tra un momento per vedere l\'esito.' };
+  if (running) {
+    // Se è ferma da troppo, `confirmFromSite` ne verifica l'esito (recupero condiviso) senza un secondo effetto.
+    let out;
+    try { out = await confirmFromSite(running.id, running.revision); } catch (error) { return { outcome: 'closed', message: reason(error) }; }
+    if (out.outcome === 'applied') return { outcome: 'applied', lines: out.lines };
+    const message = out.outcome === 'closed' ? out.message : 'La registrazione di questo DDT è già in corso: ricarica tra un momento per vedere l\'esito.';
+    return { outcome: 'closed', message: /in corso/u.test(message) ? 'La registrazione di questo DDT è già in corso (dalla chat o da un\'altra pagina): ricarica tra un momento per vedere l\'esito.' : message };
+  }
   const same = mine.find((p) => p.status === 'open' && p.fingerprint === seen && ofThis(p));
   let row = same ?? (again?.status === 'open' && again.fingerprint === seen ? again : null);
   const ours = !same;

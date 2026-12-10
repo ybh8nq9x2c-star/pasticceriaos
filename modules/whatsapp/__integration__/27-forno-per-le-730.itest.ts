@@ -184,7 +184,7 @@ describe('5 · «Riesco a consegnare per le 7:30?» — forno e tempi a ritroso 
 
   // Orologio della prova fissato in Europe/Rome, sul giorno vero del seed: è l'orologio del canale (`deps.now`, che
   // diventa `ctx.now` e `ctx.today`), non quello del processo, così token e database restano sull'ora vera.
-  // Ritiro fra 4 ore nello stesso giorno (15:00 → 19:00) e oltre la mezzanotte (21:40 → 1:40 di domani): in entrambi
+  // Ritiro fra 4 ore nello stesso giorno (15:00 → 19:00) e oltre la mezzanotte (20:20 → 0:20 di domani): in entrambi
   // i casi si verificano gli orari calcolati e il giorno detto al pasticcere.
   async function unreachable(now: Date) {
     const offset = now.getTime() - Date.now();
@@ -223,17 +223,18 @@ describe('5 · «Riesco a consegnare per le 7:30?» — forno e tempi a ritroso 
   });
 
   it('orario non più raggiungibile, ritiro fra 4 ore oltre la mezzanotte: il ritiro è domani, l\'avvio era oggi, il giorno prima', async () => {
-    const { text, target, startBy } = await unreachable(romeInstant(romeDay(new Date()), '21:40'));
-    expect(romeClock(target)).toBe('1:40');
+    // 20:20 → ritiro alle 0:20 di domani: il giro di forno e le Torte stanno prima della mezzanotte (il caso rosso dopo le 20).
+    const { text, target, startBy } = await unreachable(romeInstant(romeDay(new Date()), '20:20'));
+    expect(romeClock(target)).toBe('0:20');
     expect(romeDay(target)).toBe(day(1));
-    expect(text).toMatch(/^Crostata per le 1:40 di domani, /u);
-    expect(romeClock(startBy)).toBe('21:32');
-    expect(text).toMatch(/Orario: no\. Per le 1:40 la preparazione doveva iniziare entro le 21:32 di oggi, [^:\n]+: il giorno prima del ritiro\./u);
-    expect(text).toMatch(/l'ultima infornata esce alle 2:28 di domani, /u);
-    // Occupazione e ritiro nello stesso giorno (domani): l'ora senza giorno, come per ogni orario del giorno del ritiro.
-    expect(text).toContain('• Forno già occupato dalle 0:50 alle 1:30 (Torte).');
-    // A ritroso si attraversa la mezzanotte: la cottura è del giorno del ritiro, riposo e preparazione di oggi.
-    expect(text).toMatch(/• A ritroso: cottura dalle 0:32, riposo o lievitazione 2 h dalle 22:32 di oggi, [^,]+, preparazione 1 h dalle 21:32 di oggi, /u);
+    expect(text).toMatch(/^Crostata per le 0:20 di domani, /u);
+    expect(romeClock(startBy)).toBe('20:12');
+    expect(text).toMatch(/Orario: no\. Per le 0:20 la preparazione doveva iniziare entro le 20:12 di oggi, [^:\n]+: il giorno prima del ritiro\./u);
+    expect(text).toMatch(/l'ultima infornata esce alle 1:08 di domani, /u);
+    // Gli orari di oggi portano il giorno, quelli del giorno del ritiro no: le Torte iniziano oggi e finiscono domani.
+    expect(text).toMatch(/• Forno già occupato dalle 23:30 di oggi, [^\n]+ alle 0:10 \(Torte\)\./u);
+    expect(text).toMatch(/• A ritroso: cottura dalle 23:12 di oggi, [^,]+, riposo o lievitazione 2 h dalle 21:12 di oggi, [^,]+, preparazione 1 h dalle 20:12 di oggi, /u);
+    expect(text).toContain('1 giro di forno da 18 min, 23:12–23:30.');
   });
 
   it('nessuna chiamata AI e nessuna prenotazione toccata in tutto il percorso', async () => {

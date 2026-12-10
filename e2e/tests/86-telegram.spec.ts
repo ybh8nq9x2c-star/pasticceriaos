@@ -707,16 +707,35 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     await register.scrollIntoViewIfNeeded();
     await snap(page, 'T11-tablet-prima-del-tocco');
 
-    // 3) Il tocco sul tablet: magazzino +5, ordine +2, LZA 1 e LZB 4 con le scadenze, farina ancora in bozza.
+    // 2c) Il residuo dell'ordine cambia dopo che la pagina ha mostrato l'anteprima (ordine portato a 11): il tocco non
+    // registra nulla e mostra la ripartizione aggiornata (3 + 2). Riportato a 10, un tocco mostra di nuovo 2 + 3.
+    const movesBefore = db(`select count(*) from inventory_movements where reference_type = 'purchase_receipt' and reference_id = '${receiptId}'`);
+    db(`update order_line_items set quantity_ordered = 11 where purchase_order_id = '${orderId}' and ingredient_product_id = '${sugarId}'`);
     await registerButton.click();
-    const siteReceipt = p2.getByTestId('practice-register-receipt').or(page.getByTestId('practice-register-receipt'));
-    await expect(siteReceipt.first()).toBeVisible({ timeout: 30_000 });
-    const done = (await siteReceipt.first().locator('p').allInnerTexts()).map((x) => x.trim()).join('\n');
+    await expect(register.getByTestId('practice-register-note')).toContainText('non ho registrato nulla');
+    await expect(sitePreview).toContainText('(3 kg sull\'ordine + 2 kg fuori ordine)');
+    expect(db(`select count(*) from inventory_movements where reference_type = 'purchase_receipt' and reference_id = '${receiptId}'`)).toBe(movesBefore);
+    await register.scrollIntoViewIfNeeded();
+    await snap(page, 'T11-tablet-residuo-cambiato');
+    db(`update order_line_items set quantity_ordered = 10 where purchase_order_id = '${orderId}' and ingredient_product_id = '${sugarId}'`);
+    await registerButton.click();
+    await expect(sitePreview).toContainText('(2 kg sull\'ordine + 3 kg fuori ordine)');
+    expect(db(`select count(*) from inventory_movements where reference_type = 'purchase_receipt' and reference_id = '${receiptId}'`)).toBe(movesBefore);
+
+    // 3) Il tocco sul tablet: magazzino +5, ordine +2, LZA 1 e LZB 4 con le scadenze, farina ancora in bozza. La pagina
+    // si rilegge: la riga dice «caricate 5 kg», l'avviso oltre il residuo sparisce e la ricevuta resta.
+    await registerButton.click();
+    const siteReceipt = p2.getByTestId('practice-register-receipt');
+    await expect(siteReceipt).toBeVisible({ timeout: 30_000 });
+    await expect(p2.getByTestId('practice-line').filter({ hasText: 'Zucchero' })).toContainText('caricate 5 kg', { timeout: 30_000 });
+    await expect(page.getByTestId('receipt-over-residual')).toHaveCount(0);
+    await expect(siteReceipt).toBeVisible();
+    const done = (await siteReceipt.locator('p').allInnerTexts()).map((x) => x.trim()).join('\n');
     note(`T11: ricevuta ${n2} dal tablet =\n${done}`);
     expect(done).toMatch(/Caricato \(3 righe\):\n• Zucchero: 1 kg · lotto LZA · scad\. 31\/03\/2027 · sull'ordine[^\n]*\n• Zucchero: 1 kg · lotto LZB · scad\. 30\/09\/2027 · sull'ordine[^\n]*\n• Zucchero: 3 kg · lotto LZB · scad\. 30\/09\/2027 · fuori ordine/);
     expect(done).toContain('Dalla stessa riga del DDT, Zucchero 5 kg: 2 kg sull\'ordine (1 kg lotto LZA + 1 kg lotto LZB) + 3 kg fuori ordine (3 kg lotto LZB).');
     expect(done).not.toContain('Farina');
-    await siteReceipt.first().scrollIntoViewIfNeeded();
+    await siteReceipt.scrollIntoViewIfNeeded();
     await snap(page, 'T11-tablet-ricevuta');
     expect(stock(sugarId)).toBe(sugar0 + 13);
     expect(stock(flourId)).toBe(flour0);

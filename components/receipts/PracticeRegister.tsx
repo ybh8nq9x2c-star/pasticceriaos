@@ -8,15 +8,19 @@ import { useState, useTransition } from 'react';
 import { registerPracticeAction } from '@/modules/whatsapp/site-actions';
 import type { PracticePreview } from '@/modules/whatsapp/site-practice';
 
-export function PracticeRegister({ receiptId, documentId, label, initial }: { receiptId: string; documentId: string | null; label: string; initial: PracticePreview }) {
+export function PracticeRegister({ receiptId, documentId, label, initial, message }: { receiptId: string; documentId: string | null; label: string; initial: PracticePreview | null; message: string | null }) {
   const router = useRouter();
   const [preview, setPreview] = useState(initial);
+  // La pagina riletta porta un'anteprima nuova (o nessuna): si segue, salvo dopo un esito già mostrato.
+  const [seenInitial, setSeenInitial] = useState(initial?.seen ?? null);
+  if ((initial?.seen ?? null) !== seenInitial) { setSeenInitial(initial?.seen ?? null); setPreview(initial); }
   const [requestKey] = useState(() => crypto.randomUUID());
   const [note, setNote] = useState<{ tone: 'warn' | 'error'; text: string } | null>(null);
   const [done, setDone] = useState<string[] | null>(null);
   const [pending, start] = useTransition();
 
   const register = () => start(async () => {
+    if (!preview) return;
     const out = await registerPracticeAction({ receiptId, documentId, seen: preview.seen, requestKey });
     if (out.outcome === 'applied') { setDone(out.lines); setNote(null); router.refresh(); return; }
     if (out.outcome === 'changed') { setPreview(out.preview); setNote({ tone: 'warn', text: out.message }); return; }
@@ -30,6 +34,7 @@ export function PracticeRegister({ receiptId, documentId, label, initial }: { re
       </div>
     );
   }
+  if (!preview) return message ? <p className="text-sm text-ink-muted" data-testid="practice-register-not-ready">{message}</p> : null;
   return (
     <div className="rounded-lg border border-border bg-surface p-3 space-y-2" data-testid="practice-register">
       <div className="text-sm space-y-0.5" data-testid="practice-register-preview">

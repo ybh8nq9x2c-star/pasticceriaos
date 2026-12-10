@@ -25,7 +25,13 @@ export async function PracticePanel({ receiptId, documentId, canWrite }: { recei
   const suppliers = !practice.supplierId && open && canWrite ? await service.listSupplierOptions() : [];
   const a = practice.document.amounts;
   // «Registra questo DDT»: solo chi scrive, a pratica aperta e con un fornitore; l'anteprima è quella della chat.
-  const register = open && canWrite && practice.supplierId ? await practicePreview(practice.id, practice.documentId ?? null) : null;
+  // Un errore imprevisto dell'anteprima non rompe la pagina del ricevimento: il pulsante semplicemente non c'è.
+  const register = open && canWrite && practice.supplierId
+    ? await practicePreview(practice.id, practice.documentId ?? null).catch((error: unknown) => {
+      console.error('[pratica] anteprima di «Registra questo DDT» non riuscita', { error: error instanceof Error ? error.name : 'unknown' });
+      return null;
+    })
+    : null;
   const ddtLabel = `DDT${practice.number ? ` ${practice.number}` : ''}${practice.date ? ` del ${formatDateShort(practice.date)}` : ''}`;
   return (
     <section id={documentId ? `pratica-${documentId}` : 'pratica'} data-testid="receipt-practice" className="rounded-xl border border-border bg-surface-2 p-4 space-y-3">
@@ -104,11 +110,11 @@ export async function PracticePanel({ receiptId, documentId, canWrite }: { recei
           Merce {eur(a.goods)} · trasporto {eur(a.transport)} · IVA {eur(a.vat)}{a.other !== null ? ` · altro ${eur(a.other)}` : ''} · totale {eur(a.total)}
         </p>
       )}
-      {register?.outcome === 'ready' && (
-        <PracticeRegister receiptId={practice.id} documentId={practice.documentId ?? null} label={`Registra questo DDT · ${ddtLabel}`} initial={register.preview} />
-      )}
-      {register?.outcome === 'not_ready' && (
-        <p className="text-sm text-ink-muted" data-testid="practice-register-not-ready">{register.message}</p>
+      {register && (
+        // Stessa posizione per «pronto» e «non pronto»: dopo il tocco la pagina si rilegge (il DDT risulta registrato)
+        // e la ricevuta mostrata resta, invece di sparire con il pulsante.
+        <PracticeRegister receiptId={practice.id} documentId={practice.documentId ?? null} label={`Registra questo DDT · ${ddtLabel}`}
+          initial={register.outcome === 'ready' ? register.preview : null} message={register.outcome === 'not_ready' ? register.message : null} />
       )}
     </section>
   );

@@ -261,7 +261,7 @@ describe('conferme simultanee dello stesso DDT: una dal sito, una dalla chat', (
       t.w.site(() => receiving.receiveDeliveryNote(command, key())),
       t.w.site(() => receiving.receiveDeliveryNote(command, key())),
     ]);
-    console.info(`gara sul database: ${results.map((r) => r.status === 'fulfilled' ? 'registrato' : (r.reason as Error).message).join(' | ')}`);
+    console.info(`gara sul database: ${results.map((r) => r.status === 'fulfilled' ? 'accettato' : (r.reason as Error).message).join(' | ')}`);
     expect(await t.movesOf(t.session)).toEqual([['Zucchero', 8], ['Zucchero', 1], ['Zucchero', 1], ['Zucchero', 3]]);
     expect(await t.orderReceived(t.w.ingredients.zucchero)).toBe(10);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
