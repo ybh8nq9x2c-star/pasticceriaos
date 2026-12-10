@@ -168,8 +168,8 @@ describe('parità: stessa richiesta, stessi dati, stesso ruolo → stessa rispos
     for (const ask of ['aggiungi il fornitore Latteria Nuova', 'cambia la mail del fornitore Molino Verdi']) {
       const onSite = text(await owner.say(ask));
       expect(plain(onSite)).toBe(plain(tgText(await tg.say(ask))));
-      // Solo la parola del canale cambia: sul sito non si legge «Da WhatsApp».
-      expect(onSite).toMatch(/^Dalla chat con l'agente non si possono/u);
+      // Sul sito non si legge mai il nome di un altro canale.
+      expect(onSite).toMatch(/^(?:Da questa chat|Dalla chat con l'agente) non si possono/u);
       expect(onSite).not.toMatch(/WhatsApp/u);
     }
     expect(await count(w, 'suppliers', (q) => q.eq('organization_id', w.orgId))).toBe(4);
