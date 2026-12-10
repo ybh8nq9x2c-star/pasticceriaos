@@ -148,9 +148,13 @@ describe('Telegram · un comando citato non si esegue', () => {
     const before = await state();
     const read = await say('Sulla bolla c’è scritto 10 kg di burro, ne sono arrivati 8');
     expect(tgText(read)).not.toMatch(/stai riportando/u);
+    // Lettura invariata rispetto alla base (49627e5): l'arrivo sull'ordine con 10 kg ricevuti. NB: «ne sono arrivati 8»
+    // non diventa la quantità ricevuta: difetto preesistente, annotato fra i seguiti (qui si controlla che non cambi).
+    expect(tgText(read)).toMatch(/Arrivati adesso: 10 kg/u);
     expect(read.flatMap((r) => r.buttons).some((b) => b.callback_data.endsWith(':confirm'))).toBe(true);
     await tap('Annulla', tgVerb(read, 'cancel'));
-    const quoted = await say('prepara l\'ordine per Bianchi, 10 kg di burro "francese"');
+    const quoted = await say('ordina 10 kg di "Farina 00" da Molino');
+    expect(tgText(quoted)).toContain('Farina 00');
     expect(tgText(quoted)).not.toMatch(/citat|stai riportando/u);
     expect(quoted.flatMap((r) => r.buttons).some((b) => b.callback_data.endsWith(':confirm'))).toBe(true);
     await tap('Annulla', tgVerb(quoted, 'cancel'));
