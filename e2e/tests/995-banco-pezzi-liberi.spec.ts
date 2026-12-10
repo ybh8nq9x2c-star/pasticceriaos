@@ -17,7 +17,7 @@
 //
 // Che cosa NON può provare: l'orologio del server non si sposta, quindi «subito dopo la mezzanotte italiana» è
 // provato nei test unitari (counter-service.test.ts, con TZ=UTC); qui la pagina rimasta aperta è simulata
-// mandando al server la giornata di ieri.
+// consegnando al telefono il documento con la giornata di ieri (L4d): da lì richieste e risposte sono quelle vere.
 //   Pandolce L1   20 a banco · 12 prenotate → due casse sulla stessa pagina
 // =============================================================================
 import { randomUUID } from 'node:crypto';
@@ -383,35 +383,66 @@ test('L4c · cambia la fascia di un ritiro a quantità totale invariata mentre s
   await page.context().close();
 });
 
-test('L4d · pagina rimasta aperta al cambio di data: il server non registra sulla giornata di ieri, la pagina si rilegge e la vendita riparte', async ({ browser }) => {
-  const page = await ownerPage(browser);
-  await openTile(page, R.maritozzo);
-  await expectFacts(page, '20', '12', '8');
-  // La giornata che la pagina manda è quella di Roma, la stessa del registro (vista 063) e dei ritiri.
+test('L4d · pagina rimasta aperta al cambio di giornata: primo tocco rifiutato, poi giorno nuovo, pezzi e ritiri aggiornati, una vendita sola', async ({ browser }) => {
   const today = db(`select ${TODAY}::text`);
   const yesterday = db(`select (${TODAY} - 1)::text`);
-  let sent = 0;
-  // Come se la pagina fosse rimasta aperta da ieri: la giornata mandata al server è quella di ieri.
+  const page = await ownerPage(browser, { width: 390, height: 844 });
+  // La pagina arriva al telefono com'era stata resa «ieri»: nel documento la giornata di oggi diventa quella di
+  // ieri (l'orologio di app e database non si sposta). Da qui in poi nessuna richiesta viene toccata.
   await page.route('**/banco', async (route) => {
-    const body = route.request().postData();
-    if (route.request().method() !== 'POST' || !body || !body.includes(today)) return route.continue();
-    sent += 1;
-    await route.continue({ postData: body.split(today).join(yesterday) });
+    if (route.request().method() !== 'GET' || route.request().resourceType() !== 'document') return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).split(today).join(yesterday) });
   });
-  await tap(page, 2);
-  await page.getByTestId('quick-sale-submit').click();
-  await expect(page.getByTestId('quick-sale-stale')).toContainText('È cambiata la giornata', { timeout: 45_000 });
-  await expect(page.getByTestId('quick-sale-stale')).toContainText('Niente è stato registrato');
-  expect(sent).toBe(1);
-  expect(moves(R.maritozzo, 'sale_deduction')).toBe('');
-  expect(salesOf(R.maritozzo)).toBe(0);
-
-  // Con la giornata giusta la stessa vendita (stessa chiave) passa: un solo movimento.
+  const sale = await openTile(page, R.maritozzo);
   await page.unroute('**/banco');
+  await expect(sale).toHaveAttribute('data-day', yesterday);
+  await expectFacts(page, '20', '12', '8');
+
+  // Nel frattempo la giornata va avanti: un ritiro nuovo per oggi e una vendita da un'altra cassa.
+  book('Sig.ra Alba (prova)', '07:00', R.maritozzo, 4);
+  const other = await ownerPage(browser);
+  await openTile(other, R.maritozzo);
+  await tap(other, 3);
+  await other.getByTestId('quick-sale-submit').click();
+  await expect(other.getByTestId('quick-sale-outcome')).toContainText('Vendita registrata', { timeout: 45_000 });
+  await other.context().close();
+  expect(moves(R.maritozzo, 'sale_deduction')).toBe('-3');
+
+  // Primo tocco dalla pagina vecchia: per lei 2 pezzi sono liberi. Il server rifiuta e non scrive.
+  await tap(page, 2);
+  await expect(sale.getByTestId('quick-sale-over')).toHaveCount(0);
   await page.getByTestId('quick-sale-submit').click();
+  const stale = page.getByTestId('quick-sale-stale');
+  await expect(stale).toContainText('È cambiata la giornata', { timeout: 45_000 });
+  await expect(stale).toContainText('Niente è stato registrato');
+  const label = new Intl.DateTimeFormat('it-IT', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${today}T12:00:00Z`));
+  await expect(stale).toContainText(`i pezzi e i ritiri di oggi, ${label}`);
+  expect(moves(R.maritozzo, 'sale_deduction')).toBe('-3');
+  expect(salesOf(R.maritozzo)).toBe(1);
+
+  // Dopo il rifiuto, senza ricaricare: la pagina è sul giorno nuovo, con i pezzi e i ritiri di adesso.
+  await expect(sale).toHaveAttribute('data-day', today);
+  await expectFacts(page, '17', '16', '1');
+  // Il carrello è rimasto (2 pezzi): ora uno è oltre i liberi, e la tessera lo dice.
+  await expect(sale.getByTestId('quick-sale-over')).toContainText('1 pezzo oltre i liberi');
+  expect(await hasHorizontalOverflow(page)).toBe(false);
+  await phoneShot(page, 'L4d-banco-telefono-giornata-cambiata');
+
+  // Nuovo tocco: il controllo vale sui numeri nuovi (avviso per il ritiro), poi con 1 pezzo la vendita passa.
+  await page.getByTestId('quick-sale-submit').click();
+  const warning = page.getByTestId('quick-sale-warning');
+  await expect(warning).toContainText('Maritozzo L1: 1 pz oltre i liberi. A banco 17 · per i ritiri 16 · liberi ora 1.', { timeout: 45_000 });
+  await page.getByRole('button', { name: 'Annulla' }).click();
+  await page.getByRole('button', { name: 'Maritozzo L1: togli un pezzo' }).click();
+  await expect(stale).toHaveCount(0);
+  // Doppio tocco: una vendita, un movimento.
+  await page.getByTestId('quick-sale-submit').dblclick();
   await expect(page.getByTestId('quick-sale-outcome')).toContainText('Vendita registrata', { timeout: 45_000 });
-  expect(moves(R.maritozzo, 'sale_deduction')).toBe('-2');
-  await expectFacts(page, '18', '12', '6');
+  expect(moves(R.maritozzo, 'sale_deduction')).toBe('-3,-1');
+  expect(salesOf(R.maritozzo)).toBe(2);
+  await expectFacts(page, '16', '16', '0');
+  await expect(sale).toHaveAttribute('data-day', today);
   await page.context().close();
 });
 

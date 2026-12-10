@@ -102,7 +102,7 @@ export function QuickSale({ products, canWrite, compact = false, pickupsNote = n
   const closeWarning = useCallback(() => setWarning(null), []);
 
   return (
-    <div className="space-y-3" data-testid="quick-sale">
+    <div className="space-y-3" data-testid="quick-sale" data-day={day}>
       {/* Anche quando l'ultima vendita ha esaurito il banco, l'esito resta visibile. */}
       {state.status === 'success' && 'saleId' in state && (
         <p role="status" data-testid="quick-sale-outcome" className="rounded-xl bg-success-light px-3 py-2 text-sm text-success-strong">

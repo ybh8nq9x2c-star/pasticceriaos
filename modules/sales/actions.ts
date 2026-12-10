@@ -89,7 +89,8 @@ export async function recordCounterSaleAction(_prev: CounterSaleState, formData:
     if (result.kind === 'day_changed') {
       // La pagina va riletta con la giornata nuova: senza questo il telefono rimanderebbe sempre il giorno vecchio.
       revalidatePath('/banco');
-      return { status: 'stale', message: 'È cambiata la giornata: la pagina mostrava i ritiri di ieri. Niente è stato registrato. Ho aggiornato i numeri: controllali e tocca di nuovo «Registra vendita».' };
+      const label = new Intl.DateTimeFormat('it-IT', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${result.day}T12:00:00Z`));
+      return { status: 'stale', message: `È cambiata la giornata: questa pagina era rimasta al giorno prima. Niente è stato registrato. Ora mostra i pezzi e i ritiri di oggi, ${label}: controlla i numeri e tocca di nuovo «Registra vendita».` };
     }
     revalidateSales();
     const message = result.replayed
