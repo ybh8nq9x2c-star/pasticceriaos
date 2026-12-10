@@ -24,11 +24,15 @@ Registro unico del lavoro sul ramo `perf/turno-fluido`. Una riga per intervento;
 
 ## Punto di ripresa
 
-- SHA: `34e2afe` + modifiche non ancora in commit (strumenti di misura).
-- Scenario: percorsi `T-banco`, `T-ricerca`, `T-ricevimento` aggiunti a `e2e/perf/nav.spec.ts`.
-- Risultato: prova breve riuscita sulla base; serie esplorativa a 25 e 150 ms in corso.
-- Lavoro aperto: lettura dei tempi di base, scelta del primo intervento.
-- Prossimo comando: `node e2e/perf/nav-report.mjs ~/.bakeryos-nav/nav/x-base-25 ~/.bakeryos-nav/requests.jsonl`
+- SHA: `71e89ff` (candidato in costruzione; base `34e2afe`). Copie dell'app: base su :3401, candidato su :3402.
+- Scenario: serie finali in corso con `~/.bakeryos-nav/fluida/series.sh` (telefono emulato, 25 ms app→database,
+  80 ms browser→app): 100 giri per `T-banco`, `T-ricerca`, `T-ricevimento`, `T-fornitore`, 25 per `A` e `B`; poi
+  base breve per la deriva, desktop (30 giri) e profilo a 150 ms (20 giri).
+- Risultato fin qui (8 giri, esplorativo): vendita 380 → 280 ms, ricerca 462 → 163 ms, riga DDT 428 → 406 ms a 25 ms;
+  a 150 ms vendita 1.765 → 1.297 ms.
+- Lavoro aperto: lettura delle serie, verifiche finali (typecheck, unit, lint, build, suite E2E su stack nuovo),
+  tabella prima/dopo.
+- Prossimo comando: `node e2e/perf/nav-report.mjs ~/.bakeryos-nav/nav/f-base-m` e `…/f-work-m`.
 
 ## Interventi
 
