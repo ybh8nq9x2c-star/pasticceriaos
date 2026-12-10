@@ -63,7 +63,7 @@ describe('pratica DDT da una foto: la demo del magazziniere', () => {
     const reads = w.chat.mimoCalls;
     out = await sendPhoto(photoBytes);
     const menu = show('foto del DDT', out);
-    expect(menu).toContain('DDT 3304 · 15 righe lette. Da verificare: nuovo fornitore, confezione di Uova fresche cat. a (1 CFZ), 2 lotti di Burro panetto e scadenza di Panna fresca 35%.');
+    expect(menu).toContain('Da verificare: nuovo fornitore, confezione di Uova fresche cat. a (1 CFZ), 2 lotti di Burro panetto e scadenza di Panna fresca 35%.');
     expect(w.chat.mimoCalls).toBe(reads + 1);
     out = await tg.tap(button(out, 'Merce arrivata'));
     show('«Merce arrivata»', out);
@@ -295,6 +295,22 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
     expect(await count(w, 'inventory_movements')).toBe(moves + 2);
   });
 
+  it('conferme concorrenti dalla chat del titolare e da quella del collega: un solo carico', async () => {
+    const baker = await addMember(w, 'baker');
+    const rows = ['MIE01 | MIELE MILLEFIORI | 1 | KG | 1.0 | LM9 | 31/12/2027 | 8.00000 | | 8.00'];
+    let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDdt({ number: '3307', date: '09/12/2026', rows, footer: false }));
+    o = await tg.tap(button(o, 'Merce arrivata'));
+    o = await tg.tap(tgVerb(o, 'confirm'));
+    const ownerConfirm = tgVerb(o, 'confirm');
+    const bakerSummary = await baker.chat.say('riprendi DDT 3307');
+    const moves = await count(w, 'inventory_movements');
+    const [a, b] = await Promise.all([tg.tap(ownerConfirm), baker.chat.tap(verbId(bakerSummary, 'confirm'))]);
+    const both = [tgText(a), body(b)];
+    console.info(`conferme concorrenti:\n${both.join('\n---\n')}`);
+    expect(both.filter((t) => /merce registrata a magazzino/u.test(t))).toHaveLength(1);
+    expect(await count(w, 'inventory_movements')).toBe(moves + 1);
+  });
+
   it('due organizzazioni con lo stesso numero di DDT: due pratiche separate', async () => {
     const other = await createWorld('ddtfoto2', { link: false });
     const chat2 = CHAT + 1;
@@ -317,6 +333,7 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
     show('foto della fattura', o);
     o = await tg.tap(button(o, 'Archivia fattura'));
     show('«Archivia fattura»', o);
+    o = await tg.say('180 pz'); show('fattura: confezione delle uova', o);
     o = await tg.tap(tgVerb(o, 'confirm'));
     show('fattura archiviata', o);
     const prices = show('«applica i prezzi della fattura F-3304»', await tg.say('applica i prezzi della fattura F-3304'));

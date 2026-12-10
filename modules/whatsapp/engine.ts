@@ -1697,7 +1697,8 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
     if (viaPractice) {
       // Subito dopo la lettura: che cosa richiede attenzione, in una riga.
       const attention = attentionLine({ number: reading.number, lines: opening.lines, supplierKnown: !!reading.supplierId });
-      summary.push(`${attention.head}${attention.items.length > 0 ? ` Da verificare: ${joinItaliano(attention.items)}.` : ''}`);
+      // Solo se c'è qualcosa da dire: il riepilogo del documento dice già numero e righe.
+      if (attention.items.length > 0) summary.push(`Da verificare: ${joinItaliano(attention.items)}.`);
     }
     if (reading.lines.length === 0) {
       // Niente righe: archiviare o confrontare non si può. Resta ciò che non dipende dalle righe.
