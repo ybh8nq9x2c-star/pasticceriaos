@@ -25,7 +25,10 @@ import { TelegramSim, confirmOf, telegramSimAvailable, textOf } from '../helpers
 const container = process.env.E2E_LOCAL_DB_CONTAINER;
 const ORG = 'Pasticceria Squadra E2E';
 /** La chat privata della persona invitata: un'identità Telegram diversa da quella del titolare del seed. */
-const MEMBER_CHAT = 700_000_088;
+// Una chat nuova a ogni giro: P3 parte da «chat sconosciuta». Con un numero fisso, dopo un giro completo la chat ha
+// alle spalle una rimozione (P6) e il primo messaggio riceve «non fai più parte…» invece di «non è collegata»
+// (l'avviso è trattenuto dieci minuti in memoria: per questo il difetto compariva solo al primo giro dopo l'avvio dell'app).
+const MEMBER_CHAT = 700_000_000_088 + (Math.floor(Date.now() / 1000) % 1_000_000) * 1000;
 const QUESTION = 'quanto burro abbiamo?';
 
 const db = (sql: string) => execFileSync(

@@ -2322,11 +2322,37 @@ union all select 'info:collegamenti', (select count(*)::text from public.whatsap
 union all select 'info:eventi', (select count(*)::text from public.whatsapp_events);
 ```
   Attesi: righe `post:` = `true`; righe `info:` identiche al pre-check.
+  Le righe `info:` coincidono solo se fra i due controlli non arrivano messaggi: con il canale in uso possono crescere
+  (mai diminuire); la 101 non scrive né collegamenti né eventi.
 - **Ordine**: GO del titolare → pre-check → 101 → post-check → deploy del codice. Il codice nuovo senza la 101
-  fallisce all'apertura del pannello (il collegamento `web` viola il vincolo, nessuna scrittura; caso non collaudato);
-  Telegram e il resto del sito non ne risentono.
+  fallisce all'apertura del pannello («Valore non valido»: il collegamento `web` viola il vincolo, nessuna riga
+  scritta — **provato** in locale l'11 dicembre, vedi sotto); Telegram e il resto del sito non ne risentono.
 - **Variabili**: quelle del canale già presenti per Telegram (`SUPABASE_JWT_SECRET`, chiave di servizio). Nessuna nuova.
 - **Rollback**: il codice di prima (redeploy del deploy live precedente). La 101 può **restare**: è inerte senza il
   codice. `101_web_agent_channel_down.sql` esiste ma elimina le conversazioni del sito (collegamenti ed eventi `web`):
   solo dopo aver tolto il codice, e solo se si vuole davvero rinunciare a quelle conversazioni; il bucket si svuota a mano.
+
+### 42.1 Prova come aggiornamento (solo locale, 11 dicembre 2026 — nulla in produzione)
+
+Stack `bakeryos-canale` ricreato con la catena fino alla **100** (99 migration), seed, app e collaudi del codice di
+`origin/main` `046bfe1` per avere dati veri del canale: 78 utenti, 21 pasticcerie, 60 membri, 94 collegamenti
+(WhatsApp e Telegram: attivi, in attesa, revocati), 537 eventi (`done`, `failed`, `received`), 134 proposte in tutti
+gli stati. Poi, nell'ordine del rilascio:
+
+| Passo | Esito |
+|---|---|
+| Codice nuovo **senza** la 101 (ordine sbagliato) | pannello: «Valore non valido», 0 collegamenti e 0 eventi `web` scritti; Telegram 48/48 (file 09 e 20) |
+| Pre-check | 4 righe `pre:` = `true` |
+| 101 in una transazione (`psql --single-transaction`) | exit 0 |
+| Post-check | 4 righe `post:` = `true`; `info:` identiche (94 / 537) |
+| Impronta prima/dopo | identiche le impronte md5 di collegamenti, eventi, proposte e membri, i conteggi per stato, i privilegi e le policy delle tabelle `whatsapp_*`, il numero di policy di `storage.objects`; unica differenza: il bucket `agent-media` |
+| `supabase/tests/web_agent_channel.test.sql` sul database aggiornato | exit 0 (isolamento e privilegi) |
+| **Intervallo DB → app**: codice di `046bfe1` sullo schema 101 | canale: 6 file, 134/134; browser 87 e 88: 16/16. `86·T3` rosso per lo stato («di oggi» su un ordine del giorno prima, dopo la mezzanotte): precondizione del collaudo, non la 101 |
+| Codice nuovo sul database aggiornato | `42-agente-web` 73/73; `9991`, `87`, `999` verdi |
+| **Rollback del solo codice**, 101 al suo posto, con 41 collegamenti `web`, 262 eventi `web` e 23 file presenti | codice di `046bfe1`: canale 87/87 (compreso un collaudo temporaneo: WhatsApp risponde, il recupero di Telegram ignora gli eventi `web`, una proposta nata nel sito si conferma una volta da «Da confermare», l'elenco delle persone si apre e si può chiudere il collegamento o rimuovere la persona); browser 87 e 88: 16/16 |
+
+Cosa si vede dopo un rollback: in «Persone e accessi» la chat del sito compare come un collegamento in più con
+l'etichetta «Sito» (il codice di prima non lo nasconde). È solo estetica: non dà accesso a nulla, e chiuderlo non
+toglie niente (il codice nuovo lo riapre alla prossima apertura del pannello). Gli eventi `web` fermi restano fermi
+finché non torna il codice nuovo, che li riprende (`sweepWeb`).
 

@@ -476,3 +476,112 @@ test('A10 · le altre pagine: in Banco e nel piano la domanda della pagina resta
   await shot(page, 'A10-piano-pannello');
   await page.context().close();
 });
+
+test('A11 · pannello chiuso (telefono e desktop): Oggi non carica conversazione, catalogo, file né il codice della chat', async ({ browser }) => {
+  // A questo punto la persona ha già una conversazione con messaggi e un PDF: nulla di tutto ciò deve muoversi.
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+    const page = await ownerPage(browser, viewport);
+    const actions: string[] = [];
+    const storage: string[] = [];
+    const scripts = new Map<string, Promise<string>>();
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && r.headers()['next-action']) actions.push(r.url());
+      if (/\/storage\/v1\/|agent-media/u.test(r.url())) storage.push(r.url());
+    });
+    page.on('response', (r) => { if (/\/_next\/static\/.+\.js(\?|$)/u.test(r.url())) scripts.set(r.url(), r.text().catch(() => '')); });
+    const eventsBefore = events();
+    await page.goto('/dashboard');
+    await expect(page.getByTestId('home-tomorrow').getByTestId('agent-entry')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByTestId('agent-chat')).toHaveCount(0);
+    await expect(page.getByTestId('agent-thread')).toHaveCount(0);
+    expect(actions, `azioni del server a pannello chiuso (${viewport.width}px)`).toEqual([]);
+    expect(storage, `richieste allo storage a pannello chiuso (${viewport.width}px)`).toEqual([]);
+    // Il codice della chat (riconoscibile dai suoi testid) non è in nessuno script caricato con la pagina.
+    const before = new Set(scripts.keys());
+    const loaded = await Promise.all([...scripts.values()]);
+    expect(before.size).toBeGreaterThan(0);
+    expect(loaded.filter((body) => body.includes('agent-thread') || body.includes('bos-agent-outbox')).length).toBe(0);
+    expect(events()).toBe(eventsBefore);
+    // All'apertura sì: arriva lo script della chat e parte la lettura della conversazione.
+    const panel = await openAgent(page);
+    await expect(panel.getByTestId('agent-msg-me').first()).toBeVisible();
+    const after = await Promise.all([...scripts].filter(([url]) => !before.has(url)).map(([, body]) => body));
+    expect(after.some((body) => body.includes('agent-thread'))).toBe(true);
+    expect(actions.length).toBeGreaterThan(0);
+    await page.context().close();
+  }
+});
+
+test('A12 · «Riprova» su un messaggio già acquisito e fallito: riparte lo stesso evento, senza riscrivere', async ({ browser }) => {
+  const link = db(`select id from public.whatsapp_links where user_id = '${ownerId}' and organization_id = '${orgId}' and channel = 'web' and status = 'active'`);
+  const clientId = randomUUID();
+  // Come dopo un errore tecnico nell'elaborazione: evento chiuso `failed`, senza risposta.
+  db(`insert into public.whatsapp_events (wamid, link_id, organization_id, kind, status, transcript, processed_at)
+      values ('web:${ownerId}:${clientId}', '${link}', '${orgId}', 'text', 'failed', '{"acquired":{"text":"quanta farina agente ho?"}}'::jsonb, now())`);
+  const total = events();
+  const page = await ownerPage(browser);
+  const panel = await openAgent(page);
+  const failed = panel.getByTestId('agent-msg-agent').last();
+  await expect(failed).toHaveAttribute('data-state', 'failed');
+  await expect(panel.getByTestId('agent-msg-me').last()).toContainText('quanta farina agente ho?');
+  await shot(page, 'A12-riprova-stesso-evento');
+  await failed.getByTestId('agent-retry-event').click();
+  await expect(panel.getByTestId('agent-msg-agent').last()).toContainText(/Farina Agente: \d+ kg/u, { timeout: 30_000 });
+  await expect(panel.getByTestId('agent-retry-event')).toHaveCount(0);
+  expect(events()).toBe(total);
+  expect(db(`select status from public.whatsapp_events where wamid = 'web:${ownerId}:${clientId}'`)).toBe('done');
+  await page.context().close();
+});
+
+test('A13 · dopo un doppio tocco il pannello mostra l\'esito definitivo della stessa proposta', async ({ browser }) => {
+  const page = await ownerPage(browser);
+  const panel = await openAgent(page);
+  const moves = wasteMoves();
+  await say(panel, 'buttati 1 kg di farina agente');
+  const proposal = db(`select id from public.whatsapp_proposals where organization_id = '${orgId}' and status = 'open' and kind = 'write' order by created_at desc limit 1`);
+  // Un'altra conferma è già partita (altro tocco, altra scheda) e non ha ancora finito.
+  db(`update public.whatsapp_proposals set status = 'applying' where id = '${proposal}'`);
+  const busy = await tapButton(panel, 'Scarta 1 kg');
+  await expect(busy).toContainText('Sto già eseguendo questa operazione');
+  await expect(busy.getByTestId('agent-outcome')).toHaveAttribute('data-status', 'applying');
+  // La prima conferma arriva in fondo, sulla stessa riga: il pannello lo mostra da solo, senza altri messaggi.
+  db(`update public.whatsapp_proposals set status = 'applied', applied_at = now(), receipt = '{"lines":["Scarto registrato: 1 kg di Farina Agente."]}'::jsonb where id = '${proposal}'`);
+  await expect(busy.getByTestId('agent-outcome')).toHaveAttribute('data-status', 'applied', { timeout: 30_000 });
+  await expect(busy.getByTestId('agent-outcome')).toContainText('Esito: fatto, una volta sola.');
+  await expect(busy.getByTestId('agent-outcome')).toContainText('Scarto registrato: 1 kg di Farina Agente.');
+  await shot(page, 'A13-esito-definitivo');
+  // Nessuna scrittura è partita dal secondo tocco.
+  expect(wasteMoves()).toBe(moves);
+  await page.context().close();
+});
+
+test('A14 · un allegato non inviato resta nel dispositivo: dopo il ricaricamento «Riprova» lo manda, una volta', async ({ browser }) => {
+  const page = await ownerPage(browser);
+  let panel = await openAgent(page);
+  const total = events();
+  // L'invio non arriva al server (rete caduta): niente evento, niente file salvato.
+  let blocked = true;
+  await page.route('**/dashboard', async (route) => {
+    if (blocked && route.request().method() === 'POST' && route.request().headers()['next-action']) return route.abort('connectionreset');
+    await route.continue();
+  });
+  await panel.getByTestId('agent-file').setInputFiles({ name: 'promemoria-agente.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
+  const unsent = panel.getByTestId('agent-msg-unsent');
+  await expect(unsent).toHaveAttribute('data-state', 'error', { timeout: 30_000 });
+  await expect(unsent).toContainText('promemoria-agente.png');
+  expect(events()).toBe(total);
+  blocked = false;
+  await page.unroute('**/dashboard');
+  await page.reload();
+  panel = await openAgent(page);
+  // Dopo il ricaricamento l'allegato è ancora lì, con il suo contenuto: non va scelto di nuovo.
+  await expect(panel.getByTestId('agent-msg-unsent')).toContainText('promemoria-agente.png');
+  await shot(page, 'A14-allegato-conservato');
+  await panel.getByTestId('agent-retry').click();
+  await expect(panel.getByTestId('agent-msg-unsent')).toHaveCount(0, { timeout: 30_000 });
+  await expect(panel.getByTestId('agent-attachment').last()).toContainText('promemoria-agente.png');
+  expect(events()).toBe(total + 1);
+  expect(Number(db(`select count(*) from storage.objects where bucket_id = 'agent-media' and name like '${orgId}/${ownerId}/%.png'`))).toBe(1);
+  await page.context().close();
+});

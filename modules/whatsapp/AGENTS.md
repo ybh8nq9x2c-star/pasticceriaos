@@ -676,6 +676,9 @@ quel limite è superato; le domande restano come **scorciatoie**.
 | Privata | Si legge solo il collegamento della sessione. Le proposte aperte in **altri** canali della stessa persona non entrano nella conversazione: il pannello dice quante sono e rimanda a «Da confermare», dove la riga è la stessa (nessuna copia) |
 | Doppio invio, risposta persa | La chiave del client (uuid) viaggia con il messaggio e resta nella coda locale del dispositivo (`bos-agent-outbox-v2:<impronta dell'utente>`): un ritentativo usa la stessa chiave → `acquireInbound` lo riconosce e restituisce la conversazione. Un file già acquisito non viene sostituito dal ritentativo (`upsert:false`, controllo su `getEventByWamid`) |
 | Conferma da due superfici | `claimProposal` in `settle.ts`: un solo effetto fra pannello, Telegram e «Da confermare» (collaudi 42 e 9991·A7) |
+| Errori senza riscrivere | Un errore non fa nascere un'operazione nuova. **Prima di acquisire** (rete, troppi messaggi, tetto dei file): nessun evento e nessun file; testo e allegato restano nel dispositivo (`localStorage` + IndexedDB) e ripartono con la stessa chiave. **Evento concluso senza risultato** (`repository.isRetryable`: `failed`, oppure file non letto per `errore_tecnico`): «Riprova» → `retryWebMessage` → `engine.retryConcluded` riapre **lo stesso evento** e passa da `reprocess` (se una sua proposta è già confermata non rilegge nulla). Errore permanente del contenuto: nessuna ripresa. Tabella dei casi in `docs/agent-web-operations.md` |
+| Esito definitivo | Dopo un doppio tocco o una conferma concorrente la risposta dice solo «la sto eseguendo»: `readThread` legge le proposte confermate dai tocchi della conversazione e `threadMessages` appende l'esito della **stessa** proposta (`WebMessage.outcome`: fatto con la ricevuta salvata, non riuscito, non verificabile, ancora in corso → il pannello rilegge). Conferma ferma oltre `INTERRUPTED_AFTER_MS`: il pannello chiede `verifyWebOutcome` → `confirmFromSite` → `recoverProposal` (stessa `request_key`, ruolo di adesso); non conferma mai una proposta aperta. Esito incerto: mai «riprova» |
+| Limiti | Prima di acquisire **e prima di salvare il file**: 20 messaggi al minuto per conversazione, 60 file nelle 24 ore per persona (`WEB_MEDIA_PER_DAY`), foto oltre 8 MB e vocali oltre 4 MB rifiutati. Un invio rifiutato non lascia né evento né oggetto nel deposito |
 | Recupero | `sweepWeb` (prefisso `web:`): eventi acquisiti e fermi oltre `WEB_LEASE_MS` ripartono dal database (testo, tocco e giorno stanno in `acquired`; il file nel bucket). Parte da `instrumentation.ts` ogni minuto e, senza attendere, all'apertura del pannello. Nessun lavoro vive solo nel browser o in un task del processo |
 | File | Bucket privato `agent-media` (101), nessuna policy: solo service role. Stessa validazione dei caricamenti del sito (`prepareUpload`: firma dei byte, 10 MB). Vocali: Ogg/Opus com'è; WebM/Opus (Chrome, Edge, Safari recenti) **rimesso in Ogg senza ricodifica** (`webm-opus.ts`), così al lettore arriva lo stesso formato di Telegram |
 | Parole | `forSite` (solo presentazione): «da WhatsApp» → «dalla chat con l'agente». Indirizzi del sito nelle risposte → collegamenti interni («Apri nel sito») |
@@ -1139,14 +1142,16 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
 
 ## Limiti noti
 
-- **Agente nel sito**: un secondo tocco contemporaneo sullo stesso pulsante riceve «Sto già eseguendo…» e l'esito
-  si legge nel messaggio dell'altro tocco o in «Da confermare»; un evento del sito finito `failed` non si rielabora
-  al ritentativo (il pannello lo dichiara e si riscrive); il testo scritto resta in `whatsapp_events.acquired`
-  (serve alla conversazione e al recupero; stessa conservazione degli altri eventi); senza `MediaRecorder` in
-  Ogg o WebM/Opus il pulsante del microfono non compare (resta l'allegato); la conversazione mostra gli ultimi 40
-  scambi; il limite di messaggi al minuto è quello in memoria della chat. `CHANNEL_UNDER_TEST=web` lascia rossi i
-  collaudi che provano cose proprie di un canale (collegamento con codice, revoca per canale, risposta persa in
-  consegna, avvisi che nominano «questo numero»): elenco nella matrice.
+- **Agente nel sito** (dettaglio in `docs/agent-web-operations.md`): il testo scritto resta in
+  `whatsapp_events.transcript.acquired` (è la conversazione mostrata nel pannello e serve al recupero; su WhatsApp
+  e Telegram sull'evento resta solo il filo); la registrazione dal microfono si ferma e parte insieme (nessun
+  riascolto, nessun annullamento) e senza `MediaRecorder` in Ogg o WebM/Opus il pulsante non compare; la
+  conversazione mostra gli ultimi 40 scambi; i file di `agent-media` non vengono mai cancellati (pulizia dei soli
+  orfani proposta, non attivata); il tetto dei file (60 al giorno per persona) è «leggi poi scrivi» e non c'è una
+  quota per pasticceria; dopo un errore permanente del contenuto non c'è ripresa (serve un file diverso).
+  `CHANNEL_UNDER_TEST=web` a suite intera termina con il verdetto di `scripts/e2e/web-parity-check.mjs`: i collaudi
+  del canale che dipendono dal trasporto (codice di collegamento, riconsegna, numero di telefono) restano rossi
+  **e spiegati** in `__integration__/web-parity.manifest.json`, ognuno con la prova equivalente del sito.
 - Limite di messaggi in memoria del processo (una sola istanza). I tentativi di collegamento hanno anche un
   conteggio durevole nel database (`whatsapp_link_attempts`, 095), **per mittente**: non esiste un tetto globale.
 - **Persone e accessi (095)**: una risposta già consegnata non si ritira; fra il controllo del destinatario e

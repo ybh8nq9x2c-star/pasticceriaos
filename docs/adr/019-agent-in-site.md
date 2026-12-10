@@ -52,5 +52,14 @@ doveva aprire Telegram. Due agenti diversi per la stessa persona: capacità dive
 - Il testo scritto nel sito resta sull'evento (`acquired.text`): è la conversazione stessa. Stessa conservazione
   degli altri eventi del canale.
 - Parità **misurata**, non dichiarata: `docs/agent-parity-matrix.md` è generata dal registro e dalle prove; i
-  collaudi d'integrazione del canale girano anche dall'adattatore del sito (`CHANNEL_UNDER_TEST=web`).
+  collaudi d'integrazione del canale girano anche dall'adattatore del sito (`CHANNEL_UNDER_TEST=web`) e l'esecuzione
+  termina con un verdetto (`scripts/e2e/web-parity-check.mjs`): ogni caso che dal sito non passa sta in
+  `web-parity.manifest.json` come non applicabile al trasporto o coperto da una prova equivalente eseguita; un
+  fallimento non spiegato o un difetto aperto fanno fallire il controllo. Esito in `docs/agent-web-runner.md`.
+- Errori (11 dicembre 2026): un errore non crea un'operazione nuova. Ciò che non è stato acquisito resta nel
+  dispositivo e riparte con la stessa chiave; un evento concluso senza risultato riparte **lui** («Riprova»); dopo un
+  doppio tocco il pannello mostra l'esito definitivo della stessa proposta; con esito incerto si verifica, non si
+  ripete. Dettaglio, ciclo dei file e limiti in `docs/agent-web-operations.md`.
+- La 101 è stata provata anche come aggiornamento di un database alla 100 con dati, con il codice di prima nell'
+  intervallo DB → app e dopo un rollback del solo codice (runbook §42.1).
 - Limiti noti: in `modules/whatsapp/AGENTS.md` › «Limiti noti».
