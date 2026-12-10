@@ -504,12 +504,16 @@ Due condizioni, verificate dai collaudi:
 | Prezzi del DDT | non salvati sulle righe | salvati sul documento come **solo documentali**; il catalogo lo cambia una fattura verificata |
 | Allegato | fuori dalla transazione, dopo il carico | archiviato all'apertura: la conferma dal sito trova la foto già collegata |
 | Stessa foto rimandata | esito o residuo | riprende la pratica dov'era (zero letture AI); se è chiusa lo dice e non carica |
-| Ordine con un ricevimento già aperto | rifiuto (P0290) | la pratica non lo tocca, lo dice, la merce entra senza ordine |
+| Secondo DDT di un ordine che ha già un ricevimento aperto | entrava nella sessione dell'ordine: «riga 1: 2 kg» sul residuo, l'eccedenza dal sito | la pratica (legata al suo documento) non entra nella sessione già aperta: lo dice e la merce entra **senza ordine**; il residuo dell'ordine resta da ricevere. **Effetto diverso dalla 094: decisione aperta** |
 | Eccedenza sull'ordine | dal sito | «4 kg sull'ordine + 3 kg fuori ordine» (figlia `#fuori-ordine`) |
 | Tocchi su un DDT pulito | 2 | 2 |
 
 **Limiti.** Una riga con un'eccezione costa un tocco «Salva» in più rispetto alla domanda raggruppata della
-094. La promozione dei prezzi DDT → catalogo resta un punto aperto dell'ADR 007 (fattura verificata,
+094. Un prodotto nuovo nasce al «Salva» dei collegamenti (lo dichiara: senza prezzo, scorta 0), non a
+«Registra carico»: una pratica abbandonata lascia prodotti e collegamenti al fornitore, mentre la 094 senza la
+conferma unica non creava nulla. Il guasto di un passo accessorio (prezzo sul documento) non tocca il carico e si
+rifà alla ripresa («Completa prezzi», collaudo 37): il caso dell'allegato fallito non esiste più, perché la foto si
+archivia all'apertura. La promozione dei prezzi DDT → catalogo resta un punto aperto dell'ADR 007 (fattura verificata,
 `documents.apply_prices`). La migrazione 100 è solo locale: nessuna prova con Telegram, Meta o MiMo reali.
 
 ## Misura del 90%
