@@ -429,11 +429,14 @@ export async function listItemLinks(orgId: string, supplierId: string): Promise<
   const supabase = await createClient<GeneratedDatabase>();
   const { data, error } = await supabase
     .from('supplier_item_links')
-    .select('item_key, ingredient_product_id')
+    .select('item_key, ingredient_product_id, pack_unit, pack_size, pack_content_unit')
     .eq('organization_id', orgId)
     .eq('supplier_id', supplierId);
   if (error) throw mapSupabaseError(error);
-  return (data ?? []).map((l) => ({ itemKey: l.item_key, productId: l.ingredient_product_id }));
+  return (data ?? []).map((l) => ({
+    itemKey: l.item_key, productId: l.ingredient_product_id,
+    pack: l.pack_size !== null ? { unit: l.pack_unit, size: Number(l.pack_size), contentUnit: l.pack_content_unit } : null,
+  }));
 }
 
 /** Il ricevimento valido di un DDT (stesso fornitore, numero e data), o null. */

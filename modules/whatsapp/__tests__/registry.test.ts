@@ -36,7 +36,7 @@ describe('registro delle azioni WhatsApp', () => {
       'orders.cancel', 'orders.draft_create', 'orders.send', 'orders.shared_place', 'orders.status',
       'production.apply_template', 'production.coverage', 'production.output_actual', 'production.oven_check', 'production.oven_profile_save', 'production.plan_check', 'production.plan_complete', 'production.plan_set', 'production.plan_view', 'production.quick_produce', 'production.requirements', 'production.simulate',
       'purchases.spend', 'queue.causes',
-      'receipts.open', 'receipts.open_from_document', 'receipts.query', 'receipts.receive_all', 'receipts.receive_document', 'receipts.record', 'receipts.record_without_order',
+      'receipts.open', 'receipts.open_from_document', 'receipts.practice', 'receipts.practice_open', 'receipts.query', 'receipts.receive_all', 'receipts.receive_document', 'receipts.record', 'receipts.record_without_order',
       'recipes.import', 'recipes.view', 'sales.receipts', 'sales.record', 'sales.summary', 'sales.top_products', 'summary.today',
     ]);
   });

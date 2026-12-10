@@ -58,7 +58,13 @@ alter table public.document_line_items
   add column if not exists normalized_unit unit_of_measure,
   add column if not exists price_status text
     check (price_status is null or price_status in ('document_only', 'to_verify', 'unknown')),
-  add column if not exists receipt_line_id uuid references public.purchase_receipt_lines(id) on delete set null;
+  add column if not exists receipt_line_id uuid references public.purchase_receipt_lines(id) on delete set null,
+  add column if not exists code text check (code is null or char_length(code) between 1 and 100),
+  add column if not exists lots_read jsonb check (lots_read is null or jsonb_typeof(lots_read) = 'array'),
+  add column if not exists expiry_read date,
+  add column if not exists expiry_unreadable boolean not null default false;
+comment on column public.document_line_items.lots_read is 'Lotti stampati sulla riga, com''erano letti: [{lot, expiry}]. La divisione delle quantità la dice chi riceve (100).';
+comment on column public.document_line_items.expiry_unreadable is 'La scadenza c''è sul foglio ma non si legge: la si chiede, non la si indovina (100).';
 comment on column public.document_line_items.list_price is 'Prezzo stampato sulla riga, per `price_unit` (l''unità del documento: CFZ, KG…), prima dello sconto (100).';
 comment on column public.document_line_items.normalized_price is 'Netto di riga ÷ (quantità del documento × confezione confermata), per unità di magazzino. Mai diviso per la quantità ricevuta (100).';
 comment on column public.document_line_items.price_status is 'document_only = prezzo del DDT, non del catalogo (ADR 007) · to_verify = i numeri della riga non tornano · unknown = senza prezzo (100).';
@@ -895,7 +901,8 @@ begin
             lot_number, expiry_date, lot_basis, expiry_basis)
           values (
             v_receipt.id, v_product, v_desc, v_code, round((v_lot->>'quantity')::numeric * v_factor, 4), v_target, 'matched', v_line.sort_order,
-            case when v_extra is null then v_line.order_line_item_id end, v_child_key, v_line.document_position, v_line.id, v_extra is not null, 'stated',
+            case when v_extra is null then v_line.order_line_item_id end, v_child_key, v_line.document_position, v_line.id, v_extra is not null,
+            coalesce(v_l->>'basis', 'as_document'),
             nullif(btrim(coalesce(v_lot->>'lot', '')), ''), nullif(v_lot->>'expiry', '')::date,
             case when nullif(btrim(coalesce(v_lot->>'lot', '')), '') is not null then coalesce(nullif(v_lot->>'lot_basis', ''), 'confirmed') end,
             case when nullif(v_lot->>'expiry', '') is not null then coalesce(nullif(v_lot->>'expiry_basis', ''), 'confirmed') end)

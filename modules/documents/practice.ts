@@ -19,6 +19,7 @@ const unit = z.enum(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);
 const money = z.number().min(0).max(10_000_000).nullable();
 const lineSchema = z.object({
   position: z.number().int().min(1).max(500),
+  code: z.string().trim().min(1).max(100).nullable(),
   description: z.string().trim().min(1).max(300),
   docQuantity: z.number().positive().nullable(),
   docUnit: z.string().trim().min(1).max(20).nullable(),
@@ -28,6 +29,10 @@ const lineSchema = z.object({
   listPrice: money, priceUnit: z.string().trim().min(1).max(20).nullable(), discount: z.string().trim().min(1).max(40).nullable(),
   lineNet: money, normalized: z.number().min(0).nullable(), normalizedUnit: unit.nullable(),
   priceStatus: z.enum(['document_only', 'to_verify', 'unknown']),
+  /** Lotti stampati sulla riga (anche più d'uno), scadenza letta o illeggibile: dati LETTI, mai corretti qui. */
+  lotsRead: z.array(z.object({ lot: z.string().max(60).nullable(), expiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).nullable() }).strict()).max(10).nullable(),
+  expiryRead: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).nullable(),
+  expiryUnreadable: z.boolean(),
 }).strict();
 export const practiceDocumentSchema = z.object({
   supplierId: z.string().uuid().nullable(),
@@ -81,7 +86,8 @@ export async function archivePracticeDocument(raw: unknown, file: File): Promise
   if ((count ?? 0) === 0) {
     const at = lineTimestamps(input.lines.length);
     const { error } = await supabase.from('document_line_items').insert(input.lines.map((l, i) => ({
-      document_id: documentId!, created_at: at[i], position: l.position, description: l.description,
+      document_id: documentId!, created_at: at[i], position: l.position, code: l.code, description: l.description,
+      lots_read: l.lotsRead, expiry_read: l.expiryRead, expiry_unreadable: l.expiryUnreadable,
       quantity: l.quantity, unit: l.unit, doc_quantity: l.docQuantity, doc_unit: l.docUnit,
       list_price: l.listPrice, price_unit: l.priceUnit, discount: l.discount, line_total: l.lineNet,
       unit_price: l.normalized, normalized_price: l.normalized, normalized_unit: l.normalizedUnit,
@@ -122,7 +128,7 @@ export async function getPracticeDocument(documentId: string): Promise<PracticeD
   if (error) throw mapSupabaseError(error);
   if (d.organization_id !== orgId) throw new BusinessRuleError('Documento non trovato.');
   const { data: rows, error: linesErr } = await supabase.from('document_line_items')
-    .select('id, position, description, quantity, unit, doc_quantity, doc_unit, list_price, price_unit, discount, line_total, normalized_price, normalized_unit, price_status, receipt_line_id')
+    .select('id, position, code, description, quantity, unit, doc_quantity, doc_unit, list_price, price_unit, discount, line_total, normalized_price, normalized_unit, price_status, receipt_line_id, lots_read, expiry_read, expiry_unreadable')
     .eq('document_id', documentId).order('position', { nullsFirst: false }).order('created_at');
   if (linesErr) throw mapSupabaseError(linesErr);
   const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -131,7 +137,8 @@ export async function getPracticeDocument(documentId: string): Promise<PracticeD
     amounts: { goods: n(d.goods_amount), vat: n(d.tax_amount), transport: n(d.transport_amount), other: n(d.other_amount), total: n(d.total_amount) },
     supplierRead: (d.supplier_read as PracticeDocumentView['supplierRead']) ?? null,
     lines: (rows ?? []).map((r) => ({
-      id: r.id, receiptLineId: r.receipt_line_id, position: r.position ?? 0, description: r.description,
+      id: r.id, receiptLineId: r.receipt_line_id, position: r.position ?? 0, code: r.code, description: r.description,
+      lotsRead: (r.lots_read as PracticeDocumentLine['lotsRead']) ?? null, expiryRead: r.expiry_read, expiryUnreadable: r.expiry_unreadable,
       docQuantity: n(r.doc_quantity), docUnit: r.doc_unit, quantity: n(r.quantity), unit: r.unit,
       listPrice: n(r.list_price), priceUnit: r.price_unit, discount: r.discount, lineNet: n(r.line_total),
       normalized: n(r.normalized_price), normalizedUnit: r.normalized_unit, priceStatus: (r.price_status ?? 'unknown') as PracticeDocumentLine['priceStatus'],

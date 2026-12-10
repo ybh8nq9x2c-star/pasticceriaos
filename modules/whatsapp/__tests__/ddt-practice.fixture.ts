@@ -32,6 +32,7 @@ export function practiceDdt(o: PracticeDdt = {}): string {
     'P. IVA 09876543210',
     'E-mail: ordini@dolce-forniture.example.test',
     'Tel. 0000.11.22.33',
+    'DOCUMENTO DI TRASPORTO (D.D.T.)',
     `Codice Cliente: 000123 | Partita IVA o Codice Fiscale: IT 00000000000 | Data Documento: ${o.date ?? '05/12/2026'} | Numero Documento: ${o.number ?? '3304'}`,
     'Data trasporto: 06/12/2026',
     '',
