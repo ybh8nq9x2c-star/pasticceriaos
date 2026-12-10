@@ -10,14 +10,17 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { mapSupabaseError } from '@/lib/errors';
+import { BusinessRuleError, mapSupabaseError } from '@/lib/errors';
 
 // Le tabelle 088 non sono nei tipi generati (lib/database.types.ts si rigenera
 // dal DB, non si edita a mano): qui il client è volutamente non tipizzato.
 const db = (): SupabaseClient => createAdminClient() as unknown as SupabaseClient;
 
-/** Canale del collegamento (095): WhatsApp è il prodotto, Telegram il banco di prova locale. */
-export type LinkChannel = 'whatsapp' | 'telegram';
+/**
+ * Canale del collegamento (095): WhatsApp e Telegram si collegano con un codice; `web` (100) è la chat dell'agente
+ * nel sito, aperta dal server con la sessione della persona (`ensureWebLink`), senza codice né numero.
+ */
+export type LinkChannel = 'whatsapp' | 'telegram' | 'web';
 
 export interface LinkRow {
   id: string;
@@ -59,7 +62,14 @@ export interface EventRow {
  * Ciò che serve a rielaborare un media acquisito senza Telegram, in `transcript.acquired` (resta anche dopo la
  * lettura). `resends` conta i nuovi invii automatici di una risposta non partita: il recupero ne fa al più uno.
  */
-export interface Acquisition { caption: string | null; filename: string | null; resends?: number }
+export interface Acquisition {
+  caption: string | null; filename: string | null; resends?: number;
+  /** Chat del sito (100): anche testo e tocchi si acquisiscono, perché lì nessuno riconsegna il messaggio. */
+  text?: string;
+  buttonId?: string;
+  /** Giorno di riferimento della pagina da cui è partita la richiesta (ISO), già verificato dal server. */
+  day?: string;
+}
 
 export type ProposalStatus = 'open' | 'applying' | 'applied' | 'failed' | 'cancelled' | 'expired' | 'superseded' | 'revoked';
 export interface ProposalRow {
@@ -115,6 +125,46 @@ export async function getLink(id: string): Promise<LinkRow | null> {
   const { data, error } = await db().from('whatsapp_links').select('*').eq('id', id).maybeSingle();
   if (error) throw mapSupabaseError(error);
   return (data as LinkRow | null) ?? null;
+}
+
+/** Identità di una persona sul canale `web`: l'utente stesso, mai un valore scelto dal browser. */
+export const webSender = (userId: string): string => `web:${userId}`;
+
+/**
+ * La conversazione dell'agente nel sito per questa persona in questa pasticceria (100). Chi chiama ha già la
+ * sessione del sito (`requireSession`): persona e organizzazione vengono da lì. Nessun codice: il collegamento
+ * nasce attivo. Se la persona ha cambiato pasticceria, quello di prima si chiude (le sue proposte aperte sono
+ * revocate) e ne nasce uno nuovo: una conversazione non passa da un'organizzazione all'altra.
+ */
+export async function ensureWebLink(userId: string, organizationId: string): Promise<LinkRow> {
+  const sender = webSender(userId);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const current = await findActiveLink({ channel: 'web', waUserId: sender, waPhone: null });
+    if (current && current.organization_id === organizationId && current.user_id === userId) return current;
+    if (current) {
+      const { error: closeError } = await db().rpc('whatsapp_close_links', { p_link_ids: [current.id], p_reason: 'replaced' });
+      if (closeError) throw mapSupabaseError(closeError);
+    }
+    const now = new Date().toISOString();
+    const { data, error } = await db().from('whatsapp_links').insert({
+      organization_id: organizationId, user_id: userId, channel: 'web', status: 'active', wa_user_id: sender,
+      phone_number_id: 'web', display_hint: 'Sito', verified_at: now, last_seen_at: now,
+    }).select('*').single();
+    if (!error) return data as LinkRow;
+    // Due aperture insieme (due schede): la seconda trova il collegamento della prima.
+    if (error.code !== '23505') throw mapSupabaseError(error);
+  }
+  const settled = await findActiveLink({ channel: 'web', waUserId: sender, waPhone: null });
+  if (settled && settled.organization_id === organizationId) return settled;
+  throw new BusinessRuleError('Non riesco ad aprire la conversazione con l\'agente: riprova tra poco.');
+}
+
+/** Gli ultimi eventi di una conversazione, dal più vecchio: il sito ne ricostruisce la chat. */
+export async function listThreadEvents(linkId: string, limit: number): Promise<EventRow[]> {
+  const { data, error } = await db().from('whatsapp_events').select('*')
+    .eq('link_id', linkId).order('created_at', { ascending: false }).limit(limit);
+  if (error) throw mapSupabaseError(error);
+  return ((data ?? []) as EventRow[]).reverse();
 }
 
 /** Completa le identità mancanti (il numero può arrivare dopo il BSUID e viceversa). */
@@ -281,11 +331,15 @@ export async function failAcquired(event: EventRow, reply: unknown[]): Promise<E
  *   • expired — ancora da concludere dopo `giveUpMs` dall'arrivo;
  *   • resend — risposta salvata ma non partita, ferma da oltre `settleMs`, mai rimandata dal recupero.
  */
-export async function listAcquiredWork(args: { now: Date; graceMs: number; leaseMs: number; giveUpMs: number; settleMs: number; windowMs: number }): Promise<{
+export async function listAcquiredWork(args: {
+  now: Date; graceMs: number; leaseMs: number; giveUpMs: number; settleMs: number; windowMs: number;
+  /** Prefisso del `wamid` del canale (default Telegram); la chat del sito usa `web:`. */
+  prefix?: 'telegram:' | 'web:';
+}): Promise<{
   resume: EventRow[]; expired: EventRow[]; resend: EventRow[];
 }> {
   const iso = (ms: number) => new Date(args.now.getTime() - ms).toISOString();
-  const acquired = () => db().from('whatsapp_events').select('*').like('wamid', 'telegram:%').not('link_id', 'is', null)
+  const acquired = () => db().from('whatsapp_events').select('*').like('wamid', `${args.prefix ?? 'telegram:'}%`).not('link_id', 'is', null)
     .not('transcript->acquired', 'is', null).gt('created_at', iso(args.windowMs));
   const [resume, expired, resend] = await Promise.all([
     acquired().eq('status', 'received').gt('created_at', iso(args.giveUpMs))

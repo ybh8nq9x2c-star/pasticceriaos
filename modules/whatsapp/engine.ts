@@ -110,6 +110,8 @@ interface Turn {
   out: OutMessage[];
   /** Proposte nate in questo turno: se il tentativo perde la presa in carico, si ritirano con lui. */
   created: string[];
+  /** Giorno di riferimento della pagina (chat del sito), o null: vedi `Inbound.hintDay`. */
+  hintDay: string | null;
 }
 
 const FRAME_ACTION: Record<Frame['kind'], string> = {
@@ -232,7 +234,7 @@ async function processEvent(message: Inbound, link: repo.LinkRow, event: repo.Ev
   let out: OutMessage[];
   try {
     out = await runAsMember({ userId: link.user_id, email: member.email }, async () => {
-      const turn: Turn = { deps, link, role: member.role, event, today: romeDay(now), now, catalog: await loadCatalog(), out: [], created };
+      const turn: Turn = { deps, link, role: member.role, event, today: romeDay(now), now, catalog: await loadCatalog(), out: [], created, hintDay: message.hintDay ?? null };
       await repo.expireProposals(link.id);
       // Una risposta persa non resta in sospeso: l'esito si verifica prima di leggere il messaggio nuovo.
       await recoverInterrupted(turn);
@@ -367,7 +369,13 @@ export async function acquireInbound(message: Inbound, deps: EngineDeps): Promis
   const { event, duplicate } = await repo.insertEvent({
     wamid: message.wamid, linkId: link.id, organizationId: link.organization_id, kind: message.kind,
     mediaId: message.media?.id ?? null, mediaMime: message.media?.mime ?? null,
-    acquired: { caption: message.media?.caption ?? null, filename: message.media?.filename ?? null },
+    acquired: {
+      caption: message.media?.caption ?? null, filename: message.media?.filename ?? null,
+      // Testo e tocchi acquisiti (chat del sito): il recupero li rielabora dal solo database.
+      ...(message.kind === 'text' && message.text !== null ? { text: message.text } : {}),
+      ...(message.kind === 'button' && message.buttonId ? { buttonId: message.buttonId } : {}),
+      ...(message.hintDay ? { day: message.hintDay } : {}),
+    },
   });
   if (!duplicate) return { outcome: 'handled', eventId: event.id };
   if (event.link_id !== link.id) return none();
@@ -504,7 +512,8 @@ async function dispatch(turn: Turn, message: Inbound): Promise<void> {
       // Rielaborazione dello stesso evento: la riformulazione già pagata per questo testo resta sull'evento.
       const kept = storedPhrase(turn.event.transcript, body);
       const typed = { text: body, issues: [], status: 'leggibile', source: 'typed', ...(kept ? { rephrase: kept } : {}) } satisfies StoredTranscript & { rephrase?: PhraseRecord };
-      await repo.patchEvent(turn.event.id, { transcript: typed });
+      // Con `forEvent` un testo acquisito (chat del sito) conserva ciò che serve a rielaborarlo dopo un'interruzione.
+      await repo.patchEvent(turn.event.id, { transcript: forEvent(turn.event, typed) });
       return onText(turn, body);
     }
     case 'audio': {
@@ -705,7 +714,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
 
   if (looksLikeRecipe(body) && body.split('\n').length >= 3) { await onRecipes(turn, body, null); return; }
 
-  const outcomes = interpret(body, { today: turn.today, catalog: turn.catalog, previous: await previousTopic(turn) });
+  const outcomes = interpret(body, { today: turn.today, catalog: turn.catalog, previous: await previousTopic(turn), defaultDay: turn.hintDay });
   // «Conteggio o arrivo?» aperta e la risposta è solo «sono appena arrivati»: da sola l'interprete la legge come un
   // arrivo senza prodotto («Quanto è arrivato?»). È la scelta dell'opzione, con il prodotto e la quantità già detti.
   const bareArrival = outcomes.length === 1 && outcomes[0].type === 'ask' && outcomes[0].pending.frame.kind === 'arrival' && !outcomes[0].pending.frame.ingredientId;
@@ -762,7 +771,7 @@ async function freePhrase(turn: Turn, body: string): Promise<{ phrase: string; o
     turn.event.transcript = { ...(turn.event.transcript ?? {}), rephrase: stored };
   }
   // Riletta dall'interprete; una domanda non diventa un'operazione (`rereadPhrase`).
-  const outcomes = rereadPhrase(stored, body, { today: turn.today, catalog: turn.catalog });
+  const outcomes = rereadPhrase(stored, body, { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay });
   return outcomes && stored.phrase ? { phrase: stored.phrase, outcomes } : null;
 }
 

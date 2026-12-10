@@ -109,3 +109,5 @@
 !exclude 098_app_drafts_without_link_down.sql   # rollback 098: mai in avanti (elimina le bozze nate nell'app; togliere prima il codice che le crea)
 099_oven_schedule.sql
 !exclude 099_oven_schedule_down.sql   # rollback 099: mai in avanti (elimina forno, profili e occupazioni; togliere prima il codice che li legge)
+100_web_agent_channel.sql
+!exclude 100_web_agent_channel_down.sql   # rollback 100: mai in avanti (elimina le conversazioni dell'agente nel sito; togliere prima il codice che le apre)

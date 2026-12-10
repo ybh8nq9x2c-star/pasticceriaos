@@ -1,0 +1,41 @@
+// Tipi della chat dell'agente nel sito (web.ts): condivisi fra server e componenti client. Nessuna logica.
+
+/** Contesto della pagina da cui si apre l'agente. Il server lo verifica: non è mai un'autorità. */
+export type WebAgentContext = { page: 'domani'; day: string };
+
+export interface WebButton { id: string; title: string }
+
+export interface WebMessage {
+  /** Stabile fra una lettura e l'altra: `<evento>:u` (persona) o `<evento>:a<n>` (agente). */
+  key: string;
+  from: 'me' | 'agent';
+  body: string;
+  /** Solo per i messaggi della persona: che cosa ha mandato. */
+  kind?: 'text' | 'button' | 'image' | 'document' | 'audio';
+  /** Nome del file allegato, se c'è. */
+  attachment?: string | null;
+  buttons?: WebButton[];
+  /** `pending`: acquisito, risposta in preparazione. `failed`: elaborazione non riuscita, nulla è stato eseguito. */
+  state?: 'pending' | 'failed';
+  at: string;
+}
+
+export interface WebThread {
+  messages: WebMessage[];
+  /** C'è almeno un messaggio acquisito senza risposta: il pannello rilegge fra poco. */
+  pending: boolean;
+  /** Proposte aperte in un'altra chat (Telegram, WhatsApp) o nell'app: si confermano da «Da confermare». */
+  elsewhere: number;
+  /** Ruolo di adesso: chi consulta non vede il campo degli allegati operativi diversamente, ma lo sa. */
+  role: string;
+}
+
+export type WebSend =
+  | { kind: 'text'; clientId: string; text: string; context?: WebAgentContext | null }
+  | { kind: 'button'; clientId: string; buttonId: string; context?: WebAgentContext | null };
+
+export type WebResult =
+  | { ok: true; thread: WebThread }
+  /** Il giorno della pagina non è più quello mostrato (è passata la mezzanotte): nulla è stato acquisito. */
+  | { ok: false; reason: 'day_changed'; day: string; message: string }
+  | { ok: false; reason: 'error'; message: string };

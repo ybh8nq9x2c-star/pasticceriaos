@@ -115,6 +115,11 @@ export interface Inbound {
   media: InboundMedia | null;
   /** Tipo originale per i messaggi non gestiti (sticker, posizione, sistema…). */
   rawType: string;
+  /**
+   * Solo dalla chat del sito: giorno di riferimento della pagina da cui si scrive (ISO), già verificato dal server.
+   * Vale dove la frase non dice un giorno e solo per piano, fabbisogno e ritiri; una data scritta prevale sempre.
+   */
+  hintDay?: string | null;
 }
 
 export type ParsedWebhook =

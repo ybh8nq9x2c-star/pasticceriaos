@@ -67,7 +67,16 @@ export interface InterpretContext {
   today: string;
   catalog: Catalog;
   previous?: PreviousTopic | null;
+  /**
+   * Giorno di riferimento della pagina da cui si scrive (solo chat del sito, già verificato dal server). Vale
+   * dove la frase NON dice un giorno, e solo per piano, simulazione, fabbisogno e ritiri (`planDay`): una data
+   * scritta prevale sempre, e vendite, banco, arrivi, sfornate e completamento del piano restano su oggi.
+   */
+  defaultDay?: string | null;
 }
+
+/** Il giorno di una richiesta sul piano o sui ritiri: quello detto, altrimenti quello della pagina, altrimenti oggi. */
+const planDay = (future: { iso: string } | null | undefined, ctx: InterpretContext): string => future?.iso ?? ctx.defaultDay ?? ctx.today;
 
 interface Clause {
   tokens: Token[];
@@ -1077,7 +1086,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   if (/\b(?:ritir[io]|ritiri|prenotazion\w*)\b/u.test(t) && /\b(?:copert\w*|copr\w*|bast\w*|abbastanza|sufficient\w*)\b/u.test(t)
       && !clause.quantities.some((q) => q.unit !== null)) {
     const recipeIds = [...new Set(clause.recipes.map((r) => r.ref.id))];
-    return read('bookings.coverage', { date: future?.iso ?? ctx.today, until: untilOf(clause), ...(recipeIds.length > 0 ? { recipeIds } : {}) });
+    return read('bookings.coverage', { date: planDay(future, ctx), until: untilOf(clause), ...(recipeIds.length > 0 ? { recipeIds } : {}) });
   }
 
   // ── Copertura delle ricette secondo le giacenze (sola lettura) ────────────
@@ -1086,12 +1095,12 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   // «Per domani riesco a fare 60 brioche e 3 crostate?»: con un giorno e una quantità per ogni ricetta è la
   // SIMULAZIONE del piano di quel giorno (fabbisogno congiunto, arrivi, limiti), salvabile con un gesto a parte.
   // Senza giorno resta la copertura ricetta per ricetta.
-  if (covering === 'recipes' && future) {
-    const checked = checkFrame(clause, rec, future.iso, ctx);
+  if (covering === 'recipes' && (future || ctx.defaultDay)) {
+    const checked = checkFrame(clause, rec, planDay(future, ctx), ctx);
     if (checked) return checked;
   }
   if (covering === 'recipes') return coverageRead(clause, rec);
-  if (covering === 'plan') return read('production.requirements', { date: future?.iso ?? ctx.today });
+  if (covering === 'plan') return read('production.requirements', { date: planDay(future, ctx) });
   if (covering === 'which') {
     return askFor('Per quale ricetta? Scrivimi ad esempio «mi bastano gli ingredienti per la crostata?», oppure «che ricette posso fare?» per vederle tutte.', { actionId: COVERAGE, payload: {} });
   }
@@ -1296,10 +1305,10 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   // «chi ha ordinato la torta?», «chi ha prenotato la crostata?»: una domanda sulle prenotazioni dei clienti,
   // non un ordine al fornitore né una prenotazione nuova da proporre.
   if (/^chi (?:\w+ )?(?:ha|hanno|aveva|avevano) (?:ordinat|prenotat|ritirat)\w*/u.test(t) && clause.ingredients.length === 0 && !supplier) {
-    return read('bookings.query', { date: future?.iso ?? ctx.today });
+    return read('bookings.query', { date: planDay(future, ctx) });
   }
   if (/\b(?:prenot\w*|ritir(?:[oia]|ano|are)|ordine cliente|a nome)\b/u.test(t) || (clause.recipes.length > 0 && /\b(?:signor|signora|sig|cliente)\b/u.test(t))) {
-    if (clause.recipes.length === 0) return read('bookings.query', { date: future?.iso ?? ctx.today });
+    if (clause.recipes.length === 0) return read('bookings.query', { date: planDay(future, ctx) });
     return build({ kind: 'booking', customer: customerName(clause), date: future?.iso ?? null, time: timeOf(clause), items: recipeItems });
   }
 
@@ -1371,7 +1380,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
 
   // Produzione
   if (/\bsettimana tipo\b/u.test(t) && /\bapplic\w*\b/u.test(t)) return { type: 'write', frame: { kind: 'direct' }, notes, draft: { actionId: 'production.apply_template', payload: {} } };
-  if (/\b(?:fabbisogno|cosa (?:mi )?(?:serve|manca) per)\b/u.test(t)) return read('production.requirements', { date: future?.iso ?? ctx.today });
+  if (/\b(?:fabbisogno|cosa (?:mi )?(?:serve|manca) per)\b/u.test(t)) return read('production.requirements', { date: planDay(future, ctx) });
   if (/\b(?:complet\w*|chiud\w*|conferm\w*)\b/u.test(t) && /\b(?:piano|produzione)\b/u.test(t)) {
     return { type: 'write', frame: { kind: 'direct' }, notes, draft: { actionId: 'production.plan_complete', payload: { planDate: future?.iso ?? ctx.today } } };
   }
@@ -1380,7 +1389,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   if (clause.recipes.length > 0 && rec.pairs.some((p) => p.quantity)) {
     noteCorrections(recipeItems);
     if (producedVerb) return build({ kind: 'produced', items: producedItems(clause, rec, recipeItems) });
-    if (future || planVerb) return build({ kind: 'plan', date: future?.iso ?? ctx.today, items: recipeItems });
+    if (future || planVerb) return build({ kind: 'plan', date: planDay(future, ctx), items: recipeItems });
     // Nessun verbo e nessuna data: restano plausibili due letture, e solo quelle.
     return {
       type: 'choice', notes,
@@ -1408,7 +1417,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     if (picked) return picked;
   }
   if (/\b(?:piano|produzione|facciamo|in forno|da fare)\b/u.test(t) && (clause.question || /\b(?:mostra\w*|fammi vedere|dimmi|vedere)\b/u.test(t) || clause.recipes.length === 0)) {
-    return read('production.plan_view', { date: future?.iso ?? ctx.today });
+    return read('production.plan_view', { date: planDay(future, ctx) });
   }
 
   // Altre consultazioni
