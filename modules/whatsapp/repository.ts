@@ -17,7 +17,7 @@ import { BusinessRuleError, mapSupabaseError } from '@/lib/errors';
 const db = (): SupabaseClient => createAdminClient() as unknown as SupabaseClient;
 
 /**
- * Canale del collegamento (095): WhatsApp e Telegram si collegano con un codice; `web` (100) è la chat dell'agente
+ * Canale del collegamento (095): WhatsApp e Telegram si collegano con un codice; `web` (101) è la chat dell'agente
  * nel sito, aperta dal server con la sessione della persona (`ensureWebLink`), senza codice né numero.
  */
 export type LinkChannel = 'whatsapp' | 'telegram' | 'web';
@@ -64,7 +64,7 @@ export interface EventRow {
  */
 export interface Acquisition {
   caption: string | null; filename: string | null; resends?: number;
-  /** Chat del sito (100): anche testo e tocchi si acquisiscono, perché lì nessuno riconsegna il messaggio. */
+  /** Chat del sito (101): anche testo e tocchi si acquisiscono, perché lì nessuno riconsegna il messaggio. */
   text?: string;
   buttonId?: string;
   /** Giorno di riferimento della pagina da cui è partita la richiesta (ISO), già verificato dal server. */
@@ -131,7 +131,7 @@ export async function getLink(id: string): Promise<LinkRow | null> {
 export const webSender = (userId: string): string => `web:${userId}`;
 
 /**
- * La conversazione dell'agente nel sito per questa persona in questa pasticceria (100). Chi chiama ha già la
+ * La conversazione dell'agente nel sito per questa persona in questa pasticceria (101). Chi chiama ha già la
  * sessione del sito (`requireSession`): persona e organizzazione vengono da lì. Nessun codice: il collegamento
  * nasce attivo. Se la persona ha cambiato pasticceria, quello di prima si chiude (le sue proposte aperte sono
  * revocate) e ne nasce uno nuovo: una conversazione non passa da un'organizzazione all'altra.

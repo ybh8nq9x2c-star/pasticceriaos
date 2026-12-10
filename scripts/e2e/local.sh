@@ -380,6 +380,18 @@ cmd_whatsapp() {
   # PARITY_MATRIX_OUT=<file>: rigenera la matrice di parità dalle prove lasciate nello stack (99-matrice-parita).
   [[ -n "${PARITY_MATRIX_OUT:-}" ]] && vars+=(PARITY_MATRIX_OUT="$PARITY_MATRIX_OUT")
   log "vitest (canale WhatsApp) contro $NEXT_PUBLIC_SUPABASE_URL (database: $DB_CONTAINER)"
+  # Attraverso l'adattatore del sito, a suite intera: i collaudi del canale non si toccano e l'esito lo dà il
+  # verdetto (scripts/e2e/web-parity-check.mjs): zero fallimenti non spiegati, esclusioni motivate nel manifesto,
+  # prove equivalenti eseguite e passate nella stessa esecuzione.
+  if [[ "${CHANNEL_UNDER_TEST:-}" == "web" && $# -eq 0 ]]; then
+    local report="$WORK/web-parity-report.json" sha
+    sha="$(cd "$ROOT" && git rev-parse --short HEAD)$(cd "$ROOT" && [[ -n "$(git status --porcelain)" ]] && echo '+modifiche')"
+    rm -f "$report"
+    (cd "$ROOT" && env -i "${vars[@]}" node node_modules/vitest/vitest.mjs run --config vitest.whatsapp.config.ts --reporter=default --reporter=json --outputFile.json="$report") || true
+    [[ -f "$report" ]] || die "nessun rapporto dei collaudi: la suite non è partita"
+    (cd "$ROOT" && node scripts/e2e/web-parity-check.mjs --report "$report" --sha "$sha" ${WEB_PARITY_OUT:+--out "$WEB_PARITY_OUT"})
+    return
+  fi
   (cd "$ROOT" && env -i "${vars[@]}" node node_modules/vitest/vitest.mjs run --config vitest.whatsapp.config.ts "$@")
 }
 

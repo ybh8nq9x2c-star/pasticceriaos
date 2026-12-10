@@ -15,6 +15,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import * as pdfText from '@/modules/goods-receipts/pdf-text';
+import * as team from '@/modules/identity/team';
 import * as inventory from '@/modules/inventory/service';
 import * as production from '@/modules/production/service';
 import { opusSeconds } from '../audio';
@@ -900,6 +901,252 @@ describe('vecchie proposte «receipts.receive_document» (prima della 100): l\'a
     expect(await receipts('W-305')).toBe(0);
     await owner.tap(`p:${fresh.id}:${fresh.revision}:cancel`);
     expect((await repo.getProposal(fresh.id))?.status).toBe('cancelled');
+  });
+});
+
+describe('equivalenti sul sito dei collaudi del canale che dipendono dal trasporto', () => {
+  const eventOf = async (userId: string, clientId: string) => {
+    const { data } = await w.db.from('whatsapp_events').select('id, status, transcript, transcript_status, reply').eq('wamid', `web:${userId}:${clientId}`).single();
+    return data as { id: string; status: string; transcript: Record<string, unknown> | null; transcript_status: string | null; reply: { body: string }[] | null };
+  };
+  const proposalsOf = (userId: string, status: string) => count(w, 'whatsapp_proposals', (q) => q.eq('user_id', userId).eq('status', status));
+  const lastProposal = async (userId: string) => (await w.db.from('whatsapp_proposals').select('id, status, error').eq('user_id', userId).order('created_at', { ascending: false }).limit(1).single()).data as { id: string; status: string; error: string | null };
+  const adjustments = (ingredientId: string) => count(w, 'inventory_movements', (q) => q.eq('ingredient_product_id', ingredientId).eq('movement_type', 'manual_adjustment'));
+  const rejoin = async (userId: string) => expect((await w.db.from('org_members').insert({ organization_id: w.orgId, user_id: userId, role: 'baker' })).error).toBeNull();
+
+  it('rimosso mentre la foto è in lettura: ciò che è stato letto non entra nella conversazione, nemmeno dopo il rientro (18·13)', async () => {
+    const m = await addMember(w, 'baker', { link: false });
+    const mine = new Panel(m, w.chat);
+    await mine.open();
+    let release!: () => void;
+    w.chat.mimoGate = new Promise<void>((resolve) => { release = resolve; });
+    const calls = w.chat.mimoCalls;
+    const clientId = randomUUID();
+    await mine.upload(png(8101 + Math.floor(Math.random() * 1e6)), 'listino.png', 'image/png', { text: 'Listino riservato del fornitore: Burro 10 kg 8,50' }, null, clientId);
+    await vi.waitFor(() => expect(w.chat.mimoCalls).toBe(calls + 1), { timeout: 10_000 });
+    await w.site(() => team.removeMember({ userId: m.userId }));
+    release();
+    await drainWebBackground();
+    w.chat.mimoGate = null;
+    // Recupero e permessi: la lettura finita dopo la rimozione non lascia né testo né proposte.
+    const event = await eventOf(m.userId, clientId);
+    expect(JSON.stringify(event.reply)).not.toMatch(/Listino|riservato|8,50/u);
+    expect(await proposalsOf(m.userId, 'open')).toBe(0);
+    expect(await webLinks(w, m.userId)).toBe(0);
+    // Identità: la sessione non ha più una pasticceria, il pannello non si apre.
+    await expect(mine.open()).rejects.toThrow();
+    // Riammessa: la conversazione ricomincia vuota, quella di prima non si rilegge.
+    await rejoin(m.userId);
+    const back = await new Panel(m, w.chat).open();
+    expect(back.messages).toEqual([]);
+    expect(JSON.stringify(back)).not.toMatch(/Listino|riservato|8,50/u);
+  });
+
+  it('conferma rimasta a metà, poi rimozione: nessuna ripetizione, esito dichiarato non verificato; al rientro non riparte (18·13)', async () => {
+    const m = await addMember(w, 'baker', { link: false });
+    const mine = new Panel(m, w.chat);
+    const before = await adjustments(w.ingredients.mandorle);
+    const stock = await stockOf(w, w.ingredients.mandorle);
+    const target = Math.round(stock ?? 0) + 4;
+    const reply = await mine.say(`ho contato ${target} kg di mandorle`);
+    const id = button(reply, 'confirm');
+    const spy = vi.spyOn(inventory, 'adjustStockToCount').mockImplementationOnce(async () => { throw new Error('socket hang up'); });
+    expect(text(await mine.tap(id))).toMatch(/Non ho ancora la conferma dell'esito/u);
+    expect((await lastProposal(m.userId)).status).toBe('applying');
+    await w.site(() => team.removeMember({ userId: m.userId }));
+    const closed = await lastProposal(m.userId);
+    expect(closed.status).toBe('failed');
+    expect(closed.error).toMatch(/Esito non verificato/u);
+    await expect(mine.rawTap(id)).rejects.toThrow();
+    await expect(m.site(() => verifyWebOutcome(closed.id))).rejects.toThrow();
+    // Riammessa: nuova conversazione; la vecchia conferma non riparte né da sola, né dal vecchio pulsante, né dalla verifica.
+    await rejoin(m.userId);
+    const again = new Panel(m, w.chat);
+    expect((await again.open()).messages).toEqual([]);
+    const next = text(await again.say('quanto burro mi resta?'));
+    expect(next).toMatch(/Burro/u);
+    expect(next).not.toMatch(/una volta sola|conteggio salvato/u);
+    expect(text(await again.tap(id))).not.toMatch(/conteggio salvato/u);
+    await m.site(() => verifyWebOutcome(closed.id));
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    expect(await adjustments(w.ingredients.mandorle)).toBe(before);
+    expect(await stockOf(w, w.ingredients.mandorle)).toBe(stock);
+    expect((await lastProposal(m.userId)).status).toBe('failed');
+  });
+
+  it('conferma rimasta a metà, poi declassamento: la verifica dal pannello non scrive con i privilegi di prima (18·13)', async () => {
+    const m = await addMember(w, 'baker', { link: false });
+    const mine = new Panel(m, w.chat);
+    const before = await adjustments(w.ingredients.mandorle);
+    const stock = await stockOf(w, w.ingredients.mandorle);
+    const reply = await mine.say(`ho contato ${Math.round(stock ?? 0) + 5} kg di mandorle`);
+    const id = button(reply, 'confirm');
+    const spy = vi.spyOn(inventory, 'adjustStockToCount').mockImplementationOnce(async () => { throw new Error('socket hang up'); });
+    const tapped = await mine.tap(id);
+    expect(tapped[0].outcome).toMatchObject({ status: 'applying', verify: true });
+    await w.site(() => team.setMemberRole({ userId: m.userId, role: 'viewer' }));
+    const verified = await m.site(() => verifyWebOutcome(id.split(':')[1]));
+    expect(verified.ok).toBe(true);
+    if (!verified.ok) return;
+    const outcome = verified.thread.messages.find((x) => x.key === tapped[0].key)?.outcome;
+    // Con il ruolo di ADESSO la scrittura è rifiutata: l'esito lo dice sulla stessa proposta, senza ripeterla.
+    expect(outcome?.status).toBe('failed');
+    expect(outcome?.lines.join(' ')).toMatch(/non risulta registrata/u);
+    expect(outcome?.lines.join(' ')).toMatch(/sola lettura/u);
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    expect((await lastProposal(m.userId)).status).toBe('failed');
+    expect(text(await mine.tap(id))).not.toMatch(/conteggio salvato/u);
+    expect(await adjustments(w.ingredients.mandorle)).toBe(before);
+    expect(await stockOf(w, w.ingredients.mandorle)).toBe(stock);
+  });
+
+  it('il ruolo è quello di ADESSO anche in salita: da sola lettura a collaboratore la nuova proposta si applica (01)', async () => {
+    const m = await addMember(w, 'viewer', { link: false });
+    const mine = new Panel(m, w.chat);
+    const stock = await stockOf(w, w.ingredients.latte);
+    const refused = await mine.say('buttati 1 l di latte');
+    expect(refused.flatMap((x) => x.buttons ?? []).filter((b) => b.id.endsWith(':confirm'))).toEqual([]);
+    await w.site(() => team.setMemberRole({ userId: m.userId, role: 'baker' }));
+    expect((await mine.open()).role).toBe('baker');
+    const reply = await mine.say('buttati 1 l di latte');
+    await mine.tap(button(reply, 'confirm'));
+    expect(await stockOf(w, w.ingredients.latte)).toBe((stock ?? 0) - 1);
+    const { data } = await w.db.from('inventory_movements').select('performed_by').eq('ingredient_product_id', w.ingredients.latte).order('created_at', { ascending: false }).limit(1).single();
+    expect((data as { performed_by: string }).performed_by).toBe(m.userId);
+  });
+
+  it('sito e Telegram della stessa persona: due collegamenti distinti, bozze separate nei due versi, stessi dati (18·15)', async () => {
+    const { data } = await w.db.from('whatsapp_links').select('channel, wa_user_id').eq('user_id', w.ownerId).eq('status', 'active');
+    const links = (data ?? []) as { channel: string; wa_user_id: string }[];
+    expect(links.map((l) => l.channel).sort()).toEqual(['telegram', 'web']);
+    expect(links.find((l) => l.channel === 'web')!.wa_user_id).toBe(`web:${w.ownerId}`);
+    expect(links.find((l) => l.channel === 'telegram')!.wa_user_id).toBe(`telegram:${TG}`);
+    const before = await adjustments(w.ingredients.zucchero);
+    const stock = await stockOf(w, w.ingredients.zucchero);
+    // Bozza aperta sul sito: da Telegram non si conferma e non si vede.
+    const viaSite = await owner.say(`ho contato ${Math.round(stock ?? 0) + 2} kg di zucchero`);
+    expect(tgText(await tg.tap(button(viaSite, 'confirm')))).toMatch(/non è valido/u);
+    expect(tgText(await tg.say('ok'))).not.toMatch(/[Zz]ucchero|conteggio/u);
+    // Bozza aperta su Telegram: dal sito (pannello) non si conferma.
+    const viaTelegram = await tg.say(`ho contato ${Math.round(stock ?? 0) + 3} kg di zucchero`);
+    expect(text(await owner.tap(tgVerb(viaTelegram, 'confirm')))).toMatch(/non è valido/u);
+    expect(await adjustments(w.ingredients.zucchero)).toBe(before);
+    // Ogni superficie chiude la propria.
+    await owner.tap(button(viaSite, 'cancel'));
+    expect(tgText(await tg.tap(tgVerb(viaTelegram, 'confirm')))).toMatch(/conteggio salvato/u);
+    expect(await stockOf(w, w.ingredients.zucchero)).toBe(Math.round(stock ?? 0) + 3);
+    expect(await adjustments(w.ingredients.zucchero)).toBe(before + 1);
+  });
+
+  it('file non più scaricabile: nessuna lettura, nessun dato inventato, e la ripresa resta offerta (07)', async () => {
+    // Una persona con la conversazione vuota: il messaggio resta fra gli ultimi che il pannello mostra.
+    const m = await addMember(w, 'baker', { link: false });
+    const mine = new Panel(m, w.chat);
+    await mine.open();
+    const link = await repo.findActiveLink({ channel: 'web', waUserId: `web:${m.userId}`, waPhone: null });
+    const clientId = randomUUID();
+    const calls = w.chat.mimoCalls;
+    const { error } = await w.db.from('whatsapp_events').insert({
+      wamid: `web:${m.userId}:${clientId}`, link_id: link!.id, organization_id: w.orgId, kind: 'image',
+      media_id: `${w.orgId}/${m.userId}/${clientId}.png`, media_mime: 'image/png',
+      transcript: { acquired: { caption: null, filename: 'sparita.png' } }, created_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+    });
+    expect(error).toBeNull();
+    const proposals = await proposalsOf(m.userId, 'open');
+    expect((await sweepWeb({ mimo: w.chat.deps().mimo, ratePerMinute: 100_000 })).resumed).toBe(1);
+    const event = await eventOf(m.userId, clientId);
+    expect(event).toMatchObject({ status: 'done', transcript_status: 'errore_tecnico' });
+    expect(event.reply?.map((r) => r.body).join(' ')).toMatch(/Non sono riuscito a scaricare la foto/u);
+    expect(w.chat.mimoCalls).toBe(calls);
+    expect(await proposalsOf(m.userId, 'open')).toBe(proposals);
+    const told = (await mine.open()).messages.filter((x) => x.key.startsWith(`${event.id}:a`));
+    expect(told.at(-1)?.retry).toBe(clientId);
+    expect(text(told)).not.toMatch(/WhatsApp/u);
+  });
+  it('il filo delle domande: sull\'evento resta l\'azione con i suoi parametri (più il testo, che sul sito È la conversazione); dopo dieci minuti scade (21·2)', async () => {
+    const m = await addMember(w, 'baker', { link: false });
+    const mine = new Panel(m, w.chat);
+    const clientId = randomUUID();
+    await mine.say('che cosa mi manca per la crostata?', null, clientId);
+    const { transcript } = await eventOf(m.userId, clientId);
+    // Stesso filo di WhatsApp e Telegram: azione, parametri, persona. In più solo ciò che la persona ha scritto.
+    expect(transcript?.topic).toEqual({ actionId: 'production.coverage', payload: { items: [{ recipeId: w.recipes.crostata, batches: 1 }] }, userId: m.userId });
+    expect(Object.keys(transcript ?? {}).sort()).toEqual(['acquired', 'topic']);
+    const link = await repo.findActiveLink({ channel: 'web', waUserId: `web:${m.userId}`, waPhone: null });
+    const age = async (minutes: number) => {
+      const { data } = await w.db.from('whatsapp_events').select('id, created_at').eq('link_id', link!.id);
+      for (const row of (data ?? []) as { id: string; created_at: string }[]) {
+        await w.db.from('whatsapp_events').update({ created_at: new Date(new Date(row.created_at).getTime() - minutes * 60_000).toISOString() }).eq('id', row.id);
+      }
+    };
+    await age(9);
+    expect(text(await mine.say('e per 3 infornate?'))).toMatch(/Crostata, 3 dosi/u);
+    await age(11);
+    const late = text(await mine.say('E per la crostata?'));
+    expect(late).toMatch(/non ho una domanda recente a cui collegarla/u);
+    expect(late).not.toMatch(/Crostata, 1 dose/u);
+  });
+
+  it('con Claude: lo stesso invio rimandato (anche insieme, anche dopo un\'interruzione) costa una sola chiamata e riusa la riformulazione salvata (32)', async () => {
+    const m = await addMember(w, 'baker', { link: false });
+    const mine = new Panel(m, w.chat);
+    const calls: Anthropic.MessageCreateParamsNonStreaming[] = [];
+    mine.claude = {
+      ...claudeDepsFromEnv({} as NodeJS.ProcessEnv), phraseProvider: 'claude', phraseModel: 'claude-sonnet-5-5',
+      create: async (request) => {
+        calls.push(request);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return {
+          id: 'msg_sintetico', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', stop_reason: 'end_turn', stop_sequence: null,
+          content: [{ type: 'text', text: JSON.stringify({ tipo: 'domanda', frase: 'cosa è sotto scorta?' }), citations: null }], usage: { input_tokens: 1000, output_tokens: 50 },
+        } as unknown as Anthropic.Message;
+      },
+    };
+    const said = 'fammi il punto sulle scorte';
+    const clientId = randomUUID();
+    // Due invii identici insieme (risposta persa e ritentativo), poi un terzo.
+    await Promise.all([mine.raw(said, null, clientId), mine.raw(said, null, clientId)]);
+    await mine.raw(said, null, clientId);
+    expect(calls).toHaveLength(1);
+    const thread = await mine.open();
+    expect(thread.messages.filter((x) => x.clientId === clientId)).toHaveLength(1);
+    expect(thread.messages.filter((x) => x.from === 'agent' && x.body.includes('Ho capito: «cosa è sotto scorta?»'))).toHaveLength(1);
+    const event = await eventOf(m.userId, clientId);
+    expect(event.transcript?.rephrase).toMatchObject({ outcome: 'riformulata', model: 'claude-sonnet-5-5', inputTokens: 1000, outputTokens: 50 });
+    expect((event.transcript?.rephrase as { of: string }).of).toMatch(/^[0-9a-f]{64}$/u);
+    // Sul sito il testo scritto resta sull'evento (è la conversazione): solo lì, non nella riformulazione né nel filo.
+    expect(Object.keys(event.transcript ?? {}).sort()).toEqual(['acquired', 'rephrase', 'topic']);
+    expect(JSON.stringify({ rephrase: event.transcript?.rephrase, topic: event.transcript?.topic })).not.toContain(said);
+    // Interruzione: evento fermo e ripreso dal recupero → la riformulazione salvata si riusa, nessuna seconda chiamata.
+    const old = new Date(Date.now() - 10 * 60_000).toISOString();
+    await w.db.from('whatsapp_events').update({ status: 'received', created_at: old, processed_at: old, reply: null, reply_sent: false }).eq('id', event.id);
+    expect((await sweepWeb({ mimo: w.chat.deps().mimo, claude: mine.claude, ratePerMinute: 100_000 })).resumed).toBe(1);
+    const again = await eventOf(m.userId, clientId);
+    expect(again.status).toBe('done');
+    expect(again.reply?.map((r) => r.body).join(' ')).toContain('Ho capito: «cosa è sotto scorta?»');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('il titolare non «scollega» la chat del sito di un collega: chiusa per id, le proposte sono revocate, nulla si scrive e la conversazione riparte vuota (18·16–17, 11, 24)', async () => {
+    const m = await addMember(w, 'baker', { link: false });
+    const mine = new Panel(m, w.chat);
+    const stock = await stockOf(w, w.ingredients.burro);
+    const reply = await mine.say('buttati 1 kg di burro');
+    const id = button(reply, 'confirm');
+    // L'elenco delle persone non mostra la chat del sito come collegamento da chiudere.
+    const overview = await w.site(() => team.getTeamOverview());
+    expect(overview.members.find((x) => x.userId === m.userId)?.links).toEqual([]);
+    const link = await repo.findActiveLink({ channel: 'web', waUserId: `web:${m.userId}`, waPhone: null });
+    await w.site(() => team.revokeMemberLink({ linkId: link!.id }));
+    expect((await lastProposal(m.userId)).status).toBe('revoked');
+    // La persona è ancora nella pasticceria: riapre il pannello e trova una conversazione nuova; il vecchio pulsante non vale.
+    const fresh = new Panel(m, w.chat);
+    expect((await fresh.open()).messages).toEqual([]);
+    expect(text(await fresh.tap(id))).toMatch(/non è (?:più )?valido|non vale più/u);
+    expect(await stockOf(w, w.ingredients.burro)).toBe(stock);
+    expect(await webLinks(w, m.userId)).toBe(1);
   });
 });
 
