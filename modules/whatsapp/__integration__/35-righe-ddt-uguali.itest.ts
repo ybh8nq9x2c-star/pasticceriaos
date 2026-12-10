@@ -117,16 +117,19 @@ describe('DDT con due righe uguali per descrizione: ricevimento e correzione', (
   it('riepilogo a righe separate; «riga 3: 2 kg» cambia solo la terza; per nome chiede quale; alla conferma ogni riga è la sua', async () => {
     const stock = (await stockOf(w, w.ingredients.burro)) ?? 0;
     const asked = await w.chat.photo({ text: ddtColumns({ number: '7702', header: COLUMNS_HEADER, rows: ROWS, total: '78,31' }), issues: [] }, ARRIVED);
-    const summary = await w.chat.tap(buttonsOf(asked).buttons.find((b) => b.title === 'Uso quelli indicati')!.id);
-    expect(body(summary)).toMatch(/1\. BURRO PANETTO CONFEZIONE DA 1 \[5501\] → Burro \(scelto da te\) · 5 kg\n2\. ZUCCHERO[^\n]*· 10 kg\n3\. BURRO PANETTO CONFEZIONE DA 1 \[5501\] → Burro \(scelto da te\) · 3 kg/u);
-    await w.chat.tap(verbId(summary, 'fix'));
+    // La foto apre da sola la pratica; il collegamento si sceglie una volta per le tre righe (nessuno in silenzio).
+    expect(body(asked)).toMatch(/• r\.1 Burro panetto confezione da 1 → «Burro» \(kg\)\n• r\.2 Zucchero semolato - sacco kg10 → «Zucchero» \(kg\)\n• r\.3 Burro panetto confezione da 1 → «Burro» \(kg\)/u);
+    let summary = await w.chat.tap(buttonsOf(asked).buttons.find((b) => b.title === 'Sì, sono quelli')!.id);
+    for (let i = 0; i < 10 && buttonsOf(summary).buttons.some((b) => b.title === 'Salva'); i++) summary = await w.chat.tap(verbId(summary, 'confirm'));
+    expect(body(summary)).toMatch(/• r\.1 Burro · 5 kg\n• r\.2 Zucchero · 10 kg[^\n]*\n• r\.3 Burro · 3 kg\n/u);
     const fixed = await w.chat.say('riga 3: 2 kg');
     console.info(`\n── riga 3: 2 kg ──\n${body(fixed)}\n── fine ──`);
-    expect(body(fixed)).toMatch(/1\. BURRO PANETTO CONFEZIONE DA 1 \[5501\] → Burro \(scelto da te\) · 5 kg/u);
-    expect(body(fixed)).toMatch(/3\. BURRO PANETTO CONFEZIONE DA 1 \[5501\] → Burro \(scelto da te\) · 2 kg · quantità detta da te — arrivati 2 kg su 3 kg del documento/u);
+    expect(body(fixed)).toMatch(/• r\.1 Burro · 5 kg\n/u);
+    expect(body(fixed)).toMatch(/• r\.2 Zucchero · 10 kg[^\n]*\n/u);
+    expect(body(fixed)).toMatch(/• r\.3 Burro · 2 kg — arrivati 2 kg su 3 kg del DDT/u);
     // Con due righe del burro, la correzione per nome non sceglie da sola.
     const byName = await w.chat.say('del burro ne sono arrivati 4 kg');
-    expect(body(byName)).toMatch(/Più righe del DDT corrispondono[\s\S]*1\. BURRO PANETTO CONFEZIONE DA 1\n3\. BURRO PANETTO CONFEZIONE DA 1[\s\S]*Non ho cambiato nulla\./u);
+    expect(body(byName)).toMatch(/Più righe del DDT corrispondono[\s\S]*1\. Burro panetto confezione da 1\n3\. Burro panetto confezione da 1[\s\S]*Non ho cambiato nulla\./iu);
     await w.chat.tap(verbId(fixed, 'confirm'));
     const { data, error } = await w.db.from('purchase_receipts').select('id').eq('organization_id', w.orgId).eq('ddt_number', '7702').single();
     if (error) throw new Error(error.message);

@@ -330,7 +330,9 @@ describe('4C · riepilogo superato, riga incerta uguale all\'ordine, «merce arr
     const milk = (await linesOf(receiptId)).find((l) => l.product_id === w.ingredients.latte)!;
     await w.site(() => goodsReceipts.updateLine({ lineId: milk.id, qtyReceived: '5' }));
     const out = await photo(null, 'è arrivato tutto come da ddt', bytes);
-    expect(tgText(out)).toMatch(/quantità non ancora confermate \(Latte intero\)/u);
+    // La stessa foto riprende la pratica: la quantità scritta nell'app non la conferma la chat.
+    expect(tgText(out)).toMatch(/Questa foto è già la pratica del DDT [^:]+: la riprendo/u);
+    expect(tgText(out)).toMatch(/nessuna riga che posso caricare adesso[\s\S]*Completa le righe dall'app/u);
     expect(hasConfirm(out)).toBe(false);
     expect(await movementsOf(orderId)).toBe(0);
     // Dall'app si conferma ciò che è stato scritto lì: 3 kg di burro come sul DDT, 5 l di latte detti da chi riceve.

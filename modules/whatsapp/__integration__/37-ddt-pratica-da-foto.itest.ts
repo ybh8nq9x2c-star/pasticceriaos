@@ -185,9 +185,8 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
     show('stessa foto rimandata', o);
     o = await tg.tap(button(o, 'Merce arrivata'));
     const t = show('«Merce arrivata» sulla stessa foto', o);
-    expect(t).toMatch(/Il DDT 3304 di Dolce Forniture Sintetiche S\.r\.l\. del 05\/12\/2026 ha già una pratica|Questa foto è già la pratica del DDT 3304/u);
-    o = await tg.tap(button(o, 'Riprendi pratica'));
-    show('«Riprendi pratica»', o);
+    // La stessa foto riprende la pratica da sola: nessun tocco «Riprendi pratica», nessuna seconda pratica.
+    expect(t).toMatch(/Questa foto è già la pratica del DDT 3304: la riprendo da dov'era rimasta/u);
     expect(await counts(w)).toEqual(before);
     expect(w.chat.mimoCalls).toBe(reads);
     expect(COUNTS.after).toEqual(before);
