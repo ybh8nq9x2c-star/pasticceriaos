@@ -7,7 +7,7 @@
 //   R4  il form resta un GET nativo (ripiego senza router)
 //   V1  vendita rapida, rete caduta dopo l'invio: carrello e chiave restano, il secondo tocco non duplica
 //   V2  Banco: i ritiri elencati sono quelli di OGGI ancora aperti, non quelli di domani né i consegnati
-//   F1  fornitore: 120 ordini → conteggi esatti, pagine senza doppioni, l'ultimo inserito in fondo,
+//   F1  fornitore: 1.050 ordini (oltre il tetto di righe dell'API) → conteggi esatti, pagine senza doppioni, l'ultimo inserito in fondo,
 //       un'altra azienda non li vede
 //
 // Solo stack locale, dati sintetici: le preparazioni scrivono nel database del collaudo (helpers/home-fixtures).
@@ -47,6 +47,11 @@ test.beforeAll(() => {
 
 test.afterAll(() => {
   if (!bakeryOrg) return;
+  // Il registro del banco non si cancella: la ricetta di prova esce dal Banco disattivandola e azzerando il saldo.
+  db(`insert into public.finished_goods_movements (organization_id, recipe_id, movement_type, quantity_delta, notes, performed_by)
+        select '${bakeryOrg}', '${recipe}', 'manual_adjustment', -current_quantity, 'fixture 999 chiusura', '${ownerId}'
+        from public.finished_goods_levels where organization_id = '${bakeryOrg}' and recipe_id = '${recipe}' and current_quantity <> 0;
+      update public.recipes set is_active = false where id = '${recipe}';`);
   db(`delete from public.ingredient_products where organization_id = '${bakeryOrg}' and name like 'Fluido % ${tag}%';
       delete from public.customer_orders where organization_id = '${bakeryOrg}' and notes = 'fixture 999 ${tag}';
       delete from public.marketplace_orders where supplier_org_id = '${supplierOrg}' and notes like 'fixture 999 ${tag}%';`);
@@ -126,6 +131,7 @@ test.describe('Banco', () => {
 
   test('V1 · rete caduta dopo l’invio: il carrello resta e il secondo tocco non duplica la vendita', async ({ page }) => {
     const sales = () => Number(db(`select count(distinct l.sale_id) from public.sale_lines l where l.organization_id = '${bakeryOrg}' and l.recipe_id = '${recipe}'`));
+    const unloads = () => Number(db(`select count(*) from public.finished_goods_movements where organization_id = '${bakeryOrg}' and recipe_id = '${recipe}' and movement_type = 'sale_deduction'`));
     const onHand = () => Number(db(`select current_quantity from public.finished_goods_levels where organization_id = '${bakeryOrg}' and recipe_id = '${recipe}'`));
     await page.goto('/banco');
     const sale = page.getByTestId('quick-sale');
@@ -146,6 +152,7 @@ test.describe('Banco', () => {
     await expect(sale.getByTestId('quick-sale-lost')).toBeVisible();
     expect(dropped).toBe(1);
     expect(sales()).toBe(1);
+    expect(unloads()).toBe(1);
     expect(onHand()).toBe(18);
     // Carrello ancora lì, nessun falso «niente è stato registrato».
     await expect(sale.getByTestId('quick-sale-submit')).toContainText('2 pz');
@@ -155,7 +162,9 @@ test.describe('Banco', () => {
     await sale.getByTestId('quick-sale-submit').click();
     await expect(sale.getByTestId('quick-sale-outcome')).toContainText('era già stata registrata, non è stata duplicata');
     await expect(sale.getByTestId('quick-sale-on-hand-value')).toHaveText('18');
+    // Un solo scontrino e un solo scarico, anche dopo il secondo invio.
     expect(sales()).toBe(1);
+    expect(unloads()).toBe(1);
     expect(onHand()).toBe(18);
   });
 
@@ -181,22 +190,29 @@ test.describe('Banco', () => {
 test.describe('ordini del fornitore', () => {
   test.use({ storageState: SUPPLIER_STATE });
 
-  test('F1 · 120 ordini: conteggi esatti, pagine senza doppioni, ultimo in fondo, isolamento', async ({ page, browser }) => {
+  test('F1 · oltre 1.000 ordini: conteggi esatti per stato, pagine senza doppioni, ultimo in fondo, isolamento', async ({ page, browser }) => {
     const before = Number(db(`select count(*) from public.marketplace_orders where supplier_org_id = '${supplierOrg}' and status <> 'draft'`));
     const waitingBefore = Number(db(`select count(*) from public.marketplace_orders where supplier_org_id = '${supplierOrg}' and status = 'submitted'`));
     db(`with o as (insert into public.marketplace_orders (customer_org_id, supplier_org_id, connection_id, status, notes, submitted_at, created_at)
           select '${bakeryOrg}', '${supplierOrg}', (select id from public.supplier_customer_connections where supplier_org_id = '${supplierOrg}' and customer_org_id = '${bakeryOrg}' limit 1),
-                 (case when g % 3 = 0 then 'submitted' else 'accepted' end)::public.marketplace_order_status,
+                 (array['submitted','accepted','in_preparation','shipped','delivered','cancelled'])[1 + g % 6]::public.marketplace_order_status,
                  'fixture 999 ${tag}', now() - interval '400 days' - make_interval(mins => g / 10), now() - interval '400 days' - make_interval(mins => g / 10)
-          from generate_series(1, 120) g returning id)
+          from generate_series(1, 1050) g returning id)
         insert into public.marketplace_order_lines (order_id, name_snapshot, unit, quantity, unit_price_snapshot, sort_order) select id, 'Voce 999', 'kg', 2, 1.5, 0 from o`);
-    const total = before + 120;
-    const waiting = waitingBefore + 40;
+    const total = before + 1050;
+    expect(total).toBeGreaterThan(1000);
+    const byStatus = new Map(db(`select status, count(*) from public.marketplace_orders where supplier_org_id = '${supplierOrg}' and status <> 'draft' group by status`)
+      .split('\n').filter(Boolean).map((r) => { const [k, n] = r.split('|'); return [k, Number(n)] as const; }));
+    const sum = (...keys: string[]) => keys.reduce((n, k) => n + (byStatus.get(k) ?? 0), 0);
+    const waiting = sum('submitted');
+    expect(waiting).toBe(waitingBefore + 175);
 
     await page.goto('/supplier/orders');
     await expect(page.locator('main')).toContainText(`${total} ordini ricevuti`);
-    await expect(page.getByRole('link', { name: `Tutti (${total})` })).toBeVisible();
-    await expect(page.getByRole('link', { name: `In attesa (${waiting})` })).toBeVisible();
+    // Ogni filtro porta il conteggio del database, non quello delle righe arrivate.
+    for (const [label, n] of [['Tutti', total], ['In attesa', waiting], ['In lavorazione', sum('accepted', 'in_preparation', 'shipped')], ['Evasi', sum('delivered')], ['Annullati', sum('cancelled')]] as const) {
+      await expect(page.getByRole('link', { name: `${label} (${n})`, exact: true })).toBeVisible();
+    }
 
     // Tutte le pagine: nessun doppione, totale esatto. Dieci ordini hanno lo stesso istante: decide l'id.
     const seen = new Set<string>();

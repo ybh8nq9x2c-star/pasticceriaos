@@ -418,6 +418,8 @@ test('T-banco · Oggi → Banco → pezzo → vendita registrata', async ({ brow
     await settleOn(c, 'oggi');
     const link = await menuLink(c.page, 'banco');
     await step(c, 'T-banco', 'oggi→banco (tessera toccabile)', i, () => link.click(), { path: '/banco', all: ['[data-testid="quick-sale-tile"]'] });
+    // Sempre lo stesso prodotto della fixture: altri collaudi possono lasciare prodotti con pochi pezzi.
+    await c.page.getByLabel('Prodotto').selectOption({ label: process.env.PERF_BANCO_PRODUCT || 'PERF Banco Bigné' });
     const before = await numOf(c.page, '[data-testid="quick-sale-on-hand-value"]');
     await step(c, 'T-banco', 'tocco tessera (+1 pezzo)', i, () => c.page.locator('[data-testid="quick-sale-tile"]').first().click(), { path: '/banco', all: ['[data-testid="quick-sale-submit"]'] });
     await step(c, 'T-banco', 'registra vendita (esito e saldo)', i, () => c.page.locator('[data-testid="quick-sale-submit"]').click(),
@@ -452,7 +454,7 @@ test('T-ricevimento · apri, salva riga, conferma', async ({ browser }) => {
   const container = process.env.PERF_DB_CONTAINER ?? '';
   test.skip(!container.startsWith('supabase_db_bakeryos-nav'), 'solo sullo stack locale nav');
   const sql = (q: string) => execFileSync('docker', ['exec', container, 'psql', '-U', 'postgres', '-At', '-c', q], { encoding: 'utf8' }).trim();
-  const lines = Number(process.env.PERF_DDT_LINES ?? 14);
+  const lines = Number(process.env.PERF_DDT_LINES || 14);
   const org = sql(`select m.organization_id from org_members m join auth.users u on u.id = m.user_id where lower(u.email) = lower('${EMAIL}') limit 1`);
   const draft = () => sql(`with rec as (insert into purchase_receipts (organization_id, mode, status, supplier_id, created_by)
       select '${org}', 'bakery', 'draft', (select id from suppliers where organization_id = '${org}' and name like 'PERF M %' order by name limit 1), (select user_id from org_members where organization_id = '${org}' and role = 'owner' limit 1) returning id),
@@ -490,7 +492,7 @@ test('T-fornitore · ordini, filtro In attesa, dettaglio', async ({ browser }) =
   await c.page.getByLabel('Email').fill(email);
   await c.page.getByLabel('Password').fill(password);
   await c.page.getByRole('button', { name: 'Accedi' }).click();
-  await c.page.waitForURL((u) => u.pathname.startsWith('/supplier'), { timeout: 60_000 });
+  await c.page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
   const list: Target = { path: '/supplier/orders', all: ['a[href="/supplier/orders?stato=in_attesa"]', 'main a[href^="/supplier/orders/"]'] };
   for (let i = 0; i < RUNS; i++) {
     await c.page.goto('/supplier');
