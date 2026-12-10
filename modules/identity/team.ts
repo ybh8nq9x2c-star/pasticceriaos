@@ -91,7 +91,8 @@ export async function getTeamOverview(): Promise<TeamOverview> {
   return {
     members: (json.members ?? []).map((m) => ({
       userId: m.user_id, email: m.email, role: m.role, joinedAt: m.joined_at, isSelf: m.is_self,
-      links: (m.links ?? []).map((l) => ({ id: l.id, channel: l.channel, displayHint: l.display_hint, verifiedAt: l.verified_at, lastSeenAt: l.last_seen_at })),
+      // La chat dell'agente nel sito (canale `web`, 100) non è un collegamento da gestire: è la sessione stessa.
+      links: (m.links ?? []).filter((l) => (l.channel as string) !== 'web').map((l) => ({ id: l.id, channel: l.channel, displayHint: l.display_hint, verifiedAt: l.verified_at, lastSeenAt: l.last_seen_at })),
     })),
     invites: (json.invites ?? []).map((i) => ({ id: i.id, email: i.email, role: i.role, status: i.status, createdAt: i.created_at, expiresAt: i.expires_at })),
   };

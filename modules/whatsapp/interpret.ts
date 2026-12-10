@@ -76,6 +76,12 @@ export interface InterpretContext {
 }
 
 /** Il giorno di una richiesta sul piano o sui ritiri: quello detto, altrimenti quello della pagina, altrimenti oggi. */
+/** «oggi», «domani» o il giorno della pagina: come si chiama il giorno in cui finirebbe un piano senza data. */
+const pageDayWord = (ctx: InterpretContext): string => {
+  const day = ctx.defaultDay;
+  if (!day || day === ctx.today) return 'oggi';
+  return day === addDays(ctx.today, 1) ? 'domani' : `${day.slice(8, 10)}/${day.slice(5, 7)}`;
+};
 const planDay = (future: { iso: string } | null | undefined, ctx: InterpretContext): string => future?.iso ?? ctx.defaultDay ?? ctx.today;
 
 interface Clause {
@@ -656,7 +662,7 @@ function deadlineOf(clause: Clause): { time: string; tokens: Set<number> } | nul
   return null;
 }
 
-function ovenAsk(clause: Clause, future: DateMention | null): Outcome | null {
+function ovenAsk(clause: Clause, future: DateMention | null, defaultDay: string | null = null): Outcome | null {
   const t = clause.text;
   if (!ON_TIME.test(t) || !OVEN_VERB.test(t) || NOT_OVEN.test(t)) return null;
   const deadline = deadlineOf(clause);
@@ -672,7 +678,7 @@ function ovenAsk(clause: Clause, future: DateMention | null): Outcome | null {
   const integer = said && Number.isInteger(said.amount) && said.amount > 0 ? said : null;
   return read('production.oven_check', {
     recipeId: ids[0] ?? null,
-    date: future?.iso ?? null,
+    date: future?.iso ?? defaultDay,
     time: deadline.time,
     pieces: integer && integer.unit?.kind !== 'batch' ? integer.amount : null,
     batches: integer && integer.unit?.kind === 'batch' ? integer.amount : null,
@@ -862,7 +868,8 @@ function consult(clause: Clause, ctx: InterpretContext, future: DateMention | nu
   const doubts = clause.recipeDoubts.length;
   const ingredients = clause.ingredients.length + clause.ingredientDoubts.length;
   const lead = FOLLOW_LEAD.test(t);
-  const date = future?.iso ?? ctx.today;
+  // Solo piano e fabbisogno usano questo giorno (righe più sotto): vale quello della pagina, se c'è.
+  const date = planDay(future, ctx);
   const named = [...new Set(clause.ingredients.map((m) => m.ref.id))].slice(0, 5);
 
   // «quanta farina ho usato questa settimana?», «cosa ho buttato?», «ultimi movimenti del burro»
@@ -1079,7 +1086,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   if (clause.question && FOLLOW_LEAD.test(t) && elliptical(clause) && !(clause.recipes.length === 0 && clause.ingredients.length > 0)) return noReference(clause);
 
   // ── «Riesco a consegnare le brioche per le 7:30?»: forno e tempi a ritroso dal ritiro (sola lettura) ──
-  const oven = ovenAsk(clause, future);
+  const oven = ovenAsk(clause, future, ctx.defaultDay ?? null);
   if (oven) return oven;
 
   // ── «Ho coperto tutti i ritiri di domani mattina?»: i ritiri contro il piano, per fascia (sola lettura) ──
@@ -1335,7 +1342,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
 
   // «cosa ha ordinato la signora Maria?»: un cliente non è un fornitore, sono le prenotazioni.
   if (/\bordin\w*\b/u.test(t) && /\b(?:signor\w*|sig|client[ei])\b/u.test(t) && clause.ingredients.length === 0 && !supplier) {
-    return read('bookings.query', { date: future?.iso ?? ctx.today });
+    return read('bookings.query', { date: planDay(future, ctx) });
   }
 
   // «registra 2 kg di farina senza ordine», «burro senza ordine»: merce arrivata fuori da un ordine anche senza il
@@ -1393,9 +1400,9 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     // Nessun verbo e nessuna data: restano plausibili due letture, e solo quelle.
     return {
       type: 'choice', notes,
-      question: `${clause.said}: le metto nel piano di oggi o sono già sfornate?`,
+      question: `${clause.said}: le metto nel piano di ${pageDayWord(ctx)} o sono già sfornate?`,
       options: [
-        { label: 'Piano di oggi', frame: { kind: 'plan', date: ctx.today, items: recipeItems } },
+        { label: `Piano di ${pageDayWord(ctx)}`, frame: { kind: 'plan', date: planDay(null, ctx), items: recipeItems } },
         { label: 'Già sfornate', frame: { kind: 'produced', items: recipeItems } },
       ],
     };
@@ -1412,7 +1419,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     const q = clause.quantities[0];
     const picked = doubt(clause.recipeDoubts, 'recipe', (ref) => {
       const item = recipeItem({ mention: { ref, start: 0, end: 0, full: true, fuzzy: false, qualifier: null }, quantity: q });
-      return producedVerb ? { kind: 'produced', items: [item] } : { kind: 'plan', date: future?.iso ?? ctx.today, items: [item] };
+      return producedVerb ? { kind: 'produced', items: [item] } : { kind: 'plan', date: planDay(future, ctx), items: [item] };
     });
     if (picked) return picked;
   }

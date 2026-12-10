@@ -225,6 +225,13 @@ export async function insertEvent(row: {
   return { event: existing.data as EventRow, duplicate: true };
 }
 
+/** L'evento con questo identificativo di consegna, se c'è già (un invio ripetuto dal sito). */
+export async function getEventByWamid(wamid: string): Promise<EventRow | null> {
+  const { data, error } = await db().from('whatsapp_events').select('*').eq('wamid', wamid).maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return (data as EventRow | null) ?? null;
+}
+
 export async function getEvent(id: string): Promise<EventRow | null> {
   const { data, error } = await db().from('whatsapp_events').select('*').eq('id', id).maybeSingle();
   if (error) throw mapSupabaseError(error);

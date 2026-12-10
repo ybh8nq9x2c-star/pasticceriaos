@@ -505,8 +505,8 @@ async function dispatch(turn: Turn, message: Inbound): Promise<void> {
     case 'text': {
       const body = (message.text ?? '').trim();
       if (/^\s*collega\s+\d{4}\s?\d{4}\s*$/iu.test(body)) {
-        const tg = (turn.deps.channel ?? 'whatsapp') === 'telegram';
-        turn.out.push(text(`${tg ? 'Questa chat è già collegata' : 'Questo numero è già collegato'} alla tua pasticceria.`));
+        const chat = (turn.deps.channel ?? 'whatsapp') !== 'whatsapp';
+        turn.out.push(text(`${chat ? 'Questa chat è già collegata' : 'Questo numero è già collegato'} alla tua pasticceria.`));
         return;
       }
       // Rielaborazione dello stesso evento: la riformulazione già pagata per questo testo resta sull'evento.
@@ -1300,7 +1300,7 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
   const pending = proposal.pending as StoredPending | null;
   const stored = proposal.payload as unknown as StoredPayload;
   if (!pending) return false;
-  const ictx = { today: turn.today, catalog: turn.catalog };
+  const ictx = { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay };
 
   if (pending.field === 'sheet') {
     const source = proposal.source_event_id ? await repo.getEvent(proposal.source_event_id) : null;
@@ -1570,7 +1570,7 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
   const body = transcript.text;
   const said = (caption ?? '').trim();
   const eventId = sourceEventId;
-  const ictx = { today: turn.today, catalog: turn.catalog };
+  const ictx = { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay };
 
   // Una didascalia che chiede qualcosa di vietato ferma tutto: niente lettura «a metà».
   const captionOutcomes = said ? interpret(said, ictx) : [];

@@ -31,17 +31,19 @@ interface Unsent {
   error?: string;
 }
 
-const OUTBOX_KEY = 'bos-agent-outbox-v1';
+const OUTBOX_KEY = 'bos-agent-outbox-v2';
 const POLL_MS = 2500;
 const POLL_MAX = 80;
-const ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf,audio/ogg,.ogg,.oga,.opus';
-const OGG_OPUS = 'audio/ogg;codecs=opus';
+const ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf,audio/ogg,audio/webm,.ogg,.oga,.opus,.webm';
+/** Formati che il server sa leggere come vocale: Ogg/Opus com'è, WebM/Opus rimesso in Ogg (webm-opus.ts). */
+const VOICE_FORMATS = [{ mime: 'audio/ogg;codecs=opus', name: 'vocale.ogg', type: 'audio/ogg' }, { mime: 'audio/webm;codecs=opus', name: 'vocale.webm', type: 'audio/webm' }] as const;
+const voiceFormat = () => (typeof MediaRecorder === 'undefined' ? undefined : VOICE_FORMATS.find((f) => MediaRecorder.isTypeSupported(f.mime)));
 
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '00000000-0000-4000-8000-000000000000'.replace(/0/gu, () => Math.floor(Math.random() * 16).toString(16)));
 
-function loadOutbox(): Unsent[] {
+function loadOutbox(viewer: string): Unsent[] {
   try {
-    const raw = JSON.parse(window.localStorage.getItem(OUTBOX_KEY) ?? '[]') as unknown;
+    const raw = JSON.parse(window.localStorage.getItem(`${OUTBOX_KEY}:${viewer}`) ?? '[]') as unknown;
     if (!Array.isArray(raw)) return [];
     return raw.flatMap((r): Unsent[] => {
       const item = r as Partial<Unsent>;
@@ -50,9 +52,9 @@ function loadOutbox(): Unsent[] {
     });
   } catch { return []; }
 }
-function saveOutbox(items: Unsent[]) {
+function saveOutbox(viewer: string, items: Unsent[]) {
   try {
-    window.localStorage.setItem(OUTBOX_KEY, JSON.stringify(items.filter((i) => i.kind === 'text').map((i) => ({ clientId: i.clientId, kind: i.kind, text: i.text }))));
+    window.localStorage.setItem(`${OUTBOX_KEY}:${viewer}`, JSON.stringify(items.filter((i) => i.kind === 'text').map((i) => ({ clientId: i.clientId, kind: i.kind, text: i.text }))));
   } catch { /* spazio pieno o navigazione privata: resta in memoria */ }
 }
 
@@ -157,8 +159,7 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
 
   useEffect(() => {
     alive.current = true;
-    setOutbox(loadOutbox());
-    setCanRecord(typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(OGG_OPUS) && Boolean(navigator.mediaDevices?.getUserMedia));
+    setCanRecord(Boolean(voiceFormat()) && Boolean(navigator.mediaDevices?.getUserMedia));
     void reload();
     return () => { alive.current = false; recorder.current?.stop(); };
   }, [reload]);
@@ -175,7 +176,17 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
   // Un invio già arrivato al server (la sua chiave è nella conversazione) non resta fra i «non inviati».
   const arrived = useMemo(() => new Set((thread?.messages ?? []).flatMap((m) => (m.clientId ? [m.clientId] : []))), [thread]);
   const waiting = useMemo(() => outbox.filter((i) => !arrived.has(i.clientId)), [outbox, arrived]);
-  useEffect(() => { saveOutbox(waiting); }, [waiting]);
+  // I testi non inviati restano nel dispositivo, separati per persona (chiave data dal server): si ricaricano
+  // quando la conversazione dice di chi è, e solo allora si riscrivono.
+  const viewer = thread?.viewer ?? null;
+  const restored = useRef<string | null>(null);
+  useEffect(() => {
+    if (!viewer || restored.current === viewer) return;
+    restored.current = viewer;
+    const kept = loadOutbox(viewer);
+    if (kept.length > 0) setOutbox((all) => [...kept.filter((k) => !all.some((i) => i.clientId === k.clientId)), ...all]);
+  }, [viewer]);
+  useEffect(() => { if (viewer && restored.current === viewer) saveOutbox(viewer, waiting); }, [viewer, waiting]);
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [thread?.messages.length, waiting.length]);
 
@@ -238,15 +249,17 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
   const toggleRecording = async () => {
     if (recording) { recorder.current?.stop(); return; }
     try {
+      const format = voiceFormat();
+      if (!format) return;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const rec = new MediaRecorder(stream, { mimeType: OGG_OPUS });
+      const rec = new MediaRecorder(stream, { mimeType: format.mime });
       const chunks: BlobPart[] = [];
       rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
       rec.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
         setRecording(false);
         recorder.current = null;
-        if (alive.current && chunks.length > 0) sendFile(new File(chunks, 'vocale.ogg', { type: 'audio/ogg' }));
+        if (alive.current && chunks.length > 0) sendFile(new File(chunks, format.name, { type: format.type }));
       };
       recorder.current = rec;
       rec.start();

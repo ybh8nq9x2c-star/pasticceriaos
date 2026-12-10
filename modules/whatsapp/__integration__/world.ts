@@ -21,6 +21,8 @@ import type { ClaudeDeps } from '../claude';
 import { startLink } from '../link';
 import type { Inbound, OutMessage } from '../meta';
 import { runAsMember, runAsOwner } from '../session';
+import { drainWebBackground, sendWebMessage, uploadWebMedia } from '../web';
+import { FAILED_NOTICE } from '../web-thread';
 
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
 const ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
@@ -200,6 +202,64 @@ export const titleId = (messages: OutMessage[], title: string) => {
   return b.id;
 };
 
+/**
+ * `CHANNEL_UNDER_TEST=web`: le chat del mondo parlano con il motore attraverso l'adattatore del SITO (`web.ts`)
+ * invece che da WhatsApp. Stessi collaudi, stesse attese: è la prova di parità riga per riga del registro.
+ * Le prove che riguardano solo un canale (collegamento con il codice, riconsegne di Meta, risposte perse) non
+ * hanno senso qui e si eseguono solo sul loro canale.
+ */
+export const WEB_UNDER_TEST = process.env.CHANNEL_UNDER_TEST === 'web';
+
+/** Un vocale Ogg/Opus sintetico e valido (12 secondi dichiarati), con dentro i byte dati: passa la validazione del sito. */
+export function oggVoice(payload: Buffer): Buffer {
+  const page = (flags: number, granule: bigint, sequence: number, body: Buffer) => {
+    const head = Buffer.alloc(27 + 1);
+    head.write('OggS', 0, 'ascii'); head[5] = flags;
+    head.writeBigInt64LE(granule, 6); head.writeUInt32LE(7, 14); head.writeUInt32LE(sequence, 18);
+    head[26] = 1; head[27] = body.length;
+    return Buffer.concat([head, body]);
+  };
+  const opusHead = Buffer.alloc(19); opusHead.write('OpusHead', 0, 'ascii'); opusHead[8] = 1; opusHead[9] = 1; opusHead.writeUInt16LE(312, 10);
+  return Buffer.concat([page(2, BigInt(0), 0, opusHead), page(0, BigInt(0), 1, Buffer.from('OpusTags')), page(4, BigInt(312 + 48_000 * 12), 2, payload.subarray(0, 200))]);
+}
+
+/** La stessa chat finta, ma dal pannello del sito: ogni messaggio passa da `sendWebMessage` / `uploadWebMedia`. */
+export class WebChat extends Chat {
+  private readonly sent = new Map<string, string>();
+  constructor(private readonly userId: string, private readonly site: <T>(fn: () => Promise<T>) => Promise<T>) {
+    super({ phone: null, userId: `web:${userId}` }, 'web');
+  }
+
+  override async deliver(message: Inbound): Promise<OutMessage[]> {
+    const again = this.sent.has(message.wamid);
+    const clientId = this.sent.get(message.wamid) ?? randomUUID();
+    this.sent.set(message.wamid, clientId);
+    const engine = this.deps();
+    const deps = { mimo: engine.mimo, claude: this.claude, ratePerMinute: this.ratePerMinute, interruptedAfterMs: this.interruptedAfterMs };
+    await this.site(async () => {
+      if (message.kind === 'text') return sendWebMessage({ kind: 'text', clientId, text: message.text ?? '' }, deps);
+      if (message.kind === 'button') return sendWebMessage({ kind: 'button', clientId, buttonId: message.buttonId ?? '' }, deps);
+      const stored = this.media.get(message.media!.id)!;
+      const bytes = message.kind === 'audio' ? oggVoice(stored.bytes) : stored.bytes;
+      const form = new FormData();
+      form.set('file', new File([new Uint8Array(bytes)], message.media!.filename ?? (message.kind === 'audio' ? 'vocale.ogg' : message.kind === 'document' ? 'documento.pdf' : 'foto.png'), { type: stored.mime }));
+      form.set('clientId', clientId);
+      if (message.media!.caption) form.set('caption', message.media!.caption);
+      return uploadWebMedia(form, deps);
+    });
+    await drainWebBackground();
+    // Un invio ripetuto non genera una seconda risposta: la conversazione ha già quella del primo.
+    if (again) return [];
+    const { data, error } = await admin().from('whatsapp_events').select('reply, status').eq('wamid', `web:${this.userId}:${clientId}`).maybeSingle();
+    if (error) throw new Error(error.message);
+    const row = data as { reply: OutMessage[] | null; status: string } | null;
+    // Un'elaborazione fallita non lascia una risposta sull'evento: il pannello la dichiara con questa frase.
+    const reply = (row?.reply ?? (row?.status === 'failed' ? [{ type: 'text', body: FAILED_NOTICE }] : [])) as OutMessage[];
+    this.outbox.push(...reply);
+    return reply;
+  }
+}
+
 export interface World {
   tag: string;
   orgId: string;
@@ -291,9 +351,9 @@ export async function createWorld(tag: string, options: WorldOptions = {}): Prom
     if (error) throw new Error(`resa ricetta: ${error.message}`);
   }
 
-  const chat = new Chat({ phone: `39333${Math.floor(1000000 + Math.random() * 8999999)}`, userId: `IT.${randomBytes(8).toString('hex')}` });
+  const chat = WEB_UNDER_TEST ? new WebChat(ownerId, site) : new Chat({ phone: `39333${Math.floor(1000000 + Math.random() * 8999999)}`, userId: `IT.${randomBytes(8).toString('hex')}` });
   const result: World = { tag, orgId, ownerId, email, chat, db, site, channel, ...world };
-  if (options.link !== false) await linkChat(result, chat);
+  if (options.link !== false && !WEB_UNDER_TEST) await linkChat(result, chat);
   return result;
 }
 
@@ -392,8 +452,8 @@ export async function addMember(world: World, role: 'baker' | 'viewer', options:
   const session = await ownerSession(email, password);
   const site = <T,>(fn: () => Promise<T>) => runWithChannelClient({ client: session, channel: 'whatsapp' }, fn);
   const channel = <T,>(fn: () => Promise<T>) => runAsMember({ userId, email }, fn);
-  const chat = new Chat({ phone: `39334${Math.floor(1000000 + Math.random() * 8999999)}`, userId: `IT.${randomBytes(8).toString('hex')}` });
-  if (options.link !== false) await linkChat({ site }, chat);
+  const chat = WEB_UNDER_TEST ? new WebChat(userId, site) : new Chat({ phone: `39334${Math.floor(1000000 + Math.random() * 8999999)}`, userId: `IT.${randomBytes(8).toString('hex')}` });
+  if (options.link !== false && !WEB_UNDER_TEST) await linkChat({ site }, chat);
   return { userId, email, role, chat, site, channel };
 }
 

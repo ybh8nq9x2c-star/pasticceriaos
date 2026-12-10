@@ -12,16 +12,20 @@
 //   • identità dalla sessione: titolare, collaboratore, chi consulta, altra pasticceria, accesso revocato;
 //   • la conversazione di una persona non è quella dei colleghi, e nulla esce verso Telegram.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import type Anthropic from '@anthropic-ai/sdk';
 import * as pdfText from '@/modules/goods-receipts/pdf-text';
 import * as production from '@/modules/production/service';
+import { opusSeconds } from '../audio';
+import { claudeDepsFromEnv, type ClaudeDeps } from '../claude';
 import * as repo from '../repository';
 import { confirmFromSite, listMyProposals } from '../site';
 import { drainWebBackground, openWebThread, sendWebMessage, sweepWeb, uploadWebMedia, type WebDeps } from '../web';
 import { forSite } from '../web-thread';
 import type { WebAgentContext, WebMessage, WebResult, WebThread } from '../web-types';
 import { TelegramTestChat, tgText, tgVerb } from './telegram-chat';
-import { addMember, count, createWorld, linkTelegramChat, pdf, png, stockOf, type Chat, type Member, type MimoScript, type World } from './world';
+import { WEBM_OPUS_TONE_BASE64 } from '../__tests__/webm-opus.fixture';
+import { addMember, count, createWorld, linkTelegramChat, oggVoice, pdf, png, stockOf, type Chat, type Member, type MimoScript, type World } from './world';
 
 const rome = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(d);
 const day = (n: number) => rome(new Date(Date.now() + n * 24 * 3600 * 1000));
@@ -31,9 +35,10 @@ type Site = Pick<Member, 'site'>;
 
 /** Il pannello del sito di una persona: manda al server come fa <AgentChat> e legge la conversazione salvata. */
 class Panel {
-  thread: WebThread = { messages: [], pending: false, elsewhere: 0, role: '' };
+  thread: WebThread = { messages: [], pending: false, elsewhere: 0, role: '', viewer: '' };
   constructor(private readonly who: Site, private readonly engine: Chat) {}
-  private deps(): WebDeps { return { mimo: this.engine.deps().mimo, ratePerMinute: 100_000 }; }
+  claude: ClaudeDeps | undefined = undefined;
+  private deps(): WebDeps { return { mimo: this.engine.deps().mimo, ratePerMinute: 100_000, ...(this.claude ? { claude: this.claude } : {}) }; }
   private take(result: WebResult, from: number): WebMessage[] {
     if (!result.ok) throw new Error(`invio rifiutato: ${result.reason} ${result.message}`);
     this.thread = result.thread;
@@ -180,10 +185,43 @@ describe('aperta da «Domani»: il giorno della pagina è un contesto, non un re
     expect(plain(without)).not.toBe(plain(withPage));
   });
 
-  it('una richiesta successiva nella stessa conversazione, e una che con domani non c\'entra', async () => {
-    const more = text(await owner.say('e 3 crostate?', DOMANI));
-    expect(more.length).toBeGreaterThan(0);
+  it('simulazione libera e richieste successive: due ricette, la domanda di chiarimento, la risposta, poi «e se fossero 80?»', async () => {
+    const payloadOf = async (buttonId: string) => {
+      const { data } = await w.db.from('whatsapp_proposals').select('action_id, payload, status, link_id').eq('id', buttonId.split(':')[1]).single();
+      const row = data as { action_id: string; payload: { draft: { payload: { planDate: string; items: { recipeName: string; batchCount: number; requestedPieces: number | null }[] } } }; status: string; link_id: string };
+      return { action_id: row.action_id, link_id: row.link_id, payload: row.payload.draft.payload };
+    };
+    // La crostata non ha una resa in pezzi: l'agente la chiede, come in Telegram.
+    const asked = await owner.say('riesco a fare 60 brioche e 3 crostate?', DOMANI);
+    expect(text(asked)).toMatch(/crostat/iu);
+    expect(text(asked)).toMatch(/\?/u);
+    const answered = await owner.say('8', DOMANI);
+    const first = await payloadOf(button(answered, 'confirm'));
+    expect(first.action_id).toBe('production.plan_check');
+    expect(first.payload.planDate).toBe(DOMANI.day);
+    expect(first.payload.items.map((i) => i.recipeName).sort()).toEqual(['Brioche', 'Crostata']);
+    // Richiesta successiva sulla stessa simulazione: cambia solo ciò che si dice, il giorno resta domani.
+    await owner.tap(button(answered, 'fix'));
+    const revised = await owner.say('le brioche sono 80', DOMANI);
+    expect(text(revised)).toMatch(/80/u);
+    const second = await payloadOf(button(revised, 'confirm'));
+    expect(second.payload.planDate).toBe(DOMANI.day);
+    expect(second.payload.items.find((i) => i.recipeName === 'Brioche')?.requestedPieces).toBe(80);
+    // Simulare non salva: nessun piano per domani finché non si tocca «Salva piano».
+    expect(await plansOn(w, DOMANI.day)).toEqual([]);
+    // E una richiesta che con domani non c'entra resta possibile dalla stessa conversazione.
     expect(text(await owner.say('quanto burro mi resta?', DOMANI))).toMatch(/Burro/u);
+    const link = await repo.findActiveLink({ channel: 'web', waUserId: `web:${w.ownerId}`, waPhone: null });
+    expect(second.link_id).toBe(link!.id);
+    await repo.supersedeProposals([button(revised, 'confirm').split(':')[1]]);
+  });
+
+  it('«le brioche»: nel dubbio fra piano e sfornate, la scelta nomina domani', async () => {
+    const reply = await owner.say('40 brioche', DOMANI);
+    expect(text(reply)).toMatch(/piano di domani o sono già sfornate/u);
+    expect(reply.flatMap((m) => m.buttons ?? []).map((b) => b.title)).toContain('Piano di domani');
+    const same = tgText(await tg.say('40 brioche'));
+    expect(same).toMatch(/piano di oggi o sono già sfornate/u);
   });
 
   it('una data scritta prevale sul giorno della pagina', async () => {
@@ -249,11 +287,13 @@ describe('conferma, correzione, annullamento: una proposta, un effetto', () => {
     const clientId = randomUUID();
     const D = day(6);
     const phrase = `il ${D.slice(8, 10)}/${D.slice(5, 7)} facciamo 20 cornetti vuoti`;
+    const openPlans = () => count(w, 'whatsapp_proposals', (q) => q.eq('user_id', w.ownerId).eq('status', 'open').eq('action_id', 'production.plan_set').eq('kind', 'write'));
+    const before = await openPlans();
     await Promise.all([owner.raw(phrase, null, clientId), owner.raw(phrase, null, clientId)]);
     await owner.raw(phrase, null, clientId);
     const thread = await owner.open();
     expect(thread.messages.filter((m) => m.clientId === clientId)).toHaveLength(1);
-    expect(await count(w, 'whatsapp_proposals', (q) => q.eq('user_id', w.ownerId).eq('status', 'open').eq('action_id', 'production.plan_set'))).toBe(1);
+    expect(await openPlans()).toBe(before + 1);
     await owner.tap(button(thread.messages, 'cancel'));
   });
 
@@ -344,10 +384,40 @@ describe('foto e documenti: acquisiti subito, letti dopo, mai una scrittura senz
     expect(withButtons.length).toBeGreaterThan(0);
   });
 
+  it('vocale Ogg/Opus: ascoltato dopo la risposta, con la stessa trascrizione di Telegram; nessuna scrittura senza conferma', async () => {
+    const before = await stockOf(w, w.ingredients.mandorle);
+    const clientId = randomUUID();
+    const sent = await owner.upload(oggVoice(randomBytes(64)), 'vocale.ogg', 'audio/ogg', { text: 'ho contato 3 kg di mandorle' }, null, clientId);
+    expect(sent.ok && sent.thread.messages.find((m) => m.clientId === clientId)).toMatchObject({ kind: 'audio' });
+    await drainWebBackground();
+    const thread = await owner.open();
+    const after = thread.messages.slice(thread.messages.findIndex((m) => m.clientId === clientId) + 1);
+    expect(text(after)).toMatch(/Mandorle/u);
+    expect(await stockOf(w, w.ingredients.mandorle)).toBe(before);
+    await owner.tap(button(after, 'confirm'));
+    expect(await stockOf(w, w.ingredients.mandorle)).toBe(3);
+  });
+
+  it('vocale WebM/Opus (Chrome, Edge, Safari): al motore arriva in Ogg/Opus, come da Telegram', async () => {
+    const clientId = randomUUID();
+    const sent = await owner.upload(Buffer.from(WEBM_OPUS_TONE_BASE64, 'base64'), 'vocale.webm', 'audio/webm', { text: 'quanto zucchero mi resta' }, null, clientId);
+    expect(sent.ok).toBe(true);
+    await drainWebBackground();
+    const { data } = await w.db.from('whatsapp_events').select('kind, media_id, media_mime, status').eq('wamid', `web:${w.ownerId}:${clientId}`).single();
+    expect(data).toMatchObject({ kind: 'audio', media_mime: 'audio/ogg', status: 'done' });
+    const stored = await w.db.storage.from('agent-media').download((data as { media_id: string }).media_id);
+    const bytes = Buffer.from(await stored.data!.arrayBuffer());
+    expect(bytes.subarray(0, 4).toString('ascii')).toBe('OggS');
+    expect(opusSeconds(bytes)).toBeCloseTo(3.0135, 3);
+    const thread = await owner.open();
+    expect(text(thread.messages.slice(thread.messages.findIndex((m) => m.clientId === clientId) + 1))).toMatch(/Zucchero/u);
+  });
+
   it('un file che non è ciò che dichiara è rifiutato prima di essere acquisito', async () => {
     const events = await count(w, 'whatsapp_events', (q) => q.eq('organization_id', w.orgId));
     await expect(owner.upload(Buffer.from('<html>non un pdf</html>'), 'finto.pdf', 'application/pdf', null)).rejects.toThrow();
     await expect(owner.upload(Buffer.from('OggS-ma-non-opus'), 'finto.ogg', 'audio/ogg', null)).rejects.toThrow(/vocale/iu);
+    await expect(owner.upload(Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), randomBytes(200)]), 'finto.webm', 'audio/webm', null)).rejects.toThrow(/vocale/iu);
     expect(await count(w, 'whatsapp_events', (q) => q.eq('organization_id', w.orgId))).toBe(events);
   });
 
@@ -453,6 +523,38 @@ describe('ruoli, altra pasticceria, revoca', () => {
     await expect(mine.open()).rejects.toThrow();
     expect(await stockOf(w, w.ingredients.zucchero)).toBe(before);
     expect(await webLinks(w, baker.userId)).toBe(0);
+  });
+});
+
+describe('frasi libere con Claude: come in Telegram, e la conversazione resta leggibile', () => {
+  it('una parafrasi persa passa dalla riformulazione; nel pannello resta ciò che la persona ha scritto', async () => {
+    const calls: Anthropic.MessageCreateParamsNonStreaming[] = [];
+    const queue: object[] = [];
+    const claude: ClaudeDeps = {
+      ...claudeDepsFromEnv({} as NodeJS.ProcessEnv), phraseProvider: 'claude', phraseModel: 'claude-sonnet-5-5',
+      create: async (request) => {
+        calls.push(request);
+        return {
+          id: 'msg_sintetico', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', stop_reason: 'end_turn', stop_sequence: null,
+          content: [{ type: 'text', text: JSON.stringify(queue.shift()), citations: null }], usage: { input_tokens: 1000, output_tokens: 50 },
+        } as unknown as Anthropic.Message;
+      },
+    };
+    const said = 'fammi vedere entrate e uscite del burro';
+    owner.claude = claude;
+    tg.claude = claude;
+    queue.push({ tipo: 'domanda', frase: 'movimenti del burro' }, { tipo: 'domanda', frase: 'movimenti del burro' });
+    const onSite = await owner.say(said);
+    const onTelegram = await tg.say(said);
+    owner.claude = undefined;
+    tg.claude = undefined;
+    expect(text(onSite)).toContain('Ho capito: «movimenti del burro»');
+    expect(plain(text(onSite))).toBe(plain(tgText(onTelegram)));
+    expect(calls).toHaveLength(2);
+    // Al modello arriva solo il testo, senza il giorno della pagina né l'identità.
+    expect(calls[0].messages).toEqual([{ role: 'user', content: [{ type: 'text', text: said }] }]);
+    const thread = await owner.open();
+    expect(thread.messages.filter((m) => m.from === 'me').at(-1)?.body).toBe(said);
   });
 });
 

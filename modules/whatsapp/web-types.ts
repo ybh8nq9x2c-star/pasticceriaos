@@ -30,6 +30,8 @@ export interface WebThread {
   elsewhere: number;
   /** Ruolo di adesso: chi consulta non vede il campo degli allegati operativi diversamente, ma lo sa. */
   role: string;
+  /** Chiave opaca della persona, derivata dal server: separa ciò che il browser tiene in attesa. */
+  viewer: string;
 }
 
 export type WebSend =

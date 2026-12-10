@@ -20,7 +20,7 @@
 // (fornitori, impostazioni) valgono identici.
 // =============================================================================
 import 'server-only';
-import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { after } from 'next/server';
 import { z } from 'zod';
 import { AuthError, BusinessRuleError } from '@/lib/errors';
@@ -37,6 +37,7 @@ import { mimoDepsFromEnv } from './mimo';
 import * as repo from './repository';
 import { isChannelSessionConfigured } from './session';
 import { checkContextDay, threadMessages } from './web-thread';
+import { isWebm, webmOpusToOgg } from './webm-opus';
 import type { WebAgentContext, WebResult, WebSend, WebThread } from './web-types';
 
 const BUCKET = 'agent-media';
@@ -111,15 +112,21 @@ async function readThread(link: repo.LinkRow, who: Member): Promise<WebThread> {
     repo.listThreadEvents(link.id, THREAD_EVENTS),
     repo.listMemberProposals(who.userId, who.organizationId),
   ]);
-  return { ...threadMessages(events), elsewhere: mine.filter((p) => p.link_id !== link.id).length, role: who.role };
+  return {
+    ...threadMessages(events), elsewhere: mine.filter((p) => p.link_id !== link.id).length, role: who.role,
+    // Chiave opaca della persona per ciò che il browser tiene in attesa: su un tablet condiviso i messaggi non
+    // inviati di un collega non compaiono a chi accede dopo.
+    viewer: createHash('sha256').update(`agent-outbox:${who.userId}`).digest('hex').slice(0, 24),
+  };
 }
 
 /** Apertura del pannello: la conversazione della persona, com'è adesso. Nessuna scrittura di dominio. */
 export async function openWebThread(): Promise<WebThread> {
   const who = await member();
   const link = await repo.ensureWebLink(who.userId, who.organizationId);
-  // Un messaggio rimasto a metà (riavvio, scheda chiusa durante la lettura) si riprende anche da qui.
-  await sweepWebSoon();
+  // Un messaggio rimasto a metà (riavvio, scheda chiusa durante la lettura) si riprende anche da qui, senza far
+  // aspettare chi apre: il pannello rilegge finché c'è qualcosa in preparazione.
+  void sweepWebSoon();
   return readThread(link, who);
 }
 
@@ -148,6 +155,42 @@ export async function sendWebMessage(raw: WebSend, deps: WebDeps = {}): Promise<
 
 const OGG = Buffer.from('OggS', 'ascii');
 
+interface PreparedMedia { kind: 'audio' | 'image' | 'document'; mime: string; extension: string; body: Uint8Array }
+
+/**
+ * Il file com'è davvero, dal contenuto e non da ciò che dichiara il browser. Vocali: Ogg/Opus com'è (Firefox, un
+ * vocale inoltrato) oppure WebM/Opus (Chrome, Edge, Safari recenti) rimesso in Ogg senza ricodifica: al motore
+ * arriva lo stesso formato di Telegram. Foto e PDF: stessa validazione degli altri caricamenti del sito
+ * (magic byte, metadati delle foto rimossi).
+ */
+export async function prepareWebMedia(file: File): Promise<PreparedMedia> {
+  const head = Buffer.from(await file.slice(0, 4).arrayBuffer());
+  const voice = head.equals(OGG) ? 'ogg' : isWebm(head) ? 'webm' : null;
+  if (voice) {
+    if (file.size > MAX_AUDIO_BYTES) throw new BusinessRuleError('Il vocale è troppo grande: mandamene uno sotto i due minuti.');
+    const raw = Buffer.from(await file.arrayBuffer());
+    const bytes = voice === 'ogg' ? raw : webmOpusToOgg(raw);
+    if (!bytes || opusSeconds(bytes) === null) throw new BusinessRuleError('Questo file audio non è un vocale leggibile: registralo di nuovo, oppure scrivi il messaggio.');
+    return { kind: 'audio', mime: 'audio/ogg', extension: 'ogg', body: bytes };
+  }
+  const upload = await prepareUpload(file);
+  if (!upload.ok) throw new BusinessRuleError(upload.message);
+  return { kind: upload.type === 'application/pdf' ? 'document' : 'image', mime: upload.type, extension: upload.extension, body: upload.body };
+}
+
+/** La lettura di un file parte dopo la risposta: se non parte o si interrompe, l'evento resta al recupero. */
+function runAfterResponse(message: Inbound, eventId: string, engine: EngineDeps): void {
+  const job = async () => {
+    try {
+      await processAcquired(message, eventId, engine, WEB_LEASE_MS);
+    } catch (error) {
+      // Mai il contenuto nei log.
+      console.error('[web-agent] lettura dopo la risposta non conclusa: la riprende il recupero', { error: error instanceof Error ? error.name : 'unknown' });
+    }
+  };
+  try { after(job); } catch { trackWebBackground(job()); }
+}
+
 /**
  * Foto, PDF o vocale: validato dal contenuto, archiviato nel bucket dell'agente, acquisito. La lettura parte dopo
  * la risposta; se non parte o si interrompe, la riprende il recupero. Il file non esegue nessuna operazione.
@@ -166,43 +209,29 @@ export async function uploadWebMedia(form: FormData, deps: WebDeps = {}): Promis
   if (!day.ok) return dayChanged(day.day, romeDay(engine.now()));
   const link = await repo.ensureWebLink(who.userId, who.organizationId);
 
-  // Stesso invio ripetuto (risposta persa, doppio tocco): l'evento c'è già, il file non si carica due volte.
+  // Stesso invio ripetuto (risposta persa, doppio tocco): l'evento c'è già e il suo file non si sostituisce. Ciò che
+  // una conferma archivierà è il file acquisito la prima volta, non uno arrivato dopo con la stessa chiave.
   const wamid = wamidOf(who.userId, clientId);
-  let prepared: { kind: 'audio' | 'image' | 'document'; mime: string; extension: string; body: Uint8Array };
-  const head = Buffer.from(await file.slice(0, 4).arrayBuffer());
-  if (head.equals(OGG)) {
-    if (file.size > MAX_AUDIO_BYTES) throw new BusinessRuleError('Il vocale è troppo grande: mandamene uno sotto i due minuti.');
-    const bytes = Buffer.from(await file.arrayBuffer());
-    if (opusSeconds(bytes) === null) throw new BusinessRuleError('Questo file audio non è un vocale Ogg/Opus leggibile.');
-    prepared = { kind: 'audio', mime: 'audio/ogg', extension: 'ogg', body: bytes };
-  } else {
-    const upload = await prepareUpload(file);
-    if (!upload.ok) throw new BusinessRuleError(upload.message);
-    prepared = { kind: upload.type === 'application/pdf' ? 'document' : 'image', mime: upload.type, extension: upload.extension, body: upload.body };
+  const already = await repo.getEventByWamid(wamid);
+  if (already) {
+    if (already.link_id !== link.id) throw new BusinessRuleError('Messaggio non valido: rimandalo.');
+    const again = webInboundFromEvent(already);
+    if (again && already.status === 'received') runAfterResponse(again.message, already.id, engine);
+    return { ok: true, thread: await readThread(link, who) };
   }
+  const prepared = await prepareWebMedia(file);
   const path = `${who.organizationId}/${who.userId}/${clientId}.${prepared.extension}`;
   const { error } = await createAdminClient().storage.from(BUCKET)
-    .upload(path, new Blob([prepared.body as BlobPart], { type: prepared.mime }), { contentType: prepared.mime, upsert: true });
-  if (error) throw new BusinessRuleError('Non sono riuscito a salvare il file: riprova tra poco.');
+    .upload(path, new Blob([prepared.body as BlobPart], { type: prepared.mime }), { contentType: prepared.mime, upsert: false });
+  // Due invii identici arrivati insieme: il file del primo resta, il secondo prosegue con quello.
+  if (error && !/exists|duplicate/iu.test(error.message)) throw new BusinessRuleError('Non sono riuscito a salvare il file: riprova tra poco.');
 
   const message = inbound(who.userId, clientId, {
     kind: prepared.kind, text: null, buttonId: null,
     media: { id: path, mime: prepared.mime, sha256: null, caption, filename: file.name ? file.name.slice(0, 120) : null },
   }, day.day);
-  message.wamid = wamid;
   const acquired = await acquireInbound(message, engine);
-  if (acquired.eventId) {
-    const eventId = acquired.eventId;
-    const job = async () => {
-      try {
-        await processAcquired(message, eventId, engine, WEB_LEASE_MS);
-      } catch (error) {
-        // Mai il contenuto nei log. L'evento resta al recupero.
-        console.error('[web-agent] lettura dopo la risposta non conclusa: la riprende il recupero', { error: error instanceof Error ? error.name : 'unknown' });
-      }
-    };
-    try { after(job); } catch { trackWebBackground(job()); }
-  }
+  if (acquired.eventId) runAfterResponse(message, acquired.eventId, engine);
   return { ok: true, thread: await readThread(link, who) };
 }
 
@@ -284,6 +313,3 @@ function trackWebBackground(task: Promise<unknown>): void {
 export async function drainWebBackground(): Promise<void> {
   while (background.size > 0) await Promise.allSettled([...background]);
 }
-
-/** Chiave nuova per un invio: il browser ne genera una per messaggio e la riusa nei ritentativi. */
-export const newClientId = (): string => randomUUID();

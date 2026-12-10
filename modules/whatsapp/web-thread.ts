@@ -25,7 +25,8 @@ const WAITING: Record<string, string> = {
   document: 'Ho ricevuto il documento e lo sto leggendo. Leggerlo non esegue nessuna operazione.',
   audio: 'Ho ricevuto il vocale e lo sto ascoltando. Ascoltarlo non esegue nessuna operazione.',
 };
-const FAILED = 'Per un problema tecnico non sono riuscito a elaborare il messaggio. Non ho eseguito nessuna operazione: riprova tra poco.';
+/** La stessa frase che il motore manda in chat quando un'elaborazione fallisce (lì l'evento resta senza risposta). */
+export const FAILED_NOTICE = 'Per un problema tecnico non sono riuscito a elaborare il messaggio. Non ho eseguito nessuna operazione: riprova tra poco.';
 const ATTACHMENT: Record<string, string> = { image: 'Foto', document: 'Documento', audio: 'Vocale' };
 
 /**
@@ -85,7 +86,7 @@ export function threadMessages(events: readonly ThreadEvent[]): Pick<WebThread, 
       pending = true;
       messages.push({ key: `${event.id}:w`, from: 'agent', body: WAITING[kind] ?? 'Sto elaborando il messaggio…', state: 'pending', at: event.created_at });
     } else if (event.status === 'failed' && replies.length === 0) {
-      messages.push({ key: `${event.id}:f`, from: 'agent', body: FAILED, state: 'failed', at: event.created_at });
+      messages.push({ key: `${event.id}:f`, from: 'agent', body: FAILED_NOTICE, state: 'failed', at: event.created_at });
     }
   }
   return { messages, pending };
