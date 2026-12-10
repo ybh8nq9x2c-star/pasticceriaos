@@ -145,6 +145,11 @@ ricezioni reali (scan/DDT/parziali). Non aggiungere un quarto path: estendi ques
 
 ## DDT → catalogo → ricevimento (094, ADR 015 · addendum)
 
+> **Dalla 100 ogni DDT con righe lette passa dalla pratica** (sezione «Pratica del DDT da una foto» sotto;
+> ADR 015, addendum «una foto, una pratica»): lotti, scadenze e prezzi richiedono la pratica, che con la 094
+> li perdeva. La RPC e le garanzie qui sotto restano quelle; cambia chi la chiama e quante volte (bozze
+> `draft` + un solo carico). Un DDT pulito costa ancora due tocchi.
+
 Una pasticceria può partire dal catalogo vuoto: il primo DDT crea i prodotti, li collega al fornitore e
 carica la merce dichiarata arrivata, con **una** conferma. Non è un quarto write-path: lo stock si muove
 solo da `complete_purchase_receipt`, chiamata dentro la RPC.

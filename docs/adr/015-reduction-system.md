@@ -476,6 +476,42 @@ sull'eccedenza di un ordine e falsa «riga non ordinata» nel confronto (collaud
 - «Apri ricevimento» e «Aggiungi i prodotti» non hanno un pulsante nel menu (tre pulsanti): si scrivono.
 - Nessuna prova con MiMo, Meta o Telegram reali; la 094 non è applicata in produzione (runbook §32).
 
+> Superati dall'addendum successivo (migrazione 100): lotti e scadenze, l'eccedenza d'ordine e l'allegato.
+
+## Addendum — una foto, una pratica: il DDT passa sempre dalla pratica (migrazione 100, 10 dicembre 2026)
+
+**Motivo.** Con la 094 il riepilogo «Merce arrivata» caricava in un colpo, ma **lotti, scadenze e prezzi
+letti dal DDT si perdevano**: non c'era un posto dove tenerli fra la foto e il carico, e il sito li doveva
+ridettare. Lotti, scadenze e prezzi (solo documentali, ADR 007) richiedono la **pratica**: un ricevimento in
+bozza aperto dalla foto, con il documento archiviato e le sue righe, che si riprende da chat o dal sito.
+
+**Decisione (scelta A).** Ogni DDT con righe lette passa dalla pratica (`receipts.practice_open` →
+`receipts.practice`); il riepilogo 094 resta per le frasi senza righe lette e per «aggiungi i prodotti».
+Due condizioni, verificate dai collaudi:
+
+1. **Un DDT pulito non costa più tocchi di prima**: foto → «Merce arrivata» (apre la pratica da solo, nessun
+   «Apri pratica») → «Registra carico». Due tocchi, come con la 094. Ogni eccezione costa una domanda e un
+   «Salva»; solo «Registra carico» muove il magazzino.
+2. **Le invarianti del carico restano** (collaudi 17 e 35 portati: cambiano solo le asserzioni sui pulsanti
+   e sui testi, non quelle sugli effetti): lettura parziale che non chiude; unità non convertibile → riga
+   aperta, mai una conversione inventata; nessun fornitore creato dalla chat; «riga 3: 2 kg» cambia solo la
+   terza riga, e per nome con due righe uguali si chiede quale; righe uguali separate fino a
+   `purchase_receipt_lines` e al magazzino; la stessa foto rimandata riprende la pratica senza un secondo carico.
+
+| Punto | Prima (094) | Ora (100) |
+|---|---|---|
+| Lotti e scadenze letti | persi; dal sito | sulla riga, con provenienza (`read` / `confirmed` / `corrected`), fino al carico |
+| Prezzi del DDT | non salvati sulle righe | salvati sul documento come **solo documentali**; il catalogo lo cambia una fattura verificata |
+| Allegato | fuori dalla transazione, dopo il carico | archiviato all'apertura: la conferma dal sito trova la foto già collegata |
+| Stessa foto rimandata | esito o residuo | riprende la pratica dov'era (zero letture AI); se è chiusa lo dice e non carica |
+| Ordine con un ricevimento già aperto | rifiuto (P0290) | la pratica non lo tocca, lo dice, la merce entra senza ordine |
+| Eccedenza sull'ordine | dal sito | «4 kg sull'ordine + 3 kg fuori ordine» (figlia `#fuori-ordine`) |
+| Tocchi su un DDT pulito | 2 | 2 |
+
+**Limiti.** Una riga con un'eccezione costa un tocco «Salva» in più rispetto alla domanda raggruppata della
+094. La promozione dei prezzi DDT → catalogo resta un punto aperto dell'ADR 007 (fattura verificata,
+`documents.apply_prices`). La migrazione 100 è solo locale: nessuna prova con Telegram, Meta o MiMo reali.
+
 ## Misura del 90%
 
 Campione di attività quotidiane per ruolo in `reports/reduction-system/activity-sample.json`, definito

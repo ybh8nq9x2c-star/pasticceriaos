@@ -213,6 +213,9 @@ Un totale letto non prova che le righe ci siano tutte.
 
 ## DDT → catalogo → ricevimento: una conferma (094, ADR 015 · addendum)
 
+> **Dalla 100 una foto di DDT con righe lette va sempre alla pratica** («Pratica del DDT da UNA foto», più
+> sotto). Qui restano le regole del riepilogo, che valgono anche lì, e il percorso delle frasi senza righe lette.
+
 `handlers/receiving.ts`, due azioni di scrittura con un solo costruttore del riepilogo:
 `receipts.receive_document` («Merce arrivata», «è arrivato tutto come da DDT») e
 `catalog.add_from_document` («aggiungi i prodotti al catalogo»: nessun ricevimento, nessun carico).
@@ -1002,9 +1005,11 @@ cambia: una frase che l'interprete riconosce non fa nessuna chiamata.
 
 ## Pratica del DDT da UNA foto (100, 10 dicembre 2026, candidato `feat/ddt-ricevimento-foto`)
 
-Una foto di DDT → «Merce arrivata» → `receipts.practice_open` («Apri pratica»): una lettura del lettore, il
-documento archiviato (`documents/practice.ts`), un ricevimento-pratica scritto da `receive_delivery_note` v2 con
-`practice: true` e **nessun carico**. La riga d'attenzione del menu dice subito che cosa richiede attenzione.
+Una foto di DDT → «Merce arrivata» → `receipts.practice_open`: il tocco su «Merce arrivata» **è** la conferma
+dell'apertura (`engine.showPrepared`, nessun «Apri pratica»). Una lettura del lettore, il documento archiviato
+(`documents/practice.ts`), un ricevimento-pratica scritto da `receive_delivery_note` v2 con `practice: true` e
+**nessun carico**; segue subito la prima domanda o il riepilogo «Registra carico». Un DDT pulito: due tocchi.
+La riga d'attenzione del menu dice subito che cosa richiede attenzione (senza confezioni e quantità, chieste dopo).
 
 - **Solo le eccezioni, una alla volta** (`handlers/practice.ts`, `nextQuestion`): fornitore mancante → ricordare il
   formato → collegamenti simili (UNA domanda raggruppata, mai collegati per somiglianza) → per riga: confezione
@@ -1017,8 +1022,14 @@ documento archiviato (`documents/practice.ts`), un ricevimento-pratica scritto d
   come «Completa prezzi», senza toccare il magazzino.
 - **Fornitore**: dal canale mai creato (P0260). Si sceglie fra i simili o si va a `/suppliers/new?pratica=<id>`
   (precompilato dal server) e si torna con «Fornitore aggiunto». Il viewer non scrive.
-- **Duplicati**: stesso file (sha) o stessa identità (fornitore + numero + data) → «Riprendi pratica»; righe
+- **Duplicati**: stesso file (sha) o stessa identità con le stesse righe → riprende da sola (`PreviewResult`
+  `continue`); se la pratica è chiusa lo dice («già ricevuto… non carico nulla una seconda volta»). Righe
   coincidenti solo in parte → lo si dice e non si unisce nulla. Stesso numero in un'altra organizzazione: pratiche separate.
+- **Correzioni scritte** sul riepilogo aperto («riga 3: 2 kg», «del burro ne sono arrivati 4 kg»):
+  `engine.amendOpenPractice` → `overrides` del payload, scritti solo da «Registra carico». Con due righe uguali
+  per nome chiede il numero. «la riga 3 è Latte intero» risponde anche alla domanda di collegamento.
+- **Ordine**: il riepilogo affianca l'ordinato a ogni riga («(ordinati 10 kg)», «(non nell'ordine)»). Un ordine
+  con un ricevimento già aperto non si tocca: la pratica lo dice ed entra senza ordine.
 - **Riepilogo finale «Registra carico»**: «Sul DDT: 1 confezione (CFZ) · Ricevute: 180 uova», lotti/scadenze con
   provenienza, righe aperte, eccedenza d'ordine «4 kg sull'ordine + 3 kg fuori ordine», importi del DDT separati
   (merce / trasporto / IVA / totale). Prezzo: **solo documentale** (ADR 007), netto ÷ (quantità del DDT × confezione),
@@ -1097,10 +1108,10 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
   (`OPENCODE_TIMEOUT_MS`; il banco Telegram lo tiene a 90 s).
 - Il lettore per colonne vale per le trascrizioni con «|». L'import di un PDF dal sito (`parseDdtText`, colonne
   appiattite a spazi) non è cambiato e conserva i suoi limiti (colli/quantità, `cf/ct/conf → pz`).
-- **DDT → ricevimento (094)**: lotti e scadenze letti dal DDT non vengono portati sul carico (si aggiungono dal
-  sito, sulla riga); nel confronto con l'ordine non si cerca un ingrediente per nome né si creano prodotti;
-  l'eccedenza oltre il residuo di un ordine si registra dal sito; il file originale si allega solo dalla chat
-  (una conferma dal sito dichiara l'allegato non collegato); un DDT senza numero si riconosce solo dallo stesso file.
+- **DDT → ricevimento (094, superato in parte dalla 100)**: con la pratica lotti, scadenze, eccedenza d'ordine e
+  allegato entrano dalla chat. Restano: nel confronto con l'ordine (`Confronta ordine`) non si cerca un ingrediente
+  per nome né si creano prodotti; un DDT senza numero si riconosce solo dallo stesso file; ogni eccezione della
+  pratica costa un «Salva» in più rispetto alla domanda raggruppata della 094.
 - **Forno (099)**: nessuna interfaccia per i dati del laboratorio né per le occupazioni (il profilo si salva dalla
   chat, le occupazioni esistono solo se inserite da SQL); un forno e una ricetta alla volta; preparazione e riposo
   contati una volta per tutte le infornate (nessuno sfalsamento per giro); personale e altre risorse non verificati.
