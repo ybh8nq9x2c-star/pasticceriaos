@@ -2214,12 +2214,16 @@ farebbe un altro deploy.
 - **Ripristino rapido (senza deploy di codice)**: `CHANNEL_PHRASE_PROVIDER=off` e `CHANNEL_PHOTO_PROVIDER=mimo`.
   Ripristino del codice: redeploy di `eea0c943` (codice `34e2afe`). Nessun dato da ripristinare.
 
-## 41. Migration 100 — pratica del DDT da una foto (`feat/ddt-ricevimento-foto`, NON applicata in produzione)
+## 41. Migration 100 — pratica del DDT da una foto (`release/ddt-foto-su-main` = `feat/ddt-ricevimento-foto` su `origin/main` `16c4505`, NON applicata in produzione)
 
 > Verificata solo in locale: catena da zero + suite SQL completa sullo SHA candidato, e una prova d'applicazione
 > sopra dati esistenti (catena fino alla 099, un ordine con un ricevimento aperto e 4 kg in bozza, poi la 100 in una
 > sola transazione, poi i controlli qui sotto) il 2026-12-10. **L'applicazione in produzione richiede un GO esplicito
 > del titolare**: nessun controllo di questa sezione è stato eseguito sul database di produzione.
+>
+> Codice descritto: il ramo di integrazione `release/ddt-foto-su-main` (merge di `feat/ddt-ricevimento-foto` sopra
+> `origin/main` `16c4505`, prestazioni del turno comprese). Su `16c4505` l'ultima migration è la 099: la 100 è il
+> numero successivo e nessun altro ramo lo usa. Il ramo non aggiunge altre migration.
 
 - **Cosa cambia** (dettaglio nell'intestazione del file): colonne nuove su `commercial_documents` (consegna, importi
   separati, fornitore letto) e su `document_line_items` (posizione, quantità e unità stampate, prezzi; `quantity` e
@@ -2272,10 +2276,10 @@ union all select 'info:somma giacenze', (select coalesce(sum(current_quantity),0
   Attesi: tutte le righe `post:` = `true`, `colonne nuove` = 12, `is_nullable = YES`; le righe `info:` identiche al
   pre-check. Esito della prova locale: tutto come atteso; `select public.post_receipt_lines(...)` da `authenticated`
   → `permission denied for function post_receipt_lines`.
-- **Ordine**: GO del titolare → pre-check → 100 → post-check → deploy del codice del ramo. Il codice nuovo senza la
+- **Ordine**: GO del titolare → pre-check → 100 → post-check → deploy del codice integrato (push su `main`). Il codice nuovo senza la
   100 fallisce sulla pratica (colonne e funzioni assenti: errore, nessuna scrittura); il codice di prima con la 100
   applicata funziona come oggi.
-- **Rollback**: il codice di prima (redeploy del deploy live precedente). La 100 **resta**: è compatibile con il codice
+- **Rollback**: il codice di prima, cioè `16c4505` (redeploy del deploy live precedente; nessun revert del merge). La 100 **resta**: è compatibile con il codice
   di prima e non esiste un `_down` (toglierla perderebbe lotti, parti fuori ordine e collegamenti alle righe dei DDT già
   registrati). Righe con `part_of` o `off_order` già caricate restano movimenti normali del registro.
 - **Dopo**: dall'app il DDT si registra con «Registra questo DDT» nel pannello della pratica (stessa anteprima e stesso
