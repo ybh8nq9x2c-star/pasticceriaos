@@ -3,8 +3,12 @@
 // Form GET verso /inventory/cerca: funziona senza JavaScript, la ricerca è
 // lato server (Zod + client di sessione + RLS). Lo stesso campo sta in
 // Magazzino, in Oggi e in Vendite, così la domanda è a un tocco ovunque.
+// Con JavaScript `next/form` trasforma l'invio in una navigazione interna (stesso indirizzo
+// `/inventory/cerca?q=…`, condivisibile): il menu e lo script già caricati restano, arriva solo la pagina
+// dei risultati. Con invii ravvicinati vale l'ultima navigazione del router (ADR 018).
 // =============================================================================
 
+import Form from 'next/form';
 import Link from 'next/link';
 import { Search, CalendarDays } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -24,7 +28,7 @@ export function StockSearchForm({
 }) {
   return (
     <div className={cn('flex flex-col gap-2 sm:flex-row sm:items-center', className)}>
-      <form action="/inventory/cerca" method="get" role="search" className="flex flex-1 gap-2" data-testid="stock-search">
+      <Form action="/inventory/cerca" role="search" className="flex flex-1 gap-2" data-testid="stock-search">
         <label htmlFor="stock-search-q" className="sr-only">
           Cerca prodotto, ricetta o lotto
         </label>
@@ -53,7 +57,7 @@ export function StockSearchForm({
           Cerca
           <FormPending />
         </button>
-      </form>
+      </Form>
       {showPickupsLink && (
         <Link
           href="/inventory/ritiri"

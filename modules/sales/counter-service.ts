@@ -76,15 +76,23 @@ export async function recordCounterSale(raw: unknown): Promise<CounterSaleResult
   if (session.role === 'viewer') throw new AuthError('Non hai i permessi per registrare vendite.');
   const input = counterSaleSchema.parse(raw);
 
+  // La ricerca della chiave e la rilettura di banco e ritiri partono insieme (un giro di rete in meno prima
+  // della scrittura); l'ordine delle DECISIONI resta quello di prima. La rilettura non scrive nulla e non
+  // fallisce mai (una fonte non letta resta «non letta»): se poi non serve, si scarta.
+  const day = counterDay();
+  const dayChanged = input.day !== undefined && input.day !== day;
+  const [existing, availability] = await Promise.all([
+    repo.findSaleIdByExternal(session.organizationId, 'manual', input.externalSaleId),
+    dayChanged ? null : readCounterAvailability(day),
+  ]);
+
   // Prima di tutto: un ritentativo (anche a cavallo della mezzanotte) resta la stessa vendita.
-  const existing = await repo.findSaleIdByExternal(session.organizationId, 'manual', input.externalSaleId);
   if (existing) return { kind: 'recorded', saleId: existing, replayed: true, overridden: false, summary: null };
 
   // Pagina rimasta aperta al cambio di data: mostrava i ritiri di ieri. Si rilegge, non si scrive.
-  const day = counterDay();
-  if (input.day !== undefined && input.day !== day) return { kind: 'day_changed', day };
+  if (dayChanged || !availability) return { kind: 'day_changed', day };
 
-  const check = checkCounterSale(await readCounterAvailability(day), input.lines);
+  const check = checkCounterSale(availability, input.lines);
   const fingerprint = createHash('sha256').update(decisionBasis(check, day)).digest('hex');
   if (check.needsConfirm && input.confirmed !== fingerprint) {
     trace('avviso', input.externalSaleId, check);

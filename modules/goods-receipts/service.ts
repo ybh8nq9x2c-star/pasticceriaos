@@ -13,7 +13,7 @@
 // prodotto al volo riusa il catalog service (nessun gate aggiuntivo oggi).
 // =============================================================================
 
-import { requireOrgId, requireSession } from '@/modules/identity/service';
+import { requireOrgId, requireSession, requireUserId as identityUserId } from '@/modules/identity/service';
 import { createClient } from '@/lib/supabase/server';
 import { assertValidUpload, uploadCommercialDocument } from '@/lib/storage';
 import { AuthError, BusinessRuleError, mapSupabaseError, NotFoundError } from '@/lib/errors';
@@ -55,12 +55,8 @@ import type { ReceiptDetail, ReceiptListItem, ReceiptMode } from './types';
 
 const OPEN_STATUSES: ReceiptStatus[] = ['draft', 'expected', 'partial'];
 
-async function requireUserId(): Promise<string> {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new AuthError();
-  return user.id;
-}
+/** Chi sta scrivendo: la stessa verifica della sessione, una volta per richiesta (modules/identity). */
+const requireUserId = (): Promise<string> => identityUserId();
 
 // ---------------------------------------------------------------------------
 // Queries

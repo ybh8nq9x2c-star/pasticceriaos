@@ -6,7 +6,7 @@
 
 import { Suspense } from 'react';
 import { requireCustomerSession } from '@/modules/identity/workspace';
-import { getLowStockAlerts } from '@/modules/inventory/service';
+import { countLowStockAlerts } from '@/modules/inventory/service';
 import { countUnreadActivity } from '@/modules/activity/service';
 import type { ChannelAccess } from '@/modules/whatsapp/access';
 import { readChannel } from './dashboard/read-channel';
@@ -29,11 +29,11 @@ export default async function MainLayout({
   // canale (redesign §8): best-effort e IN PARALLELO; se una lettura fallisce il layout non si
   // ferma e il canale semplicemente non si mostra (mai un falso «non collegato»: vedi access.ts).
   const [alerts, unread, channelRead] = await Promise.allSettled([
-    getLowStockAlerts(),
+    countLowStockAlerts(),
     countUnreadActivity(),
     readChannel(session.orgId, session.role),
   ]);
-  const lowStockCount = alerts.status === 'fulfilled' ? alerts.value.length : 0;
+  const lowStockCount = alerts.status === 'fulfilled' ? alerts.value : 0;
   const activityUnread = unread.status === 'fulfilled' ? unread.value : 0;
   const channel: ChannelAccess = channelRead.status === 'fulfilled' ? channelRead.value : { kind: 'none' };
 

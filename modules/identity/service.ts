@@ -4,7 +4,10 @@
 // Non conosce request/response. Chiamato da actions.ts.
 // =============================================================================
 
+import { cookies } from 'next/headers';
 import { createClient } from '@/lib/supabase/server';
+import { currentChannelStore } from '@/lib/supabase/channel-context';
+import { oncePerRequest } from '@/lib/request-memo';
 import { AuthError } from '@/lib/errors';
 import { verifyUserWithSpeculation } from '@/lib/supabase/speculative-identity';
 import * as repo from './repository';
@@ -76,6 +79,21 @@ export async function signOut(): Promise<void> {
  * (lib/supabase/speculative-identity.ts), altrimenti si rilegge in sequenza come prima.
  */
 async function verifiedMembership() {
+  // Canale senza cookie (ADR 014): l'identità è quella verificata dal canale, niente da ricordare qui.
+  if (currentChannelStore()) return verifyMembership();
+  let store: Awaited<ReturnType<typeof cookies>> | null = null;
+  try {
+    store = await cookies();
+  } catch {
+    store = null; // fuori da una richiesta (script, collaudi): si verifica ogni volta
+  }
+  // Una verifica per richiesta (lib/request-memo.ts): un'azione che attraversa più servizi non ripete il giro
+  // verso Auth a ogni `requireOrgId()`. Vale solo per gli stessi cookie di sessione e solo se c'è una pasticceria.
+  const key = store ? store.getAll().filter((c) => c.name.startsWith('sb-')).map((c) => `${c.name}=${c.value}`).join(';') : '';
+  return oncePerRequest(store, key, verifyMembership, (v) => !!v.found);
+}
+
+async function verifyMembership() {
   const supabase = await createClient();
   const { user, error, speculative } = await verifyUserWithSpeculation(supabase, (id) =>
     repo.getMemberWithOrganization(id, supabase),
@@ -120,6 +138,22 @@ export async function requireOrgId(): Promise<string> {
   if (!found) throw new AuthError('Completa l\'onboarding prima di continuare.');
 
   return found.member.organizationId;
+}
+
+/**
+ * Id dell'utente verificato dal server Auth. Nella stessa richiesta condivide la verifica con
+ * `requireSession`/`requireOrgId` (un giro verso Auth in meno per ogni servizio che chiede anche «chi sono»).
+ * Nel canale senza cookie risponde l'identità già verificata dal canale, come prima.
+ */
+export async function requireUserId(): Promise<string> {
+  if (currentChannelStore()) {
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new AuthError();
+    return user.id;
+  }
+  const { user } = await verifiedMembership();
+  return user.id;
 }
 
 // ---------------------------------------------------------------------------

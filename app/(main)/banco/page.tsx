@@ -6,7 +6,7 @@ import { formatDate } from '@/modules/whatsapp/language';
 import { requireSession } from '@/modules/identity/service';
 import { getFinishedGoodsTheoretical } from '@/modules/reporting/service';
 import { counterDay, getQuickSoldToday } from '@/modules/sales/counter-service';
-import { getPickupSummary, listCustomerOrders } from '@/modules/customers/service';
+import { getPickupSummary } from '@/modules/customers/service';
 import { availabilityFromReads, availabilityNote, fmtPieces, freeLabel, uncertaintyNotes, unlinkedNote } from '@/modules/sales/counter-availability';
 import { getSalesDaily, getSalesRegime } from '@/modules/sales/analytics';
 import { COVERAGE_LABEL, coverageDetail, isUnknown } from '@/modules/sales/coverage';
@@ -26,15 +26,20 @@ export default async function BancoPage() {
   // La giornata del laboratorio è quella di Roma, la stessa per registro, ritiri e controllo della vendita sul server.
   const today = counterDay();
   const { values, reads } = await settleSources(
-    { banco: getFinishedGoodsTheoretical(today), ritiri: listCustomerOrders(), righe: getPickupSummary(today), rapide: getQuickSoldToday(today), regime: getSalesRegime(), cassa: getSalesDaily(romeToday(), romeToday()) },
-    { banco: 'registro del banco di oggi', ritiri: 'ritiri prenotati', righe: 'prodotti dei ritiri di oggi', rapide: 'vendite rapide di oggi', regime: 'regime delle vendite', cassa: 'scontrini di oggi' },
+    { banco: getFinishedGoodsTheoretical(today), righe: getPickupSummary(today), rapide: getQuickSoldToday(today), regime: getSalesRegime(), cassa: getSalesDaily(romeToday(), romeToday()) },
+    { banco: 'registro del banco di oggi', righe: 'ritiri di oggi', rapide: 'vendite rapide di oggi', regime: 'regime delle vendite', cassa: 'scontrini di oggi' },
   );
   // Regime POS (ADR 015): al Banco non c'è una seconda cassa. Se il regime non si legge, il
   // comando di vendita non viene offerto: meglio un gesto in meno che una vendita doppia.
   const manualSales = values.regime?.regime === 'manual';
   const cassa = values.cassa?.[0] ?? null;
   const goods = values.banco ?? [];
-  const pickups = (values.ritiri ?? []).filter((o) => o.pickupDate === today)
+  // Elenco dei ritiri: le prenotazioni di OGGI ancora aperte, dalla stessa lettura che calcola i pezzi liberi.
+  // Prima si leggevano tutte le prenotazioni aperte (di ogni giorno, più le loro righe) per tenerne solo quelle
+  // di oggi: una lettura che cresce con lo storico e che il Banco rifaceva a ogni vendita.
+  const pickups = (values.righe?.orders ?? [])
+    .filter((o) => o.status !== 'delivered' && o.status !== 'cancelled')
+    .map((o) => ({ id: o.id, customerName: o.customerName, pickupTime: o.pickupTime, piecesCount: o.items.reduce((sum, item) => sum + item.quantity, 0) }))
     .sort((a, b) => (a.pickupTime ?? '99').localeCompare(b.pickupTime ?? '99'));
   const canWrite = session.role !== 'viewer';
   // Pezzi liberi ora (O-01): a banco secondo il registro meno i ritiri di oggi ancora aperti. Le dosi ancora da
@@ -126,7 +131,7 @@ export default async function BancoPage() {
 
       <section aria-labelledby="ritiri" className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
         <h2 id="ritiri" className="text-2xl font-bold">Ritiri di oggi</h2>
-        {!reads.ritiri.ok ? null : pickups.length === 0 ? (
+        {!reads.righe.ok ? null : pickups.length === 0 ? (
           <p className="text-ink-muted">Nessun ritiro prenotato per oggi.</p>
         ) : (
           <ul className="divide-y divide-divider">
@@ -139,10 +144,10 @@ export default async function BancoPage() {
             ))}
           </ul>
         )}
-        <SourceStamp source={sectionSource([reads.ritiri])} retryHref="/banco" section="ritiri" />
+        <SourceStamp source={sectionSource([reads.righe])} retryHref="/banco" section="ritiri" />
         {/* «Prossimi ritiri»: la stessa risposta della chat (coperti, mancanti, pronti) subito all'apertura. Il Banco
             ha un tetto di sei gesti (F0b): l'ingresso prende il posto del collegamento, che resta nel pannello. */}
-        {reads.ritiri.ok && (
+        {reads.righe.ok && (
           <AgentEntry label="Prossimi ritiri" autoAsk day={formatDate(romeToday(), romeToday())} subject="Banco · ritiri dei clienti"
             questions={[{ label: 'Prossimi ritiri', ask: { question: 'ritiri.oggi' } }]}
             links={[pickups.length ? { label: 'Apri i ritiri', href: '/customers' } : { label: 'Vedi altri giorni', href: '/inventory/ritiri' }]} />

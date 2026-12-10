@@ -1,16 +1,32 @@
 'use client';
 // =============================================================================
-// components/ui/FormPending.tsx — riscontro immediato per i form GET nativi (ricerca del magazzino).
-// Il form resta un normale form HTML (funziona senza JavaScript, carica un documento nuovo): qui
-// si ascolta solo l'evento `submit` del form che contiene il componente e si mostra la stessa
-// barretta di LinkPending finché la pagina nuova non arriva. Nessun dato, nessuna richiesta in più.
+// components/ui/FormPending.tsx — riscontro immediato per i form GET (ricerca del magazzino).
+// Il form funziona anche senza JavaScript (carica un documento nuovo); con `next/form` l'invio è una
+// navigazione interna. Qui si ascolta solo l'evento `submit` del form che contiene il componente e si mostra
+// la stessa barretta di LinkPending finché la pagina nuova non arriva: un documento nuovo, oppure, nella
+// navigazione interna, il cambio di indirizzo (percorso o query). Nessun dato, nessuna richiesta in più.
 // Va messo dentro il pulsante di invio (che deve essere `relative`). Decorativo (aria-hidden).
 // =============================================================================
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
 
 export function FormPending() {
+  // useSearchParams chiede un confine Suspense nelle pagine statiche: qui non aggiunge nodi.
+  return <Suspense fallback={null}><Pending /></Suspense>;
+}
+
+function Pending() {
   const ref = useRef<HTMLSpanElement>(null);
   const [pending, setPending] = useState(false);
+  const where = `${usePathname()}?${useSearchParams().toString()}`;
+  // Navigazione interna arrivata (anche sulla stessa pagina con un termine nuovo): l'attesa è finita.
+  useEffect(() => { setPending(false); }, [where]);
+  // Stesso termine inviato di nuovo: l'indirizzo non cambia, quindi l'attesa si chiude da sola.
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => setPending(false), 8000);
+    return () => clearTimeout(timer);
+  }, [pending]);
   useEffect(() => {
     const form = ref.current?.closest('form');
     if (!form) return;

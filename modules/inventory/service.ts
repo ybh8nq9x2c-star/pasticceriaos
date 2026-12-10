@@ -337,6 +337,12 @@ export async function getLowStockAlerts(): Promise<LowStockAlert[]> {
   return repo.listLowStockAlerts(orgId);
 }
 
+/** Numero delle scorte sotto soglia per il badge del menu: conta sul database, senza trasferire le righe. */
+export async function countLowStockAlerts(): Promise<number> {
+  const orgId = await requireOrgId();
+  return repo.countLowStockAlerts(orgId);
+}
+
 // ---------------------------------------------------------------------------
 // Lotti e scadenze
 // ---------------------------------------------------------------------------
