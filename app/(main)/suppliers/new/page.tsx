@@ -6,6 +6,7 @@
 
 import { NewSupplierForm, type PracticeContext } from '@/components/suppliers/NewSupplierForm';
 import { loadPractice } from '@/modules/goods-receipts/practice-state';
+import { usableSupplierName } from '@/modules/goods-receipts/supplier-names';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,8 @@ async function practiceContext(receiptId: string | undefined): Promise<PracticeC
     receiptId,
     ddt: `DDT${practice.number ? ` ${practice.number}` : ''}`,
     defaults: {
-      name: read?.name ?? '', email: read?.email ?? '', phone: read?.phone ?? '',
+      // Solo un nome vero: mai il contatore di pagina («1 di 1») di una pratica letta prima della correzione.
+      name: usableSupplierName(read?.name) ?? '', email: read?.email ?? '', phone: read?.phone ?? '',
       notes: [read?.vat ? `P. IVA ${read.vat}` : null, `Aggiunto dalla pratica del DDT${practice.number ? ` ${practice.number}` : ''}.`].filter(Boolean).join(' · '),
     },
     missing: [!read?.email ? 'email' : null, !read?.phone ? 'telefono' : null].filter((x): x is string => x !== null),

@@ -24,6 +24,7 @@ import * as receipts from '@/modules/goods-receipts/service';
 import { convertQty } from '@/modules/goods-receipts/units';
 import * as ordering from '@/modules/ordering/service';
 import type { PurchaseOrder } from '@/modules/ordering/types';
+import { matchSuppliers, spokenSupplier, supplierKey, usableSupplierName } from '@/modules/goods-receipts/supplier-names';
 import { fold, formatQty } from '../language';
 import { reasonOf } from '../errors';
 import { siteLink } from '../site-link';
@@ -318,6 +319,10 @@ const practiceSchema = z.object({
   answer: answerSchema.nullable().optional(), overrides: z.array(overrideSchema).max(60).optional(),
   /** false subito dopo «Lascia aperta»: la riga lasciata non si richiede nello stesso giro (solo a una ripresa). */
   reask: z.boolean().optional(),
+  /** «Fornitore aggiunto» toccato: si rileggono la pratica e l'anagrafica, nessun collegamento da solo. */
+  added: z.boolean().optional(),
+  /** Un nome scritto alla domanda sul fornitore che non indica UN fornitore: si cerca e si propone. */
+  supplierSearch: z.string().trim().min(1).max(200).optional(),
 }).strict();
 export type PracticePayload = z.infer<typeof practiceSchema>;
 
@@ -521,23 +526,103 @@ function askFor(q: Question, p: PracticeState, links: readonly VerifiedLink[], p
   }
 }
 
-async function supplierQuestion(p: PracticeState, ctx: ActionContext): Promise<PreviewResult<PracticeResolved>> {
+/** Il fornitore letto sul DDT, se è un nome: mai il contatore di pagina («1 di 1») di una pratica di prima. */
+const readNameOf = (p: PracticeState) => usableSupplierName(p.document?.supplierRead?.name);
+const ddtOf = (p: PracticeState) => `DDT${p.number ? ` ${p.number}` : ''}${p.date ? ` del ${dmy(p.date)}` : ''}`;
+type SupplierChoice = ActionContext['catalog']['suppliers'][number];
+const byRecent = (a: SupplierChoice, b: SupplierChoice) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || a.name.localeCompare(b.name, 'it');
+/** Elenco numerato: «il primo» vale per QUESTO elenco (le opzioni della domanda, nello stesso ordine). */
+function choiceList(list: SupplierChoice[]): { lines: string[]; options: { label: string; value: string }[] } {
+  const twins = new Set(list.filter((s, i) => list.findIndex((x) => supplierKey(x.name) === supplierKey(s.name)) !== i).map((s) => supplierKey(s.name)));
+  return {
+    lines: list.map((s, i) => `${i + 1}. ${s.name}${twins.has(supplierKey(s.name)) && s.email ? ` (${s.email})` : ''}`),
+    options: list.map((s, i) => ({ label: `${i + 1} · ${s.name}`.slice(0, 20), value: `fornitore:${s.id}` })),
+  };
+}
+
+/**
+ * La domanda sul fornitore della pratica. Rilegge l'anagrafica di questa organizzazione a ogni giro (`ctx.catalog`):
+ *   • `said` (un nome scritto che non indica UN fornitore): i candidati, o l'elenco, da scegliere;
+ *   • `added` («Fornitore aggiunto»): il candidato coerente col nome letto, o i fornitori più recenti da scegliere
+ *     (la sola creazione recente non collega nulla);
+ *   • altrimenti la domanda d'apertura, con il nome letto solo se è davvero un nome.
+ * Con UN fornitore dello stesso nome detto si passa alla conferma, che mostra fornitore e DDT insieme.
+ */
+async function supplierQuestion(p: PracticeState, ctx: ActionContext, how: { said?: string; added?: boolean } = {}): Promise<PreviewResult<PracticeResolved>> {
   const read = p.document?.supplierRead ?? null;
+  const readName = readNameOf(p);
+  const name = ddtOf(p);
+  const suppliers = [...ctx.catalog.suppliers];
   const link = siteLink(`/suppliers/new?pratica=${p.id}`);
   const facts = [read?.vat ? `P. IVA ${read.vat}` : null, read?.email, read?.phone ? `tel. ${read.phone}` : null].filter(Boolean).join(' · ');
-  // Fornitori con un nome che somiglia: si mostrano, mai si sceglie da soli.
-  const words = fold(read?.name ?? '').split(/[^a-z0-9]+/u).filter((w) => w.length >= 4 && !['srl', 'spa', 'snc', 's.r.l'].includes(w));
-  const similar = ctx.catalog.suppliers.filter((s) => words.some((w) => fold(s.name).includes(w))).slice(0, 2);
+  const addLine = `• Aggiungi fornitore: dall'app, con i dati del DDT già compilati${link ? `: ${link}` : ' (Fornitori › Nuovo)'}. Poi torna qui e tocca «${ADDED_SUPPLIER}».`;
+  const added = { label: ADDED_SUPPLIER, value: 'controlla' };
+  const ask = (question: string[], list: SupplierChoice[], withAdded = true): PreviewResult<PracticeResolved> => {
+    const shown = choiceList(list.slice(0, 8));
+    return {
+      kind: 'ask', field: 'practice_supplier',
+      question: [...question, ...shown.lines].join('\n'),
+      // Al massimo tre pulsanti: «Fornitore aggiunto» per primo, poi i primi dell'elenco (gli altri si scrivono).
+      options: [...(withAdded ? [added] : []), ...shown.options],
+    };
+  };
+
+  if (how.said) {
+    const found = matchSuppliers(how.said, suppliers);
+    if (found.exact.length === 1) return linkProposal(p, found.exact[0]);
+    const said = spokenSupplier(how.said).slice(0, 80);
+    if (found.exact.length > 1) {
+      return ask([`In anagrafica ci sono ${found.exact.length} fornitori che si chiamano «${said}». Quale collego al ${name}? Tocca il numero o scrivimelo.`], found.exact, false);
+    }
+    if (found.close.length > 0) {
+      return ask([`«${said}» non è scritto uguale in anagrafica. ${found.close.length === 1 ? 'Intendi questo?' : 'Intendi uno di questi?'} Lo collego al ${name} solo dopo la tua scelta:`], found.close);
+    }
+    return ask([
+      `«${said}» non è tra i fornitori della tua pasticceria. Da questa chat non creo fornitori: si aggiungono dall'app.`,
+      suppliers.length > 0 ? `Quale collego al ${name}? Scrivimi il nome o il numero:` : 'In anagrafica non ci sono fornitori.',
+    ], [...suppliers].sort(byRecent));
+  }
+
+  const fromRead = readName ? matchSuppliers(readName, suppliers) : { exact: [], close: [] };
+  const candidates = fromRead.exact.length > 0 ? fromRead.exact : fromRead.close;
+  if (how.added) {
+    if (candidates.length > 0) {
+      return ask([candidates.length === 1
+        ? `Il ${name} non è ancora collegato a un fornitore. In anagrafica c'è un fornitore con il nome letto sul DDT («${readName}»): tocca il suo nome per collegarlo, oppure scrivimi un altro nome. Collego solo dopo la tua scelta.`
+        : `Il ${name} non è ancora collegato a un fornitore. In anagrafica ci sono ${candidates.length} fornitori con il nome letto sul DDT («${readName}»): quale collego? Tocca il numero o scrivimelo.`,
+      ], candidates);
+    }
+    return ask([
+      `Il ${name} non è ancora collegato a un fornitore${readName ? `, e in anagrafica non trovo «${readName}»` : ''}.`,
+      readName ? 'Se l\'hai aggiunto con un altro nome, sceglilo qui sotto o scrivimi il nome:' : 'Sul DDT il mittente non si legge con certezza: scegli il fornitore qui sotto o scrivimi il suo nome:',
+    ], [...suppliers].sort(byRecent));
+  }
+
+  return ask([
+    readName ? `Sul DDT leggo il fornitore «${readName}»${facts ? ` (${facts})` : ''}: non è tra i tuoi fornitori.`
+      : `Sul DDT non leggo con certezza il nome del fornitore${facts ? ` (${facts})` : ''}.`,
+    addLine,
+    `• Collega a un fornitore esistente: ${candidates.length > 0 ? 'tocca il suo nome qui sotto, oppure scrivimelo' : 'scrivimi il suo nome'}.`,
+    ...(candidates.length > 0 ? ['Nomi simili in anagrafica (controlla che sia davvero lui):'] : []),
+  ].concat(candidates.length > 0 ? [] : ['Da questa chat non creo fornitori. La pratica resta aperta: la ritrovi anche nell\'app (Magazzino › Ricevimenti).']), candidates.slice(0, 2));
+}
+
+/** «S.r.l.» chiude già la frase: niente doppio punto. */
+const withStop = (name: string) => (/[.!?]$/u.test(name) ? name : `${name}.`);
+
+/** Conferma del collegamento: fornitore e DDT insieme, nessun carico. */
+function linkProposal(p: PracticeState, supplier: SupplierChoice): PreviewResult<PracticeResolved> {
+  const name = ddtOf(p);
+  const readName = readNameOf(p);
   return {
-    kind: 'ask', field: 'practice_supplier',
-    question: [
-      `Sul DDT leggo il fornitore «${read?.name ?? 'non leggibile'}»${facts ? ` (${facts})` : ''}: non è tra i tuoi fornitori.`,
-      `• Aggiungi fornitore: dall'app, con i dati del DDT già compilati${link ? `: ${link}` : ' (Fornitori › Nuovo, poi «Collega alla pratica»)'}. Poi torna qui e tocca «${ADDED_SUPPLIER}».`,
-      `• Collega a un fornitore esistente: ${similar.length > 0 ? 'tocca il suo nome qui sotto, oppure scrivimelo' : 'scrivimi il suo nome'}.`,
-      ...(similar.length > 0 ? [`Nomi simili in anagrafica: ${similar.map((s) => s.name).join(' · ')} — controlla che sia davvero lui.`] : []),
-      'Da qui non creo fornitori. La pratica resta aperta: la ritrovi anche nell\'app (Magazzino › Ricevimenti).',
-    ].join('\n'),
-    options: [{ label: ADDED_SUPPLIER, value: 'controlla' }, ...similar.map((s) => ({ label: s.name.slice(0, 20), value: `fornitore:${s.id}` }))],
+    kind: 'ready', title: `Collega fornitore · DDT${p.number ? ` ${p.number}` : ''} · ${supplier.name}`, confirmLabel: 'Collega',
+    lines: [
+      `Collego la pratica del ${name} (${p.lines.length} ${p.lines.length === 1 ? 'riga' : 'righe'}) a ${withStop(supplier.name)}`,
+      readName ? `Sul DDT il fornitore letto era «${readName}».` : 'Sul DDT il nome del fornitore non si leggeva con certezza.',
+      'Nessun carico adesso; dopo ti chiedo ciò che manca.',
+    ],
+    resolved: { kind: 'supplier', receiptId: p.id, documentId: p.documentId, supplierId: supplier.id, supplierName: supplier.name },
+    state: { supplier: p.supplierId, status: p.status },
   };
 }
 
@@ -886,26 +971,27 @@ async function previewPractice(payload: PracticePayload, ctx: ActionContext): Pr
     };
   }
 
+  // Fornitore: un vecchio pulsante non cambia il fornitore già collegato; lo stesso fornitore → la prossima domanda.
   if (answer?.kind === 'supplier') {
-    const supplier = ctx.catalog.suppliers.find((s) => s.id === answer.supplierId);
-    if (!supplier) return blocked('Quel fornitore non è più in anagrafica.');
-    if (p.supplierId && p.supplierId !== supplier.id) return blocked(`Nel frattempo la pratica è stata collegata a ${p.supplierName}: non la cambio da qui.`);
-    return {
-      kind: 'ready', title: `Collega fornitore · ${name}`, confirmLabel: 'Collega',
-      lines: [`Collego la pratica del ${name} a ${supplier.name}. Il fornitore letto sul DDT era «${p.document?.supplierRead?.name ?? '—'}».`, 'Nessun carico adesso; dopo ti chiedo ciò che manca.'],
-      resolved: { kind: 'supplier', receiptId: p.id, documentId: p.documentId, supplierId: supplier.id, supplierName: supplier.name },
-      state: { supplier: p.supplierId, status: p.status },
-    };
+    if (p.supplierId && p.supplierId !== answer.supplierId) return blocked(`Il ${name} è già collegato a ${p.supplierName}: non lo cambio da qui.`);
+    if (!p.supplierId) {
+      const supplier = ctx.catalog.suppliers.find((s) => s.id === answer.supplierId);
+      if (!supplier) return blocked('Quel fornitore non è tra i fornitori della tua pasticceria.');
+      return linkProposal(p, supplier);
+    }
   }
+  if (!p.supplierId && (payload.added || payload.supplierSearch)) return supplierQuestion(p, ctx, { added: payload.added, said: payload.supplierSearch });
+  // Da qui la risposta sul fornitore è già nella pratica: si passa a ciò che manca.
+  const current = answer?.kind === 'supplier' ? null : answer;
 
   const state = p.supplierId ? await receiving.loadReceivingState({ supplierId: p.supplierId, number: null, date: null }) : null;
-  const q = nextQuestion(p, state?.links ?? [], state?.products ?? [], answer, payload.reask !== false);
+  const q = nextQuestion(p, state?.links ?? [], state?.products ?? [], current, payload.reask !== false);
   if (q?.kind === 'supplier_missing') return supplierQuestion(p, ctx);
-  if (q?.kind === 'remember') return askFor(q, p, state!.links, state!.products, answer);
-  if (answer?.kind === 'links' && answer.choice !== 'each') return draftLinks(p, answer.choice);
-  if (answer && answer.kind !== 'links') {
+  if (q?.kind === 'remember') return askFor(q, p, state!.links, state!.products, current);
+  if (current?.kind === 'links' && current.choice !== 'each') return draftLinks(p, current.choice);
+  if (current && current.kind !== 'links') {
     // La risposta riguarda una riga che nel frattempo è stata completata (anche dall'app): non la riscrivo.
-    return draftAnswer(p, answer);
+    return draftAnswer(p, current);
   }
   if (q) return askFor(q, p, state!.links, state!.products, null);
   return finalSummary(p, payload.overrides ?? []);
@@ -919,7 +1005,7 @@ async function applyPractice(resolved: PracticeResolved, ctx: ActionContext) {
   switch (resolved.kind) {
     case 'supplier': {
       const out = await receiving.setReceiptSupplier(resolved.receiptId, resolved.supplierId);
-      return { lines: [`Pratica collegata a ${out.supplierName}.${out.changed ? '' : ' (Era già collegata.)'}`], next };
+      return { lines: [`Pratica collegata a ${withStop(out.supplierName)}${out.changed ? '' : ' (Era già collegata.)'}`], next };
     }
     case 'draft': {
       await receiving.receiveDeliveryNote(resolved.command, ctx.requestKey);
@@ -1019,9 +1105,12 @@ export function practiceAnswer(field: string, position: number | undefined, repl
   };
   switch (field) {
     case 'practice_supplier':
-      if (said === 'controlla' || fold(said) === fold(ADDED_SUPPLIER)) return { ...base };
+      // «Fornitore aggiunto»: si rilegge (pratica e anagrafica), non si collega nulla da solo.
+      if (said === 'controlla' || fold(said) === fold(ADDED_SUPPLIER)) return { ...base, added: true };
       if (said.startsWith('fornitore:')) return { ...base, answer: { kind: 'supplier', supplierId: said.slice(10) } };
-      return supplierId ? { ...base, answer: { kind: 'supplier', supplierId } } : null;
+      if (supplierId) return { ...base, answer: { kind: 'supplier', supplierId } };
+      // Un nome che non indica UN fornitore: la pratica cerca e propone (mai il più simile da solo).
+      return said ? { ...base, supplierSearch: said.slice(0, 200) } : null;
     case 'practice_pack': {
       if (position === undefined) return null;
       if (leave) return { ...base, answer: { kind: 'open', position, why: 'confezione da convertire' } };

@@ -183,7 +183,7 @@ describe('B · coda per cause: una causa, una voce, una correzione', () => {
     // La chat non offre il collegamento: nessuna proposta, nessun pulsante.
     expect(await openProposals(w)).toBe(0);
     // Chiederlo in chat resta vietato, come ogni impostazione della cassa.
-    expect(body(await w.chat.say('collega il pos'))).toMatch(/Da WhatsApp non si possono modificare le impostazioni/);
+    expect(body(await w.chat.say('collega il pos'))).toMatch(/Da questa chat non si possono modificare le impostazioni/);
   });
 
   it('un solo collegamento dal sito chiude tutte e 30 le occorrenze: la voce sparisce dalla coda', async () => {

@@ -34,6 +34,7 @@ export async function loadCatalog(): Promise<Catalog> {
     suppliers: suppliers.map((s) => ({
       id: s.id, name: s.name, connected: s.channel === 'bakeryos',
       connectionId: s.channel === 'bakeryos' ? s.connectionId : null, supplierOrgId: s.channel === 'bakeryos' ? s.supplierOrgId : null,
+      email: s.email ?? null, createdAt: s.createdAt ?? null,
     })),
   };
 }

@@ -85,7 +85,7 @@ export const placeShared: WriteAction<Payload, Resolved> = {
   async preview(payload, ctx) {
     // Fornitore e ingredienti riletti dall'anagrafica dell'organizzazione: un id estraneo non passa.
     const known = ctx.catalog.suppliers.find((s) => s.id === payload.supplierId);
-    if (!known) return blocked('Questo fornitore non è nella tua anagrafica. Da WhatsApp non si possono aggiungere nuovi fornitori: scegline uno già presente.');
+    if (!known) return blocked('Questo fornitore non è nella tua anagrafica. Da questa chat non si possono aggiungere nuovi fornitori: scegline uno già presente.');
     const supplier = connectedSupplier(ctx, payload.supplierId);
     if (!supplier) return blocked(`${known.name} non risulta più collegato a BakeryOs: riscrivimi l'ordine e lo preparo come bozza.`);
     for (const line of payload.lines) {

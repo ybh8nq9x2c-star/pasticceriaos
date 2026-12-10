@@ -384,7 +384,7 @@ export const openFromDocument: WriteAction<FromDocPayload, FromDocResolved> = {
     if (!supplier) {
       return {
         kind: 'ask', field: 'supplier',
-        question: `${payload.supplierSaid ? `Sul documento leggo «${payload.supplierSaid}», che non è tra i tuoi fornitori.` : 'Non leggo il fornitore sul documento.'} Da WhatsApp non si possono aggiungere nuovi fornitori: scrivimi il nome di un fornitore già presente.`,
+        question: `${payload.supplierSaid ? `Sul documento leggo «${payload.supplierSaid}», che non è tra i tuoi fornitori.` : 'Non leggo il fornitore sul documento.'} Da questa chat non si possono aggiungere nuovi fornitori: scrivimi il nome di un fornitore già presente.`,
       };
     }
     const missing = payload.lots.findIndex((l) => l.unreadable && l.lotNumber === null);

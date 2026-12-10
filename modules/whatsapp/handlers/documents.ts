@@ -205,7 +205,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     if (!supplier) {
       return {
         kind: 'ask', field: 'supplier',
-        question: `${payload.supplierSaid ? `Sul documento leggo «${payload.supplierSaid}», che non è tra i tuoi fornitori.` : 'Non leggo il fornitore sul documento.'} Da WhatsApp non si possono aggiungere nuovi fornitori: scrivimi il nome di un fornitore già presente e tengo il documento da parte.`,
+        question: `${payload.supplierSaid ? `Sul documento leggo «${payload.supplierSaid}», che non è tra i tuoi fornitori.` : 'Non leggo il fornitore sul documento.'} Da questa chat non si possono aggiungere nuovi fornitori: scrivimi il nome di un fornitore già presente e tengo il documento da parte.`,
       };
     }
     if (payload.lines.length === 0) {

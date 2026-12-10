@@ -1066,6 +1066,21 @@ La riga d'attenzione del menu dice subito che cosa richiede attenzione (senza co
   come «Completa prezzi», senza toccare il magazzino.
 - **Fornitore**: dal canale mai creato (P0260). Si sceglie fra i simili o si va a `/suppliers/new?pratica=<id>`
   (precompilato dal server) e si torna con «Fornitore aggiunto». Il viewer non scrive.
+  Dal primo collaudo dal telefono (10 dicembre 2026, `fix/fornitore-pratica`):
+  - **Mittente** (`goods-receipts/supplier-names.ts`, `senderName`): mai il contatore di pagina («1 di 1»,
+    «Pagina 1 di 2»), mai il destinatario («Spett.le», «Destinatario», «Cliente»), si ferma all'intestazione
+    della tabella; con solo la P. IVA → nessun nome («Sul DDT non leggo con certezza il nome del fornitore»).
+    Un nome salvato prima della correzione passa da `usableSupplierName` (riepilogo e precompilato di `/suppliers/new`).
+  - **«Fornitore aggiunto»** (`added` nel payload) rilegge pratica e `ctx.catalog` (ricaricato a ogni turno):
+    collegata → prossima domanda; non collegata → i candidati col nome letto (o i più recenti se il mittente è
+    incerto) come scelta numerata. **Mai un collegamento senza la scelta e «Collega»**, nemmeno col fornitore appena creato.
+  - **Risposte** (`supplierSearch` / `matchSuppliers`): maiuscole, punteggiatura, forme societarie e il refuso «S.r.I.»
+    non contano; un nome quasi uguale è un indizio («Intendi…»), due omonimi → scelta esplicita con l'email.
+    «il primo» usa `pending.options` della domanda mostrata, non l'anagrafica di adesso. Un id di un'altra
+    organizzazione non è nel catalogo → rifiutato. Un comando scritto durante la domanda resta un comando.
+  - La conferma mostra insieme **fornitore e numero del DDT**; dopo «Collega» la domanda sul fornitore è chiusa e un
+    vecchio pulsante non cambia il fornitore («già collegato… non lo cambio da qui»). Nei testi: «dall'app», «da questa chat».
+  - Collaudo: `__integration__/41-ddt-fornitore-pratica.itest.ts`; giro da telefono `e2e/tests/86-telegram.spec.ts` T12.
 - **Duplicati**: stesso file (sha) o stessa identità con le stesse righe → riprende da sola (`PreviewResult`
   `continue`); se la pratica è chiusa lo dice («già ricevuto… non carico nulla una seconda volta»). Righe
   coincidenti solo in parte → lo si dice e non si unisce nulla. Stesso numero in un'altra organizzazione: pratiche separate.

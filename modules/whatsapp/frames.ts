@@ -36,6 +36,9 @@ export interface SupplierRef extends Ref {
   /** Collegamento attivo e organizzazione del fornitore: valorizzati solo se `connected`. */
   connectionId: string | null;
   supplierOrgId: string | null;
+  /** 100 — per distinguere due omonimi e ordinare i più recenti nella domanda sul fornitore di una pratica. */
+  email?: string | null;
+  createdAt?: string | null;
 }
 export interface Catalog {
   recipes: RecipeRef[];

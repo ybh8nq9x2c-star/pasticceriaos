@@ -164,7 +164,7 @@ describe('la foto di un DDT', () => {
     const docs = (await documents()).length;
     const out = await w.chat.photo({ text: ddt('DDT-2026-0600', 'CASEIFICIO IGNOTO SRL') }, 'archivia');
     expect(body(out)).toMatch(/non è tra i tuoi fornitori/);
-    expect(body(out)).toMatch(/Da WhatsApp non si possono aggiungere nuovi fornitori/);
+    expect(body(out)).toMatch(/Da questa chat non si possono aggiungere nuovi fornitori/);
     expect(out.some((m) => m.type === 'buttons' && m.buttons.some((b) => b.id.endsWith(':confirm')))).toBe(false);
     const wrong = await w.chat.say('Caseificio Ignoto');
     expect(body(wrong)).toMatch(/non è tra i tuoi fornitori/);
