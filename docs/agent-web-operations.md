@@ -121,3 +121,28 @@ Da annotare per ogni telefono: modello, browser e versione, esito di ogni riga, 
 | Microfono | — (non provato) | Solo la prova manuale del §4 |
 | Telegram | Server Telegram finto in locale | Motore, collegamento, recupero |
 | Database, RLS, trigger, storage | — | Stack Supabase locale, catena completa delle migration |
+
+## 6. Prove nel browser (spec `9991-agente-web`) e pannello chiuso
+
+| Garanzia | Prova | Che cosa asserisce |
+|---|---|---|
+| A pannello chiuso «Oggi» non carica nulla dell'agente | A11 (telefono 390 px e desktop 1280 px, con una conversazione e un PDF già esistenti) | nessuna azione del server, nessuna richiesta allo storage, nessuno script caricato che contenga il codice della chat; all'apertura lo script arriva e la conversazione si legge |
+| «Riprova» riusa lo stesso evento | A12 | evento `failed` → un tocco → risposta; numero di eventi invariato, lo stesso evento passa a `done` |
+| Esito definitivo dopo il doppio tocco | A13 | «Sto già eseguendo…» → l'esito della **stessa** proposta compare da solo («fatto, una volta sola» con la ricevuta); nessuna scrittura dal secondo tocco |
+| Allegato non inviato conservato | A14 | invio interrotto → 0 eventi; dopo il ricaricamento il file è ancora fra i non inviati; «Riprova» → 1 evento, 1 oggetto nel deposito |
+| Rete assente, risposta persa | A6 | messaggio fra i non inviati anche dopo il ricaricamento; ritentativo con la stessa chiave: 1 evento, 1 proposta |
+
+Peso della pagina: la chat è un modulo caricato all'apertura del pannello (`next/dynamic`), fuori dal primo
+caricamento di «Oggi».
+
+## 7. Condizioni dei collaudi locali emerse in questa verifica
+
+- **Fra mezzanotte e l'una (Europe/Rome)** alcuni collaudi confrontano una data UTC con «oggi» di Roma e falliscono
+  anche su `origin/main`: `10-ordini-collegati` (4 casi, `shared-orders.ts` usa `submittedAt.slice(0,10)`), `86·T3`
+  («di oggi» su un ordine che il seed data con `current_date` UTC). Le esecuzioni registrate sono fatte dopo l'una.
+- `88-persone-accessi` usava una chat fissa: dopo un giro completo, al primo giro dopo l'avvio dell'app P3 riceveva
+  «non fai più parte…» invece di «non è collegata» (anche su `origin/main` `046bfe1`). Ora la chat è nuova a ogni giro.
+- `999·V1` richiede due prodotti al banco (il selettore «Prodotto» compare da due in su): il secondo è ora della
+  fixture. Era rossa anche su `origin/main` `046bfe1` con lo stesso seed.
+- Le misure `domani-paths` vanno eseguite **dopo** `86-telegram` sullo stesso seed (86 chiude l'ordine di burro del
+  seed, che altrimenti si somma a quello della fixture).
