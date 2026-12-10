@@ -746,6 +746,19 @@ describe('errori senza riscrivere: stesso evento, stessa proposta, stesse chiavi
     expect(await stored()).toBe(objects);
   });
 
+  it('una foto oltre il limite di lettura è rifiutata prima di salvarla: niente file che «Riprova» non potrebbe mai leggere', async () => {
+    const objects = await stored();
+    const clientId = randomUUID();
+    const small = png(7900 + Math.floor(Math.random() * 1e6));
+    // Un PNG con un blocco di dati immagine in più (IDAT) che lo porta oltre 8 MB.
+    const pad = Buffer.alloc(8 * 1024 * 1024 + 64, 0x41);
+    const head = Buffer.alloc(8); head.writeUInt32BE(pad.length, 0); head.write('IDAT', 4, 'ascii');
+    const big = Buffer.concat([small.subarray(0, small.length - 12), head, pad, Buffer.alloc(4), small.subarray(small.length - 12)]);
+    await expect(owner.upload(big, 'grande.png', 'image/png', null, null, clientId)).rejects.toThrow(/troppo grande/u);
+    expect(await events(clientId)).toBe(0);
+    expect(await stored()).toBe(objects);
+  });
+
   it('la ripresa non attraversa le persone: il messaggio di un collega «non esiste»', async () => {
     const clientId = randomUUID();
     const broken = vi.spyOn(repo, 'expireProposals').mockRejectedValueOnce(new Error('database non raggiungibile'));

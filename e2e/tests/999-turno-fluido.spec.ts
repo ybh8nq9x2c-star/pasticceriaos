@@ -26,6 +26,9 @@ const tag = randomUUID().slice(0, 6);
 const NAMES = [`Fluido Alfa ${tag} uno`, `Fluido Alfa ${tag} due`, `Fluido Beta ${tag} uno`, `Fluido Beta ${tag} due`, `Fluido Unico ${tag}`];
 const recipe = randomUUID();
 const RECIPE = `Fluido Banco ${tag}`;
+// Il selettore «Prodotto» del Banco compare da due prodotti in su: la prova non può dipendere da ciò che altri
+// collaudi hanno lasciato al banco (su uno stack appena seminato non c'è nulla). Il secondo prodotto è della fixture.
+const recipeBis = randomUUID();
 let bakeryOrg = '';
 let supplierOrg = '';
 let ownerId = '';
@@ -41,17 +44,19 @@ test.beforeAll(() => {
   expect(supplierOrg).toMatch(/^[0-9a-f-]{36}$/);
   db(`insert into public.ingredient_products (organization_id, name, unit) values ${NAMES.map((n) => `('${bakeryOrg}', '${n}', 'kg')`).join(', ')};
       insert into public.recipes (id, organization_id, name, category, base_portions, yield_quantity, yield_unit) values ('${recipe}', '${bakeryOrg}', '${RECIPE}', 'Fixture', 20, 20, 'pz');
+      insert into public.recipes (id, organization_id, name, category, base_portions, yield_quantity, yield_unit) values ('${recipeBis}', '${bakeryOrg}', '${RECIPE} bis', 'Fixture', 5, 5, 'pz');
       insert into public.finished_goods_movements (organization_id, recipe_id, movement_type, quantity_delta, notes, performed_by)
-        values ('${bakeryOrg}', '${recipe}', 'production_output', 20, 'fixture 999', '${ownerId}');`);
+        values ('${bakeryOrg}', '${recipe}', 'production_output', 20, 'fixture 999', '${ownerId}'),
+               ('${bakeryOrg}', '${recipeBis}', 'production_output', 5, 'fixture 999', '${ownerId}');`);
 });
 
 test.afterAll(() => {
   if (!bakeryOrg) return;
   // Il registro del banco non si cancella: la ricetta di prova esce dal Banco disattivandola e azzerando il saldo.
   db(`insert into public.finished_goods_movements (organization_id, recipe_id, movement_type, quantity_delta, notes, performed_by)
-        select '${bakeryOrg}', '${recipe}', 'manual_adjustment', -current_quantity, 'fixture 999 chiusura', '${ownerId}'
-        from public.finished_goods_levels where organization_id = '${bakeryOrg}' and recipe_id = '${recipe}' and current_quantity <> 0;
-      update public.recipes set is_active = false where id = '${recipe}';`);
+        select '${bakeryOrg}', recipe_id, 'manual_adjustment', -current_quantity, 'fixture 999 chiusura', '${ownerId}'
+        from public.finished_goods_levels where organization_id = '${bakeryOrg}' and recipe_id in ('${recipe}', '${recipeBis}') and current_quantity <> 0;
+      update public.recipes set is_active = false where id in ('${recipe}', '${recipeBis}');`);
   db(`delete from public.ingredient_products where organization_id = '${bakeryOrg}' and name like 'Fluido % ${tag}%';
       delete from public.customer_orders where organization_id = '${bakeryOrg}' and notes = 'fixture 999 ${tag}';
       delete from public.marketplace_orders where supplier_org_id = '${supplierOrg}' and notes like 'fixture 999 ${tag}%';`);

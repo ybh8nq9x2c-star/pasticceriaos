@@ -46,6 +46,8 @@ const BUCKET = 'agent-media';
 const THREAD_EVENTS = 40;
 const MAX_TEXT = 2000;
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
+/** Lo stesso limite con cui il motore legge una foto (`engine.ts`). */
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 /** Chi elabora un messaggio del sito lo tiene per questo tempo; poi il recupero lo riprende. */
 export const WEB_LEASE_MS = 150_000;
 const RESUME_GRACE_MS = 45_000;
@@ -245,6 +247,8 @@ export async function prepareWebMedia(file: File): Promise<PreparedMedia> {
   }
   const upload = await prepareUpload(file);
   if (!upload.ok) throw new BusinessRuleError(upload.message);
+  // Una foto oltre il limite di lettura del motore verrebbe salvata e poi mai letta: si rifiuta prima, con il motivo.
+  if (upload.type !== 'application/pdf' && upload.body.byteLength > MAX_IMAGE_BYTES) throw new BusinessRuleError('La foto è troppo grande (oltre 8 MB): scattala a risoluzione più bassa, oppure manda il PDF.');
   return { kind: upload.type === 'application/pdf' ? 'document' : 'image', mime: upload.type, extension: upload.extension, body: upload.body };
 }
 

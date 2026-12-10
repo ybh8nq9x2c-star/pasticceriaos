@@ -35,6 +35,8 @@ export interface ThreadProposal {
 
 /** Frase di `settle.ts` (UNCONFIRMED): la conferma è partita e l'esito non è ancora noto. */
 export const UNCONFIRMED_PREFIX = 'Non ho ancora la conferma dell\'esito.';
+/** Gli errori con cui `settle.ts` e il database (095) chiudono una proposta dall'esito incerto. */
+const UNCERTAIN_ERROR = /esito non confermato|certezza dell'esito|Esito non verificato/u;
 const CONFIRM_TAP = /^p:([0-9a-f-]{36}):\d+:confirm$/u;
 /** Risposte che dicono soltanto «è in corso»: l'esito vero è nella proposta. */
 const withoutOutcome = (body: string) => body.startsWith(BUSY_APPLYING) || body.startsWith(STALE_APPLYING) || body.startsWith(UNCONFIRMED_PREFIX);
@@ -49,9 +51,11 @@ export function outcomeOf(p: ThreadProposal): WebOutcome | null {
     return { proposalId: p.id, status: 'applying', lines: [p.interrupted ? 'La conferma è rimasta senza risposta: ne verifico l\'esito, senza ripeterla.' : 'La conferma è ancora in corso: l\'esito compare qui.'], ...(p.interrupted ? { verify: true } : {}) };
   }
   if (p.status === 'failed') {
-    return p.error === 'esito non confermato'
+    // Esito non verificabile (azione non ripetibile senza rischio, conferma interrotta e poi accesso tolto): la
+    // scrittura può essere avvenuta. Mai «riprova», mai «nulla è stato registrato».
+    return UNCERTAIN_ERROR.test(p.error ?? '')
       ? { proposalId: p.id, status: 'uncertain', lines: ['Esito non verificabile da qui: controlla il registro prima di riprovare. Non la ripeto da solo.'] }
-      : { proposalId: p.id, status: 'failed', lines: [`Esito: non è andata a buon fine${p.error ? `: ${p.error}` : ''}. Nulla è stato registrato.`] };
+      : { proposalId: p.id, status: 'failed', lines: ['Esito: non è andata a buon fine.', ...(p.error ? [p.error] : [])] };
   }
   // Tornata aperta (il gestionale era cambiato: c'è un riepilogo nuovo) o chiusa senza effetto.
   if (p.status === 'open') return null;

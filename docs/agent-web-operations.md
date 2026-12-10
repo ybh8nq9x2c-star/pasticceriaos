@@ -1,0 +1,123 @@
+# Agente nel sito — errori, allegati, limiti, prove manuali
+
+Riferimenti: [ADR 019](adr/019-agent-in-site.md), `modules/whatsapp/web.ts`, `components/agent/AgentChat.tsx`,
+collaudo `modules/whatsapp/__integration__/42-agente-web.itest.ts`. Vale per la chat «Chiedi all'agente» del sito
+(canale `web`, migration 101). Telegram e WhatsApp non cambiano.
+
+## 1. Errori: che cosa resta e che cosa offre il pannello
+
+Regola: un errore non fa mai nascere un'operazione nuova. La ripresa riusa lo stesso evento
+(`whatsapp_events`, chiave `web:<utente>:<chiave dell'invio>`), la stessa proposta e la stessa chiave di comando
+(`request_key`). Dove l'esito di una scrittura è incerto il pannello non dice mai «riprova».
+
+| Caso | Che cosa c'è nel database | Che cosa fa il pannello | Prova |
+|---|---|---|---|
+| **Prima dell'acquisizione** — rete assente, sessione scaduta, troppi messaggi nel minuto, tetto dei file, risposta del server mai arrivata | Nessun evento. Per i rifiuti di limite nemmeno il file nel deposito. | Il messaggio resta fra i «non inviati» con il suo testo (nel dispositivo, `localStorage`) e il suo allegato (nel dispositivo, IndexedDB): sopravvive a chiusura e ricaricamento. «Riprova» rimanda lo **stesso invio con la stessa chiave**; se nel frattempo era arrivato, non nasce un doppione. | 42 · «errore PRIMA dell'acquisizione…», «limiti dei file PRIMA di salvarli…», «lo stesso messaggio rimandato (risposta persa)…» · e2e 9991 A6 |
+| **Giorno della pagina cambiato** (mezzanotte passata con «Domani» aperto) | Nessun evento. | Avviso con il giorno aggiornato; il testo torna nel campo, un allegato resta fra i non inviati e riparte con il giorno nuovo. | 42 · «passata la mezzanotte…» |
+| **Transitorio durante l'elaborazione** (eccezione tecnica) | Evento `failed`, senza risposta; le proposte nate in quel turno sono `superseded` (non confermabili). | Avviso «non ho eseguito nessuna operazione» con **«Riprova»**: riparte lo stesso evento (`retryConcluded`). Lo stesso vale se il dispositivo rimanda l'invio. | 42 · «errore tecnico nell'elaborazione…», «lo stesso invio rimandato dal dispositivo…» |
+| **Transitorio durante la lettura** di foto, PDF, vocale (lettore non raggiungibile, file non scaricato) | Evento `done` con `transcript_status = errore_tecnico`; il file è nel deposito. | La risposta dice «tocca Riprova tra poco, il file è già qui» e porta **«Riprova»**: stesso evento, stesso file, nessun nuovo caricamento. | 42 · «errore transitorio nella lettura di una foto…», «file non più scaricabile…» |
+| **Elaborazione interrotta** (processo fermato a metà) | Evento `received`. | «Sto leggendo…»; il recupero (`sweepWeb`) lo riprende dal solo database. Dopo 30 minuti si chiude con l'avviso e resta ripetibile con «Riprova». | 42 · «lavoro interrotto…», «un messaggio fermo da troppo…» |
+| **Errore permanente del contenuto** (foto senza testo leggibile, lettura troncata, formato non ammesso, vocale troppo lungo) | Evento `done` con la risposta che dice che cosa fare. | Nessuna ripresa: rileggere lo stesso file darebbe lo stesso esito. Serve un file diverso, e la risposta lo dice. | 42 · «errore permanente del contenuto…», «un file che non è ciò che dichiara…» |
+| **Operazione applicata, risposta persa** (scrittura avvenuta, ricevuta non salvata) | Proposta `applying` con i valori partiti (`payload.applying`) e `interrupted`. | Sotto «Non ho ancora la conferma dell'esito» il pannello **verifica** la stessa proposta (`verifyWebOutcome` → `recoverProposal`, stessa `request_key`): mostra «Esito: fatto, una volta sola» con la ricevuta salvata. La stessa verifica avviene al messaggio successivo e da «Da confermare». | 42 · «operazione applicata ma risposta persa…» |
+| **Esito incerto** (azione non ripetibile senza rischio; conferma interrotta e poi accesso tolto) | Proposta `failed` con «esito non confermato» / «Esito non verificato». | «Esito non verificabile da qui: controlla il registro prima di riprovare. Non la ripeto da solo.» Mai «riprova», mai «nulla è stato registrato». | unit `web-thread.test.ts` · 42 · «conferma rimasta a metà, poi rimozione…» |
+| **Doppio tocco / conferma contemporanea** da un'altra superficie | Una sola proposta passa da `open` ad `applying` (`settle.ts`); il secondo tocco riceve «Sto già eseguendo…». | Sotto quella risposta compare l'**esito della stessa proposta** appena c'è (ricevuta, rifiuto, incerto); finché è in corso il pannello continua a rileggere. | 42 · «doppio tocco mentre la conferma è in corso…», «doppio tocco e ritentativo…» |
+
+Non cambia: il ruolo è riletto a ogni ripresa (chi è stato declassato o rimosso non recupera una scrittura), e la
+ripresa vale solo per i messaggi della propria conversazione.
+
+## 2. Allegati: ciclo di vita
+
+Deposito: bucket privato `agent-media` (migration 101): 10 MB a file, solo PDF, JPEG, PNG, WebP, Ogg. Nessuna
+policy: lo legge e lo scrive solo il server (service role). Percorso: `<pasticceria>/<utente>/<chiave dell'invio>.<est>`.
+
+| Stato del file | Dove sta | Chi lo legge | Quando non serve più |
+|---|---|---|---|
+| **Non ancora inviato** (rete assente, invio fallito) | Solo nel dispositivo (IndexedDB `bos-agent-outbox-files`, per persona). | Il pannello, per riprovare. | Appena l'invio riesce o la persona tocca «Scarta»: il pannello lo toglie. |
+| **Caricato, evento non nato** (il salvataggio è riuscito, l'acquisizione no) | `agent-media`, **senza** riga in `whatsapp_events`. | Nessuno. Se la persona riprova con la stessa chiave, l'invio riusa quel file. | È l'unico vero **orfano**: se l'invio viene scartato resta lì. |
+| **In lettura** (evento `received`) | `agent-media` + evento con `media_id`. | Il motore (`transport.media`) e il recupero. | Mai durante la lettura. |
+| **Letto, proposta aperta** (30 minuti) o **pratica DDT aperta** | `agent-media`. | La conferma lo riscarica (`source.file()`) per archiviarlo. | Mai finché una proposta o una pratica nata da quell'evento può ancora confermarsi. |
+| **Letto, non riuscito per un problema tecnico** | `agent-media`. | «Riprova» lo rilegge. | Finché la persona può riprovare (conversazione visibile). |
+| **Confermato e archiviato** | Una **copia** va nell'archivio documenti della pasticceria (`documents.acquireDocument`); l'originale resta in `agent-media`. | L'archivio usa la copia. L'originale serve solo a un secondo tocco che ritrova la ricevuta (non rilegge il file). | L'originale è ridondante dopo l'archiviazione, ma è un documento dell'utente: **non si cancella in automatico**. |
+| **Letto e mai confermato** (proposta scaduta, annullata) | `agent-media`. | Nessuno, salvo una nuova richiesta sullo stesso messaggio. | Decisione di conservazione, non tecnica (vedi sotto). |
+
+Oggi **nessun file di `agent-media` viene cancellato**, né dal codice né da un job: è lo stesso comportamento dei
+media di Telegram (che però restano sui server di Telegram). Il rollback della 101 (`101_…_down.sql`) non elimina
+il bucket da SQL: gli oggetti si tolgono prima, a mano, dall'API dello storage.
+
+### Pulizia proposta (non attivata)
+
+Solo i temporanei **dimostrabilmente orfani**: oggetti di `agent-media` senza alcun evento che li nomini, più vecchi
+di **7 giorni**. Il margine copre con larghezza i casi in cui l'evento può ancora nascere (ritentativo dello stesso
+invio dal dispositivo: l'allegato non inviato resta nel browser e può ripartire giorni dopo) e le operazioni
+concorrenti (fra salvataggio e acquisizione passano millisecondi).
+
+Prima un elenco in sola lettura, da far girare a mano e leggere:
+
+```sql
+select o.name, o.created_at, (o.metadata ->> 'size')::bigint as bytes
+from storage.objects o
+where o.bucket_id = 'agent-media'
+  and o.created_at < now() - interval '7 days'
+  and not exists (select 1 from public.whatsapp_events e where e.media_id = o.name)
+order by o.created_at;
+```
+
+Solo dopo aver letto l'elenco, e solo con l'accordo del titolare del prodotto, la cancellazione di quei percorsi con
+l'API dello storage (mai `delete` diretto su `storage.objects`). Se un ritentativo arrivasse dopo la pulizia, l'invio
+ricarica il file dal dispositivo (stessa chiave, `upsert: false` → oggetto nuovo): nessun dato perso.
+
+**Fuori dalla proposta**, perché sono documenti dell'utente: i file con un evento (letti, confermati o no). Per quelli
+serve una decisione di conservazione (per esempio «originali già archiviati: N giorni»), che questo incarico non prende.
+
+## 3. Limiti del caricamento dal sito
+
+| Limite | Valore | Dove si applica | Prova |
+|---|---|---|---|
+| Dimensione della richiesta | 11 MB (`serverActions.bodySizeLimit`) | Next, prima del codice | — |
+| Dimensione del file | 10 MB PDF (e bucket), 8 MB foto, 4 MB vocale: rifiutati **prima** di salvare | `prepareWebMedia` e bucket | 42 · «una foto oltre il limite di lettura…», «un file che non è ciò che dichiara…» |
+| Tipo | PDF, JPEG, PNG, WebP, Ogg/Opus (WebM/Opus convertito) — verificato dai primi byte, non dal nome | `prepareUpload` | idem |
+| Durata del vocale | 120 secondi | motore, alla lettura | collaudi del canale |
+| Messaggi al minuto | 20 per conversazione | **prima** di acquisire e di salvare il file | 42 · «errore PRIMA dell'acquisizione…» |
+| File nelle 24 ore | 60 per persona e pasticceria (`WEB_MEDIA_PER_DAY`) | **prima** di salvare il file | 42 · «limiti dei file PRIMA di salvarli…» |
+
+Spazio occupato: al più 60 × 10 MB = **600 MB al giorno per persona**, e solo da chi ha una sessione valida in una
+pasticceria cliente. Un invio rifiutato non lascia né evento né oggetto. Limiti noti: il conteggio è «leggi poi
+scrivi» (due caricamenti nello stesso istante possono superare il tetto di una unità); non c'è una quota complessiva
+per pasticceria né un allarme sullo spazio del bucket — da aggiungere se il volume reale lo richiede.
+
+## 4. Prova manuale del microfono (dal telefono)
+
+Il microfono **non è stato provato in automatico**: il browser senza schermo usato dai collaudi non concede
+`getUserMedia`. I collaudi coprono solo ciò che avviene **dopo** la registrazione, con un lettore simulato
+(vocale Ogg e WebM caricati come file: 42 e 9991 A8). Questa prova è reale e va fatta a mano, su Android (Chrome)
+e su iPhone (Safari), con l'app in HTTPS.
+
+Com'è fatto oggi, da sapere prima di provare: il pulsante è uno solo, **microfono → quadrato**. Toccare il
+quadrato **ferma e invia** subito. Non c'è riascolto prima dell'invio e non c'è un annullamento della
+registrazione: una registrazione partita per errore si può solo fermare (e parte l'invio).
+
+| # | Passo | Atteso |
+|---|---|---|
+| 1 | Oggi → «Chiedi all'agente». Guarda la barra in basso. | C'è il pulsante con il microfono. Se manca, il browser non registra in Ogg o WebM/Opus: annota modello e browser. |
+| 2 | **Permesso**: tocca il microfono la prima volta. | Il browser chiede il permesso. Concedilo: il pulsante diventa un quadrato rosso. |
+| 3 | **Avvio**: di' «quanto burro mi resta?» (2–3 secondi). | Il pulsante resta il quadrato per tutta la registrazione; annota se il telefono mostra il suo indicatore del microfono. |
+| 4 | **Arresto e invio**: tocca il quadrato. | Compare il tuo messaggio «Vocale», poi «Ho ricevuto il vocale e lo sto ascoltando…», poi entro circa 20 secondi «Ho sentito: «…»» e la giacenza del burro. Nessun pulsante di conferma (è una lettura). |
+| 5 | **Scrittura da vocale**: registra «buttati un chilo di zucchero», ferma. | Arriva il riepilogo con «Conferma» e «Annulla»: nulla cambia finché non tocchi. Tocca **Annulla**. |
+| 6 | **Riascolto**: cerca un modo per riascoltare il vocale prima o dopo l'invio. | Non previsto: nella conversazione resta la riga «Vocale», senza lettore. |
+| 7 | **Annullamento della registrazione**: avvia e prova ad annullare senza inviare. | Non previsto: l'unico comando è il quadrato, che invia. Annota se serve. |
+| 8 | **Permesso negato**: nelle impostazioni del sito nel browser togli il permesso del microfono, ricarica, tocca il microfono. | Avviso «Non riesco a usare il microfono: controlla il permesso del browser, oppure scrivi il messaggio.» Niente parte, il campo di testo funziona. |
+| 9 | **Rete assente**: modalità aereo, registra e ferma; poi riattiva la rete. | Il vocale resta fra i non inviati con «Riprova» e «Scarta»; «Riprova» lo manda una volta sola. Chiudi e riapri il pannello prima di riprovare: il vocale è ancora lì. |
+| 10 | **Vocale lungo**: registra oltre due minuti. | Risposta «Il vocale è troppo lungo: mandamene uno sotto i due minuti, o dividilo.» |
+
+Da annotare per ogni telefono: modello, browser e versione, esito di ogni riga, tempo fra l'arresto e la risposta.
+
+## 5. Che cosa è simulato e che cosa è reale nei collaudi
+
+| Ambito | Simulato | Reale |
+|---|---|---|
+| Lettura di foto e vocali | Il lettore (MiMo / Claude) risponde con testi preparati | Caricamento, deposito, conversione WebM→Ogg, acquisizione, recupero, proposta, conferma, archivio |
+| Testo dei PDF | L'estrazione del testo (`extractPdfText`) | Parser del DDT, pratica, conferma |
+| Frasi libere | Le risposte di Claude | Interprete, riformulazione salvata, deduplica |
+| Microfono | — (non provato) | Solo la prova manuale del §4 |
+| Telegram | Server Telegram finto in locale | Motore, collegamento, recupero |
+| Database, RLS, trigger, storage | — | Stack Supabase locale, catena completa delle migration |

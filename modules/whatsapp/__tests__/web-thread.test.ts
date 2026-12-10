@@ -149,6 +149,13 @@ describe('ripresa ed esito definitivo', () => {
     const uncertain = threadMessages([{ ...tap, reply: busy }], p({ status: 'failed', error: 'esito non confermato' })).messages.at(-1)?.outcome;
     expect(uncertain?.status).toBe('uncertain');
     expect(uncertain?.lines.join(' ')).not.toMatch(/riprova tra poco|riscriv/iu);
+    for (const error of ['Per un problema tecnico non ho la certezza dell\'esito. Controlla nel sito prima di riprovare: non ripeto l\'operazione da solo.', 'Esito non verificato: accesso revocato']) {
+      const o = threadMessages([{ ...tap, reply: busy }], p({ status: 'failed', error })).messages.at(-1)?.outcome;
+      expect(o?.status).toBe('uncertain');
+      expect(o?.lines.join(' ')).not.toMatch(/[Nn]ulla è stato registrato/u);
+    }
+    const refused = threadMessages([{ ...tap, reply: busy }], p({ status: 'failed', error: 'Non fatto: giacenza insufficiente.' })).messages.at(-1)?.outcome;
+    expect(refused).toMatchObject({ status: 'failed', lines: ['Esito: non è andata a buon fine.', 'Non fatto: giacenza insufficiente.'] });
   });
 
   it('una risposta che dice già l\'esito non ne riceve un secondo', () => {
