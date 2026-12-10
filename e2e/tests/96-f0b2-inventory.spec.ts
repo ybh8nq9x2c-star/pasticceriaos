@@ -65,10 +65,10 @@ test('F0b-2 · Materie: eccezioni visibili e scorte registrate in un dettaglio',
 
   const search = summary.getByRole('search');
   await search.getByRole('searchbox').fill('Burro');
-  const submitted = page.waitForRequest((request) => request.isNavigationRequest()
-    && request.method() === 'GET' && new URL(request.url()).pathname === '/inventory/cerca');
+  // L'invio è una navigazione interna (next/form): niente richiesta di documento. Conta l'indirizzo, che porta
+  // il termine sia nell'elenco dei risultati sia nella scheda aperta dall'unico risultato.
   await search.getByRole('button', { name: 'Cerca' }).click();
-  expect(new URL((await submitted).url()).searchParams.get('q')).toBe('Burro');
+  await expect(page).toHaveURL(/\/inventory\/(cerca|scheda\/[a-z]+\/[0-9a-f-]{36})\?q=Burro$/);
   const result = page.getByTestId('stock-search-results').getByRole('link', { name: /Burro/ }).first();
   const answer = page.getByTestId('stock-answer').filter({ hasText: 'Burro' });
   await expect(result.or(answer)).toBeVisible();
