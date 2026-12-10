@@ -500,6 +500,33 @@ describe('ruoli, altra pasticceria, revoca', () => {
     await w.db.from('org_members').update({ role: 'baker' }).eq('organization_id', w.orgId).eq('user_id', baker.userId);
   });
 
+  it('chi passa a un\'altra pasticceria ricomincia da capo: la conversazione di prima non si legge, la proposta di prima non vale', async () => {
+    const mover = await addMember(w, 'baker', { link: false });
+    const mine = new Panel(mover, w.chat);
+    const before = await stockOf(w, w.ingredients.zucchero);
+    const reply = await mine.say('buttati 1 kg di zucchero');
+    const proposalId = button(reply, 'confirm').split(':')[1];
+    const old = await repo.findActiveLink({ channel: 'web', waUserId: `web:${mover.userId}`, waPhone: null });
+    expect(old?.organization_id).toBe(w.orgId);
+    // La persona cambia pasticceria (un account, una pasticceria): al prossimo ingresso il server apre un'altra conversazione.
+    const moved = await w.db.from('org_members').update({ organization_id: other.orgId }).eq('user_id', mover.userId);
+    expect(moved.error).toBeNull();
+    const thread = await mine.open();
+    expect(thread.messages).toEqual([]);
+    const now = await repo.findActiveLink({ channel: 'web', waUserId: `web:${mover.userId}`, waPhone: null });
+    expect(now?.organization_id).toBe(other.orgId);
+    expect(now?.id).not.toBe(old!.id);
+    const { data: closed } = await w.db.from('whatsapp_links').select('status').eq('id', old!.id).single();
+    expect((closed as { status: string }).status).not.toBe('active');
+    const { data: proposal } = await w.db.from('whatsapp_proposals').select('status').eq('id', proposalId).single();
+    expect((proposal as { status: string }).status).not.toBe('open');
+    // Il pulsante di prima, toccato dalla nuova pasticceria, non scrive in quella vecchia né in quella nuova.
+    await mine.tap(button(reply, 'confirm'));
+    expect(await stockOf(w, w.ingredients.zucchero)).toBe(before);
+    expect(JSON.stringify((await mine.open()).messages)).not.toMatch(/zucchero: \d|Scarto di Zucchero/iu);
+    expect(await count(w, 'inventory_movements', (q) => q.eq('performed_by', mover.userId))).toBe(0);
+  });
+
   it('un\'altra pasticceria: dati suoi, conversazione sua, e il pulsante di un altro non vale', async () => {
     const theirs = new Panel(other, other.chat);
     const reply = await owner.say('buttati 1 kg di mandorle');
