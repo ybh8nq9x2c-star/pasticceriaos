@@ -7,7 +7,9 @@
 //   • fornitori: creare, modificare, disattivare, collegare — neppure
 //     indirettamente (import DDT, «crea prodotto dalla riga», ordini). Dal 094 un
 //     DDT può far nascere PRODOTTI a catalogo, mai un fornitore: se il fornitore
-//     del documento non è in anagrafica il lavoro resta in attesa;
+//     del documento non è in anagrafica il lavoro resta in attesa (dal 100 come
+//     pratica, che l'app completa con «Aggiungi fornitore»). Scegliere QUALE
+//     fornitore esistente ha consegnato un DDT non è scrivere il fornitore;
 //   • impostazioni: ruoli e permessi, dati dell'organizzazione, integrazioni,
 //     credenziali, POS, notifiche, soglie minime, listini, settimana tipo,
 //     collegamento WhatsApp stesso.
@@ -24,6 +26,7 @@ import * as orders from './handlers/orders';
 import { placeShared } from './handlers/shared-orders';
 import * as receipts from './handlers/receipts';
 import * as receiving from './handlers/receiving';
+import * as practice from './handlers/practice';
 import * as documents from './handlers/documents';
 import * as inventory from './handlers/inventory';
 import * as counter from './handlers/counter';
@@ -44,6 +47,9 @@ const LIST: Action[] = [
   receipts.query, receipts.record, receipts.recordWithoutOrder, receipts.receiveAll, receipts.open, receipts.openFromDocument,
   // 094: DDT → catalogo → ricevimento. Prodotti nuovi solo per un fornitore GIÀ in anagrafica.
   receiving.receiveDocument, receiving.addFromDocument,
+  // 100: pratica del DDT da UNA foto. Il fornitore nuovo si aggiunge dall'app (link con i dati letti); dalla chat
+  // la pratica si collega solo a un fornitore GIÀ in anagrafica, come la scelta del fornitore di un DDT.
+  practice.openPractice, practice.practice,
   documents.query, documents.archiveSource, documents.archiveExisting, documents.match, documents.resolveAnomaly, documents.applyPrices,
   inventory.stock, inventory.lowStock, inventory.expiring, inventory.count, inventory.waste,
   counter.remaining, counter.wasteFinished, counter.close, counter.sale, counter.today,

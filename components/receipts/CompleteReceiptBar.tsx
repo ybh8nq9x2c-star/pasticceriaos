@@ -78,6 +78,11 @@ export function CompleteReceiptBar({
   const preview = useMemo(() => computeReceiptStatus(receipt.lines), [receipt.lines]);
   // Righe d'ordine oltre il residuo dell'ordine (stessa regola del rifiuto P0046): sulle righe salvate.
   const overOrder = useMemo(() => overResidualLines(receipt.lines, receipt.orderLines), [receipt.lines, receipt.orderLines]);
+  // I DDT (numero nella chiave della riga, «5912·code:…») da cui vengono le righe oltre il residuo.
+  // Le righe in bozza della riga d'ordine (non la prima: può essere quella di un altro DDT, già caricata).
+  const fromDdt = useMemo(() => [...new Set(overOrder.flatMap((o) => receipt.lines
+    .filter((l) => l.orderLineItemId === o.orderLineItemId && l.qtyReceived > l.qtyPosted && (l.documentKey ?? '').includes('·'))
+    .map((l) => l.documentKey!.split('·')[0])))], [overOrder, receipt.lines]);
   const hasWork = toPost.length > 0 || draft.dirtyCount > 0;
   const canComplete = editable && hasWork && blocking.length === 0;
   const canCancel = editable && receipt.lines.every((l) => l.qtyPosted === 0);
@@ -256,6 +261,14 @@ export function CompleteReceiptBar({
                 <p className="mt-1 text-warning-strong">
                   Correggi la quantità, oppure registra la merce in più in un ricevimento senza ordine.
                 </p>
+                {fromDdt.length > 0 && (
+                  // 100: la riga viene da una pratica del DDT: «Registra questo DDT» nel suo pannello divide da sola la parte
+                  // in più (fuori ordine, lotto per lotto), senza foto nuova né lotti da ricopiare. Anche in chat.
+                  <p className="mt-1 text-ink-muted" data-testid="receipt-over-residual-practice">
+                    Dal DDT {fromDdt.join(', ')}: usa «Registra questo DDT» nel pannello della pratica (o in chat «riprendi DDT {fromDdt[0]}»):
+                    carica il residuo dell&apos;ordine e mette il resto fuori ordine, con i suoi lotti e le scadenze.
+                  </p>
+                )}
               </div>
             )}
             {blocking.length > 0 && (

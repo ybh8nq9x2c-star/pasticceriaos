@@ -23,6 +23,12 @@ import type { ReceiptDetail } from './types';
 
 const uuid = z.string().uuid();
 const unit = z.enum(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
+const basisSchema = z.enum(['read', 'confirmed', 'corrected']);
+const lotSchema = z.object({
+  lot: z.string().trim().min(1).max(60).nullable(), expiry: isoDate.nullable(), quantity: z.number().positive(),
+  lotBasis: basisSchema.optional(), expiryBasis: basisSchema.optional(),
+}).strict();
 
 export const deliveryNoteLineSchema = z.object({
   /** Chiave della riga dentro il documento (`documentKeys`). */
@@ -50,6 +56,24 @@ export const deliveryNoteLineSchema = z.object({
   docUnit: z.string().max(20).nullable(),
   basis: z.enum(['as_document', 'stated']),
   openReason: z.string().trim().max(200).nullable(),
+  // ── 100: pratica del DDT ──
+  /** Posizione della riga sul foglio (da 1). */
+  position: z.number().int().min(1).max(500).optional(),
+  /** Lotto e scadenza della riga (un solo lotto), con la loro provenienza. */
+  lot: z.string().trim().min(1).max(60).nullable().optional(),
+  expiry: isoDate.nullable().optional(),
+  lotBasis: basisSchema.optional(),
+  expiryBasis: basisSchema.optional(),
+  /** Più lotti: la somma delle quantità è `quantity` (il database lo ricontrolla, P0293). */
+  lots: z.array(lotSchema).max(10).optional(),
+  /** Parte di `quantity` dichiarata fuori ordine (entra a magazzino senza avanzare l'ordine). */
+  extra: z.number().positive().nullable().optional(),
+  /** Confezione: pezzi per unità del documento, confermati o ricordati; `remember` = salvala per l'articolo. */
+  pack: z.object({ size: z.number().positive(), basis: z.enum(['stated', 'remembered']), remember: z.boolean() }).strict().nullable().optional(),
+  /** Stato della riga visto nel riepilogo (`receipt_line_states`): cambiato nel frattempo → P0290. */
+  seenState: z.string().max(64).nullable().optional(),
+  /** Ricevuto della riga d'ordine visto nel riepilogo (sua unità): cambiato nel frattempo → P0290 'order'. */
+  seenOrderReceived: z.number().min(0).nullable().optional(),
 }).strict().superRefine((line, ctx) => {
   if (line.link === 'existing' && !line.productId) ctx.addIssue({ code: 'custom', message: 'Riga collegata senza ingrediente.' });
   if (line.link === 'new' && (!line.newName || !line.newUnit)) ctx.addIssue({ code: 'custom', message: 'Prodotto nuovo senza nome o unità.' });
@@ -58,7 +82,12 @@ export const deliveryNoteLineSchema = z.object({
 
 export const deliveryNoteCommandSchema = z.object({
   mode: z.enum(['receive', 'catalog']),
-  supplierId: uuid,
+  /** null solo per aprire la pratica di un DDT archiviato (`practice` + `documentId`): righe aperte, nessuna quantità. */
+  supplierId: uuid.nullable(),
+  /** 100 — pratica del DDT: documento archiviato (identità senza fornitore), bozza senza carico. */
+  practice: z.boolean().optional(),
+  draft: z.boolean().optional(),
+  documentId: uuid.nullable().optional(),
   number: z.string().trim().max(100).nullable(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).nullable(),
   orderId: uuid.nullable(),
@@ -68,6 +97,7 @@ export const deliveryNoteCommandSchema = z.object({
   incomplete: z.boolean(),
   lines: z.array(deliveryNoteLineSchema).min(1).max(200),
 }).strict().superRefine((command, ctx) => {
+  if (!command.supplierId && !(command.practice && command.documentId)) ctx.addIssue({ code: 'custom', message: 'Serve il fornitore.' });
   if (command.mode === 'receive' && !command.date) ctx.addIssue({ code: 'custom', message: 'Per registrare la merce serve la data del documento.' });
   if (command.mode === 'catalog' && command.lines.some((l) => l.link === 'open')) ctx.addIssue({ code: 'custom', message: 'Nel solo catalogo ogni riga ha un prodotto.' });
   if (new Set(command.lines.map((l) => l.key)).size !== command.lines.length) ctx.addIssue({ code: 'custom', message: 'Due righe del documento hanno la stessa chiave.' });
@@ -85,7 +115,10 @@ export interface DeliveryNoteOutcome {
   reused: { id: string; name: string; unit: UnitOfMeasure }[];
   linked: number;
   /** Quantità caricate da QUESTA conferma, per riga. */
-  posted: { lineId: string; key: string | null; productId: string; name: string; quantity: number; unit: UnitOfMeasure; basis: 'as_document' | 'stated' | null }[];
+  posted: {
+    lineId: string; key: string | null; productId: string; name: string; quantity: number; unit: UnitOfMeasure; basis: 'as_document' | 'stated' | null;
+    lot?: string | null; expiry?: string | null; offOrder?: boolean; partOf?: string | null;
+  }[];
   open: { lineId: string; key: string | null; description: string; reason: string }[];
   replayed: boolean;
 }
@@ -133,7 +166,17 @@ const toRpc = (command: DeliveryNoteCommand): Json => ({
     key: l.key, description: l.description, code: l.code, link: l.link, product_id: l.productId, new_name: l.newName, new_unit: l.newUnit,
     link_key: l.linkKey, line_id: l.lineId, order_line_id: l.orderLineId, seen_posted: l.seenPosted, quantity: l.quantity, unit: l.unit,
     expected: l.expected, doc_quantity: l.docQuantity, doc_unit: l.docUnit, basis: l.basis, open_reason: l.openReason,
+    ...(l.position ? { position: l.position } : {}),
+    ...(l.lot !== undefined ? { lot: l.lot } : {}), ...(l.expiry !== undefined ? { expiry: l.expiry } : {}),
+    ...(l.lotBasis ? { lot_basis: l.lotBasis } : {}), ...(l.expiryBasis ? { expiry_basis: l.expiryBasis } : {}),
+    ...(l.lots ? { lots: l.lots.map((x) => ({ lot: x.lot, expiry: x.expiry, quantity: x.quantity, ...(x.lotBasis ? { lot_basis: x.lotBasis } : {}), ...(x.expiryBasis ? { expiry_basis: x.expiryBasis } : {}) })) } : {}),
+    ...(l.extra ? { extra: l.extra } : {}),
+    ...(l.pack ? { pack: { size: l.pack.size, basis: l.pack.basis, remember: l.pack.remember } } : {}),
+    ...(l.seenState ? { seen_state: l.seenState } : {}),
+    ...(l.seenOrderReceived !== undefined && l.seenOrderReceived !== null ? { seen_order_received: l.seenOrderReceived } : {}),
   })),
+  ...(command.practice ? { practice: true } : {}), ...(command.draft ? { draft: true } : {}),
+  ...(command.documentId ? { document_id: command.documentId } : {}),
 });
 
 const productSchema = z.object({ id: uuid, name: z.string(), unit });
@@ -142,7 +185,10 @@ const outcomeSchema = z.object({
   receipt_id: uuid.nullable().optional(),
   status: z.string().nullable().optional(),
   created: z.array(productSchema), reused: z.array(productSchema), linked: z.number(),
-  posted: z.array(z.object({ line_id: uuid, key: z.string().nullable(), product_id: uuid, name: z.string(), quantity: z.number(), unit, basis: z.enum(['as_document', 'stated']).nullable() })),
+  posted: z.array(z.object({
+    line_id: uuid, key: z.string().nullable(), product_id: uuid, name: z.string(), quantity: z.number(), unit, basis: z.enum(['as_document', 'stated']).nullable(),
+    lot: z.string().nullable().optional(), expiry: z.string().nullable().optional(), off_order: z.boolean().optional(), part_of: uuid.nullable().optional(),
+  })),
   open: z.array(z.object({ line_id: uuid, key: z.string().nullable(), description: z.string(), reason: z.string() })),
   replayed: z.boolean().optional(),
 });
@@ -159,7 +205,10 @@ export async function receiveDeliveryNote(raw: unknown, requestKey: string | nul
   const outcome: DeliveryNoteOutcome = {
     mode: result.mode, receiptId: result.receipt_id ?? null, status: (result.status ?? null) as ReceiptStatus | null,
     created: result.created, reused: result.reused, linked: result.linked,
-    posted: result.posted.map((p) => ({ lineId: p.line_id, key: p.key, productId: p.product_id, name: p.name, quantity: p.quantity, unit: p.unit, basis: p.basis })),
+    posted: result.posted.map((p) => ({
+      lineId: p.line_id, key: p.key, productId: p.product_id, name: p.name, quantity: p.quantity, unit: p.unit, basis: p.basis,
+      lot: p.lot ?? null, expiry: p.expiry ?? null, offOrder: p.off_order === true, partOf: p.part_of ?? null,
+    })),
     open: result.open.map((o) => ({ lineId: o.line_id, key: o.key, description: o.description, reason: o.reason })),
     replayed: result.replayed === true,
   };
@@ -196,4 +245,35 @@ const linkSchema = z.object({
 export async function setItemLink(raw: unknown): Promise<void> {
   await requireOrgId();
   await repo.setSupplierItemLink(linkSchema.parse(raw));
+}
+
+// ── 100: pratica del DDT ─────────────────────────────────────────────────────
+/** Stato di ogni riga del DDT (con i suoi lotti) com'è adesso: va nel riepilogo e torna alla conferma. */
+export async function lineStates(receiptId: string): Promise<Map<string, string>> {
+  await requireOrgId();
+  return repo.receiptLineStates(uuid.parse(receiptId));
+}
+
+/** Collega la pratica a un fornitore ESISTENTE (sotto lock: chi arriva secondo con un altro fornitore riceve P0290). */
+export async function setReceiptSupplier(receiptId: string, supplierId: string): Promise<{ supplierName: string; changed: boolean }> {
+  await requireOrgId();
+  return repo.setReceiptSupplier(uuid.parse(receiptId), uuid.parse(supplierId));
+}
+
+export const practiceSupplierSchema = z.object({
+  receiptId: uuid,
+  name: z.string().trim().min(1, 'Il nome è obbligatorio').max(200),
+  email: z.string().trim().email('Email non valida').toLowerCase(),
+  phone: z.string().trim().max(50).optional().or(z.literal('')),
+  notes: z.string().trim().max(1000).optional().or(z.literal('')),
+}).strict();
+
+/**
+ * Dall'APP (sessione della persona, mai dal canale: P0260): crea il fornitore, o riusa quello con lo stesso
+ * nome, e lo collega alla pratica. In fila sulla pratica: due colleghi non creano due fornitori.
+ */
+export async function addPracticeSupplier(raw: unknown): Promise<{ supplierId: string; created: boolean; alreadyLinked: boolean }> {
+  await requireOrgId();
+  const input = practiceSupplierSchema.parse(raw);
+  return repo.addPracticeSupplier(input);
 }

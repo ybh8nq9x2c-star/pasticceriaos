@@ -18,7 +18,7 @@ type LineRow = Database['public']['Tables']['purchase_receipt_lines']['Row'];
 type LineInsert = Database['public']['Tables']['purchase_receipt_lines']['Insert'];
 type GeneratedLine = GeneratedDatabase['public']['Tables']['purchase_receipt_lines'];
 /** Colonne della 094: ciò che riporta il documento, distinto da ciò che è stato dichiarato arrivato. */
-type DocumentColumns = Pick<GeneratedLine['Row'], 'qty_documented' | 'document_unit' | 'document_key' | 'open_reason' | 'received_basis'>;
+type DocumentColumns = Pick<GeneratedLine['Row'], 'qty_documented' | 'document_unit' | 'document_key' | 'open_reason' | 'received_basis' | 'part_of' | 'off_order' | 'document_position'>;
 /** Dal sito si scrivono solo motivo e provenienza: ciò che riporta il documento lo scrive la conferma (guard P0051). */
 type LineUpdate = Database['public']['Tables']['purchase_receipt_lines']['Update'] & Partial<Pick<GeneratedLine['Update'], 'open_reason' | 'received_basis'>>;
 type OrderLineRow = Database['public']['Tables']['order_line_items']['Row'];
@@ -34,6 +34,9 @@ function toLineView(l: LineRow, productName: string | null): ReceiptLineView {
     documentKey: doc.document_key ?? null,
     openReason: doc.open_reason ?? null,
     receivedBasis: doc.received_basis === 'as_document' || doc.received_basis === 'stated' ? doc.received_basis : null,
+    partOf: doc.part_of ?? null,
+    offOrder: doc.off_order === true,
+    documentPosition: doc.document_position ?? null,
     id: l.id,
     productId: l.product_id,
     orderLineItemId: l.order_line_item_id ?? null,
@@ -429,11 +432,14 @@ export async function listItemLinks(orgId: string, supplierId: string): Promise<
   const supabase = await createClient<GeneratedDatabase>();
   const { data, error } = await supabase
     .from('supplier_item_links')
-    .select('item_key, ingredient_product_id')
+    .select('item_key, ingredient_product_id, pack_unit, pack_size, pack_content_unit')
     .eq('organization_id', orgId)
     .eq('supplier_id', supplierId);
   if (error) throw mapSupabaseError(error);
-  return (data ?? []).map((l) => ({ itemKey: l.item_key, productId: l.ingredient_product_id }));
+  return (data ?? []).map((l) => ({
+    itemKey: l.item_key, productId: l.ingredient_product_id,
+    pack: l.pack_size !== null ? { unit: l.pack_unit, size: Number(l.pack_size), contentUnit: l.pack_content_unit } : null,
+  }));
 }
 
 /** Il ricevimento valido di un DDT (stesso fornitore, numero e data), o null. */
@@ -470,4 +476,30 @@ export async function setSupplierItemLink(input: {
   } as unknown as GeneratedDatabase['public']['Functions']['set_supplier_item_link']['Args'];
   const { error } = await supabase.rpc('set_supplier_item_link', args);
   if (error) throw mapSupabaseError(error);
+}
+
+// ── 100: pratica del DDT ─────────────────────────────────────────────────────
+export async function receiptLineStates(receiptId: string): Promise<Map<string, string>> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('receipt_line_states', { p_receipt_id: receiptId });
+  if (error) throw mapSupabaseError(error);
+  return new Map((data ?? []).map((r: { line_id: string; state: string }) => [r.line_id, r.state]));
+}
+
+export async function setReceiptSupplier(receiptId: string, supplierId: string): Promise<{ supplierName: string; changed: boolean }> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('set_receipt_supplier', { p_receipt_id: receiptId, p_supplier_id: supplierId });
+  if (error) throw mapSupabaseError(error);
+  const out = data as { supplier_name: string; changed: boolean };
+  return { supplierName: out.supplier_name, changed: out.changed };
+}
+
+export async function addPracticeSupplier(input: { receiptId: string; name: string; email: string; phone?: string; notes?: string }): Promise<{ supplierId: string; created: boolean; alreadyLinked: boolean }> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('add_practice_supplier', {
+    p_receipt_id: input.receiptId, p_name: input.name, p_email: input.email, p_phone: input.phone ?? '', p_notes: input.notes ?? '',
+  });
+  if (error) throw mapSupabaseError(error);
+  const out = data as { supplier_id: string; created: boolean; already_linked: boolean };
+  return { supplierId: out.supplier_id, created: out.created, alreadyLinked: out.already_linked };
 }
