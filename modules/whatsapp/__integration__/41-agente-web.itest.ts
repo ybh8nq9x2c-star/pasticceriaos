@@ -558,6 +558,41 @@ describe('frasi libere con Claude: come in Telegram, e la conversazione resta le
   });
 });
 
+describe('azioni che la matrice dava come non esercitate dal sito', () => {
+  it('forno: il dato che manca si dice in conversazione, «Salva per il futuro» scrive solo dopo la conferma', async () => {
+    const { data, error } = await w.db.from('production_resources').insert({ organization_id: w.orgId, kind: 'oven', name: 'Forno', capacity_loads: 2 }).select('id').single();
+    if (error) throw new Error(`forno: ${error.message}`);
+    const profile = async () => (await w.db.from('recipe_oven_profiles').select('pieces_per_load, prep_minutes, rest_minutes, bake_minutes').eq('recipe_id', w.recipes.cornetti).maybeSingle()).data;
+    const { error: failed } = await w.db.from('recipe_oven_profiles').upsert({ recipe_id: w.recipes.cornetti, organization_id: w.orgId, resource_id: (data as { id: string }).id, pieces_per_load: 12, prep_minutes: 60, rest_minutes: null, bake_minutes: 20 });
+    if (failed) throw new Error(`profilo: ${failed.message}`);
+    const asked = await owner.say('Riesco a consegnare 40 cornetti dopodomani per le 6:00?');
+    expect(text(asked)).toContain('Quanto dura il riposo o la lievitazione di cornetti vuoti prima di infornare?');
+    const answered = await owner.say('10 ore');
+    expect(text(answered)).toContain('Detto ora, solo per questa simulazione: riposo o lievitazione 10 h.');
+    const save = answered.flatMap((m) => m.buttons ?? []).find((b) => b.title === 'Salva per il futuro');
+    expect(save).toBeTruthy();
+    const preview = await owner.tap(save!.id);
+    expect(text(preview)).toContain('Salvo per Cornetti vuoti, per i prossimi lavori');
+    expect((await profile())?.rest_minutes).toBeNull();
+    const saved = await owner.tap(button(preview, 'confirm'));
+    expect(text(saved)).toContain('Salvato per Cornetti vuoti: riposo o lievitazione 10 h.');
+    expect(await profile()).toEqual({ pieces_per_load: 12, prep_minutes: 60, rest_minutes: 600, bake_minutes: 20 });
+  });
+
+  it('chi consulta soltanto simula dal sito: la stessa risposta, senza il pulsante che salva', async () => {
+    const mine = new Panel(viewer, w.chat);
+    await mine.open();
+    const answer = await mine.say('riesco a fare 40 brioche?', DOMANI);
+    expect(text(answer)).toMatch(/Per \d+ brioche/u);
+    expect(text(answer)).toContain('Il tuo profilo è in sola lettura: posso simulare');
+    expect(answer.flatMap((m) => m.buttons ?? []).map((b) => b.title)).not.toContain('Salva piano');
+    const link = await repo.findActiveLink({ channel: 'web', waUserId: `web:${viewer.userId}`, waPhone: null });
+    const { data } = await w.db.from('whatsapp_events').select('transcript').eq('link_id', link!.id).order('created_at', { ascending: false }).limit(1).single();
+    expect((data as { transcript: { topic?: { actionId?: string } } | null }).transcript?.topic?.actionId).toBe('production.simulate');
+    expect(await count(w, 'whatsapp_proposals', (q) => q.eq('user_id', viewer.userId).eq('kind', 'write'))).toBe(0);
+  });
+});
+
 describe('nessuna regressione per Telegram', () => {
   it('Telegram continua a rispondere e a confermare come prima, senza giorno della pagina', async () => {
     const D = day(7);

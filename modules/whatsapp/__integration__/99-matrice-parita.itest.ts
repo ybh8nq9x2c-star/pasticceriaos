@@ -62,12 +62,16 @@ describe.skipIf(!OUT)('matrice di parità dei canali', () => {
       const write = a.kind === 'write';
       const chat: Seen = { asked: (s?.whatsapp.asked ?? 0) + (s?.telegram.asked ?? 0), applied: (s?.whatsapp.applied ?? 0) + (s?.telegram.applied ?? 0) };
       const web = s?.web;
+      // `receipts.receive_document`: dalla 100 un DDT con righe passa dalla pratica (`receipts.practice_*`); l'azione
+      // resta nel registro per le proposte nate prima e non nasce più da un messaggio nuovo, su nessun canale.
+      const legacy = a.id === 'receipts.receive_document' && chat.asked === 0 && !(web && web.asked > 0);
       const verdict = web && web.asked > 0
         ? (write && web.applied === 0 ? 'riepilogo provato, conferma non esercitata' : 'provata')
-        : 'stesso percorso, non esercitata';
+        : legacy ? 'non nasce più da un messaggio (dalla 100), su nessun canale' : 'stesso percorso, non esercitata';
       return `| \`${a.id}\` | ${write ? 'scrittura' : 'lettura'} | ${a.roles.join(', ')} | ${cell(chat, write)} | ${cell(web, write)} | ${verdict} |`;
     });
     const exercised = rows.filter((r) => / provata \|$/u.test(r)).length;
+    const retired = rows.filter((r) => /su nessun canale \|$/u.test(r)).length;
     const partial = rows.filter((r) => /conferma non esercitata \|$/u.test(r)).length;
     const lines = [
       '# Matrice di parità: agente nel sito, Telegram, WhatsApp',
@@ -81,7 +85,7 @@ describe.skipIf(!OUT)('matrice di parità dei canali', () => {
       "d'integrazione dall'adattatore del sito (`CHANNEL_UNDER_TEST=web`).",
       '',
       `Azioni del registro: **${rows.length}**. Provate dal sito: **${exercised}**. Riepilogo provato ma conferma non esercitata: **${partial}**.`,
-      `Stesso percorso ma non esercitate dal sito: **${rows.length - exercised - partial}**.`,
+      `Stesso percorso ma non esercitate dal sito: **${rows.length - exercised - partial - retired}**. Non più raggiungibili da un messaggio, su nessun canale: **${retired}**.`,
       '',
       '| Azione | Tipo | Ruoli | Telegram e WhatsApp (collaudi) | Sito (collaudi) | Esito sul sito |',
       '|---|---|---|---|---|---|',
