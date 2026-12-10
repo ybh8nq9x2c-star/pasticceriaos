@@ -7,7 +7,7 @@
 import { telegramUpdateSchema, type TelegramButton, type TelegramClient } from '@/modules/agent-capture/telegram';
 import { handleTelegramUpdate } from '../telegram-updates';
 import type { ClaudeDeps } from '../claude';
-import type { Chat } from './world';
+import type { Chat, MimoScript } from './world';
 
 export interface TelegramSent { chatId: number; text: string; buttons: TelegramButton[] }
 
@@ -40,6 +40,11 @@ export class TelegramTestChat {
     return { update_id: ++nextUpdate, message: { chat, ...part } };
   }
   say(text: string) { return this.deliver(this.message({ text })); }
+  /** Un vocale: la trascrizione finta (MiMo) restituisce `script`, senza punteggiatura se così è scritto. */
+  voice(script: MimoScript) {
+    const media = this.engine.voiceMessage(script).media!;
+    return this.deliver(this.message({ voice: { file_id: media.id, duration: 4, file_size: 64 } }));
+  }
   tap(data: string) {
     return this.deliver({ update_id: ++nextUpdate, callback_query: { id: `cb-${nextUpdate}`, message: { chat: { id: this.chatId, type: 'private' } }, data } });
   }

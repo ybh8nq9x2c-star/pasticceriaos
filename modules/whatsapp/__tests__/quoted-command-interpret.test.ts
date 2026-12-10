@@ -63,12 +63,41 @@ describe('comando citato', () => {
     ['sul sacco sta scritto 25 kg, ho contato 20 kg di farina', 'propose:inventory.count'],
     ['sull\'ordine c\'è scritto 10 kg di burro, sono arrivati 10 kg di burro', 'propose:receipts.record + propose:receipts.record'],
     ['sul foglio c\'è scritto domani 40 brioche', 'propose:production.plan_set'],
-    ['Nel messaggio c’è scritto annulla l’ordine a Bianchi', 'propose:orders.cancel'],
     ['sulla bolla c\'è scritto 8 kg di burro', 'read:documents.query'],
     // Gli apostrofi non aprono né chiudono una citazione.
     ['c\'è l\'ordine a Bianchi da annullare: annulla l\'ordine a Bianchi', 'propose:orders.cancel'],
     ['sono arrivati 30 kg di farina dell\'ordine di Molino', 'propose:receipts.record'],
     // Chi riferisce una richiesta non sta citando un testo.
     ['Bianchi ha scritto: annulla l\'ordine', 'propose:orders.cancel'],
+  ])('«%s» resta %s', (text, expected) => { expect(read(text)).toBe(expected); });
+});
+
+// Un comando RIPORTATO senza virgolette («c'è scritto annulla…», anche dettato): si chiede, nessuna proposta.
+describe('comando riportato', () => {
+  it.each([
+    ['Nel messaggio c’è scritto annulla l’ordine a Bianchi', 'reported:orders.cancel'],
+    ['nel messaggio c\'è scritto annulla l\'ordine a bianchi', 'reported:orders.cancel'],
+    ['nel messaggio ce scritto annulla l ordine a bianchi', 'reported:orders.cancel'],
+    ['Nel messaggio c\'è scritto: annulla l\'ordine a Bianchi.', 'reported:orders.cancel'],
+    ['sulla lavagna sta scritto annulla l\'ordine a Bianchi', 'reported:orders.cancel'],
+  ])('«%s» → %s', (text, expected) => { expect(read(text)).toBe(expected); });
+
+  it('la domanda nomina il fornitore e i due pulsanti dicono le due letture', () => {
+    const [o] = interpret('Nel messaggio c’è scritto annulla l’ordine a Bianchi', CTX);
+    expect(o.type).toBe('reported');
+    if (o.type !== 'reported') return;
+    expect(o.question).toMatch(/^Vuoi annullare l'ordine a Bianchi.* o stai riportando il messaggio\?$/u);
+    expect(o.confirmLabel).toBe('Voglio annullarlo');
+    expect(o.command.draft.actionId).toBe('orders.cancel');
+  });
+
+  it.each([
+    // Senza verbo in testa è un dato letto da un foglio: resta l'operazione di sempre.
+    ['sulla bolla c\'è scritto 10 kg di burro, ne sono arrivati 8', 'propose:receipts.record'],
+    ['sul foglio c\'è scritto domani 40 brioche', 'propose:production.plan_set'],
+    // Il comando diretto apre subito l'anteprima.
+    ['Annulla l’ordine a Bianchi', 'propose:orders.cancel'],
+    // Un comando vero prima di «c'è scritto» resta il comando.
+    ['annulla l\'ordine a Bianchi, nel messaggio c\'è scritto così', 'propose:orders.cancel'],
   ])('«%s» resta %s', (text, expected) => { expect(read(text)).toBe(expected); });
 });

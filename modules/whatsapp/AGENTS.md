@@ -939,8 +939,16 @@ virgolette, e aprivano l'anteprima dell'annullamento (con un ordine aperto: il p
   scrive "annulla l'ordine"» (il fornitore lo dà il resto della frase).
 - **Senza virgolette** vale solo dopo «nella frase», «la frase dice», «il testo dice». «c'è scritto» e «sta
   scritto» senza virgolette NO: «sulla bolla c'è scritto 10 kg di burro, ne sono arrivati 8» è il modo normale
-  di leggere un documento (una prima stesura li contava e rompeva queste frasi). Quindi «nel messaggio c'è
-  scritto annulla l'ordine a Bianchi», senza virgolette, apre ancora l'anteprima, da confermare.
+  di leggere un documento (una prima stesura li contava e rompeva queste frasi).
+- **Comando riportato, senza virgolette (anche dettato).** «Nel messaggio c'è scritto annulla l'ordine a Bianchi»
+  (`reportedCommand`, esito `reported`): dopo «c'è / ce / sta scritto» c'è un comando che comincia con un verbo e
+  da solo apre UNA proposta completa, uguale a quella del messaggio intero, e ciò che precede non ne apre. Si
+  chiede «Vuoi annullare l'ordine a Bianchi Latticini o stai riportando il messaggio?» con [Voglio annullarlo]
+  [Sto riportando] (per gli altri comandi «…: vuoi che lo faccia o stai riportando il messaggio?» con [Voglio
+  farlo]). La riga salvata è un chiarimento (`kind: choice`, `action_id: channel.reported`): nessuna proposta di
+  scrittura finché non si sceglie. «Sto riportando» (o scritto per intero) chiude con «non tocco nulla»; «Voglio
+  annullarlo» apre l'anteprima, e solo la conferma cambia l'ordine. Un dato letto da un foglio, senza verbo in
+  testa («sulla bolla c'è scritto 10 kg di burro, ne sono arrivati 8»), resta l'operazione di sempre.
 - **Risposta.** Una spiegazione chiusa («… è una frase citata: non la eseguo…»): nessuna proposta, nessun pulsante,
   nessuna chiamata al modello, che altrimenti potrebbe restituire proprio il comando citato.
 - Collaudi: `__tests__/quoted-command-interpret.test.ts` (la tabella del confine: una forma nuova si aggiunge lì

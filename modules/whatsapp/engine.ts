@@ -92,7 +92,8 @@ function forEvent(event: repo.EventRow, transcript: StoredTranscript): StoredTra
   const own = (event.transcript as { acquired?: repo.Acquisition } | null)?.acquired;
   return own ? { ...rest, acquired: own } : rest;
 }
-interface StoredOption { label: string; value?: string; frame?: Frame; draft?: Draft; hints?: string[] }
+/** `reply`: opzione che chiude senza scrivere nulla («Sto riportando il messaggio»): si risponde solo con il testo. */
+interface StoredOption { label: string; value?: string; frame?: Frame; draft?: Draft; hints?: string[]; reply?: string }
 interface StoredPending { field: string; frame?: Frame; index?: number; options?: StoredOption[]; draft?: Draft; caption?: string }
 
 /** Esito «non capito» senza una spiegazione già pronta: l'unico che vale come «non era una richiesta». */
@@ -903,7 +904,8 @@ async function takeChoice(turn: Turn, proposal: repo.ProposalRow, option: Stored
   const stored = proposal.payload as unknown as StoredPayload;
   const taken = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
   if (!taken) { turn.out.push(statusReply(turn, await repo.getProposal(proposal.id))); return; }
-  if (option.frame) await presentBuilt(turn, buildFrame(option.frame, turn.catalog, stored.notes ?? []), proposal.source_event_id);
+  if (option.reply) turn.out.push(text(option.reply));
+  else if (option.frame) await presentBuilt(turn, buildFrame(option.frame, turn.catalog, stored.notes ?? []), proposal.source_event_id);
   // Una simulazione scelta da chi è in sola lettura: la stessa risposta, senza il pulsante che salva.
   else if (option.draft?.actionId === PLAN_CHECK && turn.role === 'viewer') {
     await present(turn, { type: 'read', draft: { actionId: SIMULATE, payload: option.draft.payload } }, proposal.source_event_id);
@@ -984,6 +986,22 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
         summary: outcome.question, pending: { field: 'choice', options } satisfies StoredPending, sourceEventId, expiresAt: expiry(turn),
       });
       turn.out.push(optionsMessage(proposal.id, proposal.revision, 'choice', outcome.question, options.map((o) => o.label), outcome.notes));
+      return;
+    }
+    case 'reported': {
+      // Comando riportato («c'è scritto annulla…»): si chiede che cosa vuole chi scrive. Nessuna proposta di scrittura:
+      // la riga è un chiarimento (azione `channel.reported`), l'anteprima nasce solo da «Voglio annullarlo».
+      const options: StoredOption[] = [
+        { label: outcome.confirmLabel, frame: outcome.command.frame, hints: ['voglio farlo', 'fallo', 'annullalo', 'procedi'] },
+        // Etichetta entro i 20 caratteri dei pulsanti; scritta per intero vale come suggerimento.
+        { label: 'Sto riportando', reply: 'Va bene: è un messaggio riportato, non tocco nulla.', hints: ['sto riportando il messaggio', 'riporto il messaggio', 'era il messaggio', 'niente'] },
+      ];
+      const proposal = await insertProposal(turn, {
+        organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'choice',
+        actionId: 'channel.reported', payload: { draft: null, frame: null, notes: outcome.command.notes } satisfies StoredPayload,
+        summary: outcome.question, pending: { field: 'choice', options } satisfies StoredPending, sourceEventId, expiresAt: expiry(turn),
+      });
+      turn.out.push(optionsMessage(proposal.id, proposal.revision, 'choice', outcome.question, options.map((o) => o.label)));
       return;
     }
     case 'ask':

@@ -15,7 +15,7 @@
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
 import {
-  answerQty, buildVocabulary, findDates, findQuantities, formatQty, minutesOf, STOPWORDS, tokenize, words,
+  answerQty, buildVocabulary, findDates, findQuantities, fold, formatQty, minutesOf, STOPWORDS, tokenize, words,
   type DateMention, type Quantity, type Token,
 } from './language';
 import { convertQty } from '@/modules/goods-receipts/units';
@@ -34,6 +34,12 @@ export type Outcome =
   | Built
   /** `hints`: altre parole con cui la persona può scegliere l'opzione scrivendo («già presenti» ↔ «Contati 30 kg»). */
   | { type: 'choice'; question: string; options: { label: string; frame: Frame; hints?: string[] }[]; notes: string[] }
+  /**
+   * Un comando RIPORTATO senza virgolette («nel messaggio c'è scritto annulla l'ordine a Bianchi»): può essere la
+   * richiesta o il racconto di un testo. Si chiede quale, con due pulsanti: `confirmLabel` porta all'anteprima del
+   * comando (`command`, che resta da confermare), «Sto riportando il messaggio» chiude senza toccare nulla.
+   */
+  | { type: 'reported'; question: string; said: string; confirmLabel: string; command: Extract<Built, { type: 'write' }> }
   | { type: 'forbidden'; rule: 'suppliers' | 'settings' | RefusalRule; said: string }
   | { type: 'ignored'; reason: 'hypothesis' | 'history' | 'reminder' | 'negated' | 'statement' | 'dependent'; said: string }
   /**
@@ -1580,8 +1586,40 @@ function citedCommand(text: string, ctx: InterpretContext): Outcome[] | null {
   return null;
 }
 
+// ── Un comando RIPORTATO va chiarito ─────────────────────────────────────────
+// «Nel messaggio c'è scritto annulla l'ordine a Bianchi», scritto o dettato (il vocale trascritto non ha virgolette):
+// può voler dire «annullalo» o «guarda che cosa mi hanno scritto». Non si sceglie al posto di chi scrive e non si apre
+// l'anteprima: si chiede, e nessuna proposta di scrittura esiste finché non risponde «Voglio annullarlo». Vale solo se
+// TUTTE: dopo «c'è scritto» / «sta scritto» c'è un comando che comincia con un verbo («annulla…», «ordina…») e che da
+// solo apre UNA proposta completa; quella proposta è esattamente quella del messaggio intero; ciò che precede non ne
+// apre nessuna. Così «sulla bolla c'è scritto 10 kg di burro, ne sono arrivati 8» (un dato letto da un foglio, senza
+// verbo) resta l'arrivo che era. Con le virgolette vale la regola della citazione, qui sopra.
+const WRITTEN = /\b(?:c\s*['’]?\s*[èeé]|sta)\s+scritt[oa]\b\s*:?\s*/iu;
+
+function reportedCommand(text: string, ctx: InterpretContext): Outcome[] | null {
+  const says = WRITTEN.exec(text);
+  if (!says) return null;
+  const after = text.slice(says.index + says[0].length).replace(/^["'«“„‘\s]+|["'»”“’.!\s]+$/gu, '');
+  const first = fold(after.split(/\s+/u)[0] ?? '').replace(/[^\p{L}]/gu, '');
+  if (!after || !VERB_START.test(first)) return null;
+  const alone = interpretWhole(after, ctx);
+  const command = alone.length === 1 && alone[0].type === 'write' ? alone[0] : null;
+  if (!command) return null;
+  if (proposals(interpretWhole(text, ctx)).join('|') !== proposals(alone).join('|')) return null;
+  if (proposals(interpretWhole(text.slice(0, says.index), ctx)).length > 0) return null;
+  const frame = command.frame;
+  if (frame.kind === 'order_ref' && frame.op === 'cancel') {
+    const supplier = ctx.catalog.suppliers.find((s) => s.id === frame.supplierId)?.name;
+    return [{
+      type: 'reported', said: after, command, confirmLabel: 'Voglio annullarlo',
+      question: `Vuoi annullare l'ordine${supplier ? ` a ${supplier}` : ''} o stai riportando il messaggio?`,
+    }];
+  }
+  return [{ type: 'reported', said: after, command, confirmLabel: 'Voglio farlo', question: `«${after}»: vuoi che lo faccia o stai riportando il messaggio?` }];
+}
+
 export function interpret(text: string, ctx: InterpretContext): Outcome[] {
-  return citedCommand(text, ctx) ?? interpretWhole(text, ctx);
+  return citedCommand(text, ctx) ?? reportedCommand(text, ctx) ?? interpretWhole(text, ctx);
 }
 
 function interpretWhole(text: string, ctx: InterpretContext): Outcome[] {

@@ -86,19 +86,75 @@ describe('Telegram · un comando citato non si esegue', () => {
 
   it('nessuna chiamata a Claude per le frasi citate', () => { expect(calls).toHaveLength(0); });
 
-  it('senza virgolette «c\'è scritto» è il modo di leggere un documento: resta l\'anteprima, e l\'ordine cambia solo con la conferma', async () => {
+  // «Nel messaggio c'è scritto annulla l'ordine a Bianchi», scritto o dettato: si chiede. Durante la domanda l'ordine è
+  // intatto e non esiste nessuna proposta di annullamento (solo il chiarimento `channel.reported`, senza scrittura).
+  const cancelProposals = () => count(w, 'whatsapp_proposals', (q) => q.eq('action_id', 'orders.cancel'));
+  const buttonOf = (replies: TelegramSent[], label: string) => {
+    const found = replies.flatMap((r) => r.buttons).find((b) => b.text === label);
+    if (!found) throw new Error(`Nessun pulsante «${label}» in: ${tgText(replies)}`);
+    return found.callback_data;
+  };
+  const REPORTED: [string, () => Promise<TelegramSent[]>][] = [
+    ['testo', () => say('Nel messaggio c’è scritto annulla l’ordine a Bianchi')],
+    ['vocale', async () => { const r = await tg.voice({ text: 'nel messaggio c\'è scritto annulla l\'ordine a bianchi' }); show('(vocale) nel messaggio c\'è scritto annulla l\'ordine a bianchi', r); return r; }],
+  ];
+
+  it.each(REPORTED)('comando riportato (%s): la domanda, l\'ordine intatto, nessuna proposta di annullamento; «Sto riportando» chiude', async (_, send) => {
     const before = await state();
-    const preview = await say('Nel messaggio c’è scritto annulla l’ordine a Bianchi');
-    const discard = tgVerb(preview, 'cancel');
-    expect((await state()).riga).toBe(before.riga);
-    await tap('Lascia stare', discard);
+    const cancels = await cancelProposals();
+    const replies = await send();
+    expect(tgText(replies)).toContain('Vuoi annullare l\'ordine a Bianchi Latticini o stai riportando il messaggio?');
+    expect(replies.flatMap((r) => r.buttons).map((b) => b.text)).toEqual(['Voglio annullarlo', 'Sto riportando']);
+    expect(tgText(replies)).not.toMatch(/Annullo l'ordine|ordine annullato/iu);
+    const during = await state();
+    expect(during.riga).toBe(before.riga);
+    expect(await cancelProposals()).toBe(cancels);
+    // «Sto riportando il messaggio»: il chiarimento si chiude, nient'altro.
+    // Col pulsante, o scrivendolo per intero (dopo il vocale).
+    const closed = _ === 'testo' ? await tap('Sto riportando', buttonOf(replies, 'Sto riportando')) : await say('Sto riportando il messaggio');
+    expect(tgText(closed)).toMatch(/messaggio riportato, non tocco nulla/u);
+    expect(closed.flatMap((r) => r.buttons)).toEqual([]);
     const after = await state();
     expect(after.riga).toBe(before.riga);
     expect(after.aperte).toBe(before.aperte);
-    // E i documenti letti ad alta voce restano operazioni, come prima.
-    const read = await say('sulla bolla c\'è scritto 10 kg di burro, ne sono arrivati 8');
-    expect(read.flatMap((r) => r.buttons).length).toBeGreaterThan(0);
+    expect(await cancelProposals()).toBe(cancels);
+  });
+
+  it('comando riportato → «Voglio annullarlo»: l\'anteprima dell\'ordine giusto; lo stato cambia solo con la conferma', async () => {
+    const before = await state();
+    const cancels = await cancelProposals();
+    const asked = await say('Nel messaggio c’è scritto annulla l’ordine a Bianchi');
+    expect(await cancelProposals()).toBe(cancels);
+    const preview = await tap('Voglio annullarlo', buttonOf(asked, 'Voglio annullarlo'));
+    expect(tgText(preview)).toContain('Bianchi Latticini');
+    expect(await cancelProposals()).toBe(cancels + 1);
+    const shown = await state();
+    expect(shown.stato).toBe('sent');
+    expect(shown.riga).toBe(before.riga);
+    // Il pulsante della domanda non vale una seconda volta.
+    expect(tgText(await tap('Voglio annullarlo', buttonOf(asked, 'Voglio annullarlo')))).not.toMatch(/annullat/iu);
+    expect((await state()).riga).toBe(before.riga);
+    await tap('Conferma', tgVerb(preview, 'confirm'));
+    expect((await state()).stato).toBe('cancelled');
+    // Un ordine nuovo, annullabile, per le prove che seguono.
+    await w.site(async () => {
+      const order = await ordering.createOrder({ supplierId: w.suppliers.bianchi, orderDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date()), lineItems: [{ ingredientProductId: w.ingredients.burro, quantity: '10', unitSnapshot: 'kg', unitPriceSnapshot: '8.5' }] });
+      await ordering.changeOrderStatus(order.id, { status: 'sent' });
+      orderId = order.id;
+    });
+  });
+
+  it('i documenti letti ad alta voce e i nomi fra virgolette restano operazioni', async () => {
+    const before = await state();
+    const read = await say('Sulla bolla c’è scritto 10 kg di burro, ne sono arrivati 8');
+    expect(tgText(read)).not.toMatch(/stai riportando/u);
+    expect(read.flatMap((r) => r.buttons).some((b) => b.callback_data.endsWith(':confirm'))).toBe(true);
     await tap('Annulla', tgVerb(read, 'cancel'));
+    const quoted = await say('prepara l\'ordine per Bianchi, 10 kg di burro "francese"');
+    expect(tgText(quoted)).not.toMatch(/citat|stai riportando/u);
+    expect(quoted.flatMap((r) => r.buttons).some((b) => b.callback_data.endsWith(':confirm'))).toBe(true);
+    await tap('Annulla', tgVerb(quoted, 'cancel'));
+    expect((await state()).riga).toBe(before.riga);
     expect((await state()).aperte).toBe(before.aperte);
     expect(calls).toHaveLength(0);
   });
