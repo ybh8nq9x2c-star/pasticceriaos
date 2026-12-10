@@ -16,7 +16,7 @@ export async function register() {
     } catch (error) {
       console.error('[telegram] recupero all\'avvio non attivo', { error: error instanceof Error ? error.name : 'unknown' });
     }    try {
-      // Chat dell'agente nel sito (migration 100): stesso principio, per i messaggi acquisiti dal sito.
+      // Chat dell'agente nel sito (migration 101): stesso principio, per i messaggi acquisiti dal sito.
       const { startWebRecovery } = await import('./modules/whatsapp/web-recovery');
       startWebRecovery();
     } catch (error) {

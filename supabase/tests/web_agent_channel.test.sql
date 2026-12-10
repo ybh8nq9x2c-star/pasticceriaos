@@ -1,5 +1,5 @@
 -- =============================================================================
--- web_agent_channel.test.sql — migration 100 (l'agente del sito come canale `web`).
+-- web_agent_channel.test.sql — migration 101 (l'agente del sito come canale `web`).
 --   1) il collegamento `web` nasce dal server (service role) con l'identità dell'utente: `web:<user_id>`;
 --      un'altra identità, un numero o l'identità di un altro utente sono rifiutati (23514);
 --   2) un'identità `web:` non entra in un collegamento WhatsApp o Telegram;

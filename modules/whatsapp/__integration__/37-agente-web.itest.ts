@@ -1,4 +1,4 @@
-// L'agente nel SITO è lo stesso agente di Telegram: un terzo canale dello stesso motore (`web.ts`, migration 100).
+// L'agente nel SITO è lo stesso agente di Telegram: un terzo canale dello stesso motore (`web.ts`, migration 101).
 // Motore, registro, servizi, RLS, trigger e storage veri sullo stack Supabase locale; solo dati @example.test.
 //
 // Si prova ciò che l'incarico promette:

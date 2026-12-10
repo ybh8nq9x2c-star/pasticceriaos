@@ -5,7 +5,7 @@
 // interprete, stesso registro delle azioni, stessi servizi di dominio, stessa lettura dei media, stessa conferma
 // (`settle.ts`). Qui c'è solo l'adattatore, come `telegram.ts` per Telegram:
 //   • IDENTITÀ — la sessione del sito (`requireSession`): persona, pasticceria e ruolo si leggono sul server.
-//     La conversazione è il collegamento `web` della persona (migration 100), creato dal server alla prima
+//     La conversazione è il collegamento `web` della persona (migration 101), creato dal server alla prima
 //     apertura: nessun numero, nessun codice, nessun collegamento Telegram. Dal browser non arriva mai
 //     un'identità: solo testo, id di un pulsante, un file e il contesto della pagina, che il server verifica.
 //   • INGRESSO — ogni messaggio (testo, tocco, foto, PDF, vocale) si ACQUISISCE prima di elaborarlo

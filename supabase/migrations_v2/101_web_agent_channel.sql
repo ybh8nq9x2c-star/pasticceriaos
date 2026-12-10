@@ -1,5 +1,5 @@
 -- =============================================================================
--- 100_web_agent_channel.sql — l'agente del sito è un canale dello stesso motore.
+-- 101_web_agent_channel.sql — l'agente del sito è un canale dello stesso motore.
 --
 -- «Chiedi all'agente» nel sito apre una conversazione con lo stesso motore di Telegram e WhatsApp
 -- (`modules/whatsapp/engine.ts`): stessi interpreti, stesso registro, stessa conferma (`settle.ts`).
@@ -16,7 +16,7 @@
 --      lo legge e lo scrive solo il server (service role), dopo aver verificato sessione e contenuto.
 --      Percorso: <organization_id>/<user_id>/<uuid>.<ext>.
 --
--- Additiva: nessuna riga esistente cambia. Ritorno: 100_web_agent_channel_down.sql.
+-- Additiva: nessuna riga esistente cambia. Ritorno: 101_web_agent_channel_down.sql.
 -- Ordine di rilascio: questa migrazione PRIMA del codice che apre la chat nel sito.
 -- =============================================================================
 
