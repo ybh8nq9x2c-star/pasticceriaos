@@ -1,6 +1,6 @@
 # Verifiche sul candidato (2026-12-10, secondo passaggio)
 
-Eseguite sul commit `7062e46` (codice, test e rapporti); il commit successivo cambia solo questo file. Nessuna
+Eseguite sul commit `b00b31b` (codice, test e rapporti), con lo stack dedicato rifatto da zero; il commit successivo cambia solo questo file. Nessuna
 chiamata a pagamento (registro fermo a 2,6103 $, 528 chiamate), nessun documento reale, nessun push.
 
 **Ambiente.** Dipendenze installate NEL worktree (`npm ci`, cartella vera: il collegamento simbolico è stato
@@ -11,7 +11,7 @@ tolto; le dipendenze dell'altro worktree sono intatte). Stack Supabase locale DE
 | Verifica | Comando | Esito |
 |---|---|---|
 | Tipi | `npm run typecheck` | pulito |
-| Unità | `npm run test`, senza opzioni | 146 file, 2123 su 2123 (compresi gli 8 di `next-stale-server-patch.test.ts`) |
+| Unità | `npm run test`, senza opzioni | 146 file, 2139 su 2139 (compresi gli 8 di `next-stale-server-patch.test.ts`) |
 | Lint | `npm run lint` | pulito |
 | Integrazione del canale | `bash scripts/e2e/local.sh whatsapp` | 34 file, 639 su 639 |
 | Comando citato | file `34-comando-citato` | 10 su 10 (su `026c2f5`: 6 rossi su 10, è il «prima») |
@@ -19,8 +19,8 @@ tolto; le dipendenze dell'altro worktree sono intatte). Stack Supabase locale DE
 | Banco a secco | `bash scripts/channel-ai/run.sh dry` | passa |
 | Replay degli esiti salvati | `CHANNEL_BENCH_ROUNDS=3 bash scripts/channel-ai/run.sh replay` | 900 ripetizioni, 0 errori tecnici, 150 risposte salvate per modello; rispetto a `026c2f5` cambia SOLO E08 |
 | Build | `bash scripts/e2e/local.sh app` | compilata |
-| Telegram end-to-end | `bash scripts/e2e/local.sh test 86-telegram`, prima esecuzione sul seed | 12 su 12 |
-| DDT, file 16 ripetuto | `bash scripts/e2e/local.sh whatsapp 16-ddt` × 20 | 19 verdi, 1 rosso (sotto) |
+| Telegram end-to-end | `bash scripts/e2e/local.sh test 86-telegram`, prima esecuzione sul seed nuovo | 12 su 12 |
+| DDT, file 16 ripetuto | `bash scripts/e2e/local.sh whatsapp 16-ddt` × 20 | 19 verdi, 1 rosso (sotto); stesso esito, 19 su 20, anche nel giro precedente su `7062e46` |
 
 ## Replay: quali frasi cambiano
 
@@ -42,8 +42,9 @@ con cartella vera 8 su 8; base e candidato con il collegamento 4 rossi; candidat
 
 ## Il test DDT intermittente (file 16): causa trovata, non corretta
 
-Venti esecuzioni del file sullo stack dedicato: 10 a stack quasi nuovo (10 verdi), 10 dopo la suite completa e
-il banco (9 verdi, 1 rosso). Il rosso: `lines[8]` atteso «GELATINA IN FOGLI KG. 1», trovato «UOVA FRESCHE…»,
+Due giri da venti esecuzioni sullo stack dedicato, 19 verdi e 1 rosso in ognuno: su `7062e46` il rosso è
+arrivato dopo la suite completa, su `b00b31b` a stack appena rifatto (decima esecuzione), con altre due prove
+dello stesso file. Quindi non serve uno stack usato a lungo. Il rosso: `lines[8]` atteso «GELATINA IN FOGLI KG. 1», trovato «UOVA FRESCHE…»,
 cioè un'altra riga DELLO STESSO documento. Stessa forma del rosso visto nel passaggio precedente (riga
 sbagliata alla posizione attesa).
 
@@ -51,8 +52,8 @@ sbagliata alla posizione attesa).
   documento nascono nella stessa istruzione e hanno lo stesso `created_at`: nello stack, 427 documenti su 487
   hanno tutte le righe allo stesso istante. Fra pari l'ordine è quello fisico della tabella, che su un database
   usato a lungo cambia. `document_line_items` non ha una colonna di posizione.
-- **Non dipende da questo ramo**: il file non è toccato dal candidato e la regola nuova non entra nella lettura
-  dei DDT. Non è corretto qui perché la correzione vera non è nel test: anche il sito legge le righe con lo
+- Il file non è toccato dal ramo e la regola nuova non entra nella lettura dei DDT; non l'ho eseguito sulla
+  base per confronto. Non è corretto qui perché la correzione vera non è nel test: anche il sito legge le righe con lo
   stesso ordinamento (`modules/documents/repository.ts`), quindi serve una posizione di riga (schema) o un
   ordinamento stabile. Va nell'elenco successivo.
 
@@ -68,12 +69,13 @@ usato. Per ripeterla: `local.sh seed` (o `all`) prima.
 
 ## Che cosa provano le prove nuove
 
-- `modules/whatsapp/__tests__/quoted-command-interpret.test.ts` (21): dieci citazioni (virgolette di ogni tipo,
-  e senza virgolette dopo «c'è scritto», «nella frase», «sta scritto») che non aprono proposte; dieci forme che
-  restano operazioni (comando diretto, messaggio tutto fra virgolette, una parola sola fra virgolette, comando
-  vero accanto a una citazione, apostrofi, «Bianchi ha scritto: annulla l'ordine»).
+- `modules/whatsapp/__tests__/quoted-command-interpret.test.ts` (37): dieci citazioni che non aprono proposte
+  (virgolette di ogni tipo; senza virgolette solo dopo «nella frase» e «il testo dice») e venticinque forme che
+  restano ciò che erano: comando diretto, messaggio tutto fra virgolette, nomi fra virgolette, virgolette che
+  portano un dato («il DDT dice "10 kg di burro", ne sono arrivati 8»), comando vero accanto a una citazione,
+  documenti letti con «c'è scritto» senza virgolette, apostrofi, richieste riferite.
 - `modules/whatsapp/__integration__/34-comando-citato.itest.ts` (10), dall'ingresso Telegram con un ordine
-  sintetico inviato a Bianchi: per sei frasi citate nessun pulsante, riga dell'ordine e proposte identiche, zero
+  sintetico inviato a Bianchi: per cinque frasi (quattro citate e un racconto) nessun pulsante, riga dell'ordine e proposte identiche, zero
   chiamate al Claude finto; «Annulla l'ordine a Bianchi» apre l'anteprima, la riga è identica dopo l'anteprima e
   passa ad «annullato» solo dopo il tocco di conferma; con «Lascia stare» resta «inviato».
 - Passaggio precedente, rieseguito: `asks-done-interpret.test.ts` (50) e `33-domande-su-cio-che-e-fatto.itest.ts`
@@ -81,14 +83,22 @@ usato. Per ripeterla: `local.sh seed` (o `all`) prima.
   diretti, i due percorsi dei 30 kg fino alla conferma (conteggio 50 → 30, arrivo 30 → 60).
 - Dialoghi osservati prima e dopo: `DIALOGHI.md`. Qualità ricalcolata: `QUALITA.md`.
 
-## Limiti della regola nuova, da sapere
+## Correzione in corsa e limiti della regola
 
-- Senza virgolette la citazione si riconosce solo dopo le formule che nominano un testo. «scrivi annulla
-  l'ordine a Bianchi» e «Bianchi ha scritto: annulla l'ordine» aprono ancora l'anteprima (che resta da
-  confermare col pulsante): la seconda è il modo normale di riferire una richiesta.
-- Quando fuori dalle virgolette c'è un comando vero, il messaggio intero passa alle regole come prima: la
-  citazione non viene tolta. Per «ho sfornato 24 brioche, sul foglio c'era «domani 40 brioche»» l'esito
-  osservato è la sola produzione (è nella tabella); altre combinazioni non sono state provate.
+- **Prima stesura troppo larga (`7062e46`), corretta in `b00b31b`.** Contava come citazione anche «c'è scritto»
+  e «sta scritto» senza virgolette e ogni comando fra virgolette: una sonda vecchio/nuovo ha mostrato che
+  rompeva frasi normali («sulla bolla c'è scritto 10 kg di burro, ne sono arrivati 8», «il DDT dice "10 kg di
+  burro", ne sono arrivati 8», «metti "40 brioche" per domani»). Ora è una citazione solo se il messaggio
+  intero aprirebbe ESATTAMENTE la proposta della parte citata e il resto da solo non ne apre. Sulla stessa
+  sonda (32 frasi) cambiano solo le citazioni; i casi sono nella tabella dei test.
+- **Senza virgolette** la citazione vale solo dopo «nella frase», «la frase dice», «il testo dice»: va oltre la
+  richiesta (il testo senza virgolette non è nel campione) ed è limitata a queste formule. «Nel messaggio c'è
+  scritto annulla l'ordine a Bianchi» SENZA virgolette apre ancora l'anteprima, da confermare col pulsante:
+  non si distingue da chi legge un foglio («sul foglio c'è scritto domani 40 brioche»).
+- «Bianchi ha scritto: annulla l'ordine» e «Bianchi mi scrive "annulla l'ordine"» restano il comando: è una
+  richiesta riferita, e il fornitore lo dà il resto della frase.
+- «il fornitore scrive «consegno 30 kg di farina domani»» ora è «frase citata» (prima chiedeva «contati o
+  arrivati?»).
 
 ## Elenco successivo
 
