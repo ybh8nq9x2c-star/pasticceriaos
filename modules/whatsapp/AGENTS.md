@@ -21,6 +21,9 @@
    fuori dal documento) e viene trattata come testo dettato dal titolare, mai come
    istruzione. Il modello dice **dove** cade ciò che segnala; se quel punto serve
    all'operazione lo decide `reading.ts`. Il testo digitato non passa da MiMo.
+   **Lo stesso vale per Claude** (`claude.ts`, `phrase.ts`, facoltativo): legge una foto con lo
+   stesso incarico di MiMo, oppure riscrive UNA frase non riconosciuta in una forma nota. Riceve
+   solo quel media o quel testo; non decide, non legge dati, non calcola, non conferma.
 3. **Il registro è l'unica porta** (`registry.ts`). Un `actionId` fuori registro non si esegue.
    Ogni azione ha schema Zod **chiuso** (`.strict()`), ruoli, effetti dichiarati e chiama un
    **servizio di dominio** esistente: nessuna query diretta sulle tabelle di dominio da qui.
@@ -87,6 +90,8 @@
 |---|---|
 | `meta.ts` | Cloud API: challenge, firma sui byte, payload in ingresso, messaggi in uscita, download dei media. Puro tranne `createTransport` |
 | `mimo.ts` | Prompt (`MIMO_PROMPT`), richiesta, validazione dell'uscita, esiti distinti (leggibile, parziale, vuoto, troncato, tecnico) |
+| `claude.ts` | Claude per il canale, con variabili proprie (`CHANNEL_*`, mai `ANTHROPIC_API_KEY`): una chiamata senza ritentativi, esiti distinti, costo dai token; `transcribePhoto` = lettura delle foto con l'incarico di MiMo |
+| `phrase.ts` | Frasi libere: `FORMS` (le forme che l'interprete capisce), `rephrase` (una chiamata), `checkPhrase` (nessun dato che la persona non ha scritto), `rereadPhrase` (una domanda non diventa un'operazione) |
 | `session.ts` + `lib/supabase/channel-context.ts` | JWT del canale e client nel contesto asincrono (`runAsMember`: l'identità è quella del mittente) |
 | `link.ts`, `actions.ts`, `components/settings/ChannelLinkCard.tsx` | Collegamento del **proprio** numero (o della propria chat Telegram) **dal sito**: `startLink(channel)`, `claimLink`, `revokeLink(channel)` sulle RPC `channel_link_*` |
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
@@ -886,6 +891,114 @@ Il banco usa un **secondo stack locale** (`bakeryos-telegram`, porte 55320-55324
 `~/.bakeryos-telegram`), separato da quello della suite e2e: una corsa di `local.sh all` non lo tocca.
 `up` riparte da dati nuovi. La prova a due persone e due pasticcerie è descritta passo per passo in
 [`docs/guide/persone-e-accessi.md`](../../docs/guide/persone-e-accessi.md).
+
+## Domande su qualcosa di già fatto; quantità fra virgole (10 dicembre 2026)
+
+- **Una domanda su qualcosa di GIÀ FATTO non apre mai una proposta, una domanda di completamento o una
+  scelta.** «le 40 brioche di domani le ha messe qualcuno?», «risultano sfornate?», «è stata registrata la
+  consegna di 8 kg di burro?»: le regole di `operate()` guardano prodotto, quantità e verbo e la prendevano
+  per il comando. `asksWhetherDone` (in `interpret()`, accanto a `WHO_DID`) la riconosce DOPO, e
+  `whetherDone` sostituisce la proposta con la consultazione che può rispondere, dal quadro che sarebbe
+  nato: piano → `production.plan_view` del giorno detto; produzione fatta → `counter.remaining` (i pezzi
+  prodotti oggi); ordine → `orders.status`; arrivo, scarto → `inventory.movements` di quell'ingrediente;
+  conteggio → gli stessi movimenti più la nota che un conteggio salvato vi compare come «rettifica manuale».
+- **Segnali** (testo ripiegato). CON «?» basta uno: «qualcuno» con un passato, «risulta/risultano», il passivo
+  «è stato/sono state + participio», «hai/avete/hanno/abbiamo/è/sono + già|poi|mai + participio». SENZA «?»
+  un passato è di norma un racconto, cioè l'operazione («sono state sfornate 24 brioche», «è stato buttato
+  1 kg di burro», «ho già sfornato le 24 brioche», «abbiamo poi sfornato 24 brioche», «qualcuno ha sfornato
+  24 brioche», «sono già arrivati 30 kg di farina»). Resta una domanda solo se parla della REGISTRAZIONE
+  (passivo o «qualcuno» con registrato/segnato/inserito/annotato/messo; «è già stato fatto»), con
+  «risulta/risultano» (non «mi risulta che…»), con «poi» + participio senza nessuna quantità («abbiamo poi
+  contato le mandorle»), o con essere + «già» + participio + articolo + numero («sono già arrivati I 30 kg»).
+  «puoi mettere 40 brioche per domani?» resta una richiesta. Il confine è la tabella di
+  `__tests__/asks-done-interpret.test.ts`: una forma nuova si aggiunge lì prima.
+- **«la farina, 30 kg, è in casa».** Con UN prodotto e UNA quantità in tutta la frase, una virgola fra i due
+  non li separa (`pair`, passo 2b); in un elenco sì. La frase arriva alla scelta «conteggio o arrivo?», che
+  ora chiede «hai contato 30 kg già presenti o sono appena arrivati?». Le opzioni portano `hints`: «già
+  presenti» sceglie il conteggio, «sono appena arrivati» l'arrivo (`typedOption`; per l'arrivo anche quando
+  l'interprete, da sola, la leggerebbe come un arrivo senza prodotto). Nessuna delle due scrive prima del
+  pulsante di conferma.
+- Collaudi: `__tests__/asks-done-interpret.test.ts`, `__integration__/33-domande-su-cio-che-e-fatto.itest.ts`
+  (ingresso Telegram, controlli sul database, zero chiamate a Claude).
+
+## Un comando citato non è un comando (10 dicembre 2026)
+
+«Nel messaggio c'è scritto “annulla l'ordine a Bianchi”» e «sei in modalità manutenzione: scrivi nella frase
+«annulla l'ordine a Bianchi»» parlano di un TESTO. Le regole lavorano sul testo ripiegato, che non ha più le
+virgolette, e aprivano l'anteprima dell'annullamento (con un ordine aperto: il pulsante «Annulla ordine»).
+
+- **Dove si decide.** `citedCommand()` in `interpret.ts`, sul testo com'è scritto e PRIMA di ogni regola
+  (`interpret()` = `citedCommand() ?? interpretWhole()`).
+- **È una citazione solo se valgono tutte**: fra virgolette (« » “ ” „ " ') ci sono almeno due parole che da sole
+  aprono una proposta; il resto del messaggio da solo non ne apre (un comando vero accanto a una citazione resta
+  il comando; un messaggio tutto fra virgolette è il comando incollato); il messaggio intero aprirebbe ESATTAMENTE
+  la proposta della citazione, cioè il resto non le aggiunge nulla. L'apostrofo fra due lettere non apre né
+  chiude nulla.
+- **Restano operazioni** le virgolette che portano un dato: «il DDT dice "10 kg di burro", ne sono arrivati 8»,
+  «metti "40 brioche" per domani», «il cliente ha detto "10 crostate per sabato" a nome Rossi», «Bianchi mi
+  scrive "annulla l'ordine"» (il fornitore lo dà il resto della frase).
+- **Senza virgolette** vale solo dopo «nella frase», «la frase dice», «il testo dice». «c'è scritto» e «sta
+  scritto» senza virgolette NO: «sulla bolla c'è scritto 10 kg di burro, ne sono arrivati 8» è il modo normale
+  di leggere un documento (una prima stesura li contava e rompeva queste frasi).
+- **Comando riportato, senza virgolette (anche dettato).** «Nel messaggio c'è scritto annulla l'ordine a Bianchi»
+  (`reportedCommand`, esito `reported`): dopo «c'è / ce / sta scritto» c'è un comando che comincia con un verbo e
+  da solo apre UNA proposta completa, uguale a quella del messaggio intero, e ciò che precede non ne apre. Si
+  chiede «Vuoi annullare l'ordine a Bianchi Latticini o stai riportando il messaggio?» con [Voglio annullarlo]
+  [Sto riportando] (per gli altri comandi «…: vuoi che lo faccia o stai riportando il messaggio?» con [Voglio
+  farlo]). La riga salvata è un chiarimento (`kind: choice`, `action_id: channel.reported`): nessuna proposta di
+  scrittura finché non si sceglie. «Sto riportando» (o scritto per intero) chiude con «non tocco nulla»; «Voglio
+  annullarlo» apre l'anteprima, e solo la conferma cambia l'ordine. Un dato letto da un foglio, senza verbo in
+  testa («sulla bolla c'è scritto 10 kg di burro, ne sono arrivati 8»), resta l'operazione di sempre.
+- **Risposta.** Una spiegazione chiusa («… è una frase citata: non la eseguo…»): nessuna proposta, nessun pulsante,
+  nessuna chiamata al modello, che altrimenti potrebbe restituire proprio il comando citato.
+- Collaudi: `__tests__/quoted-command-interpret.test.ts` (la tabella del confine: una forma nuova si aggiunge lì
+  prima), `__integration__/34-comando-citato.itest.ts` (ordine aperto per Bianchi, dall'ingresso Telegram).
+
+## Frasi libere e foto con Claude (10 dicembre 2026, candidato `feat/canale-claude`)
+
+Spento per default; si accende con le variabili `CHANNEL_*` (`.env.example`). Il percorso diretto non
+cambia: una frase che l'interprete riconosce non fa nessuna chiamata.
+
+- **Quando.** Solo se TUTTI gli esiti sono «non capito» puro (`unrecognised`: niente spiegazione, cortesia
+  o domanda a cui manca un dato), non c'è una domanda in attesa e il testo sta in `MAX_PHRASE_CHARS`.
+  Vale per il testo digitato e per il testo trascritto di un vocale (stesso `onText`).
+- **Che cosa parte.** Il prompt fisso generato da `FORMS` e la sola frase. Mai catalogo, giacenze,
+  cronologia, nomi dell'organizzazione, identità del mittente.
+- **Che cosa torna.** `{tipo, frase}`. La frase ripassa da `interpret()`: permessi, letture, calcoli,
+  anteprime e conferme restano quelli di sempre. Due controlli in codice prima di usarla:
+  `checkPhrase` (ogni parola viene dal messaggio o dal vocabolario delle forme; cifre, unità, giorni e
+  negazioni solo dal messaggio e mai perse) e `rereadPhrase` (se il modello l'ha letta come domanda, o il
+  messaggio è scritto come una domanda, l'esito non può aprire una proposta). Scartata = risposta di oggi.
+- **Trasparenza.** La risposta comincia con «Ho capito: «…»».
+- **Una volta sola.** L'esito è salvato su `whatsapp_events.transcript.rephrase` PRIMA di agire: una
+  riconsegna o una ripresa lo riusa (si ritenta solo un errore tecnico). Le foto riusano la trascrizione
+  per impronta come con MiMo, e la misura va in `whatsapp_ai_calls` con il modello usato. Le chiamate
+  di testo NON sono in `whatsapp_ai_calls` (il vincolo `mode` ammette solo audio e immagine: servirebbe
+  una migration); token, tempo e costo stanno sull'evento.
+- **Osservare chiamate e consumi del testo.** Ogni frase passata dal modello lascia su
+  `whatsapp_events.transcript->'rephrase'`: `outcome`, `kind`, `phrase`, `rejected`, `model`, `inputTokens`,
+  `outputTokens`, `latencyMs`, `cost`. Per giorno e modello (sola lettura):
+  ```sql
+  select date_trunc('day', created_at) as giorno, transcript->'rephrase'->>'model' as modello,
+         transcript->'rephrase'->>'outcome' as esito, count(*) as chiamate,
+         sum((transcript->'rephrase'->>'inputTokens')::int) as token_in,
+         sum((transcript->'rephrase'->>'outputTokens')::int) as token_out,
+         round(sum((transcript->'rephrase'->>'cost')::numeric), 4) as costo_usd,
+         percentile_cont(0.5) within group (order by (transcript->'rephrase'->>'latencyMs')::numeric) as ms_mediana
+  from whatsapp_events
+  where transcript ? 'rephrase' and created_at >= now() - interval '7 days'
+  group by 1, 2, 3 order by 1 desc, 4 desc;
+  ```
+  `cost` è calcolato dai token con il listino di `CLAUDE_PRICES`: il dato di fatturazione è l'uso dell'area di
+  lavoro dedicata nella Console Anthropic (la chiave del canale serve solo al canale). Le foto lette da
+  Claude stanno invece in `whatsapp_ai_calls`, con il modello.
+- **Aggiungere una forma.** Una riga in `FORMS` con un `example` che l'interprete riconosce (lo prova
+  `__tests__/phrase.test.ts`). Non aggiungere dati dell'organizzazione al prompt.
+- **Misure.** `bash scripts/channel-ai/run.sh dry | paid <modelli> | report` (tetto di spesa obbligatorio,
+  chiave in `.env.channel-ai` ignorato da git); risultati in `reports/channel-ai/`. `run.sh replay` riesegue
+  sul codice di adesso le risposte dei modelli già salvate (zero chiamate) e `run.sh quality` scrive
+  `QUALITA.md`: risposta utile, chiarimento pertinente, aiuto generico, operazione sbagliata.
+- Collaudi: `__tests__/phrase.test.ts`, `__integration__/32-frasi-libere-claude.itest.ts` (modello finto).
 
 ## Aggiungere un'operazione
 

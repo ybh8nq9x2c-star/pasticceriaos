@@ -33,7 +33,7 @@ import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pend
 import { amendFrame, answerPending, interpret, leavesOrderQuestion, type Outcome, type PreviousTopic } from './interpret';
 import { buildVocabulary, findDates, findQuantities, fold, formatDate, romeDay, tokenize } from './language';
 import type { Inbound, OutMessage, Transport } from './meta';
-import { transcribe, type MimoDeps, type MimoResult } from './mimo';
+import { MIMO_MODEL, transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes, type TranscriptIssue } from './reading';
 import { ACTIONS, FORBIDDEN_REPLY, previewWrite, readAnswer, userMessage, type Prepared } from './registry';
 import { CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName } from './render';
@@ -46,10 +46,17 @@ import { findMentions } from './resolve';
 import { runAsMember } from './session';
 import { isInterrupted, recoverProposal, refusal, settleProposal, type StoredPayload } from './settle';
 import { isTechnical, logTechnical } from './errors';
+import { isPhraseActive, photoGoesToClaude, transcribePhoto, type ClaudeDeps } from './claude';
+import { MAX_PHRASE_CHARS, phraseKey, rephrase, rereadPhrase, storedPhrase, unrecognised, type PhraseRecord } from './phrase';
 
 export interface EngineDeps {
   transport: Transport;
   mimo: MimoDeps;
+  /**
+   * Claude per il canale (`claude.ts`): frasi libere non riconosciute e, se scelto, foto dei documenti.
+   * Assente o spento = il comportamento di sempre, senza nessuna chiamata.
+   */
+  claude?: ClaudeDeps;
   now: () => Date;
   /** Messaggi al minuto per mittente (default 20). */
   ratePerMinute?: number;
@@ -85,7 +92,8 @@ function forEvent(event: repo.EventRow, transcript: StoredTranscript): StoredTra
   const own = (event.transcript as { acquired?: repo.Acquisition } | null)?.acquired;
   return own ? { ...rest, acquired: own } : rest;
 }
-interface StoredOption { label: string; value?: string; frame?: Frame; draft?: Draft }
+/** `reply`: opzione che chiude senza scrivere nulla («Sto riportando il messaggio»): si risponde solo con il testo. */
+interface StoredOption { label: string; value?: string; frame?: Frame; draft?: Draft; hints?: string[]; reply?: string }
 interface StoredPending { field: string; frame?: Frame; index?: number; options?: StoredOption[]; draft?: Draft; caption?: string }
 
 /** Esito «non capito» senza una spiegazione già pronta: l'unico che vale come «non era una richiesta». */
@@ -493,7 +501,10 @@ async function dispatch(turn: Turn, message: Inbound): Promise<void> {
         turn.out.push(text(`${tg ? 'Questa chat è già collegata' : 'Questo numero è già collegato'} alla tua pasticceria.`));
         return;
       }
-      await repo.patchEvent(turn.event.id, { transcript: { text: body, issues: [], status: 'leggibile', source: 'typed' } satisfies StoredTranscript });
+      // Rielaborazione dello stesso evento: la riformulazione già pagata per questo testo resta sull'evento.
+      const kept = storedPhrase(turn.event.transcript, body);
+      const typed = { text: body, issues: [], status: 'leggibile', source: 'typed', ...(kept ? { rephrase: kept } : {}) } satisfies StoredTranscript & { rephrase?: PhraseRecord };
+      await repo.patchEvent(turn.event.id, { transcript: typed });
       return onText(turn, body);
     }
     case 'audio': {
@@ -564,10 +575,13 @@ async function readMedia(turn: Turn, message: Inbound, mode: 'audio' | 'immagine
     turn.event.media_sha256 = sha;
     return reused;
   }
-  const result = await transcribe({ mode, bytes: file.bytes, mime: file.mime ?? message.media.mime ?? (mode === 'audio' ? 'audio/ogg' : 'image/jpeg'), seconds }, turn.deps.mimo);
+  const media = { mode, bytes: file.bytes, mime: file.mime ?? message.media.mime ?? (mode === 'audio' ? 'audio/ogg' : 'image/jpeg'), seconds };
+  // Le foto vanno a Claude solo se scelto per il canale; i vocali restano a MiMo. Nessun ripiego da uno all'altro.
+  const claude = mode === 'immagine' && photoGoesToClaude(turn.deps.claude) ? turn.deps.claude : null;
+  const result = claude ? await transcribePhoto(media, claude) : await transcribe(media, turn.deps.mimo);
   // Contatori e costi, mai il contenuto.
   await repo.insertAiCall({
-    eventId: turn.event.id, organizationId: turn.link.organization_id, mode, model: 'mimo-v2.6-flash', outcome: result.outcome,
+    eventId: turn.event.id, organizationId: turn.link.organization_id, mode, model: claude ? claude.photoModel : MIMO_MODEL, outcome: result.outcome,
     inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens, latencyMs: result.usage.latencyMs, cost: result.usage.cost,
   }).catch(() => undefined);
   if (result.outcome !== 'leggibile' && result.outcome !== 'parziale') {
@@ -692,6 +706,13 @@ async function onText(turn: Turn, body: string): Promise<void> {
   if (looksLikeRecipe(body) && body.split('\n').length >= 3) { await onRecipes(turn, body, null); return; }
 
   const outcomes = interpret(body, { today: turn.today, catalog: turn.catalog, previous: await previousTopic(turn) });
+  // «Conteggio o arrivo?» aperta e la risposta è solo «sono appena arrivati»: da sola l'interprete la legge come un
+  // arrivo senza prodotto («Quanto è arrivato?»). È la scelta dell'opzione, con il prodotto e la quantità già detti.
+  const bareArrival = outcomes.length === 1 && outcomes[0].type === 'ask' && outcomes[0].pending.frame.kind === 'arrival' && !outcomes[0].pending.frame.ingredientId;
+  if (asked && bareArrival && labels.some((o) => o.hints) && !/\d/u.test(body)) {
+    const index = typedOption(body, labels);
+    if (index >= 0) { await takeChoice(turn, asked, labels[index]); return; }
+  }
   if (waiting && outcomes.every(blank)) {
     turn.out.push(text(`Non ho capito la risposta. ${waiting.summary}`));
     return;
@@ -709,7 +730,40 @@ async function onText(turn: Turn, body: string): Promise<void> {
       return;
     }
   }
+  // Frase libera che l'interprete non riconosce (oggi: l'aiuto generico). Se il canale ha Claude acceso, una sola
+  // chiamata la riscrive in una forma nota e la forma ripassa dall'interprete: tutto il resto è il percorso di sempre.
+  if (!waiting && outcomes.every(unrecognised)) {
+    const again = await freePhrase(turn, body);
+    if (again) {
+      turn.out.push(text(`Ho capito: «${again.phrase}»`));
+      await presentAll(turn, again.outcomes, null);
+      return;
+    }
+  }
   await presentAll(turn, outcomes, null);
+}
+
+/**
+ * Riformulazione di una frase non riconosciuta. Al più UNA chiamata per evento: l'esito resta sull'evento prima di
+ * agire, e una riconsegna o una rielaborazione lo riusa. Al modello va solo il testo del messaggio. Ritorna null
+ * quando vale la risposta di oggi (spento, errore, non pertinente, scartata dai controlli, ancora non capita).
+ */
+async function freePhrase(turn: Turn, body: string): Promise<{ phrase: string; outcomes: Outcome[] } | null> {
+  const claude = turn.deps.claude;
+  if (!isPhraseActive(claude) || body.length > MAX_PHRASE_CHARS) return null;
+  let stored = storedPhrase(turn.event.transcript, body);
+  // Un errore tecnico non è una lettura: la rielaborazione può ritentare. Ogni altro esito vale e non si ripaga.
+  if (!stored || stored.outcome === 'errore_tecnico') {
+    stored = { ...(await rephrase(body, claude)), of: phraseKey(body) };
+    // In memoria resta quello che c'era (la trascrizione di un vocale, o nulla per un testo digitato): se poi la
+    // domanda diventa una consultazione, sull'evento restano il filo e la riformulazione, non il testo scritto.
+    const typed = turn.event.transcript ? {} : { text: body, issues: [], status: 'leggibile', source: 'typed' };
+    await repo.patchEvent(turn.event.id, { transcript: { ...typed, ...(turn.event.transcript ?? {}), rephrase: stored } });
+    turn.event.transcript = { ...(turn.event.transcript ?? {}), rephrase: stored };
+  }
+  // Riletta dall'interprete; una domanda non diventa un'operazione (`rereadPhrase`).
+  const outcomes = rereadPhrase(stored, body, { today: turn.today, catalog: turn.catalog });
+  return outcomes && stored.phrase ? { phrase: stored.phrase, outcomes } : null;
 }
 
 // ── Il filo delle domande consecutive («e per la crostata?») ─────────────────
@@ -842,7 +896,7 @@ function typedOption(reply: string, options: readonly StoredOption[]): number {
   const said = words(reply);
   if (said.length === 0 || said.length > 6) return -1;
   const same = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 5 && a.slice(0, 6) === b.slice(0, 6));
-  const hits = options.map((o, i) => (words(o.label).some((w) => said.some((x) => same(w, x))) ? i : -1)).filter((i) => i >= 0);
+  const hits = options.map((o, i) => ([...words(o.label), ...(o.hints ?? []).flatMap(words)].some((w) => said.some((x) => same(w, x))) ? i : -1)).filter((i) => i >= 0);
   return hits.length === 1 ? hits[0] : -1;
 }
 
@@ -850,7 +904,8 @@ async function takeChoice(turn: Turn, proposal: repo.ProposalRow, option: Stored
   const stored = proposal.payload as unknown as StoredPayload;
   const taken = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
   if (!taken) { turn.out.push(statusReply(turn, await repo.getProposal(proposal.id))); return; }
-  if (option.frame) await presentBuilt(turn, buildFrame(option.frame, turn.catalog, stored.notes ?? []), proposal.source_event_id);
+  if (option.reply) turn.out.push(text(option.reply));
+  else if (option.frame) await presentBuilt(turn, buildFrame(option.frame, turn.catalog, stored.notes ?? []), proposal.source_event_id);
   // Una simulazione scelta da chi è in sola lettura: la stessa risposta, senza il pulsante che salva.
   else if (option.draft?.actionId === PLAN_CHECK && turn.role === 'viewer') {
     await present(turn, { type: 'read', draft: { actionId: SIMULATE, payload: option.draft.payload } }, proposal.source_event_id);
@@ -924,13 +979,29 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
       }
       return;
     case 'choice': {
-      const options: StoredOption[] = outcome.options.map((o) => ({ label: o.label, frame: o.frame }));
+      const options: StoredOption[] = outcome.options.map((o) => ({ label: o.label, frame: o.frame, ...(o.hints ? { hints: o.hints } : {}) }));
       const proposal = await insertProposal(turn, {
         organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'choice',
         actionId: FRAME_ACTION[outcome.options[0].frame.kind], payload: { draft: null, frame: null, notes: outcome.notes } satisfies StoredPayload,
         summary: outcome.question, pending: { field: 'choice', options } satisfies StoredPending, sourceEventId, expiresAt: expiry(turn),
       });
       turn.out.push(optionsMessage(proposal.id, proposal.revision, 'choice', outcome.question, options.map((o) => o.label), outcome.notes));
+      return;
+    }
+    case 'reported': {
+      // Comando riportato («c'è scritto annulla…»): si chiede che cosa vuole chi scrive. Nessuna proposta di scrittura:
+      // la riga è un chiarimento (azione `channel.reported`), l'anteprima nasce solo da «Voglio annullarlo».
+      const options: StoredOption[] = [
+        { label: outcome.confirmLabel, frame: outcome.command.frame, hints: ['voglio farlo', 'fallo', 'annullalo', 'procedi'] },
+        // Etichetta entro i 20 caratteri dei pulsanti; scritta per intero vale come suggerimento.
+        { label: 'Sto riportando', reply: 'Va bene: è un messaggio riportato, non tocco nulla.', hints: ['sto riportando il messaggio', 'riporto il messaggio', 'era il messaggio', 'niente'] },
+      ];
+      const proposal = await insertProposal(turn, {
+        organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'choice',
+        actionId: 'channel.reported', payload: { draft: null, frame: null, notes: outcome.command.notes } satisfies StoredPayload,
+        summary: outcome.question, pending: { field: 'choice', options } satisfies StoredPending, sourceEventId, expiresAt: expiry(turn),
+      });
+      turn.out.push(optionsMessage(proposal.id, proposal.revision, 'choice', outcome.question, options.map((o) => o.label)));
       return;
     }
     case 'ask':

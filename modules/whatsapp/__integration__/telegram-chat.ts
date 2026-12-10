@@ -6,7 +6,8 @@
 // =============================================================================
 import { telegramUpdateSchema, type TelegramButton, type TelegramClient } from '@/modules/agent-capture/telegram';
 import { handleTelegramUpdate } from '../telegram-updates';
-import type { Chat } from './world';
+import type { ClaudeDeps } from '../claude';
+import type { Chat, MimoScript } from './world';
 
 export interface TelegramSent { chatId: number; text: string; buttons: TelegramButton[] }
 
@@ -17,6 +18,8 @@ export class TelegramTestChat {
   readonly sent: TelegramSent[] = [];
   readonly answered: string[] = [];
   dropReplies = false;
+  /** Claude finto per le frasi libere: assente = spento, come in produzione senza impostazioni. */
+  claude: ClaudeDeps | undefined = undefined;
   /** `engine` presta la lettura finta (MiMo) e i media di una chat del mondo. */
   constructor(readonly chatId: number, private readonly engine: Chat) {}
 
@@ -30,13 +33,18 @@ export class TelegramTestChat {
 
   async deliver(update: Record<string, unknown>): Promise<TelegramSent[]> {
     const from = this.sent.length;
-    await handleTelegramUpdate(CONFIG, telegramUpdateSchema.parse(update), { client: this.client, mimo: this.engine.deps().mimo, ratePerMinute: 100_000 });
+    await handleTelegramUpdate(CONFIG, telegramUpdateSchema.parse(update), { client: this.client, mimo: this.engine.deps().mimo, ratePerMinute: 100_000, ...(this.claude ? { claude: this.claude } : {}) });
     return this.sent.slice(from);
   }
   message(part: Record<string, unknown>, chat: { id: number; type: string } = { id: this.chatId, type: 'private' }) {
     return { update_id: ++nextUpdate, message: { chat, ...part } };
   }
   say(text: string) { return this.deliver(this.message({ text })); }
+  /** Un vocale: la trascrizione finta (MiMo) restituisce `script`, senza punteggiatura se così è scritto. */
+  voice(script: MimoScript) {
+    const media = this.engine.voiceMessage(script).media!;
+    return this.deliver(this.message({ voice: { file_id: media.id, duration: 4, file_size: 64 } }));
+  }
   tap(data: string) {
     return this.deliver({ update_id: ++nextUpdate, callback_query: { id: `cb-${nextUpdate}`, message: { chat: { id: this.chatId, type: 'private' } }, data } });
   }

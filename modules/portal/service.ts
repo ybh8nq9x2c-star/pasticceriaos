@@ -15,6 +15,7 @@ import type { OrderStatus, UnitOfMeasure, DocumentType } from '@/lib/database.ty
 import { prepareUpload } from '@/lib/upload-validation';
 import { classifyPortalError, type PortalAccessProblem } from './access';
 import { portalUploadSchema } from './schemas';
+import { lineTimestamps } from '@/modules/documents/line-order';
 
 export interface PortalContext extends SupplierTokenPayload {
   supplierName: string;
@@ -344,9 +345,11 @@ export async function portalUploadDocument(
   if (docErr) throw new Error(docErr.message);
 
   // Righe documento prefillate dalle righe ordine (pronte per il matching bakery)
+  const sequence = lineTimestamps(((o.order_line_items as unknown[]) ?? []).length);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const lines = ((o.order_line_items as any[]) ?? []).map((l) => ({
+  const lines = ((o.order_line_items as any[]) ?? []).map((l, i) => ({
     document_id: doc.id,
+    created_at: sequence[i],
     order_line_item_id: l.id,
     ingredient_product_id: null,
     description:

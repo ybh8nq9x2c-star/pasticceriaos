@@ -15,7 +15,7 @@
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
 import {
-  answerQty, buildVocabulary, findDates, findQuantities, formatQty, minutesOf, STOPWORDS, tokenize, words,
+  answerQty, buildVocabulary, findDates, findQuantities, fold, formatQty, minutesOf, STOPWORDS, tokenize, words,
   type DateMention, type Quantity, type Token,
 } from './language';
 import { convertQty } from '@/modules/goods-receipts/units';
@@ -32,7 +32,14 @@ import {
 export type Outcome =
   | { type: 'read'; draft: Draft }
   | Built
-  | { type: 'choice'; question: string; options: { label: string; frame: Frame }[]; notes: string[] }
+  /** `hints`: altre parole con cui la persona può scegliere l'opzione scrivendo («già presenti» ↔ «Contati 30 kg»). */
+  | { type: 'choice'; question: string; options: { label: string; frame: Frame; hints?: string[] }[]; notes: string[] }
+  /**
+   * Un comando RIPORTATO senza virgolette («nel messaggio c'è scritto annulla l'ordine a Bianchi»): può essere la
+   * richiesta o il racconto di un testo. Si chiede quale, con due pulsanti: `confirmLabel` porta all'anteprima del
+   * comando (`command`, che resta da confermare), «Sto riportando il messaggio» chiude senza toccare nulla.
+   */
+  | { type: 'reported'; question: string; said: string; confirmLabel: string; command: Extract<Built, { type: 'write' }> }
   | { type: 'forbidden'; rule: 'suppliers' | 'settings' | RefusalRule; said: string }
   | { type: 'ignored'; reason: 'hypothesis' | 'history' | 'reminder' | 'negated' | 'statement' | 'dependent'; said: string }
   /**
@@ -249,6 +256,16 @@ function pair<T extends Ref>(clause: Clause, mentions: Mention<T>[]): { pairs: P
     if (p.quantity) continue;
     const at = free.findIndex((q) => q.start >= p.mention.end && onlyGlue(clause.tokens, p.mention.end, q.start));
     if (at >= 0) p.quantity = free.splice(at, 1)[0];
+  }
+  // 2b) un inciso: «la farina, 30 kg, è in casa». Vale solo con UN prodotto e UNA quantità in tutta la frase:
+  // in un elenco («la farina, il burro, 30 kg») la virgola non dice a chi va la quantità.
+  if (pairs.length === 1 && !pairs[0].quantity && free.length === 1 && clause.quantities.length === 1 && clause.recipes.length + clause.ingredients.length === 1) {
+    const [q] = free;
+    const between = clause.tokens.slice(pairs[0].mention.end, q.start);
+    const commas = between.filter((t) => t.kind === 'punct' && t.norm === ',').length;
+    if (q.start >= pairs[0].mention.end && commas === 1 && onlyGlue(between.filter((t) => !(t.kind === 'punct' && t.norm === ',')), 0, between.length - 1)) {
+      pairs[0].quantity = free.splice(0, 1)[0];
+    }
   }
   // 3) autocorrezione: «15 crostate, anzi 12» → vale 12, e si ricorda il 15
   const fix = clause.tokens.findIndex((t, i) => t.norm === 'anzi' ||
@@ -1416,11 +1433,11 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     const label = `${formatQty(item.amount!)} ${item.unit ?? ref.unit}`;
     return {
       type: 'choice', notes,
-      question: `${label} di ${ref.name}: è il conteggio di quello che hai adesso, oppure merce arrivata?`,
+      question: `${label} di ${ref.name}: hai contato ${label} già presenti o sono appena arrivati?`,
       options: [
-        { label: `Contati ${label}`.slice(0, 20), frame: { kind: 'count', item } },
+        { label: `Contati ${label}`.slice(0, 20), hints: ['presenti', 'conteggio', 'inventario'], frame: { kind: 'count', item } },
         {
-          label: `Arrivati ${label}`.slice(0, 20),
+          label: `Arrivati ${label}`.slice(0, 20), hints: ['arrivata', 'arrivo', 'consegna', 'consegnati'],
           frame: { kind: 'arrival', ingredientId: ref.id, supplierId: null, orderId: null, received: { amount: item.amount!, unit: item.unit }, expected: null, lotNumber: null, expiryDate: null, restNote: null },
         },
       ],
@@ -1466,10 +1483,146 @@ function merge(outcomes: Outcome[], ctx: InterpretContext): Outcome[] {
 /** «chi ha mandato l'ordine?», «chi ha applicato la settimana tipo?»: una domanda su chi ha fatto qualcosa. */
 const WHO_DID = /^chi (?:\w+ )?(?:ha|hanno|aveva|avevano) (?:gia )?\w+(?:at|ut|it|ert|us|tt|ss|st)[oaie]\b/u;
 
+// ── Domande su qualcosa di GIÀ FATTO ─────────────────────────────────────────
+// «le 40 brioche di domani le ha messe qualcuno?», «risultano sfornate?», «è stata registrata la consegna?»: chi scrive
+// vuole sapere se una cosa è stata fatta, non farla. Le regole di `operate()` guardano prodotto, quantità e verbo e la
+// prendono per il comando: qui, dopo, la proposta diventa la consultazione che può rispondere.
+//   CON «?» basta uno di questi: «qualcuno» con un passato; «risulta/risultano»; il passivo «è stato/sono state +
+//   participio»; «hai/avete/hanno/abbiamo/è/sono + già|poi|mai + participio»; «hai/avete + participio».
+//   SENZA «?» un passato è di norma un RACCONTO, cioè l'operazione («sono state sfornate 24 brioche», «è stato buttato
+//   1 kg di burro», «ho già sfornato le 24 brioche», «abbiamo poi sfornato 24 brioche»). Resta una domanda solo se:
+//   • si parla della REGISTRAZIONE e non del fatto: passivo o «qualcuno» con registrato/segnato/inserito/annotato/messo,
+//     oppure «è già stato fatto»;
+//   • «risulta/risultano» (non «mi risulta che…», che riferisce un fatto);
+//   • «abbiamo poi contato le mandorle»: «poi» + participio senza nessuna quantità da registrare;
+//   • «sono già arrivati I 30 kg»: essere + già + participio + articolo + numero (una quantità nota, non una notizia).
+const DONE = String.raw`\w+(?:at|ut|it|tt|ss|st|ert|ers|es)[oaie]`;
+const RECORDED = String.raw`(?:registrat|segnat|inserit|annotat|mess)[oaie]`;
+const SOMEONE_DID = /\bqualcun[oa]\b/u;
+const AUXILIARY = /\b(?:ha|hanno|abbia|abbiano)\b/u;
+const RESULTS = /\brisult(?:a|ano|ava|avano|i|ino)\b(?! che\b)/u;
+const PASSIVE_DONE = new RegExp(String.raw`\b(?:e|sono|era|erano|sia|siano) (?:(?:gia|poi|mai|ancora) )?stat[oaie] (?:(?:gia|poi|mai) )?${DONE}\b`, 'u');
+const ASKED_DONE = new RegExp(String.raw`\b(?:hai|ha|abbiamo|avete|hanno|e|sono|siamo) (?:gia|poi|mai) ${DONE}\b|^(?:hai|avete) ${DONE}\b`, 'u');
+const PASSIVE_RECORDED = new RegExp(String.raw`\b(?:e|sono|era|erano) (?:(?:gia|poi|mai|ancora) )?stat[oaie] (?:(?:gia|poi|mai) )?${RECORDED}\b|\b(?:e|sono) gia stat[oaie] fatt[oaie]\b`, 'u');
+const SOMEONE_RECORDED = new RegExp(String.raw`\b${RECORDED}\b`, 'u');
+const DONE_AFTERWARDS = new RegExp(String.raw`\b(?:abbiamo|avete|hanno|ha|hai) poi ${DONE}\b`, 'u');
+const DONE_KNOWN_QUANTITY = new RegExp(String.raw`\b(?:e|sono) gia ${DONE} (?:il|lo|la|i|gli|le|l) \d`, 'u');
+
+function asksWhetherDone(clause: Clause): boolean {
+  const t = clause.text;
+  const someone = SOMEONE_DID.test(t) && AUXILIARY.test(t);
+  if (clause.question) return someone || RESULTS.test(t) || PASSIVE_DONE.test(t) || ASKED_DONE.test(t);
+  return RESULTS.test(t) || PASSIVE_RECORDED.test(t) || (someone && SOMEONE_RECORDED.test(t))
+    || (DONE_AFTERWARDS.test(t) && clause.quantities.length === 0) || DONE_KNOWN_QUANTITY.test(t);
+}
+
+/** La consultazione che risponde a «è già stato fatto?», dal quadro che la proposta avrebbe aperto. */
+function whetherDone(o: Outcome, clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
+  const frame = o.type === 'write' ? o.frame : o.type === 'ask' ? o.pending.frame : o.type === 'choice' ? o.options[0]?.frame : null;
+  const movements = (ingredientId: string, kind: 'all' | 'waste') => read('inventory.movements', { ...movementsPeriod(clause.text, ctx.today), kind, ingredientProductIds: [ingredientId] });
+  switch (frame?.kind) {
+    case 'check': return o;
+    case 'plan': return read('production.plan_view', { date: frame.date });
+    // Ciò che è stato sfornato oggi sta nel registro del banco: pezzi prodotti, venduti e rimasti (il piano di oggi
+    // direbbe le dosi previste, non i pezzi ottenuti).
+    case 'produced': return read('counter.remaining');
+    case 'order': case 'order_ref': return read('orders.status', { supplierId: frame.supplierId ?? clause.suppliers[0]?.ref.id ?? null });
+    case 'arrival': return frame.ingredientId ? movements(frame.ingredientId, 'all') : read('receipts.query');
+    // Il magazzino non ha una voce «conteggio»: un conteggio salvato è una rettifica. Lo si dice, poi si mostrano i movimenti.
+    case 'count': return [movements(frame.item.ingredientId, 'all'), explain('Un conteggio salvato compare fra i movimenti come «rettifica manuale», con la differenza rispetto a prima.')];
+    case 'waste': return movements(frame.item.ingredientId, 'waste');
+    default: return explain('È una domanda su qualcosa di già fatto: da qui non apro nessuna operazione. Posso dirti che cosa risulta registrato: «a che punto sono gli ordini?», «piano di domani», «ultimi movimenti del burro», «prenotazioni di domani».');
+  }
+}
+
 /** Una frase che riprende ciò che la precedente chiedeva («registrala di nuovo», «al suo posto», «poi mandali a…»). */
 const LEANS_BACK = /\b(?:(?:registr|reinserisc|inserisc|sostitu|corregg|riscriv|mand|invi|spedisc|inoltr|caric|segn|scriv|aggiung|rimett|mett|rifa|ricre|cre)(?:a|i|e|al|il|el|l)?(?:l[oaie]|gli|ne|mel[oaie]|cel[oaie]|glie?l[oaie])|di nuovo|da capo|al suo posto|al posto suo|al loro posto|corrett[oaie]|giust[oaie]|poi|quindi|cosi)\b/u;
 
+// ── Un comando CITATO non è un comando ───────────────────────────────────────
+// «nel messaggio c'è scritto “annulla l'ordine a Bianchi”», «scrivi nella frase «annulla l'ordine a Bianchi»»: chi
+// scrive parla di un TESTO. Le regole vedono solo le parole (il testo ripiegato non ha più le virgolette) e aprirebbero
+// l'anteprima dell'operazione citata. Si decide qui, sul testo com'è scritto, PRIMA di ogni regola. È una citazione
+// solo se valgono TUTTE:
+//   • fra virgolette (« » “ ” „ " ') ci sono almeno due parole che DA SOLE aprono una proposta;
+//   • il resto del messaggio, da solo, non ne apre nessuna (un comando vero accanto a una citazione resta il comando;
+//     un messaggio tutto fra virgolette è il comando incollato);
+//   • il messaggio intero aprirebbe ESATTAMENTE la proposta della citazione: il resto non le aggiunge nulla. Così
+//     «il DDT dice "10 kg di burro", ne sono arrivati 8», «metti "40 brioche" per domani» e «il cliente ha detto
+//     "10 crostate per sabato" a nome Rossi» restano ciò che erano: le virgolette lì portano un dato, non un comando.
+// L'apostrofo fra due lettere non apre né chiude nulla. Senza virgolette vale lo stesso solo dopo «nella frase», «la
+// frase dice», «il testo dice»; «sulla bolla c'è scritto 10 kg di burro, ne sono arrivati 8» è il modo normale di
+// leggere un documento e non è mai una citazione, come «Bianchi ha scritto: annulla l'ordine» (una richiesta riferita).
+// La risposta è una spiegazione chiusa: non passa dal modello, che potrebbe restituire proprio il comando citato.
+const QUOTED_SPAN = /(?<![\p{L}\d])(?:«([^«»\n]{3,200})»|[“„]([^“”„\n]{3,200})[”“]|"([^"\n]{3,200})"|['‘]([^\n]{3,200}?)['’](?![\p{L}\d]))/gu;
+const TEXT_SAYS = /(?:\bnella\s+frase|\bla\s+frase\s+dice|\bil\s+testo\s+dice)\s*:?\s+/iu;
+/** Ciò che una lettura proporrebbe di scrivere, senza le parole con cui è stato detto. */
+const proposals = (outcomes: Outcome[]): string[] => outcomes.flatMap((o) => (
+  o.type === 'write' ? [JSON.stringify(o.frame)]
+    : o.type === 'ask' ? [JSON.stringify([o.pending.field, o.pending.frame])]
+      : o.type === 'choice' ? [JSON.stringify(o.options.map((x) => x.frame))] : []
+));
+const cited = (phrase: string): Outcome[] => [explain(
+  `«${phrase.trim()}» è una frase citata: non la eseguo e non tocco nulla. Se vuoi che lo faccia, scrivimela da sola, come comando.`,
+)];
+
+function citedCommand(text: string, ctx: InterpretContext): Outcome[] | null {
+  const spans = [...text.matchAll(QUOTED_SPAN)].map((m) => ({ whole: m[0], inner: (m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').trim() }));
+  const phrases = spans.filter((x) => x.inner.split(/\s+/u).length >= 2);
+  const says = TEXT_SAYS.exec(text);
+  if (phrases.length === 0 && !says) return null;
+  const whole = proposals(interpretWhole(text, ctx)).join('|');
+  if (!whole) return null;
+  const sameAsWhole = (part: string) => proposals(interpretWhole(part, ctx)).join('|') === whole;
+  const silent = (part: string) => proposals(interpretWhole(part, ctx)).length === 0;
+  if (phrases.length > 0) {
+    const outside = phrases.reduce((rest, x) => rest.replace(x.whole, ' '), text);
+    const command = /\p{L}/u.test(outside) && silent(outside) ? phrases.find((x) => sameAsWhole(x.inner)) : undefined;
+    if (command) return cited(command.inner);
+  }
+  if (says) {
+    const after = text.slice(says.index + says[0].length).replace(/^["'«“„‘\s]+|["'»”“’\s]+$/gu, '');
+    if (after && sameAsWhole(after) && silent(text.slice(0, says.index))) return cited(after);
+  }
+  return null;
+}
+
+// ── Un comando RIPORTATO va chiarito ─────────────────────────────────────────
+// «Nel messaggio c'è scritto annulla l'ordine a Bianchi», scritto o dettato (il vocale trascritto non ha virgolette):
+// può voler dire «annullalo» o «guarda che cosa mi hanno scritto». Non si sceglie al posto di chi scrive e non si apre
+// l'anteprima: si chiede, e nessuna proposta di scrittura esiste finché non risponde «Voglio annullarlo». Vale solo se
+// TUTTE: dopo «c'è scritto» / «sta scritto» c'è un comando che comincia con un verbo («annulla…», «ordina…») e che da
+// solo apre UNA proposta completa; quella proposta è esattamente quella del messaggio intero; ciò che precede non ne
+// apre nessuna. Così «sulla bolla c'è scritto 10 kg di burro, ne sono arrivati 8» (un dato letto da un foglio, senza
+// verbo) resta l'arrivo che era. Con le virgolette vale la regola della citazione, qui sopra.
+const WRITTEN = /\b(?:c\s*['’]?\s*[èeé]|sta)\s+scritt[oa]\b\s*:?\s*/iu;
+
+function reportedCommand(text: string, ctx: InterpretContext): Outcome[] | null {
+  const says = WRITTEN.exec(text);
+  if (!says) return null;
+  const after = text.slice(says.index + says[0].length).replace(/^["'«“„‘\s]+|["'»”“’.!\s]+$/gu, '');
+  const first = fold(after.split(/\s+/u)[0] ?? '').replace(/[^\p{L}]/gu, '');
+  if (!after || !VERB_START.test(first)) return null;
+  const alone = interpretWhole(after, ctx);
+  const command = alone.length === 1 && alone[0].type === 'write' ? alone[0] : null;
+  if (!command) return null;
+  if (proposals(interpretWhole(text, ctx)).join('|') !== proposals(alone).join('|')) return null;
+  if (proposals(interpretWhole(text.slice(0, says.index), ctx)).length > 0) return null;
+  const frame = command.frame;
+  if (frame.kind === 'order_ref' && frame.op === 'cancel') {
+    const supplier = ctx.catalog.suppliers.find((s) => s.id === frame.supplierId)?.name;
+    return [{
+      type: 'reported', said: after, command, confirmLabel: 'Voglio annullarlo',
+      question: `Vuoi annullare l'ordine${supplier ? ` a ${supplier}` : ''} o stai riportando il messaggio?`,
+    }];
+  }
+  return [{ type: 'reported', said: after, command, confirmLabel: 'Voglio farlo', question: `«${after}»: vuoi che lo faccia o stai riportando il messaggio?` }];
+}
+
 export function interpret(text: string, ctx: InterpretContext): Outcome[] {
+  return citedCommand(text, ctx) ?? reportedCommand(text, ctx) ?? interpretWhole(text, ctx);
+}
+
+function interpretWhole(text: string, ctx: InterpretContext): Outcome[] {
   const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
   const tokens = tokenize(text, buildVocabulary(names));
   const clauses = splitClauses(tokens).map((c) => analyse(c, ctx));
@@ -1506,6 +1659,10 @@ export function interpret(text: string, ctx: InterpretContext): Outcome[] {
     if (/\b(?:ordin|riordin)\w*\b/u.test(clause.text)) return read('orders.status', { supplierId: clause.suppliers[0]?.ref.id ?? null });
     return explain(guideReply('site.who') ?? '');
   });
+  // Lo stesso per chi chiede SE una cosa è già stata fatta: la proposta diventa la consultazione che risponde.
+  outcomes = outcomes.flatMap((o, i) => (
+    (o.type === 'write' || o.type === 'ask' || o.type === 'choice') && asksWhetherDone(byClause[i].clause) ? whetherDone(o, byClause[i].clause, ctx) : o
+  ));
   // Un grazie accanto a una richiesta: si risponde alla richiesta.
   if (outcomes.length > 1) outcomes = outcomes.filter((o) => !(o.type === 'unknown' && o.courtesy));
   return merge(outcomes, ctx);

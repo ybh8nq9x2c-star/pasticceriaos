@@ -3,6 +3,7 @@
 // Solo query. Zero logica di matching (vive nel service).
 // =============================================================================
 
+import { lineTimestamps } from './line-order';
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import { READ_PAGE, chunked, readAllPages } from '@/lib/supabase/paging';
@@ -77,9 +78,11 @@ export async function insertDocument(doc: InsertDocumentRow, lines: InsertLineRo
 export async function insertLines(documentId: string, lines: InsertLineRow[]): Promise<void> {
   if (lines.length === 0) return;
   const supabase = await createClient();
+  const createdAt = lineTimestamps(lines.length);
   const { error } = await supabase.from('document_line_items').insert(
-    lines.map((l) => ({
+    lines.map((l, i) => ({
       document_id:           documentId,
+      created_at:            createdAt[i],
       order_line_item_id:    l.orderLineItemId,
       ingredient_product_id: l.ingredientProductId,
       description:           l.description,
@@ -448,7 +451,7 @@ export async function getDocumentById(id: string): Promise<CommercialDocument> {
     data.supplier_id
       ? supabase.from('suppliers').select('name').eq('id', data.supplier_id).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
-    supabase.from('document_line_items').select('*').eq('document_id', id).order('created_at'),
+    supabase.from('document_line_items').select('*').eq('document_id', id).order('created_at').order('id'),
     supabase.from('document_anomalies').select('*').eq('document_id', id).order('created_at'),
   ]);
   if (supplierRes.error) throw mapSupabaseError(supplierRes.error);

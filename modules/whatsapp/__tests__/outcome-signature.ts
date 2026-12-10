@@ -4,6 +4,7 @@
 //   propose:<azione>     proposta completa: anteprima e pulsante di conferma
 //   complete:<quadro>    proposta a cui manca un dato: la chat lo chiede
 //   choice               due letture plausibili: si sceglie con un pulsante
+//   reported:<azione>    comando riportato («c'è scritto annulla…»): si chiede se farlo o se è un racconto
 //   question:<azione>    consultazione a cui manca un dato (testo, nessuna proposta)
 //   guide:<voce>         risposta della tabella guide.ts (solo dal sito / dato non registrato)
 //   forbidden:<regola>   rifiuto con la ragione
@@ -20,6 +21,7 @@ export function signature(o: Outcome): string {
     case 'write': return `propose:${o.draft.actionId}`;
     case 'ask': return `complete:${o.pending.frame.kind}`;
     case 'choice': return 'choice';
+    case 'reported': return `reported:${o.command.draft.actionId}`;
     case 'forbidden': return `forbidden:${o.rule}`;
     case 'ignored': return `ignored:${o.reason}`;
     case 'unknown': {

@@ -882,6 +882,13 @@ test.describe('H · bozze P3', () => {
     await banner.getByRole('button', { name: 'Riparti dalla bozza' }).click();
     await expect(notes).toHaveValue('H4r testo nuovo');
     expect(dialogs.length).toBe(before);
+    // Pulizia. «Riparti dalla bozza» risalva il form (attesa, poi invio) e finché il server non conferma la pagina
+    // chiede conferma all'uscita, come deve. Il gestore qui sopra respinge ogni finestra: se la navigazione di
+    // pulizia partiva in quella finestra di tempo veniva annullata (net::ERR_ABORTED, H4r instabile del
+    // 2026-12-10, visto nella traccia: goto → beforeunload → dismiss). Il testo è già sul server (asserito sopra):
+    // qui si esce accettando.
+    page.removeAllListeners('dialog');
+    page.on('dialog', (d) => { void (d.type() === 'beforeunload' ? d.accept() : d.dismiss()); });
     await freshPlan(page);
   });
 
