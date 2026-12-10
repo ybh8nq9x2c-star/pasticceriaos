@@ -1,17 +1,25 @@
 # Verifiche sul candidato (2026-12-10)
 
-Eseguite sul commit `30a3b0b` (codice e test); il commit successivo aggiunge solo questo file. Nessuna
+Eseguite sul commit `051f81e` (codice, test e rapporti); il commit successivo cambia solo questo file. Nessuna
 chiamata a pagamento, nessun documento reale, stack Supabase locale isolato.
 
 | Verifica | Comando | Esito |
 |---|---|---|
 | Tipi | `npm run typecheck` | pulito |
-| Unità | `npm run test` | 2082 su 2086: i 4 rossi sono di `lib/__tests__/next-stale-server-patch.test.ts` (ambiente, sotto) |
-| Unità, ambiente corretto | `NODE_OPTIONS=--preserve-symlinks npx vitest run` | 2086 su 2086 |
-| Integrazione del canale | `bash scripts/e2e/local.sh whatsapp` | 33 file, 627 su 627 |
+| Unità | `npm run test` | 2098 su 2102: i 4 rossi sono di `lib/__tests__/next-stale-server-patch.test.ts` (ambiente, sotto) |
+| Unità, ambiente corretto | `NODE_OPTIONS=--preserve-symlinks npx vitest run` | 2102 su 2102 |
+| Integrazione del canale, stack azzerato | `bash scripts/e2e/local.sh whatsapp` | 33 file, 629 su 629 |
 | Banco a secco | `bash scripts/channel-ai/run.sh dry` | passa (percorso diretto e oracolo, zero spesa) |
 | Replay degli esiti salvati | `CHANNEL_BENCH_ROUNDS=3 bash scripts/channel-ai/run.sh replay` | 900 ripetizioni, 0 errori tecnici, cambiano solo le 9 frasi corrette (`QUALITA.md`) |
-| Build | `bash scripts/e2e/local.sh app` (copia pulita, `next build` con le sole variabili locali) | compilata, 69 pagine |
+| Build | `bash scripts/e2e/local.sh app` (copia pulita, `next build` con le sole variabili locali) | compilata |
+| Telegram end-to-end, stack azzerato | `bash scripts/e2e/local.sh all 86-telegram` | 12 su 12 |
+
+**Due rossi visti prima di azzerare lo stack, entrambi spariti dopo.** Sullo stack usato per tutta la giornata
+(banco, replay, prove ripetute): l'integrazione ha dato 628 su 629, con una prova dei DDT del file 16 («8 kg»
+scritto al posto del pulsante) che ripetuta da sola passava 2 volte su 3; la prova 86 si fermava al passo T3,
+che non trovava l'ordine di burro dei dati di partenza. Dopo `local.sh all` (stack, seed e app da zero): 86
+verde, integrazione 629 su 629, file 16 verde 5 volte su 5. È l'instabilità già nota di questi due collaudi
+su uno stack usato a lungo; non ho una prova diretta che il file 16 fosse instabile anche sul codice di prima.
 
 ## I quattro test rossi di `next-stale-server-patch.test.ts`
 
@@ -40,14 +48,26 @@ Non dipendono dal ramo: dipendono da come questo worktree ha le dipendenze.
 
 ## Che cosa provano le prove nuove
 
-- `modules/whatsapp/__tests__/asks-done-interpret.test.ts` (34): la tabella del confine fra domanda su ciò
-  che è già fatto, comando e racconto; la quantità fra virgole e gli elenchi.
-- `modules/whatsapp/__integration__/33-domande-su-cio-che-e-fatto.itest.ts` (30), dall'ingresso Telegram:
+- `modules/whatsapp/__tests__/asks-done-interpret.test.ts` (50): la tabella del confine fra domanda su ciò
+  che è già fatto, comando e racconto (dodici racconti senza «?» che restano operazioni); la quantità fra
+  virgole e gli elenchi.
+- `modules/whatsapp/__integration__/33-domande-su-cio-che-e-fatto.itest.ts` (32), dall'ingresso Telegram:
   le otto domande con e senza «?» non cambiano proposte, movimenti, piani, ordini, ricevimenti, giacenze;
   il piano letto dice 60 brioche e non le 40 della domanda; una domanda non consuma la domanda di
   completamento aperta; sette comandi (quattro nuovi) aprono la loro anteprima; le due risposte ai 30 kg
-  fino all'anteprima e alla conferma (conteggio 50 → 30, arrivo 30 → 60); zero chiamate a Claude.
+  fino all'anteprima e alla conferma (conteggio 50 → 30, arrivo 30 → 60); le stesse domande DOPO che la cosa
+  è stata fatta (movimenti con +30 e −20, «Brioche: prodotti 24», l'ordine inviato a Molino); zero chiamate a
+  Claude, con un controllo finale che il finto è raggiungibile (una frase non riconosciuta: 1 chiamata).
 - Dialoghi osservati prima e dopo: `DIALOGHI.md`. Qualità ricalcolata: `QUALITA.md`.
+
+## Effetti collaterali da sapere
+
+- La domanda «conteggio o arrivo?» ha un testo nuovo OVUNQUE nasca («8 kg di Burro: hai contato 8 kg già
+  presenti o sono appena arrivati?»), non solo per la frase dei 30 kg.
+- Una prima stesura della regola prendeva per domande anche i racconti senza «?» («sono state sfornate 24
+  brioche»): trovata con una sonda prima della consegna, corretta in `051f81e`, ora nella tabella dei test.
+- In questo worktree il collegamento `node_modules` è ora assoluto; lo stack locale `bakeryos-domani` è stato
+  azzerato e la sua app (:3510) gira dal candidato.
 
 ## Residui dichiarati
 
