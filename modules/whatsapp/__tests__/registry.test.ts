@@ -88,10 +88,10 @@ describe('registro delle azioni WhatsApp', () => {
     expect(channelRule({ pgCode: 'P0261' })).toBe('settings');
     expect(channelRule({ pgCode: '23505' })).toBeNull();
     expect(channelRule(new Error('x'))).toBeNull();
-    expect(userMessage({ pgCode: 'P0260' })).toContain('Da WhatsApp non si possono aggiungere nuovi fornitori, neppure indirettamente.');
-    expect(userMessage({ pgCode: 'P0261' })).toContain('Da WhatsApp non si possono modificare le impostazioni.');
-    expect(FORBIDDEN_REPLY.suppliers).toMatch(/^Da WhatsApp non si possono aggiungere nuovi fornitori, neppure indirettamente\./);
-    expect(FORBIDDEN_REPLY.settings).toMatch(/^Da WhatsApp non si possono modificare le impostazioni\./);
+    expect(userMessage({ pgCode: 'P0260' })).toContain('Da questa chat non si possono aggiungere nuovi fornitori, neppure indirettamente.');
+    expect(userMessage({ pgCode: 'P0261' })).toContain('Da questa chat non si possono modificare le impostazioni.');
+    expect(FORBIDDEN_REPLY.suppliers).toMatch(/^Da questa chat non si possono aggiungere nuovi fornitori, neppure indirettamente\./);
+    expect(FORBIDDEN_REPLY.settings).toMatch(/^Da questa chat non si possono modificare le impostazioni\./);
     // Un errore tecnico non espone dettagli interni.
     expect(userMessage(new Error('relation "suppliers" violates'))).toBe('Qualcosa non ha funzionato per un problema tecnico.');
   });

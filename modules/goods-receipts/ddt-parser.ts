@@ -8,6 +8,7 @@
 // =============================================================================
 
 import type { UnitOfMeasure } from '@/lib/database.types';
+import { isPageMarker } from './supplier-names';
 
 export interface ParsedDdtHeader {
   supplierName: string | null;
@@ -119,7 +120,7 @@ export function parseDdtText(text: string): ParsedDdt {
   // Mittente: prima riga "da intestazione" non-rumore e non-numerica.
   for (const line of rawLines.slice(0, 6)) {
     const t = line.trim();
-    if (t.length >= 3 && !NOISE_RE.test(t) && !DDT_NUM_RE.test(t) && !/\d{4,}/.test(t)) {
+    if (t.length >= 3 && !NOISE_RE.test(t) && !DDT_NUM_RE.test(t) && !/\d{4,}/.test(t) && !isPageMarker(t)) {
       supplierName = t.replace(/\s{2,}.*$/, '').trim() || null;
       break;
     }

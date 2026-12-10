@@ -93,7 +93,7 @@ export const draftCreate: WriteAction<DraftPayload, DraftResolved> = {
     // Fornitore e prodotti riletti dall'anagrafica dell'organizzazione: un id
     // estraneo (proposta manipolata) non passa.
     const supplier = ctx.catalog.suppliers.find((s) => s.id === payload.supplierId);
-    if (!supplier) return blocked('Questo fornitore non è nella tua anagrafica. Da WhatsApp non si possono aggiungere nuovi fornitori: scegline uno già presente.');
+    if (!supplier) return blocked('Questo fornitore non è nella tua anagrafica. Da questa chat non si possono aggiungere nuovi fornitori: scegline uno già presente.');
     if (supplier.connected) return blocked(`${supplier.name} è collegato a BakeryOs: per lui non si prepara una bozza, l'ordine parte dal suo catalogo condiviso. Riscrivimi cosa ordinare.`);
     for (const line of payload.lines) {
       const product = ctx.catalog.ingredients.find((i) => i.id === line.ingredientProductId);

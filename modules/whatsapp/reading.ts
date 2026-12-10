@@ -30,6 +30,7 @@ import { parseDdtText } from '@/modules/goods-receipts/ddt-parser';
 import { datesIn, findItemTable, headerWithoutOtherData, readDdtFields, roleOfWord, segmentsOf, toIso, type ColumnRole, type DdtFields, type DdtTable, type LineArithmetic, type LineDoubt, type LinePricing } from '@/modules/goods-receipts/ddt-table';
 import { parseText } from '@/modules/recipe-import/parse';
 import { fold } from './language';
+import { matchSuppliers, senderName } from '@/modules/goods-receipts/supplier-names';
 import type { Catalog, IngredientRef, RecipeDraft } from './frames';
 import { resolveExactName, resolveSameName } from './resolve';
 
@@ -569,14 +570,18 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
   const rows: DocumentReading['rows'] = found.length > 0 ? (table ? 'columns' : 'text')
     : (table ? false : hasItemLikeRows(structure.lines)) ? 'unparsed' : 'absent';
 
-  // Fornitore: una riga dell'intestazione che contiene per intero il nome di UN fornitore esistente.
+  // Mittente stampato (mai il contatore di pagina né il destinatario). Fornitore: UN fornitore esistente con lo
+  // stesso nome del mittente (a meno di forma societaria e punteggiatura), o una riga dell'intestazione che ne
+  // contiene per intero il nome.
+  const sender = senderName(rawLines);
+  const sameName = sender ? matchSuppliers(sender, catalog.suppliers).exact : [];
   const top = rawLines.slice(0, 10).map((l) => fold(l));
-  const named = catalog.suppliers.filter((s) => top.some((h) => h.includes(fold(s.name))));
+  const named = sameName.length > 0 ? sameName : catalog.suppliers.filter((s) => top.some((h) => h.includes(fold(s.name))));
   const supplier = named.length === 1 ? named[0] : null;
 
   return {
     documentType: /\bfattura\b/iu.test(rawLines.slice(0, 12).join('\n')) ? 'invoice' : 'delivery_note',
-    supplierSaid: loose.supplierName,
+    supplierSaid: sender,
     supplierId: supplier?.id ?? null,
     number, numberOpen: source.numberCut,
     date, transportDate: fields.transportDate,
@@ -589,7 +594,7 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
     ...(unsure.unplaced.length > 0 ? { uncertainUnplaced: unsure.unplaced } : {}),
     cut: source.blocking,
     coverage: source.blocking ? 'partial' : 'complete',
-    supplierRead: readSupplier(rawLines, loose.supplierName),
+    supplierRead: readSupplier(rawLines, sender),
     amounts: readAmounts(rawLines),
   };
 }

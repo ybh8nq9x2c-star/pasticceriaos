@@ -42,6 +42,7 @@ import { amendReceiving } from './receiving-amend';
 import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchReceiving, receivingRows } from './handlers/receiving';
 import { PLAN_CHECK, SIMULATE } from './handlers/simulation';
 import { PRACTICE, PRACTICE_OPEN, RESUME, practiceAnswer, practiceOpenPayload, type PracticeOverride } from './handlers/practice';
+import { matchSuppliers, ordinalOf } from '@/modules/goods-receipts/supplier-names';
 import { attentionLine, joinItaliano } from '@/modules/goods-receipts/ddt-practice';
 import { findPracticeByNumber, loadPractice } from '@/modules/goods-receipts/practice-state';
 import { siteLink } from './site-link';
@@ -1329,8 +1330,17 @@ function answerPayload(pending: StoredPending, reply: string, turn: Turn): Recor
       const field = pending.field.slice('payload.'.length);
       let supplierId: string | null = null;
       if (field === 'practice_supplier') {
-        const found = findMentions(tokens, turn.catalog.suppliers);
-        if (found.mentions.length === 1 && found.ambiguous.length === 0) supplierId = found.mentions[0].ref.id;
+        // «il primo», «2»: l'elenco MOSTRATO in questa domanda (le sue opzioni, nello stesso ordine), anche se nel
+        // frattempo in anagrafica è comparso un altro fornitore. Poi lo stesso nome (a meno di maiuscole,
+        // punteggiatura e forma societaria): uno solo. Il resto lo cerca la pratica e lo propone.
+        const shown = (pending.options ?? []).flatMap((o) => (o.value?.startsWith('fornitore:') ? [o.value] : []));
+        const at = ordinalOf(reply);
+        if (at !== null && shown.length > 0) {
+          const picked = at === -1 ? shown[shown.length - 1] : shown[at];
+          return picked ? practiceAnswer(field, pending.index, picked, payload, turn.today, null) : null;
+        }
+        const same = matchSuppliers(reply, turn.catalog.suppliers).exact;
+        if (same.length === 1) supplierId = same[0].id;
       }
       // «la riga 3 è Latte intero»: un ingrediente ESISTENTE nominato senza dubbi (mai il più simile).
       if (field === 'practice_link') {
@@ -1448,6 +1458,10 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
   }
 
   if (pending.field.startsWith('payload.')) {
+    // Pratica del DDT: un comando nuovo scritto mentre la domanda sul fornitore è aperta non è un nome da cercare.
+    if (pending.field === 'payload.practice_supplier' && !(pending.options ?? []).some((o) => o.value === reply.trim())
+      && ordinalOf(reply) === null && matchSuppliers(reply, turn.catalog.suppliers).exact.length === 0
+      && interpret(reply, ictx).some((o) => o.type !== 'unknown')) return false;
     const patched = pending.draft ? answerPayload(pending, reply, turn) : null;
     if (!patched) {
       if (pending.field === 'payload.supplier' || pending.field === 'payload.practice_supplier') {
@@ -1456,7 +1470,7 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
         const names = turn.catalog.suppliers.map((s) => s.name);
         turn.out.push(text(
           `«${reply.trim().slice(0, 80)}» non è tra i tuoi fornitori. ${FORBIDDEN_REPLY.suppliers}`,
-          names.length > 0 ? `Quelli presenti: ${names.slice(0, 12).join(', ')}${names.length > 12 ? '…' : ''}. Il documento resta in attesa.` : 'In anagrafica non ci sono fornitori: aggiungili dal sito.',
+          names.length > 0 ? `Quelli presenti: ${names.slice(0, 12).join(', ')}${names.length > 12 ? '…' : ''}. Il documento resta in attesa.` : 'In anagrafica non ci sono fornitori: aggiungili dall\'app.',
         ));
         return true;
       }

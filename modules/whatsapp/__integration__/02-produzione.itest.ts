@@ -279,6 +279,6 @@ describe('produzione già fatta', () => {
   it('applicare la settimana tipo esistente è ammesso, cambiarla no', async () => {
     const out = await w.chat.say('applica la settimana tipo');
     expect(body(out)).toMatch(/settimana tipo/i);
-    expect(body(await w.chat.say('cambia la settimana tipo: lunedì 80 brioche'))).toMatch(/Da WhatsApp non si possono modificare le impostazioni/);
+    expect(body(await w.chat.say('cambia la settimana tipo: lunedì 80 brioche'))).toMatch(/Da questa chat non si possono modificare le impostazioni/);
   });
 });

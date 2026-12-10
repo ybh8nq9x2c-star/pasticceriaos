@@ -177,9 +177,9 @@ test.describe('canale WhatsApp — webhook, collegamento, conferma', () => {
   });
 
   test('W6 · i due divieti valgono anche per il titolare', async ({ page, request }) => {
-    expect(textOf(await say(request, 'Imposta la soglia minima della farina a 5 kg'))).toContain('Da WhatsApp non si possono modificare le impostazioni.');
+    expect(textOf(await say(request, 'Imposta la soglia minima della farina a 5 kg'))).toContain('Da questa chat non si possono modificare le impostazioni.');
     const supplier = await say(request, 'Aggiungi il fornitore Rossi Nuovo');
-    expect(textOf(supplier)).toContain('Da WhatsApp non si possono aggiungere nuovi fornitori, neppure indirettamente.');
+    expect(textOf(supplier)).toContain('Da questa chat non si possono aggiungere nuovi fornitori, neppure indirettamente.');
     expect(buttons(supplier)).toHaveLength(0);
     await login(page, WHATSAPP_OWNER!.email, WHATSAPP_OWNER!.password);
     await page.goto('/suppliers');

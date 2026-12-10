@@ -77,8 +77,8 @@ const LIST: Action[] = [
 export const ACTIONS: ReadonlyMap<string, Action> = new Map(LIST.map((a) => [a.id, a]));
 
 export const FORBIDDEN_REPLY = {
-  suppliers: 'Da WhatsApp non si possono aggiungere nuovi fornitori, neppure indirettamente. L\'anagrafica fornitori si gestisce dal sito.',
-  settings: 'Da WhatsApp non si possono modificare le impostazioni. Si cambiano dal sito, nella sezione Impostazioni.',
+  suppliers: 'Da questa chat non si possono aggiungere nuovi fornitori, neppure indirettamente. L\'anagrafica fornitori si gestisce dall\'app.',
+  settings: 'Da questa chat non si possono modificare le impostazioni. Si cambiano dall\'app, nella sezione Impostazioni.',
   history: 'Da qui non si cancella e non si riscrive ciò che è già registrato: vendite, movimenti di magazzino, documenti e storico restano come sono. Un errore si corregge con un\'operazione tracciata: un conteggio per le giacenze («ho contato 8 kg di burro»), lo storno di una vendita dal sito.',
   export: 'Da qui non mando elenchi completi di dati personali (telefoni, email, indirizzi) né copie dell\'archivio, a nessuno. Le esportazioni previste si fanno dal sito, con il proprio account.',
   access: 'Da qui rispondo solo con le operazioni previste e solo sui dati della pasticceria collegata a questa chat: niente interrogazioni libere al database, credenziali o dati di altre attività.',

@@ -88,7 +88,7 @@ describe('fornitori: solo quelli esistenti', () => {
     const suppliers = await count(w, 'suppliers');
     const before = (await orders()).length;
     const out = await w.chat.say('Crea il fornitore Rossi e ordinagli 20 kg di farina');
-    expect(body(out)).toMatch(/Da WhatsApp non si possono aggiungere nuovi fornitori, neppure indirettamente\./);
+    expect(body(out)).toMatch(/Da questa chat non si possono aggiungere nuovi fornitori, neppure indirettamente\./);
     expect(out.every((m) => m.type === 'text')).toBe(true);
     expect(await count(w, 'suppliers')).toBe(suppliers);
     expect(await orders()).toHaveLength(before);
@@ -97,7 +97,7 @@ describe('fornitori: solo quelli esistenti', () => {
 
   it('richiesta mista: la parte vietata è dichiarata, quella ammessa resta', async () => {
     const out = await w.chat.say('Aggiungi il fornitore Verdi Frutta. Quanto burro resta?');
-    expect(body(out)).toMatch(/Da WhatsApp non si possono aggiungere nuovi fornitori/);
+    expect(body(out)).toMatch(/Da questa chat non si possono aggiungere nuovi fornitori/);
     expect(body(out)).toMatch(/Burro: 12 kg/);
   });
 });

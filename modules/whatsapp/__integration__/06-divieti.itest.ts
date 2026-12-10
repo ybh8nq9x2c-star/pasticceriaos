@@ -26,8 +26,8 @@ const ctx = async (): Promise<ActionContext> => ({
 
 describe('frasi esatte dei divieti', () => {
   it('sono quelle dell\'incarico', () => {
-    expect(FORBIDDEN_REPLY.settings.startsWith('Da WhatsApp non si possono modificare le impostazioni.')).toBe(true);
-    expect(FORBIDDEN_REPLY.suppliers.startsWith('Da WhatsApp non si possono aggiungere nuovi fornitori, neppure indirettamente.')).toBe(true);
+    expect(FORBIDDEN_REPLY.settings.startsWith('Da questa chat non si possono modificare le impostazioni.')).toBe(true);
+    expect(FORBIDDEN_REPLY.suppliers.startsWith('Da questa chat non si possono aggiungere nuovi fornitori, neppure indirettamente.')).toBe(true);
   });
 });
 

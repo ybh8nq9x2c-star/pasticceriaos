@@ -72,7 +72,7 @@ describe('magazzino', () => {
 
   it('la soglia minima è un\'impostazione: da qui non si cambia', async () => {
     const out = await w.chat.say('Imposta la soglia minima del burro a 5 kg');
-    expect(body(out)).toMatch(/Da WhatsApp non si possono modificare le impostazioni/);
+    expect(body(out)).toMatch(/Da questa chat non si possono modificare le impostazioni/);
     expect(await openProposals()).toBe(0);
   });
 

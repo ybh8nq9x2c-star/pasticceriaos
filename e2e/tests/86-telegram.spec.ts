@@ -18,6 +18,7 @@ import { SUPPLIER_STATE, TELEGRAM_OWNER } from '../helpers/accounts';
 import { login } from '../helpers/flows';
 import { note, snap } from '../helpers/audit';
 import { db, freshChatWindow, homeFixturesAvailable, telegramCountFixture } from '../helpers/home-fixtures';
+import { practiceDdt } from '../../modules/whatsapp/__tests__/ddt-practice.fixture';
 
 const SECRET = process.env.E2E_TELEGRAM_WEBHOOK_SECRET?.trim() ?? '';
 const TOKEN = process.env.E2E_TELEGRAM_BOT_TOKEN?.trim() ?? '';
@@ -252,9 +253,9 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
   });
 
   test('T6 · i due divieti valgono anche da Telegram', async ({ page, request }) => {
-    expect(textOf(await say(request, 'Imposta la soglia minima del burro a 5 kg'))).toContain('Da WhatsApp non si possono modificare le impostazioni.');
+    expect(textOf(await say(request, 'Imposta la soglia minima del burro a 5 kg'))).toContain('Da questa chat non si possono modificare le impostazioni.');
     const supplier = await say(request, 'Aggiungi il fornitore Rossi Telegram');
-    expect(textOf(supplier)).toContain('Da WhatsApp non si possono aggiungere nuovi fornitori, neppure indirettamente.');
+    expect(textOf(supplier)).toContain('Da questa chat non si possono aggiungere nuovi fornitori, neppure indirettamente.');
     expect(buttons(supplier)).toHaveLength(0);
     await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
     await page.goto('/suppliers');
@@ -791,5 +792,82 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     await snap(page, 'T11-pratica-lotti-fuori-ordine');
     await compares.filter({ hasText: '3 kg fuori ordine, dalla riga del DDT r.1' }).scrollIntoViewIfNeeded();
     await snap(page, 'T11-righe-ricevimento');
+  });
+  test('T12 · fornitore creato dalla pagina normale mentre la domanda Telegram è aperta (telefono): «Fornitore aggiunto», scelta, stessa pratica', async ({ browser, request }) => {
+    test.setTimeout(150_000);
+    const TG_ORG = process.env.E2E_TELEGRAM_ORG_ID ?? '';
+    test.skip(!homeFixturesAvailable || !TG_ORG, 'serve il database dello stack locale');
+    freshChatWindow(TG_ORG);
+    const one = (sql: string) => db(sql).split('\n')[0] ?? '';
+    const NAME = 'FORNITURE DOLCIARIE ESEMPIO S.r.I.';
+    // Un giro precedente sullo stesso seed non deve creare omonimi.
+    db(`update suppliers set name = 'Fornitore di un giro precedente ' || left(id::text, 8) where organization_id = '${TG_ORG}' and name ilike 'forniture dolciarie esempio%'`);
+    const number = `T12-${String(Date.now() % 100_000)}`;
+    const fileId = `t12x${Date.now()}`;
+    files.set(fileId, png((Date.now() + 12) % 16_000_000));
+    mimo.next = { text: practiceDdt({ number, date: '10/12/2026', supplier: '1 di 1\n\nFORNITURE DOLCIARIE ESEMPIO S.r.l.' }), issues: [], status: 'leggibile' };
+    const from = sent.length;
+    const photo = { update_id: ++updateId, message: { message_id: updateId, chat: { id: CHAT, type: 'private' }, photo: [{ file_id: fileId, width: 960, height: 1280, file_size: files.get(fileId)!.length }] } };
+    expect((await post(request, photo)).status()).toBe(200);
+    await expect.poll(() => buttons(sent.slice(from)).length, { timeout: 30_000 }).toBeGreaterThan(0);
+    let step = sent.slice(from);
+    expect(textOf(step)).toContain(`DDT n. ${number} di FORNITURE DOLCIARIE ESEMPIO S.r.l., del 10/12/2026`);
+    step = await tap(request, buttons(step).find((b) => b.text === 'Merce arrivata')!.callback_data);
+    const question = textOf(step);
+    note(`T12: domanda aperta =\n${question}`);
+    expect(question).toMatch(new RegExp(`Pratica aperta: DDT ${number} del 10/12/2026 · 15 righe`));
+    expect(question).toContain('Sul DDT leggo il fornitore «FORNITURE DOLCIARIE ESEMPIO S.r.l.»');
+    expect(question).not.toMatch(/1 di 1|WhatsApp/);
+    const receipt = one(`select id from purchase_receipts where organization_id = '${TG_ORG}' and ddt_number = '${number}'`);
+    expect(receipt).toBeTruthy();
+    const readings = mimo.calls;
+    const moves = () => one(`select count(*) from inventory_movements where organization_id = '${TG_ORG}'`);
+    const moves0 = moves();
+    const addedButton = buttons(step).find((b) => b.text === 'Fornitore aggiunto')!;
+
+    // Il telefono: Fornitori › + Nuovo fornitore, la pagina ORDINARIA (non «Collega alla pratica»).
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'it-IT', timezoneId: 'Europe/Rome', hasTouch: true, isMobile: true });
+    const page = await ctx.newPage();
+    await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
+    await page.goto('/suppliers');
+    await page.getByRole('link', { name: '+ Nuovo fornitore' }).click();
+    await page.waitForURL(/\/suppliers\/new$/);
+    await expect(page.getByLabel(/^Nome/)).toBeVisible();
+    await snap(page, 'T12-telefono-nuovo-fornitore');
+    await page.getByLabel(/^Nome/).fill(NAME);
+    await page.getByLabel(/^Email/).fill(`forniture.t12.${Date.now()}@example.test`);
+    await page.getByRole('button', { name: 'Salva fornitore' }).click();
+    await page.waitForURL((u) => !u.pathname.endsWith('/suppliers/new'), { timeout: 30_000 });
+    await snap(page, 'T12-telefono-fornitore-salvato');
+    const supplier = one(`select id from suppliers where organization_id = '${TG_ORG}' and name = '${NAME}'`);
+    expect(supplier).toBeTruthy();
+    expect(one(`select coalesce(supplier_id::text, '') from purchase_receipts where id = '${receipt}'`)).toBe(''); // la sola creazione non collega
+
+    // Di nuovo in Telegram: il pulsante della domanda rimasta aperta.
+    step = await tap(request, addedButton.callback_data);
+    const back = textOf(step);
+    note(`T12: «Fornitore aggiunto» =\n${back}`);
+    expect(back).toContain(`Il DDT ${number} del 10/12/2026 non è ancora collegato a un fornitore. In anagrafica c'è un fornitore con il nome letto sul DDT`);
+    step = await tap(request, buttons(step).find((b) => b.text.startsWith('1 · FORNITURE'))!.callback_data);
+    expect(textOf(step)).toContain(`Collega fornitore · DDT ${number} · ${NAME}`);
+    step = await tap(request, confirmOf(step)!.callback_data);
+    const linked = textOf(step);
+    note(`T12: dopo «Collega» =\n${linked}`);
+    expect(linked).toContain(`Pratica collegata a ${NAME}`);
+    expect(linked).not.toContain('Sul DDT leggo il fornitore');
+
+    expect(one(`select supplier_id from purchase_receipts where id = '${receipt}'`)).toBe(supplier);
+    expect(one(`select count(*) from suppliers where organization_id = '${TG_ORG}' and name ilike 'forniture dolciarie esempio%'`)).toBe('1');
+    expect(one(`select count(*) from purchase_receipts where organization_id = '${TG_ORG}' and ddt_number = '${number}'`)).toBe('1');
+    expect(one(`select count(*) from purchase_receipt_lines where receipt_id = '${receipt}'`)).toBe('15');
+    expect(one(`select count(*) from inventory_movements where reference_id = '${receipt}'`)).toBe('0');
+    expect(moves()).toBe(moves0);
+    expect(mimo.calls).toBe(readings);
+
+    // La pratica nel sito, sul telefono: collegata, ancora da caricare.
+    await page.goto(`/receipts/${receipt}`);
+    await expect(page.getByText(NAME).locator('visible=true').first()).toBeVisible();
+    await snap(page, 'T12-telefono-pratica-collegata');
+    await ctx.close();
   });
 });

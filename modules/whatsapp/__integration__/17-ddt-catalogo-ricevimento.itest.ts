@@ -442,7 +442,7 @@ describe('collegamenti: una scelta visibile, mai una somiglianza (2, 3, 7, 11)',
     const asked = await a.chat.photo(note('5206', ['X1 | NOCI SGUSCIATE | 1 | KG | 1,0'], { supplier: 'FRUTTA SECCA SINTETICA S.P.A.' }), ARRIVED);
     expect(body(asked)).toMatch(/Pratica aperta: DDT 5206 del 28\/11\/2026 · 1 riga\./);
     expect(body(asked)).toMatch(/non è tra i tuoi fornitori/);
-    expect(body(asked)).toMatch(/Da qui non creo fornitori\. La pratica resta aperta/);
+    expect(body(asked)).toMatch(/Da questa chat non creo fornitori\. La pratica resta aperta/);
     expect(hasConfirm(asked)).toBe(false);
     expect(await count(a, 'suppliers')).toBe(suppliers);
     // Il fornitore esiste già con un altro nome: basta dirlo, il lavoro riprende da dov'era.

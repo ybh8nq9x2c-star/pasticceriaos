@@ -421,9 +421,9 @@ describe('divieti: valgono identici', () => {
   it('nuovi fornitori e impostazioni restano vietati, zero righe nuove', async () => {
     const suppliers = await count(w, 'suppliers');
     const supplier = await tg.say('Aggiungi il fornitore Rossi Carni');
-    expect(supplier[0].text.startsWith('Da WhatsApp non si possono aggiungere nuovi fornitori, neppure indirettamente.')).toBe(true);
+    expect(supplier[0].text.startsWith('Da questa chat non si possono aggiungere nuovi fornitori, neppure indirettamente.')).toBe(true);
     const settings = await tg.say('Imposta la soglia minima del burro a 5 kg');
-    expect(settings[0].text.startsWith('Da WhatsApp non si possono modificare le impostazioni.')).toBe(true);
+    expect(settings[0].text.startsWith('Da questa chat non si possono modificare le impostazioni.')).toBe(true);
     expect(hasConfirm([...supplier, ...settings])).toBe(false);
     expect(await count(w, 'suppliers')).toBe(suppliers);
     expect(await count(w, 'whatsapp_proposals', (q) => q.eq('status', 'open'))).toBe(0);
@@ -433,7 +433,7 @@ describe('divieti: valgono identici', () => {
     const suppliers = await count(w, 'suppliers');
     const out = await tg.photo({ text: ['CASEIFICIO IGNOTO SRL', 'DOCUMENTO DI TRASPORTO (DDT)', 'Numero: DDT-9    Data: 01/12/2026', 'RIGA  DESCRIZIONE   QTA   PREZZO   TOTALE', '1     Burro        5 kg  8,50     42,50'].join('\n') }, 'archivia');
     expect(text(out)).toMatch(/non è tra i tuoi fornitori/);
-    expect(text(out)).toMatch(/Da WhatsApp non si possono aggiungere nuovi fornitori/);
+    expect(text(out)).toMatch(/Da questa chat non si possono aggiungere nuovi fornitori/);
     expect(text(await tg.say('Caseificio Ignoto'))).toMatch(/non è tra i tuoi fornitori/);
     expect(await count(w, 'suppliers')).toBe(suppliers);
     await w.db.from('whatsapp_proposals').update({ status: 'cancelled' }).eq('organization_id', w.orgId).eq('status', 'open');
