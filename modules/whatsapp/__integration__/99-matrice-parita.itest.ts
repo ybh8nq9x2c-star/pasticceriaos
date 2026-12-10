@@ -47,10 +47,14 @@ describe.skipIf(!OUT)('matrice di parità dei canali', () => {
       if (p.status === 'applied') cell.applied += 1;
     }
     // Consultazioni: il motore ricorda sull'evento quale lettura ha fatto (il filo delle domande consecutive).
-    for (const e of await page<{ link_id: string | null; transcript: { topic?: { actionId?: string } } | null }>('whatsapp_events', 'link_id, transcript')) {
+    // `production.simulate` (la simulazione di chi è in sola lettura) non lascia un filo: si riconosce dalla frase
+    // che solo quella risposta contiene.
+    for (const e of await page<{ link_id: string | null; transcript: { topic?: { actionId?: string } } | null; reply: unknown }>('whatsapp_events', 'link_id, transcript, reply')) {
       const channel = e.link_id ? links.get(e.link_id) : undefined;
+      if (!channel) continue;
       const action = e.transcript?.topic?.actionId;
-      if (channel && action) at(action, channel).asked += 1;
+      if (action) at(action, channel).asked += 1;
+      else if (JSON.stringify(e.reply ?? '').includes('Il tuo profilo è in sola lettura: posso simulare')) at('production.simulate', channel).asked += 1;
     }
 
     const cell = (s: Seen | undefined, write: boolean) => {

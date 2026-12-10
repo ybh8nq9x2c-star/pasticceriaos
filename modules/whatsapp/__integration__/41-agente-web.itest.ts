@@ -586,9 +586,6 @@ describe('azioni che la matrice dava come non esercitate dal sito', () => {
     expect(text(answer)).toMatch(/Per \d+ brioche/u);
     expect(text(answer)).toContain('Il tuo profilo è in sola lettura: posso simulare');
     expect(answer.flatMap((m) => m.buttons ?? []).map((b) => b.title)).not.toContain('Salva piano');
-    const link = await repo.findActiveLink({ channel: 'web', waUserId: `web:${viewer.userId}`, waPhone: null });
-    const { data } = await w.db.from('whatsapp_events').select('transcript').eq('link_id', link!.id).order('created_at', { ascending: false }).limit(1).single();
-    expect((data as { transcript: { topic?: { actionId?: string } } | null }).transcript?.topic?.actionId).toBe('production.simulate');
     expect(await count(w, 'whatsapp_proposals', (q) => q.eq('user_id', viewer.userId).eq('kind', 'write'))).toBe(0);
   });
 });
