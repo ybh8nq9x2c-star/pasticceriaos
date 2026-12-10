@@ -56,7 +56,8 @@ const HREF: Record<Dest, string> = { oggi: '/dashboard', produzione: '/productio
  * `path` (e, se serve, `has`/`not` sulla query) distingue la pagina NUOVA: un elemento uguale nella pagina di
  * partenza (es. la ricerca del magazzino fra le due sezioni) non deve far scattare «utilizzabile» in anticipo.
  */
-interface Target { path: string | RegExp; has?: string; not?: string; all: string[]; text?: [string, string]; secondary?: string }
+/** `num`: un elemento visibile il cui testo, letto come numero italiano, vale esattamente quel valore (saldo dopo una scrittura). */
+interface Target { path: string | RegExp; has?: string; not?: string; all: string[]; text?: [string, string]; num?: [string, number]; secondary?: string }
 const TARGETS: Record<Dest, Target> = {
   oggi: { path: '/dashboard', all: ['[data-testid="home-plan"]', '[data-testid="today-focus"]'], secondary: '[data-testid="home-costs"]' },
   produzione: { path: '/production', all: ['main a[href="/production/new"]'], text: ['main h1', 'Produzione'] },
@@ -207,6 +208,11 @@ async function until(page: Page, t: Target, key: 'usable' | 'secondary'): Promis
     if (key === 'usable' && t.text) {
       const [css, text] = t.text;
       if (!Array.from(document.querySelectorAll(css)).some((el) => (el.textContent ?? '').includes(text) && visible(el))) return false;
+    }
+    if (key === 'usable' && t.num) {
+      const [css, n] = t.num;
+      const value = (el: Element) => Number((el.textContent ?? '').trim().replace(/\./g, '').replace(',', '.'));
+      if (!Array.from(document.querySelectorAll(css)).some((el) => visible(el) && value(el) === n)) return false;
     }
     w[prop] = Date.now();
     return w[prop];
@@ -394,6 +400,81 @@ test('F · clic rapidi fra destinazioni diverse', async ({ browser }) => {
       failures.push(`F-rapidi#${i}: dopo i clic rapidi la pagina è finita su ${where}`);
       throw new Error(`clic rapidi: finito su ${where}`);
     }
+  }
+  await c.ctx.close();
+});
+
+// ── T · il turno: i gesti di chi lavora, fino al punto in cui si può proseguire davvero ─────────────────────────
+// T-banco (PERF_ONLY=T-banco; SCRIVE: una vendita rapida da 1 pezzo per giro, sui prodotti «PERF Banco» di
+// turno-fixture.sql): Oggi → Banco dal menu fino alla tessera della vendita toccabile; tocco sulla tessera fino
+// al comando «Registra vendita» abilitato; tocco sul comando fino all'esito del server E al saldo «A banco»
+// sceso di un pezzo sullo schermo (uno spinner non basta).
+const numOf = async (page: Page, css: string) => Number((await page.locator(css).first().innerText()).trim().replace(/\./g, '').replace(',', '.'));
+
+test('T-banco · Oggi → Banco → pezzo → vendita registrata', async ({ browser }) => {
+  test.skip(!want('T-banco') || ONLY.length === 0, 'solo su richiesta esplicita (PERF_ONLY=T-banco): scrive nel dataset');
+  const c = await open(browser);
+  for (let i = 0; i < RUNS; i++) {
+    await settleOn(c, 'oggi');
+    const link = await menuLink(c.page, 'banco');
+    await step(c, 'T-banco', 'oggi→banco (tessera toccabile)', i, () => link.click(), { path: '/banco', all: ['[data-testid="quick-sale-tile"]'] });
+    const before = await numOf(c.page, '[data-testid="quick-sale-on-hand-value"]');
+    await step(c, 'T-banco', 'tocco tessera (+1 pezzo)', i, () => c.page.locator('[data-testid="quick-sale-tile"]').first().click(), { path: '/banco', all: ['[data-testid="quick-sale-submit"]'] });
+    await step(c, 'T-banco', 'registra vendita (esito e saldo)', i, () => c.page.locator('[data-testid="quick-sale-submit"]').click(),
+      { path: '/banco', all: ['[data-testid="quick-sale-outcome"]'], num: ['[data-testid="quick-sale-on-hand-value"]', before - 1] });
+  }
+  await c.ctx.close();
+});
+
+// T-ricerca: Magazzino → ricerca con più risultati → scheda → indietro ai risultati. Non scrive.
+test('T-ricerca · ingrediente: risultati, scheda, ritorno', async ({ browser }) => {
+  test.skip(!want('T-ricerca'), 'escluso da PERF_ONLY');
+  const c = await open(browser);
+  const term = process.env.PERF_SEARCH_MANY || 'PERF M Ingrediente 0004';
+  for (let i = 0; i < RUNS; i++) {
+    await settleOn(c, 'magazzino');
+    await c.page.locator('#stock-search-q').fill(term);
+    await step(c, 'T-ricerca', 'invio ricerca (risultati del termine)', i, () => c.page.locator('#stock-search-q').press('Enter'),
+      { path: '/inventory/cerca', all: ['[data-testid="stock-search-results"] a'], text: ['[data-testid="stock-search-results"]', term] });
+    await step(c, 'T-ricerca', 'apri scheda', i, () => c.page.locator('[data-testid="stock-search-results"] a:visible').first().click(),
+      { path: /^\/inventory\/scheda/, all: ['[data-testid="stock-answer"] h1'] });
+    await step(c, 'T-ricerca', 'indietro ai risultati', i, () => c.page.goBack({ waitUntil: 'commit' }),
+      { path: '/inventory/cerca', all: ['[data-testid="stock-search-results"] a'], text: ['[data-testid="stock-search-results"]', term] });
+  }
+  await c.ctx.close();
+});
+
+// T-ricevimento (SCRIVE, solo su richiesta): DDT sintetico da PERF_DDT_LINES righe creato nel DB locale a ogni
+// giro; apertura, salvataggio di una riga all'uscita dal campo («Salvato nella bozza» = risposta del server),
+// conferma finale (esito del server). Dopo ogni conferma si contano i movimenti del ricevimento: una volta sola.
+test('T-ricevimento · apri, salva riga, conferma', async ({ browser }) => {
+  test.skip(!want('T-ricevimento') || ONLY.length === 0, 'solo su richiesta esplicita (PERF_ONLY=T-ricevimento): scrive nel dataset');
+  const container = process.env.PERF_DB_CONTAINER ?? '';
+  test.skip(!container.startsWith('supabase_db_bakeryos-nav'), 'solo sullo stack locale nav');
+  const sql = (q: string) => execFileSync('docker', ['exec', container, 'psql', '-U', 'postgres', '-At', '-c', q], { encoding: 'utf8' }).trim();
+  const lines = Number(process.env.PERF_DDT_LINES ?? 14);
+  const org = sql(`select m.organization_id from org_members m join auth.users u on u.id = m.user_id where lower(u.email) = lower('${EMAIL}') limit 1`);
+  const draft = () => sql(`with rec as (insert into purchase_receipts (organization_id, mode, status, supplier_id, created_by)
+      select '${org}', 'bakery', 'draft', (select id from suppliers where organization_id = '${org}' and name like 'PERF M %' order by name limit 1), (select user_id from org_members where organization_id = '${org}' and role = 'owner' limit 1) returning id),
+    lin as (insert into purchase_receipt_lines (receipt_id, product_id, raw_product_name, qty_received, unit, line_status)
+      select rec.id, p.id, p.name, 3, p.unit, 'matched' from rec, lateral (select id, name, unit from ingredient_products where organization_id = '${org}' and name like 'PERF M %' order by name limit ${lines}) p returning receipt_id)
+    select distinct receipt_id from lin`).split('\n')[0];
+  const c = await open(browser);
+  const tag = `T-ricevimento-${lines}`;
+  for (let i = 0; i < RUNS; i++) {
+    const id = draft();
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    await settleOn(c, 'magazzino');
+    const qtyCss = 'section[aria-label="Righe del ricevimento"] input[inputmode="decimal"]';
+    await step(c, tag, 'apri ricevimento (riga modificabile)', i, () => c.page.goto(`/receipts/${id}`, { waitUntil: 'commit' }), { path: `/receipts/${id}`, all: [qtyCss] });
+    const qty = c.page.locator(qtyCss).first();
+    await qty.fill(String(5 + (i % 7)));
+    await step(c, tag, 'salva riga (risposta del server)', i, () => qty.press('Tab'), { path: `/receipts/${id}`, all: [qtyCss], text: ['p', 'Salvato nella bozza'] });
+    const confirm = c.page.getByRole('button', { name: 'Conferma e aggiorna magazzino' });
+    await confirm.waitFor();
+    await step(c, tag, 'conferma (esito del server)', i, () => confirm.click(), { path: `/receipts/${id}`, all: ['p.bg-success-light[role="status"]'] });
+    const moved = Number(sql(`select count(*) from inventory_movements where reference_id = '${id}'`));
+    if (moved !== lines) { failures.push(`${tag}#${i}: ${moved} movimenti per ${lines} righe`); throw new Error(`ricevimento ${id}: ${moved} movimenti, attesi ${lines}`); }
   }
   await c.ctx.close();
 });
