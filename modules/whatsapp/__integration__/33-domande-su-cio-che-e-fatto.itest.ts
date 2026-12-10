@@ -15,6 +15,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type Anthropic from '@anthropic-ai/sdk';
 import { claudeDepsFromEnv, type ClaudeDeps } from '../claude';
 import { TelegramTestChat, tgText, tgVerb, type TelegramSent } from './telegram-chat';
+import * as ordering from '@/modules/ordering/service';
 import { count, createWorld, linkTelegramChat, stockOf, type World } from './world';
 
 const CHAT = 733_000_000 + Math.floor(Math.random() * 900_000);
@@ -24,12 +25,14 @@ const show = (said: string, replies: TelegramSent[]) => {
   console.info(`\n── dialogo ──\n> ${said}\n< ${tgText(replies)}${buttons ? `\n   ${buttons}` : ''}\n── fine ──`);
 };
 
+const show2 = (label: string, text: string) => { console.info(`\n── ${label} ──\n${text}\n── fine ──`); };
+
 let w: World;
 let tg: TelegramTestChat;
 const calls: unknown[] = [];
 const claude: ClaudeDeps = {
   ...claudeDepsFromEnv({} as NodeJS.ProcessEnv), phraseProvider: 'claude', phraseModel: 'claude-sonnet-5-5',
-  create: async (request) => { calls.push(request); return { id: 'msg', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', stop_reason: 'end_turn', stop_sequence: null, content: [{ type: 'text', text: JSON.stringify({ kind: 'nessuna', phrase: '' }), citations: null }], usage: { input_tokens: 1, output_tokens: 1 } } as unknown as Anthropic.Message; },
+  create: async (request) => { calls.push(request); return { id: 'msg', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', stop_reason: 'end_turn', stop_sequence: null, content: [{ type: 'text', text: JSON.stringify({ tipo: 'non_pertinente', frase: '' }), citations: null }], usage: { input_tokens: 1, output_tokens: 1 } } as unknown as Anthropic.Message; },
 };
 
 const say = async (text: string) => { const replies = await tg.say(text); show(text, replies); return replies; };
@@ -104,9 +107,10 @@ describe('Telegram · domande su ciò che è già stato fatto', () => {
     expect(plan).not.toContain('40');
     const almonds = tgText(await tg.say('Abbiamo poi contato le mandorle?'));
     expect(almonds).toContain('Mandorle');
+    expect(almonds).toContain('Un conteggio salvato compare fra i movimenti come «rettifica manuale»');
     expect(almonds).toContain('Fonte: movimenti registrati in magazzino');
     const nothing = tgText(await tg.say('Le 24 brioche di stamattina risultano sfornate?'));
-    expect(nothing).toMatch(/^Per oggi.*non c'è ancora un piano di produzione/u);
+    expect(nothing).toBe('Oggi al banco non risultano prodotti: nessuna produzione o vendita registrata.');
   });
 
   it('con «Quanto Mandorle?» aperta, la domanda non ne è la risposta e non scrive nulla', async () => {
@@ -202,5 +206,36 @@ describe('Telegram · domande su ciò che è già stato fatto', () => {
     expect(await stockOf(w, w.ingredients.farina)).toBe(60);
   });
 
-  it('nessuna chiamata a Claude in tutta la prova', () => { expect(calls).toHaveLength(0); });
+  it('dopo che la cosa è stata fatta davvero, la consultazione la mostra', async () => {
+    // Conteggio (50 → 30) e arrivo (+30) della farina sono stati confermati qui sopra.
+    const flour = tgText(await say('Ci sono già arrivati i 30 kg di farina?'));
+    show2('farina', flour);
+    expect(flour).toContain('Farina 00');
+    expect(flour).toMatch(/\+30 kg/u);
+    expect(flour).toMatch(/−20 kg|-20 kg/u);
+    // Una produzione registrata oggi.
+    await tap('Conferma', tgVerb(await say('ho sfornato 24 brioche'), 'confirm'));
+    const before = await state();
+    const made = tgText(await say('Le 24 brioche di stamattina risultano sfornate?'));
+    expect(made).toMatch(/^Banco di oggi/u);
+    expect(made).toMatch(/Brioche: prodotti 24\b/u);
+    expect(await state()).toEqual(before);
+    // Un ordine inviato a Molino.
+    await w.site(async () => {
+      const order = await ordering.createOrder({ supplierId: w.suppliers.molino, orderDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date()), lineItems: [{ ingredientProductId: w.ingredients.farina, quantity: '10', unitSnapshot: 'kg', unitPriceSnapshot: '0.9' }] });
+      await ordering.changeOrderStatus(order.id, { status: 'sent' });
+    });
+    const sent = tgText(await say('Hanno già mandato l\'ordine a Molino?'));
+    expect(sent).toContain('Molino Verdi');
+    expect(sent).not.toContain('Nessun ordine aperto');
+    expect(await count(w, 'purchase_orders')).toBe(before.ordini + 1);
+  });
+
+  it('nessuna chiamata a Claude fin qui', () => { expect(calls).toHaveLength(0); });
+
+  it('controllo: una frase davvero non riconosciuta passa dal modello, una volta', async () => {
+    const replies = await say('fammi vedere entrate e uscite del burro');
+    expect(tgText(replies)).toContain('Non ho capito');
+    expect(calls).toHaveLength(1);
+  });
 });

@@ -1480,39 +1480,50 @@ const WHO_DID = /^chi (?:\w+ )?(?:ha|hanno|aveva|avevano) (?:gia )?\w+(?:at|ut|i
 // ── Domande su qualcosa di GIÀ FATTO ─────────────────────────────────────────
 // «le 40 brioche di domani le ha messe qualcuno?», «risultano sfornate?», «è stata registrata la consegna?»: chi scrive
 // vuole sapere se una cosa è stata fatta, non farla. Le regole di `operate()` guardano prodotto, quantità e verbo e la
-// prendono per il comando: qui, dopo, la proposta diventa la consultazione che può rispondere. Segnali, sul testo ripiegato:
-//   • «qualcuno» soggetto di un passato; «risulta/risultano»; il passivo «è stato/sono state + participio»: sempre;
-//   • «hai/avete/hanno/abbiamo/è/sono + già|poi|mai + participio» e «hai/avete + participio»: solo con «?»
-//     («ho già sfornato 24 brioche» e «sono già arrivati 30 kg di farina» restano racconti di chi l'ha fatto);
-//   • senza «?»: «abbiamo poi contato…», e «già + participio + articolo + numero» («sono già arrivati I 30 kg»: una
-//     quantità nota, non una notizia).
+// prendono per il comando: qui, dopo, la proposta diventa la consultazione che può rispondere.
+//   CON «?» basta uno di questi: «qualcuno» con un passato; «risulta/risultano»; il passivo «è stato/sono state +
+//   participio»; «hai/avete/hanno/abbiamo/è/sono + già|poi|mai + participio»; «hai/avete + participio».
+//   SENZA «?» un passato è di norma un RACCONTO, cioè l'operazione («sono state sfornate 24 brioche», «è stato buttato
+//   1 kg di burro», «ho già sfornato le 24 brioche», «abbiamo poi sfornato 24 brioche»). Resta una domanda solo se:
+//   • si parla della REGISTRAZIONE e non del fatto: passivo o «qualcuno» con registrato/segnato/inserito/annotato/messo,
+//     oppure «è già stato fatto»;
+//   • «risulta/risultano» (non «mi risulta che…», che riferisce un fatto);
+//   • «abbiamo poi contato le mandorle»: «poi» + participio senza nessuna quantità da registrare;
+//   • «sono già arrivati I 30 kg»: essere + già + participio + articolo + numero (una quantità nota, non una notizia).
 const DONE = String.raw`\w+(?:at|ut|it|tt|ss|st|ert|ers|es)[oaie]`;
+const RECORDED = String.raw`(?:registrat|segnat|inserit|annotat|mess)[oaie]`;
 const SOMEONE_DID = /\bqualcun[oa]\b/u;
 const AUXILIARY = /\b(?:ha|hanno|abbia|abbiano)\b/u;
-const RESULTS = /\brisult(?:a|ano|ava|avano|i|ino)\b/u;
+const RESULTS = /\brisult(?:a|ano|ava|avano|i|ino)\b(?! che\b)/u;
 const PASSIVE_DONE = new RegExp(String.raw`\b(?:e|sono|era|erano|sia|siano) (?:(?:gia|poi|mai|ancora) )?stat[oaie] (?:(?:gia|poi|mai) )?${DONE}\b`, 'u');
 const ASKED_DONE = new RegExp(String.raw`\b(?:hai|ha|abbiamo|avete|hanno|e|sono|siamo) (?:gia|poi|mai) ${DONE}\b|^(?:hai|avete) ${DONE}\b`, 'u');
+const PASSIVE_RECORDED = new RegExp(String.raw`\b(?:e|sono|era|erano) (?:(?:gia|poi|mai|ancora) )?stat[oaie] (?:(?:gia|poi|mai) )?${RECORDED}\b|\b(?:e|sono) gia stat[oaie] fatt[oaie]\b`, 'u');
+const SOMEONE_RECORDED = new RegExp(String.raw`\b${RECORDED}\b`, 'u');
 const DONE_AFTERWARDS = new RegExp(String.raw`\b(?:abbiamo|avete|hanno|ha|hai) poi ${DONE}\b`, 'u');
-const DONE_KNOWN_QUANTITY = new RegExp(String.raw`\bgia ${DONE} (?:il|lo|la|i|gli|le|l) \d`, 'u');
+const DONE_KNOWN_QUANTITY = new RegExp(String.raw`\b(?:e|sono) gia ${DONE} (?:il|lo|la|i|gli|le|l) \d`, 'u');
 
 function asksWhetherDone(clause: Clause): boolean {
   const t = clause.text;
-  if ((SOMEONE_DID.test(t) && AUXILIARY.test(t)) || RESULTS.test(t) || PASSIVE_DONE.test(t)) return true;
-  return clause.question ? ASKED_DONE.test(t) : DONE_AFTERWARDS.test(t) || DONE_KNOWN_QUANTITY.test(t);
+  const someone = SOMEONE_DID.test(t) && AUXILIARY.test(t);
+  if (clause.question) return someone || RESULTS.test(t) || PASSIVE_DONE.test(t) || ASKED_DONE.test(t);
+  return RESULTS.test(t) || PASSIVE_RECORDED.test(t) || (someone && SOMEONE_RECORDED.test(t))
+    || (DONE_AFTERWARDS.test(t) && clause.quantities.length === 0) || DONE_KNOWN_QUANTITY.test(t);
 }
 
 /** La consultazione che risponde a «è già stato fatto?», dal quadro che la proposta avrebbe aperto. */
-function whetherDone(o: Outcome, clause: Clause, ctx: InterpretContext): Outcome {
+function whetherDone(o: Outcome, clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   const frame = o.type === 'write' ? o.frame : o.type === 'ask' ? o.pending.frame : o.type === 'choice' ? o.options[0]?.frame : null;
   const movements = (ingredientId: string, kind: 'all' | 'waste') => read('inventory.movements', { ...movementsPeriod(clause.text, ctx.today), kind, ingredientProductIds: [ingredientId] });
   switch (frame?.kind) {
     case 'check': return o;
     case 'plan': return read('production.plan_view', { date: frame.date });
-    // Ciò che è stato sfornato oggi sta nel piano di oggi, con il suo stato.
-    case 'produced': return read('production.plan_view', { date: ctx.today });
+    // Ciò che è stato sfornato oggi sta nel registro del banco: pezzi prodotti, venduti e rimasti (il piano di oggi
+    // direbbe le dosi previste, non i pezzi ottenuti).
+    case 'produced': return read('counter.remaining');
     case 'order': case 'order_ref': return read('orders.status', { supplierId: frame.supplierId ?? clause.suppliers[0]?.ref.id ?? null });
     case 'arrival': return frame.ingredientId ? movements(frame.ingredientId, 'all') : read('receipts.query');
-    case 'count': return movements(frame.item.ingredientId, 'all');
+    // Il magazzino non ha una voce «conteggio»: un conteggio salvato è una rettifica. Lo si dice, poi si mostrano i movimenti.
+    case 'count': return [movements(frame.item.ingredientId, 'all'), explain('Un conteggio salvato compare fra i movimenti come «rettifica manuale», con la differenza rispetto a prima.')];
     case 'waste': return movements(frame.item.ingredientId, 'waste');
     default: return explain('È una domanda su qualcosa di già fatto: da qui non apro nessuna operazione. Posso dirti che cosa risulta registrato: «a che punto sono gli ordini?», «piano di domani», «ultimi movimenti del burro», «prenotazioni di domani».');
   }
@@ -1559,7 +1570,7 @@ export function interpret(text: string, ctx: InterpretContext): Outcome[] {
     return explain(guideReply('site.who') ?? '');
   });
   // Lo stesso per chi chiede SE una cosa è già stata fatta: la proposta diventa la consultazione che risponde.
-  outcomes = outcomes.map((o, i) => (
+  outcomes = outcomes.flatMap((o, i) => (
     (o.type === 'write' || o.type === 'ask' || o.type === 'choice') && asksWhetherDone(byClause[i].clause) ? whetherDone(o, byClause[i].clause, ctx) : o
   ));
   // Un grazie accanto a una richiesta: si risponde alla richiesta.

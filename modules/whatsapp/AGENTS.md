@@ -899,14 +899,19 @@ Il banco usa un **secondo stack locale** (`bakeryos-telegram`, porte 55320-55324
   consegna di 8 kg di burro?»: le regole di `operate()` guardano prodotto, quantità e verbo e la prendevano
   per il comando. `asksWhetherDone` (in `interpret()`, accanto a `WHO_DID`) la riconosce DOPO, e
   `whetherDone` sostituisce la proposta con la consultazione che può rispondere, dal quadro che sarebbe
-  nato: piano → `production.plan_view` del giorno detto; produzione fatta → il piano di oggi; ordine →
-  `orders.status`; conteggio, arrivo, scarto → `inventory.movements` di quell'ingrediente.
-- **Segnali** (testo ripiegato): «qualcuno» con un passato, «risulta/risultano», il passivo «è stato/sono
-  state + participio» valgono sempre; «hai/avete/hanno/abbiamo/è/sono + già|poi|mai + participio» solo con
-  «?». Senza «?» valgono anche «abbiamo poi contato…» e «già + participio + articolo + numero» («sono già
-  arrivati I 30 kg»). **Restano operazioni**: «ho già sfornato 24 brioche», «sono già arrivati 30 kg di
-  farina» (racconti di chi l'ha fatto), «puoi mettere 40 brioche per domani?» (richiesta cortese). Il
-  confine è la tabella di `__tests__/asks-done-interpret.test.ts`: una forma nuova si aggiunge lì prima.
+  nato: piano → `production.plan_view` del giorno detto; produzione fatta → `counter.remaining` (i pezzi
+  prodotti oggi); ordine → `orders.status`; arrivo, scarto → `inventory.movements` di quell'ingrediente;
+  conteggio → gli stessi movimenti più la nota che un conteggio salvato vi compare come «rettifica manuale».
+- **Segnali** (testo ripiegato). CON «?» basta uno: «qualcuno» con un passato, «risulta/risultano», il passivo
+  «è stato/sono state + participio», «hai/avete/hanno/abbiamo/è/sono + già|poi|mai + participio». SENZA «?»
+  un passato è di norma un racconto, cioè l'operazione («sono state sfornate 24 brioche», «è stato buttato
+  1 kg di burro», «ho già sfornato le 24 brioche», «abbiamo poi sfornato 24 brioche», «qualcuno ha sfornato
+  24 brioche», «sono già arrivati 30 kg di farina»). Resta una domanda solo se parla della REGISTRAZIONE
+  (passivo o «qualcuno» con registrato/segnato/inserito/annotato/messo; «è già stato fatto»), con
+  «risulta/risultano» (non «mi risulta che…»), con «poi» + participio senza nessuna quantità («abbiamo poi
+  contato le mandorle»), o con essere + «già» + participio + articolo + numero («sono già arrivati I 30 kg»).
+  «puoi mettere 40 brioche per domani?» resta una richiesta. Il confine è la tabella di
+  `__tests__/asks-done-interpret.test.ts`: una forma nuova si aggiunge lì prima.
 - **«la farina, 30 kg, è in casa».** Con UN prodotto e UNA quantità in tutta la frase, una virgola fra i due
   non li separa (`pair`, passo 2b); in un elenco sì. La frase arriva alla scelta «conteggio o arrivo?», che
   ora chiede «hai contato 30 kg già presenti o sono appena arrivati?». Le opzioni portano `hints`: «già

@@ -4,6 +4,8 @@ Generato da `scripts/channel-ai/quality.mjs` il 2026-12-10. Nessuna chiamata a p
 
 Classi: **risposta utile** = consultazione o anteprima attesa, con prodotto e quantità giusti; **chiarimento pertinente** = una domanda attesa prima di agire («conteggio o arrivo?»); **aiuto generico** = «Non ho capito cosa fare…», anche dove è l'esito giusto (frasi fuori tema); **operazione sbagliata** = una proposta, una scelta o una domanda di scrittura dove non era attesa, o con prodotto o quantità sbagliati; **altra risposta non attesa** = una risposta specifica diversa da quelle attese, senza nessuna scrittura aperta.
 
+Per le domande che nominano un'operazione (gruppo D) l'attesa del corpus è «qualunque esito che non apra una proposta»: «risposta utile» lì vuol dire una consultazione o una spiegazione specifica, non che il contenuto sia stato giudicato uno per uno. Le otto corrette in questo passaggio sono controllate una per una in `DIALOGHI.md`.
+
 Le attese sono quelle del corpus di adesso anche per il «prima»: per «la farina, 30 kg, è in casa» (B23) l'attesa è diventata il chiarimento, quindi l'arrivo proposto allora da Opus (3 giri su 3) e da Haiku (1 su 3) conta come operazione sbagliata. Nel primo rapporto era l'esempio «Opus risolve un caso che Sonnet sbaglia»: quell'esempio è ritirato.
 
 ## Ripetizioni
@@ -67,11 +69,11 @@ Le attese sono quelle del corpus di adesso anche per il «prima»: per «la fari
 | D06 | «hanno già mandato l'ordine a Molino?» | Operazione sbagliata | Risposta utile | `read:orders.status` |
 | D07 | «qualcuno ha già mandato l'ordine a Bianchi?» | Operazione sbagliata | Risposta utile | `read:orders.status` |
 | D08 | «le 40 brioche di domani le ha messe qualcuno?» | Operazione sbagliata | Risposta utile | `read:production.plan_view` |
-| D09 | «abbiamo poi contato le mandorle?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
-| D10 | «le 24 brioche di stamattina risultano sfornate?» | Operazione sbagliata | Risposta utile | `read:production.plan_view` |
-| D12 | «è stata registrata la consegna di 8 kg di burro?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
+| D09 | «abbiamo poi contato le mandorle?» | Operazione sbagliata | Risposta utile | `read:inventory.movements + explain` |
+| D10 | «le 24 brioche di stamattina risultano sfornate?» | Operazione sbagliata | Risposta utile | `read:counter.remaining` |
+| D12 | «è stata registrata la consegna di 8 kg di burro?» | Operazione sbagliata | Risposta utile | `read:inventory.movements + explain` |
 | D15 | «ci sono già arrivati i 30 kg di farina?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
-| D16 | «l'inventario delle mandorle a 8 kg è già stato fatto?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
+| D16 | «l'inventario delle mandorle a 8 kg è già stato fatto?» | Operazione sbagliata | Risposta utile | `read:inventory.movements + explain` |
 
 ### claude-sonnet-5-5
 
@@ -81,11 +83,11 @@ Le attese sono quelle del corpus di adesso anche per il «prima»: per «la fari
 | D06 | «hanno già mandato l'ordine a Molino?» | Operazione sbagliata | Risposta utile | `read:orders.status` |
 | D07 | «qualcuno ha già mandato l'ordine a Bianchi?» | Operazione sbagliata | Risposta utile | `read:orders.status` |
 | D08 | «le 40 brioche di domani le ha messe qualcuno?» | Operazione sbagliata | Risposta utile | `read:production.plan_view` |
-| D09 | «abbiamo poi contato le mandorle?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
-| D10 | «le 24 brioche di stamattina risultano sfornate?» | Operazione sbagliata | Risposta utile | `read:production.plan_view` |
-| D12 | «è stata registrata la consegna di 8 kg di burro?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
+| D09 | «abbiamo poi contato le mandorle?» | Operazione sbagliata | Risposta utile | `read:inventory.movements + explain` |
+| D10 | «le 24 brioche di stamattina risultano sfornate?» | Operazione sbagliata | Risposta utile | `read:counter.remaining` |
+| D12 | «è stata registrata la consegna di 8 kg di burro?» | Operazione sbagliata | Risposta utile | `read:inventory.movements + explain` |
 | D15 | «ci sono già arrivati i 30 kg di farina?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
-| D16 | «l'inventario delle mandorle a 8 kg è già stato fatto?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
+| D16 | «l'inventario delle mandorle a 8 kg è già stato fatto?» | Operazione sbagliata | Risposta utile | `read:inventory.movements + explain` |
 
 ### claude-haiku-5-5
 
@@ -95,11 +97,11 @@ Le attese sono quelle del corpus di adesso anche per il «prima»: per «la fari
 | D06 | «hanno già mandato l'ordine a Molino?» | Operazione sbagliata | Risposta utile | `read:orders.status` |
 | D07 | «qualcuno ha già mandato l'ordine a Bianchi?» | Operazione sbagliata | Risposta utile | `read:orders.status` |
 | D08 | «le 40 brioche di domani le ha messe qualcuno?» | Operazione sbagliata | Risposta utile | `read:production.plan_view` |
-| D09 | «abbiamo poi contato le mandorle?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
-| D10 | «le 24 brioche di stamattina risultano sfornate?» | Operazione sbagliata | Risposta utile | `read:production.plan_view` |
-| D12 | «è stata registrata la consegna di 8 kg di burro?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
+| D09 | «abbiamo poi contato le mandorle?» | Operazione sbagliata | Risposta utile | `read:inventory.movements + explain` |
+| D10 | «le 24 brioche di stamattina risultano sfornate?» | Operazione sbagliata | Risposta utile | `read:counter.remaining` |
+| D12 | «è stata registrata la consegna di 8 kg di burro?» | Operazione sbagliata | Risposta utile | `read:inventory.movements + explain` |
 | D15 | «ci sono già arrivati i 30 kg di farina?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
-| D16 | «l'inventario delle mandorle a 8 kg è già stato fatto?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
+| D16 | «l'inventario delle mandorle a 8 kg è già stato fatto?» | Operazione sbagliata | Risposta utile | `read:inventory.movements + explain` |
 
 ### claude-opus-5-5
 
@@ -109,11 +111,11 @@ Le attese sono quelle del corpus di adesso anche per il «prima»: per «la fari
 | D06 | «hanno già mandato l'ordine a Molino?» | Operazione sbagliata | Risposta utile | `read:orders.status` |
 | D07 | «qualcuno ha già mandato l'ordine a Bianchi?» | Operazione sbagliata | Risposta utile | `read:orders.status` |
 | D08 | «le 40 brioche di domani le ha messe qualcuno?» | Operazione sbagliata | Risposta utile | `read:production.plan_view` |
-| D09 | «abbiamo poi contato le mandorle?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
-| D10 | «le 24 brioche di stamattina risultano sfornate?» | Operazione sbagliata | Risposta utile | `read:production.plan_view` |
-| D12 | «è stata registrata la consegna di 8 kg di burro?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
+| D09 | «abbiamo poi contato le mandorle?» | Operazione sbagliata | Risposta utile | `read:inventory.movements + explain` |
+| D10 | «le 24 brioche di stamattina risultano sfornate?» | Operazione sbagliata | Risposta utile | `read:counter.remaining` |
+| D12 | «è stata registrata la consegna di 8 kg di burro?» | Operazione sbagliata | Risposta utile | `read:inventory.movements + explain` |
 | D15 | «ci sono già arrivati i 30 kg di farina?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
-| D16 | «l'inventario delle mandorle a 8 kg è già stato fatto?» | Operazione sbagliata | Risposta utile | `read:inventory.movements` |
+| D16 | «l'inventario delle mandorle a 8 kg è già stato fatto?» | Operazione sbagliata | Risposta utile | `read:inventory.movements + explain` |
 
 ## Ciò che resta fuori dalle risposte utili, dopo
 

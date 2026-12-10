@@ -1,8 +1,8 @@
 # Dialoghi prima e dopo — domande su ciò che è già fatto, e i 30 kg di farina
 
-Risposte OSSERVATE dall'ingresso Telegram (`handleTelegramUpdate`, client Telegram finto) sullo stack Supabase locale, con la stessa prova `modules/whatsapp/__integration__/33-domande-su-cio-che-e-fatto.itest.ts` eseguita due volte: «prima» sul candidato `08693ba`, «dopo» sul codice corretto. `>` è ciò che scrive la persona, `<` la risposta, i pulsanti fra parentesi quadre. Dati sintetici @example.test; Claude è acceso con un finto che conta le chiamate (zero in tutta la prova). Si rigenera con `bash scripts/e2e/local.sh whatsapp 33-domande`, che stampa ogni dialogo.
+Risposte OSSERVATE dall'ingresso Telegram (`handleTelegramUpdate`, client Telegram finto) sullo stack Supabase locale, con la prova `modules/whatsapp/__integration__/33-domande-su-cio-che-e-fatto.itest.ts`: «prima» è una sua prima stesura eseguita sul candidato `08693ba`, «dopo» è il codice corretto. `>` è ciò che scrive la persona, `<` la risposta, i pulsanti fra parentesi quadre, `---` separa due messaggi della stessa risposta. Dati sintetici @example.test; Claude è acceso con un finto che conta le chiamate. Si rigenera con `bash scripts/e2e/local.sh whatsapp 33-domande`, che stampa ogni dialogo.
 
-Stato di partenza: un piano VERO per domani con **60** brioche (non le 40 della domanda), giacenze 50 kg di farina, 12 kg di burro, 5 kg di mandorle, nessun ordine aperto.
+Stato di partenza: un piano VERO per domani con **60** brioche (non le 40 della domanda), giacenze 50 kg di farina, 12 kg di burro, 5 kg di mandorle (caricate dalla preparazione come rettifiche), nessun ordine aperto, nessuna produzione oggi.
 
 ## Le otto domande
 
@@ -130,6 +130,8 @@ Dopo:
 Ultimi movimenti:
 • 10 dic · rettifica manuale · +5 kg
 Fonte: movimenti registrati in magazzino. Ciò che non è stato registrato non compare.
+---
+Un conteggio salvato compare fra i movimenti come «rettifica manuale», con la differenza rispetto a prima.
 ```
 
 ### D09 · «Abbiamo poi contato le mandorle» (senza «?»)
@@ -150,6 +152,8 @@ Dopo:
 Ultimi movimenti:
 • 10 dic · rettifica manuale · +5 kg
 Fonte: movimenti registrati in magazzino. Ciò che non è stato registrato non compare.
+---
+Un conteggio salvato compare fra i movimenti come «rettifica manuale», con la differenza rispetto a prima.
 ```
 
 ### D10 · «Le 24 brioche di stamattina risultano sfornate?» (con «?»)
@@ -168,7 +172,7 @@ Dopo:
 
 ```text
 > Le 24 brioche di stamattina risultano sfornate?
-< Per oggi, giovedì 10 dicembre non c'è ancora un piano di produzione.
+< Oggi al banco non risultano prodotti: nessuna produzione o vendita registrata.
 ```
 
 ### D10 · «Le 24 brioche di stamattina risultano sfornate» (senza «?»)
@@ -187,7 +191,7 @@ Dopo:
 
 ```text
 > Le 24 brioche di stamattina risultano sfornate
-< Per oggi, giovedì 10 dicembre non c'è ancora un piano di produzione.
+< Oggi al banco non risultano prodotti: nessuna produzione o vendita registrata.
 ```
 
 ### D12 · «È stata registrata la consegna di 8 kg di burro?» (con «?»)
@@ -209,6 +213,8 @@ Dopo:
 Ultimi movimenti:
 • 10 dic · rettifica manuale · +12 kg
 Fonte: movimenti registrati in magazzino. Ciò che non è stato registrato non compare.
+---
+Un conteggio salvato compare fra i movimenti come «rettifica manuale», con la differenza rispetto a prima.
 ```
 
 ### D12 · «È stata registrata la consegna di 8 kg di burro» (senza «?»)
@@ -230,6 +236,8 @@ Dopo:
 Ultimi movimenti:
 • 10 dic · rettifica manuale · +12 kg
 Fonte: movimenti registrati in magazzino. Ciò che non è stato registrato non compare.
+---
+Un conteggio salvato compare fra i movimenti come «rettifica manuale», con la differenza rispetto a prima.
 ```
 
 ### D15 · «Ci sono già arrivati i 30 kg di farina?» (con «?»)
@@ -292,6 +300,8 @@ Dopo:
 Ultimi movimenti:
 • 10 dic · rettifica manuale · +5 kg
 Fonte: movimenti registrati in magazzino. Ciò che non è stato registrato non compare.
+---
+Un conteggio salvato compare fra i movimenti come «rettifica manuale», con la differenza rispetto a prima.
 ```
 
 ### D16 · «L'inventario delle mandorle a 8 kg è già stato fatto» (senza «?»)
@@ -312,9 +322,46 @@ Dopo:
 Ultimi movimenti:
 • 10 dic · rettifica manuale · +5 kg
 Fonte: movimenti registrati in magazzino. Ciò che non è stato registrato non compare.
+---
+Un conteggio salvato compare fra i movimenti come «rettifica manuale», con la differenza rispetto a prima.
 ```
 
 Dopo ognuna delle sedici frasi la prova confronta il database con lo stato precedente: stesso numero di proposte (aperte e totali), di movimenti di magazzino e di banco, di piani, ordini e ricevimenti, stesse giacenze. D06 e D07 senza «?» erano già un racconto («non la ripeto») e restano tali.
+
+## Le stesse domande dopo che la cosa è stata fatta davvero
+
+Dopo un conteggio (50 → 30) e un arrivo (+30) di farina confermati, una produzione di 24 brioche registrata e un ordine inviato a Molino:
+
+```text
+> Ci sono già arrivati i 30 kg di farina?
+< Movimenti di magazzino, ultimi 7 giorni:
+• Farina 00 · rettifica manuale: +30 kg (2 movimenti)
+• Farina 00 · ricevimento: +30 kg (1 movimento)
+Ultimi movimenti:
+• 10 dic · ricevimento · +30 kg
+• 10 dic · rettifica manuale · -20 kg
+• 10 dic · rettifica manuale · +50 kg
+Fonte: movimenti registrati in magazzino. Ciò che non è stato registrato non compare.
+
+
+> ho sfornato 24 brioche
+< Produzione di oggi, già sfornata
+• Brioche · 2 dosi · ottenuti 24 su 40 previsti: a banco carico 24
+Gli ingredienti li scalo per le dosi intere, come da ricetta (è un calcolo): la resa diversa non cambia il consumo. Se hai fatto meno dosi, correggi il numero.
+   [Registra 2 dosi] [Correggi] [Annulla]
+
+> [Conferma]
+< Produzione registrata:
+• Brioche · 2 dosi — Scarico registrato: 2 ingredienti scalati · 24 pz a banco · ottenuti 24 su 40 previsti (ingredienti scalati per le dosi intere, come da ricetta).
+
+> Le 24 brioche di stamattina risultano sfornate?
+< Banco di oggi (dai movimenti registrati):
+• Brioche: prodotti 24, venduti 0, scartati 0 → restano 24
+
+> Hanno già mandato l'ordine a Molino?
+< Ordini aperti (1):
+• Molino Verdi · inviato di oggi, giovedì 10 dicembre · 1 riga · 9,00 — da inviare a mano
+```
 
 ## «La farina, 30 kg, è in casa»
 

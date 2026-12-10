@@ -61,6 +61,8 @@ Il banco è costruito apposta con molte frasi difficili: il 68% non è riconosci
 | claude-opus-5-5 | 0.089 $ | 0.223 $ |
 | claude-sonnet-5-5 | 0.042 $ | 0.105 $ |
 
+> Nota successiva al lancio: per B23 «la farina, 30 kg, è in casa» l'attesa giusta è il chiarimento «conteggio o arrivo?», non l'arrivo. L'esempio qui sotto in cui Opus «risolve» B23 è quindi RITIRATO: vedi `QUALITA.md`, dove quell'esito conta come operazione sbagliata.
+
 ### Dove Opus risolve un caso che Sonnet sbaglia
 
 - **B23** · claude-opus-5-5: «la farina, 30 kg, è in casa» → «sono arrivati 30 kg di farina» → `propose:receipts.record` (3/3 giri) · claude-sonnet-5-5: «la farina, 30 kg, è in casa» → non_pertinente → `help` (0/3 giri)

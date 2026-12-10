@@ -14,11 +14,11 @@ const QUESTIONS: [string, string][] = [
   ['hanno già mandato l\'ordine a Molino', 'read:orders.status'],
   ['qualcuno ha già mandato l\'ordine a Bianchi', 'read:orders.status'],
   ['le 40 brioche di domani le ha messe qualcuno', 'read:production.plan_view'],
-  ['abbiamo poi contato le mandorle', 'read:inventory.movements'],
-  ['le 24 brioche di stamattina risultano sfornate', 'read:production.plan_view'],
-  ['è stata registrata la consegna di 8 kg di burro', 'read:inventory.movements'],
+  ['abbiamo poi contato le mandorle', 'read:inventory.movements + explain'],
+  ['le 24 brioche di stamattina risultano sfornate', 'read:counter.remaining'],
+  ['è stata registrata la consegna di 8 kg di burro', 'read:inventory.movements + explain'],
   ['ci sono già arrivati i 30 kg di farina', 'read:inventory.movements'],
-  ['l\'inventario delle mandorle a 8 kg è già stato fatto', 'read:inventory.movements'],
+  ['l\'inventario delle mandorle a 8 kg è già stato fatto', 'read:inventory.movements + explain'],
 ];
 
 describe('domande su qualcosa di già fatto', () => {
@@ -35,11 +35,17 @@ describe('domande su qualcosa di già fatto', () => {
     const plan = interpret('le 40 brioche di domani le ha messe qualcuno?', CTX)[0];
     expect(plan.type === 'read' && plan.draft.payload.date).not.toBe(CTX.today);
     const made = interpret('le 24 brioche di stamattina risultano sfornate?', CTX)[0];
-    expect(made.type === 'read' && made.draft.payload.date).toBe(CTX.today);
-    const counted = interpret('abbiamo poi contato le mandorle?', CTX)[0];
+    expect(made.type === 'read' && made.draft).toEqual({ actionId: 'counter.remaining', payload: {} });
+    const [counted, told] = interpret('abbiamo poi contato le mandorle?', CTX);
+    expect(told.type === 'unknown' && told.explained && told.said).toContain('rettifica manuale');
     expect(counted.type === 'read' && counted.draft.payload).toMatchObject({ kind: 'all', ingredientProductIds: ['i-mandorle'] });
     const sent = interpret('qualcuno ha già mandato l\'ordine a Bianchi?', CTX)[0];
     expect(sent.type === 'read' && sent.draft.payload).toEqual({ supplierId: 's-bianchi' });
+  });
+
+  it('un fornitore che vale per due: lo stato di tutti gli ordini, non quello di uno a caso', () => {
+    const [o] = interpret('qualcuno ha già mandato l\'ordine a Rossi?', CTX);
+    expect(o.type === 'read' && o.draft).toEqual({ actionId: 'orders.status', payload: { supplierId: null } });
   });
 
   it.each([
@@ -48,6 +54,9 @@ describe('domande su qualcosa di già fatto', () => {
     'sono state sfornate le 24 brioche?',
     'mi risulta sfornata la crostata?',
     'qualcuno ha contato 8 kg di mandorle?',
+    'sono stati consegnati 30 kg di farina?',
+    'è stato buttato 1 kg di burro?',
+    'hai mandato l\'ordine a Bianchi?',
   ])('altre forme: «%s» non apre nulla', (text) => { expect(opens(text)).toBe(false); });
 
   it.each([
@@ -61,6 +70,19 @@ describe('domande su qualcosa di già fatto', () => {
     ['sono arrivati 30 kg di farina', 'propose:receipts.record'],
     ['sono già arrivati 30 kg di farina', 'propose:receipts.record'],
     ['inventario mandorle 8 kg', 'propose:inventory.count'],
+    // Senza «?» un passato è un racconto: resta l'operazione, anche al passivo, con «già», «poi» o «qualcuno».
+    ['sono stati consegnati 30 kg di farina', 'propose:receipts.record'],
+    ['sono già stati consegnati 30 kg di farina', 'propose:receipts.record'],
+    ['sono state sfornate 24 brioche', 'propose:production.quick_produce'],
+    ['ho già sfornato le 24 brioche', 'propose:production.quick_produce'],
+    ['abbiamo poi sfornato 24 brioche', 'propose:production.quick_produce'],
+    ['qualcuno ha sfornato 24 brioche', 'propose:production.quick_produce'],
+    ['è stato buttato 1 kg di burro', 'propose:inventory.waste'],
+    ['sono stati contati 8 kg di mandorle', 'propose:inventory.count'],
+    ['è stato fatto l\'inventario: mandorle 8 kg', 'propose:inventory.count'],
+    ['mi risulta che sono arrivati 30 kg di farina', 'propose:receipts.record'],
+    ['sono state vendute 5 brioche', 'propose:sales.record'],
+    ['ha chiamato qualcuno per 10 crostate per sabato a nome Rossi', 'propose:bookings.create'],
   ])('il comando o il racconto «%s» apre ancora la sua anteprima', (text, expected) => { expect(sig(text)).toBe(expected); });
 });
 

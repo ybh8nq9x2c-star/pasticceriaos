@@ -85,6 +85,7 @@ const mostly = (rows) => rows.filter((r) => r.correct).length * 2 > rows.length;
 const show = (r) => `«${r.said}» → ${r.phrase?.phrase ? `«${r.phrase.phrase}»` : r.phrase?.outcome ?? 'nessuna chiamata'}${r.phrase?.rejected ? ` (scartata: ${r.phrase.rejected})` : ''} → \`${r.final}\``;
 if (sonnet) {
   const s = byId(sonnet);
+  out.push('> Nota successiva al lancio: per B23 «la farina, 30 kg, è in casa» l\'attesa giusta è il chiarimento «conteggio o arrivo?», non l\'arrivo. L\'esempio qui sotto in cui Opus «risolve» B23 è quindi RITIRATO: vedi `QUALITA.md`, dove quell\'esito conta come operazione sbagliata.', '');
   for (const [other, title] of [[opus, 'Dove Opus risolve un caso che Sonnet sbaglia'], [haiku, 'Dove Haiku risolve un caso che Sonnet sbaglia']]) {
     if (!other) continue;
     const o = byId(other); const wins = [...s.keys()].filter((id) => !mostly(s.get(id)) && o.has(id) && mostly(o.get(id)));
