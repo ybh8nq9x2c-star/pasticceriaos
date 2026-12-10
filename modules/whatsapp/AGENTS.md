@@ -1000,6 +1000,31 @@ cambia: una frase che l'interprete riconosce non fa nessuna chiamata.
   `QUALITA.md`: risposta utile, chiarimento pertinente, aiuto generico, operazione sbagliata.
 - Collaudi: `__tests__/phrase.test.ts`, `__integration__/32-frasi-libere-claude.itest.ts` (modello finto).
 
+## Pratica del DDT da UNA foto (100, 10 dicembre 2026, candidato `feat/ddt-ricevimento-foto`)
+
+Una foto di DDT → «Merce arrivata» → `receipts.practice_open` («Apri pratica»): una lettura del lettore, il
+documento archiviato (`documents/practice.ts`), un ricevimento-pratica scritto da `receive_delivery_note` v2 con
+`practice: true` e **nessun carico**. La riga d'attenzione del menu dice subito che cosa richiede attenzione.
+
+- **Solo le eccezioni, una alla volta** (`handlers/practice.ts`, `nextQuestion`): fornitore mancante → ricordare il
+  formato → collegamenti simili (UNA domanda raggruppata, mai collegati per somiglianza) → per riga: confezione
+  (1 CFZ → «quanti pezzi?»), quantità illeggibile, lotti (> 1 letto: «6 + 4»), scadenza illeggibile («Lascia
+  aperta»). Ogni risposta è un passo pronto «Salva» (bozza via RPC): **si scrive solo dal pulsante di conferma**.
+  `Receipt.next` di `receipts.practice` ora porta anche un'**anteprima di scrittura** (la domanda successiva),
+  non solo consultazioni: il motore la propone con `propose(...)`, non la applica.
+- **Ripresa**: «riprendi DDT 3304» legge la pratica dal database (zero letture AI; la proposta vive 30 min).
+  Riprende anche ciò che è cambiato nell'app. Un passo accessorio mancato (prezzo normalizzato) si offre da solo
+  come «Completa prezzi», senza toccare il magazzino.
+- **Fornitore**: dal canale mai creato (P0260). Si sceglie fra i simili o si va a `/suppliers/new?pratica=<id>`
+  (precompilato dal server) e si torna con «Fornitore aggiunto». Il viewer non scrive.
+- **Duplicati**: stesso file (sha) o stessa identità (fornitore + numero + data) → «Riprendi pratica»; righe
+  coincidenti solo in parte → lo si dice e non si unisce nulla. Stesso numero in un'altra organizzazione: pratiche separate.
+- **Riepilogo finale «Registra carico»**: «Sul DDT: 1 confezione (CFZ) · Ricevute: 180 uova», lotti/scadenze con
+  provenienza, righe aperte, eccedenza d'ordine «4 kg sull'ordine + 3 kg fuori ordine», importi del DDT separati
+  (merce / trasporto / IVA / totale). Prezzo: **solo documentale** (ADR 007), netto ÷ (quantità del DDT × confezione),
+  mai ÷ quantità ricevuta; nessun evento di prezzo. Il catalogo lo cambia solo una fattura verificata.
+- Collaudo: `__integration__/37-ddt-pratica-da-foto.itest.ts` (demo + matrice §7).
+
 ## Aggiungere un'operazione
 
 1. Esiste già nel sito e ha un servizio di dominio? Se no, non è lavoro di questo modulo.

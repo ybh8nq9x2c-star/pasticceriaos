@@ -309,7 +309,28 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
     expect(await count(w, 'purchase_receipts', (q) => q.eq('ddt_number', '3304'))).toBe(1);
   });
 
+  it('fattura successiva della stessa consegna: si archivia, il magazzino non cambia, il prezzo del catalogo resta fermo finché non è verificata', async () => {
+    const before = await counts(w);
+    const stock = await stockOf(w, w.ingredients.burro);
+    const invoice = practiceDdt({ number: 'F-3304', date: '10/12/2026' }).replace('DOCUMENTO DI TRASPORTO (D.D.T.)', 'FATTURA ACCOMPAGNATORIA · rif. DDT 3304 del 05/12/2026');
+    let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), invoice);
+    show('foto della fattura', o);
+    o = await tg.tap(button(o, 'Archivia fattura'));
+    show('«Archivia fattura»', o);
+    o = await tg.tap(tgVerb(o, 'confirm'));
+    show('fattura archiviata', o);
+    const prices = show('«applica i prezzi della fattura F-3304»', await tg.say('applica i prezzi della fattura F-3304'));
+    const after = await counts(w);
+    expect(after.movimenti).toBe(before.movimenti);
+    expect(after.eventi_prezzo).toBe(before.eventi_prezzo);
+    expect(after.documenti).toBe(before.documenti + 1);
+    expect(await stockOf(w, w.ingredients.burro)).toBe(stock);
+    COUNTS.invoice = { ...after };
+    void prices;
+  });
+
   it('riepilogo finale dei conteggi', () => {
+    console.info(`CONTEGGI dopo la fattura: ${JSON.stringify(COUNTS.invoice)}`);
     console.info(`CONTEGGI dopo la demo: ${JSON.stringify(COUNTS.after)}`);
   });
 });

@@ -235,3 +235,14 @@ muove solo da «Conferma e aggiorna magazzino».
   8 su 8), `e2e/tests/998-ricevimento-residuo.spec.ts` (la frase sulla pagina),
   `modules/whatsapp/__integration__/30-arrivo-oltre-residuo-chat.itest.ts` (la stessa frase in chat).
 
+## Pratica del DDT da una foto (100, candidato locale)
+
+- `receive_delivery_note` v2: `practice`, `draft`, `document_id`, per riga `seen_state`, `position`, `lot`/`expiry`
+  con provenienza (`read` | `confirmed` | `corrected`), `lots` (somma = quantità, P0293; figlie `key#lotto-N`),
+  `extra` (figlia `#fuori-ordine`, off_order), `pack` {size, basis, remember} → `supplier_item_links.pack_*`.
+- `complete_purchase_receipt` v5: le righe off_order si caricano fuori dall'ordine (4 kg sull'ordine + 3 separati).
+- `set_receipt_supplier` / `add_practice_supplier`: sotto lock; chi arriva secondo con un altro fornitore è respinto.
+- `practice-state.ts`: `loadPractice` (righe + figlie + hash di stato), `sheetOf` (ciò che dice il FOGLIO: l'unità
+  del DDT, non quella di magazzino), ricerca per documento, sha e numero. Lo usano chat e `PracticePanel`.
+- `document_line_items`: `code`, `lots_read`, `expiry_read`, `expiry_unreadable`, `normalized_price` (solo documentale).
+- Punto aperto (ADR 007): la promozione DDT → catalogo resta della fattura verificata (`documents.apply_prices`).
