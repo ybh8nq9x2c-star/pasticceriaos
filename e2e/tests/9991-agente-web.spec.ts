@@ -16,6 +16,7 @@
 //   A8  vocale prodotto dal MediaRecorder di Chromium (WebM/Opus) → al motore in Ogg/Opus (il tocco sul microfono no:
 //       il browser senza interfaccia non ottiene il microfono su questa macchina)
 //   A9  desktop: pannello laterale, tastiera; chi consulta legge e non scrive; nessuno vede la chat di un altro
+//   A10 Banco e piano: la domanda della pagina resta, sotto c'è lo stesso campo libero
 // =============================================================================
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
@@ -447,4 +448,30 @@ test('A9 · desktop: pannello laterale e tastiera; chi consulta legge e non scri
   await expect(theirs.getByTestId('agent-button').filter({ hasText: /Scarta/u })).toHaveCount(0);
   expect(stock(farina)).toBe(48);
   await ctx.close();
+});
+
+test('A10 · le altre pagine: in Banco e nel piano la domanda della pagina resta sopra, sotto c\'è lo stesso campo libero', async ({ browser }) => {
+  if (ownerId) db(`update public.org_members set organization_id = '${orgId}', role = 'owner' where user_id = '${ownerId}'`);
+  const page = await ownerPage(browser);
+  // Banco › «Prossimi ritiri»: la risposta strutturata parte da sola all'apertura; la conversazione è la stessa di Oggi.
+  await page.goto('/banco');
+  await page.getByTestId('agent-entry').click();
+  const panel = page.getByTestId('agent-panel');
+  await expect(panel.getByTestId('agent-subject')).toContainText('Banco · ritiri dei clienti');
+  await expect(panel.getByTestId('agent-answer')).not.toBeEmpty();
+  await expect(panel.getByTestId('agent-chat')).toBeVisible();
+  await expect(panel.getByTestId('agent-msg-me').first()).toContainText('riesco a fare 60 sfogliatelle agente?');
+  await expect(await say(panel, 'quanta farina agente ho?')).toContainText('Farina Agente: 48 kg');
+  expect(await hasHorizontalOverflow(page)).toBe(false);
+  await shot(page, 'A10-banco-pannello');
+  // Piano di domani salvato in A2: «Verifica cosa manca» risponde sopra, il campo libero sotto.
+  const planId = db(`select id from public.production_plans where organization_id = '${orgId}' and plan_date = ${TOMORROW} and status <> 'cancelled' limit 1`);
+  await page.goto(`/production/${planId}`);
+  await page.getByTestId('agent-entry').click();
+  await expect(panel.getByTestId('agent-subject')).toContainText('Piano di produzione');
+  await panel.getByRole('button', { name: 'Verifica cosa manca' }).click();
+  await expect(panel.getByTestId('agent-answer')).toContainText(/sfogliatell/iu, { timeout: 30_000 });
+  await expect(panel.getByTestId('agent-input')).toBeVisible();
+  await shot(page, 'A10-piano-pannello');
+  await page.context().close();
 });

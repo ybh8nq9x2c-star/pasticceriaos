@@ -657,7 +657,7 @@ condivisa (`settle.ts`). La 098 rende `link_id` facoltativo **solo** per `kind =
   doppio tocco, scadenza, cambio di ruolo, collegamento revocato, viewer, collega, senza Telegram, altra pasticceria,
   tetto) e `supabase/tests/app_drafts_without_link.test.sql`.
 
-## Agente nel sito: lo stesso agente di Telegram (11 dicembre 2026, migration 101, ADR 019)
+## Agente nel sito: lo stesso agente di Telegram (10 dicembre 2026, migration 101, ADR 019)
 
 «Chiedi all'agente» (`components/agent/AgentEntry.tsx`) apre in ogni pagina la **conversazione** con l'agente
 (`AgentChat.tsx`): campo libero sempre disponibile, risposte e domande di chiarimento, pulsanti di scelta, conferma,

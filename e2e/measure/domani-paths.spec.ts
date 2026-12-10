@@ -168,7 +168,7 @@ test.describe('prima', () => {
   });
 
   test('T2 app → piano salvato e ritrovato in Oggi', async ({ page }, info) => {
-    // Dall'11 dicembre 2026 la scheda «Domani» non ha più il modulo «Cosa riesco a produrre?»: la stessa domanda si
+    // Dall'10 dicembre 2026 la scheda «Domani» non ha più il modulo «Cosa riesco a produrre?»: la stessa domanda si
     // scrive in «Chiedi all'agente», che è l'agente di Telegram nel sito (modules/whatsapp/web.ts).
     const w = domaniWorld();
     await ownerPage(page);

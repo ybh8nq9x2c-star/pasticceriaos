@@ -1,6 +1,6 @@
 # ADR 019 — Un solo agente operativo: «Chiedi all'agente» nel sito è il terzo canale dello stesso motore
 
-**Data:** 2026-12-11 · **Stato:** implementato sul ramo `feat/agente-unico-web`, **non rilasciato** (nessun push,
+**Data:** 2026-12-10 · **Stato:** implementato sul ramo `feat/agente-unico-web`, **non rilasciato** (nessun push,
 merge o deploy; migration 101 non applicata in produzione) · **Area:** `modules/whatsapp`, `components/agent`,
 scheda «Domani» · **Sostituisce** la parte «Agente nelle pagine» del 7 dicembre 2026 (domande predefinite, sola
 lettura)

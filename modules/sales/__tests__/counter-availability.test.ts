@@ -209,7 +209,7 @@ describe('checkCounterSale — l\'avviso al tocco su «Registra vendita»', () =
     expect(basis(TWELVE, both(15, 5), 9)).not.toBe(before);
     expect(basis(TWELVE, both(20, 5), 10)).not.toBe(before);
     expect(basis(TWELVE.slice(0, 1), both(20, 5), 9)).not.toBe(before);
-    expect(basis(TWELVE, both(20, 5), 9, '2026-12-11')).not.toBe(before);
+    expect(basis(TWELVE, both(20, 5), 9, '2026-12-10')).not.toBe(before);
   });
 
   it('cambio di fascia o di cliente a quantità totale invariata: cambia il ritiro indicato, quindi cambia la base', () => {

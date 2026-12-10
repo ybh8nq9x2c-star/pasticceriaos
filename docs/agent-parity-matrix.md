@@ -83,7 +83,7 @@ Stesso percorso ma non esercitate dal sito: **0**. Non più raggiungibili da un 
 
 ## Collaudi che restano rossi con `CHANNEL_UNDER_TEST=web` (propri di un canale)
 
-Ultima esecuzione completa (11 dicembre 2026, codice integrato con `origin/main` `611d3b4`): 707 superati su 740,
+Ultima esecuzione completa (10 dicembre 2026, codice integrato con `origin/main` `611d3b4`): 707 superati su 740,
 32 non superati in 9 file, 1 saltato (questa matrice). Nessuno riguarda un'operazione che dal sito manca:
 
 | File | Casi | Perché non vale per il sito |

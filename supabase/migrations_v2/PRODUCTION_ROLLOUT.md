@@ -2291,7 +2291,7 @@ union all select 'info:somma giacenze', (select coalesce(sum(current_quantity),0
 
 ## 42. Migration 101 — agente nel sito (`feat/agente-unico-web` su `origin/main` `611d3b4`, NON applicata in produzione)
 
-> Verificata solo in locale il 2026-12-11: catena da zero (100 e 101 in ordine) + `web_agent_channel.test.sql` sullo
+> Verificata solo in locale il 2026-12-10: catena da zero (100 e 101 in ordine) + `web_agent_channel.test.sql` sullo
 > stack `bakeryos-canale`. **L'applicazione in produzione richiede un GO esplicito del titolare**: nessun controllo
 > di questa sezione è stato eseguito sul database di produzione. Il ramo era nato su `16c4505` con il numero 100; dopo
 > il rilascio della 100 del DDT è stato rinumerato 101 e integrato con `origin/main` `611d3b4`.
