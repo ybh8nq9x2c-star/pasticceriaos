@@ -1329,6 +1329,14 @@ function answerPayload(pending: StoredPending, reply: string, turn: Turn): Recor
         const found = findMentions(tokens, turn.catalog.suppliers);
         if (found.mentions.length === 1 && found.ambiguous.length === 0) supplierId = found.mentions[0].ref.id;
       }
+      // «la riga 3 è Latte intero»: un ingrediente ESISTENTE nominato senza dubbi (mai il più simile).
+      if (field === 'practice_link') {
+        const row = /^la riga (\d+) (?:e|è)\b/iu.exec(reply.trim());
+        const found = findMentions(tokens, turn.catalog.ingredients);
+        if ((!row || Number(row[1]) === pending.index) && found.mentions.length === 1 && found.ambiguous.length === 0) {
+          return practiceAnswer(field, pending.index, `prodotto:${found.mentions[0].ref.id}`, payload, turn.today, null);
+        }
+      }
       return practiceAnswer(field, pending.index, reply, payload, turn.today, supplierId);
     }
   }

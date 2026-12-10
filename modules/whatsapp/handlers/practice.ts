@@ -255,7 +255,7 @@ async function applyOpen(resolved: OpenResolved, ctx: ActionContext) {
   const link = outcome.receiptId ? siteLink(`/receipts/${outcome.receiptId}`) : null;
   return {
     lines: [
-      `Pratica aperta: DDT${resolved.command.number ? ` ${resolved.command.number}` : ''} del ${dmy(resolved.command.date)} · ${resolved.command.lines.length} righe${resolved.supplierName ? ` · ${resolved.supplierName}` : ''}.`,
+      `Pratica aperta: DDT${resolved.command.number ? ` ${resolved.command.number}` : ''} del ${dmy(resolved.command.date)} · ${resolved.command.lines.length} ${resolved.command.lines.length === 1 ? 'riga' : 'righe'}${resolved.supplierName ? ` · ${resolved.supplierName}` : ''}.`,
       archived.fileStored ? 'Foto archiviata con le righe e i prezzi letti (prezzi solo documentali: il catalogo non cambia).' : 'Attenzione: il documento è in archivio ma il file non risulta salvato.',
       `Nessun carico a magazzino per ora. ${link ? `Nell'app: ${link}` : 'Nell\'app la trovi in Magazzino › Ricevimenti.'}`,
     ],
@@ -305,7 +305,7 @@ export type PracticePayload = z.infer<typeof practiceSchema>;
 
 type PracticeResolved =
   | { kind: 'supplier'; receiptId: string; supplierId: string; supplierName: string }
-  | { kind: 'draft'; receiptId: string; command: receiving.DeliveryNoteCommand; said: string; leftOpen?: boolean }
+  | { kind: 'draft'; receiptId: string; command: receiving.DeliveryNoteCommand; said: string; leftOpen?: boolean; eachLink?: boolean }
   | { kind: 'post'; receiptId: string; command: receiving.DeliveryNoteCommand; supplierName: string; number: string | null; documentId: string | null; prices: PriceWrite[]; priceLines: string[]; amountsLine: string | null }
   | { kind: 'prices'; receiptId: string; documentId: string; prices: PriceWrite[]; priceLines: string[] };
 
@@ -404,7 +404,11 @@ function askFor(q: Question, p: PracticeState, links: readonly VerifiedLink[], p
         kind: 'ask', field: 'practice_links',
         question: [
           `${rows.length === 1 ? 'Una riga somiglia' : `${rows.length} righe somigliano`} a ingredienti che hai già. Non collego nulla finché non lo dici tu:`,
-          ...rows.map((x) => `• ${headOf(x.line)} → ${x.candidates.map((c) => `«${c.name}» (${c.unit})`).join(' o ')}`),
+          ...rows.map((x) => {
+            const said = sheetOf(x.line)!.unit;
+            // Stesso nome ma un'altra unità: lo si dice; collegarla non inventa una conversione (la quantità la dici tu).
+            return `• ${headOf(x.line)} → ${x.candidates.map((c) => `«${c.name}» (${c.unit}${said && convertQty(1, said, c.unit) === null ? `: sul DDT in ${said}, nessuna conversione nota` : ''})`).join(' o ')}`;
+          }),
           single ? 'Sono gli stessi ingredienti, o prodotti nuovi di questo fornitore?' : 'Scegli riga per riga, oppure creali come prodotti nuovi.',
         ].join('\n'),
         options: [...(single ? [{ label: 'Sì, sono quelli', value: 'collega:stessi' }] : []), { label: 'Prodotti nuovi', value: 'collega:nuovi' }, { label: 'Riga per riga', value: 'collega:righe' }],
@@ -415,7 +419,11 @@ function askFor(q: Question, p: PracticeState, links: readonly VerifiedLink[], p
       const candidates = proposal.kind === 'ambiguous' ? proposal.candidates.slice(0, 2) : [];
       return {
         kind: 'ask', field: 'practice_link', index: l.position!,
-        question: `${headOf(l)}: ${proposal.kind === 'ambiguous' ? proposal.reason : 'da collegare'}. È uno di questi ingredienti o un prodotto nuovo?`,
+        question: [
+          `${headOf(l)}: ${proposal.kind === 'ambiguous' ? proposal.reason : 'da collegare'}. È uno di questi ingredienti o un prodotto nuovo?`,
+          `Per collegarla a un altro ingrediente scrivimi «la riga ${l.position} è» seguito dal suo nome.`,
+          ...((rest) => (rest > 0 ? [`Poi restano ${rest} ${rest === 1 ? 'riga' : 'righe'} da decidere.`] : []))(similarLines(p, links, products).length - 1),
+        ].join('\n'),
         options: [...candidates.map((c) => ({ label: c.name.slice(0, 20), value: `prodotto:${c.id}` })), { label: 'Prodotto nuovo', value: 'nuovo' }],
       };
     }
@@ -506,10 +514,12 @@ async function draftLinks(p: PracticeState, choice: 'same' | 'new'): Promise<Pre
   const lines: DeliveryNoteLine[] = rows.map(({ line: l, candidates }) => {
     const linkKey = itemKey({ code: l.code, description: l.description });
     const unitOf = sheetOf(l)!.unit ?? l.unit;
-    const chosen = choice === 'same' && candidates.length === 1 && convertQty(1, unitOf, candidates[0].unit) !== null ? candidates[0] : null;
+    // «Sono quelli» collega anche con un'unità diversa: la riga resta aperta finché non si dice quanto è arrivato.
+    const chosen = choice === 'same' && candidates.length === 1 ? candidates[0] : null;
     if (chosen) {
-      said.push(`${headOf(l)} → ${chosen.name}`);
-      return { ...baseLine(l), link: 'existing', productId: chosen.id, newName: null, newUnit: null, linkKey, quantity: null };
+      const apart = convertQty(1, unitOf, chosen.unit) === null;
+      said.push(`${headOf(l)} → ${chosen.name}${apart ? ` (gestito in ${chosen.unit}: la quantità me la dici tu, dal DDT in ${unitOf} non si converte)` : ''}`);
+      return { ...baseLine(l), ...(apart ? { unit: chosen.unit } : {}), link: 'existing', productId: chosen.id, newName: null, newUnit: null, linkKey, quantity: null };
     }
     const name = newProductName(l.description, p.supplierName ?? 'fornitore', l.code, taken);
     taken.add(name.trim().toLowerCase());
@@ -600,7 +610,7 @@ async function draftAnswer(p: PracticeState, answer: Exclude<PracticeAnswer, { k
       'Salvo nella pratica (la vedi anche nell\'app): nessun carico a magazzino adesso.',
     ],
     resolved: {
-      kind: 'draft', receiptId: p.id, said, ...(answer.kind === 'open' ? { leftOpen: true } : {}),
+      kind: 'draft', receiptId: p.id, said, ...(answer.kind === 'open' ? { leftOpen: true } : {}), ...(answer.kind === 'link' ? { eachLink: true } : {}),
       command: { mode: 'receive', supplierId: p.supplierId, number: p.number, date: p.date, orderId: p.orderId, receiptId: p.id, incomplete: false, draft: true, documentId: p.documentId, lines: [line] },
     },
     state: { line: l.state, status: p.status, supplier: p.supplierId },
@@ -636,12 +646,24 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
       const said = convertQty(ov.received.quantity, ov.received.unit ?? stockUnit, stockUnit);
       if (said === null) reason = `si registra in ${stockUnit}: la quantità detta non si converte`;
       total = said === null || said <= EPS ? null : said;
-      if (said !== null && said <= EPS) reason = 'non arrivata (detto da te): resta nel documento';
+      if (said !== null && said <= EPS) reason = 'dichiarata non arrivata';
       stated = true;
     }
-    if (total === null && !reason) reason = s.unitSaid ? `confezione «${s.unitSaid}» da convertire` : 'quantità da indicare';
+    if (total === null && !reason) {
+      reason = s.unitSaid ? `confezione «${s.unitSaid}» da convertire`
+        : s.unit && s.quantity !== null && convertQty(1, s.unit, l.unit) === null ? `il DDT è in ${s.unit}, l'ingrediente in ${l.unit}: nessuna conversione nota`
+        : 'quantità da indicare';
+    }
     if (s.expiryUnreadable && !l.expiry) { reason = 'scadenza illeggibile: da indicare'; total = null; }
     const chosen = ov?.link?.kind === 'existing' ? ov.link.productId : null;
+    // Detto nell'unità dell'ingrediente collegato (DDT in kg, «Latte intero» in l → «riga 1: 12 l»): si registra in quella.
+    const linkedUnit = chosen ? state.products.find((x) => x.id === chosen)?.unit ?? null : l.productId ? l.productUnit : null;
+    if (ov?.received?.unit && linkedUnit && linkedUnit !== stockUnit && convertQty(1, ov.received.unit, linkedUnit) !== null) {
+      stockUnit = linkedUnit;
+      total = convertQty(ov.received.quantity, ov.received.unit, linkedUnit);
+      if (total !== null && total <= EPS) total = null;
+      else reason = null;
+    }
     const product = total === null
       ? { link: 'open' as const, productId: l.productId, newName: null, newUnit: null, linkKey: null }
       : chosen ? { link: 'existing' as const, productId: chosen, newName: null, newUnit: null, linkKey: itemKey({ code: l.code, description: l.description }) }
@@ -805,7 +827,9 @@ async function applyPractice(resolved: PracticeResolved, ctx: ActionContext) {
     }
     case 'draft': {
       await receiving.receiveDeliveryNote(resolved.command, ctx.requestKey);
-      return { lines: [`Salvato nella pratica: ${resolved.said}.`], next: resolved.leftOpen ? { ...next, payload: { ...next.payload, reask: false } } : next };
+      // Dopo una scelta «riga per riga» si resta riga per riga; dopo «Lascia aperta» quella riga non si richiede subito.
+      const payload = { ...next.payload, ...(resolved.leftOpen ? { reask: false } : {}), ...(resolved.eachLink ? { answer: { kind: 'links' as const, choice: 'each' as const } } : {}) };
+      return { lines: [`Salvato nella pratica: ${resolved.said}.`], next: { ...next, payload } };
     }
     case 'prices': {
       const done = await writePrices(resolved.documentId, resolved.prices);
