@@ -64,7 +64,8 @@ function reserve(model: string, maxTokens: number): void {
 interface ApiCall { model: string; ms: number; input: number | null; output: number | null; usd: number | null; stop: string | null; error: string | null; throttled?: true }
 /** Chiamata vera con l'SDK del progetto: misura, addebita, non ritenta. */
 function paidCreate(calls: ApiCall[]): ClaudeCreate {
-  const client = new Anthropic({ apiKey: KEY, maxRetries: 0 });
+  const workspace = process.env.CHANNEL_ANTHROPIC_WORKSPACE_ID?.trim();
+  const client = new Anthropic({ apiKey: KEY, maxRetries: 0, ...(workspace ? { defaultHeaders: { 'anthropic-workspace-id': workspace } } : {}) });
   return async (request, options) => {
     reserve(request.model, request.max_tokens);
     let started = Date.now();
@@ -93,7 +94,7 @@ function paidCreate(calls: ApiCall[]): ClaudeCreate {
       const price = CLAUDE_PRICES[request.model];
       const usd = clean || !price ? 0 : (6000 * price.input + request.max_tokens * price.output) / 1e6;
       if (usd > 0) charge(usd);
-      calls.push({ model: request.model, ms: Date.now() - started, input: null, output: null, usd: usd || null, stop: null, error: error instanceof Anthropic.APIError ? `http_${error.status ?? 'x'}` : error instanceof Error ? error.name : 'errore' });
+      calls.push({ model: request.model, ms: Date.now() - started, input: null, output: null, usd: usd || null, stop: null, error: error instanceof Anthropic.APIError ? `http_${error.status ?? 'x'}: ${String(error.message).slice(0, 240)}` : error instanceof Error ? error.name : 'errore' });
       throw error;
     }
   };
@@ -131,7 +132,7 @@ interface PhotoRow {
 interface VoiceRow { arm: string; transcription: 'mimo' | 'simulata'; heard: string | null; final: string; correct: boolean; entitiesOk: boolean | null; phrase: TextRow['phrase']; apiCalls: number; mimoCalls: number; waitMs: number; reply: string }
 interface Redelivery { arm: string; kind: 'testo' | 'testo in parallelo' | 'foto'; said: string; deliveries: number; apiCalls: number; sameReply: boolean }
 
-const results = { label: LABEL, mode: MODE, startedAt: new Date().toISOString(), rounds: ROUNDS, capUsd: CAP, text: [] as TextRow[], photo: [] as PhotoRow[], voice: [] as VoiceRow[], redelivery: [] as Redelivery[], notes: [] as string[], spend: {} as Record<string, { calls: number; usd: number }>, capReached: false, ledgerAfter: 0 };
+const results = { label: LABEL, mode: MODE, startedAt: new Date().toISOString(), rounds: ROUNDS, capUsd: CAP, text: [] as TextRow[], photo: [] as PhotoRow[], voice: [] as VoiceRow[], redelivery: [] as Redelivery[], notes: [] as string[], spend: {} as Record<string, { calls: number; usd: number; errors: Record<string, number> }>, capReached: false, ledgerAfter: 0 };
 function save(): void {
   mkdirSync(OUT, { recursive: true });
   results.capReached = capReached; results.ledgerAfter = ledger.spentUsd;
@@ -292,8 +293,10 @@ const num = (value: string): number => Number(value.replace(/\./gu, '').replace(
 
 async function runPhotos(arm: Arm, provider: string, world: World, catalog: Catalog, photos: ReturnType<typeof buildMedia>['photos'], variants: string[]): Promise<void> {
   world.chat.claude = arm.claude;
+  let failed = 0;
   for (const photo of (SMOKE ? photos.slice(0, 1) : photos).filter((p) => variants.includes(p.variant))) {
     if (capReached) break;
+    if (failed >= 3) { results.notes.push(`${arm.name}: tre foto di fila con errore tecnico: lettura delle foto interrotta.`); return; }
     const callsBefore = arm.calls.length;
     const message = world.chat.photoMessage(null, null, photo.bytes);
     const started = Date.now();
@@ -305,9 +308,10 @@ async function runPhotos(arm: Arm, provider: string, world: World, catalog: Cata
     const { data: call } = await world.db.from('whatsapp_ai_calls').select('model, outcome, input_tokens, output_tokens, latency_ms, cost').eq('event_id', row.id).maybeSingle();
     const measured = call as { model: string; outcome: string; input_tokens: number | null; output_tokens: number | null; latency_ms: number | null; cost: number | null } | null;
     // Ogni braccio deve aver letto la foto con il PROPRIO modello: una trascrizione riusata falserebbe il confronto.
-    if (provider === 'claude' && !capReached && (arm.calls.length - callsBefore !== 1 || measured?.model !== arm.model)) {
+    if (provider === 'claude' && !capReached && measured?.outcome !== 'errore_tecnico' && (arm.calls.length - callsBefore !== 1 || measured?.model !== arm.model)) {
       throw new Error(`foto ${photo.doc.id}${photo.variant} per ${arm.name}: ${arm.calls.length - callsBefore} chiamate, misura di ${measured?.model ?? 'nessuno'}`);
     }
+    failed = measured?.outcome === 'errore_tecnico' ? failed + 1 : 0;
     const text = row.transcript?.text ?? '';
     const reading = text ? readDocument(text, (row.transcript?.issues ?? []) as never, catalog) : null;
     const wrong: string[] = []; const open: string[] = []; const missing: string[] = [];
@@ -404,7 +408,9 @@ describe('banco di misura del canale', () => {
           await runPhotos(arm, 'claude', world, ctx.catalog, media.photos, ['a', 'b']);
         }
       }
-      results.spend[arm.name] = { calls: arm.calls.length, usd: arm.calls.reduce((sum, c) => sum + (c.usd ?? 0), 0) };
+      const errors: Record<string, number> = {};
+      for (const c of arm.calls) if (c.error) errors[c.error] = (errors[c.error] ?? 0) + 1;
+      results.spend[arm.name] = { calls: arm.calls.length, usd: arm.calls.reduce((sum, c) => sum + (c.usd ?? 0), 0), errors };
       save();
     }
     save();

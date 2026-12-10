@@ -10,6 +10,7 @@
 # isolato: valgono le stesse variabili E2E_* di scripts/e2e/local.sh. `.env.local` non viene mai letto.
 # Per le chiamate vere serve il file .env.channel-ai (ignorato da git) nella radice del repo:
 #   CHANNEL_ANTHROPIC_API_KEY=...   chiave server dell'organizzazione che paga
+#   CHANNEL_ANTHROPIC_WORKSPACE_ID=...  solo se la chiave non è legata a un'area di lavoro
 # Facoltativo, per misurare anche la lettura attuale (MiMo) di foto e vocale: nello stesso file
 #   OPENCODE_BASE_URL=...  OPENCODE_API_KEY=...   (oppure CHANNEL_BENCH_MIMO_ENV=/percorso/di/un/altro/file)
 # Di quei file si leggono solo queste chiavi, mai stampate. Il tetto è obbligatorio.
@@ -35,13 +36,14 @@ while IFS= read -r line; do
   vars+=("${line//\"/}")
 done <"$ENV_FILE"
 printf '%s\n' "${vars[@]}" | grep -q '^NEXT_PUBLIC_SUPABASE_URL=http://\(127\.0\.0\.1\|localhost\)' || die "lo stack in $ENV_FILE non è locale"
-for name in CHANNEL_BENCH_ROUNDS CHANNEL_BENCH_PARTS CHANNEL_BENCH_LABEL CHANNEL_BENCH_HOME CHANNEL_BENCH_OUT CHANNEL_BENCH_SKIP_BASELINE; do
+for name in CHANNEL_BENCH_ROUNDS CHANNEL_BENCH_PARTS CHANNEL_BENCH_LABEL CHANNEL_BENCH_HOME CHANNEL_BENCH_OUT CHANNEL_BENCH_SKIP_BASELINE CHANNEL_BENCH_SMOKE; do
   [[ -n "${!name:-}" ]] && vars+=("$name=${!name}")
 done
 if [[ "$MODE" == paid ]]; then
   [[ -n "${CHANNEL_BENCH_CAP_USD:-}" ]] || die "manca il tetto: CHANNEL_BENCH_CAP_USD=<dollari>"
   KEY="$(secret CHANNEL_ANTHROPIC_API_KEY "$SECRETS")"
   [[ -n "$KEY" ]] || die "manca CHANNEL_ANTHROPIC_API_KEY in $SECRETS"
+  WORKSPACE="$(secret CHANNEL_ANTHROPIC_WORKSPACE_ID "$SECRETS")"; [[ -n "$WORKSPACE" ]] && vars+=("CHANNEL_ANTHROPIC_WORKSPACE_ID=$WORKSPACE")
   vars+=("CHANNEL_ANTHROPIC_API_KEY=$KEY" "CHANNEL_BENCH_CAP_USD=$CHANNEL_BENCH_CAP_USD" "CHANNEL_BENCH_MODELS=${2:-claude-sonnet-5-5}")
   for name in OPENCODE_BASE_URL OPENCODE_API_KEY OPENCODE_AUDIO_FORMAT; do
     value="$(secret "$name" "${CHANNEL_BENCH_MIMO_ENV:-$SECRETS}")"; [[ -n "$value" ]] && vars+=("$name=$value")

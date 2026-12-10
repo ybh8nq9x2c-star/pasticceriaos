@@ -41,6 +41,8 @@ export type ClaudeCreate = (
 
 export interface ClaudeDeps {
   apiKey: string | undefined;
+  /** Area di lavoro Anthropic: serve solo se la chiave non è già legata a un'area (intestazione anthropic-workspace-id). */
+  workspaceId?: string;
   /** Frasi libere non riconosciute dall'interprete: spente se non è 'claude'. */
   phraseProvider: 'off' | 'claude';
   phraseModel: string;
@@ -61,6 +63,7 @@ const positive = (value: string | undefined, fallback: number): number => {
 export function claudeDepsFromEnv(env: NodeJS.ProcessEnv = process.env): ClaudeDeps {
   return {
     apiKey: env.CHANNEL_ANTHROPIC_API_KEY?.trim() || undefined,
+    workspaceId: env.CHANNEL_ANTHROPIC_WORKSPACE_ID?.trim() || undefined,
     phraseProvider: env.CHANNEL_PHRASE_PROVIDER?.trim() === 'claude' ? 'claude' : 'off',
     phraseModel: env.CHANNEL_PHRASE_MODEL?.trim() || DEFAULT_CHANNEL_MODEL,
     phraseTimeoutMs: positive(env.CHANNEL_PHRASE_TIMEOUT_MS, 12_000),
@@ -97,7 +100,7 @@ export async function callClaude(
   };
   if (!callable(deps)) return { ok: false, reason: 'non_configurato', usage: usage() };
   const create: ClaudeCreate = deps.create ?? ((body, options) =>
-    new Anthropic({ apiKey: deps.apiKey, maxRetries: 0 }).messages.create(body, { timeout: options.timeout, maxRetries: 0 }));
+    new Anthropic({ apiKey: deps.apiKey, maxRetries: 0, ...(deps.workspaceId ? { defaultHeaders: { 'anthropic-workspace-id': deps.workspaceId } } : {}) }).messages.create(body, { timeout: options.timeout, maxRetries: 0 }));
   let message: Anthropic.Message;
   try {
     message = await create({
