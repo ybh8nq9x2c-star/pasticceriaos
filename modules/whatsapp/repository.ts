@@ -232,6 +232,27 @@ export async function getEventByWamid(wamid: string): Promise<EventRow | null> {
   return (data as EventRow | null) ?? null;
 }
 
+/** Un evento concluso senza risultato che la persona può far ripartire: fallito, o file non letto per un problema tecnico. */
+export const isRetryable = (event: Pick<EventRow, 'status' | 'transcript_status' | 'media_id' | 'transcript'>): boolean =>
+  event.status === 'failed'
+  || (event.status === 'done' && event.transcript_status === 'errore_tecnico' && !!event.media_id && typeof event.transcript?.text !== 'string');
+
+/**
+ * Riapre un evento concluso senza risultato (`isRetryable`): torna `received`, senza presa in carico e senza la
+ * risposta di prima. Riesce per uno solo (stato e fine elaborazione letti restano la condizione).
+ */
+export async function reopenConcluded(id: string): Promise<boolean> {
+  const current = await getEvent(id);
+  if (!current || !isRetryable(current)) return false;
+  let query = db().from('whatsapp_events')
+    .update({ status: 'received', processed_at: null, reply: null, reply_sent: false, transcript_status: null })
+    .eq('id', id).eq('status', current.status);
+  query = current.processed_at ? query.eq('processed_at', current.processed_at) : query.is('processed_at', null);
+  const { data, error } = await query.select('id').maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return !!data;
+}
+
 export async function getEvent(id: string): Promise<EventRow | null> {
   const { data, error } = await db().from('whatsapp_events').select('*').eq('id', id).maybeSingle();
   if (error) throw mapSupabaseError(error);
@@ -402,6 +423,22 @@ export async function countRecentEvents(linkId: string, sinceIso: string): Promi
   const { count, error } = await db().from('whatsapp_events').select('id', { count: 'exact', head: true }).eq('link_id', linkId).gte('created_at', sinceIso);
   if (error) throw mapSupabaseError(error);
   return count ?? 0;
+}
+
+/** File mandati da questo collegamento nel periodo (tetto dei caricamenti dal sito). */
+export async function countRecentMedia(linkId: string, sinceIso: string): Promise<number> {
+  const { count, error } = await db().from('whatsapp_events').select('id', { count: 'exact', head: true })
+    .eq('link_id', linkId).not('media_id', 'is', null).gte('created_at', sinceIso);
+  if (error) throw mapSupabaseError(error);
+  return count ?? 0;
+}
+
+/** Proposte per id (esito definitivo mostrato nel pannello del sito). Chi chiama filtra persona e pasticceria. */
+export async function listProposalsByIds(ids: readonly string[]): Promise<ProposalRow[]> {
+  if (ids.length === 0) return [];
+  const { data, error } = await db().from('whatsapp_proposals').select('*').in('id', [...ids]);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []) as ProposalRow[];
 }
 
 // ── Chiamate AI: contatori, mai contenuti ────────────────────────────────────

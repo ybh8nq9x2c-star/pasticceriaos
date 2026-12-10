@@ -30,13 +30,15 @@ import { requireSession } from '@/modules/identity/service';
 import { getAccountType } from '@/modules/identity/workspace';
 import { opusSeconds } from './audio';
 import { claudeDepsFromEnv } from './claude';
-import { acquireInbound, expireAcquired, processAcquired, type EngineDeps } from './engine';
+import { acquireInbound, expireAcquired, processAcquired, retryConcluded, type EngineDeps } from './engine';
 import { formatDate, romeDay } from './language';
 import type { Inbound, Transport } from './meta';
 import { mimoDepsFromEnv } from './mimo';
 import * as repo from './repository';
 import { isChannelSessionConfigured } from './session';
-import { checkContextDay, threadMessages } from './web-thread';
+import { isInterrupted } from './settle';
+import { confirmFromSite } from './site';
+import { checkContextDay, confirmedProposal, threadMessages, type ThreadProposal } from './web-thread';
 import { isWebm, webmOpusToOgg } from './webm-opus';
 import type { WebAgentContext, WebResult, WebSend, WebThread } from './web-types';
 
@@ -49,6 +51,12 @@ export const WEB_LEASE_MS = 150_000;
 const RESUME_GRACE_MS = 45_000;
 const GIVE_UP_MS = 30 * 60_000;
 const SWEEP_WINDOW_MS = 2 * 60 * 60_000;
+/** Lo stesso tetto del motore (20 messaggi al minuto), verificato PRIMA di acquisire: il messaggio resta a chi scrive. */
+const RATE_PER_MINUTE = 20;
+/** File per persona nelle 24 ore: con 10 MB a file, al più 600 MB al giorno per persona nel deposito dell'agente. */
+export const WEB_MEDIA_PER_DAY = 60;
+const TOO_MANY = 'Troppi messaggi in un minuto: aspetta un momento e riprova. Il messaggio resta qui.';
+const TOO_MANY_FILES = 'Hai già mandato molti file oggi da qui: per altri documenti usa Magazzino › Documenti, oppure riprova domani.';
 
 const contextSchema = z.object({ page: z.literal('domani'), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u) }).strict().nullish();
 const sendSchema = z.discriminatedUnion('kind', [
@@ -72,7 +80,7 @@ export function createWebTransport(organizationId: string): Transport {
   };
 }
 
-export interface WebDeps { now?: () => Date; mimo?: EngineDeps['mimo']; claude?: EngineDeps['claude']; interruptedAfterMs?: number; ratePerMinute?: number }
+export interface WebDeps { now?: () => Date; mimo?: EngineDeps['mimo']; claude?: EngineDeps['claude']; interruptedAfterMs?: number; ratePerMinute?: number; mediaPerDay?: number }
 
 export function webEngineDeps(organizationId: string, deps: WebDeps = {}): EngineDeps {
   return {
@@ -112,8 +120,15 @@ async function readThread(link: repo.LinkRow, who: Member): Promise<WebThread> {
     repo.listThreadEvents(link.id, THREAD_EVENTS),
     repo.listMemberProposals(who.userId, who.organizationId),
   ]);
+  // Esito definitivo delle proposte confermate da qui: dopo un doppio tocco o una conferma arrivata insieme da
+  // un'altra superficie la risposta dice solo «la sto eseguendo»; l'esito si legge dalla stessa proposta.
+  const confirmed = [...new Set(events.flatMap((e) => confirmedProposal(e) ?? []))];
+  const now = new Date();
+  const proposals = new Map<string, ThreadProposal>((await repo.listProposalsByIds(confirmed))
+    .filter((p) => p.user_id === who.userId && p.organization_id === who.organizationId)
+    .map((p) => [p.id, { id: p.id, status: p.status, receipt: p.receipt, error: p.error, interrupted: isInterrupted(p, now) }]));
   return {
-    ...threadMessages(events), elsewhere: mine.filter((p) => p.link_id !== link.id).length, role: who.role,
+    ...threadMessages(events, proposals), elsewhere: mine.filter((p) => p.link_id !== link.id).length, role: who.role,
     // Chiave opaca della persona per ciò che il browser tiene in attesa: su un tablet condiviso i messaggi non
     // inviati di un collega non compaiono a chi accede dopo.
     viewer: createHash('sha256').update(`agent-outbox:${who.userId}`).digest('hex').slice(0, 24),
@@ -145,11 +160,66 @@ export async function sendWebMessage(raw: WebSend, deps: WebDeps = {}): Promise<
   const day = checkContextDay(input.context as WebAgentContext | null | undefined, romeDay(engine.now()));
   if (!day.ok) return dayChanged(day.day, romeDay(engine.now()));
   const link = await repo.ensureWebLink(who.userId, who.organizationId);
+  // Troppi messaggi: si rifiuta PRIMA di acquisire, così il testo resta nel pannello e riparte con la stessa chiave.
+  // Un invio già acquisito (ritentativo) non conta di nuovo.
+  const known = await repo.getEventByWamid(wamidOf(who.userId, input.clientId));
+  if (!known && await overRate(link.id, engine, deps)) return { ok: false, reason: 'error', message: TOO_MANY };
   const message = input.kind === 'text'
     ? inbound(who.userId, input.clientId, { kind: 'text', text: input.text, buttonId: null, media: null }, day.day)
     : inbound(who.userId, input.clientId, { kind: 'button', text: null, buttonId: input.buttonId, media: null }, day.day);
   const acquired = await acquireInbound(message, engine);
   if (acquired.eventId) await processAcquired(message, acquired.eventId, engine, WEB_LEASE_MS);
+  // Stesso invio rimandato dopo un'elaborazione fallita: riparte lo stesso evento, non ne nasce un altro.
+  else if (known && known.link_id === link.id && known.status === 'failed') await retryConcluded(message, known.id, engine, WEB_LEASE_MS);
+  return { ok: true, thread: await readThread(link, who) };
+}
+
+async function overRate(linkId: string, engine: EngineDeps, deps: WebDeps): Promise<boolean> {
+  const since = new Date(engine.now().getTime() - 60_000).toISOString();
+  return await repo.countRecentEvents(linkId, since) >= (deps.ratePerMinute ?? RATE_PER_MINUTE);
+}
+
+/**
+ * «Riprova» su un messaggio già acquisito e concluso senza risultato (errore tecnico nell'elaborazione o nella
+ * lettura del file): riparte LO STESSO evento, con il testo o il file di allora. Nulla si riscrive e nulla si
+ * ricarica; se una proposta nata da quel messaggio è già stata confermata non si rilegge niente.
+ */
+export async function retryWebMessage(rawClientId: string, deps: WebDeps = {}): Promise<WebResult> {
+  const clientId = z.string().uuid().parse(rawClientId);
+  const who = await member();
+  const engine = webEngineDeps(who.organizationId, deps);
+  const link = await repo.ensureWebLink(who.userId, who.organizationId);
+  const event = await repo.getEventByWamid(wamidOf(who.userId, clientId));
+  // Solo un messaggio di questa conversazione: quello di un'altra pasticceria o di un collegamento chiuso «non esiste».
+  const job = event && event.link_id === link.id && repo.isRetryable(event) ? webInboundFromEvent(event) : null;
+  if (event && job) {
+    if (job.message.kind === 'text' || job.message.kind === 'button') await retryConcluded(job.message, event.id, engine, WEB_LEASE_MS);
+    else {
+      const run = async () => {
+        try { await retryConcluded(job.message, event.id, engine, WEB_LEASE_MS); } catch (error) {
+          console.error('[web-agent] ripresa non conclusa: resta al recupero', { error: error instanceof Error ? error.name : 'unknown' });
+        }
+      };
+      // La riapertura avviene subito (il pannello vede «sto leggendo»); la lettura dopo la risposta.
+      try { after(run); } catch { trackWebBackground(run()); }
+    }
+  }
+  return { ok: true, thread: await readThread(link, who) };
+}
+
+/**
+ * Esito di una conferma rimasta senza risposta, chiesto dal pannello: la stessa verifica di «Da confermare»
+ * (`confirmFromSite` → `recoverProposal`). Vale solo per una proposta ancora «in applicazione»: non conferma
+ * mai una proposta aperta e non ripete una scrittura.
+ */
+export async function verifyWebOutcome(rawProposalId: string): Promise<WebResult> {
+  const proposalId = z.string().uuid().parse(rawProposalId);
+  const who = await member();
+  const link = await repo.ensureWebLink(who.userId, who.organizationId);
+  const proposal = await repo.getProposal(proposalId);
+  if (proposal && proposal.user_id === who.userId && proposal.organization_id === who.organizationId && proposal.status === 'applying') {
+    await confirmFromSite(proposal.id, proposal.revision);
+  }
   return { ok: true, thread: await readThread(link, who) };
 }
 
@@ -219,6 +289,10 @@ export async function uploadWebMedia(form: FormData, deps: WebDeps = {}): Promis
     if (again && already.status === 'received') runAfterResponse(again.message, already.id, engine);
     return { ok: true, thread: await readThread(link, who) };
   }
+  // Limiti PRIMA di salvare il file: né un evento né un oggetto nel deposito per un invio rifiutato.
+  if (await overRate(link.id, engine, deps)) return { ok: false, reason: 'error', message: TOO_MANY };
+  const dayAgo = new Date(engine.now().getTime() - 86_400_000).toISOString();
+  if (await repo.countRecentMedia(link.id, dayAgo) >= (deps.mediaPerDay ?? WEB_MEDIA_PER_DAY)) return { ok: false, reason: 'error', message: TOO_MANY_FILES };
   const prepared = await prepareWebMedia(file);
   const path = `${who.organizationId}/${who.userId}/${clientId}.${prepared.extension}`;
   const { error } = await createAdminClient().storage.from(BUCKET)

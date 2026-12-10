@@ -75,6 +75,10 @@ export function optionsMessage(proposalId: string, revision: number, verb: 'choi
   };
 }
 
+/** Conferma già partita su un'altra superficie o da un altro tocco: l'esito non è in questa risposta. */
+export const BUSY_APPLYING = 'Sto già eseguendo questa operazione: tra un momento ti mando l\'esito.';
+export const STALE_APPLYING = 'Questa operazione risulta avviata ma senza esito: controlla nel sito prima di riprovare.';
+
 export const text = (...lines: string[]): OutMessage => ({ type: 'text', body: lines.filter(Boolean).join('\n') });
 
 export const IGNORED_REASON: Record<string, string> = {

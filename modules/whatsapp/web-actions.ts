@@ -5,7 +5,7 @@
 import { revalidatePath } from 'next/cache';
 import { ZodError } from 'zod';
 import { getErrorMessage } from '@/lib/errors';
-import { openWebThread, sendWebMessage, uploadWebMedia } from './web';
+import { openWebThread, retryWebMessage, sendWebMessage, uploadWebMedia, verifyWebOutcome } from './web';
 import type { WebResult, WebSend } from './web-types';
 
 const failure = (error: unknown): WebResult => ({
@@ -35,6 +35,26 @@ export async function sendAgentMessageAction(raw: WebSend): Promise<WebResult> {
 export async function uploadAgentMediaAction(form: FormData): Promise<WebResult> {
   try {
     return await uploadWebMedia(form);
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** «Riprova» su un messaggio già acquisito: riparte lo stesso evento, senza riscrivere né ricaricare. */
+export async function retryAgentMessageAction(clientId: string): Promise<WebResult> {
+  try {
+    return await retryWebMessage(clientId);
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Verifica dell'esito di una conferma rimasta senza risposta: mai una seconda scrittura. */
+export async function verifyAgentOutcomeAction(proposalId: string): Promise<WebResult> {
+  try {
+    const result = await verifyWebOutcome(proposalId);
+    revalidatePath('/', 'layout');
+    return result;
   } catch (error) {
     return failure(error);
   }

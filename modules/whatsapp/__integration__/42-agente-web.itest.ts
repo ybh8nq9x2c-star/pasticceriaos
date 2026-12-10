@@ -15,12 +15,13 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import * as pdfText from '@/modules/goods-receipts/pdf-text';
+import * as inventory from '@/modules/inventory/service';
 import * as production from '@/modules/production/service';
 import { opusSeconds } from '../audio';
 import { claudeDepsFromEnv, type ClaudeDeps } from '../claude';
 import * as repo from '../repository';
 import { confirmFromSite, listMyProposals } from '../site';
-import { drainWebBackground, openWebThread, sendWebMessage, sweepWeb, uploadWebMedia, type WebDeps } from '../web';
+import { drainWebBackground, openWebThread, retryWebMessage, sendWebMessage, sweepWeb, uploadWebMedia, verifyWebOutcome, type WebDeps } from '../web';
 import { forSite } from '../web-thread';
 import type { WebAgentContext, WebMessage, WebResult, WebThread } from '../web-types';
 import { TelegramTestChat, tgText, tgVerb } from './telegram-chat';
@@ -38,7 +39,9 @@ class Panel {
   thread: WebThread = { messages: [], pending: false, elsewhere: 0, role: '', viewer: '' };
   constructor(private readonly who: Site, private readonly engine: Chat) {}
   claude: ClaudeDeps | undefined = undefined;
-  private deps(): WebDeps { return { mimo: this.engine.deps().mimo, ratePerMinute: 100_000, ...(this.claude ? { claude: this.claude } : {}) }; }
+  /** Limiti di prova (messaggi al minuto, file al giorno): di norma larghi, per non intralciare gli altri casi. */
+  limits: Pick<WebDeps, 'ratePerMinute' | 'mediaPerDay'> = {};
+  private deps(): WebDeps { return { mimo: this.engine.deps().mimo, ratePerMinute: 100_000, mediaPerDay: 100_000, ...this.limits, ...(this.claude ? { claude: this.claude } : {}) }; }
   private take(result: WebResult, from: number): WebMessage[] {
     if (!result.ok) throw new Error(`invio rifiutato: ${result.reason} ${result.message}`);
     this.thread = result.thread;
@@ -72,6 +75,14 @@ class Panel {
     form.set('clientId', clientId);
     if (caption) form.set('caption', caption);
     return this.who.site(() => uploadWebMedia(form, this.deps()));
+  }
+  /** «Riprova» su un messaggio già acquisito: lo stesso evento, senza un nuovo invio. */
+  async retry(clientId: string, script: MimoScript | null = null): Promise<WebThread> {
+    if (script) this.engine.mimoQueue.push(script);
+    const result = await this.who.site(() => retryWebMessage(clientId, this.deps()));
+    if (!result.ok) throw new Error(`ripresa rifiutata: ${result.reason} ${result.message}`);
+    await drainWebBackground();
+    return this.open();
   }
   async open(): Promise<WebThread> {
     this.thread = await this.who.site(() => openWebThread());
@@ -614,6 +625,281 @@ describe('azioni che la matrice dava come non esercitate dal sito', () => {
     expect(text(answer)).toContain('Il tuo profilo è in sola lettura: posso simulare');
     expect(answer.flatMap((m) => m.buttons ?? []).map((b) => b.title)).not.toContain('Salva piano');
     expect(await count(w, 'whatsapp_proposals', (q) => q.eq('user_id', viewer.userId).eq('kind', 'write'))).toBe(0);
+  });
+});
+
+describe('errori senza riscrivere: stesso evento, stessa proposta, stesse chiavi', () => {
+  const events = (clientId: string) => count(w, 'whatsapp_events', (q) => q.eq('wamid', `web:${w.ownerId}:${clientId}`));
+  const eventRow = async (clientId: string) => {
+    const { data } = await w.db.from('whatsapp_events').select('id, status, transcript_status, media_id, reply').eq('wamid', `web:${w.ownerId}:${clientId}`).single();
+    return data as { id: string; status: string; transcript_status: string | null; media_id: string | null; reply: { body: string }[] | null };
+  };
+  const stored = async () => (await w.db.storage.from('agent-media').list(`${w.orgId}/${w.ownerId}`, { limit: 1000 })).data?.length ?? 0;
+  const proposalRow = async (id: string) => (await w.db.from('whatsapp_proposals').select('status, receipt, error').eq('id', id).single()).data as { status: string; receipt: { lines: string[] } | null; error: string | null };
+
+  it('errore PRIMA dell\'acquisizione (troppi messaggi): nulla è salvato, e lo stesso invio riparte con la stessa chiave', async () => {
+    const clientId = randomUUID();
+    owner.limits = { ratePerMinute: 0 };
+    const refused = await owner.raw('quanto burro mi resta?', null, clientId);
+    owner.limits = {};
+    expect(refused).toMatchObject({ ok: false, reason: 'error' });
+    if (!refused.ok && refused.reason === 'error') expect(refused.message).toMatch(/Troppi messaggi.*resta qui/u);
+    expect(await events(clientId)).toBe(0);
+    // «Riprova» del pannello = lo stesso invio, con la stessa chiave: ora entra, una volta.
+    const again = await owner.raw('quanto burro mi resta?', null, clientId);
+    expect(again.ok).toBe(true);
+    expect(await events(clientId)).toBe(1);
+    expect((await eventRow(clientId)).reply?.map((r) => r.body).join(' ')).toMatch(/Burro/u);
+  });
+
+  it('errore tecnico nell\'elaborazione: «Riprova» fa ripartire LO STESSO evento, e la scrittura resta una', async () => {
+    const before = await stockOf(w, w.ingredients.mandorle);
+    const clientId = randomUUID();
+    const broken = vi.spyOn(repo, 'expireProposals').mockRejectedValueOnce(new Error('database non raggiungibile'));
+    const first = await owner.raw('buttati 1 kg di mandorle', null, clientId);
+    broken.mockRestore();
+    expect(first.ok).toBe(true);
+    const failed = await eventRow(clientId);
+    expect(failed.status).toBe('failed');
+    const notice = (await owner.open()).messages.find((m) => m.key === `${failed.id}:f`);
+    // Il pannello non chiede di riscrivere: offre la ripresa, con la chiave dello stesso invio.
+    expect(notice).toMatchObject({ state: 'failed', retry: clientId });
+    const thread = await owner.retry(clientId);
+    const resumed = await eventRow(clientId);
+    expect(resumed).toMatchObject({ id: failed.id, status: 'done' });
+    expect(await events(clientId)).toBe(1);
+    expect(thread.messages.filter((m) => m.clientId === clientId)).toHaveLength(1);
+    expect(thread.messages.some((m) => m.key === `${failed.id}:f`)).toBe(false);
+    const reply = thread.messages.filter((m) => m.key.startsWith(`${failed.id}:a`));
+    expect(text(reply)).toMatch(/Mandorle/u);
+    // Una seconda ripresa di un evento ormai concluso non fa nulla.
+    await owner.retry(clientId);
+    expect(await count(w, 'whatsapp_proposals', (q) => q.eq('user_id', w.ownerId).eq('status', 'open').eq('action_id', 'inventory.waste'))).toBe(1);
+    await owner.tap(button(reply, 'confirm'));
+    expect(await stockOf(w, w.ingredients.mandorle)).toBe((before ?? 0) - 1);
+  });
+
+  it('lo stesso invio rimandato dal dispositivo dopo un\'elaborazione fallita riprende lo stesso evento', async () => {
+    const clientId = randomUUID();
+    const broken = vi.spyOn(repo, 'expireProposals').mockRejectedValueOnce(new Error('database non raggiungibile'));
+    await owner.raw('quanto zucchero mi resta?', null, clientId);
+    broken.mockRestore();
+    const failed = await eventRow(clientId);
+    expect(failed.status).toBe('failed');
+    await owner.raw('quanto zucchero mi resta?', null, clientId);
+    expect(await eventRow(clientId)).toMatchObject({ id: failed.id, status: 'done' });
+    expect(await events(clientId)).toBe(1);
+  });
+
+  it('errore transitorio nella lettura di una foto: il file resta, «Riprova» lo rilegge senza ricaricarlo', async () => {
+    const clientId = randomUUID();
+    const objects = await stored();
+    const result = await owner.upload(png(7002 + Math.floor(Math.random() * 1e6)), 'bolla.png', 'image/png', { fail: 'http' }, null, clientId);
+    expect(result.ok).toBe(true);
+    await drainWebBackground();
+    const failed = await eventRow(clientId);
+    expect(failed).toMatchObject({ status: 'done', transcript_status: 'errore_tecnico' });
+    expect(await stored()).toBe(objects + 1);
+    const told = (await owner.open()).messages.filter((m) => m.key.startsWith(`${failed.id}:a`));
+    // Non «rimandamela»: il file è già acquisito, la ripresa parte da lì.
+    expect(text(told)).toMatch(/tocca «Riprova» tra poco, il file è già qui/u);
+    expect(text(told)).not.toMatch(/rimandamel/u);
+    expect(told.at(-1)).toMatchObject({ retry: clientId });
+    const thread = await owner.retry(clientId, { text: 'Promemoria: chiamare il tecnico del forno giovedì.' });
+    const read = await eventRow(clientId);
+    expect(read).toMatchObject({ id: failed.id, status: 'done', media_id: failed.media_id });
+    expect(read.transcript_status).not.toBe('errore_tecnico');
+    expect(await stored()).toBe(objects + 1);
+    expect(await events(clientId)).toBe(1);
+    expect(thread.messages.filter((m) => m.key.startsWith(`${failed.id}:a`)).some((m) => m.retry)).toBe(false);
+  });
+
+  it('errore permanente del contenuto: nessuna ripresa offerta, perché rileggere lo stesso file non cambia nulla', async () => {
+    const clientId = randomUUID();
+    await owner.upload(png(7003 + Math.floor(Math.random() * 1e6)), 'vuota.png', 'image/png', { text: '' }, null, clientId);
+    await drainWebBackground();
+    const event = await eventRow(clientId);
+    expect(event.status).toBe('done');
+    expect(event.transcript_status).not.toBe('errore_tecnico');
+    const told = (await owner.open()).messages.filter((m) => m.key.startsWith(`${event.id}:a`));
+    expect(told.some((m) => m.retry)).toBe(false);
+    // E la ripresa chiesta comunque (richiesta costruita a mano) non riapre l'evento.
+    await owner.retry(clientId);
+    expect(await eventRow(clientId)).toMatchObject({ id: event.id, status: 'done', reply: event.reply });
+  });
+
+  it('limiti dei file PRIMA di salvarli: né evento né oggetto nel deposito per un caricamento rifiutato', async () => {
+    const objects = await stored();
+    const overRate = randomUUID();
+    owner.limits = { ratePerMinute: 0 };
+    const a = await owner.upload(png(7004 + Math.floor(Math.random() * 1e6)), 'a.png', 'image/png', null, null, overRate);
+    owner.limits = { mediaPerDay: 0 };
+    const overDay = randomUUID();
+    const b = await owner.upload(png(7005 + Math.floor(Math.random() * 1e6)), 'b.png', 'image/png', null, null, overDay);
+    owner.limits = {};
+    expect(a).toMatchObject({ ok: false, reason: 'error' });
+    expect(b).toMatchObject({ ok: false, reason: 'error' });
+    if (!b.ok && b.reason === 'error') expect(b.message).toMatch(/molti file oggi/u);
+    expect(await events(overRate)).toBe(0);
+    expect(await events(overDay)).toBe(0);
+    expect(await stored()).toBe(objects);
+  });
+
+  it('la ripresa non attraversa le persone: il messaggio di un collega «non esiste»', async () => {
+    const clientId = randomUUID();
+    const broken = vi.spyOn(repo, 'expireProposals').mockRejectedValueOnce(new Error('database non raggiungibile'));
+    await owner.raw('quanto latte mi resta?', null, clientId);
+    broken.mockRestore();
+    const failed = await eventRow(clientId);
+    expect(failed.status).toBe('failed');
+    // Un collega della stessa pasticceria, con accesso valido (quello di prima è stato tolto nei casi sopra).
+    const colleague = await addMember(w, 'baker', { link: false });
+    await new Panel(colleague, w.chat).retry(clientId);
+    expect((await eventRow(clientId)).status).toBe('failed');
+    await owner.retry(clientId);
+    expect((await eventRow(clientId)).status).toBe('done');
+  });
+
+  it('doppio tocco mentre la conferma è in corso: il pannello mostra l\'esito definitivo della STESSA proposta', async () => {
+    const before = await stockOf(w, w.ingredients.zucchero);
+    const reply = await owner.say('buttati 1 kg di zucchero');
+    const id = button(reply, 'confirm');
+    const [, proposalId, revision] = id.split(':');
+    // La prima conferma è partita (da un altro tocco o da «Da confermare») e non ha ancora finito.
+    expect(await repo.transitionProposal(proposalId, { status: 'open', revision: Number(revision) }, { status: 'applying' })).toBeTruthy();
+    const second = await owner.tap(id);
+    expect(text(second)).toMatch(/Sto già eseguendo questa operazione/u);
+    // In corso: l'esito non c'è ancora, il pannello lo dice e continua a rileggere.
+    expect(second[0].outcome).toMatchObject({ proposalId, status: 'applying' });
+    expect(owner.thread.pending).toBe(true);
+    // La prima conferma arriva in fondo (qui: dalla coda del sito, sulla stessa riga).
+    expect(await repo.transitionProposal(proposalId, { status: 'applying', revision: Number(revision) }, { status: 'open' })).toBeTruthy();
+    expect((await w.site(() => confirmFromSite(proposalId, Number(revision)))).outcome).toBe('applied');
+    const thread = await owner.open();
+    const same = thread.messages.find((m) => m.key === second[0].key);
+    const row = await proposalRow(proposalId);
+    expect(same?.outcome).toMatchObject({ proposalId, status: 'applied' });
+    // La ricevuta mostrata è quella salvata sulla proposta, non un testo rifatto.
+    expect(same?.outcome?.lines.slice(1)).toEqual(row.receipt?.lines);
+    expect(thread.pending).toBe(false);
+    expect(await stockOf(w, w.ingredients.zucchero)).toBe((before ?? 0) - 1);
+  });
+
+  it('operazione applicata ma risposta persa: il pannello verifica l\'esito, non invita a ripetere, e il movimento resta uno', async () => {
+    const target = Math.round((await stockOf(w, w.ingredients.mandorle)) ?? 0) + 3;
+    const moves = () => count(w, 'inventory_movements', (q) => q.eq('ingredient_product_id', w.ingredients.mandorle).eq('movement_type', 'manual_adjustment'));
+    const reply = await owner.say(`ho contato ${target} kg di mandorle`);
+    const id = button(reply, 'confirm');
+    const proposalId = id.split(':')[1];
+    const before = await moves();
+    const real = inventory.adjustStockToCount;
+    const spy = vi.spyOn(inventory, 'adjustStockToCount').mockImplementationOnce(async (input) => {
+      await real(input);
+      throw new Error('connessione chiusa prima della risposta');
+    });
+    const tapped = await owner.tap(id);
+    expect(text(tapped)).toMatch(/Non ho ancora la conferma dell'esito/u);
+    expect(text(tapped)).not.toMatch(/riprova|riscriv/iu);
+    expect(await moves()).toBe(before + 1);
+    expect((await proposalRow(proposalId)).status).toBe('applying');
+    // Esito ancora incerto: il pannello chiede la VERIFICA della stessa proposta, non un nuovo messaggio.
+    expect(tapped[0].outcome).toMatchObject({ proposalId, status: 'applying', verify: true });
+    const verified = await w.site(() => verifyWebOutcome(proposalId));
+    expect(verified.ok).toBe(true);
+    if (!verified.ok) return;
+    const same = verified.thread.messages.find((m) => m.key === tapped[0].key);
+    expect(same?.outcome).toMatchObject({ proposalId, status: 'applied' });
+    expect(same?.outcome?.lines.join(' ')).toMatch(/Mandorle: conteggio salvato/u);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(await moves()).toBe(before + 1);
+    expect(await stockOf(w, w.ingredients.mandorle)).toBe(target);
+    spy.mockRestore();
+  });
+
+  it('la verifica dell\'esito non conferma una proposta aperta, e non vale per quella di un altro', async () => {
+    const before = await stockOf(w, w.ingredients.latte);
+    const reply = await owner.say('buttati 1 l di latte');
+    const proposalId = button(reply, 'confirm').split(':')[1];
+    await w.site(() => verifyWebOutcome(proposalId));
+    const colleague = await addMember(w, 'baker', { link: false });
+    await colleague.site(() => verifyWebOutcome(proposalId));
+    expect((await proposalRow(proposalId)).status).toBe('open');
+    expect(await stockOf(w, w.ingredients.latte)).toBe(before);
+    await owner.tap(button(reply, 'cancel'));
+  });
+});
+
+describe('vecchie proposte «receipts.receive_document» (prima della 100): l\'azione non nasce più, ma resta eseguibile', () => {
+  const ddtText = (n: string) => [
+    'MOLINO VERDI - Farine e zuccheri', 'Via Po 1, 10100 Torino - P.IVA 01234567890', '', 'DOCUMENTO DI TRASPORTO (DDT)', `Numero: ${n}    Data: 01/12/2026`,
+    'Destinatario: Pasticceria Sintetica', '', 'RIGA  DESCRIZIONE                  QTA      PREZZO    TOTALE', '1     Farina 00                    25 kg    0,90      22,50', '', 'Totale merce: EUR 22,50',
+  ];
+  /** Una proposta come la creava il codice di prima della 100: stessa azione, stesso schema, nata da un documento vero. */
+  const legacy = async (who: { userId: string; panel: Panel }, number: string) => {
+    const clientId = randomUUID();
+    const extract = vi.spyOn(pdfText, 'extractPdfText').mockResolvedValue(ddtText(number).join('\n'));
+    await who.panel.upload(pdf(ddtText(number)), `ddt-${number}.pdf`, 'application/pdf', null, null, clientId);
+    await drainWebBackground();
+    extract.mockRestore();
+    const { data: event } = await w.db.from('whatsapp_events').select('id, link_id').eq('wamid', `web:${who.userId}:${clientId}`).single();
+    // Le scelte nate dalla lettura di adesso (pratica) si tolgono: resta solo la proposta di allora.
+    await w.db.from('whatsapp_proposals').update({ status: 'superseded' }).eq('source_event_id', (event as { id: string }).id).eq('status', 'open');
+    const payload = {
+      supplierId: w.suppliers.molino, supplierSaid: null, number, date: '2026-12-01', orderId: null,
+      lines: [{ code: null, description: 'Farina 00', quantity: 25, unit: 'kg', read: { quantity: 25, unit: 'kg' }, link: { kind: 'existing', productId: w.ingredients.farina } }],
+    };
+    return repo.insertProposal({
+      organizationId: w.orgId, linkId: (event as { link_id: string }).link_id, userId: who.userId, kind: 'write', actionId: 'receipts.receive_document',
+      payload: { draft: { actionId: 'receipts.receive_document', payload }, frame: null, notes: [], title: `Merce arrivata: DDT n. ${number} di Molino Verdi`, lines: ['Farina 00: 25 kg'], confirmLabel: 'Conferma' },
+      summary: `Merce arrivata: DDT n. ${number} di Molino Verdi\nFarina 00: 25 kg`, sourceEventId: (event as { id: string }).id, expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+    });
+  };
+  const receipts = (number: string) => count(w, 'purchase_receipts', (q) => q.eq('organization_id', w.orgId).eq('ddt_number', number).neq('status', 'cancelled'));
+
+  it('il pulsante di una vecchia proposta: prima rilegge e fa riconfermare, poi carica UNA volta; il vecchio pulsante non ripete', async () => {
+    const farina = (await stockOf(w, w.ingredients.farina)) ?? 0;
+    const proposal = await legacy({ userId: w.ownerId, panel: owner }, 'W-303');
+    const old = `p:${proposal.id}:${proposal.revision}:confirm`;
+    // Il vecchio riepilogo non si applica alla cieca: il gestionale si rilegge e il riepilogo aggiornato va riconfermato.
+    const first = await owner.tap(old);
+    expect(text(first)).toMatch(/non ho applicato la versione vecchia/u);
+    expect(await stockOf(w, w.ingredients.farina)).toBe(farina);
+    expect(await receipts('W-303')).toBe(0);
+    const done = await owner.tap(button(first, 'confirm'));
+    expect(text(done)).toMatch(/DDT n\. W-303 di Molino Verdi: merce registrata a magazzino/u);
+    expect(await stockOf(w, w.ingredients.farina)).toBe(farina + 25);
+    expect(await receipts('W-303')).toBe(1);
+    // Vecchio pulsante e doppio tocco sul nuovo: nessun secondo carico.
+    expect(text(await owner.tap(old))).toMatch(/riepilogo superato|Già fatto, non lo ripeto/u);
+    expect(text(await owner.tap(button(first, 'confirm')))).toMatch(/Già fatto, non lo ripeto/u);
+    expect(await stockOf(w, w.ingredients.farina)).toBe(farina + 25);
+    expect(await receipts('W-303')).toBe(1);
+  });
+
+  it('ruolo di ADESSO e scadenza valgono anche per la vecchia proposta: chi consulta non carica, una scaduta non si conferma', async () => {
+    const farina = await stockOf(w, w.ingredients.farina);
+    const proposal = await legacy({ userId: w.ownerId, panel: owner }, 'W-304');
+    // Scaduta (oltre i 30 minuti di ogni proposta): il pulsante lo dice e non fa nulla.
+    await w.db.from('whatsapp_proposals').update({ expires_at: new Date(Date.now() - 60_000).toISOString() }).eq('id', proposal.id);
+    expect(text(await owner.tap(`p:${proposal.id}:${proposal.revision}:confirm`))).toMatch(/scadut/u);
+    // Di un'altra persona: il pulsante «non esiste»; di chi oggi consulta soltanto: rifiutata dal ruolo.
+    const reader = await addMember(w, 'viewer', { link: false });
+    const readerPanel = new Panel(reader, w.chat);
+    await readerPanel.open();
+    const fresh = await legacy({ userId: w.ownerId, panel: owner }, 'W-305');
+    expect(text(await readerPanel.tap(`p:${fresh.id}:${fresh.revision}:confirm`))).not.toMatch(/registrata a magazzino/u);
+    const link = await repo.findActiveLink({ channel: 'web', waUserId: `web:${reader.userId}`, waPhone: null });
+    const theirs = await repo.insertProposal({
+      organizationId: w.orgId, linkId: link!.id, userId: reader.userId, kind: 'write', actionId: 'receipts.receive_document',
+      payload: fresh.payload, summary: fresh.summary, sourceEventId: null, expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+    });
+    expect(text(await readerPanel.tap(`p:${theirs.id}:${theirs.revision}:confirm`))).not.toMatch(/registrata a magazzino/u);
+    expect((await repo.getProposal(theirs.id))?.status).not.toBe('applied');
+    expect(await stockOf(w, w.ingredients.farina)).toBe(farina);
+    expect(await receipts('W-304')).toBe(0);
+    expect(await receipts('W-305')).toBe(0);
+    await owner.tap(`p:${fresh.id}:${fresh.revision}:cancel`);
+    expect((await repo.getProposal(fresh.id))?.status).toBe('cancelled');
   });
 });
 

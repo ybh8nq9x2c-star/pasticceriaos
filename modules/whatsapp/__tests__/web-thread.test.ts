@@ -118,3 +118,42 @@ describe('parole del canale nel pannello', () => {
   });
 });
 
+describe('ripresa ed esito definitivo', () => {
+  const base = { wamid: 'web:11111111-1111-4111-8111-111111111111:22222222-2222-4222-8222-222222222222', created_at: '2026-12-11T08:00:00Z' };
+  const P = '33333333-3333-4333-8333-333333333333';
+  const tap = { ...base, id: 'e1', kind: 'button', status: 'done' as const, transcript: { acquired: { buttonId: `p:${P}:1:confirm` } } };
+  const busy = [{ type: 'text', body: 'Sto già eseguendo questa operazione: tra un momento ti mando l\'esito.' }];
+
+  it('un evento fallito offre la ripresa con la chiave dello stesso invio; uno concluso bene no', () => {
+    const failed = threadMessages([{ ...base, id: 'e1', kind: 'text', status: 'failed', transcript: { acquired: { text: 'ciao' } }, reply: null }]).messages;
+    expect(failed.at(-1)).toMatchObject({ state: 'failed', retry: '22222222-2222-4222-8222-222222222222' });
+    const done = threadMessages([{ ...base, id: 'e1', kind: 'text', status: 'done', transcript: { acquired: { text: 'ciao' } }, reply: [{ type: 'text', body: 'Ciao.' }] }]).messages;
+    expect(done.some((m) => m.retry)).toBe(false);
+  });
+
+  it('file non letto per un problema tecnico: ripresa sull\'ultima risposta; contenuto illeggibile: nessuna ripresa', () => {
+    const media = { ...base, id: 'e1', kind: 'image', status: 'done' as const, media_id: 'o/u/f.png', transcript: { acquired: { filename: 'f.png' } }, reply: [{ type: 'text', body: 'Per un problema tecnico non sono riuscito a leggere la foto.' }] };
+    expect(threadMessages([{ ...media, transcript_status: 'errore_tecnico' }]).messages.at(-1)?.retry).toBe('22222222-2222-4222-8222-222222222222');
+    expect(threadMessages([{ ...media, transcript_status: 'senza_contenuto_leggibile' }]).messages.some((m) => m.retry)).toBe(false);
+  });
+
+  it('«la sto eseguendo» prende l\'esito della stessa proposta: in corso → si rilegge; applicata → ricevuta; incerta → mai «riprova»', () => {
+    const p = (over: object) => new Map([[P, { id: P, status: 'applying', receipt: null, error: null, interrupted: false, ...over }]]);
+    const running = threadMessages([{ ...tap, reply: busy }], p({}));
+    expect(running.pending).toBe(true);
+    expect(running.messages.at(-1)?.outcome).toMatchObject({ status: 'applying' });
+    expect(threadMessages([{ ...tap, reply: busy }], p({ interrupted: true })).messages.at(-1)?.outcome).toMatchObject({ status: 'applying', verify: true });
+    const applied = threadMessages([{ ...tap, reply: busy }], p({ status: 'applied', receipt: { lines: ['Scarto registrato.'] } }));
+    expect(applied.pending).toBe(false);
+    expect(applied.messages.at(-1)?.outcome).toMatchObject({ status: 'applied', lines: ['Esito: fatto, una volta sola.', 'Scarto registrato.'] });
+    const uncertain = threadMessages([{ ...tap, reply: busy }], p({ status: 'failed', error: 'esito non confermato' })).messages.at(-1)?.outcome;
+    expect(uncertain?.status).toBe('uncertain');
+    expect(uncertain?.lines.join(' ')).not.toMatch(/riprova tra poco|riscriv/iu);
+  });
+
+  it('una risposta che dice già l\'esito non ne riceve un secondo', () => {
+    const p = new Map([[P, { id: P, status: 'applied', receipt: { lines: ['Scarto registrato.'] }, error: null, interrupted: false }]]);
+    expect(threadMessages([{ ...tap, reply: [{ type: 'text', body: 'Scarto registrato.' }] }], p).messages.some((m) => m.outcome)).toBe(false);
+  });
+});
+

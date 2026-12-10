@@ -17,7 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { FileText, Mic, Paperclip, SendHorizontal, Square } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { openAgentThreadAction, sendAgentMessageAction, uploadAgentMediaAction } from '@/modules/whatsapp/web-actions';
+import { openAgentThreadAction, retryAgentMessageAction, sendAgentMessageAction, uploadAgentMediaAction, verifyAgentOutcomeAction } from '@/modules/whatsapp/web-actions';
 import type { WebAgentContext, WebMessage, WebResult, WebThread } from '@/modules/whatsapp/web-types';
 
 interface Unsent {
@@ -25,8 +25,9 @@ interface Unsent {
   kind: 'text' | 'button' | 'file';
   text: string;
   buttonId?: string;
-  /** Solo in memoria: un file non sopravvive al ricaricamento, e lo si dice. */
+  /** Il file non ancora arrivato al server: in memoria e, finché non parte, nel deposito locale del browser. */
   file?: File;
+  fileName?: string;
   state: 'sending' | 'error';
   error?: string;
 }
@@ -41,20 +42,57 @@ const voiceFormat = () => (typeof MediaRecorder === 'undefined' ? undefined : VO
 
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '00000000-0000-4000-8000-000000000000'.replace(/0/gu, () => Math.floor(Math.random() * 16).toString(16)));
 
+// ── File non ancora inviati: restano nel dispositivo (IndexedDB), separati per persona ─────────────────────────────
+// Un allegato che non è arrivato al server (rete assente, risposta persa prima dell'acquisizione, pannello chiuso)
+// non va ricaricato a mano: sopravvive a chiusura e ricaricamento finché l'invio non riesce o la persona lo toglie.
+const FILE_DB = 'bos-agent-outbox-files';
+function fileStore(mode: IDBTransactionMode): Promise<IDBObjectStore | null> {
+  return new Promise((resolve) => {
+    try {
+      const open = window.indexedDB.open(FILE_DB, 1);
+      open.onupgradeneeded = () => { open.result.createObjectStore('files'); };
+      open.onsuccess = () => resolve(open.result.transaction('files', mode).objectStore('files'));
+      open.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+}
+const fileKey = (viewer: string, clientId: string) => `${viewer}:${clientId}`;
+async function keepFile(viewer: string, clientId: string, file: File): Promise<void> {
+  (await fileStore('readwrite'))?.put({ blob: file, name: file.name, type: file.type }, fileKey(viewer, clientId));
+}
+async function dropFile(viewer: string, clientId: string): Promise<void> {
+  (await fileStore('readwrite'))?.delete(fileKey(viewer, clientId));
+}
+async function keptFile(viewer: string, clientId: string): Promise<File | null> {
+  const store = await fileStore('readonly');
+  if (!store) return null;
+  return new Promise((resolve) => {
+    const get = store.get(fileKey(viewer, clientId));
+    get.onsuccess = () => {
+      const row = get.result as { blob?: Blob; name?: string; type?: string } | undefined;
+      resolve(row?.blob ? new File([row.blob], row.name ?? 'file', { type: row.type ?? row.blob.type }) : null);
+    };
+    get.onerror = () => resolve(null);
+  });
+}
+
 function loadOutbox(viewer: string): Unsent[] {
   try {
     const raw = JSON.parse(window.localStorage.getItem(`${OUTBOX_KEY}:${viewer}`) ?? '[]') as unknown;
     if (!Array.isArray(raw)) return [];
     return raw.flatMap((r): Unsent[] => {
       const item = r as Partial<Unsent>;
-      return typeof item.clientId === 'string' && typeof item.text === 'string' && item.kind === 'text'
-        ? [{ clientId: item.clientId, kind: 'text', text: item.text, state: 'error', error: 'Non inviato' }] : [];
+      if (typeof item.clientId !== 'string' || typeof item.text !== 'string') return [];
+      if (item.kind === 'text') return [{ clientId: item.clientId, kind: 'text', text: item.text, state: 'error', error: 'Non inviato' }];
+      if (item.kind === 'file') return [{ clientId: item.clientId, kind: 'file', text: item.text, fileName: typeof item.fileName === 'string' ? item.fileName : 'File', state: 'error', error: 'Non inviato' }];
+      return [];
     });
   } catch { return []; }
 }
 function saveOutbox(viewer: string, items: Unsent[]) {
   try {
-    window.localStorage.setItem(`${OUTBOX_KEY}:${viewer}`, JSON.stringify(items.filter((i) => i.kind === 'text').map((i) => ({ clientId: i.clientId, kind: i.kind, text: i.text }))));
+    window.localStorage.setItem(`${OUTBOX_KEY}:${viewer}`, JSON.stringify(items.filter((i) => i.kind !== 'button')
+      .map((i) => ({ clientId: i.clientId, kind: i.kind, text: i.text, ...(i.kind === 'file' ? { fileName: i.file?.name ?? i.fileName ?? 'File' } : {}) }))));
   } catch { /* spazio pieno o navigazione privata: resta in memoria */ }
 }
 
@@ -83,7 +121,7 @@ function Rich({ text }: { text: string }) {
   );
 }
 
-function Bubble({ message, onTap, busy }: { message: WebMessage; onTap: (id: string, title: string) => void; busy: boolean }) {
+function Bubble({ message, onTap, onRetry, busy }: { message: WebMessage; onTap: (id: string, title: string) => void; onRetry: (clientId: string) => void; busy: boolean }) {
   const mine = message.from === 'me';
   const lines = message.body.split('\n');
   return (
@@ -108,6 +146,18 @@ function Bubble({ message, onTap, busy }: { message: WebMessage; onTap: (id: str
               </button>
             ))}
           </div>
+        )}
+        {message.outcome && (
+          <div className={cn('mt-2 border-t border-divider pt-2', message.outcome.status === 'failed' || message.outcome.status === 'uncertain' ? 'text-danger' : 'text-ink')}
+            data-testid="agent-outcome" data-status={message.outcome.status}>
+            {message.outcome.lines.map((l, i) => <p key={i} className={cn('break-words tabular-nums', i === 0 && 'font-semibold')}>{l}</p>)}
+          </div>
+        )}
+        {message.retry && (
+          <button type="button" disabled={busy} onClick={() => onRetry(message.retry!)} data-testid="agent-retry-event"
+            className="mt-1 inline-flex min-h-[44px] items-center font-semibold text-primary link disabled:opacity-60">
+            Riprova
+          </button>
         )}
       </div>
     </li>
@@ -184,8 +234,18 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
     if (!viewer || restored.current === viewer) return;
     restored.current = viewer;
     const kept = loadOutbox(viewer);
-    if (kept.length > 0) setOutbox((all) => [...kept.filter((k) => !all.some((i) => i.clientId === k.clientId)), ...all]);
+    if (kept.length === 0) return;
+    void (async () => {
+      // Un file tenuto nel dispositivo torna con il suo contenuto; se il browser non l'ha conservato, lo si dice.
+      const withFiles = await Promise.all(kept.map(async (k) => (k.kind === 'file' ? { ...k, file: (await keptFile(viewer, k.clientId)) ?? undefined } : k)));
+      if (alive.current) setOutbox((all) => [...withFiles.filter((k) => !all.some((i) => i.clientId === k.clientId)), ...all]);
+    })();
   }, [viewer]);
+  // Un invio arrivato al server non ha più bisogno della copia locale del file.
+  useEffect(() => {
+    if (!viewer) return;
+    for (const m of thread?.messages ?? []) if (m.clientId && m.attachment) void dropFile(viewer, m.clientId);
+  }, [viewer, thread]);
   useEffect(() => { if (viewer && restored.current === viewer) saveOutbox(viewer, waiting); }, [viewer, waiting]);
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [thread?.messages.length, waiting.length]);
@@ -194,6 +254,7 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
     setBusy(true);
     setNotice(null);
     setOutbox((all) => [...all.filter((i) => i.clientId !== item.clientId), { ...item, state: 'sending', error: undefined }]);
+    if (item.kind === 'file' && item.file && viewer) void keepFile(viewer, item.clientId, item.file);
     const fail = (error: string) => setOutbox((all) => all.map((i) => (i.clientId === item.clientId ? { ...i, state: 'error', error } : i)));
     try {
       let result: WebResult;
@@ -218,7 +279,9 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
         // Nulla è stato letto: il testo torna nel campo, con il giorno aggiornato in vista.
         setDay(result.day);
         setNotice(result.message);
-        setOutbox((all) => all.filter((i) => i.clientId !== item.clientId));
+        // Un file resta fra i non inviati (non si ricarica): «Riprova» lo manda con il giorno aggiornato.
+        if (item.kind === 'file') fail('Non inviato: il giorno di riferimento è cambiato. Controlla e tocca «Riprova».');
+        else setOutbox((all) => all.filter((i) => i.clientId !== item.clientId));
         if (item.kind === 'text') setDraft(item.text);
       } else {
         fail(result.message);
@@ -228,7 +291,41 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
     } finally {
       if (alive.current) setBusy(false);
     }
-  }, [ctx]);
+  }, [ctx, viewer]);
+
+  // «Riprova» su un messaggio già acquisito: riparte lo stesso evento sul server, senza riscrivere né ricaricare.
+  const retryEvent = useCallback(async (clientId: string) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await retryAgentMessageAction(clientId);
+      if (!alive.current) return;
+      if (result.ok) { setPolls(0); setThread(result.thread); } else if (result.reason === 'error') setNotice(result.message);
+    } catch {
+      if (alive.current) setNotice('Connessione assente: il messaggio è salvato, riprova tra poco.');
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }, []);
+
+  // Una conferma rimasta senza risposta: se ne verifica l'esito una volta, senza ripeterla.
+  const verified = useRef(new Set<string>());
+  useEffect(() => {
+    const stuck = (thread?.messages ?? []).flatMap((m) => (m.outcome?.verify ? [m.outcome.proposalId] : [])).find((id) => !verified.current.has(id));
+    if (!stuck) return;
+    verified.current.add(stuck);
+    void (async () => {
+      try {
+        const result = await verifyAgentOutcomeAction(stuck);
+        if (alive.current && result.ok) { setPolls(0); setThread(result.thread); }
+      } catch { /* la prossima rilettura riprova a mostrarlo */ }
+    })();
+  }, [thread]);
+
+  const discard = (item: Unsent) => {
+    setOutbox((all) => all.filter((i) => i.clientId !== item.clientId));
+    if (viewer && item.kind === 'file') void dropFile(viewer, item.clientId);
+  };
 
   const sendText = (text: string) => {
     const body = text.trim();
@@ -298,11 +395,11 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
           </p>
         )}
         <ol role="log" aria-live="polite" aria-label="Conversazione con l'agente" className="flex flex-col gap-2">
-          {thread?.messages.map((m) => <Bubble key={m.key} message={m} onTap={tap} busy={busy} />)}
+          {thread?.messages.map((m) => <Bubble key={m.key} message={m} onTap={tap} onRetry={(id) => void retryEvent(id)} busy={busy} />)}
           {waiting.map((item) => (
             <li key={item.clientId} className="flex justify-end" data-testid="agent-msg-unsent" data-state={item.state}>
               <div className={cn('max-w-[88%] rounded-xl px-3 py-2 text-sm', item.state === 'error' ? 'border border-danger bg-bg text-ink' : 'bg-primary/70 text-primary-fg')}>
-                {item.kind === 'file' && <p className="flex items-center gap-1.5 font-semibold"><FileText size={14} aria-hidden="true" /> <span className="break-all">{item.file?.name ?? 'File'}</span></p>}
+                {item.kind === 'file' && <p className="flex items-center gap-1.5 font-semibold"><FileText size={14} aria-hidden="true" /> <span className="break-all">{item.file?.name ?? item.fileName ?? 'File'}</span></p>}
                 {item.text && <p className="break-words">{item.text}</p>}
                 {item.state === 'sending' ? <p className="text-xs opacity-80">Invio…</p> : (
                   <p className="mt-1 flex flex-wrap items-center gap-x-3 text-xs">
@@ -310,7 +407,7 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
                     {(item.kind !== 'file' || item.file) && (
                       <button type="button" disabled={busy} onClick={() => void deliver(item)} data-testid="agent-retry" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Riprova</button>
                     )}
-                    <button type="button" onClick={() => setOutbox((all) => all.filter((i) => i.clientId !== item.clientId))} className="inline-flex min-h-[44px] items-center font-semibold text-ink-muted link">Scarta</button>
+                    <button type="button" onClick={() => discard(item)} data-testid="agent-discard" className="inline-flex min-h-[44px] items-center font-semibold text-ink-muted link">Scarta</button>
                   </p>
                 )}
               </div>

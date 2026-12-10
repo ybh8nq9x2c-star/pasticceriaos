@@ -36,7 +36,7 @@ import type { Inbound, OutMessage, Transport } from './meta';
 import { MIMO_MODEL, transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes, type TranscriptIssue } from './reading';
 import { ACTIONS, FORBIDDEN_REPLY, previewWrite, readAnswer, userMessage, type Prepared } from './registry';
-import { CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName } from './render';
+import { CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName, BUSY_APPLYING, STALE_APPLYING } from './render';
 import * as repo from './repository';
 import { amendReceiving } from './receiving-amend';
 import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchReceiving, receivingRows } from './handlers/receiving';
@@ -419,6 +419,29 @@ export async function processAcquired(message: Inbound, eventId: string, deps: E
   // Riscontro, una volta sola. La lettura non esegue operazioni: ciò che ne nasce passa dal riepilogo e dal tap.
   if (!retake) await deps.transport.send(recipient, text(acquiredNotice(event.kind)));
   return retake ? reprocess(message, link, event, deps, fence) : processEvent(message, link, event, deps, fence);
+}
+
+/**
+ * Ripresa, chiesta dalla persona, di un evento già CONCLUSO senza risultato (chat del sito): elaborazione fallita
+ * (`failed`) o lettura del file non riuscita per un problema tecnico. Stesso evento, stesso file, stesse chiavi: non
+ * nasce un secondo messaggio. Passa dalla rielaborazione (`reprocess`): se una proposta nata da quell'evento è stata
+ * confermata non si rilegge nulla, e le sue proposte ancora aperte smettono di valere prima di crearne di nuove.
+ */
+export async function retryConcluded(message: Inbound, eventId: string, deps: EngineDeps, leaseMs: number = ACQUIRED_LEASE_MS): Promise<InboundOutcome> {
+  if (!(await repo.reopenConcluded(eventId))) return 'handled'; // non ripetibile, o già ripreso da un altro
+  const claim = await repo.claimEvent(eventId, leaseMs, deps.now());
+  if (!claim) return 'handled';
+  const { event } = claim;
+  const fence: Fence = { claimedAt: event.processed_at as string, created: [] };
+  const recipient = { phone: message.phone, userId: message.userId };
+  const link = event.link_id ? await repo.getLink(event.link_id) : null;
+  if (!link) {
+    await closeEvent(event, { status: 'failed' }, fence);
+    return 'handled';
+  }
+  const gate = await recipientGate(link, message);
+  if (gate !== 'ok') return afterDelivery(await withhold(deps, recipient, event, link, gate, fence), event, deps);
+  return reprocess(message, link, event, deps, fence);
 }
 
 /** Recupero: risposta salvata ma non partita (invio parziale o esito incerto). Un solo nuovo invio, identico. */
@@ -1510,8 +1533,8 @@ function statusReply(turn: Turn, proposal: repo.ProposalRow | null): OutMessage 
     case 'applied': return text('Già fatto, non lo ripeto. La ricevuta era:', ...(proposal.receipt?.lines ?? []));
     case 'applying':
       return text(turn.now.getTime() - new Date(proposal.created_at).getTime() > PROPOSAL_TTL_MS + 180_000
-        ? 'Questa operazione risulta avviata ma senza esito: controlla nel sito prima di riprovare.'
-        : 'Sto già eseguendo questa operazione: tra un momento ti mando l\'esito.');
+        ? STALE_APPLYING
+        : BUSY_APPLYING);
     case 'failed': return text(`Questa operazione non è andata a buon fine${proposal.error ? `: ${proposal.error}` : ''}. Se vuoi riprovare, riscrivimi la richiesta.`);
     case 'cancelled': return text('Questa proposta era stata annullata: non faccio nulla.');
     case 'expired': return text('Questa proposta è scaduta: riscrivimi la richiesta.');

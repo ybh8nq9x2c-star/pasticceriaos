@@ -19,7 +19,23 @@ export interface WebMessage {
   buttons?: WebButton[];
   /** `pending`: acquisito, risposta in preparazione. `failed`: elaborazione non riuscita, nulla è stato eseguito. */
   state?: 'pending' | 'failed';
+  /**
+   * Il messaggio a cui risponde si può far ripartire così com'è (stesso testo, stesso file, stessa chiave): errore
+   * tecnico nell'elaborazione o nella lettura. Il valore è la chiave dell'invio.
+   */
+  retry?: string;
+  /** Esito definitivo della proposta di cui questa risposta diceva solo «la sto eseguendo». */
+  outcome?: WebOutcome;
   at: string;
+}
+
+export interface WebOutcome {
+  proposalId: string;
+  /** `applying`: conferma ancora in corso. `uncertain`: esito non verificabile, da controllare prima di riprovare. */
+  status: 'applied' | 'applying' | 'failed' | 'uncertain' | 'closed';
+  lines: string[];
+  /** La conferma è ferma da troppo: il pannello ne chiede la verifica (mai una seconda scrittura). */
+  verify?: boolean;
 }
 
 export interface WebThread {
