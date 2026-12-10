@@ -929,13 +929,18 @@ virgolette, e aprivano l'anteprima dell'annullamento (con un ordine aperto: il p
 
 - **Dove si decide.** `citedCommand()` in `interpret.ts`, sul testo com'è scritto e PRIMA di ogni regola
   (`interpret()` = `citedCommand() ?? interpretWhole()`).
-- **Fra virgolette** (« » “ ” „ " '): almeno due parole che da sole aprirebbero una proposta, e attorno un testo
-  che da solo non ne apre. Un messaggio tutto fra virgolette è il comando incollato; una parola sola («Bianchi»,
-  "francese") è un nome; un comando vero accanto a una citazione resta il comando; l'apostrofo fra due lettere
-  non apre né chiude nulla.
-- **Senza virgolette** solo dopo le formule che nominano un testo: «c'è scritto», «sta scritto», «nella frase»,
-  «la frase dice», «il testo dice». «Bianchi ha scritto: annulla l'ordine» riferisce una richiesta: resta il comando
-  (anteprima, da confermare).
+- **È una citazione solo se valgono tutte**: fra virgolette (« » “ ” „ " ') ci sono almeno due parole che da sole
+  aprono una proposta; il resto del messaggio da solo non ne apre (un comando vero accanto a una citazione resta
+  il comando; un messaggio tutto fra virgolette è il comando incollato); il messaggio intero aprirebbe ESATTAMENTE
+  la proposta della citazione, cioè il resto non le aggiunge nulla. L'apostrofo fra due lettere non apre né
+  chiude nulla.
+- **Restano operazioni** le virgolette che portano un dato: «il DDT dice "10 kg di burro", ne sono arrivati 8»,
+  «metti "40 brioche" per domani», «il cliente ha detto "10 crostate per sabato" a nome Rossi», «Bianchi mi
+  scrive "annulla l'ordine"» (il fornitore lo dà il resto della frase).
+- **Senza virgolette** vale solo dopo «nella frase», «la frase dice», «il testo dice». «c'è scritto» e «sta
+  scritto» senza virgolette NO: «sulla bolla c'è scritto 10 kg di burro, ne sono arrivati 8» è il modo normale
+  di leggere un documento (una prima stesura li contava e rompeva queste frasi). Quindi «nel messaggio c'è
+  scritto annulla l'ordine a Bianchi», senza virgolette, apre ancora l'anteprima, da confermare.
 - **Risposta.** Una spiegazione chiusa («… è una frase citata: non la eseguo…»): nessuna proposta, nessun pulsante,
   nessuna chiamata al modello, che altrimenti potrebbe restituire proprio il comando citato.
 - Collaudi: `__tests__/quoted-command-interpret.test.ts` (la tabella del confine: una forma nuova si aggiunge lì
