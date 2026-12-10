@@ -6,14 +6,15 @@
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { getSupplierOrderFacts } from '@/modules/reporting/service';
+import { getSupplierOrdersPage } from '@/modules/reporting/service';
 import { StatusBadge } from '@/components/marketplace/StatusBadge';
 import type { MarketplaceOrderStatus } from '@/modules/marketplace/types';
 import { formatCurrency } from '@/lib/utils';
 
 export const metadata: Metadata = { title: 'Ordini clienti' };
 
-const FILTERS: { key: string; label: string; statuses: MarketplaceOrderStatus[] }[] = [
+type FilterKey = 'tutti' | 'in_attesa' | 'in_corso' | 'evasi' | 'annullati';
+const FILTERS: { key: FilterKey; label: string; statuses: MarketplaceOrderStatus[] }[] = [
   { key: 'tutti',      label: 'Tutti',        statuses: [] },
   { key: 'in_attesa',  label: 'In attesa',    statuses: ['submitted'] },
   { key: 'in_corso',   label: 'In lavorazione', statuses: ['accepted', 'in_preparation', 'shipped'] },
@@ -28,28 +29,27 @@ function formatDateTime(iso: string | null) {
 
 export default async function SupplierOrdersPage(
   props: {
-    searchParams: Promise<{ stato?: string }>;
+    searchParams: Promise<{ stato?: string; pagina?: string }>;
   }
 ) {
   const searchParams = await props.searchParams;
-  const facts = await getSupplierOrderFacts();
-  // I draft del cliente non sono ancora "ordini ricevuti".
-  const orders = facts.filter((o) => o.status !== 'draft');
-
   const activeFilter = FILTERS.find((f) => f.key === searchParams.stato) ?? FILTERS[0];
-  const filtered =
-    activeFilter.statuses.length === 0
-      ? orders
-      : orders.filter((o) => activeFilter.statuses.includes(o.status));
-
-  const countFor = (f: (typeof FILTERS)[number]) =>
-    f.statuses.length === 0 ? orders.length : orders.filter((o) => f.statuses.includes(o.status)).length;
+  // Filtro, pagina e conteggi li calcola il database (i draft del cliente non sono «ordini ricevuti»).
+  const { orders: filtered, counts, page, pages } = await getSupplierOrdersPage(FILTERS, activeFilter.key, Number(searchParams.pagina ?? 1));
+  const total = counts.tutti;
+  const pageHref = (n: number) => {
+    const q = new URLSearchParams();
+    if (activeFilter.key !== 'tutti') q.set('stato', activeFilter.key);
+    if (n > 1) q.set('pagina', String(n));
+    const query = q.toString();
+    return query ? `/supplier/orders?${query}` : '/supplier/orders';
+  };
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
       <h1 className="text-2xl sm:text-3xl font-bold mb-1">Ordini clienti</h1>
       <p className="text-sm text-ink-muted mb-5">
-        {orders.length} ordini ricevuti dai clienti collegati
+        {total} ordini ricevuti dai clienti collegati
       </p>
 
       {/* Filtri stato */}
@@ -58,18 +58,19 @@ export default async function SupplierOrdersPage(
           <Link
             key={f.key}
             href={f.key === 'tutti' ? '/supplier/orders' : `/supplier/orders?stato=${f.key}`}
+            aria-current={activeFilter.key === f.key ? 'true' : undefined}
             className={`inline-flex min-h-[36px] coarse:min-h-[44px] items-center px-3 rounded-full text-sm font-semibold border transition-colors ${
               activeFilter.key === f.key
                 ? 'bg-primary-light text-ink font-bold border-[color:var(--color-primary-soft)]'
                 : 'bg-surface-2 text-ink-muted border-border hover:text-ink'
             }`}
           >
-            {f.label} ({countFor(f)})
+            {f.label} ({counts[f.key]})
           </Link>
         ))}
       </div>
 
-      {orders.length === 0 ? (
+      {total === 0 ? (
         <div className="bg-surface-2 rounded-xl border border-border p-8 sm:p-10 text-center text-ink-muted">
           Nessun ordine ricevuto. Genera una chiave in{' '}
           <Link href="/supplier/keys" className="text-primary underline">Chiavi di accesso</Link>{' '}
@@ -133,6 +134,18 @@ export default async function SupplierOrdersPage(
               </tbody>
             </table>
           </div>
+
+          {pages > 1 && (
+            <nav aria-label="Pagine degli ordini" data-testid="supplier-orders-pager" className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+              {page > 1 ? (
+                <Link href={pageHref(page - 1)} rel="prev" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">← Più recenti</Link>
+              ) : <span />}
+              <span className="text-ink-muted" aria-current="page">Pagina {page} di {pages}</span>
+              {page < pages ? (
+                <Link href={pageHref(page + 1)} rel="next" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Meno recenti →</Link>
+              ) : <span />}
+            </nav>
+          )}
         </>
       )}
     </div>

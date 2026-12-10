@@ -77,6 +77,7 @@ case "${1:-}" in
     mkdir -p "$PERF_HOME/nav"
     cd "$ROOT/e2e" && exec env -i PATH="$PATH" HOME="$HOME" NODE_PATH=./node_modules \
       BAKERYOS_E2E_BASE_URL="http://localhost:$port" E2E_BAKERY_EMAIL="$E2E_BAKERY_EMAIL" E2E_BAKERY_PASSWORD="$E2E_BAKERY_PASSWORD" \
+      E2E_SUPPLIER_EMAIL="${E2E_SUPPLIER_EMAIL:-}" E2E_SUPPLIER_PASSWORD="${E2E_SUPPLIER_PASSWORD:-}" PERF_DDT_LINES="${PERF_DDT_LINES:-}" \
       PERF_LABEL="$label" PERF_DELAY_MS="$delay" PERF_CLIENT_RTT_MS="$rtt" PERF_DEVICE="$device" PERF_PROXY="http://127.0.0.1:$PROXY_PORT" \
       PERF_RUNS="${PERF_RUNS:-12}" PERF_ONLY="${PERF_ONLY:-}" PERF_PAUSE_MS="${PERF_PAUSE_MS:-1000}" PERF_OUT="$PERF_HOME/nav" PERF_SEARCH="${PERF_SEARCH:-}" PERF_DEBUG_MUT="${PERF_DEBUG_MUT:-}" PERF_DB_CONTAINER="supabase_db_$E2E_PROJECT_ID" \
       npx playwright test --config=./perf/nav.config.ts --project="$device" "$@" ;;

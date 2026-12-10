@@ -176,6 +176,31 @@ export async function getSupplierOrderFacts(): Promise<MarketplaceOrderFact[]> {
   return repo.listSupplierOrderFacts(orgId);
 }
 
+/** Righe per pagina nell'elenco degli ordini del fornitore. */
+export const SUPPLIER_ORDERS_PAGE_SIZE = 50;
+
+/**
+ * Elenco degli ordini del fornitore: una pagina filtrata sul database e i conteggi esatti di ogni filtro,
+ * letti insieme. Prima la pagina scaricava tutti gli ordini per filtrarli e contarli: oltre il tetto di righe
+ * dell'API l'elenco e i conteggi si troncavano senza dirlo.
+ */
+export async function getSupplierOrdersPage<K extends string>(
+  filters: { key: K; statuses: string[] }[],
+  activeKey: K,
+  page: number,
+): Promise<{ orders: MarketplaceOrderFact[]; counts: Record<K, number>; page: number; pages: number }> {
+  const { orgId } = await requireSupplierSession();
+  const active = filters.find((f) => f.key === activeKey) ?? filters[0];
+  const wanted = Number.isInteger(page) && page > 0 ? page : 1;
+  const read = (n: number) => repo.listSupplierOrderFactsPage(orgId, active.statuses, (n - 1) * SUPPLIER_ORDERS_PAGE_SIZE, SUPPLIER_ORDERS_PAGE_SIZE);
+  const [firstRead, ...totals] = await Promise.all([read(wanted), ...filters.map((f) => repo.countSupplierOrders(orgId, f.statuses))]);
+  const counts = Object.fromEntries(filters.map((f, i) => [f.key, totals[i]])) as Record<K, number>;
+  const pages = Math.max(1, Math.ceil(counts[active.key] / SUPPLIER_ORDERS_PAGE_SIZE));
+  // Pagina oltre la fine (elenco accorciato nel frattempo, indirizzo scritto a mano): si mostra l'ultima.
+  const current = Math.min(wanted, pages);
+  return { orders: current === wanted ? firstRead : await read(current), counts, page: current, pages };
+}
+
 export async function getSupplierDashboardSummary(): Promise<SupplierDashboardSummary> {
   const { orgId } = await requireSupplierSession();
   const facts = await repo.listSupplierOrderFacts(orgId);

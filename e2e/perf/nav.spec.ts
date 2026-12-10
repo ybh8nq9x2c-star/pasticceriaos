@@ -118,8 +118,8 @@ test.afterAll(async () => {
 });
 
 /** Contesto autenticato con la rete e la CPU dichiarate; contatore delle richieste del browser via CDP. */
-async function open(browser: Browser): Promise<{ ctx: BrowserContext; page: Page; cdp: CDPSession; net: () => Net; reset: () => void }> {
-  const ctx = await browser.newContext({ storageState });
+async function open(browser: Browser, state: string | { cookies: []; origins: [] } = storageState): Promise<{ ctx: BrowserContext; page: Page; cdp: CDPSession; net: () => Net; reset: () => void }> {
+  const ctx = await browser.newContext({ storageState: state });
   // Strumentazione nella pagina, anche dopo un caricamento completo.
   await ctx.addInitScript(() => {
     const w = window as unknown as { __mutAt?: number; __armed?: boolean; __gestureAt?: number };
@@ -475,6 +475,32 @@ test('T-ricevimento · apri, salva riga, conferma', async ({ browser }) => {
     await step(c, tag, 'conferma (esito del server)', i, () => confirm.click(), { path: `/receipts/${id}`, all: ['p.bg-success-light[role="status"]'] });
     const moved = Number(sql(`select count(*) from inventory_movements where reference_id = '${id}'`));
     if (moved !== lines) { failures.push(`${tag}#${i}: ${moved} movimenti per ${lines} righe`); throw new Error(`ricevimento ${id}: ${moved} movimenti, attesi ${lines}`); }
+  }
+  await c.ctx.close();
+});
+
+// T-fornitore: il fornitore apre gli ordini dal menu, filtra «In attesa», apre il primo. Non scrive.
+// Dati: e2e/perf/supplier-orders.sql (1.200 ordini). Accesso con l'account fornitore del seed.
+test('T-fornitore · ordini, filtro In attesa, dettaglio', async ({ browser }) => {
+  test.skip(!want('T-fornitore'), 'escluso da PERF_ONLY');
+  const email = process.env.E2E_SUPPLIER_EMAIL ?? '', password = process.env.E2E_SUPPLIER_PASSWORD ?? '';
+  test.skip(!email, 'account fornitore non passato (E2E_SUPPLIER_EMAIL)');
+  const c = await open(browser, { cookies: [], origins: [] });
+  await c.page.goto('/login');
+  await c.page.getByLabel('Email').fill(email);
+  await c.page.getByLabel('Password').fill(password);
+  await c.page.getByRole('button', { name: 'Accedi' }).click();
+  await c.page.waitForURL((u) => u.pathname.startsWith('/supplier'), { timeout: 60_000 });
+  const list: Target = { path: '/supplier/orders', all: ['a[href="/supplier/orders?stato=in_attesa"]', 'main a[href^="/supplier/orders/"]'] };
+  for (let i = 0; i < RUNS; i++) {
+    await c.page.goto('/supplier');
+    await c.page.locator('main h1').first().waitFor();
+    await c.page.waitForTimeout(PAUSE_MS);
+    await step(c, 'T-fornitore', 'home→ordini (elenco e filtri)', i, () => c.page.locator('a[href="/supplier/orders"]:visible').first().click(), list);
+    await step(c, 'T-fornitore', 'filtro In attesa (selezionato)', i, () => c.page.locator('a[href="/supplier/orders?stato=in_attesa"]').click(),
+      { path: '/supplier/orders', has: 'stato=in_attesa', all: ['a[href="/supplier/orders?stato=in_attesa"][aria-current="true"]', 'main a[href^="/supplier/orders/"]'] });
+    await step(c, 'T-fornitore', 'apri dettaglio', i, () => c.page.locator('main a[href^="/supplier/orders/"]:visible').first().click(),
+      { path: /^\/supplier\/orders\/[0-9a-f-]{36}$/, all: ['main h1'] });
   }
   await c.ctx.close();
 });
