@@ -30,6 +30,8 @@ export interface LinkProduct {
 export interface VerifiedLink {
   itemKey: string;
   productId: string;
+  /** 100 — formato della confezione ricordato per l'articolo (1 CFZ = 180 pz), se chi riceve l'ha chiesto. */
+  pack?: { unit: string | null; size: number; contentUnit: string | null } | null;
 }
 
 export interface DocumentItem {

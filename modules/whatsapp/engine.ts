@@ -41,6 +41,9 @@ import * as repo from './repository';
 import { amendReceiving } from './receiving-amend';
 import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchReceiving, receivingRows } from './handlers/receiving';
 import { PLAN_CHECK, SIMULATE } from './handlers/simulation';
+import { PRACTICE, PRACTICE_OPEN, RESUME, practiceAnswer, practiceOpenPayload, type PracticeOverride } from './handlers/practice';
+import { attentionLine, joinItaliano } from '@/modules/goods-receipts/ddt-practice';
+import { findPracticeByNumber, loadPractice } from '@/modules/goods-receipts/practice-state';
 import { siteLink } from './site-link';
 import { findMentions } from './resolve';
 import { runAsMember } from './session';
@@ -658,6 +661,7 @@ async function contextFor(turn: Turn, requestKey: string, sourceEventId: string 
   };
 }
 
+const isArrival = (actionId: string | null | undefined) => actionId === RECEIVE_ACTION || actionId === PRACTICE_OPEN;
 const expiry = (turn: Turn) => new Date(turn.now.getTime() + PROPOSAL_TTL_MS).toISOString();
 
 // ── Testo ────────────────────────────────────────────────────────────────────
@@ -684,6 +688,19 @@ async function onText(turn: Turn, body: string): Promise<void> {
     return;
   }
 
+  // 100 — «riprendi DDT 3304»: la pratica com'è nel gestionale (anche dopo l'app o il giorno dopo), nessuna lettura.
+  const resume = RESUME.exec(body.trim());
+  if (resume) {
+    const found = await findPracticeByNumber(resume[1]);
+    if (found.length === 1) {
+      await propose(turn, { actionId: PRACTICE, payload: { receiptId: found[0].receiptId, ...(found[0].documentId ? { documentId: found[0].documentId } : {}) } }, null, [], null, null);
+      return;
+    }
+    turn.out.push(text(found.length === 0
+      ? `Non trovo una pratica aperta per il DDT ${resume[1]}. Se è appena arrivato mandami la foto.`
+      : `Ci sono più pratiche aperte con il numero ${resume[1]}: aprila dall'app (Magazzino › Ricevimenti).`));
+    return;
+  }
   if (RESUME_WORDS.test(bare)) { await resumeDraft(turn, body); return; }
 
   // Rettifica a un riepilogo di merce arrivata («del burro ne sono arrivati 8 kg», «riga 3: 8 kg»,
@@ -709,7 +726,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
   if (DOCUMENT_ARRIVAL.test(bare) && await arrivalFromDocument(turn, open, asked ?? null, labels, body)) return;
   // Menu di un DDT aperto: poche parole che nominano UNA sua opzione («apri il ricevimento», «aggiungi i
   // prodotti al catalogo») scelgono quella, prima che l'interprete le legga come una richiesta sugli ordini.
-  const named = asked && labels.some((o) => o.draft?.actionId === RECEIVE_ACTION) ? typedOption(body, labels) : -1;
+  const named = asked && labels.some((o) => isArrival(o.draft?.actionId)) ? typedOption(body, labels) : -1;
   if (asked && named >= 0) { await takeChoice(turn, asked, labels[named]); return; }
 
   if (looksLikeRecipe(body) && body.split('\n').length >= 3) { await onRecipes(turn, body, null); return; }
@@ -840,6 +857,7 @@ const draftOf = (proposal: repo.ProposalRow): Draft | null =>
 
 /** true = il messaggio era una rettifica alla bozza di merce arrivata aperta, ed è stata applicata (o chiarita). */
 async function amendOpenReceiving(turn: Turn, open: repo.ProposalRow[], body: string): Promise<boolean> {
+  if (await amendOpenPractice(turn, open, body)) return true;
   const proposal = open.find((p) => isReceivingAction(draftOf(p)?.actionId));
   const draft = proposal ? draftOf(proposal) : null;
   if (!proposal || !draft) return false;
@@ -869,12 +887,54 @@ async function amendOpenReceiving(turn: Turn, open: repo.ProposalRow[], body: st
   return true;
 }
 
+/**
+ * Pratica del DDT (100): la rettifica scritta al riepilogo «Registra carico» aperto («riga 3: 2 kg», «il lievito
+ * non è arrivato», «la riga 2 è Farina 00») diventa una correzione della PROPOSTA (`overrides`), come nella 094:
+ * nessuna scrittura finché non si tocca «Registra carico»; i pulsanti del riepilogo di prima smettono di valere.
+ */
+async function amendOpenPractice(turn: Turn, open: repo.ProposalRow[], body: string): Promise<boolean> {
+  const proposal = open.find((p) => p.kind === 'write' && draftOf(p)?.actionId === PRACTICE
+    && !(draftOf(p)!.payload as { answer?: unknown }).answer && (p.payload as unknown as StoredPayload).confirmLabel === 'Registra carico');
+  if (!proposal) return false;
+  const draft = draftOf(proposal)!;
+  const payload = draft.payload as { receiptId: string; documentId?: string | null; overrides?: PracticeOverride[] };
+  const practice = await loadPractice(payload.receiptId, payload.documentId).catch(() => null);
+  if (!practice) return false;
+  const read = practice.lines.filter((l) => l.read && l.position !== null).sort((a, b) => a.position! - b.position!);
+  const rows = read.map((l) => ({ description: l.read!.description, product: l.productName }));
+  const amend = amendReceiving(body, rows, turn.catalog.ingredients);
+  if (!amend) return false;
+  if (amend.kind === 'ambiguous') {
+    turn.out.push(text(
+      'Più righe del DDT corrispondono a quello che hai scritto:',
+      ...amend.rows.slice(0, 6).map((i) => `${read[i].position}. ${rows[i].description}`),
+      `Dimmi quale con il numero della riga, ad esempio «riga ${read[amend.rows[0]].position}: 8 kg». Non ho cambiato nulla.`,
+    ));
+    return true;
+  }
+  const overrides = [...(payload.overrides ?? [])];
+  for (const patch of amend.patches) {
+    const line = read[patch.index];
+    if (!line) return false;
+    const prior = overrides.findIndex((o) => o.position === line.position);
+    const next: PracticeOverride = { ...(prior >= 0 ? overrides[prior] : { position: line.position! }) };
+    if (patch.received) next.received = patch.received;
+    if (patch.link) next.link = patch.link;
+    if (prior >= 0) overrides[prior] = next; else overrides.push(next);
+  }
+  const stored = proposal.payload as unknown as StoredPayload;
+  const changed = amend.patches.map((p) => `riga ${read[p.index].position}`).join(', ');
+  const notes = [...(stored.notes ?? []).filter((n) => !n.startsWith('Corretto:')), `Corretto: ${changed}. Il resto è com'era.`];
+  await propose(turn, { actionId: PRACTICE, payload: { receiptId: payload.receiptId, ...(payload.documentId ? { documentId: payload.documentId } : {}), overrides } }, null, notes, proposal.source_event_id, proposal);
+  return true;
+}
+
 /** «È arrivato tutto come da DDT» senza foto in questo messaggio. true = servito. */
 async function arrivalFromDocument(turn: Turn, open: repo.ProposalRow[], choice: repo.ProposalRow | null, options: readonly StoredOption[], body: string): Promise<boolean> {
-  const offered = options.find((o) => o.draft?.actionId === RECEIVE_ACTION);
+  const offered = options.find((o) => isArrival(o.draft?.actionId));
   if (choice && offered) { await takeChoice(turn, choice, offered); return true; }
   // Una bozza di merce arrivata è già aperta: si ripresenta quella (stato riletto), non ne nasce una seconda.
-  const current = open.find((p) => draftOf(p)?.actionId === RECEIVE_ACTION);
+  const current = open.find((p) => isArrival(draftOf(p)?.actionId));
   if (current) {
     const stored = current.payload as unknown as StoredPayload;
     const draft = draftOf(current)!;
@@ -1119,6 +1179,11 @@ async function showPrepared(
     if (replace) await repo.transitionProposal(replace.id, { status: replace.status, revision: replace.revision }, { status: 'superseded' });
   };
   switch (result.kind) {
+    case 'continue':
+      await retire();
+      turn.out.push(text(...(preface ? [preface] : []), result.preface));
+      await propose(turn, result.next, null, notes, sourceEventId, null);
+      return;
     case 'blocked':
     case 'done':
       await retire();
@@ -1177,6 +1242,10 @@ async function showPrepared(
         : await insertProposal(turn, { ...base, kind: 'write', actionId: draft.actionId, payload: stored, summary, fingerprint: prepared.fingerprint, requestKey });
       if (!proposal) { turn.out.push(text('Questa proposta è cambiata nel frattempo: riscrivimi la richiesta.')); return; }
       if (preface) turn.out.push(text(preface));
+      // Pratica del DDT (100): il tocco su «Merce arrivata» È la conferma dell'apertura (archivia la foto e apre la
+      // pratica, nessun carico). Stesso percorso idempotente di una conferma; subito dopo la prima domanda o
+      // «Registra carico»: un DDT pulito costa due tocchi, come prima.
+      if (draft.actionId === PRACTICE_OPEN && !replace) { await confirm(turn, proposal); return; }
       turn.out.push(result.sim
         ? simulationMessage({ proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes, confirmLabel: result.confirmLabel, verdict: result.sim.verdict, fit: result.sim.fitLabel })
         : proposalMessage({
@@ -1263,8 +1332,25 @@ function answerPayload(pending: StoredPending, reply: string, turn: Turn): Recor
       line.quantity = quantity.amount;
       return settled();
     }
-    default:
-      return null;
+    default: {
+      // 100 — pratica del DDT: la risposta riguarda la riga `index` (posizione sul foglio).
+      if (!pending.field.startsWith('payload.practice_')) return null;
+      const field = pending.field.slice('payload.'.length);
+      let supplierId: string | null = null;
+      if (field === 'practice_supplier') {
+        const found = findMentions(tokens, turn.catalog.suppliers);
+        if (found.mentions.length === 1 && found.ambiguous.length === 0) supplierId = found.mentions[0].ref.id;
+      }
+      // «la riga 3 è Latte intero»: un ingrediente ESISTENTE nominato senza dubbi (mai il più simile).
+      if (field === 'practice_link') {
+        const row = /^la riga (\d+) (?:e|è)\b/iu.exec(reply.trim());
+        const found = findMentions(tokens, turn.catalog.ingredients);
+        if ((!row || Number(row[1]) === pending.index) && found.mentions.length === 1 && found.ambiguous.length === 0) {
+          return practiceAnswer(field, pending.index, `prodotto:${found.mentions[0].ref.id}`, payload, turn.today, null);
+        }
+      }
+      return practiceAnswer(field, pending.index, reply, payload, turn.today, supplierId);
+    }
   }
 }
 
@@ -1373,7 +1459,7 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
   if (pending.field.startsWith('payload.')) {
     const patched = pending.draft ? answerPayload(pending, reply, turn) : null;
     if (!patched) {
-      if (pending.field === 'payload.supplier') {
+      if (pending.field === 'payload.supplier' || pending.field === 'payload.practice_supplier') {
         // La risposta è un comando nuovo? Allora non è una risposta a questa domanda.
         if (interpret(reply, ictx).some((o) => o.type !== 'unknown')) return false;
         const names = turn.catalog.suppliers.map((s) => s.name);
@@ -1528,9 +1614,12 @@ async function confirm(turn: Turn, proposal: repo.ProposalRow): Promise<void> {
     case 'taken': turn.out.push(statusReply(turn, settled.current)); return;
     case 'applied':
       turn.out.push(text(...settled.receipt.lines));
-      // Il seguito dichiarato dall'azione (solo consultazioni): la risposta aggiornata, con i suoi pulsanti.
+      // Il seguito dichiarato dall'azione: una consultazione con i suoi pulsanti, oppure (pratica del DDT, 100)
+      // il passo successivo della stessa pratica, riletto dal gestionale: un'altra anteprima, un'altra conferma.
       if (settled.receipt.next && ACTIONS.get(settled.receipt.next.actionId)?.kind === 'read') {
         await present(turn, { type: 'read', draft: settled.receipt.next }, proposal.source_event_id);
+      } else if (settled.receipt.next?.actionId === PRACTICE) {
+        await propose(turn, settled.receipt.next, null, [], proposal.source_event_id, null);
       }
       return;
     case 'changed': {
@@ -1654,7 +1743,11 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
         read: { quantity: l.quantity, unit: l.unit },
       })),
     });
-    const arrival: Draft = { actionId: RECEIVE_ACTION, payload: arrivalPayload() };
+    // 100 — ogni DDT con righe lette: la merce arrivata passa dalla pratica, che tiene lotti, scadenze, confezioni e
+    // prezzi del documento fino al carico (addendum all'ADR 015). Un DDT pulito costa gli stessi due tocchi di prima.
+    const opening = practiceOpenPayload({ ...reading, lines: reading.lines.map((l) => ({ ...l, doubt: l.doubt ?? null })) });
+    const viaPractice = reading.documentType === 'delivery_note' && reading.lines.length > 0;
+    const arrival: Draft = viaPractice ? { actionId: PRACTICE_OPEN, payload: opening } : { actionId: RECEIVE_ACTION, payload: arrivalPayload() };
     const toCatalog: Draft = { actionId: CATALOG_ACTION, payload: arrivalPayload() };
     const isDdt = reading.documentType === 'delivery_note';
     const archive: Draft = { actionId: 'documents.archive_source', payload: docPayload('archive') };
@@ -1673,6 +1766,13 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
     // Senza didascalia la stessa foto può voler dire cose diverse: un solo messaggio dice che cosa è
     // stato riconosciuto (dai campi estratti, non da un pezzo di trascrizione) e fa scegliere l'operazione.
     const summary = documentSummary(reading, docSupplier);
+    if (viaPractice) {
+      // Subito dopo la lettura: che cosa richiede attenzione, in una riga.
+      // Confezioni e quantità le dice già il «Da completare» della lettura: qui solo ciò che aggiunge la pratica.
+      const attention = attentionLine({ number: reading.number, lines: opening.lines, supplierKnown: !!reading.supplierId, skip: ['pack', 'quantity'] });
+      // Solo se c'è qualcosa da dire: il riepilogo del documento dice già numero e righe.
+      if (attention.items.length > 0) summary.push(`Da verificare: ${joinItaliano(attention.items)}.`);
+    }
     if (reading.lines.length === 0) {
       // Niente righe: archiviare o confrontare non si può. Resta ciò che non dipende dalle righe.
       if (reading.documentType === 'invoice') {

@@ -1,5 +1,5 @@
 -- =============================================================================
--- 101_web_agent_channel_down.sql — ritorno della 100. Mai in avanti.
+-- 101_web_agent_channel_down.sql — ritorno della 101. Mai in avanti.
 -- Il codice che apre la chat dell'agente nel sito va tolto PRIMA di questo ritorno. I collegamenti `web`
 -- si chiudono (le loro proposte aperte vengono revocate da `whatsapp_close_links`, 095) e poi si eliminano
 -- con i loro eventi di conversazione (`whatsapp_events.link_id` → null per le righe che restano): sono

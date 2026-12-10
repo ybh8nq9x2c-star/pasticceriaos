@@ -145,6 +145,11 @@ ricezioni reali (scan/DDT/parziali). Non aggiungere un quarto path: estendi ques
 
 ## DDT → catalogo → ricevimento (094, ADR 015 · addendum)
 
+> **Dalla 100 ogni DDT con righe lette passa dalla pratica** (sezione «Pratica del DDT da una foto» sotto;
+> ADR 015, addendum «una foto, una pratica»): lotti, scadenze e prezzi richiedono la pratica, che con la 094
+> li perdeva. La RPC e le garanzie qui sotto restano quelle; cambia chi la chiama e quante volte (bozze
+> `draft` + un solo carico). Un DDT pulito costa ancora due tocchi.
+
 Una pasticceria può partire dal catalogo vuoto: il primo DDT crea i prodotti, li collega al fornitore e
 carica la merce dichiarata arrivata, con **una** conferma. Non è un quarto write-path: lo stock si muove
 solo da `complete_purchase_receipt`, chiamata dentro la RPC.
@@ -235,3 +240,40 @@ muove solo da «Conferma e aggiorna magazzino».
   8 su 8), `e2e/tests/998-ricevimento-residuo.spec.ts` (la frase sulla pagina),
   `modules/whatsapp/__integration__/30-arrivo-oltre-residuo-chat.itest.ts` (la stessa frase in chat).
 
+## Pratica del DDT da una foto (100, candidato locale)
+
+- `receive_delivery_note` v2: `practice`, `draft`, `document_id`, per riga `seen_state`, `position`, `lot`/`expiry`
+  con provenienza (`read` | `confirmed` | `corrected`), `lots` (somma = quantità, P0293; figlie `key#lotto-N`),
+  `extra` (figlia `#fuori-ordine`, off_order), `pack` {size, basis, remember} → `supplier_item_links.pack_*`.
+- `complete_purchase_receipt` v5: le righe off_order si caricano fuori dall'ordine (4 kg sull'ordine + 3 separati).
+- `set_receipt_supplier` / `add_practice_supplier`: sotto lock; chi arriva secondo con un altro fornitore è respinto.
+- `practice-state.ts`: `loadPractice` (righe + figlie + hash di stato), `sheetOf` (ciò che dice il FOGLIO: l'unità
+  del DDT, non quella di magazzino), ricerca per documento, sha e numero. Lo usano chat e `PracticePanel`.
+- `document_line_items`: `code`, `lots_read`, `expiry_read`, `expiry_unreadable`, `normalized_price` (solo documentale).
+- **Più DDT, un ordine**: un secondo DDT di un ordine con il ricevimento già aperto scrive in quella sessione (061: una
+  sola), con `receiptId` visto nel riepilogo come nella 094; la riga nuova resta sulla riga d'ordine anche se un'altra
+  l'ha già adottata (ADR 006), l'eccedenza va nella figlia `#fuori-ordine`. La pratica è (ricevimento, documento):
+  `loadPractice(receiptId, documentId)` legge solo le righe collegate da quel documento (`document_line_items.receipt_line_id`),
+  numero e data sono del documento, `foreignPending` elenca le bozze degli altri DDT (restano loro: il carico NON le
+  prende), `practiceClosed` dice se la pratica DI QUEL DDT è finita. `otherReceiptDocuments` alimenta la pagina (un
+  pannello e un «Apri documento» per DDT; «Da confermare» sulle bozze).
+- **Carico per documento**: con `document_id` `receive_delivery_note` carica solo il perimetro del documento
+  (`post_receipt_lines(receipt, line_ids)`, interna, non concessa ad `authenticated`); senza documento e da
+  `complete_purchase_receipt` tutto il ricevimento. Una riga con ordine porta `seenOrderReceived` (ricevuto della riga
+  d'ordine visto, sua unità): diverso sotto lock → P0290 'order'. L'impronta del riepilogo include solo le righe d'ordine
+  di quel DDT. `extra` = intera quantità è ammesso (residuo già ricevuto: tutto fuori ordine). **Più lotti oltre il residuo**
+  (`lots` + `extra` insieme): la quantità sull'ordine riempie i lotti nell'ordine del DDT, il resto di ogni lotto entra
+  in una figlia fuori ordine dello stesso lotto (`#fuori-ordine` per il lotto 1, `#lotto-N#fuori-ordine` per gli altri),
+  con `part_of` = la riga del DDT. Regola fissa, la stessa in anteprima (`splitLotsOnOrder` in `ddt-practice.ts`):
+  anteprima, ricevuta (`posted` in ordine di DDT) e movimenti coincidono. La chat ricompone i lotti dalle parti
+  (raggruppate per lotto e scadenza) e rifà il piano sul residuo di adesso; `lots: []` toglie le parti non caricate. I
+  lotti di una riga già caricata in parte non cambiano (P0290); la parte fuori ordine sì. Le righe senza documento le
+  carica solo `complete_purchase_receipt` (sito), che oltre il residuo rifiuta (P0046) e non divide: la barra di
+  conferma rimanda a «Registra questo DDT» nel pannello della pratica (`PracticeRegister`, `whatsapp/site-practice.ts`):
+  la stessa azione `receipts.practice` della chat, con l'impronta dell'anteprima mostrata ricontrollata al tocco
+  (cambiata → nessuna scrittura, ripartizione nuova); se la stessa persona ha lo stesso riepilogo aperto in chat si
+  conferma quella riga (il vecchio pulsante trova «Già fatto»), altrimenti una bozza dell'app (098). Collaudi: 17 (5801 + 5802), 38 (bozza dell'altro DDT, concorrenza,
+  ripresa), 39 (più lotti oltre il residuo, dalla foto in Telegram), SQL `ddt_two_documents_one_order.test.sql` e
+  `ddt_lots_over_residual.test.sql`, integrazione 40 (dal sito, residuo cambiato, sito + chat insieme), e2e 86 T10 (due pannelli, due foto) e T11 (tablet:
+  foto in Telegram, «Registra questo DDT» nell'app, lotti LZA/LZB nel sito).
+- Punto aperto (ADR 007): la promozione DDT → catalogo resta della fattura verificata (`documents.apply_prices`).

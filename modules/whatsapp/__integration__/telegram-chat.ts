@@ -33,7 +33,7 @@ export class TelegramTestChat {
 
   async deliver(update: Record<string, unknown>): Promise<TelegramSent[]> {
     const from = this.sent.length;
-    await handleTelegramUpdate(CONFIG, telegramUpdateSchema.parse(update), { client: this.client, mimo: this.engine.deps().mimo, ratePerMinute: 100_000, ...(this.claude ? { claude: this.claude } : {}) });
+    await handleTelegramUpdate(CONFIG, telegramUpdateSchema.parse(update), { client: this.client, mimo: this.engine.deps().mimo, ratePerMinute: 100_000, ...(this.engine.clock ? { now: this.engine.clock } : {}), ...(this.claude ? { claude: this.claude } : {}) });
     return this.sent.slice(from);
   }
   message(part: Record<string, unknown>, chat: { id: number; type: string } = { id: this.chatId, type: 'private' }) {

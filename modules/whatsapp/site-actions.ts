@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { getErrorMessage } from '@/lib/errors';
 import { cancelFromSite, confirmFromSite, type SiteOutcome } from './site';
+import { registerPracticeFromSite, type RegisterOutcome } from './site-practice';
 
 const input = z.object({ id: z.string().uuid(), revision: z.number().int().min(0) }).strict();
 
@@ -28,4 +29,20 @@ export async function confirmProposalAction(raw: { id: string; revision: number 
 
 export async function cancelProposalAction(raw: { id: string; revision: number }): Promise<ProposalActionResult> {
   return run(raw, cancelFromSite);
+}
+
+const registerInput = z.object({
+  receiptId: z.string().uuid(), documentId: z.string().uuid().nullable(), seen: z.string().min(1).max(200), requestKey: z.string().uuid(),
+}).strict();
+
+/** «Registra questo DDT» dal pannello della pratica (site-practice.ts): stessa anteprima e stesso comando della chat. */
+export async function registerPracticeAction(raw: { receiptId: string; documentId: string | null; seen: string; requestKey: string }): Promise<RegisterOutcome | { outcome: 'error'; message: string }> {
+  try {
+    const { receiptId, documentId, seen, requestKey } = registerInput.parse(raw);
+    const result = await registerPracticeFromSite(receiptId, documentId, seen, requestKey);
+    if (result.outcome === 'applied') revalidatePath('/', 'layout');
+    return result;
+  } catch (error) {
+    return { outcome: 'error', message: getErrorMessage(error) };
+  }
 }

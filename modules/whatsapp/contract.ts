@@ -54,7 +54,9 @@ export interface ChooseOption {
  * Campo del payload ancora aperto: la risposta completa SOLO quello. `arrival_amount` è la quantità arrivata su un
  * ordine (`receipts.record`): la chiede il quadro dell'arrivo («Quanto è arrivato?»), e la risposta rifà il quadro.
  */
-export type OpenField = 'supplier' | 'date' | 'number' | 'lot' | 'line_quantity' | 'arrival_amount';
+export type OpenField = 'supplier' | 'date' | 'number' | 'lot' | 'line_quantity' | 'arrival_amount'
+  /** 100 — pratica del DDT: la risposta va a `practiceAnswer` (handlers/practice), sulla riga `index` (posizione sul foglio). */
+  | 'practice_supplier' | 'practice_pack' | 'practice_remember' | 'practice_lots' | 'practice_expiry' | 'practice_quantity' | 'practice_link' | 'practice_links';
 
 /**
  * Simulazione del piano di un giorno (`production.plan_check`): il riepilogo è la risposta stessa, con pulsanti
@@ -81,7 +83,9 @@ export type PreviewResult<R> =
       /** La domanda riguarda QUESTO ordine (arrivo oltre il residuo): ordine, fornitore e prodotto si fissano nel quadro. */
       pin?: { orderId: string; supplierId: string; ingredientProductId: string };
     }
-  | { kind: 'done'; message: string };
+  | { kind: 'done'; message: string }
+  /** Il lavoro è già un'altra operazione (pratica del DDT già aperta, 100): si dice perché e si passa alla sua anteprima. */
+  | { kind: 'continue'; preface: string; next: { actionId: string; payload: Record<string, unknown> } };
 
 export interface Receipt {
   /** Esito verificato, già in forma di messaggio. */

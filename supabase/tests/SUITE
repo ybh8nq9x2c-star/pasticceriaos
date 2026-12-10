@@ -43,6 +43,8 @@ reduction_receiving_documents.test.sql
 reduction_production_lots_closing.test.sql
 reduction_quick_produce_plan.test.sql
 ddt_catalog_receiving.test.sql
+ddt_two_documents_one_order.test.sql
+ddt_lots_over_residual.test.sql
 team_access_channel_links.test.sql
 archive_stale_draft_receipts.test.sql
 reporting_overview.test.sql

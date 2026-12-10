@@ -88,6 +88,15 @@ export interface TableLine {
    * prezzo tenere lo decide `verifiedUnitPrice` con la quantità che si registra davvero.
    */
   printed: LinePricing | null;
+  /** 100 — la cella della scadenza c'è ma non si legge: la scadenza resta APERTA (non «senza scadenza»). */
+  expiryUnreadable?: boolean;
+  /** 100 — più lotti stampati sulla stessa riga («A2611 + B2614», scadenze nello stesso ordine): si chiede la divisione. */
+  lots?: { lot: string | null; expiry: string | null }[];
+  /**
+   * 100 — prezzo, sconto e importo com'erano stampati, anche quando il documento non li rende verificabili
+   * (`printed` resta il dato verificato). Il prezzo vale per l'unità del documento (`unitSaid` o `unit`).
+   */
+  listed?: { price: number | null; discount: string | null; factor: number | null; amount: number | null } | null;
 }
 
 export interface DdtTable {
@@ -151,6 +160,8 @@ const THOUSANDS = /^-?\d{1,3}(?:\.\d{3})+,\d{1,5}$/u;
 // Una data ha tre parti, oppure mese/anno con la barra: «5.00» e «1,00» sono numeri, non date.
 const DATE_LIKE = /^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}$|^\d{1,2}[/\-]\d{4}$/u;
 const CODE_LIKE = /^[\p{L}\d][\p{L}\d\-./_]{0,24}$/u;
+/** 100 — più lotti o più scadenze nella stessa cella, nello stesso ordine: «A2611 + B2614». */
+const MULTI = /\s+\+\s+/u;
 
 function toNumber(raw: string): number | null {
   const value = raw.replace(/[€\s]/gu, '');
@@ -172,8 +183,8 @@ function fits(role: ColumnRole, cell: string): boolean {
     case 'packages': return /^\d{1,4}(?:[.,]0+)?$/u.test(bare);
     case 'unit': return /^[\p{L}.]{1,8}$/u.test(bare);
     case 'quantity': return quantityOf(bare).kind !== 'unrecognized' && !DATE_LIKE.test(bare);
-    case 'expiry': return DATE_LIKE.test(bare);
-    case 'lot': return CODE_LIKE.test(bare) || /^lotto\b/iu.test(bare);
+    case 'expiry': return bare.split(MULTI).every((part) => DATE_LIKE.test(part.trim()));
+    case 'lot': return bare.split(MULTI).every((part) => CODE_LIKE.test(part.trim())) || /^lotto\b/iu.test(bare);
     case 'price': { const n = toNumber(bare); return n !== null && n >= 0; }
     case 'discount': return /^-?\d{1,3}(?:[.,]\d{1,4})?(?:\s*%)?(?:\s*\+\s*\d{1,3}(?:[.,]\d{1,4})?(?:\s*%)?)*$/u.test(bare);
     case 'amount': return toNumber(bare) !== null;
@@ -396,11 +407,17 @@ export function findItemTable(lines: readonly string[]): DdtTable | null {
     const packages = toNumber(cell('packages').replace(HANDWRITTEN, ' ').trim());
     line.packages = packages !== null && Number.isInteger(packages) ? packages : null;
     const expiry = cell('expiry').replace(HANDWRITTEN, ' ').trim();
-    line.expiry = DATE_LIKE.test(expiry) ? expiry : null;
+    const expiries = expiry.split(MULTI).map((e) => e.trim());
+    line.expiry = DATE_LIKE.test(expiries[0]) ? expiries[0] : null;
+    if (at('expiry') >= 0 && expiry !== '' && isHole(expiry)) line.expiryUnreadable = true;
 
     const lotCell = at('lot') >= 0 ? cell('lot').replace(HANDWRITTEN, ' ').trim() : '';
+    const lotParts = lotCell.split(MULTI).map((l) => l.trim()).filter(Boolean);
     if (lotCell && isHole(lotCell)) line.lotUnreadable = true;
-    else if (lotCell) line.lotNumber = lotCell.replace(/^lotto\s*[:.]?\s*/iu, '');
+    else if (lotParts.length > 1) {
+      line.lots = lotParts.map((lot, k) => ({ lot, expiry: expiries[k] && DATE_LIKE.test(expiries[k]) ? expiries[k] : null }));
+      line.lotNumber = lotParts[0];
+    } else if (lotCell) line.lotNumber = lotCell.replace(/^lotto\s*[:.]?\s*/iu, '');
     else if (LOT_HOLE.test(descriptionRaw)) line.lotUnreadable = true;
     else line.lotNumber = LOT_IN_TEXT.exec(descriptionRaw)?.[1] ?? null;
 
@@ -415,6 +432,15 @@ export function findItemTable(lines: readonly string[]): DdtTable | null {
       if (!unit) line.doubt = 'unit';
       // Prezzo, sconto e importo: solo se ciascuno ha la SUA cella (nessun allineamento indovinato).
       const placed = (role: ColumnRole) => at(role) >= 0 && aligned.byColumn[at(role)] !== null;
+      if (placed('price') || placed('amount')) {
+        const discountCell = placed('discount') ? cell('discount').replace(HANDWRITTEN, ' ').trim() : '';
+        line.listed = {
+          price: placed('price') ? toNumber(cell('price').replace(HANDWRITTEN, ' ').trim()) : null,
+          discount: discountCell || null,
+          factor: at('discount') < 0 || placed('discount') ? discountFactor(discountCell) : null,
+          amount: placed('amount') ? toNumber(cell('amount').replace(HANDWRITTEN, ' ').trim()) : null,
+        };
+      }
       if (placed('price') && placed('amount') && (at('discount') < 0 || placed('discount'))) {
         const price = toNumber(cell('price').replace(HANDWRITTEN, ' ').trim());
         const amount = toNumber(cell('amount').replace(HANDWRITTEN, ' ').trim());

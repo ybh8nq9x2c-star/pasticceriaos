@@ -13,6 +13,7 @@ import { getErrorMessage, DatabaseError } from '@/lib/errors';
 import { parseUnitMismatch, unitMismatchText, stripRpcPrefix } from './receipt-errors';
 import { formField, type ActionState } from '@/lib/utils';
 import * as service from './service';
+import * as documentReceiving from './document-receiving';
 import type { ReceiptMode } from './types';
 
 function basePath(mode: ReceiptMode): string {
@@ -425,4 +426,35 @@ export async function cancelReceiptAction(
   }
   revalidateReceipt(mode, receiptId);
   redirect(basePath(mode));
+}
+
+// ── 100 · Pratica del DDT da una foto: il fornitore si aggiunge o si collega dall'app ──
+/**
+ * «Aggiungi fornitore» dalla pratica: crea il fornitore (owner e baker, ADR 016) e lo collega alla pratica
+ * sotto lock; poi si torna alla pratica, dove la chat e l'app riprendono dalla riga in corso.
+ */
+export async function addPracticeSupplierAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const receiptId = formField(formData, 'receiptId') ?? '';
+  try {
+    await documentReceiving.addPracticeSupplier({
+      receiptId, name: formField(formData, 'name'), email: formField(formData, 'email'),
+      phone: formField(formData, 'phone') ?? '', notes: formField(formData, 'notes') ?? '',
+    });
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+  revalidatePath('/suppliers');
+  revalidateReceipt('bakery', receiptId);
+  redirect(`/receipts/${receiptId}?fornitore=aggiunto#pratica`);
+}
+
+/** «Collega a un fornitore esistente»: chi arriva secondo con un altro fornitore trova la pratica già collegata. */
+export async function linkPracticeSupplierAction(receiptId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    await documentReceiving.setReceiptSupplier(receiptId, formField(formData, 'supplierId') ?? '');
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+  revalidateReceipt('bakery', receiptId);
+  return { status: 'success', message: 'Pratica collegata al fornitore.' };
 }

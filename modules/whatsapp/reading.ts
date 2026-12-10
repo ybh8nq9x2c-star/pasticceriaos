@@ -90,6 +90,11 @@ export interface DocumentLine {
    * chiede in «Merce arrivata»): serve alla pratica del ricevimento, dove la riga resta da verificare.
    */
   uncertain?: true;
+  /** 100 — scadenza stampata (gg/mm/aaaa com'è sul foglio), cella illeggibile, più lotti sulla riga, prezzo com'è stampato. */
+  expiry?: string | null;
+  expiryUnreadable?: boolean;
+  lots?: { lot: string | null; expiry: string | null }[];
+  listed?: { price: number | null; discount: string | null; factor: number | null; amount: number | null } | null;
 }
 
 /** Un importo com'è stampato («1.234,56», «545,90», «545.90») → numero; null se non è un importo. */
@@ -146,6 +151,56 @@ export interface DocumentReading {
   /** Un taglio che può nascondere righe o dati: potrebbero mancare. */
   cut: boolean;
   coverage: 'complete' | 'partial';
+  /** 100 — la riga del fornitore e i suoi recapiti come stampati, gli importi del piede separati. */
+  supplierRead?: SupplierRead | null;
+  amounts?: DocumentAmounts;
+}
+
+export interface SupplierRead { name: string | null; vat: string | null; email: string | null; phone: string | null }
+export interface DocumentAmounts { goods: number | null; vat: number | null; transport: number | null; other: number | null; total: number | null }
+
+const VAT = /(?<![\p{L}])p(?:artita|\.)?\s*i\.?v\.?a\.?\s*[:.]?\s*(?:it\s*)?(\d{11})\b/iu;
+const EMAIL = /\b([\w.+-]+@[\w-]+(?:\.[\w-]+)+)\b/u;
+const PHONE = /\btel(?:efono|\.)?\s*[:.]?\s*([+\d][\d .\-/]{5,20}\d)/iu;
+/**
+ * 100 — Fornitore come stampato: il nome dalla prima riga, P. IVA, email e telefono SOLO dal blocco del
+ * mittente (le righe prima di «Codice cliente», «Destinatario», «Spett.»: la P. IVA del cliente non è sua).
+ */
+export function readSupplier(lines: readonly string[], name: string | null): SupplierRead {
+  const block: string[] = [];
+  for (const line of lines.slice(0, 14)) {
+    if (/cod(?:ice|\.)?\s*cliente|destinatari|spett\.?|\|/iu.test(line)) break;
+    block.push(line);
+  }
+  const find = (re: RegExp) => block.map((l) => re.exec(l)?.[1] ?? null).find((v) => v) ?? null;
+  return { name, vat: find(VAT), email: find(EMAIL)?.toLowerCase() ?? null, phone: find(PHONE)?.trim() ?? null };
+}
+
+const AMOUNT = String.raw`(?:eur(?:o)?|€)?\s*(\d{1,3}(?:[.\s]\d{3})*,\d{1,2}|\d+(?:[.,]\d{1,2})?)`;
+const LABELS: [keyof DocumentAmounts, RegExp][] = [
+  ['goods', new RegExp(String.raw`(?:totale\s+merce|imponibile)\s*[:.]?\s*${AMOUNT}`, 'iu')],
+  ['vat', new RegExp(String.raw`(?<![\p{L}])(?:totale\s+)?iva(?:\s+\d{1,2}\s*%)?\s*[:.]?\s*${AMOUNT}`, 'iu')],
+  ['transport', new RegExp(String.raw`(?:spese\s+(?:di\s+)?)?trasporto\s*[:.]?\s*${AMOUNT}`, 'iu')],
+  ['other', new RegExp(String.raw`(?:altre\s+spese|spese\s+(?:varie|accessorie|incasso)|contribut\w*)\s*[:.]?\s*${AMOUNT}`, 'iu')],
+  ['total', new RegExp(String.raw`totale\s+(?:documento|d\.?d\.?t\.?|generale|da\s+pagare)\s*[:.]?\s*${AMOUNT}`, 'iu')],
+];
+/** 100 — Importi del piede, ciascuno dalla SUA etichetta: totale merce ≠ IVA ≠ trasporto ≠ totale documento. */
+export function readAmounts(lines: readonly string[]): DocumentAmounts {
+  const out: DocumentAmounts = { goods: null, vat: null, transport: null, other: null, total: null };
+  for (const line of lines) {
+    if (line.includes('|') && !/totale|imponibile|iva|trasporto|spese/iu.test(line)) continue;
+    for (const segment of line.split(/\s+[-–·|]\s+|\s{3,}/u)) {
+      if (/data\s+(?:del\s+)?trasporto|data\s+(?:di\s+)?consegna/iu.test(segment)) continue;
+      for (const [key, re] of LABELS) {
+        if (out[key] !== null) continue;
+        // «P. IVA 0987…» è la partita IVA, non l'importo dell'IVA.
+        if (key === 'vat' && /p(?:artita|\.)?\s*i\.?v\.?a/iu.test(segment)) continue;
+        const m = re.exec(segment);
+        if (m) { out[key] = amountOf(m[1]); break; }
+      }
+    }
+  }
+  return out;
 }
 
 export function isCut(issues: readonly TranscriptIssue[]): boolean {
@@ -491,6 +546,8 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
         quantity: l.doubt === 'alignment' || l.doubt === 'unrecognized' ? null : l.quantity,
         unit: l.unit, unitSaid: l.unitSaid, doubt: l.doubt, check: l.doubt === 'arithmetic' ? l.arithmetic : null, printed: l.printed,
         lotNumber: l.lotNumber, lotUnreadable: l.lotUnreadable, handwritten: l.handwritten,
+        ...(l.expiry ? { expiry: l.expiry } : {}), ...(l.expiryUnreadable ? { expiryUnreadable: true } : {}),
+        ...(l.lots ? { lots: l.lots } : {}), ...(l.listed ? { listed: l.listed } : {}),
       }))
     : textLines(rawLines, sources);
   // Un taglio segnalato su una riga letta: se i suoi numeri tornano fra loro la riga è intera;
@@ -532,6 +589,8 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
     ...(unsure.unplaced.length > 0 ? { uncertainUnplaced: unsure.unplaced } : {}),
     cut: source.blocking,
     coverage: source.blocking ? 'partial' : 'complete',
+    supplierRead: readSupplier(rawLines, loose.supplierName),
+    amounts: readAmounts(rawLines),
   };
 }
 
