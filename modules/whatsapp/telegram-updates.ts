@@ -23,6 +23,7 @@ import { createTelegramClient, type TelegramClient, type TelegramUpdate } from '
 import { acquireInbound, ACQUIRED_LEASE_MS, expireAcquired, handleInbound, processAcquired, resendAcquired, type EngineDeps } from './engine';
 import type { Inbound } from './meta';
 import { mimoDepsFromEnv, type MimoDeps } from './mimo';
+import { claudeDepsFromEnv, type ClaudeDeps } from './claude';
 import { CHANNEL_WORDS, notMemberNotice, revokedByOwnerNotice } from './render';
 import * as repo from './repository';
 import { createTelegramTransport, telegramPrivateSender, telegramSender, telegramToInbound, type TelegramBenchConfig } from './telegram';
@@ -41,6 +42,7 @@ export const PRODUCTION_START = [
 export interface BenchDeps {
   client?: TelegramClient;
   mimo?: MimoDeps;
+  claude?: ClaudeDeps;
   now?: () => Date;
   ratePerMinute?: number;
   interruptedAfterMs?: number;
@@ -65,6 +67,7 @@ function engineDeps(client: TelegramClient, chatId: number, deps: BenchDeps): En
   return {
     transport: createTelegramTransport(client, chatId),
     mimo: deps.mimo ?? mimoDepsFromEnv(),
+    claude: deps.claude ?? claudeDepsFromEnv(),
     now: deps.now ?? (() => new Date()),
     channel: 'telegram',
     ...(deps.ratePerMinute ? { ratePerMinute: deps.ratePerMinute } : {}),

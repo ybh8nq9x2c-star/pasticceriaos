@@ -33,7 +33,7 @@ import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pend
 import { amendFrame, answerPending, interpret, leavesOrderQuestion, type Outcome, type PreviousTopic } from './interpret';
 import { buildVocabulary, findDates, findQuantities, fold, formatDate, romeDay, tokenize } from './language';
 import type { Inbound, OutMessage, Transport } from './meta';
-import { transcribe, type MimoDeps, type MimoResult } from './mimo';
+import { MIMO_MODEL, transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes, type TranscriptIssue } from './reading';
 import { ACTIONS, FORBIDDEN_REPLY, previewWrite, readAnswer, userMessage, type Prepared } from './registry';
 import { CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName } from './render';
@@ -46,10 +46,17 @@ import { findMentions } from './resolve';
 import { runAsMember } from './session';
 import { isInterrupted, recoverProposal, refusal, settleProposal, type StoredPayload } from './settle';
 import { isTechnical, logTechnical } from './errors';
+import { isPhraseActive, photoGoesToClaude, transcribePhoto, type ClaudeDeps } from './claude';
+import { MAX_PHRASE_CHARS, rephrase, rereadPhrase, storedPhrase, unrecognised, type PhraseRecord } from './phrase';
 
 export interface EngineDeps {
   transport: Transport;
   mimo: MimoDeps;
+  /**
+   * Claude per il canale (`claude.ts`): frasi libere non riconosciute e, se scelto, foto dei documenti.
+   * Assente o spento = il comportamento di sempre, senza nessuna chiamata.
+   */
+  claude?: ClaudeDeps;
   now: () => Date;
   /** Messaggi al minuto per mittente (default 20). */
   ratePerMinute?: number;
@@ -493,7 +500,11 @@ async function dispatch(turn: Turn, message: Inbound): Promise<void> {
         turn.out.push(text(`${tg ? 'Questa chat è già collegata' : 'Questo numero è già collegato'} alla tua pasticceria.`));
         return;
       }
-      await repo.patchEvent(turn.event.id, { transcript: { text: body, issues: [], status: 'leggibile', source: 'typed' } satisfies StoredTranscript });
+      // Rielaborazione dello stesso evento: la riformulazione già pagata per questo testo resta sull'evento.
+      const kept = storedPhrase(turn.event.transcript, body);
+      const typed = { text: body, issues: [], status: 'leggibile', source: 'typed', ...(kept ? { rephrase: kept } : {}) } satisfies StoredTranscript & { rephrase?: PhraseRecord };
+      await repo.patchEvent(turn.event.id, { transcript: typed });
+      turn.event.transcript = typed as unknown as Record<string, unknown>;
       return onText(turn, body);
     }
     case 'audio': {
@@ -564,10 +575,13 @@ async function readMedia(turn: Turn, message: Inbound, mode: 'audio' | 'immagine
     turn.event.media_sha256 = sha;
     return reused;
   }
-  const result = await transcribe({ mode, bytes: file.bytes, mime: file.mime ?? message.media.mime ?? (mode === 'audio' ? 'audio/ogg' : 'image/jpeg'), seconds }, turn.deps.mimo);
+  const media = { mode, bytes: file.bytes, mime: file.mime ?? message.media.mime ?? (mode === 'audio' ? 'audio/ogg' : 'image/jpeg'), seconds };
+  // Le foto vanno a Claude solo se scelto per il canale; i vocali restano a MiMo. Nessun ripiego da uno all'altro.
+  const claude = mode === 'immagine' && photoGoesToClaude(turn.deps.claude) ? turn.deps.claude : null;
+  const result = claude ? await transcribePhoto(media, claude) : await transcribe(media, turn.deps.mimo);
   // Contatori e costi, mai il contenuto.
   await repo.insertAiCall({
-    eventId: turn.event.id, organizationId: turn.link.organization_id, mode, model: 'mimo-v2.6-flash', outcome: result.outcome,
+    eventId: turn.event.id, organizationId: turn.link.organization_id, mode, model: claude ? claude.photoModel : MIMO_MODEL, outcome: result.outcome,
     inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens, latencyMs: result.usage.latencyMs, cost: result.usage.cost,
   }).catch(() => undefined);
   if (result.outcome !== 'leggibile' && result.outcome !== 'parziale') {
@@ -709,7 +723,38 @@ async function onText(turn: Turn, body: string): Promise<void> {
       return;
     }
   }
+  // Frase libera che l'interprete non riconosce (oggi: l'aiuto generico). Se il canale ha Claude acceso, una sola
+  // chiamata la riscrive in una forma nota e la forma ripassa dall'interprete: tutto il resto è il percorso di sempre.
+  if (!waiting && outcomes.every(unrecognised)) {
+    const again = await freePhrase(turn, body);
+    if (again) {
+      turn.out.push(text(`Ho capito: «${again.phrase}»`));
+      await presentAll(turn, again.outcomes, null);
+      return;
+    }
+  }
   await presentAll(turn, outcomes, null);
+}
+
+/**
+ * Riformulazione di una frase non riconosciuta. Al più UNA chiamata per evento: l'esito resta sull'evento prima di
+ * agire, e una riconsegna o una rielaborazione lo riusa. Al modello va solo il testo del messaggio. Ritorna null
+ * quando vale la risposta di oggi (spento, errore, non pertinente, scartata dai controlli, ancora non capita).
+ */
+async function freePhrase(turn: Turn, body: string): Promise<{ phrase: string; outcomes: Outcome[] } | null> {
+  const claude = turn.deps.claude;
+  if (!isPhraseActive(claude) || body.length > MAX_PHRASE_CHARS) return null;
+  let stored = storedPhrase(turn.event.transcript, body);
+  // Un errore tecnico non è una lettura: la rielaborazione può ritentare. Ogni altro esito vale e non si ripaga.
+  if (!stored || stored.outcome === 'errore_tecnico') {
+    stored = { ...(await rephrase(body, claude)), of: body };
+    const transcript = { ...(turn.event.transcript ?? {}), rephrase: stored };
+    await repo.patchEvent(turn.event.id, { transcript });
+    turn.event.transcript = transcript;
+  }
+  // Riletta dall'interprete; una domanda non diventa un'operazione (`rereadPhrase`).
+  const outcomes = rereadPhrase(stored, body, { today: turn.today, catalog: turn.catalog });
+  return outcomes && stored.phrase ? { phrase: stored.phrase, outcomes } : null;
 }
 
 // ── Il filo delle domande consecutive («e per la crostata?») ─────────────────

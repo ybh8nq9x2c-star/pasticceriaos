@@ -14,6 +14,7 @@ import { after } from 'next/server';
 import { handleInbound, type EngineDeps } from '@/modules/whatsapp/engine';
 import { createTransport, metaConfigFromEnv, parseWebhook, readBounded, verifyChallenge, verifySignature, type Inbound } from '@/modules/whatsapp/meta';
 import { mimoDepsFromEnv } from '@/modules/whatsapp/mimo';
+import { claudeDepsFromEnv } from '@/modules/whatsapp/claude';
 import { isChannelSessionConfigured } from '@/modules/whatsapp/session';
 
 export const runtime = 'nodejs';
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
       : Response.json({ ok: false }, { status: 400 });
   }
 
-  const deps: EngineDeps = { transport: createTransport(config), mimo: mimoDepsFromEnv(), now: () => new Date() };
+  const deps: EngineDeps = { transport: createTransport(config), mimo: mimoDepsFromEnv(), claude: claudeDepsFromEnv(), now: () => new Date() };
   const quick = parsed.messages.filter((m) => m.kind === 'text' || m.kind === 'button' || m.kind === 'other');
   const slow = parsed.messages.filter((m) => !quick.includes(m));
   if (slow.length > 0) after(() => run(slow, deps));

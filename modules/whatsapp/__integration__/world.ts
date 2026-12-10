@@ -17,6 +17,7 @@ import * as catalog from '@/modules/catalog/service';
 import * as inventory from '@/modules/inventory/service';
 import * as marketplace from '@/modules/marketplace/service';
 import { handleInbound, type EngineDeps } from '../engine';
+import type { ClaudeDeps } from '../claude';
 import { startLink } from '../link';
 import type { Inbound, OutMessage } from '../meta';
 import { runAsMember, runAsOwner } from '../session';
@@ -87,6 +88,8 @@ export class Chat {
   readonly media = new Map<string, { bytes: Buffer; mime: string }>();
   readonly mimoQueue: MimoScript[] = [];
   mimoCalls = 0;
+  /** Claude per il canale (frasi libere, foto): assente = spento, come in produzione senza variabili. */
+  claude: ClaudeDeps | undefined = undefined;
   /** Se impostata, la lettura finta aspetta questa promessa: serve a provare ciò che arriva MENTRE una foto è in lettura. */
   mimoGate: Promise<void> | null = null;
   mediaDownloads = 0;
@@ -105,6 +108,7 @@ export class Chat {
       now: () => new Date(),
       ratePerMinute: this.ratePerMinute,
       interruptedAfterMs: this.interruptedAfterMs,
+      ...(this.claude ? { claude: this.claude } : {}),
       transport: {
         send: async (_to, message) => {
           if (this.dropReplies) return false;
