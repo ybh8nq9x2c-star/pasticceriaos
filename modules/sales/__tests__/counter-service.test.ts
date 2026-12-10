@@ -168,9 +168,9 @@ describe('giornata del laboratorio (Europe/Rome)', () => {
     vi.setSystemTime(new Date('2026-12-10T23:30:00Z'));
     // La premessa: su un server in UTC la data «locale» è ancora quella del giorno prima.
     expect(todayISODate()).toBe('2026-12-10');
-    expect(counterDay()).toBe('2026-12-10');
-    expect((await recordCounterSale(sale(8, undefined, '2026-12-10'))).kind).toBe('recorded');
-    expect(state.asked).toEqual({ goods: ['2026-12-10'], pickups: ['2026-12-10'], quickSince: ['2026-12-10T23:00:00.000Z'] });
+    expect(counterDay()).toBe('2026-12-11');
+    expect((await recordCounterSale(sale(8, undefined, '2026-12-11'))).kind).toBe('recorded');
+    expect(state.asked).toEqual({ goods: ['2026-12-11'], pickups: ['2026-12-11'], quickSince: ['2026-12-10T23:00:00.000Z'] });
   });
 
   it('con l\'ora legale (00:30 del 2 luglio, in UTC le 22:30 del 1°): stessa regola', async () => {
@@ -187,7 +187,7 @@ describe('giornata del laboratorio (Europe/Rome)', () => {
 
   it('pagina lasciata aperta al cambio di data: mostrava il 10, sul server è l\'11 → niente scrittura, niente letture, pagina da rileggere', async () => {
     vi.setSystemTime(new Date('2026-12-10T23:30:00Z'));
-    expect(await recordCounterSale(sale(1, undefined, '2026-12-10'))).toEqual({ kind: 'day_changed', day: '2026-12-10' });
+    expect(await recordCounterSale(sale(1, undefined, '2026-12-10'))).toEqual({ kind: 'day_changed', day: '2026-12-11' });
     expect(ingestSale).not.toHaveBeenCalled();
     expect(state.asked.goods).toEqual([]);
   });
