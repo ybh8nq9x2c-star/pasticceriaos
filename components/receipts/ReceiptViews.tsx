@@ -15,6 +15,7 @@ import { ReceiptLinesPanel } from './ReceiptLinesPanel';
 import { CompleteReceiptBar } from './CompleteReceiptBar';
 import { AttachDocumentForm, CaptureEntries, NewReceiptForm } from './NewReceiptForms';
 import { ReceiptDraftProvider } from './ReceiptDraftContext';
+import { PracticePanel } from './PracticePanel';
 import { orderLineResidual, partitionForReview } from '@/modules/goods-receipts/review';
 import { getPassageActor } from '@/modules/inventory/service';
 import { receiptPassage } from '@/lib/passage-receipt';
@@ -427,6 +428,9 @@ export async function ReceiptDetailView({
       </div>
 
       {passage && <PassageReceipt model={passage} />}
+
+      {/* 100 — pratica del DDT da una foto: le stesse righe e correzioni della chat. */}
+      {mode === 'bakery' && doc && <PracticePanel receiptId={receipt.id} canWrite={session.role !== 'viewer'} />}
 
       {/* V2 — ricevuta di acquisizione: cosa è salvato, cosa c'è da verificare,
           e l'esito di archiviazione SEPARATO (il ricevimento esiste comunque). */}

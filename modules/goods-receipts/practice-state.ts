@@ -13,6 +13,7 @@ import { createClient } from '@/lib/supabase/server';
 import { requireOrgId } from '@/modules/identity/service';
 import { getPracticeDocument, type PracticeDocumentView } from '@/modules/documents/practice';
 import * as repo from './repository';
+import type { SheetLine } from './ddt-practice';
 
 export type Basis = 'read' | 'confirmed' | 'corrected';
 
@@ -130,4 +131,26 @@ export async function findPracticeByNumber(number: string): Promise<string[]> {
     .in('status', ['draft', 'expected', 'partial', 'discrepancy']).order('created_at', { ascending: false }).limit(3);
   if (error) throw mapSupabaseError(error);
   return (data ?? []).map((r) => r.id);
+}
+
+const STOCK_UNITS = new Set(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);
+
+/**
+ * Ciò che il foglio riporta per la riga, come `SheetLine` (eccezioni e prezzi). L'unità è quella DEL FOGLIO:
+ * `unit` della riga del documento, dopo il carico, è quella di magazzino (180 pz), non del DDT (1 CFZ).
+ */
+export function sheetOf(l: PracticeLineState): SheetLine | null {
+  const r = l.read;
+  if (!r) return null;
+  const lots = r.lotsRead && r.lotsRead.length > 1 ? r.lotsRead : null;
+  const docUnit = r.docUnit?.trim().toLowerCase() ?? null;
+  const sameUnit = docUnit !== null && STOCK_UNITS.has(docUnit);
+  return {
+    position: r.position, code: r.code, description: r.description,
+    quantity: r.docQuantity, unit: sameUnit ? (docUnit as UnitOfMeasure) : null, unitSaid: sameUnit ? null : r.docUnit,
+    doubt: r.docQuantity === null ? 'unreadable' : null,
+    lot: lots ? null : r.lotsRead?.[0]?.lot ?? null, lotUnreadable: false,
+    expiry: r.expiryRead, expiryUnreadable: r.expiryUnreadable, lots,
+    listed: r.listPrice === null && r.lineNet === null ? null : { price: r.listPrice, discount: r.discount, factor: null, amount: r.lineNet },
+  };
 }

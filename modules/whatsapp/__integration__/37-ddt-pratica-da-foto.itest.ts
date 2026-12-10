@@ -15,7 +15,6 @@ import { notMemberNotice } from '../render';
 import { practiceDdt } from '../__tests__/ddt-practice.fixture';
 import { TelegramTestChat, tgText, tgVerb, type TelegramSent } from './telegram-chat';
 import { addMember, body, count, createWorld, linkTelegramChat, png, stockOf, verbId, type World } from './world';
-import { PRACTICE_HEADER } from '../__tests__/ddt-practice.fixture';
 
 const CHAT = 37_000_000 + Math.floor(Math.random() * 900_000);
 let w: World;

@@ -1,0 +1,86 @@
+// =============================================================================
+// components/receipts/PracticePanel.tsx — la pratica del DDT da una foto (100), come la vede l'app: le stesse
+// righe, le stesse correzioni e la stessa foto della chat. Per ogni riga: ciò che riporta il DDT e ciò che è
+// arrivato (mai lo stesso dato), la conversione della confezione, lotti e scadenze con la loro provenienza
+// (letti, confermati, corretti, mancanti) e il prezzo del documento con il suo stato (ADR 007).
+// =============================================================================
+import { ButtonLink } from '@/components/ui/Button';
+import { formatDateShort } from '@/lib/utils';
+import { PRICE_STATUS_TEXT, priceFacts, priceText } from '@/modules/goods-receipts/ddt-practice';
+import { loadPractice, sheetOf, type Basis } from '@/modules/goods-receipts/practice-state';
+import * as service from '@/modules/goods-receipts/service';
+import { PracticeSupplierLink } from './PracticeSupplierLink';
+
+const BASIS: Record<Basis, string> = { read: 'letto dal DDT', confirmed: 'confermato', corrected: 'corretto' };
+const n = (v: number) => v.toLocaleString('it-IT', { maximumFractionDigits: 3 });
+const eur = (v: number | null) => (v === null ? '—' : `${v.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`);
+
+export async function PracticePanel({ receiptId, canWrite }: { receiptId: string; canWrite: boolean }) {
+  const practice = await loadPractice(receiptId).catch(() => null);
+  if (!practice?.document || !practice.lines.some((l) => l.read)) return null;
+  const open = ['draft', 'expected', 'partial'].includes(practice.status);
+  const read = practice.document.supplierRead;
+  const suppliers = !practice.supplierId && open && canWrite ? await service.listSupplierOptions() : [];
+  const a = practice.document.amounts;
+  return (
+    <section id="pratica" data-testid="receipt-practice" className="rounded-xl border border-border bg-surface-2 p-4 space-y-3">
+      <h2 className="text-base font-semibold text-ink">
+        Pratica del DDT{practice.number ? ` ${practice.number}` : ''} · letta da una foto
+        {practice.document.deliveryDate && <span className="font-normal text-ink-muted"> · consegna {formatDateShort(practice.document.deliveryDate)}</span>}
+      </h2>
+
+      {!practice.supplierId && (
+        <div className="rounded-lg border border-warning-soft bg-warning-light p-3 space-y-2" data-testid="practice-supplier">
+          <p className="text-sm text-ink">
+            <span className="font-semibold">Fornitore da collegare.</span> Sul DDT: {read?.name ?? 'non leggibile'}
+            {[read?.vat ? `P. IVA ${read.vat}` : null, read?.email, read?.phone ? `tel. ${read.phone}` : null].filter(Boolean).map((x) => ` · ${x}`)}
+          </p>
+          {open && canWrite ? (
+            <>
+              <ButtonLink href={`/suppliers/new?pratica=${practice.id}`} size="sm">Aggiungi fornitore</ButtonLink>
+              <PracticeSupplierLink receiptId={practice.id} suppliers={suppliers} />
+            </>
+          ) : (
+            <p className="text-sm text-ink-muted">Il fornitore lo aggiunge o lo collega chi può scrivere (titolare o laboratorio): la pratica resta qui.</p>
+          )}
+        </div>
+      )}
+
+      <ol className="divide-y divide-border text-sm" data-testid="practice-lines">
+        {practice.lines.filter((l) => l.read).map((l) => {
+          const s = sheetOf(l)!;
+          const facts = priceFacts(s, l.unit, l.packSize);
+          const price = priceText(facts);
+          const lots = [{ lot: l.lot, expiry: l.expiry, lotBasis: l.lotBasis, expiryBasis: l.expiryBasis, quantity: l.qtyReceived }, ...l.parts.filter((x) => !x.offOrder)];
+          const received = l.qtyReceived + l.parts.reduce((t, x) => t + x.quantity, 0);
+          return (
+            <li key={l.id} id={`receipt-line-${l.id}`} className="py-2 space-y-0.5" data-testid="practice-line" data-position={l.position ?? undefined}>
+              <p className="font-medium text-ink">r.{l.position} {l.productName ?? l.description}</p>
+              <p className="text-ink-muted">
+                Sul DDT: {s.quantity !== null ? `${n(s.quantity)} ${s.unitSaid ?? s.unit ?? ''}` : 'quantità non leggibile'}
+                {' · '}Ricevute: {received > 0 ? `${n(received)} ${l.unit}` : 'da indicare'}
+                {l.packSize && s.unitSaid ? ` · 1 ${s.unitSaid} = ${n(l.packSize)} ${l.unit}${l.packBasis === 'remembered' ? ' (formato ricordato)' : ''}` : ''}
+                {l.qtyPosted > 0 ? ` · caricate ${n(l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0))} ${l.unit}` : ''}
+              </p>
+              {(lots.some((x) => x.lot || x.expiry) || s.expiryUnreadable) && (
+                <p className="text-ink-muted">
+                  {lots.filter((x) => x.lot || x.expiry).map((x, i) => (
+                    <span key={i}>{i > 0 ? ' + ' : ''}{lots.length > 1 ? `${n(x.quantity)} ${l.unit} ` : ''}{x.lot ? `lotto ${x.lot} (${BASIS[x.lotBasis ?? 'read']})` : ''}{x.expiry ? ` scad. ${formatDateShort(x.expiry)} (${BASIS[x.expiryBasis ?? 'read']})` : ''}</span>
+                  ))}
+                  {s.expiryUnreadable && !l.expiry && <span className="text-danger"> scadenza illeggibile sul DDT: mancante</span>}
+                </p>
+              )}
+              {price && <p className="text-ink-muted">Prezzo sul DDT: {price} · <span className={facts.status === 'to_verify' ? 'text-danger' : ''}>{PRICE_STATUS_TEXT[facts.status]}</span></p>}
+              {l.openReason && <p className="text-warning-strong">{l.openReason}</p>}
+            </li>
+          );
+        })}
+      </ol>
+      {(a.goods !== null || a.total !== null) && (
+        <p className="text-sm text-ink-muted" data-testid="practice-amounts">
+          Merce {eur(a.goods)} · trasporto {eur(a.transport)} · IVA {eur(a.vat)}{a.other !== null ? ` · altro ${eur(a.other)}` : ''} · totale {eur(a.total)}
+        </p>
+      )}
+    </section>
+  );
+}

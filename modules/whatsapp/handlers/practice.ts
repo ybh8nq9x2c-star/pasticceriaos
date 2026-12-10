@@ -16,10 +16,10 @@ import { archivePracticeDocument, setNormalizedPrice, type PracticeDocumentLine 
 import * as receiving from '@/modules/goods-receipts/document-receiving';
 import type { DeliveryNoteLine } from '@/modules/goods-receipts/document-receiving';
 import {
-  attentionLine, dmy, isoOf, joinItaliano, lineExceptions, PRICE_STATUS_TEXT, priceFacts, priceText, goodsCheck, shortName, type SheetLine,
+  attentionLine, dmy, isoOf, joinItaliano, lineExceptions, priceFacts, priceText, goodsCheck, shortName, type SheetLine,
 } from '@/modules/goods-receipts/ddt-practice';
 import { documentKeys, itemKey, newProductName, proposeLink, type LinkCandidate, type VerifiedLink } from '@/modules/goods-receipts/item-links';
-import { documentBySha, loadPractice, practiceOfDocument, type PracticeLineState, type PracticeState } from '@/modules/goods-receipts/practice-state';
+import { documentBySha, loadPractice, practiceOfDocument, sheetOf, type PracticeLineState, type PracticeState } from '@/modules/goods-receipts/practice-state';
 import * as receipts from '@/modules/goods-receipts/service';
 import { convertQty } from '@/modules/goods-receipts/units';
 import * as ordering from '@/modules/ordering/service';
@@ -280,23 +280,6 @@ type PracticeResolved =
   | { kind: 'prices'; receiptId: string; documentId: string; prices: PriceWrite[]; priceLines: string[] };
 
 interface PriceWrite { position: number; normalized: number | null; normalizedUnit: string | null; quantity: number | null; unit: string | null; name: string }
-
-/** Ciò che il foglio riporta per la riga, come `SheetLine` (per eccezioni e prezzi). */
-function sheetOf(l: PracticeLineState): SheetLine | null {
-  const r = l.read;
-  if (!r) return null;
-  const lots = r.lotsRead && r.lotsRead.length > 1 ? r.lotsRead : null;
-  // L'unità DEL FOGLIO: `unit` della riga del documento, dopo il carico, è quella di magazzino (180 pz), non del DDT.
-  const sameUnit = r.docUnit !== null && unit.safeParse(fold(r.docUnit)).success;
-  return {
-    position: r.position, code: r.code, description: r.description,
-    quantity: r.docQuantity, unit: sameUnit ? (fold(r.docUnit!) as UnitOfMeasure) : null, unitSaid: sameUnit ? null : r.docUnit,
-    doubt: r.docQuantity === null ? 'unreadable' : null,
-    lot: lots ? null : r.lotsRead?.[0]?.lot ?? null, lotUnreadable: false,
-    expiry: r.expiryRead, expiryUnreadable: r.expiryUnreadable, lots,
-    listed: r.listPrice === null && r.lineNet === null ? null : { price: r.listPrice, discount: r.discount, factor: null, amount: r.lineNet },
-  };
-}
 
 /** «uova» per le uova, altrimenti l'unità: «Ricevute: 180 uova». */
 const pieces = (l: Pick<PracticeLineState, 'description'>, u: string) => (u === 'pz' && fold(l.description).includes('uov') ? 'uova' : u);
@@ -650,7 +633,7 @@ async function finalSummary(p: PracticeState): Promise<PreviewResult<PracticeRes
   const eur = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v.toFixed(2).replace('.', ',')} €`);
   const goods = goodsCheck(sheet, a?.goods ?? null);
   const amountsLine = a && (a.goods !== null || a.total !== null)
-    ? `Importi del DDT: merce ${eur(a.goods)}${goods ? (goods.ok ? ' (= somma delle righe)' : ` — somma delle righe ${eur(goods.sum)}: da verificare`) : ''} · trasporto ${eur(a.transport)} · IVA ${eur(a.vat)}${a.other !== null ? ` · altro ${eur(a.other)}` : ''} · totale ${eur(a.total)}`
+    ? `Importi del DDT: merce ${eur(a.goods)}${goods ? (goods.ok ? ' (= somma delle righe)' : ` — somma delle righe ${eur(goods.sum)}, i conti non tornano`) : ''} · trasporto ${eur(a.transport)} · IVA ${eur(a.vat)}${a.other !== null ? ` · altro ${eur(a.other)}` : ''} · totale ${eur(a.total)}`
     : null;
   const loading = lines.filter((x) => (x.quantity ?? 0) > EPS);
   if (loading.length === 0) {
