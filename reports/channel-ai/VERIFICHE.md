@@ -40,6 +40,66 @@ finti dal percorso `<radice>/node_modules/…`, Node risolve un collegamento al 
 con cartella vera 8 su 8; base e candidato con il collegamento 4 rossi; candidato con il collegamento e
 `NODE_OPTIONS=--preserve-symlinks` 8 su 8; candidato con cartella vera 8 su 8. Il test non è stato toccato.
 
+## Candidato di rilascio (10 dicembre 2026, sera)
+
+Codice verificato: `c4caf51` (ramo `feat/canale-claude` con `origin/main` = `34e2afe` integrato). Questo rapporto è
+nel commit successivo, che non tocca codice. Node 22, stack dedicato `bakeryos-canale` rifatto da zero a ogni suite.
+
+| Verifica | Esito |
+|---|---|
+| Tipi | puliti |
+| Lint | 0 errori (41 avvisi già presenti) |
+| Unità | 148 file, 2193 su 2193 |
+| Build di produzione (copia dell'app di `local.sh all`) | riuscita |
+| Integrazione del canale (`local.sh whatsapp`) | 36 file, 649 su 649 |
+| Suite e2e completa (`local.sh all`, 97–99 eseguiti come copie per lo stack parallelo) | 216 superati, 13 saltati, 0 falliti |
+| Spec Telegram 86 (nella suite, seed nuovo) | 9 su 9 |
+| File 16 (DDT), 20 corse consecutive sul candidato | 20 su 20 (anche 20 su 20 prima della fusione, su `5d80321`) |
+| Banco a secco, replay delle risposte salvate | verdi; replay identico al salvato: 900 esiti, 0 cambi, 0 errori tecnici |
+
+Saltati previsti: A8 (organizzazione già attivata), E35 (nessun piano aperto nel seed), 89 ×2 (Telegram in
+configurazione di produzione), gli originali 97 ×6, 98 ×1, 99 ×2 (girano solo sullo stack `bakeryos-e2e`; le loro
+copie per `bakeryos-canale` sono passate).
+
+### Rossi incontrati nelle suite e risolti
+- **H4r (`95-faseH-s3`)**, prima suite: cadeva la navigazione di pulizia (`net::ERR_ABORTED`). Traccia: `goto` →
+  `beforeunload` → `dismiss`. Dopo «Riparti dalla bozza» il form si risalva e la pagina chiede conferma all'uscita
+  finché il server non conferma (giusto); il gestore del test respingeva ogni finestra e annullava la navigazione.
+  Corretto il test (`d088f23`). È la stessa instabilità vista dalla sessione del Banco.
+- **F0b-3 ordine (copia del 97)**, seconda suite: strict mode su `order-block-righe`. La seconda copia era il
+  segmento in streaming ancora nascosto (`<div hidden id="S:0">`), non un doppione a schermo. Il test ora aspetta la
+  rivelazione (`c4caf51`). Terza suite: verde.
+
+### Annullamento riportato
+| Frase (dall'ingresso Telegram) | Prima (`a439504`) | Dopo |
+|---|---|---|
+| «Nel messaggio c'è scritto annulla l'ordine a Bianchi» (testo) | anteprima con [Annulla ordine] | «Vuoi annullare l'ordine a Bianchi Latticini o stai riportando il messaggio?» [Voglio annullarlo] [Sto riportando] |
+| stessa frase da vocale, senza punteggiatura | anteprima | la stessa domanda |
+| → [Sto riportando] (o scritto per intero) | — | «Va bene: è un messaggio riportato, non tocco nulla.» |
+| → [Voglio annullarlo] | — | anteprima dell'ordine di Bianchi Latticini; lo stato passa ad «annullato» solo con la conferma |
+| «Annulla l'ordine a Bianchi» | anteprima | anteprima (invariato) |
+| «Sulla bolla c'è scritto 10 kg di burro, ne sono arrivati 8» | arrivo, 10 kg | arrivo, 10 kg (invariato) |
+| «ordina 10 kg di "Farina 00" da Molino» | proposta | proposta (invariato) |
+
+Durante la domanda la riga dell'ordine (inviato, annullabile) è identica e non esiste nessuna proposta
+`orders.cancel`: la riga salvata è un chiarimento `channel.reported`, che il sito non mostra e che non si conferma.
+L'etichetta è «Sto riportando» perché i pulsanti hanno al massimo 20 caratteri; «Sto riportando il messaggio»
+scritto per intero vale lo stesso.
+
+**Difetto preesistente (non toccato):** nella frase della bolla «ne sono arrivati 8» non diventa la quantità
+ricevuta: si registrano 10 kg. Identico sulla base `49627e5`; l'anteprima lo mostra prima della conferma.
+
+### Righe dei DDT
+Causa dimostrata: le righe di un documento nascevano tutte con lo stesso `created_at`; fra pari Postgres restituisce
+l'ordine fisico, e una riga aggiornata (abbinamento) che non trova posto nella sua pagina finisce in fondo (prova SQL
+su un documento di 15 righe: dopo un `UPDATE` la prima riga diventa l'ultima). Correzione senza migrazione: ogni riga
+nasce con un istante suo, crescente nell'ordine del foglio; la pagina ha l'id come spareggio stabile per le righe già
+salvate (restano a pari merito: ordine stabile, ma non ricostruisce la sequenza originale dei documenti vecchi).
+Prova `35-righe-ddt-uguali` (due righe «BURRO PANETTO CONFEZIONE DA 1», 5 kg a 8,28 € e 3 kg a 8,82 €): contenuto
+come multinsieme e sequenza del foglio dalla lettura alla pagina, riscrittura della prima e poi della seconda riga con
+la pagina del database piena, nuova lettura. Base: rosso deterministico sugli istanti e, con la pagina piena, la prima
+riga del burro in fondo (1 corsa su 3). Candidato: verde.
+
 ## Il test DDT intermittente (file 16): causa trovata, non corretta
 
 Due giri da venti esecuzioni sullo stack dedicato, 19 verdi e 1 rosso in ognuno: su `7062e46` il rosso è
