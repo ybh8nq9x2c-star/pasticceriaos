@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { getDocument } from '@/modules/documents/service';
 import { insertDocument, patchLineMatch } from '@/modules/documents/repository';
 import { COLUMNS_HEADER, ddtColumns } from '../__tests__/ddt-columns.fixture';
-import { body, createWorld, verbId, type World } from './world';
+import { body, buttonsOf, createWorld, stockOf, verbId, type World } from './world';
 
 let w: World;
 beforeAll(async () => { w = await createWorld('ddtdup'); });
@@ -99,5 +99,47 @@ describe('DDT con due righe uguali per descrizione', () => {
     const variances = new Map((data ?? []).map((r) => [r.id, [r.quantity_variance === null ? null : Number(r.quantity_variance), r.price_variance === null ? null : Number(r.price_variance)]]));
     expect(variances.get(before[0].id)).toEqual([null, null]);
     expect(variances.get(second.id)).toEqual([-1, 0.5]);
+  });
+});
+
+// Lo stesso foglio come merce arrivata: riepilogo, correzione della SECONDA riga del burro, conferma, righe del
+// ricevimento (sort_order) e magazzino, lette due volte.
+describe('DDT con due righe uguali per descrizione: ricevimento e correzione', () => {
+  const ARRIVED = 'è arrivato tutto come da ddt';
+  const receiptLines = async (receiptId: string) => {
+    const { data, error } = await w.db.from('purchase_receipt_lines').select('id, raw_product_name, qty_received, qty_documented, unit')
+      .eq('receipt_id', receiptId).order('sort_order');
+    if (error) throw new Error(error.message);
+    return (data as { id: string; raw_product_name: string; qty_received: number; qty_documented: number | null; unit: string }[])
+      .map((l) => ({ ...l, qty_received: Number(l.qty_received), qty_documented: l.qty_documented === null ? null : Number(l.qty_documented) }));
+  };
+
+  it('riepilogo a righe separate; «riga 3: 2 kg» cambia solo la terza; per nome chiede quale; alla conferma ogni riga è la sua', async () => {
+    const stock = (await stockOf(w, w.ingredients.burro)) ?? 0;
+    const asked = await w.chat.photo({ text: ddtColumns({ number: '7702', header: COLUMNS_HEADER, rows: ROWS, total: '78,31' }), issues: [] }, ARRIVED);
+    const summary = await w.chat.tap(buttonsOf(asked).buttons.find((b) => b.title === 'Uso quelli indicati')!.id);
+    expect(body(summary)).toMatch(/1\. BURRO PANETTO CONFEZIONE DA 1 \[5501\] → Burro \(scelto da te\) · 5 kg\n2\. ZUCCHERO[^\n]*· 10 kg\n3\. BURRO PANETTO CONFEZIONE DA 1 \[5501\] → Burro \(scelto da te\) · 3 kg/u);
+    await w.chat.tap(verbId(summary, 'fix'));
+    const fixed = await w.chat.say('riga 3: 2 kg');
+    console.info(`\n── riga 3: 2 kg ──\n${body(fixed)}\n── fine ──`);
+    expect(body(fixed)).toMatch(/1\. BURRO PANETTO CONFEZIONE DA 1 \[5501\] → Burro \(scelto da te\) · 5 kg/u);
+    expect(body(fixed)).toMatch(/3\. BURRO PANETTO CONFEZIONE DA 1 \[5501\] → Burro \(scelto da te\) · 2 kg · quantità detta da te — arrivati 2 kg su 3 kg del documento/u);
+    // Con due righe del burro, la correzione per nome non sceglie da sola.
+    const byName = await w.chat.say('del burro ne sono arrivati 4 kg');
+    expect(body(byName)).toMatch(/Più righe del DDT corrispondono[\s\S]*1\. BURRO PANETTO CONFEZIONE DA 1\n3\. BURRO PANETTO CONFEZIONE DA 1[\s\S]*Non ho cambiato nulla\./u);
+    await w.chat.tap(verbId(fixed, 'confirm'));
+    const { data, error } = await w.db.from('purchase_receipts').select('id').eq('organization_id', w.orgId).eq('ddt_number', '7702').single();
+    if (error) throw new Error(error.message);
+    for (let read = 0; read < 2; read++) {
+      const lines = await receiptLines(data.id);
+      expect(lines.map((l) => [l.raw_product_name, l.qty_received, l.unit])).toEqual([
+        ['BURRO PANETTO CONFEZIONE DA 1', 5, 'kg'], ['ZUCCHERO SEMOLATO - SACCO KG10', 10, 'kg'], ['BURRO PANETTO CONFEZIONE DA 1', 2, 'kg'],
+      ]);
+      expect(await stockOf(w, w.ingredients.burro)).toBeCloseTo(stock + 7, 6);
+    }
+    // Il documento conserva la sequenza del foglio e le sue quantità (l'arrivo non le cambia). In questo percorso i
+    // prezzi del DDT non si salvano sulle righe: com'è anche sulla base.
+    const { data: doc } = await w.db.from('commercial_documents').select('id').eq('organization_id', w.orgId).eq('document_number', '7702').single();
+    expect((await page((doc as { id: string }).id)).map((l) => [l.description, l.quantity, l.unit])).toEqual(SHEET.map((l) => [l.description, l.quantity, l.unit]));
   });
 });

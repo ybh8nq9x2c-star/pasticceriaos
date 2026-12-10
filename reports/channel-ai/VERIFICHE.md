@@ -100,6 +100,16 @@ come multinsieme e sequenza del foglio dalla lettura alla pagina, riscrittura de
 la pagina del database piena, nuova lettura. Base: rosso deterministico sugli istanti e, con la pagina piena, la prima
 riga del burro in fondo (1 corsa su 3). Candidato: verde.
 
+Percorso del ricevimento con lo stesso foglio («è arrivato tutto come da ddt»): riepilogo a righe separate (5 kg,
+10 kg, 3 kg); «riga 3: 2 kg» cambia solo la terza («arrivati 2 kg su 3 kg del documento»), la prima resta 5 kg;
+«del burro ne sono arrivati 4 kg» con due righe del burro chiede quale riga e non cambia nulla; dopo la conferma le
+righe del ricevimento (per `sort_order`), lette due volte, sono 5, 10 e 2 kg e il burro sale di 7 kg. In questo
+percorso le righe del documento si salvano senza prezzi, come sulla base. Prova 35: 4 su 4, tre corse.
+
+Limiti: la spec 86 ha 9 prove (non 12 come scritto nella consegna precedente: era un conteggio sbagliato).
+«Nel messaggio c'è scritto di annullare l'ordine a Bianchi» non è un comando riportato con il verbo in testa: apre
+la consultazione dello stato degli ordini, nessuna proposta.
+
 ## Il test DDT intermittente (file 16): causa trovata, non corretta
 
 Due giri da venti esecuzioni sullo stack dedicato, 19 verdi e 1 rosso in ognuno: su `7062e46` il rosso è
