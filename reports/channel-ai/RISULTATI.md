@@ -110,6 +110,8 @@ Righe = articoli stampati sul documento sintetico. «Giuste» = quantità letta 
 | claude-haiku-5-5 | 12 | 46 | 18 | 0 | 4 | 24 | 12/12/11 su 12 | 2.3 s | 3.3 s | 0.044 $ (misurato dai token) |
 | claude-opus-5-5 | 12 | 46 | 46 | 0 | 0 | 0 | 12/12/12 su 12 | 3.8 s | 6.7 s | 1.95 $ (misurato dai token) |
 
+Attenzione a costo e attesa: i fogli sintetici hanno 3–4 righe (circa 300 token di uscita) e ogni foto è letta una volta sola. Un DDT vero di 15 righe ne ha usati circa 2.000: per Sonnet 0,025 $ e 11,7 s a foto, cioè circa 2,5 $ per 100 foto (un solo campione, vedi `DDT-VERO.md`). Il tetto di uscita è 6.000–10.000 token: oltre, la lettura risulta «troncata» e il cliente riceve la risposta di oggi per una foto non letta.
+
 Dettaglio dei casi non puliti:
 
 - claude-haiku-5-5 · F1a · esito `leggibile` · mancanti: Burro, Latte intero, Panna fresca, Mascarpone

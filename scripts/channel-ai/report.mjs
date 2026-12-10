@@ -117,6 +117,7 @@ if (photo.length) {
       `${rows.filter((r) => r.numberOk).length}/${rows.filter((r) => r.dateOk).length}/${rows.filter((r) => r.supplierOk).length} su ${rows.length}`, ms(q(rows.map((r) => r.waitMs), 0.5)), ms(q(rows.map((r) => r.waitMs), 0.95)),
       costed.length ? `${usd((100 * sum(costed, (r) => r.cost)) / costed.length)} (${provider === 'mimo' ? 'dichiarato dal fornitore' : 'misurato dai token'})` : 'non riportato'];
   })), '');
+  out.push('Attenzione a costo e attesa: i fogli sintetici hanno 3–4 righe (circa 300 token di uscita) e ogni foto è letta una volta sola. Un DDT vero di 15 righe ne ha usati circa 2.000: per Sonnet 0,025 $ e 11,7 s a foto, cioè circa 2,5 $ per 100 foto (un solo campione, vedi `DDT-VERO.md`). Il tetto di uscita è 6.000–10.000 token: oltre, la lettura risulta «troncata» e il cliente riceve la risposta di oggi per una foto non letta.', '');
   const bad = photo.filter((r) => r.rowsWrong.length || r.rowsMissing.length || r.rowsOpen.length);
   if (bad.length) out.push('Dettaglio dei casi non puliti:', '', bad.map((r) => `- ${r.provider === 'mimo' ? 'MiMo' : r.arm} · ${r.id}${r.variant} · esito \`${r.outcome}\`${r.rowsWrong.length ? ` · sbagliate: ${r.rowsWrong.join('; ')}` : ''}${r.rowsOpen.length ? ` · aperte: ${r.rowsOpen.join('; ')}` : ''}${r.rowsMissing.length ? ` · mancanti: ${r.rowsMissing.join(', ')}` : ''}`).join('\n'), '');
 } else out.push('_Non misurate in questi dati._', '');
