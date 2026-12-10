@@ -32,7 +32,12 @@ export interface QuickSaleProduct {
   pickups?: {
     /** Pezzi dei ritiri aperti; null = ritiri non letti. */
     reserved: number | null;
+    /** Liberi di cui si è certi (il valore basso, se ci sono ritiri consegnati senza vendita). */
     free: number | null;
+    /** Il testo accanto a «Liberi ora»: «8», «da 8 a 14», «?». */
+    freeLabel: string;
+    /** true = i liberi sono un intervallo: registro e ritiri non bastano a saperlo. */
+    doubtful: boolean;
     /** Che cosa manca ai ritiri, o perché il numero non c'è. */
     note: string | null;
     /** Ciò che il registro non può sapere (consegnati senza vendita, saldo sotto zero). */
@@ -43,12 +48,14 @@ export interface QuickSaleProduct {
 type Warning = Extract<CounterSaleState, { status: 'confirm' }>;
 const fmt = (n: number) => n.toLocaleString('it-IT');
 
-export function QuickSale({ products, canWrite, compact = false, pickupsNote = null }: {
+export function QuickSale({ products, canWrite, compact = false, pickupsNote = null, day }: {
   products: QuickSaleProduct[];
   canWrite: boolean;
   compact?: boolean;
   /** Voci dei ritiri che non si possono attribuire a un prodotto: vale per tutta la sezione. */
   pickupsNote?: string | null;
+  /** La giornata (Roma) che la pagina mostra: il server la confronta con la sua prima di scrivere. */
+  day?: string;
 }) {
   const [selectedId, setSelectedId] = useState<string>();
   const [qty, setQty] = useState<Record<string, number>>({});
@@ -72,6 +79,7 @@ export function QuickSale({ products, canWrite, compact = false, pickupsNote = n
     const fd = new FormData();
     fd.set('externalSaleId', `banco-${requestKey}`);
     if (confirmed) fd.set('confirmed', confirmed);
+    if (day) fd.set('day', day);
     fd.set('lines', JSON.stringify(lines.map((p) => ({ recipeId: p.recipeId, name: p.name, quantity: qty[p.recipeId] }))));
     return new Promise((resolve) => {
       startTransition(async () => {
@@ -154,21 +162,22 @@ export function QuickSale({ products, canWrite, compact = false, pickupsNote = n
                     <span className="mt-1 flex max-w-full flex-wrap items-end gap-x-4 gap-y-1" data-testid="quick-sale-facts">
                       <span className="flex items-baseline gap-x-1.5" data-testid="quick-sale-on-hand">
                         <span className="f0b-label text-ink-muted">A banco</span>
-                        <span className="font-mono text-xl tnum [overflow-wrap:anywhere]">{fmt(p.remaining)}</span>
+                        <span className="font-mono text-xl tnum [overflow-wrap:anywhere]" data-testid="quick-sale-on-hand-value">{fmt(p.remaining)}</span>
                       </span>
                       <span className="flex items-baseline gap-x-1.5" data-testid="quick-sale-reserved">
                         <span className="f0b-label text-ink-muted">Per i ritiri</span>
-                        <span className="font-mono text-xl tnum">{p.pickups.reserved === null ? '?' : fmt(p.pickups.reserved)}</span>
+                        <span className="font-mono text-xl tnum" data-testid="quick-sale-reserved-value">{p.pickups.reserved === null ? '?' : fmt(p.pickups.reserved)}</span>
                       </span>
                       <span className="flex items-baseline gap-x-1.5" data-testid="quick-sale-free">
                         <span className="f0b-label font-semibold text-ink">Liberi ora</span>
-                        <span className="font-mono text-3xl font-semibold tnum">{free === null ? '?' : fmt(free)}</span>
+                        <span className="font-mono text-3xl font-semibold tnum" data-testid="quick-sale-free-value">{p.pickups.freeLabel}</span>
+                        {p.pickups.doubtful && <span className="f0b-label text-warning-strong" data-testid="quick-sale-free-doubt">incerto</span>}
                       </span>
                       {n > 0 && <span className="font-mono text-3xl text-primary tnum">+{n}</span>}
                     </span>
                     {over > 0 && (
                       <span className="mt-1 block text-warning-strong" data-testid="quick-sale-over">
-                        {fmt(over)} {over === 1 ? 'pezzo' : 'pezzi'} oltre i liberi: {over === 1 ? 'è' : 'sono'} per i ritiri.
+                        {fmt(over)} {over === 1 ? 'pezzo' : 'pezzi'} oltre i liberi{p.pickups.doubtful ? ' certi: potrebbero servire ai ritiri.' : `: ${over === 1 ? 'è' : 'sono'} per i ritiri.`}
                       </span>
                     )}
                     {p.pickups.note && <span className="mt-1 block text-warning-strong" data-testid="quick-sale-note">{p.pickups.note}</span>}
@@ -249,6 +258,9 @@ export function QuickSale({ products, canWrite, compact = false, pickupsNote = n
       </ConfirmDialog>
       {!canWrite && (
         <p className="text-xs text-ink-muted">Il tuo ruolo è in sola lettura: puoi consultare il banco, non registrare vendite.</p>
+      )}
+      {state.status === 'stale' && (
+        <p role="alert" data-testid="quick-sale-stale" className="text-warning-strong">{state.message}</p>
       )}
       {state.status === 'error' && (
         <p role="alert" className={cn("text-sm", compact ? "text-warning-strong" : "text-danger")}>

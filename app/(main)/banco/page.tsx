@@ -4,9 +4,10 @@ import { AgentEntry } from '@/components/agent/AgentEntry';
 import { LinkPending } from '@/components/ui/LinkPending';
 import { formatDate } from '@/modules/whatsapp/language';
 import { requireSession } from '@/modules/identity/service';
-import { getTodayFinishedGoodsTheoreticalSummary } from '@/modules/reporting/service';
+import { getFinishedGoodsTheoretical } from '@/modules/reporting/service';
+import { counterDay, getQuickSoldToday } from '@/modules/sales/counter-service';
 import { getPickupSummary, listCustomerOrders } from '@/modules/customers/service';
-import { availabilityFromReads, availabilityNote, fmtPieces, uncertaintyNotes, unlinkedNote } from '@/modules/sales/counter-availability';
+import { availabilityFromReads, availabilityNote, fmtPieces, freeLabel, uncertaintyNotes, unlinkedNote } from '@/modules/sales/counter-availability';
 import { getSalesDaily, getSalesRegime } from '@/modules/sales/analytics';
 import { COVERAGE_LABEL, coverageDetail, isUnknown } from '@/modules/sales/coverage';
 import { romeToday } from '@/modules/sales/period';
@@ -16,17 +17,17 @@ import { SourceStamp } from '@/components/ui/SourceStamp';
 import { QuickSale } from '@/components/banco/QuickSale';
 import { sectionSource, settleSources } from '@/lib/source-status';
 import { recordedStockFact } from '@/lib/fact-state';
-import { todayISODate } from '@/lib/utils';
 
 export const metadata: Metadata = { title: 'Banco' };
 export const dynamic = 'force-dynamic';
 
 export default async function BancoPage() {
   const session = await requireSession();
-  const today = todayISODate();
+  // La giornata del laboratorio è quella di Roma, la stessa per registro, ritiri e controllo della vendita sul server.
+  const today = counterDay();
   const { values, reads } = await settleSources(
-    { banco: getTodayFinishedGoodsTheoreticalSummary(), ritiri: listCustomerOrders(), righe: getPickupSummary(today), regime: getSalesRegime(), cassa: getSalesDaily(romeToday(), romeToday()) },
-    { banco: 'registro del banco di oggi', ritiri: 'ritiri prenotati', righe: 'prodotti dei ritiri di oggi', regime: 'regime delle vendite', cassa: 'scontrini di oggi' },
+    { banco: getFinishedGoodsTheoretical(today), ritiri: listCustomerOrders(), righe: getPickupSummary(today), rapide: getQuickSoldToday(today), regime: getSalesRegime(), cassa: getSalesDaily(romeToday(), romeToday()) },
+    { banco: 'registro del banco di oggi', ritiri: 'ritiri prenotati', righe: 'prodotti dei ritiri di oggi', rapide: 'vendite rapide di oggi', regime: 'regime delle vendite', cassa: 'scontrini di oggi' },
   );
   // Regime POS (ADR 015): al Banco non c'è una seconda cassa. Se il regime non si legge, il
   // comando di vendita non viene offerto: meglio un gesto in meno che una vendita doppia.
@@ -38,19 +39,19 @@ export default async function BancoPage() {
   const canWrite = session.role !== 'viewer';
   // Pezzi liberi ora (O-01): a banco secondo il registro meno i ritiri di oggi ancora aperti. Le dosi ancora da
   // sfornare non contano finché la sfornata non è registrata; i ritiri non letti restano «non letti», mai zero.
-  const availability = availabilityFromReads(values.banco ?? null, values.righe?.orders ?? null);
+  const availability = availabilityFromReads(values.banco ?? null, values.righe?.orders ?? null, values.rapide ?? null);
   const byRecipe = new Map(availability.products.map((p) => [p.recipeId, p]));
   const products = goods.filter((g) => g.remainingTheoretical > 0)
     .map((g) => {
       const p = byRecipe.get(g.sellableProductId);
       return {
         recipeId: g.sellableProductId, name: g.productName, remaining: g.remainingTheoretical,
-        pickups: p ? { reserved: p.reserved, free: p.free, note: availabilityNote(p), uncertain: uncertaintyNotes(p) } : undefined,
+        pickups: p ? { reserved: p.reserved, free: p.doubt ? p.doubt.free : p.free, freeLabel: freeLabel(p), doubtful: p.doubt !== null, note: availabilityNote(p), uncertain: uncertaintyNotes(p) } : undefined,
       };
     });
   const pickupsNote = unlinkedNote(availability.unlinked);
   // Regime POS: la cassa non conosce le prenotazioni, quindi qui si elencano i prodotti con ritiri aperti oggi.
-  const reservedProducts = availability.products.filter((p) => (p.reserved ?? 0) > 0);
+  const reservedProducts = availability.products.filter((p) => (p.reserved ?? 0) > 0 || p.doubt !== null);
   const remaining = goods.reduce((sum, g) => sum + g.remainingTheoretical, 0);
   const stockFact = recordedStockFact(goods.some((g) => g.remainingTheoretical < 0) ? -1 : remaining);
   const counterSource = sectionSource([reads.banco]);
@@ -64,7 +65,7 @@ export default async function BancoPage() {
         <h2 id="vendita" className="text-2xl font-bold">Vendita rapida</h2>
         {/* Senza il registro del banco la vendita non si offre: la sezione è «non disponibile», non «parziale». */}
         <SourceStamp source={reads.banco.ok ? sectionSource([reads.banco, reads.righe]) : counterSource} section="vendita-rapida" retryHref={canWrite && reads.righe.ok ? undefined : '/banco'} />
-        {reads.banco.ok && <QuickSale products={products} canWrite={canWrite} compact pickupsNote={pickupsNote} />}
+        {reads.banco.ok && <QuickSale products={products} canWrite={canWrite} compact pickupsNote={pickupsNote} day={today} />}
         {canWrite && (
           <Link href="/sales/new" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
             Vendita manuale
@@ -103,7 +104,7 @@ export default async function BancoPage() {
                     <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
                       <span><span className="f0b-label text-ink-muted">A banco</span> <span className="font-mono text-xl tnum">{fmtPieces(p.onHand)}</span></span>
                       <span><span className="f0b-label text-ink-muted">Per i ritiri</span> <span className="font-mono text-xl tnum">{fmtPieces(p.reserved ?? 0)}</span></span>
-                      <span><span className="f0b-label font-semibold">Liberi ora</span> <span className="font-mono text-3xl font-semibold tnum">{fmtPieces(p.free ?? 0)}</span></span>
+                      <span><span className="f0b-label font-semibold">Liberi ora</span> <span className="font-mono text-3xl font-semibold tnum">{freeLabel(p)}</span>{p.doubt && <span className="f0b-label text-warning-strong"> incerto</span>}</span>
                     </p>
                     {[availabilityNote(p), ...uncertaintyNotes(p)].filter(Boolean).map((note) => (
                       <p key={note} className="text-warning-strong">{note}</p>

@@ -45,7 +45,9 @@ export const linkSaleLinesSchema = z.object({
  */
 export const counterSaleSchema = z.object({
   externalSaleId: z.string().trim().min(1, 'ID scontrino obbligatorio').max(120),
-  confirmed: z.string().max(4000).optional(),
+  confirmed: z.string().max(200).optional(),
+  /** La giornata (Roma) che la pagina mostrava: se sul server è un'altra, la pagina va riletta prima di vendere. */
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   lines: z
     .array(z.object({
       recipeId: z.string().uuid(),

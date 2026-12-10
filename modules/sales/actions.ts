@@ -60,7 +60,9 @@ export async function recordSaleAction(_prev: RecordSaleState, formData: FormDat
 }
 
 /** Esito della vendita rapida: registrata, oppure «serve conferma» con l'avviso calcolato sul server. */
-export type CounterSaleState = RecordSaleState | { status: 'confirm'; warning: SaleWarning; fingerprint: string; changed: boolean };
+export type CounterSaleState = RecordSaleState
+  | { status: 'confirm'; warning: SaleWarning; fingerprint: string; changed: boolean }
+  | { status: 'stale'; message: string };
 
 /**
  * Vendita rapida del Banco: prima di scrivere il server rilegge banco e ritiri di oggi. Se il carrello supera i
@@ -78,10 +80,16 @@ export async function recordCounterSaleAction(_prev: CounterSaleState, formData:
     const result = await counter.recordCounterSale({
       externalSaleId: formField(formData, 'externalSaleId'),
       confirmed: formField(formData, 'confirmed') || undefined,
+      day: formField(formData, 'day') || undefined,
       lines,
     });
     if (result.kind === 'confirm') {
-      return { status: 'confirm', warning: saleWarning(result.check), fingerprint: result.check.fingerprint, changed: result.changed };
+      return { status: 'confirm', warning: saleWarning(result.check), fingerprint: result.fingerprint, changed: result.changed };
+    }
+    if (result.kind === 'day_changed') {
+      // La pagina va riletta con la giornata nuova: senza questo il telefono rimanderebbe sempre il giorno vecchio.
+      revalidatePath('/banco');
+      return { status: 'stale', message: 'È cambiata la giornata: la pagina mostrava i ritiri di ieri. Niente è stato registrato. Ho aggiornato i numeri: controllali e tocca di nuovo «Registra vendita».' };
     }
     revalidateSales();
     const message = result.replayed
