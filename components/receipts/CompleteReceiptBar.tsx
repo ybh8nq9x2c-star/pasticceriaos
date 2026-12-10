@@ -78,6 +78,11 @@ export function CompleteReceiptBar({
   const preview = useMemo(() => computeReceiptStatus(receipt.lines), [receipt.lines]);
   // Righe d'ordine oltre il residuo dell'ordine (stessa regola del rifiuto P0046): sulle righe salvate.
   const overOrder = useMemo(() => overResidualLines(receipt.lines, receipt.orderLines), [receipt.lines, receipt.orderLines]);
+  // I DDT (numero nella chiave della riga, «5912·code:…») da cui vengono le righe oltre il residuo.
+  const fromDdt = useMemo(() => [...new Set(overOrder.flatMap((o) => {
+    const key = receipt.lines.find((l) => l.id === o.lineId)?.documentKey ?? null;
+    return key && key.includes('·') ? [key.split('·')[0]] : [];
+  }))], [overOrder, receipt.lines]);
   const hasWork = toPost.length > 0 || draft.dirtyCount > 0;
   const canComplete = editable && hasWork && blocking.length === 0;
   const canCancel = editable && receipt.lines.every((l) => l.qtyPosted === 0);
@@ -256,6 +261,14 @@ export function CompleteReceiptBar({
                 <p className="mt-1 text-warning-strong">
                   Correggi la quantità, oppure registra la merce in più in un ricevimento senza ordine.
                 </p>
+                {fromDdt.length > 0 && (
+                  // 100: la riga viene da una pratica del DDT: la sua conferma divide da sola la parte in più (fuori
+                  // ordine, lotto per lotto), senza ricopiare nulla. Oggi quella conferma è in chat.
+                  <p className="mt-1 text-ink-muted" data-testid="receipt-over-residual-practice">
+                    {fromDdt.map((n) => `DDT ${n}`).join(', ')}: in chat, «Registra carico · DDT {fromDdt[0]}» carica il residuo dell&apos;ordine
+                    e mette il resto fuori ordine, con i suoi lotti e le scadenze.
+                  </p>
+                )}
               </div>
             )}
             {blocking.length > 0 && (

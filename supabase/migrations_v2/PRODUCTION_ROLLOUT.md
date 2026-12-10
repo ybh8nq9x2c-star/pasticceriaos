@@ -2213,3 +2213,70 @@ farebbe un altro deploy.
   Anthropic Console, area di lavoro della chiave.
 - **Ripristino rapido (senza deploy di codice)**: `CHANNEL_PHRASE_PROVIDER=off` e `CHANNEL_PHOTO_PROVIDER=mimo`.
   Ripristino del codice: redeploy di `eea0c943` (codice `34e2afe`). Nessun dato da ripristinare.
+
+## 41. Migration 100 — pratica del DDT da una foto (`feat/ddt-ricevimento-foto`, NON applicata in produzione)
+
+> Verificata solo in locale: catena da zero + suite SQL completa sullo SHA candidato, e una prova d'applicazione
+> sopra dati esistenti (catena fino alla 099, un ordine con un ricevimento aperto e 4 kg in bozza, poi la 100 in una
+> sola transazione, poi i controlli qui sotto) il 2026-12-10. **L'applicazione in produzione richiede un GO esplicito
+> del titolare**: nessun controllo di questa sezione è stato eseguito sul database di produzione.
+
+- **Cosa cambia** (dettaglio nell'intestazione del file): colonne nuove su `commercial_documents` (consegna, importi
+  separati, fornitore letto) e su `document_line_items` (posizione, quantità e unità stampate, prezzi; `quantity` e
+  `unit` diventano facoltative); su `purchase_receipt_lines` posizione, provenienza di lotto e scadenza, confezione,
+  `part_of` e `off_order` (lotti successivi e parte fuori ordine della stessa riga del DDT); formato della confezione
+  su `supplier_item_links`. Funzioni: `receive_delivery_note` v2 (con un documento carica solo le righe di quel DDT;
+  più lotti oltre il residuo: il residuo riempie i lotti nell'ordine del DDT, il resto di ogni lotto entra fuori
+  ordine con lo stesso lotto e la stessa scadenza; regola fissa), `post_receipt_lines` **interna** (nessun grant:
+  la chiamano solo le RPC), `complete_purchase_receipt` v5 (stesso comportamento della v4 + controllo di ruolo),
+  `set_receipt_supplier`, `add_practice_supplier`, `receipt_line_state(s)`.
+- **Compatibilità**: solo aggiunte e allentamenti (NOT NULL tolti). Il codice di prima chiama `receive_delivery_note`
+  con il comando della 094 e `complete_purchase_receipt(uuid)`: entrambi restano validi (suite `ddt_catalog_receiving`,
+  `partial_receipts`, `receipt_lot_lines` verdi sopra la 100). Un ricevimento aperto prima della 100 si conferma come
+  prima (prova d'applicazione: +4 kg a magazzino, ordine 4/10, stato `partial`).
+- **Come si applica**: una `apply_migration` con il nome del file `100_ddt_photo_practice` (una sola transazione;
+  il file non contiene istruzioni fuori transazione: due `create index if not exists` su colonne nuove, tabelle
+  piccole). In alternativa `psql -1 -v ON_ERROR_STOP=1 -f 100_ddt_photo_practice.sql`.
+- **Pre-check (sola lettura)**, valori attesi:
+```sql
+-- PRE-CHECK 100 (sola lettura)
+select 'pre:099 applicata'                 as k, (to_regclass('public.production_resources') is not null)::text as v
+union all select 'pre:post_receipt_lines assente', (to_regprocedure('public.post_receipt_lines(uuid,uuid[])') is null)::text
+union all select 'pre:part_of assente', (not exists (select 1 from information_schema.columns where table_schema='public' and table_name='purchase_receipt_lines' and column_name='part_of'))::text
+union all select 'pre:delivery_date assente', (not exists (select 1 from information_schema.columns where table_schema='public' and table_name='commercial_documents' and column_name='delivery_date'))::text
+union all select 'pre:dli.quantity is_nullable (atteso NO)', (select is_nullable from information_schema.columns where table_schema='public' and table_name='document_line_items' and column_name='quantity')
+union all select 'pre:receive_delivery_note(jsonb,uuid)', (to_regprocedure('public.receive_delivery_note(jsonb,uuid)') is not null)::text
+union all select 'info:ricevimenti aperti', (select count(*)::text from purchase_receipts where status not in ('completed','cancelled'))
+union all select 'info:righe con bozza non caricata', (select count(*)::text from purchase_receipt_lines where qty_received > qty_posted)
+union all select 'info:movimenti', (select count(*)::text from inventory_movements)
+union all select 'info:somma giacenze', (select coalesce(sum(current_quantity),0)::text from inventory_levels);
+```
+  Attesi: le prime quattro righe `true`, `is_nullable` = `NO`, `receive_delivery_note(jsonb,uuid)` = `true`. Le righe
+  `info:` si annotano: devono restare uguali dopo l'applicazione (la 100 non scrive dati).
+- **Post-check (sola lettura)**:
+```sql
+-- POST-CHECK 100 (sola lettura)
+select 'post:post_receipt_lines presente' as k, (to_regprocedure('public.post_receipt_lines(uuid,uuid[])') is not null)::text as v
+union all select 'post:post_receipt_lines NON eseguibile da authenticated', (not has_function_privilege('authenticated', 'public.post_receipt_lines(uuid,uuid[])', 'execute'))::text
+union all select 'post:post_receipt_lines NON eseguibile da anon', (not has_function_privilege('anon', 'public.post_receipt_lines(uuid,uuid[])', 'execute'))::text
+union all select 'post:complete_purchase_receipt eseguibile da authenticated', has_function_privilege('authenticated', 'public.complete_purchase_receipt(uuid)', 'execute')::text
+union all select 'post:receive_delivery_note eseguibile da authenticated, non da anon', (has_function_privilege('authenticated', 'public.receive_delivery_note(jsonb,uuid)', 'execute') and not has_function_privilege('anon', 'public.receive_delivery_note(jsonb,uuid)', 'execute'))::text
+union all select 'post:set_receipt_supplier / add_practice_supplier', (to_regprocedure('public.set_receipt_supplier(uuid,uuid)') is not null and to_regprocedure('public.add_practice_supplier(uuid,text,text,text,text)') is not null)::text
+union all select 'post:colonne nuove', (select count(*)::text from information_schema.columns where table_schema='public' and ((table_name='purchase_receipt_lines' and column_name in ('part_of','off_order','document_position','lot_basis','expiry_basis','pack_size','pack_basis')) or (table_name='commercial_documents' and column_name in ('delivery_date','goods_amount','transport_amount','other_amount','supplier_read'))))
+union all select 'post:dli.quantity is_nullable (atteso YES)', (select is_nullable from information_schema.columns where table_schema='public' and table_name='document_line_items' and column_name='quantity')
+union all select 'info:ricevimenti aperti', (select count(*)::text from purchase_receipts where status not in ('completed','cancelled'))
+union all select 'info:righe con bozza non caricata', (select count(*)::text from purchase_receipt_lines where qty_received > qty_posted)
+union all select 'info:movimenti', (select count(*)::text from inventory_movements)
+union all select 'info:somma giacenze', (select coalesce(sum(current_quantity),0)::text from inventory_levels);
+```
+  Attesi: tutte le righe `post:` = `true`, `colonne nuove` = 12, `is_nullable = YES`; le righe `info:` identiche al
+  pre-check. Esito della prova locale: tutto come atteso; `select public.post_receipt_lines(...)` da `authenticated`
+  → `permission denied for function post_receipt_lines`.
+- **Ordine**: GO del titolare → pre-check → 100 → post-check → deploy del codice del ramo. Il codice nuovo senza la
+  100 fallisce sulla pratica (colonne e funzioni assenti: errore, nessuna scrittura); il codice di prima con la 100
+  applicata funziona come oggi.
+- **Rollback**: il codice di prima (redeploy del deploy live precedente). La 100 **resta**: è compatibile con il codice
+  di prima e non esiste un `_down` (toglierla perderebbe lotti, parti fuori ordine e collegamenti alle righe dei DDT già
+  registrati). Righe con `part_of` o `off_order` già caricate restano movimenti normali del registro.
+- **Dopo**: dall'app la conferma di tutto il ricevimento non divide la parte oltre il residuo (rifiuto P0046, nessun
+  carico, come prima); la barra di conferma indica il DDT e la conferma «Registra carico · DDT N» in chat, che divide.

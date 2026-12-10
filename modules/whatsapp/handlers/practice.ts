@@ -16,10 +16,10 @@ import { archivePracticeDocument, setNormalizedPrice, type PracticeDocumentLine 
 import * as receiving from '@/modules/goods-receipts/document-receiving';
 import type { DeliveryNoteLine } from '@/modules/goods-receipts/document-receiving';
 import {
-  attentionLine, dmy, isoOf, joinItaliano, lineExceptions, priceFacts, priceText, goodsCheck, shortName, type SheetLine,
+  attentionLine, dmy, isoOf, joinItaliano, lineExceptions, priceFacts, priceText, goodsCheck, shortName, splitLotsOnOrder, type SheetLine,
 } from '@/modules/goods-receipts/ddt-practice';
 import { documentKeys, itemKey, newProductName, proposeLink, type LinkCandidate, type VerifiedLink } from '@/modules/goods-receipts/item-links';
-import { documentBySha, loadPractice, practiceByIdentity, practiceClosed, practiceOfDocument, sheetOf, type PracticeLineState, type PracticeState } from '@/modules/goods-receipts/practice-state';
+import { documentBySha, loadPractice, practiceByIdentity, practiceClosed, practiceOfDocument, sheetOf, type Basis, type PracticeLineState, type PracticeState } from '@/modules/goods-receipts/practice-state';
 import * as receipts from '@/modules/goods-receipts/service';
 import { convertQty } from '@/modules/goods-receipts/units';
 import * as ordering from '@/modules/ordering/service';
@@ -410,6 +410,20 @@ function baseLine(l: PracticeLineState): Omit<DeliveryNoteLine, 'link' | 'produc
   };
 }
 
+/**
+ * 100 — I lotti di una riga della pratica nell'ordine del DDT: la riga e le sue parti raggruppate per lotto e scadenza
+ * (le parti di uno stesso lotto, sull'ordine e fuori, si sommano). Il primo è sempre la riga stessa.
+ */
+function lotsOf(l: PracticeLineState): { lot: string | null; expiry: string | null; quantity: number; lotBasis: Basis; expiryBasis: Basis }[] {
+  const out: { lot: string | null; expiry: string | null; quantity: number; lotBasis: Basis; expiryBasis: Basis }[] = [];
+  for (const x of [{ lot: l.lot, expiry: l.expiry, quantity: l.qtyReceived, lotBasis: l.lotBasis, expiryBasis: l.expiryBasis }, ...l.parts]) {
+    const same = out.find((y) => y.lot === x.lot && y.expiry === x.expiry);
+    if (same) same.quantity = round4(same.quantity + x.quantity);
+    else out.push({ lot: x.lot, expiry: x.expiry, quantity: x.quantity, lotBasis: x.lotBasis ?? 'confirmed', expiryBasis: x.expiryBasis ?? 'confirmed' });
+  }
+  return out;
+}
+
 const lotText = (lot: string | null, expiry: string | null, lotBasis: string | null, expiryBasis: string | null) => [
   lot ? `lotto ${lot}${lotBasis === 'read' ? ' (letto)' : lotBasis === 'corrected' ? ' (corretto)' : ' (confermato)'}` : null,
   expiry ? `scad. ${dmy(expiry)}${expiryBasis === 'read' ? ' (letta)' : expiryBasis === 'corrected' ? ' (corretta)' : ' (confermata)'}` : null,
@@ -724,24 +738,21 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
     // Ordine: oltre il residuo, la parte in più entra separata (fuori ordine).
     let extra: number | null = null;
     const oli = order && l.orderLineItemId ? order.lineItems.find((x) => x.id === l.orderLineItemId) ?? null : null;
-    const lotParts = l.parts.filter((x) => !x.offOrder);
+    // I lotti della riga, ricomposti dalle sue parti: una riga già divisa (B 1 sull'ordine + B 3 fuori) torna B 4,
+    // e il piano si rifà da capo sul residuo di adesso. Una parte fuori ordine senza lotti propri non è un lotto.
+    const lotParts = lotsOf(l).slice(1);
     if (oli && total !== null) {
       const residual = convertQty(Math.max(oli.quantity - oli.quantityReceived, 0), oli.unitSnapshot, stockUnit) ?? 0;
-      if (total > residual + EPS) {
-        // Residuo a zero: tutta la riga fuori ordine. Con più lotti la divisione non si fa da qui: la riga resta aperta
-        // con il motivo, invece di un riepilogo «pronto» che il database rifiuterebbe (P0046).
-        if (lotParts.length > 0) { reason = `oltre il residuo dell'ordine (${qty(residual, stockUnit)}) con più lotti: la parte fuori ordine si divide dall'app`; total = null; }
-        else extra = round4(total - residual);
-      }
+      // Oltre il residuo la parte in più entra fuori ordine (residuo a zero: tutta). Con più lotti il residuo riempie i
+      // lotti nell'ordine del DDT (splitLotsOnOrder, la stessa regola della RPC).
+      if (total > residual + EPS) extra = round4(total - residual);
     }
-    const lotsCmd = lotParts.length > 0 && total !== null
-      ? [{ lot: l.lot, expiry: l.expiry, quantity: l.qtyReceived, lotBasis: l.lotBasis ?? 'confirmed', expiryBasis: l.expiryBasis ?? 'confirmed' },
-        ...l.parts.filter((x) => !x.offOrder).map((x) => ({ lot: x.lot, expiry: x.expiry, quantity: x.quantity, lotBasis: x.lotBasis ?? 'confirmed', expiryBasis: x.expiryBasis ?? 'confirmed' }))]
-      : undefined;
+    const lotsCmd = lotParts.length > 0 && total !== null ? lotsOf(l) : undefined;
     lines.push({
       // Senza ordine l'atteso è ciò che riporta il DDT (come nella 094); con l'ordine lo decide la riga d'ordine.
       ...baseLine(l), ...product, unit: stockUnit, orderLineId: null, expected: order ? null : docInLine, quantity: total === null ? null : round4(total), basis, openReason: reason,
-      ...(lotsCmd ? { lots: lotsCmd.map((x) => ({ ...x, lot: x.lot, expiry: x.expiry })) } : {}),
+      // Una riga con parti di prima e ora senza lotti né parte fuori ordine: «lots: []» toglie le parti non caricate.
+      ...(lotsCmd ? { lots: lotsCmd } : l.parts.length > 0 && extra === null && total !== null ? { lots: [] } : {}),
       ...(extra !== null ? { extra } : {}),
       // Il residuo da cui vengono «sull'ordine» e «fuori ordine»: il database lo ricontrolla sotto lock.
       ...(oli ? { seenOrderReceived: oli.quantityReceived } : {}),
@@ -750,11 +761,21 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
     if (product.link === 'new') creating++;
     const target = product.link === 'existing' ? state.products.find((x) => x.id === product.productId)?.name ?? nameOf(l) : product.link === 'new' ? `nuovo «${product.newName}»` : nameOf(l);
     if (total === null) { open.push(`• r.${l.position} ${target} — ${reason}`); continue; }
+    // Più lotti e una parte fuori ordine: dove va ogni kg, lotto per lotto, prima del tocco.
+    const split = lotsCmd && extra !== null ? splitLotsOnOrder(lotsCmd, round4(total - extra)).filter((x) => x.quantity > EPS) : null;
+    const partText = (xs: { quantity: number; lot: string | null; expiry: string | null; lotBasis: string | null; expiryBasis: string | null }[]) =>
+      xs.map((x) => `${qty(x.quantity, stockUnit)} ${lotText(x.lot, x.expiry, x.lotBasis, x.expiryBasis)}`).join(' + ');
     const lotsShown = lotsCmd
       ? lotsCmd.map((x) => `${qty(x.quantity, stockUnit)} ${lotText(x.lot, x.expiry, x.lotBasis, x.expiryBasis)}`).join(' + ')
       : lotText(l.lot, l.expiry, l.lotBasis, l.expiryBasis);
     const ordered = oli ? ` (ordinati ${qty(oli.quantity, oli.unitSnapshot)})` : order ? ' (non nell\'ordine)' : '';
-    ready.push(`• r.${l.position} ${target} · ${qty(total, stockUnit)}${ordered}${extra !== null ? ` (${splitText(round4(total - extra), extra, stockUnit)})` : ''}${lotsShown ? ` · ${lotsShown}` : ''}${reason ? ` — ${reason}` : ''}`);
+    ready.push(`• r.${l.position} ${target} · ${qty(total, stockUnit)}${split ? ' sul DDT' : ''}${ordered}${extra !== null ? ` (${splitText(round4(total - extra), extra, stockUnit)})` : ''}${lotsShown && !split ? ` · ${lotsShown}` : ''}${reason ? ` — ${reason}` : ''}`);
+    if (split) {
+      const on = split.filter((x) => !x.off);
+      const off = split.filter((x) => x.off);
+      if (on.length > 0) ready.push(`   sull'ordine ${qty(round4(total - extra!), stockUnit)}: ${partText(on)}`);
+      ready.push(`   ${qty(extra!, stockUnit)} fuori ordine, dalla riga del DDT: ${partText(off)}`);
+    }
     if (l.packSize && s.unitSaid && s.quantity !== null) {
       conversions.push(`• ${nameOf(l)}: Sul DDT: ${formatQty(s.quantity)} ${s.quantity === 1 ? 'confezione' : 'confezioni'} (${s.unitSaid}) · Ricevute: ${formatQty(total)} ${pieces(l, stockUnit)} (1 ${s.unitSaid} = ${formatQty(l.packSize)} ${stockUnit}${l.packBasis === 'remembered' ? ', formato ricordato' : ''})`);
     }
@@ -780,7 +801,8 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
     return blocked(['Di questa pratica non c\'è nessuna riga che posso caricare adesso:', ...open.slice(0, 10), 'Completa le righe dall\'app o dimmi le quantità arrivate.'].join('\n'));
   }
   // Le righe che la ricevuta elencherà: una per lotto e una per la parte fuori ordine (la ricevuta conta i movimenti).
-  const moves = loading.reduce((t, x) => t + (x.lots ? x.lots.filter((y) => y.quantity > EPS).length
+  const moves = loading.reduce((t, x) => t + (x.lots && x.extra ? splitLotsOnOrder(x.lots, x.quantity! - x.extra).filter((y) => y.quantity > EPS).length
+    : x.lots ? x.lots.filter((y) => y.quantity > EPS).length
     : x.extra ? (x.quantity! - x.extra > EPS ? 2 : 1) : 1), 0);
   const withoutPrice = prices.length === 0;
   const partial = p.document?.coverage === 'partial';
@@ -909,6 +931,10 @@ async function applyPractice(resolved: PracticeResolved, ctx: ActionContext) {
     }
     case 'post': {
       const { outcome } = await receiving.receiveDeliveryNote(resolved.command, ctx.requestKey);
+      // Righe del DDT con una parte fuori ordine e più di una parte caricata (lotti): la ricevuta le riassume.
+      const groups = new Map<string, typeof outcome.posted>();
+      for (const x of outcome.posted) groups.set(x.partOf ?? x.lineId, [...(groups.get(x.partOf ?? x.lineId) ?? []), x]);
+      const split = new Map([...groups].filter(([, g]) => g.length > 1 && g.some((x) => x.offOrder)));
       const priceOutcome = resolved.documentId ? await writePrices(resolved.documentId, resolved.prices) : null;
       // Chiusa = la pratica di QUESTO DDT (nella sessione di un ordine il ricevimento può restare aperto per un altro).
       const after = await loadPractice(resolved.receiptId, resolved.documentId).catch(() => null);
@@ -918,7 +944,15 @@ async function applyPractice(resolved: PracticeResolved, ctx: ActionContext) {
           `DDT${resolved.number ? ` ${resolved.number}` : ''} di ${resolved.supplierName}: merce registrata a magazzino${outcome.replayed ? ' (già registrata: nessun secondo carico)' : ''}.`,
           ...(outcome.created.length > 0 ? [`Prodotti creati (${outcome.created.length}, senza prezzo): ${outcome.created.map((x) => x.name).join(', ')}.`] : []),
           `Caricato (${outcome.posted.length} ${outcome.posted.length === 1 ? 'riga' : 'righe'}):`,
-          ...outcome.posted.map((x) => `• ${x.name}: ${qty(x.quantity, x.unit)}${x.lot ? ` · lotto ${x.lot}` : ''}${x.expiry ? ` · scad. ${dmy(x.expiry)}` : ''}${x.offOrder ? ' · fuori ordine' : ''}${x.basis ? ` (${BASIS[x.basis]})` : ''}`),
+          ...outcome.posted.map((x) => `• ${x.name}: ${qty(x.quantity, x.unit)}${x.lot ? ` · lotto ${x.lot}` : ''}${x.expiry ? ` · scad. ${dmy(x.expiry)}` : ''}${x.offOrder ? ' · fuori ordine' : split.has(x.partOf ?? x.lineId) ? ' · sull\'ordine' : ''}${x.basis ? ` (${BASIS[x.basis]})` : ''}`),
+          // Una riga del DDT divisa fra ordine e fuori ordine: dove sono finiti tutti i suoi kg, in una riga.
+          ...[...split.values()].map((g) => {
+            const sum = (xs: typeof g) => round4(xs.reduce((t, x) => t + x.quantity, 0));
+            const lots = (xs: typeof g) => xs.map((x) => `${qty(x.quantity, x.unit)}${x.lot ? ` lotto ${x.lot}` : ''}`).join(' + ');
+            const on = g.filter((x) => !x.offOrder);
+            const off = g.filter((x) => x.offOrder);
+            return `Dalla stessa riga del DDT, ${g[0].name} ${qty(sum(g), g[0].unit)}: ${on.length > 0 ? `${qty(sum(on), g[0].unit)} sull'ordine (${lots(on)}) + ` : ''}${qty(sum(off), g[0].unit)} fuori ordine (${lots(off)}).`;
+          }),
           ...(outcome.open.length > 0 ? [`Righe ancora aperte (${outcome.open.length}):`, ...outcome.open.map((o) => `• ${o.description} — ${o.reason}`)] : ['Righe ancora aperte: nessuna.']),
           ...(priceOutcome ? [priceOutcome] : []),
           ...resolved.priceLines,

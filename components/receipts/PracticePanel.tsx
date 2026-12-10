@@ -51,7 +51,9 @@ export async function PracticePanel({ receiptId, documentId, canWrite }: { recei
           const s = sheetOf(l)!;
           const facts = priceFacts(s, l.unit, l.packSize);
           const price = priceText(facts);
-          const lots = [{ lot: l.lot, expiry: l.expiry, lotBasis: l.lotBasis, expiryBasis: l.expiryBasis, quantity: l.qtyReceived }, ...l.parts.filter((x) => !x.offOrder)];
+          const offParts = l.parts.filter((x) => x.offOrder);
+          const lots = [{ lot: l.lot, expiry: l.expiry, lotBasis: l.lotBasis, expiryBasis: l.expiryBasis, quantity: l.qtyReceived }, ...l.parts.filter((x) => !x.offOrder)]
+            .filter((x, i) => i === 0 ? offParts.length === 0 || x.quantity > 0 : true);
           const received = l.qtyReceived + l.parts.reduce((t, x) => t + x.quantity, 0);
           return (
             <li key={l.id} id={`receipt-line-${l.id}`} className="py-2 space-y-0.5" data-testid="practice-line" data-position={l.position ?? undefined}>
@@ -74,6 +76,16 @@ export async function PracticePanel({ receiptId, documentId, canWrite }: { recei
                     <span key={i}>{i > 0 ? ' + ' : ''}{lots.length > 1 ? `${n(x.quantity)} ${l.unit} ` : ''}{x.lot ? `lotto ${x.lot} (${BASIS[x.lotBasis ?? 'read']})` : ''}{x.expiry ? ` scad. ${formatDateShort(x.expiry)} (${BASIS[x.expiryBasis ?? 'read']})` : ''}</span>
                   ))}
                   {s.expiryUnreadable && !l.expiry && <span className="text-danger"> scadenza illeggibile sul DDT: mancante</span>}
+                </p>
+              )}
+              {offParts.length > 0 && (
+                // 100: la parte oltre il residuo dell'ordine, lotto per lotto: stessa riga del DDT, nessuna quantità propria sul foglio.
+                <p className="text-ink-muted" data-testid="practice-line-off-order">
+                  {lots.length > 0 ? `Sull'ordine ${n(lots.reduce((t, x) => t + x.quantity, 0))} ${l.unit} · ` : ''}
+                  {n(offParts.reduce((t, x) => t + x.quantity, 0))} {l.unit} fuori ordine, dalla riga del DDT:{' '}
+                  {offParts.map((x, i) => (
+                    <span key={i}>{i > 0 ? ' + ' : ''}{n(x.quantity)} {l.unit}{x.lot ? ` lotto ${x.lot}` : ''}{x.expiry ? ` scad. ${formatDateShort(x.expiry)}` : ''}</span>
+                  ))}
                 </p>
               )}
               {price && <p className="text-ink-muted">Prezzo sul DDT: {price} · <span className={facts.status === 'to_verify' ? 'text-danger' : ''}>{PRICE_STATUS_TEXT[facts.status]}</span></p>}

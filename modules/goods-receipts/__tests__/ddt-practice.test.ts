@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readDocument } from '@/modules/whatsapp/reading';
 import { practiceDdt } from '@/modules/whatsapp/__tests__/ddt-practice.fixture';
-import { attentionLine, goodsCheck, isoOf, lineExceptions, priceFacts, priceText, type SheetLine } from '../ddt-practice';
+import { attentionLine, goodsCheck, isoOf, lineExceptions, priceFacts, priceText, splitLotsOnOrder, type SheetLine } from '../ddt-practice';
 
 const catalog = { ingredients: [], recipes: [], suppliers: [] } as never;
 const sheet = (): SheetLine[] => readDocument(practiceDdt(), [], catalog).lines.map((l, i) => ({
@@ -60,5 +60,26 @@ describe('pratica da una foto: lettura del DDT di 15 righe', () => {
   it('totale merce = somma dei netti di riga, separato da IVA e trasporto', () => {
     expect(goodsCheck(sheet(), 364)).toEqual({ sum: 364, printed: 364, ok: true });
     expect(goodsCheck(sheet(), 379)?.ok).toBe(false);
+  });
+});
+
+describe('splitLotsOnOrder (100: più lotti oltre il residuo)', () => {
+  const lots = [{ lot: 'A', quantity: 1 }, { lot: 'B', quantity: 4 }];
+  it('residuo 2 su 1 + 4: A 1 e B 1 sull\'ordine, B 3 fuori ordine', () => {
+    expect(splitLotsOnOrder(lots, 2)).toEqual([
+      { lot: 'A', quantity: 1, off: false }, { lot: 'B', quantity: 1, off: false }, { lot: 'B', quantity: 3, off: true },
+    ]);
+  });
+  it('residuo che finisce sul confine di un lotto: nessuna parte a zero', () => {
+    expect(splitLotsOnOrder(lots, 1)).toEqual([{ lot: 'A', quantity: 1, off: false }, { lot: 'B', quantity: 4, off: true }]);
+  });
+  it('residuo a zero: la riga principale resta (a zero), tutto il resto fuori ordine', () => {
+    expect(splitLotsOnOrder(lots, 0)).toEqual([
+      { lot: 'A', quantity: 0, off: false }, { lot: 'A', quantity: 1, off: true }, { lot: 'B', quantity: 4, off: true },
+    ]);
+  });
+  it('decimali: le parti di un lotto sommano al lotto', () => {
+    const parts = splitLotsOnOrder([{ lot: 'A', quantity: 0.3333 }, { lot: 'B', quantity: 0.6667 }], 0.5);
+    expect(parts.map((p) => p.quantity)).toEqual([0.3333, 0.1667, 0.5]);
   });
 });

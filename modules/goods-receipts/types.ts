@@ -81,6 +81,13 @@ export interface ReceiptLineView {
   openReason: string | null;
   /** `as_document` = dichiarata arrivata come da documento; `stated` = quantità detta da chi ha ricevuto. */
   receivedBasis: 'as_document' | 'stated' | null;
+  // ── 100: parte derivata di una riga del DDT (lotto successivo o parte fuori ordine) ──
+  /** Riga del ricevimento da cui viene (la riga del DDT); null = riga principale. */
+  partOf?: string | null;
+  /** La parte che entra senza avanzare l'ordine. */
+  offOrder?: boolean;
+  /** Posizione della riga sul foglio del DDT (r.N). */
+  documentPosition?: number | null;
 }
 
 export interface ReceiptDetail {

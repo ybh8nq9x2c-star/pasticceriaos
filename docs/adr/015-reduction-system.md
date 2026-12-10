@@ -523,10 +523,15 @@ quantità in bozza. Sotto lock dell'ordine il database ricontrolla il ricevuto d
 una modifica alle righe di un altro DDT (la farina del 5801) non invalida il riepilogo del 5802. La ricevuta elenca
 tutti e soli i movimenti della conferma, e il riepilogo li conta allo stesso modo («carico a magazzino 2 righe» = 2 kg
 sull'ordine + 3 kg fuori ordine). Residuo già a zero (ordine ancora aperto per altre righe): tutta la riga entra fuori
-ordine. Limite: una riga con più lotti oltre il residuo resta aperta con il motivo (la divisione si fa dall'app), mai un
-riepilogo «pronto» che il database rifiuterebbe (P0046). Le righe senza documento (aggiunte dal sito o precompilate
+ordine. Più lotti oltre il residuo (residuo 2, DDT 1 kg LZA + 4 kg LZB): il residuo riempie i lotti nell'ordine del DDT
+(LZA 1 + LZB 1 sull'ordine), il resto dello stesso lotto entra fuori ordine (LZB 3) con la sua scadenza; regola fissa,
+non scelta da chi opera. L'anteprima mostra i 5 kg letti, i 2 sull'ordine e i 3 fuori ordine con lotto e scadenza; la
+ricevuta segna ogni parte «sull'ordine» o «fuori ordine» e chiude con una riga per la riga del DDT divisa. Sul sito la
+riga derivata dice «3 kg fuori ordine, dalla riga del DDT r.1» («sul DDT non si legge» resta per una quantità
+illeggibile). La conferma dell'intero ricevimento dal sito non divide (P0046 come prima) e rimanda alla conferma del DDT. Le righe senza documento (aggiunte dal sito o precompilate
 dall'ordine) le carica solo la conferma dell'intero ricevimento dal sito. Collaudi: integrazione 38 (anche due tocchi in
-parallelo e tocco + conferma intera dal sito in parallelo), SQL `ddt_two_documents_one_order`, e2e 86 T10. La promozione dei prezzi DDT → catalogo resta un punto aperto dell'ADR 007 (fattura verificata,
+parallelo e tocco + conferma intera dal sito in parallelo) e 39 (più lotti oltre il residuo), SQL
+`ddt_two_documents_one_order` e `ddt_lots_over_residual`, e2e 86 T10 e T11. La promozione dei prezzi DDT → catalogo resta un punto aperto dell'ADR 007 (fattura verificata,
 `documents.apply_prices`). La migrazione 100 è solo locale: nessuna prova con Telegram, Meta o MiMo reali.
 
 ## Misura del 90%

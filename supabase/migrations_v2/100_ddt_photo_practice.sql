@@ -561,6 +561,12 @@ declare
   v_lot_ok   boolean;
   v_extra    numeric;
   v_main_qty numeric;
+  v_plan     jsonb;        -- 100: parti figlie della riga (lotti successivi, parti fuori ordine), in ordine di DDT
+  v_part     jsonb;
+  v_on_left  numeric;      -- quantità sull'ordine ancora da assegnare ai lotti
+  v_lq       numeric;
+  v_on       numeric;
+  v_off      numeric;
   v_child    purchase_receipt_lines%rowtype;
   v_child_key text;
   v_kept     text[];
@@ -858,14 +864,20 @@ begin
       if v_qty is null or v_qty <= 0 or v_product is null then
         raise exception 'receive_delivery_note: lotti o parte fuori ordine della riga % senza quantità o senza prodotto', v_n using errcode = 'P0001';
       end if;
-      if jsonb_array_length(v_lots) > 1 and v_extra is not null then
-        raise exception 'receive_delivery_note: riga % con più lotti e parte fuori ordine insieme', v_n using errcode = 'P0001';
-      end if;
-      if coalesce(v_line.qty_posted, 0) > 0 then
-        raise exception 'La riga «%» è già caricata in parte: i lotti e la parte fuori ordine si dividono dal sito.', v_desc
+      -- Lotti su una riga già caricata non cambiano da qui; la parte fuori ordine sì (la parte principale non scende
+      -- sotto il caricato: lo ricontrolla P0042 più sotto).
+      if coalesce(v_line.qty_posted, 0) > 0 and jsonb_array_length(v_lots) > 1 then
+        raise exception 'La riga «%» è già caricata in parte: i suoi lotti non cambiano più.', v_desc
           using errcode = 'P0290', detail = 'line';
       end if;
+      if v_extra is not null and (v_extra <= 0 or v_extra > v_qty) then  -- = v_qty: tutto fuori ordine (residuo già ricevuto)
+        raise exception 'receive_delivery_note: parte fuori ordine della riga % non valida', v_n using errcode = 'P0001';
+      end if;
     end if;
+    -- Il piano delle parti. Senza lotti: la riga tiene v_qty - extra, la figlia «#fuori-ordine» l'extra (stesso lotto).
+    -- Con più lotti: la parte sull'ordine (v_qty - extra) riempie i lotti NELL'ORDINE DEL DDT; ciò che di un lotto
+    -- resta oltre va in una figlia fuori ordine dello STESSO lotto. Regola fissa: chi opera non la sceglie.
+    v_plan := '[]'::jsonb;
     if jsonb_array_length(v_lots) > 1 then
       select coalesce(sum(nullif(e->>'quantity', '')::numeric), 0), coalesce(bool_and(nullif(e->>'quantity', '')::numeric > 0), false)
         into v_lot_sum, v_lot_ok from jsonb_array_elements(v_lots) e;
@@ -873,12 +885,30 @@ begin
         raise exception 'Per «%» la somma dei lotti (%) non è uguale al ricevuto (%): correggi i lotti.',
           v_desc, trim(to_char(v_lot_sum, 'FM999999990.####')), trim(to_char(v_qty, 'FM999999990.####')) using errcode = 'P0293';
       end if;
-      v_main_qty := (v_lots->0->>'quantity')::numeric;
+      v_on_left := v_qty - coalesce(v_extra, 0);
+      for v_i in 0 .. jsonb_array_length(v_lots) - 1 loop
+        v_lq  := (v_lots->v_i->>'quantity')::numeric;
+        v_on  := least(v_lq, greatest(v_on_left, 0));
+        v_off := v_lq - v_on;   -- per sottrazione: le parti di un lotto sommano sempre al lotto
+        v_on_left := v_on_left - v_on;
+        if v_i = 0 then
+          v_main_qty := v_on;
+          if v_off > 0 then
+            v_plan := v_plan || jsonb_build_array((v_lots->0) || jsonb_build_object('quantity', v_off, 'off', true, 'suffix', '#fuori-ordine'));
+          end if;
+        else
+          if v_on > 0 then
+            v_plan := v_plan || jsonb_build_array((v_lots->v_i) || jsonb_build_object('quantity', v_on, 'off', false, 'suffix', '#lotto-' || (v_i + 1)));
+          end if;
+          if v_off > 0 then
+            v_plan := v_plan || jsonb_build_array((v_lots->v_i) || jsonb_build_object('quantity', v_off, 'off', true, 'suffix', '#lotto-' || (v_i + 1) || '#fuori-ordine'));
+          end if;
+        end if;
+      end loop;
     elsif v_extra is not null then
-      if v_extra <= 0 or v_extra > v_qty then  -- = v_qty: tutto fuori ordine (residuo già ricevuto)
-        raise exception 'receive_delivery_note: parte fuori ordine della riga % non valida', v_n using errcode = 'P0001';
-      end if;
       v_main_qty := v_qty - v_extra;
+      -- lotto e scadenza: quelli della riga, presi dopo averla scritta
+      v_plan := jsonb_build_array(jsonb_build_object('quantity', v_extra, 'off', true, 'suffix', '#fuori-ordine', 'inherit', true));
     end if;
     v_lot1 := case when jsonb_array_length(v_lots) >= 1 then v_lots->0
                    else jsonb_build_object('lot', v_l->'lot', 'expiry', v_l->'expiry', 'lot_basis', v_l->'lot_basis', 'expiry_basis', v_l->'expiry_basis') end;
@@ -946,16 +976,16 @@ begin
     -- 100: righe dei lotti successivi e parte fuori ordine (ADR 006: un lotto è una riga del ricevimento).
     if v_l ? 'lots' or v_l ? 'extra' then
       v_kept := '{}';
-      for v_i in 1 .. greatest(jsonb_array_length(v_lots) - 1, 0) + case when v_extra is not null then 1 else 0 end loop
-        if v_extra is not null then
+      for v_part in select value from jsonb_array_elements(v_plan) loop
+        if coalesce((v_part->>'inherit')::boolean, false) then
           -- La parte fuori ordine è la stessa merce: stesso lotto e stessa scadenza della riga (un lotto solo).
-          v_lot := jsonb_strip_nulls(jsonb_build_object('quantity', v_extra, 'lot', v_line.lot_number, 'expiry', v_line.expiry_date,
+          v_lot := jsonb_strip_nulls(jsonb_build_object('quantity', v_part->'quantity', 'lot', v_line.lot_number, 'expiry', v_line.expiry_date,
                                                         'lot_basis', v_line.lot_basis, 'expiry_basis', v_line.expiry_basis));
-          v_child_key := left(v_key, 225) || '#fuori-ordine';
         else
-          v_lot := v_lots->v_i;
-          v_child_key := left(v_key, 225) || '#lotto-' || (v_i + 1);
+          v_lot := v_part;
         end if;
+        -- Stessi prefissi di prima per «#lotto-N» e «#fuori-ordine» (225); il suffisso doppio ne lascia di più (≤ 240).
+        v_child_key := left(v_key, case when v_part->>'suffix' like '#lotto-%#fuori-ordine' then 215 else 225 end) || (v_part->>'suffix');
         v_kept := v_kept || v_child_key;
         v_child := null;
         select * into v_child from purchase_receipt_lines
@@ -970,7 +1000,7 @@ begin
             lot_number, expiry_date, lot_basis, expiry_basis)
           values (
             v_receipt.id, v_product, v_desc, v_code, round((v_lot->>'quantity')::numeric * v_factor, 4), v_target, 'matched', v_line.sort_order,
-            case when v_extra is null then v_line.order_line_item_id end, v_child_key, v_line.document_position, v_line.id, v_extra is not null,
+            case when not (v_part->>'off')::boolean then v_line.order_line_item_id end, v_child_key, v_line.document_position, v_line.id, (v_part->>'off')::boolean,
             coalesce(v_l->>'basis', 'as_document'),
             nullif(btrim(coalesce(v_lot->>'lot', '')), ''), nullif(v_lot->>'expiry', '')::date,
             case when nullif(btrim(coalesce(v_lot->>'lot', '')), '') is not null then coalesce(nullif(v_lot->>'lot_basis', ''), 'confirmed') end,
@@ -1028,7 +1058,10 @@ begin
     select coalesce(jsonb_agg(jsonb_build_object(
              'line_id', l.id, 'key', l.document_key, 'product_id', l.product_id, 'name', p.name,
              'quantity', l.qty_received - l.qty_posted, 'unit', l.unit, 'basis', l.received_basis,
-             'lot', l.lot_number, 'expiry', l.expiry_date, 'off_order', l.off_order, 'part_of', l.part_of) order by l.sort_order, l.created_at), '[]'::jsonb)
+             'lot', l.lot_number, 'expiry', l.expiry_date, 'off_order', l.off_order, 'part_of', l.part_of)
+             -- nell'ordine del DDT: la riga, poi lotto 2, 3, … (numerico), la parte fuori ordine dopo il suo lotto
+             order by l.sort_order, l.part_of is not null, coalesce(substring(l.document_key from '#lotto-(\d+)')::int, 1),
+                      l.document_key like '%#fuori-ordine', l.created_at), '[]'::jsonb)
       into v_posted
       from purchase_receipt_lines l
       join ingredient_products p on p.id = l.product_id

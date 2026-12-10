@@ -261,7 +261,15 @@ muove solo da «Conferma e aggiorna magazzino».
   (`post_receipt_lines(receipt, line_ids)`, interna, non concessa ad `authenticated`); senza documento e da
   `complete_purchase_receipt` tutto il ricevimento. Una riga con ordine porta `seenOrderReceived` (ricevuto della riga
   d'ordine visto, sua unità): diverso sotto lock → P0290 'order'. L'impronta del riepilogo include solo le righe d'ordine
-  di quel DDT. `extra` = intera quantità è ammesso (residuo già ricevuto: tutto fuori ordine); più lotti oltre il residuo
-  → riga aperta con il motivo. Le righe senza documento le carica solo `complete_purchase_receipt` (sito). Collaudi: 17 (5801 + 5802), 38 (bozza dell'altro DDT, concorrenza, ripresa), SQL
-  `ddt_two_documents_one_order.test.sql`, e2e 86 T10 (due pannelli, due foto).
+  di quel DDT. `extra` = intera quantità è ammesso (residuo già ricevuto: tutto fuori ordine). **Più lotti oltre il residuo**
+  (`lots` + `extra` insieme): la quantità sull'ordine riempie i lotti nell'ordine del DDT, il resto di ogni lotto entra
+  in una figlia fuori ordine dello stesso lotto (`#fuori-ordine` per il lotto 1, `#lotto-N#fuori-ordine` per gli altri),
+  con `part_of` = la riga del DDT. Regola fissa, la stessa in anteprima (`splitLotsOnOrder` in `ddt-practice.ts`):
+  anteprima, ricevuta (`posted` in ordine di DDT) e movimenti coincidono. La chat ricompone i lotti dalle parti
+  (raggruppate per lotto e scadenza) e rifà il piano sul residuo di adesso; `lots: []` toglie le parti non caricate. I
+  lotti di una riga già caricata in parte non cambiano (P0290); la parte fuori ordine sì. Le righe senza documento le
+  carica solo `complete_purchase_receipt` (sito), che oltre il residuo rifiuta (P0046) e non divide: la barra di
+  conferma indica la conferma del DDT in chat. Collaudi: 17 (5801 + 5802), 38 (bozza dell'altro DDT, concorrenza,
+  ripresa), 39 (più lotti oltre il residuo, dalla foto in Telegram), SQL `ddt_two_documents_one_order.test.sql` e
+  `ddt_lots_over_residual.test.sql`, e2e 86 T10 (due pannelli, due foto) e T11 (lotti LZA/LZB nel sito).
 - Punto aperto (ADR 007): la promozione DDT → catalogo resta della fattura verificata (`documents.apply_prices`).

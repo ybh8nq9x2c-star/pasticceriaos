@@ -865,12 +865,18 @@ function compareText(line: ReceiptLineView, orderLine: { ordered: number; receiv
   const q = (n: number) => `${formatQuantityFull(n)} ${unit}`;
   const ordered = orderLine ? convertQty(orderLine.ordered, orderLine.unit, line.unit) : null;
   const documented = documentedQuantity(line);
-  const onDdt = line.qtyDocumented === null
+  const row = line.documentPosition ? ` r.${line.documentPosition}` : '';
+  // 100: una parte derivata non ha una quantità propria sul DDT: viene dalla sua riga (lotto o parte fuori ordine).
+  // «sul DDT non si legge» resta solo per una quantità davvero illeggibile.
+  const onDdt = line.partOf
+    ? (line.offOrder ? `${q(line.qtyReceived)} fuori ordine, dalla riga del DDT${row}` : `${line.lotNumber ? `lotto ${line.lotNumber}` : 'altro lotto'}, dalla riga del DDT${row}`)
+    : line.qtyDocumented === null
     ? 'sul DDT non si legge'
     : documented !== null ? `sul DDT ${q(documented)}` : `sul DDT ${formatQuantityFull(line.qtyDocumented)} ${line.documentUnit ?? ''}`.trim();
   const draft = Math.max(0, line.qtyReceived - line.qtyPosted);
   const arrived = line.qtyPosted > 0
     ? `arrivato ${q(line.qtyPosted)} a magazzino${draft > 0 ? ` + ${q(draft)} in bozza` : ''}`
     : line.receivedBasis !== null || line.qtyReceived > 0 ? `arrivato ${q(line.qtyReceived)} in bozza` : `arrivato: ${FACT_LABELS.to_verify.toLowerCase()}`;
+  if (line.partOf && line.offOrder) return [onDdt, arrived].join(' · ');
   return [orderLine ? (ordered !== null ? `Ordinato ${q(ordered)}` : `Ordinato ${formatQuantityFull(orderLine.ordered)} ${UNIT_SHORT[orderLine.unit]}`) : 'Fuori ordine', onDdt, arrived].join(' · ');
 }

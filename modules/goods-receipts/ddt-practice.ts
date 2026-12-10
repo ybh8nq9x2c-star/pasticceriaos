@@ -165,3 +165,25 @@ export function goodsCheck(lines: readonly Pick<SheetLine, 'listed'>[], printedG
   const sum = Math.round((amounts as number[]).reduce((a, b) => a + b, 0) * 100) / 100;
   return { sum, printed: printedGoods, ok: Math.abs(sum - printedGoods) <= 0.02 };
 }
+
+/**
+ * 100 — Una riga del DDT con più lotti oltre il residuo dell'ordine: la quantità sull'ordine riempie i lotti
+ * NELL'ORDINE DEL DDT, il resto di ogni lotto resta dello stesso lotto ma fuori ordine. È la stessa regola della RPC
+ * `receive_delivery_note` (piano delle parti): anteprima, ricevuta e movimenti coincidono. Regola fissa: chi opera
+ * non sceglie quale lotto va sull'ordine. Le parti tornano nell'ordine della RPC (lotto 1 sull'ordine, lotto 1 fuori,
+ * lotto 2 sull'ordine, …), senza quelle a zero tranne la prima (la riga principale, che c'è sempre).
+ */
+export function splitLotsOnOrder<T extends { quantity: number }>(lots: readonly T[], onOrder: number): (T & { off: boolean })[] {
+  const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
+  let left = r4(onOrder);
+  const out: (T & { off: boolean })[] = [];
+  lots.forEach((lot, i) => {
+    const q = r4(lot.quantity);
+    const on = r4(Math.min(q, Math.max(left, 0)));
+    const off = r4(q - on);
+    left = r4(left - on);
+    if (i === 0 || on > 0) out.push({ ...lot, quantity: on, off: false });
+    if (off > 0) out.push({ ...lot, quantity: off, off: true });
+  });
+  return out;
+}

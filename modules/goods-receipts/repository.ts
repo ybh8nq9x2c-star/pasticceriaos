@@ -18,7 +18,7 @@ type LineRow = Database['public']['Tables']['purchase_receipt_lines']['Row'];
 type LineInsert = Database['public']['Tables']['purchase_receipt_lines']['Insert'];
 type GeneratedLine = GeneratedDatabase['public']['Tables']['purchase_receipt_lines'];
 /** Colonne della 094: ciò che riporta il documento, distinto da ciò che è stato dichiarato arrivato. */
-type DocumentColumns = Pick<GeneratedLine['Row'], 'qty_documented' | 'document_unit' | 'document_key' | 'open_reason' | 'received_basis'>;
+type DocumentColumns = Pick<GeneratedLine['Row'], 'qty_documented' | 'document_unit' | 'document_key' | 'open_reason' | 'received_basis' | 'part_of' | 'off_order' | 'document_position'>;
 /** Dal sito si scrivono solo motivo e provenienza: ciò che riporta il documento lo scrive la conferma (guard P0051). */
 type LineUpdate = Database['public']['Tables']['purchase_receipt_lines']['Update'] & Partial<Pick<GeneratedLine['Update'], 'open_reason' | 'received_basis'>>;
 type OrderLineRow = Database['public']['Tables']['order_line_items']['Row'];
@@ -34,6 +34,9 @@ function toLineView(l: LineRow, productName: string | null): ReceiptLineView {
     documentKey: doc.document_key ?? null,
     openReason: doc.open_reason ?? null,
     receivedBasis: doc.received_basis === 'as_document' || doc.received_basis === 'stated' ? doc.received_basis : null,
+    partOf: doc.part_of ?? null,
+    offOrder: doc.off_order === true,
+    documentPosition: doc.document_position ?? null,
     id: l.id,
     productId: l.product_id,
     orderLineItemId: l.order_line_item_id ?? null,

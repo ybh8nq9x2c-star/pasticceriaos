@@ -75,6 +75,12 @@ export function practiceClosed(p: PracticeState): boolean {
 const n = (v: unknown): number => (v === null || v === undefined ? 0 : Number(v));
 const nn = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
+/** Rango di una parte dalla sua chiave: «#fuori-ordine» = lotto 1, «#lotto-N» = N, «…#fuori-ordine» subito dopo il suo lotto. */
+function partRank(key: string | null): number {
+  const m = /#lotto-(\d+)/.exec(key ?? '');
+  return (m ? Number(m[1]) : 1) * 2 + (/#fuori-ordine$/.test(key ?? '') ? 1 : 0);
+}
+
 export async function loadPractice(receiptId: string, documentId?: string | null): Promise<PracticeState> {
   const orgId = await requireOrgId();
   const supabase = await createClient<GeneratedDatabase>();
@@ -137,7 +143,8 @@ export async function loadPractice(receiptId: string, documentId?: string | null
       lot: l.lot_number, expiry: l.expiry_date, lotBasis: l.lot_basis as Basis | null, expiryBasis: l.expiry_basis as Basis | null,
       packSize: nn(l.pack_size), packBasis: l.pack_basis as PracticeLineState['packBasis'],
       openReason: l.open_reason, orderLineItemId: l.order_line_item_id,
-      parts: all.filter((c) => c.part_of === l.id).map((c) => ({
+      // Nell'ordine del DDT: lotto 2, 3, … (numerico: «#lotto-10» dopo «#lotto-2»), la parte fuori ordine dopo il suo lotto.
+      parts: all.filter((c) => c.part_of === l.id).sort((a, b) => partRank(a.document_key) - partRank(b.document_key)).map((c) => ({
         id: c.id, lot: c.lot_number, expiry: c.expiry_date, quantity: n(c.qty_received), posted: n(c.qty_posted), offOrder: c.off_order,
         lotBasis: c.lot_basis as Basis | null, expiryBasis: c.expiry_basis as Basis | null,
       })),
