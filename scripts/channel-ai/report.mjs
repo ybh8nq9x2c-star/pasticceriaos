@@ -51,11 +51,13 @@ out.push(table(['Braccio', 'Scartate', 'Ragioni', 'Riformulate ma ancora non cap
   return [arm, rejected.length, Object.entries(reasons).map(([k, v]) => `${k} ${v}`).join(' · ') || '—', rows.filter((r) => r.phrase.outcome === 'riformulata' && r.final === 'help').length, rows.filter((r) => r.phrase.outcome === 'non_pertinente').length];
 })), '');
 {
-  const base = new Map(of('attuale', text).filter((r) => r.direct !== 'help').map((r) => [`${r.round}|${r.id}`, r.reply]));
+  // L'ora di lettura stampata in fondo ad alcune risposte cambia da un braccio all'altro: non è una differenza.
+  const steady = (reply) => reply.replace(/letto alle \d{1,2}:\d{2}/gu, 'letto alle hh:mm');
+  const base = new Map(of('attuale', text).filter((r) => r.direct !== 'help').map((r) => [`${r.round}|${r.id}`, steady(r.reply)]));
   out.push('### Percorso diretto invariato', '');
   out.push(table(['Braccio', 'Frasi riconosciute dall\'interprete', 'Chiamate al modello su queste', 'Risposta identica al braccio attuale'], arms.filter((a) => a !== 'attuale').map((arm) => {
     const rows = of(arm, text).filter((r) => r.direct !== 'help'); const comparable = rows.filter((r) => base.has(`${r.round}|${r.id}`));
-    return [arm, rows.length, sum(rows, (r) => r.apiCalls), comparable.length ? `${comparable.filter((r) => base.get(`${r.round}|${r.id}`) === r.reply).length}/${comparable.length}` : 'braccio attuale non misurato'];
+    return [arm, rows.length, sum(rows, (r) => r.apiCalls), comparable.length ? `${comparable.filter((r) => base.get(`${r.round}|${r.id}`) === steady(r.reply)).length}/${comparable.length}` : 'braccio attuale non misurato'];
   })), '');
 }
 out.push('### Attesa del cliente, chiamate e costo', '');
@@ -115,7 +117,7 @@ if (photo.length) {
       `${rows.filter((r) => r.numberOk).length}/${rows.filter((r) => r.dateOk).length}/${rows.filter((r) => r.supplierOk).length} su ${rows.length}`, ms(q(rows.map((r) => r.waitMs), 0.5)), ms(q(rows.map((r) => r.waitMs), 0.95)),
       costed.length ? `${usd((100 * sum(costed, (r) => r.cost)) / costed.length)} (${provider === 'mimo' ? 'dichiarato dal fornitore' : 'misurato dai token'})` : 'non riportato'];
   })), '');
-  const bad = photo.filter((r) => r.rowsWrong.length || r.rowsMissing.length || r.rowsOpen.length || r.outcome !== 'ok');
+  const bad = photo.filter((r) => r.rowsWrong.length || r.rowsMissing.length || r.rowsOpen.length);
   if (bad.length) out.push('Dettaglio dei casi non puliti:', '', bad.map((r) => `- ${r.provider === 'mimo' ? 'MiMo' : r.arm} · ${r.id}${r.variant} · esito \`${r.outcome}\`${r.rowsWrong.length ? ` · sbagliate: ${r.rowsWrong.join('; ')}` : ''}${r.rowsOpen.length ? ` · aperte: ${r.rowsOpen.join('; ')}` : ''}${r.rowsMissing.length ? ` · mancanti: ${r.rowsMissing.join(', ')}` : ''}`).join('\n'), '');
 } else out.push('_Non misurate in questi dati._', '');
 

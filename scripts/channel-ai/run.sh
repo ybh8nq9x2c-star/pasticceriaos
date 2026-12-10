@@ -36,7 +36,7 @@ while IFS= read -r line; do
   vars+=("${line//\"/}")
 done <"$ENV_FILE"
 printf '%s\n' "${vars[@]}" | grep -q '^NEXT_PUBLIC_SUPABASE_URL=http://\(127\.0\.0\.1\|localhost\)' || die "lo stack in $ENV_FILE non è locale"
-for name in CHANNEL_BENCH_ROUNDS CHANNEL_BENCH_PARTS CHANNEL_BENCH_LABEL CHANNEL_BENCH_HOME CHANNEL_BENCH_OUT CHANNEL_BENCH_SKIP_BASELINE CHANNEL_BENCH_SMOKE; do
+for name in CHANNEL_BENCH_ROUNDS CHANNEL_BENCH_PARTS CHANNEL_BENCH_LABEL CHANNEL_BENCH_HOME CHANNEL_BENCH_OUT CHANNEL_BENCH_SKIP_BASELINE CHANNEL_BENCH_SMOKE CHANNEL_BENCH_REAL_PHOTO; do
   [[ -n "${!name:-}" ]] && vars+=("$name=${!name}")
 done
 if [[ "$MODE" == paid ]]; then

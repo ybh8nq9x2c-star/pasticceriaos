@@ -41,6 +41,8 @@ const KEY = process.env.CHANNEL_ANTHROPIC_API_KEY?.trim();
 const LABEL = process.env.CHANNEL_BENCH_LABEL ?? MODE;
 /** Prova minima prima del lancio intero: tre frasi e una foto per modello. */
 const SMOKE = process.env.CHANNEL_BENCH_SMOKE === '1';
+/** Foto di un documento VERO (png), solo su richiesta di chi lo possiede: parte «vera», esito fuori dal repo. */
+const REAL_PHOTO = process.env.CHANNEL_BENCH_REAL_PHOTO;
 
 // ── Registro della spesa: il tetto vale per tutti i lanci ────────────────────
 const LEDGER = path.join(WORK, 'spesa.json');
@@ -129,10 +131,14 @@ interface PhotoRow {
   arm: string; provider: string; id: string; variant: string; waitMs: number; outcome: string | null; inputTokens: number | null; outputTokens: number | null; latencyMs: number | null; cost: number | null;
   rows: number; rowsCorrect: number; rowsWrong: string[]; rowsOpen: string[]; rowsMissing: string[]; numberOk: boolean; dateOk: boolean; supplierOk: boolean; reply: string;
 }
+interface RealRow {
+  arm: string; waitMs: number; outcome: string | null; inputTokens: number | null; outputTokens: number | null; latencyMs: number | null; cost: number | null;
+  transcript: string; reading: unknown; reply: string;
+}
 interface VoiceRow { arm: string; transcription: 'mimo' | 'simulata'; heard: string | null; final: string; correct: boolean; entitiesOk: boolean | null; phrase: TextRow['phrase']; apiCalls: number; mimoCalls: number; waitMs: number; reply: string }
 interface Redelivery { arm: string; kind: 'testo' | 'testo in parallelo' | 'foto'; said: string; deliveries: number; apiCalls: number; sameReply: boolean }
 
-const results = { label: LABEL, mode: MODE, startedAt: new Date().toISOString(), rounds: ROUNDS, capUsd: CAP, text: [] as TextRow[], photo: [] as PhotoRow[], voice: [] as VoiceRow[], redelivery: [] as Redelivery[], notes: [] as string[], spend: {} as Record<string, { calls: number; usd: number; errors: Record<string, number> }>, capReached: false, ledgerAfter: 0 };
+const results = { label: LABEL, mode: MODE, startedAt: new Date().toISOString(), rounds: ROUNDS, capUsd: CAP, text: [] as TextRow[], photo: [] as PhotoRow[], voice: [] as VoiceRow[], real: [] as RealRow[], redelivery: [] as Redelivery[], notes: [] as string[], spend: {} as Record<string, { calls: number; usd: number; errors: Record<string, number> }>, capReached: false, ledgerAfter: 0 };
 function save(): void {
   mkdirSync(OUT, { recursive: true });
   results.capReached = capReached; results.ledgerAfter = ledger.spentUsd;
@@ -291,6 +297,28 @@ function buildMedia(): { photos: { doc: Ddt; variant: string; bytes: Buffer }[];
 
 const num = (value: string): number => Number(value.replace(/\./gu, '').replace(',', '.'));
 
+/** Un documento vero non ha righe attese: si conserva la lettura intera e la si confronta a occhio col foglio. */
+async function runReal(arm: Arm, world: World, catalog: Catalog, bytes: Buffer): Promise<void> {
+  world.chat.claude = arm.claude;
+  const message = world.chat.photoMessage(null, null, bytes);
+  const started = Date.now();
+  let reply = '';
+  try { reply = body(await world.chat.deliver(message)); } catch (error) { reply = `errore: ${error instanceof Error ? error.name : 'x'}`; }
+  const waitMs = Date.now() - started;
+  const { data: event } = await world.db.from('whatsapp_events').select('id, transcript').eq('wamid', message.wamid).single();
+  const row = event as { id: string; transcript: { text?: string; issues?: unknown[] } | null };
+  const { data: call } = await world.db.from('whatsapp_ai_calls').select('model, outcome, input_tokens, output_tokens, latency_ms, cost').eq('event_id', row.id).maybeSingle();
+  const measured = call as { outcome: string; input_tokens: number | null; output_tokens: number | null; latency_ms: number | null; cost: number | null } | null;
+  const text = row.transcript?.text ?? '';
+  results.real.push({
+    arm: arm.name, waitMs, outcome: measured?.outcome ?? null, inputTokens: measured?.input_tokens ?? null, outputTokens: measured?.output_tokens ?? null,
+    latencyMs: measured?.latency_ms ?? null, cost: measured?.cost === null || measured?.cost === undefined ? null : Number(measured.cost),
+    transcript: text, reading: text ? readDocument(text, (row.transcript?.issues ?? []) as never, catalog) : null, reply,
+  });
+  await world.db.from('whatsapp_proposals').update({ status: 'cancelled' }).eq('organization_id', world.orgId).eq('status', 'open');
+  save();
+}
+
 async function runPhotos(arm: Arm, provider: string, world: World, catalog: Catalog, photos: ReturnType<typeof buildMedia>['photos'], variants: string[]): Promise<void> {
   world.chat.claude = arm.claude;
   let failed = 0;
@@ -408,6 +436,7 @@ describe('banco di misura del canale', () => {
           await runPhotos(arm, 'claude', world, ctx.catalog, media.photos, ['a', 'b']);
         }
       }
+      if (PARTS.has('vera') && REAL_PHOTO && arm.model && MODE === 'paid') await runReal(arm, world, ctx.catalog, readFileSync(REAL_PHOTO));
       const errors: Record<string, number> = {};
       for (const c of arm.calls) if (c.error) errors[c.error] = (errors[c.error] ?? 0) + 1;
       results.spend[arm.name] = { calls: arm.calls.length, usd: arm.calls.reduce((sum, c) => sum + (c.usd ?? 0), 0), errors };
