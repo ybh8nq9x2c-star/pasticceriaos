@@ -2163,3 +2163,27 @@ farebbe un altro deploy.
   e occupazioni. Mai in avanti (`!exclude` nella `CHAIN`).
 - **Dopo**: le occupazioni non hanno ancora un'interfaccia; finché non c'è, il conto vede solo quelle inserite a mano.
 
+
+## 39. Rilascio «pezzi liberi al Banco» (`feat/banco-pezzi-liberi`, solo codice, NON rilasciato)
+
+> Nessuna migrazione, nessuna variabile nuova, nessuna dipendenza nuova (`package-lock.json` invariato).
+> Verificato solo in locale (stack isolato `bakeryos-banco`). Serve il GO esplicito prima di push e deploy.
+
+- **Cosa cambia**: la vendita rapida del Banco mostra «A banco · Per i ritiri · Liberi ora» e chiede una scelta
+  («Annulla» / «Vendi comunque») prima di vendere pezzi dei ritiri di oggi, o quando i liberi sono incerti (ritiri
+  consegnati senza una vendita). Giornata di Europe/Rome per pagina, registro, ritiri e controllo sul server. In
+  regime POS è sola lettura. Legge tabelle e viste esistenti (vista 063, `customer_orders`, `sales`); scrive solo con
+  `ingest_sale`, come prima. Dettaglio in `app/AGENTS.md` («Pezzi liberi al Banco»).
+- **Pre-check (sola lettura)**: `git merge-base --is-ancestor origin/main <candidato>` deve riuscire (push
+  fast-forward); il deploy live deve essere quello di `origin/main`.
+- **Ordine**: push fast-forward del candidato su `main` → autodeploy Railway → attendere SUCCESS.
+- **Dopo il deploy**: aprire `/banco` da telefono con un prodotto che ha un ritiro oggi: i tre numeri compaiono;
+  un pezzo oltre i liberi apre l'avviso e «Annulla» non scrive nulla. Nei log dell'app compaiono righe
+  `{"evt":"banco.liberi",…}`. Da provare sul telefono vero, perché non si può provare in locale: la pagina
+  lasciata aperta prima di mezzanotte e toccata dopo (attesi: rifiuto «È cambiata la giornata», numeri di oggi,
+  una vendita sola al tocco successivo).
+- **Rollback**: redeploy del deploy precedente (codice di prima). Nessun dato da ripristinare: le vendite fatte nel
+  frattempo restano valide (stesse tabelle, stessa RPC); quelle confermate con «Vendi comunque» hanno solo una nota
+  in più. Non c'è nulla da annullare nel database.
+- **Seguiti**: legame vendita–ritiro (toglie l'incertezza alla radice; richiede una migrazione); riconoscere la
+  conta del banco; lock per due casse nello stesso istante; avviso anche in `/sales/new` e in chat.

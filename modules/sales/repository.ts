@@ -299,3 +299,28 @@ export async function listActiveRecipes(orgId: string): Promise<{ id: string; na
   if (error) throw mapSupabaseError(error);
   return (data ?? []).map((r) => ({ id: r.id as string, name: r.name as string }));
 }
+
+/**
+ * Pezzi per ricetta delle vendite rapide del Banco (chiave `banco-…`, sorgente manuale) create da `sinceIso` in
+ * poi, storni esclusi: sono vendite al passaggio, non la vendita di un ritiro (counter-availability.ts).
+ */
+export async function listQuickSalePiecesSince(orgId: string, sinceIso: string): Promise<Record<string, number>> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('sales')
+    .select('id, sale_lines(recipe_id, quantity, status)')
+    .eq('organization_id', orgId)
+    .eq('source', 'manual')
+    .like('external_sale_id', 'banco-%')
+    .gte('created_at', sinceIso)
+    .not('status', 'in', '(reversed,void)')
+    .limit(5000);
+  if (error) throw mapSupabaseError(error);
+  const pieces: Record<string, number> = {};
+  for (const sale of (data ?? []) as unknown as { sale_lines: { recipe_id: string | null; quantity: number | string; status: string }[] | null }[]) {
+    for (const line of sale.sale_lines ?? []) {
+      if (line.recipe_id && line.status === 'deducted') pieces[line.recipe_id] = (pieces[line.recipe_id] ?? 0) + Number(line.quantity);
+    }
+  }
+  return pieces;
+}

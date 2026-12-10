@@ -13,6 +13,8 @@ import { formField, type ActionState } from '@/lib/utils';
 export type RecordSaleState = ActionState | { status: 'success'; message?: string; saleId: string; replayed?: boolean };
 import * as analytics from './analytics';
 import * as service from './service';
+import * as counter from './counter-service';
+import { saleWarning, type SaleWarning } from './counter-availability';
 
 function revalidateSales() {
   revalidatePath('/analytics');
@@ -52,6 +54,49 @@ export async function recordSaleAction(_prev: RecordSaleState, formData: FormDat
         ? `Vendita registrata. ${summary.linesDeducted}/${summary.linesTotal} righe dedotte — ${summary.linesNeedingAttention} da collegare.`
         : `Vendita registrata: magazzino aggiornato (${summary.movementsCreated} movimenti).`;
     return { status: 'success', message: msg, saleId: summary.saleId };
+  } catch (err) {
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+}
+
+/** Esito della vendita rapida: registrata, oppure «serve conferma» con l'avviso calcolato sul server. */
+export type CounterSaleState = RecordSaleState
+  | { status: 'confirm'; warning: SaleWarning; fingerprint: string; changed: boolean }
+  | { status: 'stale'; message: string };
+
+/**
+ * Vendita rapida del Banco: prima di scrivere il server rilegge banco e ritiri di oggi. Se il carrello supera i
+ * pezzi liberi (o una fonte non si legge) non scrive e chiede conferma; con `confirmed` = impronta dell'avviso
+ * visto («Vendi comunque») registra la vendita come sempre. Stessa chiave = stessa vendita, mai due.
+ */
+export async function recordCounterSaleAction(_prev: CounterSaleState, formData: FormData): Promise<CounterSaleState> {
+  let lines: unknown;
+  try {
+    lines = JSON.parse(formField(formData, 'lines') || '[]');
+  } catch {
+    return { status: 'error', error: 'Righe vendita non valide.' };
+  }
+  try {
+    const result = await counter.recordCounterSale({
+      externalSaleId: formField(formData, 'externalSaleId'),
+      confirmed: formField(formData, 'confirmed') || undefined,
+      day: formField(formData, 'day') || undefined,
+      lines,
+    });
+    if (result.kind === 'confirm') {
+      return { status: 'confirm', warning: saleWarning(result.check), fingerprint: result.fingerprint, changed: result.changed };
+    }
+    if (result.kind === 'day_changed') {
+      // La pagina va riletta con la giornata nuova: senza questo il telefono rimanderebbe sempre il giorno vecchio.
+      revalidatePath('/banco');
+      const label = new Intl.DateTimeFormat('it-IT', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${result.day}T12:00:00Z`));
+      return { status: 'stale', message: `È cambiata la giornata: questa pagina era rimasta al giorno prima. Niente è stato registrato. Ora mostra i pezzi e i ritiri di oggi, ${label}: controlla i numeri e tocca di nuovo «Registra vendita».` };
+    }
+    revalidateSales();
+    const message = result.replayed
+      ? 'Vendita registrata: era già stata registrata, non è stata duplicata.'
+      : `Vendita registrata: banco aggiornato (${result.summary?.movementsCreated ?? 0} movimenti).${result.overridden ? ' Confermata con «Vendi comunque»: la nota della vendita dice che cosa si vedeva.' : ''}`;
+    return { status: 'success', message, saleId: result.saleId, replayed: result.replayed };
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }
