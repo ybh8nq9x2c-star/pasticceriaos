@@ -168,6 +168,10 @@ test('F0b-3 · ordine: un gesto per stato, residuo e lotti nelle sezioni giuste'
   } as const;
   for (const [key, name] of Object.entries(names)) {
     await page.goto(`/orders/${orders[key]}?flash=Ordine%20salvato`);
+    // Streaming: il contenuto arriva prima in un segmento nascosto (`<div hidden id="S:0">`) e React lo rivela poco
+    // dopo; nel frattempo il DOM ha due copie della pagina, una nascosta (rosso del 2026-12-10, strict mode su
+    // order-block-righe). Si aspetta la rivelazione prima di contare.
+    await expect(page.locator('div[hidden][id^="S:"]')).toHaveCount(0);
     const act = page.getByTestId('order-block-atto');
     const primary = act.getByTestId('order-primary');
     await expect(primary.getByRole('button').or(primary.getByRole('link'))).toHaveCount(1);
