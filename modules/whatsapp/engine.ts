@@ -683,7 +683,10 @@ async function onText(turn: Turn, body: string): Promise<void> {
   const resume = RESUME.exec(body.trim());
   if (resume) {
     const found = await findPracticeByNumber(resume[1]);
-    if (found.length === 1) { await propose(turn, { actionId: PRACTICE, payload: { receiptId: found[0] } }, null, [], null, null); return; }
+    if (found.length === 1) {
+      await propose(turn, { actionId: PRACTICE, payload: { receiptId: found[0].receiptId, ...(found[0].documentId ? { documentId: found[0].documentId } : {}) } }, null, [], null, null);
+      return;
+    }
     turn.out.push(text(found.length === 0
       ? `Non trovo una pratica aperta per il DDT ${resume[1]}. Se è appena arrivato mandami la foto.`
       : `Ci sono più pratiche aperte con il numero ${resume[1]}: aprila dall'app (Magazzino › Ricevimenti).`));
@@ -885,8 +888,8 @@ async function amendOpenPractice(turn: Turn, open: repo.ProposalRow[], body: str
     && !(draftOf(p)!.payload as { answer?: unknown }).answer && (p.payload as unknown as StoredPayload).confirmLabel === 'Registra carico');
   if (!proposal) return false;
   const draft = draftOf(proposal)!;
-  const payload = draft.payload as { receiptId: string; overrides?: PracticeOverride[] };
-  const practice = await loadPractice(payload.receiptId).catch(() => null);
+  const payload = draft.payload as { receiptId: string; documentId?: string | null; overrides?: PracticeOverride[] };
+  const practice = await loadPractice(payload.receiptId, payload.documentId).catch(() => null);
   if (!practice) return false;
   const read = practice.lines.filter((l) => l.read && l.position !== null).sort((a, b) => a.position! - b.position!);
   const rows = read.map((l) => ({ description: l.read!.description, product: l.productName }));
@@ -913,7 +916,7 @@ async function amendOpenPractice(turn: Turn, open: repo.ProposalRow[], body: str
   const stored = proposal.payload as unknown as StoredPayload;
   const changed = amend.patches.map((p) => `riga ${read[p.index].position}`).join(', ');
   const notes = [...(stored.notes ?? []).filter((n) => !n.startsWith('Corretto:')), `Corretto: ${changed}. Il resto è com'era.`];
-  await propose(turn, { actionId: PRACTICE, payload: { receiptId: payload.receiptId, overrides } }, null, notes, proposal.source_event_id, proposal);
+  await propose(turn, { actionId: PRACTICE, payload: { receiptId: payload.receiptId, ...(payload.documentId ? { documentId: payload.documentId } : {}), overrides } }, null, notes, proposal.source_event_id, proposal);
   return true;
 }
 

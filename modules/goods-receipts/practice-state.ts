@@ -44,6 +44,9 @@ export interface PracticeLineState {
   read: PracticeDocumentView['lines'][number] | null;
 }
 
+/** Una quantità in bozza (ricevuta, non caricata) di un ALTRO documento nella stessa sessione dell'ordine. */
+export interface ForeignPending { description: string; quantity: number; unit: UnitOfMeasure; documentNumber: string | null }
+
 export interface PracticeState {
   id: string; status: ReceiptStatus;
   supplierId: string | null; supplierName: string | null;
@@ -52,12 +55,27 @@ export interface PracticeState {
   document: PracticeDocumentView | null;
   lines: PracticeLineState[];
   updatedAt: string;
+  /**
+   * La sessione dell'ordine porta righe di più DDT (061: un ricevimento aperto per ordine). La pratica è quella
+   * del SUO documento: le righe collegate dalle righe di quel documento (`document_line_items.receipt_line_id`).
+   */
+  shared: boolean;
+  /** Bozze di altri DDT della stessa sessione: «Registra carico» le caricherebbe insieme, quindi si dichiarano. */
+  foreignPending: ForeignPending[];
+}
+
+/** La pratica di QUESTO documento non ha più nulla da fare (in una sessione condivisa il ricevimento può restare aperto per un altro DDT). */
+export function practiceClosed(p: PracticeState): boolean {
+  if (p.status === 'completed') return true;
+  if (!p.shared) return false;
+  const read = p.lines.filter((l) => l.read);
+  return read.length > 0 && read.every((l) => l.qtyPosted > 0 && !l.openReason && l.qtyReceived <= l.qtyPosted + 1e-9);
 }
 
 const n = (v: unknown): number => (v === null || v === undefined ? 0 : Number(v));
 const nn = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
-export async function loadPractice(receiptId: string): Promise<PracticeState> {
+export async function loadPractice(receiptId: string, documentId?: string | null): Promise<PracticeState> {
   const orgId = await requireOrgId();
   const supabase = await createClient<GeneratedDatabase>();
   const { data: r, error } = await supabase.from('purchase_receipts')
@@ -69,11 +87,45 @@ export async function loadPractice(receiptId: string): Promise<PracticeState> {
     .select('id, part_of, document_position, document_key, raw_product_name, sku, product_id, unit, qty_received, qty_posted, qty_expected, received_basis, qty_documented, document_unit, lot_number, expiry_date, lot_basis, expiry_basis, pack_size, pack_basis, open_reason, order_line_item_id, off_order, sort_order, created_at, ingredient_products(name, unit)')
     .eq('receipt_id', receiptId).order('sort_order').order('created_at');
   if (linesErr) throw mapSupabaseError(linesErr);
+  const docId = documentId ?? r.source_document_id;
+  const everything = rows ?? [];
+  // Di quale documento è ogni riga: lo dicono le righe del documento (scritte dalla RPC, 100).
+  const owner = new Map<string, string>();
+  if (everything.length > 0) {
+    const { data: links, error: linkErr } = await supabase.from('document_line_items').select('document_id, receipt_line_id')
+      .in('receipt_line_id', everything.map((l) => l.id));
+    if (linkErr) throw mapSupabaseError(linkErr);
+    for (const x of links ?? []) if (x.receipt_line_id) owner.set(x.receipt_line_id, x.document_id);
+  }
+  const docs = new Set(owner.values());
+  if (r.source_document_id) docs.add(r.source_document_id);
+  const shared = docs.size > 1;
+  const mineTop = (l: { id: string }) => (owner.has(l.id) ? owner.get(l.id) === docId : docId === r.source_document_id);
+  const topOf = new Map(everything.map((l) => [l.id, l.part_of ?? l.id]));
+  const isMine = (l: { id: string }) => {
+    const top = everything.find((x) => x.id === topOf.get(l.id));
+    return top ? mineTop(top) : false;
+  };
+  const all = shared ? everything.filter(isMine) : everything;
   const [states, document] = await Promise.all([
     repo.receiptLineStates(receiptId),
-    r.source_document_id ? getPracticeDocument(r.source_document_id) : Promise.resolve(null),
+    docId ? getPracticeDocument(docId) : Promise.resolve(null),
   ]);
-  const all = rows ?? [];
+  let foreignPending: ForeignPending[] = [];
+  if (shared) {
+    const foreign = everything.filter((l) => !isMine(l) && n(l.qty_received) > n(l.qty_posted) + 1e-9);
+    const numbers = new Map<string, string | null>();
+    const foreignDocs = [...new Set(foreign.map((l) => owner.get(topOf.get(l.id) ?? l.id) ?? r.source_document_id).filter((x): x is string => !!x))];
+    if (foreignDocs.length > 0) {
+      const { data: ds } = await supabase.from('commercial_documents').select('id, document_number').in('id', foreignDocs);
+      for (const d of ds ?? []) numbers.set(d.id, d.document_number);
+    }
+    foreignPending = foreign.map((l) => {
+      const product = l.ingredient_products as { name: string } | null;
+      const doc = owner.get(topOf.get(l.id) ?? l.id) ?? r.source_document_id;
+      return { description: product?.name ?? l.raw_product_name, quantity: n(l.qty_received) - n(l.qty_posted), unit: l.unit as UnitOfMeasure, documentNumber: doc ? numbers.get(doc) ?? null : null };
+    });
+  }
   const lines: PracticeLineState[] = all.filter((l) => !l.part_of).map((l) => {
     const product = l.ingredient_products as { name: string; unit: UnitOfMeasure } | null;
     return {
@@ -96,8 +148,9 @@ export async function loadPractice(receiptId: string): Promise<PracticeState> {
   return {
     id: r.id, status: r.status as ReceiptStatus,
     supplierId: r.supplier_id, supplierName: (r.suppliers as { name: string } | null)?.name ?? null,
-    number: r.ddt_number, date: r.ddt_date, orderId: r.purchase_order_id, documentId: r.source_document_id,
-    document, lines, updatedAt: r.updated_at,
+    // Numero e data sono quelli del documento della pratica (nella sessione condivisa il ricevimento porta il primo DDT).
+    number: document?.number ?? r.ddt_number, date: document?.date ?? r.ddt_date, orderId: r.purchase_order_id, documentId: docId,
+    document, lines, updatedAt: r.updated_at, shared, foreignPending,
   };
 }
 
@@ -109,7 +162,33 @@ export async function practiceOfDocument(documentId: string): Promise<{ id: stri
     .eq('organization_id', orgId).eq('source_document_id', documentId).neq('status', 'cancelled')
     .order('created_at', { ascending: false }).limit(1);
   if (error) throw mapSupabaseError(error);
-  return data?.[0] ? { id: data[0].id, status: data[0].status as ReceiptStatus } : null;
+  if (data?.[0]) return { id: data[0].id, status: data[0].status as ReceiptStatus };
+  // Nella sessione di un ordine il documento non è il `source_document_id`: lo si trova dalle sue righe.
+  const { data: linked, error: linkErr } = await supabase.from('document_line_items')
+    .select('receipt_line_id, purchase_receipt_lines!document_line_items_receipt_line_id_fkey(receipt_id, purchase_receipts!purchase_receipt_lines_receipt_id_fkey(id, status, organization_id))')
+    .eq('document_id', documentId).not('receipt_line_id', 'is', null).limit(1);
+  if (linkErr) throw mapSupabaseError(linkErr);
+  const line = linked?.[0]?.purchase_receipt_lines as { purchase_receipts: { id: string; status: string; organization_id: string } | null } | null;
+  const receipt = line?.purchase_receipts;
+  if (!receipt || receipt.organization_id !== orgId || receipt.status === 'cancelled') return null;
+  return { id: receipt.id, status: receipt.status as ReceiptStatus };
+}
+
+/** I documenti di un ricevimento: quello d'origine e quelli delle sue righe (sessione di un ordine con più DDT). */
+export async function receiptDocuments(receiptId: string): Promise<string[]> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data: r, error } = await supabase.from('purchase_receipts').select('source_document_id').eq('id', receiptId).maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  const { data: lines, error: linesErr } = await supabase.from('purchase_receipt_lines').select('id').eq('receipt_id', receiptId);
+  if (linesErr) throw mapSupabaseError(linesErr);
+  const docs: string[] = r?.source_document_id ? [r.source_document_id] : [];
+  if ((lines ?? []).length > 0) {
+    const { data: links, error: linkErr } = await supabase.from('document_line_items').select('document_id, created_at')
+      .in('receipt_line_id', lines!.map((l) => l.id)).order('created_at');
+    if (linkErr) throw mapSupabaseError(linkErr);
+    for (const x of links ?? []) if (!docs.includes(x.document_id)) docs.push(x.document_id);
+  }
+  return docs;
 }
 
 /** Il documento archiviato con questa impronta, se c'è (lo stesso file rimandato). */
@@ -122,15 +201,42 @@ export async function documentBySha(sha: string): Promise<string | null> {
   return data?.[0]?.id ?? null;
 }
 
-/** Le pratiche ancora aperte con questo numero di DDT («riprendi DDT 3304»). */
-export async function findPracticeByNumber(number: string): Promise<string[]> {
+/** Le pratiche ancora aperte con questo numero di DDT («riprendi DDT 3304»), anche dentro la sessione di un ordine. */
+export async function findPracticeByNumber(number: string): Promise<{ receiptId: string; documentId: string | null }[]> {
   const orgId = await requireOrgId();
   const supabase = await createClient<GeneratedDatabase>();
-  const { data, error } = await supabase.from('purchase_receipts').select('id')
+  const { data: docs, error } = await supabase.from('commercial_documents').select('id')
+    .eq('organization_id', orgId).eq('document_type', 'delivery_note').ilike('document_number', number.trim()).limit(5);
+  if (error) throw mapSupabaseError(error);
+  const found: { receiptId: string; documentId: string | null }[] = [];
+  for (const d of docs ?? []) {
+    const practice = await practiceOfDocument(d.id);
+    if (practice && ['draft', 'expected', 'partial', 'discrepancy'].includes(practice.status) && !found.some((f) => f.receiptId === practice.id && f.documentId === d.id)) {
+      const p = await loadPractice(practice.id, d.id);
+      if (!practiceClosed(p)) found.push({ receiptId: practice.id, documentId: d.id });
+    }
+  }
+  if (found.length > 0) return found.slice(0, 3);
+  const { data, error: rErr } = await supabase.from('purchase_receipts').select('id')
     .eq('organization_id', orgId).ilike('ddt_number', number.trim()).not('source_document_id', 'is', null)
     .in('status', ['draft', 'expected', 'partial', 'discrepancy']).order('created_at', { ascending: false }).limit(3);
+  if (rErr) throw mapSupabaseError(rErr);
+  return (data ?? []).map((r) => ({ receiptId: r.id, documentId: null }));
+}
+
+/** Gli ALTRI DDT di un ricevimento (oltre a quello d'origine), per mostrarli e aprirli nell'app. */
+export async function otherReceiptDocuments(receiptId: string): Promise<{ id: string; number: string | null; stored: boolean }[]> {
+  const ids = await receiptDocuments(receiptId);
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data: r } = await supabase.from('purchase_receipts').select('source_document_id').eq('id', receiptId).maybeSingle();
+  const others = ids.filter((id) => id !== r?.source_document_id);
+  if (others.length === 0) return [];
+  const { data, error } = await supabase.from('commercial_documents').select('id, document_number, storage_path').in('id', others);
   if (error) throw mapSupabaseError(error);
-  return (data ?? []).map((r) => r.id);
+  return others.flatMap((id) => {
+    const d = (data ?? []).find((x) => x.id === id);
+    return d ? [{ id: d.id, number: d.document_number, stored: !!d.storage_path }] : [];
+  });
 }
 
 const STOCK_UNITS = new Set(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);

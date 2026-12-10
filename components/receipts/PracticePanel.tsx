@@ -15,15 +15,15 @@ const BASIS: Record<Basis, string> = { read: 'letto dal DDT', confirmed: 'confer
 const n = (v: number) => v.toLocaleString('it-IT', { maximumFractionDigits: 3 });
 const eur = (v: number | null) => (v === null ? '—' : `${v.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`);
 
-export async function PracticePanel({ receiptId, canWrite }: { receiptId: string; canWrite: boolean }) {
-  const practice = await loadPractice(receiptId).catch(() => null);
+export async function PracticePanel({ receiptId, documentId, canWrite }: { receiptId: string; documentId?: string; canWrite: boolean }) {
+  const practice = await loadPractice(receiptId, documentId).catch(() => null);
   if (!practice?.document || !practice.lines.some((l) => l.read)) return null;
   const open = ['draft', 'expected', 'partial'].includes(practice.status);
   const read = practice.document.supplierRead;
   const suppliers = !practice.supplierId && open && canWrite ? await service.listSupplierOptions() : [];
   const a = practice.document.amounts;
   return (
-    <section id="pratica" data-testid="receipt-practice" className="rounded-xl border border-border bg-surface-2 p-4 space-y-3">
+    <section id={documentId ? `pratica-${documentId}` : 'pratica'} data-testid="receipt-practice" className="rounded-xl border border-border bg-surface-2 p-4 space-y-3">
       <h2 className="text-base font-semibold text-ink">
         Pratica del DDT{practice.number ? ` ${practice.number}` : ''} · letta da una foto
         {practice.document.deliveryDate && <span className="font-normal text-ink-muted"> · consegna {formatDateShort(practice.document.deliveryDate)}</span>}

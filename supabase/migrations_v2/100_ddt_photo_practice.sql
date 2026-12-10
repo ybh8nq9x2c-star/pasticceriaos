@@ -498,6 +498,7 @@ declare
   v_psku     text;
   v_pactive  boolean;
   v_line     purchase_receipt_lines%rowtype;
+  v_new_oli  uuid;
   v_line_id  uuid;
   v_seen_posted numeric;
   v_qty      numeric;
@@ -583,6 +584,15 @@ begin
       select id into v_found from purchase_receipts
        where organization_id = v_org and source_document_id = v_document and status <> 'cancelled'
        order by created_at desc limit 1;
+    end if;
+    -- … o le righe di quel documento stanno già nella sessione di un ordine aperta da un altro DDT (061: una sola).
+    if v_found is null and v_document is not null then
+      select l.receipt_id into v_found
+        from document_line_items d
+        join purchase_receipt_lines l on l.id = d.receipt_line_id
+        join purchase_receipts r on r.id = l.receipt_id
+       where d.document_id = v_document and r.organization_id = v_org and r.status <> 'cancelled'
+       order by r.created_at desc limit 1;
     end if;
     if v_found is null and v_order is not null then
       select id into v_found from purchase_receipts
@@ -835,10 +845,17 @@ begin
     v_expected := nullif(round(coalesce(nullif(v_l->>'expected', '')::numeric, 0) * v_factor, 4), 0);
 
     if v_line.id is null then
+      -- 100: un secondo DDT nella sessione dell'ordine (la riga d'ordine è già adottata dal primo): la riga nuova
+      -- resta comunque sulla riga d'ordine (ADR 006: più righe per riga d'ordine), se è di QUESTO ordine.
+      v_new_oli := null;
+      if nullif(v_l->>'order_line_id', '') is not null and v_receipt.purchase_order_id is not null then
+        select id into v_new_oli from order_line_items
+         where id = (v_l->>'order_line_id')::uuid and purchase_order_id = v_receipt.purchase_order_id;
+      end if;
       insert into purchase_receipt_lines (
         receipt_id, product_id, raw_product_name, sku, qty_expected, qty_received, unit, line_status, sort_order,
         qty_documented, document_unit, document_key, open_reason, received_basis,
-        document_position, lot_number, expiry_date, lot_basis, expiry_basis, pack_size, pack_basis)
+        document_position, lot_number, expiry_date, lot_basis, expiry_basis, pack_size, pack_basis, order_line_item_id)
       values (
         v_receipt.id, v_product, v_desc, v_code, v_expected, v_q, v_target,
         case when v_product is null then 'pending'::receipt_line_status else 'matched'::receipt_line_status end,
@@ -848,7 +865,7 @@ begin
         v_pos, nullif(btrim(coalesce(v_lot1->>'lot', '')), ''), nullif(v_lot1->>'expiry', '')::date,
         case when nullif(btrim(coalesce(v_lot1->>'lot', '')), '') is not null then coalesce(nullif(v_lot1->>'lot_basis', ''), 'read') end,
         case when nullif(v_lot1->>'expiry', '') is not null then coalesce(nullif(v_lot1->>'expiry_basis', ''), 'read') end,
-        v_pack_size, v_pack->>'basis')
+        v_pack_size, v_pack->>'basis', v_new_oli)
       returning * into v_line;
     else
       update purchase_receipt_lines

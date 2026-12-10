@@ -16,6 +16,7 @@ import { CompleteReceiptBar } from './CompleteReceiptBar';
 import { AttachDocumentForm, CaptureEntries, NewReceiptForm } from './NewReceiptForms';
 import { ReceiptDraftProvider } from './ReceiptDraftContext';
 import { PracticePanel } from './PracticePanel';
+import { otherReceiptDocuments } from '@/modules/goods-receipts/practice-state';
 import { orderLineResidual, partitionForReview } from '@/modules/goods-receipts/review';
 import { getPassageActor } from '@/modules/inventory/service';
 import { receiptPassage } from '@/lib/passage-receipt';
@@ -303,6 +304,8 @@ export async function ReceiptDetailView({
   const review = partitionForReview(receipt.lines, new Map(catalog.map((p) => [p.id, p.unit] as const)));
   const doc = receipt.sourceDocument;
   const archived = !!doc?.storagePath;
+  // 100 — sessione di un ordine con più DDT: anche gli altri documenti, ognuno con la sua pratica e la sua foto.
+  const otherDocs = mode === 'bakery' && doc ? await otherReceiptDocuments(receipt.id).catch(() => []) : [];
   // V5 — ricevuta di passaggio: cosa è entrato, cosa resta (residuo per riga
   // d'ordine con review.orderLineResidual), ordine avanzato, chi ha confermato.
   const hasPosted = receipt.lines.some((l) => l.qtyPosted > 0);
@@ -431,6 +434,7 @@ export async function ReceiptDetailView({
 
       {/* 100 — pratica del DDT da una foto: le stesse righe e correzioni della chat. */}
       {mode === 'bakery' && doc && <PracticePanel receiptId={receipt.id} canWrite={session.role !== 'viewer'} />}
+      {otherDocs.map((d) => <PracticePanel key={d.id} receiptId={receipt.id} documentId={d.id} canWrite={session.role !== 'viewer'} />)}
 
       {/* V2 — ricevuta di acquisizione: cosa è salvato, cosa c'è da verificare,
           e l'esito di archiviazione SEPARATO (il ricevimento esiste comunque). */}
@@ -525,7 +529,16 @@ export async function ReceiptDetailView({
               </Link>
             )}
           </p>
-        ) : doc ? (
+        ) : null}
+        {otherDocs.map((d) => (
+          <p key={d.id} data-testid="receipt-other-document" className="flex flex-wrap items-center gap-2 text-sm text-ink">
+            <FileCheck2 size={16} aria-hidden="true" className={d.stored ? 'text-success-strong' : 'text-danger'} />
+            <span className="font-medium">DDT{d.number ? ` n. ${d.number}` : ''} {d.stored ? 'archiviato' : '— file non archiviato'}</span>
+            <span className="text-xs text-ink-muted">stessa sessione dell&apos;ordine</span>
+            <Link href={`/documents/${d.id}`} className="text-sm font-semibold text-primary link">Apri documento →</Link>
+          </p>
+        ))}
+        {doc && archived ? null : doc ? (
           <>
             <p className="flex items-start gap-2 text-sm text-danger">
               <FileWarning size={16} aria-hidden="true" className="shrink-0 mt-0.5" />

@@ -10,6 +10,7 @@ import { telegramUpdateSchema, type TelegramButton, type TelegramClient } from '
 import * as catalog from '@/modules/catalog/service';
 import * as receiving from '@/modules/goods-receipts/document-receiving';
 import { documentKeys, itemKey } from '@/modules/goods-receipts/item-links';
+import { otherReceiptDocuments } from '@/modules/goods-receipts/practice-state';
 import * as goodsReceipts from '@/modules/goods-receipts/service';
 import * as ordering from '@/modules/ordering/service';
 import type { OutMessage } from '../meta';
@@ -907,20 +908,50 @@ describe('con un ordine, senza ordine, e la fattura che arriva dopo (14)', () =>
     expect((await docsOf(o, '5801'))[0]).toMatchObject({ purchase_order_id: orderId });
   });
 
-  it('ordine con un ricevimento ancora aperto: la pratica non lo tocca e lo dice; entra ciò che è arrivato, una volta', async () => {
-    const moved = await movements(o);
+  it('secondo DDT dello stesso ordine (5801 + 5802): stessa sessione dell\'ordine, residuo chiuso, eccedenza separata, due foto', async () => {
+    const [session] = await receiptsOf(o, '5801');
+    expect(session.status).toBe('partial'); // zucchero: 10 ordinati, 8 arrivati
+    const orderId = session.purchase_order_id!;
     const sugar = (await stockOf(o, o.ingredients.zucchero)) ?? 0;
-    const [first] = await receiptsOf(o, '5801');
-    expect(first.status).toBe('partial'); // zucchero: 10 ordinati, 8 arrivati
-    const summary = await o.chat.photo(note('5802', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0']), ARRIVED);
-    expect(body(summary)).toMatch(/L'ordine del \d{2}\/\d{2}\/\d{4} ha già un ricevimento aperto \(DDT 5801\): non lo tocco da qui\./);
-    expect(body(summary)).toMatch(/• r\.1 Zucchero · 5 kg/);
+    const moved = await movements(o);
+    const bytes = png(5_802_001);
+    const summary = await settle(o, await o.chat.photo(note('5802', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0']), ARRIVED, bytes));
+    const shown = body(summary);
+    expect(shown).toMatch(/questo DDT entra nella stessa sessione dell'ordine, con le sue righe e la sua foto/);
+    expect(shown).toMatch(/Registra carico · DDT 5802/);
+    expect(shown).toMatch(/· ordine del \d{2}\/\d{2}\/\d{4}/);
+    expect(shown).toMatch(/2 kg sull'ordine \+ 3 kg fuori ordine/);
     expect(await movements(o)).toBe(moved);
-    await o.chat.tap(verbId(summary, 'confirm'));
-    expect(await movements(o)).toBe(moved + 1);
+    const done = await o.chat.tap(verbId(summary, 'confirm'));
+    expect(body(done)).toMatch(/DDT 5802 di Molino Verdi: merce registrata a magazzino/);
+    // Una sola sessione per l'ordine; residuo chiuso (10 su 10), l'eccedenza separata e caricata come tale.
+    const { data: sessions } = await o.db.from('purchase_receipts').select('id').eq('organization_id', o.orgId).eq('purchase_order_id', orderId).neq('status', 'cancelled');
+    expect(sessions!.map((r) => r.id)).toEqual([session.id]);
+    const order = await o.site(() => ordering.getOrder(orderId));
+    expect(order.lineItems.find((li) => li.ingredientProductId === o.ingredients.zucchero)!.quantityReceived).toBe(10);
     expect(await stockOf(o, o.ingredients.zucchero)).toBe(sugar + 5);
-    const [receipt] = await receiptsOf(o, '5802');
-    expect(receipt).toMatchObject({ status: 'completed', purchase_order_id: null });
+    const lines = await linesOf(o, session.id);
+    const { data: extra } = await o.db.from('purchase_receipt_lines').select('qty_posted, order_line_item_id').eq('receipt_id', session.id).eq('off_order', true);
+    expect(extra!.map((l) => [Number(l.qty_posted), l.order_line_item_id])).toEqual([[3, null]]);
+    // Le righe del 5802 sono del 5802: ogni riga del documento punta alla sua riga del ricevimento.
+    const [doc1] = await docsOf(o, '5801');
+    const [doc2] = await docsOf(o, '5802');
+    expect(doc2).toMatchObject({ purchase_order_id: orderId });
+    expect(doc1.storage_path).not.toBeNull();
+    expect(doc2.storage_path).not.toBeNull();
+    const { data: dl } = await o.db.from('document_line_items').select('receipt_line_id').eq('document_id', doc2.id);
+    expect(dl!.every((x) => x.receipt_line_id && lines.some((l) => l.id === x.receipt_line_id))).toBe(true);
+    // Le due foto si aprono dal ricevimento.
+    const others = await o.site(() => otherReceiptDocuments(session.id));
+    expect(others).toEqual([{ id: doc2.id, number: '5802', stored: true }]);
+    // La foto del 5802 rimandata: esito, nessun secondo carico.
+    const moves = await movements(o);
+    const reads = o.chat.mimoCalls;
+    const again = await o.chat.photo(null, ARRIVED, bytes);
+    expect(o.chat.mimoCalls).toBe(reads);
+    expect(body(again)).toMatch(/DDT 5802 di Molino Verdi è già stato ricevuto \(con questa stessa foto\): non carico nulla una seconda volta\./);
+    expect(await movements(o)).toBe(moves);
+    expect(await stockOf(o, o.ingredients.zucchero)).toBe(sugar + 5);
   });
 
   it('senza ordine: percorso della merce non ordinata, stesso ricevimento canonico', async () => {
