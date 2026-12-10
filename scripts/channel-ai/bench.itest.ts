@@ -194,7 +194,8 @@ async function eventOf(world: World, wamid: string) {
 async function isolate(world: World, event: { id: string; transcript: Record<string, unknown> | null }): Promise<void> {
   await world.db.from('whatsapp_proposals').update({ status: 'cancelled' }).eq('organization_id', world.orgId).eq('status', 'open');
   if (event.transcript && 'topic' in event.transcript) {
-    const { topic: _topic, ...rest } = event.transcript;
+    const rest = { ...event.transcript };
+    delete rest.topic;
     await world.db.from('whatsapp_events').update({ transcript: rest }).eq('id', event.id);
   }
 }
