@@ -870,6 +870,8 @@ export interface Database {
           quantity_variance?: number | null;
           price_variance?: number | null;
           matched_at?: string | null;
+          /** Distinto per riga, nell'ordine del foglio: modules/documents/line-order.ts. */
+          created_at?: string;
         };
         Update: {
           source?: DocumentLineSource;
