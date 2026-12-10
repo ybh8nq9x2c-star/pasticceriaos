@@ -2187,3 +2187,29 @@ farebbe un altro deploy.
   in più. Non c'è nulla da annullare nel database.
 - **Seguiti**: legame vendita–ritiro (toglie l'incertezza alla radice; richiede una migrazione); riconoscere la
   conta del banco; lock per due casse nello stesso istante; avviso anche in `/sales/new` e in chat.
+
+## 40. Rilascio «canale Telegram con Claude Sonnet 5.5» (`feat/canale-claude`, solo codice + variabili del canale)
+
+> Nessuna migrazione, nessuna dipendenza nuova (`@anthropic-ai/sdk` c'era già; `package-lock.json` invariato).
+> Contiene anche `34e2afe` (Banco, già live) per fusione di `origin/main`.
+
+- **Cosa cambia**: le frasi che l'interprete non riconosce passano da Claude (`modules/whatsapp/phrase.ts`), che
+  restituisce solo una riformulazione riletta dalle regole di BakeryOs; le foto dei DDT si leggono con Claude al
+  posto di MiMo (`modules/whatsapp/claude.ts`); i vocali restano a MiMo. Comando citato fra virgolette: spiegazione,
+  nessuna proposta; comando riportato senza virgolette («nel messaggio c'è scritto annulla l'ordine a Bianchi»):
+  domanda con [Voglio annullarlo] [Sto riportando]. Le righe dei documenti nascono con istanti distinti nell'ordine
+  del foglio (`modules/documents/line-order.ts`).
+- **Variabili (servizio web, ambiente production)**, tutte e sole del canale:
+  `CHANNEL_PHRASE_PROVIDER=claude`, `CHANNEL_PHRASE_MODEL=claude-sonnet-5-5`, `CHANNEL_PHOTO_PROVIDER=claude`,
+  `CHANNEL_PHOTO_MODEL=claude-sonnet-5-5`, `CHANNEL_ANTHROPIC_WORKSPACE_ID` (area di lavoro della chiave del banco),
+  `CHANNEL_ANTHROPIC_API_KEY` (la imposta il titolare: non passa da chat né da log). Senza chiave le frasi restano
+  spente da sole, ma una foto con `CHANNEL_PHOTO_PROVIDER=claude` risponde «lettura non attiva»: il provider foto si
+  accende solo DOPO la chiave. Le variabili `OPENCODE_*` (MiMo) restano come sono. WhatsApp non è configurato in
+  produzione (nessuna `WHATSAPP_*`): le variabili riguardano solo Telegram.
+- **Ordine**: push fast-forward su `main` → autodeploy → SUCCESS → chiave (titolare) → variabili del canale (un
+  redeploy) → SUCCESS → prova dal telefono.
+- **Osservare chiamate e consumi**: frasi in `whatsapp_events.transcript->'rephrase'` (esito, modello, token, costo;
+  SQL in `modules/whatsapp/AGENTS.md`), foto in `whatsapp_ai_calls` (modello, esito, token, costo). Fatturazione:
+  Anthropic Console, area di lavoro della chiave.
+- **Ripristino rapido (senza deploy di codice)**: `CHANNEL_PHRASE_PROVIDER=off` e `CHANNEL_PHOTO_PROVIDER=mimo`.
+  Ripristino del codice: redeploy di `eea0c943` (codice `34e2afe`). Nessun dato da ripristinare.
