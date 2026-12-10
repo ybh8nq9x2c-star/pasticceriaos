@@ -48,6 +48,9 @@ export interface QuickSaleProduct {
 type Warning = Extract<CounterSaleState, { status: 'confirm' }>;
 const fmt = (n: number) => n.toLocaleString('it-IT');
 
+/** Esito ignoto: la richiesta è partita ma la risposta non è arrivata. Non si può dire «niente è stato registrato». */
+const LOST_RESPONSE = 'Non ho ricevuto la risposta: non so se la vendita è stata registrata. Tocca di nuovo «Registra vendita»: se era già registrata non viene duplicata.';
+
 export function QuickSale({ products, canWrite, compact = false, pickupsNote = null, day }: {
   products: QuickSaleProduct[];
   canWrite: boolean;
@@ -83,7 +86,12 @@ export function QuickSale({ products, canWrite, compact = false, pickupsNote = n
     fd.set('lines', JSON.stringify(lines.map((p) => ({ recipeId: p.recipeId, name: p.name, quantity: qty[p.recipeId] }))));
     return new Promise((resolve) => {
       startTransition(async () => {
-        const res = await recordCounterSaleAction(IDLE_STATE, fd);
+        // Risposta mai arrivata (rete caduta dopo l'invio): il carrello e la chiave restano. Il secondo tocco
+        // rimanda la STESSA vendita: se il server l'aveva già scritta risponde «già registrata», senza doppioni.
+        const res = await recordCounterSaleAction(IDLE_STATE, fd).catch((): CounterSaleState => ({
+          status: 'error',
+          error: LOST_RESPONSE,
+        }));
         if (res.status === 'confirm') {
           setWarning(res);
         } else {
@@ -262,7 +270,10 @@ export function QuickSale({ products, canWrite, compact = false, pickupsNote = n
       {state.status === 'stale' && (
         <p role="alert" data-testid="quick-sale-stale" className="text-warning-strong">{state.message}</p>
       )}
-      {state.status === 'error' && (
+      {state.status === 'error' && state.error === LOST_RESPONSE && (
+        <p role="alert" data-testid="quick-sale-lost" className="text-warning-strong">{LOST_RESPONSE}</p>
+      )}
+      {state.status === 'error' && state.error !== LOST_RESPONSE && (
         <p role="alert" className={cn("text-sm", compact ? "text-warning-strong" : "text-danger")}>
           {state.error} Niente è stato registrato: puoi riprovare, la vendita non verrà duplicata.
         </p>

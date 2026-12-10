@@ -47,24 +47,25 @@ export async function resolveRecipeIds(
   const supabase = await resolveDb(client);
   const nameFallback = opts?.nameFallback ?? true; // POS: false (mapping ESPLICITO obbligatorio)
 
-  const { data: maps, error: mapErr } = await supabase
-    .from('product_mappings')
-    .select('external_product_ref, recipe_id')
-    .eq('organization_id', orgId)
-    .eq('source', source);
-  if (mapErr) throw mapSupabaseError(mapErr);
-  const byRef = new Map((maps ?? []).map((m) => [norm(m.external_product_ref), m.recipe_id as string]));
-
-  let byName = new Map<string, string>();
-  if (nameFallback) {
-    const { data: recs, error: recErr } = await supabase
-      .from('recipes')
-      .select('id, name')
+  // Le due letture non dipendono l'una dall'altra: partono insieme (un giro di rete in meno prima della scrittura).
+  const [mapsRes, recsRes] = await Promise.all([
+    supabase
+      .from('product_mappings')
+      .select('external_product_ref, recipe_id')
       .eq('organization_id', orgId)
-      .eq('is_active', true);
-    if (recErr) throw mapSupabaseError(recErr);
-    byName = new Map((recs ?? []).map((r) => [norm(r.name), r.id as string]));
-  }
+      .eq('source', source),
+    nameFallback
+      ? supabase
+          .from('recipes')
+          .select('id, name')
+          .eq('organization_id', orgId)
+          .eq('is_active', true)
+      : null,
+  ]);
+  if (mapsRes.error) throw mapSupabaseError(mapsRes.error);
+  if (recsRes?.error) throw mapSupabaseError(recsRes.error);
+  const byRef = new Map((mapsRes.data ?? []).map((m) => [norm(m.external_product_ref), m.recipe_id as string]));
+  const byName = new Map((recsRes?.data ?? []).map((r) => [norm(r.name), r.id as string]));
 
   const out = new Map<number, string | null>();
   refs.forEach((r, i) => {

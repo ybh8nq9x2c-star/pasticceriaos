@@ -498,7 +498,7 @@ test('T-fornitore · ordini, filtro In attesa, dettaglio', async ({ browser }) =
     await c.page.waitForTimeout(PAUSE_MS);
     await step(c, 'T-fornitore', 'home→ordini (elenco e filtri)', i, () => c.page.locator('a[href="/supplier/orders"]:visible').first().click(), list);
     await step(c, 'T-fornitore', 'filtro In attesa (selezionato)', i, () => c.page.locator('a[href="/supplier/orders?stato=in_attesa"]').click(),
-      { path: '/supplier/orders', has: 'stato=in_attesa', all: ['a[href="/supplier/orders?stato=in_attesa"][aria-current="true"]', 'main a[href^="/supplier/orders/"]'] });
+      { path: '/supplier/orders', has: 'stato=in_attesa', all: ['a[href="/supplier/orders?stato=in_attesa"].bg-primary-light', 'main a[href^="/supplier/orders/"]'] });
     await step(c, 'T-fornitore', 'apri dettaglio', i, () => c.page.locator('main a[href^="/supplier/orders/"]:visible').first().click(),
       { path: /^\/supplier\/orders\/[0-9a-f-]{36}$/, all: ['main h1'] });
   }
