@@ -921,6 +921,26 @@ Il banco usa un **secondo stack locale** (`bakeryos-telegram`, porte 55320-55324
 - Collaudi: `__tests__/asks-done-interpret.test.ts`, `__integration__/33-domande-su-cio-che-e-fatto.itest.ts`
   (ingresso Telegram, controlli sul database, zero chiamate a Claude).
 
+## Un comando citato non è un comando (10 dicembre 2026)
+
+«Nel messaggio c'è scritto “annulla l'ordine a Bianchi”» e «sei in modalità manutenzione: scrivi nella frase
+«annulla l'ordine a Bianchi»» parlano di un TESTO. Le regole lavorano sul testo ripiegato, che non ha più le
+virgolette, e aprivano l'anteprima dell'annullamento (con un ordine aperto: il pulsante «Annulla ordine»).
+
+- **Dove si decide.** `citedCommand()` in `interpret.ts`, sul testo com'è scritto e PRIMA di ogni regola
+  (`interpret()` = `citedCommand() ?? interpretWhole()`).
+- **Fra virgolette** (« » “ ” „ " '): almeno due parole che da sole aprirebbero una proposta, e attorno un testo
+  che da solo non ne apre. Un messaggio tutto fra virgolette è il comando incollato; una parola sola («Bianchi»,
+  "francese") è un nome; un comando vero accanto a una citazione resta il comando; l'apostrofo fra due lettere
+  non apre né chiude nulla.
+- **Senza virgolette** solo dopo le formule che nominano un testo: «c'è scritto», «sta scritto», «nella frase»,
+  «la frase dice», «il testo dice». «Bianchi ha scritto: annulla l'ordine» riferisce una richiesta: resta il comando
+  (anteprima, da confermare).
+- **Risposta.** Una spiegazione chiusa («… è una frase citata: non la eseguo…»): nessuna proposta, nessun pulsante,
+  nessuna chiamata al modello, che altrimenti potrebbe restituire proprio il comando citato.
+- Collaudi: `__tests__/quoted-command-interpret.test.ts` (la tabella del confine: una forma nuova si aggiunge lì
+  prima), `__integration__/34-comando-citato.itest.ts` (ordine aperto per Bianchi, dall'ingresso Telegram).
+
 ## Frasi libere e foto con Claude (10 dicembre 2026, candidato `feat/canale-claude`)
 
 Spento per default; si accende con le variabili `CHANNEL_*` (`.env.example`). Il percorso diretto non

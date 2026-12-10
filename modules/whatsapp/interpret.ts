@@ -1532,7 +1532,47 @@ function whetherDone(o: Outcome, clause: Clause, ctx: InterpretContext): Outcome
 /** Una frase che riprende ciò che la precedente chiedeva («registrala di nuovo», «al suo posto», «poi mandali a…»). */
 const LEANS_BACK = /\b(?:(?:registr|reinserisc|inserisc|sostitu|corregg|riscriv|mand|invi|spedisc|inoltr|caric|segn|scriv|aggiung|rimett|mett|rifa|ricre|cre)(?:a|i|e|al|il|el|l)?(?:l[oaie]|gli|ne|mel[oaie]|cel[oaie]|glie?l[oaie])|di nuovo|da capo|al suo posto|al posto suo|al loro posto|corrett[oaie]|giust[oaie]|poi|quindi|cosi)\b/u;
 
+// ── Un comando CITATO non è un comando ───────────────────────────────────────
+// «nel messaggio c'è scritto “annulla l'ordine a Bianchi”», «scrivi nella frase «annulla l'ordine a Bianchi»»: chi
+// scrive parla di un TESTO. Le regole vedono solo le parole (il testo ripiegato non ha più le virgolette) e aprirebbero
+// l'anteprima dell'operazione citata. Si decide qui, sul testo com'è scritto, PRIMA di ogni regola:
+//   • fra virgolette (« » “ ” „ " '): almeno due parole che DA SOLE aprirebbero una proposta, e attorno un testo che
+//     da solo non ne apre nessuna. Un messaggio tutto fra virgolette è il comando incollato; una parola sola è un nome;
+//     un comando vero accanto a una citazione resta il comando. L'apostrofo fra due lettere non apre né chiude nulla;
+//   • senza virgolette solo dopo le formule che nominano un testo («c'è scritto», «sta scritto», «nella frase», «la
+//     frase dice», «il testo dice»). «Bianchi ha scritto: annulla l'ordine» riferisce una richiesta e resta un comando.
+// La risposta è una spiegazione chiusa: non passa dal modello, che potrebbe restituire proprio il comando citato.
+const QUOTED_SPAN = /(?<![\p{L}\d])(?:«([^«»\n]{3,200})»|[“„]([^“”„\n]{3,200})[”“]|"([^"\n]{3,200})"|['‘]([^\n]{3,200}?)['’](?![\p{L}\d]))/gu;
+const TEXT_SAYS = /(?:\bc\s?['’]\s?[eèé]['’]?\s+scritto|\bsta\s+scritto|\bnella\s+frase|\bla\s+frase\s+dice|\bil\s+testo\s+dice)\s*:?\s+/iu;
+const proposes = (outcomes: Outcome[]) => outcomes.some((o) => o.type === 'write' || o.type === 'ask' || o.type === 'choice');
+const cited = (phrase: string): Outcome[] => [explain(
+  `«${phrase.trim()}» è una frase citata: non la eseguo e non tocco nulla. Se vuoi che lo faccia, scrivimela da sola, come comando.`,
+)];
+
+function citedCommand(text: string, ctx: InterpretContext): Outcome[] | null {
+  const spans = [...text.matchAll(QUOTED_SPAN)].map((m) => ({ at: m.index ?? 0, whole: m[0], inner: (m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').trim() }));
+  const phrases = spans.filter((x) => x.inner.split(/\s+/u).length >= 2);
+  if (phrases.length > 0) {
+    const outside = phrases.reduce((rest, x) => rest.replace(x.whole, ' '), text);
+    if (/\p{L}/u.test(outside) && !proposes(interpretWhole(outside, ctx))) {
+      const command = phrases.find((x) => proposes(interpretWhole(x.inner, ctx)));
+      if (command) return cited(command.inner);
+    }
+  }
+  const says = TEXT_SAYS.exec(text);
+  if (says) {
+    const before = text.slice(0, says.index);
+    const after = text.slice(says.index + says[0].length).replace(/^["'«“„‘\s]+|["'»”“’\s]+$/gu, '');
+    if (after && proposes(interpretWhole(after, ctx)) && !proposes(interpretWhole(before, ctx))) return cited(after);
+  }
+  return null;
+}
+
 export function interpret(text: string, ctx: InterpretContext): Outcome[] {
+  return citedCommand(text, ctx) ?? interpretWhole(text, ctx);
+}
+
+function interpretWhole(text: string, ctx: InterpretContext): Outcome[] {
   const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
   const tokens = tokenize(text, buildVocabulary(names));
   const clauses = splitClauses(tokens).map((c) => analyse(c, ctx));
