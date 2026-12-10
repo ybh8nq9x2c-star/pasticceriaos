@@ -128,15 +128,19 @@ invariati (332 ms). Nessun fallito.
 Nessun fallito. Due scostamenti, nessuno attribuibile al merge:
 
 - **Vendita, +10–14 ms.** Già dentro la serie lunga un blocco su quattro dava 281 ms: è un fotogramma (16 ms).
-- **Apri scheda, +60 ms.** Lo stesso salto c'è sulla **base vera** nella serie desktop (215–220 ms), eseguita dopo
-  i ricevimenti da 80 righe che hanno caricato di movimenti l'ingrediente cercato. Dipende dai dati cresciuti
-  durante le misure, non dal codice: base e candidato salgono insieme. Non ho riaperto la serie lunga.
+- **Apri scheda, +60 ms, ripetibile.** La serie lunga **non è stata riaperta**: lo scostamento viene dai dati.
+  I ricevimenti da 80 righe (dalle 17:16) hanno dato all'ingrediente cercato movimenti da ricevimento, e da allora
+  la scheda fa due letture in più, in fila (`purchase_receipts`, poi `suppliers`: onde in `requests.jsonl`). La
+  **base vera** sale allo stesso modo: stesso profilo telefono a 150 ms, 962 ms contro 963 ms del candidato (erano
+  ~650 prima); desktop 215–220 ms. È un costo preesistente che cresce con i dati: residuo 9.
 
 Limite: questa verifica non ha una base costruita nella stessa sessione (vedi «Che SHA è stato misurato»).
 
 ## Tre comportamenti verificati sul codice finale
 
-Spec `e2e/tests/999-turno-fluido.spec.ts`, 10/10 sulla build unita (stack `nav`) e 7/7 nella suite completa.
+Spec `e2e/tests/999-turno-fluido.spec.ts`: 10/10 sulla build unita (stack `nav`), 7/7 nella suite completa, e
+10/10 con l'emulazione «Pixel 7» (schermo, tocco, user agent mobile) su `fluida`, con una copia temporanea perché
+il progetto `audit-mobile` non include questa spec.
 
 - **Vendita con risposta persa (V1).** La risposta viene interrotta dopo che il server ha scritto. Il carrello
   resta, il messaggio dice che l'esito è ignoto; il secondo tocco risponde «era già stata registrata». Nel
@@ -152,9 +156,10 @@ Spec `e2e/tests/999-turno-fluido.spec.ts`, 10/10 sulla build unita (stack `nav`)
 
 | Verifica | SHA | Comando | Esito |
 |---|---|---|---|
-| Typecheck | `ab03ddd` | `npm run typecheck` | pulito |
-| Unit | `ab03ddd` | `npm run test` | 2.203 superati su 150 file, 6 s |
-| Lint | `ab03ddd` | `npm run lint` | 0 errori, 42 avvisi (nessuno nuovo nei file toccati dell'app) |
+| Typecheck | `ab03ddd` e HEAD | `npm run typecheck` | pulito |
+| Unit | `ab03ddd` e HEAD | `npm run test` | 2.203 superati su 150 file, 6 s |
+| Lint | `ab03ddd` e HEAD | `npm run lint` | 0 errori, 42 avvisi (l'unico nei file toccati dell'app c'era già sulla base) |
+| Canale | `9f2bb14` | `local.sh whatsapp` su `fluida` | 650 superati, 0 falliti |
 | Build | `9f2bb14` | `next build` su copia pulita (dentro `local.sh all`) | riuscita; patch ADR 010 e 018 verificate dal `prebuild` |
 | E2E, primo giro | `ab03ddd` | `PERF_STACK=fluida e2e/perf/run.sh local all` | 209 superati, 13 saltati, **1 fallito**, 9,8 min |
 | E2E, giro finale | `9f2bb14` | lo stesso, stack riazzerato | **222 superati, 14 saltati, 0 falliti**, 9,6 min |
@@ -167,8 +172,11 @@ Spec `e2e/tests/999-turno-fluido.spec.ts`, 10/10 sulla build unita (stack `nav`)
   copie temporanee puntate su `fluida` (13 superati, copie cancellate); due di Telegram in produzione; A8
   (checklist già completata) ed E35 (dato del seed assente); H4e («banco vuoto») saltata nel giro finale e
   superata nel primo, quindi dipendente dallo stato.
-- **Non eseguiti:** `local.sh whatsapp` e le spec 85/86 su stack nuovo (il canale non è toccato da questo ramo);
-  la spec 60 su WebKit mobile.
+- **Canale:** il ramo cambia servizi che il canale chiama (identità, vendita al banco, ricevimento). La suite di
+  integrazione `PERF_STACK=fluida e2e/perf/run.sh local whatsapp` dà **650 superati su 36 file, 0 falliti**; le
+  spec 85/86 sono nella suite completa (17 superati).
+- **H4e** rieseguita da sola (`-g H4e`): superata.
+- **Non eseguita:** la spec 60 su WebKit mobile.
 
 ## Soglie
 
@@ -194,6 +202,7 @@ minuto); file (primo riscontro e totale per dimensione); LCP, INP e CLS sul camp
 | 5 | Menu | Scaricava le righe sotto scorta per contarle | lettura del layout | `countLowStockAlerts` (conteggio) | invariato a 1.200 ingredienti | 100 | tenuto |
 | 6 | Ordini fornitore | Tutti gli ordini in memoria, troncati oltre 1.000 | 1.447 ms, conteggi sbagliati oltre il tetto | Filtro, conteggi e pagine da 50 nel database | 1.447 → 338 ms | 100 | tenuto |
 | 7 | Riga DDT | Ricarica il catalogo (181 KB) a ogni salvataggio | ~33 ms e 24 KB con 1.200 prodotti | nessuna: costo troppo piccolo per ristrutturare il modulo | — | 8 | lasciato |
+| 9 | Scheda scorte | Due letture in fila in più quando l'ingrediente ha movimenti da ricevimento | onde, 146 → ~210 ms su base e candidato | non toccato | — | 50 | residuo |
 | 8 | Vendita | `listQuickSalePiecesSince` scarica le vendite del giorno | codice | servirebbe una RPC (migrazione) | — | — | residuo |
 
 ## Regione, a parte
@@ -240,13 +249,17 @@ Su un iPhone (Safari) e un Android (Chrome), rete mobile reale, contro la produz
 
 - **Rilascio:** unire `perf/turno-fluido` in `main` (fast-forward da `c0d7c6b`, il merge è già nel ramo) e lasciare
   l'autodeploy. Nessuna migrazione, nessuna variabile nuova, nessun cambio di regione. Serve l'autorizzazione.
-- **Ripristino:** il commit a cui tornare è **`c0d7c6b`** (deploy Railway `555e32de`, `europe-west4`). Via più
-  rapida: rollback a quel deploy da Railway. Poi su `main` un `git revert` dei commit del ramo, così l'autodeploy
-  successivo non li riporta. Senza migrazioni il ritorno è solo codice.
+- **Ripristino:** il commit a cui tornare è **`c0d7c6b`** (deploy Railway `555e32de`, `europe-west4`).
+  1. Rollback a quel deploy da Railway.
+  2. Su `main`, revert dei soli commit di questo ramo: `git revert --no-edit $(git rev-list --no-merges c0d7c6b..<testa del ramo>)`
+     (oggi undici commit, registro compreso). **Non** si fa il revert del merge `ab03ddd`: toglierebbe il canale
+     con Claude. I file cambiati rispetto a `c0d7c6b` sono esattamente quelli di questi commit (27), quindi il
+     revert riporta l'albero a `c0d7c6b`.
+  Senza migrazioni il ritorno è solo codice.
 
 ## Punto di ripresa
 
-- SHA `9f2bb14`; stack `bakeryos-nav` (misure) e `bakeryos-fluida` (suite) accesi; app su :3401/:3402 (entrambe
+- Codice e collaudi a `9f2bb14`; i commit successivi toccano solo questo registro; stack `bakeryos-nav` (misure) e `bakeryos-fluida` (suite) accesi; app su :3401/:3402 (entrambe
   con il codice unito) e :3909.
 - Lavoro aperto: autorizzazione al rilascio; prove su telefono vero; soglie non misurate.
 - Prossimo comando, se si rimisura: `PERF_STACK=nav bash ~/.bakeryos-nav/fluida/series2.sh`.
