@@ -232,10 +232,11 @@ test('A5 · DDT in PDF: riconoscibile in conversazione, letto dopo, archiviato s
   await panel.getByTestId('agent-file').setInputFiles(path.resolve(__dirname, '..', 'artifacts', 'DDT-2026-0142.pdf'));
   // Subito in conversazione, con il nome del file; la lettura arriva dopo (il pannello rilegge da solo).
   await expect(panel.getByTestId('agent-attachment').last()).toContainText('DDT-2026-0142.pdf', { timeout: 30_000 });
-  // La lettura arriva da sola: il fornitore stampato non è a catalogo e l'agente lo chiede, con le parole del sito.
+  // La lettura arriva da sola: il fornitore stampato non è a catalogo e l'agente lo chiede, senza nominare un altro canale.
   const read = panel.getByTestId('agent-msg-agent').filter({ hasText: 'non è tra i tuoi fornitori' }).last();
   await expect(read).toBeVisible({ timeout: 60_000 });
-  await expect(read).toContainText('Dalla chat con l\'agente non si possono aggiungere nuovi fornitori');
+  await expect(read).toContainText('Da questa chat non si possono aggiungere nuovi fornitori');
+  await expect(read).not.toContainText('WhatsApp');
   await expect(panel.locator('[data-testid="agent-msg-agent"][data-state="pending"]')).toHaveCount(0);
   expect(await agentMessages(panel).count()).toBeGreaterThan(before.agent);
   const named = await say(panel, 'Molino Agente E2E');

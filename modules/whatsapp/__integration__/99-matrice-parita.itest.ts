@@ -105,7 +105,7 @@ describe.skipIf(!OUT)('matrice di parità dei canali', () => {
       '',
       '## Collaudi che restano rossi con `CHANNEL_UNDER_TEST=web` (propri di un canale)',
       '',
-      'Ultima esecuzione completa (10 dicembre 2026, codice integrato con `origin/main` `046bfe1`): 710 superati su 743,',
+      'Ultima esecuzione completa (10 dicembre 2026, codice integrato con `origin/main` `046bfe1`): 715 superati su 748,',
       '32 non superati in 9 file, 1 saltato (questa matrice). Nessuno riguarda un\'operazione che dal sito manca:',
       '',
       '| File | Casi | Perché non vale per il sito |',
