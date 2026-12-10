@@ -286,10 +286,11 @@ function sheetOf(l: PracticeLineState): SheetLine | null {
   const r = l.read;
   if (!r) return null;
   const lots = r.lotsRead && r.lotsRead.length > 1 ? r.lotsRead : null;
+  // L'unità DEL FOGLIO: `unit` della riga del documento, dopo il carico, è quella di magazzino (180 pz), non del DDT.
   const sameUnit = r.docUnit !== null && unit.safeParse(fold(r.docUnit)).success;
   return {
     position: r.position, code: r.code, description: r.description,
-    quantity: r.docQuantity, unit: r.unit ?? (sameUnit ? (fold(r.docUnit!) as UnitOfMeasure) : null), unitSaid: r.unit || sameUnit ? null : r.docUnit,
+    quantity: r.docQuantity, unit: sameUnit ? (fold(r.docUnit!) as UnitOfMeasure) : null, unitSaid: sameUnit ? null : r.docUnit,
     doubt: r.docQuantity === null ? 'unreadable' : null,
     lot: lots ? null : r.lotsRead?.[0]?.lot ?? null, lotUnreadable: false,
     expiry: r.expiryRead, expiryUnreadable: r.expiryUnreadable, lots,
@@ -592,7 +593,8 @@ async function finalSummary(p: PracticeState): Promise<PreviewResult<PracticeRes
   let creating = 0;
   for (const l of workable(p)) {
     const s = sheetOf(l)!;
-    const docInLine = s.quantity !== null && s.unit ? convertQty(s.quantity, s.unit, l.unit) : null;
+    // Ciò che il DDT riporta, nell'unità di magazzino: convertito, oppure × confezione confermata (1 CFZ = 150 pz).
+    const docInLine = s.quantity === null ? null : s.unit ? convertQty(s.quantity, s.unit, l.unit) : l.packSize ? round4(s.quantity * l.packSize) : null;
     // Ricevuto: detto (chat o app) oppure, senza eccezioni, come sul DDT.
     let total: number | null = l.qtyReceived > EPS ? l.qtyReceived + l.parts.reduce((a, x) => a + x.quantity, 0) : docInLine;
     let reason: string | null = null;
@@ -679,6 +681,16 @@ async function finalSummary(p: PracticeState): Promise<PreviewResult<PracticeRes
   };
 }
 
+/** Righe caricate con la confezione confermata il cui prezzo normalizzato non è sul documento (passo accessorio mancato). */
+function missingPrices(p: PracticeState): PriceWrite[] {
+  return p.lines.flatMap((l) => {
+    const s = sheetOf(l);
+    if (!s || !l.packSize || !l.read || l.read.normalized !== null || l.qtyPosted <= EPS) return [];
+    const f = priceFacts(s, l.unit, l.packSize);
+    return f.normalized === null ? [] : [{ position: l.position!, normalized: f.normalized, normalizedUnit: f.normalizedUnit, quantity: s.quantity! * l.packSize, unit: l.unit, name: nameOf(l) }];
+  });
+}
+
 async function previewPractice(payload: PracticePayload, ctx: ActionContext): Promise<PreviewResult<PracticeResolved>> {
   const p = await loadPractice(payload.receiptId);
   const name = `DDT${p.number ? ` ${p.number}` : ''}`;
@@ -686,24 +698,19 @@ async function previewPractice(payload: PracticePayload, ctx: ActionContext): Pr
   if (p.status === 'cancelled') return blocked(`La pratica del ${name} è stata annullata.`);
   const answer = payload.answer ?? null;
 
-  // Prezzi da completare dopo un carico (passo accessorio fallito): si rifà solo quello.
-  if (answer?.kind === 'prices') {
+  // Prezzi da completare dopo un carico (passo accessorio fallito): si rifà solo quello, anche da solo alla ripresa.
+  const missing = missingPrices(p);
+  if (answer?.kind === 'prices' || (!answer && missing.length > 0 && p.lines.some((l) => l.qtyPosted > EPS))) {
     if (!p.documentId) return blocked('Questa pratica non ha un documento archiviato.');
-    const prices = p.lines.flatMap((l) => {
-      const s = sheetOf(l);
-      if (!s || !l.packSize || !l.read || l.read.normalized !== null) return [];
-      const f = priceFacts(s, l.unit, l.packSize);
-      return f.normalized === null ? [] : [{ position: l.position!, normalized: f.normalized, normalizedUnit: f.normalizedUnit, quantity: s.quantity! * l.packSize, unit: l.unit, name: nameOf(l) }];
-    });
+    const prices = missing;
     if (prices.length === 0) return { kind: 'done', message: `I prezzi del ${name} sono già completi sul documento.` };
     return {
       kind: 'ready', title: `Completa i prezzi · ${name}`, confirmLabel: 'Completa prezzi',
-      lines: [...prices.map((x) => `• ${x.name}: ${x.normalized} €/${x.normalizedUnit}`), 'Solo sul documento: nessun carico, nessun prezzo del catalogo.'],
+      lines: ['Il carico è già registrato; manca solo questo passo sul documento:', ...prices.map((x) => `• ${x.name}: ${x.normalized} €/${x.normalizedUnit}`), 'Solo sul documento: nessun carico, nessun prezzo del catalogo.'],
       resolved: { kind: 'prices', receiptId: p.id, documentId: p.documentId, prices, priceLines: [] },
       state: { prices: prices.map((x) => x.position) },
     };
   }
-
   if (p.status === 'completed') {
     const posted = p.lines.filter((l) => l.qtyPosted > EPS);
     return {
