@@ -95,7 +95,7 @@ Ultima esecuzione completa (10 dicembre 2026, codice integrato con `origin/main`
 | `07-errori-e-conteggi` | 1 | «file non scaricabile da WhatsApp»: sul sito il file è già nel deposito al momento dell'acquisizione |
 
 Gli equivalenti del sito (doppio invio, risposta persa, revoca, altra pasticceria, conferma da due superfici) sono
-provati in `41-agente-web.itest.ts` e nella spec `9991-agente-web`.
+provati in `42-agente-web.itest.ts` e nella spec `9991-agente-web`.
 
 ## Capacità che non sono azioni del registro
 

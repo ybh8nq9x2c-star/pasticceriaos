@@ -675,7 +675,7 @@ quel limite è superato; le domande restano come **scorciatoie**.
 | Conversazione | Nessuna tabella nuova: `whatsapp_events` del collegamento (`acquired` = ciò che la persona ha mandato, `reply` = ciò che l'agente ha risposto, salvata **prima** della consegna). `listThreadEvents` → `threadMessages` (puro). Il trasporto `send` è un no-op: nulla viene inoltrato a Telegram o WhatsApp |
 | Privata | Si legge solo il collegamento della sessione. Le proposte aperte in **altri** canali della stessa persona non entrano nella conversazione: il pannello dice quante sono e rimanda a «Da confermare», dove la riga è la stessa (nessuna copia) |
 | Doppio invio, risposta persa | La chiave del client (uuid) viaggia con il messaggio e resta nella coda locale del dispositivo (`bos-agent-outbox-v2:<impronta dell'utente>`): un ritentativo usa la stessa chiave → `acquireInbound` lo riconosce e restituisce la conversazione. Un file già acquisito non viene sostituito dal ritentativo (`upsert:false`, controllo su `getEventByWamid`) |
-| Conferma da due superfici | `claimProposal` in `settle.ts`: un solo effetto fra pannello, Telegram e «Da confermare» (collaudi 41 e 9991·A7) |
+| Conferma da due superfici | `claimProposal` in `settle.ts`: un solo effetto fra pannello, Telegram e «Da confermare» (collaudi 42 e 9991·A7) |
 | Recupero | `sweepWeb` (prefisso `web:`): eventi acquisiti e fermi oltre `WEB_LEASE_MS` ripartono dal database (testo, tocco e giorno stanno in `acquired`; il file nel bucket). Parte da `instrumentation.ts` ogni minuto e, senza attendere, all'apertura del pannello. Nessun lavoro vive solo nel browser o in un task del processo |
 | File | Bucket privato `agent-media` (101), nessuna policy: solo service role. Stessa validazione dei caricamenti del sito (`prepareUpload`: firma dei byte, 10 MB). Vocali: Ogg/Opus com'è; WebM/Opus (Chrome, Edge, Safari recenti) **rimesso in Ogg senza ricodifica** (`webm-opus.ts`), così al lettore arriva lo stesso formato di Telegram |
 | Parole | `forSite` (solo presentazione): «da WhatsApp» → «dalla chat con l'agente». Indirizzi del sito nelle risposte → collegamenti interni («Apri nel sito») |
@@ -1126,7 +1126,7 @@ bash scripts/e2e/local.sh whatsapp 22-consultazioni   # inventario chat ↔ sito
 bash scripts/e2e/local.sh app && bash scripts/e2e/local.sh test 85-whatsapp   # route + sito, Graph e OpenCode simulati
 bash scripts/e2e/local.sh test 86-telegram      # route Telegram + sito, API di Telegram e OpenCode simulate
 bash scripts/e2e/local.sh test 88-persone-accessi   # invito → accettazione → collegamento → uso → declassamento → revoca → rimozione
-bash scripts/e2e/local.sh whatsapp 41-agente-web    # l'agente nel sito: parità, giorno della pagina, conferme, file, recupero, ruoli
+bash scripts/e2e/local.sh whatsapp 42-agente-web    # l'agente nel sito: parità, giorno della pagina, conferme, file, recupero, ruoli
 CHANNEL_UNDER_TEST=web bash scripts/e2e/local.sh whatsapp   # TUTTA la suite dall'adattatore del sito (falliscono solo i casi propri di un canale)
 bash scripts/e2e/local.sh test 9991-agente-web      # pannello nel browser: scheda Domani, simulazione, conferme, DDT, rete, vocale
 bash scripts/e2e/local.sh down
