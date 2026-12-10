@@ -471,3 +471,29 @@ export async function setSupplierItemLink(input: {
   const { error } = await supabase.rpc('set_supplier_item_link', args);
   if (error) throw mapSupabaseError(error);
 }
+
+// ── 100: pratica del DDT ─────────────────────────────────────────────────────
+export async function receiptLineStates(receiptId: string): Promise<Map<string, string>> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('receipt_line_states', { p_receipt_id: receiptId });
+  if (error) throw mapSupabaseError(error);
+  return new Map((data ?? []).map((r: { line_id: string; state: string }) => [r.line_id, r.state]));
+}
+
+export async function setReceiptSupplier(receiptId: string, supplierId: string): Promise<{ supplierName: string; changed: boolean }> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('set_receipt_supplier', { p_receipt_id: receiptId, p_supplier_id: supplierId });
+  if (error) throw mapSupabaseError(error);
+  const out = data as { supplier_name: string; changed: boolean };
+  return { supplierName: out.supplier_name, changed: out.changed };
+}
+
+export async function addPracticeSupplier(input: { receiptId: string; name: string; email: string; phone?: string; notes?: string }): Promise<{ supplierId: string; created: boolean; alreadyLinked: boolean }> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('add_practice_supplier', {
+    p_receipt_id: input.receiptId, p_name: input.name, p_email: input.email, p_phone: input.phone ?? '', p_notes: input.notes ?? '',
+  });
+  if (error) throw mapSupabaseError(error);
+  const out = data as { supplier_id: string; created: boolean; already_linked: boolean };
+  return { supplierId: out.supplier_id, created: out.created, alreadyLinked: out.already_linked };
+}
