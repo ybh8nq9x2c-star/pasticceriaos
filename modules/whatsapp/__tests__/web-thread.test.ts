@@ -106,3 +106,15 @@ describe('il giorno della pagina nell\'interprete (defaultDay)', () => {
     }
   });
 });
+
+describe('parole del canale nel pannello', () => {
+  it('«WhatsApp» diventa «la chat», a inizio riga e dentro una frase; il resto non cambia', async () => {
+    const { forSite } = await import('../web-thread');
+    expect(forSite('Da WhatsApp non si modificano le impostazioni.')).toBe("Dalla chat con l'agente non si modificano le impostazioni.");
+    expect(forSite('Sul documento leggo «X», che non è tra i tuoi fornitori. Da WhatsApp non si possono aggiungere nuovi fornitori: scrivimi il nome.'))
+      .toBe("Sul documento leggo «X», che non è tra i tuoi fornitori. Dalla chat con l'agente non si possono aggiungere nuovi fornitori: scrivimi il nome.");
+    expect(forSite('Non riesco a scaricare il file da WhatsApp: rimandamelo.')).toBe('Non riesco a scaricare il file dalla chat: rimandamelo.');
+    expect(forSite('Burro: 12 kg in magazzino.')).toBe('Burro: 12 kg in magazzino.');
+  });
+});
+

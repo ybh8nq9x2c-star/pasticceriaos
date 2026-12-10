@@ -34,7 +34,7 @@ const ATTACHMENT: Record<string, string> = { image: 'Foto', document: 'Documento
  * Nel pannello del sito la stessa frase dice «chat». Significato, dati e divieti non cambiano.
  */
 export const forSite = (body: string): string =>
-  body.replace(/^Da WhatsApp /gmu, 'Dalla chat con l\'agente ').replace(/ da WhatsApp/gu, ' dalla chat');
+  body.replace(/\bDa WhatsApp\b/gu, 'Dalla chat con l\'agente').replace(/\b(?:da|via) WhatsApp\b/gu, 'dalla chat');
 
 function outMessages(reply: unknown[] | null): { body: string; buttons: WebButton[] }[] {
   const out: { body: string; buttons: WebButton[] }[] = [];

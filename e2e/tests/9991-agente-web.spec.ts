@@ -13,7 +13,8 @@
 //   A5  DDT in PDF: letto dopo, archiviato solo con la sua conferma
 //   A6  rete assente e risposta persa: il messaggio resta, «Riprova» non lo duplica
 //   A7  la stessa proposta confermata insieme dal pannello e da «Da confermare»: un solo effetto
-//   A8  vocale registrato in Chromium (WebM/Opus) → al motore in Ogg/Opus
+//   A8  vocale prodotto dal MediaRecorder di Chromium (WebM/Opus) → al motore in Ogg/Opus (il tocco sul microfono no:
+//       il browser senza interfaccia non ottiene il microfono su questa macchina)
 //   A9  desktop: pannello laterale, tastiera; chi consulta legge e non scrive; nessuno vede la chat di un altro
 // =============================================================================
 import { randomUUID } from 'node:crypto';
@@ -48,7 +49,7 @@ const stock = (ingredient: string) => Number(db(`select coalesce(sum(quantity_de
 const wasteMoves = () => Number(db(`select count(*) from public.inventory_movements where organization_id = '${orgId}' and movement_type = 'waste'`));
 const plansTomorrow = () => db(`select coalesce(string_agg(i.batch_count::text, '+' order by i.sort_order), '') from public.production_plans p join public.production_plan_items i on i.production_plan_id = p.id
   where p.organization_id = '${orgId}' and p.plan_date = ${TOMORROW} and p.status <> 'cancelled'`);
-const webLinks = (user: string) => Number(db(`select count(*) from public.whatsapp_links where user_id = '${user}' and channel = 'web' and status = 'active'`));
+const webLinks = (user: string) => Number(db(`select count(*) from public.whatsapp_links where user_id = '${user}' and organization_id = '${orgId}' and channel = 'web' and status = 'active'`));
 const events = () => Number(db(`select count(*) from public.whatsapp_events where organization_id = '${orgId}'`));
 const openProposals = () => Number(db(`select count(*) from public.whatsapp_proposals where organization_id = '${orgId}' and status = 'open' and kind = 'write'`));
 const documents = () => Number(db(`select count(*) from public.commercial_documents where organization_id = '${orgId}'`));
@@ -214,7 +215,7 @@ test('A4 · annulla, conferma, doppio tocco: una sola scrittura; il pulsante gi�
   await expect(panel.getByTestId('agent-msg-agent').last()).toContainText(/scarto di 2 kg salvato|Già fatto|Sto già eseguendo/u, { timeout: 30_000 });
   await expect.poll(() => stock(farina)).toBe(48);
   // Il vecchio pulsante resta in conversazione: toccarlo di nuovo non scrive.
-  await again.getByTestId('agent-button').filter({ hasText: 'Scarta 2 kg' }).click();
+  await panel.getByTestId('agent-button').filter({ hasText: 'Scarta 2 kg' }).first().click();
   await expect(panel.getByTestId('agent-msg-agent').last()).toContainText('Già fatto, non lo ripeto', { timeout: 30_000 });
   expect(stock(farina)).toBe(48);
   expect(wasteMoves()).toBe(1);
@@ -230,10 +231,14 @@ test('A5 · DDT in PDF: riconoscibile in conversazione, letto dopo, archiviato s
   await panel.getByTestId('agent-file').setInputFiles(path.resolve(__dirname, '..', 'artifacts', 'DDT-2026-0142.pdf'));
   // Subito in conversazione, con il nome del file; la lettura arriva dopo (il pannello rilegge da solo).
   await expect(panel.getByTestId('agent-attachment').last()).toContainText('DDT-2026-0142.pdf', { timeout: 30_000 });
-  const read = panel.getByTestId('agent-msg-agent').filter({ hasText: /DDT/u }).last();
+  // La lettura arriva da sola: il fornitore stampato non è a catalogo e l'agente lo chiede, con le parole del sito.
+  const read = panel.getByTestId('agent-msg-agent').filter({ hasText: 'non è tra i tuoi fornitori' }).last();
   await expect(read).toBeVisible({ timeout: 60_000 });
-  await expect(panel.locator('[data-testid="agent-msg-agent"][data-state="pending"]')).toHaveCount(0, { timeout: 60_000 });
+  await expect(read).toContainText('Dalla chat con l\'agente non si possono aggiungere nuovi fornitori');
+  await expect(panel.locator('[data-testid="agent-msg-agent"][data-state="pending"]')).toHaveCount(0);
   expect(await agentMessages(panel).count()).toBeGreaterThan(before.agent);
+  const named = await say(panel, 'Molino Agente E2E');
+  await expect(named).toContainText(/Molino Agente E2E/u);
   // Nessuna scrittura dalla sola lettura.
   expect(documents()).toBe(before.documents);
   expect(stock(farina)).toBe(before.farina);
@@ -328,7 +333,7 @@ test('A7 · stessa proposta confermata insieme dal pannello e da «Da confermare
   await phone.context().close();
 });
 
-test('A8 · vocale registrato nel browser (Chromium: WebM/Opus) → acquisito in Ogg/Opus e ascoltato come da Telegram', async () => {
+test('A8 · vocale del MediaRecorder di Chromium (WebM/Opus) → acquisito in Ogg/Opus e ascoltato come da Telegram', async () => {
   // Finto OpenCode/MiMo sulla porta a cui punta l'app dello stack: restituisce la trascrizione preparata qui.
   // La porta è la stessa per tutti gli stack della macchina: se un altro collaudo la sta usando, il caso si salta.
   const server = http.createServer((req, res) => {
@@ -356,10 +361,31 @@ test('A8 · vocale registrato nel browser (Chromium: WebM/Opus) → acquisito in
     mimoNext = { text: 'quanta farina agente ho', issues: [], status: 'leggibile' };
     const calls = mimoCalls;
     const before = await agentMessages(panel).count();
-    await record.click();
-    await expect(record).toHaveAttribute('aria-pressed', 'true');
-    await page.waitForTimeout(2500);
-    await record.click();
+    // Su questo Mac il browser senza interfaccia non ottiene il microfono (getUserMedia resta in attesa del permesso
+    // di sistema): il tocco sul pulsante NON è provato qui. Si prova tutto il resto con un vocale vero di Chromium:
+    // lo stesso MediaRecorder WebM/Opus, alimentato da un oscillatore invece che dal microfono.
+    const recorded = await page.evaluate(async () => {
+      const audio = new AudioContext();
+      const tone = audio.createOscillator();
+      const out = audio.createMediaStreamDestination();
+      tone.connect(out);
+      tone.start();
+      const rec = new MediaRecorder(out.stream, { mimeType: 'audio/webm;codecs=opus' });
+      const chunks: Blob[] = [];
+      rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+      const stopped = new Promise<void>((resolve) => { rec.onstop = () => resolve(); });
+      rec.start();
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      rec.stop();
+      await stopped;
+      const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
+      let binary = '';
+      for (const b of bytes) binary += String.fromCharCode(b);
+      return btoa(binary);
+    });
+    const voice = Buffer.from(recorded, 'base64');
+    expect(voice.subarray(0, 4).toString('hex')).toBe('1a45dfa3');
+    await panel.getByTestId('agent-file').setInputFiles({ name: 'vocale.webm', mimeType: 'audio/webm', buffer: voice });
     await expect(panel.getByTestId('agent-attachment').last()).toContainText('vocale', { timeout: 30_000 });
     await expect(panel.locator('[data-testid="agent-msg-agent"][data-state="pending"]')).toHaveCount(0, { timeout: 60_000 });
     await expect.poll(() => agentMessages(panel).count(), { timeout: 60_000 }).toBeGreaterThan(before);
@@ -376,6 +402,10 @@ test('A8 · vocale registrato nel browser (Chromium: WebM/Opus) → acquisito in
 });
 
 test('A9 · desktop: pannello laterale e tastiera; chi consulta legge e non scrive; la chat di un altro non si vede', async ({ browser }) => {
+  test.setTimeout(180_000);
+  // I casi precedenti hanno scritto molti messaggi in pochi secondi: il limite al minuto del canale vale anche per il
+  // sito («Troppi messaggi in un minuto»). Si aspetta che la finestra passi, come farebbe una persona.
+  await new Promise((resolve) => setTimeout(resolve, 62_000));
   const desk = await ownerPage(browser, { width: 1280, height: 860 });
   const panel = await openAgent(desk);
   // Non modale: la pagina resta utilizzabile accanto. Invio con Invio, a capo con Maiusc+Invio, chiusura con Esc.
@@ -384,9 +414,13 @@ test('A9 · desktop: pannello laterale e tastiera; chi consulta legge e non scri
   const input = panel.getByTestId('agent-input');
   await expect(input).toBeFocused();
   const before = await agentMessages(panel).count();
-  await input.pressSequentially('quanto burro');
+  await input.pressSequentially('riga uno');
   await input.press('Shift+Enter');
-  await input.pressSequentially('agente ho?');
+  await input.pressSequentially('riga due');
+  await expect(input).toHaveValue('riga uno\nriga due');
+  expect(await agentMessages(panel).count()).toBe(before);
+  await input.fill('');
+  await input.pressSequentially('quanto burro agente ho?');
   await input.press('Enter');
   await expect.poll(() => agentMessages(panel).count(), { timeout: 30_000 }).toBeGreaterThan(before);
   await expect(agentMessages(panel).last()).toContainText('Burro Agente: 11 kg');
