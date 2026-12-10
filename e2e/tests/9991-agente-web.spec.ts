@@ -438,8 +438,9 @@ test('A9 · desktop: pannello laterale e tastiera; chi consulta legge e non scri
   await login(page, viewer!.email, viewer!.password);
   const theirs = await openAgent(page);
   // Un'altra persona, un'altra pasticceria: nessun messaggio di chi ha scritto prima.
-  await expect(theirs.getByTestId('agent-msg-me')).toHaveCount(0);
-  await expect(theirs.getByText(/Agente/u).filter({ hasText: /Farina Agente|Burro Agente|Sfogliatella/u })).toHaveCount(0);
+  // (La sua conversazione può avere messaggi suoi di un'esecuzione precedente: resta, per costruzione.)
+  await expect(theirs.getByTestId('agent-msg-me').filter({ hasText: /sfogliatelle agente|burro agente/iu })).toHaveCount(0);
+  await expect(theirs.getByTestId('agent-msg-agent').filter({ hasText: /Farina Agente: |Burro Agente: |Sfogliatella Agente/u })).toHaveCount(0);
   const answer = await say(theirs, 'buttati 1 kg di farina agente');
   // Né i dati dell'altra pasticceria né un pulsante che scriva.
   await expect(answer).not.toContainText('Farina Agente');
