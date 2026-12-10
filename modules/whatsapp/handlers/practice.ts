@@ -19,7 +19,7 @@ import {
   attentionLine, dmy, isoOf, joinItaliano, lineExceptions, priceFacts, priceText, goodsCheck, shortName, type SheetLine,
 } from '@/modules/goods-receipts/ddt-practice';
 import { documentKeys, itemKey, newProductName, proposeLink, type LinkCandidate, type VerifiedLink } from '@/modules/goods-receipts/item-links';
-import { documentBySha, loadPractice, practiceClosed, practiceOfDocument, sheetOf, type PracticeLineState, type PracticeState } from '@/modules/goods-receipts/practice-state';
+import { documentBySha, loadPractice, practiceByIdentity, practiceClosed, practiceOfDocument, sheetOf, type PracticeLineState, type PracticeState } from '@/modules/goods-receipts/practice-state';
 import * as receipts from '@/modules/goods-receipts/service';
 import { convertQty } from '@/modules/goods-receipts/units';
 import * as ordering from '@/modules/ordering/service';
@@ -165,8 +165,10 @@ async function previewOpen(payload: PracticeOpenPayload, ctx: ActionContext): Pr
   // ── Stesso DDT (fornitore, numero, data) da un'altra foto: si riprende, chiedendo se le righe non coincidono ──
   if (supplier && payload.number) {
     const state = await receiving.loadReceivingState({ supplierId: supplier.id, number: payload.number, date: payload.date });
-    if (state.receipt && state.receipt.status !== 'cancelled') {
-      const current = await loadPractice(state.receipt.id);
+    // Prima dal documento archiviato (vale anche nella sessione di un ordine con più DDT), poi dal numero del ricevimento.
+    const current = await practiceByIdentity(supplier.id, payload.number, payload.date)
+      ?? (state.receipt && state.receipt.status !== 'cancelled' ? await loadPractice(state.receipt.id) : null);
+    if (current) {
       const keyOf = (s: string) => fold(s).replace(/\s+/gu, ' ').trim();
       const theirs = current.lines.filter((l) => l.position !== null).map((l) => keyOf(l.description));
       const mine = payload.lines.map((l) => keyOf(l.description));
@@ -793,6 +795,8 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
     state: {
       lines: p.lines.map((l) => [l.id, l.state]), status: p.status, supplier: p.supplierId, order: order ? order.lineItems.map((li) => [li.id, li.quantityReceived]) : null,
       products: lines.map((x) => [x.key, x.link, x.productId, x.newName]),
+      // Le bozze di altri DDT della stessa sessione: se cambiano, il riepilogo (che le elenca) non vale più.
+      foreign: p.foreignPending.map((x) => [x.description, x.quantity, x.unit]),
     },
   };
 }

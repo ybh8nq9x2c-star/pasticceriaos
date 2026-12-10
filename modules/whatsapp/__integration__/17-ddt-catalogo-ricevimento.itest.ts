@@ -952,6 +952,40 @@ describe('con un ordine, senza ordine, e la fattura che arriva dopo (14)', () =>
     expect(body(again)).toMatch(/DDT 5802 di Molino Verdi è già stato ricevuto \(con questa stessa foto\): non carico nulla una seconda volta\./);
     expect(await movements(o)).toBe(moves);
     expect(await stockOf(o, o.ingredients.zucchero)).toBe(sugar + 5);
+    // Lo stesso 5802 fotografato di nuovo (un altro file): si riconosce dal documento, non dal numero del ricevimento.
+    const docs = await docsOf(o, '5802');
+    const other = await o.chat.photo(note('5802', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0']), ARRIVED, png(5_802_002));
+    console.info(`\n── 5802 altra foto ──\n${body(other)}\n── fine ──`);
+    expect(body(other)).toMatch(/DDT 5802 di Molino Verdi è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
+    expect(await movements(o)).toBe(moves);
+    expect(await stockOf(o, o.ingredients.zucchero)).toBe(sugar + 5);
+    expect((await docsOf(o, '5802')).length).toBe(docs.length);
+    const { data: after } = await o.db.from('purchase_receipts').select('id').eq('organization_id', o.orgId).eq('purchase_order_id', orderId).neq('status', 'cancelled');
+    expect(after!.length).toBe(1);
+  });
+
+  it('secondo DDT rifotografato PRIMA del carico, a sessione dell\'ordine aperta: si riprende, nessun secondo documento', async () => {
+    const orderId = await o.site(async () => {
+      const order = await ordering.createOrder({ supplierId: o.suppliers.molino, orderDate: today(), lineItems: [{ ingredientProductId: o.ingredients.farina, quantity: '10', unitSnapshot: 'kg', unitPriceSnapshot: '0.9' }] });
+      await ordering.changeOrderStatus(order.id, { status: 'sent' });
+      return order.id;
+    });
+    const flour = (await stockOf(o, o.ingredients.farina)) ?? 0;
+    const first = await settle(o, await o.chat.photo(note('5805', ['FAR1 | FARINA 00 | 1 | KG | 4,0']), ARRIVED));
+    await o.chat.tap(verbId(first, 'confirm'));
+    const second = await settle(o, await o.chat.photo(note('5806', ['FAR1 | FARINA 00 | 1 | KG | 6,0']), ARRIVED, png(5_806_001)));
+    expect(body(second)).toMatch(/questo DDT entra nella stessa sessione dell'ordine/);
+    const moves = await movements(o);
+    const again = await settle(o, await o.chat.photo(note('5806', ['FAR1 | FARINA 00 | 1 | KG | 6,0']), ARRIVED, png(5_806_002)));
+    expect(body(again)).toMatch(/Il DDT 5806 di Molino Verdi del \d{2}\/\d{2}\/\d{4} ha già una pratica[^\n]*: la riprendo, non ne apro una seconda\./);
+    expect(await docsOf(o, '5806')).toHaveLength(1);
+    expect(await movements(o)).toBe(moves);
+    await o.chat.tap(verbId(again, 'confirm'));
+    const { data: sessions } = await o.db.from('purchase_receipts').select('id').eq('organization_id', o.orgId).eq('purchase_order_id', orderId).neq('status', 'cancelled');
+    expect(sessions).toHaveLength(1);
+    const order = await o.site(() => ordering.getOrder(orderId));
+    expect(order.lineItems[0].quantityReceived).toBe(10);
+    expect(await stockOf(o, o.ingredients.farina)).toBe(flour + 10);
   });
 
   it('senza ordine: percorso della merce non ordinata, stesso ricevimento canonico', async () => {

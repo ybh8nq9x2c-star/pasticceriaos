@@ -174,6 +174,24 @@ export async function practiceOfDocument(documentId: string): Promise<{ id: stri
   return { id: receipt.id, status: receipt.status as ReceiptStatus };
 }
 
+/**
+ * La pratica dello stesso DDT (fornitore + numero + data) da un altro file, cercata dal DOCUMENTO archiviato: nella
+ * sessione di un ordine il ricevimento porta il numero del primo DDT, non di questo.
+ */
+export async function practiceByIdentity(supplierId: string, number: string, date: string): Promise<PracticeState | null> {
+  const orgId = await requireOrgId();
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.from('commercial_documents').select('id')
+    .eq('organization_id', orgId).eq('document_type', 'delivery_note').eq('supplier_id', supplierId)
+    .ilike('document_number', number.trim()).eq('document_date', date).order('created_at').limit(5);
+  if (error) throw mapSupabaseError(error);
+  for (const d of data ?? []) {
+    const practice = await practiceOfDocument(d.id);
+    if (practice) return loadPractice(practice.id, d.id);
+  }
+  return null;
+}
+
 /** I documenti di un ricevimento: quello d'origine e quelli delle sue righe (sessione di un ordine con più DDT). */
 export async function receiptDocuments(receiptId: string): Promise<string[]> {
   const supabase = await createClient<GeneratedDatabase>();
