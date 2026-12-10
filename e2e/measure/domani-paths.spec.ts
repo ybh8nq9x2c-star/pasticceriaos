@@ -168,13 +168,42 @@ test.describe('prima', () => {
   });
 
   test('T2 app → piano salvato e ritrovato in Oggi', async ({ page }, info) => {
+    // Dall'11 dicembre 2026 la scheda «Domani» non ha più il modulo «Cosa riesco a produrre?»: la stessa domanda si
+    // scrive in «Chiedi all'agente», che è l'agente di Telegram nel sito (modules/whatsapp/web.ts).
     const w = domaniWorld();
     await ownerPage(page);
     await page.goto('/dashboard');
     const p = new Path('T2-app', sim, info.project.name);
-    await p.shot(page, 'oggi-prima');
-    await newPlanByHand(p, page, w, false);
-    await findInToday(p, page);
+    const card = page.getByTestId('home-tomorrow');
+    await card.scrollIntoViewIfNeeded();
+    await expect(card.getByTestId('home-question')).toHaveCount(0);
+    await p.shot(page, 'oggi-domanda');
+    await p.tap(card.getByTestId('agent-entry'));
+    const panel = page.getByTestId('agent-panel');
+    const replies = panel.getByTestId('agent-msg-agent');
+    const next = async (act: () => Promise<void>) => {
+      const before = await replies.count();
+      await act();
+      await expect.poll(() => replies.count(), { timeout: 45_000 }).toBeGreaterThan(before);
+      return replies.last();
+    };
+    await expect(panel.getByTestId('agent-input')).toBeVisible();
+    await p.write(panel.getByTestId('agent-input'), QUESTION, { typed: 5, retyped: 0 });
+    const answer = await next(() => p.tap(panel.getByTestId('agent-send')));
+    await expect(answer).toContainText(HEADLINE);
+    await expect(answer).toContainText(FIT);
+    await expect(answer).toContainText('In arrivo: 2 kg di burro');
+    await p.shot(page, 'simulazione-3-crostate');
+    const fixed = await next(() => p.tap(answer.getByTestId('agent-button').filter({ hasText: 'Usa 2 crostate' })));
+    await expect(fixed).toContainText(COVERED);
+    await p.shot(page, 'simulazione-2-crostate');
+    const saved = await next(() => p.tap(fixed.getByTestId('agent-button').filter({ hasText: 'Salva piano' })));
+    await expect(saved).toContainText(/Piano di domani, .* salvato in bozza/u);
+    await p.shot(page, 'ricevuta');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('home-tomorrow-plan')).toContainText('Brioche 3 dosi · Crostata 2 dosi');
+    await page.getByTestId('home-tomorrow-plan').scrollIntoViewIfNeeded();
+    await p.shot(page, 'oggi-domani');
     const r = p.finish(w);
     expect(r.planOk, JSON.stringify(r.plans)).toBe(true);
   });

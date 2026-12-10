@@ -61,6 +61,9 @@ workspace bypassando i guard.
   non si mostra né si somma mai; la riga dice quale prezzo manca e porta a `/recipes/[id]/costo?da=oggi`. Subtotale
   «di N ricette su M»; totale del piano solo con tutte le righe valorizzate. Un andamento («aumentato di …») si
   mostra solo con storico confrontabile (`modules/reporting/cost-trend.ts`), con periodo e motivo.
+- **Domani e agente** (ADR 019): la scheda «Domani» non ha moduli. «Chiedi all'agente» apre la conversazione con lo
+  stesso agente di Telegram (`components/agent/AgentChat.tsx`, `modules/whatsapp/web.ts`), con il giorno della scheda
+  come contesto verificato dal server. Il codice e i dati della chat si caricano solo all'apertura del pannello.
 - **Canale**: `ChannelChip` mostra ciò che è vero in questo ambiente (`modules/whatsapp/access.ts`): Telegram in
   produzione collegato («Scrivi su Telegram», link `t.me` del bot) o da collegare («Collega Telegram», WhatsApp non
   configurato, stato **letto**) — ADR 017; banco di prova Telegram collegato («Chat di prova: Telegram»), «Collega la

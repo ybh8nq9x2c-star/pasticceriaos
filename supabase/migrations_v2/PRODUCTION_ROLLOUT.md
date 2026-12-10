@@ -2286,3 +2286,47 @@ union all select 'info:somma giacenze', (select coalesce(sum(current_quantity),0
   comando della chat, divide la parte oltre il residuo con i suoi lotti); in chat resta «riprendi DDT N» → «Registra
   carico». La conferma di tutto il ricevimento resta distinta e oltre il residuo rifiuta come prima (P0046, nessun
   carico); la barra rimanda al pannello del DDT giusto. Nessuna migrazione in più: il pulsante usa le funzioni della 100.
+
+---
+
+## 42. Migration 101 — agente nel sito (`feat/agente-unico-web` su `origin/main` `611d3b4`, NON applicata in produzione)
+
+> Verificata solo in locale il 2026-12-11: catena da zero (100 e 101 in ordine) + `web_agent_channel.test.sql` sullo
+> stack `bakeryos-canale`. **L'applicazione in produzione richiede un GO esplicito del titolare**: nessun controllo
+> di questa sezione è stato eseguito sul database di produzione. Il ramo era nato su `16c4505` con il numero 100; dopo
+> il rilascio della 100 del DDT è stato rinumerato 101 e integrato con `origin/main` `611d3b4`.
+
+- **Cosa cambia**: `whatsapp_links_channel_check` ammette `web`; `whatsapp_links_channel_identity` aggiunge il ramo
+  `web` (senza numero, `wa_user_id = 'web:' || user_id`) e vieta un'identità `web:` su un collegamento WhatsApp;
+  commento della colonna; bucket privato `agent-media` (10 MB; PDF, JPEG, PNG, WebP, `audio/ogg`), senza policy.
+  Nessuna tabella, funzione o dato toccato.
+- **Compatibilità**: solo allargamenti. Il codice di prima non crea righe `web` e continua a funzionare.
+- **Come si applica**: una `apply_migration` con il nome `101_web_agent_channel` (una transazione).
+- **Pre-check (sola lettura)**:
+```sql
+select 'pre:100 applicata' as k, (to_regprocedure('public.post_receipt_lines(uuid,uuid[])') is not null)::text as v
+union all select 'pre:canale web non ammesso', (pg_get_constraintdef(oid) not like '%web%')::text from pg_constraint where conname = 'whatsapp_links_channel_check'
+union all select 'pre:bucket agent-media assente', (not exists (select 1 from storage.buckets where id = 'agent-media'))::text
+union all select 'pre:nessuna identità web: esistente', (not exists (select 1 from public.whatsapp_links where wa_user_id like 'web:%'))::text
+union all select 'info:collegamenti', (select count(*)::text from public.whatsapp_links)
+union all select 'info:eventi', (select count(*)::text from public.whatsapp_events);
+```
+  Attesi: le quattro righe `pre:` = `true` (se l'ultima fosse `false` la 101 fallirebbe sul vincolo: fermarsi).
+- **Post-check (sola lettura)**:
+```sql
+select 'post:canale web ammesso' as k, (pg_get_constraintdef(oid) like '%web%')::text as v from pg_constraint where conname = 'whatsapp_links_channel_check'
+union all select 'post:identità web vincolata', (pg_get_constraintdef(oid) like '%web:%')::text from pg_constraint where conname = 'whatsapp_links_channel_identity'
+union all select 'post:bucket privato', (select (not public)::text from storage.buckets where id = 'agent-media')
+union all select 'post:nessuna policy sul bucket', (not exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and (coalesce(qual, '') || coalesce(with_check, '')) like '%agent-media%'))::text
+union all select 'info:collegamenti', (select count(*)::text from public.whatsapp_links)
+union all select 'info:eventi', (select count(*)::text from public.whatsapp_events);
+```
+  Attesi: righe `post:` = `true`; righe `info:` identiche al pre-check.
+- **Ordine**: GO del titolare → pre-check → 101 → post-check → deploy del codice. Il codice nuovo senza la 101
+  fallisce all'apertura del pannello (il collegamento `web` viola il vincolo, nessuna scrittura; caso non collaudato);
+  Telegram e il resto del sito non ne risentono.
+- **Variabili**: quelle del canale già presenti per Telegram (`SUPABASE_JWT_SECRET`, chiave di servizio). Nessuna nuova.
+- **Rollback**: il codice di prima (redeploy del deploy live precedente). La 101 può **restare**: è inerte senza il
+  codice. `101_web_agent_channel_down.sql` esiste ma elimina le conversazioni del sito (collegamenti ed eventi `web`):
+  solo dopo aver tolto il codice, e solo se si vuole davvero rinunciare a quelle conversazioni; il bucket si svuota a mano.
+

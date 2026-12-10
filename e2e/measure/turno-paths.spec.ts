@@ -578,10 +578,11 @@ test.describe('dopo', () => {
     const panel = page.getByTestId('agent-panel');
     await expect(panel).toBeVisible();
     await expect(panel.getByTestId('agent-subject')).toContainText(/^Domani, .+ · Ritiri e piano di domani$/u);
+    // In Oggi il pannello è la conversazione con l'agente: la scorciatoia parte come un messaggio scritto.
     await p.tap(panel.getByRole('button', { name: 'Verifica i ritiri di domani' }));
-    await expect(panel.getByTestId('agent-answer')).toContainText('Restano da pianificare');
+    await expect(panel.getByTestId('agent-msg-agent').last()).toContainText('Restano da pianificare', { timeout: 45_000 });
     await p.shot(page, 'telefono-oggi-ritiri');
-    const oggi = (await panel.getByTestId('agent-answer').innerText()).replace(/\s+/g, ' ');
+    const oggi = (await panel.getByTestId('agent-msg-agent').last().innerText()).replace(/\s+/g, ' ');
     await page.keyboard.press('Escape');
     // Piano di domani (telefono): stessa domanda «Verifica cosa manca», giorno e oggetto in testa; la barra delle azioni resta.
     const planId = tomorrowPlans(w.orgId)[0]?.planId;

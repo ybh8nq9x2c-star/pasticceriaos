@@ -1,0 +1,56 @@
+# ADR 019 — Un solo agente operativo: «Chiedi all'agente» nel sito è il terzo canale dello stesso motore
+
+**Data:** 2026-12-11 · **Stato:** implementato sul ramo `feat/agente-unico-web`, **non rilasciato** (nessun push,
+merge o deploy; migration 101 non applicata in produzione) · **Area:** `modules/whatsapp`, `components/agent`,
+scheda «Domani» · **Sostituisce** la parte «Agente nelle pagine» del 7 dicembre 2026 (domande predefinite, sola
+lettura)
+
+## Contesto
+
+In Oggi la scheda «Domani» aveva due ingressi conversazionali: il modulo «Cosa riesco a produrre?» (campo, «Verifica»,
+pagina `/production/simula`) e «Chiedi all'agente», che offriva solo quattro domande predefinite (`site-agent.ts`) e
+restituiva consultazioni e collegamenti. Chi voleva scrivere una frase, mandare un DDT o confermare un'operazione
+doveva aprire Telegram. Due agenti diversi per la stessa persona: capacità diverse a seconda di dove si scrive.
+
+## Decisione
+
+1. **Il sito è un canale del motore, non un secondo agente.** `modules/whatsapp/web.ts` consegna testo, tocchi e file
+   a `acquireInbound` / `processAcquired` come fanno le route di WhatsApp e Telegram. Nessun interprete, registro,
+   handler o percorso di conferma è duplicato. Una nuova azione del registro è disponibile nel sito senza altro
+   codice.
+2. **Identità dalla sessione.** Il server deriva utente, pasticceria e ruolo da `requireSession()` a ogni richiesta e
+   apre da sé un collegamento `channel='web'` (`wa_user_id='web:<utente>'`, vincolo nella 101). Nessun numero, codice
+   o Telegram. Il browser non invia mai identità.
+3. **La conversazione sono gli eventi.** Nessuna tabella nuova: ogni messaggio è un evento acquisito
+   (`whatsapp_events.acquired`), la risposta è quella che il motore salva sull'evento prima di consegnarla
+   (`reply`). Il trasporto del sito non consegna nulla: il pannello legge. Niente viene inoltrato a Telegram.
+4. **Prima si acquisisce, poi si lavora.** Anche testo e tocchi (in chat li riconsegna il fornitore; sul sito non c'è
+   nessuno che riconsegni). Il recupero (`sweepWeb`) riparte dal database: nessun lavoro è affidato alla memoria
+   del browser o a un task del processo.
+5. **Il giorno della pagina è un contesto verificato.** Da «Domani» il pannello passa il giorno; il server lo accetta
+   solo se è il domani di Europe/Rome in quel momento, altrimenti non acquisisce e chiede di ricaricare. Vale come
+   default per ciò che si pianifica, mai per i fatti di oggi; una data scritta prevale.
+6. **La scheda «Domani» ha una sola voce conversazionale.** Il modulo è tolto; motore di simulazione e pagina
+   restano.
+
+## Alternative scartate
+
+- **Campo libero sopra `site-agent.ts`** (una quinta domanda «scrivi tu»): avrebbe richiesto un secondo interprete
+  o avrebbe dato solo letture. Escluso dall'incarico.
+- **Collegamento a Telegram dal pannello**: obbliga a un secondo strumento e a un collegamento che molti non hanno.
+- **Tabella `agent_messages` propria**: due storie da tenere allineate con eventi e proposte, e un secondo punto
+  dove perdere un messaggio.
+- **Streaming della risposta**: il motore risponde a messaggi interi con pulsanti; lo stato «sto leggendo» più la
+  rilettura periodica bastano e sopravvivono a un ricaricamento.
+
+## Conseguenze
+
+- Migration **101** (additiva): canale `web` e vincolo d'identità su `whatsapp_links`, bucket privato `agent-media`.
+  Va applicata **prima** del codice; il codice di prima funziona con la 101 applicata.
+- Servono al sito le stesse variabili del canale già in produzione per Telegram (`SUPABASE_JWT_SECRET`, service
+  role); senza `SUPABASE_JWT_SECRET` il pannello dichiara che l'agente non è disponibile.
+- Il testo scritto nel sito resta sull'evento (`acquired.text`): è la conversazione stessa. Stessa conservazione
+  degli altri eventi del canale.
+- Parità **misurata**, non dichiarata: `docs/agent-parity-matrix.md` è generata dal registro e dalle prove; i
+  collaudi d'integrazione del canale girano anche dall'adattatore del sito (`CHANNEL_UNDER_TEST=web`).
+- Limiti noti: in `modules/whatsapp/AGENTS.md` › «Limiti noti».

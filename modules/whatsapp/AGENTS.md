@@ -6,6 +6,10 @@
 > [ADR 014](../../docs/adr/014-whatsapp-channel.md). Persone, inviti, collegamenti per canale e
 > matrice dei permessi: [ADR 016](../../docs/adr/016-team-access-individual-links.md).
 > Migration: `088_whatsapp_channel.sql`, `095_team_access_channel_links.sql`.
+>
+> **Un solo agente, tre superfici** (ADR 019, migration 101): lo stesso motore serve WhatsApp, Telegram e
+> **«Chiedi all'agente» nel sito** (`web.ts`). Dove questa guida dice «chat» o «canale» vale anche per il
+> pannello del sito, salvo ciò che riguarda il collegamento con codice (sul sito l'identità è la sessione).
 
 ## Invarianti (non negoziabili)
 
@@ -97,7 +101,7 @@
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
 | `interpret.ts`, `frames.ts` | Dal testo all'intenzione (a regole); `Frame` = proposta ancora correggibile |
 | `reading.ts` | Dalla lettura di un foglio (piano, DDT, fattura, ricetta) ai campi, con leggibilità per campo; zona di un taglio (`assessSource`), copertura (`sourceCoverage`), riepilogo operativo (`documentSummary`), estratto dichiarato (`excerpt`). Le tabelle a colonne le legge `modules/goods-receipts/ddt-table.ts` |
-| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle 54 azioni; un file per dominio |
+| `contract.ts`, `registry.ts`, `handlers/*` | Contratto e registro delle azioni (il numero è in `registry.test.ts`); un file per dominio |
 | `handlers/coverage.ts` | **Copertura delle ricette secondo le giacenze** (`production.coverage`, sola lettura) — vedi sotto |
 | `handlers/simulation.ts`, `site-simulation.ts` | **Simulazione del piano di un giorno** (`production.plan_check`, `production.simulate`): «Per domani riesco a fare…?», condivisa con la pagina `/production/simula` — vedi sotto |
 | `handlers/lookup.ts` | **Consultazioni trasversali**: scheda ed elenco ricette, fornitore e prezzo di un ingrediente, movimenti del periodo, margine e classifica dei costi (sola lettura) — vedi sotto |
@@ -113,6 +117,7 @@
 | `render.ts` | Testi e pulsanti (`p:<proposta>:<revisione>:<verbo>`) |
 | `app/api/webhooks/whatsapp/route.ts` | Ingresso HTTP |
 | `telegram.ts`, `telegram-updates.ts`, `app/api/webhooks/telegram/route.ts` | Telegram: **produzione** (ADR 017) o **banco di prova** locale dello stesso motore (vedi sotto). `telegram-updates.ts` ha anche l'acquisizione dei media e il recupero (`sweepTelegram`) |
+| `web.ts`, `web-actions.ts`, `web-thread.ts`, `web-types.ts`, `webm-opus.ts`, `web-recovery.ts`, `components/agent/AgentChat.tsx` | **L'agente nel sito** (ADR 019): adattatore del terzo canale `web`. Identità dalla sessione, collegamento aperto dal server, ogni messaggio acquisito prima di essere elaborato, conversazione letta dagli eventi, file nel bucket `agent-media`, recupero senza riconsegna — vedi «Agente nel sito» |
 | `telegram-recovery.ts`, `instrumentation.ts` (radice) | Recupero dei media acquisiti all'avvio del server e ogni minuto: solo runtime Node, solo con Telegram in produzione, mai durante `next build`. In `instrumentation.ts` l'import resta dentro `if (process.env.NEXT_RUNTIME === 'nodejs') { … }`: con un ritorno anticipato finisce nel bundle edge e la build fallisce |
 
 ## Vendite: si leggono, non si dettano (ADR 015 · R2)
@@ -652,22 +657,60 @@ condivisa (`settle.ts`). La 098 rende `link_id` facoltativo **solo** per `kind =
   doppio tocco, scadenza, cambio di ruolo, collegamento revocato, viewer, collega, senza Telegram, altra pasticceria,
   tetto) e `supabase/tests/app_drafts_without_link.test.sql`.
 
-## Agente nelle pagine (ingresso contestuale, 7 dicembre 2026)
+## Agente nel sito: lo stesso agente di Telegram (11 dicembre 2026, migration 101, ADR 019)
 
-`components/agent/AgentEntry.tsx` + `site-agent.ts`: «Chiedi all'agente» accanto al titolo del record. Domande
-PREDEFINITE (nessun testo libero, zero AI), giorno e oggetto sempre scritti in testa; telefono = `BottomSheet`, da
-768 px = pannello laterale non modale sopra barra delle azioni e navigazione (il record resta visibile).
+«Chiedi all'agente» (`components/agent/AgentEntry.tsx`) apre in ogni pagina la **conversazione** con l'agente
+(`AgentChat.tsx`): campo libero sempre disponibile, risposte e domande di chiarimento, pulsanti di scelta, conferma,
+correzione e annullamento, foto, PDF e vocali, riepiloghi ed esiti. Non è un secondo agente: `web.ts` è un
+**adattatore** del motore, come `telegram-updates.ts`. Interprete, registro, handler, lettura dei media, conferma
+(`settle.ts`) e contabilità sono quelli della chat; chi aggiunge un'operazione al registro la trova anche qui senza
+toccare `web.ts`. Dal 7 al 10 dicembre il pannello aveva solo domande predefinite (`site-agent.ts`, sola lettura):
+quel limite è superato; le domande restano come **scorciatoie**.
 
-| Pagina | Domanda | Risposta |
+| Cosa | Come |
+|---|---|
+| Identità | `requireSession()` → utente, pasticceria e ruolo **del momento**. Nessun numero, codice o collegamento a Telegram. `ensureWebLink` apre (o ritrova) il collegamento `channel='web'`, `wa_user_id='web:<utente>'`: il vincolo della 101 impedisce un'identità web diversa dal proprietario della riga. Il browser non manda mai utente, pasticceria o ruolo |
+| Ruoli e divieti | Gli stessi della chat: registro (`roles`), `runAsMember` (RLS con il JWT della persona), `recipientGate` prima di ogni risposta, due divieti per chiunque. Chi è rimosso dalla squadra non ha più sessione; un `web` resta escluso dall'elenco dei collegamenti della squadra (`identity/team.ts`) e dalle RPC `channel_link_*` |
+| Messaggio | `sendWebMessage` / `uploadWebMedia`: **prima** `acquireInbound` (wamid `web:<utente>:<chiave del client>`), poi l'elaborazione. Testo e tocchi nella stessa richiesta; foto, PDF e vocali dopo la risposta (`after()`), con il pannello che rilegge ogni 2,5 s finché c'è lavoro |
+| Conversazione | Nessuna tabella nuova: `whatsapp_events` del collegamento (`acquired` = ciò che la persona ha mandato, `reply` = ciò che l'agente ha risposto, salvata **prima** della consegna). `listThreadEvents` → `threadMessages` (puro). Il trasporto `send` è un no-op: nulla viene inoltrato a Telegram o WhatsApp |
+| Privata | Si legge solo il collegamento della sessione. Le proposte aperte in **altri** canali della stessa persona non entrano nella conversazione: il pannello dice quante sono e rimanda a «Da confermare», dove la riga è la stessa (nessuna copia) |
+| Doppio invio, risposta persa | La chiave del client (uuid) viaggia con il messaggio e resta nella coda locale del dispositivo (`bos-agent-outbox-v2:<impronta dell'utente>`): un ritentativo usa la stessa chiave → `acquireInbound` lo riconosce e restituisce la conversazione. Un file già acquisito non viene sostituito dal ritentativo (`upsert:false`, controllo su `getEventByWamid`) |
+| Conferma da due superfici | `claimProposal` in `settle.ts`: un solo effetto fra pannello, Telegram e «Da confermare» (collaudi 41 e 9991·A7) |
+| Recupero | `sweepWeb` (prefisso `web:`): eventi acquisiti e fermi oltre `WEB_LEASE_MS` ripartono dal database (testo, tocco e giorno stanno in `acquired`; il file nel bucket). Parte da `instrumentation.ts` ogni minuto e, senza attendere, all'apertura del pannello. Nessun lavoro vive solo nel browser o in un task del processo |
+| File | Bucket privato `agent-media` (101), nessuna policy: solo service role. Stessa validazione dei caricamenti del sito (`prepareUpload`: firma dei byte, 10 MB). Vocali: Ogg/Opus com'è; WebM/Opus (Chrome, Edge, Safari recenti) **rimesso in Ogg senza ricodifica** (`webm-opus.ts`), così al lettore arriva lo stesso formato di Telegram |
+| Parole | `forSite` (solo presentazione): «da WhatsApp» → «dalla chat con l'agente». Indirizzi del sito nelle risposte → collegamenti interni («Apri nel sito») |
+
+**Giorno della pagina.** Da «Domani» il pannello mostra il giorno e passa `{ page: 'domani', day }`. Il server lo
+**verifica** (`checkContextDay`: deve essere il domani di Europe/Rome adesso): se la pagina è rimasta aperta oltre
+la mezzanotte risponde `day_changed`, **non acquisisce nulla** e il pannello chiede di ricaricare; nessuna proposta
+viene spostata in silenzio su un altro giorno. Il giorno valido arriva all'interprete come `defaultDay` e vale solo
+dove la frase non ne nomina uno e solo per ciò che si pianifica (`planDay`: simulazione, fabbisogno, ritiri, piano,
+forno, scelta «piano o sfornate»); **mai** per vendite, sfornate, conteggi e piano completato, che restano a oggi.
+Una data scritta prevale sempre. Il contesto aiuta e non recinta: «quanto burro mi resta?» da «Domani» risponde.
+Al modello (Claude, MiMo) non arriva né il giorno della pagina né l'identità.
+
+**Scheda «Domani»** (`TomorrowCard`): tolti l'etichetta «Cosa riesco a produrre?», il campo, «Verifica» e il modulo
+verso `/production/simula`. Restano titolo e data, stato del piano, bozze e simulazioni lasciate aperte, e «Chiedi
+all'agente» come unica voce conversazionale: «Per domani riesco a fare 60 brioche e 3 crostate?» si scrive lì. Il
+motore di simulazione e la pagina `/production/simula` restano (collegamenti dalla chat, «Riprendi»).
+
+**Altre pagine** (piano, ricevimento con ordine, Banco): le domande con risposta strutturata di `site-agent.ts`
+(«Verifica cosa manca», «Confronta con l'ordine», «Prossimi ritiri») restano sopra la conversazione, con i loro
+collegamenti alle pagine; sotto c'è lo stesso campo libero.
+
+| Pagina | Scorciatoia | Risposta |
 |---|---|---|
-| Oggi (scheda Domani) | Verifica i ritiri di domani · Verifica cosa manca nel piano | `bookings.coverage` · `production.simulate` |
-| Produzione › piano | Verifica cosa manca (bozza) · Registra la sfornata | `production.simulate` · flusso esistente (`#plan-atto`) |
-| Ricevimento con ordine | Confronta con l'ordine | ordinato / arrivato / residuo per riga (`orderLineResidual`) |
-| Banco | Prossimi ritiri | `bookings.coverage` di oggi (fasce, pronte, ritirate) |
+| Oggi (scheda Domani) | Verifica i ritiri di domani · Verifica cosa manca nel piano | messaggio scritto nella conversazione (`bookings.coverage`, `production.plan_check`) |
+| Produzione › piano | Verifica cosa manca (bozza) · Registra la sfornata | `site-agent.ts` (`production.simulate`) · flusso esistente (`#plan-atto`) |
+| Ricevimento con ordine | Confronta con l'ordine | `site-agent.ts`: ordinato / arrivato / residuo per riga |
+| Banco | Prossimi ritiri | `site-agent.ts`: `bookings.coverage` di oggi |
 
-Le consultazioni girano con `readAnswer` e la sessione del sito (ruolo e RLS correnti); gli indirizzi pubblici della
-chat si tolgono, le offerte diventano collegamenti dell'app («Simula 1 dose in più» → `/production/simula?data=…&r=…`).
-Nessuna scrittura dal pannello.
+**Carico della pagina**: `AgentChat` è un import dinamico; conversazione, collegamento e sweep partono alla prima
+apertura del pannello. Aprire Oggi non legge eventi, catalogo o file dell'agente (collaudo 9991·A1).
+
+**Parità**: [`docs/agent-parity-matrix.md`](../../docs/agent-parity-matrix.md), generata dal registro e dalle prove
+(`99-matrice-parita.itest.ts`). `CHANNEL_UNDER_TEST=web` fa passare l'intera suite d'integrazione dall'adattatore
+del sito (`WebChat` in `world.ts`).
 
 ## Ritiri di domani coperti dal piano (7 dicembre 2026, `proto/cosa-produrre-domani`)
 
@@ -1068,6 +1111,9 @@ bash scripts/e2e/local.sh whatsapp 22-consultazioni   # inventario chat ↔ sito
 bash scripts/e2e/local.sh app && bash scripts/e2e/local.sh test 85-whatsapp   # route + sito, Graph e OpenCode simulati
 bash scripts/e2e/local.sh test 86-telegram      # route Telegram + sito, API di Telegram e OpenCode simulate
 bash scripts/e2e/local.sh test 88-persone-accessi   # invito → accettazione → collegamento → uso → declassamento → revoca → rimozione
+bash scripts/e2e/local.sh whatsapp 41-agente-web    # l'agente nel sito: parità, giorno della pagina, conferme, file, recupero, ruoli
+CHANNEL_UNDER_TEST=web bash scripts/e2e/local.sh whatsapp   # TUTTA la suite dall'adattatore del sito (falliscono solo i casi propri di un canale)
+bash scripts/e2e/local.sh test 9991-agente-web      # pannello nel browser: scheda Domani, simulazione, conferme, DDT, rete, vocale
 bash scripts/e2e/local.sh down
 ```
 
@@ -1078,6 +1124,14 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
 
 ## Limiti noti
 
+- **Agente nel sito**: un secondo tocco contemporaneo sullo stesso pulsante riceve «Sto già eseguendo…» e l'esito
+  si legge nel messaggio dell'altro tocco o in «Da confermare»; un evento del sito finito `failed` non si rielabora
+  al ritentativo (il pannello lo dichiara e si riscrive); il testo scritto resta in `whatsapp_events.acquired`
+  (serve alla conversazione e al recupero; stessa conservazione degli altri eventi); senza `MediaRecorder` in
+  Ogg o WebM/Opus il pulsante del microfono non compare (resta l'allegato); la conversazione mostra gli ultimi 40
+  scambi; il limite di messaggi al minuto è quello in memoria della chat. `CHANNEL_UNDER_TEST=web` lascia rossi i
+  collaudi che provano cose proprie di un canale (collegamento con codice, revoca per canale, risposta persa in
+  consegna, avvisi che nominano «questo numero»): elenco nella matrice.
 - Limite di messaggi in memoria del processo (una sola istanza). I tentativi di collegamento hanno anche un
   conteggio durevole nel database (`whatsapp_link_attempts`, 095), **per mittente**: non esiste un tetto globale.
 - **Persone e accessi (095)**: una risposta già consegnata non si ritira; fra il controllo del destinatario e

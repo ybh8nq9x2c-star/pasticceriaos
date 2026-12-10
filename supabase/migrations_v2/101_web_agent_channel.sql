@@ -32,7 +32,7 @@ alter table public.whatsapp_links add constraint whatsapp_links_channel_identity
 );
 
 comment on column public.whatsapp_links.channel is
-  'Canale del collegamento: whatsapp, telegram (095) o web (100: la chat dell''agente nel sito, aperta dal server con la sessione della persona). Una persona, un collegamento aperto per canale.';
+  'Canale del collegamento: whatsapp, telegram (095) o web (101: la chat dell''agente nel sito, aperta dal server con la sessione della persona). Una persona, un collegamento aperto per canale.';
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (

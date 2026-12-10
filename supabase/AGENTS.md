@@ -74,6 +74,11 @@ conteggio in [`../modules/inventory/AGENTS.md`](../modules/inventory/AGENTS.md).
 - Il trigger `update_inventory_level_from_movement` è `SECURITY DEFINER` apposta:
   `inventory_levels.current_quantity` non ha policy di INSERT per utenti normali.
 
+- **Agente nel sito (101)**: `whatsapp_links.channel` ammette `web`; il vincolo `whatsapp_links_channel_identity`
+  lega l'identità (`web:<user_id>`) al proprietario della riga, senza numero. Le righe `web` le apre solo il server
+  (service role, `ensureWebLink`): le RPC `channel_link_*` non le creano. Bucket privato `agent-media` **senza
+  policy**: i file dell'agente si leggono e scrivono solo dal server.
+
 ## Anti-pattern
 
 - ❌ Editare un file in `migrations_v2/` già applicato.
