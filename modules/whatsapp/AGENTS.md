@@ -1028,8 +1028,9 @@ La riga d'attenzione del menu dice subito che cosa richiede attenzione (senza co
 - **Correzioni scritte** sul riepilogo aperto («riga 3: 2 kg», «del burro ne sono arrivati 4 kg»):
   `engine.amendOpenPractice` → `overrides` del payload, scritti solo da «Registra carico». Con due righe uguali
   per nome chiede il numero. «la riga 3 è Latte intero» risponde anche alla domanda di collegamento.
-- **Ordine**: il riepilogo affianca l'ordinato a ogni riga («(ordinati 10 kg)», «(non nell'ordine)»). Un ordine
-  con un ricevimento già aperto non si tocca: la pratica lo dice ed entra senza ordine.
+- **Ordine**: il riepilogo affianca l'ordinato a ogni riga («(ordinati 10 kg)», «(non nell'ordine)»). Un secondo DDT
+  di un ordine con il ricevimento già aperto entra in quella sessione (lo dice all'apertura); il payload di
+  `receipts.practice` porta `documentId`, che va conservato in ogni passo (anche nelle rettifiche di `amendOpenPractice`).
 - **Riepilogo finale «Registra carico»**: «Sul DDT: 1 confezione (CFZ) · Ricevute: 180 uova», lotti/scadenze con
   provenienza, righe aperte, eccedenza d'ordine «4 kg sull'ordine + 3 kg fuori ordine», importi del DDT separati
   (merce / trasporto / IVA / totale). Prezzo: **solo documentale** (ADR 007), netto ÷ (quantità del DDT × confezione),

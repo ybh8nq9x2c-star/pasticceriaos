@@ -250,4 +250,11 @@ muove solo da «Conferma e aggiorna magazzino».
 - `practice-state.ts`: `loadPractice` (righe + figlie + hash di stato), `sheetOf` (ciò che dice il FOGLIO: l'unità
   del DDT, non quella di magazzino), ricerca per documento, sha e numero. Lo usano chat e `PracticePanel`.
 - `document_line_items`: `code`, `lots_read`, `expiry_read`, `expiry_unreadable`, `normalized_price` (solo documentale).
+- **Più DDT, un ordine**: un secondo DDT di un ordine con il ricevimento già aperto scrive in quella sessione (061: una
+  sola), con `receiptId` visto nel riepilogo come nella 094; la riga nuova resta sulla riga d'ordine anche se un'altra
+  l'ha già adottata (ADR 006), l'eccedenza va nella figlia `#fuori-ordine`. La pratica è (ricevimento, documento):
+  `loadPractice(receiptId, documentId)` legge solo le righe collegate da quel documento (`document_line_items.receipt_line_id`),
+  numero e data sono del documento, `foreignPending` elenca le bozze degli altri DDT (il carico le prende insieme),
+  `practiceClosed` dice se la pratica DI QUEL DDT è finita. `otherReceiptDocuments` alimenta la pagina (un pannello e un
+  «Apri documento» per DDT). Collaudo: 17, «secondo DDT dello stesso ordine (5801 + 5802)».
 - Punto aperto (ADR 007): la promozione DDT → catalogo resta della fattura verificata (`documents.apply_prices`).
