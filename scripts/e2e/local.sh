@@ -377,6 +377,8 @@ cmd_whatsapp() {
   done <"$ENV_FILE"
   # CHANNEL_UNDER_TEST=web: gli stessi collaudi attraverso l'adattatore del sito (parità con la chat dell'agente).
   [[ -n "${CHANNEL_UNDER_TEST:-}" ]] && vars+=(CHANNEL_UNDER_TEST="$CHANNEL_UNDER_TEST")
+  # PARITY_MATRIX_OUT=<file>: rigenera la matrice di parità dalle prove lasciate nello stack (99-matrice-parita).
+  [[ -n "${PARITY_MATRIX_OUT:-}" ]] && vars+=(PARITY_MATRIX_OUT="$PARITY_MATRIX_OUT")
   log "vitest (canale WhatsApp) contro $NEXT_PUBLIC_SUPABASE_URL (database: $DB_CONTAINER)"
   (cd "$ROOT" && env -i "${vars[@]}" node node_modules/vitest/vitest.mjs run --config vitest.whatsapp.config.ts "$@")
 }

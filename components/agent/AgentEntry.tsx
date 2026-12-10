@@ -11,10 +11,11 @@
 // Dove la pagina ha un tetto di gesti (Banco, F0b: al massimo 6) l'ingresso prende il posto di un collegamento
 // della pagina, che resta nel pannello (`links`), e con una sola domanda risponde subito (`autoAsk`).
 //
-// Con `chat` il pannello è la CONVERSAZIONE con l'agente (<AgentChat>, modules/whatsapp/web.ts): lo stesso agente
-// di Telegram, con campo libero, pulsanti, allegati e conferme. Le domande con `say` restano come scorciatoie:
-// partono come un messaggio scritto. Il codice della chat si scarica alla prima apertura del pannello, non
-// con la pagina.
+// Sotto, in ogni pannello, c'è la CONVERSAZIONE con l'agente (<AgentChat>, modules/whatsapp/web.ts): lo stesso
+// agente di Telegram, con campo libero sempre disponibile, pulsanti, allegati e conferme. Le domande restano
+// come scorciatoie: quelle con `say` partono come un messaggio scritto, quelle con `ask` rispondono qui sopra
+// con i collegamenti alle pagine. Il codice della chat si scarica alla prima apertura del pannello, non con la
+// pagina (`chat` porta il contesto della pagina, che il server verifica).
 // =============================================================================
 
 import { useCallback, useEffect, useState, useTransition } from 'react';
@@ -42,7 +43,7 @@ export interface AgentQuestion {
   say?: string;
 }
 
-export function AgentEntry({ day, subject, questions, className, label = 'Chiedi all\'agente', links = [], autoAsk = false, chat }: {
+export function AgentEntry({ day, subject, questions, className, label = 'Chiedi all\'agente', links = [], autoAsk = false, chat = {} }: {
   /** Giorno della richiesta, già in parole («domani, martedì 8 dicembre»). */
   day: string;
   /** Oggetto della richiesta («Piano di produzione», «Ricevimento di Molino Rossi»). */
@@ -55,7 +56,7 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
   links?: { label: string; href: string }[];
   /** Con una sola domanda: la risposta parte all'apertura, senza un secondo tocco. */
   autoAsk?: boolean;
-  /** Il pannello è la conversazione con l'agente. `context`: la pagina da cui si apre (il server lo verifica). */
+  /** La conversazione del pannello. `context`: la pagina da cui si apre (il server lo verifica). */
   chat?: { context?: WebAgentContext | null; placeholder?: string };
 }) {
   const [open, setOpen] = useState(false);
@@ -101,17 +102,14 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
       <span className="font-semibold">{day.charAt(0).toUpperCase() + day.slice(1)}</span> · {subject}
     </p>
   );
-  const body = chat ? (
+  const structured = questions.filter((q) => !q.say);
+  const body = (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="agent-panel-body">
       {subjectLine}
-      <AgentChat context={chat.context ?? null} autoFocus={!phone} placeholder={chat.placeholder}
-        shortcuts={questions.flatMap((q) => (q.say ? [{ label: q.label, say: q.say }] : []))} />
-    </div>
-  ) : (
-    <div className="space-y-4" data-testid="agent-panel-body">
-      {subjectLine}
-      <ul className="flex flex-col gap-2">
-        {questions.map((q) => (
+      {(structured.length > 0 || links.length > 0) && (
+        <div className="max-h-[45%] shrink-0 space-y-3 overflow-y-auto">
+      {structured.length > 0 && <ul className="flex flex-col gap-2">
+        {structured.map((q) => (
           <li key={q.label}>
             {q.href ? (
               <Link href={q.href} data-testid="agent-question" className="flex min-h-[44px] w-full items-center rounded-lg border border-border px-3 text-left text-sm font-semibold text-primary hover:bg-surface-offset">
@@ -126,8 +124,8 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
             )}
           </li>
         ))}
-      </ul>
-      <div aria-live="polite" className="space-y-2" data-testid="agent-answer">
+      </ul>}
+      {structured.length > 0 && <div aria-live="polite" className="space-y-2" data-testid="agent-answer">
         {pending && <p className="text-sm text-ink-muted">Controllo…</p>}
         {error && <p className="text-sm font-semibold text-danger">{error}</p>}
         {reply && (
@@ -148,7 +146,7 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
             )}
           </>
         )}
-      </div>
+      </div>}
       {links.length > 0 && (
         <div className="flex flex-wrap gap-2 border-t border-divider pt-3">
           {links.map((l) => (
@@ -159,6 +157,10 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
           ))}
         </div>
       )}
+        </div>
+      )}
+      <AgentChat context={chat.context ?? null} autoFocus={!phone && !autoAsk} placeholder={chat.placeholder}
+        shortcuts={questions.flatMap((q) => (q.say ? [{ label: q.label, say: q.say }] : []))} />
     </div>
   );
 
@@ -170,7 +172,7 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
       </button>
       {phone ? (
         <BottomSheet open={open} onClose={close} title="Chiedi all'agente">
-          <div data-testid="agent-panel" className={cn(chat && 'flex h-[70dvh] flex-col px-5 py-3')}>{body}</div>
+          <div data-testid="agent-panel" className="flex h-[70dvh] flex-col px-5 py-3">{body}</div>
         </BottomSheet>
       ) : open && (
         <aside aria-label="Agente" data-testid="agent-panel"
@@ -181,7 +183,7 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
               <X size={18} aria-hidden="true" />
             </button>
           </div>
-          <div className={cn('px-4 py-3', chat ? 'flex min-h-0 flex-1 flex-col' : 'overflow-y-auto')}>{body}</div>
+          <div className="flex min-h-0 flex-1 flex-col px-4 py-3">{body}</div>
         </aside>
       )}
     </>
