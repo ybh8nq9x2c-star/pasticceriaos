@@ -1,10 +1,10 @@
 // =============================================================================
-// <TomorrowCard> — in Oggi: la domanda «Cosa riesco a produrre?», il piano di domani, la simulazione lasciata
-// aperta (bozza sul server, 098: chi è stato interrotto la riprende da qui) e l'agente con «Verifica i ritiri di
-// domani».
-// La domanda va alla simulazione (/production/simula?q=…), letta dall'interprete deterministico della chat:
-// nessuna chiamata AI. Il piano di domani salvato da lì (o dalla chat) si ritrova qui, senza passare da
-// Produzione.
+// <TomorrowCard> — in Oggi: il giorno di domani, il suo piano, la simulazione lasciata aperta (bozza sul server,
+// 098: chi è stato interrotto la riprende da qui) e «Chiedi all'agente», l'UNICA voce conversazionale della
+// scheda. «Per domani riesco a fare 60 brioche e 3 crostate?» si scrive lì: la legge lo stesso agente di
+// Telegram (modules/whatsapp/web.ts), con il giorno di domani come contesto verificato dal server. La pagina
+// della simulazione (/production/simula) resta, raggiunta dai collegamenti del piano e dalle risposte dell'agente.
+// La scheda non carica nulla della chat: conversazione e codice arrivano solo aprendo il pannello.
 // =============================================================================
 
 import Link from 'next/link';
@@ -30,9 +30,10 @@ export async function TomorrowCard({ today, className }: { today: string; classN
     getPlanForDate(tomorrow).catch(() => undefined),
     myOpenSimulation(tomorrow).catch(() => null),
   ]);
+  // Scorciatoie: frasi pronte che partono come un messaggio scritto. Il campo libero c'è sempre.
   const questions: AgentQuestion[] = [
-    { label: 'Verifica i ritiri di domani', ask: { question: 'ritiri.domani' } },
-    ...(plan && plan.status === 'draft' ? [{ label: 'Verifica cosa manca nel piano', ask: { question: 'piano.manca' as const, planId: plan.id } }] : []),
+    { label: 'Verifica i ritiri di domani', say: 'Ho coperto tutti i ritiri di domani?' },
+    ...(plan && plan.status === 'draft' ? [{ label: 'Verifica cosa manca nel piano', say: 'Mi bastano gli ingredienti per il piano di domani?' }] : []),
   ];
   return (
     <section aria-labelledby="tomorrow-title" data-testid="home-tomorrow" className={cn('space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5', className)}>
@@ -40,7 +41,8 @@ export async function TomorrowCard({ today, className }: { today: string; classN
         <h2 id="tomorrow-title" className="text-xl font-bold">
           Domani <span className="font-normal text-ink-muted">· {dayLabel(tomorrow)}</span>
         </h2>
-        <AgentEntry day={`domani, ${dayLabel(tomorrow)}`} subject="Ritiri e piano di domani" questions={questions} />
+        <AgentEntry day={`domani, ${dayLabel(tomorrow)}`} subject="Ritiri e piano di domani" questions={questions}
+          chat={{ context: { page: 'domani', day: tomorrow }, placeholder: 'Per domani riesco a fare 60 brioche e 3 crostate?' }} />
       </div>
       {draft && (
         <p className="flex flex-wrap items-center gap-x-3 text-sm text-ink" data-testid="home-tomorrow-draft">
@@ -66,15 +68,6 @@ export async function TomorrowCard({ today, className }: { today: string; classN
       ) : (
         <p className="text-sm text-ink-muted">Per domani non c&apos;è ancora un piano.</p>
       )}
-      <form action="/production/simula" method="get" className="space-y-2" data-testid="home-question">
-        <label htmlFor="home-question-input" className="block text-sm font-semibold text-ink">Cosa riesco a produrre?</label>
-        <div className="flex gap-2">
-          <input id="home-question-input" name="q" required maxLength={300} autoComplete="off"
-            placeholder="Per domani riesco a fare 60 brioche e 3 crostate?"
-            className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-border bg-bg px-3 text-base" />
-          <button type="submit" className="min-h-[44px] shrink-0 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">Verifica</button>
-        </div>
-      </form>
     </section>
   );
 }

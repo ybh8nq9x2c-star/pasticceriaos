@@ -12,6 +12,8 @@ export interface WebMessage {
   body: string;
   /** Solo per i messaggi della persona: che cosa ha mandato. */
   kind?: 'text' | 'button' | 'image' | 'document' | 'audio';
+  /** Chiave dell'invio generata dal browser (solo messaggi della persona): riconosce un invio già arrivato. */
+  clientId?: string;
   /** Nome del file allegato, se c'è. */
   attachment?: string | null;
   buttons?: WebButton[];

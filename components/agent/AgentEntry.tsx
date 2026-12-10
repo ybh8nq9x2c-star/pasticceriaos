@@ -10,15 +10,27 @@
 // collegamenti alle pagine esistenti, dove la scrittura ha la sua conferma.
 // Dove la pagina ha un tetto di gesti (Banco, F0b: al massimo 6) l'ingresso prende il posto di un collegamento
 // della pagina, che resta nel pannello (`links`), e con una sola domanda risponde subito (`autoAsk`).
+//
+// Con `chat` il pannello è la CONVERSAZIONE con l'agente (<AgentChat>, modules/whatsapp/web.ts): lo stesso agente
+// di Telegram, con campo libero, pulsanti, allegati e conferme. Le domande con `say` restano come scorciatoie:
+// partono come un messaggio scritto. Il codice della chat si scarica alla prima apertura del pannello, non
+// con la pagina.
 // =============================================================================
 
 import { useCallback, useEffect, useState, useTransition } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { MessageCircleQuestion, X } from 'lucide-react';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { cn } from '@/lib/utils';
 import { askAgentAction } from '@/modules/whatsapp/site-agent-actions';
 import type { AgentAsk, AgentReply } from '@/modules/whatsapp/site-agent-types';
+import type { WebAgentContext } from '@/modules/whatsapp/web-types';
+
+const AgentChat = dynamic(() => import('./AgentChat').then((m) => m.AgentChat), {
+  ssr: false,
+  loading: () => <p className="text-sm text-ink-muted">Apro la conversazione…</p>,
+});
 
 export interface AgentQuestion {
   label: string;
@@ -26,9 +38,11 @@ export interface AgentQuestion {
   ask?: AgentAsk;
   /** Oppure: il flusso esistente dell'app che fa già questo. */
   href?: string;
+  /** Nel pannello con la chat: la frase che la scorciatoia manda all'agente. */
+  say?: string;
 }
 
-export function AgentEntry({ day, subject, questions, className, label = 'Chiedi all\'agente', links = [], autoAsk = false }: {
+export function AgentEntry({ day, subject, questions, className, label = 'Chiedi all\'agente', links = [], autoAsk = false, chat }: {
   /** Giorno della richiesta, già in parole («domani, martedì 8 dicembre»). */
   day: string;
   /** Oggetto della richiesta («Piano di produzione», «Ricevimento di Molino Rossi»). */
@@ -41,6 +55,8 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
   links?: { label: string; href: string }[];
   /** Con una sola domanda: la risposta parte all'apertura, senza un secondo tocco. */
   autoAsk?: boolean;
+  /** Il pannello è la conversazione con l'agente. `context`: la pagina da cui si apre (il server lo verifica). */
+  chat?: { context?: WebAgentContext | null; placeholder?: string };
 }) {
   const [open, setOpen] = useState(false);
   const [phone, setPhone] = useState(false);
@@ -80,11 +96,20 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
     if (next && autoAsk && only?.ask && !reply && !pending) run(only);
   };
 
-  const body = (
+  const subjectLine = (
+    <p className="text-sm text-ink" data-testid="agent-subject">
+      <span className="font-semibold">{day.charAt(0).toUpperCase() + day.slice(1)}</span> · {subject}
+    </p>
+  );
+  const body = chat ? (
+    <div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="agent-panel-body">
+      {subjectLine}
+      <AgentChat context={chat.context ?? null} autoFocus={!phone} placeholder={chat.placeholder}
+        shortcuts={questions.flatMap((q) => (q.say ? [{ label: q.label, say: q.say }] : []))} />
+    </div>
+  ) : (
     <div className="space-y-4" data-testid="agent-panel-body">
-      <p className="text-sm text-ink" data-testid="agent-subject">
-        <span className="font-semibold">{day.charAt(0).toUpperCase() + day.slice(1)}</span> · {subject}
-      </p>
+      {subjectLine}
       <ul className="flex flex-col gap-2">
         {questions.map((q) => (
           <li key={q.label}>
@@ -145,7 +170,7 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
       </button>
       {phone ? (
         <BottomSheet open={open} onClose={close} title="Chiedi all'agente">
-          <div data-testid="agent-panel">{body}</div>
+          <div data-testid="agent-panel" className={cn(chat && 'flex h-[70dvh] flex-col px-5 py-3')}>{body}</div>
         </BottomSheet>
       ) : open && (
         <aside aria-label="Agente" data-testid="agent-panel"
@@ -156,7 +181,7 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
               <X size={18} aria-hidden="true" />
             </button>
           </div>
-          <div className="overflow-y-auto px-4 py-3">{body}</div>
+          <div className={cn('px-4 py-3', chat ? 'flex min-h-0 flex-1 flex-col' : 'overflow-y-auto')}>{body}</div>
         </aside>
       )}
     </>

@@ -10,6 +10,7 @@ import type { WebButton, WebMessage, WebThread } from './web-types';
 /** La parte di `EventRow` che serve al pannello. */
 export interface ThreadEvent {
   id: string;
+  wamid: string;
   kind: string;
   status: 'received' | 'done' | 'failed';
   transcript: Record<string, unknown> | null;
@@ -27,6 +28,13 @@ const WAITING: Record<string, string> = {
 const FAILED = 'Per un problema tecnico non sono riuscito a elaborare il messaggio. Non ho eseguito nessuna operazione: riprova tra poco.';
 const ATTACHMENT: Record<string, string> = { image: 'Foto', document: 'Documento', audio: 'Vocale' };
 
+/**
+ * Solo presentazione: i testi del motore nominano il canale per cui sono nati («Da WhatsApp non si possono…»).
+ * Nel pannello del sito la stessa frase dice «chat». Significato, dati e divieti non cambiano.
+ */
+export const forSite = (body: string): string =>
+  body.replace(/^Da WhatsApp /gmu, 'Dalla chat con l\'agente ').replace(/ da WhatsApp/gu, ' dalla chat');
+
 function outMessages(reply: unknown[] | null): { body: string; buttons: WebButton[] }[] {
   const out: { body: string; buttons: WebButton[] }[] = [];
   for (const raw of reply ?? []) {
@@ -40,7 +48,7 @@ function outMessages(reply: unknown[] | null): { body: string; buttons: WebButto
         if (typeof button?.id === 'string' && typeof button.title === 'string') buttons.push({ id: button.id, title: button.title });
       }
     }
-    out.push({ body: m.body, buttons });
+    out.push({ body: forSite(m.body), buttons });
   }
   return out;
 }
@@ -65,7 +73,8 @@ export function threadMessages(events: readonly ThreadEvent[]): Pick<WebThread, 
       attachment = acquired.filename || ATTACHMENT[kind];
       body = acquired.caption ?? '';
     }
-    messages.push({ key: `${event.id}:u`, from: 'me', body, kind, attachment, at: event.created_at });
+    const clientId = /^web:[0-9a-f-]{36}:([0-9a-f-]{36})$/u.exec(event.wamid)?.[1];
+    messages.push({ key: `${event.id}:u`, from: 'me', body, kind, attachment, ...(clientId ? { clientId } : {}), at: event.created_at });
 
     const replies = outMessages(event.reply);
     replies.forEach((r, i) => {

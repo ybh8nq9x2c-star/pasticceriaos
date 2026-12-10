@@ -10,7 +10,8 @@
 --
 --   1) `whatsapp_links.channel` ammette `web`; l'identità di un collegamento `web` è solo `web:<user_id>`.
 --      Le RPC del collegamento con codice (`channel_link_start / _claim / _revoke`) continuano ad accettare
---      solo `whatsapp` e `telegram`: un collegamento `web` non si apre né si prende con un codice.
+--      solo `whatsapp` e `telegram`, e un collegamento `web` ha sempre la sua identità (mai «in attesa» senza):
+--      non si apre né si prende con un codice.
 --   2) Bucket privato `agent-media` per foto, PDF e vocali mandati all'agente dal sito. Nessuna policy:
 --      lo legge e lo scrive solo il server (service role), dopo aver verificato sessione e contenuto.
 --      Percorso: <organization_id>/<user_id>/<uuid>.<ext>.
@@ -27,7 +28,7 @@ alter table public.whatsapp_links drop constraint if exists whatsapp_links_chann
 alter table public.whatsapp_links add constraint whatsapp_links_channel_identity check (
   (channel = 'telegram' and wa_phone is null and (wa_user_id is null or wa_user_id ~ '^telegram:[1-9][0-9]*$'))
   or (channel = 'whatsapp' and (wa_user_id is null or (wa_user_id !~ '^telegram:' and wa_user_id !~ '^web:')))
-  or (channel = 'web' and wa_phone is null and wa_user_id = 'web:' || user_id::text)
+  or (channel = 'web' and wa_phone is null and wa_user_id is not null and wa_user_id = 'web:' || user_id::text)
 );
 
 comment on column public.whatsapp_links.channel is

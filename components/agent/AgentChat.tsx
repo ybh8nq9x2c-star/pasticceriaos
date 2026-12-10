@@ -1,0 +1,349 @@
+'use client';
+
+// =============================================================================
+// <AgentChat> — la conversazione con l'agente dentro il sito (modules/whatsapp/web.ts).
+//
+// Stesso agente di Telegram: testo libero, domande di chiarimento, pulsanti di scelta, conferma e annullamento,
+// foto, PDF e vocali. Il pannello non decide nulla: manda testo, tocchi e file al server e mostra la
+// conversazione che il server ha salvato. Per questo sopravvive a chiusura, ricaricamento e rete persa:
+//   • un messaggio arrivato al server è nella conversazione, anche se la risposta si è persa;
+//   • un messaggio NON arrivato resta qui con «Riprova» (stessa chiave: un ritentativo non lo duplica) e nel
+//     dispositivo, così un ricaricamento non lo cancella;
+//   • mentre il server legge un file il pannello rilegge la conversazione ogni pochi secondi.
+// Si carica solo quando il pannello si apre (import dinamico da <AgentEntry>): nulla in Oggi finché non serve.
+// =============================================================================
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { FileText, Mic, Paperclip, SendHorizontal, Square } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { openAgentThreadAction, sendAgentMessageAction, uploadAgentMediaAction } from '@/modules/whatsapp/web-actions';
+import type { WebAgentContext, WebMessage, WebResult, WebThread } from '@/modules/whatsapp/web-types';
+
+interface Unsent {
+  clientId: string;
+  kind: 'text' | 'button' | 'file';
+  text: string;
+  buttonId?: string;
+  /** Solo in memoria: un file non sopravvive al ricaricamento, e lo si dice. */
+  file?: File;
+  state: 'sending' | 'error';
+  error?: string;
+}
+
+const OUTBOX_KEY = 'bos-agent-outbox-v1';
+const POLL_MS = 2500;
+const POLL_MAX = 80;
+const ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf,audio/ogg,.ogg,.oga,.opus';
+const OGG_OPUS = 'audio/ogg;codecs=opus';
+
+const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '00000000-0000-4000-8000-000000000000'.replace(/0/gu, () => Math.floor(Math.random() * 16).toString(16)));
+
+function loadOutbox(): Unsent[] {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(OUTBOX_KEY) ?? '[]') as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw.flatMap((r): Unsent[] => {
+      const item = r as Partial<Unsent>;
+      return typeof item.clientId === 'string' && typeof item.text === 'string' && item.kind === 'text'
+        ? [{ clientId: item.clientId, kind: 'text', text: item.text, state: 'error', error: 'Non inviato' }] : [];
+    });
+  } catch { return []; }
+}
+function saveOutbox(items: Unsent[]) {
+  try {
+    window.localStorage.setItem(OUTBOX_KEY, JSON.stringify(items.filter((i) => i.kind === 'text').map((i) => ({ clientId: i.clientId, kind: i.kind, text: i.text }))));
+  } catch { /* spazio pieno o navigazione privata: resta in memoria */ }
+}
+
+/** `*grassetto*`, `_nota_` e indirizzi, come li scrive il motore per la chat. Nessun HTML dal server. */
+function Rich({ text }: { text: string }) {
+  const parts = text.split(/(\*[^*\n]+\*|_[^_\n]+_|https?:\/\/[^\s)]+)/gu);
+  return (
+    <>
+      {parts.map((part, i) => {
+        if (/^\*[^*\n]+\*$/u.test(part)) return <strong key={i}>{part.slice(1, -1)}</strong>;
+        if (/^_[^_\n]+_$/u.test(part)) return <em key={i} className="text-ink-muted not-italic">{part.slice(1, -1)}</em>;
+        if (/^https?:\/\//u.test(part)) {
+          let href = part;
+          let internal = false;
+          try {
+            const url = new URL(part);
+            if (url.origin === window.location.origin) { href = `${url.pathname}${url.search}${url.hash}`; internal = true; }
+          } catch { /* resta com'è */ }
+          return internal
+            ? <Link key={i} href={href} className="font-semibold text-primary link break-all">Apri nel sito</Link>
+            : <a key={i} href={href} target="_blank" rel="noreferrer" className="font-semibold text-primary link break-all">{part}</a>;
+        }
+        return <span key={i}>{part}</span>;
+      })}
+    </>
+  );
+}
+
+function Bubble({ message, onTap, busy }: { message: WebMessage; onTap: (id: string, title: string) => void; busy: boolean }) {
+  const mine = message.from === 'me';
+  const lines = message.body.split('\n');
+  return (
+    <li className={cn('flex', mine ? 'justify-end' : 'justify-start')} data-testid={mine ? 'agent-msg-me' : 'agent-msg-agent'} data-state={message.state ?? 'done'}>
+      <div className={cn('max-w-[88%] rounded-xl px-3 py-2 text-sm', mine ? 'bg-primary text-primary-fg' : 'border border-border bg-bg text-ink',
+        message.state === 'failed' && 'border-danger', message.state === 'pending' && 'text-ink-muted')}>
+        {message.attachment && (
+          <p className="flex items-center gap-1.5 font-semibold" data-testid="agent-attachment">
+            <FileText size={14} aria-hidden="true" /> <span className="break-all">{message.attachment}</span>
+          </p>
+        )}
+        {message.body && lines.map((l, i) => (
+          <p key={i} className={cn('break-words tabular-nums', l === '' && 'h-2')}><Rich text={l} /></p>
+        ))}
+        {message.buttons && message.buttons.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {message.buttons.map((b, i) => (
+              <button key={b.id} type="button" disabled={busy} onClick={() => onTap(b.id, b.title)} data-testid="agent-button"
+                className={cn('inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-semibold disabled:opacity-60',
+                  i === 0 ? 'bg-primary text-primary-fg hover:bg-primary-hover' : 'border border-border text-primary hover:bg-surface-offset')}>
+                {b.title}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
+
+export function AgentChat({ context, shortcuts = [], autoFocus = false, placeholder = 'Scrivi all\'agente…' }: {
+  /** Contesto della pagina (oggi solo «Domani»): il server lo verifica a ogni invio. */
+  context?: WebAgentContext | null;
+  /** Scorciatoie: frasi pronte che partono come un messaggio scritto. Il campo libero resta sempre. */
+  shortcuts?: { label: string; say: string }[];
+  autoFocus?: boolean;
+  /** Esempio di richiesta nel campo vuoto. */
+  placeholder?: string;
+}) {
+  const [thread, setThread] = useState<WebThread | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [outbox, setOutbox] = useState<Unsent[]>([]);
+  const [draft, setDraft] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+  const [day, setDay] = useState(context?.day ?? null);
+  const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [canRecord, setCanRecord] = useState(false);
+  const [polls, setPolls] = useState(0);
+  const endRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const recorder = useRef<MediaRecorder | null>(null);
+  const alive = useRef(true);
+
+  const ctx = useMemo<WebAgentContext | null>(() => (context && day ? { page: context.page, day } : null), [context, day]);
+
+  const apply = useCallback((result: WebResult): boolean => {
+    if (!alive.current) return false;
+    if (result.ok) { setThread(result.thread); setLoadError(null); return true; }
+    if (result.reason === 'day_changed') { setDay(result.day); setNotice(result.message); return false; }
+    return false;
+  }, []);
+
+  const reload = useCallback(async () => {
+    try {
+      const result = await openAgentThreadAction();
+      if (!apply(result) && !result.ok && result.reason === 'error') setLoadError(result.message);
+    } catch {
+      if (alive.current) setLoadError('Connessione assente: la conversazione è salvata, riprova tra poco.');
+    }
+  }, [apply]);
+
+  useEffect(() => {
+    alive.current = true;
+    setOutbox(loadOutbox());
+    setCanRecord(typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(OGG_OPUS) && Boolean(navigator.mediaDevices?.getUserMedia));
+    void reload();
+    return () => { alive.current = false; recorder.current?.stop(); };
+  }, [reload]);
+
+  useEffect(() => { if (autoFocus) inputRef.current?.focus(); }, [autoFocus]);
+
+  // Mentre il server legge un file (o riprende un messaggio rimasto a metà) si rilegge la conversazione.
+  useEffect(() => {
+    if (!thread?.pending || polls >= POLL_MAX) return;
+    const t = window.setTimeout(() => { setPolls((n) => n + 1); void reload(); }, POLL_MS);
+    return () => window.clearTimeout(t);
+  }, [thread, polls, reload]);
+
+  // Un invio già arrivato al server (la sua chiave è nella conversazione) non resta fra i «non inviati».
+  const arrived = useMemo(() => new Set((thread?.messages ?? []).flatMap((m) => (m.clientId ? [m.clientId] : []))), [thread]);
+  const waiting = useMemo(() => outbox.filter((i) => !arrived.has(i.clientId)), [outbox, arrived]);
+  useEffect(() => { saveOutbox(waiting); }, [waiting]);
+
+  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [thread?.messages.length, waiting.length]);
+
+  const deliver = useCallback(async (item: Unsent) => {
+    setBusy(true);
+    setNotice(null);
+    setOutbox((all) => [...all.filter((i) => i.clientId !== item.clientId), { ...item, state: 'sending', error: undefined }]);
+    const fail = (error: string) => setOutbox((all) => all.map((i) => (i.clientId === item.clientId ? { ...i, state: 'error', error } : i)));
+    try {
+      let result: WebResult;
+      if (item.kind === 'file' && item.file) {
+        const form = new FormData();
+        form.set('file', item.file);
+        form.set('clientId', item.clientId);
+        if (item.text) form.set('caption', item.text);
+        if (ctx) form.set('context', JSON.stringify(ctx));
+        result = await uploadAgentMediaAction(form);
+      } else if (item.kind === 'button' && item.buttonId) {
+        result = await sendAgentMessageAction({ kind: 'button', clientId: item.clientId, buttonId: item.buttonId, context: ctx });
+      } else {
+        result = await sendAgentMessageAction({ kind: 'text', clientId: item.clientId, text: item.text, context: ctx });
+      }
+      if (!alive.current) return;
+      if (result.ok) {
+        setPolls(0);
+        setThread(result.thread);
+        setOutbox((all) => all.filter((i) => i.clientId !== item.clientId));
+      } else if (result.reason === 'day_changed') {
+        // Nulla è stato letto: il testo torna nel campo, con il giorno aggiornato in vista.
+        setDay(result.day);
+        setNotice(result.message);
+        setOutbox((all) => all.filter((i) => i.clientId !== item.clientId));
+        if (item.kind === 'text') setDraft(item.text);
+      } else {
+        fail(result.message);
+      }
+    } catch {
+      if (alive.current) fail('Non inviato: controlla la connessione e riprova.');
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }, [ctx]);
+
+  const sendText = (text: string) => {
+    const body = text.trim();
+    if (!body || busy) return;
+    setDraft('');
+    void deliver({ clientId: newId(), kind: 'text', text: body, state: 'sending' });
+  };
+  const tap = (buttonId: string, title: string) => {
+    if (busy) return;
+    void deliver({ clientId: newId(), kind: 'button', text: title, buttonId, state: 'sending' });
+  };
+  const sendFile = (file: File) => {
+    const caption = draft.trim();
+    setDraft('');
+    void deliver({ clientId: newId(), kind: 'file', text: caption, file, state: 'sending' });
+  };
+
+  const toggleRecording = async () => {
+    if (recording) { recorder.current?.stop(); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream, { mimeType: OGG_OPUS });
+      const chunks: BlobPart[] = [];
+      rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        setRecording(false);
+        recorder.current = null;
+        if (alive.current && chunks.length > 0) sendFile(new File(chunks, 'vocale.ogg', { type: 'audio/ogg' }));
+      };
+      recorder.current = rec;
+      rec.start();
+      setRecording(true);
+    } catch {
+      setNotice('Non riesco a usare il microfono: controlla il permesso del browser, oppure scrivi il messaggio.');
+    }
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="agent-chat">
+      {shortcuts.length > 0 && (
+        <ul className="flex flex-wrap gap-2" aria-label="Domande suggerite">
+          {shortcuts.map((s) => (
+            <li key={s.label}>
+              <button type="button" disabled={busy} onClick={() => sendText(s.say)} data-testid="agent-shortcut"
+                className="inline-flex min-h-[44px] items-center rounded-lg border border-border px-3 text-left text-sm font-semibold text-primary hover:bg-surface-offset disabled:opacity-60">
+                {s.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="min-h-[8rem] flex-1 overflow-y-auto" data-testid="agent-thread">
+        {thread === null && !loadError && <p className="text-sm text-ink-muted">Apro la conversazione…</p>}
+        {loadError && (
+          <p className="text-sm font-semibold text-danger" role="alert">
+            {loadError}{' '}
+            <button type="button" onClick={() => void reload()} className="font-semibold text-primary link">Riprova</button>
+          </p>
+        )}
+        {thread && thread.messages.length === 0 && waiting.length === 0 && (
+          <p className="text-sm text-ink-muted" data-testid="agent-empty">
+            Scrivi cosa ti serve, come faresti in chat: una domanda, un&apos;operazione, oppure allega la foto di un documento. Le modifiche partono solo dopo la tua conferma.
+          </p>
+        )}
+        <ol role="log" aria-live="polite" aria-label="Conversazione con l'agente" className="flex flex-col gap-2">
+          {thread?.messages.map((m) => <Bubble key={m.key} message={m} onTap={tap} busy={busy} />)}
+          {waiting.map((item) => (
+            <li key={item.clientId} className="flex justify-end" data-testid="agent-msg-unsent" data-state={item.state}>
+              <div className={cn('max-w-[88%] rounded-xl px-3 py-2 text-sm', item.state === 'error' ? 'border border-danger bg-bg text-ink' : 'bg-primary/70 text-primary-fg')}>
+                {item.kind === 'file' && <p className="flex items-center gap-1.5 font-semibold"><FileText size={14} aria-hidden="true" /> <span className="break-all">{item.file?.name ?? 'File'}</span></p>}
+                {item.text && <p className="break-words">{item.text}</p>}
+                {item.state === 'sending' ? <p className="text-xs opacity-80">Invio…</p> : (
+                  <p className="mt-1 flex flex-wrap items-center gap-x-3 text-xs">
+                    <span className="font-semibold text-danger">{item.error ?? 'Non inviato'}</span>
+                    {(item.kind !== 'file' || item.file) && (
+                      <button type="button" disabled={busy} onClick={() => void deliver(item)} data-testid="agent-retry" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Riprova</button>
+                    )}
+                    <button type="button" onClick={() => setOutbox((all) => all.filter((i) => i.clientId !== item.clientId))} className="inline-flex min-h-[44px] items-center font-semibold text-ink-muted link">Scarta</button>
+                  </p>
+                )}
+              </div>
+            </li>
+          ))}
+        </ol>
+        {thread?.pending && polls >= POLL_MAX && (
+          <p className="mt-2 text-sm text-ink-muted">
+            Sta richiedendo più del previsto.{' '}
+            <button type="button" onClick={() => { setPolls(0); void reload(); }} className="font-semibold text-primary link">Ricontrolla</button>
+          </p>
+        )}
+        <div ref={endRef} />
+      </div>
+
+      {notice && <p className="text-sm font-semibold text-warning-strong" role="status" data-testid="agent-notice">{notice}</p>}
+      {thread && thread.elsewhere > 0 && (
+        <p className="text-sm text-ink-muted" data-testid="agent-elsewhere">
+          {thread.elsewhere === 1 ? 'Hai una proposta aperta' : `Hai ${thread.elsewhere} proposte aperte`} in un&apos;altra chat o nell&apos;app:{' '}
+          <Link href="/activity?coda=oggi" className="font-semibold text-primary link">Da confermare</Link>
+        </p>
+      )}
+
+      <form className="flex items-end gap-2 border-t border-divider pt-3" onSubmit={(e) => { e.preventDefault(); sendText(draft); }}>
+        <input ref={fileRef} type="file" accept={ACCEPT} className="sr-only" tabIndex={-1} aria-hidden="true" data-testid="agent-file"
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) sendFile(f); }} />
+        <button type="button" onClick={() => fileRef.current?.click()} disabled={busy} aria-label="Allega una foto, un PDF o un vocale" data-testid="agent-attach"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-border text-primary hover:bg-surface-offset disabled:opacity-60">
+          <Paperclip size={18} aria-hidden="true" />
+        </button>
+        {canRecord && (
+          <button type="button" onClick={() => void toggleRecording()} disabled={busy && !recording} aria-pressed={recording} aria-label={recording ? 'Ferma e invia il vocale' : 'Registra un vocale'} data-testid="agent-record"
+            className={cn('inline-flex size-11 shrink-0 items-center justify-center rounded-lg border hover:bg-surface-offset disabled:opacity-60', recording ? 'border-danger text-danger' : 'border-border text-primary')}>
+            {recording ? <Square size={18} aria-hidden="true" /> : <Mic size={18} aria-hidden="true" />}
+          </button>
+        )}
+        <label htmlFor="agent-input" className="sr-only">Messaggio per l&apos;agente</label>
+        <textarea id="agent-input" ref={inputRef} value={draft} onChange={(e) => setDraft(e.target.value)} rows={1} maxLength={2000} data-testid="agent-input"
+          placeholder={placeholder} enterKeyHint="send"
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendText(draft); } }}
+          className="max-h-32 min-h-[44px] min-w-0 flex-1 resize-none rounded-xl border border-border bg-bg px-3 py-2.5 text-base" />
+        <button type="submit" disabled={busy || draft.trim() === ''} aria-label="Invia" data-testid="agent-send"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-fg hover:bg-primary-hover disabled:opacity-60">
+          <SendHorizontal size={18} aria-hidden="true" />
+        </button>
+      </form>
+    </div>
+  );
+}

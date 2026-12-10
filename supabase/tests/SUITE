@@ -48,3 +48,4 @@ archive_stale_draft_receipts.test.sql
 reporting_overview.test.sql
 app_drafts_without_link.test.sql
 oven_schedule.test.sql
+web_agent_channel.test.sql
