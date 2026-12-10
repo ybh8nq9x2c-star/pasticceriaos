@@ -106,7 +106,7 @@ describe('ritiri consegnati: che cosa dicono i totali, senza un legame vendita�
     expect(b).toMatchObject({ onHand: 20, reserved: 6, free: 14, deliveredToday: 6, pickupSalesToday: 0, deliveredUnsold: 6 });
     expect(b.doubt).toEqual({ free: 8, missing: 0, shortSlots: [] });
     expect(freeLabel(b)).toBe('da 8 a 14');
-    expect(uncertaintyNotes(b)).toEqual(['Liberi incerti: oggi risultano consegnati 6 pz e vendite dei ritiri per 0 pz. Se i pezzi consegnati sono usciti dal banco, i liberi sono 8. Registra la vendita del ritiro o conta i pezzi.']);
+    expect(uncertaintyNotes(b)).toEqual(['Liberi incerti: oggi risultano consegnati 6 pz e vendite che possono essere dei ritiri per 0 pz. Se i pezzi consegnati sono usciti dal banco senza una vendita, i liberi sono 8. Se la vendita del ritiro non è stata registrata, registrala.']);
   });
 
   it('caso inverso, consegnato CON la sua vendita: il saldo è già sceso (14), i 6 pezzi non si tolgono una seconda volta', () => {
@@ -143,6 +143,14 @@ describe('ritiri consegnati: che cosa dicono i totali, senza un legame vendita�
     expect(uncertaintyNotes(b)[0]).toContain('i liberi sono 0 e ai ritiri mancano 4 pz per il ritiro delle 09:00, Sig. Verdi');
   });
 
+  it('LIMITE: dopo una conta che rettifica il saldo (14) il dubbio resta, perché i totali non cambiano: chiede una conferma in più', () => {
+    const b = one(DELIVERED_AND_OPEN, stock(14, 0)).products[0];
+    expect(freeLabel(b)).toBe('da 2 a 8');
+    // La frase non promette che la conta tolga l'incertezza, e non fa registrare due volte la vendita.
+    expect(uncertaintyNotes(b)[0]).toContain('Se la vendita del ritiro non è stata registrata, registrala.');
+    expect(uncertaintyNotes(b)[0]).not.toContain('conta');
+  });
+
   it('vendite rapide non lette: nessuna vendita vale per i ritiri, il dubbio c\'è', () => {
     expect(one(DELIVERED_AND_OPEN, stock(14, 6, null)).products[0]).toMatchObject({ pickupSalesToday: 0, deliveredUnsold: 6, doubt: { free: 2 } });
   });
@@ -155,9 +163,9 @@ describe('ritiri consegnati: che cosa dicono i totali, senza un legame vendita�
     expect(nine.lines[0]).toMatchObject({ free: 14, sureFree: 8, over: 1, overByRegister: 0, uncertain: true, missingAfter: 1 });
     expect(saleWarning(nine)).toEqual({
       title: 'Non è certo che questi pezzi siano liberi',
-      lines: ['Brioche: non è certo che 9 pz siano liberi. Secondo il registro: a banco 20 · per i ritiri 6 · liberi 14. Ma oggi risultano consegnati 6 pz e vendite dei ritiri per 0 pz: se i pezzi consegnati sono usciti dal banco, i liberi sono 8, e vendendo 9 pz ai ritiri mancherà 1 pz per il ritiro delle 09:00, Sig. Verdi.'],
+      lines: ['Brioche: non è certo che 9 pz siano liberi. Secondo il registro: a banco 20 · per i ritiri 6 · liberi 14. Ma oggi risultano consegnati 6 pz e vendite che possono essere dei ritiri per 0 pz: se i pezzi consegnati sono usciti dal banco senza una vendita, i liberi sono 8, e vendendo 9 pz ai ritiri mancherà 1 pz per il ritiro delle 09:00, Sig. Verdi.'],
     });
-    expect(overrideNote(nine)).toBe('Vendi comunque: Brioche 9 con liberi incerti (a banco 20, per i ritiri 6, consegnati oggi 6, vendite dei ritiri 0, liberi da 8 a 14, mancanti dopo fino a 1).');
+    expect(overrideNote(nine)).toBe('Vendi comunque: Brioche 9 con liberi incerti (a banco 20, per i ritiri 6, consegnati oggi 6, vendite possibili dei ritiri 0, liberi da 8 a 14, mancanti dopo fino a 1).');
   });
 
   it('dopo «Vendi comunque» di 9 pezzi il dubbio NON sparisce: la tessera resta coerente con l\'avviso', () => {

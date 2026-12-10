@@ -94,7 +94,7 @@ export async function recordCounterSaleAction(_prev: CounterSaleState, formData:
     revalidateSales();
     const message = result.replayed
       ? 'Vendita registrata: era già stata registrata, non è stata duplicata.'
-      : `Vendita registrata: banco aggiornato (${result.summary?.movementsCreated ?? 0} movimenti).${result.overridden ? ' Venduta oltre i pezzi liberi: lo dice la nota della vendita.' : ''}`;
+      : `Vendita registrata: banco aggiornato (${result.summary?.movementsCreated ?? 0} movimenti).${result.overridden ? ' Confermata con «Vendi comunque»: la nota della vendita dice che cosa si vedeva.' : ''}`;
     return { status: 'success', message, saleId: result.saleId, replayed: result.replayed };
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };

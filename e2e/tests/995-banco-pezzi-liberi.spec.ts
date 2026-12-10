@@ -171,7 +171,7 @@ test('L1 · telefono: 70 a banco, 72 per i ritiri → zero liberi e 2 mancanti; 
 
   await page.getByRole('button', { name: 'Vendi comunque' }).click();
   await expect(page.getByTestId('quick-sale-outcome')).toContainText('Vendita registrata', { timeout: 45_000 });
-  await expect(page.getByTestId('quick-sale-outcome')).toContainText('oltre i pezzi liberi');
+  await expect(page.getByTestId('quick-sale-outcome')).toContainText('Confermata con «Vendi comunque»');
   expect(banco(R.brioche)).toBe(69);
   expect(moves(R.brioche, 'sale_deduction')).toBe('-1');
   expect(bookings()).toBe(before);
@@ -233,8 +233,8 @@ test('L3 · 20 a banco, 12 prenotate: 8 pezzi passano senza avviso; 9 chiedono c
   await page.context().close();
 });
 
-const UNSOLD_NOTE = 'Liberi incerti: oggi risultano consegnati 6 pz e vendite dei ritiri per 0 pz. Se i pezzi consegnati sono usciti dal banco, i liberi sono 8. Registra la vendita del ritiro o conta i pezzi.';
-const NINE_WARNING = 'Sfoglia L1: non è certo che 9 pz siano liberi. Secondo il registro: a banco 20 · per i ritiri 6 · liberi 14. Ma oggi risultano consegnati 6 pz e vendite dei ritiri per 0 pz: se i pezzi consegnati sono usciti dal banco, i liberi sono 8, e vendendo 9 pz ai ritiri mancherà 1 pz per il ritiro delle 09:00, Sig. Riva (prova).';
+const UNSOLD_NOTE = 'Liberi incerti: oggi risultano consegnati 6 pz e vendite che possono essere dei ritiri per 0 pz. Se i pezzi consegnati sono usciti dal banco senza una vendita, i liberi sono 8. Se la vendita del ritiro non è stata registrata, registrala.';
+const NINE_WARNING = 'Sfoglia L1: non è certo che 9 pz siano liberi. Secondo il registro: a banco 20 · per i ritiri 6 · liberi 14. Ma oggi risultano consegnati 6 pz e vendite che possono essere dei ritiri per 0 pz: se i pezzi consegnati sono usciti dal banco senza una vendita, i liberi sono 8, e vendendo 9 pz ai ritiri mancherà 1 pz per il ritiro delle 09:00, Sig. Riva (prova).';
 
 test('L4 · telefono: 20 a registro, 6 consegnati senza vendita, 6 prenotati → «da 8 a 14, incerto»; 9 pezzi chiedono una scelta; il dubbio non sparisce vendendo', async ({ browser }) => {
   const delivered = book('Sig.ra Conti (prova)', '08:30', R.sfoglia, 6, 'ready');
@@ -290,7 +290,7 @@ test('L4 · telefono: 20 a registro, 6 consegnati senza vendita, 6 prenotati →
   expect(db(`select string_agg(distinct movement_type::text, ',' order by movement_type::text) from public.finished_goods_movements where organization_id = '${orgId}' and recipe_id = '${R.sfoglia}'`)).toBe('production_output,sale_deduction');
   expect(banco(R.sfoglia)).toBe(11);
   expect(bookings()).toBe(before);
-  expect(saleNotes(R.sfoglia)).toBe('rapida: Vendita al banco. Vendi comunque: Sfoglia L1 9 con liberi incerti (a banco 20, per i ritiri 6, consegnati oggi 6, vendite dei ritiri 0, liberi da 8 a 14, mancanti dopo fino a 1).');
+  expect(saleNotes(R.sfoglia)).toBe('rapida: Vendita al banco. Vendi comunque: Sfoglia L1 9 con liberi incerti (a banco 20, per i ritiri 6, consegnati oggi 6, vendite possibili dei ritiri 0, liberi da 8 a 14, mancanti dopo fino a 1).');
 
   // Le vendite rapide sono al passaggio: non «pagano» il ritiro consegnato. La tessera resta coerente con l'avviso.
   await expectFacts(page, '11', '6', 'da 0 a 5', true);

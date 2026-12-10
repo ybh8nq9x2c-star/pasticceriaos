@@ -28,6 +28,12 @@
 //   V ≥ D   i totali tornano: si usano i liberi del registro. Resta NON dimostrabile che le vendite fossero proprio
 //           quelle dei ritiri: una vendita al passaggio fatta dal form manuale o dalla cassa (POS), di pezzi pari
 //           o superiori ai consegnati senza vendita, nasconde il caso. Lo chiude solo un legame vendita–ritiro.
+// Altri due limiti dello stesso tipo, dichiarati: (a) una conta del banco (chiusura, 092) rettifica il saldo ma
+// non i totali di consegnati e vendite, quindi dopo la conta il dubbio resta fino a fine giornata anche se il
+// saldo è ormai giusto (prudente: chiede una conferma in più, non lascia passare); (b) se il ritiro è stato
+// battuto dalla vendita rapida anziché da «Consegnato», quella vendita non vale per il ritiro. Per questo la
+// tessera dice di registrare la vendita del ritiro solo «se non è stata registrata», e non promette che la conta
+// tolga l'incertezza.
 //
 // È diverso da `free` di production/pickup-coverage.ts, che comprende le dosi ancora da sfornare e serve a
 // pianificare. Il raggruppamento dei ritiri (fasce, stati, annullate, voci senza ricetta) è lo stesso.
@@ -276,7 +282,7 @@ export function uncertaintyNotes(p: ProductAvailability): string[] {
     const missing = p.doubt.missing > (p.missing ?? 0)
       ? ` e ai ritiri ${p.doubt.missing === 1 ? 'manca' : 'mancano'} ${pz(p.doubt.missing)}${whereShort(p.doubt.shortSlots)}`
       : '';
-    notes.push(`Liberi incerti: oggi risultano consegnati ${pz(p.deliveredToday)} e vendite dei ritiri per ${pz(p.pickupSalesToday)}. Se i pezzi consegnati sono usciti dal banco, i liberi sono ${fmtPieces(p.doubt.free)}${missing}. Registra la vendita del ritiro o conta i pezzi.`);
+    notes.push(`Liberi incerti: oggi risultano consegnati ${pz(p.deliveredToday)} e vendite che possono essere dei ritiri per ${pz(p.pickupSalesToday)}. Se i pezzi consegnati sono usciti dal banco senza una vendita, i liberi sono ${fmtPieces(p.doubt.free)}${missing}. Se la vendita del ritiro non è stata registrata, registrala.`);
   }
   return notes;
 }
@@ -301,7 +307,7 @@ export function saleWarning(check: CounterSaleCheck): SaleWarning {
     const missing = (n: number) => `ai ritiri ${n === 1 ? 'mancherà' : 'mancheranno'} ${pz(n)}${whereShort(l.shortAfter)}`;
     if (l.uncertain) {
       const consequence = (l.missingAfter ?? 0) > 0 ? `, e vendendo ${pz(l.quantity)} ${missing(l.missingAfter!)}` : '';
-      lines.push(`${l.name}: non è certo che ${pz(l.quantity)} siano liberi. Secondo il registro: a banco ${fmtPieces(l.onHand!)} · per i ritiri ${fmtPieces(l.reserved!)} · liberi ${fmtPieces(l.free!)}. Ma oggi risultano consegnati ${pz(l.deliveredToday)} e vendite dei ritiri per ${pz(l.pickupSalesToday)}: se i pezzi consegnati sono usciti dal banco, i liberi sono ${fmtPieces(l.sureFree!)}${consequence}.`);
+      lines.push(`${l.name}: non è certo che ${pz(l.quantity)} siano liberi. Secondo il registro: a banco ${fmtPieces(l.onHand!)} · per i ritiri ${fmtPieces(l.reserved!)} · liberi ${fmtPieces(l.free!)}. Ma oggi risultano consegnati ${pz(l.deliveredToday)} e vendite che possono essere dei ritiri per ${pz(l.pickupSalesToday)}: se i pezzi consegnati sono usciti dal banco senza una vendita, i liberi sono ${fmtPieces(l.sureFree!)}${consequence}.`);
       continue;
     }
     const facts = `A banco ${fmtPieces(l.onHand!)} · per i ritiri ${fmtPieces(l.reserved!)} · liberi ora ${fmtPieces(l.free!)}.`;
@@ -331,7 +337,7 @@ export function overrideNote(check: CounterSaleCheck): string {
   if (!check.stockKnown) return 'Vendi comunque: registro del banco non letto.';
   if (!check.pickupsKnown) return 'Vendi comunque: ritiri di oggi non letti.';
   const parts = check.lines.filter((l) => (l.over ?? 0) > 0).map((l) => (l.uncertain
-    ? `${l.name} ${fmtPieces(l.quantity)} con liberi incerti (a banco ${fmtPieces(l.onHand!)}, per i ritiri ${fmtPieces(l.reserved!)}, consegnati oggi ${fmtPieces(l.deliveredToday)}, vendite dei ritiri ${fmtPieces(l.pickupSalesToday)}, liberi da ${fmtPieces(l.sureFree!)} a ${fmtPieces(l.free!)}, mancanti dopo fino a ${fmtPieces(l.missingAfter ?? 0)})`
+    ? `${l.name} ${fmtPieces(l.quantity)} con liberi incerti (a banco ${fmtPieces(l.onHand!)}, per i ritiri ${fmtPieces(l.reserved!)}, consegnati oggi ${fmtPieces(l.deliveredToday)}, vendite possibili dei ritiri ${fmtPieces(l.pickupSalesToday)}, liberi da ${fmtPieces(l.sureFree!)} a ${fmtPieces(l.free!)}, mancanti dopo fino a ${fmtPieces(l.missingAfter ?? 0)})`
     : `${l.name} ${fmtPieces(l.over!)} oltre i liberi (a banco ${fmtPieces(l.onHand!)}, per i ritiri ${fmtPieces(l.reserved!)}, mancanti dopo ${fmtPieces(l.missingAfter ?? 0)})`));
   return `Vendi comunque: ${parts.join('; ')}.`;
 }

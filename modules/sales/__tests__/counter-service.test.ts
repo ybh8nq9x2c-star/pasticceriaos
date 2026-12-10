@@ -114,7 +114,7 @@ describe('recordCounterSale', () => {
     if (res.kind !== 'confirm') throw new Error('atteso avviso');
     expect(res.fingerprint).toMatch(/^[0-9a-f]{64}$/);
     await recordCounterSale(sale(9, res.fingerprint));
-    expect(ingestSale.mock.calls[0][1].notes).toBe('Vendita al banco. Vendi comunque: Brioche 9 con liberi incerti (a banco 20, per i ritiri 6, consegnati oggi 6, vendite dei ritiri 0, liberi da 8 a 14, mancanti dopo fino a 1).');
+    expect(ingestSale.mock.calls[0][1].notes).toBe('Vendita al banco. Vendi comunque: Brioche 9 con liberi incerti (a banco 20, per i ritiri 6, consegnati oggi 6, vendite possibili dei ritiri 0, liberi da 8 a 14, mancanti dopo fino a 1).');
   });
 
   it('caso inverso: la vendita del ritiro è registrata (saldo 14, venduti 6): 8 passano senza avviso, 9 avvisano per i ritiri aperti', async () => {
