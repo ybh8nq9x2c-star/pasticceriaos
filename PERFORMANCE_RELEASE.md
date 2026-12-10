@@ -176,7 +176,8 @@ il progetto `audit-mobile` non include questa spec.
   integrazione `PERF_STACK=fluida e2e/perf/run.sh local whatsapp` dà **650 superati su 36 file, 0 falliti**; le
   spec 85/86 sono nella suite completa (17 superati).
 - **H4e** rieseguita da sola (`-g H4e`): superata.
-- **Non eseguita:** la spec 60 su WebKit mobile.
+- **Spec 60 su WebKit mobile** (`audit-mobile`, iPhone 14), sulla build di `9f2bb14` in `fluida`: 8 scenari
+  eseguiti, 0 saltati, 8 superati (46,8 s). Nessun confronto con `c0d7c6b` necessario.
 
 ## Soglie
 
@@ -221,7 +222,7 @@ Non fa parte di questo candidato: la correzione è in `main` da `c1b5823`. Dati 
 8/30 su `nav/rapida`, 17/45 nel primo collaudo. La sessione F0 ha riferito 0/30 con la correzione, su una copia
 dell'app e su uno stack suo (`bakeryos-f0`), non su `bakeryos-nav`: è un dato riferito, non rifatto qui. Qui: le
 due patch sono intatte (`git diff 34e2afe..HEAD -- scripts/patches next.config.mjs` vuoto, `--check` verde nel
-build) e i sette scenari della spec 997 passano nella suite finale. La spec 60 (WebKit mobile) non è stata eseguita.
+build), i sette scenari della spec 997 passano nella suite finale e gli otto della spec 60 passano su WebKit mobile.
 
 ## Da provare su telefono vero
 
