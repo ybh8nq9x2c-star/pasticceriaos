@@ -42,6 +42,8 @@ export const practiceDocumentSchema = z.object({
   amounts: z.object({ goods: money, vat: money, transport: money, other: money, total: money }).strict(),
   supplierRead: z.object({ name: z.string().max(200).nullable(), vat: z.string().max(20).nullable(), email: z.string().max(200).nullable(), phone: z.string().max(50).nullable() }).strict().nullable(),
   coverage: z.enum(['complete', 'partial']),
+  /** L'ordine a cui il DDT risponde (confronto con l'ordine anche dopo, come nella 094). */
+  orderId: z.string().uuid().nullable().optional(),
   lines: z.array(lineSchema).min(1).max(200),
 }).strict();
 export type PracticeDocumentInput = z.infer<typeof practiceDocumentSchema>;
@@ -70,6 +72,7 @@ export async function archivePracticeDocument(raw: unknown, file: File): Promise
       goods_amount: input.amounts.goods, tax_amount: input.amounts.vat, transport_amount: input.amounts.transport,
       other_amount: input.amounts.other, total_amount: input.amounts.total, supplier_read: input.supplierRead,
       uploaded_by_org_id: orgId, storage_path: storagePath, content_sha256: sha, reading_coverage: input.coverage,
+      purchase_order_id: input.orderId ?? null,
       notes: 'Pratica del DDT aperta da una foto in chat.',
     }).select('id').single();
     if (error) {

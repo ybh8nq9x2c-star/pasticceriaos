@@ -104,6 +104,7 @@ async function alreadyReceived(receiptId: string, name: string, how: string): Pr
     kind: 'done',
     message: [
       `${name}${p.supplierName ? ` di ${p.supplierName}` : ''} è già stato ricevuto (${how}): non carico nulla una seconda volta.`,
+      ...p.lines.filter((l) => l.qtyPosted > EPS).slice(0, 15).map((l) => `• ${l.productName ?? l.description}: ${qty(l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0), l.unit)}`),
       'Residuo da ricevere: nessuno.', ...(link ? [link] : []),
     ].join('\n'),
   };
@@ -113,6 +114,7 @@ const docKeyPrefix = (number: string | null, date: string | null) => `${fold(num
 
 interface OpenResolved {
   supplierName: string | null;
+  orderNote?: string | null;
   document: Parameters<typeof archivePracticeDocument>[0];
   command: receiving.DeliveryNoteCommand;
 }
@@ -199,6 +201,16 @@ async function previewOpen(payload: PracticeOpenPayload, ctx: ActionContext): Pr
     });
     order = await receivableOrder(supplier.id, new Set(products.flatMap((p) => (p ? [p.id] : []))));
   }
+  // L'ordine ha già un ricevimento aperto (un altro DDT): un ordine, un ricevimento aperto. Non lo si tocca da qui:
+  // la pratica resta senza ordine e lo dice; la merce arrivata entra per ciò che è, l'attribuzione si fa dall'app.
+  let orderNote: string | null = null;
+  if (order) {
+    const busy = (await receipts.listReceipts({ status: ['draft', 'expected', 'partial'] })).find((r) => r.purchaseOrderId === order!.id);
+    if (busy) {
+      orderNote = `L'ordine del ${dmy(order.orderDate)} ha già un ricevimento aperto${busy.ddtNumber ? ` (DDT ${busy.ddtNumber})` : ''}: non lo tocco da qui. Questa merce entra senza ordine; per attribuirla all'ordine completa quel ricevimento nell'app.`;
+      order = null;
+    }
+  }
   const claimed = new Set<string>();
   const prefix = docKeyPrefix(payload.number, payload.date);
   const keys = documentKeys(payload.lines).map((k) => `${prefix}${k}`.slice(0, 240));
@@ -234,10 +246,10 @@ async function previewOpen(payload: PracticeOpenPayload, ctx: ActionContext): Pr
       'Alla conferma archivio la foto con le righe, i lotti, le scadenze e i prezzi letti, e apro la pratica del ricevimento: la vedi uguale nell\'app. Poi ti chiedo solo ciò che manca. Nessun carico a magazzino finché non tocchi «Registra carico».',
     ],
     resolved: {
-      supplierName: supplier?.name ?? null,
+      supplierName: supplier?.name ?? null, orderNote,
       document: {
         supplierId: supplier?.id ?? null, number: payload.number, date: payload.date, deliveryDate: payload.deliveryDate,
-        amounts: payload.amounts, supplierRead: payload.supplierRead, coverage: payload.coverage, lines: documentLines(payload),
+        amounts: payload.amounts, supplierRead: payload.supplierRead, coverage: payload.coverage, orderId: order?.id ?? null, lines: documentLines(payload),
       },
       command: {
         mode: 'receive', supplierId: supplier?.id ?? null, practice: true, number: payload.number, date: payload.date, orderId: order?.id ?? null,
@@ -258,6 +270,7 @@ async function applyOpen(resolved: OpenResolved, ctx: ActionContext) {
       `Pratica aperta: DDT${resolved.command.number ? ` ${resolved.command.number}` : ''} del ${dmy(resolved.command.date)} · ${resolved.command.lines.length} ${resolved.command.lines.length === 1 ? 'riga' : 'righe'}${resolved.supplierName ? ` · ${resolved.supplierName}` : ''}.`,
       archived.fileStored ? 'Foto archiviata con le righe e i prezzi letti (prezzi solo documentali: il catalogo non cambia).' : 'Attenzione: il documento è in archivio ma il file non risulta salvato.',
       `Nessun carico a magazzino per ora. ${link ? `Nell'app: ${link}` : 'Nell\'app la trovi in Magazzino › Ricevimenti.'}`,
+      ...(resolved.orderNote ? [resolved.orderNote] : []),
     ],
     next: outcome.receiptId ? { actionId: PRACTICE, payload: { receiptId: outcome.receiptId } } : undefined,
   };
@@ -629,6 +642,18 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
   const prices: PriceWrite[] = [];
   const priceLines: string[] = [];
   let creating = 0;
+  // Righe già caricate in parte con il resto detto («Sì, 2 kg»): si carica solo la differenza.
+  const rest = p.lines.filter((l) => l.read && !leftOpen(l) && l.qtyPosted > EPS && l.qtyReceived > l.qtyPosted + EPS && l.parts.length === 0);
+  for (const l of rest) {
+    const s = sheetOf(l)!;
+    const docInLine = s.quantity === null ? null : s.unit ? convertQty(s.quantity, s.unit, l.unit) : l.packSize ? round4(s.quantity * l.packSize) : null;
+    const reason = docInLine !== null && l.qtyReceived < docInLine - EPS ? `arrivati ${qty(l.qtyReceived, l.unit)} su ${qty(docInLine, l.unit)} del DDT` : null;
+    lines.push({
+      ...baseLine(l), link: 'existing', productId: l.productId, newName: null, newUnit: null, linkKey: itemKey({ code: l.code, description: l.description }),
+      orderLineId: null, quantity: round4(l.qtyReceived), basis: 'stated', openReason: reason,
+    });
+    ready.push(`• r.${l.position} ${nameOf(l)} · ${qty(round4(l.qtyReceived - l.qtyPosted), l.unit)} · già caricati ${qty(l.qtyPosted, l.unit)}${reason ? ` — ${reason}` : ''}`);
+  }
   for (const l of workable(p)) {
     const s = sheetOf(l)!;
     // Ciò che il DDT riporta, nell'unità di magazzino: convertito, oppure × confezione confermata (1 CFZ = 150 pz).
@@ -699,7 +724,8 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
     const lotsShown = lotsCmd
       ? lotsCmd.map((x) => `${qty(x.quantity, stockUnit)} ${lotText(x.lot, x.expiry, x.lotBasis, x.expiryBasis)}`).join(' + ')
       : lotText(l.lot, l.expiry, l.lotBasis, l.expiryBasis);
-    ready.push(`• r.${l.position} ${target} · ${qty(total, stockUnit)}${extra !== null ? ` (${qty(round4(total - extra), stockUnit)} sull'ordine + ${qty(extra, stockUnit)} fuori ordine)` : ''}${lotsShown ? ` · ${lotsShown}` : ''}${reason ? ` — ${reason}` : ''}`);
+    const ordered = oli ? ` (ordinati ${qty(oli.quantity, oli.unitSnapshot)})` : order ? ' (non nell\'ordine)' : '';
+    ready.push(`• r.${l.position} ${target} · ${qty(total, stockUnit)}${ordered}${extra !== null ? ` (${qty(round4(total - extra), stockUnit)} sull'ordine + ${qty(extra, stockUnit)} fuori ordine)` : ''}${lotsShown ? ` · ${lotsShown}` : ''}${reason ? ` — ${reason}` : ''}`);
     if (l.packSize && s.unitSaid && s.quantity !== null) {
       conversions.push(`• ${nameOf(l)}: Sul DDT: ${formatQty(s.quantity)} ${s.quantity === 1 ? 'confezione' : 'confezioni'} (${s.unitSaid}) · Ricevute: ${formatQty(total)} ${pieces(l, stockUnit)} (1 ${s.unitSaid} = ${formatQty(l.packSize)} ${stockUnit}${l.packBasis === 'remembered' ? ', formato ricordato' : ''})`);
     }
@@ -726,12 +752,15 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
   }
   const withoutPrice = prices.length === 0;
   const partial = p.document?.coverage === 'partial';
+  // Resta aperta se qualcosa non si carica, se la lettura è parziale o se una riga arriva solo in parte.
+  const stays = open.length > 0 || partial || lines.some((x) => x.openReason && (x.quantity ?? 0) > EPS);
   return {
     kind: 'ready',
     title: `Registra carico · DDT${p.number ? ` ${p.number}` : ''} · ${p.supplierName}`,
     confirmLabel: 'Registra carico',
     lines: [
       `DDT${p.number ? ` ${p.number}` : ''} del ${dmy(p.date)}${p.document?.deliveryDate ? ` · consegna ${dmy(p.document.deliveryDate)}` : ''} · ${p.supplierName} · ${order ? `ordine del ${dmy(order.orderDate)}` : 'senza ordine'}`,
+      ...(order ? ['Ordinato, documentato e ricevuto restano sulla stessa riga; ciò che non è nell\'ordine entra come non ordinato.'] : []),
       `Pronte da caricare (${ready.length}):`, ...ready,
       ...(conversions.length > 0 ? ['Conversioni:', ...conversions] : []),
       ...(open.length > 0 ? [`Restano aperte, non le carico (${open.length}):`, ...open] : []),
@@ -741,13 +770,17 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
         : `Prezzi: restano salvati sul DDT${p.number ? ` ${p.number}` : ''} come prezzi solo documentali (il catalogo non cambia: lo aggiorna una fattura verificata).`,
       ...priceLines,
       ...(amountsLine ? [amountsLine] : []),
-      `Alla conferma ${creating > 0 ? `creo ${creating === 1 ? 'un prodotto' : `${creating} prodotti`} (senza prezzo), ` : ''}collego le righe al fornitore e carico a magazzino ${loading.length === 1 ? 'una riga' : `${loading.length} righe`}. ${open.length > 0 || partial ? 'La pratica resta aperta per ciò che manca.' : 'La pratica si chiude.'}`,
+      `Alla conferma ${creating > 0 ? `creo ${creating === 1 ? 'un prodotto' : `${creating} prodotti`} (senza prezzo), ` : ''}collego le righe al fornitore e carico a magazzino ${loading.length === 1 ? 'una riga' : `${loading.length} righe`}. ${stays ? 'La pratica resta aperta per ciò che manca.' : 'La pratica si chiude.'}`,
     ],
     resolved: {
       kind: 'post', receiptId: p.id, supplierName: p.supplierName!, number: p.number, documentId: p.documentId, prices, priceLines, amountsLine,
       command: { mode: 'receive', supplierId: p.supplierId, number: p.number, date: p.date, orderId: p.orderId, receiptId: p.id, incomplete: partial, documentId: p.documentId, lines },
     },
-    state: { lines: p.lines.map((l) => [l.id, l.state]), status: p.status, supplier: p.supplierId, order: order ? order.lineItems.map((li) => [li.id, li.quantityReceived]) : null },
+    // Anche i prodotti scelti: un ingrediente creato intanto dal sito (stesso codice) cambia il riepilogo, non nasce due volte.
+    state: {
+      lines: p.lines.map((l) => [l.id, l.state]), status: p.status, supplier: p.supplierId, order: order ? order.lineItems.map((li) => [li.id, li.quantityReceived]) : null,
+      products: lines.map((x) => [x.key, x.link, x.productId, x.newName]),
+    },
   };
 }
 
