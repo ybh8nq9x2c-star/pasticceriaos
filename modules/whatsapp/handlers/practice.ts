@@ -541,7 +541,12 @@ async function draftLinks(p: PracticeState, choice: 'same' | 'new'): Promise<Pre
   });
   return {
     kind: 'ready', title: `Pratica DDT${p.number ? ` ${p.number}` : ''} · collegamenti`, confirmLabel: 'Salva',
-    lines: [...said, `Salvo i collegamenti per ${p.supplierName}: la prossima volta queste righe non si chiedono. Nessun carico adesso.`],
+    lines: [
+      ...said,
+      // Un prodotto nuovo nasce adesso (senza prezzo e senza scorta): lo si dice prima del tocco.
+      ...((created) => (created.length > 0 ? [`Creo ${created.length === 1 ? 'il prodotto' : `${created.length} prodotti`} ${created.map((x) => `«${x.newName}»`).join(', ')} (fornitore ${p.supplierName}, senza prezzo, scorta 0).`] : []))(lines.filter((x) => x.link === 'new')),
+      `Salvo i collegamenti per ${p.supplierName}: la prossima volta queste righe non si chiedono. Nessun carico adesso.`,
+    ],
     resolved: {
       kind: 'draft', receiptId: p.id, said: `${said.length} ${said.length === 1 ? 'riga collegata' : 'righe collegate'}`,
       command: { mode: 'receive', supplierId: p.supplierId, number: p.number, date: p.date, orderId: p.orderId, receiptId: p.id, incomplete: false, draft: true, documentId: p.documentId, lines },

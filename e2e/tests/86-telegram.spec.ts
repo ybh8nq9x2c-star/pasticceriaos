@@ -410,27 +410,33 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     await expect.poll(() => buttons(sent.slice(from)).length, { timeout: 30_000 }).toBeGreaterThan(0);
     expect(mimo.calls).toBe(readings + 1);
 
-    // Due scelte necessarie, nessuna conferma finché restano: la farina somiglia a «Farina 00»
-    // (non la collego da solo) e la riga in CFZ non ha una quantità che posso caricare.
+    // La foto con «merce arrivata» apre la pratica da sola (nessun carico). Due scelte necessarie, nessun
+    // «Registra carico» finché restano: la farina somiglia a «Farina 00» (non la collego da solo) e la riga in
+    // CFZ non ha una quantità che posso caricare. Ogni risposta si salva nella pratica con «Salva».
     let step = sent.slice(from);
     const chosen: string[] = [];
     const asked: string[] = [];
-    for (let i = 0; i < 3 && !confirmOf(step); i++) {
-      const choice = buttons(step).find((b) => b.text === 'Prodotto nuovo' || b.text === 'Lascia aperta');
+    for (let i = 0; i < 8 && confirmOf(step)?.text !== 'Registra carico'; i++) {
+      const save = buttons(step).find((b) => b.text === 'Salva');
+      const choice = save ?? buttons(step).find((b) => b.text === 'Prodotti nuovi' || b.text === 'Prodotto nuovo' || b.text === 'Lascia aperta');
       expect(choice, textOf(step)).toBeTruthy();
       asked.push(textOf(step));
-      chosen.push(choice!.text);
+      if (!save) chosen.push(choice!.text);
       step = await tap(request, choice!.callback_data);
     }
-    expect([...chosen].sort()).toEqual(['Lascia aperta', 'Prodotto nuovo']);
-    expect(asked.join('\n')).toContain('FARINA PER CROISSANT 10KG [FC10]: somiglia a «Farina 00», ma non è detto che sia lo stesso prodotto.');
-    expect(asked.join('\n')).toContain('sul documento leggo 1 CFZ');
+    expect([...chosen].sort()).toEqual(['Lascia aperta', 'Prodotti nuovi']);
+    // Su uno stack già usato la stessa pratica si riprende, non se ne apre una seconda.
+    expect(asked.join('\n')).toMatch(/Pratica aperta: DDT 7790|Il DDT 7790 di Molino Verdi del 03\/12\/2026 ha già una pratica/);
+    expect(asked.join('\n')).toContain('r.1 Farina per croissant 10kg → «Farina 00» (kg)');
+    expect(asked.join('\n')).toMatch(/sul DDT 1 CFZ/);
+    // Il prodotto nuovo nasce al «Salva» dei collegamenti, e quel passo lo dichiara (scorta 0, nessun carico).
+    expect(asked.join('\n')).toContain('Creo il prodotto «Farina per croissant 10kg» (fornitore Molino Verdi, senza prezzo, scorta 0).');
 
     const summary = textOf(step);
-    expect(summary).toContain('FARINA PER CROISSANT 10KG [FC10] → nuovo prodotto «Farina per croissant 10kg» in kg · 40 kg');
+    expect(summary).toContain('• r.1 Farina per croissant 10kg · 40 kg');
     expect(summary).toContain('Restano aperte, non le carico (1)');
     expect(summary).not.toMatch(/· 4 kg|· 400 kg|· 10 kg/);
-    expect(confirmOf(step)?.text).toBe('Registra arrivo');
+    expect(confirmOf(step)?.text).toBe('Registra carico');
     note(`T9: riepilogo = ${summary.split('\n').slice(0, 6).join(' | ')}`);
 
     // Prima del tap nel sito non c'è nulla: né il prodotto né il carico.
@@ -440,8 +446,8 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     const confirm = confirmOf(step)!.callback_data;
     const done = textOf(await tap(request, confirm));
     expect(done).toContain('Farina per croissant 10kg');
-    expect(done).toContain('Ricevimento: parziale');
     expect(done).toContain('Righe ancora aperte (1)');
+    expect(done).toContain('Pratica aperta per ciò che manca');
 
     // Sul sito: il prodotto nuovo con 40 kg; «Farina 00» non ha ricevuto nulla da questo documento.
     await page.reload();
@@ -468,7 +474,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     await expect(vanilla).toContainText('PASTA VANIGLIA BARATTOLO 250GR');
     await expect(vanilla.getByTestId('receipt-line-document')).not.toContainText('ricevuto');
     await expect(vanilla.getByTestId('receipt-line-open')).toContainText('Da collegare.');
-    await expect(vanilla.getByTestId('receipt-line-open')).toContainText('unità «CFZ» non convertibile');
+    await expect(vanilla.getByTestId('receipt-line-open')).toContainText('Lasciata aperta: confezione da convertire');
     await snap(page, 'T9-ricevimento-documento-e-riga-aperta');
 
     // Secondo tap: la ricevuta di allora, nessun secondo carico né un secondo prodotto.
