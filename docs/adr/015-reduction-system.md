@@ -504,7 +504,7 @@ Due condizioni, verificate dai collaudi:
 | Prezzi del DDT | non salvati sulle righe | salvati sul documento come **solo documentali**; il catalogo lo cambia una fattura verificata |
 | Allegato | fuori dalla transazione, dopo il carico | archiviato all'apertura: la conferma dal sito trova la foto già collegata |
 | Stessa foto rimandata | esito o residuo | riprende la pratica dov'era (zero letture AI); se è chiusa lo dice e non carica |
-| Secondo DDT di un ordine che ha già un ricevimento aperto | entrava nella sessione dell'ordine: «riga 1: 2 kg» sul residuo, l'eccedenza dal sito | entra nella **stessa** sessione dell'ordine (061: una sola), con righe e foto sue: «2 kg sull'ordine + 3 kg fuori ordine», residuo chiuso. La pratica è (ricevimento, documento): le sue righe sono quelle collegate dalle righe del documento (`document_line_items.receipt_line_id`); la pagina del ricevimento mostra ogni DDT con la sua pratica e il suo file |
+| Secondo DDT di un ordine che ha già un ricevimento aperto | entrava nella sessione dell'ordine: «riga 1: 2 kg» sul residuo, l'eccedenza dal sito | entra nella **stessa** sessione dell'ordine (061: una sola), con righe e foto sue: «2 kg sull'ordine + 3 kg fuori ordine», residuo chiuso. La pratica è (ricevimento, documento): le sue righe sono quelle collegate dalle righe del documento (`document_line_items.receipt_line_id`); la pagina del ricevimento mostra ogni DDT con la sua pratica e il suo file. «Registra carico · DDT N» carica **solo** le righe di quel documento (con lotti e parte fuori ordine); le bozze dell'altro DDT restano bozze |
 | Eccedenza sull'ordine | dal sito | «4 kg sull'ordine + 3 kg fuori ordine» (figlia `#fuori-ordine`) |
 | Tocchi su un DDT pulito | 2 | 2 |
 
@@ -513,8 +513,15 @@ Due condizioni, verificate dai collaudi:
 «Registra carico»: una pratica abbandonata lascia prodotti e collegamenti al fornitore, mentre la 094 senza la
 conferma unica non creava nulla. Il guasto di un passo accessorio (prezzo sul documento) non tocca il carico e si
 rifà alla ripresa («Completa prezzi», collaudo 37): il caso dell'allegato fallito non esiste più, perché la foto si
-archivia all'apertura. Nella sessione di un ordine con più DDT «Registra carico» carica tutto ciò che nel ricevimento
-è ricevuto e non caricato, come nella 094: se un altro DDT ha quantità in bozza, il riepilogo le elenca prima del tocco. La promozione dei prezzi DDT → catalogo resta un punto aperto dell'ADR 007 (fattura verificata,
+archivia all'apertura. Nella sessione di un ordine con più DDT «Registra carico · DDT N» carica SOLO le righe di quel
+documento: quelle che le righe del documento archiviato puntano (`document_line_items.receipt_line_id`) con le loro parti
+(lotti, `#fuori-ordine`). Il corpo del carico è uno solo (`post_receipt_lines`, interna): `complete_purchase_receipt`
+lo chiama senza perimetro (il sito che conferma l'intero ricevimento non cambia), `receive_delivery_note` con il
+perimetro del documento; lo stato del ricevimento si calcola sul caricato e resta `partial` finché un altro DDT ha
+quantità in bozza. Sotto lock dell'ordine il database ricontrolla il ricevuto della riga d'ordine visto nel riepilogo
+(`seen_order_received`, P0290 'order'): se un altro DDT ha caricato sulla stessa riga d'ordine serve un riepilogo nuovo;
+una modifica alle righe di un altro DDT (la farina del 5801) non invalida il riepilogo del 5802. La ricevuta elenca
+tutti e soli i movimenti della conferma. Collaudi: integrazione 38, SQL `ddt_two_documents_one_order`, e2e 86 T10. La promozione dei prezzi DDT → catalogo resta un punto aperto dell'ADR 007 (fattura verificata,
 `documents.apply_prices`). La migrazione 100 è solo locale: nessuna prova con Telegram, Meta o MiMo reali.
 
 ## Misura del 90%

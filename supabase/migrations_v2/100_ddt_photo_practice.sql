@@ -21,10 +21,15 @@
 --   4) receive_delivery_note v2 (da 094): pratica anche senza fornitore
 --      (identità = documento archiviato, cioè l'impronta del file), lotti con
 --      somma = ricevuto (P0293), parte fuori ordine, confezione, stato visto
---      per riga (`seen_state`, P0290). Il resto è identico alla 094.
---   5) complete_purchase_receipt v5 (da 074 = 068 + ruolo): l'unica differenza è
---      che una riga `off_order` non si instrada sull'ordine (niente P0046 per la
---      merce in più dichiarata a parte nello stesso ricevimento).
+--      per riga (`seen_state`, P0290), ricevuto della riga d'ordine visto
+--      (`seen_order_received`, P0290 'order', sotto lock dell'ordine). Con un
+--      documento la conferma carica SOLO le righe di quel documento (quelle che le
+--      righe del documento puntano, con lotti e parte fuori ordine): più DDT nella
+--      stessa sessione d'ordine (061) si confermano ciascuno per sé.
+--   5) post_receipt_lines (interna): il corpo di complete_purchase_receipt v4 (068)
+--      con un perimetro di righe facoltativo; una riga `off_order` non si instrada
+--      sull'ordine; lo stato si calcola sul caricato (identico senza perimetro).
+--      complete_purchase_receipt v5 = controllo di ruolo (074) + carico di tutto.
 --   6) set_receipt_supplier: collega la pratica a un fornitore esistente sotto
 --      lock (chi arriva secondo trova il fornitore già collegato: P0290).
 --      add_practice_supplier (SECURITY INVOKER: grant, RLS e trigger P0260 del
@@ -162,7 +167,12 @@ revoke all on function public.receipt_line_states(uuid) from public, anon;
 grant execute on function public.receipt_line_states(uuid) to authenticated;
 
 -- ── 5) complete_purchase_receipt v5 ──────────────────────────────────────────
-create or replace function public.complete_purchase_receipt(p_receipt_id uuid)
+-- Corpo del carico, con un perimetro facoltativo di righe (p_line_ids). NULL = tutto il ricevimento (il
+-- comportamento di sempre, quello di complete_purchase_receipt). Con un perimetro: carica SOLO quelle righe;
+-- le altre (bozze di un altro DDT della stessa sessione d'ordine) restano come sono e il ricevimento non si
+-- chiude finché hanno quantità non caricate. Interna: non è concessa ad `authenticated` (la chiamano
+-- complete_purchase_receipt e receive_delivery_note, che fanno il controllo di ruolo).
+create or replace function public.post_receipt_lines(p_receipt_id uuid, p_line_ids uuid[])
 returns receipt_status
 language plpgsql
 security definer
@@ -196,9 +206,9 @@ declare
   v_targets      int;
   v_single_oli   uuid;
   v_group_open   boolean := false;  -- 068: una riga d'ordine del ricevimento non è completa
+  v_unposted     boolean := false;  -- 100: righe fuori dal perimetro con quantità non caricate
   c_eps constant numeric := 0.0001;
 begin
-  perform public.assert_org_writer('complete_purchase_receipt');  -- 074 (P1): viewer = sola lettura
   if v_user is null then
     raise exception 'complete_purchase_receipt: utente non autenticato' using errcode = 'P0001';
   end if;
@@ -243,6 +253,7 @@ begin
   for v_line in
     select * from purchase_receipt_lines
     where receipt_id = p_receipt_id
+      and (p_line_ids is null or id = any(p_line_ids))
     order by sort_order, created_at
     for update
   loop
@@ -385,7 +396,7 @@ begin
   -- non convertibili resta riga per riga, come le righe senza ordine.
   with grp as (
     select l.order_line_item_id as oli_id,
-           sum(l.qty_received * unit_conversion_factor(l.unit, oli.unit)) as rec,
+           sum(l.qty_posted * unit_conversion_factor(l.unit, oli.unit)) as rec,
            sum(coalesce(l.qty_expected, 0) * unit_conversion_factor(l.unit, oli.unit)) as expected
     from purchase_receipt_lines l
     join order_line_items oli on oli.id = l.order_line_item_id
@@ -401,11 +412,12 @@ begin
     and grp.rec > c_eps
     and grp.rec >= grp.expected - c_eps
     and l.discrepancy_reason is null
+    and l.qty_posted >= l.qty_received - c_eps
     and l.line_status not in ('discrepancy', 'received');
 
   with grp as (
     select l.order_line_item_id as oli_id,
-           sum(l.qty_received * unit_conversion_factor(l.unit, oli.unit)) as rec,
+           sum(l.qty_posted * unit_conversion_factor(l.unit, oli.unit)) as rec,
            sum(coalesce(l.qty_expected, 0) * unit_conversion_factor(l.unit, oli.unit)) as expected
     from purchase_receipt_lines l
     join order_line_items oli on oli.id = l.order_line_item_id
@@ -417,9 +429,10 @@ begin
     bool_or(l.line_status = 'discrepancy' or l.discrepancy_reason is not null),
     bool_or(g.oli_id is null and l.line_status = 'partial'),
     bool_or(g.oli_id is null and l.line_status in ('pending', 'matched')
-            and coalesce(l.qty_expected, 0) > 0 and l.qty_received < l.qty_expected),
-    bool_or(g.oli_id is not null and g.rec < g.expected - c_eps)
-    into v_has_discrepancy, v_has_partial, v_has_pending, v_group_open
+            and coalesce(l.qty_expected, 0) > 0 and l.qty_posted < l.qty_expected),
+    bool_or(g.oli_id is not null and g.rec < g.expected - c_eps),
+    bool_or(l.qty_received > l.qty_posted + c_eps)
+    into v_has_discrepancy, v_has_partial, v_has_pending, v_group_open, v_unposted
   from purchase_receipt_lines l
   left join grp g on g.oli_id = l.order_line_item_id
   where l.receipt_id = p_receipt_id;
@@ -427,7 +440,7 @@ begin
   v_new_status := case
     when coalesce(v_has_discrepancy, false) then 'discrepancy'::receipt_status
     when coalesce(v_has_partial, false) or coalesce(v_has_pending, false)
-         or coalesce(v_group_open, false) then 'partial'::receipt_status
+         or coalesce(v_group_open, false) or coalesce(v_unposted, false) then 'partial'::receipt_status
     else 'completed'::receipt_status
   end;
 
@@ -458,7 +471,22 @@ begin
   return v_new_status;
 end;
 $$;
-comment on function public.complete_purchase_receipt(uuid) is 'v5 (100): come la v4 (068) con il controllo di ruolo (074); una riga off_order non si instrada sull''ordine.';
+revoke all on function public.post_receipt_lines(uuid, uuid[]) from public, anon, authenticated;
+comment on function public.post_receipt_lines(uuid, uuid[]) is
+  '100: corpo del carico (068/074 + off_order) con perimetro di righe facoltativo; lo stato si calcola sul caricato. Interna.';
+
+create or replace function public.complete_purchase_receipt(p_receipt_id uuid)
+returns receipt_status
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform public.assert_org_writer('complete_purchase_receipt');  -- 074 (P1): viewer = sola lettura
+  return public.post_receipt_lines(p_receipt_id, null);
+end;
+$$;
+comment on function public.complete_purchase_receipt(uuid) is 'v5 (100): come la v4 (068) con il controllo di ruolo (074); una riga off_order non si instrada sull''ordine. Carica tutto il ricevimento (post_receipt_lines senza perimetro).';
 
 -- ── 4) receive_delivery_note v2 ──────────────────────────────────────────────
 create or replace function public.receive_delivery_note(p_command jsonb, p_request_key uuid default null)
@@ -519,6 +547,9 @@ declare
   v_incomplete boolean := coalesce((p_command->>'incomplete')::boolean, false);
   -- 100: pratica del DDT (anche senza fornitore), lotti, parte fuori ordine, confezione, stato visto per riga.
   v_document uuid := nullif(p_command->>'document_id', '')::uuid;
+  v_scope    uuid[];      -- 100: righe del documento (collegamenti persistenti) che questa conferma carica
+  v_oli_id   uuid;
+  v_oli_rec  numeric;
   v_practice boolean := coalesce((p_command->>'practice')::boolean, false);
   -- 100: `draft` = salva nella pratica ciò che chi opera ha detto (quantità, lotti, confezione) SENZA caricare.
   v_draft    boolean := coalesce((p_command->>'draft')::boolean, false);
@@ -637,6 +668,12 @@ begin
            source_document_id = coalesce(source_document_id, v_document),
            updated_at  = now()
      where id = v_receipt.id;
+    -- 100: lock dell'ordine e delle sue righe PRIMA delle righe del ricevimento (stesso ordine dei lock di
+    -- post_receipt_lines): il residuo confrontato sotto è quello vero fino al carico.
+    if v_receipt.purchase_order_id is not null then
+      perform 1 from purchase_orders where id = v_receipt.purchase_order_id for update;
+      perform 1 from order_line_items where purchase_order_id = v_receipt.purchase_order_id for update;
+    end if;
   end if;
 
   -- ── Righe ──────────────────────────────────────────────────────────────────
@@ -777,6 +814,19 @@ begin
       raise exception 'Per «%» nel frattempo è stata registrata altra merce: rivedi il riepilogo aggiornato.', v_desc
         using errcode = 'P0290', detail = 'posted';
     end if;
+    -- 100: il ricevuto della riga d'ordine visto nel riepilogo (da cui si sono calcolati «sull'ordine» e
+    -- «fuori ordine»). Cambiato nel frattempo (un altro DDT della sessione ha caricato) → riepilogo da rifare.
+    if nullif(v_l->>'seen_order_received', '') is not null and v_receipt.purchase_order_id is not null then
+      v_oli_id := coalesce(nullif(v_l->>'order_line_id', '')::uuid, v_line.order_line_item_id);
+      if v_oli_id is not null then
+        select coalesce(quantity_received, 0) into v_oli_rec from order_line_items
+         where id = v_oli_id and purchase_order_id = v_receipt.purchase_order_id;
+        if v_oli_rec is distinct from (v_l->>'seen_order_received')::numeric then
+          raise exception 'Per «%» nel frattempo sull''ordine è stata ricevuta altra merce: rivedi il riepilogo aggiornato.', v_desc
+            using errcode = 'P0290', detail = 'order';
+        end if;
+      end if;
+    end if;
     if v_line.id is not null and v_line.product_id is not null and v_product is not null
        and v_line.product_id <> v_product and v_line.qty_posted > 0 then
       raise exception 'La riga «%» ha già un carico con un altro prodotto: non cambia collegamento.', v_desc
@@ -898,7 +948,9 @@ begin
       v_kept := '{}';
       for v_i in 1 .. greatest(jsonb_array_length(v_lots) - 1, 0) + case when v_extra is not null then 1 else 0 end loop
         if v_extra is not null then
-          v_lot := jsonb_build_object('quantity', v_extra);
+          -- La parte fuori ordine è la stessa merce: stesso lotto e stessa scadenza della riga (un lotto solo).
+          v_lot := jsonb_strip_nulls(jsonb_build_object('quantity', v_extra, 'lot', v_line.lot_number, 'expiry', v_line.expiry_date,
+                                                        'lot_basis', v_line.lot_basis, 'expiry_basis', v_line.expiry_basis));
           v_child_key := left(v_key, 225) || '#fuori-ordine';
         else
           v_lot := v_lots->v_i;
@@ -959,7 +1011,19 @@ begin
 
   -- ── Carico: l'unico write-path, nella stessa transazione ───────────────────
   if v_mode = 'receive' then
-    select exists (select 1 from purchase_receipt_lines where receipt_id = v_receipt.id and qty_received > qty_posted)
+    -- 100: con un documento la conferma carica SOLO le righe di quel documento: quelle del comando e quelle che le
+    -- righe del documento archiviato puntano (collegamenti persistenti), con le loro parti (lotti, fuori ordine).
+    -- Le bozze di un altro DDT della stessa sessione restano bozze. Senza documento: tutto il ricevimento (094).
+    if v_document is not null then
+      select coalesce(array_agg(l.id), '{}') into v_scope
+        from purchase_receipt_lines l
+       where l.receipt_id = v_receipt.id
+         and (l.id = any(v_touched) or l.part_of = any(v_touched)
+              or l.id in (select d.receipt_line_id from document_line_items d where d.document_id = v_document and d.receipt_line_id is not null)
+              or l.part_of in (select d.receipt_line_id from document_line_items d where d.document_id = v_document and d.receipt_line_id is not null));
+    end if;
+    select exists (select 1 from purchase_receipt_lines where receipt_id = v_receipt.id and qty_received > qty_posted
+                     and (v_scope is null or id = any(v_scope)))
       into v_to_post;
     select coalesce(jsonb_agg(jsonb_build_object(
              'line_id', l.id, 'key', l.document_key, 'product_id', l.product_id, 'name', p.name,
@@ -968,9 +1032,10 @@ begin
       into v_posted
       from purchase_receipt_lines l
       join ingredient_products p on p.id = l.product_id
-     where l.receipt_id = v_receipt.id and l.id = any(v_touched) and l.qty_received > l.qty_posted and not v_draft;
+     where l.receipt_id = v_receipt.id and (v_scope is null or l.id = any(v_scope))
+       and l.qty_received > l.qty_posted and not v_draft;
     if v_to_post and not v_draft then
-      v_status := public.complete_purchase_receipt(v_receipt.id);
+      v_status := public.post_receipt_lines(v_receipt.id, v_scope);
     else
       v_status := v_receipt.status;
     end if;

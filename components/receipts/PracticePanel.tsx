@@ -25,7 +25,7 @@ export async function PracticePanel({ receiptId, documentId, canWrite }: { recei
   return (
     <section id={documentId ? `pratica-${documentId}` : 'pratica'} data-testid="receipt-practice" className="rounded-xl border border-border bg-surface-2 p-4 space-y-3">
       <h2 className="text-base font-semibold text-ink">
-        Pratica del DDT{practice.number ? ` ${practice.number}` : ''} · letta da una foto
+        Pratica del DDT{practice.number ? ` ${practice.number}` : ''}{practice.date ? ` del ${formatDateShort(practice.date)}` : ''} · letta da una foto
         {practice.document.deliveryDate && <span className="font-normal text-ink-muted"> · consegna {formatDateShort(practice.document.deliveryDate)}</span>}
       </h2>
 
@@ -62,6 +62,12 @@ export async function PracticePanel({ receiptId, documentId, canWrite }: { recei
                 {l.packSize && s.unitSaid ? ` · 1 ${s.unitSaid} = ${n(l.packSize)} ${l.unit}${l.packBasis === 'remembered' ? ' (formato ricordato)' : ''}` : ''}
                 {l.qtyPosted > 0 ? ` · caricate ${n(l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0))} ${l.unit}` : ''}
               </p>
+              {/* Bozza salvata (chat o app) e non ancora caricata: la conferma di QUESTO DDT la caricherà. */}
+              {received - (l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0)) > 0.0001 && (
+                <p className="text-warning-strong" data-testid="practice-line-pending">
+                  Da confermare: {n(received - (l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0)))} {l.unit} (salvate, non ancora a magazzino)
+                </p>
+              )}
               {(lots.some((x) => x.lot || x.expiry) || s.expiryUnreadable) && (
                 <p className="text-ink-muted">
                   {lots.filter((x) => x.lot || x.expiry).map((x, i) => (

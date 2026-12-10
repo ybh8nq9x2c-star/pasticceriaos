@@ -17,7 +17,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { SUPPLIER_STATE, TELEGRAM_OWNER } from '../helpers/accounts';
 import { login } from '../helpers/flows';
 import { note, snap } from '../helpers/audit';
-import { freshChatWindow, homeFixturesAvailable, telegramCountFixture } from '../helpers/home-fixtures';
+import { db, freshChatWindow, homeFixturesAvailable, telegramCountFixture } from '../helpers/home-fixtures';
 
 const SECRET = process.env.E2E_TELEGRAM_WEBHOOK_SECRET?.trim() ?? '';
 const TOKEN = process.env.E2E_TELEGRAM_BOT_TOKEN?.trim() ?? '';
@@ -483,5 +483,130 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     await expect(croissant(page)).toHaveCount(1);
     await expect(croissant(page)).toContainText(/40\s*kg/);
     expect(mimo.calls).toBe(readings + 1);
+  });
+
+  test('T10 · due DDT dello stesso ordine: un ricevimento, due pratiche e due foto; ogni «Registra carico» carica solo il suo DDT', async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const TG_ORG = process.env.E2E_TELEGRAM_ORG_ID ?? '';
+    test.skip(!homeFixturesAvailable || !TG_ORG, 'serve il database dello stack locale per l\'ordine di prova');
+    freshChatWindow(TG_ORG);
+    const one = (sql: string) => db(sql).split('\n')[0] ?? '';
+    // Ordine inviato a Molino Verdi: 10 kg di farina e 10 kg di zucchero (fixture, come la spec 97).
+    const supplier = one(`select id from suppliers where organization_id = '${TG_ORG}' and name ilike 'molino verdi%' order by created_at limit 1`);
+    const owner = one(`select user_id from org_members where organization_id = '${TG_ORG}' and role = 'owner' limit 1`);
+    expect(supplier && owner).toBeTruthy();
+    const ingredient = (name: string) => one(`select id from ingredient_products where organization_id = '${TG_ORG}' and lower(name) = lower('${name}') limit 1`)
+      || one(`insert into ingredient_products (organization_id, supplier_id, name, unit) values ('${TG_ORG}', '${supplier}', '${name}', 'kg') returning id`);
+    const flourId = ingredient('Farina 00');
+    const sugarId = ingredient('Zucchero');
+    // Gli ordini aperti di prima per lo stesso fornitore non devono confondere l'abbinamento.
+    db(`update purchase_orders set status = 'cancelled' where organization_id = '${TG_ORG}' and supplier_id = '${supplier}' and status in ('sent', 'confirmed', 'partial')`);
+    const orderId = one(`insert into purchase_orders (organization_id, supplier_id, status, order_date, sent_at, created_by) values ('${TG_ORG}', '${supplier}', 'sent', (now() at time zone 'Europe/Rome')::date, now(), '${owner}') returning id`);
+    db(`insert into order_line_items (purchase_order_id, ingredient_product_id, quantity_ordered, quantity_received, unit) values ('${orderId}', '${flourId}', 10, 0, 'kg'), ('${orderId}', '${sugarId}', 10, 0, 'kg')`);
+    const stock = (id: string) => Number(one(`select coalesce((select current_quantity from inventory_levels where ingredient_product_id = '${id}'), 0)`));
+    const flour0 = stock(flourId);
+    const sugar0 = stock(sugarId);
+
+    const n1 = String(60_000 + (Date.now() % 30_000));
+    const n2 = String(Number(n1) + 1);
+    const ddt = (number: string, rows: string[]) => [
+      'MOLINO VERDI S.R.L.', 'Via dei Mulini 12 - 00000 Città Sintetica (XX)', 'P. IVA 00000000000 - SDI: XXXX0XX', 'Documento di Trasporto',
+      `Codice Cliente: 0000000009999 | Data Documento: 28/11/2026 | Numero Documento: ${number}`, '',
+      'Codice | Descrizione | Colli | U.M. | Quantità | Scadenza', ...rows, '', 'Firma conducente', 'Firma destinatario',
+    ].join('\n');
+    const photos: Record<string, Buffer> = { [n1]: png(0x2a_80_01), [n2]: png(0x55_c0_02) };
+    expect(photos[n1].equals(photos[n2])).toBe(false);
+    const sendPhoto = async (number: string, rows: string[]) => {
+      const fileId = `ddt${number}x${Date.now()}`;
+      files.set(fileId, photos[number]);
+      mimo.next = { text: ddt(number, rows), issues: [], status: 'leggibile' };
+      const from = sent.length;
+      const update = { update_id: ++updateId, message: { message_id: updateId, chat: { id: CHAT, type: 'private' }, caption: 'merce arrivata', photo: [{ file_id: fileId, width: 960, height: 1280, file_size: photos[number].length }] } };
+      expect((await post(request, update)).status()).toBe(200);
+      await expect.poll(() => buttons(sent.slice(from)).length, { timeout: 30_000 }).toBeGreaterThan(0);
+      return sent.slice(from);
+    };
+    /** «Salva» e «Collega» finché arriva «Registra carico»; dove serve sceglie `choose` (es. «Lascia aperta»). */
+    const drive = async (step: Sent[], choose: string[] = []) => {
+      for (let i = 0; i < 10 && confirmOf(step)?.text !== 'Registra carico'; i++) {
+        const b = buttons(step).find((x) => x.text === 'Salva' || x.text === 'Collega') ?? buttons(step).find((x) => choose.includes(x.text));
+        expect(b, textOf(step)).toBeTruthy();
+        step = await tap(request, b!.callback_data);
+      }
+      expect(confirmOf(step)?.text, textOf(step)).toBe('Registra carico');
+      return step;
+    };
+
+    // 1) DDT n1: zucchero 8 su 10 caricato; la farina (4 CFZ) resta aperta.
+    let step = await drive(await sendPhoto(n1, ['FAR1 | FARINA 00 | 4 | CFZ | 4,0 | 31/03/2027', 'ZUC1 | ZUCCHERO | 1 | KG | 8,0 | 30/06/2027']), ['Lascia aperta']);
+    expect(textOf(step)).toMatch(/Pronte da caricare \(1\):\n• r\.2 Zucchero · 8 kg/);
+    const firstDone = textOf(await tap(request, confirmOf(step)!.callback_data));
+    expect(firstDone).toContain('• Zucchero: 8 kg');
+    const receiptId = /\/receipts\/([0-9a-f-]{36})/.exec(firstDone)![1];
+    // 2) Ripresa del n1: la farina arrivata è 4 kg → «Salva» = bozza; NON si conferma.
+    expect(textOf(await say(request, `riprendi DDT ${n1}`))).toMatch(/Farina 00: sul DDT 4 CFZ/);
+    step = await drive(await say(request, '4 kg'));
+    expect(textOf(step)).toMatch(new RegExp(`Registra carico · DDT ${n1}[\\s\\S]*Farina 00[^\\n]*4 kg`));
+    // 3) DDT n2 sulla stessa sessione: solo il suo zucchero, la farina del n1 resta al collega.
+    step = await drive(await sendPhoto(n2, ['ZUC1 | ZUCCHERO | 1 | KG | 5,0 | 30/06/2027']));
+    const preview = textOf(step);
+    expect(preview).toContain('questo DDT entra nella stessa sessione dell\'ordine');
+    expect(preview).toMatch(/2 kg sull'ordine \+ 3 kg fuori ordine/);
+    expect(preview).toContain(`• Farina 00 · 4 kg (DDT ${n1})`);
+    const done = textOf(await tap(request, confirmOf(step)!.callback_data));
+    expect(done).toMatch(/Caricato \(2 righe\):\n• Zucchero: 2 kg[^\n]*\n• Zucchero: 3 kg[^\n]*fuori ordine/);
+    expect(done).not.toContain('Farina');
+    expect(done).toContain(`/receipts/${receiptId}`);
+    expect(stock(sugarId)).toBe(sugar0 + 13);
+    expect(stock(flourId)).toBe(flour0);
+    note(`T10: ricevuta ${n2} = ${done.split('\n').slice(0, 4).join(' | ')}`);
+
+    // 4) Ciò che vede chi lavora: una pagina, due pratiche, due documenti, due foto diverse.
+    await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
+    await page.goto(`/receipts/${receiptId}`);
+    const panels = page.getByTestId('receipt-practice');
+    // Visibili davvero (non il segmento ancora nascosto dietro lo scheletro): è ciò che vede chi lavora.
+    await expect(panels.first()).toBeVisible();
+    await expect(panels).toHaveCount(2);
+    const p1 = panels.filter({ hasText: `Pratica del DDT ${n1} del` });
+    const p2 = panels.filter({ hasText: `Pratica del DDT ${n2} del` });
+    await expect(p1).toHaveCount(1);
+    await expect(p2).toHaveCount(1);
+    await expect(p1.getByTestId('practice-line')).toHaveCount(2);
+    const flourLine = p1.getByTestId('practice-line').filter({ hasText: 'Farina 00' });
+    await expect(flourLine).toContainText('Sul DDT: 4 CFZ');
+    await expect(flourLine.getByTestId('practice-line-pending')).toBeVisible();
+    await expect(flourLine.getByTestId('practice-line-pending')).toContainText('Da confermare: 4 kg');
+    await expect(p1.getByTestId('practice-line').filter({ hasText: 'Zucchero' })).toContainText('caricate 8 kg');
+    await expect(p2.getByTestId('practice-line')).toHaveCount(1);
+    await expect(p2.getByTestId('practice-line')).toContainText('Ricevute: 5 kg');
+    await expect(p2.getByTestId('practice-line')).toContainText('caricate 5 kg');
+    await expect(p2.getByTestId('practice-line-pending')).toHaveCount(0);
+    await expect(page.getByTestId('receipt-document')).toBeVisible();
+    await expect(page.getByTestId('receipt-other-document')).toBeVisible();
+    await p2.scrollIntoViewIfNeeded();
+    await snap(page, 'T10-ricevimento-due-pratiche');
+
+    const openDocument = async (link: ReturnType<Page['getByTestId']>, number: string, rows: string[]) => {
+      await page.goto(`/receipts/${receiptId}`);
+      await expect(link).toBeVisible();
+      await link.getByRole('link', { name: 'Apri documento →' }).click();
+      await page.waitForURL(/\/documents\/[0-9a-f-]{36}/);
+      await expect(page.locator('h1')).toContainText(number);
+      await expect(page.getByText('28 novembre 2026').first()).toBeVisible();
+      for (const r of rows) await expect(page.getByText(r, { exact: false }).first()).toBeVisible();
+      const img = page.getByRole('img', { name: 'Documento allegato' });
+      await expect(img).toBeVisible();
+      const src = await img.getAttribute('src');
+      const file = await request.get(src!);
+      expect(file.ok()).toBe(true);
+      return Buffer.from(await file.body());
+    };
+    const first = await openDocument(page.getByTestId('receipt-document'), n1, ['FARINA 00', 'ZUCCHERO']);
+    await snap(page, 'T10-documento-1');
+    const second = await openDocument(page.getByTestId('receipt-other-document').filter({ hasText: `n. ${n2}` }), n2, ['ZUCCHERO']);
+    await snap(page, 'T10-documento-2');
+    expect(first.equals(photos[n1])).toBe(true);
+    expect(second.equals(photos[n2])).toBe(true);
   });
 });

@@ -2366,6 +2366,9 @@ isOneToOne: false
 "post_production_items":
 { Args: { "p_items": Json,"p_org": string,"p_plan_id": string,"p_user": string }; Returns: Json
                            },
+"post_receipt_lines":
+{ Args: { "p_line_ids": (string)[],"p_receipt_id": string }; Returns: Database["public"]['Enums']["receipt_status"]
+                           },
 "purge_expired_work_drafts":
 { Args: Record<PropertyKey, never>; Returns: number
                            },

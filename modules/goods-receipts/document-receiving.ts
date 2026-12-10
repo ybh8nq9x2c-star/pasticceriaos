@@ -72,6 +72,8 @@ export const deliveryNoteLineSchema = z.object({
   pack: z.object({ size: z.number().positive(), basis: z.enum(['stated', 'remembered']), remember: z.boolean() }).strict().nullable().optional(),
   /** Stato della riga visto nel riepilogo (`receipt_line_states`): cambiato nel frattempo → P0290. */
   seenState: z.string().max(64).nullable().optional(),
+  /** Ricevuto della riga d'ordine visto nel riepilogo (sua unità): cambiato nel frattempo → P0290 'order'. */
+  seenOrderReceived: z.number().min(0).nullable().optional(),
 }).strict().superRefine((line, ctx) => {
   if (line.link === 'existing' && !line.productId) ctx.addIssue({ code: 'custom', message: 'Riga collegata senza ingrediente.' });
   if (line.link === 'new' && (!line.newName || !line.newUnit)) ctx.addIssue({ code: 'custom', message: 'Prodotto nuovo senza nome o unità.' });
@@ -171,6 +173,7 @@ const toRpc = (command: DeliveryNoteCommand): Json => ({
     ...(l.extra ? { extra: l.extra } : {}),
     ...(l.pack ? { pack: { size: l.pack.size, basis: l.pack.basis, remember: l.pack.remember } } : {}),
     ...(l.seenState ? { seen_state: l.seenState } : {}),
+    ...(l.seenOrderReceived !== undefined && l.seenOrderReceived !== null ? { seen_order_received: l.seenOrderReceived } : {}),
   })),
   ...(command.practice ? { practice: true } : {}), ...(command.draft ? { draft: true } : {}),
   ...(command.documentId ? { document_id: command.documentId } : {}),

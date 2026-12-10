@@ -519,7 +519,7 @@ export async function ReceiptDetailView({
       {/* V2 — documento del ricevimento con esito di archiviazione visibile. */}
       <section aria-label="Documento di consegna" className="rounded-lg border border-border bg-surface-2 px-4 py-3 shadow-sm space-y-2">
         {doc && archived ? (
-          <p className="flex flex-wrap items-center gap-2 text-sm text-ink">
+          <p data-testid="receipt-document" className="flex flex-wrap items-center gap-2 text-sm text-ink">
             <FileCheck2 size={16} aria-hidden="true" className="text-success-strong" />
             <span className="font-medium">DDT archiviato</span>
             <span className="text-xs text-ink-muted">{savedLabel(doc.createdAt, nowDate)}</span>

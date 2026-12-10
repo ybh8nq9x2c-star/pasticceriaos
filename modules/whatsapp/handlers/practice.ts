@@ -726,6 +726,8 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
       ...baseLine(l), ...product, unit: stockUnit, orderLineId: null, expected: order ? null : docInLine, quantity: total === null ? null : round4(total), basis, openReason: reason,
       ...(lotsCmd ? { lots: lotsCmd.map((x) => ({ ...x, lot: x.lot, expiry: x.expiry })) } : {}),
       ...(extra !== null ? { extra } : {}),
+      // Il residuo da cui vengono «sull'ordine» e «fuori ordine»: il database lo ricontrolla sotto lock.
+      ...(oli ? { seenOrderReceived: oli.quantityReceived } : {}),
       ...(l.packSize ? { pack: { size: l.packSize, basis: l.packBasis ?? 'stated', remember: false } } : {}),
     });
     if (product.link === 'new') creating++;
@@ -780,9 +782,9 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
         : `Prezzi: restano salvati sul DDT${p.number ? ` ${p.number}` : ''} come prezzi solo documentali (il catalogo non cambia: lo aggiorna una fattura verificata).`,
       ...priceLines,
       ...(amountsLine ? [amountsLine] : []),
-      // Sessione di un ordine con più DDT: il carico prende anche le bozze di un altro DDT; lo si dice prima.
+      // Sessione di un ordine con più DDT: la conferma carica solo questo DDT; le bozze degli altri restano loro.
       ...(p.foreignPending.length > 0 ? [
-        `Nella stessa sessione dell'ordine ci sono quantità in bozza di un altro DDT: «Registra carico» carica anche quelle (${p.foreignPending.length}):`,
+        `Nella stessa sessione dell'ordine restano in bozza righe di un altro DDT: non le carico, restano da confermare (${p.foreignPending.length}):`,
         ...p.foreignPending.slice(0, 10).map((x) => `• ${x.description} · ${qty(x.quantity, x.unit)}${x.documentNumber ? ` (DDT ${x.documentNumber})` : ''}`),
       ] : []),
       `Alla conferma ${creating > 0 ? `creo ${creating === 1 ? 'un prodotto' : `${creating} prodotti`} (senza prezzo), ` : ''}collego le righe al fornitore e carico a magazzino ${loading.length === 1 ? 'una riga' : `${loading.length} righe`}. ${stays ? 'La pratica resta aperta per ciò che manca.' : 'La pratica si chiude.'}`,
@@ -793,10 +795,10 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
     },
     // Anche i prodotti scelti: un ingrediente creato intanto dal sito (stesso codice) cambia il riepilogo, non nasce due volte.
     state: {
-      lines: p.lines.map((l) => [l.id, l.state]), status: p.status, supplier: p.supplierId, order: order ? order.lineItems.map((li) => [li.id, li.quantityReceived]) : null,
+      // Solo le righe d'ordine di QUESTO DDT: la farina di un altro DDT della sessione non invalida il riepilogo dello zucchero.
+      lines: p.lines.map((l) => [l.id, l.state]), status: p.status, supplier: p.supplierId,
+      order: order ? order.lineItems.filter((li) => p.lines.some((l) => l.orderLineItemId === li.id)).map((li) => [li.id, li.quantityReceived]) : null,
       products: lines.map((x) => [x.key, x.link, x.productId, x.newName]),
-      // Le bozze di altri DDT della stessa sessione: se cambiano, il riepilogo (che le elenca) non vale più.
-      foreign: p.foreignPending.map((x) => [x.description, x.quantity, x.unit]),
     },
   };
 }

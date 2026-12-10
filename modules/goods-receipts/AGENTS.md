@@ -254,7 +254,13 @@ muove solo da «Conferma e aggiorna magazzino».
   sola), con `receiptId` visto nel riepilogo come nella 094; la riga nuova resta sulla riga d'ordine anche se un'altra
   l'ha già adottata (ADR 006), l'eccedenza va nella figlia `#fuori-ordine`. La pratica è (ricevimento, documento):
   `loadPractice(receiptId, documentId)` legge solo le righe collegate da quel documento (`document_line_items.receipt_line_id`),
-  numero e data sono del documento, `foreignPending` elenca le bozze degli altri DDT (il carico le prende insieme),
-  `practiceClosed` dice se la pratica DI QUEL DDT è finita. `otherReceiptDocuments` alimenta la pagina (un pannello e un
-  «Apri documento» per DDT). Collaudo: 17, «secondo DDT dello stesso ordine (5801 + 5802)».
+  numero e data sono del documento, `foreignPending` elenca le bozze degli altri DDT (restano loro: il carico NON le
+  prende), `practiceClosed` dice se la pratica DI QUEL DDT è finita. `otherReceiptDocuments` alimenta la pagina (un
+  pannello e un «Apri documento» per DDT; «Da confermare» sulle bozze).
+- **Carico per documento**: con `document_id` `receive_delivery_note` carica solo il perimetro del documento
+  (`post_receipt_lines(receipt, line_ids)`, interna, non concessa ad `authenticated`); senza documento e da
+  `complete_purchase_receipt` tutto il ricevimento. Una riga con ordine porta `seenOrderReceived` (ricevuto della riga
+  d'ordine visto, sua unità): diverso sotto lock → P0290 'order'. L'impronta del riepilogo include solo le righe d'ordine
+  di quel DDT. Collaudi: 17 (5801 + 5802), 38 (bozza dell'altro DDT, concorrenza, ripresa), SQL
+  `ddt_two_documents_one_order.test.sql`, e2e 86 T10 (due pannelli, due foto).
 - Punto aperto (ADR 007): la promozione DDT → catalogo resta della fattura verificata (`documents.apply_prices`).
