@@ -92,7 +92,7 @@ function forEvent(event: repo.EventRow, transcript: StoredTranscript): StoredTra
   const own = (event.transcript as { acquired?: repo.Acquisition } | null)?.acquired;
   return own ? { ...rest, acquired: own } : rest;
 }
-interface StoredOption { label: string; value?: string; frame?: Frame; draft?: Draft }
+interface StoredOption { label: string; value?: string; frame?: Frame; draft?: Draft; hints?: string[] }
 interface StoredPending { field: string; frame?: Frame; index?: number; options?: StoredOption[]; draft?: Draft; caption?: string }
 
 /** Esito «non capito» senza una spiegazione già pronta: l'unico che vale come «non era una richiesta». */
@@ -705,6 +705,13 @@ async function onText(turn: Turn, body: string): Promise<void> {
   if (looksLikeRecipe(body) && body.split('\n').length >= 3) { await onRecipes(turn, body, null); return; }
 
   const outcomes = interpret(body, { today: turn.today, catalog: turn.catalog, previous: await previousTopic(turn) });
+  // «Conteggio o arrivo?» aperta e la risposta è solo «sono appena arrivati»: da sola l'interprete la legge come un
+  // arrivo senza prodotto («Quanto è arrivato?»). È la scelta dell'opzione, con il prodotto e la quantità già detti.
+  const bareArrival = outcomes.length === 1 && outcomes[0].type === 'ask' && outcomes[0].pending.frame.kind === 'arrival' && !outcomes[0].pending.frame.ingredientId;
+  if (asked && bareArrival && labels.some((o) => o.hints) && !/\d/u.test(body)) {
+    const index = typedOption(body, labels);
+    if (index >= 0) { await takeChoice(turn, asked, labels[index]); return; }
+  }
   if (waiting && outcomes.every(blank)) {
     turn.out.push(text(`Non ho capito la risposta. ${waiting.summary}`));
     return;
@@ -888,7 +895,7 @@ function typedOption(reply: string, options: readonly StoredOption[]): number {
   const said = words(reply);
   if (said.length === 0 || said.length > 6) return -1;
   const same = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 5 && a.slice(0, 6) === b.slice(0, 6));
-  const hits = options.map((o, i) => (words(o.label).some((w) => said.some((x) => same(w, x))) ? i : -1)).filter((i) => i >= 0);
+  const hits = options.map((o, i) => ([...words(o.label), ...(o.hints ?? []).flatMap(words)].some((w) => said.some((x) => same(w, x))) ? i : -1)).filter((i) => i >= 0);
   return hits.length === 1 ? hits[0] : -1;
 }
 
@@ -970,7 +977,7 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
       }
       return;
     case 'choice': {
-      const options: StoredOption[] = outcome.options.map((o) => ({ label: o.label, frame: o.frame }));
+      const options: StoredOption[] = outcome.options.map((o) => ({ label: o.label, frame: o.frame, ...(o.hints ? { hints: o.hints } : {}) }));
       const proposal = await insertProposal(turn, {
         organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'choice',
         actionId: FRAME_ACTION[outcome.options[0].frame.kind], payload: { draft: null, frame: null, notes: outcome.notes } satisfies StoredPayload,

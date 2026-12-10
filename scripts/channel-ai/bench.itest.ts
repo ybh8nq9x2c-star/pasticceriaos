@@ -29,7 +29,9 @@ import { signature } from '@/modules/whatsapp/__tests__/outcome-signature';
 import { body, createWorld, type World } from '@/modules/whatsapp/__integration__/world';
 import { CORPUS, DDTS, VOICE, type Ddt, type Entity, type Example } from './corpus';
 
-const MODE = process.env.CHANNEL_BENCH_MODE === 'paid' ? 'paid' : 'dry';
+const MODE = process.env.CHANNEL_BENCH_MODE === 'paid' ? 'paid' : process.env.CHANNEL_BENCH_MODE === 'replay' ? 'replay' : 'dry';
+/** Modo «replay»: i risultati a pagamento già salvati, da rieseguire sul codice di adesso senza nessuna chiamata. */
+const REPLAY = process.env.CHANNEL_BENCH_REPLAY ?? path.join(process.cwd(), 'reports/channel-ai/data/risultati-paid.json');
 const MODELS = (process.env.CHANNEL_BENCH_MODELS ?? '').split(',').map((m) => m.trim()).filter(Boolean);
 const ROUNDS = Math.max(1, Number(process.env.CHANNEL_BENCH_ROUNDS ?? 1));
 const CAP = Number(process.env.CHANNEL_BENCH_CAP_USD ?? 0);
@@ -112,6 +114,25 @@ function oracleCreate(calls: ApiCall[]): ClaudeCreate {
   };
 }
 
+/**
+ * Braccio «replay»: al posto del modello risponde ciò che QUEL modello ha già risposto alla stessa frase nello stesso
+ * giro (file dei risultati a pagamento). Serve a ricalcolare gli esiti sul codice di adesso: zero chiamate, zero spesa.
+ * Una frase che allora non era passata dal modello non ha una risposta salvata: l'errore resta visibile nei risultati.
+ */
+function replayCreate(calls: ApiCall[], saved: readonly Pick<TextRow, 'said' | 'round' | 'phrase'>[]): ClaudeCreate {
+  const seen = new Map<string, number>();
+  return async (request) => {
+    const said = (request.messages[0].content as Anthropic.TextBlockParam[]).find((b) => b.type === 'text')?.text ?? '';
+    const round = (seen.get(said) ?? 0) + 1;
+    seen.set(said, round);
+    const row = saved.find((r) => r.said === said && r.round === round);
+    calls.push({ model: request.model, ms: 0, input: 0, output: 0, usd: 0, stop: 'end_turn', error: row?.phrase ? null : 'senza_risposta_salvata' });
+    if (!row?.phrase || row.phrase.outcome === 'errore_tecnico') throw new Error(`replay: nessuna risposta salvata per «${said}» al giro ${round}`);
+    const reply = row.phrase.phrase ? { tipo: row.phrase.kind, frase: row.phrase.phrase } : { tipo: 'non_pertinente', frase: '' };
+    return { id: 'msg_replay', type: 'message', role: 'assistant', model: request.model, stop_reason: 'end_turn', stop_sequence: null, content: [{ type: 'text', text: JSON.stringify(reply), citations: null }], usage: { input_tokens: 0, output_tokens: 0 } } as unknown as Anthropic.Message;
+  };
+}
+
 // ── Misure ───────────────────────────────────────────────────────────────────
 interface Arm { name: string; model: string | null; claude: ClaudeDeps | undefined; calls: ApiCall[] }
 interface TextRow {
@@ -138,7 +159,7 @@ interface RealRow {
 interface VoiceRow { arm: string; transcription: 'mimo' | 'simulata'; heard: string | null; final: string; correct: boolean; entitiesOk: boolean | null; phrase: TextRow['phrase']; apiCalls: number; mimoCalls: number; waitMs: number; reply: string }
 interface Redelivery { arm: string; kind: 'testo' | 'testo in parallelo' | 'foto'; said: string; deliveries: number; apiCalls: number; sameReply: boolean }
 
-const results = { label: LABEL, mode: MODE, startedAt: new Date().toISOString(), rounds: ROUNDS, capUsd: CAP, text: [] as TextRow[], photo: [] as PhotoRow[], voice: [] as VoiceRow[], real: [] as RealRow[], redelivery: [] as Redelivery[], notes: [] as string[], spend: {} as Record<string, { calls: number; usd: number; errors: Record<string, number> }>, capReached: false, ledgerAfter: 0 };
+const results = { label: LABEL, mode: MODE, startedAt: new Date().toISOString(), rounds: ROUNDS, corpus: CORPUS.map((e) => ({ id: e.id, group: e.group, nature: e.nature, accept: e.accept })), capUsd: CAP, text: [] as TextRow[], photo: [] as PhotoRow[], voice: [] as VoiceRow[], real: [] as RealRow[], redelivery: [] as Redelivery[], notes: [] as string[], spend: {} as Record<string, { calls: number; usd: number; errors: Record<string, number> }>, capReached: false, ledgerAfter: 0 };
 function save(): void {
   mkdirSync(OUT, { recursive: true });
   results.capReached = capReached; results.ledgerAfter = ledger.spentUsd;
@@ -413,6 +434,13 @@ describe('banco di misura del canale', () => {
     if (MODE === 'dry') {
       const calls: ApiCall[] = [];
       arms.push({ name: 'oracolo', model: 'oracolo', calls, claude: { ...base, phraseProvider: 'claude', phraseModel: 'oracolo', create: oracleCreate(calls) } });
+    } else if (MODE === 'replay') {
+      const saved = JSON.parse(readFileSync(REPLAY, 'utf8')) as { text: TextRow[] };
+      for (const model of [...new Set(saved.text.map((r) => r.arm))].filter((name) => name !== 'attuale')) {
+        const calls: ApiCall[] = [];
+        arms.push({ name: model, model, calls, claude: { ...base, phraseProvider: 'claude', phraseModel: model, create: replayCreate(calls, saved.text.filter((r) => r.arm === model)) } });
+      }
+      results.notes.push(`Replay di ${path.basename(REPLAY)}: le risposte dei modelli sono quelle salvate, rieseguite sul codice di adesso. Nessuna chiamata, nessuna spesa.`);
     } else {
       for (const model of MODELS) {
         const calls: ApiCall[] = [];
@@ -426,9 +454,9 @@ describe('banco di misura del canale', () => {
       const ctx = { today: romeDay(new Date()), catalog: await world.channel(() => loadCatalog()) };
       if (PARTS.has('testo') && !(MODE === 'paid' && arm.name === 'attuale' && process.env.CHANNEL_BENCH_SKIP_BASELINE === '1')) {
         await runText(arm, world, ctx);
-        if (arm.model) await runRedelivery(arm, world);
+        if (arm.model && MODE !== 'replay') await runRedelivery(arm, world);
       }
-      if (PARTS.has('vocale')) await runVoice(arm, world, ctx, media.voice, realMimo);
+      if (PARTS.has('vocale') && MODE !== 'replay') await runVoice(arm, world, ctx, media.voice, realMimo);
       if (PARTS.has('foto')) {
         if (arm.name === 'attuale') {
           if (realMimo) { world.chat.mimoReal = mimoDepsFromEnv(); await runPhotos(arm, 'mimo', world, ctx.catalog, media.photos, ['a', 'b']); world.chat.mimoReal = undefined; }

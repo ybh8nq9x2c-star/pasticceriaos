@@ -892,6 +892,30 @@ Il banco usa un **secondo stack locale** (`bakeryos-telegram`, porte 55320-55324
 `up` riparte da dati nuovi. La prova a due persone e due pasticcerie è descritta passo per passo in
 [`docs/guide/persone-e-accessi.md`](../../docs/guide/persone-e-accessi.md).
 
+## Domande su qualcosa di già fatto; quantità fra virgole (10 dicembre 2026)
+
+- **Una domanda su qualcosa di GIÀ FATTO non apre mai una proposta, una domanda di completamento o una
+  scelta.** «le 40 brioche di domani le ha messe qualcuno?», «risultano sfornate?», «è stata registrata la
+  consegna di 8 kg di burro?»: le regole di `operate()` guardano prodotto, quantità e verbo e la prendevano
+  per il comando. `asksWhetherDone` (in `interpret()`, accanto a `WHO_DID`) la riconosce DOPO, e
+  `whetherDone` sostituisce la proposta con la consultazione che può rispondere, dal quadro che sarebbe
+  nato: piano → `production.plan_view` del giorno detto; produzione fatta → il piano di oggi; ordine →
+  `orders.status`; conteggio, arrivo, scarto → `inventory.movements` di quell'ingrediente.
+- **Segnali** (testo ripiegato): «qualcuno» con un passato, «risulta/risultano», il passivo «è stato/sono
+  state + participio» valgono sempre; «hai/avete/hanno/abbiamo/è/sono + già|poi|mai + participio» solo con
+  «?». Senza «?» valgono anche «abbiamo poi contato…» e «già + participio + articolo + numero» («sono già
+  arrivati I 30 kg»). **Restano operazioni**: «ho già sfornato 24 brioche», «sono già arrivati 30 kg di
+  farina» (racconti di chi l'ha fatto), «puoi mettere 40 brioche per domani?» (richiesta cortese). Il
+  confine è la tabella di `__tests__/asks-done-interpret.test.ts`: una forma nuova si aggiunge lì prima.
+- **«la farina, 30 kg, è in casa».** Con UN prodotto e UNA quantità in tutta la frase, una virgola fra i due
+  non li separa (`pair`, passo 2b); in un elenco sì. La frase arriva alla scelta «conteggio o arrivo?», che
+  ora chiede «hai contato 30 kg già presenti o sono appena arrivati?». Le opzioni portano `hints`: «già
+  presenti» sceglie il conteggio, «sono appena arrivati» l'arrivo (`typedOption`; per l'arrivo anche quando
+  l'interprete, da sola, la leggerebbe come un arrivo senza prodotto). Nessuna delle due scrive prima del
+  pulsante di conferma.
+- Collaudi: `__tests__/asks-done-interpret.test.ts`, `__integration__/33-domande-su-cio-che-e-fatto.itest.ts`
+  (ingresso Telegram, controlli sul database, zero chiamate a Claude).
+
 ## Frasi libere e foto con Claude (10 dicembre 2026, candidato `feat/canale-claude`)
 
 Spento per default; si accende con le variabili `CHANNEL_*` (`.env.example`). Il percorso diretto non
@@ -913,10 +937,29 @@ cambia: una frase che l'interprete riconosce non fa nessuna chiamata.
   per impronta come con MiMo, e la misura va in `whatsapp_ai_calls` con il modello usato. Le chiamate
   di testo NON sono in `whatsapp_ai_calls` (il vincolo `mode` ammette solo audio e immagine: servirebbe
   una migration); token, tempo e costo stanno sull'evento.
+- **Osservare chiamate e consumi del testo.** Ogni frase passata dal modello lascia su
+  `whatsapp_events.transcript->'rephrase'`: `outcome`, `kind`, `phrase`, `rejected`, `model`, `inputTokens`,
+  `outputTokens`, `latencyMs`, `cost`. Per giorno e modello (sola lettura):
+  ```sql
+  select date_trunc('day', created_at) as giorno, transcript->'rephrase'->>'model' as modello,
+         transcript->'rephrase'->>'outcome' as esito, count(*) as chiamate,
+         sum((transcript->'rephrase'->>'inputTokens')::int) as token_in,
+         sum((transcript->'rephrase'->>'outputTokens')::int) as token_out,
+         round(sum((transcript->'rephrase'->>'cost')::numeric), 4) as costo_usd,
+         percentile_cont(0.5) within group (order by (transcript->'rephrase'->>'latencyMs')::numeric) as ms_mediana
+  from whatsapp_events
+  where transcript ? 'rephrase' and created_at >= now() - interval '7 days'
+  group by 1, 2, 3 order by 1 desc, 4 desc;
+  ```
+  `cost` è calcolato dai token con il listino di `CLAUDE_PRICES`: il dato di fatturazione è l'uso dell'area di
+  lavoro dedicata nella Console Anthropic (la chiave del canale serve solo al canale). Le foto lette da
+  Claude stanno invece in `whatsapp_ai_calls`, con il modello.
 - **Aggiungere una forma.** Una riga in `FORMS` con un `example` che l'interprete riconosce (lo prova
   `__tests__/phrase.test.ts`). Non aggiungere dati dell'organizzazione al prompt.
 - **Misure.** `bash scripts/channel-ai/run.sh dry | paid <modelli> | report` (tetto di spesa obbligatorio,
-  chiave in `.env.channel-ai` ignorato da git); risultati in `reports/channel-ai/`.
+  chiave in `.env.channel-ai` ignorato da git); risultati in `reports/channel-ai/`. `run.sh replay` riesegue
+  sul codice di adesso le risposte dei modelli già salvate (zero chiamate) e `run.sh quality` scrive
+  `QUALITA.md`: risposta utile, chiarimento pertinente, aiuto generico, operazione sbagliata.
 - Collaudi: `__tests__/phrase.test.ts`, `__integration__/32-frasi-libere-claude.itest.ts` (modello finto).
 
 ## Aggiungere un'operazione

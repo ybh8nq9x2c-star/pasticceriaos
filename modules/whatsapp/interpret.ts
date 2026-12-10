@@ -32,7 +32,8 @@ import {
 export type Outcome =
   | { type: 'read'; draft: Draft }
   | Built
-  | { type: 'choice'; question: string; options: { label: string; frame: Frame }[]; notes: string[] }
+  /** `hints`: altre parole con cui la persona può scegliere l'opzione scrivendo («già presenti» ↔ «Contati 30 kg»). */
+  | { type: 'choice'; question: string; options: { label: string; frame: Frame; hints?: string[] }[]; notes: string[] }
   | { type: 'forbidden'; rule: 'suppliers' | 'settings' | RefusalRule; said: string }
   | { type: 'ignored'; reason: 'hypothesis' | 'history' | 'reminder' | 'negated' | 'statement' | 'dependent'; said: string }
   /**
@@ -249,6 +250,16 @@ function pair<T extends Ref>(clause: Clause, mentions: Mention<T>[]): { pairs: P
     if (p.quantity) continue;
     const at = free.findIndex((q) => q.start >= p.mention.end && onlyGlue(clause.tokens, p.mention.end, q.start));
     if (at >= 0) p.quantity = free.splice(at, 1)[0];
+  }
+  // 2b) un inciso: «la farina, 30 kg, è in casa». Vale solo con UN prodotto e UNA quantità in tutta la frase:
+  // in un elenco («la farina, il burro, 30 kg») la virgola non dice a chi va la quantità.
+  if (pairs.length === 1 && !pairs[0].quantity && free.length === 1 && clause.quantities.length === 1 && clause.recipes.length + clause.ingredients.length === 1) {
+    const [q] = free;
+    const between = clause.tokens.slice(pairs[0].mention.end, q.start);
+    const commas = between.filter((t) => t.kind === 'punct' && t.norm === ',').length;
+    if (q.start >= pairs[0].mention.end && commas === 1 && onlyGlue(between.filter((t) => !(t.kind === 'punct' && t.norm === ',')), 0, between.length - 1)) {
+      pairs[0].quantity = free.splice(0, 1)[0];
+    }
   }
   // 3) autocorrezione: «15 crostate, anzi 12» → vale 12, e si ricorda il 15
   const fix = clause.tokens.findIndex((t, i) => t.norm === 'anzi' ||
@@ -1416,11 +1427,11 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     const label = `${formatQty(item.amount!)} ${item.unit ?? ref.unit}`;
     return {
       type: 'choice', notes,
-      question: `${label} di ${ref.name}: è il conteggio di quello che hai adesso, oppure merce arrivata?`,
+      question: `${label} di ${ref.name}: hai contato ${label} già presenti o sono appena arrivati?`,
       options: [
-        { label: `Contati ${label}`.slice(0, 20), frame: { kind: 'count', item } },
+        { label: `Contati ${label}`.slice(0, 20), hints: ['presenti', 'conteggio', 'inventario'], frame: { kind: 'count', item } },
         {
-          label: `Arrivati ${label}`.slice(0, 20),
+          label: `Arrivati ${label}`.slice(0, 20), hints: ['arrivata', 'arrivo', 'consegna', 'consegnati'],
           frame: { kind: 'arrival', ingredientId: ref.id, supplierId: null, orderId: null, received: { amount: item.amount!, unit: item.unit }, expected: null, lotNumber: null, expiryDate: null, restNote: null },
         },
       ],
@@ -1466,6 +1477,47 @@ function merge(outcomes: Outcome[], ctx: InterpretContext): Outcome[] {
 /** «chi ha mandato l'ordine?», «chi ha applicato la settimana tipo?»: una domanda su chi ha fatto qualcosa. */
 const WHO_DID = /^chi (?:\w+ )?(?:ha|hanno|aveva|avevano) (?:gia )?\w+(?:at|ut|it|ert|us|tt|ss|st)[oaie]\b/u;
 
+// ── Domande su qualcosa di GIÀ FATTO ─────────────────────────────────────────
+// «le 40 brioche di domani le ha messe qualcuno?», «risultano sfornate?», «è stata registrata la consegna?»: chi scrive
+// vuole sapere se una cosa è stata fatta, non farla. Le regole di `operate()` guardano prodotto, quantità e verbo e la
+// prendono per il comando: qui, dopo, la proposta diventa la consultazione che può rispondere. Segnali, sul testo ripiegato:
+//   • «qualcuno» soggetto di un passato; «risulta/risultano»; il passivo «è stato/sono state + participio»: sempre;
+//   • «hai/avete/hanno/abbiamo/è/sono + già|poi|mai + participio» e «hai/avete + participio»: solo con «?»
+//     («ho già sfornato 24 brioche» e «sono già arrivati 30 kg di farina» restano racconti di chi l'ha fatto);
+//   • senza «?»: «abbiamo poi contato…», e «già + participio + articolo + numero» («sono già arrivati I 30 kg»: una
+//     quantità nota, non una notizia).
+const DONE = String.raw`\w+(?:at|ut|it|tt|ss|st|ert|ers|es)[oaie]`;
+const SOMEONE_DID = /\bqualcun[oa]\b/u;
+const AUXILIARY = /\b(?:ha|hanno|abbia|abbiano)\b/u;
+const RESULTS = /\brisult(?:a|ano|ava|avano|i|ino)\b/u;
+const PASSIVE_DONE = new RegExp(String.raw`\b(?:e|sono|era|erano|sia|siano) (?:(?:gia|poi|mai|ancora) )?stat[oaie] (?:(?:gia|poi|mai) )?${DONE}\b`, 'u');
+const ASKED_DONE = new RegExp(String.raw`\b(?:hai|ha|abbiamo|avete|hanno|e|sono|siamo) (?:gia|poi|mai) ${DONE}\b|^(?:hai|avete) ${DONE}\b`, 'u');
+const DONE_AFTERWARDS = new RegExp(String.raw`\b(?:abbiamo|avete|hanno|ha|hai) poi ${DONE}\b`, 'u');
+const DONE_KNOWN_QUANTITY = new RegExp(String.raw`\bgia ${DONE} (?:il|lo|la|i|gli|le|l) \d`, 'u');
+
+function asksWhetherDone(clause: Clause): boolean {
+  const t = clause.text;
+  if ((SOMEONE_DID.test(t) && AUXILIARY.test(t)) || RESULTS.test(t) || PASSIVE_DONE.test(t)) return true;
+  return clause.question ? ASKED_DONE.test(t) : DONE_AFTERWARDS.test(t) || DONE_KNOWN_QUANTITY.test(t);
+}
+
+/** La consultazione che risponde a «è già stato fatto?», dal quadro che la proposta avrebbe aperto. */
+function whetherDone(o: Outcome, clause: Clause, ctx: InterpretContext): Outcome {
+  const frame = o.type === 'write' ? o.frame : o.type === 'ask' ? o.pending.frame : o.type === 'choice' ? o.options[0]?.frame : null;
+  const movements = (ingredientId: string, kind: 'all' | 'waste') => read('inventory.movements', { ...movementsPeriod(clause.text, ctx.today), kind, ingredientProductIds: [ingredientId] });
+  switch (frame?.kind) {
+    case 'check': return o;
+    case 'plan': return read('production.plan_view', { date: frame.date });
+    // Ciò che è stato sfornato oggi sta nel piano di oggi, con il suo stato.
+    case 'produced': return read('production.plan_view', { date: ctx.today });
+    case 'order': case 'order_ref': return read('orders.status', { supplierId: frame.supplierId ?? clause.suppliers[0]?.ref.id ?? null });
+    case 'arrival': return frame.ingredientId ? movements(frame.ingredientId, 'all') : read('receipts.query');
+    case 'count': return movements(frame.item.ingredientId, 'all');
+    case 'waste': return movements(frame.item.ingredientId, 'waste');
+    default: return explain('È una domanda su qualcosa di già fatto: da qui non apro nessuna operazione. Posso dirti che cosa risulta registrato: «a che punto sono gli ordini?», «piano di domani», «ultimi movimenti del burro», «prenotazioni di domani».');
+  }
+}
+
 /** Una frase che riprende ciò che la precedente chiedeva («registrala di nuovo», «al suo posto», «poi mandali a…»). */
 const LEANS_BACK = /\b(?:(?:registr|reinserisc|inserisc|sostitu|corregg|riscriv|mand|invi|spedisc|inoltr|caric|segn|scriv|aggiung|rimett|mett|rifa|ricre|cre)(?:a|i|e|al|il|el|l)?(?:l[oaie]|gli|ne|mel[oaie]|cel[oaie]|glie?l[oaie])|di nuovo|da capo|al suo posto|al posto suo|al loro posto|corrett[oaie]|giust[oaie]|poi|quindi|cosi)\b/u;
 
@@ -1506,6 +1558,10 @@ export function interpret(text: string, ctx: InterpretContext): Outcome[] {
     if (/\b(?:ordin|riordin)\w*\b/u.test(clause.text)) return read('orders.status', { supplierId: clause.suppliers[0]?.ref.id ?? null });
     return explain(guideReply('site.who') ?? '');
   });
+  // Lo stesso per chi chiede SE una cosa è già stata fatta: la proposta diventa la consultazione che risponde.
+  outcomes = outcomes.map((o, i) => (
+    (o.type === 'write' || o.type === 'ask' || o.type === 'choice') && asksWhetherDone(byClause[i].clause) ? whetherDone(o, byClause[i].clause, ctx) : o
+  ));
   // Un grazie accanto a una richiesta: si risponde alla richiesta.
   if (outcomes.length > 1) outcomes = outcomes.filter((o) => !(o.type === 'unknown' && o.courtesy));
   return merge(outcomes, ctx);

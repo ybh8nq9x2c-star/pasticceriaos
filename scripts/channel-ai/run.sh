@@ -5,6 +5,8 @@
 #   bash scripts/channel-ai/run.sh dry                 # nessuna chiamata a pagamento
 #   CHANNEL_BENCH_CAP_USD=10 bash scripts/channel-ai/run.sh paid claude-haiku-5-5,claude-sonnet-5-5,claude-opus-5-5
 #   bash scripts/channel-ai/run.sh report              # reports/channel-ai/RISULTATI.md dai dati raccolti
+#   CHANNEL_BENCH_ROUNDS=3 bash scripts/channel-ai/run.sh replay   # risposte salvate dei modelli, sul codice di adesso: zero chiamate
+#   bash scripts/channel-ai/run.sh quality             # reports/channel-ai/QUALITA.md: esiti salvati contro replay
 #
 # Serve lo stack Supabase locale dei collaudi (scripts/e2e/local.sh stack + seed) o uno
 # isolato: valgono le stesse variabili E2E_* di scripts/e2e/local.sh. `.env.local` non viene mai letto.
@@ -25,8 +27,9 @@ die() { printf '✗ %s\n' "$*" >&2; exit 1; }
 secret() { [[ -f "$2" ]] || return 0; sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$2" | tail -1 | sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
 
 MODE="${1:-dry}"
+if [[ "$MODE" == quality ]]; then exec node "$ROOT/scripts/channel-ai/quality.mjs" "${2:-$ROOT/reports/channel-ai}"; fi
 if [[ "$MODE" == report ]]; then exec node "$ROOT/scripts/channel-ai/report.mjs" "${2:-$ROOT/reports/channel-ai}"; fi
-[[ "$MODE" == dry || "$MODE" == paid ]] || die "uso: $0 dry | paid <modelli separati da virgola> | report"
+[[ "$MODE" == dry || "$MODE" == paid || "$MODE" == replay ]] || die "uso: $0 dry | paid <modelli separati da virgola> | replay | report | quality"
 [[ -f "$ENV_FILE" ]] || die "manca $ENV_FILE: avvia lo stack locale (scripts/e2e/local.sh stack && seed)"
 
 vars=(PATH="$PATH" HOME="$HOME" NODE_ENV=test CHANNEL_BENCH_MODE="$MODE")
@@ -36,7 +39,7 @@ while IFS= read -r line; do
   vars+=("${line//\"/}")
 done <"$ENV_FILE"
 printf '%s\n' "${vars[@]}" | grep -q '^NEXT_PUBLIC_SUPABASE_URL=http://\(127\.0\.0\.1\|localhost\)' || die "lo stack in $ENV_FILE non è locale"
-for name in CHANNEL_BENCH_ROUNDS CHANNEL_BENCH_PARTS CHANNEL_BENCH_LABEL CHANNEL_BENCH_HOME CHANNEL_BENCH_OUT CHANNEL_BENCH_SKIP_BASELINE CHANNEL_BENCH_SMOKE CHANNEL_BENCH_REAL_PHOTO; do
+for name in CHANNEL_BENCH_ROUNDS CHANNEL_BENCH_PARTS CHANNEL_BENCH_LABEL CHANNEL_BENCH_HOME CHANNEL_BENCH_OUT CHANNEL_BENCH_SKIP_BASELINE CHANNEL_BENCH_SMOKE CHANNEL_BENCH_REAL_PHOTO CHANNEL_BENCH_REPLAY; do
   [[ -n "${!name:-}" ]] && vars+=("$name=${!name}")
 done
 if [[ "$MODE" == paid ]]; then

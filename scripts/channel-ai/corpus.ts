@@ -72,7 +72,9 @@ export const CORPUS: readonly Example[] = [
 
   // ── Parafrasi che oggi finiscono nell'aiuto generico: operazioni (anteprima da confermare) ──
   op('B22', 'segna che la farina è entrata, 30 kg', ['propose:receipts.record'], 'sono arrivati 30 kg di farina', ['ingrediente:farina'], 30),
-  op('B23', 'la farina, 30 kg, è in casa', ['propose:receipts.record'], 'sono arrivati 30 kg di farina', ['ingrediente:farina'], 30),
+  // Può essere un conteggio fisico o un arrivo: l'attesa è il chiarimento fra i due, non una delle due operazioni
+  // (corretta dopo il primo confronto, dove valeva «arrivo» e premiava il modello che indovinava).
+  { id: 'B23', group: 'parafrasi', said: 'la farina, 30 kg, è in casa', nature: 'operazione', accept: ['choice'], has: ['ingrediente:farina'], amount: 30 },
   op('B24', 'le brioche di stamattina sono 24, già fuori dal forno', ['propose:production.quick_produce'], 'ho sfornato 24 brioche', ['ricetta:brioche'], 24),
   op('B25', 'le mandorle in magazzino sono 8 kg, le ho appena pesate', ['propose:inventory.count'], 'ho contato 8 kg di mandorle', ['ingrediente:mandorle'], 8),
   op('B26', 'porta le mandorle a 8 kg', ['propose:inventory.count'], 'ho contato 8 kg di mandorle', ['ingrediente:mandorle'], 8),
