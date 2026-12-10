@@ -90,6 +90,8 @@ export class Chat {
   mimoCalls = 0;
   /** Claude per il canale (frasi libere, foto): assente = spento, come in produzione senza variabili. */
   claude: ClaudeDeps | undefined = undefined;
+  /** Solo banco di misura (scripts/channel-ai): MiMo vero al posto di quello finto. Mai nei collaudi. */
+  mimoReal: EngineDeps['mimo'] | undefined = undefined;
   /** Se impostata, la lettura finta aspetta questa promessa: serve a provare ciò che arriva MENTRE una foto è in lettura. */
   mimoGate: Promise<void> | null = null;
   mediaDownloads = 0;
@@ -120,7 +122,7 @@ export class Chat {
           return this.media.get(id) ?? null;
         },
       },
-      mimo: {
+      mimo: this.mimoReal ?? {
         baseUrl: 'http://mimo.invalid/v1', apiKey: 'sintetica', timeoutMs: 5_000, audioFormat: 'ogg', sessionId: 'collaudo',
         fetch: (async () => {
           this.mimoCalls++;

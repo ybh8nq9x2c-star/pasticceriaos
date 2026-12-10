@@ -11,7 +11,7 @@ import { body, count, createWorld, stockOf, verbId, type World } from './world';
 
 interface Fake { deps: ClaudeDeps; calls: Anthropic.MessageCreateParamsNonStreaming[]; next: (reply: object | 'timeout') => void }
 
-function fake(model = 'claude-sonnet-5-5', extra: Partial<ClaudeDeps> = {}): Fake {
+function fake(model = 'claude-sonnet-5-5', extra: Partial<ClaudeDeps> = {}, delayMs = 0): Fake {
   const calls: Anthropic.MessageCreateParamsNonStreaming[] = [];
   const queue: (object | 'timeout')[] = [];
   const deps: ClaudeDeps = {
@@ -19,6 +19,7 @@ function fake(model = 'claude-sonnet-5-5', extra: Partial<ClaudeDeps> = {}): Fak
     create: async (request) => {
       calls.push(request);
       const reply = queue.shift();
+      if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
       if (!reply) throw new Error('nessuna risposta preparata');
       if (reply === 'timeout') throw Object.assign(new Error('timeout'), { name: 'TimeoutError' });
       return {
@@ -136,6 +137,28 @@ describe('frasi libere con Claude', () => {
     await w.chat.deliver(message);
     expect(ai.calls).toHaveLength(1);
     expect((await eventOf(w, message.wamid)).transcript?.rephrase).toMatchObject({ outcome: 'riformulata', model: 'claude-sonnet-5-5', inputTokens: 1000, outputTokens: 50 });
+  });
+
+  it('riconsegna MENTRE il modello sta ancora rispondendo: una sola chiamata, una sola risposta', async () => {
+    ai = fake('claude-sonnet-5-5', {}, 600); w.chat.claude = ai.deps;
+    ai.next({ tipo: 'domanda', frase: 'cosa c\'è da decidere?' });
+    ai.next({ tipo: 'domanda', frase: 'cosa c\'è da decidere?' });
+    const message = w.chat.textMessage('c\'è qualcosa che aspetta una mia decisione?');
+    const [one, two] = await Promise.all([w.chat.deliver(message), w.chat.deliver(message)]);
+    expect(ai.calls).toHaveLength(1);
+    expect([body(one), body(two)].filter((reply) => reply.includes('Ho capito:'))).toHaveLength(1);
+  });
+
+  it('consultazione arrivata da una riformulazione: sull\'evento restano il filo e la riformulazione, non il testo scritto', async () => {
+    fresh();
+    ai.next({ tipo: 'domanda', frase: 'cosa è sotto scorta?' });
+    const said = 'fammi il punto sulle scorte';
+    const message = w.chat.textMessage(said);
+    expect(body(await w.chat.deliver(message))).toContain('Ho capito: «cosa è sotto scorta?»');
+    const { transcript } = await eventOf(w, message.wamid);
+    expect(Object.keys(transcript ?? {}).sort()).toEqual(['rephrase', 'topic']);
+    expect(JSON.stringify(transcript)).not.toContain(said);
+    expect((transcript?.rephrase as { of: string }).of).toMatch(/^[0-9a-f]{64}$/u);
   });
 
   it('rielaborazione dopo un\'interruzione (evento fermo da oltre due minuti): la riformulazione salvata si riusa', async () => {

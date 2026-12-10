@@ -47,7 +47,7 @@ import { runAsMember } from './session';
 import { isInterrupted, recoverProposal, refusal, settleProposal, type StoredPayload } from './settle';
 import { isTechnical, logTechnical } from './errors';
 import { isPhraseActive, photoGoesToClaude, transcribePhoto, type ClaudeDeps } from './claude';
-import { MAX_PHRASE_CHARS, rephrase, rereadPhrase, storedPhrase, unrecognised, type PhraseRecord } from './phrase';
+import { MAX_PHRASE_CHARS, phraseKey, rephrase, rereadPhrase, storedPhrase, unrecognised, type PhraseRecord } from './phrase';
 
 export interface EngineDeps {
   transport: Transport;
@@ -504,7 +504,6 @@ async function dispatch(turn: Turn, message: Inbound): Promise<void> {
       const kept = storedPhrase(turn.event.transcript, body);
       const typed = { text: body, issues: [], status: 'leggibile', source: 'typed', ...(kept ? { rephrase: kept } : {}) } satisfies StoredTranscript & { rephrase?: PhraseRecord };
       await repo.patchEvent(turn.event.id, { transcript: typed });
-      turn.event.transcript = typed as unknown as Record<string, unknown>;
       return onText(turn, body);
     }
     case 'audio': {
@@ -747,10 +746,12 @@ async function freePhrase(turn: Turn, body: string): Promise<{ phrase: string; o
   let stored = storedPhrase(turn.event.transcript, body);
   // Un errore tecnico non è una lettura: la rielaborazione può ritentare. Ogni altro esito vale e non si ripaga.
   if (!stored || stored.outcome === 'errore_tecnico') {
-    stored = { ...(await rephrase(body, claude)), of: body };
-    const transcript = { ...(turn.event.transcript ?? {}), rephrase: stored };
-    await repo.patchEvent(turn.event.id, { transcript });
-    turn.event.transcript = transcript;
+    stored = { ...(await rephrase(body, claude)), of: phraseKey(body) };
+    // In memoria resta quello che c'era (la trascrizione di un vocale, o nulla per un testo digitato): se poi la
+    // domanda diventa una consultazione, sull'evento restano il filo e la riformulazione, non il testo scritto.
+    const typed = turn.event.transcript ? {} : { text: body, issues: [], status: 'leggibile', source: 'typed' };
+    await repo.patchEvent(turn.event.id, { transcript: { ...typed, ...(turn.event.transcript ?? {}), rephrase: stored } });
+    turn.event.transcript = { ...(turn.event.transcript ?? {}), rephrase: stored };
   }
   // Riletta dall'interprete; una domanda non diventa un'operazione (`rereadPhrase`).
   const outcomes = rereadPhrase(stored, body, { today: turn.today, catalog: turn.catalog });

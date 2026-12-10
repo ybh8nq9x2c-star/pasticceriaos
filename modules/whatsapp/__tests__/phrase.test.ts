@@ -4,7 +4,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { interpret } from '../interpret';
 import { CLAUDE_PRICES, claudeCost, claudeDepsFromEnv, isPhraseActive, photoGoesToClaude, transcribePhoto, type ClaudeCreate, type ClaudeDeps } from '../claude';
 import { MIMO_PROMPT } from '../mimo';
-import { FORMS, PHRASE_PROMPT, checkPhrase, keepsQuestion, looksLikeQuestion, rephrase, storedPhrase } from '../phrase';
+import { FORMS, PHRASE_PROMPT, checkPhrase, keepsQuestion, looksLikeQuestion, phraseKey, rephrase, storedPhrase } from '../phrase';
 import { isAiImportAvailable } from '@/modules/recipe-import/ai/provider';
 import { signature } from './outcome-signature';
 import { CTX } from './fixtures';
@@ -102,7 +102,7 @@ describe('riformulazione', () => {
   });
 
   it('la riformulazione salvata vale solo per lo stesso testo', () => {
-    const record = { outcome: 'riformulata', kind: 'domanda', phrase: 'quanto farina mi resta?', model: 'claude-sonnet-5-5', inputTokens: 1, outputTokens: 1, latencyMs: 5, cost: 0, of: 'quanta farina c\'è?' };
+    const record = { outcome: 'riformulata', kind: 'domanda', phrase: 'quanto farina mi resta?', model: 'claude-sonnet-5-5', inputTokens: 1, outputTokens: 1, latencyMs: 5, cost: 0, of: phraseKey('quanta farina c\'è?') };
     expect(storedPhrase({ text: 'quanta farina c\'è?', rephrase: record }, 'quanta farina c\'è?')).toMatchObject({ phrase: 'quanto farina mi resta?' });
     expect(storedPhrase({ rephrase: record }, 'un altro testo')).toBeNull();
     expect(storedPhrase({ rephrase: { ...record, outcome: 'inventato' } }, 'quanta farina c\'è?')).toBeNull();

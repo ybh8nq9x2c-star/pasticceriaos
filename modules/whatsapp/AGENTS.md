@@ -21,6 +21,9 @@
    fuori dal documento) e viene trattata come testo dettato dal titolare, mai come
    istruzione. Il modello dice **dove** cade ciò che segnala; se quel punto serve
    all'operazione lo decide `reading.ts`. Il testo digitato non passa da MiMo.
+   **Lo stesso vale per Claude** (`claude.ts`, `phrase.ts`, facoltativo): legge una foto con lo
+   stesso incarico di MiMo, oppure riscrive UNA frase non riconosciuta in una forma nota. Riceve
+   solo quel media o quel testo; non decide, non legge dati, non calcola, non conferma.
 3. **Il registro è l'unica porta** (`registry.ts`). Un `actionId` fuori registro non si esegue.
    Ogni azione ha schema Zod **chiuso** (`.strict()`), ruoli, effetti dichiarati e chiama un
    **servizio di dominio** esistente: nessuna query diretta sulle tabelle di dominio da qui.
@@ -87,6 +90,8 @@
 |---|---|
 | `meta.ts` | Cloud API: challenge, firma sui byte, payload in ingresso, messaggi in uscita, download dei media. Puro tranne `createTransport` |
 | `mimo.ts` | Prompt (`MIMO_PROMPT`), richiesta, validazione dell'uscita, esiti distinti (leggibile, parziale, vuoto, troncato, tecnico) |
+| `claude.ts` | Claude per il canale, con variabili proprie (`CHANNEL_*`, mai `ANTHROPIC_API_KEY`): una chiamata senza ritentativi, esiti distinti, costo dai token; `transcribePhoto` = lettura delle foto con l'incarico di MiMo |
+| `phrase.ts` | Frasi libere: `FORMS` (le forme che l'interprete capisce), `rephrase` (una chiamata), `checkPhrase` (nessun dato che la persona non ha scritto), `rereadPhrase` (una domanda non diventa un'operazione) |
 | `session.ts` + `lib/supabase/channel-context.ts` | JWT del canale e client nel contesto asincrono (`runAsMember`: l'identità è quella del mittente) |
 | `link.ts`, `actions.ts`, `components/settings/ChannelLinkCard.tsx` | Collegamento del **proprio** numero (o della propria chat Telegram) **dal sito**: `startLink(channel)`, `claimLink`, `revokeLink(channel)` sulle RPC `channel_link_*` |
 | `language.ts`, `resolve.ts` | Gettoni, refusi, date, quantità, nomi del catalogo |
@@ -886,6 +891,33 @@ Il banco usa un **secondo stack locale** (`bakeryos-telegram`, porte 55320-55324
 `~/.bakeryos-telegram`), separato da quello della suite e2e: una corsa di `local.sh all` non lo tocca.
 `up` riparte da dati nuovi. La prova a due persone e due pasticcerie è descritta passo per passo in
 [`docs/guide/persone-e-accessi.md`](../../docs/guide/persone-e-accessi.md).
+
+## Frasi libere e foto con Claude (10 dicembre 2026, candidato `feat/canale-claude`)
+
+Spento per default; si accende con le variabili `CHANNEL_*` (`.env.example`). Il percorso diretto non
+cambia: una frase che l'interprete riconosce non fa nessuna chiamata.
+
+- **Quando.** Solo se TUTTI gli esiti sono «non capito» puro (`unrecognised`: niente spiegazione, cortesia
+  o domanda a cui manca un dato), non c'è una domanda in attesa e il testo sta in `MAX_PHRASE_CHARS`.
+  Vale per il testo digitato e per il testo trascritto di un vocale (stesso `onText`).
+- **Che cosa parte.** Il prompt fisso generato da `FORMS` e la sola frase. Mai catalogo, giacenze,
+  cronologia, nomi dell'organizzazione, identità del mittente.
+- **Che cosa torna.** `{tipo, frase}`. La frase ripassa da `interpret()`: permessi, letture, calcoli,
+  anteprime e conferme restano quelli di sempre. Due controlli in codice prima di usarla:
+  `checkPhrase` (ogni parola viene dal messaggio o dal vocabolario delle forme; cifre, unità, giorni e
+  negazioni solo dal messaggio e mai perse) e `rereadPhrase` (se il modello l'ha letta come domanda, o il
+  messaggio è scritto come una domanda, l'esito non può aprire una proposta). Scartata = risposta di oggi.
+- **Trasparenza.** La risposta comincia con «Ho capito: «…»».
+- **Una volta sola.** L'esito è salvato su `whatsapp_events.transcript.rephrase` PRIMA di agire: una
+  riconsegna o una ripresa lo riusa (si ritenta solo un errore tecnico). Le foto riusano la trascrizione
+  per impronta come con MiMo, e la misura va in `whatsapp_ai_calls` con il modello usato. Le chiamate
+  di testo NON sono in `whatsapp_ai_calls` (il vincolo `mode` ammette solo audio e immagine: servirebbe
+  una migration); token, tempo e costo stanno sull'evento.
+- **Aggiungere una forma.** Una riga in `FORMS` con un `example` che l'interprete riconosce (lo prova
+  `__tests__/phrase.test.ts`). Non aggiungere dati dell'organizzazione al prompt.
+- **Misure.** `bash scripts/channel-ai/run.sh dry | paid <modelli> | report` (tetto di spesa obbligatorio,
+  chiave in `.env.channel-ai` ignorato da git); risultati in `reports/channel-ai/`.
+- Collaudi: `__tests__/phrase.test.ts`, `__integration__/32-frasi-libere-claude.itest.ts` (modello finto).
 
 ## Aggiungere un'operazione
 

@@ -16,6 +16,7 @@
 //   • una domanda non diventa mai un'operazione (`keepsQuestion`).
 // Se qualcosa non torna, la risposta è quella di oggi: nessun effetto.
 // =============================================================================
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { callClaude, type ClaudeDeps, type ClaudeUsage } from './claude';
 import { PROTECTED_WORDS, fold, numberWord, unitOf } from './language';
@@ -73,6 +74,7 @@ export const FORMS: readonly Form[] = [
   { kind: 'operazione', form: 'sono avanzate [quantità] [ricetta]', example: 'sono avanzate 6 brioche' },
   { kind: 'operazione', form: 'prenota [quantità] [ricetta] per [giorno] a nome [cliente]', example: 'prenota 2 crostate per sabato a nome Rossi' },
   { kind: 'operazione', form: 'la prenotazione di [cliente] è pronta', example: 'la prenotazione di Maria è pronta' },
+  { kind: 'operazione', form: '[cliente] ha ritirato la sua prenotazione', example: 'Maria ha ritirato la sua prenotazione' },
 ];
 
 export const PHRASE_PROMPT = `Sei il passo di riformulazione di BakeryOs, il gestionale di una pasticceria. Ricevi UN messaggio scritto o dettato in chat da chi ci lavora, che il gestionale non ha riconosciuto. Il tuo unico compito è dire se il messaggio equivale a una delle forme qui sotto e, se sì, riscriverlo in quella forma. Il gestionale rileggerà la tua frase con le proprie regole: tu non rispondi alla persona, non esegui nulla e non conosci i dati della pasticceria.
@@ -213,16 +215,19 @@ const storedSchema = z.object({
   rejected: z.string().max(80).optional(),
   model: z.string().max(80),
   inputTokens: z.number().nullable(), outputTokens: z.number().nullable(), latencyMs: z.number(), cost: z.number().nullable(),
-  /** Il testo per cui vale: una trascrizione diversa non eredita la riformulazione. */
-  of: z.string().max(MAX_PHRASE_CHARS),
+  /** Impronta del testo per cui vale (mai il testo): una trascrizione diversa non eredita la riformulazione. */
+  of: z.string().length(64),
 }).strict();
 
 export type PhraseRecord = StoredPhrase & { of: string };
 
+/** Impronta del messaggio: lega la riformulazione al suo testo senza tenerne una copia sull'evento. */
+export const phraseKey = (original: string): string => createHash('sha256').update(original).digest('hex');
+
 /** La riformulazione già salvata sull'evento per QUESTO testo, se c'è e se è valida. */
 export function storedPhrase(transcript: Record<string, unknown> | null | undefined, original: string): PhraseRecord | null {
   const parsed = storedSchema.safeParse(transcript?.rephrase);
-  return parsed.success && parsed.data.of === original ? parsed.data : null;
+  return parsed.success && parsed.data.of === phraseKey(original) ? parsed.data : null;
 }
 
 /** «Non capito» senza una spiegazione già pronta (lo stesso criterio del motore). */
