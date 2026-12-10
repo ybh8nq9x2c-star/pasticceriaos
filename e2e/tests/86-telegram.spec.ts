@@ -509,9 +509,11 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
 
     const n1 = String(60_000 + (Date.now() % 30_000));
     const n2 = String(Number(n1) + 1);
+    // Date diverse: il pannello e la pagina del documento devono mostrare ciascuno la sua.
+    const dates: Record<string, string> = { [n1]: '28/11/2026', [n2]: '27/11/2026' };
     const ddt = (number: string, rows: string[]) => [
       'MOLINO VERDI S.R.L.', 'Via dei Mulini 12 - 00000 Città Sintetica (XX)', 'P. IVA 00000000000 - SDI: XXXX0XX', 'Documento di Trasporto',
-      `Codice Cliente: 0000000009999 | Data Documento: 28/11/2026 | Numero Documento: ${number}`, '',
+      `Codice Cliente: 0000000009999 | Data Documento: ${dates[number]} | Numero Documento: ${number}`, '',
       'Codice | Descrizione | Colli | U.M. | Quantità | Scadenza', ...rows, '', 'Firma conducente', 'Firma destinatario',
     ].join('\n');
     const photos: Record<string, Buffer> = { [n1]: png(0x2a_80_01), [n2]: png(0x55_c0_02) };
@@ -568,8 +570,8 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     // Visibili davvero (non il segmento ancora nascosto dietro lo scheletro): è ciò che vede chi lavora.
     await expect(panels.first()).toBeVisible();
     await expect(panels).toHaveCount(2);
-    const p1 = panels.filter({ hasText: `Pratica del DDT ${n1} del` });
-    const p2 = panels.filter({ hasText: `Pratica del DDT ${n2} del` });
+    const p1 = panels.filter({ hasText: `Pratica del DDT ${n1} del 28 nov` });
+    const p2 = panels.filter({ hasText: `Pratica del DDT ${n2} del 27 nov` });
     await expect(p1).toHaveCount(1);
     await expect(p2).toHaveCount(1);
     await expect(p1.getByTestId('practice-line')).toHaveCount(2);
@@ -587,13 +589,13 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     await p2.scrollIntoViewIfNeeded();
     await snap(page, 'T10-ricevimento-due-pratiche');
 
-    const openDocument = async (link: ReturnType<Page['getByTestId']>, number: string, rows: string[]) => {
+    const openDocument = async (link: ReturnType<Page['getByTestId']>, number: string, day: string, rows: string[]) => {
       await page.goto(`/receipts/${receiptId}`);
       await expect(link).toBeVisible();
       await link.getByRole('link', { name: 'Apri documento →' }).click();
       await page.waitForURL(/\/documents\/[0-9a-f-]{36}/);
       await expect(page.locator('h1')).toContainText(number);
-      await expect(page.getByText('28 novembre 2026').first()).toBeVisible();
+      await expect(page.getByText(day).first()).toBeVisible();
       for (const r of rows) await expect(page.getByText(r, { exact: false }).first()).toBeVisible();
       const img = page.getByRole('img', { name: 'Documento allegato' });
       await expect(img).toBeVisible();
@@ -602,9 +604,9 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
       expect(file.ok()).toBe(true);
       return Buffer.from(await file.body());
     };
-    const first = await openDocument(page.getByTestId('receipt-document'), n1, ['FARINA 00', 'ZUCCHERO']);
+    const first = await openDocument(page.getByTestId('receipt-document'), n1, '28 novembre 2026', ['FARINA 00', 'ZUCCHERO']);
     await snap(page, 'T10-documento-1');
-    const second = await openDocument(page.getByTestId('receipt-other-document').filter({ hasText: `n. ${n2}` }), n2, ['ZUCCHERO']);
+    const second = await openDocument(page.getByTestId('receipt-other-document').filter({ hasText: `n. ${n2}` }), n2, '27 novembre 2026', ['ZUCCHERO']);
     await snap(page, 'T10-documento-2');
     expect(first.equals(photos[n1])).toBe(true);
     expect(second.equals(photos[n2])).toBe(true);

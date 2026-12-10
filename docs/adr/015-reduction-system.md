@@ -521,7 +521,12 @@ perimetro del documento; lo stato del ricevimento si calcola sul caricato e rest
 quantità in bozza. Sotto lock dell'ordine il database ricontrolla il ricevuto della riga d'ordine visto nel riepilogo
 (`seen_order_received`, P0290 'order'): se un altro DDT ha caricato sulla stessa riga d'ordine serve un riepilogo nuovo;
 una modifica alle righe di un altro DDT (la farina del 5801) non invalida il riepilogo del 5802. La ricevuta elenca
-tutti e soli i movimenti della conferma. Collaudi: integrazione 38, SQL `ddt_two_documents_one_order`, e2e 86 T10. La promozione dei prezzi DDT → catalogo resta un punto aperto dell'ADR 007 (fattura verificata,
+tutti e soli i movimenti della conferma, e il riepilogo li conta allo stesso modo («carico a magazzino 2 righe» = 2 kg
+sull'ordine + 3 kg fuori ordine). Residuo già a zero (ordine ancora aperto per altre righe): tutta la riga entra fuori
+ordine. Limite: una riga con più lotti oltre il residuo resta aperta con il motivo (la divisione si fa dall'app), mai un
+riepilogo «pronto» che il database rifiuterebbe (P0046). Le righe senza documento (aggiunte dal sito o precompilate
+dall'ordine) le carica solo la conferma dell'intero ricevimento dal sito. Collaudi: integrazione 38 (anche due tocchi in
+parallelo e tocco + conferma intera dal sito in parallelo), SQL `ddt_two_documents_one_order`, e2e 86 T10. La promozione dei prezzi DDT → catalogo resta un punto aperto dell'ADR 007 (fattura verificata,
 `documents.apply_prices`). La migrazione 100 è solo locale: nessuna prova con Telegram, Meta o MiMo reali.
 
 ## Misura del 90%

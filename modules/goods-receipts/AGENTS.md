@@ -261,6 +261,7 @@ muove solo da «Conferma e aggiorna magazzino».
   (`post_receipt_lines(receipt, line_ids)`, interna, non concessa ad `authenticated`); senza documento e da
   `complete_purchase_receipt` tutto il ricevimento. Una riga con ordine porta `seenOrderReceived` (ricevuto della riga
   d'ordine visto, sua unità): diverso sotto lock → P0290 'order'. L'impronta del riepilogo include solo le righe d'ordine
-  di quel DDT. Collaudi: 17 (5801 + 5802), 38 (bozza dell'altro DDT, concorrenza, ripresa), SQL
+  di quel DDT. `extra` = intera quantità è ammesso (residuo già ricevuto: tutto fuori ordine); più lotti oltre il residuo
+  → riga aperta con il motivo. Le righe senza documento le carica solo `complete_purchase_receipt` (sito). Collaudi: 17 (5801 + 5802), 38 (bozza dell'altro DDT, concorrenza, ripresa), SQL
   `ddt_two_documents_one_order.test.sql`, e2e 86 T10 (due pannelli, due foto).
 - Punto aperto (ADR 007): la promozione DDT → catalogo resta della fattura verificata (`documents.apply_prices`).

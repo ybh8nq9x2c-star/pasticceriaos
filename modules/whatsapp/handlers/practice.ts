@@ -397,6 +397,10 @@ function productFor(l: PracticeLineState, p: PracticeState, state: receiving.Rec
   return { link: 'new', productId: null, newName: name, newUnit: stockUnit, linkKey };
 }
 
+/** «2 kg sull'ordine + 3 kg fuori ordine», o tutto fuori ordine quando il residuo è già ricevuto. */
+const splitText = (onOrder: number, extra: number, unit: string) =>
+  onOrder > EPS ? `${qty(onOrder, unit)} sull'ordine + ${qty(extra, unit)} fuori ordine` : `${qty(extra, unit)} fuori ordine: il residuo dell'ordine è già ricevuto`;
+
 /** La riga del comando come la vede adesso il gestionale (solo campi della riga; la quantità la decide chi chiama). */
 function baseLine(l: PracticeLineState): Omit<DeliveryNoteLine, 'link' | 'productId' | 'newName' | 'newUnit' | 'linkKey' | 'quantity'> {
   return {
@@ -658,11 +662,18 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
     const s = sheetOf(l)!;
     const docInLine = s.quantity === null ? null : s.unit ? convertQty(s.quantity, s.unit, l.unit) : l.packSize ? round4(s.quantity * l.packSize) : null;
     const reason = docInLine !== null && l.qtyReceived < docInLine - EPS ? `arrivati ${qty(l.qtyReceived, l.unit)} su ${qty(docInLine, l.unit)} del DDT` : null;
+    // Con l'ordine, la differenza oltre il residuo entra separata (come sulle righe nuove): mai un riepilogo che il database rifiuta (P0046).
+    const oli = order && l.orderLineItemId ? order.lineItems.find((x) => x.id === l.orderLineItemId) ?? null : null;
+    const residual = oli ? convertQty(Math.max(oli.quantity - oli.quantityReceived, 0), oli.unitSnapshot, l.unit) ?? 0 : null;
+    const delta = round4(l.qtyReceived - l.qtyPosted);
+    const extra = residual !== null && delta > residual + EPS ? round4(delta - residual) : null;
     lines.push({
       ...baseLine(l), link: 'existing', productId: l.productId, newName: null, newUnit: null, linkKey: itemKey({ code: l.code, description: l.description }),
       orderLineId: null, quantity: round4(l.qtyReceived), basis: 'stated', openReason: reason,
+      ...(extra !== null ? { extra } : {}),
+      ...(oli ? { seenOrderReceived: oli.quantityReceived } : {}),
     });
-    ready.push(`• r.${l.position} ${nameOf(l)} · ${qty(round4(l.qtyReceived - l.qtyPosted), l.unit)} · già caricati ${qty(l.qtyPosted, l.unit)}${reason ? ` — ${reason}` : ''}`);
+    ready.push(`• r.${l.position} ${nameOf(l)} · ${qty(delta, l.unit)} · già caricati ${qty(l.qtyPosted, l.unit)}${extra !== null ? ` (${splitText(round4(delta - extra), extra, l.unit)})` : ''}${reason ? ` — ${reason}` : ''}`);
   }
   for (const l of workable(p)) {
     const s = sheetOf(l)!;
@@ -713,11 +724,17 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
     // Ordine: oltre il residuo, la parte in più entra separata (fuori ordine).
     let extra: number | null = null;
     const oli = order && l.orderLineItemId ? order.lineItems.find((x) => x.id === l.orderLineItemId) ?? null : null;
+    const lotParts = l.parts.filter((x) => !x.offOrder);
     if (oli && total !== null) {
       const residual = convertQty(Math.max(oli.quantity - oli.quantityReceived, 0), oli.unitSnapshot, stockUnit) ?? 0;
-      if (total > residual + EPS && residual > EPS && l.parts.length === 0) extra = round4(total - residual);
+      if (total > residual + EPS) {
+        // Residuo a zero: tutta la riga fuori ordine. Con più lotti la divisione non si fa da qui: la riga resta aperta
+        // con il motivo, invece di un riepilogo «pronto» che il database rifiuterebbe (P0046).
+        if (lotParts.length > 0) { reason = `oltre il residuo dell'ordine (${qty(residual, stockUnit)}) con più lotti: la parte fuori ordine si divide dall'app`; total = null; }
+        else extra = round4(total - residual);
+      }
     }
-    const lotsCmd = l.parts.filter((x) => !x.offOrder).length > 0
+    const lotsCmd = lotParts.length > 0 && total !== null
       ? [{ lot: l.lot, expiry: l.expiry, quantity: l.qtyReceived, lotBasis: l.lotBasis ?? 'confirmed', expiryBasis: l.expiryBasis ?? 'confirmed' },
         ...l.parts.filter((x) => !x.offOrder).map((x) => ({ lot: x.lot, expiry: x.expiry, quantity: x.quantity, lotBasis: x.lotBasis ?? 'confirmed', expiryBasis: x.expiryBasis ?? 'confirmed' }))]
       : undefined;
@@ -737,7 +754,7 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
       ? lotsCmd.map((x) => `${qty(x.quantity, stockUnit)} ${lotText(x.lot, x.expiry, x.lotBasis, x.expiryBasis)}`).join(' + ')
       : lotText(l.lot, l.expiry, l.lotBasis, l.expiryBasis);
     const ordered = oli ? ` (ordinati ${qty(oli.quantity, oli.unitSnapshot)})` : order ? ' (non nell\'ordine)' : '';
-    ready.push(`• r.${l.position} ${target} · ${qty(total, stockUnit)}${ordered}${extra !== null ? ` (${qty(round4(total - extra), stockUnit)} sull'ordine + ${qty(extra, stockUnit)} fuori ordine)` : ''}${lotsShown ? ` · ${lotsShown}` : ''}${reason ? ` — ${reason}` : ''}`);
+    ready.push(`• r.${l.position} ${target} · ${qty(total, stockUnit)}${ordered}${extra !== null ? ` (${splitText(round4(total - extra), extra, stockUnit)})` : ''}${lotsShown ? ` · ${lotsShown}` : ''}${reason ? ` — ${reason}` : ''}`);
     if (l.packSize && s.unitSaid && s.quantity !== null) {
       conversions.push(`• ${nameOf(l)}: Sul DDT: ${formatQty(s.quantity)} ${s.quantity === 1 ? 'confezione' : 'confezioni'} (${s.unitSaid}) · Ricevute: ${formatQty(total)} ${pieces(l, stockUnit)} (1 ${s.unitSaid} = ${formatQty(l.packSize)} ${stockUnit}${l.packBasis === 'remembered' ? ', formato ricordato' : ''})`);
     }
@@ -762,6 +779,9 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
   if (loading.length === 0) {
     return blocked(['Di questa pratica non c\'è nessuna riga che posso caricare adesso:', ...open.slice(0, 10), 'Completa le righe dall\'app o dimmi le quantità arrivate.'].join('\n'));
   }
+  // Le righe che la ricevuta elencherà: una per lotto e una per la parte fuori ordine (la ricevuta conta i movimenti).
+  const moves = loading.reduce((t, x) => t + (x.lots ? x.lots.filter((y) => y.quantity > EPS).length
+    : x.extra ? (x.quantity! - x.extra > EPS ? 2 : 1) : 1), 0);
   const withoutPrice = prices.length === 0;
   const partial = p.document?.coverage === 'partial';
   // Resta aperta se qualcosa non si carica, se la lettura è parziale o se una riga arriva solo in parte.
@@ -787,7 +807,7 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
         `Nella stessa sessione dell'ordine restano in bozza righe di un altro DDT: non le carico, restano da confermare (${p.foreignPending.length}):`,
         ...p.foreignPending.slice(0, 10).map((x) => `• ${x.description} · ${qty(x.quantity, x.unit)}${x.documentNumber ? ` (DDT ${x.documentNumber})` : ''}`),
       ] : []),
-      `Alla conferma ${creating > 0 ? `creo ${creating === 1 ? 'un prodotto' : `${creating} prodotti`} (senza prezzo), ` : ''}collego le righe al fornitore e carico a magazzino ${loading.length === 1 ? 'una riga' : `${loading.length} righe`}. ${stays ? 'La pratica resta aperta per ciò che manca.' : 'La pratica si chiude.'}`,
+      `Alla conferma ${creating > 0 ? `creo ${creating === 1 ? 'un prodotto' : `${creating} prodotti`} (senza prezzo), ` : ''}collego le righe al fornitore e carico a magazzino ${moves === 1 ? 'una riga' : `${moves} righe`}. ${stays ? 'La pratica resta aperta per ciò che manca.' : 'La pratica si chiude.'}`,
     ],
     resolved: {
       kind: 'post', receiptId: p.id, supplierName: p.supplierName!, number: p.number, documentId: p.documentId, prices, priceLines, amountsLine,

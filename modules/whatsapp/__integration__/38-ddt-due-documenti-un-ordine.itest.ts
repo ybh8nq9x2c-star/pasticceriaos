@@ -29,7 +29,7 @@ const settle = async (chat: ChatLike, out: OutMessage[]): Promise<OutMessage[]> 
 interface Move { product: string; delta: number; notes: string | null }
 const movesOf = async (w: World, receiptId: string): Promise<Move[]> => {
   const { data, error } = await w.db.from('inventory_movements').select('quantity_delta, notes, created_at, ingredient_products(name)')
-    .eq('organization_id', w.orgId).eq('reference_type', 'purchase_receipt').eq('reference_id', receiptId).order('created_at').order('id');
+    .eq('organization_id', w.orgId).eq('reference_type', 'purchase_receipt').eq('reference_id', receiptId).order('created_at').order('quantity_delta');
   if (error) throw new Error(error.message);
   return (data as unknown as { quantity_delta: number; notes: string | null; ingredient_products: { name: string } }[])
     .map((m) => ({ product: m.ingredient_products.name, delta: Number(m.quantity_delta), notes: m.notes }));
@@ -120,7 +120,7 @@ describe('due DDT, un ordine: ogni «Registra carico» carica solo il suo docume
     expect(shown).toMatch(/Registra carico · DDT 5802/);
     expect(shown).toMatch(/Zucchero · 5 kg[^\n]*2 kg sull'ordine \+ 3 kg fuori ordine/);
     expect(shown).toMatch(/restano in bozza righe di un altro DDT: non le carico, restano da confermare \(1\):\n• Farina 00 · 4 kg \(DDT 5801\)/);
-    expect(shown).toMatch(/carico a magazzino una riga\./);
+    expect(shown).toMatch(/carico a magazzino 2 righe\./); // 2 kg sull'ordine + 3 kg fuori ordine: due movimenti, come la ricevuta
     expect((await movesOf(o, session)).length).toBe(moves);
   });
 
@@ -204,9 +204,13 @@ describe('residuo della stessa riga d\'ordine cambiato dopo l\'anteprima: serve 
   let o: World;
   beforeAll(async () => { o = await createWorld('rcv59'); });
 
-  it('5808 visto con residuo 2; intanto il 5807 carica 1 kg in più dal sito: il tocco non carica, il riepilogo nuovo dice 1 + 4', async () => {
+  it('5808 visto con residuo 2; intanto dal sito il 5807 arriva a 10: il tocco non carica, il riepilogo nuovo mette tutto fuori ordine', async () => {
+    // L'ordine resta aperto (la farina non è arrivata): il 5808 entra nella sessione anche a zucchero completo.
     const orderId = await o.site(async () => {
-      const order = await ordering.createOrder({ supplierId: o.suppliers.molino, orderDate: today(), lineItems: [{ ingredientProductId: o.ingredients.zucchero, quantity: '10', unitSnapshot: 'kg', unitPriceSnapshot: '1.2' }] });
+      const order = await ordering.createOrder({ supplierId: o.suppliers.molino, orderDate: today(), lineItems: [
+        { ingredientProductId: o.ingredients.zucchero, quantity: '10', unitSnapshot: 'kg', unitPriceSnapshot: '1.2' },
+        { ingredientProductId: o.ingredients.farina, quantity: '10', unitSnapshot: 'kg', unitPriceSnapshot: '0.9' },
+      ] });
       await ordering.changeOrderStatus(order.id, { status: 'sent' });
       return order.id;
     });
@@ -215,24 +219,90 @@ describe('residuo della stessa riga d\'ordine cambiato dopo l\'anteprima: serve 
     await o.chat.tap(verbId(first, 'confirm'));
     const preview = await settle(o.chat, await o.chat.photo(note('5808', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0']), ARRIVED, png(5_808_001)));
     expect(body(preview)).toMatch(/2 kg sull'ordine \+ 3 kg fuori ordine/);
-    // Dal sito: sul 5807 lo zucchero diventa 9 e si conferma l'intero ricevimento (percorso esplicito, invariato).
+    expect(body(preview)).toMatch(/carico a magazzino 2 righe\./);
+    // Dal sito: sul 5807 lo zucchero diventa 10 e si conferma l'intero ricevimento (percorso esplicito, invariato).
     const { data: rs } = await o.db.from('purchase_receipts').select('id').eq('organization_id', o.orgId).eq('purchase_order_id', orderId);
     const session = rs![0].id;
     const sugarLine = (await linesOf(o, session)).find((l) => l.document_key === '5807·code:zuc1')!;
     await o.site(async () => {
-      await goodsReceipts.updateLine({ lineId: sugarLine.id, qtyReceived: 9 });
+      await goodsReceipts.updateLine({ lineId: sugarLine.id, qtyReceived: 10 });
       await goodsReceipts.completeReceipt(session);
     });
-    expect((await orderLine(o, orderId, o.ingredients.zucchero)).quantityReceived).toBe(9);
+    expect((await orderLine(o, orderId, o.ingredients.zucchero)).quantityReceived).toBe(10);
     const moves = (await movesOf(o, session)).length;
     const tapped = show('5808 tocco su anteprima vecchia', await o.chat.tap(verbId(preview, 'confirm')));
-    expect(body(tapped)).not.toMatch(/merce registrata a magazzino/);
+    expect(body(tapped)).toMatch(/Dopo il mio riepilogo qualcosa è cambiato nel gestionale: non ho applicato la versione vecchia/);
+    expect(body(tapped)).toMatch(/Zucchero · 5 kg[^\n]*\(5 kg fuori ordine: il residuo dell'ordine è già ricevuto\)/);
     expect((await movesOf(o, session)).length).toBe(moves);
-    const fresh = await settle(o.chat, show('5808 ripreso', await o.chat.say('riprendi DDT 5808')));
-    expect(body(fresh)).toMatch(/1 kg sull'ordine \+ 4 kg fuori ordine/);
-    const done = await o.chat.tap(verbId(fresh, 'confirm'));
-    expect(body(done)).toMatch(/Caricato \(2 righe\):\n• Zucchero: 1 kg[^\n]*\n• Zucchero: 4 kg[^\n]* · fuori ordine/);
+    const done = show('5808 carico', await o.chat.tap(verbId(tapped, 'confirm')));
+    expect(body(done)).toMatch(/Caricato \(1 riga\):\n• Zucchero: 5 kg[^\n]* · fuori ordine/);
     expect((await orderLine(o, orderId, o.ingredients.zucchero)).quantityReceived).toBe(10);
-    expect(await stockOf(o, o.ingredients.zucchero)).toBe(sugar0 + 14);
+    expect(await stockOf(o, o.ingredients.zucchero)).toBe(sugar0 + 15);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('in parallelo: due tocchi insieme, e il tocco del 5802 insieme alla conferma intera dal sito', () => {
+  let o: World;
+  let colleague: Member;
+
+  // Un mondo per caso: un ordine aperto di un caso precedente non deve attirare il DDT del successivo.
+  const prepare = async (n1: string, n2: string) => {
+    o = await createWorld(`rcv${n1}`);
+    colleague = await addMember(o, 'baker');
+    const orderId = await o.site(async () => {
+      const order = await ordering.createOrder({ supplierId: o.suppliers.molino, orderDate: today(), lineItems: [
+        { ingredientProductId: o.ingredients.farina, quantity: '10', unitSnapshot: 'kg', unitPriceSnapshot: '0.9' },
+        { ingredientProductId: o.ingredients.zucchero, quantity: '10', unitSnapshot: 'kg', unitPriceSnapshot: '1.2' },
+      ] });
+      await ordering.changeOrderStatus(order.id, { status: 'sent' });
+      return order.id;
+    });
+    const asked = await o.chat.photo(note(n1, ['FAR1 | FARINA 00 | 4 | CFZ | 4,0', 'ZUC1 | ZUCCHERO | 1 | KG | 8,0']), ARRIVED, png(Number(n1) * 10 + 1));
+    const first = await settle(o.chat, await o.chat.tap(titleId(asked, 'Lascia aperta')));
+    await o.chat.tap(verbId(first, 'confirm'));
+    await colleague.chat.say(`riprendi DDT ${n1}`);
+    await settle(colleague.chat, await colleague.chat.say('4 kg'));
+    const preview = await settle(o.chat, await o.chat.photo(note(n2, ['ZUC1 | ZUCCHERO | 1 | KG | 5,0']), ARRIVED, png(Number(n2) * 10 + 1)));
+    expect(body(preview)).toMatch(new RegExp(`Registra carico · DDT ${n2}`));
+    const { data } = await o.db.from('purchase_receipts').select('id').eq('organization_id', o.orgId).eq('purchase_order_id', orderId).neq('status', 'cancelled');
+    expect(data).toHaveLength(1);
+    return { orderId, session: data![0].id, preview };
+  };
+
+  it('doppio tocco simultaneo sul 5812: un solo carico', async () => {
+    const { session, preview } = await prepare('5811', '5812');
+    const sugar0 = ((await stockOf(o, o.ingredients.zucchero)) ?? 0) - 8;
+    const id = verbId(preview, 'confirm');
+    const [a, b] = await Promise.all([o.chat.tap(id), o.chat.tap(id)]);
+    const texts = [body(a), body(b)];
+    expect(texts.filter((t) => /merce registrata a magazzino/.test(t))).toHaveLength(1);
+    const moves = await movesOf(o, session);
+    expect(moves.map((m) => [m.product, m.delta])).toEqual([['Zucchero', 8], ['Zucchero', 2], ['Zucchero', 3]]);
+    expect(await stockOf(o, o.ingredients.zucchero)).toBe(sugar0 + 13);
+  });
+
+  it('il tocco del 5822 insieme alla conferma intera dal sito: ogni quantità entra una volta, nessun blocco', async () => {
+    const { orderId, session, preview } = await prepare('5821', '5822');
+    const flour0 = (await stockOf(o, o.ingredients.farina)) ?? 0;
+    const sugar0 = ((await stockOf(o, o.ingredients.zucchero)) ?? 0) - 8;
+    const [chat, site] = await Promise.allSettled([
+      o.chat.tap(verbId(preview, 'confirm')),
+      colleague.site(() => goodsReceipts.completeReceipt(session)),
+    ]);
+    expect(chat.status).toBe('fulfilled');
+    // Il sito conferma ciò che è salvato nel ricevimento (la farina del 5821); il 5822 lo carica solo il suo tocco.
+    // Chi arriva secondo trova lo stato già cambiato: il tocco ripropone il riepilogo, oppure il sito non trova nulla da fare.
+    console.info(`\n── parallelo ──\nchat: ${body((chat as PromiseFulfilledResult<OutMessage[]>).value).split('\n')[0]}\nsito: ${site.status === 'fulfilled' ? site.value : (site.reason as Error).message}\n── fine ──`);
+    let out = (chat as PromiseFulfilledResult<OutMessage[]>).value;
+    if (!/merce registrata a magazzino/.test(body(out))) out = await o.chat.tap(verbId(out, 'confirm'));
+    expect(body(out)).toMatch(/merce registrata a magazzino/);
+    if (site.status === 'rejected') await colleague.site(() => goodsReceipts.completeReceipt(session));
+    const moves = await movesOf(o, session);
+    expect(moves.map((m) => [m.product, m.delta]).sort()).toEqual([['Farina 00', 4], ['Zucchero', 2], ['Zucchero', 3], ['Zucchero', 8]]);
+    expect(await stockOf(o, o.ingredients.farina)).toBe(flour0 + 4);
+    expect(await stockOf(o, o.ingredients.zucchero)).toBe(sugar0 + 13);
+    expect((await orderLine(o, orderId, o.ingredients.zucchero)).quantityReceived).toBe(10);
+    expect((await orderLine(o, orderId, o.ingredients.farina)).quantityReceived).toBe(4);
   });
 });

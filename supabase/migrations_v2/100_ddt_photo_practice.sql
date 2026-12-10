@@ -875,7 +875,7 @@ begin
       end if;
       v_main_qty := (v_lots->0->>'quantity')::numeric;
     elsif v_extra is not null then
-      if v_extra <= 0 or v_extra >= v_qty then
+      if v_extra <= 0 or v_extra > v_qty then  -- = v_qty: tutto fuori ordine (residuo già ricevuto)
         raise exception 'receive_delivery_note: parte fuori ordine della riga % non valida', v_n using errcode = 'P0001';
       end if;
       v_main_qty := v_qty - v_extra;
