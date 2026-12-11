@@ -1,7 +1,8 @@
 # Workspace fornitore: registro del rilascio
 
 Ramo `feat/fornitore-rilascio`, worktree `pasticceriaos-web-fornitore`.
-Base `046bfe1` = origin/main = produzione (deploy Railway a0c28b14, 2026-12-10 22:10 UTC).
+Base iniziale `046bfe1`; l'11 dicembre riportato sopra `origin/main` `fc23529` (agente unico, 101 in produzione,
+deploy Railway 8675e4a3). Conflitto solo nel `CHAIN`: 101 poi 102.
 La migrazione 101 è già presa dal ramo non rilasciato `feat/agente-unico-web` (canale web, nessuna
 tabella del marketplace): questo ramo usa la 102. Stack locale: `bakeryos-ddtfoto` (51321–51324),
 riusato col sì dell'utente; immagini Docker inutilizzate rimosse col suo sì.
@@ -138,9 +139,15 @@ lettura sulla produzione: il corpo di `place_marketplace_order` è identico alla
 Suite E2E intera sul codice finale, da stack azzerato (desktop + telefono): **228 verdi, 0 rosse, 13 saltate**
 (97–99 su stack parallelo, 89 Telegram reale, A8 ed E35 condizionati dallo stack). Spec 93: 15/15.
 
+Dopo il riallineamento su `fc23529` (codice finale del rilascio): typecheck pulito, unit 2254/2254, lint 0 errori,
+`CHAIN` coerente (101 migration); suite E2E intera da stack azzerato con 101 e 102: **244 verdi, 0 rosse, 13
+saltate** (le stesse); canale `local.sh whatsapp`: 774/774 (saltata solo la matrice di parità, che gira a richiesta).
+Il `EADDRINUSE :4792` del primo giro si spiega: la porta è condivisa con l'ascolto simulato della prova del
+microfono di un'altra sessione.
+
 ## Rilascio e ripristino
 
-Prerequisiti: autorizzazione esplicita dell'utente per push, migrazione e deploy (non data in questa sessione).
+Autorizzazione: «Sì, rilascia» dell'utente, 11 dicembre 2026. Runbook: `PRODUCTION_ROLLOUT.md` §43.
 
 1. Numerazione: questo ramo usa la 102, il ramo non rilasciato `feat/agente-unico-web` la 101. Chi arriva
    secondo su main fa il rebase e lascia nel `CHAIN` 101 prima di 102: le due non toccano gli stessi oggetti.
@@ -153,7 +160,7 @@ Prerequisiti: autorizzazione esplicita dell'utente per push, migrazione e deploy
 4. Prova da telefono (elenco sopra) e un DDT vero dal fornitore fino al carico.
 
 Ripristino:
-- Codice: rideploy del deploy precedente (a0c28b14, 046bfe1). La 102 può restare: senza la chiave non
+- Codice: rideploy del deploy precedente (8675e4a3, fc23529). La 102 può restare: senza la chiave non
   controlla nulla. I documenti già inviati dal fornitore restano nella cartella del cliente e visibili nei
   suoi Documenti.
 - Migrazione (facoltativa): `102_marketplace_seen_price_down.sql` rimette il corpo 085, sicuro anche con il

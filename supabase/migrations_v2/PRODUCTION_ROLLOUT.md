@@ -2361,3 +2361,37 @@ collegamento e 6 eventi `web` presenti: toglie collegamenti ed eventi `web`, rip
 Non è stato provato con molte conversazioni né con file nel bucket. I tipi generati (`lib/database.generated.ts`)
 rigenerati dallo schema 101 cambiano solo nella riga d'intestazione (la 101 non tocca lo schema `public` tipizzato).
 
+
+## 43. Migration 102 — prezzo visto nel carrello (`feat/fornitore-rilascio` su `origin/main` `fc23529`)
+
+Registro completo del rilascio (decisioni, prove, tempi, limiti): `SUPPLIER_RELEASE.md` nella radice.
+
+- **Cosa cambia**: solo il corpo di `place_marketplace_order` (`create or replace`, stessa firma, stessi permessi,
+  `search_path` invariato). Una riga di `p_lines` può portare `expected_unit_price`; dopo l'inserimento delle righe
+  lo si confronta con lo snapshot del trigger 064 e, se diverso, P0307 e rollback completo. Nessuna tabella né dato.
+- **Compatibilità**: una riga senza la chiave non è controllata. Il codice di prima (che non la manda) non cambia
+  comportamento; il codice nuovo sul corpo 085 funziona, senza il controllo del prezzo visto.
+- **Come si applica**: una `apply_migration` con il nome `102_marketplace_seen_price`.
+- **Pre-check (sola lettura)**:
+```sql
+with f as (select p.* from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'place_marketplace_order')
+select 'pre:una sola firma' as k, ((select count(*) from f) = 1)::text as v
+union all select 'pre:101 applicata', (select pg_get_constraintdef(oid) like '%web%' from pg_constraint where conname = 'whatsapp_links_channel_check')::text
+union all select 'pre:corpo 085', (select md5(prosrc) = 'c88a99c7153ba175ab5626e73a2dfe4c' from f)::text
+union all select 'pre:102 assente', (select prosrc not like '%expected_unit_price%' from f)::text
+union all select 'info:acl', (select coalesce(proacl::text, 'null') from f)
+union all select 'info:security definer', (select prosecdef::text from f)
+union all select 'info:config', (select coalesce(proconfig::text, 'null') from f)
+union all select 'info:owner', (select pg_get_userbyid(proowner) from f)
+union all select 'info:ordini', (select count(*)::text from public.marketplace_orders)
+union all select 'info:righe', (select count(*)::text from public.marketplace_order_lines);
+```
+- **Post-check**: stessa query con `pre:corpo 085` sostituita da `post:corpo 102` (`md5(prosrc) =
+  '4674a9652e81be55e309d70e6555397f'`) e `pre:102 assente` da `post:102 presente` (`prosrc like '%P0307%'`). Attesi:
+  `post:` = `true`; righe `info:` identiche al pre-check (gli ordini possono solo crescere se nel frattempo se ne inviano).
+- **Ordine**: GO del titolare → pre-check → 102 → post-check → push su main (deploy Railway automatico).
+- **Rollback**: redeploy del deploy live precedente (codice). La 102 può restare. `102_marketplace_seen_price_down.sql`
+  rimette il corpo 085 (md5 sopra), sicuro anche con il codice nuovo: si perde solo il controllo del prezzo visto.
+- **Prova locale come aggiornamento** (`scripts/db/check-102-upgrade.sql`, transazione annullata, 2102 ordini):
+  85 → 102 → app vecchia senza chiave, prezzo uguale, prezzo diverso (P0307, zero ordini) e ripristino 85 con l'app
+  nuova: tutto come atteso.
