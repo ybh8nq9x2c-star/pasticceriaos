@@ -132,6 +132,23 @@ export async function listIngredientRequirements(
   }));
 }
 
+/** Fabbisogno dei piani ancora da fare (bozza o in corso) fra due date incluse: l'ordine dei mancanti di più giorni. */
+export async function listOpenPlanRequirements(orgId: string, from: string, to: string): Promise<IngredientRequirement[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('v_ingredient_requirements')
+    .select('production_plan_id')
+    .eq('organization_id', orgId)
+    .gte('plan_date', from)
+    .lte('plan_date', to)
+    .in('plan_status', ['draft', 'in_progress']);
+  if (error) throw mapSupabaseError(error);
+  const planIds = [...new Set((data ?? []).map((r) => r.production_plan_id as string))];
+  const rows: IngredientRequirement[] = [];
+  for (const id of planIds) rows.push(...(await listIngredientRequirements(orgId, id)));
+  return rows;
+}
+
 // ---------------------------------------------------------------------------
 // Rimanenza teorica prodotti finiti (FASE 1, da v_finished_goods_daily_theoretical)
 // ---------------------------------------------------------------------------

@@ -23,7 +23,7 @@ describe('produzione: piano di oggi, fabbisogno, completamento', () => {
     await w.chat.tap(verbId(await w.chat.say('Oggi facciamo 2 infornate di brioche'), 'confirm'));
     expect(body(await w.chat.say('Cosa facciamo oggi?'))).toMatch(/Brioche/);
     const needs = await w.chat.say('Fabbisogno di oggi');
-    expect(body(needs)).toMatch(/Farina 00/);
+    expect(body(needs)).toMatch(/Farina 00|copre tutto/);
     expect(needs.every((m) => m.type === 'text')).toBe(true);
 
     const farina = (await stockOf(w, w.ingredients.farina))!;

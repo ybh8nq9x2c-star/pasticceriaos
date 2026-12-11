@@ -39,7 +39,10 @@ function plan(rows: [RecipeBomForReq, number][], stock: Record<string, number>) 
   computePlanRequirements.mockImplementation(async (items: { recipeId: string; batchCount: number }[]) =>
     aggregateLiveRequirements(rows.map(([r]) => r), new Map(items.map((i) => [i.recipeId, i.batchCount])), new Map(Object.entries(stock))));
 }
-const answer = async () => (await requirements.answer(requirements.schema.parse({ date: TOMORROW }) as never, ctx)).join('\n');
+const answer = async () => {
+  const out = await requirements.answer(requirements.schema.parse({ date: TOMORROW }) as never, ctx);
+  return (Array.isArray(out) ? out : out.lines).join('\n');
+};
 
 beforeEach(() => { getPlanForDate.mockReset(); computePlanRequirements.mockReset(); });
 
@@ -49,17 +52,15 @@ describe('fabbisogno del piano con scorte in kg e dosi in grammi', () => {
     const out = await answer();
     expect(out).toContain('• Vaniglia Bourbon: servono 0,0004 kg, in magazzino 0 kg → mancano 0,0004 kg');
     expect(out).toContain('• Cannella: servono 0,0028 kg, in magazzino 0,002 kg → mancano 0,0008 kg');
-    expect(out).toMatch(/Mancano 2 ingredienti\./);
-    expect(out).not.toMatch(/Il magazzino copre tutto/);
+    expect(out).toMatch(/mancano 2 ingredienti\./);
+    expect(out).not.toMatch(/copre tutto/iu);
   });
 
   it('una dose da 1,4 g con 2 g basta; i numeri di sempre non cambiano; il rumore dei float non è una mancanza', async () => {
     plan([[frollini, 1], [brioche, 3], [sciroppo, 1], [bagna, 1]], { cannella: 0.002, burro: 1.5, zucchero: 0.3 });
     const out = await answer();
-    expect(out).toContain('• Cannella: servono 0,0014 kg, in magazzino 0,002 kg');
-    expect(out).toContain('• Burro: servono 1,5 kg, in magazzino 1,5 kg');
-    expect(out).toContain('• Zucchero: servono 0,3 kg, in magazzino 0,3 kg');
-    expect(out).not.toMatch(/mancano/);
-    expect(out).toMatch(/Il magazzino copre tutto\./);
+    // Coperto: una riga, nessun elenco di ciò che basta.
+    expect(out).not.toMatch(/mancano|Cannella|Burro|Zucchero/);
+    expect(out).toMatch(/il magazzino copre tutto\./);
   });
 });

@@ -15,6 +15,7 @@ import * as repo from './repository';
 import { CLOSED_ORDER_STATUSES, OPEN_ORDER_STATUSES, ORDER_LIST_STATES, type OrderListStateKey } from './list-views';
 import { normalizeSearch, supplierSearchFilter } from '@/lib/supabase/paging';
 import * as reportingRepo from '@/modules/reporting/repository';
+import { aggregateShortage, incomingByIngredient } from './plan-shortage';
 import { createOrderSchema, updateOrderSchema, changeStatusSchema } from './schemas';
 import type {
   PurchaseOrder,
@@ -454,6 +455,50 @@ export async function createDraftOrdersFromLowStock(): Promise<DraftFromShortage
  * piano. Quantità = shortage reale; prezzo = prezzo corrente ingrediente.
  * L'operatore rivede le bozze in /orders (sono draft: modificabili).
  */
+/**
+ * Bozze dai mancanti dei piani ancora da fare fra due date (incluse): un ordine per fornitore con Σ fabbisogno −
+ * giacenza. È l'ordine «della settimana»; con from = to è quello di un giorno.
+ */
+export async function planShortage(from: string, to: string): Promise<ReturnType<typeof aggregateShortage>> {
+  const orgId = await requireOrgId();
+  const rows = await reportingRepo.listOpenPlanRequirements(orgId, from, to);
+  if (rows.length === 0) return { short: [], coming: [] };
+  const units = new Map(rows.map((r) => [r.ingredientProductId, r.unit]));
+  const open = (await repo.listOpenOrderLines(orgId)).filter((l) => units.has(l.ingredientProductId));
+  return aggregateShortage(rows, incomingByIngredient(open, units));
+}
+
+export async function createDraftOrdersFromPlans(from: string, to: string): Promise<DraftFromShortageResult> {
+  const orgId = await requireOrgId();
+  const shortages = (await planShortage(from, to)).short;
+  if (shortages.length === 0) throw new BusinessRuleError('Per questi piani non manca niente: nessun ordine da generare.');
+  const bySupplier = new Map<string, typeof shortages>();
+  const skipped: string[] = [];
+  for (const s of shortages) {
+    if (!s.supplierId) { skipped.push(s.ingredientName); continue; }
+    bySupplier.set(s.supplierId, [...(bySupplier.get(s.supplierId) ?? []), s]);
+  }
+  const createdOrderIds: string[] = [];
+  const createdSupplierIds: string[] = [];
+  for (const [supplierId, lines] of bySupplier) {
+    const order = await repo.insertOrder(
+      orgId,
+      {
+        supplierId,
+        orderDate: new Date().toISOString().slice(0, 10),
+        expectedDate: '',
+        notes: from === to ? `Bozza generata dal fabbisogno del piano ${from}.` : `Bozza generata dal fabbisogno dei piani dal ${from} al ${to}.`,
+        lineItems: lines.map((l) => ({ ingredientProductId: l.ingredientProductId, quantity: l.shortage, unitSnapshot: l.unit, unitPriceSnapshot: l.currentUnitPrice })),
+      } as CreateOrderInput,
+      'Generato automaticamente da shortage piano',
+    );
+    createdOrderIds.push(order.id);
+    createdSupplierIds.push(supplierId);
+  }
+  const connectedDrafts = await countConnectedSuppliers(orgId, createdSupplierIds);
+  return { createdOrderIds, skippedIngredients: skipped, connectedDrafts };
+}
+
 export async function createDraftOrdersFromShortage(planId: string): Promise<DraftFromShortageResult> {
   const orgId = await requireOrgId();
   const requirements = await reportingRepo.listIngredientRequirements(orgId, planId);

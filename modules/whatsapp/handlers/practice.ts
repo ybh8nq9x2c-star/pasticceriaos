@@ -250,7 +250,7 @@ async function previewOpen(payload: PracticeOpenPayload, ctx: ActionContext): Pr
       `${attention.head}${attention.items.length > 0 ? ` Da verificare: ${joinItaliano(attention.items)}.` : ' Nessuna eccezione nella lettura.'}`,
       `DDT del ${dmy(payload.date)}${payload.deliveryDate ? ` · consegna ${dmy(payload.deliveryDate)}` : ''} · ${order ? `ordine del ${dmy(order.orderDate)}` : 'senza ordine'}`,
       ...(goods && !goods.ok ? [`Totale merce stampato ${goods.printed.toFixed(2).replace('.', ',')} € ≠ somma delle righe ${goods.sum.toFixed(2).replace('.', ',')} €: i prezzi restano da verificare.`] : []),
-      'Alla conferma archivio la foto con le righe, i lotti, le scadenze e i prezzi letti, e apro la pratica del ricevimento: la vedi uguale nell\'app. Poi ti chiedo solo ciò che manca. Nessun carico a magazzino finché non tocchi «Registra carico».',
+      'Apro la pratica e ti chiedo solo ciò che manca. Il magazzino non cambia finché non tocchi «Registra carico».',
     ],
     resolved: {
       supplierName: supplier?.name ?? null, orderNote,
@@ -559,7 +559,7 @@ async function supplierQuestion(p: PracticeState, ctx: ActionContext, how: { sai
   const suppliers = [...ctx.catalog.suppliers];
   const link = siteLink(`/suppliers/new?pratica=${p.id}`);
   const facts = [read?.vat ? `P. IVA ${read.vat}` : null, read?.email, read?.phone ? `tel. ${read.phone}` : null].filter(Boolean).join(' · ');
-  const addLine = `• Aggiungi fornitore: dall'app, con i dati del DDT già compilati${link ? `: ${link}` : ' (Fornitori › Nuovo)'}. Poi torna qui e tocca «${ADDED_SUPPLIER}».`;
+  const addLine = `• Oppure aggiungilo dall'app (dati del DDT già compilati)${link ? `: ${link}` : ' (Fornitori › Nuovo)'}, poi tocca «${ADDED_SUPPLIER}».`;
   const added = { label: ADDED_SUPPLIER, value: 'controlla' };
   const ask = (question: string[], list: SupplierChoice[], withAdded = true): PreviewResult<PracticeResolved> => {
     const shown = choiceList(list.slice(0, 8));
@@ -603,12 +603,12 @@ async function supplierQuestion(p: PracticeState, ctx: ActionContext, how: { sai
   }
 
   return ask([
-    readName ? `Sul DDT leggo il fornitore «${readName}»${facts ? ` (${facts})` : ''}: non è tra i tuoi fornitori.`
-      : `Sul DDT non leggo con certezza il nome del fornitore${facts ? ` (${facts})` : ''}.`,
+    readName ? `⚠️ Fornitore «${readName}»${facts ? ` (${facts})` : ''}: non è tra i tuoi fornitori.`
+      : `⚠️ Sul DDT non leggo con certezza il nome del fornitore${facts ? ` (${facts})` : ''}.`,
+    `• Collega a un fornitore esistente: ${candidates.length > 0 ? 'toccalo qui sotto o scrivimi il nome' : 'scrivimi il nome'}.`,
     addLine,
-    `• Collega a un fornitore esistente: ${candidates.length > 0 ? 'tocca il suo nome qui sotto, oppure scrivimelo' : 'scrivimi il suo nome'}.`,
-    ...(candidates.length > 0 ? ['Nomi simili in anagrafica (controlla che sia davvero lui):'] : []),
-  ].concat(candidates.length > 0 ? [] : ['Da questa chat non creo fornitori. La pratica resta aperta: la ritrovi anche nell\'app (Magazzino › Ricevimenti).']), candidates.slice(0, 2));
+    ...(candidates.length > 0 ? ['Nomi simili (controlla che sia lui):'] : []),
+  ].concat(candidates.length > 0 ? [] : ['Da questa chat non creo fornitori. La pratica resta aperta.']), candidates.slice(0, 2));
 }
 
 /** «S.r.l.» chiude già la frase: niente doppio punto. */

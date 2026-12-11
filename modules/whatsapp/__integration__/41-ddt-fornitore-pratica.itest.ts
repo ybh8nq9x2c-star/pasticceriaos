@@ -91,7 +91,7 @@ describe('fornitore della pratica DDT: dal foglio all\'anagrafica e ritorno', ()
     let out = await openPractice('0123/2026');
     let t = show('«Merce arrivata»', out);
     expect(t).toMatch(/Pratica aperta: DDT 0123\/2026 del 10\/12\/2026 · 15 righe/u);
-    expect(t).toContain(`Sul DDT leggo il fornitore «${SENDER}» (P. IVA 09876543210`);
+    expect(t).toContain(`Fornitore «${SENDER}» (P. IVA 09876543210`);
     expect(t).toContain('Da questa chat non creo fornitori');
     expect(t).not.toMatch(/WhatsApp/u);
     const practice = await receiptOf('0123/2026');
@@ -122,7 +122,7 @@ describe('fornitore della pratica DDT: dal foglio all\'anagrafica e ritorno', ()
     out = await tg.tap(tgVerb(out, 'confirm'));
     t = show('«Collega»', out);
     expect(t).toContain('Pratica collegata a FORNITURE DOLCIARIE ESEMPIO S.r.I.\n');
-    expect(t).not.toMatch(/Sul DDT leggo il fornitore/u); // la domanda sul fornitore è chiusa: si passa oltre
+    expect(t).not.toMatch(/non è tra i tuoi fornitori/u); // la domanda sul fornitore è chiusa: si passa oltre
 
     const after = await receiptOf('0123/2026');
     expect(after.supplier_id).toBe(created.id);

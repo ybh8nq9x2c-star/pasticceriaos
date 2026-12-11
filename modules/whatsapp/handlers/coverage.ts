@@ -15,10 +15,10 @@ const uuid = z.string().uuid();
 
 /** Che cosa il calcolo NON considera: detto in ogni risposta, non solo nei casi dubbi. */
 export const COVERAGE_BASIS =
-  'Guardo solo i saldi registrati in magazzino: non tolgo i lotti scaduti né gli ingredienti già impegnati dai piani di produzione aperti.';
+  'Conto solo le giacenze registrate: non tolgo i lotti scaduti né quanto impegnato dai piani aperti.';
 
-const MAX_COVERED = 30;
-const MAX_OTHERS = 10;
+const MAX_COVERED = 10;
+const MAX_OTHERS = 6;
 
 // Le quantità si arrotondano SOLO qui, nel testo: il calcolo (modules/production/coverage.ts) resta a precisione
 // piena. `formatQuantityFull` le scrive per intero (fino a 7 decimali): una mancanza positiva non diventa mai
@@ -71,16 +71,16 @@ function brief(c: RecipeCoverage): string {
 function noneCovered(all: number, short: number, open: number): string {
   if (open === 0) {
     return all === 1
-      ? 'Secondo le giacenze registrate, per l\'unica ricetta attiva non risultano gli ingredienti di una dose intera.'
-      : `Secondo le giacenze registrate, per nessuna delle ${all} ricette attive ci sono gli ingredienti di una dose intera.`;
+      ? '❌ Non hai gli ingredienti per una dose della tua unica ricetta.'
+      : `❌ Non hai gli ingredienti per una dose di nessuna delle ${all} ricette.`;
   }
   if (short === 0) {
     return all === 1
-      ? 'Non posso dirti se puoi fare l\'unica ricetta attiva: mancano dei dati per valutarla.'
-      : `Non posso dirti quali ricette puoi fare: per tutte e ${all} le ricette attive mancano dei dati per valutarle.`;
+      ? '❓ Non posso dirlo: alla tua unica ricetta mancano dei dati.'
+      : `❓ Non posso dirlo: a tutte e ${all} le ricette mancano dei dati.`;
   }
-  return `Secondo le giacenze registrate gli ingredienti non bastano per una dose intera di ${short} ${short === 1 ? 'ricetta' : 'ricette'} su ${all} attive; `
-    + (open === 1 ? 'per l\'altra non posso dirlo, mancano dei dati.' : `per le altre ${open} non posso dirlo, mancano dei dati.`);
+  return `❌ Nessuna ricetta pronta: per ${short} su ${all} mancano ingredienti, `
+    + (open === 1 ? 'per l\'altra mancano dei dati.' : `per le altre ${open} mancano dei dati.`);
 }
 
 function sharedNote(shared: Awaited<ReturnType<typeof production.getRecipeCoverage>>['shared']): string[] {
@@ -167,16 +167,16 @@ export const coverage: ReadAction<CoveragePayload> = {
     if (covered.length === 0) {
       out.push(noneCovered(all.length, short.length, open.length));
     } else {
-      out.push(`Secondo le giacenze registrate hai gli ingredienti per almeno una dose intera di ${covered.length} ${covered.length === 1 ? 'ricetta' : 'ricette'} su ${all.length} attiv${all.length === 1 ? 'a' : 'e'}:`);
+      out.push(`✅ Puoi fare ${covered.length} ${covered.length === 1 ? 'ricetta' : 'ricette'} su ${all.length}:`);
       out.push(...covered.slice(0, MAX_COVERED).map((c) => `• ${c.recipeName}${c.maxBatches !== null && c.maxBatches > 1 ? ` (fino a ${doses(c.maxBatches)})` : ''}`));
       if (covered.length > MAX_COVERED) out.push(`• …e altre ${covered.length - MAX_COVERED}`);
     }
-    if (short.length > 0) out.push(`Non bastano per: ${capped(short.map(brief), MAX_OTHERS)}.`);
-    if (open.length > 0) out.push(`Non riesco a valutare: ${capped(open.map(brief), MAX_OTHERS)}.`);
+    if (short.length > 0) out.push(`${covered.length > 0 ? '❌ ' : ''}Non bastano per: ${capped(short.map(brief), MAX_OTHERS)}.`);
+    if (open.length > 0) out.push(`${covered.length > 0 ? '❓ ' : ''}Non riesco a valutare: ${capped(open.map(brief), MAX_OTHERS)}.`);
     out.push(...sharedNote(report.shared), COVERAGE_BASIS);
     if (short.length + open.length > 0) {
       const example = (short[0] ?? open[0]).recipeName.toLowerCase();
-      out.push(`Per il dettaglio di una ricetta scrivimi, ad esempio, «che cosa mi manca per ${example}?».`);
+      out.push(`Dettaglio: «che cosa mi manca per ${example}?»`);
     }
     return out;
   },

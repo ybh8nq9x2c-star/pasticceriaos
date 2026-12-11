@@ -56,4 +56,20 @@ describe('domanda in sospeso e messaggio nuovo', () => {
     expect(body(done)).toMatch(/Crostata · 1 dose/u);
     expect(body(done)).not.toMatch(/Cornetti vuoti ·/u);
   });
+
+  it('due domande da un solo messaggio: una alla volta, la risposta va a quella mostrata', async () => {
+    await cancelAll();
+    const first = await w.chat.say('ho buttato della farina. ho contato il burro');
+    console.info(`\n── due domande ──\n${body(first)}\n──`);
+    expect(body(first)).toMatch(/Farina 00/u);
+    expect(body(first)).not.toMatch(/Burro/u);
+    expect(body(first)).toMatch(/Poi un'altra domanda\./u);
+    const second = await w.chat.say('2 kg');
+    console.info(`\n── dopo la prima ──\n${body(second)}\n──`);
+    expect(body(second)).toMatch(/Farina 00[\s\S]*2\s?kg/u);
+    expect(body(second)).toMatch(/Quanto Burro\?/u);
+    const third = await w.chat.say('8 kg');
+    expect(body(third)).toMatch(/Burro[\s\S]*8\s?kg/u);
+    expect(body(third)).not.toMatch(/Farina 00/u);
+  });
 });

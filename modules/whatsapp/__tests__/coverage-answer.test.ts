@@ -36,7 +36,7 @@ describe('risposta: elenco delle ricette', () => {
   it('due ricette coperte una per una che insieme NON ci stanno: lo dice', async () => {
     serve([brioche, crostata], { farina: 10, burro: 0.6, uova: 12 });
     const out = await answer({});
-    expect(out).toMatch(/almeno una dose intera di 2 ricette su 2 attive:/);
+    expect(out).toMatch(/Puoi fare 2 ricette su 2:/);
     expect(out).toMatch(/Le valuto una per volta: Brioche, Crostata usano le stesse scorte \(Burro, Farina 00\)\. Tutte insieme non ci stanno: Burro non basta per farle tutte\./);
     expect(out).toContain(COVERAGE_BASIS);
   });
@@ -56,7 +56,7 @@ describe('risposta: elenco delle ricette', () => {
   it('una sola ricetta attiva, senza il saldo di un ingrediente: «non posso dirlo», non «non bastano»', async () => {
     serve([crostata], { farina: 10, burro: 5 });
     const out = await answer({});
-    expect(out.split('\n')[0]).toBe('Non posso dirti se puoi fare l\'unica ricetta attiva: mancano dei dati per valutarla.');
+    expect(out.split('\n')[0]).toBe('❓ Non posso dirlo: alla tua unica ricetta mancano dei dati.');
     expect(out).not.toMatch(/non risultano gli ingredienti|non bastano/i);
     expect(out).toMatch(/Non riesco a valutare: Crostata \(manca il saldo di Uova\)\./);
     expect(out).toMatch(/«che cosa mi manca per crostata\?»/);
@@ -70,7 +70,7 @@ describe('risposta: elenco delle ricette', () => {
     it('tutte valutabili e scoperte: «per nessuna … ci sono gli ingredienti»', async () => {
       serve([brioche, crostata], { farina: 0.1, burro: 0.1, uova: 12 });
       const out = await answer({});
-      expect(out.split('\n')[0]).toBe('Secondo le giacenze registrate, per nessuna delle 2 ricette attive ci sono gli ingredienti di una dose intera.');
+      expect(out.split('\n')[0]).toBe('❌ Non hai gli ingredienti per una dose di nessuna delle 2 ricette.');
       expect(out).toMatch(/Non bastano per: Brioche \(mancano Farina 00, Burro\), Crostata \(mancano Farina 00, Burro\)\./);
       expect(out).not.toMatch(/Non riesco a valutare|non posso dirlo|mancano dei dati/);
       expect(out).toContain(COVERAGE_BASIS);
@@ -79,21 +79,21 @@ describe('risposta: elenco delle ricette', () => {
     it('alcune scoperte e altre incerte: le due cose già nella prima frase', async () => {
       serve([brioche, crostata], { farina: 10, burro: 0.3 });
       const out = await answer({});
-      expect(out.split('\n')[0]).toBe('Secondo le giacenze registrate gli ingredienti non bastano per una dose intera di 1 ricetta su 2 attive; per l\'altra non posso dirlo, mancano dei dati.');
+      expect(out.split('\n')[0]).toBe('❌ Nessuna ricetta pronta: per 1 su 2 mancano ingredienti, per l\'altra mancano dei dati.');
       expect(out).toMatch(/Non bastano per: Brioche \(manca Burro\)\./);
       expect(out).toMatch(/Non riesco a valutare: Crostata \(manca il saldo di Uova\)\./);
       expect(out).toMatch(/«che cosa mi manca per brioche\?»/);
       // Con più ricette incerte (anche una senza ingredienti registrati) il conto resta quello degli stati.
       serve([brioche, crostata, senzaRighe], { farina: 10, burro: 0.3 });
       const three = await answer({});
-      expect(three.split('\n')[0]).toBe('Secondo le giacenze registrate gli ingredienti non bastano per una dose intera di 1 ricetta su 3 attive; per le altre 2 non posso dirlo, mancano dei dati.');
+      expect(three.split('\n')[0]).toBe('❌ Nessuna ricetta pronta: per 1 su 3 mancano ingredienti, per le altre 2 mancano dei dati.');
       expect(three).toMatch(/Non riesco a valutare: Crostata \(manca il saldo di Uova\), Sfoglia \(la ricetta non ha ingredienti registrati\)\./);
     });
 
     it('tutte incerte: nessun «non bastano», si dice che mancano i dati', async () => {
       serve([brioche, crostata], {});
       const out = await answer({});
-      expect(out.split('\n')[0]).toBe('Non posso dirti quali ricette puoi fare: per tutte e 2 le ricette attive mancano dei dati per valutarle.');
+      expect(out.split('\n')[0]).toBe('❓ Non posso dirlo: a tutte e 2 le ricette mancano dei dati.');
       expect(out).not.toMatch(/Non bastano per|per nessuna delle/);
       expect(out).toMatch(/Non riesco a valutare: Brioche \(mancano i saldi di Burro, Farina 00\), Crostata \(mancano i saldi di Burro, Farina 00, Uova\)\./);
       expect(out).toContain(COVERAGE_BASIS);
@@ -105,10 +105,10 @@ describe('risposta: elenco delle ricette', () => {
     const many: CoverageRecipe[] = Array.from({ length: 80 }, (_, i) => ({ id: id(100 + i), name: `Ricetta ${String(i).padStart(2, '0')}`, ingredients: [{ quantity: 1, unit: 'kg' as const, product: { id: `solo-${i}`, name: `Ingrediente ${i}`, unit: 'kg' as const } }] }));
     serve(many, Object.fromEntries(many.slice(0, 45).map((_, i) => [`solo-${i}`, 5])));
     const out = await answer({});
-    expect(out).toMatch(/45 ricette su 80 attive/);
-    expect(out).toMatch(/…e altre 15/);
-    expect(out).toMatch(/Non riesco a valutare: .* e altre 25\./);
-    expect(out.length).toBeLessThan(3500);
+    expect(out).toMatch(/Puoi fare 45 ricette su 80/);
+    expect(out).toMatch(/…e altre 35/);
+    expect(out).toMatch(/Non riesco a valutare: .* e altre 29\./);
+    expect(out.length).toBeLessThan(1200);
   });
 });
 
@@ -174,7 +174,7 @@ describe('risposta: scorte in kg e dosi in grammi', () => {
     expect(one).toMatch(/^Glassa, 1 dose: no, secondo le giacenze registrate gli ingredienti non bastano\.$/m);
     expect(one).toContain('• Vaniglia Bourbon: servono 0,0004 kg, in magazzino 0 kg → mancano 0,0004 kg');
     const all = await answer({});
-    expect(all).toMatch(/per l'unica ricetta attiva non risultano gli ingredienti di una dose intera\./);
+    expect(all).toMatch(/Non hai gli ingredienti per una dose della tua unica ricetta\./);
     expect(all).toMatch(/Non bastano per: Glassa \(manca Vaniglia Bourbon\)\./);
     // Senza saldo registrato il fabbisogno si legge lo stesso.
     serve([glassa], {});

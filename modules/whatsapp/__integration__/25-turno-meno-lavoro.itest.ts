@@ -116,7 +116,7 @@ describe('4B · «Salva in bozza»: ciò che resta da coprire, l\'effetto detto,
     expect(body(saved)).toMatch(/salvato in bozza/u);
     expect(body(saved)).toMatch(/Mancano ancora 1 kg di burro\./u);
     // Subito sotto, l'ordine dei mancanti da inviare con un tocco: finché non si tocca, nessun ordine.
-    expect(body(saved)).toMatch(/Mancano 1 ingrediente[\s\S]*burro 1 kg/u);
+    expect(body(saved)).toMatch(/Manca 1 ingrediente[\s\S]*burro 1 kg/u);
     expect(body(saved)).toMatch(/Apri il piano/u);
     expect((await dosesOn(w, D, w.recipes.brioche)).map((i) => i.batch_count)).toEqual([20]);
     expect(await stockOf(w, w.ingredients.burro)).toBe(burro);

@@ -10,7 +10,7 @@
 // giorno com'era: una seconda conferma non somma due volte, trova lo stato cambiato.
 // Chi ha un profilo in sola lettura riceve la stessa simulazione da `production.simulate`, senza salvataggio.
 import { z } from 'zod';
-import { PLAN_ORDER } from './plan-orders';
+import { PLAN_ORDER, planOrderFor } from './plan-orders';
 import { BusinessRuleError } from '@/lib/errors';
 import * as production from '@/modules/production/service';
 import {
@@ -195,7 +195,7 @@ export const planCheck: WriteAction<CheckPayload, CheckResolved> = {
           : []),
         link ? `${label}: ${link}` : `${label}: lo trovi in Oggi e in Produzione.`,
       ],
-      ...(resolved.short.length > 0 ? { next: { actionId: PLAN_ORDER, payload: { planId: plan.id } } } : {}),
+      ...(resolved.short.length > 0 ? { next: { actionId: PLAN_ORDER, payload: planOrderFor(resolved.planDate) } } : {}),
     };
   },
 };

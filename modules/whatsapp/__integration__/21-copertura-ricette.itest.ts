@@ -92,7 +92,7 @@ describe('1 · la sequenza della schermata, attraverso il motore condiviso', () 
     expect(body(await a.chat.say('Quanto farina ho?'))).toMatch(/Farina 00: 50\s?kg/);
     const out = body(await a.chat.say(QUESTION));
     NOT_HELP(out);
-    expect(out).toMatch(/Secondo le giacenze registrate hai gli ingredienti per almeno una dose intera di 3 ricette su 3 attive:/);
+    expect(out).toMatch(/Puoi fare 3 ricette su 3:/);
     expect(out).toMatch(/• Brioche \(fino a 24 dosi\)/);
     expect(out).toMatch(/• Cornetti vuoti \(fino a 40 dosi\)/);
     expect(out).toMatch(/• Crostata \(fino a 100 dosi\)/);
@@ -108,7 +108,7 @@ describe('1 · la sequenza della schermata, attraverso il motore condiviso', () 
     for (const text of ['Che cosa posso produrre oggi?', 'cosa posso fare con quello che ho in magazzino', 'che ricette potrei fare con le scorte?']) {
       const out = body(await a.chat.say(text));
       NOT_HELP(out);
-      expect(out, text).toMatch(/3 ricette su 3 attive/);
+      expect(out, text).toMatch(/3 ricette su 3:/);
     }
   });
 
@@ -230,7 +230,7 @@ describe('3 · ruoli: il viewer legge, non scrive', () => {
   it('il viewer riceve la copertura; una sua scrittura resta rifiutata', async () => {
     const out = body(await viewer.chat.say(QUESTION));
     NOT_HELP(out);
-    expect(out).toMatch(/3 ricette su 3 attive/);
+    expect(out).toMatch(/3 ricette su 3:/);
     expect(body(await viewer.chat.say('E per la crostata?'))).toMatch(/Crostata, 1 dose: sì/);
     const moved = await movements(a);
     const write = await viewer.chat.say('ho contato 3 kg di burro');
@@ -260,7 +260,7 @@ describe('4a · nessuna ricetta coperta: ingredienti che non bastano o dati che 
     const out = body(await d.chat.say(QUESTION));
     show('Motore · pasticceria D · tutte valutabili e scoperte', out);
     NOT_HELP(out);
-    expect(out.split('\n')[0]).toBe('Secondo le giacenze registrate, per nessuna delle 3 ricette attive ci sono gli ingredienti di una dose intera.');
+    expect(out.split('\n')[0]).toBe('❌ Non hai gli ingredienti per una dose di nessuna delle 3 ricette.');
     expect(out).toMatch(/Non bastano per: Brioche \(mancano .*\), Cornetti vuoti \(mancano .*\), Crostata \(mancano .*\)\./);
     expect(out).not.toMatch(/Non riesco a valutare|non posso dirlo|mancano dei dati/);
     expect(out).toContain(COVERAGE_BASIS);
@@ -273,7 +273,7 @@ describe('4a · nessuna ricetta coperta: ingredienti che non bastano o dati che 
     const out = body(await e.chat.say(QUESTION));
     show('Motore · pasticceria E · tutte incerte', out);
     NOT_HELP(out);
-    expect(out.split('\n')[0]).toBe('Non posso dirti quali ricette puoi fare: per tutte e 3 le ricette attive mancano dei dati per valutarle.');
+    expect(out.split('\n')[0]).toBe('❓ Non posso dirlo: a tutte e 3 le ricette mancano dei dati.');
     expect(out).not.toMatch(/Non bastano per|per nessuna delle/);
     expect(out).toMatch(/Non riesco a valutare: Brioche \(mancano i saldi di .*\), Cornetti vuoti \(mancano i saldi di .*\), Crostata \(mancano i saldi di .*Zucchero.*\)\./);
     // La spiegazione resta: scorte condivise, lotti, impegni dei piani.
@@ -289,7 +289,7 @@ describe('4 · due pasticcerie con gli stessi nomi e scorte diverse', () => {
     show('Motore · pasticceria B · alcune ricette scoperte, una incerta', mine);
     NOT_HELP(mine);
     // Due ricette scoperte di sicuro, la crostata incerta: lo dice già la prima frase.
-    expect(mine.split('\n')[0]).toBe('Secondo le giacenze registrate gli ingredienti non bastano per una dose intera di 2 ricette su 3 attive; per l\'altra non posso dirlo, mancano dei dati.');
+    expect(mine.split('\n')[0]).toBe('❌ Nessuna ricetta pronta: per 2 su 3 mancano ingredienti, per l\'altra mancano dei dati.');
     expect(mine).toMatch(/Non bastano per: Brioche \(mancano .*\), Cornetti vuoti \(mancano? .*\)\./);
     // Lo zucchero di B non ha mai avuto un movimento: non è «manca lo zucchero», è «manca il saldo dello zucchero».
     expect(mine).toMatch(/Non riesco a valutare: Crostata \(manca il saldo di Zucchero\)\./);
@@ -323,7 +323,7 @@ describe('4 · due pasticcerie con gli stessi nomi e scorte diverse', () => {
 describe('5 · saldi e ricette che non si possono dare per buoni', () => {
   it('elenco: negativo e zero sono «manca», unità incompatibile e ricetta vuota sono «non valutabile», l\'inattiva non c\'è', async () => {
     const out = body(await c.chat.say(QUESTION));
-    expect(out).toMatch(/almeno una dose intera di 1 ricetta su 6 attive:/);
+    expect(out).toMatch(/Puoi fare 1 ricetta su 6:/);
     expect(out).toMatch(/• Focaccia \(fino a 5 dosi\)/);
     expect(out).toMatch(/Non bastano per: Brioche \(manca Burro\), Cornetti vuoti \(manca Burro\), Crostata \(manca Zucchero\)\./);
     expect(out).toMatch(/Non riesco a valutare: Crema \(unità non convertibile: Latte intero\), Torta nuda \(la ricetta non ha ingredienti registrati\)\./);
@@ -359,7 +359,7 @@ describe('6 · guasto di lettura: nessun elenco al posto del dato', () => {
     vi.spyOn(production, 'getRecipeCoverage').mockRejectedValueOnce(new Error('socket hang up'));
     const out = body(await a.chat.say(QUESTION));
     expect(out).toMatch(/Per un problema tecnico non sono riuscito a leggere il dato dal gestionale/);
-    expect(out).not.toMatch(/Brioche|Crostata|ricette su|Secondo le giacenze/);
+    expect(out).not.toMatch(/Brioche|Crostata|ricette su|Puoi fare/);
     expect(await proposals(a)).toBe(before);
   });
 });
@@ -397,7 +397,7 @@ describe('7 · consegna: chi ha perso l\'accesso non riceve i dati', () => {
   it('lo stesso messaggio consegnato due volte: una sola risposta, nessuna rilettura', async () => {
     const spy = vi.spyOn(production, 'getRecipeCoverage');
     const message = a.chat.textMessage(QUESTION);
-    expect(body(await a.chat.deliver(message))).toMatch(/3 ricette su 3 attive/);
+    expect(body(await a.chat.deliver(message))).toMatch(/3 ricette su 3:/);
     expect(await a.chat.deliver(message)).toHaveLength(0);
     expect(spy).toHaveBeenCalledTimes(1);
   });
@@ -408,7 +408,7 @@ describe('8 · richieste miste: vietate, consultazioni, proposte', () => {
     const before = { suppliers: await count(a, 'suppliers'), proposals: await proposals(a) };
     const out = body(await a.chat.say('Crea il fornitore Rossi Nuovo e dimmi che ricette posso fare con le scorte'));
     expect(out).toContain(FORBIDDEN_REPLY.suppliers);
-    expect(out).toMatch(/3 ricette su 3 attive/);
+    expect(out).toMatch(/3 ricette su 3:/);
     expect(await count(a, 'suppliers')).toBe(before.suppliers);
     expect(await proposals(a)).toBe(before.proposals);
     const settings = body(await a.chat.say('cambia la soglia del burro e dimmi se mi bastano gli ingredienti per la crostata'));
@@ -419,7 +419,7 @@ describe('8 · richieste miste: vietate, consultazioni, proposte', () => {
   it('consultazione e modifica nello stesso messaggio: la prima risponde, la seconda resta una proposta da confermare; doppio tap, un solo piano', async () => {
     const plans = await count(a, 'production_plans');
     const out = await a.chat.say('Che ricette posso fare con le scorte? Domani 2 infornate di crostata');
-    expect(body(out)).toMatch(/3 ricette su 3 attive/);
+    expect(body(out)).toMatch(/3 ricette su 3:/);
     expect(body(out)).toMatch(/Piano di domani/);
     expect(await count(a, 'production_plans')).toBe(plans);
     // Un «ok» scritto non conferma.
@@ -437,7 +437,7 @@ describe('8 · richieste miste: vietate, consultazioni, proposte', () => {
     expect(after).toMatch(/Bastano fino a 100 dosi\./);
     expect(after).toContain(COVERAGE_BASIS);
     // …mentre il fabbisogno DEL PIANO resta la sua domanda.
-    expect(body(await a.chat.say('Che cosa manca per il piano di domani?'))).toMatch(/Fabbisogno del piano di domani/);
+    expect(body(await a.chat.say('Che cosa manca per il piano di domani?'))).toMatch(/Piano di domani/);
   });
 });
 
@@ -520,7 +520,7 @@ describe('9 · dal webhook Telegram alla risposta (route vera, Telegram finto lo
     show('Telegram · pasticceria A · seconda risposta', recipes.text);
     expect(recipes.status).toBe(200);
     NOT_HELP(recipes.text);
-    expect(recipes.text).toMatch(/almeno una dose intera di 3 ricette su 3 attive:/);
+    expect(recipes.text).toMatch(/Puoi fare 3 ricette su 3:/);
     expect(recipes.text).toMatch(/• Brioche \(fino a 24 dosi\)/);
     expect(recipes.text).toContain(COVERAGE_BASIS);
     expect(recipes.replies.every((r) => r.buttons.length === 0)).toBe(true);
@@ -537,7 +537,7 @@ describe('9 · dal webhook Telegram alla risposta (route vera, Telegram finto lo
     const seen = await post(textUpdate(viewerChat, 'Mi bastano gli ingredienti per fare la crostata?'));
     expect(seen.text).toMatch(/Crostata, 1 dose: sì/);
     const other = await post(textUpdate(otherChat, QUESTION));
-    expect(other.text).toMatch(/non bastano per una dose intera di 2 ricette su 3 attive; per l'altra non posso dirlo/);
+    expect(other.text).toMatch(/per 2 su 3 mancano ingredienti, per l'altra mancano dei dati/);
     expect(other.text).not.toMatch(/fino a 24 dosi/);
     await post(textUpdate(ownerChat, QUESTION));
     const crossed = await post(textUpdate(otherChat, 'e per 3 infornate?'));
@@ -569,7 +569,7 @@ describe('9 · dal webhook Telegram alla risposta (route vera, Telegram finto lo
     show('Telegram · pasticceria B · seconda risposta (nessuna ricetta fattibile)', recipes.text);
     expect(recipes.status).toBe(200);
     NOT_HELP(recipes.text);
-    expect(recipes.text.split('\n')[0]).toBe('Secondo le giacenze registrate gli ingredienti non bastano per una dose intera di 2 ricette su 3 attive; per l\'altra non posso dirlo, mancano dei dati.');
+    expect(recipes.text.split('\n')[0]).toBe('❌ Nessuna ricetta pronta: per 2 su 3 mancano ingredienti, per l\'altra mancano dei dati.');
     expect(recipes.text).toMatch(/Non bastano per: Brioche \(mancano .*\), Cornetti vuoti \(mancano? .*\)\./);
     expect(recipes.text).toMatch(/Non riesco a valutare: Crostata \(manca il saldo di Zucchero\)\./);
     expect(recipes.text).not.toMatch(/fino a \d+ dosi|50\s?kg/);
@@ -661,9 +661,11 @@ describe('10 · scorte in kg e dosi in grammi: nessun arrotondamento prima del c
     const out = body(await k.chat.say('Che cosa manca per il piano di domani?'));
     expect(out).toContain('• Vaniglia Bourbon: servono 0,0004 kg, in magazzino 0 kg → mancano 0,0004 kg');
     expect(out).toContain('• Cannella: servono 0,0028 kg, in magazzino 0,002 kg → mancano 0,0008 kg');
-    expect(out).toMatch(/Mancano 2 ingredienti\./);
-    expect(out).not.toMatch(/Il magazzino copre tutto/);
-    expect([await proposals(k), await movements(k)]).toEqual(before);
+    expect(out).toMatch(/mancano 2 ingredienti\./);
+    expect(out).not.toMatch(/copre tutto/iu);
+    // Una lettura: nessun movimento. L'unica riga nuova è la scelta col pulsante «Ordina i mancanti» (anteprima a parte).
+    expect([await proposals(k), await movements(k)]).toEqual([before[0] + 1, before[1]]);
+    expect(await count(k, 'whatsapp_proposals', (q) => q.eq('kind', 'choice').eq('status', 'open'))).toBeGreaterThan(0);
   });
 
   it('l\'anteprima di «Conferma produzione» dello stesso piano (sito): consumi sotto il grammo e le stesse mancanze', async () => {

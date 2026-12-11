@@ -306,7 +306,7 @@ describe('C · giornata completa per ruolo: ogni attività del campione, in chat
     // ── laboratorio, mattina ────────────────────────────────────────────────
     { id: 'T02', who: 'owner', steps: () => [{ say: 'Oggi facciamo 2 infornate di brioche' }, { tap: 'confirm' }], done: /Piano/i },
     { id: 'T01', who: 'owner', steps: () => [{ say: 'Cosa facciamo oggi?' }], done: /Brioche/ },
-    { id: 'T03', who: 'owner', steps: () => [{ say: 'Fabbisogno di oggi' }], done: /Farina 00/ },
+    { id: 'T03', who: 'owner', steps: () => [{ say: 'Fabbisogno di oggi' }], done: /Farina 00|copre tutto/ },
     { id: 'T04', who: 'owner', steps: () => [{ say: 'applica la settimana tipo' }, { tap: 'confirm' }], done: /pian/i },
     { id: 'L01', who: 'lab', steps: () => [{ say: 'Cosa facciamo oggi?' }], done: /Brioche/ },
     { id: 'L02', who: 'lab', steps: () => [{ say: 'Ho appena sfornato 24 cornetti vuoti' }, { tap: 'confirm' }], done: /Produzione registrata/ },

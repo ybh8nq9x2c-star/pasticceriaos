@@ -526,7 +526,8 @@ function asksMovements(clause: Clause): 'usage' | 'waste' | 'all' | null {
   return null;
 }
 
-const RECIPE_CARD = /\b(?:cosa c e (?:dentro|in|nel|nello|nella|nei|nelle|negli|nell)|cosa ci va|cosa contien\w*|(?:che|quali) ingredienti (?:ha|hanno|ci sono|ci vanno|usa|usiamo|contien\w*)|ingredienti (?:di|del|dello|della|dei|degli|delle|dell|per)|ricetta (?:di|del|dello|della|dei|degli|delle|dell|per)|com e fatt[oaie]|come sono fatt[ie]|composizione|dosi (?:di|del|dello|della|dei|degli|delle|dell|per)|quante porzioni|quanti pezzi (?:fa|escono|vengono|da)|scheda (?:di|del|dello|della|dei|degli|delle|dell))\b/u;
+// «60 dosi di brioche» è una quantità, non «le dosi della brioche» (dal vivo, 11/12).
+const RECIPE_CARD = /\b(?:cosa c e (?:dentro|in|nel|nello|nella|nei|nelle|negli|nell)|cosa ci va|cosa contien\w*|(?:che|quali) ingredienti (?:ha|hanno|ci sono|ci vanno|usa|usiamo|contien\w*)|ingredienti (?:di|del|dello|della|dei|degli|delle|dell|per)|ricetta (?:di|del|dello|della|dei|degli|delle|dell|per)|com e fatt[oaie]|come sono fatt[ie]|composizione|(?<!(?:\d|\b(?:una|un|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici|quindici|venti|trenta|quaranta|cinquanta|sessanta|settanta|ottanta|novanta|cento)) )dosi (?:di|del|dello|della|dei|degli|delle|dell|per)|quante porzioni|quanti pezzi (?:fa|escono|vengono|da)|scheda (?:di|del|dello|della|dei|degli|delle|dell))\b/u;
 const RECIPE_LIST = /\b(?:che|quali|quante|elenco|lista|tutte le) (?:delle |le )?ricette\b/u;
 const MARGIN = /\b(?:margin\w*|guadagn\w*|ricaric\w*|quanto (?:mi |ci )?rend\w*|a quanto (?:la |lo |le |li |il |i |l )?vend\w*|prezzo di vendita|prezzi di vendita|piu redditizi\w*|rend\w+ di piu)\b/u;
 const COST_RANK = /\b(?:ricett\w*|prodott\w*|dolci)\b.*\b(?:cost\w+ di piu|piu car[ei]|piu costos[ei])\b|\b(?:piu car[ei]|piu costos[ei]|cost\w+ di piu)\b.*\b(?:ricett\w*|prodott\w*|dolci)\b/u;
@@ -954,7 +955,7 @@ function consult(clause: Clause, ctx: InterpretContext, future: DateMention | nu
   // «cosa devo produrre oggi?», «quante brioche devo fare domani?»: è il piano del giorno.
   if (MUST_MAKE.test(t) && clause.quantities.length === 0 && (clause.question || /\b(?:cosa|quant[oaie]|quali)\b/u.test(t))) return read('production.plan_view', { date });
   // «il piano di domani è coperto dal magazzino?», «cosa devo ordinare per il piano di domani?»: è il fabbisogno.
-  if (/\bpiano\b/u.test(t) && recipes + doubts === 0 && clause.quantities.length === 0 &&
+  if (/\bpiano\b/u.test(t) && recipes + doubts === 0 && clause.quantities.length === 0 && !/\b(?:ordina|ordinami|compra|comprami)\b/u.test(t) &&
       /\b(?:copert\w*|copr\w*|ordinare|comprare|riordinare|manc\w+|bast\w+|ce la facci\w*|serv\w+|occorr\w+)\b/u.test(t)) {
     return read('production.requirements', { date });
   }
@@ -1153,6 +1154,13 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
       clause.recipes.length === 0 && clause.ingredients.length === 0 && clause.quantities.length === 0 &&
       !/\b(?:document\w*|fattur\w*|ddt|boll[ae]|ordin\w*|prenotazion\w*|ricevimenti|piano|produzione)\b/u.test(t)) {
     return read('queue.causes');
+  }
+  // «ordina quello che manca per la settimana», «ordina i mancanti di domani»: l'ordine dei mancanti dei piani, con
+  // l'anteprima un fornitore per riga e un tocco per inviare. Senza giorno: la settimana da oggi.
+  if (clause.ingredients.length === 0 && clause.quantities.length === 0 && /\b(?:ordin\w*|compr\w*)\b/u.test(t) && /\bmanc\w*\b/u.test(t)
+      && (/\b(?:settiman\w*|pian[oi]|produzione)\b/u.test(t) || future)) {
+    const range = /\bsettiman\w*\b/u.test(t) || !future ? { from: ctx.today, to: addDays(ctx.today, 6) } : { from: future.iso, to: future.iso };
+    return { type: 'write', frame: { kind: 'direct' }, notes, draft: { actionId: 'orders.from_plan', payload: range } };
   }
   // «Cosa manca?», «cosa devo ordinare?»: le scorte sotto soglia. Va letta PRIMA delle regole sugli ordini:
   // «ordinare» senza un prodotto né una quantità non è un ordine, è la domanda su che cosa serve.

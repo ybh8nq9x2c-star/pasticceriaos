@@ -99,7 +99,8 @@ function forEvent(event: repo.EventRow, transcript: StoredTranscript): StoredTra
 }
 /** `reply`: opzione che chiude senza scrivere nulla («Sto riportando il messaggio»): si risponde solo con il testo. */
 interface StoredOption { label: string; value?: string; frame?: Frame; draft?: Draft; hints?: string[]; reply?: string }
-interface StoredPending { field: string; frame?: Frame; index?: number; options?: StoredOption[]; draft?: Draft; caption?: string }
+type QueuedAsk = Extract<Built, { type: 'ask' }>;
+interface StoredPending { field: string; frame?: Frame; index?: number; options?: StoredOption[]; draft?: Draft; caption?: string; queue?: QueuedAsk[] }
 
 /** Esito «non capito» senza una spiegazione già pronta: l'unico che vale come «non era una richiesta». */
 const blank = (o: Outcome): boolean => o.type === 'unknown' && !o.explained;
@@ -117,6 +118,8 @@ interface Turn {
   created: string[];
   /** Giorno di riferimento della pagina (chat del sito), o null: vedi `Inbound.hintDay`. */
   hintDay: string | null;
+  /** Domande dello stesso messaggio ancora da fare: la prossima domanda aperta le porta con sé (una alla volta). */
+  carry?: QueuedAsk[];
 }
 
 const FRAME_ACTION: Record<Frame['kind'], string> = {
@@ -1030,10 +1033,18 @@ async function lateCaption(turn: Turn): Promise<string | null> {
 async function presentAll(turn: Turn, outcomes: Outcome[], sourceEventId: string | null): Promise<void> {
   const skipped: string[] = [];
   const unknown: Extract<Outcome, { type: 'unknown' }>[] = [];
+  // Più domande da un solo messaggio (un vocale lungo): una alla volta. Due domande aperte insieme si rubavano la
+  // risposta (dal vivo, 11/12): la seconda parte quando la prima ha avuto risposta.
+  const asks = outcomes.filter((o): o is Extract<Outcome, { type: 'ask' }> => o.type === 'ask');
+  const later = asks.slice(1);
   for (const outcome of outcomes) {
     if (outcome.type === 'ignored') skipped.push(`«${outcome.said}» — ${IGNORED_REASON[outcome.reason]}`);
     else if (outcome.type === 'unknown') unknown.push(outcome);
-    else await present(turn, outcome, sourceEventId);
+    else if (outcome.type === 'ask' && later.includes(outcome)) continue;
+    else {
+      if (outcome === asks[0] && later.length > 0) turn.carry = later;
+      await present(turn, outcome, sourceEventId);
+    }
   }
   const acted = outcomes.some((o) => o.type !== 'ignored' && o.type !== 'unknown');
   if (unknown.length > 0) {
@@ -1122,7 +1133,11 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
 }
 
 async function askFrame(turn: Turn, built: Extract<Built, { type: 'ask' }>, sourceEventId: string | null): Promise<void> {
-  const pending: StoredPending = { field: built.pending.field, frame: built.pending.frame, index: built.pending.index, options: built.pending.options };
+  const queue = turn.carry ?? [];
+  turn.carry = undefined;
+  const pending: StoredPending = { field: built.pending.field, frame: built.pending.frame, index: built.pending.index, options: built.pending.options, ...(queue.length > 0 ? { queue } : {}) };
+  const notes = queue.length > 0 ? [...built.notes, queue.length === 1 ? 'Poi un\'altra domanda.' : `Poi altre ${queue.length} domande.`] : built.notes;
+  built = { ...built, notes };
   const proposal = await insertProposal(turn, {
     organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'question',
     actionId: FRAME_ACTION[built.pending.frame.kind], payload: { draft: null, frame: built.pending.frame, notes: built.notes } satisfies StoredPayload,
@@ -1533,7 +1548,15 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
   const built = answerPending({ field: pending.field, frame: pending.frame, index: pending.index, options: pending.options as Pending['options'] }, reply, ictx);
   if (!built || built.type === 'unknown' || built.type === 'ignored' || built.type === 'forbidden') return false;
   await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+  // Le domande rimaste dallo stesso messaggio: se la risposta apre un'altra domanda la seguono, altrimenti parte la prossima.
+  if (pending.queue?.length) turn.carry = pending.queue;
   await present(turn, built, proposal.source_event_id);
+  if (turn.carry?.length) {
+    const [next, ...rest] = turn.carry;
+    turn.carry = rest;
+    await askFrame(turn, next, proposal.source_event_id);
+  }
+  turn.carry = undefined;
   return true;
 }
 

@@ -2,7 +2,7 @@
 // produzione effettiva, completamento, settimana tipo ESISTENTE.
 // Servizi: modules/production/service.ts. Mai `saveWeekTemplate` (impostazione).
 import { z } from 'zod';
-import { PLAN_ORDER } from './plan-orders';
+import { PLAN_ORDER, planOrderFor, rangeShortage } from './plan-orders';
 import { BusinessRuleError } from '@/lib/errors';
 import { formatQuantityFull } from '@/lib/units';
 import * as production from '@/modules/production/service';
@@ -59,13 +59,21 @@ export const requirements: ReadAction<{ date: string }> = {
     if (rows.length === 0) return [`Il piano di ${formatDate(date, ctx.today)} non ha ingredienti da calcolare.`];
     const short = rows.filter((r) => r.shortage > 0);
     const odd = rows.filter((r) => r.status === 'unit_incompatible');
-    return [
-      `Fabbisogno del piano di ${formatDate(date, ctx.today)}:`,
-      // Per intero (fino a 7 decimali): 0,4 g su una scorta in kg si leggono «0,0004 kg», mai «0 kg».
-      ...rows.map((r) => `• ${r.ingredientName}: servono ${formatQuantityFull(r.totalRequired)} ${r.unit}, in magazzino ${formatQuantityFull(r.currentStock)} ${r.unit}${r.shortage > 0 ? ` → mancano ${formatQuantityFull(r.shortage)} ${r.unit}` : ''}`),
-      short.length === 0 ? 'Il magazzino copre tutto.' : `Mancano ${short.length} ingredient${short.length === 1 ? 'e' : 'i'}.`,
-      ...(odd.length > 0 ? [`Attenzione: ${odd.map((r) => r.ingredientName).join(', ')} ha righe con unità non convertibili, escluse dal totale.`] : []),
-    ];
+    const day = formatDate(date, ctx.today);
+    const oddLine = odd.length > 0 ? [`⚠️ ${odd.map((r) => r.ingredientName).join(', ')}: unità non convertibile, esclus${odd.length === 1 ? 'o' : 'i'} dal conto.`] : [];
+    // Prima il problema, poi il gesto che lo risolve: solo ciò che manca, e il pulsante per ordinarlo.
+    if (short.length === 0) return [`✅ Piano di ${day}: il magazzino copre tutto.`, ...oddLine];
+    const covered = rows.length - short.length;
+    return {
+      lines: [
+        `⚠️ Piano di ${day}: ${short.length === 1 ? 'manca 1 ingrediente' : `mancano ${short.length} ingredienti`}.`,
+        // Per intero (fino a 7 decimali): 0,4 g su una scorta in kg si leggono «0,0004 kg», mai «0 kg».
+        ...short.map((r) => `• ${r.ingredientName}: servono ${formatQuantityFull(r.totalRequired)} ${r.unit}, in magazzino ${formatQuantityFull(r.currentStock)} ${r.unit} → mancano ${formatQuantityFull(r.shortage)} ${r.unit}`),
+        ...(covered > 0 ? [`Il resto è coperto (${covered}).`] : []),
+        ...oddLine,
+      ],
+      offers: [{ label: 'Ordina i mancanti', actionId: PLAN_ORDER, payload: planOrderFor(date) }],
+    };
   },
 };
 
@@ -172,7 +180,7 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
         ...plan.items.map((i) => `• ${i.recipeName} · ${output(i)}`),
       ],
       // Mancava qualcosa: subito dopo, l'ordine dei mancanti (un tocco per inviarlo).
-      ...(resolved.short && resolved.short.length > 0 ? { next: { actionId: PLAN_ORDER, payload: { planId: plan.id } } } : {}),
+      ...(resolved.short && resolved.short.length > 0 ? { next: { actionId: PLAN_ORDER, payload: planOrderFor(resolved.planDate) } } : {}),
     };
   },
 };
@@ -420,11 +428,17 @@ export const applyTemplate: WriteAction<Record<string, never>, { days: number }>
   },
   async apply(_resolved, ctx) {
     const result = await production.applyWeekTemplate();
+    // La settimana appena pianificata: se manca qualcosa, l'ordine dei mancanti è il tocco successivo.
+    const days = [...result.created, ...result.skipped].sort();
+    const range = days.length > 0 ? { from: days[0], to: days[days.length - 1] } : null;
+    const missing = range && result.created.length > 0 ? await rangeShortage(range) : [];
     return {
       lines: [
         result.created.length > 0 ? `Piani creati: ${result.created.map((d) => formatDate(d, ctx.today)).join(', ')}.` : 'Nessun piano nuovo da creare.',
         ...(result.skipped.length > 0 ? [`Già presenti, non toccati: ${result.skipped.map((d) => formatDate(d, ctx.today)).join(', ')}.`] : []),
+        ...(missing.length > 0 ? [`⚠️ Per la settimana ${missing.length === 1 ? 'manca 1 ingrediente' : `mancano ${missing.length} ingredienti`}.`] : []),
       ],
+      ...(missing.length > 0 && range ? { next: { actionId: PLAN_ORDER, payload: range } } : {}),
     };
   },
 };

@@ -71,8 +71,8 @@ describe('pratica DDT da una foto: la demo del magazziniere', () => {
     const opened = show('«Merce arrivata»', out);
     expect(opened).toMatch(/Pratica aperta: DDT 3304 del 05\/12\/2026 · 15 righe/u);
     expect(opened).toContain('Nessun carico a magazzino per ora.');
-    expect(opened).toMatch(/Sul DDT leggo il fornitore «DOLCE FORNITURE SINTETICHE S\.R\.L\.» \(P\. IVA 09876543210 · ordini@dolce-forniture\.example\.test · tel\. 0000\.11\.22\.33\)/u);
-    expect(opened).toContain('Aggiungi fornitore');
+    expect(opened).toMatch(/Fornitore «DOLCE FORNITURE SINTETICHE S\.R\.L\.» \(P\. IVA 09876543210 · ordini@dolce-forniture\.example\.test · tel\. 0000\.11\.22\.33\)/u);
+    expect(opened).toContain('aggiungilo dall\'app');
     expect(opened).toContain('Collega a un fornitore esistente');
     const { data } = await w.db.from('purchase_receipts').select('id, supplier_id, status, source_document_id').eq('organization_id', w.orgId).eq('ddt_number', '3304').single();
     receiptId = data!.id;

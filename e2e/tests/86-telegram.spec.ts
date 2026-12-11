@@ -816,7 +816,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     const question = textOf(step);
     note(`T12: domanda aperta =\n${question}`);
     expect(question).toMatch(new RegExp(`Pratica aperta: DDT ${number} del 10/12/2026 · 15 righe`));
-    expect(question).toContain('Sul DDT leggo il fornitore «FORNITURE DOLCIARIE ESEMPIO S.r.l.»');
+    expect(question).toContain('Fornitore «FORNITURE DOLCIARIE ESEMPIO S.r.l.»');
     expect(question).not.toMatch(/1 di 1|WhatsApp/);
     const receipt = one(`select id from purchase_receipts where organization_id = '${TG_ORG}' and ddt_number = '${number}'`);
     expect(receipt).toBeTruthy();
@@ -854,7 +854,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     const linked = textOf(step);
     note(`T12: dopo «Collega» =\n${linked}`);
     expect(linked).toContain(`Pratica collegata a ${NAME}`);
-    expect(linked).not.toContain('Sul DDT leggo il fornitore');
+    expect(linked).not.toContain('non è tra i tuoi fornitori');
 
     expect(one(`select supplier_id from purchase_receipts where id = '${receipt}'`)).toBe(supplier);
     expect(one(`select count(*) from suppliers where organization_id = '${TG_ORG}' and name ilike 'forniture dolciarie esempio%'`)).toBe('1');
