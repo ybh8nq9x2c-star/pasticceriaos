@@ -62,4 +62,14 @@ doveva aprire Telegram. Due agenti diversi per la stessa persona: capacità dive
   ripete. Dettaglio, ciclo dei file e limiti in `docs/agent-web-operations.md`.
 - La 101 è stata provata anche come aggiornamento di un database alla 100 con dati, con il codice di prima nell'
   intervallo DB → app e dopo un rollback del solo codice (runbook §42.1).
+- Persone diverse nello stesso browser (11 dicembre 2026): l'identità resta solo quella della sessione, ma il
+  pannello manda con ogni richiesta la chiave opaca (persona e pasticceria) della conversazione che stava mostrando.
+  Se la sessione è di un altro il server risponde `identity_changed` senza acquisire, riprendere o verificare nulla, e
+  il pannello dimentica ciò che teneva in memoria della persona di prima. La chiave non autorizza niente: senza di
+  essa valgono comunque i controlli su persona e pasticceria di eventi, proposte e file.
+- Vocale: parte solo con «Ferma e invia»; ogni altro arresto lo scarta e spegne il microfono. Nessuna conferma in
+  più rispetto al motore.
+- Apertura del pannello: il codice della chat si importa al tocco (`import()`, non `next/dynamic`: il confine
+  Suspense costava 300 ms a ogni apertura) e la lettura della conversazione parte insieme. Misure e compromessi in
+  `docs/agent-web-operations.md` §8.1.
 - Limiti noti: in `modules/whatsapp/AGENTS.md` › «Limiti noti».
