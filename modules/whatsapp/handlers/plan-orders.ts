@@ -8,7 +8,7 @@ import { BusinessRuleError } from '@/lib/errors';
 import * as ordering from '@/modules/ordering/service';
 import type { Incoming, PlanShortage } from '@/modules/ordering/plan-shortage';
 import { DISPATCH_COPY, type DispatchState } from '@/modules/ordering/status-display';
-import { formatDate, formatQty } from '../language';
+import { amountText, formatDate } from '../language';
 import { WRITERS, blocked, type WriteAction } from '../contract';
 
 export const PLAN_ORDER = 'orders.from_plan';
@@ -25,7 +25,7 @@ export async function rangeShortage({ from, to }: Range): Promise<PlanShortage[]
 }
 
 const comingLine = (coming: readonly Incoming[]) => (coming.length > 0
-  ? [`Già in arrivo, non lo riordino: ${coming.map((c) => `${c.name.toLowerCase()} ${formatQty(c.amount)} ${c.unit}`).join(', ')}.`] : []);
+  ? [`Già in arrivo, non lo riordino: ${coming.map((c) => `${c.name.toLowerCase()} ${amountText(c.amount, c.unit)}`).join(', ')}.`] : []);
 
 /** «Bianchi: burro 2 kg, panna 1 l» — un fornitore per riga, i senza fornitore a parte. */
 export function shortageLines(rows: readonly PlanShortage[]): { bySupplier: string[]; orphans: string[] } {
@@ -37,7 +37,7 @@ export function shortageLines(rows: readonly PlanShortage[]): { bySupplier: stri
     groups.set(key, [...(groups.get(key) ?? []), r]);
   }
   return {
-    bySupplier: [...groups.entries()].map(([name, list]) => `• ${name}: ${list.map((r) => `${r.ingredientName.toLowerCase()} ${formatQty(r.shortage)} ${r.unit}`).join(', ')}`),
+    bySupplier: [...groups.entries()].map(([name, list]) => `• ${name}: ${list.map((r) => `${r.ingredientName.toLowerCase()} ${amountText(r.shortage, r.unit)}`).join(', ')}`),
     orphans,
   };
 }
@@ -59,7 +59,7 @@ export const orderFromPlan: WriteAction<Range, Range & { suppliers: number }> = 
     }
     const { bySupplier, orphans } = shortageLines(rows);
     if (bySupplier.length === 0) {
-      return blocked(`Mancano ${orphans.join(', ')}, ma nessuno ha un fornitore: aggiungilo all'ingrediente dal sito e riprova.`);
+      return blocked(`⚠️ Non posso ordinarli: ${orphans.join(', ')} non hanno un fornitore. Aggiungilo nella scheda dell'ingrediente sul sito, poi scrivimi «ordina i mancanti di ${span(range, ctx.today)}».`);
     }
     return {
       kind: 'ready',

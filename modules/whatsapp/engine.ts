@@ -618,12 +618,24 @@ async function readMedia(turn: Turn, message: Inbound, mode: 'audio' | 'immagine
   const media = { mode, bytes: file.bytes, mime: file.mime ?? message.media.mime ?? (mode === 'audio' ? 'audio/ogg' : 'image/jpeg'), seconds };
   // Le foto vanno a Claude solo se scelto per il canale; i vocali restano a MiMo. Nessun ripiego da uno all'altro.
   const claude = mode === 'immagine' && photoGoesToClaude(turn.deps.claude) ? turn.deps.claude : null;
-  const result = claude ? await transcribePhoto(media, claude) : await transcribe(media, turn.deps.mimo);
-  // Contatori e costi, mai il contenuto.
-  await repo.insertAiCall({
-    eventId: turn.event.id, organizationId: turn.link.organization_id, mode, model: claude ? claude.photoModel : MIMO_MODEL, outcome: result.outcome,
-    inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens, latencyMs: result.usage.latencyMs, cost: result.usage.cost,
-  }).catch(() => undefined);
+  const read = async () => {
+    const r = claude ? await transcribePhoto(media, claude) : await transcribe(media, turn.deps.mimo);
+    // Contatori e costi, mai il contenuto.
+    await repo.insertAiCall({
+      eventId: turn.event.id, organizationId: turn.link.organization_id, mode, model: claude ? claude.photoModel : MIMO_MODEL, outcome: r.outcome,
+      inputTokens: r.usage.inputTokens, outputTokens: r.usage.outputTokens, latencyMs: r.usage.latencyMs, cost: r.usage.cost,
+    }).catch(() => undefined);
+    return r;
+  };
+  let result = await read();
+  // Un vocale breve che torna «senza parole» o con un errore di lettura: un secondo tentativo, poi si dice (dal vivo
+  // 11/12: 3 vocali su 4 persi). Una sola ripetizione, solo per i vocali; ogni chiamata resta contata.
+  if (mode === 'audio' && (result.outcome === 'senza_contenuto_leggibile' || result.outcome === 'errore_tecnico')
+      && !(result.outcome === 'errore_tecnico' && result.reason === 'non_configurato')) {
+    const again = await read();
+    // Vale il secondo solo se ha letto qualcosa: altrimenti si dice il primo esito (vuoto resta vuoto).
+    if (again.outcome === 'leggibile' || again.outcome === 'parziale') result = again;
+  }
   if (result.outcome !== 'leggibile' && result.outcome !== 'parziale') {
     await repo.patchEvent(turn.event.id, { transcript_status: result.outcome === 'troncata' ? 'errore_tecnico' : result.outcome, media_sha256: sha });
     turn.out.push(text(mimoFailure(result, what)));
@@ -735,6 +747,8 @@ async function onText(turn: Turn, body: string): Promise<void> {
   // Rettifica a un riepilogo di merce arrivata («del burro ne sono arrivati 8 kg», «riga 3: 8 kg»,
   // «la riga 2 è Farina 00»): cambia SOLO quella riga della stessa bozza; la conferma resta il pulsante.
   if (await amendOpenReceiving(turn, open, body)) return;
+  // «Il piano di domani, non oggi»: il giorno dell'ultimo piano, non una negazione da scartare (dal vivo, 11/12).
+  if (await moveDay(turn, body)) return;
 
   // Risposta breve: vale solo per la proposta che aspetta un dato.
   let waiting = open.find((p) => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
@@ -760,7 +774,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
 
   if (looksLikeRecipe(body) && body.split('\n').length >= 3) { await onRecipes(turn, body, null); return; }
 
-  const outcomes = interpret(body, { today: turn.today, catalog: turn.catalog, previous: await previousTopic(turn), defaultDay: turn.hintDay });
+  const outcomes = interpret(body, { today: turn.today, catalog: turn.catalog, previous: await previousTopic(turn), defaultDay: turn.hintDay ?? await spokenDay(turn) });
   // «Conteggio o arrivo?» aperta e la risposta è solo «sono appena arrivati»: da sola l'interprete la legge come un
   // arrivo senza prodotto («Quanto è arrivato?»). È la scelta dell'opzione, con il prodotto e la quantità già detti.
   const bareArrival = outcomes.length === 1 && outcomes[0].type === 'ask' && outcomes[0].pending.frame.kind === 'arrival' && !outcomes[0].pending.frame.ingredientId;
@@ -868,6 +882,92 @@ function topicOf(outcomes: Outcome[]): { actionId: string; payload: Record<strin
   const asked = outcomes.filter((o): o is Extract<Outcome, { type: 'unknown' }> & { topic: Draft } => o.type === 'unknown' && !!o.topic);
   if (asked.length > 0) return { ...asked[asked.length - 1].topic, asked: true };
   return reads.length > 0 ? { ...reads[reads.length - 1].draft } : null;
+}
+
+// ── «Domani, non oggi»: cambia il giorno dell'ultimo piano ────────────────────
+const DAY_WORD = '(?:oggi|domani|dopodomani|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)';
+const NOT_DAY = new RegExp(`\\bnon (?:per |il |di |a |e )?(?:(?:il )?piano (?:di |per )?)?(${DAY_WORD})\\b`, 'u');
+const DAY_FIX = new RegExp(`\\b(?:volevo dire|intendevo|era per|spostal\\w*|sposta(?:re)?|spostiamo\\w*|mettil\\w*)\\b.*\\b${DAY_WORD}\\b`, 'u');
+const MOVE_TTL_MS = 30 * 60_000;
+
+/** true = il messaggio correggeva il giorno dell'ultimo piano proposto o salvato in questa chat. */
+async function moveDay(turn: Turn, body: string): Promise<boolean> {
+  const t = fold(body);
+  if (/\d/u.test(t) || t.length > 120) return false;
+  const negated = NOT_DAY.exec(t);
+  if (!negated && !DAY_FIX.test(t)) return false;
+  const dayIso = (word: string) => findDates(tokenize(word), turn.today)[0]?.iso ?? (word === 'oggi' ? turn.today : null);
+  const words = [...t.matchAll(new RegExp(`\\b${DAY_WORD}\\b`, 'gu'))].map((m) => ({ word: m[0], at: m.index ?? 0 }));
+  const wrongAt = negated ? (negated.index ?? 0) + negated[0].length - negated[1].length : -1;
+  const target = words.find((w) => w.at !== wrongAt);
+  const to = target ? dayIso(target.word) : null;
+  const wrong = negated ? dayIso(negated[1]) : null;
+  if (!to || to < turn.today) return false;
+  const since = new Date(turn.now.getTime() - MOVE_TTL_MS).toISOString();
+  const last = (await repo.recentProposals(turn.link.id, 'production.plan_set', since))
+    .find((p) => p.status === 'open' || p.status === 'applied');
+  const draft = last ? draftOf(last) : null;
+  const payload = draft?.payload as { planDate?: string; items?: { recipeId: string }[] } | undefined;
+  if (!last || !draft || !payload?.planDate || !payload.items?.length) return false;
+  if (payload.planDate === to || (wrong && wrong !== payload.planDate)) return false;
+  if (last.status === 'open') {
+    const stored = last.payload as unknown as StoredPayload;
+    const frame = stored.frame && stored.frame.kind === 'plan' ? { ...stored.frame, date: to } : stored.frame;
+    await propose(turn, { actionId: draft.actionId, payload: { ...payload, planDate: to } }, frame, stored.notes ?? [], turn.event.id, last);
+    return true;
+  }
+  await propose(turn, { actionId: 'production.plan_move', payload: { from: payload.planDate, to, recipeIds: [...new Set(payload.items.map((i) => i.recipeId))] } }, { kind: 'direct' }, [], turn.event.id, null);
+  return true;
+}
+
+// ── Il giorno di cui si sta parlando ─────────────────────────────────────────
+// «Cosa manca per il piano di domani?» … «Facciamo 10 torte»: il piano va su domani, non su oggi (dal vivo, 11/12).
+// Il giorno di un piano, di una simulazione o di un fabbisogno detto negli ultimi 30 minuti vale per la frase
+// successiva che NON dice un giorno (solo dove vale già il giorno della pagina: piano, simulazione, fabbisogno,
+// ritiri). Una data detta vince sempre; l'anteprima scrive il giorno per intero prima di ogni conferma.
+const DAY_TTL_MS = 30 * 60_000;
+const PLAN_DAY_ACTIONS = new Set(['production.plan_set', 'production.plan_check', 'production.requirements', 'production.plan_view', PLAN_ORDER]);
+
+function dayOf(outcomes: Outcome[]): string | null {
+  for (const o of [...outcomes].reverse()) {
+    const draft = o.type === 'read' || o.type === 'write' ? o.draft : null;
+    if (draft && PLAN_DAY_ACTIONS.has(draft.actionId)) {
+      const p = draft.payload as { date?: unknown; planDate?: unknown; from?: unknown; to?: unknown };
+      const day = p.planDate ?? p.date ?? (p.from === p.to ? p.from : null);
+      if (typeof day === 'string') return day;
+    }
+    const frame = o.type === 'ask' ? o.pending.frame : null;
+    if (frame && (frame.kind === 'plan' || frame.kind === 'check') && typeof frame.date === 'string') return frame.date;
+  }
+  return null;
+}
+
+async function rememberDay(turn: Turn, outcomes: Outcome[]): Promise<void> {
+  // Il giorno della pagina (chat del sito) è un contesto di quella pagina: non si porta ai messaggi dopo.
+  const day = turn.hintDay ? null : dayOf(outcomes);
+  if (!day) return;
+  try {
+    const transcript = { ...(turn.event.transcript ?? {}), planDay: day };
+    await repo.patchEvent(turn.event.id, { transcript });
+    turn.event.transcript = transcript;
+  } catch (error) {
+    logTechnical('filo', 'rememberDay', error);
+  }
+}
+
+async function spokenDay(turn: Turn): Promise<string | null> {
+  // Sul sito il giorno lo dà la pagina da cui si scrive (Oggi/Domani): niente giorno trascinato dai messaggi prima.
+  if (turn.link.channel === 'web') return null;
+  try {
+    const since = new Date(turn.now.getTime() - DAY_TTL_MS).toISOString();
+    for (const e of await repo.recentEvents(turn.event, turn.link.id, since)) {
+      const day = (e.transcript as { planDay?: unknown } | null)?.planDay;
+      if (typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(day)) return day > turn.today ? day : null;
+    }
+  } catch (error) {
+    logTechnical('filo', 'spokenDay', error);
+  }
+  return null;
 }
 
 async function rememberTopic(turn: Turn, outcomes: Outcome[]): Promise<void> {
@@ -1056,6 +1156,7 @@ async function presentAll(turn: Turn, outcomes: Outcome[], sourceEventId: string
   }
   if (skipped.length > 0) turn.out.push(text('Non ho registrato:', ...skipped.map((s) => `• ${s}`)));
   await rememberTopic(turn, outcomes);
+  await rememberDay(turn, outcomes);
 }
 
 async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' | 'unknown' }>, sourceEventId: string | null): Promise<void> {

@@ -9,7 +9,7 @@ import * as production from '@/modules/production/service';
 import type { ProductionPlan, ProductionPlanItem } from '@/modules/production/types';
 import { doseOutputText, pieceName, wholeBatches } from '@/modules/production/simulation';
 import { pickupCoverage, simulationPickupLines } from '@/modules/production/pickup-coverage';
-import { formatDate, formatQty } from '../language';
+import { amountText, formatDate, formatQty } from '../language';
 import { reasonOf } from '../errors';
 import { siteLink } from '../site-link';
 import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
@@ -54,7 +54,7 @@ export const requirements: ReadAction<{ date: string }> = {
   schema: z.object({ date: isoDate }).strict(),
   async answer({ date }, ctx) {
     const plan = await planForDate(date);
-    if (!plan) return [`Per ${formatDate(date, ctx.today)} non c'è un piano: senza piano non c'è un fabbisogno da calcolare.`];
+    if (!plan) return [`Per ${formatDate(date, ctx.today)} non c'è ancora un piano. Dimmi cosa fare, es. «${date === ctx.today ? 'oggi' : 'domani'} 2 dosi di crostata».`];
     const rows = await production.computePlanRequirements(plan.items.map((i) => ({ recipeId: i.recipeId, batchCount: i.batchCount })));
     if (rows.length === 0) return [`Il piano di ${formatDate(date, ctx.today)} non ha ingredienti da calcolare.`];
     const short = rows.filter((r) => r.shortage > 0);
@@ -98,7 +98,7 @@ interface PlanSetResolved {
 /** «burro 2 kg» per ogni ingrediente che non basta con queste dosi (saldo registrato, nessun arrivo contato). */
 async function shortOf(items: { recipeId: string; batchCount: number }[]): Promise<string[]> {
   const rows = await production.computePlanRequirements(items);
-  return rows.filter((r) => r.shortage > 0).map((r) => `${r.ingredientName.toLowerCase()} ${formatQty(Math.round(r.shortage * 1000) / 1000)} ${r.unit}`);
+  return rows.filter((r) => r.shortage > 0).map((r) => `${r.ingredientName.toLowerCase()} ${amountText(Math.round(r.shortage * 1000) / 1000, r.unit)}`);
 }
 const shortLine = (short: string[]) => (short.length > 0 ? [`⚠️ Mancano: ${short.join(', ')}.`] : []);
 
@@ -407,6 +407,71 @@ export const planComplete: WriteAction<{ planDate: string }, { planId: string; p
         `Piano di ${formatDate(planDate, ctx.today)} completato: ${done?.consumed.length ?? 0} ingredienti scaricati${report?.replayed ? ' (già registrato prima: non ripetuto)' : ''}.`,
         ...(skipped > 0 ? [`${skipped} rig${skipped === 1 ? 'a non scaricata' : 'he non scaricate'} per unità non convertibile: correggile dal sito.`] : []),
       ],
+    };
+  },
+};
+
+// ── «Il piano di domani, non oggi»: sposta righe da un giorno all'altro ─────
+// Le righe delle ricette nominate passano dalla bozza di un giorno a quella di un altro (dosi sommate se la ricetta
+// c'è già). La bozza di partenza che resta vuota si annulla. Un riepilogo, un tocco; niente magazzino.
+interface PlanMoveResolved {
+  from: { planId: string; date: string; keep: { recipeId: string; batchCount: number; sortOrder: number; notes: string | null }[] };
+  to: { planId: string | null; date: string; items: { recipeId: string; batchCount: number; sortOrder: number; notes?: string | null }[] };
+  moved: string[];
+  short: string[];
+}
+export const planMove: WriteAction<{ from: string; to: string; recipeIds: string[] }, PlanMoveResolved> = {
+  id: 'production.plan_move', kind: 'write', domain: 'produzione', roles: WRITERS,
+  effects: 'Sposta le righe delle ricette indicate dalla bozza di piano di un giorno a quella di un altro (crea la bozza se manca, somma le dosi se la ricetta c\'è già). La bozza di partenza rimasta vuota viene annullata. Nessun movimento di magazzino.',
+  service: 'production.updatePlan / production.createPlan (requestKey) / production.cancelPlan',
+  schema: z.object({ from: isoDate, to: isoDate, recipeIds: z.array(uuid).min(1).max(40) }).strict(),
+  async preview({ from, to, recipeIds }, ctx) {
+    if (from === to) return { kind: 'done', message: 'Il piano è già su quel giorno.' };
+    if (to < ctx.today) return blocked('Non pianifico una data passata.');
+    const source = await planForDate(from);
+    const fromDay = formatDate(from, ctx.today);
+    const toDay = formatDate(to, ctx.today);
+    if (!source) return blocked(`Per ${fromDay} non c'è un piano: non c'è niente da spostare.`);
+    if (source.status !== 'draft') return blocked(`Il piano di ${fromDay} non è più in bozza: da qui non lo sposto.`);
+    const moving = source.items.filter((i) => recipeIds.includes(i.recipeId));
+    if (moving.length === 0) return blocked(`Nel piano di ${fromDay} queste ricette non ci sono più: non c'è niente da spostare.`);
+    const target = await planForDate(to);
+    if (target && target.status !== 'draft') return blocked(`Il piano di ${toDay} non è più in bozza: da qui non cambio le sue righe.`);
+    const items = (target?.items ?? []).map((i) => ({ recipeId: i.recipeId, batchCount: i.batchCount, notes: i.notes }));
+    for (const m of moving) {
+      const at = items.find((i) => i.recipeId === m.recipeId);
+      if (at) at.batchCount += m.batchCount; else items.push({ recipeId: m.recipeId, batchCount: m.batchCount, notes: m.notes });
+    }
+    const keep = source.items.filter((i) => !recipeIds.includes(i.recipeId)).map((i, n) => ({ recipeId: i.recipeId, batchCount: i.batchCount, sortOrder: n, notes: i.notes }));
+    const rows = items.map((i, n) => ({ ...i, sortOrder: n }));
+    const short = await shortOf(rows);
+    const moved = moving.map((m) => `${m.recipeName} · ${batches(m.batchCount)}`);
+    return {
+      kind: 'ready', title: `Sposto su ${toDay}`, confirmLabel: `Sposta`,
+      lines: [
+        ...moved.map((m) => `• ${m}`),
+        keep.length > 0
+          ? `Resta su ${fromDay.replace(/,.*$/u, '')}: ${source.items.filter((i) => !recipeIds.includes(i.recipeId)).map((i) => `${i.recipeName} ${batches(i.batchCount)}`).join(', ')}.`
+          : `La bozza di ${fromDay.replace(/,.*$/u, '')} resta vuota: la annullo.`,
+        ...shortLine(short),
+      ],
+      resolved: { from: { planId: source.id, date: from, keep }, to: { planId: target?.id ?? null, date: to, items: rows }, moved, short },
+      state: { source: source.updatedAt, target: target?.updatedAt ?? null, items: source.items.map((i) => [i.recipeId, i.batchCount]) },
+    };
+  },
+  async apply(resolved, ctx) {
+    const target = resolved.to.planId
+      ? await production.updatePlan(resolved.to.planId, { items: resolved.to.items })
+      : await production.createPlan({ planDate: resolved.to.date, notes: '', items: resolved.to.items, requestKey: ctx.requestKey });
+    if (resolved.from.keep.length > 0) await production.updatePlan(resolved.from.planId, { items: resolved.from.keep });
+    else await production.cancelPlan(resolved.from.planId);
+    return {
+      lines: [
+        `✅ Spostato su ${formatDate(resolved.to.date, ctx.today)}:`,
+        ...target.items.map((i) => `• ${i.recipeName} · ${output(i)}`),
+        resolved.from.keep.length > 0 ? `Su ${formatDate(resolved.from.date, ctx.today).replace(/,.*$/u, '')} restano ${resolved.from.keep.length} righe.` : `La bozza di ${formatDate(resolved.from.date, ctx.today).replace(/,.*$/u, '')} è annullata.`,
+      ],
+      ...(resolved.short.length > 0 ? { next: { actionId: PLAN_ORDER, payload: planOrderFor(resolved.to.date) } } : {}),
     };
   },
 };

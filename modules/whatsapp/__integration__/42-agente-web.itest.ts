@@ -250,6 +250,8 @@ describe('aperta da «Domani»: il giorno della pagina è un contesto, non un re
     const reply = await owner.say('40 brioche', DOMANI);
     expect(text(reply)).toMatch(/piano di domani o sono già sfornate/u);
     expect(reply.flatMap((m) => m.buttons ?? []).map((b) => b.title)).toContain('Piano di domani');
+    // Su Telegram vale il giorno di cui si è parlato (prima «per domani…»): riportato a oggi, la scelta nomina oggi.
+    await tg.say('cosa c\'è nel piano di oggi?');
     const same = tgText(await tg.say('40 brioche'));
     expect(same).toMatch(/piano di oggi o sono già sfornate/u);
   });

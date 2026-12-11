@@ -41,7 +41,7 @@ import { ovenCheckRead, ovenSave } from './handlers/oven';
 import { ingredientInfo, movements, recipeMargin, recipeView } from './handlers/lookup';
 
 const LIST: Action[] = [
-  production.planView, production.requirements, production.planSet, production.quickProduce, production.planComplete, production.applyTemplate,
+  production.planView, production.requirements, production.planSet, production.planMove, production.quickProduce, production.planComplete, production.applyTemplate,
   // «Ne sono uscite 54 invece di 60»: la sfornata del piano di oggi riconosciuta dai pezzi previsti (stesso servizio).
   production.outputActual,
   orders.status, orders.draftCreate, orders.send, orders.cancel, placeShared,

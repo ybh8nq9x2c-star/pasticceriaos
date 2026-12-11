@@ -271,6 +271,24 @@ export async function previousEvent(event: Pick<EventRow, 'id' | 'created_at'>, 
   return (data as EventRow | null) ?? null;
 }
 
+/** Le proposte di un'azione nate da `sinceIso` su questo collegamento, la più recente per prima (qualunque stato). */
+export async function recentProposals(linkId: string, actionId: string, sinceIso: string, limit = 5): Promise<ProposalRow[]> {
+  const { data, error } = await db().from('whatsapp_proposals').select('*')
+    .eq('link_id', linkId).eq('action_id', actionId).gte('created_at', sinceIso)
+    .order('created_at', { ascending: false }).limit(limit);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []) as ProposalRow[];
+}
+
+/** Gli ultimi messaggi del collegamento da `sinceIso` (il più recente per primo), escluso quello in corso. */
+export async function recentEvents(event: Pick<EventRow, 'id' | 'created_at'>, linkId: string, sinceIso: string, limit = 10): Promise<EventRow[]> {
+  const { data, error } = await db().from('whatsapp_events').select('*')
+    .eq('link_id', linkId).neq('id', event.id).lte('created_at', event.created_at).gte('created_at', sinceIso)
+    .order('created_at', { ascending: false }).limit(limit);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []) as EventRow[];
+}
+
 export async function patchEvent(id: string, patch: Partial<{
   status: EventRow['status']; transcript: unknown; transcript_status: string; reply: unknown; reply_sent: boolean; media_sha256: string;
 }>): Promise<void> {

@@ -346,6 +346,13 @@ export function formatQty(value: number): string {
   return new Intl.NumberFormat('it-IT', { maximumFractionDigits: 3 }).format(value);
 }
 
+/** «6650 g» → «6,65 kg», «1500 ml» → «1,5 l»: la quantità come la si dice al banco. Le altre unità restano. */
+export function amountText(value: number, unit: string): string {
+  if (unit === 'g' && Math.abs(value) >= 1000) return `${formatQty(Math.round(value) / 1000)} kg`;
+  if (unit === 'ml' && Math.abs(value) >= 1000) return `${formatQty(Math.round(value) / 1000)} l`;
+  return `${formatQty(value)} ${unit}`;
+}
+
 /** Giorno di calendario a Roma. */
 export function romeDay(now: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);

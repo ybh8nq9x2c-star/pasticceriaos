@@ -73,7 +73,8 @@ describe('errori di MiMo: tecnico, vuoto e troncato sono tre cose diverse', () =
     const calls = w.chat.mimoCalls;
     await w.chat.voice({ fail: 'http' }, bytes);
     const again = await w.chat.voice({ text: 'quante brioche abbiamo in programma domani' }, bytes);
-    expect(w.chat.mimoCalls).toBe(calls + 2);
+    // Il primo vocale: errore e un secondo tentativo (anch'esso fallito); il secondo vocale si rilegge.
+    expect(w.chat.mimoCalls).toBe(calls + 3);
     expect(body(again)).not.toMatch(/problema tecnico/);
   });
 

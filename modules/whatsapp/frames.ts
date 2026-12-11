@@ -497,7 +497,9 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
  */
 function doseOptions(frame: Frame, pieces: number | null, portions: number | null): { label: string; value: string }[] {
   const fit = pieces && portions ? Math.max(1, Math.ceil(pieces / portions)) : 1;
-  const counts = [...new Set([fit, fit + 1, fit + 2])];
+  // «10 torte»: spesso una dose è un pezzo; il numero detto è un tocco, accanto alla dose che copre le porzioni.
+  const said = pieces && Number.isInteger(pieces) && pieces > fit + 1 && pieces <= 999 ? pieces : fit + 2;
+  const counts = [...new Set([fit, fit + 1, said])];
   const many = (frame.kind === 'plan' || frame.kind === 'produced' || frame.kind === 'booking' || frame.kind === 'check') && frame.items.length > 1;
   return [
     ...counts.map((n) => ({ label: `${n} ${n === 1 ? 'dose' : 'dosi'}`, value: String(n) })),

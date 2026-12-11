@@ -171,7 +171,14 @@ export const coverage: ReadAction<CoveragePayload> = {
       out.push(...covered.slice(0, MAX_COVERED).map((c) => `• ${c.recipeName}${c.maxBatches !== null && c.maxBatches > 1 ? ` (fino a ${doses(c.maxBatches)})` : ''}`));
       if (covered.length > MAX_COVERED) out.push(`• …e altre ${covered.length - MAX_COVERED}`);
     }
-    if (short.length > 0) out.push(`${covered.length > 0 ? '❌ ' : ''}Non bastano per: ${capped(short.map(brief), MAX_OTHERS)}.`);
+    if (short.length > 3) {
+      // Molte ricette: non l'elenco ricetta per ricetta, ma gli ingredienti che ne bloccano di più (un acquisto ne
+      // sblocca molte). Il dettaglio di una ricetta resta a una domanda.
+      const blocking = new Map<string, number>();
+      for (const c of short) for (const l of c.lines) if (l.status === 'short' || l.status === 'negative') blocking.set(l.ingredientName, (blocking.get(l.ingredientName) ?? 0) + 1);
+      const top = [...blocking.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, n]) => `${name.toLowerCase()} (${n})`);
+      out.push(`❌ Non bastano per ${short.length} ricette. Mancano soprattutto: ${top.join(', ')}.`);
+    } else if (short.length > 0) out.push(`${covered.length > 0 ? '❌ ' : ''}Non bastano per: ${capped(short.map(brief), MAX_OTHERS)}.`);
     if (open.length > 0) out.push(`${covered.length > 0 ? '❓ ' : ''}Non riesco a valutare: ${capped(open.map(brief), MAX_OTHERS)}.`);
     out.push(...sharedNote(report.shared), COVERAGE_BASIS);
     if (short.length + open.length > 0) {
