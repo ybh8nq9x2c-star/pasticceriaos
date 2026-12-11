@@ -17,6 +17,11 @@
 //       il browser senza interfaccia non ottiene il microfono su questa macchina)
 //   A9  desktop: pannello laterale, tastiera; chi consulta legge e non scrive; nessuno vede la chat di un altro
 //   A10 Banco e piano: la domanda della pagina resta, sotto c'è lo stesso campo libero
+//   A15 due persone nello stesso browser (due schede): cambiato l'accesso, il pannello rimasto aperto non manda e
+//       non mostra nulla della persona di prima; una risposta arrivata dopo il cambio sparisce al ritorno sulla scheda
+//   A16 vocale dal pulsante, con un flusso audio SINTETICO al posto del microfono: permesso negato, «Annulla»,
+//       chiusura del pannello, microfono scollegato, «Ferma e invia», rete assente e ripresa. Il microfono vero e il
+//       permesso del telefono NON sono provati qui (docs/agent-web-operations.md §4).
 // =============================================================================
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
@@ -583,5 +588,208 @@ test('A14 · un allegato non inviato resta nel dispositivo: dopo il ricaricament
   await expect(panel.getByTestId('agent-attachment').last()).toContainText('promemoria-agente.png');
   expect(events()).toBe(total + 1);
   expect(Number(db(`select count(*) from storage.objects where bucket_id = 'agent-media' and name like '${orgId}/${ownerId}/%.png'`))).toBe(1);
+  await page.context().close();
+});
+
+test('A15 · due persone nello stesso browser: dopo il cambio di accesso il pannello rimasto aperto non manda e non mostra nulla di chi c\'era prima', async ({ browser }) => {
+  test.skip(!viewer, 'seconda persona non nel seed (E2E_VIEWER_*)');
+  test.setTimeout(180_000);
+  const viewerId = db(`select id from auth.users where lower(email) = lower('${viewer!.email}')`);
+  const eventsOfY = () => Number(db(`select count(*) from public.whatsapp_events where wamid like 'web:${viewerId}:%'`));
+  const signOut = async (page: Page) => {
+    await page.goto('/dashboard');
+    await page.getByRole('button', { name: 'Esci dall\'account' }).first().click();
+    await page.waitForURL(/\/login/u, { timeout: 45_000 });
+  };
+  // Scheda 1: X (titolare) con il pannello aperto, una risposta in vista, un messaggio non inviato e una bozza nel campo.
+  const tab1 = await ownerPage(browser, { width: 1280, height: 860 });
+  const ctx = tab1.context();
+  const panel = await openAgent(tab1);
+  await expect(await say(panel, 'quanto burro agente ho?')).toContainText('Burro Agente:');
+  let blocked = true;
+  await tab1.route('**/dashboard', async (route) => {
+    if (blocked && route.request().method() === 'POST' && route.request().headers()['next-action']) return route.abort('connectionreset');
+    await route.continue();
+  });
+  await panel.getByTestId('agent-input').fill('buttati 4 kg di farina agente');
+  await panel.getByTestId('agent-send').click();
+  await expect(panel.getByTestId('agent-msg-unsent')).toHaveAttribute('data-state', 'error', { timeout: 30_000 });
+  await panel.getByTestId('agent-input').fill('bozza riservata di x');
+  blocked = false;
+  await tab1.unroute('**/dashboard');
+  const xEvents = events();
+  const yEvents = eventsOfY();
+  const xKeys = await tab1.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('bos-agent-outbox')));
+  expect(xKeys).toHaveLength(1);
+
+  // Scheda 2, stesso browser: X esce, entra Y (un'altra persona, un'altra pasticceria).
+  const tab2 = await ctx.newPage();
+  await signOut(tab2);
+  await login(tab2, viewer!.email, viewer!.password);
+
+  // Scheda 1, mai ricaricata: «Riprova» sul messaggio di X parte con la sessione di Y. Il server non acquisisce nulla
+  // e il pannello dimentica ciò che aveva di X: non inviati, bozza, conversazione.
+  await panel.getByTestId('agent-retry').click();
+  await expect(panel.getByTestId('agent-notice')).toContainText('l\'accesso è cambiato', { timeout: 30_000 });
+  await expect(panel.getByTestId('agent-msg-unsent')).toHaveCount(0);
+  await expect(panel.getByTestId('agent-input')).toHaveValue('');
+  await expect(panel.getByText('Apro la conversazione…')).toHaveCount(0);
+  // (Y ha la SUA conversazione, con i suoi messaggi dei casi precedenti: si cercano i testi e i dati di X.)
+  await expect(panel.getByTestId('agent-thread')).not.toContainText(/quanto burro agente ho|buttati 4 kg|Burro Agente:|Farina Agente:/u);
+  expect(events()).toBe(xEvents);
+  expect(eventsOfY()).toBe(yEvents);
+  // Nel dispositivo: i non inviati di X restano sotto la chiave di X; sotto altre chiavi non c'è il suo testo.
+  const stored = await tab1.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('bos-agent-outbox')));
+  for (const [key, value] of stored) if (!xKeys.includes(key)) expect(value).not.toMatch(/buttati 4 kg|bozza riservata/u);
+  expect(stored.find(([key]) => key === xKeys[0])?.[1]).toContain('buttati 4 kg di farina agente');
+  await shot(tab1, 'A15-accesso-cambiato');
+
+  // Ora la scheda 1 è di Y. Y scrive; la risposta resta in volo mentre nell'altra scheda torna X.
+  await tab1.reload();
+  const panelY = await openAgent(tab1);
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let held = 0;
+  await tab1.route('**/dashboard', async (route) => {
+    if (held === 0 && route.request().method() === 'POST' && (route.request().postData() ?? '').includes('nota riservata di y')) {
+      held++;
+      const response = await route.fetch();
+      await gate;
+      await route.fulfill({ response });
+      return;
+    }
+    await route.continue();
+  });
+  await panelY.getByTestId('agent-input').fill('nota riservata di y');
+  await panelY.getByTestId('agent-send').click();
+  await expect.poll(() => eventsOfY(), { timeout: 30_000 }).toBe(yEvents + 1);
+  await signOut(tab2);
+  await login(tab2, who!.email, who!.password);
+  release();
+  // La risposta era di Y ed è arrivata nella scheda di Y. Al ritorno sulla scheda il pannello rilegge: la sessione è
+  // di X, quindi ciò che era di Y sparisce e resta solo la conversazione di X.
+  await expect(panelY.getByTestId('agent-msg-me').filter({ hasText: 'nota riservata di y' })).toHaveCount(1, { timeout: 30_000 });
+  await tab1.unroute('**/dashboard');
+  await tab1.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(panelY.getByTestId('agent-notice')).toContainText('l\'accesso è cambiato', { timeout: 30_000 });
+  await expect(panelY.getByTestId('agent-thread')).not.toContainText('nota riservata di y');
+  await expect(panelY.getByTestId('agent-msg-agent').filter({ hasText: 'Burro Agente:' }).first()).toBeVisible();
+  // Il messaggio di Y sta solo nella conversazione di Y; in quella di X non ne è nato nessuno.
+  expect(events()).toBe(xEvents);
+  expect(eventsOfY()).toBe(yEvents + 1);
+  // X ritrova il suo non inviato (era rimasto nel dispositivo sotto la sua chiave) e lo toglie.
+  await expect(panelY.getByTestId('agent-msg-unsent')).toContainText('buttati 4 kg di farina agente');
+  await panelY.getByTestId('agent-discard').click();
+  await expect(panelY.getByTestId('agent-msg-unsent')).toHaveCount(0);
+  expect(stock(farina)).toBe(48);
+  await ctx.close();
+});
+
+test('A16 · vocale dal pulsante (flusso audio sintetico): si manda solo con «Ferma e invia»; annulla, chiusura e microfono scollegato lo scartano', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const page = await ownerPage(browser);
+  // Al posto del microfono (che il browser senza interfaccia non ottiene): un oscillatore. Tutto il resto è il
+  // codice vero del pannello: MediaRecorder, arresto delle tracce, invio.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __streams: MediaStream[]; __denyMic: boolean; __asked: number };
+    w.__streams = []; w.__denyMic = false; w.__asked = 0;
+    navigator.mediaDevices.getUserMedia = async () => {
+      w.__asked++;
+      if (w.__denyMic) throw new DOMException('Permission denied', 'NotAllowedError');
+      const audio = new AudioContext();
+      const tone = audio.createOscillator();
+      const out = audio.createMediaStreamDestination();
+      tone.connect(out);
+      tone.start();
+      w.__streams.push(out.stream);
+      return out.stream;
+    };
+  });
+  await page.goto('/dashboard');
+  let panel = await openAgent(page);
+  const live = () => page.evaluate(() => (window as unknown as { __streams: MediaStream[] }).__streams.flatMap((s) => s.getTracks()).filter((t) => t.readyState === 'live').length);
+  const audioEvents = () => Number(db(`select count(*) from public.whatsapp_events where organization_id = '${orgId}' and kind = 'audio'`));
+  const total = events();
+  const audio = audioEvents();
+  const record = panel.getByTestId('agent-record');
+  await expect(record).toBeVisible();
+
+  // 1) Permesso negato: lo dice, non registra, il campo resta.
+  await page.evaluate(() => { (window as unknown as { __denyMic: boolean }).__denyMic = true; });
+  await record.click();
+  await expect(panel.getByTestId('agent-notice')).toContainText('Non riesco a usare il microfono');
+  await expect(panel.getByTestId('agent-recording')).toHaveCount(0);
+  await expect(panel.getByTestId('agent-input')).toBeVisible();
+  await page.evaluate(() => { (window as unknown as { __denyMic: boolean }).__denyMic = false; });
+
+  // 2) Avvio: due scelte scritte, nessun altro comando. «Annulla» scarta e spegne il microfono.
+  await record.click();
+  const bar = panel.getByTestId('agent-recording');
+  await expect(bar).toContainText('Registro…');
+  await expect(bar.getByRole('button', { name: 'Annulla' })).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'Ferma e invia' })).toBeVisible();
+  await expect(panel.getByTestId('agent-input')).toHaveCount(0);
+  await expect(panel.getByTestId('agent-send')).toHaveCount(0);
+  expect(await live()).toBe(1);
+  await shot(page, 'A16-in-registrazione');
+  await page.waitForTimeout(700);
+  await bar.getByRole('button', { name: 'Annulla' }).click();
+  await expect(panel.getByTestId('agent-notice')).toContainText('Registrazione annullata: il vocale non è stato inviato.');
+  await expect(bar).toHaveCount(0);
+  await expect(panel.getByTestId('agent-input')).toBeVisible();
+  expect(await live()).toBe(0);
+
+  // 3) Pannello chiuso durante la registrazione: microfono spento, nessun invio; alla riapertura è scritto.
+  await record.click();
+  await expect(bar).toBeVisible();
+  await page.waitForTimeout(700);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('agent-panel')).toHaveCount(0);
+  await expect.poll(live).toBe(0);
+  await page.waitForTimeout(1500);
+  expect(events()).toBe(total);
+  panel = await openAgent(page);
+  await expect(panel.getByTestId('agent-notice')).toContainText('Registrazione interrotta alla chiusura del pannello: il vocale non è stato inviato.');
+  await expect(panel.getByTestId('agent-recording')).toHaveCount(0);
+  await expect(panel.getByTestId('agent-msg-unsent')).toHaveCount(0);
+
+  // 4) Microfono scollegato a metà: non è un invio.
+  await panel.getByTestId('agent-record').click();
+  await expect(panel.getByTestId('agent-recording')).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => { const s = (window as unknown as { __streams: MediaStream[] }).__streams; s[s.length - 1].getTracks()[0].dispatchEvent(new Event('ended')); });
+  await expect(panel.getByTestId('agent-notice')).toContainText('La registrazione si è interrotta: il vocale non è stato inviato.');
+  await expect.poll(live).toBe(0);
+  await page.waitForTimeout(1000);
+  expect(events()).toBe(total);
+  expect(audioEvents()).toBe(audio);
+
+  // 5) Rete assente al momento dell'invio: il vocale resta qui; tornata la rete «Riprova» lo manda, una volta.
+  await panel.getByTestId('agent-record').click();
+  await expect(panel.getByTestId('agent-recording')).toBeVisible();
+  await page.waitForTimeout(1500);
+  await page.context().setOffline(true);
+  await panel.getByTestId('agent-recording').getByRole('button', { name: 'Ferma e invia' }).click();
+  const unsent = panel.getByTestId('agent-msg-unsent');
+  await expect(unsent).toHaveAttribute('data-state', 'error', { timeout: 30_000 });
+  await expect(unsent).toContainText('vocale');
+  expect(await live()).toBe(0);
+  expect(audioEvents()).toBe(audio);
+  await page.context().setOffline(false);
+  await panel.getByTestId('agent-retry').click();
+  await expect(panel.getByTestId('agent-msg-unsent')).toHaveCount(0, { timeout: 30_000 });
+  await expect(panel.getByTestId('agent-attachment').last()).toContainText('vocale');
+  expect(audioEvents()).toBe(audio + 1);
+
+  // 6) «Ferma e invia» con la rete: un vocale, un evento.
+  await panel.getByTestId('agent-record').click();
+  await expect(panel.getByTestId('agent-recording')).toBeVisible();
+  await page.waitForTimeout(1500);
+  await panel.getByTestId('agent-recording').getByRole('button', { name: 'Ferma e invia' }).click();
+  await expect.poll(audioEvents, { timeout: 30_000 }).toBe(audio + 2);
+  await expect(panel.getByTestId('agent-recording')).toHaveCount(0);
+  expect(await live()).toBe(0);
+  expect(await page.evaluate(() => (window as unknown as { __asked: number }).__asked)).toBe(6);
+  await shot(page, 'A16-vocale-inviato');
   await page.context().close();
 });

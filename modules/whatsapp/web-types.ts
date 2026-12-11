@@ -46,16 +46,23 @@ export interface WebThread {
   elsewhere: number;
   /** Ruolo di adesso: chi consulta non vede il campo degli allegati operativi diversamente, ma lo sa. */
   role: string;
-  /** Chiave opaca della persona, derivata dal server: separa ciò che il browser tiene in attesa. */
+  /** Chiave opaca di persona e pasticceria, derivata dal server: separa ciò che il browser tiene in attesa. */
   viewer: string;
 }
 
+/**
+ * `viewer`: la chiave della persona che il pannello sta mostrando (quella ricevuta con la conversazione). Non è
+ * un'identità: il server la confronta con la sessione di ADESSO e, se in questo browser ha fatto accesso un'altra
+ * persona, non acquisisce nulla.
+ */
 export type WebSend =
-  | { kind: 'text'; clientId: string; text: string; context?: WebAgentContext | null }
-  | { kind: 'button'; clientId: string; buttonId: string; context?: WebAgentContext | null };
+  | { kind: 'text'; clientId: string; text: string; context?: WebAgentContext | null; viewer?: string | null }
+  | { kind: 'button'; clientId: string; buttonId: string; context?: WebAgentContext | null; viewer?: string | null };
 
 export type WebResult =
   | { ok: true; thread: WebThread }
   /** Il giorno della pagina non è più quello mostrato (è passata la mezzanotte): nulla è stato acquisito. */
   | { ok: false; reason: 'day_changed'; day: string; message: string }
+  /** La sessione non è più della persona che il pannello mostrava: nulla è stato acquisito, ripreso o verificato. */
+  | { ok: false; reason: 'identity_changed'; message: string }
   | { ok: false; reason: 'error'; message: string };

@@ -305,6 +305,11 @@ cmd_app() {
 # ── 4. suite ────────────────────────────────────────────────────────────────
 cmd_test() {
   load_env
+  # Misure a blocchi alternati: un'altra build locale sullo stesso stack (es. la base su un'altra porta).
+  if [[ -n "${E2E_TEST_BASE_URL:-}" ]]; then
+    is_local_url "$E2E_TEST_BASE_URL" || die "E2E_TEST_BASE_URL non locale: rifiuto di partire"
+    BAKERYOS_E2E_BASE_URL="$E2E_TEST_BASE_URL"
+  fi
   curl -sf -o /dev/null "$BAKERYOS_E2E_BASE_URL/login" || die "app non raggiungibile su $BAKERYOS_E2E_BASE_URL: esegui '$0 app'"
   cd "$ROOT/e2e"
   [[ -d node_modules/@playwright/test ]] || npm ci

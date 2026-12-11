@@ -11,11 +11,19 @@
 //     dispositivo, così un ricaricamento non lo cancella;
 //   • mentre il server legge un file il pannello rilegge la conversazione ogni pochi secondi.
 // Si carica solo quando il pannello si apre (import dinamico da <AgentEntry>): nulla in Oggi finché non serve.
+//
+// PERSONE — il server dice di chi è la conversazione (`viewer`, chiave opaca di persona e pasticceria). Se in questo
+// browser l'accesso cambia mentre il pannello è aperto (un'altra scheda), alla prima risposta che lo dice il
+// pannello butta ciò che aveva in memoria della persona di prima (non inviati, testo nel campo, avvisi, vocale in
+// registrazione) e mostra solo la conversazione di chi è collegato adesso. Ogni richiesta porta la chiave che il
+// pannello stava mostrando: il server, se non è più quella, non acquisisce nulla.
+// VOCALE — parte solo con «Ferma e invia». Annulla, chiusura del pannello, microfono scollegato o errore del
+// registratore lo scartano, il microfono si spegne e il pannello lo dice.
 // =============================================================================
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { FileText, Mic, Paperclip, SendHorizontal, Square } from 'lucide-react';
+import { FileText, Mic, Paperclip, SendHorizontal } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { openAgentThreadAction, retryAgentMessageAction, sendAgentMessageAction, uploadAgentMediaAction, verifyAgentOutcomeAction } from '@/modules/whatsapp/web-actions';
 import type { WebAgentContext, WebMessage, WebResult, WebThread } from '@/modules/whatsapp/web-types';
@@ -39,6 +47,14 @@ const ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf,audio/ogg,audio/
 /** Formati che il server sa leggere come vocale: Ogg/Opus com'è, WebM/Opus rimesso in Ogg (webm-opus.ts). */
 const VOICE_FORMATS = [{ mime: 'audio/ogg;codecs=opus', name: 'vocale.ogg', type: 'audio/ogg' }, { mime: 'audio/webm;codecs=opus', name: 'vocale.webm', type: 'audio/webm' }] as const;
 const voiceFormat = () => (typeof MediaRecorder === 'undefined' ? undefined : VOICE_FORMATS.find((f) => MediaRecorder.isTypeSupported(f.mime)));
+
+const IDENTITY_NOTICE = 'In questo browser l\'accesso è cambiato: questa è la conversazione di chi è collegato adesso. Nulla è stato inviato.';
+const VOICE_CANCELLED = 'Registrazione annullata: il vocale non è stato inviato.';
+const VOICE_CLOSED = 'Registrazione interrotta alla chiusura del pannello: il vocale non è stato inviato.';
+const VOICE_BROKEN = 'La registrazione si è interrotta: il vocale non è stato inviato. Riprova, oppure scrivi il messaggio.';
+// Una registrazione scartata perché il pannello si è chiuso: lo si dice alla riapertura, solo alla stessa persona.
+let discardedOnClose: { viewer: string | null } | null = null;
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : '00000000-0000-4000-8000-000000000000'.replace(/0/gu, () => Math.floor(Math.random() * 16).toString(16)));
 
@@ -164,7 +180,7 @@ function Bubble({ message, onTap, onRetry, busy }: { message: WebMessage; onTap:
   );
 }
 
-export function AgentChat({ context, shortcuts = [], autoFocus = false, placeholder = 'Scrivi all\'agente…' }: {
+export function AgentChat({ context, shortcuts = [], autoFocus = false, placeholder = 'Scrivi all\'agente…', opening }: {
   /** Contesto della pagina (oggi solo «Domani»): il server lo verifica a ogni invio. */
   context?: WebAgentContext | null;
   /** Scorciatoie: frasi pronte che partono come un messaggio scritto. Il campo libero resta sempre. */
@@ -172,6 +188,8 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
   autoFocus?: boolean;
   /** Esempio di richiesta nel campo vuoto. */
   placeholder?: string;
+  /** La lettura della conversazione già partita al tocco che apre il pannello (una volta sola), se c'è. */
+  opening?: () => Promise<WebResult> | null;
 }) {
   const [thread, setThread] = useState<WebThread | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -180,38 +198,92 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
   const [notice, setNotice] = useState<string | null>(null);
   const [day, setDay] = useState(context?.day ?? null);
   const [busy, setBusy] = useState(false);
-  const [recording, setRecording] = useState(false);
+  const [mic, setMic] = useState<'idle' | 'asking' | 'recording'>('idle');
+  const [seconds, setSeconds] = useState(0);
   const [canRecord, setCanRecord] = useState(false);
   const [polls, setPolls] = useState(0);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
+  /** Il vocale parte solo se la registrazione è stata fermata con «Ferma e invia». */
+  const sendVoice = useRef(false);
+  const voiceEnd = useRef<string | null>(null);
   const alive = useRef(true);
+  /** La persona di cui il pannello sta mostrando la conversazione (chiave data dal server). */
+  const shown = useRef<string | null>(null);
+  const verified = useRef(new Set<string>());
+  const restored = useRef<string | null>(null);
+
+  const stopVoice = useCallback((send: boolean, why: string | null = null) => {
+    sendVoice.current = send;
+    voiceEnd.current = why;
+    const rec = recorder.current;
+    if (rec && rec.state !== 'inactive') rec.stop();
+  }, []);
+
+  /** Tutto ciò che il pannello teneva della persona di prima sparisce; nel dispositivo resta sotto la SUA chiave. */
+  const forget = useCallback(() => {
+    stopVoice(false, null);
+    setOutbox([]);
+    setDraft('');
+    verified.current.clear();
+    restored.current = null;
+    setNotice(IDENTITY_NOTICE);
+  }, [stopVoice]);
+
+  /** L'unico punto da cui una conversazione arriva sullo schermo: se è di un'altra persona, prima si dimentica. */
+  const show = useCallback((next: WebThread) => {
+    if (shown.current !== null && shown.current !== next.viewer) forget();
+    shown.current = next.viewer;
+    setThread(next);
+    setLoadError(null);
+  }, [forget]);
 
   const ctx = useMemo<WebAgentContext | null>(() => (context && day ? { page: context.page, day } : null), [context, day]);
 
-  const apply = useCallback((result: WebResult): boolean => {
-    if (!alive.current) return false;
-    if (result.ok) { setThread(result.thread); setLoadError(null); return true; }
-    if (result.reason === 'day_changed') { setDay(result.day); setNotice(result.message); return false; }
-    return false;
-  }, []);
-
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (started?: Promise<WebResult> | null) => {
     try {
-      const result = await openAgentThreadAction();
-      if (!apply(result) && !result.ok && result.reason === 'error') setLoadError(result.message);
+      const result = await (started ?? openAgentThreadAction());
+      if (!alive.current) return;
+      if (result.ok) show(result.thread);
+      else if (result.reason === 'error') setLoadError(result.message);
     } catch {
       if (alive.current) setLoadError('Connessione assente: la conversazione è salvata, riprova tra poco.');
     }
-  }, [apply]);
+  }, [show]);
 
+  /** Il server ha rifiutato perché la sessione è di un'altra persona: si dimentica e si rilegge chi c'è adesso. */
+  const identityChanged = useCallback(() => {
+    forget();
+    setThread(null);
+    shown.current = null;
+    void reload();
+  }, [forget, reload]);
+
+  const takeOpening = useRef(opening);
   useEffect(() => {
     alive.current = true;
     setCanRecord(Boolean(voiceFormat()) && Boolean(navigator.mediaDevices?.getUserMedia));
-    void reload();
-    return () => { alive.current = false; recorder.current?.stop(); };
+    const started = takeOpening.current?.() ?? null;
+    takeOpening.current = undefined;
+    void reload(started);
+    return () => {
+      alive.current = false;
+      // Pannello chiuso durante una registrazione: il microfono si spegne e il vocale NON parte.
+      if (recorder.current && recorder.current.state !== 'inactive') {
+        discardedOnClose = { viewer: shown.current };
+        sendVoice.current = false;
+        recorder.current.stop();
+      }
+    };
+  }, [reload]);
+
+  // Tornando su questa scheda si rilegge: se intanto l'accesso è cambiato altrove, la conversazione di prima sparisce.
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === 'visible') void reload(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, [reload]);
 
   useEffect(() => { if (autoFocus) inputRef.current?.focus(); }, [autoFocus]);
@@ -229,16 +301,19 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
   // I testi non inviati restano nel dispositivo, separati per persona (chiave data dal server): si ricaricano
   // quando la conversazione dice di chi è, e solo allora si riscrivono.
   const viewer = thread?.viewer ?? null;
-  const restored = useRef<string | null>(null);
   useEffect(() => {
     if (!viewer || restored.current === viewer) return;
     restored.current = viewer;
+    if (discardedOnClose) {
+      if (discardedOnClose.viewer === viewer) setNotice(VOICE_CLOSED);
+      discardedOnClose = null;
+    }
     const kept = loadOutbox(viewer);
     if (kept.length === 0) return;
     void (async () => {
       // Un file tenuto nel dispositivo torna con il suo contenuto; se il browser non l'ha conservato, lo si dice.
       const withFiles = await Promise.all(kept.map(async (k) => (k.kind === 'file' ? { ...k, file: (await keptFile(viewer, k.clientId)) ?? undefined } : k)));
-      if (alive.current) setOutbox((all) => [...withFiles.filter((k) => !all.some((i) => i.clientId === k.clientId)), ...all]);
+      if (alive.current && shown.current === viewer) setOutbox((all) => [...withFiles.filter((k) => !all.some((i) => i.clientId === k.clientId)), ...all]);
     })();
   }, [viewer]);
   // Un invio arrivato al server non ha più bisogno della copia locale del file.
@@ -264,17 +339,22 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
         form.set('clientId', item.clientId);
         if (item.text) form.set('caption', item.text);
         if (ctx) form.set('context', JSON.stringify(ctx));
+        if (viewer) form.set('viewer', viewer);
         result = await uploadAgentMediaAction(form);
       } else if (item.kind === 'button' && item.buttonId) {
-        result = await sendAgentMessageAction({ kind: 'button', clientId: item.clientId, buttonId: item.buttonId, context: ctx });
+        result = await sendAgentMessageAction({ kind: 'button', clientId: item.clientId, buttonId: item.buttonId, context: ctx, viewer });
       } else {
-        result = await sendAgentMessageAction({ kind: 'text', clientId: item.clientId, text: item.text, context: ctx });
+        result = await sendAgentMessageAction({ kind: 'text', clientId: item.clientId, text: item.text, context: ctx, viewer });
       }
       if (!alive.current) return;
       if (result.ok) {
         setPolls(0);
-        setThread(result.thread);
-        setOutbox((all) => all.filter((i) => i.clientId !== item.clientId));
+        // Risposta per un'altra persona (accesso cambiato a richiesta già partita): `show` dimentica tutto, anche questo invio.
+        const same = shown.current === null || shown.current === result.thread.viewer;
+        show(result.thread);
+        if (same) setOutbox((all) => all.filter((i) => i.clientId !== item.clientId));
+      } else if (result.reason === 'identity_changed') {
+        identityChanged();
       } else if (result.reason === 'day_changed') {
         // Nulla è stato letto: il testo torna nel campo, con il giorno aggiornato in vista.
         setDay(result.day);
@@ -291,36 +371,38 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
     } finally {
       if (alive.current) setBusy(false);
     }
-  }, [ctx, viewer]);
+  }, [ctx, viewer, show, identityChanged]);
 
   // «Riprova» su un messaggio già acquisito: riparte lo stesso evento sul server, senza riscrivere né ricaricare.
   const retryEvent = useCallback(async (clientId: string) => {
     setBusy(true);
     setNotice(null);
     try {
-      const result = await retryAgentMessageAction(clientId);
+      const result = await retryAgentMessageAction(clientId, shown.current);
       if (!alive.current) return;
-      if (result.ok) { setPolls(0); setThread(result.thread); } else if (result.reason === 'error') setNotice(result.message);
+      if (result.ok) { setPolls(0); show(result.thread); }
+      else if (result.reason === 'identity_changed') identityChanged();
+      else if (result.reason === 'error') setNotice(result.message);
     } catch {
       if (alive.current) setNotice('Connessione assente: il messaggio è salvato, riprova tra poco.');
     } finally {
       if (alive.current) setBusy(false);
     }
-  }, []);
+  }, [show, identityChanged]);
 
   // Una conferma rimasta senza risposta: se ne verifica l'esito una volta, senza ripeterla.
-  const verified = useRef(new Set<string>());
   useEffect(() => {
     const stuck = (thread?.messages ?? []).flatMap((m) => (m.outcome?.verify ? [m.outcome.proposalId] : [])).find((id) => !verified.current.has(id));
     if (!stuck) return;
     verified.current.add(stuck);
     void (async () => {
       try {
-        const result = await verifyAgentOutcomeAction(stuck);
-        if (alive.current && result.ok) { setPolls(0); setThread(result.thread); }
+        const result = await verifyAgentOutcomeAction(stuck, shown.current);
+        if (!alive.current) return;
+        if (result.ok) { setPolls(0); show(result.thread); } else if (result.reason === 'identity_changed') identityChanged();
       } catch { /* la prossima rilettura riprova a mostrarlo */ }
     })();
-  }, [thread]);
+  }, [thread, show, identityChanged]);
 
   const discard = (item: Unsent) => {
     setOutbox((all) => all.filter((i) => i.clientId !== item.clientId));
@@ -343,26 +425,52 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
     void deliver({ clientId: newId(), kind: 'file', text: caption, file, state: 'sending' });
   };
 
-  const toggleRecording = async () => {
-    if (recording) { recorder.current?.stop(); return; }
+  const startRecording = async () => {
+    if (mic !== 'idle' || busy) return;
+    const format = voiceFormat();
+    if (!format) return;
+    setMic('asking');
+    setNotice(null);
+    let stream: MediaStream | null = null;
     try {
-      const format = voiceFormat();
-      if (!format) return;
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const tracks = stream.getTracks();
+      // Il permesso è arrivato a pannello ormai chiuso: il microfono si spegne subito, nulla si registra.
+      if (!alive.current) { tracks.forEach((t) => t.stop()); return; }
       const rec = new MediaRecorder(stream, { mimeType: format.mime });
       const chunks: BlobPart[] = [];
+      const started = Date.now();
+      const timer = window.setInterval(() => { if (alive.current) setSeconds(Math.floor((Date.now() - started) / 1000)); }, 500);
       rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
       rec.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        setRecording(false);
-        recorder.current = null;
-        if (alive.current && chunks.length > 0) sendFile(new File(chunks, format.name, { type: format.type }));
+        window.clearInterval(timer);
+        tracks.forEach((t) => { t.onended = null; t.stop(); });
+        if (recorder.current === rec) recorder.current = null;
+        const send = sendVoice.current;
+        const why = voiceEnd.current;
+        sendVoice.current = false;
+        voiceEnd.current = null;
+        if (!alive.current) return;
+        setMic('idle');
+        setSeconds(0);
+        if (send && chunks.length > 0) sendFile(new File(chunks, format.name, { type: format.type }));
+        else if (why) setNotice(why);
       };
+      rec.onerror = () => stopVoice(false, VOICE_BROKEN);
+      // Microfono scollegato o permesso tolto durante la registrazione: non è un «invia».
+      tracks.forEach((t) => { t.onended = () => stopVoice(false, VOICE_BROKEN); });
       recorder.current = rec;
+      sendVoice.current = false;
+      voiceEnd.current = null;
+      setSeconds(0);
       rec.start();
-      setRecording(true);
+      setMic('recording');
     } catch {
-      setNotice('Non riesco a usare il microfono: controlla il permesso del browser, oppure scrivi il messaggio.');
+      stream?.getTracks().forEach((t) => t.stop());
+      if (alive.current) {
+        setMic('idle');
+        setNotice('Non riesco a usare il microfono: controlla il permesso del browser, oppure scrivi il messaggio.');
+      }
     }
   };
 
@@ -434,16 +542,33 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
       <form className="flex items-end gap-2 border-t border-divider pt-3" onSubmit={(e) => { e.preventDefault(); sendText(draft); }}>
         <input ref={fileRef} type="file" accept={ACCEPT} className="sr-only" tabIndex={-1} aria-hidden="true" data-testid="agent-file"
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) sendFile(f); }} />
-        <button type="button" onClick={() => fileRef.current?.click()} disabled={busy} aria-label="Allega una foto, un PDF o un vocale" data-testid="agent-attach"
+        {mic !== 'recording' && <button type="button" onClick={() => fileRef.current?.click()} disabled={busy} aria-label="Allega una foto, un PDF o un vocale" data-testid="agent-attach"
           className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-border text-primary hover:bg-surface-offset disabled:opacity-60">
           <Paperclip size={18} aria-hidden="true" />
-        </button>
-        {canRecord && (
-          <button type="button" onClick={() => void toggleRecording()} disabled={busy && !recording} aria-pressed={recording} aria-label={recording ? 'Ferma e invia il vocale' : 'Registra un vocale'} data-testid="agent-record"
-            className={cn('inline-flex size-11 shrink-0 items-center justify-center rounded-lg border hover:bg-surface-offset disabled:opacity-60', recording ? 'border-danger text-danger' : 'border-border text-primary')}>
-            {recording ? <Square size={18} aria-hidden="true" /> : <Mic size={18} aria-hidden="true" />}
+        </button>}
+        {canRecord && mic !== 'recording' && (
+          <button type="button" onClick={() => void startRecording()} disabled={busy || mic === 'asking'} aria-label="Registra un vocale" data-testid="agent-record"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-border text-primary hover:bg-surface-offset disabled:opacity-60">
+            <Mic size={18} aria-hidden="true" />
           </button>
         )}
+        {mic === 'recording' && (
+          // In registrazione il campo lascia il posto a due scelte scritte: nessun gesto ambiguo manda un vocale.
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2" data-testid="agent-recording">
+            <p className="mr-auto flex items-center gap-2 text-sm font-semibold text-danger tabular-nums" role="status">
+              <span className="size-2.5 rounded-full bg-danger motion-safe:animate-pulse" aria-hidden="true" /> Registro… {clock(seconds)}
+            </p>
+            <button type="button" onClick={() => stopVoice(false, VOICE_CANCELLED)} data-testid="agent-record-cancel"
+              className="inline-flex min-h-[44px] items-center rounded-lg border border-border px-3 text-sm font-semibold text-primary hover:bg-surface-offset">
+              Annulla
+            </button>
+            <button type="button" onClick={() => stopVoice(true)} data-testid="agent-record-send"
+              className="inline-flex min-h-[44px] items-center rounded-lg bg-primary px-3 text-sm font-semibold text-primary-fg hover:bg-primary-hover">
+              Ferma e invia
+            </button>
+          </div>
+        )}
+        {mic !== 'recording' && <>
         <label htmlFor="agent-input" className="sr-only">Messaggio per l&apos;agente</label>
         <textarea id="agent-input" ref={inputRef} value={draft} onChange={(e) => setDraft(e.target.value)} rows={1} maxLength={2000} data-testid="agent-input"
           placeholder={placeholder} enterKeyHint="send"
@@ -453,6 +578,7 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
           className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-fg hover:bg-primary-hover disabled:opacity-60">
           <SendHorizontal size={18} aria-hidden="true" />
         </button>
+        </>}
       </form>
     </div>
   );

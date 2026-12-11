@@ -15,23 +15,28 @@
 // agente di Telegram, con campo libero sempre disponibile, pulsanti, allegati e conferme. Le domande restano
 // come scorciatoie: quelle con `say` partono come un messaggio scritto, quelle con `ask` rispondono qui sopra
 // con i collegamenti alle pagine. Il codice della chat si scarica alla prima apertura del pannello, non con la
-// pagina (`chat` porta il contesto della pagina, che il server verifica).
+// pagina (`chat` porta il contesto della pagina, che il server verifica). Al tocco che apre partono INSIEME lo
+// scaricamento del codice e la lettura della conversazione; la chat compare appena il codice c'è (import diretto e
+// non `next/dynamic`: con un confine Suspense React aspetta 300 ms prima di sostituire il segnaposto).
 // =============================================================================
 
-import { useCallback, useEffect, useState, useTransition } from 'react';
-import dynamic from 'next/dynamic';
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { MessageCircleQuestion, X } from 'lucide-react';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { cn } from '@/lib/utils';
 import { askAgentAction } from '@/modules/whatsapp/site-agent-actions';
 import type { AgentAsk, AgentReply } from '@/modules/whatsapp/site-agent-types';
-import type { WebAgentContext } from '@/modules/whatsapp/web-types';
+import { openAgentThreadAction } from '@/modules/whatsapp/web-actions';
+import type { WebAgentContext, WebResult } from '@/modules/whatsapp/web-types';
 
-const AgentChat = dynamic(() => import('./AgentChat').then((m) => m.AgentChat), {
-  ssr: false,
-  loading: () => <p className="text-sm text-ink-muted">Apro la conversazione…</p>,
-});
+type Chat = typeof import('./AgentChat').AgentChat;
+let chatCode: Promise<Chat> | null = null;
+/** Il codice della chat: una volta per pagina, dal primo tocco che apre un pannello. Se non arriva si può riprovare. */
+function loadChat(): Promise<Chat> {
+  chatCode ??= import('./AgentChat').then((m) => m.AgentChat).catch((error: unknown) => { chatCode = null; throw error; });
+  return chatCode;
+}
 
 export interface AgentQuestion {
   label: string;
@@ -65,6 +70,15 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
   const [reply, setReply] = useState<AgentReply | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const [Chat, setChat] = useState<Chat | null>(null);
+  const [chatFailed, setChatFailed] = useState(false);
+  /** La lettura della conversazione partita al tocco: la chat la prende una volta, appena montata. */
+  const opening = useRef<Promise<WebResult> | null>(null);
+  const takeOpening = useCallback(() => { const p = opening.current; opening.current = null; return p; }, []);
+  const fetchChat = useCallback(() => {
+    setChatFailed(false);
+    loadChat().then((c) => setChat(() => c), () => setChatFailed(true));
+  }, []);
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 767px)');
@@ -93,6 +107,12 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
   const toggle = () => {
     const next = !open;
     setOpen(next);
+    if (next) {
+      if (!Chat) fetchChat();
+      opening.current = openAgentThreadAction();
+      // Se nessuno la prende (codice non arrivato) l'errore non resta senza gestione: la chat rilegge da sé.
+      opening.current.catch(() => undefined);
+    }
     const only = questions.length === 1 ? questions[0] : null;
     if (next && autoAsk && only?.ask && !reply && !pending) run(only);
   };
@@ -159,8 +179,15 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
       )}
         </div>
       )}
-      <AgentChat context={chat.context ?? null} autoFocus={!phone && !autoAsk} placeholder={chat.placeholder}
-        shortcuts={questions.flatMap((q) => (q.say ? [{ label: q.label, say: q.say }] : []))} />
+      {Chat ? (
+        <Chat context={chat.context ?? null} autoFocus={!phone && !autoAsk} placeholder={chat.placeholder} opening={takeOpening}
+          shortcuts={questions.flatMap((q) => (q.say ? [{ label: q.label, say: q.say }] : []))} />
+      ) : chatFailed ? (
+        <p className="text-sm font-semibold text-danger" role="alert">
+          Connessione assente: la conversazione non si è aperta.{' '}
+          <button type="button" onClick={fetchChat} className="font-semibold text-primary link">Riprova</button>
+        </p>
+      ) : <p className="text-sm text-ink-muted">Apro la conversazione…</p>}
     </div>
   );
 

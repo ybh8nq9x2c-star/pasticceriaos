@@ -60,10 +60,11 @@ export const WEB_MEDIA_PER_DAY = 60;
 const TOO_MANY = 'Troppi messaggi in un minuto: aspetta un momento e riprova. Il messaggio resta qui.';
 const TOO_MANY_FILES = 'Hai già mandato molti file oggi da qui: per altri documenti usa Magazzino › Documenti, oppure riprova domani.';
 
+const viewerSchema = z.string().regex(/^[0-9a-f]{24}$/u).nullish();
 const contextSchema = z.object({ page: z.literal('domani'), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u) }).strict().nullish();
 const sendSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('text'), clientId: z.string().uuid(), text: z.string().trim().min(1).max(MAX_TEXT), context: contextSchema }).strict(),
-  z.object({ kind: z.literal('button'), clientId: z.string().uuid(), buttonId: z.string().min(1).max(120), context: contextSchema }).strict(),
+  z.object({ kind: z.literal('text'), clientId: z.string().uuid(), text: z.string().trim().min(1).max(MAX_TEXT), context: contextSchema, viewer: viewerSchema }).strict(),
+  z.object({ kind: z.literal('button'), clientId: z.string().uuid(), buttonId: z.string().min(1).max(120), context: contextSchema, viewer: viewerSchema }).strict(),
 ]);
 
 /** Il trasporto del sito: la risposta è già salvata sull'evento, il file sta nel bucket dell'agente. */
@@ -108,6 +109,24 @@ async function member(): Promise<Member> {
   return { userId: session.userId, organizationId: session.organizationId, role: session.role };
 }
 
+/**
+ * Chiave opaca di persona e pasticceria per ciò che il browser tiene in attesa: su un tablet condiviso i messaggi non
+ * inviati di un collega (o della stessa persona in un'altra pasticceria) non compaiono a chi accede dopo.
+ */
+export const viewerKey = (who: Pick<Member, 'userId' | 'organizationId'>) =>
+  createHash('sha256').update(`agent-outbox:${who.userId}:${who.organizationId}`).digest('hex').slice(0, 24);
+
+const IDENTITY_CHANGED: WebResult = {
+  ok: false, reason: 'identity_changed',
+  message: 'In questo browser l\'accesso è cambiato: non ho inviato nulla. Questa è la conversazione di chi è collegato adesso.',
+};
+/**
+ * Il pannello dice di chi era la conversazione che mostrava. Se la sessione di adesso è di un'altra persona (accesso
+ * cambiato in un'altra scheda, richiesta rimasta in attesa) non si acquisisce, non si riprende e non si verifica
+ * nulla: il testo scritto da uno non diventa il messaggio di un altro.
+ */
+const otherViewer = (expected: string | null | undefined, who: Member) => Boolean(expected) && expected !== viewerKey(who);
+
 const wamidOf = (userId: string, clientId: string) => `web:${userId}:${clientId}`;
 
 function inbound(userId: string, clientId: string, part: Pick<Inbound, 'kind' | 'text' | 'buttonId' | 'media'>, hintDay: string | null): Inbound {
@@ -131,9 +150,7 @@ async function readThread(link: repo.LinkRow, who: Member): Promise<WebThread> {
     .map((p) => [p.id, { id: p.id, status: p.status, receipt: p.receipt, error: p.error, interrupted: isInterrupted(p, now) }]));
   return {
     ...threadMessages(events, proposals), elsewhere: mine.filter((p) => p.link_id !== link.id).length, role: who.role,
-    // Chiave opaca della persona per ciò che il browser tiene in attesa: su un tablet condiviso i messaggi non
-    // inviati di un collega non compaiono a chi accede dopo.
-    viewer: createHash('sha256').update(`agent-outbox:${who.userId}`).digest('hex').slice(0, 24),
+    viewer: viewerKey(who),
   };
 }
 
@@ -158,13 +175,16 @@ function dayChanged(day: string, today: string): WebResult {
 export async function sendWebMessage(raw: WebSend, deps: WebDeps = {}): Promise<WebResult> {
   const input = sendSchema.parse(raw);
   const who = await member();
+  if (otherViewer(input.viewer, who)) return IDENTITY_CHANGED;
   const engine = webEngineDeps(who.organizationId, deps);
   const day = checkContextDay(input.context as WebAgentContext | null | undefined, romeDay(engine.now()));
   if (!day.ok) return dayChanged(day.day, romeDay(engine.now()));
-  const link = await repo.ensureWebLink(who.userId, who.organizationId);
   // Troppi messaggi: si rifiuta PRIMA di acquisire, così il testo resta nel pannello e riparte con la stessa chiave.
-  // Un invio già acquisito (ritentativo) non conta di nuovo.
-  const known = await repo.getEventByWamid(wamidOf(who.userId, input.clientId));
+  // Un invio già acquisito (ritentativo) non conta di nuovo. Le due letture non dipendono l'una dall'altra.
+  const [link, known] = await Promise.all([
+    repo.ensureWebLink(who.userId, who.organizationId),
+    repo.getEventByWamid(wamidOf(who.userId, input.clientId)),
+  ]);
   if (!known && await overRate(link.id, engine, deps)) return { ok: false, reason: 'error', message: TOO_MANY };
   const message = input.kind === 'text'
     ? inbound(who.userId, input.clientId, { kind: 'text', text: input.text, buttonId: null, media: null }, day.day)
@@ -186,9 +206,10 @@ async function overRate(linkId: string, engine: EngineDeps, deps: WebDeps): Prom
  * lettura del file): riparte LO STESSO evento, con il testo o il file di allora. Nulla si riscrive e nulla si
  * ricarica; se una proposta nata da quel messaggio è già stata confermata non si rilegge niente.
  */
-export async function retryWebMessage(rawClientId: string, deps: WebDeps = {}): Promise<WebResult> {
+export async function retryWebMessage(rawClientId: string, deps: WebDeps = {}, viewer?: string | null): Promise<WebResult> {
   const clientId = z.string().uuid().parse(rawClientId);
   const who = await member();
+  if (otherViewer(viewerSchema.parse(viewer), who)) return IDENTITY_CHANGED;
   const engine = webEngineDeps(who.organizationId, deps);
   const link = await repo.ensureWebLink(who.userId, who.organizationId);
   const event = await repo.getEventByWamid(wamidOf(who.userId, clientId));
@@ -214,9 +235,10 @@ export async function retryWebMessage(rawClientId: string, deps: WebDeps = {}): 
  * (`confirmFromSite` → `recoverProposal`). Vale solo per una proposta ancora «in applicazione»: non conferma
  * mai una proposta aperta e non ripete una scrittura.
  */
-export async function verifyWebOutcome(rawProposalId: string): Promise<WebResult> {
+export async function verifyWebOutcome(rawProposalId: string, viewer?: string | null): Promise<WebResult> {
   const proposalId = z.string().uuid().parse(rawProposalId);
   const who = await member();
+  if (otherViewer(viewerSchema.parse(viewer), who)) return IDENTITY_CHANGED;
   const link = await repo.ensureWebLink(who.userId, who.organizationId);
   const proposal = await repo.getProposal(proposalId);
   if (proposal && proposal.user_id === who.userId && proposal.organization_id === who.organizationId && proposal.status === 'applying') {
@@ -275,9 +297,11 @@ export async function uploadWebMedia(form: FormData, deps: WebDeps = {}): Promis
   const caption = z.string().trim().max(MAX_TEXT).nullish().parse(form.get('caption') ?? null) || null;
   const rawContext = form.get('context');
   const context = contextSchema.parse(typeof rawContext === 'string' && rawContext ? JSON.parse(rawContext) : null);
+  const viewer = viewerSchema.parse(form.get('viewer') || null);
   if (!(file instanceof File) || file.size === 0) throw new BusinessRuleError('Non ho ricevuto il file.');
 
   const who = await member();
+  if (otherViewer(viewer, who)) return IDENTITY_CHANGED;
   const engine = webEngineDeps(who.organizationId, deps);
   const day = checkContextDay(context as WebAgentContext | null | undefined, romeDay(engine.now()));
   if (!day.ok) return dayChanged(day.day, romeDay(engine.now()));

@@ -41,19 +41,19 @@ export async function uploadAgentMediaAction(form: FormData): Promise<WebResult>
 }
 
 /** «Riprova» su un messaggio già acquisito: riparte lo stesso evento, senza riscrivere né ricaricare. */
-export async function retryAgentMessageAction(clientId: string): Promise<WebResult> {
+export async function retryAgentMessageAction(clientId: string, viewer?: string | null): Promise<WebResult> {
   try {
-    return await retryWebMessage(clientId);
+    return await retryWebMessage(clientId, {}, viewer);
   } catch (error) {
     return failure(error);
   }
 }
 
 /** Verifica dell'esito di una conferma rimasta senza risposta: mai una seconda scrittura. */
-export async function verifyAgentOutcomeAction(proposalId: string): Promise<WebResult> {
+export async function verifyAgentOutcomeAction(proposalId: string, viewer?: string | null): Promise<WebResult> {
   try {
-    const result = await verifyWebOutcome(proposalId);
-    revalidatePath('/', 'layout');
+    const result = await verifyWebOutcome(proposalId, viewer);
+    if (result.ok) revalidatePath('/', 'layout');
     return result;
   } catch (error) {
     return failure(error);

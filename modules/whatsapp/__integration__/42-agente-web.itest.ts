@@ -22,7 +22,7 @@ import { opusSeconds } from '../audio';
 import { claudeDepsFromEnv, type ClaudeDeps } from '../claude';
 import * as repo from '../repository';
 import { confirmFromSite, listMyProposals } from '../site';
-import { drainWebBackground, openWebThread, retryWebMessage, sendWebMessage, sweepWeb, uploadWebMedia, verifyWebOutcome, type WebDeps } from '../web';
+import { drainWebBackground, openWebThread, retryWebMessage, sendWebMessage, sweepWeb, uploadWebMedia, verifyWebOutcome, viewerKey, type WebDeps } from '../web';
 import { forSite } from '../web-thread';
 import type { WebAgentContext, WebMessage, WebResult, WebThread } from '../web-types';
 import { TelegramTestChat, tgText, tgVerb } from './telegram-chat';
@@ -107,6 +107,24 @@ const plansOn = async (world: World, planDate: string) => {
   return (data ?? []).map((p) => (p as { production_plan_items: { batch_count: number }[] }).production_plan_items.map((i) => i.batch_count).join('+'));
 };
 const webLinks = (world: World, userId: string) => count(world, 'whatsapp_links', (q) => q.eq('user_id', userId).eq('channel', 'web').eq('status', 'active'));
+
+/**
+ * L'elaborazione fallisce UNA volta, e solo nella conversazione di questa persona. Prima si aspetta ciò che i casi
+ * precedenti hanno lasciato in lettura: un errore «alla prossima chiamata» finirebbe sull'evento sbagliato (una foto
+ * ancora in lettura lo consuma, e il messaggio che doveva fallire riesce).
+ */
+async function failNextProcessing(world: World, userId: string) {
+  await drainWebBackground();
+  const { data, error } = await world.db.from('whatsapp_links').select('id').eq('user_id', userId).eq('organization_id', world.orgId).eq('channel', 'web').eq('status', 'active').single();
+  if (error || !data) throw new Error('la persona non ha ancora la conversazione del sito');
+  const linkId = (data as { id: string }).id;
+  const real = repo.expireProposals;
+  let used = false;
+  return vi.spyOn(repo, 'expireProposals').mockImplementation(async (id: string) => {
+    if (id === linkId && !used) { used = true; throw new Error('database non raggiungibile'); }
+    return real(id);
+  });
+}
 
 let w: World;
 let other: World;
@@ -656,7 +674,7 @@ describe('errori senza riscrivere: stesso evento, stessa proposta, stesse chiavi
   it('errore tecnico nell\'elaborazione: «Riprova» fa ripartire LO STESSO evento, e la scrittura resta una', async () => {
     const before = await stockOf(w, w.ingredients.mandorle);
     const clientId = randomUUID();
-    const broken = vi.spyOn(repo, 'expireProposals').mockRejectedValueOnce(new Error('database non raggiungibile'));
+    const broken = await failNextProcessing(w, w.ownerId);
     const first = await owner.raw('buttati 1 kg di mandorle', null, clientId);
     broken.mockRestore();
     expect(first.ok).toBe(true);
@@ -682,7 +700,7 @@ describe('errori senza riscrivere: stesso evento, stessa proposta, stesse chiavi
 
   it('lo stesso invio rimandato dal dispositivo dopo un\'elaborazione fallita riprende lo stesso evento', async () => {
     const clientId = randomUUID();
-    const broken = vi.spyOn(repo, 'expireProposals').mockRejectedValueOnce(new Error('database non raggiungibile'));
+    const broken = await failNextProcessing(w, w.ownerId);
     await owner.raw('quanto zucchero mi resta?', null, clientId);
     broken.mockRestore();
     const failed = await eventRow(clientId);
@@ -770,7 +788,7 @@ describe('errori senza riscrivere: stesso evento, stessa proposta, stesse chiavi
 
   it('la ripresa non attraversa le persone: il messaggio di un collega «non esiste»', async () => {
     const clientId = randomUUID();
-    const broken = vi.spyOn(repo, 'expireProposals').mockRejectedValueOnce(new Error('database non raggiungibile'));
+    const broken = await failNextProcessing(w, w.ownerId);
     await owner.raw('quanto latte mi resta?', null, clientId);
     broken.mockRestore();
     const failed = await eventRow(clientId);
@@ -1179,5 +1197,178 @@ describe('nessuna regressione per Telegram', () => {
     await tg.tap(tgVerb(reply, 'confirm'));
     expect(await plansOn(w, D)).toEqual(['2']);
     expect(await production.getPlanForDate(D).catch(() => null)).toBeNull();
+  });
+});
+
+// ── Due persone, lo stesso browser ──────────────────────────────────────────────────────────────────────────
+// X ha il pannello aperto; poi nello stesso browser la sessione diventa di Y (un'altra scheda, un tablet condiviso).
+// Ciò che il pannello di X aveva in sospeso arriva al server con la sessione di Y. Si prova che: (1) con la chiave
+// del pannello il server non acquisisce nulla; (2) anche senza chiave (richiesta costruita a mano) pulsanti,
+// verifiche e file di X non producono effetti né compaiono a Y; (3) una richiesta di X ancora in elaborazione non
+// lascia nulla nella conversazione di Y.
+describe('due persone nello stesso browser: nulla attraversa', () => {
+  let x: Panel;
+  let y: Panel;
+  let yMember: Member;
+  let viewerX = '';
+  const deps = (): WebDeps => ({ mimo: w.chat.deps().mimo, ratePerMinute: 100_000, mediaPerDay: 100_000 });
+  const eventsOf = (userId: string) => count(w, 'whatsapp_events', (q) => q.like('wamid', `web:${userId}:%`));
+  const filesOf = async (userId: string) => (await w.db.storage.from('agent-media').list(`${w.orgId}/${userId}`, { limit: 1000 })).data?.length ?? 0;
+  const eventOf = async (userId: string, clientId: string) =>
+    (await w.db.from('whatsapp_events').select('id, status, media_id, reply').eq('wamid', `web:${userId}:${clientId}`).maybeSingle()).data as { id: string; status: string; media_id: string | null; reply: { body: string }[] | null } | null;
+  const proposal = async (id: string) => (await w.db.from('whatsapp_proposals').select('status, user_id').eq('id', id).single()).data as { status: string; user_id: string };
+  const upload = (who: Site, clientId: string, viewer: string | null) => {
+    const form = new FormData();
+    form.set('file', new File([new Uint8Array(png(9100 + Math.floor(Math.random() * 1e6)))], 'foto.png', { type: 'image/png' }));
+    form.set('clientId', clientId);
+    if (viewer) form.set('viewer', viewer);
+    return who.site(() => uploadWebMedia(form, deps()));
+  };
+
+  beforeAll(async () => {
+    await drainWebBackground();
+    x = owner;
+    yMember = await addMember(w, 'baker', { link: false });
+    y = new Panel(yMember, w.chat);
+    viewerX = (await x.open()).viewer;
+  });
+
+  it('la chiave del pannello è di QUELLA persona in QUELLA pasticceria, e non dice chi è', async () => {
+    const viewerY = (await y.open()).viewer;
+    expect(viewerX).toMatch(/^[0-9a-f]{24}$/u);
+    expect(viewerY).toMatch(/^[0-9a-f]{24}$/u);
+    expect(viewerY).not.toBe(viewerX);
+    expect(viewerX).toBe(viewerKey({ userId: w.ownerId, organizationId: w.orgId }));
+    // Stessa persona, altra pasticceria: i non inviati della prima non compaiono nella seconda.
+    expect(viewerKey({ userId: w.ownerId, organizationId: other.orgId })).not.toBe(viewerX);
+    expect(viewerX).not.toContain(w.ownerId.slice(0, 8));
+  });
+
+  it('ciò che il pannello di X aveva in sospeso, mandato con la sessione di Y: il server non acquisisce, non riprende, non verifica', async () => {
+    const zucchero = await stockOf(w, w.ingredients.zucchero);
+    const mandorle = await stockOf(w, w.ingredients.mandorle);
+    // X: una proposta aperta, un messaggio fallito da riprendere, una conferma rimasta «in applicazione».
+    const open = button(await x.say('buttati 1 kg di zucchero'), 'confirm');
+    const openId = open.split(':')[1];
+    const failedId = randomUUID();
+    const broken = await failNextProcessing(w, w.ownerId);
+    await x.raw('quanto latte mi resta?', null, failedId);
+    broken.mockRestore();
+    expect((await eventOf(w.ownerId, failedId))?.status).toBe('failed');
+    const stuck = button(await x.say('buttati 1 kg di mandorle'), 'confirm');
+    const [, stuckId, stuckRevision] = stuck.split(':');
+    expect(await repo.transitionProposal(stuckId, { status: 'open', revision: Number(stuckRevision) }, { status: 'applying' })).toBeTruthy();
+
+    const eventsY = await eventsOf(yMember.userId);
+    const filesY = await filesOf(yMember.userId);
+    const eventsX = await eventsOf(w.ownerId);
+    const refused = { ok: false, reason: 'identity_changed' };
+    // Il testo che X non era riuscito a mandare, il suo tocco su «Conferma», il suo file, la sua ripresa, la sua verifica.
+    expect(await yMember.site(() => sendWebMessage({ kind: 'text', clientId: randomUUID(), text: 'buttati 5 kg di zucchero', viewer: viewerX }, deps()))).toMatchObject(refused);
+    expect(await yMember.site(() => sendWebMessage({ kind: 'button', clientId: randomUUID(), buttonId: open, viewer: viewerX }, deps()))).toMatchObject(refused);
+    expect(await upload(yMember, randomUUID(), viewerX)).toMatchObject(refused);
+    expect(await yMember.site(() => retryWebMessage(failedId, deps(), viewerX))).toMatchObject(refused);
+    expect(await yMember.site(() => verifyWebOutcome(stuckId, viewerX))).toMatchObject(refused);
+    await drainWebBackground();
+    // Nulla per Y, nulla di nuovo per X, nessuna scrittura.
+    expect(await eventsOf(yMember.userId)).toBe(eventsY);
+    expect(await filesOf(yMember.userId)).toBe(filesY);
+    expect(await eventsOf(w.ownerId)).toBe(eventsX);
+    expect((await proposal(openId)).status).toBe('open');
+    expect((await proposal(stuckId)).status).toBe('applying');
+    expect((await eventOf(w.ownerId, failedId))?.status).toBe('failed');
+    expect(await stockOf(w, w.ingredients.zucchero)).toBe(zucchero);
+    expect(await stockOf(w, w.ingredients.mandorle)).toBe(mandorle);
+    // Con la propria chiave Y lavora normalmente: il rifiuto riguarda solo la chiave di un altro.
+    const mine = await yMember.site(() => sendWebMessage({ kind: 'text', clientId: randomUUID(), text: 'quanto burro mi resta?', viewer: y.thread.viewer }, deps()));
+    expect(mine.ok).toBe(true);
+    // Si rimette a posto ciò che è servito: la conferma ferma torna aperta e X la annulla insieme all'altra.
+    expect(await repo.transitionProposal(stuckId, { status: 'applying', revision: Number(stuckRevision) }, { status: 'open' })).toBeTruthy();
+    await x.open();
+  });
+
+  it('senza la chiave (richiesta costruita a mano): pulsante, verifica, ripresa e file di X non valgono per Y e non gli compaiono', async () => {
+    const zucchero = await stockOf(w, w.ingredients.zucchero);
+    const reply = await x.say('buttati 2 kg di zucchero');
+    const confirm = button(reply, 'confirm');
+    const [, proposalId, revision] = confirm.split(':');
+    // Un file di X già acquisito e una sua conferma «in applicazione».
+    const photoId = randomUUID();
+    expect((await x.upload(png(9300 + Math.floor(Math.random() * 1e6)), 'bolla-di-x.png', 'image/png', { fail: 'http' }, 'bolla riservata di x', photoId)).ok).toBe(true);
+    await drainWebBackground();
+    const photoX = await eventOf(w.ownerId, photoId);
+    const filesX = await filesOf(w.ownerId);
+    const failedId = randomUUID();
+    const broken = await failNextProcessing(w, w.ownerId);
+    await x.raw('quanto zucchero mi resta?', null, failedId);
+    broken.mockRestore();
+
+    const tapped = await y.rawTap(confirm);
+    expect(tapped.ok).toBe(true);
+    expect((await proposal(proposalId)).status).toBe('open');
+    expect(await repo.transitionProposal(proposalId, { status: 'open', revision: Number(revision) }, { status: 'applying' })).toBeTruthy();
+    await yMember.site(() => verifyWebOutcome(proposalId));
+    expect((await proposal(proposalId)).status).toBe('applying');
+    expect(await repo.transitionProposal(proposalId, { status: 'applying', revision: Number(revision) }, { status: 'open' })).toBeTruthy();
+    await yMember.site(() => retryWebMessage(failedId, deps()));
+    expect((await eventOf(w.ownerId, failedId))?.status).toBe('failed');
+    // La stessa chiave d'invio di X, con la sessione di Y: è un invio di Y, in una cartella di Y; quello di X non si tocca.
+    expect((await upload(yMember, photoId, null)).ok).toBe(true);
+    await drainWebBackground();
+    expect(await eventOf(w.ownerId, photoId)).toEqual(photoX);
+    expect(await filesOf(w.ownerId)).toBe(filesX);
+    expect((await eventOf(yMember.userId, photoId))?.media_id).toMatch(new RegExp(`^${w.orgId}/${yMember.userId}/`, 'u'));
+    expect(await stockOf(w, w.ingredients.zucchero)).toBe(zucchero);
+    // Ciò che Y vede: solo la sua conversazione. Né testi, né nomi di file, né proposte, né esiti di X.
+    const seen = JSON.stringify(await y.open());
+    const xEvents = (await w.db.from('whatsapp_events').select('id').like('wamid', `web:${w.ownerId}:%`)).data as { id: string }[];
+    expect(seen).not.toMatch(/bolla-di-x|bolla riservata di x|buttati 2 kg/u);
+    expect(seen).not.toContain(proposalId);
+    for (const e of xEvents) expect(seen).not.toContain(e.id);
+    expect(y.thread.viewer).not.toBe(viewerX);
+    // Le proposte aperte di X non contano fra quelle «altrove» di Y.
+    expect(y.thread.elsewhere).toBe(0);
+  });
+
+  it('richiesta di X ancora in elaborazione mentre Y apre e scrive: la risposta resta sull\'evento di X, a Y non arriva nulla', async () => {
+    await drainWebBackground();
+    const { data } = await w.db.from('whatsapp_links').select('id').eq('user_id', w.ownerId).eq('organization_id', w.orgId).eq('channel', 'web').eq('status', 'active').single();
+    const linkX = (data as { id: string }).id;
+    const real = repo.expireProposals;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let entered = () => {};
+    const inFlight = new Promise<void>((resolve) => { entered = resolve; });
+    const held = vi.spyOn(repo, 'expireProposals').mockImplementation(async (id: string) => {
+      if (id === linkX) { entered(); await gate; }
+      return real(id);
+    });
+    const clientId = randomUUID();
+    const pending = x.raw('quanto zucchero mi resta?', null, clientId);
+    await inFlight;
+    // X è «in volo»: acquisito, non ancora risposto. Intanto la sessione è di Y.
+    expect((await eventOf(w.ownerId, clientId))?.status).not.toBe('done');
+    const during = await y.open();
+    expect(during.pending).toBe(false);
+    expect(JSON.stringify(during)).not.toMatch(/ucchero/u);
+    const answer = await y.say('quanto burro mi resta?');
+    expect(text(answer)).toMatch(/Burro/u);
+    expect(text(answer)).not.toMatch(/ucchero/u);
+    release();
+    const done = await pending;
+    held.mockRestore();
+    // La risposta alla richiesta di X: nella conversazione di X (la sua chiave), salvata sul suo evento.
+    expect(done.ok).toBe(true);
+    if (done.ok) {
+      expect(done.thread.viewer).toBe(viewerX);
+      expect(JSON.stringify(done.thread)).toMatch(/Zucchero/u);
+    }
+    const row = await eventOf(w.ownerId, clientId);
+    expect(row?.status).toBe('done');
+    expect(row?.reply?.map((r) => r.body).join(' ')).toMatch(/Zucchero/u);
+    const after = await y.open();
+    expect(JSON.stringify(after)).not.toMatch(/ucchero/u);
+    expect(JSON.stringify(after)).not.toContain(row!.id);
+    expect(after.viewer).not.toBe(viewerX);
   });
 });
