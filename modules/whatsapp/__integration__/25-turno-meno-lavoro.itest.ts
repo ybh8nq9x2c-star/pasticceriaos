@@ -73,7 +73,7 @@ describe('4A · «Usa 360 brioche»: un tocco ricalcola, il salvataggio resta a 
     expect(titles(after)).toEqual(['Salva piano', 'Modifica quantità', 'Apri nell\'app']);
     // Ricalcolato, non salvato.
     expect(await plansOn(w, D)).toEqual([]);
-    expect(body(await w.chat.tap(fit))).toMatch(/riepilogo superato/u);
+    expect(body(await w.chat.tap(fit))).toMatch(/Pulsante superato/u);
     const saved = await w.chat.tap(verbId(after, 'confirm'));
     expect(body(saved)).toMatch(/salvato in bozza/u);
     expect(body(saved)).not.toMatch(/Restano da coprire/u);
@@ -114,7 +114,9 @@ describe('4B · «Salva in bozza»: ciò che resta da coprire, l\'effetto detto,
     expect(titles(calc)).toContain('Salva in bozza');
     const saved = await w.chat.tap(verbId(calc, 'confirm'));
     expect(body(saved)).toMatch(/salvato in bozza/u);
-    expect(body(saved)).toMatch(/Restano da coprire 1 kg di burro: il magazzino non si muove e nessun ordine è stato preparato\. Se vuoi, dal piano prepari un ordine in bozza; inviarlo è un passo a parte\./u);
+    expect(body(saved)).toMatch(/Mancano ancora 1 kg di burro\./u);
+    // Subito sotto, l'ordine dei mancanti da inviare con un tocco: finché non si tocca, nessun ordine.
+    expect(body(saved)).toMatch(/Mancano 1 ingrediente[\s\S]*burro 1 kg/u);
     expect(body(saved)).toMatch(/Apri il piano/u);
     expect((await dosesOn(w, D, w.recipes.brioche)).map((i) => i.batch_count)).toEqual([20]);
     expect(await stockOf(w, w.ingredients.burro)).toBe(burro);

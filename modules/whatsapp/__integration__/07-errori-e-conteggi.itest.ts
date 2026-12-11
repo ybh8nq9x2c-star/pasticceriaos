@@ -82,7 +82,7 @@ describe('errori di MiMo: tecnico, vuoto e troncato sono tre cose diverse', () =
     const message = w.chat.voiceMessage(null);
     w.chat.media.delete(message.media!.id);
     const out = await w.chat.deliver(message);
-    expect(body(out)).toMatch(/Non sono riuscito a scaricare il vocale/);
+    expect(body(out)).toMatch(/Non riesco a scaricare il vocale/);
     expect(w.chat.mimoCalls).toBe(calls);
   });
 

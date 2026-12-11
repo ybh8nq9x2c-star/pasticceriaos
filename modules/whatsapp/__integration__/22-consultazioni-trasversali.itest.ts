@@ -29,7 +29,7 @@ const answers = inventory.filter((c) => ['site_only', 'not_recorded', 'refused',
 const TECH = 'Per un problema tecnico';
 const CONFIRM_WORD = /^(?:ok|va bene|si|sì|confermo)$/iu;
 const reachesData = (text: string, id: string) => {
-  expect(text, id).not.toContain('Non ho capito cosa fare');
+  expect(text, id).not.toContain('Non ho capito. Prova così');
   expect(text, id).not.toContain(TECH);
   expect(text, id).not.toContain('Non riesco a darti questo dato');
   expect(text.trim().length, id).toBeGreaterThan(0);
@@ -118,7 +118,7 @@ describe('2 · solo dal sito, dato non registrato, vietato: risposte di testo', 
         if (kind === 'courtesy') expect(text, c.id).toMatch(/^(?:Prego\.|Ciao!)/u);
         if (kind === 'ignored' && key === 'dependent') expect(text, c.id).toContain('dipendeva dalla parte che da qui non si può fare');
         // Un «ok» scritto non è l'aiuto generico: il motore risponde che non c'è nulla da confermare.
-        if (kind === 'help') expect(text, c.id).toMatch(CONFIRM_WORD.test(c.said) ? /Non c'è nessuna proposta in attesa di conferma/u : /Non ho capito cosa fare/u);
+        if (kind === 'help') expect(text, c.id).toMatch(CONFIRM_WORD.test(c.said) ? /Non c'è nessuna proposta in attesa di conferma/u : /Non ho capito\. Prova così/u);
       }
       const proposed = c.expect.filter((s) => s.startsWith('propose:')).length;
       expect((await proposals(a)) - opened, c.id).toBe(proposed);
@@ -136,7 +136,7 @@ describe('3 · le proposte restano proposte', () => {
       await fresh(a.chat);
       const out = await a.chat.say(c.said);
       const text = body(out);
-      expect(text, c.id).not.toContain('Non ho capito cosa fare');
+      expect(text, c.id).not.toContain('Non ho capito. Prova così');
       expect(text, c.id).not.toContain(TECH);
       expect(body(await a.chat.say('ok')), c.id).toMatch(/tocca il pulsante|Non c'è nessuna proposta in attesa di conferma/u);
       await dismiss(a.chat, out);

@@ -208,7 +208,7 @@ describe('la stessa frase dettata e fotografata', () => {
     expect(w.chat.mimoCalls).toBe(calls + 1);
     // Il riscontro dell'acquisizione (ADR 017) arriva prima della lettura; poi la risposta vera.
     expect(spoken[0].text).toBe(acquiredNotice('audio'));
-    expect(spoken[1].text).toBe(`Ho sentito: «${PHRASE}»`);
+    expect(spoken[1].text).toBe(`🎙️ «${PHRASE}»`);
     expect(spoken[spoken.length - 1].text).toBe(typed[typed.length - 1].text);
     expect(lastButtons(spoken).map((b) => b.text)).toEqual(lastButtons(typed).map((b) => b.text));
     await tg.tap(verb(spoken, 'confirm'));
@@ -337,7 +337,7 @@ describe('dal collaudo sul telefono (2026-12-02): la lettura vera e «Archivia»
 
     const reply = await tg.say('Archivia');
     expect(text(reply)).toMatch(/Con «Archivia» non riconosco ancora un'operazione su questo foglio/);
-    expect(text(reply)).not.toMatch(/Non ho capito cosa fare/);
+    expect(text(reply)).not.toMatch(/Non ho capito. Prova così/);
     // Una domanda per conto suo si serve da sola.
     expect(text(await tg.say('quanto burro mi resta?'))).toMatch(/Burro/);
     expect(w.chat.mimoCalls).toBe(calls + 1);

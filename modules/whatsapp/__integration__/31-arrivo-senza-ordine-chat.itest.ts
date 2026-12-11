@@ -240,7 +240,7 @@ describe('chat · merce arrivata senza ordine, a domanda chiusa', () => {
     expect(await receivedFromSite(orders.burro.orderId, 6)).toBe('partial');
     const before = await facts('burro');
     expect(before.orderReceived).toBe(6);
-    const stale = 'Questo pulsante appartiene a un riepilogo superato: usa quelli dell\'ultimo messaggio.';
+    const stale = 'Pulsante superato: usa quelli dell\'ultimo messaggio.';
 
     const over = await w.chat.say('sono arrivati 7 kg di burro');
     show('Chat · burro: 10 kg ordinati, 6 già ricevuti, arrivati 7 kg', body(over));
@@ -427,7 +427,7 @@ describe('chat · merce arrivata senza ordine, a domanda chiusa', () => {
     await Promise.all([w.chat.tap(confirmLoose), w.chat.tap(confirmLoose)]);
     const refreshed = w.chat.outbox.slice(from);
     show('Prova · conferma «Carica 3 kg» del riepilogo preparato prima del carico (doppio tocco)', body(refreshed));
-    expect(refreshed.filter((m) => /Sto già eseguendo|riepilogo superato|Già fatto/.test(m.body))).toHaveLength(1);
+    expect(refreshed.filter((m) => /Sto già eseguendo|Pulsante superato|Già fatto/.test(m.body))).toHaveLength(1);
     expect(body(refreshed)).toContain('Dopo il mio riepilogo qualcosa è cambiato nel gestionale: non ho applicato la versione vecchia. Questa è quella aggiornata:');
     expect(body(refreshed)).toContain('Arrivo senza ordine · Burro');
     expect(body(refreshed)).toContain(`Magazzino: prima ${ordered.stock} kg, dopo ${(ordered.stock ?? 0) + 3} kg`);
@@ -570,7 +570,7 @@ describe('chat · merce arrivata senza ordine, a domanda chiusa', () => {
   });
 });
 
-const STALE = 'Questo pulsante appartiene a un riepilogo superato: usa quelli dell\'ultimo messaggio.';
+const STALE = 'Pulsante superato: usa quelli dell\'ultimo messaggio.';
 
 /** Due tocchi insieme sullo stesso pulsante di conferma: un solo esito, l'altro «Sto già eseguendo» (o «Già fatto»). */
 async function confirmTwice(id: string, label: string): Promise<string> {

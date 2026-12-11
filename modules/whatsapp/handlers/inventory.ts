@@ -31,6 +31,11 @@ export const stock: ReadAction<{ ingredientProductIds: string[] }> = {
         lines.push(`${answer.name}: giacenza non disponibile (${answer.answer.detail}).`);
         continue;
       }
+      // Un saldo negativo non è merce: è un carico o un conteggio mancante. Lo si dice, con il gesto che lo sistema.
+      if (answer.answer.quantity < 0) {
+        lines.push(`⚠️ ${answer.name}: saldo negativo (${qty(seen(answer.answer.quantity), answer.unit)}). Manca un carico: scrivimi «ho contato … di ${answer.name.toLowerCase()}».`);
+        continue;
+      }
       const parts = [`${answer.name}: ${qty(seen(answer.answer.quantity), answer.unit)} in magazzino`];
       const incoming = answer.incoming ? seen(answer.incoming.quantity) : 0;
       if (answer.incoming && incoming > 0) {
@@ -66,12 +71,16 @@ export const expiring: ReadAction<Record<string, never>> = {
   effects: 'Nessuno: elenca i lotti in scadenza nei prossimi 7 giorni.',
   service: 'inventory.getExpiringBatches',
   schema: z.object({}).strict(),
-  async answer() {
+  async answer(_payload, ctx) {
     const batches = await inventory.getExpiringBatches(7);
     if (batches.length === 0) return ['Nessun lotto in scadenza nei prossimi 7 giorni.'];
+    // Un lotto già scaduto non è «in scadenza»: va buttato o controllato, e si dice per primo.
+    const line = (b: (typeof batches)[number]) => `• ${b.ingredientName}${b.lotNumber ? ` (lotto ${b.lotNumber})` : ''}: ${qty(b.quantityRemaining, b.unit)}`;
+    const expired = batches.filter((b) => b.expiryDate < ctx.today);
+    const soon = batches.filter((b) => b.expiryDate >= ctx.today);
     return [
-      'Lotti in scadenza entro 7 giorni:',
-      ...batches.slice(0, 15).map((b) => `• ${b.ingredientName}${b.lotNumber ? ` (lotto ${b.lotNumber})` : ''}: ${qty(b.quantityRemaining, b.unit)}, scade il ${formatDate(b.expiryDate)}`),
+      ...(expired.length > 0 ? [`⚠️ Già scaduti (${expired.length}):`, ...expired.slice(0, 10).map((b) => `${line(b)} · scaduto ${formatDate(b.expiryDate, ctx.today)}`)] : []),
+      ...(soon.length > 0 ? ['Scadono entro 7 giorni:', ...soon.slice(0, 10).map((b) => `${line(b)} · ${formatDate(b.expiryDate, ctx.today)}`)] : []),
     ];
   },
 };

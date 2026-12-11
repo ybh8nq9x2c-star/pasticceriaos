@@ -2,6 +2,7 @@
 // produzione effettiva, completamento, settimana tipo ESISTENTE.
 // Servizi: modules/production/service.ts. Mai `saveWeekTemplate` (impostazione).
 import { z } from 'zod';
+import { PLAN_ORDER } from './plan-orders';
 import { BusinessRuleError } from '@/lib/errors';
 import { formatQuantityFull } from '@/lib/units';
 import * as production from '@/modules/production/service';
@@ -82,7 +83,16 @@ interface PlanSetResolved {
   planDate: string;
   /** Righe COMPLETE che il servizio riceve (in aggiornamento: esistenti + nuove). */
   items: { recipeId: string; batchCount: number; sortOrder: number; notes?: string | null }[];
+  /** Ingredienti che mancano con queste dosi (anteprima): dopo il salvataggio la chat propone di ordinarli. */
+  short?: string[];
 }
+
+/** «burro 2 kg» per ogni ingrediente che non basta con queste dosi (saldo registrato, nessun arrivo contato). */
+async function shortOf(items: { recipeId: string; batchCount: number }[]): Promise<string[]> {
+  const rows = await production.computePlanRequirements(items);
+  return rows.filter((r) => r.shortage > 0).map((r) => `${r.ingredientName.toLowerCase()} ${formatQty(Math.round(r.shortage * 1000) / 1000)} ${r.unit}`);
+}
+const shortLine = (short: string[]) => (short.length > 0 ? [`⚠️ Mancano: ${short.join(', ')}.`] : []);
 
 export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
   id: 'production.plan_set', kind: 'write', domain: 'produzione', roles: WRITERS,
@@ -112,10 +122,11 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
     const day = formatDate(planDate, ctx.today);
     if (!existing) {
       const rows = [...wanted.entries()].map(([recipeId, w], i) => ({ recipeId, batchCount: w.batchCount, sortOrder: i }));
+      const short = await shortOf(rows);
       return {
         kind: 'ready', title: `Piano di ${day}`, confirmLabel: 'Crea piano',
-        lines: [...[...wanted.values()].map((w) => `• ${w.line}`), 'Nasce in bozza: il magazzino non si muove finché non completi la produzione.'],
-        resolved: { mode: 'create', planId: null, planDate, items: rows },
+        lines: [...[...wanted.values()].map((w) => `• ${w.line}`), ...shortLine(short)],
+        resolved: { mode: 'create', planId: null, planDate, items: rows, short },
         state: { plan: null },
       };
     }
@@ -140,9 +151,11 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
     if (untouched.length > 0) lines.push(`Restano come sono: ${untouched.map((m) => `${m.name} ${batches(m.batchCount)}`).join(', ')}.`);
     const same = existing.items.length === merged.length && existing.items.every((i) => merged.some((m) => m.recipeId === i.recipeId && m.batchCount === i.batchCount));
     if (same) return { kind: 'done', message: `Il piano di ${day} è già così: ${existing.items.map((i) => `${i.recipeName} ${batches(i.batchCount)}`).join(', ')}.` };
+    const rows = merged.map((m, i) => ({ recipeId: m.recipeId, batchCount: m.batchCount, sortOrder: i, notes: m.notes }));
+    const short = await shortOf(rows);
     return {
-      kind: 'ready', title: `Piano di ${day}: c'è già una bozza`, confirmLabel: 'Aggiorna piano', lines,
-      resolved: { mode: 'update', planId: existing.id, planDate, items: merged.map((m, i) => ({ recipeId: m.recipeId, batchCount: m.batchCount, sortOrder: i, notes: m.notes })) },
+      kind: 'ready', title: `Piano di ${day}: c'è già una bozza`, confirmLabel: 'Aggiorna piano', lines: [...lines, ...shortLine(short)],
+      resolved: { mode: 'update', planId: existing.id, planDate, items: rows, short },
       state: { plan: existing.id, status: existing.status, updatedAt: existing.updatedAt, items: existing.items.map((i) => [i.recipeId, i.batchCount]) },
     };
   },
@@ -158,6 +171,8 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
         `${resolved.mode === 'create' ? 'Piano creato' : 'Piano aggiornato'} per ${formatDate(plan.planDate, ctx.today)} (bozza):`,
         ...plan.items.map((i) => `• ${i.recipeName} · ${output(i)}`),
       ],
+      // Mancava qualcosa: subito dopo, l'ordine dei mancanti (un tocco per inviarlo).
+      ...(resolved.short && resolved.short.length > 0 ? { next: { actionId: PLAN_ORDER, payload: { planId: plan.id } } } : {}),
     };
   },
 };

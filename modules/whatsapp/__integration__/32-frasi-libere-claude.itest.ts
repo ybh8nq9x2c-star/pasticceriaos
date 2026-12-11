@@ -132,7 +132,7 @@ describe('frasi libere con Claude', () => {
     const message = w.chat.textMessage('in vetrina cosa c\'è ancora?');
     const first = body(await w.chat.deliver(message));
     expect(first).toContain('Ho capito: «cosa è rimasto al banco?»');
-    expect(first).not.toContain('Non ho capito cosa fare');
+    expect(first).not.toContain('Non ho capito. Prova così');
     await w.chat.deliver(message);
     await w.chat.deliver(message);
     expect(ai.calls).toHaveLength(1);
@@ -172,7 +172,7 @@ describe('frasi libere con Claude', () => {
     expect(error).toBeNull();
     const again = body(await w.chat.deliver(message));
     expect(again).toContain('Ho capito: «piano di domani»');
-    expect(again).not.toContain('Non ho capito cosa fare');
+    expect(again).not.toContain('Non ho capito. Prova così');
     expect(ai.calls).toHaveLength(1);
   });
 
@@ -182,7 +182,7 @@ describe('frasi libere con Claude', () => {
     const mimoBefore = w.chat.mimoCalls;
     const reply = body(await w.chat.voice({ text: 'fammi il resoconto della giornata' }));
     show('vocale', reply);
-    expect(reply).toContain('Ho sentito: «fammi il resoconto della giornata»');
+    expect(reply).toContain('🎙️ «fammi il resoconto della giornata»');
     expect(reply).toContain('Ho capito: «riepilogo della giornata»');
     expect(reply).toContain('Magazzino');
     expect(w.chat.mimoCalls).toBe(mimoBefore + 1);

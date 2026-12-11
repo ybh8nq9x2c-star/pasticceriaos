@@ -235,7 +235,7 @@ describe('fornitore della pratica DDT: dal foglio all\'anagrafica e ritorno', ()
     // Il vecchio pulsante della domanda di prima: il fornitore non cambia.
     const old = await tg.tap(button(stale, '1 · '));
     t = show('vecchio pulsante dopo il collegamento', old);
-    expect(t).toMatch(/riepilogo superato|non è più valid|è già collegato a Quality Food srl/u);
+    expect(t).toMatch(/Pulsante superato|non è più valid|è già collegato a Quality Food srl/u);
     expect((await receiptOf('OLD-1')).supplier_id).toBe(after.supplierId);
     expect(await count(w, 'inventory_movements', (q) => q.eq('reference_id', practice.id))).toBe(0);
   });

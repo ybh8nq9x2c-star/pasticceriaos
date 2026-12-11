@@ -91,15 +91,11 @@ export const IGNORED_REASON: Record<string, string> = {
 };
 
 export const HELP = [
-  'Non ho capito cosa fare. Da qui puoi, ad esempio:',
+  'Non ho capito. Prova così:',
   '• «domani 40 brioche e 2 dosi di crostata»',
-  '• «ho sfornato 24 cornetti»',
-  '• «quanto burro mi resta?»',
-  '• «che ricette posso fare con quello che ho?» · «che cosa mi manca per la crostata?»',
-  '• «prepara l\'ordine per Bianchi, 10 kg di burro»',
-  '• «sono arrivati 8 kg di burro»',
-  '• «ho contato 8 kg di mandorle»',
-  '• una foto del DDT, un vocale, una ricetta da importare',
+  '• «quanto burro ho?» · «cosa posso fare con quello che ho?»',
+  '• «sono arrivati 8 kg di burro» · «ordina 10 kg di burro a Bianchi»',
+  '• una foto del DDT o un vocale',
 ].join('\n');
 
 export const UNLINKED = 'Questo numero non è collegato a BakeryOs. Ognuno collega il proprio dal sito, con il proprio account: Impostazioni → WhatsApp.';

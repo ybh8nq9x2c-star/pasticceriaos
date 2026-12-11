@@ -25,7 +25,7 @@ import { drainTelegramBackground } from '../telegram-updates';
 import { addMember, body, count, createWorld, stockOf, verbId, type Member, type World } from './world';
 
 const QUESTION = 'Con gli ingredienti che ho che ricette posso fare?';
-const NOT_HELP = (text: string) => { expect(text).not.toContain('Non ho capito cosa fare'); expect(text).not.toBe(HELP); };
+const NOT_HELP = (text: string) => { expect(text).not.toContain('Non ho capito. Prova così'); expect(text).not.toBe(HELP); };
 /** Il testo intero di una risposta nel registro della prova: è la risposta OSSERVATA, non ricostruita dalle attese. */
 const show = (label: string, text: string) => { console.info(`\n── ${label} ──\n${text}\n── fine ──`); };
 const proposals = (world: World) => count(world, 'whatsapp_proposals');

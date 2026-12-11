@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 const { production } = vi.hoisted(() => ({
-  production: { loadSimulationWorld: vi.fn(), createPlan: vi.fn(), updatePlan: vi.fn(), getPlanForDate: vi.fn() },
+  production: { loadSimulationWorld: vi.fn(), createPlan: vi.fn(), updatePlan: vi.fn(), getPlanForDate: vi.fn(), computePlanRequirements: vi.fn(async () => []) },
 }));
 vi.mock('@/modules/production/service', () => production);
 
@@ -234,13 +234,14 @@ describe('production.plan_check — anteprima e salvataggio (servizio finto)', (
     expect(receipt.lines.join('\n')).not.toMatch(/Restano da coprire/u);
   });
 
-  it('salvato con 3 crostate: la ricevuta ricorda ciò che manca e l\'ordine in bozza come passo facoltativo', async () => {
+  it('salvato con 3 crostate: la ricevuta ricorda ciò che manca e propone subito l\'ordine dei mancanti', async () => {
     production.createPlan.mockResolvedValue({
       id: 'piano-3', planDate: TOMORROW,
       items: [{ recipeId: B, recipeName: 'Brioche', batchCount: 3 }, { recipeId: C, recipeName: 'Crostata', batchCount: 3 }],
     });
     const receipt = await planCheck.apply({ mode: 'create', planId: null, planDate: TOMORROW, items: [{ recipeId: B, batchCount: 3, sortOrder: 0 }, { recipeId: C, batchCount: 3, sortOrder: 1 }], short: ['250 g di burro'] }, ctx);
-    expect(receipt.lines).toContain('Restano da coprire 250 g di burro: il magazzino non si muove e nessun ordine è stato preparato. Se vuoi, dal piano prepari un ordine in bozza; inviarlo è un passo a parte.');
+    expect(receipt.lines).toContain('Mancano ancora 250 g di burro.');
+    expect(receipt.next).toEqual({ actionId: 'orders.from_plan', payload: { planId: 'piano-3' } });
   });
 
   it('se il piano riletto non corrisponde, non dichiara il salvataggio', async () => {

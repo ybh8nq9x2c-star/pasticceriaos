@@ -43,7 +43,7 @@ describe('lo stesso comando scritto bene, con refusi, dettato e fotografato', ()
 
   it('dettato: stessa proposta, 1 lettura MiMo', async () => {
     const out = await w.chat.voice({ text: 'domani quaranta brioche e due infornate di cornetti vuoti' });
-    expect(body(out)).toMatch(/Ho sentito: «domani quaranta brioche/);
+    expect(body(out)).toMatch(/🎙️ «domani quaranta brioche/);
     expect(await lastDraft(w)).toEqual(expected());
     expect(w.chat.mimoCalls).toBe(1);
     await w.chat.tap(verbId(out, 'cancel'));
@@ -160,7 +160,7 @@ describe('foglio fotografato e didascalia', () => {
     expect(w.chat.mimoCalls).toBe(calls + 2);
     expect(await lastDraft(w)).toMatchObject({ actionId: 'production.plan_set', items: [[w.recipes.brioche, 2], [w.recipes.cornetti, 2]] });
     // La domanda sulla foto vecchia non vale più: il suo pulsante non fa partire una seconda lettura del piano.
-    expect(body(await w.chat.tap(titleId(cut, 'Usa')))).toMatch(/riepilogo superato/);
+    expect(body(await w.chat.tap(titleId(cut, 'Usa')))).toMatch(/Pulsante superato/);
     expect(await count(w, 'whatsapp_proposals', (q) => q.eq('kind', 'write'))).toBe(writes + 1);
     await w.chat.tap(verbId(full, 'cancel'));
   });
@@ -177,7 +177,7 @@ describe('foglio fotografato e didascalia', () => {
     expect(await lastDraft(w)).toMatchObject({ actionId: 'production.plan_set', items: [[w.recipes.brioche, 2]] });
     expect(body(used)).toMatch(/40 pezzi richiesti/);
     // Secondo tap sulla stessa scelta: nessuna seconda proposta.
-    expect(body(await w.chat.tap(titleId(cut, 'Usa')))).toMatch(/riepilogo superato/);
+    expect(body(await w.chat.tap(titleId(cut, 'Usa')))).toMatch(/Pulsante superato/);
     await w.chat.tap(verbId(used, 'cancel'));
   });
 

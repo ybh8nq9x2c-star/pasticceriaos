@@ -23,6 +23,7 @@ import type { Action, ActionContext, PreviewResult, ReadAction, ReadAnswer, Rece
 import { reasonOf } from './errors';
 import * as production from './handlers/production';
 import * as orders from './handlers/orders';
+import { orderFromPlan } from './handlers/plan-orders';
 import { placeShared } from './handlers/shared-orders';
 import * as receipts from './handlers/receipts';
 import * as receiving from './handlers/receiving';
@@ -44,6 +45,8 @@ const LIST: Action[] = [
   // «Ne sono uscite 54 invece di 60»: la sfornata del piano di oggi riconosciuta dai pezzi previsti (stesso servizio).
   production.outputActual,
   orders.status, orders.draftCreate, orders.send, orders.cancel, placeShared,
+  // «Mancano ingredienti per il piano»: un tocco ordina e invia, un fornitore per ordine.
+  orderFromPlan,
   receipts.query, receipts.record, receipts.recordWithoutOrder, receipts.receiveAll, receipts.open, receipts.openFromDocument,
   // 094: DDT → catalogo → ricevimento. Prodotti nuovi solo per un fornitore GIÀ in anagrafica.
   receiving.receiveDocument, receiving.addFromDocument,

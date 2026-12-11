@@ -187,15 +187,15 @@ function askRecipeItem(frame: Frame, index: number, item: RecipeItem, recipe: Re
     };
   }
   if (why === 'amount') {
-    return { type: 'ask', notes, question: `Quante dosi di ${recipe.name}?`, pending: { field: 'recipe_batches', frame, index } };
+    return { type: 'ask', notes, question: `Quante dosi di ${recipe.name}?`, pending: { field: 'recipe_batches', frame, index, options: doseOptions(frame, null, recipe.basePortions) } };
   }
   const said = item.unit === 'container' ? `${formatQty(item.amount!)} ${item.containerLabel ?? 'contenitori'}` : `${formatQty(item.amount!)} pezzi`;
   return {
     type: 'ask', notes,
     question: item.unit === 'container'
       ? `Per ${recipe.name} non so quante dosi sono ${said}: scrivimi il numero di dosi (1 dose = ${formatQty(recipe.basePortions)} porzioni).`
-      : `Per ${recipe.name} il gestionale non ha i pezzi per dose (1 dose = ${formatQty(recipe.basePortions)} porzioni), quindi non converto ${said}. Quante dosi?`,
-    pending: { field: 'recipe_batches', frame, index },
+      : `${recipe.name}: quante dosi? (1 dose = ${formatQty(recipe.basePortions)} porzioni)`,
+    pending: { field: 'recipe_batches', frame, index, options: doseOptions(frame, item.amount!, recipe.basePortions) },
   };
 }
 
@@ -489,4 +489,18 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
       };
     }
   }
+}
+
+/**
+ * Pulsanti della domanda «quante dosi?»: la dose che copre i pezzi detti e le due vicine, più «Togli» quando nel
+ * messaggio c'erano altre ricette. Si risponde con un tocco; scrivere il numero resta possibile.
+ */
+function doseOptions(frame: Frame, pieces: number | null, portions: number | null): { label: string; value: string }[] {
+  const fit = pieces && portions ? Math.max(1, Math.ceil(pieces / portions)) : 1;
+  const counts = [...new Set([fit, fit + 1, fit + 2])];
+  const many = (frame.kind === 'plan' || frame.kind === 'produced' || frame.kind === 'booking' || frame.kind === 'check') && frame.items.length > 1;
+  return [
+    ...counts.map((n) => ({ label: `${n} ${n === 1 ? 'dose' : 'dosi'}`, value: String(n) })),
+    ...(many ? [{ label: 'Togli', value: '0' }] : []),
+  ];
 }

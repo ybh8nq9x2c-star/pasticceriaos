@@ -20,7 +20,7 @@ describe('domanda in sospeso e messaggio nuovo', () => {
   it('un piano nuovo con un\'altra ricetta non risponde alla domanda aperta', async () => {
     await cancelAll();
     const q = await w.chat.say('domani 2 crostate e 3 cornetti vuoti');
-    expect(body(q)).toMatch(/Crostata[\s\S]*Quante dosi\?/u);
+    expect(body(q)).toMatch(/Crostata[\s\S]*quante dosi\?/iu);
     const next = await w.chat.say('per il piano di domani vorrei fare nove dosi di brioche');
     console.info(`\n── nuovo ──\n${body(next)}\n──`);
     expect(body(next)).not.toMatch(/Crostata · 9|Cornetti vuoti · 9/u);
@@ -31,7 +31,7 @@ describe('domanda in sospeso e messaggio nuovo', () => {
     await cancelAll();
     await w.chat.say('domani 2 crostate e 5 cornetti vuoti');
     const second = await w.chat.say('1');
-    expect(body(second)).toMatch(/Cornetti vuoti[\s\S]*Quante dosi\?/u);
+    expect(body(second)).toMatch(/Cornetti vuoti[\s\S]*quante dosi\?/iu);
     const next = await w.chat.say('ho sfornato 2 crostate e 5 cornetti vuoti');
     console.info(`\n── sfornato ──\n${body(next)}\n──`);
     expect(body(next)).not.toMatch(/Cornetti vuoti · 2 dos/u);

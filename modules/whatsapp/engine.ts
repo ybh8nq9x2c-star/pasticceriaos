@@ -52,6 +52,7 @@ import { isInterrupted, recoverProposal, refusal, settleProposal, type StoredPay
 import { isTechnical, logTechnical } from './errors';
 import { isPhraseActive, photoGoesToClaude, transcribePhoto, type ClaudeDeps } from './claude';
 import { MAX_PHRASE_CHARS, phraseKey, rephrase, rereadPhrase, storedPhrase, unrecognised, type PhraseRecord } from './phrase';
+import { PLAN_ORDER } from './handlers/plan-orders';
 
 export interface EngineDeps {
   transport: Transport;
@@ -546,7 +547,7 @@ async function dispatch(turn: Turn, message: Inbound): Promise<void> {
     case 'audio': {
       const transcript = await readMedia(turn, message, 'audio');
       if (!transcript) return;
-      turn.out.push(text(`Ho sentito: «${transcript.text.trim()}»`));
+      turn.out.push(text(`🎙️ «${transcript.text.replace(/\s+/gu, ' ').trim()}»`));
       return onText(turn, transcript.text);
     }
     case 'image': {
@@ -592,7 +593,7 @@ async function readMedia(turn: Turn, message: Inbound, mode: 'audio' | 'immagine
   const file = await turn.deps.transport.media(message.media.id, mode === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES);
   if (!file) {
     await repo.patchEvent(turn.event.id, { transcript_status: 'errore_tecnico' });
-    turn.out.push(text(`Non sono riuscito a scaricare ${what === 'vocale' ? 'il vocale' : 'la foto'} da WhatsApp (problema tecnico o file troppo grande). Riprova.`));
+    turn.out.push(text(`Non riesco a scaricare ${what === 'vocale' ? 'il vocale' : 'la foto'}: rimandalo${what === 'vocale' ? '' : 'la'}.`));
     return null;
   }
   const seconds = mode === 'audio' ? opusSeconds(file.bytes) : null;
@@ -639,7 +640,7 @@ async function readPdf(turn: Turn, message: Inbound): Promise<StoredTranscript |
     return null;
   }
   const file = await turn.deps.transport.media(message.media.id, MAX_PDF_BYTES);
-  if (!file) { turn.out.push(text('Non sono riuscito a scaricare il PDF da WhatsApp (problema tecnico o file troppo grande). Riprova.')); return null; }
+  if (!file) { turn.out.push(text('Non riesco a scaricare il PDF: rimandalo.')); return null; }
   let body = '';
   try {
     // PDF con testo estraibile: parser esistente, nessuna chiamata AI.
@@ -670,7 +671,7 @@ async function sourceOf(turn: Turn, eventId: string | null): Promise<SourceMedia
     eventId: event.id, text: transcript.text, issues: transcript.issues ?? [], sha256: event.media_sha256 ?? null,
     async file() {
       const media = await turn.deps.transport.media(event.media_id!, MAX_PDF_BYTES);
-      if (!media) throw new BusinessRuleError('Non riesco a riscaricare il file originale da WhatsApp: rimandamelo.');
+      if (!media) throw new BusinessRuleError('Non riesco a riscaricare il file originale: rimandamelo.');
       const mime = media.mime ?? event.media_mime ?? 'image/jpeg';
       const ext = mime === 'application/pdf' ? 'pdf' : mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
       return new File([new Uint8Array(media.bytes)], `whatsapp-${event.id.slice(0, 8)}.${ext}`, { type: mime });
@@ -1500,6 +1501,11 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
   }
 
   if (pending.field.startsWith('payload.')) {
+    // «Il fornitore è Molino Verdi», «è Molino Verdi»: conta il nome, non la frase intorno (dal vivo, 10/12).
+    if (pending.field === 'payload.supplier' || pending.field === 'payload.practice_supplier') {
+      const named = reply.replace(/^\s*(?:(?:il|lo|un)\s+)?(?:fornitore\s+)?(?:è|e'|é|e’)\s+/iu, '');
+      reply = (named !== reply ? named : reply.replace(/^\s*il\s+fornitore\s*:\s*/iu, '')).trim() || reply;
+    }
     // Pratica del DDT: un comando nuovo scritto mentre la domanda sul fornitore è aperta non è un nome da cercare.
     if (pending.field === 'payload.practice_supplier' && !(pending.options ?? []).some((o) => o.value === reply.trim())
       && ordinalOf(reply) === null && matchSuppliers(reply, turn.catalog.suppliers).exact.length === 0
@@ -1549,7 +1555,7 @@ function statusReply(turn: Turn, proposal: repo.ProposalRow | null): OutMessage 
     case 'cancelled': return text('Questa proposta era stata annullata: non faccio nulla.');
     case 'expired': return text('Questa proposta è scaduta: riscrivimi la richiesta.');
     case 'revoked': return text('Il collegamento WhatsApp è stato revocato: questa proposta non vale più.');
-    default: return text('Questo pulsante appartiene a un riepilogo superato: usa quelli dell\'ultimo messaggio.');
+    default: return text('Pulsante superato: usa quelli dell\'ultimo messaggio.');
   }
 }
 
@@ -1665,7 +1671,7 @@ async function confirm(turn: Turn, proposal: repo.ProposalRow): Promise<void> {
       // il passo successivo della stessa pratica, riletto dal gestionale: un'altra anteprima, un'altra conferma.
       if (settled.receipt.next && ACTIONS.get(settled.receipt.next.actionId)?.kind === 'read') {
         await present(turn, { type: 'read', draft: settled.receipt.next }, proposal.source_event_id);
-      } else if (settled.receipt.next?.actionId === PRACTICE) {
+      } else if (settled.receipt.next?.actionId === PRACTICE || settled.receipt.next?.actionId === PLAN_ORDER) {
         await propose(turn, settled.receipt.next, null, [], proposal.source_event_id, null);
       }
       return;

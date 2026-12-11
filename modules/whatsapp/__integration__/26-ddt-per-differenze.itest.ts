@@ -276,7 +276,7 @@ describe('4C · un DDT di 14 righe, due dubbie: la pratica nell\'app, per differ
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-describe('4C · riepilogo superato, riga incerta uguale all\'ordine, «merce arrivata» dopo le bozze dell\'app', () => {
+describe('4C · Pulsante superato, riga incerta uguale all\'ordine, «merce arrivata» dopo le bozze dell\'app', () => {
   const NUMBER = 'DDT-2026-1408';
   const bytes = png(1_408_000 + Math.floor(Math.random() * 1000));
   let orderId: string;

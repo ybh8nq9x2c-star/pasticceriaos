@@ -427,7 +427,7 @@ describe('invio della risposta: i messaggi possono ripetersi, le operazioni no',
     expect((await send(chat, voice)).status).toBe(200);
     const first = since(chat, from);
     expect(first[0].text).toBe(acquiredNotice('audio'));
-    expect(first[1].text).toMatch(/^Ho sentito/u);
+    expect(first[1].text).toMatch(/^🎙️/u);
     expect(confirmsOf(first)).toHaveLength(0);
     const event = await eventOf(a, chat, voice);
     expect(event).toMatchObject({ status: 'done', reply_sent: false });
@@ -437,7 +437,7 @@ describe('invio della risposta: i messaggi possono ripetersi, le operazioni no',
     const replies = since(chat, from);
     const confirms = confirmsOf(replies);
     expect(confirms).toHaveLength(1);
-    expect(replies.filter((r) => /^Ho sentito/u.test(r.text))).toHaveLength(2); // il messaggio già consegnato si ripete
+    expect(replies.filter((r) => /^🎙️/u.test(r.text))).toHaveLength(2); // il messaggio già consegnato si ripete
     const proposals = await proposalsOf(a, event!.id);
     expect(proposals).toHaveLength(1);
     expect(confirms[0].callback_data).toBe(`p:${proposals[0].id}:${proposals[0].revision}:confirm`);

@@ -911,7 +911,7 @@ describe('vecchie proposte «receipts.receive_document» (prima della 100): l\'a
     expect(await stockOf(w, w.ingredients.farina)).toBe(farina + 25);
     expect(await receipts('W-303')).toBe(1);
     // Vecchio pulsante e doppio tocco sul nuovo: nessun secondo carico.
-    expect(text(await owner.tap(old))).toMatch(/riepilogo superato|Già fatto, non lo ripeto/u);
+    expect(text(await owner.tap(old))).toMatch(/Pulsante superato|Già fatto, non lo ripeto/u);
     expect(text(await owner.tap(button(first, 'confirm')))).toMatch(/Già fatto, non lo ripeto/u);
     expect(await stockOf(w, w.ingredients.farina)).toBe(farina + 25);
     expect(await receipts('W-303')).toBe(1);
@@ -1098,7 +1098,7 @@ describe('equivalenti sul sito dei collaudi del canale che dipendono dal traspor
     expect((await sweepWeb({ mimo: w.chat.deps().mimo, ratePerMinute: 100_000 })).resumed).toBe(1);
     const event = await eventOf(m.userId, clientId);
     expect(event).toMatchObject({ status: 'done', transcript_status: 'errore_tecnico' });
-    expect(event.reply?.map((r) => r.body).join(' ')).toMatch(/Non sono riuscito a scaricare la foto/u);
+    expect(event.reply?.map((r) => r.body).join(' ')).toMatch(/Non riesco a scaricare la foto/u);
     expect(w.chat.mimoCalls).toBe(calls);
     expect(await proposalsOf(m.userId, 'open')).toBe(proposals);
     const told = (await mine.open()).messages.filter((x) => x.key.startsWith(`${event.id}:a`));

@@ -10,6 +10,7 @@
 // giorno com'era: una seconda conferma non somma due volte, trova lo stato cambiato.
 // Chi ha un profilo in sola lettura riceve la stessa simulazione da `production.simulate`, senza salvataggio.
 import { z } from 'zod';
+import { PLAN_ORDER } from './plan-orders';
 import { BusinessRuleError } from '@/lib/errors';
 import * as production from '@/modules/production/service';
 import {
@@ -186,7 +187,7 @@ export const planCheck: WriteAction<CheckPayload, CheckResolved> = {
         ...plan.items.map((i) => `• ${i.recipeName} · ${doseOutputText({ recipeName: i.recipeName, batches: i.batchCount, piecesPerBatch: i.piecesPerBatch ?? null, portionsPerBatch: i.basePortions ?? null })}`),
         // L'effetto, detto: il piano è in bozza, magazzino e ordini non cambiano; l'ordine è un passo a parte.
         ...(resolved.short.length > 0
-          ? [`Restano da coprire ${resolved.short.join(' e ')}: il magazzino non si muove e nessun ordine è stato preparato. Se vuoi, dal piano prepari un ordine in bozza; inviarlo è un passo a parte.`]
+          ? [`Mancano ancora ${resolved.short.join(' e ')}.`]
           : []),
         // Il piano salvato non rende pronte le prenotazioni: lo stato si segna al banco.
         ...(resolved.pickups && resolved.pickups.length > 0
@@ -194,6 +195,7 @@ export const planCheck: WriteAction<CheckPayload, CheckResolved> = {
           : []),
         link ? `${label}: ${link}` : `${label}: lo trovi in Oggi e in Produzione.`,
       ],
+      ...(resolved.short.length > 0 ? { next: { actionId: PLAN_ORDER, payload: { planId: plan.id } } } : {}),
     };
   },
 };

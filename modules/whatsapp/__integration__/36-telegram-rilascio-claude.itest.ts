@@ -61,7 +61,7 @@ describe('Telegram con Claude Sonnet 5.5 per frasi e foto, MiMo per i vocali', (
     const text = tgText(await tg.say(said));
     show(said, text);
     expect(text).toContain('Ho capito: «quanto abbiamo speso questo mese?»');
-    expect(text).not.toMatch(/Non ho capito cosa fare/u);
+    expect(text).not.toMatch(/Non ho capito\. Prova così/u);
     expect(text).toMatch(/spes/iu);
     expect(calls.length).toBe(before + 1);
     expect(calls[before].model).toBe('claude-sonnet-5-5');
