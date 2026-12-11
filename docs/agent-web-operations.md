@@ -146,3 +146,22 @@ caricamento di «Oggi».
   fixture. Era rossa anche su `origin/main` `046bfe1` con lo stesso seed.
 - Le misure `domani-paths` vanno eseguite **dopo** `86-telegram` sullo stesso seed (86 chiude l'ordine di burro del
   seed, che altrimenti si somma a quello della fixture).
+
+## 8. Fluidità: stesse misure su `origin/main` e sul candidato (11 dicembre 2026, solo locale)
+
+Stesse condizioni per entrambi: stack `bakeryos-canale` ricreato da zero, seed, build di produzione, `86-telegram`,
+poi `domani-paths` e `turno-paths` in modo «dopo», profilo telefono. Base: `046bfe1`. Candidato: `dcd57f2` (primo
+giro) e `357f8f2` (ripetizioni; fra i due cambiano solo spec di misura, un collaudo e documenti).
+
+- **Passaggi** (tocchi, testo scritto e riscritto, cambi di schermata, chiamate al modello, cose da ricordare):
+  identici in tutti i 35 percorsi (14 «Domani», 21 «Turno»). In «Domani» T2 il percorso del candidato è «Chiedi
+  all'agente» al posto del modulo tolto dalla scheda: stessi 5 caratteri scritti, stessi tocchi.
+- **Tempi di «Turno»**, mediana di 3 giri (base) e 4 giri (candidato), a blocchi non alternati: somma delle mediane
+  19,2 s → 19,1 s. Un solo percorso si sposta oltre il rumore: **P3c «l'agente nelle pagine»** (Oggi e piano, telefono
+  e desktop) 2,3 s → 3,2 s, in tutti e quattro i giri. In Oggi la scorciatoia ora è un messaggio della conversazione
+  (acquisito, elaborato dal motore, salvato) e non più una lettura diretta: è il costo del percorso unico.
+- **«Domani»**: un giro per parte, differenze dentro il rumore di un giro singolo (non ripetuto).
+- **Peso di «Oggi»** (`next build`): pagina 3,07 kB → 2,08 kB; primo caricamento 116 kB → 117 kB; condiviso 103 kB
+  invariato. La chat non è nel primo caricamento (prova A11).
+
+Non misurato: rete lenta, telefono reale, conversazioni lunghe (il pannello legge gli ultimi 40 scambi).
