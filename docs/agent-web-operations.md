@@ -102,6 +102,8 @@ microfono scollegato, «Ferma e invia», rete assente e ripresa. Questa prova è
   inviato», mostrato alla riapertura), il microfono scollegato o un errore del registratore.
 - Nessuna conferma in più: una scrittura chiesta a voce passa dal riepilogo con «Conferma» e «Annulla» come
   qualunque altro messaggio. Non c'è riascolto.
+- Provati in automatico con audio sintetico (A16) anche l'errore del registratore e il permesso che arriva a
+  pannello ormai chiuso (il microfono si spegne subito, nulla si registra).
 - Il pulsante compare solo se il browser sa registrare in Ogg/Opus o WebM/Opus e la pagina è in HTTPS. Su iPhone
   dipende dalla versione di iOS: le versioni di Safari che registrano solo in MP4/AAC non mostrano il pulsante (il
   server legge solo Opus). La riga 0 della checklist lo verifica sul telefono vero.
@@ -116,6 +118,15 @@ Lo script crea un accesso dedicato (`prova.telefono@example.test`, titolare di �
 Burro 12 kg, Zucchero 20 kg, Farina 50 kg), scrive email e password in `prova-telefono.secrets` (ignorato da git)
 e avvia l'inoltro HTTPS sulla rete locale e l'**ascolto simulato**. Telefono e computer devono stare sulla stessa
 rete Wi-Fi. Il certificato è autofirmato: il telefono mostra un avviso, si prosegue.
+
+La porta dell'ascolto simulato (4792) è **la stessa per tutti gli stack locali di questo computer**: finché lo
+script è acceso, anche le altre build locali che leggono un vocale o una foto ricevono quelle frasi, e il caso A8
+della spec 9991 si salta. Va fermato a prova finita (Ctrl-C, o chiudendo il processo). Ogni avvio rigenera la
+password dell'accesso di prova.
+
+Se la riga 0 fallisce (niente microfono): su Android si può provare con Chrome aggiornato; se il telefono non
+considera sicura la pagina con il certificato autofirmato serve un tunnel HTTPS pubblico verso l'app locale, che
+espone l'app fuori dalla rete di casa e va deciso a parte.
 
 **L'ascolto è simulato**: non c'è nessun modello. Qualunque cosa si dica, il primo vocale viene «sentito» come
 «quanto burro mi resta», il secondo come «buttati un chilo di zucchero», poi da capo. La prova dice se cattura,
@@ -205,14 +216,36 @@ Non misurato: rete lenta, telefono reale, conversazioni lunghe (il pannello legg
 Misure con `e2e/measure/agente-fasi.spec.ts`: base `046bfe1` su `:3521` e candidato su `:3520`, **stesso stack e
 stesso database**, a blocchi alternati, profilo telefono. Tempi del collaudo automatico in locale.
 
-**Dove stavano i circa 900 ms** (candidato `c1bb982` contro base, mediana di 6 giri passo per passo):
+**Quanti erano davvero.** I 900 ms (2,3 s → 3,2 s) venivano dalle misure della sera prima, a blocchi **non**
+alternati. Rimisurato passo per passo a blocchi alternati, il candidato `c1bb982` stava a 2,88 s contro 2,47 s della
+base: circa **+410 ms** (mediana di 6 giri). Il resto era l'oscillazione di ±300 ms per caricamento di pagina
+descritta nell'ultima riga, caduta in modo diverso nei due blocchi.
+
+**Dove stava il tempo** (candidato `c1bb982` contro base):
 
 | Causa | Quanto | Evidenza | Esito |
 |---|---|---|---|
 | La chat compariva 300 ms dopo l'arrivo del suo codice | ~300 ms a ogni apertura in cui si usa la chat | script della chat finito a 34 ms dal tocco, prima azione della chat partita a 338 ms. È l'attesa con cui React sostituisce il segnaposto di un confine Suspense (`next/dynamic`) | **Corretto**: `import()` diretto, la chat compare appena il codice c'è (prima azione a 36 ms) |
-| La lettura della conversazione partiva dopo il codice, e la domanda aspettava che finisse | fine lettura a 392 ms, invio della domanda a 391 ms | le azioni del server partono una alla volta dal browser | **Corretto**: la lettura parte al tocco insieme al codice (36 → 71 ms), molto prima del tocco sulla domanda |
-| In «Oggi» la domanda è un messaggio del motore e non una lettura diretta | server 90–104 ms contro 48–54 ms | tempi di risposta delle due azioni | **Costo necessario**: acquisizione, presa in carico, risposta salvata, rilettura della conversazione. Tolta una lettura in serie (`ensureWebLink` e ricerca dell'invio ora insieme) |
+| La lettura della conversazione partiva solo dopo il codice **e** dopo l'attesa di React | lettura 338 → 392 ms dal tocco; la domanda parte a 391 ms | istanti delle due azioni. Non è dimostrato che la domanda fosse in coda dietro la lettura: le due cose coincidono | **Corretto**: la lettura parte al tocco insieme al codice (36 → 71 ms), molto prima che si possa toccare la domanda |
+| In «Oggi» la domanda è un messaggio del motore e non una lettura diretta | server 90–104 ms contro 48–54 ms | tempi di risposta delle due azioni | **Costo necessario** (vedi la divisione sotto). Tolta una lettura in serie (`ensureWebLink` e ricerca dell'invio ora insieme) |
 | La scheda «Domani» è mostrata 300 ms dopo quando arriva un istante dopo l'ossatura della pagina | ±300 ms per caricamento, su **entrambe** le build | 40 caricamenti per parte: in ritardo 19 su 40 (base) e 14 su 40 (candidato); il server manda la scheda negli stessi 6–8 ms | **Non del candidato, non corretto qui**: è l'effetto che fa oscillare P3c (tre caricamenti di pagina) e, la sera prima, V3 e V5 |
+
+**Il tempo sul server, diviso** (stesso codice chiamato in processo contro il database locale, mediana di 25 giri;
+qui non c'è la rete né il passaggio dall'azione del server, quindi i totali sono più bassi di quelli visti dal
+browser):
+
+| Fase | Apertura del pannello | Messaggio di testo |
+|---|---|---|
+| Sessione (persona, pasticceria, ruolo) | 2,9 ms | 6,6 ms |
+| Collegamento del sito / ricerca dell'invio / limite al minuto | 1,4 ms | 1,6 + 1,6 + 3,3 ms |
+| **Acquisizione** (evento salvato prima di elaborare) | — | 4,3 ms |
+| **Elaborazione** (presa in carico, interprete, lettura dal registro, risposta salvata) | — | 49,3 ms |
+| **Rilettura della conversazione** (eventi, proposte, esiti) | 4,4 ms | 4,7 ms |
+| Totale | 7,5 ms | 65,3 ms |
+
+Il costo è quasi tutto nell'elaborazione del motore, la stessa di Telegram. Acquisizione e rilettura, cioè ciò che
+rende il messaggio recuperabile e la conversazione persistente, pesano circa 9 ms. In produzione ogni lettura è un
+giro di rete verso il database: i numeri assoluti saranno più alti, le proporzioni no. Non misurato in produzione.
 
 Che cosa **non** rallenta: l'apertura del pannello (41 ms su entrambe), la domanda nel piano (stessa azione, 322–324
 ms dal tocco al server prima della correzione su entrambe), la parte desktop.

@@ -596,6 +596,8 @@ test('A15 · due persone nello stesso browser: dopo il cambio di accesso il pann
   test.skip(!viewer, 'seconda persona non nel seed (E2E_VIEWER_*)');
   test.setTimeout(180_000);
   const viewerId = db(`select id from auth.users where lower(email) = lower('${viewer!.email}')`);
+  // Y è un utente del seed: la sua conversazione resta fra un giro e l'altro, quindi il suo testo è unico per giro.
+  const noteY = `nota riservata di y ${randomUUID().slice(0, 8)}`;
   const eventsOfY = () => Number(db(`select count(*) from public.whatsapp_events where wamid like 'web:${viewerId}:%'`));
   const signOut = async (page: Page) => {
     await page.goto('/dashboard');
@@ -652,7 +654,7 @@ test('A15 · due persone nello stesso browser: dopo il cambio di accesso il pann
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let held = 0;
   await tab1.route('**/dashboard', async (route) => {
-    if (held === 0 && route.request().method() === 'POST' && (route.request().postData() ?? '').includes('nota riservata di y')) {
+    if (held === 0 && route.request().method() === 'POST' && (route.request().postData() ?? '').includes(noteY)) {
       held++;
       const response = await route.fetch();
       await gate;
@@ -661,7 +663,7 @@ test('A15 · due persone nello stesso browser: dopo il cambio di accesso il pann
     }
     await route.continue();
   });
-  await panelY.getByTestId('agent-input').fill('nota riservata di y');
+  await panelY.getByTestId('agent-input').fill(noteY);
   await panelY.getByTestId('agent-send').click();
   await expect.poll(() => eventsOfY(), { timeout: 30_000 }).toBe(yEvents + 1);
   await signOut(tab2);
@@ -669,11 +671,11 @@ test('A15 · due persone nello stesso browser: dopo il cambio di accesso il pann
   release();
   // La risposta era di Y ed è arrivata nella scheda di Y. Al ritorno sulla scheda il pannello rilegge: la sessione è
   // di X, quindi ciò che era di Y sparisce e resta solo la conversazione di X.
-  await expect(panelY.getByTestId('agent-msg-me').filter({ hasText: 'nota riservata di y' })).toHaveCount(1, { timeout: 30_000 });
+  await expect(panelY.getByTestId('agent-msg-me').filter({ hasText: noteY })).toHaveCount(1, { timeout: 30_000 });
   await tab1.unroute('**/dashboard');
   await tab1.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(panelY.getByTestId('agent-notice')).toContainText('l\'accesso è cambiato', { timeout: 30_000 });
-  await expect(panelY.getByTestId('agent-thread')).not.toContainText('nota riservata di y');
+  await expect(panelY.getByTestId('agent-thread')).not.toContainText(noteY);
   await expect(panelY.getByTestId('agent-msg-agent').filter({ hasText: 'Burro Agente:' }).first()).toBeVisible();
   // Il messaggio di Y sta solo nella conversazione di Y; in quella di X non ne è nato nessuno.
   expect(events()).toBe(xEvents);
