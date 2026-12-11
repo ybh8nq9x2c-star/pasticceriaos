@@ -1144,8 +1144,11 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
 
 - **Agente nel sito** (dettaglio in `docs/agent-web-operations.md`): il testo scritto resta in
   `whatsapp_events.transcript.acquired` (è la conversazione mostrata nel pannello e serve al recupero; su WhatsApp
-  e Telegram sull'evento resta solo il filo); la registrazione dal microfono si ferma e parte insieme (nessun
-  riascolto, nessun annullamento) e senza `MediaRecorder` in Ogg o WebM/Opus il pulsante non compare; la
+  e Telegram sull'evento resta solo il filo); il vocale parte solo con «Ferma e invia» («Annulla», chiusura del
+  pannello e microfono scollegato lo scartano; nessun riascolto) e senza `MediaRecorder` in Ogg o WebM/Opus il
+  pulsante non compare (su iPhone dipende dalla versione di Safari); il microfono vero dal telefono non è ancora stato provato; con
+  l'accesso cambiato in un'altra scheda il pannello rimasto aperto mostra la conversazione di prima finché non fa
+  una richiesta o torna in primo piano (poi la dimentica: `identity_changed`); la
   conversazione mostra gli ultimi 40 scambi; i file di `agent-media` non vengono mai cancellati (pulizia dei soli
   orfani proposta, non attivata); il tetto dei file (60 al giorno per persona) è «leggi poi scrivi» e non c'è una
   quota per pasticceria; dopo un errore permanente del contenuto non c'è ripresa (serve un file diverso).

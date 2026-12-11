@@ -87,29 +87,57 @@ per pasticceria né un allarme sullo spazio del bucket — da aggiungere se il v
 
 ## 4. Prova manuale del microfono (dal telefono)
 
-Il microfono **non è stato provato in automatico**: il browser senza schermo usato dai collaudi non concede
-`getUserMedia`. I collaudi coprono solo ciò che avviene **dopo** la registrazione, con un lettore simulato
-(vocale Ogg e WebM caricati come file: 42 e 9991 A8). Questa prova è reale e va fatta a mano, su Android (Chrome)
-e su iPhone (Safari), con l'app in HTTPS.
+**Stato: non eseguita.** Il microfono vero e il permesso del telefono non sono provati in automatico: il browser
+senza schermo dei collaudi non ottiene `getUserMedia`. In automatico sono provati (con audio sintetico al posto del
+microfono, spec 9991 · A16) i comandi del pannello: permesso negato, avvio, «Annulla», chiusura del pannello,
+microfono scollegato, «Ferma e invia», rete assente e ripresa. Questa prova è quella reale e si fa a mano.
 
-Com'è fatto oggi, da sapere prima di provare: il pulsante è uno solo, **microfono → quadrato**. Toccare il
-quadrato **ferma e invia** subito. Non c'è riascolto prima dell'invio e non c'è un annullamento della
-registrazione: una registrazione partita per errore si può solo fermare (e parte l'invio).
+### Com'è fatto
+
+- A riposo: il pulsante con il microfono, accanto alla graffetta.
+- In registrazione il campo di testo lascia il posto a «● Registro… 0:07» e a **due pulsanti scritti**:
+  **Annulla** (scarta, nulla parte) e **Ferma e invia** (ferma e manda subito il vocale all'agente).
+- Il vocale parte **solo** con «Ferma e invia». Lo scartano, spegnendo il microfono e dicendolo nel pannello:
+  «Annulla», la chiusura del pannello («Registrazione interrotta alla chiusura del pannello: il vocale non è stato
+  inviato», mostrato alla riapertura), il microfono scollegato o un errore del registratore.
+- Nessuna conferma in più: una scrittura chiesta a voce passa dal riepilogo con «Conferma» e «Annulla» come
+  qualunque altro messaggio. Non c'è riascolto.
+- Il pulsante compare solo se il browser sa registrare in Ogg/Opus o WebM/Opus e la pagina è in HTTPS. Su iPhone
+  dipende dalla versione di iOS: le versioni di Safari che registrano solo in MP4/AAC non mostrano il pulsante (il
+  server legge solo Opus). La riga 0 della checklist lo verifica sul telefono vero.
+
+### Ambiente per la prova (stack locale, dati sintetici)
+
+```bash
+E2E_PROJECT_ID=bakeryos-canale E2E_PORT=3520 bash scripts/e2e/phone-test.sh
+```
+
+Lo script crea un accesso dedicato (`prova.telefono@example.test`, titolare di «Pasticceria Prova Telefono» con
+Burro 12 kg, Zucchero 20 kg, Farina 50 kg), scrive email e password in `prova-telefono.secrets` (ignorato da git)
+e avvia l'inoltro HTTPS sulla rete locale e l'**ascolto simulato**. Telefono e computer devono stare sulla stessa
+rete Wi-Fi. Il certificato è autofirmato: il telefono mostra un avviso, si prosegue.
+
+**L'ascolto è simulato**: non c'è nessun modello. Qualunque cosa si dica, il primo vocale viene «sentito» come
+«quanto burro mi resta», il secondo come «buttati un chilo di zucchero», poi da capo. La prova dice se cattura,
+annullamento, invio, rete e ripresa funzionano sul telefono; **non** dice nulla sulla qualità della trascrizione
+(quella si prova in produzione o dal banco Telegram).
+
+### Checklist
 
 | # | Passo | Atteso |
 |---|---|---|
-| 1 | Oggi → «Chiedi all'agente». Guarda la barra in basso. | C'è il pulsante con il microfono. Se manca, il browser non registra in Ogg o WebM/Opus: annota modello e browser. |
-| 2 | **Permesso**: tocca il microfono la prima volta. | Il browser chiede il permesso. Concedilo: il pulsante diventa un quadrato rosso. |
-| 3 | **Avvio**: di' «quanto burro mi resta?» (2–3 secondi). | Il pulsante resta il quadrato per tutta la registrazione; annota se il telefono mostra il suo indicatore del microfono. |
-| 4 | **Arresto e invio**: tocca il quadrato. | Compare il tuo messaggio «Vocale», poi «Ho ricevuto il vocale e lo sto ascoltando…», poi entro circa 20 secondi «Ho sentito: «…»» e la giacenza del burro. Nessun pulsante di conferma (è una lettura). |
-| 5 | **Scrittura da vocale**: registra «buttati un chilo di zucchero», ferma. | Arriva il riepilogo con «Conferma» e «Annulla»: nulla cambia finché non tocchi. Tocca **Annulla**. |
-| 6 | **Riascolto**: cerca un modo per riascoltare il vocale prima o dopo l'invio. | Non previsto: nella conversazione resta la riga «Vocale», senza lettore. |
-| 7 | **Annullamento della registrazione**: avvia e prova ad annullare senza inviare. | Non previsto: l'unico comando è il quadrato, che invia. Annota se serve. |
-| 8 | **Permesso negato**: nelle impostazioni del sito nel browser togli il permesso del microfono, ricarica, tocca il microfono. | Avviso «Non riesco a usare il microfono: controlla il permesso del browser, oppure scrivi il messaggio.» Niente parte, il campo di testo funziona. |
-| 9 | **Rete assente**: modalità aereo, registra e ferma; poi riattiva la rete. | Il vocale resta fra i non inviati con «Riprova» e «Scarta»; «Riprova» lo manda una volta sola. Chiudi e riapri il pannello prima di riprovare: il vocale è ancora lì. |
-| 10 | **Vocale lungo**: registra oltre due minuti. | Risposta «Il vocale è troppo lungo: mandamene uno sotto i due minuti, o dividilo.» |
+| 0 | Apri l'indirizzo `https://…:3543/login` stampato dallo script, accetta l'avviso del certificato, accedi. Oggi › scheda «Domani» › «Chiedi all'agente». | In basso, accanto alla graffetta, c'è il **microfono**. Se manca: annota modello, browser e versione e fermati (browser senza Ogg/WebM Opus o pagina non considerata sicura). |
+| 1 | **Permesso negato**: tocca il microfono e alla domanda del browser rispondi «Non consentire». | «Non riesco a usare il microfono: controlla il permesso del browser, oppure scrivi il messaggio.» Il campo di testo resta e funziona. |
+| 2 | **Permesso concesso**: rimetti il permesso (impostazioni del sito nel browser; su iPhone ricarica la pagina), tocca il microfono, consenti. | Compare «● Registro… 0:00» con il tempo che scorre e i due pulsanti **Annulla** e **Ferma e invia**. Il telefono mostra il suo indicatore del microfono. |
+| 3 | **Annullamento**: parla due secondi, tocca **Annulla**. | «Registrazione annullata: il vocale non è stato inviato.» Nessun messaggio «Vocale» nella conversazione. L'indicatore del microfono del telefono si spegne. |
+| 4 | **Stop e invio**: tocca il microfono, parla 2–3 secondi, tocca **Ferma e invia**. | Compare il tuo messaggio con «vocale», poi «Ho ricevuto il vocale e lo sto ascoltando…», poi «Ho sentito: «quanto burro mi resta»» e «Burro: 12 kg» (ascolto simulato). Indicatore del microfono spento. |
+| 5 | **Scrittura da vocale**: registra di nuovo e tocca **Ferma e invia**. | «Ho sentito: «buttati un chilo di zucchero»» e il riepilogo con **Conferma** e **Annulla**: nulla cambia finché non tocchi. Tocca **Annulla**. |
+| 6 | **Chiusura durante la registrazione**: avvia una registrazione e chiudi il pannello (✕ o tocco fuori). | L'indicatore del microfono si spegne subito. Riapri il pannello: «Registrazione interrotta alla chiusura del pannello: il vocale non è stato inviato.» Nessun «Vocale» nuovo. |
+| 7 | **Rete interrotta**: avvia una registrazione, metti la modalità aereo, tocca **Ferma e invia**. | Il vocale resta in fondo come non inviato, con **Riprova** e **Scarta**. Nulla è partito. |
+| 8 | **Ripresa**: togli la modalità aereo, aspetta il Wi-Fi, tocca **Riprova**. Prima di farlo puoi chiudere e riaprire il pannello: il vocale è ancora lì. | Il vocale parte **una volta sola**: un solo messaggio «vocale», poi la risposta. |
+| 9 | (facoltativo) **Blocco schermo o cambio app** durante la registrazione. | Annota che cosa succede: non è provato in automatico. Atteso: se il sistema toglie il microfono, «La registrazione si è interrotta: il vocale non è stato inviato.» |
 
-Da annotare per ogni telefono: modello, browser e versione, esito di ogni riga, tempo fra l'arresto e la risposta.
+Da annotare: modello, sistema, browser e versione; esito di ogni riga; tempo fra «Ferma e invia» e la risposta.
 
 ## 5. Che cosa è simulato e che cosa è reale nei collaudi
 
@@ -118,7 +146,7 @@ Da annotare per ogni telefono: modello, browser e versione, esito di ogni riga, 
 | Lettura di foto e vocali | Il lettore (MiMo / Claude) risponde con testi preparati | Caricamento, deposito, conversione WebM→Ogg, acquisizione, recupero, proposta, conferma, archivio |
 | Testo dei PDF | L'estrazione del testo (`extractPdfText`) | Parser del DDT, pratica, conferma |
 | Frasi libere | Le risposte di Claude | Interprete, riformulazione salvata, deduplica |
-| Microfono | — (non provato) | Solo la prova manuale del §4 |
+| Microfono | Il flusso audio (un oscillatore al posto del microfono, 9991 · A16) e l'ascolto | Comandi del pannello: avvio, «Annulla», «Ferma e invia», chiusura, scollegamento, rete. Microfono vero e permesso del telefono: solo la prova manuale del §4, **non eseguita** |
 | Telegram | Server Telegram finto in locale | Motore, collegamento, recupero |
 | Database, RLS, trigger, storage | — | Stack Supabase locale, catena completa delle migration |
 
@@ -130,10 +158,12 @@ Da annotare per ogni telefono: modello, browser e versione, esito di ogni riga, 
 | «Riprova» riusa lo stesso evento | A12 | evento `failed` → un tocco → risposta; numero di eventi invariato, lo stesso evento passa a `done` |
 | Esito definitivo dopo il doppio tocco | A13 | «Sto già eseguendo…» → l'esito della **stessa** proposta compare da solo («fatto, una volta sola» con la ricevuta); nessuna scrittura dal secondo tocco |
 | Allegato non inviato conservato | A14 | invio interrotto → 0 eventi; dopo il ricaricamento il file è ancora fra i non inviati; «Riprova» → 1 evento, 1 oggetto nel deposito |
+| Due persone nello stesso browser | A15 (due schede, stesso profilo del browser) | dopo il cambio di accesso nell'altra scheda, «Riprova» sul non inviato di X: avviso, 0 eventi per X e per Y, spariti non inviati, bozza e conversazione di X; una risposta di Y arrivata dopo il ritorno di X sparisce quando si torna sulla scheda; nel dispositivo il non inviato resta solo sotto la chiave di X |
+| Vocale solo con «Ferma e invia» | A16 (audio sintetico) | permesso negato → avviso; «Annulla», chiusura del pannello e microfono scollegato → 0 eventi, tracce audio spente, avviso scritto; rete assente → non inviato, «Riprova» → 1 evento; «Ferma e invia» → 1 evento |
 | Rete assente, risposta persa | A6 | messaggio fra i non inviati anche dopo il ricaricamento; ritentativo con la stessa chiave: 1 evento, 1 proposta |
 
-Peso della pagina: la chat è un modulo caricato all'apertura del pannello (`next/dynamic`), fuori dal primo
-caricamento di «Oggi».
+Peso della pagina: la chat è un modulo importato all'apertura del pannello (`import()` in `AgentEntry`), fuori dal
+primo caricamento di «Oggi».
 
 ## 7. Condizioni dei collaudi locali emerse in questa verifica
 
@@ -169,3 +199,75 @@ giro) e `357f8f2` (ripetizioni; fra i due cambiano solo spec di misura, un colla
   invariato. La chat non è nel primo caricamento (prova A11).
 
 Non misurato: rete lenta, telefono reale, conversazioni lunghe (il pannello legge gli ultimi 40 scambi).
+
+### 8.1 P3c scomposto per fasi, e che cosa è stato corretto (11 dicembre 2026, mattina)
+
+Misure con `e2e/measure/agente-fasi.spec.ts`: base `046bfe1` su `:3521` e candidato su `:3520`, **stesso stack e
+stesso database**, a blocchi alternati, profilo telefono. Tempi del collaudo automatico in locale.
+
+**Dove stavano i circa 900 ms** (candidato `c1bb982` contro base, mediana di 6 giri passo per passo):
+
+| Causa | Quanto | Evidenza | Esito |
+|---|---|---|---|
+| La chat compariva 300 ms dopo l'arrivo del suo codice | ~300 ms a ogni apertura in cui si usa la chat | script della chat finito a 34 ms dal tocco, prima azione della chat partita a 338 ms. È l'attesa con cui React sostituisce il segnaposto di un confine Suspense (`next/dynamic`) | **Corretto**: `import()` diretto, la chat compare appena il codice c'è (prima azione a 36 ms) |
+| La lettura della conversazione partiva dopo il codice, e la domanda aspettava che finisse | fine lettura a 392 ms, invio della domanda a 391 ms | le azioni del server partono una alla volta dal browser | **Corretto**: la lettura parte al tocco insieme al codice (36 → 71 ms), molto prima del tocco sulla domanda |
+| In «Oggi» la domanda è un messaggio del motore e non una lettura diretta | server 90–104 ms contro 48–54 ms | tempi di risposta delle due azioni | **Costo necessario**: acquisizione, presa in carico, risposta salvata, rilettura della conversazione. Tolta una lettura in serie (`ensureWebLink` e ricerca dell'invio ora insieme) |
+| La scheda «Domani» è mostrata 300 ms dopo quando arriva un istante dopo l'ossatura della pagina | ±300 ms per caricamento, su **entrambe** le build | 40 caricamenti per parte: in ritardo 19 su 40 (base) e 14 su 40 (candidato); il server manda la scheda negli stessi 6–8 ms | **Non del candidato, non corretto qui**: è l'effetto che fa oscillare P3c (tre caricamenti di pagina) e, la sera prima, V3 e V5 |
+
+Che cosa **non** rallenta: l'apertura del pannello (41 ms su entrambe), la domanda nel piano (stessa azione, 322–324
+ms dal tocco al server prima della correzione su entrambe), la parte desktop.
+
+**Dopo la correzione** (`d387adb`), stessi percorsi delle misure ufficiali, 6 blocchi alternati per parte:
+
+| Percorso | Base `046bfe1` | Candidato `d387adb` | Giri (ms) |
+|---|---|---|---|
+| «Turno» P3c, l'agente nelle pagine | 2,77 s | 2,82 s | base 3247 2803 2427 2663 2812 2741 · candidato 2738 2704 2896 2400 2938 3497 |
+| «Domani» T2, dalla domanda al piano salvato | 2,46 s | 1,83 s | base 2461 2455 2457 2075 2503 2439 · candidato 1819 1844 1873 2099 1746 1518 |
+
+Per fasi, in «Oggi» (23 giri per parte, pagina ferma prima del tocco): dal tocco sulla domanda alla risposta in
+vista 110 ms (candidato) contro 92 ms (base).
+
+Compromessi che restano, dichiarati:
+
+- In «Oggi» la risposta alla scorciatoia costa circa 50 ms di server in più della lettura diretta di prima: è il
+  prezzo di avere un solo percorso (messaggio acquisito, recuperabile, nella conversazione).
+- P3c oscilla di ±300 ms per caricamento di pagina su entrambe le build: con 6 giri la differenza di 45 ms fra le
+  mediane **non è distinguibile dal rumore**. L'obiettivo di fluidità non è dichiarato raggiunto su questa base.
+- Nel piano, con la pagina ferma, il tocco automatico sulla domanda arriva circa 90 ms dopo nel candidato (410
+  contro 323 ms): il pannello è più alto e finisce di salire circa 30 ms dopo; il resto non è stato isolato. Nel
+  giro passo per passo la differenza è di 5 ms.
+- Il codice della chat non si precarica con la pagina (lo vieta la garanzia A11): su una rete lenta la prima
+  apertura aspetta lo scaricamento. Non misurato: rete lenta, telefono reale, conversazioni lunghe.
+
+## 9. Persone diverse nello stesso browser
+
+**Il fallimento singolo di «la ripresa non attraversa le persone».** Nei log ce n'erano due, con cause diverse:
+
+- 00:08 (`Nessuna organizzazione associata`): il collaudo era in scrittura, prima del commit `a085ee9`; il collega
+  usato non aveva più l'accesso. Le uniche evidenze sono il log e l'orario.
+- 00:30 (`expected 'done' to be 'failed'`): **stato condiviso nel collaudo, non un passaggio fra persone.** Il caso
+  precedente (foto oltre 8 MB, allora in scrittura) aveva lasciato una foto accettata e ancora in lettura; l'errore
+  finto «alla prossima chiamata» è finito su quella lettura (nel log l'evento fallito è `kind: 'image'`, lo stesso
+  della foto), e il messaggio che doveva fallire è riuscito. Riprodotto in modo controllato 5 volte su 5 (foto
+  accettata e non attesa → stessa firma; foto attesa → il caso passa). Corretta la precondizione: si aspettano le
+  letture in corso e l'errore finto vale solo per la conversazione indicata. Le asserzioni non sono cambiate.
+
+**Il difetto vero trovato leggendo il pannello** (non era la causa del fallimento): con il pannello di X aperto in
+una scheda e l'accesso cambiato in un'altra scheda dello stesso browser, i non inviati e la bozza di X restavano
+nel pannello; «Riprova» li mandava con la sessione di Y (il testo di X diventava un messaggio di Y) e venivano
+salvati nel dispositivo sotto la chiave di Y.
+
+Com'è adesso:
+
+| Livello | Regola | Prova |
+|---|---|---|
+| Server | Ogni richiesta del pannello porta la chiave della persona che stava mostrando. Se la sessione è di un altro: `identity_changed`, nulla acquisito, ripreso o verificato | 42 «ciò che il pannello di X aveva in sospeso…»: testo, tocco su «Conferma», file, ripresa e verifica rifiutati; 0 eventi e 0 file per Y, proposte e giacenze di X invariate |
+| Server | Anche senza chiave (richiesta costruita a mano) pulsanti, verifiche, riprese e file di X non valgono per Y | 42 «senza la chiave…»: proposta di X resta aperta, verifica e ripresa senza effetto, il file con la stessa chiave d'invio finisce nella cartella di Y, la conversazione di Y non contiene testi, file, proposte né eventi di X |
+| Server | Una richiesta di X ancora in elaborazione non lascia nulla a Y | 42 «richiesta di X ancora in elaborazione…»: Y apre e scrive mentre X è fermo a metà; la risposta resta sull'evento di X |
+| Chiave | Di persona **e** pasticceria, opaca | 42 «la chiave del pannello…» |
+| Pannello | Alla prima risposta di un'altra persona dimentica non inviati, bozza, avvisi, verifiche e registrazione; tornando sulla scheda rilegge | 9991 · A15 |
+
+Limite dichiarato: finché la scheda rimasta aperta non fa una richiesta e non torna in primo piano, **continua a
+mostrare ciò che mostrava** (la conversazione di X, come il resto della pagina di X). Vale per tutto il sito, non
+solo per l'agente: l'uscita non ricarica le altre schede.
+
