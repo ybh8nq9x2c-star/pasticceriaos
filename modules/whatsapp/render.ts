@@ -115,7 +115,7 @@ export const CHANNEL_WORDS = {
     sender: 'Questa chat', settings: 'Impostazioni → Telegram',
     unlinked: 'Questa chat non è collegata a BakeryOs. Per collegarla accedi al sito di BakeryOs con il TUO account, apri Impostazioni → Telegram, genera il codice e scrivilo qui.',
   },
-  // La chat dell'agente nel sito (100): non si collega con un codice, è la sessione del sito della persona.
+  // La chat dell'agente nel sito (101): non si collega con un codice, è la sessione del sito della persona.
   web: { sender: 'Questa chat', settings: 'la pagina «Oggi» del sito', unlinked: 'Questa conversazione non è più attiva: riapri «Chiedi all\'agente» dal sito.' },
 } as const;
 export type ChannelName = keyof typeof CHANNEL_WORDS;

@@ -2335,8 +2335,8 @@ union all select 'info:eventi', (select count(*)::text from public.whatsapp_even
 ### 42.1 Prova come aggiornamento (solo locale, 11 dicembre 2026 — nulla in produzione)
 
 Stack `bakeryos-canale` ricreato con la catena fino alla **100** (99 migration), seed, app e collaudi del codice di
-`origin/main` `046bfe1` per avere dati veri del canale: 78 utenti, 21 pasticcerie, 60 membri, 94 collegamenti
-(WhatsApp e Telegram: attivi, in attesa, revocati), 537 eventi (`done`, `failed`, `received`), 134 proposte in tutti
+`origin/main` `046bfe1` per avere dati veri del canale: 104 utenti, 31 pasticcerie, 85 membri, 94 collegamenti
+(WhatsApp e Telegram: attivi, in attesa, revocati), 537 eventi (`done`, `failed`, `received`), 188 proposte in tutti
 gli stati. Poi, nell'ordine del rilascio:
 
 | Passo | Esito |
@@ -2347,12 +2347,17 @@ gli stati. Poi, nell'ordine del rilascio:
 | Post-check | 4 righe `post:` = `true`; `info:` identiche (94 / 537) |
 | Impronta prima/dopo | identiche le impronte md5 di collegamenti, eventi, proposte e membri, i conteggi per stato, i privilegi e le policy delle tabelle `whatsapp_*`, il numero di policy di `storage.objects`; unica differenza: il bucket `agent-media` |
 | `supabase/tests/web_agent_channel.test.sql` sul database aggiornato | exit 0 (isolamento e privilegi) |
-| **Intervallo DB → app**: codice di `046bfe1` sullo schema 101 | canale: 6 file, 134/134; browser 87 e 88: 16/16. `86·T3` rosso per lo stato («di oggi» su un ordine del giorno prima, dopo la mezzanotte): precondizione del collaudo, non la 101 |
-| Codice nuovo sul database aggiornato | `42-agente-web` 73/73; `9991`, `87`, `999` verdi |
-| **Rollback del solo codice**, 101 al suo posto, con 41 collegamenti `web`, 262 eventi `web` e 23 file presenti | codice di `046bfe1`: canale 87/87 (compreso un collaudo temporaneo: WhatsApp risponde, il recupero di Telegram ignora gli eventi `web`, una proposta nata nel sito si conferma una volta da «Da confermare», l'elenco delle persone si apre e si può chiudere il collegamento o rimuovere la persona); browser 87 e 88: 16/16 |
+| **Intervallo DB → app**: codice di `046bfe1` sullo schema 101 | canale: 6 file, 134/134; browser 87 e 88: 16/16. `86-telegram` **non completata**: T3 rossa («di oggi» su un ordine che il seed data in UTC, fra mezzanotte e l'una) e i 9 casi successivi non eseguiti; è la precondizione del collaudo, non la 101, ma su questo passo 86 non è una prova |
+| Codice nuovo sul database aggiornato | `42-agente-web` 73/73; `9991`, `87`, `999` verdi; `88` rossa in P3 al primo giro dopo l'avvio dell'app e verde al secondo (chat fissa della fixture, vedi `docs/agent-web-operations.md` §7; ora corretta) |
+| **Rollback del solo codice**, 101 al suo posto, con 41 collegamenti `web`, 262 eventi `web` e 23 file presenti | codice di `046bfe1`: canale 87/87 (compreso un collaudo temporaneo: WhatsApp risponde, il recupero di Telegram ignora gli eventi `web`, una proposta nata nel sito si conferma una volta da «Da confermare», l'elenco delle persone si apre e si può chiudere il collegamento o rimuovere la persona); browser: `88` rossa in P3 al primo giro dopo l'avvio (stessa causa di fixture, quindi presente anche sul codice di prima), poi 87 e 88: 16/16 |
 
 Cosa si vede dopo un rollback: in «Persone e accessi» la chat del sito compare come un collegamento in più con
 l'etichetta «Sito» (il codice di prima non lo nasconde). È solo estetica: non dà accesso a nulla, e chiuderlo non
 toglie niente (il codice nuovo lo riapre alla prossima apertura del pannello). Gli eventi `web` fermi restano fermi
 finché non torna il codice nuovo, che li riprende (`sweepWeb`).
+
+`101_web_agent_channel_down.sql` è stato eseguito solo in locale dentro una transazione poi annullata, con 1
+collegamento e 6 eventi `web` presenti: toglie collegamenti ed eventi `web`, ripristina i due vincoli, lascia il bucket.
+Non è stato provato con molte conversazioni né con file nel bucket. I tipi generati (`lib/database.generated.ts`)
+rigenerati dallo schema 101 cambiano solo nella riga d'intestazione (la 101 non tocca lo schema `public` tipizzato).
 

@@ -160,7 +160,7 @@ giro) e `357f8f2` (ripetizioni; fra i due cambiano solo spec di misura, un colla
   19,2 s → 19,1 s. Un solo percorso si sposta oltre il rumore: **P3c «l'agente nelle pagine»** (Oggi e piano, telefono
   e desktop) 2,3 s → 3,2 s, in tutti e quattro i giri. In Oggi la scorciatoia ora è un messaggio della conversazione
   (acquisito, elaborato dal motore, salvato) e non più una lettura diretta: è il costo del percorso unico.
-- **«Domani»**: un giro per parte, differenze dentro il rumore di un giro singolo (non ripetuto).
+- **«Domani»**: vedi la tabella sotto (ripetuto dopo la revisione).
 - **Peso di «Oggi»** (`next build`): pagina 3,07 kB → 2,08 kB; primo caricamento 116 kB → 117 kB; condiviso 103 kB
   invariato. La chat non è nel primo caricamento (prova A11).
 

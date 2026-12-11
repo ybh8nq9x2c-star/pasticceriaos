@@ -759,6 +759,15 @@ describe('errori senza riscrivere: stesso evento, stessa proposta, stesse chiavi
     expect(await stored()).toBe(objects);
   });
 
+  it('un vocale oltre 4 MB è rifiutato prima di salvarlo, con il suo motivo (non quello della foto)', async () => {
+    const objects = await stored();
+    const clientId = randomUUID();
+    const big = Buffer.concat([Buffer.from('OggS'), Buffer.alloc(4 * 1024 * 1024 + 16, 0)]);
+    await expect(owner.upload(big, 'vocale.ogg', 'audio/ogg', null, null, clientId)).rejects.toThrow(/vocale è troppo grande/u);
+    expect(await events(clientId)).toBe(0);
+    expect(await stored()).toBe(objects);
+  });
+
   it('la ripresa non attraversa le persone: il messaggio di un collega «non esiste»', async () => {
     const clientId = randomUUID();
     const broken = vi.spyOn(repo, 'expireProposals').mockRejectedValueOnce(new Error('database non raggiungibile'));
