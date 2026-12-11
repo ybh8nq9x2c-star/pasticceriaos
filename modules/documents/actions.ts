@@ -5,6 +5,9 @@
 
 'use server';
 
+import { ZodError } from 'zod';
+import { vatCheckHeadline } from '@/modules/fiscal/document-vat';
+import { setOperatorVatSummary } from './vat';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getErrorMessage } from '@/lib/errors';
@@ -196,5 +199,25 @@ export async function applyInvoicePricesAction(
     };
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
+  }
+}
+
+/** 106 — Riepilogo IVA scritto a mano sul documento (fattura o nota di credito non importata da XML). */
+export async function setDocumentVatSummaryAction(documentId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const rows: { vatRate: string; taxable: string; tax: string }[] = [];
+    for (let i = 0; i < 8; i++) {
+      const vatRate = String(formData.get(`vatRate-${i}`) ?? '').trim();
+      const taxable = String(formData.get(`taxable-${i}`) ?? '').trim();
+      const tax = String(formData.get(`tax-${i}`) ?? '').trim();
+      if (vatRate === '' && taxable === '' && tax === '') continue;
+      rows.push({ vatRate, taxable, tax });
+    }
+    const check = await setOperatorVatSummary(documentId, rows);
+    revalidatePath(`/documents/${documentId}`);
+    revalidatePath('/analytics');
+    return { status: 'success', message: rows.length === 0 ? 'Riepilogo IVA tolto: il documento resta fuori dal riepilogo del mese.' : check ? vatCheckHeadline(check) : 'Riepilogo IVA salvato.' };
+  } catch (err) {
+    return { status: 'error', error: err instanceof ZodError ? err.issues[0]?.message ?? 'Dati non validi.' : getErrorMessage(err) };
   }
 }

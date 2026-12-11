@@ -8,6 +8,8 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getRecipe, listIngredients } from '@/modules/catalog/service';
 import { EditRecipeForm } from './EditRecipeForm';
+import { getFiscalPolicy } from '@/modules/identity/service';
+import { fiscalPolicy, sellPriceHint } from '@/modules/identity/fiscal-regime';
 import type { Recipe } from '@/modules/catalog/types';
 
 export const metadata: Metadata = { title: 'Modifica ricetta' };
@@ -21,10 +23,14 @@ export default async function EditRecipePage(props: { params: Promise<{ id: stri
     notFound();
   }
 
-  const ingredients = await listIngredients();
+  const [ingredients, policy] = await Promise.all([
+    listIngredients(),
+    getFiscalPolicy().catch(() => fiscalPolicy(null, null)),
+  ]);
 
   return (
     <EditRecipeForm
+      sellPriceHint={sellPriceHint(policy)}
       recipe={{
         id:                  recipe.id,
         name:                recipe.name,
@@ -32,6 +38,7 @@ export default async function EditRecipePage(props: { params: Promise<{ id: stri
         emoji:               recipe.emoji,
         basePortions:        recipe.basePortions,
         sellPricePerPortion: recipe.sellPricePerPortion,
+        vatRate:             recipe.vatRate,
         notes:               recipe.notes,
         isActive:            recipe.isActive,
         ingredients: recipe.ingredients.map((i) => ({

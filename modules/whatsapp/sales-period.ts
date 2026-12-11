@@ -46,3 +46,18 @@ export function salesPeriod(t: string, today: string): SalesPeriod {
   }
   return { from: today, to: today, label: 'oggi' };
 }
+
+/**
+ * 108 — Il mese di cui si chiede l'IVA, come primo giorno (YYYY-MM-01): «di novembre», «novembre 2025»,
+ * «il mese scorso», «questo mese»; senza periodo, il mese in corso.
+ */
+export function vatMonth(t: string, today: string): string {
+  const withYear = new RegExp(`\\b(${MONTHS.join('|')}) (?:del )?(20\\d{2})\\b`, 'u').exec(t);
+  if (withYear) return `${withYear[2]}-${pad(MONTHS.indexOf(withYear[1]) + 1)}-01`;
+  const bare = MONTHS.findIndex((m) => new RegExp(`\\b${m}\\b`, 'u').test(t));
+  if (bare >= 0) {
+    const year = Number(today.slice(0, 4));
+    return `${bare > Number(today.slice(5, 7)) - 1 ? year - 1 : year}-${pad(bare + 1)}-01`;
+  }
+  return `${salesPeriod(t, today).to.slice(0, 7)}-01`;
+}

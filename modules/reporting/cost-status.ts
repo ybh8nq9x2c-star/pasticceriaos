@@ -12,6 +12,9 @@
 // altri costi non entrano nel calcolo (benchmark Pillar §3, PB-07, principio 9).
 // =============================================================================
 
+import { netOfVat } from '@/modules/fiscal/vat';
+import type { MarginBasis } from './types';
+
 export const MARGIN_LABEL = 'margine stimato sugli ingredienti';
 export const MARGIN_LABEL_TITLE = 'Margine stimato sugli ingredienti';
 export const EXCLUDED_COSTS_NOTE = 'manodopera, energia e altri costi non sono inclusi';
@@ -24,6 +27,15 @@ export interface CostLineInput {
   unitPrice: number | null;
   /** null quando il prezzo manca o l'unità della riga non è convertibile. */
   lineCost: number | null;
+  /** 105 — aliquota IVA d'acquisto dell'ingrediente; null/assente = non indicata. */
+  vatRate?: number | null;
+}
+
+/** 105 — regime e aliquota di vendita: da qui il margine (stessa regola di v_recipe_costs). */
+export interface CostVatInput {
+  /** Regime che vale per i conti (effectiveVatRegime); null = non indicato. */
+  regime: 'ordinario' | 'forfettario' | null;
+  sellVatRate: number | null;
 }
 
 export interface CostIngredientRef {
@@ -48,9 +60,20 @@ export type RecipeCostState =
       batchCost: number;
       costPerPortion: number;
       sellPricePerPortion: number | null;
-      /** null se il prezzo di vendita non c'è (o è 0). */
+      /** null se manca il prezzo di vendita o un dato IVA: vedi marginBasis. */
       marginPct: number | null;
       marginPerPortion: number | null;
+      /** 105 — regola che ha prodotto il margine, o perché manca. */
+      marginBasis: MarginBasis | 'no_sell_price';
+      /** Ricavo per porzione usato nel margine (senza IVA in ordinario). */
+      revenuePerPortion: number | null;
+      /** Costo per porzione usato nel margine (con l'IVA pagata in forfettario). */
+      marginCostPerPortion: number | null;
+      /** IVA pagata sugli ingredienti per porzione, se tutte le aliquote sono note. */
+      purchaseVatPerPortion: number | null;
+      /** Ingredienti distinti senza aliquota d'acquisto. */
+      vatMissing: CostIngredientRef[];
+      sellVatRate: number | null;
     };
 
 /** Margine % come la vista 021: round(…, 1); null senza prezzo di vendita > 0. */
@@ -73,6 +96,8 @@ export function recipeCostState(input: {
   basePortions: number | null;
   sellPricePerPortion: number | null;
   lines: CostLineInput[];
+  /** Assente = regime non indicato (comportamento precedente alla 105). */
+  vat?: CostVatInput;
 }): RecipeCostState {
   const { lines } = input;
   if (lines.length === 0) return { kind: 'empty' };
@@ -94,15 +119,66 @@ export function recipeCostState(input: {
   }
 
   const costPerPortion = sum / portions;
-  const marginPct = estimatedMarginPct(input.sellPricePerPortion, costPerPortion);
+  const sell = input.sellPricePerPortion;
+  const regime = input.vat?.regime ?? null;
+  const sellVatRate = input.vat?.sellVatRate ?? null;
+  const vatMissing = distinct(lines.filter((l) => l.vatRate === null || l.vatRate === undefined));
+  const purchaseVatPerPortion = vatMissing.length > 0 ? null
+    : lines.reduce((s, l) => s + ((l.lineCost as number) * (l.vatRate as number)) / 100, 0) / portions;
+
+  let marginBasis: MarginBasis | 'no_sell_price';
+  if (sell === null || !(sell > 0)) marginBasis = 'no_sell_price';
+  else if (regime === null) marginBasis = 'as_entered';
+  else if (regime === 'ordinario') marginBasis = sellVatRate === null ? 'sell_vat_rate_missing' : 'net_of_vat';
+  else marginBasis = vatMissing.length > 0 ? 'purchase_vat_missing' : 'vat_as_cost';
+
+  const revenuePerPortion = marginBasis === 'as_entered' || marginBasis === 'vat_as_cost' ? sell
+    : marginBasis === 'net_of_vat' ? netOfVat(sell as number, sellVatRate as number) : null;
+  const marginCostPerPortion = revenuePerPortion === null ? null
+    : marginBasis === 'vat_as_cost' ? costPerPortion + (purchaseVatPerPortion as number) : costPerPortion;
+  const marginPct = revenuePerPortion === null ? null : estimatedMarginPct(revenuePerPortion, marginCostPerPortion as number);
   return {
     kind: 'complete',
     batchCost: sum,
     costPerPortion,
     sellPricePerPortion: input.sellPricePerPortion,
     marginPct,
-    marginPerPortion: marginPct === null ? null : (input.sellPricePerPortion as number) - costPerPortion,
+    marginPerPortion: marginPct === null ? null : (revenuePerPortion as number) - (marginCostPerPortion as number),
+    marginBasis,
+    revenuePerPortion,
+    marginCostPerPortion,
+    purchaseVatPerPortion,
+    vatMissing,
+    sellVatRate,
   };
+}
+
+const eur = (v: number) => `€${v.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/**
+ * 105 — Una riga sotto il margine: su che base è calcolato, o che cosa manca per calcolarlo.
+ * La stessa frase nel sito e in chat.
+ */
+export function marginBasisNote(m: {
+  marginBasis: MarginBasis | 'no_sell_price' | 'cost_incomplete';
+  sellPricePerPortion: number | null; sellVatRate: number | null;
+  revenuePerPortion: number | null; marginCostPerPortion: number | null; costPerPortion: number | null;
+  vatMissingCount: number;
+}): string | null {
+  switch (m.marginBasis) {
+    case 'as_entered':
+      return 'Regime IVA non indicato: il margine confronta il prezzo di vendita così com’è con i costi IVA esclusa. Scegli il regime in Impostazioni → Dati fiscali.';
+    case 'net_of_vat':
+      return `Margine sul prezzo senza IVA: ${eur(m.sellPricePerPortion as number)} in vetrina con IVA al ${String(m.sellVatRate).replace('.', ',')}% sono ${eur(m.revenuePerPortion as number)}. Costi IVA esclusa.`;
+    case 'vat_as_cost':
+      return `Forfettario: nessuna IVA sulle vendite; il costo comprende l’IVA pagata sugli ingredienti (${eur((m.marginCostPerPortion as number) - (m.costPerPortion as number))} a porzione).`;
+    case 'sell_vat_rate_missing':
+      return 'Per il margine manca l’aliquota IVA di vendita di questa ricetta: senza, il prezzo in vetrina non si può scorporare.';
+    case 'purchase_vat_missing':
+      return `Per il margine manca l’aliquota IVA di ${m.vatMissingCount} ${m.vatMissingCount === 1 ? 'ingrediente' : 'ingredienti'}: in forfettario l’IVA pagata ai fornitori è un costo.`;
+    default:
+      return null;
+  }
 }
 
 export function isCostCalculable(state: RecipeCostState): state is Extract<RecipeCostState, { kind: 'complete' }> {

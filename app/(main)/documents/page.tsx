@@ -67,12 +67,21 @@ export default async function DocumentsPage(
         title="Documenti"
         subtitle="DDT, fatture e conferme ordine: ordinato, ricevuto e documentato a confronto"
         action={
-          <Link
-            href="/documents/new"
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
-          >
-            + Registra documento
-          </Link>
+<div className="flex flex-wrap gap-2">
+            <Link
+              href="/documents/importa"
+              data-testid="documents-import-einvoice"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-lg border border-border bg-surface-2 text-sm font-semibold text-ink hover:bg-surface-3 transition-colors"
+            >
+              Importa fattura XML
+            </Link>
+                      <Link
+              href="/documents/new"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
+            >
+              + Registra documento
+            </Link>
+          </div>
         }
       />
       <WarehouseTabs

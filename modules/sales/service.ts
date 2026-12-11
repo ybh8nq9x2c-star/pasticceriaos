@@ -86,6 +86,11 @@ export async function ingestCanonicalSale(
       recipe_id: l.recipeId,
       quantity: l.line.quantity,
       unit_price: l.line.unitPrice ?? null,
+      // 107: aliquota della sorgente (se c'è) e importo di riga IVA inclusa.
+      vat_rate: l.line.vatRate ?? null,
+      vat_source: l.line.vatRate !== null && l.line.vatRate !== undefined ? (sale.source.startsWith('pos:') ? 'pos' : 'manual') : null,
+      line_amount: l.line.lineAmount !== undefined ? l.line.lineAmount
+        : l.line.unitPrice === null || l.line.unitPrice === undefined ? null : Math.round(l.line.quantity * l.line.unitPrice * 100) / 100,
       status: l.status,
       exception: l.exception,
       sort_order: i,

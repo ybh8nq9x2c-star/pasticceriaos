@@ -247,6 +247,7 @@ export interface Database {
           barcode: string | null;
           unit: UnitOfMeasure;
           unit_price: number | null;
+          vat_rate: number | null;
           notes: string | null;
           is_active: boolean;
           created_at: string;
@@ -259,6 +260,7 @@ export interface Database {
           name: string;
           sku?: string | null;
           barcode?: string | null;
+          vat_rate?: number | null;
           unit: UnitOfMeasure;
           // unit_price: PROIEZIONE del registro prezzi (069). Il client non lo
           // scrive (guard P0214): record_ingredient_price.
@@ -272,6 +274,7 @@ export interface Database {
           name?: string;
           sku?: string | null;
           barcode?: string | null;
+          vat_rate?: number | null;
           unit?: UnitOfMeasure;
           notes?: string | null;
           is_active?: boolean;
@@ -296,6 +299,7 @@ export interface Database {
           organization_id: string;
           ingredient_product_id: string;
           unit_price: number;
+          vat_rate: number | null;
           unit: UnitOfMeasure;
           source: IngredientPriceSource;
           source_id: string | null;
@@ -327,6 +331,7 @@ export interface Database {
           yield_quantity: number | null;
           yield_unit: UnitOfMeasure;
           sell_price_per_portion: number | null;
+          vat_rate: number | null;
           notes: string | null;
           is_active: boolean;
           created_at: string;
@@ -342,6 +347,7 @@ export interface Database {
           yield_quantity?: number | null;
           yield_unit?: UnitOfMeasure;
           sell_price_per_portion?: number | null;
+          vat_rate?: number | null;
           notes?: string | null;
           is_active?: boolean;
           created_at?: string;
@@ -355,6 +361,7 @@ export interface Database {
           yield_quantity?: number | null;
           yield_unit?: UnitOfMeasure;
           sell_price_per_portion?: number | null;
+          vat_rate?: number | null;
           notes?: string | null;
           is_active?: boolean;
           updated_at?: string;
@@ -768,6 +775,8 @@ export interface Database {
           subtotal_amount: number | null;
           tax_amount: number | null;
           total_amount: number | null;
+          vat_check: Json | null;
+          einvoice: Json | null;
           notes: string | null;
           file_url: string | null;
           storage_path: string | null;
@@ -801,6 +810,8 @@ export interface Database {
           subtotal_amount?: number | null;
           tax_amount?: number | null;
           total_amount?: number | null;
+          vat_check?: Json | null;
+          einvoice?: Json | null;
           notes?: string | null;
           file_url?: string | null;
           storage_path?: string | null;
@@ -822,6 +833,8 @@ export interface Database {
           subtotal_amount?: number | null;
           tax_amount?: number | null;
           total_amount?: number | null;
+          vat_check?: Json | null;
+          einvoice?: Json | null;
           notes?: string | null;
           file_url?: string | null;
           storage_path?: string | null;
@@ -850,6 +863,8 @@ export interface Database {
           unit: UnitOfMeasure;
           unit_price: number | null;
           line_total: number | null;
+          vat_rate: number | null;
+          vat_nature: string | null;
           quantity_variance: number | null;
           price_variance: number | null;
           matched_at: string | null;
@@ -867,6 +882,8 @@ export interface Database {
           unit: UnitOfMeasure;
           unit_price?: number | null;
           line_total?: number | null;
+          vat_rate?: number | null;
+          vat_nature?: string | null;
           quantity_variance?: number | null;
           price_variance?: number | null;
           matched_at?: string | null;
@@ -1617,6 +1634,11 @@ export interface Database {
           batch_cost: number | null;
           cost_per_portion: number | null;
           margin_pct: number | null;
+          sell_vat_rate: number | null;
+          vat_missing_count: number;
+          margin_basis: string;
+          revenue_per_portion: number | null;
+          margin_cost_per_portion: number | null;
         };
         Relationships: [];
       };
@@ -1633,6 +1655,7 @@ export interface Database {
           unit_price: number | null;
           line_cost: number | null;
           sort_order: number;
+          vat_rate: number | null;
         };
         Relationships: [];
       };

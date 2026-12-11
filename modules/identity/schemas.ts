@@ -4,6 +4,22 @@
 // =============================================================================
 
 import { z } from 'zod';
+import { VAT_REGIMES, vatRegimeConflict } from './fiscal-regime';
+import { normalizeLegalForm } from './vat';
+
+// Regime IVA (104): facoltativo, ma se c'è deve essere compatibile con la forma
+// giuridica. Controllato QUI (prima di creare l'organizzazione) e dal vincolo DB.
+const vatRegimeField = z.enum(VAT_REGIMES, {
+  errorMap: () => ({ message: 'Regime IVA non valido' }),
+}).optional();
+
+function regimeMatchesLegalForm(
+  v: { legalForm?: string; vatRegime?: (typeof VAT_REGIMES)[number] },
+  ctx: z.RefinementCtx,
+) {
+  const conflict = vatRegimeConflict(v.vatRegime ?? null, normalizeLegalForm(v.legalForm));
+  if (conflict) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['vatRegime'], message: conflict });
+}
 
 export const signUpSchema = z.object({
   email: z
@@ -52,7 +68,8 @@ export const onboardingSchema = z.object({
   vatCountry: z.string().trim().length(2).optional(),
   legalName:  z.string().trim().max(200).optional(),
   legalForm:  z.string().trim().max(40).optional(),
-});
+  vatRegime:  vatRegimeField,
+}).superRefine(regimeMatchesLegalForm);
 
 // Profilo fiscale modificabile da /settings (stessi campi fiscali dell'onboarding).
 export const fiscalProfileSchema = z.object({
@@ -60,7 +77,8 @@ export const fiscalProfileSchema = z.object({
   vatCountry: z.string().trim().length(2).optional(),
   legalName:  z.string().trim().max(200).optional(),
   legalForm:  z.string().trim().max(40).optional(),
-});
+  vatRegime:  vatRegimeField,
+}).superRefine(regimeMatchesLegalForm);
 
 export type SignUpInput        = z.infer<typeof signUpSchema>;
 export type SignInInput        = z.infer<typeof signInSchema>;

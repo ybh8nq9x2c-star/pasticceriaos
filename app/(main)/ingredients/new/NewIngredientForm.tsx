@@ -12,6 +12,7 @@ import { IDLE_STATE, UNIT_LABELS, cn } from '@/lib/utils';
 import { createIngredientAction } from '@/modules/catalog/actions';
 import { suggestProducts, type CatalogProductRef } from '@/modules/goods-receipts/matching';
 import { SubmitButton } from '@/components/ui/SubmitButton';
+import { VatRateSelect } from '@/components/ui/VatRateSelect';
 import { supplierLabel } from '@/lib/entity-label';
 
 export interface SupplierOption { id: string; name: string; email?: string | null }
@@ -145,6 +146,13 @@ export function NewIngredientForm({
             placeholder="es. 1,25"
             className={fieldClass}
           />
+        </div>
+
+        <div>
+          <label htmlFor="ingredient-new-vatRate" className={labelClass}>
+            Aliquota IVA d’acquisto <span className={optClass}>(opz. — il prezzo resta IVA esclusa)</span>
+          </label>
+          <VatRateSelect id="ingredient-new-vatRate" defaultValue={null} className={fieldClass} testId="ingredient-vat-rate" />
         </div>
 
         <div>

@@ -19,6 +19,8 @@ export interface DocLinePrefill {
   quantity: string;
   unit: string;
   unitPrice: string;
+  /** 106 — aliquota IVA della riga ('' = non indicata). */
+  vatRate?: string;
 }
 
 /** `copied` = riga precompilata dall'ordine e non toccata: non è una lettura del documento (091). */
@@ -73,6 +75,7 @@ export function NewDocumentForm({
       quantity:            r.quantity,
       unit:                r.unit,
       unitPrice:           r.unitPrice,
+      vatRate:             r.vatRate ?? '',
       source:              r.copied && !checked ? 'order_copy' : 'operator',
     }))));
     const kept: Record<string, string> = {};
@@ -226,7 +229,7 @@ export function NewDocumentForm({
                   placeholder="Descrizione"
                   value={row.description}
                   onChange={(e) => updateRow(row.key, 'description', e.target.value)}
-                  className="min-h-[44px] col-span-5 rounded-lg border border-border px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                  className="min-h-[44px] col-span-4 rounded-lg border border-border px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 />
                 <input
                   type="number" step="0.001" min="0" placeholder="Qtà"
@@ -237,7 +240,7 @@ export function NewDocumentForm({
                 <select
                   value={row.unit}
                   onChange={(e) => updateRow(row.key, 'unit', e.target.value)}
-                  className="min-h-[44px] col-span-2 rounded-lg border border-border px-2 py-2 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                  className="min-h-[44px] col-span-1 rounded-lg border border-border px-2 py-2 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 >
                   {['g','kg','ml','l','pz','bustina','foglio'].map((u) => <option key={u} value={u}>{u}</option>)}
                 </select>
@@ -245,8 +248,18 @@ export function NewDocumentForm({
                   type="number" step="any" min="0" placeholder="€/u"
                   value={row.unitPrice}
                   onChange={(e) => updateRow(row.key, 'unitPrice', e.target.value)}
-                  className="min-h-[44px] col-span-1 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                  className="min-h-[44px] col-span-2 rounded-lg border border-border px-2 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 />
+                <select
+                  aria-label={`Aliquota IVA della riga ${idx + 1}`}
+                  value={row.vatRate ?? ''}
+                  onChange={(e) => setRows((p) => p.map((r) => (r.key === row.key ? { ...r, vatRate: e.target.value } : r)))}
+                  className="min-h-[44px] col-span-1 rounded-lg border border-border px-1 py-2 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                  data-testid="document-line-vat"
+                >
+                  <option value="">IVA</option>
+                  {[4, 5, 10, 22].map((r) => <option key={r} value={r}>{r}%</option>)}
+                </select>
                 {rows.length > 1 && (
                   <button
                     type="button"

@@ -4,6 +4,10 @@
 //   • il fornitore è sempre uno già in anagrafica: se il documento ne nomina uno
 //     sconosciuto si chiede di sceglierne uno esistente, senza crearlo e senza
 //     associarlo al «più simile».
+import { checkDocumentVat, vatCheckHeadline, vatIssueText, type VatCheck } from '@/modules/fiscal/document-vat';
+import { normalizeVatRate, toCents } from '@/modules/fiscal/vat';
+import { saveReadVatSummary } from '@/modules/documents/vat';
+import { normalizeTranscript, readAmounts, readVatSummary, type VatSummaryRead } from '../reading';
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import * as documents from '@/modules/documents/service';
@@ -73,6 +77,8 @@ const docLine = z.object({
   doubt: z.enum(['unreadable', 'covered', 'empty', 'unit', 'alignment', 'unrecognized', 'arithmetic', 'cut']).nullable().optional(),
   // Con `arithmetic`: importo atteso dai numeri letti, importo stampato, quantità che farebbe tornare i conti.
   check: z.object({ expected: z.number(), amount: z.number(), implied: z.number().positive().nullable() }).strict().nullable().optional(),
+  // 106 — aliquota IVA stampata sulla riga (colonna IVA), in percento.
+  vatRate: z.number().positive().max(100).nullable().optional(),
   // Quantità, prezzo netto e importo STAMPATI sulla riga (solo DDT a colonne con i prezzi): il prezzo si salva se i conti tornano.
   printed: z.object({ quantity: z.number().positive(), net: z.number().positive(), amount: z.number().positive() }).strict().nullable().optional(),
 }).strict();
@@ -143,6 +149,8 @@ const sourceSchema = z.object({
   total: z.number().positive().nullable().optional(),
   // «Scelgo riga per riga»: i collegamenti incerti si chiedono uno alla volta (solo nel confronto).
   links: z.enum(['each']).nullable().optional(),
+  // 106 — l'IVA letta sulla fattura non torna: lo decide chi scrive (salvarla da controllare, o senza IVA).
+  vat: z.enum(['as_read', 'skip']).nullable().optional(),
 }).strict();
 type SourcePayload = z.infer<typeof sourceSchema>;
 type SourceLink = SourcePayload['lines'][number]['link'];
@@ -150,12 +158,30 @@ interface SourceResolved {
   mode: 'archive' | 'compare'; documentType: 'delivery_note' | 'invoice'; supplierId: string; supplierName: string;
   number: string | null; date: string; orderId: string | null;
   sameAs: 'correction' | 'distinct' | null; coverage: 'complete' | 'partial';
-  lines: { description: string; quantity: number; unit: string; ingredientProductId: string | null; unitPrice: number | null }[];
+  lines: { description: string; quantity: number; unit: string; ingredientProductId: string | null; unitPrice: number | null; vatRate?: number | null }[];
   /** Totale del documento: solo se coincide con la somma degli importi stampati sulle righe. */
   totalAmount: number | null;
   /** Collegamenti scelti nel confronto: si salvano come verificati per il fornitore (094). */
   linkChoices?: { itemKey: string; itemCode: string | null; itemDescription: string; productId: string }[];
+  /** 106 — riepilogo IVA letto dal piede della fattura (euro), da salvare; null = niente da salvare. */
+  vatSummary?: { vatRate: number; taxable: number; tax: number }[] | null;
+  /** 106 — totale del documento letto, per la quadratura IVA. */
+  vatTotal?: number | null;
 }
+
+/** 106 — IVA di una fattura fotografata: riepilogo del piede, totale e quadratura (stesse regole del sito). */
+function invoiceVat(text: string): { rows: VatSummaryRead[]; total: number | null; check: VatCheck } {
+  const lines = normalizeTranscript(text).split('\n');
+  const rows = readVatSummary(text);
+  const total = readAmounts(lines).total;
+  const check = checkDocumentVat({
+    lines: [],
+    summary: rows.map((r) => ({ vatRate: r.vatRate, vatNature: null, taxableCents: toCents(r.taxable), taxCents: toCents(r.tax) })),
+    totalCents: total === null ? null : toCents(total),
+  });
+  return { rows, total, check };
+}
+
 
 /**
  * Prezzi di un DDT valorizzato. Riga: prezzo netto per unità registrata, solo se l'importo stampato
@@ -336,8 +362,32 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
       orderId = pool[0].id;
       orderLine = [`Confronto con l'ordine ${ofDate(pool[0].orderDate, ctx.today)}: ti dico ordinato, ricevuto e documentato.`];
     }
+    // 106 — IVA della fattura: si legge dal piede; se non torna NON si sceglie una cifra, si chiede.
+    const vat = payload.documentType === 'invoice' ? invoiceVat(ctx.source.text) : null;
+    if (vat && vat.rows.length > 0 && vat.check.status === 'mismatch' && !payload.vat) {
+      return {
+        kind: 'choose',
+        question: [
+          'L\'IVA che leggo sulla fattura non torna:',
+          ...vat.check.issues.map((i) => `• ${vatIssueText(i)}`),
+          'Non scelgo io quale cifra è giusta: può essere la foto, o il documento. Come la salvo?',
+        ].join('\n'),
+        options: [
+          { label: 'IVA da controllare', payload: { ...payload, vat: 'as_read' } },
+          { label: 'Senza IVA', payload: { ...payload, vat: 'skip' } },
+        ],
+      };
+    }
+    const vatRead = (rows: readonly VatSummaryRead[]) => rows.map((r) => `${formatQty(r.vatRate)}% imponibile ${euro(r.taxable)} €, imposta ${euro(r.tax)} €`).join('; ');
+    const vatLines = !vat ? [] : vat.rows.length === 0
+      ? ['Non leggo il riepilogo IVA (aliquota, imponibile, imposta): la fattura resta fuori dal riepilogo IVA finché non lo scrivi dal sito (Documenti › la fattura › «Scrivi il riepilogo IVA») o non importi il suo file XML.']
+      : payload.vat === 'skip' ? ['La salvo senza IVA: resta fuori dal riepilogo IVA finché non la scrivi dal sito (Documenti › la fattura › «Scrivi il riepilogo IVA»).']
+        : vat.check.status === 'mismatch' ? [`IVA salvata com\'è letta (${vatRead(vat.rows)}) e segnata «da controllare»: si corregge dal sito (Documenti › la fattura › «Correggi il riepilogo IVA»).`]
+          : [`IVA letta: ${vatRead(vat.rows)}.${vat.total !== null ? ' Torna con il totale del documento.' : ' Imposta e imponibile tornano; il totale non lo leggo.'}`];
+    const ratedLines = payload.lines.filter((l) => normalizeVatRate(l.vatRate ?? null) !== null).length;
+    if (ratedLines > 0) vatLines.push(`Aliquota IVA letta su ${ratedLines} ${ratedLines === 1 ? 'riga' : 'righe'} su ${payload.lines.length}: la salvo sulla riga.`);
     const priced = pricing(payload);
-    const lines = payload.lines.map((l, i) => ({ description: l.description, quantity: l.quantity as number, unit: l.unit as string, ingredientProductId: linkedIds[i], unitPrice: priced.prices[i] }));
+    const lines = payload.lines.map((l, i) => ({ description: l.description, quantity: l.quantity as number, unit: l.unit as string, ingredientProductId: linkedIds[i], unitPrice: priced.prices[i], vatRate: normalizeVatRate(l.vatRate ?? null) }));
     const withPrice = priced.prices.filter((p) => p !== null).length;
     const priceLines = withPrice === 0 ? [] : [
       withPrice === lines.length
@@ -367,10 +417,11 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
         ...(payload.sameAs === 'distinct' ? ['Lo salvo come documento DISTINTO da quello già in archivio con lo stesso numero.'] : []),
         ...(coverage === 'partial' ? ['Lettura parziale (foto tagliata): finché non lo controlli sul sito non risulterà verificato.'] : []),
         ...priceLines,
+        ...vatLines,
         ...orderLine,
         `Nessun movimento di magazzino${payload.documentType === 'invoice' ? ' e nessun prezzo aggiornato' : withPrice > 0 ? ' e nessun prezzo del catalogo aggiornato' : ''}: salvo solo il documento.`,
       ],
-      resolved: { mode: payload.mode, documentType: payload.documentType, supplierId: supplier.id, supplierName: supplier.name, number: payload.number, date: payload.date, orderId, sameAs: payload.sameAs ?? null, coverage, lines, totalAmount: priced.totalAmount, ...(linkChoices.length > 0 ? { linkChoices } : {}) },
+      resolved: { mode: payload.mode, documentType: payload.documentType, supplierId: supplier.id, supplierName: supplier.name, number: payload.number, date: payload.date, orderId, sameAs: payload.sameAs ?? null, coverage, lines, totalAmount: priced.totalAmount, ...(linkChoices.length > 0 ? { linkChoices } : {}) , vatSummary: vat && vat.rows.length > 0 && payload.vat !== 'skip' ? vat.rows : null, vatTotal: vat?.total ?? null },
       state: { order: orderId, twin: resume?.id ?? null, twins: twins.length },
     };
   },
@@ -381,9 +432,15 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
       documentNumber: resolved.number ?? '', documentDate: resolved.date, notes: 'Acquisito da WhatsApp',
       readingCoverage: resolved.coverage, ...(resolved.sameAs ? { sameAs: resolved.sameAs } : {}),
       ...(resolved.totalAmount !== null ? { totalAmount: resolved.totalAmount } : {}),
-      lines: resolved.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, ingredientProductId: l.ingredientProductId ?? '', ...(l.unitPrice !== null ? { unitPrice: l.unitPrice } : {}), source: 'document_read' })),
+      lines: resolved.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, ingredientProductId: l.ingredientProductId ?? '', ...(l.unitPrice !== null ? { unitPrice: l.unitPrice } : {}), ...(l.vatRate ? { vatRate: l.vatRate } : {}), source: 'document_read' })),
     }, file);
     const id = outcome.documentId;
+    // 106 — riepilogo IVA letto: si salva sul documento nuovo (mai su uno già in archivio) e si rifà la quadratura.
+    let vatOutcome: string[] = [];
+    if (resolved.vatSummary && resolved.vatSummary.length > 0 && outcome.reused !== 'same_file' && outcome.reused !== 'resumed') {
+      const check = await saveReadVatSummary(id, resolved.vatSummary, resolved.vatTotal ?? null).catch(() => null);
+      vatOutcome = [check ? vatCheckHeadline(check) : 'ATTENZIONE: il riepilogo IVA non è stato salvato: scrivilo dal sito (Documenti › la fattura › «Scrivi il riepilogo IVA»).'];
+    }
     if (resolved.mode === 'archive') await documents.archiveDocument(id);
     // Esito verificato sul documento riletto, parte per parte: documento, file, confronto.
     const doc = await documents.getDocument(id);
@@ -402,7 +459,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     };
     if (resolved.mode === 'archive') {
       if (doc.documentStatus !== 'archived') throw new BusinessRuleError('Il documento è stato salvato ma non risulta archiviato: controllalo dal sito.');
-      return { lines: [`${saved}: ${doc.lines.length} righe, ${fileLine}.`, ...pricesSaved(doc), 'Nessun movimento di magazzino.'] };
+      return { lines: [`${saved}: ${doc.lines.length} righe, ${fileLine}.`, ...pricesSaved(doc), ...vatOutcome, 'Nessun movimento di magazzino.'] };
     }
     let comparison = outcome.comparison;
     if (comparison === null && resolved.orderId) {
@@ -421,6 +478,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
         `${saved}: ${after.lines.length} righe, ${fileLine}.`,
         ...(wanted > 0 ? [savedLinks === wanted ? `Collegamenti salvati per ${resolved.supplierName}: ${savedLinks}.` : `Collegamenti salvati: ${savedLinks} su ${wanted}. Gli altri li potrai scegliere di nuovo al prossimo documento.`] : []),
         ...pricesSaved(after),
+        ...vatOutcome,
         ...comparisonLines(name, comparison, after.anomalies.filter((a) => !a.resolved), after.documentNumber),
         'Nessun movimento di magazzino.',
       ],

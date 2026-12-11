@@ -2313,6 +2313,124 @@
     "propose:production.apply_template"
    ],
    "note": "Prima una domanda apriva la proposta di applicare la settimana tipo."
+  },
+  {
+   "id": "F01",
+   "area": "Impostazioni › Dati fiscali",
+   "said": "che regime IVA ho?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:fiscal.regime"
+   ],
+   "before": [
+    "help"
+   ],
+   "note": "104: regime e base IVA delle cifre date in chat."
+  },
+  {
+   "id": "F02",
+   "area": "Impostazioni › Dati fiscali",
+   "said": "siamo in regime forfettario?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:fiscal.regime"
+   ],
+   "before": [
+    "help"
+   ]
+  },
+  {
+   "id": "F03",
+   "area": "Impostazioni › Dati fiscali",
+   "said": "cambia il regime IVA in forfettario",
+   "roles": [
+    "owner"
+   ],
+   "status": "site_only",
+   "expect": [
+    "guide:site.vat_regime"
+   ],
+   "before": [
+    "help"
+   ],
+   "note": "Impostazione: dalla chat non si cambia (088, P0261)."
+  },
+  {
+   "id": "F04",
+   "area": "IVA",
+   "said": "quanta IVA devo versare questo mese?",
+   "roles": [
+    "owner"
+   ],
+   "status": "not_recorded",
+   "expect": [
+    "guide:none.vat_settlement"
+   ],
+   "before": [
+    "help"
+   ],
+   "note": "Liquidazione e versamenti sono del commercialista."
+  },
+  {
+   "id": "F05",
+   "area": "IVA",
+   "said": "devo pagare l'F24?",
+   "roles": [
+    "owner"
+   ],
+   "status": "not_recorded",
+   "expect": [
+    "guide:none.vat_settlement"
+   ],
+   "before": [
+    "help"
+   ],
+   "note": "In testa alla guida: non è un pagamento a un fornitore (none.payments)."
+  },
+  {
+   "id": "F06",
+   "area": "Analisi › IVA mese per mese",
+   "said": "IVA di novembre?",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:fiscal.vat_month"
+   ],
+   "before": [
+    "help"
+   ],
+   "note": "108: stima di IVA su vendite e fatture d'acquisto del mese, le stesse cifre del grafico in Analisi."
+  },
+  {
+   "id": "F07",
+   "area": "Analisi › IVA mese per mese",
+   "said": "riepilogo IVA del mese scorso",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
+   "expect": [
+    "read:fiscal.vat_month"
+   ],
+   "before": [
+    "help"
+   ]
   }
  ]
 }

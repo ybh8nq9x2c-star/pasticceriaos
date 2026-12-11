@@ -97,6 +97,11 @@ export interface TableLine {
    * (`printed` resta il dato verificato). Il prezzo vale per l'unità del documento (`unitSaid` o `unit`).
    */
   listed?: { price: number | null; discount: string | null; factor: number | null; amount: number | null } | null;
+  /**
+   * 106 — aliquota IVA stampata nella colonna IVA della riga, in percento. Solo se la colonna ha la SUA cella e
+   * contiene un numero («10», «10%», «22,00»): un codice («E15», «NI») non è un'aliquota e resta fuori.
+   */
+  vatRate?: number | null;
 }
 
 export interface DdtTable {
@@ -432,6 +437,11 @@ export function findItemTable(lines: readonly string[]): DdtTable | null {
       if (!unit) line.doubt = 'unit';
       // Prezzo, sconto e importo: solo se ciascuno ha la SUA cella (nessun allineamento indovinato).
       const placed = (role: ColumnRole) => at(role) >= 0 && aligned.byColumn[at(role)] !== null;
+      if (placed('vat')) {
+        const m = /^(\d{1,2}(?:[.,]\d{1,2})?)\s*%?$/u.exec(cell('vat').replace(HANDWRITTEN, ' ').trim());
+        const rate = m ? Number(m[1].replace(',', '.')) : null;
+        if (rate !== null && rate > 0) line.vatRate = rate;
+      }
       if (placed('price') || placed('amount')) {
         const discountCell = placed('discount') ? cell('discount').replace(HANDWRITTEN, ' ').trim() : '';
         line.listed = {

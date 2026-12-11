@@ -19,6 +19,13 @@ import type { IncomingSale, PosAdapter, PosDayClosure, SaleLine } from '../adapt
 const num = z.coerce.number();
 const str = z.union([z.string(), z.number()]).transform((v) => String(v));
 
+/** 107 — aliquota comunicata dalla cassa: un numero fra 0 e 100; qualunque altra cosa = non comunicata. */
+function posVatRate(raw: unknown): number | null {
+  // null, vuoto o testo non numerico NON diventano 0: un'aliquota zero va comunicata come numero.
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d{1,3}(?:[.,]\d{1,2})?$/u.test(raw.trim()) ? Number(raw.trim().replace(',', '.')) : NaN;
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n * 100) / 100 : null;
+}
+
 const lineSchema = z
   .object({
     sku: z.string().optional(),
@@ -31,6 +38,10 @@ const lineSchema = z
     qty: num.optional(),
     unit_price_cents: num.optional(),
     price_cents: num.optional(),
+    // 107 — aliquota IVA della riga, in percento (10, 22…), sotto uno dei nomi usati dalle casse.
+    vat_rate: z.unknown().optional(),
+    tax_rate: z.unknown().optional(),
+    vat_percent: z.unknown().optional(),
   })
   .passthrough();
 
@@ -128,6 +139,7 @@ export const miposAdapter: PosAdapter = {
       // Campo assente = null: lo decide l'ingest (evento fermo, visibile), mai uno zero presunto.
       quantity: l.quantity ?? l.qty ?? null,
       unit_price_cents: (l.unit_price_cents ?? l.price_cents) === undefined ? null : Math.round((l.unit_price_cents ?? l.price_cents) as number),
+      vat_rate: posVatRate(l.vat_rate ?? l.tax_rate ?? l.vat_percent),
     }));
 
     return {

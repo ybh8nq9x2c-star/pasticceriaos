@@ -428,9 +428,10 @@ export default async function TodayPage() {
   const ordersToday = customerOrders.filter((o) => o.pickupDate === today);
   const pricedRecipes = recipeCosts.filter((r) => r.isActive && r.costPerPortion !== null);
   const avgFoodCostPct = (() => {
-    const withMargin = pricedRecipes.filter((r) => r.sellPricePerPortion !== null && r.sellPricePerPortion > 0);
+    // 105: stesso ricavo e stesso costo del margine (prezzo senza IVA in ordinario, IVA pagata in forfettario).
+    const withMargin = pricedRecipes.filter((r) => r.marginPct !== null && r.revenuePerPortion !== null && r.revenuePerPortion > 0);
     if (withMargin.length === 0) return null;
-    const avg = withMargin.reduce((s, r) => s + ((r.costPerPortion ?? 0) / (r.sellPricePerPortion ?? 1)) * 100, 0) / withMargin.length;
+    const avg = withMargin.reduce((s, r) => s + ((r.marginCostPerPortion ?? 0) / (r.revenuePerPortion ?? 1)) * 100, 0) / withMargin.length;
     return Math.round(avg);
   })();
 

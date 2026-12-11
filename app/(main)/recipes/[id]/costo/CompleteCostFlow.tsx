@@ -46,6 +46,7 @@ export function CompleteCostFlow({
   recipeId,
   basePortions,
   sellPricePerPortion,
+  sellPriceHint,
   state,
   lines,
   originsAvailable,
@@ -54,6 +55,8 @@ export function CompleteCostFlow({
   recipeId: string;
   basePortions: number;
   sellPricePerPortion: number | null;
+  /** Come va scritto il prezzo per il regime IVA. */
+  sellPriceHint: string;
   state: RecipeCostState;
   lines: CostFlowLine[];
   originsAvailable: boolean;
@@ -125,6 +128,7 @@ export function CompleteCostFlow({
       )}
       {step === 'sell' && state.kind === 'complete' && (
         <SellStep
+          sellPriceHint={sellPriceHint}
           costPerPortion={state.costPerPortion}
           initial={sellPricePerPortion}
           pending={pending}
@@ -284,12 +288,14 @@ function SellStep({
   pending,
   onSave,
   onSkip,
+  sellPriceHint,
 }: {
   costPerPortion: number;
   initial: number | null;
   pending: boolean;
   onSave: (v: string) => void;
   onSkip: () => void;
+  sellPriceHint: string;
 }) {
   const [value, setValue] = useState(initial !== null ? String(initial).replace('.', ',') : '');
   return (
@@ -302,7 +308,7 @@ function SellStep({
         Costo degli ingredienti: <span className="font-mono font-bold">€{formatCurrency(costPerPortion)}</span> a pezzo.
       </p>
       <Input
-        label="A quanto vendi un pezzo (una porzione)? €"
+        label={`A quanto vendi un pezzo (una porzione)? € — ${sellPriceHint}`}
         inputMode="decimal"
         autoComplete="off"
         placeholder="es. 3,50"
@@ -372,6 +378,13 @@ function ResultStep({
                 Cambia prezzo di vendita
               </button>
             </>
+          ) : state.marginBasis === 'sell_vat_rate_missing' || state.marginBasis === 'purchase_vat_missing' ? (
+            <p className="text-sm font-semibold text-warning-strong" data-testid="cost-margin-blocked">
+              {state.marginBasis === 'sell_vat_rate_missing'
+                ? 'Per il margine manca l’aliquota IVA di vendita di questa ricetta.'
+                : `Per il margine manca l’aliquota IVA di ${state.vatMissing.length} ${state.vatMissing.length === 1 ? 'ingrediente' : 'ingredienti'}.`}{' '}
+              <a href={state.marginBasis === 'sell_vat_rate_missing' ? `/recipes/${recipeId}/edit` : '/ingredients'} className="link font-semibold text-primary">Indicala</a>
+            </p>
           ) : (
             <p className="text-sm text-ink-muted">
               Serve il prezzo di vendita.{' '}

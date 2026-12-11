@@ -96,6 +96,8 @@ export interface DocumentLine {
   expiryUnreadable?: boolean;
   lots?: { lot: string | null; expiry: string | null }[];
   listed?: { price: number | null; discount: string | null; factor: number | null; amount: number | null } | null;
+  /** 106 — aliquota IVA stampata sulla riga (colonna IVA della tabella), in percento. */
+  vatRate?: number | null;
 }
 
 /** Un importo com'è stampato («1.234,56», «545,90», «545.90») → numero; null se non è un importo. */
@@ -183,8 +185,67 @@ const LABELS: [keyof DocumentAmounts, RegExp][] = [
   ['vat', new RegExp(String.raw`(?<![\p{L}])(?:totale\s+)?iva(?:\s+\d{1,2}\s*%)?\s*[:.]?\s*${AMOUNT}`, 'iu')],
   ['transport', new RegExp(String.raw`(?:spese\s+(?:di\s+)?)?trasporto\s*[:.]?\s*${AMOUNT}`, 'iu')],
   ['other', new RegExp(String.raw`(?:altre\s+spese|spese\s+(?:varie|accessorie|incasso)|contribut\w*)\s*[:.]?\s*${AMOUNT}`, 'iu')],
-  ['total', new RegExp(String.raw`totale\s+(?:documento|d\.?d\.?t\.?|generale|da\s+pagare)\s*[:.]?\s*${AMOUNT}`, 'iu')],
+  ['total', new RegExp(String.raw`totale\s+(?:documento|fattura|d\.?d\.?t\.?|generale|da\s+pagare)\s*[:.]?\s*${AMOUNT}`, 'iu')],
 ];
+/** 106 — una riga del riepilogo IVA letto dal piede del documento (importi in euro, com'erano scritti). */
+export interface VatSummaryRead { vatRate: number; taxable: number; tax: number }
+
+const IT_AMOUNT = /(?<![\d.,])(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2})(?![\d,])/gu;
+const VAT_WORDS = /(?<![\p{L}])(?:i\.?v\.?a\.?|aliquota|aliq\.?|imponibile|imposta)(?![\p{L}])/iu;
+const itNumber = (raw: string): number => Number(raw.replace(/\./gu, '').replace(',', '.'));
+
+/**
+ * 106 — Riepilogo IVA del piede: per ogni aliquota, imponibile e imposta, SOLO quando la riga li porta
+ * tutti e tre (aliquota, due importi). Riceve il testo com'è trascritto. Le righe degli articoli lette per
+ * intero restano fuori (hanno sconti in % che non sono aliquote). Niente è dedotto: una riga con un solo importo non entra,
+ * e se gli importi letti non tornano fra loro lo dice la quadratura, non questa funzione.
+ */
+export function readVatSummary(text: string): VatSummaryRead[] {
+  // La tabella degli articoli si riconosce sul testo com'è trascritto (con «|»); le righe che sono
+  // articoli letti per intero non sono mai righe del riepilogo, anche se portano un'aliquota e due importi.
+  const raw = text.split(/\r?\n/u);
+  const table = findItemTable(raw);
+  const itemRows = new Set((table?.lines ?? []).filter((l) => l.quantity !== null && l.doubt === null).map((l) => l.sourceLine));
+  const out: VatSummaryRead[] = [];
+  let headerAt = -10;
+  for (let i = table ? table.headerLine + 1 : 0; i < raw.length; i++) {
+    if (itemRows.has(i)) continue;
+    const line = raw[i].replace(/\|/gu, '   ').trim();
+    if (line === '' || /^[\s:-]+$/u.test(line)) continue;
+    const words = line.match(new RegExp(VAT_WORDS.source, 'giu')) ?? [];
+    const hasAmounts = IT_AMOUNT.test(line); IT_AMOUNT.lastIndex = 0;
+    if (!hasAmounts && new Set(words.map((w) => w.toLowerCase().replace(/\./gu, ''))).size >= 2) { headerAt = i; continue; }
+    const underHeader = i - headerAt <= 6;
+    if (words.length === 0 && !underHeader) continue;
+    const rateMatch = /(?<![\d,.])(\d{1,2}(?:[.,]\d{1,2})?)\s*%/u.exec(line)
+      ?? (underHeader ? /^\s*(\d{1,2}(?:[.,]0{1,2})?)(?=\s{2,}|\s*$)/u.exec(line) : null);
+    if (!rateMatch) continue;
+    const rate = Number(rateMatch[1].replace(',', '.'));
+    if (!(rate > 0 && rate <= 100)) continue;
+    const rest = line.slice(0, rateMatch.index) + ' '.repeat(rateMatch[0].length) + line.slice(rateMatch.index + rateMatch[0].length);
+    const amounts = [...rest.matchAll(IT_AMOUNT)].map((m) => itNumber(m[1]));
+    if (amounts.length !== 2) continue;
+    const [taxable, tax] = amounts[0] >= amounts[1] ? amounts : [amounts[1], amounts[0]];
+    if (out.some((r) => r.vatRate === rate)) continue;
+    out.push({ vatRate: rate, taxable, tax });
+  }
+  if (out.length === 0) {
+    // Piede su righe separate, UNA sola aliquota: «Imponibile 99,00» / «IVA 10% 9,90». Ciascun dato dalla sua
+    // etichetta, ciascuno con un solo importo; con più aliquote su righe separate non si abbina nulla.
+    const tail = raw.slice(table ? table.headerLine + 1 : 0).filter((_, k) => !itemRows.has(k + (table ? table.headerLine + 1 : 0))).map((l) => l.replace(/\|/gu, '   ').trim());
+    const one = (re: RegExp) => tail.filter((l) => re.test(l) && [...l.replace(/\d{1,2}(?:[.,]\d{1,2})?\s*%/gu, ' ').matchAll(IT_AMOUNT)].length === 1);
+    const taxLines = one(/(?<![\p{L}])(?:totale\s+)?i\.?v\.?a\.?\s+(?:al\s+)?\d{1,2}(?:[.,]\d{1,2})?\s*%/iu);
+    const baseLines = one(/(?<![\p{L}])(?:totale\s+)?imponibile(?![\p{L}])/iu).filter((l) => !taxLines.includes(l));
+    const rates = new Set(tail.flatMap((l) => (VAT_WORDS.test(l) ? [...l.matchAll(/(\d{1,2}(?:[.,]\d{1,2})?)\s*%/gu)].map((m) => m[1]) : [])));
+    if (taxLines.length === 1 && baseLines.length === 1 && rates.size === 1) {
+      const rate = Number([...rates][0].replace(',', '.'));
+      const amount = (l: string) => itNumber([...l.replace(/\d{1,2}(?:[.,]\d{1,2})?\s*%/gu, ' ').matchAll(IT_AMOUNT)][0][1]);
+      if (rate > 0 && rate <= 100) out.push({ vatRate: rate, taxable: amount(baseLines[0]), tax: amount(taxLines[0]) });
+    }
+  }
+  return out.sort((a, b) => a.vatRate - b.vatRate);
+}
+
 /** 100 — Importi del piede, ciascuno dalla SUA etichetta: totale merce ≠ IVA ≠ trasporto ≠ totale documento. */
 export function readAmounts(lines: readonly string[]): DocumentAmounts {
   const out: DocumentAmounts = { goods: null, vat: null, transport: null, other: null, total: null };
@@ -548,7 +609,7 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
         unit: l.unit, unitSaid: l.unitSaid, doubt: l.doubt, check: l.doubt === 'arithmetic' ? l.arithmetic : null, printed: l.printed,
         lotNumber: l.lotNumber, lotUnreadable: l.lotUnreadable, handwritten: l.handwritten,
         ...(l.expiry ? { expiry: l.expiry } : {}), ...(l.expiryUnreadable ? { expiryUnreadable: true } : {}),
-        ...(l.lots ? { lots: l.lots } : {}), ...(l.listed ? { listed: l.listed } : {}),
+        ...(l.lots ? { lots: l.lots } : {}), ...(l.listed ? { listed: l.listed } : {}), ...(l.vatRate ? { vatRate: l.vatRate } : {}),
       }))
     : textLines(rawLines, sources);
   // Un taglio segnalato su una riga letta: se i suoi numeri tornano fra loro la riga è intera;

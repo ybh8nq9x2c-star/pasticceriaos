@@ -60,7 +60,7 @@ const LIST: Action[] = [
   recipes.importRecipe,
   salesReads.summary, salesReads.topProducts, salesReads.dayReceipts,
   // R5: solo letture (costo di una ricetta, spesa del periodo, coda per cause).
-  insights.recipeCostChange, insights.purchaseSpend, insights.decisionCauses,
+  insights.recipeCostChange, insights.purchaseSpend, insights.vatRegime, insights.vatMonthly, insights.decisionCauses,
   // Lettura trasversale ricette × magazzino: quali ricette coprono le giacenze registrate, che cosa manca.
   coverage,
   // «Per domani riesco a fare…?»: simulazione del piano di un giorno; alla conferma salva il piano in bozza

@@ -161,6 +161,7 @@ Se la modifica tocca SQL/RPC: l'unico modo di applicarla è una nuova migration 
 |------|--------|
 | `middleware.ts` | Gating workspace + RPC binding fragile + esclusione portale |
 | `modules/identity/workspace.ts` | Guard autoritativi customer/supplier |
+| `modules/fiscal/` (105–108) | IVA: aliquote, scorporo, margine per regime, quadratura dei documenti, fattura elettronica XML, riepilogo mensile. Stima gestionale, mai la liquidazione; nessuna aliquota presunta. Regole e limiti in `modules/fiscal/AGENTS.md` |
 | `modules/identity/team.ts` + RPC `team_*` (095) | Persone e accessi: `org_members` e `org_invites` si scrivono **solo** da queste RPC (solo titolare, propria pasticceria, mai dal canale). Nel codice applicativo niente `insert/update/delete` diretti (il service role resta a seed e collaudi). Un account = una pasticceria (`P0329`). [ADR 016](docs/adr/016-team-access-individual-links.md) |
 | `lib/database.types.ts` | Tipi generati dal DB: rigenera, non editare a mano |
 | `lib/supabase/{server,middleware,admin}.ts` | Client SSR/admin. `admin` = service role, solo server |

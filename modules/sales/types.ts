@@ -26,6 +26,13 @@ export interface CanonicalSaleLine {
   productName: string;
   quantity: number;
   unitPrice?: number | null;
+  /** 107 — aliquota IVA comunicata dalla sorgente (cassa); assente/null = la mette la ricetta collegata. */
+  vatRate?: number | null;
+  /**
+   * 107 — importo della riga IVA inclusa. La cassa lo passa esplicito (quantità in unità della cassa ×
+   * prezzo); assente = quantità × prezzo unitario (vendite a mano, dove la quantità è già in porzioni).
+   */
+  lineAmount?: number | null;
   recipeId?: string | null; // se la sorgente ha già risolto la ricetta
 }
 

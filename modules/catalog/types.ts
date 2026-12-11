@@ -27,6 +27,8 @@ export interface IngredientProduct {
   sku: string | null;
   unit: UnitOfMeasure;
   unitPrice: number | null;
+  /** 105 — aliquota IVA d'acquisto; null = non indicata. */
+  vatRate: number | null;
   notes: string | null;
   isActive: boolean;
   createdAt: string;
@@ -51,6 +53,8 @@ export interface Recipe {
   emoji: string | null;
   basePortions: number;
   sellPricePerPortion: number | null;
+  /** 105 — aliquota IVA di vendita; null = non indicata. */
+  vatRate: number | null;
   notes: string | null;
   isActive: boolean;
   ingredients: RecipeIngredient[];

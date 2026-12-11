@@ -16,6 +16,8 @@ import type {
 import type { CompareFigure, VerificationLimit } from './compare';
 
 /** Esito dell'ultimo confronto ordinato–ricevuto–documentato (091), come lo conserva il documento. */
+import type { StoredVatCheck } from '@/modules/fiscal/document-vat';
+
 export interface DocumentComparison {
   comparedAt: string;
   /** Perché il documento non può dirsi verificato pur senza differenze. */
@@ -38,7 +40,14 @@ export interface DocumentLine {
   matchedAt: string | null;
   /** 091 — letta dal documento, scritta dall'operatore o copiata dall'ordine. */
   source: DocumentLineSource;
+  /** 106 — aliquota IVA della riga com'è sul documento; null = non indicata. */
+  vatRate: number | null;
+  /** 106 — natura dell'operazione senza imposta (N1…N7), solo con aliquota 0. */
+  vatNature: string | null;
 }
+
+/** 106 — una riga del riepilogo IVA del documento. */
+export interface DocumentVatSummaryRow { vatRate: number; vatNature: string | null; taxable: number; tax: number; source: 'document_read' | 'operator' | 'xml' }
 
 export interface DocumentAnomaly {
   id: string;
@@ -75,6 +84,12 @@ export interface CommercialDocument {
   twinDocumentId: string | null;
   twinRelation: 'correction' | 'distinct' | null;
   comparison: DocumentComparison | null;
+  /** 106 — riepilogo IVA scritto sul documento (vuoto se non c'è). */
+  vatSummary: DocumentVatSummaryRow[];
+  /** 106 — importato da una fattura elettronica: i dati sono quelli del file. */
+  fromEInvoice: boolean;
+  /** 106 — esito della quadratura IVA; null = mai controllata (o non è una fattura). */
+  vatCheck: StoredVatCheck | null;
   lines: DocumentLine[];
   anomalies: DocumentAnomaly[];
 }

@@ -271,3 +271,34 @@ describe('ricollegare un prodotto: tutti gli scontrini, non i primi 25', () => {
     expect(await w.site(() => pos.relinkEventsForRef('pos:mipos', 'PLU-COR'))).toMatchObject({ scanned: 0, relinked: 0 });
   });
 });
+
+// ── 107: aliquota IVA e importo di riga dello scontrino ────────────────────────
+describe('IVA sugli scontrini della cassa (107)', () => {
+  it('aliquota della cassa se la comunica, altrimenti quella della ricetta; senza nessuna delle due resta non nota', async () => {
+    expect((await w.db.from('recipes').update({ vat_rate: 10 }).eq('id', w.recipes.brioche)).error).toBeNull();
+    const r = await ingestPosEvent(w.orgId, receipt('IVA-0001', 'CASSA-1', at(D(2), '08:30'), {
+      total_cents: 700,
+      lines: [
+        { pos_item_id: 'PLU-BRI', pos_item_name: 'Brioche al banco', quantity: 3, unit_price_cents: 120, vat_rate: 22 },
+        { pos_item_id: 'PLU-BRI', pos_item_name: 'Brioche', quantity: 2, unit_price_cents: 120 },
+        { pos_item_id: 'PLU-IGNOTO', pos_item_name: 'Articolo senza ricetta', quantity: 1, unit_price_cents: 100 },
+      ],
+    }), client());
+    expect(r.status).toBe('created');
+    const { data: sale } = await w.db.from('sales').select('id').eq('organization_id', w.orgId).like('external_sale_id', '%IVA-0001%').single();
+    const { data: lines, error } = await w.db.from('sale_lines').select('product_name_snapshot, vat_rate, vat_source, line_amount, recipe_id').eq('sale_id', sale!.id).order('sort_order');
+    expect(error).toBeNull();
+    expect(lines!.map((l) => [l.product_name_snapshot, l.vat_rate === null ? null : Number(l.vat_rate), l.vat_source, l.line_amount === null ? null : Number(l.line_amount)])).toEqual([
+      ['Brioche al banco', 22, 'pos', 3.6],        // la cassa dice 22: vale la cassa, non il 10 della ricetta
+      ['Brioche', 10, 'recipe', 2.4],              // la cassa tace: aliquota della ricetta, dichiarata come tale
+      ['Articolo senza ricetta', null, null, 1],   // né cassa né ricetta: non nota, mai presunta
+    ]);
+  });
+
+  it('cambiare poi l’aliquota della ricetta non riscrive gli scontrini già registrati', async () => {
+    expect((await w.db.from('recipes').update({ vat_rate: 4 }).eq('id', w.recipes.brioche)).error).toBeNull();
+    const { data: sale } = await w.db.from('sales').select('id').eq('organization_id', w.orgId).like('external_sale_id', '%IVA-0001%').single();
+    const { data: lines } = await w.db.from('sale_lines').select('vat_rate').eq('sale_id', sale!.id).order('sort_order');
+    expect(lines!.map((l) => (l.vat_rate === null ? null : Number(l.vat_rate)))).toEqual([22, 10, null]);
+  });
+});

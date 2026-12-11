@@ -55,6 +55,8 @@ const sheetLineSchema = z.object({
   expiry: isoDate.nullable(), expiryUnreadable: z.boolean(),
   lots: z.array(z.object({ lot: z.string().max(60).nullable(), expiry: isoDate.nullable() }).strict()).max(10).nullable(),
   listed: z.object({ price: money, discount: z.string().max(40).nullable(), factor: z.number().positive().nullable(), amount: money }).strict().nullable(),
+  // 106 — aliquota IVA stampata sulla riga (colonna IVA del DDT valorizzato), in percento. Un dato letto: il DDT non entra nel riepilogo IVA.
+  vatRate: z.number().positive().max(100).nullable().optional(),
 }).strict();
 const openSchema = z.object({
   supplierId: uuid.nullable(), supplierSaid: z.string().max(200).nullable(),
@@ -75,7 +77,7 @@ export function practiceOpenPayload(reading: {
   lines: readonly {
     code: string | null; description: string; quantity: number | null; unit: UnitOfMeasure | null; unitSaid: string | null; doubt: string | null;
     lotNumber: string | null; lotUnreadable: boolean; expiry?: string | null; expiryUnreadable?: boolean;
-    lots?: { lot: string | null; expiry: string | null }[]; listed?: SheetLine['listed'] | null;
+    lots?: { lot: string | null; expiry: string | null }[]; listed?: SheetLine['listed'] | null; vatRate?: number | null;
   }[];
 }): PracticeOpenPayload {
   return {
@@ -92,6 +94,7 @@ export function practiceOpenPayload(reading: {
       expiryUnreadable: l.expiryUnreadable === true,
       lots: l.lots && l.lots.length > 1 ? l.lots.map((x) => ({ lot: x.lot?.slice(0, 60) ?? null, expiry: isoOf(x.expiry) })) : null,
       listed: l.listed ?? null,
+      ...(l.vatRate ? { vatRate: l.vatRate } : {}),
     })),
   };
 }
@@ -139,6 +142,7 @@ function documentLines(p: PracticeOpenPayload): PracticeDocumentLine[] {
       normalized: facts.normalized, normalizedUnit: facts.normalizedUnit, priceStatus: facts.status,
       lotsRead: l.lots ?? (l.lot || l.expiry ? [{ lot: l.lot, expiry: l.expiry }] : null),
       expiryRead: l.expiry, expiryUnreadable: l.expiryUnreadable,
+      ...(l.vatRate ? { vatRate: l.vatRate } : {}),
     };
   });
 }

@@ -11,6 +11,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { IDLE_STATE, UNIT_LABELS } from '@/lib/utils';
 import { updateIngredientAction, deactivateIngredientAction } from '@/modules/catalog/actions';
+import { VatRateSelect } from '@/components/ui/VatRateSelect';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { StockAdjustPanel } from '@/components/inventory/StockAdjustPanel';
 import type { IngredientProduct } from '@/modules/catalog/types';
@@ -124,6 +125,13 @@ export function IngredientEditForm({
               {/* ADR 007: cambiarlo registra un evento «inserito a mano»; il precedente resta nello storico. */}
               <p className="mt-1 text-xs text-ink-muted">Se lo cambi, risulterà «inserito a mano»; il prezzo di prima resta nello storico.</p>
             </div>
+          </div>
+
+          <div>
+            <label htmlFor="ingredient-edit-vatRate" className={labelClass}>
+              Aliquota IVA d’acquisto <span className={optClass}>(opz. — il prezzo resta IVA esclusa)</span>
+            </label>
+            <VatRateSelect id="ingredient-edit-vatRate" defaultValue={ingredient.vatRate} className={fieldClass} testId="ingredient-vat-rate" />
           </div>
 
           <div>

@@ -14,8 +14,10 @@ import { formatUnitPrice } from '@/lib/price-format';
 import { sectionSource, settleSources } from '@/lib/source-status';
 import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
 import { getPriceOrigins, getRecipe } from '@/modules/catalog/service';
-import { EXCLUDED_COSTS_NOTE, MARGIN_LABEL_TITLE, costStateLabel, recipeCostState } from '@/modules/reporting/cost-status';
+import { EXCLUDED_COSTS_NOTE, MARGIN_LABEL_TITLE, costStateLabel, marginBasisNote, recipeCostState } from '@/modules/reporting/cost-status';
 import { getRecipeCostBreakdown } from '@/modules/reporting/service';
+import { getFiscalPolicy } from '@/modules/identity/service';
+import { fiscalPolicy } from '@/modules/identity/fiscal-regime';
 
 export const metadata: Metadata = { title: 'Ricetta' };
 
@@ -26,6 +28,8 @@ const largeAmount = 'break-all font-mono text-3xl font-semibold text-ink tnum';
 
 export default async function RecipeDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  // Regime IVA (104): dice su che base leggere il margine. Se non si legge, vale il netto di oggi.
+  const policy = await getFiscalPolicy().catch(() => fiscalPolicy(null, null));
   // D5: «non trovata» solo se la ricetta non esiste (o l'id non è un uuid). Un errore
   // di lettura NON è una ricetta inesistente: risale all'error boundary, come nell'ordine.
   const recipe = await getRecipe(id).catch((error: unknown) => {
@@ -64,7 +68,15 @@ export default async function RecipeDetailPage({ params }: { params: Promise<{ i
     basePortions: recipe.basePortions,
     sellPricePerPortion: recipe.sellPricePerPortion,
     lines: breakdown,
+    vat: { regime: policy.regime, sellVatRate: recipe.vatRate },
   });
+  const vatNote = costState?.kind === 'complete' ? marginBasisNote({
+    marginBasis: costState.marginBasis, sellPricePerPortion: costState.sellPricePerPortion, sellVatRate: costState.sellVatRate,
+    revenuePerPortion: costState.revenuePerPortion, marginCostPerPortion: costState.marginCostPerPortion,
+    costPerPortion: costState.costPerPortion, vatMissingCount: costState.vatMissing.length,
+  }) : null;
+  const vatBlocksMargin = costState?.kind === 'complete'
+    && (costState.marginBasis === 'sell_vat_rate_missing' || costState.marginBasis === 'purchase_vat_missing');
   const pricedLines = breakdown?.filter((line) => line.lineCost !== null) ?? [];
   const pricedTotal = pricedLines.length > 0 ? pricedLines.reduce((sum, line) => sum + (line.lineCost ?? 0), 0) : null;
   const partialTotal = breakdown && pricedLines.length < breakdown.length;
@@ -112,12 +124,17 @@ export default async function RecipeDetailPage({ params }: { params: Promise<{ i
                       <dd className="break-all font-mono text-sm font-semibold text-ink tnum">€{formatCurrency(costState.marginPerPortion)}</dd>
                     </div>
                   </dl>
+                ) : vatBlocksMargin ? (
+                  <p className="text-sm font-semibold text-warning-strong" data-testid="recipe-margin-blocked">{vatNote}</p>
                 ) : (
                   <p className="text-xs text-ink-muted">Serve il prezzo di vendita per stimare il margine.</p>
                 )}
                 <p className="text-xs text-ink-muted" data-testid="recipe-cost-exclusions">
                   {MARGIN_LABEL_TITLE} · {EXCLUDED_COSTS_NOTE}.
                 </p>
+                {vatNote && !vatBlocksMargin && (
+                  <p className="text-xs text-ink-muted" data-testid="recipe-margin-vat">{vatNote}</p>
+                )}
               </>
             ) : (
               <p className="text-sm font-semibold text-warning-strong" data-testid="recipe-cost-incomplete">{costStateLabel(costState)}</p>
@@ -143,6 +160,10 @@ export default async function RecipeDetailPage({ params }: { params: Promise<{ i
           {costState && costState.kind !== 'empty' && (
             costState.kind !== 'complete' ? (
               <Link href={costHref} className={primaryAction} data-testid="recipe-complete-cost">Completa il costo →</Link>
+            ) : costState.marginBasis === 'sell_vat_rate_missing' ? (
+              <Link href={editHref} className={primaryAction} data-testid="recipe-set-vat-rate">Indica l’aliquota IVA →</Link>
+            ) : costState.marginBasis === 'purchase_vat_missing' ? (
+              <Link href="/ingredients" className={primaryAction}>Indica l’IVA degli ingredienti →</Link>
             ) : costState.marginPct === null && (
               <Link href={costHref} className={primaryAction}>Imposta il prezzo di vendita →</Link>
             )

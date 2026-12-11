@@ -15,6 +15,7 @@ import type { ActionState } from '@/lib/utils';
 import * as service from './service';
 import type { VerifyVatResult } from './service';
 import type { FiscalProfile } from './types';
+import type { VatRegime } from './fiscal-regime';
 import { z } from 'zod';
 import { cookies } from 'next/headers';
 import {
@@ -111,6 +112,7 @@ export async function createOrganizationAction(
       vatCountry: (formData.get('vatCountry') as string) || undefined,
       legalName:  (formData.get('legalName') as string) || undefined,
       legalForm:  (formData.get('legalForm') as string) || undefined,
+      vatRegime:  (formData.get('vatRegime') as VatRegime | null) || undefined,
     });
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
@@ -142,7 +144,7 @@ export async function verifyVatAction(
 
 // ---------------------------------------------------------------------------
 // Settings: aggiorna profilo fiscale (solo owner, via RLS organizations_update)
-// Input: FormData { vatNumber?, vatCountry?, legalName?, legalForm? }
+// Input: FormData { vatNumber?, vatCountry?, legalName?, legalForm?, vatRegime? }
 // ---------------------------------------------------------------------------
 export type FiscalProfileState = ActionState & { profile?: FiscalProfile };
 
@@ -156,6 +158,7 @@ export async function updateFiscalProfileAction(
       vatCountry: (formData.get('vatCountry') as string) || undefined,
       legalName:  (formData.get('legalName') as string) || undefined,
       legalForm:  (formData.get('legalForm') as string) || undefined,
+      vatRegime:  (formData.get('vatRegime') as VatRegime | null) || undefined,
     });
     revalidatePath('/settings');
     return { status: 'success', message: 'Profilo fiscale aggiornato.', profile };

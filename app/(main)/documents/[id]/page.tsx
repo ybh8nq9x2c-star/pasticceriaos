@@ -4,6 +4,8 @@
 // matching manuale verso un ordine, archiviazione.
 // =============================================================================
 
+import { summaryFromLines, vatCheckHeadline, vatIssueText, vatKeyLabel } from '@/modules/fiscal/document-vat';
+import { toCents } from '@/modules/fiscal/vat';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -14,6 +16,7 @@ import { RECEIPT_STATUS_LABELS } from '@/modules/goods-receipts/types';
 import type { ReceiptStatus } from '@/lib/database.types';
 import { formatUnitPrice } from '@/lib/price-format';
 import { ConfirmCopiedLines } from './ConfirmCopiedLines';
+import { VatSummaryEditor } from './VatSummaryEditor';
 import { listOrders } from '@/modules/ordering/service';
 import { getDocumentSignedUrl } from '@/lib/storage';
 import { resolveAnomalyAction, archiveDocumentAction } from '@/modules/documents/actions';
@@ -211,6 +214,7 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
                     <td className="px-6 py-3 text-ink">
                       {l.description}
                       <span className="block text-xs text-ink-muted" data-testid="doc-line-source" data-source={l.source}>{LINE_SOURCE_LABELS[l.source]}</span>
+                      {l.vatRate !== null && <span className="block text-xs text-ink-muted" data-testid="doc-line-vat">{vatKeyLabel(l.vatRate, l.vatNature)}</span>}
                       {l.orderLineItemId === null && doc.purchaseOrderId && (
                         <span className="block text-xs text-danger">non corrisponde a righe ordine</span>
                       )}
@@ -257,6 +261,52 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
           {priceProposal && <InvoicePricesPanel documentId={doc.id} proposal={priceProposal} />}
 
           {/* Anomalie */}
+          {(doc.documentType === 'invoice' || doc.documentType === 'credit_note') && (
+            <section className="bg-surface-2 rounded-xl border border-border p-5 space-y-3" data-testid="doc-vat" data-vat-status={doc.vatCheck?.status ?? 'none'}>
+              <h2 className="font-semibold text-ink">IVA del documento</h2>
+              {(() => {
+                const rows = doc.vatSummary.length > 0
+                  ? doc.vatSummary.map((r) => ({ vatRate: r.vatRate, vatNature: r.vatNature, taxable: r.taxable, tax: r.tax }))
+                  : summaryFromLines(doc.lines.map((l) => ({ totalCents: l.lineTotal === null ? null : toCents(l.lineTotal), vatRate: l.vatRate, vatNature: l.vatNature })))
+                      .map((r) => ({ vatRate: r.vatRate, vatNature: r.vatNature, taxable: r.taxableCents / 100, tax: r.taxCents / 100 }));
+                return rows.length === 0 ? (
+                  <p className="text-sm text-ink-muted">Nessuna riga ha l’aliquota IVA: questo documento non entra nel riepilogo IVA.</p>
+                ) : (
+                  <>
+                    <table className="w-full text-sm" data-testid="doc-vat-summary">
+                      <thead><tr className="text-left text-xs text-ink-muted"><th className="py-1 font-medium">IVA</th><th className="py-1 text-right font-medium">Imponibile</th><th className="py-1 text-right font-medium">Imposta</th></tr></thead>
+                      <tbody>
+                        {rows.map((r) => (
+                          <tr key={`${r.vatRate}-${r.vatNature ?? ''}`} className="border-t border-divider">
+                            <td className="py-1.5">{vatKeyLabel(r.vatRate, r.vatNature)}</td>
+                            <td className="py-1.5 text-right font-mono tnum">€{formatCurrency(r.taxable)}</td>
+                            <td className="py-1.5 text-right font-mono tnum">€{formatCurrency(r.tax)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <p className="text-xs text-ink-muted">
+                      {doc.vatSummary.length > 0 ? 'Riepilogo com’è scritto sul documento.' : 'Riepilogo ricavato dalle righe: il documento non lo riporta.'}
+                      {doc.fromEInvoice ? ' Importato dalla fattura elettronica.' : ''}
+                    </p>
+                  </>
+                );
+              })()}
+              {doc.vatCheck && (
+                <div className={doc.vatCheck.status === 'ok' ? 'text-sm text-success-strong' : 'text-sm text-warning-strong'} data-testid="doc-vat-check">
+                  <p className="font-semibold">{vatCheckHeadline(doc.vatCheck)}</p>
+                  {doc.vatCheck.issues.length > 0 && (
+                    <ul className="mt-1 list-disc space-y-1 pl-5 text-ink">{doc.vatCheck.issues.map((i, k) => <li key={k}>{vatIssueText(i)}</li>)}</ul>
+                  )}
+                </div>
+              )}
+              {canWrite && !doc.fromEInvoice && (
+                <VatSummaryEditor documentId={doc.id} hasSummary={doc.vatSummary.length > 0}
+                  initial={doc.vatSummary.filter((r) => r.vatNature === null && [4, 5, 10, 22].includes(r.vatRate)).map((r) => ({ vatRate: r.vatRate, taxable: r.taxable, tax: r.tax }))} />
+              )}
+            </section>
+          )}
+
           {doc.anomalies.length > 0 && (
             <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
               <div className="px-6 py-4 border-b border-divider flex items-center justify-between">

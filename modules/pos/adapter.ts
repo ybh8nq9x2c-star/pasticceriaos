@@ -13,6 +13,8 @@ export interface SaleLine {
   quantity: number | null;
   /** null = prezzo di riga non comunicato. */
   unit_price_cents: number | null;
+  /** 107 — aliquota IVA della riga in percento, se la cassa la comunica; assente/null = non comunicata (mai presunta). */
+  vat_rate?: number | null;
 }
 
 export interface IncomingSale {

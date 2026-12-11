@@ -168,7 +168,9 @@ describe('nessuna modifica alle impostazioni', () => {
   });
 
   it('nessuna azione del registro riguarda le impostazioni; richieste in chat rifiutate con la frase esatta', async () => {
-    expect([...ACTIONS.keys()].filter((id) => /setting|threshold|soglia|template_save|role|member|pos|fiscal|link/i.test(id))).toEqual([]);
+    // Le letture fiscali (104, 108: regime e riepilogo IVA) esistono e non cambiano nulla: il divieto riguarda le scritture.
+    expect([...ACTIONS.entries()].filter(([id, a]) => /setting|threshold|soglia|template_save|role|member|pos|fiscal|link/i.test(id) && !(id.startsWith('fiscal.') && a.kind === 'read')).map(([id]) => id)).toEqual([]);
+    expect([...ACTIONS.entries()].filter(([id]) => id.startsWith('fiscal.')).every(([, a]) => a.kind === 'read')).toBe(true);
     for (const said of ['Imposta la soglia minima del burro a 5 kg', 'Cambia il nome della pasticceria in Dolce Vita', 'Aggiungi un utente collaboratore', 'Scollega WhatsApp', 'Cambia la settimana tipo']) {
       const out = await w.chat.say(said);
       expect(body(out), said).toContain(FORBIDDEN_REPLY.settings);

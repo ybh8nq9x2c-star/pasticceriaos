@@ -505,6 +505,11 @@ export async function listRecipeCosts(orgId: string): Promise<RecipeCost[]> {
     batchCost:             numOrNull(r.batch_cost),
     costPerPortion:        numOrNull(r.cost_per_portion),
     marginPct:             numOrNull(r.margin_pct),
+    sellVatRate:           numOrNull(r.sell_vat_rate),
+    vatMissingCount:       num(r.vat_missing_count),
+    marginBasis:           r.margin_basis as RecipeCost['marginBasis'],
+    revenuePerPortion:     numOrNull(r.revenue_per_portion),
+    marginCostPerPortion:  numOrNull(r.margin_cost_per_portion),
   }));
 }
 
@@ -533,6 +538,11 @@ export async function getRecipeCost(orgId: string, recipeId: string): Promise<Re
     batchCost:             numOrNull(data.batch_cost),
     costPerPortion:        numOrNull(data.cost_per_portion),
     marginPct:             numOrNull(data.margin_pct),
+    sellVatRate:           numOrNull(data.sell_vat_rate),
+    vatMissingCount:       num(data.vat_missing_count),
+    marginBasis:           data.margin_basis as RecipeCost['marginBasis'],
+    revenuePerPortion:     numOrNull(data.revenue_per_portion),
+    marginCostPerPortion:  numOrNull(data.margin_cost_per_portion),
   };
 }
 
@@ -560,6 +570,7 @@ export async function listRecipeCostBreakdown(
     unitPrice:           numOrNull(r.unit_price),
     lineCost:            numOrNull(r.line_cost),
     sortOrder:           num(r.sort_order),
+    vatRate:             numOrNull(r.vat_rate),
   }));
 }
 
@@ -595,6 +606,7 @@ export async function listRecipeCostBreakdowns(
       unitPrice:           numOrNull(r.unit_price),
       lineCost:            numOrNull(r.line_cost),
       sortOrder:           num(r.sort_order),
+      vatRate:             numOrNull(r.vat_rate),
     });
     out.set(r.recipe_id as string, lines);
   }

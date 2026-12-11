@@ -1099,6 +1099,34 @@ La riga d'attenzione del menu dice subito che cosa richiede attenzione (senza co
   mai ÷ quantità ricevuta; nessun evento di prezzo. Il catalogo lo cambia solo una fattura verificata.
 - Collaudo: `__integration__/37-ddt-pratica-da-foto.itest.ts` (demo + matrice §7).
 
+## IVA: ogni cifra dice la sua base (104, 11 dicembre 2026)
+
+Il regime IVA (`organizations.vat_regime`, scelto con la forma giuridica nel sito) si legge da
+`modules/identity/fiscal-regime.ts` (`getFiscalPolicy`), mai dalla colonna. Regole:
+
+- **Si legge, non si cambia.** `fiscal.regime` («che regime IVA ho?», «siamo in forfettario?») è una lettura dei
+  tre ruoli. Cambiarlo è un'impostazione: la guida `site.vat_regime` indica il sito e il database lo respinge dal
+  canale (`organizations` è fra le tabelle della 088, `P0261`). «regime» da solo resta quello delle vendite
+  (manuale/cassa): la lettura vuole «regime IVA/fiscale» o forfettario/ordinario.
+- **Base dichiarata.** Valore degli scontrini: «IVA inclusa», «senza IVA (regime forfettario)» o «IVA inclusa se la
+  applichi» a regime non indicato (`salesValueBasis`). Spesa per acquisti: «IVA esclusa», con l'IVA come costo in
+  più in forfettario (`purchaseSpendBasis`). Margine di una ricetta (105): la stessa riga della scheda
+  (`marginBasisNote`): sul prezzo senza IVA in ordinario, con l'IVA pagata nel costo in forfettario, e **nessun
+  margine** se manca l'aliquota di vendita o d'acquisto (dice quale e dove si indica). Negli elenchi resta la nota
+  generale `marginVatNote`. Se il profilo non si legge vale il regime non indicato, mai un errore al posto della cifra.
+- **Riepilogo del mese (108).** `fiscal.vat_month` («IVA di novembre?», «riepilogo IVA», «IVA del mese scorso»): IVA
+  sulle vendite per aliquota e IVA sulle fatture d'acquisto, le stesse cifre del grafico in Analisi
+  (`modules/fiscal/monthly.ts`, testo da `monthlyVatText`). È una stima e lo dice sempre; mai «da versare» o
+  «detraibile». Il mese passato qui è il periodo della domanda (`asksVatMonth`), non un racconto.
+- **Fattura fotografata (106).** `documents.archive_source` legge il riepilogo IVA dal piede (`readVatSummary`: aliquota,
+  imponibile, imposta sulla stessa riga) e l'aliquota di riga dalla colonna IVA della tabella. Se imposta, imponibile
+  e totale non tornano fra loro **chiede** («IVA da controllare» / «Senza IVA») e non salva nulla prima della
+  risposta; non sceglie mai una cifra. Senza riepilogo leggibile la fattura resta fuori dal conto e lo dice.
+- **Niente liquidazione.** «quanta IVA devo versare», F24, registri, dichiarazione: `none.vat_settlement` (che indica la stima del mese), in testa
+  alla guida per non cadere fra i pagamenti ai fornitori (`none.payments`) o il cassetto (`none.cash`).
+- **Nessun modello calcola o deduce l'IVA**: aliquote solo dal documento, dalla cassa o dall'anagrafica (ricetta, ingrediente).
+- Collaudo: `__integration__/43-iva-regime.itest.ts` (anche con `CHANNEL_UNDER_TEST=web`); inventario F01–F07. Regole dei conti: `modules/fiscal/AGENTS.md`.
+
 ## Aggiungere un'operazione
 
 1. Esiste già nel sito e ha un servizio di dominio? Se no, non è lavoro di questo modulo.

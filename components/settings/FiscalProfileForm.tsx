@@ -13,6 +13,8 @@ import { IDLE_STATE } from '@/lib/utils';
 import { updateFiscalProfileAction, verifyVatAction, type FiscalProfileState } from '@/modules/identity/actions';
 import { LEGAL_FORMS, LEGAL_FORM_LABELS, normalizeLegalForm } from '@/modules/identity/vat';
 import type { FiscalProfile } from '@/modules/identity/types';
+import { VAT_REGIME_SHORT, fiscalPolicy } from '@/modules/identity/fiscal-regime';
+import { VatRegimeField } from './VatRegimeField';
 
 const fieldClass =
   'w-full min-h-[44px] rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
@@ -30,6 +32,7 @@ export function FiscalProfileForm({ initial, canEdit }: { initial: FiscalProfile
   const [vatCountry, setVatCountry] = useState(initial.vatCountry || 'IT');
   const [legalName, setLegalName] = useState(initial.legalName ?? '');
   const [legalForm, setLegalForm] = useState<string>(initial.legalForm ?? '');
+  const [vatRegime, setVatRegime] = useState<string>(initial.vatRegime ?? '');
   const [vatCheck, setVatCheck] = useState<{ state: 'idle' | 'valid' | 'invalid'; message?: string }>({ state: 'idle' });
   const [verifying, startVerify] = useTransition();
 
@@ -68,6 +71,7 @@ export function FiscalProfileForm({ initial, canEdit }: { initial: FiscalProfile
         />
         <StatusRow label="Denominazione" value={current.legalName ?? '—'} />
         <StatusRow label="Forma giuridica" value={formLabel} />
+        <StatusRow label="Regime IVA" value={current.vatRegime ? VAT_REGIME_SHORT[current.vatRegime] : fiscalPolicy(null, current.legalForm).regime === 'ordinario' ? 'Ordinario (società)' : 'Non indicato'} />
         <StatusRow
           label="Provenienza dati"
           value={current.fiscalDataSource === 'manual' ? 'Inseriti manualmente' : current.fiscalDataSource ?? '—'}
@@ -88,7 +92,13 @@ export function FiscalProfileForm({ initial, canEdit }: { initial: FiscalProfile
 
       {/* ── Modifica (solo owner) ──────────────────────────────────────────── */}
       {canEdit ? (
-        <form action={formAction} className="space-y-4 border-t border-divider pt-5">
+        // Dopo un salvataggio React azzera il form ai valori del primo render: con la
+        // chiave sul profilo salvato il form rinasce coerente con lo stato (104).
+        <form
+          key={state.status === 'success' && state.profile ? JSON.stringify(state.profile) : 'initial'}
+          action={formAction}
+          className="space-y-4 border-t border-divider pt-5"
+        >
           {state.status === 'error' && (
             <p role="alert" className="rounded-md bg-danger-light px-3 py-2 text-sm text-danger">
               {state.error}
@@ -170,6 +180,8 @@ export function FiscalProfileForm({ initial, canEdit }: { initial: FiscalProfile
               ))}
             </select>
           </div>
+
+          <VatRegimeField idPrefix="fiscal" legalForm={legalForm} value={vatRegime} onChange={setVatRegime} />
 
           <div className="flex justify-end">
             <SaveButton />

@@ -70,6 +70,21 @@ const EDIT = String.raw`(?:modific\w*|cambi\w*|aggiorn\w*|corregg\w*|sistem\w*|r
 const ADD = String.raw`(?:crea\w*|aggiung\w*|inserisc\w*|registr\w*|nuov[oaie])`;
 
 export const GUIDE: GuideEntry[] = [
+  // ── IVA (104): il regime è un'impostazione, la liquidazione non è di BakeryOS ──
+  // In testa: «quanta IVA devo pagare?» non è un pagamento a un fornitore (none.payments),
+  // «versamento dell'IVA» non è il cassetto (none.cash).
+  {
+    id: 'site.vat_regime', kind: 'site', when: 'early',
+    test: new RegExp(String.raw`^(?=.*\b(?:cambi\w*|modific\w*|imposta|impostare|impostiamo|metti|mettere|mettiamo|pass\w*|scegli\w*|selezion\w*)\b)(?=.*\bregime\b)(?=.*\b(?:iva|fiscal\w*|forfettari\w*|ordinari\w*)\b)`, 'u'),
+    reply: 'Il regime IVA è un\'impostazione: dalla chat non si cambia. Lo cambia il titolare dal sito, in Impostazioni → Dati fiscali → Regime IVA. Per sapere quello di adesso scrivi «che regime IVA ho?».',
+    examples: ['cambia il regime iva in forfettario', 'passa al regime ordinario', 'imposta il regime fiscale forfettario'],
+  },
+  {
+    id: 'none.vat_settlement', kind: 'not_recorded', when: 'early',
+    test: /\b(?:liquidazion\w*|f ?24|registr[oi] (?:dell )?iva|dichiarazion\w* (?:dell )?iva|iva da (?:versare|pagare)|(?:versare|pagare|versiamo|paghiamo|versamento) (?:l |dell )?iva|quanta iva (?:devo|dobbiamo|ho da|abbiamo da))\b/u,
+    reply: 'BakeryOS non calcola la liquidazione dell\'IVA né i versamenti (F24, registri, dichiarazione): li fa il tuo commercialista. Posso darti una stima di IVA sulle vendite e sulle fatture d\'acquisto del mese, da portargli: scrivi «IVA di novembre?». Il tuo regime te lo dico con «che regime IVA ho?».',
+    examples: ['quanta iva devo versare questo mese?', 'fammi la liquidazione iva di novembre', 'devo pagare l\'F24?', 'quanta IVA dobbiamo pagare?'],
+  },
   // ── Funzioni che esistono solo sul sito ────────────────────────────────────
   {
     id: 'site.recipe_edit', kind: 'site', when: 'early',

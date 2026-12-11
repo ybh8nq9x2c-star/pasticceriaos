@@ -1752,6 +1752,8 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
         ...(l.unitSaid ? { unitSaid: l.unitSaid.slice(0, 20) } : {}), ...(l.doubt ? { doubt: l.doubt } : {}), ...(l.check ? { check: l.check } : {}),
         // Quantità, prezzo netto e importo stampati: servono a salvare il prezzo solo se i conti tornano.
         ...(l.printed ? { printed: l.printed } : {}),
+        // 106: aliquota IVA stampata sulla riga, se la tabella ha la colonna.
+        ...(l.vatRate ? { vatRate: l.vatRate } : {}),
       })), orderId: null,
       ...(amountOf(reading.total) !== null ? { total: amountOf(reading.total) } : {}),
     });

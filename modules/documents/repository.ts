@@ -3,6 +3,7 @@
 // Solo query. Zero logica di matching (vive nel service).
 // =============================================================================
 
+import { parseStoredVatCheck } from '@/modules/fiscal/document-vat';
 import { lineTimestamps } from './line-order';
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
@@ -42,6 +43,8 @@ export interface InsertLineRow {
   unitPrice: number | null;
   /** 091 — provenienza della riga; assente = scritta dall'operatore. */
   source?: DocumentLineSource;
+  /** 106 — aliquota IVA della riga; assente/null = non indicata. */
+  vatRate?: number | null;
 }
 
 export async function insertDocument(doc: InsertDocumentRow, lines: InsertLineRow[]): Promise<string> {
@@ -96,6 +99,7 @@ export async function insertLines(documentId: string, lines: InsertLineRow[]): P
       unit_price:            l.unitPrice,
       line_total:            l.unitPrice !== null ? Math.round(l.quantity * l.unitPrice * 100) / 100 : null,
       source:                l.source ?? 'operator',
+      vat_rate:              l.vatRate ?? null,
     })),
   );
   if (error) throw mapSupabaseError(error);
@@ -452,13 +456,16 @@ export async function getDocumentById(id: string): Promise<CommercialDocument> {
   if (error) throw mapSupabaseError(error);
   if (!data) throw new NotFoundError('Documento');
 
-  const [supplierRes, linesRes, anomaliesRes] = await Promise.all([
+  const [supplierRes, linesRes, anomaliesRes, vatRes] = await Promise.all([
     data.supplier_id
       ? supabase.from('suppliers').select('name').eq('id', data.supplier_id).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     supabase.from('document_line_items').select('*').eq('document_id', id).order('created_at').order('id'),
     supabase.from('document_anomalies').select('*').eq('document_id', id).order('created_at'),
+    supabase.from('document_vat_summary' as never).select('vat_rate, vat_nature, taxable_amount, tax_amount, source').eq('document_id', id).order('vat_rate'),
   ]);
+  if (vatRes.error) throw mapSupabaseError(vatRes.error);
+  const vatRows = (vatRes.data ?? []) as unknown as { vat_rate: number; vat_nature: string | null; taxable_amount: number; tax_amount: number; source: 'document_read' | 'operator' | 'xml' }[];
   if (supplierRes.error) throw mapSupabaseError(supplierRes.error);
   if (linesRes.error) throw mapSupabaseError(linesRes.error);
   if (anomaliesRes.error) throw mapSupabaseError(anomaliesRes.error);
@@ -488,6 +495,9 @@ export async function getDocumentById(id: string): Promise<CommercialDocument> {
     twinDocumentId:     data.twin_document_id ?? null,
     twinRelation:       data.twin_relation ?? null,
     comparison:         toComparison(data.comparison),
+    vatSummary:         vatRows.map((r) => ({ vatRate: num(r.vat_rate), vatNature: r.vat_nature, taxable: num(r.taxable_amount), tax: num(r.tax_amount), source: r.source })),
+    fromEInvoice:       data.einvoice !== null && data.einvoice !== undefined,
+    vatCheck:           parseStoredVatCheck(data.vat_check),
     lines: (linesRes.data ?? []).map((l) => ({
       id:                  l.id,
       orderLineItemId:     l.order_line_item_id,
@@ -501,6 +511,8 @@ export async function getDocumentById(id: string): Promise<CommercialDocument> {
       priceVariance:       numOrNull(l.price_variance),
       matchedAt:           l.matched_at,
       source:              l.source ?? 'operator',
+      vatRate:             numOrNull(l.vat_rate),
+      vatNature:           l.vat_nature ?? null,
     })),
     anomalies: (anomaliesRes.data ?? []).map((a) => ({
       id:            a.id,

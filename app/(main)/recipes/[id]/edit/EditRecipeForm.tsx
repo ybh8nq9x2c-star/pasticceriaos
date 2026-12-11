@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { IDLE_STATE, type ActionState } from '@/lib/utils';
 import { updateRecipeAction } from '@/modules/catalog/actions';
+import { VatRateSelect } from '@/components/ui/VatRateSelect';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 
 const UNITS = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'] as const;
@@ -30,6 +31,7 @@ export interface EditableRecipe {
   emoji: string | null;
   basePortions: number;
   sellPricePerPortion: number | null;
+  vatRate: number | null;
   notes: string | null;
   isActive: boolean;
   ingredients: { ingredientProductId: string; quantity: string; unit: string }[];
@@ -43,8 +45,11 @@ const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 export function EditRecipeForm({
   recipe,
   ingredientOptions,
+  sellPriceHint,
 }: {
   recipe: EditableRecipe;
+  /** Come va scritto il prezzo per il regime IVA («senza IVA» / «prezzo in vetrina»). */
+  sellPriceHint: string;
   ingredientOptions: IngredientOption[];
 }) {
   const router = useRouter();
@@ -174,7 +179,7 @@ export function EditRecipeForm({
           <div>
             <label htmlFor="recipe-edit-sellPricePerPortion" className={labelClass}>
               Prezzo di vendita per porzione (€){' '}
-              <span className="text-ink-muted font-normal text-xs">(opz. — abilita il margine nel food cost)</span>
+              <span className="text-ink-muted font-normal text-xs">({sellPriceHint} · opz. — abilita il margine nel food cost)</span>
             </label>
             <input
               id="recipe-edit-sellPricePerPortion"
@@ -186,6 +191,14 @@ export function EditRecipeForm({
               placeholder="es. 4,50"
               className={fieldClass}
             />
+          </div>
+
+          <div>
+            <label htmlFor="recipe-edit-vatRate" className={labelClass}>
+              Aliquota IVA di vendita{' '}
+              <span className="text-ink-muted font-normal text-xs">(opz. — in regime ordinario serve per il margine)</span>
+            </label>
+            <VatRateSelect id="recipe-edit-vatRate" defaultValue={recipe.vatRate} className={fieldClass} testId="recipe-vat-rate" />
           </div>
 
           <div>

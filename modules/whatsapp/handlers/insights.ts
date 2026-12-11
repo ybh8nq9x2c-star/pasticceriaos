@@ -6,6 +6,8 @@
 //   • purchases.spend — «quanto abbiamo speso questo mese?»: la spesa mensile di
 //     Analytics (ordini ricevuti), dichiarata per quello che è;
 //   • queue.causes — «cosa c'è da decidere?»: la coda «Da confermare» per causa.
+import { monthlyVatText } from '@/modules/fiscal/monthly';
+import { getVatMonthly } from '@/modules/fiscal/service';
 import { z } from 'zod';
 import { formatUnitPrice } from '@/lib/price-format';
 import { sourceStampText } from '@/lib/source-status';
@@ -16,6 +18,8 @@ import { readDecisionQueue } from '@/modules/activity/queue-service';
 import * as catalog from '@/modules/catalog/service';
 import { costTrend } from '@/modules/reporting/cost-trend';
 import * as reporting from '@/modules/reporting/service';
+import { getFiscalPolicy, getFiscalProfile } from '@/modules/identity/service';
+import { VAT_REGIME_SHORT, fiscalPolicy, purchaseSpendBasis } from '@/modules/identity/fiscal-regime';
 import { READERS, type ReadAction } from '../contract';
 import { siteLink } from '../site-link';
 
@@ -99,7 +103,8 @@ export const purchaseSpend: ReadAction<{ months: number }> = {
   schema: z.object({ months: z.number().int().min(1).max(12) }).strict(),
   async answer({ months }, ctx) {
     const wanted = lastMonths(ctx.today, months);
-    const rows = new Map((await reporting.getMonthlySpend(months)).map((r) => [r.month.slice(0, 10), r]));
+    const [spend, policy] = await Promise.all([reporting.getMonthlySpend(months), getFiscalPolicy().catch(() => fiscalPolicy(null, null))]);
+    const rows = new Map(spend.map((r) => [r.month.slice(0, 10), r]));
     const total = wanted.reduce((s, month) => s + (rows.get(month)?.totalSpend ?? 0), 0);
     return [
       months === 1 ? 'Spesa per acquisti di questo mese:' : `Spesa per acquisti, ultimi ${months} mesi:`,
@@ -111,9 +116,53 @@ export const purchaseSpend: ReadAction<{ months: number }> = {
           : `• ${label}: nessun ordine ricevuto`;
       }),
       ...(months > 1 ? [`Totale del periodo: ${euro(total)}.`] : []),
-      'È la spesa degli ordini ricevuti, ai prezzi dell\'ordine (un calcolo): non sono le fatture né i pagamenti. BakeryOS non registra pagamenti, né in entrata né in uscita.',
+      `È la spesa degli ordini ricevuti, ai prezzi dell'ordine (un calcolo), ${purchaseSpendBasis(policy)}: non sono le fatture né i pagamenti. BakeryOS non registra pagamenti, né in entrata né in uscita.`,
       'Per il valore degli scontrini dello stesso periodo scrivi «quanto abbiamo venduto questo mese».',
       `Fonte: ordini ai fornitori ricevuti · letto alle ${clock(ctx.now)}.`,
+    ];
+  },
+};
+
+// «che regime IVA ho?»: il profilo fiscale (104) e che cosa vuol dire per le cifre della chat.
+// Solo lettura: il regime è un'impostazione e dal canale non si cambia (088, P0261; guida site.vat_regime).
+export const vatRegime: ReadAction<Record<string, never>> = {
+  id: 'fiscal.regime', kind: 'read', domain: 'riepiloghi', roles: READERS,
+  effects: 'Nessuno: regime IVA e forma giuridica della pasticceria, con la base IVA delle cifre date in chat.',
+  service: 'identity.getFiscalProfile (organizations, 038 + 104)',
+  schema: z.object({}).strict(),
+  async answer(_input, ctx) {
+    const profile = await getFiscalProfile();
+    const policy = fiscalPolicy(profile.vatRegime, profile.legalForm);
+    const head = profile.vatRegime
+      ? `Regime IVA: ${VAT_REGIME_SHORT[profile.vatRegime]}.`
+      : policy.regime === 'ordinario'
+        ? 'Regime IVA: Ordinario (una società non può essere in forfettario).'
+        : 'Regime IVA: non indicato.';
+    return [
+      head,
+      policy.summary,
+      policy.salesCarryVat
+        ? 'Qui in chat: il valore degli scontrini è IVA inclusa, la spesa per acquisti e i costi delle ricette sono IVA esclusa.'
+        : 'Qui in chat: il valore degli scontrini non ha IVA, la spesa per acquisti e i costi delle ricette sono IVA esclusa (in forfettario l\'IVA pagata è un costo in più).',
+      'Il regime si cambia solo dal sito: Impostazioni → Dati fiscali (lo fa il titolare). Se hai dubbi sul tuo regime, chiedi al commercialista.',
+      `Fonte: dati fiscali della pasticceria · letto alle ${clock(ctx.now)}.`,
+    ];
+  },
+};
+
+// «IVA di novembre?»: il riepilogo IVA del mese (108), le stesse cifre del grafico in Analisi.
+// È una stima gestionale e lo dice; la liquidazione resta fuori (guida none.vat_settlement).
+export const vatMonthly: ReadAction<{ month: string }> = {
+  id: 'fiscal.vat_month', kind: 'read', domain: 'riepiloghi', roles: READERS,
+  effects: 'Nessuno: IVA sulle vendite e sulle fatture d\'acquisto di un mese, per aliquota (stima gestionale, la stessa di Analisi). Non è la liquidazione.',
+  service: 'fiscal.getVatMonthly (vat_monthly, 108)',
+  schema: z.object({ month: z.string().regex(/^20\d{2}-(?:0[1-9]|1[0-2])-01$/u) }).strict(),
+  async answer({ month }, ctx) {
+    if (month > ctx.today) return [`${month.slice(0, 7)} non è ancora iniziato: posso dirti l'IVA dei mesi fino a questo.`];
+    const report = await getVatMonthly({ months: [month] });
+    return [
+      ...monthlyVatText(report.months[0], report.regime),
+      `Fonte: vendite registrate e fatture d'acquisto in archivio · letto alle ${clock(ctx.now)}.`,
     ];
   },
 };

@@ -4,6 +4,7 @@
 // =============================================================================
 
 import { z } from 'zod';
+import { vatRateField } from '@/modules/fiscal/vat';
 
 const UNITS = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'] as const;
 
@@ -40,6 +41,8 @@ export const createIngredientSchema = z.object({
     .optional()
     .transform((v) => (v ? parseFloat(v.replace(',', '.')) : null))
     .pipe(z.number().min(0, 'Il prezzo non può essere negativo').nullable()),
+  /** 105 — aliquota IVA d'acquisto (il prezzo resta IVA esclusa). */
+  vatRate: vatRateField,
   notes: z.string().trim().max(1000).optional().or(z.literal('')),
 });
 
@@ -85,6 +88,8 @@ export const createRecipeSchema = z.object({
       return parseFloat(s.replace(',', '.'));
     })
     .pipe(z.number().min(0, 'Il prezzo di vendita non può essere negativo').nullable()),
+  /** 105 — aliquota IVA di vendita: serve a scorporare il prezzo in vetrina. */
+  vatRate: vatRateField,
   notes: z.string().trim().max(2000).optional().or(z.literal('')),
   ingredients: z
     .array(recipeIngredientLineSchema)
@@ -125,8 +130,13 @@ export const completeRecipeCostSchema = z
       .positive('Le porzioni devono essere maggiori di 0')
       .optional(),
     sellPricePerPortion: positiveDecimal('Il prezzo di vendita deve essere maggiore di 0').optional(),
+    /** 105 — aliquota IVA di vendita della ricetta. */
+    vatRate: vatRateField,
+    /** 105 — aliquote d'acquisto degli ingredienti che non ce l'hanno. */
+    vatRates: z.array(z.object({ ingredientProductId: z.string().uuid('ID ingrediente non valido'), vatRate: vatRateField })).max(100).default([]),
   })
-  .refine((v) => v.prices.length > 0 || v.basePortions !== undefined || v.sellPricePerPortion !== undefined, {
+  .refine((v) => v.prices.length > 0 || v.basePortions !== undefined || v.sellPricePerPortion !== undefined
+    || (v.vatRate !== undefined && v.vatRate !== null) || v.vatRates.length > 0, {
     message: 'Niente da salvare',
   });
 

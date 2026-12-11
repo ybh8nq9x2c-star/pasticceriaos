@@ -8,11 +8,16 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { listIngredients } from '@/modules/catalog/service';
 import { NewRecipeForm } from './NewRecipeForm';
+import { getFiscalPolicy } from '@/modules/identity/service';
+import { fiscalPolicy, sellPriceHint } from '@/modules/identity/fiscal-regime';
 
 export const metadata: Metadata = { title: 'Nuova ricetta' };
 
 export default async function NewRecipePage() {
-  const ingredients = await listIngredients();
+  const [ingredients, policy] = await Promise.all([
+    listIngredients(),
+    getFiscalPolicy().catch(() => fiscalPolicy(null, null)),
+  ]);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto">
@@ -25,6 +30,7 @@ export default async function NewRecipePage() {
 
       <NewRecipeForm
         ingredientOptions={ingredients.map((i) => ({ id: i.id, name: i.name, unit: i.unit }))}
+        sellPriceHint={sellPriceHint(policy)}
       />
     </div>
   );

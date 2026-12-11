@@ -66,6 +66,10 @@ export function buildCanonicalSale(
         productName: l.pos_item_name || m?.posItemName || l.pos_item_id,
         quantity: (l.quantity ?? 0) * portions,
         unitPrice: l.unit_price_cents === null || l.unit_price_cents === undefined ? null : l.unit_price_cents / 100,
+        // 107: importo della riga nelle unità della CASSA (la quantità qui sopra è in porzioni).
+        lineAmount: l.unit_price_cents === null || l.unit_price_cents === undefined || l.quantity === null
+          ? null : Math.round(l.quantity * l.unit_price_cents) / 100,
+        vatRate: l.vat_rate ?? null,
         recipeId: null,
       };
     }),

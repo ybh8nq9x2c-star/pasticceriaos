@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 101_web_agent_channel.sql
+// Ultima migration della catena al momento della generazione: 108_vat_monthly.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -53,14 +53,14 @@ isOneToOne: false
                   ]
                 },"commercial_documents": {
                   Row: {
-                    "comparison": Json | null,"content_sha256": string | null,"created_at": string,"delivery_date": string | null,"document_date": string,"document_number": string | null,"document_status": Database["public"]['Enums']["document_status"],"document_type": Database["public"]['Enums']["document_type"],"due_date": string | null,"file_url": string | null,"goods_amount": number | null,"id": string,"marketplace_order_id": string | null,"matched_at": string | null,"notes": string | null,"organization_id": string,"other_amount": number | null,"purchase_order_id": string | null,"reading_coverage": string | null,"storage_path": string | null,"subtotal_amount": number | null,"supplier_id": string | null,"supplier_read": Json | null,"tax_amount": number | null,"total_amount": number | null,"transport_amount": number | null,"twin_document_id": string | null,"twin_relation": string | null,"updated_at": string,"uploaded_by_org_id": string | null
+                    "comparison": Json | null,"content_sha256": string | null,"created_at": string,"delivery_date": string | null,"document_date": string,"document_number": string | null,"document_status": Database["public"]['Enums']["document_status"],"document_type": Database["public"]['Enums']["document_type"],"due_date": string | null,"einvoice": Json | null,"file_url": string | null,"goods_amount": number | null,"id": string,"marketplace_order_id": string | null,"matched_at": string | null,"notes": string | null,"organization_id": string,"other_amount": number | null,"purchase_order_id": string | null,"reading_coverage": string | null,"storage_path": string | null,"subtotal_amount": number | null,"supplier_id": string | null,"supplier_read": Json | null,"tax_amount": number | null,"total_amount": number | null,"transport_amount": number | null,"twin_document_id": string | null,"twin_relation": string | null,"updated_at": string,"uploaded_by_org_id": string | null,"vat_check": Json | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "comparison"?: Json | null,"content_sha256"?: string | null,"created_at"?: string,"delivery_date"?: string | null,"document_date": string,"document_number"?: string | null,"document_status"?: Database["public"]['Enums']["document_status"],"document_type": Database["public"]['Enums']["document_type"],"due_date"?: string | null,"file_url"?: string | null,"goods_amount"?: number | null,"id"?: string,"marketplace_order_id"?: string | null,"matched_at"?: string | null,"notes"?: string | null,"organization_id": string,"other_amount"?: number | null,"purchase_order_id"?: string | null,"reading_coverage"?: string | null,"storage_path"?: string | null,"subtotal_amount"?: number | null,"supplier_id"?: string | null,"supplier_read"?: Json | null,"tax_amount"?: number | null,"total_amount"?: number | null,"transport_amount"?: number | null,"twin_document_id"?: string | null,"twin_relation"?: string | null,"updated_at"?: string,"uploaded_by_org_id"?: string | null
+                    "comparison"?: Json | null,"content_sha256"?: string | null,"created_at"?: string,"delivery_date"?: string | null,"document_date": string,"document_number"?: string | null,"document_status"?: Database["public"]['Enums']["document_status"],"document_type": Database["public"]['Enums']["document_type"],"due_date"?: string | null,"einvoice"?: Json | null,"file_url"?: string | null,"goods_amount"?: number | null,"id"?: string,"marketplace_order_id"?: string | null,"matched_at"?: string | null,"notes"?: string | null,"organization_id": string,"other_amount"?: number | null,"purchase_order_id"?: string | null,"reading_coverage"?: string | null,"storage_path"?: string | null,"subtotal_amount"?: number | null,"supplier_id"?: string | null,"supplier_read"?: Json | null,"tax_amount"?: number | null,"total_amount"?: number | null,"transport_amount"?: number | null,"twin_document_id"?: string | null,"twin_relation"?: string | null,"updated_at"?: string,"uploaded_by_org_id"?: string | null,"vat_check"?: Json | null
                   }
                   Update: {
-                    "comparison"?: Json | null,"content_sha256"?: string | null,"created_at"?: string,"delivery_date"?: string | null,"document_date"?: string,"document_number"?: string | null,"document_status"?: Database["public"]['Enums']["document_status"],"document_type"?: Database["public"]['Enums']["document_type"],"due_date"?: string | null,"file_url"?: string | null,"goods_amount"?: number | null,"id"?: string,"marketplace_order_id"?: string | null,"matched_at"?: string | null,"notes"?: string | null,"organization_id"?: string,"other_amount"?: number | null,"purchase_order_id"?: string | null,"reading_coverage"?: string | null,"storage_path"?: string | null,"subtotal_amount"?: number | null,"supplier_id"?: string | null,"supplier_read"?: Json | null,"tax_amount"?: number | null,"total_amount"?: number | null,"transport_amount"?: number | null,"twin_document_id"?: string | null,"twin_relation"?: string | null,"updated_at"?: string,"uploaded_by_org_id"?: string | null
+                    "comparison"?: Json | null,"content_sha256"?: string | null,"created_at"?: string,"delivery_date"?: string | null,"document_date"?: string,"document_number"?: string | null,"document_status"?: Database["public"]['Enums']["document_status"],"document_type"?: Database["public"]['Enums']["document_type"],"due_date"?: string | null,"einvoice"?: Json | null,"file_url"?: string | null,"goods_amount"?: number | null,"id"?: string,"marketplace_order_id"?: string | null,"matched_at"?: string | null,"notes"?: string | null,"organization_id"?: string,"other_amount"?: number | null,"purchase_order_id"?: string | null,"reading_coverage"?: string | null,"storage_path"?: string | null,"subtotal_amount"?: number | null,"supplier_id"?: string | null,"supplier_read"?: Json | null,"tax_amount"?: number | null,"total_amount"?: number | null,"transport_amount"?: number | null,"twin_document_id"?: string | null,"twin_relation"?: string | null,"updated_at"?: string,"uploaded_by_org_id"?: string | null,"vat_check"?: Json | null
                   }
                   Relationships: [
                     {
@@ -255,14 +255,14 @@ isOneToOne: false
                   ]
                 },"document_line_items": {
                   Row: {
-                    "code": string | null,"created_at": string,"description": string,"discount": string | null,"doc_quantity": number | null,"doc_unit": string | null,"document_id": string,"expiry_read": string | null,"expiry_unreadable": boolean,"id": string,"ingredient_product_id": string | null,"line_total": number | null,"list_price": number | null,"lots_read": Json | null,"matched_at": string | null,"normalized_price": number | null,"normalized_unit": Database["public"]['Enums']["unit_of_measure"] | null,"order_line_item_id": string | null,"position": number | null,"price_status": string | null,"price_unit": string | null,"price_variance": number | null,"quantity": number | null,"quantity_variance": number | null,"receipt_line_id": string | null,"source": string,"unit": Database["public"]['Enums']["unit_of_measure"] | null,"unit_price": number | null
+                    "code": string | null,"created_at": string,"description": string,"discount": string | null,"doc_quantity": number | null,"doc_unit": string | null,"document_id": string,"expiry_read": string | null,"expiry_unreadable": boolean,"id": string,"ingredient_product_id": string | null,"line_total": number | null,"list_price": number | null,"lots_read": Json | null,"matched_at": string | null,"normalized_price": number | null,"normalized_unit": Database["public"]['Enums']["unit_of_measure"] | null,"order_line_item_id": string | null,"position": number | null,"price_status": string | null,"price_unit": string | null,"price_variance": number | null,"quantity": number | null,"quantity_variance": number | null,"receipt_line_id": string | null,"source": string,"unit": Database["public"]['Enums']["unit_of_measure"] | null,"unit_price": number | null,"vat_nature": string | null,"vat_rate": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code"?: string | null,"created_at"?: string,"description": string,"discount"?: string | null,"doc_quantity"?: number | null,"doc_unit"?: string | null,"document_id": string,"expiry_read"?: string | null,"expiry_unreadable"?: boolean,"id"?: string,"ingredient_product_id"?: string | null,"line_total"?: number | null,"list_price"?: number | null,"lots_read"?: Json | null,"matched_at"?: string | null,"normalized_price"?: number | null,"normalized_unit"?: Database["public"]['Enums']["unit_of_measure"] | null,"order_line_item_id"?: string | null,"position"?: number | null,"price_status"?: string | null,"price_unit"?: string | null,"price_variance"?: number | null,"quantity"?: number | null,"quantity_variance"?: number | null,"receipt_line_id"?: string | null,"source"?: string,"unit"?: Database["public"]['Enums']["unit_of_measure"] | null,"unit_price"?: number | null
+                    "code"?: string | null,"created_at"?: string,"description": string,"discount"?: string | null,"doc_quantity"?: number | null,"doc_unit"?: string | null,"document_id": string,"expiry_read"?: string | null,"expiry_unreadable"?: boolean,"id"?: string,"ingredient_product_id"?: string | null,"line_total"?: number | null,"list_price"?: number | null,"lots_read"?: Json | null,"matched_at"?: string | null,"normalized_price"?: number | null,"normalized_unit"?: Database["public"]['Enums']["unit_of_measure"] | null,"order_line_item_id"?: string | null,"position"?: number | null,"price_status"?: string | null,"price_unit"?: string | null,"price_variance"?: number | null,"quantity"?: number | null,"quantity_variance"?: number | null,"receipt_line_id"?: string | null,"source"?: string,"unit"?: Database["public"]['Enums']["unit_of_measure"] | null,"unit_price"?: number | null,"vat_nature"?: string | null,"vat_rate"?: number | null
                   }
                   Update: {
-                    "code"?: string | null,"created_at"?: string,"description"?: string,"discount"?: string | null,"doc_quantity"?: number | null,"doc_unit"?: string | null,"document_id"?: string,"expiry_read"?: string | null,"expiry_unreadable"?: boolean,"id"?: string,"ingredient_product_id"?: string | null,"line_total"?: number | null,"list_price"?: number | null,"lots_read"?: Json | null,"matched_at"?: string | null,"normalized_price"?: number | null,"normalized_unit"?: Database["public"]['Enums']["unit_of_measure"] | null,"order_line_item_id"?: string | null,"position"?: number | null,"price_status"?: string | null,"price_unit"?: string | null,"price_variance"?: number | null,"quantity"?: number | null,"quantity_variance"?: number | null,"receipt_line_id"?: string | null,"source"?: string,"unit"?: Database["public"]['Enums']["unit_of_measure"] | null,"unit_price"?: number | null
+                    "code"?: string | null,"created_at"?: string,"description"?: string,"discount"?: string | null,"doc_quantity"?: number | null,"doc_unit"?: string | null,"document_id"?: string,"expiry_read"?: string | null,"expiry_unreadable"?: boolean,"id"?: string,"ingredient_product_id"?: string | null,"line_total"?: number | null,"list_price"?: number | null,"lots_read"?: Json | null,"matched_at"?: string | null,"normalized_price"?: number | null,"normalized_unit"?: Database["public"]['Enums']["unit_of_measure"] | null,"order_line_item_id"?: string | null,"position"?: number | null,"price_status"?: string | null,"price_unit"?: string | null,"price_variance"?: number | null,"quantity"?: number | null,"quantity_variance"?: number | null,"receipt_line_id"?: string | null,"source"?: string,"unit"?: Database["public"]['Enums']["unit_of_measure"] | null,"unit_price"?: number | null,"vat_nature"?: string | null,"vat_rate"?: number | null
                   }
                   Relationships: [
                     {
@@ -300,6 +300,32 @@ isOneToOne: false
       columns: ["receipt_line_id"]
 isOneToOne: false
       referencedRelation: "purchase_receipt_lines"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"document_vat_summary": {
+                  Row: {
+                    "created_at": string,"document_id": string,"exigibility": string | null,"id": string,"source": string,"tax_amount": number,"taxable_amount": number,"vat_nature": string | null,"vat_rate": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"document_id": string,"exigibility"?: string | null,"id"?: string,"source"?: string,"tax_amount": number,"taxable_amount": number,"vat_nature"?: string | null,"vat_rate": number
+                  }
+                  Update: {
+                    "created_at"?: string,"document_id"?: string,"exigibility"?: string | null,"id"?: string,"source"?: string,"tax_amount"?: number,"taxable_amount"?: number,"vat_nature"?: string | null,"vat_rate"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "document_vat_summary_document_id_fkey"
+      columns: ["document_id"]
+isOneToOne: false
+      referencedRelation: "commercial_documents"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "document_vat_summary_document_id_fkey"
+      columns: ["document_id"]
+isOneToOne: false
+      referencedRelation: "v_documents_attention"
       referencedColumns: ["id"]
     }
                   ]
@@ -457,14 +483,14 @@ isOneToOne: false
                   ]
                 },"ingredient_products": {
                   Row: {
-                    "barcode": string | null,"created_at": string,"id": string,"is_active": boolean,"name": string,"notes": string | null,"organization_id": string,"sku": string | null,"supplier_id": string | null,"unit": Database["public"]['Enums']["unit_of_measure"],"unit_price": number | null,"updated_at": string
+                    "barcode": string | null,"created_at": string,"id": string,"is_active": boolean,"name": string,"notes": string | null,"organization_id": string,"sku": string | null,"supplier_id": string | null,"unit": Database["public"]['Enums']["unit_of_measure"],"unit_price": number | null,"updated_at": string,"vat_rate": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "barcode"?: string | null,"created_at"?: string,"id"?: string,"is_active"?: boolean,"name": string,"notes"?: string | null,"organization_id": string,"sku"?: string | null,"supplier_id"?: string | null,"unit": Database["public"]['Enums']["unit_of_measure"],"unit_price"?: number | null,"updated_at"?: string
+                    "barcode"?: string | null,"created_at"?: string,"id"?: string,"is_active"?: boolean,"name": string,"notes"?: string | null,"organization_id": string,"sku"?: string | null,"supplier_id"?: string | null,"unit": Database["public"]['Enums']["unit_of_measure"],"unit_price"?: number | null,"updated_at"?: string,"vat_rate"?: number | null
                   }
                   Update: {
-                    "barcode"?: string | null,"created_at"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"notes"?: string | null,"organization_id"?: string,"sku"?: string | null,"supplier_id"?: string | null,"unit"?: Database["public"]['Enums']["unit_of_measure"],"unit_price"?: number | null,"updated_at"?: string
+                    "barcode"?: string | null,"created_at"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"notes"?: string | null,"organization_id"?: string,"sku"?: string | null,"supplier_id"?: string | null,"unit"?: Database["public"]['Enums']["unit_of_measure"],"unit_price"?: number | null,"updated_at"?: string,"vat_rate"?: number | null
                   }
                   Relationships: [
                     {
@@ -817,14 +843,14 @@ isOneToOne: false
                   ]
                 },"organizations": {
                   Row: {
-                    "account_type": Database["public"]['Enums']["account_type"],"billing_eligible": boolean,"city": string | null,"created_at": string,"email": string | null,"fiscal_data_source": string | null,"id": string,"legal_form": string | null,"legal_name": string | null,"name": string,"sales_regime": string,"sales_regime_since": string | null,"slug": string,"updated_at": string,"vat_country": string,"vat_number": string | null,"vat_validated_at": string | null
+                    "account_type": Database["public"]['Enums']["account_type"],"billing_eligible": boolean,"city": string | null,"created_at": string,"email": string | null,"fiscal_data_source": string | null,"id": string,"legal_form": string | null,"legal_name": string | null,"name": string,"sales_regime": string,"sales_regime_since": string | null,"slug": string,"updated_at": string,"vat_country": string,"vat_number": string | null,"vat_regime": string | null,"vat_validated_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_type"?: Database["public"]['Enums']["account_type"],"billing_eligible"?: boolean,"city"?: string | null,"created_at"?: string,"email"?: string | null,"fiscal_data_source"?: string | null,"id"?: string,"legal_form"?: string | null,"legal_name"?: string | null,"name": string,"sales_regime"?: string,"sales_regime_since"?: string | null,"slug": string,"updated_at"?: string,"vat_country"?: string,"vat_number"?: string | null,"vat_validated_at"?: string | null
+                    "account_type"?: Database["public"]['Enums']["account_type"],"billing_eligible"?: boolean,"city"?: string | null,"created_at"?: string,"email"?: string | null,"fiscal_data_source"?: string | null,"id"?: string,"legal_form"?: string | null,"legal_name"?: string | null,"name": string,"sales_regime"?: string,"sales_regime_since"?: string | null,"slug": string,"updated_at"?: string,"vat_country"?: string,"vat_number"?: string | null,"vat_regime"?: string | null,"vat_validated_at"?: string | null
                   }
                   Update: {
-                    "account_type"?: Database["public"]['Enums']["account_type"],"billing_eligible"?: boolean,"city"?: string | null,"created_at"?: string,"email"?: string | null,"fiscal_data_source"?: string | null,"id"?: string,"legal_form"?: string | null,"legal_name"?: string | null,"name"?: string,"sales_regime"?: string,"sales_regime_since"?: string | null,"slug"?: string,"updated_at"?: string,"vat_country"?: string,"vat_number"?: string | null,"vat_validated_at"?: string | null
+                    "account_type"?: Database["public"]['Enums']["account_type"],"billing_eligible"?: boolean,"city"?: string | null,"created_at"?: string,"email"?: string | null,"fiscal_data_source"?: string | null,"id"?: string,"legal_form"?: string | null,"legal_name"?: string | null,"name"?: string,"sales_regime"?: string,"sales_regime_since"?: string | null,"slug"?: string,"updated_at"?: string,"vat_country"?: string,"vat_number"?: string | null,"vat_regime"?: string | null,"vat_validated_at"?: string | null
                   }
                   Relationships: [
                     
@@ -1371,14 +1397,14 @@ isOneToOne: false
                   ]
                 },"recipes": {
                   Row: {
-                    "base_portions": number,"category": string | null,"created_at": string,"emoji": string | null,"id": string,"is_active": boolean,"name": string,"notes": string | null,"organization_id": string,"sell_price_per_portion": number | null,"updated_at": string,"yield_quantity": number | null,"yield_unit": Database["public"]['Enums']["unit_of_measure"]
+                    "base_portions": number,"category": string | null,"created_at": string,"emoji": string | null,"id": string,"is_active": boolean,"name": string,"notes": string | null,"organization_id": string,"sell_price_per_portion": number | null,"updated_at": string,"vat_rate": number | null,"yield_quantity": number | null,"yield_unit": Database["public"]['Enums']["unit_of_measure"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_portions": number,"category"?: string | null,"created_at"?: string,"emoji"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"notes"?: string | null,"organization_id": string,"sell_price_per_portion"?: number | null,"updated_at"?: string,"yield_quantity"?: number | null,"yield_unit"?: Database["public"]['Enums']["unit_of_measure"]
+                    "base_portions": number,"category"?: string | null,"created_at"?: string,"emoji"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"notes"?: string | null,"organization_id": string,"sell_price_per_portion"?: number | null,"updated_at"?: string,"vat_rate"?: number | null,"yield_quantity"?: number | null,"yield_unit"?: Database["public"]['Enums']["unit_of_measure"]
                   }
                   Update: {
-                    "base_portions"?: number,"category"?: string | null,"created_at"?: string,"emoji"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"notes"?: string | null,"organization_id"?: string,"sell_price_per_portion"?: number | null,"updated_at"?: string,"yield_quantity"?: number | null,"yield_unit"?: Database["public"]['Enums']["unit_of_measure"]
+                    "base_portions"?: number,"category"?: string | null,"created_at"?: string,"emoji"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"notes"?: string | null,"organization_id"?: string,"sell_price_per_portion"?: number | null,"updated_at"?: string,"vat_rate"?: number | null,"yield_quantity"?: number | null,"yield_unit"?: Database["public"]['Enums']["unit_of_measure"]
                   }
                   Relationships: [
                     {
@@ -1431,14 +1457,14 @@ isOneToOne: false
                   ]
                 },"sale_lines": {
                   Row: {
-                    "exception": string | null,"external_line_id": string | null,"external_product_ref": string,"id": string,"organization_id": string,"product_name_snapshot": string,"quantity": number,"recipe_id": string | null,"sale_id": string,"sort_order": number,"status": Database["public"]['Enums']["sale_line_status"],"unit_price": number | null
+                    "exception": string | null,"external_line_id": string | null,"external_product_ref": string,"id": string,"line_amount": number | null,"organization_id": string,"product_name_snapshot": string,"quantity": number,"recipe_id": string | null,"sale_id": string,"sort_order": number,"status": Database["public"]['Enums']["sale_line_status"],"unit_price": number | null,"vat_rate": number | null,"vat_source": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "exception"?: string | null,"external_line_id"?: string | null,"external_product_ref": string,"id"?: string,"organization_id": string,"product_name_snapshot": string,"quantity": number,"recipe_id"?: string | null,"sale_id": string,"sort_order"?: number,"status"?: Database["public"]['Enums']["sale_line_status"],"unit_price"?: number | null
+                    "exception"?: string | null,"external_line_id"?: string | null,"external_product_ref": string,"id"?: string,"line_amount"?: number | null,"organization_id": string,"product_name_snapshot": string,"quantity": number,"recipe_id"?: string | null,"sale_id": string,"sort_order"?: number,"status"?: Database["public"]['Enums']["sale_line_status"],"unit_price"?: number | null,"vat_rate"?: number | null,"vat_source"?: string | null
                   }
                   Update: {
-                    "exception"?: string | null,"external_line_id"?: string | null,"external_product_ref"?: string,"id"?: string,"organization_id"?: string,"product_name_snapshot"?: string,"quantity"?: number,"recipe_id"?: string | null,"sale_id"?: string,"sort_order"?: number,"status"?: Database["public"]['Enums']["sale_line_status"],"unit_price"?: number | null
+                    "exception"?: string | null,"external_line_id"?: string | null,"external_product_ref"?: string,"id"?: string,"line_amount"?: number | null,"organization_id"?: string,"product_name_snapshot"?: string,"quantity"?: number,"recipe_id"?: string | null,"sale_id"?: string,"sort_order"?: number,"status"?: Database["public"]['Enums']["sale_line_status"],"unit_price"?: number | null,"vat_rate"?: number | null,"vat_source"?: string | null
                   }
                   Relationships: [
                     {
@@ -1645,14 +1671,14 @@ isOneToOne: false
                   ]
                 },"suppliers": {
                   Row: {
-                    "created_at": string,"email": string,"id": string,"is_active": boolean,"name": string,"notes": string | null,"organization_id": string,"phone": string | null,"portal_token_version": number,"supplier_org_id": string | null
+                    "created_at": string,"email": string,"id": string,"is_active": boolean,"name": string,"notes": string | null,"organization_id": string,"phone": string | null,"portal_token_version": number,"supplier_org_id": string | null,"vat_number": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"email": string,"id"?: string,"is_active"?: boolean,"name": string,"notes"?: string | null,"organization_id": string,"phone"?: string | null,"portal_token_version"?: number,"supplier_org_id"?: string | null
+                    "created_at"?: string,"email": string,"id"?: string,"is_active"?: boolean,"name": string,"notes"?: string | null,"organization_id": string,"phone"?: string | null,"portal_token_version"?: number,"supplier_org_id"?: string | null,"vat_number"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"email"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"notes"?: string | null,"organization_id"?: string,"phone"?: string | null,"portal_token_version"?: number,"supplier_org_id"?: string | null
+                    "created_at"?: string,"email"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"notes"?: string | null,"organization_id"?: string,"phone"?: string | null,"portal_token_version"?: number,"supplier_org_id"?: string | null,"vat_number"?: string | null
                   }
                   Relationships: [
                     {
@@ -2124,7 +2150,7 @@ isOneToOne: false
                   ]
                 },"v_recipe_cost_breakdown": {
                   Row: {
-                    "ingredient_name": string,"ingredient_product_id": string,"line_cost": number | null,"organization_id": string,"price_unit": Database["public"]['Enums']["unit_of_measure"],"quantity": number,"recipe_id": string,"recipe_ingredient_id": string,"sort_order": number,"unit": Database["public"]['Enums']["unit_of_measure"],"unit_price": number | null
+                    "ingredient_name": string,"ingredient_product_id": string,"line_cost": number | null,"organization_id": string,"price_unit": Database["public"]['Enums']["unit_of_measure"],"quantity": number,"recipe_id": string,"recipe_ingredient_id": string,"sort_order": number,"unit": Database["public"]['Enums']["unit_of_measure"],"unit_price": number | null,"vat_rate": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -2162,7 +2188,7 @@ isOneToOne: false
                   ]
                 },"v_recipe_costs": {
                   Row: {
-                    "base_portions": number,"batch_cost": number | null,"category": string | null,"cost_per_portion": number | null,"emoji": string | null,"ingredient_count": number | null,"is_active": boolean,"margin_pct": number | null,"name": string,"organization_id": string,"priced_ingredient_count": number | null,"recipe_id": string,"sell_price_per_portion": number | null
+                    "base_portions": number,"batch_cost": number | null,"category": string | null,"cost_per_portion": number | null,"emoji": string | null,"ingredient_count": number | null,"is_active": boolean,"margin_basis": string | null,"margin_cost_per_portion": number | null,"margin_pct": number | null,"name": string,"organization_id": string,"priced_ingredient_count": number | null,"recipe_id": string,"revenue_per_portion": number | null,"sell_price_per_portion": number | null,"sell_vat_rate": number | null,"vat_missing_count": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -2314,6 +2340,9 @@ isOneToOne: false
                            },
 "discard_work_draft":
 { Args: { "p_kind": string,"p_scope"?: string,"p_seq"?: number,"p_writer_id"?: string }; Returns: boolean
+                           },
+"effective_vat_regime":
+{ Args: { "p_legal_form": string,"p_regime": string }; Returns: string
                            },
 "find_delivery_note_receipt":
 { Args: { "p_date": string,"p_number": string,"p_supplier_id": string }; Returns: string
@@ -2544,6 +2573,11 @@ isOneToOne: false
                            },
 "unit_conversion_factor":
 { Args: { "p_from": Database["public"]['Enums']["unit_of_measure"],"p_to": Database["public"]['Enums']["unit_of_measure"] }; Returns: number
+                           },
+"vat_monthly":
+{ Args: { "p_from": string,"p_to": string }; Returns: {
+              "gross": number,"items": number,"month": string,"recipe_rate_gross": number,"side": string,"tax": number,"taxable": number,"vat_nature": string,"vat_rate": number
+            }[]
                            },
 "whatsapp_close_links":
 { Args: { "p_link_ids": (string)[],"p_reason": string }; Returns: number

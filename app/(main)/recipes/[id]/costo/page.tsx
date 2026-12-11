@@ -18,6 +18,8 @@ import { getRecipeCostBreakdown } from '@/modules/reporting/service';
 import { recipeCostState } from '@/modules/reporting/cost-status';
 import type { Recipe } from '@/modules/catalog/types';
 import { CompleteCostFlow, type CostFlowLine } from './CompleteCostFlow';
+import { getFiscalPolicy } from '@/modules/identity/service';
+import { fiscalPolicy, sellPriceHint } from '@/modules/identity/fiscal-regime';
 
 export const metadata: Metadata = { title: 'Costo della ricetta' };
 export const dynamic = 'force-dynamic';
@@ -33,7 +35,9 @@ export default async function RecipeCostPage(props: { params: Promise<{ id: stri
   const [params, query] = await Promise.all([props.params, props.searchParams]);
   const returnTo = query.da === 'oggi' || query.da === 'costi' ? RETURN_TO[query.da] : null;
   // Ricetta e distinta dipendono solo dall'id: si leggono insieme, non una dopo l'altra.
-  const [recipeRes, breakdownRes] = await Promise.allSettled([getRecipe(params.id), getRecipeCostBreakdown(params.id)]);
+  const [recipeRes, breakdownRes, policyRes] = await Promise.allSettled([getRecipe(params.id), getRecipeCostBreakdown(params.id), getFiscalPolicy()]);
+  // Regime IVA (104): come va scritto il prezzo. Se non si legge, vale il netto di oggi.
+  const policy = policyRes.status === 'fulfilled' ? policyRes.value : fiscalPolicy(null, null);
   if (recipeRes.status === 'rejected') notFound();
   const recipe: Recipe = recipeRes.value;
   if (breakdownRes.status === 'rejected') throw breakdownRes.reason;
@@ -43,6 +47,7 @@ export default async function RecipeCostPage(props: { params: Promise<{ id: stri
     basePortions: recipe.basePortions,
     sellPricePerPortion: recipe.sellPricePerPortion,
     lines: breakdown,
+    vat: { regime: policy.regime, sellVatRate: recipe.vatRate },
   });
 
   const lines: CostFlowLine[] = breakdown.map((l) => ({
@@ -74,6 +79,7 @@ export default async function RecipeCostPage(props: { params: Promise<{ id: stri
         recipeId={recipe.id}
         basePortions={recipe.basePortions}
         sellPricePerPortion={recipe.sellPricePerPortion}
+        sellPriceHint={sellPriceHint(policy)}
         state={state}
         lines={lines}
         originsAvailable={origins !== null}

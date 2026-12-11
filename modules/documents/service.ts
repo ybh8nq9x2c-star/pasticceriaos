@@ -19,6 +19,7 @@ import {
   isPriceProposalEligible, proposeInvoicePrices, type InvoicePriceProposal,
 } from './invoice-prices';
 import * as repo from './repository';
+import { refreshVatCheck } from './vat';
 import { normalizeName } from './matching';
 import { compareDocument, type VerificationLimit } from './compare';
 import { createDocumentSchema, supplierUploadSchema, resolveAnomalySchema } from './schemas';
@@ -165,6 +166,7 @@ export async function acquireDocument(raw: unknown, file?: File | null): Promise
     unit:                l.unit,
     unitPrice:           l.unitPrice,
     source:              l.source ?? 'operator',
+    vatRate:             l.vatRate ?? null,
   }));
 
   const twins = await repo.findTwins(orgId, {
@@ -240,6 +242,9 @@ export async function acquireDocument(raw: unknown, file?: File | null): Promise
     if (again) return { documentId: again.id, reused: 'same_file', fileStored: !!again.storagePath, comparison: null };
     throw err;
   }
+
+  // 106 — quadratura IVA di fatture e note di credito: un esito in più, mai un blocco.
+  await refreshVatCheck(documentId).catch(() => null);
 
   return {
     documentId,

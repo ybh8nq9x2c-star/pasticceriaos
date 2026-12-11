@@ -208,7 +208,8 @@ test('D2 · 5 g contro 5 kg ricevuti: il DDT non passa come uguale', async ({ br
   await newDocumentFromOrder(page, orderB, { type: 'delivery_note', number: 'DDT-R3-E2E-2' });
   // Sul foglio c'è scritto «5 g»: l'operatore corregge la riga precompilata (5 kg).
   const line = page.locator('.grid.grid-cols-12').filter({ visible: true }).first();
-  await line.locator('select').selectOption('g');
+  // Il primo menu della riga è l'unità; il secondo (106) è l'aliquota IVA.
+  await line.locator('select').first().selectOption('g');
   await expect(page.getByTestId('document-copied-lines')).toHaveAttribute('data-copied', '0');
   await submitDocument(page);
   expect(documentStatus('DDT-R3-E2E-2')).not.toBe('matched');

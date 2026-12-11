@@ -121,6 +121,7 @@ export async function insertIngredient(orgId: string, input: CreateIngredientInp
       sku:         input.sku || null,
       unit:        input.unit,
       supplier_id: input.supplierId || null,
+      vat_rate:    input.vatRate ?? null,
       // ADR 007 (069): il prodotto nasce senza prezzo; il service lo registra
       // con record_ingredient_price (il guard rifiuta un unit_price dal client).
       notes:       input.notes || null,
@@ -140,8 +141,9 @@ export async function patchIngredient(id: string, input: UpdateIngredientInput):
   // il service lo registra con recordIngredientPrice.
   const patch: {
     name?: string; sku?: string | null; unit?: UpdateIngredientInput['unit']; supplier_id?: string | null;
-    notes?: string | null; is_active?: boolean;
+    notes?: string | null; is_active?: boolean; vat_rate?: number | null;
   } = {};
+  if (input.vatRate !== undefined)    patch.vat_rate = input.vatRate;
   if (input.name !== undefined)       patch.name = input.name;
   if (input.sku !== undefined)        patch.sku = input.sku || null;
   if (input.unit !== undefined)       patch.unit = input.unit;
@@ -249,6 +251,7 @@ export async function insertRecipe(orgId: string, input: CreateRecipeInput): Pro
       emoji:         input.emoji || null,
       base_portions: input.basePortions,
       sell_price_per_portion: input.sellPricePerPortion ?? null,
+      vat_rate:      input.vatRate ?? null,
       notes:         input.notes || null,
     })
     .select()
@@ -287,7 +290,7 @@ export async function deleteRecipeIngredients(recipeId: string): Promise<void> {
 
 export async function patchRecipe(
   id: string,
-  fields: { name?: string; category?: string | null; emoji?: string | null; basePortions?: number; sellPricePerPortion?: number | null; notes?: string | null; isActive?: boolean },
+  fields: { name?: string; category?: string | null; emoji?: string | null; basePortions?: number; sellPricePerPortion?: number | null; vatRate?: number | null; notes?: string | null; isActive?: boolean },
 ): Promise<void> {
   const supabase = await createClient();
   const { error } = await supabase
@@ -298,6 +301,7 @@ export async function patchRecipe(
       emoji:         fields.emoji,
       base_portions: fields.basePortions,
       sell_price_per_portion: fields.sellPricePerPortion,
+      vat_rate:      fields.vatRate,
       notes:         fields.notes,
       is_active:     fields.isActive,
     })
@@ -457,6 +461,7 @@ function toIngredient(row: any): IngredientProduct {
     sku:            row.sku,
     unit:           row.unit,
     unitPrice:      row.unit_price,
+    vatRate:        row.vat_rate === null || row.vat_rate === undefined ? null : Number(row.vat_rate),
     notes:          row.notes,
     isActive:       row.is_active,
     createdAt:      row.created_at,
@@ -476,6 +481,7 @@ function toRecipe(row: any): Recipe {
     sellPricePerPortion: row.sell_price_per_portion !== null && row.sell_price_per_portion !== undefined
       ? Number(row.sell_price_per_portion)
       : null,
+    vatRate:        row.vat_rate === null || row.vat_rate === undefined ? null : Number(row.vat_rate),
     notes:          row.notes,
     isActive:       row.is_active,
     createdAt:      row.created_at,

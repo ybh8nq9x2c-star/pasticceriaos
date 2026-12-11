@@ -33,6 +33,8 @@ const lineSchema = z.object({
   lotsRead: z.array(z.object({ lot: z.string().max(60).nullable(), expiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).nullable() }).strict()).max(10).nullable(),
   expiryRead: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).nullable(),
   expiryUnreadable: z.boolean(),
+  /** 106 — aliquota IVA stampata sulla riga, in percento, com'è sul documento. */
+  vatRate: z.number().positive().max(100).nullable().optional(),
 }).strict();
 export const practiceDocumentSchema = z.object({
   supplierId: z.string().uuid().nullable(),
@@ -94,7 +96,7 @@ export async function archivePracticeDocument(raw: unknown, file: File): Promise
       quantity: l.quantity, unit: l.unit, doc_quantity: l.docQuantity, doc_unit: l.docUnit,
       list_price: l.listPrice, price_unit: l.priceUnit, discount: l.discount, line_total: l.lineNet,
       unit_price: l.normalized, normalized_price: l.normalized, normalized_unit: l.normalizedUnit,
-      price_status: l.priceStatus, source: 'document_read' as const,
+      price_status: l.priceStatus, source: 'document_read' as const, vat_rate: l.vatRate ?? null,
     })));
     if (error && error.code !== '23505') throw mapSupabaseError(error);
   }

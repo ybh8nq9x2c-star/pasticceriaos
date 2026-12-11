@@ -123,9 +123,22 @@ export interface RecipeCost {
   batchCost: number | null;
   /** Valorizzato solo se TUTTI gli ingredienti hanno prezzo e unità convertibile. */
   costPerPortion: number | null;
-  /** Valorizzato solo se costPerPortion è completo e sell price impostato. */
+  /** Margine secondo il regime IVA (105); null se manca un dato: vedi marginBasis. */
   marginPct: number | null;
+  /** Aliquota IVA di vendita della ricetta; null = non indicata. */
+  sellVatRate: number | null;
+  /** Ingredienti della distinta senza aliquota IVA d'acquisto. */
+  vatMissingCount: number;
+  /** Quale regola ha prodotto il margine, o perché manca. */
+  marginBasis: MarginBasis | 'no_sell_price' | 'cost_incomplete';
+  /** Ricavo per porzione usato nel margine (prezzo in vetrina, o senza IVA in ordinario). */
+  revenuePerPortion: number | null;
+  /** Costo per porzione usato nel margine (con l'IVA pagata, in forfettario). */
+  marginCostPerPortion: number | null;
 }
+
+/** Regola del margine (vista v_recipe_costs, 105). */
+export type MarginBasis = 'as_entered' | 'net_of_vat' | 'vat_as_cost' | 'sell_vat_rate_missing' | 'purchase_vat_missing';
 
 export interface RecipeCostLine {
   recipeIngredientId: string;
@@ -137,6 +150,8 @@ export interface RecipeCostLine {
   unitPrice: number | null;
   lineCost: number | null;
   sortOrder: number;
+  /** Aliquota IVA d'acquisto dell'ingrediente; null = non indicata. */
+  vatRate: number | null;
 }
 
 // ---------------------------------------------------------------------------

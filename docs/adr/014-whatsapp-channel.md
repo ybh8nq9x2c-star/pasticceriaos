@@ -174,6 +174,8 @@ Archiviare una fattura non aggiorna i prezzi. La stessa foto può voler dire arc
 | «Com'è andata oggi?» | — | `summary.today` → `getDashboardSummary` | nessuno | Oggi |
 | «Perché il costo della brioche è cambiato?» · «Quanto costa una porzione di crostata?» (R5) | ricetta | `costs.recipe_change` → `getRecipeCostBreakdown` + `getPriceTimeline` (`cost-trend`) | nessuno: costo per porzione oggi e 30 giorni fa, con il prezzo che è cambiato e da dove viene | Oggi › Costi |
 | «Quanto abbiamo speso questo mese?» (R5) | periodo (mesi) | `purchases.spend` → `getMonthlySpend` | nessuno: spesa degli ordini ricevuti, dichiarata come calcolo (non fatture né pagamenti) | Analytics |
+| «Che regime IVA ho?» (104) | — | `fiscal.regime` → `getFiscalProfile` | nessuno: regime IVA e base IVA delle cifre in chat; cambiarlo resta del sito (P0261) | Impostazioni › Dati fiscali |
+| «IVA di novembre?» · «Riepilogo IVA» (108) | mese | `fiscal.vat_month` → `fiscal.getVatMonthly` (`vat_monthly`) | nessuno: stima di IVA su vendite (per aliquota) e fatture d'acquisto del mese, la stessa del grafico in Analisi; non è la liquidazione | Analisi › IVA mese per mese |
 | «Cosa c'è da decidere?» · «Cosa devo sistemare?» (R5) | — | `queue.causes` → `readDecisionQueue` | nessuno: eccezioni aperte raggruppate per causa, con la correzione di ciascuna | Da confermare |
 
 ### Ricette e costi (2026-12-06)

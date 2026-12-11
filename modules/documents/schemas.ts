@@ -3,6 +3,7 @@
 // =============================================================================
 
 import { z } from 'zod';
+import { vatRateField } from '@/modules/fiscal/vat';
 
 const UNITS = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'] as const;
 const DOC_TYPES = ['order_confirmation', 'delivery_note', 'invoice', 'credit_note'] as const;
@@ -28,6 +29,8 @@ export const documentLineSchema = z.object({
     .pipe(z.number().positive('Quantità riga > 0')),
   unit: z.enum(UNITS),
   unitPrice: moneyField,
+  /** 106 — aliquota IVA della riga (4, 5, 10, 22); assente o vuota = non indicata. */
+  vatRate: vatRateField,
   /** 091 — provenienza: letta dal documento, scritta dall'operatore, copiata dall'ordine. */
   source: z.enum(['document_read', 'operator', 'order_copy']).optional(),
 });

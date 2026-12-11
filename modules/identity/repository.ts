@@ -6,10 +6,12 @@
 
 import { createClient } from '@/lib/supabase/server';
 import type { Database } from '@/lib/database.types';
+import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 import { createMarketplaceClient } from '@/modules/marketplace/db';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import type { Organization, OrgMember, CreateOrganizationResult, FiscalProfile } from './types';
 import { normalizeLegalForm, type FiscalDataSource } from './vat';
+import { normalizeVatRegime } from './fiscal-regime';
 import type { OnboardingInput } from './schemas';
 import { slugify } from '@/lib/utils';
 
@@ -76,7 +78,7 @@ export async function setOrganizationFiscalProfile(
   orgId: string,
   fields: FiscalProfile,
 ): Promise<void> {
-  const supabase = await createClient();
+  const supabase = await createClient<GeneratedDatabase>();
   const { error } = await supabase
     .from('organizations')
     .update({
@@ -84,6 +86,7 @@ export async function setOrganizationFiscalProfile(
       vat_country:        fields.vatCountry,
       legal_name:         fields.legalName,
       legal_form:         fields.legalForm,
+      vat_regime:         fields.vatRegime,
       fiscal_data_source: fields.fiscalDataSource,
       vat_validated_at:   fields.vatValidatedAt,
       billing_eligible:   fields.billingEligible,
@@ -93,12 +96,12 @@ export async function setOrganizationFiscalProfile(
   if (error) throw mapSupabaseError(error);
 }
 
-/** Legge il profilo fiscale dell'organizzazione (colonne 038). */
+/** Legge il profilo fiscale dell'organizzazione (colonne 038 + regime IVA 104). */
 export async function getFiscalProfile(orgId: string): Promise<FiscalProfile> {
-  const supabase = await createClient();
+  const supabase = await createClient<GeneratedDatabase>();
   const { data, error } = await supabase
     .from('organizations')
-    .select('vat_number, vat_country, legal_name, legal_form, fiscal_data_source, vat_validated_at, billing_eligible')
+    .select('vat_number, vat_country, legal_name, legal_form, vat_regime, fiscal_data_source, vat_validated_at, billing_eligible')
     .eq('id', orgId)
     .single();
 
@@ -108,6 +111,7 @@ export async function getFiscalProfile(orgId: string): Promise<FiscalProfile> {
     vatCountry:       data.vat_country,
     legalName:        data.legal_name,
     legalForm:        normalizeLegalForm(data.legal_form),
+    vatRegime:        normalizeVatRegime(data.vat_regime),
     fiscalDataSource: (data.fiscal_data_source as FiscalDataSource | null) ?? null,
     vatValidatedAt:   data.vat_validated_at,
     billingEligible:  data.billing_eligible,

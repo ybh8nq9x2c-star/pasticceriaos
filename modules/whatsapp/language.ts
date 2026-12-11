@@ -122,6 +122,8 @@ const LEXICON = [
   // («che bella giornata» non parla di una bolla).
   'bella', 'bello', 'belle', 'belli', 'balla', 'bollo', 'bolli', 'porta', 'porto', 'posta', 'posto', 'conto', 'conti',
   'pezza', 'pazzo', 'ordina', 'ordine', 'ordini', 'fatta', 'fatto', 'fatte', 'fatti', 'tutta', 'tutto', 'tutte', 'tutti',
+  // IVA (104): termini fiscali che non vanno «corretti» verso altre parole del canale.
+  'regime', 'iva', 'fiscale', 'forfettario', 'ordinario', 'liquidazione', 'versare',
 ];
 
 /** Refuso tipico su parole corte: una doppia mancata («buro» → «burro», «pana» → «panna»). */

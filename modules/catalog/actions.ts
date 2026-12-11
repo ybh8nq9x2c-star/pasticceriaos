@@ -116,6 +116,7 @@ export async function createIngredientAction(
       unit:       formData.get('unit'),
       supplierId: formData.get('supplierId'),
       unitPrice:  formData.get('unitPrice'),
+      vatRate:    formData.get('vatRate') as string | null,
       notes:      formData.get('notes'),
     });
   } catch (err) {
@@ -138,6 +139,7 @@ export async function updateIngredientAction(
       unit:       formData.get('unit'),
       supplierId: formData.get('supplierId'),
       unitPrice:  formData.get('unitPrice'),
+      vatRate:    formData.get('vatRate') as string | null,
       notes:      formData.get('notes'),
       isActive:   formData.get('isActive') === 'true',
     });
@@ -205,6 +207,7 @@ export async function createRecipeAction(
       emoji:        formData.get('emoji'),
       basePortions: formData.get('basePortions'),
       sellPricePerPortion: formData.get('sellPricePerPortion') as string | null,
+      vatRate:      formData.get('vatRate') as string | null,
       notes:        formData.get('notes'),
       ingredients,
     });
@@ -235,6 +238,7 @@ export async function updateRecipeAction(
       emoji:        formData.get('emoji'),
       basePortions: formData.get('basePortions'),
       sellPricePerPortion: formData.get('sellPricePerPortion') as string | null,
+      vatRate:      formData.get('vatRate') as string | null,
       notes:        formData.get('notes'),
       isActive:     formData.get('isActive') === 'true',
       ...(ingredients !== undefined ? { ingredients } : {}),

@@ -70,9 +70,23 @@ describe('miposAdapter.parsePayload', () => {
     expect(r.store_id).toBe('STORE-1');
     expect(r.total_cents).toBe(480);
     expect(r.lines).toEqual([
-      { pos_item_id: 'PLU-1', pos_item_name: 'Cornetto', quantity: 2, unit_price_cents: 120 },
-      { pos_item_id: 'PLU-2', pos_item_name: 'Torta', quantity: 1, unit_price_cents: 240 },
+      { pos_item_id: 'PLU-1', pos_item_name: 'Cornetto', quantity: 2, unit_price_cents: 120, vat_rate: null },
+      { pos_item_id: 'PLU-2', pos_item_name: 'Torta', quantity: 1, unit_price_cents: 240, vat_rate: null },
     ]);
+  });
+
+  it('107 — aliquota IVA della riga: letta se la cassa la comunica (vat_rate, tax_rate, vat_percent), mai presunta', () => {
+    const r = miposAdapter.parsePayload({ type: 'receipt.closed', receipt: { id: 'RCP-IVA', items: [
+      { plu: 'A', name: 'Cornetto', qty: 2, price_cents: 120, vat_rate: 10 },
+      { plu: 'B', name: 'Pane', qty: 1, price_cents: 300, tax_rate: 4 },
+      { plu: 'C', name: 'Acqua', qty: 1, price_cents: 100, vat_percent: 22 },
+      { plu: 'D', name: 'Senza', qty: 1, price_cents: 100 },
+      { plu: 'E', name: 'Assurda', qty: 1, price_cents: 100, vat_rate: 250 },
+      { plu: 'F', name: 'Nulla', qty: 1, price_cents: 100, vat_rate: null },
+      { plu: 'G', name: 'Testo', qty: 1, price_cents: 100, vat_rate: '10' },
+      { plu: 'H', name: 'Vuota', qty: 1, price_cents: 100, vat_rate: '' },
+    ] } });
+    expect(r.lines.map((l) => l.vat_rate)).toEqual([10, 4, 22, null, null, null, 10, null]);
   });
 
   it('void/refund → is_reversal true', () => {
@@ -88,7 +102,7 @@ describe('miposAdapter.parsePayload', () => {
       items: [{ plu: 'X', name: 'Y', qty: 3, price_cents: 50 }],
     });
     expect(r.external_receipt_id).toBe('RCP-9');
-    expect(r.lines[0]).toEqual({ pos_item_id: 'X', pos_item_name: 'Y', quantity: 3, unit_price_cents: 50 });
+    expect(r.lines[0]).toEqual({ pos_item_id: 'X', pos_item_name: 'Y', quantity: 3, unit_price_cents: 50, vat_rate: null });
   });
 
   it('id ricevuta mancante → errore', () => {

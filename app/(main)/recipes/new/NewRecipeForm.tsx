@@ -10,6 +10,7 @@ import { useState, useActionState } from 'react';
 import Link from 'next/link';
 import { IDLE_STATE } from '@/lib/utils';
 import { createRecipeAction } from '@/modules/catalog/actions';
+import { VatRateSelect } from '@/components/ui/VatRateSelect';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 
 const UNITS = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'] as const;
@@ -33,7 +34,7 @@ let keyCounter = 0;
 const fieldClass = 'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
 
-export function NewRecipeForm({ ingredientOptions }: { ingredientOptions: IngredientOption[] }) {
+export function NewRecipeForm({ ingredientOptions, sellPriceHint }: { ingredientOptions: IngredientOption[]; sellPriceHint: string }) {
   const [state, formAction] = useActionState(createRecipeAction, IDLE_STATE);
   const [rows, setRows] = useState<IngredientRow[]>([
     { key: ++keyCounter, ingredientProductId: '', quantity: '', unit: 'g' },
@@ -140,7 +141,7 @@ export function NewRecipeForm({ ingredientOptions }: { ingredientOptions: Ingred
           <div>
             <label htmlFor="recipe-new-sellPricePerPortion" className={labelClass}>
               Prezzo di vendita per porzione (€){' '}
-              <span className="text-ink-muted font-normal text-xs">(opz. — abilita il margine nel food cost)</span>
+              <span className="text-ink-muted font-normal text-xs">({sellPriceHint} · opz. — abilita il margine nel food cost)</span>
             </label>
             <input
               id="recipe-new-sellPricePerPortion"
@@ -151,6 +152,14 @@ export function NewRecipeForm({ ingredientOptions }: { ingredientOptions: Ingred
               placeholder="es. 4,50"
               className={fieldClass}
             />
+          </div>
+
+          <div>
+            <label htmlFor="recipe-new-vatRate" className={labelClass}>
+              Aliquota IVA di vendita{' '}
+              <span className="text-ink-muted font-normal text-xs">(opz. — in regime ordinario serve per il margine)</span>
+            </label>
+            <VatRateSelect id="recipe-new-vatRate" defaultValue={null} className={fieldClass} testId="recipe-vat-rate" />
           </div>
 
           <div>

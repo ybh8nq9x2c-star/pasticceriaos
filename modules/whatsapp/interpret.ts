@@ -21,7 +21,7 @@ import {
 import { convertQty } from '@/modules/goods-receipts/units';
 import { OVEN_DURATIONS } from '@/modules/production/oven-schedule';
 import { findMentions, type Ambiguity, type Mention, type Ref } from './resolve';
-import { salesPeriod } from './sales-period';
+import { salesPeriod, vatMonth } from './sales-period';
 import { addDays } from '@/modules/sales/coverage';
 import { courtesyFor, guideFor, guideReply, refusalFor, type RefusalRule } from './guide';
 import {
@@ -449,9 +449,21 @@ function asksSales(clause: Clause): boolean {
 const SPEND_WORDS = /\b(?:spes[oae]|spendiamo|spendo|acquisti)\b/u;
 const COST_WORDS = /\b(?:cost[oi]|costa|costano)\b/u;
 const ASKING = /\b(?:perche|come mai|quant[oaie]|cambiat\w*|aumentat\w*|salit\w*|sces\w*|diminuit\w*|dimmi|mostra\w*|fammi vedere)\b/u;
+/** «IVA di novembre?», «riepilogo IVA», «IVA sugli acquisti del mese scorso» (108): il riepilogo IVA di un mese. */
+function asksVatMonth(clause: Clause): boolean {
+  const t = clause.text;
+  return clause.recipes.length === 0 && clause.ingredients.length === 0 && /\biva\b/u.test(t) && !/\bregime\b|\bforfettari\w*\b|\baliquot\w*\b/u.test(t) &&
+    !/\b(?:fattura|ddt|bolla|documento|scontrino)\b/u.test(t) &&
+    (/\b(?:riepilogo|riassunto|situazione|stima|totale|quanta|quant e|com e|come va|a credito|a debito|mese|mesi)\b/u.test(t) ||
+      /\biva (?:di|del|dello|della|a|in|su|sugli|sulle|degli|delle|per)\b/u.test(t) || /^(?:l )?iva$/u.test(t) ||
+      /\b(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b/u.test(t));
+}
+
 function asksInsight(clause: Clause): boolean {
   const t = clause.text;
   if (clause.ingredients.length > 0) return false;
+  // «IVA del mese scorso», «IVA di ottobre» (108): il passato è il periodo del riepilogo, non un racconto.
+  if (asksVatMonth(clause)) return true;
   return (SPEND_WORDS.test(t) && clause.recipes.length === 0 && !/\blista\b/u.test(t)) || (COST_WORDS.test(t) && (clause.question || ASKING.test(t)));
 }
 
@@ -1118,11 +1130,24 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   // «come si fa un ordine?»: chiede come si usa il canale, non lo stato degli ordini.
   if (/^come (?:si fa|si fanno|faccio|facciamo|funziona|si usa|si registra)\b/u.test(t)) return { type: 'unknown', said: clause.said };
 
+  // «IVA di novembre?», «riepilogo IVA del mese», «IVA sugli acquisti di ottobre» (108): il riepilogo del mese.
+  // Dopo la guida: «quanta IVA devo versare?» e la liquidazione restano fuori (none.vat_settlement), il regime
+  // è un'altra lettura (fiscal.regime), l'IVA di UN documento o di una ricetta non è il riepilogo.
+  if (asksVatMonth(clause)) {
+    return read('fiscal.vat_month', { month: vatMonth(t, ctx.today) });
+  }
+
   // ── Consultazioni trasversali: ricette, fornitore e prezzo, movimenti, margini ──
   const looked = consult(clause, ctx, future, supplier);
   if (looked) return looked;
 
   // ── R5: letture su coda, costi e spesa (mai una scrittura) ────────────────
+  // «che regime IVA ho?», «sono in forfettario?»: il profilo fiscale (104). Cambiarlo è del sito
+  // (guida site.vat_regime, prima di qui). «regime» da solo è anche quello delle vendite (manuale/cassa).
+  if (clause.recipes.length === 0 && clause.ingredients.length === 0 && clause.quantities.length === 0 &&
+      (/\bregime (?:iva|fiscale)\b/u.test(t) || /\b(?:siamo|sono|sei) (?:in|nel) (?:regime )?(?:forfettari\w*|ordinari\w*)\b/u.test(t) || /\bforfettari\w*\b.*\bordinari\w*\b|\bordinari\w*\b.*\bforfettari\w*\b/u.test(t))) {
+    return read('fiscal.regime');
+  }
   // «cosa c'è da decidere?», «cosa devo sistemare?», «eccezioni aperte»
   if (/\b(?:da (?:decidere|sistemare|risolvere|confermare)|(?:devo|dobbiamo) (?:decidere|sistemare|risolvere)|in sospeso|eccezion\w*)\b/u.test(t) &&
       clause.recipes.length === 0 && clause.ingredients.length === 0 && clause.quantities.length === 0 &&

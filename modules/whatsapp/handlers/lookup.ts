@@ -6,6 +6,7 @@
 //   • inventory.movements     — «quanta farina ho usato questa settimana?», «cosa ho buttato?» → Magazzino › Movimenti
 //   • costs.recipe_margin     — «che margine ho sulla brioche?», «quali ricette costano di più?» → Ricette › (ricetta) › Costo
 // Nessuna scrive, nessuna esporta: gli elenchi sono limitati e dichiarano quando sono parziali.
+import { marginBasisNote } from '@/modules/reporting/cost-status';
 import { z } from 'zod';
 import { formatUnitPrice } from '@/lib/price-format';
 import { formatCurrency } from '@/lib/utils';
@@ -17,6 +18,8 @@ import { movementSourceName } from '@/modules/inventory/answer';
 import * as reporting from '@/modules/reporting/service';
 import { formatQty } from '../language';
 import { siteLink } from '../site-link';
+import { getFiscalPolicy } from '@/modules/identity/service';
+import { fiscalPolicy, marginVatNote } from '@/modules/identity/fiscal-regime';
 import { READERS, type ReadAction } from '../contract';
 
 const uuid = z.string().uuid();
@@ -150,6 +153,8 @@ export const movements: ReadAction<{ from: string; to: string; label: string; ki
 
 const MAX_RANKED = 10;
 const MARGIN_NOTE = 'È il solo costo degli ingredienti ai prezzi registrati: non conta lavoro, energia e confezioni.';
+/** Base IVA del margine (104): la stessa nota della scheda ricetta nel sito. */
+const marginVat = () => getFiscalPolicy().catch(() => fiscalPolicy(null, null)).then(marginVatNote);
 
 export const recipeMargin: ReadAction<{ recipeId?: string }> = {
   id: 'costs.recipe_margin', kind: 'read', domain: 'riepiloghi', roles: READERS,
@@ -166,16 +171,27 @@ export const recipeMargin: ReadAction<{ recipeId?: string }> = {
           `Si completa dal sito, in ${where(`/recipes/${cost.recipeId}/costo`, `Ricette › ${cost.name} › Costo`)}.`,
         ];
       }
+      const basis = marginBasisNote(cost);
+      if (cost.marginBasis === 'sell_vat_rate_missing' || cost.marginBasis === 'purchase_vat_missing') {
+        return [
+          `${cost.name}: costo ingredienti ${euro(cost.costPerPortion)} a porzione, prezzo di vendita ${euro(cost.sellPricePerPortion as number)}.`,
+          `${basis} Si indica dal sito, in ${cost.marginBasis === 'sell_vat_rate_missing'
+            ? where(`/recipes/${cost.recipeId}/edit`, `Ricette › ${cost.name} › Modifica`) : where('/ingredients', 'Ingredienti')}.`,
+          MARGIN_NOTE,
+        ];
+      }
       if (cost.sellPricePerPortion === null || cost.marginPct === null) {
         return [
           `${cost.name}: costo ingredienti ${euro(cost.costPerPortion)} a porzione.`,
           `Il prezzo di vendita a porzione non è impostato, quindi non posso calcolare il margine. Si imposta dal sito, in ${where(`/recipes/${cost.recipeId}/edit`, `Ricette › ${cost.name} › Modifica`)}.`,
           MARGIN_NOTE,
+          await marginVat(),
         ];
       }
       return [
         `${cost.name}: costo ingredienti ${euro(cost.costPerPortion)} a porzione, prezzo di vendita ${euro(cost.sellPricePerPortion)} → margine ${formatQty(Math.round(cost.marginPct * 10) / 10)}%.`,
         MARGIN_NOTE,
+        basis ?? await marginVat(),
       ];
     }
     const all = (await reporting.getRecipeCosts()).filter((c) => c.isActive);
@@ -188,6 +204,7 @@ export const recipeMargin: ReadAction<{ recipeId?: string }> = {
       ...complete.slice(0, MAX_RANKED).map((c) => `• ${c.name}: ${euro(c.costPerPortion as number)}${c.marginPct !== null ? ` · margine ${formatQty(Math.round(c.marginPct * 10) / 10)}%` : ''}`),
       ...(open > 0 ? [`${open} ${open === 1 ? 'ricetta ha' : 'ricette hanno'} il costo incompleto e non ${open === 1 ? 'è' : 'sono'} in classifica.`] : []),
       MARGIN_NOTE,
+      ...(complete.some((c) => c.marginPct !== null) ? [await marginVat()] : []),
     ];
   },
 };

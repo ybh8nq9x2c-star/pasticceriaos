@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { RECEIPTS_PER_PAGE, SalesSection } from '@/components/analytics/SalesSection';
+import { VatMonthlyChart } from '@/components/analytics/VatMonthlyChart';
 import { DetailDisclosure } from '@/components/ui/DetailDisclosure';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { formatQuantity } from '@/components/ui/QuantityFact';
@@ -9,6 +10,7 @@ import { SourceStamp } from '@/components/ui/SourceStamp';
 import { formatUnitPrice } from '@/lib/price-format';
 import { sectionSource, settleSources, type SourceRead } from '@/lib/source-status';
 import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
+import { getVatMonthly } from '@/modules/fiscal/service';
 import { requireSession } from '@/modules/identity/service';
 import { DISPATCH_COPY } from '@/modules/ordering/status-display';
 import { getPosHealth } from '@/modules/pos/service';
@@ -109,6 +111,7 @@ export default async function AnalyticsPage(props: {
     monthlySpend: getMonthlySpend(6),
     ingredientStats: getIngredientPurchaseStats(10),
     recipes: getRecipeCosts(),
+    vat: getVatMonthly({ count: 6 }),
   }, {
     salesDays: 'vendite per giorno',
     salesBefore: 'vendite del periodo precedente',
@@ -121,6 +124,7 @@ export default async function AnalyticsPage(props: {
     monthlySpend: 'spesa da ordini ricevuti',
     ingredientStats: 'spesa per ingrediente da ordini ricevuti',
     recipes: 'costi delle ricette',
+    vat: 'IVA di vendite e fatture d’acquisto',
   });
 
   const { stock, orders, monthlySpend, ingredientStats, salesDays } = values;
@@ -189,7 +193,7 @@ export default async function AnalyticsPage(props: {
 
       <section data-testid="analytics-block-tendenze" aria-labelledby="analytics-trends" className="space-y-4">
         <h2 id="analytics-trends" className="text-xl font-semibold text-ink">Tendenze</h2>
-        <AnalyticsSource section="tendenze" reads={[reads.monthlySpend, reads.stock, reads.orders]} />
+        <AnalyticsSource section="tendenze" reads={[reads.monthlySpend, reads.vat, reads.stock, reads.orders]} />
         <div className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
           <h3 className="text-base font-semibold text-ink">Spesa mensile</h3>
           <p className="text-xs text-ink-muted">Valore degli ordini ricevuti ai prezzi d’ordine, ultimi sei mesi.</p>
@@ -214,6 +218,12 @@ export default async function AnalyticsPage(props: {
             </ul>
           )}
           {monthlySpend && <Link href="/orders" className={linkClass}>Vai agli ordini</Link>}
+        </div>
+
+        <div className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5" data-testid="analytics-vat-card">
+          <h3 className="text-base font-semibold text-ink">IVA mese per mese</h3>
+          {!values.vat ? <p className="text-sm text-warning-strong">Non posso dire l’IVA dei mesi.</p>
+            : <VatMonthlyChart months={values.vat.months} regime={values.vat.regime} />}
         </div>
 
         <div className="grid gap-4 lg:grid-cols-2">

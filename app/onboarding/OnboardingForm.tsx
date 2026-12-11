@@ -15,6 +15,7 @@ import { createOrganizationAction, verifyVatAction } from '@/modules/identity/ac
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { LEGAL_FORMS, LEGAL_FORM_LABELS, guessLegalForm } from '@/modules/identity/vat';
 import { Logo } from '@/components/shared/Logo';
+import { VatRegimeField } from '@/components/settings/VatRegimeField';
 
 const fieldClass = 'min-h-[44px] w-full rounded-lg border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus bg-surface-2';
 const labelClass = 'block text-sm font-medium text-ink mb-1.5';
@@ -40,6 +41,15 @@ const COPY = {
 
 export function OnboardingForm({ pendingInvitePath }: { pendingInvitePath: string | null }) {
   const [state, formAction] = useActionState(createOrganizationAction, IDLE_STATE);
+  // Dopo ogni invio React azzera il form ai valori del primo render, mentre forma
+  // giuridica e regime restano nello stato: a ogni esito il form rinasce dallo stato,
+  // così ciò che si vede è ciò che si invia (104).
+  const [seenState, setSeenState] = useState(state);
+  const [formKey, setFormKey] = useState(0);
+  if (seenState !== state) {
+    setSeenState(state);
+    setFormKey((k) => k + 1);
+  }
   const [accountType, setAccountType] = useState<'customer' | 'supplier'>('customer');
   const copy = COPY[accountType];
 
@@ -48,6 +58,7 @@ export function OnboardingForm({ pendingInvitePath }: { pendingInvitePath: strin
   const [vatNumber, setVatNumber] = useState('');
   const [legalName, setLegalName] = useState('');
   const [legalForm, setLegalForm] = useState('');
+  const [vatRegime, setVatRegime] = useState('');
   const [vatCheck, setVatCheck] = useState<{ state: 'idle' | 'valid' | 'invalid'; message?: string }>({ state: 'idle' });
   const [verifying, startVerify] = useTransition();
 
@@ -89,7 +100,7 @@ export function OnboardingForm({ pendingInvitePath }: { pendingInvitePath: strin
         )}
 
         <div className="bg-surface-2 rounded-xl border border-border p-8">
-          <form action={formAction} className="space-y-5">
+          <form key={formKey} action={formAction} className="space-y-5">
             {state.status === 'error' && (
               <div className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
                 {state.error}
@@ -250,29 +261,33 @@ export function OnboardingForm({ pendingInvitePath }: { pendingInvitePath: strin
                       className={fieldClass}
                     />
                   </div>
-
-                  <div>
-                    <label htmlFor="onboarding-legalForm" className={labelClass}>Forma giuridica</label>
-                    <select
-                      id="onboarding-legalForm"
-                      name="legalForm"
-                      value={legalForm}
-                      onChange={(e) => setLegalForm(e.target.value)}
-                      className={fieldClass}
-                    >
-                      <option value="">— Seleziona (opz.) —</option>
-                      {LEGAL_FORMS.map((f) => (
-                        <option key={f} value={f}>
-                          {LEGAL_FORM_LABELS[f]}
-                        </option>
-                      ))}
-                    </select>
-                    <p className="mt-1.5 text-xs text-ink-muted">
-                      Dati inseriti manualmente: li potrai verificare in automatico quando attiveremo il collegamento al Registro Imprese.
-                    </p>
-                  </div>
                 </div>
               )}
+            </div>
+
+            {/* ── Forma e regime fiscale: decidono come l'app fa i conti (104) ── */}
+            <div className="space-y-4 rounded-xl border border-border bg-bg/40 px-3 py-3">
+              <div>
+                <label htmlFor="onboarding-legalForm" className={labelClass}>Forma giuridica</label>
+                <select
+                  id="onboarding-legalForm"
+                  name="legalForm"
+                  value={legalForm}
+                  onChange={(e) => setLegalForm(e.target.value)}
+                  className={fieldClass}
+                >
+                  <option value="">— Seleziona (opz.) —</option>
+                  {LEGAL_FORMS.map((f) => (
+                    <option key={f} value={f}>
+                      {LEGAL_FORM_LABELS[f]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <VatRegimeField idPrefix="onboarding" legalForm={legalForm} value={vatRegime} onChange={setVatRegime} />
+              <p className="text-xs text-ink-muted">
+                Li puoi cambiare quando vuoi dalle impostazioni.
+              </p>
             </div>
 
             <SubmitButton

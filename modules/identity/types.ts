@@ -5,6 +5,7 @@
 
 import type { OrgRole } from '@/lib/database.types';
 import type { FiscalDataSource, LegalForm } from './vat';
+import type { VatRegime } from './fiscal-regime';
 
 export interface Organization {
   id: string;
@@ -22,6 +23,8 @@ export interface FiscalProfile {
   vatCountry: string;
   legalName: string | null;
   legalForm: LegalForm | null;
+  /** Regime IVA (104). null = non indicato: i conti restano al netto (vedi fiscalPolicy). */
+  vatRegime: VatRegime | null;
   fiscalDataSource: FiscalDataSource | null;
   vatValidatedAt: string | null;
   /** Idoneità alla fatturazione (P.IVA valida). NON attiva l'emissione. */

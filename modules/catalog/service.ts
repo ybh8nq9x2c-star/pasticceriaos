@@ -268,6 +268,7 @@ export async function updateRecipe(id: string, raw: unknown): Promise<Recipe> {
     emoji:        input.emoji,
     basePortions: input.basePortions,
     sellPricePerPortion: input.sellPricePerPortion,
+    vatRate:      input.vatRate,
     notes:        input.notes,
     isActive:     input.isActive,
   });
@@ -345,10 +346,19 @@ export async function completeRecipeCost(recipeId: string, raw: unknown): Promis
     }
   }
 
-  if (input.basePortions !== undefined || input.sellPricePerPortion !== undefined) {
+  // 105 — aliquote d'acquisto: solo ingredienti di QUESTA ricetta, solo anagrafica (nessun evento di prezzo).
+  for (const v of input.vatRates) {
+    if (!names.has(v.ingredientProductId)) throw new BusinessRuleError('Una delle aliquote non appartiene a un ingrediente di questa ricetta.');
+    if (v.vatRate === undefined || v.vatRate === null) continue;
+    await repo.patchIngredient(v.ingredientProductId, { vatRate: v.vatRate });
+  }
+
+  const sellVat = input.vatRate !== undefined && input.vatRate !== null ? input.vatRate : undefined;
+  if (input.basePortions !== undefined || input.sellPricePerPortion !== undefined || sellVat !== undefined) {
     await updateRecipe(id, {
       ...(input.basePortions !== undefined ? { basePortions: input.basePortions } : {}),
       ...(input.sellPricePerPortion !== undefined ? { sellPricePerPortion: input.sellPricePerPortion } : {}),
+      ...(sellVat !== undefined ? { vatRate: sellVat } : {}),
     });
     result.recipeUpdated = true;
   }

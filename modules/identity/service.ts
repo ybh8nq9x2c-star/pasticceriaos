@@ -14,6 +14,7 @@ import * as repo from './repository';
 import { fiscalProfileSchema, onboardingSchema, signInSchema, signUpSchema } from './schemas';
 import type { UserSession, CreateOrganizationResult, FiscalProfile } from './types';
 import type { SignInInput, SignUpInput, OnboardingInput, FiscalProfileInput } from './schemas';
+import { fiscalPolicy, type FiscalPolicy, type VatRegime } from './fiscal-regime';
 import {
   getVatLookupProvider,
   normalizeLegalForm,
@@ -192,6 +193,7 @@ const EMPTY_FISCAL_PROFILE: FiscalProfile = {
   vatCountry: 'IT',
   legalName: null,
   legalForm: null,
+  vatRegime: null,
   fiscalDataSource: null,
   vatValidatedAt: null,
   billingEligible: false,
@@ -203,6 +205,7 @@ type FiscalInput = {
   vatCountry?: string;
   legalName?: string;
   legalForm?: string;
+  vatRegime?: VatRegime;
 };
 
 /**
@@ -211,19 +214,21 @@ type FiscalInput = {
  * idonea; denominazione/forma manuali → source 'manual'. Non attiva fatturazione.
  */
 function computeFiscalProfile(input: FiscalInput): FiscalProfile | null {
-  const hasAny = input.vatNumber || input.legalName || input.legalForm;
+  const hasAny = input.vatNumber || input.legalName || input.legalForm || input.vatRegime;
   if (!hasAny) return null;
 
   const v = input.vatNumber ? validateVat(input.vatNumber) : null;
   const valid = v?.ok ?? false;
   // In V1 i dati azienda sono manuali: source 'manual' solo se l'utente li ha messi.
-  const source: FiscalDataSource | null = input.legalName || input.legalForm ? 'manual' : null;
+  const source: FiscalDataSource | null = input.legalName || input.legalForm || input.vatRegime ? 'manual' : null;
 
   return {
     vatNumber: v ? (v.country === 'IT' ? v.number : v.formatted) : null,
     vatCountry: v?.country ?? input.vatCountry ?? 'IT',
     legalName: input.legalName || null,
     legalForm: normalizeLegalForm(input.legalForm),
+    // Già compatibile con la forma: lo garantisce lo schema (e il vincolo 104).
+    vatRegime: input.vatRegime ?? null,
     fiscalDataSource: source,
     vatValidatedAt: valid ? new Date().toISOString() : null,
     // Idoneità (predisposizione), NON attivazione: solo se la P.IVA è valida.
@@ -267,6 +272,15 @@ export async function verifyVat(rawVat: string): Promise<VerifyVatResult> {
 export async function getFiscalProfile(): Promise<FiscalProfile> {
   const orgId = await requireOrgId();
   return repo.getFiscalProfile(orgId);
+}
+
+/**
+ * Cosa cambia nei conti per l'organizzazione corrente (regime IVA + forma
+ * giuridica). Il resto dell'app legge il regime da qui, mai dalla colonna.
+ */
+export async function getFiscalPolicy(): Promise<FiscalPolicy> {
+  const profile = await getFiscalProfile();
+  return fiscalPolicy(profile.vatRegime, profile.legalForm);
 }
 
 /**

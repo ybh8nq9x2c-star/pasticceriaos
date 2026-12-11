@@ -114,3 +114,13 @@
 !exclude 101_web_agent_channel_down.sql   # rollback 101: mai in avanti (elimina le conversazioni dell'agente nel sito; togliere prima il codice che le apre)
 102_marketplace_seen_price.sql
 !exclude 102_marketplace_seen_price_down.sql   # rollback 102: mai in avanti (il carrello non rileva più il prezzo cambiato)
+104_organization_vat_regime.sql
+!exclude 104_organization_vat_regime_down.sql   # rollback 104: mai in avanti (perde il regime IVA scelto; togliere prima il codice che lo legge)
+105_vat_rates_margin.sql
+!exclude 105_vat_rates_margin_down.sql   # rollback 105: mai in avanti (perde le aliquote di ricette e ingredienti; togliere prima il codice che le legge)
+106_purchase_vat.sql
+!exclude 106_purchase_vat_down.sql   # rollback 106: mai in avanti (perde aliquote, nature e riepiloghi IVA dei documenti e la partita IVA dei fornitori)
+107_sales_vat.sql
+!exclude 107_sales_vat_down.sql   # rollback 107: mai in avanti (perde aliquota e importo delle righe di scontrino; l'ingestione torna alla 090)
+108_vat_monthly.sql
+!exclude 108_vat_monthly_down.sql   # rollback 108: mai in avanti (toglie il riepilogo IVA mensile; togliere prima il codice che lo chiama)
