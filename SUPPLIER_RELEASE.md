@@ -52,8 +52,32 @@ Limite: nessuna notifica al cliente (le notifiche verso un'altra organizzazione 
 
 ## 3. Scheda della pasticceria
 
-Decisione: _da fare_
+Decisione. «Clienti bakery» è un elenco di link (uno per pasticceria, revocate comprese: il collegamento
+attivo vince sul revocato) con gli ordini aperti contati su tutte le pagine. La scheda
+`/supplier/customers/[id]` (404 se l'id non è un uuid o se non c'è collegamento con questo fornitore) mostra:
+ordini da consegnare (i 50 più vecchi, conteggio esatto), ultimo ordine, storico a pagine da 20 con
+conteggio esatto sul database (oltre le 1000 righe del Data API), documenti inviati con il file originale.
+Dall'ordine aperto dalla scheda si torna alla scheda (`?da=`, solo indirizzi interni ammessi). Collegamento
+revocato: storico consultabile (`mo_select` e 022 lo permettono già), la scheda lo dice.
+Prova: spec 93 C1–C4 (due pasticcerie di S e una di T; conteggi contro il database; file aperto con hash
+uguale; andata e ritorno; id di T, id inesistente, testo qualsiasi e accesso di T = 404; B senza ordini;
+revocata con storico; 1030 ordini, pagine senza doppioni fino all'ultima). Esito: 4/4 verdi.
+Nota: sotto `/supplier` c'è `loading.tsx`, quindi la pagina «non trovata» arriva in streaming con stato HTTP
+200 (come nel resto dell'area): la prova controlla che non ci sia nessun dato, non il codice.
+Limite e decisione commerciale aperta: dopo la revoca il fornitore può ancora far avanzare gli ordini già
+aperti (regola del database invariata). Va deciso se vietarlo.
 
 ## 4. Ordini da evadere nella home
 
-Decisione: _da fare_
+Decisione. In cima alla home quattro code, una per stato aperto (`SUPPLIER_QUEUES`): da accettare,
+da preparare, da spedire, da consegnare. Ogni ordine aperto sta in una sola coda; conteggio esatto
+(head count), elenco dei 5 più vecchi (non esiste una data di consegna: si ordina per invio), «Tutti →»
+porta a `/supplier/orders?stato=<coda>`. Su telefono ogni riga dice pasticceria, riferimento, stato e
+prossimo comando. KPI, classifiche e analisi restano sotto. I KPI ora leggono tutte le pagine.
+Cambio di stato: aggiornamento condizionato allo stato letto (`.eq('status', from)`); stesso comando
+ripetuto = esito «era già …», nessun secondo passaggio in cronologia; ordine mosso da altri (collega,
+pasticceria che annulla) = messaggio con lo stato vero e pagina ricaricata. Pulsanti bloccati durante
+l'invio; rete caduta = messaggio, il secondo tentativo è sicuro. Revalidate di home, ordini, ordine e scheda.
+Prova: spec 93 H1–H2 (ordine dalla pasticceria fino al carico: code, conteggi e cronologia a ogni passo,
+DDT legato al ricevimento, magazzino fermo fino al carico; doppio tocco; due operatori; collega indietro di
+due passi; annullo della pasticceria; rete caduta). Esito: 2/2 verdi. Spec 93 intera: 15/15 (desktop).

@@ -4,8 +4,9 @@
 // operatori, pasticcerie A e B collegate a S, fornitore T con la sua pasticceria.
 // Ogni scrittura si controlla sul database oltre al messaggio in pagina.
 //   P · prezzi del catalogo       D · DDT originale fino al ricevimento
+//   C · scheda della pasticceria  H · code della home e ciclo di vita
 // =============================================================================
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { login } from '../helpers/flows';
 import { db, homeFixturesAvailable } from '../helpers/home-fixtures';
@@ -17,7 +18,7 @@ import {
 test.describe.configure({ mode: 'serial' });
 
 let w: SupplierWorld;
-const state: { order1?: string; order2?: string; order3?: string; docId?: string; pdf?: Buffer } = {};
+const state: { order1?: string; order2?: string; order3?: string; docId?: string; pdf?: Buffer; lifecycle?: string } = {};
 
 async function sessionFor(browser: Browser, user: WorldUser, viewport = { width: 1280, height: 900 }): Promise<{ ctx: BrowserContext; page: Page }> {
   const ctx = await browser.newContext({ viewport, storageState: { cookies: [], origins: [] } });
@@ -370,4 +371,248 @@ test('D4 · ordine storico con soli riferimenti; seconda pasticceria e altro for
   await expect(t.page.getByTestId('supplier-document-upload')).toHaveCount(0);
   expect((await rest(await userToken(w.T.owner), `commercial_documents?id=eq.${state.docId}&select=id`)).body).toEqual([]);
   await cust.ctx.close(); await b.ctx.close(); await t.ctx.close();
+});
+
+// ── 3. SCHEDA DELLA PASTICCERIA ─────────────────────────────────────────────
+
+const OPEN = `('submitted','accepted','in_preparation','shipped')`;
+const openOf = (orgId: string) => Number(db(`select count(*) from public.marketplace_orders where supplier_org_id = '${w.S.orgId}' and customer_org_id = '${orgId}' and status in ${OPEN}`));
+const historyOf = (orgId: string) => Number(db(`select count(*) from public.marketplace_orders where supplier_org_id = '${w.S.orgId}' and customer_org_id = '${orgId}' and status <> 'draft'`));
+const sentDocsOf = (orgId: string) => Number(db(`select count(*) from public.commercial_documents where organization_id = '${orgId}' and uploaded_by_org_id = '${w.S.orgId}'`));
+
+test('C1 · elenco clienti, scheda con conteggi, documento aperto, andata e ritorno dall\'ordine; indirizzi altrui 404', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const sup = await sessionFor(browser, w.S.owner);
+  const page = sup.page;
+  await page.goto('/supplier/customers');
+  const rows = page.getByTestId('customer-row');
+  await expect(rows).toHaveCount(2);
+  await expect(page.locator(`[data-customer-id="${w.T.customerOrgId}"]`)).toHaveCount(0);
+  const rowA = page.locator(`[data-testid="customer-row"][data-customer-id="${w.A.orgId}"]`);
+  await expect(rowA.getByTestId('customer-open-count')).toContainText(String(openOf(w.A.orgId)));
+
+  await rowA.getByRole('link').click();
+  await page.waitForURL(new RegExp(`/supplier/customers/${w.A.orgId}$`, 'u'));
+  await expect(page.getByTestId('customer-name')).toHaveText(w.A.name);
+  await expect(page.getByTestId('card-open-count')).toHaveText(`(${openOf(w.A.orgId)})`);
+  await expect(page.getByTestId('card-history-count')).toHaveText(`(${historyOf(w.A.orgId)})`);
+  await expect(page.getByTestId('card-docs-count')).toHaveText(`(${sentDocsOf(w.A.orgId)})`);
+  await expect(page.getByTestId('card-last-order')).toBeVisible();
+
+  // Il file dalla scheda è l'originale archiviato (hash uguale a quello registrato).
+  const fileHref = await page.getByTestId('card-docs').getByRole('link', { name: 'Apri il file' }).first().getAttribute('href');
+  const bytes = Buffer.from(await (await page.request.get(fileHref!)).body());
+  const shas = db(`select content_sha256 from public.commercial_documents where organization_id = '${w.A.orgId}' and uploaded_by_org_id = '${w.S.orgId}' and content_sha256 is not null`).split('\n');
+  expect(shas).toContain(createHash('sha256').update(bytes).digest('hex'));
+
+  // Andata e ritorno: dall'ordine si torna alla scheda, non all'elenco degli ordini.
+  await page.getByTestId('history-order').first().getByRole('link').click();
+  await page.waitForURL(/\/supplier\/orders\/[0-9a-f-]{36}\?da=/u);
+  await expect(page.getByTestId('order-back')).toHaveText('← Scheda cliente');
+  await page.getByTestId('order-back').click();
+  await page.waitForURL(new RegExp(`/supplier/customers/${w.A.orgId}$`, 'u'));
+  // Un «da» qualsiasi non diventa un link: si torna agli ordini.
+  await page.goto(`/supplier/orders/${state.order1}?da=https://example.test/`);
+  await expect(page.getByTestId('order-back')).toHaveText('← Ordini clienti');
+
+  // Con app/supplier/loading.tsx la risposta parte in streaming e lo stato HTTP resta 200: conta che
+  // al posto della scheda ci sia la pagina «non trovata» e nessun dato della pasticceria.
+  const expectNotFound = async (p: Page, id: string) => {
+    await p.goto(`/supplier/customers/${id}`);
+    await expect(p.getByRole('heading', { name: '404' }), id).toBeVisible();
+    await expect(p.getByTestId('customer-name')).toHaveCount(0);
+  };
+  for (const id of [w.T.customerOrgId, '00000000-0000-4000-8000-000000000000', 'non-un-id']) await expectNotFound(page, id);
+  const t = await sessionFor(browser, w.T.owner);
+  await expectNotFound(t.page, w.A.orgId);
+  await expect(t.page.getByText(w.A.name)).toHaveCount(0);
+  await sup.ctx.close(); await t.ctx.close();
+});
+
+test('C2 · pasticceria collegata senza ordini: scheda vuota ma onesta', async ({ browser }) => {
+  const sup = await sessionFor(browser, w.S.owner, { width: 390, height: 844 });
+  await sup.page.goto(`/supplier/customers/${w.B.orgId}`);
+  await expect(sup.page.getByTestId('card-no-orders')).toBeVisible();
+  await expect(sup.page.getByTestId('card-open-count')).toHaveText('(0)');
+  await expect(sup.page.getByTestId('card-history-count')).toHaveText('(0)');
+  await expect(sup.page.getByTestId('card-docs-count')).toHaveText('(0)');
+  await sup.ctx.close();
+});
+
+test('C3 · collegamento revocato: nell\'elenco come revocato, storico consultabile', async ({ browser }) => {
+  const rOrg = randomUUID();
+  const rConn = randomUUID();
+  db(`insert into public.organizations (id, name, slug, city, account_type) values ('${rOrg}', 'Pasticceria Revocata ${w.tag}', 'e2e-${rOrg.slice(0, 13)}', 'Torino', 'customer');
+      insert into public.supplier_customer_connections (id, supplier_org_id, customer_org_id, status, revoked_at) values ('${rConn}', '${w.S.orgId}', '${rOrg}', 'revoked', now() - interval '3 days');
+      with o as (insert into public.marketplace_orders (customer_org_id, supplier_org_id, connection_id, status, submitted_at, created_at)
+        select '${rOrg}', '${w.S.orgId}', '${rConn}', 'delivered', now() - make_interval(days => 10 + g), now() - make_interval(days => 10 + g) from generate_series(1, 2) g returning id)
+      insert into public.marketplace_order_lines (order_id, name_snapshot, unit, quantity, unit_price_snapshot, sort_order) select id, 'Farina 00 Rilascio', 'kg', 5, 1.2, 0 from o`);
+  const sup = await sessionFor(browser, w.S.owner);
+  await sup.page.goto('/supplier/customers');
+  const row = sup.page.locator(`[data-testid="customer-row"][data-customer-id="${rOrg}"]`);
+  await expect(row).toContainText('Revocata');
+  await row.getByRole('link').click();
+  await expect(sup.page.getByTestId('customer-link-status')).toContainText('Collegamento revocato');
+  await expect(sup.page.getByTestId('card-history-count')).toHaveText('(2)');
+  await expect(sup.page.getByTestId('history-order')).toHaveCount(2);
+  await sup.ctx.close();
+});
+
+test('C4 · storico oltre il limite delle 1000 righe: conteggio esatto, pagine senza doppioni fino all\'ultima', async ({ browser }) => {
+  test.setTimeout(180_000);
+  db(`with o as (insert into public.marketplace_orders (customer_org_id, supplier_org_id, connection_id, status, submitted_at, created_at)
+        select '${w.B.orgId}', '${w.S.orgId}', '${w.B.connectionId}', 'delivered', now() - interval '200 days' - make_interval(mins => g), now() - interval '200 days' - make_interval(mins => g)
+        from generate_series(1, 1030) g returning id)
+      insert into public.marketplace_order_lines (order_id, name_snapshot, unit, quantity, unit_price_snapshot, sort_order) select id, 'Burro Rilascio', 'kg', 1, 8.5, 0 from o`);
+  expect(historyOf(w.B.orgId)).toBe(1030);
+  const sup = await sessionFor(browser, w.S.owner);
+  const page = sup.page;
+  await page.goto(`/supplier/customers/${w.B.orgId}`);
+  await expect(page.getByTestId('card-history-count')).toHaveText('(1030)');
+  const ids = async () => page.getByTestId('history-order').evaluateAll((els) => els.map((e) => e.getAttribute('data-order-id')));
+  const first = await ids();
+  expect(first).toHaveLength(20);
+  await page.getByTestId('card-history-pager').getByRole('link', { name: /Meno recenti/u }).click();
+  await page.waitForURL(/pagina=2/u);
+  const second = await ids();
+  expect(second).toHaveLength(20);
+  expect(second.filter((id) => first.includes(id))).toEqual([]);
+  await page.goto(`/supplier/customers/${w.B.orgId}?pagina=52`);
+  expect(await ids()).toHaveLength(10);
+  await expect(page.getByTestId('card-history-pager')).toContainText('52');
+  await sup.ctx.close();
+});
+
+// ── 4. CODE DELLA HOME E CICLO DI VITA ──────────────────────────────────────
+
+const statusOf = (orderId: string) => db(`select status from public.marketplace_orders where id = '${orderId}'`);
+const historyRows = (orderId: string, to?: string) => Number(db(`select count(*) from public.marketplace_order_status_history where order_id = '${orderId}'${to ? ` and to_status = '${to}'` : ''}`));
+const QUEUE_OF: Record<string, string> = { submitted: 'da_accettare', accepted: 'da_preparare', in_preparation: 'da_spedire', shipped: 'da_consegnare' };
+
+/** In home: ogni coda conta come il database e l'ordine sta solo nella coda del suo stato. */
+async function expectQueues(page: Page, orderId: string) {
+  await page.goto('/supplier');
+  const status = statusOf(orderId);
+  for (const [st, key] of Object.entries(QUEUE_OF)) {
+    const n = Number(db(`select count(*) from public.marketplace_orders where supplier_org_id = '${w.S.orgId}' and status = '${st}'`));
+    await expect(page.getByTestId(`queue-count-${key}`), key).toHaveText(`(${n})`);
+    await expect(page.getByTestId(`queue-${key}`).locator(`[data-order-id="${orderId}"]`), `${key} per ${status}`).toHaveCount(st === status ? 1 : 0);
+  }
+}
+
+test('H1 · un ordine attraversa le code fino al ricevimento: conteggi, cronologia, DDT collegato, magazzino solo alla fine', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const cust = await sessionFor(browser, w.A.owner);
+  const sup = await sessionFor(browser, w.S.owner);
+  const page = sup.page;
+  const orderId = await placeOrder(cust.page, { [w.items.burro]: '3' });
+  state.lifecycle = orderId;
+  const movementsBefore = movementsOf(w.A.orgId);
+
+  const steps: [string, string, string][] = [
+    ['Accetta ordine', 'accepted', 'accettato'],
+    ['Metti in preparazione', 'in_preparation', 'in preparazione'],
+    ['Segna come spedito', 'shipped', 'spedito'],
+  ];
+  await expectQueues(page, orderId);
+  for (const [action, to, label] of steps) {
+    const before = historyRows(orderId);
+    await page.getByTestId(`queue-${QUEUE_OF[statusOf(orderId)]}`).locator(`[data-order-id="${orderId}"] a`).click();
+    await page.waitForURL(new RegExp(`/supplier/orders/${orderId}\\?da=`, 'u'));
+    await expect(page.getByTestId('order-back')).toHaveText('← Home');
+    await page.getByRole('button', { name: action }).click();
+    await expect(page.getByTestId('status-done')).toHaveText(`Fatto: ora è «${label}».`, { timeout: 30_000 });
+    expect(statusOf(orderId)).toBe(to);
+    expect(historyRows(orderId)).toBe(before + 1);
+    expect(movementsOf(w.A.orgId)).toBe(movementsBefore);
+    await expectQueues(page, orderId);
+  }
+
+  // DDT originale e consegna dall'ordine, poi la pasticceria registra il carico.
+  await page.goto(`/supplier/orders/${orderId}`);
+  const box = page.getByTestId('supplier-document-upload');
+  await box.getByLabel('Numero').fill(`150/${w.tag}`);
+  await box.getByLabel(/^File/u).setInputFiles({ name: 'ddt-150.pdf', mimeType: 'application/pdf', buffer: syntheticPdf(`DDT-E2E-${w.tag}-150`) });
+  await box.getByRole('button', { name: 'Invia il DDT' }).click();
+  await expect(box.getByTestId('supplier-document-sent')).toBeVisible({ timeout: 45_000 });
+  await page.getByRole('button', { name: 'Segna come consegnato' }).click();
+  await expect(page.getByTestId('status-done')).toContainText('Fatto', { timeout: 30_000 });
+  expect(statusOf(orderId)).toBe('delivered');
+  await expectQueues(page, orderId);
+  expect(movementsOf(w.A.orgId)).toBe(movementsBefore);
+
+  await cust.page.goto(`/marketplace/orders/${orderId}`);
+  await expect(cust.page.getByTestId('order-documents')).toContainText(`150/${w.tag}`);
+  await cust.page.getByRole('button', { name: 'Registra carico a magazzino' }).click();
+  await expect(cust.page.getByText('Carico registrato a magazzino')).toBeVisible({ timeout: 45_000 });
+  expect(movementsOf(w.A.orgId)).toBeGreaterThan(movementsBefore);
+  const [po, linked] = db(`select p.id, d.purchase_order_id from public.purchase_orders p
+      join public.commercial_documents d on d.marketplace_order_id = p.marketplace_order_id where p.marketplace_order_id = '${orderId}'`).split('|');
+  expect(po).toMatch(/^[0-9a-f-]{36}$/u);
+  expect(linked).toBe(po);
+
+  // La scheda di A ritrova l'ordine nello storico, già evaso.
+  await page.goto(`/supplier/customers/${w.A.orgId}`);
+  await expect(page.locator(`[data-testid="history-order"][data-order-id="${orderId}"]`)).toBeVisible();
+  await expect(page.getByTestId('card-open-orders').locator(`[data-order-id="${orderId}"]`)).toHaveCount(0);
+  await cust.ctx.close(); await sup.ctx.close();
+});
+
+test('H2 · doppio tocco, due operatori, pasticceria che annulla: un cambio solo e la pagina dice lo stato vero', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const cust = await sessionFor(browser, w.A.owner);
+  const owner = await sessionFor(browser, w.S.owner);
+  const colleague = await sessionFor(browser, w.S.colleague, { width: 390, height: 844 });
+
+  // Doppio tocco: il pulsante si blocca, un solo passaggio in cronologia.
+  const o1 = await placeOrder(cust.page, { [w.items.farina]: '2' });
+  await owner.page.goto(`/supplier/orders/${o1}`);
+  await owner.page.getByRole('button', { name: 'Accetta ordine' }).dblclick();
+  await expect(owner.page.getByTestId('status-done')).toBeVisible({ timeout: 30_000 });
+  expect(historyRows(o1, 'accepted')).toBe(1);
+
+  // Due operatori sullo stesso comando: il secondo riceve «era già», nessun secondo passaggio.
+  await colleague.page.goto(`/supplier/orders/${o1}`);
+  await owner.page.goto(`/supplier/orders/${o1}`);
+  await owner.page.getByRole('button', { name: 'Metti in preparazione' }).click();
+  await expect(owner.page.getByTestId('status-done')).toContainText('in preparazione', { timeout: 30_000 });
+  await colleague.page.getByRole('button', { name: 'Metti in preparazione' }).click();
+  await expect(colleague.page.getByTestId('status-done')).toContainText("L'ordine era già «in preparazione»", { timeout: 30_000 });
+  expect(historyRows(o1, 'in_preparation')).toBe(1);
+
+  // Il collega è rimasto indietro di due passi: il comando non vale più e lo dice.
+  await colleague.page.goto(`/supplier/orders/${o1}`);
+  await supplierMoves(o1, 'shipped', 'delivered');
+  await colleague.page.getByRole('button', { name: 'Segna come spedito' }).click();
+  await expect(colleague.page.getByTestId('status-error')).toContainText('adesso è «consegna segnata dal fornitore»', { timeout: 30_000 });
+  expect(historyRows(o1, 'shipped')).toBe(1);
+
+  // La pasticceria annulla mentre il fornitore sta per accettare.
+  const o2 = await placeOrder(cust.page, { [w.items.farina]: '1' });
+  await owner.page.goto(`/supplier/orders/${o2}`);
+  const token = await userToken(w.A.owner);
+  const r = await rest(token, `marketplace_orders?id=eq.${o2}`, { method: 'PATCH', body: JSON.stringify({ status: 'cancelled' }) });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  await owner.page.getByRole('button', { name: 'Accetta ordine' }).click();
+  await expect(owner.page.getByTestId('status-error')).toContainText('adesso è «annullato»', { timeout: 30_000 });
+  expect(statusOf(o2)).toBe('cancelled');
+  await expect(owner.page.getByRole('button', { name: 'Accetta ordine' })).toHaveCount(0);
+
+  // Rete caduta sul comando: messaggio chiaro, il secondo tentativo non raddoppia.
+  const o3 = await placeOrder(cust.page, { [w.items.farina]: '1' });
+  await owner.page.goto(`/supplier/orders/${o3}`);
+  let dropped = false;
+  await owner.page.route(`**/supplier/orders/${o3}`, async (route) => {
+    if (route.request().method() !== 'POST' || dropped) return route.continue();
+    dropped = true;
+    await route.fetch();
+    return route.abort('connectionreset');
+  });
+  await owner.page.getByRole('button', { name: 'Accetta ordine' }).click();
+  await expect(owner.page.getByTestId('status-error')).toContainText('Connessione interrotta', { timeout: 30_000 });
+  await owner.page.unroute(`**/supplier/orders/${o3}`);
+  await owner.page.getByRole('button', { name: 'Accetta ordine' }).click();
+  await expect(owner.page.getByTestId('status-done')).toContainText('era già «accettato»', { timeout: 30_000 });
+  expect(historyRows(o3, 'accepted')).toBe(1);
+  await cust.ctx.close(); await owner.ctx.close(); await colleague.ctx.close();
 });

@@ -8,18 +8,22 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getSupplierOrdersPage } from '@/modules/reporting/service';
 import { StatusBadge } from '@/components/marketplace/StatusBadge';
-import type { MarketplaceOrderStatus } from '@/modules/marketplace/types';
+import { SUPPLIER_QUEUES, type MarketplaceOrderStatus, type SupplierQueueKey } from '@/modules/marketplace/types';
 import { formatCurrency } from '@/lib/utils';
 
 export const metadata: Metadata = { title: 'Ordini clienti' };
 
-type FilterKey = 'tutti' | 'in_attesa' | 'in_corso' | 'evasi' | 'annullati';
-const FILTERS: { key: FilterKey; label: string; statuses: MarketplaceOrderStatus[] }[] = [
+type FilterKey = 'tutti' | 'in_attesa' | 'in_corso' | 'evasi' | 'annullati' | SupplierQueueKey;
+type Filter = { key: FilterKey; label: string; statuses: MarketplaceOrderStatus[]; oldestFirst?: boolean; queue?: boolean };
+const FILTERS: Filter[] = [
   { key: 'tutti',      label: 'Tutti',        statuses: [] },
   { key: 'in_attesa',  label: 'In attesa',    statuses: ['submitted'] },
   { key: 'in_corso',   label: 'In lavorazione', statuses: ['accepted', 'in_preparation', 'shipped'] },
   { key: 'evasi',      label: 'Evasi',        statuses: ['delivered'] },
   { key: 'annullati',  label: 'Annullati',    statuses: ['cancelled'] },
+  // Le code della home: un indirizzo ciascuna, dal più vecchio da evadere. Non sono schede in più:
+  // chi arriva da una coda vede di quale si tratta e torna a tutti gli ordini con un tocco.
+  ...SUPPLIER_QUEUES.map((q) => ({ key: q.key, label: q.label, statuses: [q.status], oldestFirst: true, queue: true })),
 ];
 
 function formatDateTime(iso: string | null) {
@@ -54,7 +58,7 @@ export default async function SupplierOrdersPage(
 
       {/* Filtri stato */}
       <div className="flex flex-wrap gap-2 mb-5">
-        {FILTERS.map((f) => (
+        {FILTERS.filter((f) => !f.queue).map((f) => (
           <Link
             key={f.key}
             href={f.key === 'tutti' ? '/supplier/orders' : `/supplier/orders?stato=${f.key}`}
@@ -69,6 +73,13 @@ export default async function SupplierOrdersPage(
           </Link>
         ))}
       </div>
+
+      {activeFilter.queue && (
+        <p data-testid="supplier-orders-queue" className="mb-5 text-sm text-ink-muted">
+          Coda «{activeFilter.label}»: {counts[activeFilter.key]} {counts[activeFilter.key] === 1 ? 'ordine' : 'ordini'}, dal più vecchio.{' '}
+          <Link href="/supplier/orders" className="link font-semibold text-primary">Tutti gli ordini</Link>
+        </p>
+      )}
 
       {total === 0 ? (
         <div className="bg-surface-2 rounded-xl border border-border p-8 sm:p-10 text-center text-ink-muted">

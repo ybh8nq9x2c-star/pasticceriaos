@@ -150,3 +150,36 @@ export interface MarketplaceOrderDetail extends MarketplaceOrderSummary {
   lines: MarketplaceOrderLine[];
   history: OrderStatusEvent[];
 }
+
+// ── Code del fornitore: ogni ordine aperto sta in UNA coda, ricavata dallo stato ─────────
+// Il nome della coda dice che cosa manca; il comando è quello che fa avanzare l'ordine
+// (ORDER_ACTION_LABELS, transizioni del trigger 014). «Spedito» non è né da preparare né
+// da spedire: ha una coda sua, «Da consegnare», così ogni ordine aperto è contato una volta.
+
+export type SupplierQueueKey = 'da_accettare' | 'da_preparare' | 'da_spedire' | 'da_consegnare';
+
+export interface SupplierQueue {
+  key: SupplierQueueKey;
+  label: string;
+  /** Stato del marketplace che appartiene a questa coda (uno solo: conteggi esatti). */
+  status: MarketplaceOrderStatus;
+  /** Stato a cui porta il comando principale. */
+  next: MarketplaceOrderStatus;
+  /** Che cosa vuol dire essere qui, in breve. */
+  hint: string;
+}
+
+export const SUPPLIER_QUEUES: readonly SupplierQueue[] = [
+  { key: 'da_accettare',  label: 'Da accettare',  status: 'submitted',      next: 'accepted',       hint: 'Ordini nuovi: accettali o annullali.' },
+  { key: 'da_preparare',  label: 'Da preparare',  status: 'accepted',       next: 'in_preparation', hint: 'Accettati: mettili in preparazione quando inizi.' },
+  { key: 'da_spedire',    label: 'Da spedire',    status: 'in_preparation', next: 'shipped',        hint: 'In preparazione: segnali spediti quando partono.' },
+  { key: 'da_consegnare', label: 'Da consegnare', status: 'shipped',        next: 'delivered',      hint: 'Spediti: segna la consegna quando arrivano.' },
+];
+
+export const OPEN_ORDER_STATUSES: readonly MarketplaceOrderStatus[] = SUPPLIER_QUEUES.map((q) => q.status);
+
+/** Coda e prossimo comando di un ordine per il fornitore; null se l'ordine è chiuso o in bozza. */
+export function supplierNextStep(status: MarketplaceOrderStatus): { queue: SupplierQueue; action: string } | null {
+  const queue = SUPPLIER_QUEUES.find((q) => q.status === status);
+  return queue ? { queue, action: ORDER_ACTION_LABELS[queue.next] } : null;
+}

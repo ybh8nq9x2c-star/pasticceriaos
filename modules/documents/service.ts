@@ -770,6 +770,32 @@ export async function listSupplierSentDocuments(marketplaceOrderId: string): Pro
   })));
 }
 
+/** Documenti che il fornitore ha inviato a una pasticceria (scheda cliente), dal più recente, a pagine. */
+export async function listSupplierDocumentsForCustomer(customerOrgId: string, limit = 20): Promise<{ documents: (SentDocumentView & { marketplaceOrderId: string | null })[]; total: number }> {
+  const { orgId } = await requireSupplierSession();
+  const supabase = await createClient();
+  const { data, error, count } = await supabase
+    .from('commercial_documents')
+    .select('id, document_type, document_number, document_date, storage_path, created_at, marketplace_order_id', { count: 'exact' })
+    .eq('uploaded_by_org_id', orgId)
+    .eq('organization_id', customerOrgId)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .range(0, limit - 1);
+  if (error) throw mapSupabaseError(error);
+  const documents = await Promise.all((data ?? []).map(async (d) => ({
+    id: d.id,
+    documentType: d.document_type,
+    documentNumber: d.document_number,
+    documentDate: d.document_date,
+    sentAt: d.created_at,
+    hasFile: !!d.storage_path,
+    fileUrl: d.storage_path ? await getSupplierDocumentSignedUrl(d.storage_path).catch(() => null) : null,
+    marketplaceOrderId: d.marketplace_order_id,
+  })));
+  return { documents, total: count ?? documents.length };
+}
+
 /** Lato cliente: documenti di un ordine condiviso (DDT e fatture del fornitore), con il file apribile. */
 export async function listMarketplaceOrderDocuments(marketplaceOrderId: string): Promise<SentDocumentView[]> {
   const orgId = await requireOrgId();

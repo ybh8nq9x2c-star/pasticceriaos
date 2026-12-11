@@ -21,3 +21,11 @@ export class OrderPricesChangedError extends BusinessRuleError {
     this.name = 'OrderPricesChangedError';
   }
 }
+
+/** Fra la lettura e il comando un'altra persona ha portato l'ordine in uno stato diverso. */
+export class OrderStatusMovedError extends BusinessRuleError {
+  constructor(message: string, public readonly currentStatus: string) {
+    super(message);
+    this.name = 'OrderStatusMovedError';
+  }
+}

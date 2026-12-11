@@ -7,7 +7,7 @@
 import 'server-only';
 import { AppError, AuthError, BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { samePrice } from '@/lib/price-input';
-import { CatalogPriceConflictError, OrderPricesChangedError } from './errors';
+import { CatalogPriceConflictError, OrderPricesChangedError, OrderStatusMovedError } from './errors';
 import { formatUnitPrice } from '@/lib/price-format';
 import { requireCustomerSession, requireSupplierSession, getAccountType } from '@/modules/identity/workspace';
 import { requireSession } from '@/modules/identity/service';
@@ -20,7 +20,7 @@ import {
   generateKeySchema, connectSupplierSchema, revokeKeySchema, revokeConnectionSchema,
   catalogItemSchema, createOrderSchema, changeStatusSchema, updateCatalogPriceSchema,
 } from './schemas';
-import { canTransition } from './types';
+import { canTransition, ORDER_ACTION_LABELS, ORDER_STATUS_LABELS } from './types';
 import type {
   ConnectionKeyView, ConnectedSupplier, ConnectedCustomer, CatalogItem,
   MarketplaceOrderSummary, MarketplaceOrderDetail, MarketplaceOrderStatus, AccountType,
@@ -365,29 +365,59 @@ export async function placeOrder(raw: unknown): Promise<string> {
   return orderId;
 }
 
-export async function changeOrderStatus(raw: unknown): Promise<void> {
+/** Esito di un cambio di stato: `alreadyDone` se l'ordine era già nello stato chiesto (doppio tocco, collega più svelto). */
+export interface OrderStatusChange {
+  orderId: string;
+  customerOrgId: string;
+  supplierOrgId: string;
+  status: MarketplaceOrderStatus;
+  alreadyDone: boolean;
+}
+
+export async function changeOrderStatus(raw: unknown): Promise<OrderStatusChange> {
   const session = await requireSession();
   const { orderId, toStatus, note } = changeStatusSchema.parse(raw);
   const accountType = (await getAccountType()) as AccountType | null;
   if (!accountType) throw new BusinessRuleError('Account non valido.');
   const db = await createMarketplaceClient();
 
-  const { data: order, error } = await db
-    .from('marketplace_orders')
-    .select('id, status, customer_org_id, supplier_org_id')
-    .eq('id', orderId).maybeSingle();
-  if (error) throw new AppError(error.message);
-  if (!order) throw new NotFoundError('Ordine');
+  const readOrder = async () => {
+    const { data, error } = await db
+      .from('marketplace_orders')
+      .select('id, status, customer_org_id, supplier_org_id')
+      .eq('id', orderId).maybeSingle();
+    if (error) throw new AppError(error.message);
+    if (!data) throw new NotFoundError('Ordine');
+    return data;
+  };
+  const order = await readOrder();
+  const result = (status: MarketplaceOrderStatus, alreadyDone: boolean): OrderStatusChange => ({
+    orderId, customerOrgId: order.customer_org_id, supplierOrgId: order.supplier_org_id, status, alreadyDone,
+  });
 
   const from = order.status as MarketplaceOrderStatus;
-  if (!canTransition(from, toStatus, accountType)) {
-    throw new BusinessRuleError(`Transizione non consentita: ${from} → ${toStatus}.`);
-  }
+  // Lo stesso comando ripetuto (doppio tocco, secondo operatore) non è un errore: l'ordine è dove doveva andare.
+  if (from === toStatus) return result(toStatus, true);
+  // Comando che non vale più dallo stato di adesso: quasi sempre l'ordine si è mosso dopo che la
+  // pagina era stata aperta (la pasticceria l'ha annullato, un collega è andato avanti).
+  const movedAway = (now: MarketplaceOrderStatus) => new OrderStatusMovedError(
+    `L'ordine adesso è «${ORDER_STATUS_LABELS[now].toLowerCase()}», quindi «${ORDER_ACTION_LABELS[toStatus].toLowerCase()}» non vale più. La pagina mostra lo stato aggiornato.`,
+    now,
+  );
+  if (!canTransition(from, toStatus, accountType)) throw movedAway(from);
 
-  // DB trigger re-validates transition + side + stamps timestamps + logs history.
-  const { error: upErr } = await db
-    .from('marketplace_orders').update({ status: toStatus } as never).eq('id', orderId);
+  // Aggiornamento condizionato allo stato letto: se nel frattempo qualcuno l'ha mosso, nessuna
+  // riga cambia e si rilegge. Il trigger 014 rivalida transizione e lato, timbra e scrive lo storico.
+  const { data: moved, error: upErr } = await db
+    .from('marketplace_orders').update({ status: toStatus } as never)
+    .eq('id', orderId).eq('status', from)
+    .select('id');
   if (upErr) mapPgError(upErr.code, upErr.message);
+  if (!moved || moved.length === 0) {
+    const now = (await readOrder()).status as MarketplaceOrderStatus;
+    if (now === toStatus) return result(toStatus, true);
+    throw movedAway(now);
+  }
 
   if (note) {
     await db.from('marketplace_order_status_history')
@@ -395,6 +425,7 @@ export async function changeOrderStatus(raw: unknown): Promise<void> {
       .eq('order_id', orderId).eq('to_status', toStatus);
   }
   await audit(db, session.organizationId, session.userId, 'order.status_changed', 'marketplace_order', orderId, { from, to: toStatus });
+  return result(toStatus, false);
 }
 
 export async function listOrders(): Promise<MarketplaceOrderSummary[]> {

@@ -11,7 +11,8 @@ import { getErrorMessage } from '@/lib/errors';
 import { formField, type ActionState } from '@/lib/utils';
 import { formatUnitPrice } from '@/lib/price-format';
 import * as service from './service';
-import { CatalogPriceConflictError, OrderPricesChangedError } from './errors';
+import { CatalogPriceConflictError, OrderPricesChangedError, OrderStatusMovedError } from './errors';
+import { ORDER_STATUS_LABELS } from './types';
 
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 
@@ -200,17 +201,32 @@ export async function receiveMarketplaceOrderAction(
 
 /** Either side advances the order; the trigger + service enforce who may do what. */
 export async function changeOrderStatusAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const orderId = formData.get('orderId') as string;
+  const orderId = formField(formData, 'orderId') ?? '';
+  const revalidateOrder = (customerOrgId?: string) => {
+    revalidatePath(`/marketplace/orders/${orderId}`);
+    revalidatePath(`/supplier/orders/${orderId}`);
+    revalidatePath('/supplier');
+    revalidatePath('/supplier/orders');
+    revalidatePath('/supplier/customers');
+    if (customerOrgId) revalidatePath(`/supplier/customers/${customerOrgId}`);
+    revalidatePath('/marketplace/orders');
+  };
   try {
-    await service.changeOrderStatus({
-      orderId, toStatus: formData.get('toStatus'), note: formData.get('note'),
+    const change = await service.changeOrderStatus({
+      orderId, toStatus: formField(formData, 'toStatus'), note: formField(formData, 'note'),
     });
+    revalidateOrder(change.customerOrgId);
+    return {
+      status: 'success',
+      message: change.alreadyDone
+        ? `L'ordine era già «${ORDER_STATUS_LABELS[change.status].toLowerCase()}»: niente da rifare.`
+        : `Fatto: ora è «${ORDER_STATUS_LABELS[change.status].toLowerCase()}».`,
+    };
   } catch (err) {
+    if (err instanceof OrderStatusMovedError) {
+      revalidateOrder();
+      return { status: 'error', error: err.message, code: 'status_moved' };
+    }
     return { status: 'error', error: getErrorMessage(err) };
   }
-  revalidatePath(`/marketplace/orders/${orderId}`);
-  revalidatePath(`/supplier/orders/${orderId}`);
-  revalidatePath('/supplier');
-  revalidatePath('/marketplace/orders');
-  return { status: 'success', message: 'Stato aggiornato.' };
 }

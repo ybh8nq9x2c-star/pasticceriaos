@@ -1,6 +1,7 @@
 // =============================================================================
 // app/supplier/page.tsx
 // Dashboard FORNITORE — Server Component.
+// In cima le code (da accettare, preparare, spedire, consegnare): il lavoro del giorno.
 // KPI reali da marketplace_orders/lines (viste 022): ordini ricevuti/in attesa/
 // in lavorazione/evasi, clienti attivi, valore totale e medio, top clienti,
 // top prodotti, ordini recenti. Empty state onesti, zero numeri finti.
@@ -14,11 +15,10 @@ import {
   getSupplierOrderFacts,
   getSupplierCustomerStats,
   getSupplierProductSales,
+  getSupplierQueues,
 } from '@/modules/reporting/service';
 import { StatusBadge } from '@/components/marketplace/StatusBadge';
-import { MobileTaskCard } from '@/components/mobile/MobileTaskCard';
-import { MobileSectionHeader } from '@/components/mobile/MobileSectionHeader';
-import { Inbox } from 'lucide-react';
+import { SupplierOpenOrderItem } from '@/components/marketplace/SupplierOpenOrderItem';
 import { formatCurrency } from '@/lib/utils';
 
 export const metadata: Metadata = { title: 'Dashboard fornitore' };
@@ -60,7 +60,8 @@ function timeAgo(iso: string | null): string {
 export default async function SupplierDashboardPage() {
   const session = await requireSupplierSession();
 
-  const [summary, facts, customers, products] = await Promise.all([
+  const [queues, summary, facts, customers, products] = await Promise.all([
+    getSupplierQueues(),
     getSupplierDashboardSummary(),
     getSupplierOrderFacts(),
     getSupplierCustomerStats(),
@@ -76,27 +77,48 @@ export default async function SupplierDashboardPage() {
       {/* Header */}
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold text-ink leading-tight">
-          Buongiorno — <span className="text-primary">{session.organizationName}</span>
+          Buongiorno, <span className="text-primary">{session.organizationName}</span>
         </h1>
         <p className="text-sm text-ink-muted mt-1 capitalize">
           {new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
         </p>
       </div>
 
-      {/* ── DA FARE ADESSO (mobile): specchio del lato bakery — un tap sull'unica
-          azione che conta al mattino: confermare gli ordini in attesa. ───────── */}
-      {summary.ordersPending > 0 && (
-        <div className="lg:hidden">
-          <MobileSectionHeader>Da fare adesso</MobileSectionHeader>
-          <MobileTaskCard
-            href="/supplier/orders?stato=in_attesa"
-            icon={Inbox}
-            tone="warning"
-            title={`${summary.ordersPending} ordin${summary.ordersPending === 1 ? 'e' : 'i'} da confermare`}
-            cta="Apri la coda"
-          />
+      {/* ── CODE: che cosa c'è da fare, prima dei numeri. Ogni ordine aperto sta in una
+          sola coda (SUPPLIER_QUEUES); il conteggio è esatto, l'elenco mostra i più vecchi. ── */}
+      <section aria-labelledby="queues-title" data-testid="supplier-queues">
+        <h2 id="queues-title" className="text-lg font-bold text-ink mb-3">Da fare</h2>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {queues.map(({ queue, count, orders }) => (
+            <section
+              key={queue.key}
+              aria-labelledby={`queue-title-${queue.key}`}
+              data-testid={`queue-${queue.key}`}
+              className="rounded-xl border border-border bg-bg p-3"
+            >
+              <div className="flex items-baseline justify-between gap-2 mb-2">
+                <h3 id={`queue-title-${queue.key}`} className="font-semibold text-ink">
+                  {queue.label} <span data-testid={`queue-count-${queue.key}`} className="font-mono text-ink-muted">({count})</span>
+                </h3>
+                {count > orders.length && (
+                  <Link href={`/supplier/orders?stato=${queue.key}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
+                    Tutti →
+                  </Link>
+                )}
+              </div>
+              {orders.length === 0 ? (
+                <p className="text-sm text-ink-muted">Nessun ordine.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {orders.map((o) => (
+                    <SupplierOpenOrderItem key={o.orderId} order={o} href={`/supplier/orders/${o.orderId}?da=/supplier`} />
+                  ))}
+                </ul>
+              )}
+            </section>
+          ))}
         </div>
-      )}
+      </section>
 
       {/* KPI riga 1: pipeline ordini */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

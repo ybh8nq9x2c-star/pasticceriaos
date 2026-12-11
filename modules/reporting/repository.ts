@@ -714,27 +714,18 @@ export async function listSupplierOrderFacts(
   supplierOrgId: string,
 ): Promise<MarketplaceOrderFact[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  // Tutte le pagine: oltre le 1000 righe del Data API i KPI non devono fermarsi in silenzio.
+  // Ordine stabile con l'id in coda, così due pagine non ripetono né saltano righe.
+  const { data, error } = await readAllPages((from, to) => supabase
     .from('v_marketplace_order_facts')
     .select('*')
     .eq('supplier_org_id', supplierOrgId)
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false })
+    .order('order_id', { ascending: false })
+    .range(from, to));
 
   if (error) throw mapSupabaseError(error);
-
-  return (data ?? []).map((r) => ({
-    orderId:       r.order_id,
-    supplierOrgId: r.supplier_org_id,
-    customerOrgId: r.customer_org_id,
-    supplierName:  r.supplier_name,
-    customerName:  r.customer_name,
-    status:        r.status,
-    createdAt:     r.created_at,
-    submittedAt:   r.submitted_at,
-    deliveredAt:   r.delivered_at,
-    lineCount:     num(r.line_count),
-    totalValue:    num(r.total_value),
-  }));
+  return data.map(toOrderFact);
 }
 
 const toOrderFact = (r: Database['public']['Views']['v_marketplace_order_facts']['Row']): MarketplaceOrderFact => ({
@@ -761,6 +752,10 @@ export async function listSupplierOrderFactsPage(
   statuses: string[],
   from: number,
   size: number,
+  /** Solo gli ordini di questa pasticceria (scheda cliente). */
+  customerOrgId?: string,
+  /** Ordine di lettura: dal più recente (elenco, storico) o dal più vecchio da evadere (code). */
+  oldestFirst = false,
 ): Promise<MarketplaceOrderFact[]> {
   const supabase = await createClient();
   let query = supabase
@@ -768,6 +763,15 @@ export async function listSupplierOrderFactsPage(
     .select('*')
     .eq('supplier_org_id', supplierOrgId)
     .neq('status', 'draft');
+  if (customerOrgId) query = query.eq('customer_org_id', customerOrgId);
+  if (oldestFirst) {
+    const { data, error } = await (statuses.length > 0 ? query.in('status', statuses as MarketplaceOrderFact['status'][]) : query)
+      .order('submitted_at', { ascending: true, nullsFirst: false })
+      .order('order_id', { ascending: true })
+      .range(from, from + size - 1);
+    if (error) throw mapSupabaseError(error);
+    return (data ?? []).map(toOrderFact);
+  }
   if (statuses.length > 0) query = query.in('status', statuses as MarketplaceOrderFact['status'][]);
   const { data, error } = await query
     .order('created_at', { ascending: false })
@@ -778,13 +782,14 @@ export async function listSupplierOrderFactsPage(
 }
 
 /** Quanti ordini ricevuti (mai le bozze) in quegli stati: conteggio esatto sul database, sotto RLS. */
-export async function countSupplierOrders(supplierOrgId: string, statuses: string[]): Promise<number> {
+export async function countSupplierOrders(supplierOrgId: string, statuses: string[], customerOrgId?: string): Promise<number> {
   const supabase = await createClient();
   let query = supabase
     .from('marketplace_orders')
     .select('id', { count: 'exact', head: true })
     .eq('supplier_org_id', supplierOrgId)
     .neq('status', 'draft');
+  if (customerOrgId) query = query.eq('customer_org_id', customerOrgId);
   if (statuses.length > 0) query = query.in('status', statuses as MarketplaceOrderFact['status'][]);
   const { count, error } = await query;
   if (error) throw mapSupabaseError(error);

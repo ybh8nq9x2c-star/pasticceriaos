@@ -9,6 +9,7 @@ import { requireOrgId } from '@/modules/identity/service';
 import { requireSupplierSession } from '@/modules/identity/workspace';
 import { todayISODate } from '@/lib/utils';
 import * as repo from './repository';
+import { SUPPLIER_QUEUES, type SupplierQueue } from '@/modules/marketplace/types';
 import type { OrdersOverview, StockOverview } from './overview';
 import type {
   IngredientRequirement,
@@ -185,20 +186,42 @@ export const SUPPLIER_ORDERS_PAGE_SIZE = 50;
  * dell'API l'elenco e i conteggi si troncavano senza dirlo.
  */
 export async function getSupplierOrdersPage<K extends string>(
-  filters: { key: K; statuses: string[] }[],
+  filters: { key: K; statuses: string[]; oldestFirst?: boolean }[],
   activeKey: K,
   page: number,
 ): Promise<{ orders: MarketplaceOrderFact[]; counts: Record<K, number>; page: number; pages: number }> {
   const { orgId } = await requireSupplierSession();
   const active = filters.find((f) => f.key === activeKey) ?? filters[0];
   const wanted = Number.isInteger(page) && page > 0 ? page : 1;
-  const read = (n: number) => repo.listSupplierOrderFactsPage(orgId, active.statuses, (n - 1) * SUPPLIER_ORDERS_PAGE_SIZE, SUPPLIER_ORDERS_PAGE_SIZE);
+  const read = (n: number) => repo.listSupplierOrderFactsPage(orgId, active.statuses, (n - 1) * SUPPLIER_ORDERS_PAGE_SIZE, SUPPLIER_ORDERS_PAGE_SIZE, undefined, active.oldestFirst ?? false);
   const [firstRead, ...totals] = await Promise.all([read(wanted), ...filters.map((f) => repo.countSupplierOrders(orgId, f.statuses))]);
   const counts = Object.fromEntries(filters.map((f, i) => [f.key, totals[i]])) as Record<K, number>;
   const pages = Math.max(1, Math.ceil(counts[active.key] / SUPPLIER_ORDERS_PAGE_SIZE));
   // Pagina oltre la fine (elenco accorciato nel frattempo, indirizzo scritto a mano): si mostra l'ultima.
   const current = Math.min(wanted, pages);
   return { orders: current === wanted ? firstRead : await read(current), counts, page: current, pages };
+}
+
+/** Ordini mostrati per coda nella home: i più vecchi da evadere, il resto sta in «Ordini clienti». */
+export const SUPPLIER_QUEUE_PREVIEW = 5;
+
+export interface SupplierQueueView {
+  queue: SupplierQueue;
+  /** Conteggio esatto sul database, non la lunghezza dell'anteprima. */
+  count: number;
+  orders: MarketplaceOrderFact[];
+}
+
+/** Le code del fornitore (da accettare, preparare, spedire, consegnare): conteggi esatti e i più vecchi per primi. */
+export async function getSupplierQueues(): Promise<SupplierQueueView[]> {
+  const { orgId } = await requireSupplierSession();
+  return Promise.all(SUPPLIER_QUEUES.map(async (queue) => {
+    const [count, orders] = await Promise.all([
+      repo.countSupplierOrders(orgId, [queue.status]),
+      repo.listSupplierOrderFactsPage(orgId, [queue.status], 0, SUPPLIER_QUEUE_PREVIEW, undefined, true),
+    ]);
+    return { queue, count, orders };
+  }));
 }
 
 export async function getSupplierDashboardSummary(): Promise<SupplierDashboardSummary> {
