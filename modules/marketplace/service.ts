@@ -5,7 +5,10 @@
 // =============================================================================
 
 import 'server-only';
-import { AppError, BusinessRuleError, NotFoundError } from '@/lib/errors';
+import { AppError, AuthError, BusinessRuleError, NotFoundError } from '@/lib/errors';
+import { samePrice } from '@/lib/price-input';
+import { CatalogPriceConflictError, OrderPricesChangedError } from './errors';
+import { formatUnitPrice } from '@/lib/price-format';
 import { requireCustomerSession, requireSupplierSession, getAccountType } from '@/modules/identity/workspace';
 import { requireSession } from '@/modules/identity/service';
 import {
@@ -15,7 +18,7 @@ import {
 } from './db';
 import {
   generateKeySchema, connectSupplierSchema, revokeKeySchema, revokeConnectionSchema,
-  catalogItemSchema, createOrderSchema, changeStatusSchema,
+  catalogItemSchema, createOrderSchema, changeStatusSchema, updateCatalogPriceSchema,
 } from './schemas';
 import { canTransition } from './types';
 import type {
@@ -47,6 +50,7 @@ function mapPgError(code: string | undefined, fallback: string): never {
     P0304: 'Connessione fornitore non valida o revocata.',
     P0305: 'Uno dei prodotti non appartiene al fornitore collegato o non è disponibile.',
     P0306: 'Aggiungi almeno un prodotto all\'ordine.',
+    P0050: 'Il tuo ruolo permette solo di consultare: chiedi al titolare.',
     P0200: 'Transizione ordine non consentita.',
     P0201: 'Non sei autorizzato a eseguire questa transizione.',
     P0202: 'Non sei il cliente di questo ordine.',
@@ -209,6 +213,71 @@ export async function upsertCatalogItem(raw: unknown, id?: string): Promise<void
   }
 }
 
+export interface CatalogPriceUpdate {
+  /** Il prezzo in vigore dopo il salvataggio (null = non indicato). */
+  unitPrice: number | null;
+  unit: CatalogItem['unit'];
+  name: string;
+  /** true = era già quel prezzo (doppio salvataggio, rete che ha ripetuto la richiesta). */
+  unchanged: boolean;
+}
+
+function describeCatalogPrice(price: number | null, unit: CatalogItem['unit']): string {
+  return price === null ? 'non indicato' : formatUnitPrice(Number(price), unit);
+}
+
+/**
+ * Cambia SOLO il prezzo di un articolo del proprio catalogo.
+ * Scrittura condizionata: passa solo se il prezzo è ancora quello che il fornitore vedeva
+ * (`seenPrice`). Così due salvataggi uguali danno lo stesso esito e la modifica di un
+ * collega non viene sovrascritta in silenzio. Filtro sull'org del fornitore oltre alla RLS:
+ * l'articolo di un altro fornitore non esiste per chi scrive (nessuna riga → «non trovato»).
+ * Gli ordini già inviati non cambiano: hanno lo snapshot sulle righe (064).
+ */
+export async function updateCatalogItemPrice(raw: unknown): Promise<CatalogPriceUpdate> {
+  const { orgId, userId, role } = await requireSupplierSession();
+  if (role === 'viewer') throw new AuthError('Non hai i permessi per cambiare i prezzi del catalogo.');
+  const input = updateCatalogPriceSchema.parse(raw);
+  const db = await createMarketplaceClient();
+
+  let write = db
+    .from('supplier_catalog_items')
+    .update({ unit_price: input.unitPrice } as never)
+    .eq('id', input.id)
+    .eq('supplier_org_id', orgId);
+  write = input.seenPrice === null ? write.is('unit_price', null) : write.eq('unit_price', input.seenPrice);
+  const { data: written, error } = await write.select('id, name, unit, unit_price');
+  if (error) throw new AppError(error.message);
+
+  const row = (written ?? [])[0] as { name: string; unit: CatalogItem['unit']; unit_price: number | null } | undefined;
+  if (row) {
+    if (!samePrice(input.seenPrice, input.unitPrice)) {
+      await audit(db, orgId, userId, 'catalog_item.price_changed', 'supplier_catalog_item', input.id, {
+        from: input.seenPrice, to: input.unitPrice,
+      });
+    }
+    return { unitPrice: row.unit_price === null ? null : Number(row.unit_price), unit: row.unit, name: row.name, unchanged: samePrice(input.seenPrice, input.unitPrice) };
+  }
+
+  // Nessuna riga scritta: articolo non suo (o inesistente), oppure prezzo cambiato nel frattempo.
+  const { data: current, error: readErr } = await db
+    .from('supplier_catalog_items')
+    .select('name, unit, unit_price')
+    .eq('id', input.id)
+    .eq('supplier_org_id', orgId)
+    .maybeSingle();
+  if (readErr) throw new AppError(readErr.message);
+  if (!current) throw new NotFoundError('Articolo del catalogo');
+  const now = current.unit_price === null ? null : Number(current.unit_price);
+  if (samePrice(now, input.unitPrice)) {
+    return { unitPrice: now, unit: current.unit, name: current.name, unchanged: true };
+  }
+  throw new CatalogPriceConflictError(
+    `Nel frattempo il prezzo di ${current.name} è stato cambiato: ora è ${describeCatalogPrice(now, current.unit)}. Controlla e salva di nuovo se vuoi cambiarlo.`,
+    now,
+  );
+}
+
 /**
  * Visibilità ai clienti di un articolo del catalogo (UX-26): `is_active=false`
  * = nascosto (non ordinabile, storico intatto); true = di nuovo visibile.
@@ -258,6 +327,16 @@ export async function listCatalogForConnection(connectionId: string): Promise<Ca
  * SUCCESSO invece di un errore fuorviante che induce duplicati manuali.
  * La RPC è SECURITY INVOKER: RLS e trigger restano il confine reale.
  */
+function describeChangedPrices(details: string | null | undefined): string {
+  let rows: { name: string; unit: CatalogItem['unit']; seen: number | null; current: number | null }[] = [];
+  try { rows = JSON.parse(details ?? '[]'); } catch { rows = []; }
+  const list = rows
+    .map((r) => `${r.name} da ${describeCatalogPrice(r.seen, r.unit)} a ${describeCatalogPrice(r.current, r.unit)}`)
+    .join('; ');
+  return `Il fornitore ha appena cambiato ${rows.length === 1 ? 'un prezzo' : 'dei prezzi'}${list ? `: ${list}` : ''}. ` +
+    'L\'ordine non è partito. Il carrello mostra i prezzi nuovi: controlla il totale e invia di nuovo.';
+}
+
 export async function placeOrder(raw: unknown): Promise<string> {
   const { orgId, userId } = await requireCustomerSession();
   const input = createOrderSchema.parse(raw);
@@ -265,11 +344,19 @@ export async function placeOrder(raw: unknown): Promise<string> {
 
   const { data, error } = await db.rpc('place_marketplace_order', {
     p_connection_id: input.connectionId,
-    p_lines: input.lines.map((l) => ({ catalog_item_id: l.catalogItemId, quantity: l.quantity })),
+    // 102: il prezzo visto viaggia con la riga; l'RPC rifiuta (P0307) se lo snapshot è diverso.
+    p_lines: input.lines.map((l) => ({
+      catalog_item_id: l.catalogItemId,
+      quantity: l.quantity,
+      ...(l.expectedUnitPrice !== undefined ? { expected_unit_price: l.expectedUnitPrice } : {}),
+    })),
     p_notes: input.notes || null,
     p_idempotency_key: input.idempotencyKey || null,
   });
-  if (error) mapPgError(error.code, error.message);
+  if (error) {
+    if (error.code === 'P0307') throw new OrderPricesChangedError(describeChangedPrices(error.details));
+    mapPgError(error.code, error.message);
+  }
 
   const orderId = data as string;
   await audit(db, orgId, userId, 'order.placed', 'marketplace_order', orderId, {
@@ -414,6 +501,17 @@ export async function receiveMarketplaceOrderIntoInventory(orderId: string): Pro
   await audit(db, orgId, userId, 'order.received_into_inventory', 'marketplace_order', orderId, {
     purchase_order_id: data,
   });
+  // I DDT e le fatture che il fornitore ha inviato PRIMA del carico restano legati anche al
+  // ricevimento: la pratica li mostra senza ricaricarli. Solo il collegamento (nessun movimento);
+  // idempotente (solo i documenti ancora senza ordine). Se fallisce, il carico è comunque fatto
+  // e il documento resta sull'ordine condiviso.
+  const { error: linkErr } = await db
+    .from('commercial_documents')
+    .update({ purchase_order_id: data } as never)
+    .eq('organization_id', orgId)
+    .eq('marketplace_order_id', orderId)
+    .is('purchase_order_id', null);
+  if (linkErr) console.error('[marketplace] documenti del fornitore non collegati al ricevimento', { orderId, error: linkErr.message });
   return data as string;
 }
 

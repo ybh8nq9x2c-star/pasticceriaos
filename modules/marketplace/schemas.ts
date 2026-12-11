@@ -4,6 +4,7 @@
 // =============================================================================
 
 import { z } from 'zod';
+import { parseUnitPriceInput } from '@/lib/price-input';
 
 const UNITS = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'] as const;
 
@@ -31,8 +32,29 @@ export const catalogItemSchema = z.object({
     .pipe(z.number().min(0, 'Prezzo non valido').nullable()),
 });
 
+/** Prezzo scritto nel catalogo: vuoto = non indicato, «0» = zero (lib/price-input). */
+const unitPriceInputField = z
+  .union([z.string(), z.null(), z.undefined()])
+  .transform((v, ctx) => {
+    const parsed = parseUnitPriceInput(v);
+    if (!parsed.ok) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: parsed.message });
+      return z.NEVER;
+    }
+    return parsed.value;
+  });
+
+/** Modifica del solo prezzo di un articolo esistente: `seenPrice` è il prezzo mostrato quando si è aperto il campo. */
+export const updateCatalogPriceSchema = z.object({
+  id: z.string().uuid('Articolo non valido'),
+  unitPrice: unitPriceInputField,
+  seenPrice: unitPriceInputField,
+});
+
 const orderLineSchema = z.object({
   catalogItemId: z.string().uuid('Prodotto non valido'),
+  /** 102: prezzo mostrato nel carrello (null = non indicato). Assente = nessun controllo. */
+  expectedUnitPrice: z.number().finite().min(0).nullable().optional(),
   quantity: z
     .string()
     .transform((v) => parseFloat(v.replace(',', '.')))

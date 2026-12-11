@@ -1,0 +1,59 @@
+# Workspace fornitore: registro del rilascio
+
+Ramo `feat/fornitore-rilascio`, worktree `pasticceriaos-web-fornitore`.
+Base `046bfe1` = origin/main = produzione (deploy Railway a0c28b14, 2026-12-10 22:10 UTC).
+La migrazione 101 è già presa dal ramo non rilasciato `feat/agente-unico-web` (canale web, nessuna
+tabella del marketplace): questo ramo usa la 102. Stack locale: `bakeryos-ddtfoto` (51321–51324),
+riusato col sì dell'utente; immagini Docker inutilizzate rimosse col suo sì.
+Log completi: fuori dal repository, nello scratchpad della sessione.
+
+## Differenze dall'analisi di partenza (046bfe1 contro il codice)
+
+- Prezzo: l'ordine fotografa già il prezzo sul server (`place_marketplace_order`, guardia 064). Manca
+  la modifica dal catalogo e il carrello aperto non vede il prezzo cambiato: l'RPC usava in silenzio il nuovo.
+- DDT: il fornitore registrato invia solo riferimenti, senza file. Lo storage permette a ogni
+  organizzazione di scrivere solo nella propria cartella. L'ordine del cliente non mostra documenti.
+- Clienti: i collegamenti revocati spariscono dall'elenco, ma `mo_select` lascia leggere i loro ordini.
+- Home: i conteggi vengono da una lettura senza pagine (oltre 1000 ordini sbagliano); una transizione
+  ripetuta da due dispositivi non dice lo stato reale.
+
+## 1. Prezzi del catalogo
+
+Decisione. «Cambia prezzo» su ogni articolo (tabella e scheda da telefono) cambia SOLO il prezzo, con
+scrittura condizionata al prezzo visto: doppio tocco o risposta persa danno «era già questo», la modifica
+di un collega produce un conflitto col prezzo attuale e non viene sovrascritta. Vuoto = prezzo non indicato
+(null: la riga d'ordine resta senza valore, il carico non registra un prezzo); 0 = prezzo zero, valore vero
+(il carico registra un evento a 0). Parser stretto (`lib/price-input.ts`): «1.234,56» è un errore, non 1,234.
+Formato con `formatUnitPrice`. L'ordine già inviato conserva lo snapshot (064, invariato). Carrello aperto:
+migrazione **102**: ogni riga porta `expected_unit_price`; dopo l'inserimento l'RPC confronta lo snapshot
+scritto dal trigger 064 (nessuna finestra) e, se diverso, P0307 e rollback (nessun ordine, chiave
+d'idempotenza libera). Il carrello si ricarica, mostra «era …», il nuovo totale e le quantità restano.
+Righe senza la chiave (app precedente, canale) non sono controllate.
+Prova: spec `93-fornitore-rilascio` P1–P5 (A→B coi due workspace; carrello aperto; doppio salvataggio,
+rete giù, risposta persa, collega; telefono 375 px con prezzo assente/zero e valore ambiguo; altro
+fornitore e cliente col proprio JWT: PATCH = 0 righe). Esito: 5/5 verdi (stack locale, build di produzione).
+Limite: la conversione bozza → ordine condiviso e il canale non mandano il prezzo visto.
+
+## 2. DDT originale
+
+Decisione. Dal dettaglio ordine il fornitore invia file + numero + data (`SupplierDocumentUpload`, campi
+controllati, file tenuto in memoria, «Riprova l'invio»). Validazione e pulizia metadati con `prepareUpload`.
+Lo storage lascia scrivere ogni organizzazione solo nella propria cartella e il cliente apre i file col
+proprio client: il file va nella cartella del CLIENTE col client admin, solo dopo i controlli sotto RLS con la
+sessione del fornitore (stesso schema del portale), percorso derivato dall'impronta. Un invio = un documento:
+impronta del file nell'org del cliente (indice 091); un nuovo tentativo ritrova il documento e completa le
+righe; oggetto già nello storage = ok. La pasticceria vede «Documenti del fornitore» sull'ordine con
+«Apri l'originale» e la scheda del documento; al carico i documenti si legano al ricevimento creato
+(solo collegamento). Nessun movimento all'invio. Portale a token non toccato.
+Prova: spec 93 D1–D4 (PDF sintetico, stessi byte dai due percorsi, stesso id; risposta interrotta dopo il
+salvataggio e riprova = 1 documento; SVG travestito rifiutato; oggetto già nello storage senza documento →
+1 documento; storico con soli riferimenti; pasticceria B e fornitore T: niente). Esito: 4/4 verdi.
+Limite: nessuna notifica al cliente (le notifiche verso un'altra organizzazione sono chiuse al client, 082).
+
+## 3. Scheda della pasticceria
+
+Decisione: _da fare_
+
+## 4. Ordini da evadere nella home
+
+Decisione: _da fare_

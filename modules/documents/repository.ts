@@ -45,6 +45,13 @@ export interface InsertLineRow {
 }
 
 export async function insertDocument(doc: InsertDocumentRow, lines: InsertLineRow[]): Promise<string> {
+  const documentId = await insertDocumentHeader(doc);
+  await insertLines(documentId, lines);
+  return documentId;
+}
+
+/** Solo la testata: chi la usa scrive le righe dopo e sa riprenderle se mancano. */
+export async function insertDocumentHeader(doc: InsertDocumentRow): Promise<string> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('commercial_documents')
@@ -68,10 +75,8 @@ export async function insertDocument(doc: InsertDocumentRow, lines: InsertLineRo
     })
     .select('id')
     .single();
-  if (error) throw mapSupabaseError(error);
-  const documentId = data.id as string;
-  await insertLines(documentId, lines);
-  return documentId;
+  if (error) throw Object.assign(mapSupabaseError(error), { code: error.code });
+  return data.id as string;
 }
 
 /** Righe di un documento. Separata dalla testata: un'acquisizione interrotta fra le due si riprende da qui. */

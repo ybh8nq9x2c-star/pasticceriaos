@@ -16,14 +16,10 @@ import {
 } from '@/modules/marketplace/actions';
 import type { CatalogItem } from '@/modules/marketplace/types';
 import { Badge } from '@/components/ui/Badge';
+import { CatalogPriceEditor } from '@/components/marketplace/CatalogPriceEditor';
 
 const UNITS = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'] as const;
 const field = 'rounded-xl border border-border px-3 py-2.5 text-base sm:text-sm min-h-[44px]';
-
-/** «Prezzo per kg / pezzo» secondo l'unità (tabella gergo, niente «€/u»). */
-function priceLabel(i: CatalogItem): string {
-  return i.unitPrice != null ? `${i.unitPrice} € / ${i.unit}` : `— / ${i.unit}`;
-}
 
 export function CatalogManager({ items }: { items: CatalogItem[] }) {
   const router = useRouter();
@@ -81,13 +77,16 @@ export function CatalogManager({ items }: { items: CatalogItem[] }) {
           <li className="bg-surface-2 rounded-xl border border-border p-6 text-center text-ink-muted">Nessun prodotto. Aggiungi il primo.</li>
         )}
         {sorted.map((i) => (
-          <li key={i.id} className={`bg-surface-2 rounded-xl border border-border p-4 flex items-center justify-between gap-3 ${i.isActive ? '' : 'opacity-80'}`}>
-            <div className="min-w-0">
-              <p className="font-medium truncate">{i.name}{i.sku ? <span className="text-ink-muted"> · {i.sku}</span> : null}</p>
-              <p className="text-xs text-ink-muted mt-0.5">{priceLabel(i)}</p>
-              <div className="mt-1.5">{visibilityBadge(i)}</div>
+          <li key={i.id} data-testid={`catalog-row-m-${i.id}`} className={`bg-surface-2 rounded-xl border border-border p-4 ${i.isActive ? '' : 'opacity-80'}`}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-medium truncate">{i.name}{i.sku ? <span className="text-ink-muted"> · {i.sku}</span> : null}</p>
+                <p className="text-xs text-ink-muted">Unità: {i.unit}</p>
+                <div className="mt-1.5">{visibilityBadge(i)}</div>
+              </div>
+              {visibilityToggle(i)}
             </div>
-            {visibilityToggle(i)}
+            <div className="mt-2 border-t border-divider pt-2"><CatalogPriceEditor item={i} /></div>
           </li>
         ))}
       </ul>
@@ -99,7 +98,7 @@ export function CatalogManager({ items }: { items: CatalogItem[] }) {
             <tr>
               <th className="text-left px-4 py-3">Prodotto</th>
               <th className="text-left px-4 py-3">Unità</th>
-              <th className="text-right px-4 py-3">Prezzo</th>
+              <th className="text-left px-4 py-3">Prezzo</th>
               <th className="text-left px-4 py-3">Clienti</th>
               <th className="px-4 py-3"><span className="sr-only">Azioni</span></th>
             </tr>
@@ -107,10 +106,10 @@ export function CatalogManager({ items }: { items: CatalogItem[] }) {
           <tbody>
             {sorted.length === 0 && <tr><td colSpan={5} className="px-4 py-6 text-center text-ink-muted">Nessun prodotto. Aggiungi il primo.</td></tr>}
             {sorted.map((i) => (
-              <tr key={i.id} className="border-t border-divider">
+              <tr key={i.id} data-testid={`catalog-row-${i.id}`} className="border-t border-divider align-top">
                 <td className="px-4 py-3 font-medium">{i.name}{i.sku ? <span className="text-ink-muted"> · {i.sku}</span> : null}</td>
                 <td className="px-4 py-3">{i.unit}</td>
-                <td className="px-4 py-3 text-right">{priceLabel(i)}</td>
+                <td className="px-4 py-3"><CatalogPriceEditor item={i} /></td>
                 <td className="px-4 py-3">{visibilityBadge(i)}</td>
                 <td className="px-4 py-3 text-right">{visibilityToggle(i)}</td>
               </tr>

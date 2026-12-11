@@ -2,6 +2,7 @@ import { StatusBadge } from './StatusBadge';
 import { StatusActions } from './StatusActions';
 import { ORDER_STATUS_LABELS, type MarketplaceOrderDetail, type AccountType } from '@/modules/marketplace/types';
 import { formatCurrency } from '@/lib/utils';
+import { formatUnitPrice } from '@/lib/price-format';
 
 export function OrderDetail({
   order,
@@ -32,11 +33,11 @@ export function OrderDetail({
               <span className="font-medium leading-tight">{l.name}{l.sku ? <span className="text-ink-muted"> · {l.sku}</span> : null}</span>
               <span className="shrink-0 font-mono font-semibold">{l.unitPrice != null ? `${formatCurrency(l.quantity * l.unitPrice)} €` : '—'}</span>
             </div>
-            <div className="mt-1 text-xs text-ink-muted">{l.quantity} {l.unit}{l.unitPrice != null ? ` × ${formatCurrency(l.unitPrice)} €` : ''}</div>
+            <div className="mt-1 text-xs text-ink-muted">{l.quantity} {l.unit}{l.unitPrice != null ? ` × ${formatUnitPrice(Number(l.unitPrice), l.unit, { derived: false })}` : ' · prezzo non indicato'}</div>
           </div>
         ))}
         <div className="flex justify-between px-1 pt-1 font-semibold">
-          <span>Totale ordine</span><span className="font-mono">{formatCurrency(order.total)} €</span>
+          <span>Totale ordine</span><span className="font-mono" data-testid="order-total-m">{formatCurrency(order.total)} €</span>
         </div>
       </div>
 
@@ -47,7 +48,7 @@ export function OrderDetail({
             <tr>
               <th className="text-left px-4 py-3">Prodotto</th>
               <th className="text-right px-4 py-3">Qtà</th>
-              <th className="text-right px-4 py-3">€/u</th>
+              <th className="text-right px-4 py-3">Prezzo</th>
               <th className="text-right px-4 py-3">Totale</th>
             </tr>
           </thead>
@@ -56,7 +57,7 @@ export function OrderDetail({
               <tr key={l.id} className="border-t border-divider">
                 <td className="px-4 py-3">{l.name}{l.sku ? <span className="text-ink-muted"> · {l.sku}</span> : null}</td>
                 <td className="px-4 py-3 text-right">{l.quantity} {l.unit}</td>
-                <td className="px-4 py-3 text-right">{l.unitPrice != null ? `${formatCurrency(l.unitPrice)} €` : '—'}</td>
+                <td className="px-4 py-3 text-right">{l.unitPrice != null ? formatUnitPrice(Number(l.unitPrice), l.unit, { derived: false }) : 'non indicato'}</td>
                 <td className="px-4 py-3 text-right">{l.unitPrice != null ? `${formatCurrency(l.quantity * l.unitPrice)} €` : '—'}</td>
               </tr>
             ))}
@@ -64,7 +65,7 @@ export function OrderDetail({
           <tfoot>
             <tr className="border-t border-border font-semibold">
               <td className="px-4 py-3" colSpan={3}>Totale ordine</td>
-              <td className="px-4 py-3 text-right">{formatCurrency(order.total)} €</td>
+              <td className="px-4 py-3 text-right" data-testid="order-total">{formatCurrency(order.total)} €</td>
             </tr>
           </tfoot>
         </table>

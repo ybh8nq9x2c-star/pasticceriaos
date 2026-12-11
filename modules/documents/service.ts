@@ -7,7 +7,11 @@
 import { requireOrgId, requireSession } from '@/modules/identity/service';
 import { requireSupplierSession } from '@/modules/identity/workspace';
 import { createClient } from '@/lib/supabase/server';
-import { uploadCommercialDocument } from '@/lib/storage';
+import {
+  uploadCommercialDocument, getDocumentSignedUrl, supplierDocumentPath, storeSupplierDocument,
+  removeSupplierDocument, getSupplierDocumentSignedUrl,
+} from '@/lib/storage';
+import { prepareUpload, type AllowedUploadType } from '@/lib/upload-validation';
 import { AuthError, BusinessRuleError, NotFoundError, mapSupabaseError, getErrorMessage } from '@/lib/errors';
 import { z } from 'zod';
 import { getPriceHeadDates, getPriceHeads, listAppliedInvoiceLines, recordIngredientPrice } from '@/modules/catalog/service';
@@ -573,9 +577,31 @@ export async function archiveDocument(id: string): Promise<void> {
 // Upload dal supplier workspace (org fornitore)
 // ---------------------------------------------------------------------------
 
-export async function supplierUploadDocument(raw: unknown): Promise<string> {
-  const { orgId: supplierOrgId } = await requireSupplierSession();
+export interface SupplierDocumentOutcome {
+  documentId: string;
+  /** true = lo stesso file era già stato inviato per questo cliente: nessun secondo documento. */
+  reused: boolean;
+  fileStored: boolean;
+}
+
+/**
+ * Invio di un DDT o di una fattura dal workspace fornitore, con il file originale.
+ *
+ * Accesso: sessione del fornitore e RLS (l'ordine dev'essere suo, attivo). Il file va
+ * nella cartella del CLIENTE (lib/storage: client admin dopo questi controlli), la
+ * testata e le righe col client del fornitore (policy cd_insert_supplier).
+ * Un invio = un documento: l'identità è l'impronta del file nell'organizzazione del
+ * cliente (indice uq_cd_org_sha, 091). Un nuovo tentativo (risposta persa, errore fra
+ * storage e database, righe non scritte) ritrova il documento e lo completa.
+ * Senza file (solo riferimenti) resta il comportamento storico.
+ * Nessun movimento di magazzino: la merce entra solo col ricevimento del cliente.
+ */
+export async function supplierUploadDocument(raw: unknown, file?: File | null): Promise<SupplierDocumentOutcome> {
+  const { orgId: supplierOrgId, role } = await requireSupplierSession();
+  if (role === 'viewer') throw new AuthError('Non hai i permessi per inviare documenti.');
   const input = supplierUploadSchema.parse(raw);
+  const hasFile = !!file && file.size > 0;
+  if (hasFile && !input.documentNumber) throw new BusinessRuleError('Scrivi il numero del documento.');
 
   const supabase = await createClient();
   const { data: mo, error } = await supabase
@@ -587,6 +613,16 @@ export async function supplierUploadDocument(raw: unknown): Promise<string> {
   if (!mo || mo.supplier_org_id !== supplierOrgId) throw new NotFoundError('Ordine');
   if (mo.status === 'draft' || mo.status === 'cancelled') {
     throw new BusinessRuleError('Puoi allegare documenti solo a ordini attivi.');
+  }
+
+  // File: validato e ripulito PRIMA di ogni scrittura (un file rifiutato non lascia nulla).
+  let prepared: { type: AllowedUploadType; extension: string; body: Uint8Array<ArrayBuffer> } | null = null;
+  let sha: string | null = null;
+  if (hasFile) {
+    const p = await prepareUpload(file as File);
+    if (!p.ok) throw new BusinessRuleError(p.message);
+    prepared = { type: p.type, extension: p.extension, body: p.body };
+    sha = await sha256OfFile(file as File);
   }
 
   // Anagrafica fornitore lato cliente, se già creata dal ponte ricezione.
@@ -633,8 +669,57 @@ export async function supplierUploadDocument(raw: unknown): Promise<string> {
     .order('sort_order');
   if (linesErr) throw mapSupabaseError(linesErr);
 
-  return repo.insertDocument(
-    {
+  const lines: repo.InsertLineRow[] = (moLines ?? []).map((l) => {
+    const poLine = poLineByName.get(normalizeName(l.name_snapshot)) ?? null;
+    return {
+      orderLineItemId:     poLine?.id ?? null,
+      ingredientProductId: poLine?.ingredient_product_id ?? null,
+      description:         l.name_snapshot,
+      quantity:            Number(l.quantity),
+      unit:                l.unit,
+      unitPrice:           l.unit_price_snapshot !== null ? Number(l.unit_price_snapshot) : null,
+      // 091: sono lo snapshot dell'ordine, non una lettura del documento. Il
+      // confronto non può dichiararle verificate finché il cliente non le controlla.
+      source:              'order_copy' as const,
+    };
+  });
+
+  // Stesso file già inviato a questo cliente (risposta persa, doppio tocco): si completa quello.
+  const findSent = async () => {
+    if (!sha) return null;
+    const { data, error: twinErr } = await supabase
+      .from('commercial_documents')
+      .select('id, storage_path, marketplace_order_id')
+      .eq('organization_id', mo.customer_org_id)
+      .eq('uploaded_by_org_id', supplierOrgId)
+      .eq('content_sha256', sha)
+      .maybeSingle();
+    if (twinErr) throw mapSupabaseError(twinErr);
+    return data;
+  };
+  const complete = async (doc: { id: string; storage_path: string | null; marketplace_order_id: string | null }): Promise<SupplierDocumentOutcome> => {
+    if (doc.marketplace_order_id !== mo.id) {
+      throw new BusinessRuleError('Questo file è già stato inviato alla pasticceria con un altro ordine.');
+    }
+    const { count, error: cErr } = await supabase
+      .from('document_line_items').select('id', { count: 'exact', head: true }).eq('document_id', doc.id);
+    if (cErr) throw mapSupabaseError(cErr);
+    if ((count ?? 0) === 0) await repo.insertLines(doc.id, lines);
+    return { documentId: doc.id, reused: true, fileStored: !!doc.storage_path };
+  };
+
+  const already = await findSent();
+  if (already) return complete(already);
+
+  let storagePath: string | null = null;
+  if (prepared && sha) {
+    storagePath = supplierDocumentPath(mo.customer_org_id, input.documentType, mo.id, sha, prepared.extension);
+    await storeSupplierDocument(storagePath, prepared.body, prepared.type);
+  }
+
+  let documentId: string;
+  try {
+    documentId = await repo.insertDocumentHeader({
       organizationId:     mo.customer_org_id,
       supplierId:         supplierRow?.id ?? null,
       purchaseOrderId:    poRow?.id ?? null,
@@ -646,20 +731,74 @@ export async function supplierUploadDocument(raw: unknown): Promise<string> {
       totalAmount:        input.totalAmount,
       notes:              input.notes || null,
       uploadedByOrgId:    supplierOrgId,
-    },
-    (moLines ?? []).map((l) => {
-      const poLine = poLineByName.get(normalizeName(l.name_snapshot)) ?? null;
-      return {
-        orderLineItemId:     poLine?.id ?? null,
-        ingredientProductId: poLine?.ingredient_product_id ?? null,
-        description:         l.name_snapshot,
-        quantity:            Number(l.quantity),
-        unit:                l.unit,
-        unitPrice:           l.unit_price_snapshot !== null ? Number(l.unit_price_snapshot) : null,
-        // 091: sono lo snapshot dell'ordine, non una lettura del documento. Il
-        // confronto non può dichiararle verificate finché il cliente non le controlla.
-        source:              'order_copy' as const,
-      };
-    }),
-  );
+      storagePath,
+      contentSha256:      sha,
+    });
+  } catch (err) {
+    // Due invii simultanei dello stesso file: l'indice ne lascia passare uno, l'altro lo ritrova.
+    const twin = await findSent().catch(() => null);
+    if (twin) return complete(twin);
+    if ((err as { code?: string })?.code === '23505' || /uq_cd_org_sha|duplicate key/i.test(getErrorMessage(err))) {
+      throw new BusinessRuleError('La pasticceria ha già questo file fra i suoi documenti: non serve inviarlo di nuovo.');
+    }
+    if (storagePath) await removeSupplierDocument(storagePath);
+    throw err;
+  }
+  await repo.insertLines(documentId, lines);
+  return { documentId, reused: false, fileStored: storagePath !== null };
+}
+
+/** Documenti che il fornitore ha inviato per un ordine (RLS cd_select_supplier), con il file apribile. */
+export async function listSupplierSentDocuments(marketplaceOrderId: string): Promise<SentDocumentView[]> {
+  const { orgId } = await requireSupplierSession();
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('commercial_documents')
+    .select('id, document_type, document_number, document_date, storage_path, created_at')
+    .eq('marketplace_order_id', marketplaceOrderId)
+    .eq('uploaded_by_org_id', orgId)
+    .order('created_at', { ascending: false });
+  if (error) throw mapSupabaseError(error);
+  return Promise.all((data ?? []).map(async (d) => ({
+    id: d.id,
+    documentType: d.document_type,
+    documentNumber: d.document_number,
+    documentDate: d.document_date,
+    sentAt: d.created_at,
+    hasFile: !!d.storage_path,
+    fileUrl: d.storage_path ? await getSupplierDocumentSignedUrl(d.storage_path).catch(() => null) : null,
+  })));
+}
+
+/** Lato cliente: documenti di un ordine condiviso (DDT e fatture del fornitore), con il file apribile. */
+export async function listMarketplaceOrderDocuments(marketplaceOrderId: string): Promise<SentDocumentView[]> {
+  const orgId = await requireOrgId();
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('commercial_documents')
+    .select('id, document_type, document_number, document_date, storage_path, created_at')
+    .eq('organization_id', orgId)
+    .eq('marketplace_order_id', marketplaceOrderId)
+    .order('created_at', { ascending: false });
+  if (error) throw mapSupabaseError(error);
+  return Promise.all((data ?? []).map(async (d) => ({
+    id: d.id,
+    documentType: d.document_type,
+    documentNumber: d.document_number,
+    documentDate: d.document_date,
+    sentAt: d.created_at,
+    hasFile: !!d.storage_path,
+    fileUrl: d.storage_path ? await getDocumentSignedUrl(d.storage_path).catch(() => null) : null,
+  })));
+}
+
+export interface SentDocumentView {
+  id: string;
+  documentType: DocumentType;
+  documentNumber: string | null;
+  documentDate: string;
+  sentAt: string;
+  hasFile: boolean;
+  /** Link temporaneo (1 ora) al file originale; null se il documento ha solo i riferimenti o il file non si apre. */
+  fileUrl: string | null;
 }

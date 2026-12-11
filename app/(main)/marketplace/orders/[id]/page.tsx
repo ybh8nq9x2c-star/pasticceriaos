@@ -1,6 +1,8 @@
 import { getOrder, getLinkedPurchaseOrderId } from '@/modules/marketplace/service';
 import { OrderDetail } from '@/components/marketplace/OrderDetail';
 import { ReceiveIntoInventory } from '@/components/marketplace/ReceiveIntoInventory';
+import { OrderDocuments } from '@/components/marketplace/OrderDocuments';
+import { listMarketplaceOrderDocuments } from '@/modules/documents/service';
 import Link from 'next/link';
 import { ClearDeviceDraft } from '@/components/shared/ClearDeviceDraft';
 import { requireSession } from '@/modules/identity/service';
@@ -20,8 +22,10 @@ export default async function CustomerOrderPage(props: {
 
   // CTA ricezione: solo quando il fornitore ha consegnato. Se già registrato,
   // mostra il link al purchase_order locale (idempotenza visibile in UI).
-  const linkedPoId =
-    order.status === 'delivered' ? await getLinkedPurchaseOrderId(order.id) : null;
+  const [linkedPoId, documents] = await Promise.all([
+    order.status === 'delivered' ? getLinkedPurchaseOrderId(order.id) : Promise.resolve(null),
+    listMarketplaceOrderDocuments(order.id),
+  ]);
 
   return (
     <>
@@ -46,8 +50,13 @@ export default async function CustomerOrderPage(props: {
       order={order}
       side="customer"
       footer={
-        order.status === 'delivered' ? (
-          <ReceiveIntoInventory orderId={order.id} linkedPurchaseOrderId={linkedPoId} />
+        documents.length > 0 || order.status === 'delivered' ? (
+          <div className="space-y-4">
+            <OrderDocuments documents={documents} />
+            {order.status === 'delivered' && (
+              <ReceiveIntoInventory orderId={order.id} linkedPurchaseOrderId={linkedPoId} hasOriginal={documents.some((d) => d.hasFile)} />
+            )}
+          </div>
         ) : undefined
       }
     />

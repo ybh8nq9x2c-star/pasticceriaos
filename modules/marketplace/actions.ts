@@ -9,7 +9,9 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getErrorMessage } from '@/lib/errors';
 import { formField, type ActionState } from '@/lib/utils';
+import { formatUnitPrice } from '@/lib/price-format';
 import * as service from './service';
+import { CatalogPriceConflictError, OrderPricesChangedError } from './errors';
 
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 
@@ -91,6 +93,39 @@ export async function reactivateCatalogItemAction(_prev: ActionState, formData: 
   }
 }
 
+/** Esito del cambio prezzo: oltre al messaggio, il prezzo in vigore (anche quando un collega l'ha cambiato). */
+export type CatalogPriceActionState =
+  | { status: 'idle' }
+  | { status: 'success'; message: string; unitPrice: number | null; unchanged: boolean }
+  | { status: 'error'; error: string; currentPrice?: number | null };
+
+/** Fornitore: cambia SOLO il prezzo di un articolo esistente. Nessun redirect: la pagina resta dov'è. */
+export async function updateCatalogPriceAction(_prev: CatalogPriceActionState, formData: FormData): Promise<CatalogPriceActionState> {
+  try {
+    const r = await service.updateCatalogItemPrice({
+      id: formField(formData, 'id'),
+      unitPrice: formField(formData, 'unitPrice'),
+      seenPrice: formField(formData, 'seenPrice'),
+    });
+    revalidatePath('/supplier/catalog');
+    const inForce = r.unitPrice === null ? 'nessun prezzo indicato' : formatUnitPrice(r.unitPrice, r.unit);
+    return {
+      status: 'success',
+      unitPrice: r.unitPrice,
+      unchanged: r.unchanged,
+      message: r.unchanged
+        ? `${r.name}: il prezzo era già questo. In vigore: ${inForce}.`
+        : `${r.name}: in vigore ${inForce}. Vale per i nuovi ordini; quelli già inviati restano al prezzo di prima.`,
+    };
+  } catch (err) {
+    if (err instanceof CatalogPriceConflictError) {
+      revalidatePath('/supplier/catalog');
+      return { status: 'error', error: err.message, currentPrice: err.currentPrice };
+    }
+    return { status: 'error', error: getErrorMessage(err) };
+  }
+}
+
 /** Customer places an order (create draft + submit). `lines` is JSON. */
 export async function placeOrderAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   let orderId: string;
@@ -104,6 +139,9 @@ export async function placeOrderAction(_prev: ActionState, formData: FormData): 
       lines,
     });
   } catch (err) {
+    if (err instanceof OrderPricesChangedError) {
+      return { status: 'error', error: err.message, code: 'prices_changed' };
+    }
     return { status: 'error', error: getErrorMessage(err) };
   }
 

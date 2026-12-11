@@ -96,15 +96,17 @@ test.describe('bakery edge cases', () => {
 test.describe('supplier edge cases', () => {
   test.use({ storageState: SUPPLIER_STATE });
 
-  test('G · documento duplicato sullo stesso ordine: comportamento', async ({ page }) => {
+  test('G · documento duplicato sullo stesso ordine: lo stesso file non crea un secondo documento', async ({ page }) => {
     const { mktOrderId } = loadState();
     await page.goto(`/supplier/orders/${mktOrderId}`);
-    await page.locator('select[name="documentType"]').selectOption('delivery_note');
-    await page.locator('input[name="documentNumber"]').fill('DDT-DUP-TEST');
-    await page.locator('input[name="documentDate"]').fill(new Date().toISOString().slice(0, 10));
-    await page.getByRole('button', { name: /Aggiungi riferimenti/ }).click();
-    await page.waitForTimeout(4000);
-    note('Invio secondo documento sullo stesso ordine: verificare lato bakery se compaiono duplicati non deduplicati.');
+    const box = page.getByTestId('supplier-document-upload');
+    const file = { name: 'ddt-dup.pdf', mimeType: 'application/pdf', buffer: Buffer.from(`%PDF-1.4\n% G-DUP ${mktOrderId}\n%%EOF\n`, 'latin1') };
+    for (const expected of [/La pasticceria lo trova|era già arrivato/, /era già arrivato/]) {
+      await box.getByLabel('Numero').fill('DDT-DUP-TEST');
+      await box.getByLabel(/^File/).setInputFiles(file);
+      await box.getByRole('button', { name: 'Invia il DDT' }).click();
+      await expect(box.getByTestId('supplier-document-sent')).toContainText(expected, { timeout: 30_000 });
+    }
   });
 });
 

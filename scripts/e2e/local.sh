@@ -319,7 +319,8 @@ cmd_test() {
   rm -f artifacts/state.json artifacts/*.jsonl artifacts/*.log
   rm -rf .auth
   log "playwright contro $BAKERYOS_E2E_BASE_URL"
-  # Solo le variabili della suite: le chiavi Supabase non servono a Playwright.
+  # Solo le variabili della suite. Le chiavi Supabase LOCALI (load_env rifiuta URL non locali) passano
+  # solo con il prefisso E2E_: servono alla spec 93 per creare utenti sintetici e provare la RLS coi JWT veri.
   env -i PATH="$PATH" HOME="$HOME" NODE_PATH=./node_modules \
     BAKERYOS_E2E_BASE_URL="$BAKERYOS_E2E_BASE_URL" \
     E2E_BAKERY_EMAIL="$E2E_BAKERY_EMAIL" E2E_BAKERY_PASSWORD="$E2E_BAKERY_PASSWORD" \
@@ -341,6 +342,8 @@ cmd_test() {
     E2E_TELEGRAM_CHANNEL="${TELEGRAM_CHANNEL:-}" E2E_TELEGRAM_BOT_USERNAME="${TELEGRAM_BOT_USERNAME:-}" \
     E2E_PORTAL_SIGNING_SECRET="$SUPPLIER_TOKEN_SECRET" \
     E2E_LOCAL_DB_CONTAINER="$DB_CONTAINER" \
+    E2E_SUPABASE_URL="$NEXT_PUBLIC_SUPABASE_URL" E2E_SUPABASE_ANON_KEY="$NEXT_PUBLIC_SUPABASE_ANON_KEY" \
+    E2E_SUPABASE_SERVICE_KEY="$SUPABASE_SERVICE_ROLE_KEY" \
     E2E_WHATSAPP_APP_SECRET="$WHATSAPP_APP_SECRET" E2E_WHATSAPP_VERIFY_TOKEN="$WHATSAPP_VERIFY_TOKEN" \
     E2E_WHATSAPP_PHONE_NUMBER_ID="$WHATSAPP_PHONE_NUMBER_ID" E2E_WHATSAPP_BUSINESS_ACCOUNT_ID="$WHATSAPP_BUSINESS_ACCOUNT_ID" \
     npx playwright test --config="${E2E_PW_CONFIG:-../playwright.config.ts}" "$@"

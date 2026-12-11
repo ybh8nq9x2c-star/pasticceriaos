@@ -8,7 +8,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getErrorMessage } from '@/lib/errors';
-import type { ActionState } from '@/lib/utils';
+import { formField, type ActionState } from '@/lib/utils';
 import * as service from './service';
 
 export async function createDocumentAction(
@@ -124,24 +124,43 @@ export async function archiveDocumentAction(documentId: string): Promise<ActionS
   return { status: 'success', message: 'Documento archiviato.' };
 }
 
+export type SupplierDocumentActionState =
+  | { status: 'idle' }
+  | { status: 'success'; message: string; documentId: string; reused: boolean }
+  | { status: 'error'; error: string };
+
+/** Fornitore: invia DDT o fattura col file originale. Nessun redirect: l'esito resta sul dettaglio ordine. */
 export async function supplierUploadDocumentAction(
-  _prev: ActionState,
+  _prev: SupplierDocumentActionState,
   formData: FormData,
-): Promise<ActionState> {
+): Promise<SupplierDocumentActionState> {
+  const orderId = formData.get('marketplaceOrderId');
   try {
-    await service.supplierUploadDocument({
-      marketplaceOrderId: formData.get('marketplaceOrderId'),
-      documentType:       formData.get('documentType'),
-      documentNumber:     formData.get('documentNumber'),
-      documentDate:       formData.get('documentDate'),
-      totalAmount:        formData.get('totalAmount') as string | null,
-      notes:              formData.get('notes'),
-    });
+    const file = formData.get('file');
+    const r = await service.supplierUploadDocument({
+      // formField: campo assente → undefined (lo schema non accetta null).
+      marketplaceOrderId: formField(formData, 'marketplaceOrderId'),
+      documentType:       formField(formData, 'documentType'),
+      documentNumber:     formField(formData, 'documentNumber'),
+      documentDate:       formField(formData, 'documentDate'),
+      totalAmount:        formField(formData, 'totalAmount'),
+      notes:              formField(formData, 'notes'),
+    }, file instanceof File ? file : null);
+    if (typeof orderId === 'string') revalidatePath(`/supplier/orders/${orderId}`);
+    revalidatePath('/supplier/orders');
+    return {
+      status: 'success',
+      documentId: r.documentId,
+      reused: r.reused,
+      message: r.reused
+        ? 'Questo file era già arrivato alla pasticceria: nessun secondo documento.'
+        : r.fileStored
+          ? 'Inviato. La pasticceria lo trova sull\'ordine e fra i suoi documenti.'
+          : 'Riferimenti inviati alla pasticceria (senza file).',
+    };
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }
-  revalidatePath('/supplier/orders');
-  return { status: 'success', message: 'Documento inviato al cliente.' };
 }
 
 /** ADR 007: applica i prezzi proposti da una fattura verificata (eventi `invoice`). */

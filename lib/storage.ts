@@ -65,3 +65,47 @@ export async function getDocumentSignedUrl(path: string, expiresInSeconds = 3600
   }
   return data.signedUrl;
 }
+
+// ---------------------------------------------------------------------------
+// Documento inviato dal fornitore REGISTRATO (workspace fornitore) a un cliente.
+// Le policy dello storage (031) lasciano scrivere ogni organizzazione solo nella
+// propria cartella, e il cliente apre i file con il proprio client: il file va
+// quindi nella cartella del CLIENTE. Come il portale (modules/portal/service.ts),
+// si scrive col client admin, ma SOLO dopo che il chiamante ha verificato sotto
+// RLS, con la sessione del fornitore, che l'ordine è suo e di quel cliente.
+// Percorso derivato dall'impronta del file: un nuovo tentativo dopo un errore
+// fra storage e database ritrova lo stesso oggetto invece di crearne un altro.
+// ---------------------------------------------------------------------------
+
+export function supplierDocumentPath(customerOrgId: string, documentType: DocumentType, orderId: string, sha256: string, extension: string): string {
+  return `${customerOrgId}/${documentType}/fornitore-${orderId}-${sha256.slice(0, 16)}.${extension}`;
+}
+
+/** Archivia il corpo già validato e ripulito. Oggetto già presente (stesso percorso = stessi byte) → ok. */
+export async function storeSupplierDocument(path: string, body: Uint8Array<ArrayBuffer>, contentType: AllowedUploadType): Promise<void> {
+  const { createAdminClient } = await import('@/lib/supabase/admin');
+  const db = createAdminClient();
+  const { error } = await db.storage
+    .from(bucket())
+    .upload(path, new Blob([body], { type: contentType }), { contentType, upsert: false });
+  if (!error) return;
+  const status = (error as { statusCode?: string | number }).statusCode;
+  if (String(status) === '409' || /already exists|duplicate/i.test(error.message)) return;
+  throw new BusinessRuleError(`Il file non è stato salvato: ${error.message}`);
+}
+
+/** Rimozione di un oggetto rimasto senza documento (inserimento fallito). Best effort. */
+export async function removeSupplierDocument(path: string): Promise<void> {
+  try {
+    const { createAdminClient } = await import('@/lib/supabase/admin');
+    await createAdminClient().storage.from(bucket()).remove([path]);
+  } catch { /* resta un oggetto orfano: un nuovo tentativo lo riusa */ }
+}
+
+/** Link temporaneo per il fornitore che rilegge un documento che ha inviato (accesso già verificato sotto RLS). */
+export async function getSupplierDocumentSignedUrl(path: string, expiresInSeconds = 3600): Promise<string> {
+  const { createAdminClient } = await import('@/lib/supabase/admin');
+  const { data, error } = await createAdminClient().storage.from(bucket()).createSignedUrl(path, expiresInSeconds);
+  if (error || !data?.signedUrl) throw new BusinessRuleError('Impossibile aprire il file in questo momento.');
+  return data.signedUrl;
+}

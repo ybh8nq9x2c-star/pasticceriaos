@@ -19,7 +19,7 @@ export function cn(...inputs: ClassValue[]): string {
 export type ActionState =
   | { status: 'idle' }
   | { status: 'success'; message?: string }
-  | { status: 'error'; error: string; fieldErrors?: Record<string, string[]> };
+  | { status: 'error'; error: string; fieldErrors?: Record<string, string[]>; /** Esito riconoscibile dal client (es. 'prices_changed'). */ code?: string };
 
 export const IDLE_STATE: ActionState = { status: 'idle' };
 

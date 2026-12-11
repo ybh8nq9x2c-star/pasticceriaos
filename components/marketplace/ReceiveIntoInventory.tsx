@@ -15,9 +15,12 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 export function ReceiveIntoInventory({
   orderId,
   linkedPurchaseOrderId,
+  hasOriginal = false,
 }: {
   orderId: string;
   linkedPurchaseOrderId: string | null;
+  /** Il fornitore ha inviato il DDT col file: si confronta lì, senza ricaricarlo. */
+  hasOriginal?: boolean;
 }) {
   const [state, formAction] = useActionState(receiveMarketplaceOrderAction, IDLE_STATE);
 
@@ -49,9 +52,12 @@ export function ReceiveIntoInventory({
     <div className="bg-surface-2 rounded-xl border border-border p-4 sm:p-5">
       <h2 className="font-semibold mb-1">Ricezione merce</h2>
       <p className="text-xs text-ink-muted mb-3">
-        L'ordine è stato consegnato. Registra il carico: crea i movimenti di
+        Il fornitore ha segnato la consegna. Registra il carico: crea i movimenti di
         magazzino e aggiorna i prezzi degli ingredienti con i prezzi reali dell'ordine.
       </p>
+      {hasOriginal && (
+        <p className="text-xs text-ink mb-3">Prima di registrare, confronta la merce col DDT originale qui sopra.</p>
+      )}
       {state.status === 'error' && (
         <div className="mb-3 rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
           {state.error}

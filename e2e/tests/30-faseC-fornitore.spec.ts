@@ -71,19 +71,19 @@ test('C14 · pipeline: Accettato → In preparazione → Spedito → Consegna se
   await snap(page, 'C-ordine-consegnato');
 });
 
-test('C15 · invio DDT al cliente (metadati: nessun upload file — gap P-06)', async ({ page }) => {
+test('C15 · invio DDT al cliente col file originale (P-06 chiuso)', async ({ page }) => {
   const { mktOrderId } = loadState();
   await page.goto(`/supplier/orders/${mktOrderId}`);
-  const fileInput = page.locator('form:has-text("Aggiungi riferimenti") input[type="file"]');
-  if ((await fileInput.count()) === 0) {
-    note('P-06 confermato: il form documento fornitore non supporta allegati file.');
-  }
-  await page.locator('select[name="documentType"]').selectOption('delivery_note');
-  await page.locator('input[name="documentNumber"]').fill(`DDT-2026-${String(Date.now()).slice(-4)}`);
-  await page.locator('input[name="documentDate"]').fill(new Date().toISOString().slice(0, 10));
-  await page.locator('input[name="notes"]').fill('Consegna mattina come da accordi.');
-  await page.getByRole('button', { name: /Aggiungi riferimenti/ }).click();
-  await expect(page.getByText('Documento inviato al cliente')).toBeVisible({ timeout: 30_000 });
+  const box = page.getByTestId('supplier-document-upload');
+  await box.getByLabel('Tipo').selectOption('delivery_note');
+  await box.getByLabel('Numero').fill(`DDT-2026-${String(Date.now()).slice(-4)}`);
+  await box.getByLabel('Data del documento').fill(new Date().toISOString().slice(0, 10));
+  await box.getByLabel(/^File/).setInputFiles({
+    name: 'ddt-c15.pdf', mimeType: 'application/pdf',
+    buffer: Buffer.from(`%PDF-1.4\n% C15 ${Date.now()}\n%%EOF\n`, 'latin1'),
+  });
+  await box.getByRole('button', { name: 'Invia il DDT' }).click();
+  await expect(box.getByTestId('supplier-document-sent')).toBeVisible({ timeout: 30_000 });
   await snap(page, 'C-ddt-inviato');
 });
 
