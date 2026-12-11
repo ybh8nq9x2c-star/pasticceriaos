@@ -56,7 +56,9 @@ interface RLine { id: string; qty_received: number; qty_posted: number; document
 const linesOf = async (receiptId: string): Promise<RLine[]> => {
   const { data, error } = await w.db.from('purchase_receipt_lines')
     .select('id, qty_received, qty_posted, document_key, part_of, off_order, order_line_item_id, lot_number, expiry_date, product_id')
-    .eq('receipt_id', receiptId).order('sort_order').order('created_at');
+    // Le parti di una stessa riga nascono nella stessa transazione (stesso `created_at`): senza un terzo criterio
+    // l'ordine letto è indeterminato e il confronto falliva a intermittenza (1 su 4 l'11 dicembre 2026).
+    .eq('receipt_id', receiptId).order('sort_order').order('created_at').order('document_key');
   if (error) throw new Error(error.message);
   return (data as RLine[]).map((l) => ({ ...l, qty_received: Number(l.qty_received), qty_posted: Number(l.qty_posted) }));
 };
