@@ -97,7 +97,10 @@ export async function assignItemRecipe(rawItemId: unknown, rawRecipeId: unknown)
 }
 
 export async function changeCustomerOrderStatus(id: string, raw: unknown): Promise<void> {
-  await requireOrgId();
+  // Il ruolo si controlla PRIMA di leggere o scrivere: chi è in sola lettura consulta e basta. Il database lo
+  // respinge comunque (103: P0050 sulle scritture dirette), ma qui il rifiuto arriva con la sua frase.
+  const session = await requireSession();
+  if (session.role === 'viewer') throw new AuthError('Il tuo ruolo è in sola lettura: la prenotazione non cambia.');
   const { status } = changeCustomerOrderStatusSchema.parse(raw);
 
   const existing = await repo.getOrderById(id);

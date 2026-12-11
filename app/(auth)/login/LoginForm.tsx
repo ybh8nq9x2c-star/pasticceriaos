@@ -13,7 +13,7 @@ import Link from 'next/link';
 import { isInvitePath } from '@/lib/invite-link';
 import { IDLE_STATE } from '@/lib/utils';
 import { signInAction } from '@/modules/identity/actions';
-import { Logo } from '@/components/shared/Logo';
+import { BrandLogo } from '@/components/shared/Logo';
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -35,7 +35,7 @@ export function LoginForm({ next }: { next: string }) {
   return (
     <div className="space-y-8">
       <div>
-        <div className="mb-4 lg:hidden"><Logo size={30} /></div>
+        <div className="mb-4 lg:hidden"><BrandLogo height={32} /></div>
         <h1 className="text-xl font-bold text-ink">Accedi al tuo workspace</h1>
         <p className="mt-1 text-sm text-ink-muted">
           Non hai un account?{' '}

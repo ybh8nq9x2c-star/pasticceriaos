@@ -39,6 +39,8 @@
 
   /* Marchio (caramello): solo segni non informativi — logo, segno della voce attiva. */
   --color-accent:          #A0521C;
+  /* Simbolo del marchio BakeryOS (public/brand): colori dei file del kit, chiaro e scuro. */
+  --color-brand-mark:      #92400E;
 
   /* Focus: dedicato, mai uno stato. */
   --color-focus:           #2563EB;
@@ -119,6 +121,7 @@
   --color-primary-fg:      #111214;
 
   --color-accent:          #E0A46E;
+  --color-brand-mark:      #F5B77F;
   --color-focus:           #79A8FF;
   --color-focus-ring:      rgba(121, 168, 255, 0.40);
 

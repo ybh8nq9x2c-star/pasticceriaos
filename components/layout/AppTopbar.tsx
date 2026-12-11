@@ -3,7 +3,8 @@
 // =============================================================================
 // <AppTopbar> — barra contestuale desktop (≥lg), 56px.
 // Sinistra: breadcrumb testuale (sezione / pagina) dalla navConfig.
-// Destra: notifiche (alert reali), tema, CTA contestuale del workspace.
+// Destra: notifiche (alert reali), tema, CTA contestuale del workspace; sulla home (/dashboard) chiude la barra
+// il marchio BakeryOS completo, nella variante del tema.
 // Su mobile è nascosta: la navigazione vive in <MobileChrome>.
 // =============================================================================
 
@@ -14,6 +15,7 @@ import { NotificationBell } from '@/components/shared/NotificationBell';
 import { ActivityLink } from '@/components/shared/ActivityLink';
 import { ThemeToggle } from '@/components/shared/ThemeToggle';
 import { HelpLauncher } from '@/components/help/HelpLauncher';
+import { BrandLogo } from '@/components/shared/Logo';
 import {
   CUSTOMER_CONTEXT_NAV,
   SUPPLIER_NAV,
@@ -34,6 +36,8 @@ export function AppTopbar({ variant = 'customer', lowStockCount = 0, activityUnr
   const sections = variant === 'customer' ? CUSTOMER_CONTEXT_NAV : SUPPLIER_NAV;
   const item = activeNavItem(pathname, sections);
   const section = item ? sectionOf(item, sections) : null;
+  // Anche «/»: dopo l'accesso la home resta mostrata a quell'indirizzo (redirect del middleware verso /dashboard).
+  const isHome = variant === 'customer' && (pathname === '/dashboard' || pathname === '/');
   const label =
     item?.label ??
     (pathname.startsWith('/marketplace') ? 'Marketplace' : 'BakeryOs');
@@ -79,6 +83,7 @@ export function AppTopbar({ variant = 'customer', lowStockCount = 0, activityUnr
         />
         {variant === 'customer' && <HelpLauncher className="inline-flex items-center justify-center w-10 h-10 coarse:w-11 coarse:h-11 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors" />}
         <ThemeToggle />
+        {isHome && <BrandLogo height={28} className="ml-3 pl-4 border-l border-divider" />}
       </div>
     </header>
   );

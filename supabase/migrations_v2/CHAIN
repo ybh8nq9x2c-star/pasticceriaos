@@ -114,6 +114,8 @@
 !exclude 101_web_agent_channel_down.sql   # rollback 101: mai in avanti (elimina le conversazioni dell'agente nel sito; togliere prima il codice che le apre)
 102_marketplace_seen_price.sql
 !exclude 102_marketplace_seen_price_down.sql   # rollback 102: mai in avanti (il carrello non rileva più il prezzo cambiato)
+103_customer_orders_viewer_guard.sql
+!exclude 103_customer_orders_viewer_guard_down.sql   # rollback 103: mai in avanti (il viewer torna a poter scrivere direttamente le prenotazioni)
 104_organization_vat_regime.sql
 !exclude 104_organization_vat_regime_down.sql   # rollback 104: mai in avanti (perde il regime IVA scelto; togliere prima il codice che lo legge)
 105_vat_rates_margin.sql
