@@ -87,7 +87,11 @@ per pasticceria né un allarme sullo spazio del bucket — da aggiungere se il v
 
 ## 4. Prova manuale del microfono (dal telefono)
 
-**Stato: non eseguita.** Il microfono vero e il permesso del telefono non sono provati in automatico: il browser
+**Stato: superata l'11 dicembre 2026, secondo il riscontro dell'utente** («Prova superata»), sull'ambiente locale
+descritto sotto (ascolto simulato, build `d387adb`). Telefono, browser e singole righe della checklist non sono
+stati riportati: l'esito vale per la prova nel suo insieme. Non provato in produzione né con l'ascolto vero.
+
+Come si era arrivati alla prova: Il microfono vero e il permesso del telefono non sono provati in automatico: il browser
 senza schermo dei collaudi non ottiene `getUserMedia`. In automatico sono provati (con audio sintetico al posto del
 microfono, spec 9991 · A16) i comandi del pannello: permesso negato, avvio, «Annulla», chiusura del pannello,
 microfono scollegato, «Ferma e invia», rete assente e ripresa. Questa prova è quella reale e si fa a mano.
