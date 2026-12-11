@@ -3,12 +3,12 @@
 > Generato da `scripts/e2e/web-parity-check.mjs` dopo `CHANNEL_UNDER_TEST=web bash scripts/e2e/local.sh whatsapp`.
 > Non si modifica a mano: le classi stanno in `modules/whatsapp/__integration__/web-parity.manifest.json`.
 
-Codice verificato: `68f7423` · esito del verdetto: **NON superato**
+Codice verificato: `068d7d0` · esito del verdetto: **superato**
 
-- collaudi: 770 · passati 735 · falliti 34 · saltati 1
+- collaudi: 770 · passati 736 · falliti 33 · saltati 1
 - falliti spiegati: 33 (non applicabili 2, coperti da una prova equivalente 31, difetti aperti 0)
 - prove equivalenti richiamate: 21, tutte eseguite e passate: sì
-- fallimenti non spiegati: 1
+- fallimenti non spiegati: 0
 
 Nessuna asserzione dei collaudi del canale è stata cambiata per questo verdetto: i casi sotto falliscono davvero
 con l'adattatore del sito, e per ognuno è detto perché, e dove il comportamento che serve è provato.
