@@ -51,3 +51,4 @@ reporting_overview.test.sql
 app_drafts_without_link.test.sql
 oven_schedule.test.sql
 web_agent_channel.test.sql
+customer_orders_viewer_guard.test.sql

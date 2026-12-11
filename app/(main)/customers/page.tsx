@@ -6,6 +6,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { listCustomerOrders, getBookingPassage } from '@/modules/customers/service';
+import { requireSession } from '@/modules/identity/service';
 import { PassageReceipt } from '@/components/shared/PassageReceipt';
 import { CUSTOMER_ORDER_STATUS_LABELS, CUSTOMER_ORDER_TRANSITIONS } from '@/modules/customers/types';
 import { changeCustomerOrderStatusAction, deliverAndProposeSaleAction } from '@/modules/customers/actions';
@@ -78,7 +79,10 @@ export default async function CustomerOrdersPage(
   const created = searchParams.creata
     ? await getBookingPassage(searchParams.creata, searchParams.gia === '1').catch(() => null)
     : null;
-  const [orders, regime] = await Promise.all([listCustomerOrders(showClosed), getSalesRegime().catch(() => null)]);
+  const [orders, regime, session] = await Promise.all([listCustomerOrders(showClosed), getSalesRegime().catch(() => null), requireSession()]);
+  // Chi è in sola lettura consulta: il comando che fa avanzare lo stato non gli viene mostrato (il servizio e il
+  // database lo rifiuterebbero comunque: 103).
+  const canWrite = session.role !== 'viewer';
   const posRegime = regime?.regime === 'pos';
   const visible = showClosed
     ? orders.filter((o) => o.status === 'delivered' || o.status === 'cancelled')
@@ -172,7 +176,7 @@ export default async function CustomerOrdersPage(
                   <Badge variant={CUSTOMER_ORDER_BADGE[o.status]} size="sm">
                     {CUSTOMER_ORDER_STATUS_LABELS[o.status]}
                   </Badge>
-                  {!showClosed && <AdvanceButton orderId={o.id} status={o.status} posRegime={posRegime} />}
+                  {!showClosed && canWrite && <AdvanceButton orderId={o.id} status={o.status} posRegime={posRegime} />}
                 </div>
               ))}
             </div>
