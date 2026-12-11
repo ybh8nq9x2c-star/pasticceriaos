@@ -2396,7 +2396,7 @@ union all select 'info:righe', (select count(*)::text from public.marketplace_or
   85 → 102 → app vecchia senza chiave, prezzo uguale, prezzo diverso (P0307, zero ordini) e ripristino 85 con l'app
   nuova: tutto come atteso.
 
-## 44. Migration 103 — il viewer non scrive le prenotazioni (`fix/viewer-prenotazioni` su `origin/main` `3fb6d84`, NON applicata in produzione)
+## 44. Migration 103 — il viewer non scrive le prenotazioni (`fix/viewer-prenotazioni` `5b19562` su `origin/main` `2e00b2e`, applicata in produzione l'11 dicembre 2026)
 
 - **Cosa cambia**: due trigger `before insert or update or delete` su `customer_orders` e `customer_order_items`
   che eseguono `fn_viewer_direct_write_guard` (085): la scrittura diretta di un viewer è rifiutata con P0050.
@@ -2417,3 +2417,22 @@ union all select 'info:prenotazioni', (select count(*)::text from public.custome
 - **Rollback**: redeploy del deploy precedente (codice); la 103 può restare. `103_customer_orders_viewer_guard_down.sql`
   toglie i due trigger.
 - **Prova locale**: `supabase/tests/customer_orders_viewer_guard.test.sql` (in `SUITE`).
+
+### 44.1 Esito del rilascio (11 dicembre 2026)
+
+GO del titolare in chat. Il ramo, nato su `3fb6d84`, è stato integrato con un merge su `origin/main` `2e00b2e`
+(nessun conflitto: il commit in mezzo tocca solo il marchio). Controlli ripetuti sul risultato `0ff2da5` con Node 22:
+typecheck, test (158 file, 2259 test), build e lint a 0 errori; catena e `SUITE` su database usa e getta, 54 suite verdi.
+Non eseguiti: integrazione `.itest.ts` ed e2e.
+
+| Passo | Esito |
+|---|---|
+| Prova locale di applicazione, rollback e riapplicazione | down toglie i due trigger (pre-check `true`, post-check `false`, il test della 103 fallisce su 103-A6); riapplicata, post-check `true`, `SUITE` verde; una seconda applicazione di seguito passa |
+| Pre-check in produzione | `pre:guard 085 presente` e `pre:103 assente` = `true`; `info:viewer` 0, `info:prenotazioni` 0 |
+| `apply_migration` `103_customer_orders_viewer_guard` | riuscita, versione `20261211145413` (14:54 UTC) |
+| Post-check in produzione | due trigger attivi (`tgenabled = 'O'`), `BEFORE … FOR EACH ROW` per INSERT, UPDATE e DELETE su `customer_orders` e `customer_order_items`, funzione `fn_viewer_direct_write_guard`; `info:prenotazioni` invariato |
+| Push su main | `2e00b2e` → `0ff2da5`; deploy Railway `97e03b97` `SUCCESS` alle 14:56 UTC |
+
+- **Rollback**: redeploy di `8d888822` (`2e00b2e`) lasciando la 103; `103_customer_orders_viewer_guard_down.sql` toglie i due trigger.
+- **Non verificato dal vivo**: la pagina delle prenotazioni con un viewer vero (al rilascio in produzione non c'erano viewer
+  né prenotazioni); il rifiuto dal canale con una sessione reale.
