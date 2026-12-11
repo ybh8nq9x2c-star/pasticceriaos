@@ -2395,3 +2395,25 @@ union all select 'info:righe', (select count(*)::text from public.marketplace_or
 - **Prova locale come aggiornamento** (`scripts/db/check-102-upgrade.sql`, transazione annullata, 2102 ordini):
   85 → 102 → app vecchia senza chiave, prezzo uguale, prezzo diverso (P0307, zero ordini) e ripristino 85 con l'app
   nuova: tutto come atteso.
+
+## 44. Migration 103 — il viewer non scrive le prenotazioni (`fix/viewer-prenotazioni` su `origin/main` `3fb6d84`, NON applicata in produzione)
+
+- **Cosa cambia**: due trigger `before insert or update or delete` su `customer_orders` e `customer_order_items`
+  che eseguono `fn_viewer_direct_write_guard` (085): la scrittura diretta di un viewer è rifiutata con P0050.
+  Nessuna policy, grant, vista, funzione o dato toccato. Lettura invariata per tutti i ruoli.
+- **Compatibilità**: il codice di prima continua a funzionare per owner e baker (stato della prenotazione e ricetta
+  di una voce sono scritture dirette ammesse; `create_customer_order` è definer). Per il viewer il codice di prima
+  mostrava il comando e ora riceve il rifiuto del database; il codice nuovo lo nasconde e rifiuta nel servizio.
+- **Pre-check (sola lettura)**:
+```sql
+select 'pre:guard 085 presente' as k, (to_regprocedure('public.fn_viewer_direct_write_guard()') is not null)::text as v
+union all select 'pre:103 assente', (not exists (select 1 from pg_trigger where tgname in ('trg_customer_orders_viewer_guard', 'trg_customer_order_items_viewer_guard') and not tgisinternal))::text
+union all select 'info:viewer', (select count(*)::text from public.org_members where role = 'viewer')
+union all select 'info:prenotazioni', (select count(*)::text from public.customer_orders);
+```
+- **Post-check**: `select count(*) = 2 from pg_trigger where tgname in ('trg_customer_orders_viewer_guard',
+  'trg_customer_order_items_viewer_guard') and not tgisinternal and tgenabled = 'O';` → `true`; `info:prenotazioni` invariato.
+- **Ordine**: GO del titolare → pre-check → 103 → post-check → push su main. La 103 può precedere il codice.
+- **Rollback**: redeploy del deploy precedente (codice); la 103 può restare. `103_customer_orders_viewer_guard_down.sql`
+  toglie i due trigger.
+- **Prova locale**: `supabase/tests/customer_orders_viewer_guard.test.sql` (in `SUITE`).
