@@ -1819,6 +1819,32 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
   const ingredientItems = (f: Frame): IngredientItem[] | null =>
     f.kind === 'order' ? f.lines : f.kind === 'count' || f.kind === 'waste' ? [f.item] : null;
 
+  // La domanda è su UNA voce («Quante dosi di Crostata?»). Un messaggio che nomina un'altra ricetta o un altro
+  // ingrediente («9 dosi di brioche», «ho sfornato 2 crostate e 5 cornetti») è una richiesta nuova, non la risposta:
+  // prima il suo primo numero finiva sulla voce chiesta.
+  const ITEM_FIELDS = ['recipe_unit', 'recipe_batches', 'recipe_pieces', 'ingredient_amount'];
+  if (ITEM_FIELDS.includes(pending.field)) {
+    const asked = pending.field === 'ingredient_amount'
+      ? ingredientItems(frame)?.[pending.index ?? 0]?.ingredientId
+      : recipeItems(frame)?.[pending.index ?? 0]?.recipeId;
+    const skip = spans(dates);
+    const idsOf = (found: { mentions: Mention<Ref>[]; ambiguous: Ambiguity<Ref>[] }) =>
+      [...found.mentions.map((m) => [m.ref.id]), ...found.ambiguous.map((a) => a.candidates.map((c) => c.id))];
+    const named = [...idsOf(findMentions<Ref>(tokens, ctx.catalog.recipes, skip)), ...idsOf(findMentions<Ref>(tokens, ctx.catalog.ingredients, skip))];
+    if (asked && named.some((ids) => !ids.includes(asked))) return null;
+  }
+  // «0» alla domanda su una ricetta di un elenco: la toglie e tiene le altre.
+  const dropRecipe = (f: Frame): Outcome | null => {
+    const items = recipeItems(f);
+    const index = pending.index ?? 0;
+    if (!items || items.length < 2 || (f.kind !== 'plan' && f.kind !== 'produced' && f.kind !== 'booking' && f.kind !== 'check' && f.kind !== 'sale' && f.kind !== 'counter_close')) return null;
+    const [gone] = items.splice(index, 1);
+    const built = rebuild(f);
+    const name = ctx.catalog.recipes.find((r) => r.id === gone.recipeId)?.name;
+    if (name && 'notes' in built) built.notes.push(`Tolgo ${name}.`);
+    return built;
+  };
+
   switch (pending.field) {
     case 'recipe_unit': {
       const item = recipeItems(frame)?.[pending.index ?? 0];
@@ -1859,6 +1885,7 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
     }
     case 'recipe_batches': {
       const item = recipeItems(frame)?.[pending.index ?? 0];
+      if (item && first?.amount === 0 && quantities.length === 1 && (!first.unit || first.unit.kind === 'batch')) return dropRecipe(frame);
       if (!item || !first || !Number.isInteger(first.amount) || first.amount <= 0 || (first.unit && first.unit.kind !== 'batch')) return null;
       item.amount = first.amount;
       item.unit = 'batches';
@@ -1866,6 +1893,7 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
     }
     case 'recipe_pieces': {
       const item = recipeItems(frame)?.[pending.index ?? 0];
+      if (item && first?.amount === 0 && quantities.length === 1 && !first.unit) return dropRecipe(frame);
       if (!item || !first || first.amount < 0 || (first.unit && !(first.unit.kind === 'stock' && first.unit.unit === 'pz'))) return null;
       item.amount = first.amount;
       item.unit = 'pieces';

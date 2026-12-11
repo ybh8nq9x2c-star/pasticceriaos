@@ -685,6 +685,7 @@ async function contextFor(turn: Turn, requestKey: string, sourceEventId: string 
   };
 }
 
+const RECIPE_FRAMES: ReadonlySet<string> = new Set(['plan', 'produced', 'booking', 'check', 'sale', 'counter_close']);
 const isArrival = (actionId: string | null | undefined) => actionId === RECEIVE_ACTION || actionId === PRACTICE_OPEN;
 const expiry = (turn: Turn) => new Date(turn.now.getTime() + PROPOSAL_TTL_MS).toISOString();
 
@@ -789,6 +790,15 @@ async function onText(turn: Turn, body: string): Promise<void> {
       await presentAll(turn, again.outcomes, null);
       return;
     }
+  }
+  // Una richiesta nuova al posto della risposta («9 dosi di brioche» mentre chiedevo le dosi di Crostata): la domanda
+  // di prima si chiude, così il prossimo «1» o «2» non finisce su una voce che la persona ha lasciato.
+  // Solo se la richiesta nuova è sulle ricette come la domanda (piano, sfornato…): un messaggio su altro
+  // («da ordinare: 5 kg di burro» durante un arrivo) si serve da solo e la domanda resta aperta.
+  const waitingKind = (waiting?.pending as StoredPending | null)?.frame?.kind;
+  const newKinds = outcomes.flatMap((o) => o.type === 'write' ? [o.frame?.kind] : o.type === 'ask' ? [o.pending.frame.kind] : o.type === 'choice' ? o.options.map((x) => x.frame.kind) : []);
+  if (waiting && waiting.kind === 'question' && waitingKind && RECIPE_FRAMES.has(waitingKind) && newKinds.some((k) => k && RECIPE_FRAMES.has(k))) {
+    await repo.transitionProposal(waiting.id, { status: 'open', revision: waiting.revision }, { status: 'superseded' });
   }
   await presentAll(turn, outcomes, null);
 }

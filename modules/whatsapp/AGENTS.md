@@ -990,6 +990,13 @@ virgolette, e aprivano l'anteprima dell'annullamento (con un ordine aperto: il p
 - **Senza virgolette** vale solo dopo «nella frase», «la frase dice», «il testo dice». «c'è scritto» e «sta
   scritto» senza virgolette NO: «sulla bolla c'è scritto 10 kg di burro, ne sono arrivati 8» è il modo normale
   di leggere un documento (una prima stesura li contava e rompeva queste frasi).
+- **Domanda in sospeso su una voce (11/12).** «Quante dosi di Crostata?» prende come risposta solo un messaggio che
+  non nomina un'altra ricetta o un altro ingrediente (`answerPending`, campi `recipe_unit`/`recipe_batches`/
+  `recipe_pieces`/`ingredient_amount`). «Per il piano di oggi vorrei fare nove dosi di brioche» o «ho sfornato 2
+  crostate e 5 cornetti» sono richieste nuove: se anche loro riguardano le ricette, la domanda di prima si chiude
+  (`superseded`), così il «1» successivo non finisce su una voce lasciata. Una richiesta su altro (un ordine durante un
+  arrivo) si serve da sola e la domanda resta aperta. «0» alla domanda di una ricetta in un elenco la toglie e tiene le
+  altre. Prova: `__integration__/44-risposta-in-sospeso.itest.ts`.
 - **Comando riportato, senza virgolette (anche dettato).** «Nel messaggio c'è scritto annulla l'ordine a Bianchi»
   (`reportedCommand`, esito `reported`): dopo «c'è / ce / sta scritto» c'è un comando che comincia con un verbo e
   da solo apre UNA proposta completa, uguale a quella del messaggio intero, e ciò che precede non ne apre. Si

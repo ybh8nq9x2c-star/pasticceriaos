@@ -1,0 +1,59 @@
+// Una domanda aperta («Quante dosi di Crostata?») prende come risposta solo ciò che risponde a LEI. Un messaggio che
+// nomina un'altra ricetta è una richiesta nuova: prima diventava la risposta (11/12: «nove dosi di torta al
+// cioccolato» → «Biscotti di Frolla · 9 dosi»; 6/12: «ho sfornato 2 croissant e 5 torte» → torta 2 infornate).
+import { beforeAll, describe, expect, it } from 'vitest';
+import { body, createWorld, type World } from './world';
+
+let w: World;
+beforeAll(async () => {
+  w = await createWorld('sospeso');
+  // Due ricette senza pezzi per dose: per entrambe la chat chiede «Quante dosi?».
+  const { error } = await w.db.from('recipes').update({ yield_quantity: null }).eq('id', w.recipes.cornetti);
+  if (error) throw new Error(error.message);
+});
+
+const cancelAll = async () => {
+  await w.db.from('whatsapp_proposals').update({ status: 'cancelled' }).eq('organization_id', w.orgId).eq('status', 'open');
+};
+
+describe('domanda in sospeso e messaggio nuovo', () => {
+  it('un piano nuovo con un\'altra ricetta non risponde alla domanda aperta', async () => {
+    await cancelAll();
+    const q = await w.chat.say('domani 2 crostate e 3 cornetti vuoti');
+    expect(body(q)).toMatch(/Crostata[\s\S]*Quante dosi\?/u);
+    const next = await w.chat.say('per il piano di domani vorrei fare nove dosi di brioche');
+    console.info(`\n── nuovo ──\n${body(next)}\n──`);
+    expect(body(next)).not.toMatch(/Crostata · 9|Cornetti vuoti · 9/u);
+    expect(body(next)).toMatch(/Brioche · 9 dos/u);
+  });
+
+  it('«ho sfornato 2 crostate e 5 cornetti» non risponde «2» alla domanda sui cornetti', async () => {
+    await cancelAll();
+    await w.chat.say('domani 2 crostate e 5 cornetti vuoti');
+    const second = await w.chat.say('1');
+    expect(body(second)).toMatch(/Cornetti vuoti[\s\S]*Quante dosi\?/u);
+    const next = await w.chat.say('ho sfornato 2 crostate e 5 cornetti vuoti');
+    console.info(`\n── sfornato ──\n${body(next)}\n──`);
+    expect(body(next)).not.toMatch(/Cornetti vuoti · 2 dos/u);
+    expect(body(next)).not.toMatch(/Piano di domani/u);
+  });
+
+  it('la risposta alla domanda resta valida: «2», «2 dosi», «2 dosi di crostata»', async () => {
+    for (const reply of ['2', '2 dosi', '2 dosi di crostata']) {
+      await cancelAll();
+      await w.chat.say('domani 3 crostate');
+      const done = await w.chat.say(reply);
+      expect(body(done), reply).toMatch(/Crostata · 2 dosi/u);
+    }
+  });
+
+  it('«0» toglie la ricetta chiesta e tiene le altre', async () => {
+    await cancelAll();
+    await w.chat.say('domani 2 crostate e 5 cornetti vuoti');
+    await w.chat.say('1');
+    const done = await w.chat.say('0');
+    console.info(`\n── zero ──\n${body(done)}\n──`);
+    expect(body(done)).toMatch(/Crostata · 1 dose/u);
+    expect(body(done)).not.toMatch(/Cornetti vuoti ·/u);
+  });
+});
