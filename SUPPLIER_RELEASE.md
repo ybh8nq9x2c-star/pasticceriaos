@@ -81,3 +81,44 @@ l'invio; rete caduta = messaggio, il secondo tentativo è sicuro. Revalidate di 
 Prova: spec 93 H1–H2 (ordine dalla pasticceria fino al carico: code, conteggi e cronologia a ogni passo,
 DDT legato al ricevimento, magazzino fermo fino al carico; doppio tocco; due operatori; collega indietro di
 due passi; annullo della pasticceria; rete caduta). Esito: 2/2 verdi. Spec 93 intera: 15/15 (desktop).
+
+## Verifica finale
+
+Percorso congiunto (`e2e/measure/fornitore-path.spec.ts`, build di produzione, sessioni separate fornitore e
+pasticceria, fornitore T come terza organizzazione): prezzo 1,20 → 1,35, ordine a 1,35, code dalla home,
+DDT con un primo invio a rete staccata e poi riuscito, consegna, carico della pasticceria, scheda e ritorno.
+Telefono (iPhone 14, tocchi veri, doppio tocco su «Accetta») e desktop (solo tastiera su prezzo e ritorno):
+2/2 verdi. T non vede code, scheda né documento.
+
+Tempi sulla build di produzione locale (mediana di 3, ms; telefono / desktop):
+
+| Passo | Telefono | Desktop |
+|---|---|---|
+| Salvataggio prezzo (tocco → «in vigore») | 128 | 85 |
+| Apertura code (home caricata con l'ordine) | 363 | 367 |
+| Apertura scheda cliente (dall'elenco) | 560 | 221 |
+| Cambio di stato (tocco → esito) | 1024 | 1004 |
+| Invio DDT, PDF sintetico piccolo (tocco → «Inviato») | 232 | 221 |
+| DDT visibile alla pasticceria dalla fine dell'invio | 50 | 72 |
+
+Il DDT è visibile appena l'invio finisce: il tempo è quello di caricare la pagina. Il cambio di stato è il
+passo più lento (circa 1 s): la risposta porta la pagina dell'ordine già aggiornata. Misure locali, senza rete
+vera: in produzione si aggiunge la latenza verso Supabase.
+
+Migrazione 102 (transazione annullata alla fine, su 2102 ordini esistenti): corpo 085 (down) con l'app nuova
+che manda la chiave = ordine creato, chiave ignorata; 102 sopra i dati esistenti = ordini invariati; app
+senza la chiave = ordine creato; prezzo visto uguale = ordine creato; prezzo visto diverso = P0307, zero ordini.
+
+Da provare su un telefono fisico: scelta del file dalla fotocamera e dall'archivio (iOS e Android), PDF
+grandi su rete mobile, tastiera numerica sul prezzo (virgola), doppio tocco reale, ritorno con il gesto
+«indietro» dalla scheda, apertura dell'originale nel visore del telefono.
+
+Controlli completi (Node 22): typecheck pulito; vitest 2232/2232; lint 0 errori (42 avvisi, nessuno nuovo:
+i 2 nei file toccati sono di un'azione preesistente); `chain.sh check` coerente (100 migration, 7 escluse);
+build di produzione `next build` dello stack verde. Suite E2E intera da stack azzerato (desktop + telefono):
+193 verdi, 15 saltate, 4 rosse + 29 non eseguite tutte per `EADDRINUSE 127.0.0.1:4792` (porta del finto
+OpenCode occupata in quel momento da un altro processo della macchina); 85–88 rieseguiti sullo stesso seed:
+33/33 verdi. Saltate, tutte fuori dal fornitore e condizionate dall'ambiente: 97–99 (si saltano da sole su
+stack parallelo), 89 (Telegram reale), A8, E35, H4e/H4e2. Test SQL sul database dello stack: 47/48; rosso solo
+`scheduled_job_target` perché lo stack E2E azzera di proposito gli URL dei job (nessuna chiamata in uscita);
+la concorrenza richiede un DB effimero ed è saltata.
