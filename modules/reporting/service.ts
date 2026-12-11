@@ -177,6 +177,12 @@ export async function getSupplierOrderFacts(): Promise<MarketplaceOrderFact[]> {
   return repo.listSupplierOrderFacts(orgId);
 }
 
+/** Gli ultimi ordini ricevuti (mai le bozze): una pagina sola, non tutto lo storico. */
+export async function getSupplierRecentOrders(limit = 5): Promise<MarketplaceOrderFact[]> {
+  const { orgId } = await requireSupplierSession();
+  return repo.listSupplierOrderFactsPage(orgId, [], 0, limit);
+}
+
 /** Righe per pagina nell'elenco degli ordini del fornitore. */
 export const SUPPLIER_ORDERS_PAGE_SIZE = 50;
 

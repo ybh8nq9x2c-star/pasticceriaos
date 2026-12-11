@@ -90,20 +90,24 @@ DDT con un primo invio a rete staccata e poi riuscito, consegna, carico della pa
 Telefono (iPhone 14, tocchi veri, doppio tocco su «Accetta») e desktop (solo tastiera su prezzo e ritorno):
 2/2 verdi. T non vede code, scheda né documento.
 
-Tempi sulla build di produzione locale (mediana di 3, ms; telefono / desktop):
+Tempi sulla build di produzione locale, fornitore con 1031 ordini (1030 storici della pasticceria B), mediana
+di 3 per le letture, ms; telefono / desktop:
 
 | Passo | Telefono | Desktop |
 |---|---|---|
-| Salvataggio prezzo (tocco → «in vigore») | 128 | 85 |
-| Apertura code (home caricata con l'ordine) | 363 | 367 |
-| Apertura scheda cliente (dall'elenco) | 560 | 221 |
-| Cambio di stato (tocco → esito) | 1024 | 1004 |
-| Invio DDT, PDF sintetico piccolo (tocco → «Inviato») | 232 | 221 |
-| DDT visibile alla pasticceria dalla fine dell'invio | 50 | 72 |
+| Salvataggio prezzo (tocco o Invio → «in vigore») | 74 | 30 |
+| Apertura code (home caricata con l'ordine) | 369 | 359 |
+| Apertura scheda cliente (dall'elenco) | 474 | 458 |
+| Cambio di stato (tocco → esito) | 929 | 901 |
+| Invio DDT, PDF di 4 MB (tocco → «Inviato») | 320 | 220 |
+| Invio fattura, PDF di 9,5 MB (tocco → elencata) | 333 | 313 |
+| DDT visibile alla pasticceria dalla fine dell'invio | 54 | 82 |
 
+Stessi byte dall'altra parte anche per i file da 4 e 9,5 MB (limite: 10 MB al client, `bodySizeLimit` 11 MB).
 Il DDT è visibile appena l'invio finisce: il tempo è quello di caricare la pagina. Il cambio di stato è il
-passo più lento (circa 1 s): la risposta porta la pagina dell'ordine già aggiornata. Misure locali, senza rete
-vera: in produzione si aggiunge la latenza verso Supabase.
+passo più lento (circa 0,9 s): la risposta porta la pagina dell'ordine già aggiornata. Misure su loopback:
+in produzione si aggiungono la rete del telefono (decisiva per i file grandi) e la latenza verso Supabase.
+La home legge i 5 ordini recenti come una pagina sola; i KPI leggono tutte le pagine.
 
 Migrazione 102 (transazione annullata alla fine, su 2102 ordini esistenti): corpo 085 (down) con l'app nuova
 che manda la chiave = ordine creato, chiave ignorata; 102 sopra i dati esistenti = ordini invariati; app
@@ -117,8 +121,40 @@ Controlli completi (Node 22): typecheck pulito; vitest 2232/2232; lint 0 errori 
 i 2 nei file toccati sono di un'azione preesistente); `chain.sh check` coerente (100 migration, 7 escluse);
 build di produzione `next build` dello stack verde. Suite E2E intera da stack azzerato (desktop + telefono):
 193 verdi, 15 saltate, 4 rosse + 29 non eseguite tutte per `EADDRINUSE 127.0.0.1:4792` (porta del finto
-OpenCode occupata in quel momento da un altro processo della macchina); 85–88 rieseguiti sullo stesso seed:
+OpenCode occupata; processo non identificato, porta libera subito dopo); 85–88 rieseguiti sullo stesso seed:
 33/33 verdi. Saltate, tutte fuori dal fornitore e condizionate dall'ambiente: 97–99 (si saltano da sole su
 stack parallelo), 89 (Telegram reale), A8, E35, H4e/H4e2. Test SQL sul database dello stack: 47/48; rosso solo
 `scheduled_job_target` perché lo stack E2E azzera di proposito gli URL dei job (nessuna chiamata in uscita);
 la concorrenza richiede un DB effimero ed è saltata.
+
+Canale (vitest d'integrazione, `local.sh whatsapp`): 41 file, 696/696 verdi. Copre i servizi toccati
+(documenti a righe separate, collegamento dei documenti al carico, annullo dal canale con il nuovo esito).
+Gara fra operatori: unit `change-status-race` (aggiornamento a zero righe forzato: «era già» o stato vero,
+nessun audit) e H2 con i due clic nello stesso istante (un passaggio solo, nessun errore). Verifica in
+lettura sulla produzione: il corpo di `place_marketplace_order` è identico alla 085 e a `102_down`
+(md5 c88a99c7…, 4703 caratteri, senza `expected_unit_price`). Controllo 102 ripetibile:
+`scripts/db/check-102-upgrade.sql`.
+
+Suite E2E intera sul codice finale, da stack azzerato (desktop + telefono): **228 verdi, 0 rosse, 13 saltate**
+(97–99 su stack parallelo, 89 Telegram reale, A8 ed E35 condizionati dallo stack). Spec 93: 15/15.
+
+## Rilascio e ripristino
+
+Prerequisiti: autorizzazione esplicita dell'utente per push, migrazione e deploy (non data in questa sessione).
+
+1. Numerazione: questo ramo usa la 102, il ramo non rilasciato `feat/agente-unico-web` la 101. Chi arriva
+   secondo su main fa il rebase e lascia nel `CHAIN` 101 prima di 102: le due non toccano gli stessi oggetti.
+   Se la 101 non è rilasciata, la 102 va da sola (la catena non richiede i numeri contigui).
+2. Prima la migrazione: `102_marketplace_seen_price.sql` sulla produzione. È solo `create or replace` della
+   funzione, nessun dato toccato; con l'app attuale (046bfe1) non cambia nulla, perché l'app non manda la
+   chiave. Verifica in lettura: `prosrc like '%expected_unit_price%'` = vero.
+3. Poi il codice: merge su main del ramo, deploy Railway automatico. Verifica: `/supplier` mostra le code;
+   un prezzo cambiato in catalogo risulta nel carrello aperto come «Prezzo cambiato».
+4. Prova da telefono (elenco sopra) e un DDT vero dal fornitore fino al carico.
+
+Ripristino:
+- Codice: rideploy del deploy precedente (a0c28b14, 046bfe1). La 102 può restare: senza la chiave non
+  controlla nulla. I documenti già inviati dal fornitore restano nella cartella del cliente e visibili nei
+  suoi Documenti.
+- Migrazione (facoltativa): `102_marketplace_seen_price_down.sql` rimette il corpo 085, sicuro anche con il
+  codice nuovo (la chiave viene ignorata, si perde solo il controllo del prezzo visto).

@@ -8,6 +8,7 @@
 // ritrova l'ordine dalla scheda della pasticceria. Sessioni separate, terza organizzazione
 // (fornitore T) per l'isolamento. Telefono: tocchi veri (iPhone 14); desktop: tastiera.
 //
+// Il fornitore ha 1031 ordini (1030 storici della pasticceria B): le code si misurano con una storia vera.
 // Tempi: orologio del test fra il comando e l'esito sullo schermo (le attese di Playwright
 // arrotondano per eccesso di qualche decina di ms). Le letture girano RUNS volte.
 // Lancio: E2E_PW_CONFIG=./measure/playwright.config.ts scripts/e2e/local.sh test fornitore-path.spec.ts
@@ -78,6 +79,12 @@ test('percorso congiunto: prezzo, ordine, code, DDT, carico, scheda', async ({ b
   expect(orderLines(orderId)).toEqual([{ name: 'Farina 00 Rilascio', qty: 10, price: 1.35 }]);
   const movementsBefore = movementsOf(w.A.orgId);
 
+  // Un fornitore con storia: 1030 ordini già evasi (pasticceria B), oltre le 1000 righe del Data API.
+  db(`with o as (insert into public.marketplace_orders (customer_org_id, supplier_org_id, connection_id, status, submitted_at, created_at)
+        select '${w.B.orgId}', '${w.S.orgId}', '${w.B.connectionId}', 'delivered', now() - interval '200 days' - make_interval(mins => g), now() - interval '200 days' - make_interval(mins => g)
+        from generate_series(1, 1030) g returning id)
+      insert into public.marketplace_order_lines (order_id, name_snapshot, unit, quantity, unit_price_snapshot, sort_order) select id, 'Burro Rilascio', 'kg', 1, 8.5, 0 from o`);
+
   // 3 · il fornitore apre la home: l'ordine è in «Da accettare».
   for (let r = 0; r < RUNS; r++) {
     note('apertura code (home)', await timed(async () => {
@@ -107,7 +114,7 @@ test('percorso congiunto: prezzo, ordine, code, DDT, carico, scheda', async ({ b
   }
 
   // 5 · DDT originale: scelta del file, invio, poi la consegna. Un primo invio con la rete giù.
-  const pdf = syntheticPdf(`DDT-PERCORSO-${w.tag}-${info.project.name}`);
+  const pdf = syntheticPdf(`DDT-PERCORSO-${w.tag}-${info.project.name}`, 4 * 1024 * 1024);
   const box = sup.getByTestId('supplier-document-upload');
   await box.getByLabel('Numero').fill(`200/${w.tag}`);
   await box.getByLabel(/^File/u).setInputFiles({ name: 'ddt-200.pdf', mimeType: 'application/pdf', buffer: pdf });
@@ -119,7 +126,7 @@ test('percorso congiunto: prezzo, ordine, code, DDT, carico, scheda', async ({ b
   await sup.unroute(orderUrl);
   await expect(box.getByTestId('supplier-document-file')).toContainText('ddt-200.pdf');
   let sentAt = 0;
-  note('invio DDT (trasferimento)', await timed(async () => {
+  note('invio DDT 4 MB (trasferimento)', await timed(async () => {
     await press(box.getByRole('button', { name: /Invia il DDT|Riprova l'invio/u }));
     await expect(box.getByTestId('supplier-document-sent')).toBeVisible({ timeout: 45_000 });
   }));
@@ -131,6 +138,19 @@ test('percorso congiunto: prezzo, ordine, code, DDT, carico, scheda', async ({ b
   const href = await cust.getByTestId('order-document-file').getAttribute('href');
   expect(Buffer.from(await (await cust.request.get(href!)).body()).equals(pdf)).toBe(true);
 
+  // Fattura vicina al limite dei 10 MB: passa intera, stessi byte dall'altra parte.
+  const big = syntheticPdf(`FATTURA-PERCORSO-${w.tag}`, 9.5 * 1024 * 1024);
+  await box.getByLabel('Tipo').selectOption({ label: 'Fattura' });
+  await box.getByLabel('Numero').fill(`F-200/${w.tag}`);
+  await box.getByLabel(/^File/u).setInputFiles({ name: 'fattura-200.pdf', mimeType: 'application/pdf', buffer: big });
+  note('invio fattura 9,5 MB (trasferimento)', await timed(async () => {
+    await press(box.getByRole('button', { name: 'Invia la fattura' }));
+    await expect(box.getByTestId('supplier-sent-documents')).toContainText(`F-200/${w.tag}`, { timeout: 90_000 });
+  }));
+  await cust.goto(`/marketplace/orders/${orderId}`);
+  const bigLink = cust.getByTestId('order-documents').locator('li', { hasText: `F-200/${w.tag}` }).getByTestId('order-document-file');
+  expect(Buffer.from(await (await cust.request.get((await bigLink.getAttribute('href'))!)).body()).equals(big)).toBe(true);
+
   await press(sup.getByRole('button', { name: 'Segna come consegnato' }));
   await expect(sup.getByTestId('status-done')).toBeVisible({ timeout: 30_000 });
   expect(movementsOf(w.A.orgId)).toBe(movementsBefore);
@@ -140,7 +160,7 @@ test('percorso congiunto: prezzo, ordine, code, DDT, carico, scheda', async ({ b
   await press(cust.getByRole('button', { name: 'Registra carico a magazzino' }));
   await expect(cust.getByText('Carico registrato a magazzino')).toBeVisible({ timeout: 45_000 });
   expect(movementsOf(w.A.orgId)).toBeGreaterThan(movementsBefore);
-  expect(db(`select count(*) from public.commercial_documents d join public.purchase_orders p on p.id = d.purchase_order_id where d.marketplace_order_id = '${orderId}'`)).toBe('1');
+  expect(db(`select count(*) from public.commercial_documents d join public.purchase_orders p on p.id = d.purchase_order_id where d.marketplace_order_id = '${orderId}'`)).toBe('2');
 
   // 7 · il fornitore ricostruisce la fornitura dalla scheda e torna indietro.
   for (let r = 0; r < RUNS; r++) {
@@ -167,6 +187,6 @@ test('percorso congiunto: prezzo, ordine, code, DDT, carico, scheda', async ({ b
 
   const report = Object.fromEntries(Object.entries(times).map(([k, v]) => [k, { mediana: median(v), min: Math.min(...v), max: Math.max(...v), n: v.length }]));
   fs.mkdirSync(OUT, { recursive: true });
-  fs.writeFileSync(path.join(OUT, `fornitore-${info.project.name}.json`), JSON.stringify({ pdfBytes: pdf.length, ...report }, null, 2));
+  fs.writeFileSync(path.join(OUT, `fornitore-${info.project.name}.json`), JSON.stringify({ ddtBytes: pdf.length, fatturaBytes: big.length, ...report }, null, 2));
   console.log(`[misure ${info.project.name}] ${JSON.stringify(report)}`);
 });

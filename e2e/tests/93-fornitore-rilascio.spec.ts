@@ -614,5 +614,17 @@ test('H2 · doppio tocco, due operatori, pasticceria che annulla: un cambio solo
   await owner.page.getByRole('button', { name: 'Accetta ordine' }).click();
   await expect(owner.page.getByTestId('status-done')).toContainText('era già «accettato»', { timeout: 30_000 });
   expect(historyRows(o3, 'accepted')).toBe(1);
+
+  // Due operatori nello stesso istante: un solo passaggio, nessun errore per nessuno dei due.
+  const o4 = await placeOrder(cust.page, { [w.items.farina]: '1' });
+  await Promise.all([owner.page.goto(`/supplier/orders/${o4}`), colleague.page.goto(`/supplier/orders/${o4}`)]);
+  await Promise.all([
+    owner.page.getByRole('button', { name: 'Accetta ordine' }).click(),
+    colleague.page.getByRole('button', { name: 'Accetta ordine' }).click(),
+  ]);
+  for (const p of [owner.page, colleague.page]) await expect(p.getByTestId('status-done')).toContainText('accettato', { timeout: 30_000 });
+  await expect(owner.page.getByTestId('status-error')).toHaveCount(0);
+  await expect(colleague.page.getByTestId('status-error')).toHaveCount(0);
+  expect(historyRows(o4, 'accepted')).toBe(1);
   await cust.ctx.close(); await owner.ctx.close(); await colleague.ctx.close();
 });

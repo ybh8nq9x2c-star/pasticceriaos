@@ -15,7 +15,7 @@ export function orderRef(id: string): string {
 }
 
 export function shortDate(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleDateString('it-IT', { day: '2-digit', month: 'short', timeZone: 'Europe/Rome' }) : '—';
+  return iso ? new Date(iso).toLocaleDateString('it-IT', { day: '2-digit', month: 'short', timeZone: 'Europe/Rome' }) : 'senza data';
 }
 
 export function SupplierOpenOrderItem({ order, href, showCustomer = true }: { order: MarketplaceOrderFact; href: string; showCustomer?: boolean }) {
@@ -25,7 +25,7 @@ export function SupplierOpenOrderItem({ order, href, showCustomer = true }: { or
       <Link href={href} className="block bg-surface-2 rounded-xl border border-border p-3 sm:p-4 hover:border-[color:var(--color-primary-soft)] active:bg-surface-offset">
         <div className="flex items-start justify-between gap-3">
           <span className="min-w-0">
-            {showCustomer && <span className="block font-semibold leading-tight truncate">{order.customerName ?? '—'}</span>}
+            {showCustomer && <span className="block font-semibold leading-tight truncate">{order.customerName ?? 'Pasticceria senza nome'}</span>}
             <span className="block text-xs text-ink-muted font-mono">Ordine {orderRef(order.orderId)} · {shortDate(order.submittedAt ?? order.createdAt)}</span>
           </span>
           <StatusBadge status={order.status} />

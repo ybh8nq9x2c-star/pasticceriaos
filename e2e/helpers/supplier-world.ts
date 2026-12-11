@@ -140,7 +140,14 @@ export function movementsOf(orgId: string): number {
 }
 
 /** PDF sintetico minimale, riconoscibile dal marcatore nel contenuto. */
-export function syntheticPdf(marker: string): Buffer {
-  const text = `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\n% ${marker}\ntrailer << /Root 1 0 R >>\n%%EOF\n`;
-  return Buffer.from(text, 'latin1');
+export function syntheticPdf(marker: string, padBytes = 0): Buffer {
+  const head = `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\n% ${marker}\n`;
+  const tail = 'trailer << /Root 1 0 R >>\n%%EOF\n';
+  if (padBytes <= 0) return Buffer.from(head + tail, 'latin1');
+  // Peso di una scansione vera: uno stream di byte casuali (non comprimibile), come le immagini di un DDT.
+  return Buffer.concat([
+    Buffer.from(`${head}3 0 obj << /Length ${padBytes} >> stream\n`, 'latin1'),
+    randomBytes(padBytes),
+    Buffer.from(`\nendstream endobj\n${tail}`, 'latin1'),
+  ]);
 }

@@ -12,7 +12,7 @@ import Link from 'next/link';
 import { requireSupplierSession } from '@/modules/identity/workspace';
 import {
   getSupplierDashboardSummary,
-  getSupplierOrderFacts,
+  getSupplierRecentOrders,
   getSupplierCustomerStats,
   getSupplierProductSales,
   getSupplierQueues,
@@ -60,15 +60,14 @@ function timeAgo(iso: string | null): string {
 export default async function SupplierDashboardPage() {
   const session = await requireSupplierSession();
 
-  const [queues, summary, facts, customers, products] = await Promise.all([
+  const [queues, summary, recentOrders, customers, products] = await Promise.all([
     getSupplierQueues(),
     getSupplierDashboardSummary(),
-    getSupplierOrderFacts(),
+    getSupplierRecentOrders(5),
     getSupplierCustomerStats(),
     getSupplierProductSales(5),
   ]);
 
-  const recentOrders = facts.filter((f) => f.status !== 'draft').slice(0, 5);
   const topCustomers = customers.filter((c) => c.ordersCount > 0).slice(0, 5);
   const hasAnyOrder = summary.ordersReceived > 0;
 
