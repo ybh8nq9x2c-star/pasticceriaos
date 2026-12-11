@@ -160,7 +160,11 @@ giro) e `357f8f2` (ripetizioni; fra i due cambiano solo spec di misura, un colla
   19,2 s → 19,1 s. Un solo percorso si sposta oltre il rumore: **P3c «l'agente nelle pagine»** (Oggi e piano, telefono
   e desktop) 2,3 s → 3,2 s, in tutti e quattro i giri. In Oggi la scorciatoia ora è un messaggio della conversazione
   (acquisito, elaborato dal motore, salvato) e non più una lettura diretta: è il costo del percorso unico.
-- **«Domani»**: vedi la tabella sotto (ripetuto dopo la revisione).
+- **Tempi di «Domani»**, mediana di 4 giri per parte: somma delle mediane 12,0 s → 12,7 s. Il percorso cambiato,
+  **T2** (domanda da Oggi fino al piano salvato: prima modulo e pagina di simulazione, ora «Chiedi all'agente»), passa
+  da 2,1 s a 2,4 s. V3 e V5 superano la soglia sulla mediana ma oscillano fra circa 0,5 e 1,0 s **su entrambi** i
+  codici (stessi due valori nei giri della base): non è una differenza attribuibile al candidato. Gli altri
+  percorsi coincidono entro il rumore.
 - **Peso di «Oggi»** (`next build`): pagina 3,07 kB → 2,08 kB; primo caricamento 116 kB → 117 kB; condiviso 103 kB
   invariato. La chat non è nel primo caricamento (prova A11).
 
