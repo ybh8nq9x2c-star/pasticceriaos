@@ -25,4 +25,15 @@ describe('eccezioni dichiarate al gate di sessione (W5)', () => {
     expect(re.test('/api/pos/dry-run')).toBe(true); // resta sotto il gate
     expect(re.test('/dashboard')).toBe(true);
   });
+
+  it('esclude SOLO /manifest.webmanifest (il manifest PWA di app/manifest.ts), non i percorsi che lo prolungano', () => {
+    const src = readFileSync(resolve(__dirname, '../../middleware.ts'), 'utf8');
+    // Valore della stringa come lo riceve Next: nel sorgente `\\.` è scritto con la barra raddoppiata.
+    const matcher = src.match(/'(\/\(\(\?!.*?\)\.\*\))'/)?.[1]?.replace(/\\\\/g, '\\');
+    expect(matcher).toBeTruthy();
+    const re = new RegExp(`^${matcher}$`);
+    expect(re.test('/manifest.webmanifest')).toBe(false); // escluso dal middleware
+    expect(re.test('/manifest.webmanifestx')).toBe(true); // resta sotto il gate
+    expect(re.test('/manifest.webmanifest/x')).toBe(true);
+  });
 });

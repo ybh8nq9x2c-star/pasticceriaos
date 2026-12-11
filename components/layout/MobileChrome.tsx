@@ -2,7 +2,7 @@
 
 // =============================================================================
 // <MobileChrome> — chrome di navigazione mobile (< lg), tre superfici:
-//   • top bar 52px: logo · titolo pagina · notifiche
+//   • top bar 52px: logo · titolo pagina · notifiche (sulla home /dashboard il simbolo va in fondo, a destra)
 //   • bottom tab bar 56px: 4 destinazioni primarie + "Altro" (drawer); col testo del browser molto grande
 //     (`tabwrap:`) le voci vanno a capo su più righe e l'altezza vera finisce in --tabbar-h (residuo 3)
 //   • drawer "Altro": menu di servizio per la pasticceria, menu completo per il fornitore
@@ -15,7 +15,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ChevronDown, Menu, X, LogOut } from 'lucide-react';
 import { signOutAction } from '@/modules/identity/actions';
-import { LogoMark } from '@/components/shared/Logo';
+import { BrandSymbol, LogoMark } from '@/components/shared/Logo';
 import { NotificationBell } from '@/components/shared/NotificationBell';
 import { ActivityLink } from '@/components/shared/ActivityLink';
 import { ThemeToggle } from '@/components/shared/ThemeToggle';
@@ -72,6 +72,19 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
   const title = activeNavItem(pathname, context)?.label
     ?? (pathname.startsWith('/marketplace') ? 'Marketplace' : 'BakeryOs');
 
+  // Simbolo BakeryOS: stesso link e stessa etichetta ovunque; solo sulla home sta all'estremità destra della barra.
+  // Anche «/»: dopo l'accesso la home resta mostrata a quell'indirizzo (redirect del middleware verso /dashboard).
+  const isHome = variant === 'customer' && (pathname === '/dashboard' || pathname === '/');
+  const homeLink = (
+    <Link
+      href={variant === 'customer' ? '/dashboard' : '/supplier'}
+      aria-label="BakeryOs — vai alla dashboard"
+      className="inline-flex items-center justify-center w-11 h-11 rounded-lg shrink-0"
+    >
+      <BrandSymbol size={24} />
+    </Link>
+  );
+
   // Chiudi il drawer al cambio rotta (dopo un tap di navigazione).
   useEffect(() => { setOpen(false); }, [pathname]);
 
@@ -100,13 +113,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
             tagliarne i contatori. Il titolo, che lì non ci sta, resta per i lettori di schermo: il nome della pagina
             è il suo titolo nel contenuto. */}
         <div className="flex items-center gap-2 h-[52px] px-3 bigtext:h-auto bigtext:min-h-[52px]">
-          <Link
-            href={variant === 'customer' ? '/dashboard' : '/supplier'}
-            aria-label="BakeryOs — vai alla dashboard"
-            className="inline-flex items-center justify-center w-11 h-11 rounded-lg text-accent shrink-0"
-          >
-            <LogoMark size={24} />
-          </Link>
+          {!isHome && homeLink}
           <h2 className="flex-1 min-w-0 line-clamp-2 text-md font-bold leading-tight text-ink bigtext:sr-only">{title}</h2>
           <span aria-hidden="true" className="hidden flex-1 bigtext:block" />
           {variant === 'customer' && <HelpLauncher className="inline-flex items-center justify-center w-11 h-11 rounded-lg text-ink-muted hover:text-ink active:bg-surface-offset transition-colors shrink-0" />}
@@ -117,6 +124,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
             label={`${lowStockCount} ingredienti sotto soglia`}
             className="w-11 h-11"
           />
+          {isHome && homeLink}
         </div>
       </header>
 

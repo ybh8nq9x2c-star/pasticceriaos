@@ -2,11 +2,12 @@
 // app/(auth)/layout.tsx
 // Shell delle pagine di autenticazione: pannello brand a sinistra (desktop, neutro
 // dal redesign: superficie + bordo, marchio solo nel logo),
-// form a destra. Icone Lucide, brand BakeryOs via <Logo> (currentColor).
+// form a destra. Icone Lucide; nel pannello il marchio BakeryOS monocromatico prende il colore del testo
+// del pannello (text-ink su bg-surface), leggibile in entrambi i temi.
 // =============================================================================
 
 import { Calculator, Warehouse, Handshake, BarChart3 } from 'lucide-react';
-import { Logo } from '@/components/shared/Logo';
+import { BrandLogoMono } from '@/components/shared/Logo';
 
 const FEATURES = [
   { icon: Calculator, label: 'Calcolo del fabbisogno automatico' },
@@ -21,7 +22,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       {/* Pannello brand — metà sinistra su desktop */}
       <div className="hidden lg:flex flex-col justify-between w-1/2 bg-surface border-r border-border p-14 text-ink">
         <div>
-          <Logo size={28} />
+          <BrandLogoMono height={32} />
           <p className="mt-5 text-ink-muted text-base leading-relaxed max-w-xs">
             Il sistema operativo per la gestione completa di pasticcerie
             artigianali e dei loro fornitori.

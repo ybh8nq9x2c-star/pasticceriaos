@@ -182,7 +182,9 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     // Esclusi: asset statici, manifest e il portale fornitore token-based.
+    // Il manifest PWA che Next genera da app/manifest.ts è /manifest.webmanifest: senza esclusione chi non ha
+    // sessione riceveva un 307 verso /login invece del manifest (icona e installazione). Ancorato: solo quel percorso.
     // `api/webhooks/` = SERVER_TO_SERVER_PREFIXES (lib/server-routes.ts), allineamento testato.
-    '/((?!_next/static|_next/image|favicon.ico|manifest.json|portal/|api/webhooks/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|manifest.json|manifest\\.webmanifest$|portal/|api/webhooks/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 };

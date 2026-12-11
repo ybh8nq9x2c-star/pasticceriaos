@@ -26,6 +26,7 @@ const config: Config = {
         ink:       { DEFAULT: "var(--color-text)", muted: "var(--color-text-muted)", faint: "var(--color-text-faint)", inverse: "var(--color-text-inverse)" },
         // Azione/selezione (antracite), marchio (solo segni), focus + stati
         accent:    "var(--color-accent)",
+        brand:     { mark: "var(--color-brand-mark)" },
         focus:     { DEFAULT: "var(--color-focus)", ring: "var(--color-focus-ring)" },
         todo:      "var(--color-todo)",
         primary:   { DEFAULT: "var(--color-primary)", hover: "var(--color-primary-hover)", light: "var(--color-primary-light)", fg: "var(--color-primary-fg)", ring: "var(--color-primary-ring)", soft: "var(--color-primary-soft)" },
