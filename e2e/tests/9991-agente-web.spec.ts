@@ -20,7 +20,8 @@
 //   A15 due persone nello stesso browser (due schede): cambiato l'accesso, il pannello rimasto aperto non manda e
 //       non mostra nulla della persona di prima; una risposta arrivata dopo il cambio sparisce al ritorno sulla scheda
 //   A16 vocale dal pulsante, con un flusso audio SINTETICO al posto del microfono: permesso negato, «Annulla»,
-//       chiusura del pannello, microfono scollegato, «Ferma e invia», rete assente e ripresa. Il microfono vero e il
+//       chiusura del pannello, microfono scollegato, errore del registratore, permesso arrivato a pannello chiuso,
+//       «Ferma e invia», rete assente e ripresa. Il microfono vero e il
 //       permesso del telefono NON sono provati qui (docs/agent-web-operations.md §4).
 // =============================================================================
 import { randomUUID } from 'node:crypto';
@@ -691,11 +692,17 @@ test('A16 · vocale dal pulsante (flusso audio sintetico): si manda solo con «F
   // Al posto del microfono (che il browser senza interfaccia non ottiene): un oscillatore. Tutto il resto è il
   // codice vero del pannello: MediaRecorder, arresto delle tracce, invio.
   await page.addInitScript(() => {
-    const w = window as unknown as { __streams: MediaStream[]; __denyMic: boolean; __asked: number };
-    w.__streams = []; w.__denyMic = false; w.__asked = 0;
+    const w = window as unknown as { __streams: MediaStream[]; __recorders: MediaRecorder[]; __denyMic: boolean; __slowMic: number; __asked: number };
+    w.__streams = []; w.__recorders = []; w.__denyMic = false; w.__slowMic = 0; w.__asked = 0;
+    const Real = window.MediaRecorder;
+    window.MediaRecorder = class extends Real {
+      constructor(stream: MediaStream, options?: MediaRecorderOptions) { super(stream, options); w.__recorders.push(this); }
+    };
     navigator.mediaDevices.getUserMedia = async () => {
       w.__asked++;
       if (w.__denyMic) throw new DOMException('Permission denied', 'NotAllowedError');
+      // La domanda del permesso resta aperta per un po' (la persona ci pensa).
+      if (w.__slowMic > 0) await new Promise((resolve) => setTimeout(resolve, w.__slowMic));
       const audio = new AudioContext();
       const tone = audio.createOscillator();
       const out = audio.createMediaStreamDestination();
@@ -764,6 +771,31 @@ test('A16 · vocale dal pulsante (flusso audio sintetico): si manda solo con «F
   expect(events()).toBe(total);
   expect(audioEvents()).toBe(audio);
 
+  // 4b) Errore del registratore: come sopra, non è un invio.
+  await panel.getByTestId('agent-record').click();
+  await expect(panel.getByTestId('agent-recording')).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => { const r = (window as unknown as { __recorders: MediaRecorder[] }).__recorders; r[r.length - 1].dispatchEvent(new Event('error')); });
+  await expect(panel.getByTestId('agent-notice')).toContainText('La registrazione si è interrotta: il vocale non è stato inviato.');
+  await expect(panel.getByTestId('agent-recording')).toHaveCount(0);
+  await expect.poll(live).toBe(0);
+
+  // 4c) Permesso concesso a pannello ormai chiuso: il microfono si spegne subito, nulla si registra.
+  const streams = await page.evaluate(() => (window as unknown as { __streams: MediaStream[] }).__streams.length);
+  await page.evaluate(() => { (window as unknown as { __slowMic: number }).__slowMic = 1200; });
+  await panel.getByTestId('agent-record').click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('agent-panel')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __streams: MediaStream[] }).__streams.length), { timeout: 10_000 }).toBe(streams + 1);
+  await expect.poll(live).toBe(0);
+  expect(await page.evaluate(() => (window as unknown as { __recorders: MediaRecorder[] }).__recorders.filter((r) => r.state !== 'inactive').length)).toBe(0);
+  await page.evaluate(() => { (window as unknown as { __slowMic: number }).__slowMic = 0; });
+  await page.waitForTimeout(1000);
+  expect(events()).toBe(total);
+  expect(audioEvents()).toBe(audio);
+  panel = await openAgent(page);
+  await expect(panel.getByTestId('agent-recording')).toHaveCount(0);
+
   // 5) Rete assente al momento dell'invio: il vocale resta qui; tornata la rete «Riprova» lo manda, una volta.
   await panel.getByTestId('agent-record').click();
   await expect(panel.getByTestId('agent-recording')).toBeVisible();
@@ -789,7 +821,7 @@ test('A16 · vocale dal pulsante (flusso audio sintetico): si manda solo con «F
   await expect.poll(audioEvents, { timeout: 30_000 }).toBe(audio + 2);
   await expect(panel.getByTestId('agent-recording')).toHaveCount(0);
   expect(await live()).toBe(0);
-  expect(await page.evaluate(() => (window as unknown as { __asked: number }).__asked)).toBe(6);
+  expect(await page.evaluate(() => (window as unknown as { __asked: number }).__asked)).toBe(8);
   await shot(page, 'A16-vocale-inviato');
   await page.context().close();
 });
