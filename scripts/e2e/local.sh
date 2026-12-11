@@ -385,7 +385,9 @@ cmd_whatsapp() {
   # prove equivalenti eseguite e passate nella stessa esecuzione.
   if [[ "${CHANNEL_UNDER_TEST:-}" == "web" && $# -eq 0 ]]; then
     local report="$WORK/web-parity-report.json" sha
-    sha="$(cd "$ROOT" && git rev-parse --short HEAD)$(cd "$ROOT" && [[ -n "$(git status --porcelain)" ]] && echo '+modifiche')"
+    sha="$(cd "$ROOT" && git rev-parse --short HEAD)"
+    # Con l'albero pulito il controllo non deve far uscire lo script (`set -e`).
+    if [[ -n "$(cd "$ROOT" && git status --porcelain)" ]]; then sha+="+modifiche"; fi
     rm -f "$report"
     (cd "$ROOT" && env -i "${vars[@]}" node node_modules/vitest/vitest.mjs run --config vitest.whatsapp.config.ts --reporter=default --reporter=json --outputFile.json="$report") || true
     [[ -f "$report" ]] || die "nessun rapporto dei collaudi: la suite non è partita"
