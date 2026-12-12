@@ -1,8 +1,8 @@
 // Rilascio di Claude sul canale: le tre prove dall'ingresso Telegram (`handleTelegramUpdate`), con il modello FINTO che
 // conta le chiamate e risponde con la risposta salvata di Sonnet nel banco a pagamento (reports/channel-ai). Nessuna
 // chiamata vera. Solo dati sintetici @example.test.
-//   1. «Quanto burro ho?» → percorso diretto, zero chiamate AI;
-//   2. «Quanto è uscito di tasca questo mese?» (prima: l'aiuto generico) → una chiamata a Sonnet → la spesa del mese;
+//   1. «Quanto burro ho?» → Haiku interpreta e BakeryOS legge;
+//   2. «Quanto è uscito di tasca questo mese?» (prima: l'aiuto generico) → una chiamata a Haiku → la spesa del mese;
 //   3. foto di un DDT → il provider foto configurato (Claude); la riconsegna dello stesso aggiornamento non la rilegge;
 //      il vocale resta a MiMo.
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -19,7 +19,7 @@ const show = (said: string, text: string) => console.info(`\n── dialogo ─�
 const calls: Anthropic.MessageCreateParamsNonStreaming[] = [];
 const queue: object[] = [];
 const claude: ClaudeDeps = {
-  // Come in produzione dopo l'attivazione: frasi e foto su Sonnet 5.5.
+  // Come in produzione dopo l'attivazione: testo su Haiku, foto su Sonnet.
   ...claudeDepsFromEnv({ CHANNEL_PHRASE_PROVIDER: 'claude', CHANNEL_PHRASE_MODEL: 'claude-sonnet-5-5', CHANNEL_PHOTO_PROVIDER: 'claude', CHANNEL_PHOTO_MODEL: 'claude-sonnet-5-5' } as unknown as NodeJS.ProcessEnv),
   create: async (request) => {
     calls.push(request);
@@ -35,7 +35,7 @@ const claude: ClaudeDeps = {
 let w: World;
 let tg: TelegramTestChat;
 
-describe('Telegram con Claude Sonnet 5.5 per frasi e foto, MiMo per i vocali', () => {
+describe('Telegram con Claude Sonnet 5.5 per le foto, MiMo per i vocali', () => {
   beforeAll(async () => {
     w = await createWorld('rilascio', { link: false });
     await linkTelegramChat(w, CHAT);
@@ -43,17 +43,18 @@ describe('Telegram con Claude Sonnet 5.5 per frasi e foto, MiMo per i vocali', (
     tg.claude = claude;
   });
 
-  it('«Quanto burro ho?»: dritto al gestionale, zero chiamate AI', async () => {
+  it('«Quanto burro ho?»: Haiku interpreta, il gestionale legge', async () => {
     const [before, mimo] = [calls.length, w.chat.mimoCalls];
+    queue.push({ tipo: 'consultazione', frase: 'quanto burro ho?', manca: 'nessuno' });
     const text = tgText(await tg.say('Quanto burro ho?'));
     show('Quanto burro ho?', text);
     expect(text).toContain('Burro');
     expect(text).toContain('12');
-    expect(calls.length).toBe(before);
+    expect(calls.length).toBe(before + 1);
     expect(w.chat.mimoCalls).toBe(mimo);
   });
 
-  it('«Quanto è uscito di tasca questo mese?»: una chiamata a Sonnet → la spesa del mese', async () => {
+  it('«Quanto è uscito di tasca questo mese?»: una chiamata a Haiku → la spesa del mese', async () => {
     const before = calls.length;
     queue.push({ tipo: 'consultazione', frase: 'quanto abbiamo speso questo mese?', manca: 'nessuno' });
     const said = 'Quanto è uscito di tasca questo mese?';
@@ -62,7 +63,7 @@ describe('Telegram con Claude Sonnet 5.5 per frasi e foto, MiMo per i vocali', (
     expect(text).not.toMatch(/Non ho capito\. Prova così/u);
     expect(text).toMatch(/spes/iu);
     expect(calls.length).toBe(before + 1);
-    expect(calls[before].model).toBe('claude-sonnet-5-5');
+    expect(calls[before].model).toBe('claude-haiku-5-5');
     expect(calls[before].system).toBe(DEEP_PROMPT);
     const prompt = JSON.stringify(calls[before].messages);
     expect(prompt).toContain(said);
@@ -70,7 +71,7 @@ describe('Telegram con Claude Sonnet 5.5 per frasi e foto, MiMo per i vocali', (
     expect(prompt).not.toContain(w.orgId);
     const { data } = await w.db.from('whatsapp_events').select('transcript').eq('organization_id', w.orgId).eq('kind', 'text').order('created_at', { ascending: false }).limit(1).single();
     expect(data?.transcript).toMatchObject({
-      understand: { mode: 'hybrid', decision: 'present', by: 'claude-sonnet-5-5' },
+      understand: { mode: 'haiku', decision: 'present', by: 'claude-haiku-5-5' },
     });
   });
 
@@ -97,10 +98,11 @@ describe('Telegram con Claude Sonnet 5.5 per frasi e foto, MiMo per i vocali', (
 
   it('il vocale resta a MiMo per la trascrizione', async () => {
     const [before, mimo] = [calls.length, w.chat.mimoCalls];
+    queue.push({ tipo: 'consultazione', frase: 'quanto burro mi resta', manca: 'nessuno' });
     const replies = await tg.voice({ text: 'quanto burro mi resta' });
     show('(vocale) quanto burro mi resta', tgText(replies));
     expect(w.chat.mimoCalls).toBe(mimo + 1);
-    expect(calls.length).toBe(before);
+    expect(calls.length).toBe(before + 1);
     expect(tgText(replies)).toContain('Burro');
   });
 });

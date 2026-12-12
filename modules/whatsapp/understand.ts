@@ -242,9 +242,10 @@ export async function understand(
     if (usable) return { ...base, route: 'fast', reasons, reply: r, by: deps.textFastModel };
     reasons.push(`da_haiku:${r.tipo === 'consultazione' ? 'non_verificata' : r.tipo}`);
   }
-  const deep = await ask(deps, deps.textDeepModel, false, message, ctx);
+  const model = mode === 'haiku' ? deps.textFastModel : deps.textDeepModel;
+  const deep = await ask(deps, model, false, message, ctx);
   base.calls.push(deep.call);
-  return { ...base, route: base.calls.length > 1 ? 'fast' : 'deep', reasons, reply: deep.reply, by: deep.reply ? deps.textDeepModel : null };
+  return { ...base, route: base.calls.length > 1 ? 'fast' : 'deep', reasons, reply: deep.reply, by: deep.reply ? model : null };
 }
 
 // ── Che cosa fa BakeryOs della risposta ──────────────────────────────────────
@@ -303,7 +304,7 @@ export function decide(reply: Reply | null, message: string, ctx: TextContext, i
 
 const storedSchema = z.object({
   of: z.string().length(64),
-  mode: z.enum(['hybrid', 'sonnet', 'haiku_sonnet']),
+  mode: z.enum(['haiku', 'hybrid', 'sonnet', 'haiku_sonnet']),
   route: z.enum(['fast', 'deep']),
   reasons: z.array(z.string().max(60)).max(12),
   calls: z.array(z.object({

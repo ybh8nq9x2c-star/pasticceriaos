@@ -66,9 +66,9 @@ describe('che cosa fa BakeryOs della risposta', () => {
 });
 
 describe('configurazione', () => {
-  it('ibrida con Claude configurato, disattivabile e con scadenza breve', () => {
+  it('Haiku con Claude configurato, disattivabile e con scadenza breve', () => {
     expect(claudeDepsFromEnv({} as NodeJS.ProcessEnv).textMode).toBe('off');
-    expect(claudeDepsFromEnv({ CHANNEL_PHRASE_PROVIDER: 'claude' } as NodeJS.ProcessEnv).textMode).toBe('hybrid');
+    expect(claudeDepsFromEnv({ CHANNEL_PHRASE_PROVIDER: 'claude' } as NodeJS.ProcessEnv).textMode).toBe('haiku');
     expect(claudeDepsFromEnv({ CHANNEL_PHRASE_PROVIDER: 'claude', CHANNEL_TEXT_AI: 'off' } as NodeJS.ProcessEnv).textMode).toBe('off');
     expect(claudeDepsFromEnv({ CHANNEL_TEXT_AI: 'haiku_sonnet' } as NodeJS.ProcessEnv).textMode).toBe('haiku_sonnet');
     expect(claudeDepsFromEnv({ CHANNEL_TEXT_AI: 'tutto' } as NodeJS.ProcessEnv).textMode).toBe('off');

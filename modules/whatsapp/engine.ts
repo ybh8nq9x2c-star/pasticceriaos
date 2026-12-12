@@ -756,7 +756,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
   if (await amendOpenReceiving(turn, open, body)) return;
   // «Il piano di domani, non oggi»: il giorno dell'ultimo piano, non una negazione da scartare (dal vivo, 11/12).
   if (await moveDay(turn, body)) return;
-  if (turn.deps.claude?.textMode !== 'hybrid' && await aiText(turn, body, open)) return;
+  if (turn.deps.claude?.textMode !== 'hybrid' && turn.deps.claude?.textMode !== 'haiku' && await aiText(turn, body, open)) return;
 
   // Risposta breve: vale solo per la proposta che aspetta un dato.
   let waiting = open.find((p) => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
@@ -781,7 +781,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
   if (asked && named >= 0) { await takeChoice(turn, asked, labels[named]); return; }
 
   if (looksLikeRecipe(body) && body.split('\n').length >= 3) { await onRecipes(turn, body, null); return; }
-  if (turn.deps.claude?.textMode === 'hybrid' && await aiText(turn, body, open)) return;
+  if ((turn.deps.claude?.textMode === 'hybrid' || turn.deps.claude?.textMode === 'haiku') && await aiText(turn, body, open)) return;
 
   const outcomes = interpret(body, { today: turn.today, catalog: turn.catalog, previous: await previousTopic(turn), defaultDay: turn.hintDay ?? await spokenDay(turn) });
   // «Conteggio o arrivo?» aperta e la risposta è solo «sono appena arrivati»: da sola l'interprete la legge come un
@@ -898,12 +898,15 @@ async function aiText(turn: Turn, body: string, open: repo.ProposalRow[]): Promi
   const direct = interpret(body, interpretCtx);
 
   const signals = { openQuestion: Boolean(openQuestion), recentTopic: Boolean(previous) || topics.length > 0 || Boolean(lastAsk) };
-  if (claude.textMode === 'hybrid') {
+  const needsStockChoice = direct.some((outcome) => outcome.type === 'choice'
+    && outcome.options.some((option) => option.frame.kind === 'count'));
+  if (claude.textMode === 'hybrid' || claude.textMode === 'haiku') {
     // Divieti, comandi riportati e scelte di magazzino già determinate conservano la risposta del gestionale.
     if (direct.some((outcome) => outcome.type === 'forbidden' || outcome.type === 'reported'
       || (outcome.type === 'unknown' && (outcome.courtesy || outcome.citedCommand))
       || (outcome.type === 'ignored' && (outcome.reason === 'negated' || outcome.reason === 'dependent'))
-      || (outcome.type === 'choice' && outcome.options.some((option) => option.frame.kind === 'count')))) return false;
+      )) return false;
+    if (claude.textMode === 'hybrid' && needsStockChoice) return false;
 
     const singleRead = direct.length === 1 && direct[0].type === 'read' ? direct[0] : null;
     const wording = fold(body.trim());
@@ -912,7 +915,7 @@ async function aiText(turn: Turn, body: string, open: repo.ProposalRow[]): Promi
     // «Fammi vedere entrate e uscite» contiene parole operative, ma chiede esplicitamente una lettura.
     const explicitRead = /^(?:fammi vedere|mostra(?:mi)?)\b/u.test(wording);
     const reasons = deepReasons(body, signals).filter((reason) => !explicitRead || reason !== 'operazione');
-    if (singleRead && (preciseFollowUp || reasons.length === 0)) {
+    if (claude.textMode === 'hybrid' && singleRead && (preciseFollowUp || reasons.length === 0)) {
       await presentAll(turn, direct, null);
       return true;
     }
@@ -931,7 +934,9 @@ async function aiText(turn: Turn, body: string, open: repo.ProposalRow[]): Promi
       logTechnical('modello', 'salva', error);
     }
   }
-  const decision = decide(stored.reply, body, ctx, interpretCtx, hasOpen, direct);
+  const decision = claude.textMode === 'haiku' && needsStockChoice
+    ? { kind: 'present' as const, outcomes: direct }
+    : decide(stored.reply, body, ctx, interpretCtx, hasOpen, direct);
   // Che cosa ne ha fatto BakeryOs (usata, chiarimento, risposta, ripiego con la ragione): resta sull'evento, mai il testo.
   const askedNote = decision.kind === 'clarify' ? { asked: { message: body.slice(0, MAX_PHRASE_CHARS), question: decision.question } } : {};
   const outcome = decision.kind === 'fallback' ? `ripiego:${decision.reason}` : decision.kind;
@@ -940,7 +945,7 @@ async function aiText(turn: Turn, body: string, open: repo.ProposalRow[]): Promi
   if (decision.kind === 'present') { await presentAll(turn, decision.outcomes, null); return true; }
   if (decision.kind === 'clarify') { turn.out.push(text(decision.question)); return true; }
   if (decision.kind === 'answer' && waiting && await answer(turn, waiting, body)) return true;
-  if (claude.textMode === 'hybrid' && isHypotheticalPlan(body) && !keepsQuestion(direct)) {
+  if ((claude.textMode === 'hybrid' || claude.textMode === 'haiku') && isHypotheticalPlan(body) && !keepsQuestion(direct)) {
     turn.out.push(text('Vuoi fare una simulazione? Indicami il giorno e le quantità che vuoi provare.'));
     return true;
   }

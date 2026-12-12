@@ -58,7 +58,7 @@ export interface ClaudeDeps {
   photoModel: string;
   photoTimeoutMs: number;
   /** Percorso del testo Telegram. 'off' ripristina la sola riformulazione delle frasi sconosciute. */
-  textMode: 'off' | 'hybrid' | 'sonnet' | 'haiku_sonnet';
+  textMode: 'off' | 'haiku' | 'hybrid' | 'sonnet' | 'haiku_sonnet';
   textFastModel: string;
   textDeepModel: string;
   /** Dopo la scadenza, vale il percorso diretto con i suoi controlli. */
@@ -73,7 +73,7 @@ const positive = (value: string | undefined, fallback: number): number => {
 };
 
 export function claudeDepsFromEnv(env: NodeJS.ProcessEnv = process.env): ClaudeDeps {
-  const textMode = env.CHANNEL_TEXT_AI?.trim() || (env.CHANNEL_PHRASE_PROVIDER?.trim() === 'claude' ? 'hybrid' : 'off');
+  const textMode = env.CHANNEL_TEXT_AI?.trim() || (env.CHANNEL_PHRASE_PROVIDER?.trim() === 'claude' ? 'haiku' : 'off');
   return {
     apiKey: env.CHANNEL_ANTHROPIC_API_KEY?.trim() || undefined,
     workspaceId: env.CHANNEL_ANTHROPIC_WORKSPACE_ID?.trim() || undefined,
@@ -83,7 +83,7 @@ export function claudeDepsFromEnv(env: NodeJS.ProcessEnv = process.env): ClaudeD
     photoProvider: env.CHANNEL_PHOTO_PROVIDER?.trim() === 'claude' ? 'claude' : 'mimo',
     photoModel: env.CHANNEL_PHOTO_MODEL?.trim() || DEFAULT_CHANNEL_MODEL,
     photoTimeoutMs: positive(env.CHANNEL_PHOTO_TIMEOUT_MS, 60_000),
-    textMode: textMode === 'hybrid' || textMode === 'sonnet' || textMode === 'haiku_sonnet' ? textMode : 'off',
+    textMode: textMode === 'haiku' || textMode === 'hybrid' || textMode === 'sonnet' || textMode === 'haiku_sonnet' ? textMode : 'off',
     textFastModel: env.CHANNEL_TEXT_FAST_MODEL?.trim() || 'claude-haiku-5-5',
     textDeepModel: env.CHANNEL_TEXT_DEEP_MODEL?.trim() || DEFAULT_CHANNEL_MODEL,
     textTimeoutMs: positive(env.CHANNEL_TEXT_TIMEOUT_MS, 6_000),

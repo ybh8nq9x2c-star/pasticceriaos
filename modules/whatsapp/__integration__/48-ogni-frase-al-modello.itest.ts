@@ -289,3 +289,28 @@ describe('consultazioni dirette e Sonnet', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe('Haiku su ogni richiesta libera', () => {
+  beforeAll(() => { tg.claude = deps('haiku'); });
+
+  it('interpreta il piano e l’ipotesi con Haiku, senza aprire una modifica', async () => {
+    await reset();
+    queue.deep.push(said('consultazione', 'piano di domani'), said('consultazione', 'per domani riesco a fare due crostate?'));
+    await tg.say('Fammi vedere il piano di domani');
+    const out = await tg.say('E se aggiungo due crostate?');
+    expect(calls.map((call) => call.model)).toEqual(['claude-haiku-5-5', 'claude-haiku-5-5']);
+    expect(tgText(out)).not.toMatch(/Aggiorna piano/u);
+    const { data } = await w.db.from('whatsapp_proposals').select('action_id')
+      .eq('organization_id', w.orgId).eq('status', 'open');
+    expect(data).toEqual(expect.arrayContaining([expect.objectContaining({ action_id: 'production.plan_check' })]));
+    expect(data?.some((proposal) => proposal.action_id === 'production.plan_set')).toBe(false);
+  });
+
+  it('una quantità ambigua passa da Haiku e conserva la scelta del gestionale', async () => {
+    await reset();
+    queue.deep.push(said('operazione', 'ho contato 30 kg di farina'));
+    const out = await tg.say('La farina è a 30 kg');
+    expect(calls.map((call) => call.model)).toEqual(['claude-haiku-5-5']);
+    expect(tgText(out)).toMatch(/hai contato 30 kg già presenti o sono appena arrivati/u);
+  });
+});
