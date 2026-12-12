@@ -599,7 +599,7 @@ describe('frasi libere con Claude: come in Telegram, e la conversazione resta le
         } as unknown as Anthropic.Message;
       },
     };
-    const said = 'fammi vedere entrate e uscite del burro';
+    const said = 'fammi vedere i passaggi del burro';
     owner.claude = claude;
     tg.claude = claude;
     queue.push({ tipo: 'domanda', frase: 'movimenti del burro' }, { tipo: 'domanda', frase: 'movimenti del burro' });

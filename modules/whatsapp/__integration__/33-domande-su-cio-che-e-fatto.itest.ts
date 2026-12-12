@@ -234,7 +234,7 @@ describe('Telegram · domande su ciò che è già stato fatto', () => {
   it('nessuna chiamata a Claude fin qui', () => { expect(calls).toHaveLength(0); });
 
   it('controllo: una frase davvero non riconosciuta passa dal modello, una volta', async () => {
-    const replies = await say('fammi vedere entrate e uscite del burro');
+    const replies = await say('fammi vedere i passaggi del burro');
     expect(tgText(replies)).toContain('Non ho capito');
     expect(calls).toHaveLength(1);
   });

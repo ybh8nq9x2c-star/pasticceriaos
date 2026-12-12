@@ -46,7 +46,7 @@ describe('frasi libere con Claude', () => {
 
   it('spento (nessuna variabile del canale): la frase persa riceve l\'aiuto di oggi, zero chiamate', async () => {
     w.chat.claude = undefined;
-    expect(body(await w.chat.say('fammi vedere entrate e uscite del burro'))).toBe(HELP);
+    expect(body(await w.chat.say('fammi vedere i passaggi del burro'))).toBe(HELP);
   });
 
   it('richieste già riconosciute: percorso diretto, zero chiamate, anche «chi ha mandato l\'ordine?»', async () => {
@@ -64,7 +64,7 @@ describe('frasi libere con Claude', () => {
   it('parafrasi persa → una chiamata con il SOLO testo → la consultazione di sempre', async () => {
     fresh();
     ai.next({ tipo: 'domanda', frase: 'movimenti del burro' });
-    const said = 'fammi vedere entrate e uscite del burro';
+    const said = 'fammi vedere i passaggi del burro';
     const reply = body(await w.chat.say(said));
     show('parafrasi persa', reply);
     expect(reply).toContain('Ho capito: «movimenti del burro»');

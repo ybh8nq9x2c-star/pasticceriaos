@@ -906,9 +906,13 @@ async function aiText(turn: Turn, body: string, open: repo.ProposalRow[]): Promi
       || (outcome.type === 'choice' && outcome.options.some((option) => option.frame.kind === 'count')))) return false;
 
     const singleRead = direct.length === 1 && direct[0].type === 'read' ? direct[0] : null;
+    const wording = fold(body.trim());
     const preciseFollowUp = singleRead?.draft.actionId === 'orders.status' && Boolean(singleRead.draft.payload.supplierId)
-      && /^solo\b/u.test(fold(body.trim()));
-    if (singleRead && (preciseFollowUp || deepReasons(body, signals).length === 0)) {
+      && /^solo\b/u.test(wording);
+    // «Fammi vedere entrate e uscite» contiene parole operative, ma chiede esplicitamente una lettura.
+    const explicitRead = /^(?:fammi vedere|mostra(?:mi)?)\b/u.test(wording);
+    const reasons = deepReasons(body, signals).filter((reason) => !explicitRead || reason !== 'operazione');
+    if (singleRead && (preciseFollowUp || reasons.length === 0)) {
       await presentAll(turn, direct, null);
       return true;
     }

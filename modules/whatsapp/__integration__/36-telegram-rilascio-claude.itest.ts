@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type Anthropic from '@anthropic-ai/sdk';
 import { claudeDepsFromEnv, type ClaudeDeps } from '../claude';
 import { MIMO_PROMPT } from '../mimo';
-import { PHRASE_PROMPT } from '../phrase';
+import { DEEP_PROMPT } from '../understand';
 import { TelegramTestChat, tgText } from './telegram-chat';
 import { createWorld, linkTelegramChat, png, type World } from './world';
 
@@ -53,22 +53,25 @@ describe('Telegram con Claude Sonnet 5.5 per frasi e foto, MiMo per i vocali', (
     expect(w.chat.mimoCalls).toBe(mimo);
   });
 
-  it('«Quanto è uscito di tasca questo mese?»: una chiamata a Sonnet con il solo testo → la spesa del mese', async () => {
+  it('«Quanto è uscito di tasca questo mese?»: una chiamata a Sonnet → la spesa del mese', async () => {
     const before = calls.length;
-    // La risposta salvata di Sonnet per B14 (tre giri su tre).
-    queue.push({ tipo: 'domanda', frase: 'quanto abbiamo speso questo mese?' });
+    queue.push({ tipo: 'consultazione', frase: 'quanto abbiamo speso questo mese?', manca: 'nessuno' });
     const said = 'Quanto è uscito di tasca questo mese?';
     const text = tgText(await tg.say(said));
     show(said, text);
-    expect(text).toContain('Ho capito: «quanto abbiamo speso questo mese?»');
     expect(text).not.toMatch(/Non ho capito\. Prova così/u);
     expect(text).toMatch(/spes/iu);
     expect(calls.length).toBe(before + 1);
     expect(calls[before].model).toBe('claude-sonnet-5-5');
-    expect(calls[before].system).toBe(PHRASE_PROMPT);
-    expect(calls[before].messages).toEqual([{ role: 'user', content: [{ type: 'text', text: said }] }]);
+    expect(calls[before].system).toBe(DEEP_PROMPT);
+    const prompt = JSON.stringify(calls[before].messages);
+    expect(prompt).toContain(said);
+    expect(prompt).not.toContain('12 kg');
+    expect(prompt).not.toContain(w.orgId);
     const { data } = await w.db.from('whatsapp_events').select('transcript').eq('organization_id', w.orgId).eq('kind', 'text').order('created_at', { ascending: false }).limit(1).single();
-    expect((data as { transcript: { rephrase?: unknown } }).transcript.rephrase).toMatchObject({ outcome: 'riformulata', model: 'claude-sonnet-5-5' });
+    expect(data?.transcript).toMatchObject({
+      understand: { mode: 'hybrid', decision: 'present', by: 'claude-sonnet-5-5' },
+    });
   });
 
   it('foto di un DDT: la legge Claude (Sonnet), non MiMo; la riconsegna dello stesso aggiornamento non la rilegge', async () => {

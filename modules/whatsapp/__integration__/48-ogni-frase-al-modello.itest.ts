@@ -227,6 +227,7 @@ describe('consultazioni dirette e Sonnet', () => {
   it('giacenza e quantità ambigua: nessuna chiamata e nessun carico prima della scelta', async () => {
     await reset();
     expect(tgText(await tg.say('Quanto burro ho?'))).toMatch(/Burro/u);
+    expect(tgText(await tg.say('fammi vedere entrate e uscite del buro'))).toMatch(/Movimenti.*Burro/isu);
     const before = await stockOf(w, w.ingredients.farina);
     const choice = await tg.say('La farina è a 30 kg');
     expect(tgText(choice)).toMatch(/hai contato 30 kg già presenti o sono appena arrivati/u);
