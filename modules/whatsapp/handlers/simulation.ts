@@ -9,6 +9,9 @@
 // Le righe salvate sono ASSOLUTE (già sommate o sostituite in anteprima) e l'impronta contiene la bozza del
 // giorno com'era: una seconda conferma non somma due volte, trova lo stato cambiato.
 // Chi ha un profilo in sola lettura riceve la stessa simulazione da `production.simulate`, senza salvataggio.
+import * as reporting from '@/modules/reporting/service';
+import { formatCurrency } from '@/lib/utils';
+import { naturalAnswer } from '../scenario';
 import { z } from 'zod';
 import { PLAN_ORDER, planOrderFor } from './plan-orders';
 import { BusinessRuleError } from '@/lib/errors';
@@ -200,12 +203,42 @@ export const planCheck: WriteAction<CheckPayload, CheckResolved> = {
   },
 };
 
-export const simulateRead: ReadAction<CheckPayload> = {
+const readSchema = checkSchema.extend({
+  scenario: z.enum(['simulate', 'cost', 'unit']).optional(), wording: z.string().max(180).optional(),
+});
+
+async function scenarioCosts(payload: z.infer<typeof readSchema>): Promise<string[]> {
+  const lines: string[] = [];
+  let total = 0;
+  let complete = true;
+  const costs = await Promise.all(payload.items.map(i => reporting.getRecipeCost(i.recipeId)));
+  for (const [index, item] of payload.items.entries()) {
+    const cost = costs[index];
+    if (!cost?.isActive || cost.batchCost === null || cost.costPerPortion === null || !cost.ingredientCount || cost.pricedIngredientCount !== cost.ingredientCount) {
+      complete = false;
+      lines.push(item.recipeName + ' — costo incompleto. Verifica prezzi e unità nella scheda della ricetta.');
+      continue;
+    }
+    const amount = cost.batchCost * item.batchCount;
+    total += amount;
+    const slots = { quantita: doses(item.batchCount), ricetta: cost.name, costo: '€' + formatCurrency(amount) };
+    lines.push(naturalAnswer(payload.wording, slots) ?? 'Per ' + slots.quantita + ' di ' + slots.ricetta + ' spenderesti ' + slots.costo + ' di ingredienti.');
+    if (item.requestedPieces !== null && item.piecesPerBatch) lines.push(item.requestedPieces + ' pezzi richiesti, ' + item.batchCount * item.piecesPerBatch + ' previsti con dosi intere.');
+  }
+  if (complete && costs.length > 1 && payload.scenario !== 'unit') lines.push('Totale ingredienti €' + formatCurrency(total) + '.');
+  lines.push('Prezzi registrati, IVA esclusa. Sono esclusi lavoro, energia e confezioni.');
+  return lines;
+}
+
+export const simulateRead: ReadAction<z.infer<typeof readSchema>> = {
   id: SIMULATE, kind: 'read', domain: 'produzione', roles: READERS,
   effects: 'Nessuno: simula il piano di un giorno (fabbisogno congiunto, saldi registrati, merce in arrivo, limiti) senza salvarlo.',
-  service: 'production.loadSimulationWorld + simulate',
-  schema: checkSchema,
+  service: 'production.loadSimulationWorld + simulate + reporting.getRecipeCost',
+  schema: readSchema,
   async answer(payload, ctx) {
+    if (payload.scenario === 'cost' || payload.scenario === 'unit') {
+      return ['Simulazione per ' + formatDate(payload.planDate, ctx.today), ...await scenarioCosts(payload)];
+    }
     // Sola lettura: con una bozza già presente le quantità si sommano, e lo si dice.
     const prepared = await prepare(payload, ctx, 'add');
     if (prepared.kind === 'blocked') return [prepared.message];
@@ -213,6 +246,14 @@ export const simulateRead: ReadAction<CheckPayload> = {
     const { title, lines } = answerLines(prepared.result, ctx.today, simulationPickups(prepared.world, prepared.result));
     const merged = prepared.world.plan && prepared.world.plan.items.length > 0 && !payload.existing
       ? ['Per quel giorno c\'è già una bozza: ho sommato le quantità che mi hai detto alle sue.'] : [];
+    if (payload.scenario === 'simulate') {
+      const first = payload.items[0];
+      const intro = payload.items.length === 1 && naturalAnswer(payload.wording, {
+        giorno: formatDate(payload.planDate, ctx.today), ricetta: first.recipeName, quantita: doses(first.batchCount),
+      });
+      const prices = await scenarioCosts(payload);
+      return [intro || 'Simulazione per ' + formatDate(payload.planDate, ctx.today), title + '.', ...merged, ...lines, 'Costo delle sole quantità richieste', ...prices, 'È una simulazione. Piano e magazzino restano invariati.'];
+    }
     return [`${title}.`, ...merged, ...lines, 'Il tuo profilo è in sola lettura: posso simulare, il piano lo salva il titolare o chi produce.'];
   },
 };

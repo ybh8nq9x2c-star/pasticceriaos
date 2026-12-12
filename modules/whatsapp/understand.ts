@@ -26,6 +26,7 @@
 // la domanda aperta (il suo testo), le ultime consultazioni descritte con nomi del catalogo e
 // date. Mai giacenze, prezzi, cronologia della chat, identità di chi scrive.
 // =============================================================================
+import { addition } from './scenario';
 import { z } from 'zod';
 import { callClaude, type ClaudeDeps, type ClaudeUsage } from './claude';
 import { FORMS, checkPhrase, keepsQuestion, looksLikeQuestion, phraseKey } from './phrase';
@@ -44,8 +45,8 @@ const DEEP_TIPI: readonly Tipo[] = ['consultazione', 'operazione', 'chiarimento'
 const FAST_TIPI: readonly Tipo[] = ['consultazione', 'chiarimento', 'fuori_funzioni', 'serve_contesto'];
 
 const schemaFor = (tipi: readonly Tipo[]) => ({
-  type: 'object', additionalProperties: false, required: ['tipo', 'frase', 'manca'],
-  properties: { tipo: { type: 'string', enum: tipi }, frase: { type: 'string' }, manca: { type: 'string', enum: MANCA } },
+  type: 'object', additionalProperties: false, required: ['tipo', 'frase', 'manca', 'risposta'],
+  properties: { risposta: { type: 'string' }, tipo: { type: 'string', enum: tipi }, frase: { type: 'string' }, manca: { type: 'string', enum: MANCA } },
 }) as const;
 
 // ── Contesto: solo ciò che BakeryOs scrive da sé ─────────────────────────────
@@ -117,6 +118,7 @@ Forme per le OPERAZIONI (BakeryOs prepara un'anteprima da confermare):
 ${formsOf('operazione')}
 - [quantità] di [prodotto]   ← quando una quantità di un ingrediente può essere una conta o un arrivo: BakeryOs chiede quale dei due
 
+Nel campo risposta componi una frase naturale per la lettura, con segnaposto che il gestionale riempirà dopo aver verificato i valori. Per un costo usa ad esempio "Per {quantita} di {ricetta} spenderesti {costo} di ingredienti." Per una simulazione "Per {giorno} ho simulato {quantita} di {ricetta}." Per le altre letture usa "{dati}" oppure "Ecco cosa risulta.\n{dati}". Per le operazioni lascia il campo vuoto. Nessun dato, numero o commento fuori dai segnaposto. Se chiede quanto costerebbe farle, usa la ricetta della simulazione recente. Non copiare mai un segnaposto in frase.
 Regole per la frase:
 - Tra parentesi quadre c'è ciò che copi dal messaggio o dal CONTESTO. Copia prodotti, ricette, fornitori, clienti, quantità, unità, giorni e orari esattamente come sono scritti (refusi compresi, numeri a parole compresi). Non inventare un dato che né il messaggio né il contesto contengono: se manca, lascialo fuori dalla frase o chiedilo (tipo chiarimento).
 - Fuori dalle parentesi usa solo le parole della forma. Più richieste: separale con « e ».
@@ -133,13 +135,13 @@ Un'ipotesi, un dubbio, un racconto o una negazione («non ordinare…») non son
 
 export const DEEP_PROMPT = `${COMMON}
 
-Rispondi solo con il JSON previsto: "tipo", "frase" (vuota per risposta e fuori_funzioni), "manca" (nessuno se non è un chiarimento).`;
+Rispondi solo con il JSON previsto: "tipo", "risposta", "frase" (vuota per risposta e fuori_funzioni), "manca" (nessuno se non è un chiarimento).`;
 
 export const FAST_PROMPT = `${COMMON}
 
 In questo passo puoi solo: riscrivere una CONSULTAZIONE che si capisce dal solo messaggio, chiedere un dato mancante (chiarimento con manca prodotto o giorno), dire fuori_funzioni. Se per capire il messaggio serve il contesto (un riferimento a qualcosa detto prima, la domanda aperta) oppure se è un'operazione, un'ipotesi, una quantità da registrare o un comando citato, rispondi serve_contesto con frase vuota: lo esaminerà un passo più accurato.
 
-Rispondi solo con il JSON previsto: "tipo", "frase", "manca".`;
+Rispondi solo con il JSON previsto: "tipo", "risposta", "frase", "manca".`;
 
 // ── Scelta del modello, prima della chiamata ─────────────────────────────────
 export type Route = 'fast' | 'deep';
@@ -150,7 +152,7 @@ const FOLLOW_UP = /^(?:e|ed|anche|invece|allora|quindi|ok|okay|però|pero|ma|poi
 const DEIXIS = /\b(?:quell[oaie]|stess[oaie]|di prima|solo|pure|anche|ancora|basta)\b/u;
 const HYPOTHESIS = /\bse\b/u;
 export const isHypotheticalPlan = (body: string): boolean =>
-  /^(?:e |ma )?se\b/u.test(fold(body.trim())) && /\b(?:aggiung\w*|facci\w*|faccio|togli\w*|anticip\w*|spost\w*|riesc\w*)\b/u.test(fold(body));
+  addition(body) || /^(?:e |ma )?se\b/u.test(fold(body.trim())) && /\b(?:aggiung\w*|facci\w*|faccio|togli\w*|anticip\w*|spost\w*|riesc\w*)\b/u.test(fold(body));
 const QUOTED = /["“”«»]|\bc ?e scritto\b|\bhanno scritto\b|\bha scritto\b|\bdice che\b|\bmi hanno detto\b|\bnel (?:messaggio|gruppo|biglietto)\b/u;
 const WRITE_VERB = /\b(?:ordin(?:a|are|iamo|ane|ala|alo)|annull\w+|spost\w+|anticip\w+|posticip\w+|aggiung\w+|togli\w*|cambi\w+|mett\w+|segn\w+|registr\w+|prenot\w+|arrivat\w+|entrat\w+|contat\w+|buttat\w+|sfornat\w+|avanzat\w+|facciamo|faccio|fai|produc\w+|invia\w*|mand\w+|e a)\b/u;
 
@@ -174,6 +176,7 @@ export function deepReasons(body: string, signals: RouteSignals): string[] {
 const replySchema = z.object({
   tipo: z.enum(['consultazione', 'operazione', 'chiarimento', 'risposta', 'fuori_funzioni', 'serve_contesto']),
   frase: z.string().max(600),
+  risposta: z.string().max(180).optional(),
   manca: z.enum(['nessuno', 'prodotto', 'giorno', 'quantita', 'quale_ordine', 'conta_o_arrivo', 'comando_citato']),
 }).strict();
 export type Reply = z.infer<typeof replySchema>;
@@ -207,7 +210,7 @@ async function ask(deps: ClaudeDeps, model: string, fast: boolean, message: stri
   const result = await callClaude(deps, {
     model, system: fast ? FAST_PROMPT : DEEP_PROMPT, schema: schemaFor(fast ? FAST_TIPI : DEEP_TIPI),
     content: [{ type: 'text', text: `CONTESTO\n${contextText(ctx)}\n\nMESSAGGIO\n${message}` }],
-    maxTokens: 400, timeoutMs: deps.textTimeoutMs,
+    maxTokens: fast ? 800 : 1200, timeoutMs: deps.textTimeoutMs,
   });
   const record = (outcome: CallRecord['outcome'], usage: ClaudeUsage): CallRecord => ({ model, outcome, ...usage });
   if (!result.ok) return { call: record(result.reason, result.usage), reply: null };

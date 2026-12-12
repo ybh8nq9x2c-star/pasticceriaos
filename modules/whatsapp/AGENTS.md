@@ -1236,3 +1236,17 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
   Semilavorati: il gestionale non ha sottoricette né uno stato di fase (impasto fatto, in lievitazione), quindi non
   può provare che un semilavorato sia pronto: la preparazione si conta intera e la risposta lo dice.
 - Nessuna prova contro Meta e OpenCode reali: vedi «Cosa manca per andare in produzione» nell'ADR.
+
+## Telegram con Haiku, ipotesi e costo delle dosi
+
+- Il giorno detto durante la lettura delle giacenze resta disponibile per l'ipotesi successiva.
+  Per 10 minuti, negli ultimi sei eventi della chat, il campo scenario conserva giorno, identificativi,
+  quantità, unità ed eventuale resa della simulazione. La lettura verifica persona, organizzazione,
+  ricette attive e data. Una domanda di magazzino può interrompere la simulazione.
+- Le ipotesi di aggiunta e «simula» usano un quadro check con simulationOnly. Anche dopo la scelta
+  o la risposta sulla resa passa a production.simulate, senza salvataggio. Le porzioni non sono pezzi.
+  Il costo usa reporting.getRecipeCost, solo sulle dosi richieste e solo con prezzi completi.
+- Haiku può formulare una frase con segnaposto nella stessa richiesta. naturalAnswer ammette
+  solo forme controllate, riempite dopo la lettura. Non si inviano costi e saldi al modello.
+  Il testo delle conferme rimane quello del gestionale. In caso di troncamento la simulazione
+  usa le quantità del messaggio originale. Prove nel file 48 e in scenario.test.ts.

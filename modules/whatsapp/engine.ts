@@ -40,6 +40,7 @@ import { CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredG
 import * as repo from './repository';
 import { amendReceiving } from './receiving-amend';
 import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchReceiving, receivingRows } from './handlers/receiving';
+import { addition, costFollowUp, describeScenario, naturalAnswer, restoreScenario, scenarioFrame, scenarioRequest, type Scenario } from './scenario';
 import { PLAN_CHECK, SIMULATE } from './handlers/simulation';
 import { PRACTICE, PRACTICE_OPEN, RESUME, practiceAnswer, practiceOpenPayload, type PracticeOverride } from './handlers/practice';
 import { matchSuppliers, ordinalOf } from '@/modules/goods-receipts/supplier-names';
@@ -127,6 +128,7 @@ interface Turn {
   carry?: QueuedAsk[];
   /** `understand.ts`: il messaggio è già passato dal modello; il percorso di sempre non richiama `phrase.ts`. */
   aiText?: true;
+  wording?: string;
 }
 
 const FRAME_ACTION: Record<Frame['kind'], string> = {
@@ -715,6 +717,12 @@ const expiry = (turn: Turn) => new Date(turn.now.getTime() + PROPOSAL_TTL_MS).to
 // ── Testo ────────────────────────────────────────────────────────────────────
 async function onText(turn: Turn, body: string): Promise<void> {
   if (!body) { turn.out.push(text(HELP)); return; }
+  // Anche con il provider non configurato, un'ipotesi non diventa un comando.
+  if (turn.link.channel === 'telegram' && turn.deps.claude?.textMode === 'haiku' && addition(body)
+      && (body.length > MAX_PHRASE_CHARS || !isTextAiActive(turn.deps.claude))) {
+    turn.out.push(text('Non riesco a leggere questa simulazione. Riprova con giorno, quantità e ricetta.'));
+    return;
+  }
   const open = await repo.listOpenProposals(turn.link.id);
   const bare = fold(body).replace(/[^\p{L}\d ]+/gu, ' ').replace(/\s+/gu, ' ').trim();
 
@@ -753,14 +761,19 @@ async function onText(turn: Turn, body: string): Promise<void> {
 
   // Rettifica a un riepilogo di merce arrivata («del burro ne sono arrivati 8 kg», «riga 3: 8 kg»,
   // «la riga 2 è Farina 00»): cambia SOLO quella riga della stessa bozza; la conferma resta il pulsante.
-  if (await amendOpenReceiving(turn, open, body)) return;
+  const scenarioQuestion = turn.link.channel === 'telegram' && turn.deps.claude?.textMode === 'haiku'
+    && (addition(body) || costFollowUp(body));
+  if (!scenarioQuestion && await amendOpenReceiving(turn, open, body)) return;
   // «Il piano di domani, non oggi»: il giorno dell'ultimo piano, non una negazione da scartare (dal vivo, 11/12).
-  if (await moveDay(turn, body)) return;
+  if (!scenarioQuestion && await moveDay(turn, body)) return;
   if (turn.deps.claude?.textMode !== 'hybrid' && turn.deps.claude?.textMode !== 'haiku' && await aiText(turn, body, open)) return;
 
   // Risposta breve: vale solo per la proposta che aspetta un dato.
   let waiting = open.find((p) => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
-  if (waiting && await answer(turn, waiting, body)) return;
+  // Una nuova domanda non fornisce la quantità attesa.
+  const interruption = scenarioQuestion || (isTextAiActive(turn.deps.claude) && turn.link.channel === 'telegram'
+    && turn.deps.claude.textMode === 'haiku' && looksLikeQuestion(body));
+  if (waiting && !interruption && await answer(turn, waiting, body)) return;
   // Le domande dell'arrivo su un ordine superate da merce senza ordine o da un prodotto sconosciuto: si chiudono tutte,
   // così né la risposta successiva («3 kg», «3 kg di burro») né i loro pulsanti caricano merce su un ordine.
   const left = await leaveOrderQuestions(turn, open, body);
@@ -784,6 +797,12 @@ async function onText(turn: Turn, body: string): Promise<void> {
   if ((turn.deps.claude?.textMode === 'hybrid' || turn.deps.claude?.textMode === 'haiku') && await aiText(turn, body, open)) return;
 
   const outcomes = interpret(body, { today: turn.today, catalog: turn.catalog, previous: await previousTopic(turn), defaultDay: turn.hintDay ?? await spokenDay(turn) });
+  if (scenarioQuestion && !keepsQuestion(outcomes)) {
+    const blocked = outcomes.filter(o => o.type === 'forbidden');
+    if (blocked.length) await presentAll(turn, blocked, null);
+    else turn.out.push(text('Per simulare, indicami il giorno e le quantità per ogni ricetta.'));
+    return;
+  }
   // «Conteggio o arrivo?» aperta e la risposta è solo «sono appena arrivati»: da sola l'interprete la legge come un
   // arrivo senza prodotto («Quanto è arrivato?»). È la scelta dell'opzione, con il prodotto e la quantità già detti.
   const bareArrival = outcomes.length === 1 && outcomes[0].type === 'ask' && outcomes[0].pending.frame.kind === 'arrival' && !outcomes[0].pending.frame.ingredientId;
@@ -869,19 +888,28 @@ async function aiText(turn: Turn, body: string, open: repo.ProposalRow[]): Promi
   turn.aiText = true;
   const waiting = open.find((p) => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
   const asked = open.find((p) => p.kind === 'choice');
-  if ((waiting || asked) && isBareAnswer(body)) return false;
+  if ((waiting || asked) && isBareAnswer(body) && !costFollowUp(body) && !addition(body)) return false;
   const labels = (asked?.pending as StoredPending | null)?.options ?? [];
   if (labels.some((o) => fold(o.label) === fold(body.trim()))) return false;
 
   const previous = await previousTopic(turn);
   const spoken = turn.hintDay ?? await spokenDay(turn);
   const topics: string[] = [];
+  let scenario: Scenario | null = null;
+  let scenarioClosed = false;
   let lastAsk: { message: string; question: string } | null = null;
   try {
     const since = new Date(turn.now.getTime() - AI_CONTEXT_MS).toISOString();
     const recent = await repo.recentEvents(turn.event, turn.link.id, since, 6);
     for (const [i, e] of recent.entries()) {
       const tr = e.transcript as { topic?: { actionId: string; payload: Record<string, unknown>; userId?: string }; understand?: { asked?: { message: string; question: string } } } | null;
+      if (!scenarioClosed && claude.textMode === 'haiku' && e.status === 'done' && e.organization_id === turn.link.organization_id) {
+        if (e.transcript?.scenario !== undefined || (tr?.topic && !tr.topic.actionId.startsWith('inventory.'))) {
+          scenario = restoreScenario(e.transcript?.scenario, turn.link.user_id, turn.link.organization_id, turn.catalog, turn.today);
+          scenarioClosed = true;
+          if (scenario) topics.unshift(describeScenario(scenario, turn.catalog, turn.today));
+        }
+      }
       if (tr?.topic && tr.topic.userId === turn.link.user_id && topics.length < 3) {
         const line = describeTopic(tr.topic, turn.catalog, turn.today);
         if (line && !topics.includes(line)) topics.push(line);
@@ -891,7 +919,17 @@ async function aiText(turn: Turn, body: string, open: repo.ProposalRow[]): Promi
   } catch (error) {
     logTechnical('modello', 'contesto', error);
   }
-  const openQuestion = waiting || asked ? 'Una domanda di BakeryOs è ancora aperta.' : null;
+  const pending = waiting?.pending as StoredPending | null;
+  const active = pending?.frame;
+  if (!scenario && scenarioFrame(active) && waiting && turn.now.getTime() - Date.parse(waiting.created_at) <= AI_CONTEXT_MS && waiting.user_id === turn.link.user_id
+      && waiting.organization_id === turn.link.organization_id && active.date >= turn.today
+      && active.items.every(item => turn.catalog.recipes.some(r => r.id === item.recipeId))) {
+    scenario = active;
+    topics.unshift(describeScenario(active, turn.catalog, turn.today));
+  }
+  const openQuestion = scenarioFrame(active) && pending?.field === 'recipe_yield'
+    ? 'Quanti pezzi ottieni da una dose per la simulazione?'
+    : waiting || asked ? 'Una domanda di BakeryOs è ancora aperta.' : null;
   const ctx: TextContext = { today: turn.today, openQuestion, topics, spokenDay: spoken, lastAsk };
   const interpretCtx = { today: turn.today, catalog: turn.catalog, previous, defaultDay: spoken };
   const hasOpen = Boolean(waiting);
@@ -934,14 +972,70 @@ async function aiText(turn: Turn, body: string, open: repo.ProposalRow[]): Promi
       logTechnical('modello', 'salva', error);
     }
   }
+  const hypothesis = claude.textMode === 'haiku' && addition(body);
+  const cost = claude.textMode === 'haiku' && costFollowUp(body);
   const decision = claude.textMode === 'haiku' && needsStockChoice
     ? { kind: 'present' as const, outcomes: direct }
     : decide(stored.reply, body, ctx, interpretCtx, hasOpen, direct);
   // Che cosa ne ha fatto BakeryOs (usata, chiarimento, risposta, ripiego con la ragione): resta sull'evento, mai il testo.
-  const askedNote = decision.kind === 'clarify' ? { asked: { message: body.slice(0, MAX_PHRASE_CHARS), question: decision.question } } : {};
-  const outcome = decision.kind === 'fallback' ? `ripiego:${decision.reason}` : decision.kind;
+  const askedNote = !cost && !hypothesis && decision.kind === 'clarify' ? { asked: { message: body.slice(0, MAX_PHRASE_CHARS), question: decision.question } } : {};
+  const outcome = hypothesis ? 'simulation' : cost ? 'scenario_cost' : decision.kind === 'fallback' ? `ripiego:${decision.reason}` : decision.kind;
   const transcript = { ...(turn.event.transcript ?? {}), understand: { ...stored, ...askedNote, decision: outcome } };
   await repo.patchEvent(turn.event.id, { transcript }).then(() => { turn.event.transcript = transcript; }).catch((error) => logTechnical('modello', 'esito', error));
+  if (claude.textMode === 'haiku') {
+    turn.wording = stored.reply?.risposta;
+    const dates = findDates(tokenize(body), turn.today);
+    if (hypothesis) {
+      const result = scenarioRequest(body, turn.catalog, turn.today, spoken, scenario);
+      if (result.type !== 'unknown') {
+        for (const old of open) {
+          const prior = old.pending as StoredPending | null;
+          if (scenarioFrame(prior?.frame) || prior?.options?.some(o => scenarioFrame(o.frame))) {
+            await repo.transitionProposal(old.id, { status: 'open', revision: old.revision }, { status: 'superseded' });
+          }
+        }
+      }
+      await presentAll(turn, [result], null);
+      return true;
+    }
+    if (scenario && /^(?:e )?(?:che cosa|cosa|quanto) (?:mi )?(?:manca|mancherebbe|mancano|mancherebbero)[?!. ]*$/u.test(fold(body))) {
+      const current = buildFrame(scenario, turn.catalog, []);
+      if (current.type === 'write') await showScenario(turn, scenario, current.draft, 'simulate');
+      else turn.out.push(text(current.question));
+      return true;
+    }
+    if (cost && scenario) {
+      const selected = scenario;
+      const built = buildFrame(selected, turn.catalog, []);
+      if (built.type === 'write') await showScenario(turn, selected, built.draft, 'cost');
+      else {
+        const perBatch: Scenario = { ...selected, items: selected.items.map(item => ({ recipeId: item.recipeId, amount: 1, unit: 'batches' })) };
+        const unit = buildFrame(perBatch, turn.catalog, []);
+        if (unit.type === 'write') await showScenario(turn, selected, unit.draft, 'unit');
+        turn.out.push(text('Per il totale mi manca la resa. ' + built.question));
+      }
+      return true;
+    }
+    if (cost && (!previous || previous.actionId === 'production.coverage' || asked)) {
+      turn.out.push(text('Di quale ricetta e di quante dosi o pezzi vuoi sapere il costo?'));
+      return true;
+    }
+    if (dates.length === 1 && !dates[0].past &&
+        [...direct, ...(decision.kind === 'present' ? decision.outcomes : [])].some(o => o.type === 'read' && o.draft.actionId === 'production.coverage')) {
+      await saveContext(turn, { planDay: dates[0].iso });
+    }
+    if (waiting && looksLikeQuestion(body)) {
+      const reads = direct.every(o => o.type === 'read') ? direct :
+        decision.kind === 'present' && decision.outcomes.every(o => o.type === 'read') ? decision.outcomes : null;
+      if (reads?.length) {
+        await presentAll(turn, reads, null);
+        turn.out.push(text('Quando vuoi, riprendiamo da qui. ' + waiting.summary));
+        return true;
+      }
+      turn.out.push(text('Mi serve qualche dettaglio in più per rispondere. La domanda precedente resta aperta. ' + waiting.summary));
+      return true;
+    }
+  }
   if (decision.kind === 'present') { await presentAll(turn, decision.outcomes, null); return true; }
   if (decision.kind === 'clarify') { turn.out.push(text(decision.question)); return true; }
   if (decision.kind === 'answer' && waiting && await answer(turn, waiting, body)) return true;
@@ -1238,6 +1332,23 @@ async function lateCaption(turn: Turn): Promise<string | null> {
   return interpret(said, { today: turn.today, catalog: turn.catalog }).every(blank) ? said : null;
 }
 
+async function saveContext(turn: Turn, fields: Record<string, unknown>) {
+  const transcript = { ...turn.event.transcript, ...fields };
+  await repo.patchEvent(turn.event.id, { transcript });
+  turn.event.transcript = transcript;
+}
+
+async function rememberScenario(turn: Turn, frame: Scenario) {
+  const { date, items, yields } = frame;
+  await saveContext(turn, { planDay: date, scenario: { date, items, yields, userId: turn.link.user_id, organizationId: turn.link.organization_id } });
+}
+
+async function showScenario(turn: Turn, frame: Scenario, draft: Draft, mode: 'simulate' | 'cost' | 'unit') {
+  await rememberScenario(turn, frame);
+  await present(turn, { type: 'read', draft: { actionId: SIMULATE,
+    payload: { ...draft.payload, scenario: mode, wording: turn.wording } } }, null);
+}
+
 async function presentAll(turn: Turn, outcomes: Outcome[], sourceEventId: string | null): Promise<void> {
   const skipped: string[] = [];
   const unknown: Extract<Outcome, { type: 'unknown' }>[] = [];
@@ -1283,7 +1394,11 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
         // Niente pulsanti verso scritture che il ruolo non può fare («È Brioche» a chi è in sola lettura); la
         // simulazione del piano resta: per chi è in sola lettura diventa la consultazione senza salvataggio.
         const offers = answer.offers.filter((o) => o.actionId === PLAN_CHECK || (ACTIONS.get(o.actionId)?.roles ?? []).some((r) => r === turn.role));
-        if (offers.length === 0) { turn.out.push(text(...answer.lines)); return; }
+        if (offers.length === 0) {
+          const phrased = naturalAnswer(turn.wording, { dati: answer.lines.join('\n') });
+          turn.out.push(phrased ? text(phrased) : text(...answer.lines));
+          return;
+        }
         // Una consultazione che propone il passo successivo («Simula 1 dose in più»): la risposta resta quella,
         // i pulsanti portano ad altre azioni, ognuna con anteprima e conferma sue.
         const options: StoredOption[] = offers.map((o) => ({ label: o.label, draft: { actionId: o.actionId, payload: o.payload } }));
@@ -1303,6 +1418,7 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
       }
       return;
     case 'choice': {
+      if (scenarioFrame(outcome.options[0]?.frame)) await saveContext(turn, { scenario: null });
       const options: StoredOption[] = outcome.options.map((o) => ({ label: o.label, frame: o.frame, ...(o.hints ? { hints: o.hints } : {}) }));
       const proposal = await insertProposal(turn, {
         organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'choice',
@@ -1332,6 +1448,10 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
       await askFrame(turn, outcome, sourceEventId);
       return;
     case 'write':
+      if (scenarioFrame(outcome.frame)) {
+        await showScenario(turn, outcome.frame, outcome.draft, 'simulate');
+        return;
+      }
       // Simulazione chiesta da chi è in sola lettura: la stessa risposta, senza il pulsante che salva.
       if (outcome.draft.actionId === PLAN_CHECK && turn.role === 'viewer') {
         await present(turn, { type: 'read', draft: { actionId: SIMULATE, payload: outcome.draft.payload } }, sourceEventId);
@@ -1342,6 +1462,15 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
 }
 
 async function askFrame(turn: Turn, built: Extract<Built, { type: 'ask' }>, sourceEventId: string | null): Promise<void> {
+  if (scenarioFrame(built.pending.frame)) {
+    const frame = built.pending.frame;
+    await rememberScenario(turn, frame);
+    const item = frame.items[built.pending.index ?? 0];
+    const name = turn.catalog.recipes.find(r => r.id === item?.recipeId)?.name;
+    if (built.pending.field === 'recipe_yield' && item && name) {
+      built = { ...built, question: 'Per ' + formatDate(frame.date, turn.today) + ' vuoi simulare ' + item.amount + ' pezzi di ' + name + '. Quanti pezzi ottieni da una dose? Puoi anche indicare direttamente le dosi.' };
+    }
+  }
   const queue = turn.carry ?? [];
   turn.carry = undefined;
   const pending: StoredPending = { field: built.pending.field, frame: built.pending.frame, index: built.pending.index, options: built.pending.options, ...(queue.length > 0 ? { queue } : {}) };
@@ -1770,7 +1899,8 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
 }
 
 async function presentBuilt(turn: Turn, built: Built, sourceEventId: string | null): Promise<void> {
-  if (built.type === 'ask') await askFrame(turn, built, sourceEventId);
+  if (built.type === 'write' && scenarioFrame(built.frame)) await showScenario(turn, built.frame, built.draft, 'simulate');
+  else if (built.type === 'ask') await askFrame(turn, built, sourceEventId);
   else await propose(turn, built.draft, built.frame, built.notes, sourceEventId, null);
 }
 

@@ -1890,6 +1890,12 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
       if (frame.kind !== 'check') return null;
       const item = frame.items[pending.index ?? 0];
       if (!item || !first || !Number.isInteger(first.amount) || first.amount <= 0 || first.amount > 100_000) return null;
+      if (frame.simulationOnly && quantities.length !== 1) return null;
+      if (frame.simulationOnly && first.unit?.kind === 'batch') {
+        item.amount = first.amount;
+        item.unit = 'batches';
+        return rebuild(frame);
+      }
       if (first.unit && !(first.unit.kind === 'stock' && first.unit.unit === 'pz')) return null;
       frame.yields = { ...(frame.yields ?? {}), [item.recipeId]: first.amount };
       return rebuild(frame);

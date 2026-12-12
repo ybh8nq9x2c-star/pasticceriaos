@@ -9,7 +9,7 @@ import { DEEP_PROMPT, FAST_PROMPT } from '../understand';
 import { TelegramTestChat, tgText, tgVerb, type TelegramSent } from './telegram-chat';
 import { count, createWorld, linkTelegramChat, stockOf, type World } from './world';
 
-type Scripted = object | 'timeout' | 'garbage';
+type Scripted = 'truncated' | object | 'timeout' | 'garbage';
 interface Call { model: string; fast: boolean; text: string }
 
 const CHAT = 48_000_000 + Math.floor(Math.random() * 900_000);
@@ -31,7 +31,7 @@ function deps(mode: ClaudeDeps['textMode']): ClaudeDeps {
       if (reply === 'timeout') throw Object.assign(new Error('timeout'), { name: 'TimeoutError' });
       const textOut = reply === 'garbage' ? 'non è JSON' : JSON.stringify(reply);
       return {
-        id: 'msg_sintetico', type: 'message', role: 'assistant', model: request.model, stop_reason: 'end_turn', stop_sequence: null,
+        id: 'msg_sintetico', type: 'message', role: 'assistant', model: request.model, stop_reason: reply === 'truncated' ? 'max_tokens' : 'end_turn', stop_sequence: null,
         content: [{ type: 'text', text: textOut, citations: null }], usage: { input_tokens: 900, output_tokens: 30 },
       } as unknown as Anthropic.Message;
     },
@@ -312,5 +312,86 @@ describe('Haiku su ogni richiesta libera', () => {
     const out = await tg.say('La farina è a 30 kg');
     expect(calls.map((call) => call.model)).toEqual(['claude-haiku-5-5']);
     expect(tgText(out)).toMatch(/hai contato 30 kg già presenti o sono appena arrivati/u);
+  });
+});
+
+describe('Haiku · conversazione di produzione', () => {
+  beforeAll(() => { tg.claude = deps('haiku'); });
+  it('20 crostate, risposta troncata, scelta, interruzione, resa e costo, tutto in sola lettura', async () => {
+    await reset();
+    const rename = async (id: string, name: string) => {
+      const { error } = await w.db.from('recipes').update({ name }).eq('id', id);
+      if (error) throw error;
+    };
+    await rename(w.recipes.crostata, 'Crostata di Frutta');
+    await rename(w.recipes.cornetti, 'Crostata alla Marmellata');
+    const before = await stockOf(w, w.ingredients.farina);
+    try {
+      queue.deep.push(said('consultazione', 'quali ricette posso fare con quello che ho?'), 'truncated',
+        said('fuori_funzioni'), said('consultazione', 'quanto burro ho?'),
+        { ...said('consultazione', 'quanto costa [prodotto]?'), risposta: 'Con {quantita} di {ricetta} spenderesti {costo} di ingredienti.' });
+      const first = await tg.say('Cosa posso produrre domani con quello che ho in magazzino?');
+      expect(tgText(first)).toMatch(/ricette/iu);
+      const pick = await tg.say('2. «E se aggiungessi 20 crostate?»');
+      expect(show('simulazione', pick)).toMatch(/domani/iu);
+      const fruit = pick.flatMap(m => m.buttons).find(b => b.text.includes('Frutta'));
+      expect(fruit).toBeDefined();
+      const yieldAsk = await tg.tap(fruit!.callback_data);
+      expect(show('resa', yieldAsk)).toMatch(/domani.*20 pezzi.*Frutta/u);
+      const partial = await tg.say('Quanto mi costerebbe farle?');
+      expect(show('per dose', partial)).toMatch(/0,60/u);
+      expect(tgText(partial)).toContain('resa');
+      expect(calls.at(-1)?.text).toMatch(/Crostata di Frutta \(20 pezzi\)/u);
+      const other = await tg.say('Quanto burro ho?');
+      expect(tgText(other)).toMatch(/Burro.*magazzino/iu);
+      const result = await tg.say('4');
+      expect(show('risultato', result)).toMatch(/domani/iu);
+      expect(tgText(result)).toMatch(/5 dosi.*3,00/u);
+      expect(result.flatMap(m => m.buttons)).toHaveLength(0);
+      const cost = await tg.say('Quanto mi costerebbe farle?');
+      expect(show('totale', cost)).toContain('Con 5 dosi di Crostata di Frutta spenderesti €3,00');
+      expect(await stockOf(w, w.ingredients.farina)).toEqual(before);
+      const { data } = await w.db.from('whatsapp_proposals').select('kind').eq('organization_id', w.orgId).eq('status', 'open');
+      expect(data).toEqual([]);
+    } finally {
+      await rename(w.recipes.crostata, 'Crostata');
+      await rename(w.recipes.cornetti, 'Cornetti vuoti');
+    }
+  });
+
+  it('arrotonda alle dosi intere, ignora una frase inventata e rilegge il costo', async () => {
+    await reset();
+    queue.deep.push({ ...said('operazione', 'domani 21 brioche'), risposta: 'Salvato! €999.' }, 'timeout');
+    const result = await tg.say('E se aggiungessi 21 brioche domani?');
+    expect(show('21 pezzi', result)).toContain('21 pezzi richiesti, 40 previsti');
+    expect(tgText(result)).not.toContain('999');
+    expect(result.flatMap(m => m.buttons)).toHaveLength(0);
+    expect(tgText(await tg.say('Quanto mi costerebbe farle?'))).toMatch(/2 dosi.*10,30/u);
+  });
+});
+
+describe('Haiku · calcoli aggiornati', () => {
+  beforeAll(() => { tg.claude = deps('haiku'); });
+  it('cambia la quantità mantenendo il riferimento e ricalcola il fabbisogno dopo una consultazione', async () => {
+    await reset();
+    queue.deep.push('timeout', 'timeout', said('consultazione', 'quanto burro ho?'), 'timeout', 'timeout');
+    await tg.say('Simula domani 20 brioche');
+    const changed = await tg.say('E se ne facessi 45?');
+    expect(tgText(changed)).toContain('45 pezzi richiesti, 60 previsti');
+    await tg.say('Quanto burro ho?');
+    const needs = await tg.say('Che cosa mi mancherebbe?');
+    expect(tgText(needs)).toContain('45 pezzi richiesti');
+    expect(tgText(needs)).toContain('domani');
+    expect(tgText(await tg.say('Quanto mi costerebbe farle?'))).toMatch(/3 dosi.*15,45/u);
+  });
+
+  it('somma i costi per due ricette e non propone di modificare il piano', async () => {
+    await reset();
+    queue.deep.push('timeout');
+    const { error } = await w.db.from('recipes').update({ yield_quantity: 12, yield_unit: 'pz' }).eq('id', w.recipes.cornetti);
+    if (error) throw error;
+    const result = await tg.say('Simula domani 20 brioche e 12 cornetti vuoti');
+    expect(show('insieme', result)).toContain('Totale ingredienti €8,24');
+    expect(result.flatMap(m => m.buttons)).toHaveLength(0);
   });
 });
