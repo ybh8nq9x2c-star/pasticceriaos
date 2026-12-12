@@ -6,6 +6,12 @@
 //   • foto dei documenti, in alternativa a MiMo: CHANNEL_PHOTO_PROVIDER=claude.
 // I vocali restano a MiMo. Nessun ripiego silenzioso da un provider all'altro.
 //
+// PROVA (spenta per default): `CHANNEL_TEXT_AI` = sonnet | haiku_sonnet manda OGNI frase libera
+// nuova di Telegram a un modello (`understand.ts`), con un contesto minimo scritto da BakeryOs
+// (data, domanda aperta, ultime consultazioni con nomi del catalogo). È l'unica eccezione alla
+// regola qui sotto, vale solo con la variabile accesa e non manda mai giacenze, prezzi,
+// cronologia della chat o identità.
+//
 // La chiave è SOLO `CHANNEL_ANTHROPIC_API_KEY`: mai `ANTHROPIC_API_KEY`, che accende
 // l'import ricette (modules/recipe-import/ai) e il pilota di acquisizione
 // (modules/agent-capture). Così una scelta fatta per il canale non cambia quei moduli,
@@ -51,6 +57,12 @@ export interface ClaudeDeps {
   photoProvider: 'mimo' | 'claude';
   photoModel: string;
   photoTimeoutMs: number;
+  /** Percorso del testo Telegram. 'off' ripristina la sola riformulazione delle frasi sconosciute. */
+  textMode: 'off' | 'hybrid' | 'sonnet' | 'haiku_sonnet';
+  textFastModel: string;
+  textDeepModel: string;
+  /** Dopo la scadenza, vale il percorso diretto con i suoi controlli. */
+  textTimeoutMs: number;
   /** Solo collaudi e banco di misura: sostituisce la chiamata all'API. */
   create?: ClaudeCreate;
 }
@@ -61,6 +73,7 @@ const positive = (value: string | undefined, fallback: number): number => {
 };
 
 export function claudeDepsFromEnv(env: NodeJS.ProcessEnv = process.env): ClaudeDeps {
+  const textMode = env.CHANNEL_TEXT_AI?.trim() || (env.CHANNEL_PHRASE_PROVIDER?.trim() === 'claude' ? 'hybrid' : 'off');
   return {
     apiKey: env.CHANNEL_ANTHROPIC_API_KEY?.trim() || undefined,
     workspaceId: env.CHANNEL_ANTHROPIC_WORKSPACE_ID?.trim() || undefined,
@@ -70,10 +83,16 @@ export function claudeDepsFromEnv(env: NodeJS.ProcessEnv = process.env): ClaudeD
     photoProvider: env.CHANNEL_PHOTO_PROVIDER?.trim() === 'claude' ? 'claude' : 'mimo',
     photoModel: env.CHANNEL_PHOTO_MODEL?.trim() || DEFAULT_CHANNEL_MODEL,
     photoTimeoutMs: positive(env.CHANNEL_PHOTO_TIMEOUT_MS, 60_000),
+    textMode: textMode === 'hybrid' || textMode === 'sonnet' || textMode === 'haiku_sonnet' ? textMode : 'off',
+    textFastModel: env.CHANNEL_TEXT_FAST_MODEL?.trim() || 'claude-haiku-5-5',
+    textDeepModel: env.CHANNEL_TEXT_DEEP_MODEL?.trim() || DEFAULT_CHANNEL_MODEL,
+    textTimeoutMs: positive(env.CHANNEL_TEXT_TIMEOUT_MS, 6_000),
   };
 }
 
 const callable = (deps: ClaudeDeps): boolean => Boolean(deps.apiKey || deps.create);
+export const isTextAiActive = (deps: ClaudeDeps | undefined): deps is ClaudeDeps & { textMode: Exclude<ClaudeDeps['textMode'], 'off'> } =>
+  Boolean(deps && deps.textMode && deps.textMode !== 'off' && callable(deps));
 export const isPhraseActive = (deps: ClaudeDeps | undefined): deps is ClaudeDeps => Boolean(deps && deps.phraseProvider === 'claude' && callable(deps));
 /** La foto va a Claude quando è stato scelto, anche se la chiave manca: allora l'esito è «non configurato», non MiMo. */
 export const photoGoesToClaude = (deps: ClaudeDeps | undefined): deps is ClaudeDeps => Boolean(deps && deps.photoProvider === 'claude');

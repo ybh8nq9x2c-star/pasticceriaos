@@ -145,20 +145,25 @@ const FORM_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 /** null = la frase riscritta si può rileggere; altrimenti la ragione dello scarto (mai mostrata in chat). */
-export function checkPhrase(original: string, phrase: string): string | null {
+export function checkPhrase(original: string, phrase: string, opts: { consultation?: boolean; context?: string } = {}): string | null {
   const said = new Set(wordsOf(original));
+  // Solo `understand.ts`: le parole del contesto che BakeryOs stesso ha scritto per il modello (nomi, giorni) possono
+  // entrare nella frase; non contano fra quelle «dette», che non devono perdersi.
+  const offered = new Set(wordsOf(opts.context ?? ''));
   const rewritten = wordsOf(phrase);
   if (rewritten.length === 0) return 'vuota';
   for (const word of rewritten) {
-    if (said.has(word)) continue;
+    if (said.has(word) || offered.has(word)) continue;
     if (fromMessageOnly(word)) return `aggiunta:${/\d/u.test(word) ? 'cifra' : SENSE_WORDS.has(word) ? 'senso' : 'dato'}`;
     if (!FORM_WORDS.has(word)) return 'parola_estranea';
   }
   const kept = new Set(rewritten);
   // Una negazione, un dubbio o un'ipotesi scritti dalla persona non spariscono nella riformulazione.
-  for (const word of said) if (SENSE_WORDS.has(word) && !kept.has(word)) return 'senso_perso';
-  // Ogni cifra scritta resta: una quantità non si perde per strada.
-  for (const word of said) if (/\d/u.test(word) && !kept.has(word)) return 'cifra_persa';
+  // Eccezione (solo `understand.ts`): un'ipotesi letta come consultazione («e se aggiungo…» → «riesco a fare…?»)
+  // perde il «se» ma resta una domanda, e `keepsQuestion` lo verifica.
+  for (const word of said) if (SENSE_WORDS.has(word) && !kept.has(word) && !(opts.consultation && word === 'se')) return 'senso_perso';
+  // Ogni cifra scritta resta: una quantità non si perde per strada (una consultazione non registra quantità).
+  for (const word of said) if (/\d/u.test(word) && !kept.has(word) && !opts.consultation) return 'cifra_persa';
   return null;
 }
 

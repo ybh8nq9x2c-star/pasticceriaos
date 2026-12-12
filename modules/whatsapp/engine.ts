@@ -50,8 +50,9 @@ import { findMentions } from './resolve';
 import { runAsMember } from './session';
 import { isInterrupted, recoverProposal, refusal, settleProposal, type StoredPayload } from './settle';
 import { isTechnical, logTechnical } from './errors';
-import { isPhraseActive, photoGoesToClaude, transcribePhoto, type ClaudeDeps } from './claude';
-import { MAX_PHRASE_CHARS, phraseKey, rephrase, rereadPhrase, storedPhrase, unrecognised, type PhraseRecord } from './phrase';
+import { isPhraseActive, isTextAiActive, photoGoesToClaude, transcribePhoto, type ClaudeDeps } from './claude';
+import { decide, deepReasons, describeTopic, isHypotheticalPlan, storedUnderstanding, understand, type TextContext } from './understand';
+import { MAX_PHRASE_CHARS, keepsQuestion, looksLikeQuestion, phraseKey, rephrase, rereadPhrase, storedPhrase, unrecognised, type PhraseRecord } from './phrase';
 import { PLAN_ORDER } from './handlers/plan-orders';
 
 export interface EngineDeps {
@@ -85,7 +86,7 @@ const MAX_PDF_BYTES = 10 * 1024 * 1024;
 const RATE_PER_MINUTE = 20;
 const isChannelRole = (role: string): role is ChannelRole => role === 'owner' || role === 'baker' || role === 'viewer';
 
-interface StoredTranscript { text: string; issues: TranscriptIssue[]; status: string; source: 'typed' | 'mimo' | 'pdf' | 'reused'; acquired?: repo.Acquisition }
+interface StoredTranscript { text: string; issues: TranscriptIssue[]; status: string; source: 'typed' | 'mimo' | 'pdf' | 'reused'; acquired?: repo.Acquisition; understand?: unknown }
 
 /**
  * Trascrizione da salvare per QUESTO evento: conserva la sua acquisizione (didascalia, nome del file) e non eredita
@@ -94,6 +95,10 @@ interface StoredTranscript { text: string; issues: TranscriptIssue[]; status: st
 function forEvent(event: repo.EventRow, transcript: StoredTranscript): StoredTranscript {
   const rest: StoredTranscript = { ...transcript };
   delete rest.acquired;
+  delete rest.understand;
+  if (event.transcript?.text === transcript.text && event.transcript.understand !== undefined) {
+    rest.understand = event.transcript.understand;
+  }
   const own = (event.transcript as { acquired?: repo.Acquisition } | null)?.acquired;
   return own ? { ...rest, acquired: own } : rest;
 }
@@ -120,6 +125,8 @@ interface Turn {
   hintDay: string | null;
   /** Domande dello stesso messaggio ancora da fare: la prossima domanda aperta le porta con sé (una alla volta). */
   carry?: QueuedAsk[];
+  /** `understand.ts`: il messaggio è già passato dal modello; il percorso di sempre non richiama `phrase.ts`. */
+  aiText?: true;
 }
 
 const FRAME_ACTION: Record<Frame['kind'], string> = {
@@ -749,6 +756,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
   if (await amendOpenReceiving(turn, open, body)) return;
   // «Il piano di domani, non oggi»: il giorno dell'ultimo piano, non una negazione da scartare (dal vivo, 11/12).
   if (await moveDay(turn, body)) return;
+  if (turn.deps.claude?.textMode !== 'hybrid' && await aiText(turn, body, open)) return;
 
   // Risposta breve: vale solo per la proposta che aspetta un dato.
   let waiting = open.find((p) => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
@@ -773,6 +781,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
   if (asked && named >= 0) { await takeChoice(turn, asked, labels[named]); return; }
 
   if (looksLikeRecipe(body) && body.split('\n').length >= 3) { await onRecipes(turn, body, null); return; }
+  if (turn.deps.claude?.textMode === 'hybrid' && await aiText(turn, body, open)) return;
 
   const outcomes = interpret(body, { today: turn.today, catalog: turn.catalog, previous: await previousTopic(turn), defaultDay: turn.hintDay ?? await spokenDay(turn) });
   // «Conteggio o arrivo?» aperta e la risposta è solo «sono appena arrivati»: da sola l'interprete la legge come un
@@ -828,7 +837,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
  */
 async function freePhrase(turn: Turn, body: string): Promise<{ phrase: string; outcomes: Outcome[] } | null> {
   const claude = turn.deps.claude;
-  if (!isPhraseActive(claude) || body.length > MAX_PHRASE_CHARS) return null;
+  if (turn.aiText || !isPhraseActive(claude) || body.length > MAX_PHRASE_CHARS) return null;
   let stored = storedPhrase(turn.event.transcript, body);
   // Un errore tecnico non è una lettura: la rielaborazione può ritentare. Ogni altro esito vale e non si ripaga.
   if (!stored || stored.outcome === 'errore_tecnico') {
@@ -842,6 +851,96 @@ async function freePhrase(turn: Turn, body: string): Promise<{ phrase: string; o
   // Riletta dall'interprete; una domanda non diventa un'operazione (`rereadPhrase`).
   const outcomes = rereadPhrase(stored, body, { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay });
   return outcomes && stored.phrase ? { phrase: stored.phrase, outcomes } : null;
+}
+
+// ── Comprensione contestuale del testo Telegram (`understand.ts`) ────────────────────
+const AI_CONTEXT_MS = 10 * 60_000;
+/** Una risposta breve a una domanda aperta («8», «Bianchi», «2 dosi»): va al percorso di sempre, senza modello. */
+const isBareAnswer = (body: string) => !looksLikeQuestion(body) && fold(body).replace(/[^\p{L}\d ]+/gu, ' ').trim().split(/\s+/u).length <= 3;
+
+/**
+ * true = il messaggio ha avuto la sua risposta dal percorso del modello. false = vale il percorso di sempre (modalità
+ * spenta, altro canale, risposta breve, modello muto o lettura che non regge ai controlli). Al più due chiamate per
+ * evento; l'esito resta sull'evento PRIMA di agire, così una ripresa lo riusa senza chiamare di nuovo.
+ */
+async function aiText(turn: Turn, body: string, open: repo.ProposalRow[]): Promise<boolean> {
+  const claude = turn.deps.claude;
+  if (!isTextAiActive(claude) || turn.link.channel !== 'telegram' || body.length > MAX_PHRASE_CHARS) return false;
+  turn.aiText = true;
+  const waiting = open.find((p) => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
+  const asked = open.find((p) => p.kind === 'choice');
+  if ((waiting || asked) && isBareAnswer(body)) return false;
+  const labels = (asked?.pending as StoredPending | null)?.options ?? [];
+  if (labels.some((o) => fold(o.label) === fold(body.trim()))) return false;
+
+  const previous = await previousTopic(turn);
+  const spoken = turn.hintDay ?? await spokenDay(turn);
+  const topics: string[] = [];
+  let lastAsk: { message: string; question: string } | null = null;
+  try {
+    const since = new Date(turn.now.getTime() - AI_CONTEXT_MS).toISOString();
+    const recent = await repo.recentEvents(turn.event, turn.link.id, since, 6);
+    for (const [i, e] of recent.entries()) {
+      const tr = e.transcript as { topic?: { actionId: string; payload: Record<string, unknown>; userId?: string }; understand?: { asked?: { message: string; question: string } } } | null;
+      if (tr?.topic && tr.topic.userId === turn.link.user_id && topics.length < 3) {
+        const line = describeTopic(tr.topic, turn.catalog, turn.today);
+        if (line && !topics.includes(line)) topics.push(line);
+      }
+      if (i === 0 && tr?.understand?.asked) lastAsk = tr.understand.asked;
+    }
+  } catch (error) {
+    logTechnical('modello', 'contesto', error);
+  }
+  const openQuestion = waiting || asked ? 'Una domanda di BakeryOs è ancora aperta.' : null;
+  const ctx: TextContext = { today: turn.today, openQuestion, topics, spokenDay: spoken, lastAsk };
+  const interpretCtx = { today: turn.today, catalog: turn.catalog, previous, defaultDay: spoken };
+  const hasOpen = Boolean(waiting);
+  const direct = interpret(body, interpretCtx);
+
+  const signals = { openQuestion: Boolean(openQuestion), recentTopic: Boolean(previous) || topics.length > 0 || Boolean(lastAsk) };
+  if (claude.textMode === 'hybrid') {
+    // Divieti, comandi riportati e scelte di magazzino già determinate conservano la risposta del gestionale.
+    if (direct.some((outcome) => outcome.type === 'forbidden' || outcome.type === 'reported'
+      || (outcome.type === 'unknown' && (outcome.courtesy || outcome.citedCommand))
+      || (outcome.type === 'ignored' && (outcome.reason === 'negated' || outcome.reason === 'dependent'))
+      || (outcome.type === 'choice' && outcome.options.some((option) => option.frame.kind === 'count')))) return false;
+
+    const singleRead = direct.length === 1 && direct[0].type === 'read' ? direct[0] : null;
+    const preciseFollowUp = singleRead?.draft.actionId === 'orders.status' && Boolean(singleRead.draft.payload.supplierId)
+      && /^solo\b/u.test(fold(body.trim()));
+    if (singleRead && (preciseFollowUp || deepReasons(body, signals).length === 0)) {
+      await presentAll(turn, direct, null);
+      return true;
+    }
+  }
+
+  let stored = storedUnderstanding(turn.event.transcript, body, claude.textMode);
+  if (!stored) {
+    stored = await understand(body, claude.textMode, ctx, signals, claude,
+      (reply) => decide(reply, body, ctx, interpretCtx, hasOpen, direct).kind === 'present');
+    const typed = turn.event.transcript ? {} : { text: body, issues: [], status: 'leggibile', source: 'typed' };
+    const transcript = { ...typed, ...(turn.event.transcript ?? {}), understand: stored };
+    try {
+      await repo.patchEvent(turn.event.id, { transcript });
+      turn.event.transcript = transcript;
+    } catch (error) {
+      logTechnical('modello', 'salva', error);
+    }
+  }
+  const decision = decide(stored.reply, body, ctx, interpretCtx, hasOpen, direct);
+  // Che cosa ne ha fatto BakeryOs (usata, chiarimento, risposta, ripiego con la ragione): resta sull'evento, mai il testo.
+  const askedNote = decision.kind === 'clarify' ? { asked: { message: body.slice(0, MAX_PHRASE_CHARS), question: decision.question } } : {};
+  const outcome = decision.kind === 'fallback' ? `ripiego:${decision.reason}` : decision.kind;
+  const transcript = { ...(turn.event.transcript ?? {}), understand: { ...stored, ...askedNote, decision: outcome } };
+  await repo.patchEvent(turn.event.id, { transcript }).then(() => { turn.event.transcript = transcript; }).catch((error) => logTechnical('modello', 'esito', error));
+  if (decision.kind === 'present') { await presentAll(turn, decision.outcomes, null); return true; }
+  if (decision.kind === 'clarify') { turn.out.push(text(decision.question)); return true; }
+  if (decision.kind === 'answer' && waiting && await answer(turn, waiting, body)) return true;
+  if (claude.textMode === 'hybrid' && isHypotheticalPlan(body) && !keepsQuestion(direct)) {
+    turn.out.push(text('Vuoi fare una simulazione? Indicami il giorno e le quantità che vuoi provare.'));
+    return true;
+  }
+  return false;
 }
 
 // ── Il filo delle domande consecutive («e per la crostata?») ─────────────────

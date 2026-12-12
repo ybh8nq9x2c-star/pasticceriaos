@@ -51,6 +51,7 @@ export type Outcome =
       type: 'unknown'; said: string; explained?: true; topic?: Draft; courtesy?: true;
       /** «Non trovo «…» tra i prodotti del gestionale»: un prodotto nominato che il catalogo non conosce. */
       unknownProduct?: true;
+      citedCommand?: true;
     };
 
 /**
@@ -508,7 +509,7 @@ function asksCoverage(clause: Clause): 'all' | 'recipes' | 'which' | 'plan' | nu
 // Ricette, fornitore e prezzo di un ingrediente, movimenti del periodo, margini. Tutte letture.
 const USED = /\b(?:usat[oaie]|consumat[oaie]|utilizzat[oaie]|impiegat[oaie]|consum[oi])\b/u;
 const WASTED = /\b(?:buttat[oaie]|scartat[oaie]|sprecat[oaie]|scart[oi]|sprec[oh]i?)\b/u;
-const MOVES = /\b(?:moviment[oi]|storico)\b/u;
+const MOVES = /\b(?:moviment[oi]|storico|entrate e uscite|uscite e entrate)\b/u;
 const WHAT = /\b(?:quant[oaie]|cosa|che cosa|quali|qual e|elenco|lista|ultim[ie]|totale)\b/u;
 const SHOW = /\b(?:mostra\w*|fammi vedere|dimmi|vedere|dammi)\b/u;
 const WENT = /\bcom e andat\w*\b/u;
@@ -1067,6 +1068,21 @@ function otherOrderWords(t: string): string[] {
   return t.replace(new RegExp(WITHOUT_ORDER.source, 'gu'), ' ').match(/\b(?:ordin|riordin)\w*\b/gu) ?? [];
 }
 
+function ingredientQuantityChoice(ref: IngredientRef, item: IngredientItem, notes: string[]): Outcome {
+  const label = `${formatQty(item.amount!)} ${item.unit ?? ref.unit}`;
+  return {
+    type: 'choice', notes,
+    question: `${label} di ${ref.name}: hai contato ${label} già presenti o sono appena arrivati?`,
+    options: [
+      { label: `Contati ${label}`.slice(0, 20), hints: ['presenti', 'conteggio', 'inventario'], frame: { kind: 'count', item } },
+      {
+        label: `Arrivati ${label}`.slice(0, 20), hints: ['arrivata', 'arrivo', 'consegna', 'consegnati'],
+        frame: { kind: 'arrival', ingredientId: ref.id, supplierId: null, orderId: null, received: { amount: item.amount!, unit: item.unit }, expected: null, lotNumber: null, expiryDate: null, restNote: null },
+      },
+    ],
+  };
+}
+
 function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   const t = clause.text;
 
@@ -1090,6 +1106,24 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   // Un saluto o un grazie: una risposta di cortesia, non l'aiuto generico.
   const polite = courtesyFor(t);
   if (polite) return { type: 'unknown', explained: true, courtesy: true, said: polite };
+
+  // «La farina è a 30 kg»: il totale da solo non dice se sia un conteggio o un arrivo.
+  const ingredient = clause.ingredients[0];
+  const stativeQuantity = clause.quantities[0];
+
+  if (clause.ingredients.length === 1 && clause.recipes.length === 0 && clause.quantities.length === 1 && !clause.question
+      && stativeQuantity.unit?.kind === 'stock' && ingredient.end + 2 === stativeQuantity.start
+      && clause.tokens[ingredient.end]?.norm === 'e' && clause.tokens[ingredient.end + 1]?.norm === 'a'
+      && clause.tokens.slice(stativeQuantity.end).every((token) => token.kind === 'punct')
+      && clause.tokens.slice(0, ingredient.start).every((token) => /^(?:la|il|lo|l)$/u.test(token.norm))) {
+    return ingredientQuantityChoice(ingredient.ref, ingredientItem({ mention: ingredient, quantity: stativeQuantity }), notes);
+  }
+
+  if (ctx.previous?.actionId === 'orders.status' && clause.suppliers.length === 1 && clause.supplierDoubts.length === 0
+      && supplier && clause.quantities.length === 0 && /^solo (?:quell[oaie]|l ordine) (?:di|del|della|da|a)\b/u.test(t)
+      && clause.tokens.slice(clause.suppliers[0].end).every((token) => token.kind === 'punct')) {
+    return read('orders.status', { supplierId: supplier.id });
+  }
 
   // ── Domanda ellittica dopo una consultazione: «e per la crostata?», «e per 3 infornate?» ──
   const followed = followUp(clause, ctx, rec);
@@ -1456,7 +1490,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     });
     if (picked) return picked;
   }
-  if (/\b(?:piano|produzione|facciamo|in forno|da fare)\b/u.test(t) && (clause.question || /\b(?:mostra\w*|fammi vedere|dimmi|vedere)\b/u.test(t) || clause.recipes.length === 0)) {
+  if (/\b(?:piano|produzione|facciamo|in forno|da fare|in programma)\b/u.test(t) && (clause.question || /\b(?:mostra\w*|fammi vedere|dimmi|vedere)\b/u.test(t) || clause.recipes.length === 0)) {
     return read('production.plan_view', { date: planDay(future, ctx) });
   }
 
@@ -1477,20 +1511,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
 
   // Solo un ingrediente con una quantità: conteggio o arrivo? Si chiede fra quei due.
   if (clause.ingredients.length === 1 && ing.pairs[0].quantity && clause.recipes.length === 0) {
-    const item = ingredientItems[0];
-    const ref = clause.ingredients[0].ref;
-    const label = `${formatQty(item.amount!)} ${item.unit ?? ref.unit}`;
-    return {
-      type: 'choice', notes,
-      question: `${label} di ${ref.name}: hai contato ${label} già presenti o sono appena arrivati?`,
-      options: [
-        { label: `Contati ${label}`.slice(0, 20), hints: ['presenti', 'conteggio', 'inventario'], frame: { kind: 'count', item } },
-        {
-          label: `Arrivati ${label}`.slice(0, 20), hints: ['arrivata', 'arrivo', 'consegna', 'consegnati'],
-          frame: { kind: 'arrival', ingredientId: ref.id, supplierId: null, orderId: null, received: { amount: item.amount!, unit: item.unit }, expected: null, lotNumber: null, expiryDate: null, restNote: null },
-        },
-      ],
-    };
+    return ingredientQuantityChoice(clause.ingredients[0].ref, ingredientItems[0], notes);
   }
   if (clause.ingredients.length > 0 && clause.question) return read('inventory.stock', { ingredientProductIds: clause.ingredients.map((m) => m.ref.id) });
 
@@ -1610,9 +1631,10 @@ const proposals = (outcomes: Outcome[]): string[] => outcomes.flatMap((o) => (
     : o.type === 'ask' ? [JSON.stringify([o.pending.field, o.pending.frame])]
       : o.type === 'choice' ? [JSON.stringify(o.options.map((x) => x.frame))] : []
 ));
-const cited = (phrase: string): Outcome[] => [explain(
-  `«${phrase.trim()}» è una frase citata: non la eseguo e non tocco nulla. Se vuoi che lo faccia, scrivimela da sola, come comando.`,
-)];
+const cited = (phrase: string): Outcome[] => [{
+  type: 'unknown', explained: true, citedCommand: true,
+  said: `«${phrase.trim()}» è una frase citata: non la eseguo e non tocco nulla. Se vuoi che lo faccia, scrivimela da sola, come comando.`,
+}];
 
 function citedCommand(text: string, ctx: InterpretContext): Outcome[] | null {
   const spans = [...text.matchAll(QUOTED_SPAN)].map((m) => ({ whole: m[0], inner: (m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').trim() }));

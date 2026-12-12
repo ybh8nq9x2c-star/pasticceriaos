@@ -27,7 +27,11 @@
    all'operazione lo decide `reading.ts`. Il testo digitato non passa da MiMo.
    **Lo stesso vale per Claude** (`claude.ts`, `phrase.ts`, facoltativo): legge una foto con lo
    stesso incarico di MiMo, oppure riscrive UNA frase non riconosciuta in una forma nota. Riceve
-   solo quel media o quel testo; non decide, non legge dati, non calcola, non conferma.
+   il media o la frase. Su Telegram la modalità ibrida (`understand.ts`) include il giorno e i
+   riferimenti minimi alle consultazioni recenti della stessa persona. Il modello interpreta la frase;
+   registro e conferme restano nel motore. Con `CHANNEL_PHRASE_PROVIDER=claude`, il default è
+   `CHANNEL_TEXT_AI=hybrid`. Impostando `CHANNEL_TEXT_AI=off` torna la sola riformulazione delle
+   frasi sconosciute. Una lettura certa resta diretta e una quantità ambigua chiede conta o arrivo.
 3. **Il registro è l'unica porta** (`registry.ts`). Un `actionId` fuori registro non si esegue.
    Ogni azione ha schema Zod **chiuso** (`.strict()`), ruoli, effetti dichiarati e chiama un
    **servizio di dominio** esistente: nessuna query diretta sulle tabelle di dominio da qui.
