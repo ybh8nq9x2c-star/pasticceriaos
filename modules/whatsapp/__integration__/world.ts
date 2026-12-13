@@ -481,6 +481,19 @@ export async function createPerson(db: SupabaseClient, tag: string, options: { e
 }
 
 // ── Letture di controllo (service role, sempre filtrate per organizzazione) ──
+// Simula il passaggio da domani a oggi per il piano e i ritiri del solo tenant
+// sintetico. Le RPC lavorano così sulla data reale di Roma anche al cambio d'ora.
+export async function startProductionDay(world: World, planId: string, from: string) {
+  assertLocalStack();
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
+  const plan = await world.db.from('production_plans').update({ plan_date: today })
+    .eq('organization_id', world.orgId).eq('id', planId).eq('plan_date', from).select('id').single();
+  if (plan.error) throw new Error(plan.error.message);
+  const orders = await world.db.from('customer_orders').update({ pickup_date: today })
+    .eq('organization_id', world.orgId).eq('pickup_date', from);
+  if (orders.error) throw new Error(orders.error.message);
+}
+
 export async function stockOf(world: World, ingredientId: string): Promise<number | null> {
   const { data, error } = await world.db.from('inventory_levels').select('current_quantity').eq('organization_id', world.orgId).eq('ingredient_product_id', ingredientId).maybeSingle();
   if (error) throw new Error(error.message);

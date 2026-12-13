@@ -17,7 +17,7 @@ import { NextResponse } from 'next/server';
 import { AuthError } from '@/lib/errors';
 import { createClient } from '@/lib/supabase/server';
 import { romeToday } from '@/modules/inventory/answer';
-import { getHomePulse } from '@/modules/reporting/service';
+import { getHomePulse } from '@/modules/reporting/pulse-service';
 
 export const dynamic = 'force-dynamic';
 

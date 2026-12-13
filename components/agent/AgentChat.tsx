@@ -181,7 +181,7 @@ function Bubble({ message, onTap, onRetry, busy }: { message: WebMessage; onTap:
 }
 
 export function AgentChat({ context, shortcuts = [], autoFocus = false, placeholder = 'Scrivi all\'agente…', opening }: {
-  /** Contesto della pagina (oggi solo «Domani»): il server lo verifica a ogni invio. */
+  /** Contesto della pagina («Domani» o dettaglio del piano): il server lo verifica a ogni invio. */
   context?: WebAgentContext | null;
   /** Scorciatoie: frasi pronte che partono come un messaggio scritto. Il campo libero resta sempre. */
   shortcuts?: { label: string; say: string }[];
@@ -240,7 +240,7 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
     setLoadError(null);
   }, [forget]);
 
-  const ctx = useMemo<WebAgentContext | null>(() => (context && day ? { page: context.page, day } : null), [context, day]);
+  const ctx = useMemo<WebAgentContext | null>(() => (context && day ? { ...context, day } : null), [context, day]);
 
   const reload = useCallback(async (started?: Promise<WebResult> | null) => {
     try {

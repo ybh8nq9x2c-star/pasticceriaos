@@ -12,6 +12,7 @@
 // =============================================================================
 
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
 import * as http from 'node:http';
 import { crc32, deflateSync } from 'node:zlib';
 import { SUPPLIER_STATE, TELEGRAM_OWNER } from '../helpers/accounts';
@@ -55,6 +56,16 @@ function png(seed: number): Buffer {
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.from([0, seed & 255, (seed >> 8) & 255, (seed >> 16) & 255]))), chunk('IEND', Buffer.alloc(0)),
   ]);
+}
+
+// Ogni prova ha un mittente riconoscibile e foto proprie. Gli ordini parziali delle altre prove restano aperti.
+function ddtSupplier(orgId: string, label: 'Tiglio' | 'Quercia') {
+  const bytes = randomBytes(6);
+  const suffix = String.fromCharCode(...bytes.map((b) => 65 + b % 26));
+  const name = `Molino ${label} ${suffix}`;
+  const supplier = db(`insert into suppliers (organization_id, name, email)
+    values ('${orgId}', '${name}', '${label}.${suffix}@example.test') returning id`);
+  return { supplier, header: `${name.toUpperCase()} S.R.L.`, seed: bytes.readUIntBE(0, 3) };
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -120,7 +131,10 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
   const openOrder = async (page: Page) => {
     if (orderUrl) { await page.goto(orderUrl); return; }
     await page.goto('/orders');
-    await page.getByRole('link', { name: 'Bianchi Latticini' }).first().click();
+    const detail = page.getByRole('link', { name: 'Bianchi Latticini' })
+      .and(page.locator('a[href^="/orders/"]:not([href*="?"])')).first();
+    await expect(detail).toHaveAttribute('href', /^\/orders\/[0-9a-f-]{36}$/);
+    await detail.click();
     await page.waitForURL(/\/orders\/[0-9a-f-]{36}/);
     orderUrl = new URL(page.url()).pathname;
   };
@@ -492,32 +506,29 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     test.skip(!homeFixturesAvailable || !TG_ORG, 'serve il database dello stack locale per l\'ordine di prova');
     freshChatWindow(TG_ORG);
     const one = (sql: string) => db(sql).split('\n')[0] ?? '';
-    // Ordine inviato a Molino Verdi: 10 kg di farina e 10 kg di zucchero (fixture, come la spec 97).
-    const supplier = one(`select id from suppliers where organization_id = '${TG_ORG}' and name ilike 'molino verdi%' order by created_at limit 1`);
+    const { supplier, header, seed: photoSeed } = ddtSupplier(TG_ORG, 'Tiglio');
     const owner = one(`select user_id from org_members where organization_id = '${TG_ORG}' and role = 'owner' limit 1`);
     expect(supplier && owner).toBeTruthy();
     const ingredient = (name: string) => one(`select id from ingredient_products where organization_id = '${TG_ORG}' and lower(name) = lower('${name}') limit 1`)
       || one(`insert into ingredient_products (organization_id, supplier_id, name, unit) values ('${TG_ORG}', '${supplier}', '${name}', 'kg') returning id`);
     const flourId = ingredient('Farina 00');
     const sugarId = ingredient('Zucchero');
-    // Gli ordini aperti di prima per lo stesso fornitore non devono confondere l'abbinamento.
-    db(`update purchase_orders set status = 'cancelled' where organization_id = '${TG_ORG}' and supplier_id = '${supplier}' and status in ('sent', 'confirmed', 'partial')`);
     const orderId = one(`insert into purchase_orders (organization_id, supplier_id, status, order_date, sent_at, created_by) values ('${TG_ORG}', '${supplier}', 'sent', (now() at time zone 'Europe/Rome')::date, now(), '${owner}') returning id`);
     db(`insert into order_line_items (purchase_order_id, ingredient_product_id, quantity_ordered, quantity_received, unit) values ('${orderId}', '${flourId}', 10, 0, 'kg'), ('${orderId}', '${sugarId}', 10, 0, 'kg')`);
     const stock = (id: string) => Number(one(`select coalesce((select current_quantity from inventory_levels where ingredient_product_id = '${id}'), 0)`));
     const flour0 = stock(flourId);
     const sugar0 = stock(sugarId);
 
-    const n1 = String(60_000 + (Date.now() % 30_000));
+    const n1 = String(60_000 + (Date.now() % 9_999));
     const n2 = String(Number(n1) + 1);
     // Date diverse: il pannello e la pagina del documento devono mostrare ciascuno la sua.
     const dates: Record<string, string> = { [n1]: '28/11/2026', [n2]: '27/11/2026' };
     const ddt = (number: string, rows: string[]) => [
-      'MOLINO VERDI S.R.L.', 'Via dei Mulini 12 - 00000 Città Sintetica (XX)', 'P. IVA 00000000000 - SDI: XXXX0XX', 'Documento di Trasporto',
+      header, 'Via dei Mulini 12 - 00000 Città Sintetica (XX)', 'P. IVA 00000000000 - SDI: XXXX0XX', 'Documento di Trasporto',
       `Codice Cliente: 0000000009999 | Data Documento: ${dates[number]} | Numero Documento: ${number}`, '',
       'Codice | Descrizione | Colli | U.M. | Quantità | Scadenza', ...rows, '', 'Firma conducente', 'Firma destinatario',
     ].join('\n');
-    const photos: Record<string, Buffer> = { [n1]: png(0x2a_80_01), [n2]: png(0x55_c0_02) };
+    const photos: Record<string, Buffer> = { [n1]: png(photoSeed), [n2]: png(photoSeed + 1) };
     expect(photos[n1].equals(photos[n2])).toBe(false);
     const sendPhoto = async (number: string, rows: string[]) => {
       const fileId = `ddt${number}x${Date.now()}`;
@@ -619,14 +630,13 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     test.skip(!homeFixturesAvailable || !TG_ORG, 'serve il database dello stack locale per l\'ordine di prova');
     freshChatWindow(TG_ORG);
     const one = (sql: string) => db(sql).split('\n')[0] ?? '';
-    const supplier = one(`select id from suppliers where organization_id = '${TG_ORG}' and name ilike 'molino verdi%' order by created_at limit 1`);
+    const { supplier, header, seed: photoSeed } = ddtSupplier(TG_ORG, 'Quercia');
     const owner = one(`select user_id from org_members where organization_id = '${TG_ORG}' and role = 'owner' limit 1`);
     expect(supplier && owner).toBeTruthy();
     const ingredient = (name: string) => one(`select id from ingredient_products where organization_id = '${TG_ORG}' and lower(name) = lower('${name}') limit 1`)
       || one(`insert into ingredient_products (organization_id, supplier_id, name, unit) values ('${TG_ORG}', '${supplier}', '${name}', 'kg') returning id`);
     const flourId = ingredient('Farina 00');
     const sugarId = ingredient('Zucchero');
-    db(`update purchase_orders set status = 'cancelled' where organization_id = '${TG_ORG}' and supplier_id = '${supplier}' and status in ('sent', 'confirmed', 'partial')`);
     const orderId = one(`insert into purchase_orders (organization_id, supplier_id, status, order_date, sent_at, created_by) values ('${TG_ORG}', '${supplier}', 'sent', (now() at time zone 'Europe/Rome')::date, now(), '${owner}') returning id`);
     db(`insert into order_line_items (purchase_order_id, ingredient_product_id, quantity_ordered, quantity_received, unit) values ('${orderId}', '${flourId}', 10, 0, 'kg'), ('${orderId}', '${sugarId}', 10, 0, 'kg')`);
     const stock = (id: string) => Number(one(`select coalesce((select current_quantity from inventory_levels where ingredient_product_id = '${id}'), 0)`));
@@ -637,7 +647,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     const n1 = String(70_000 + (Date.now() % 20_000));
     const n2 = String(Number(n1) + 1);
     const ddt = (number: string, rows: string[]) => [
-      'MOLINO VERDI S.R.L.', 'Via dei Mulini 12 - 00000 Città Sintetica (XX)', 'P. IVA 00000000000 - SDI: XXXX0XX', 'Documento di Trasporto',
+      header, 'Via dei Mulini 12 - 00000 Città Sintetica (XX)', 'P. IVA 00000000000 - SDI: XXXX0XX', 'Documento di Trasporto',
       `Codice Cliente: 0000000009999 | Data Documento: 28/11/2026 | Numero Documento: ${number}`, '',
       'Codice | Descrizione | Colli | U.M. | Quantità | Lotto | Scadenza', ...rows, '', 'Firma conducente', 'Firma destinatario',
     ].join('\n');
@@ -663,7 +673,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     };
 
     // 1) DDT n1: zucchero 8 su 10 caricato; la farina resta in bozza (4 kg). Restano 2 kg di zucchero.
-    let step = await drive(await sendPhoto(n1, ['FAR1 | FARINA 00 | 4 | CFZ | 4,0 | LF1 | 31/03/2027', 'ZUC1 | ZUCCHERO | 1 | KG | 8,0 | LZ0 | 30/06/2027'], 0x7a_11_01), /Registra carico/, ['Lascia aperta']);
+    let step = await drive(await sendPhoto(n1, ['FAR1 | FARINA 00 | 4 | CFZ | 4,0 | LF1 | 31/03/2027', 'ZUC1 | ZUCCHERO | 1 | KG | 8,0 | LZ0 | 30/06/2027'], photoSeed), /Registra carico/, ['Lascia aperta']);
     const firstDone = textOf(await tap(request, confirmOf(step)!.callback_data));
     expect(firstDone).toContain('• Zucchero: 8 kg');
     const receiptId = /\/receipts\/([0-9a-f-]{36})/.exec(firstDone)![1];
@@ -672,7 +682,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     expect(sugarOrder()).toBe(8);
 
     // 2) DDT n2: 5 kg di zucchero, 1 kg lotto LZA + 4 kg lotto LZB. L'indicazione all'operatore: i lotti.
-    step = await drive(await sendPhoto(n2, ['ZUC1 | ZUCCHERO | 1 | KG | 5,0 | LZA + LZB | 31/03/2027 + 30/09/2027'], 0x7a_11_02), /in 2 lotti/);
+    step = await drive(await sendPhoto(n2, ['ZUC1 | ZUCCHERO | 1 | KG | 5,0 | LZA + LZB | 31/03/2027 + 30/09/2027'], photoSeed + 1), /in 2 lotti/);
     expect(textOf(step)).toMatch(/Zucchero: 5 kg sul DDT in 2 lotti — LZA \(scad\. 31\/03\/2027\) e LZB \(scad\. 30\/09\/2027\)/);
     step = await say(request, '1 + 4');
     expect(textOf(step)).toContain('1 kg lotto LZA (scad. 31/03/2027) + 4 kg lotto LZB (scad. 30/09/2027) = 5 kg');
@@ -744,7 +754,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     const batches = db(`select b.lot_number || ' ' || b.expiry_date || ' ' || b.quantity_received::numeric(12,1) || ' ' || (l.part_of is null or l.part_of = p.id)
                           from ingredient_batches b join purchase_receipt_lines l on l.id = b.receipt_line_id
                           join purchase_receipt_lines p on p.receipt_id = l.receipt_id and p.document_key = '${n2}·code:zuc1'
-                         where l.document_key like '${n2}·%' order by b.lot_number, b.quantity_received`);
+                         where l.receipt_id = '${receiptId}' and l.document_key like '${n2}·%' order by b.lot_number, b.quantity_received`);
     expect(batches.split('\n')).toEqual(['LZA 2027-03-31 1.0 true', 'LZB 2027-09-30 1.0 true', 'LZB 2027-09-30 3.0 true']);
     expect(one(`select qty_received::numeric(12,1) || '/' || qty_posted::numeric(12,1) from purchase_receipt_lines where receipt_id = '${receiptId}' and document_key = '${n1}·code:far1'`)).toBe('4.0/0.0');
     const moves = db(`select quantity_delta::numeric(12,1) from inventory_movements where reference_type = 'purchase_receipt' and reference_id = '${receiptId}' order by created_at, quantity_delta`);
@@ -763,7 +773,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     expect(sugarOrder()).toBe(10);
     expect(db(`select quantity_delta::numeric(12,1) from inventory_movements where reference_type = 'purchase_receipt' and reference_id = '${receiptId}' order by created_at, quantity_delta`)).toBe(moves);
     expect(mimo.calls).toBe(aiBefore);
-    const doc2 = one(`select id from commercial_documents where organization_id = '${TG_ORG}' and document_number = '${n2}' limit 1`);
+    const doc2 = one(`select id from commercial_documents where organization_id = '${TG_ORG}' and supplier_id = '${supplier}' and document_number = '${n2}' limit 1`);
     const photoPage = await page.goto(`/documents/${doc2}`);
     expect(photoPage?.status()).toBe(200);
     const img = page.getByAltText('Documento allegato');

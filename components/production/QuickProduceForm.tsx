@@ -40,9 +40,10 @@ export interface SelectedRecipe {
   complete: boolean;
   snapshot: RecipeVersions;
   products: Alternative[];
+  recent?: { doses: number; pieces: number | null }[];
 }
 
-function SubmitButton({ disabled }: { disabled: boolean }) {
+function SubmitButton({ disabled, similar }: { disabled: boolean; similar: boolean }) {
   const { pending } = useFormStatus();
   return (
     <button
@@ -52,19 +53,21 @@ function SubmitButton({ disabled }: { disabled: boolean }) {
       className="min-h-[44px] w-full py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover disabled:opacity-60 inline-flex items-center justify-center gap-2 transition-colors"
     >
       <ArrowDownToLine size={16} aria-hidden="true" />
-      {pending ? 'Registrazione…' : 'Registra produzione e aggiorna magazzino'}
+      {pending ? 'Registrazione…' : similar ? 'Registra un’altra sfornata' : 'Registra produzione e aggiorna magazzino'}
     </button>
   );
 }
 
-export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; selected: SelectedRecipe | null }) {
+export function QuickProduceForm({ recipes, selected, initialBatches, initialObtained, initialKey }: {
+  recipes: RecipeOpt[]; selected: SelectedRecipe | null; initialBatches?: string; initialObtained?: string; initialKey?: string;
+}) {
   const router = useRouter();
   const [state, formAction] = useActionState<QuickProduceState, FormData>(quickProduceAction, IDLE_STATE);
-  const [batches, setBatches] = useState('1');
-  const [obtained, setObtained] = useState('');
+  const [batches, setBatches] = useState(initialBatches ?? '1');
+  const [obtained, setObtained] = useState(initialObtained ?? '');
   // Una chiave per ogni produzione: resta la stessa se l'invio viene ripetuto (doppio tocco,
   // rete lenta), cambia dopo un esito riuscito, perché la produzione successiva è un altro fatto.
-  const [requestKey, setRequestKey] = useState(() => newRequestKey());
+  const [requestKey, setRequestKey] = useState(() => initialKey ?? newRequestKey());
   useEffect(() => {
     if (state.status === 'success') {
       setRequestKey(newRequestKey());
@@ -72,10 +75,11 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
     }
   }, [state]);
 
-  const n = Math.max(1, Math.floor(Number(batches)) || 1);
-  const expected = selected ? n * selected.outputPerBatch : 0;
+  const n = Number(batches);
+  const expected = selected ? Number((n * selected.outputPerBatch).toFixed(8)) : 0;
   const obtainedTrim = obtained.trim();
   const obtainedInvalid = obtainedTrim !== '' && !/^\d{1,6}$/.test(obtainedTrim);
+  const similar = !!selected?.recent?.some(r => r.doses === n && r.pieces === (obtainedTrim ? Number(obtainedTrim) : expected));
   const differs = obtainedTrim !== '' && !obtainedInvalid && Number(obtainedTrim) !== expected;
 
   return (
@@ -125,9 +129,9 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
                 id="quick-produce-batchCount"
                 name="batchCount" required
                 type="number"
-                min={1}
-                step={1}
-                inputMode="numeric"
+                min={0.0001}
+                step={0.0001}
+                inputMode="decimal"
                 value={batches}
                 onChange={(e) => setBatches(e.target.value)}
                 className="h-12 w-32 rounded-xl border border-border px-3 text-sm text-center font-mono bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
@@ -155,7 +159,8 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
 
           {differs && (
             <p className="rounded-lg bg-warning-light px-3 py-2 text-sm text-warning-strong" role="status" data-testid="produced-yield-note">
-              A banco vanno <strong>{obtainedTrim}</strong> pezzi invece di {expected}. La resa da sola non cambia lo scarico. Se hai usato quantità diverse, indicale in «Consumi effettivi».
+              A banco vanno <strong>{obtainedTrim}</strong> pezzi invece di {expected}. Calcolo il consumo su {formatQuantityFull(n)} {n === 1 ? 'dose' : 'dosi'}.
+              Se hai fatto più impasto, correggi le dosi anche con la virgola. Le pesate già indicate restano valide come totali.
             </p>
           )}
           {obtainedInvalid && (
@@ -177,7 +182,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
             </ul>
           </div>
 
-          <UsageFields obtained={obtained} key={requestKey + ':' + n} row={{ ...selected.snapshot, total:n }} products={selected.products} />
+          <UsageFields obtained={obtained} key={requestKey} row={{ ...selected.snapshot, total:n }} products={selected.products} />
           {state.status === 'error' && (
             <p role="alert" className="rounded-md bg-danger-light px-3 py-2 text-sm text-danger" data-testid="produced-error">
               {state.error} Verifica l’esito prima di riprovare.
@@ -194,7 +199,10 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
             </p>
           )}
 
-          <SubmitButton disabled={selected.snapshot.current.lines.length === 0 || obtainedInvalid} />
+          {similar && <p className="rounded-lg bg-warning-light p-3 text-warning-strong" role="status">
+            Negli ultimi 15 minuti hai già una sfornata con queste dosi e questi pezzi. Se è la stessa, controlla il piano prima di registrare.
+          </p>}
+          <SubmitButton similar={similar} disabled={selected.snapshot.current.lines.length === 0 || obtainedInvalid || !(n > 0)} />
           <p className="text-xs text-ink-muted text-center">
             Lo scarico usa le quantità dichiarate e, per i campi vuoti, la ricetta. Per i lotti lasciati in automatico si segue l’ordine di scadenza.
           </p>

@@ -1,3 +1,4 @@
+import { doseInput } from './doses';
 import { z } from 'zod';
 import { usageSchema, parseUsage } from './actual-usage';
 
@@ -15,7 +16,7 @@ export const preparationSchema = z.object({
 export const makePreparationSchema = z.object({
   usage: z.preprocess(parseUsage, usageSchema.optional()),
   recipeId: z.string().uuid(),
-  doses: z.coerce.number().int().positive().max(100000),
+  doses: doseInput.pipe(z.number().max(100000)),
   actual: quantity,
   requestKey: z.string().uuid(),
   expected: z.string().min(32).max(120),

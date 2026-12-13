@@ -3,6 +3,8 @@
 // Query database per il contesto production.
 // =============================================================================
 
+import { addDays } from '@/lib/business-calendar';
+import { romeDayStartIso } from '@/modules/inventory/answer';
 import { versionsSchema, type Usage, type RecipeVersions, type AvailableLot } from './actual-usage';
 import { chunked, readAllPages } from '@/lib/supabase/paging';
 import { createClient } from '@/lib/supabase/server';
@@ -546,10 +548,10 @@ export async function getRecipeYields(orgId: string, recipeIds: readonly string[
  */
 export async function getPlanOutputs(orgId: string, planId: string): Promise<Record<string, number>> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const { data, error } = await readAllPages((start, end) => supabase
     .from('finished_goods_movements').select('recipe_id, quantity_delta')
     .eq('organization_id', orgId).eq('movement_type', 'production_output')
-    .eq('reference_type', 'production_plan').eq('reference_id', planId).limit(1000);
+    .eq('reference_type', 'production_plan').eq('reference_id', planId).order('id').range(start, end));
   if (error) throw mapSupabaseError(error);
   const out: Record<string, number> = {};
   for (const r of (data ?? []) as { recipe_id: string; quantity_delta: number }[]) out[r.recipe_id] = (out[r.recipe_id] ?? 0) + Number(r.quantity_delta);
@@ -686,4 +688,20 @@ export async function listOccupations(orgId: string, resourceId: string, from: s
     .limit(200);
   if (error) throw mapSupabaseError(error);
   return (data ?? []).map((r) => ({ id: r.id, start: r.starts_at, end: r.ends_at, label: r.label }));
+}
+
+/** Le dichiarazioni del laboratorio comprendono anche gli zeri, che non spostano prodotti a banco. */
+export async function dailyRuns(orgId: string, day: string) {
+  const db = await createClient<GeneratedDatabase>();
+  const { data, error } = await readAllPages((start, end) => db.from('production_usage_history')
+    .select('id,recipe_id,posted_at,batches,declared_output,expected:version_used->>output')
+    .eq('organization_id', orgId).not('plan_id', 'is', null)
+    .gte('posted_at', romeDayStartIso(day)).lt('posted_at', romeDayStartIso(addDays(day, 1)))
+    .order('posted_at', { ascending: false }).order('id').range(start, end));
+  if (error) throw mapSupabaseError(error);
+  return data.map(r => ({
+    id: r.id, recipeId: r.recipe_id, at: r.posted_at, doses: Number(r.batches),
+    declared: r.declared_output == null ? null : Number(r.declared_output),
+    expected: r.expected == null ? null : Number((Number(r.expected) * r.batches).toFixed(8)),
+  }));
 }

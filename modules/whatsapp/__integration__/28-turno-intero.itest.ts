@@ -12,7 +12,7 @@ import * as customers from '@/modules/customers/service';
 import * as production from '@/modules/production/service';
 import { romeDay, romeInstant } from '@/modules/production/oven-schedule';
 import { TelegramTestChat, tgText, tgVerb, type TelegramSent } from './telegram-chat';
-import { addMember, aiCalls, createWorld, linkTelegramChat, type Member, type World } from './world';
+import { startProductionDay, addMember, aiCalls, createWorld, linkTelegramChat, type Member, type World } from './world';
 
 const day = (n: number) => romeDay(new Date(Date.now() + n * 86_400_000));
 const labels = (out: TelegramSent[]) => out.flatMap((m) => m.buttons).map((b) => b.text);
@@ -101,12 +101,13 @@ describe('turno intero: banco, titolare, laboratorio, banco', () => {
     // 3. Laboratorio (baker, dal sito): la sfornata reale sul piano salvato, 70 invece di 80.
     const plan = await w.site(() => production.getPlanForDate(D1));
     expect(plan?.items.map((i) => i.batchCount)).toEqual([4]);
+    await startProductionDay(w, plan!.id, D1);
     await lab.site(() => production.completePlan(plan!.id, { requestKey: randomUUID(), actuals: [{ recipeId: w.recipes.brioche, actualOutput: 70 }] }));
-    const done = await w.site(() => production.getPlanForDate(D1));
+    const done = await w.site(() => production.getPlanForDate(day(0)));
     expect(done?.status).toBe('completed');
 
     // 4. Banco (viewer): gli stessi ritiri, ricalcolati sulla sfornata registrata.
-    const after = await said('banco', counter, ASK);
+    const after = await said('banco', counter, 'Ho coperto tutti i ritiri di oggi mattina?');
     const afterText = tgText(after);
     expect(afterText).toContain('Brioche: 72 prenotate, 80 nel piano (4 dosi da 20), 70 già sfornate. Ne mancano 2.');
     expect(afterText).toContain('08:30 Sig.ra Bianchi 12 · coperto');

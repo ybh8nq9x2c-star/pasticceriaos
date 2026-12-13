@@ -174,7 +174,7 @@ export function CompleteProductionButton({
             </details>
           )}
           <p className="text-xs text-ink-muted">
-            Per cambiare il numero delle dosi intere, modifica il piano prima della conferma.
+            Se hai cambiato la quantità di impasto, registra prima le dosi fatte, anche con la virgola. Le pesate sono sempre totali.
           </p>
           {error && (
             <p role="alert" className="rounded-lg bg-danger-light px-3 py-2 text-xs text-danger-hover" data-testid="complete-production-error">

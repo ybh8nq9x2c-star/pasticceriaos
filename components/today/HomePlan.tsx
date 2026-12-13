@@ -15,6 +15,8 @@ import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import { sectionSource, type SourceRead } from '@/lib/source-status';
 import type { PlanStatus, ProductionPlan } from '@/modules/production/types';
+import type { FinishedGoodTheoretical } from '@/modules/reporting/types';
+import { posted } from '@/modules/reporting/shift';
 import { doseOutputText } from '@/modules/production/simulation';
 
 const STATUS: Record<PlanStatus, { label: string; variant: BadgeVariant }> = {
@@ -27,15 +29,17 @@ const STATUS: Record<PlanStatus, { label: string; variant: BadgeVariant }> = {
 /** Oltre queste righe la home rimanda al piano: la prossima azione deve restare a portata. */
 const MAX_ROWS = 6;
 
-const n = (value: number) => value.toLocaleString('it-IT', { maximumFractionDigits: 2 });
+const n = (value: number) => value.toLocaleString('it-IT', { maximumFractionDigits: 4 });
 
 const card = 'rounded-xl border border-border bg-surface-2 p-4 sm:p-5';
 const primary = 'inline-flex min-h-[44px] items-center rounded-lg bg-primary px-4 py-2 font-semibold text-primary-fg hover:bg-primary-hover';
 
-export function HomePlan({ plan, read, canWrite, today, className }: {
+export function HomePlan({ plan, read, canWrite, today, counter, confirmedZeros, className }: {
   /** undefined = lettura fallita; null = letto, nessun piano. */
   plan: ProductionPlan | null | undefined;
   read: SourceRead;
+  counter?: FinishedGoodTheoretical[];
+  confirmedZeros?: string[];
   canWrite: boolean;
   today: string;
   className?: string;
@@ -66,7 +70,9 @@ export function HomePlan({ plan, read, canWrite, today, className }: {
     );
   }
 
-  const status = STATUS[plan.status];
+  const status = posted(plan) && (plan.status === 'draft' || plan.status === 'in_progress')
+    ? { label: 'Dosi registrate, da chiudere', variant: 'info' as const } : STATUS[plan.status];
+  const output = new Map(counter?.map(row => [row.sellableProductId, row.producedQty]));
   const rows = plan.items.slice(0, MAX_ROWS);
   const hidden = plan.items.length - rows.length;
 
@@ -83,12 +89,14 @@ export function HomePlan({ plan, read, canWrite, today, className }: {
         <>
           <ul className="divide-y divide-divider border-y border-divider">
             {rows.map((item) => {
+              const produced = output.get(item.recipeId) ?? (counter && confirmedZeros?.includes(item.recipeId) ? 0 : null);
               const done = item.postedBatchCount >= item.batchCount;
               return (
                 <li key={item.id} data-testid="home-plan-row" className="flex items-center justify-between gap-3 py-2.5">
                   <div className="min-w-0">
                     <p className="break-words font-semibold">{item.recipeEmoji ? `${item.recipeEmoji} ` : ''}{item.recipeName}</p>
-                    <p className="f0b-label tnum text-ink-muted">{doseOutputText({ recipeName: item.recipeName, batches: item.batchCount, piecesPerBatch: item.piecesPerBatch, portionsPerBatch: item.basePortions })}</p>
+                    <p className="f0b-label tnum text-ink-muted">{item.postedBatchCount > 0 && 'Previsti · '}{doseOutputText({ recipeName: item.recipeName, batches: item.batchCount, piecesPerBatch: item.piecesPerBatch, portionsPerBatch: item.basePortions })}</p>
+                    {item.postedBatchCount > 0 && <p className="f0b-label tnum font-semibold">{produced == null ? 'Resa da verificare' : `Prodotti oggi · ${n(produced)} pz`}</p>}
                   </div>
                   <p className={`shrink-0 text-right ${done ? 'text-success-strong' : 'text-ink'}`}>
                     <span className="tnum inline-flex items-center gap-1 whitespace-nowrap font-semibold">

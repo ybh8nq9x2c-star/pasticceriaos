@@ -41,6 +41,36 @@ function input(over: Partial<CoverageInput> = {}): CoverageInput {
 }
 
 describe('pickupCoverage — fasce in ordine, destinati mai liberi', () => {
+  it('il banco comprende il riporto e le vendite, la previsione aggiunge solo le dosi residue', () => {
+    const data = input({
+      orders: [order('x', 'Bar Centro', '09:00', 'confirmed', brioche(20))],
+      plan: { id: 'p', status: 'draft', items: [{ recipeId: BRIOCHE, batches: 1.7, postedBatches: 1 }] },
+      produced: { [BRIOCHE]: 12 },
+      counter: { [BRIOCHE]: { onHand: 5, produced: 12, unverifiedDeliveries: 0 } },
+    });
+    const before = pickupCoverage(data);
+    expect(before.products[0]).toMatchObject({
+      available: 19, missing: 1, extraBatches: 0.3, afterExtra: { free: 5, missing: 0 },
+      counter: { onHand: 5, reserved: 20, free: 0, missing: 15 },
+    });
+    expect(coverageAnswer(before, dayLabel).offer?.label).toBe('Simula +0,3 dosi');
+    const after = pickupCoverage({
+      ...data, produced: { [BRIOCHE]: 29 },
+      plan: { id: 'p', status: 'draft', items: [{ recipeId: BRIOCHE, batches: 1.7, postedBatches: 1.7 }] },
+    });
+    expect(after.products[0]).toMatchObject({ available: 22, missing: 0, counter: { onHand: 22, free: 2 } });
+  });
+
+  it('senza la lettura del banco di oggi nessuna promessa e nessuna nuova dose automatica', () => {
+    const c = pickupCoverage(input({ counter: null }));
+    expect(c.verdict).toBe('unknown');
+    expect(c.products[0]).toMatchObject({ available: null, free: null, missing: null, extraBatches: null });
+    const answer = coverageAnswer(c, dayLabel);
+    expect(answer.offer).toBeNull();
+    expect(answer.lines[0]).toContain('non riesco a leggere il banco');
+    expect(simulationPickupLines(c, dayLabel)[0]).toContain('Non riesco a leggere il banco');
+  });
+
   it('MORNING fino alle 12: 82 prenotate, 60 nel piano, 22 da pianificare, prima fascia scoperta alle 08:30', () => {
     const c = pickupCoverage(input());
     expect(c.verdict).toBe('short');

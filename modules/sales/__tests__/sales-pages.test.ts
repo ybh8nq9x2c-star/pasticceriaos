@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 
 it('somma anche la vendita rapida numero 1001 e conta ogni riga senza ricetta', async () => {
-  expect(await listQuickSalePiecesSince('org', stamp)).toEqual({ r: 2002 });
+  expect(await listQuickSalePiecesSince('org', stamp, '2026-12-11')).toEqual({ passage: { r: 2002 }, linked: {} });
   expect(await listUnlinkedProducts('org')).toMatchObject([{ occurrences: 1001 }]);
   expect(query.range).toHaveBeenCalledWith(1000, 1999);
   expect(query.order).toHaveBeenCalledWith('id');
@@ -46,5 +46,5 @@ it('un errore di lettura non restituisce il totale parziale', async () => {
   query.range.mockImplementation((start: number) => start
     ? { data: null, error: { code: 'P0001', message: 'seconda pagina assente' } }
     : { data: Array(1000).fill({}), error: null });
-  await expect(listQuickSalePiecesSince('org', stamp)).rejects.toThrow(/seconda pagina/);
+  await expect(listQuickSalePiecesSince('org', stamp, '2026-12-11')).rejects.toThrow(/seconda pagina/);
 });

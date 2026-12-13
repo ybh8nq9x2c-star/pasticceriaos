@@ -23,7 +23,7 @@ export function PracticeRegister({ receiptId, documentId, label, initial, messag
     if (!preview) return;
     const out = await registerPracticeAction({ receiptId, documentId, seen: preview.seen, requestKey });
     if (out.outcome === 'applied') { setDone(out.lines); setNote(null); router.refresh(); return; }
-    if (out.outcome === 'changed') { setPreview(out.preview); setNote({ tone: 'warn', text: out.message }); return; }
+    if (out.outcome === 'changed') { setPreview(out.preview); setNote({ tone: 'warn', text: out.message }); router.refresh(); return; }
     setNote({ tone: 'error', text: out.message });
   });
 

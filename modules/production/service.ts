@@ -18,6 +18,8 @@ import * as repo from './repository';
 import { aggregateLiveRequirements, QUANTITY_EPS, sumRequirements, type RecipeBomForReq, type LiveRequirement } from './requirements';
 import type { SimIncoming, SimWorld } from './simulation';
 import { getPickupSummary } from '@/modules/customers/service';
+import { readCounterAvailability } from '@/modules/sales/counter-service';
+import type { CustomerOrder } from '@/modules/customers/types';
 import { pickupCoverage, type CoverageInput, type CoverageOrder, type PickupCoverage } from './pickup-coverage';
 import { computeApplyCandidates } from './template';
 import { computePlanPreflight, romeToday, type PreflightResult } from './preflight';
@@ -33,6 +35,10 @@ export type { LiveRequirement, RecipeCoverage, SharedStock };
 // ---------------------------------------------------------------------------
 // Queries
 // ---------------------------------------------------------------------------
+
+export async function getDailyRuns(day: string) {
+  return repo.dailyRuns(await requireOrgId(), day);
+}
 
 export async function listPlans(): Promise<ProductionPlanListItem[]> {
   const orgId = await requireOrgId();
@@ -365,7 +371,10 @@ export async function loadSimulationWorld(raw: unknown): Promise<{ world: SimWor
     committed,
     ...(Object.keys(expired).length > 0 ? { expired } : {}),
     ...(pickupOrders.length > 0
-      ? { pickups: { orders: pickupOrders, produced, posted: Object.fromEntries((plan?.items ?? []).map((i) => [i.recipeId, i.postedBatchCount])) } }
+      ? { pickups: {
+          orders: pickupOrders, produced, posted: Object.fromEntries((plan?.items ?? []).map((i) => [i.recipeId, i.postedBatchCount])),
+          counter: await todayCounter(planDate, bookings.orders, produced, dayIds),
+        } }
       : {}),
     plan: plan
       ? { id: plan.id, status: plan.status, updatedAt: plan.updatedAt, items: plan.items.map((i) => ({ recipeId: i.recipeId, batchCount: i.batchCount, notes: i.notes })) }
@@ -383,6 +392,15 @@ export async function getPickupCoverage(raw: unknown): Promise<PickupCoverage> {
   return pickupCoverage(await getPickupCoverageInput(raw));
 }
 
+async function todayCounter(date: string, orders: CustomerOrder[], produced: Record<string, number>, ids: ReadonlySet<string>) {
+  if (date !== romeToday() || orders.length === 0 || ids.size === 0) return undefined;
+  const availability = await readCounterAvailability(date, orders);
+  if (!availability.stockKnown || !availability.pickupsKnown) return null;
+  return Object.fromEntries(availability.products.filter(p => ids.has(p.recipeId)).map(p => [p.recipeId, {
+    onHand: p.onHand, unverifiedDeliveries: p.unverifiedDeliveries, produced: produced[p.recipeId] ?? 0,
+  }]));
+}
+
 /**
  * Ciò che la ripartizione legge (prenotazioni, piano, pezzi caricati dal piano), senza calcolarla: serve a chi deve
  * dire PRIMA di una conferma che cosa cambierebbe (la sfornata effettiva: «ne sono uscite 54 invece di 60»).
@@ -395,6 +413,7 @@ export async function getPickupCoverageInput(raw: unknown): Promise<CoverageInpu
   const [recipes, produced] = await Promise.all([repo.getRecipeYields(orgId, ids), plan ? repo.getPlanOutputs(orgId, plan.id) : Promise.resolve({} as Record<string, number>)]);
   return {
     date, until, orders, recipes, produced, recipeIds: recipeIds ?? null,
+    counter: await todayCounter(date, orders, produced, new Set(recipeIds ?? ids)),
     plan: plan ? { id: plan.id, status: plan.status, items: plan.items.map((i) => ({ recipeId: i.recipeId, batches: i.batchCount, postedBatches: i.postedBatchCount })) } : null,
   };
 }
@@ -498,6 +517,9 @@ export async function completePlan(id: string, rawOptions: unknown = {}): Promis
 
   // 092: con la chiave il reinvio della stessa conferma restituisce l'esito già registrato
   // (lo decide la RPC, in transazione). Senza chiave un piano completato resta rifiutato qui.
+  if (existing.status !== 'completed' && existing.planDate > romeToday()) {
+    throw new BusinessRuleError('Puoi completare la produzione dal giorno del piano.');
+  }
   if (existing.status === 'completed' && !options.requestKey) {
     throw new BusinessRuleError('Il piano è già completato.');
   }

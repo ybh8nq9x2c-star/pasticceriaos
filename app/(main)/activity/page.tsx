@@ -17,7 +17,15 @@ import { MarkAllReadButton } from './MarkAllReadButton';
 import { cn } from '@/lib/utils';
 import { TodayFocusBlock } from '@/components/today/TodayFocusBlock';
 import { readTodayFocus } from '../dashboard/read-today-focus';
-import { ChannelProposals } from '@/components/today/ChannelProposals';
+import { myWork } from '@/modules/whatsapp/work-service';
+import { getHomePulse } from '@/modules/reporting/pulse-service';
+import { businessToday } from '@/lib/business-calendar';
+import { HomeLive } from '@/components/today/HomeLive';
+import { PendingSales } from '@/components/today/Shift';
+import { listOrderAccounts } from '@/modules/customers/quote-service';
+import { getSalesRegime } from '@/modules/sales/analytics';
+import { pendingSales } from '@/modules/reporting/shift';
+import { ChannelProposals, ReceiptLine } from '@/components/today/ChannelProposals';
 import { listMyProposals } from '@/modules/whatsapp/site';
 import { CauseQueue } from '@/components/today/CauseQueue';
 import { readDecisionQueue } from '@/modules/activity/queue-service';
@@ -39,11 +47,43 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   if (coda === 'oggi') {
     // Le proposte della chat non sono un requisito della coda: se il canale non risponde, la coda resta.
     // R5: le eccezioni arrivano raggruppate per causa (una causa, una correzione), dopo le proposte aperte.
-    const [{ focus, orgId, userId, canWrite }, proposals, queue] = await Promise.all([readTodayFocus(), listMyProposals().catch(() => []), readDecisionQueue()]);
+    const pulse = await getHomePulse(businessToday()).catch(() => null);
+    const [{ focus, orgId, userId, canWrite, channel }, proposals, queue, work, sales] = await Promise.all([
+      readTodayFocus({ channel: true }), listMyProposals().catch(() => null), readDecisionQueue(), myWork().catch(() => null),
+      getSalesRegime().then(async r => r.regime === 'manual' ? pendingSales(await listOrderAccounts(undefined, 'delivered'), true).reverse() : []).catch(() => null),
+    ]);
+    const telegram = channel.kind === 'telegram_active' ? channel.href : undefined;
     return (
       <div className="f0b-page mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
         <PageHeader title="Da confermare" subtitle="Proposte aperte ed eccezioni che aspettano una decisione, raggruppate per causa." />
-        <ChannelProposals proposals={proposals} />
+        <HomeLive pulse={pulse} />
+        {(!proposals || !work) && <p role="alert">Non riesco a leggere tutte le proposte e le ricevute. Controlla la chat prima di riprovare.</p>}
+        <ChannelProposals proposals={proposals ?? []} telegram={telegram} canWrite={canWrite} />
+        {work && work.questions.length > 0 && (
+          <section className="space-y-2 rounded-xl border border-border bg-surface-2 p-4" data-testid="pending-questions">
+            <h2 className="text-xl font-bold">In attesa di una risposta</h2>
+            <ul className="divide-y divide-divider">{work.questions.map(q => (
+              <li key={q.id} className="break-words py-2">
+                <p>{q.question}</p>
+                {q.channel === 'telegram' && telegram
+                  ? <a href={telegram} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Rispondi in Telegram</a>
+                  : <p className="text-sm text-ink-muted">Riprendi {q.channel === 'web' ? 'nella chat dell’agente sul sito' : q.channel === 'telegram' ? 'in Telegram' : 'nella chat originale'}.</p>}
+              </li>
+            ))}</ul>
+          </section>
+        )}
+        {sales ? <PendingSales accounts={sales} canWrite={canWrite} /> : <p role="alert">Vendite dei ritiri da verificare. Apri le prenotazioni.</p>}
+        {work && work.receipts.length > 0 && (
+          <section className="rounded-xl border border-border bg-surface-2 p-4" data-testid="recent-receipts">
+            <h2 className="text-xl font-bold">Le tue ultime ricevute</h2>
+            {work.receipts.map(r => (
+              <details key={r.id} className="break-words border-b border-divider py-2">
+                <summary className="min-h-[44px] cursor-pointer py-2 font-semibold">{new Date(r.at).toLocaleString('it-IT', { timeZone: 'Europe/Rome', dateStyle: 'short', timeStyle: 'short' })} · {r.lines[0]}</summary>
+                {r.lines.slice(1).map((line, i) => <p key={i}><ReceiptLine line={line} /></p>)}
+              </details>
+            ))}
+          </section>
+        )}
         <CauseQueue groups={queue.groups} source={queue.source} canWrite={canWrite} />
         <TodayFocusBlock focus={focus} orgId={orgId} userId={userId} queue coveredByQueue={queue.groups.map((g) => g.kind)} />
         <Link href="/activity" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Vedi attività</Link>

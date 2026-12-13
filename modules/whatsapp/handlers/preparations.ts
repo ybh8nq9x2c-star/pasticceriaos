@@ -1,4 +1,5 @@
 // Le dosi determinano i consumi. Nel nuovo lotto entra solo la quantità dichiarata.
+import { doses as doseCount } from '@/modules/production/doses';
 import { z } from 'zod';
 import { addDays } from '@/lib/business-calendar';
 import { formatUnitPrice } from '@/lib/price-format';
@@ -59,7 +60,7 @@ export const preparations: ReadAction<{ recipeId?: string }> = {
 
 const loadSchema = z.object({
   recipeId,
-  doses: z.number().int().positive().max(100_000),
+  doses: doseCount.max(100_000),
   actual: z.number().finite().positive().lt(1_000_000_000).multipleOf(0.0001),
   unit: z.enum(['g', 'kg', 'ml', 'l', 'pz']),
 }).strict().refine(data => data.unit !== 'pz' || Number.isInteger(data.actual));
@@ -95,7 +96,7 @@ export const makePreparation: WriteAction<Load, Resolved> = {
     const lots = await getLotCoverage(needs.map(n => n.ingredientProductId));
     const coverage = new Map(lots.map(l => [l.ingredientProductId, l]));
     const lines = [
-      `${doses} ${doses === 1 ? 'dose' : 'dosi'} · resa prevista ${amount(doses * base.yield_per_batch, base.unit)}`,
+      `${answerQty(doses)} ${doses === 1 ? 'dose' : 'dosi'} · resa prevista ${amount(doses * base.yield_per_batch, base.unit)}`,
       `Carico in magazzino ${amount(quantity, base.unit)} · scadenza ${date(addDays(ctx.today, base.expiry_days))}.`,
       'Il saldo del banco resta invariato. Scarico gli ingredienti in base alle dosi della ricetta.',
     ];

@@ -1,7 +1,7 @@
 // Tipi della chat dell'agente nel sito (web.ts): condivisi fra server e componenti client. Nessuna logica.
 
 /** Contesto della pagina da cui si apre l'agente. Il server lo verifica: non è mai un'autorità. */
-export type WebAgentContext = { page: 'domani'; day: string };
+export type WebAgentContext = { page: 'domani'; day: string } | { page: 'piano'; day: string; planId: string };
 
 export interface WebButton { id: string; title: string }
 

@@ -69,3 +69,12 @@ export const counterSaleSchema = z.object({
     .min(1, 'Almeno una riga')
     .max(100),
 });
+
+/** In chat si possono dichiarare anche frazioni di prodotto, come nel form manuale. */
+export const chatSaleSchema = counterSaleSchema.extend({
+  lines: z.array(counterSaleSchema.shape.lines.element.extend({
+    quantity: z.number().positive().max(100000),
+    shownPrice: z.number().finite().nonnegative().nullable(),
+  })).min(1).max(40),
+  day: counterSaleSchema.shape.day.unwrap(),
+});

@@ -40,7 +40,7 @@ export async function Preparations({ recipeId, doses, planId, configure = false 
     ? await Promise.all([getUsageRecipe(base.recipe_id),getSubstitutes()]).catch(() => [null,[]] as const)
     : [null,[]] as const;
   const fp = snapshot?.current.fingerprint;
-  const initialDoses = doses && /^\d{1,6}$/.test(doses) ? Math.max(1, Number(doses)) : 1;
+  const initialDoses = doses && /^\d{1,6}(?:\.\d{1,4})?$/.test(doses) && Number(doses) > 0 && Number(doses) <= 100000 ? Number(doses) : 1;
   return (
     <section id="semilavorati" className="mb-5 scroll-mt-24 space-y-3 rounded-xl border border-border bg-surface-2 p-4">
       <h2 className="text-lg font-bold">Semilavorati</h2>

@@ -51,7 +51,7 @@ test.beforeAll(() => {
     new_plan as (
       insert into production_plans (organization_id, plan_date, notes)
       select source.organization_id,
-        (select max(p.plan_date) + 7 from production_plans p where p.organization_id = source.organization_id),
+        (select least(min(p.plan_date), current_date) - 7 from production_plans p where p.organization_id = source.organization_id),
         'Piano sintetico per verifica del dettaglio'
       from source returning id
     )
@@ -157,7 +157,7 @@ test('F0b-3 · piano completato: una ricevuta, resoconto e movimenti', async ({ 
   await expect(stamp(page, 'rimanenza')).toBeVisible();
   await expect(act.getByText('Lotti usati e scaduti')).toHaveCount(0);
   await openDetail(page, 'plan', 'Lotti usati e scaduti');
-  await expect(page.getByText('Lotti consumati a partire da quelli che scadono prima')).toBeVisible();
+  await expect(page.getByText('Lotti indicati in produzione e lotti assegnati in ordine di scadenza')).toBeVisible();
   await expect(stamp(page, 'lotti-piano')).toBeVisible();
 });
 
@@ -210,9 +210,8 @@ test('F0b-3 · letture secondarie fallite: ente primario e gesti ancora leggibil
     await expect(stamp(page, 'fabbisogno')).toHaveAttribute('data-state', 'unavailable');
     await expect(stamp(page, 'fabbisogno').getByRole('link', { name: 'Riprova' })).toBeVisible();
     await expect(page.getByText('Nessun fabbisogno registrato per questo piano.')).toHaveCount(0);
-    await page.getByTestId('complete-production').click();
-    await expect(page.getByRole('dialog')).toContainText('Anteprima dei consumi non disponibile');
-    await expect(page.getByRole('dialog')).not.toContainText('0 ingredienti');
+    await expect(page.getByTestId('complete-production')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Ricarica ingredienti e dosi prima di confermare' })).toBeVisible();
   });
 
   await withUnavailable('public.order_status_history, public.ingredient_batches', async () => {
@@ -294,11 +293,14 @@ test('D7 · fabbisogno: unità da correggere, esclusa dal calcolo', async ({ pag
     insert into recipes (id, organization_id, name, base_portions) values ('${rec}', '${org}', '[E2E] Glassa D7', 10);
     insert into recipe_ingredients (recipe_id, ingredient_product_id, quantity, unit) values ('${rec}', '${ing}', 200, 'g');
     insert into production_plans (id, organization_id, plan_date, notes)
-      select '${plan}', '${org}', max(plan_date) + 7, 'Piano sintetico D7' from production_plans where organization_id = '${org}';
+      select '${plan}', '${org}', greatest(max(plan_date), current_date) + 7, 'Piano sintetico D7' from production_plans where organization_id = '${org}';
     insert into production_plan_items (production_plan_id, recipe_id, batch_count, sort_order) values ('${plan}', '${rec}', 2, 0);
   `);
   try {
     await page.goto(`/production/${plan}`);
+    await expect(page.getByTestId('plan-block-atto')).toContainText('Puoi confermare la produzione dal');
+    await expect(page.getByTestId('complete-production')).toHaveCount(0);
+    await expect(page.getByText('Registra solo questa ricetta')).toHaveCount(0);
     await openDetail(page, 'plan', 'Fabbisogno ingredienti');
     const detail = page.getByTestId('plan-block-dettaglio');
     const row = detail.locator('li[data-state="unit_excluded"]');

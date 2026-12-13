@@ -156,3 +156,6 @@
 126_receipt_cross_channel.sql
 127_lot_reconciliation.sql
 128_production_usage.sql
+129_ddt_partial_arrival.sql
+130_fractional_production.sql
+131_pickup_stock_and_doses.sql

@@ -21,7 +21,7 @@ function FavoriteForm({ recipe, manual }: { recipe: Favorite; manual: boolean })
       setActual('');
     }
   }, [state]);
-  const expected = recipe.output * Number(batches);
+  const expected = Number((recipe.output * Number(batches)).toFixed(8));
   return (
     <form action={submit} className="space-y-3 rounded-xl border border-border p-3" data-testid="favorite-recipe">
       <h3 className="font-bold">{recipe.name}</h3>
@@ -36,7 +36,7 @@ function FavoriteForm({ recipe, manual }: { recipe: Favorite; manual: boolean })
         <input type="hidden" name="recipeId" value={recipe.id} />
         <div className="grid grid-cols-2 gap-3 text-sm">
           <label>Dosi fatte
-            <input name="batchCount" type="number" inputMode="numeric" min="1" step="1" required
+            <input name="batchCount" type="number" inputMode="decimal" min="0.0001" step="0.0001" required
               value={batches} onChange={e => setBatches(e.target.value)} disabled={pending}
               className="mt-1 block min-h-11 w-full rounded-lg border border-border bg-surface px-2 text-base" />
           </label>
@@ -46,8 +46,11 @@ function FavoriteForm({ recipe, manual }: { recipe: Favorite; manual: boolean })
               className="mt-1 block min-h-11 w-full rounded-lg border border-border bg-surface px-2 text-base" />
           </label>
         </div>
-        <Link className="link inline-flex min-h-11 items-center text-sm" href={`/production?registra=1&recipe=${recipe.id}#registra`}>Modifica consumi o registra una dose parziale</Link>
-        <p className="text-sm text-ink-muted">La conferma scarica gli ingredienti per {batches || 0} {batches === '1' ? 'dose' : 'dosi'}.</p>
+        <Link className="link inline-flex min-h-11 items-center text-sm" href={`/production?registra=1&recipe=${recipe.id}&dosi=${batches}&ottenuti=${actual}&invio=${key}#registra`}>Modifica i consumi effettivi</Link>
+        <p className="text-sm text-ink-muted">La conferma scarica gli ingredienti per {batches.replace('.', ',') || 0} {batches === '1' ? 'dose' : 'dosi'}.</p>
+        {actual && Number(actual) > expected && <p className="text-sm text-warning-strong" role="status">
+          Se hai fatto più impasto, correggi le dosi. Puoi indicare anche mezza dose.
+        </p>}
         <button type="submit" disabled={pending || !batches} className="min-h-11 w-full rounded-lg bg-primary px-3 font-semibold text-primary-fg disabled:opacity-60">
           {pending ? 'Registrazione…' : `Conferma produzione · ${actual || expected} pz`}
         </button>

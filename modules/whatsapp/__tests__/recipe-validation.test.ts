@@ -8,6 +8,7 @@ const getUsageRecipe = vi.hoisted(() => vi.fn());
 vi.mock('@/modules/production/service', () => ({
   getPlanForDate: async () => ({ id: 'p', status: 'draft', items: [] }),
   getUsageRecipe,
+  getDailyRuns: async () => [],
   getPlanPreflight: async () => ({
     exceptions: [{kind: 'unit_incompatible', recipeId: 'r', recipeName: 'Frolla'}],
   }),

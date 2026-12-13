@@ -241,7 +241,7 @@ end $$;
 -- ═════════════ C) BANCO ═════════════════════════════════════════════════════
 select pg_temp.act_as('92000000-0000-4000-8000-0000000000a1');
 select public.quick_produce('92000000-3333-4000-8000-0000000000e2', 1,
-  ((now() at time zone 'Europe/Rome')::date + 1));   -- 10 cornetti a banco (piano di domani: quello di oggi è completato)
+  ((now() at time zone 'Europe/Rome')::date - 1));   -- 10 cornetti a banco (piano di ieri: quello di oggi è completato)
 -- C1) contati 7 su 10 registrati, 2 da buttare: differenza −3 (rettifica), scarto 2, conservati 5
 insert into r4 select 'k1', public.close_counter_batch(
   '[{"key":"92000000-8888-4000-8000-000000000001","recipe_id":"92000000-3333-4000-8000-0000000000e2","counted":7,"waste":2,"expected_balance":10}]'::jsonb);

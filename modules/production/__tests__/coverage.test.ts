@@ -18,6 +18,12 @@ const stock = (rows: Record<string, number>) => new Map(Object.entries(rows));
 const line = (c: ReturnType<typeof recipeCoverage>, id: string) => c.lines.find((l) => l.ingredientProductId === id)!;
 
 describe('recipeCoverage', () => {
+  it('copre esattamente mezza dose anche con meno di una dose intera in magazzino', () => {
+    const c = recipeCoverage(crostata, 0.5, stock({ farina: 0.25, burro: 0.125, uova: 2 }));
+    expect(c.status).toBe('covered');
+    expect(c.maxBatches).toBe(0);
+    expect(line(c, 'farina').required).toBe(0.25);
+  });
   it('coperta: una dose intera, con il numero di dosi che il saldo regge', () => {
     const c = recipeCoverage(crostata, 1, stock({ farina: 2, burro: 0.6, uova: 12 }));
     expect(c.status).toBe('covered');

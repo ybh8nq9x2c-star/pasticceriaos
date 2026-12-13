@@ -74,9 +74,10 @@ describe('Semilavorati nella chat del sito e su Telegram', () => {
     expect(JSON.stringify(reply)).toContain('1 dose di Crema pasticcera, ottenuti 1250 g');
   });
 
-  it('rifiuta le richieste con dosi frazionarie, pezzi non interi, unità ignote o campi estranei', () => {
+  it('accetta dosi frazionarie e rifiuta dosi troppo precise, pezzi non interi, unità ignote o campi estranei', () => {
     expect(makePreparation.schema.safeParse(payload).success).toBe(true);
-    for (const change of [{ doses: 1.5 }, { actual: -3 }, { actual: 1.4, unit: 'pz' }, { unit: 'casse' }, { requestKey: ctx.requestKey }]) {
+    expect(makePreparation.schema.safeParse({ ...payload, doses: 1.5 }).success).toBe(true);
+    for (const change of [{ doses: 0.00001 }, { actual: -3 }, { actual: 1.4, unit: 'pz' }, { unit: 'casse' }, { requestKey: ctx.requestKey }]) {
       expect(makePreparation.schema.safeParse({ ...payload, ...change }).success).toBe(false);
     }
     expect(preparations.schema.safeParse({ recipeId, organization: 'altra' }).success).toBe(false);

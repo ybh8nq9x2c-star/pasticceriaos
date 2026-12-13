@@ -17,6 +17,7 @@ import 'server-only';
 import { ZodError } from 'zod';
 import { AppError } from '@/lib/errors';
 import { requireSession } from '@/modules/identity/service';
+import { loadPractice } from '@/modules/goods-receipts/practice-state';
 import { loadCatalog } from './catalog';
 import type { ActionContext } from './contract';
 import { PRACTICE, type PracticePayload } from './handlers/practice';
@@ -36,6 +37,8 @@ export interface PracticePreview {
   confirmLabel: string;
   /** Impronta di ciò che la pagina mostra: la conferma la ricontrolla. */
   seen: string;
+  /** Quantità rettificate prima del tocco. Il DDT originale resta leggibile a fianco. */
+  corrections: { position: number; quantity: number; unit: string }[];
 }
 
 export type PracticePreviewOutcome =
@@ -69,11 +72,21 @@ const payloadOf = (receiptId: string, documentId: string | null): PracticePayloa
 /** L'anteprima di «Registra carico» per questo DDT, come in chat. Sola lettura: nessuna riga nasce da qui. */
 async function prepare(receiptId: string, documentId: string | null, requestKey: string) {
   const who = await contextFor(requestKey);
-  const prepared = await previewWrite(PRACTICE, payloadOf(receiptId, documentId), who.role, who.ctx);
+  // Senza id esplicito il pannello apre il documento originario, anche con più DDT sullo stesso ordine.
+  const doc = documentId ?? (await loadPractice(receiptId)).documentId;
+  const current = await repo.findPracticeProposal(who.userId, who.organizationId, receiptId, doc);
+  const stored = current?.payload as unknown as StoredPayload | undefined;
+  if (current && stored?.draft?.actionId !== PRACTICE) {
+    return { who, preview: null, message: 'Non riesco a recuperare la proposta. Controlla la pratica in chat.' };
+  }
+  const payload = (stored?.draft?.payload as PracticePayload | undefined) ?? payloadOf(receiptId, doc);
+  const prepared = await previewWrite(PRACTICE, payload, who.role, who.ctx);
   const r = prepared.result;
   // Solo il riepilogo del carico (non le domande, non «completa i prezzi»): `resolved.kind === 'post'`.
   if (r.kind === 'ready' && (r.resolved as { kind?: string }).kind === 'post' && prepared.fingerprint) {
-    return { who, prepared, preview: { title: r.title, lines: r.lines, confirmLabel: r.confirmLabel, seen: prepared.fingerprint } as PracticePreview };
+    const corrections = (payload.overrides ?? []).flatMap((o) => o.received
+      ? [{ position: o.position, quantity: o.received.quantity, unit: o.received.unit ?? '' }] : []);
+    return { who, prepared, current, payload, preview: { title: r.title, lines: r.lines, confirmLabel: r.confirmLabel, seen: prepared.fingerprint, corrections } };
   }
   const message = r.kind === 'blocked' || r.kind === 'done' ? r.message
     : r.kind === 'ask' ? `Prima della registrazione manca una risposta: ${r.question}`
@@ -99,24 +112,21 @@ export async function registerPracticeFromSite(receiptId: string, documentId: st
   // Stessa pagina, secondo tocco: la bozza c'è già e ha il suo esito.
   const again = await repo.findMemberProposalByRequestKey(session.userId, session.organizationId, requestKey);
   if (again) {
-    if (again.action_id !== PRACTICE) return { outcome: 'closed', message: 'Questa pagina è scaduta: ricaricala.' };
+    const previous = (again.payload as unknown as StoredPayload).draft?.payload as PracticePayload | undefined;
+    if (again.action_id !== PRACTICE || previous?.receiptId !== receiptId || (documentId && previous.documentId !== documentId)) {
+      return { outcome: 'closed', message: 'Questa pagina è scaduta. Ricaricala.' };
+    }
     if (again.status === 'applied') return { outcome: 'applied', lines: ['Già registrato: nessun secondo carico.', ...(again.receipt?.lines ?? [])] };
   }
   let out;
   try { out = await prepare(receiptId, documentId, requestKey); } catch (error) { return { outcome: 'closed', message: reason(error) }; }
   if (!out.preview) return { outcome: 'closed', message: out.message! };
   if (out.preview.seen !== seen) {
-    return { outcome: 'changed', preview: out.preview, message: 'Dopo l\'anteprima il gestionale è cambiato (residuo dell\'ordine o righe della pratica): non ho registrato nulla. Questa è la ripartizione di adesso.' };
+    return { outcome: 'changed', preview: out.preview, message: 'Le quantità o il residuo dell’ordine sono cambiati. Per ora non ho registrato nulla. Controlla il riepilogo aggiornato.' };
   }
   const r = out.prepared.result as Extract<typeof out.prepared.result, { kind: 'ready' }>;
   // Lo stesso riepilogo aperto in chat dalla stessa persona: si conferma quella riga (il pulsante in chat dirà «Già fatto»).
-  const mine = await repo.listMemberProposals(session.userId, session.organizationId);
-  const ofThis = (p: repo.ProposalRow) => {
-    const pp = (p.payload as unknown as StoredPayload).draft?.payload as { receiptId?: string; documentId?: string | null } | undefined;
-    return p.action_id === PRACTICE && pp?.receiptId === receiptId && (pp?.documentId ?? null) === documentId;
-  };
-  // Una conferma dello stesso DDT già in corso (in chat o da un'altra pagina): se ne attende l'esito, non se ne parte una seconda.
-  const running = mine.find((p) => p.status === 'applying' && ofThis(p));
+  const running = out.current?.status === 'applying' ? out.current : null;
   if (running) {
     // Se è ferma da troppo, `confirmFromSite` ne verifica l'esito (recupero condiviso) senza un secondo effetto.
     let out;
@@ -125,12 +135,20 @@ export async function registerPracticeFromSite(receiptId: string, documentId: st
     const message = out.outcome === 'closed' ? out.message : 'La registrazione di questo DDT è già in corso: ricarica tra un momento per vedere l\'esito.';
     return { outcome: 'closed', message: /in corso/u.test(message) ? 'La registrazione di questo DDT è già in corso (dalla chat o da un\'altra pagina): ricarica tra un momento per vedere l\'esito.' : message };
   }
-  const same = mine.find((p) => p.status === 'open' && p.fingerprint === seen && ofThis(p));
-  let row = same ?? (again?.status === 'open' && again.fingerprint === seen ? again : null);
-  const ours = !same;
+  let row = out.current;
+  const ours = !row;
+  // Il residuo può essere cambiato dal messaggio iniziale. La pagina ha appena mostrato i dati
+  // aggiornati. Si aggiorna soltanto quella revisione, senza rimpiazzare una correzione concorrente.
+  if (row && row.fingerprint !== seen) {
+    row = await repo.transitionProposal(row.id, { status: 'open', revision: row.revision, notExpired: true }, {
+      revision: row.revision + 1, fingerprint: seen, summary: summaryText(r.title, r.lines),
+      payload: { ...row.payload, title: r.title, lines: r.lines, confirmLabel: r.confirmLabel },
+    });
+    if (!row) return { outcome: 'closed', message: 'La proposta è cambiata. Riapri la pratica per controllare le quantità.' };
+  }
   if (!row) {
     const stored: StoredPayload = {
-      draft: { actionId: PRACTICE, payload: payloadOf(receiptId, documentId) }, frame: null, notes: [],
+      draft: { actionId: PRACTICE, payload: out.payload }, frame: null, notes: [],
       title: r.title, lines: r.lines, confirmLabel: r.confirmLabel, origin: 'site',
     } as unknown as StoredPayload;
     row = await repo.insertProposal({

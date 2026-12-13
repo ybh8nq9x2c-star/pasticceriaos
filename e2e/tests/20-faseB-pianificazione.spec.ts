@@ -12,15 +12,12 @@ import { openMarketplaceComposer } from '../helpers/flows';
 test.use({ storageState: BAKERY_STATE });
 test.describe.configure({ mode: 'serial' });
 
-function tomorrow(): string {
-  const d = new Date(Date.now() + 24 * 3600 * 1000);
-  return d.toISOString().slice(0, 10);
-}
-
-test('B7 · crea piano produzione per domani', async ({ page }) => {
+// Lo stesso piano viene prodotto nella fase E. La 130 impedisce di scaricare
+// ingredienti su un giorno futuro. Il blocco sul piano futuro è coperto da D7.
+test('B7 · crea piano produzione per oggi', async ({ page }) => {
   await gotoTimed(page, '/production/new', 'nuovo piano');
   // B4: label associate → selettori per etichetta.
-  await page.getByLabel(/^Data produzione/).fill(tomorrow());
+  await page.getByLabel(/^Data produzione/).fill(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date()));
   await page.getByLabel(/^Note/).fill('Banco colazione + ordini weekend.');
   for (let i = 1; i < PRODUCTION_PLAN.length; i++) {
     await page.getByRole('button', { name: '+ Aggiungi ricetta' }).click();

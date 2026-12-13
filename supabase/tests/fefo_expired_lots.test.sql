@@ -41,10 +41,10 @@ insert into recipe_ingredients (recipe_id, ingredient_product_id, quantity, unit
   ('7b000000-0000-0000-0000-0000000007e1', '7b000000-0000-0000-0000-0000000001f1', 150, 'g'),
   ('7b000000-0000-0000-0000-0000000007e2', '7b000000-0000-0000-0000-0000000001b1',  50, 'g');
 
--- piano di DOMANI (la rapida di oggi non deve collidere con questo)
+-- piano di IERI (la rapida di oggi non deve collidere con questo)
 insert into production_plans (id, organization_id, plan_date, status, created_by) values
   ('7b000000-0000-0000-0000-0000000009d1', '7b000000-0000-0000-0000-00000000000a',
-   (now() at time zone 'Europe/Rome')::date + 1, 'draft', '7b000000-0000-0000-0000-0000000000a1');
+   (now() at time zone 'Europe/Rome')::date - 1, 'draft', '7b000000-0000-0000-0000-0000000000a1');
 insert into production_plan_items (production_plan_id, recipe_id, batch_count) values
   ('7b000000-0000-0000-0000-0000000009d1', '7b000000-0000-0000-0000-0000000007e1', 2),
   ('7b000000-0000-0000-0000-0000000009d1', '7b000000-0000-0000-0000-0000000007e2', 1);

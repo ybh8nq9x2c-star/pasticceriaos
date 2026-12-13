@@ -53,7 +53,7 @@ export async function readTodayFocus(options: { channel?: boolean } = {}) {
     canWrite,
   });
   return {
-    focus, today, canWrite,
+    focus, today, canWrite, drafts: values.drafts, receiptCount: values.receipts?.length,
     channel: await channelRead,
     orgName: session.organizationName, orgId: session.organizationId, userId: session.userId,
     openReceipts: values.receipts ? Object.fromEntries(values.receipts.flatMap(r =>

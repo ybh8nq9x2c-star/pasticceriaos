@@ -228,6 +228,24 @@ describe('concorrenza sul conteggio: saldo visto e scrittura nella stessa transa
 });
 
 describe('risposta persa e riavvio fra scrittura e ricevuta', () => {
+  it('conferma dal sito senza risposta e prima verifica interrotta, la proposta resta recuperabile', async () => {
+    await setStock(w.ingredients.mandorle, '10');
+    const before = await adjustments(w.ingredients.mandorle);
+    await w.chat.say('ho contato 8 kg di mandorle');
+    const p = await lastProposal(w.ownerId);
+    const real = inventory.adjustStockToCount;
+    vi.spyOn(inventory, 'adjustStockToCount').mockImplementationOnce(async input => {
+      await real(input);
+      throw new Error('risposta persa');
+    }).mockRejectedValueOnce(new Error('rete assente'));
+    const check = () => w.site(() => confirmFromSite(p.id, p.revision));
+    expect((await check()).outcome).toBe('pending');
+    expect((await check()).outcome).toBe('pending');
+    expect((await check()).outcome).toBe('applied');
+    expect(await adjustments(w.ingredients.mandorle)).toBe(before + 1);
+    expect(await stockOf(w, w.ingredients.mandorle)).toBe(8);
+  });
+
   it('la scrittura è avvenuta ma la risposta si è persa: al messaggio successivo l\'esito è verificato, un solo movimento', async () => {
     await setStock(w.ingredients.mandorle, '9');
     const before = await adjustments(w.ingredients.mandorle);

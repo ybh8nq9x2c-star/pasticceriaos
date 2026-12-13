@@ -11,6 +11,7 @@ import { newRequestKey } from '@/lib/device-draft';
 import { IDLE_STATE } from '@/lib/utils';
 import { createCustomerOrderAction } from '@/modules/customers/actions';
 import { saveQuoteAction } from '@/modules/customers/quote-actions';
+import type { CustomerOrder } from '@/modules/customers/types';
 import type { CustomerQuote, QuoteState } from '@/modules/customers/quote-types';
 
 interface RecipeOption {
@@ -47,7 +48,8 @@ function checkServings(item: ItemRow, recipe: RecipeOption, notes: string) {
   return requested;
 }
 
-export function NewCustomerOrderForm({ recipes, quote, back, today, regime }: {
+export function NewCustomerOrderForm({ recipes, quote, repeat, back, today, regime }: {
+  repeat?: CustomerOrder | null;
   regime: VatRegime | null;
   recipes: RecipeOption[];
   quote?: CustomerQuote | null;
@@ -58,6 +60,9 @@ export function NewCustomerOrderForm({ recipes, quote, back, today, regime }: {
   const [items, setItems] = useState<ItemRow[]>(() => quote?.items.map((item, key) => ({
     key, recipeId: item.recipeId ?? '', description: item.description,
     quantity: String(item.quantity), unitPrice: String(item.unitPrice), notes: item.notes ?? '',
+  })) ?? repeat?.items.map((item, key) => ({
+    key, recipeId: recipes.find(r => r.id === item.recipeId)?.id ?? '', description: item.description,
+    quantity: String(item.quantity), unitPrice: item.unitPrice == null ? '' : String(item.unitPrice), notes: '',
   })) ?? [blank(0)]);
   const nextKey = useRef(items.length);
   const [deposit, setDeposit] = useState(quote?.depositRequested ? String(quote.depositRequested) : '');
@@ -123,24 +128,24 @@ export function NewCustomerOrderForm({ recipes, quote, back, today, regime }: {
             <div>
               <label htmlFor="customer-order-customerName" className={label}>Nome cliente *</label>
               <input id="customer-order-customerName" name="customerName" autoComplete="off" required maxLength={200}
-                defaultValue={quote?.customerName} placeholder="Es. Maria Rossi" className={field} />
+                defaultValue={quote?.customerName ?? repeat?.customerName} placeholder="Es. Maria Rossi" className={field} />
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="customer-order-customerPhone" className={label}>Telefono</label>
                 <input id="customer-order-customerPhone" name="customerPhone" type="tel" maxLength={50}
-                  defaultValue={quote?.customerPhone ?? ''} className={field} />
+                  defaultValue={quote?.customerPhone ?? repeat?.customerPhone ?? ''} className={field} />
               </div>
               <div>
                 <label htmlFor="customer-order-customerEmail" className={label}>Email</label>
                 <input id="customer-order-customerEmail" name="customerEmail" type="email" maxLength={254}
-                  defaultValue={quote?.customerEmail ?? ''} className={field} />
+                  defaultValue={quote?.customerEmail ?? repeat?.customerEmail ?? ''} className={field} />
               </div>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="customer-order-pickupDate" className={label}>Data ritiro *</label>
-                <input id="customer-order-pickupDate" name="pickupDate" type="date" required min={quoting ? today : undefined}
+                <input id="customer-order-pickupDate" name="pickupDate" type="date" required min={quoting || repeat ? today : undefined}
                   defaultValue={quote?.pickupDate} className={field} />
               </div>
               <div>

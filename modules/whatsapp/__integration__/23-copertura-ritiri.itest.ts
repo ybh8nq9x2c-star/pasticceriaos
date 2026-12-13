@@ -10,7 +10,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as customers from '@/modules/customers/service';
 import * as production from '@/modules/production/service';
-import { addMember, body, buttonsOf, count, createWorld, titleId, verbId, type Member, type World } from './world';
+import { startProductionDay, addMember, body, buttonsOf, count, createWorld, titleId, verbId, type Member, type World } from './world';
 
 const rome = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(d);
 const tomorrow = () => rome(new Date(Date.now() + 24 * 3600 * 1000));
@@ -172,10 +172,11 @@ describe('una voce che non identifica una ricetta: si chiede solo quella', () =>
 describe('dopo la sfornata e al banco: stati distinti', () => {
   it('6 in meno sfornate, Bar Centrale ritirato, Hotel Roma pronto: niente «da pianificare», mancano per fascia', async () => {
     const [plan] = await planOf(w);
+    await startProductionDay(w, plan.id, tomorrow());
     await w.site(() => production.completePlan(plan.id, { actuals: [{ recipeId: w.recipes.brioche, actualOutput: 74 }] }));
     for (const step of ['in_production', 'ready', 'delivered'] as const) await w.site(() => customers.changeCustomerOrderStatus(bar.orderId, { status: step }));
     for (const step of ['in_production', 'ready'] as const) await w.site(() => customers.changeCustomerOrderStatus(hotel.orderId, { status: step }));
-    const out = await w.chat.say(QUESTION);
+    const out = await w.chat.say('Ho coperto tutti i ritiri di oggi mattina?');
     const said = body(out);
     expect(said).toMatch(/Brioche: 84 prenotate, 80 nel piano \(4 dosi da 20\), 74 già sfornate\. Ne mancano 10\./u);
     expect(said).not.toMatch(/Restano da pianificare/u);

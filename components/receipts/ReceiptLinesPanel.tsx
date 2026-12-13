@@ -37,6 +37,7 @@ import {
 import type { CatalogProductRef } from '@/modules/goods-receipts/matching';
 import {
   ISSUE_COPY,
+  arrivalFields,
   documentedQuantity,
   newLotLineIds,
   orderLineResidual,
@@ -120,7 +121,7 @@ export function ReceiptLinesPanel({
 
   const renderRow = (line: ReceiptLineView, issues: LineIssue[], check: PracticeCheck | null = null) => (
     <LineRow
-      key={line.id}
+      key={`${line.id}:${line.qtyPosted}`}
       line={line}
       issues={issues}
       isNewLot={newLots.has(line.id)}
@@ -247,9 +248,10 @@ function LineRow({
   editable: boolean;
 }) {
   const draft = useReceiptDraft();
-  const [qty, setQty] = useState(String(line.qtyReceived));
-  const [lot, setLot] = useState(line.lotNumber ?? '');
-  const [expiry, setExpiry] = useState(line.expiryDate ?? '');
+  const fields = arrivalFields(line);
+  const [qty, setQty] = useState(fields.qty);
+  const [lot, setLot] = useState(fields.lot);
+  const [expiry, setExpiry] = useState(fields.expiry);
   const [changeProductOpen, setChangeProductOpen] = useState(false);
   const [discrepancyOpen, setDiscrepancyOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -263,15 +265,20 @@ function LineRow({
   // arrivato»): riallinea i campi che l'operatore non stava modificando.
   const [prevLine, setPrevLine] = useState(line);
   if (prevLine !== line) {
-    if (qty === String(prevLine.qtyReceived)) setQty(String(line.qtyReceived));
-    if (lot === (prevLine.lotNumber ?? '')) setLot(line.lotNumber ?? '');
-    if (expiry === (prevLine.expiryDate ?? '')) setExpiry(line.expiryDate ?? '');
+    const previous = arrivalFields(prevLine);
+    if (qty === previous.qty) setQty(fields.qty);
+    if (lot === previous.lot) setLot(fields.lot);
+    if (expiry === previous.expiry) setExpiry(fields.expiry);
     setPrevLine(line);
   }
 
   const facts = receiptLineFacts(line);
-  const dirty =
-    qty !== String(line.qtyReceived) || lot !== (line.lotNumber ?? '') || expiry !== (line.expiryDate ?? '');
+  const dirty = qty !== fields.qty || lot !== fields.lot || expiry !== fields.expiry;
+  const amount = Number(qty.replace(',', '.'));
+  const waitingForAmount = line.qtyPosted > 0 && !(amount > 0);
+  const proposed = orderLine && amount > 0 && Number.isFinite(amount)
+    ? orderLineResidual(orderLine, [{ qtyReceived: amount, qtyPosted: 0, unit: line.unit }])
+    : null;
   const whole = wholeLineQuantity(line);
   const canFillWhole = editable && !!line.productId && whole !== null && line.qtyReceived < whole;
 
@@ -290,7 +297,8 @@ function LineRow({
     fd.set('mode', mode);
     fd.set('receiptId', receiptId);
     fd.set('lineId', line.id);
-    fd.set('qtyReceived', qty);
+    fd.set('qtyArrived', qty);
+    fd.set('seenPosted', String(line.qtyPosted));
     fd.set('lotNumber', lot);
     fd.set('expiryDate', expiry);
     setSaveState('saving');
@@ -304,7 +312,7 @@ function LineRow({
     });
     inflight.current = { key, promise };
     return promise;
-  }, [qty, lot, expiry, mode, receiptId, line.id]);
+  }, [qty, lot, expiry, mode, receiptId, line.id, line.qtyPosted]);
 
   // Solo le funzioni stabili del contesto nelle dipendenze: l'oggetto `draft`
   // cambia a ogni modifica del conteggio e farebbe girare gli effetti a vuoto.
@@ -456,8 +464,8 @@ function LineRow({
           className={line.qtyExpected === null ? 'invisible' : undefined}
         />
         <QuantityFact
-          caption="Ricevuto · in bozza"
-          quantity={line.qtyReceived}
+          caption="Da caricare"
+          quantity={facts.pendingPost}
           unit={UNIT_SHORT[line.unit]}
           fact={facts.received}
           size="sm"
@@ -489,7 +497,7 @@ function LineRow({
         </p>
       )}
       {line.qtyExpected === null && !isNewLot && (
-        <p className="text-xs text-ink-muted">Riga fuori ordine: nessuna quantità attesa.</p>
+        <p className="text-xs text-ink-muted">{line.orderLineItemId ? 'Questa riga fa parte dello stesso ordine.' : 'Riga fuori ordine: nessuna quantità attesa.'}</p>
       )}
       {!editable && line.discrepancyReason && (
         <p className="text-xs text-danger">Discrepanza: {line.discrepancyReason}</p>
@@ -527,20 +535,35 @@ function LineRow({
             </div>
           )}
 
+          {line.qtyPosted > 0 && (
+            <p className="text-sm text-ink" data-testid="receipt-new-arrival">
+              Già registrati <strong>{formatQuantityFull(line.qtyPosted)} {UNIT_SHORT[line.unit]}</strong>. Scrivi solo la nuova consegna.
+              {amount > 0 && Number.isFinite(amount) && (
+                <> Nuova consegna di <strong>{formatQuantityFull(amount)} {UNIT_SHORT[line.unit]}</strong>. Totale proposto {formatQuantityFull(line.qtyPosted + amount)} {UNIT_SHORT[line.unit]}.</>
+              )}
+              {proposed && proposed.overResidual > 0 && (
+                <strong className="block text-warning-strong">
+                  Restano {formatQuantityFull(proposed.inDraft - proposed.overResidual)} {UNIT_SHORT[proposed.unit]} sull’ordine.
+                  {' '}{formatQuantityFull(proposed.overResidual)} {UNIT_SHORT[proposed.unit]} in più da registrare a parte.
+                </strong>
+              )}
+            </p>
+          )}
           {/* qty / lotto / scadenza. Colonne dalla larghezza della riga, non dello schermo: a 16 px sono le stesse
               di prima (4 da 768 in su, 2 a 375); con il testo grande del browser scendono invece di tagliare le etichette. */}
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2 items-end">
             <Input
-              label={`Ricevuto (${line.unit})`}
+              label={`${line.qtyPosted > 0 ? 'Arrivati ora' : 'Ricevuto'} (${line.unit})`}
               inputMode="decimal"
               value={qty}
               onChange={(e) => setQty(e.target.value)}
               onBlur={onFieldBlur}
             />
-            <Input label="Lotto" value={lot} onChange={(e) => setLot(e.target.value)} onBlur={onFieldBlur} placeholder="—" />
+            <Input label="Lotto" value={lot} disabled={waitingForAmount} onChange={(e) => setLot(e.target.value)} onBlur={onFieldBlur} placeholder="—" />
             <Input
               label="Scadenza"
               type="date"
+              disabled={waitingForAmount}
               value={expiry}
               onChange={(e) => setExpiry(e.target.value)}
               onBlur={onFieldBlur}
@@ -549,7 +572,7 @@ function LineRow({
             <div className="flex flex-wrap gap-2">
               {canFillWhole && !dirty ? (
                 <Button size="sm" className="flex-1" loading={pending} onClick={fillWhole}>
-                  Tutta la riga
+                  {line.qtyPosted > 0 ? 'Tutto il residuo' : 'Tutta la riga'}
                 </Button>
               ) : (
                 <Button
@@ -637,7 +660,8 @@ function LineRow({
           onSubmit={(reason, receivedQty) => {
             const fd = new FormData();
             fd.set('lineId', line.id);
-            fd.set('qtyReceived', receivedQty);
+            fd.set('qtyArrived', receivedQty);
+            fd.set('seenPosted', String(line.qtyPosted));
             fd.set('discrepancyReason', reason);
             run(updateLineAction, fd);
             setDiscrepancyOpen(false);
@@ -679,7 +703,7 @@ function DiscrepancyDialog({
   onSubmit: (reason: string, qtyReceived: string) => void;
 }) {
   const [reason, setReason] = useState('');
-  const [qty, setQty] = useState(String(line.qtyReceived));
+  const [qty, setQty] = useState(arrivalFields(line).qty);
 
   return (
     <Modal
@@ -701,13 +725,15 @@ function DiscrepancyDialog({
     >
       <div className="space-y-3">
         <p className="text-sm text-ink-muted">
-          {line.qtyExpected !== null
+          {line.qtyPosted > 0
+            ? `Già registrati ${formatQuantityFull(line.qtyPosted)} ${line.unit}. Scrivi solo la nuova consegna.`
+            : line.qtyExpected !== null
             ? `Attesi ${line.qtyExpected} ${line.unit}, ricevuti ${qty || 0} ${line.unit}.`
             : 'Indica cosa non corrisponde su questa riga.'}{' '}
           La discrepanza resta tracciata e visibile al completamento.
         </p>
         <Input
-          label={`Quantità effettivamente ricevuta (${line.unit})`}
+          label={`${line.qtyPosted > 0 ? 'Arrivati ora' : 'Quantità effettivamente ricevuta'} (${line.unit})`}
           inputMode="decimal"
           value={qty}
           onChange={(e) => setQty(e.target.value)}

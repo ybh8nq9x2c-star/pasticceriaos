@@ -1,15 +1,137 @@
 // Magazzino, banco, prenotazioni, importazione ricette, riepiloghi.
 import { beforeAll, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import * as customers from '@/modules/customers/service';
 import * as catalog from '@/modules/catalog/service';
 import * as inventory from '@/modules/inventory/service';
-import { body, buttonsOf, count, createWorld, stockOf, titleId, verbId, type World } from './world';
+import { getPickupCoverage, getPlan, quickProduce, updatePlan } from '@/modules/production/service';
+import { planOrder } from '@/modules/customers/quote-service';
+import { counterDay, readCounterAvailability, recordManualSale } from '@/modules/sales/counter-service';
+import { sellPickup } from '@/modules/sales/service';
+import { body, buttonsOf, count, createWorld, linkTelegramChat, stockOf, titleId, verbId, type World } from './world';
+import { TelegramTestChat, tgText, tgVerb } from './telegram-chat';
 
 let w: World;
 beforeAll(async () => { w = await createWorld('mag'); });
 
 const openProposals = () => count(w, 'whatsapp_proposals', (q) => q.eq('status', 'open'));
 const dropOpen = () => w.db.from('whatsapp_proposals').update({ status: 'cancelled' }).eq('organization_id', w.orgId).eq('status', 'open');
+
+describe('disponibilità condivisa tra Telegram, Agente, Banco e ritiri', () => {
+  const day = counterDay();
+  async function setup(output: number) {
+    const shop = await createWorld('disponibili');
+    const recipeId = shop.recipes.brioche;
+    const price = await shop.db.from('recipes').update({ sell_price_per_portion: 1.5 }).eq('id', recipeId);
+    if (price.error) throw price.error;
+    const chatId = Math.floor(Math.random() * 1e9) + 1;
+    await linkTelegramChat(shop, chatId);
+    const chat = new TelegramTestChat(chatId, shop.chat);
+    await shop.site(() => quickProduce({ recipeId, batchCount: 3, actualOutput: output, requestKey: randomUUID() }));
+    async function book(quantity: number, delivered = false) {
+      const { id } = await shop.site(() => customers.createCustomerOrder({
+        customerName: 'Bar Centro', pickupDate: day, pickupTime: '09:00',
+        items: [{ recipeId, description: 'Brioche', quantity, unitPrice: 1.5 }],
+      }));
+      await shop.site(() => customers.changeCustomerOrderStatus(id, { status: 'confirmed' }));
+      if (delivered) {
+        for (const status of ['in_production', 'ready', 'delivered'] as const) {
+          await shop.site(() => customers.changeCustomerOrderStatus(id, { status }));
+        }
+      }
+      return id;
+    }
+    const counter = async () => (await shop.site(() => readCounterAvailability(day))).products.find(p => p.recipeId === recipeId);
+    const coverage = () => shop.site(() => getPickupCoverage({ date: day, until: null }));
+    return { shop, recipeId, chat, book, counter, coverage };
+  }
+
+  it('54 prodotte e 52 prenotate. Venderne 4 in chat richiede una scelta, lascia un ammanco di 2 e registra 6 euro una volta sola', async () => {
+    const { shop, chat, book, coverage, counter } = await setup(54);
+    const orderId = await book(52);
+    expect(tgText(await chat.say('Quante brioche posso vendere adesso?'))).toContain('a banco 54 · per i ritiri 52 · liberi ora 2');
+    const before = await chat.say('Ho venduto 4 brioche');
+    expect(tgText(before)).toContain('Totale €6,00');
+    expect(tgText(before)).toContain('mancheranno 2 pz');
+    expect(before.flatMap(m => m.buttons).map(b => b.text)).toContain('Vendi comunque');
+    expect(await count(shop, 'sales')).toBe(0);
+    const key = tgVerb(before, 'confirm');
+    expect(tgText(await chat.tap(key))).toContain('Vendita salvata');
+    await chat.tap(key);
+    const sales = await shop.db.from('sales').select('total_amount,notes').eq('organization_id', shop.orgId);
+    expect(sales.data).toEqual([{ total_amount: 6, notes: expect.stringContaining('Vendi comunque') }]);
+    expect(await counter()).toMatchObject({ onHand: 50, free: 0, missing: 2 });
+    expect((await coverage()).products[0]).toMatchObject({ produced: 54, missing: 2, free: 0, counter: { onHand: 50, missing: 2 } });
+    expect(body(await shop.chat.say('Ho coperto tutti i ritiri di oggi?'))).toMatch(/ne mancano 2/iu);
+    const scheduled = await shop.site(() => planOrder({ orderId, requestKey: randomUUID() }));
+    expect(scheduled.planStatus).toBe('updated');
+    expect((await coverage()).products[0]).toMatchObject({ planBatches: 4, missing: 0, free: 18, counter: { missing: 2, free: 0 } });
+  });
+
+  it('una consegna senza vendita resta da verificare anche con vendite al passaggio e un secondo ritiro pagato', async () => {
+    const { shop, recipeId, chat, book, coverage, counter } = await setup(20);
+    await book(4, true);
+    expect(await counter()).toMatchObject({ onHand: 20, doubt: { free: 16 } });
+    const orderId = await book(6, true);
+    await shop.site(() => sellPickup({
+      externalSaleId: randomUUID(), lines: [{ externalProductRef: 'Brioche', recipeId, quantity: 6, unitPrice: 1.5 }],
+    }, { orderId, requestKey: randomUUID(), previousSales: 0, expectedPaid: 0, collect: 0 }));
+    expect(await counter()).toMatchObject({ onHand: 14, unverifiedDeliveries: 4, doubt: { free: 10 } });
+    const sale = await chat.say('Ho venduto 4 brioche');
+    expect(tgText(await chat.tap(tgVerb(sale, 'confirm')))).toContain('Vendita salvata');
+    expect(await counter()).toMatchObject({ onHand: 10, unverifiedDeliveries: 4, doubt: { free: 6 } });
+    expect((await coverage()).products[0]).toMatchObject({ free: 6, counter: { free: 6, maxFree: 10, uncertain: true } });
+    expect(tgText(await chat.say('Quante brioche posso vendere?'))).toContain('liberi ora da 6 a 10');
+    const newOrder = await book(7);
+    expect((await coverage()).products[0].missing).toBe(1);
+    expect((await shop.site(() => planOrder({ orderId: newOrder, requestKey: randomUUID() }))).planStatus).toBe('updated');
+    expect((await coverage()).products[0].planBatches).toBe(4);
+  });
+
+  it('la vendita manuale risolve il nome prima di avvisare e verifica di nuovo i ritiri alla conferma', async () => {
+    const { shop, book, counter } = await setup(10);
+    await book(4, true);
+    const sale = { externalSaleId: randomUUID(), lines: [{ externalProductRef: 'Brioche', quantity: 7, unitPrice: 1.5 }] };
+    const first = await shop.site(() => recordManualSale(sale));
+    if (first.kind !== 'confirm') throw new Error('Manca l’avviso prima della vendita');
+    await book(1);
+    const second = await shop.site(() => recordManualSale(sale, first.fingerprint));
+    if (second.kind !== 'confirm') throw new Error('La vecchia conferma non è più valida');
+    expect(second.changed).toBe(true);
+    expect(second.check.lines[0]).toMatchObject({ sureFree: 5, missingAfter: 1 });
+    expect(await count(shop, 'sales')).toBe(0);
+    expect(await shop.site(() => recordManualSale(sale, second.fingerprint))).toMatchObject({ kind: 'recorded' });
+    expect(await shop.site(() => recordManualSale(sale))).toMatchObject({ kind: 'replay' });
+    expect(await count(shop, 'sales')).toBe(1);
+    expect(await counter()).toMatchObject({ onHand: 3, unverifiedDeliveries: 4, doubt: { free: 0, missing: 1 } });
+  });
+
+  it('la resa zero non carica i 60 pezzi previsti e una nuova prenotazione ferma la vendita già proposta', async () => {
+    const { shop, chat, book, coverage } = await setup(0);
+    await book(2);
+    expect((await coverage()).products[0]).toMatchObject({ planned: 60, produced: 0, missing: 2, free: 0 });
+    const proposed = await chat.say('Ho venduto 1 brioche');
+    await book(2);
+    expect(tgText(await chat.tap(tgVerb(proposed, 'confirm')))).toMatch(/mancheranno 4 pz/u);
+    expect(await count(shop, 'sales')).toBe(0);
+  });
+
+  it('la pianificazione del ritiro conserva le 0,7 dosi se bastano e aggiunge solo 0,3 quando servono 20 pezzi', async () => {
+    const { shop, recipeId, book, coverage } = await setup(0);
+    const orderId = await book(14);
+    const planId = (await shop.site(() => planOrder({ orderId, requestKey: randomUUID() }))).planId;
+    if (!planId) throw new Error('Dopo una sfornata con resa zero occorre aggiungere una dose');
+    expect((await shop.site(() => getPlan(planId))).items[0]).toMatchObject({ batchCount: 4, postedBatchCount: 3 });
+    await shop.site(() => updatePlan(planId, { planDate: day, items: [{ recipeId, batchCount: 3.7 }] }));
+    expect((await shop.site(() => planOrder({ orderId, requestKey: randomUUID() }))).planStatus).toBe('covered');
+    await book(6);
+    expect((await coverage()).products[0]).toMatchObject({ planBatches: 3.7, produced: 0, missing: 6, extraBatches: 0.3 });
+    const input = { orderId, requestKey: randomUUID() };
+    expect((await shop.site(() => planOrder(input))).planStatus).toBe('updated');
+    expect((await shop.site(() => planOrder(input))).replayed).toBe(true);
+    expect((await coverage()).products[0]).toMatchObject({ planBatches: 4, produced: 0, missing: 0, extraBatches: 0, counter: { free: 0, missing: 20 } });
+  });
+});
 
 describe('magazzino', () => {
   it('«Ho contato 8 kg di mandorle» è la quantità finale: prima, variazione, dopo', async () => {

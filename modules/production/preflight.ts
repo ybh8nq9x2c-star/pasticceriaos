@@ -16,6 +16,7 @@
 // Nessun DB: i dati arrivano da letture (service.getPlanPreflight).
 // =============================================================================
 
+import { doseSum } from './doses';
 import { unitConversionFactor } from '@/lib/units';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { QUANTITY_EPS as EPS } from './requirements';
@@ -121,7 +122,7 @@ export function computePlanPreflight(input: PreflightInput): PreflightResult {
   const toPost: { item: PreflightItem; batches: number }[] = [];
 
   for (const item of input.items) {
-    const batches = Math.max(0, item.batchCount - item.postedBatchCount);
+    const batches = Math.max(0, doseSum(item.batchCount - item.postedBatchCount));
     if (item.postedBatchCount > 0) alreadyPosted.push({ recipeName: item.recipeName, batches: Math.min(item.postedBatchCount, item.batchCount) });
     if (batches <= 0) continue;
     toPost.push({ item, batches });

@@ -13,7 +13,8 @@
 // =============================================================================
 
 import { saleAmount } from '@/modules/sales/amounts';
-import { useEffect, useState, useActionState } from 'react';
+import { useEffect, useRef, useState, useActionState } from 'react';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { formatCurrency, IDLE_STATE } from '@/lib/utils';
@@ -84,6 +85,9 @@ export function RecordSaleForm({
 }) {
   const router = useRouter();
   const [state, formAction] = useActionState<RecordSaleState, FormData>(recordSaleAction, IDLE_STATE);
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const [dismissed, setDismissed] = useState<RecordSaleState | null>(null);
+  const warning = state.status === 'confirm' && state !== dismissed ? state : null;
   const [lines, setLines] = useState<LineRow[]>(() =>
     initialLines && initialLines.length > 0
       ? initialLines.map((l) => ({ key: ++keyCounter, ...l }))
@@ -236,6 +240,7 @@ export function RecordSaleForm({
       )}
 
       <form action={handleSubmit} id="registra-vendita" className="space-y-6 scroll-mt-24">
+        {warning && <button hidden type="submit" name="confirmed" value={warning.fingerprint} ref={confirmButton}>Vendi comunque</button>}
         {pickup && (
           <section aria-label="Pagamenti della prenotazione" className="rounded-xl border border-border p-4 space-y-3">
             {pickup.previousSales > 0 && <p>Vendita precedente stornata. Verifica gli incassi prima di registrare la nuova vendita.</p>}
@@ -386,6 +391,21 @@ export function RecordSaleForm({
           </div>
         </StickyActionBar>
       </form>
+      <ConfirmDialog
+        open={!!warning}
+        title={warning?.warning.title ?? ''}
+        onClose={() => setDismissed(state)}
+        onConfirm={() => { const button = confirmButton.current; if (button) button.form?.requestSubmit(button); }}
+        confirmLabel="Vendi comunque"
+        confirmVariant="secondary"
+        size="md"
+      >
+        <div className="space-y-2" data-testid="manual-sale-warning">
+          {warning?.changed && <p className="font-semibold">Il banco è cambiato. Controlla i nuovi numeri.</p>}
+          {warning?.warning.lines.map(line => <p key={line}>{line}</p>)}
+          <p>Se stai consegnando un ritiro, annulla e registra la vendita dalla prenotazione.</p>
+        </div>
+      </ConfirmDialog>
     </div>
   );
 }

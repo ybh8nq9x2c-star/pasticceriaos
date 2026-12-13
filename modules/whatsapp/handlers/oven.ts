@@ -7,6 +7,7 @@
 // Un dato mancante si chiede con una domanda aperta (`oven_value`): la risposta vale SOLO per questa
 // simulazione. Salvarlo per i lavori futuri è un'altra azione (`production.oven_profile_save`), con anteprima e
 // conferma sue, per il titolare e chi produce.
+import { doses } from '@/modules/production/doses';
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import * as production from '@/modules/production/service';
@@ -37,7 +38,7 @@ export const ovenCheckSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   time: z.string().regex(/^\d{2}:\d{2}$/),
   pieces: z.number().int().positive().max(100_000).nullable(),
-  batches: z.number().int().positive().max(999).nullable().optional(),
+  batches: doses.max(999).nullable().optional(),
   /** Dati detti in chat SOLO per questa simulazione: il profilo della ricetta non cambia. */
   given: ovenValues.optional(),
 }).strict();
@@ -53,9 +54,11 @@ const WINDOW_MS = 7 * DAY_MS;
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** La riga degli ingredienti: la simulazione del giorno con questa ricetta alla quantità chiesta. Il forno non c'entra. */
-async function ingredientsLine(date: string, recipeId: string, recipeName: string, pieces: number, ctx: ActionContext): Promise<string> {
+async function ingredientsLine(date: string, recipeId: string, recipeName: string, pieces: number, ctx: ActionContext, batches?: number | null): Promise<string> {
   const { world } = await production.loadSimulationWorld({ planDate: date, recipeIds: [recipeId] });
-  const resolution = resolveLines(world, [{ recipeId, pieces, batches: null }], 'replace');
+  const resolution = resolveLines(world, [batches && !Number.isInteger(batches)
+    ? { recipeId, pieces: null, batches }
+    : { recipeId, pieces, batches: null }], 'replace');
   switch (resolution.kind) {
     case 'lines': return `${lowerFirst(headlineText(simulate(world, resolution.lines), (iso) => formatDate(iso, ctx.today)))}.`;
     case 'plan_locked': return 'il piano di quel giorno è già in lavorazione: la copertura la trovi nel piano.';
@@ -98,6 +101,9 @@ export const ovenCheckRead: ReadAction<OvenCheckPayload> = {
     let source: { kind: 'asked' } | { kind: 'plan'; batches: number } = { kind: 'asked' };
     if (pieces === null && payload.batches && perBatch) pieces = payload.batches * perBatch;
     if (pieces === null && !payload.batches && planned > 0 && perBatch) { pieces = planned * perBatch; source = { kind: 'plan', batches: planned }; }
+    if (pieces !== null && !Number.isInteger(pieces)) {
+      return ['Con le dosi indicate la resa prevista comprende una frazione di pezzo. Quanti pezzi devono essere pronti?'];
+    }
     if (pieces === null) {
       return [`Quante ${pieceName(recipe.name, 2)} devono essere pronte per le ${clock}? Scrivimi ad esempio «Riesco a consegnare 60 ${pieceName(recipe.name, 60)} per le ${clock}?».`];
     }
@@ -129,7 +135,7 @@ export const ovenCheckRead: ReadAction<OvenCheckPayload> = {
 
     const schedule = scheduleOven({ target, pieces, process, oven, occupations: world.occupations, now: ctx.now });
     if (schedule.kind !== 'schedule') return ['Mi manca ancora un dato del forno: riscrivimi la domanda.'];
-    const ingredients = await ingredientsLine(date, recipeId, recipe.name, pieces, ctx);
+    const ingredients = await ingredientsLine(date, recipeId, recipe.name, pieces, ctx, source.kind === 'plan' ? planned : payload.batches);
     const lines = ovenAnswerLines({
       recipeName: recipe.name, pieces, source, target, schedule,
       process: { prepMinutes: process.prepMinutes!, restMinutes: process.restMinutes!, bakeMinutes: process.bakeMinutes! },

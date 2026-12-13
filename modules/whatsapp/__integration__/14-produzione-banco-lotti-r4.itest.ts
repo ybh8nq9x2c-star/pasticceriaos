@@ -65,7 +65,10 @@ describe('collaudo 11 · produzione: reinvio, ricetta cambiata, piano dopo la ra
 
   it('«Ho sfornato 92 brioche» senza dire il previsto: l\'ottenuto resta 92, non i 100 delle infornate arrotondate', async () => {
     const before = await banco(w, w.recipes.brioche);
-    const out = await w.chat.say('Ho sfornato 92 brioche');
+    const question = await w.chat.say('Ho sfornato 92 brioche');
+    expect(body(question)).toContain('Quante dosi hai impastato?');
+    expect(() => verbId(question, 'confirm')).toThrow();
+    const out = await w.chat.say('5 dosi');
     expect(body(out)).toMatch(/ottenuti 92 su 100 previsti: a banco carico 92/);
     await w.chat.tap(verbId(out, 'confirm'));
     expect(await banco(w, w.recipes.brioche)).toBe(before + 92);

@@ -3,6 +3,7 @@
 // Zod schemas per production plans.
 // =============================================================================
 
+import { doses, doseInput } from './doses';
 import { z } from 'zod';
 import { usageSchema, parseUsage } from './actual-usage';
 
@@ -12,10 +13,7 @@ import { usageSchema, parseUsage } from './actual-usage';
 
 const planItemSchema = z.object({
   recipeId:   z.string().uuid('ID ricetta non valido'),
-  batchCount: z.coerce
-    .number()
-    .int('Il numero di batch deve essere intero')
-    .positive('Il numero di batch deve essere maggiore di 0'),
+  batchCount: doseInput,
   notes:     z.string().trim().max(500).nullish().or(z.literal('')),
   sortOrder: z.coerce.number().int().min(0).optional().default(0),
 });
@@ -63,10 +61,7 @@ export const addPlanItemSchema = planItemSchema;
 export const quickProduceSchema = z.object({
   usage: z.preprocess(parseUsage, usageSchema.optional()),
   recipeId: z.string().uuid('Ricetta non valida'),
-  batchCount: z.coerce
-    .number()
-    .int('Il numero di dosi deve essere intero')
-    .positive('Indica almeno 1 dose'),
+  batchCount: doseInput,
   /**
    * 092: pezzi OTTENUTI davvero. Vuoto = la resa della ricetta. Non cambia il consumo
    * degli ingredienti. Per le righe con una pesata si usa il totale dichiarato.
@@ -99,7 +94,7 @@ export type CompletePlanOptions = z.infer<typeof completePlanOptionsSchema>;
 const templateItemSchema = z.object({
   weekday:    z.coerce.number().int().min(0).max(6), // 0=domenica … 6=sabato
   recipeId:   z.string().uuid('Ricetta non valida'),
-  batchCount: z.coerce.number().int().positive('Almeno 1 batch'),
+  batchCount: doseInput,
 });
 
 export const saveWeekTemplateSchema = z.object({
@@ -118,7 +113,7 @@ export type SaveWeekTemplateInput = z.infer<typeof saveWeekTemplateSchema>;
 export const recipeCoverageSchema = z.object({
   items: z.array(z.object({
     recipeId: z.string().uuid(),
-    batches: z.number().int().min(1).max(999),
+    batches: doses.max(999),
   }).strict()).min(1).max(20).optional(),
 }).strict();
 export type RecipeCoverageInput = z.infer<typeof recipeCoverageSchema>;

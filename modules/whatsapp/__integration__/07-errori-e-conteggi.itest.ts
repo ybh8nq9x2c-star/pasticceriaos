@@ -137,26 +137,29 @@ describe('errori del gestionale: mai un dato inventato', () => {
     expect(await proposals()).toBe(before);
   });
 
-  // R4 (092): lo scarto di materia prima ora HA la chiave di comando (vedi il caso sotto). L'azione
-  // che il canale non riprende da sola resta provata qui con la vendita a mano.
-  it('errore tecnico durante la conferma di un\'azione che il canale NON riprende da sola: esito NON certo dichiarato, niente «Salvato», niente ripetizione al secondo tap', async () => {
+  const deductions = () => count(w, 'finished_goods_movements', q => q.eq('recipe_id', w.recipes.brioche).eq('movement_type', 'sale_deduction'));
+  it('vendita interrotta prima della scrittura. Il recupero conserva la chiave e la conferma dei pezzi oltre il saldo', async () => {
     const before = await count(w, 'sales');
+    const had = await deductions();
     const out = await w.chat.say('Venduto 2 brioche');
-    expect(buttonsOf(out).buttons[0].title).toBe('Registra vendita');
-    const spy = vi.spyOn(sales, 'ingestSale').mockRejectedValue(new Error('socket hang up'));
+    expect(buttonsOf(out).buttons[0].title).toBe('Vendi comunque');
+    const spy = vi.spyOn(sales, 'ingestSale').mockRejectedValueOnce(new Error('socket hang up'));
     const tapped = await w.chat.tap(verbId(out, 'confirm'));
-    expect(body(tapped)).toMatch(/non ho la certezza dell'esito/);
+    expect(body(tapped)).toMatch(/Non ho ancora la conferma dell'esito/);
     expect(body(tapped)).not.toMatch(/Registrato|Salvato|Vendita salvata|Giacenza aggiornata/i);
     expect(body(tapped)).not.toMatch(/socket hang up/);
     expect(spy).toHaveBeenCalledTimes(1);
-    vi.restoreAllMocks();
-    // Il servizio ora funzionerebbe: il secondo tap NON deve rieseguire.
-    const again = await w.chat.tap(verbId(out, 'confirm'));
-    expect(body(again)).toMatch(/non ho la certezza dell'esito/);
-    expect(body(again)).not.toMatch(/non è andata a buon fine|riscrivimi/);
     expect(await count(w, 'sales')).toBe(before);
+    expect(await deductions()).toBe(had);
+    const again = await w.chat.tap(verbId(out, 'confirm'));
+    expect(body(again)).toMatch(/è registrata, una volta sola/);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls[0][1]).toEqual(spy.mock.calls[1][1]);
+    expect(body(await w.chat.tap(verbId(out, 'confirm')))).toMatch(/Già fatto, non lo ripeto/);
+    expect(await count(w, 'sales')).toBe(before + 1);
+    expect(await deductions()).toBe(had + 1);
     const { data } = await w.db.from('whatsapp_proposals').select('status, receipt').eq('organization_id', w.orgId).order('created_at', { ascending: false }).limit(1).single();
-    expect(data).toMatchObject({ status: 'failed', receipt: null });
+    expect(data).toMatchObject({ status: 'applied', receipt: expect.anything() });
   });
 
   it('R4 · errore tecnico durante la conferma di uno scarto (ora CON chiave di comando): niente «salvato», l\'esito lo verifica il recupero e lo scarto è uno solo', async () => {
@@ -241,25 +244,31 @@ describe('errori del gestionale: mai un dato inventato', () => {
     expect(body(out)).toMatch(/Non ho un valore da darti/);
   });
 
-  it('vendita salvata ma risposta persa, anche il secondo tocco dichiara esito incerto', async () => {
+  it('vendita salvata con risposta persa. Il secondo tocco recupera la ricevuta senza ripetere lo scarico', async () => {
     const before = await count(w, 'sales');
+    const had = await deductions();
     const out = await w.chat.say('Venduto 2 brioche');
     const real = sales.ingestSale;
     const spy = vi.spyOn(sales, 'ingestSale').mockImplementation(async (...args) => {
       await real(...args);
       throw new Error('risposta persa dopo il commit');
     });
-    for (let i = 0; i < 2; i++) {
-      const reply = body(await w.chat.tap(verbId(out, 'confirm')));
-      expect(reply).toMatch(/non ho la certezza dell'esito/);
-      expect(reply).not.toMatch(/non è andata a buon fine|riscrivimi/);
-    }
+    const key = verbId(out, 'confirm');
+    expect(body(await w.chat.tap(key))).toMatch(/Non ho ancora la conferma dell'esito/);
+    expect(await count(w, 'sales')).toBe(before + 1);
+    expect(await deductions()).toBe(had + 1);
+    const reply = body(await w.chat.tap(key));
+    expect(reply).toMatch(/è registrata, una volta sola/);
+    expect(reply).toMatch(/Vendita salvata/);
+    expect(body(await w.chat.tap(key))).toMatch(/Già fatto, non lo ripeto/);
     expect(spy).toHaveBeenCalledTimes(1);
     expect(await count(w, 'sales')).toBe(before + 1);
+    expect(await deductions()).toBe(had + 1);
   });
 
   it('database irraggiungibile durante la conferma: esito NON certo, mai «Non fatto» né il testo di rete', async () => {
     const before = await count(w, 'sales');
+    const had = await deductions();
     const out = await w.chat.say('Venduto 2 brioche');
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     // Così arriva davvero un errore di rete da supabase-js: un oggetto errore senza codice.
@@ -267,9 +276,14 @@ describe('errori del gestionale: mai un dato inventato', () => {
     const tapped = await w.chat.tap(verbId(out, 'confirm'));
     expect(body(tapped)).not.toMatch(INTERNAL);
     expect(body(tapped)).not.toMatch(/Non fatto/);
-    expect(body(tapped)).toMatch(/non ho la certezza dell'esito/);
+    expect(body(tapped)).toMatch(/Non ho ancora la conferma dell'esito/);
     vi.restoreAllMocks();
     expect(await count(w, 'sales')).toBe(before);
+    expect(await deductions()).toBe(had);
+    expect(body(await w.chat.tap(verbId(out, 'confirm')))).toMatch(/è registrata, una volta sola/);
+    expect(body(await w.chat.tap(verbId(out, 'confirm')))).toMatch(/Già fatto, non lo ripeto/);
+    expect(await count(w, 'sales')).toBe(before + 1);
+    expect(await deductions()).toBe(had + 1);
   });
 
   it('regola del gestionale sollevata dal database (codice P0…): il motivo resta detto', async () => {

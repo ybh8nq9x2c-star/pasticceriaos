@@ -59,16 +59,18 @@ export default async function ProductionDetailPage({
   });
   const planReadAt = new Date().toISOString();
   const completed = plan.status === 'completed';
-  const canComplete = plan.status === 'draft' || plan.status === 'in_progress';
+  const open = plan.status === 'draft' || plan.status === 'in_progress';
+  const today = businessToday();
+  const canComplete = open && plan.planDate <= today;
   const pending = isPendingConfirmation(plan.planDate, plan.status);
   const retryHref = `/production/${plan.id}`;
   const requirementsRead = getIngredientRequirements(plan.id);
-  const preparationRead = canComplete ? requirementsRead.then(getPreparationPlan) : Promise.resolve(null);
+  const preparationRead = open ? requirementsRead.then(getPreparationPlan) : Promise.resolve(null);
   const { reads, values } = await settleSources({
     products: canComplete ? getSubstitutes() : Promise.resolve([]),
     bases: preparationRead,
     requirements: requirementsRead,
-    preflight: canComplete ? getPlanPreflight(plan.id) : Promise.resolve(null),
+    preflight: open ? getPlanPreflight(plan.id) : Promise.resolve(null),
     finished: completed ? getFinishedGoodsTheoretical(plan.planDate) : Promise.resolve(null),
     movements: completed ? getPlanMovements(plan.id) : Promise.resolve(null),
     actor: completed ? getPassageActor('production_plan', plan.id, { reportReadFailure: true }) : Promise.resolve(null),
@@ -88,11 +90,10 @@ export default async function ProductionDetailPage({
     canPostRecipe(v.current.lines) || (v.planned && canPostRecipe(v.planned.lines)));
   const preflightShortages = preflight?.exceptions.filter((entry) => entry.kind === 'insufficient_stock').length;
   const toMake = values.bases?.steps ?? [];
-  const today = businessToday();
   const baseMissingNow = toMake.length > 0 && preflight?.exceptions.some(entry =>
     entry.kind === 'insufficient_stock' && values.bases?.productIds.includes(entry.ingredientProductId),
   );
-  const shortage = (values.bases?.purchasing ?? (canComplete ? [] : requirements ?? [])).filter(row => row.estimatedShortage > 0);
+  const shortage = (values.bases?.purchasing ?? (open ? [] : requirements ?? [])).filter(row => row.estimatedShortage > 0);
   const reorderCost = shortage.some((row) => row.estimatedShortageCost !== null)
     ? shortage.reduce((sum, row) => sum + (row.estimatedShortageCost ?? 0), 0)
     : null;
@@ -135,7 +136,8 @@ export default async function ProductionDetailPage({
             </Link>
           )}
           {agentQuestions.length > 0 && (
-            <AgentEntry day={formatDate(plan.planDate, romeDay(new Date()))} subject={`Piano di produzione · ${plan.items.length} ${plan.items.length === 1 ? 'ricetta' : 'ricette'}`} questions={agentQuestions} />
+            <AgentEntry day={formatDate(plan.planDate, romeDay(new Date()))} subject={`Piano di produzione · ${plan.items.length} ${plan.items.length === 1 ? 'ricetta' : 'ricette'}`} questions={agentQuestions}
+              chat={{ context: { page: 'piano', day: plan.planDate, planId: plan.id }, placeholder: 'Chiedi del piano o modifica le dosi…' }} />
           )}
         </div>
       </header>
@@ -170,7 +172,7 @@ export default async function ProductionDetailPage({
           </>
         )}
         {plan.status === 'cancelled' && <p className="text-sm text-ink-muted">Il piano è stato annullato.</p>}
-        {canComplete && (
+        {open && (
           <>
             {pending && (
               <p className="text-sm text-warning-strong">
@@ -195,7 +197,9 @@ export default async function ProductionDetailPage({
               </div>
             )}
             <div className="flex flex-wrap items-start gap-3">
-              <StickyActionBar fixedOnMobile className="lg:w-fit">
+              {!canComplete ? <p className="text-sm text-ink-muted">
+                Puoi confermare la produzione dal {plan.planDate.split('-').reverse().join('/')}. Fino ad allora puoi modificare il piano e verificare gli ingredienti.
+              </p> : <StickyActionBar fixedOnMobile className="lg:w-fit">
                 {incomplete && !canChooseCompleteVersion ? (
                   <a className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-primary px-4 font-semibold text-primary-fg" href="#ricette-incomplete">
                     Verifica le ricette incomplete
@@ -210,7 +214,7 @@ export default async function ProductionDetailPage({
                   key={preflight.versions?.map(v => [v.current.recipeId,v.current.fingerprint,v.total,v.posted].join(':')).join('|')} recipeCount={plan.items.length} totalPortions={totalPortions}
                   preflight={preflight}
                   className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover" />}
-              </StickyActionBar>
+              </StickyActionBar>}
               <form action={handleCancel}>
                 <SubmitButton pendingLabel="Annullamento…"
                   className="min-h-[44px] rounded-xl border border-danger-soft px-4 text-sm font-semibold text-danger-hover hover:bg-danger-light">
@@ -274,6 +278,12 @@ export default async function ProductionDetailPage({
                     <p className="text-xs text-ink-muted" data-testid="plan-item-output">
                       {doseOutputText({ recipeName: item.recipeName, batches: item.batchCount, piecesPerBatch: item.piecesPerBatch, portionsPerBatch: item.basePortions })}
                     </p>
+                    {canComplete && plan.planDate === today && item.batchCount > item.postedBatchCount && (
+                      <Link className="link inline-flex min-h-11 items-center text-sm font-semibold text-primary"
+                        href={`/production?registra=1&recipe=${item.recipeId}&dosi=${Number((item.batchCount - item.postedBatchCount).toFixed(4))}#registra`}>
+                        Registra solo questa ricetta
+                      </Link>
+                    )}
                     {item.notes && <p className="text-xs text-ink-muted">{item.notes}</p>}
                   </div>
                 </div>
@@ -347,7 +357,7 @@ export default async function ProductionDetailPage({
           {reorderCost !== null && <p className="text-sm text-ink-muted">Costo riordino stimato · €{formatCurrency(reorderCost)}</p>}
           {shortage.length > 0 && (
             <div className="space-y-2">
-              {!canComplete && <DraftOrdersButton planId={plan.id} />}
+              {!open && <DraftOrdersButton planId={plan.id} />}
               <Link href={`/orders/new?plan=${plan.id}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
                 Componi l’ordine a mano
               </Link>

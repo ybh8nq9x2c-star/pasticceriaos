@@ -31,7 +31,7 @@ describe('navigazione senza Vendite', () => {
     expect(CUSTOMER_NAV).toHaveLength(1);
     expect(CUSTOMER_NAV[0].title).toBe('Console');
     expect(CUSTOMER_NAV[0].items.map((i) => [i.label, i.href])).toEqual([
-      ['Oggi', '/dashboard'], ['Da confermare', '/activity'], ['Banco', '/banco'], ['Analytics', '/analytics'], ['Impostazioni', '/settings'],
+      ['Oggi', '/dashboard'], ['Da confermare', '/activity?coda=oggi'], ['Banco', '/banco'], ['Analytics', '/analytics'], ['Impostazioni', '/settings'],
     ]);
   });
 
@@ -75,7 +75,7 @@ describe('navigazione senza Vendite', () => {
   });
 
   it('«Da confermare» ha una sola voce (Console): non si ripete fra le operative', () => {
-    expect(allItems.filter((i) => i.href === '/activity')).toHaveLength(1);
+    expect(allItems.filter((i) => i.href === '/activity?coda=oggi')).toHaveLength(1);
   });
 
   it('i vecchi percorsi delle vendite accendono Analytics nella Console', () => {

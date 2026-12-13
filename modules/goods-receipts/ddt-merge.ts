@@ -7,7 +7,7 @@
 //   • prima riga attesa dello stesso prodotto ancora libera in bozza
 //     (ricevuto == già a magazzino) e con unità convertibile → la quantità del
 //     DDT diventa la PROPOSTA di ricevuto (si somma a quanto già a magazzino);
-//     il lotto del DDT va sulla riga se la riga non ne ha uno;
+//     il lotto del DDT sostituisce quello di un arrivo già contabilizzato.
 //   • altrimenti la riga del DDT resta una riga in più (merce non attesa o
 //     unità non convertibile), che la revisione mostra come eccezione.
 // Le righe del DDT senza prodotto restano righe da associare.
@@ -69,7 +69,7 @@ export function mergeDdtIntoSession<T>(
     updates.push({
       lineId: target.id,
       qtyReceived: Math.round((target.qtyPosted + converted) * 10000) / 10000,
-      lotNumber: target.lotNumber ?? (d.lotNumber || null),
+      lotNumber: target.qtyPosted > 0 ? d.lotNumber || null : target.lotNumber ?? (d.lotNumber || null),
     });
   }
   return { updates, extras };

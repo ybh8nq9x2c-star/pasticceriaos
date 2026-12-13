@@ -25,9 +25,11 @@ describe('quickProduceSchema (092)', () => {
     expect(quickProduceSchema.safeParse({ recipeId: RECIPE, batchCount: 1, actualOutput: 'tanti' }).success).toBe(false);
   });
 
-  it('le infornate restano intere e almeno 1; la chiave deve essere un identificativo', () => {
+  it('accetta dosi positive fino a quattro decimali e valida la chiave', () => {
     expect(quickProduceSchema.safeParse({ recipeId: RECIPE, batchCount: 0 }).success).toBe(false);
-    expect(quickProduceSchema.safeParse({ recipeId: RECIPE, batchCount: 1.5 }).success).toBe(false);
+    expect(quickProduceSchema.parse({ recipeId: RECIPE, batchCount: '3,5', actualOutput: 70 })).toMatchObject({ batchCount: 3.5, actualOutput: 70 });
+    expect(quickProduceSchema.safeParse({ recipeId: RECIPE, batchCount: 0.5 }).success).toBe(true);
+    expect(quickProduceSchema.safeParse({ recipeId: RECIPE, batchCount: 0.00001 }).success).toBe(false);
     expect(quickProduceSchema.safeParse({ recipeId: RECIPE, batchCount: 1, requestKey: 'x' }).success).toBe(false);
   });
 });

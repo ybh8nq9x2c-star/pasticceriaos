@@ -22,7 +22,7 @@ import { AlertTriangle, ChevronDown } from 'lucide-react';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import { sectionSource } from '@/lib/source-status';
 import { romeToday } from '@/modules/inventory/answer';
-import { getHomePulse } from '@/modules/reporting/service';
+import { getHomePulse } from '@/modules/reporting/pulse-service';
 import { ChannelChip } from '@/components/today/ChannelChip';
 import { HomeCosts, HomeCostsFallback } from '@/components/today/HomeCosts';
 import { HomeLive } from '@/components/today/HomeLive';
@@ -32,6 +32,9 @@ import { IncomingOrders } from '@/components/orders/IncomingOrders';
 import { RepeatOrderLink } from '@/components/orders/RepeatOrderLink';
 import { incomingOrders } from '@/modules/ordering/service';
 import { TomorrowCard } from '@/components/today/TomorrowCard';
+import { Shift } from '@/components/today/Shift';
+import { shiftFocus } from '@/modules/reporting/shift';
+import { readShift } from '@/modules/reporting/shift-service';
 import { readTodayFocus } from './read-today-focus';
 
 export const metadata: Metadata = { title: 'Oggi' };
@@ -51,8 +54,11 @@ export default async function TodayPage() {
   // nell'impronta ma non sullo schermo, e la home non si rileggeva più.
   const pulse = await getHomePulse(romeToday(new Date())).catch(() => null);
   const home = await readTodayFocus({ channel: true });
-  const arrivals = home.canWrite ? await incomingOrders().catch(() => null) : null;
-  const { focus, today, canWrite, plan, planRead, counter, counterRead, channel } = home;
+  const [arrivals, shift] = await Promise.all([
+    home.canWrite ? incomingOrders().catch(() => null) : null, readShift(home.today, home),
+  ]);
+  const focus = shiftFocus(home.focus, shift);
+  const { today, canWrite, plan, planRead, counter, counterRead, channel } = home;
   const blocker = focus.blocker;
 
   const totals = counter?.reduce(
@@ -72,8 +78,9 @@ export default async function TodayPage() {
         <h1 className="text-2xl font-bold sm:text-3xl">
           Oggi <time dateTime={today} className="font-normal text-ink-muted">· {workDay(today)}</time>
         </h1>
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <p className="f0b-label min-w-0 break-words text-ink-muted">{home.orgName}</p>
+        <div className="flex items-center justify-between gap-x-2">
+          <p className="f0b-label min-w-0 truncate text-ink-muted" title={home.orgName}>{home.orgName}</p>
+          <Link className="inline-flex min-h-[44px] shrink-0 items-center text-sm font-semibold text-primary link" href="#turno" aria-label="Stato del turno"><span className="sm:hidden">Turno</span><span className="hidden sm:inline">Stato del turno</span></Link>
           <ChannelChip access={channel} />
         </div>
       </header>
@@ -92,7 +99,7 @@ export default async function TodayPage() {
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-5">
-        <HomePlan plan={plan} read={planRead} canWrite={canWrite} today={today} className="lg:col-start-1 lg:row-start-1" />
+        <HomePlan plan={plan} counter={counter} confirmedZeros={shift.confirmedZeros} read={planRead} canWrite={canWrite} today={today} className="lg:col-start-1 lg:row-start-1" />
 
         <TodayFocusBlock focus={focus} orgId={home.orgId} userId={home.userId} className="lg:col-start-2 lg:row-span-2 lg:row-start-1" />
 
@@ -117,6 +124,8 @@ export default async function TodayPage() {
         <Suspense fallback={null}>
           <TomorrowCard today={today} className="lg:col-start-1 lg:row-start-3" />
         </Suspense>
+
+        <Shift shift={shift} />
 
         <section aria-labelledby="counter-title" data-testid="today-performance" className="space-y-2 rounded-xl border border-border bg-surface-2 p-4 sm:p-5 lg:col-span-2">
           <div className="flex flex-wrap items-center justify-between gap-x-4">

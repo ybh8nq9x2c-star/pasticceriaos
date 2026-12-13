@@ -78,7 +78,7 @@ export function MakeBase({ recipeId, base, expected, today, initialDoses, snapsh
       <input type="hidden" name="actual" value={quantity} />
       <div className="grid grid-cols-2 gap-3">
         <label>Dosi preparate
-          <input name="doses" type="number" min="1" max="100000" required inputMode="numeric"
+          <input name="doses" type="number" min="0.0001" step="0.0001" max="100000" required inputMode="decimal"
             className={field} value={doses} onChange={e => setDoses(e.target.value)} />
         </label>
         <label>Resa effettiva ({base.unit})
@@ -86,7 +86,7 @@ export function MakeBase({ recipeId, base, expected, today, initialDoses, snapsh
             placeholder={String(planned)} value={actual} className={field} onChange={e => setActual(e.target.value)} />
         </label>
       </div>
-      <UsageFields obtained={actual} key={key + ':' + doses} row={{...snapshot,total:Number(doses)}} products={products} />
+      <UsageFields obtained={actual} key={key} row={{...snapshot,total:Number(doses)}} products={products} />
       <p className="text-sm">Uso i consumi indicati e la ricetta per i campi vuoti. Il nuovo lotto scade il {addDays(today, base.expiry_days).split('-').reverse().join('/')}.</p>
       <button disabled={pending || !doses} className={button}>
         {pending ? 'Registrazione…' : `Carica ${formatQuantityFull(Number(quantity))} ${base.unit} in magazzino`}

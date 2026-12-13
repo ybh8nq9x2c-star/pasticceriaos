@@ -4,7 +4,7 @@
 // =============================================================================
 
 import { createClient } from '@/lib/supabase/server';
-import { mapSupabaseError, NotFoundError } from '@/lib/errors';
+import { BusinessRuleError, mapSupabaseError, NotFoundError } from '@/lib/errors';
 import type { Database, ReceiptStatus } from '@/lib/database.types';
 // 094: tabelle, colonne e RPC nuove si leggono dai tipi rigenerati dal database (scripts/db/gen-types.sh).
 import type { Database as GeneratedDatabase, Json } from '@/lib/database.generated';
@@ -156,13 +156,17 @@ export async function applyScan(
   return { replayed: r.replayed === true, lineId: r.line_id ?? null, link: r.link ?? 'new_line' };
 }
 
-export async function patchLine(lineId: string, fields: LineUpdate): Promise<void> {
-  // Tipi rigenerati: la riga porta anche le colonne della 094 (motivo, provenienza).
+export async function patchLine(lineId: string, fields: LineUpdate, seenPosted?: number): Promise<void> {
   const supabase = await createClient<GeneratedDatabase>();
-  const { error } = await supabase
-    .from('purchase_receipt_lines')
-    .update(fields)
-    .eq('id', lineId);
+  const query = supabase.from('purchase_receipt_lines').update(fields).eq('id', lineId);
+  // Un altro carico tra la lettura del progressivo e il salvataggio non può ridurre il nuovo arrivo.
+  if (seenPosted !== undefined) {
+    const { data, error } = await query.eq('qty_posted', seenPosted).select('id').maybeSingle();
+    if (error) throw mapSupabaseError(error);
+    if (!data) throw new BusinessRuleError('La quantità a magazzino è cambiata. Riapri il ricevimento prima di aggiungere altra merce.');
+    return;
+  }
+  const { error } = await query;
   if (error) throw mapSupabaseError(error);
 }
 

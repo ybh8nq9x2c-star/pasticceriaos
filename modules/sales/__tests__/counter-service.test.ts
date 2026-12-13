@@ -25,7 +25,7 @@ vi.mock('@/modules/customers/service', () => ({
 vi.mock('../repository', () => ({
   readCounterPrices: async () => [{ id: BRIOCHE, sell_price_per_portion: 1.5, base_portions: 20, yield_quantity: 20, yield_unit: 'pz' }],
   findSaleIdByExternal: async () => state.existing,
-  listQuickSalePiecesSince: async (_org: string, since: string) => { state.asked.quickSince.push(since); if (state.quick instanceof Error) throw state.quick; return state.quick; },
+  listQuickSalePiecesSince: async (_org: string, since: string) => { state.asked.quickSince.push(since); if (state.quick instanceof Error) throw state.quick; return { passage: state.quick, linked: {} }; },
 }));
 vi.mock('../service', () => ({ ingestSale: (...a: unknown[]) => ingestSale(...a) }));
 

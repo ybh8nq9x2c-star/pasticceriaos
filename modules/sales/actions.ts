@@ -10,7 +10,8 @@ import { getErrorMessage } from '@/lib/errors';
 import { formField, type ActionState } from '@/lib/utils';
 
 /** V5: l'esito porta l'id della vendita, per aprire la ricevuta di passaggio. */
-export type RecordSaleState = ActionState | { status: 'success'; message?: string; saleId: string; replayed?: boolean };
+export type RecordSaleState = ActionState | { status: 'success'; message?: string; saleId: string; replayed?: boolean }
+  | { status: 'confirm'; warning: SaleWarning; fingerprint: string; changed: boolean };
 import * as analytics from './analytics';
 import * as service from './service';
 import * as counter from './counter-service';
@@ -19,6 +20,7 @@ import { saleWarning, type SaleWarning } from './counter-availability';
 function revalidateSales() {
   revalidatePath('/analytics');
   revalidatePath('/banco');
+  revalidatePath('/inventory/ritiri');
   revalidatePath('/inventory');
   revalidatePath('/inventory/movements');
   revalidatePath('/dashboard');
@@ -47,13 +49,24 @@ export async function recordSaleAction(_prev: RecordSaleState, formData: FormDat
       lines,
     };
     const orderId = formField(formData, 'orderId');
-    const summary = orderId ? await service.sellPickup(sale, {
-      orderId, requestKey: formField(formData, 'requestKey'), previousSales: formField(formData, 'previousSales'), expectedPaid: formField(formData, 'expectedPaid'),
-      collect: formField(formData, 'collect') ?? 0,
-    }) : await service.ingestSale('manual', sale);
+    let summary;
     if (orderId) {
+      summary = await service.sellPickup(sale, {
+        orderId, requestKey: formField(formData, 'requestKey'), previousSales: formField(formData, 'previousSales'), expectedPaid: formField(formData, 'expectedPaid'),
+        collect: formField(formData, 'collect') ?? 0,
+      });
       revalidatePath('/customers');
       revalidatePath('/customers/' + orderId);
+    } else {
+      const result = await counter.recordManualSale(sale, formField(formData, 'confirmed') || undefined);
+      if (result.kind === 'confirm') {
+        return { status: 'confirm', warning: saleWarning(result.check), fingerprint: result.fingerprint, changed: result.changed };
+      }
+      if (result.kind === 'replay') {
+        revalidateSales();
+        return { status: 'success', message: 'Vendita già registrata.', saleId: result.saleId, replayed: true };
+      }
+      summary = result.summary;
     }
     revalidateSales();
 
@@ -70,7 +83,6 @@ export async function recordSaleAction(_prev: RecordSaleState, formData: FormDat
 
 /** Esito della vendita rapida: registrata, oppure «serve conferma» con l'avviso calcolato sul server. */
 export type CounterSaleState = RecordSaleState
-  | { status: 'confirm'; warning: SaleWarning; fingerprint: string; changed: boolean }
   | { status: 'stale'; message: string };
 
 /**

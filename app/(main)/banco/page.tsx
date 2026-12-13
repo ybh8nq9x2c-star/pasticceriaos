@@ -5,6 +5,10 @@ import { AgentEntry } from '@/components/agent/AgentEntry';
 import { LinkPending } from '@/components/ui/LinkPending';
 import { formatDate } from '@/modules/whatsapp/language';
 import { requireSession } from '@/modules/identity/service';
+import { getHomePulse } from '@/modules/reporting/pulse-service';
+import { HomeLive } from '@/components/today/HomeLive';
+import { PendingSales, ShiftAlerts } from '@/components/today/Shift';
+import { pendingSales, shiftAlerts } from '@/modules/reporting/shift';
 import { getFinishedGoodsTheoretical } from '@/modules/reporting/service';
 import { counterDay, getCounterPrices, getQuickSoldToday } from '@/modules/sales/counter-service';
 import { listOrderAccounts } from '@/modules/customers/quote-service';
@@ -28,6 +32,7 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
   const session = await requireSession();
   // La giornata del laboratorio è quella di Roma, la stessa per registro, ritiri e controllo della vendita sul server.
   const today = counterDay();
+  const pulse = await getHomePulse(today).catch(() => null);
   const { values, reads } = await settleSources(
     { banco: getFinishedGoodsTheoretical(today), righe: listOrderAccounts(today), rapide: getQuickSoldToday(today), regime: getSalesRegime(), cassa: getSalesDaily(romeToday(), romeToday()) },
     { banco: 'registro del banco di oggi', righe: 'ritiri di oggi', rapide: 'vendite rapide di oggi', regime: 'regime delle vendite', cassa: 'scontrini di oggi' },
@@ -44,7 +49,7 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
   // di oggi: una lettura che cresce con lo storico e che il Banco rifaceva a ogni vendita.
   const pickups = (values.righe ?? [])
     .filter(({ order }) => order.status !== 'delivered' && order.status !== 'cancelled')
-    .map(({ order: o, due }) => ({ due, id: o.id, customerName: o.customerName, pickupTime: o.pickupTime, piecesCount: o.items.reduce((sum, item) => sum + item.quantity, 0) }))
+    .map(({ order: o, due, paid }) => ({ due, paid, total: o.totalAmount, id: o.id, customerName: o.customerName, pickupTime: o.pickupTime, piecesCount: o.items.reduce((sum, item) => sum + item.quantity, 0) }))
     .sort((a, b) => (a.pickupTime ?? '99').localeCompare(b.pickupTime ?? '99'));
   const canWrite = session.role !== 'viewer';
   // Pezzi liberi ora (O-01): a banco secondo il registro meno i ritiri di oggi ancora aperti. Le dosi ancora da
@@ -74,7 +79,10 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="f0b-page mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
+      <HomeLive pulse={pulse} />
       <h1 className="text-3xl font-bold">Banco</h1>
+      {!canWrite && <p className="text-ink-muted">Sola lettura. Puoi controllare i prodotti e i ritiri. Per registrare un’operazione chiedi al titolare di cambiare il tuo ruolo.</p>}
+      <ShiftAlerts compact alerts={shiftAlerts(availability)} />
 
       {manualSales ? (
       <section aria-labelledby="vendita" className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
@@ -148,6 +156,7 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
       </section>
       )}
 
+      <PendingSales accounts={pendingSales(values.righe ?? [], manualSales)} canWrite={canWrite} />
       <section aria-labelledby="ritiri" className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
         <h2 id="ritiri" className="text-2xl font-bold">Ritiri di oggi</h2>
         {!reads.righe.ok ? null : pickups.length === 0 ? (
@@ -158,6 +167,7 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
               <li key={o.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
                 <span className="shrink-0 font-mono tnum">{o.pickupTime ? o.pickupTime.slice(0, 5) : 'Orario da definire'}</span>
                 <span className="min-w-0 flex-1 break-words">{o.customerName}</span>
+                {o.total != null && o.paid > 0 && <span className="text-sm tnum">Totale €{formatCurrency(o.total)} · ricevuti €{formatCurrency(o.paid)}</span>}
                 {o.due != null && <span className="text-sm font-semibold tnum">{o.due > 0 ? 'Saldo €' + formatCurrency(o.due) : 'Saldato'}</span>}
                 <QuantityFact quantity={o.piecesCount} unit="pz" size="display" />
               </li>
@@ -168,7 +178,7 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
         {/* «Prossimi ritiri»: la stessa risposta della chat (coperti, mancanti, pronti) subito all'apertura. Il Banco
             ha un tetto di sei gesti (F0b): l'ingresso prende il posto del collegamento, che resta nel pannello. */}
         {reads.righe.ok && (
-          <AgentEntry label="Prossimi ritiri" autoAsk day={formatDate(romeToday(), romeToday())} subject="Banco · ritiri dei clienti"
+          <AgentEntry label="Prossimi ritiri" refreshToken={pulse} autoAsk day={formatDate(romeToday(), romeToday())} subject="Banco · ritiri dei clienti"
             questions={[
               { label: 'Prossimi ritiri', ask: { question: 'ritiri.oggi' } },
               { label: 'Saldi di oggi', say: 'Quanto devo incassare oggi dai ritiri?' },
@@ -176,6 +186,8 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
             ]}
             links={[
               { label: 'Apri i ritiri', href: '/customers' },
+              ...(canWrite ? [{ label: 'Nuova prenotazione', href: '/customers/new' }] : []),
+              { label: 'Stato del turno', href: '/dashboard#turno' },
               { label: 'Preventivi', href: '/customers/quotes' },
               ...(!pickups.length ? [{ label: 'Vedi altri giorni', href: '/inventory/ritiri' }] : []),
             ]} />

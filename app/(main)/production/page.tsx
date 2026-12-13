@@ -13,7 +13,7 @@ import { favoritesCookie, readFavorites } from '@/modules/production/favorites';
 import { canPostRecipe } from '@/modules/production/preflight';
 import { FavoriteRecipes } from '@/components/production/FavoriteRecipes';
 import { getSalesRegime } from '@/modules/sales/analytics';
-import { businessDayOf } from '@/lib/business-calendar';
+import { businessDayOf, businessToday } from '@/lib/business-calendar';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AgentEntry } from '@/components/agent/AgentEntry';
@@ -21,8 +21,9 @@ import { Preparations } from '@/components/production/Preparations';
 import { LotLabels } from '@/components/production/LotLabels';
 import { LinkPending } from '@/components/ui/LinkPending';
 import { ChevronRight } from 'lucide-react';
-import { getUsageRecipe, getSubstitutes, listPlans } from '@/modules/production/service';
+import { getDailyRuns, getUsageRecipe, getSubstitutes, listPlans } from '@/modules/production/service';
 import { listRecipes } from '@/modules/catalog/service';
+import { quickProduceSchema } from '@/modules/production/schemas';
 import { QuickProduceForm, type SelectedRecipe } from '@/components/production/QuickProduceForm';
 import { producedHref } from '@/lib/production-links';
 import { isPendingConfirmation } from '@/modules/production/status';
@@ -79,23 +80,32 @@ async function Favorites() {
     favorites={favorites} manual={regime?.regime === 'manual'} />;
 }
 
-export default async function ProductionPage(props: { searchParams: Promise<{ registra?: string; recipe?: string; base?: string; dosi?: string; piano?: string; lotto?: string }> }) {
+export default async function ProductionPage(props: { searchParams: Promise<{ registra?: string; recipe?: string; base?: string; dosi?: string; ottenuti?: string; invio?: string; piano?: string; lotto?: string }> }) {
   const searchParams = await props.searchParams;
-  const registering = searchParams.registra === '1' || !!searchParams.recipe;
+  const preset = quickProduceSchema.safeParse({
+    recipeId: searchParams.recipe, batchCount: searchParams.dosi, actualOutput: searchParams.ottenuti,
+    requestKey: searchParams.invio,
+  }).data;
+  const requested = searchParams.registra === '1' || !!searchParams.recipe;
   const [plans, session] = await Promise.all([listPlans(), requireSession()]);
 
+  const registering = requested && session.role !== 'viewer';
   // Sezione «Registra una produzione fatta»: ricette attive e, se scelta, la ricetta con
   // dosi, pezzi per infornata e impronta (la conferma la confronta in transazione).
   const recipes = registering ? await listRecipes() : [];
   let selected: SelectedRecipe | null = null;
   if (registering && searchParams.recipe) {
     try {
-      const [snapshot,products] = await Promise.all([getUsageRecipe(searchParams.recipe),getSubstitutes()]);
+      const [snapshot, products, runs] = await Promise.all([
+        getUsageRecipe(searchParams.recipe), getSubstitutes(), getDailyRuns(businessToday()).catch(() => []),
+      ]);
       if (snapshot) {
         const r = snapshot.current;
         selected = {
           id:r.recipeId, name:r.name, outputPerBatch:r.output, fingerprint:r.fingerprint,
           complete:canPostRecipe(r.lines), snapshot, products,
+          recent: runs.filter(run => run.recipeId === r.recipeId && Date.now() - Date.parse(run.at) <= 15 * 60_000)
+            .map(run => ({ doses: run.doses, pieces: run.declared ?? run.expected })),
         };
       }
     } catch {
@@ -110,7 +120,7 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
       <PageHeader
         title="Produzione"
         subtitle={`${plans.length} piano/i`}
-        action={
+        action={session.role === 'viewer' ? <p className="text-sm text-ink-muted">Sola lettura · puoi consultare i piani e i lotti.</p> :
           <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
             <Link
               href={producedHref()}
@@ -136,7 +146,7 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
         }
       />
 
-      {!registering && <Favorites />}
+      {!registering && session.role !== 'viewer' && <Favorites />}
       <AgentEntry day="Oggi" subject="Produzione e lotti" className="mb-4"
         questions={[
           { label: 'Semilavorati disponibili', say: 'Quali semilavorati ho?' },
@@ -147,7 +157,9 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
       {!registering && <Preparations recipeId={searchParams.base} doses={searchParams.dosi} planId={searchParams.piano} />}
       {registering && (
         <div className="mb-5">
-          <QuickProduceForm key={selected?.fingerprint + (selected?.id ?? '')}
+          <QuickProduceForm key={selected?.fingerprint + (selected?.id ?? '') + (preset?.requestKey ?? '')}
+            initialKey={preset?.requestKey} initialBatches={preset?.batchCount.toString()}
+            initialObtained={preset?.actualOutput?.toString()}
             recipes={recipes.map((r) => ({ id: r.id, name: r.name, basePortions: r.basePortions }))}
             selected={selected}
           />

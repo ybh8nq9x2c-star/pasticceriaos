@@ -25,7 +25,7 @@ import { formatQuantityFull } from './units';
 
 type FocusArea = 'orders' | 'lots' | 'counter' | 'receipts' | 'drafts';
 type OptionalArea = 'plan' | 'requirements';
-export type FocusKind = 'shortage' | 'delivery' | 'receipt' | 'expiry' | 'dispatch' | 'leftovers' | 'units' | 'resume';
+export type FocusKind = 'pickup' | 'channel' | 'shortage' | 'delivery' | 'receipt' | 'expiry' | 'dispatch' | 'leftovers' | 'units' | 'resume';
 
 export interface FocusTask {
   kind: FocusKind;

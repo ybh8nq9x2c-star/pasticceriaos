@@ -94,10 +94,15 @@ describe('il giorno della pagina nell\'interprete (defaultDay)', () => {
     expect(web('venerdì facciamo 40 brioche')[0]).toMatchObject({ draft: { payload: { planDate: '2026-12-04' } } });
   });
 
-  it('ciò che non è pianificazione resta su oggi: vendite, sfornate, piano completato, giacenze', () => {
-    for (const text of ['ho venduto 12 brioche', 'ho sfornato 40 brioche', 'piano completato', 'quanto burro mi resta?', 'buttati 2 kg di burro']) {
+  it('ciò che non è pianificazione resta su oggi: vendite, sfornate, giacenze', () => {
+    for (const text of ['ho venduto 12 brioche', 'ho sfornato 40 brioche', 'quanto burro mi resta?', 'buttati 2 kg di burro']) {
       expect(web(text), text).toEqual(plain(text));
     }
+  });
+
+  it('anche il completamento senza data riguarda il piano aperto, così una bozza futura non chiude oggi', () => {
+    expect(web('piano completato')[0]).toMatchObject({ draft: { actionId: 'production.plan_complete', payload: { planDate: DAY } } });
+    expect(web('completa il piano di oggi')[0]).toMatchObject({ draft: { payload: { planDate: CTX.today } } });
   });
 
   it('senza giorno della pagina nulla cambia (Telegram e WhatsApp)', () => {

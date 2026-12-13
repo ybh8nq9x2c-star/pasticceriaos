@@ -285,6 +285,8 @@ export async function updateLineAction(
     await service.updateLine({
       lineId: formField(formData, 'lineId'),
       qtyReceived: formField(formData, 'qtyReceived'),
+      qtyArrived: formField(formData, 'qtyArrived'),
+      seenPosted: formField(formData, 'seenPosted'),
       lotNumber: formField(formData, 'lotNumber'),
       expiryDate: formField(formData, 'expiryDate'),
       discrepancyReason: formField(formData, 'discrepancyReason'),

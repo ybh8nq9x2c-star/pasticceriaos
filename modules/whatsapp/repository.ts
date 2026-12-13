@@ -73,6 +73,7 @@ export interface Acquisition {
 
 export type ProposalStatus = 'open' | 'applying' | 'applied' | 'failed' | 'cancelled' | 'expired' | 'superseded' | 'revoked';
 export interface ProposalRow {
+  whatsapp_links?: { channel: LinkChannel } | null;
   id: string;
   organization_id: string;
   /** Chat in cui vive la proposta; null = bozza nata nell'app (098), che «riprendi» lega alla chat di chi l'ha aperta. */
@@ -507,12 +508,41 @@ export async function listApplyingProposals(linkId: string): Promise<ProposalRow
 
 /** Scritture in attesa di conferma (o con conferma rimasta a metà) aperte in chat da questa persona: le mostra il sito. */
 export async function listMemberProposals(userId: string, organizationId: string): Promise<ProposalRow[]> {
-  const { data, error } = await db().from('whatsapp_proposals').select('*')
+  const { data, error } = await db().from('whatsapp_proposals').select('*, whatsapp_links(channel)')
     .eq('user_id', userId).eq('organization_id', organizationId).eq('kind', 'write').is('pending', null)
     .or(`status.eq.applying,and(status.eq.open,expires_at.gt.${new Date().toISOString()})`)
-    .order('created_at', { ascending: false }).limit(10);
+    .order('created_at', { ascending: false }).order('id');
   if (error) throw mapSupabaseError(error);
   return (data ?? []) as ProposalRow[];
+}
+
+export async function memberWork(userId: string, orgId: string) {
+  const [open, last] = await Promise.all([
+    db().from('whatsapp_proposals').select('id, kind, pending, summary, status, whatsapp_links(channel)')
+      .eq('user_id', userId).eq('organization_id', orgId)
+      .or(`status.eq.applying,and(status.eq.open,expires_at.gt.${new Date().toISOString()})`).order('updated_at', { ascending: false }),
+    db().from('whatsapp_proposals').select('id, receipt, applied_at')
+      .eq('user_id', userId).eq('organization_id', orgId).eq('status', 'applied').eq('kind', 'write')
+      .not('receipt', 'is', null).order('applied_at', { ascending: false }).limit(5),
+  ]);
+  if (open.error || last.error) throw mapSupabaseError(open.error ?? last.error!);
+  const active = open.data as unknown as Pick<ProposalRow, 'id' | 'kind' | 'pending' | 'summary' | 'status' | 'whatsapp_links'>[];
+  const receipts = last.data as unknown as { id: string; receipt: { lines: string[] }; applied_at: string }[];
+  return {
+    active: active.length,
+    questions: active.filter(p => p.kind !== 'write' || p.pending).map(p => ({
+      id: p.id, question: p.summary, channel: p.whatsapp_links?.channel,
+    })),
+    receipts: receipts.map(p => ({ id: p.id, lines: p.receipt.lines, at: p.applied_at })),
+  };
+}
+
+export async function memberPulse(userId: string, orgId: string) {
+  const { data, error } = await db().from('whatsapp_proposals').select('id,status,revision,updated_at')
+    .eq('user_id', userId).eq('organization_id', orgId)
+    .or(`status.eq.applying,and(status.eq.open,expires_at.gt.${new Date().toISOString()})`).order('id');
+  if (error) throw mapSupabaseError(error);
+  return data;
 }
 
 /**
@@ -526,6 +556,25 @@ export async function listResumableDrafts(userId: string, organizationId: string
     .order('updated_at', { ascending: false }).limit(10);
   if (error) throw mapSupabaseError(error);
   return (data ?? []) as ProposalRow[];
+}
+
+/** Stesso DDT e stessa persona, anche se la bozza non rientra nelle ultime dieci della coda.
+ * Le risposte intermedie («Collega», «Salva») non sono proposte di carico. */
+export async function findPracticeProposal(
+  userId: string, organizationId: string, receiptId: string, documentId: string | null, linkId?: string,
+): Promise<ProposalRow | null> {
+  let query = db().from('whatsapp_proposals').select('*')
+    .eq('user_id', userId).eq('organization_id', organizationId).eq('kind', 'write').is('pending', null)
+    .eq('action_id', 'receipts.practice').eq('payload->draft->payload->>receiptId', receiptId)
+    .is('payload->draft->payload->>answer', null)
+    .or(`status.eq.applying,and(status.eq.open,expires_at.gt.${new Date().toISOString()})`);
+  if (linkId) query = query.eq('link_id', linkId);
+  const doc = 'payload->draft->payload->>documentId';
+  query = documentId ? query.eq(doc, documentId) : query.is(doc, null);
+  const { data, error } = await query.order('updated_at', { ascending: false });
+  if (error) throw mapSupabaseError(error);
+  const rows = (data ?? []) as ProposalRow[];
+  return rows.find((p) => p.status === 'applying') ?? rows[0] ?? null;
 }
 
 /** La proposta di una persona con quella chiave di richiesta: la pagina dell'app ne usa una per tutta la visita. */

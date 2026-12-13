@@ -23,6 +23,9 @@ describe('produzioni da controllare prima del conteggio', () => {
       { id: first, date: '2026-12-10', batches: 3 },
     ]);
   });
+  it('include il residuo frazionario prima del conteggio lotti', () => {
+    expect(plansToCheck([{ ...line, batch_count: 3.5 }])).toEqual([{ id: first, date: '2026-12-10', batches: 0.5 }]);
+  });
   it('una riga incompleta rende la fonte non disponibile', () => {
     expect(() => plansToCheck([{ ...line, posted_batch_count: null }])).toThrow();
     expect(() => plansToCheck([{ ...line, production_plans: null }])).toThrow();

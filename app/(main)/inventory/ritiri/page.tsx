@@ -74,7 +74,7 @@ export default async function PickupsPage(props: { searchParams: Promise<{ data?
   }
   const answer = coverage ? coverageAnswer(coverage, (iso) => formatDate(iso, today)) : null;
   const simulateHref = answer?.offer
-    ? `/production/simula?data=${answer.offer.planDate}&r=${answer.offer.items.map((i) => `${i.recipeId}.${i.batchCount * i.piecesPerBatch}p`).join(',')}${answer.offer.existing ? `&m=${answer.offer.existing}` : ''}`
+    ? `/production/simula?data=${answer.offer.planDate}&r=${answer.offer.items.map((i) => Number.isInteger(i.batchCount) ? `${i.recipeId}.${i.batchCount * i.piecesPerBatch}p` : `${i.recipeId}.${i.batchCount}b`).join(',')}${answer.offer.existing ? `&m=${answer.offer.existing}` : ''}`
     : null;
 
   const shortcuts = [

@@ -4,7 +4,6 @@
 // e delega al repository. Nessuna business logic nei componenti UI.
 // =============================================================================
 
-import { createHash } from 'node:crypto';
 import { requireOrgId } from '@/modules/identity/service';
 import { requireSupplierSession } from '@/modules/identity/workspace';
 import { todayISODate } from '@/lib/utils';
@@ -114,17 +113,6 @@ export async function getRecipeCostBreakdown(recipeId: string): Promise<RecipeCo
 export async function getRecipeCostBreakdowns(recipeIds: string[]): Promise<Map<string, RecipeCostLine[]>> {
   const orgId = await requireOrgId();
   return repo.listRecipeCostBreakdowns(orgId, [...new Set(recipeIds)]);
-}
-
-/**
- * Impronta della home del giorno per l'organizzazione corrente. Non contiene
- * dati: solo un hash che cambia quando cambiano piano, ricevimenti aperti,
- * ordini aperti o prezzi. Serve alla home già aperta per rileggersi da sola.
- */
-export async function getHomePulse(today: string): Promise<string> {
-  const orgId = await requireOrgId();
-  const rows = await repo.getTodayPulseRows(orgId, today);
-  return createHash('sha256').update(JSON.stringify([orgId, today, rows])).digest('hex').slice(0, 24);
 }
 
 export async function getMonthlySpend(monthsBack = 6): Promise<MonthlySpend[]> {

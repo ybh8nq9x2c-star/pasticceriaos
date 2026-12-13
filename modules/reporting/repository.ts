@@ -5,6 +5,7 @@
 // Nessun fallback statico: gli errori risalgono al service/page.
 // =============================================================================
 
+import { addDays } from '@/lib/business-calendar';
 import type { Database } from '@/lib/database.types';
 import { createClient } from '@/lib/supabase/server';
 import type { Database as GeneratedDatabase } from '@/lib/database.generated';
@@ -646,10 +647,19 @@ export async function listRecipeCostBreakdowns(
  */
 export async function getTodayPulseRows(orgId: string, today: string): Promise<unknown[]> {
   const supabase = await createClient();
+  const current = await createClient<GeneratedDatabase>();
+  const days = [today, addDays(today, 1)];
   const reads = await Promise.all([
     supabase.from('production_plans')
-      .select('id, status, updated_at, production_plan_items(recipe_id, batch_count, posted_batch_count)')
-      .eq('organization_id', orgId).eq('plan_date', today).neq('status', 'cancelled'),
+      .select('id, plan_date, status, updated_at, production_plan_items(recipe_id, batch_count, posted_batch_count)')
+      .eq('organization_id', orgId).in('plan_date', days).neq('status', 'cancelled').order('id'),
+    current.from('organizations').select('sales_regime, sales_regime_since').eq('id', orgId),
+    current.from('customer_orders').select('id, updated_at, status, pickup_date, pickup_time, total_amount')
+      .eq('organization_id', orgId).in('pickup_date', days).order('id'),
+    current.from('customer_order_sales').select('sale_id, created_at', { count: 'exact' })
+      .eq('organization_id', orgId).order('created_at', { ascending: false }).order('sale_id').limit(1),
+    current.from('customer_payments').select('id, created_at', { count: 'exact' })
+      .eq('organization_id', orgId).order('created_at', { ascending: false }).order('id').limit(1),
     supabase.from('purchase_receipts')
       .select('id, status, updated_at')
       .eq('organization_id', orgId).in('status', ['draft', 'expected', 'partial']).order('id'),

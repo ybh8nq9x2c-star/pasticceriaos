@@ -21,7 +21,7 @@ export async function quotes(org: string, id?: string) {
   return data;
 }
 
-export type AccountFilter = { date?: string; orderId?: string; scope?: 'all' | 'open' | 'closed' | 'due' };
+export type AccountFilter = { date?: string; orderId?: string; scope?: 'all' | 'open' | 'closed' | 'due' | 'delivered' };
 
 export async function accounts(org: string, filter: AccountFilter) {
   const db = await createClient<Database>();
@@ -29,6 +29,7 @@ export async function accounts(org: string, filter: AccountFilter) {
     let q = db.from('customer_orders').select('*,customer_order_items(*,recipes(name))')
       .eq('organization_id', org);
     if (filter.scope === 'open') q = q.not('status', 'in', '(delivered,cancelled)');
+    if (filter.scope === 'delivered') q = q.eq('status', 'delivered');
     if (filter.scope === 'closed') q = q.in('status', ['delivered', 'cancelled']);
     if (filter.scope === 'due') q = q.neq('status', 'cancelled').gt('total_amount', 0);
     if (filter.date) q = q.eq('pickup_date', filter.date);

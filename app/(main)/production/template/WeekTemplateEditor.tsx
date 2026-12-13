@@ -56,7 +56,7 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
     const items: { weekday: number; recipeId: string; batchCount: number }[] = [];
     for (const d of days) {
       for (const r of d.rows) {
-        const n = parseInt(r.batchCount) || 0;
+        const n = Number(r.batchCount) || 0;
         if (!r.recipeId || n <= 0) continue;
         const k = `${d.weekday}:${r.recipeId}`;
         if (seen.has(k)) continue;
@@ -136,7 +136,7 @@ export function WeekTemplateEditor({ template, recipes }: { template: TemplateDa
                     </select>
                     <input
                       type="number"
-                      min={1}
+                      min={0.0001} step={0.0001} inputMode="decimal"
                       value={r.batchCount}
                       onChange={(e) => updateRow(d.weekday, r.key, 'batchCount', e.target.value)}
                       aria-label="Dosi"

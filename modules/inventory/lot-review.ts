@@ -18,8 +18,8 @@ export function lotsToReview(rows: LotReviewRow[], includeAll: boolean) {
 const planLine = z.object({
   production_plan_id: z.string().uuid(),
   production_plans: z.object({ plan_date: z.string().date() }),
-  batch_count: z.number().int().positive(),
-  posted_batch_count: z.number().int().nonnegative(),
+  batch_count: z.number().positive().multipleOf(0.0001),
+  posted_batch_count: z.number().nonnegative().multipleOf(0.0001),
 });
 
 /** Una produzione rapida può coprire tutte le dosi di un piano ancora in bozza. */
@@ -30,7 +30,7 @@ export function plansToCheck(lines: unknown) {
     if (remaining <= 0) continue;
     const id = line.production_plan_id;
     const plan = plans.get(id) ?? { id, date: line.production_plans.plan_date, batches: 0 };
-    plan.batches += remaining;
+    plan.batches = Number((plan.batches + remaining).toFixed(4));
     plans.set(id, plan);
   }
   return [...plans.values()].sort((a, b) => b.date.localeCompare(a.date));

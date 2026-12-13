@@ -9,6 +9,7 @@
 
 import { z } from 'zod';
 import type { PickupSale } from './schemas';
+import type { ManualCounterSales } from './counter-availability';
 import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readAllPages } from '@/lib/supabase/paging';
@@ -330,26 +331,32 @@ export async function listActiveRecipes(orgId: string): Promise<{ id: string; na
 }
 
 /**
- * Pezzi per ricetta delle vendite rapide del Banco (chiave `banco-…`, sorgente manuale) create da `sinceIso` in
- * poi, storni esclusi: sono vendite al passaggio, non la vendita di un ritiro (counter-availability.ts).
+ * La 124 lega le vendite dei ritiri alle prenotazioni. Tutte le altre vendite manuali,
+ * incluse chat e form libero, sono al passaggio, qualunque sia il codice dello scontrino.
  */
-export async function listQuickSalePiecesSince(orgId: string, sinceIso: string): Promise<Record<string, number>> {
+export async function listQuickSalePiecesSince(orgId: string, sinceIso: string, day: string): Promise<ManualCounterSales> {
   const supabase = await createClient();
   const { data, error } = await readAllPages((from, to) => supabase
     .from('sales')
-    .select('id, sale_lines(recipe_id, quantity, status)')
+    .select('id, sale_lines(recipe_id, quantity, status), customer_order_sales(customer_orders(pickup_date,status))')
     .eq('organization_id', orgId)
     .eq('source', 'manual')
-    .like('external_sale_id', 'banco-%')
     .gte('created_at', sinceIso)
     .not('status', 'in', '(reversed,void)')
     .order('created_at').order('id').range(from, to));
   if (error) throw mapSupabaseError(error);
-  const pieces: Record<string, number> = {};
-  for (const sale of (data ?? []) as unknown as { sale_lines: { recipe_id: string | null; quantity: number | string; status: string }[] | null }[]) {
+  const totals: ManualCounterSales = { passage: {}, linked: {} };
+  type Link = { customer_orders: { pickup_date: string; status: string } | null };
+  for (const sale of (data ?? []) as unknown as {
+    sale_lines: { recipe_id: string | null; quantity: number | string; status: string }[] | null;
+    customer_order_sales: Link | Link[] | null;
+  }[]) {
+    const link = Array.isArray(sale.customer_order_sales) ? sale.customer_order_sales[0] : sale.customer_order_sales;
+    const order = link?.customer_orders;
+    const pieces = order?.pickup_date === day && order.status === 'delivered' ? totals.linked : totals.passage;
     for (const line of sale.sale_lines ?? []) {
       if (line.recipe_id && line.status === 'deducted') pieces[line.recipe_id] = (pieces[line.recipe_id] ?? 0) + Number(line.quantity);
     }
   }
-  return pieces;
+  return totals;
 }

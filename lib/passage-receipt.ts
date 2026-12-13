@@ -240,7 +240,7 @@ export function applyBookingsToPlan(
     if (!existing) {
       next.push({ key: nextKey(), recipeId, batchCount: String(batches), notes: 'include ordini clienti' });
       outcome = 'inserted';
-    } else if ((parseInt(existing.batchCount) || 0) >= batches) {
+    } else if (perBatch > 0 && Number(existing.batchCount) * perBatch + 1e-9 >= pz) {
       outcome = 'covered';
     } else {
       existing.batchCount = String(batches);

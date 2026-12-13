@@ -9,7 +9,7 @@
 //   «Pronto»      è solo lo stato della prenotazione: nessun movimento, i pezzi restano nel saldo;
 //   «Consegnato»  è solo lo stato della prenotazione: nessun movimento. Il banco scende se e quando si registra
 //                 la vendita del ritiro (proposta dopo «Consegnato» nel regime manuale, scontrino della cassa
-//                 nel regime POS). La vendita NON è legata alla prenotazione;
+//                 nel regime POS). La vendita del ritiro ha un legame esplicito dalla 124;
 //   «Annullato»   la prenotazione non chiede più pezzi.
 //
 // Due dati sono certi: il saldo del registro e i pezzi dei ritiri di oggi ancora aperti.
@@ -17,17 +17,15 @@
 // I ritiri consegnati NON si sottraggono: se la loro vendita è registrata il saldo è già sceso, e toglierli
 // conterebbe due volte gli stessi pezzi.
 //
-// Che cosa si può dedurre dai TOTALI, senza un legame vendita–ritiro:
+// Che cosa si può dedurre dai totali e dal legame vendita–ritiro:
 //   D  = pezzi dei ritiri di oggi consegnati;
 //   V  = pezzi venduti oggi che POSSONO essere quelli dei ritiri: venduto di oggi del registro meno le vendite
-//        rapide del Banco (chiave `banco-…`), che sono vendite al passaggio e non la vendita di un ritiro.
+//        manuali al passaggio, anche se arrivano dalla chat o dalla vendita manuale libera.
 //   D > V   è certo che almeno D − V pezzi consegnati sono usciti senza una vendita: il saldo ne conta di troppo.
-//           Quali vendite (se ce ne sono) siano dei ritiri non si sa, quindi nel caso peggiore TUTTI i D pezzi
-//           sono ancora nel saldo: i liberi stanno fra (saldo − D − aperti) e (saldo − aperti). Si mostra
+//           Se L pezzi sono già associati a una vendita del ritiro, al massimo D − L pezzi sono ancora nel
+//           saldo: i liberi stanno fra (saldo − D + L − aperti) e (saldo − aperti). Si mostra
 //           l'intervallo e una vendita oltre il valore basso chiede una scelta esplicita. Il saldo non si corregge.
-//   V ≥ D   i totali tornano: si usano i liberi del registro. Resta NON dimostrabile che le vendite fossero proprio
-//           quelle dei ritiri: una vendita al passaggio fatta dal form manuale o dalla cassa (POS), di pezzi pari
-//           o superiori ai consegnati senza vendita, nasconde il caso. Lo chiude solo un legame vendita–ritiro.
+//   V ≥ D   i totali tornano. Per gli scontrini POS resta il limite del confronto fra totali.
 // Altri due limiti dello stesso tipo, dichiarati: (a) una conta del banco (chiusura, 092) rettifica il saldo ma
 // non i totali di consegnati e vendite, quindi dopo la conta il dubbio resta fino a fine giornata anche se il
 // saldo è ormai giusto (prudente: chiede una conferma in più, non lascia passare); (b) se il ritiro è stato
@@ -43,6 +41,11 @@ import { allocate, groupPickups, orderedSlots, type CoverageOrder } from '@/modu
 import type { CustomerOrder } from '@/modules/customers/types';
 import type { FinishedGoodTheoretical } from '@/modules/reporting/types';
 
+export interface ManualCounterSales {
+  passage: Record<string, number>;
+  linked: Record<string, number>;
+}
+
 export interface CounterStock {
   recipeId: string;
   name: string;
@@ -50,8 +53,9 @@ export interface CounterStock {
   onHand: number;
   /** Venduti oggi secondo il registro, al netto degli storni. */
   soldToday: number;
-  /** Di questi, i pezzi delle vendite rapide del Banco di oggi; null = non letti (allora nessuna vendita vale per i ritiri). */
+  /** Vendite manuali al passaggio, compresa la chat. Con null non si attribuiscono vendite ai ritiri. */
   quickSoldToday: number | null;
+  linkedToday?: number;
 }
 
 export interface CounterInput {
@@ -87,12 +91,14 @@ export interface ProductAvailability {
   /** Pezzi dei ritiri di oggi consegnati (D). */
   deliveredToday: number;
   soldToday: number;
-  /** Venduti oggi che possono essere quelli dei ritiri (V): venduto del registro meno le vendite rapide. */
+  /** Venduti oggi che possono essere quelli dei ritiri (V), escluso il passaggio. */
   pickupSalesToday: number;
   /** D − V quando è positivo: pezzi consegnati certamente usciti senza una vendita. */
   deliveredUnsold: number;
+  /** Consegnati senza vendita associata, esclusi i ritiri già scaricati con la 124. */
+  unverifiedDeliveries: number;
   /**
-   * Solo con `deliveredUnsold > 0`: liberi e mancanti se tutti i pezzi consegnati oggi sono usciti dal banco
+   * Solo con `deliveredUnsold > 0`: liberi e mancanti se i pezzi senza vendita associata sono usciti dal banco
    * senza vendita (il valore basso dell'intervallo). null = i totali tornano, valgono i liberi del registro.
    */
   doubt: { free: number; missing: number; shortSlots: ShortSlot[] } | null;
@@ -132,7 +138,7 @@ export function counterAvailability(input: CounterInput): CounterAvailability {
     const soldToday = row?.soldToday ?? 0;
     const name = row?.name ?? input.recipeNames?.[recipeId] ?? 'Ricetta senza nome';
     if (!pickupsKnown) {
-      return { recipeId, name, onHand, reserved: null, ready: null, free: null, missing: null, shortSlots: [], openSlots: [], deliveredUnsold: 0, deliveredToday: 0, soldToday, pickupSalesToday: 0, doubt: null };
+      return { recipeId, name, onHand, reserved: null, ready: null, free: null, missing: null, shortSlots: [], openSlots: [], deliveredUnsold: 0, unverifiedDeliveries: 0, deliveredToday: 0, soldToday, pickupSalesToday: 0, doubt: null };
     }
     const slots = orderedSlots(groups.slotsBy.get(recipeId) ?? new Map());
     const open = slots.flatMap((s) => s.customers).filter((c) => c.status !== 'delivered');
@@ -141,17 +147,18 @@ export function counterAvailability(input: CounterInput): CounterAvailability {
       customers: s.customers.filter((c) => c.status !== 'delivered').map((c) => ({ name: c.name, quantity: c.quantity })),
     }));
     const deliveredToday = sum(slots.map((s) => s.delivered));
-    // Vendite che possono essere dei ritiri: le vendite rapide sono al passaggio; non lette = nessuna vale.
+    // Per ogni vendita manuale si verifica il legame con la prenotazione. Per la cassa restano i totali.
     const pickupSalesToday = row?.quickSoldToday == null ? 0 : Math.max(0, soldToday - row.quickSoldToday);
     const deliveredUnsold = Math.max(0, deliveredToday - pickupSalesToday);
+    const unverifiedDeliveries = deliveredUnsold > 0 ? Math.max(deliveredUnsold, deliveredToday - (row?.linkedToday ?? 0)) : 0;
     return {
       recipeId, name, onHand,
       reserved: sum(open.map((c) => c.quantity)),
       ready: sum(open.filter((c) => c.status === 'ready').map((c) => c.quantity)),
       ...share(onHand, openSlots),
       openSlots,
-      deliveredToday, soldToday, pickupSalesToday, deliveredUnsold,
-      doubt: deliveredUnsold > 0 ? share(onHand - deliveredToday, openSlots) : null,
+      deliveredToday, soldToday, pickupSalesToday, deliveredUnsold, unverifiedDeliveries,
+      doubt: unverifiedDeliveries > 0 ? share(onHand - unverifiedDeliveries, openSlots) : null,
     };
   });
   products.sort((a, b) => a.name.localeCompare(b.name, 'it'));
@@ -170,14 +177,15 @@ export function counterAvailability(input: CounterInput): CounterAvailability {
 export function availabilityFromReads(
   goods: readonly FinishedGoodTheoretical[] | null,
   orders: readonly CustomerOrder[] | null,
-  quickSold: Readonly<Record<string, number>> | null,
+  manualSales: ManualCounterSales | null,
 ): CounterAvailability {
   const recipeNames: Record<string, string> = {};
   for (const o of orders ?? []) for (const i of o.items) if (i.recipeId && i.recipeName) recipeNames[i.recipeId] = i.recipeName;
   return counterAvailability({
     stock: goods ? goods.map((g) => ({
       recipeId: g.sellableProductId, name: g.productName, onHand: g.remainingTheoretical, soldToday: g.soldQty,
-      quickSoldToday: quickSold ? quickSold[g.sellableProductId] ?? 0 : null,
+      quickSoldToday: manualSales ? manualSales.passage[g.sellableProductId] ?? 0 : null,
+      linkedToday: manualSales?.linked[g.sellableProductId] ?? 0,
     })) : null,
     orders, recipeNames,
   });
@@ -204,6 +212,7 @@ export interface SaleLineCheck {
   /** true = la vendita supera i liberi certi solo per i consegnati senza vendita. */
   uncertain: boolean;
   deliveredToday: number;
+  unverifiedDeliveries: number;
   pickupSalesToday: number;
   missingBefore: number | null;
   /** Pezzi che mancherebbero ai ritiri dopo questa vendita (nel caso peggiore, se c'è incertezza). */
@@ -228,14 +237,14 @@ export function checkCounterSale(av: CounterAvailability, cart: readonly CartLin
   const lines = [...merged.values()].sort((a, b) => a.recipeId.localeCompare(b.recipeId)).map((l): SaleLineCheck => {
     const p = av.products.find((x) => x.recipeId === l.recipeId);
     const onHand = av.stockKnown ? p?.onHand ?? 0 : null;
-    const base = { recipeId: l.recipeId, name: l.name, quantity: l.quantity, deliveredToday: p?.deliveredToday ?? 0, pickupSalesToday: p?.pickupSalesToday ?? 0 };
+    const base = { recipeId: l.recipeId, name: l.name, quantity: l.quantity, deliveredToday: p?.deliveredToday ?? 0, unverifiedDeliveries: p?.unverifiedDeliveries ?? 0, pickupSalesToday: p?.pickupSalesToday ?? 0 };
     if (onHand === null || !av.pickupsKnown) {
       return { ...base, onHand, reserved: null, free: null, sureFree: null, over: null, overByRegister: null, uncertain: false, missingBefore: null, missingAfter: null, shortAfter: [] };
     }
     const free = p?.free ?? 0;
     const sureFree = p?.doubt ? p.doubt.free : free;
     // Dopo la vendita: gli stessi ritiri aperti, sul saldo sceso (e, nel dubbio, senza i pezzi consegnati).
-    const after = share(onHand - (p?.doubt ? p.deliveredToday : 0) - l.quantity, p?.openSlots ?? []);
+    const after = share(onHand - (p?.unverifiedDeliveries ?? 0) - l.quantity, p?.openSlots ?? []);
     return {
       ...base, onHand, reserved: p?.reserved ?? 0, free, sureFree,
       over: Math.max(0, l.quantity - sureFree), overByRegister: Math.max(0, l.quantity - free), uncertain: !!p?.doubt,
@@ -282,7 +291,9 @@ export function uncertaintyNotes(p: ProductAvailability): string[] {
     const missing = p.doubt.missing > (p.missing ?? 0)
       ? ` e ai ritiri ${p.doubt.missing === 1 ? 'manca' : 'mancano'} ${pz(p.doubt.missing)}${whereShort(p.doubt.shortSlots)}`
       : '';
-    notes.push(`Liberi incerti: oggi risultano consegnati ${pz(p.deliveredToday)} e vendite che possono essere dei ritiri per ${pz(p.pickupSalesToday)}. Se i pezzi consegnati sono usciti dal banco senza una vendita, i liberi sono ${fmtPieces(p.doubt.free)}${missing}. Se la vendita del ritiro non è stata registrata, registrala.`);
+    notes.push(p.unverifiedDeliveries < p.deliveredToday
+      ? `Dei ${pz(p.deliveredToday)} consegnati, restano da verificare ${pz(p.unverifiedDeliveries)}. Se sono già usciti dal banco, i liberi sono ${fmtPieces(p.doubt.free)}${missing}.`
+      : `Liberi incerti: oggi risultano consegnati ${pz(p.deliveredToday)} e vendite che possono essere dei ritiri per ${pz(p.pickupSalesToday)}. Se i pezzi consegnati sono usciti dal banco senza una vendita, i liberi sono ${fmtPieces(p.doubt.free)}${missing}. Se la vendita del ritiro non è stata registrata, registrala.`);
   }
   return notes;
 }
@@ -307,6 +318,10 @@ export function saleWarning(check: CounterSaleCheck): SaleWarning {
     const missing = (n: number) => `ai ritiri ${n === 1 ? 'mancherà' : 'mancheranno'} ${pz(n)}${whereShort(l.shortAfter)}`;
     if (l.uncertain) {
       const consequence = (l.missingAfter ?? 0) > 0 ? `, e vendendo ${pz(l.quantity)} ${missing(l.missingAfter!)}` : '';
+      if (l.unverifiedDeliveries < l.deliveredToday) {
+        lines.push(`${l.name} · a banco ${fmtPieces(l.onHand!)} · per i ritiri ${fmtPieces(l.reserved!)} · liberi ${fmtPieces(l.free!)}. Dei ${pz(l.deliveredToday)} consegnati, restano da verificare ${pz(l.unverifiedDeliveries)}. Se sono già usciti dal banco, i liberi sono ${fmtPieces(l.sureFree!)}${consequence}.`);
+        continue;
+      }
       lines.push(`${l.name}: non è certo che ${pz(l.quantity)} siano liberi. Secondo il registro: a banco ${fmtPieces(l.onHand!)} · per i ritiri ${fmtPieces(l.reserved!)} · liberi ${fmtPieces(l.free!)}. Ma oggi risultano consegnati ${pz(l.deliveredToday)} e vendite che possono essere dei ritiri per ${pz(l.pickupSalesToday)}: se i pezzi consegnati sono usciti dal banco senza una vendita, i liberi sono ${fmtPieces(l.sureFree!)}${consequence}.`);
       continue;
     }
@@ -318,8 +333,11 @@ export function saleWarning(check: CounterSaleCheck): SaleWarning {
   if (unlinked) lines.push(unlinked);
   const known = check.stockKnown && check.pickupsKnown;
   const certain = check.lines.some((l) => (l.over ?? 0) > 0 && !l.uncertain);
+  const reserved = check.lines.some(l => (l.over ?? 0) > 0 && (l.reserved ?? 0) > 0);
   return {
-    title: !known ? 'Non so se questi pezzi sono liberi' : certain ? 'Questi pezzi sono per i ritiri di oggi' : 'Non è certo che questi pezzi siano liberi',
+    title: !known ? 'Non so se questi pezzi sono liberi'
+      : !certain ? 'Non è certo che questi pezzi siano liberi'
+        : reserved ? 'Questi pezzi sono per i ritiri di oggi' : 'La vendita supera i pezzi a banco',
     lines,
   };
 }

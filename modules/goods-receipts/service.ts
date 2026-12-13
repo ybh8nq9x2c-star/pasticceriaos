@@ -527,7 +527,11 @@ async function mergeParsedDdt(receiptId: string, orgId: string, parsed: ParsedDd
   );
 
   for (const u of plan.updates) {
-    await repo.patchLine(u.lineId, { qty_received: u.qtyReceived, lot_number: u.lotNumber });
+    const current = detail.lines.find((l) => l.id === u.lineId)!;
+    await repo.patchLine(u.lineId, {
+      qty_received: u.qtyReceived, lot_number: u.lotNumber,
+      ...(current.qtyPosted > 0 ? { expiry_date: null } : {}),
+    }, current.qtyPosted);
   }
   if (plan.extras.length > 0) {
     // Merce in più rispetto all'ordine: quantità del DDT come proposta, nessun atteso.
@@ -746,12 +750,14 @@ export async function fillWholeLine(raw: unknown): Promise<void> {
   }
   await repo.patchLine(line.id, {
     qty_received: qty,
+    ...(Number(line.qty_posted) > 0 && Number(line.qty_posted) === Number(line.qty_received)
+      ? { lot_number: null, expiry_date: null } : {}),
     // 094/4C: come updateLine, su una riga di un DDT la quantità «tutta la riga» è DETTA da chi riceve
     // (il documento resta in qty_documented) e, con un prodotto, la riga non è più aperta.
     ...((line as { document_key?: string | null }).document_key
       ? { received_basis: 'stated' as const, ...(line.product_id ? { open_reason: null } : {}) }
       : {}),
-  });
+  }, Number(line.qty_posted));
   await touchReceipt(receipt.id, input.lineId);
 }
 
@@ -776,7 +782,10 @@ export async function fillAllExpected(id: string): Promise<number> {
     (l) => l.productId && l.qtyExpected !== null && l.qtyReceived < (l.qtyExpected ?? 0),
   );
   for (const l of toFill) {
-    await repo.patchLine(l.id, { qty_received: l.qtyExpected ?? 0 });
+    await repo.patchLine(l.id, {
+      qty_received: l.qtyExpected ?? 0,
+      ...(l.qtyPosted > 0 && l.qtyPosted === l.qtyReceived ? { lot_number: null, expiry_date: null } : {}),
+    }, l.qtyPosted);
   }
   await touchReceipt(id);
   return toFill.length;
@@ -848,6 +857,33 @@ export async function addManualLine(raw: unknown): Promise<string> {
   return newLineId;
 }
 
+/** Consegna successiva già contata. Resta sulla stessa riga d'ordine, senza
+ * modificare il documento, il lotto o la scadenza della consegna precedente. */
+export async function addOrderArrival(raw: unknown): Promise<void> {
+  const orgId = await requireOrgId();
+  const input = updateLineSchema.parse(raw);
+  const line = await repo.getLineById(input.lineId);
+  const receipt = await repo.getReceiptRow(line.receipt_id);
+  if (receipt.organization_id !== orgId) throw new NotFoundError('Ricevimento');
+  assertOpen(receipt.status);
+  if (!input.qtyArrived || !line.order_line_item_id || !line.product_id || !input.seenPosted
+    || Number(line.qty_posted) !== input.seenPosted || Number(line.qty_received) !== input.seenPosted) {
+    throw new BusinessRuleError('La riga dell’ordine è cambiata. Controlla il ricevimento prima di aggiungere altra merce.');
+  }
+  const detail = await repo.getReceiptDetail(line.receipt_id);
+  if (detail.lines.some((l) => l.qtyReceived > l.qtyPosted)) {
+    throw new BusinessRuleError('C’è già una consegna da confermare nell’app. Controlla il ricevimento.');
+  }
+  const id = await repo.insertLine({
+    receipt_id: line.receipt_id, order_line_item_id: line.order_line_item_id, product_id: line.product_id,
+    raw_product_name: line.raw_product_name, unit: line.unit, qty_received: input.qtyArrived,
+    lot_number: input.lotNumber || null, expiry_date: input.expiryDate || null,
+    line_status: 'matched', sort_order: detail.lines.length,
+  });
+  await rebalanceOrderLineGroup(line.receipt_id, line.order_line_item_id);
+  await touchReceipt(line.receipt_id, id);
+}
+
 export async function updateLine(raw: unknown): Promise<void> {
   const orgId = await requireOrgId();
   const userId = await requireUserId();
@@ -858,16 +894,22 @@ export async function updateLine(raw: unknown): Promise<void> {
   if (receipt.organization_id !== orgId) throw new NotFoundError('Ricevimento');
   assertOpen(receipt.status);
 
-  if (input.qtyReceived !== undefined && input.qtyReceived < Number(line.qty_posted)) {
+  const posted = Number(line.qty_posted);
+  if (input.qtyArrived !== undefined && (input.qtyReceived !== undefined || input.seenPosted !== posted)) {
+    throw new BusinessRuleError('La quantità a magazzino è cambiata. Riapri il ricevimento e verifica il nuovo arrivo.');
+  }
+  const total = input.qtyArrived === undefined ? input.qtyReceived : Math.round((posted + input.qtyArrived) * 10000) / 10000;
+  const newDelivery = posted > 0 && Number(line.qty_received) === posted && total !== undefined && total > posted;
+  if (total !== undefined && total < posted) {
     throw new BusinessRuleError(
       `Quantità già contabilizzata a magazzino: ${line.qty_posted}. Per correggere al ribasso usa una rettifica di magazzino.`,
     );
   }
 
   await repo.patchLine(input.lineId, {
-    qty_received: input.qtyReceived,
-    lot_number: input.lotNumber === undefined ? undefined : input.lotNumber || null,
-    expiry_date: input.expiryDate === undefined ? undefined : input.expiryDate || null,
+    qty_received: total,
+    lot_number: !newDelivery && input.lotNumber === undefined ? undefined : input.lotNumber || null,
+    expiry_date: !newDelivery && input.expiryDate === undefined ? undefined : input.expiryDate || null,
     discrepancy_reason:
       input.discrepancyReason === undefined ? undefined : input.discrepancyReason || null,
     line_status: input.discrepancyReason ? 'discrepancy' : undefined,
@@ -875,11 +917,11 @@ export async function updateLine(raw: unknown): Promise<void> {
     scanned_at: input.viaScan ? new Date().toISOString() : undefined,
     // 094: su una riga nata da un DDT, la quantità scritta dal sito è DETTA da chi ha ricevuto
     // (ciò che riporta il documento resta in qty_documented); se la riga ha un prodotto non è più aperta.
-    ...(input.qtyReceived !== undefined && (line as { document_key?: string | null }).document_key
+    ...(total !== undefined && (line as { document_key?: string | null }).document_key
       ? { received_basis: 'stated', ...(line.product_id ? { open_reason: null } : {}) }
       : {}),
-  });
-  if (input.qtyReceived !== undefined) {
+  }, total === undefined ? undefined : posted);
+  if (total !== undefined) {
     await rebalanceOrderLineGroup(receipt.id, line.order_line_item_id ?? null);
   }
   await touchReceipt(receipt.id, input.lineId);

@@ -8,7 +8,8 @@
 //   destinato    pezzi delle prenotazioni del giorno non annullate e non ancora ritirate;
 //   pronto       di questi, le prenotazioni segnate «Pronto» al banco;
 //   ritirato     prenotazioni consegnate.
-// Disponibile per i ritiri = prodotto + dosi non ancora sfornate × pezzi per dose. I ritiri lo prendono in ordine
+// Oggi si parte dal banco al netto di vendite, scarti e consegne dubbie. Negli altri giorni dal prodotto del
+// piano. Solo per la previsione si aggiungono le dosi non ancora sfornate. I ritiri prendono i pezzi in ordine
 // di fascia (prima i già ritirati, poi l'orario, quelli senza orario per ultimi): una fascia non coperta dice
 // quanti pezzi mancano, MAI a quale cliente toglierli. Libero per il banco = disponibile − destinato − ritirato,
 // mai negativo: un pezzo destinato a un cliente non è anche libero. Un piano salvato non rende pronta una
@@ -18,6 +19,7 @@
 // =============================================================================
 
 import type { CustomerOrderStatus } from '@/lib/database.types';
+import { doseSum } from './doses';
 import { pieceName, type SimResult, type SimWorld } from './simulation';
 
 export interface CoverageOrder {
@@ -32,6 +34,9 @@ export interface CoverageOrder {
 export interface CoverageRecipe { id: string; name: string; piecesPerBatch: number | null }
 export interface CoveragePlanItem { recipeId: string; batches: number; postedBatches: number }
 
+/** Saldo letto oggi. La sfornata in anteprima aggiunge solo la differenza rispetto a quella già registrata. */
+export type CoverageCounter = Record<string, { onHand: number; unverifiedDeliveries: number; produced: number }>;
+
 export interface CoverageInput {
   date: string;
   /** Ultima fascia compresa ('HH:MM'); null = tutto il giorno. */
@@ -41,6 +46,8 @@ export interface CoverageInput {
   recipes: readonly CoverageRecipe[];
   /** Pezzi caricati a banco dal piano, per ricetta (movimenti production_output del piano). */
   produced: Readonly<Record<string, number>>;
+  /** Assente negli altri giorni, null se non si è potuto leggere il banco di oggi. */
+  counter?: CoverageCounter | null;
   /** Solo queste ricette; assente = tutte quelle prenotate. */
   recipeIds?: readonly string[] | null;
 }
@@ -67,6 +74,8 @@ export interface ProductCoverage {
   planned: number | null;
   produced: number;
   available: number | null;
+  counter?: { onHand: number; free: number; reserved: number; uncertain: boolean; missing: number; maxFree: number; toProduce: number | null };
+  counterUnavailable?: boolean;
   destined: number;
   /** Pezzi di prenotazioni ancora «da confermare» (dentro `destined`). */
   pending: number;
@@ -181,11 +190,26 @@ export function pickupCoverage(input: CoverageInput): PickupCoverage {
     const planItem = input.plan?.items.find((i) => i.recipeId === recipeId) ?? null;
     const planBatches = planItem?.batches ?? 0;
     const posted = Math.min(planItem?.postedBatches ?? 0, planBatches);
-    const produced = input.produced[recipeId] ?? (posted > 0 && perBatch !== null ? posted * perBatch : 0);
+    // Una sfornata con resa dichiarata zero consuma la dose e non genera alcun movimento di carico.
+    const produced = input.produced[recipeId] ?? 0;
     const planned = perBatch !== null ? planBatches * perBatch : null;
-    const available = perBatch !== null ? produced + (planBatches - posted) * perBatch : null;
-
     const raw = orderedSlots(byTime);
+    const reserved = sum(raw.map((s) => s.open));
+    const delivered = sum(raw.map((s) => s.delivered));
+    const stock = input.counter?.[recipeId];
+    const onHand = stock ? stock.onHand + produced - stock.produced : 0;
+    const usable = Math.max(0, onHand - (stock?.unverifiedDeliveries ?? 0));
+    const remainingBatches = doseSum(planBatches - posted);
+    const toProduce = perBatch !== null ? Number((remainingBatches * perBatch).toFixed(8)) : null;
+    const counter = stock ? {
+      onHand, reserved, toProduce, uncertain: stock.unverifiedDeliveries > 0,
+      free: Math.max(0, usable - reserved), maxFree: Math.max(0, onHand - reserved), missing: Math.max(0, reserved - usable),
+    } : undefined;
+    const counterUnavailable = input.counter !== undefined && !stock;
+    // allocate considera già serviti i consegnati. Li includiamo una volta nel totale da ripartire
+    // perché il saldo disponibile è già al netto della loro vendita o della riserva prudenziale.
+    const base = stock ? usable + delivered : produced;
+    const available = toProduce !== null && !counterUnavailable ? base + toProduce : null;
     const now = available !== null ? allocate(available, raw) : null;
     const slots: CoverageSlot[] = raw.map((s, i) => ({
       time: s.time, customers: s.customers, booked: s.booked,
@@ -198,11 +222,16 @@ export function pickupCoverage(input: CoverageInput): PickupCoverage {
     const window = part((s) => s.inWindow);
     const all = raw.flatMap((s) => s.customers);
     const of = (status: CustomerOrderStatus) => sum(all.filter((c) => c.status === status).map((c) => c.quantity));
-    const extraBatches = perBatch !== null && window.missing !== null ? (window.missing > 0 ? Math.ceil(window.missing / perBatch) : 0) : null;
+    // Come cover_customer_order (131), una frazione sufficiente resta tale.
+    // Se mancano pezzi, prima si completa la dose parziale ancora da sfornare.
+    const extraBatches = perBatch !== null && window.missing !== null
+      ? window.missing > 0 ? doseSum(Math.ceil(remainingBatches + window.missing / perBatch - 1e-10) - remainingBatches) : 0
+      : null;
     const after = perBatch !== null && available !== null && extraBatches !== null ? allocate(available + extraBatches * perBatch, raw) : null;
     products.push({
       recipeId, recipeName: recipe?.name ?? 'Ricetta senza nome', piecesPerBatch: perBatch, planBatches, planned, produced, available,
-      destined: sum(all.filter((c) => c.status !== 'delivered').map((c) => c.quantity)),
+      ...(counter ? { counter } : counterUnavailable ? { counterUnavailable } : {}),
+      destined: reserved,
       pending: of('pending'), ready: of('ready'), delivered: of('delivered'),
       slots, window,
       later: part((s) => until !== null && s.time !== null && s.time > until),
@@ -229,7 +258,7 @@ export function pickupCoverage(input: CoverageInput): PickupCoverage {
 /** Mattina = ritiri fino a mezzogiorno compreso: lo dice ogni risposta che la usa. */
 export const MORNING_UNTIL = '12:00';
 
-const fmt = (n: number) => n.toLocaleString('it-IT', { maximumFractionDigits: 3 });
+const fmt = (n: number) => n.toLocaleString('it-IT', { maximumFractionDigits: 4 });
 /** '09:00' → «9», '09:30' → «9:30». */
 export const hourLabel = (t: string) => { const [h, m] = t.split(':'); return m === '00' ? String(Number(h)) : `${Number(h)}:${m}`; };
 /** Concordanza del nome del prodotto: «brioche prenotate», «cornetti prenotati». */
@@ -259,6 +288,17 @@ export interface CoverageOffer {
 
 export interface CoverageAnswer { headline: string; lines: string[]; offer: CoverageOffer | null }
 
+function balanceLine(p: ProductCoverage): string {
+  const b = p.counter;
+  if (!b) return '';
+  const free = b.free < b.maxFree ? `da ${fmt(b.free)} a ${fmt(b.maxFree)}` : fmt(b.free);
+  const note = b.uncertain ? ' Verifica le consegne senza vendita. Per i ritiri considero solo i pezzi certi.' : '';
+  const short = b.missing > 0 && b.missing !== p.window.missing
+    ? ` Al momento ${b.missing === 1 ? 'manca' : 'mancano'} ${fmt(b.missing)} ${b.missing === 1 ? 'pezzo' : 'pezzi'} per i ritiri di oggi.`
+    : '';
+  return ` A banco ${fmt(b.onHand)} · per i ritiri ${fmt(b.reserved)} · liberi ora ${free}.${short}${note}`;
+}
+
 /** La risposta completa: per prodotto, le fasce in ordine, gli stati distinti, ciò che non è contato e l'offerta. */
 export function coverageAnswer(c: PickupCoverage, dayLabel: (iso: string) => string): CoverageAnswer {
   const day = dayLabel(c.date);
@@ -266,13 +306,21 @@ export function coverageAnswer(c: PickupCoverage, dayLabel: (iso: string) => str
   if (c.verdict === 'none') {
     return { headline: `Nessun ritiro prenotato per ${day}${scope}`, lines: c.cancelled.length > 0 ? [cancelledLine(c)] : [], offer: null };
   }
-  const headline = `Ritiri di ${day}${scope}: ${c.verdict === 'covered' ? 'tutti coperti dal piano' : c.verdict === 'short' ? 'non tutti coperti dal piano' : 'non posso dire se sono tutti coperti'}`;
+  const projection = !c.products.some(p => p.counter) ? 'dal piano'
+    : c.products.some(p => (p.counter?.toProduce ?? 0) > 0) ? 'a fine piano' : 'con i pezzi a banco';
+  const headline = `Ritiri di ${day}${scope}: ${c.verdict === 'covered' ? 'tutti coperti ' + projection : c.verdict === 'short' ? 'non tutti coperti ' + projection : 'non posso dire se sono tutti coperti'}`;
   const lines: string[] = [];
   for (const p of c.products.filter((x) => x.window.booked > 0 || x.later.booked > 0 || x.noTime.booked > 0)) {
     const e = ending(p.recipeName);
     const many = (n: number) => pieceName(p.recipeName, n);
+    if (p.counterUnavailable) {
+      lines.push(`${p.recipeName}: non riesco a leggere il banco. Non so quanti pezzi sono liberi o se bastano per i ritiri.`);
+      continue;
+    }
+    const b = p.counter;
+    const balance = balanceLine(p);
     if (p.piecesPerBatch === null) {
-      lines.push(`${p.recipeName}: ${fmt(p.window.booked)} prenotat${e}, ma non so quant${e} ${many(2)} escono da una dose: completa la resa in pezzi della ricetta.`);
+      lines.push(`${p.recipeName}: ${fmt(p.window.booked)} prenotat${e}, ma non so quant${e} ${many(2)} escono da una dose: completa la resa in pezzi della ricetta.${balance}`);
       continue;
     }
     const inPlan = c.planStatus === null ? 'nessun piano per quel giorno'
@@ -282,8 +330,9 @@ export function coverageAnswer(c: PickupCoverage, dayLabel: (iso: string) => str
       ? (c.planStatus === null || c.planStatus === 'draft'
         ? `Restano da pianificare ${fmt(p.window.missing!)} ${many(p.window.missing!)}.`
         : `Ne mancano ${fmt(p.window.missing!)}.`)
-      : `Copert${e}${(p.free ?? 0) > 0 ? `: ${fmt(p.free!)} in più che puoi destinare al banco` : ''}.`;
-    lines.push(`${p.recipeName}: ${fmt(p.window.booked)} prenotat${e}, ${inPlan}. ${verdict}`);
+      : b ? `Copert${e}${(b.toProduce ?? 0) > 0 ? ' a fine piano' + (p.free ? `, con ${fmt(p.free)} in più` : '') : ''}.`
+        : `Copert${e}${(p.free ?? 0) > 0 ? `: ${fmt(p.free!)} in più che puoi destinare al banco` : ''}.`;
+    lines.push(`${p.recipeName}: ${fmt(p.window.booked)} prenotat${e}, ${inPlan}. ${verdict}${balance}`);
     for (const s of p.slots.filter((x) => x.inWindow && x.time !== null).slice(0, 12)) lines.push(slotLine(s));
     if (p.later.booked > 0) {
       const later = p.slots.filter((s) => c.until !== null && s.time !== null && s.time > c.until);
@@ -314,11 +363,11 @@ function offerOf(c: PickupCoverage): CoverageOffer | null {
   const short = c.products.filter((p) => p.piecesPerBatch !== null && (p.extraBatches ?? 0) > 0).slice(0, 5);
   if (short.length === 0) return null;
   const items = short.map((p) => ({
-    recipeId: p.recipeId, recipeName: p.recipeName, batchCount: p.planBatches + p.extraBatches!, piecesPerBatch: p.piecesPerBatch!,
+    recipeId: p.recipeId, recipeName: p.recipeName, batchCount: doseSum(p.planBatches + p.extraBatches!), piecesPerBatch: p.piecesPerBatch!,
     line: `${dosesText(p.extraBatches!)} in più per i ritiri`,
   }));
   const one = short.length === 1 ? short[0].extraBatches! : null;
-  const label = one === null ? 'Simula dosi in più' : one < 10 ? `Simula ${dosesText(one)} in più` : `Simula +${one} dosi`;
+  const label = one === null ? 'Simula dosi in più' : Number.isInteger(one) && one < 10 ? `Simula ${dosesText(one)} in più` : `Simula +${fmt(one)} dosi`;
   return { label, planDate: c.date, existing: c.planStatus === null ? null : 'replace', items };
 }
 
@@ -330,6 +379,7 @@ export function simulationPickupLines(c: PickupCoverage, dayLabel: (iso: string)
     const lead = products.length === 1 ? `Ritiri di ${day}: ` : `Ritiri di ${day} · ${p.recipeName}: `;
     const e = ending(p.recipeName);
     const booked = `${fmt(p.window.booked)} ${pieceName(p.recipeName, p.window.booked)} prenotat${e}`;
+    if (p.counterUnavailable) return `${lead}${booked}. Non riesco a leggere il banco per verificarne la copertura.`;
     if (p.available === null || p.missing === null) return `${lead}${booked}, ma non so quant${e} ${pieceName(p.recipeName, 2)} escono da una dose.`;
     if (p.missing === 0) {
       return `${lead}${booked}, copert${e}; ${(p.free ?? 0) > 0 ? `con ${fmt(p.available)} ne restano ${fmt(p.free!)} che puoi destinare al banco` : 'nessun pezzo in più per il banco'}.`;
@@ -357,7 +407,7 @@ export function simulationPickups(world: SimWorld, result: SimResult): PickupCov
   if (!world.pickups || world.pickups.orders.length === 0) return null;
   const { orders, produced, posted } = world.pickups;
   return pickupCoverage({
-    date: world.date, until: null, orders, produced,
+    date: world.date, until: null, orders, produced, counter: world.pickups.counter,
     plan: { id: world.plan?.id ?? 'simulazione', status: 'draft', items: result.lines.map((l) => ({ recipeId: l.recipeId, batches: l.batches, postedBatches: posted[l.recipeId] ?? 0 })) },
     recipes: result.lines.map((l) => ({ id: l.recipeId, name: l.recipeName, piecesPerBatch: l.piecesPerBatch })),
     recipeIds: result.lines.map((l) => l.recipeId),

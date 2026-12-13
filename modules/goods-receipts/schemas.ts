@@ -69,6 +69,9 @@ export const addLineSchema = z.object({
 export const updateLineSchema = z.object({
   lineId: z.string().uuid(),
   qtyReceived: qty.optional(),
+  // Nel modulo dell'app si immette l'arrivo attuale. I chiamanti storici usano il progressivo.
+  qtyArrived: qty.optional(),
+  seenPosted: qty.optional(),
   lotNumber: optionalText(100),
   expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish().or(z.literal('')),
   discrepancyReason: optionalText(500),

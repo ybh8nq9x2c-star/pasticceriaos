@@ -41,7 +41,7 @@ export const CUSTOMER_NAV: NavSection[] = [
     title: 'Console',
     items: [
       { href: '/dashboard', label: 'Oggi', icon: Home },
-      { href: '/activity', label: 'Da confermare', icon: Activity },
+      { href: '/activity?coda=oggi', label: 'Da confermare', icon: Activity },
       { href: '/banco', label: 'Banco', icon: Store },
       customerAnalytics,
       customerSettings,
@@ -124,6 +124,7 @@ export const SUPPLIER_BOTTOM: NavItem[] = [
 
 /** Longest-prefix active match (shared by every nav surface). */
 export function isActivePath(pathname: string, href: string): boolean {
+  if (href === '/activity?coda=oggi') return pathname === '/activity';
   if (href === '/supplier') return pathname === href; // home: exact match only
   // Lo storico delle vendite, gli scontrini e la cassa (/sales/…) si leggono in Analytics.
   if (href === '/analytics' && (pathname === '/sales' || pathname.startsWith('/sales/'))) return true;

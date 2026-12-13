@@ -227,6 +227,14 @@ describe('mergeDdtIntoSession (PDF su sessione d\'ordine: niente righe parallele
     { id: 's-farina', productId: 'farina', unit: 'kg' as const, qtyReceived: 0, qtyPosted: 0, lotNumber: null },
   ];
 
+  it('dopo un parziale il nuovo PDF usa solo il suo lotto, anche se manca', () => {
+    const posted = { ...session[0], qtyReceived: 6, qtyPosted: 6, lotNumber: 'LOT-A' };
+    for (const lotNumber of [null, 'LOT-B']) {
+      const plan = mergeDdtIntoSession([posted], [{ productId: 'burro', qty: 4, unit: 'kg', lotNumber, payload: 'burro' }]);
+      expect(plan.updates).toEqual([{ lineId: posted.id, qtyReceived: 10, lotNumber }]);
+    }
+  });
+
   it('le righe riconosciute diventano proposta di ricevuto sulla riga attesa, convertite', () => {
     const plan = mergeDdtIntoSession(session, [
       { productId: 'burro', qty: 5000, unit: 'g', lotNumber: 'L9', payload: 'burro' },

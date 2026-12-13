@@ -1,10 +1,11 @@
 // Produzione: piano (vista, creazione, correzione della bozza, fabbisogno),
 // produzione effettiva, completamento, settimana tipo ESISTENTE.
 // Servizi: modules/production/service.ts. Mai `saveWeekTemplate` (impostazione).
+import { doses as doseCount, doseSum } from '@/modules/production/doses';
 import { z } from 'zod';
 import { PLAN_ORDER, planOrderFor, rangeShortage } from './plan-orders';
 import { BusinessRuleError } from '@/lib/errors';
-import { formatQuantityFull } from '@/lib/units';
+import { formatQuantityFull, unitConversionFactor } from '@/lib/units';
 import * as production from '@/modules/production/service';
 import { canPostRecipe } from '@/modules/production/preflight';
 import { getPreparationPlan, internalProductIds } from '@/modules/production/preparation-service';
@@ -35,7 +36,7 @@ function incompleteRecipe(recipeId: string, name: string) {
 }
 
 // «Dose» = dose di ricetta (batch_count); l'infornata è il carico del forno. Chi scrive può dire l'una o l'altra.
-const batches = (n: number) => `${formatQty(n)} ${n === 1 ? 'dose' : 'dosi'}`;
+const batches = (n: number) => `${formatQuantityFull(n)} ${n === 1 ? 'dose' : 'dosi'}`;
 /** «3 dosi → 3 crostate (24 porzioni)»: pezzi e porzioni distinti, stessa frase dell'app. */
 const output = (i: Pick<ProductionPlanItem, 'recipeName' | 'batchCount'> & Partial<Pick<ProductionPlanItem, 'piecesPerBatch' | 'basePortions'>>) =>
   doseOutputText({ recipeName: i.recipeName, batches: i.batchCount, piecesPerBatch: i.piecesPerBatch ?? null, portionsPerBatch: i.basePortions ?? null });
@@ -109,7 +110,7 @@ export const requirements: ReadAction<{ date: string }> = {
 
 // ── Crea o corregge il piano di un giorno ───────────────────────────────────
 const planItem = z.object({
-  recipeId: uuid, recipeName: z.string(), batchCount: z.number().int().positive(), line: z.string(),
+  recipeId: uuid, recipeName: z.string(), batchCount: doseCount, line: z.string(),
   requestedPieces: z.number().nullable(), piecesPerBatch: z.number().nullable(), correctedFrom: z.number().nullable().optional(),
   // R4 (092): pezzi DAVVERO ottenuti, quando chi scrive li dichiara («ho sfornato 92 su 100»).
   obtainedPieces: z.number().min(0).max(1_000_000).nullable().optional(),
@@ -231,11 +232,22 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
 // reinvio non consuma due volte; (2) la proposta porta l'impronta della ricetta vista
 // (resa e dosi): se cambia prima della conferma non si applica; (3) i pezzi ottenuti
 // dichiarati vanno a banco così come sono, mentre gli ingredienti si scalano per le
-// infornate intere della ricetta — nessuna riduzione proporzionale inventata.
+// dosi dichiarate. Quando i soli pezzi sono ambigui chiediamo il dato che manca.
+function askProductionDoses(recipeId: string, name: string, obtained: number, planned: number | null, per: number, index = 0) {
+  const suggested = new Set<number>();
+  if (planned && planned > 0) suggested.add(planned);
+  if (per > 0 && obtained > 0 && doseCount.safeParse(obtained / per).success) suggested.add(obtained / per);
+  const known = planned && planned > 0 ? ` Sul piano restano ${batches(planned)}.${per > 0 ? ` Resa prevista di ${formatQty(planned * per)} pezzi.` : ''}` : '';
+  return {
+    kind: 'ask' as const, field: 'production_doses' as const, index, production: { recipeId, obtained },
+    question: `${name} · ${formatQty(obtained)} pezzi ottenuti.${known} Quante dosi hai impastato? Puoi scrivere anche una frazione, per esempio 3,5.`,
+    options: [...suggested].map(n => ({ label: batches(n), value: String(n).replace('.', ',') + ' dosi' })),
+  };
+}
 interface ProducedLine { key: string; recipeId: string; recipeName: string; batchCount: number; actualOutput: number | null; expected: number | null; fingerprint: string | null }
 export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { items: ProducedLine[] }> = {
   id: 'production.quick_produce', kind: 'write', domain: 'produzione', roles: WRITERS,
-  effects: 'Registra dosi GIÀ prodotte sul piano di oggi: scarica gli ingredienti (FEFO) per le dosi intere e carica a banco i pezzi previsti dalla ricetta oppure quelli ottenuti dichiarati. Ripetibile senza doppio consumo; se la ricetta cambia dopo il riepilogo non si applica.',
+  effects: 'Registra dosi GIÀ prodotte sul piano di oggi: scarica gli ingredienti (FEFO) per le dosi indicate e carica a banco i pezzi previsti dalla ricetta oppure quelli ottenuti dichiarati. Ripetibile senza doppio consumo; se la ricetta cambia dopo il riepilogo non si applica.',
   service: 'production.quickProduce (requestKey, actualOutput, expectedFingerprint)',
   idempotent: true,
   schema: z.object({ items: z.array(planItem).min(1).max(20) }).strict(),
@@ -244,9 +256,11 @@ export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { 
     const shown: string[] = [];
     // 093: le infornate dette contano prima fra quelle che il piano di oggi prevede e non sono ancora
     // registrate. Lo si dice PRIMA della conferma: stesso fatto, una volta sola.
-    const todayPlan = await production.getPlanForDate(ctx.today);
+    const [todayPlan, runs] = await Promise.all([production.getPlanForDate(ctx.today), production.getDailyRuns(ctx.today)]);
     const planned = new Map((todayPlan && todayPlan.status !== 'cancelled' ? todayPlan.items : []).map((i) => [i.recipeId, i]));
     const counting: string[] = [];
+    const pickups: string[] = [];
+    const measured: string[] = [];
     const planState: [string, number, number][] = [];
     for (const [index, input] of items.entries()) {
       // Dosi, resa e impronta devono descrivere la stessa versione, anche se il ricettario cambia durante la lettura.
@@ -258,44 +272,78 @@ export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { 
       }
       const item = { ...input, recipeName: recipe.name };
       const inPlan = planned.get(item.recipeId);
+      const left = inPlan ? Math.max(0, doseSum(inPlan.batchCount - inPlan.postedBatchCount)) : 0;
+      // Il solo numero dei pezzi non dimostra che si sia impastata un'altra dose.
+      // Se sono dichiarate sia la resa sia le dosi, le dosi prevalgono sempre.
+      const obtained = item.obtainedPieces ?? item.requestedPieces;
+      if (item.requestedPieces !== null && obtained !== null &&
+          (item.requestedPieces !== item.batchCount * recipe.output || obtained > item.requestedPieces ||
+           (item.obtainedPieces == null && left > 0 && item.batchCount > left))) {
+        return askProductionDoses(item.recipeId, recipe.name, obtained, left || null, recipe.output, index);
+      }
       if (inPlan) {
         planState.push([item.recipeId, inPlan.batchCount, inPlan.postedBatchCount]);
-        const left = Math.max(0, inPlan.batchCount - inPlan.postedBatchCount);
         if (left >= item.batchCount) {
-          const after = left - item.batchCount;
-          counting.push(`Il piano di oggi prevede ${batches(inPlan.batchCount)} di ${item.recipeName}${inPlan.postedBatchCount > 0 ? ` (${inPlan.postedBatchCount} già registrat${inPlan.postedBatchCount === 1 ? 'a' : 'e'})` : ''}: ${item.batchCount === 1 ? 'questa la conto fra quelle' : 'queste le conto fra quelle'}, non in più. ${after > 0 ? `Ne ${after === 1 ? 'resterà' : 'resteranno'} ${after} da fare.` : 'Il piano per questa ricetta sarà fatto.'}`);
+          const after = doseSum(left - item.batchCount);
+          counting.push(`Il piano di oggi prevede ${batches(inPlan.batchCount)} di ${item.recipeName}${inPlan.postedBatchCount > 0 ? ` (${formatQuantityFull(inPlan.postedBatchCount)} già registrat${inPlan.postedBatchCount === 1 ? 'a' : 'e'})` : ''}: ${item.batchCount === 1 ? 'questa la conto fra quelle' : 'queste le conto fra quelle'}, non in più. ${after > 0 ? `Ne ${after === 1 ? 'resterà' : 'resteranno'} ${formatQuantityFull(after)} da fare.` : 'Il piano per questa ricetta sarà fatto.'}`);
         } else if (left > 0) {
-          counting.push(`Il piano di oggi prevede ancora ${batches(left)} di ${item.recipeName}: ${item.batchCount - left} ${item.batchCount - left === 1 ? 'è' : 'sono'} in più rispetto al piano.`);
+          counting.push(`Il piano di oggi prevede ancora ${batches(left)} di ${item.recipeName}: ${formatQuantityFull(doseSum(item.batchCount - left))} ${doseSum(item.batchCount - left) === 1 ? 'è' : 'sono'} in più rispetto al piano.`);
         } else {
           counting.push(`Le dosi di ${item.recipeName} previste dal piano di oggi sono già registrate: ${item.batchCount === 1 ? 'questa è' : 'queste sono'} in più.`);
         }
       }
-      const expected = recipe.output * item.batchCount;
+      const expected = Number((recipe.output * item.batchCount).toFixed(8));
       // Pezzi detti («ho sfornato 92 brioche»): sono l'ottenuto. Senza pezzi detti vale la resa di ricetta.
       const said = item.obtainedPieces ?? item.requestedPieces ?? null;
       const actualOutput = said !== null && said !== expected ? said : null;
+      const key = derivedKey(ctx.requestKey, `produce:${index}:${item.recipeId}`);
+      if (said !== null) {
+        pickups.push(...await pickupsAfterOutput(ctx.today, item.recipeId, recipe.name, item.batchCount, said));
+        if (items.length === 1 && (actualOutput !== null || !Number.isInteger(item.batchCount))) {
+          const details = recipe.lines.slice(0, 3).map(line => {
+            const unit = line.stockUnit ?? line.unit;
+            const factor = unitConversionFactor(line.unit, unit);
+            if (factor === null) return `${line.name} · verifica l’unità di misura`;
+            return `${line.name} ${formatQuantityFull(line.quantity * item.batchCount * factor)} ${unit}`;
+          });
+          measured.push(`Consumo previsto per ${batches(item.batchCount)} · ${details.join(' · ')}${recipe.lines.length > 3 ? ' …' : ''}`);
+          const link = siteLink(`/production?registra=1&recipe=${item.recipeId}&dosi=${item.batchCount}&ottenuti=${said}&invio=${key}#registra`);
+          if (link) measured.push(`Hai pesato quantità diverse? Puoi correggere e confermare nell’app al posto della chat. ${link}`);
+        }
+      }
       lines.push({
-        key: derivedKey(ctx.requestKey, `produce:${index}:${item.recipeId}`), recipeId: item.recipeId, recipeName: item.recipeName,
+        key, recipeId: item.recipeId, recipeName: item.recipeName,
         batchCount: item.batchCount, actualOutput, expected, fingerprint: recipe.fingerprint,
       });
       shown.push(actualOutput !== null
         ? `• ${item.recipeName} · ${batches(item.batchCount)} · ottenuti ${formatQty(actualOutput)} su ${formatQty(expected)} previsti: a banco carico ${formatQty(actualOutput)}`
         : `• ${item.recipeName} · ${batches(item.batchCount)} · ${formatQty(expected)} a banco`);
     }
+    // Due vocali distinti hanno chiavi diverse. Confronta la dichiarazione con quanto è stato
+    // registrato negli ultimi 15 minuti, anche dall’app o da una seconda persona.
+    const similar = lines.flatMap(l => {
+      const match = runs.find(r => r.recipeId === l.recipeId && r.doses === l.batchCount &&
+        (r.declared ?? r.expected) === (l.actualOutput ?? l.expected) &&
+        Math.abs(ctx.now.getTime() - Date.parse(r.at)) <= 15 * 60_000);
+      return match ? [match] : [];
+    });
     const declared = lines.some((l) => l.actualOutput !== null);
     return {
-      kind: 'ready', title: 'Produzione di oggi, già sfornata', confirmLabel: items.length === 1 ? `Registra ${batches(items[0].batchCount)}`.slice(0, 20) : 'Registra produzione',
+      kind: 'ready', title: 'Produzione di oggi, già sfornata', confirmLabel: similar.length ? 'È un’altra sfornata' : items.length === 1 ? `Registra ${batches(items[0].batchCount)}`.slice(0, 20) : 'Registra produzione',
       lines: [
+        ...(similar.length ? ['Una sfornata con le stesse dosi e gli stessi pezzi risulta già registrata negli ultimi 15 minuti. Se è la stessa, scegli Annulla. Se è un’altra, la conferma scaricherà di nuovo gli ingredienti.'] : []),
         ...shown,
-        declared
-          ? 'Gli ingredienti li scalo per le dosi intere, come da ricetta (è un calcolo): la resa diversa non cambia il consumo. Se hai fatto meno dosi, correggi il numero.'
+        lines.some(l => !Number.isInteger(l.batchCount))
+          ? 'Scarico gli ingredienti in proporzione alle dosi indicate. I pezzi ottenuti vanno a banco.'
+          : declared
+          ? 'Gli ingredienti li scalo per le dosi intere, come da ricetta (è un calcolo): la resa diversa non cambia il consumo. Se hai cambiato le dosi, correggi il numero.'
           : 'Alla conferma scarico gli ingredienti dal magazzino e carico i pezzi a banco.',
-        ...counting,
+        ...counting, ...pickups, ...measured,
       ],
       resolved: { items: lines },
       // Ricetta cambiata fra riepilogo e conferma (resa o dosi), o piano avanzato nel frattempo
       // (un collega ha registrato un'infornata): la proposta non vale più, si rilegge.
-      state: { recipes: lines.map((l) => [l.recipeId, l.fingerprint]), plan: planState },
+      state: { recipes: lines.map((l) => [l.recipeId, l.fingerprint]), plan: planState, similar: similar.map(r => r.id) },
     };
   },
   async apply({ items }) {
@@ -321,7 +369,7 @@ export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { 
 // ── «Ne sono uscite 54 invece di 60»: la sfornata del piano di oggi, detta senza il prodotto ─────────────
 // Prodotto e dosi si riconoscono dal piano di OGGI: le dosi di una ricetta non ancora registrate che danno proprio i
 // pezzi previsti detti («invece di 60»). Una sola: il riepilogo è quello di «ho sfornato …» (stessa azione di dominio
-// production.quickProduce, stessa chiave, ingredienti per dosi intere, a banco l'ottenuto) con previsti, ottenuti e i
+// production.quickProduce, stessa chiave, ingredienti per le dosi indicate, a banco l'ottenuto) con previsti, ottenuti e i
 // ritiri di oggi che cambiano. Più d'una: si chiede quale. Nessuna: si dice che cosa resta da registrare. Per i pezzi
 // che mancano ai ritiri nessun cliente viene scelto: si dice quanti sono, da assegnare. Le dosi già registrate non
 // si registrano di nuovo (niente doppio scarico).
@@ -341,7 +389,7 @@ async function pickupsAfterOutput(today: string, recipeId: string, recipeName: s
   const after = pickupCoverage({
     ...input,
     produced: { ...input.produced, [recipeId]: (before?.produced ?? 0) + obtained },
-    plan: input.plan ? { ...input.plan, items: input.plan.items.map((i) => (i.recipeId === recipeId ? { ...i, postedBatches: Math.min(i.batches, i.postedBatches + doses) } : i)) } : null,
+    plan: input.plan ? { ...input.plan, items: input.plan.items.map((i) => (i.recipeId === recipeId ? { ...i, postedBatches: Math.min(i.batches, doseSum(i.postedBatches + doses)) } : i)) } : null,
   });
   const product = after.products.find((p) => p.recipeId === recipeId);
   if (!product || product.window.booked === 0) return [`Nessun ritiro di ${pieceName(recipeName, 2)} prenotato per oggi: i ${formatQty(obtained)} pezzi vanno tutti a banco.`];
@@ -354,7 +402,7 @@ async function pickupsAfterOutput(today: string, recipeId: string, recipeName: s
 
 export const outputActual: WriteAction<OutputPayload, { items: ProducedLine[] }> = {
   id: OUTPUT_ACTUAL, kind: 'write', domain: 'produzione', roles: WRITERS,
-  effects: 'Registra la sfornata di una ricetta del piano di oggi con i pezzi davvero ottenuti, riconoscendola dai pezzi previsti: ingredienti scaricati per le dosi intere, a banco i pezzi ottenuti, dosi contate nel piano. Mostra prima i ritiri di oggi che cambiano; nessuna prenotazione viene toccata. Ripetibile senza doppio scarico.',
+  effects: 'Registra la sfornata di una ricetta del piano di oggi con i pezzi davvero ottenuti, riconoscendola dai pezzi previsti: ingredienti scaricati per le dosi indicate, a banco i pezzi ottenuti, dosi contate nel piano. Mostra prima i ritiri di oggi che cambiano; nessuna prenotazione viene toccata. Ripetibile senza doppio scarico.',
   service: 'production.getPlanForDate + getPickupCoverageInput; production.quickProduce (requestKey, actualOutput)',
   idempotent: true,
   schema: outputSchema,
@@ -365,7 +413,7 @@ export const outputActual: WriteAction<OutputPayload, { items: ProducedLine[] }>
       return blocked(`${said}: oggi non c'è un piano in corso a cui legarle. Dimmi il prodotto, ad esempio «ho sfornato ${formatQty(obtained)} brioche».`);
     }
     const open = plan.items
-      .map((i) => ({ item: i, left: Math.max(0, i.batchCount - i.postedBatchCount), per: i.piecesPerBatch ?? null }))
+      .map((i) => ({ item: i, left: Math.max(0, doseSum(i.batchCount - i.postedBatchCount)), per: i.piecesPerBatch ?? null }))
       .filter((x) => x.left > 0);
     const leftText = (x: (typeof open)[number]) =>
       `${x.item.recipeName} ${batches(x.left)}${x.per !== null ? ` (${formatQty(x.left * x.per)} ${pieceName(x.item.recipeName, x.left * x.per)})` : ''}`;
@@ -373,7 +421,9 @@ export const outputActual: WriteAction<OutputPayload, { items: ProducedLine[] }>
     // (60 previsti con 20 a dose = 3 dosi). Senza previsto: tutte le dosi che restano.
     const doses = (x: (typeof open)[number]): number | null => {
       if (expected === null) return x.left;
-      if (x.per === null || x.per <= 0 || expected % x.per !== 0) return null;
+      if (x.per === null || x.per <= 0) return null;
+      if (Math.abs(x.left * x.per - expected) < 1e-9) return x.left;
+      if (expected % x.per !== 0) return null;
       const n = expected / x.per;
       return n >= 1 && n <= x.left ? n : null;
     };
@@ -396,6 +446,9 @@ export const outputActual: WriteAction<OutputPayload, { items: ProducedLine[] }>
       };
     }
     const target = pool[0];
+    if (!target.per || obtained > target.doses * target.per + 1e-9) {
+      return askProductionDoses(target.item.recipeId, target.item.recipeName, obtained, target.doses, target.per ?? 0);
+    }
     const base = await quickProduce.preview({
       items: [{
         recipeId: target.item.recipeId, recipeName: target.item.recipeName, batchCount: target.doses,
@@ -406,7 +459,6 @@ export const outputActual: WriteAction<OutputPayload, { items: ProducedLine[] }>
     return {
       ...base,
       title: `Sfornata di oggi: ${target.item.recipeName}, ${batches(target.doses)} del piano`,
-      lines: [...base.lines, ...(await pickupsAfterOutput(ctx.today, target.item.recipeId, target.item.recipeName, target.doses, obtained))],
     };
   },
   async apply(resolved, ctx) {
@@ -496,7 +548,7 @@ export const planMove: WriteAction<{ from: string; to: string; recipeIds: string
     const items = (target?.items ?? []).map((i) => ({ recipeId: i.recipeId, batchCount: i.batchCount, notes: i.notes }));
     for (const m of moving) {
       const at = items.find((i) => i.recipeId === m.recipeId);
-      if (at) at.batchCount += m.batchCount; else items.push({ recipeId: m.recipeId, batchCount: m.batchCount, notes: m.notes });
+      if (at) at.batchCount = doseSum(at.batchCount + m.batchCount); else items.push({ recipeId: m.recipeId, batchCount: m.batchCount, notes: m.notes });
     }
     const keep = source.items.filter((i) => !recipeIds.includes(i.recipeId)).map((i, n) => ({ recipeId: i.recipeId, batchCount: i.batchCount, sortOrder: n, notes: i.notes }));
     const rows = items.map((i, n) => ({ ...i, sortOrder: n }));

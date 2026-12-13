@@ -10,8 +10,10 @@
 // giorno com'era: una seconda conferma non somma due volte, trova lo stato cambiato.
 // Chi ha un profilo in sola lettura riceve la stessa simulazione da `production.simulate`, senza salvataggio.
 import * as reporting from '@/modules/reporting/service';
+import { formatQuantityFull } from '@/lib/units';
 import { formatCurrency } from '@/lib/utils';
 import { naturalAnswer } from '../scenario';
+import { doses as doseCount } from '@/modules/production/doses';
 import { z } from 'zod';
 import { PLAN_ORDER, planOrderFor } from './plan-orders';
 import { BusinessRuleError } from '@/lib/errors';
@@ -30,7 +32,7 @@ export const SIMULATE = 'production.simulate';
 
 const uuid = z.string().uuid();
 const checkItem = z.object({
-  recipeId: uuid, recipeName: z.string().max(200), batchCount: z.number().int().positive().max(999), line: z.string().max(500),
+  recipeId: uuid, recipeName: z.string().max(200), batchCount: doseCount.max(999), line: z.string().max(500),
   requestedPieces: z.number().int().positive().max(1_000_000).nullable(), piecesPerBatch: z.number().positive().max(1_000_000).nullable(),
   // Resa detta per la sola simulazione: la ricetta non cambia.
   yieldOverride: z.number().int().positive().max(100_000).nullable().optional(),
@@ -54,7 +56,7 @@ interface CheckResolved {
 }
 
 const PLAN_STATE: Record<string, string> = { draft: 'in bozza', in_progress: 'in lavorazione', completed: 'completato', cancelled: 'annullato' };
-const doses = (n: number) => `${formatQty(n)} ${n === 1 ? 'dose' : 'dosi'}`;
+const doses = (n: number) => `${formatQuantityFull(n)} ${n === 1 ? 'dose' : 'dosi'}`;
 
 export function requestsOf(payload: CheckPayload): SimRequest[] {
   return payload.items.map((i) => ({

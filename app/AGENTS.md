@@ -54,9 +54,14 @@ workspace bypassando i guard.
   `<Suspense>`: piano e attività non aspettano le analisi. Una lettura fallita è «non disponibile» + «Riprova»,
   mai «nessun piano» o un importo a zero. Il giorno di lavoro è quello di **Roma** (`romeToday`), non del server.
 - **Home aperta = home aggiornata**: `components/today/HomeLive.tsx` confronta ogni 8 s (a scheda visibile) l'impronta
-  di `GET /api/home/pulse` (`reporting.getHomePulse`: un hash, nessun dato) e chiama `router.refresh()` se cambia.
-  È così che il piano confermato in chat compare senza ricaricare. Chi aggiunge un dato alla home lo aggiunge
+  di `GET /api/home/pulse` (`reporting/pulse-service.getHomePulse`) e chiama `router.refresh()` se cambia.
+  La risposta contiene solo un hash. Comprende anche il piano di domani, il ruolo e le proposte personali.
+  Banco e Da confermare usano lo stesso aggiornamento. Chi aggiunge un dato alla home lo aggiunge
   anche all'impronta (`reporting/repository.getTodayPulseRows`).
+- **Stato del turno**. `reporting/shift-service.readShift` e `reporting/shift` servono Oggi e le risposte
+  dell’agente. Leggere la resa zero da `production_usage_history.declared_output`. Se la misura manca,
+  indicare che va verificata. Le dosi registrate e il piano chiuso sono due informazioni distinte.
+  Il primo ritiro scoperto compare anche su Banco. Gli avvisi si aggiornano a pagina aperta.
 - **Costi**: voce unica «Costo ingredienti previsto». `batchCost` della vista è una somma parziale se manca un prezzo:
   non si mostra né si somma mai; la riga dice quale prezzo manca e porta a `/recipes/[id]/costo?da=oggi`. Subtotale
   «di N ricette su M»; totale del piano solo con tutte le righe valorizzate. Un andamento («aumentato di …») si
@@ -77,13 +82,12 @@ workspace bypassando i guard.
 - **Pezzi liberi al Banco (O-01):** la tessera della vendita rapida dice «A banco · Per i ritiri · Liberi ora».
   I due dati certi sono il saldo del registro e i ritiri di oggi ancora aperti; liberi = saldo − aperti (regole e
   frasi in `modules/sales/counter-availability.ts`, puro e testato). «Pronto» e «Consegnato» non muovono il banco:
-  scende solo con la vendita. Dalla 124 la vendita manuale proposta per un ritiro si collega alla prenotazione. La cassa POS e le vendite libere restano indipendenti. Quindi i consegnati non si sottraggono (se la
-  vendita c'è sarebbe un doppio conteggio); ma se oggi i pezzi consegnati superano le vendite che possono essere
-  dei ritiri (venduto del registro meno le vendite rapide `banco-…`, che sono al passaggio), i liberi diventano un
-  intervallo «da 8 a 14 · incerto» e una vendita oltre il valore basso chiede la scelta esplicita. Il saldo non
-  si corregge mai da solo. Limite dichiarato: vendite al passaggio fatte dal form manuale o dalla cassa, pari ai
-  consegnati senza vendita, nascondono il caso (serve un legame vendita–ritiro). Le dosi da sfornare non contano:
-  quello è `free` di `pickup-coverage.ts`, che serve a pianificare.
+  scende solo con la vendita. Dalla 124 la vendita manuale proposta per un ritiro si collega alla prenotazione.
+  `sales/repository.listQuickSalePiecesSince` separa le vendite dei ritiri consegnati oggi dalle altre vendite
+  manuali, comprese quelle in chat. Per il POS restano i totali, che da soli non identificano il ritiro.
+  Se le consegne superano le vendite compatibili, mostrare l’intervallo dei pezzi liberi e chiedere conferma
+  oltre il valore prudente. Mai togliere due volte la vendita di un ritiro. Tenere separati i pezzi già a
+  banco dalle dosi pianificate. In regime manuale si riprende la vendita da `/sales/new?ordine=…`.
   La vendita passa da `recordCounterSaleAction` → `sales/counter-service.ts`: chiave già registrata = ritentativo;
   poi la giornata, che è quella di **Roma** (`counterDay()`), la stessa per pagina, registro, ritiri, vendite
   rapide e controllo — se la pagina ne mostrava un'altra (rimasta aperta a mezzanotte) non si scrive e la pagina

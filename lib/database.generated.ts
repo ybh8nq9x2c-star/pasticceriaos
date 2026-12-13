@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 128_production_usage.sql
+// Ultima migration della catena al momento della generazione: 131_pickup_stock_and_doses.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -1547,14 +1547,14 @@ isOneToOne: false
                   ]
                 },"production_usage_history": {
                   Row: {
-                    "batches": number,"id": string,"organization_id": string,"performed_by": string,"plan_id": string | null,"posted_at": string,"recipe_id": string,"run_id": string | null,"usage_lines": NonNullable<Json>,"version_used": NonNullable<Json>
+                    "batches": number,"declared_output": number | null,"id": string,"organization_id": string,"performed_by": string,"plan_id": string | null,"posted_at": string,"recipe_id": string,"run_id": string | null,"usage_lines": NonNullable<Json>,"version_used": NonNullable<Json>
                   }
                   ComputedFields: never
                   Insert: {
-                    "batches": number,"id"?: string,"organization_id": string,"performed_by": string,"plan_id"?: string | null,"posted_at"?: string,"recipe_id": string,"run_id"?: string | null,"usage_lines": NonNullable<Json>,"version_used": NonNullable<Json>
+                    "batches": number,"declared_output"?: number | null,"id"?: string,"organization_id": string,"performed_by": string,"plan_id"?: string | null,"posted_at"?: string,"recipe_id": string,"run_id"?: string | null,"usage_lines": NonNullable<Json>,"version_used": NonNullable<Json>
                   }
                   Update: {
-                    "batches"?: number,"id"?: string,"organization_id"?: string,"performed_by"?: string,"plan_id"?: string | null,"posted_at"?: string,"recipe_id"?: string,"run_id"?: string | null,"usage_lines"?: NonNullable<Json>,"version_used"?: NonNullable<Json>
+                    "batches"?: number,"declared_output"?: number | null,"id"?: string,"organization_id"?: string,"performed_by"?: string,"plan_id"?: string | null,"posted_at"?: string,"recipe_id"?: string,"run_id"?: string | null,"usage_lines"?: NonNullable<Json>,"version_used"?: NonNullable<Json>
                   }
                   Relationships: [
                     {

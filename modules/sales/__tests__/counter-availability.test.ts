@@ -100,6 +100,22 @@ describe('counterAvailability — a banco, per i ritiri, liberi ora', () => {
 });
 
 describe('ritiri consegnati: che cosa dicono i totali, senza un legame vendita–ritiro', () => {
+  it('se una delle due consegne ha una vendita associata, solo l’altra resta da verificare', () => {
+    const orders = [DELIVERED_AND_OPEN[0], order('c', 'Hotel Roma', '08:45:00', 'delivered', brioche(6)), TWELVE[1]];
+    const av = one(orders, [{ ...stock(14, 6, 0)[0], linkedToday: 6 }]);
+    expect(av.products[0]).toMatchObject({ free: 8, unverifiedDeliveries: 6, doubt: { free: 2, missing: 0 } });
+    expect(uncertaintyNotes(av.products[0])[0]).toContain('Dei 12 pz consegnati, restano da verificare 6 pz');
+    const sale = checkCounterSale(av, cart(3));
+    expect(sale.lines[0]).toMatchObject({ sureFree: 2, over: 1, missingAfter: 1 });
+    expect(saleWarning(sale).lines[0]).toContain('ai ritiri mancherà 1 pz');
+  });
+
+  it('una quantità oltre il saldo senza prenotazioni non attribuisce i pezzi a clienti inesistenti', () => {
+    const sale = checkCounterSale(one([], stock(1)), cart(2));
+    expect(sale.needsConfirm).toBe(true);
+    expect(saleWarning(sale).title).toBe('La vendita supera i pezzi a banco');
+  });
+
   it('consegnato SENZA vendita (20 a registro, 6 consegnati, 6 prenotati): i due dati certi restano, i liberi sono «da 8 a 14»', () => {
     const b = one(DELIVERED_AND_OPEN, stock(20, 0)).products[0];
     // Certi: saldo del registro e pezzi ancora prenotati. Il saldo non si corregge.

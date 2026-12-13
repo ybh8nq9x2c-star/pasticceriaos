@@ -48,7 +48,7 @@ export interface AgentQuestion {
   say?: string;
 }
 
-export function AgentEntry({ day, subject, questions, className, label = 'Chiedi all\'agente', links = [], autoAsk = false, chat = {} }: {
+export function AgentEntry({ day, subject, questions, className, label = 'Chiedi all\'agente', links = [], autoAsk = false, refreshToken, chat = {} }: {
   /** Giorno della richiesta, già in parole («domani, martedì 8 dicembre»). */
   day: string;
   /** Oggetto della richiesta («Piano di produzione», «Ricevimento di Molino Rossi»). */
@@ -61,6 +61,7 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
   links?: { label: string; href: string }[];
   /** Con una sola domanda: la risposta parte all'apertura, senza un secondo tocco. */
   autoAsk?: boolean;
+  refreshToken?: string | null;
   /** La conversazione del pannello. `context`: la pagina da cui si apre (il server lo verifica). */
   chat?: { context?: WebAgentContext | null; placeholder?: string };
 }) {
@@ -95,7 +96,8 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
     return () => document.removeEventListener('keydown', onKey);
   }, [open, phone]);
 
-  const run = (q: AgentQuestion) => {
+  const shown = useRef(refreshToken);
+  const run = useCallback((q: AgentQuestion) => {
     if (!q.ask) return;
     setAsked(q.label); setReply(null); setError(null);
     const ask = q.ask;
@@ -103,7 +105,14 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
       const res = await askAgentAction(ask);
       if ('error' in res) setError(res.error); else setReply(res);
     });
-  };
+  }, []);
+  // Aggiorna solo la consultazione automatica. La conversazione e il testo in corso restano intatti.
+  useEffect(() => {
+    if (!autoAsk || !open || pending || shown.current === refreshToken) return;
+    shown.current = refreshToken;
+    const current = questions.find(q => q.ask && q.label === asked);
+    if (current) run(current);
+  }, [autoAsk, open, pending, refreshToken, questions, asked, run]);
   const toggle = () => {
     const next = !open;
     setOpen(next);

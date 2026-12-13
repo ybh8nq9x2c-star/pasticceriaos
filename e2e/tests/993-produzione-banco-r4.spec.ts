@@ -114,10 +114,10 @@ test('Q2 · produzione fatta: 5 dosi, ottenuti 92 su 100 → a banco 92, ingredi
   await section.getByTestId('produced-obtained').fill('92');
   // La resa diversa è dichiarata, e il consumo resta un calcolo di ricetta: nessuna riduzione proporzionale.
   await expect(section.getByTestId('produced-yield-note')).toContainText('A banco vanno 92 pezzi invece di 100');
-  await expect(section.getByTestId('produced-yield-note')).toContainText('non li riduco in proporzione');
-  await expect(section.getByText('Scende dal magazzino (calcolo da ricetta × dosi)')).toBeVisible();
-  await expect(section.getByRole('listitem').filter({ hasText: 'Farina R4' })).toContainText('5 kg');
-  await expect(section.getByRole('listitem').filter({ hasText: 'Burro R4' })).toContainText('2,5 kg');
+  await expect(section.getByTestId('produced-yield-note')).toContainText('Calcolo il consumo su 5 dosi');
+  await expect(section.getByText('Quantità previste dalla ricetta')).toBeVisible();
+  await expect(section.getByRole('list').first().getByRole('listitem').filter({ hasText: 'Farina R4' })).toContainText('5 kg');
+  await expect(section.getByRole('list').first().getByRole('listitem').filter({ hasText: 'Burro R4' })).toContainText('2,5 kg');
   await snap(page, 'Q2-produzione-fatta-resa');
   await section.getByTestId('produced-submit').click();
   const outcome = section.getByTestId('produced-outcome');
@@ -149,7 +149,7 @@ test('Q3 · completamento del piano con pezzi ottenuti diversi: a banco quelli v
   const obtained = dialog.getByLabel('Pezzi ottenuti di Crostata R4');
   await expect(obtained).toHaveAttribute('placeholder', '16');
   await obtained.fill('15');
-  await expect(dialog.getByTestId('complete-production-yield')).toContainText('non li riduco in proporzione');
+  await expect(dialog.getByTestId('complete-production-yield')).toContainText('Per cambiare le quantità scaricate modifica anche i consumi');
   await dialog.getByRole('button', { name: 'Sì, ho prodotto questo' }).click();
   await expect(dialog).toBeHidden({ timeout: 45_000 });
   await expect.poll(() => db(`select status from public.production_plans where id = '${planId}'`)).toBe('completed');

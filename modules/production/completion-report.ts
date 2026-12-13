@@ -94,7 +94,9 @@ export function quickProduceSummary(report: PlanCompletionReport | null): string
   ];
   for (const d of yieldDifferences(report)) {
     if (report.consumptionBasis === 'declared') parts.push(`ottenuti ${d.obtained} su ${d.expected} previsti`);
-    else parts.push(`ottenuti ${d.obtained} su ${d.expected} previsti (ingredienti scalati per le dosi intere, come da ricetta)`);
+    else if (report.output.some(o => o.batches != null && !Number.isInteger(o.batches))) {
+      parts.push(`ottenuti ${d.obtained} su ${d.expected} previsti (consumi calcolati sulle dosi indicate)`);
+    } else parts.push(`ottenuti ${d.obtained} su ${d.expected} previsti (ingredienti scalati per le dosi intere, come da ricetta)`);
   }
   if (report.consumptionBasis === 'declared') parts.push('consumi aggiornati con le quantità dichiarate');
   const cost = preparationCostText(report);
@@ -107,7 +109,7 @@ export function quickProduceSummary(report: PlanCompletionReport | null): string
   return parts.join(' · ') + '.';
 }
 
-const dosi = (n: number) => `${n} ${n === 1 ? 'dose' : 'dosi'}`;
+const dosi = (n: number) => `${String(n).replace('.', ',')} ${n === 1 ? 'dose' : 'dosi'}`;
 
 /**
  * 093: una frase su come la produzione detta è stata contata rispetto al piano del giorno.

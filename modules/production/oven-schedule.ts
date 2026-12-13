@@ -278,7 +278,7 @@ export function ovenAnswerLines(x: OvenAnswerInput): string[] {
   const when = (d: Date) => (romeDay(d) === targetDay ? romeClock(d) : `${romeClock(d)} ${x.ofDay(romeDay(d))}`);
   const name = x.recipeName;
   const source = x.source.kind === 'plan'
-    ? `${x.pieces} pezzi, dal piano ${x.ofDay(targetDay)} (${x.source.batches} ${x.source.batches === 1 ? 'dose' : 'dosi'})`
+    ? `${x.pieces} pezzi, dal piano ${x.ofDay(targetDay)} (${String(x.source.batches).replace('.', ',')} ${x.source.batches === 1 ? 'dose' : 'dosi'})`
     : `${x.pieces} pezzi, come mi hai scritto`;
   const lines = [`${name} per le ${romeClock(x.target)} ${x.ofDay(targetDay)}: ${source}.`, `Ingredienti: ${x.ingredients}`];
 

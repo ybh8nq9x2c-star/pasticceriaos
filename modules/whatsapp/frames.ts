@@ -13,6 +13,7 @@
 // catalogo; porzioni ≠ pezzi; contenitori (teglie, cartoni…) mai convertiti.
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
+import { formatQuantityFull } from '@/lib/units';
 import { convertQty } from '@/modules/goods-receipts/units';
 import { yieldQuestion } from '@/modules/production/simulation';
 import { ovenQuestionText, type OvenField } from '@/modules/production/oven-schedule';
@@ -146,7 +147,7 @@ interface Batches {
 }
 
 /**
- * Dosi intere per la quantità detta. null = serve una domanda. «Dose» è la dose di ricetta (`batch_count`):
+ * Dosi dichiarate, anche frazionarie. Dai pezzi richiesti si pianifica per dosi intere. null = serve una domanda. «Dose» è la dose di ricetta (`batch_count`):
  * chi scrive può dire «infornate» o «dosi», le risposte dicono «dosi» (l'infornata è il carico del forno).
  */
 export function toBatches(item: RecipeItem, recipe: RecipeRef): Batches | { ask: 'unit' | 'batches' | 'amount' } {
@@ -154,8 +155,8 @@ export function toBatches(item: RecipeItem, recipe: RecipeRef): Batches | { ask:
   if (item.unit === 'hole') return { ask: 'unit' };
   if (item.unit === 'container') return { ask: 'batches' };
   if (item.unit === 'batches') {
-    if (!Number.isInteger(item.amount)) return { ask: 'batches' };
-    return { batchCount: item.amount, line: `${recipe.name} · ${formatQty(item.amount)} ${item.amount === 1 ? 'dose' : 'dosi'}`, requestedPieces: null, piecesPerBatch: recipe.piecesPerBatch };
+    if (item.amount !== Number(item.amount.toFixed(4))) return { ask: 'batches' };
+    return { batchCount: item.amount, line: `${recipe.name} · ${formatQuantityFull(item.amount)} ${item.amount === 1 ? 'dose' : 'dosi'}`, requestedPieces: null, piecesPerBatch: recipe.piecesPerBatch };
   }
   if (item.unit === 'portions') {
     const batches = Math.ceil(item.amount / recipe.basePortions);
@@ -251,7 +252,7 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
         question: `Quante dosi di ${base.name} hai preparato? Le dosi servono per scaricare gli ingredienti.`,
         pending: { field: 'base_doses', frame, options: [1, 2, 3].map(n => ({ label: n === 1 ? '1 dose' : n + ' dosi', value: n + ' dosi' })) } };
       if (!frame.actual || !frame.unit) return { type: 'ask', notes,
-        question: `Quanta base hai ottenuto da ${frame.doses} ${frame.doses === 1 ? 'dose' : 'dosi'} di ${base.name}? Scrivi la quantità effettiva${base.preparation.unit ? ' in ' + base.preparation.unit : ' con l’unità'}.`,
+        question: `Quanta base hai ottenuto da ${formatQuantityFull(frame.doses)} ${frame.doses === 1 ? 'dose' : 'dosi'} di ${base.name}? Scrivi la quantità effettiva${base.preparation.unit ? ' in ' + base.preparation.unit : ' con l’unità'}.`,
         pending: { field: 'base_actual', frame } };
       const { doses, actual, unit } = frame;
       return { type: 'write', frame, notes, draft: { actionId: 'production.make_preparation', payload: { recipeId: base.id, doses, actual, unit } } };

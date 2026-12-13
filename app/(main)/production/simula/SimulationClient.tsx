@@ -62,14 +62,14 @@ function perBatchOf(world: SimWorld, l: SimLineState): number | null {
   return l.yieldOverride ?? world.recipes.find((r) => r.id === l.recipeId)?.piecesPerBatch ?? null;
 }
 
-/** Le righe come la chat le manda al servizio: dosi intere calcolate, pezzi e rese dette. */
+/** Le righe come la chat le manda al servizio: dosi dichiarate o calcolate, pezzi e rese dette. */
 function payloadOf(world: SimWorld, planDate: string, lines: SimLineState[], existing: ExistingMode | null): CheckPayload {
   return {
     planDate,
     existing,
     items: lines.map((l) => {
       const perBatch = perBatchOf(world, l);
-      const batchCount = l.pieces !== null && perBatch ? Math.max(1, Math.ceil(l.pieces / perBatch - 1e-9)) : Math.max(1, l.batches ?? 1);
+      const batchCount = l.pieces !== null && perBatch ? Math.max(1, Math.ceil(l.pieces / perBatch - 1e-9)) : (l.batches ?? 1);
       return {
         recipeId: l.recipeId, recipeName: l.recipeName, batchCount,
         line: l.pieces !== null ? `${l.recipeName} · ${l.pieces} pezzi` : `${l.recipeName} · ${doses(batchCount)}`,
@@ -83,8 +83,8 @@ function payloadOf(world: SimWorld, planDate: string, lines: SimLineState[], exi
 function materialize(lines: readonly SimLine[]): SimLineState[] {
   return lines.map((l) => ({
     recipeId: l.recipeId, recipeName: l.recipeName,
-    pieces: l.piecesPerBatch !== null ? l.batches * l.piecesPerBatch : null,
-    batches: l.piecesPerBatch !== null ? null : l.batches,
+    pieces: l.piecesPerBatch !== null && Number.isInteger(l.batches) ? l.batches * l.piecesPerBatch : null,
+    batches: l.piecesPerBatch !== null && Number.isInteger(l.batches) ? null : l.batches,
     yieldOverride: l.yieldSource === 'simulation' ? l.piecesPerBatch : null,
   }));
 }
@@ -220,7 +220,7 @@ export function SimulationClient(props: Props) {
     const next = materialize(result.lines).map((l) => {
       if (l.recipeId !== recipeId) return l;
       const perBatch = perBatchOf(world, l);
-      return perBatch !== null ? { ...l, pieces: n * perBatch, batches: null } : { ...l, batches: n, pieces: null };
+      return perBatch !== null && Number.isInteger(n) ? { ...l, pieces: n * perBatch, batches: null } : { ...l, batches: n, pieces: null };
     });
     commit(next, hasPlan ? 'replace' : existing);
   }
@@ -414,8 +414,8 @@ export function SimulationClient(props: Props) {
                             {l.untouched ? ' · già nel piano' : l.before !== null ? ` · nel piano: ${doses(l.before)}` : ''}
                           </p>
                         </div>
-                        <QuantityStepper value={String(l.batches)} min={1} label={`dosi di ${l.recipeName}`}
-                          onChange={(v) => { const n = parseInt(v, 10); if (Number.isInteger(n) && n >= 1 && n <= 999) setBatches(l.recipeId, n); }} />
+                        <QuantityStepper value={String(l.batches)} min={0.5} fractional label={`dosi di ${l.recipeName}`}
+                          onChange={(v) => { const n = Number(v); if (n > 0 && n <= 999 && Number(n.toFixed(4)) === n) setBatches(l.recipeId, n); }} />
                       </li>
                     ))}
                   </ul>

@@ -118,7 +118,7 @@ function quantities(values: Quantity[], pending?: string, defaultUnit?: RecipeRe
   for (const q of values) {
     if (!q.amount || q.unitHole) return null;
     if (q.unit?.kind === 'batch' || (!q.unit && pending === 'base_doses')) {
-      if (result.doses || !Number.isInteger(q.amount) || q.amount > 100000) return null;
+      if (result.doses || q.amount !== Number(q.amount.toFixed(4)) || q.amount > 100000) return null;
       result.doses = q.amount;
     } else {
       const unit = q.unit?.unit ?? (!q.unit && pending === 'base_actual' ? defaultUnit?.unit : null);

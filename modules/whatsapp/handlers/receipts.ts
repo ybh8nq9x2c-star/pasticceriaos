@@ -168,6 +168,7 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
       ...saidOther,
       ...(payload.lotNumber ? [`Lotto: ${payload.lotNumber}`] : []),
       ...(payload.expiryDate ? [`Scadenza: ${formatDate(payload.expiryDate)}`] : []),
+      ...(line.received > 0 && !payload.lotNumber && !payload.expiryDate ? ['Per questa consegna non hai indicato lotto e scadenza.'] : []),
     ];
     return {
       kind: 'ready', title: `Arrivo di ${name(line.ingredientProductId)}`, confirmLabel: repeat ? 'È un’altra consegna' : `Registra ${qty(delivered, line.unit)}`.slice(0, 20), lines,
@@ -186,7 +187,7 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
     if (detail.lines.some((l) => l.qtyReceived > l.qtyPosted + 0.00005)) {
       throw new BusinessRuleError('Nel frattempo qualcuno ha compilato il ricevimento dal sito: non ho caricato nulla. Controlla il ricevimento aperto.');
     }
-    const line = detail.lines.find((l) => l.productId === resolved.ingredientProductId && l.orderLineItemId !== null) ?? detail.lines.find((l) => l.productId === resolved.ingredientProductId);
+    const line = detail.lines.find((l) => l.productId === resolved.ingredientProductId && l.orderLineItemId !== null);
     if (!line) throw new BusinessRuleError('Il ricevimento dell\'ordine non ha più una riga per questo prodotto: controllalo dal sito.');
     const inLineUnit = convertQty(resolved.delivered, resolved.lineUnit, line.unit);
     if (inLineUnit === null) throw new BusinessRuleError('Unità della riga non convertibile.');
@@ -197,10 +198,18 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
     if (now && now.overResidual > 0) {
       throw new BusinessRuleError(`Nel frattempo il residuo dell'ordine è cambiato: ${resolved.ingredientName} · ${overResidualText({ received: now.inDraft, over: now.overResidual, unit: now.unit })}. Non ho caricato nulla: riscrivimi l'arrivo con la quantità giusta.`);
     }
-    await receipts.updateLine({
-      lineId: line.id, qtyReceived: line.qtyPosted + inLineUnit,
-      ...(resolved.lotNumber ? { lotNumber: resolved.lotNumber } : {}), ...(resolved.expiryDate ? { expiryDate: resolved.expiryDate } : {}),
-    });
+    if (!now || Math.abs(now.alreadyArrived - resolved.receivedBefore) > 0.00005) {
+      throw new BusinessRuleError('Nel frattempo il residuo dell’ordine è cambiato. Controlla il ricevimento prima di confermare.');
+    }
+    const arrival = { lineId: line.id, qtyArrived: inLineUnit, seenPosted: line.qtyPosted };
+    if (line.qtyPosted > 0) {
+      await receipts.addOrderArrival({ ...arrival, lotNumber: resolved.lotNumber, expiryDate: resolved.expiryDate });
+    } else {
+      await receipts.updateLine({
+        ...arrival,
+        ...(resolved.lotNumber ? { lotNumber: resolved.lotNumber } : {}), ...(resolved.expiryDate ? { expiryDate: resolved.expiryDate } : {}),
+      });
+    }
     await receipts.completeReceipt(receiptId, resolved.repeatReview, resolved.newReceipt);
 
     // Esito verificato sull'ordine e sul magazzino riletti.

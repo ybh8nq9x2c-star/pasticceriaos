@@ -39,19 +39,29 @@ export interface SiteProposal {
   expiresAt: string;
   /** `app`: bozza nata nell'app (098), non ancora in una chat. */
   where: 'chat' | 'app';
+  original?: string;
 }
 
 export type SiteOutcome =
   | { outcome: 'applied'; lines: string[] }
   /** Il gestionale è cambiato: questo è il riepilogo aggiornato, da riconfermare. */
   | { outcome: 'changed'; proposal: SiteProposal }
+  | { outcome: 'pending'; message: string }
   /** Già chiusa altrove, scaduta, rifiutata o non riuscita: `message` dice quale. */
   | { outcome: 'closed'; message: string };
+
+// Le pratiche già archiviate (receipts.practice) si possono invece confermare qui.
+const originalNeeded = (p: repo.ProposalRow) => p.source_event_id && [
+  'documents.archive_source', 'receipts.practice_open', 'receipts.receive_document', 'receipts.open_from_document',
+].includes(p.action_id);
+const originalLabel = (p: repo.ProposalRow) => p.whatsapp_links?.channel === 'telegram' ? 'Telegram'
+  : p.whatsapp_links?.channel === 'whatsapp' ? 'WhatsApp' : 'chat';
 
 const view = (p: repo.ProposalRow): SiteProposal => {
   const stored = p.payload as unknown as StoredPayload;
   return {
     id: p.id, revision: p.revision, actionId: p.action_id,
+    ...(originalNeeded(p) ? { original: originalLabel(p) } : {}),
     title: stored.title ?? p.summary.split('\n')[0], lines: stored.lines ?? p.summary.split('\n').slice(1), notes: stored.notes ?? [],
     confirmLabel: stored.confirmLabel ?? 'Conferma', status: p.status === 'applying' ? 'applying' : 'open',
     createdAt: p.created_at, expiresAt: p.expires_at, where: p.link_id ? 'chat' : 'app',
@@ -110,14 +120,17 @@ async function sourceOf(proposal: repo.ProposalRow, eventId: string | null): Pro
 
 export async function confirmFromSite(id: string, revision: number): Promise<SiteOutcome> {
   const { proposal, role, contextFor } = await own(id);
+  if (originalNeeded(proposal) && (proposal.status === 'open' || proposal.status === 'applying')) {
+    return { outcome: 'closed', message: 'Riprendi la conferma nella chat con il file originale. La proposta è ancora disponibile.' };
+  }
   if (proposal.status === 'applying') {
     // Conferma rimasta a metà (anche partita dalla chat): se ne verifica l'esito, senza un secondo effetto.
-    if (!isInterrupted(proposal, new Date())) return { outcome: 'closed', message: CLOSED.applying! };
+    if (!isInterrupted(proposal, new Date())) return { outcome: 'pending', message: CLOSED.applying! };
     const recovered = await recoverProposal(proposal, role, contextFor);
     if (recovered.outcome === 'applied') return { outcome: 'applied', lines: ['Verificato: è registrata, una volta sola.', ...recovered.receipt.lines] };
     if (recovered.outcome === 'failed') return { outcome: 'closed', message: recovered.message };
     if (recovered.outcome === 'uncertain') return { outcome: 'closed', message: 'L\'operazione risulta avviata ma senza un esito verificabile da qui: controlla il registro prima di riprovare.' };
-    if (recovered.outcome === 'again') return { outcome: 'closed', message: 'Non riesco ancora a verificare l\'esito per un problema tecnico: riprova tra poco. Nulla viene registrato due volte.' };
+    if (recovered.outcome === 'again') return { outcome: 'pending', message: 'Non riesco ancora a verificare l\'esito per un problema tecnico: riprova tra poco. Nulla viene registrato due volte.' };
     return { outcome: 'closed', message: closedMessage(await repo.getProposal(id)) };
   }
   if (proposal.status !== 'open' || proposal.pending) return { outcome: 'closed', message: closedMessage(proposal) };
@@ -126,7 +139,10 @@ export async function confirmFromSite(id: string, revision: number): Promise<Sit
   const settled = await settleProposal(proposal, role, contextFor);
   switch (settled.outcome) {
     case 'applied': return { outcome: 'applied', lines: settled.receipt.lines };
-    case 'taken': return { outcome: 'closed', message: closedMessage(settled.current) };
+    case 'taken': return settled.current?.status === 'applying'
+      ? { outcome: 'pending', message: CLOSED.applying! }
+      : { outcome: 'closed', message: closedMessage(settled.current) };
+    case 'unconfirmed': return { outcome: 'pending', message: settled.message };
     case 'changed': {
       const { claimed, stored, prepared } = settled;
       const from = { status: 'applying' as const, revision: claimed.revision };

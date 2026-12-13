@@ -186,6 +186,13 @@ export function partitionForReview<T extends ReviewLineInput>(
   return { exceptions, clean, blockingCount };
 }
 
+/** Campi della consegna corrente. Un carico concluso conserva i suoi dati nel registro dei lotti. */
+export function arrivalFields(line: Pick<ReviewLineInput, 'qtyReceived' | 'qtyPosted' | 'lotNumber' | 'expiryDate'>) {
+  const amount = Math.round((line.qtyReceived - line.qtyPosted) * 10000) / 10000;
+  const fresh = line.qtyPosted > 0 && amount === 0;
+  return { qty: String(amount), lot: fresh ? '' : line.lotNumber ?? '', expiry: fresh ? '' : line.expiryDate ?? '' };
+}
+
 export interface OrderLineFacts {
   /** Quantità ordinata, nell'unità della riga d'ordine. */
   ordered: number;

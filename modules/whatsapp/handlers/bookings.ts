@@ -142,7 +142,7 @@ export const setStatus: WriteAction<StatusPayload, { orderId: string; customerNa
     const order = await customers.getCustomerOrder(orderId);
     if (order.status !== status) throw new BusinessRuleError('Lo stato della prenotazione non risulta cambiato: controllala dal sito.');
     const lines = [`Prenotazione di ${customerName} ${STATUS_VERB[status].done}.`];
-    if (sale === 'manual') lines.push(siteLink('/sales/new?ordine=' + orderId) ?? 'Apri la prenotazione sul sito per registrare la vendita.');
+    if (sale === 'manual') lines.push('Consegna registrata. Completa la vendita se manca ancora. Controlla a parte il saldo del cliente.', siteLink('/sales/new?ordine=' + orderId) ?? 'Apri la prenotazione sul sito per registrare la vendita.');
     if (sale === 'pos') lines.push('La vendita arriva dallo scontrino della cassa.');
     return { lines, ...(sale && order.totalAmount !== null ? { next: { actionId: 'bookings.balance', payload: { orderId } } } : {}) };
   },
@@ -183,8 +183,8 @@ export const coverageRead: ReadAction<CoveragePayload> = {
     if (answer.offer) {
       const payload: CheckPayload = {
         planDate: answer.offer.planDate, existing: answer.offer.existing,
-        // In pezzi: l'anteprima dice «Per 80 brioche…», cioè ciò che esce dalle dosi del piano intero.
-        items: answer.offer.items.map((i) => ({ recipeId: i.recipeId, recipeName: i.recipeName, batchCount: i.batchCount, requestedPieces: i.batchCount * i.piecesPerBatch, piecesPerBatch: i.piecesPerBatch, line: i.line })),
+        // Una dose frazionaria espressa in pezzi verrebbe arrotondata a una dose intera dalla simulazione.
+        items: answer.offer.items.map((i) => ({ recipeId: i.recipeId, recipeName: i.recipeName, batchCount: i.batchCount, requestedPieces: Number.isInteger(i.batchCount) ? i.batchCount * i.piecesPerBatch : null, piecesPerBatch: i.piecesPerBatch, line: i.line })),
       };
       offers.push({ label: answer.offer.label, actionId: PLAN_CHECK, payload });
     }

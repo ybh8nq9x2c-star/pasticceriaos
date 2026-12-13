@@ -169,7 +169,7 @@ export function QuickSale({ initialPiece, products, canWrite, compact = false, p
           <select
             className="mt-1 block min-h-[44px] w-full rounded-lg border border-border bg-surface-2 px-3"
             value={selected.recipeId}
-            disabled={locked}
+            disabled={pending}
             onChange={(event) => setSelectedId(event.target.value)}
           >
             {products.map((product) => (
@@ -192,7 +192,7 @@ export function QuickSale({ initialPiece, products, canWrite, compact = false, p
                 disabled={locked || n >= 100000}
                 onClick={() => add(p.recipeId, 1)}
                 data-testid="quick-sale-tile"
-                aria-label={`${p.name}: aggiungi un pezzo (ora ${n})${free !== null ? `, liberi ora ${fmt(free)}` : ''}`}
+                aria-label={canWrite ? `${p.name}: aggiungi un pezzo (ora ${n})${free !== null ? `, liberi ora ${fmt(free)}` : ''}` : undefined}
                 className={cn(
                   'flex min-h-[72px] w-full flex-col items-start justify-between rounded-xl border px-3 py-2.5 text-left transition-colors',
                   compact ? 'disabled:cursor-default' : 'disabled:opacity-60',
@@ -220,7 +220,7 @@ export function QuickSale({ initialPiece, products, canWrite, compact = false, p
                     </span>
                     {over > 0 && (
                       <span className="mt-1 block text-warning-strong" data-testid="quick-sale-over">
-                        {fmt(over)} {over === 1 ? 'pezzo' : 'pezzi'} oltre i liberi{p.pickups.doubtful ? ' certi: potrebbero servire ai ritiri.' : `: ${over === 1 ? 'è' : 'sono'} per i ritiri.`}
+                        {fmt(over)} {over === 1 ? 'pezzo' : 'pezzi'} oltre i liberi{p.pickups.doubtful ? ' certi: potrebbero servire ai ritiri.' : !p.pickups.reserved ? '. Controlla il banco.' : `: ${over === 1 ? 'è' : 'sono'} per i ritiri.`}
                       </span>
                     )}
                     {p.pickups.note && <span className="mt-1 block text-warning-strong" data-testid="quick-sale-note">{p.pickups.note}</span>}
@@ -301,7 +301,7 @@ export function QuickSale({ initialPiece, products, canWrite, compact = false, p
           : <p className="font-semibold" data-testid="sale-amount">Totale {total.toLocaleString('it-IT', { style: 'currency', currency: 'EUR' })}</p>)}
       {pickupsNote && <p className="max-w-md text-warning-strong" data-testid="quick-sale-unlinked">{pickupsNote}</p>}
 
-      <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface-2 p-3 sm:flex-row sm:items-center">
+      {canWrite && <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface-2 p-3 sm:flex-row sm:items-center">
         <p className="flex-1 text-sm text-ink" aria-live="polite">
           {pieces > 0
             ? <>{lines.length} prodott{lines.length === 1 ? 'o' : 'i'} · <span className={compact ? 'font-mono text-3xl tnum' : undefined}>{pieces}</span> pz da registrare come venduti</>
@@ -318,7 +318,7 @@ export function QuickSale({ initialPiece, products, canWrite, compact = false, p
           {pending ? 'Registrazione…' : `Registra vendita${pieces > 0 ? ` (${pieces} pz)` : ''}`}
         </button>
         )}
-      </div>
+      </div>}
 
       </>
       )}

@@ -15,22 +15,43 @@ import type { SiteProposal } from '@/modules/whatsapp/site';
 
 type Closed = { tone: 'done' | 'info' | 'error'; lines: string[] };
 
-function ProposalCard({ initial, onClosed }: { initial: SiteProposal; onClosed: () => void }) {
+export function ReceiptLine({ line }: { line: string }) {
+  // La ricevuta può contenere testo dettato. Ricostruiamo solo la rotta interna autorizzata.
+  const id = line.trim().match(/^https?:\/\/[^/\s]+\/sales\/new\?ordine=([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/iu)?.[1];
+  return id ? <Link className="inline-flex min-h-[44px] items-center font-semibold text-primary link" href={`/sales/new?ordine=${id}`}>Verifica la vendita del ritiro</Link> : <>{line}</>;
+}
+
+function ProposalCard({ initial, onClosed, telegram, canWrite }: { initial: SiteProposal; onClosed: () => void; telegram?: string; canWrite: boolean }) {
   const router = useRouter();
   const [proposal, setProposal] = useState(initial);
   const [closed, setClosed] = useState<Closed | null>(null);
   const [changed, setChanged] = useState(false);
+  const [notice, setNotice] = useState('');
   const [pending, start] = useTransition();
 
   const settle = (result: ProposalActionResult) => {
     if (result.outcome === 'applied') { setClosed({ tone: 'done', lines: result.lines }); onClosed(); router.refresh(); return; }
     if (result.outcome === 'changed') { setProposal(result.proposal); setChanged(true); return; }
-    if (result.outcome === 'error') { setClosed({ tone: 'error', lines: [result.message] }); return; }
+    if (result.outcome === 'pending') {
+      setProposal(current => ({ ...current, status: 'applying' }));
+      setNotice(result.message);
+      return;
+    }
+    if (result.outcome === 'error') { setNotice(result.message); router.refresh(); return; }
     setClosed({ tone: 'info', lines: result.message.split('\n') });
     onClosed();
     router.refresh();
   };
-  const act = (action: typeof confirmProposalAction) => start(async () => settle(await action({ id: proposal.id, revision: proposal.revision })));
+  const act = (action: typeof confirmProposalAction) => start(async () => {
+    setNotice('');
+    setChanged(false);
+    try {
+      settle(await action({ id: proposal.id, revision: proposal.revision }));
+    } catch {
+      setNotice('Connessione interrotta. Riapri Da confermare per controllare l’esito.');
+      router.refresh();
+    }
+  });
 
   return (
     <li data-testid="channel-proposal" data-action={proposal.actionId} className="space-y-2 py-4 first:pt-0 last:pb-0">
@@ -40,25 +61,31 @@ function ProposalCard({ initial, onClosed }: { initial: SiteProposal; onClosed: 
         {proposal.lines.map((line, i) => <li key={i} className="break-words tabular-nums">{line}</li>)}
       </ul>
       <div role="status" aria-live="polite" className="space-y-1">
+        {notice && !closed && <p className="font-semibold text-warning-strong">{notice}</p>}
         {changed && !closed && <p className="font-semibold text-warning-strong">Il gestionale è cambiato dopo il riepilogo: questo è quello aggiornato.</p>}
         {closed && closed.lines.map((line, i) => (
-          <p key={i} data-testid="channel-proposal-outcome" className={closed.tone === 'done' ? 'break-words font-semibold text-success-strong' : closed.tone === 'error' ? 'break-words font-semibold text-danger' : 'break-words text-ink-muted'}>{line}</p>
+          <p key={i} data-testid="channel-proposal-outcome" className={closed.tone === 'done' ? 'break-words font-semibold text-success-strong' : closed.tone === 'error' ? 'break-words font-semibold text-danger' : 'break-words text-ink-muted'}><ReceiptLine line={line} /></p>
         ))}
       </div>
       {!closed && (
         <div className="flex flex-wrap gap-2">
+          {!canWrite ? <p>Il tuo profilo è in sola lettura. Rivolgiti al titolare per confermare.</p>
+            : proposal.original ? <p className="font-semibold">
+              Conferma in {proposal.original} sul messaggio con il file originale.
+              {proposal.original === 'Telegram' && telegram && <a className="ml-2 inline-flex min-h-[44px] items-center text-primary link" href={telegram} target="_blank" rel="noopener noreferrer">Apri Telegram</a>}
+            </p> :
           <button type="button" disabled={pending} onClick={() => act(confirmProposalAction)}
             className="inline-flex min-h-[44px] items-center rounded-lg bg-primary px-4 py-2 font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60">
             {proposal.status === 'applying' ? 'Verifica l’esito' : proposal.confirmLabel}
-          </button>
-          {proposal.actionId === 'production.plan_check' && proposal.status === 'open' && (
+          </button>}
+          {canWrite && proposal.actionId === 'production.plan_check' && proposal.status === 'open' && (
             // Simulazione del piano: si apre la pagina con le stesse quantità (e lì si corregge).
             <Link href={`/production/simula?proposta=${proposal.id}`}
               className="inline-flex min-h-[44px] items-center rounded-lg border border-border px-4 py-2 font-semibold text-primary hover:bg-surface-offset">
               Apri la simulazione
             </Link>
           )}
-          {proposal.status === 'open' && (
+          {canWrite && proposal.status === 'open' && (
             <button type="button" disabled={pending} onClick={() => act(cancelProposalAction)}
               className="inline-flex min-h-[44px] items-center rounded-lg border border-border px-4 py-2 font-semibold hover:bg-surface-offset disabled:opacity-60">
               Annulla
@@ -70,7 +97,7 @@ function ProposalCard({ initial, onClosed }: { initial: SiteProposal; onClosed: 
   );
 }
 
-export function ChannelProposals({ proposals }: { proposals: SiteProposal[] }) {
+export function ChannelProposals({ proposals, telegram, canWrite }: { proposals: SiteProposal[]; telegram?: string; canWrite: boolean }) {
   // Proposte chiuse da questa pagina: restano in elenco (con l'esito) anche quando la rilettura non le porta più,
   // nella posizione che avevano (stessa chiave → stesso componente, stesso esito).
   const [closedHere, setClosedHere] = useState<{ p: SiteProposal; at: number }[]>([]);
@@ -83,9 +110,9 @@ export function ChannelProposals({ proposals }: { proposals: SiteProposal[] }) {
     // data-open: proposte aperte nell'ultima lettura del server (dopo una conferma scende quando arriva la rilettura).
     <section aria-labelledby="channel-proposals-title" data-testid="channel-proposals" data-open={proposals.length} className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
       <h2 id="channel-proposals-title" className="text-xl font-bold">Aperte in chat</h2>
-      <p className="text-ink-muted">Le stesse proposte che hai in chat: confermale qui o lì, valgono una volta sola.</p>
+      <p className="text-ink-muted">Ogni conferma vale una volta sola. Se serve il file originale, torna alla chat indicata.</p>
       <ul className="divide-y divide-divider">
-        {shown.map((p, i) => <ProposalCard key={`${p.id}:${p.revision}`} initial={p} onClosed={closer(p, i)} />)}
+        {shown.map((p, i) => <ProposalCard key={`${p.id}:${p.revision}:${p.status}`} initial={p} telegram={telegram} canWrite={canWrite} onClosed={closer(p, i)} />)}
       </ul>
     </section>
   );

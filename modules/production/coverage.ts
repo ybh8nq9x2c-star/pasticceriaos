@@ -109,12 +109,11 @@ export function recipeCoverage(recipe: CoverageRecipe, batches: number, stockByI
       return { ...head, status: 'unknown_balance', required, stock: null, missing: null, recipeUnit: null };
     }
     const available = Math.max(stock, 0);
-    // Dosi intere che questo saldo regge. Lo STESSO numero decide «basta / non basta» per le dosi chieste:
-    // «fino a N dosi» e la domanda su N + 1 dosi non possono contraddirsi.
+    // Il massimo indica le dosi intere. La verifica riguarda la quantità esatta richiesta.
     const fits = Math.floor((available + EPS) / r.required);
     if (maxBatches !== null) maxBatches = Math.min(maxBatches, fits);
     if (stock < 0) return { ...head, status: 'negative', required, stock, missing: required, recipeUnit: null };
-    if (fits < batches) return { ...head, status: 'short', required, stock, missing: required - available, recipeUnit: null };
+    if (available + EPS < required) return { ...head, status: 'short', required, stock, missing: required - available, recipeUnit: null };
     return { ...head, status: 'covered', required, stock, missing: 0, recipeUnit: null };
   }).sort((a, b) => RANK[a.status] - RANK[b.status] || (b.missing ?? 0) - (a.missing ?? 0) || a.ingredientName.localeCompare(b.ingredientName));
 

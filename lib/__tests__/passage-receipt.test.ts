@@ -108,6 +108,12 @@ describe('prenotazione → piano', () => {
     { id: 'b2', customerName: 'Bianchi', items: [{ recipeId: 'pane', recipeName: 'Pane', description: 'Pane', quantity: 5 }, { recipeId: 'frolla', recipeName: 'Frolla', description: 'Frolla', quantity: 12 }] },
   ];
 
+  it('cinque pezzi su dieci sono già coperti da mezza dose', () => {
+    const out = applyBookingsToPlan(bookings, recipes, [{ key: 1, recipeId: 'pane', batchCount: '0.5', notes: '' }], nextKey);
+    expect(out.rows.find(r => r.recipeId === 'pane')?.batchCount).toBe('0.5');
+    expect(out.lines.find(r => r.recipeId === 'pane')?.outcome).toBe('covered');
+  });
+
   it('inserito / alzato / già coperto / da pianificare a mano', () => {
     const rows = [
       { key: 1, recipeId: 'pane', batchCount: '3', notes: '' }, // copre 5 pz

@@ -14,7 +14,7 @@ import { PracticeRegister } from './PracticeRegister';
 import { PracticeSupplierLink } from './PracticeSupplierLink';
 
 const BASIS: Record<Basis, string> = { read: 'letto dal DDT', confirmed: 'confermato', corrected: 'corretto' };
-const n = (v: number) => v.toLocaleString('it-IT', { maximumFractionDigits: 3 });
+const n = (v: number) => v.toLocaleString('it-IT', { maximumFractionDigits: 7 });
 const eur = (v: number | null) => (v === null ? '—' : `${v.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`);
 
 export async function PracticePanel({ receiptId, documentId, canWrite }: { receiptId: string; documentId?: string; canWrite: boolean }) {
@@ -66,17 +66,20 @@ export async function PracticePanel({ receiptId, documentId, canWrite }: { recei
           const lots = [{ lot: l.lot, expiry: l.expiry, lotBasis: l.lotBasis, expiryBasis: l.expiryBasis, quantity: l.qtyReceived }, ...l.parts.filter((x) => !x.offOrder)]
             .filter((x, i) => i === 0 ? offParts.length === 0 || x.quantity > 0 : true);
           const received = l.qtyReceived + l.parts.reduce((t, x) => t + x.quantity, 0);
+          const correction = register?.outcome === 'ready' ? register.preview.corrections.find((c) => c.position === l.position) : null;
           return (
             <li key={l.id} id={`receipt-line-${l.id}`} className="py-2 space-y-0.5" data-testid="practice-line" data-position={l.position ?? undefined}>
               <p className="font-medium text-ink">r.{l.position} {l.productName ?? l.description}</p>
               <p className="text-ink-muted">
                 Sul DDT: {s.quantity !== null ? `${n(s.quantity)} ${s.unitSaid ?? s.unit ?? ''}` : 'quantità non leggibile'}
-                {' · '}Ricevute: {received > 0 ? `${n(received)} ${l.unit}` : 'da indicare'}
+                {correction
+                  ? <strong className="text-warning-strong"> · Correzione in chat da confermare · {n(correction.quantity)} {correction.unit || l.unit}</strong>
+                  : <> · Ricevute: {received > 0 ? `${n(received)} ${l.unit}` : 'da indicare'}</>}
                 {l.packSize && s.unitSaid ? ` · 1 ${s.unitSaid} = ${n(l.packSize)} ${l.unit}${l.packBasis === 'remembered' ? ' (formato ricordato)' : ''}` : ''}
                 {l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0) > 0 ? ` · caricate ${n(l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0))} ${l.unit}` : ''}
               </p>
               {/* Bozza salvata (chat o app) e non ancora caricata: la conferma di QUESTO DDT la caricherà. */}
-              {received - (l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0)) > 0.0001 && (
+              {!correction && received - (l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0)) > 0.0001 && (
                 <p className="text-warning-strong" data-testid="practice-line-pending">
                   Da confermare: {n(received - (l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0)))} {l.unit} (salvate, non ancora a magazzino)
                 </p>

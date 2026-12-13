@@ -54,7 +54,7 @@ export interface ChooseOption {
  * Campo del payload ancora aperto: la risposta completa SOLO quello. `arrival_amount` è la quantità arrivata su un
  * ordine (`receipts.record`): la chiede il quadro dell'arrivo («Quanto è arrivato?»), e la risposta rifà il quadro.
  */
-export type OpenField = 'supplier' | 'date' | 'number' | 'lot' | 'line_quantity' | 'arrival_amount'
+export type OpenField = 'production_doses' | 'supplier' | 'date' | 'number' | 'lot' | 'line_quantity' | 'arrival_amount'
   /** 100 — pratica del DDT: la risposta va a `practiceAnswer` (handlers/practice), sulla riga `index` (posizione sul foglio). */
   | 'practice_supplier' | 'practice_pack' | 'practice_remember' | 'practice_lots' | 'practice_expiry' | 'practice_quantity' | 'practice_link' | 'practice_links';
 
@@ -81,6 +81,8 @@ export type PreviewResult<R> =
   | {
       kind: 'ask'; question: string; field: OpenField; index?: number; options?: { label: string; value: string }[];
       /** La domanda riguarda QUESTO ordine (arrivo oltre il residuo): ordine, fornitore e prodotto si fissano nel quadro. */
+      /** La risposta completa le dosi senza perdere la resa né le altre ricette. */
+      production?: { recipeId: string; obtained: number };
       pin?: { orderId: string; supplierId: string; ingredientProductId: string };
     }
   | { kind: 'done'; message: string }

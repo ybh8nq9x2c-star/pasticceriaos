@@ -32,13 +32,13 @@ begin
   end;
   assert not exists(select from production_plans);
   insert into recipe_ingredients(recipe_id,ingredient_product_id,quantity,unit) values(ric,ing,500,'g');
-  pid:=save_production_plan(null,day+1,'Pane',jsonb_build_array(jsonb_build_object('recipe_id',ric,'batch_count',2)));
+  pid:=save_production_plan(null,day-1,'Pane',jsonb_build_array(jsonb_build_object('recipe_id',ric,'batch_count',2)));
   original:=recipe_production_fingerprint(ric);
   update recipe_ingredients set quantity=600 where recipe_id=ric;
   fp:=recipe_production_fingerprint(ric);
-  perform save_production_plan(pid,day+1,'Nota',jsonb_build_array(jsonb_build_object('recipe_id',ric,'batch_count',2)));
+  perform save_production_plan(pid,day-1,'Nota',jsonb_build_array(jsonb_build_object('recipe_id',ric,'batch_count',2)));
   begin
-    perform quick_produce(ric,1,day+1,gen_random_uuid(),null,fp);
+    perform quick_produce(ric,1,day-1,gen_random_uuid(),null,fp);
     raise exception 'La rapida ha ignorato la versione del piano';
   exception when sqlstate 'P0274' then null;
   end;
@@ -127,6 +127,32 @@ begin
   assert (select current_quantity=50 from inventory_levels where ingredient_product_id=alt);
   update recipe_ingredients set quantity=800 where recipe_id=ric;
   assert (select (version_used#>>'{lines,0,quantity}')::numeric=500 from production_usage_history where plan_id=pid);
+  -- La dose è indipendente dai pezzi ottenuti. Una ripresa con scala diversa
+  -- ma identico valore deve leggere la ricevuta, senza ripetere lo scarico.
+  token:=gen_random_uuid();
+  result:=quick_produce(ric,3.5,day,token,70,recipe_production_fingerprint(ric));
+  assert (result#>>'{consumed,0,quantity}')::numeric=2.8;
+  assert (result#>>'{output,0,batches}')::numeric=3.5;
+  assert (result#>>'{output,0,quantity}')::numeric=70;
+  assert (quick_produce(ric,3.50,day,token,70,null)->>'replayed')::boolean;
+  assert (select current_quantity=0.3 from inventory_levels where ingredient_product_id=ing);
+  begin
+    perform quick_produce(ric,0.00001,day,gen_random_uuid());
+    raise exception 'Dose eccessivamente precisa arrotondata';
+  exception when sqlstate 'P0042' then null;
+  end;
+  pid:=save_production_plan(null,day+1,'Domani',jsonb_build_array(jsonb_build_object('recipe_id',ric,'batch_count',0.5)));
+  begin
+    perform complete_production_plan(pid);
+    raise exception 'Completamento anticipato di un piano futuro';
+  exception when sqlstate 'P0042' then null;
+  end;
+  begin
+    perform quick_produce(ric,0.5,day+1,gen_random_uuid());
+    raise exception 'Scarico anticipato di una dose futura';
+  exception when sqlstate 'P0042' then null;
+  end;
+  assert (select current_quantity=0.3 from inventory_levels where ingredient_product_id=ing);
   begin
     delete from production_usage_history;
     raise exception 'Cancellazione storico permessa';

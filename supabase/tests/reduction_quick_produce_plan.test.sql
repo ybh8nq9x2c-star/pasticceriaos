@@ -118,10 +118,10 @@ end $$;
 -- ═════════════ B) più infornate di quelle previste: l'eccedenza allunga il piano
 select pg_temp.act_as('93000000-0000-4000-8000-0000000000a1');
 insert into r5 select 'plan2', to_jsonb(public.save_production_plan(
-  null, (now() at time zone 'Europe/Rome')::date + 1, 'Piano di domani',
+  null, (now() at time zone 'Europe/Rome')::date - 1, 'Piano di ieri',
   '[{"recipe_id":"93000000-3333-4000-8000-0000000000e2","batch_count":2}]'::jsonb));
 insert into r5 select 'q4', public.quick_produce('93000000-3333-4000-8000-0000000000e2', 3,
-  (now() at time zone 'Europe/Rome')::date + 1);
+  (now() at time zone 'Europe/Rome')::date - 1);
 reset role;
 do $$
 declare o jsonb := (select result -> 'plan_line' from r5 where label = 'q4');
@@ -129,7 +129,7 @@ declare o jsonb := (select result -> 'plan_line' from r5 where label = 'q4');
 begin
   select i.batch_count || '/' || i.posted_batch_count into v
   from production_plan_items i join production_plans p on p.id = i.production_plan_id
-  where p.plan_date = (now() at time zone 'Europe/Rome')::date + 1 and i.recipe_id = '93000000-3333-4000-8000-0000000000e2';
+  where p.plan_date = (now() at time zone 'Europe/Rome')::date - 1 and i.recipe_id = '93000000-3333-4000-8000-0000000000e2';
   assert v = '3/3', '093-B1 previste 2, fatte 3: riga 3/3, trovato ' || v;
   assert (o ->> 'from_plan')::int = 2 and (o ->> 'extra')::int = 1 and (o ->> 'remaining')::int = 0, '093-B2 rapporto: ' || o::text;
 end $$;

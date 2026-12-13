@@ -273,6 +273,20 @@ describe('aperta da «Domani»: il giorno della pagina è un contesto, non un re
     expect(await plansOn(w, day(0))).toEqual([]);
   });
 
+  it('il piano aperto fissa la data anche oltre domani. Il server la rilegge prima della proposta', async () => {
+    const d = day(12);
+    const plan = await w.site(() => production.createPlan({ planDate: d, items: [{ recipeId: w.recipes.brioche, batchCount: 1 }] }));
+    const ctx: WebAgentContext = { page: 'piano', planId: plan.id, day: d };
+    await expect(owner.raw('facciamo 2 dosi di brioche', { ...ctx, day: day(0) })).rejects.toThrow(/data del piano/);
+    const proposal = await owner.say('facciamo 3,5 dosi di brioche', ctx);
+    await owner.tap(button(proposal, 'confirm'));
+    expect(await plansOn(w, d)).toEqual(['3.5']);
+    expect(await plansOn(w, day(0))).toEqual([]);
+    const completion = await owner.say('completa il piano', ctx);
+    expect(text(completion)).toContain('nel futuro');
+    expect(() => button(completion, 'confirm')).toThrow();
+  });
+
   it('passata la mezzanotte il «domani» della pagina non vale più: il messaggio non si acquisisce e torna il giorno giusto', async () => {
     const events = await count(w, 'whatsapp_events', (q) => q.eq('organization_id', w.orgId));
     const proposals = await count(w, 'whatsapp_proposals', (q) => q.eq('organization_id', w.orgId));

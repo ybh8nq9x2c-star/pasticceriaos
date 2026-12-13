@@ -44,6 +44,18 @@ trigger su `inventory_levels`). **Non crea una fonte di verità duplicata.**
 **Non rompere `qty_posted`**: non azzerarlo, non scriverlo dall'app (lo gestisce la RPC).
 `updateLine` impedisce di portare `qty_received` sotto `qty_posted` (serve una rettifica di magazzino).
 
+## Consegne dopo un parziale (129)
+
+Nel modulo «Arrivati ora» si indica solo la nuova consegna. `updateLine` somma `qtyArrived` a
+`seenPosted` e verifica il progressivo sul database al salvataggio. I chiamanti che inviano
+`qtyReceived` continuano a indicare il progressivo. Il lotto e la scadenza della consegna già
+contabilizzata non vengono proposti per la successiva.
+
+Per la stessa persona «Registra questo DDT» e «riprendi DDT» rileggono la proposta aperta per
+ricevimento e documento, comprese le rettifiche della chat. La 129 limita l’adozione delle righe
+d’ordine alle righe ancora vuote. Dopo un carico manuale la pratica ha una riga propria e ripartisce
+l’eccedenza secondo il residuo verificato dal database. Prove in `52-ddt-carico-parziale.itest.ts`.
+
 ## Doppioni tra ricevimenti diversi (126)
 
 La chat e il sito usano `receipt_repeat_preview`. Il database ripete il controllo sui movimenti prima

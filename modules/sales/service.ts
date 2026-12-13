@@ -51,10 +51,10 @@ export async function sellPickup(raw: unknown, details: unknown) {
 export async function ingestCanonicalSale(
   orgId: string,
   sale: CanonicalSale,
-  opts?: { client?: repo.SalesDb; system?: boolean; nameFallback?: boolean; pickup?: PickupSale },
+  opts?: { client?: repo.SalesDb; system?: boolean; nameFallback?: boolean; pickup?: PickupSale; resolved?: ReadonlyMap<number, string | null> },
 ): Promise<IngestSummary> {
   // 1) Risolvi ogni riga in una ricetta (mapping esplicito → tabella → nome).
-  const resolved = await repo.resolveRecipeIds(
+  const resolved = opts?.resolved ?? await repo.resolveRecipeIds(
     orgId,
     sale.source,
     sale.lines.map((l) => ({ externalProductRef: l.externalProductRef, productName: l.productName, recipeId: l.recipeId })),

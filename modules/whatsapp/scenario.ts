@@ -13,8 +13,8 @@ export function scenarioFrame(frame?: Frame | null): frame is Scenario {
 
 const saved = z.object({
   userId: z.string().uuid(), organizationId: z.string().uuid(), date: z.string().date(),
-  items: z.array(z.object({ recipeId: z.string().uuid(), amount: z.number().int().positive().max(1e6),
-    unit: z.enum(['pieces', 'batches', 'portions']) })).min(1).max(5),
+  items: z.array(z.object({ recipeId: z.string().uuid(), amount: z.number().positive().max(1e6).multipleOf(0.0001),
+    unit: z.enum(['pieces', 'batches', 'portions']) }).refine(i => i.unit === 'batches' || Number.isInteger(i.amount))).min(1).max(5),
   yields: z.record(z.string().uuid(), z.number().int().positive().max(100000)).optional(),
 });
 export function restoreScenario(raw: unknown, user: string, org: string, catalog: Catalog, today: string): Scenario | null {
@@ -57,8 +57,8 @@ export function scenarioRequest(body: string, catalog: Catalog, today: string, d
   const items = quantities.map(q => ({
     amount: q.amount, unit: q.unit?.kind === 'batch' ? 'batches' as const : q.unit?.kind === 'portion' ? 'portions' as const : 'pieces' as const,
   }));
-  if (quantities.some(q => q.unitHole || !Number.isInteger(q.amount) || q.amount <= 0 || q.amount > 1e6 ||
-      (q.unit && !['batch','portion'].includes(q.unit.kind) && q.unit.unit !== 'pz'))) return ask('Indica pezzi, dosi o porzioni intere per la simulazione.');
+  if (quantities.some(q => q.unitHole || (q.unit?.kind === 'batch' ? q.amount !== Number(q.amount.toFixed(4)) : !Number.isInteger(q.amount)) || q.amount <= 0 || q.amount > 1e6 ||
+      (q.unit && !['batch','portion'].includes(q.unit.kind) && q.unit.unit !== 'pz'))) return ask('Indica le dosi o il numero intero di pezzi o porzioni per la simulazione.');
   const make = (refs: RecipeRef[]): Scenario => ({ kind: 'check', simulationOnly: true, date,
     items: refs.map((r,i) => ({ recipeId: r.id, ...items[i] })) });
   if (ambiguous.length) {

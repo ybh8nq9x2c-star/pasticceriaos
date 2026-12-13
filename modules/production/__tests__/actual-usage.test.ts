@@ -26,6 +26,12 @@ describe('Dichiarazioni di consumo', () => {
       recipeId: current.recipeId, seen: current.fingerprint, selected: current.fingerprint, batches: 2, lines: [],
     });
   });
+  it('le pesate restano totali anche cambiando la frazione di dose', () => {
+    const draft = { entries: { [original]: { amount: '1950' } } };
+    const [fraction] = versionsSchema.parse([{ ...row, total: 3.6, posted: 0.1 }]);
+    expect(usageSchema.parse(usageFor(fraction, draft).usage)).toMatchObject({ batches: 3.5, lines: [{ quantity: 1950 }] });
+    expect(usageFor({ ...row, total: 0.3, posted: 0.1 }).usage.batches).toBe(0.2);
+  });
   it('richiede una scelta se il ricettario è cambiato', () => {
     const changed = { ...row, planned };
     expect(usageFor(changed).error).toMatch(/Scegli/);

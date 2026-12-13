@@ -4,6 +4,7 @@
 // proposte e non tocca nulla. Il confronto fra dosi e scorte avviene dentro
 // BakeryOs (modules/production/coverage.ts via production.getRecipeCoverage),
 // con la sessione di chi scrive: un id di un'altra pasticceria non trova nulla.
+import { doses as doseCount } from '@/modules/production/doses';
 import { z } from 'zod';
 import { formatQuantityFull } from '@/lib/units';
 import * as production from '@/modules/production/service';
@@ -24,7 +25,7 @@ const MAX_OTHERS = 6;
 // piena. `formatQuantityFull` le scrive per intero (fino a 7 decimali): una mancanza positiva non diventa mai
 // «0 kg» e fabbisogno, saldo e mancanza tornano (0,0028 − 0,002 = 0,0008).
 const qty = (n: number, unit: string) => `${formatQuantityFull(n)} ${unit}`;
-const doses = (n: number) => `${formatQty(n)} ${n === 1 ? 'dose' : 'dosi'}`;
+const doses = (n: number) => `${formatQuantityFull(n)} ${n === 1 ? 'dose' : 'dosi'}`;
 const capped = (names: string[], max: number): string =>
   names.length <= max ? names.join(', ') : `${names.slice(0, max).join(', ')} e altre ${names.length - max}`;
 
@@ -136,7 +137,7 @@ export const coverage: ReadAction<CoveragePayload> = {
   schema: z.object({
     items: z.array(z.object({
       recipeId: uuid,
-      batches: z.number().int().min(1).max(999),
+      batches: doseCount.max(999),
       // Solo per dirlo nella risposta: «40 pezzi = 2 dosi da 24». Il calcolo usa `batches`.
       pieces: z.number().int().positive().max(1_000_000).nullable().optional(),
       piecesPerBatch: z.number().positive().max(1_000_000).nullable().optional(),

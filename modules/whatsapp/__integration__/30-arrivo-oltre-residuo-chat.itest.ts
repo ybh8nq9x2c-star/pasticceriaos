@@ -16,7 +16,7 @@
 //    l'ordine», «sull'ordine 4 kg»: ciascuna mostra il riepilogo (prodotto, quantità, ordine) e da sola non muove nulla;
 //  · due ordini aperti: l'ordine scelto resta quello anche dopo la domanda; un messaggio su altro (un ordine di burro)
 //    non è la risposta e si serve da solo.
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import * as goodsReceipts from '@/modules/goods-receipts/service';
 import * as ordering from '@/modules/ordering/service';
 import { loadCatalog } from '../catalog';
@@ -30,7 +30,8 @@ const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }
 const show = (label: string, text: string) => { console.info(`\n── ${label} ──\n${text}\n── fine ──`); };
 
 let w: World;
-beforeAll(async () => { w = await createWorld('arrivo-oltre'); }, 120_000);
+// Dal controllo dei doppioni (126), il carico libero di un caso è un precedente reale per il successivo.
+beforeEach(async () => { w = await createWorld('arrivo-oltre'); }, 120_000);
 
 async function sentOrder(quantity: number, product: 'farina' | 'burro' = 'farina'): Promise<{ orderId: string; orderLineId: string }> {
   const orderId = await w.site(async () => {

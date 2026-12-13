@@ -27,7 +27,7 @@
 //  · la stessa prova nell'ordine naturale (ogni riepilogo confermato appena mostrato), su un nuovo ordine di burro;
 //  · un nome che vale più ingredienti (due cioccolati): si sceglie fra quelli esistenti, sempre senza ordine, a domanda
 //    chiusa e sotto la domanda del prodotto, con la quantità detta prima o insieme al nome.
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import * as catalog from '@/modules/catalog/service';
 import * as goodsReceipts from '@/modules/goods-receipts/service';
 import * as ordering from '@/modules/ordering/service';
@@ -68,7 +68,8 @@ async function receivedFromSite(orderId: string, total: number): Promise<string>
   });
 }
 
-beforeAll(async () => {
+// I carichi uguali di scenari distinti non condividono la cronologia dei doppioni (126).
+beforeEach(async () => {
   w = await createWorld('arrivo-senza-ordine');
   orders.farina = await sentOrder('farina', 20);
   orders.burro = await sentOrder('burro', 10);
@@ -316,6 +317,7 @@ describe('chat · merce arrivata senza ordine, a domanda chiusa', () => {
   });
 
   it('dopo un prodotto sconosciuto in qualunque frase, o un messaggio non capito, nulla va sull\'ordine; un altro fornitore non è la risposta', async () => {
+    expect(await receivedFromSite(orders.burro.orderId, 6)).toBe('partial');
     const before = await facts('burro');
     expect(before.orderReceived).toBe(6);
     for (const said of ['da ordinare: 3 kg di pistacchio', 'è arrivato il pistacchio', 'pistacchio']) {
@@ -349,7 +351,7 @@ describe('chat · merce arrivata senza ordine, a domanda chiusa', () => {
   });
 
   it('prova di accettazione, nell\'ordine del turno: due riepiloghi, poi le due conferme → 4 kg sull\'ordine e 3 kg senza ordine, due movimenti', async () => {
-    // L'ordine del test precedente: 6 kg ricevuti, nessun movimento in più. La prova parte da qui.
+    expect(await receivedFromSite(orders.burro.orderId, 6)).toBe('partial');
     const start = await facts('burro');
     expect(start).toMatchObject({ orderReceived: 6, orderStatus: 'partial', orderReceipts: 1 });
     const known = await butterMovementIds();
@@ -472,7 +474,6 @@ describe('chat · merce arrivata senza ordine, a domanda chiusa', () => {
   });
 
   it('la stessa prova nell\'ordine naturale, su un nuovo ordine di burro: ogni riepilogo confermato appena mostrato', async () => {
-    orders.burro = await sentOrder('burro', 10);
     expect(await receivedFromSite(orders.burro.orderId, 6)).toBe('partial');
     const start = await facts('burro');
     expect(start).toMatchObject({ orderReceived: 6, orderStatus: 'partial', orderReceipts: 1 });

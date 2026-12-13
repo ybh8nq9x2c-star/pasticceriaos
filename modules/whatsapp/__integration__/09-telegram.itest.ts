@@ -189,12 +189,20 @@ describe('prima prova: «Del burro ne aspettavo dieci chili, ne sono arrivati ot
   });
 
   it('i refusi non toccano le cifre: «arivati 8 kg di buro» resta 8, e senza ordine aperto lo dice', async () => {
+    const before = await stockOf(w, w.ingredients.burro);
+    const moved = await movements();
     const out = await tg.say('arivati 8 kg di buro');
     expect(text(out)).toMatch(/Non trovo un ordine aperto che aspetti Burro/);
     expect(hasConfirm(out)).toBe(false);
     const picked = await tg.tap(lastButtons(out)[0].callback_data);
-    expect(lastButtons(picked)[0].text).toBe('Carica 8 kg');
+    // Il primo carico da 8 kg sull'ordine resta riconoscibile anche dopo il saldo dei 2 kg.
+    expect(text(picked)).toContain('Arrivo senza ordine · Burro');
+    expect(text(picked)).toContain('Arrivati: 8 kg');
+    expect(text(picked)).toMatch(/Possibile doppione.*carico su ordine/);
+    expect(lastButtons(picked)[0].text).toBe('È un’altra consegna');
     await tg.tap(verb(picked, 'cancel'));
+    expect(await stockOf(w, w.ingredients.burro)).toBe(before);
+    expect(await movements()).toBe(moved);
   });
 });
 

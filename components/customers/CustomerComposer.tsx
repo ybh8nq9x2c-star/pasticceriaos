@@ -1,3 +1,4 @@
+import { getCustomerOrder } from '@/modules/customers/service';
 import { redirect } from 'next/navigation';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SourceStamp } from '@/components/ui/SourceStamp';
@@ -9,7 +10,8 @@ import { getFiscalPolicy, requireSession } from '@/modules/identity/service';
 import type { CustomerQuote } from '@/modules/customers/quote-types';
 import { NewCustomerOrderForm } from '@/app/(main)/customers/new/NewCustomerOrderForm';
 
-export async function CustomerComposer({ quote }: {
+export async function CustomerComposer({ quote, repeatId }: {
+  repeatId?: string;
   /** undefined per prenotare, null per un nuovo preventivo. */
   quote?: CustomerQuote | null;
 }) {
@@ -17,6 +19,8 @@ export async function CustomerComposer({ quote }: {
   const back = quote ? `/customers/quotes/${quote.id}` : quoting ? '/customers/quotes' : '/customers';
   const session = await requireSession();
   if (session.role === 'viewer' || (quote && quote.status !== 'draft')) redirect(back);
+  const repeat = !quoting && repeatId ? await getCustomerOrder(repeatId).catch(() => null) : null;
+  if (repeatId && !repeat) redirect('/customers');
   const { values, reads } = await settleSources({
     recipes: listRecipes(), costs: getRecipeCosts(), policy: getFiscalPolicy(),
   }, { recipes: 'ricettario', costs: 'prezzi e costi delle ricette', policy: 'regime IVA' });
@@ -44,11 +48,14 @@ export async function CustomerComposer({ quote }: {
         backLabel={quote ? 'Preventivo' : quoting ? 'Preventivi' : 'Ordini cliente'}
         subtitle={quoting ? 'La prenotazione entra nei ritiri solo quando confermi che il cliente ha accettato.' : undefined}
       />
+      {repeat && <p role="status" className="rounded-xl bg-surface-2 p-4">
+        Nuova prenotazione per {repeat.customerName}. Scegli il giorno, controlla quantità e prezzi e indica le personalizzazioni. Acconti e note restano sulla prenotazione precedente.
+      </p>}
       <SourceStamp source={sectionSource([reads.recipes, reads.costs, reads.policy])}
-        retryHref={quote ? `${back}?edit=1` : `${back}/new`} />
+        retryHref={quote ? `${back}?edit=1` : repeat ? `/customers/new?ripeti=${repeat.id}` : `${back}/new`} />
       {values.recipes && (
-        <NewCustomerOrderForm key={quote ? `${quote.id}:${quote.revision}` : back}
-          recipes={recipes} regime={regime} quote={quote} back={back} today={businessToday()} />
+        <NewCustomerOrderForm key={quote ? `${quote.id}:${quote.revision}` : repeat?.id ?? back}
+          repeat={repeat} recipes={recipes} regime={regime} quote={quote} back={back} today={businessToday()} />
       )}
     </div>
   );

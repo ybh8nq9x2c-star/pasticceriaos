@@ -94,6 +94,7 @@ export default async function OrderPage({ params, searchParams }: {
       </p>}
       <div className="flex flex-wrap items-center gap-3">
         <Badge variant={CUSTOMER_ORDER_BADGE[order.status]}>{CUSTOMER_ORDER_STATUS_LABELS[order.status]}</Badge>
+        {canWrite && <Link className="link inline-flex min-h-11 items-center" href={`/customers/new?ripeti=${id}`}>Prenota ancora per {order.customerName}</Link>}
         {canWrite && active && <AdvanceButton key={order.status} orderId={id} status={order.status} pos={pos} />}
         {quote && <Link className="link inline-flex min-h-11 items-center" href={`/customers/quotes/${quote.id}`}>Preventivo n. {quote.number}</Link>}
         {saleId ? <Link className="link inline-flex min-h-11 items-center" href={`/sales/${saleId}`}>Vendita registrata</Link>

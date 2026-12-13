@@ -1,7 +1,7 @@
 'use client';
 
 // =============================================================================
-// <QuantityStepper> — contatore touch-first (− / valore / +) per quantità intere
+// <QuantityStepper> — contatore touch-first (− / valore / +) per quantità intere o dosi
 // (infornate, pezzi). Target 44×44 sui bottoni; il valore resta digitabile
 // (tastiera numerica). Il valore viaggia come STRINGA per integrarsi 1:1 con gli
 // state dei form esistenti (batchCount ecc.) senza conversioni nel chiamante.
@@ -14,21 +14,23 @@ export function QuantityStepper({
   value,
   onChange,
   min = 1,
+  fractional = false,
   label,
   className,
 }: {
   value: string;
   onChange: (next: string) => void;
   min?: number;
+  fractional?: boolean;
   /** Contesto per gli aria-label (es. "batch Cornetti"). */
   label?: string;
   className?: string;
 }) {
-  const n = parseInt(value, 10);
+  const n = fractional ? Number(value) : parseInt(value, 10);
   const current = Number.isFinite(n) ? n : min;
 
   function step(delta: number) {
-    onChange(String(Math.max(min, current + delta)));
+    onChange(String(Number(Math.max(min, current + delta).toFixed(4))));
   }
 
   const btn =
@@ -54,8 +56,9 @@ export function QuantityStepper({
       </button>
       <input
         type="number"
-        min={min}
-        inputMode="numeric"
+        min={fractional ? 0.0001 : min}
+        step={fractional ? 0.0001 : 1}
+        inputMode={fractional ? "decimal" : "numeric"}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-label={label ?? 'Quantità'}

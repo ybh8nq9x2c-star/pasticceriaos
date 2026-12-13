@@ -5,12 +5,12 @@
 
 import { test, expect } from '@playwright/test';
 import { BAKERY_STATE } from '../helpers/accounts';
-import { gotoTimed, loadState, logFinding, note, snap } from '../helpers/audit';
+import { gotoTimed, loadState, note, snap } from '../helpers/audit';
 
 test.use({ storageState: BAKERY_STATE });
 test.describe.configure({ mode: 'serial' });
 
-test('E25-26 · completa piano: scarico magazzino (P-01: nessun warning su shortage)', async ({ page }) => {
+test('E25-26 · completa piano: scarico magazzino con avviso prima del saldo negativo', async ({ page }) => {
   const { planUrl } = loadState();
   await page.goto(planUrl);
   const shortagePrima = await page.getByTestId('plan-block-atto').getByText(/Mancan[oa] \d+ ingredient/).textContent().catch(() => null);
@@ -18,22 +18,18 @@ test('E25-26 · completa piano: scarico magazzino (P-01: nessun warning su short
   // e il bottone dichiara la scelta («Sì, ho prodotto questo» / «Conferma con N
   // righe saltate» / «Conferma anche sotto zero»).
   await page.getByTestId('complete-production').first().click();
-  await expect(page.getByTestId('production-preflight')).toBeVisible();
+  const preflight = page.getByTestId('production-preflight');
+  await expect(preflight).toBeVisible();
+  if (shortagePrima && Number(shortagePrima.match(/\d+/)?.[0]) > 0) {
+    await expect(preflight).toContainText('il saldo andrà a −');
+    await expect(page.getByRole('button', { name: 'Conferma anche sotto zero' })).toBeVisible();
+  }
   await page.getByRole('button', { name: /Sì, ho prodotto questo|Conferma con \d+ rigà?|Conferma con \d+ righe saltate|Conferma anche sotto zero/ }).click();
   await expect(page.getByText('Completato', { exact: true })).toBeVisible({ timeout: 45_000 });
   // V5: ricevuta di passaggio dell'esito (chi, cosa, residuo, prossima azione)
   await expect(page.locator('[data-testid="passage-receipt"][data-kind="plan_outcome"]')).toBeVisible();
   await expect(page.getByTestId('passage-residual')).toBeVisible();
   await snap(page, 'E-piano-completato');
-  if (shortagePrima && Number(shortagePrima.match(/\d+/)?.[0]) > 0) {
-    logFinding({
-      id: 'P-01', severity: 'Medium', role: 'Bakery', area: 'Production', type: 'product',
-      title: 'Completamento produzione con shortage permesso senza conferma → stock negativi',
-      observed: `Piano completato con "${shortagePrima}" senza alcun avviso; disponibilità in negativo`,
-      expected: 'Dialog di conferma che elenchi gli ingredienti che andranno in negativo',
-      fix: 'Conferma esplicita lato UI (o blocco soft con override)',
-    });
-  }
 });
 
 test('E26-27 · movimenti production_usage e lotti scalati (FEFO)', async ({ page }) => {

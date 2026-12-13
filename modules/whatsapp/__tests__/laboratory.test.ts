@@ -129,6 +129,12 @@ describe('Preparazione e carico di una base', () => {
     }
   });
 
+  it('accetta le dosi frazionarie anche per una base', () => {
+    expect(ask('ho preparato 1,5 dosi di crema, ottenuti 8 kg')[0]).toMatchObject({
+      type: 'write', draft: { payload: { doses: 1.5, actual: 8, unit: 'kg' } },
+    });
+  });
+
   it('una base senza nome univoco richiede la scelta', () => {
     const second = { ...cream, id: 'dark', name: 'Crema fondente', preparation: { ...cream.preparation, productId: 'dark-product' } };
     expect(interpret('ho preparato 2 dosi di crema, ottenuti 8 kg', {
@@ -140,7 +146,7 @@ describe('Preparazione e carico di una base', () => {
     'ho preparato 2 dosi di crema, 8 kg o 9 kg', 'ho preparato 2 dosi di crema da 8 kg',
     'ho preparato 2 dosi di crema da 3,5 kg', 'ho preparato 2 dosi di crema da quattro chili',
     'forse ho preparato una dose di crema, 8 kg', 'ho preparato 2 dosi di crema ieri, 8 kg',
-    'ho preparato 2 dosi di crema con 8 kg di burro', 'ho preparato 1,5 dosi di crema, ottenuti 8 kg',
+    'ho preparato 2 dosi di crema con 8 kg di burro', 'ho preparato 1,00001 dosi di crema, ottenuti 8 kg',
     'ho preparato 2 dosi di crema, ottenuti 8 kg?', 'ho preparato 2 dosi di crema, ottenuti 8 kg per dose',
     'nel messaggio c’è scritto «ho preparato 2 dosi di crema, ottenuti 8 kg»'])
   ('«%s» non propone movimenti', said => {

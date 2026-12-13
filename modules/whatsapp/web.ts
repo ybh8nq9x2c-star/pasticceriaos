@@ -27,6 +27,7 @@ import { AuthError, BusinessRuleError } from '@/lib/errors';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { prepareUpload } from '@/lib/upload-validation';
 import { requireSession } from '@/modules/identity/service';
+import { getPlan } from '@/modules/production/service';
 import { getAccountType } from '@/modules/identity/workspace';
 import { opusSeconds } from './audio';
 import { claudeDepsFromEnv } from './claude';
@@ -61,7 +62,18 @@ const TOO_MANY = 'Troppi messaggi in un minuto: aspetta un momento e riprova. Il
 const TOO_MANY_FILES = 'Hai già mandato molti file oggi da qui: per altri documenti usa Magazzino › Documenti, oppure riprova domani.';
 
 const viewerSchema = z.string().regex(/^[0-9a-f]{24}$/u).nullish();
-const contextSchema = z.object({ page: z.literal('domani'), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u) }).strict().nullish();
+const contextSchema = z.discriminatedUnion('page', [
+  z.object({ page: z.literal('domani'), day: z.string().date() }).strict(),
+  z.object({ page: z.literal('piano'), day: z.string().date(), planId: z.string().uuid() }).strict(),
+]).nullish();
+
+// Il piano ha una data fissa, verificata con la sessione dell'utente anche per vocali e allegati.
+async function verifiedDay(context: WebAgentContext | null | undefined, today: string) {
+  if (context?.page !== 'piano') return checkContextDay(context, today);
+  const plan = await getPlan(context.planId);
+  if (plan.planDate !== context.day) throw new BusinessRuleError('La data del piano è cambiata. Ricarica il piano e riprova.');
+  return { ok: true as const, day: plan.planDate };
+}
 const sendSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('text'), clientId: z.string().uuid(), text: z.string().trim().min(1).max(MAX_TEXT), context: contextSchema, viewer: viewerSchema }).strict(),
   z.object({ kind: z.literal('button'), clientId: z.string().uuid(), buttonId: z.string().min(1).max(120), context: contextSchema, viewer: viewerSchema }).strict(),
@@ -177,7 +189,7 @@ export async function sendWebMessage(raw: WebSend, deps: WebDeps = {}): Promise<
   const who = await member();
   if (otherViewer(input.viewer, who)) return IDENTITY_CHANGED;
   const engine = webEngineDeps(who.organizationId, deps);
-  const day = checkContextDay(input.context as WebAgentContext | null | undefined, romeDay(engine.now()));
+  const day = await verifiedDay(input.context, romeDay(engine.now()));
   if (!day.ok) return dayChanged(day.day, romeDay(engine.now()));
   // Troppi messaggi: si rifiuta PRIMA di acquisire, così il testo resta nel pannello e riparte con la stessa chiave.
   // Un invio già acquisito (ritentativo) non conta di nuovo. Le due letture non dipendono l'una dall'altra.
@@ -303,7 +315,7 @@ export async function uploadWebMedia(form: FormData, deps: WebDeps = {}): Promis
   const who = await member();
   if (otherViewer(viewer, who)) return IDENTITY_CHANGED;
   const engine = webEngineDeps(who.organizationId, deps);
-  const day = checkContextDay(context as WebAgentContext | null | undefined, romeDay(engine.now()));
+  const day = await verifiedDay(context, romeDay(engine.now()));
   if (!day.ok) return dayChanged(day.day, romeDay(engine.now()));
   const link = await repo.ensureWebLink(who.userId, who.organizationId);
 

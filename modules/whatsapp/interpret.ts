@@ -73,7 +73,7 @@ export interface InterpretContext {
   /**
    * Giorno di riferimento della pagina da cui si scrive (solo chat del sito, già verificato dal server). Vale
    * dove la frase NON dice un giorno, e solo per piano, simulazione, fabbisogno e ritiri (`planDay`): una data
-   * scritta prevale sempre, e vendite, banco, arrivi, sfornate e completamento del piano restano su oggi.
+   * scritta prevale sempre, e vendite, banco, arrivi e sfornate restano su oggi.
    */
   defaultDay?: string | null;
 }
@@ -408,7 +408,7 @@ function producedItems(clause: Clause, rec: { pairs: Paired<RecipeRef>[]; loose:
   if (isBatch(own) !== isBatch(other)) {
     const batch = isBatch(own) ? own : other;
     const out = batch === own ? other : own;
-    if (!pieceLike(out) || !Number.isInteger(batch.amount)) return items;
+    if (!pieceLike(out) || !Number.isInteger(out.amount)) return items;
     return [{ ...items[0], amount: batch.amount, unit: 'batches', obtained: out.amount }];
   }
   if (!pieceLike(own) || !pieceLike(other)) return items;
@@ -697,7 +697,7 @@ function ovenAsk(clause: Clause, future: DateMention | null, defaultDay: string 
     date: future?.iso ?? defaultDay,
     time: deadline.time,
     pieces: integer && integer.unit?.kind !== 'batch' ? integer.amount : null,
-    batches: integer && integer.unit?.kind === 'batch' ? integer.amount : null,
+    batches: said?.unit?.kind === 'batch' && said.amount > 0 ? said.amount : null,
   });
 }
 
@@ -1109,6 +1109,8 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     }
   };
 
+  if (/^(?:a che punto siamo|stato del turno|passaggio di consegne|riepilogo del turno)[?!. ]*$/u.test(t)) return read('summary.today');
+
   // Un saluto o un grazie: una risposta di cortesia, non l'aiuto generico.
   const polite = courtesyFor(t);
   if (polite) return { type: 'unknown', explained: true, courtesy: true, said: polite };
@@ -1336,7 +1338,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   // Chiusura del banco: la destinazione degli avanzi è quella detta; se non è detta si chiede.
   if (closingCounter) {
     return build({
-      kind: 'counter_close', date: ctx.today, lines: recipeItems, nothingLeft: /\b(?:niente|nessun\w*|zero)\b/u.test(t), closing: true,
+      kind: 'counter_close', date: ctx.today, lines: recipeItems, nothingLeft: recipeItems.length === 0 && /\b(?:niente|nessun\w*|zero)\b/u.test(t), closing: true,
       destination: saysWaste || /\binvendut\w*\b/u.test(t) ? 'waste' : saysKeep || /\bper domani\b/u.test(t) ? 'keep' : null,
     });
   }
@@ -1357,6 +1359,12 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     if (clause.ingredients.length === 1) {
       return build({ kind: 'waste', target: 'ingredient', item: ingredientItems[0], reason: reason === 'Invenduto' ? 'Altro' : reason });
     }
+  }
+
+  // «Quante brioche posso vendere adesso?» riguarda i pezzi liberi, non lo storico.
+  if (!future && /\b(?:posso vendere|possiamo vendere|vendibil[ei]|liber[ie] (?:ora|adesso|al banco)|(?:pezzi|sono) liber[ie])\b/u.test(t) && salesPeriod(t, ctx.today).label === 'oggi') {
+    const recipeIds = [...new Set(clause.recipes.map(r => r.ref.id))].slice(0, 20);
+    return read('counter.remaining', recipeIds.length ? { recipeIds } : {});
   }
 
   // Letture delle vendite: una domanda o una richiesta di vedere non registra nulla.
@@ -1462,10 +1470,13 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   if (/\bsettimana tipo\b/u.test(t) && /\bapplic\w*\b/u.test(t)) return { type: 'write', frame: { kind: 'direct' }, notes, draft: { actionId: 'production.apply_template', payload: {} } };
   if (/\b(?:fabbisogno|cosa (?:mi )?(?:serve|manca) per)\b/u.test(t)) return read('production.requirements', { date: planDay(future, ctx) });
   if (/\b(?:complet\w*|chiud\w*|conferm\w*)\b/u.test(t) && /\b(?:piano|produzione)\b/u.test(t)) {
-    return { type: 'write', frame: { kind: 'direct' }, notes, draft: { actionId: 'production.plan_complete', payload: { planDate: future?.iso ?? ctx.today } } };
+    return { type: 'write', frame: { kind: 'direct' }, notes, draft: { actionId: 'production.plan_complete', payload: { planDate: planDay(future, ctx) } } };
   }
   const producedVerb = /\b(?:sfornat\w*|appena (?:fatt|prodott|cott|uscit)\w*|(?:ho|abbiamo) (?:appena |gia )?(?:fatto|prodotto|finito|cotto|sfornato)|sono uscit\w*)\b/u.test(t);
   const planVerb = /\b(?:facciamo|faremo|produciamo|prepariamo|da fare|in piano|pianific\w*|in produzione|metti\w*|aggiung\w*|servono|faccio|preparo)\b/u.test(t);
+  if (producedVerb && future && future.iso > ctx.today) {
+    return explain('Questa data è futura. Puoi preparare il piano e registrare la sfornata il giorno della produzione.');
+  }
   if (clause.recipes.length > 0 && rec.pairs.some((p) => p.quantity)) {
     noteCorrections(recipeItems);
     if (producedVerb) return build({ kind: 'produced', items: producedItems(clause, rec, recipeItems) });
@@ -1476,7 +1487,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
       question: `${clause.said}: le metto nel piano di ${pageDayWord(ctx)} o sono già sfornate?`,
       options: [
         { label: `Piano di ${pageDayWord(ctx)}`, frame: { kind: 'plan', date: planDay(null, ctx), items: recipeItems } },
-        { label: 'Già sfornate', frame: { kind: 'produced', items: recipeItems } },
+        { label: 'Già sfornate', frame: { kind: 'produced', items: producedItems(clause, rec, recipeItems) } },
       ],
     };
   }
@@ -1510,10 +1521,11 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     return read('documents.query', invoices !== notes_ ? { documentType: invoices ? 'invoice' : 'delivery_note' } : {});
   }
   if (/\bricevimenti\b/u.test(t)) return read('receipts.query');
-  if (/\b(?:rimanenz\w*|al banco|invenduto)\b/u.test(t)) return read('counter.remaining');
+  const counterIds = [...new Set(clause.recipes.map(r => r.ref.id))].slice(0, 20);
+  if (/\b(?:rimanenz\w*|al banco|invenduto)\b/u.test(t)) return read('counter.remaining', counterIds.length ? { recipeIds: counterIds } : {});
   if (/\b(?:riepilogo|come va|com e andata|situazione|come siamo messi)\b/u.test(t)) return read('summary.today');
   // Il banco è quello di OGGI: una domanda su un altro periodo non riceve il banco di oggi.
-  if (clause.recipes.length > 0 && /\b(?:quant[oaie])\b/u.test(t) && salesPeriod(t, ctx.today).label === 'oggi') return read('counter.remaining');
+  if (counterIds.length > 0 && /\b(?:quant[oaie])\b/u.test(t) && salesPeriod(t, ctx.today).label === 'oggi') return read('counter.remaining', { recipeIds: counterIds });
 
   // Solo un ingrediente con una quantità: conteggio o arrivo? Si chiede fra quei due.
   if (clause.ingredients.length === 1 && ing.pairs[0].quantity && clause.recipes.length === 0) {
@@ -1649,7 +1661,16 @@ function citedCommand(text: string, ctx: InterpretContext): Outcome[] | null {
   const says = TEXT_SAYS.exec(text);
   if (phrases.length === 0 && !says) return null;
   const whole = proposals(interpretWhole(text, ctx)).join('|');
-  if (!whole) return null;
+  if (!whole) {
+    // Una data del piano citata dopo la sfornata non sposta il fatto in avanti.
+    if (phrases.length === 1) {
+      const outside = interpretWhole(text.replace(phrases[0].whole, ' '), ctx);
+      const quoted = interpretWhole(phrases[0].inner, ctx);
+      if (outside.length === 1 && outside[0].type === 'write' && outside[0].frame.kind === 'produced'
+          && quoted.length === 1 && quoted[0].type === 'write' && quoted[0].frame.kind === 'plan') return outside;
+    }
+    return null;
+  }
   const sameAsWhole = (part: string) => proposals(interpretWhole(part, ctx)).join('|') === whole;
   const silent = (part: string) => proposals(interpretWhole(part, ctx)).length === 0;
   if (phrases.length > 0) {
@@ -1904,7 +1925,7 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
       // «Quante brioche ottieni da una dose?» → «20»: vale SOLO per la simulazione, la ricetta non cambia.
       if (frame.kind !== 'check') return null;
       const item = frame.items[pending.index ?? 0];
-      if (!item || !first || !Number.isInteger(first.amount) || first.amount <= 0 || first.amount > 100_000) return null;
+      if (!item || !first || (first.unit?.kind !== 'batch' && !Number.isInteger(first.amount)) || first.amount <= 0 || first.amount > 100_000) return null;
       if (frame.simulationOnly && quantities.length !== 1) return null;
       if (frame.simulationOnly && first.unit?.kind === 'batch') {
         item.amount = first.amount;
@@ -1936,8 +1957,21 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
     }
     case 'recipe_batches': {
       const item = recipeItems(frame)?.[pending.index ?? 0];
+      if (item && frame.kind === 'produced' && quantities.length === 2 && dates.length === 0) {
+        const batch = quantities.find(q => q.unit?.kind === 'batch');
+        const output = quantities.find(q => q.unit?.kind === 'stock' && q.unit.unit === 'pz');
+        if (batch && output && batch.amount > 0 && batch.amount === Number(batch.amount.toFixed(4)) && Number.isInteger(output.amount)) {
+          item.amount = batch.amount;
+          item.unit = 'batches';
+          item.obtained = output.amount;
+          return rebuild(frame);
+        }
+      }
       if (item && first?.amount === 0 && quantities.length === 1 && (!first.unit || first.unit.kind === 'batch')) return dropRecipe(frame);
-      if (!item || !first || !Number.isInteger(first.amount) || first.amount <= 0 || (first.unit && first.unit.kind !== 'batch')) return null;
+      if (!item || !first || quantities.length !== 1 || first.amount !== Number(first.amount.toFixed(4)) || first.amount <= 0 || (first.unit && first.unit.kind !== 'batch')) return null;
+      if (frame.kind === 'produced' && (item.unit === 'pieces' || !item.unit) && item.obtained == null) {
+        item.obtained = item.amount;
+      }
       item.amount = first.amount;
       item.unit = 'batches';
       return rebuild(frame);
@@ -2157,6 +2191,19 @@ export function amendFrame(original: Frame, reply: string, ctx: InterpretContext
       : frame.kind === 'counter_waste' ? [frame.item] : null;
   const ingredientList = frame.kind === 'order' ? frame.lines : frame.kind === 'count' || frame.kind === 'waste' ? [frame.item] : null;
 
+  const reviseRecipe = (before: RecipeItem, after: RecipeItem): RecipeItem => {
+    if (frame.kind === 'produced') {
+      // «Correggi → 3,5 dosi» lascia intatti i pezzi. «Correggi → 70 pezzi»
+      // non modifica la quantità di impasto già dichiarata.
+      if (before.unit === 'batches' && after.unit === 'pieces') return { ...before, obtained: after.amount };
+      if (after.unit === 'batches') {
+        const obtained = before.obtained ?? (before.unit === 'pieces' || !before.unit ? before.amount : null);
+        return obtained == null ? after : { ...after, obtained };
+      }
+    }
+    return { ...after, ...(before.waste != null ? { waste: before.waste } : {}), ...(before.obtained != null ? { obtained: before.obtained } : {}) };
+  };
+
   if (recipeList) {
     const pairs = pair(clause, clause.recipes);
     adopt(pairs);
@@ -2166,7 +2213,7 @@ export function amendFrame(original: Frame, reply: string, ctx: InterpretContext
       if (!p.quantity) continue;
       const item = recipeItem(p);
       // La correzione cambia la quantità: scartati e ottenuti già detti restano della riga.
-      if (at >= 0) recipeList[at] = { ...item, ...(recipeList[at].waste != null ? { waste: recipeList[at].waste } : {}), ...(recipeList[at].obtained != null ? { obtained: recipeList[at].obtained } : {}) };
+      if (at >= 0) recipeList[at] = reviseRecipe(recipeList[at], item);
       else if (frame.kind !== 'counter_waste') recipeList.push(item);
       changed = true;
     }
@@ -2174,7 +2221,7 @@ export function amendFrame(original: Frame, reply: string, ctx: InterpretContext
     const loose = pairs.loose[pairs.loose.length - 1];
     if (!changed && loose && recipeList.length === 1 && clause.recipes.length === 0) {
       const item = recipeItem({ mention: { ref: { id: recipeList[0].recipeId, name: '' } as RecipeRef, start: 0, end: 0, full: true, fuzzy: false, qualifier: null }, quantity: loose });
-      recipeList[0] = { ...item, unit: item.unit ?? recipeList[0].unit };
+      recipeList[0] = reviseRecipe(recipeList[0], { ...item, unit: item.unit ?? recipeList[0].unit });
       changed = true;
     }
   }

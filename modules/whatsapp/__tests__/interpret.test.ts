@@ -8,6 +8,9 @@ const writes = (out: Outcome[]) => out.filter((o): o is Extract<Outcome, { type:
 const kinds = (out: Outcome[]) => out.map((o) => (o.type === 'ignored' ? `ignored:${o.reason}` : o.type === 'forbidden' ? `forbidden:${o.rule}` : o.type));
 
 describe('consultazioni', () => {
+  it.each(['a che punto siamo?', 'stato del turno', 'passaggio di consegne', 'riepilogo del turno'])('«%s» legge il turno', text => {
+    expect(run(text)[0]).toMatchObject({ type: 'read', draft: { actionId: 'summary.today' } });
+  });
   it('«Quanti kg di burro mi restano?» è una lettura, senza proposte', () => {
     const out = run('Quanti kg di burro mi restano?');
     expect(out).toEqual([{ type: 'read', draft: { actionId: 'inventory.stock', payload: { ingredientProductIds: ['i-burro'] } } }]);
@@ -25,6 +28,33 @@ describe('consultazioni', () => {
 });
 
 describe('produzione', () => {
+  it.each(['3,5 dosi', 'tre dosi e mezza'])('riconosce %s e conserva i pezzi ottenuti', amount => {
+    expect(run(`Ho fatto ${amount} di brioche, ne sono uscite 70`)[0]).toMatchObject({
+      type: 'write', draft: { actionId: 'production.quick_produce', payload: { items: [{ batchCount: 3.5, obtainedPieces: 70 }] } },
+    });
+  });
+  it('la correzione di dosi o pezzi preserva l’altro dato', () => {
+    const [proposal] = writes(run('Ho fatto 3 dosi di brioche, ne sono uscite 70'));
+    const corrected = amendFrame(proposal.frame, '3,5 dosi', CTX);
+    expect(corrected).toMatchObject({ draft: { payload: { items: [{ batchCount: 3.5, obtainedPieces: 70 }] } } });
+    expect(amendFrame(proposal.frame, '69 pezzi', CTX)).toMatchObject({
+      draft: { payload: { items: [{ batchCount: 3, obtainedPieces: 69 }] } },
+    });
+  });
+  it('rispondendo con dosi e pezzi alla domanda sulla sfornata mantiene entrambi', () => {
+    const reply = answerPending({ field: 'recipe_batches', frame: { kind: 'produced', items: [
+      { recipeId: 'r-brioche', amount: null, obtained: 70, unit: 'batches' },
+    ] } }, '3,5 dosi, 70 pezzi', CTX);
+    expect(reply).toMatchObject({ draft: { payload: { items: [{ batchCount: 3.5, obtainedPieces: 70 }] } } });
+  });
+  it('non arrotonda mezza dose quando salva il piano', () => {
+    expect(run('Domani facciamo mezza dose di brioche')[0]).toMatchObject({
+      type: 'write', draft: { actionId: 'production.plan_set', payload: { items: [{ batchCount: 0.5 }] } },
+    });
+  });
+  it('una sfornata indicata per domani non diventa uno scarico di oggi', () => {
+    expect(writes(run('Ho sfornato 60 brioche per domani'))).toHaveLength(0);
+  });
   it('digressioni: propone solo le 40 brioche di oggi', () => {
     const out = run('Oggi 40 brioche. Ieri ne abbiamo fatte 60. Ah, prendi il latte tornando.');
     expect(kinds(out)).toEqual(['write', 'ignored:history', 'ignored:reminder']);

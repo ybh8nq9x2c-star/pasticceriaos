@@ -34,9 +34,10 @@
 // =============================================================================
 
 import type { UnitOfMeasure } from '@/lib/database.types';
-import { formatQuantityFull, unitConversionFactor } from '@/lib/units';
+import { formatQuantityFull } from '@/lib/units';
+import { doseSum } from './doses';
 import { QUANTITY_EPS as EPS, sumRequirements, type RecipeBomForReq } from './requirements';
-import type { CoverageOrder } from './pickup-coverage';
+import type { CoverageCounter, CoverageOrder } from './pickup-coverage';
 
 export interface SimRecipe extends RecipeBomForReq {
   name: string;
@@ -103,6 +104,7 @@ export interface SimWorld {
 
 export interface SimPickups {
   orders: CoverageOrder[];
+  counter?: CoverageCounter | null;
   /** Pezzi caricati a banco dal piano del giorno, per ricetta. */
   produced: Record<string, number>;
   /** Dosi già postate del piano del giorno, per ricetta. */
@@ -200,7 +202,7 @@ const ceilDiv = (pieces: number, perBatch: number) => Math.max(1, Math.ceil(piec
  */
 export function wholeBatches(explicitBatches: number, pieces: number, perBatch: number | null): number {
   const fromPieces = pieces > 0 && perBatch !== null && perBatch > 0 ? ceilDiv(pieces, perBatch) : 0;
-  return Math.max(explicitBatches + fromPieces, 1);
+  return doseSum(explicitBatches + fromPieces) || 1;
 }
 
 /**
@@ -223,7 +225,7 @@ export function resolveLines(world: SimWorld, requests: readonly SimRequest[], m
       if (!a.askedPieces) a.firstPieceIndex = index;
       a.askedPieces = true;
     } else {
-      a.explicit += Math.max(1, Math.round(r.batches ?? 1));
+      a.explicit = doseSum(a.explicit + (r.batches && r.batches > 0 ? r.batches : 1));
     }
     acc.set(recipe.id, a);
   }
@@ -256,7 +258,7 @@ export function resolveLines(world: SimWorld, requests: readonly SimRequest[], m
     const recipe = world.recipes.find((x) => x.id === item.recipeId);
     const ask = asked.get(item.recipeId);
     if (ask) {
-      const batches = mode === 'add' ? item.batchCount + ask.batches : ask.batches;
+      const batches = mode === 'add' ? doseSum(item.batchCount + ask.batches) : ask.batches;
       const madePieces = ask.piecesPerBatch !== null ? batches * ask.piecesPerBatch : null;
       // Sommate al piano, le righe si leggono per quello che esce in tutto (pezzi se la resa li dà).
       const pieces = mode === 'add' ? madePieces : ask.pieces;

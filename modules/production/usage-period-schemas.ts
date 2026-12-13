@@ -1,3 +1,4 @@
+import { doses } from './doses';
 import { z } from 'zod';
 import { addDays, businessToday } from '@/lib/business-calendar';
 
@@ -65,7 +66,7 @@ const usageLine = z.object({
 
 export const usageHistorySchema = z.array(z.object({
   id: z.string().uuid(), plan_id: z.string().uuid().nullable(), posted_at: z.string().datetime({ offset: true }),
-  batches: z.number().int().positive(), version_used: version, usage_lines: z.array(usageLine).min(1),
+  batches: doses, version_used: version, usage_lines: z.array(usageLine).min(1),
 }).transform(row => ({
   id: row.id, planId: row.plan_id, postedAt: row.posted_at, batches: row.batches,
   version: row.version_used, lines: row.usage_lines,

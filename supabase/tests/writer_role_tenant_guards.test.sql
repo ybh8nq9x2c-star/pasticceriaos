@@ -43,7 +43,7 @@ insert into purchase_orders (id, organization_id, supplier_id, status, order_dat
   ('74000000-0000-0000-0000-0000000009b1', '74000000-0000-0000-0000-00000000000b', '74000000-0000-0000-0000-0000000005b1', 'draft', current_date, '74000000-0000-0000-0000-0000000000b1');
 -- piano dell'org A (per la relazione tenant)
 insert into production_plans (id, organization_id, plan_date, status, created_by) values
-  ('74000000-0000-0000-0000-0000000006a1', '74000000-0000-0000-0000-00000000000a', current_date + 31, 'draft', '74000000-0000-0000-0000-0000000000a1');
+  ('74000000-0000-0000-0000-0000000006a1', '74000000-0000-0000-0000-00000000000a', current_date, 'draft', '74000000-0000-0000-0000-0000000000a1');
 
 create or replace function pg_temp.act_as(p_uid uuid) returns void language plpgsql as $$
 begin

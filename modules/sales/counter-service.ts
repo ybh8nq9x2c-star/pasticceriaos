@@ -18,12 +18,14 @@ import { piecePrice } from './amounts';
 import { AuthError, BusinessRuleError } from '@/lib/errors';
 import { requireOrgId, requireSession } from '@/modules/identity/service';
 import { getPickupSummary } from '@/modules/customers/service';
+import type { CustomerOrder } from '@/modules/customers/types';
 import { romeDayStartIso } from '@/modules/inventory/answer';
 import { getFinishedGoodsTheoretical } from '@/modules/reporting/service';
-import { availabilityFromReads, checkCounterSale, decisionBasis, overrideNote, type CounterAvailability, type CounterSaleCheck } from './counter-availability';
+import { availabilityFromReads, checkCounterSale, decisionBasis, overrideNote, type CartLine, type CounterAvailability, type CounterSaleCheck } from './counter-availability';
 import { romeToday } from './period';
-import { counterSaleSchema } from './schemas';
-import { ingestSale } from './service';
+import { counterSaleSchema, chatSaleSchema } from './schemas';
+import { manualSaleAdapter } from './adapters';
+import { ingestCanonicalSale, ingestSale } from './service';
 import * as repo from './repository';
 import type { IngestSummary } from './types';
 
@@ -33,20 +35,26 @@ import type { IngestSummary } from './types';
  */
 export const counterDay = (now: Date = new Date()): string => romeToday(now);
 
-/** Pezzi per ricetta venduti oggi dalla vendita rapida del Banco: non possono essere la vendita di un ritiro. */
-export async function getQuickSoldToday(day: string): Promise<Record<string, number>> {
+/** Vendite al passaggio e vendite associate ai ritiri di oggi, per ricetta. */
+export async function getQuickSoldToday(day: string) {
   const orgId = await requireOrgId();
-  return repo.listQuickSalePiecesSince(orgId, romeDayStartIso(day));
+  return repo.listQuickSalePiecesSince(orgId, romeDayStartIso(day), day);
 }
 
 /** Registro del banco, ritiri e vendite rapide della giornata, letti adesso con la sessione (RLS). Una lettura fallita resta «non letta». */
-export async function readCounterAvailability(day: string): Promise<CounterAvailability> {
-  const [goods, pickups, quick] = await Promise.allSettled([getFinishedGoodsTheoretical(day), getPickupSummary(day), getQuickSoldToday(day)]);
-  return availabilityFromReads(
-    goods.status === 'fulfilled' ? goods.value : null,
+export async function readCounterSnapshot(day: string, orders?: readonly CustomerOrder[]) {
+  const [goods, pickups, quick] = await Promise.allSettled([getFinishedGoodsTheoretical(day), orders ? { orders } : getPickupSummary(day), getQuickSoldToday(day)]);
+  const stock = goods.status === 'fulfilled' ? goods.value : null;
+  const availability = availabilityFromReads(
+    stock,
     pickups.status === 'fulfilled' ? pickups.value.orders : null,
     quick.status === 'fulfilled' ? quick.value : null,
   );
+  return { stock, availability };
+}
+
+export async function readCounterAvailability(day: string, orders?: readonly CustomerOrder[]): Promise<CounterAvailability> {
+  return (await readCounterSnapshot(day, orders)).availability;
 }
 
 export type CounterSaleResult =
@@ -63,7 +71,7 @@ export type CounterSaleResult =
 function trace(step: 'avviso' | 'vendi_comunque' | 'vendita', key: string, check: CounterSaleCheck) {
   const sum = (xs: (number | null)[]) => xs.reduce<number>((a, b) => a + (b ?? 0), 0);
   console.info(JSON.stringify({
-    evt: 'banco.liberi', step, key,
+    evt: 'banco.liberi', step, key: createHash('sha256').update(key).digest('hex'),
     pezzi: sum(check.lines.map((l) => l.quantity)),
     oltre: sum(check.lines.map((l) => l.over)),
     mancanti_dopo: sum(check.lines.map((l) => l.missingAfter)),
@@ -78,10 +86,46 @@ export async function getCounterPrices(ids: string[]) {
   return new Map(rows.map(r => [r.id, piecePrice(r.sell_price_per_portion, r.base_portions, r.yield_quantity, r.yield_unit)]));
 }
 
-export async function recordCounterSale(raw: unknown): Promise<CounterSaleResult> {
+export function counterSaleDecision(availability: CounterAvailability, lines: readonly CartLine[], day: string) {
+  const check = checkCounterSale(availability, lines);
+  const fingerprint = createHash('sha256').update(decisionBasis(check, day)).digest('hex');
+  return { check, fingerprint };
+}
+
+/** Vendita libera, anche per nome o codice. La scrittura usa esattamente i collegamenti verificati. */
+export async function recordManualSale(raw: unknown, confirmed?: string) {
   const session = await requireSession();
   if (session.role === 'viewer') throw new AuthError('Non hai i permessi per registrare vendite.');
-  const input = counterSaleSchema.parse(raw);
+  const sale = manualSaleAdapter.toCanonical(raw);
+  if (sale.source !== 'manual') throw new BusinessRuleError('La vendita deve essere manuale.');
+  const day = counterDay();
+  const [existing, resolved, availability] = await Promise.all([
+    repo.findSaleIdByExternal(session.organizationId, sale.source, sale.externalSaleId),
+    repo.resolveRecipeIds(session.organizationId, sale.source, sale.lines),
+    readCounterAvailability(day),
+  ]);
+  if (existing) return { kind: 'replay' as const, saleId: existing };
+  const cart = sale.lines.flatMap((l, index) => {
+    const recipeId = resolved.get(index);
+    if (!recipeId) return [];
+    const name = availability.products.find(p => p.recipeId === recipeId)?.name ?? l.productName;
+    return [{ recipeId, name, quantity: l.quantity }];
+  });
+  const { check, fingerprint } = counterSaleDecision(availability, cart, day);
+  if (check.needsConfirm && confirmed !== fingerprint) {
+    trace('avviso', sale.externalSaleId, check);
+    return { kind: 'confirm' as const, check, fingerprint, changed: confirmed !== undefined };
+  }
+  if (check.needsConfirm) sale.notes = [sale.notes, overrideNote(check)].filter(Boolean).join(' ');
+  const summary = await ingestCanonicalSale(session.organizationId, sale, { resolved });
+  trace(check.needsConfirm ? 'vendi_comunque' : 'vendita', sale.externalSaleId, check);
+  return { kind: 'recorded' as const, summary };
+}
+
+export async function recordCounterSale(raw: unknown, channel: 'quick' | 'chat' = 'quick'): Promise<CounterSaleResult> {
+  const session = await requireSession();
+  if (session.role === 'viewer') throw new AuthError('Non hai i permessi per registrare vendite.');
+  const input = (channel === 'chat' ? chatSaleSchema : counterSaleSchema).parse(raw);
 
   // La ricerca della chiave e la rilettura di banco e ritiri partono insieme (un giro di rete in meno prima
   // della scrittura); l'ordine delle DECISIONI resta quello di prima. La rilettura non scrive nulla e non
@@ -99,8 +143,7 @@ export async function recordCounterSale(raw: unknown): Promise<CounterSaleResult
   // Pagina rimasta aperta al cambio di data: mostrava i ritiri di ieri. Si rilegge, non si scrive.
   if (dayChanged || !availability) return { kind: 'day_changed', day };
 
-  const check = checkCounterSale(availability, input.lines);
-  const fingerprint = createHash('sha256').update(decisionBasis(check, day)).digest('hex');
+  const { check, fingerprint } = counterSaleDecision(availability, input.lines, day);
   if (check.needsConfirm && input.confirmed !== fingerprint) {
     trace('avviso', input.externalSaleId, check);
     return { kind: 'confirm', check, fingerprint, changed: input.confirmed !== undefined };

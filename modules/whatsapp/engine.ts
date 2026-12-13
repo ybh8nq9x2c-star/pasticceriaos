@@ -537,7 +537,15 @@ async function handleUnlinked(message: Inbound, deps: EngineDeps): Promise<void>
     no_identity: `Non riesco a identificare ${channel === 'telegram' ? 'questa chat' : 'questo numero'}.`,
     too_many_attempts: tooMany,
   };
-  if (result.outcome === 'linked') claimAttempts.delete(key);
+  if (result.outcome === 'linked') {
+    claimAttempts.delete(key);
+    const link = result.link_id ? await repo.getLink(result.link_id).catch(() => null) : null;
+    if (link && link.status === 'active' && link.channel === channel) {
+      const role = await repo.getMembershipRole(link.user_id, link.organization_id).catch(() => null);
+      if (role === 'viewer') replies.linked = 'Collegamento riuscito. Hai accesso in sola lettura. Prova «Prossimi ritiri» o «Stato del turno». Per registrare un’operazione chiedi al titolare di cambiare il tuo ruolo.';
+      if (role === 'owner' || role === 'baker') replies.linked = `Collegamento riuscito. Sei ${role === 'owner' ? 'titolare' : 'responsabile del laboratorio'}. Prova «Stato del turno» o «Chiudi il banco». Le modifiche partono solo dopo il tuo tap di conferma. Se perdi la risposta, scrivi «Ultima ricevuta».`;
+    }
+  }
   await deps.transport.send(recipient, text(replies[result.outcome] ?? replies.unknown_code));
 }
 
@@ -729,6 +737,16 @@ async function onText(turn: Turn, body: string): Promise<void> {
   const open = await repo.listOpenProposals(turn.link.id);
   const bare = fold(body).replace(/[^\p{L}\d ]+/gu, ' ').replace(/\s+/gu, ' ').trim();
 
+  if (/^(?:mostra(?:mi)? |fammi vedere )?(?:l )?(?:ultima ricevuta|ultime ricevute|ultima conferma|ultima operazione)$/u.test(bare)) {
+    const work = await repo.memberWork(turn.link.user_id, turn.link.organization_id);
+    const receipts = work.receipts.slice(0, bare.includes('ultime') ? 5 : 1);
+    if (!receipts.length) turn.out.push(text('Non trovo ricevute delle tue conferme in chat.'));
+    for (const receipt of receipts) {
+      const when = new Date(receipt.at).toLocaleString('it-IT', { timeZone: 'Europe/Rome', dateStyle: 'short', timeStyle: 'short' });
+      turn.out.push(text(`Ricevuta del ${when}`, ...receipt.lines));
+    }
+    return;
+  }
   // Una risposta scritta non conferma mai una scrittura: serve il pulsante.
   if (CONFIRM_WORDS.test(bare)) {
     const waiting = open.find((p) => p.kind === 'write' && !p.pending);
@@ -1414,6 +1432,16 @@ async function presentAll(turn: Turn, outcomes: Outcome[], sourceEventId: string
 }
 
 async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' | 'unknown' }>, sourceEventId: string | null): Promise<void> {
+  // Verifica il permesso prima di chiedere nome, prezzo o quantità. Le simulazioni restano consultabili.
+  const frames = outcome.type === 'ask' ? [outcome.pending.frame] : outcome.type === 'choice' ? outcome.options.map(o => o.frame) : [];
+  if (turn.role === 'viewer' && frames.length && frames.every(frame => {
+    const action = ACTIONS.get(FRAME_ACTION[frame.kind]);
+    return action?.kind === 'write' && !['check', 'oven', 'commercial', 'preparation'].includes(frame.kind)
+      && !action.roles.some(role => role === 'viewer');
+  })) {
+    turn.out.push(text('Il tuo profilo è in sola lettura. Puoi chiedere «Prossimi ritiri» o «Stato del turno». Per registrare operazioni chiedi al titolare di abilitarti nelle impostazioni del team.'));
+    return;
+  }
   if (turn.role === 'viewer' && outcome.type === 'ask' && outcome.pending.frame.kind === 'commercial') {
     turn.out.push(text('Il tuo profilo è in sola lettura. Puoi consultare preventivi, prenotazioni e saldi.'));
     return;
@@ -1587,6 +1615,28 @@ async function resumeDraft(turn: Turn, body: string): Promise<void> {
 
 /** Riepilogo di una scrittura: nasce dai valori `resolved` che andranno al servizio. */
 async function propose(turn: Turn, draft: Draft, frame: Frame | null, notes: string[], sourceEventId: string | null, replace: repo.ProposalRow | null): Promise<void> {
+  // Una nuova foto dello stesso DDT o «riprendi DDT» deve conservare le rettifiche ancora da confermare.
+  if (!replace && draft.actionId === PRACTICE) {
+    const p = draft.payload as { receiptId: string; documentId?: string | null };
+    if (Object.keys(p).every((key) => key === 'receiptId' || key === 'documentId')) {
+      const current = await repo.findPracticeProposal(turn.link.user_id, turn.link.organization_id, p.receiptId, p.documentId ?? null, turn.link.id);
+      if (current?.status === 'applying') {
+        turn.out.push(text('La registrazione di questo DDT è in corso. Controlla la ricevuta prima di continuare.'));
+        return;
+      }
+      if (current) {
+        const stored = current.payload as unknown as StoredPayload;
+        if (stored.draft?.actionId !== PRACTICE) {
+          turn.out.push(text('Non riesco a recuperare la proposta. Controlla la pratica nell’app.'));
+          return;
+        }
+        replace = current;
+        draft = stored.draft;
+        notes = stored.notes ?? [];
+        sourceEventId = current.source_event_id;
+      }
+    }
+  }
   const requestKey = replace?.request_key ?? randomUUID();
   let prepared: Prepared;
   try {
@@ -1632,6 +1682,21 @@ async function showPrepared(
     }
     case 'ask': {
       await retire();
+      if (result.field === 'production_doses' && result.production) {
+        const { recipeId, obtained } = result.production;
+        const index = result.index ?? 0;
+        const items = frame?.kind === 'produced' ? [...frame.items] : [];
+        if (!turn.catalog.recipes.some(r => r.id === recipeId) || index > items.length) {
+          turn.out.push(text('La ricetta è cambiata. Controlla la sfornata prima di registrarla.'));
+          return;
+        }
+        items[index] = { recipeId, obtained, unit: 'batches', amount: null };
+        if (preface) turn.out.push(text(preface));
+        await askFrame(turn, { type: 'ask', question: result.question, pending: {
+          field: 'recipe_batches', frame: { kind: 'produced', items }, index, options: result.options,
+        }, notes }, sourceEventId);
+        return;
+      }
       // Arrivo oltre il residuo dell'ordine (`receipts.record`): nessuna proposta di conferma, la stessa domanda del
       // quadro («Quanto è arrivato?»). La risposta («8 kg») passa da `answerPending` e rifà il quadro, come quando
       // la quantità mancava; ordine, fornitore e prodotto già scelti restano quelli.

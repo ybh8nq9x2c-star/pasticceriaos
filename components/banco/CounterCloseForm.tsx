@@ -102,12 +102,13 @@ export function CounterCloseForm({
   // salva la bozza a ogni modifica (debounce nel hook)
   const { save } = draft;
   useEffect(() => {
+    if (!canWrite) return;
     const changed = Object.entries(rows).find(([id, r]) => {
       const p = products.find((x) => x.recipeId === id);
       return p && (r.qty !== String(Math.max(0, p.registered)) || (r.keep ?? '0') !== '0');
     });
     save({ day, rows }, changed ? products.find((p) => p.recipeId === changed[0])?.name ?? null : null);
-  }, [rows, day, products, save]);
+  }, [rows, day, products, save, canWrite]);
 
   function resume() {
     const d = draft.resume();
@@ -126,6 +127,11 @@ export function CounterCloseForm({
   }
 
   const summary = useMemo(() => counterCloseSummary(products, rows), [products, rows]);
+  const discardAll = products.filter(p => {
+    const row = rows[p.recipeId];
+    const split = row?.include ? counterRowSplit(row) : null;
+    return split && split.waste > 0 && split.kept === 0 && !outcomes[p.recipeId];
+  });
   const firstStale = products.find((product) => stale.includes(product.recipeId) && !outcomes[product.recipeId]);
   const allIncluded = products.length > 0 && products.every((p) => rows[p.recipeId]?.include);
   const failedIds = Object.entries(outcomes).filter(([, o]) => o.status === 'failed').map(([id]) => id);
@@ -135,6 +141,7 @@ export function CounterCloseForm({
   }
 
   function send(ids: string[]) {
+    if (!canWrite) return;
     setError(null);
     const built = counterCloseLines(ids, rows, stale);
     if (!built.ok) {
@@ -184,8 +191,9 @@ export function CounterCloseForm({
   }
 
   return (
-    <div className="space-y-4" data-testid="counter-close">
-      {draft.pending && (
+    <fieldset disabled={!canWrite} className="min-w-0 space-y-4" data-testid="counter-close">
+      {!canWrite && <p className="font-semibold">Sola lettura. Il conteggio può essere registrato dal titolare o dal responsabile del laboratorio.</p>}
+      {canWrite && draft.pending && (
         <DraftResumeBanner
           origin={draft.pendingOrigin ?? 'mine'}
           savedAt={draft.pending.savedAt}
@@ -339,6 +347,9 @@ export function CounterCloseForm({
           {summary.kept > 0 && <> · <span className="font-mono tnum" data-testid="counter-close-kept">{summary.kept}</span> conservat{summary.kept === 1 ? 'o' : 'i'} per domani</>}
           {summary.invalid > 0 && <span className="text-warning-strong"> · {summary.invalid} conteggi da correggere</span>}
         </p>
+        {canWrite && discardAll.length > 0 && <p className="text-sm font-semibold text-warning-strong" role="status">
+          Se confermi, scarti tutti i pezzi contati di {discardAll.map(p => p.name).join(', ')}. Per tenerne alcuni, indica quanti nella casella «Conservo».
+        </p>}
         {error && (
           <p role="alert" className="text-sm text-warning-strong">
             {error.text}{error.unchanged ? ' Il banco non è cambiato.' : ''}
@@ -373,12 +384,12 @@ export function CounterCloseForm({
         {!canWrite && (
           <p className="text-xs text-ink-muted">Il tuo ruolo è in sola lettura: puoi vedere il conteggio, non registrarlo.</p>
         )}
-        <p className="text-xs text-ink-muted">
+        {canWrite && <p className="text-xs text-ink-muted">
           {draft.available
             ? 'Conteggio salvato su questo dispositivo mentre scrivi: se ti interrompi, lo ritrovi qui.'
             : 'Questo browser non permette di salvare la bozza: non chiudere la pagina prima di confermare.'}
-        </p>
+        </p>}
       </div>
-    </div>
+    </fieldset>
   );
 }

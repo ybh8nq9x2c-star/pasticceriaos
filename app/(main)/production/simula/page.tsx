@@ -76,8 +76,8 @@ function fromParams(sp: Search, catalog: Awaited<ReturnType<typeof loadCatalog>>
   const yields = new Map((sp.y ?? '').split(',').map((x) => x.split('.')).filter(([id, n]) => UUID.test(id ?? '') && Number(n) > 0).map(([id, n]) => [id, Number(n)]));
   const lines: SimLineState[] = [];
   for (const part of sp.r.split(',').slice(0, 5)) {
-    const m = /^([0-9a-f-]{36})\.(\d{1,6})([pb])$/u.exec(part);
-    if (!m || !UUID.test(m[1]) || Number(m[2]) <= 0) continue;
+    const m = /^([0-9a-f-]{36})\.(\d{1,6}(?:\.\d{1,4})?)([pb])$/u.exec(part);
+    if (!m || !UUID.test(m[1]) || Number(m[2]) <= 0 || (m[3] === 'p' && !Number.isInteger(Number(m[2])))) continue;
     lines.push({
       recipeId: m[1], recipeName: names.get(m[1]) ?? 'Ricetta',
       pieces: m[3] === 'p' ? Number(m[2]) : null, batches: m[3] === 'b' ? Number(m[2]) : null, yieldOverride: yields.get(m[1]) ?? null,
@@ -115,7 +115,7 @@ export default async function SimulaPage(props: { searchParams: Promise<Search> 
     start = {
       planDate: plan.planDate, existing: 'replace',
       lines: plan.items.map((i) => {
-        const perBatch = yields.get(i.recipeId) ?? null;
+        const perBatch = Number.isInteger(i.batchCount) ? yields.get(i.recipeId) ?? null : null;
         return { recipeId: i.recipeId, recipeName: i.recipeName, pieces: perBatch ? i.batchCount * perBatch : null, batches: perBatch ? null : i.batchCount, yieldOverride: null };
       }),
     };

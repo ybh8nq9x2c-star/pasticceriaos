@@ -1,3 +1,4 @@
+import { doseSum, doses } from './doses';
 import { z } from 'zod';
 import { isUnitConvertible, unitConversionFactor } from '@/lib/units';
 import type { UnitOfMeasure } from '@/lib/database.types';
@@ -12,7 +13,7 @@ const version = z.object({
   })),
 });
 export const versionsSchema = z.array(z.object({
-  current: version, planned: version.nullable(), total: z.number().int(), posted: z.number().int(),
+  current: version, planned: version.nullable(), total: z.number().nonnegative(), posted: z.number().nonnegative(),
 }));
 export type Version = z.infer<typeof version>;
 export type RecipeVersions = z.infer<typeof versionsSchema>[number];
@@ -21,7 +22,7 @@ export type Alternative = {
   id: string; name: string; unit: UnitOfMeasure; base: boolean; lots?: AvailableLot[]; stock?: number;
 };
 export const usageSchema = z.object({
-  recipeId: z.string().uuid(), seen: fingerprint, selected: fingerprint, batches: z.number().int().positive(),
+  recipeId: z.string().uuid(), seen: fingerprint, selected: fingerprint, batches: doses,
   lines: z.array(z.object({
     originalId: z.string().uuid(), productId: z.string().uuid(), unit, lotId: z.string().uuid().optional(),
     quantity: z.number().finite().positive().lt(100000000),
@@ -50,7 +51,7 @@ export function usageFor(row: RecipeVersions, draft: UsageDraft = {}, products: 
   const { current, planned } = row;
   const changed = !!planned && current.fingerprint !== planned.fingerprint;
   const choice = changed && planned.fingerprint === draft.selected ? planned : current;
-  const batches = row.total - row.posted;
+  const batches = doseSum(row.total - row.posted);
   const lines: Usage['lines'] = [];
   let error = changed && draft.selected !== choice.fingerprint ? 'Scegli la versione usata per ' + current.name + '.' : '';
   if (!choice.lines.length && !error) error = 'La versione scelta è senza ingredienti.';
@@ -63,7 +64,7 @@ export function usageFor(row: RecipeVersions, draft: UsageDraft = {}, products: 
     const stockUnit = productId === line.id ? line.stockUnit : product?.unit;
     const factor = stockUnit && unitConversionFactor(line.unit, stockUnit);
     const amount = raw ? Number(raw) : line.quantity * batches;
-    if (!raw || amount >= line.quantity * batches) reduced = false;
+    if (!raw || amount + 1e-10 >= line.quantity * batches) reduced = false;
     if (!factor) {
       error = 'Controlla le unità di misura di ' + line.name + '.';
     } else {

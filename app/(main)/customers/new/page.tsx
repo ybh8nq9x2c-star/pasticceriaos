@@ -3,6 +3,7 @@ import { CustomerComposer } from '@/components/customers/CustomerComposer';
 
 export const metadata: Metadata = { title: 'Nuovo ordine cliente' };
 
-export default function NewCustomerOrderPage() {
-  return <CustomerComposer />;
+export default async function NewCustomerOrderPage({ searchParams }: { searchParams: Promise<{ ripeti?: string }> }) {
+  const { ripeti } = await searchParams;
+  return <CustomerComposer repeatId={ripeti} />;
 }

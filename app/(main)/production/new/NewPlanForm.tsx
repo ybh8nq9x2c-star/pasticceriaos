@@ -208,8 +208,8 @@ export function NewPlanForm({
   const itemsKey = rows.map((r) => `${r.recipeId}:${r.batchCount}`).join('|');
   useEffect(() => {
     const items = rows
-      .filter((r) => r.recipeId && (parseInt(r.batchCount) || 0) > 0)
-      .map((r) => ({ recipeId: r.recipeId, batchCount: parseInt(r.batchCount) || 1 }));
+      .filter((r) => r.recipeId && (Number(r.batchCount) || 0) > 0)
+      .map((r) => ({ recipeId: r.recipeId, batchCount: Number(r.batchCount) || 1 }));
     if (items.length === 0) {
       setRequirements([]);
       setReqLoading(false);
@@ -246,7 +246,7 @@ export function NewPlanForm({
   function handleSubmit(formData: FormData) {
     const items = rows.map((r, i) => ({
       recipeId: r.recipeId,
-      batchCount: Number(r.batchCount) || 1,
+      batchCount: Number(r.batchCount),
       notes: r.notes || null,
       sortOrder: i,
     }));
@@ -446,7 +446,7 @@ export function NewPlanForm({
           <h2 className="text-base font-bold text-ink">
             Ricette <span className="text-danger">*</span>
             {(() => {
-              const n = rows.filter((r) => r.recipeId && (parseInt(r.batchCount) || 0) > 0).length;
+              const n = rows.filter((r) => r.recipeId && (Number(r.batchCount) || 0) > 0).length;
               return n > 0 ? (
                 <span className="ml-2 text-xs font-semibold text-primary align-middle">
                   {n} selezionat{n === 1 ? 'a' : 'e'}
@@ -466,10 +466,10 @@ export function NewPlanForm({
         <div className="space-y-3">
           {rows.map((row, idx) => {
             const recipe = recipes.find((r) => r.id === row.recipeId);
-            const selected = row.recipeId !== '' && (parseInt(row.batchCount) || 0) > 0;
+            const selected = row.recipeId !== '' && (Number(row.batchCount) || 0) > 0;
             // Ciò che esce dalle dosi, con pezzi e porzioni distinti («3 crostate (24 porzioni)»): mai porzioni come pezzi.
-            const output = recipe && (parseInt(row.batchCount) || 0) > 0
-              ? outputText({ recipeName: recipe.name, batches: parseInt(row.batchCount) || 0, piecesPerBatch: recipe.piecesPerBatch ?? null, portionsPerBatch: recipe.basePortions })
+            const output = recipe && (Number(row.batchCount) || 0) > 0
+              ? outputText({ recipeName: recipe.name, batches: Number(row.batchCount) || 0, piecesPerBatch: recipe.piecesPerBatch ?? null, portionsPerBatch: recipe.basePortions })
               : null;
             return (
               <div
@@ -499,7 +499,7 @@ export function NewPlanForm({
                 <QuantityStepper
                   value={row.batchCount}
                   onChange={(v) => updateRow(row.key, 'batchCount', v)}
-                  min={1}
+                  min={0.5} fractional
                   label={recipe ? `dosi di ${recipe.name}` : 'dosi'}
                 />
                 <span className="text-xs text-ink-muted min-w-[64px]" data-testid={`plan-row-output-${idx}`}>

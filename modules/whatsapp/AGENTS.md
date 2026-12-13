@@ -137,6 +137,9 @@ ruoli, sugli stessi aggregati di Analytics (`modules/sales/analytics.ts` → `sa
 - si dice «valore degli scontrini», mai «incasso»;
 - `sales.record` («Venduto 5 brioche») nel regime POS non apre una proposta: `preview` risponde `done` con ciò
   che la cassa ha già mandato. Il divieto vero è nel database (`P0272`), non qui.
+- Nel regime manuale la chat mostra il prezzo al pezzo e il totale, se disponibili. La vendita rapida, la chat
+  e la vendita libera verificano i pezzi liberi di oggi. «Vendi comunque» vale per l’avviso letto alla conferma.
+  La vendita di un ritiro resta associata alla prenotazione tramite `customer_order_sales`.
 
 ## Documenti: una volta, con la causa (ADR 015 · R3)
 
@@ -529,7 +532,9 @@ fra una ricetta e il suo prodotto di magazzino viene da `preparations.product_id
 
 - **Ottenuto, non previsto.** `production.quick_produce` porta al servizio i pezzi **detti** (`obtainedPieces`)
   quando differiscono da dosi × resa; il riepilogo dice «ottenuti 92 su 100 previsti: a banco carico 92» e
-  dichiara che gli ingredienti si scalano per le dosi intere (è un calcolo). La proposta porta l'impronta
+  dichiara le dosi effettive, anche frazionarie (130). Per una resa superiore al piano o un numero di pezzi
+  che lascia dubbie le dosi, `production_doses` chiede quanto impasto è stato fatto e conserva i pezzi.
+  Il collegamento ai consumi effettivi usa la stessa chiave di produzione in chat e sul sito. La proposta porta l'impronta
   della ricetta (`state.recipes`): se cambia, la conferma non applica la versione vecchia (`P0274` nel database).
 - **Chiavi derivate.** Più ricette in un messaggio = una proposta, una conferma, una chiave per ricetta
   (`derivedKey(ctx.requestKey, …)`): il recupero ripete solo ciò che manca.
@@ -560,7 +565,7 @@ fra una ricetta e il suo prodotto di magazzino viene da `preparations.product_id
   l'ottenuto e, se segnato da «invece di / anziché / su / rispetto a / previsti», il previsto) la frase va a
   `production.output_actual`, che riconosce prodotto e dosi dal piano di OGGI: le dosi non ancora registrate che
   danno i pezzi previsti (tutte quelle che restano, o una parte: 60 con 20 a dose = 3 dosi). Una:
-  il riepilogo di `quick_produce` (stessa azione di dominio, ingredienti per dosi intere, a banco l'ottenuto) più i
+  il riepilogo di `quick_produce` (stessa azione di dominio, ingredienti per le dosi indicate, a banco l'ottenuto) più i
   ritiri di oggi con i pezzi usciti (`pickupCoverage` con le dosi registrate) e, se ne mancano, «i N pezzi che
   mancano li assegni tu, nessun cliente viene tolto da solo». Più d'una (fino a 3): si chiede quale; di più o
   nessuna: lo si dice con ciò che resta da registrare. Le dosi già registrate non si propongono di nuovo; la
@@ -589,8 +594,8 @@ per la crostata?», «che cosa mi manca per 3 infornate di brioche?», «che cos
 - **Precisione piena, arrotondamento solo nel testo** (copertura e fabbisogno del piano). Fabbisogno, saldo e
   mancanza non si arrotondano nel calcolo: su una scorta in kg 0,4 g sono 0,0004 kg, che a 3 decimali
   diventavano 0 (dose o piano «coperti» a saldo zero). Il rumore dei float non è una mancanza (`QUANTITY_EPS`).
-  Il fabbisogno di N dosi è N volte quello di una, e lo stesso numero di dosi intere decide «fino a N dosi» e
-  la risposta su N dosi: non possono contraddirsi. Il testo usa `formatQuantityFull` (`lib/units.ts`): fino a 7
+  Il fabbisogno di N dosi è N volte quello di una, anche per frazioni di dose. Il massimo di dosi intere
+  è un dato separato. Il testo usa `formatQuantityFull` (`lib/units.ts`): fino a 7
   decimali (4 di `NUMERIC(10,4)` + 3 della conversione g → kg), senza zeri finali e senza «-0» — «servono
   0,0028 kg, in magazzino 0,002 kg → mancano 0,0008 kg». Lo stesso formato vale per ogni misura del sito
   (piano, «Conferma produzione» e ricevuta del piano, ma anche ricette, magazzino, movimenti, lotti, ordini,
@@ -740,7 +745,9 @@ quel limite è superato; le domande restano come **scorciatoie**.
 la mezzanotte risponde `day_changed`, **non acquisisce nulla** e il pannello chiede di ricaricare; nessuna proposta
 viene spostata in silenzio su un altro giorno. Il giorno valido arriva all'interprete come `defaultDay` e vale solo
 dove la frase non ne nomina uno e solo per ciò che si pianifica (`planDay`: simulazione, fabbisogno, ritiri, piano,
-forno, scelta «piano o sfornate»); **mai** per vendite, sfornate, conteggi e piano completato, che restano a oggi.
+forno, scelta «piano o sfornate», completamento). Dal dettaglio `{ page: 'piano', day, planId }` il server
+rilegge la data con la sessione dell'utente. Il completamento futuro è bloccato anche in SQL (130).
+Vendite, registrazioni rapide di sfornate e conteggi restano a oggi.
 Una data scritta prevale sempre. Il contesto aiuta e non recinta: «quanto burro mi resta?» da «Domani» risponde.
 Al modello (Claude, MiMo) non arriva né il giorno della pagina né l'identità.
 
@@ -775,10 +782,10 @@ del sito (`WebChat` in `world.ts`).
 `production.getPickupCoverage`). La ripartizione è UNA, pura, in `modules/production/pickup-coverage.ts` e la usano
 chat, pagina Ritiri per giorno e simulazione del piano. Regole:
 
-- **Pezzi disponibili** = sfornati dichiarati per il piano (`finished_goods_movements` `production_output` del piano)
-  + dosi non ancora sfornate × pezzi per dose (`piecesPerBatchOf`). Vanno prima ai ritiri già fatti, poi alle fasce in
-  ordine di orario: nessun cliente scelto a mano, nessun pezzo destinato contato libero per il banco. Mai da
-  `finished_goods_levels`.
+- **Pezzi disponibili oggi**. Il saldo del banco incorpora riporti, movimenti, scarti e vendite. La copertura
+  riserva i pezzi dei ritiri aperti e tiene conto delle consegne senza vendita. Il piano aggiunge alla
+  previsione solo le dosi ancora da sfornare. Una sfornata con resa zero lascia il carico a zero. Negli altri
+  giorni si parte dai pezzi caricati dal piano. La 131 applica lo stesso calcolo a preventivi e prenotazioni.
 - **Stati distinti**: pianificate · prodotte · destinate ai ritiri (da confermare) · pronte · ritirate. Il piano salvato
   non tocca le prenotazioni; annullate dette e non contate; ritiri parziali non registrabili, detto nella risposta.
 - **Fascia**: «mattina» = fino alle 12 (`MORNING_UNTIL`, detto nella risposta); «entro le 9», «fino alle 9:30», «prima
@@ -876,10 +883,15 @@ Per aggiungere una domanda all'inventario: un caso con `said`, i ruoli del sito,
 
 ## Dal canale al sito
 
-Il canale non ha una vista propria dei dati: ciò che conferma finisce nei servizi di dominio, e il sito lo
-rilegge. La home («Oggi») già aperta si aggiorna da sola quando cambia l'impronta della giornata
-(`reporting.getHomePulse`, vedi `app/AGENTS.md`): un'operazione nuova del canale che tocca piano, ricevimenti,
-ordini o prezzi è già coperta; se tocca altro che la home mostra, va aggiunto all'impronta.
+Le conferme passano dai servizi di dominio. «Stato del turno» legge lo stesso riepilogo di Oggi
+(`reporting/shift-service.readShift`). Oggi, Banco e Da confermare aperti rileggono i dati quando cambia
+l’impronta della giornata (`reporting/pulse-service.getHomePulse`, vedi `app/AGENTS.md`).
+`work-service.myWork` limita le domande aperte e le ultime cinque ricevute alla persona e all’organizzazione.
+«Ultima ricevuta» e «Ultime ricevute» permettono di consultarle in chat. Le vendite dei ritiri da verificare
+in regime manuale sono invece visibili ai colleghi. La consegna lascia separati vendita e incasso.
+In caso di errore transitorio durante una conferma ripetibile, `confirmFromSite` restituisce `pending`.
+Mantenere disponibile «Verifica l’esito» sulla stessa proposta, con la chiave originale.
+Vedi i collaudi 11 e 53 in `__integration__`.
 Vale anche il verso opposto: una proposta aperta in chat è **la stessa riga** che il sito mostra in
 «Da confermare» a chi l'ha aperta (`site.listMyProposals`). Confermarla lì usa `settle.ts` con la sessione
 del sito e la chiave della proposta: il pulsante in chat risponde poi «Già fatto, non lo ripeto» con la

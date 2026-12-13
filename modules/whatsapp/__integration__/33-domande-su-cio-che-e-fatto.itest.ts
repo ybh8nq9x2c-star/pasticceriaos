@@ -110,7 +110,7 @@ describe('Telegram · domande su ciò che è già stato fatto', () => {
     expect(almonds).toContain('Un conteggio salvato compare fra i movimenti come «rettifica manuale»');
     expect(almonds).toContain('Fonte: movimenti registrati in magazzino');
     const nothing = tgText(await tg.say('Le 24 brioche di stamattina risultano sfornate?'));
-    expect(nothing).toBe('Oggi al banco non risultano prodotti: nessuna produzione o vendita registrata.');
+    expect(nothing).toBe('Oggi non risultano pezzi a banco per i prodotti richiesti.');
   });
 
   it('con «Quanto Mandorle?» aperta, la domanda non ne è la risposta e non scrive nulla', async () => {
@@ -131,7 +131,7 @@ describe('Telegram · domande su ciò che è già stato fatto', () => {
 
   it.each([
     ['ho contato 8 kg di mandorle', /Conteggio di Mandorle/u],
-    ['ho sfornato 24 brioche', /Produzione di oggi/u],
+    ['ho sfornato 20 brioche', /Produzione di oggi/u],
     ['dopodomani 40 brioche', /^Piano di /u],
     // Esempi operativi nuovi, fuori dal banco di misura.
     ['ho contato 6 kg di zucchero', /Conteggio di Zucchero/u],
@@ -213,12 +213,23 @@ describe('Telegram · domande su ciò che è già stato fatto', () => {
     expect(flour).toContain('Farina 00');
     expect(flour).toMatch(/\+30 kg/u);
     expect(flour).toMatch(/−20 kg|-20 kg/u);
-    // Una produzione registrata oggi.
-    await tap('Conferma', tgVerb(await say('ho sfornato 24 brioche'), 'confirm'));
+    // Una dose rende 20 brioche. Per 24 pezzi, prima di scaricare serve sapere le dosi.
+    const initial = await state();
+    const asked = await say('ho sfornato 24 brioche');
+    expect(tgText(asked)).toContain('Quante dosi hai impastato?');
+    expect(() => tgVerb(asked, 'confirm')).toThrow();
+    const choice = button(asked, /^1,2 dosi$/u);
+    const preview = await tap(choice.text, choice.callback_data);
+    expect(tgText(preview)).toContain('Brioche · 1,2 dosi · 24 a banco');
+    expect(await state()).toMatchObject({ farina: initial.farina, movimenti: initial.movimenti, banco: initial.banco });
+    await tap('Conferma', tgVerb(preview, 'confirm'));
+    if (initial.farina === null) throw new Error('Manca il saldo iniziale della farina');
+    expect(await stockOf(w, w.ingredients.farina)).toBeCloseTo(initial.farina - 1.2);
     const before = await state();
     const made = tgText(await say('Le 24 brioche di stamattina risultano sfornate?'));
     expect(made).toMatch(/^Banco di oggi/u);
-    expect(made).toMatch(/Brioche: prodotti 24\b/u);
+    expect(made).toContain('Brioche · a banco 24 · per i ritiri 0 · liberi ora 24');
+    expect(made).toContain('Prodotti 24, venduti 0, scartati 0.');
     expect(await state()).toEqual(before);
     // Un ordine inviato a Molino.
     await w.site(async () => {

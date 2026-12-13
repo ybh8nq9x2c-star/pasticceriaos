@@ -4,8 +4,15 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import * as inventory from '@/modules/inventory/service';
+import { PHYSICAL_CHECK } from '@/modules/reporting/shift';
+import { readShift } from '@/modules/reporting/shift-service';
+import { siteLink } from '../site-link';
 import * as reporting from '@/modules/reporting/service';
-import * as sales from '@/modules/sales/service';
+import { BusinessRuleError } from '@/lib/errors';
+import { formatCurrency } from '@/lib/utils';
+import { saleAmount } from '@/modules/sales/amounts';
+import { availabilityNote, freeLabel, saleWarning, uncertaintyNotes, unlinkedNote } from '@/modules/sales/counter-availability';
+import { counterSaleDecision, getCounterPrices, readCounterAvailability, readCounterSnapshot, recordCounterSale } from '@/modules/sales/counter-service';
 import * as salesAnalytics from '@/modules/sales/analytics';
 import { formatQty } from '../language';
 import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
@@ -19,17 +26,29 @@ export function derivedKey(requestKey: string, part: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-export const remaining: ReadAction<Record<string, never>> = {
+export const remaining: ReadAction<{ recipeIds?: string[] }> = {
   id: 'counter.remaining', kind: 'read', domain: 'banco', roles: READERS,
-  effects: 'Nessuno: legge prodotto, venduto, scartato e rimanenza teorica di oggi.',
-  service: 'reporting.getTodayFinishedGoodsTheoreticalSummary',
-  schema: z.object({}).strict(),
-  async answer() {
-    const rows = await reporting.getTodayFinishedGoodsTheoreticalSummary();
-    if (rows.length === 0) return ['Oggi al banco non risultano prodotti: nessuna produzione o vendita registrata.'];
+  effects: 'Legge saldo, ritiri e pezzi liberi adesso. Nessuna scrittura.',
+  service: 'sales.readCounterSnapshot',
+  schema: z.object({ recipeIds: z.array(uuid).min(1).max(20).optional() }).strict(),
+  async answer({ recipeIds }, ctx) {
+    const { stock, availability } = await readCounterSnapshot(ctx.today);
+    if (!stock) return ['Non riesco a leggere il banco. Non so quanti pezzi sono liberi.'];
+    const rows = availability.products.filter(p => !recipeIds || recipeIds.includes(p.recipeId));
+    const unlinked = unlinkedNote(availability.unlinked);
+    const movements = new Map(stock.map(row => [row.sellableProductId, row]));
     return [
-      'Banco di oggi (dai movimenti registrati):',
-      ...rows.slice(0, 20).map((r) => `• ${r.productName}: prodotti ${formatQty(r.producedQty)}, venduti ${formatQty(r.soldQty)}, scartati ${formatQty(r.wastedQty)} → restano ${formatQty(r.remainingTheoretical)}`),
+      rows.length ? 'Banco di oggi' : 'Oggi non risultano pezzi a banco per i prodotti richiesti.',
+      ...rows.slice(0, 20).flatMap(p => {
+        const m = movements.get(p.recipeId);
+        const facts = `• ${p.name} · a banco ${formatQty(p.onHand)} · per i ritiri ${p.reserved === null ? '?' : formatQty(p.reserved)} · liberi ora ${freeLabel(p)}`;
+        const note = availabilityNote(p);
+        const totals = m ? [`Prodotti ${formatQty(m.producedQty)}, venduti ${formatQty(m.soldQty)}, scartati ${formatQty(m.wastedQty)}.`] : [];
+        return [facts, ...(note ? [note] : []), ...uncertaintyNotes(p), ...totals];
+      }),
+      ...(rows.length > 20 ? ['Ti mostro i primi 20 prodotti. Puoi chiedermi un prodotto per nome.'] : []),
+      ...(!availability.pickupsKnown && !rows.length ? ['Non riesco a leggere i ritiri di oggi.'] : []),
+      ...(unlinked ? [unlinked] : []),
     ];
   },
 };
@@ -91,7 +110,9 @@ export const close: WriteAction<{ date: string; nothingLeft: boolean; closing?: 
     const closing = payload.closing !== false;
     if (payload.date !== ctx.today) return blocked('Il conteggio del banco vale solo per oggi.');
     const snapshot = await reporting.getCounterCloseSnapshot();
-    const wanted = payload.nothingLeft ? [] : payload.lines;
+    const wanted = payload.nothingLeft ? snapshot.filter(s => s.balance !== 0)
+      .map(s => ({ recipeId: s.sellableProductId, name: s.productName, counted: 0, waste: 0 })) : payload.lines;
+    if (wanted.length > 60) return blocked('Ci sono più di 60 prodotti da controllare. Apri la chiusura del banco e verifica le righe.');
     if (wanted.length === 0) return { kind: 'done', message: 'Nessun avanzo da registrare: il banco resta com\'è. Se è avanzato qualcosa, scrivimi quanti pezzi.' };
     const over = wanted.find((l) => l.waste > l.counted);
     if (over) return blocked(`${over.name}: non posso scartarne ${formatQty(over.waste)} se ne hai contati ${formatQty(over.counted)}.`);
@@ -107,9 +128,10 @@ export const close: WriteAction<{ date: string; nothingLeft: boolean; closing?: 
     const anyDiff = lines.some((l) => l.counted !== l.expectedBalance);
     return {
       kind: 'ready',
-      title: closing ? 'Chiusura del banco di oggi' : anyWaste ? 'Banco: contati e scartati' : 'Rimanenza a banco',
-      confirmLabel: closing ? 'Chiudi banco' : anyWaste ? 'Registra' : 'Registra conteggio',
+      title: payload.nothingLeft ? 'Hai contato zero pezzi per tutti questi prodotti?' : closing ? 'Chiusura del banco di oggi' : anyWaste ? 'Banco: contati e scartati' : 'Rimanenza a banco',
+      confirmLabel: payload.nothingLeft ? 'Ho contato zero' : closing ? 'Chiudi banco' : anyWaste ? 'Registra' : 'Registra conteggio',
       lines: [
+        ...(payload.nothingLeft ? ['Se vuoi lasciare il saldo invariato, scegli Annulla.'] : []),
         ...lines.map((l) => {
           const diff = l.counted - l.expectedBalance;
           return [
@@ -152,11 +174,25 @@ export const close: WriteAction<{ date: string; nothingLeft: boolean; closing?: 
   },
 };
 
-interface SaleResolved { externalSaleId: string; lines: { recipeId: string; name: string; quantity: number }[] }
+interface SaleResolved {
+  day: string;
+  externalSaleId: string;
+  confirmed?: string;
+  lines: { recipeId: string; name: string; quantity: number; shownPrice: number | null }[];
+}
+
+function saleLines(lines: SaleResolved['lines']): string[] {
+  const amount = saleAmount(lines.map(l => ({ quantity: l.quantity, unitPrice: l.shownPrice })));
+  return [
+    ...lines.map(l => `• ${l.name} · ${pieces(l.quantity)} · ${l.shownPrice === null ? 'prezzo mancante' : '€' + formatCurrency(l.shownPrice) + ' al pezzo'}`),
+    amount === null ? 'Totale non disponibile. Manca almeno un prezzo al pezzo.' : `Totale €${formatCurrency(amount)}`,
+  ];
+}
 export const sale: WriteAction<{ lines: { recipeId: string; name: string; quantity: number }[] }, SaleResolved> = {
   id: 'sales.record', kind: 'write', domain: 'banco', roles: WRITERS,
   effects: 'Solo nel regime manuale: registra una vendita a mano e scala i prodotti finiti dal banco. Nel regime POS non registra nulla: risponde con ciò che la cassa ha già mandato.',
-  service: 'sales.ingestSale (manual)',
+  service: 'sales.recordCounterSale (manual)',
+  idempotent: true,
   schema: z.object({ lines: z.array(z.object({ recipeId: uuid, name: z.string(), quantity: z.number().positive().max(100_000) }).strict()).min(1).max(40) }).strict(),
   async preview(payload, ctx) {
     // Regime POS: la vendita nasce dallo scontrino. Qui si consulta e si spiega, non si scrive
@@ -181,21 +217,34 @@ export const sale: WriteAction<{ lines: { recipeId: string; name: string; quanti
         ].join('\n'),
       };
     }
+    const [availability, prices] = await Promise.all([
+      readCounterAvailability(ctx.today), getCounterPrices(payload.lines.map(l => l.recipeId)),
+    ]);
+    if (payload.lines.some(l => !prices.has(l.recipeId))) return blocked('Un prodotto non è più disponibile. Controlla la ricetta.');
+    const { check, fingerprint } = counterSaleDecision(availability, payload.lines, ctx.today);
+    const lines = payload.lines.map(l => ({ ...l, shownPrice: prices.get(l.recipeId) ?? null }));
+    const warning = check.needsConfirm ? saleWarning(check) : null;
+    const unlinked = unlinkedNote(check.unlinked);
     return {
-      kind: 'ready', title: 'Vendita al banco', confirmLabel: 'Registra vendita',
-      lines: [...payload.lines.map((l) => `• ${l.name}: ${pieces(l.quantity)}`), 'Alla conferma i pezzi escono dal banco come venduti.'],
-      resolved: { externalSaleId: `whatsapp-${ctx.requestKey}`, lines: payload.lines }, state: null,
+      kind: 'ready', title: warning?.title ?? 'Vendita al banco', confirmLabel: warning ? 'Vendi comunque' : 'Registra vendita',
+      lines: [
+        ...saleLines(lines),
+        ...(warning ? warning.lines : check.lines.map(l => `${l.name} · liberi ${l.uncertain ? 'certi' : 'ora'} ${formatQty(l.sureFree!)} · dopo la vendita ${formatQty(l.sureFree! - l.quantity)}`)),
+        ...(!warning && unlinked ? [unlinked] : []),
+      ],
+      resolved: { externalSaleId: `whatsapp-${ctx.requestKey}`, day: ctx.today, lines, ...(warning ? { confirmed: fingerprint } : {}) },
+      state: { fingerprint, free: check.lines.map(l => l.sureFree) },
     };
   },
   async apply(resolved) {
-    const summary = await sales.ingestSale('manual', {
-      externalSaleId: resolved.externalSaleId, source: 'manual',
-      lines: resolved.lines.map((l) => ({ externalProductRef: l.recipeId, productName: l.name, quantity: l.quantity, recipeId: l.recipeId })),
-    });
+    const result = await recordCounterSale(resolved, 'chat');
+    if (result.kind === 'day_changed') throw new BusinessRuleError('La giornata è cambiata. Verifica la vendita di oggi.');
+    if (result.kind === 'confirm') throw new BusinessRuleError(`Il banco è cambiato. ${saleWarning(result.check).lines.join(' ')} Controlla la vendita.`);
+    const summary = result.summary;
     return {
       lines: [
-        summary.linesDeducted === summary.linesTotal ? 'Vendita salvata:' : `Vendita salvata, ma ${summary.linesNeedingAttention} rig${summary.linesNeedingAttention === 1 ? 'a è' : 'he sono'} da sistemare dal sito:`,
-        ...resolved.lines.map((l) => `• ${l.name}: ${pieces(l.quantity)}`),
+        !summary || summary.linesDeducted === summary.linesTotal ? 'Vendita salvata.' : `Vendita salvata, ma ${summary.linesNeedingAttention} rig${summary.linesNeedingAttention === 1 ? 'a è' : 'he sono'} da sistemare dal sito.`,
+        ...saleLines(resolved.lines),
       ],
     };
   },
@@ -206,13 +255,27 @@ export const today: ReadAction<Record<string, never>> = {
   effects: 'Nessuno: riepilogo del giorno (piano, ordini aperti, scorte basse, banco).',
   service: 'reporting.getDashboardSummary',
   schema: z.object({}).strict(),
-  async answer() {
-    const s = await reporting.getDashboardSummary();
-    return [
-      'Riepilogo di oggi:',
-      s.todayPlan ? `• Produzione: piano con ${s.todayPlan.itemsCount} ricett${s.todayPlan.itemsCount === 1 ? 'a' : 'e'}, ${formatQty(s.todayPlan.totalPortions)} porzioni.` : '• Produzione: nessun piano per oggi.',
-      `• Ordini ai fornitori aperti: ${s.openOrdersCount}.`,
-      `• Magazzino: ${s.lowStockCount} sotto scorta, ${s.outOfStockCount} esauriti.`,
+  async answer(_, ctx) {
+    const [s, shift] = await Promise.all([reporting.getDashboardSummary().catch(() => null), readShift(ctx.today)]);
+    const queue = siteLink('/activity?coda=oggi');
+    const detail = siteLink('/dashboard#turno');
+    const sales = shift.canWrite ? shift.pending.slice(0, 2).flatMap(({ order }) => {
+      const url = siteLink('/sales/new?ordine=' + order.id);
+      return url ? [`Verifica la vendita di ${order.customerName}`, url] : [];
+    }) : [];
+    const lines = [
+      'Riepilogo di oggi:', ...shift.alerts, shift.status, ...shift.tasks, ...sales,
+      ...(s ? [`• Ordini ai fornitori aperti: ${s.openOrdersCount}.`, `• Magazzino: ${s.lowStockCount} sotto scorta, ${s.outOfStockCount} esauriti.`]
+        : ['Ordini e scorte da verificare.']),
+      ...shift.products,
     ];
+    const out: string[] = [];
+    let left = 3000;
+    for (const line of lines) {
+      if (line.length > left) { out.push('Altre voci in Oggi, Stato del turno.'); break; }
+      left -= line.length + 1;
+      out.push(line);
+    }
+    return [...out, PHYSICAL_CHECK, ...(detail ? [detail] : []), ...(shift.tasks.length && queue ? [queue] : [])];
   },
 };
