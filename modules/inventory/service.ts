@@ -353,25 +353,11 @@ export async function countLowStockAlerts(): Promise<number> {
  * di tracciabilità HACCP sopra il ledger.
  */
 export async function recordBatch(raw: unknown): Promise<string> {
-  const orgId = await requireOrgId();
+  await requireOrgId();
   const input: CreateBatchInput = createBatchSchema.parse(raw);
-
-  // supplier_id derivato dall'ordine, se presente.
-  let supplierId: string | null = null;
-  if (input.purchaseOrderId) {
-    const supabase = await createClient();
-    const { data } = await supabase
-      .from('purchase_orders')
-      .select('supplier_id')
-      .eq('id', input.purchaseOrderId)
-      .maybeSingle();
-    supplierId = data?.supplier_id ?? null;
-  }
-
-  return repo.insertBatch(orgId, {
+  return repo.insertBatch({
     ingredientProductId: input.ingredientProductId,
     purchaseOrderId:     input.purchaseOrderId || null,
-    supplierId,
     lotNumber:           input.lotNumber || null,
     expiryDate:          input.expiryDate,
     quantity:            input.quantity,

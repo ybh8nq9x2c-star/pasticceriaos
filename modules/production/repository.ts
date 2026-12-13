@@ -6,7 +6,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import { toCompletionReport } from './completion-report';
-import type { ProductionPlan, ProductionPlanListItem, ProductionPlanItem, PlanStatus, WeekTemplateItem } from './types';
+import type { PlanMoveCommand, ProductionPlan, ProductionPlanListItem, ProductionPlanItem, PlanStatus, WeekTemplateItem } from './types';
 import type { CreatePlanInput, UpdatePlanInput, PlanItemInput, SaveWeekTemplateInput } from './schemas';
 import type { PreflightBomLine, PreflightItem, PreflightLot } from './preflight';
 import type { CoverageRecipe } from './coverage';
@@ -169,6 +169,13 @@ export async function getPlanByDate(orgId: string, planDate: string): Promise<Pr
  * se planId è null; altrimenti aggiorna testata e (se items != null) sostituisce
  * le righe in bozza preservando le infornate già postate da produzione rapida.
  */
+export async function movePlanItems(command: PlanMoveCommand, requestKey: string): Promise<string> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('move_plan_items', { p_command: command, p_request_key: requestKey });
+  if (error) throw mapSupabaseError(error);
+  return data;
+}
+
 export async function savePlan(args: {
   planId: string | null;
   planDate: string | null;

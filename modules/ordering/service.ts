@@ -3,6 +3,7 @@
 // Business logic per purchase orders.
 // =============================================================================
 
+import { businessToday } from '@/lib/business-calendar';
 import { z } from 'zod';
 import { requireOrgId } from '@/modules/identity/service';
 import { createClient } from '@/lib/supabase/server';
@@ -435,7 +436,7 @@ export async function createDraftOrdersFromLowStock(): Promise<DraftFromShortage
       orgId,
       {
         supplierId,
-        orderDate: new Date().toISOString().slice(0, 10),
+        orderDate: businessToday(),
         expectedDate: '',
         notes: 'Bozza generata dalle scorte sotto soglia (riordino a 2× la soglia minima).',
         lineItems,
@@ -485,7 +486,7 @@ export async function createDraftOrdersFromPlans(from: string, to: string): Prom
       orgId,
       {
         supplierId,
-        orderDate: new Date().toISOString().slice(0, 10),
+        orderDate: businessToday(),
         expectedDate: '',
         notes: from === to ? `Bozza generata dal fabbisogno del piano ${from}.` : `Bozza generata dal fabbisogno dei piani dal ${from} al ${to}.`,
         lineItems: lines.map((l) => ({ ingredientProductId: l.ingredientProductId, quantity: l.shortage, unitSnapshot: l.unit, unitPriceSnapshot: l.currentUnitPrice })),
@@ -542,7 +543,7 @@ export async function createDraftOrdersFromShortage(planId: string): Promise<Dra
       orgId,
       {
         supplierId,
-        orderDate: new Date().toISOString().slice(0, 10),
+        orderDate: businessToday(),
         expectedDate: '',
         notes: `Bozza generata dal fabbisogno del piano ${lines[0].planDate}.`,
         lineItems,

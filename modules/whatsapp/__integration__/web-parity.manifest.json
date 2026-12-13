@@ -509,6 +509,24 @@
           "asserts": "permessi: tolta l'appartenenza, `webLinks` = 0, tocco di conferma e apertura del pannello rifiutati (`rejects`), giacenza invariata"
         }
       ]
+    },
+    {
+      "file": "47-giorno-del-piano.itest.ts",
+      "test": "il giorno del piano «cosa manca per il piano di domani?» poi «facciamo 2 dosi di crostata»: il piano è di domani",
+      "class": "equivalente",
+      "reason": "Il commit 28cb6ba limita il ricordo del giorno a Telegram e WhatsApp. Sul sito una frase senza data segue la pagina aperta. Questa prova non passa la pagina Domani, quindi il riepilogo indica oggi.",
+      "equivalents": [
+        {
+          "file": "42-agente-web.itest.ts",
+          "test": "aperta da «Domani»: il giorno della pagina è un contesto, non un recinto senza data, il piano va su domani: lo dice il riepilogo prima della conferma",
+          "asserts": "Dalla pagina Domani il riepilogo indica domani. Dopo la conferma il piano di domani ha due dosi e quello di oggi resta vuoto."
+        },
+        {
+          "file": "42-agente-web.itest.ts",
+          "test": "aperta da «Domani»: il giorno della pagina è un contesto, non un recinto una data scritta prevale sul giorno della pagina",
+          "asserts": "Una data esplicita nella richiesta prevale sulla pagina. La conferma salva una dose nel giorno indicato e lascia vuoto il piano di domani."
+        }
+      ]
     }
   ]
 }

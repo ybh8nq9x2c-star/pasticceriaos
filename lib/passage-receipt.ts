@@ -401,6 +401,7 @@ export interface SalePassageInput {
   externalSaleId: string;
   createdAt: string | null;
   actor: string | null;
+  counted?: { productName: string; quantity: number }[];
   deducted: { productName: string; quantity: number; recipeName: string | null }[];
   unlinked: { productName: string; quantity: number }[];
   origin?: string | null;
@@ -410,7 +411,12 @@ export function salePassage(input: SalePassageInput, now: Date): PassageReceiptM
   const n = input.unlinked.length;
   const facts: PassageFact[] = [];
   if (input.origin) facts.push({ label: 'Origine', value: input.origin });
-  facts.push({
+  if (input.counted?.length) facts.push({
+    label: 'Già inclusi nella conta',
+    value: input.counted.map(d => `${d.productName} ×${fmtQ(d.quantity)}`).join(' · '),
+    tone: 'ok',
+  });
+  if (!input.counted?.length || input.deducted.length) facts.push({
     label: 'Banco scalato',
     value:
       input.deducted.length > 0
@@ -421,7 +427,7 @@ export function salePassage(input: SalePassageInput, now: Date): PassageReceiptM
   return {
     kind: 'sale',
     tone: n > 0 ? 'warning' : 'success',
-    title: n > 0 ? `Vendita registrata, banco non scalato per ${plural(n, 'riga', 'righe')}` : 'Vendita registrata · banco aggiornato',
+    title: n > 0 ? `Vendita registrata, banco non scalato per ${plural(n, 'riga', 'righe')}` : input.counted?.length && !input.deducted.length ? 'Vendita registrata · saldo invariato' : 'Vendita registrata · banco aggiornato',
     confirmedBy: confirmedLine('Registrata', input.actor, input.createdAt, now),
     facts,
     residual: n > 0 ? `Da collegare: ${input.unlinked.map((u) => `${u.productName} ×${fmtQ(u.quantity)}`).join(', ')}` : null,

@@ -9,16 +9,18 @@ import type { Metadata } from 'next';
 import { listIngredients } from '@/modules/catalog/service';
 import { isRecipeAiAvailable } from '@/modules/recipe-import/service';
 import { RecipeImportWizard } from '@/components/recipes/RecipeImportWizard';
-import { requireOrgId } from '@/modules/identity/service';
+import { redirect } from 'next/navigation';
+import { requireSession } from '@/modules/identity/service';
 import { getMyWorkDraft } from '@/modules/work-drafts/service';
 
 export const metadata: Metadata = { title: 'Importa ricette' };
 export const dynamic = 'force-dynamic';
 
 export default async function RecipeImportPage() {
-  const [ingredients, orgId, draftRes] = await Promise.all([
+  const session = await requireSession();
+  if (session.role === 'viewer') redirect('/recipes');
+  const [ingredients, draftRes] = await Promise.all([
     listIngredients(true),
-    requireOrgId(),
     // ADR 011: la revisione in corso è sul server. P3: una lettura fallita NON è «nessuna bozza»
     // (il wizard lo dice e non salva, per non sovrascrivere quella esistente).
     getMyWorkDraft('recipe-import').then(
@@ -30,7 +32,7 @@ export default async function RecipeImportPage() {
   const catalog = ingredients.map((i) => ({ id: i.id, name: i.name, unit: i.unit }));
   return (
     <RecipeImportWizard
-      orgId={orgId}
+      orgId={session.organizationId}
       catalog={catalog}
       aiAvailable={isRecipeAiAvailable()}
       draftUnavailable={!draftRes.ok}

@@ -5,7 +5,7 @@
 // `web` (`whatsapp_events`), ognuno con ciò che la persona ha mandato e la risposta che il motore ha salvato
 // prima di «consegnarla» (`reply`). Qui si traduce soltanto: nessuna regola, nessuna lettura.
 // =============================================================================
-import { BUSY_APPLYING, STALE_APPLYING } from './render';
+import { uncertainOutcome, BUSY_APPLYING, STALE_APPLYING } from './render';
 import type { WebButton, WebMessage, WebOutcome, WebThread } from './web-types';
 
 /** La parte di `EventRow` che serve al pannello. */
@@ -35,8 +35,6 @@ export interface ThreadProposal {
 
 /** Frase di `settle.ts` (UNCONFIRMED): la conferma è partita e l'esito non è ancora noto. */
 export const UNCONFIRMED_PREFIX = 'Non ho ancora la conferma dell\'esito.';
-/** Gli errori con cui `settle.ts` e il database (095) chiudono una proposta dall'esito incerto. */
-const UNCERTAIN_ERROR = /esito non confermato|certezza dell'esito|Esito non verificato/u;
 const CONFIRM_TAP = /^p:([0-9a-f-]{36}):\d+:confirm$/u;
 /** Risposte che dicono soltanto «è in corso»: l'esito vero è nella proposta. */
 const withoutOutcome = (body: string) => body.startsWith(BUSY_APPLYING) || body.startsWith(STALE_APPLYING) || body.startsWith(UNCONFIRMED_PREFIX);
@@ -53,7 +51,7 @@ export function outcomeOf(p: ThreadProposal): WebOutcome | null {
   if (p.status === 'failed') {
     // Esito non verificabile (azione non ripetibile senza rischio, conferma interrotta e poi accesso tolto): la
     // scrittura può essere avvenuta. Mai «riprova», mai «nulla è stato registrato».
-    return UNCERTAIN_ERROR.test(p.error ?? '')
+    return uncertainOutcome(p.error)
       ? { proposalId: p.id, status: 'uncertain', lines: ['Esito non verificabile da qui: controlla il registro prima di riprovare. Non la ripeto da solo.'] }
       : { proposalId: p.id, status: 'failed', lines: ['Esito: non è andata a buon fine.', ...(p.error ? [p.error] : [])] };
   }

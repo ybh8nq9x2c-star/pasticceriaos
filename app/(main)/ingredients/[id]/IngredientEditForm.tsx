@@ -60,7 +60,9 @@ export function IngredientEditForm({
 
   return (
     <>
-      <form action={formAction} className="space-y-6">
+      <form action={formAction}>
+        <fieldset disabled={!canAdjust} className="min-w-0 space-y-6">
+          {!canAdjust && <legend className="text-sm text-ink-muted">Scheda in sola lettura</legend>}
         {state.status === 'error' && (
           <div className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
             {state.error}
@@ -87,11 +89,17 @@ export function IngredientEditForm({
               <label htmlFor="ingredient-edit-unit" className={labelClass}>
                 Unità <span className="text-danger">*</span>
               </label>
-              <select id="ingredient-edit-unit" name="unit" defaultValue={ingredient.unit} className={fieldClass}>
+              <select id="ingredient-edit-unit" name="unit" disabled={hasLevel} defaultValue={ingredient.unit} className={fieldClass}>
                 {UNITS.map((u) => (
                   <option key={u} value={u}>{UNIT_LABELS[u]}</option>
                 ))}
               </select>
+              {hasLevel && (
+                <>
+                  <input type="hidden" name="unit" value={ingredient.unit} />
+                  <p className="mt-1 text-xs text-ink-muted">L’unità resta quella dei movimenti di magazzino.</p>
+                </>
+              )}
             </div>
           </div>
 
@@ -166,7 +174,7 @@ export function IngredientEditForm({
           </div>
         </div>
 
-        <div className="flex gap-3">
+        {canAdjust && <div className="flex gap-3">
           <Link
             href="/ingredients"
             className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 text-center rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset transition-colors"
@@ -179,7 +187,8 @@ export function IngredientEditForm({
           >
             Salva modifiche
           </SubmitButton>
-        </div>
+        </div>}
+        </fieldset>
       </form>
 
       {/* Ancora #rettifica: gli alert magazzino linkano qui (alert → correzione). */}
@@ -195,7 +204,7 @@ export function IngredientEditForm({
         />
       </div>
 
-      {ingredient.isActive && (
+      {canAdjust && ingredient.isActive && (
         <div className="mt-8 border border-danger-soft rounded-xl p-5">
           <h3 className="text-sm font-semibold text-danger mb-1">Disattiva ingrediente</h3>
           <p className="text-xs text-ink-muted mb-4">

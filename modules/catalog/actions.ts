@@ -50,7 +50,6 @@ export async function updateSupplierAction(
       email:    formData.get('email'),
       phone:    formData.get('phone'),
       notes:    formData.get('notes'),
-      isActive: formData.get('isActive') === 'true',
     });
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
@@ -141,7 +140,6 @@ export async function updateIngredientAction(
       unitPrice:  formData.get('unitPrice'),
       vatRate:    formData.get('vatRate') as string | null,
       notes:      formData.get('notes'),
-      isActive:   formData.get('isActive') === 'true',
     });
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };

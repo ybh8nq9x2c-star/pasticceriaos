@@ -73,6 +73,7 @@ export function formatCurrency(value: number): string {
 /** Formatta una data ISO come data italiana leggibile. */
 export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('it-IT', {
+    timeZone: 'Europe/Rome',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
@@ -82,16 +83,13 @@ export function formatDate(iso: string): string {
 /** Formatta una data ISO come stringa breve (es. "19 mag"). */
 export function formatDateShort(iso: string): string {
   return new Date(iso).toLocaleDateString('it-IT', {
+    timeZone: 'Europe/Rome',
     day: 'numeric',
     month: 'short',
   });
 }
 
-/** Restituisce la data di oggi in formato YYYY-MM-DD (timezone locale). */
-export function todayISODate(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+export { businessToday as todayISODate } from '@/lib/business-calendar';
 
 // ---------------------------------------------------------------------------
 // Unità di misura

@@ -898,11 +898,18 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
   const partial = p.document?.coverage === 'partial';
   // Resta aperta se qualcosa non si carica, se la lettura è parziale o se una riga arriva solo in parte.
   const stays = open.length > 0 || partial || lines.some((x) => x.openReason && (x.quantity ?? 0) > EPS);
+  const command: receiving.DeliveryNoteCommand = {
+    mode: 'receive', supplierId: p.supplierId, number: p.number, date: p.date, orderId: p.orderId,
+    receiptId: p.id, incomplete: partial, documentId: p.documentId, lines,
+  };
+  const repeat = await receiving.previewRepeat(command);
+  if (repeat) command.repeatReview = repeat.review;
   return {
     kind: 'ready',
     title: `Registra carico · DDT${p.number ? ` ${p.number}` : ''} · ${p.supplierName}`,
-    confirmLabel: 'Registra carico',
+    confirmLabel: repeat ? 'È un’altra consegna' : 'Registra carico',
     lines: [
+      ...(repeat ? [repeat.message] : []),
       `DDT${p.number ? ` ${p.number}` : ''} del ${dmy(p.date)}${p.document?.deliveryDate ? ` · consegna ${dmy(p.document.deliveryDate)}` : ''} · ${p.supplierName} · ${order ? `ordine del ${dmy(order.orderDate)}` : 'senza ordine'}`,
       ...(order ? ['Ordinato, documentato e ricevuto restano sulla stessa riga; ciò che non è nell\'ordine entra come non ordinato.'] : []),
       `Pronte da caricare (${ready.length}):`, ...ready,
@@ -923,10 +930,11 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
     ],
     resolved: {
       kind: 'post', receiptId: p.id, supplierName: p.supplierName!, number: p.number, documentId: p.documentId, prices, priceLines, amountsLine,
-      command: { mode: 'receive', supplierId: p.supplierId, number: p.number, date: p.date, orderId: p.orderId, receiptId: p.id, incomplete: partial, documentId: p.documentId, lines },
+      command,
     },
     // Anche i prodotti scelti: un ingrediente creato intanto dal sito (stesso codice) cambia il riepilogo, non nasce due volte.
     state: {
+      repeat: repeat?.review,
       // Solo le righe d'ordine di QUESTO DDT: la farina di un altro DDT della sessione non invalida il riepilogo dello zucchero.
       lines: p.lines.map((l) => [l.id, l.state]), status: p.status, supplier: p.supplierId,
       order: order ? order.lineItems.filter((li) => p.lines.some((l) => l.orderLineItemId === li.id)).map((li) => [li.id, li.quantityReceived]) : null,

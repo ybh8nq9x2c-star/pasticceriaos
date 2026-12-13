@@ -29,7 +29,7 @@ const receipt = (id: string, store: string, soldAt: string | null, over: Partial
   provider: 'mipos', external_receipt_id: id, store_id: store, sold_at: soldAt, total_cents: 240, is_reversal: false,
   lines: [{ pos_item_id: 'PLU-BRI', pos_item_name: 'Brioche', quantity: 2, unit_price_cents: 120 }], ...over,
 });
-const reversal = (id: string, store: string): IncomingSale => ({ ...receipt(id, store, null), is_reversal: true, lines: [], total_cents: null });
+const reversal = (id: string, store: string): IncomingSale => ({ ...receipt(id, store, null), is_reversal: true, reversal_scope: 'full', lines: [], total_cents: null });
 const salesCount = () => count(w, 'sales');
 const openProposals = () => count(w, 'whatsapp_proposals', (q) => q.eq('status', 'open'));
 
@@ -108,7 +108,11 @@ describe('scontrini della cassa: identità, ripetizioni, ordine', () => {
     expect(b.status).toBe('created');
     expect(a.saleId).not.toBe(b.saleId);
     expect((await ingestPosEvent(w.orgId, receipt('0001', 'CASSA-1', at(D(3), '09:10')), client())).status).toBe('duplicate');
-    expect((await ingestPosEvent(w.orgId, receipt('0001', 'CASSA-2', at(D(3), '09:12')), client())).status).toBe('duplicate');
+    // La seconda cassa rimanda due pezzi anziché tre. Mostra la variante senza riscrivere il venduto.
+    expect((await ingestPosEvent(w.orgId, receipt('0001', 'CASSA-2', at(D(3), '09:12')), client())).status).toBe('failed');
+    const changed = (await w.site(() => pos.listPosEvents('failed'))).find(e => e.saleId === b.saleId);
+    expect(changed?.rawPayload).toMatchObject({ total_cents: 360 });
+    expect(changed?.conflictingPayload).toMatchObject({ total_cents: 240 });
     expect(await salesCount()).toBe(before + 2);
   });
 
@@ -123,12 +127,14 @@ describe('scontrini della cassa: identità, ripetizioni, ordine', () => {
     expect(back).toBe(1);
   });
 
-  it('eventi fuori ordine: lo storno arrivato prima della vendita resta in attesa e si chiude al reinvio', async () => {
+  it('eventi fuori ordine: lo storno arrivato prima della vendita si chiude appena arriva la vendita', async () => {
     const early = await ingestPosEvent(w.orgId, reversal('0002', 'CASSA-1'), client());
     expect(early.status).toBe('failed');
     expect((await ingestPosEvent(w.orgId, receipt('0002', 'CASSA-1', at(D(3), '10:00')), client())).status).toBe('created');
+    const original = await w.db.from('sales').select('status').eq('organization_id', w.orgId).eq('external_sale_id', '0002').single();
+    expect(original.data?.status).toBe('reversed');
     const retry = await ingestPosEvent(w.orgId, reversal('0002', 'CASSA-1'), client());
-    expect(retry).toMatchObject({ status: 'reversed', resumed: true });
+    expect(retry.status).toBe('duplicate');
   });
 
   it('uno scontrino senza data non diventa una vendita «di adesso»: resta acquisito, incompleto e visibile', async () => {
@@ -301,4 +307,15 @@ describe('IVA sugli scontrini della cassa (107)', () => {
     const { data: lines } = await w.db.from('sale_lines').select('vat_rate').eq('sale_id', sale!.id).order('sort_order');
     expect(lines!.map((l) => (l.vat_rate === null ? null : Number(l.vat_rate)))).toEqual([22, 10, null]);
   });
+});
+
+it('il reso parziale non annulla lo scontrino nemmeno con Riprova', async () => {
+  const r = { ...reversal('0001', 'CASSA-2'), reversal_scope: 'review' as const, total_cents: 120 };
+  expect((await ingestPosEvent(w.orgId, r, client())).status).toBe('failed');
+  const ev = (await w.site(() => pos.listPosEvents('failed'))).find(e => e.eventType === 'reversal' && e.externalStoreId === 'CASSA-2');
+  expect(ev?.errorText).toMatch(/Reso da verificare/);
+  await expect(w.site(() => pos.replayPosEvent(ev!.id))).rejects.toThrow(/Reso da verificare/);
+  const original = await w.db.from('sales').select('status,total_amount').eq('organization_id', w.orgId)
+    .eq('external_sale_id','0001').eq('external_store_id','CASSA-2').single();
+  expect(original.data).toMatchObject({ status: 'processed', total_amount: 3.6 });
 });

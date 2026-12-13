@@ -3,9 +3,11 @@
 // Query database per il contesto inventory.
 // =============================================================================
 
+import { addDays, businessToday } from '@/lib/business-calendar';
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import { readAllPages } from '@/lib/supabase/paging';
+import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import type { InventoryLevel, InventoryMovement, LowStockAlert, IngredientBatch, ExpiringBatch } from './types';
 import type { CreateMovementInput, UpdateThresholdInput } from './schemas';
@@ -138,23 +140,26 @@ export async function insertMovement(
   orgId: string,
   input: CreateMovementInput,
 ): Promise<InventoryMovement> {
-  const supabase = await createClient();
-  const { data: id, error } = await supabase.rpc('record_inventory_movement' as never, {
+  const supabase = await createClient<GeneratedDatabase>();
+  const args = {
     p_ingredient_product_id: input.ingredientProductId,
-    p_movement_type:         input.movementType,
-    p_quantity_delta:        input.quantityDelta,
-    p_unit:                  input.unit,
-    p_notes:                 input.notes || null,
-    p_reference_type:        input.referenceType || null,
-    p_reference_id:          input.referenceId || null,
-  } as never);
+    p_movement_type: input.movementType,
+    p_quantity_delta: input.quantityDelta,
+    p_unit: input.unit,
+    p_notes: input.notes || undefined,
+    p_reference_type: input.referenceType || undefined,
+    p_reference_id: input.referenceId || undefined,
+  };
+  const { data: id, error } = input.requestKey
+    ? await supabase.rpc('record_inventory_movement_once', { ...args, p_request_key: input.requestKey })
+    : await supabase.rpc('record_inventory_movement', args);
   if (error) throw mapSupabaseError(error);
 
   const { data, error: readErr } = await supabase
     .from('inventory_movements')
     .select('*, ingredient_products(name)')
     .eq('organization_id', orgId)
-    .eq('id', id as unknown as string)
+    .eq('id', id!)
     .single();
   if (readErr) throw mapSupabaseError(readErr);
   return toMovement(data);
@@ -164,39 +169,28 @@ export async function insertMovement(
 // Lotti ingredienti (HACCP-lite)
 // ---------------------------------------------------------------------------
 
-export async function insertBatch(
-  orgId: string,
-  input: {
-    ingredientProductId: string;
-    purchaseOrderId: string | null;
-    supplierId: string | null;
-    lotNumber: string | null;
-    expiryDate: string;
-    quantity: number;
-    unit: string;
-    notes: string | null;
-  },
-): Promise<string> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('ingredient_batches')
-    .insert({
-      organization_id:       orgId,
-      ingredient_product_id: input.ingredientProductId,
-      purchase_order_id:     input.purchaseOrderId,
-      supplier_id:           input.supplierId,
-      lot_number:            input.lotNumber,
-      expiry_date:           input.expiryDate,
-      quantity_received:     input.quantity,
-      quantity_remaining:    input.quantity,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      unit:                  input.unit as any,
-      notes:                 input.notes,
-    })
-    .select('id')
-    .single();
+export async function insertBatch(input: {
+  ingredientProductId: string;
+  purchaseOrderId: string | null;
+  lotNumber: string | null;
+  expiryDate: string;
+  quantity: number;
+  unit: UnitOfMeasure;
+  notes: string | null;
+}): Promise<string> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('assign_ingredient_batch', {
+    p_product: input.ingredientProductId,
+    p_order: input.purchaseOrderId,
+    p_lot: input.lotNumber,
+    p_expiry: input.expiryDate,
+    p_quantity: input.quantity,
+    p_unit: input.unit,
+    p_notes: input.notes,
+  } as GeneratedDatabase['public']['Functions']['assign_ingredient_batch']['Args']);
   if (error) throw mapSupabaseError(error);
-  return data.id as string;
+  if (!data) throw new NotFoundError('Lotto');
+  return data;
 }
 
 export async function listBatchesForOrder(orgId: string, purchaseOrderId: string): Promise<IngredientBatch[]> {
@@ -227,9 +221,7 @@ export async function listOpenBatches(orgId: string): Promise<IngredientBatch[]>
 
 export async function listExpiringBatches(orgId: string, withinDays: number): Promise<ExpiringBatch[]> {
   const supabase = await createClient();
-  const limitDate = new Date();
-  limitDate.setDate(limitDate.getDate() + withinDays);
-  const limitIso = limitDate.toISOString().slice(0, 10);
+  const limitIso = addDays(businessToday(), withinDays);
 
   const { data, error } = await supabase
     .from('v_expiring_batches')

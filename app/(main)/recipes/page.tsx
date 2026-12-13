@@ -5,6 +5,7 @@
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { requireSession } from '@/modules/identity/service';
 import { listRecipes } from '@/modules/catalog/service';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -13,14 +14,15 @@ import { BookOpen, Utensils, UtensilsCrossed } from 'lucide-react';
 export const metadata: Metadata = { title: 'Ricette' };
 
 export default async function RecipesPage() {
-  const recipes = await listRecipes();
+  const [recipes, session] = await Promise.all([listRecipes(), requireSession()]);
+  const canEdit = session.role !== 'viewer';
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
       <PageHeader
         title="Ricette"
         subtitle={`${recipes.length} ricetta/e attive`}
-        action={
+        action={canEdit &&
           <div className="flex gap-2">
             <Link
               href="/recipes/import"
@@ -42,8 +44,8 @@ export default async function RecipesPage() {
         <EmptyState
           icon={BookOpen}
           title="Nessuna ricetta ancora"
-          description="Crea la tua prima ricetta con ingredienti e dosi."
-          ctaHref="/recipes/new"
+          description={canEdit ? 'Crea la tua prima ricetta con ingredienti e dosi.' : 'Qui troverai le ricette della pasticceria.'}
+          ctaHref={canEdit ? '/recipes/new' : undefined}
           ctaLabel="Crea ricetta"
         />
       ) : (

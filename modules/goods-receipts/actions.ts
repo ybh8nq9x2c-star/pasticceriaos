@@ -339,6 +339,9 @@ export async function createProductFromLineAction(
  * così la barra può portare l'operatore sulla riga.
  */
 function completeErrorState(err: unknown): ActionState {
+  if (err instanceof service.ReceiptRepeatError) {
+    return { status: 'error', error: err.message, fieldErrors: { repeatReview: [err.review] } };
+  }
   const raw = getErrorMessage(err);
   const pgCode = err instanceof DatabaseError ? err.pgCode : undefined;
   if (pgCode === 'P0212') {
@@ -355,7 +358,7 @@ export async function completeReceiptAction(
   const mode = (formField(formData, 'mode') === 'supplier' ? 'supplier' : 'bakery') as ReceiptMode;
   const receiptId = formField(formData, 'receiptId') ?? '';
   try {
-    const status = await service.completeReceipt(receiptId);
+    const status = await service.completeReceipt(receiptId, formField(formData, 'repeatReview') || undefined);
     revalidateReceipt(mode, receiptId);
     return {
       status: 'success',

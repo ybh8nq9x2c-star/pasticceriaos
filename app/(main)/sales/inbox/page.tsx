@@ -102,7 +102,8 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
         <div className="bg-surface-2 rounded-xl border border-border divide-y divide-divider overflow-hidden">
           {events.map((e) => {
             const badge = STATUS_BADGE[e.status] ?? { label: e.status, variant: 'neutral' as BadgeVariant };
-            const replayable = e.status === 'failed' || (e.status === 'processed' && e.unlinked.length > 0);
+            const replayable = (e.status === 'failed' && !e.conflictingPayload &&
+              (e.eventType !== 'reversal' || (e.rawPayload as { reversal_scope?: string } | null)?.reversal_scope === 'full')) || (e.status === 'processed' && e.unlinked.length > 0);
             return (
               <div key={e.id} className="px-4 sm:px-5 py-3.5 space-y-2">
                 <div className="flex items-center gap-3 flex-wrap">
@@ -122,6 +123,12 @@ export default async function PosInboxPage(props: { searchParams: Promise<{ tab?
                     <> · <Link href={`/sales/${e.saleId}`} className="text-primary link">vendita →</Link></>
                   )}
                 </p>
+                {e.conflictingPayload != null && (
+                  <details className="rounded-md bg-danger-light px-3 py-1.5 text-xs text-danger">
+                    <summary className="cursor-pointer">La cassa ha reinviato dati diversi per lo stesso scontrino. Verifica l’ultima versione. La vendita è invariata.</summary>
+                    <pre className="mt-2 max-h-48 overflow-auto">{JSON.stringify(e.conflictingPayload, null, 2)}</pre>
+                  </details>
+                )}
                 {e.errorText && (
                   <p className="rounded-md bg-danger-light px-3 py-1.5 text-xs text-danger">{e.errorText}</p>
                 )}

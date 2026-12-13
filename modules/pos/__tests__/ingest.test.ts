@@ -94,7 +94,7 @@ describe('ingestPosEvent', () => {
     vi.mocked(sales.findSaleIdForExternal).mockResolvedValue('SALE-1');
     vi.mocked(sales.reverseSaleAsSystem).mockResolvedValue();
 
-    const r = await ingestPosEvent('ORG', { ...baseSale, is_reversal: true }, client);
+    const r = await ingestPosEvent('ORG', { ...baseSale, is_reversal: true, reversal_scope: 'full' }, client);
     expect(r.status).toBe('reversed');
     expect(r.saleId).toBe('SALE-1');
     expect(sales.reverseSaleAsSystem).toHaveBeenCalledWith('ORG', 'SALE-1', client);
@@ -106,7 +106,7 @@ describe('ingestPosEvent', () => {
     vi.mocked(repo.insertPosEvent).mockResolvedValue({ id: 'E1', duplicate: false, status: 'received' });
     vi.mocked(sales.findSaleIdForExternal).mockResolvedValue(null);
 
-    const r = await ingestPosEvent('ORG', { ...baseSale, is_reversal: true }, client);
+    const r = await ingestPosEvent('ORG', { ...baseSale, is_reversal: true, reversal_scope: 'full' }, client);
     expect(r.status).toBe('failed');
     expect(sales.reverseSaleAsSystem).not.toHaveBeenCalled();
     expect(repo.markFailed).toHaveBeenCalled();
@@ -120,7 +120,7 @@ describe('ingestPosEvent', () => {
 
     vi.mocked(sales.findSaleIdForExternal).mockResolvedValue('SALE-1');
     vi.mocked(sales.reverseSaleAsSystem).mockResolvedValue();
-    await ingestPosEvent('ORG', { ...baseSale, is_reversal: true }, client);
+    await ingestPosEvent('ORG', { ...baseSale, is_reversal: true, reversal_scope: 'full' }, client);
 
     const calls = vi.mocked(repo.insertPosEvent).mock.calls;
     expect(calls[0][1]).toMatchObject({ eventType: 'sale', externalStoreId: 'S1', externalReceiptId: 'RCP-1' });
@@ -180,6 +180,21 @@ describe('ingestPosEvent — eventi recuperabili (062)', () => {
   it('scrittura evento fallita (accettazione non durevole) → eccezione al chiamante (il webhook risponde 5xx)', async () => {
     vi.mocked(repo.insertPosEvent).mockRejectedValue(new Error('db down'));
     await expect(ingestPosEvent('ORG', baseSale, client)).rejects.toThrow('db down');
+    expect(sales.ingestSaleAsSystem).not.toHaveBeenCalled();
+  });
+});
+
+describe('istante dello scontrino', () => {
+  it.each([
+    ['2026-12-11T23:30:00', '2026-12-11T22:30:00.000Z'],
+    ['2026-06-11 23:30', '2026-06-11T21:30:00.000Z'],
+    ['2026-10-25T02:30:00+02:00', '2026-10-25T00:30:00.000Z'],
+  ])('legge %s', (sold_at, expected) => {
+    expect(buildCanonicalSale({ ...baseSale, sold_at }, new Map()).canonical.soldAt).toBe(expected);
+  });
+  it.each(['11/12/2026 08:30', '2026-02-30T12:00Z', '2026-10-25T02:30', '2026-03-29T02:30'])('sospende %s', async sold_at => {
+    vi.mocked(repo.insertPosEvent).mockResolvedValue({ id: 'E', duplicate: false, status: 'received' });
+    expect((await ingestPosEvent('ORG', { ...baseSale, sold_at }, client)).status).toBe('failed');
     expect(sales.ingestSaleAsSystem).not.toHaveBeenCalled();
   });
 });

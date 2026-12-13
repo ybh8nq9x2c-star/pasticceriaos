@@ -49,8 +49,9 @@ export async function recordSaleAction(_prev: RecordSaleState, formData: FormDat
 
     revalidateSales();
 
-    const msg =
-      summary.linesNeedingAttention > 0
+    const msg = summary.linesAbsorbedByCount
+      ? `Vendita registrata. ${summary.linesAbsorbedByCount} rig${summary.linesAbsorbedByCount === 1 ? 'a già inclusa' : 'he già incluse'} nella conta. Movimenti al banco ${summary.movementsCreated}. Righe da collegare ${summary.linesNeedingAttention}.`
+      : summary.linesNeedingAttention > 0
         ? `Vendita registrata. ${summary.linesDeducted}/${summary.linesTotal} righe dedotte — ${summary.linesNeedingAttention} da collegare.`
         : `Vendita registrata: magazzino aggiornato (${summary.movementsCreated} movimenti).`;
     return { status: 'success', message: msg, saleId: summary.saleId };
@@ -121,7 +122,7 @@ export async function linkSaleLinesAction(saleId: string, _prev: ActionState, fo
       status: 'success',
       message:
         linked > 0
-          ? `Collegat${linked === 1 ? 'a 1 riga' : `e ${linked} righe`}: banco aggiornato.`
+          ? `Collegat${linked === 1 ? 'a 1 riga' : `e ${linked} righe`}. Le quantità già contate non vengono scalate di nuovo.`
           : 'Nessuna riga da aggiornare: erano già collegate.',
     };
   } catch (err) {
@@ -134,7 +135,7 @@ export async function reverseSaleAction(_prev: ActionState, formData: FormData):
   try {
     await service.reverseSale({ saleId: formField(formData, 'saleId') });
     revalidateSales();
-    return { status: 'success', message: 'Vendita stornata: magazzino ripristinato.' };
+    return { status: 'success', message: 'Vendita stornata. Sono stati annullati solo gli scarichi effettivi.' };
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }

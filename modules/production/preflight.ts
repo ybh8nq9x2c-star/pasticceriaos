@@ -232,6 +232,4 @@ export function preflightNeedsChoice(result: PreflightResult): boolean {
 }
 
 /** Giorno di oggi a Roma (YYYY-MM-DD), come `(now() at time zone 'Europe/Rome')::date`. */
-export function romeToday(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-}
+export { businessToday as romeToday } from '@/lib/business-calendar';

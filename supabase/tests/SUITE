@@ -52,3 +52,7 @@ app_drafts_without_link.test.sql
 oven_schedule.test.sql
 web_agent_channel.test.sql
 customer_orders_viewer_guard.test.sql
+catalog_receipt_repeat.test.sql
+sale_after_count.test.sql
+move_plan_items.test.sql
+writer_guards.test.sql

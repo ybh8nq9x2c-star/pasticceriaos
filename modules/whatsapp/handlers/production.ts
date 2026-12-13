@@ -414,16 +414,19 @@ export const planComplete: WriteAction<{ planDate: string }, { planId: string; p
 // ── «Il piano di domani, non oggi»: sposta righe da un giorno all'altro ─────
 // Le righe delle ricette nominate passano dalla bozza di un giorno a quella di un altro (dosi sommate se la ricetta
 // c'è già). La bozza di partenza che resta vuota si annulla. Un riepilogo, un tocco; niente magazzino.
+function planSnapshot(plan: ProductionPlan) {
+  return { id: plan.id, items: Object.fromEntries(plan.items.map(i => [i.recipeId, [i.batchCount, i.postedBatchCount] as [number, number]])) };
+}
 interface PlanMoveResolved {
-  from: { planId: string; date: string; keep: { recipeId: string; batchCount: number; sortOrder: number; notes: string | null }[] };
-  to: { planId: string | null; date: string; items: { recipeId: string; batchCount: number; sortOrder: number; notes?: string | null }[] };
-  moved: string[];
+  command: import('@/modules/production/types').PlanMoveCommand;
+  remaining: number;
   short: string[];
 }
 export const planMove: WriteAction<{ from: string; to: string; recipeIds: string[] }, PlanMoveResolved> = {
   id: 'production.plan_move', kind: 'write', domain: 'produzione', roles: WRITERS,
   effects: 'Sposta le righe delle ricette indicate dalla bozza di piano di un giorno a quella di un altro (crea la bozza se manca, somma le dosi se la ricetta c\'è già). La bozza di partenza rimasta vuota viene annullata. Nessun movimento di magazzino.',
-  service: 'production.updatePlan / production.createPlan (requestKey) / production.cancelPlan',
+  service: 'production.movePlanItems (requestKey)',
+  idempotent: true,
   schema: z.object({ from: isoDate, to: isoDate, recipeIds: z.array(uuid).min(1).max(40) }).strict(),
   async preview({ from, to, recipeIds }, ctx) {
     if (from === to) return { kind: 'done', message: 'Il piano è già su quel giorno.' };
@@ -435,6 +438,7 @@ export const planMove: WriteAction<{ from: string; to: string; recipeIds: string
     if (source.status !== 'draft') return blocked(`Il piano di ${fromDay} non è più in bozza: da qui non lo sposto.`);
     const moving = source.items.filter((i) => recipeIds.includes(i.recipeId));
     if (moving.length === 0) return blocked(`Nel piano di ${fromDay} queste ricette non ci sono più: non c'è niente da spostare.`);
+    if (moving.some(i => i.postedBatchCount > 0)) return blocked('Ci sono già dosi registrate per queste ricette. Puoi spostare solo quelle ancora interamente in bozza.');
     const target = await planForDate(to);
     if (target && target.status !== 'draft') return blocked(`Il piano di ${toDay} non è più in bozza: da qui non cambio le sue righe.`);
     const items = (target?.items ?? []).map((i) => ({ recipeId: i.recipeId, batchCount: i.batchCount, notes: i.notes }));
@@ -455,23 +459,22 @@ export const planMove: WriteAction<{ from: string; to: string; recipeIds: string
           : `La bozza di ${fromDay.replace(/,.*$/u, '')} resta vuota: la annullo.`,
         ...shortLine(short),
       ],
-      resolved: { from: { planId: source.id, date: from, keep }, to: { planId: target?.id ?? null, date: to, items: rows }, moved, short },
-      state: { source: source.updatedAt, target: target?.updatedAt ?? null, items: source.items.map((i) => [i.recipeId, i.batchCount]) },
+      resolved: {
+        command: { from, to, recipes: moving.map(m => m.recipeId), source: planSnapshot(source), target: target ? planSnapshot(target) : null },
+        remaining: keep.length, short,
+      },
+      state: { source: planSnapshot(source), target: target ? planSnapshot(target) : null },
     };
   },
   async apply(resolved, ctx) {
-    const target = resolved.to.planId
-      ? await production.updatePlan(resolved.to.planId, { items: resolved.to.items })
-      : await production.createPlan({ planDate: resolved.to.date, notes: '', items: resolved.to.items, requestKey: ctx.requestKey });
-    if (resolved.from.keep.length > 0) await production.updatePlan(resolved.from.planId, { items: resolved.from.keep });
-    else await production.cancelPlan(resolved.from.planId);
+    const target = await production.movePlanItems(resolved.command, ctx.requestKey);
     return {
       lines: [
-        `✅ Spostato su ${formatDate(resolved.to.date, ctx.today)}:`,
+        `✅ Spostato su ${formatDate(resolved.command.to, ctx.today)}:`,
         ...target.items.map((i) => `• ${i.recipeName} · ${output(i)}`),
-        resolved.from.keep.length > 0 ? `Su ${formatDate(resolved.from.date, ctx.today).replace(/,.*$/u, '')} restano ${resolved.from.keep.length} righe.` : `La bozza di ${formatDate(resolved.from.date, ctx.today).replace(/,.*$/u, '')} è annullata.`,
+        resolved.remaining > 0 ? `Su ${formatDate(resolved.command.from, ctx.today).replace(/,.*$/u, '')} restano ${resolved.remaining} righe.` : `La bozza di ${formatDate(resolved.command.from, ctx.today).replace(/,.*$/u, '')} è annullata.`,
       ],
-      ...(resolved.short.length > 0 ? { next: { actionId: PLAN_ORDER, payload: planOrderFor(resolved.to.date) } } : {}),
+      ...(resolved.short.length > 0 ? { next: { actionId: PLAN_ORDER, payload: planOrderFor(resolved.command.to) } } : {}),
     };
   },
 };

@@ -126,3 +126,24 @@
 !exclude 107_sales_vat_down.sql   # rollback 107: mai in avanti (perde aliquota e importo delle righe di scontrino; l'ingestione torna alla 090)
 108_vat_monthly.sql
 !exclude 108_vat_monthly_down.sql   # rollback 108: mai in avanti (toglie il riepilogo IVA mensile; togliere prima il codice che lo chiama)
+# 109 riservata all'importazione XML
+110_business_calendar.sql
+!exclude 110_business_calendar_down.sql
+111_catalog_unit.sql
+!exclude 111_catalog_unit_down.sql
+112_receipt_repeat.sql
+!exclude 112_receipt_repeat_down.sql
+113_inventory_movement_once.sql
+!exclude 113_inventory_movement_once_down.sql
+114_sales_after_count.sql
+!exclude 114_sales_after_count_down.sql
+115_pos_event_time.sql
+!exclude 115_pos_event_time_down.sql
+116_plan_reports.sql
+!exclude 116_plan_reports_down.sql
+117_move_plan.sql
+!exclude 117_move_plan_down.sql
+118_writer_guards.sql
+!exclude 118_writer_guards_down.sql
+119_pos_receipts.sql
+!exclude 119_pos_receipts_down.sql

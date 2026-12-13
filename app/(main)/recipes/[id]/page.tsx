@@ -16,7 +16,7 @@ import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
 import { getPriceOrigins, getRecipe } from '@/modules/catalog/service';
 import { EXCLUDED_COSTS_NOTE, MARGIN_LABEL_TITLE, costStateLabel, marginBasisNote, recipeCostState } from '@/modules/reporting/cost-status';
 import { getRecipeCostBreakdown } from '@/modules/reporting/service';
-import { getFiscalPolicy } from '@/modules/identity/service';
+import { getFiscalPolicy, requireSession } from '@/modules/identity/service';
 import { fiscalPolicy } from '@/modules/identity/fiscal-regime';
 
 export const metadata: Metadata = { title: 'Ricetta' };
@@ -29,6 +29,7 @@ const largeAmount = 'break-all font-mono text-3xl font-semibold text-ink tnum';
 export default async function RecipeDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   // Regime IVA (104): dice su che base leggere il margine. Se non si legge, vale il netto di oggi.
+  const canEdit = (await requireSession()).role !== 'viewer';
   const policy = await getFiscalPolicy().catch(() => fiscalPolicy(null, null));
   // D5: «non trovata» solo se la ricetta non esiste (o l'id non è un uuid). Un errore
   // di lettura NON è una ricetta inesistente: risale all'error boundary, come nell'ordine.
@@ -156,7 +157,7 @@ export default async function RecipeDetailPage({ params }: { params: Promise<{ i
           <SourceStamp section="costo-ricetta" source={sectionSource([recipeRead, breakdownRead])} retryHref={recipeHref} />
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        {canEdit && <div className="flex flex-wrap gap-2">
           {costState && costState.kind !== 'empty' && (
             costState.kind !== 'complete' ? (
               <Link href={costHref} className={primaryAction} data-testid="recipe-complete-cost">Completa il costo →</Link>
@@ -172,7 +173,7 @@ export default async function RecipeDetailPage({ params }: { params: Promise<{ i
           {recipe.ingredients.length > 0 && (
             <Link href={producedHref(recipe.id)} className={secondaryAction}>Segna prodotto (scarica magazzino)</Link>
           )}
-        </div>
+        </div>}
       </section>
 
       <section data-testid="recipe-block-composizione" aria-labelledby="recipe-composition" className="space-y-3">
@@ -206,7 +207,7 @@ export default async function RecipeDetailPage({ params }: { params: Promise<{ i
                           ) : <p className="text-xs text-warning-strong">Origine del prezzo non disponibile</p>}
                         </>
                       )}
-                      {line.lineCost === null && (
+                      {canEdit && line.lineCost === null && (
                         <Link href={line.unitPrice === null ? costHref : editHref}
                           className={`${linkClass} text-xs text-warning-strong`} data-testid="recipe-line-missing-price">
                           {line.unitPrice === null ? 'Prezzo da inserire — completa il costo →'

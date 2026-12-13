@@ -22,6 +22,7 @@ export async function recordMovementAction(
     await service.recordMovement({
       ingredientProductId: formField(formData, 'ingredientProductId'),
       movementType:        formField(formData, 'movementType'),
+      requestKey:          formField(formData, 'requestKey') || undefined,
       quantityDelta:       formField(formData, 'quantityDelta'),
       unit:                formField(formData, 'unit'),
       notes:               formField(formData, 'notes'),

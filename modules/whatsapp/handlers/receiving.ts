@@ -7,6 +7,7 @@
 // Tutto passa da `receiveDeliveryNote` (RPC `receive_delivery_note`): una transazione, chiave di
 // comando, stato visto nel riepilogo ricontrollato sotto lock. L'allegato è un passo a parte.
 // Nessun fornitore nasce da qui: un prodotto nuovo appartiene a un fornitore GIÀ in anagrafica.
+import { businessDayOf } from '@/lib/business-calendar';
 import { z } from 'zod';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import * as documents from '@/modules/documents/service';
@@ -187,7 +188,7 @@ async function build(mode: 'receive' | 'catalog', payload: ReceivingPayload, ctx
     return {
       kind: 'done',
       message: [
-        `${name} di ${supplier.name} è già stato ricevuto${receipt.completedAt ? ` (${formatDate(receipt.completedAt.slice(0, 10), ctx.today)})` : ''}: non carico nulla una seconda volta.`,
+        `${name} di ${supplier.name} è già stato ricevuto${receipt.completedAt ? ` (${formatDate(businessDayOf(receipt.completedAt), ctx.today)})` : ''}: non carico nulla una seconda volta.`,
         ...loaded.slice(0, 12).map((l) => `• ${l.productName ?? l.rawProductName}: ${qty(l.qtyPosted, l.unit)}`),
         ...(loaded.length > 12 ? [`…e altre ${loaded.length - 12} righe`] : []),
         'Residuo da ricevere: nessuno.',
@@ -534,11 +535,14 @@ async function build(mode: 'receive' | 'catalog', payload: ReceivingPayload, ctx
     })),
   };
 
+  const repeat = await receiving.previewRepeat(command);
+  if (repeat) command.repeatReview = repeat.review;
   return {
     kind: 'ready',
     title: `Merce arrivata · ${name} · ${supplier.name}`,
-    confirmLabel: 'Registra arrivo',
+    confirmLabel: repeat ? 'È un’altra consegna' : 'Registra arrivo',
     lines: [
+      ...(repeat ? [repeat.message] : []),
       `DDT ${ofDate(payload.date!, ctx.today)} · ${rows.length} rig${rows.length === 1 ? 'a' : 'he'} · ${order ? `ordine ${ofDate(order.orderDate, ctx.today)}: ordinato, documentato e ricevuto restano sulla stessa riga` : 'senza ordine'}`,
       ...(!order && otherOrders > 0 ? [`Con ${supplier.name} c'è un ordine aperto, ma nessuna riga di questo DDT è collegata a un suo prodotto: lo registro come merce senza ordine.`] : []),
       ...(settled.length > 0 ? [`Già registrate con questo DDT, non le ricarico (${settled.length}): ${settled.slice(0, 4).map((r) => r.product?.name ?? r.description).join(', ')}${settled.length > 4 ? `, e altre ${settled.length - 4}` : ''}.`] : []),
@@ -558,6 +562,7 @@ async function build(mode: 'receive' | 'catalog', payload: ReceivingPayload, ctx
       coverage, rows: rows.length,
     },
     state: {
+      repeat: repeat?.review,
       receipt: receipt ? [receipt.id, receipt.status, receipt.lines.map((x) => [x.id, x.qtyPosted, x.qtyReceived, x.productId, x.documentKey])] : null,
       order: order ? [order.id, order.status, order.lineItems.map((li) => [li.id, li.quantityReceived])] : null,
     },

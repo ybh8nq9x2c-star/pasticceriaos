@@ -11,7 +11,7 @@ import type { Json } from '@/lib/database.types';
 import * as salesService from '@/modules/sales/service';
 import type { CanonicalSale } from '@/modules/sales/types';
 import type { SalesDb } from '@/modules/sales/repository';
-import { incomingSaleGaps, posSource, type IncomingSale, type PosDayClosure } from './adapter';
+import { incomingSaleGaps, posSaleInstant, posSource, type IncomingSale, type PosDayClosure } from './adapter';
 import { normalizePosRef } from './normalize';
 import * as repo from './repository';
 
@@ -51,7 +51,7 @@ export function buildCanonicalSale(
     // Il numero di scontrino vale dentro il suo negozio: due casse con lo stesso numero sono due vendite (090).
     externalStoreId: incoming.store_id ?? '',
     source,
-    soldAt: incoming.sold_at ?? '',
+    soldAt: posSaleInstant(incoming.sold_at) ?? '',
     // Totale non comunicato = importo mancante, non zero.
     totalAmount: incoming.total_cents === null || incoming.total_cents === undefined ? null : incoming.total_cents / 100,
     customerId: null,
@@ -100,11 +100,16 @@ export async function ingestPosEvent(orgId: string, incoming: IncomingSale, clie
     externalStoreId: incoming.store_id ?? '',
     rawPayload: incoming as unknown as Json,
   });
+  if (event.conflict) return { status: 'failed' };
   if (event.duplicate && repo.isTerminal(event.status)) return { status: 'duplicate' };
   const resumed = event.duplicate ? { resumed: true } : {};
 
   try {
     if (incoming.is_reversal) {
+      if (incoming.reversal_scope !== 'full') {
+        await repo.markFailed(client, orgId, event.id, 'Reso da verificare. La cassa non ha indicato un annullamento integrale. La vendita resta invariata.');
+        return { status: 'failed', ...resumed };
+      }
       const saleId = await salesService.findSaleIdForExternal(orgId, source, incoming.external_receipt_id, client, incoming.store_id ?? '');
       if (!saleId) {
         // La vendita originale può arrivare dopo (ordine di consegna non garantito):

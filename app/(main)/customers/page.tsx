@@ -3,6 +3,7 @@
 // Ordini clienti: prenotazioni con data ritiro, integrate nel piano produzione.
 // =============================================================================
 
+import { businessToday } from '@/lib/business-calendar';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { listCustomerOrders, getBookingPassage } from '@/modules/customers/service';
@@ -95,7 +96,7 @@ export default async function CustomerOrdersPage(
     arr.push(o);
     byDate.set(o.pickupDate, arr);
   }
-  const today = new Date().toISOString().slice(0, 10);
+  const today = businessToday();
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-6">

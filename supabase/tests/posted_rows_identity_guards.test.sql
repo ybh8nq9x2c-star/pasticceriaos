@@ -53,6 +53,9 @@ end; $$;
 -- ═══ A) contratto uniforme di assert_org_writer ══════════════════════════════
 create temp table writer_calls (label text, q text);
 insert into writer_calls values
+  ('assign_ingredient_batch', $q$select public.assign_ingredient_batch(gen_random_uuid(),null,null,current_date,1,'kg',null)$q$),
+  ('move_plan_items', $q$select public.move_plan_items('{}'::jsonb,gen_random_uuid())$q$),
+  ('record_inventory_movement_once', $q$select public.record_inventory_movement_once(gen_random_uuid(),gen_random_uuid(),'initial_stock',1,'kg')$q$),
   ('complete_purchase_receipt', $q$select public.complete_purchase_receipt(gen_random_uuid())$q$),
   ('complete_production_plan',  $q$select public.complete_production_plan(gen_random_uuid())$q$),
   ('save_production_plan/4',    $q$select public.save_production_plan(null, current_date + 40, null, null)$q$),
@@ -77,13 +80,14 @@ grant select on writer_calls to authenticated;
 -- più le 3 firme / 3 nomi della 094 (collegamento articolo, DDT → catalogo e ricevimento, allegato:
 -- qui nel contratto uniforme; il resto in ddt_catalog_receiving.test.sql), più le 2 firme / 2 nomi della 100
 -- (fornitore della pratica: sceglierlo e aggiungerlo, qui nel contratto uniforme)
+-- e le firme della 113 per i movimenti manuali e della 117 per gli spostamenti di piano.
 do $$ declare n int; begin
   select count(*) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
   where s.nspname = 'public' and p.prosrc like '%assert_org_writer(%' and p.proname <> 'assert_org_writer';
-  if n <> 24 then raise exception '[080-A0] attese 24 firme con assert_org_writer, trovate %', n; end if;
+  if n <> 27 then raise exception '[080-A0] attese 27 firme con assert_org_writer, trovate %', n; end if;
   select count(distinct p.proname) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
   where s.nspname = 'public' and p.prosrc like '%assert_org_writer(%' and p.proname <> 'assert_org_writer';
-  if n <> 22 then raise exception '[080-A0] attesi 22 nomi con assert_org_writer, trovati %', n; end if;
+  if n <> 25 then raise exception '[080-A0] attesi 25 nomi con assert_org_writer, trovati %', n; end if;
 end $$;
 
 select pg_temp.act_as('80000000-0000-0000-0000-0000000000c1');  -- autenticato, senza org

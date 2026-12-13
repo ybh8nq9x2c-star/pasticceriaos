@@ -4,6 +4,7 @@
 // («Nuovo ordine» → place_marketplace_order, crea e invia in una transazione).
 // Il fornitore è SEMPRE uno già in anagrafica e già collegato: da qui non si
 // collega, non si crea e non si modifica nessun fornitore.
+import { businessDayOf } from '@/lib/business-calendar';
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import { formatUnitPrice } from '@/lib/price-format';
@@ -43,7 +44,7 @@ export async function openSharedOrders(supplierOrgId: string | null): Promise<Ma
 }
 
 export const describeShared = (o: MarketplaceOrderSummary, today: string) =>
-  `${o.counterpartyName} · su BakeryOs · ${sharedState(o.status)} · ordine ${ofDate((o.submittedAt ?? o.createdAt).slice(0, 10), today)} · ${o.lineCount} rig${o.lineCount === 1 ? 'a' : 'he'}`;
+  `${o.counterpartyName} · su BakeryOs · ${sharedState(o.status)} · ordine ${ofDate(businessDayOf(o.submittedAt ?? o.createdAt), today)} · ${o.lineCount} rig${o.lineCount === 1 ? 'a' : 'he'}`;
 
 // ── Ordine dal catalogo condiviso ────────────────────────────────────────────
 const orderLine = z.object({ ingredientProductId: uuid, name: z.string(), quantity: z.number().positive().max(1_000_000), unit, unitPrice: z.number().min(0).nullable() }).strict();
@@ -126,7 +127,7 @@ export const placeShared: WriteAction<Payload, Resolved> = {
     }
 
     const already = (await openSharedOrders(supplier.supplierOrgId))
-      .filter((o) => o.status === 'submitted' && (o.submittedAt ?? o.createdAt).slice(0, 10) === ctx.today);
+      .filter((o) => o.status === 'submitted' && businessDayOf(o.submittedAt ?? o.createdAt) === ctx.today);
     const notes = [
       'Ordine inviato dal titolare via WhatsApp.',
       ...(payload.expectedDate ? [`Consegna richiesta: ${forSupplier(payload.expectedDate)}.`] : []),

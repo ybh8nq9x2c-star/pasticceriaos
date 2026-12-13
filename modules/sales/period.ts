@@ -22,9 +22,7 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isDay = (v: unknown): v is string => typeof v === 'string' && ISO_DAY.test(v) && !Number.isNaN(Date.parse(`${v}T12:00:00Z`))
   && new Date(`${v}T12:00:00Z`).toISOString().slice(0, 10) === v;
 
-export function romeToday(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-}
+export { businessToday as romeToday } from '@/lib/business-calendar';
 
 export function resolvePeriod(params: { periodo?: string; dal?: string; al?: string }, today: string): AnalyticsPeriod {
   if (isDay(params.dal) && isDay(params.al) && params.dal <= params.al && params.al <= today && daysBetween(params.dal, params.al) <= 366) {

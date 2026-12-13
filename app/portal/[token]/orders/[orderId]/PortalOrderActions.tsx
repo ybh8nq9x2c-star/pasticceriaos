@@ -6,6 +6,7 @@
 // (input file con accept pdf+immagini: da mobile apre camera roll).
 // =============================================================================
 
+import { businessToday } from '@/lib/business-calendar';
 import { useRef, useState, useActionState } from 'react';
 import { useRouter } from 'next/navigation';
 import { IDLE_STATE, type ActionState } from '@/lib/utils';
@@ -160,7 +161,7 @@ export function PortalOrderActions({
               <input name="documentNumber" aria-label="Numero del documento" type="text" maxLength={100} placeholder="Numero doc." className={fieldClass} />
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <input name="documentDate" aria-label="Data del documento" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} className={fieldClass} />
+              <input name="documentDate" aria-label="Data del documento" type="date" required defaultValue={businessToday()} className={fieldClass} />
               <input name="totalAmount" aria-label="Totale in euro" type="number" step="0.01" min={0} inputMode="decimal" placeholder="Totale €" className={fieldClass} />
             </div>
             <input

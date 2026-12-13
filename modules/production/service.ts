@@ -606,3 +606,11 @@ export async function saveOvenProfile(raw: unknown): Promise<OvenProcess & { cap
     restMinutes: saved.rest_minutes ?? null, bakeMinutes: saved.bake_minutes ?? null, capacityLoads: saved.capacity_loads ?? null,
   };
 }
+
+/** Sposta soltanto le dosi in bozza, con verifica delle quantità viste su entrambi i giorni. */
+export async function movePlanItems(command: import('./types').PlanMoveCommand, requestKey: string) {
+  await requireOrgId();
+  if (!command || !requestKey) throw new BusinessRuleError('La proposta va aggiornata prima di spostare il piano.');
+  const id = await repo.movePlanItems(command, requestKey);
+  return repo.getPlanById(id);
+}

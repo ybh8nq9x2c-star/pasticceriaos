@@ -302,9 +302,7 @@ export function finishedFuture(
 // ── Utilità date (ora di Roma) ──────────────────────────────────────────────
 
 /** YYYY-MM-DD del giorno corrente a Roma. */
-export function romeToday(now: Date): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-}
+export { businessToday as romeToday } from '@/lib/business-calendar';
 
 // ── V4: confini di giorno a Roma per i filtri «dal/al» ──────────────────────
 

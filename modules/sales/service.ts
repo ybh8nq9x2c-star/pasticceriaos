@@ -98,18 +98,15 @@ export async function ingestCanonicalSale(
   };
 
   // 4) Scrittura atomica + idempotente (ON CONFLICT impedisce doppia deduzione).
-  const saleId = opts?.system
-    ? await repo.ingestSaleSystemRpc(orgId, payload as unknown as Json, opts.client!)
-    : await repo.ingestSaleRpc(payload as unknown as Json, opts?.client);
-
-  const linesDeducted = lines.filter((l) => l.status === 'deducted').length;
+  const effect = await repo.ingestWithEffect(payload as unknown as Json, opts?.client, opts?.system ? orgId : undefined);
   return {
-    saleId,
-    status: saleStatus,
-    linesTotal: sale.lines.length,
-    linesDeducted,
-    linesNeedingAttention: sale.lines.length - linesDeducted,
-    movementsCreated: linesDeducted, // 1 movimento finished-goods per riga dedotta
+    saleId: effect.id,
+    status: effect.linked === effect.total ? 'processed' : effect.linked ? 'partially_linked' : 'unlinked',
+    linesTotal: effect.total,
+    linesDeducted: effect.linked,
+    linesNeedingAttention: effect.total - effect.linked,
+    linesAbsorbedByCount: effect.absorbed,
+    movementsCreated: effect.linked - effect.absorbed,
   };
 }
 

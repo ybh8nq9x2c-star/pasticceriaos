@@ -450,9 +450,21 @@ export async function findDeliveryNoteReceipt(supplierId: string, number: string
   return (data as string | null) ?? null;
 }
 
-export async function receiveDeliveryNote(command: Json, requestKey: string | null): Promise<Json> {
+export async function receiptRepeatPreview(supplier: string, date: string, receipt: string | null, number: string | null, lines: Json) {
   const supabase = await createClient<GeneratedDatabase>();
-  const { data, error } = await supabase.rpc('receive_delivery_note', { p_command: command, ...(requestKey ? { p_request_key: requestKey } : {}) });
+  const { data, error } = await supabase.rpc('receipt_repeat_preview', {
+    p_supplier: supplier, p_day: date, p_receipt: receipt ?? undefined, p_number: number ?? undefined, p_lines: lines,
+  });
+  if (error) throw mapSupabaseError(error);
+  return data;
+}
+
+export async function receiveDeliveryNote(command: Json, requestKey: string | null, review?: string): Promise<Json> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const args = { p_command: command, ...(requestKey ? { p_request_key: requestKey } : {}) };
+  const { data, error } = review
+    ? await supabase.rpc('receive_distinct_delivery_note', { ...args, p_review: review })
+    : await supabase.rpc('receive_delivery_note', args);
   if (error) throw mapSupabaseError(error);
   return data;
 }

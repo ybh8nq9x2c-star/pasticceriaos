@@ -4,6 +4,7 @@
 // Gli ordini ai fornitori collegati a BakeryOs (catalogo condiviso) si creano in
 // ./shared-orders; qui stato e annullo li conoscono, perché il titolare chiede
 // «a che punto sono gli ordini» senza distinguere il canale.
+import { businessDayOf } from '@/lib/business-calendar';
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import { formatCurrency } from '@/lib/utils';
@@ -191,7 +192,7 @@ export const send: WriteAction<RefPayload, { orderId: string; supplierName: stri
       const sent = found.all.filter((o) => o.status === 'sent' && (!payload.supplierId || o.supplierId === payload.supplierId) && (!payload.orderId || o.id === payload.orderId))
         .sort((a, b) => (b.sentAt ?? '').localeCompare(a.sentAt ?? ''))[0];
       if (sent && (payload.orderId || payload.supplierId)) {
-        return { kind: 'done', message: `L'ordine a ${sent.supplierName} risulta già inviato${sent.sentAt ? ` ${onDate(sent.sentAt.slice(0, 10), ctx.today)}` : ''}${dispatchLine(sent) ? ` — ${dispatchLine(sent)!.toLowerCase()}` : ''}. Non lo invio una seconda volta.` };
+        return { kind: 'done', message: `L'ordine a ${sent.supplierName} risulta già inviato${sent.sentAt ? ` ${onDate(businessDayOf(sent.sentAt), ctx.today)}` : ''}${dispatchLine(sent) ? ` — ${dispatchLine(sent)!.toLowerCase()}` : ''}. Non lo invio una seconda volta.` };
       }
       const linked = connectedSupplier(ctx, payload.supplierId);
       if (linked) return blocked(`${linked.name} è collegato a BakeryOs: per lui non c'è una bozza da inviare, l'ordine parte alla conferma. Scrivimi cosa ordinare, ad esempio «ordina 10 kg di burro a ${linked.name}».`);

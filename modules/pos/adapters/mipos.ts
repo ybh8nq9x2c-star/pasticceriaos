@@ -130,7 +130,10 @@ export const miposAdapter: PosAdapter = {
     }
 
     const eventType = (p.type ?? p.event ?? p.event_type ?? '').toLowerCase();
-    const isReversal = /void|refund|cancel|annull|storn|reso/.test(eventType);
+    const isReversal = /void|refund|cancel|annull|storn|reso|return|rimborso/.test(eventType);
+    const partial = /refund|reso|return|rimborso|partial|parzial/.test(eventType) ||
+      [p, r].some(obj => [obj.partial, obj.is_partial, obj.partial_refund, obj.refund_amount, obj.refund_cents]
+        .some(value => value != null && value !== false));
 
     const rawLines = r.items ?? r.lines ?? [];
     const lines: SaleLine[] = rawLines.map((l) => ({
@@ -151,6 +154,10 @@ export const miposAdapter: PosAdapter = {
       lines,
       total_cents: (r.total_cents ?? r.total) === undefined ? null : Math.round((r.total_cents ?? r.total) as number),
       is_reversal: isReversal,
+      ...(isReversal ? {
+        reversal_scope: partial || lines.length || r.total_cents != null || r.total != null
+          ? 'review' as const : 'full' as const,
+      } : {}),
     };
   },
 

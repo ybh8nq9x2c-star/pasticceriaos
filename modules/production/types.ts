@@ -111,3 +111,12 @@ export interface ApplyTemplateResult {
   created: string[]; // date YYYY-MM-DD per cui è stato creato un piano
   skipped: string[]; // date che avevano già un piano (non toccate)
 }
+
+type PlanSnapshot = { id: string; items: Record<string, [number, number]> };
+export type PlanMoveCommand = {
+  from: string;
+  to: string;
+  recipes: string[];
+  source: PlanSnapshot;
+  target: PlanSnapshot | null;
+};

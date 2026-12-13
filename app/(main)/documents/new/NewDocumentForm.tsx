@@ -6,6 +6,7 @@
 // dall'ordine reale quando si parte da /documents/new?order=<id>.
 // =============================================================================
 
+import { businessToday } from '@/lib/business-calendar';
 import { useState, useActionState } from 'react';
 import Link from 'next/link';
 import { IDLE_STATE } from '@/lib/utils';
@@ -159,7 +160,7 @@ export function NewDocumentForm({
           <div className="grid grid-cols-3 gap-4">
             <div>
               <label htmlFor="document-documentDate" className={labelClass}>Data documento <span className="text-danger">*</span></label>
-              <input id="document-documentDate" name="documentDate" type="date" required defaultValue={last.documentDate ?? new Date().toISOString().slice(0, 10)} className={fieldClass} />
+              <input id="document-documentDate" name="documentDate" type="date" required defaultValue={last.documentDate ?? businessToday()} className={fieldClass} />
             </div>
             <div>
               <label htmlFor="document-dueDate" className={labelClass}>Scadenza pagamento</label>

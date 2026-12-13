@@ -21,6 +21,10 @@ export default async function NewSalePage(
     searchParams: Promise<{ ordine?: string }>;
   }
 ) {
+  const session = await requireSession();
+  if (session.role === 'viewer') return (
+    <p className="p-6">Hai accesso in sola lettura. <Link className="link" href="/sales">Vai alle vendite</Link></p>
+  );
   const searchParams = await props.searchParams;
   // Regime POS (ADR 015): nessuna vendita a mano. Il vecchio indirizzo resta valido ma non
   // offre il comando; il database lo rifiuterebbe comunque (P0272).
@@ -44,7 +48,7 @@ export default async function NewSalePage(
       </div>
     );
   }
-  const [recipes, session] = await Promise.all([listLinkableRecipes(), requireSession()]);
+  const recipes = await listLinkableRecipes();
   const orgId = session.organizationId;
 
   // Prefill dal ritiro (P0-C): best-effort — se l'ordine non è leggibile il

@@ -6,6 +6,7 @@
 // /production/quick porta qui conservando la ricetta.
 // =============================================================================
 
+import { businessDayOf } from '@/lib/business-calendar';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { LinkPending } from '@/components/ui/LinkPending';
@@ -161,7 +162,7 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
                 <p className="whitespace-nowrap text-ink tnum">{plan.itemsCount} ricette</p>
                 {plan.completedAt && (
                   <p className="whitespace-nowrap text-xs text-success-strong mt-0.5">
-                    ✓ {formatDate(plan.completedAt.slice(0, 10))}
+                    ✓ {formatDate(businessDayOf(plan.completedAt))}
                   </p>
                 )}
               </div>

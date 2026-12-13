@@ -17,9 +17,9 @@ import { requireSession } from '@/modules/identity/service';
 import { loadCatalog } from './catalog';
 import type { ActionContext, SourceMedia } from './contract';
 import { romeDay } from './language';
-import { summaryText } from './render';
+import { summaryText, uncertainOutcome } from './render';
 import * as repo from './repository';
-import { isInterrupted, recoverProposal, settleProposal, type ContextFor, type StoredPayload } from './settle';
+import { UNCERTAIN, isInterrupted, recoverProposal, settleProposal, type ContextFor, type StoredPayload } from './settle';
 
 const PROPOSAL_TTL_MS = 30 * 60 * 1000;
 /** Bozza nata nell'app (098): vale un turno, come in site-simulation.ts. */
@@ -69,6 +69,7 @@ const CLOSED: Partial<Record<repo.ProposalStatus, string>> = {
 const closedMessage = (p: repo.ProposalRow | null): string => {
   if (!p) return 'Questa proposta non c\'è più.';
   if (p.status === 'applied') return ['Già fatto: non viene ripetuto.', ...(p.receipt?.lines ?? [])].join('\n');
+  if (p.status === 'failed' && uncertainOutcome(p.error)) return UNCERTAIN;
   if (p.status === 'failed') return `Questa operazione non è andata a buon fine${p.error ? `: ${p.error}` : ''}.`;
   return CLOSED[p.status] ?? 'Questa proposta non è più valida.';
 };

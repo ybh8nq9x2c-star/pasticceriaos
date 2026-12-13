@@ -6,6 +6,20 @@
 // route handler), prima di qualunque scrittura DB.
 // =============================================================================
 
+import { romeLocalInstant } from '@/lib/business-calendar';
+
+export function posSaleInstant(stamp: string | null): string | null {
+  if (!stamp) return null;
+  const m = /^(\d{4}-\d\d-\d\d)[T ]([01]\d|2[0-3]):([0-5]\d)(:[0-5]\d(?:\.\d{1,6})?)?([Zz]|[+-](?:0\d|1[0-4]):?[0-5]\d)?$/.exec(stamp);
+  if (!m || m[1].startsWith('0000-')) return null;
+  const wall = stamp.replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1');
+  const date = new Date(m[1] + 'T00:00:00Z');
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== m[1]) return null;
+  if (!m[5]) return romeLocalInstant(wall);
+  const instant = Date.parse(wall);
+  return Number.isFinite(instant) ? new Date(instant).toISOString() : null;
+}
+
 export interface SaleLine {
   pos_item_id: string; // SKU/PLU dal POS
   pos_item_name: string;
@@ -29,6 +43,8 @@ export interface IncomingSale {
   total_cents: number | null;
   /** Evento di annullo/reso → storno della vendita corrispondente. */
   is_reversal: boolean;
+  /** Solo un annullamento integrale esplicito può stornare l’intera vendita. */
+  reversal_scope?: 'full' | 'review';
 }
 
 /** Chiusura giornaliera dichiarata dalla cassa: il riferimento esterno per trovare gli scontrini mai ricevuti. */
@@ -51,7 +67,7 @@ export interface PosDayClosure {
 export function incomingSaleGaps(incoming: IncomingSale): string[] {
   const gaps: string[] = [];
   if (incoming.is_reversal) return gaps; // lo storno si aggancia alla vendita per identità, non per contenuto
-  if (!incoming.sold_at || Number.isNaN(Date.parse(incoming.sold_at))) gaps.push('data e ora di vendita');
+  if (!posSaleInstant(incoming.sold_at)) gaps.push('data e ora di vendita');
   if (incoming.lines.length === 0) gaps.push('righe degli articoli');
   if (incoming.lines.some((l) => !l.pos_item_id)) gaps.push('codice di un articolo');
   if (incoming.lines.some((l) => l.quantity === null || !(l.quantity > 0))) gaps.push('quantità di una riga');

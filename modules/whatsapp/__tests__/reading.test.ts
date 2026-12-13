@@ -168,3 +168,9 @@ describe('lettura di una ricetta', () => {
     expect(recipe.basePortions).toBe(10);
   });
 });
+
+it('il DDT citato nella fattura non ne determina il numero', () => {
+  const read = (label: string) => readDocument(['FATTURA', 'Rif. DDT n. 2026/0777', label, 'Data: 11/12/2026'].join('\n'), [], CATALOG);
+  expect(read('Numero: FT-2026-0412').number).toBe('FT-2026-0412');
+  expect(read('').number).toBeNull();
+});

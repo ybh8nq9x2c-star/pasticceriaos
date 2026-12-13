@@ -4,8 +4,11 @@
 // La mappatura POS→ricetta vive nella tabella condivisa product_mappings.
 // =============================================================================
 
+import { readAllPages } from '@/lib/supabase/paging';
+import { businessDayOf } from '@/lib/business-calendar';
 import { requireSession } from '@/modules/identity/service';
 import { AuthError, BusinessRuleError, mapSupabaseError } from '@/lib/errors';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { listRecipes } from '@/modules/catalog/service';
 import { listUnlinkedProducts } from '@/modules/sales/service';
@@ -16,12 +19,13 @@ import { derivePosCta, type PosCta, type PosHealthSnapshot } from './status';
 import { normalizePosRef as norm } from './normalize';
 import { masterSecret, webhookKeyFor, type PosConfigBinding } from './secret';
 import { getPosAdapter, incomingSaleGaps, posSource, type IncomingSale } from './adapter';
-import { buildCanonicalSale, incompleteReceipt } from './ingest';
+import { buildCanonicalSale, incompleteReceipt, ingestPosEvent } from './ingest';
 import { loadMappings } from './repository';
 import { buildRelinkLines, type UnlinkedSaleLine } from './relink';
 import { compareDailyTotals, type PosEventDaily, type SalesDaily, type ReconciliationRow } from './reconciliation';
 import * as salesService from '@/modules/sales/service';
 import * as salesRepo from '@/modules/sales/repository';
+import type { Database as GeneratedDatabase, Json as GeneratedJson } from '@/lib/database.generated';
 import type { Json } from '@/lib/database.types';
 
 
@@ -125,7 +129,7 @@ export async function upsertPosMapping(raw: unknown): Promise<void> {
 
 // ═════════════════════════════════════════════════════════════════════════════
 // SALES-INTEGRATION (sessione): inbox eventi, replay, dry-run, stato, recon.
-// Il webhook resta sul path service-role (ingest.ts); qui è tutto RLS-scoped.
+// La sessione seleziona gli eventi via RLS. Solo la procedura di cassa ne aggiorna lo stato.
 // ═════════════════════════════════════════════════════════════════════════════
 
 async function requirePosWriter() {
@@ -151,21 +155,22 @@ export interface PosEventView {
   errorText: string | null;
   receivedAt: string;
   processedAt: string | null;
-  rawPayload: Json;
+  rawPayload: GeneratedJson;
+  conflictingPayload: GeneratedJson;
 }
 
 export async function listPosEvents(filter: PosInboxFilter = 'all', limit = 100): Promise<PosEventView[]> {
   const session = await requireSession();
-  const supabase = await createClient();
+  const supabase = await createClient<GeneratedDatabase>();
 
   let q = supabase
     .from('pos_events')
-    .select('id, provider, external_receipt_id, external_store_id, event_type, status, sale_id, unlinked, error_text, received_at, processed_at, raw_payload')
+    .select('id, provider, external_receipt_id, external_store_id, event_type, status, sale_id, unlinked, error_text, received_at, processed_at, raw_payload, conflicting_payload')
     .eq('organization_id', session.organizationId)
     .order('received_at', { ascending: false })
     .limit(limit);
 
-  if (filter === 'failed') q = q.eq('status', 'failed');
+  if (filter === 'failed') q = q.or('status.eq.failed,conflict_at.not.is.null');
   if (filter === 'reversed') q = q.eq('status', 'reversed');
   if (filter === 'unmapped') q = q.eq('status', 'processed').not('unlinked', 'is', null);
 
@@ -189,6 +194,7 @@ export async function listPosEvents(filter: PosInboxFilter = 'all', limit = 100)
       receivedAt: e.received_at,
       processedAt: e.processed_at,
       rawPayload: e.raw_payload,
+      conflictingPayload: e.conflicting_payload,
     };
   });
 }
@@ -508,11 +514,10 @@ export interface PosReplayResult {
 
 export async function replayPosEvent(eventId: string): Promise<PosReplayResult> {
   const session = await requirePosWriter();
-  const supabase = await createClient();
-
-  const { data: event, error } = await supabase
+  const db = await createClient<GeneratedDatabase>();
+  const { data: event, error } = await db
     .from('pos_events')
-    .select('id, provider, status, sale_id, unlinked, raw_payload')
+    .select('id, provider, status, sale_id, unlinked, raw_payload, external_receipt_id, external_store_id, event_type, conflict_at')
     .eq('organization_id', session.organizationId)
     .eq('id', eventId)
     .maybeSingle();
@@ -525,41 +530,28 @@ export async function replayPosEvent(eventId: string): Promise<PosReplayResult> 
   // NON TERMINALE (failed, o received rimasto a metà) → riesegui l'intera
   // pipeline (idempotente: ON CONFLICT sul sales). 062.
   if (event.status === 'failed' || event.status === 'received') {
-    if (incoming.is_reversal) {
-      const saleId = await salesRepo.findSaleIdByExternal(
-        session.organizationId, source, incoming.external_receipt_id, undefined, incoming.store_id ?? '',
-      );
-      if (!saleId) throw new AuthError('Storno: vendita originale ancora assente. Importa prima la vendita.');
-      await salesRepo.reverseSaleRpc(saleId);
-      await supabase
-        .from('pos_events')
-        .update({ status: 'reversed', sale_id: saleId, error_text: null, processed_at: new Date().toISOString() })
-        .eq('id', event.id);
-      return { status: 'reprocessed', saleId };
+    if (incoming.provider !== event.provider || incoming.external_receipt_id !== event.external_receipt_id ||
+        (incoming.store_id ?? '') !== event.external_store_id ||
+        (incoming.is_reversal ? 'reversal' : 'sale') !== event.event_type || event.conflict_at) {
+      throw new BusinessRuleError('Verifica i dati dello scontrino con la cassa prima di riprovare.');
     }
-
-    // Uno scontrino incompleto non si «ripara» riprovando: i dati mancanti li ha solo la cassa.
+    if (incoming.is_reversal && incoming.reversal_scope !== 'full') {
+      throw new BusinessRuleError('Reso da verificare. La vendita resta invariata.');
+    }
     const gaps = incomingSaleGaps(incoming);
     if (gaps.length > 0) throw new BusinessRuleError(incompleteReceipt(gaps));
-    const mappings = await loadMappings(supabase, session.organizationId, source, incoming.lines.map((l) => l.pos_item_id));
-    const { canonical, unlinked } = buildCanonicalSale(incoming, mappings);
-    const summary = await salesService.ingestCanonicalSale(session.organizationId, canonical, { nameFallback: false });
-    await supabase
-      .from('pos_events')
-      .update({
-        status: 'processed',
-        sale_id: summary.saleId,
-        unlinked: unlinked.length ? (unlinked as unknown as Json) : null,
-        error_text: null,
-        processed_at: new Date().toISOString(),
-      })
-      .eq('id', event.id);
-    return { status: 'reprocessed', saleId: summary.saleId, stillUnlinked: unlinked };
+    // L'utente sceglie solo l'id. Alla procedura della cassa arrivano esclusivamente
+    // i dati acquisiti dal webhook e riletti con la sessione della pasticceria.
+    const result = await ingestPosEvent(session.organizationId, incoming, createAdminClient());
+    if (result.status === 'duplicate') return { status: 'nothing_to_do' };
+    if (!result.saleId) throw new BusinessRuleError('Scontrino ancora in sospeso. Controlla il dettaglio dell’evento.');
+    return { status: 'reprocessed', saleId: result.saleId, stillUnlinked: result.unlinked };
   }
 
   // PROCESSED con righe non collegate → relink post-correzione mapping.
   const unlinkedRefs = Array.isArray(event.unlinked) ? (event.unlinked as string[]) : [];
   if (event.status === 'processed' && event.sale_id && unlinkedRefs.length > 0) {
+    const supabase = await createClient();
     const saleLines = await salesRepo.listSaleLines(session.organizationId, event.sale_id);
     const candidates: UnlinkedSaleLine[] = saleLines.map((l) => ({
       id: l.id,
@@ -580,10 +572,13 @@ export async function replayPosEvent(eventId: string): Promise<PosReplayResult> 
     const stillUnlinked = candidates
       .filter((c) => c.recipeId === null && !relinkedIds.has(c.id))
       .map((c) => c.externalProductRef);
-    await supabase
+    const { error: updateError } = await createAdminClient()
       .from('pos_events')
       .update({ unlinked: stillUnlinked.length ? (stillUnlinked as unknown as Json) : null })
+      .eq('organization_id', session.organizationId)
+      .eq('sale_id', event.sale_id)
       .eq('id', event.id);
+    if (updateError) throw mapSupabaseError(updateError);
     return { status: 'relinked', saleId: event.sale_id, relinkedCount, stillUnlinked };
   }
 
@@ -676,27 +671,27 @@ export async function getPosReconciliation(days = 14): Promise<ReconciliationRow
   const since = new Date(Date.now() - days * 24 * 3600_000).toISOString();
 
   const [evtRes, salesRes] = await Promise.all([
-    supabase
+    readAllPages((from, to) => supabase
       .from('pos_events')
       .select('received_at, status, event_type, raw_payload')
       .eq('organization_id', session.organizationId)
-      .gte('received_at', since),
-    supabase
+      .gte('received_at', since)
+      .order('received_at').order('id').range(from, to)),
+    readAllPages((from, to) => supabase
       .from('sales')
       .select('sold_at, status, total_amount, source')
       .eq('organization_id', session.organizationId)
       .like('source', 'pos:%')
-      .gte('sold_at', since),
+      .gte('sold_at', since)
+      .order('sold_at').order('id').range(from, to)),
   ]);
   if (evtRes.error) throw mapSupabaseError(evtRes.error);
   if (salesRes.error) throw mapSupabaseError(salesRes.error);
 
-  const day = (iso: string) => iso.slice(0, 10);
-
   const posByDay = new Map<string, PosEventDaily>();
   for (const e of evtRes.data ?? []) {
     if ((e.event_type ?? 'sale') !== 'sale') continue;
-    const d = day(e.received_at);
+    const d = businessDayOf(e.received_at);
     const row = posByDay.get(d) ?? { day: d, eventsReceived: 0, eventsFailed: 0, posTotal: 0 };
     row.eventsReceived += 1;
     if (e.status === 'failed') row.eventsFailed += 1;
@@ -708,7 +703,7 @@ export async function getPosReconciliation(days = 14): Promise<ReconciliationRow
   const salesByDay = new Map<string, SalesDaily>();
   for (const s of salesRes.data ?? []) {
     if (s.status === 'reversed' || s.status === 'void') continue;
-    const d = day(s.sold_at);
+    const d = businessDayOf(s.sold_at);
     const row = salesByDay.get(d) ?? { day: d, salesRecorded: 0, salesTotal: 0 };
     row.salesRecorded += 1;
     row.salesTotal += Number(s.total_amount ?? 0);

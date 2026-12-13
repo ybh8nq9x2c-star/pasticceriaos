@@ -13,6 +13,7 @@
 // messaggio qui, non la pagina d'errore.
 // =============================================================================
 
+import { businessToday } from '@/lib/business-calendar';
 import { useId, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { supplierUploadDocumentAction } from '@/modules/documents/actions';
@@ -44,7 +45,7 @@ export function SupplierDocumentUpload({ orderId, sent }: { orderId: string; sen
   const fileInput = useRef<HTMLInputElement>(null);
   const [documentType, setDocumentType] = useState('delivery_note');
   const [documentNumber, setDocumentNumber] = useState('');
-  const [documentDate, setDocumentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [documentDate, setDocumentDate] = useState(() => businessToday());
   const [file, setFile] = useState<File | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [pending, startTransition] = useTransition();

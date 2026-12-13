@@ -7,7 +7,10 @@
 // Il BOM non si carica più qui: la vendita scala i prodotti finiti (050).
 // =============================================================================
 
+import { z } from 'zod';
+import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { readAllPages } from '@/lib/supabase/paging';
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError } from '@/lib/errors';
 import type { Json, Database } from '@/lib/database.types';
@@ -83,19 +86,18 @@ export async function resolveRecipeIds(
 
 // ── RPC atomiche ──────────────────────────────────────────────────────────────
 
-/** Inserimento atomico+idempotente (sessione). Ritorna l'id vendita (nuovo o esistente). */
-export async function ingestSaleRpc(payload: Json, client?: SalesDb): Promise<string> {
-  const supabase = await resolveDb(client);
-  const { data, error } = await supabase.rpc('ingest_sale', { p_payload: payload });
-  if (error) throw mapSupabaseError(error);
-  return data as string;
-}
+const saleEffectSchema = z.object({
+  id: z.string().uuid(), total: z.number(), linked: z.number(), absorbed: z.number(),
+});
 
-/** Variante org-esplicita, attore di SISTEMA (bordo POS, no sessione). */
-export async function ingestSaleSystemRpc(orgId: string, payload: Json, client: SalesDb): Promise<string> {
-  const { data, error } = await client.rpc('ingest_sale_system', { p_org: orgId, p_payload: payload });
+/** La 114 restituisce l'effetto sul banco insieme alla vendita, anche in caso di reinvio. */
+export async function ingestWithEffect(payload: Json, client?: SalesDb, systemOrg?: string) {
+  const supabase = client
+    ? client as unknown as SupabaseClient<GeneratedDatabase>
+    : await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('ingest_sale_with_effect', { p_payload: payload, p_org: systemOrg });
   if (error) throw mapSupabaseError(error);
-  return data as string;
+  return saleEffectSchema.parse(data);
 }
 
 /** Storno atomico (movimenti inversi). Idempotente lato DB (status guard). */
@@ -188,10 +190,10 @@ export async function listRecentSales(orgId: string, limit = 50): Promise<SaleVi
 }
 
 export async function listSaleLines(orgId: string, saleId: string): Promise<SaleLineView[]> {
-  const supabase = await createClient();
+  const supabase = await createClient<GeneratedDatabase>();
   const { data, error } = await supabase
     .from('sale_lines')
-    .select('id, external_product_ref, product_name_snapshot, recipe_id, quantity, status, exception, sort_order, recipes(name)')
+    .select('id, external_product_ref, product_name_snapshot, recipe_id, quantity, status, exception, absorbed_by_count_id, sort_order, recipes(name)')
     .eq('organization_id', orgId)
     .eq('sale_id', saleId)
     .order('sort_order');
@@ -205,6 +207,7 @@ export async function listSaleLines(orgId: string, saleId: string): Promise<Sale
       quantity: number;
       status: SaleLineView['status'];
       exception: string | null;
+      absorbed_by_count_id: string | null;
       recipes: { name: string } | { name: string }[] | null;
     };
     const recipeName = Array.isArray(row.recipes) ? row.recipes[0]?.name ?? null : row.recipes?.name ?? null;
@@ -217,6 +220,7 @@ export async function listSaleLines(orgId: string, saleId: string): Promise<Sale
       quantity: Number(row.quantity),
       status: row.status,
       exception: row.exception,
+      absorbedByCount: row.absorbed_by_count_id !== null,
     };
   });
 }
@@ -259,11 +263,12 @@ export async function getSale(orgId: string, saleId: string): Promise<SaleView |
 /** Prodotti venduti ma non collegati a una ricetta (alert admin, deduplicati). */
 export async function listUnlinkedProducts(orgId: string): Promise<UnlinkedProduct[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const { data, error } = await readAllPages((from, to) => supabase
     .from('sale_lines')
     .select('external_product_ref, product_name_snapshot, sales!inner(source)')
     .eq('organization_id', orgId)
-    .in('status', ['unlinked', 'no_bom', 'unit_mismatch']);
+    .in('status', ['unlinked', 'no_bom', 'unit_mismatch'])
+    .order('id').range(from, to));
   if (error) throw mapSupabaseError(error);
 
   const agg = new Map<string, UnlinkedProduct>();
@@ -307,7 +312,7 @@ export async function listActiveRecipes(orgId: string): Promise<{ id: string; na
  */
 export async function listQuickSalePiecesSince(orgId: string, sinceIso: string): Promise<Record<string, number>> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const { data, error } = await readAllPages((from, to) => supabase
     .from('sales')
     .select('id, sale_lines(recipe_id, quantity, status)')
     .eq('organization_id', orgId)
@@ -315,7 +320,7 @@ export async function listQuickSalePiecesSince(orgId: string, sinceIso: string):
     .like('external_sale_id', 'banco-%')
     .gte('created_at', sinceIso)
     .not('status', 'in', '(reversed,void)')
-    .limit(5000);
+    .order('created_at').order('id').range(from, to));
   if (error) throw mapSupabaseError(error);
   const pieces: Record<string, number> = {};
   for (const sale of (data ?? []) as unknown as { sale_lines: { recipe_id: string | null; quantity: number | string; status: string }[] | null }[]) {

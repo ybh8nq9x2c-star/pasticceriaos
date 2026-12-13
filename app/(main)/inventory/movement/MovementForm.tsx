@@ -59,7 +59,7 @@ export function MovementForm({ ingredients, lots = [], coverage = [], initialTyp
   const [tick, setTick] = useState(0);
   const [state, formAction] = useActionState(recordMovementAction, IDLE_STATE);
   const [exitState, exitAction] = useActionState(recordStockExitAction, IDLE_STATE);
-  // Identità di questa uscita: resta la stessa finché non riesce, poi se ne prende una nuova.
+  // Identità del movimento: resta la stessa finché non riesce, poi se ne prende una nuova.
   const [requestKey, setRequestKey] = useState(() => newRequestKey());
   const isExit = EXIT_TYPES.includes(movType);
   const ownLots = lots.filter((l) => l.ingredientId === ingredientId);
@@ -93,7 +93,7 @@ export function MovementForm({ ingredients, lots = [], coverage = [], initialTyp
           <Link href="/inventory" className="font-semibold underline">Torna al magazzino</Link>
         </div>
       )}
-      {isExit && <input type="hidden" name="requestKey" value={requestKey} />}
+      <input type="hidden" name="requestKey" value={requestKey} />
 
       <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
         <div>

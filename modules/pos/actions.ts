@@ -33,7 +33,7 @@ export async function upsertPosMappingAction(_prev: ActionState, formData: FormD
     try {
       const r = await service.relinkEventsForRef(source, posItemId);
       if (r.relinked > 0) {
-        suffix = ` ${r.relinked} rig${r.relinked === 1 ? 'a di scontrini passati è stata scalata' : 'he di scontrini passati sono state scalate'} dal banco.`;
+        suffix = ` ${r.relinked} rig${r.relinked === 1 ? 'a collegata' : 'he collegate'} negli scontrini passati. Le quantità già contate non vengono scalate di nuovo.`;
       } else if (r.failures > 0) {
         suffix = ' Alcuni scontrini passati non si sono ricollegati: riprovali dall\'inbox.';
       }
@@ -92,7 +92,7 @@ export async function replayPosEventAction(eventId: string): Promise<ActionState
       status: 'success',
       message:
         res.status === 'relinked'
-          ? `${res.relinkedCount} rig${res.relinkedCount === 1 ? 'a collegata' : 'he collegate'}: quantità scalate dal banco.`
+          ? `${res.relinkedCount} rig${res.relinkedCount === 1 ? 'a collegata' : 'he collegate'}. Le quantità già contate non vengono scalate di nuovo.`
           : 'Scontrino importato di nuovo.',
     };
   } catch (err) {

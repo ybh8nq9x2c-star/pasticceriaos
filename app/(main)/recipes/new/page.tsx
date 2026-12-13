@@ -8,12 +8,14 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { listIngredients } from '@/modules/catalog/service';
 import { NewRecipeForm } from './NewRecipeForm';
-import { getFiscalPolicy } from '@/modules/identity/service';
+import { redirect } from 'next/navigation';
+import { getFiscalPolicy, requireSession } from '@/modules/identity/service';
 import { fiscalPolicy, sellPriceHint } from '@/modules/identity/fiscal-regime';
 
 export const metadata: Metadata = { title: 'Nuova ricetta' };
 
 export default async function NewRecipePage() {
+  if ((await requireSession()).role === 'viewer') redirect('/recipes');
   const [ingredients, policy] = await Promise.all([
     listIngredients(),
     getFiscalPolicy().catch(() => fiscalPolicy(null, null)),

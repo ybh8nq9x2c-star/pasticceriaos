@@ -8,6 +8,8 @@
 // webhook) ed è riconoscibile perché usa il client nudo.
 // =============================================================================
 
+import type { Database as GeneratedDatabase } from '@/lib/database.generated';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { SalesDb } from '@/modules/sales/repository';
 import { mapSupabaseError } from '@/lib/errors';
 import { orgScoped } from '@/lib/supabase/org-scope';
@@ -99,7 +101,7 @@ export async function insertPosEvent(
     externalStoreId: string;
     rawPayload: Json;
   },
-): Promise<{ id: string; duplicate: boolean; status: PosEventStatus }> {
+): Promise<{ id: string; duplicate: boolean; status: PosEventStatus; conflict?: boolean }> {
   const org = orgScoped(client, e.orgId);
   const { data, error } = await org
     .upsert(
@@ -131,7 +133,13 @@ export async function insertPosEvent(
     .maybeSingle();
   if (existing.error) throw mapSupabaseError(existing.error);
   const row = existing.data as { id: string; status: PosEventStatus };
-  return { id: row.id, duplicate: true, status: row.status };
+  const db = client as unknown as SupabaseClient<GeneratedDatabase>;
+  const retry = await db.rpc('check_pos_retry', {
+    p_org: e.orgId, p_event: row.id, p_payload: e.rawPayload,
+  });
+  if (retry.error) throw mapSupabaseError(retry.error);
+  if (retry.data === 'conflict') return { id: row.id, duplicate: true, status: row.status, conflict: true };
+  return { id: row.id, duplicate: true, status: retry.data as PosEventStatus };
 }
 
 export async function markProcessed(

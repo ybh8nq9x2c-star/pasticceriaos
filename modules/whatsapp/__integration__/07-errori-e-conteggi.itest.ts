@@ -152,7 +152,8 @@ describe('errori del gestionale: mai un dato inventato', () => {
     vi.restoreAllMocks();
     // Il servizio ora funzionerebbe: il secondo tap NON deve rieseguire.
     const again = await w.chat.tap(verbId(out, 'confirm'));
-    expect(body(again)).toMatch(/non è andata a buon fine/);
+    expect(body(again)).toMatch(/non ho la certezza dell'esito/);
+    expect(body(again)).not.toMatch(/non è andata a buon fine|riscrivimi/);
     expect(await count(w, 'sales')).toBe(before);
     const { data } = await w.db.from('whatsapp_proposals').select('status, receipt').eq('organization_id', w.orgId).order('created_at', { ascending: false }).limit(1).single();
     expect(data).toMatchObject({ status: 'failed', receipt: null });
@@ -238,6 +239,23 @@ describe('errori del gestionale: mai un dato inventato', () => {
     const out = await w.chat.say('Quanto burro abbiamo?');
     expect(body(out)).not.toMatch(INTERNAL);
     expect(body(out)).toMatch(/Non ho un valore da darti/);
+  });
+
+  it('vendita salvata ma risposta persa, anche il secondo tocco dichiara esito incerto', async () => {
+    const before = await count(w, 'sales');
+    const out = await w.chat.say('Venduto 2 brioche');
+    const real = sales.ingestSale;
+    const spy = vi.spyOn(sales, 'ingestSale').mockImplementation(async (...args) => {
+      await real(...args);
+      throw new Error('risposta persa dopo il commit');
+    });
+    for (let i = 0; i < 2; i++) {
+      const reply = body(await w.chat.tap(verbId(out, 'confirm')));
+      expect(reply).toMatch(/non ho la certezza dell'esito/);
+      expect(reply).not.toMatch(/non è andata a buon fine|riscrivimi/);
+    }
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(await count(w, 'sales')).toBe(before + 1);
   });
 
   it('database irraggiungibile durante la conferma: esito NON certo, mai «Non fatto» né il testo di rete', async () => {

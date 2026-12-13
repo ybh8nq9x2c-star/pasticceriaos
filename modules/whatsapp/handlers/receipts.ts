@@ -218,7 +218,7 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
 };
 
 // ── Merce arrivata senza ordine ──────────────────────────────────────────────
-interface LooseResolved { ingredientProductId: string; name: string; quantity: number; unit: UnitOfMeasure; supplierId: string | null; lotNumber: string | null; expiryDate: string | null; before: number | null }
+interface LooseResolved { repeatReview?: string; ingredientProductId: string; name: string; quantity: number; unit: UnitOfMeasure; supplierId: string | null; lotNumber: string | null; expiryDate: string | null; before: number | null }
 export const recordWithoutOrder: WriteAction<RecordPayload, LooseResolved> = {
   id: 'receipts.record_without_order', kind: 'write', domain: 'ricevimenti', roles: WRITERS,
   effects: 'Apre un ricevimento senza ordine per un prodotto già a catalogo e carica la quantità a magazzino. Nessun fornitore nuovo.',
@@ -233,16 +233,19 @@ export const recordWithoutOrder: WriteAction<RecordPayload, LooseResolved> = {
     const supplier = ctx.catalog.suppliers.find((s) => s.id === (payload.supplierId ?? product.supplierId)) ?? null;
     const level = await inventory.getLevelForIngredient(product.id);
     const before = level?.currentQuantity ?? null;
+    const repeat = supplier ? await receiving.previewManualRepeat(supplier.id, ctx.today, product.id, product.unit, quantity) : null;
     return {
-      kind: 'ready', title: `Arrivo senza ordine · ${product.name}`, confirmLabel: `Carica ${qty(quantity, product.unit)}`.slice(0, 20),
+      kind: 'ready', title: `Arrivo senza ordine · ${product.name}`,
+      confirmLabel: repeat ? 'È un’altra consegna' : `Carica ${qty(quantity, product.unit)}`.slice(0, 20),
       lines: [
+        ...(repeat ? [repeat.message] : []),
         `Arrivati: ${qty(quantity, product.unit)}${supplier ? ` · fornitore ${supplier.name}` : ' · senza fornitore indicato'}`,
         ...(before !== null ? [`Magazzino: prima ${qty(before, product.unit)}, dopo ${qty(Math.round((before + quantity) * 10000) / 10000, product.unit)}`] : []),
         ...(payload.lotNumber ? [`Lotto: ${payload.lotNumber}`] : []),
         'È un\'entrata di merce, non un conteggio.',
       ],
-      resolved: { ingredientProductId: product.id, name: product.name, quantity, unit: product.unit, supplierId: supplier?.id ?? null, lotNumber: payload.lotNumber, expiryDate: payload.expiryDate, before },
-      state: { before },
+      resolved: { repeatReview: repeat?.review, ingredientProductId: product.id, name: product.name, quantity, unit: product.unit, supplierId: supplier?.id ?? null, lotNumber: payload.lotNumber, expiryDate: payload.expiryDate, before },
+      state: { before, repeat: repeat?.review },
     };
   },
   async apply(resolved) {
@@ -251,7 +254,7 @@ export const recordWithoutOrder: WriteAction<RecordPayload, LooseResolved> = {
       receiptId, productId: resolved.ingredientProductId, rawProductName: resolved.name, qtyReceived: resolved.quantity, unit: resolved.unit,
       lotNumber: resolved.lotNumber ?? '', expiryDate: resolved.expiryDate ?? '',
     });
-    await receipts.completeReceipt(receiptId);
+    await receipts.completeReceipt(receiptId, resolved.repeatReview, true);
     const level = await inventory.getLevelForIngredient(resolved.ingredientProductId);
     if (resolved.before !== null && (!level || level.currentQuantity < resolved.before + resolved.quantity - 0.0005)) {
       throw new BusinessRuleError('Il carico non risulta a magazzino: controlla il ricevimento dal sito prima di riprovare.');

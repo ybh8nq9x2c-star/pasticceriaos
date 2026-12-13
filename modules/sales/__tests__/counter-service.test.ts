@@ -166,8 +166,8 @@ describe('giornata del laboratorio (Europe/Rome)', () => {
 
   it('00:30 italiane dell\'11 dicembre, in UTC è ancora il 10: tutte le letture chiedono l\'11', async () => {
     vi.setSystemTime(new Date('2026-12-10T23:30:00Z'));
-    // La premessa: su un server in UTC la data «locale» è ancora quella del giorno prima.
-    expect(todayISODate()).toBe('2026-12-10');
+    expect(new Date().toISOString().slice(0, 10)).toBe('2026-12-10');
+    expect(todayISODate()).toBe('2026-12-11');
     expect(counterDay()).toBe('2026-12-11');
     expect((await recordCounterSale(sale(8, undefined, '2026-12-11'))).kind).toBe('recorded');
     expect(state.asked).toEqual({ goods: ['2026-12-11'], pickups: ['2026-12-11'], quickSince: ['2026-12-10T23:00:00.000Z'] });
@@ -175,7 +175,8 @@ describe('giornata del laboratorio (Europe/Rome)', () => {
 
   it('con l\'ora legale (00:30 del 2 luglio, in UTC le 22:30 del 1°): stessa regola', async () => {
     vi.setSystemTime(new Date('2026-07-01T22:30:00Z'));
-    expect(todayISODate()).toBe('2026-07-01');
+    expect(new Date().toISOString().slice(0, 10)).toBe('2026-07-01');
+    expect(todayISODate()).toBe('2026-07-02');
     await recordCounterSale(sale(8));
     expect(state.asked).toEqual({ goods: ['2026-07-02'], pickups: ['2026-07-02'], quickSince: ['2026-07-01T22:00:00.000Z'] });
   });

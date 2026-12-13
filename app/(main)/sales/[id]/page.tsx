@@ -50,7 +50,8 @@ export default async function SaleDetailPage(props: {
           externalSaleId: sale.externalSaleId,
           createdAt: sale.createdAt ?? null,
           actor: sale.actor,
-          deducted: lines.filter((l) => l.status === 'deducted').map((l) => ({ productName: l.productName, quantity: l.quantity, recipeName: l.recipeName })),
+          counted: lines.filter((l) => l.absorbedByCount).map((l) => ({ productName: l.productName, quantity: l.quantity })),
+          deducted: lines.filter((l) => l.status === 'deducted' && !l.absorbedByCount).map((l) => ({ productName: l.productName, quantity: l.quantity, recipeName: l.recipeName })),
           unlinked: unlinked.map((l) => ({ productName: l.productName, quantity: l.quantity })),
         },
         new Date(),
@@ -85,7 +86,7 @@ export default async function SaleDetailPage(props: {
       )}
 
       <p className="text-sm text-ink-muted mb-3">
-        Ogni riga indica la <strong>ricetta</strong> da cui è stato scalato il banco. Se non è quella giusta,
+        Ogni riga indica la <strong>ricetta</strong> collegata alla vendita. Se non è quella giusta,
         correggi il collegamento in <Link href="/sales/pos#mappatura" className="text-primary underline">Cassa → Collega i prodotti</Link>.
       </p>
 
@@ -106,7 +107,7 @@ export default async function SaleDetailPage(props: {
                   <span className="shrink-0 font-mono text-sm text-ink-muted">×{l.quantity}</span>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <Badge variant={cfg.variant} size="sm">{cfg.label}</Badge>
+                  <Badge variant={cfg.variant} size="sm">{l.absorbedByCount ? 'Già incluso nella conta' : cfg.label}</Badge>
                   {l.recipeName ? (
                     <Link href={`/recipes/${l.recipeId}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
                       da «{l.recipeName}» →
@@ -170,7 +171,7 @@ export default async function SaleDetailPage(props: {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <Badge variant={cfg.variant} size="sm">{cfg.label}</Badge>
+                    <Badge variant={cfg.variant} size="sm">{l.absorbedByCount ? 'Già incluso nella conta' : cfg.label}</Badge>
                     {l.exception && <p className="text-xs text-ink-muted mt-1">{l.exception}</p>}
                   </td>
                 </tr>

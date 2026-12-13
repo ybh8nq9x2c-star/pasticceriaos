@@ -81,6 +81,7 @@ export const deliveryNoteLineSchema = z.object({
 });
 
 export const deliveryNoteCommandSchema = z.object({
+  repeatReview: z.string().regex(/^[a-f0-9]{32}$/).optional(),
   mode: z.enum(['receive', 'catalog']),
   /** null solo per aprire la pratica di un DDT archiviato (`practice` + `documentId`): righe aperte, nessuna quantità. */
   supplierId: uuid.nullable(),
@@ -105,6 +106,21 @@ export const deliveryNoteCommandSchema = z.object({
 
 export type DeliveryNoteLine = z.infer<typeof deliveryNoteLineSchema>;
 export type DeliveryNoteCommand = z.infer<typeof deliveryNoteCommandSchema>;
+
+/** Il riepilogo è ricalcolato al tap. Il database confronta di nuovo i movimenti prima del commit. */
+export async function previewRepeat(command: DeliveryNoteCommand) {
+  if (command.orderId || !command.supplierId || !command.date || command.draft || command.mode !== 'receive') return null;
+  const lines = command.lines.filter(l => (l.quantity ?? 0) > l.seenPosted);
+  if (!lines.length || lines.some(l => !l.productId)) return null;
+  const data = await repo.receiptRepeatPreview(command.supplierId, command.date, command.receiptId, command.number,
+    lines.map(l => ({ source: 'document', product_id: l.productId, unit: l.unit, quantity: (l.quantity ?? 0) - l.seenPosted })));
+  return z.object({ review: z.string(), message: z.string() }).nullable().parse(data);
+}
+
+export async function previewManualRepeat(supplier: string, day: string, product: string, unit: UnitOfMeasure, quantity: number) {
+  const data = await repo.receiptRepeatPreview(supplier, day, null, null, [{ product_id: product, unit, quantity }]);
+  return z.object({ review: z.string(), message: z.string() }).nullable().parse(data);
+}
 
 export interface DeliveryNoteOutcome {
   mode: 'receive' | 'catalog';
@@ -201,7 +217,7 @@ const outcomeSchema = z.object({
 export async function receiveDeliveryNote(raw: unknown, requestKey: string | null): Promise<{ outcome: DeliveryNoteOutcome; receipt: ReceiptDetail | null }> {
   const orgId = await requireOrgId();
   const command = deliveryNoteCommandSchema.parse(raw);
-  const result = outcomeSchema.parse(await repo.receiveDeliveryNote(toRpc(command), requestKey));
+  const result = outcomeSchema.parse(await repo.receiveDeliveryNote(toRpc(command), requestKey, command.repeatReview));
   const outcome: DeliveryNoteOutcome = {
     mode: result.mode, receiptId: result.receipt_id ?? null, status: (result.status ?? null) as ReceiptStatus | null,
     created: result.created, reused: result.reused, linked: result.linked,

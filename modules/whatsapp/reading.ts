@@ -587,8 +587,13 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
   // Intestazione: prima i campi con la loro etichetta, poi ciò che resta tolti i segmenti di ALTRI dati.
   const header = headerWithoutOtherData(structure.lines, table).map((l) => l.replace(HOLE_SYNONYM, '[illeggibile]'));
   const loose = parseDdtText(header.filter((l) => !HAS_HOLE.test(l)).join('\n')).header;
-  let number = fields.documentNumber ?? loose.ddtNumber ?? labeledNumber(header);
-  if (number && !fields.documentNumber) structure.numberLine = structure.lines.findIndex((l) => l.includes(number!));
+  const invoice = /\bfattura\b/iu.test(rawLines.slice(0, 12).join('\n'));
+  // Su una fattura il DDT citato identifica la consegna, non la fattura.
+  const invoiceHeader = invoice ? header.map(line => line.split(/\b(?:rif\.?\s*)?(?:d\.?\s*d\.?\s*t\.?|documento di trasporto)\b/iu)[0]) : [];
+  let number = invoice
+    ? readDdtFields(invoiceHeader, table).documentNumber ?? labeledNumber(invoiceHeader)
+    : fields.documentNumber ?? loose.ddtNumber ?? labeledNumber(header);
+  if (number && (invoice || !fields.documentNumber)) structure.numberLine = structure.lines.findIndex((l) => l.includes(number!));
   const freeDate = fields.documentDate ? null : looseDate(header);
   let date = fields.documentDate ?? freeDate?.iso ?? null;
   if (freeDate) structure.dateLine = freeDate.line;
@@ -641,7 +646,7 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
   const supplier = named.length === 1 ? named[0] : null;
 
   return {
-    documentType: /\bfattura\b/iu.test(rawLines.slice(0, 12).join('\n')) ? 'invoice' : 'delivery_note',
+    documentType: invoice ? 'invoice' : 'delivery_note',
     supplierSaid: sender,
     supplierId: supplier?.id ?? null,
     number, numberOpen: source.numberCut,

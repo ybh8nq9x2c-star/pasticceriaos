@@ -1,0 +1,10 @@
+begin;
+drop function public.ingest_sale_with_effect(jsonb,uuid);
+drop trigger mapping_recipe_org on public.product_mappings;
+drop trigger sale_recipe_org on public.sale_lines;
+drop function public.check_sale_recipe_org();
+drop trigger sale_after_count on public.finished_goods_movements;
+drop function public.check_sale_against_count();
+drop index public.counter_counts_by_recipe_time;
+alter table public.sale_lines drop column absorbed_by_count_id;
+commit;

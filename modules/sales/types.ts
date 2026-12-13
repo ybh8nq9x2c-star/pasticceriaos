@@ -55,6 +55,7 @@ export interface IngestSummary {
   linesDeducted: number;
   linesNeedingAttention: number; // unlinked + no_bom + unit_mismatch
   movementsCreated: number;
+  linesAbsorbedByCount?: number;
 }
 
 // ── Viste di lettura per la UI ────────────────────────────────────────────────
@@ -81,6 +82,7 @@ export interface SaleLineView {
   quantity: number;
   status: SaleLineStatus;
   exception: string | null;
+  absorbedByCount?: boolean;
 }
 
 /** Prodotto POS visto in vendita ma non collegato a una ricetta (alert admin). */

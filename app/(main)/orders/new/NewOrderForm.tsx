@@ -7,6 +7,7 @@
 // nessun fetch client, nessun dato statico.
 // =============================================================================
 
+import { businessToday } from '@/lib/business-calendar';
 import { useEffect, useMemo, useState, useActionState } from 'react';
 import Link from 'next/link';
 import { ClipboardList, AlertTriangle, Link2, ArrowRight } from 'lucide-react';
@@ -37,7 +38,7 @@ interface LineRow extends PrefillRow { key: number }
 let keyCounter = 0;
 
 function today() {
-  return new Date().toISOString().slice(0, 10);
+  return businessToday();
 }
 
 const EMPTY_ROW = (): LineRow => ({

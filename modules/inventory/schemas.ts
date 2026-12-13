@@ -23,6 +23,7 @@ const UNITS = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'] as const;
 export const createMovementSchema = z
   .object({
     ingredientProductId: z.string().uuid('ID ingrediente non valido'),
+    requestKey: z.string().uuid().optional(),
     movementType: z.enum(MOVEMENT_TYPES, {
       errorMap: () => ({ message: 'Tipo movimento non valido' }),
     }),

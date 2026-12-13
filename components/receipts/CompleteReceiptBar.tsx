@@ -101,6 +101,7 @@ export function CompleteReceiptBar({
   const fillDocLabel = `${practice && practice.differences.length > 0 ? (asDocument === 1 ? 'L\'altra riga arrivata' : `Le altre ${asDocument} righe arrivate`) : (asDocument === 1 ? 'La riga arrivata' : `Le ${asDocument} righe arrivate`)} come sul DDT`;
 
   // U1.4: P0212 indica la riga da correggere (fieldErrors.line = nome dal DDT).
+  const repeatReview = state.status === 'error' && !draft.dirtyCount ? state.fieldErrors?.repeatReview?.[0] : undefined;
   const errorLineName = state.status === 'error' ? state.fieldErrors?.line?.[0] : undefined;
   const errorLine = errorLineName
     ? receipt.lines.find((l) => l.rawProductName === errorLineName) ?? null
@@ -140,7 +141,9 @@ export function CompleteReceiptBar({
       }
       // 2) Unico punto che muove il magazzino.
       setPhase('posting');
-      const res = await completeReceiptAction(IDLE_STATE, form());
+      const fd = form();
+      if (repeatReview) fd.set('repeatReview', repeatReview);
+      const res = await completeReceiptAction(IDLE_STATE, fd);
       setPhase('idle');
       setState(res);
       if (res.status === 'success') router.refresh();
@@ -313,7 +316,7 @@ export function CompleteReceiptBar({
           ) : (
             <Button loading={pending} disabled={!canComplete} onClick={complete} className={cn(WRAP, 'grow basis-40')}>
               <CheckCircle2 size={16} aria-hidden="true" />
-              {phase === 'saving' ? 'Salvo le righe…' : 'Conferma e aggiorna magazzino'}
+              {phase === 'saving' ? 'Salvo le righe…' : repeatReview ? 'È un’altra consegna, registra il carico' : 'Conferma e aggiorna magazzino'}
             </Button>
           )}
         </div>

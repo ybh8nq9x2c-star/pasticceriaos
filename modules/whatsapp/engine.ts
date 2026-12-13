@@ -36,7 +36,7 @@ import type { Inbound, OutMessage, Transport } from './meta';
 import { MIMO_MODEL, transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes, type TranscriptIssue } from './reading';
 import { ACTIONS, FORBIDDEN_REPLY, previewWrite, readAnswer, userMessage, type Prepared } from './registry';
-import { CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName, BUSY_APPLYING, STALE_APPLYING } from './render';
+import { uncertainOutcome, CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName, BUSY_APPLYING, STALE_APPLYING } from './render';
 import * as repo from './repository';
 import { amendReceiving } from './receiving-amend';
 import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchReceiving, receivingRows } from './handlers/receiving';
@@ -49,7 +49,7 @@ import { findPracticeByNumber, loadPractice } from '@/modules/goods-receipts/pra
 import { siteLink } from './site-link';
 import { findMentions } from './resolve';
 import { runAsMember } from './session';
-import { isInterrupted, recoverProposal, refusal, settleProposal, type StoredPayload } from './settle';
+import { UNCERTAIN, isInterrupted, recoverProposal, refusal, settleProposal, type StoredPayload } from './settle';
 import { isTechnical, logTechnical } from './errors';
 import { isPhraseActive, isTextAiActive, photoGoesToClaude, transcribePhoto, type ClaudeDeps } from './claude';
 import { decide, deepReasons, describeTopic, isHypotheticalPlan, storedUnderstanding, understand, type TextContext } from './understand';
@@ -1234,7 +1234,7 @@ async function amendOpenReceiving(turn: Turn, open: repo.ProposalRow[], body: st
  */
 async function amendOpenPractice(turn: Turn, open: repo.ProposalRow[], body: string): Promise<boolean> {
   const proposal = open.find((p) => p.kind === 'write' && draftOf(p)?.actionId === PRACTICE
-    && !(draftOf(p)!.payload as { answer?: unknown }).answer && (p.payload as unknown as StoredPayload).confirmLabel === 'Registra carico');
+    && !(draftOf(p)!.payload as { answer?: unknown }).answer && ['Registra carico', 'È un’altra consegna'].includes((p.payload as unknown as StoredPayload).confirmLabel ?? ''));
   if (!proposal) return false;
   const draft = draftOf(proposal)!;
   const payload = draft.payload as { receiptId: string; documentId?: string | null; overrides?: PracticeOverride[] };
@@ -1913,7 +1913,9 @@ function statusReply(turn: Turn, proposal: repo.ProposalRow | null): OutMessage 
       return text(turn.now.getTime() - new Date(proposal.created_at).getTime() > PROPOSAL_TTL_MS + 180_000
         ? STALE_APPLYING
         : BUSY_APPLYING);
-    case 'failed': return text(`Questa operazione non è andata a buon fine${proposal.error ? `: ${proposal.error}` : ''}. Se vuoi riprovare, riscrivimi la richiesta.`);
+    case 'failed':
+      if (uncertainOutcome(proposal.error)) return text(UNCERTAIN);
+      return text(`Questa operazione non è andata a buon fine${proposal.error ? `: ${proposal.error}` : ''}. Se vuoi riprovare, riscrivimi la richiesta.`);
     case 'cancelled': return text('Questa proposta era stata annullata: non faccio nulla.');
     case 'expired': return text('Questa proposta è scaduta: riscrivimi la richiesta.');
     case 'revoked': return text('Il collegamento WhatsApp è stato revocato: questa proposta non vale più.');

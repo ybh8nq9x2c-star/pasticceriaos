@@ -6,6 +6,8 @@
 // POS reale = aggiungere un adapter, senza toccare service/repository.
 // =============================================================================
 
+import { romeLocalInstant } from '@/lib/business-calendar';
+import { BusinessRuleError } from '@/lib/errors';
 import { manualSaleSchema } from './schemas';
 import type { CanonicalSale } from './types';
 
@@ -24,10 +26,15 @@ export const manualSaleAdapter: SaleAdapter = {
   source: 'manual',
   toCanonical(raw: unknown): CanonicalSale {
     const input = manualSaleSchema.parse(raw);
+    const soldAt = input.soldAt ?? new Date().toISOString();
+    const instant = /(?:Z|[+-]\d{2}:\d{2})$/i.test(soldAt) ? soldAt : romeLocalInstant(soldAt);
+    if (!instant || !Number.isFinite(Date.parse(instant))) {
+      throw new BusinessRuleError('Verifica la data e l’ora italiana della vendita. Durante il cambio d’ora alcuni orari mancano o si ripetono.');
+    }
     return {
       externalSaleId: input.externalSaleId,
       source: input.source,
-      soldAt: input.soldAt ?? new Date().toISOString(),
+      soldAt: instant,
       totalAmount: input.totalAmount ?? null,
       customerId: input.customerId ?? null,
       notes: input.notes ?? null,

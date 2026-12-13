@@ -1,3 +1,4 @@
+import { businessDayOf } from '@/lib/business-calendar';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeft, Check } from 'lucide-react';
@@ -274,7 +275,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                         <span className="min-w-0">
                           <span className="font-semibold text-ink">{RECEIPT_STATUS_LABELS[r.status]}</span>
                           <span className="ml-2 text-xs text-ink-muted">
-                            {dateLabel((r.completedAt ?? r.createdAt).slice(0, 10))}{r.ddtNumber ? ` · DDT ${r.ddtNumber}` : ''}
+                            {dateLabel(businessDayOf(r.completedAt ?? r.createdAt))}{r.ddtNumber ? ` · DDT ${r.ddtNumber}` : ''}
                           </span>
                         </span>
                         <span className="shrink-0 text-xs text-ink-muted tnum">{r.receivedCount}/{r.linesCount} righe</span>

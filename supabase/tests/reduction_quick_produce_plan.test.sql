@@ -100,6 +100,14 @@ do $$
 declare o2 jsonb := (select result -> 'plan_line' from r5 where label = 'q2');
         o3 jsonb := (select result -> 'plan_line' from r5 where label = 'q3');
 begin
+  assert (select sum((item->>'quantity')::numeric) from production_plans p,
+    jsonb_array_elements(p.completion_report->'output') item
+    where p.organization_id='93000000-1111-4000-8000-00000000000a' and item->>'recipe_id'='93000000-3333-4000-8000-0000000000e1') = 60,
+    '116 il resoconto include la rapida iniziale, il completamento e la rapida successiva una sola volta';
+  assert (select sum((item->>'quantity')::numeric) from production_plans p,
+    jsonb_array_elements(p.completion_report->'output') item
+    where p.organization_id='93000000-1111-4000-8000-00000000000a' and item->>'recipe_id'='93000000-3333-4000-8000-0000000000e2') = 20,
+    '116 la ricetta aggiunta a chiusura già avvenuta compare nel resoconto';
   assert pg_temp.line('93000000-3333-4000-8000-0000000000e1') = '3/3', '093-C1 in più a piano completato: 3/3, trovato ' || pg_temp.line('93000000-3333-4000-8000-0000000000e1');
   assert (o2 ->> 'from_plan')::int = 0 and (o2 ->> 'extra')::int = 1 and (o2 ->> 'remaining')::int = 0, '093-C2 rapporto: ' || o2::text;
   assert pg_temp.line('93000000-3333-4000-8000-0000000000e2') = '2/2', '093-C3 ricetta fuori piano: 2/2, trovato ' || pg_temp.line('93000000-3333-4000-8000-0000000000e2');

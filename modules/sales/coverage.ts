@@ -1,3 +1,4 @@
+import { addDays } from '@/lib/business-calendar';
 // =============================================================================
 // modules/sales/coverage.ts — lettura economica delle vendite per giorno.
 // Modulo PURO e testato, usato da Analytics e dall'agente: stessi aggregati,
@@ -113,12 +114,7 @@ export function summarizePeriod(days: readonly SalesDay[]): SalesPeriodSummary {
 }
 
 // ── Periodi ──────────────────────────────────────────────────────────────────
-const iso = (d: Date) => d.toISOString().slice(0, 10);
-export function addDays(day: string, n: number): string {
-  const d = new Date(`${day}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return iso(d);
-}
+export { addDays };
 export const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000) + 1;
 
 /** Il periodo immediatamente precedente, della stessa lunghezza (confronto fra periodi omogenei). */

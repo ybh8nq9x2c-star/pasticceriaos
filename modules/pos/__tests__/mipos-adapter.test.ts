@@ -158,3 +158,16 @@ describe('miposAdapter: campi mancanti e chiusura giornaliera', () => {
     expect(() => miposAdapter.parseDayClosure({ type: 'day_closure', closure: { business_day: '2026-06-23', receipts_count: -1 } })).toThrow();
   });
 });
+
+describe('ambito degli storni', () => {
+  it.each(['receipt.refund', 'receipt.partial_void', 'reso', 'return', 'rimborso'])('chiede una verifica per %s', type => {
+    expect(miposAdapter.parsePayload({type, id: 'R'})).toMatchObject({ is_reversal: true, reversal_scope: 'review' });
+  });
+  it('solo un annullamento senza righe, importi o indizi di reso è integrale', () => {
+    const event = { type: 'receipt.voided', id: 'R' };
+    expect(miposAdapter.parsePayload(event).reversal_scope).toBe('full');
+    for (const patch of [{ partial: true }, { items: [{ sku: 'A', qty: 1 }] }, { total_cents: 90 }]) {
+      expect(miposAdapter.parsePayload({ ...event, ...patch }).reversal_scope).toBe('review');
+    }
+  });
+});

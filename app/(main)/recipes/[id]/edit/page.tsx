@@ -5,10 +5,10 @@
 // =============================================================================
 
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { getRecipe, listIngredients } from '@/modules/catalog/service';
 import { EditRecipeForm } from './EditRecipeForm';
-import { getFiscalPolicy } from '@/modules/identity/service';
+import { getFiscalPolicy, requireSession } from '@/modules/identity/service';
 import { fiscalPolicy, sellPriceHint } from '@/modules/identity/fiscal-regime';
 import type { Recipe } from '@/modules/catalog/types';
 
@@ -16,6 +16,7 @@ export const metadata: Metadata = { title: 'Modifica ricetta' };
 
 export default async function EditRecipePage(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
+  if ((await requireSession()).role === 'viewer') redirect(`/recipes/${params.id}`);
   let recipe: Recipe;
   try {
     recipe = await getRecipe(params.id);

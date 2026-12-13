@@ -13,6 +13,7 @@
 // prodotto al volo riusa il catalog service (nessun gate aggiuntivo oggi).
 // =============================================================================
 
+import { businessToday } from '@/lib/business-calendar';
 import { requireOrgId, requireSession, requireUserId as identityUserId } from '@/modules/identity/service';
 import { createClient } from '@/lib/supabase/server';
 import { assertValidUpload, uploadCommercialDocument } from '@/lib/storage';
@@ -20,6 +21,7 @@ import { AuthError, BusinessRuleError, mapSupabaseError, NotFoundError } from '@
 import * as documentsRepo from '@/modules/documents/repository';
 import { refreshOrderComparisons } from '@/modules/documents/service';
 import { createIngredient } from '@/modules/catalog/service';
+import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 import type { Database, ReceiptStatus, UnitOfMeasure } from '@/lib/database.types';
 import * as repo from './repository';
 import {
@@ -336,7 +338,7 @@ export async function importDdt(raw: unknown, file: File): Promise<ImportDdtResu
       documentType: 'delivery_note',
       documentNumber: parsed.header.ddtNumber,
       // La colonna è obbligatoria: senza data letta resta il giorno di acquisizione, DICHIARATO nelle note.
-      documentDate: parsed.header.ddtDate ?? new Date().toISOString().slice(0, 10),
+      documentDate: parsed.header.ddtDate ?? businessToday(),
       dueDate: null,
       totalAmount: null,
       notes: [
@@ -462,7 +464,7 @@ export async function acquireDocument(raw: unknown, file: File): Promise<Acquire
         marketplaceOrderId: null,
         documentType: 'delivery_note',
         documentNumber: ddtNumber ?? receipt.ddt_number,
-        documentDate: ddtDate ?? receipt.ddt_date ?? new Date().toISOString().slice(0, 10),
+        documentDate: ddtDate ?? receipt.ddt_date ?? businessToday(),
         dueDate: null,
         totalAmount: null,
         notes: parsed ? 'DDT PDF caricato sul ricevimento dell\'ordine.' : 'Foto del DDT acquisita dal ricevimento (senza lettura automatica).',
@@ -577,7 +579,7 @@ export async function attachReceiptDocument(raw: unknown, file: File): Promise<v
         marketplaceOrderId: null,
         documentType: 'delivery_note',
         documentNumber: receipt.ddt_number,
-        documentDate: receipt.ddt_date ?? new Date().toISOString().slice(0, 10),
+        documentDate: receipt.ddt_date ?? businessToday(),
         dueDate: null,
         totalAmount: null,
         notes: 'Allegato al ricevimento.',
@@ -1033,8 +1035,12 @@ export async function createProductFromLine(raw: unknown): Promise<void> {
 // Completamento / annullamento
 // ---------------------------------------------------------------------------
 
+export class ReceiptRepeatError extends BusinessRuleError {
+  constructor(message: string, readonly review: string) { super(message); }
+}
+
 /** Contabilizza il ricevimento (RPC transazionale). Ritorna lo stato finale. */
-export async function completeReceipt(id: string): Promise<ReceiptStatus> {
+export async function completeReceipt(id: string, review?: string, newReceipt = false): Promise<ReceiptStatus> {
   const orgId = await requireOrgId();
   const receipt = await repo.getReceiptRow(id);
   if (receipt.organization_id !== orgId) throw new NotFoundError('Ricevimento');
@@ -1055,8 +1061,13 @@ export async function completeReceipt(id: string): Promise<ReceiptStatus> {
     );
   }
 
-  const supabase = await createClient<Database>();
-  const { data, error } = await supabase.rpc('complete_purchase_receipt', { p_receipt_id: id });
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = review
+    ? await supabase.rpc('complete_distinct_receipt', { p_receipt_id: id, p_review: review, p_new: newReceipt })
+    : await supabase.rpc('complete_purchase_receipt', { p_receipt_id: id });
+  if (error?.code === 'P0295' && /^[a-f0-9]{32}$/.test(error.details)) {
+    throw new ReceiptRepeatError(error.message, error.details);
+  }
   if (error) throw mapSupabaseError(error);
   // 091: il ricevuto dell'ordine è cambiato. I DDT e le fatture che aspettavano
   // la merce si riconfrontano da soli; il carico è già scritto e non dipende da questo.

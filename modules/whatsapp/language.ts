@@ -354,9 +354,7 @@ export function amountText(value: number, unit: string): string {
 }
 
 /** Giorno di calendario a Roma. */
-export function romeDay(now: Date): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-}
+export { businessToday as romeDay } from '@/lib/business-calendar';
 
 // ── Quantità ────────────────────────────────────────────────────────────────
 export interface Quantity {

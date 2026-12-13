@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 108_vat_monthly.sql
+// Ultima migration della catena al momento della generazione: 119_pos_receipts.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -897,14 +897,14 @@ isOneToOne: false
                   ]
                 },"pos_events": {
                   Row: {
-                    "error_text": string | null,"event_type": string,"external_receipt_id": string,"external_store_id": string,"id": string,"organization_id": string,"processed_at": string | null,"provider": string,"raw_payload": NonNullable<Json>,"received_at": string,"sale_id": string | null,"status": string,"unlinked": Json | null
+                    "conflict_at": string | null,"conflicting_payload": Json | null,"error_text": string | null,"event_type": string,"external_receipt_id": string,"external_store_id": string,"id": string,"organization_id": string,"processed_at": string | null,"provider": string,"raw_payload": NonNullable<Json>,"received_at": string,"sale_id": string | null,"status": string,"unlinked": Json | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "error_text"?: string | null,"event_type"?: string,"external_receipt_id": string,"external_store_id"?: string,"id"?: string,"organization_id": string,"processed_at"?: string | null,"provider": string,"raw_payload": NonNullable<Json>,"received_at"?: string,"sale_id"?: string | null,"status"?: string,"unlinked"?: Json | null
+                    "conflict_at"?: string | null,"conflicting_payload"?: Json | null,"error_text"?: string | null,"event_type"?: string,"external_receipt_id": string,"external_store_id"?: string,"id"?: string,"organization_id": string,"processed_at"?: string | null,"provider": string,"raw_payload": NonNullable<Json>,"received_at"?: string,"sale_id"?: string | null,"status"?: string,"unlinked"?: Json | null
                   }
                   Update: {
-                    "error_text"?: string | null,"event_type"?: string,"external_receipt_id"?: string,"external_store_id"?: string,"id"?: string,"organization_id"?: string,"processed_at"?: string | null,"provider"?: string,"raw_payload"?: NonNullable<Json>,"received_at"?: string,"sale_id"?: string | null,"status"?: string,"unlinked"?: Json | null
+                    "conflict_at"?: string | null,"conflicting_payload"?: Json | null,"error_text"?: string | null,"event_type"?: string,"external_receipt_id"?: string,"external_store_id"?: string,"id"?: string,"organization_id"?: string,"processed_at"?: string | null,"provider"?: string,"raw_payload"?: NonNullable<Json>,"received_at"?: string,"sale_id"?: string | null,"status"?: string,"unlinked"?: Json | null
                   }
                   Relationships: [
                     {
@@ -1071,6 +1071,32 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "organizations"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"production_quick_reports": {
+                  Row: {
+                    "id": number,"plan_id": string,"report": NonNullable<Json>
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: never,"plan_id": string,"report": NonNullable<Json>
+                  }
+                  Update: {
+                    "id"?: never,"plan_id"?: string,"report"?: NonNullable<Json>
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "production_quick_reports_plan_id_fkey"
+      columns: ["plan_id"]
+isOneToOne: false
+      referencedRelation: "production_plans"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "production_quick_reports_plan_id_fkey"
+      columns: ["plan_id"]
+isOneToOne: false
+      referencedRelation: "v_ingredient_requirements"
+      referencedColumns: ["production_plan_id"]
     }
                   ]
                 },"production_resources": {
@@ -1457,17 +1483,23 @@ isOneToOne: false
                   ]
                 },"sale_lines": {
                   Row: {
-                    "exception": string | null,"external_line_id": string | null,"external_product_ref": string,"id": string,"line_amount": number | null,"organization_id": string,"product_name_snapshot": string,"quantity": number,"recipe_id": string | null,"sale_id": string,"sort_order": number,"status": Database["public"]['Enums']["sale_line_status"],"unit_price": number | null,"vat_rate": number | null,"vat_source": string | null
+                    "absorbed_by_count_id": string | null,"exception": string | null,"external_line_id": string | null,"external_product_ref": string,"id": string,"line_amount": number | null,"organization_id": string,"product_name_snapshot": string,"quantity": number,"recipe_id": string | null,"sale_id": string,"sort_order": number,"status": Database["public"]['Enums']["sale_line_status"],"unit_price": number | null,"vat_rate": number | null,"vat_source": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "exception"?: string | null,"external_line_id"?: string | null,"external_product_ref": string,"id"?: string,"line_amount"?: number | null,"organization_id": string,"product_name_snapshot": string,"quantity": number,"recipe_id"?: string | null,"sale_id": string,"sort_order"?: number,"status"?: Database["public"]['Enums']["sale_line_status"],"unit_price"?: number | null,"vat_rate"?: number | null,"vat_source"?: string | null
+                    "absorbed_by_count_id"?: string | null,"exception"?: string | null,"external_line_id"?: string | null,"external_product_ref": string,"id"?: string,"line_amount"?: number | null,"organization_id": string,"product_name_snapshot": string,"quantity": number,"recipe_id"?: string | null,"sale_id": string,"sort_order"?: number,"status"?: Database["public"]['Enums']["sale_line_status"],"unit_price"?: number | null,"vat_rate"?: number | null,"vat_source"?: string | null
                   }
                   Update: {
-                    "exception"?: string | null,"external_line_id"?: string | null,"external_product_ref"?: string,"id"?: string,"line_amount"?: number | null,"organization_id"?: string,"product_name_snapshot"?: string,"quantity"?: number,"recipe_id"?: string | null,"sale_id"?: string,"sort_order"?: number,"status"?: Database["public"]['Enums']["sale_line_status"],"unit_price"?: number | null,"vat_rate"?: number | null,"vat_source"?: string | null
+                    "absorbed_by_count_id"?: string | null,"exception"?: string | null,"external_line_id"?: string | null,"external_product_ref"?: string,"id"?: string,"line_amount"?: number | null,"organization_id"?: string,"product_name_snapshot"?: string,"quantity"?: number,"recipe_id"?: string | null,"sale_id"?: string,"sort_order"?: number,"status"?: Database["public"]['Enums']["sale_line_status"],"unit_price"?: number | null,"vat_rate"?: number | null,"vat_source"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "sale_lines_absorbed_by_count_id_fkey"
+      columns: ["absorbed_by_count_id"]
+isOneToOne: false
+      referencedRelation: "counter_counts"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "sale_lines_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
@@ -2263,6 +2295,9 @@ isOneToOne: false
 "allocate_stock_exit":
 { Args: { "p_batch_id": string,"p_ingredient": string,"p_movement": string,"p_org": string,"p_qty": number,"p_require_lot": boolean,"p_unit": Database["public"]['Enums']["unit_of_measure"] }; Returns: Json
                            },
+"append_plan_report":
+{ Args: { "addition": Json,"previous": Json }; Returns: Json
+                           },
 "apply_receipt_scan":
 { Args: { "p_plan": Json,"p_receipt_id": string,"p_scan_key": string }; Returns: Json
                            },
@@ -2274,6 +2309,9 @@ isOneToOne: false
                            },
 "assert_org_writer":
 { Args: { "p_action": string }; Returns: undefined
+                           },
+"assign_ingredient_batch":
+{ Args: { "p_expiry": string,"p_lot": string,"p_notes": string,"p_order": string,"p_product": string,"p_quantity": number,"p_unit": Database["public"]['Enums']["unit_of_measure"] }; Returns: string
                            },
 "attach_receipt_document":
 { Args: { "p_document_id": string,"p_receipt_id": string }; Returns: boolean
@@ -2298,6 +2336,9 @@ isOneToOne: false
 "channel_link_status":
 { Args: { "p_channel": string }; Returns: Json
                            },
+"check_pos_retry":
+{ Args: { "p_event": string,"p_org": string,"p_payload": Json }; Returns: string
+                           },
 "close_counter_batch":
 { Args: { "p_lines": Json,"p_notes"?: string }; Returns: Json
                            },
@@ -2306,6 +2347,9 @@ isOneToOne: false
                            },
 "command_store":
 { Args: { "p_hash": string,"p_key": string,"p_org": string,"p_result": Json,"p_scope": string }; Returns: undefined
+                           },
+"complete_distinct_receipt":
+{ Args: { "p_new"?: boolean,"p_receipt_id": string,"p_review": string }; Returns: Database["public"]['Enums']["receipt_status"]
                            },
 "complete_production_plan":
 { Args: { "p_actuals"?: Json,"p_plan_id": string,"p_request_key"?: string }; Returns: Json
@@ -2358,6 +2402,9 @@ isOneToOne: false
 "ingest_sale_system":
 { Args: { "p_org": string,"p_payload": Json }; Returns: string
                            },
+"ingest_sale_with_effect":
+{ Args: { "p_org"?: string,"p_payload": Json }; Returns: Json
+                           },
 "ingredient_price_head_date":
 { Args: { "p_ingredient_product_id": string }; Returns: string
                            },
@@ -2383,6 +2430,9 @@ isOneToOne: false
 "marketplace_order_actor_for_transition":
 { Args: { "p_from": Database["public"]['Enums']["marketplace_order_status"],"p_to": Database["public"]['Enums']["marketplace_order_status"] }; Returns: Database["public"]['Enums']["account_type"]
                            },
+"move_plan_items":
+{ Args: { "p_command": Json,"p_request_key": string }; Returns: string
+                           },
 "open_receipt_for_order":
 { Args: { "p_ddt_date"?: string,"p_ddt_number"?: string,"p_mode"?: Database["public"]['Enums']["receipt_mode"],"p_notes"?: string,"p_order_id": string }; Returns: string
                            },
@@ -2391,6 +2441,9 @@ isOneToOne: false
                            },
 "portal_confirm_order":
 { Args: { "p_order": string,"p_org": string,"p_supplier": string,"p_supplier_name": string }; Returns: undefined
+                           },
+"pos_event_time":
+{ Args: { "stamp": string }; Returns: string
                            },
 "post_production_items":
 { Args: { "p_items": Json,"p_org": string,"p_plan_id": string,"p_user": string }; Returns: Json
@@ -2412,8 +2465,14 @@ isOneToOne: false
               "line_id": string,"state": string
             }[]
                            },
+"receipt_repeat_preview":
+{ Args: { "p_day": string,"p_lines"?: Json,"p_number"?: string,"p_receipt"?: string,"p_supplier": string }; Returns: Json
+                           },
 "receive_delivery_note":
 { Args: { "p_command": Json,"p_request_key"?: string }; Returns: Json
+                           },
+"receive_distinct_delivery_note":
+{ Args: { "p_command": Json,"p_request_key"?: string,"p_review": string }; Returns: Json
                            },
 "receive_marketplace_order":
 { Args: { "p_order_id": string }; Returns: string
@@ -2441,6 +2500,9 @@ isOneToOne: false
                            },
 "record_inventory_movement":
 { Args: { "p_ingredient_product_id": string,"p_movement_type": Database["public"]['Enums']["movement_type"],"p_notes"?: string,"p_quantity_delta": number,"p_reference_id"?: string,"p_reference_type"?: string,"p_unit": Database["public"]['Enums']["unit_of_measure"] }; Returns: string
+                           },
+"record_inventory_movement_once":
+{ Args: { "p_ingredient_product_id": string,"p_movement_type": Database["public"]['Enums']["movement_type"],"p_notes"?: string,"p_quantity_delta": number,"p_reference_id"?: string,"p_reference_type"?: string,"p_request_key": string,"p_unit": Database["public"]['Enums']["unit_of_measure"] }; Returns: string
                            },
 "record_order_dispatch":
 { Args: { "p_dispatch_id": string,"p_note"?: string,"p_order_id": string,"p_outcome": string }; Returns: undefined

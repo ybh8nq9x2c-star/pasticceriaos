@@ -8,6 +8,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
+import { requireSession } from '@/modules/identity/service';
 import { getSupplierWithChannel } from '@/modules/catalog/service';
 import { NotFoundError } from '@/lib/errors';
 import { Badge } from '@/components/ui/Badge';
@@ -28,6 +29,7 @@ export default async function SupplierDetailPage(props: { params: Promise<{ id: 
   }
   if (!supplier) notFound();
 
+  const canEdit = (await requireSession()).role !== 'viewer';
   const isConnected = supplier.channel === 'bakeryos' && !!supplier.connectionId;
 
   return (
@@ -57,7 +59,7 @@ export default async function SupplierDetailPage(props: { params: Promise<{ id: 
                 : 'Gli ordini vengono inviati via email o gestiti a mano. Se il fornitore usa BakeryOS, collegalo con la sua chiave dalla pagina Fornitori.'}
             </p>
           </div>
-          {isConnected && (
+          {canEdit && isConnected && (
             <Link
               href={`/marketplace/orders/new?connection=${supplier.connectionId}`}
               className="min-h-[44px] inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-fg hover:bg-primary-hover transition-colors"
@@ -69,7 +71,7 @@ export default async function SupplierDetailPage(props: { params: Promise<{ id: 
       </div>
 
       {/* Portale fornitore + listino (prima del form: la danger zone resta in fondo) */}
-      <div className="mb-8 grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {canEdit && <div className="mb-8 grid grid-cols-1 sm:grid-cols-2 gap-4">
         <PortalLinkPanel supplierId={supplier.id} />
         <Link
           href={`/suppliers/${supplier.id}/price-list`}
@@ -86,9 +88,16 @@ export default async function SupplierDetailPage(props: { params: Promise<{ id: 
           </div>
           <span className="mt-3 text-sm font-semibold text-primary">Gestisci listino →</span>
         </Link>
-      </div>
+      </div>}
 
-      <SupplierEditForm supplier={supplier} />
+      {canEdit ? <SupplierEditForm supplier={supplier} /> : (
+        <section className="space-y-2 break-words">
+          <h2 className="font-semibold">Recapiti e note</h2>
+          <p>{supplier.email}</p>
+          {supplier.phone && <p>{supplier.phone}</p>}
+          {supplier.notes && <p className="whitespace-pre-wrap">{supplier.notes}</p>}
+        </section>
+      )}
     </div>
   );
 }

@@ -318,7 +318,9 @@ describe('risposta persa e riavvio fra scrittura e ricevuta', () => {
     expect((await lastProposal(w.ownerId)).status).toBe('failed');
     // Detto una volta: il messaggio dopo non lo ripete.
     expect(body(await w.chat.say('quanto burro abbiamo?'))).not.toMatch(/non ho la conferma/);
-    expect(body(await w.chat.tap(verbId(out, 'confirm')))).toMatch(/non è andata a buon fine/);
+    const again = body(await w.chat.tap(verbId(out, 'confirm')));
+    expect(again).toMatch(/non ho la certezza dell'esito/);
+    expect(again).not.toMatch(/non è andata a buon fine|riscrivimi/);
   });
 });
 

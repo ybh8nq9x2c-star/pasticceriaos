@@ -236,7 +236,7 @@ export function RecordSaleForm({
               <input id="sale-externalSaleId" name="externalSaleId" type="text" required value={externalSaleId} onChange={(e) => setExternalSaleId(e.target.value)} className={fieldClass} />
             </div>
             <div>
-              <label htmlFor="sale-soldAt" className={labelClass}>Data/ora</label>
+              <label htmlFor="sale-soldAt" className={labelClass}>Data e ora italiana</label>
               <input id="sale-soldAt" name="soldAt" type="datetime-local" value={soldAt} onChange={(e) => setSoldAt(e.target.value)} className={fieldClass} />
             </div>
           </div>

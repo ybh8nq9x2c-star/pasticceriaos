@@ -3,6 +3,7 @@
 // le stesse viste con `mode` e basePath diversi). Dati SOLO dal service.
 // =============================================================================
 
+import { businessDayOf } from '@/lib/business-calendar';
 import Link from 'next/link';
 import { PackagePlus, ScanLine, Inbox, FileCheck2, FileWarning, FileQuestion } from 'lucide-react';
 import { AgentEntry } from '@/components/agent/AgentEntry';
@@ -402,7 +403,7 @@ export async function ReceiptDetailView({
             </Badge>
             {mode === 'bakery' && receipt.purchaseOrderId && (
               <AgentEntry
-                day={receipt.ddtDate ? `DDT del ${formatDateShort(receipt.ddtDate)}` : `aperto il ${formatDateShort(receipt.createdAt.slice(0, 10))}`}
+                day={receipt.ddtDate ? `DDT del ${formatDateShort(receipt.ddtDate)}` : `aperto il ${formatDateShort(businessDayOf(receipt.createdAt))}`}
                 subject={`Ricevimento di ${receipt.supplier?.name ?? 'fornitore'}`}
                 questions={[{ label: 'Confronta con l’ordine', ask: { question: 'ricevimento.ordine', receiptId: receipt.id } }]}
               />

@@ -13,6 +13,7 @@
 //  - `no-store`: il contenuto è dato operativo dell'organizzazione.
 // =============================================================================
 
+import { businessToday } from '@/lib/business-calendar';
 import { NextResponse } from 'next/server';
 import { ZodError } from 'zod';
 import { requireSession } from '@/modules/identity/service';
@@ -82,7 +83,7 @@ export async function GET(req: Request) {
   );
 
   const f = result.filter;
-  const stamp = [f.dal ?? 'inizio', f.al ?? new Date().toISOString().slice(0, 10)].join('_');
+  const stamp = [f.dal ?? 'inizio', f.al ?? businessToday()].join('_');
   const filename = `movimenti_${stamp}${f.tipo ? `_${f.tipo}` : ''}${result.truncated ? '_PARZIALE' : ''}.csv`;
 
   return new NextResponse(csv, {

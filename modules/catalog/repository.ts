@@ -4,6 +4,7 @@
 // RLS garantisce già il filtraggio per org; passiamo orgId per defense in depth.
 // =============================================================================
 
+import { businessToday } from '@/lib/business-calendar';
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import type { Supplier, IngredientProduct, Recipe, RecipeListItem } from './types';
@@ -67,8 +68,8 @@ export async function patchSupplier(id: string, input: UpdateSupplierInput): Pro
     .update({
       name:      input.name,
       email:     input.email,
-      phone:     input.phone || null,
-      notes:     input.notes || null,
+      phone:     input.phone === undefined ? undefined : input.phone || null,
+      notes:     input.notes === undefined ? undefined : input.notes || null,
       is_active: input.isActive,
     })
     .eq('id', id)
@@ -388,7 +389,7 @@ export async function upsertSupplierPrice(params: {
   unit: string;
 }): Promise<void> {
   const supabase = await createClient();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = businessToday();
 
   // Riga attiva esistente per la tripletta
   const { data: active, error: selErr } = await supabase
