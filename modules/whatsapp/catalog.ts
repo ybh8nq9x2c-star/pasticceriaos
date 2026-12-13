@@ -5,6 +5,7 @@
 // nome di un'altra organizzazione non può comparire.
 // =============================================================================
 import 'server-only';
+import type { Database } from '@/lib/database.generated';
 import { mapSupabaseError } from '@/lib/errors';
 import { createClient } from '@/lib/supabase/server';
 import { listIngredients, listSuppliersWithChannel } from '@/modules/catalog/service';
@@ -13,20 +14,25 @@ import type { Catalog } from './frames';
 
 export async function loadCatalog(): Promise<Catalog> {
   const orgId = await requireOrgId();
-  const supabase = await createClient();
+  const supabase = await createClient<Database>();
   // Lettura inline dichiarata (modules/AGENTS.md): la resa in pezzi non è nel
   // tipo di lista del catalogo e serve solo qui, per le conversioni dimostrabili.
   const recipesQuery = supabase
     .from('recipes')
-    .select('id, name, base_portions, yield_quantity, yield_unit')
+    .select('id, name, base_portions, yield_quantity, yield_unit, preparations(product_id)')
     .eq('organization_id', orgId)
     .eq('is_active', true)
     .order('name');
   const [recipes, ingredients, suppliers] = await Promise.all([recipesQuery, listIngredients(true), listSuppliersWithChannel(true)]);
   if (recipes.error) throw mapSupabaseError(recipes.error);
+  const units = new Map(ingredients.map(i => [i.id, i.unit]));
   return {
     recipes: (recipes.data ?? []).map((r) => ({
       id: r.id, name: r.name, basePortions: Number(r.base_portions),
+      // Il collegamento è esplicito, anche se il prodotto e la ricetta hanno nomi diversi.
+      ...(r.preparations ? { preparation: {
+        productId: r.preparations.product_id, unit: units.get(r.preparations.product_id) ?? null,
+      } } : {}),
       // Pezzi per infornata SOLO se dichiarati sulla ricetta: le porzioni non sono pezzi.
       piecesPerBatch: r.yield_unit === 'pz' && r.yield_quantity !== null ? Number(r.yield_quantity) : null,
     })),

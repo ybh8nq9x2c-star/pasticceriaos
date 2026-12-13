@@ -57,3 +57,4 @@ sale_after_count.test.sql
 move_plan_items.test.sql
 writer_guards.test.sql
 preparations.test.sql
+allergen_lots.test.sql

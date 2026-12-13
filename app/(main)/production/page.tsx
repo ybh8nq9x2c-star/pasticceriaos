@@ -7,6 +7,7 @@
 // =============================================================================
 
 import { cookies } from 'next/headers';
+import { Suspense } from 'react';
 import { requireSession } from '@/modules/identity/service';
 import { favoritesCookie, readFavorites } from '@/modules/production/favorites';
 import { FavoriteRecipes } from '@/components/production/FavoriteRecipes';
@@ -14,7 +15,9 @@ import { getSalesRegime } from '@/modules/sales/analytics';
 import { businessDayOf } from '@/lib/business-calendar';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { AgentEntry } from '@/components/agent/AgentEntry';
 import { Preparations } from '@/components/production/Preparations';
+import { LotLabels } from '@/components/production/LotLabels';
 import { LinkPending } from '@/components/ui/LinkPending';
 import { ChevronRight } from 'lucide-react';
 import { getProducedProposal, listPlans } from '@/modules/production/service';
@@ -74,10 +77,10 @@ async function Favorites() {
     favorites={favorites} manual={regime?.regime === 'manual'} />;
 }
 
-export default async function ProductionPage(props: { searchParams: Promise<{ registra?: string; recipe?: string; base?: string; dosi?: string; piano?: string }> }) {
+export default async function ProductionPage(props: { searchParams: Promise<{ registra?: string; recipe?: string; base?: string; dosi?: string; piano?: string; lotto?: string }> }) {
   const searchParams = await props.searchParams;
   const registering = searchParams.registra === '1' || !!searchParams.recipe;
-  const plans = await listPlans();
+  const [plans, session] = await Promise.all([listPlans(), requireSession()]);
 
   // Sezione «Registra una produzione fatta»: ricette attive e, se scelta, la ricetta con
   // dosi, pezzi per infornata e impronta (la conferma la confronta in transazione).
@@ -133,6 +136,13 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
       />
 
       {!registering && <Favorites />}
+      <AgentEntry day="Oggi" subject="Produzione e lotti" className="mb-4"
+        questions={[
+          { label: 'Semilavorati disponibili', say: 'Quali semilavorati ho?' },
+          { label: 'Allergeni e lotti di oggi', say: 'Allergeni e lotti di oggi' },
+          ...(session.role === 'viewer' ? [] : [{ label: 'Registra semilavorato', say: 'Registra un semilavorato' }]),
+        ]}
+        chat={{ placeholder: 'Es. Ho preparato 2 dosi di crema, ottenuti 8 kg' }} />
       {!registering && <Preparations recipeId={searchParams.base} doses={searchParams.dosi} planId={searchParams.piano} />}
       {registering && (
         <div className="mb-5">
@@ -142,6 +152,10 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
           />
         </div>
       )}
+
+      <Suspense fallback={<p role="status">Lettura dei lotti in corso…</p>}>
+        <LotLabels code={searchParams.lotto} />
+      </Suspense>
 
       {/* Promemoria SOFT: piani passati non chiusi (stato derivato, niente auto-completamento). */}
       {pendingCount > 0 && (

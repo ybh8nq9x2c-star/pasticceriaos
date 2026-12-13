@@ -23,6 +23,8 @@ export interface Token {
   value?: number;
   /** true se `norm` è una correzione di refuso di `raw`. */
   corrected?: boolean;
+  /** Il segno non va perso nel carico di una base. */
+  negative?: true;
 }
 
 export function fold(value: string): string {
@@ -87,6 +89,8 @@ export function isArticleNumber(norm: string): boolean {
 
 // ── Vocabolario del laboratorio (per la sola correzione dei refusi) ──────────
 const LEXICON = [
+  'allergeni', 'allergene', 'allergia', 'allergie', 'tracce', 'contiene', 'contenere', 'etichetta', 'etichette',
+  'semilavorato', 'semilavorati', 'basi', 'base', 'ottenuto', 'ottenuti', 'preparato', 'preparata', 'prodotto',
   'ordina', 'ordine', 'ordini', 'ordinare', 'riordina', 'prepara', 'preparami', 'invita', 'invitare', 'invito', 'invia', 'inviare', 'manda',
   'spedisci', 'archivia', 'archiviare', 'conserva', 'confronta', 'controlla', 'verifica', 'contato', 'contati',
   'conteggio', 'arrivato', 'arrivata', 'arrivati', 'arrivate', 'aspettavo', 'consegnato', 'ricevuto', 'ricevuti',
@@ -209,7 +213,8 @@ export function tokenize(text: string, vocabulary: ReadonlySet<string> = new Set
     else if (g.iso || g.dmy) tokens.push({ kind: 'date', raw, norm: raw });
     else if (g.glued || g.num) {
       // Cifre e separatori decimali: letti come sono, mai «aggiustati».
-      tokens.push({ kind: 'num', raw, norm: raw, value: Number(raw.replace(',', '.')) });
+      tokens.push({ kind: 'num', raw, norm: raw, value: Number(raw.replace(',', '.')),
+        ...(/[-−]\s*$/u.test(source.slice(0, match.index)) ? { negative: true as const } : {}) });
     } else if (g.code) tokens.push({ kind: 'code', raw, norm: fold(raw) });
     else if (g.word) {
       const folded = fold(raw);

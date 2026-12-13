@@ -460,19 +460,6 @@
     },
     {
       "file": "32-frasi-libere-claude.itest.ts",
-      "test": "frasi libere con Claude riconsegna MENTRE il modello sta ancora rispondendo: una sola chiamata, una sola risposta",
-      "class": "equivalente",
-      "reason": "Sul sito un invio ripetuto non restituisce una seconda risposta (resta quella in conversazione): il collaudo ne attende una dalle due consegne. Una sola chiamata e una sola risposta sono provate.",
-      "equivalents": [
-        {
-          "file": "42-agente-web.itest.ts",
-          "test": "equivalenti sul sito dei collaudi del canale che dipendono dal trasporto con Claude: lo stesso invio rimandato (anche insieme, anche dopo un'interruzione) costa una sola chiamata e riusa la riformulazione salvata (32)",
-          "asserts": "recupero: due invii insieme e un terzo con la stessa chiave → 1 chiamata al modello, 1 risposta «Ho capito», riformulazione salvata sull'evento (`rephrase.of` è un'impronta); ripreso dal recupero dopo un'interruzione, ancora 1 chiamata"
-        }
-      ]
-    },
-    {
-      "file": "32-frasi-libere-claude.itest.ts",
       "test": "frasi libere con Claude consultazione arrivata da una riformulazione: sull'evento restano il filo e la riformulazione, non il testo scritto",
       "class": "equivalente",
       "reason": "DIVERGENZA DICHIARATA: sul sito il testo scritto resta sull'evento (`transcript.acquired`), perché è la conversazione mostrata nel pannello. Filo e riformulazione sono identici e non contengono il testo.",

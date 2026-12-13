@@ -80,6 +80,7 @@ export const requirements: ReadAction<{ date: string }> = {
             ...short.map((r) => `• ${r.ingredientName} · servono ${formatQuantityFull(r.totalRequired)} ${r.unit}, mancano ${formatQuantityFull(r.estimatedShortage)} ${r.unit}`),
           ] : []),
           ...oddLine,
+          `Quando hai finito, scrivi «Ho preparato ${batches(first.doses)} di ${first.name}». Ti chiederò quanto ne hai ottenuto.`,
           link ? `Apri ${first.name} in Produzione · ${link}` : 'Per registrare la preparazione vai su Produzione › Semilavorati.',
         ],
         offers: short.length > 0 ? [order] : [],

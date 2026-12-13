@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 121_preparations.sql
+// Ultima migration della catena al momento della generazione: 122_allergen_lots.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -11,7 +11,101 @@ export type Database = {
   
   "public": {
           Tables: {
-            "audit_logs": {
+            "allergen_lots": {
+                  Row: {
+                    "created_at": string,"evidence": NonNullable<Json>,"expires_on": string | null,"finished_movement_id": string | null,"id": string,"kind": string,"lot_code": string,"name": string,"organization_id": string,"produced_on": string,"recipe_id": string,"run_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"evidence": NonNullable<Json>,"expires_on"?: string | null,"finished_movement_id"?: string | null,"id"?: string,"kind": string,"lot_code": string,"name": string,"organization_id": string,"produced_on": string,"recipe_id": string,"run_id"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"evidence"?: NonNullable<Json>,"expires_on"?: string | null,"finished_movement_id"?: string | null,"id"?: string,"kind"?: string,"lot_code"?: string,"name"?: string,"organization_id"?: string,"produced_on"?: string,"recipe_id"?: string,"run_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "allergen_lots_finished_movement_id_fkey"
+      columns: ["finished_movement_id"]
+isOneToOne: true
+      referencedRelation: "finished_goods_movements"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "allergen_lots_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "allergen_lots_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: false
+      referencedRelation: "recipes"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "allergen_lots_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: false
+      referencedRelation: "v_recipe_costs"
+      referencedColumns: ["recipe_id"]
+    },{
+      foreignKeyName: "allergen_lots_run_id_fkey"
+      columns: ["run_id"]
+isOneToOne: true
+      referencedRelation: "preparation_runs"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"allergen_reviews": {
+                  Row: {
+                    "composition": string | null,"contains_codes": (string)[],"context_hash": string,"expiry_days": number | null,"organization_id": string,"product_id": string | null,"recipe_id": string | null,"reviewed_at": string,"reviewed_by": string | null,"revision": string,"source": string | null,"traces": (string)[]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "composition"?: string | null,"contains_codes": (string)[],"context_hash": string,"expiry_days"?: number | null,"organization_id": string,"product_id"?: string | null,"recipe_id"?: string | null,"reviewed_at"?: string,"reviewed_by"?: string | null,"revision"?: string,"source"?: string | null,"traces": (string)[]
+                  }
+                  Update: {
+                    "composition"?: string | null,"contains_codes"?: (string)[],"context_hash"?: string,"expiry_days"?: number | null,"organization_id"?: string,"product_id"?: string | null,"recipe_id"?: string | null,"reviewed_at"?: string,"reviewed_by"?: string | null,"revision"?: string,"source"?: string | null,"traces"?: (string)[]
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "allergen_reviews_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "allergen_reviews_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: true
+      referencedRelation: "ingredient_products"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "allergen_reviews_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: true
+      referencedRelation: "v_ingredient_requirements"
+      referencedColumns: ["ingredient_product_id"]
+    },{
+      foreignKeyName: "allergen_reviews_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: true
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
+    },{
+      foreignKeyName: "allergen_reviews_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: true
+      referencedRelation: "recipes"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "allergen_reviews_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: true
+      referencedRelation: "v_recipe_costs"
+      referencedColumns: ["recipe_id"]
+    }
+                  ]
+                },"audit_logs": {
                   Row: {
                     "action": string,"actor_user_id": string | null,"created_at": string,"entity_id": string | null,"entity_type": string,"id": string,"metadata": NonNullable<Json>,"org_id": string
                   }
@@ -2576,6 +2670,12 @@ isOneToOne: false
             "add_practice_supplier":
 { Args: { "p_email": string,"p_name": string,"p_notes": string,"p_phone": string,"p_receipt_id": string }; Returns: Json
                            },
+"allergen_context":
+{ Args: { "org": string,"product": string,"recipe": string }; Returns: string
+                           },
+"allergen_evidence":
+{ Args: { "consumed": Json,"org": string,"path"?: (string)[],"recipe": string,"shared"?: (string)[] }; Returns: Json
+                           },
 "allocate_stock_exit":
 { Args: { "p_batch_id": string,"p_ingredient": string,"p_movement": string,"p_org": string,"p_qty": number,"p_require_lot": boolean,"p_unit": Database["public"]['Enums']["unit_of_measure"] }; Returns: Json
                            },
@@ -2747,6 +2847,9 @@ isOneToOne: false
 "quick_produce":
 { Args: { "p_actual_output"?: number,"p_batch_count": number,"p_expected_fingerprint"?: string,"p_plan_date"?: string,"p_recipe_id": string,"p_request_key"?: string }; Returns: Json
                            },
+"read_allergen_review":
+{ Args: { "p_id": string,"p_recipe": boolean }; Returns: Json
+                           },
 "receipt_line_state":
 { Args: { "p_line_id": string }; Returns: string
                            },
@@ -2769,6 +2872,9 @@ isOneToOne: false
                            },
 "receive_purchase_order":
 { Args: { "p_order_id": string }; Returns: undefined
+                           },
+"recipe_allergen_preview":
+{ Args: { "p_id": string }; Returns: Json
                            },
 "recipe_fingerprint_for":
 { Args: { "p_org": string,"p_recipe_id": string }; Returns: string
@@ -2872,6 +2978,9 @@ isOneToOne: false
 { Args: { "p_from": string,"p_limit"?: number,"p_to": string }; Returns: {
               "linked": boolean,"product_name": string,"quantity": number,"receipts": number,"recipe_id": string
             }[]
+                           },
+"save_allergen_review":
+{ Args: { "p_composition"?: string,"p_contains": (string)[],"p_days"?: number,"p_id": string,"p_recipe": boolean,"p_reviewed": boolean,"p_revision": string,"p_source"?: string,"p_traces": (string)[] }; Returns: undefined
                            },
 "save_oven_profile":
 { Args: { "p_recipe_id": string,"p_values": Json }; Returns: Json

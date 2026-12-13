@@ -30,6 +30,7 @@ import { opusSeconds } from './audio';
 import type { ActionContext, ChannelRole, SourceMedia } from './contract';
 import { loadCatalog } from './catalog';
 import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
+import { laboratoryTurn } from './laboratory';
 import { amendFrame, answerPending, interpret, leavesOrderQuestion, type Outcome, type PreviousTopic } from './interpret';
 import { buildVocabulary, findDates, findQuantities, fold, formatDate, romeDay, tokenize } from './language';
 import type { Inbound, OutMessage, Transport } from './meta';
@@ -132,6 +133,7 @@ interface Turn {
 }
 
 const FRAME_ACTION: Record<Frame['kind'], string> = {
+  preparation: 'production.make_preparation',
   plan: 'production.plan_set', produced: 'production.quick_produce', order: 'orders.draft_create', order_ref: 'orders.send',
   arrival: 'receipts.record', count: 'inventory.count', waste: 'inventory.waste', counter_waste: 'counter.waste',
   counter_close: 'counter.close', sale: 'sales.record', booking: 'bookings.create', booking_ref: 'bookings.set_status', recipe: 'recipes.import',
@@ -710,7 +712,7 @@ async function contextFor(turn: Turn, requestKey: string, sourceEventId: string 
   };
 }
 
-const RECIPE_FRAMES: ReadonlySet<string> = new Set(['plan', 'produced', 'booking', 'check', 'sale', 'counter_close']);
+const RECIPE_FRAMES: ReadonlySet<string> = new Set(['plan', 'produced', 'preparation', 'booking', 'check', 'sale', 'counter_close']);
 const isArrival = (actionId: string | null | undefined) => actionId === RECEIVE_ACTION || actionId === PRACTICE_OPEN;
 const expiry = (turn: Turn) => new Date(turn.now.getTime() + PROPOSAL_TTL_MS).toISOString();
 
@@ -934,6 +936,8 @@ async function aiText(turn: Turn, body: string, open: repo.ProposalRow[]): Promi
   const interpretCtx = { today: turn.today, catalog: turn.catalog, previous, defaultDay: spoken };
   const hasOpen = Boolean(waiting);
   const direct = interpret(body, interpretCtx);
+  // Letture di lotto e carichi si basano sui nomi e sulle cifre originali, anche con Haiku attivo.
+  if (laboratoryTurn(direct) || waiting?.action_id === 'production.make_preparation') return false;
 
   const signals = { openQuestion: Boolean(openQuestion), recentTopic: Boolean(previous) || topics.length > 0 || Boolean(lastAsk) };
   const needsStockChoice = direct.some((outcome) => outcome.type === 'choice'
@@ -1318,6 +1322,8 @@ async function takeChoice(turn: Turn, proposal: repo.ProposalRow, option: Stored
   // Una simulazione scelta da chi è in sola lettura: la stessa risposta, senza il pulsante che salva.
   else if (option.draft?.actionId === PLAN_CHECK && turn.role === 'viewer') {
     await present(turn, { type: 'read', draft: { actionId: SIMULATE, payload: option.draft.payload } }, proposal.source_event_id);
+  } else if (option.draft && ACTIONS.get(option.draft.actionId)?.kind === 'read') {
+    await presentAll(turn, [{ type: 'read', draft: option.draft }], proposal.source_event_id);
   } else if (option.draft) await propose(turn, option.draft, stored.frame, stored.notes ?? [], proposal.source_event_id, null);
 }
 
@@ -1379,6 +1385,10 @@ async function presentAll(turn: Turn, outcomes: Outcome[], sourceEventId: string
 }
 
 async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' | 'unknown' }>, sourceEventId: string | null): Promise<void> {
+  if (turn.role === 'viewer' && (outcome.type === 'ask' || outcome.type === 'choice') && laboratoryTurn([outcome])) {
+    turn.out.push(text('Il tuo profilo è in sola lettura. Puoi consultare lotti e semilavorati.'));
+    return;
+  }
   switch (outcome.type) {
     case 'forbidden':
       turn.out.push(text(`${FORBIDDEN_REPLY[outcome.rule]}`, `Non eseguo: «${outcome.said}».`));
@@ -1975,6 +1985,10 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
           : text(stored.sim.fixPrompt));
         return;
       }
+      if (stored.frame?.kind === 'preparation') {
+        turn.out.push(text('Scrivi la correzione, ad esempio «3 dosi» oppure «7,5 kg». Tengo il resto e ti mostro il nuovo riepilogo.'));
+        return;
+      }
       turn.out.push(text(stored.frame
         ? 'Dimmi solo cosa cambiare, ad esempio «le brioche sono 60» oppure «venerdì». Il resto lo tengo com\'è.'
         : isReceivingAction(stored.draft?.actionId)
@@ -2034,7 +2048,9 @@ async function confirm(turn: Turn, proposal: repo.ProposalRow): Promise<void> {
       // Il seguito dichiarato dall'azione: una consultazione con i suoi pulsanti, oppure (pratica del DDT, 100)
       // il passo successivo della stessa pratica, riletto dal gestionale: un'altra anteprima, un'altra conferma.
       if (settled.receipt.next && ACTIONS.get(settled.receipt.next.actionId)?.kind === 'read') {
-        await present(turn, { type: 'read', draft: settled.receipt.next }, proposal.source_event_id);
+        const next = { type: 'read' as const, draft: settled.receipt.next };
+        if (next.draft.actionId === 'production.allergens') await presentAll(turn, [next], proposal.source_event_id);
+        else await present(turn, next, proposal.source_event_id);
       } else if (settled.receipt.next?.actionId === PRACTICE || settled.receipt.next?.actionId === PLAN_ORDER) {
         await propose(turn, settled.receipt.next, null, [], proposal.source_event_id, null);
       }

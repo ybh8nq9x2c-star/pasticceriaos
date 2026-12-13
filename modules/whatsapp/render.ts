@@ -99,6 +99,8 @@ export const HELP = [
   '• «domani 40 brioche e 2 dosi di crostata»',
   '• «quanto burro ho?» · «cosa posso fare con quello che ho?»',
   '• «sono arrivati 8 kg di burro» · «ordina 10 kg di burro a Bianchi»',
+  '• «quali semilavorati ho?» · «ho preparato 2 dosi di crema, ottenuti 8 kg»',
+  '• «che allergeni ha la crostata?» · «etichette di oggi»',
   '• una foto del DDT o un vocale',
 ].join('\n');
 

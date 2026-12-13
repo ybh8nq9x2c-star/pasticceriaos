@@ -23,6 +23,8 @@ import type { AgentAsk, AgentReply } from './site-agent-types';
 
 const uuid = z.string().uuid();
 const askSchema = z.discriminatedUnion('question', [
+  z.object({ question: z.literal('allergeni.ricetta'), recipeId: uuid }).strict(),
+  z.object({ question: z.literal('allergeni.ingrediente'), ingredientProductId: uuid }).strict(),
   z.object({ question: z.literal('ritiri.domani') }).strict(),
   z.object({ question: z.literal('ritiri.oggi') }).strict(),
   z.object({ question: z.literal('piano.manca'), planId: uuid }).strict(),
@@ -105,6 +107,17 @@ export async function askAgent(raw: AgentAsk): Promise<AgentReply> {
     today, now, userId: session.userId, organizationId: session.organizationId, catalog: await loadCatalog(), source: null, requestKey: randomUUID(),
   };
   switch (input.question) {
+    case 'allergeni.ricetta':
+    case 'allergeni.ingrediente': {
+      // Uso l’identificativo della pagina. Un nome a catalogo non va mai interpretato come una frase.
+      const payload = input.question === 'allergeni.ricetta'
+        ? { recipeId: input.recipeId } : { ingredientProductId: input.ingredientProductId };
+      const { lines } = await readAnswer('production.allergens', payload, session.role, ctx);
+      return {
+        lines: lines.filter(line => !/^(?:Ingredienti|Ricette) › /u.test(line)),
+        actions: [{ label: 'Cerca un lotto in Produzione', href: '/production#etichette' }],
+      };
+    }
     case 'ritiri.domani': return pickups(nextDay(today), session.role, ctx);
     case 'ritiri.oggi': return pickups(today, session.role, ctx);
     case 'piano.manca': return planGaps(input.planId, session.role, ctx);

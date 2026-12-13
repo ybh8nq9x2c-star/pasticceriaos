@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
-import { GUIDE, REFUSALS, courtesyFor } from '../guide';
+import { GUIDE, REFUSALS, courtesyFor, guideReply } from '../guide';
 import { interpret } from '../interpret';
 import { FORBIDDEN_REPLY } from '../registry';
 import { CATALOG, TODAY } from './fixtures';
@@ -21,6 +21,14 @@ describe('guida: dove sul sito, oppure che il dato non c\'è', () => {
       expect(g.reply, g.id).not.toMatch(/https?:\/\//u);
       if (g.kind === 'not_recorded') expect(g.reply, g.id).toMatch(/BakeryOS non (?:registra|ha|tiene|calcola)/u);
     }
+  });
+
+  it('indirizza al lotto specifico per gli allergeni e tratta a parte i valori nutrizionali', () => {
+    expect(sigs('quali allergeni ha questo lotto di brioche?')).toEqual(['question:production.allergens']);
+    expect(sigs('quali allergeni ha la brioche?')).toEqual(['read:production.allergens']);
+    expect(guideReply('site.allergens')).toContain('Verifica di laboratorio');
+    expect(guideReply('none.nutrition')).toContain('valori nutrizionali');
+    expect(guideReply('none.nutrition')).not.toMatch(/allergen/iu);
   });
 
   it.each(GUIDE.flatMap((g) => g.examples.map((e) => [g.id, e] as const)))('%s riconosce «%s»', (id, example) => {

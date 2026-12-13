@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 import Link from 'next/link';
 import { AgentEntry } from '@/components/agent/AgentEntry';
 import { LinkPending } from '@/components/ui/LinkPending';
@@ -15,6 +16,7 @@ import { formatCurrency } from '@/lib/utils';
 import { QuantityFact } from '@/components/ui/QuantityFact';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import { QuickSale } from '@/components/banco/QuickSale';
+import { LotLabels } from '@/components/production/LotLabels';
 import { sectionSource, settleSources } from '@/lib/source-status';
 import { recordedStockFact } from '@/lib/fact-state';
 
@@ -64,6 +66,11 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
   const remaining = goods.reduce((sum, g) => sum + g.remainingTheoretical, 0);
   const stockFact = recordedStockFact(goods.some((g) => g.remainingTheoretical < 0) ? -1 : remaining);
   const counterSource = sectionSource([reads.banco]);
+  const allergens = products.length > 0 && (
+    <Suspense fallback={<p role="status">Lettura degli allergeni in corso…</p>}>
+      <LotLabels products={products} />
+    </Suspense>
+  );
 
   return (
     <div className="f0b-page mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
@@ -75,12 +82,18 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
         {/* Senza il registro del banco la vendita non si offre: la sezione è «non disponibile», non «parziale». */}
         <SourceStamp source={reads.banco.ok ? sectionSource([reads.banco, reads.righe]) : counterSource} section="vendita-rapida" retryHref={canWrite && reads.righe.ok ? undefined : '/banco'} />
         {!prices && <p role="alert">Prezzi non disponibili. Ricarica la pagina prima di vendere.</p>}
-        {prices && reads.banco.ok && <QuickSale initialPiece={canWrite ? products.find(p => p.recipeId === pezzo)?.recipeId : undefined} products={products} canWrite={canWrite} compact pickupsNote={pickupsNote} day={today} />}
+        {prices && reads.banco.ok && (
+          <QuickSale initialPiece={canWrite ? products.find(p => p.recipeId === pezzo)?.recipeId : undefined}
+            products={products} canWrite={canWrite} compact pickupsNote={pickupsNote} day={today}>
+            {allergens}
+          </QuickSale>
+        )}
         {canWrite && (!prices || !reads.banco.ok) && (
           <Link href="/sales/new" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
             Vendita manuale
           </Link>
         )}
+        {!prices && allergens}
       </section>
       ) : (
       <section aria-labelledby="vendita" data-testid="banco-pos-sales" className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
@@ -131,6 +144,7 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
         <Link href={`/analytics?periodo=7g&giorno=${romeToday()}#giorno`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
           Apri gli scontrini di oggi
         </Link>
+        {allergens}
       </section>
       )}
 
@@ -154,7 +168,10 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
             ha un tetto di sei gesti (F0b): l'ingresso prende il posto del collegamento, che resta nel pannello. */}
         {reads.righe.ok && (
           <AgentEntry label="Prossimi ritiri" autoAsk day={formatDate(romeToday(), romeToday())} subject="Banco · ritiri dei clienti"
-            questions={[{ label: 'Prossimi ritiri', ask: { question: 'ritiri.oggi' } }]}
+            questions={[
+              { label: 'Prossimi ritiri', ask: { question: 'ritiri.oggi' } },
+              { label: 'Allergeni e lotti di oggi', say: 'Allergeni e lotti di oggi' },
+            ]}
             links={[pickups.length ? { label: 'Apri i ritiri', href: '/customers' } : { label: 'Vedi altri giorni', href: '/inventory/ritiri' }]} />
         )}
       </section>

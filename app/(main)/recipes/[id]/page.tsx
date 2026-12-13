@@ -1,5 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { AgentEntry } from '@/components/agent/AgentEntry';
+import { AllergenForm } from '@/components/production/AllergenForms';
+import { RecipeAllergens } from '@/components/production/RecipeAllergens';
+import { getRecipeReview } from '@/modules/production/allergen-service';
 import { Preparations } from '@/components/production/Preparations';
 import { producedHref } from '@/lib/production-links';
 import { ArrowLeft } from 'lucide-react';
@@ -43,9 +47,9 @@ export default async function RecipeDetailPage({ params }: { params: Promise<{ i
   const costHref = `${recipeHref}/costo`;
   const editHref = `${recipeHref}/edit`;
 
-  const { values: { breakdown }, reads: { breakdown: breakdownRead } } = await settleSources(
-    { breakdown: getRecipeCostBreakdown(recipe.id) },
-    { breakdown: 'prezzi e costi degli ingredienti' },
+  const { values: { breakdown, review }, reads: { breakdown: breakdownRead, review: reviewRead } } = await settleSources(
+    { breakdown: getRecipeCostBreakdown(recipe.id), review: getRecipeReview(recipe.id) },
+    { breakdown: 'prezzi e costi degli ingredienti', review: 'verifica di laboratorio' },
   );
   const pricedIds = [...new Set(breakdown?.filter((line) => line.unitPrice !== null).map((line) => line.ingredientProductId))];
   const originResult = pricedIds.length > 0 ? await settleSources(
@@ -178,6 +182,11 @@ export default async function RecipeDetailPage({ params }: { params: Promise<{ i
       </section>
 
       {recipe.isActive && !!recipe.ingredients.length && <Preparations recipeId={recipe.id} configure />}
+
+      <AllergenForm kind="recipe" id={recipe.id} value={review ?? null} read={reviewRead} canEdit={canEdit} />
+      <RecipeAllergens recipeId={recipe.id} />
+      {recipe.isActive && <AgentEntry day="Oggi" subject={recipe.name} autoAsk
+        questions={[{ label: 'Allergeni della ricetta', ask: { question: 'allergeni.ricetta', recipeId: recipe.id } }]} />}
 
       <section data-testid="recipe-block-composizione" aria-labelledby="recipe-composition" className="space-y-3">
         <h2 id="recipe-composition" className="text-xl font-semibold text-ink">Composizione</h2>

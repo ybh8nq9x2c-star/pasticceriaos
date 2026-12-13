@@ -8,70 +8,77 @@ file allo stesso motore (`engine.ts`) che serve Telegram e WhatsApp. La parità 
 tabella dice quanta ne è stata anche **provata**, azione per azione, facendo passare gli stessi collaudi
 d'integrazione dall'adattatore del sito (`CHANNEL_UNDER_TEST=web`).
 
-Azioni del registro: **59**. Provate dal sito: **59**. Riepilogo provato ma conferma non esercitata: **0**.
+Azioni del registro: **66**. Provate dal sito: **66**. Riepilogo provato ma conferma non esercitata: **0**.
 Stesso percorso ma non esercitate dal sito: **0**. Non più raggiungibili da un messaggio, su nessun canale: **0**.
 
 | Azione | Tipo | Ruoli | Telegram e WhatsApp (collaudi) | Sito (collaudi) | Esito sul sito |
 |---|---|---|---|---|---|
-| `bookings.assign_recipe` | scrittura | owner, baker | 2 proposte, 2 confermate | 2 proposte, 2 confermate | provata |
-| `bookings.coverage` | lettura | owner, baker, viewer | 41 risposte | 28 risposte | provata |
-| `bookings.create` | scrittura | owner, baker | 10 proposte, 6 confermate | 10 proposte, 6 confermate | provata |
-| `bookings.query` | lettura | owner, baker, viewer | 34 risposte | 34 risposte | provata |
-| `bookings.set_status` | scrittura | owner, baker | 10 proposte, 10 confermate | 10 proposte, 10 confermate | provata |
-| `catalog.add_from_document` | scrittura | owner, baker | 2 proposte, 2 confermate | 2 proposte, 2 confermate | provata |
-| `catalog.ingredient_info` | lettura | owner, baker, viewer | 50 risposte | 38 risposte | provata |
-| `costs.recipe_change` | lettura | owner, baker, viewer | 32 risposte | 32 risposte | provata |
-| `costs.recipe_margin` | lettura | owner, baker, viewer | 36 risposte | 32 risposte | provata |
-| `counter.close` | scrittura | owner, baker | 10 proposte, 8 confermate | 10 proposte, 8 confermate | provata |
-| `counter.remaining` | lettura | owner, baker, viewer | 38 risposte | 22 risposte | provata |
-| `counter.waste` | scrittura | owner, baker | 2 proposte, 2 confermate | 2 proposte, 2 confermate | provata |
-| `documents.apply_prices` | scrittura | owner, baker | 4 proposte, 4 confermate | 4 proposte, 4 confermate | provata |
-| `documents.archive` | scrittura | owner, baker | 2 proposte, 2 confermate | 2 proposte, 2 confermate | provata |
-| `documents.archive_source` | scrittura | owner, baker | 115 proposte, 97 confermate | 75 proposte, 65 confermate | provata |
-| `documents.match` | scrittura | owner, baker | 6 proposte, 6 confermate | 6 proposte, 6 confermate | provata |
-| `documents.query` | lettura | owner, baker, viewer | 14 risposte | 14 risposte | provata |
-| `documents.resolve_anomaly` | scrittura | owner, baker | 4 proposte, 4 confermate | 4 proposte, 4 confermate | provata |
-| `inventory.count` | scrittura | owner, baker | 276 proposte, 133 confermate | 110 proposte, 50 confermate | provata |
-| `inventory.expiring` | lettura | owner, baker, viewer | 12 risposte | 12 risposte | provata |
-| `inventory.low_stock` | lettura | owner, baker, viewer | 22 risposte | 26 risposte | provata |
-| `inventory.movements` | lettura | owner, baker, viewer | 90 risposte | 42 risposte | provata |
-| `inventory.stock` | lettura | owner, baker, viewer | 297 risposte | 205 risposte | provata |
-| `inventory.waste` | scrittura | owner, baker | 20 proposte, 16 confermate | 69 proposte, 39 confermate | provata |
-| `orders.cancel` | scrittura | owner, baker | 21 proposte, 15 confermate | 8 proposte, 6 confermate | provata |
-| `orders.draft_create` | scrittura | owner, baker | 44 proposte, 16 confermate | 32 proposte, 12 confermate | provata |
-| `orders.send` | scrittura | owner, baker | 8 proposte, 8 confermate | 4 proposte, 4 confermate | provata |
-| `orders.shared_place` | scrittura | owner, baker | 9 proposte, 7 confermate | 8 proposte, 6 confermate | provata |
-| `orders.status` | lettura | owner, baker, viewer | 39 risposte | 26 risposte | provata |
-| `production.apply_template` | scrittura | owner, baker | 2 proposte, 2 confermate | 2 proposte, 2 confermate | provata |
-| `production.coverage` | lettura | owner, baker, viewer | 158 risposte | 136 risposte | provata |
-| `production.output_actual` | scrittura | owner, baker | 8 proposte, 6 confermate | 6 proposte, 4 confermate | provata |
-| `production.oven_check` | lettura | owner, baker, viewer | 53 risposte | 8 risposte | provata |
-| `production.oven_profile_save` | scrittura | owner, baker | 9 proposte, 9 confermate | 4 proposte, 4 confermate | provata |
-| `production.plan_check` | scrittura | owner, baker | 53 proposte, 30 confermate | 30 proposte, 12 confermate | provata |
-| `production.plan_complete` | scrittura | owner, baker | 10 proposte, 8 confermate | 10 proposte, 8 confermate | provata |
-| `production.plan_set` | scrittura | owner, baker | 82 proposte, 28 confermate | 76 proposte, 30 confermate | provata |
-| `production.plan_view` | lettura | owner, baker, viewer | 42 risposte | 30 risposte | provata |
-| `production.quick_produce` | scrittura | owner, baker | 44 proposte, 34 confermate | 32 proposte, 30 confermate | provata |
-| `production.requirements` | lettura | owner, baker, viewer | 24 risposte | 24 risposte | provata |
-| `production.simulate` | lettura | owner, baker, viewer | 3 risposte | 6 risposte | provata |
-| `purchases.spend` | lettura | owner, baker, viewer | 24 risposte | 20 risposte | provata |
-| `queue.causes` | lettura | owner, baker, viewer | 14 risposte | 14 risposte | provata |
-| `receipts.open` | scrittura | owner, baker | 4 proposte, 4 confermate | 4 proposte, 4 confermate | provata |
-| `receipts.open_from_document` | scrittura | owner, baker | 36 proposte, 30 confermate | 10 proposte, 8 confermate | provata |
-| `receipts.practice` | scrittura | owner, baker | 537 proposte, 487 confermate | 178 proposte, 142 confermate | provata |
-| `receipts.practice_open` | scrittura | owner, baker | 254 proposte, 254 confermate | 84 proposte, 84 confermate | provata |
-| `receipts.query` | lettura | owner, baker, viewer | 8 risposte | 8 risposte | provata |
-| `receipts.receive_all` | scrittura | owner, baker | 6 proposte, 6 confermate | 6 proposte, 6 confermate | provata |
-| `receipts.receive_document` | scrittura | owner, baker | — | 16 proposte, 4 confermate | provata |
-| `receipts.record` | scrittura | owner, baker | 74 proposte, 42 confermate | 44 proposte, 28 confermate | provata |
-| `receipts.record_without_order` | scrittura | owner, baker | 42 proposte, 26 confermate | 34 proposte, 22 confermate | provata |
-| `recipes.import` | scrittura | owner, baker | 8 proposte, 6 confermate | 8 proposte, 6 confermate | provata |
-| `recipes.view` | lettura | owner, baker, viewer | 32 risposte | 32 risposte | provata |
-| `sales.receipts` | lettura | owner, baker, viewer | 12 risposte | 12 risposte | provata |
-| `sales.record` | scrittura | owner, baker | 10 proposte, 2 confermate | 10 proposte, 2 confermate | provata |
-| `sales.summary` | lettura | owner, baker, viewer | 24 risposte | 24 risposte | provata |
-| `sales.top_products` | lettura | owner, baker, viewer | 16 risposte | 16 risposte | provata |
-| `summary.today` | lettura | owner, baker, viewer | 14 risposte | 14 risposte | provata |
+| `bookings.assign_recipe` | scrittura | owner, baker | 1 proposte, 1 confermate | 2 proposte, 2 confermate | provata |
+| `bookings.coverage` | lettura | owner, baker, viewer | 26 risposte | 30 risposte | provata |
+| `bookings.create` | scrittura | owner, baker | 7 proposte, 3 confermate | 12 proposte, 6 confermate | provata |
+| `bookings.query` | lettura | owner, baker, viewer | 32 risposte | 47 risposte | provata |
+| `bookings.set_status` | scrittura | owner, baker | 5 proposte, 5 confermate | 10 proposte, 10 confermate | provata |
+| `catalog.add_from_document` | scrittura | owner, baker | 1 proposte, 1 confermate | 2 proposte, 2 confermate | provata |
+| `catalog.ingredient_info` | lettura | owner, baker, viewer | 53 risposte | 57 risposte | provata |
+| `costs.recipe_change` | lettura | owner, baker, viewer | 25 risposte | 39 risposte | provata |
+| `costs.recipe_margin` | lettura | owner, baker, viewer | 41 risposte | 56 risposte | provata |
+| `counter.close` | scrittura | owner, baker | 6 proposte, 4 confermate | 11 proposte, 8 confermate | provata |
+| `counter.remaining` | lettura | owner, baker, viewer | 28 risposte | 26 risposte | provata |
+| `counter.waste` | scrittura | owner, baker | 1 proposte, 1 confermate | 2 proposte, 2 confermate | provata |
+| `documents.apply_prices` | scrittura | owner, baker | 2 proposte, 2 confermate | 4 proposte, 4 confermate | provata |
+| `documents.archive` | scrittura | owner, baker | 1 proposte, 1 confermate | 2 proposte, 2 confermate | provata |
+| `documents.archive_source` | scrittura | owner, baker | 70 proposte, 59 confermate | 80 proposte, 70 confermate | provata |
+| `documents.match` | scrittura | owner, baker | 3 proposte, 3 confermate | 6 proposte, 6 confermate | provata |
+| `documents.query` | lettura | owner, baker, viewer | 9 risposte | 16 risposte | provata |
+| `documents.resolve_anomaly` | scrittura | owner, baker | 2 proposte, 2 confermate | 4 proposte, 4 confermate | provata |
+| `fiscal.regime` | lettura | owner, baker, viewer | 12 risposte | 20 risposte | provata |
+| `fiscal.vat_month` | lettura | owner, baker, viewer | 13 risposte | 22 risposte | provata |
+| `inventory.count` | scrittura | owner, baker | 202 proposte, 99 confermate | 119 proposte, 53 confermate | provata |
+| `inventory.expiring` | lettura | owner, baker, viewer | 11 risposte | 15 risposte | provata |
+| `inventory.low_stock` | lettura | owner, baker, viewer | 28 risposte | 34 risposte | provata |
+| `inventory.movements` | lettura | owner, baker, viewer | 89 risposte | 60 risposte | provata |
+| `inventory.stock` | lettura | owner, baker, viewer | 277 risposte | 237 risposte | provata |
+| `inventory.waste` | scrittura | owner, baker | 16 proposte, 12 confermate | 95 proposte, 43 confermate | provata |
+| `orders.cancel` | scrittura | owner, baker | 13 proposte, 9 confermate | 8 proposte, 6 confermate | provata |
+| `orders.draft_create` | scrittura | owner, baker | 28 proposte, 9 confermate | 35 proposte, 12 confermate | provata |
+| `orders.from_plan` | scrittura | owner, baker | 5 proposte, 2 confermate | 10 proposte, 4 confermate | provata |
+| `orders.send` | scrittura | owner, baker | 5 proposte, 5 confermate | 4 proposte, 4 confermate | provata |
+| `orders.shared_place` | scrittura | owner, baker | 4 proposte, 3 confermate | 8 proposte, 6 confermate | provata |
+| `orders.status` | lettura | owner, baker, viewer | 47 risposte | 33 risposte | provata |
+| `production.allergens` | lettura | owner, baker, viewer | 92 risposte | 102 risposte | provata |
+| `production.apply_template` | scrittura | owner, baker | 1 proposte, 1 confermate | 2 proposte, 2 confermate | provata |
+| `production.coverage` | lettura | owner, baker, viewer | 114 risposte | 156 risposte | provata |
+| `production.make_preparation` | scrittura | owner, baker | 14 proposte, 8 confermate | 16 proposte, 10 confermate | provata |
+| `production.output_actual` | scrittura | owner, baker | 3 proposte, 2 confermate | 6 proposte, 4 confermate | provata |
+| `production.oven_check` | lettura | owner, baker, viewer | 37 risposte | 11 risposte | provata |
+| `production.oven_profile_save` | scrittura | owner, baker | 6 proposte, 6 confermate | 5 proposte, 5 confermate | provata |
+| `production.plan_check` | scrittura | owner, baker | 24 proposte, 8 confermate | 31 proposte, 10 confermate | provata |
+| `production.plan_complete` | scrittura | owner, baker | 6 proposte, 4 confermate | 11 proposte, 8 confermate | provata |
+| `production.plan_move` | scrittura | owner, baker | 1 proposte, 1 confermate | 2 proposte, 2 confermate | provata |
+| `production.plan_set` | scrittura | owner, baker | 71 proposte, 22 confermate | 106 proposte, 43 confermate | provata |
+| `production.plan_view` | lettura | owner, baker, viewer | 97 risposte | 41 risposte | provata |
+| `production.preparations` | lettura | owner, baker, viewer | 21 risposte | 20 risposte | provata |
+| `production.quick_produce` | scrittura | owner, baker | 28 proposte, 20 confermate | 35 proposte, 32 confermate | provata |
+| `production.requirements` | lettura | owner, baker, viewer | 23 risposte | 35 risposte | provata |
+| `production.simulate` | lettura | owner, baker, viewer | 1 risposte | 7 risposte | provata |
+| `purchases.spend` | lettura | owner, baker, viewer | 31 risposte | 31 risposte | provata |
+| `queue.causes` | lettura | owner, baker, viewer | 10 risposte | 15 risposte | provata |
+| `receipts.open` | scrittura | owner, baker | 2 proposte, 2 confermate | 4 proposte, 4 confermate | provata |
+| `receipts.open_from_document` | scrittura | owner, baker | 23 proposte, 19 confermate | 10 proposte, 8 confermate | provata |
+| `receipts.practice` | scrittura | owner, baker | 222 proposte, 194 confermate | 162 proposte, 134 confermate | provata |
+| `receipts.practice_open` | scrittura | owner, baker | 125 proposte, 125 confermate | 88 proposte, 88 confermate | provata |
+| `receipts.query` | lettura | owner, baker, viewer | 6 risposte | 10 risposte | provata |
+| `receipts.receive_all` | scrittura | owner, baker | 3 proposte, 3 confermate | 6 proposte, 6 confermate | provata |
+| `receipts.receive_document` | scrittura | owner, baker | — | 20 proposte, 5 confermate | provata |
+| `receipts.record` | scrittura | owner, baker | 43 proposte, 23 confermate | 44 proposte, 28 confermate | provata |
+| `receipts.record_without_order` | scrittura | owner, baker | 24 proposte, 15 confermate | 36 proposte, 24 confermate | provata |
+| `recipes.import` | scrittura | owner, baker | 4 proposte, 3 confermate | 8 proposte, 6 confermate | provata |
+| `recipes.view` | lettura | owner, baker, viewer | 32 risposte | 48 risposte | provata |
+| `sales.receipts` | lettura | owner, baker, viewer | 8 risposte | 14 risposte | provata |
+| `sales.record` | scrittura | owner, baker | 7 proposte, 1 confermate | 13 proposte, 2 confermate | provata |
+| `sales.summary` | lettura | owner, baker, viewer | 22 risposte | 38 risposte | provata |
+| `sales.top_products` | lettura | owner, baker, viewer | 12 risposte | 20 risposte | provata |
+| `summary.today` | lettura | owner, baker, viewer | 12 risposte | 17 risposte | provata |
 
 ## Come leggere la tabella
 

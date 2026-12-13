@@ -24,6 +24,7 @@ export interface RecipeRef extends Ref {
   basePortions: number;
   /** Pezzi per dose: solo se la resa è dichiarata in pezzi (yield_unit = 'pz'). */
   piecesPerBatch: number | null;
+  preparation?: { productId: string; unit: UnitOfMeasure | null };
 }
 export interface IngredientRef extends Ref {
   unit: UnitOfMeasure;
@@ -72,6 +73,7 @@ export interface IngredientItem {
 export type Frame =
   | { kind: 'plan'; date: string; items: RecipeItem[] }
   | { kind: 'produced'; items: RecipeItem[] }
+  | { kind: 'preparation'; recipeId: string | null; doses: number | null; actual: number | null; unit: UnitOfMeasure | null }
   | { kind: 'order'; supplierId: string | null; lines: IngredientItem[]; expectedDate: string | null }
   | { kind: 'order_ref'; op: 'send' | 'cancel' | 'receive_all' | 'open_receipt'; supplierId: string | null; orderId: string | null }
   | { kind: 'arrival'; ingredientId: string | null; supplierId: string | null; orderId: string | null;
@@ -236,6 +238,22 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
   const ingredient = (id: string) => catalog.ingredients.find((r) => r.id === id)!;
 
   switch (frame.kind) {
+    case 'preparation': {
+      const base = frame.recipeId && recipe(frame.recipeId);
+      if (!base || !base.preparation) {
+        const choices = catalog.recipes.filter(r => r.preparation).slice(0, 3);
+        return { type: 'ask', notes, question: 'Quale semilavorato hai preparato? Scrivi il nome della ricetta.',
+          pending: { field: 'base_recipe', frame, options: choices.filter(r => r.name.length <= 20).map(r => ({ label: r.name, value: r.name })) } };
+      }
+      if (!frame.doses) return { type: 'ask', notes,
+        question: `Quante dosi di ${base.name} hai preparato? Le dosi servono per scaricare gli ingredienti.`,
+        pending: { field: 'base_doses', frame, options: [1, 2, 3].map(n => ({ label: n === 1 ? '1 dose' : n + ' dosi', value: n + ' dosi' })) } };
+      if (!frame.actual || !frame.unit) return { type: 'ask', notes,
+        question: `Quanta base hai ottenuto da ${frame.doses} ${frame.doses === 1 ? 'dose' : 'dosi'} di ${base.name}? Scrivi la quantità effettiva${base.preparation.unit ? ' in ' + base.preparation.unit : ' con l’unità'}.`,
+        pending: { field: 'base_actual', frame } };
+      const { doses, actual, unit } = frame;
+      return { type: 'write', frame, notes, draft: { actionId: 'production.make_preparation', payload: { recipeId: base.id, doses, actual, unit } } };
+    }
     case 'plan':
     case 'produced': {
       const items = [];

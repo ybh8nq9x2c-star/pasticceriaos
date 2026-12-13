@@ -2,6 +2,8 @@
 
 /** Domanda predefinita, legata al record della pagina: nessun testo libero, nessuna chiamata AI. */
 export type AgentAsk =
+  | { question: 'allergeni.ricetta'; recipeId: string }
+  | { question: 'allergeni.ingrediente'; ingredientProductId: string }
   | { question: 'ritiri.domani' }
   | { question: 'ritiri.oggi' }
   | { question: 'piano.manca'; planId: string }

@@ -13,7 +13,7 @@
 // «Vendi comunque» (la decisione resta a chi è al banco). Regole in modules/sales/counter-availability.ts.
 // =============================================================================
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
+import { createContext, useCallback, useEffect, useMemo, useState, useTransition, type ReactNode } from 'react';
 import Link from 'next/link';
 import { producedHref } from '@/lib/production-links';
 import { parsePieces, saleAmount } from '@/modules/sales/amounts';
@@ -53,7 +53,11 @@ const fmt = (n: number) => n.toLocaleString('it-IT');
 /** Esito ignoto: la richiesta è partita ma la risposta non è arrivata. Non si può dire «niente è stato registrato». */
 const LOST_RESPONSE = 'Non ho ricevuto la risposta: non so se la vendita è stata registrata. Tocca di nuovo «Registra vendita»: se era già registrata non viene duplicata.';
 
-export function QuickSale({ initialPiece, products, canWrite, compact = false, pickupsNote = null, day }: {
+// La scheda degli allergeni segue le righe del carrello senza far parte della vendita.
+export const CartRecipeIds = createContext<readonly string[]>([]);
+
+export function QuickSale({ initialPiece, products, canWrite, compact = false, pickupsNote = null, day, children }: {
+  children?: ReactNode;
   initialPiece?: string;
   products: QuickSaleProduct[];
   canWrite: boolean;
@@ -323,6 +327,7 @@ export function QuickSale({ initialPiece, products, canWrite, compact = false, p
           Vendita manuale
         </Link>
       )}
+      {children && <CartRecipeIds.Provider value={lines.map(p => p.recipeId)}>{children}</CartRecipeIds.Provider>}
       <ConfirmDialog
         open={warning !== null}
         onClose={closeWarning}

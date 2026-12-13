@@ -1,4 +1,5 @@
 import { businessToday } from '@/lib/business-calendar';
+import { DatabaseError } from '@/lib/errors';
 import type { IngredientRequirement } from '@/modules/reporting/types';
 import { planPreparations } from './preparation-plan';
 import { requireOrgId } from '@/modules/identity/service';
@@ -45,14 +46,26 @@ export async function configurePreparation(raw: unknown) {
 }
 
 export async function makePreparation(raw: unknown) {
+  return (await makePreparationWithReceipt(raw)).message;
+}
+
+// Il sito mostra il messaggio. L’agente usa anche il codice assegnato dalla stessa
+// transazione per aprire la scheda del lotto, anche dopo un reinvio della conferma.
+export async function makePreparationWithReceipt(raw: unknown) {
   await requireOrgId();
   const data = makePreparationSchema.parse(raw);
-  const receipt = preparationReceipt.parse(await repo.postBase({
+  const result = preparationReceipt.safeParse(await repo.postBase({
     p_recipe: data.recipeId, p_doses: data.doses, p_actual: data.actual, p_key: data.requestKey,
     p_expected: data.expected,
   }));
+  // Un esito illeggibile dopo la chiamata non prova che il carico sia fallito.
+  if (!result.success || result.data.quantity !== data.actual || !result.data.lot_number.trim()) {
+    throw new DatabaseError('Non ho potuto verificare la ricevuta del semilavorato.');
+  }
+  const receipt = result.data;
   const price = receipt.unit_cost == null ? 'Costo non disponibile. Manca almeno un prezzo.'
     : formatUnitPrice(receipt.unit_cost, receipt.unit);
   const action = receipt.replayed ? 'Carico già registrato' : 'Carico registrato';
-  return `${action} · ${formatQuantityFull(receipt.quantity)} ${receipt.unit} · lotto ${receipt.lot_number} · scadenza ${receipt.expiry_date.split('-').reverse().join('/')} · ${price}`;
+  const message = `${action} · ${formatQuantityFull(receipt.quantity)} ${receipt.unit} · lotto ${receipt.lot_number} · scadenza ${receipt.expiry_date.split('-').reverse().join('/')} · ${price}`;
+  return { message, receipt };
 }

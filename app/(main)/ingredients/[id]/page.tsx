@@ -9,6 +9,10 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getIngredient, listSuppliers, getPriceOrigins, getPriceHistory } from '@/modules/catalog/service';
+import { AgentEntry } from '@/components/agent/AgentEntry';
+import { AllergenForm } from '@/components/production/AllergenForms';
+import { getDeclaration } from '@/modules/production/allergen-service';
+import { settleSources } from '@/lib/source-status';
 import { getPreparationForProduct } from '@/modules/production/preparation-service';
 import { getLevelForIngredient, listMovementsWithSources } from '@/modules/inventory/service';
 import { movementTypeLabel } from '@/modules/inventory/answer';
@@ -50,6 +54,9 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
     getPriceHistory(params.id, 20).catch(() => null),
     getPreparationForProduct(params.id),
   ]);
+  const sheet = base ? null : await settleSources(
+    { declaration: getDeclaration(ingredient.id) }, { declaration: 'scheda degli allergeni del fornitore' },
+  );
   const origin = origins?.get(params.id) ?? null;
   const expected = openLines === null ? null : expectedStock(openLines, level?.unit ?? ingredient.unit);
 
@@ -67,6 +74,10 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
         </div>
       </div>
 
+      {ingredient.isActive && <AgentEntry day="Oggi" subject={ingredient.name} className="mb-4" autoAsk
+        questions={[{ label: 'Allergeni e tracce', ask: base
+          ? { question: 'allergeni.ricetta', recipeId: base.recipe_id }
+          : { question: 'allergeni.ingrediente', ingredientProductId: ingredient.id } }]} />}
       {base ? <section className="space-y-2 rounded-xl border border-border bg-surface-2 p-4">
         <h2 className="font-semibold">Semilavorato del laboratorio</h2>
         <p>{formatQuantityFull(base.available ?? 0)} {ingredient.unit} disponibili
@@ -85,6 +96,13 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
         expected={expected}
         canAdjust={session.role !== 'viewer'}
       />}
+
+      {sheet && (
+        <div className="mt-4">
+          <AllergenForm kind="ingredient" id={ingredient.id} canEdit={session.role !== 'viewer'}
+            value={sheet.values.declaration ?? null} read={sheet.reads.declaration} />
+        </div>
+      )}
 
       {/* V4 → ADR 007 — Provenienza: prezzo → ultimo evento del registro → fattura/ordine; storico dagli eventi. */}
       <section id="prezzo" className="mt-6 rounded-xl border border-border bg-surface-2 p-5" data-testid="ingredient-price-origin">

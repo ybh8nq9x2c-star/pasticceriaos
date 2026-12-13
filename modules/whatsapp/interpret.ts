@@ -18,6 +18,7 @@ import {
   answerQty, buildVocabulary, findDates, findQuantities, fold, formatQty, minutesOf, STOPWORDS, tokenize, words,
   type DateMention, type Quantity, type Token,
 } from './language';
+import { laboratoryIntent, preparationReply } from './laboratory';
 import { convertQty } from '@/modules/goods-receipts/units';
 import { OVEN_DURATIONS } from '@/modules/production/oven-schedule';
 import { findMentions, type Ambiguity, type Mention, type Ref } from './resolve';
@@ -85,7 +86,7 @@ const pageDayWord = (ctx: InterpretContext): string => {
 };
 const planDay = (future: { iso: string } | null | undefined, ctx: InterpretContext): string => future?.iso ?? ctx.defaultDay ?? ctx.today;
 
-interface Clause {
+export interface Clause {
   tokens: Token[];
   text: string;
   said: string;
@@ -811,7 +812,7 @@ function previousRecipe(ctx: InterpretContext): RecipeRef | null {
   if (!prev) return null;
   const payload = prev.payload as { items?: { recipeId?: unknown }[]; recipeId?: unknown; recipeIds?: unknown[] };
   const ids = prev.actionId === COVERAGE ? (payload.items ?? []).map((i) => i.recipeId)
-    : RECIPE_FOLLOW.has(prev.actionId) ? [payload.recipeId]
+    : RECIPE_FOLLOW.has(prev.actionId) || ['production.allergens', 'production.preparations'].includes(prev.actionId) ? [payload.recipeId]
       : prev.actionId === 'sales.top_products' ? (payload.recipeIds ?? []) : [];
   if (ids.length !== 1) return null;
   return ctx.catalog.recipes.find((r) => r.id === ids[0]) ?? null;
@@ -820,6 +821,7 @@ function previousRecipe(ctx: InterpretContext): RecipeRef | null {
 /** Gli ingredienti dell'ultima consultazione che sono ancora nel catalogo di adesso («e chi me lo fornisce?»). */
 function previousIngredients(ctx: InterpretContext): string[] {
   const prev = ctx.previous;
+  if (prev?.actionId === 'production.allergens') return ctx.catalog.ingredients.filter(i => i.id === prev.payload.ingredientProductId).map(i => i.id);
   if (!prev || !INGREDIENT_FOLLOW.has(prev.actionId)) return [];
   const ids = (prev.payload as { ingredientProductIds?: unknown }).ingredientProductIds;
   if (!Array.isArray(ids)) return [];
@@ -1027,6 +1029,9 @@ function interpretClause(clause: Clause, ctx: InterpretContext): Outcome[] {
   if (skip) return [skip];
   const odd = qualifierQuestion(clause);
   if (odd) return [odd];
+  const follow = !!ctx.previous && (ctx.previous.asked || FOLLOW_LEAD.test(clause.text)) && elliptical(clause) && !clause.quantities.length;
+  const laboratory = laboratoryIntent(clause, ctx, follow, previousRecipe(ctx), previousIngredients(ctx));
+  if (laboratory) return [laboratory];
   const others = clause.recipes.length + clause.ingredients.length + clause.recipeDoubts.length + clause.ingredientDoubts.length > 0;
   const lost = strangerOutcome(clause, others);
   if (lost && !others) return [lost];
@@ -1596,6 +1601,7 @@ function whetherDone(o: Outcome, clause: Clause, ctx: InterpretContext): Outcome
     // Ciò che è stato sfornato oggi sta nel registro del banco: pezzi prodotti, venduti e rimasti (il piano di oggi
     // direbbe le dosi previste, non i pezzi ottenuti).
     case 'produced': return read('counter.remaining');
+    case 'preparation': return read('production.preparations', frame.recipeId ? { recipeId: frame.recipeId } : {});
     case 'order': case 'order_ref': return read('orders.status', { supplierId: frame.supplierId ?? clause.suppliers[0]?.ref.id ?? null });
     case 'arrival': return frame.ingredientId ? movements(frame.ingredientId, 'all') : read('receipts.query');
     // Il magazzino non ha una voce «conteggio»: un conteggio salvato è una rettifica. Lo si dice, poi si mostrano i movimenti.
@@ -1841,6 +1847,7 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
   const quantities = findQuantities(tokens, spans(dates));
   const first = quantities[0] ?? null;
   const frame = structuredClone(pending.frame) as Frame;
+  if (frame.kind === 'preparation') return preparationReply(frame, analyse(tokens, ctx), ctx, pending.field);
   const rebuild = (f: Frame): Outcome => buildFrame(f, ctx.catalog, []);
   const recipeItems = (f: Frame): RecipeItem[] | null =>
     f.kind === 'plan' || f.kind === 'produced' || f.kind === 'booking' || f.kind === 'check' ? f.items
@@ -2118,6 +2125,7 @@ export function amendFrame(original: Frame, reply: string, ctx: InterpretContext
   const tokens = tokenize(said, buildVocabulary(names));
   const clause = analyse(tokens, ctx);
   const frame = structuredClone(original) as Frame;
+  if (frame.kind === 'preparation') return preparationReply(frame, clause, ctx, 'amend');
   const day = clause.dates.find((d) => !d.past);
   const remove = /\b(?:togli|rimuovi|elimina|senza)\b/u.test(clause.text);
   let changed = false;

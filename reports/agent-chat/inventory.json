@@ -4,6 +4,42 @@
  "rule": "Domande trasversali e funzioni del sito che il campione reports/reduction-system/activity-sample.json (44 attività, invariato) non misura. «roles» = chi usa la funzione sul sito. «expect» = firme degli esiti dell'interprete (vedi modules/whatsapp/__tests__/outcome-signature.ts). Lo stato dice dove arriva la richiesta: chat (azione del registro), partial (azione + limite dichiarato), site_only (si indica dove sul sito), not_recorded (BakeryOS non ha il dato), refused (vietato dal canale), explained (non è un'operazione: la chat spiega come si fa), courtesy, help (aiuto generico, voluto), not_covered (lacuna aperta).",
  "cases": [
   {
+   "id": "LAB03",
+   "area": "Produzione",
+   "said": "modifica gli allergeni della crostata",
+   "roles": ["owner", "baker"],
+   "status": "site_only",
+   "expect": ["guide:site.allergens"],
+   "before": ["help"]
+  },
+  {
+   "id": "LAB04",
+   "area": "Produzione",
+   "said": "configura un semilavorato",
+   "roles": ["owner", "baker"],
+   "status": "site_only",
+   "expect": ["guide:site.preparations"],
+   "before": ["help"]
+  },
+  {
+   "id": "LAB01",
+   "area": "Produzione",
+   "said": "Quali semilavorati ho?",
+   "roles": ["owner", "baker", "viewer"],
+   "status": "chat",
+   "expect": ["read:production.preparations"],
+   "before": ["help"]
+  },
+  {
+   "id": "LAB02",
+   "area": "Produzione",
+   "said": "Etichette di oggi",
+   "roles": ["owner", "baker", "viewer"],
+   "status": "chat",
+   "expect": ["read:production.allergens"],
+   "before": ["help"]
+  },
+  {
    "id": "P01",
    "area": "Produzione",
    "said": "cosa c'è in piano per sabato?",
@@ -735,15 +771,19 @@
    "id": "R20",
    "area": "Ricette e anagrafiche",
    "said": "che allergeni ha la crostata?",
-   "roles": [],
-   "status": "not_recorded",
+   "roles": [
+    "owner",
+    "baker",
+    "viewer"
+   ],
+   "status": "chat",
    "expect": [
-    "guide:none.nutrition"
+    "read:production.allergens"
    ],
    "before": [
     "help"
    ],
-   "note": "All'import gli allergeni finiscono nelle note, non in un campo della ricetta."
+   "note": "La ricetta descrive le schede attuali. Per il dato storico si chiede il codice del lotto."
   },
   {
    "id": "R21",

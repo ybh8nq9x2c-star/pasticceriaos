@@ -149,3 +149,4 @@
 !exclude 119_pos_receipts_down.sql
 120_preparation_sources.sql
 121_preparations.sql
+122_allergen_lots.sql

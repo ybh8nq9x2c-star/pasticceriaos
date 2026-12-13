@@ -113,7 +113,8 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
       // Se nessuno la prende (codice non arrivato) l'errore non resta senza gestione: la chat rilegge da sé.
       opening.current.catch(() => undefined);
     }
-    const only = questions.length === 1 ? questions[0] : null;
+    const predefined = questions.filter(q => q.ask);
+    const only = predefined.length === 1 ? predefined[0] : null;
     if (next && autoAsk && only?.ask && !reply && !pending) run(only);
   };
 

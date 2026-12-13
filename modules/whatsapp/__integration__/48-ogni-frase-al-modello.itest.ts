@@ -53,6 +53,17 @@ beforeAll(async () => {
   tg = new TelegramTestChat(CHAT, w.chat);
 });
 
+describe('dati di laboratorio', () => {
+  it('con Haiku attivo legge schede e codici dal gestionale senza riscrivere il messaggio', async () => {
+    await reset();
+    tg.claude = deps('haiku');
+    expect(tgText(await tg.say('Che allergeni ha la brioche?'))).toContain('Ricetta attuale');
+    expect(tgText(await tg.say('Etichetta lotto SL-20261212-ABC123EF'))).toContain('Non trovo un lotto');
+    expect(tgText(await tg.say('Quali semilavorati ho?'))).toContain('semilavorati configurati');
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe('modalità spenta', () => {
   it('off: zero chiamate su una lettura riconosciuta', async () => {
     await reset();

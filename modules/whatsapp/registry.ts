@@ -21,6 +21,8 @@ import { ZodError } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import type { Action, ActionContext, PreviewResult, ReadAction, ReadAnswer, Receipt, WriteAction } from './contract';
 import { reasonOf } from './errors';
+import { preparations, makePreparation } from './handlers/preparations';
+import { allergens } from './handlers/allergens';
 import * as production from './handlers/production';
 import * as orders from './handlers/orders';
 import { orderFromPlan } from './handlers/plan-orders';
@@ -43,7 +45,7 @@ import { ingredientInfo, movements, recipeMargin, recipeView } from './handlers/
 const LIST: Action[] = [
   production.planView, production.requirements, production.planSet, production.planMove, production.quickProduce, production.planComplete, production.applyTemplate,
   // «Ne sono uscite 54 invece di 60»: la sfornata del piano di oggi riconosciuta dai pezzi previsti (stesso servizio).
-  production.outputActual,
+  production.outputActual, preparations, makePreparation, allergens,
   orders.status, orders.draftCreate, orders.send, orders.cancel, placeShared,
   // «Mancano ingredienti per il piano»: un tocco ordina e invia, un fornitore per ordine.
   orderFromPlan,

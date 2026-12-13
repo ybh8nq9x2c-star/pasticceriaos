@@ -179,6 +179,18 @@ export const GUIDE: GuideEntry[] = [
     examples: ['quali fornitori abbiamo?', 'quanti clienti abbiamo?', 'quali ingredienti abbiamo?'],
   },
   {
+    id: 'site.allergens', kind: 'site', when: 'early',
+    test: /\b(?:imposta|modifica|cambia|conferma|salva|aggiorna)\b.*\b(?:allergen\w*|tracce)\b/u,
+    reply: 'Per aggiornare gli allergeni apri Ingredienti › Allergeni e composizione o Ricette › Verifica di laboratorio. Qui puoi consultare le schede e i lotti.',
+    examples: ['modifica gli allergeni della crostata', 'aggiorna le tracce del latte'],
+  },
+  {
+    id: 'site.preparations', kind: 'site', when: 'early',
+    test: /\b(?:configura|imposta|modifica|crea)\b.*\bsemilavorat[oi]\b/u,
+    reply: 'Configura il semilavorato nella scheda della ricetta sul sito. Per caricare un lotto qui, scrivi nome, dosi e quantità ottenuta.',
+    examples: ['configura un semilavorato'],
+  },
+  {
     id: 'site.lots', kind: 'site', when: 'early',
     test: /\b(?:che|quale|quali|qual e|di che|da che|in che) lott[oi]\b|\btracciabilit\w*\b|\blott[oi] (?:usat|impiegat|utilizzat|aperti|attivi|in magazzino)\w*/u,
     unless: /\b(?:arrivat\w*|consegnat\w*|ricevut\w*|scaricat\w*)\b/u,
@@ -189,9 +201,9 @@ export const GUIDE: GuideEntry[] = [
   // ── Dati che BakeryOS non registra ─────────────────────────────────────────
   {
     id: 'none.nutrition', kind: 'not_recorded', when: 'early',
-    test: /\b(?:calori[ae]|kcal|valori nutrizionali|nutrizional\w*|allergen\w*|grassi saturi|tabella nutrizionale)\b/u,
-    reply: 'BakeryOS non registra calorie, valori nutrizionali né allergeni come dati della ricetta: non ho un valore da darti. Della ricetta conosco ingredienti, dosi, porzioni e costo («cosa c\'è nella crostata?»).',
-    examples: ['quante calorie ha la brioche?', 'che allergeni ha la crostata?'],
+    test: /\b(?:calori[ae]|kcal|valori nutrizionali|nutrizional\w*|grassi saturi|tabella nutrizionale)\b/u,
+    reply: 'BakeryOS non registra le calorie né gli altri valori nutrizionali. Puoi chiedermi gli ingredienti e le dosi della ricetta.',
+    examples: ['quante calorie ha la brioche?', 'quali sono i valori nutrizionali della crostata?'],
   },
   {
     id: 'none.staff', kind: 'not_recorded', when: 'early',

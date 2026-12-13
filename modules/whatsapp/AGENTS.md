@@ -476,6 +476,24 @@ l'ordine confermato per primo, quello senza ordine (giacenza prima/dopo) è supe
 mio riepilogo qualcosa è cambiato…» con la versione aggiornata e un pulsante nuovo, e serve un tocco in più. È la
 stessa proposta: il vecchio pulsante, dopo, risponde «Già fatto» con la stessa ricevuta.
 
+## Semilavorati e allergeni (13 dicembre 2026)
+
+`laboratory.ts` riconosce le consultazioni e le preparazioni nel motore comune. Le quantità e il codice del lotto
+restano quelli del messaggio originale anche se Telegram ha la riformulazione attiva. In `catalog.ts` il legame
+fra una ricetta e il suo prodotto di magazzino viene da `preparations.product_id`.
+
+- `production.preparations` legge le basi e la scorta utilizzabile oggi. L’offerta «Allergeni del lotto» porta a
+  una lettura del registro con il codice mostrato. `takeChoice` la esegue con i permessi di adesso.
+- `production.make_preparation` usa il quadro `preparation`. Chiede i campi mancanti, distingue le dosi dalla
+  quantità totale ottenuta e passa la chiave della proposta a `makePreparationWithReceipt`. La correzione
+  invalida il pulsante precedente. La conferma è riservata a titolare e laboratorio. La ricevuta indica la
+  scheda di quel lotto tramite `receipt.next`. La configurazione della base rimane sul sito.
+- `production.allergens` legge la dichiarazione della materia prima, l’anteprima di una ricetta o le schede
+  storiche dei lotti. Le domande successive sullo stesso lotto conservano i vincoli sulla ricetta e sulla giornata.
+  La stampa è un collegamento al sito solo per il lotto verificato. Mai dedurre allergeni dal nome o dalla ricetta
+  corrente di un lotto storico. Si veda [ADR 021](../../docs/adr/021-allergeni.md).
+- Prove in `50-laboratorio.itest.ts` nei due canali e `9994-allergeni.spec.ts` nel browser.
+
 ## Produzione, banco e lotti: un fatto, una volta (ADR 015 · R4)
 
 `handlers/production.ts`, `handlers/counter.ts`, `handlers/inventory.ts`. Regole da non rompere:
@@ -711,7 +729,9 @@ collegamenti alle pagine; sotto c'è lo stesso campo libero.
 | Oggi (scheda Domani) | Verifica i ritiri di domani · Verifica cosa manca nel piano | messaggio scritto nella conversazione (`bookings.coverage`, `production.plan_check`) |
 | Produzione › piano | Verifica cosa manca (bozza) · Registra la sfornata | `site-agent.ts` (`production.simulate`) · flusso esistente (`#plan-atto`) |
 | Ricevimento con ordine | Confronta con l'ordine | `site-agent.ts`: ordinato / arrivato / residuo per riga |
-| Banco | Prossimi ritiri | `site-agent.ts`: `bookings.coverage` di oggi |
+| Produzione | Semilavorati disponibili · Allergeni e lotti di oggi · Registra semilavorato | Conversazione, carico solo con conferma |
+| Ricette e Ingredienti | Allergeni e tracce | Richiesta predefinita con l’id della scheda, `production.allergens` |
+| Banco | Prossimi ritiri · Allergeni e lotti di oggi | `bookings.coverage` di oggi e scorciatoia della conversazione |
 
 **Carico della pagina**: `AgentChat` è un import dinamico; conversazione, collegamento e sweep partono alla prima
 apertura del pannello. Aprire Oggi non legge eventi, catalogo o file dell'agente (collaudo 9991·A1).
@@ -806,6 +826,7 @@ motore con dati locali (titolare e viewer) e dalla route Telegram. **Il campione
   pagato**»). Una **domanda** sul passato che ha una voce di guida riceve la guida, non «è un racconto».
   Ogni voce ha esempi: `guide.test.ts` li fa passare dall'interprete vero, insieme a frasi che nessuna voce deve
   rubare.
+- Le voci `site.allergens` e `site.preparations` rimandano al sito per le modifiche delle schede e della configurazione della base. La voce `none.nutrition` riguarda i valori nutrizionali.
 - **Dipendenze**: dopo un rifiuto di `REFUSALS`, una frase che lo riprende («registrala di nuovo», «poi
   mandala») diventa `ignored: dependent`; una richiesta indipendente resta una proposta da confermare.
 - **Filo**: oltre a copertura, giacenza e costi, la domanda successiva vale per `recipes.view`,
@@ -1236,7 +1257,7 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
   contati una volta per tutte le infornate (nessuno sfalsamento per giro); personale e altre risorse non verificati.
   Il calcolo dei tempi del forno include tutta la preparazione anche quando ci sono semilavorati già pronti.
   Nel fabbisogno del piano, invece, la chat tiene conto delle scorte utilizzabili e indica le dosi da preparare.
-  Il carico dei semilavorati si registra dal sito, in Produzione.
+  Si può registrare il carico dal sito o dalla chat, una base per volta.
 - Nessuna prova contro Meta e OpenCode reali: vedi «Cosa manca per andare in produzione» nell'ADR.
 
 ## Telegram con Haiku, ipotesi e costo delle dosi
