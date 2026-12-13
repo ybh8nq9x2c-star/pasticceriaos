@@ -12,6 +12,7 @@
 // nessun doppio scarico). All'esito apre la ricevuta di passaggio della vendita.
 // =============================================================================
 
+import { saleAmount } from '@/modules/sales/amounts';
 import { useEffect, useState, useActionState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -169,11 +170,11 @@ export function RecordSaleForm({
     formAction(formData);
   }
 
-  const total = lines.reduce((s, l) => {
-    const q = parseFloat(l.quantity.replace(',', '.')) || 0;
-    const p = parseFloat(l.unitPrice.replace(',', '.')) || 0;
-    return s + q * p;
-  }, 0);
+  const filled = lines.filter(l => l.externalProductRef.trim());
+  const total = saleAmount(filled.map(l => ({
+    quantity: Number(l.quantity.replace(',', '.')),
+    unitPrice: l.unitPrice.trim() ? Number(l.unitPrice.replace(',', '.')) : null,
+  })));
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto">
@@ -315,7 +316,10 @@ export function RecordSaleForm({
             ))}
           </div>
 
-          {total > 0 && (
+          {filled.length > 0 && total == null && (
+            <p className="mt-3 text-sm text-warning-strong">Manca un prezzo. Per conteggiare l’incasso inserisci il prezzo di ogni riga.</p>
+          )}
+          {total != null && Number.isFinite(total) && (
             <div className="mt-4 pt-4 border-t border-divider flex justify-end text-sm">
               <span className="text-ink-muted">Totale:&nbsp;</span>
               <span className="font-mono font-semibold text-ink">

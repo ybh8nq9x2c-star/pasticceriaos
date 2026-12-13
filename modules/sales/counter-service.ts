@@ -14,7 +14,8 @@
 // =============================================================================
 
 import { createHash } from 'node:crypto';
-import { AuthError } from '@/lib/errors';
+import { piecePrice } from './amounts';
+import { AuthError, BusinessRuleError } from '@/lib/errors';
 import { requireOrgId, requireSession } from '@/modules/identity/service';
 import { getPickupSummary } from '@/modules/customers/service';
 import { romeDayStartIso } from '@/modules/inventory/answer';
@@ -71,6 +72,12 @@ function trace(step: 'avviso' | 'vendi_comunque' | 'vendita', key: string, check
   }));
 }
 
+export async function getCounterPrices(ids: string[]) {
+  // Un catalogo grande si legge a pagine, senza spedire migliaia di UUID nella URL.
+  const rows = await repo.readCounterPrices(await requireOrgId(), ids.length <= 100 ? ids : undefined);
+  return new Map(rows.map(r => [r.id, piecePrice(r.sell_price_per_portion, r.base_portions, r.yield_quantity, r.yield_unit)]));
+}
+
 export async function recordCounterSale(raw: unknown): Promise<CounterSaleResult> {
   const session = await requireSession();
   if (session.role === 'viewer') throw new AuthError('Non hai i permessi per registrare vendite.');
@@ -99,11 +106,21 @@ export async function recordCounterSale(raw: unknown): Promise<CounterSaleResult
     return { kind: 'confirm', check, fingerprint, changed: input.confirmed !== undefined };
   }
 
+  const prices = await getCounterPrices(input.lines.map(l => l.recipeId));
+  const pricedLines = input.lines.map(l => {
+    if (!prices.has(l.recipeId)) throw new BusinessRuleError('Prodotto non disponibile. Ricarica il banco.');
+    const current = prices.get(l.recipeId) ?? null;
+    if (l.shownPrice !== undefined && l.shownPrice !== current) {
+      throw new BusinessRuleError('Il prezzo è cambiato. Ricarica il banco e controlla il totale.');
+    }
+    const unitPrice = l.enteredPrice ?? current;
+    return { externalProductRef: l.name, productName: l.name, recipeId: l.recipeId, quantity: l.quantity, unitPrice };
+  });
   const summary = await ingestSale('manual', {
     externalSaleId: input.externalSaleId,
     source: 'manual',
     notes: check.needsConfirm ? `Vendita al banco. ${overrideNote(check)}` : 'Vendita al banco',
-    lines: input.lines.map((l) => ({ externalProductRef: l.name, productName: l.name, recipeId: l.recipeId, quantity: l.quantity })),
+    lines: pricedLines,
   });
   trace(check.needsConfirm ? 'vendi_comunque' : 'vendita', input.externalSaleId, check);
   return { kind: 'recorded', saleId: summary.saleId, replayed: false, overridden: check.needsConfirm, summary };

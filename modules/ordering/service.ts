@@ -105,6 +105,14 @@ export async function listOrdersPage(raw: { state: string | null; q: string; pag
   return { ...result, pageSize: ORDER_PAGE_SIZE, supplierSearchTooBroad, segments: view ? 'state' : 'open-closed' };
 }
 
+export async function lastSentOrder() {
+  return repo.lastSentOrder(await requireOrgId());
+}
+
+export async function incomingOrders() {
+  return repo.incomingOrders(await requireOrgId());
+}
+
 export async function getOrder(id: string): Promise<PurchaseOrder> {
   const order = await repo.getOrderById(id);
   await assertOrderInOrg(order);

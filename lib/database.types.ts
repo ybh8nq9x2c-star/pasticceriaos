@@ -687,6 +687,13 @@ export interface Database {
         };
         Relationships: [
           {
+            foreignKeyName: 'order_line_items_ingredient_product_id_fkey';
+            columns: ['ingredient_product_id'];
+            isOneToOne: false;
+            referencedRelation: 'ingredient_products';
+            referencedColumns: ['id'];
+          },
+          {
             foreignKeyName: 'order_line_items_purchase_order_id_fkey';
             columns: ['purchase_order_id'];
             isOneToOne: false;

@@ -48,12 +48,14 @@ const EMPTY_ROW = (): LineRow => ({
 export function NewOrderForm({
   suppliers,
   ingredients,
+  initialReview = false,
   initialSupplierId,
   initialRows,
   prefillNote,
 }: {
   suppliers: SupplierOption[];
   ingredients: IngredientOption[];
+  initialReview?: boolean;
   initialSupplierId?: string;
   initialRows?: PrefillRow[];
   prefillNote?: string;
@@ -72,7 +74,7 @@ export function NewOrderForm({
 
   // Flusso onesto (Task 2): comporre → RIVEDERE → creare bozza. Nessun invio
   // cieco: il primo pulsante porta alla preview, non alla creazione.
-  const [reviewing, setReviewing] = useState(false);
+  const [reviewing, setReviewing] = useState(initialReview);
   const [localError, setLocalError] = useState<string | null>(null);
 
   // Se il server torna un errore (validazione lato service), esci dalla review
@@ -182,7 +184,7 @@ export function NewOrderForm({
       {prefillNote && (
         <div className="mb-6 rounded-xl bg-primary-light border border-primary-soft p-4">
           <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary-hover">
-            <ClipboardList size={15} aria-hidden="true" className="shrink-0" /> Bozza generata dal fabbisogno
+            <ClipboardList size={15} aria-hidden="true" className="shrink-0" /> {initialReview ? 'Ripeti ultimo ordine' : 'Bozza generata dal fabbisogno'}
           </p>
           <p className="text-xs text-ink-muted mt-1">{prefillNote}</p>
         </div>
@@ -294,7 +296,7 @@ export function NewOrderForm({
                 name="notes"
                 rows={2}
                 maxLength={2000}
-                defaultValue={prefillNote ? `Riordino da fabbisogno piano produzione.` : undefined}
+                defaultValue={prefillNote && !initialReview ? `Riordino da fabbisogno piano produzione.` : undefined}
                 className="w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-focus resize-none"
               />
             </div>
@@ -362,7 +364,7 @@ export function NewOrderForm({
                     </select>
                     <input
                       type="number"
-                      step="0.01"
+                      step="0.0001"
                       min="0"
                       placeholder="€/u"
                       value={row.unitPriceSnapshot}

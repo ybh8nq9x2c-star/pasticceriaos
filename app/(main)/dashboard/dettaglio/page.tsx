@@ -49,6 +49,8 @@ import { CloseDayCard } from '@/components/dashboard/CloseDayCard';
 import { ActivationChecklist } from '@/components/dashboard/ActivationChecklist';
 import { ContextSwitcher } from '@/components/today/ContextSwitcher';
 import { ResumeQueue } from '@/components/today/ResumeQueue';
+import { getCounterPrices } from '@/modules/sales/counter-service';
+import { getSalesRegime } from '@/modules/sales/analytics';
 import { QuickSale } from '@/components/banco/QuickSale';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import type { DashboardSummary } from '@/modules/reporting/types';
@@ -205,6 +207,9 @@ export default async function TodayPage() {
     .filter((p) => p.status !== 'completed' && p.status !== 'cancelled' && p.planDate <= today)
     .map((p) => ({ id: p.id, planDate: p.planDate }));
   const leftovers = finishedGoods.filter((g) => g.remainingTheoretical > 0);
+  const salesRegime = context === 'banco' ? await getSalesRegime().catch(() => null) : null;
+  const prices = salesRegime?.regime === 'manual' && reads.finishedGoods.ok
+    ? await getCounterPrices(leftovers.map(g => g.sellableProductId)).catch(() => null) : null;
   const closeDaySteps = buildCloseDaySteps({
     pendingPlans: openPlansForClose,
     leftoverProducts: leftovers.map((g) => ({ name: g.productName, remaining: g.remainingTheoretical })),
@@ -792,12 +797,16 @@ export default async function TodayPage() {
         <h2 id="vendita-rapida" className="font-semibold text-sm text-ink-muted">Vendita rapida</h2>
         <Link href="/banco" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Banco →</Link>
       </div>
-      {reads.finishedGoods.ok && (
+      {reads.finishedGoods.ok && (prices ? (
         <QuickSale
+          day={today}
           canWrite={session.role !== 'viewer'}
-          products={leftovers.map((g) => ({ recipeId: g.sellableProductId, name: g.productName, remaining: g.remainingTheoretical }))}
+          products={leftovers.map(g => ({
+            recipeId: g.sellableProductId, name: g.productName, remaining: g.remainingTheoretical,
+            unitPrice: prices.get(g.sellableProductId) ?? null,
+          }))}
         />
-      )}
+      ) : <p>{salesRegime?.regime === 'pos' ? 'Registra la vendita alla cassa.' : 'Vendita rapida non disponibile.'}</p>)}
       <SourceStamp source={src('finishedGoods')} retryHref="/dashboard/dettaglio" section="vendita-rapida" />
     </section>
   );

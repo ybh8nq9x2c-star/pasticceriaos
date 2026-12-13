@@ -5,6 +5,10 @@
 
 'use server';
 
+import { cookies } from 'next/headers';
+import { requireSession } from '@/modules/identity/service';
+import { listRecipes } from '@/modules/catalog/service';
+import { favoritesCookie, favoriteIds } from './favorites';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { getErrorMessage } from '@/lib/errors';
@@ -128,6 +132,24 @@ export async function updatePlanAction(
 /** V5 (T5): l'esito porta il piano del giorno, dove si legge l'esito completo. */
 export type QuickProduceState = ActionState | { status: 'success'; message?: string; planId: string | null };
 
+export async function saveFavoritesAction(_prev: ActionState, data: FormData): Promise<ActionState> {
+  try {
+    const session = await requireSession();
+    if (session.role === 'viewer') return { status: 'error', error: 'Profilo in sola lettura.' };
+    const ids = favoriteIds.safeParse(data.getAll('recipe'));
+    if (!ids.success) return { status: 'error', error: 'Scegli al massimo quattro ricette diverse.' };
+    const active = new Set((await listRecipes()).map(r => r.id));
+    if (ids.data.some(id => !active.has(id))) return { status: 'error', error: 'Una ricetta non è più disponibile.' };
+    (await cookies()).set(favoritesCookie(session), ids.data.join(','), {
+      httpOnly: true, sameSite: 'lax', path: '/production', maxAge: ids.data.length ? 31536000 : 0,
+    });
+    revalidatePath('/production');
+    return { status: 'success' };
+  } catch (error) {
+    return { status: 'error', error: getErrorMessage(error) };
+  }
+}
+
 export async function quickProduceAction(
   _prev: QuickProduceState,
   formData: FormData,
@@ -150,6 +172,7 @@ export async function quickProduceAction(
   revalidatePath('/inventory/movements');
   revalidatePath('/dashboard');
   revalidatePath('/production');
+  revalidatePath('/banco');
   return { status: 'success', message: res.summary, planId: res.planId };
 }
 

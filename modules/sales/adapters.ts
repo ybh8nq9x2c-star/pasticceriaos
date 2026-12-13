@@ -8,6 +8,7 @@
 
 import { romeLocalInstant } from '@/lib/business-calendar';
 import { BusinessRuleError } from '@/lib/errors';
+import { lineCents, saleAmount } from './amounts';
 import { manualSaleSchema } from './schemas';
 import type { CanonicalSale } from './types';
 
@@ -35,7 +36,7 @@ export const manualSaleAdapter: SaleAdapter = {
       externalSaleId: input.externalSaleId,
       source: input.source,
       soldAt: instant,
-      totalAmount: input.totalAmount ?? null,
+      totalAmount: input.totalAmount ?? saleAmount(input.lines),
       customerId: input.customerId ?? null,
       notes: input.notes ?? null,
       lines: input.lines.map((l) => ({
@@ -44,6 +45,7 @@ export const manualSaleAdapter: SaleAdapter = {
         productName: l.productName ?? l.externalProductRef,
         quantity: l.quantity,
         unitPrice: l.unitPrice ?? null,
+        lineAmount: l.unitPrice == null ? null : lineCents(l.quantity, l.unitPrice) / 100,
         recipeId: l.recipeId ?? null,
       })),
     };

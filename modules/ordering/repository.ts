@@ -68,6 +68,38 @@ export async function listOrders(orgId: string): Promise<PurchaseOrderListItem[]
   return r.data.map(toListItem);
 }
 
+export async function lastSentOrder(orgId: string) {
+  const db = await createClient();
+  const { data, error } = await db.from('purchase_orders')
+    .select('id,order_date,suppliers!inner(name,is_active)')
+    .eq('organization_id', orgId).eq('suppliers.is_active', true)
+    .is('marketplace_order_id', null).not('sent_at', 'is', null)
+    .in('status', ['sent', 'confirmed', 'partial', 'received'])
+    .or('dispatch_outcome.is.null,dispatch_outcome.in.(manual,delivered)')
+    .order('sent_at', { ascending: false }).order('id').limit(1).maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return data && { id: data.id, orderDate: data.order_date, supplierName: data.suppliers.name };
+}
+
+/** Anteprima dei primi tre arrivi. L'elenco completo resta in Ordini. */
+export async function incomingOrders(orgId: string) {
+  const db = await createClient();
+  const { data, error } = await db.from('purchase_orders')
+    .select('*, suppliers(name), order_line_items(id,quantity_ordered,quantity_received,unit,unit_price_snapshot,ingredient_products(name))')
+    .eq('organization_id', orgId).is('marketplace_order_id', null)
+    .in('status', ['sent', 'confirmed', 'partial'])
+    .or('dispatch_outcome.is.null,dispatch_outcome.in.(manual,delivered)')
+    .order('expected_date', { nullsFirst: false }).order('sent_at', { ascending: false }).order('id').limit(3);
+  if (error) throw mapSupabaseError(error);
+  return data.map(row => ({
+    ...toListItem(row),
+    contents: row.order_line_items.flatMap(i => {
+      const remaining = i.quantity_ordered - (i.quantity_received ?? 0);
+      return remaining > 0 ? [`${i.ingredient_products?.name ?? 'Ingrediente'} ${remaining.toLocaleString('it-IT')} ${i.unit}`] : [];
+    }).join(' · '),
+  }));
+}
+
 export interface OrderPageFilter {
   /**
    * Gruppi di stati mostrati uno dopo l'altro (es. prima gli aperti, poi lo storico): la pagina

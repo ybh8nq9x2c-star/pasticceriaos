@@ -9,7 +9,7 @@ export const manualSaleLineSchema = z.object({
   externalProductRef: z.string().trim().min(1, 'Prodotto obbligatorio'),
   productName: z.string().trim().min(1).optional(),
   quantity: z.coerce.number().positive('La quantità deve essere positiva'),
-  unitPrice: z.coerce.number().min(0).optional().nullable(),
+  unitPrice: z.preprocess(v => typeof v === 'string' && !v.trim() ? null : v, z.coerce.number().finite().min(0).optional().nullable()),
   recipeId: z.string().uuid().optional().nullable(),
   externalLineId: z.string().trim().min(1).optional().nullable(),
 });
@@ -53,6 +53,9 @@ export const counterSaleSchema = z.object({
       recipeId: z.string().uuid(),
       name: z.string().trim().min(1).max(200),
       quantity: z.coerce.number().int().positive().max(100000),
+      // Il server rilegge il listino prima della conferma. Un prezzo digitato vale solo per questa vendita.
+      shownPrice: z.number().finite().nonnegative().nullable().optional(),
+      enteredPrice: z.number().finite().nonnegative().max(9999999).multipleOf(0.01).optional(),
     }))
     .min(1, 'Almeno una riga')
     .max(100),

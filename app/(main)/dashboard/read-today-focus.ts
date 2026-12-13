@@ -56,6 +56,8 @@ export async function readTodayFocus(options: { channel?: boolean } = {}) {
     focus, today, canWrite,
     channel: await channelRead,
     orgName: session.organizationName, orgId: session.organizationId, userId: session.userId,
+    openReceipts: values.receipts ? Object.fromEntries(values.receipts.flatMap(r =>
+      r.purchaseOrderId ? [[r.purchaseOrderId, r.id]] : [])) : null,
     counter: values.counter, counterRead: reads.counter,
     plan, planRead: reads.plan,
   };

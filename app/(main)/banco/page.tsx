@@ -5,7 +5,7 @@ import { LinkPending } from '@/components/ui/LinkPending';
 import { formatDate } from '@/modules/whatsapp/language';
 import { requireSession } from '@/modules/identity/service';
 import { getFinishedGoodsTheoretical } from '@/modules/reporting/service';
-import { counterDay, getQuickSoldToday } from '@/modules/sales/counter-service';
+import { counterDay, getCounterPrices, getQuickSoldToday } from '@/modules/sales/counter-service';
 import { getPickupSummary } from '@/modules/customers/service';
 import { availabilityFromReads, availabilityNote, fmtPieces, freeLabel, uncertaintyNotes, unlinkedNote } from '@/modules/sales/counter-availability';
 import { getSalesDaily, getSalesRegime } from '@/modules/sales/analytics';
@@ -21,7 +21,8 @@ import { recordedStockFact } from '@/lib/fact-state';
 export const metadata: Metadata = { title: 'Banco' };
 export const dynamic = 'force-dynamic';
 
-export default async function BancoPage() {
+export default async function BancoPage({ searchParams }: { searchParams: Promise<{ pezzo?: string }> }) {
+  const { pezzo } = await searchParams;
   const session = await requireSession();
   // La giornata del laboratorio è quella di Roma, la stessa per registro, ritiri e controllo della vendita sul server.
   const today = counterDay();
@@ -34,6 +35,8 @@ export default async function BancoPage() {
   const manualSales = values.regime?.regime === 'manual';
   const cassa = values.cassa?.[0] ?? null;
   const goods = values.banco ?? [];
+  const availableIds = goods.filter(g => g.remainingTheoretical > 0).map(g => g.sellableProductId);
+  const prices = manualSales ? await getCounterPrices(availableIds).catch(() => null) : null;
   // Elenco dei ritiri: le prenotazioni di OGGI ancora aperte, dalla stessa lettura che calcola i pezzi liberi.
   // Prima si leggevano tutte le prenotazioni aperte (di ogni giorno, più le loro righe) per tenerne solo quelle
   // di oggi: una lettura che cresce con lo storico e che il Banco rifaceva a ogni vendita.
@@ -51,6 +54,7 @@ export default async function BancoPage() {
       const p = byRecipe.get(g.sellableProductId);
       return {
         recipeId: g.sellableProductId, name: g.productName, remaining: g.remainingTheoretical,
+        unitPrice: prices?.get(g.sellableProductId) ?? null,
         pickups: p ? { reserved: p.reserved, free: p.doubt ? p.doubt.free : p.free, freeLabel: freeLabel(p), doubtful: p.doubt !== null, note: availabilityNote(p), uncertain: uncertaintyNotes(p) } : undefined,
       };
     });
@@ -70,8 +74,9 @@ export default async function BancoPage() {
         <h2 id="vendita" className="text-2xl font-bold">Vendita rapida</h2>
         {/* Senza il registro del banco la vendita non si offre: la sezione è «non disponibile», non «parziale». */}
         <SourceStamp source={reads.banco.ok ? sectionSource([reads.banco, reads.righe]) : counterSource} section="vendita-rapida" retryHref={canWrite && reads.righe.ok ? undefined : '/banco'} />
-        {reads.banco.ok && <QuickSale products={products} canWrite={canWrite} compact pickupsNote={pickupsNote} day={today} />}
-        {canWrite && (
+        {!prices && <p role="alert">Prezzi non disponibili. Ricarica la pagina prima di vendere.</p>}
+        {prices && reads.banco.ok && <QuickSale initialPiece={canWrite ? products.find(p => p.recipeId === pezzo)?.recipeId : undefined} products={products} canWrite={canWrite} compact pickupsNote={pickupsNote} day={today} />}
+        {canWrite && (!prices || !reads.banco.ok) && (
           <Link href="/sales/new" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
             Vendita manuale
           </Link>

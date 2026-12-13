@@ -168,6 +168,7 @@ export async function changeOrderStatusAction(
 
   revalidatePath('/orders');
   revalidatePath(`/orders/${id}`);
+  revalidatePath('/dashboard');
   return { status: 'success', message: 'Stato ordine aggiornato.' };
 }
 
@@ -196,6 +197,7 @@ export async function sendOrdersBulkAction(orderIds: string[]): Promise<BulkSend
 
   revalidatePath('/orders');
 
+  revalidatePath('/dashboard');
   return { results, ...summarizeBulkSend(results) };
 }
 

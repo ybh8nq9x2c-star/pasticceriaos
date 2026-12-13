@@ -31,10 +31,14 @@ export function OrderReceiveSheet({
   order,
   open,
   onClose,
+  onReceived,
+  contents,
 }: {
   order: PurchaseOrderListItem | null;
   open: boolean;
   onClose: () => void;
+  onReceived?: (message: string) => void;
+  contents?: string;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +57,8 @@ export function OrderReceiveSheet({
         return;
       }
       onClose();
-      router.push(`/orders?flash=${encodeURIComponent(res.message ?? 'Ordine ricevuto')}`);
+      if (onReceived) onReceived(res.message ?? 'Ordine ricevuto');
+      else router.push(`/orders?flash=${encodeURIComponent(res.message ?? 'Ordine ricevuto')}`);
       router.refresh();
     });
   }
@@ -73,6 +78,7 @@ export function OrderReceiveSheet({
           </div>
         </div>
 
+        {contents && <p className="text-sm break-words">{contents}</p>}
         <p className="text-sm text-ink-muted">
           {isPartial
             ? 'Verranno caricate a magazzino le quantità ancora mancanti di questo ordine.'

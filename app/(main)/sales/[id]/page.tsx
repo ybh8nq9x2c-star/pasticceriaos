@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
 import { getSale, getSaleLines, listLinkableRecipes } from '@/modules/sales/service';
+import { formatCurrency } from '@/lib/utils';
 import { salePassage } from '@/lib/passage-receipt';
 import { PassageReceipt } from '@/components/shared/PassageReceipt';
 import { LinkSaleLinesForm } from './LinkSaleLinesForm';
@@ -70,7 +71,10 @@ export default async function SaleDetailPage(props: {
           Scontrino <span className="font-mono">{sale.externalSaleId}</span>
         </h1>
         <p className="text-sm text-ink-muted mt-1">
-          {dateFmt.format(new Date(sale.soldAt))} · {sale.source} · {sale.lineCount} righe
+          {dateFmt.format(new Date(sale.soldAt))} · {sale.source} · {sale.lineCount} {sale.lineCount === 1 ? 'riga' : 'righe'}
+        </p>
+        <p className="mt-2 font-semibold" data-testid="sale-detail-total">
+          {sale.totalAmount == null ? 'Totale non disponibile' : `Totale scontrino ${formatCurrency(sale.totalAmount)} €`}
         </p>
       </div>
 

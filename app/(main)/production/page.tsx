@@ -6,6 +6,11 @@
 // /production/quick porta qui conservando la ricetta.
 // =============================================================================
 
+import { cookies } from 'next/headers';
+import { requireSession } from '@/modules/identity/service';
+import { favoritesCookie, readFavorites } from '@/modules/production/favorites';
+import { FavoriteRecipes } from '@/components/production/FavoriteRecipes';
+import { getSalesRegime } from '@/modules/sales/analytics';
 import { businessDayOf } from '@/lib/business-calendar';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -45,6 +50,28 @@ function formatDate(iso: string) {
 }
 
 export const dynamic = 'force-dynamic';
+
+async function Favorites() {
+  const session = await requireSession();
+  if (session.role === 'viewer') return null;
+  const ids = readFavorites((await cookies()).get(favoritesCookie(session))?.value);
+  const recipes = await listRecipes().catch(() => null);
+  if (!recipes) return <p>Ricette preferite non disponibili.</p>;
+  if (!recipes.length) return null;
+  const [favorites, regime] = await Promise.all([
+    Promise.all(recipes.filter(r => ids.includes(r.id)).map(async recipe => {
+      const proposal = await getProducedProposal(recipe.id).catch(() => null);
+      return {
+        id: recipe.id, name: recipe.name,
+        output: proposal?.outputPerBatch ?? recipe.basePortions,
+        fingerprint: proposal?.fingerprint ?? null,
+      };
+    })),
+    ids.length ? getSalesRegime().catch(() => null) : null,
+  ]);
+  return <FavoriteRecipes recipes={recipes.map(({id, name}) => ({id, name}))}
+    favorites={favorites} manual={regime?.regime === 'manual'} />;
+}
 
 export default async function ProductionPage(props: { searchParams: Promise<{ registra?: string; recipe?: string }> }) {
   const searchParams = await props.searchParams;
@@ -104,6 +131,7 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
         }
       />
 
+      {!registering && <Favorites />}
       {registering && (
         <div className="mb-5">
           <QuickProduceForm

@@ -23,6 +23,7 @@ vi.mock('@/modules/customers/service', () => ({
   getPickupSummary: async (day: string) => { state.asked.pickups.push(day); if (state.orders instanceof Error) throw state.orders; return { summary: null, orders: state.orders }; },
 }));
 vi.mock('../repository', () => ({
+  readCounterPrices: async () => [{ id: BRIOCHE, sell_price_per_portion: 1.5, base_portions: 20, yield_quantity: 20, yield_unit: 'pz' }],
   findSaleIdByExternal: async () => state.existing,
   listQuickSalePiecesSince: async (_org: string, since: string) => { state.asked.quickSince.push(since); if (state.quick instanceof Error) throw state.quick; return state.quick; },
 }));
@@ -52,7 +53,20 @@ describe('recordCounterSale', () => {
   it('entro i pezzi liberi: scrive subito, nota semplice', async () => {
     const res = await recordCounterSale(sale(8));
     expect(res).toMatchObject({ kind: 'recorded', replayed: false, overridden: false });
-    expect(ingestSale.mock.calls[0][1]).toMatchObject({ externalSaleId: 'banco-k1', notes: 'Vendita al banco', lines: [{ recipeId: BRIOCHE, quantity: 8 }] });
+    expect(ingestSale.mock.calls[0][1]).toMatchObject({ externalSaleId: 'banco-k1', notes: 'Vendita al banco', lines: [{ recipeId: BRIOCHE, quantity: 8, unitPrice: 1.5 }] });
+  });
+
+  it('ferma la vendita quando il prezzo mostrato è cambiato', async () => {
+    const input = sale(1);
+    await expect(recordCounterSale({ ...input, lines: [{ ...input.lines[0], shownPrice: 1 }] }))
+      .rejects.toThrow('Il prezzo è cambiato');
+    expect(ingestSale).not.toHaveBeenCalled();
+  });
+
+  it('applica alla vendita il prezzo digitato anche se è zero', async () => {
+    const input = sale(1);
+    await recordCounterSale({ ...input, lines: [{ ...input.lines[0], shownPrice: 1.5, enteredPrice: 0 }] });
+    expect(ingestSale.mock.calls[0][1].lines[0].unitPrice).toBe(0);
   });
 
   it('oltre i liberi: nessuna scrittura, torna l\'avviso', async () => {

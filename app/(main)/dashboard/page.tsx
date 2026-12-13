@@ -28,6 +28,9 @@ import { HomeCosts, HomeCostsFallback } from '@/components/today/HomeCosts';
 import { HomeLive } from '@/components/today/HomeLive';
 import { HomePlan } from '@/components/today/HomePlan';
 import { TodayFocusBlock } from '@/components/today/TodayFocusBlock';
+import { IncomingOrders } from '@/components/orders/IncomingOrders';
+import { RepeatOrderLink } from '@/components/orders/RepeatOrderLink';
+import { incomingOrders } from '@/modules/ordering/service';
 import { TomorrowCard } from '@/components/today/TomorrowCard';
 import { readTodayFocus } from './read-today-focus';
 
@@ -48,6 +51,7 @@ export default async function TodayPage() {
   // nell'impronta ma non sullo schermo, e la home non si rileggeva più.
   const pulse = await getHomePulse(romeToday(new Date())).catch(() => null);
   const home = await readTodayFocus({ channel: true });
+  const arrivals = home.canWrite ? await incomingOrders().catch(() => null) : null;
   const { focus, today, canWrite, plan, planRead, counter, counterRead, channel } = home;
   const blocker = focus.blocker;
 
@@ -95,6 +99,17 @@ export default async function TodayPage() {
         <Suspense fallback={<HomeCostsFallback className="lg:col-start-1 lg:row-start-2" />}>
           <HomeCosts plan={planRead.ok ? plan : undefined} canWrite={canWrite} className="lg:col-start-1 lg:row-start-2" />
         </Suspense>
+
+        {canWrite && (
+          <section aria-label="Ordini ai fornitori" className="rounded-xl border border-border bg-surface-2 p-4 lg:col-start-2 lg:row-start-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xl font-bold">{arrivals?.length ? 'Merce in arrivo' : 'Ordini ai fornitori'}</h2>
+              <Link href="/orders" className="py-3 text-sm font-semibold text-primary">Tutti gli ordini</Link>
+            </div>
+            <IncomingOrders orders={arrivals} receipts={home.openReceipts} />
+            <RepeatOrderLink />
+          </section>
+        )}
 
         {/* «Cosa riesco a produrre?», il piano di domani e i suoi ritiri. Nel flusso DOPO attività e costi: su
             telefono il primo schermo resta data, piano di oggi e prossima azione (H6); su lg la griglia la mette

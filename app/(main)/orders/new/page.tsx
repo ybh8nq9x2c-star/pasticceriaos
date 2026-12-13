@@ -8,6 +8,9 @@
 import type { Metadata } from 'next';
 import { listSuppliersWithChannel, listIngredients } from '@/modules/catalog/service';
 import { getIngredientRequirements } from '@/modules/reporting/service';
+import Link from 'next/link';
+import { getOrder } from '@/modules/ordering/service';
+import { repeatRows } from '@/modules/ordering/repeat';
 import { NewOrderForm, type PrefillRow } from './NewOrderForm';
 
 export const metadata: Metadata = { title: 'Nuovo ordine' };
@@ -19,7 +22,7 @@ function formatQty(n: number): string {
 
 export default async function NewOrderPage(
   props: {
-    searchParams: Promise<{ plan?: string; ingredient?: string; qty?: string; ingredients?: string }>;
+    searchParams: Promise<{ repeat?: string; plan?: string; ingredient?: string; qty?: string; ingredients?: string }>;
   }
 ) {
   const searchParams = await props.searchParams;
@@ -31,6 +34,23 @@ export default async function NewOrderPage(
   let initialRows: PrefillRow[] | undefined;
   let initialSupplierId: string | undefined;
   let prefillNote: string | undefined;
+
+  const repeat = searchParams.repeat;
+  if (repeat) {
+    const order = typeof repeat === 'string' && !searchParams.plan && !searchParams.ingredients && !searchParams.ingredient
+      ? await getOrder(repeat).catch(() => null) : null;
+    const supplier = suppliers.find(s => s.id === order?.supplierId);
+    const rows = order && supplier && supplier.channel !== 'bakeryos' ? repeatRows(order, ingredients) : null;
+    if (!rows) return (
+      <div className="space-y-3 p-6">
+        <p role="alert">Non posso ripetere l’ordine. Verifica il fornitore, gli ingredienti e le unità di misura.</p>
+        <Link className="font-semibold text-primary" href="/orders/new">Prepara un nuovo ordine</Link>
+      </div>
+    );
+    initialRows = rows;
+    initialSupplierId = supplier?.id;
+    prefillNote = 'Controlla le quantità ordinate la volta scorsa e i prezzi attuali. Puoi modificarli prima di creare la bozza.';
+  }
 
   // Riordino MULTIPLO ("Ordina tutti i mancanti" / task dashboard):
   // ?ingredients=id:qty,id:qty — quantità già suggerite a monte (2×soglia − scorta).
@@ -116,6 +136,8 @@ export default async function NewOrderPage(
 
   return (
     <NewOrderForm
+      key={repeat}
+      initialReview={!!repeat}
       suppliers={suppliers.map((s) => ({
         id: s.id, name: s.name, email: s.email, channel: s.channel, connectionId: s.connectionId,
       }))}

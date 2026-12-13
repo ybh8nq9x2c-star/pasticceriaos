@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { listOrdersPage } from '@/modules/ordering/service';
 import { ORDER_LIST_STATES, OPEN_ORDER_STATUSES } from '@/modules/ordering/list-views';
 import { listSuppliersWithChannel } from '@/modules/catalog/service';
+import { RepeatOrderLink } from '@/components/orders/RepeatOrderLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { OrdersMobileList } from '@/components/orders/OrdersMobileList';
@@ -64,6 +65,7 @@ export default async function OrdersPage(props: { searchParams: Promise<{ stato?
         }
       />
 
+      <RepeatOrderLink />
       <WarehouseTabs active="ordini" query={filtersQuery('ordini', searchParams)} />
 
       {counts.all > 0 && (

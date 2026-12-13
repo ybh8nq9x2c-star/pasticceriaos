@@ -16,6 +16,18 @@ import { mapSupabaseError } from '@/lib/errors';
 import type { Json, Database } from '@/lib/database.types';
 import type { SaleView, SaleLineView, UnlinkedProduct } from './types';
 
+export async function readCounterPrices(orgId: string, ids?: string[]) {
+  if (ids?.length === 0) return [];
+  const db = await createClient();
+  const result = await readAllPages((from, to) => {
+    const query = db.from('recipes').select('id, sell_price_per_portion, base_portions, yield_quantity, yield_unit')
+      .eq('organization_id', orgId).order('id').range(from, to);
+    return ids ? query.in('id', ids) : query;
+  });
+  if (result.error) throw mapSupabaseError(result.error);
+  return result.data;
+}
+
 const norm = (s: string) => s.trim().toLowerCase();
 
 /**
