@@ -7,7 +7,7 @@ import { formatDate } from '@/modules/whatsapp/language';
 import { requireSession } from '@/modules/identity/service';
 import { getFinishedGoodsTheoretical } from '@/modules/reporting/service';
 import { counterDay, getCounterPrices, getQuickSoldToday } from '@/modules/sales/counter-service';
-import { getPickupSummary } from '@/modules/customers/service';
+import { listOrderAccounts } from '@/modules/customers/quote-service';
 import { availabilityFromReads, availabilityNote, fmtPieces, freeLabel, uncertaintyNotes, unlinkedNote } from '@/modules/sales/counter-availability';
 import { getSalesDaily, getSalesRegime } from '@/modules/sales/analytics';
 import { COVERAGE_LABEL, coverageDetail, isUnknown } from '@/modules/sales/coverage';
@@ -29,7 +29,7 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
   // La giornata del laboratorio è quella di Roma, la stessa per registro, ritiri e controllo della vendita sul server.
   const today = counterDay();
   const { values, reads } = await settleSources(
-    { banco: getFinishedGoodsTheoretical(today), righe: getPickupSummary(today), rapide: getQuickSoldToday(today), regime: getSalesRegime(), cassa: getSalesDaily(romeToday(), romeToday()) },
+    { banco: getFinishedGoodsTheoretical(today), righe: listOrderAccounts(today), rapide: getQuickSoldToday(today), regime: getSalesRegime(), cassa: getSalesDaily(romeToday(), romeToday()) },
     { banco: 'registro del banco di oggi', righe: 'ritiri di oggi', rapide: 'vendite rapide di oggi', regime: 'regime delle vendite', cassa: 'scontrini di oggi' },
   );
   // Regime POS (ADR 015): al Banco non c'è una seconda cassa. Se il regime non si legge, il
@@ -42,14 +42,14 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
   // Elenco dei ritiri: le prenotazioni di OGGI ancora aperte, dalla stessa lettura che calcola i pezzi liberi.
   // Prima si leggevano tutte le prenotazioni aperte (di ogni giorno, più le loro righe) per tenerne solo quelle
   // di oggi: una lettura che cresce con lo storico e che il Banco rifaceva a ogni vendita.
-  const pickups = (values.righe?.orders ?? [])
-    .filter((o) => o.status !== 'delivered' && o.status !== 'cancelled')
-    .map((o) => ({ id: o.id, customerName: o.customerName, pickupTime: o.pickupTime, piecesCount: o.items.reduce((sum, item) => sum + item.quantity, 0) }))
+  const pickups = (values.righe ?? [])
+    .filter(({ order }) => order.status !== 'delivered' && order.status !== 'cancelled')
+    .map(({ order: o, due }) => ({ due, id: o.id, customerName: o.customerName, pickupTime: o.pickupTime, piecesCount: o.items.reduce((sum, item) => sum + item.quantity, 0) }))
     .sort((a, b) => (a.pickupTime ?? '99').localeCompare(b.pickupTime ?? '99'));
   const canWrite = session.role !== 'viewer';
   // Pezzi liberi ora (O-01): a banco secondo il registro meno i ritiri di oggi ancora aperti. Le dosi ancora da
   // sfornare non contano finché la sfornata non è registrata; i ritiri non letti restano «non letti», mai zero.
-  const availability = availabilityFromReads(values.banco ?? null, values.righe?.orders ?? null, values.rapide ?? null);
+  const availability = availabilityFromReads(values.banco ?? null, values.righe?.map(a => a.order) ?? null, values.rapide ?? null);
   const byRecipe = new Map(availability.products.map((p) => [p.recipeId, p]));
   const products = goods.filter((g) => g.remainingTheoretical > 0)
     .map((g) => {
@@ -158,6 +158,7 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
               <li key={o.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
                 <span className="shrink-0 font-mono tnum">{o.pickupTime ? o.pickupTime.slice(0, 5) : 'Orario da definire'}</span>
                 <span className="min-w-0 flex-1 break-words">{o.customerName}</span>
+                {o.due != null && <span className="text-sm font-semibold tnum">{o.due > 0 ? 'Saldo €' + formatCurrency(o.due) : 'Saldato'}</span>}
                 <QuantityFact quantity={o.piecesCount} unit="pz" size="display" />
               </li>
             ))}
@@ -170,9 +171,14 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
           <AgentEntry label="Prossimi ritiri" autoAsk day={formatDate(romeToday(), romeToday())} subject="Banco · ritiri dei clienti"
             questions={[
               { label: 'Prossimi ritiri', ask: { question: 'ritiri.oggi' } },
+              { label: 'Saldi di oggi', say: 'Quanto devo incassare oggi dai ritiri?' },
               { label: 'Allergeni e lotti di oggi', say: 'Allergeni e lotti di oggi' },
             ]}
-            links={[pickups.length ? { label: 'Apri i ritiri', href: '/customers' } : { label: 'Vedi altri giorni', href: '/inventory/ritiri' }]} />
+            links={[
+              { label: 'Apri i ritiri', href: '/customers' },
+              { label: 'Preventivi', href: '/customers/quotes' },
+              ...(!pickups.length ? [{ label: 'Vedi altri giorni', href: '/inventory/ritiri' }] : []),
+            ]} />
         )}
       </section>
 

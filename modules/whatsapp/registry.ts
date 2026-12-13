@@ -34,6 +34,7 @@ import * as documents from './handlers/documents';
 import * as inventory from './handlers/inventory';
 import * as counter from './handlers/counter';
 import * as bookings from './handlers/bookings';
+import * as quotes from './handlers/quotes';
 import * as recipes from './handlers/recipes';
 import * as salesReads from './handlers/sales';
 import * as insights from './handlers/insights';
@@ -59,6 +60,7 @@ const LIST: Action[] = [
   inventory.stock, inventory.lowStock, inventory.expiring, inventory.count, inventory.waste,
   counter.remaining, counter.wasteFinished, counter.close, counter.sale, counter.today,
   bookings.query, bookings.create, bookings.setStatus,
+  quotes.query, quotes.save, quotes.decide, quotes.balance, quotes.payment, quotes.plan,
   // «Ho coperto tutti i ritiri di domani mattina?»: ritiri per fascia contro il piano (sola lettura, con l'offerta
   // della simulazione); una voce di prenotazione senza ricetta si collega solo con la sua conferma.
   bookings.coverageRead, bookings.assignRecipe,

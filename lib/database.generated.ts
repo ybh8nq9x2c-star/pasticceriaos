@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 122_allergen_lots.sql
+// Ultima migration della catena al momento della generazione: 124_pickup_sale.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -301,6 +301,50 @@ isOneToOne: false
       referencedColumns: ["recipe_id"]
     }
                   ]
+                },"customer_order_sales": {
+                  Row: {
+                    "created_at": string,"order_id": string,"organization_id": string,"payment_id": string | null,"sale_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"order_id": string,"organization_id": string,"payment_id"?: string | null,"sale_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"order_id"?: string,"organization_id"?: string,"payment_id"?: string | null,"sale_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "customer_order_sales_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "customer_orders"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customer_order_sales_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "v_customer_orders_upcoming"
+      referencedColumns: ["order_id"]
+    },{
+      foreignKeyName: "customer_order_sales_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customer_order_sales_payment_id_fkey"
+      columns: ["payment_id"]
+isOneToOne: true
+      referencedRelation: "customer_payments"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customer_order_sales_sale_id_fkey"
+      columns: ["sale_id"]
+isOneToOne: true
+      referencedRelation: "sales"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"customer_orders": {
                   Row: {
                     "created_at": string,"created_by": string | null,"customer_email": string | null,"customer_name": string,"customer_phone": string | null,"deposit_paid": number | null,"id": string,"notes": string | null,"organization_id": string,"pickup_date": string,"pickup_time": string | null,"request_key": string | null,"status": Database["public"]['Enums']["customer_order_status"],"total_amount": number | null,"updated_at": string
@@ -319,6 +363,82 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "organizations"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"customer_payments": {
+                  Row: {
+                    "amount": number,"created_at": string,"created_by": string | null,"id": string,"kind": string,"order_id": string,"organization_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"created_at"?: string,"created_by"?: string | null,"id"?: string,"kind": string,"order_id": string,"organization_id": string
+                  }
+                  Update: {
+                    "amount"?: number,"created_at"?: string,"created_by"?: string | null,"id"?: string,"kind"?: string,"order_id"?: string,"organization_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "customer_payments_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "customer_orders"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customer_payments_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "v_customer_orders_upcoming"
+      referencedColumns: ["order_id"]
+    },{
+      foreignKeyName: "customer_payments_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"customer_quotes": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"customer_email": string | null,"customer_name": string,"customer_phone": string | null,"deposit_requested": number,"id": string,"items": NonNullable<Json>,"notes": string | null,"number": number,"order_id": string | null,"organization_id": string,"photo_path": string | null,"pickup_date": string,"pickup_time": string | null,"plan_id": string | null,"plan_status": string | null,"revision": number,"status": string,"total_amount": number,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"customer_email"?: string | null,"customer_name": string,"customer_phone"?: string | null,"deposit_requested"?: number,"id"?: string,"items": NonNullable<Json>,"notes"?: string | null,"number"?: never,"order_id"?: string | null,"organization_id": string,"photo_path"?: string | null,"pickup_date": string,"pickup_time"?: string | null,"plan_id"?: string | null,"plan_status"?: string | null,"revision"?: number,"status"?: string,"total_amount": number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"customer_email"?: string | null,"customer_name"?: string,"customer_phone"?: string | null,"deposit_requested"?: number,"id"?: string,"items"?: NonNullable<Json>,"notes"?: string | null,"number"?: never,"order_id"?: string | null,"organization_id"?: string,"photo_path"?: string | null,"pickup_date"?: string,"pickup_time"?: string | null,"plan_id"?: string | null,"plan_status"?: string | null,"revision"?: number,"status"?: string,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "customer_quotes_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: true
+      referencedRelation: "customer_orders"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customer_quotes_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: true
+      referencedRelation: "v_customer_orders_upcoming"
+      referencedColumns: ["order_id"]
+    },{
+      foreignKeyName: "customer_quotes_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customer_quotes_plan_id_fkey"
+      columns: ["plan_id"]
+isOneToOne: false
+      referencedRelation: "production_plans"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customer_quotes_plan_id_fkey"
+      columns: ["plan_id"]
+isOneToOne: false
+      referencedRelation: "v_ingredient_requirements"
+      referencedColumns: ["production_plan_id"]
     }
                   ]
                 },"document_anomalies": {
@@ -2732,6 +2852,9 @@ isOneToOne: false
 "command_store":
 { Args: { "p_hash": string,"p_key": string,"p_org": string,"p_result": Json,"p_scope": string }; Returns: undefined
                            },
+"complete_customer_prices":
+{ Args: { "p_items": Json,"p_order_id": string,"p_request_key": string }; Returns: Json
+                           },
 "complete_distinct_receipt":
 { Args: { "p_new"?: boolean,"p_receipt_id": string,"p_review": string }; Returns: Database["public"]['Enums']["receipt_status"]
                            },
@@ -2746,6 +2869,9 @@ isOneToOne: false
                            },
 "connect_supplier_by_key_hash":
 { Args: { "p_key_hash": string }; Returns: string
+                           },
+"cover_customer_order":
+{ Args: { "p_order_id": string,"p_org": string }; Returns: Json
                            },
 "create_customer_order":
 { Args: { "p_customer_email": string,"p_customer_name": string,"p_customer_phone": string,"p_deposit_paid": number,"p_items": Json,"p_notes": string,"p_pickup_date": string,"p_pickup_time": string }; Returns: string
@@ -2768,6 +2894,12 @@ isOneToOne: false
                            },
 "current_organization_id":
 { Args: Record<PropertyKey, never>; Returns: string
+                           },
+"customer_items_total":
+{ Args: { "p_items": Json,"p_org": string,"p_quote": boolean }; Returns: number
+                           },
+"decide_customer_quote":
+{ Args: { "p_accept": boolean,"p_id": string,"p_request_key": string,"p_revision": number }; Returns: Json
                            },
 "discard_work_draft":
 { Args: { "p_kind": string,"p_scope"?: string,"p_seq"?: number,"p_writer_id"?: string }; Returns: boolean
@@ -2829,6 +2961,9 @@ isOneToOne: false
 "place_marketplace_order":
 { Args: { "p_connection_id": string,"p_idempotency_key"?: string,"p_lines": Json,"p_notes"?: string }; Returns: string
                            },
+"plan_customer_order":
+{ Args: { "p_order_id": string,"p_request_key": string }; Returns: Json
+                           },
 "portal_confirm_order":
 { Args: { "p_order": string,"p_org": string,"p_supplier": string,"p_supplier_name": string }; Returns: undefined
                            },
@@ -2882,6 +3017,9 @@ isOneToOne: false
 "recipe_production_fingerprint":
 { Args: { "p_recipe_id": string }; Returns: string
                            },
+"record_customer_payment":
+{ Args: { "p_amount": number,"p_expected_paid": number,"p_kind": string,"p_order_id": string,"p_request_key": string }; Returns: Json
+                           },
 "record_finished_goods_waste":
 { Args: { "p_notes"?: string,"p_quantity": number,"p_recipe_id": string,"p_request_key"?: string }; Returns: string
                            },
@@ -2908,6 +3046,9 @@ isOneToOne: false
                            },
 "record_stock_exit":
 { Args: { "p_batch_id"?: string,"p_ingredient_product_id": string,"p_kind": string,"p_notes"?: string,"p_quantity": number,"p_request_key"?: string,"p_unit": Database["public"]['Enums']["unit_of_measure"] }; Returns: Json
+                           },
+"register_pickup_sale":
+{ Args: { "p_collect": number,"p_expected_paid": number,"p_order_id": string,"p_payload": Json,"p_request_key": string }; Returns: Json
                            },
 "relink_sale_lines":
 { Args: { "p_lines": Json,"p_sale_id": string }; Returns: number
@@ -2981,6 +3122,9 @@ isOneToOne: false
                            },
 "save_allergen_review":
 { Args: { "p_composition"?: string,"p_contains": (string)[],"p_days"?: number,"p_id": string,"p_recipe": boolean,"p_reviewed": boolean,"p_revision": string,"p_source"?: string,"p_traces": (string)[] }; Returns: undefined
+                           },
+"save_customer_quote":
+{ Args: { "p_id": string,"p_input": Json,"p_request_key": string,"p_revision": number }; Returns: Json
                            },
 "save_oven_profile":
 { Args: { "p_recipe_id": string,"p_values": Json }; Returns: Json

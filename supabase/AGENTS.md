@@ -27,6 +27,14 @@ migrations_v2/NOTES.md, PRODUCTION_ROLLOUT.md  ← leggi prima di applicare in p
   (`supabase gen types` su un database **locale** con la catena applicata; rifiuta tutto ciò che non è
   127.0.0.1/localhost). Il codice nuovo legge da lì tabelle, colonne e RPC nuove.
 
+## Vendita del ritiro (124)
+
+In regime manuale `register_pickup_sale` blocca la prenotazione consegnata, verifica quantità e prezzi,
+registra l’eventuale saldo esplicito tramite `record_customer_payment` e la vendita a prezzo pieno tramite
+`ingest_sale_with_effect`. Una sola vendita attiva per ordine. `customer_order_sales` conserva anche gli storni.
+Per registrare la vendita sostitutiva occorre rileggere il ritiro. Il POS continua a ricevere solo lo
+scontrino della cassa. Storno della vendita e restituzione del pagamento sono operazioni distinte.
+
 ## RPC = unità transazionali (write-path critici)
 
 Le scritture multi-tabella vivono come funzioni Postgres `security definer set search_path`,
@@ -46,7 +54,11 @@ con check `current_organization_id()` esplicito. Inventario delle RPC che muovon
 | `capture_base_allergens` (trigger), `allergen_evidence` (interna) | **122** | Al carico della base e all’uscita del prodotto finito si registra in `allergen_lots` la composizione storica, inclusi i lotti delle basi prelevate. |
 | `post_production_items` (interna) | 063→066→092→121→**122** | Corpo unico di completamento e rapida: FEFO **senza lotti scaduti** (giorno Europe/Rome), `expired_lots_skipped` nell’esito v8. Ogni uscita genera la scheda del lotto nella stessa transazione. Il preflight app (`modules/production/preflight.ts`) replica le regole: se cambi una, cambia l'altra |
 | `save_production_plan` | 063, overload **067** | Piano: testata + righe atomiche; infornate postate protette (P0047). Overload con `p_request_key` (ADR 008) → `{id, replayed}` |
-| `create_customer_order` | 063, overload **067** | Prenotazione: testata + righe atomiche. Overload con `p_request_key` (ADR 008) → `{id, replayed}` |
+| `create_customer_order` | 063, overload **067**, importi **123** | Prenotazione atomica. Il totale richiede il prezzo di ogni voce. Acconto iniziale in `deposit_paid`, solo entro il totale. Con chiave restituisce `{id, replayed}`. |
+| `save_customer_quote`, `decide_customer_quote` | **123** | Preventivo con revisione. L’accettazione crea una sola prenotazione confermata e adegua il piano in bozza. La richiesta di acconto resta distinta dall’incasso. Foto nel bucket privato `customer-quotes`, 5 MiB, lettura e inserimento riservati a owner e baker della stessa pasticceria. |
+| `plan_customer_order` | **123** | Ricalcola sulla giornata le sole dosi mancanti delle ricette prenotate, tenendo conto dei pezzi già prodotti. Non tocca le scorte. Un piano chiuso richiede verifica manuale. |
+| `complete_customer_prices` | **123** | Completa i prezzi mancanti delle prenotazioni con totale ignoto, anche per il POS. Controlla sotto blocco tutte le righe e il netto già incassato. Non registra vendite o pagamenti. |
+| `record_customer_payment` | **123** | Acconti successivi, saldo esatto e restituzioni. Il pagato comprende `deposit_paid` iniziale più gli importi di `customer_payments`, con segno negativo per i rimborsi. Blocco sulla prenotazione, controllo del pagato visto e chiave di comando. |
 | `begin_order_dispatch` / `record_order_dispatch` | 063 | Invio ordine: sent + `dispatch_id` stabile PRIMA dell'email; doppio submit non rispedisce |
 | `rotate_supplier_portal_token` | 063 | Unica via per ruotare il link del portale (solo owner) |
 | `record_inventory_movement` / `record_finished_goods_waste` | 059 | Unici write-path client verso i ledger |

@@ -476,6 +476,35 @@ l'ordine confermato per primo, quello senza ordine (giacenza prima/dopo) è supe
 mio riepilogo qualcosa è cambiato…» con la versione aggiornata e un pulsante nuovo, e serve un tocco in più. È la
 stessa proposta: il vecchio pulsante, dopo, risponde «Già fatto» con la stessa ricevuta.
 
+## Preventivi, prenotazioni e pagamenti (13 dicembre 2026)
+
+Telegram e chat web usano gli stessi gestori in `handlers/quotes.ts` e `handlers/bookings.ts`.
+Tutti i ruoli possono leggere preventivi, somme ricevute e importi residui. Solo il titolare e il
+pasticciere possono confermare operazioni. Il pulsante di un riepilogo apre l'anteprima, quello di
+conferma applica l'operazione. Le scorciatoie nelle schede del sito inviano «Preventivo <uuid>» e
+«Saldo prenotazione <uuid>». Anche qui valgono i permessi della pasticceria selezionata.
+
+- `commercial.ts` riconosce le frasi prima della suddivisione in operazioni. Usa le cifre originali
+  in centesimi. Non accetta importi da una riformulazione del modello. «Crea preventivo» chiede
+  i dati mancanti. Per un articolo con più pezzi serve il totale o un prezzo esplicito a pezzo.
+  Per più articoli separa le righe con un punto e virgola, ad esempio «2 crostate a 30 euro
+  ciascuna; 1 torta a 60 euro». Il riepilogo mostra quantità, prezzo unitario e importo per riga.
+  Per più di otto righe, foto e PDF si apre la scheda. Prima di calcolare le dosi di una voce libera
+  occorre collegarla a una ricetta. Per una torta da N persone il collegamento automatico richiede
+  una resa certa di N porzioni per singolo pezzo. Negli altri casi si conserva la descrizione completa.
+- `quotes.save` salva la bozza. `quotes.decide` passa la revisione letta al servizio che, in caso
+  di accettazione, conferma la prenotazione e calcola le dosi ancora da pianificare. Se la copertura
+  è parziale o richiede un controllo, la risposta lo segnala. `bookings.plan` permette di ricalcolarla.
+  Un rifiuto chiude solo la bozza. L'acconto richiesto resta da incassare.
+- La prenotazione diretta (`bookings.create`) accetta il totale e l'acconto solo se dichiarato
+  ricevuto. `bookings.payment` registra un acconto, un saldo esatto o un rimborso già avvenuto.
+  Prima della conferma il motore rilegge importi, movimenti e stato. In caso di omonimia chiede
+  di scegliere. Al servizio passano l'ID scelto, il versato atteso e la chiave della proposta.
+  La registrazione lascia invariati vendite e banco. Alla consegna, in regime manuale, la chat
+  rimanda alla vendita della prenotazione. Nessuna emissione dello scontrino.
+- Verifiche in `__tests__/commercial.test.ts` e nei collaudi 48 e 51 su entrambi i canali.
+  Includono il doppio tocco, le modifiche dal sito tra proposta e conferma e i permessi di lettura.
+
 ## Semilavorati e allergeni (13 dicembre 2026)
 
 `laboratory.ts` riconosce le consultazioni e le preparazioni nel motore comune. Le quantità e il codice del lotto

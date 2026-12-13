@@ -19,6 +19,7 @@ import {
   type DateMention, type Quantity, type Token,
 } from './language';
 import { laboratoryIntent, preparationReply } from './laboratory';
+import { commercialIntent, commercialReply } from './commercial';
 import { convertQty } from '@/modules/goods-receipts/units';
 import { OVEN_DURATIONS } from '@/modules/production/oven-schedule';
 import { findMentions, type Ambiguity, type Mention, type Ref } from './resolve';
@@ -1703,6 +1704,12 @@ function interpretWhole(text: string, ctx: InterpretContext): Outcome[] {
   const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
   const tokens = tokenize(text, buildVocabulary(names));
   const clauses = splitClauses(tokens).map((c) => analyse(c, ctx));
+  const business = commercialIntent(text, ctx);
+  if (business) {
+    // Un comando composto non aggira i divieti attraverso le note di un preventivo.
+    const refused = clauses.map(forbidden).find(Boolean);
+    return [refused ?? business];
+  }
   const byClause = clauses.flatMap((clause) => interpretClause(clause, ctx).map((outcome) => ({ outcome, clause })));
   let outcomes = byClause.map((r) => r.outcome);
 
@@ -1840,6 +1847,7 @@ const stillArrival = (o: Outcome): boolean =>
   || (o.type === 'choice' && o.options.some((x) => x.frame.kind === 'arrival'));
 
 export function answerPending(pending: Pending, reply: string, ctx: InterpretContext): Outcome | null {
+  if (pending.frame.kind === 'commercial') return commercialReply(pending, reply, ctx);
   const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
   const tokens = tokenize(reply, buildVocabulary(names));
   const text = words(tokens);
@@ -2119,6 +2127,7 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
  * fornitore, una riga). Ritorna null se non è chiaro che cosa cambiare.
  */
 export function amendFrame(original: Frame, reply: string, ctx: InterpretContext): Outcome | null {
+  if (original.kind === 'commercial') return commercialReply({ frame: original, field: 'amend' }, reply, ctx);
   const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
   // «da 12 a 17»: il valore nuovo è il secondo, il primo è quello che si corregge.
   const said = reply.replace(/\bda\s+\d+(?:[.,]\d+)?\s+a\s+(\d+(?:[.,]\d+)?)/giu, '$1');

@@ -17,6 +17,7 @@ import { convertQty } from '@/modules/goods-receipts/units';
 import { yieldQuestion } from '@/modules/production/simulation';
 import { ovenQuestionText, type OvenField } from '@/modules/production/oven-schedule';
 import { formatQty } from './language';
+import { buildCommercial, type CommercialFrame } from './commercial';
 import type { Ref } from './resolve';
 
 export interface RecipeRef extends Ref {
@@ -71,6 +72,7 @@ export interface IngredientItem {
 }
 
 export type Frame =
+  | CommercialFrame
   | { kind: 'plan'; date: string; items: RecipeItem[] }
   | { kind: 'produced'; items: RecipeItem[] }
   | { kind: 'preparation'; recipeId: string | null; doses: number | null; actual: number | null; unit: UnitOfMeasure | null }
@@ -472,6 +474,7 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
       }
       return { type: 'write', frame, notes, draft: { actionId: 'production.plan_check', payload: { planDate: frame.date, items, existing: frame.existing ?? null } } };
     }
+    case 'commercial': return buildCommercial(frame);
     case 'direct':
       return { type: 'ask', notes, question: 'Riscrivimi la richiesta per intero.', pending: { field: 'date', frame } };
     case 'booking_ref':

@@ -20,6 +20,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { callClaude, type ClaudeDeps, type ClaudeUsage } from './claude';
 import { PROTECTED_WORDS, fold, numberWord, unitOf } from './language';
+import { commercialTurn } from './commercial';
 import { interpret, type InterpretContext, type Outcome } from './interpret';
 
 /** Oltre questa lunghezza non è una frase da riformulare: vale la risposta di oggi. */
@@ -245,7 +246,7 @@ const blank = (o: Outcome): boolean => o.type === 'unknown' && !o.explained;
 export function rereadPhrase(stored: StoredPhrase, original: string, ctx: InterpretContext): Outcome[] | null {
   if (stored.outcome !== 'riformulata' || !stored.phrase) return null;
   const outcomes = interpret(stored.phrase, { today: ctx.today, catalog: ctx.catalog });
-  if (outcomes.every(blank)) return null;
+  if (commercialTurn(outcomes) || outcomes.every(blank)) return null;
   if ((stored.kind === 'domanda' || looksLikeQuestion(original)) && !keepsQuestion(outcomes)) return null;
   return outcomes;
 }

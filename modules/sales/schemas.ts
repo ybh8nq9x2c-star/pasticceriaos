@@ -14,6 +14,15 @@ export const manualSaleLineSchema = z.object({
   externalLineId: z.string().trim().min(1).optional().nullable(),
 });
 
+export const pickupSaleSchema = z.object({
+  orderId: z.string().uuid(),
+  requestKey: z.string().uuid(),
+  previousSales: z.coerce.number().int().nonnegative(),
+  expectedPaid: z.coerce.number().finite().nonnegative().multipleOf(0.01),
+  collect: z.coerce.number().finite().nonnegative().multipleOf(0.01),
+}).strict();
+export type PickupSale = z.infer<typeof pickupSaleSchema>;
+
 export const manualSaleSchema = z.object({
   externalSaleId: z.string().trim().min(1, 'ID scontrino obbligatorio'),
   source: z.string().trim().min(1).default('manual'),

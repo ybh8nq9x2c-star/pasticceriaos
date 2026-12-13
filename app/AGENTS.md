@@ -77,7 +77,7 @@ workspace bypassando i guard.
 - **Pezzi liberi al Banco (O-01):** la tessera della vendita rapida dice «A banco · Per i ritiri · Liberi ora».
   I due dati certi sono il saldo del registro e i ritiri di oggi ancora aperti; liberi = saldo − aperti (regole e
   frasi in `modules/sales/counter-availability.ts`, puro e testato). «Pronto» e «Consegnato» non muovono il banco:
-  scende solo con la vendita, che NON è legata alla prenotazione. Quindi i consegnati non si sottraggono (se la
+  scende solo con la vendita. Dalla 124 la vendita manuale proposta per un ritiro si collega alla prenotazione. La cassa POS e le vendite libere restano indipendenti. Quindi i consegnati non si sottraggono (se la
   vendita c'è sarebbe un doppio conteggio); ma se oggi i pezzi consegnati superano le vendite che possono essere
   dei ritiri (venduto del registro meno le vendite rapide `banco-…`, che sono al passaggio), i liberi diventano un
   intervallo «da 8 a 14 · incerto» e una vendita oltre il valore basso chiede la scelta esplicita. Il saldo non

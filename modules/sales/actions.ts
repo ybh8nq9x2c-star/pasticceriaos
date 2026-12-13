@@ -37,7 +37,7 @@ export async function recordSaleAction(_prev: RecordSaleState, formData: FormDat
   }
 
   try {
-    const summary = await service.ingestSale('manual', {
+    const sale = {
       externalSaleId: formField(formData, 'externalSaleId'),
       source: 'manual',
       // B3: il campo data vuoto («adesso» nel form) arriva come "": è assenza, non
@@ -45,8 +45,16 @@ export async function recordSaleAction(_prev: RecordSaleState, formData: FormDat
       soldAt: formField(formData, 'soldAt') || undefined,
       notes: formField(formData, 'notes'),
       lines,
-    });
-
+    };
+    const orderId = formField(formData, 'orderId');
+    const summary = orderId ? await service.sellPickup(sale, {
+      orderId, requestKey: formField(formData, 'requestKey'), previousSales: formField(formData, 'previousSales'), expectedPaid: formField(formData, 'expectedPaid'),
+      collect: formField(formData, 'collect') ?? 0,
+    }) : await service.ingestSale('manual', sale);
+    if (orderId) {
+      revalidatePath('/customers');
+      revalidatePath('/customers/' + orderId);
+    }
     revalidateSales();
 
     const msg = summary.linesAbsorbedByCount

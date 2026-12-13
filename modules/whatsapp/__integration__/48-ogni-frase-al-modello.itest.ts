@@ -53,6 +53,23 @@ beforeAll(async () => {
   tg = new TelegramTestChat(CHAT, w.chat);
 });
 
+describe('preventivi e saldi', () => {
+  it('niente nome cliente o importo riscritto da Haiku, nemmeno sui passaggi guidati', async () => {
+    await reset();
+    tg.claude = deps('haiku');
+    await tg.say('Crea preventivo');
+    await tg.say('Maria Rossi');
+    await tg.say('Saldo di Maria Rossi');
+    await tg.say('40 brioche');
+    await tg.say('domani alle 17');
+    expect(tgText(await tg.say('-100 euro'))).toContain('Controlla gli importi');
+    expect(tgText(await tg.say('120 euro, acconto richiesto 40 euro'))).toContain('120,00 €');
+    await tg.say('Saldo di Maria Rossi');
+    await tg.say('Registra acconto di 40 euro per Maria Rossi');
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe('dati di laboratorio', () => {
   it('con Haiku attivo legge schede e codici dal gestionale senza riscrivere il messaggio', async () => {
     await reset();

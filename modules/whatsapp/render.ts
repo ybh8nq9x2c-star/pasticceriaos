@@ -101,6 +101,8 @@ export const HELP = [
   '• «sono arrivati 8 kg di burro» · «ordina 10 kg di burro a Bianchi»',
   '• «quali semilavorati ho?» · «ho preparato 2 dosi di crema, ottenuti 8 kg»',
   '• «che allergeni ha la crostata?» · «etichette di oggi»',
+  '• «crea preventivo» · «preventivi aperti» · «saldo di Maria»',
+  '• «registra acconto di 20 euro per Maria»',
   '• una foto del DDT o un vocale',
 ].join('\n');
 

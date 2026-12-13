@@ -36,7 +36,7 @@ describe('changeCustomerOrderStatus — ruolo', () => {
   it.each(['owner', 'baker'] as const)('%s fa avanzare lo stato', async (role) => {
     state.role = role;
     await changeCustomerOrderStatus(ORDER, { status: 'confirmed' });
-    expect(patchStatus).toHaveBeenCalledWith(ORDER, 'confirmed');
+    expect(patchStatus).toHaveBeenCalledWith(ORDER, 'confirmed', 'pending');
   });
 
   it('le transizioni restano quelle di prima per chi può scrivere', async () => {

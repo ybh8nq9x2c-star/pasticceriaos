@@ -150,3 +150,5 @@
 120_preparation_sources.sql
 121_preparations.sql
 122_allergen_lots.sql
+123_customer_quotes.sql
+124_pickup_sale.sql

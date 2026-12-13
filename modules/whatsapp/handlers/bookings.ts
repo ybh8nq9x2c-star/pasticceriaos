@@ -2,6 +2,10 @@
 // stato, collegare a una ricetta una voce scritta a mano.
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
+import { getSalesRegime } from '@/modules/sales/analytics';
+import { cents } from '@/modules/customers/quote-schemas';
+import { getOrderAccount } from '@/modules/customers/quote-service';
+import { accountTotals, euro } from './quotes';
 import * as customers from '@/modules/customers/service';
 import * as production from '@/modules/production/service';
 import { coverageAnswer, type PickupCoverage } from '@/modules/production/pickup-coverage';
@@ -32,23 +36,30 @@ export const query: ReadAction<{ date: string }> = {
   },
 };
 
-const item = z.object({ recipeId: uuid, description: z.string().min(1).max(300), quantity: z.number().int().positive().max(10_000) }).strict();
-type CreatePayload = { customerName: string; pickupDate: string; pickupTime: string | null; items: z.infer<typeof item>[] };
+const money = z.number().finite().min(0).max(99999999.99).multipleOf(0.01);
+const item = z.object({ recipeId: uuid, unitPrice: money.optional(), description: z.string().min(1).max(300), quantity: z.number().int().positive().max(10_000) }).strict();
+type CreatePayload = { depositPaid?: number; notes?: string; customerName: string; pickupDate: string; pickupTime: string | null; items: z.infer<typeof item>[] };
 
 export const create: WriteAction<CreatePayload, CreatePayload> = {
   id: 'bookings.create', kind: 'write', domain: 'prenotazioni', roles: WRITERS,
   effects: 'Crea una prenotazione cliente con ritiro in una data. La stessa conferma ripetuta non ne crea due.',
   service: 'customers.createCustomerOrder (requestKey)',
-  schema: z.object({ customerName: z.string().trim().min(1).max(200), pickupDate: isoDate, pickupTime: z.string().regex(/^\d{2}:\d{2}$/).nullable(), items: z.array(item).min(1).max(30) }).strict(),
+  schema: z.object({ depositPaid: money.optional(), notes: z.string().trim().max(2000).optional(), customerName: z.string().trim().min(1).max(200), pickupDate: isoDate, pickupTime: z.string().regex(/^\d{2}:\d{2}$/).nullable(), items: z.array(item).min(1).max(30) }).strict(),
   async preview(payload, ctx) {
     if (payload.pickupDate < ctx.today) return blocked('La data di ritiro è nel passato.');
+    const priced = payload.items.every(i => i.unitPrice !== undefined);
+    const total = payload.items.reduce((sum, i) => sum + cents(i.unitPrice ?? 0) * i.quantity, 0);
+    const paid = cents(payload.depositPaid ?? 0);
+    if ((paid && !priced) || paid > total || total > 9999999999) return blocked('Verifica i prezzi e l’acconto. Per registrarlo serve il totale concordato.');
     const sameDay = await customers.getCustomerOrdersForDate(payload.pickupDate);
     const twin = sameDay.find((o) => fold(o.customerName) === fold(payload.customerName));
     return {
       kind: 'ready', title: `Prenotazione di ${payload.customerName}`, confirmLabel: 'Crea prenotazione',
       lines: [
         `Ritiro: ${formatDate(payload.pickupDate, ctx.today)}${payload.pickupTime ? ` alle ${payload.pickupTime}` : ''}`,
-        ...payload.items.map((i) => `• ${formatQty(i.quantity)} ${i.description}`),
+        ...payload.items.map(i => '• ' + formatQty(i.quantity) + ' ' + i.description + (i.unitPrice === undefined ? '' : ' a ' + euro(i.unitPrice))),
+        ...(payload.notes ? ['Note · ' + payload.notes] : []),
+        ...(priced ? ['Totale ' + euro(total / 100) + ' · acconto ricevuto ' + euro(paid / 100) + ' · da incassare ' + euro((total - paid) / 100)] : []),
         ...(twin ? [`Attenzione: ${twin.customerName} ha già una prenotazione per quel giorno (${twin.items.map((i) => `${formatQty(i.quantity)} ${i.description}`).join(', ')}). Questa sarebbe una seconda.`] : []),
       ],
       resolved: payload, state: { sameDay: sameDay.filter((o) => fold(o.customerName) === fold(payload.customerName)).map((o) => o.id) },
@@ -57,7 +68,7 @@ export const create: WriteAction<CreatePayload, CreatePayload> = {
   async apply(resolved, ctx) {
     const { id, replayed } = await customers.createCustomerOrder({
       customerName: resolved.customerName, pickupDate: resolved.pickupDate, pickupTime: resolved.pickupTime ?? '',
-      notes: 'Presa da WhatsApp', items: resolved.items.map((i) => ({ recipeId: i.recipeId, description: i.description, quantity: i.quantity })),
+      notes: resolved.notes ?? '', items: resolved.items, depositPaid: resolved.depositPaid,
       requestKey: ctx.requestKey,
     });
     const order = await customers.getCustomerOrder(id);
@@ -66,6 +77,7 @@ export const create: WriteAction<CreatePayload, CreatePayload> = {
         `${replayed ? 'Prenotazione già salvata prima (non ripetuta)' : 'Prenotazione salvata'}: ${order.customerName}, ritiro ${formatDate(order.pickupDate, ctx.today)}${order.pickupTime ? ` alle ${order.pickupTime.slice(0, 5)}` : ''}.`,
         ...order.items.map((i) => `• ${formatQty(i.quantity)} ${i.description}`),
       ],
+      ...(order.totalAmount === null ? {} : { next: { actionId: 'bookings.balance', payload: { orderId: order.id } } }),
     };
   },
 };
@@ -78,7 +90,7 @@ const STATUS_VERB: Record<string, { label: string; done: string }> = {
 };
 type StatusPayload = { customerName: string; status: 'confirmed' | 'ready' | 'delivered' | 'cancelled'; orderId?: string };
 
-export const setStatus: WriteAction<StatusPayload, { orderId: string; customerName: string; status: StatusPayload['status'] }> = {
+export const setStatus: WriteAction<StatusPayload, { orderId: string; customerName: string; status: StatusPayload['status']; sale?: 'manual' | 'pos' }> = {
   id: 'bookings.set_status', kind: 'write', domain: 'prenotazioni', roles: WRITERS,
   effects: 'Fa avanzare lo stato di una prenotazione (confermata, pronta, ritirata, annullata) secondo le transizioni del gestionale. Da «Confermato» in poi segna anche i passi in mezzo (in produzione, pronta), uno dopo l\'altro; da «Da confermare» non salta la conferma.',
   service: 'customers.changeCustomerOrderStatus',
@@ -105,17 +117,23 @@ export const setStatus: WriteAction<StatusPayload, { orderId: string; customerNa
       return blocked(`La prenotazione di ${order.customerName} è «${CUSTOMER_ORDER_STATUS_LABELS[order.status]}»: da lì non può passare direttamente a «${CUSTOMER_ORDER_STATUS_LABELS[payload.status]}».${next.length > 0 ? ` Il passo successivo è «${CUSTOMER_ORDER_STATUS_LABELS[next[0]]}».` : ''}`);
     }
     const between = path.slice(0, -1);
+    const account = order.totalAmount !== null || order.depositPaid ? await getOrderAccount(order.id) : null;
+    const sale = payload.status === 'delivered' ? (await getSalesRegime()).regime : undefined;
     return {
       kind: 'ready', title: `Prenotazione di ${order.customerName}`, confirmLabel: STATUS_VERB[payload.status].label,
       lines: [
         `Ritiro ${formatDate(order.pickupDate, ctx.today)}: ${order.items.map((i) => `${formatQty(i.quantity)} ${i.description}`).join(', ')}`,
         `Stato: da «${CUSTOMER_ORDER_STATUS_LABELS[order.status]}» a «${CUSTOMER_ORDER_STATUS_LABELS[payload.status]}».`,
         ...(between.length > 0 ? [`Segno anche ${between.length === 1 ? 'il passo' : 'i passi'} in mezzo (${between.map((s) => `«${CUSTOMER_ORDER_STATUS_LABELS[s]}»`).join(', ')}): non devi farlo tu.`] : []),
+        ...(account ? [accountTotals(account)] : []),
+        ...(payload.status === 'cancelled' && account?.paid ? ['L’annullamento lascia registrati i versamenti. Verifica le somme da restituire.'] : []),
+        ...(sale && account?.due ? ['Segno il ritiro. L’eventuale saldo va registrato separatamente.'] : []),
       ],
-      resolved: { orderId: order.id, customerName: order.customerName, status: payload.status }, state: { status: order.status },
+      resolved: { orderId: order.id, customerName: order.customerName, status: payload.status, sale },
+      state: { status: order.status, paid: account?.paid, due: account?.due },
     };
   },
-  async apply({ orderId, customerName, status }) {
+  async apply({ orderId, customerName, status, sale }) {
     // Si riparte dallo stato di ADESSO: se un tentativo si è fermato a metà, i passi già fatti non si ripetono.
     const before = await customers.getCustomerOrder(orderId);
     const path = pathToStatus(before.status, status);
@@ -123,7 +141,10 @@ export const setStatus: WriteAction<StatusPayload, { orderId: string; customerNa
     for (const step of path) await customers.changeCustomerOrderStatus(orderId, { status: step });
     const order = await customers.getCustomerOrder(orderId);
     if (order.status !== status) throw new BusinessRuleError('Lo stato della prenotazione non risulta cambiato: controllala dal sito.');
-    return { lines: [`Prenotazione di ${customerName} ${STATUS_VERB[status].done}.`] };
+    const lines = [`Prenotazione di ${customerName} ${STATUS_VERB[status].done}.`];
+    if (sale === 'manual') lines.push(siteLink('/sales/new?ordine=' + orderId) ?? 'Apri la prenotazione sul sito per registrare la vendita.');
+    if (sale === 'pos') lines.push('La vendita arriva dallo scontrino della cassa.');
+    return { lines, ...(sale && order.totalAmount !== null ? { next: { actionId: 'bookings.balance', payload: { orderId } } } : {}) };
   },
 };
 

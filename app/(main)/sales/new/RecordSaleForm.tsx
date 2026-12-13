@@ -16,7 +16,7 @@ import { saleAmount } from '@/modules/sales/amounts';
 import { useEffect, useState, useActionState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { IDLE_STATE } from '@/lib/utils';
+import { formatCurrency, IDLE_STATE } from '@/lib/utils';
 import { recordSaleAction, type RecordSaleState } from '@/modules/sales/actions';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 import { StickyActionBar } from '@/components/ui/StickyActionBar';
@@ -66,6 +66,7 @@ export function RecordSaleForm({
   contextBanner,
   originPassage,
   draftScope,
+  pickup,
   initialNotes = '',
 }: {
   orgId: string;
@@ -78,6 +79,7 @@ export function RecordSaleForm({
   originPassage?: PassageReceiptModel | null;
   /** Bozza separata per la vendita di un ritiro (id prenotazione). */
   draftScope?: string;
+  pickup?: { saleId: string | null; previousSales: number; orderId: string; paid: number; requestKey: string };
   initialNotes?: string;
 }) {
   const router = useRouter();
@@ -105,6 +107,7 @@ export function RecordSaleForm({
   const draftLines = lines.map((l) => ({ externalProductRef: l.externalProductRef, recipeId: l.recipeId, quantity: l.quantity, unitPrice: l.unitPrice }));
   const linesKey = JSON.stringify(draftLines);
   useEffect(() => {
+    if (pickup?.saleId) return;
     draft.save({ externalSaleId, soldAt, notes, lines: draftLines }, openLabel);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalSaleId, soldAt, notes, linesKey, openLabel]);
@@ -124,6 +127,7 @@ export function RecordSaleForm({
     setExternalSaleId(d.data.externalSaleId);
     setSoldAt(d.data.soldAt);
     setNotes(d.data.notes);
+    if (pickup) return; // il browser non può sostituire i prezzi e le quantità del ritiro
     const restored = d.data.lines.map((l) => ({ key: ++keyCounter, ...l }));
     setLines(restored.length > 0 ? restored : [newLine()]);
     const m = d.openRow?.match(/^riga (\d+)/);
@@ -176,6 +180,17 @@ export function RecordSaleForm({
     unitPrice: l.unitPrice.trim() ? Number(l.unitPrice.replace(',', '.')) : null,
   })));
 
+  // L'azione aggiorna anche questa pagina. Mantieni montato il form finché
+  // l'effetto di successo ha svuotato la bozza e aperto la ricevuta.
+  if (pickup?.saleId) return (
+    <div className="mx-auto max-w-2xl p-6 space-y-3">
+      <h1 className="text-xl font-bold">Vendita del ritiro già registrata</h1>
+      <Link className="link" href={'/sales/' + pickup.saleId}>Apri la vendita</Link>
+      <Link className="link block" href={'/customers/' + pickup.orderId}>Controlla i pagamenti</Link>
+    </div>
+  );
+  const due = !pickup || total == null || !Number.isFinite(total)
+    ? null : Math.max(0, Math.round(total * 100) - Math.round(pickup.paid * 100)) / 100;
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto">
       <div className="mb-6">
@@ -221,6 +236,26 @@ export function RecordSaleForm({
       )}
 
       <form action={handleSubmit} id="registra-vendita" className="space-y-6 scroll-mt-24">
+        {pickup && (
+          <section aria-label="Pagamenti della prenotazione" className="rounded-xl border border-border p-4 space-y-3">
+            {pickup.previousSales > 0 && <p>Vendita precedente stornata. Verifica gli incassi prima di registrare la nuova vendita.</p>}
+            <input type="hidden" name="previousSales" value={pickup.previousSales} />
+            <input type="hidden" name="orderId" value={pickup.orderId} />
+            <input type="hidden" name="requestKey" value={pickup.requestKey} />
+            <input type="hidden" name="expectedPaid" value={pickup.paid} />
+            <p className="text-sm">Già ricevuti <strong>€{formatCurrency(pickup.paid)}</strong></p>
+            <p data-testid="pickup-sale-due" className="text-xl font-bold">{due == null ? 'Completa i prezzi per conoscere il saldo'
+              : due > 0 ? 'Da incassare €' + formatCurrency(due) : 'Nessun saldo da incassare'}</p>
+            {due != null && due > 0 && (
+              <label className="flex items-start gap-3 py-2 text-sm font-semibold" key={due}>
+                <input type="checkbox" className="h-5 w-5 shrink-0" name="collect" value={due} />
+                Ho ricevuto €{formatCurrency(due)}. Registra anche il saldo.
+              </label>
+            )}
+            <p className="text-sm text-ink-muted">La vendita comprende l’intero prezzo concordato. Il saldo si registra solo se lo confermi.</p>
+            <Link href={'/customers/' + pickup.orderId} className="text-sm link">Controlla i pagamenti</Link>
+          </section>
+        )}
         {state.status === 'error' && (
           <div role="alert" className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
             {state.error}{' '}
@@ -251,13 +286,13 @@ export function RecordSaleForm({
         <div className="bg-surface-2 rounded-xl border border-border p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-bold text-ink">Prodotti venduti <span className="text-danger">*</span></h2>
-            <button
+            {!pickup && <button
               type="button"
               onClick={() => setLines((p) => [...p, newLine()])}
               className="inline-flex min-h-[44px] items-center px-3 -my-2 -mr-3 text-sm font-semibold text-primary link"
             >
               + Aggiungi riga
-            </button>
+            </button>}
           </div>
 
           <div className="space-y-3">
@@ -270,11 +305,12 @@ export function RecordSaleForm({
                     id={`sale-line-${line.key}`}
                     type="text"
                     placeholder="Nome/codice prodotto — es. Cannoncino"
+                    readOnly={!!pickup}
                     value={line.externalProductRef}
                     onChange={(e) => update(line.key, 'externalProductRef', e.target.value)}
                     className="flex-1 min-w-0 h-11 rounded-lg border border-border px-3 text-sm bg-surface-2 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   />
-                  {lines.length > 1 && (
+                  {!pickup && lines.length > 1 && (
                     <button
                       type="button"
                       onClick={() => setLines((p) => p.filter((l) => l.key !== line.key))}
@@ -290,19 +326,22 @@ export function RecordSaleForm({
                   <input
                     type="number" min="0" step="0.001" inputMode="decimal"
                     aria-label="Quantità"
+                    readOnly={!!pickup}
                     value={line.quantity}
                     onChange={(e) => update(line.key, 'quantity', e.target.value)}
                     className="w-24 h-11 rounded-lg border border-border px-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   />
                   <input
                     type="number" step="0.01" min="0" inputMode="decimal" placeholder="€ unitario"
-                    aria-label="Prezzo unitario"
+                    aria-label="Prezzo unitario" required={!!pickup}
+                    readOnly={!!pickup && !!initialLines?.[idx]?.unitPrice}
                     value={line.unitPrice}
                     onChange={(e) => update(line.key, 'unitPrice', e.target.value)}
                     className="flex-1 min-w-0 h-11 rounded-lg border border-border px-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   />
                 </div>
                 <select
+                  disabled={!!pickup && !!initialLines?.[idx]?.recipeId}
                   value={line.recipeId}
                   onChange={(e) => update(line.key, 'recipeId', e.target.value)}
                   className="w-full h-11 rounded-lg border border-border px-2 text-sm bg-surface-2 text-ink-muted focus:outline-none focus:ring-2 focus:ring-focus-ring"
@@ -338,6 +377,7 @@ export function RecordSaleForm({
               Annulla
             </Link>
             <SubmitButton
+              disabled={!!pickup && due == null}
               pendingLabel="Registrazione…"
               className="inline-flex items-center justify-center flex-[2] h-12 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
             >

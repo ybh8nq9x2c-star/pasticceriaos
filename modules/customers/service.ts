@@ -109,5 +109,5 @@ export async function changeCustomerOrderStatus(id: string, raw: unknown): Promi
   if (!CUSTOMER_ORDER_TRANSITIONS[existing.status].includes(status)) {
     throw new BusinessRuleError(`Transizione non consentita: ${existing.status} → ${status}.`);
   }
-  await repo.patchStatus(id, status);
+  await repo.patchStatus(id, status, existing.status);
 }

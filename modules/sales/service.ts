@@ -11,7 +11,7 @@ import { AuthError, BusinessRuleError } from '@/lib/errors';
 import type { Json } from '@/lib/database.types';
 import { requireSession } from '@/modules/identity/service';
 import { getAdapter } from './adapters';
-import { linkSaleLinesSchema, reverseSaleSchema } from './schemas';
+import { linkSaleLinesSchema, reverseSaleSchema, pickupSaleSchema, type PickupSale } from './schemas';
 import { actorLabel } from '@/lib/passage-receipt';
 import { aggregateSaleStatus, type CanonicalSale, type IngestSummary, type SaleLineStatus } from './types';
 import * as repo from './repository';
@@ -35,6 +35,14 @@ export async function ingestSale(source: string, raw: unknown): Promise<IngestSu
   return ingestCanonicalSale(session.organizationId, sale);
 }
 
+/** L'adapter e il calcolo delle righe restano gli stessi. Il saldo è un consenso esplicito. */
+export async function sellPickup(raw: unknown, details: unknown) {
+  const session = await requireWriter();
+  const pickup = pickupSaleSchema.parse(details);
+  const sale = getAdapter('manual').toCanonical(raw);
+  return ingestCanonicalSale(session.organizationId, sale, { pickup, nameFallback: false });
+}
+
 /**
  * Cuore dell'orchestrazione. `opts.client` inietta un client DB (il bordo POS usa
  * service-role, senza sessione); `opts.system` instrada sulla RPC org-esplicita
@@ -43,7 +51,7 @@ export async function ingestSale(source: string, raw: unknown): Promise<IngestSu
 export async function ingestCanonicalSale(
   orgId: string,
   sale: CanonicalSale,
-  opts?: { client?: repo.SalesDb; system?: boolean; nameFallback?: boolean },
+  opts?: { client?: repo.SalesDb; system?: boolean; nameFallback?: boolean; pickup?: PickupSale },
 ): Promise<IngestSummary> {
   // 1) Risolvi ogni riga in una ricetta (mapping esplicito → tabella → nome).
   const resolved = await repo.resolveRecipeIds(
@@ -98,7 +106,9 @@ export async function ingestCanonicalSale(
   };
 
   // 4) Scrittura atomica + idempotente (ON CONFLICT impedisce doppia deduzione).
-  const effect = await repo.ingestWithEffect(payload as unknown as Json, opts?.client, opts?.system ? orgId : undefined);
+  const effect = opts?.pickup
+    ? await repo.registerPickupSale({ ...payload, previous_sales: opts.pickup.previousSales } as unknown as Json, opts.pickup)
+    : await repo.ingestWithEffect(payload as unknown as Json, opts?.client, opts?.system ? orgId : undefined);
   return {
     saleId: effect.id,
     status: effect.linked === effect.total ? 'processed' : effect.linked ? 'partially_linked' : 'unlinked',

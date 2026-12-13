@@ -9,7 +9,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getSalesRegime } from '@/modules/sales/analytics';
 import { listLinkableRecipes } from '@/modules/sales/service';
-import { getCustomerOrder } from '@/modules/customers/service';
+import { randomUUID } from 'node:crypto';
+import { getOrderAccount } from '@/modules/customers/quote-service';
 import { requireSession } from '@/modules/identity/service';
 import { bookingDeliveryPassage, type PassageReceiptModel } from '@/lib/passage-receipt';
 import { RecordSaleForm, type InitialSaleLine } from './RecordSaleForm';
@@ -51,40 +52,36 @@ export default async function NewSalePage(
   const recipes = await listLinkableRecipes();
   const orgId = session.organizationId;
 
-  // Prefill dal ritiro (P0-C): best-effort — se l'ordine non è leggibile il
-  // form resta usabile vuoto, mai un errore che blocca la vendita.
+  // Un ritiro non leggibile non deve trasformarsi in una seconda vendita manuale.
+  let pickup: { saleId: string | null; previousSales: number; orderId: string; paid: number; requestKey: string } | undefined;
   let initialLines: InitialSaleLine[] | undefined;
-  let contextBanner: string | undefined;
   let originPassage: PassageReceiptModel | null = null;
   let initialNotes = '';
   if (searchParams.ordine) {
     try {
-      const order = await getCustomerOrder(searchParams.ordine);
-      if (order) {
-        initialLines = order.items.map((i) => ({
-          externalProductRef: i.recipeName ?? i.description,
-          recipeId: i.recipeId ?? '',
-          quantity: String(i.quantity),
-          unitPrice: '',
-        }));
-        contextBanner = `Ritiro di ${order.customerName}: confermando, questi pezzi vengono scalati dal banco. Se non devi registrare la vendita, premi Annulla (il "consegnato" resta).`;
-        // V5 — ricevuta del passaggio prenotazione → consegna.
-        if (order.status === 'delivered') {
-          originPassage = bookingDeliveryPassage(
-            {
-              customerName: order.customerName,
-              deliveredAt: null,
-              itemsCount: order.items.length,
-              unlinkedItems: order.items.filter((i) => !i.recipeId).length,
-              actor: null,
-            },
-            new Date(),
-          );
-        }
-        initialNotes = `Ritiro prenotazione di ${order.customerName}`;
-      }
+      const { order, paid, saleId, reversedSaleIds } = await getOrderAccount(searchParams.ordine);
+      if (order.status !== 'delivered') return <p className="p-6">Segna prima il ritiro.
+        {' '}<Link href={'/customers/' + order.id} className="link">Apri la prenotazione</Link></p>;
+      pickup = { saleId, previousSales: reversedSaleIds.length, orderId: order.id, paid, requestKey: randomUUID() };
+      initialLines = order.items.map((i) => ({
+        externalProductRef: i.recipeName ?? i.description,
+        recipeId: i.recipeId ?? '',
+        quantity: String(i.quantity),
+        unitPrice: i.unitPrice == null ? '' : String(i.unitPrice),
+      }));
+      originPassage = bookingDeliveryPassage(
+        {
+          customerName: order.customerName,
+          deliveredAt: null,
+          itemsCount: order.items.length,
+          unlinkedItems: order.items.filter((i) => !i.recipeId).length,
+          actor: null,
+        },
+        new Date(),
+      );
+      initialNotes = `Ritiro prenotazione di ${order.customerName}`;
     } catch {
-      // ordine non trovato/leggibile → form vuoto, nessun blocco
+      return <p className="p-6">Non posso verificare il ritiro. <Link className="link" href="/customers">Torna alle prenotazioni</Link></p>;
     }
   }
 
@@ -94,10 +91,10 @@ export default async function NewSalePage(
       userId={session.userId}
       originPassage={originPassage}
       draftScope={searchParams.ordine}
+      pickup={pickup}
       initialNotes={initialNotes}
       recipes={recipes}
       initialLines={initialLines}
-      contextBanner={contextBanner}
     />
   );
 }

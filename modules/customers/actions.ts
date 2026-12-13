@@ -50,6 +50,9 @@ export async function changeCustomerOrderStatusAction(
     return { status: 'error', error: getErrorMessage(err) };
   }
   revalidatePath('/customers');
+  revalidatePath('/customers/' + orderId);
+  revalidatePath('/banco');
+  revalidatePath('/production');
   revalidatePath('/dashboard');
   return { status: 'success', message: 'Stato aggiornato.' };
 }
@@ -71,6 +74,7 @@ export async function deliverAndProposeSaleAction(orderId: string): Promise<Acti
     return { status: 'error', error: getErrorMessage(err) };
   }
   revalidatePath('/customers');
+  revalidatePath('/customers/' + orderId);
   revalidatePath('/banco');
   revalidatePath('/dashboard');
   // Regime POS (ADR 015): la vendita è lo scontrino battuto in cassa. «Consegnato» chiude il

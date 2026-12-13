@@ -304,6 +304,10 @@ test('L4 · telefono: 20 a registro, 6 consegnati senza vendita, 6 prenotati →
 
   // Si registra la vendita del ritiro dal suo form: i totali tornano, il dubbio sparisce e il registro dice il vero.
   await page.goto(`/sales/new?ordine=${delivered}`);
+  // La prenotazione non conteneva il prezzo. Il ritiro richiede un totale prima della vendita.
+  await expect(page.getByRole('button', { name: 'Registra vendita' })).toBeDisabled();
+  await page.getByLabel('Prezzo unitario').fill('2.50');
+  await expect(page.getByTestId('pickup-sale-due')).toContainText('15,00');
   await page.getByRole('button', { name: 'Registra vendita' }).click();
   await expect.poll(() => banco(R.sfoglia), { timeout: 45_000 }).toBe(5);
   expect(moves(R.sfoglia, 'sale_deduction')).toBe('-9,-6');
@@ -323,6 +327,7 @@ test('L4b · caso inverso: la vendita del ritiro è registrata, il saldo è già
   await page.getByRole('button', { name: /Consegnato/ }).click();
   await page.waitForURL(/\/sales\/new\?ordine=/, { timeout: 45_000 });
   expect(db(`select status from public.customer_orders where id = '${delivered}'`)).toBe('delivered');
+  await page.getByLabel('Prezzo unitario').fill('1.50');
   await page.getByRole('button', { name: 'Registra vendita' }).click();
   await expect.poll(() => banco(R.ciambella), { timeout: 45_000 }).toBe(14);
   expect(moves(R.ciambella, 'sale_deduction')).toBe('-6');

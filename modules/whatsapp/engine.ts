@@ -31,6 +31,7 @@ import type { ActionContext, ChannelRole, SourceMedia } from './contract';
 import { loadCatalog } from './catalog';
 import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
 import { laboratoryTurn } from './laboratory';
+import { commercialMessage, commercialTurn } from './commercial';
 import { amendFrame, answerPending, interpret, leavesOrderQuestion, type Outcome, type PreviousTopic } from './interpret';
 import { buildVocabulary, findDates, findQuantities, fold, formatDate, romeDay, tokenize } from './language';
 import type { Inbound, OutMessage, Transport } from './meta';
@@ -133,7 +134,7 @@ interface Turn {
 }
 
 const FRAME_ACTION: Record<Frame['kind'], string> = {
-  preparation: 'production.make_preparation',
+  preparation: 'production.make_preparation', commercial: 'quotes.save',
   plan: 'production.plan_set', produced: 'production.quick_produce', order: 'orders.draft_create', order_ref: 'orders.send',
   arrival: 'receipts.record', count: 'inventory.count', waste: 'inventory.waste', counter_waste: 'counter.waste',
   counter_close: 'counter.close', sale: 'sales.record', booking: 'bookings.create', booking_ref: 'bookings.set_status', recipe: 'recipes.import',
@@ -712,7 +713,7 @@ async function contextFor(turn: Turn, requestKey: string, sourceEventId: string 
   };
 }
 
-const RECIPE_FRAMES: ReadonlySet<string> = new Set(['plan', 'produced', 'preparation', 'booking', 'check', 'sale', 'counter_close']);
+const RECIPE_FRAMES: ReadonlySet<string> = new Set(['plan', 'produced', 'preparation', 'commercial', 'booking', 'check', 'sale', 'counter_close']);
 const isArrival = (actionId: string | null | undefined) => actionId === RECEIVE_ACTION || actionId === PRACTICE_OPEN;
 const expiry = (turn: Turn) => new Date(turn.now.getTime() + PROPOSAL_TTL_MS).toISOString();
 
@@ -761,6 +762,29 @@ async function onText(turn: Turn, body: string): Promise<void> {
   }
   if (RESUME_WORDS.test(bare)) { await resumeDraft(turn, body); return; }
 
+  // Un importo destinato a un cliente non risponde a una domanda sul magazzino
+  // e non viene riscritto da un modello, neppure durante una correzione.
+  const current = open.find(p => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
+  const currentFrame = (current?.payload as StoredPayload | undefined)?.frame;
+  if (current && currentFrame?.kind === 'commercial') {
+    if (await answer(turn, current, body)) return;
+    const field = (current.pending as StoredPending | null)?.field;
+    if ((field === 'quote_total' || field === 'amend') && /^(?:[+\-−–€\d]|totale\b|prezzo\b|acconto\b|caparra\b)/iu.test(body.trim())) {
+      turn.out.push(text(currentFrame.items.length > 1
+        ? 'Per cambiare i prezzi riscrivi il preventivo con tutte le righe. Per il solo acconto scrivi «acconto richiesto 20 euro».'
+        : 'Controlla gli importi. Scrivi un solo totale in cifre, con al massimo due decimali, ad esempio «60,50 euro».'));
+      return;
+    }
+  }
+  if (commercialMessage(body)) {
+    const commercial = interpret(body, { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay });
+    if (current && currentFrame?.kind === 'commercial' && current.kind === 'question' && commercialTurn(commercial)
+        && commercial.some(o => o.type === 'ask' || o.type === 'write')) {
+      await repo.transitionProposal(current.id, { status: 'open', revision: current.revision }, { status: 'superseded' });
+    }
+    await presentAll(turn, commercial, null);
+    return;
+  }
   // Rettifica a un riepilogo di merce arrivata («del burro ne sono arrivati 8 kg», «riga 3: 8 kg»,
   // «la riga 2 è Farina 00»): cambia SOLO quella riga della stessa bozza; la conferma resta il pulsante.
   const scenarioQuestion = turn.link.channel === 'telegram' && turn.deps.claude?.textMode === 'haiku'
@@ -1180,6 +1204,8 @@ async function rememberTopic(turn: Turn, outcomes: Outcome[]): Promise<void> {
   const topic = topicOf(outcomes);
   const action = topic ? ACTIONS.get(topic.actionId) : undefined;
   if (!topic || action?.kind !== 'read') return;
+  // Il filo delle letture non deve conservare i nomi dei clienti.
+  if ('customerName' in topic.payload) return;
   const stored = { ...topic, userId: turn.link.user_id };
   if (JSON.stringify(stored).length > MAX_TOPIC_BYTES) return;
   try {
@@ -1324,7 +1350,10 @@ async function takeChoice(turn: Turn, proposal: repo.ProposalRow, option: Stored
     await present(turn, { type: 'read', draft: { actionId: SIMULATE, payload: option.draft.payload } }, proposal.source_event_id);
   } else if (option.draft && ACTIONS.get(option.draft.actionId)?.kind === 'read') {
     await presentAll(turn, [{ type: 'read', draft: option.draft }], proposal.source_event_id);
-  } else if (option.draft) await propose(turn, option.draft, stored.frame, stored.notes ?? [], proposal.source_event_id, null);
+  } else if (option.draft) {
+    const immutable = ['bookings.payment', 'quotes.decide', 'bookings.plan'].includes(option.draft.actionId);
+    await propose(turn, option.draft, immutable ? { kind: 'direct' } : stored.frame, stored.notes ?? [], proposal.source_event_id, null);
+  }
 }
 
 /**
@@ -1385,6 +1414,10 @@ async function presentAll(turn: Turn, outcomes: Outcome[], sourceEventId: string
 }
 
 async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' | 'unknown' }>, sourceEventId: string | null): Promise<void> {
+  if (turn.role === 'viewer' && outcome.type === 'ask' && outcome.pending.frame.kind === 'commercial') {
+    turn.out.push(text('Il tuo profilo è in sola lettura. Puoi consultare preventivi, prenotazioni e saldi.'));
+    return;
+  }
   if (turn.role === 'viewer' && (outcome.type === 'ask' || outcome.type === 'choice') && laboratoryTurn([outcome])) {
     turn.out.push(text('Il tuo profilo è in sola lettura. Puoi consultare lotti e semilavorati.'));
     return;
@@ -1983,6 +2016,12 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
         turn.out.push(options.length > 0
           ? optionsMessage(proposal.id, bumped.revision, 'answer', stored.sim.fixPrompt, options.map((o) => o.label))
           : text(stored.sim.fixPrompt));
+        return;
+      }
+      if (stored.frame?.kind === 'commercial') {
+        turn.out.push(text(stored.frame.items.length > 1
+          ? 'Puoi correggere cliente, ritiro o acconto richiesto. Per cambiare i prezzi riscrivi il preventivo con tutte le righe.'
+          : 'Scrivi la correzione, ad esempio «totale 60 euro», «venerdì alle 16» o «a nome Maria». Ti mostro il nuovo riepilogo.'));
         return;
       }
       if (stored.frame?.kind === 'preparation') {

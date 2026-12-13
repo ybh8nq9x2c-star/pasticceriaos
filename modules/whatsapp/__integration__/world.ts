@@ -228,12 +228,12 @@ export function oggVoice(payload: Buffer): Buffer {
 /** La stessa chat finta, ma dal pannello del sito: ogni messaggio passa da `sendWebMessage` / `uploadWebMedia`. */
 export class WebChat extends Chat {
   private readonly sent = new Map<string, string>();
+  private readonly delivered = new Set<string>();
   constructor(private readonly userId: string, private readonly site: <T>(fn: () => Promise<T>) => Promise<T>) {
     super({ phone: null, userId: `web:${userId}` }, 'web');
   }
 
   override async deliver(message: Inbound): Promise<OutMessage[]> {
-    const again = this.sent.has(message.wamid);
     const clientId = this.sent.get(message.wamid) ?? randomUUID();
     this.sent.set(message.wamid, clientId);
     const engine = this.deps();
@@ -250,13 +250,16 @@ export class WebChat extends Chat {
       return uploadWebMedia(form, deps);
     });
     await drainWebBackground();
-    // Un invio ripetuto non genera una seconda risposta: la conversazione ha già quella del primo.
-    if (again) return [];
     const { data, error } = await admin().from('whatsapp_events').select('reply, status').eq('wamid', `web:${this.userId}:${clientId}`).maybeSingle();
     if (error) throw new Error(error.message);
     const row = data as { reply: OutMessage[] | null; status: string } | null;
     // Un'elaborazione fallita non lascia una risposta sull'evento: il pannello la dichiara con questa frase.
     const reply = (row?.reply ?? (row?.status === 'failed' ? [{ type: 'text', body: FAILED_NOTICE }] : [])) as OutMessage[];
+    // Fra due invii simultanei può essere il secondo ad acquisire l'evento. Il primo può
+    // rileggere il thread ancora in lavorazione. Consegna una sola volta la risposta pronta,
+    // a prescindere dall'ordine in cui sono partite le richieste.
+    if (!reply.length || this.delivered.has(clientId)) return [];
+    this.delivered.add(clientId);
     this.outbox.push(...reply);
     return reply;
   }

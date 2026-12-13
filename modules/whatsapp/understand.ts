@@ -30,6 +30,7 @@ import { addition } from './scenario';
 import { z } from 'zod';
 import { callClaude, type ClaudeDeps, type ClaudeUsage } from './claude';
 import { FORMS, checkPhrase, keepsQuestion, looksLikeQuestion, phraseKey } from './phrase';
+import { commercialTurn } from './commercial';
 import { interpret, type InterpretContext, type Outcome, type PreviousTopic } from './interpret';
 import { fold, formatDate, numberWord, tokenize } from './language';
 import type { Catalog } from './frames';
@@ -299,6 +300,7 @@ export function decide(reply: Reply | null, message: string, ctx: TextContext, i
   const rejected = checkPhrase(message, phrase, { consultation: reply.tipo === 'consultazione', context: contextWords(ctx) });
   if (rejected) return { kind: 'fallback', reason: `scartata:${rejected}` };
   const outcomes = interpret(phrase, interpretCtx);
+  if (commercialTurn(outcomes)) return { kind: 'fallback', reason: 'richiesto_testo_originale' };
   if (outcomes.every(blank)) return { kind: 'fallback', reason: 'non_capita' };
   // Una domanda resta una domanda: per come l'ha letta il modello o per come è scritto il messaggio.
   if ((reply.tipo === 'consultazione' || question) && !keepsQuestion(outcomes)) return { kind: 'fallback', reason: 'domanda_diventata_operazione' };

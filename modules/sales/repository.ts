@@ -8,6 +8,7 @@
 // =============================================================================
 
 import { z } from 'zod';
+import type { PickupSale } from './schemas';
 import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readAllPages } from '@/lib/supabase/paging';
@@ -108,6 +109,16 @@ export async function ingestWithEffect(payload: Json, client?: SalesDb, systemOr
     ? client as unknown as SupabaseClient<GeneratedDatabase>
     : await createClient<GeneratedDatabase>();
   const { data, error } = await supabase.rpc('ingest_sale_with_effect', { p_payload: payload, p_org: systemOrg });
+  if (error) throw mapSupabaseError(error);
+  return saleEffectSchema.parse(data);
+}
+
+export async function registerPickupSale(payload: Json, pickup: PickupSale) {
+  const db = await createClient<GeneratedDatabase>();
+  const { data, error } = await db.rpc('register_pickup_sale', {
+    p_order_id: pickup.orderId, p_payload: payload, p_expected_paid: pickup.expectedPaid,
+    p_collect: pickup.collect, p_request_key: pickup.requestKey,
+  });
   if (error) throw mapSupabaseError(error);
   return saleEffectSchema.parse(data);
 }

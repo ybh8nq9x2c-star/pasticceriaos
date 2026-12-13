@@ -140,13 +140,14 @@ export async function getOrderById(id: string): Promise<CustomerOrder> {
   return toOrder(data);
 }
 
-export async function patchStatus(id: string, status: CustomerOrderStatus): Promise<void> {
+export async function patchStatus(id: string, status: CustomerOrderStatus, previous: CustomerOrderStatus): Promise<void> {
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('customer_orders')
     .update({ status })
-    .eq('id', id);
+    .eq('id', id).eq('status', previous).select('id');
   if (error) throw mapSupabaseError(error);
+  if (!data?.length) throw mapSupabaseError({ code: 'P0290', message: 'La prenotazione è cambiata. Controlla lo stato prima di proseguire.' });
 }
 
 /**
@@ -185,7 +186,7 @@ export async function setItemRecipe(orgId: string, itemId: string, recipeId: str
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function toOrder(row: any): CustomerOrder {
+export function toOrder(row: any): CustomerOrder {
   return {
     id:            row.id,
     customerName:  row.customer_name,
@@ -200,7 +201,7 @@ function toOrder(row: any): CustomerOrder {
     createdAt:     row.created_at,
     createdBy:     row.created_by ?? null,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    items: (row.customer_order_items ?? []).sort((a: any, b: any) => a.sort_order - b.sort_order).map((i: any) => ({
+    items: (row.customer_order_items ?? []).sort((a: any, b: any) => a.sort_order - b.sort_order || a.id.localeCompare(b.id)).map((i: any) => ({
       id:          i.id,
       recipeId:    i.recipe_id,
       recipeName:  i.recipes?.name ?? null,

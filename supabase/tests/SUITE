@@ -58,3 +58,5 @@ move_plan_items.test.sql
 writer_guards.test.sql
 preparations.test.sql
 allergen_lots.test.sql
+customer_quotes.test.sql
+pickup_sale.test.sql

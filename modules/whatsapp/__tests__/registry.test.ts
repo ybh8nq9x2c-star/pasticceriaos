@@ -10,7 +10,7 @@ const ctx: ActionContext = { today: TODAY, now: new Date(`${TODAY}T08:00:00Z`), 
 
 describe('registro delle azioni WhatsApp', () => {
   it('ogni voce ha id stabile, schema, ruoli, effetti dichiarati e servizio di dominio', () => {
-    expect(ACTIONS.size).toBe(66);
+    expect(ACTIONS.size).toBe(72);
     for (const [id, action] of ACTIONS) {
       expect(action.id).toBe(id);
       expect(id).toMatch(/^[a-z]+(\.[a-z_]+)+$/);
@@ -27,7 +27,7 @@ describe('registro delle azioni WhatsApp', () => {
 
   it('gli id sono quelli dichiarati (un id rinominato romperebbe i pulsanti già inviati)', () => {
     expect([...ACTIONS.keys()].sort()).toEqual([
-      'bookings.assign_recipe', 'bookings.coverage', 'bookings.create', 'bookings.query', 'bookings.set_status',
+      'bookings.assign_recipe', 'bookings.balance', 'bookings.coverage', 'bookings.create', 'bookings.payment', 'bookings.plan', 'bookings.query', 'bookings.set_status',
       'catalog.add_from_document', 'catalog.ingredient_info',
       'costs.recipe_change', 'costs.recipe_margin',
       'counter.close', 'counter.remaining', 'counter.waste',
@@ -36,7 +36,7 @@ describe('registro delle azioni WhatsApp', () => {
       'inventory.count', 'inventory.expiring', 'inventory.low_stock', 'inventory.movements', 'inventory.stock', 'inventory.waste',
       'orders.cancel', 'orders.draft_create', 'orders.from_plan', 'orders.send', 'orders.shared_place', 'orders.status',
       'production.allergens', 'production.apply_template', 'production.coverage', 'production.make_preparation', 'production.output_actual', 'production.oven_check', 'production.oven_profile_save', 'production.plan_check', 'production.plan_complete', 'production.plan_move', 'production.plan_set', 'production.plan_view', 'production.preparations', 'production.quick_produce', 'production.requirements', 'production.simulate',
-      'purchases.spend', 'queue.causes',
+      'purchases.spend', 'queue.causes', 'quotes.decide', 'quotes.query', 'quotes.save',
       'receipts.open', 'receipts.open_from_document', 'receipts.practice', 'receipts.practice_open', 'receipts.query', 'receipts.receive_all', 'receipts.receive_document', 'receipts.record', 'receipts.record_without_order',
       'recipes.import', 'recipes.view', 'sales.receipts', 'sales.record', 'sales.summary', 'sales.top_products', 'summary.today',
     ]);
