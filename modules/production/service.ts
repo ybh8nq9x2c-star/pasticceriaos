@@ -3,6 +3,7 @@
 // Business logic per production plans.
 // =============================================================================
 
+import { applyUsableStock } from './preparation-service';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { requireOrgId, requireSession } from '@/modules/identity/service';
@@ -246,6 +247,7 @@ export async function computePlanRequirements(
   if (lvlErr) throw mapSupabaseError(lvlErr);
   const stockById = new Map((levels ?? []).map((l) => [l.ingredient_product_id as string, Number(l.current_quantity)]));
 
+  await applyUsableStock(orgId, stockById);
   return aggregateLiveRequirements(recipes, batchByRecipe, stockById);
 }
 
@@ -276,6 +278,7 @@ export async function getRecipeCoverage(raw: unknown = {}): Promise<RecipeCovera
   for (const it of items ?? []) wanted.set(it.recipeId, (wanted.get(it.recipeId) ?? 0) + it.batches);
 
   const { recipes, stockById } = await repo.getCoverageData(orgId, items ? [...wanted.keys()] : null);
+  await applyUsableStock(orgId, stockById);
   const byId = new Map(recipes.map((r) => [r.id, r]));
   const evaluated = items
     ? [...wanted.entries()].flatMap(([id, batches]) => (byId.has(id) ? [recipeCoverage(byId.get(id)!, batches, stockById)] : []))
@@ -412,6 +415,7 @@ export async function findPlanByRequestKey(requestKey: string): Promise<{ id: st
 export async function getPlanPreflight(planId: string): Promise<PreflightResult> {
   const orgId = await requireOrgId();
   const data = await repo.getPreflightData(orgId, planId);
+  await applyUsableStock(orgId, data.stockById);
   return computePlanPreflight({ ...data, today: romeToday() });
 }
 

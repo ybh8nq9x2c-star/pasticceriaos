@@ -226,7 +226,7 @@ export const isoDateSchema = z
 
 // V4: stessi filtri per la lista movimenti e per l'export CSV.
 export const LEDGER_MOVEMENT_TYPES = [
-  'purchase_receipt', 'production_usage', 'waste', 'manual_adjustment',
+  'purchase_receipt', 'production_usage', 'preparation_output', 'waste', 'manual_adjustment',
   'initial_stock', 'return_to_supplier', 'sale_deduction', 'sale_reversal',
 ] as const;
 

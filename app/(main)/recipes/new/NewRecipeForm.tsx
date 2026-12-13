@@ -52,9 +52,12 @@ export function NewRecipeForm({ ingredientOptions, sellPriceHint }: { ingredient
   }
 
   function updateRow(key: number, field: keyof IngredientRow, value: string) {
-    setRows((prev) =>
-      prev.map((r) => (r.key === key ? { ...r, [field]: value } : r)),
-    );
+    const product = field === 'ingredientProductId' ? ingredientOptions.find(i => i.id === value) : null;
+    setRows(prev => prev.map(row => {
+      if (row.key !== key) return row;
+      if (product) return { ...row, ingredientProductId: product.id, unit: product.unit, quantity: '' };
+      return { ...row, [field]: value };
+    }));
   }
 
   function handleSubmit(formData: FormData) {
@@ -197,9 +200,10 @@ export function NewRecipeForm({ ingredientOptions, sellPriceHint }: { ingredient
                 <span className="text-xs text-ink-muted w-5 text-center font-mono">{idx + 1}</span>
 
                 <select
+                  aria-label={`Ingrediente riga ${idx + 1}`}
                   value={row.ingredientProductId}
                   onChange={(e) => updateRow(row.key, 'ingredientProductId', e.target.value)}
-                  className="min-h-[44px] flex-1 rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring bg-surface-2"
+                  className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring bg-surface-2"
                 >
                   <option value="">Seleziona ingrediente…</option>
                   {ingredientOptions.map((o) => (
@@ -211,12 +215,14 @@ export function NewRecipeForm({ ingredientOptions, sellPriceHint }: { ingredient
                   type="text"
                   inputMode="decimal"
                   placeholder="Qtà"
+                  aria-label={`Quantità riga ${idx + 1}`}
                   value={row.quantity}
                   onChange={(e) => updateRow(row.key, 'quantity', e.target.value)}
                   className="min-h-[44px] w-20 rounded-lg border border-border px-3 py-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 />
 
                 <select
+                  aria-label={`Unità riga ${idx + 1}`}
                   value={row.unit}
                   onChange={(e) => updateRow(row.key, 'unit', e.target.value)}
                   className="min-h-[44px] w-24 rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring bg-surface-2"

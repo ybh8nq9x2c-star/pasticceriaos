@@ -124,6 +124,7 @@ const MOVEMENT_SOURCE: Record<string, string> = {
   // materie prime
   purchase_receipt:   'ricevimento',
   production_usage:   'produzione',
+  preparation_output: 'carico semilavorato',
   waste:              'scarto',
   manual_adjustment:  'rettifica manuale',
   initial_stock:      'carico iniziale',

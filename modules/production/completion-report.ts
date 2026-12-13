@@ -5,6 +5,7 @@
 // (piani completati prima della 060 → null).
 // =============================================================================
 
+import { formatCurrency } from '@/lib/utils';
 import type { PlanCompletionReport } from './types';
 
 /** jsonb snake_case della RPC (060) → tipo di dominio camelCase. */
@@ -15,6 +16,8 @@ export function toCompletionReport(raw: any): PlanCompletionReport | null {
   const arr = (v: any): any[] => (Array.isArray(v) ? v : []);
   return {
     consumed: arr(raw.consumed).map((c) => ({
+      ...(c.line_cost !== undefined ? { lineCost: c.line_cost == null ? null : Number(c.line_cost) } : {}),
+      ...(c.is_preparation === true ? { isPreparation: true } : {}),
       ingredientName: String(c.ingredient_name ?? ''),
       quantity: Number(c.quantity ?? 0),
       unit: String(c.unit ?? ''),
@@ -71,6 +74,14 @@ export function yieldDifferences(report: PlanCompletionReport | null): { recipeN
     .map((o) => ({ recipeName: o.recipeName, obtained: o.quantity, expected: o.expectedQuantity! }));
 }
 
+export function preparationCostText(report: PlanCompletionReport): string | null {
+  if (!report.consumed.some(row => row.isPreparation)) return null;
+  if (report.skipped.length || report.consumed.some(row => row.lineCost == null || !Number.isFinite(row.lineCost))) {
+    return 'Costo ingredienti incompleto. Verifica prezzi e righe scaricate';
+  }
+  return `Costo ingredienti € ${formatCurrency(report.consumed.reduce((sum, row) => sum + (row.lineCost ?? 0), 0))}`;
+}
+
 /** V5 (T5): l'esito della rapida dice cosa è cambiato, non solo «fatto». */
 export function quickProduceSummary(report: PlanCompletionReport | null): string {
   if (!report) return 'Scarico registrato: magazzino aggiornato.';
@@ -83,6 +94,8 @@ export function quickProduceSummary(report: PlanCompletionReport | null): string
   for (const d of yieldDifferences(report)) {
     parts.push(`ottenuti ${d.obtained} su ${d.expected} previsti (ingredienti scalati per le dosi intere, come da ricetta)`);
   }
+  const cost = preparationCostText(report);
+  if (cost) parts.push(cost);
   const counted = planLineText(report.planLine ?? null);
   if (counted) parts.push(counted);
   if (report.replayed) parts.push('già registrato prima: non ripetuto');

@@ -19,7 +19,7 @@ import { unitConversionFactor } from '@/lib/units';
 import type { OrgRole, UnitOfMeasure } from '@/lib/database.types';
 import { formatPriceAmount } from '@/lib/price-format';
 
-export type PriceSource = 'manual' | 'invoice' | 'order_receipt' | 'price_list' | 'import' | 'unknown';
+export type PriceSource = 'production' | 'manual' | 'invoice' | 'order_receipt' | 'price_list' | 'import' | 'unknown';
 
 /** Chi ha registrato il prezzo, detto senza inventare nomi (l'app non ha profili). */
 export type PriceRecorder = 'you' | OrgRole | 'former' | null;
@@ -114,6 +114,8 @@ export function describePriceEvent(e: PriceEventFact, productUnit: UnitOfMeasure
   const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(' · ') || null;
 
   switch (e.source) {
+    case 'production':
+      return { kind: 'production', label: `Costo del lotto prodotto il ${when}`, href: '/production#semilavorati', note: join(e.notes, converted) };
     case 'invoice': {
       const inv = e.invoice;
       const applied = `Applicato ${who ? `${who} ` : ''}il ${when}`;

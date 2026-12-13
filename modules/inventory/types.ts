@@ -8,6 +8,7 @@ import type { UnitOfMeasure } from '@/lib/database.types';
 export type MovementType =
   | 'purchase_receipt'
   | 'production_usage'
+  | 'preparation_output'
   | 'waste'
   | 'manual_adjustment'
   | 'initial_stock'

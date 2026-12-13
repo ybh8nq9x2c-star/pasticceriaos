@@ -15,7 +15,7 @@ const uuid = z.string().uuid();
 
 /** Che cosa il calcolo NON considera: detto in ogni risposta, non solo nei casi dubbi. */
 export const COVERAGE_BASIS =
-  'Conto solo le giacenze registrate: non tolgo i lotti scaduti né quanto impegnato dai piani aperti.';
+  'Per i semilavorati conto i lotti validi oggi. Per le materie prime uso la giacenza registrata, inclusi i lotti scaduti. Non sottraggo gli impegni dei piani aperti.';
 
 const MAX_COVERED = 10;
 const MAX_OTHERS = 6;

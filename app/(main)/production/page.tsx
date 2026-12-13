@@ -14,6 +14,7 @@ import { getSalesRegime } from '@/modules/sales/analytics';
 import { businessDayOf } from '@/lib/business-calendar';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { Preparations } from '@/components/production/Preparations';
 import { LinkPending } from '@/components/ui/LinkPending';
 import { ChevronRight } from 'lucide-react';
 import { getProducedProposal, listPlans } from '@/modules/production/service';
@@ -73,7 +74,7 @@ async function Favorites() {
     favorites={favorites} manual={regime?.regime === 'manual'} />;
 }
 
-export default async function ProductionPage(props: { searchParams: Promise<{ registra?: string; recipe?: string }> }) {
+export default async function ProductionPage(props: { searchParams: Promise<{ registra?: string; recipe?: string; base?: string; dosi?: string; piano?: string }> }) {
   const searchParams = await props.searchParams;
   const registering = searchParams.registra === '1' || !!searchParams.recipe;
   const plans = await listPlans();
@@ -132,6 +133,7 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
       />
 
       {!registering && <Favorites />}
+      {!registering && <Preparations recipeId={searchParams.base} doses={searchParams.dosi} planId={searchParams.piano} />}
       {registering && (
         <div className="mb-5">
           <QuickProduceForm

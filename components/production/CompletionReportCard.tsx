@@ -9,6 +9,7 @@
 // =============================================================================
 
 import Link from 'next/link';
+import { preparationCostText } from '@/modules/production/completion-report';
 import type { PlanCompletionReport } from '@/modules/production/types';
 import { planOutcomePassage } from '@/lib/passage-receipt';
 import { PassageReceipt } from '@/components/shared/PassageReceipt';
@@ -36,6 +37,7 @@ export function CompletionReportCard({
   /** «da te» / «da un altro utente…» dal registro; null = non registrato. */
   actor?: string | null;
 }) {
+  const cost = preparationCostText(report);
   const incomplete = report.output.filter((o) => !o.ingredientsComplete);
 
   const passage = planOutcomePassage(
@@ -56,6 +58,7 @@ export function CompletionReportCard({
   return (
     <div className="space-y-3">
       <PassageReceipt model={passage} />
+      {cost && <p className="text-sm font-semibold">{cost}</p>}
 
       {report.skipped.length > 0 && (
         <div id="righe-saltate" className="scroll-mt-24 rounded-xl border border-warning-soft bg-warning-light p-4" role="alert">

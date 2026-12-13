@@ -7,6 +7,7 @@
 
 import type { Metadata } from 'next';
 import { listSuppliersWithChannel, listIngredients } from '@/modules/catalog/service';
+import { getPreparationPlan, internalProductIds } from '@/modules/production/preparation-service';
 import { getIngredientRequirements } from '@/modules/reporting/service';
 import Link from 'next/link';
 import { getOrder } from '@/modules/ordering/service';
@@ -26,10 +27,11 @@ export default async function NewOrderPage(
   }
 ) {
   const searchParams = await props.searchParams;
-  const [suppliers, ingredients] = await Promise.all([
+  const [suppliers, catalog, internal] = await Promise.all([
     listSuppliersWithChannel(),
-    listIngredients(),
+    listIngredients(), internalProductIds(),
   ]);
+  const ingredients = catalog.filter(i => !internal.has(i.id));
 
   let initialRows: PrefillRow[] | undefined;
   let initialSupplierId: string | undefined;
@@ -104,8 +106,8 @@ export default async function NewOrderPage(
   }
 
   if (searchParams.plan) {
-    const requirements = await getIngredientRequirements(searchParams.plan);
-    const shortages = requirements.filter((r) => r.estimatedShortage > 0);
+    const { purchasing: requirements, steps } = await getPreparationPlan(await getIngredientRequirements(searchParams.plan));
+    const shortages = requirements.filter((r) => r.estimatedShortage > 0 && !internal.has(r.ingredientProductId));
 
     if (shortages.length > 0) {
       initialRows = shortages.map((r) => ({
@@ -130,7 +132,9 @@ export default async function NewOrderPage(
           : '') +
         'Quantità precompilate con lo shortage reale: verifica e correggi prima di creare.';
     } else {
-      prefillNote = 'Il piano selezionato non ha shortage: tutte le scorte coprono il fabbisogno.';
+      prefillNote = steps.length
+        ? 'Le materie prime bastano. Nel piano trovi i semilavorati ancora da preparare.'
+        : 'Le scorte coprono il fabbisogno del piano.';
     }
   }
 

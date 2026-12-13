@@ -14,6 +14,7 @@ import { SubmitButton } from '@/components/ui/SubmitButton';
 import { DatabaseError, NotFoundError } from '@/lib/errors';
 import { FACT_LABELS } from '@/lib/fact-state';
 import { sectionSource, settleSources } from '@/lib/source-status';
+import { businessToday } from '@/lib/business-calendar';
 import { formatQuantityFull } from '@/lib/units';
 import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
 import { getPassageActor, getPlanMovements } from '@/modules/inventory/service';
@@ -24,6 +25,7 @@ import { isPendingConfirmation } from '@/modules/production/status';
 import type { PlanStatus } from '@/modules/production/types';
 import { excludedLabel, requirementRowState, sortRequirements } from '@/modules/reporting/requirement-state';
 import { formatDate, romeDay } from '@/modules/whatsapp/language';
+import { getPreparationPlan } from '@/modules/production/preparation-service';
 import { getFinishedGoodsTheoretical, getIngredientRequirements } from '@/modules/reporting/service';
 import { CompleteProductionButton } from './CompleteProductionButton';
 import { DraftOrdersButton } from './DraftOrdersButton';
@@ -58,13 +60,17 @@ export default async function ProductionDetailPage({
   const canComplete = plan.status === 'draft' || plan.status === 'in_progress';
   const pending = isPendingConfirmation(plan.planDate, plan.status);
   const retryHref = `/production/${plan.id}`;
+  const requirementsRead = getIngredientRequirements(plan.id);
+  const preparationRead = canComplete ? requirementsRead.then(getPreparationPlan) : Promise.resolve(null);
   const { reads, values } = await settleSources({
-    requirements: getIngredientRequirements(plan.id),
+    bases: preparationRead,
+    requirements: requirementsRead,
     preflight: canComplete ? getPlanPreflight(plan.id) : Promise.resolve(null),
     finished: completed ? getFinishedGoodsTheoretical(plan.planDate) : Promise.resolve(null),
     movements: completed ? getPlanMovements(plan.id) : Promise.resolve(null),
     actor: completed ? getPassageActor('production_plan', plan.id, { reportReadFailure: true }) : Promise.resolve(null),
   }, {
+    bases: 'semilavorati',
     requirements: 'fabbisogno ingredienti',
     preflight: 'anteprima di produzione',
     finished: 'rimanenze del giorno',
@@ -74,7 +80,12 @@ export default async function ProductionDetailPage({
   const { requirements, finished, movements, actor } = values;
   const preflight = values.preflight ?? null;
   const preflightShortages = preflight?.exceptions.filter((entry) => entry.kind === 'insufficient_stock').length;
-  const shortage = requirements?.filter((row) => row.estimatedShortage > 0) ?? [];
+  const toMake = values.bases?.steps ?? [];
+  const today = businessToday();
+  const baseMissingNow = toMake.length > 0 && preflight?.exceptions.some(entry =>
+    entry.kind === 'insufficient_stock' && values.bases?.productIds.includes(entry.ingredientProductId),
+  );
+  const shortage = (values.bases?.purchasing ?? (canComplete ? [] : requirements ?? [])).filter(row => row.estimatedShortage > 0);
   const reorderCost = shortage.some((row) => row.estimatedShortageCost !== null)
     ? shortage.reduce((sum, row) => sum + (row.estimatedShortageCost ?? 0), 0)
     : null;
@@ -174,9 +185,13 @@ export default async function ProductionDetailPage({
             )}
             <div className="flex flex-wrap items-start gap-3">
               <StickyActionBar fixedOnMobile className="lg:w-fit">
-                <CompleteProductionButton planId={plan.id} recipeCount={plan.items.length} totalPortions={totalPortions}
+                {baseMissingNow ? (
+                  <a className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-primary px-4 font-semibold text-primary-fg" href="#basi-per-piano">
+                    Verifica i semilavorati mancanti
+                  </a>
+                ) : <CompleteProductionButton planId={plan.id} recipeCount={plan.items.length} totalPortions={totalPortions}
                   ingredientCount={requirements?.length ?? null} shortageCount={shortage.length} preflight={preflight}
-                  className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover" />
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover" />}
               </StickyActionBar>
               <form action={handleCancel}>
                 <SubmitButton pendingLabel="Annullamento…"
@@ -185,6 +200,35 @@ export default async function ProductionDetailPage({
                 </SubmitButton>
               </form>
             </div>
+            {!reads.bases.ok && <p role="alert">Non posso verificare i semilavorati. Ricarica il piano.</p>}
+            {toMake.length > 0 && (
+              <section id="basi-per-piano" className="scroll-mt-24 space-y-2 rounded-xl border border-border p-3" data-testid="plan-preparations">
+                <h3 className="font-semibold">Semilavorati da preparare in ordine</h3>
+                <ol className="list-decimal space-y-2 pl-5">
+                  {toMake.map(step => (
+                    <li key={step.recipeId}>
+                      <strong>{step.name}</strong> · {formatQuantityFull(step.available)} {step.unit} disponibili, mancano {formatQuantityFull(step.missing)} {step.unit}
+                      {step.firstProductionDay > today ? (
+                        <p className="text-sm text-warning-strong">
+                          Prepara {step.doses} {step.doses === 1 ? 'dose' : 'dosi'} dal {dateLabel(step.firstProductionDay)}.
+                          Un lotto preparato oggi scadrebbe prima del giorno previsto.
+                        </p>
+                      ) : (
+                        <Link href={`/production?base=${step.recipeId}&dosi=${step.doses}&piano=${plan.id}#semilavorati`} className="link flex min-h-11 items-center font-semibold">
+                          Prepara {step.doses} {step.doses === 1 ? 'dose' : 'dosi'}
+                        </Link>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+                <p className="text-sm">Materie prime per il piano e le basi mancanti</p>
+                <ul className="text-sm">{values.bases?.raw.map(line => (
+                  <li key={line.id}>{line.name} · {formatQuantityFull(line.required)} {line.unit}
+                    {line.missing > 0 && ` · mancano ${formatQuantityFull(line.missing)} ${line.unit}`}</li>
+                ))}</ul>
+                <SourceStamp source={sectionSource([reads.bases])} section="semilavorati-piano" />
+              </section>
+            )}
             {shortage.length > 0 && (
               <div className="space-y-1 rounded-xl border border-border bg-surface-2 p-3">
                 <p className="text-sm font-semibold text-ink">

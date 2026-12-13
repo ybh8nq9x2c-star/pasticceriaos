@@ -100,7 +100,7 @@ describe('5 · «Riesco a consegnare per le 7:30?» — forno e tempi a ritroso 
     expect(text).toContain('• 3 infornate da 20 pezzi; il forno ne cuoce 2 insieme: 2 giri di forno da 18 min, 6:54–7:12 e 7:12–7:30.');
     expect(text).toContain('• A ritroso: cottura dalle 6:54, riposo o lievitazione 2 h dalle 4:54, preparazione 45 min dalle 4:09.');
     expect(text).not.toContain('Forno già occupato');
-    expect(text).toContain('Semilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera.');
+    expect(text).toContain('Per il forno conto tutto il tempo di preparazione, anche se hai già dei semilavorati pronti.');
     expect(text).toContain('È una simulazione: non prenoto il forno e non prometto la consegna al cliente.');
     expect(labels(out)).not.toContain('Salva per il futuro');
     expect(await untouched()).toEqual(before);

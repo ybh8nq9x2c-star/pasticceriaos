@@ -40,7 +40,9 @@ con check `current_organization_id()` esplicito. Inventario delle RPC che muovon
 | `record_ingredient_price` | **069** | Unico write-path client del prezzo ingrediente (ADR 007): registro `ingredient_price_events` → proiezione `ingredient_products.unit_price` (guard P0214) |
 | `complete_purchase_receipt` | 035→061→**068** | **Goods Receipt Engine**: movimenti incrementali idempotenti + lotti; eccedenza P0046 (061); stato per riga d'ordine con lotti multipli (068, ADR 006) |
 | `quick_produce` | 063 | Produzione rapida sul piano del giorno (find-or-create), infornate postate subito (`posted_batch_count`); il completamento non le riscarica |
-| `post_production_items` (interna) | 063→**066** | Corpo unico di completamento e rapida: FEFO **senza lotti scaduti** (giorno Europe/Rome), `expired_lots_skipped` nell'esito v7. Il preflight app (`modules/production/preflight.ts`) replica le regole: se cambi una, cambia l'altra |
+| `configure_preparation`, `replace_recipe_lines` | **121** | Collegamento ricetta e ingrediente, resa, durata e controllo dei cicli. La modifica di scheda e ingredienti è atomica |
+| `make_preparation` | **121** | Scarico per dosi, carico del lotto di base per resa effettiva, costo e provenienza. Nessun pezzo a banco. [ADR 020](../docs/adr/020-semilavorati.md) |
+| `post_production_items` (interna) | 063→066→092→**121** | Corpo unico di completamento e rapida: FEFO **senza lotti scaduti** (giorno Europe/Rome), `expired_lots_skipped` nell'esito v7. Il preflight app (`modules/production/preflight.ts`) replica le regole: se cambi una, cambia l'altra |
 | `save_production_plan` | 063, overload **067** | Piano: testata + righe atomiche; infornate postate protette (P0047). Overload con `p_request_key` (ADR 008) → `{id, replayed}` |
 | `create_customer_order` | 063, overload **067** | Prenotazione: testata + righe atomiche. Overload con `p_request_key` (ADR 008) → `{id, replayed}` |
 | `begin_order_dispatch` / `record_order_dispatch` | 063 | Invio ordine: sent + `dispatch_id` stabile PRIMA dell'email; doppio submit non rispedisce |

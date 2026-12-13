@@ -9,6 +9,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getIngredient, listSuppliers, getPriceOrigins, getPriceHistory } from '@/modules/catalog/service';
+import { getPreparationForProduct } from '@/modules/production/preparation-service';
 import { getLevelForIngredient, listMovementsWithSources } from '@/modules/inventory/service';
 import { movementTypeLabel } from '@/modules/inventory/answer';
 import { MovementSourceLink } from '@/components/inventory/MovementSourceLink';
@@ -37,7 +38,7 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
   }
   if (!ingredient) notFound();
 
-  const [suppliers, level, openLines, origins, recent, history] = await Promise.all([
+  const [suppliers, level, openLines, origins, recent, history, base] = await Promise.all([
     listSuppliers(),
     getLevelForIngredient(params.id),
     // V1 «Atteso»: best-effort, null = non disponibile (mai un falso zero).
@@ -47,6 +48,7 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
     listMovementsWithSources({ ingredient: params.id }, 5).catch(() => null),
     // ADR 007: storico SOLO dagli eventi del registro prezzi (null = non leggibile).
     getPriceHistory(params.id, 20).catch(() => null),
+    getPreparationForProduct(params.id),
   ]);
   const origin = origins?.get(params.id) ?? null;
   const expected = openLines === null ? null : expectedStock(openLines, level?.unit ?? ingredient.unit);
@@ -65,14 +67,24 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
         </div>
       </div>
 
-      <IngredientEditForm
+      {base ? <section className="space-y-2 rounded-xl border border-border bg-surface-2 p-4">
+        <h2 className="font-semibold">Semilavorato del laboratorio</h2>
+        <p>{formatQuantityFull(base.available ?? 0)} {ingredient.unit} disponibili
+          {base.first_expiry && ` · prima scadenza ${base.first_expiry.split('-').reverse().join('/')}`}</p>
+        <p className="text-sm">Il carico e il costo si registrano quando prepari la base. Per gli scarti scegli il lotto in magazzino.</p>
+        {base.lot_number && base.unit_cost == null && <p className="text-warning-strong">Per il lotto {base.lot_number} manca almeno un prezzo. Il ricettario conserva l’ultimo costo noto.</p>}
+        <div className="flex flex-wrap gap-3">
+          <Link className="link inline-flex min-h-11 items-center font-semibold" href={`/production?base=${base.recipe_id}#semilavorati`}>Vai in produzione</Link>
+          <Link className="link inline-flex min-h-11 items-center font-semibold" href={`/recipes/${base.recipe_id}`}>Apri ricetta</Link>
+        </div>
+      </section> : <IngredientEditForm
         ingredient={ingredient}
         suppliers={suppliers.map((s) => ({ id: s.id, name: s.name, email: s.email }))}
         currentQuantity={level?.currentQuantity ?? 0}
         hasLevel={level !== null}
         expected={expected}
         canAdjust={session.role !== 'viewer'}
-      />
+      />}
 
       {/* V4 → ADR 007 — Provenienza: prezzo → ultimo evento del registro → fattura/ordine; storico dagli eventi. */}
       <section id="prezzo" className="mt-6 rounded-xl border border-border bg-surface-2 p-5" data-testid="ingredient-price-origin">

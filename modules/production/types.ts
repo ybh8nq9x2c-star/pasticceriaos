@@ -25,6 +25,9 @@ export interface ProductionPlanItem {
 /** Esito dichiarato del completamento (RPC complete_production_plan v5, 060). */
 export interface PlanCompletionReport {
   consumed: {
+    /** Le produzioni precedenti alla 121 non hanno il costo registrato per riga. */
+    lineCost?: number | null;
+    isPreparation?: boolean;
     ingredientName: string;
     quantity: number;
     unit: string;

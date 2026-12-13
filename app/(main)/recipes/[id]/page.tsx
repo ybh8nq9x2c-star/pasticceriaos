@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { Preparations } from '@/components/production/Preparations';
 import { producedHref } from '@/lib/production-links';
 import { ArrowLeft } from 'lucide-react';
 import { notFound } from 'next/navigation';
@@ -175,6 +176,8 @@ export default async function RecipeDetailPage({ params }: { params: Promise<{ i
           )}
         </div>}
       </section>
+
+      {recipe.isActive && !!recipe.ingredients.length && <Preparations recipeId={recipe.id} configure />}
 
       <section data-testid="recipe-block-composizione" aria-labelledby="recipe-composition" className="space-y-3">
         <h2 id="recipe-composition" className="text-xl font-semibold text-ink">Composizione</h2>

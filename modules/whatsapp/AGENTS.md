@@ -570,8 +570,9 @@ per la crostata?», «che cosa mi manca per 3 infornate di brioche?», «che cos
   dati per valutarle». Nell'elenco il saldo mai registrato si legge come un dato che manca («Crostata (manca il
   saldo di Zucchero)»), non come un ingrediente che manca. Collaudi: `__tests__/coverage-answer.test.ts`,
   sezioni 4 e 4a di `21-copertura-ricette`.
-- **Che cosa NON considera, detto in ogni risposta** (`COVERAGE_BASIS`): usa il solo saldo registrato, non
-  toglie i lotti scaduti né gli impegni dei piani aperti. Se un giorno il calcolo cambia, cambia quella frase.
+- **Copertura delle ricette** (`COVERAGE_BASIS`). Per i semilavorati conta solo i lotti validi oggi.
+  Per le materie prime usa il saldo registrato, inclusi i lotti scaduti. La verifica della singola ricetta
+  esclude gli impegni dei piani aperti. Il piano salvato considera invece la data della produzione.
 - **Una ricetta per volta.** Ogni ricetta è confrontata da sola con l'intero saldo; quando due ricette coperte
   usano lo stesso ingrediente la risposta lo dichiara (`sharedStock`), e dice se insieme ci stanno.
 - **Letture paginate, niente `.in()` lungo** (`production/repository.getCoverageData`): una lettura troncata
@@ -1233,8 +1234,9 @@ mano con `scripts/whatsapp/mimo-probe.mjs`.
 - **Forno (099)**: nessuna interfaccia per i dati del laboratorio né per le occupazioni (il profilo si salva dalla
   chat, le occupazioni esistono solo se inserite da SQL); un forno e una ricetta alla volta; preparazione e riposo
   contati una volta per tutte le infornate (nessuno sfalsamento per giro); personale e altre risorse non verificati.
-  Semilavorati: il gestionale non ha sottoricette né uno stato di fase (impasto fatto, in lievitazione), quindi non
-  può provare che un semilavorato sia pronto: la preparazione si conta intera e la risposta lo dice.
+  Il calcolo dei tempi del forno include tutta la preparazione anche quando ci sono semilavorati già pronti.
+  Nel fabbisogno del piano, invece, la chat tiene conto delle scorte utilizzabili e indica le dosi da preparare.
+  Il carico dei semilavorati si registra dal sito, in Produzione.
 - Nessuna prova contro Meta e OpenCode reali: vedi «Cosa manca per andare in produzione» nell'ADR.
 
 ## Telegram con Haiku, ipotesi e costo delle dosi

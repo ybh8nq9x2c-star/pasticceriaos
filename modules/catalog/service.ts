@@ -261,40 +261,10 @@ export async function updateRecipe(id: string, raw: unknown): Promise<Recipe> {
     await assertIngredientUnitsConvertible(input.ingredients);
   }
 
-  // Aggiorna header ricetta
-  await repo.patchRecipe(id, {
-    name:         input.name,
-    category:     input.category,
-    emoji:        input.emoji,
-    basePortions: input.basePortions,
-    sellPricePerPortion: input.sellPricePerPortion,
-    vatRate:      input.vatRate,
-    notes:        input.notes,
-    isActive:     input.isActive,
-  });
-
-  // Se passati nuovi ingredienti: sostituisci completamente
-  if (input.ingredients && input.ingredients.length > 0) {
-    await repo.deleteRecipeIngredients(id);
-    // Re-use insertRecipe internals via repository
-    const supabase = (await import('@/lib/supabase/server')).createClient;
-    const client = await supabase();
-    const { error } = await client
-      .from('recipe_ingredients')
-      .insert(
-        input.ingredients.map((ing, idx) => ({
-          recipe_id:             id,
-          ingredient_product_id: ing.ingredientProductId,
-          quantity:              ing.quantity,
-          unit:                  ing.unit,
-          sort_order:            ing.sortOrder ?? idx,
-        })),
-      );
-    if (error) {
-      const { mapSupabaseError } = await import('@/lib/errors');
-      throw mapSupabaseError(error);
-    }
-  }
+  // Un eventuale ciclo fra semilavorati deve annullare anche le modifiche alla testata.
+  const { ingredients, ...header } = input;
+  if (ingredients?.length) await repo.replaceRecipeLines(id, ingredients, header);
+  else await repo.patchRecipe(id, header);
 
   return repo.getRecipeById(id);
 }

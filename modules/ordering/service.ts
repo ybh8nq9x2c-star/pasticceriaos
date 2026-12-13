@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { requireOrgId } from '@/modules/identity/service';
 import { createClient } from '@/lib/supabase/server';
 import { BusinessRuleError, mapSupabaseError, NotFoundError } from '@/lib/errors';
+import { getPreparationPlan } from '@/modules/production/preparation-service';
 import { buildPortalOrderUrl, dispatchOrderToSupplier, shouldIncludePortalLink } from '@/lib/order-dispatch';
 import { generateSupplierToken, isPortalConfigured } from '@/lib/supplier-token';
 import { getLowStockAlerts } from '@/modules/inventory/service';
@@ -470,7 +471,7 @@ export async function createDraftOrdersFromLowStock(): Promise<DraftFromShortage
  */
 export async function planShortage(from: string, to: string): Promise<ReturnType<typeof aggregateShortage>> {
   const orgId = await requireOrgId();
-  const rows = await reportingRepo.listOpenPlanRequirements(orgId, from, to);
+  const { purchasing: rows } = await getPreparationPlan(await reportingRepo.listOpenPlanRequirements(orgId, from, to));
   if (rows.length === 0) return { short: [], coming: [] };
   const units = new Map(rows.map((r) => [r.ingredientProductId, r.unit]));
   const open = (await repo.listOpenOrderLines(orgId)).filter((l) => units.has(l.ingredientProductId));
@@ -510,7 +511,7 @@ export async function createDraftOrdersFromPlans(from: string, to: string): Prom
 
 export async function createDraftOrdersFromShortage(planId: string): Promise<DraftFromShortageResult> {
   const orgId = await requireOrgId();
-  const requirements = await reportingRepo.listIngredientRequirements(orgId, planId);
+  const { purchasing: requirements } = await getPreparationPlan(await reportingRepo.listIngredientRequirements(orgId, planId));
   const shortages = requirements.filter((r) => r.estimatedShortage > 0);
 
   if (shortages.length === 0) {

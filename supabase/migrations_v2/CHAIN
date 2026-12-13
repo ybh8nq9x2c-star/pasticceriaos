@@ -147,3 +147,5 @@
 !exclude 118_writer_guards_down.sql
 119_pos_receipts.sql
 !exclude 119_pos_receipts_down.sql
+120_preparation_sources.sql
+121_preparations.sql

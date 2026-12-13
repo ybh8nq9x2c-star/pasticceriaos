@@ -317,7 +317,7 @@ export function ovenAnswerLines(x: OvenAnswerInput): string[] {
   }
   const said = OVEN_FIELDS.filter((f) => x.given[f] !== undefined).map((f) => givenText(f, x.given[f]!));
   if (said.length > 0) lines.push(`• Detto ora, solo per questa simulazione: ${said.join(', ')}.`);
-  lines.push('Semilavorati: il gestionale non registra se sono già pronti, conto la preparazione intera.');
+  lines.push('Per il forno conto tutto il tempo di preparazione, anche se hai già dei semilavorati pronti.');
   lines.push('È una simulazione: non prenoto il forno e non prometto la consegna al cliente.');
   return lines;
 }

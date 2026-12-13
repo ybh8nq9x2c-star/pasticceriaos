@@ -188,6 +188,9 @@ const MANUAL_LABEL: Partial<Record<SourceKind, string>> = {
 export function movementSource(m: MovementSourceInput, index: ReferenceIndex): MovementSource {
   let kind = KIND_BY_MOVEMENT[m.movementType] ?? 'unknown';
   const note = m.notes?.trim() ? m.notes.trim() : null;
+  if (m.referenceType === 'preparation') {
+    return { kind: 'production', label: 'Semilavorato', href: '/production#semilavorati', document: null, note, unresolved: false };
+  }
   const linkable = isLinkableType(m.referenceType) && !!m.referenceId;
 
   if (linkable) {

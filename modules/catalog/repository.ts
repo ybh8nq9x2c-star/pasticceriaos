@@ -4,12 +4,13 @@
 // RLS garantisce già il filtraggio per org; passiamo orgId per defense in depth.
 // =============================================================================
 
+import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 import { businessToday } from '@/lib/business-calendar';
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import type { Supplier, IngredientProduct, Recipe, RecipeListItem } from './types';
 import type { IngredientPriceSource, OrgRole, UnitOfMeasure } from '@/lib/database.types';
-import type { CreateSupplierInput, UpdateSupplierInput, CreateIngredientInput, UpdateIngredientInput, CreateRecipeInput } from './schemas';
+import type { UpdateRecipeInput, CreateSupplierInput, UpdateSupplierInput, CreateIngredientInput, UpdateIngredientInput, CreateRecipeInput } from './schemas';
 
 // ---------------------------------------------------------------------------
 // Suppliers
@@ -286,6 +287,12 @@ export async function deleteRecipeIngredients(recipeId: string): Promise<void> {
     .from('recipe_ingredients')
     .delete()
     .eq('recipe_id', recipeId);
+  if (error) throw mapSupabaseError(error);
+}
+
+export async function replaceRecipeLines(id: string, lines: CreateRecipeInput['ingredients'], header: Omit<UpdateRecipeInput, 'ingredients'>) {
+  const db = await createClient<GeneratedDatabase>();
+  const { error } = await db.rpc('replace_recipe_lines', { p_recipe: id, p_lines: lines, p_header: header });
   if (error) throw mapSupabaseError(error);
 }
 
@@ -567,7 +574,7 @@ export interface PriceEventRow {
   ingredientProductId: string;
   unitPrice: number;
   unit: UnitOfMeasure;
-  source: IngredientPriceSource;
+  source: GeneratedDatabase['public']['Enums']['ingredient_price_source'];
   sourceId: string | null;
   recordedAt: string;
   recordedBy: string | null;

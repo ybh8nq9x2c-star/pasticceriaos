@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 119_pos_receipts.sql
+// Ultima migration della catena al momento della generazione: 121_preparations.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -290,6 +290,12 @@ isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
     },{
+      foreignKeyName: "document_line_items_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
+    },{
       foreignKeyName: "document_line_items_order_line_item_id_fkey"
       columns: ["order_line_item_id"]
 isOneToOne: false
@@ -418,6 +424,12 @@ isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
     },{
+      foreignKeyName: "ingredient_batches_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
+    },{
       foreignKeyName: "ingredient_batches_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
@@ -532,6 +544,12 @@ isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
     },{
+      foreignKeyName: "inventory_levels_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
+    },{
       foreignKeyName: "inventory_levels_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
@@ -601,6 +619,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
+    },{
+      foreignKeyName: "inventory_movements_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
     },{
       foreignKeyName: "inventory_movements_organization_id_fkey"
       columns: ["organization_id"]
@@ -749,6 +773,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
+    },{
+      foreignKeyName: "order_line_items_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
     },{
       foreignKeyName: "order_line_items_purchase_order_id_fkey"
       columns: ["purchase_order_id"]
@@ -921,6 +951,106 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"preparation_runs": {
+                  Row: {
+                    "batch_id": string,"created_at": string,"created_by": string,"doses": number,"id": string,"movement_id": string,"organization_id": string,"quantity": number,"recipe_id": string,"report": NonNullable<Json>,"unit_cost": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "batch_id": string,"created_at"?: string,"created_by": string,"doses": number,"id": string,"movement_id": string,"organization_id": string,"quantity": number,"recipe_id": string,"report": NonNullable<Json>,"unit_cost"?: number | null
+                  }
+                  Update: {
+                    "batch_id"?: string,"created_at"?: string,"created_by"?: string,"doses"?: number,"id"?: string,"movement_id"?: string,"organization_id"?: string,"quantity"?: number,"recipe_id"?: string,"report"?: NonNullable<Json>,"unit_cost"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "preparation_runs_batch_id_fkey"
+      columns: ["batch_id"]
+isOneToOne: true
+      referencedRelation: "ingredient_batches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "preparation_runs_batch_id_fkey"
+      columns: ["batch_id"]
+isOneToOne: true
+      referencedRelation: "v_expiring_batches"
+      referencedColumns: ["batch_id"]
+    },{
+      foreignKeyName: "preparation_runs_movement_id_fkey"
+      columns: ["movement_id"]
+isOneToOne: true
+      referencedRelation: "inventory_movements"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "preparation_runs_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "preparation_runs_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: false
+      referencedRelation: "preparations"
+      referencedColumns: ["recipe_id"]
+    },{
+      foreignKeyName: "preparation_runs_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: false
+      referencedRelation: "v_preparations"
+      referencedColumns: ["recipe_id"]
+    }
+                  ]
+                },"preparations": {
+                  Row: {
+                    "expiry_days": number,"organization_id": string,"product_id": string,"recipe_id": string,"yield_per_batch": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "expiry_days": number,"organization_id": string,"product_id": string,"recipe_id": string,"yield_per_batch": number
+                  }
+                  Update: {
+                    "expiry_days"?: number,"organization_id"?: string,"product_id"?: string,"recipe_id"?: string,"yield_per_batch"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "preparations_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "preparations_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: true
+      referencedRelation: "ingredient_products"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "preparations_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: true
+      referencedRelation: "v_ingredient_requirements"
+      referencedColumns: ["ingredient_product_id"]
+    },{
+      foreignKeyName: "preparations_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: true
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
+    },{
+      foreignKeyName: "preparations_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: true
+      referencedRelation: "recipes"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "preparations_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: true
+      referencedRelation: "v_recipe_costs"
+      referencedColumns: ["recipe_id"]
+    }
+                  ]
                 },"product_mappings": {
                   Row: {
                     "created_at": string,"created_by": string | null,"external_product_ref": string,"id": string,"organization_id": string,"portions_per_unit": number,"pos_item_name": string | null,"recipe_id": string,"source": string
@@ -955,14 +1085,14 @@ isOneToOne: false
                   ]
                 },"production_batch_ingredients": {
                   Row: {
-                    "id": string,"ingredient_batch_id": string,"ingredient_product_id": string,"inventory_movement_id": string | null,"organization_id": string,"production_plan_id": string,"quantity_used": number,"unit": Database["public"]['Enums']["unit_of_measure"],"used_at": string
+                    "id": string,"ingredient_batch_id": string,"ingredient_product_id": string,"inventory_movement_id": string | null,"organization_id": string,"preparation_run_id": string | null,"production_plan_id": string | null,"quantity_used": number,"unit": Database["public"]['Enums']["unit_of_measure"],"used_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "id"?: string,"ingredient_batch_id": string,"ingredient_product_id": string,"inventory_movement_id"?: string | null,"organization_id": string,"production_plan_id": string,"quantity_used": number,"unit": Database["public"]['Enums']["unit_of_measure"],"used_at"?: string
+                    "id"?: string,"ingredient_batch_id": string,"ingredient_product_id": string,"inventory_movement_id"?: string | null,"organization_id": string,"preparation_run_id"?: string | null,"production_plan_id"?: string | null,"quantity_used": number,"unit": Database["public"]['Enums']["unit_of_measure"],"used_at"?: string
                   }
                   Update: {
-                    "id"?: string,"ingredient_batch_id"?: string,"ingredient_product_id"?: string,"inventory_movement_id"?: string | null,"organization_id"?: string,"production_plan_id"?: string,"quantity_used"?: number,"unit"?: Database["public"]['Enums']["unit_of_measure"],"used_at"?: string
+                    "id"?: string,"ingredient_batch_id"?: string,"ingredient_product_id"?: string,"inventory_movement_id"?: string | null,"organization_id"?: string,"preparation_run_id"?: string | null,"production_plan_id"?: string | null,"quantity_used"?: number,"unit"?: Database["public"]['Enums']["unit_of_measure"],"used_at"?: string
                   }
                   Relationships: [
                     {
@@ -990,6 +1120,12 @@ isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
     },{
+      foreignKeyName: "production_batch_ingredients_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
+    },{
       foreignKeyName: "production_batch_ingredients_inventory_movement_id_fkey"
       columns: ["inventory_movement_id"]
 isOneToOne: false
@@ -1000,6 +1136,12 @@ isOneToOne: false
       columns: ["organization_id"]
 isOneToOne: false
       referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "production_batch_ingredients_preparation_run_id_fkey"
+      columns: ["preparation_run_id"]
+isOneToOne: false
+      referencedRelation: "preparation_runs"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "production_batch_ingredients_production_plan_id_fkey"
@@ -1226,6 +1368,12 @@ isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
     },{
+      foreignKeyName: "purchase_receipt_lines_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
+    },{
       foreignKeyName: "purchase_receipt_lines_receipt_id_fkey"
       columns: ["receipt_id"]
 isOneToOne: false
@@ -1369,6 +1517,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
+    },{
+      foreignKeyName: "recipe_ingredients_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
     },{
       foreignKeyName: "recipe_ingredients_recipe_id_fkey"
       columns: ["recipe_id"]
@@ -1688,6 +1842,12 @@ isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
     },{
+      foreignKeyName: "supplier_price_list_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
+    },{
       foreignKeyName: "supplier_price_list_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
@@ -1943,6 +2103,12 @@ isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
     },{
+      foreignKeyName: "ingredient_batches_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
+    },{
       foreignKeyName: "ingredient_batches_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
@@ -1976,6 +2142,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
+    },{
+      foreignKeyName: "order_line_items_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
     },{
       foreignKeyName: "purchase_orders_organization_id_fkey"
       columns: ["organization_id"]
@@ -2023,6 +2195,12 @@ isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
     },{
+      foreignKeyName: "inventory_levels_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
+    },{
       foreignKeyName: "inventory_levels_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
@@ -2055,6 +2233,12 @@ isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
     },{
+      foreignKeyName: "inventory_levels_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
+    },{
       foreignKeyName: "inventory_levels_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
@@ -2086,6 +2270,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
+    },{
+      foreignKeyName: "inventory_levels_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
     },{
       foreignKeyName: "inventory_levels_organization_id_fkey"
       columns: ["organization_id"]
@@ -2148,6 +2338,88 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"v_preparation_inputs": {
+                  Row: {
+                    "input_id": string,"line_id": string,"name": string,"on_hand": number | null,"organization_id": string,"product_id": string,"required": number | null,"supplier_id": string | null,"supplier_name": string | null,"unit": Database["public"]['Enums']["unit_of_measure"],"unit_price": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "ingredient_products_supplier_id_fkey"
+      columns: ["supplier_id"]
+isOneToOne: false
+      referencedRelation: "suppliers"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "preparations_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "preparations_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: true
+      referencedRelation: "ingredient_products"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "preparations_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: true
+      referencedRelation: "v_ingredient_requirements"
+      referencedColumns: ["ingredient_product_id"]
+    },{
+      foreignKeyName: "preparations_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: true
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
+    }
+                  ]
+                },"v_preparations": {
+                  Row: {
+                    "available": number | null,"created_at": string | null,"expiry_date": string | null,"expiry_days": number,"first_expiry": string | null,"ingredient_name": string,"inputs": Json | null,"is_active": boolean,"lot_number": string | null,"name": string,"on_hand": number | null,"organization_id": string,"product_id": string,"quantity": number | null,"recipe_id": string,"unit": Database["public"]['Enums']["unit_of_measure"],"unit_cost": number | null,"unit_price": number | null,"yield_per_batch": number
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "preparations_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "preparations_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: true
+      referencedRelation: "ingredient_products"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "preparations_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: true
+      referencedRelation: "v_ingredient_requirements"
+      referencedColumns: ["ingredient_product_id"]
+    },{
+      foreignKeyName: "preparations_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: true
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
+    },{
+      foreignKeyName: "preparations_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: true
+      referencedRelation: "recipes"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "preparations_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: true
+      referencedRelation: "v_recipe_costs"
+      referencedColumns: ["recipe_id"]
+    }
+                  ]
                 },"v_received_order_lines": {
                   Row: {
                     "ingredient_product_id": string,"line_total": number | null,"organization_id": string,"purchase_order_id": string,"quantity_ordered": number,"received_at": string | null,"supplier_id": string,"unit": Database["public"]['Enums']["unit_of_measure"],"unit_price_snapshot": number | null
@@ -2166,6 +2438,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
+    },{
+      foreignKeyName: "order_line_items_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
     },{
       foreignKeyName: "purchase_orders_organization_id_fkey"
       columns: ["organization_id"]
@@ -2198,6 +2476,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_ingredient_requirements"
       referencedColumns: ["ingredient_product_id"]
+    },{
+      foreignKeyName: "recipe_ingredients_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
     },{
       foreignKeyName: "recipe_ingredients_recipe_id_fkey"
       columns: ["recipe_id"]
@@ -2357,6 +2641,9 @@ isOneToOne: false
 "complete_purchase_receipt":
 { Args: { "p_receipt_id": string }; Returns: Database["public"]['Enums']["receipt_status"]
                            },
+"configure_preparation":
+{ Args: { "p_days": number,"p_recipe": string,"p_unit": Database["public"]['Enums']["unit_of_measure"],"p_yield": number }; Returns: string
+                           },
 "connect_supplier_by_key_hash":
 { Args: { "p_key_hash": string }; Returns: string
                            },
@@ -2423,6 +2710,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "org_anomalies": number,"ran_at": string
             }[]
+                           },
+"make_preparation":
+{ Args: { "p_actual": number,"p_doses": number,"p_expected": string,"p_key": string,"p_recipe": string }; Returns: Json
                            },
 "mark_order_sent":
 { Args: { "p_note"?: string,"p_order_id": string,"p_outcome": string }; Returns: undefined
@@ -2515,6 +2805,9 @@ isOneToOne: false
                            },
 "relink_sale_lines":
 { Args: { "p_lines": Json,"p_sale_id": string }; Returns: number
+                           },
+"replace_recipe_lines":
+{ Args: { "p_header"?: Json,"p_lines": Json,"p_recipe": string }; Returns: undefined
                            },
 "reporting_orders_overview":
 { Args: { "p_organization_id": string }; Returns: Json
@@ -2658,7 +2951,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "account_type": "customer"|"supplier","connection_status": "active"|"revoked","customer_order_status": "pending"|"confirmed"|"in_production"|"ready"|"delivered"|"cancelled","document_status": "received"|"matched"|"anomaly"|"archived","document_type": "order_confirmation"|"delivery_note"|"invoice"|"credit_note","ingredient_price_source": "manual"|"invoice"|"order_receipt"|"price_list"|"import"|"unknown","marketplace_order_status": "draft"|"submitted"|"accepted"|"in_preparation"|"shipped"|"delivered"|"cancelled","movement_type": "purchase_receipt"|"production_usage"|"manual_adjustment"|"initial_stock"|"waste"|"return_to_supplier"|"sale_deduction"|"sale_reversal","order_status": "draft"|"sent"|"confirmed"|"received"|"partial"|"cancelled","org_role": "owner"|"baker"|"viewer","plan_status": "draft"|"in_progress"|"completed"|"cancelled","receipt_line_status": "pending"|"matched"|"received"|"partial"|"discrepancy","receipt_mode": "supplier"|"bakery","receipt_status": "draft"|"expected"|"partial"|"completed"|"discrepancy"|"cancelled","sale_line_status": "deducted"|"unlinked"|"no_bom"|"unit_mismatch","sale_status": "processed"|"partially_linked"|"unlinked"|"reversed"|"void","unit_of_measure": "g"|"kg"|"ml"|"l"|"pz"|"bustina"|"foglio"
+            "account_type": "customer"|"supplier","connection_status": "active"|"revoked","customer_order_status": "pending"|"confirmed"|"in_production"|"ready"|"delivered"|"cancelled","document_status": "received"|"matched"|"anomaly"|"archived","document_type": "order_confirmation"|"delivery_note"|"invoice"|"credit_note","ingredient_price_source": "manual"|"invoice"|"order_receipt"|"price_list"|"import"|"unknown"|"production","marketplace_order_status": "draft"|"submitted"|"accepted"|"in_preparation"|"shipped"|"delivered"|"cancelled","movement_type": "purchase_receipt"|"production_usage"|"manual_adjustment"|"initial_stock"|"waste"|"return_to_supplier"|"sale_deduction"|"sale_reversal"|"preparation_output","order_status": "draft"|"sent"|"confirmed"|"received"|"partial"|"cancelled","org_role": "owner"|"baker"|"viewer","plan_status": "draft"|"in_progress"|"completed"|"cancelled","receipt_line_status": "pending"|"matched"|"received"|"partial"|"discrepancy","receipt_mode": "supplier"|"bakery","receipt_status": "draft"|"expected"|"partial"|"completed"|"discrepancy"|"cancelled","sale_line_status": "deducted"|"unlinked"|"no_bom"|"unit_mismatch","sale_status": "processed"|"partially_linked"|"unlinked"|"reversed"|"void","unit_of_measure": "g"|"kg"|"ml"|"l"|"pz"|"bustina"|"foglio"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -2774,7 +3067,7 @@ export type CompositeTypes<
 export const Constants = {
   "public": {
           Enums: {
-            "account_type": ["customer", "supplier"],"connection_status": ["active", "revoked"],"customer_order_status": ["pending", "confirmed", "in_production", "ready", "delivered", "cancelled"],"document_status": ["received", "matched", "anomaly", "archived"],"document_type": ["order_confirmation", "delivery_note", "invoice", "credit_note"],"ingredient_price_source": ["manual", "invoice", "order_receipt", "price_list", "import", "unknown"],"marketplace_order_status": ["draft", "submitted", "accepted", "in_preparation", "shipped", "delivered", "cancelled"],"movement_type": ["purchase_receipt", "production_usage", "manual_adjustment", "initial_stock", "waste", "return_to_supplier", "sale_deduction", "sale_reversal"],"order_status": ["draft", "sent", "confirmed", "received", "partial", "cancelled"],"org_role": ["owner", "baker", "viewer"],"plan_status": ["draft", "in_progress", "completed", "cancelled"],"receipt_line_status": ["pending", "matched", "received", "partial", "discrepancy"],"receipt_mode": ["supplier", "bakery"],"receipt_status": ["draft", "expected", "partial", "completed", "discrepancy", "cancelled"],"sale_line_status": ["deducted", "unlinked", "no_bom", "unit_mismatch"],"sale_status": ["processed", "partially_linked", "unlinked", "reversed", "void"],"unit_of_measure": ["g", "kg", "ml", "l", "pz", "bustina", "foglio"]
+            "account_type": ["customer", "supplier"],"connection_status": ["active", "revoked"],"customer_order_status": ["pending", "confirmed", "in_production", "ready", "delivered", "cancelled"],"document_status": ["received", "matched", "anomaly", "archived"],"document_type": ["order_confirmation", "delivery_note", "invoice", "credit_note"],"ingredient_price_source": ["manual", "invoice", "order_receipt", "price_list", "import", "unknown", "production"],"marketplace_order_status": ["draft", "submitted", "accepted", "in_preparation", "shipped", "delivered", "cancelled"],"movement_type": ["purchase_receipt", "production_usage", "manual_adjustment", "initial_stock", "waste", "return_to_supplier", "sale_deduction", "sale_reversal", "preparation_output"],"order_status": ["draft", "sent", "confirmed", "received", "partial", "cancelled"],"org_role": ["owner", "baker", "viewer"],"plan_status": ["draft", "in_progress", "completed", "cancelled"],"receipt_line_status": ["pending", "matched", "received", "partial", "discrepancy"],"receipt_mode": ["supplier", "bakery"],"receipt_status": ["draft", "expected", "partial", "completed", "discrepancy", "cancelled"],"sale_line_status": ["deducted", "unlinked", "no_bom", "unit_mismatch"],"sale_status": ["processed", "partially_linked", "unlinked", "reversed", "void"],"unit_of_measure": ["g", "kg", "ml", "l", "pz", "bustina", "foglio"]
           }
         }
 } as const
