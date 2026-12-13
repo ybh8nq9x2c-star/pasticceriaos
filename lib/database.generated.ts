@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 124_pickup_sale.sql
+// Ultima migration della catena al momento della generazione: 128_production_usage.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -771,6 +771,44 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"inventory_lot_counts": {
+                  Row: {
+                    "balance": number,"counts": NonNullable<Json>,"created_at": string,"created_by": string,"id": string,"ingredient_product_id": string,"organization_id": string,"reason": string,"unit": Database["public"]['Enums']["unit_of_measure"]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "balance": number,"counts": NonNullable<Json>,"created_at"?: string,"created_by": string,"id"?: string,"ingredient_product_id": string,"organization_id": string,"reason": string,"unit": Database["public"]['Enums']["unit_of_measure"]
+                  }
+                  Update: {
+                    "balance"?: number,"counts"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string,"id"?: string,"ingredient_product_id"?: string,"organization_id"?: string,"reason"?: string,"unit"?: Database["public"]['Enums']["unit_of_measure"]
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "inventory_lot_counts_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "ingredient_products"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "inventory_lot_counts_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_ingredient_requirements"
+      referencedColumns: ["ingredient_product_id"]
+    },{
+      foreignKeyName: "inventory_lot_counts_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
+    },{
+      foreignKeyName: "inventory_lot_counts_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"inventory_movement_lots": {
                   Row: {
                     "created_at": string,"id": string,"ingredient_batch_id": string,"inventory_movement_id": string,"organization_id": string,"quantity": number,"unit": Database["public"]['Enums']["unit_of_measure"]
@@ -811,14 +849,14 @@ isOneToOne: false
                   ]
                 },"inventory_movements": {
                   Row: {
-                    "created_at": string,"id": string,"ingredient_product_id": string,"movement_type": Database["public"]['Enums']["movement_type"],"notes": string | null,"organization_id": string,"performed_at": string,"performed_by": string | null,"qty_after": number | null,"qty_before": number | null,"quantity_delta": number,"reference_id": string | null,"reference_type": string | null,"unit": Database["public"]['Enums']["unit_of_measure"]
+                    "created_at": string,"id": string,"ingredient_product_id": string,"movement_type": Database["public"]['Enums']["movement_type"],"notes": string | null,"organization_id": string,"performed_at": string,"performed_by": string | null,"qty_after": number | null,"qty_before": number | null,"quantity_delta": number,"receipt_posting_id": string | null,"reference_id": string | null,"reference_type": string | null,"unit": Database["public"]['Enums']["unit_of_measure"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"ingredient_product_id": string,"movement_type": Database["public"]['Enums']["movement_type"],"notes"?: string | null,"organization_id": string,"performed_at"?: string,"performed_by"?: string | null,"qty_after"?: number | null,"qty_before"?: number | null,"quantity_delta": number,"reference_id"?: string | null,"reference_type"?: string | null,"unit": Database["public"]['Enums']["unit_of_measure"]
+                    "created_at"?: string,"id"?: string,"ingredient_product_id": string,"movement_type": Database["public"]['Enums']["movement_type"],"notes"?: string | null,"organization_id": string,"performed_at"?: string,"performed_by"?: string | null,"qty_after"?: number | null,"qty_before"?: number | null,"quantity_delta": number,"receipt_posting_id"?: string | null,"reference_id"?: string | null,"reference_type"?: string | null,"unit": Database["public"]['Enums']["unit_of_measure"]
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"ingredient_product_id"?: string,"movement_type"?: Database["public"]['Enums']["movement_type"],"notes"?: string | null,"organization_id"?: string,"performed_at"?: string,"performed_by"?: string | null,"qty_after"?: number | null,"qty_before"?: number | null,"quantity_delta"?: number,"reference_id"?: string | null,"reference_type"?: string | null,"unit"?: Database["public"]['Enums']["unit_of_measure"]
+                    "created_at"?: string,"id"?: string,"ingredient_product_id"?: string,"movement_type"?: Database["public"]['Enums']["movement_type"],"notes"?: string | null,"organization_id"?: string,"performed_at"?: string,"performed_by"?: string | null,"qty_after"?: number | null,"qty_before"?: number | null,"quantity_delta"?: number,"receipt_posting_id"?: string | null,"reference_id"?: string | null,"reference_type"?: string | null,"unit"?: Database["public"]['Enums']["unit_of_measure"]
                   }
                   Relationships: [
                     {
@@ -1373,14 +1411,14 @@ isOneToOne: false
                   ]
                 },"production_plan_items": {
                   Row: {
-                    "batch_count": number,"id": string,"notes": string | null,"posted_batch_count": number,"production_plan_id": string,"recipe_id": string,"sort_order": number
+                    "batch_count": number,"id": string,"notes": string | null,"planned_recipe": Json | null,"posted_batch_count": number,"production_plan_id": string,"recipe_id": string,"sort_order": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "batch_count": number,"id"?: string,"notes"?: string | null,"posted_batch_count"?: number,"production_plan_id": string,"recipe_id": string,"sort_order"?: number
+                    "batch_count": number,"id"?: string,"notes"?: string | null,"planned_recipe"?: Json | null,"posted_batch_count"?: number,"production_plan_id": string,"recipe_id": string,"sort_order"?: number
                   }
                   Update: {
-                    "batch_count"?: number,"id"?: string,"notes"?: string | null,"posted_batch_count"?: number,"production_plan_id"?: string,"recipe_id"?: string,"sort_order"?: number
+                    "batch_count"?: number,"id"?: string,"notes"?: string | null,"planned_recipe"?: Json | null,"posted_batch_count"?: number,"production_plan_id"?: string,"recipe_id"?: string,"sort_order"?: number
                   }
                   Relationships: [
                     {
@@ -1505,6 +1543,26 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_recipe_costs"
       referencedColumns: ["recipe_id"]
+    }
+                  ]
+                },"production_usage_history": {
+                  Row: {
+                    "batches": number,"id": string,"organization_id": string,"performed_by": string,"plan_id": string | null,"posted_at": string,"recipe_id": string,"run_id": string | null,"usage_lines": NonNullable<Json>,"version_used": NonNullable<Json>
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "batches": number,"id"?: string,"organization_id": string,"performed_by": string,"plan_id"?: string | null,"posted_at"?: string,"recipe_id": string,"run_id"?: string | null,"usage_lines": NonNullable<Json>,"version_used": NonNullable<Json>
+                  }
+                  Update: {
+                    "batches"?: number,"id"?: string,"organization_id"?: string,"performed_by"?: string,"plan_id"?: string | null,"posted_at"?: string,"recipe_id"?: string,"run_id"?: string | null,"usage_lines"?: NonNullable<Json>,"version_used"?: NonNullable<Json>
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "production_usage_history_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
     }
                   ]
                 },"purchase_orders": {
@@ -2422,6 +2480,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"v_inventory_lot_review": {
+                  Row: {
+                    "batches": Json | null,"expired_quantity": number | null,"incompatible": boolean | null,"ingredient_product_id": string,"is_preparation": boolean | null,"last_count_at": string | null,"last_missing_at": string | null,"last_reason": string | null,"ledger_quantity": number,"lots_excess_quantity": number | null,"lots_quantity": number | null,"missing_count": number | null,"missing_quantity": number | null,"name": string,"open_lots": number | null,"organization_id": string,"supplier_name": string | null,"unattributed_quantity": number | null,"unit": Database["public"]['Enums']["unit_of_measure"]
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "inventory_levels_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "ingredient_products"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "inventory_levels_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_ingredient_requirements"
+      referencedColumns: ["ingredient_product_id"]
+    },{
+      foreignKeyName: "inventory_levels_ingredient_product_id_fkey"
+      columns: ["ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "v_preparation_inputs"
+      referencedColumns: ["input_id"]
+    },{
+      foreignKeyName: "inventory_levels_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"v_inventory_stock_full": {
                   Row: {
                     "current_quantity": number,"deficit": number | null,"ingredient_name": string,"ingredient_product_id": string,"is_active": boolean,"last_updated_at": string,"min_threshold": number,"organization_id": string,"sku": string | null,"stock_status": string | null,"supplier_email": string | null,"supplier_id": string | null,"supplier_name": string | null,"unit": Database["public"]['Enums']["unit_of_measure"],"unit_price": number | null
@@ -2861,6 +2951,9 @@ isOneToOne: false
 "complete_production_plan":
 { Args: { "p_actuals"?: Json,"p_plan_id": string,"p_request_key"?: string }; Returns: Json
                            },
+"complete_production_plan_measured":
+{ Args: { "p_actuals"?: Json,"p_plan_id": string,"p_request_key"?: string,"p_usage": Json }; Returns: Json
+                           },
 "complete_purchase_receipt":
 { Args: { "p_receipt_id": string }; Returns: Database["public"]['Enums']["receipt_status"]
                            },
@@ -2885,6 +2978,9 @@ isOneToOne: false
                            },
 "create_purchase_order":
 { Args: { "p_expected_date": string,"p_history_note"?: string,"p_lines": Json,"p_notes": string,"p_order_date": string,"p_organization_id": string,"p_supplier_id": string }; Returns: string
+                           },
+"create_recipe_with_lines":
+{ Args: { "p_header": Json,"p_lines": Json,"p_org": string }; Returns: string
                            },
 "current_account_type":
 { Args: Record<PropertyKey, never>; Returns: Database["public"]['Enums']["account_type"]
@@ -2946,6 +3042,9 @@ isOneToOne: false
 "make_preparation":
 { Args: { "p_actual": number,"p_doses": number,"p_expected": string,"p_key": string,"p_recipe": string }; Returns: Json
                            },
+"make_preparation_measured":
+{ Args: { "p_actual": number,"p_doses": number,"p_expected": string,"p_key": string,"p_recipe": string,"p_usage": Json }; Returns: Json
+                           },
 "mark_order_sent":
 { Args: { "p_note"?: string,"p_order_id": string,"p_outcome": string }; Returns: undefined
                            },
@@ -2976,11 +3075,23 @@ isOneToOne: false
 "post_receipt_lines":
 { Args: { "p_line_ids": (string)[],"p_receipt_id": string }; Returns: Database["public"]['Enums']["receipt_status"]
                            },
+"production_recipe_version":
+{ Args: { "org": string,"recipe": string }; Returns: Json
+                           },
+"production_usage_period":
+{ Args: { "p_from": string,"p_to": string }; Returns: Json
+                           },
+"production_versions":
+{ Args: { "p_plan"?: string,"p_recipe"?: string }; Returns: Json
+                           },
 "purge_expired_work_drafts":
 { Args: Record<PropertyKey, never>; Returns: number
                            },
 "quick_produce":
 { Args: { "p_actual_output"?: number,"p_batch_count": number,"p_expected_fingerprint"?: string,"p_plan_date"?: string,"p_recipe_id": string,"p_request_key"?: string }; Returns: Json
+                           },
+"quick_produce_measured":
+{ Args: { "p_actual_output"?: number,"p_batch_count": number,"p_expected_fingerprint"?: string,"p_plan_date"?: string,"p_recipe_id": string,"p_request_key"?: string,"p_usage": Json }; Returns: Json
                            },
 "read_allergen_review":
 { Args: { "p_id": string,"p_recipe": boolean }; Returns: Json
@@ -3002,6 +3113,12 @@ isOneToOne: false
 "receive_distinct_delivery_note":
 { Args: { "p_command": Json,"p_request_key"?: string,"p_review": string }; Returns: Json
                            },
+"receive_distinct_marketplace_order":
+{ Args: { "p_order_id": string,"p_review": string }; Returns: string
+                           },
+"receive_in_full":
+{ Args: { "p_order_id"?: string,"p_receipt_id"?: string,"p_review"?: string }; Returns: Database["public"]['Enums']["receipt_status"]
+                           },
 "receive_marketplace_order":
 { Args: { "p_order_id": string }; Returns: string
                            },
@@ -3016,6 +3133,9 @@ isOneToOne: false
                            },
 "recipe_production_fingerprint":
 { Args: { "p_recipe_id": string }; Returns: string
+                           },
+"reconcile_inventory_lots":
+{ Args: { "p_add"?: Json,"p_expected": number,"p_key": string,"p_lots": Json,"p_product": string,"p_reason": string }; Returns: Json
                            },
 "record_customer_payment":
 { Args: { "p_amount": number,"p_expected_paid": number,"p_kind": string,"p_order_id": string,"p_request_key": string }; Returns: Json

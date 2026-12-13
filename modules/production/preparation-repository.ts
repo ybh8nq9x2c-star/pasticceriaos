@@ -63,9 +63,11 @@ export async function setBase(args: Functions['configure_preparation']['Args']) 
   if (error) throw mapSupabaseError(error);
 }
 
-export async function postBase(args: Functions['make_preparation']['Args']) {
+export async function postBase(args: Functions['make_preparation']['Args'] & { p_usage?: import('./actual-usage').Usage }) {
   const db = await createClient<Database>();
-  const { data, error } = await db.rpc('make_preparation', args);
+  const { data, error } = args.p_usage
+    ? await db.rpc('make_preparation_measured', { ...args, p_usage: args.p_usage })
+    : await db.rpc('make_preparation', args);
   if (error) throw mapSupabaseError(error);
   return data;
 }

@@ -14,6 +14,8 @@
 // =============================================================================
 
 import type { UnitOfMeasure } from '@/lib/database.types';
+import type { OrderLineItem } from '@/modules/ordering/types';
+import type { ReceiptLineView } from './types';
 import { formatQuantityFull } from '@/lib/units';
 import { UNIT_SHORT } from '@/lib/utils';
 import { convertQty, unitConversionFactor } from './units';
@@ -21,6 +23,28 @@ import { convertQty, unitConversionFactor } from './units';
 const EPS = 1e-6;
 /** Quanto può mancare a una riga d'ordine perché il database la chiuda (c_eps, 074). */
 const ORDER_LINE_EPS = 0.0001;
+
+/** Anteprima di «Ricevuto tutto». La RPC receive_in_full ripete il controllo sotto lock. */
+export function canReceiveOrderInFull(
+  lines: readonly Pick<ReceiptLineView, 'productId' | 'orderLineItemId' | 'qtyReceived' | 'qtyPosted' |
+    'qtyExpected' | 'unit' | 'offOrder' | 'lotNumber' | 'expiryDate' | 'discrepancyReason' | 'lineStatus' |
+    'documentKey' | 'openReason'>[],
+  order: readonly Pick<OrderLineItem, 'id' | 'ingredientProductId' | 'quantity' | 'quantityReceived' | 'unitSnapshot'>[],
+): boolean {
+  const byId = new Map(order.map(l => [l.id, l]));
+  const remaining = new Set(order.filter(l => l.quantity > l.quantityReceived).map(l => l.id));
+  if (!remaining.size) return false;
+  for (const l of lines) {
+    const item = l.orderLineItemId && byId.get(l.orderLineItemId);
+    if (!item || l.offOrder || l.productId !== item.ingredientProductId || l.unit !== item.unitSnapshot ||
+      l.qtyReceived !== l.qtyPosted || l.qtyExpected === null || l.qtyExpected < l.qtyPosted ||
+      l.discrepancyReason || l.lineStatus === 'discrepancy') return false;
+    const residual = l.qtyExpected - l.qtyPosted;
+    if (Math.abs(residual - (item.quantity - item.quantityReceived)) > EPS) return false;
+    if (residual > 0 && (l.documentKey || l.openReason || l.lotNumber || l.expiryDate || !remaining.delete(item.id))) return false;
+  }
+  return remaining.size === 0;
+}
 
 export type LineIssue =
   | 'unmatched'

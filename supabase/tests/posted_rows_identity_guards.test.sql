@@ -59,6 +59,9 @@ insert into writer_calls values
   ('complete_customer_prices', $q$select public.complete_customer_prices(gen_random_uuid(),'[]',gen_random_uuid())$q$),
   ('record_customer_payment', $q$select public.record_customer_payment(gen_random_uuid(),'deposit',1,0,gen_random_uuid())$q$),
   ('register_pickup_sale', $q$select public.register_pickup_sale(gen_random_uuid(),'{}',0,0,gen_random_uuid())$q$),
+  ('receive_in_full', $q$select public.receive_in_full(gen_random_uuid())$q$),
+  ('create_recipe_with_lines', $q$select public.create_recipe_with_lines(gen_random_uuid(),'{}','[]')$q$),
+  ('reconcile_inventory_lots', $q$select public.reconcile_inventory_lots(gen_random_uuid(),0,'[]','Prova',gen_random_uuid())$q$),
   ('assign_ingredient_batch', $q$select public.assign_ingredient_batch(gen_random_uuid(),null,null,current_date,1,'kg',null)$q$),
   ('move_plan_items', $q$select public.move_plan_items('{}'::jsonb,gen_random_uuid())$q$),
   ('record_inventory_movement_once', $q$select public.record_inventory_movement_once(gen_random_uuid(),gen_random_uuid(),'initial_stock',1,'kg')$q$),
@@ -87,14 +90,15 @@ grant select on writer_calls to authenticated;
 -- qui nel contratto uniforme; il resto in ddt_catalog_receiving.test.sql), più le 2 firme / 2 nomi della 100
 -- (fornitore della pratica: sceglierlo e aggiungerlo, qui nel contratto uniforme)
 -- e le firme della 113 per i movimenti manuali e della 117 per gli spostamenti di piano.
--- La 123 aggiunge quattro firme per preventivi e pagamenti, la 124 una per la vendita al ritiro.
+-- Le migrazioni 123 e 124 aggiungono sei firme per preventivi, prenotazioni e incassi.
+-- Dalla 125 alla 127 si aggiungono la creazione della ricetta, il ricevimento totale e il conteggio dei lotti.
 do $$ declare n int; begin
   select count(*) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
   where s.nspname = 'public' and p.prosrc like '%assert_org_writer(%' and p.proname <> 'assert_org_writer';
-  if n <> 33 then raise exception '[080-A0] attese 33 firme con assert_org_writer, trovate %', n; end if;
+  if n <> 36 then raise exception '[080-A0] attese 36 firme con assert_org_writer, trovate %', n; end if;
   select count(distinct p.proname) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
   where s.nspname = 'public' and p.prosrc like '%assert_org_writer(%' and p.proname <> 'assert_org_writer';
-  if n <> 31 then raise exception '[080-A0] attesi 31 nomi con assert_org_writer, trovati %', n; end if;
+  if n <> 34 then raise exception '[080-A0] attesi 34 nomi con assert_org_writer, trovati %', n; end if;
 end $$;
 
 select pg_temp.act_as('80000000-0000-0000-0000-0000000000c1');  -- autenticato, senza org

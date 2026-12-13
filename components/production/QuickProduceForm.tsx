@@ -5,7 +5,7 @@
 // R4 (ADR 015): non è più una pagina a sé («Scarica per ricetta» è ritirata); è la
 // sezione #registra di /production. Un gesto registra il fatto: infornate fatte e,
 // se diversi dal previsto, i pezzi ottenuti.
-//   * consumo = infornate × ricetta (calcolo, lotti FEFO): l'ottenuto NON lo riduce;
+//   * il consumo deriva dalle pesate o dalla ricetta. La resa è indipendente.
 //   * a banco vanno i pezzi ottenuti (o la resa della ricetta se non li scrivi);
 //   * chiave del comando: lo stesso invio ripetuto non consuma due volte;
 //   * impronta della ricetta: se dosi o resa cambiano dopo che hai aperto la
@@ -21,7 +21,8 @@ import { quickProduceAction, type QuickProduceState } from '@/modules/production
 import { newRequestKey } from '@/lib/device-draft';
 import { producedHref } from '@/lib/production-links';
 import { IDLE_STATE, UNIT_SHORT } from '@/lib/utils';
-import type { UnitOfMeasure } from '@/lib/database.types';
+import { UsageFields } from './UsageEditor';
+import type { Alternative, RecipeVersions } from '@/modules/production/actual-usage';
 import { formatQuantityFull } from '@/lib/units';
 
 interface RecipeOpt {
@@ -32,12 +33,13 @@ interface RecipeOpt {
 export interface SelectedRecipe {
   id: string;
   name: string;
-  basePortions: number;
   /** Pezzi caricati a banco per infornata (resa dichiarata o porzioni), come li calcola la RPC. */
   outputPerBatch: number;
   /** Impronta di dosi e resa vista adesso (092). */
   fingerprint: string | null;
-  ingredients: { name: string; quantity: number; unit: UnitOfMeasure }[];
+  complete: boolean;
+  snapshot: RecipeVersions;
+  products: Alternative[];
 }
 
 function SubmitButton({ disabled }: { disabled: boolean }) {
@@ -82,7 +84,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
       <div>
         <h2 id="produced-title" className="text-lg font-semibold text-ink">Hai già sfornato? Registra la produzione</h2>
         <p className="mt-1 text-sm text-ink-muted">
-          Un gesto: gli ingredienti scendono dal magazzino secondo la ricetta e i pezzi vanno a banco. Finisce nel piano di oggi.
+          Controlla le dosi, i pezzi ottenuti e i consumi. La registrazione entra nel piano di oggi.
         </p>
       </div>
 
@@ -103,7 +105,14 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
         </select>
       </div>
 
-      {selected ? (
+      {selected && !selected.complete ? (
+        <p role="alert" className="rounded-lg bg-warning-light px-3 py-2 text-sm text-warning-strong">
+          {selected.snapshot.current.lines.length ? 'Verifica gli ingredienti e le unità di misura.' : 'La ricetta non ha ingredienti registrati.'}{' '}
+          <Link className="link inline-flex min-h-11 items-center" href={`/recipes/${selected.id}/edit`}>Correggi ricetta</Link>
+        </p>
+      ) : selected && !selected.fingerprint ? (
+        <p role="alert">Non posso verificare la versione della ricetta. Ricarica la pagina.</p>
+      ) : selected ? (
         <form action={formAction} className="space-y-4">
           <input type="hidden" name="recipeId" value={selected.id} />
           <input type="hidden" name="requestKey" value={requestKey} />
@@ -114,7 +123,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
               <label htmlFor="quick-produce-batchCount" className="block text-sm font-medium text-ink mb-1.5">Dosi fatte</label>
               <input
                 id="quick-produce-batchCount"
-                name="batchCount"
+                name="batchCount" required
                 type="number"
                 min={1}
                 step={1}
@@ -146,8 +155,7 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
 
           {differs && (
             <p className="rounded-lg bg-warning-light px-3 py-2 text-sm text-warning-strong" role="status" data-testid="produced-yield-note">
-              A banco vanno <strong>{obtainedTrim}</strong> pezzi invece di {expected}. Gli ingredienti scendono per {n} {n === 1 ? 'dose intera' : 'dosi intere'},
-              come da ricetta: non li riduco in proporzione. Se hai usato meno impasto, correggi le dosi.
+              A banco vanno <strong>{obtainedTrim}</strong> pezzi invece di {expected}. La resa da sola non cambia lo scarico. Se hai usato quantità diverse, indicale in «Consumi effettivi».
             </p>
           )}
           {obtainedInvalid && (
@@ -157,25 +165,22 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
           {/* Anteprima sola lettura di ciò che verrà scalato */}
           <div className="rounded-xl border border-divider overflow-hidden">
             <div className="px-3 py-2 bg-bg border-b border-divider text-xs font-semibold text-ink-muted">
-              Scende dal magazzino (calcolo da ricetta × dosi)
+              Quantità previste dalla ricetta
             </div>
-            {selected.ingredients.length === 0 ? (
-              <p className="px-3 py-3 text-sm text-ink-muted">Questa ricetta non ha ingredienti: nulla da scalare.</p>
-            ) : (
-              <ul className="divide-y divide-divider">
-                {selected.ingredients.map((i, idx) => (
+            <ul className="divide-y divide-divider">
+                {selected.snapshot.current.lines.map((i, idx) => (
                   <li key={idx} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                     <span className="text-ink truncate">{i.name}</span>
                     <span className="font-mono text-ink shrink-0">{formatQuantityFull(i.quantity * n)} {UNIT_SHORT[i.unit]}</span>
                   </li>
                 ))}
-              </ul>
-            )}
+            </ul>
           </div>
 
+          <UsageFields obtained={obtained} key={requestKey + ':' + n} row={{ ...selected.snapshot, total:n }} products={selected.products} />
           {state.status === 'error' && (
             <p role="alert" className="rounded-md bg-danger-light px-3 py-2 text-sm text-danger" data-testid="produced-error">
-              {state.error} Il magazzino non è cambiato.
+              {state.error} Verifica l’esito prima di riprovare.
             </p>
           )}
           {state.status === 'success' && (
@@ -189,9 +194,9 @@ export function QuickProduceForm({ recipes, selected }: { recipes: RecipeOpt[]; 
             </p>
           )}
 
-          <SubmitButton disabled={selected.ingredients.length === 0 || obtainedInvalid} />
+          <SubmitButton disabled={selected.snapshot.current.lines.length === 0 || obtainedInvalid} />
           <p className="text-xs text-ink-muted text-center">
-            L&apos;anteprima è sola lettura: si scala esattamente la ricetta (consumo lotti FEFO).
+            Lo scarico usa le quantità dichiarate e, per i campi vuoti, la ricetta. Per i lotti lasciati in automatico si segue l’ordine di scadenza.
           </p>
         </form>
       ) : (

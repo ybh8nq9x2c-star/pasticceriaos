@@ -50,6 +50,12 @@ function InventoryLayout({
       <section aria-labelledby="inventory-quanto-ho" data-testid="inventory-block-quanto-ho" className="space-y-3">
         <h2 id="inventory-quanto-ho" className="text-xl font-semibold text-ink">Quanto ho?</h2>
         <StockSearchForm showPickupsLink={false} />
+        {section === 'materie' && (
+          <div className="flex flex-wrap gap-x-5 text-sm">
+            <Link className="link inline-flex min-h-[44px] items-center" href="/inventory/lotti">Controlla i lotti</Link>
+            <Link className="link inline-flex min-h-[44px] items-center" href="/inventory/consumi">Confronta i consumi</Link>
+          </div>
+        )}
         <p className="text-sm text-ink-muted">{summary ?? 'Riepilogo non disponibile'}</p>
       </section>
       <section aria-labelledby="inventory-scorte" data-testid="inventory-block-scorte">

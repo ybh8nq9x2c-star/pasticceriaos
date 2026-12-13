@@ -99,14 +99,17 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
         { label: 'Hai già sfornato, anche fuori piano → "Registra produzione fatta" dentro Produzione: scrivi i pezzi OTTENUTI, anche se diversi dal previsto' },
         { label: 'La ricetta sfornata è nel piano di oggi → la dose conta fra quelle previste, non in più: a fine giornata "Completa" scarica solo quelle che mancano. L\'esito te lo dice ("ne resta 1 da fare")' },
         { label: 'Ne hai fatte più del piano → le prime contano nel piano, le altre risultano "in più": non devi cambiare il piano' },
-        { label: 'Ne sono usciti meno del previsto (92 invece di 100) → a banco entrano i 92; gli ingredienti scendono per le dosi intere, come da ricetta' },
+        { label: 'Hai ottenuto 92 pezzi su 100 → indica 92. Se hai cambiato anche i pesi, apri «Consumi effettivi» e scrivi i totali usati.' },
         { label: 'Hai premuto due volte o la pagina si è bloccata → riprova: la stessa produzione non viene registrata due volte' },
-        { label: 'Un ingrediente ha unità strana e viene saltato → controlla di non aver saltato un ricevimento' },
+        { label: 'Una ricetta senza ingredienti o con unità incompatibili blocca la conferma. Se la ricetta è cambiata, scegli nel piano la versione usata.' },
+        { label: 'Hai aperto un lotto diverso → in «Consumi effettivi» scegli il lotto e indica il totale prelevato. In automatico si usano prima i lotti in scadenza.' },
+        { label: 'Hai fatto mezza dose → dimezza le quantità previste e scrivi anche la resa. Ogni peso lasciato vuoto resta una stima.' },
       ] },
       { kind: 'never', lines: [
         'Non registrare il consumo ingredienti a mano dal magazzino: ci pensa la conferma produzione.',
       ] },
       { kind: 'links', pairs: [
+        { label: 'Confronta le quantità previste con quelle dichiarate', href: '/inventory/consumi' },
         { label: 'Controlla stock e correggi numeri', href: '/help/magazzino' },
         { label: 'Ordina le materie prime', href: '/help/ordini-fornitore' },
       ] },
@@ -139,6 +142,7 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
       ] },
       { kind: 'ifthen', pairs: [
         { label: 'Unità della riga incompatibile col prodotto → l\'app blocca: correggi l\'unità, non forzare' },
+        { label: 'Possibile doppione → confronta le consegne. Conferma solo se la merce è arrivata due volte.' },
         { label: 'Arrivato solo in parte → completa quello che c\'è: il resto resta aperto per la prossima consegna' },
         { label: 'Un codice non è riconosciuto → associalo: il barcode viene imparato per le volte dopo' },
       ] },
@@ -146,6 +150,7 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
         'Non usare "Registra movimento → Acquisto ricevuto" per una consegna vera: passa da Ricevimenti (lotti, ordine, documento).',
       ] },
       { kind: 'links', pairs: [
+        { label: 'Controlla i lotti e le operazioni in sospeso', href: '/inventory/lotti' },
         { label: 'Gestisci lotti e scadenze', href: '/help/scadenze' },
         { label: 'Controlla DDT e fatture', href: '/help/documenti' },
         { label: 'Ordina le materie prime', href: '/help/ordini-fornitore' },

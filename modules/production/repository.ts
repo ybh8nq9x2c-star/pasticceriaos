@@ -3,11 +3,13 @@
 // Query database per il contesto production.
 // =============================================================================
 
+import { versionsSchema, type Usage, type RecipeVersions, type AvailableLot } from './actual-usage';
+import { chunked, readAllPages } from '@/lib/supabase/paging';
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import { toCompletionReport } from './completion-report';
 import type { PlanMoveCommand, ProductionPlan, ProductionPlanListItem, ProductionPlanItem, PlanStatus, WeekTemplateItem } from './types';
-import type { CreatePlanInput, UpdatePlanInput, PlanItemInput, SaveWeekTemplateInput } from './schemas';
+import type { CreatePlanInput, SaveWeekTemplateInput } from './schemas';
 import type { PreflightBomLine, PreflightItem, PreflightLot } from './preflight';
 import type { CoverageRecipe } from './coverage';
 import type { UnitOfMeasure } from '@/lib/database.types';
@@ -206,87 +208,53 @@ export async function savePlan(args: {
  * Solo SELECT con client di sessione (RLS) + filtro org esplicito.
  */
 export async function getPreflightData(orgId: string, planId: string): Promise<{
+  versions: RecipeVersions[];
   items: PreflightItem[];
   bomByRecipe: Map<string, PreflightBomLine[]>;
   stockById: Map<string, number>;
   lotsByProduct: Map<string, PreflightLot[]>;
 }> {
   const supabase = await createClient();
-  const { data: rows, error } = await supabase
-    .from('production_plan_items')
-    .select('recipe_id, batch_count, posted_batch_count, production_plans!inner(organization_id), recipes(name, base_portions, yield_quantity, recipe_ingredients(quantity, unit, ingredient_products(id, name, unit)))')
-    .eq('production_plan_id', planId)
-    .eq('production_plans.organization_id', orgId);
-  if (error) throw mapSupabaseError(error);
-
-  type Row = {
-    recipe_id: string;
-    batch_count: number;
-    posted_batch_count: number | null;
-    recipes: {
-      name: string;
-      base_portions: number;
-      yield_quantity: number | null;
-      recipe_ingredients: { quantity: number; unit: UnitOfMeasure; ingredient_products: { id: string; name: string; unit: UnitOfMeasure } | null }[];
-    } | null;
-  };
+  const versions = await productionVersions({p_plan:planId});
   const items: PreflightItem[] = [];
   const bomByRecipe = new Map<string, PreflightBomLine[]>();
-  for (const raw of (rows ?? []) as unknown as Row[]) {
-    items.push({
-      recipeId: raw.recipe_id,
-      recipeName: raw.recipes?.name ?? 'Ricetta',
-      batchCount: Number(raw.batch_count),
-      postedBatchCount: Number(raw.posted_batch_count ?? 0),
-      outputPerBatch: Number(raw.recipes?.yield_quantity ?? raw.recipes?.base_portions ?? 0),
-    });
-    bomByRecipe.set(
-      raw.recipe_id,
-      (raw.recipes?.recipe_ingredients ?? []).map((ri) => ({
-        quantity: Number(ri.quantity),
-        unit: ri.unit,
-        product: ri.ingredient_products,
-      })),
-    );
+  for (const { current:r, total, posted } of versions) {
+    items.push({ recipeId:r.recipeId, recipeName:r.name, batchCount:total, postedBatchCount:posted, outputPerBatch:r.output });
+    bomByRecipe.set(r.recipeId, r.lines.map(l => ({
+      quantity:l.quantity, unit:l.unit, product:l.name && l.stockUnit ? { id:l.id, name:l.name, unit:l.stockUnit } : null,
+    })));
   }
 
   const productIds = [...new Set([...bomByRecipe.values()].flat().map((l) => l.product?.id).filter((x): x is string => !!x))];
   const stockById = new Map<string, number>();
   const lotsByProduct = new Map<string, PreflightLot[]>();
-  if (productIds.length === 0) return { items, bomByRecipe, stockById, lotsByProduct };
+  if (productIds.length === 0) return { versions, items, bomByRecipe, stockById, lotsByProduct };
 
-  const [{ data: levels, error: lvlErr }, { data: lots, error: lotErr }] = await Promise.all([
-    supabase
-      .from('inventory_levels')
-      .select('ingredient_product_id, current_quantity')
-      .eq('organization_id', orgId)
-      .in('ingredient_product_id', productIds),
-    supabase
-      .from('ingredient_batches')
-      .select('id, ingredient_product_id, lot_number, expiry_date, quantity_remaining, unit, received_at')
-      .eq('organization_id', orgId)
-      .eq('is_active', true)
-      .gt('quantity_remaining', 0)
-      .in('ingredient_product_id', productIds)
-      .order('expiry_date', { ascending: true })
-      .limit(2000),
-  ]);
-  if (lvlErr) throw mapSupabaseError(lvlErr);
-  if (lotErr) throw mapSupabaseError(lotErr);
-  for (const l of levels ?? []) stockById.set(l.ingredient_product_id as string, Number(l.current_quantity));
-  for (const b of lots ?? []) {
-    const list = lotsByProduct.get(b.ingredient_product_id) ?? [];
-    list.push({
-      id: b.id,
-      lotNumber: b.lot_number,
-      expiryDate: b.expiry_date,
-      quantityRemaining: Number(b.quantity_remaining),
-      unit: b.unit,
-      receivedAt: b.received_at,
-    });
-    lotsByProduct.set(b.ingredient_product_id, list);
+  for (const group of chunked(productIds)) {
+    const [levels, lots] = await Promise.all([
+      readAllPages((start, end) => supabase.from('inventory_levels')
+        .select('ingredient_product_id, current_quantity')
+        .eq('organization_id', orgId).in('ingredient_product_id', group)
+        .order('ingredient_product_id').range(start, end)),
+      readAllPages((start, end) => supabase.from('ingredient_batches')
+        .select('id, ingredient_product_id, lot_number, expiry_date, quantity_remaining, unit, received_at')
+        .eq('organization_id', orgId).eq('is_active', true).gt('quantity_remaining', 0)
+        .in('ingredient_product_id', group)
+        .order('expiry_date').order('received_at').order('id').range(start, end)),
+    ]);
+    if (levels.error) throw mapSupabaseError(levels.error);
+    if (lots.error) throw mapSupabaseError(lots.error);
+    for (const l of levels.data) stockById.set(l.ingredient_product_id as string, Number(l.current_quantity));
+    for (const b of lots.data) {
+      const list = lotsByProduct.get(b.ingredient_product_id) ?? [];
+      list.push({
+        id: b.id, lotNumber: b.lot_number, expiryDate: b.expiry_date,
+        quantityRemaining: Number(b.quantity_remaining), unit: b.unit, receivedAt: b.received_at,
+      });
+      lotsByProduct.set(b.ingredient_product_id, list);
+    }
   }
-  return { items, bomByRecipe, stockById, lotsByProduct };
+  return { versions, items, bomByRecipe, stockById, lotsByProduct };
 }
 
 /**
@@ -317,39 +285,62 @@ export async function createPlanKeyed(args: {
   return { id: res.id, replayed: !!res.replayed };
 }
 
-/** Produzione rapida sul piano del giorno (RPC quick_produce, 063). */
-export async function quickProduceRpc(
-  recipeId: string,
-  batchCount: number,
-  opts: { requestKey?: string; actualOutput?: number; expectedFingerprint?: string } = {},
-): Promise<{ planId: string | null; report: ReturnType<typeof toCompletionReport> }> {
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc('quick_produce' as never, {
-    p_recipe_id: recipeId,
-    p_batch_count: batchCount,
-    p_request_key: opts.requestKey ?? null,
-    p_actual_output: opts.actualOutput ?? null,
-    p_expected_fingerprint: opts.expectedFingerprint ?? null,
-  } as never);
+export async function productionVersions(args: {p_plan: string} | {p_recipe: string}) {
+  const db = await createClient<GeneratedDatabase>();
+  const { data, error } = await db.rpc('production_versions',args);
   if (error) throw mapSupabaseError(error);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const raw = data as any;
-  return { planId: raw?.plan_id ? String(raw.plan_id) : null, report: toCompletionReport(raw) };
+  return versionsSchema.parse(data);
 }
 
-/** Completamento transazionale del piano (RPC complete_production_plan, 092: chiave e ottenuti). */
-export async function completePlanRpc(
-  planId: string,
-  opts: { requestKey?: string; actuals?: { recipeId: string; actualOutput: number }[] } = {},
-): Promise<ReturnType<typeof toCompletionReport>> {
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc('complete_production_plan' as never, {
-    p_plan_id: planId,
-    p_request_key: opts.requestKey ?? null,
-    p_actuals: opts.actuals && opts.actuals.length > 0
-      ? opts.actuals.map((a) => ({ recipe_id: a.recipeId, actual_output: a.actualOutput }))
-      : null,
-  } as never);
+export async function substitutionCatalog(orgId: string, today: string) {
+  const db = await createClient<GeneratedDatabase>();
+  const [products, batches, levels] = await Promise.all([
+    readAllPages((start, end) => db.from('ingredient_products')
+      .select('id,name,unit').eq('organization_id', orgId).eq('is_active', true)
+      .order('name').order('id').range(start, end)),
+    readAllPages((start, end) => db.from('ingredient_batches')
+      .select('id,ingredient_product_id,lot_number,expiry_date,quantity_remaining,unit')
+      .eq('organization_id', orgId).eq('is_active', true).gte('expiry_date', today).gt('quantity_remaining', 0)
+      .order('expiry_date').order('received_at').order('id').range(start, end)),
+    readAllPages((start, end) => db.from('inventory_levels')
+      .select('ingredient_product_id,current_quantity').eq('organization_id', orgId)
+      .order('ingredient_product_id').range(start, end)),
+  ]);
+  for (const result of [products, batches, levels]) {
+    if (result.error) throw mapSupabaseError(result.error);
+  }
+  const lots = new Map<string, AvailableLot[]>();
+  for (const b of batches.data) {
+    const list = lots.get(b.ingredient_product_id) ?? [];
+    list.push({ id: b.id, number: b.lot_number, expiry: b.expiry_date, remaining: b.quantity_remaining, unit: b.unit });
+    lots.set(b.ingredient_product_id, list);
+  }
+  const stock = new Map(levels.data.map(l => [l.ingredient_product_id, l.current_quantity]));
+  return products.data.map(p => ({ ...p, stock: stock.get(p.id) ?? 0, lots: lots.get(p.id) ?? [] }));
+}
+
+export async function quickProduceRpc(
+  recipeId: string, batchCount: number,
+  opts: { requestKey?: string; actualOutput?: number; expectedFingerprint?: string; usage?: Usage } = {},
+) {
+  const db = await createClient<GeneratedDatabase>();
+  const args = { p_recipe_id:recipeId, p_batch_count:batchCount, p_request_key:opts.requestKey,
+    p_actual_output:opts.actualOutput, p_expected_fingerprint:opts.expectedFingerprint };
+  const { data, error } = opts.usage
+    ? await db.rpc('quick_produce_measured',{ ...args, p_usage:opts.usage })
+    : await db.rpc('quick_produce',args);
+  if (error) throw mapSupabaseError(error);
+  const id = data && typeof data === 'object' && 'plan_id' in data ? data.plan_id : null;
+  return { planId: typeof id === 'string' ? id : null, report: toCompletionReport(data) };
+}
+
+export async function completePlanRpc(planId: string, opts: import('./schemas').CompletePlanOptions = {}) {
+  const db = await createClient<GeneratedDatabase>();
+  const args = { p_plan_id:planId, p_request_key:opts.requestKey,
+    p_actuals: opts.actuals?.length ? opts.actuals.map(a => ({recipe_id:a.recipeId, actual_output:a.actualOutput})) : undefined };
+  const { data,error } = opts.usage
+    ? await db.rpc('complete_production_plan_measured',{...args,p_usage:opts.usage})
+    : await db.rpc('complete_production_plan',args);
   if (error) throw mapSupabaseError(error);
   return toCompletionReport(data);
 }

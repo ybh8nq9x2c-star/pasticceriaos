@@ -4,6 +4,7 @@
 // =============================================================================
 
 import { z } from 'zod';
+import { usageSchema, parseUsage } from './actual-usage';
 
 // ---------------------------------------------------------------------------
 // Plan Item
@@ -60,6 +61,7 @@ export const addPlanItemSchema = planItemSchema;
 // ---------------------------------------------------------------------------
 
 export const quickProduceSchema = z.object({
+  usage: z.preprocess(parseUsage, usageSchema.optional()),
   recipeId: z.string().uuid('Ricetta non valida'),
   batchCount: z.coerce
     .number()
@@ -67,7 +69,7 @@ export const quickProduceSchema = z.object({
     .positive('Indica almeno 1 dose'),
   /**
    * 092: pezzi OTTENUTI davvero. Vuoto = la resa della ricetta. Non cambia il consumo
-   * degli ingredienti, che resta infornate × ricetta (calcolo dichiarato nell'esito).
+   * degli ingredienti. Per le righe con una pesata si usa il totale dichiarato.
    */
   actualOutput: z.preprocess(
     (v) => (v === '' || v === null || v === undefined ? undefined : typeof v === 'string' ? Number(v.replace(',', '.')) : v),
@@ -81,6 +83,7 @@ export const quickProduceSchema = z.object({
 
 /** 092: completamento del piano con chiave e ottenuti per ricetta. */
 export const completePlanOptionsSchema = z.object({
+  usage: z.array(usageSchema).max(1000).optional(),
   requestKey: z.string().uuid('Richiesta non valida').optional(),
   actuals: z.array(z.object({
     recipeId: z.string().uuid('Ricetta non valida'),

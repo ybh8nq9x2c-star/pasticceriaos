@@ -63,12 +63,20 @@ export const assignSupplierBulkSchema = z.object({
 const recipeIngredientLineSchema = z.object({
   ingredientProductId: z.string().uuid('ID ingrediente non valido'),
   quantity: z
-    .string()
-    .transform((v) => parseFloat(v.replace(',', '.')))
-    .pipe(z.number().positive('La quantità deve essere maggiore di 0')),
+    .string().trim()
+    .regex(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/, 'Inserisci solo la quantità, senza unità di misura.')
+    .transform((v) => Number(v.replace(',', '.')))
+    .pipe(z.number().positive('La quantità deve essere maggiore di 0')
+      .max(999999.9999, 'La quantità supera il limite di 999999,9999.')
+      .refine((value) => Number(value.toFixed(4)) === value, 'Usa al massimo quattro decimali.')),
   unit: z.enum(UNITS),
   sortOrder: z.coerce.number().int().min(0).optional().default(0),
 });
+
+const recipeLinesSchema = z.array(recipeIngredientLineSchema)
+  .min(1, 'Aggiungi almeno un ingrediente')
+  .refine((lines) => new Set(lines.map((line) => line.ingredientProductId.toLowerCase())).size === lines.length,
+    'Lo stesso ingrediente compare più volte. Somma le quantità in una sola riga.');
 
 export const createRecipeSchema = z.object({
   name: z.string().trim().min(1, 'Il nome è obbligatorio').max(200),
@@ -91,13 +99,11 @@ export const createRecipeSchema = z.object({
   /** 105 — aliquota IVA di vendita: serve a scorporare il prezzo in vetrina. */
   vatRate: vatRateField,
   notes: z.string().trim().max(2000).optional().or(z.literal('')),
-  ingredients: z
-    .array(recipeIngredientLineSchema)
-    .min(1, 'Aggiungi almeno un ingrediente'),
+  ingredients: recipeLinesSchema,
 });
 
 export const updateRecipeSchema = createRecipeSchema.omit({ ingredients: true }).partial().extend({
-  ingredients: z.array(recipeIngredientLineSchema).min(1).optional(),
+  ingredients: recipeLinesSchema.optional(),
   isActive: z.boolean().optional(),
 });
 

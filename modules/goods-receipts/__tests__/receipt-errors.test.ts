@@ -1,7 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { parseUnitMismatch, unitMismatchText, stripRpcPrefix } from '../receipt-errors';
+import { checkRepeatError, ReceiptRepeatError, parseUnitMismatch, unitMismatchText, stripRpcPrefix } from '../receipt-errors';
 
 describe('receipt-errors (U1.4)', () => {
+  it('solo P0295 con un codice di conferma valido permette di dichiarare una consegna distinta', () => {
+    const warning = { message: 'Possibile doppione.', code: 'P0295', details: 'ae'.repeat(16) };
+    expect(() => checkRepeatError(warning)).toThrow(ReceiptRepeatError);
+    expect(() => checkRepeatError({ ...warning, details: 'errato' })).not.toThrow();
+    expect(() => checkRepeatError({ ...warning, code: 'P0290' })).not.toThrow();
+    expect(() => checkRepeatError(null)).not.toThrow();
+  });
+
   it('P0212 contro il prodotto → frase da mestiere con la riga', () => {
     const msg = 'complete_purchase_receipt: unità pz della riga "Farina" incompatibile con il prodotto "Farina 00" (unità kg)';
     const m = parseUnitMismatch(msg);

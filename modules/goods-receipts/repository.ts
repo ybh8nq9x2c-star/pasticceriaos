@@ -450,10 +450,11 @@ export async function findDeliveryNoteReceipt(supplierId: string, number: string
   return (data as string | null) ?? null;
 }
 
-export async function receiptRepeatPreview(supplier: string, date: string, receipt: string | null, number: string | null, lines: Json) {
+export async function receiptRepeatPreview(supplier: string | null, date: string, receipt: string | null, number: string | null, lines: Json) {
   const supabase = await createClient<GeneratedDatabase>();
   const { data, error } = await supabase.rpc('receipt_repeat_preview', {
-    p_supplier: supplier, p_day: date, p_receipt: receipt ?? undefined, p_number: number ?? undefined, p_lines: lines,
+    // Anche gli arrivi senza fornitore si confrontano. PostgreSQL ammette null, il generatore omette il caso.
+    p_supplier: supplier as string, p_day: date, p_receipt: receipt ?? undefined, p_number: number ?? undefined, p_lines: lines,
   });
   if (error) throw mapSupabaseError(error);
   return data;

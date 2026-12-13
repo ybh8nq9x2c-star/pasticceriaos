@@ -46,6 +46,7 @@ export function CompletionReportCard({
       completedAt,
       actor,
       consumedCount: report.consumed.length,
+      selectedLot: report.consumed.some(c => c.lots.some(l => l.selected)),
       lotsUsed: report.consumed.reduce((s, c) => s + c.lots.length, 0),
       untrackedCount: report.consumed.filter((row) => row.untrackedQuantity > 0).length,
       expiredSkipped: report.consumed.reduce((s, c) => s + c.expiredLotsSkipped.length, 0),
@@ -58,6 +59,9 @@ export function CompletionReportCard({
   return (
     <div className="space-y-3">
       <PassageReceipt model={passage} />
+      {planId && <Link className="link inline-flex min-h-11 items-center font-semibold" href={`/inventory/consumi?plan_id=${planId}`}>
+        Ricette usate e consumi del piano
+      </Link>}
       {cost && <p className="text-sm font-semibold">{cost}</p>}
 
       {report.skipped.length > 0 && (
@@ -104,14 +108,14 @@ export function CompletionReportLots({ report, readAt }: { report: PlanCompletio
 
   return (
     <DetailDisclosure label="Lotti usati e scaduti">
-      <p className="text-xs text-ink-muted">Lotti consumati a partire da quelli che scadono prima, dal resoconto del piano</p>
+      <p className="text-xs text-ink-muted">Lotti indicati in produzione e lotti assegnati in ordine di scadenza</p>
       <SourceStamp section="lotti-piano" source={sectionSource([{ label: 'resoconto del piano', ok: true, at: readAt }])} />
       <ul className="mt-2 space-y-1 break-words text-xs text-ink">
         {withLots.map((c, i) => (
           <li key={i}>
             <span className="font-medium">{c.ingredientName}</span>:{' '}
             {c.lots
-              .map((l) => `${l.lotNumber ?? 'senza n.'} (scad. ${dateIt(l.expiryDate)}) ${formatQuantityFull(l.quantity)} ${l.unit}`)
+              .map((l) => `${l.lotNumber ?? 'senza n.'}${l.selected ? ' · indicato' : ''} (scad. ${dateIt(l.expiryDate)}) ${formatQuantityFull(l.quantity)} ${l.unit}`)
               .join(' · ')}
           </li>
         ))}

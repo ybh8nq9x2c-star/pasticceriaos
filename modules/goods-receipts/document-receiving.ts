@@ -108,17 +108,28 @@ export type DeliveryNoteLine = z.infer<typeof deliveryNoteLineSchema>;
 export type DeliveryNoteCommand = z.infer<typeof deliveryNoteCommandSchema>;
 
 /** Il riepilogo è ricalcolato al tap. Il database confronta di nuovo i movimenti prima del commit. */
-export async function previewRepeat(command: DeliveryNoteCommand) {
-  if (command.orderId || !command.supplierId || !command.date || command.draft || command.mode !== 'receive') return null;
-  const lines = command.lines.filter(l => (l.quantity ?? 0) > l.seenPosted);
-  if (!lines.length || lines.some(l => !l.productId)) return null;
-  const data = await repo.receiptRepeatPreview(command.supplierId, command.date, command.receiptId, command.number,
-    lines.map(l => ({ source: 'document', product_id: l.productId, unit: l.unit, quantity: (l.quantity ?? 0) - l.seenPosted })));
+export async function previewRepeat(command: DeliveryNoteCommand, deltas?: ReadonlyMap<string, number>) {
+  if (!command.supplierId || !command.date || command.draft || command.mode !== 'receive') return null;
+  // Su una riga d'ordine già avviata, seenPosted può essere in kg e il DDT in g.
+  // In quel caso si usa la differenza già convertita per il riepilogo.
+  const lines = command.lines.map(l => ({
+    source: 'document', order_id: command.orderId, product_id: l.productId, unit: l.unit,
+    quantity: l.quantity === null ? 0 : deltas?.get(l.key) ?? l.quantity - l.seenPosted,
+  })).filter(l => l.quantity > 0);
+  if (!lines.length || lines.some(l => !l.product_id)) return null;
+  const data = await repo.receiptRepeatPreview(command.supplierId, command.date, command.receiptId, command.number, lines);
   return z.object({ review: z.string(), message: z.string() }).nullable().parse(data);
 }
 
-export async function previewManualRepeat(supplier: string, day: string, product: string, unit: UnitOfMeasure, quantity: number) {
+export async function previewManualRepeat(supplier: string | null, day: string, product: string, unit: UnitOfMeasure, quantity: number) {
   const data = await repo.receiptRepeatPreview(supplier, day, null, null, [{ product_id: product, unit, quantity }]);
+  return z.object({ review: z.string(), message: z.string() }).nullable().parse(data);
+}
+
+export async function previewOrderRepeat(supplier: string, day: string, order: string, receipt: string | null,
+  lines: { ingredientProductId: string; unit: UnitOfMeasure; quantity: number }[]) {
+  const data = await repo.receiptRepeatPreview(supplier, day, receipt, null,
+    lines.map(l => ({ order_id: order, product_id: l.ingredientProductId, unit: l.unit, quantity: l.quantity })));
   return z.object({ review: z.string(), message: z.string() }).nullable().parse(data);
 }
 

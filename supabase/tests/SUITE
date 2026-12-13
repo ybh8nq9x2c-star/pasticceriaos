@@ -60,3 +60,7 @@ preparations.test.sql
 allergen_lots.test.sql
 customer_quotes.test.sql
 pickup_sale.test.sql
+recipe_creation.test.sql
+receipt_cross_channel.test.sql
+lot_reconciliation.test.sql
+production_usage.test.sql

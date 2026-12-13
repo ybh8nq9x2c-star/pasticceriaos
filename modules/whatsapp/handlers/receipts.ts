@@ -12,7 +12,7 @@ import * as receiving from '@/modules/goods-receipts/document-receiving';
 import type { DeliveryNoteCommand } from '@/modules/goods-receipts/document-receiving';
 import { formatQuantityFull } from '@/lib/units';
 import { UNIT_SHORT } from '@/lib/utils';
-import { orderLineResidual, overResidualText, partitionPractice } from '@/modules/goods-receipts/review';
+import { canReceiveOrderInFull, orderLineResidual, overResidualText, partitionPractice } from '@/modules/goods-receipts/review';
 import type { ReceiptDetail } from '@/modules/goods-receipts/types';
 import { convertQty } from '@/modules/goods-receipts/units';
 import * as inventory from '@/modules/inventory/service';
@@ -59,6 +59,7 @@ const recordSchema = z.object({
 }).strict();
 type RecordPayload = z.infer<typeof recordSchema>;
 interface RecordResolved {
+  repeatReview?: string; newReceipt?: boolean;
   orderId: string; supplierName: string; ingredientProductId: string; ingredientName: string;
   delivered: number; lineUnit: UnitOfMeasure; ordered: number; receivedBefore: number;
   lotNumber: string | null; expiryDate: string | null;
@@ -154,7 +155,10 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
         pin: { orderId: line.orderId, supplierId: line.supplierId, ingredientProductId: line.ingredientProductId },
       };
     }
+    const repeat = await receiving.previewOrderRepeat(line.supplierId, ctx.today, line.orderId, open?.id ?? null,
+      [{ ingredientProductId: line.ingredientProductId, unit: line.unit, quantity: delivered }]);
     const lines = [
+      ...(repeat ? [repeat.message] : []),
       `Ordine a ${line.supplierName} ${ofDate(line.orderDate, ctx.today)}`,
       `Ordinati: ${qty(line.ordered, line.unit)} · già arrivati: ${qty(line.received, line.unit)}`,
       `Arrivati adesso: ${qty(delivered, line.unit)}`,
@@ -166,13 +170,14 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
       ...(payload.expiryDate ? [`Scadenza: ${formatDate(payload.expiryDate)}`] : []),
     ];
     return {
-      kind: 'ready', title: `Arrivo di ${name(line.ingredientProductId)}`, confirmLabel: `Registra ${qty(delivered, line.unit)}`.slice(0, 20), lines,
+      kind: 'ready', title: `Arrivo di ${name(line.ingredientProductId)}`, confirmLabel: repeat ? 'È un’altra consegna' : `Registra ${qty(delivered, line.unit)}`.slice(0, 20), lines,
       resolved: {
+        repeatReview: repeat?.review, newReceipt: !open,
         orderId: line.orderId, supplierName: line.supplierName, ingredientProductId: line.ingredientProductId, ingredientName: name(line.ingredientProductId),
         delivered, lineUnit: line.unit, ordered: line.ordered, receivedBefore: line.received, lotNumber: payload.lotNumber, expiryDate: payload.expiryDate,
       },
       // Se un collega riceve nel frattempo, «già arrivati» cambia e il riepilogo non vale più.
-      state: { received: line.received, ordered: line.ordered },
+      state: { received: line.received, ordered: line.ordered, repeat: repeat?.review },
     };
   },
   async apply(resolved) {
@@ -196,7 +201,7 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
       lineId: line.id, qtyReceived: line.qtyPosted + inLineUnit,
       ...(resolved.lotNumber ? { lotNumber: resolved.lotNumber } : {}), ...(resolved.expiryDate ? { expiryDate: resolved.expiryDate } : {}),
     });
-    await receipts.completeReceipt(receiptId);
+    await receipts.completeReceipt(receiptId, resolved.repeatReview, resolved.newReceipt);
 
     // Esito verificato sull'ordine e sul magazzino riletti.
     const order = await ordering.getOrder(resolved.orderId);
@@ -233,7 +238,7 @@ export const recordWithoutOrder: WriteAction<RecordPayload, LooseResolved> = {
     const supplier = ctx.catalog.suppliers.find((s) => s.id === (payload.supplierId ?? product.supplierId)) ?? null;
     const level = await inventory.getLevelForIngredient(product.id);
     const before = level?.currentQuantity ?? null;
-    const repeat = supplier ? await receiving.previewManualRepeat(supplier.id, ctx.today, product.id, product.unit, quantity) : null;
+    const repeat = await receiving.previewManualRepeat(supplier?.id ?? null, ctx.today, product.id, product.unit, quantity);
     return {
       kind: 'ready', title: `Arrivo senza ordine · ${product.name}`,
       confirmLabel: repeat ? 'È un’altra consegna' : `Carica ${qty(quantity, product.unit)}`.slice(0, 20),
@@ -278,7 +283,7 @@ async function pickReceivable(payload: RefPayload, today: string, verb: string) 
   return { order };
 }
 
-export const receiveAll: WriteAction<RefPayload, { orderId: string; supplierName: string; expected: { name: string; residual: number; unit: string }[] }> = {
+export const receiveAll: WriteAction<RefPayload, { orderId: string; supplierName: string; repeatReview?: string; expected: { name: string; residual: number; unit: string }[] }> = {
   id: 'receipts.receive_all', kind: 'write', domain: 'ricevimenti', roles: WRITERS,
   effects: 'Registra come arrivato tutto il residuo di un ordine e lo carica a magazzino (una sola volta, anche se ripetuto).',
   service: 'goodsReceipts.receiveOrderInFull',
@@ -288,17 +293,24 @@ export const receiveAll: WriteAction<RefPayload, { orderId: string; supplierName
     if ('choose' in found && found.choose) return found.choose;
     if ('none' in found) return { kind: 'done', message: 'Non ci sono ordini che aspettano merce: se era già stato ricevuto, il carico è già a magazzino.' };
     const order = found.order!;
-    const expected = order.lineItems.map((li) => ({ name: li.ingredientName, residual: Math.round((li.quantity - li.quantityReceived) * 10000) / 10000, unit: li.unitSnapshot as string })).filter((l) => l.residual > 0);
+    const expected = order.lineItems.map((li) => ({ ingredientProductId: li.ingredientProductId, name: li.ingredientName, residual: Math.round((li.quantity - li.quantityReceived) * 10000) / 10000, unit: li.unitSnapshot })).filter((l) => l.residual > 0);
     if (expected.length === 0) return { kind: 'done', message: `L'ordine a ${order.supplierName} risulta già arrivato per intero.` };
+    const open = await openReceiptFor(order.id);
+    if (open && !canReceiveOrderInFull(open.lines, order.lineItems)) {
+      const link = siteLink(`/receipts/${open.id}`);
+      return blocked(`Il ricevimento di ${order.supplierName} ha righe da verificare. Controlla le quantità nell’app prima del carico. ${link ?? 'Apri Magazzino › Ricevimenti.'}`);
+    }
+    const repeat = await receiving.previewOrderRepeat(order.supplierId, ctx.today, order.id, open?.id ?? null,
+      expected.map(l => ({ ingredientProductId: l.ingredientProductId, unit: l.unit, quantity: l.residual })));
     return {
-      kind: 'ready', title: `Tutto arrivato · ordine a ${order.supplierName}`, confirmLabel: 'Registra tutto',
-      lines: [...expected.map((l) => `• ${l.name}: ${qty(l.residual, l.unit)}`), 'Alla conferma carico a magazzino queste quantità (il residuo dell\'ordine).'],
-      resolved: { orderId: order.id, supplierName: order.supplierName, expected },
-      state: { status: order.status, lines: order.lineItems.map((li) => [li.ingredientProductId, li.quantityReceived]) },
+      kind: 'ready', title: `Tutto arrivato · ordine a ${order.supplierName}`, confirmLabel: repeat ? 'È un’altra consegna' : 'Registra tutto',
+      lines: [...(repeat ? [repeat.message] : []), ...expected.map((l) => `• ${l.name}: ${qty(l.residual, l.unit)}`), 'Alla conferma carico a magazzino queste quantità (il residuo dell\'ordine).'],
+      resolved: { orderId: order.id, supplierName: order.supplierName, expected, repeatReview: repeat?.review },
+      state: { status: order.status, lines: order.lineItems.map((li) => [li.ingredientProductId, li.quantityReceived]), repeat: repeat?.review },
     };
   },
-  async apply({ orderId, supplierName, expected }) {
-    await receipts.receiveOrderInFull(orderId);
+  async apply({ orderId, supplierName, expected, repeatReview }) {
+    await receipts.receiveOrderInFull(orderId, repeatReview);
     const order = await ordering.getOrder(orderId);
     const open = order.lineItems.filter((li) => li.quantity - li.quantityReceived > 0.00005);
     return {

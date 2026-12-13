@@ -31,7 +31,7 @@ export interface PlanCompletionReport {
     ingredientName: string;
     quantity: number;
     unit: string;
-    lots: { lotNumber: string | null; expiryDate: string; quantity: number; unit: string }[];
+    lots: { selected?: boolean; lotNumber: string | null; expiryDate: string; quantity: number; unit: string }[];
     untrackedQuantity: number;
     /** 066: lotti scaduti con residuo NON usati (vuoto per esiti precedenti). */
     expiredLotsSkipped: { lotNumber: string | null; expiryDate: string; quantityRemaining: number; unit: string }[];
@@ -57,8 +57,8 @@ export interface PlanCompletionReport {
     yieldSource: 'declared' | 'recipe';
     batches: number | null;
   }[];
-  /** 092: il consumo degli ingredienti è un CALCOLO (infornate × ricetta), non una misura. */
-  consumptionBasis: 'recipe';
+  /** Basta una riga dichiarata per distinguere il resoconto dalle sole stime. */
+  consumptionBasis: 'recipe' | 'declared';
   /** true se la RPC ha restituito un esito già registrato (stessa chiave). */
   replayed: boolean;
   /**

@@ -7,7 +7,7 @@ import { IDLE_STATE } from '@/lib/utils';
 import { quickProduceAction, saveFavoritesAction } from '@/modules/production/actions';
 
 type Recipe = { id: string; name: string };
-type Favorite = Recipe & { output: number; fingerprint: string | null };
+type Favorite = Recipe & { output: number; fingerprint: string | null; complete: boolean | null };
 
 function FavoriteForm({ recipe, manual }: { recipe: Favorite; manual: boolean }) {
   const [state, submit, pending] = useActionState(quickProduceAction, IDLE_STATE);
@@ -25,7 +25,12 @@ function FavoriteForm({ recipe, manual }: { recipe: Favorite; manual: boolean })
   return (
     <form action={submit} className="space-y-3 rounded-xl border border-border p-3" data-testid="favorite-recipe">
       <h3 className="font-bold">{recipe.name}</h3>
-      {recipe.fingerprint ? <>
+      {recipe.complete === false ? (
+        <p role="alert" className="text-sm text-warning-strong">
+          Prima di registrare la produzione, verifica gli ingredienti e le unità di misura.{' '}
+          <Link className="link inline-flex min-h-11 items-center" href={`/recipes/${recipe.id}/edit`}>Correggi ricetta</Link>
+        </p>
+      ) : recipe.complete && recipe.fingerprint ? <>
         <input type="hidden" name="requestKey" value={key} />
         <input type="hidden" name="expectedFingerprint" value={recipe.fingerprint} />
         <input type="hidden" name="recipeId" value={recipe.id} />
@@ -41,6 +46,7 @@ function FavoriteForm({ recipe, manual }: { recipe: Favorite; manual: boolean })
               className="mt-1 block min-h-11 w-full rounded-lg border border-border bg-surface px-2 text-base" />
           </label>
         </div>
+        <Link className="link inline-flex min-h-11 items-center text-sm" href={`/production?registra=1&recipe=${recipe.id}#registra`}>Modifica consumi o registra una dose parziale</Link>
         <p className="text-sm text-ink-muted">La conferma scarica gli ingredienti per {batches || 0} {batches === '1' ? 'dose' : 'dosi'}.</p>
         <button type="submit" disabled={pending || !batches} className="min-h-11 w-full rounded-lg bg-primary px-3 font-semibold text-primary-fg disabled:opacity-60">
           {pending ? 'Registrazione…' : `Conferma produzione · ${actual || expected} pz`}

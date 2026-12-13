@@ -23,6 +23,7 @@ export function ReceiveIntoInventory({
   hasOriginal?: boolean;
 }) {
   const [state, formAction] = useActionState(receiveMarketplaceOrderAction, IDLE_STATE);
+  const review = state.status === 'error' ? state.fieldErrors?.repeatReview?.[0] : undefined;
 
   if (linkedPurchaseOrderId) {
     return (
@@ -59,17 +60,18 @@ export function ReceiveIntoInventory({
         <p className="text-xs text-ink mb-3">Prima di registrare, confronta la merce col DDT originale qui sopra.</p>
       )}
       {state.status === 'error' && (
-        <div className="mb-3 rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
+        <div role="alert" className="mb-3 rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
           {state.error}
         </div>
       )}
       <form action={formAction}>
         <input type="hidden" name="orderId" value={orderId} />
+        {review && <input type="hidden" name="repeatReview" value={review} />}
         <SubmitButton
           pendingLabel="Registrazione…"
           className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
         >
-          Registra carico a magazzino
+          {review ? 'È un’altra consegna, registra il carico' : 'Registra carico a magazzino'}
         </SubmitButton>
       </form>
     </div>

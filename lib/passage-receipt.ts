@@ -345,6 +345,7 @@ export interface PlanOutcomeInput {
   completedAt: string | null;
   actor: string | null;
   consumedCount: number;
+  selectedLot?: boolean;
   lotsUsed: number;
   untrackedCount: number;
   expiredSkipped: number;
@@ -357,7 +358,7 @@ export function planOutcomePassage(input: PlanOutcomeInput, now: Date): PassageR
   const facts: PassageFact[] = [
     {
       label: 'Scalato',
-      value: `${plural(input.consumedCount, 'ingrediente', 'ingredienti')}${input.lotsUsed > 0 ? ` · ${plural(input.lotsUsed, 'lotto', 'lotti')} FEFO` : ''}${
+      value: `${plural(input.consumedCount, 'ingrediente', 'ingredienti')}${input.lotsUsed > 0 ? ` · ${plural(input.lotsUsed, 'lotto', 'lotti')}${input.selectedLot ? '' : ' FEFO'}` : ''}${
         input.untrackedCount > 0 ? ` · ${input.untrackedCount} con quota senza lotto` : ''
       }`,
       tone: 'ok',

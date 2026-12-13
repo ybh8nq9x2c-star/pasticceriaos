@@ -35,6 +35,13 @@ registra l’eventuale saldo esplicito tramite `record_customer_payment` e la ve
 Per registrare la vendita sostitutiva occorre rileggere il ritiro. Il POS continua a ricevere solo lo
 scontrino della cassa. Storno della vendita e restituzione del pagamento sono operazioni distinte.
 
+## Ricevimenti e consumi dalla 128
+
+Vedi [ADR 023](../docs/adr/023-giacenze.md). Le firme precedenti restano disponibili.
+Per le nuove conferme usa le procedure che ricevono le quantità dichiarate.
+Le righe illeggibili o incomplete annullano ora tutto lo scarico. I resoconti
+precedenti possono ancora contenere righe saltate.
+
 ## RPC = unità transazionali (write-path critici)
 
 Le scritture multi-tabella vivono come funzioni Postgres `security definer set search_path`,
@@ -43,7 +50,11 @@ con check `current_organization_id()` esplicito. Inventario delle RPC che muovon
 | RPC | File | Effetto |
 |-----|------|---------|
 | `receive_purchase_order` | 019 | ⚠️ DEPRECATA (execute revocato): ricezione solo via engine 035 |
-| `complete_production_plan` | 019→**060 (v5)** | −materie prime (1 movimento/ingrediente) + **consumo FEFO dei lotti** collegato al movimento + finiti; righe non scaricabili **dichiarate** in `production_plans.completion_report`; ritorna l'esito jsonb |
+| `create_recipe_with_lines` | **125** | Crea la ricetta con le righe in una sola transazione. |
+| `receive_in_full`, `receipt_repeat_preview` | **126** | Conferma del residuo e controllo dei carichi fra canali. P0295 richiede conferma esplicita, P0296 richiede la verifica delle righe. |
+| `reconcile_inventory_lots` | **127** | Conteggio e attribuzione dei residui delle materie prime, senza movimenti di giacenza. |
+| `complete_production_plan_measured`, `quick_produce_measured`, `make_preparation_measured` | **128** | Scarico unico per prodotto, versione della ricetta, lotto esplicito o FEFO e storico. Le firme senza pesate delegano allo stesso motore. |
+| `production_versions`, `production_usage_period` | **128** | Versioni pianificate e attuali, confronto dei consumi per periodo. |
 | `receive_marketplace_order` | 023→053→**069** | Ordine marketplace consegnato → PO specchio + movimenti (idempotente); prezzo = evento `order_receipt` (069) |
 | `record_ingredient_price` | **069** | Unico write-path client del prezzo ingrediente (ADR 007): registro `ingredient_price_events` → proiezione `ingredient_products.unit_price` (guard P0214) |
 | `complete_purchase_receipt` | 035→061→**068** | **Goods Receipt Engine**: movimenti incrementali idempotenti + lotti; eccedenza P0046 (061); stato per riga d'ordine con lotti multipli (068, ADR 006) |
@@ -52,7 +63,7 @@ con check `current_organization_id()` esplicito. Inventario delle RPC che muovon
 | `make_preparation` | **121** | Scarico per dosi, carico del lotto di base per resa effettiva, costo e provenienza. Nessun pezzo a banco. [ADR 020](../docs/adr/020-semilavorati.md) |
 | `read_allergen_review`, `save_allergen_review`, `recipe_allergen_preview` | **122** | Il laboratorio verifica la fonte e la composizione di ogni articolo. L’anteprima segue le ricette attuali. [ADR 021](../docs/adr/021-allergeni.md) |
 | `capture_base_allergens` (trigger), `allergen_evidence` (interna) | **122** | Al carico della base e all’uscita del prodotto finito si registra in `allergen_lots` la composizione storica, inclusi i lotti delle basi prelevate. |
-| `post_production_items` (interna) | 063→066→092→121→**122** | Corpo unico di completamento e rapida: FEFO **senza lotti scaduti** (giorno Europe/Rome), `expired_lots_skipped` nell’esito v8. Ogni uscita genera la scheda del lotto nella stessa transazione. Il preflight app (`modules/production/preflight.ts`) replica le regole: se cambi una, cambia l'altra |
+| `post_production_items` (interna) | 063→066→092→121→122→**128** | Corpo unico di completamento e rapida: FEFO **senza lotti scaduti** (giorno Europe/Rome), `expired_lots_skipped` nell’esito v8. Ogni uscita genera la scheda del lotto nella stessa transazione. Il preflight app (`modules/production/preflight.ts`) replica le regole: se cambi una, cambia l'altra |
 | `save_production_plan` | 063, overload **067** | Piano: testata + righe atomiche; infornate postate protette (P0047). Overload con `p_request_key` (ADR 008) → `{id, replayed}` |
 | `create_customer_order` | 063, overload **067**, importi **123** | Prenotazione atomica. Il totale richiede il prezzo di ogni voce. Acconto iniziale in `deposit_paid`, solo entro il totale. Con chiave restituisce `{id, replayed}`. |
 | `save_customer_quote`, `decide_customer_quote` | **123** | Preventivo con revisione. L’accettazione crea una sola prenotazione confermata e adegua il piano in bozza. La richiesta di acconto resta distinta dall’incasso. Foto nel bucket privato `customer-quotes`, 5 MiB, lettura e inserimento riservati a owner e baker della stessa pasticceria. |
@@ -62,7 +73,7 @@ con check `current_organization_id()` esplicito. Inventario delle RPC che muovon
 | `begin_order_dispatch` / `record_order_dispatch` | 063 | Invio ordine: sent + `dispatch_id` stabile PRIMA dell'email; doppio submit non rispedisce |
 | `rotate_supplier_portal_token` | 063 | Unica via per ruotare il link del portale (solo owner) |
 | `record_inventory_movement` / `record_finished_goods_waste` | 059 | Unici write-path client verso i ledger |
-| `quick_produce` / `complete_production_plan` | **092** | Chiave di comando (replay, `P0270`), pezzi **ottenuti** (a banco entra l'ottenuto; il consumo resta infornate × ricetta, `consumption_basis = 'recipe'`), impronta della ricetta attesa (`P0274`). Il completamento con chiave restituisce l'esito anche al reinvio |
+| `quick_produce` / `complete_production_plan` | **092** | Chiave di comando (replay, `P0270`), pezzi **ottenuti** (a banco entra l'ottenuto; la 128 mantiene infornate × ricetta per le sole righe senza pesata), impronta della ricetta attesa (`P0274`). Il completamento con chiave restituisce l'esito anche al reinvio |
 | `quick_produce` (conteggio sul piano) | 063→092→**093** | Le infornate dette contano prima fra quelle previste dal piano del giorno e non ancora registrate (`posted_batch_count`); solo l'eccedenza aumenta `batch_count`. Il rapporto porta `plan_line` (`planned_before`, `posted_before`, `from_plan`, `extra`, `remaining`). Firma e permessi invariati |
 | `record_stock_exit` | **092** | Scarto o reso al fornitore di materia prima: registro **e** lotti (`inventory_movement_lots`), lotto esplicito (`P0057` da indicare, `P0054` insufficiente), quota senza lotto dichiarata. `record_inventory_movement` usa la stessa attribuzione |
 | `close_counter_batch` (v3) | 072→077→**092** | Righe `{counted, waste}`: differenza sul saldo = `manual_adjustment` (né vendita né scarto), scarto ≤ contato (`P0058`), riga in `counter_counts`; saldo cambiato = `P0053` per riga |

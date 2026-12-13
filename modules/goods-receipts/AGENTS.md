@@ -44,6 +44,21 @@ trigger su `inventory_levels`). **Non crea una fonte di verità duplicata.**
 **Non rompere `qty_posted`**: non azzerarlo, non scriverlo dall'app (lo gestisce la RPC).
 `updateLine` impedisce di portare `qty_received` sotto `qty_posted` (serve una rettifica di magazzino).
 
+## Doppioni tra ricevimenti diversi (126)
+
+La chat e il sito usano `receipt_repeat_preview`. Il database ripete il controllo sui movimenti prima
+di confermare anche gli ordini marketplace. Ogni conferma porta un `receipt_posting_id`. Il confronto
+somma i lotti dello stesso prodotto nell'unità di magazzino, sia per singola conferma sia per ricevimento.
+Si considera la giornata di Roma per gli arrivi manuali e una finestra di tre giorni prima e dopo per i
+documenti e gli ordini marketplace con fornitore noto. Due numeri DDT interamente numerici e diversi
+identificano consegne distinte. Due ordini diretti distinti richiedono anche lo stesso numero e data DDT.
+La quantità residua e `qty_posted` regolano le conferme successive dello stesso ordine.
+
+Con `P0295` la transazione torna indietro. Dopo «È un’altra consegna» si passa il codice ricevuto dal
+database alla RPC `complete_distinct_receipt`, `receive_distinct_delivery_note` o
+`receive_distinct_marketplace_order`. Se cambiano le quantità o i carichi già visti, occorre una nuova
+conferma. Prove in `supabase/tests/receipt_cross_channel.test.sql` e `__tests__/cross-channel.test.ts`.
+
 ## Stati
 
 `receipt_status`: `draft → expected → partial → (completed | discrepancy | cancelled)`.
@@ -232,8 +247,9 @@ muove solo da «Conferma e aggiorna magazzino».
   legge le righe salvate e solo quelle collegate a una riga d'ordine. In chat la stessa regola e la stessa frase
   valgono per «sono arrivati 10 kg» su un ordine che ne aspetta 8 (`receipts.record`): nessuna conferma da
   rifiutare, la domanda della quantità con il residuo. «È arrivato tutto l'ordine» (chat) e «Ricevuto»
-  dalla lista ordini restano dichiarazioni della persona: caricano il residuo dell'ordine anche su una pratica
-  aperta.
+  dalla lista ordini usano `receive_in_full` (126). La RPC apre o riprende la sessione, controlla il
+  residuo e lo carica in un'unica transazione. Una quantità già scritta in bozza, un lotto o DDT ancora
+  da controllare o una riga extra richiedono la verifica riga per riga (`P0296`).
 - Collaudi: `__tests__/practice.test.ts`, `modules/whatsapp/__integration__/26-ddt-per-differenze.itest.ts`,
   misura `e2e/measure/turno-paths.spec.ts` (P4c). Riepilogo oltre il residuo: `__tests__/over-residual.test.ts`,
   `modules/whatsapp/__integration__/29-ricevimento-oltre-residuo.itest.ts` (parziale vero, rifiuto senza effetti,

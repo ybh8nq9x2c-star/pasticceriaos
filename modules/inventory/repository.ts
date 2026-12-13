@@ -6,11 +6,12 @@
 import { addDays, businessToday } from '@/lib/business-calendar';
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
-import { readAllPages } from '@/lib/supabase/paging';
+import { exactCount, readAllPages } from '@/lib/supabase/paging';
 import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import type { InventoryLevel, InventoryMovement, LowStockAlert, IngredientBatch, ExpiringBatch } from './types';
 import type { CreateMovementInput, UpdateThresholdInput } from './schemas';
+import { lotCountHistorySchema, lotCountResultSchema, lotReviewRowSchema, type ReconcileLotsInput } from './schemas';
 import { referenceKey, type ResolvedReference } from './provenance';
 import { romeDayStartIso, nextIsoDay } from './answer';
 
@@ -395,6 +396,61 @@ export interface LotCoverageRow {
   openLots: number;
   unattributedQuantity: number;
   lotsExcessQuantity: number;
+}
+
+export async function listLotReview(orgId: string, product?: string) {
+  const db = await createClient<GeneratedDatabase>();
+  const { data, error } = await readAllPages((from, to) => {
+    const query = db.from('v_inventory_lot_review').select('*').eq('organization_id', orgId);
+    if (product) query.eq('ingredient_product_id', product);
+    return query.order('name').order('ingredient_product_id').range(from, to);
+  });
+  if (error) throw mapSupabaseError(error);
+  return lotReviewRowSchema.array().parse(data);
+}
+
+/** Stesse due schede di Ricevimenti. Un DDT futuro non entra nel controllo di oggi. */
+export async function countReceiptsForStocktake(orgId: string, today: string, tab: 'open' | 'expected') {
+  const db = await createClient<GeneratedDatabase>();
+  const result = await db.from('purchase_receipts').select('id', { head: true, count: 'exact' })
+    .eq('organization_id', orgId).eq('mode', 'bakery')
+    .in('status', tab === 'open' ? ['draft', 'partial'] : ['expected'])
+    .lt('created_at', romeDayStartIso(nextIsoDay(today)))
+    .or(`ddt_date.is.null,ddt_date.lte.${today}`);
+  if (result.error) throw mapSupabaseError(result.error);
+  return exactCount(result, 'Ricevimenti');
+}
+
+export async function listPlanLinesForStocktake(orgId: string, today: string) {
+  const db = await createClient<GeneratedDatabase>();
+  const { data, error } = await readAllPages((from, to) => db.from('production_plan_items')
+    .select('production_plan_id, batch_count, posted_batch_count, production_plans!inner(plan_date)')
+    .eq('production_plans.organization_id', orgId)
+    .in('production_plans.status', ['draft', 'in_progress'])
+    .lte('production_plans.plan_date', today)
+    .order('id').range(from, to));
+  if (error) throw mapSupabaseError(error);
+  return data;
+}
+
+export async function reconcileInventoryLots(input: ReconcileLotsInput) {
+  const db = await createClient<GeneratedDatabase>();
+  const { data, error } = await db.rpc('reconcile_inventory_lots', {
+    p_product: input.product, p_expected: input.expected, p_lots: input.lots, p_reason: input.reason,
+    p_key: input.requestKey, p_add: input.addition,
+  });
+  if (error) throw mapSupabaseError(error);
+  return lotCountResultSchema.parse(data);
+}
+
+export async function listRecentLotCounts(orgId: string, product: string) {
+  const db = await createClient<GeneratedDatabase>();
+  const { data, error } = await db.from('inventory_lot_counts')
+    .select('id, created_at, created_by, reason, balance, unit, counts')
+    .eq('organization_id', orgId).eq('ingredient_product_id', product)
+    .order('created_at', { ascending: false }).order('id').limit(10);
+  if (error) throw mapSupabaseError(error);
+  return lotCountHistorySchema.array().parse(data);
 }
 
 /** 092: registro contro lotti, per ingrediente (vista v_inventory_lot_coverage). */

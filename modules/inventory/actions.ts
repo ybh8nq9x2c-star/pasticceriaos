@@ -11,6 +11,38 @@ import { formField, type ActionState } from '@/lib/utils';
 import { formatQuantityFull } from '@/lib/units';
 import * as service from './service';
 
+export async function reconcileLotsAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  try {
+    const product = formField(form, 'product');
+    const res = await service.reconcileLots({
+      product, expected: formField(form, 'expected'), reason: formField(form, 'reason'),
+      requestKey: formField(form, 'requestKey'),
+      lots: form.getAll('batchId').map((id) => ({
+        id, expected: form.get(`expected-${id}`), counted: form.get(`counted-${id}`),
+      })),
+      addition: form.has('lot') ? {
+        lot: form.get('lot'), expiry: form.get('expiry'), quantity: form.get('quantity'),
+      } : undefined,
+    });
+    for (const path of ['/inventory/lotti', '/inventory/batches', '/inventory/movement', '/inventory',
+      `/inventory/scheda/materia/${product}`, `/ingredients/${product}`, '/production']) revalidatePath(path);
+    return {
+      status: 'success',
+      message: [
+        res.replayed ? 'Conteggio già registrato.' : 'Conteggio dei lotti registrato.',
+        `Giacenza invariata di ${formatQuantityFull(res.balance)} ${res.unit}.`,
+        res.untracked > 0 ? `Restano ${formatQuantityFull(res.untracked)} ${res.unit} senza lotto.` : '',
+      ].join(' ').trim(),
+    };
+  } catch (error) {
+    if (systemErrorKind(error)) {
+      logSystemError('reconcileLotsAction', error);
+      return { status: 'error', error: 'Esito non disponibile. Riprova con gli stessi dati o ricontrolla i lotti.' };
+    }
+    return { status: 'error', error: getErrorMessage(error) };
+  }
+}
+
 // NB: tutti i campi testuali passano da formField (null-safe): un campo
 // assente nel form deve arrivare a Zod come undefined, mai come null (BUG-02).
 
@@ -34,6 +66,8 @@ export async function recordMovementAction(
   }
 
   revalidatePath('/inventory');
+  revalidatePath(`/ingredients/${formField(formData, 'ingredientProductId')}`);
+  revalidatePath('/inventory/lotti');
   return { status: 'success', message: 'Movimento registrato.' };
 }
 
@@ -58,6 +92,7 @@ export async function recordStockExitAction(
     revalidatePath('/inventory');
     revalidatePath('/inventory/movements');
     revalidatePath('/inventory/batches');
+    revalidatePath('/inventory/lotti');
     // Per intero: uno scarto di 0,0004 kg e il saldo che lascia non si leggono «0».
     const n = (v: number) => formatQuantityFull(v);
     const lots = exit.lots.map((l) => `lotto ${l.lotNumber ?? 'senza numero'} (scad. ${l.expiryDate.split('-').reverse().join('/')}) ${n(l.quantity)} ${l.unit}`);
@@ -89,6 +124,8 @@ export async function adjustStockAction(
     });
     revalidatePath('/inventory');
     revalidatePath('/inventory/movements');
+    revalidatePath('/inventory/lotti');
+    revalidatePath(`/ingredients/${formField(formData, 'ingredientProductId')}`);
     revalidatePath('/dashboard');
     return {
       status: 'success',

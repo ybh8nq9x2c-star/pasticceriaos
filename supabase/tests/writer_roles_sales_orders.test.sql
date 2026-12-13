@@ -38,6 +38,9 @@ insert into ingredient_products (id, organization_id, supplier_id, name, unit) v
 insert into recipes (id, organization_id, name, base_portions) values
   ('85000000-4444-4000-8000-0000000000a1', '85000000-1111-4000-8000-00000000000a', 'Cornetti R85', 10),
   ('85000000-4444-4000-8000-0000000000b1', '85000000-1111-4000-8000-00000000000b', 'Torta di B', 8);
+-- La 128 esige una ricetta completa anche nella prova della guardia sul piano.
+insert into recipe_ingredients(recipe_id, ingredient_product_id, quantity, unit)
+values('85000000-4444-4000-8000-0000000000a1','85000000-3333-4000-8000-0000000000a1',1,'kg');
 -- ordine già inviato: set_order_status lo porta a «confermato» (un ordine in bozza non si annulla
 -- da questa RPC per il vincolo sent_at/stato della 007: difetto preesistente, segnalato nel report)
 insert into purchase_orders (id, organization_id, supplier_id, status, order_date, sent_at, created_by) values

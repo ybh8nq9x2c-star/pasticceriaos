@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/server';
 import { AuthError, BusinessRuleError, stripRpcPrefix } from '@/lib/errors';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import * as repo from './repository';
+import { plansToCheck } from './lot-review';
 import type { StockExitInput } from './schemas';
 import {
   createMovementSchema,
@@ -18,6 +19,7 @@ import {
   createBatchSchema,
   closeCounterSchema,
   stockExitSchema,
+  reconcileLotsSchema,
   type CloseCounterInput,
 } from './schemas';
 import type { InventoryLevel, InventoryMovement, LowStockAlert, IngredientBatch, ExpiringBatch,
@@ -214,6 +216,30 @@ export async function recordStockExit(raw: unknown): Promise<repo.StockExitRow> 
 export async function getLotCoverage(ingredientProductIds?: string[]): Promise<repo.LotCoverageRow[]> {
   const orgId = await requireOrgId();
   return repo.listLotCoverage(orgId, ingredientProductIds);
+}
+
+export async function getLotReview(rawProduct?: unknown) {
+  const orgId = await requireOrgId();
+  return repo.listLotReview(orgId, z.string().uuid().optional().parse(rawProduct));
+}
+
+export async function countReceiptsForStocktake(today: string, tab: 'open' | 'expected') {
+  return repo.countReceiptsForStocktake(await requireOrgId(), z.string().date().parse(today), tab);
+}
+
+export async function getPlansForStocktake(today: string) {
+  return plansToCheck(await repo.listPlanLinesForStocktake(await requireOrgId(), z.string().date().parse(today)));
+}
+
+export async function getRecentLotCounts(rawProduct: unknown) {
+  const orgId = await requireOrgId();
+  return repo.listRecentLotCounts(orgId, z.string().uuid().parse(rawProduct));
+}
+
+export async function reconcileLots(raw: unknown) {
+  const session = await requireSession();
+  if (session.role === 'viewer') throw new AuthError('Hai accesso in sola lettura.');
+  return repo.reconcileInventoryLots(reconcileLotsSchema.parse(raw));
 }
 
 export type CounterCloseStatus = 'recorded' | 'none' | 'replayed' | 'failed';

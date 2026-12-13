@@ -12,27 +12,37 @@ import { AlertTriangle, PackageMinus, PackagePlus } from 'lucide-react';
 import { formatQuantity } from '@/components/ui/QuantityFact';
 import { FACT_LABELS } from '@/lib/fact-state';
 import { formatQuantityFull } from '@/lib/units';
-import type { PreflightResult } from '@/modules/production/preflight';
+import { hasIncompleteRecipe, type PreflightResult } from '@/modules/production/preflight';
 
 const dateIt = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
 
 export function PreflightExceptions({ result }: { result: PreflightResult }) {
-  const ex = result.exceptions.filter((e) => e.kind !== 'no_ingredients');
+  const ex = result.exceptions;
   const expired = result.consumption.filter((c) => c.expiredLotsSkipped.length > 0);
   if (ex.length === 0 && expired.length === 0) return null;
   return (
     <div className="rounded-lg border border-warning-soft bg-warning-light px-3 py-2 text-xs text-ink space-y-1.5" data-testid="preflight-exceptions">
       <p className="flex items-center gap-1.5 font-semibold text-warning-strong">
         <AlertTriangle size={14} aria-hidden="true" />
-        Da decidere prima del sì · {ex.length + expired.length} rig{ex.length + expired.length === 1 ? 'a' : 'he'}
+        {hasIncompleteRecipe(result) ? 'Correggi le ricette prima di confermare la produzione' : 'Da verificare prima della conferma'}
       </p>
       <ul className="space-y-1">
         {ex.map((e, i) => {
+          if (e.kind === 'no_ingredients') {
+            return (
+              <li key={`v${i}`}>
+                <strong>{e.recipeName}</strong> non ha ingredienti registrati.{' '}
+                <Link href={`/recipes/${e.recipeId}/edit`} className="inline-flex min-h-11 items-center font-semibold text-primary link">
+                  Aggiungi gli ingredienti
+                </Link>
+              </li>
+            );
+          }
           if (e.kind === 'unit_incompatible') {
             return (
               <li key={`u${i}`}>
-                <strong>{e.recipeName} · {e.ingredientName}</strong> {formatQuantityFull(e.quantity)} {e.recipeUnit}: unità non
-                convertibile (magazzino in {e.stockUnit}). <strong>Non verrà scaricata</strong>.{' '}
+                <strong>{e.recipeName} · {e.ingredientName}</strong> richiede {formatQuantityFull(e.quantity)} {e.recipeUnit}.
+                L’unità è incompatibile con quella di magazzino ({e.stockUnit}).{' '}
                 <Link href={`/recipes/${e.recipeId}/edit`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
                   Correggi ricetta →
                 </Link>
@@ -42,8 +52,7 @@ export function PreflightExceptions({ result }: { result: PreflightResult }) {
           if (e.kind === 'ingredient_unreadable') {
             return (
               <li key={`r${i}`}>
-                <strong>{e.recipeName}</strong>: un ingrediente ({formatQuantityFull(e.quantity)} {e.recipeUnit}) non è leggibile in
-                questa organizzazione e non verrà scaricato.{' '}
+                <strong>{e.recipeName}</strong> contiene un ingrediente o una quantità che non posso verificare.{' '}
                 <Link href={`/recipes/${e.recipeId}/edit`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">
                   Correggi ricetta →
                 </Link>

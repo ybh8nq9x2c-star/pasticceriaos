@@ -161,6 +161,7 @@ export async function quickProduceAction(
       batchCount: formData.get('batchCount'),
       // 092: ottenuto effettivo (facoltativo), chiave del comando e impronta della ricetta mostrata.
       actualOutput: formData.get('actualOutput'),
+      usage: formData.get('usage'),
       requestKey: formData.get('requestKey'),
       expectedFingerprint: formData.get('expectedFingerprint'),
     });
@@ -168,7 +169,7 @@ export async function quickProduceAction(
     return { status: 'error', error: getErrorMessage(err) };
   }
 
-  revalidatePath('/inventory');
+  revalidatePath('/inventory', 'layout');
   revalidatePath('/inventory/movements');
   revalidatePath('/dashboard');
   revalidatePath('/production');
@@ -178,7 +179,7 @@ export async function quickProduceAction(
 
 export async function completePlanAction(
   id: string,
-  options: { requestKey?: string; actuals?: { recipeId: string; actualOutput: number }[] } = {},
+  options: import('./schemas').CompletePlanOptions = {},
 ): Promise<ActionState> {
   try {
     // 092: chiave del comando (il reinvio non consuma due volte) e pezzi ottenuti per ricetta.
@@ -189,6 +190,8 @@ export async function completePlanAction(
 
   revalidatePath('/production');
   revalidatePath(`/production/${id}`);
+  revalidatePath('/inventory', 'layout');
+  revalidatePath('/banco');
   return { status: 'success', message: 'Piano completato.' };
 }
 

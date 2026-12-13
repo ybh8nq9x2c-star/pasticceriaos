@@ -25,6 +25,12 @@ insert into public.recipes(id,organization_id,name,base_portions,yield_quantity)
   ('12300000-3333-4000-8000-0000000000e3','12300000-1111-4000-8000-00000000000a','Da verificare',10,null),
   ('12300000-3333-4000-8000-0000000000e4','12300000-1111-4000-8000-00000000000b','Torta di B',10,1);
 
+-- Per sfornare i cornetti della prenotazione occorre una ricetta completa.
+insert into public.ingredient_products(id,organization_id,name,unit) values
+  ('12300000-2222-4000-8000-0000000000f1','12300000-1111-4000-8000-00000000000a','Farina','kg');
+insert into public.recipe_ingredients(recipe_id,ingredient_product_id,quantity,unit) values
+  ('12300000-3333-4000-8000-0000000000e2','12300000-2222-4000-8000-0000000000f1',500,'g');
+
 create function pg_temp.act_as(uid uuid) returns void language plpgsql as $$
 begin
   execute 'set local role authenticated';

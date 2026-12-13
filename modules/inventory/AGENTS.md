@@ -168,3 +168,17 @@ Per modifiche ai write-path, esercita anche `e2e/tests/40-faseD-ricezione.spec.t
 - `components/inventory/InventorySections.tsx` tiene il timbro di «Contati oggi» visibile a dettaglio chiuso.
   «Atteso» mantiene le regole di `lib/fact-state.ts` e resta separato dal saldo. Test in
   `lib/__tests__/inventory-row-state.test.ts` e `e2e/tests/96-f0b2-inventory.spec.ts`.
+
+## Confronto tra giacenza e lotti (127)
+
+- `/inventory/lotti` legge `v_inventory_lot_review` con il client di sessione e paginazione. La differenza fra
+  saldo e lotti aperti riguarda oggi. La quantità di produzione senza lotto somma la parte scoperta **per movimento**
+  negli ultimi 30 giorni civili di Roma, compresi i prelievi per preparare una base. Gli scaduti fanno parte del
+  totale dei lotti. Non sottrarli una seconda volta e non ricostruire i prelievi passati da un conteggio successivo.
+- `reconcile_inventory_lots` riceve tutti i residui aperti, nelle rispettive unità, e il saldo visto.
+  Sotto lock controlla che saldo e lotti siano invariati, che ogni conteggio rientri nel ricevuto e che il totale
+  convertito non superi il saldo. Un’etichetta aggiuntiva può attribuire solo merce già presente
+  (`assign_ingredient_batch`, 118). Il conteggio esclude i semilavorati e registra autore, motivo e dettaglio
+  prima/dopo in `inventory_lot_counts`. Non scrive movimenti. Gli scarti fisici passano da `record_stock_exit`.
+- `StockAdjustPanel` invia una chiave anche per le variazioni manuali. Dopo l’esito positivo rilegge il saldo.
+  Prove in `supabase/tests/lot_reconciliation.test.sql` e `__tests__/lot-review.test.ts`.

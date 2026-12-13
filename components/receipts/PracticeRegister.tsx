@@ -43,7 +43,7 @@ export function PracticeRegister({ receiptId, documentId, label, initial, messag
       {note && <p className={note.tone === 'warn' ? 'text-sm text-warning-strong' : 'text-sm text-danger'} data-testid="practice-register-note">{note.text}</p>}
       <button type="button" onClick={register} disabled={pending} data-testid="practice-register-button"
         className="min-h-[44px] rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg border border-transparent hover:bg-primary-hover disabled:opacity-60">
-        {pending ? 'Registro…' : label}
+        {pending ? 'Registro…' : preview.confirmLabel === 'È un’altra consegna' ? preview.confirmLabel : label}
       </button>
       <p className="text-xs text-ink-muted">Registra solo questo DDT: le bozze di altri DDT restano in bozza. L'intero ricevimento si conferma a parte, con «Conferma e aggiorna magazzino».</p>
     </div>

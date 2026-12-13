@@ -4,7 +4,8 @@ import { businessToday } from '@/lib/business-calendar';
 import { formatQuantityFull } from '@/lib/units';
 import { formatUnitPrice } from '@/lib/price-format';
 import { requireSession } from '@/modules/identity/service';
-import { getRecipeFingerprint } from '@/modules/production/service';
+import { canPostRecipe } from '@/modules/production/preflight';
+import { getSubstitutes, getUsageRecipe } from '@/modules/production/service';
 import { toCompletionReport } from '@/modules/production/completion-report';
 import { listPreparations } from '@/modules/production/preparation-service';
 import { settleSources, sectionSource } from '@/lib/source-status';
@@ -35,7 +36,10 @@ export async function Preparations({ recipeId, doses, planId, configure = false 
   const inputs = toCompletionReport({ consumed: base?.inputs })?.consumed ?? [];
   const today = businessToday();
   const backToPlan = z.string().uuid().safeParse(planId).success ? `/production/${planId}` : null;
-  const fp = canWrite && base?.is_active ? await getRecipeFingerprint(base.recipe_id).catch(() => null) : null;
+  const [snapshot,products] = canWrite && base?.is_active
+    ? await Promise.all([getUsageRecipe(base.recipe_id),getSubstitutes()]).catch(() => [null,[]] as const)
+    : [null,[]] as const;
+  const fp = snapshot?.current.fingerprint;
   const initialDoses = doses && /^\d{1,6}$/.test(doses) ? Math.max(1, Number(doses)) : 1;
   return (
     <section id="semilavorati" className="mb-5 scroll-mt-24 space-y-3 rounded-xl border border-border bg-surface-2 p-4">
@@ -65,11 +69,11 @@ export async function Preparations({ recipeId, doses, planId, configure = false 
           </li>)}</ul>
         </details>}
         {base.on_hand !== base.available && <p className="text-warning-strong">Giacenza registrata {formatQuantityFull(base.on_hand ?? 0)} {base.unit}. Solo i lotti validi sono disponibili.</p>}
-        {fp ? <MakeBase key={`${base.recipe_id}-${initialDoses}`} base={{
+        {fp && snapshot && canPostRecipe(snapshot.current.lines) ? <MakeBase snapshot={snapshot} products={[...products]} key={`${base.recipe_id}-${initialDoses}-${fp}`} base={{
           unit: base.unit, yield_per_batch: base.yield_per_batch, expiry_days: base.expiry_days,
         }} recipeId={base.recipe_id} today={today} initialDoses={initialDoses}
           expected={`${fp}|${base.yield_per_batch}|${base.expiry_days}|${today}`} />
-          : canWrite && <p role="alert">Non posso registrare questa base. Verifica che la ricetta sia attiva e ricarica la pagina.</p>}
+          : canWrite && <p role="alert">Non posso registrare questa base. Controlla gli ingredienti, le unità e lo stato della ricetta, poi ricarica la pagina.</p>}
       </div>}
       {backToPlan && <Link className="link inline-flex min-h-11 items-center font-semibold" href={backToPlan}>Torna al piano di produzione</Link>}
       {stamp}

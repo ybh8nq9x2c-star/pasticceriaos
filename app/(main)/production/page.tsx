@@ -10,6 +10,7 @@ import { cookies } from 'next/headers';
 import { Suspense } from 'react';
 import { requireSession } from '@/modules/identity/service';
 import { favoritesCookie, readFavorites } from '@/modules/production/favorites';
+import { canPostRecipe } from '@/modules/production/preflight';
 import { FavoriteRecipes } from '@/components/production/FavoriteRecipes';
 import { getSalesRegime } from '@/modules/sales/analytics';
 import { businessDayOf } from '@/lib/business-calendar';
@@ -20,8 +21,8 @@ import { Preparations } from '@/components/production/Preparations';
 import { LotLabels } from '@/components/production/LotLabels';
 import { LinkPending } from '@/components/ui/LinkPending';
 import { ChevronRight } from 'lucide-react';
-import { getProducedProposal, listPlans } from '@/modules/production/service';
-import { listRecipes, getRecipe } from '@/modules/catalog/service';
+import { getUsageRecipe, getSubstitutes, listPlans } from '@/modules/production/service';
+import { listRecipes } from '@/modules/catalog/service';
 import { QuickProduceForm, type SelectedRecipe } from '@/components/production/QuickProduceForm';
 import { producedHref } from '@/lib/production-links';
 import { isPendingConfirmation } from '@/modules/production/status';
@@ -64,11 +65,12 @@ async function Favorites() {
   if (!recipes.length) return null;
   const [favorites, regime] = await Promise.all([
     Promise.all(recipes.filter(r => ids.includes(r.id)).map(async recipe => {
-      const proposal = await getProducedProposal(recipe.id).catch(() => null);
+      const snapshot = await getUsageRecipe(recipe.id).catch(() => null);
       return {
         id: recipe.id, name: recipe.name,
-        output: proposal?.outputPerBatch ?? recipe.basePortions,
-        fingerprint: proposal?.fingerprint ?? null,
+        output: snapshot?.current.output ?? recipe.basePortions,
+        fingerprint: snapshot?.current.fingerprint ?? null,
+        complete: snapshot ? canPostRecipe(snapshot.current.lines) : null,
       };
     })),
     ids.length ? getSalesRegime().catch(() => null) : null,
@@ -88,15 +90,14 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
   let selected: SelectedRecipe | null = null;
   if (registering && searchParams.recipe) {
     try {
-      const [r, proposal] = await Promise.all([getRecipe(searchParams.recipe), getProducedProposal(searchParams.recipe)]);
-      selected = {
-        id: r.id,
-        name: r.name,
-        basePortions: r.basePortions,
-        outputPerBatch: proposal.outputPerBatch ?? r.basePortions,
-        fingerprint: proposal.fingerprint,
-        ingredients: r.ingredients.map((i) => ({ name: i.ingredientName, quantity: i.quantity, unit: i.unit })),
-      };
+      const [snapshot,products] = await Promise.all([getUsageRecipe(searchParams.recipe),getSubstitutes()]);
+      if (snapshot) {
+        const r = snapshot.current;
+        selected = {
+          id:r.recipeId, name:r.name, outputPerBatch:r.output, fingerprint:r.fingerprint,
+          complete:canPostRecipe(r.lines), snapshot, products,
+        };
+      }
     } catch {
       // ricetta inesistente o di un'altra organizzazione (RLS): nessuna selezione
       selected = null;
@@ -146,7 +147,7 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
       {!registering && <Preparations recipeId={searchParams.base} doses={searchParams.dosi} planId={searchParams.piano} />}
       {registering && (
         <div className="mb-5">
-          <QuickProduceForm
+          <QuickProduceForm key={selected?.fingerprint + (selected?.id ?? '')}
             recipes={recipes.map((r) => ({ id: r.id, name: r.name, basePortions: r.basePortions }))}
             selected={selected}
           />

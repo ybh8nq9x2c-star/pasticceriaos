@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { AgentEntry, type AgentQuestion } from '@/components/agent/AgentEntry';
 import { CompletionReportCard, CompletionReportLots } from '@/components/production/CompletionReportCard';
 import { PlanMovementsCard } from '@/components/production/PlanMovementsCard';
+import { PreflightExceptions } from '@/components/production/PreflightSummary';
 import { DetailDisclosure } from '@/components/ui/DetailDisclosure';
 import { QuantityFact, formatQuantity } from '@/components/ui/QuantityFact';
 import { SourceStamp } from '@/components/ui/SourceStamp';
@@ -19,7 +20,8 @@ import { formatQuantityFull } from '@/lib/units';
 import { formatCurrency, UNIT_SHORT } from '@/lib/utils';
 import { getPassageActor, getPlanMovements } from '@/modules/inventory/service';
 import { cancelPlanAction } from '@/modules/production/actions';
-import { getPlan, getPlanPreflight } from '@/modules/production/service';
+import { getPlan, getPlanPreflight, getSubstitutes } from '@/modules/production/service';
+import { canPostRecipe, hasIncompleteRecipe } from '@/modules/production/preflight';
 import { doseOutputText, pieceName } from '@/modules/production/simulation';
 import { isPendingConfirmation } from '@/modules/production/status';
 import type { PlanStatus } from '@/modules/production/types';
@@ -63,6 +65,7 @@ export default async function ProductionDetailPage({
   const requirementsRead = getIngredientRequirements(plan.id);
   const preparationRead = canComplete ? requirementsRead.then(getPreparationPlan) : Promise.resolve(null);
   const { reads, values } = await settleSources({
+    products: canComplete ? getSubstitutes() : Promise.resolve([]),
     bases: preparationRead,
     requirements: requirementsRead,
     preflight: canComplete ? getPlanPreflight(plan.id) : Promise.resolve(null),
@@ -70,6 +73,7 @@ export default async function ProductionDetailPage({
     movements: completed ? getPlanMovements(plan.id) : Promise.resolve(null),
     actor: completed ? getPassageActor('production_plan', plan.id, { reportReadFailure: true }) : Promise.resolve(null),
   }, {
+    products: 'ingredienti sostitutivi',
     bases: 'semilavorati',
     requirements: 'fabbisogno ingredienti',
     preflight: 'anteprima di produzione',
@@ -79,6 +83,9 @@ export default async function ProductionDetailPage({
   });
   const { requirements, finished, movements, actor } = values;
   const preflight = values.preflight ?? null;
+  const incomplete = preflight && hasIncompleteRecipe(preflight);
+  const canChooseCompleteVersion = preflight?.versions?.every(v => v.posted >= v.total ||
+    canPostRecipe(v.current.lines) || (v.planned && canPostRecipe(v.planned.lines)));
   const preflightShortages = preflight?.exceptions.filter((entry) => entry.kind === 'insufficient_stock').length;
   const toMake = values.bases?.steps ?? [];
   const today = businessToday();
@@ -102,7 +109,7 @@ export default async function ProductionDetailPage({
     ...(canComplete ? [{ label: 'Registra la sfornata', href: '#plan-atto' }] : []),
   ];
 
-  async function handleCancel(_formData: FormData): Promise<void> {
+  async function handleCancel(): Promise<void> {
     'use server';
     await cancelPlanAction(id);
   }
@@ -170,7 +177,11 @@ export default async function ProductionDetailPage({
                 Questa produzione non è ancora confermata. Il piano è di un giorno passato. Confermalo se hai prodotto, oppure annullalo.
               </p>
             )}
-            {preflight ? (
+            {incomplete ? (
+              <div id="ricette-incomplete" className="scroll-mt-24" role="alert">
+                <PreflightExceptions result={preflight} />
+              </div>
+            ) : preflight ? (
               <p className="text-sm text-ink">
                 Servono {preflight.totals.ingredients} ingredienti
                 {' · '}{preflightShortages} mancanti
@@ -185,12 +196,19 @@ export default async function ProductionDetailPage({
             )}
             <div className="flex flex-wrap items-start gap-3">
               <StickyActionBar fixedOnMobile className="lg:w-fit">
-                {baseMissingNow ? (
+                {incomplete && !canChooseCompleteVersion ? (
+                  <a className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-primary px-4 font-semibold text-primary-fg" href="#ricette-incomplete">
+                    Verifica le ricette incomplete
+                  </a>
+                ) : !preflight || !values.products ? (
+                  <Link href={retryHref} className="link inline-flex min-h-11 items-center">Ricarica ingredienti e dosi prima di confermare</Link>
+                ) : baseMissingNow && !preflight.versions?.some(v => v.planned && v.planned.fingerprint !== v.current.fingerprint) ? (
                   <a className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-primary px-4 font-semibold text-primary-fg" href="#basi-per-piano">
                     Verifica i semilavorati mancanti
                   </a>
-                ) : <CompleteProductionButton planId={plan.id} recipeCount={plan.items.length} totalPortions={totalPortions}
-                  ingredientCount={requirements?.length ?? null} shortageCount={shortage.length} preflight={preflight}
+                ) : <CompleteProductionButton products={values.products} planId={plan.id}
+                  key={preflight.versions?.map(v => [v.current.recipeId,v.current.fingerprint,v.total,v.posted].join(':')).join('|')} recipeCount={plan.items.length} totalPortions={totalPortions}
+                  preflight={preflight}
                   className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover" />}
               </StickyActionBar>
               <form action={handleCancel}>

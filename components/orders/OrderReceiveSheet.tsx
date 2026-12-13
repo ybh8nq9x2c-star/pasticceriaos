@@ -42,8 +42,13 @@ export function OrderReceiveSheet({
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<{ orderId: string; review?: string; reviewLines: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
 
+  if (warning && (!open || warning.orderId !== order?.id)) {
+    setWarning(null);
+    setError(null);
+  }
   if (!order) return null;
   const isPartial = order.status === 'partial';
 
@@ -51,8 +56,11 @@ export function OrderReceiveSheet({
     if (!order) return;
     setError(null);
     startTransition(async () => {
-      const res = await receiveOrderInFullAction(order.id);
+      const res = await receiveOrderInFullAction(order.id, warning?.review);
       if (res.status !== 'success') {
+        const review = res.status === 'error' ? res.fieldErrors?.repeatReview?.[0] : undefined;
+        const reviewLines = res.status === 'error' && !!res.fieldErrors?.reviewLines;
+        setWarning(review || reviewLines ? { orderId: order.id, review, reviewLines } : null);
         setError(res.status === 'error' ? res.error ?? 'Operazione non riuscita.' : 'Operazione non riuscita.');
         return;
       }
@@ -79,11 +87,11 @@ export function OrderReceiveSheet({
         </div>
 
         {contents && <p className="text-sm break-words">{contents}</p>}
-        <p className="text-sm text-ink-muted">
+        {!warning?.reviewLines && <p className="text-sm text-ink-muted">
           {isPartial
             ? 'Verranno caricate a magazzino le quantità ancora mancanti di questo ordine.'
             : 'Il magazzino verrà aggiornato con tutte le quantità ordinate.'}
-        </p>
+        </p>}
 
         {error && (
           <p role="alert" className="rounded-md bg-danger-light px-3 py-2 text-sm text-danger">
@@ -91,10 +99,10 @@ export function OrderReceiveSheet({
           </p>
         )}
 
-        <Button fullWidth size="lg" loading={pending} onClick={confirm}>
+        {!warning?.reviewLines && <Button fullWidth size="lg" className="!whitespace-normal" loading={pending} onClick={confirm}>
           <CheckCircle2 size={16} aria-hidden="true" />
-          {isPartial ? 'Conferma arrivo del resto' : 'Conferma ricezione'}
-        </Button>
+          {warning?.review ? 'È un’altra consegna, registra il carico' : isPartial ? 'Conferma arrivo del resto' : 'Conferma ricezione'}
+        </Button>}
 
         {/* Uscita secondaria: quantità diverse → flusso riga-per-riga (engine).
             UN TAP: apre (o riprende) il ricevimento precompilato, senza form. */}
@@ -103,7 +111,7 @@ export function OrderReceiveSheet({
             type="submit"
             className="flex w-full items-center justify-center min-h-[44px] text-sm font-semibold text-primary link"
           >
-            Quantità diverse? Ricevi riga per riga →
+            {warning?.reviewLines ? 'Apri il ricevimento e controlla le righe →' : 'Quantità diverse? Ricevi riga per riga →'}
           </button>
         </form>
       </div>

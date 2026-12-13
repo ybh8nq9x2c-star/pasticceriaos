@@ -171,8 +171,15 @@ select pg_temp.act_as('6a000000-0000-0000-0000-0000000000a1');
 insert into purchase_receipt_lines (receipt_id, product_id, raw_product_name, qty_expected, qty_received, unit, line_status, sort_order) values
   ('6a000000-0000-0000-0000-0000000007a1', '6a000000-0000-0000-0000-0000000001a1', 'Farina libera', 10, 4, 'kg', 'matched', 0),
   ('6a000000-0000-0000-0000-0000000007a1', '6a000000-0000-0000-0000-0000000001a1', 'Farina libera (altro lotto)', null, 6, 'kg', 'matched', 1);
-do $$ declare s text; ls text; begin
-  s := public.complete_purchase_receipt('6a000000-0000-0000-0000-0000000007a1')::text;
+do $$ declare s text; ls text; confirmation text; begin
+  -- 126: questo carico libero ha lo stesso fornitore e gli stessi 10 kg
+  -- degli ordini appena ricevuti. Si deve dichiarare la consegna distinta.
+  begin
+    perform public.complete_purchase_receipt('6a000000-0000-0000-0000-0000000007a1');
+    raise exception 'LOT-5a: mancata verifica del carico libero identico a quello su ordine';
+  exception when sqlstate 'P0295' then get stacked diagnostics confirmation = pg_exception_detail;
+  end;
+  s := public.complete_distinct_receipt('6a000000-0000-0000-0000-0000000007a1',confirmation)::text;
   select line_status::text into ls from purchase_receipt_lines where receipt_id = '6a000000-0000-0000-0000-0000000007a1' and sort_order = 0;
   assert s = 'partial', 'LOT-5a: righe senza ordine NON si sommano: 4 su 10 ⇒ partial, ottenuto ' || s;
   assert ls = 'partial', 'LOT-5a: riga 4/10 partial, trovata ' || ls;
@@ -230,10 +237,19 @@ do $$ declare s text; n int; ls text; begin
   assert n = 1, 'LOT-6: nessun movimento da org B, trovati ' || n;
   assert ls = 'partial', 'LOT-6: la riga di A non è stata ricalcolata da org B, trovata ' || ls;
 end $$;
--- e il proprietario lo completa normalmente
+-- L'organizzazione proprietaria può completarlo. Il totale 4 + 6 adesso
+-- coincide con i 10 kg senza ordine di LOT-5a. La seconda conferma deve
+-- lasciare intatti i primi 4 kg finché la persona non distingue le consegne.
 select pg_temp.act_as('6a000000-0000-0000-0000-0000000000a1');
-do $$ declare s text; begin
-  s := public.complete_purchase_receipt((select rid from lr6))::text;
+do $$ declare s text; confirmation text; begin
+  begin
+    perform public.complete_purchase_receipt((select rid from lr6));
+    raise exception 'LOT-6b: mancata verifica dei 10 kg già ricevuti senza ordine';
+  exception when sqlstate 'P0295' then get stacked diagnostics confirmation = pg_exception_detail;
+  end;
+  assert (select sum(quantity_delta)=4 from inventory_movements where reference_id=(select rid from lr6));
+  s := public.complete_distinct_receipt((select rid from lr6),confirmation)::text;
+  assert (select sum(quantity_delta)=10 from inventory_movements where reference_id=(select rid from lr6));
   assert s = 'completed', 'LOT-6b: org A completa il proprio ricevimento, ottenuto ' || s;
 end $$;
 

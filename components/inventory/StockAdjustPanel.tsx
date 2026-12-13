@@ -11,6 +11,8 @@
 // =============================================================================
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { newRequestKey } from '@/lib/device-draft';
 import { useRouter } from 'next/navigation';
 import { Boxes, Plus, Minus } from 'lucide-react';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
@@ -32,7 +34,7 @@ type Mode = 'delta' | 'absolute';
 
 // Motivi predefiniti della rettifica → finiscono nella nota del movimento
 // manual_adjustment (audit trail semantico, zero campi obbligatori in più).
-const REASONS = ['Conteggio fisico', 'Spreco', 'Correzione'] as const;
+const REASONS = ['Conteggio fisico', 'Correzione'] as const;
 
 export function StockAdjustPanel({
   ingredientId,
@@ -66,7 +68,7 @@ export function StockAdjustPanel({
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const router = useRouter();
   // Identità del conteggio in corso: resta la stessa finché non riesce (un nuovo conteggio ne prende una nuova).
-  const [countKey, setCountKey] = useState(() => crypto.randomUUID());
+  const [countKey, setCountKey] = useState(newRequestKey);
   // Il saldo riletto dal server (dopo un rifiuto o un aggiornamento) sostituisce quello in pagina.
   useEffect(() => { setCurrent(initialQuantity); }, [initialQuantity]);
 
@@ -80,15 +82,14 @@ export function StockAdjustPanel({
     setPending(true);
     setFeedback(null);
     const fd = new FormData();
-    let res;
+    fd.set('requestKey', countKey);
     if (mode === 'delta') {
       // Delta diretto come movimento di rettifica (manual_adjustment richiede una nota).
       fd.set('ingredientProductId', ingredientId);
       fd.set('movementType', 'manual_adjustment');
       fd.set('quantityDelta', String(delta));
       fd.set('unit', unit);
-      fd.set('notes', `${reason}: ${delta > 0 ? '+' : ''}${fmt(delta)} ${UNIT_LABELS[unit]}${note.trim() ? ` — ${note.trim()}` : ''}`);
-      res = await recordMovementAction(IDLE_STATE, fd);
+      fd.set('notes', `${reason} · ${delta > 0 ? '+' : ''}${fmt(delta)} ${UNIT_LABELS[unit]}${note.trim() ? ` · ${note.trim()}` : ''}`);
     } else {
       fd.set('ingredientProductId', ingredientId);
       fd.set('countedQuantity', value.replace(',', '.'));
@@ -96,13 +97,21 @@ export function StockAdjustPanel({
       // 089: il saldo che ho davanti e l'identità di questo conteggio. Se il saldo è cambiato
       // il server lo dice; se la risposta si perde, riprovare non scrive due volte.
       if (current !== null) fd.set('expectedQuantity', String(current));
-      fd.set('requestKey', countKey);
-      res = await adjustStockAction(IDLE_STATE, fd);
     }
-    setPending(false);
+    let res;
+    try {
+      const action = mode === 'delta' ? recordMovementAction : adjustStockAction;
+      res = await action(IDLE_STATE, fd);
+    } catch {
+      setFeedback({ kind: 'error', text: 'Esito non disponibile. Riprova con gli stessi dati o controlla i movimenti.' });
+      return;
+    } finally {
+      setPending(false);
+    }
     if (res.status === 'success') {
-      if (newStock !== null) setCurrent(newStock);
-      setCountKey(crypto.randomUUID());
+      // Al reinvio la variazione potrebbe essere già inclusa nel saldo riletto.
+      router.refresh();
+      setCountKey(newRequestKey());
       reset();
       setFeedback({ kind: 'success', text: res.status === 'success' ? (res.message ?? 'Stock aggiornato.') : '' });
     } else if (res.status === 'error') {
@@ -165,6 +174,11 @@ export function StockAdjustPanel({
               }`}
             >
               {feedback.text}
+              {feedback.kind === 'success' && (
+                <Link className="link ml-2" href={`/inventory/lotti?ingrediente=${ingredientId}`}>
+                  Verifica i residui dei lotti
+                </Link>
+              )}
             </p>
           )}
 
@@ -239,6 +253,9 @@ export function StockAdjustPanel({
                       className="flex-1 min-w-[6rem] min-h-[36px] coarse:min-h-[44px] rounded-full border border-border bg-surface-2 px-3 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
                     />
                   </div>
+                  <Link className="link inline-flex min-h-[44px] items-center text-sm" href={`/inventory/movement?tipo=waste&ingrediente=${ingredientId}`}>
+                    Registra uno scarto indicando il lotto
+                  </Link>
                 </div>
               ) : (
                 <div className="flex items-stretch gap-2">

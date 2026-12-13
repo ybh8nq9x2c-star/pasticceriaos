@@ -8,6 +8,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getErrorMessage } from '@/lib/errors';
+import { ReceiptRepeatError } from '@/modules/goods-receipts/receipt-errors';
 import { formField, type ActionState } from '@/lib/utils';
 import { formatUnitPrice } from '@/lib/price-format';
 import * as service from './service';
@@ -187,8 +188,11 @@ export async function receiveMarketplaceOrderAction(
 ): Promise<ActionState> {
   const orderId = formData.get('orderId') as string;
   try {
-    await service.receiveMarketplaceOrderIntoInventory(orderId);
+    await service.receiveMarketplaceOrderIntoInventory(orderId, formField(formData, 'repeatReview') || undefined);
   } catch (err) {
+    if (err instanceof ReceiptRepeatError) {
+      return { status: 'error', error: err.message, fieldErrors: { repeatReview: [err.review] } };
+    }
     return { status: 'error', error: getErrorMessage(err) };
   }
   revalidatePath(`/marketplace/orders/${orderId}`);

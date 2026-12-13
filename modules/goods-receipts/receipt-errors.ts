@@ -6,6 +6,18 @@
 // così la UI può portare l'operatore sulla riga invece di un avviso generico.
 // =============================================================================
 
+import { BusinessRuleError } from '@/lib/errors';
+
+export class ReceiptRepeatError extends BusinessRuleError {
+  constructor(message: string, readonly review: string) { super(message); }
+}
+
+export function checkRepeatError(error: { code?: string; details?: string; message: string } | null) {
+  if (error?.code === 'P0295' && error.details && /^[a-f0-9]{32}$/.test(error.details)) {
+    throw new ReceiptRepeatError(error.message, error.details);
+  }
+}
+
 const UNIT_SPOKEN: Record<string, string> = {
   g: 'grammi',
   kg: 'kg',

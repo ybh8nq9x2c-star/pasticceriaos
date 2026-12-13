@@ -6,6 +6,7 @@ import { PLAN_ORDER, planOrderFor, rangeShortage } from './plan-orders';
 import { BusinessRuleError } from '@/lib/errors';
 import { formatQuantityFull } from '@/lib/units';
 import * as production from '@/modules/production/service';
+import { canPostRecipe } from '@/modules/production/preflight';
 import { getPreparationPlan, internalProductIds } from '@/modules/production/preparation-service';
 import { getIngredientRequirements } from '@/modules/reporting/service';
 import type { ProductionPlan, ProductionPlanItem } from '@/modules/production/types';
@@ -26,6 +27,11 @@ const PLAN_STATE: Record<string, string> = {
 
 function planForDate(date: string): Promise<ProductionPlan | null> {
   return production.getPlanForDate(date);
+}
+
+function incompleteRecipe(recipeId: string, name: string) {
+  const link = siteLink(`/recipes/${recipeId}/edit`);
+  return blocked(`Prima di registrare la produzione, verifica gli ingredienti e le unità di misura di «${name}» nel ricettario.${link ? ` ${link}` : ''}`);
 }
 
 // «Dose» = dose di ricetta (batch_count); l'infornata è il carico del forno. Chi scrive può dire l'una o l'altra.
@@ -242,7 +248,15 @@ export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { 
     const planned = new Map((todayPlan && todayPlan.status !== 'cancelled' ? todayPlan.items : []).map((i) => [i.recipeId, i]));
     const counting: string[] = [];
     const planState: [string, number, number][] = [];
-    for (const [index, item] of items.entries()) {
+    for (const [index, input] of items.entries()) {
+      // Dosi, resa e impronta devono descrivere la stessa versione, anche se il ricettario cambia durante la lettura.
+      const recipe = (await production.getUsageRecipe(input.recipeId))?.current;
+      if (!recipe?.fingerprint) return blocked(`Non posso verificare la versione della ricetta «${input.recipeName}». Riprova tra poco.`);
+      if (!canPostRecipe(recipe.lines)) return incompleteRecipe(input.recipeId, recipe.name);
+      if (input.requestedPieces !== null && input.piecesPerBatch !== recipe.output) {
+        return blocked(`La resa di «${recipe.name}» è cambiata. Indicami quante dosi hai preparato.`);
+      }
+      const item = { ...input, recipeName: recipe.name };
       const inPlan = planned.get(item.recipeId);
       if (inPlan) {
         planState.push([item.recipeId, inPlan.batchCount, inPlan.postedBatchCount]);
@@ -256,18 +270,17 @@ export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { 
           counting.push(`Le dosi di ${item.recipeName} previste dal piano di oggi sono già registrate: ${item.batchCount === 1 ? 'questa è' : 'queste sono'} in più.`);
         }
       }
-      const proposal = await production.getProducedProposal(item.recipeId);
-      const expected = proposal.outputPerBatch === null ? null : proposal.outputPerBatch * item.batchCount;
+      const expected = recipe.output * item.batchCount;
       // Pezzi detti («ho sfornato 92 brioche»): sono l'ottenuto. Senza pezzi detti vale la resa di ricetta.
       const said = item.obtainedPieces ?? item.requestedPieces ?? null;
       const actualOutput = said !== null && said !== expected ? said : null;
       lines.push({
         key: derivedKey(ctx.requestKey, `produce:${index}:${item.recipeId}`), recipeId: item.recipeId, recipeName: item.recipeName,
-        batchCount: item.batchCount, actualOutput, expected, fingerprint: proposal.fingerprint,
+        batchCount: item.batchCount, actualOutput, expected, fingerprint: recipe.fingerprint,
       });
       shown.push(actualOutput !== null
-        ? `• ${item.recipeName} · ${batches(item.batchCount)} · ottenuti ${formatQty(actualOutput)}${expected !== null ? ` su ${formatQty(expected)} previsti` : ''}: a banco carico ${formatQty(actualOutput)}`
-        : `• ${item.recipeName} · ${batches(item.batchCount)}${expected !== null ? ` · ${formatQty(expected)} a banco` : ''}`);
+        ? `• ${item.recipeName} · ${batches(item.batchCount)} · ottenuti ${formatQty(actualOutput)} su ${formatQty(expected)} previsti: a banco carico ${formatQty(actualOutput)}`
+        : `• ${item.recipeName} · ${batches(item.batchCount)} · ${formatQty(expected)} a banco`);
     }
     const declared = lines.some((l) => l.actualOutput !== null);
     return {
@@ -424,6 +437,9 @@ export const planComplete: WriteAction<{ planDate: string }, { planId: string; p
     if (!plan) return blocked(`Per ${day} non c'è un piano da completare.`);
     if (plan.status === 'completed') return { kind: 'done', message: `Il piano di ${day} risulta già completato.` };
     if (planDate > ctx.today) return blocked(`Il piano di ${day} è nel futuro: lo completo il giorno in cui si produce.`);
+    const preflight = await production.getPlanPreflight(plan.id);
+    const invalid = preflight.exceptions.find(e => e.kind !== 'insufficient_stock');
+    if (invalid) return incompleteRecipe(invalid.recipeId, invalid.recipeName);
     return {
       kind: 'ready', title: `Completare il piano di ${day}`, confirmLabel: 'Completa piano',
       lines: [...plan.items.map((i) => `• ${i.recipeName} · ${output(i)}`), 'Alla conferma scarico gli ingredienti delle dosi non ancora registrate e carico i prodotti finiti.'],

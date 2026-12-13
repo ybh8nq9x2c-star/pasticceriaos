@@ -2,8 +2,8 @@
 -- production_fefo_lots.test.sql — regressione W3 (migration 060).
 --   1) i residui dei lotti scendono in ordine FEFO (scadenza più vicina prima),
 --      collegati al movimento production_usage;
---   2) una riga con unità incompatibile viene SALTATA e DICHIARATA: nessun
---      movimento, lotti non toccati, finito marcato ingredients_complete=false;
+--   2) dal 128 una riga incompatibile annulla l'intero piano. Dopo la
+--      correzione della ricetta si conferma la versione aggiornata.
 --   3) il doppio completamento è rifiutato (P0040) senza effetti.
 -- Transazione + ROLLBACK.
 -- =============================================================================
@@ -54,7 +54,19 @@ declare
   v_report jsonb; v_stored jsonb; v_mov uuid;
   v_early numeric; v_late numeric; v_zuc numeric; n int; v_ok boolean;
 begin
-  v_report := public.complete_production_plan('7a000000-0000-0000-0000-0000000009d1');
+  begin
+    perform public.complete_production_plan('7a000000-0000-0000-0000-0000000009d1');
+    raise exception 'Unità incompatibile accettata';
+  exception when sqlstate 'P0042' then null;
+  end;
+  assert not exists(select from inventory_movements where reference_id='7a000000-0000-0000-0000-0000000009d1');
+  assert not exists(select from finished_goods_movements where reference_id='7a000000-0000-0000-0000-0000000009d1');
+  update recipe_ingredients set unit='pz',quantity=2 where recipe_id='7a000000-0000-0000-0000-0000000007e2';
+  v_report:=public.complete_production_plan_measured(
+    (select jsonb_agg(jsonb_build_object('recipeId',recipe_id,'batches',batch_count,'lines','[]'::jsonb,
+       'seen',public.recipe_production_fingerprint(recipe_id),'selected',public.recipe_production_fingerprint(recipe_id)))
+       from production_plan_items where production_plan_id='7a000000-0000-0000-0000-0000000009d1'),
+    '7a000000-0000-0000-0000-0000000009d1',gen_random_uuid());
 
   -- 1) FEFO: 400 g richiesti → EARLY 300→0, LATE 1000→900
   select quantity_remaining into v_early from ingredient_batches where id = '7a000000-0000-0000-0000-00000000b0b1';
@@ -73,26 +85,9 @@ begin
   assert (select quantity_delta from inventory_movements where id = v_mov) = -400,
     'W3-1: lo scarico farina deve essere -400 g';
 
-  -- 2) zucchero: riga saltata + dichiarata, nessun movimento, lotto intatto
-  select count(*) into n from inventory_movements
-  where reference_id = '7a000000-0000-0000-0000-0000000009d1'
-    and ingredient_product_id = '7a000000-0000-0000-0000-0000000001c1';
-  assert n = 0, 'W3-2: nessun movimento per la riga incompatibile, trovati ' || n;
-  select quantity_remaining into v_zuc from ingredient_batches where id = '7a000000-0000-0000-0000-00000000b0b3';
-  assert v_zuc = 10, 'W3-2: il lotto dello zucchero non va toccato, residuo ' || v_zuc;
-
-  assert jsonb_array_length(v_report -> 'skipped') = 1, 'W3-2: atteso 1 riga saltata nell''esito';
-  assert v_report -> 'skipped' -> 0 ->> 'reason' = 'unit_incompatible', 'W3-2: motivo atteso unit_incompatible';
-  select (o ->> 'ingredients_complete')::boolean into v_ok
-  from jsonb_array_elements(v_report -> 'output') o where o ->> 'recipe_name' = 'Biscotto W3';
-  assert v_ok = false, 'W3-2: il Biscotto deve risultare ingredients_complete=false';
-  select (o ->> 'ingredients_complete')::boolean into v_ok
-  from jsonb_array_elements(v_report -> 'output') o where o ->> 'recipe_name' = 'Pane W3';
-  assert v_ok = true, 'W3-2: il Pane deve risultare ingredients_complete=true';
-  assert (select notes from finished_goods_movements
-          where reference_id = '7a000000-0000-0000-0000-0000000009d1'
-            and recipe_id = '7a000000-0000-0000-0000-0000000007e2') like '%INCOMPLETO%',
-    'W3-2: il movimento finito del Biscotto deve dichiarare il consumo incompleto';
+  assert (select quantity_remaining from ingredient_batches where lot_number='ZUC')=8;
+  assert jsonb_array_length(v_report->'skipped')=0;
+  assert not exists(select from jsonb_array_elements(v_report->'output') o where (o->>'ingredients_complete')::boolean is not true);
 
   -- esito salvato sul piano (UI)
   select completion_report into v_stored from production_plans where id = '7a000000-0000-0000-0000-0000000009d1';
@@ -105,7 +100,7 @@ begin
   exception when sqlstate 'P0040' then null;
   end;
   select count(*) into n from inventory_movements where reference_id = '7a000000-0000-0000-0000-0000000009d1';
-  assert n = 1, 'W3-3: nessun movimento aggiuntivo dopo il rifiuto, totale ' || n;
+  assert n = 2, 'W3-3: nessun movimento aggiuntivo dopo il rifiuto, totale ' || n;
   select quantity_remaining into v_late from ingredient_batches where id = '7a000000-0000-0000-0000-00000000b0b2';
   assert v_late = 900, 'W3-3: i lotti non devono scendere di nuovo, LATE ' || v_late;
 end $$;

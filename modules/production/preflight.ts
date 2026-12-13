@@ -5,8 +5,7 @@
 //   * infornate da postare = batch_count − posted_batch_count (le rapide non si
 //     riscaricano);
 //   * consumo per ingrediente = Σ quantità × infornate × fattore(unità ricetta →
-//     magazzino); unità non convertibile ⇒ riga SALTATA e dichiarata (niente
-//     fattore 1 silenzioso);
+//     magazzino). Una ricetta vuota o con righe inutilizzabili blocca la conferma.
 //   * lotti FEFO: scadenza più vicina, poi ricevuto prima, poi id; i lotti
 //     SCADUTI (giorno Europe/Rome) non si usano e vengono dichiarati (066);
 //   * finiti = infornate × (resa vendibile ?? porzioni base).
@@ -100,6 +99,7 @@ export type PreflightException =
   | { kind: 'no_ingredients'; recipeId: string; recipeName: string };
 
 export interface PreflightResult {
+  versions?: import('./actual-usage').RecipeVersions[];
   consumption: PreflightConsumption[];
   output: { recipeId: string; recipeName: string; quantity: number; ingredientsComplete: boolean }[];
   /** Infornate già registrate (produzione rapida): non si riscaricano. */
@@ -126,10 +126,13 @@ export function computePlanPreflight(input: PreflightInput): PreflightResult {
     if (batches <= 0) continue;
     toPost.push({ item, batches });
     const bom = input.bomByRecipe.get(item.recipeId) ?? [];
-    if (bom.length === 0) exceptions.push({ kind: 'no_ingredients', recipeId: item.recipeId, recipeName: item.recipeName });
+    if (bom.length === 0) {
+      incompleteRecipes.add(item.recipeId);
+      exceptions.push({ kind: 'no_ingredients', recipeId: item.recipeId, recipeName: item.recipeName });
+    }
     for (const line of bom) {
       const qty = line.quantity * batches;
-      if (!line.product) {
+      if (!line.product || !Number.isFinite(qty) || qty <= 0) {
         incompleteRecipes.add(item.recipeId);
         exceptions.push({ kind: 'ingredient_unreadable', recipeId: item.recipeId, recipeName: item.recipeName, quantity: qty, recipeUnit: line.unit });
         continue;
@@ -228,7 +231,17 @@ export function computePlanPreflight(input: PreflightInput): PreflightResult {
 
 /** Righe che richiedono una scelta prima del sì (le altre sono solo informazione). */
 export function preflightNeedsChoice(result: PreflightResult): boolean {
-  return result.exceptions.some((e) => e.kind !== 'no_ingredients') || result.totals.expiredLotsSkipped > 0;
+  return result.exceptions.length > 0 || result.totals.expiredLotsSkipped > 0;
+}
+
+/** I saldi insufficienti restano visibili, ma una ricetta incompleta impedisce il carico dei finiti. */
+export function hasIncompleteRecipe(result: PreflightResult): boolean {
+  return result.exceptions.some((e) => e.kind !== 'insufficient_stock');
+}
+
+export function canPostRecipe(lines: ReadonlyArray<{ quantity: number; unit: UnitOfMeasure; stockUnit: UnitOfMeasure | null }>): boolean {
+  return lines.length > 0 && lines.every(({ quantity, unit, stockUnit }) =>
+    Number.isFinite(quantity) && quantity > 0 && stockUnit !== null && unitConversionFactor(unit, stockUnit) !== null);
 }
 
 /** Giorno di oggi a Roma (YYYY-MM-DD), come `(now() at time zone 'Europe/Rome')::date`. */

@@ -11,6 +11,7 @@
 import { createClient } from '@/lib/supabase/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/database.types';
+import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 
 // Connection-key crypto lives in ./keys (pure, unit-testable); re-exported here.
 export { generateConnectionKey, hashConnectionKey, type GeneratedKey } from './keys';
@@ -25,4 +26,9 @@ export type MarketplaceClient = SupabaseClient<Database>;
  */
 export async function createMarketplaceClient(): Promise<MarketplaceClient> {
   return createClient<Database>();
+}
+
+export async function receiveDistinctMarketplaceOrder(orderId: string, review: string) {
+  const client = await createClient<GeneratedDatabase>();
+  return client.rpc('receive_distinct_marketplace_order', { p_order_id: orderId, p_review: review });
 }

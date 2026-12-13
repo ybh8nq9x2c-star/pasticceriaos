@@ -233,7 +233,8 @@ async function assertIngredientUnitsConvertible(
   const bad: string[] = [];
   for (const ing of ingredients) {
     const prod = byId.get(ing.ingredientProductId);
-    if (prod && !isUnitConvertible(ing.unit, prod.unit)) {
+    if (!prod) throw new BusinessRuleError('Un ingrediente non è disponibile. Controlla la ricetta e riprova.');
+    if (!isUnitConvertible(ing.unit, prod.unit)) {
       bad.push(`${prod.name} (ricetta in ${ing.unit}, magazzino in ${prod.unit})`);
     }
   }

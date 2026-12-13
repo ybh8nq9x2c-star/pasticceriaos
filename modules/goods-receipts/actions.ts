@@ -344,6 +344,9 @@ function completeErrorState(err: unknown): ActionState {
   }
   const raw = getErrorMessage(err);
   const pgCode = err instanceof DatabaseError ? err.pgCode : undefined;
+  if (pgCode === 'P0296') {
+    return { status: 'error', error: raw, fieldErrors: { reviewLines: ['required'] } };
+  }
   if (pgCode === 'P0212') {
     const m = parseUnitMismatch(raw);
     if (m) return { status: 'error', error: unitMismatchText(m), fieldErrors: { line: [m.rawName] } };
@@ -382,7 +385,7 @@ export async function receiveAllAndCompleteAction(
   const mode = (formField(formData, 'mode') === 'supplier' ? 'supplier' : 'bakery') as ReceiptMode;
   const receiptId = formField(formData, 'receiptId') ?? '';
   try {
-    const status = await service.receiveAllAndComplete(receiptId);
+    const status = await service.receiveAllAndComplete(receiptId, formField(formData, 'repeatReview') || undefined);
     revalidateReceipt(mode, receiptId);
     return {
       status: 'success',
@@ -400,9 +403,9 @@ export async function receiveAllAndCompleteAction(
  * SPRINT 1 MOBILE — "Ricevuto" 1-tap dalla lista ordini: ricezione totale (o del
  * residuo) via engine. Argomento semplice (niente FormData): chiamata da sheet.
  */
-export async function receiveOrderInFullAction(orderId: string): Promise<ActionState> {
+export async function receiveOrderInFullAction(orderId: string, review?: string): Promise<ActionState> {
   try {
-    const status = await service.receiveOrderInFull(orderId);
+    const status = await service.receiveOrderInFull(orderId, review);
     revalidateReceipt('bakery');
     return {
       status: 'success',
@@ -412,7 +415,7 @@ export async function receiveOrderInFullAction(orderId: string): Promise<ActionS
           : 'Carico registrato: controlla il ricevimento per le righe rimaste aperte.',
     };
   } catch (err) {
-    return { status: 'error', error: getErrorMessage(err) };
+    return completeErrorState(err);
   }
 }
 

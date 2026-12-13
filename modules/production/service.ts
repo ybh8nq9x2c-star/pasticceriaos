@@ -3,7 +3,7 @@
 // Business logic per production plans.
 // =============================================================================
 
-import { applyUsableStock } from './preparation-service';
+import { applyUsableStock, internalProductIds } from './preparation-service';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { requireOrgId, requireSession } from '@/modules/identity/service';
@@ -11,7 +11,6 @@ import { expectedStock } from '@/lib/fact-state';
 import { listOpenOrderLines } from '@/modules/ordering/service';
 import { createClient } from '@/lib/supabase/server';
 import { AuthError, BusinessRuleError, mapSupabaseError } from '@/lib/errors';
-import { todayISODate } from '@/lib/utils';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 import { unitConversionFactor } from '@/lib/units';
@@ -416,7 +415,18 @@ export async function getPlanPreflight(planId: string): Promise<PreflightResult>
   const orgId = await requireOrgId();
   const data = await repo.getPreflightData(orgId, planId);
   await applyUsableStock(orgId, data.stockById);
-  return computePlanPreflight({ ...data, today: romeToday() });
+  return { ...computePlanPreflight({ ...data, today: romeToday() }), versions:data.versions };
+}
+
+export async function getUsageRecipe(recipeId:string) {
+  await requireOrgId();
+  return (await repo.productionVersions({p_recipe:z.string().uuid().parse(recipeId)}))[0] ?? null;
+}
+
+export async function getSubstitutes() {
+  const orgId = await requireOrgId();
+  const [products,bases] = await Promise.all([repo.substitutionCatalog(orgId, romeToday()), internalProductIds()]);
+  return products.map(p => ({...p,base:bases.has(p.id)}));
 }
 
 // ---------------------------------------------------------------------------
@@ -498,7 +508,7 @@ export async function completePlan(id: string, rawOptions: unknown = {}): Promis
   // Chiusura piano = write-path TRANSAZIONALE (RPC 019): inserisce i movimenti
   // production_usage (negativi) per ogni ingrediente × batch e poi marca il piano
   // 'completed', atomicamente. Niente scarico parziale né doppio scarico al retry.
-  return repo.completePlanRpc(id, { requestKey: options.requestKey, actuals: options.actuals });
+  return repo.completePlanRpc(id, options);
 }
 
 /** 092: impronta di dosi e resa, da portare nella proposta e confrontare alla conferma. */
@@ -539,7 +549,7 @@ export async function quickProduce(raw: unknown): Promise<{ planId: string | nul
   // 093: se il piano di oggi prevede la ricetta, le infornate contano PRIMA fra quelle previste e non
   // ancora registrate; solo l'eccedenza allunga il piano. `report.planLine` dice come è stata contata.
   const { planId, report } = await repo.quickProduceRpc(input.recipeId, input.batchCount, {
-    requestKey: input.requestKey, actualOutput: input.actualOutput, expectedFingerprint: input.expectedFingerprint,
+    requestKey: input.requestKey, actualOutput: input.actualOutput, expectedFingerprint: input.expectedFingerprint, usage:input.usage,
   });
   return { planId, summary: quickProduceSummary(report), report };
 }

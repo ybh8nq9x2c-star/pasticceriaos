@@ -224,6 +224,60 @@ export const isoDateSchema = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data non valida')
   .refine((s) => !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s), 'Data non valida');
 
+const lotQuantity = z.string().trim()
+  .regex(/^\d{1,6}(?:[.,]\d{1,4})?$/, 'Indica la quantità con al massimo quattro decimali')
+  .transform((value) => Number(value.replace(',', '.')));
+
+export const reconcileLotsSchema = z.object({
+  product: z.string().uuid(),
+  expected: lotQuantity,
+  requestKey: z.string().uuid(),
+  reason: z.string().trim().min(1, 'Indica il motivo del conteggio').max(500),
+  lots: z.array(z.object({ id: z.string().uuid(), expected: lotQuantity, counted: lotQuantity }))
+    .refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length, 'Ogni lotto va contato una sola volta'),
+  addition: z.object({
+    lot: z.string().trim().min(1, 'Indica il numero del lotto').max(100),
+    expiry: isoDateSchema,
+    quantity: lotQuantity.refine((value) => value > 0, 'La quantità del nuovo lotto deve essere positiva'),
+  }).optional(),
+}).refine((input) => input.lots.length > 0 || input.addition, 'Indica almeno un lotto');
+export type ReconcileLotsInput = z.infer<typeof reconcileLotsSchema>;
+
+/** Una fonte incompleta non deve trasformarsi in un saldo o in una differenza a zero. */
+export const lotReviewRowSchema = z.object({
+  ingredient_product_id: z.string().uuid(), name: z.string(), supplier_name: z.string().nullable(),
+  unit: z.enum(UNITS), is_preparation: z.boolean(), incompatible: z.boolean(),
+  ledger_quantity: z.number(), lots_quantity: z.number(), expired_quantity: z.number(),
+  unattributed_quantity: z.number(), lots_excess_quantity: z.number(), missing_quantity: z.number(),
+  missing_count: z.number(), last_missing_at: z.string().nullable(),
+  last_count_at: z.string().nullable(), last_reason: z.string().nullable(),
+  batches: z.array(z.object({
+    id: z.string().uuid(), lot: z.string().nullable(), expiry: isoDateSchema, remaining: z.number(),
+    received: z.number(), unit: z.enum(UNITS), receivedAt: z.string(),
+  })),
+}).transform((row) => ({
+  id: row.ingredient_product_id, name: row.name, supplier: row.supplier_name, unit: row.unit,
+  isPreparation: row.is_preparation, incompatible: row.incompatible, balance: row.ledger_quantity,
+  tracked: row.lots_quantity, expired: row.expired_quantity, untracked: row.unattributed_quantity,
+  excess: row.lots_excess_quantity, missing: row.missing_quantity, missingCount: row.missing_count,
+  lastMissingAt: row.last_missing_at, lastCountAt: row.last_count_at, lastReason: row.last_reason,
+  lots: row.batches,
+}));
+export type LotReviewRow = z.infer<typeof lotReviewRowSchema>;
+
+export const lotCountResultSchema = z.object({
+  balance: z.number(), tracked: z.number(), untracked: z.number(), unit: z.enum(UNITS), replayed: z.boolean(),
+});
+
+export const lotCountHistorySchema = z.object({
+  id: z.string().uuid(), created_at: z.string(), created_by: z.string().uuid(), reason: z.string(),
+  balance: z.number(), unit: z.enum(UNITS),
+  counts: z.array(z.object({
+    id: z.string().uuid(), lot: z.string().nullable(), expiry: isoDateSchema, unit: z.enum(UNITS),
+    before: z.number().nullable(), after: z.number(),
+  })),
+}).transform(({created_at, created_by, ...entry}) => ({...entry, at: created_at, actor: created_by}));
+
 // V4: stessi filtri per la lista movimenti e per l'export CSV.
 export const LEDGER_MOVEMENT_TYPES = [
   'purchase_receipt', 'production_usage', 'preparation_output', 'waste', 'manual_adjustment',

@@ -241,44 +241,14 @@ export async function getRecipeById(id: string): Promise<Recipe> {
 }
 
 export async function insertRecipe(orgId: string, input: CreateRecipeInput): Promise<Recipe> {
-  const supabase = await createClient();
-
-  // Inserimento ricetta
-  const { data: recipe, error: recipeError } = await supabase
-    .from('recipes')
-    .insert({
-      organization_id: orgId,
-      name:          input.name,
-      category:      input.category || null,
-      emoji:         input.emoji || null,
-      base_portions: input.basePortions,
-      sell_price_per_portion: input.sellPricePerPortion ?? null,
-      vat_rate:      input.vatRate ?? null,
-      notes:         input.notes || null,
-    })
-    .select()
-    .single();
-
-  if (recipeError) throw mapSupabaseError(recipeError);
-
-  // Inserimento ingredienti
-  if (input.ingredients.length > 0) {
-    const { error: ingError } = await supabase
-      .from('recipe_ingredients')
-      .insert(
-        input.ingredients.map((ing, idx) => ({
-          recipe_id:             recipe.id,
-          ingredient_product_id: ing.ingredientProductId,
-          quantity:              ing.quantity,
-          unit:                  ing.unit,
-          sort_order:            ing.sortOrder ?? idx,
-        })),
-      );
-
-    if (ingError) throw mapSupabaseError(ingError);
-  }
-
-  return getRecipeById(recipe.id);
+  const db = await createClient<GeneratedDatabase>();
+  const { ingredients, ...header } = input;
+  const { data, error } = await db.rpc('create_recipe_with_lines', {
+    p_org: orgId, p_header: header, p_lines: ingredients,
+  });
+  if (error) throw mapSupabaseError(error);
+  if (!data) throw new NotFoundError('Ricetta');
+  return getRecipeById(data);
 }
 
 export async function deleteRecipeIngredients(recipeId: string): Promise<void> {

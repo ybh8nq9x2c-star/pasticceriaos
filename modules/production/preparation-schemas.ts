@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { usageSchema, parseUsage } from './actual-usage';
 
 const quantity = z.preprocess(
   v => typeof v === 'string' ? v.trim().replace(',', '.') : v,
@@ -12,6 +13,7 @@ export const preparationSchema = z.object({
 }).refine(v => v.unit !== 'pz' || Number.isInteger(v.yieldPerBatch), 'Indica un numero intero di pezzi.');
 
 export const makePreparationSchema = z.object({
+  usage: z.preprocess(parseUsage, usageSchema.optional()),
   recipeId: z.string().uuid(),
   doses: z.coerce.number().int().positive().max(100000),
   actual: quantity,

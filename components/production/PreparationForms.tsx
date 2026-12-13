@@ -1,5 +1,7 @@
 'use client';
 
+import { UsageFields } from './UsageEditor';
+import type { RecipeVersions, Alternative } from '@/modules/production/actual-usage';
 import { useActionState, useEffect, useState } from 'react';
 import { IDLE_STATE, type ActionState } from '@/lib/utils';
 import { newRequestKey } from '@/lib/device-draft';
@@ -51,7 +53,8 @@ export function ConfigureBase({ recipeId, base }: { recipeId: string; base?: Con
   );
 }
 
-export function MakeBase({ recipeId, base, expected, today, initialDoses }: {
+export function MakeBase({ recipeId, base, expected, today, initialDoses, snapshot, products }: {
+  snapshot: RecipeVersions; products: Alternative[];
   recipeId: string; base: Config; expected: string; today: string; initialDoses: number;
 }) {
   const [state, submit, pending] = useActionState(makePreparationAction, IDLE_STATE);
@@ -83,7 +86,8 @@ export function MakeBase({ recipeId, base, expected, today, initialDoses }: {
             placeholder={String(planned)} value={actual} className={field} onChange={e => setActual(e.target.value)} />
         </label>
       </div>
-      <p className="text-sm">Scarico gli ingredienti per {doses || 0} {doses === '1' ? 'dose' : 'dosi'} e creo un lotto in magazzino con scadenza il {addDays(today, base.expiry_days).split('-').reverse().join('/')}.</p>
+      <UsageFields obtained={actual} key={key + ':' + doses} row={{...snapshot,total:Number(doses)}} products={products} />
+      <p className="text-sm">Uso i consumi indicati e la ricetta per i campi vuoti. Il nuovo lotto scade il {addDays(today, base.expiry_days).split('-').reverse().join('/')}.</p>
       <button disabled={pending || !doses} className={button}>
         {pending ? 'Registrazione…' : `Carica ${formatQuantityFull(Number(quantity))} ${base.unit} in magazzino`}
       </button>

@@ -7,12 +7,14 @@
 import 'server-only';
 import { AppError, AuthError, BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { samePrice } from '@/lib/price-input';
+import { checkRepeatError } from '@/modules/goods-receipts/receipt-errors';
 import { CatalogPriceConflictError, OrderPricesChangedError, OrderStatusMovedError } from './errors';
 import { formatUnitPrice } from '@/lib/price-format';
 import { requireCustomerSession, requireSupplierSession, getAccountType } from '@/modules/identity/workspace';
 import { requireSession } from '@/modules/identity/service';
 import {
   createMarketplaceClient,
+  receiveDistinctMarketplaceOrder,
   generateConnectionKey as genKey,
   hashConnectionKey,
 } from './db';
@@ -522,11 +524,14 @@ export async function getOrder(orderId: string): Promise<MarketplaceOrderDetail>
  * richiamarla restituisce il purchase_order già creato, senza doppi movimenti.
  * Ritorna l'id del purchase_order locale.
  */
-export async function receiveMarketplaceOrderIntoInventory(orderId: string): Promise<string> {
+export async function receiveMarketplaceOrderIntoInventory(orderId: string, review?: string): Promise<string> {
   const { orgId, userId } = await requireCustomerSession();
   const db = await createMarketplaceClient();
 
-  const { data, error } = await db.rpc('receive_marketplace_order', { p_order_id: orderId });
+  const { data, error } = review
+    ? await receiveDistinctMarketplaceOrder(orderId, review)
+    : await db.rpc('receive_marketplace_order', { p_order_id: orderId });
+  checkRepeatError(error);
   if (error) mapPgError(error.code, error.message);
 
   await audit(db, orgId, userId, 'order.received_into_inventory', 'marketplace_order', orderId, {

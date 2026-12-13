@@ -535,7 +535,7 @@ async function build(mode: 'receive' | 'catalog', payload: ReceivingPayload, ctx
     })),
   };
 
-  const repeat = await receiving.previewRepeat(command);
+  const repeat = await receiving.previewRepeat(command, new Map(included.map(r => [r.key, r.delta])));
   if (repeat) command.repeatReview = repeat.review;
   return {
     kind: 'ready',

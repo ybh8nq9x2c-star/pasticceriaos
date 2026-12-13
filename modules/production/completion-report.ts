@@ -22,6 +22,7 @@ export function toCompletionReport(raw: any): PlanCompletionReport | null {
       quantity: Number(c.quantity ?? 0),
       unit: String(c.unit ?? ''),
       lots: arr(c.lots).map((l) => ({
+        ...(l.selected === true ? { selected: true } : {}),
         lotNumber: l.lot_number ?? null,
         expiryDate: String(l.expiry_date ?? ''),
         quantity: Number(l.quantity ?? 0),
@@ -52,7 +53,7 @@ export function toCompletionReport(raw: any): PlanCompletionReport | null {
       yieldSource: o.yield_source === 'declared' ? 'declared' : 'recipe',
       batches: o.batches === undefined || o.batches === null ? null : Number(o.batches),
     })),
-    consumptionBasis: 'recipe',
+    consumptionBasis: raw.consumption_basis === 'declared' || arr(raw.output).some(o => o.declared_usage) ? 'declared' : 'recipe',
     replayed: raw.replayed === true,
     planLine: raw.plan_line && typeof raw.plan_line === 'object'
       ? {
@@ -92,8 +93,10 @@ export function quickProduceSummary(report: PlanCompletionReport | null): string
     `${pieces} pz a banco`,
   ];
   for (const d of yieldDifferences(report)) {
-    parts.push(`ottenuti ${d.obtained} su ${d.expected} previsti (ingredienti scalati per le dosi intere, come da ricetta)`);
+    if (report.consumptionBasis === 'declared') parts.push(`ottenuti ${d.obtained} su ${d.expected} previsti`);
+    else parts.push(`ottenuti ${d.obtained} su ${d.expected} previsti (ingredienti scalati per le dosi intere, come da ricetta)`);
   }
+  if (report.consumptionBasis === 'declared') parts.push('consumi aggiornati con le quantità dichiarate');
   const cost = preparationCostText(report);
   if (cost) parts.push(cost);
   const counted = planLineText(report.planLine ?? null);

@@ -17,7 +17,7 @@ import { businessToday } from '@/lib/business-calendar';
 import { requireOrgId, requireSession, requireUserId as identityUserId } from '@/modules/identity/service';
 import { createClient } from '@/lib/supabase/server';
 import { assertValidUpload, uploadCommercialDocument } from '@/lib/storage';
-import { AuthError, BusinessRuleError, mapSupabaseError, NotFoundError } from '@/lib/errors';
+import { BusinessRuleError, mapSupabaseError, NotFoundError } from '@/lib/errors';
 import * as documentsRepo from '@/modules/documents/repository';
 import { refreshOrderComparisons } from '@/modules/documents/service';
 import { createIngredient } from '@/modules/catalog/service';
@@ -53,7 +53,9 @@ import { mergeDdtIntoSession } from './ddt-merge';
 import { sha256OfFile } from '@/lib/file-hash';
 import { isDocumentPractice, partitionPractice, wholeLineQuantity } from './review';
 import { codeKey, nameKey } from './item-links';
-import type { ReceiptDetail, ReceiptListItem, ReceiptMode } from './types';
+import { checkRepeatError } from './receipt-errors';
+export { ReceiptRepeatError } from './receipt-errors';
+import type { ReceiptDetail, ReceiptListItem } from './types';
 
 const OPEN_STATUSES: ReceiptStatus[] = ['draft', 'expected', 'partial'];
 
@@ -1035,10 +1037,6 @@ export async function createProductFromLine(raw: unknown): Promise<void> {
 // Completamento / annullamento
 // ---------------------------------------------------------------------------
 
-export class ReceiptRepeatError extends BusinessRuleError {
-  constructor(message: string, readonly review: string) { super(message); }
-}
-
 /** Contabilizza il ricevimento (RPC transazionale). Ritorna lo stato finale. */
 export async function completeReceipt(id: string, review?: string, newReceipt = false): Promise<ReceiptStatus> {
   const orgId = await requireOrgId();
@@ -1065,9 +1063,7 @@ export async function completeReceipt(id: string, review?: string, newReceipt = 
   const { data, error } = review
     ? await supabase.rpc('complete_distinct_receipt', { p_receipt_id: id, p_review: review, p_new: newReceipt })
     : await supabase.rpc('complete_purchase_receipt', { p_receipt_id: id });
-  if (error?.code === 'P0295' && /^[a-f0-9]{32}$/.test(error.details)) {
-    throw new ReceiptRepeatError(error.message, error.details);
-  }
+  checkRepeatError(error);
   if (error) throw mapSupabaseError(error);
   // 091: il ricevuto dell'ordine è cambiato. I DDT e le fatture che aspettavano
   // la merce si riconfrontano da soli; il carico è già scritto e non dipende da questo.
@@ -1075,41 +1071,30 @@ export async function completeReceipt(id: string, review?: string, newReceipt = 
   return data as ReceiptStatus;
 }
 
-/**
- * "Ricevuto tutto" in un tap (caso standard "il fornitore ha consegnato tutto"):
- * imposta qty_received = qty_expected su ogni riga MATCHATA non ancora piena, poi
- * completa riusando completeReceipt (stessi movimenti/idempotenza). Le righe non
- * associate a un prodotto restano fuori → il ricevimento resta 'partial' (nessun
- * blocco). Evita all'utente di compilare a mano ogni riga quando è tutto arrivato.
- */
-export async function receiveAllAndComplete(id: string): Promise<ReceiptStatus> {
+/** 126. Le quantità della bozza e i movimenti cambiano nella stessa transazione. */
+async function postInFull(target: { p_order_id: string } | { p_receipt_id: string }, orderId: string | null, review?: string): Promise<ReceiptStatus> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('receive_in_full', {
+    ...target, ...(review ? { p_review: review } : {}),
+  });
+  checkRepeatError(error);
+  if (error) throw mapSupabaseError(error);
+  if (orderId) await refreshOrderComparisons(orderId).catch(() => 0);
+  return data as ReceiptStatus;
+}
+
+export async function receiveAllAndComplete(id: string, review?: string): Promise<ReceiptStatus> {
   const orgId = await requireOrgId();
   const receipt = await repo.getReceiptRow(id);
   if (receipt.organization_id !== orgId) throw new NotFoundError('Ricevimento');
   assertOpen(receipt.status);
-
-  const detail = await repo.getReceiptDetail(id);
-  const toFill = detail.lines.filter(
-    (l) => l.productId && l.qtyExpected !== null && l.qtyReceived < (l.qtyExpected ?? 0),
-  );
-  for (const l of toFill) {
-    await repo.patchLine(l.id, { qty_received: l.qtyExpected ?? 0, line_status: 'received' });
-  }
-  return completeReceipt(id);
+  return postInFull({ p_receipt_id: id }, receipt.purchase_order_id, review);
 }
 
-/**
- * SPRINT 1 MOBILE — "Ricevuto" in un tap dalla lista ordini: ricezione TOTALE
- * (o del residuo, su ordini parziali) componendo ESCLUSIVAMENTE l'engine
- * esistente: createReceipt prefillato dall'ordine → receiveAllAndComplete →
- * RPC complete_purchase_receipt. Nessun nuovo write-path di stock; se esiste
- * già un ricevimento aperto collegato all'ordine viene riusato (niente doppioni).
- */
-export async function receiveOrderInFull(orderId: string): Promise<ReceiptStatus> {
+/** Il database apre o riprende la sessione e verifica il residuo sotto lock. */
+export async function receiveOrderInFull(orderId: string, review?: string): Promise<ReceiptStatus> {
   await requireOrgId();
-  // 061: la RPC restituisce la sessione aperta esistente o ne crea una (atomico).
-  const receiptId = await createReceipt({ mode: 'bakery', supplierId: '', purchaseOrderId: orderId });
-  return receiveAllAndComplete(receiptId);
+  return postInFull({ p_order_id: orderId }, orderId, review);
 }
 
 /**

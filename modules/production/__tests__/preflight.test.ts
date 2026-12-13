@@ -6,7 +6,9 @@
 
 import { describe, it, expect } from 'vitest';
 import {
+  canPostRecipe,
   computePlanPreflight,
+  hasIncompleteRecipe,
   preflightNeedsChoice,
   romeToday,
   type PreflightBomLine,
@@ -98,11 +100,13 @@ describe('computePlanPreflight', () => {
       { kind: 'unit_incompatible', recipeId: 'biscotto', recipeName: 'Biscotto', ingredientName: 'Zucchero', quantity: 100, recipeUnit: 'g', stockUnit: 'pz' },
     ]);
     expect(r.output[0]).toMatchObject({ quantity: 40, ingredientsComplete: false });
+    expect(hasIncompleteRecipe(r)).toBe(true);
   });
 
   it('scorta insufficiente o assente: eccezione con mancante; saldo assente = null', () => {
     const r = computePlanPreflight(input({ stockById: new Map([['farina', 100]]) }));
     const short = r.exceptions.filter((e) => e.kind === 'insufficient_stock');
+    expect(hasIncompleteRecipe(r)).toBe(false);
     expect(short).toEqual([
       { kind: 'insufficient_stock', ingredientProductId: 'burro', ingredientName: 'Burro', required: 0.2, stock: null, shortage: 0.2, unit: 'kg' },
       { kind: 'insufficient_stock', ingredientProductId: 'farina', ingredientName: 'Farina', required: 300, stock: 100, shortage: 200, unit: 'g' },
@@ -134,6 +138,25 @@ describe('computePlanPreflight', () => {
     );
     expect(r.exceptions.map((e) => e.kind).sort()).toEqual(['ingredient_unreadable', 'no_ingredients']);
     expect(r.output.find((o) => o.recipeId === 'x')!.ingredientsComplete).toBe(false);
+    expect(r.output.find((o) => o.recipeId === 'vuota')!.ingredientsComplete).toBe(false);
+    expect(hasIncompleteRecipe(r)).toBe(true);
+  });
+
+  it('impedisce la chiusura con una ricetta vuota salvo le dosi già registrate', () => {
+    const empty = { recipeId: 'vuota', recipeName: 'Vuota', batchCount: 1, postedBatchCount: 0, outputPerBatch: 10 };
+    const r = computePlanPreflight(input({ items: [empty] }));
+    expect(preflightNeedsChoice(r)).toBe(true);
+    expect(hasIncompleteRecipe(r)).toBe(true);
+    expect(hasIncompleteRecipe(computePlanPreflight(input({items: [{...empty, postedBatchCount: 1}]})))).toBe(false);
+  });
+
+  it('in rapida e tra le preferite abilita solo le ricette con tutte le righe utilizzabili', () => {
+    const line = {quantity: 10, unit: 'g', stockUnit: 'kg'} as const;
+    expect(canPostRecipe([line])).toBe(true);
+    expect(canPostRecipe([])).toBe(false);
+    expect(canPostRecipe([line,{...line,quantity: 0}])).toBe(false);
+    expect(canPostRecipe([line,{...line,stockUnit: null}])).toBe(false);
+    expect(canPostRecipe([line,{...line,stockUnit: 'l'}])).toBe(false);
   });
 });
 

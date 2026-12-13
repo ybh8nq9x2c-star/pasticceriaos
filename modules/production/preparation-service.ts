@@ -56,7 +56,7 @@ export async function makePreparationWithReceipt(raw: unknown) {
   const data = makePreparationSchema.parse(raw);
   const result = preparationReceipt.safeParse(await repo.postBase({
     p_recipe: data.recipeId, p_doses: data.doses, p_actual: data.actual, p_key: data.requestKey,
-    p_expected: data.expected,
+    p_expected: data.expected, p_usage: data.usage,
   }));
   // Un esito illeggibile dopo la chiamata non prova che il carico sia fallito.
   if (!result.success || result.data.quantity !== data.actual || !result.data.lot_number.trim()) {
