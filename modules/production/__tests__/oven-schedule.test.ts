@@ -53,6 +53,13 @@ describe('scheduleOven — a ritroso dal ritiro', () => {
     expect(clock(r.readyIfStartingNow!)).toBe('2026-12-08 7:51');
   });
 
+  it('calcola anche l’uscita partendo adesso se il ritiro è ancora fattibile', () => {
+    const early = schedule({ startNow: true, occupations: [occ('17:30', '18:00', 'Pane', '2026-12-07')] });
+    expect(early.feasible).toBe(true);
+    expect(clock(early.startBy)).toBe('2026-12-08 4:09');
+    expect(clock(early.readyIfStartingNow!)).toBe('2026-12-07 18:36');
+  });
+
   it('un\'occupazione che copre l\'ora del ritiro: le infornate finiscono prima che inizi', () => {
     const r = schedule({ pieces: 20, occupations: [occ('07:00', '08:00', 'Pizze')] });
     expect(clock(r.readyAt)).toBe('2026-12-08 7:00');

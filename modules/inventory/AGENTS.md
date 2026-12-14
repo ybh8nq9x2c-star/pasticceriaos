@@ -77,6 +77,14 @@ su `inventory_movements` restano solo per lo storico pre-050 e i relativi storni
 ➜ **Non reintrodurre la deduzione ingredienti nel flusso vendita: raddoppierebbe il
 consumo per chi completa i piani di produzione.**
 
+## Provenienza dei carichi
+
+Dalla migrazione 132, `post_receipt_lines` registra `inventory_movements.receipt_line_id`.
+Un ricevimento può comprendere un primo arrivo manuale e più DDT. Per il documento si usa
+la riga caricata o, per lotti e parti fuori ordine, la sua riga madre (`part_of`).
+Se manca la riga su un movimento storico di un ricevimento misto, mostra solo il ricevimento.
+La quantità e la data da sole non identificano il DDT.
+
 ## Pattern corretto per "ricevere merce"
 
 Non scrivere movimenti a mano dalla UI per le ricezioni: usa il **Goods Receipt Engine**

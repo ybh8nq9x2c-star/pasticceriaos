@@ -125,7 +125,7 @@ export const ISSUE_COPY: Record<LineIssue, { label: string; hint: string; blocki
   },
 };
 
-export function lineIssues(line: ReviewLineInput, productUnit: UnitOfMeasure | null): LineIssue[] {
+export function lineIssues(line: ReviewLineInput, productUnit: UnitOfMeasure | null, residual?: LineResidual | null): LineIssue[] {
   const issues = new Set<LineIssue>();
 
   if (!line.productId) issues.add('unmatched');
@@ -135,8 +135,7 @@ export function lineIssues(line: ReviewLineInput, productUnit: UnitOfMeasure | n
 
   const expected = line.qtyExpected;
   if (expected !== null && expected > EPS) {
-    if (line.qtyReceived <= EPS) issues.add('not_received');
-    else if (line.qtyReceived < expected - EPS) issues.add('short');
+    if (lineShortage(line, residual) > EPS) issues.add(line.qtyReceived <= EPS ? 'not_received' : 'short');
     else if (line.qtyReceived > expected + EPS) issues.add('over_expected');
   } else if (line.qtyReceived <= EPS && line.qtyPosted <= EPS) {
     issues.add('not_received');
@@ -171,12 +170,14 @@ export interface ReviewPartition<T extends ReviewLineInput> {
 export function partitionForReview<T extends ReviewLineInput>(
   lines: ReadonlyArray<T>,
   productUnits: ReadonlyMap<string, UnitOfMeasure>,
+  residuals?: ReadonlyMap<string, LineResidual | null>,
 ): ReviewPartition<T> {
   const exceptions: { line: T; issues: LineIssue[] }[] = [];
   const clean: T[] = [];
   let blockingCount = 0;
   for (const line of lines) {
-    const issues = lineIssues(line, line.productId ? productUnits.get(line.productId) ?? null : null);
+    const residual = line.orderLineItemId ? residuals?.get(line.orderLineItemId) : null;
+    const issues = lineIssues(line, line.productId ? productUnits.get(line.productId) ?? null : null, residual);
     if (issues.length === 0) clean.push(line);
     else {
       exceptions.push({ line, issues });
@@ -251,6 +252,46 @@ export function orderLineResidual(
   };
 }
 
+// Tutti i lotti della stessa riga concorrono al residuo, anche quelli mostrati in un altro gruppo del DDT.
+export function orderResiduals(
+  lines: readonly Pick<ReviewLineInput, 'orderLineItemId' | 'qtyReceived' | 'qtyPosted' | 'unit'>[],
+  orders: Readonly<Record<string, OrderLineFacts>>,
+): Map<string, LineResidual | null> {
+  return new Map([...orderGroups(lines, orders)].map(([id, group]) => [id, orderLineResidual(orders[id], group)]));
+}
+
+function orderGroups<T extends { orderLineItemId: string | null }>(
+  lines: readonly T[], orders: Readonly<Record<string, OrderLineFacts>>,
+) {
+  const groups = new Map<string, T[]>();
+  for (const line of lines) {
+    const id = line.orderLineItemId;
+    if (!id || !orders[id]) continue;
+    const group = groups.get(id) ?? [];
+    group.push(line);
+    groups.set(id, group);
+  }
+  return groups;
+}
+
+/** Un lotto da 6 su 10 non manca di 4 se una seconda riga ha già coperto il residuo dell'ordine. */
+export function lineShortage(
+  line: Pick<ReviewLineInput, 'qtyExpected' | 'qtyReceived' | 'unit'>, residual?: LineResidual | null,
+): number {
+  const missing = Math.max(0, (line.qtyExpected ?? 0) - line.qtyReceived);
+  if (!residual || !missing) return missing;
+  const left = convertQty(residual.stillToReceive, residual.unit, line.unit);
+  return Math.min(missing, left ?? missing);
+}
+
+/** «Tutta la riga» riempie la quota originaria. Altri lotti potrebbero averne già coperto una parte. */
+export function canFillExpected(
+  line: Pick<ReviewLineInput, 'qtyExpected' | 'qtyReceived' | 'unit'>, residual?: LineResidual | null,
+): boolean {
+  const missing = (line.qtyExpected ?? 0) - line.qtyReceived;
+  return missing > EPS && lineShortage(line, residual) >= missing - EPS;
+}
+
 /** Una riga d'ordine che, con la bozza di questo ricevimento, va oltre il residuo dell'ordine. */
 export interface OverResidual {
   orderLineItemId: string;
@@ -278,13 +319,7 @@ export function overResidualLines(
   }>,
   orderLines: Readonly<Record<string, OrderLineFacts>>,
 ): OverResidual[] {
-  const groups = new Map<string, typeof lines[number][]>();
-  for (const l of lines) {
-    if (!l.orderLineItemId || !orderLines[l.orderLineItemId]) continue;
-    const group = groups.get(l.orderLineItemId) ?? [];
-    group.push(l);
-    groups.set(l.orderLineItemId, group);
-  }
+  const groups = orderGroups(lines, orderLines);
   const out: OverResidual[] = [];
   for (const [orderLineItemId, group] of groups) {
     const residual = orderLineResidual(orderLines[orderLineItemId], group);

@@ -53,6 +53,7 @@ export interface OvenQuestion {
   oven: OvenResource | null;
   occupations: readonly OvenOccupation[];
   now: Date;
+  startNow?: boolean;
 }
 
 export interface OvenRound { start: Date; end: Date; loads: number }
@@ -159,7 +160,7 @@ export function scheduleOven(q: OvenQuestion): OvenResult {
     startBy: at(startBy), restStart: at(restStart), firstBake: at(firstBake), readyAt: at(placed[placed.length - 1].end),
     startByIgnoringOven: at(target - roundCount * bakeMs - restMs - prepMs),
     overlaps: hit, feasible,
-    readyIfStartingNow: feasible ? null : at(placeForward(q.now.getTime() + prepMs + restMs, roundCount, bakeMs, occupations)),
+    readyIfStartingNow: feasible && !q.startNow ? null : at(placeForward(q.now.getTime() + prepMs + restMs, roundCount, bakeMs, occupations)),
   };
 }
 
@@ -288,6 +289,10 @@ export function ovenAnswerLines(x: OvenAnswerInput): string[] {
   const before = daysBefore === 1 ? ': il giorno prima del ritiro' : daysBefore > 1 ? `: ${daysBefore} giorni prima del ritiro` : '';
   if (s.feasible) {
     lines.push(`Orario: sì, se inizi la preparazione entro le ${romeClock(s.startBy)} ${x.ofDay(startDay)}${before}.`);
+    if (s.readyIfStartingNow) {
+      const ready = s.readyIfStartingNow;
+      lines.push('Se inizi adesso, l’ultima infornata esce alle ' + romeClock(ready) + ' ' + x.ofDay(romeDay(ready)) + '.');
+    }
   } else {
     lines.push(`Orario: no. Per le ${romeClock(x.target)} la preparazione doveva iniziare entro le ${romeClock(s.startBy)} ${x.ofDay(startDay)}${before}.`);
     if (s.readyIfStartingNow) {

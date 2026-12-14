@@ -41,6 +41,7 @@ export const ovenCheckSchema = z.object({
   batches: doses.max(999).nullable().optional(),
   /** Dati detti in chat SOLO per questa simulazione: il profilo della ricetta non cambia. */
   given: ovenValues.optional(),
+  startNow: z.boolean().optional(),
 }).strict();
 export type OvenCheckPayload = z.infer<typeof ovenCheckSchema>;
 
@@ -114,7 +115,7 @@ export const ovenCheckRead: ReadAction<OvenCheckPayload> = {
     // I dati del laboratorio, con sopra quelli detti ora (solo per questa simulazione).
     const given: OvenGiven = payload.given ?? {};
     const world = await production.loadOvenWorld({
-      recipeId, from: new Date(target.getTime() - WINDOW_MS).toISOString(), until: new Date(target.getTime() + WINDOW_MS).toISOString(),
+      recipeId, from: new Date(Math.min(target.getTime() - WINDOW_MS, ctx.now.getTime())).toISOString(), until: new Date(target.getTime() + WINDOW_MS).toISOString(),
     });
     const process: OvenProcess = {
       piecesPerLoad: given.piecesPerLoad ?? world.process.piecesPerLoad,
@@ -136,7 +137,7 @@ export const ovenCheckRead: ReadAction<OvenCheckPayload> = {
       };
     }
 
-    const schedule = scheduleOven({ target, pieces, process, oven, occupations: world.occupations, now: ctx.now });
+    const schedule = scheduleOven({ target, pieces, process, oven, occupations: world.occupations, now: ctx.now, startNow: payload.startNow });
     if (schedule.kind !== 'schedule') return ['Mi manca ancora un dato del forno: riscrivimi la domanda.'];
     const ingredients = await ingredientsLine(date, recipeId, recipe.name, pieces, ctx, source.kind === 'plan' ? planned : payload.batches);
     const lines = ovenAnswerLines({

@@ -184,7 +184,7 @@ export function CounterCloseForm({
   if (products.length === 0) {
     return (
       <p className="rounded-xl border border-border bg-surface-2 p-4 text-sm text-ink-muted" data-testid="counter-close-empty">
-        Nessun prodotto registrato a banco oggi: non c&apos;è niente da chiudere. Se hai prodotto qualcosa, registra prima la{' '}
+        Non risultano rimanenze da chiudere. Se mancano pezzi appena sfornati, registra la{' '}
         <Link href={producedHref()} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">produzione</Link>.
       </p>
     );

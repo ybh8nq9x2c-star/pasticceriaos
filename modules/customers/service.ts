@@ -3,12 +3,13 @@
 // =============================================================================
 
 import { z } from 'zod';
+import { businessToday } from '@/lib/business-calendar';
 import { requireOrgId, requireSession } from '@/modules/identity/service';
 import { actorLabel, bookingCreatedPassage } from '@/lib/passage-receipt';
 import { createClient } from '@/lib/supabase/server';
 import { AuthError, BusinessRuleError, NotFoundError } from '@/lib/errors';
 import * as repo from './repository';
-import { createCustomerOrderSchema, changeCustomerOrderStatusSchema } from './schemas';
+import { createCustomerOrderSchema, changeCustomerOrderStatusSchema, reschedulePickupSchema } from './schemas';
 import { CUSTOMER_ORDER_TRANSITIONS } from './types';
 import { summarizePickups, type PickupSummary } from './pickup-summary';
 import { isoDateSchema } from '@/modules/inventory/schemas';
@@ -94,6 +95,16 @@ export async function assignItemRecipe(rawItemId: unknown, rawRecipeId: unknown)
   // Ripetere con gli stessi valori non cambia nulla e non è un errore ('same'): il canale può riprendere.
   const outcome = await repo.setItemRecipe(session.organizationId, itemId, recipeId);
   if (outcome === 'other') throw new BusinessRuleError('Questa voce è già collegata a un\'altra ricetta: per cambiarla apri la prenotazione dal sito.');
+}
+
+export async function reschedulePickup(raw: unknown): Promise<void> {
+  const session = await requireSession();
+  if (session.role === 'viewer') throw new AuthError('Il tuo ruolo è in sola lettura. L’orario resta invariato.');
+  const input = reschedulePickupSchema.parse(raw);
+  if (input.date < businessToday()) throw new BusinessRuleError('La data del ritiro è passata. Controlla la prenotazione.');
+  if (!await repo.patchPickupTime(session.organizationId, input)) {
+    throw new BusinessRuleError('La prenotazione è cambiata. Verifica il nuovo orario prima di riprovare.');
+  }
 }
 
 export async function changeCustomerOrderStatus(id: string, raw: unknown): Promise<void> {

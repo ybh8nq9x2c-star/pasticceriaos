@@ -11,7 +11,7 @@ import { formatUnitPrice } from '@/lib/price-format';
 import { formatCurrency } from '@/lib/utils';
 import * as marketplace from '@/modules/marketplace/service';
 import { ORDER_STATUS_LABELS, type MarketplaceOrderStatus, type MarketplaceOrderSummary } from '@/modules/marketplace/types';
-import { WRITERS, blocked, type ActionContext, type WriteAction } from '../contract';
+import { channelLabel, WRITERS, blocked, type ActionContext, type WriteAction } from '../contract';
 import type { SupplierRef } from '../frames';
 import { formatDate, formatQty, ofDate } from '../language';
 import { describeLeft, matchSharedOrder, type SharedOrderLine } from '../shared-order';
@@ -129,7 +129,7 @@ export const placeShared: WriteAction<Payload, Resolved> = {
     const already = (await openSharedOrders(supplier.supplierOrgId))
       .filter((o) => o.status === 'submitted' && businessDayOf(o.submittedAt ?? o.createdAt) === ctx.today);
     const notes = [
-      'Ordine inviato dal titolare via WhatsApp.',
+      `Ordine inviato dal titolare via ${channelLabel(ctx)}.`,
       ...(payload.expectedDate ? [`Consegna richiesta: ${forSupplier(payload.expectedDate)}.`] : []),
     ].join(' ');
     return {

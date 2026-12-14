@@ -493,7 +493,7 @@ export async function insertProposal(row: {
 }
 
 export async function getProposal(id: string): Promise<ProposalRow | null> {
-  const { data, error } = await db().from('whatsapp_proposals').select('*').eq('id', id).maybeSingle();
+  const { data, error } = await db().from('whatsapp_proposals').select('*, whatsapp_links(channel)').eq('id', id).maybeSingle();
   if (error) throw mapSupabaseError(error);
   return (data as ProposalRow | null) ?? null;
 }
@@ -516,9 +516,13 @@ export async function listMemberProposals(userId: string, organizationId: string
   return (data ?? []) as ProposalRow[];
 }
 
+/** Il menu di una consultazione è facoltativo. Non è un incasso o una decisione in attesa. */
+const isTask = (p: { kind: string; action_id: string }) =>
+  p.kind !== 'choice' || (p.action_id !== 'quotes.query' && p.action_id !== 'bookings.balance');
+
 export async function memberWork(userId: string, orgId: string) {
   const [open, last] = await Promise.all([
-    db().from('whatsapp_proposals').select('id, kind, pending, summary, status, whatsapp_links(channel)')
+    db().from('whatsapp_proposals').select('id, kind, action_id, pending, summary, status, whatsapp_links(channel)')
       .eq('user_id', userId).eq('organization_id', orgId)
       .or(`status.eq.applying,and(status.eq.open,expires_at.gt.${new Date().toISOString()})`).order('updated_at', { ascending: false }),
     db().from('whatsapp_proposals').select('id, receipt, applied_at')
@@ -526,7 +530,7 @@ export async function memberWork(userId: string, orgId: string) {
       .not('receipt', 'is', null).order('applied_at', { ascending: false }).limit(5),
   ]);
   if (open.error || last.error) throw mapSupabaseError(open.error ?? last.error!);
-  const active = open.data as unknown as Pick<ProposalRow, 'id' | 'kind' | 'pending' | 'summary' | 'status' | 'whatsapp_links'>[];
+  const active = open.data!.filter(isTask) as unknown as Pick<ProposalRow, 'id' | 'kind' | 'pending' | 'summary' | 'status' | 'whatsapp_links'>[];
   const receipts = last.data as unknown as { id: string; receipt: { lines: string[] }; applied_at: string }[];
   return {
     active: active.length,
@@ -538,11 +542,42 @@ export async function memberWork(userId: string, orgId: string) {
 }
 
 export async function memberPulse(userId: string, orgId: string) {
-  const { data, error } = await db().from('whatsapp_proposals').select('id,status,revision,updated_at')
+  const { data, error } = await db().from('whatsapp_proposals').select('id,status,revision,updated_at,kind,action_id')
     .eq('user_id', userId).eq('organization_id', orgId)
     .or(`status.eq.applying,and(status.eq.open,expires_at.gt.${new Date().toISOString()})`).order('id');
   if (error) throw mapSupabaseError(error);
-  return data;
+  return data.filter(isTask).map(({ id, status, revision, updated_at }) => ({ id, status, revision, updated_at }));
+}
+
+/** Un secondo conteggio completo sostituisce solo quello della stessa persona e della stessa materia prima. */
+export async function supersedeCounts(userId: string, orgId: string, productId: string, before: string) {
+  const { error } = await db().from('whatsapp_proposals').update({ status: 'superseded', updated_at: new Date().toISOString() })
+    .eq('organization_id', orgId).eq('user_id', userId).eq('action_id', 'inventory.count')
+    .eq('kind', 'write').eq('status', 'open').is('pending', null)
+    .eq('payload->draft->payload->>ingredientProductId', productId)
+    .lt('created_at', before).lt('updated_at', before).gt('expires_at', before);
+  if (error) throw mapSupabaseError(error);
+}
+
+/** Chiude soltanto i menu che puntano tutti alla stessa scheda. Le liste di scelta restano utilizzabili. */
+export async function supersedeMenus(userId: string, orgId: string, action: string, target: string, before: string) {
+  const { data, error } = await db().from('whatsapp_proposals').select('id, revision, pending')
+    .eq('organization_id', orgId).eq('user_id', userId).eq('action_id', action)
+    .eq('kind', 'choice').eq('status', 'open').lt('created_at', before).gt('expires_at', before);
+  if (error) throw mapSupabaseError(error);
+  for (const row of data) {
+    if (menuTarget(action, row.pending) === target) {
+      await transitionProposal(row.id, { status: 'open', revision: row.revision }, { status: 'superseded' });
+    }
+  }
+}
+
+export function menuTarget(action: string, pending: ProposalRow['pending']): string | null {
+  const options = pending?.options;
+  if (!Array.isArray(options) || !options.length) return null;
+  const key = action === 'quotes.query' ? 'id' : 'orderId';
+  const ids = options.map(o => o?.draft?.payload?.[key]);
+  return typeof ids[0] === 'string' && ids.every(id => id === ids[0]) ? ids[0] : null;
 }
 
 /**

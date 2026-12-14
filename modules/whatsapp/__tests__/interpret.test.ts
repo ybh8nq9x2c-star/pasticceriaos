@@ -354,7 +354,7 @@ describe('banco e prenotazioni', () => {
   });
 
   it('R4 · chiusura con la destinazione detta: nessuna domanda in più', () => {
-    expect(writes(run('chiudi il banco: butto 3 brioche'))[0].draft).toMatchObject({ actionId: 'counter.close', payload: { closing: true, lines: [{ recipeId: 'r-brioche', counted: 3, waste: 3 }] } });
+    expect(writes(run('chiudi il banco: butto 3 brioche'))[0].draft).toMatchObject({ actionId: 'counter.close', payload: { closing: true, lines: [{ recipeId: 'r-brioche', counted: null, waste: 3 }] } });
     expect(writes(run('chiudi il banco, conservo 3 brioche per domani'))[0].draft).toMatchObject({ actionId: 'counter.close', payload: { closing: true, lines: [{ recipeId: 'r-brioche', counted: 3, waste: 0 }] } });
     expect(writes(run('chiudi il banco, niente avanzi'))[0].draft).toMatchObject({ actionId: 'counter.close', payload: { nothingLeft: true, lines: [] } });
   });

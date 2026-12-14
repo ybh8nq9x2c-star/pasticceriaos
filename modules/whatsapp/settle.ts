@@ -25,6 +25,21 @@ import type { Draft, Frame } from './frames';
 import { ACTIONS, ActionRefused, FORBIDDEN_REPLY, applyWrite, channelRule, previewWrite, userMessage, type Prepared } from './registry';
 import * as repo from './repository';
 
+async function closePreviousMenu(proposal: repo.ProposalRow, resolved: unknown) {
+  if (!resolved || typeof resolved !== 'object') return;
+  const { orderId, id } = resolved as Record<string, unknown>;
+  const quote = proposal.action_id === 'quotes.decide';
+  if (!quote && proposal.action_id !== 'bookings.payment') return;
+  const target = quote ? id : orderId;
+  if (typeof target !== 'string') return;
+  try {
+    await repo.supersedeMenus(proposal.user_id, proposal.organization_id, quote ? 'quotes.query' : 'bookings.balance', target, proposal.updated_at);
+  } catch (error) {
+    // La ricevuta è già salvata. Un errore di pulizia non deve indurre a ripetere l'incasso.
+    logTechnical('chiusura menu', proposal.action_id, error);
+  }
+}
+
 export interface StoredPayload {
   draft: Draft | null; frame: Frame | null; notes: string[]; title?: string; lines?: string[]; confirmLabel?: string;
   /** Simulazione del piano (production.plan_check): pulsanti, calcolo e domanda di «Modifica quantità». */
@@ -101,7 +116,8 @@ export async function settleProposal(proposal: repo.ProposalRow, role: string, c
   await repo.transitionProposal(claimed.id, from, { payload: { ...stored, applying: prepared.result.resolved } satisfies StoredPayload });
   try {
     const receipt = await applyWrite(claimed.action_id, prepared.result.resolved, role, ctx);
-    await repo.transitionProposal(claimed.id, from, { status: 'applied', receipt, applied_at: new Date().toISOString() });
+    const saved = await repo.transitionProposal(claimed.id, from, { status: 'applied', receipt, applied_at: new Date().toISOString() });
+    if (saved) await closePreviousMenu(saved, prepared.result.resolved);
     return { outcome: 'applied', receipt };
   } catch (error) {
     if (isKnown(error)) {
@@ -150,7 +166,10 @@ export async function recoverProposal(proposal: repo.ProposalRow, role: string, 
   }
   try {
     const receipt = await applyWrite(proposal.action_id, stored.applying, role, await contextFor(proposal.request_key, proposal.source_event_id));
-    return (await repo.transitionProposal(proposal.id, from, { status: 'applied', receipt, applied_at: new Date().toISOString() })) ? { outcome: 'applied', receipt } : { outcome: 'taken' };
+    const saved = await repo.transitionProposal(proposal.id, from, { status: 'applied', receipt, applied_at: new Date().toISOString() });
+    if (!saved) return { outcome: 'taken' };
+    await closePreviousMenu(saved, stored.applying);
+    return { outcome: 'applied', receipt };
   } catch (error) {
     if (!isKnown(error) && !(error instanceof ActionRefused)) {
       console.error('[whatsapp] recupero fallito', { proposal: proposal.id, action: proposal.action_id, error: error instanceof Error ? error.name : 'unknown', ...(isTechnical(error) ? { code: (error as { pgCode?: string }).pgCode || 'senza_codice' } : {}) });

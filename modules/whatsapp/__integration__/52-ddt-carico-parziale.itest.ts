@@ -1,8 +1,10 @@
 // Due canali e una sola conferma. Dati sintetici, database e servizi locali.
 import { describe, expect, it } from 'vitest';
-import { orderLineResidual } from '@/modules/goods-receipts/review';
+import { lineShortage, orderLineResidual, orderResiduals, partitionForReview } from '@/modules/goods-receipts/review';
+import { receiptLineFacts } from '@/lib/fact-state';
 import * as receipts from '@/modules/goods-receipts/service';
 import * as ordering from '@/modules/ordering/service';
+import { listMovementsWithSources } from '@/modules/inventory/service';
 import { practiceDdt } from '../__tests__/ddt-practice.fixture';
 import { romeDay } from '../language';
 import { listMyProposals } from '../site';
@@ -47,7 +49,7 @@ async function scene(tag: string, partial = true) {
       return p.preview;
     };
     const register = (seen: string) => w.site(() => registerPracticeFromSite(receiptId, documentId, seen, crypto.randomUUID()));
-    return { out, preview, register };
+    return { out, preview, register, documentId };
   };
   return { w, tg, start, stock, photo, receiptId, lineId, detail, orderReceived };
 }
@@ -91,10 +93,25 @@ describe('Ricevimento in app e in Telegram', () => {
     expect(tgText(await s.tg.tap(tgVerb(ddt.out, 'confirm')))).toContain('Già fatto');
     expect(await s.stock()).toBe(s.start + 6 + quantity);
     expect(await s.orderReceived()).toBe(10);
-    const { lines } = await s.detail();
-    expect(lines.find((l) => l.id === s.lineId)).toMatchObject({ qtyPosted: 6, lotNumber: 'LOT-A', documentKey: null });
+    const { lines, orderLines } = await s.detail();
+    const first = lines.find((l) => l.id === s.lineId)!;
+    expect(first).toMatchObject({ qtyPosted: 6, lotNumber: 'LOT-A', documentKey: null });
+    const residuals = orderResiduals(lines, orderLines);
+    expect(receiptLineFacts(first, lineShortage(first, residuals.get(first.orderLineItemId!))).received).toBeNull();
+    expect(partitionForReview(lines, new Map(), residuals).exceptions.flatMap(e => e.issues)).not.toContain('short');
     expect(lines.find((l) => l.id !== s.lineId && !l.offOrder)).toMatchObject({ qtyPosted: 4, lotNumber: 'LF9' });
     expect(lines.filter((l) => l.offOrder).map((l) => l.qtyPosted)).toEqual(quantity > 4 ? [3] : []);
+    const ledger = await s.w.site(() => listMovementsWithSources({ ingredient: s.w.ingredients.farina }));
+    expect(ledger.partial).toBe(false);
+    const loads = ledger.rows.filter(m => m.referenceId === s.receiptId);
+    expect(loads).toHaveLength(quantity > 4 ? 3 : 2);
+    expect(loads.find(m => m.quantityDelta === 6)).toMatchObject({ receiptLineId: s.lineId, source: { document: null } });
+    expect(loads.find(m => m.quantityDelta === 6)!.source.label).not.toContain('7752');
+    for (const m of loads.filter(m => m.quantityDelta !== 6)) {
+      expect(m.source.label).toContain('DDT 7752');
+      expect(m.source.document?.href).toBe('/documents/' + ddt.documentId);
+      expect(m.receiptLineId).toBe(lines.find(l => l.qtyPosted === m.quantityDelta)!.id);
+    }
   });
 
   it('il messaggio vocale successivo non duplica lotto e scadenza del primo arrivo', async () => {

@@ -4,10 +4,11 @@
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import * as inventory from '@/modules/inventory/service';
+import type { ExpiringBatch } from '@/modules/inventory/types';
 import { unitConversionFactor } from '@/modules/goods-receipts/units';
 import { formatQuantityFull } from '@/lib/units';
-import { formatDate, formatQty } from '../language';
-import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
+import { fold, formatDate, formatQty } from '../language';
+import { channelLabel, WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
 
 const uuid = z.string().uuid();
 const unit = z.enum(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);
@@ -18,12 +19,15 @@ const qty = (n: number, u: string) => `${formatQty(n)} ${u}`;
 // Per intero va solo il saldo visto del conteggio, che `record_inventory_count` confronta senza tolleranza.
 const seen = (n: number) => Math.round(n * 1000) / 1000;
 
-export const stock: ReadAction<{ ingredientProductIds: string[]; breakdown?: boolean }> = {
+export const stock: ReadAction<{ ingredientProductIds: string[]; breakdown?: boolean; relatedExpired?: boolean; weightUnit?: 'kg' | 'g' }> = {
   id: 'inventory.stock', kind: 'read', domain: 'magazzino', roles: READERS,
   effects: 'Nessuno: legge la giacenza dal registro dei movimenti, con lotti e merce attesa.',
   service: 'inventory.getIngredientAnswer',
-  schema: z.object({ ingredientProductIds: z.array(uuid).min(1).max(8), breakdown: z.boolean().optional() }).strict(),
-  async answer({ ingredientProductIds, breakdown }) {
+  schema: z.object({
+    ingredientProductIds: z.array(uuid).min(1).max(8), breakdown: z.boolean().optional(),
+    relatedExpired: z.boolean().optional(), weightUnit: z.enum(['kg', 'g']).optional(),
+  }).strict(),
+  async answer({ ingredientProductIds, breakdown, relatedExpired, weightUnit }, ctx) {
     const lines: string[] = [];
     for (const id of ingredientProductIds) {
       const answer = await inventory.getIngredientAnswer(id);
@@ -59,9 +63,23 @@ export const stock: ReadAction<{ ingredientProductIds: string[]; breakdown?: boo
           lines.push('I lotti non tornano con il saldo. Controlla le quantità in Magazzino.');
           continue;
         }
-        const full = (n: number) => `${formatQuantityFull(n)} ${answer.unit}`;
+        const factor = weightUnit ? unitConversionFactor(answer.unit, weightUnit) : null;
+        const full = (n: number) => `${formatQuantityFull(n * (factor ?? 1))} ${factor ? weightUnit : answer.unit}`;
         lines.push(`Nel saldo di oggi sono inclusi ${full(expired)} con scadenza superata. Lotti non scaduti · ${full(valid)}.`);
         if (other > 1e-7) lines.push(`Per altri ${full(other)} non risulta una scadenza verificabile.`);
+        // Una variante disattivata può avere ancora un lotto con residuo.
+        // Si legge dai lotti e resta separata dal saldo della voce richiesta.
+        if (relatedExpired && ingredientProductIds.length === 1) {
+          lines.push(...lots.expired.slice(0, 10).map(b =>
+            `${batchLine({ ...b, ingredientName: answer.name })} · scaduto ${formatDate(b.expiryDate, ctx.today)}`));
+          const prefix = fold(answer.name.trim()) + ' ';
+          const batches = await inventory.getExpiringBatches(0).catch(() => null);
+          if (!batches) { lines.push('Non riesco a verificare i lotti delle altre voci.'); continue; }
+          const related = batches.filter(b => b.ingredientProductId !== id && b.expiryDate < ctx.today
+            && fold(b.ingredientName.trim()).startsWith(prefix));
+          if (related.length) lines.push('Lotti scaduti di altre voci, esclusi da questo saldo:',
+            ...related.slice(0, 10).map(b => `${batchLine(b)} · scaduto ${formatDate(b.expiryDate, ctx.today)}`));
+        }
       }
     }
     return lines;
@@ -84,21 +102,25 @@ export const lowStock: ReadAction<Record<string, never>> = {
   },
 };
 
-export const expiring: ReadAction<Record<string, never>> = {
+const batchLine = (b: Pick<ExpiringBatch, 'ingredientName' | 'lotNumber' | 'quantityRemaining' | 'unit'>) =>
+  `• ${b.ingredientName}${b.lotNumber ? ` (lotto ${b.lotNumber})` : ''}: ${formatQuantityFull(b.quantityRemaining)} ${b.unit}`;
+
+export const expiring: ReadAction<{ onlyExpired?: boolean }> = {
   id: 'inventory.expiring', kind: 'read', domain: 'magazzino', roles: READERS,
-  effects: 'Nessuno: elenca i lotti in scadenza nei prossimi 7 giorni.',
+  effects: 'Nessuno: elenca i lotti già scaduti e, se richiesti, quelli in scadenza nei prossimi 7 giorni.',
   service: 'inventory.getExpiringBatches',
-  schema: z.object({}).strict(),
-  async answer(_payload, ctx) {
-    const batches = await inventory.getExpiringBatches(7);
-    if (batches.length === 0) return ['Nessun lotto in scadenza nei prossimi 7 giorni.'];
+  schema: z.object({ onlyExpired: z.boolean().optional() }).strict(),
+  async answer({ onlyExpired }, ctx) {
+    const batches = await inventory.getExpiringBatches(onlyExpired ? 0 : 7);
     // Un lotto già scaduto non è «in scadenza»: va buttato o controllato, e si dice per primo.
-    const line = (b: (typeof batches)[number]) => `• ${b.ingredientName}${b.lotNumber ? ` (lotto ${b.lotNumber})` : ''}: ${qty(b.quantityRemaining, b.unit)}`;
     const expired = batches.filter((b) => b.expiryDate < ctx.today);
-    const soon = batches.filter((b) => b.expiryDate >= ctx.today);
+    if (onlyExpired && !expired.length) return ['Nessun lotto già scaduto con quantità residua.'];
+    if (!batches.length) return ['Nessun lotto in scadenza nei prossimi 7 giorni.'];
+    const soon = onlyExpired ? [] : batches.filter((b) => b.expiryDate >= ctx.today);
     return [
-      ...(expired.length > 0 ? [`⚠️ Già scaduti (${expired.length}):`, ...expired.slice(0, 10).map((b) => `${line(b)} · scaduto ${formatDate(b.expiryDate, ctx.today)}`)] : []),
-      ...(soon.length > 0 ? ['Scadono entro 7 giorni:', ...soon.slice(0, 10).map((b) => `${line(b)} · ${formatDate(b.expiryDate, ctx.today)}`)] : []),
+      ...(expired.length > 0 ? [`⚠️ Già scaduti (${expired.length}):`, ...expired.slice(0, 10).map((b) => `${batchLine(b)} · scaduto ${formatDate(b.expiryDate, ctx.today)}`)] : []),
+      ...(expired.length > 10 ? ['Gli altri lotti scaduti sono nel sito, in Magazzino › Lotti.'] : []),
+      ...(soon.length > 0 ? ['Scadono entro 7 giorni:', ...soon.slice(0, 10).map((b) => `${batchLine(b)} · ${formatDate(b.expiryDate, ctx.today)}`)] : []),
     ];
   },
 };
@@ -187,7 +209,7 @@ export const waste: WriteAction<{ ingredientProductId: string; name: string; qua
     // (un reinvio non scarta due volte). I lotti toccati e la quota senza lotto si dichiarano.
     const exit = await inventory.recordStockExit({
       ingredientProductId: resolved.ingredientProductId, kind: 'waste',
-      quantity: resolved.quantity, unit: resolved.unit, notes: `Scarto da WhatsApp: ${resolved.reason}`, requestKey: ctx.requestKey,
+      quantity: resolved.quantity, unit: resolved.unit, notes: `Scarto da ${channelLabel(ctx)}: ${resolved.reason}`, requestKey: ctx.requestKey,
     });
     return {
       lines: [

@@ -26,7 +26,7 @@ import { readDocument, sourceCoverage, supplierQuestionText } from '../reading';
 import { reasonOf } from '../errors';
 import { siteLink } from '../site-link';
 import { chooseOrder } from './choose-order';
-import { WRITERS, READERS, blocked, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
+import { channelLabel, WRITERS, READERS, blocked, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
 
 const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -234,9 +234,14 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     const kind = DOCUMENT_TYPE_LABELS[payload.documentType];
     const supplier = ctx.catalog.suppliers.find((s) => s.id === payload.supplierId);
     if (!supplier) {
+      const hold = payload.mode === 'archive' && payload.documentType === 'delivery_note' && payload.lines.length > 0;
+      const question = `${supplierQuestionText(ctx.source.text, payload.supplierSaid, ctx.catalog)} Da questa chat non si possono aggiungere nuovi fornitori. Se è già in anagrafica, scrivimi il nome.`;
+      if (!hold) return { kind: 'ask', field: 'supplier', question };
+      const ddt = `DDT${payload.number ? ` ${payload.number}` : ''}${payload.date ? ` del ${formatDate(payload.date)}` : ''}`;
       return {
         kind: 'ask', field: 'supplier',
-        question: `${supplierQuestionText(ctx.source.text, payload.supplierSaid, ctx.catalog)} Da questa chat non si possono aggiungere nuovi fornitori: scrivimi il nome di un fornitore già presente e tengo il documento da parte.`,
+        question: `${question}\nCon «Conserva DDT» salvo la foto e le righe del ${ddt} in una pratica senza fornitore. Puoi completarla dal sito in Ricevimenti. Il magazzino resta invariato.`,
+        options: [{ label: 'Conserva DDT', value: 'practice:hold' }],
       };
     }
     if (payload.lines.length === 0) {
@@ -434,7 +439,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     const file = await ctx.source!.file();
     const outcome = await documents.acquireDocument({
       supplierId: resolved.supplierId, purchaseOrderId: resolved.orderId ?? '', documentType: resolved.documentType,
-      documentNumber: resolved.number ?? '', documentDate: resolved.date, notes: 'Acquisito da WhatsApp',
+      documentNumber: resolved.number ?? '', documentDate: resolved.date, notes: `Acquisito da ${channelLabel(ctx)}`,
       readingCoverage: resolved.coverage, ...(resolved.sameAs ? { sameAs: resolved.sameAs } : {}),
       ...(resolved.totalAmount !== null ? { totalAmount: resolved.totalAmount } : {}),
       lines: resolved.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, ingredientProductId: l.ingredientProductId ?? '', ...(l.unitPrice !== null ? { unitPrice: l.unitPrice } : {}), ...(l.vatRate ? { vatRate: l.vatRate } : {}), source: 'document_read' })),

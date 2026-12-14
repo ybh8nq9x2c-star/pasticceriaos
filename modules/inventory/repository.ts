@@ -12,7 +12,7 @@ import type { UnitOfMeasure } from '@/lib/database.types';
 import type { InventoryLevel, InventoryMovement, LowStockAlert, IngredientBatch, ExpiringBatch } from './types';
 import type { CreateMovementInput, UpdateThresholdInput } from './schemas';
 import { lotCountHistorySchema, lotCountResultSchema, lotReviewRowSchema, type ReconcileLotsInput } from './schemas';
-import { referenceKey, type ResolvedReference } from './provenance';
+import { referenceKey, type ReceiptDocument, type ResolvedReference } from './provenance';
 import { romeDayStartIso, nextIsoDay } from './answer';
 
 // ---------------------------------------------------------------------------
@@ -563,6 +563,7 @@ function toMovement(row: any): InventoryMovement {
     unit:                row.unit,
     referenceType:       row.reference_type,
     referenceId:         row.reference_id,
+    receiptLineId:       row.receipt_line_id ?? null,
     notes:               row.notes,
     createdAt:           row.created_at,
     createdBy:           row.performed_by,
@@ -677,6 +678,7 @@ export async function listFinishedLevelsFor(orgId: string, recipeIds: string[]):
 }
 
 export interface LedgerRow {
+  receiptLineId?: string | null;
   id: string;
   movementType: string;
   quantityDelta: number;
@@ -689,10 +691,10 @@ export interface LedgerRow {
 
 /** Ultimi movimenti di un ingrediente (il primo è l'ultimo registrato). */
 export async function listIngredientLedger(orgId: string, ingredientId: string, limit: number): Promise<LedgerRow[]> {
-  const supabase = await createClient();
+  const supabase = await createClient<GeneratedDatabase>();
   const { data, error } = await supabase
     .from('inventory_movements')
-    .select('id, movement_type, quantity_delta, unit, reference_type, reference_id, notes, created_at')
+    .select('id, movement_type, quantity_delta, unit, reference_type, reference_id, receipt_line_id, notes, created_at')
     .eq('organization_id', orgId)
     .eq('ingredient_product_id', ingredientId)
     .order('created_at', { ascending: false })
@@ -700,6 +702,7 @@ export async function listIngredientLedger(orgId: string, ingredientId: string, 
   if (error) throw mapSupabaseError(error);
   return (data ?? []).map((r) => ({
     id: r.id, movementType: r.movement_type, quantityDelta: Number(r.quantity_delta), unit: r.unit,
+    receiptLineId: r.receipt_line_id,
     referenceType: r.reference_type, referenceId: r.reference_id, notes: r.notes, createdAt: r.created_at,
   }));
 }
@@ -895,14 +898,14 @@ export async function resolveReferences(
   orgId: string,
   refs: { purchase_receipt: string[]; purchase_order: string[]; production_plan: string[]; sale_line: string[] },
 ): Promise<ResolvedReferences> {
-  const supabase = await createClient();
+  const supabase = await createClient<GeneratedDatabase>();
   const index = new Map<string, ResolvedReference>();
   let partial = false;
 
   const [receipts, orders, plans, saleLines] = await Promise.all([
     refs.purchase_receipt.length
       ? supabase.from('purchase_receipts')
-          .select('id, ddt_number, ddt_date, supplier_id, source_document_id, completed_at, created_at')
+          .select('id, ddt_number, ddt_date, supplier_id, source_document_id, completed_at, created_at, purchase_receipt_lines!purchase_receipt_lines_receipt_id_fkey(id, part_of, document_key, qty_posted, document_line_items!document_line_items_receipt_line_id_fkey(document_id))')
           .eq('organization_id', orgId).in('id', refs.purchase_receipt)
       : null,
     refs.purchase_order.length
@@ -923,7 +926,9 @@ export async function resolveReferences(
   const receiptRows = receipts?.data ?? [];
   const orderRows = orders?.data ?? [];
   const supplierIds = [...new Set([...receiptRows, ...orderRows].map((r) => r.supplier_id).filter((x): x is string => !!x))];
-  const documentIds = [...new Set(receiptRows.map((r) => r.source_document_id).filter((x): x is string => !!x))];
+  const documentIds = [...new Set(receiptRows.flatMap(r => [
+    r.source_document_id, ...r.purchase_receipt_lines.flatMap(l => l.document_line_items.map(d => d.document_id)),
+  ]).filter((x): x is string => !!x))];
   const saleIds = [...new Set((saleLines?.data ?? []).map((l) => l.sale_id))];
 
   const [suppliers, documents, sales] = await Promise.all([
@@ -931,7 +936,7 @@ export async function resolveReferences(
       ? supabase.from('suppliers').select('id, name').eq('organization_id', orgId).in('id', supplierIds)
       : null,
     documentIds.length
-      ? supabase.from('commercial_documents').select('id').eq('organization_id', orgId).in('id', documentIds)
+      ? supabase.from('commercial_documents').select('id, document_number, document_date, created_at').eq('organization_id', orgId).in('id', documentIds)
       : null,
     saleIds.length
       ? supabase.from('sales').select('id, sold_at').eq('organization_id', orgId).in('id', saleIds)
@@ -940,15 +945,32 @@ export async function resolveReferences(
   for (const r of [suppliers, documents, sales]) if (r?.error) partial = true;
 
   const supplierName = new Map((suppliers?.data ?? []).map((s) => [s.id, s.name as string]));
-  const docOk = new Set((documents?.data ?? []).map((d) => d.id));
+  const docs = new Map((documents?.data ?? []).map(d => [d.id, {
+    documentId: d.id, ddtNumber: d.document_number, ddtDate: d.document_date, documentCreatedAt: d.created_at,
+  }]));
   const saleById = new Map((sales?.data ?? []).map((s) => [s.id, s.sold_at as string]));
 
   for (const r of receiptRows) {
+    const header = r.source_document_id ? docs.get(r.source_document_id) : null;
+    const lines = r.purchase_receipt_lines;
+    const byId = new Map(lines.map(l => [l.id, l]));
+    const byLine = new Map<string, ReceiptDocument | null>();
+    for (const line of lines) {
+      if (!line.qty_posted) continue;
+      const parent = line.part_of ? byId.get(line.part_of) : line;
+      const ids = new Set(parent?.document_line_items.map(d => d.document_id));
+      const [id] = ids;
+      byLine.set(line.id, ids.size === 1 ? docs.get(id) ?? null : null);
+    }
+    // Se tutte le righe caricate appartengono allo stesso documento anche lo storico è univoco.
+    const specific = lines.some(l => l.document_key || l.document_line_items.length)
+      && (!header || [...byLine.values()].some(d => d?.documentId !== header.documentId));
     index.set(referenceKey('purchase_receipt', r.id), {
       type: 'purchase_receipt', id: r.id, ddtNumber: r.ddt_number, ddtDate: r.ddt_date,
       supplierName: r.supplier_id ? supplierName.get(r.supplier_id) ?? null : null,
       completedAt: r.completed_at, createdAt: r.created_at,
-      documentId: r.source_document_id && docOk.has(r.source_document_id) ? r.source_document_id : null,
+      documentId: header?.documentId ?? null, documentCreatedAt: header?.documentCreatedAt,
+      ...(specific ? { documentsByLine: byLine } : {}),
     });
   }
   for (const o of orderRows) {

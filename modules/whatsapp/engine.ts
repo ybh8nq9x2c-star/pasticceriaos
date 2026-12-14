@@ -145,6 +145,10 @@ const FRAME_ACTION: Record<Frame['kind'], string> = {
 const insertProposal = async (turn: Turn, row: Omit<Parameters<typeof repo.insertProposal>[0], 'originEventId'>) => {
   const proposal = await repo.insertProposal({ ...row, originEventId: turn.event.id });
   turn.created.push(proposal.id);
+  if (proposal.kind === 'choice' && ['quotes.query', 'bookings.balance'].includes(proposal.action_id)) {
+    const target = repo.menuTarget(proposal.action_id, proposal.pending);
+    if (target) await repo.supersedeMenus(proposal.user_id, proposal.organization_id, proposal.action_id, target, turn.event.created_at);
+  }
   return proposal;
 };
 /** Una revisione resta della stessa origine. */
@@ -717,7 +721,7 @@ async function sourceOf(turn: Turn, eventId: string | null): Promise<SourceMedia
 async function contextFor(turn: Turn, requestKey: string, sourceEventId: string | null): Promise<ActionContext> {
   return {
     today: turn.today, now: turn.now, userId: turn.link.user_id, organizationId: turn.link.organization_id,
-    catalog: turn.catalog, source: await sourceOf(turn, sourceEventId), requestKey,
+    catalog: turn.catalog, channel: turn.link.channel, source: await sourceOf(turn, sourceEventId), requestKey,
   };
 }
 
@@ -1671,6 +1675,9 @@ async function showPrepared(
       return;
     case 'blocked':
     case 'done':
+      if (result.kind === 'done' && draft.actionId === 'inventory.count' && typeof draft.payload.ingredientProductId === 'string') {
+        await repo.supersedeCounts(turn.link.user_id, turn.link.organization_id, draft.payload.ingredientProductId, turn.event.created_at);
+      }
       await retire();
       turn.out.push(text(...(preface ? [preface] : []), result.message, ...notes.map((n) => `_${n}_`)));
       return;
@@ -1741,6 +1748,10 @@ async function showPrepared(
           })
         : await insertProposal(turn, { ...base, kind: 'write', actionId: draft.actionId, payload: stored, summary, fingerprint: prepared.fingerprint, requestKey });
       if (!proposal) { turn.out.push(text('Questa proposta è cambiata nel frattempo: riscrivimi la richiesta.')); return; }
+      if (!replace && draft.actionId === 'inventory.count' && typeof draft.payload.ingredientProductId === 'string') {
+        // Una riconsegna dello stesso evento non può ritirare il riepilogo del tentativo che ha vinto.
+        await repo.supersedeCounts(proposal.user_id, proposal.organization_id, draft.payload.ingredientProductId, turn.event.created_at);
+      }
       if (preface) turn.out.push(text(preface));
       // Pratica del DDT (100): il tocco su «Merce arrivata» È la conferma dell'apertura (archivia la foto e apre la
       // pratica, nessun carico). Stesso percorso idempotente di una conferma; subito dopo la prima domanda o
@@ -2114,6 +2125,23 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
     case 'answer': {
       const amending = proposal.kind === 'write' && pending?.field === 'amend';
       const option = proposal.kind === 'question' || amending ? pending?.options?.[parsed.index ?? -1] : undefined;
+      // Solo il pulsante conferma la conservazione del DDT, mai un nome digitato.
+      if (option?.value === 'practice:hold' && pending?.field === 'payload.supplier'
+          && pending.draft?.actionId === 'documents.archive_source' && pending.draft.payload.mode === 'archive'
+          && pending.draft.payload.documentType === 'delivery_note') {
+        const source = await sourceOf(turn, proposal.source_event_id);
+        if (!source) { turn.out.push(text('Non trovo più il documento originale. Rimandami il DDT.')); return; }
+        // La lettura salvata contiene lotti e scadenze. Anche se l'anagrafica è cambiata,
+        // resta una pratica senza fornitore finché l'utente non ne sceglie uno.
+        const reading = readDocument(source.text, source.issues, turn.catalog);
+        if (reading.documentType !== 'delivery_note' || !reading.lines.length) {
+          turn.out.push(text('Non riesco a ricostruire le righe del DDT. Controlla il documento dal sito.'));
+          return;
+        }
+        const payload = practiceOpenPayload({ ...reading, supplierId: null, lines: reading.lines.map(l => ({ ...l, doubt: l.doubt ?? null })) });
+        await takeChoice(turn, proposal, { label: option.label, draft: { actionId: PRACTICE_OPEN, payload } });
+        return;
+      }
       if (!option || !(await answer(turn, proposal, option.value ?? option.label))) turn.out.push(text('Questo pulsante non è valido.'));
       return;
     }

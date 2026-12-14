@@ -132,7 +132,10 @@ const planItem = z.object({
   // R4 (092): pezzi DAVVERO ottenuti, quando chi scrive li dichiara («ho sfornato 92 su 100»).
   obtainedPieces: z.number().min(0).max(1_000_000).nullable().optional(),
 }).strict();
-type PlanSetPayload = { planDate: string; items: z.infer<typeof planItem>[] };
+const planSetItem = planItem.extend({
+  planChange: z.union([z.literal('add'), z.object({ from: doseCount }).strict()]).optional(),
+});
+type PlanSetPayload = { planDate: string; items: z.infer<typeof planSetItem>[] };
 interface PlanSetResolved {
   mode: 'create' | 'update';
   planId: string | null;
@@ -166,14 +169,21 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
   id: 'production.plan_set', kind: 'write', domain: 'produzione', roles: WRITERS,
   effects: 'Crea il piano del giorno (bozza) oppure aggiorna le righe nominate di una bozza esistente. Nessun movimento di magazzino.',
   service: 'production.createPlan (requestKey) / production.updatePlan',
-  schema: z.object({ planDate: isoDate, items: z.array(planItem).min(1).max(40) }).strict(),
+  schema: z.object({ planDate: isoDate, items: z.array(planSetItem).min(1).max(40) }).strict(),
   async preview({ planDate, items }, ctx) {
     if (planDate < ctx.today) return blocked('Non pianifico una data passata. Se è già prodotto, scrivimi «ho sfornato …».');
     // Stessa ricetta nominata due volte: una riga sola, con i PEZZI sommati prima di arrotondare alle dosi
     // (10 + 10 brioche da 20 per dose = 1 dose, non 2) e le dosi dette esplicitamente che restano.
-    const acc = new Map<string, { name: string; explicit: number; pieces: number; perBatch: number | null; lines: string[] }>();
+    const existing = await planForDate(planDate);
+    const day = formatDate(planDate, ctx.today);
+    const acc = new Map<string, { name: string; explicit: number; pieces: number; perBatch: number | null; lines: string[];
+      change?: PlanSetPayload['items'][number]['planChange'] }>();
     for (const item of items) {
-      const a = acc.get(item.recipeId) ?? { name: item.recipeName, explicit: 0, pieces: 0, perBatch: item.piecesPerBatch, lines: [] };
+      const previous = acc.get(item.recipeId);
+      if (previous && (previous.change !== item.planChange || typeof item.planChange === 'object')) {
+        return blocked('Per la stessa ricetta ho trovato più istruzioni. Indicami solo il totale di dosi da mettere nel piano.');
+      }
+      const a = previous ?? { name: item.recipeName, explicit: 0, pieces: 0, perBatch: item.piecesPerBatch, lines: [], change: item.planChange };
       if (item.requestedPieces !== null && item.piecesPerBatch) a.pieces += item.requestedPieces;
       else a.explicit += item.batchCount;
       a.lines.push(item.line);
@@ -181,13 +191,29 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
     }
     const wanted = new Map<string, { name: string; batchCount: number; line: string }>();
     for (const [recipeId, a] of acc) {
-      const batchCount = wholeBatches(a.explicit, a.pieces, a.perBatch);
+      // Ricalcolo alla conferma sul piano riletto. Al servizio passano solo totali assoluti.
+      const current = existing?.items.find(i => i.recipeId === recipeId);
+      const before = current?.batchCount ?? 0;
+      const amount = wholeBatches(a.explicit, a.pieces, a.perBatch);
+      if (typeof a.change === 'object' && (before !== a.change.from || amount <= before)) {
+        return blocked(`Nel piano di ${day} risultano ${batches(before)} di ${a.name}. A quante dosi vuoi arrivare? Scrivi il nuovo totale con la ricetta e il giorno.`);
+      }
+      if (a.change && a.pieces > 0 && (current
+        ? current.piecesPerBatch !== a.perBatch
+        : ctx.catalog.recipes.find(recipe => recipe.id === recipeId)?.piecesPerBatch !== a.perBatch)) {
+        return blocked(`La resa di ${a.name} è cambiata. Verifica quanti pezzi ottieni per dose e ripeti la richiesta.`);
+      }
+      const batchCount = a.change === 'add' ? doseSum(before + amount) : amount;
+      if (!doseCount.safeParse(batchCount).success) return blocked(`Controlla il numero di dosi di ${a.name} e indica il totale.`);
       const made = a.perBatch ? ` · ${formatQty(batchCount * a.perBatch)} pezzi previsti` : '';
       const asked = a.pieces > 0 ? ` · ${formatQty(a.pieces + (a.perBatch ? a.explicit * a.perBatch : 0))} pezzi richiesti in tutto` : '';
-      wanted.set(recipeId, { name: a.name, batchCount, line: a.lines.length === 1 ? a.lines[0] : `${a.name}${asked} · ${batches(batchCount)}${a.perBatch ? ` da ${formatQty(a.perBatch)}` : ''}${made}` });
+      const line = a.lines.length === 1 ? a.lines[0] : `${a.name}${asked} · ${batches(amount)}${a.perBatch ? ` da ${formatQty(a.perBatch)}` : ''}${made}`;
+      const more = a.pieces ? ` · ${formatQty(a.pieces)} pezzi aggiuntivi richiesti` : '';
+      wanted.set(recipeId, {
+        name: a.name, batchCount,
+        line: a.change === 'add' ? `${a.name} · ${batches(before)} + ${batches(amount)} = ${batches(batchCount)}${more}${made}` : line,
+      });
     }
-    const existing = await planForDate(planDate);
-    const day = formatDate(planDate, ctx.today);
     if (!existing) {
       const rows = [...wanted.entries()].map(([recipeId, w], i) => ({ recipeId, batchCount: w.batchCount, sortOrder: i }));
       const { short, hasBases, shortageLines } = await shortOf(rows, planDate);
@@ -207,7 +233,8 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
     for (const [recipeId, w] of wanted) {
       const at = merged.findIndex((m) => m.recipeId === recipeId);
       if (at >= 0) {
-        if (merged[at].batchCount === w.batchCount) lines.push(`• ${w.name}: già ${batches(w.batchCount)} (invariato)`);
+        if (acc.get(recipeId)?.change === 'add') lines.push(`• ${w.line}`);
+        else if (merged[at].batchCount === w.batchCount) lines.push(`• ${w.name}: già ${batches(w.batchCount)} (invariato)`);
         else lines.push(`• ${w.line} (prima ${batches(merged[at].batchCount)})`);
         merged[at].batchCount = w.batchCount;
       } else {

@@ -115,7 +115,7 @@ interface Stranger {
 }
 
 // Verbi che aprono una nuova richiesta dopo «e»: «ordina … e dimmi …».
-const VERB_START = /^(?:dimmi|dammi|fammi|mostra\w*|ordin[ai]\w*|riordin\w*|invia\w*|manda\w*|spedisci\w*|prepar\w*|archivi\w*|conserv\w*|controll\w*|confront\w*|registr\w*|apri\w*|chiudi\w*|annulla\w*|crea\w*|aggiungi\w*|segna\w*|complet\w*|applic\w*|ricord\w*|prendi\w*|cambia\w*|modific\w*|imposta\w*|quant[oaie])$/u;
+const VERB_START = /^(?:dimmi|dammi|fammi|mostra\w*|ordin[ai]\w*|riordin\w*|invia\w*|manda\w*|spedisci\w*|prepar\w*|archivi\w*|conserv\w*|controll\w*|confront\w*|registr\w*|apri\w*|chiudi\w*|annulla\w*|crea\w*|aggiungi\w*|aumenta\w*|segna\w*|complet\w*|applic\w*|ricord\w*|prendi\w*|cambia\w*|modific\w*|imposta\w*|quant[oaie])$/u;
 
 const PRODUCED_VERB = /\b(?:sfornat\w*|appena (?:fatt|prodott|cott|uscit)\w*|(?:ho|abbiamo) (?:appena |gia )?(?:fatto|prodotto|finito|cotto|sfornato)|sono uscit\w*|fatta (?:un |una )?(?:altra )?infornata)\b/u;
 const PRODUCTION_FIX = /\b(?:anzi|volevo dire|no aspetta|correggo|rettifico|scusa)\b/u;
@@ -159,9 +159,18 @@ function splitClauses(tokens: Token[], ctx: InterpretContext): Token[][] {
     }
     current = [];
   };
+  const initial = (i: number) => tokens[i]?.kind === 'word' && tokens[i].norm.length === 1;
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     if (t.kind === 'punct' && /[.;?!]/u.test(t.norm)) {
+      // «82% m.g. ho in magazzino?»: nel nome a catalogo le iniziali sono due parole.
+      // L'ultimo punto può anche chiudere una frase prima di una nuova operazione.
+      if (t.raw === '.' && initial(i - 1)) {
+        if (initial(i + 1) && tokens[i + 2]?.raw === '.') continue;
+        if (tokens[i - 2]?.raw === '.' && initial(i - 3)
+          && /^(?:\?|(?:mi|ci|in|a|al|abbiamo|ho|e|sono|resta\w*|rimane\w*|disponibil\w*)\b)/u.test(tokens[i + 1]?.norm ?? '')
+          && !/^(?:contat\w*|buttat\w*|comprat\w*|ricevut\w*|sfornat\w*|vendut\w*)$/u.test(tokens[i + 2]?.norm ?? '')) continue;
+      }
       // «Riga n. 2» e «DDT nr. 35» sono riferimenti, anche col punto.
       if (t.raw === '.' && /^(?:n|nr|num|art|cod|pag)$/u.test(tokens[i - 1]?.norm ?? '')
           && (tokens[i + 1]?.kind === 'num' || tokens[i + 1]?.kind === 'code')) continue;
@@ -218,6 +227,10 @@ function analyse(tokens: Token[], ctx: InterpretContext): Clause {
   // Ricetta e ingrediente sulla stessa parola: tiene il nome più lungo; a parità restano entrambi.
   let keepRecipes = recipes.mentions.filter((r) => !ingredients.mentions.some((g) => overlap(r, g) && g.end - g.start > r.end - r.start));
   let keepIngredients = ingredients.mentions.filter((g) => !recipes.mentions.some((r) => overlap(r, g) && r.end - r.start > g.end - g.start));
+  // «Pan Brioche» identifica una ricetta intera. Il solo «Pan» potrebbe indicare
+  // più ingredienti, ma qui è già compreso nel nome completo.
+  const coveredByName = (d: Ambiguity<Ref>, names: Mention<Ref>[]) =>
+    names.some(m => m.full && !m.fuzzy && m.start <= d.start && m.end >= d.end && m.end - m.start > d.end - d.start);
   const used = new Set([...afterSuppliers, ...spans(keepRecipes), ...spans(keepIngredients)]);
   const quantities = findQuantities(tokens, used);
 
@@ -286,8 +299,8 @@ function analyse(tokens: Token[], ctx: InterpretContext): Clause {
     tokens, text,
     said: tokens.map((t) => t.raw).join(' ').replace(/\s+([,.;:?!])/gu, '$1').trim(),
     dates,
-    recipes: keepRecipes, recipeDoubts: recipes.ambiguous,
-    ingredients: keepIngredients, ingredientDoubts: ingredients.ambiguous,
+    recipes: keepRecipes, recipeDoubts: recipes.ambiguous.filter(d => !coveredByName(d, keepIngredients)),
+    ingredients: keepIngredients, ingredientDoubts: ingredients.ambiguous.filter(d => !coveredByName(d, keepRecipes)),
     suppliers: suppliers.mentions, supplierDoubts: suppliers.ambiguous,
     quantities: quantities.filter((q) => !taken.has(q)),
     strangers: strangers.sort((a, b) => a.start - b.start).map((s) => ({ ...s, said: tokens.slice(s.start, s.end).map((t) => t.raw).join(' ').toLowerCase() })),
@@ -386,7 +399,7 @@ const WASTE_VERB = /^(?:butt\w*|scart\w*)$/u;
 const KEEP_VERB = /^(?:conserv\w*|teng[oa]|teniamo|tenut[oaie])$/u;
 const LEFT_WORDS = /\b(?:rimast\w*|rimang\w*|rimane|restan\w*|resta|avanz\w*|conserv\w*|teng[oa]|teniamo)\b/u;
 const pieceLike = (q: Quantity) => !q.unit || (q.unit.kind === 'stock' && q.unit.unit === 'pz');
-const COUNTED = /\b(?:contat[oaie]|conto|contiamo|rimast[oaie]|avanzat[oaie]|restano|rimangono)\b/u;
+const COUNTED = /\b(?:(?:ri)?contat[oaie]|conto|contiamo|rimast[oaie]|avanzat[oaie]|restano|rimangono)\b/u;
 
 /** Un totale e una sua parte, in entrambi gli ordini. Non basta scegliere il numero vicino al prodotto. */
 function countedAndWasted(clause: Clause) {
@@ -791,18 +804,32 @@ function timeOf(clause: Clause): string | null {
  * Fin dove guardare i ritiri: «entro le 9», «fino alle 9:30» (compreso), «prima delle 9» (escluso); «mattina» =
  * fino a mezzogiorno compreso (la risposta lo dice); niente = tutto il giorno.
  */
-function untilOf(clause: Clause): string | null {
+function pickupCutoff(clause: Clause) {
   const raw = clause.tokens.map((x) => x.raw.toLowerCase()).join(' ').replace(/ ([:.]) /gu, '$1');
   const m = /\b(entro|fino a|fino alle|prima delle|prima di)\s+(?:le\s+|alle\s+)?(\d{1,2})(?:[:.](\d{2}))?\b/u.exec(raw);
   if (m) {
     const hour = Number(m[2]);
     const minute = Number(m[3] ?? 0);
-    if (hour < 24 && minute < 60) {
-      const at = hour * 60 + minute - (m[1].startsWith('prima') ? 1 : 0);
-      return `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
-    }
+    if (hour >= 24 || minute >= 60) return 'invalid';
+    return { time: String(hour).padStart(2, '0') + ':' + String(minute).padStart(2, '0'), exclusive: m[1].startsWith('prima') };
   }
-  return /\bmattin\w*\b/u.test(clause.text) ? '12:00' : null;
+  return /\bmattin\w*\b/u.test(clause.text) ? { time: '12:00', exclusive: false } : null;
+}
+
+function pickupList(clause: Clause, date: string): Outcome {
+  const cutoff = pickupCutoff(clause);
+  if (cutoff === 'invalid') return explain('Quale orario devo usare per i ritiri? Scrivi ad esempio «entro le 11:30».');
+  return read('bookings.query', { date, ...(cutoff ? { cutoff } : {}) });
+}
+
+// La copertura usa un limite inclusivo al minuto.
+function untilOf(clause: Clause): string | null {
+  const cutoff = pickupCutoff(clause);
+  if (!cutoff || cutoff === 'invalid') return null;
+  if (!cutoff.exclusive) return cutoff.time;
+  const [hour, minute] = cutoff.time.split(':').map(Number);
+  const at = Math.max(0, hour * 60 + minute - 1);
+  return String(Math.floor(at / 60)).padStart(2, '0') + ':' + String(at % 60).padStart(2, '0');
 }
 
 // ── «Riesco a consegnare le brioche per le 7:30?»: il forno a ritroso dal ritiro (punto 5, sola lettura) ──
@@ -813,6 +840,7 @@ const ON_TIME = new RegExp(String.raw`\b(?:${CAN}|faccio in tempo|facciamo in te
 const OVEN_VERB = /\b(?:consegn\w*|pront[aeio]|sforn\w*|inforn\w*|cuoc\w*|fare|produrre|preparare)\b/u;
 const NOT_OVEN = /\b(?:prenot\w*|ordin\w*|fornitor\w*|ddt|fattur\w*|document\w*|ricevim\w*)\b/u;
 
+const OVEN_SEQUENCE = /\b(?:forno|inforn\w*|sforn\w*|cuoc\w*|giro)\b.*\bprima\b.+\bpoi\b/u;
 const TIME_QUESTION = /\b(?:a che ora|quando|quanto tempo|quanto ci (?:metto|vuole)|calcol\w* (?:il |i )?temp\w*|orari del forno|conto dei tempi|chi va prima|che giro|precedenza|scambio il giro)\b/u;
 
 function ovenAsk(clause: Clause, future: DateMention | null, defaultDay: string | null = null): Outcome | null {
@@ -996,6 +1024,10 @@ function followUp(clause: Clause, ctx: InterpretContext, rec: { pairs: Paired<Re
     // «e per 3 infornate?»: stessa ricetta di prima, se era una sola ed è ancora a catalogo.
     const ref = previousRecipe(ctx);
     if (ref && recipes === 0 && ingredients === 0 && clause.quantities.length === 1) {
+      const quantity = clause.quantities[0];
+      if (prev.payload.weighing && quantity.unit?.kind === 'batch' && quantity.amount > 0 && !clause.tokens[quantity.start].negative) {
+        return [read(COVERAGE, { items: [{ recipeId: ref.id, batches: quantity.amount }], weighing: prev.payload.weighing })];
+      }
       return coverageRead(clause, { pairs: [{ mention: { ref, start: 0, end: 0, full: true, fuzzy: false, qualifier: null }, quantity: clause.quantities[0] }], loose: [] });
     }
     return null;
@@ -1015,7 +1047,7 @@ function followUp(clause: Clause, ctx: InterpretContext, rec: { pairs: Paired<Re
     return [whichRecipe(clause.recipeDoubts, prev.actionId)];
   }
   if (DATE_FOLLOW.has(prev.actionId) && future && recipes + ingredients + clause.quantities.length === 0) {
-    return [read(prev.actionId, { date: future.iso })];
+    return [read(prev.actionId, { date: future.iso, ...(prev.actionId === 'bookings.query' && prev.payload.cutoff ? { cutoff: prev.payload.cutoff } : {}) })];
   }
   return null;
 }
@@ -1172,8 +1204,11 @@ function unnamedStrangers(clause: Clause): Stranger[] {
 // movimento, invece, restano tali anche davanti a una quantità esplicita.
 const NO_CHANGE = /\b(?:(?:niente|nessun[ao]?|senza|zero|0|no) (?:una |alcun[ao]? )?(?:vendit[ae]|scart[oi]|sprechi|rettific\w*|modific\w*|registrazion\w*)|senza (?:registrare|salvare|scaricare|scartare|buttare|vendere|cambiare|modificare)|non (?:toccare|buttare|registrare|scartare|vendere|cambiare|segnare|scaricare|caricare|modificare))\b/u;
 const DISTRIBUTION = /\b(?:smist\w*|ripartisc\w*|spartir\w*|distribui\w*|trasferiment\w*|negozi|punti vendita|tra (?:i |le )?due sedi|sposta\w* \d+ dei|da spostare|altra meta al|in (?:centro|stazione).*(?:stazione|centro))\b/u;
+const SHIFT_TASKS = /^(?:cosa (?:resta|rimane|manca) da fare(?: prima di chiudere| oggi)?|quali sono le cose da fare oggi|cosa (?:devo|dobbiamo) fare (?:oggi|prima di chiudere))$/u;
+const NOTIFY_TEAM = /^(?:avvisa|avverti|scrivi a|manda un messaggio a) .*\b(?:banco|colleg\w*|laboratorio|turno)\b/u;
 const SHIFT_STATUS = /\b(?:(?:stato|situazione|riepilogo) (?:del )?turno|come siamo messi (?:col|con il) turno|passaggio di consegne|a che punto siamo|problemi (?:col|con il) turno|qualcosa che non torna oggi)\b/u;
 const WEIGHT_WORDS = /\b(?:pesat[ae]|pesare|peso|pesi|pesando|pesa|quanto (?:mi )?serve di ogni ingrediente|ingredient[ei]|calcol\w*|conto del\w*)\b/u;
+const UNKNOWN_PERCENTAGE = 'Non trovo un ingrediente con questa percentuale. Scrivimi il nome completo come appare in Magazzino.';
 const EXPIRED = /\b(?:scadut\w*|scadenz\w*|gia passat\w*|ancora (?:buon\w*|valid\w*)|senza lotto|quanti ne posso usare)\b/u;
 
 function weightRequest(c: Clause): Outcome | null {
@@ -1212,13 +1247,31 @@ function interpretClause(clause: Clause, ctx: InterpretContext): Outcome[] {
     return [read('sales.receipts', { day: period.to, label: period.label, reversals: true })];
   }
   if (SHIFT_STATUS.test(t) && !/\b(?:personale|dipendent\w*|presenz\w*|orari\w*|chi (?:e|era) di turno|domani|ieri)\b/u.test(t)) return [read('summary.today')];
+  if (clause.tokens.some(token => token.percent) && (clause.ingredients.length || clause.ingredientDoubts.length)
+      && /\b(?:quant[oaie]|magazzino|giacenz\w*|contat\w*|buttat\w*|scartat\w*)\b/u.test(t)
+      && !/\b(?:scont\w*|iva|prezz\w*|cost\w*|margine)\b/u.test(t)) {
+    const named = spans([...clause.ingredients, ...clause.ingredientDoubts, ...clause.recipes, ...clause.recipeDoubts]);
+    if (clause.tokens.some((token, i) => token.percent && !named.has(i))) return [explain(UNKNOWN_PERCENTAGE)];
+  }
   const weights = weightRequest(clause);
   if (weights) return [weights];
   if (EXPIRED.test(t) && !clause.recipes.length && !/\b(?:ddt|bolla|fattura|ordin\w*|consegn\w*|arrivat\w*|ricevut\w*)\b/u.test(t)
     && (clause.question || /\b(?:vedo|dimmi|fammi vedere|mostra\w*|tolto|compres\w*|esclud\w*|inclus\w*|saldo|utilizzabil\w*)\b/u.test(t))
-    && !asksWhetherDone(clause) && !asksMovements(clause)) {
+    // «Sono già scaduti?» chiede una condizione del lotto. «Li ho già buttati?» chiede un movimento.
+    && (!asksWhetherDone(clause) || /\b(?:sono|e|risulta|risultano) (?:gia )?scadut[oaie]\b/u.test(t))
+    && !asksMovements(clause) && !WASTED.test(t) && !USED.test(t) && !MOVES.test(t)) {
     const ids = [...new Set([...clause.ingredients.map(x => x.ref.id), ...clause.ingredientDoubts.flatMap(x => x.candidates.map(c => c.id))])];
-    if (ids.length) return [read('inventory.stock', { ingredientProductIds: ids.slice(0, 8), breakdown: true })];
+    const expired = /\bscadut[oaie]\b/u.test(t) && !/\b(?:non scadut[oaie]|tolto|esclud\w*|senza|usare|utilizz\w*)\b/u.test(t);
+    if (ids.length) {
+      const weightUnit = /\bquant[oi] (?:kg|chili|chilogrammi)\b/u.test(t) ? 'kg'
+        : /\bquant[oi] (?:g|grammi)\b/u.test(t) ? 'g' : null;
+      return [read('inventory.stock', {
+        ingredientProductIds: ids.slice(0, 8), breakdown: true,
+        ...(expired && ids.length === 1 ? { relatedExpired: true } : {}),
+        ...(weightUnit ? { weightUnit } : {}),
+      })];
+    }
+    if (expired && /\b(?:lott[oi]|prodott[oi]|ingredient[ei]|magazzino|cosa)\b/u.test(t)) return [read('inventory.expiring', { onlyExpired: true })];
   }
   if (/\b(?:simula(?:mi|re)?|solo un calcolo)\b/u.test(t) && (clause.recipes.length || clause.recipeDoubts.length)) {
     const body = clause.said.replace(/\bsenza (?:modificare|cambiare|salvare) (?:il )?piano\b/iu, '');
@@ -1293,6 +1346,16 @@ function ingredientQuantityChoice(ref: IngredientRef, item: IngredientItem, note
       },
     ],
   };
+}
+
+const PLAN_ADD = /\b(?:aggiung\w*|aumenta(?:mi)? di|in piu)\b/u;
+const PLAN_TOTAL = /\b(?:in totale|in tutto|complessiv[ei])\b/u;
+const PLAN_RANGE = /\b(?:aumenta|porta|passa)(?:mi)?\b.*\bda\b/u;
+const ASK_PLAN_AMOUNT = 'Indica la ricetta e il giorno, poi specifica quante dosi o quanti pezzi vuoi aggiungere oppure il totale da raggiungere.';
+
+function addsToPlan(clause: Clause): boolean {
+  return PLAN_ADD.test(clause.text) || (/\baumenta(?:mi)?\b/u.test(clause.text) &&
+    clause.quantities.some(q => clause.tokens[q.start - 1]?.norm === 'di'));
 }
 
 function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
@@ -1387,6 +1450,22 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   }
 
   // ── Consultazioni trasversali: ricette, fornitore e prezzo, movimenti, margini ──
+  // «Da 3 a 4 le dosi di brioche» è una modifica con un punto di partenza da verificare,
+  // anche se «le dosi di brioche» da solo sarebbe una consultazione della ricetta.
+  if (PLAN_RANGE.test(t) && /\bdos[ei]\b/u.test(t) && clause.recipes.length > 0 && !clause.ingredients.length
+      && !clause.question && !PRODUCED_VERB.test(t) && !/\b(?:ordin\w*|prenot\w*|ritir\w*)\b/u.test(t)) {
+    const [from, to] = clause.quantities;
+    if (clause.recipes.length !== 1 || clause.recipeDoubts.length || clause.quantities.length !== 2 ||
+        clause.tokens[from.start - 1]?.norm !== 'da' || words(clause.tokens.slice(from.end, to.start)) !== 'a' ||
+        clause.quantities.some(q => q.unitHole || clause.tokens[q.start].negative || (q.unit && q.unit.kind !== 'batch')) ||
+        from.amount <= 0 || to.amount <= from.amount) {
+      return explain(ASK_PLAN_AMOUNT);
+    }
+    return build({ kind: 'plan', date: planDay(future, ctx), items: [{
+      recipeId: clause.recipes[0].ref.id, amount: to.amount, unit: 'batches', planChange: { from: from.amount },
+    }] });
+  }
+
   const looked = consult(clause, ctx, future, supplier);
   if (looked) return looked;
 
@@ -1442,7 +1521,14 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   }
 
   // Conteggio: «ho contato 8 kg di mandorle» = quantità finale
-  if (/\b(?:contat[oaie]|conteggio|conta|inventario)\b/u.test(t) && clause.ingredients.length === 1) {
+  if (/\b(?:(?:ri)?contat[oaie]|(?:ri)?conteggio|conta|inventario)\b/u.test(t) && clause.ingredients.length === 1) {
+    // «Ho ricontato le mandorle, sono 8 kg». Una quantità isolata è utilizzabile solo
+    // se segue l'unica materia prima e nell'inciso non compare un'altra operazione.
+    const [p] = ing.pairs, [q] = ing.loose;
+    if (!p.quantity && q && clause.quantities.length === 1 && !clause.recipes.length && !clause.ingredientDoubts.length
+        && q.start >= p.mention.end && /^(?:sono|ne ho|in tutto sono)$/u.test(words(clause.tokens.slice(p.mention.end, q.start)))) {
+      ingredientItems[0] = ingredientItem({ ...p, quantity: q });
+    }
     noteCorrections(ingredientItems);
     return build({ kind: 'count', item: ingredientItems[0] });
   }
@@ -1565,14 +1651,20 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
 
   // Chiusura del banco: la destinazione degli avanzi è quella detta; se non è detta si chiede.
   if (closingCounter) {
+    // «Butto 4» indica lo scarto. Solo un conteggio esplicito può rettificare anche la giacenza.
+    if (saysWaste && (saysKeep || (COUNTED.test(t) && recipeItems.length > 1))) {
+      return explain('Indica contati, scartati e conservati per un prodotto alla volta, ad esempio «Ho contato 7 brioche, ne butto 4 e ne conservo 3».');
+    }
     return build({
       kind: 'counter_close', date: ctx.today, lines: recipeItems, nothingLeft: recipeItems.length === 0 && /\b(?:niente|nessun\w*|zero)\b/u.test(t), closing: true,
+      wasteOnly: saysWaste && !COUNTED.test(t),
       destination: saysWaste || /\binvendut\w*\b/u.test(t) ? 'waste' : saysKeep || /\bper domani\b/u.test(t) ? 'keep' : null,
     });
   }
 
   // «Sono rimaste 7 brioche»: è la rilevazione di quanti ce ne sono. Nessuno scarto implicito.
-  if (clause.recipes.length > 0 && clause.ingredients.length === 0 && rec.pairs.every((p) => p.quantity) && LEFT_WORDS.test(t) &&
+  if (clause.recipes.length > 0 && clause.ingredients.length === 0 && rec.pairs.every((p) => p.quantity)
+      && (LEFT_WORDS.test(t) || (/\b(?:ho|abbiamo) (?:ri)?contat[oaie]\b/u.test(t) && clause.quantities.every(pieceLike) && !clause.dates.length)) &&
       !saysWaste && !/\b(?:invendut\w*|scadut\w*|rovinat\w*|cadut\w*|vendut\w*|sfornat\w*)\b/u.test(t) && !clause.question && !/\bquant[oaie]\b/u.test(t)) {
     noteCorrections(recipeItems);
     return build({ kind: 'counter_close', date: ctx.today, lines: recipeItems, nothingLeft: false, closing: false, destination: 'keep' });
@@ -1621,7 +1713,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   // «chi ha ordinato la torta?», «chi ha prenotato la crostata?»: una domanda sulle prenotazioni dei clienti,
   // non un ordine al fornitore né una prenotazione nuova da proporre.
   if (/^chi (?:\w+ )?(?:ha|hanno|aveva|avevano) (?:ordinat|prenotat|ritirat)\w*/u.test(t) && clause.ingredients.length === 0 && !supplier) {
-    return read('bookings.query', { date: planDay(future, ctx) });
+    return pickupList(clause, planDay(future, ctx));
   }
   const hasTiming = !!future || !!findClocks(clause.tokens).length;
   const namedPickup = clause.recipes.length > 0 && !clause.question && !supplier && !clause.ingredients.length
@@ -1629,7 +1721,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     && hasTiming && !!customerName(clause)
     && (/\b(?:segna\w*|metti via|viene .*?prendere|vuole)\b/u.test(t) || (!!future && !!timeOf(clause)));
   if (namedPickup || /\b(?:prenot\w*|ritir(?:[oia]|ano|are)|ordine cliente|a nome)\b/u.test(t) || (clause.recipes.length > 0 && /\b(?:signor|signora|sig|cliente)\b/u.test(t))) {
-    if (clause.recipes.length === 0) return read('bookings.query', { date: planDay(future, ctx) });
+    if (clause.recipes.length === 0) return pickupList(clause, planDay(future, ctx));
     const time = timeOf(clause);
     if (time === 'ambiguous') return explain('A che ora è il ritiro? Riscrivi la prenotazione con un solo orario valido.');
     return build({ kind: 'booking', customer: customerName(clause), date: future?.iso ?? null, time, items: recipeItems });
@@ -1658,7 +1750,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
 
   // «cosa ha ordinato la signora Maria?»: un cliente non è un fornitore, sono le prenotazioni.
   if (/\bordin\w*\b/u.test(t) && /\b(?:signor\w*|sig|client[ei])\b/u.test(t) && clause.ingredients.length === 0 && !supplier) {
-    return read('bookings.query', { date: planDay(future, ctx) });
+    return pickupList(clause, planDay(future, ctx));
   }
 
   // «registra 2 kg di farina senza ordine», «burro senza ordine»: merce arrivata fuori da un ordine anche senza il
@@ -1708,7 +1800,10 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     return { type: 'write', frame: { kind: 'direct' }, notes, draft: { actionId: 'production.plan_complete', payload: { planDate: planDay(future, ctx) } } };
   }
   const producedVerb = PRODUCED_VERB.test(t);
-  const planVerb = /\b(?:facciamo|faremo|produciamo|prepariamo|da fare|in piano|pianific\w*|in produzione|metti\w*|aggiung\w*|servono|faccio|preparo)\b/u.test(t);
+  const add = !producedVerb && addsToPlan(clause);
+  if (add && (clause.recipes.length || clause.recipeDoubts.length) &&
+      (PLAN_TOTAL.test(t) || clause.quantities.some(q => clause.tokens[q.start].negative))) return explain(ASK_PLAN_AMOUNT);
+  const planVerb = add || /\b(?:facciamo|faremo|produciamo|prepariamo|da fare|in piano|pianific\w*|in produzione|metti\w*|aggiung\w*|servono|faccio|preparo)\b/u.test(t);
   if (producedVerb && future && future.iso > ctx.today) {
     return explain('Questa data è futura. Puoi preparare il piano e registrare la sfornata il giorno della produzione.');
   }
@@ -1718,7 +1813,29 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     return producedVerb ? correction : explain('Vuoi modificare il piano o registrare una sfornata? Indica il prodotto, le dosi e i pezzi.');
   }
   const produced = correction ? [correction] : producedVerb ? producedItems(clause, rec, recipeItems) : null;
-  if (clause.recipes.length > 0 && (rec.pairs.some((p) => p.quantity) || produced?.some(item => item.obtained != null))) {
+  if (!producedVerb && (future || planVerb) && rec.pairs.length) {
+    // Le ricette dopo «lascia invariati» sono un vincolo, non altre righe a cui manca una quantità.
+    const keep = clause.tokens.findIndex((x, i) => x.norm === 'lascia' && /^invariat[aeio]$/u.test(clause.tokens[i + 1]?.norm));
+    if (keep >= 0) {
+      if (clause.quantities.some(q => q.start > keep)) return explain('Scrivi solo le quantità che vuoi cambiare nel piano.');
+      const first = rec.pairs.findIndex(p => p.mention.start > keep);
+      if (first >= 0) recipeItems.splice(first);
+    }
+    if (add) {
+      if (recipeItems.length > 1 && /\bin piu\b/u.test(t)) return explain(ASK_PLAN_AMOUNT);
+      if (recipeItems.length === 1 && !clause.quantities.length && /\bun(?:a)? altra dose\b/u.test(t)) {
+        recipeItems[0] = { ...recipeItems[0], amount: 1, unit: 'batches' };
+      }
+      // «Una dose in più di brioche»: la locuzione separa la quantità dal nome della ricetta.
+      const [q] = rec.loose;
+      if (q && recipeItems.length === 1 && clause.quantities.length === 1 &&
+          /^in piu(?: di)?$/u.test(words(clause.tokens.slice(q.end, rec.pairs[0].mention.start)))) {
+        recipeItems[0] = recipeItem({ mention: rec.pairs[0].mention, quantity: q });
+      } else if (q) return explain(ASK_PLAN_AMOUNT);
+      for (const item of recipeItems) item.planChange = 'add';
+    }
+  }
+  if (recipeItems.some(i => i.amount !== null) || (clause.recipes.length > 0 && produced?.some(item => item.obtained != null))) {
     if (!correction) noteCorrections(recipeItems);
     if (producedVerb && produced) return build({ kind: 'produced', items: produced });
     if (future || planVerb) return build({ kind: 'plan', date: planDay(future, ctx), items: recipeItems });
@@ -1744,6 +1861,7 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     const q = clause.quantities[0];
     const picked = doubt(clause.recipeDoubts, 'recipe', (ref) => {
       const item = recipeItem({ mention: { ref, start: 0, end: 0, full: true, fuzzy: false, qualifier: null }, quantity: q });
+      if (add) item.planChange = 'add';
       return producedVerb ? { kind: 'produced', items: [item] } : { kind: 'plan', date: planDay(future, ctx), items: [item] };
     });
     if (picked) return picked;
@@ -1979,6 +2097,26 @@ function interpretWhole(text: string, ctx: InterpretContext): Outcome[] {
   // Nessuna consultazione del messaggio composto aggira un rifiuto.
   const refused = clauses.map(forbidden).find(Boolean);
   if (!refused) {
+    if (clauses.length === 1 && /\b(?:ritir[oi]|prenotazion[ei])\b/u.test(original) && clauses[0].question) {
+      const bound = pickupCutoff(clauses[0]);
+      if (bound === 'invalid' || (bound?.exclusive && bound.time === '00:00')) {
+        return [pickupList(clauses[0], planDay(clauses[0].dates.find(d => !d.past), ctx))];
+      }
+    }
+    if (NOTIFY_TEAM.test(original)) return [explain('Non ho inviato alcun messaggio. Avvisa il collega a voce o scrivigli direttamente. Per controllare i ritiri, chiedimi «Chi resta scoperto oggi?».')];
+    if (SHIFT_TASKS.test(original)) return [read('summary.today'), read('queue.causes')];
+    if (/^chi (?:resta|rimane|e) scopert[oa](?: oggi| domani)?$/u.test(original)) {
+      return [read('bookings.coverage', { date: planDay(clauses.flatMap(c => c.dates).find(d => !d.past), ctx), until: null })];
+    }
+    const last = ctx.previous;
+    if (last?.actionId === 'production.oven_check' && /^(?:e )?se (?:parto|inizio|comincio) (?:adesso|ora)$/u.test(original)
+        && ctx.catalog.recipes.some(r => r.id === last.payload.recipeId)) {
+      return [read('production.oven_check', { ...last.payload, startNow: true })];
+    }
+    if (last?.actionId === 'bookings.query' && typeof last.payload.date === 'string' && clauses.length === 1
+        && /^e (?:entro|prima di|prima delle|fino a)/u.test(original) && pickupCutoff(clauses[0])) {
+      return [pickupList(clauses[0], clauses[0].dates[0]?.iso ?? last.payload.date)];
+    }
     // Recupero di una produzione dimenticata. Si consulta il giorno indicato, senza
     // registrare la dose oggi né dedurre dal piano uno scarico realmente avvenuto.
     const previous = clauses.flatMap(c => c.dates).find(d => d.past && /^(?:ieri|altroieri)$/iu.test(d.label));
@@ -2020,8 +2158,9 @@ function interpretWhole(text: string, ctx: InterpretContext): Outcome[] {
       && /^(?:ho|vedo|risultan\w*)\b/u.test(clauses[0].text)) {
       return [read('inventory.stock', { ingredientProductIds: [clauses[0].ingredients[0].ref.id], breakdown: true })];
     }
-    if (clauses.length > 1 && TIME_QUESTION.test(original) && /\b(?:forno|inforn\w*|sforn\w*|cuoc\w*|giro)\b/u.test(original)
-        && new Set(clauses.flatMap(c => c.recipes.map(r => r.ref.id))).size > 1) {
+    if (((clauses.length > 1 && TIME_QUESTION.test(original) && /\b(?:forno|inforn\w*|sforn\w*|cuoc\w*|giro)\b/u.test(original))
+        || (OVEN_SEQUENCE.test(original) && findClocks(tokens).length > 0))
+        && new Set(clauses.flatMap(c => c.recipes.map(r => r.ref.id))).size + clauses.flatMap(c => c.recipeDoubts).length > 1) {
       return [explain('Posso calcolare il forno per una ricetta alla volta. Dimmi quale vuoi valutare, quanti pezzi e per che ora. Il piano resta invariato.')];
     }
     // La notazione «x3 dosi» si espande solo per la lettura della distinta.
@@ -2102,6 +2241,18 @@ const RECEIPT_QUESTION = /\bcome (?:lo |la |li |le )?(?:carico|registro la conse
  * quando il modello non risponde o suggerisce un'operazione differente. */
 export function preserveOriginal(text: string, outcomes: readonly Outcome[]): boolean {
   const t = fold(text).replace(/[^\p{L}\d]+/gu, ' ');
+  if (NOTIFY_TEAM.test(t.trim()) || SHIFT_TASKS.test(t.trim()) || /\b(?:sposta|anticipa|posticipa) (?:la prenotazione|il ritiro)\b/u.test(t)
+      || outcomes.some(o => o.type === 'read' && (o.draft.actionId === 'bookings.coverage' || o.draft.payload.cutoff))
+      || OVEN_SEQUENCE.test(t) || (/\b(?:ritir[oi]|prenotazion[ei])\b/u.test(t) && /\b(?:prima delle|prima di|entro|fino alle?)\b/u.test(t))) return true;
+  // Un riassunto del modello che omette «in più» cambierebbe l'aggiunta in una sostituzione.
+  const explicitPlan = (frame: Frame) => frame.kind === 'plan' && (frame.items.some(item => item.planChange) ||
+    PLAN_TOTAL.test(t) || (frame.items.length > 1 && frame.items.every(item => item.unit === 'batches')));
+  if (outcomes.some(o => (o.type === 'unknown' && o.said === ASK_PLAN_AMOUNT) ||
+      (o.type === 'write' && explicitPlan(o.frame)) || (o.type === 'ask' && explicitPlan(o.pending.frame)) ||
+      (o.type === 'choice' && o.options.some(option => explicitPlan(option.frame))))) return true;
+  if (outcomes.some(o => o.type === 'unknown' && o.said === UNKNOWN_PERCENTAGE)) return true;
+  if (outcomes.some(o => o.type === 'write' && (o.frame.kind === 'counter_close'
+      || (o.frame.kind === 'count' && /\bricont\w*/u.test(t))))) return true;
   if (EXCLUDE_EXPIRED.test(t) && outcomes.some(o => o.type === 'read' && o.draft.actionId === COVERAGE)) return true;
   if (PRODUCTION_FIX.test(t) && /\b(?:dos[ei]|infornat[ae])\b/u.test(t) &&
       (PRODUCED_VERB.test(t) || outcomes.some(o => o.type === 'choice' && o.options.some(option => option.frame.kind === 'produced')))) return true;
@@ -2112,7 +2263,9 @@ export function preserveOriginal(text: string, outcomes: readonly Outcome[]): bo
       || (COUNTED.test(t) && /\b(?:banco|scart\w*|butt\w*|conserv\w*)\b/u.test(t)) || /\b(?:scart\w*|butt\w*) \w+ (?:delle|dei|su)\b/u.test(t)
       || /\b(?:lascia (?:gli )?avanzi|riga \d+|anzi alle|non alle|volevo dire alle|correggo alle)\b/u.test(t)) return true;
   return outcomes.some(o => o.type === 'read' && ((['production.plan_view', 'inventory.movements'].includes(o.draft.actionId) && /\b(?:ieri|altroieri)\b/u.test(t))
-    || o.draft.payload.weighing || o.draft.payload.breakdown || o.draft.payload.reviewOnly
+    || o.draft.payload.weighing || o.draft.payload.breakdown || o.draft.payload.onlyExpired || o.draft.payload.reviewOnly
+    || (o.draft.actionId === 'counter.remaining' && Array.isArray(o.draft.payload.recipeIds))
+    || (o.draft.actionId === 'inventory.stock' && /\d+\s*%|\b\p{L}\.\s*\p{L}\./u.test(text))
     || o.draft.payload.reversals || o.draft.actionId === 'production.oven_check'));
 }
 
@@ -2326,6 +2479,10 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
       if (!item || !first || quantities.length !== 1 || first.amount !== Number(first.amount.toFixed(4)) || first.amount <= 0 || (first.unit && first.unit.kind !== 'batch')) return null;
       if (frame.kind === 'produced' && (item.unit === 'pieces' || !item.unit) && item.obtained == null) {
         item.obtained = item.amount;
+      }
+      if (frame.kind === 'plan') {
+        if (tokens[first.start].negative) return null;
+        if (PLAN_TOTAL.test(text)) delete item.planChange;
       }
       item.amount = first.amount;
       item.unit = 'batches';
@@ -2579,7 +2736,13 @@ export function amendFrame(original: Frame, reply: string, ctx: InterpretContext
     }
   }
 
+  if (frame.kind === 'plan' && (clause.quantities.some(q => tokens[q.start].negative) ||
+      (addsToPlan(clause) && PLAN_TOTAL.test(clause.text)))) return explain(ASK_PLAN_AMOUNT);
   const reviseRecipe = (before: RecipeItem, after: RecipeItem): RecipeItem => {
+    if (frame.kind === 'plan') {
+      if (PLAN_TOTAL.test(clause.text)) return after;
+      return { ...after, planChange: addsToPlan(clause) ? 'add' : before.planChange };
+    }
     if (frame.kind === 'produced') {
       // «Correggi → 3,5 dosi» lascia intatti i pezzi. «Correggi → 70 pezzi»
       // non modifica la quantità di impasto già dichiarata.
@@ -2602,7 +2765,7 @@ export function amendFrame(original: Frame, reply: string, ctx: InterpretContext
       const item = recipeItem(p);
       // La correzione cambia la quantità: scartati e ottenuti già detti restano della riga.
       if (at >= 0) recipeList[at] = reviseRecipe(recipeList[at], item);
-      else if (frame.kind !== 'counter_waste') recipeList.push(item);
+      else if (frame.kind !== 'counter_waste') recipeList.push(frame.kind === 'plan' && addsToPlan(clause) ? { ...item, planChange: 'add' } : item);
       changed = true;
     }
     // Solo un numero («30 pezzi», «da 12 a 17»): vale se la proposta ha una riga sola.

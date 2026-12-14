@@ -132,7 +132,7 @@ async function own(id: string): Promise<{ proposal: repo.ProposalRow; role: stri
   const catalog = await loadCatalog();
   const contextFor: ContextFor = async (requestKey, sourceEventId): Promise<ActionContext> => ({
     today: romeDay(now), now, userId: session.userId, organizationId: session.organizationId, catalog,
-    source: await sourceOf(proposal, sourceEventId), requestKey,
+    channel: proposal.whatsapp_links?.channel, source: await sourceOf(proposal, sourceEventId), requestKey,
   });
   return { proposal, role: session.role, contextFor };
 }

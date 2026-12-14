@@ -3,7 +3,7 @@
 // Nessuna bozza, nessun fornitore creato, nessun effetto sul magazzino.
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as marketplace from '@/modules/marketplace/service';
-import { body, buttonsOf, connectSupplierOrg, count, createWorld, stockOf, titleId, verbId, type LinkedSupplier, type World } from './world';
+import { body, buttonsOf, connectSupplierOrg, count, createWorld, stockOf, titleId, verbId, WEB_UNDER_TEST, type LinkedSupplier, type World } from './world';
 
 let w: World;
 let alpi: LinkedSupplier;
@@ -48,7 +48,7 @@ describe('ordinare a un fornitore collegato', () => {
     const all = await shared();
     expect(all).toHaveLength(1);
     expect(all[0]).toMatchObject({ status: 'submitted', supplier_org_id: alpi.supplierOrgId });
-    expect(all[0].notes).toMatch(/via WhatsApp/);
+    expect(all[0].notes).toContain(WEB_UNDER_TEST ? 'via BakeryOS' : 'via WhatsApp');
     expect(all[0].marketplace_order_lines.map((l) => [l.catalog_item_id, Number(l.quantity), Number(l.unit_price_snapshot)]).sort()).toEqual(
       [[alpi.items['Burro'], 10, 9.2], [alpi.items['Farina 00'], 25, 1.05]].sort(),
     );

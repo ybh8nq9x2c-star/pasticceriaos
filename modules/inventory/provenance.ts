@@ -33,12 +33,18 @@ export type ResolvedReference =
       completedAt: string | null; createdAt: string;
       /** Documento d'origine (DDT/fattura) se collegato e leggibile. */
       documentId: string | null;
+      /** Nei ricevimenti misti una riga manuale non eredita il DDT delle altre. */
+      documentsByLine?: ReadonlyMap<string, ReceiptDocument | null>;
+      documentCreatedAt?: string | null;
     }
   | { type: 'purchase_order'; id: string; orderDate: string; supplierName: string | null }
   | { type: 'production_plan'; id: string; planDate: string }
   | { type: 'sale_line'; id: string; saleId: string; soldAt: string; productName: string };
 
 export type ReferenceIndex = ReadonlyMap<string, ResolvedReference>;
+export type ReceiptDocument = {
+  documentId: string; ddtNumber: string | null; ddtDate: string | null; documentCreatedAt: string;
+};
 
 export function referenceKey(type: string, id: string): string {
   return `${type}:${id}`;
@@ -156,6 +162,8 @@ export interface MovementSource {
 export type WithSource<T> = T & { source: MovementSource };
 
 export interface MovementSourceInput {
+  createdAt?: string;
+  receiptLineId?: string | null;
   movementType: string;
   referenceType: string | null;
   referenceId: string | null;
@@ -194,7 +202,18 @@ export function movementSource(m: MovementSourceInput, index: ReferenceIndex): M
   const linkable = isLinkableType(m.referenceType) && !!m.referenceId;
 
   if (linkable) {
-    const resolved = index.get(referenceKey(m.referenceType!, m.referenceId!.toLowerCase()));
+    let resolved = index.get(referenceKey(m.referenceType!, m.referenceId!.toLowerCase()));
+    if (resolved?.type === 'purchase_receipt') {
+      const byLine = resolved.documentsByLine;
+      const source = byLine && m.receiptLineId ? byLine.get(m.receiptLineId) : null;
+      const created = source?.documentCreatedAt ?? resolved.documentCreatedAt;
+      // Prima della 132 la riga non era registrata. Non dedurla dalla quantità o dall'ordine dei movimenti.
+      if ((byLine && !source) || (created && m.createdAt && Date.parse(created) > Date.parse(m.createdAt))) {
+        resolved = { ...resolved, documentId: null, ddtNumber: null, ddtDate: null, completedAt: m.createdAt ?? null };
+      } else if (source) {
+        resolved = { ...resolved, ...source };
+      }
+    }
     const t = referenceTarget(m.referenceType, m.referenceId, resolved);
     // Il ricevimento da ordine marketplace (023/053) è un `purchase_receipt` con
     // riferimento all'ordine: la fonte è l'ordine.

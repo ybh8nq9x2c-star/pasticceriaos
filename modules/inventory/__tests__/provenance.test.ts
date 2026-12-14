@@ -77,6 +77,18 @@ describe('movementSource — fonte uniforme di un movimento', () => {
     expect(s.unresolved).toBe(false);
   });
 
+  it('un movimento storico senza riga non eredita il DDT di un ricevimento misto o di un allegato successivo', () => {
+    const movement = { movementType: 'purchase_receipt', referenceType: 'purchase_receipt', referenceId: R1,
+      notes: null, createdAt: '2026-11-24T11:00:00Z' };
+    for (const extra of [{ documentsByLine: new Map([['manuale', null]]) }, { documentCreatedAt: '2026-11-25T10:00:00Z' }]) {
+      const references = new Map<string, ResolvedReference>([[referenceKey('purchase_receipt', R1), { ...receipt, ...extra }]]);
+      const source = movementSource(movement, references);
+      expect(source.label).toBe('Ricevimento del 24/11/2026 (Molino Rossi)');
+      expect(source.document).toBeNull();
+      expect(source.href).toBe('/receipts/' + R1);
+    }
+  });
+
   it('carico da ordine marketplace (purchase_receipt → purchase_order) ha come fonte l\'ordine', () => {
     const s = movementSource({ movementType: 'purchase_receipt', referenceType: 'purchase_order', referenceId: PO, notes: 'Ricezione ordine marketplace' }, index);
     expect(s.kind).toBe('order');

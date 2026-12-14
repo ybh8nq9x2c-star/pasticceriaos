@@ -37,6 +37,9 @@ import {
 import type { CatalogProductRef } from '@/modules/goods-receipts/matching';
 import {
   ISSUE_COPY,
+  canFillExpected,
+  lineShortage,
+  orderResiduals,
   overResidualLines,
   overResidualText,
   partitionForReview,
@@ -68,13 +71,15 @@ export function CompleteReceiptBar({
   const editable = ['draft', 'expected', 'partial'].includes(receipt.status);
 
   const productUnits = useMemo(() => new Map(catalog.map((p) => [p.id, p.unit] as const)), [catalog]);
-  const review = useMemo(() => partitionForReview(receipt.lines, productUnits), [receipt.lines, productUnits]);
+  const residuals = useMemo(() => orderResiduals(receipt.lines, receipt.orderLines), [receipt.lines, receipt.orderLines]);
+  const review = useMemo(() => partitionForReview(receipt.lines, productUnits, residuals), [receipt.lines, productUnits, residuals]);
   const toPost = receipt.lines.filter((l) => l.qtyReceived > l.qtyPosted);
   const unmatched = toPost.filter((l) => !l.productId);
   const blocking = review.exceptions.filter(
     (e) => e.line.qtyReceived > e.line.qtyPosted && e.issues.some((i) => ISSUE_COPY[i].blocking),
   );
-  const stillOpen = receipt.lines.filter((l) => l.qtyExpected !== null && l.qtyReceived < l.qtyExpected);
+  const residualOf = (line: ReceiptDetail['lines'][number]) => line.orderLineItemId ? residuals.get(line.orderLineItemId) : null;
+  const stillOpen = receipt.lines.filter((l) => lineShortage(l, residualOf(l)) > 0);
   const preview = useMemo(() => computeReceiptStatus(receipt.lines), [receipt.lines]);
   // Righe d'ordine oltre il residuo dell'ordine (stessa regola del rifiuto P0046): sulle righe salvate.
   const overOrder = useMemo(() => overResidualLines(receipt.lines, receipt.orderLines), [receipt.lines, receipt.orderLines]);
@@ -95,7 +100,9 @@ export function CompleteReceiptBar({
     () => partitionPractice(receipt.lines, receipt.orderLines, productUnits),
     [receipt.lines, receipt.orderLines, productUnits],
   );
-  const canFillAll = editable && !practice && fillable.length > 0;
+  // L'azione riempie le quantità originarie. Evita di proporla se altri lotti ne hanno già coperto una parte.
+  const canFillAll = editable && !practice && fillable.length > 0 &&
+    fillable.every(l => canFillExpected(l, residualOf(l)));
   const asDocument = practice?.asDocument.length ?? 0;
   const canFillDoc = editable && asDocument > 0;
   const fillDocLabel = `${practice && practice.differences.length > 0 ? (asDocument === 1 ? 'L\'altra riga arrivata' : `Le altre ${asDocument} righe arrivate`) : (asDocument === 1 ? 'La riga arrivata' : `Le ${asDocument} righe arrivate`)} come sul DDT`;

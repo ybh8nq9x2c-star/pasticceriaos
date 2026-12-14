@@ -207,9 +207,10 @@ export interface ReceiptLineFacts {
  * ricevuta è salvata nella bozza; diventa «Registrato» solo dopo la conferma
  * (qty_posted), mai prima.
  */
-export function receiptLineFacts(l: ReceiptLineFactsInput): ReceiptLineFacts {
-  const difference =
-    l.qtyExpected !== null && l.qtyReceived > 0 ? round4(l.qtyReceived - l.qtyExpected) : null;
+export function receiptLineFacts(l: ReceiptLineFactsInput, shortage?: number): ReceiptLineFacts {
+  // Se altri lotti hanno già coperto parte dell'atteso, mostra solo quanto manca ancora sull'ordine.
+  const raw = l.qtyExpected !== null && l.qtyReceived > 0 ? round4(l.qtyReceived - l.qtyExpected) : null;
+  const difference = raw !== null && shortage != null ? Math.max(raw, 0 - round4(shortage)) : raw;
   let received: FactLabel | null = null;
   if (l.lineStatus === 'discrepancy') {
     received = fact('to_verify', 'differenza segnalata');

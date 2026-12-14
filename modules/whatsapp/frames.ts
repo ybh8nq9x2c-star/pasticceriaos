@@ -56,6 +56,8 @@ export interface RecipeItem {
   recipeId: string;
   amount: number | null;
   unit: SaidUnit;
+  /** Nel piano distingue una quantità aggiuntiva da un nuovo totale con partenza dichiarata. */
+  planChange?: 'add' | { from: number };
   /** Valore sostituito da un'autocorrezione («15, anzi 12»). */
   correctedFrom?: number;
   containerLabel?: string;
@@ -91,7 +93,7 @@ export type Frame =
    * `destination`: che cosa si fa dei pezzi contati quando la riga non lo dice ('waste' = si buttano,
    * 'keep' = restano a banco, null = alla chiusura si chiede).
    */
-  | { kind: 'counter_close'; date: string; lines: RecipeItem[]; nothingLeft: boolean; closing?: boolean; destination?: 'waste' | 'keep' | null }
+  | { kind: 'counter_close'; date: string; lines: RecipeItem[]; nothingLeft: boolean; closing?: boolean; destination?: 'waste' | 'keep' | null; wasteOnly?: boolean }
   | { kind: 'sale'; lines: RecipeItem[] }
   | { kind: 'booking'; customer: string | null; date: string | null; time: string | null; items: RecipeItem[] }
   | { kind: 'booking_ref'; customer: string; status: 'delivered' | 'cancelled' | 'ready' | 'confirmed' }
@@ -192,6 +194,10 @@ function askRecipeItem(frame: Frame, index: number, item: RecipeItem, recipe: Re
       pending: { field: 'recipe_unit', frame, index, options },
     };
   }
+  if (frame.kind === 'plan' && item.planChange === 'add') {
+    return { type: 'ask', notes, question: `Quante dosi di ${recipe.name} vuoi aggiungere al piano?`,
+      pending: { field: 'recipe_batches', frame, index, options: doseOptions(frame, null, recipe.basePortions) } };
+  }
   if (why === 'amount') {
     return { type: 'ask', notes, question: `Quante dosi di ${recipe.name}?`, pending: { field: 'recipe_batches', frame, index, options: doseOptions(frame, null, recipe.basePortions) } };
   }
@@ -269,6 +275,7 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
           recipeId: ref.id, recipeName: ref.name, batchCount: batches.batchCount, line: batches.line,
           requestedPieces: batches.requestedPieces, piecesPerBatch: batches.piecesPerBatch,
           correctedFrom: item.correctedFrom ?? null,
+          ...(frame.kind === 'plan' && item.planChange ? { planChange: item.planChange } : {}),
           ...(frame.kind === 'produced' && item.correctedFrom != null
             ? { correctionUnit: batches.requestedPieces == null ? 'batches' : 'pieces' } : {}),
           // Solo per la produzione fatta: i pezzi ottenuti dichiarati viaggiano con la riga.
@@ -404,7 +411,7 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
       }
       for (const [index, item] of frame.lines.entries()) {
         if (item.amount === null || item.unit === 'hole' || item.unit === 'batches' || item.unit === 'container') {
-          return { type: 'ask', notes, question: `Quanti pezzi di ${recipe(item.recipeId).name} ${closing ? 'sono avanzati' : 'hai contato'}?`, pending: { field: 'recipe_pieces', frame, index } };
+          return { type: 'ask', notes, question: `Quanti pezzi di ${recipe(item.recipeId).name} ${frame.wasteOnly ? 'scarti' : closing ? 'sono avanzati' : 'hai contato'}?`, pending: { field: 'recipe_pieces', frame, index } };
         }
       }
       // Che cosa si fa dei pezzi contati. Una rilevazione non scarta niente; alla chiusura la
@@ -424,8 +431,9 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
           actionId: 'counter.close',
           payload: {
             date: frame.date, nothingLeft: frame.nothingLeft, closing,
+            ...(closing && !frame.wasteOnly && !frame.nothingLeft ? { countedExplicitly: true } : {}),
             lines: frame.lines.map((l) => ({
-              recipeId: l.recipeId, name: recipe(l.recipeId).name, counted: l.amount,
+              recipeId: l.recipeId, name: recipe(l.recipeId).name, counted: frame.wasteOnly ? null : l.amount,
               waste: l.waste ?? (destination === 'waste' ? l.amount : 0),
             })),
           },

@@ -59,7 +59,7 @@ const LIST: Action[] = [
   documents.query, documents.archiveSource, documents.archiveExisting, documents.match, documents.resolveAnomaly, documents.applyPrices,
   inventory.stock, inventory.lowStock, inventory.expiring, inventory.count, inventory.waste,
   counter.remaining, counter.wasteFinished, counter.close, counter.sale, counter.today,
-  bookings.query, bookings.create, bookings.setStatus,
+  bookings.query, bookings.create, bookings.setStatus, bookings.reschedule,
   quotes.query, quotes.save, quotes.decide, quotes.balance, quotes.payment, quotes.plan,
   // «Ho coperto tutti i ritiri di domani mattina?»: ritiri per fascia contro il piano (sola lettura, con l'offerta
   // della simulazione); una voce di prenotazione senza ricetta si collega solo con la sua conferma.

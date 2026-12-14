@@ -8,7 +8,7 @@ import { BusinessRuleError } from '@/lib/errors';
 import { listRecipes } from '@/modules/catalog/service';
 import { importRecipes } from '@/modules/recipe-import/service';
 import { fold, formatQty } from '../language';
-import { WRITERS, blocked, type WriteAction } from '../contract';
+import { channelLabel, WRITERS, blocked, type WriteAction } from '../contract';
 
 const unit = z.enum(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);
 const line = z.object({ name: z.string().trim().min(1).max(200), quantity: z.number().positive().max(1_000_000), unit, productId: z.string().uuid().nullable() }).strict();
@@ -40,10 +40,10 @@ export const importRecipe: WriteAction<Payload, Payload> = {
       resolved: payload, state: { fresh: fresh.map((i) => fold(i.name)) },
     };
   },
-  async apply(resolved) {
+  async apply(resolved, ctx) {
     const summary = await importRecipes({
       recipes: [{
-        name: resolved.name, basePortions: resolved.basePortions, notes: resolved.notes ?? 'Importata da WhatsApp',
+        name: resolved.name, basePortions: resolved.basePortions, notes: resolved.notes ?? `Importata da ${channelLabel(ctx)}`,
         ingredients: resolved.ingredients.map((i) => (i.productId ? { quantity: i.quantity, unit: i.unit, productId: i.productId } : { quantity: i.quantity, unit: i.unit, createName: i.name })),
       }],
     });

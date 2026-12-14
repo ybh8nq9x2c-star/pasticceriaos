@@ -15,7 +15,7 @@ import { availabilityNote, freeLabel, saleWarning, uncertaintyNotes, unlinkedNot
 import { counterSaleDecision, getCounterPrices, readCounterAvailability, readCounterSnapshot, recordCounterSale } from '@/modules/sales/counter-service';
 import * as salesAnalytics from '@/modules/sales/analytics';
 import { formatQty } from '../language';
-import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
+import { channelLabel, WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
 
 const uuid = z.string().uuid();
 const pieces = (n: number) => `${formatQty(n)} ${n === 1 ? 'pezzo' : 'pezzi'}`;
@@ -77,7 +77,7 @@ export const wasteFinished: WriteAction<{ recipeId: string; name: string; quanti
     };
   },
   async apply(resolved, ctx) {
-    await inventory.recordFinishedGoodsWaste({ recipeId: resolved.recipeId, quantity: resolved.quantity, reason: resolved.reason, note: 'da WhatsApp', requestKey: ctx.requestKey });
+    await inventory.recordFinishedGoodsWaste({ recipeId: resolved.recipeId, quantity: resolved.quantity, reason: resolved.reason, note: `da ${channelLabel(ctx)}`, requestKey: ctx.requestKey });
     const row = (await reporting.getCounterCloseSnapshot()).find((r) => r.sellableProductId === resolved.recipeId);
     return {
       lines: [
@@ -97,14 +97,15 @@ interface CloseLine { key: string; recipeId: string; name: string; counted: numb
 interface CloseResolved { closing: boolean; lines: CloseLine[] }
 const signed = (n: number) => `${n > 0 ? '+' : '−'}${formatQty(Math.abs(n))}`;
 
-export const close: WriteAction<{ date: string; nothingLeft: boolean; closing?: boolean; lines: { recipeId: string; name: string; counted: number; waste: number }[] }, CloseResolved> = {
+export const close: WriteAction<{ date: string; nothingLeft: boolean; closing?: boolean; countedExplicitly?: boolean; lines: { recipeId: string; name: string; counted: number | null; waste: number }[] }, CloseResolved> = {
   id: 'counter.close', kind: 'write', domain: 'banco', roles: WRITERS,
   effects: 'Rilevazione o chiusura del banco: per ogni prodotto registra i pezzi contati, quelli scartati e quelli conservati. La differenza fra contati e registrati è una rettifica di conteggio (né vendita né scarto); lo scarto non supera il contato. Una riga per prodotto, ciascuna ripetibile senza doppio scarico.',
   service: 'inventory.closeCounter (close_counter_batch v3: contati, scartati, saldo visto)',
   idempotent: true,
   schema: z.object({
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), nothingLeft: z.boolean(), closing: z.boolean().optional(),
-    lines: z.array(z.object({ recipeId: uuid, name: z.string(), counted: z.number().min(0).max(100_000), waste: z.number().min(0).max(100_000) }).strict()).max(60),
+    countedExplicitly: z.boolean().optional(),
+    lines: z.array(z.object({ recipeId: uuid, name: z.string(), counted: z.number().min(0).max(100_000).nullable(), waste: z.number().min(0).max(100_000) }).strict()).max(60),
   }).strict(),
   async preview(payload, ctx) {
     const closing = payload.closing !== false;
@@ -114,12 +115,24 @@ export const close: WriteAction<{ date: string; nothingLeft: boolean; closing?: 
       .map(s => ({ recipeId: s.sellableProductId, name: s.productName, counted: 0, waste: 0 })) : payload.lines;
     if (wanted.length > 60) return blocked('Ci sono più di 60 prodotti da controllare. Apri la chiusura del banco e verifica le righe.');
     if (wanted.length === 0) return { kind: 'done', message: 'Nessun avanzo da registrare: il banco resta com\'è. Se è avanzato qualcosa, scrivimi quanti pezzi.' };
-    const over = wanted.find((l) => l.waste > l.counted);
-    if (over) return blocked(`${over.name}: non posso scartarne ${formatQty(over.waste)} se ne hai contati ${formatQty(over.counted)}.`);
+    // Il saldo è riletto anche alla conferma. Se cambia, l'impronta blocca il pulsante precedente.
     const lines = wanted.map((l) => {
       const balance = snapshot.find((s) => s.sellableProductId === l.recipeId)?.balance ?? 0;
-      return { key: derivedKey(ctx.requestKey, l.recipeId), recipeId: l.recipeId, name: l.name, counted: l.counted, waste: l.waste, expectedBalance: balance };
+      return { key: derivedKey(ctx.requestKey, l.recipeId), recipeId: l.recipeId, name: l.name, counted: l.counted ?? balance, waste: l.waste, expectedBalance: balance };
     });
+    // Nei vecchi riepiloghi «butto 4» e «contati 4, li butto tutti» avevano gli stessi dati.
+    // Se comporterebbero anche una rettifica, la conferma in chat o dal sito deve fermarsi.
+    if (closing && !payload.countedExplicitly && lines.some((l, i) => wanted[i].counted !== null
+      && l.waste > 0 && l.waste === l.counted && l.counted !== l.expectedBalance)) {
+      return blocked('In questo vecchio riepilogo non è chiaro quanti pezzi hai contato. Ripeti la chiusura indicando i pezzi da scartare e, se li hai contati, il totale.');
+    }
+    const over = lines.findIndex((l) => l.waste > l.counted);
+    if (over >= 0) {
+      const l = lines[over];
+      return blocked(wanted[over].counted === null
+        ? `${l.name} · A banco risultano ${formatQty(l.counted)} pezzi. Prima di scartarne ${formatQty(l.waste)}, indica quanti ne hai contati.`
+        : `${l.name}: non posso scartarne ${formatQty(l.waste)} se ne hai contati ${formatQty(l.counted)}.`);
+    }
     // Solo rilevazione, e il banco segna già quel numero: non c'è niente da scrivere.
     if (!closing && lines.every((l) => l.waste === 0 && l.counted === l.expectedBalance)) {
       return { kind: 'done', message: lines.map((l) => `${l.name}: a banco ne risultano già ${formatQty(l.counted)}. Nessuna correzione da registrare.`).join('\n') };
@@ -132,7 +145,10 @@ export const close: WriteAction<{ date: string; nothingLeft: boolean; closing?: 
       confirmLabel: payload.nothingLeft ? 'Ho contato zero' : closing ? 'Chiudi banco' : anyWaste ? 'Registra' : 'Registra conteggio',
       lines: [
         ...(payload.nothingLeft ? ['Se vuoi lasciare il saldo invariato, scegli Annulla.'] : []),
-        ...lines.map((l) => {
+        ...lines.map((l, index) => {
+          if (wanted[index].counted === null) {
+            return `• ${l.name} · A banco risultano ${formatQty(l.counted)} pezzi. Confermi che ne scarti ${formatQty(l.waste)} e ne conservi ${formatQty(l.counted - l.waste)}?`;
+          }
           const diff = l.counted - l.expectedBalance;
           return [
             `• ${l.name}: registrati ${formatQty(l.expectedBalance)}, contati ${formatQty(l.counted)}`,

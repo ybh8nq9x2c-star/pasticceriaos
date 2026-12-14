@@ -40,10 +40,12 @@ import {
   arrivalFields,
   documentedQuantity,
   newLotLineIds,
+  canFillExpected,
+  lineShortage,
   orderLineResidual,
+  orderResiduals,
   partitionForReview,
   partitionPractice,
-  wholeLineQuantity,
   type LineIssue,
   type LineResidual,
   type PracticeCheck,
@@ -81,10 +83,11 @@ export function ReceiptLinesPanel({
   const productUnits = useMemo(() => new Map(catalog.map((p) => [p.id, p.unit] as const)), [catalog]);
   // 4C — pratica di un DDT letto: prima le differenze, poi le righe «come sul DDT»; il resto (righe non
   // da DDT o già toccate) con la revisione di sempre. Stessa definizione della chat e del servizio.
+  const residuals = useMemo(() => orderResiduals(lines, orderLines), [lines, orderLines]);
   const { practice, review } = useMemo(() => {
     const practice = partitionPractice(lines, orderLines, productUnits);
-    return { practice, review: partitionForReview(practice ? practice.others : lines, productUnits) };
-  }, [lines, orderLines, productUnits]);
+    return { practice, review: partitionForReview(practice ? practice.others : lines, productUnits, residuals) };
+  }, [lines, orderLines, productUnits, residuals]);
   const newLots = useMemo(() => newLotLineIds(lines), [lines]);
   const [highlight, setHighlight] = useState<string | null>(null);
   const firstDifference = useRef(practice?.differences[0]?.line.id ?? null);
@@ -110,22 +113,13 @@ export function ReceiptLinesPanel({
     el?.focus({ preventScroll: true });
   }, []);
 
-  // Residuo per riga d'ordine: somma la bozza di tutte le righe di lotto.
-  const residuals = useMemo(() => {
-    const out = new Map<string, LineResidual | null>();
-    for (const [olId, ol] of Object.entries(orderLines)) {
-      out.set(olId, orderLineResidual(ol, lines.filter((l) => l.orderLineItemId === olId)));
-    }
-    return out;
-  }, [orderLines, lines]);
-
   const renderRow = (line: ReceiptLineView, issues: LineIssue[], check: PracticeCheck | null = null) => (
     <LineRow
       key={`${line.id}:${line.qtyPosted}`}
       line={line}
       issues={issues}
       isNewLot={newLots.has(line.id)}
-      residual={line.orderLineItemId && !newLots.has(line.id) ? residuals.get(line.orderLineItemId) ?? null : null}
+      residual={line.orderLineItemId ? residuals.get(line.orderLineItemId) ?? null : null}
       orderLine={line.orderLineItemId ? orderLines[line.orderLineItemId] ?? null : null}
       check={check}
       highlight={highlight === line.id && check?.kind === 'difference'}
@@ -272,15 +266,15 @@ function LineRow({
     setPrevLine(line);
   }
 
-  const facts = receiptLineFacts(line);
+  const shortage = lineShortage(line, residual);
+  const facts = receiptLineFacts(line, shortage);
   const dirty = qty !== fields.qty || lot !== fields.lot || expiry !== fields.expiry;
   const amount = Number(qty.replace(',', '.'));
   const waitingForAmount = line.qtyPosted > 0 && !(amount > 0);
   const proposed = orderLine && amount > 0 && Number.isFinite(amount)
     ? orderLineResidual(orderLine, [{ qtyReceived: amount, qtyPosted: 0, unit: line.unit }])
     : null;
-  const whole = wholeLineQuantity(line);
-  const canFillWhole = editable && !!line.productId && whole !== null && line.qtyReceived < whole;
+  const canFillWhole = editable && !!line.productId && canFillExpected(line, residual);
 
   function run(action: (prev: ActionState, fd: FormData) => Promise<ActionState>, fd: FormData) {
     fd.set('mode', mode);
@@ -481,7 +475,7 @@ function LineRow({
       </div>
 
       {/* V2 (UX-04): residuo della riga d'ordine, su tutti i suoi lotti. */}
-      {residual && !compare && (
+      {residual && !isNewLot && !compare && (
         <p className="text-xs text-ink-muted">
           Ordinato <span className="font-mono tnum text-ink">{formatQuantityFull(residual.ordered)} {UNIT_SHORT[residual.unit]}</span>
           {' · '}già arrivato <span className="font-mono tnum text-ink">{formatQuantityFull(residual.alreadyArrived)}</span>

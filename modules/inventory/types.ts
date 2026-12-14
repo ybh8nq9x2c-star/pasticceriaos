@@ -35,6 +35,7 @@ export interface InventoryMovement {
   unit: UnitOfMeasure;
   referenceType: string | null;
   referenceId: string | null;
+  receiptLineId?: string | null;
   notes: string | null;
   createdAt: string;
   createdBy: string | null;

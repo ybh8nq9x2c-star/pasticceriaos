@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 131_pickup_stock_and_doses.sql
+// Ultima migration della catena al momento della generazione: 132_movement_receipt_line.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -849,14 +849,14 @@ isOneToOne: false
                   ]
                 },"inventory_movements": {
                   Row: {
-                    "created_at": string,"id": string,"ingredient_product_id": string,"movement_type": Database["public"]['Enums']["movement_type"],"notes": string | null,"organization_id": string,"performed_at": string,"performed_by": string | null,"qty_after": number | null,"qty_before": number | null,"quantity_delta": number,"receipt_posting_id": string | null,"reference_id": string | null,"reference_type": string | null,"unit": Database["public"]['Enums']["unit_of_measure"]
+                    "created_at": string,"id": string,"ingredient_product_id": string,"movement_type": Database["public"]['Enums']["movement_type"],"notes": string | null,"organization_id": string,"performed_at": string,"performed_by": string | null,"qty_after": number | null,"qty_before": number | null,"quantity_delta": number,"receipt_line_id": string | null,"receipt_posting_id": string | null,"reference_id": string | null,"reference_type": string | null,"unit": Database["public"]['Enums']["unit_of_measure"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"ingredient_product_id": string,"movement_type": Database["public"]['Enums']["movement_type"],"notes"?: string | null,"organization_id": string,"performed_at"?: string,"performed_by"?: string | null,"qty_after"?: number | null,"qty_before"?: number | null,"quantity_delta": number,"receipt_posting_id"?: string | null,"reference_id"?: string | null,"reference_type"?: string | null,"unit": Database["public"]['Enums']["unit_of_measure"]
+                    "created_at"?: string,"id"?: string,"ingredient_product_id": string,"movement_type": Database["public"]['Enums']["movement_type"],"notes"?: string | null,"organization_id": string,"performed_at"?: string,"performed_by"?: string | null,"qty_after"?: number | null,"qty_before"?: number | null,"quantity_delta": number,"receipt_line_id"?: string | null,"receipt_posting_id"?: string | null,"reference_id"?: string | null,"reference_type"?: string | null,"unit": Database["public"]['Enums']["unit_of_measure"]
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"ingredient_product_id"?: string,"movement_type"?: Database["public"]['Enums']["movement_type"],"notes"?: string | null,"organization_id"?: string,"performed_at"?: string,"performed_by"?: string | null,"qty_after"?: number | null,"qty_before"?: number | null,"quantity_delta"?: number,"receipt_posting_id"?: string | null,"reference_id"?: string | null,"reference_type"?: string | null,"unit"?: Database["public"]['Enums']["unit_of_measure"]
+                    "created_at"?: string,"id"?: string,"ingredient_product_id"?: string,"movement_type"?: Database["public"]['Enums']["movement_type"],"notes"?: string | null,"organization_id"?: string,"performed_at"?: string,"performed_by"?: string | null,"qty_after"?: number | null,"qty_before"?: number | null,"quantity_delta"?: number,"receipt_line_id"?: string | null,"receipt_posting_id"?: string | null,"reference_id"?: string | null,"reference_type"?: string | null,"unit"?: Database["public"]['Enums']["unit_of_measure"]
                   }
                   Relationships: [
                     {
@@ -882,6 +882,12 @@ isOneToOne: false
       columns: ["organization_id"]
 isOneToOne: false
       referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "inventory_movements_receipt_line_id_fkey"
+      columns: ["receipt_line_id"]
+isOneToOne: false
+      referencedRelation: "purchase_receipt_lines"
       referencedColumns: ["id"]
     }
                   ]

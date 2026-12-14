@@ -7,6 +7,7 @@ import { cents } from '@/modules/customers/quote-schemas';
 import { getOrderAccount } from '@/modules/customers/quote-service';
 import { accountTotals, euro } from './quotes';
 import * as customers from '@/modules/customers/service';
+import { reschedulePickupSchema, type ReschedulePickupInput } from '@/modules/customers/schemas';
 import * as production from '@/modules/production/service';
 import { coverageAnswer, type PickupCoverage } from '@/modules/production/pickup-coverage';
 import { pathToStatus } from '@/modules/customers/status-path';
@@ -20,19 +21,84 @@ import { PLAN_CHECK, type CheckPayload } from './simulation';
 const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
-export const query: ReadAction<{ date: string }> = {
+const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+const queryInput = z.object({
+  date: isoDate,
+  cutoff: z.object({ time: clock, exclusive: z.boolean() }).strict().optional(),
+}).strict();
+
+export const query: ReadAction<z.infer<typeof queryInput>> = {
   id: 'bookings.query', kind: 'read', domain: 'prenotazioni', roles: READERS,
   effects: 'Nessuno: elenca le prenotazioni in ritiro in un giorno.',
   service: 'customers.getPickupSummary',
-  schema: z.object({ date: isoDate }).strict(),
-  async answer({ date }, ctx) {
+  schema: queryInput,
+  async answer({ date, cutoff }, ctx) {
     const { orders } = await customers.getPickupSummary(date);
-    const active = orders.filter((o) => o.status !== 'cancelled');
-    if (active.length === 0) return [`Nessuna prenotazione in ritiro ${formatDate(date, ctx.today)}.`];
+    const all = orders.filter(o => o.status !== 'cancelled');
+    const active = !cutoff ? all : all.filter(o => o.pickupTime && (cutoff.exclusive
+      ? o.pickupTime.slice(0, 5) < cutoff.time : o.pickupTime.slice(0, 5) <= cutoff.time));
+    const when = formatDate(date, ctx.today) + (cutoff ? (cutoff.exclusive ? ' prima delle ' : ' entro le ') + cutoff.time : '');
+    const unknown = cutoff ? all.filter(o => !o.pickupTime).length : 0;
+    const warning = unknown ? ['Ritiri senza orario da verificare a parte · ' + unknown] : [];
+    if (!active.length) return ['Nessuna prenotazione in ritiro ' + when + '.', ...warning];
     return [
-      `Ritiri di ${formatDate(date, ctx.today)} (${active.length}):`,
+      'Ritiri di ' + when + ' (' + active.length + '):',
       ...active.slice(0, 15).map((o) => `• ${o.customerName}${o.pickupTime ? ` alle ${o.pickupTime.slice(0, 5)}` : ''}: ${o.items.map((i) => `${formatQty(i.quantity)} ${i.description}`).join(', ')} · ${CUSTOMER_ORDER_STATUS_LABELS[o.status].toLowerCase()}`),
+      ...(active.length > 15 ? ['Altri ritiri nella scheda della giornata · ' + (active.length - 15)] : []),
+      ...warning,
     ];
+  },
+};
+
+const rescheduleInput = z.object({
+  customerName: z.string().trim().min(1).max(200), date: isoDate.optional(), time: clock, orderId: uuid.optional(),
+}).strict();
+export const reschedule: WriteAction<z.infer<typeof rescheduleInput>, ReschedulePickupInput> = {
+  id: 'bookings.reschedule', kind: 'write', domain: 'prenotazioni', roles: WRITERS,
+  effects: 'Cambia solo l’orario di una prenotazione aperta, mantenendo giorno, stato, importi e articoli.',
+  service: 'customers.reschedulePickup',
+  schema: rescheduleInput,
+  async preview(payload, ctx) {
+    const wanted = fold(payload.customerName);
+    const matches = (await customers.listCustomerOrders(false)).filter(o =>
+      (!payload.orderId || o.id === payload.orderId) && (!payload.date || payload.date === o.pickupDate)
+      && o.pickupDate >= ctx.today && (fold(o.customerName) === wanted || fold(o.customerName).split(' ').includes(wanted)));
+    if (!matches.length) return blocked('Non trovo un ritiro aperto per «' + payload.customerName + '»' +
+      (payload.date ? ' per ' + formatDate(payload.date, ctx.today) : '') + '. Puoi cambiare l’orario nello stesso giorno.');
+    if (matches.length > 3) return blocked('Ci sono più di tre ritiri con questo nome. Indica nome completo e giorno del ritiro.');
+    if (matches.length > 1) return {
+      kind: 'choose', question: 'Quale ritiro di «' + payload.customerName + '» vuoi spostare? Verifica nome e articoli nel riepilogo.',
+      options: matches.slice(0, 3).map((o, i) => ({
+        label: (i + 1) + ' · ' + o.pickupDate.slice(8) + '/' + o.pickupDate.slice(5, 7) + ' ' + (o.pickupTime?.slice(0, 5) ?? 'n.d.'),
+        payload: { ...payload, orderId: o.id },
+      })),
+    };
+    const order = await customers.getCustomerOrder(matches[0].id);
+    if (order.status === 'delivered' || order.status === 'cancelled' || order.pickupDate !== matches[0].pickupDate
+      || order.customerName !== matches[0].customerName) return blocked('La prenotazione è cambiata. Verifica il ritiro prima di riprovare.');
+    const previous = order.pickupTime?.slice(0, 5);
+    if (previous === payload.time) return { kind: 'done', message: 'Il ritiro di ' + order.customerName + ' è già alle ' + previous + '.' };
+    const resolved: ReschedulePickupInput = {
+      orderId: order.id, customerName: order.customerName, status: order.status, date: order.pickupDate,
+      previousTime: order.pickupTime, time: payload.time,
+    };
+    const checked = reschedulePickupSchema.safeParse(resolved);
+    if (!checked.success) return blocked(checked.error.issues[0].message);
+    return {
+      kind: 'ready', title: 'Ritiro di ' + order.customerName, confirmLabel: 'Sposta ritiro',
+      lines: [
+        formatDate(order.pickupDate, ctx.today) + ' · ' + (previous ? 'dalle ' + previous : 'senza orario') + ' → alle ' + payload.time,
+        ...order.items.map(i => '• ' + formatQty(i.quantity) + ' ' + i.description),
+        'Cambio solo l’orario. Avvisa il cliente del nuovo orario.',
+      ],
+      resolved, state: resolved,
+    };
+  },
+  async apply(resolved, ctx) {
+    await customers.reschedulePickup(resolved);
+    const link = siteLink('/customers/' + resolved.orderId);
+    return { lines: ['Ritiro di ' + resolved.customerName + ' spostato alle ' + resolved.time + ' di ' +
+      formatDate(resolved.date, ctx.today) + '. Nessun messaggio inviato al cliente.', ...(link ? [link] : [])] };
   },
 };
 
@@ -153,7 +219,7 @@ export const setStatus: WriteAction<StatusPayload, { orderId: string; customerNa
 };
 
 // ── «Ho coperto tutti i ritiri di domani mattina?» ───────────────────────────────────────────────────────────
-const until = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable();
+const until = clock.nullable();
 type CoveragePayload = { date: string; until: string | null; recipeIds?: string[] };
 
 /** Ricette del catalogo il cui nome sta nella descrizione scritta a mano («brioche vuote» → Brioche): al più due. */

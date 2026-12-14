@@ -87,7 +87,20 @@ export function findMentions<T extends Ref>(tokens: readonly Token[], refs: read
       { ref: T; parts: string[]; hit: Hit }[];
     if (hits.length === 0) { i++; continue; }
 
+    // «Burro centrifugato» è più specifico di «Burro» anche quando si omette
+    // il suffisso «82% m.g.». A parità di parole vale sempre la voce completa.
     const fulls = hits.filter((h) => h.hit.matched === h.parts.length);
+    const exactLength = Math.max(0, ...fulls.map(h => h.hit.matched));
+    const shortLabels = hits.filter(({ ref, parts, hit }) => {
+      if (hit.fuzzy || hit.matched < 2 || hit.matched <= exactLength || !ref.name.includes('%')) return false;
+      const tail = parts.slice(hit.matched);
+      if (tokens[hit.end - 1].kind !== 'num') {
+        if (!/^\d+$/u.test(tail[0]) || tokens[hit.end]?.kind === 'num') return false;
+        tail.shift();
+      }
+      return tail.every(part => /^\p{L}$/u.test(part));
+    });
+    fulls.push(...shortLabels);
     let chosen: { ref: T; parts: string[]; hit: Hit } | null = null;
     let candidates: typeof hits = [];
     if (fulls.length > 0) {

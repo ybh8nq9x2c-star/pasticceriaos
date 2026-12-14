@@ -554,6 +554,27 @@ fra una ricetta e il suo prodotto di magazzino viene da `preparations.product_id
   e `inventory.waste` (`recordStockExit`: la ricevuta elenca i lotti e la quota «senza lotto»).
 - Queste cinque azioni sono `idempotent: true`. Il reso al fornitore non è un'azione del canale: si fa dal sito.
 
+## Passaggi tra Telegram e sito
+
+- Nel piano, «aggiungi una dose» somma una dose alla quantità nella bozza. «In totale» indica
+  la quantità finale. Una modifica concorrente richiede un nuovo riepilogo prima del salvataggio.
+- Per «chiudo il banco, butto 4 brioche» il messaggio dichiara soltanto lo scarto.
+  `counter.close` riceve `counted: null`, rilegge il saldo e mostra quanto rimane.
+  Se una vecchia conferma copierebbe lo scarto nel conteggio e cambierebbe anche il saldo
+  per rettifica, occorre indicare di nuovo le quantità.
+- Un riconteggio completo sostituisce le proposte precedenti della stessa persona per la stessa
+  materia prima. Il limite temporale è quello del messaggio originale, anche in caso di riconsegna.
+  I menu facoltativi di preventivi e saldi restano in chat e sono esclusi da Attività.
+- Le note riportano il canale di apertura della proposta anche dopo la conferma dal sito.
+  Con fornitore sconosciuto e righe leggibili, «Conserva DDT» apre una pratica con la foto
+  in Ricevimenti. Nessun fornitore viene creato e la merce resta da registrare.
+- Per i ritiri, «prima» esclude l’orario indicato ed «entro» lo comprende.
+  `bookings.reschedule` modifica solo l’ora dello stesso giorno dopo conferma e verifica
+  dello stato e dell’orario precedenti. L’operatore avvisa il cliente.
+
+Le prove dedicate sono in `__integration__`, file da 55 a 58. Le prove 38 e 52 controllano
+anche il collegamento dei movimenti ai diversi DDT.
+
 ## Letture su costi, spesa e coda; un fatto porta i suoi passi (ADR 015 · R5)
 
 `handlers/insights.ts`, tre **letture** per i tre ruoli. Regole da non rompere:

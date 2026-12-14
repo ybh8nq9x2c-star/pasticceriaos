@@ -4,6 +4,7 @@
 // Motore, registro, servizi, RPC e database veri; trascrittore finto; documenti SINTETICI.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as goodsReceipts from '@/modules/goods-receipts/service';
+import { listMovementsWithSources } from '@/modules/inventory/service';
 import * as ordering from '@/modules/ordering/service';
 import type { OutMessage } from '../meta';
 import { ddtColumns } from '../__tests__/ddt-columns.fixture';
@@ -143,6 +144,14 @@ describe('due DDT, un ordine: ogni «Registra carico» carica solo il suo docume
     expect(body(done)).not.toMatch(/Farina/);
     const moves = await movesOf(o, session);
     expect(moves.map((m) => [m.product, m.delta])).toEqual([['Zucchero', 8], ['Zucchero', 2], ['Zucchero', 3]]);
+    const ledger = await o.site(() => listMovementsWithSources({ ingredient: o.ingredients.zucchero }));
+    const loads = ledger.rows.filter(m => m.referenceId === session);
+    expect(loads).toHaveLength(3);
+    for (const m of loads) {
+      const number = m.quantityDelta === 8 ? '5801' : '5802';
+      expect(m.source.label).toContain('DDT ' + number);
+      expect(m.source.document?.href).toBe('/documents/' + (await docOf(o, number))[0].id);
+    }
     expect((await orderLine(o, orderId, o.ingredients.zucchero)).quantityReceived).toBe(10);
     expect((await orderLine(o, orderId, o.ingredients.farina)).quantityReceived).toBe(0);
     expect(await stockOf(o, o.ingredients.zucchero)).toBe(sugar0 + 13);

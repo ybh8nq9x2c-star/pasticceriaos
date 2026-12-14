@@ -32,6 +32,8 @@ export interface SourceMedia {
 }
 
 export interface ActionContext {
+  /** Canale in cui è nata la proposta, anche quando si conferma dal sito. */
+  channel?: 'whatsapp' | 'telegram' | 'web';
   today: string;
   now: Date;
   userId: string;
@@ -41,6 +43,15 @@ export interface ActionContext {
   source: SourceMedia | null;
   /** Chiave stabile della proposta: i servizi idempotenti la usano come requestKey. */
   requestKey: string;
+}
+
+export function channelLabel(ctx: ActionContext) {
+  switch (ctx.channel) {
+    case 'telegram': return 'Telegram';
+    case 'whatsapp': return 'WhatsApp';
+    case 'web': return 'BakeryOS';
+    default: return 'chat';
+  }
 }
 
 export interface ChooseOption {

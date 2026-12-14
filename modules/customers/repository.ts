@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import type { CustomerOrderStatus } from '@/lib/database.types';
 import type { CustomerOrder, CustomerOrderListItem } from './types';
-import type { CreateCustomerOrderInput } from './schemas';
+import type { CreateCustomerOrderInput, ReschedulePickupInput } from './schemas';
 
 const numOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
@@ -138,6 +138,20 @@ export async function getOrderById(id: string): Promise<CustomerOrder> {
   if (error) throw mapSupabaseError(error);
   if (!data) throw new NotFoundError('Ordine cliente');
   return toOrder(data);
+}
+
+// Confronto e modifica nella stessa istruzione. Un altro operatore potrebbe aver
+// già spostato o consegnato il ritiro dopo la rilettura della proposta.
+export async function patchPickupTime(orgId: string, input: ReschedulePickupInput): Promise<boolean> {
+  const supabase = await createClient();
+  const patch = supabase.from('customer_orders').update({ pickup_time: input.time })
+    .eq('organization_id', orgId).eq('id', input.orderId).eq('customer_name', input.customerName)
+    .eq('pickup_date', input.date).eq('status', input.status);
+  const { data, error } = await (input.previousTime === null
+    ? patch.is('pickup_time', null)
+    : patch.eq('pickup_time', input.previousTime)).select('id');
+  if (error) throw mapSupabaseError(error);
+  return data?.length === 1;
 }
 
 export async function patchStatus(id: string, status: CustomerOrderStatus, previous: CustomerOrderStatus): Promise<void> {

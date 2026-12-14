@@ -29,7 +29,7 @@ import type { ReceivingPatch } from '../receiving-amend';
 import { chooseOrder } from './choose-order';
 import { chooseLinks, lineHead } from './link-choice';
 import { askLineQuantity, toConfirm } from './documents';
-import { WRITERS, blocked, type ActionContext, type PreviewResult, type WriteAction } from '../contract';
+import { channelLabel, WRITERS, blocked, type ActionContext, type PreviewResult, type WriteAction } from '../contract';
 
 const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -714,7 +714,7 @@ async function attach(resolved: Resolved, receipt: ReceiptDetail, ctx: ActionCon
       }
       const outcome = await documents.acquireDocument({
         supplierId: resolved.supplierId, purchaseOrderId: resolved.orderId ?? '', documentType: 'delivery_note',
-        documentNumber: resolved.number ?? '', documentDate: resolved.date, notes: 'Acquisito da WhatsApp con la merce arrivata', readingCoverage: resolved.coverage,
+        documentNumber: resolved.number ?? '', documentDate: resolved.date, notes: `Acquisito da ${channelLabel(ctx)} con la merce arrivata`, readingCoverage: resolved.coverage,
         lines: resolved.archive.map((l) => {
           const line = receipt.lines.find((x) => x.documentKey === l.key);
           return { description: l.description, quantity: l.quantity, unit: l.unit, ingredientProductId: line?.productId ?? '', source: 'document_read' };

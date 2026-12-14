@@ -14,7 +14,7 @@ import { DISPATCH_COPY, type DispatchState } from '@/modules/ordering/status-dis
 import type { PurchaseOrder, PurchaseOrderListItem } from '@/modules/ordering/types';
 import { formatDate, formatQty, ofDate, onDate } from '../language';
 import { chooseOrder } from './choose-order';
-import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
+import { channelLabel, WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
 import { connectedSupplier, describeShared, openSharedOrders, sharedState } from './shared-orders';
 
 const uuid = z.string().uuid();
@@ -150,7 +150,7 @@ export const draftCreate: WriteAction<DraftPayload, DraftResolved> = {
     const order = resolved.mode === 'create'
       ? await ordering.createOrder({
           supplierId: resolved.supplierId, orderDate: ctx.today, expectedDate: resolved.expectedDate ?? '',
-          notes: 'Bozza preparata da WhatsApp', lineItems: resolved.lineItems,
+          notes: `Bozza preparata da ${channelLabel(ctx)}`, lineItems: resolved.lineItems,
         })
       : await ordering.updateOrder(resolved.orderId!, { expectedDate: resolved.expectedDate ?? '', lineItems: resolved.lineItems });
     if (order.status !== 'draft' || order.sentAt) throw new BusinessRuleError('L\'ordine non risulta in bozza: controllalo dal sito.');
@@ -273,14 +273,14 @@ export const cancel: WriteAction<RefPayload, CancelResolved> = {
       state: { status: order.status, updatedAt: order.updatedAt },
     };
   },
-  async apply({ orderId, supplierName, wasSent, shared }) {
+  async apply({ orderId, supplierName, wasSent, shared }, ctx) {
     if (shared) {
-      await marketplace.changeOrderStatus({ orderId, toStatus: 'cancelled', note: 'Annullato da WhatsApp' });
+      await marketplace.changeOrderStatus({ orderId, toStatus: 'cancelled', note: `Annullato da ${channelLabel(ctx)}` });
       const order = await marketplace.getOrder(orderId);
       if (order.status !== 'cancelled') throw new BusinessRuleError('L\'ordine non risulta annullato: controllalo dal sito.');
       return { lines: [`Ordine a ${supplierName} annullato su BakeryOs: il fornitore lo vede annullato.`] };
     }
-    await ordering.cancelOrder(orderId, 'Annullato da WhatsApp');
+    await ordering.cancelOrder(orderId, `Annullato da ${channelLabel(ctx)}`);
     const order = await ordering.getOrder(orderId);
     if (order.status !== 'cancelled') throw new BusinessRuleError('L\'ordine non risulta annullato: controllalo dal sito.');
     return { lines: [`Ordine a ${supplierName} annullato.${wasSent ? ' Ricordati di avvisare il fornitore.' : ''}`] };

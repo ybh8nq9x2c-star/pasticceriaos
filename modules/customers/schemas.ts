@@ -3,6 +3,7 @@
 // =============================================================================
 
 import { z } from 'zod';
+import { romeLocalInstant } from '@/lib/business-calendar';
 
 import { isoDateSchema } from '@/modules/inventory/schemas';
 import { euros, cents } from './quote-schemas';
@@ -44,6 +45,17 @@ export const createCustomerOrderSchema = z.object({
     ctx.addIssue({ code: 'custom', message: 'L’acconto supera il totale della prenotazione.' });
   }
 });
+
+export const reschedulePickupSchema = z.object({
+  orderId: z.string().uuid(),
+  customerName: z.string().min(1).max(200),
+  date: isoDateSchema,
+  status: z.enum(['pending', 'confirmed', 'in_production', 'ready']),
+  previousTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?$/).nullable(),
+  time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+}).strict().refine(input => romeLocalInstant(input.date + 'T' + input.time) !== null,
+  'Orario inesistente o ambiguo con il cambio dell’ora. Scegli un altro orario.');
+export type ReschedulePickupInput = z.infer<typeof reschedulePickupSchema>;
 
 export const changeCustomerOrderStatusSchema = z.object({
   status: z.enum(STATUSES),

@@ -22,7 +22,7 @@ import { sourceCoverage, supplierQuestionText } from '../reading';
 import { siteLink } from '../site-link';
 import { chooseOrder } from './choose-order';
 import { planPractice, practiceLineSchema, receiptFacts } from './receiving';
-import { WRITERS, READERS, blocked, type ActionContext, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
+import { channelLabel, WRITERS, READERS, blocked, type ActionContext, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
 
 const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -262,8 +262,8 @@ export const recordWithoutOrder: WriteAction<RecordPayload, LooseResolved> = {
       state: { before, repeat: repeat?.review },
     };
   },
-  async apply(resolved) {
-    const receiptId = await receipts.createReceipt({ mode: 'bakery', supplierId: resolved.supplierId ?? '', purchaseOrderId: '', notes: 'Arrivo senza ordine registrato da WhatsApp' });
+  async apply(resolved, ctx) {
+    const receiptId = await receipts.createReceipt({ mode: 'bakery', supplierId: resolved.supplierId ?? '', purchaseOrderId: '', notes: `Arrivo senza ordine registrato da ${channelLabel(ctx)}` });
     await receipts.addManualLine({
       receiptId, productId: resolved.ingredientProductId, rawProductName: resolved.name, qtyReceived: resolved.quantity, unit: resolved.unit,
       lotNumber: resolved.lotNumber ?? '', expiryDate: resolved.expiryDate ?? '',

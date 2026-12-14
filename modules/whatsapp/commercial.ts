@@ -40,7 +40,7 @@ export function commercialMessage(text: string) {
 export function commercialTurn(outcomes: Outcome[]) {
   return outcomes.some(o => o.type === 'ask' ? o.pending.frame.kind === 'commercial'
     : (o.type === 'write' || o.type === 'read') &&
-      (/^(?:quotes\.|bookings\.(?:payment|balance|plan)$)/u.test(o.draft.actionId) || (o.type === 'write' && o.frame.kind === 'commercial')));
+      (/^(?:quotes\.|bookings\.(?:payment|balance|plan|reschedule)$)/u.test(o.draft.actionId) || (o.type === 'write' && o.frame.kind === 'commercial')));
 }
 
 function cents(input: string): number | null {
@@ -307,10 +307,10 @@ function payments(text: string, ctx: InterpretContext): Outcome {
 function existingPickup(text: string): Outcome | null {
   const t = fold(text);
   if (!/\b(?:torta|ritir\w*|acconto|prenotazione|saldo)\b/u.test(t)) return null;
-  const review = /\b(?:non (?:si e presentat[oa]|e venut[oa]|e passat[oa]|ha ritirato)|mancato ritiro|rimast[oa] qui|rimane qui|rimasto in sospeso|rinvia\w*|sposta\w*|invece di oggi|in ritardo|fa tardi|risulta ancora pronta|gia passat[oa] a prendere|ripassa domani|torta (?:pronta )?consegnata|consegnato la torta|gia confermata|torta prenotata)\b/u.test(t);
+  const review = /\b(?:non (?:si e presentat[oa]|e venut[oa]|e passat[oa]|ha ritirato)|mancato ritiro|rimast[oa] qui|rimane qui|rimasto in sospeso|rinvia\w*|sposta\w*|invece di oggi|in ritardo|fa tardi|risulta ancora pronta|gia passat[oa] a (?:prendere|ritirare)|ha gia ritirato|quanto (?:mi )?deve ancora|ripassa domani|torta (?:pronta )?consegnata|consegnato la torta|gia confermata|torta prenotata)\b/u.test(t);
   if (!review) return null;
   const named = /\b(?:torta(?: pronta| già confermata| prenotata)?|ritiro|prenotazione|saldo) di ([\p{L}.'’ -]+?)(?=,|[.?!]|$| (?:è|risulta|rimane|rimasta|non|per|va|alle|domani)(?:\s|$))/iu.exec(text)
-    ?? /^([\p{L}.'’ -]+?) (?:non |ritira |fa tardi|ha lasciato|è (?:già )?passat[ao])/iu.exec(text)
+    ?? /^([\p{L}.'’ -]+?) (?:non |ritira |fa tardi|ha lasciato|ha già ritirato|è (?:già )?passat[ao])/iu.exec(text)
     ?? /\b(?:torta pronta|acconto) a ([\p{L}.'’ -]+?)(?=,|[.?!]|$)/iu.exec(text);
   const name = named && customer(named[1]);
   return name ? read('bookings.balance', { customerName: name, reviewOnly: true })
@@ -321,6 +321,14 @@ function existingPickup(text: string): Outcome | null {
 export function commercialIntent(raw: string, ctx: InterpretContext): Outcome | null {
   const text = clean(raw);
   const t = fold(text);
+  // Si cambia solo l'ora di un ritiro già aperto. Il giorno identifica il ritiro, non si sposta.
+  const move = /^(?:sposta|posticipa|anticipa)\s+(?:la prenotazione|il ritiro) (?:di|per) (.+)$/iu.exec(text);
+  if (move && !raw.includes('?') && /\b(?:alle|ore|per le)\s+\d/iu.test(text)) {
+    const when = dayAndTime(move[1].replace(/\bdi (?=oggi\b|domani\b|dopodomani\b)/giu, ''), ctx.today);
+    const name = when && customer(when.rest);
+    if (!when?.time || !name) return explain('Indica nome e nuovo orario, ad esempio «Sposta il ritiro di Maria Bruni alle 18 di oggi».');
+    return direct('bookings.reschedule', { customerName: name, time: when.time, ...(when.date ? { date: when.date } : {}) });
+  }
   const pickup = existingPickup(text);
   if (pickup) return pickup;
   if (!commercialMessage(raw)) return null;

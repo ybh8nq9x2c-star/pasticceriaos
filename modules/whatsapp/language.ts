@@ -23,6 +23,8 @@ export interface Token {
   value?: number;
   /** true se `norm` è una correzione di refuso di `raw`. */
   corrected?: boolean;
+  /** La percentuale può distinguere due varianti dello stesso ingrediente. */
+  percent?: true;
   /** Il segno non va perso nel carico di una base. */
   negative?: true;
   /** «alle 10: 12 brioche» introduce un elenco. «alle 10:12» indica i minuti. */
@@ -224,6 +226,7 @@ export function tokenize(text: string, vocabulary: ReadonlySet<string> = new Set
     else if (g.glued || g.num) {
       // Cifre e separatori decimali: letti come sono, mai «aggiustati».
       tokens.push({ kind: 'num', raw, norm: raw, value: Number(raw.replace(',', '.')),
+        ...(/^\s*%/u.test(source.slice(match.index + raw.length)) ? { percent: true as const } : {}),
         ...(/[-−]\s*$/u.test(source.slice(0, match.index)) ? { negative: true as const } : {}) });
     } else if (g.code) tokens.push({ kind: 'code', raw, norm: fold(raw) });
     else if (g.word) {

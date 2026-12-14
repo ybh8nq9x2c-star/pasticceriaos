@@ -4,12 +4,16 @@ import {
   lineIssues,
   newLotLineIds,
   orderLineResidual,
+  orderResiduals,
+  lineShortage,
+  canFillExpected,
   partitionForReview,
   wholeLineQuantity,
   type ReviewLineInput,
 } from '../review';
 import { mergeDdtIntoSession } from '../ddt-merge';
 import type { UnitOfMeasure } from '@/lib/database.types';
+import { receiptLineFacts } from '@/lib/fact-state';
 
 const line = (over: Partial<ScanLineRef> = {}): ScanLineRef => ({
   id: 'l1',
@@ -167,6 +171,26 @@ describe('lineIssues / partitionForReview (solo eccezioni)', () => {
     expect(lineIssues(rl({ qtyReceived: 3 }), 'kg')).toEqual(['short']);
     expect(lineIssues(rl({ qtyReceived: 7 }), 'kg')).toEqual(['over_expected']);
     expect(lineIssues(rl({ qtyReceived: 0 }), 'kg')).toEqual(['not_received']);
+  });
+
+  it.each([
+    [10, 4, 0],
+    [6, 0, 0],
+    [8, 2, 2],
+  ])('ricalcola il residuo con %i kg già registrati e %i kg contabilizzati sul secondo lotto', (received, posted, missing) => {
+    const first = rl({ qtyExpected: 10, qtyReceived: 6, qtyPosted: 6 });
+    const next = rl({ id: 'r2', qtyExpected: null, qtyReceived: (posted || 4) * 1000, qtyPosted: posted * 1000, unit: 'g' });
+    const extra = rl({ id: 'r3', orderLineItemId: null, qtyExpected: null, qtyReceived: 3, qtyPosted: 3 });
+    const lines = [first, next, extra];
+    const residuals = orderResiduals(lines, { 'oli-1': { ordered: 10, received, unit: 'kg' } });
+    const left = lineShortage(first, residuals.get('oli-1'));
+    expect(left).toBe(missing);
+    expect(canFillExpected(first, residuals.get('oli-1'))).toBe(false);
+    const facts = receiptLineFacts(first, left);
+    expect(facts.pendingPost).toBe(0);
+    expect(facts.received?.detail ?? null).toBe(missing ? "−2 rispetto all'atteso" : null);
+    expect(partitionForReview(lines, new Map(), residuals).exceptions.flatMap(e => e.issues)).toEqual(missing ? ['short'] : []);
+    expect(receiptLineFacts({ ...first, lineStatus: 'discrepancy' }, left).received?.detail).toBe('differenza segnalata');
   });
 
   it('lotto o scadenza mancanti', () => {
